@@ -156,7 +156,7 @@ export async function openGroup(title: string): Promise<void> {
 /// Start the queued batch.
 export const startBatch = (): Promise<void> => {
   showView('batch')
-  return click(screen.getByRole('button', { name: /^Run \d+ remaining file/ }))
+  return click(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ }))
 }
 
 /// The single Run button, idle or running.
@@ -165,7 +165,7 @@ export const runButton = (): HTMLElement => {
   showView(v)
   // No run bar on step 1 of Setup.
   if (v === 'setup' && !document.querySelector('.runbar')) showStep(2)
-  return screen.getByRole('button', { name: /^(Run( on .+)?|Running…)$/ })
+  return screen.getByRole('button', { name: /^(Run( on .+)?( \(tags only\))?|Running…)$/ })
 }
 
 /// The text of the log drawer's log.

@@ -240,15 +240,22 @@ describe('shell: views', () => {
     await waitFor(() => expect([...mock.resultsOpenCalls, ...mock.resultsQueryCalls.map((q) => q.path)]).toContain('/d/x.tags.tsv'))
   })
 
-  it('adding batch files lands on Batch, which holds the queue and its Run', async () => {
+  it('adding batch files in Setup stays in Setup (M1 of the 1.16.5 UI test); the Batch view holds the queue and its Run', async () => {
     const mock = installMockBridge()
     const c = await renderApp(mock)
     mock.nextPickInputs = ['/d/a.mzML', '/d/b.mzML']
     await click(batchAddButton())
+    expect(shown(c)).toEqual(['setup'])
+    // The instrument is beside the queue's card, and the queue's Run is in Setup's bar.
+    expect(document.getElementById('instrument')!.closest('[data-step]')!.getAttribute('data-step')).toBe('2')
+    expect(screen.getByText(/2 files in the batch/)).toBeDefined()
+    await click(screen.getByRole('button', { name: 'Open the batch' }))
     expect(shown(c)).toEqual(['batch'])
     const batch = c.querySelector<HTMLElement>('.view[data-view="batch"]')!
+    // Beside its Run: the instrument it runs at, with a way to change it.
+    expect(batch.querySelector('.batch-instrument')!.textContent).toMatch(/^Files run at Orbitrap\/TOF HCD 20 ppm Change$/)
     expect(within(batch).getByRole('heading', { name: /Batch · 2 files/ })).toBeDefined()
-    expect(within(batch).getByRole('button', { name: /^Run 2 remaining files/ })).toBeDefined()
+    expect(within(batch).getByRole('button', { name: /^Run 2 files/ })).toBeDefined()
   })
 
   it('History lists the recorded runs, newest first, and says so when there are none', async () => {

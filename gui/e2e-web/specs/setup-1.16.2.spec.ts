@@ -69,6 +69,8 @@ test.describe('database-1: a Mass-shift survey without a database can still get 
     await openApp(page, 'workflows')
     await chooseTask(page, 'Mass-shift survey')
     await page.getByRole('button', { name: 'Choose file…' }).click()
+    // No database is a choice of its own (C1 of the 1.16.5 UI test).
+    await page.getByRole('radio', { name: 'None: tags only, no mass shifts' }).check()
     const call = await clickRun(page)
     expect(String(call.params['recon_out'] ?? '')).toBe('')
     await runEnded(page)
@@ -80,6 +82,8 @@ test.describe('database-1: a Mass-shift survey without a database can still get 
     await row.getByRole('menuitem', { name: 'Settings into form' }).click()
     await page.getByRole('status', { name: 'History' }).getByRole('button', { name: 'Go to Setup' }).click()
     expect(await ways(page)).toEqual({ fasta: true, proteome: true })
+    // The run's None came back with its settings.
+    await expect(page.getByRole('radio', { name: 'None: tags only, no mass shifts' })).toBeChecked()
     await page.locator('#p-recon_fasta').fill('/data/ecoli.fasta')
     await toStep(page, 'Outputs & run')
     // The reports came back waiting: the database turns them on.
@@ -94,7 +98,8 @@ test.describe('database-1: a Mass-shift survey without a database can still get 
     await toStep(page, 'Outputs & run')
     for (const n of ['delta_spectra_out', 'delta_counts_out', 'delta_out', 'recon_out']) await productBox(page, n).uncheck()
     await toStep(page, 'Inputs')
-    await page.getByRole('button', { name: 'Remove Protein database' }).click()
+    await page.getByRole('radio', { name: 'None: tags only, no mass shifts' }).check()
+    await expect(page.locator('#p-recon_fasta')).toHaveValue('')
     expect(await ways(page)).toEqual({ fasta: true, proteome: true })
   })
 })

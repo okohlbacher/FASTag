@@ -34,7 +34,7 @@ async function runAndLoad(page: Page): Promise<void> {
   await page.getByRole('radio', { name: 'Batch' }).check()
   await goTo(page, 'Batch')
   await page.getByRole('button', { name: 'Add folder…' }).click()
-  await page.getByRole('button', { name: `Run ${NAMES.length} remaining files` }).click()
+  await page.getByRole('button', { name: `Run ${NAMES.length} files` }).click()
   await expect(page.getByText(`${NAMES.length - 1}/${NAMES.length} done`)).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('table', { name: /^Batch summary/ }).getByText('reading…')).toHaveCount(0)
   await page.getByRole('button', { name: 'Load SDRF…' }).click()

@@ -20,7 +20,7 @@ import {
 import type { ParamValue } from '../ParamField'
 import { baseName } from '../digestReport'
 import { applyInstrument, INSTRUMENTS, speciesFixes } from './presets'
-import { PRODUCTS, fileName, hasDatabase, renameSearchConfig } from './products'
+import { DB_CHOICE_NOTE, PRODUCTS, dbChoiceOf, fileName, hasDatabase, renameSearchConfig } from './products'
 import { defaultSpeciesOut, dirName, rebaseOutputs, stripExt } from '../app/paths'
 import { cliText, sameValue } from '../app/format'
 import { focusLater } from '../app/focus'
@@ -122,9 +122,14 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // taken over): what the form remembered of the values before (the
   // Extension the alkylation report raised) is forgotten with them.
   const [formGen, setFormGen] = useState(0)
+  // Mass-shift survey's protein database is a required choice (C1 of the
+  // 1.16.5 UI test): a FASTA, a shipped proteome or None (tags only). None
+  // is the one choice no value records; a replaced form has not made it.
+  const [dbNone, setDbNoneRaw] = useState(false)
   const replaceValues = (v: Record<string, ParamValue>): void => {
     edited.current = new Set()
     setFormGen((g) => g + 1)
+    setDbNoneRaw(false)
     setRawValues(v)
   }
   const [undoSnapshot, setUndoSnapshot] = useState<Snapshot | null>(null)
@@ -420,14 +425,16 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // survey, dbOptional) ran them off when it had none: they come back
     // waiting, as the workflow starts (database-1), so choosing a database
     // brings them back.
-    if (task?.dbOptional && !PRODUCTS.some((p) => p.db && hasDatabase(p, v)))
-      for (const p of PRODUCTS) if (p.db && String(ov[p.param] ?? '') !== '' && String(v[p.param] ?? '') === '') v[p.param] = ov[p.param]
+    const noDb = !!task?.dbOptional && !PRODUCTS.some((p) => p.db && hasDatabase(p, v))
+    if (noDb) for (const p of PRODUCTS) if (p.db && String(ov[p.param] ?? '') !== '' && String(v[p.param] ?? '') === '') v[p.param] = ov[p.param]
     setInput(runInput)
     setOut(runOut)
     setOrigin(o)
     setOriginValues(ov)
     // A recipe field the run did not send ran at the recipe's value.
     replaceValues(fillRecipe(v, new Set(Object.keys(params))))
+    // That run chose no database: None again, so its settings run as it did.
+    if (noDb) setDbNoneRaw(true)
     setUndoSnapshot(null)
     setCarried(null)
     setRevealed(new Set())
@@ -452,7 +459,12 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // What a run is sent: Mass-shift survey's shift reports wait for a
   // protein database (tasks.ts runValues), so they neither block nor run.
   const sendable = runValues(taskOf(origin), values)
-  const refused = conflicts(sendable, { taxdbK, input: mode === 'one' ? input : undefined, inputs: batchInputs })
+  const dbOptional = !!taskOf(origin)?.dbOptional
+  const dbChoice = dbOptional ? dbChoiceOf(values, dbNone) : null
+  const refused = [
+    ...(dbOptional && dbChoice === null ? [{ params: ['recon_fasta'], note: DB_CHOICE_NOTE, neutral: true as const }] : []),
+    ...conflicts(sendable, { taxdbK, input: mode === 'one' ? input : undefined, inputs: batchInputs })
+  ]
   const blocked = Object.keys(invalid).length > 0 || refused.length > 0
 
   // What a run writes, by file name: the tags, then each output it is sent.
@@ -565,6 +577,10 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     pickFor,
     invalid,
     refused,
+    // Mass-shift survey's database choice (null: not made, or another
+    // workflow); setDbNone(true) is "None (tags only)".
+    dbChoice,
+    setDbNone: setDbNoneRaw,
     setBatchInputs,
     blocked,
     writingFiles,

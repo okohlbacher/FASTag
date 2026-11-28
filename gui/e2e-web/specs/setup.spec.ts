@@ -84,11 +84,14 @@ test('Mass-shift survey: without a database only the tags run; a shipped proteom
   await chooseTask(page, 'Mass-shift survey')
   await toStep(page, 'Inputs')
   await page.getByRole('button', { name: 'Choose file…' }).click()
-  // The database sits beside the spectra, in Inputs: a FASTA or a shipped proteome, not required (feedback 422372a2).
+  // The database sits beside the spectra, in Inputs: one required choice of
+  // a FASTA, a shipped proteome or None (feedback 422372a2; C1 of the 1.16.5 UI test).
   await expect(page.locator('#step-2')).toContainText('Protein database')
   await expect(page.locator('#step-2 #p-recon_proteome')).toBeVisible()
-  await expect(page.locator('#step-2 .badge.todo')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled()
+  await expect(page.locator('#step-2 fieldset.db-choice .badge.todo')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled()
+  await page.getByRole('radio', { name: 'None: tags only, no mass shifts' }).check()
+  await expect(page.getByRole('button', { name: 'Run (tags only)', exact: true })).toBeEnabled()
   await expect(page.locator('.plan-line')).toContainText('tags table only · 4 reports off: no protein database')
   await toStep(page, 'Outputs & run')
   await expect(page.locator('#out-recon_out')).toBeDisabled()
@@ -103,7 +106,8 @@ test('Mass-shift survey: without a database only the tags run; a shipped proteom
   await expect(page.locator('#step-4')).toContainText('run01.delta.tsv')
   await expect(page.locator('.plan-line')).not.toContainText('no protein database')
   await toStep(page, 'Inputs')
-  await page.locator('#p-recon_proteome').selectOption('')
+  await page.getByRole('radio', { name: 'Your FASTA' }).check()
+  await expect(page.locator('#p-recon_proteome')).toHaveValue('')
   await page.locator('#p-recon_fasta').fill('/data/human.fasta')
   await toStep(page, 'Outputs & run')
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled()

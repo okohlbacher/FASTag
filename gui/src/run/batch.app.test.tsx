@@ -145,7 +145,7 @@ describe('run/batch orchestration', () => {
     expect(mock.cancelCalls).toBe(1)
     await emitDone(mock, 1, false) // the killed child's terminal event
 
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Run \d+ remaining file/ })).toBeDefined())
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ })).toBeDefined())
     expect(mock.runCalls).toHaveLength(1) // b and c never started
     expect(screen.getByText('0/3 done')).toBeDefined()
   })

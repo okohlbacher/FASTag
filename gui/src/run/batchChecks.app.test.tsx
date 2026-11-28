@@ -1,0 +1,88 @@
+// The checks before a batch (M1 of the 1.16.5 UI test): each queued file is
+// probed as a single input is, the checks show in Setup › Inputs under the
+// queue with the files they hold, and they hold the batch's Run as they hold
+// a single run: a red flag until fixed or answered with Run anyway. Adding
+// the files from Setup stays in Setup.
+
+import { screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { installMockBridge, type MockBridge } from '../testing/mockBridge'
+import { addBatch, click, renderApp } from '../testing/render'
+import { filesText, mergeChecks } from './useBatchChecks'
+import type { Check } from '../inspector/checks'
+import iontrapProbe from '../fixtures/probe/iontrap.probe.jsonl?raw'
+import orbitrapProbe from '../fixtures/probe/orbitrap.probe.jsonl?raw'
+
+function withProbes(mock: MockBridge, probes: Record<string, string>): void {
+  mock.cliOptions = { options: [...mock.cliOptions.options, 'probe_input'], ok: true, detail: '' }
+  Object.assign(mock.probeOutputs, probes)
+}
+const queueRun = (): HTMLButtonElement => screen.getByRole('button', { name: /^Run \d+ files?$/ }) as HTMLButtonElement
+const section = (): HTMLElement => screen.getByRole('region', { name: 'Checks before the batch' })
+
+describe('checks before a batch', () => {
+  it('merges the checks of the files by id, most severe first, and names the files', () => {
+    const c = (id: string, level: Check['level']): Check => ({ id, level, title: id, detail: '', faq: '', source: 'the probe' })
+    const m = mergeChecks([
+      { input: '/d/a.mzML', checks: [c('profile', 'warn'), c('iontrap-ppm', 'flag')] },
+      { input: '/d/b.mzML', checks: [c('iontrap-ppm', 'flag'), c('raw-dia', 'block'), c('x', 'info')] }
+    ])
+    expect(m.map((x) => [x.check.id, x.files])).toEqual([
+      ['raw-dia', ['/d/b.mzML']],
+      ['iontrap-ppm', ['/d/a.mzML', '/d/b.mzML']],
+      ['profile', ['/d/a.mzML']]
+    ])
+    expect(filesText(['/d/a.mzML'])).toBe('a.mzML')
+    expect(filesText(['/d/a.mzML', '/d/b.mzML'])).toBe('a.mzML and b.mzML')
+    expect(filesText(['/d/a.mzML', '/d/b.mzML', '/d/c.mzML', '/d/e.mzML'])).toBe('a.mzML, b.mzML and 2 more')
+  })
+
+  it('an ion-trap file in a 20 ppm batch is a red flag that holds Run; the fix clears it', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': iontrapProbe, '/d/b.mzML': orbitrapProbe })
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    // Added in Setup: still Setup, on Inputs, the instrument in view.
+    expect(document.querySelector('.view[data-view="setup"]')!.hasAttribute('hidden')).toBe(false)
+    await waitFor(() => expect(within(section()).getByText(/2 files checked\./)).toBeDefined())
+    expect(mock.probeCalls.map((p) => p.input)).toEqual(['/d/a.mzML', '/d/b.mzML'])
+    const flag = section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!
+    expect(flag.textContent).toMatch(/Red flag: Ion-trap MS2 with a 20 ppm tolerance \(a\.mzML\)/)
+    expect(queueRun().disabled).toBe(true)
+    expect(document.getElementById('queue-preflight')!.textContent).toMatch(/Run waits for the checks of the batch files/)
+    await click(within(flag).getByRole('button', { name: 'Use Ion trap CID 0.5 Da' }))
+    await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')).toBeNull())
+    expect(queueRun().disabled).toBe(false)
+  })
+
+  it('Run anyway answers the flag for the whole batch, and can be taken back', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': iontrapProbe, '/d/b.mzML': iontrapProbe })
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    const flag = await waitFor(() => section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!)
+    expect(flag.textContent).toMatch(/\(all 2 files\)/)
+    await click(within(flag).getByRole('button', { name: 'Run anyway' }))
+    expect(queueRun().disabled).toBe(false)
+    await click(queueRun())
+    expect(mock.runCalls).toHaveLength(1)
+  })
+
+  it('a file still being read holds Run', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': iontrapProbe })
+    mock.holdProbes = true
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML'])
+    expect(within(section()).getByText(/Checking the files with FASTag: 0 of 1 read/)).toBeDefined()
+    expect(queueRun().disabled).toBe(true)
+  })
+
+  it('a CLI without the probe says the files are not checked and holds nothing', async () => {
+    const plain = installMockBridge()
+    await renderApp(plain)
+    await addBatch(plain, ['/d/a.mzML', '/d/b.mzML'])
+    await waitFor(() => expect(within(section()).getByText(/^Not checked before the run/)).toBeDefined())
+    expect(queueRun().disabled).toBe(false)
+  })
+})

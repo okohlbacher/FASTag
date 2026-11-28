@@ -358,3 +358,33 @@ export function withoutDatabase(values: V): V {
   }
   return next
 }
+
+/// The protein database of a workflow whose database reports wait for one
+/// (tasks.ts dbOptional, Mass-shift survey), as one required choice of
+/// three (1.16.5 UI test C1): a FASTA of the user's (Protein database, or
+/// the Filter database standing in for it), a shipped proteome, or none
+/// (the tags table only). null: not chosen yet, which holds the run.
+export type DbChoice = 'fasta' | 'shipped' | 'none'
+
+/// The choice @p values make, in the CLI's order (-recon_fasta, then
+/// -recon_proteome, then -fasta); @p none: the user chose None, which no
+/// value records.
+export function dbChoiceOf(values: V, none: boolean): DbChoice | null {
+  if (text(values['recon_fasta']) !== '') return 'fasta'
+  if (text(values['recon_proteome']) !== '') return 'shipped'
+  if (text(values['fasta']) !== '') return 'fasta'
+  return none ? 'none' : null
+}
+
+/// @p values with @p choice made: a shipped proteome clears the Protein
+/// database (it would win over the proteome) and sets @p proteome; a FASTA
+/// or None clears the proteome; None clears the Protein database too. The
+/// Filter database is an input of its own and stays.
+export function withDbChoice(values: V, choice: DbChoice, proteome = 'human'): V {
+  if (choice === 'shipped') return { ...values, recon_fasta: '', recon_proteome: text(values['recon_proteome']) || proteome }
+  if (choice === 'fasta') return { ...values, recon_proteome: '' }
+  return { ...values, recon_fasta: '', recon_proteome: '' }
+}
+
+/// The refusal while the choice is open: Run waits for it.
+export const DB_CHOICE_NOTE = 'Choose the protein database the mass shifts are measured against: your FASTA, a shipped proteome, or None (tags only).'

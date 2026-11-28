@@ -201,6 +201,13 @@ export interface RunBarProps {
   plan?: ReactNode
   /// Setup: the still-missing status, Back and Next.
   nav?: ActionNav
+  /// What Run does when it is not the workflow's whole run: " (tags only)"
+  /// for a Mass-shift survey with None as its database (C1).
+  runSuffix?: string  /// The batch's Run waits for the checks of its files (M1): why, or null.
+  batchHeld?: string | null
+  /// The instrument preset a batch runs at, beside its Run, and the way to
+  /// change it (Setup › Inputs).
+  batchInstrument?: { text: string; change(): void } | null
 }
 
 export default function RunBar(p: RunBarProps): JSX.Element {
@@ -235,22 +242,27 @@ export default function RunBar(p: RunBarProps): JSX.Element {
   const runButtons =
     jobs > 0 ? (
       retryOnly ? (
-        <button className={runClass} onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked}>
+        <button className={runClass} onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked || !!p.batchHeld} aria-describedby={p.batchHeld ? 'batch-held' : undefined}>
           Retry failed
         </button>
       ) : (
         <>
           {!busy && p.failedJobs > 0 && (
-            <button className="secondary" onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked}>
+            <button className="secondary" onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked || !!p.batchHeld}>
               Retry failed
             </button>
           )}
           <button
             className={runClass}
             onClick={() => p.onRunBatch()}
-            disabled={p.batchRunning || running || !p.binOk || blocked || remaining === 0}
+            disabled={p.batchRunning || running || !p.binOk || blocked || remaining === 0 || !!p.batchHeld}
+            aria-describedby={p.batchHeld ? 'batch-held' : undefined}
           >
-            {p.batchRunning ? 'Running batch…' : remaining === 0 ? 'All files run' : `Run ${remaining} remaining ${remaining === 1 ? 'file' : 'files'}`}
+            {p.batchRunning
+              ? 'Running batch…'
+              : remaining === 0
+                ? 'All files run'
+                : `Run ${remaining}${remaining < jobs ? ' remaining' : ''} ${remaining === 1 ? 'file' : 'files'}${p.runSuffix ?? ''}`}
           </button>
         </>
       )
@@ -264,7 +276,7 @@ export default function RunBar(p: RunBarProps): JSX.Element {
         aria-keyshortcuts={isMac() ? 'Meta+Enter' : 'Control+Enter'}
         title={`Run (${keyText(isMac() ? '⏎' : 'Enter')})`}
       >
-        {running ? 'Running…' : 'Run'}
+        {running ? 'Running…' : `Run${p.runSuffix ?? ''}`}
       </button>
     )
 
@@ -320,7 +332,21 @@ export default function RunBar(p: RunBarProps): JSX.Element {
       {!busy && !blocked && !nav.status && single && !p.input && <p className="hint">Choose an input file to run.</p>}
       {!busy && !blocked && !nav.status && jobs === 0 && p.batchMode && <p className="hint">Add files or a folder to run.</p>}
       {!busy && single && !!p.input && !p.out && <p className="warn" id="run-output-required">Choose a run name in Outputs before running.</p>}
-      {/* No live region of its own: the checks' summary (InspectorPanel) is
+      {!busy && jobs > 0 && !!p.batchHeld && (
+        <p className="warn" id="batch-held">
+          <IconError />
+          <span>{p.batchHeld}</span>
+          {p.onReviewChecks && (
+            <>
+              {' '}
+              <button type="button" className="link small" onClick={p.onReviewChecks}>
+                Review input checks
+              </button>
+            </>
+          )}
+        </p>
+      )}
+            {/* No live region of its own: the checks' summary (InspectorPanel) is
           announced; Run's aria-describedby names this line. */}
       {held && p.inspectorChecking && (
         <p className="hint" id="run-held">
@@ -354,6 +380,14 @@ export default function RunBar(p: RunBarProps): JSX.Element {
         <div className="actionbar-lead">
           {!busy && nav.status}
           {!busy && p.plan}
+          {!busy && p.batchInstrument && (
+            <span className="batch-instrument">
+              Files run at <strong>{p.batchInstrument.text}</strong>{' '}
+              <button type="button" className="link small" onClick={p.batchInstrument.change}>
+                Change
+              </button>
+            </span>
+          )}
         </div>
         <div className="actionbar-nav">
         {/* No Cancel here: the run status pill in the app bar holds the

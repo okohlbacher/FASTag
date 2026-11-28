@@ -68,14 +68,16 @@ test('Generate tags: no FASTA field in Inputs; the Filter database is an optiona
   await expect(page.locator('#p-fasta')).toBeFocused()
 })
 
-test('Mass-shift survey: the FASTA is optional, a wrong extension warns, a missing file is named and blocks Run', async ({ page }) => {
+test('Mass-shift survey: the FASTA is one of three database choices, a wrong extension warns, a missing file is named and blocks Run', async ({ page }) => {
   await openApp(page)
   await chooseTask(page, 'Mass-shift survey')
   await page.getByRole('button', { name: 'Choose file…' }).click()
-  // Feedback 422372a2: no database needed to run (the shift reports wait for one).
-  await expect(page.locator('#step-2 .badge.todo')).toHaveCount(0)
+  // Feedback 422372a2 and C1 of the 1.16.5 UI test: no FASTA needed, but a choice is (None runs the tags only).
+  await expect(page.locator('.still-missing')).toHaveText('Still missing: protein database (or None)')
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled()
+  await page.getByRole('radio', { name: 'None: tags only, no mass shifts' }).check()
   await expect(page.locator('.still-missing')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Run (tags only)', exact: true })).toBeEnabled()
   await page.locator('#p-recon_fasta').fill('/data/proteins.txt')
   await expect(page.locator('#step-2')).toContainText('proteins.txt is not a FASTA file (.fasta, .fa, .faa).')
   await page.locator('#p-recon_fasta').fill('/data/missing.fasta')
@@ -143,7 +145,7 @@ test('a batch: after Continue, Batch, Add folder… and Run', async ({ page }) =
   await page.getByRole('radio', { name: 'Batch' }).check()
   await page.getByRole('button', { name: 'Add folder…' }).click()
   // Adding moves to the Batch view (the first queued file does); its run bar runs it.
-  await page.getByRole('button', { name: /^Run \d+ remaining files?$/ }).click()
+  await page.getByRole('button', { name: /^Run \d+( remaining)? files?$/ }).click()
   await expect.poll(async () => (await mockState<unknown[]>(page, 'runCalls')).length).toBeGreaterThan(0)
 })
 

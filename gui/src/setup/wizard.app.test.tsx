@@ -108,7 +108,7 @@ describe('wizard: inputs per task', () => {
     expect(field('fasta')).toBeNull()
   })
 
-  it('Mass-shift survey offers a FASTA or a shipped proteome and never blocks on it (feedback 422372a2); a wrong extension warns', async () => {
+  it('Mass-shift survey offers a FASTA, a shipped proteome or None as one required choice (feedback 422372a2, C1); a wrong extension warns', async () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
     await chooseTask('Mass-shift survey')
@@ -116,14 +116,14 @@ describe('wizard: inputs per task', () => {
     // The shipped proteomes, in step 2 beside it; none chosen at first.
     const prot = document.getElementById('p-recon_proteome') as HTMLSelectElement
     expect(prot.closest('[data-step]')!.getAttribute('data-step')).toBe('2')
-    expect([...prot.options].map((o) => o.textContent)).toEqual(['None', 'Human', 'Mouse', 'Yeast', 'E. coli'])
+    expect([...prot.options].map((o) => o.textContent)).toEqual(['Choose…', 'Human', 'Mouse', 'Yeast', 'E. coli'])
     expect(prot.value).toBe('')
-    // Without a database only the spectra are missing.
-    expect(document.querySelector('.still-missing')!.textContent).toBe('Still missing: spectra')
+    // The choice is missing with the spectra (None is a choice too).
+    expect(document.querySelector('.still-missing')!.textContent).toBe('Still missing: spectra, protein database (or None)')
     await click(screen.getByRole('button', { name: 'Next: Settings ›' }))
     expect(currentStep()).toBe(3)
     showStep(2)
-    expect(screen.queryByText(/^Required for Mass-shift survey: choose a protein FASTA/)).toBeNull()
+    expect(screen.getByText(/^Required for Mass-shift survey: choose your FASTA, a shipped proteome, or None/)).toBeDefined()
     await change(field('recon_fasta')!, '/d/proteins.txt')
     expect(screen.getByText('proteins.txt is not a FASTA file (.fasta, .fa, .faa).')).toBeDefined()
   })

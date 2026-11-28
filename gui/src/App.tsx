@@ -49,6 +49,8 @@ import { useInspector } from './inspector/useInspector'
 import { AfterRunPanel, PreStartPanel, focusHeldCheck } from './inspector/InspectorPanel'
 import { NOT_CHECKED_NO_PROBE, postRunChecks, type CheckFix } from './inspector/checks'
 import { INSTRUMENTS, matchesInstrument, presetText, shownInstrument } from './setup/presets'
+import { useBatchChecks } from './run/useBatchChecks'
+import BatchChecks from './run/BatchChecks'
 
 // The tab a workflow's run lands on (doc/GUI-WORKFLOWS.md 3): its own view.
 // Generate tags and Species keep the Tags/Species rule of useRun.
@@ -173,6 +175,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // holds a run on a file it would not read (Codex finding 5).
   const runForm = useMemo(() => runValues(taskById(session.task ?? ''), values), [session.task, values])
   const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok })
+  // The checks before a batch (M1): each file not run yet, probed as a
+  // single input is; they hold the batch's Run as they hold a single run.
+  const toCheck = jobs.filter((j) => j.status !== 'done').map((j) => j.input).join('\n')
+  const toCheckList = useMemo(() => (toCheck ? toCheck.split('\n') : []), [toCheck])
+  const batchChecks = useBatchChecks({ inputs: toCheckList, values: runForm, binOk: !!bin?.ok, active: (session.mode === 'batch' || jobs.length > 0) && !batchRunning })
   // Re-run with this fix (an instrument preset, its parameters) once the
   // form holds its values.
   const [rerunWith, setRerunWith] = useState<CheckFix | null>(null)
@@ -214,14 +221,27 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
 
   // Navigation (GUI-DESIGN 2): a run moves to Results (useRun's onStart);
   // the first file of a queue moves to Batch.
+  // Files added from Setup (Add files…, Add folder…, Add to batch, a drop)
+  // stay in Setup (M1 of the 1.16.5 UI test): the instrument, the checks
+  // of the files and the queue's Run are there; the Batch view is one
+  // click away (Open the batch).
   const hadJobs = useRef(0)
   useEffect(() => {
     if (jobs.length > 0 && hadJobs.current === 0) {
       session.setMode('batch')
-      setView('batch')
-      // Files or a folder added from the Batch view's empty state: the
-      // button that added them is gone with it.
-      focusLater(() => (focusLost() ? queueAddRef.current : null))
+      if (viewRef.current === 'batch') {
+        // Files or a folder added from the Batch view's empty state: the
+        // button that added them is gone with it.
+        focusLater(() => (focusLost() ? queueAddRef.current : null))
+      } else {
+        if (!session.taskConfirmed) {
+          session.chooseTask(session.tile)
+          session.setTaskConfirmed(true)
+        }
+        if (viewRef.current === 'setup' && session.step === 1) session.setStep(2)
+        // The drop zone that held Add files… is replaced by the queue's card.
+        focusLater(() => (focusLost() ? addBatchRef.current : null))
+      }
     }
     hadJobs.current = jobs.length
   }, [jobs.length])
@@ -645,7 +665,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           session.setTaskConfirmed(true)
           setRunOnConfirm(true)
         } else if (jobs.length > 0) {
-          if (!batchRunning && !running && bin?.ok && !blocked && run.remaining > 0) void run.runBatch()
+          if (!batchRunning && !running && bin?.ok && !blocked && !batchChecks.held && run.remaining > 0) void run.runBatch()
         } else if (canRun) void run.run()
         break
       case 'cancel':
@@ -717,6 +737,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       logRef={logRef}
     />
   )
+  // Mass-shift survey with None as its database runs the tags only (C1).
+  const runSuffix = session.dbChoice === 'none' ? ' (tags only)' : undefined
   const runBarWith = (nav?: ActionNav): JSX.Element => (
     <RunBar
       nav={nav}
@@ -752,6 +774,23 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       }}
       onRun={run.run}
       onRunBatch={(only) => run.runBatch(only)}
+      runSuffix={runSuffix}
+      batchHeld={busy ? null : batchChecks.heldWhy}
+      batchInstrument={
+        jobs.length > 0 && !busy
+          ? {
+              text: (() => {
+                const p = shownInstrument(values, session.instrument)
+                return p ? presetText(p) : 'Custom tolerance'
+              })(),
+              change: () => {
+                setView('setup')
+                session.goStep(2)
+                focusLater(() => document.getElementById('instrument'))
+              }
+            }
+          : null
+      }
       plan={<PlanFooter session={session} run={run} />}
     />
   )
@@ -775,11 +814,16 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // the slot Run has elsewhere; filled on Outputs, the wizard's last step
   // (doc/GUI-SETUP-WIZARD.md 2.3). After a failed batch with nothing left,
   // Retry failed takes the slot.
-  const queueDisabled = batchRunning || running || !bin?.ok || !!blocked || notFound.length > 0
+  const queueDisabled = batchRunning || running || !bin?.ok || !!blocked || notFound.length > 0 || batchChecks.held
   // Why the queue's Run is disabled, said beside it (as in the run bar).
   const queueBlocked = !busy && (Object.keys(session.invalid).length > 0 || refused.length > 0)
+  const queueHeld = !busy && !queueBlocked && jobs.length > 0 ? batchChecks.heldWhy : null
   const queuePreflight = queueBlocked ? (
     <Preflight id="queue-preflight" invalid={session.invalid} refused={refused} fixes={session.fixes} onFix={session.applyFix} goTo={goTo} />
+  ) : queueHeld ? (
+    <p className="warn" id="queue-preflight">
+      {queueHeld}
+    </p>
   ) : null
   const queueRun = (nav: ActionNav): JSX.Element | null => {
     const cls = nav.next ? 'secondary' : 'primary'
@@ -789,13 +833,14 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           type="button"
           className={cls}
           disabled={queueDisabled}
-          aria-describedby={queueBlocked ? 'queue-preflight' : undefined}
+          aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
           onClick={() => {
             void run.runBatch()
             setView('batch')
           }}
         >
           Run {run.remaining} {run.remaining === 1 ? 'file' : 'files'}
+          {runSuffix}
         </button>
       )
     if (run.failedJobs > 0)
@@ -933,6 +978,15 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                 detectedInstrument={detectedPreset}
                 notFound={notFound}
                 notCheckedNote={inspector.pre.notChecked === NOT_CHECKED_NO_PROBE ? inspector.pre.notChecked : null}
+                batchChecks={
+                  <BatchChecks
+                    state={batchChecks}
+                    onFix={(fix) => {
+                      if (fix.instrument) session.chooseInstrument(fix.instrument)
+                      if (fix.params) session.setValues((v) => ({ ...v, ...fix.params }))
+                    }}
+                  />
+                }
                 legacyAuto={inspector.legacyAuto}
                 inspector={
                   <PreStartPanel

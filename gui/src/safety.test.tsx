@@ -61,7 +61,7 @@ describe('P0a: one log per batch job', () => {
     const mock = installMockBridge()
     const c = await renderApp()
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML', '/d/c.mzML'])
-    await click(screen.getByRole('button', { name: /^Run 3 remaining files$/ }))
+    await click(screen.getByRole('button', { name: /^Run 3 files$/ }))
     await act(async () => mock.emitLog('a: reading spectra'))
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
@@ -109,7 +109,7 @@ describe('P0a: one log per batch job', () => {
     const mock = installMockBridge()
     const c = await renderApp()
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
-    await click(screen.getByRole('button', { name: /^Run 2 remaining files$/ }))
+    await click(screen.getByRole('button', { name: /^Run 2 files$/ }))
     await act(async () => mock.emitLog('a: Error: one'))
     await act(async () => mock.emitDone({ ok: false, code: 1, runId: 1 }))
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
@@ -177,7 +177,7 @@ describe('P0a: partial outputs after a cancel or failure', () => {
     const mock = installMockBridge()
     const c = await renderApp()
     await addBatch(mock, ['/d/a.mzML'])
-    await click(screen.getByRole('button', { name: /^Run 1 remaining file$/ }))
+    await click(screen.getByRole('button', { name: /^Run 1 file$/ }))
     await click(screen.getByRole('button', { name: 'Cancel' }))
     await act(async () =>
       mock.emitDone({ ok: false, code: null, cancelled: true, runId: 1, cleanup: { removed: ['/d/a.tags.tsv'], renamed: [], failed: [] } })
@@ -242,7 +242,7 @@ describe('P0a: existing outputs are confirmed before the run, never after', () =
     mock.existingOutputs = ['/d/a.tags.tsv', '/d/c.tags.tsv']
     await renderApp()
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML', '/d/c.mzML'])
-    await click(screen.getByRole('button', { name: /^Run 3 remaining files$/ }))
+    await click(screen.getByRole('button', { name: /^Run 3 files$/ }))
     const ask = screen.getByRole('alertdialog')
     expect(ask.textContent).toContain('2 outputs already exist')
     expect(ask.textContent).toContain('/d/a.tags.tsv')
@@ -259,11 +259,11 @@ describe('P0a: existing outputs are confirmed before the run, never after', () =
     mock.existingOutputs = ['/d/a.tags.tsv']
     const c = await renderApp()
     await addBatch(mock, ['/d/a.mzML'])
-    await click(screen.getByRole('button', { name: /^Run 1 remaining file$/ }))
+    await click(screen.getByRole('button', { name: /^Run 1 file$/ }))
     await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: "Don't run" }))
     expect(mock.runCalls).toHaveLength(0)
     expect(c.querySelector('li.job.queued')).not.toBeNull()
-    expect((screen.getByRole('button', { name: /^Run 1 remaining file$/ }) as HTMLButtonElement).disabled).toBe(false)
+    expect((screen.getByRole('button', { name: /^Run 1 file$/ }) as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('a tags file whose recorded run was cancelled opens as incomplete, not as a table', async () => {
@@ -319,7 +319,7 @@ describe('P0a: close guard', () => {
     const mock = installMockBridge()
     await renderApp()
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
-    await click(screen.getByRole('button', { name: /^Run 2 remaining files$/ }))
+    await click(screen.getByRole('button', { name: /^Run 2 files$/ }))
     expect(mock.busyCalls[mock.busyCalls.length - 1]).toBe(true) // the backend knows a batch is on
     await act(async () => mock.emitCloseRequested('quit'))
     expect(screen.getByRole('alertdialog').textContent).toMatch(/and the rest of the batch/)

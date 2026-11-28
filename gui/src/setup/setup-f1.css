@@ -1,0 +1,19 @@
+/* Setup fixes of the 1.16.5 UI test (track F1). */
+
+/* C1: Mass-shift survey's protein database, one required choice of three. */
+.db-choice { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3) var(--space-3); margin: 0; min-width: 0; }
+.db-choice.todo { border-color: var(--flag-text); }
+.db-choice legend { padding: 0 4px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 6px; max-width: 100%; }
+.db-choice legend .help.brief { margin: 0; display: inline; }
+.db-opts { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: var(--space-2) var(--space-4); align-items: start; }
+.db-opt { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.db-opt-head { display: flex; align-items: center; gap: 6px; }
+.db-opt label.radio { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; cursor: pointer; }
+.db-opt select { width: 100%; }
+.db-opt .help.brief { margin: 0; }
+/* The FASTA field's own label repeats the radio's: kept for its name, out of sight. */
+.db-opt .field > .label-row { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (max-width: 1100px) { .db-opts { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); } }
+/* Step 4 of a tags-only survey: a warning box, not grey text. */
+p.db-none-note { background: var(--flag-bg); color: var(--flag-text); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); font-size: var(--text-sm, 13px); }
+p.db-none-note .link { color: inherit; text-decoration: underline; }
