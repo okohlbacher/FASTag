@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Thermo .raw: less time before and after the tagging loop.** Every output is byte-identical (tags, census,
+  census summary, `-qc_out`), at any `-threads`. (1) The probes decide from the scan header what they can: the
+  ion-trap probe of `-tolerance_by_analyzer` (and the `-complement_tolerance_unit auto` draw) reads the peaks only
+  of a candidate whose header passes (MS2, a precursor, the analyser of its filter string), no longer decoding
+  every candidate with its parent MS1; the candidates, the probe spectra and the acquisition check's 4000 MS2
+  headers are read in parallel. The tolerance probe is no longer read when its warning cannot be given
+  (`-tolerance_by_analyzer on`, input not MGF). (2) `-qc_out`: the second reader that reads the scans as acquired
+  for the resolution opens on a thread of its own while the probes and the loop run (with more than one thread),
+  and the sampled scans are read and measured in parallel. (3) The .NET runtime that hosts Thermo's reader runs
+  with tiered PGO off and, with more than one thread, the server GC with at most 4 heaps (`DOTNET_TieredPGO=0`,
+  `DOTNET_gcServer=1`, `DOTNET_GCHeapCount`, `DOTNET_GCNoAffinitize=1`; a value the user sets wins). Peak memory
+  grows by about 0.3-0.5 GB at 32 threads. `FASTAG_TIMING=1` also prints `FASTAG_TIMING_STEPS`, the named steps
+  before and after the loop.
+
 - **Census columns `tic` and `xrea` (census format 4).** `-census` writes two more columns after
   `res_cover_exact`: `tic`, the summed intensity of the spectrum's peaks as read, and `xrea`, Xrea (Na & Paek,
   J Proteome Res 2006) over the same peaks (area between the diagonal and the cumulative intensity curve of the
