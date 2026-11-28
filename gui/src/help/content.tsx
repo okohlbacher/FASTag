@@ -109,7 +109,7 @@ export const START: HelpPage = {
               Check the instrument suggestion and the checks below the input. Under About these spectra (step 2), choose the
               <strong> Instrument</strong>, which sets the <L to="param-fragment_tolerance">fragment tolerance</L>: 20 <G to="gloss-ppm">ppm</G> is a starting
               point for high-resolution MS2; 0.5 Da is a starting point for ion-trap MS2. Spectra the file marks as
-              ion-trap are tagged at 0.5 Da whatever the preset (Advanced › {groupOf('tolerance_by_analyzer')}); the
+              ion-trap are tagged at 0.5 Da regardless of the preset (Advanced › {groupOf('tolerance_by_analyzer')}); the
               preset sets the tolerance of all other spectra and of the reports. Use the analyser that
               measured the fragments, not just the instrument name. Apply a suggested preset only when it fits
               your acquisition.
@@ -493,7 +493,7 @@ export const TAGS: HelpPage = {
           <p>
             Use the analyser that measured MS2 to choose the setting: 20 ppm is a starting point for high-resolution
             Orbitrap, Astral or TOF spectra; 0.5 Da for ion-trap spectra. Ion-trap spectra that the file marks as
-            such are tagged at the ion-trap tolerance (0.5 Da) whatever this setting, which then applies to the
+            such are tagged at the ion-trap tolerance (0.5 Da) regardless of this setting, which then applies to the
             other spectra and to the placement and mass-shift reports. Too narrow a window loses real steps;
             too wide a window admits more chance matches. Changing the unit to ppm cannot make low-resolution
             data high-resolution. With a Da tolerance, the default digest and label rules make no call.
@@ -914,7 +914,7 @@ export const DIGEST: HelpPage = {
           </p>
           <p>
             &quot;Equals&quot; means within 0.008 Da (<L to="param-digest_window">digest window</L>). C counts at its
-            carbamidomethyl mass (160.031 Da), whatever the fixed modifications say, so with another cysteine
+            carbamidomethyl mass (160.031 Da), regardless of the fixed modifications, so with another cysteine
             modification no end counts as C. K with a TMT, TMTpro, iTRAQ4 or heavy label counts as K; heavy R (Arg10)
             is left out of the protease counts.
           </p>

@@ -274,7 +274,7 @@ export const FAQ: FaqEntry[] = [
       <>The <L to="gloss-e-value">E-value</L> cutoff (<C>max_evalue</C>) is low, or the file holds no MS2 spectra.</>
     ],
     fixes: [
-      <>Set the Instrument to the analyser that measured the MS2 spectra: 20 ppm for Orbitrap, Astral and TOF data, Ion trap CID 0.5 Da for an ion trap. Ion-trap spectra that the file marks as such are tagged at 0.5 Da whatever the preset (Advanced › {groupOf('tolerance_by_analyzer')}). See <L to="param-fragment_tolerance">Fragment tolerance</L>.</>,
+      <>Set the Instrument to the analyser that measured the MS2 spectra: 20 ppm for Orbitrap, Astral and TOF data, Ion trap CID 0.5 Da for an ion trap. Ion-trap spectra that the file marks as such are tagged at 0.5 Da regardless of the preset (Advanced › {groupOf('tolerance_by_analyzer')}). See <L to="param-fragment_tolerance">Fragment tolerance</L>.</>,
       <>Centroid profile spectra first (for example with OpenMS PeakPickerHiRes or msconvert), or convert the run to mzPeak, which FASTag centroids as it reads.</>,
       <>Run once without a sequence database to see how many tags there are at all.</>
     ]
