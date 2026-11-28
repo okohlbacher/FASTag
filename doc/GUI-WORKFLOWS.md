@@ -368,7 +368,7 @@ under "Other analyses" there.
 | Tagging, advanced (global) | `orientation` | Orientation | Advanced (all); needs Filter database or Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation proteome |  |
 | Tagging, advanced (global) | `isobaric_tolerance` | Isobaric tolerance | Advanced (all); needs Filter database or Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation proteome |  |
 | Keep only tags found in a database (global) | `fasta` | Filter database | Inputs, optional (W1, W3); Advanced (W2, W4, W6, W7) |  |
-| Keep only tags found in a database (global) | `min_filter_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); needs Filter database |  |
+| Keep only tags found in a database (global) | `min_filter_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
 | Sampling and checks (global) | `subsample_fraction` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
@@ -401,30 +401,30 @@ under "Other analyses" there.
 | Mass-shift survey, advanced (W3) | `delta_loc_null` | Localization null shift | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_name_tolerance` | Naming tolerance | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_name_tolerance_unit` | Delta name tolerance unit | the unit beside Naming tolerance |  |
-| Mass-gap report (W3) | `massgap_max_mods` | Modifications per gap | Advanced (all); needs Tag placements or Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_min_bin` | Spectra per histogram row | Advanced (all); needs Tag placements or Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_min_share` | Minimum share of a peak | Advanced (all); needs Tag placements or Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_min_spectra` | Minimum spectra of a peak | Advanced (all); needs Tag placements or Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_silac_min` | SILAC: minimum shifted spectra | Advanced (all); needs Tag placements or Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_silac_share` | SILAC: minimum share of shifted spectra | Advanced (all); needs Tag placements or Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_top` | Most frequent modifications listed | Advanced (all); needs Tag placements or Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_window` | Gap window (ppm runs) | Advanced (all); needs Tag placements or Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_window_da` | Gap window (Da runs) | Advanced (all); needs Tag placements or Mass-gap report |  |
+| Mass-gap report (W3) | `massgap_max_mods` | Modifications per gap | Advanced (all); needs Tag placements and Mass-gap report |  |
+| Mass-gap report (W3) | `massgap_min_bin` | Spectra per histogram row | Advanced (all); needs Tag placements and Mass-gap report |  |
+| Mass-gap report (W3) | `massgap_min_share` | Minimum share of a peak | Advanced (all); needs Tag placements and Mass-gap report |  |
+| Mass-gap report (W3) | `massgap_min_spectra` | Minimum spectra of a peak | Advanced (all); needs Tag placements and Mass-gap report |  |
+| Mass-gap report (W3) | `massgap_silac_min` | SILAC: minimum shifted spectra | Advanced (all); needs Tag placements and Mass-gap report |  |
+| Mass-gap report (W3) | `massgap_silac_share` | SILAC: minimum share of shifted spectra | Advanced (all); needs Tag placements and Mass-gap report |  |
+| Mass-gap report (W3) | `massgap_top` | Most frequent modifications listed | Advanced (all); needs Tag placements and Mass-gap report |  |
+| Mass-gap report (W3) | `massgap_window` | Gap window (ppm runs) | Advanced (all); needs Tag placements and Mass-gap report |  |
+| Mass-gap report (W3) | `massgap_window_da` | Gap window (Da runs) | Advanced (all); needs Tag placements and Mass-gap report |  |
 | Species (W4) | `species` | Species report | set by “Species report” | W4 true, W7 true |
 | Species (W4) | `species_out` | Species report file | output “Species report” (W4, W7); Advanced (W1, W2, W3, W5, W6); needs Species report |  |
 | Species (W4) | `species_rank` | Report rank | Settings (W4); Advanced (W1, W2, W3, W5, W6, W7); needs Species report |  |
 | Species (W4) | `species_call` | Presence call | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_evidence` | Tags counted per spectrum | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_min_len` | Shortest tag looked up | Advanced (all); needs Species report |  |
-| Species, advanced (W4) | `species_use_gapped` | Count gapped tags | Advanced (all); needs Species report or Gaps |  |
+| Species, advanced (W4) | `species_use_gapped` | Count gapped tags | Advanced (all); needs Species report and Gaps |  |
 | Species, advanced (W4) | `species_deconvolve` | Subtract shared evidence | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_max_kmer_share` | Maximum taxon share of a k-mer | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_min_margin` | Minimum lead over runner-up taxon | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_orientation` | Tag orientation | Advanced (all); needs Species report |  |
-| Species, advanced (W4) | `species_call_decoys` | Decoys per tag | Advanced (all); needs Species report or Presence call |  |
-| Species, advanced (W4) | `species_call_min_units` | Minimum spectra for a call | Advanced (all); needs Species report or Presence call |  |
-| Species, advanced (W4) | `species_call_params` | Call settings file | Advanced (all); needs Species report or Presence call |  |
-| Species, advanced (W4) | `species_pi0` | Share of absent taxa (pi0) | Advanced (all); needs Species report or Presence call |  |
+| Species, advanced (W4) | `species_call_decoys` | Decoys per tag | Advanced (all); needs Species report and Presence call |  |
+| Species, advanced (W4) | `species_call_min_units` | Minimum spectra for a call | Advanced (all); needs Species report and Presence call |  |
+| Species, advanced (W4) | `species_call_params` | Call settings file | Advanced (all); needs Species report and Presence call |  |
+| Species, advanced (W4) | `species_pi0` | Share of absent taxa (pi0) | Advanced (all); needs Species report and Presence call |  |
 | Taxonomy (W4) | `taxdb` | Species reference index | Inputs, optional (W4, W7); Advanced (W1, W2, W3, W5, W6); needs Species report |  |
 | Taxonomy (W4) | `taxonomy_nodes` | Taxonomy tree (nodes.dmp) | Advanced (W1, W2, W3, W5, W6); needs Species report |  |
 | Taxonomy (W4) | `taxonomy_names` | Taxonomy names (names.dmp) | Advanced (W1, W2, W3, W5, W6); needs Species report |  |
@@ -437,12 +437,12 @@ under "Other analyses" there.
 | Shortlist, advanced (W5) | `shortlist_min_spectra` | Minimum spectra per protein | Advanced (all); needs Protein shortlist or Reduced FASTA | W5 1 |
 | Shortlist, advanced (W5) | `shortlist_top` | Proteins kept at most | Advanced (all); needs Protein shortlist or Reduced FASTA |  |
 | Shortlist, advanced (W5) | `shortlist_parsimony` | Drop subsumed proteins | Advanced (all); needs Protein shortlist or Reduced FASTA |  |
-| Shortlist, advanced (W5) | `shortlist_specificity` | Cleavage specificity | Advanced (all); needs Protein shortlist or Reduced FASTA or Search-engine configuration or Protease |  |
-| Shortlist, advanced (W5) | `shortlist_gapped` | Count gapped placements | Advanced (all); needs Protein shortlist or Reduced FASTA or Protease | W5 true |
+| Shortlist, advanced (W5) | `shortlist_specificity` | Cleavage specificity | Advanced (all); needs Protein shortlist or Reduced FASTA or Search-engine configuration and Protease |  |
+| Shortlist, advanced (W5) | `shortlist_gapped` | Count gapped placements | Advanced (all); needs Protein shortlist or Reduced FASTA and Protease | W5 true |
 | Shortlist, advanced (W5) | `shortlist_max_evalue` | E-value cutoff for placements | Advanced (all); needs Protein shortlist or Reduced FASTA | W5 100 |
 | Shortlist, advanced (W5) | `shortlist_force` | Write for non-tryptic runs | Advanced (all); needs Reduced FASTA or Search-engine configuration |  |
 | Shortlist, advanced (W5) | `shortlist_decoy_affix` | Decoy name markers | Advanced (all); needs Protein shortlist or Reduced FASTA |  |
-| Search configuration (W5) | `search_config_template` | Comet template | Inputs › About these spectra (W5); Advanced (W1, W2, W3, W4, W6, W7); needs Search-engine configuration or Search engine |  |
+| Search configuration (W5) | `search_config_template` | Comet template | Inputs › About these spectra (W5); Advanced (W1, W2, W3, W4, W6, W7); needs Search-engine configuration and Search engine |  |
 | Search configuration (W5) | `search_decoy_prefix` | Decoy prefix | Advanced (all); needs Search-engine configuration |  |
 | Search configuration (W5) | `search_isotope_errors` | Precursor isotope errors | Advanced (all); needs Search-engine configuration |  |
 | Search configuration (W5) | `search_missed_cleavages` | Missed cleavages in the search | Advanced (all); needs Search-engine configuration |  |
@@ -453,12 +453,12 @@ under "Other analyses" there.
 | Identifiability (W6) | `census_score` | Identifiability score | set by “Spectra ranked by identifiability”; needs Identifiability table | W6 true |
 | Identifiability (W6) | `census_out` | Identifiability table | output “Identifiability table” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table |  |
 | Identifiability (W6) | `census_summary_out` | Identifiability summary | output “Identifiability summary” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table |  |
-| Identifiability (W6) | `census_sorted_out` | Spectra ranked by identifiability | output “Spectra ranked by identifiability” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table or Identifiability score | W6 census_sorted.tsv |
+| Identifiability (W6) | `census_sorted_out` | Spectra ranked by identifiability | output “Spectra ranked by identifiability” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifiability score | W6 census_sorted.tsv |
 | Identifiability (W6) | `census_ids` | Identifications | Inputs, optional (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table |  |
-| Identifiability (W6) | `census_ids_fdr` | ID q-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table or Identifications or Accept hits |  |
-| Identifiability (W6) | `census_triage_evalue` | Triage E-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table or Identifications |  |
-| Identifiability, advanced (W6) | `census_ids_accept` | Accept hits | Advanced (all); needs Identifiability table or Identifications |  |
-| Identifiability, advanced (W6) | `census_ids_exact` | Exact spectrum match | Advanced (all); needs Identifiability table or Identifications |  |
+| Identifiability (W6) | `census_ids_fdr` | ID q-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifications and Accept hits |  |
+| Identifiability (W6) | `census_triage_evalue` | Triage E-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifications |  |
+| Identifiability, advanced (W6) | `census_ids_accept` | Accept hits | Advanced (all); needs Identifiability table and Identifications |  |
+| Identifiability, advanced (W6) | `census_ids_exact` | Exact spectrum match | Advanced (all); needs Identifiability table and Identifications |  |
 | Digest and labels (W7) | `digest_out` | Digest report | output “Digest report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 digest.tsv |
 | Digest and labels (W7) | `label_out` | Label report | output “Label report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 label.tsv |
 | Digest and labels (W7) | `digest_models` | Protease models file | Advanced (all); needs Digest report |  |
@@ -477,7 +477,7 @@ under "Other analyses" there.
 | Alkylation (W7) | `alkylation_proteome` | Alkylation proteome | Advanced (all); needs Alkylation report |  |
 | Alkylation (W7) | `alkylation_min_share` | Minimum share for a call | Advanced (all); needs Alkylation report or Alkylation from tags |  |
 | Alkylation (W7) | `alkylation_min_spectra` | Minimum spectra for a call | Advanced (all); needs Alkylation report or Alkylation from tags |  |
-| Alkylation (W7) | `alkylation_window` | Mass window | Advanced (all); needs Alkylation report or Protein database or Filter database or Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation proteome |  |
+| Alkylation (W7) | `alkylation_window` | Mass window | Advanced (all); needs Alkylation report and Protein database or Filter database or Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation proteome |  |
 | Glycopeptides (W7) | `glyco` | Oxonium flagging | set by “Glycopeptide report” | W7 true |
 | Glycopeptides (W7) | `glyco_out` | Glycopeptide report file | output “Glycopeptide report” (W7); Advanced (W1, W2, W3, W4, W5, W6); needs Oxonium flagging |  |
 | Glycopeptides (W7) | `glyco_min_fraction` | Minimum oxonium intensity | Advanced (all); needs Oxonium flagging |  |

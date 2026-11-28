@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest'
 import manifest from '../params.generated.json'
 import { ALWAYS_SENT, PARAMS, SECTIONS, UNIT_PARAMS, dependsOf, humanName, masters, uiOf, valueOfUnit } from '../paramLayout'
 import { advancedParams, ownerOf, WIRED } from '../setup/SetupForm'
+import { stepTwoDependents } from '../setup/inputs'
 import { INSTRUMENTS, presetText } from '../setup/presets'
 import { PRODUCTS } from '../setup/products'
 import { TASKS, TASK_GROUPS, TILE_ORDER, LANDING_TASK, taskById, type Task } from '../setup/tasks'
@@ -57,8 +58,16 @@ function where(name: string): string {
   // Where Advanced shows it, as SetupForm lays Advanced out per workflow.
   const adv = TASKS.filter((t) => advancedParams(t).includes(name))
   if (adv.length) parts.push(`Advanced (${adv.length === TASKS.length ? 'all' : ws(adv)})`)
-  const needs = dependsOf(name).filter((d) => !d.replaced).flatMap(masters)
-  if (needs.length) parts.push(`needs ${needs.map(humanName).join(' or ')}`)
+  // Under an input of step 2 once that input is set (Shortest tag matched
+  // under the Filter database).
+  const under = TASKS.flatMap((t) => [...stepTwoDependents(t, [name]).keys()].map((k) => [t, k] as const))
+  for (const k of [...new Set(under.map(([, k]) => k))])
+    parts.push(`Inputs, under ${humanName(k)} once set (${ws(under.filter(([, x]) => x === k).map(([t]) => t))})`)
+  // Each dependency must hold; within one, any of its settings will do.
+  const needs = dependsOf(name)
+    .filter((d) => !d.replaced)
+    .map((d) => masters(d).map(humanName).join(' or '))
+  if (needs.length) parts.push(`needs ${needs.join(' and ')}`)
   return parts.join('; ')
 }
 
@@ -140,12 +149,20 @@ describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
     const table = doc.slice(doc.indexOf('### Values each workflow sets'), doc.indexOf('## 2. Parameters per workflow'))
     for (const t of TASKS) {
       const row = table.split('\n').find((l) => l.startsWith(`| ${W[t.id]} |`)) ?? ''
-      for (const [k, v] of Object.entries(t.values)) {
-        if (k === 'threads') continue
-        const shown = typeof v === 'string' && /\.(tsv|fasta|json|params)$/.test(v) ? `\`${k}\`` : `\`${k} ${String(v)}\``
-        expect(row, `${W[t.id]} ${k}`).toContain(shown)
+      // The values the row states, before its first remark in brackets.
+      const cell = row.split('|')[2] ?? ''
+      const stated = [...cell.split(' (')[0].matchAll(/`([a-z_]+)(?: ([^`]+))?`/g)].map((m) => [m[1], m[2]] as const)
+      const own = Object.entries(t.values).filter(([k]) => k !== 'threads')
+      expect(stated.map(([k]) => k).sort(), W[t.id]).toEqual(own.map(([k]) => k).sort())
+      for (const [k, v] of stated) {
+        const want = String(t.values[k])
+        // Output files are named after the run: the doc names the option only.
+        if (/\.(tsv|fasta|json|params)$/.test(want)) expect(v, `${W[t.id]} ${k}`).toBeUndefined()
+        else expect(v, `${W[t.id]} ${k}`).toBe(want)
       }
     }
+    const all = table.split('\n').find((l) => l.startsWith('| all run workflows |')) ?? ''
+    for (const [k, v] of Object.entries(TASKS[0].values).filter(([k]) => k === 'threads')) expect(all).toContain(`\`${k} ${String(v)}\``)
   })
 
   it('a duplicated generated block is refused', () => {
