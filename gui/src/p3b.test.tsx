@@ -232,7 +232,7 @@ describe('copy row and copy USI', () => {
     stubClipboard()
     await renderTable()
     await click(screen.getByRole('button', { name: 'Columns…' }))
-    await click(screen.getByRole('checkbox', { name: 'Charge' }))
+    await click(screen.getByRole('checkbox', { name: 'Fragment charge' }))
     await key(table(), 'ArrowDown')
     await key(activeRow()!, 'c', { ctrlKey: true })
     expect(writeText).toHaveBeenCalledWith(SHOWN(ROWS[0]).filter((_, k) => k !== 2).join('\t'))

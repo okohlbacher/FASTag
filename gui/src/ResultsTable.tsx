@@ -76,7 +76,8 @@ const LABEL: Record<string, string> = {
   spectrum: 'Spectrum',
   tag: 'Tag',
   length: 'Length',
-  charge: 'Charge',
+  // M5: the fragment ions' charge, not the precursor's (QC, Triage).
+  charge: 'Fragment charge',
   nterm_mass: 'N-term mass',
   cterm_mass: 'C-term mass',
   extended: 'Extended',
@@ -101,6 +102,36 @@ const LABEL: Record<string, string> = {
   q_db: 'Database q-value'
 }
 export const columnLabel = (c: string): string => LABEL[c] ?? c
+
+/// What an E-value is, in one sentence (wording rules): the header tooltip
+/// of every E-value column.
+export const EVALUE_TITLE = 'E-value: the number of tags at least this good expected by chance in this spectrum; lower is better. A spectrum is tagged when its best tag has 0.01 or less.'
+
+/// M5: what each column of the tags table holds, as its header tooltip.
+const HEAD_TITLE: Record<string, string> = {
+  spectrum: 'The spectrum the tag was read from: its scan number (the full native ID in the cell tooltip).',
+  tag: 'The residues read off the fragment-ion ladder, N- to C-terminal.',
+  length: 'Residues in the tag.',
+  charge: 'The charge of the fragment ions the tag was read from (1 = singly charged); not the precursor charge.',
+  nterm_mass: 'Mass (Da) of the peptide before the tag: the part the tag does not cover on the N-terminal side.',
+  cterm_mass: 'Mass (Da) of the peptide after the tag: the part the tag does not cover on the C-terminal side.',
+  extended: 'The tag grew beyond its seed (Extension).',
+  gapped: 'The tag spells two residues from one summed mass (a gap).',
+  evalue: EVALUE_TITLE,
+  min_conf: 'The weakest step score of the tag, from 0 to 1 (1 = certain). A score of the whole tag, not the per-residue confidence.',
+  mean_conf: 'The average step score of the tag, from 0 to 1 (1 = certain). A score of the whole tag, not the per-residue confidence.',
+  fasta_hit: 'Whether the tag occurs in the protein database the run was given.',
+  db_proteins: 'The database proteins the tag occurs in, with its position.',
+  db_genes: 'The genes of those proteins.',
+  db_protein_count: 'How many database proteins hold the tag.',
+  proforma: 'The tag in ProForma notation: peptide notation with modifications.',
+  res_conf: 'Per-residue confidence: one value per residue, in percent (100 = certain).',
+  usi: 'USI: a public link to the spectrum (Universal Spectrum Identifier).',
+  series: 'Which ion series (b or y) the tag was read off, from a terminal anchor; - when not measured.',
+  terminus: 'Every terminal anchor found for the tag.',
+  q_db: 'The estimated false-match rate of the database filter at this E-value, calibrated on the entrapment database.'
+}
+export const columnTitle = (c: string): string | undefined => HEAD_TITLE[c]
 
 // Not shown until ticked under Columns: the tag says its length, the two
 // confidence columns sum up the per-residue ones.
@@ -1534,7 +1565,12 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                       className="rt-th"
                       style={{ flex: 1, minWidth: 0 }}
                       onClick={() => clickSort(c)}
-                      title={`Sort by ${label}`}
+                      // m13: the width by keyboard on the header itself (Alt or
+                      // Shift with ← →); the separator is out of the Tab order.
+                      onKeyDown={(e) => {
+                        if ((e.altKey || e.shiftKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) resizeKey(c, e)
+                      }}
+                      title={`Sort by ${label}.${columnTitle(c) ? ` ${columnTitle(c)}` : ''} Alt+← or Alt+→ changes the width.`}
                     >
                       {label}
                       {sort?.column === c && (
@@ -1550,8 +1586,8 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                       aria-valuenow={width(c)}
                       aria-valuemin={MIN_W}
                       aria-valuemax={MAX_W}
-                      tabIndex={0}
-                      title="drag to resize, double-click to fit"
+                      tabIndex={-1}
+                      title="Drag to resize, double-click to fit (or Alt+← → on the column heading)"
                       onPointerDown={(e) => startResize(c, e)}
                       onKeyDown={(e) => resizeKey(c, e)}
                       onDoubleClick={() => resetWidth(c)}
