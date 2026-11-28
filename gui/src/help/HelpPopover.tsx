@@ -1,7 +1,8 @@
 // The (?) of a parameter (doc/GUI-WORKFLOWS.md 3, help layer 2): a popover,
-// opened by click or keyboard, with the full CLI description, the default
-// and the command-line flag, and a link to the parameter's Help entry. The
-// form itself names no CLI option; this is where the flag is shown.
+// opened by click or keyboard, with one short description (at most three
+// sentences), the default and the command-line flag, and a link to the
+// parameter's Help entry, which has the full text and the CLI description.
+// The form itself names no CLI option; this is where the flag is shown.
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type JSX } from 'react'
 import { HelpLink } from './HelpLink'
@@ -40,20 +41,41 @@ function clipBox(el: HTMLElement): { left: number; right: number } {
   return { left: 0, right: document.documentElement.clientWidth || window.innerWidth }
 }
 
+/// The most sentences a popover shows (text and tip together); the rest is
+/// in the Help entry its "More in Help" opens.
+export const POPOVER_SENTENCES = 3
+
+/// @p t split into sentences. A full stop after a common abbreviation
+/// ("e.g.", "i.e.", "vs.") or inside a number ("0.5") ends none.
+export function sentences(t: string): string[] {
+  const out: string[] = []
+  for (const piece of t.split(/(?<=[.!?])\s+/)) {
+    const prev = out[out.length - 1]
+    if (prev !== undefined && /(?:^|[\s(])(?:e\.g|i\.e|vs|cf|approx|etc)\.$/i.test(prev)) out[out.length - 1] = `${prev} ${piece}`
+    else out.push(piece)
+  }
+  return out.filter((x) => x.trim() !== '')
+}
+
 /// The popover's texts without what its facts row says: a sentence that
 /// only states the default ("20 is the default.") goes, as does the value
 /// that turns the option off ("0 turns the cutoff off"), which the row
-/// names once. The plain text (PARAM_UI help), when there is one, comes
-/// first; the CLI's description follows in smaller type (@p cli) unless it
-/// says nothing the plain text does not: marked so (@p covered, PARAM_UI
-/// help.cliCovered), or every word of it is in the plain text. Pure, for
-/// vitest.
+/// names once.
+///
+/// One description only (1.16.5 UI test, M11): the plain text (PARAM_UI
+/// help) when there is one, else the CLI's description. The CLI's
+/// description is never shown beside the plain text; @p cli says that it
+/// holds facts the plain text lacks (it is not marked @p covered, PARAM_UI
+/// help.cliCovered, and has words the plain text does not), which the Help
+/// entry's "Command-line description" shows. Text and tip together keep at
+/// most POPOVER_SENTENCES sentences (the tip one of them); @p cut says that
+/// sentences were left out. Pure, for vitest.
 export function popoverTexts(
   description: string,
   more?: string,
   tip?: string,
   covered?: boolean
-): { text: string; cli?: string; tip?: string; off?: string } {
+): { text: string; cli?: string; tip?: string; off?: string; cut?: true } {
   let off: string | undefined
   const clean = (t: string | undefined): string | undefined => {
     if (!t) return t
@@ -80,7 +102,18 @@ export function popoverTexts(
   // Against the text as written: its off sentence goes to the facts row,
   // and still says what the CLI line does.
   const cli = m && d && !covered && !saysNothingNew(d, `${more ?? ''} ${tip ?? ''}`) ? d : undefined
-  return { text: m ?? d, ...(cli ? { cli } : {}), ...(t ? { tip: t } : {}), ...(off ? { off } : {}) }
+  const tipS = t ? sentences(t) : []
+  const tipKept = tipS.slice(0, 1)
+  const textS = sentences(m ?? d)
+  const textKept = textS.slice(0, Math.max(1, POPOVER_SENTENCES - tipKept.length))
+  const cut = textKept.length < textS.length || tipKept.length < tipS.length
+  return {
+    text: textKept.join(' '),
+    ...(cli ? { cli } : {}),
+    ...(tipKept.length ? { tip: tipKept.join(' ') } : {}),
+    ...(off ? { off } : {}),
+    ...(cut ? { cut: true as const } : {})
+  }
 }
 
 /// Every word of @p cli (4 letters or more, numbers too) is in @p plain:
@@ -150,7 +183,6 @@ export default function HelpPopover({ name, label, description, deflt, more, tip
       {open && (
         <span id={id} ref={pop} className={`help-pop${align === 'right' ? ' right' : ''}`} role="dialog" aria-label={`About ${label}`}>
           <span className="help-pop-text">{shown.text}</span>
-          {shown.cli && <span className="help-pop-more help-pop-cli">{shown.cli}</span>}
           {shown.tip && <span className="help-pop-more help-pop-tip">{shown.tip}</span>}
           {/* The dash is written here, once: copied, the flag is what the
               CLI takes (-max_evalue, never --max_evalue). */}
