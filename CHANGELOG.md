@@ -5,11 +5,18 @@
 - **Faster tag scoring, same output.** The tagger scores a gapped path's spellings from one set of peak terms
   (intensity and complement p-values once per path, one E-value for both orders of a composition, no extra
   scoring of the best match first), builds a tag only for candidates that can be reported (their E-value is
-  known before the tag is), sorts only those, caches the complement p-value per spectrum, and looks up the
-  m/z-fidelity null and its logarithm through tables. Every output is byte-identical (tags, census, QC; checked
-  with defaults, extension, `-tag_length 4 -res_conf -diversity`, `-tag_lengths`, `-complement_midp`, no E-value
-  cutoff, Da tolerances). CPU on one ion-trap CPTAC run (0.5 Da, gaps on) falls by 70 % at one thread and 57 % at
-  eight; on an Orbitrap run (20 ppm) by 28 % and 13 %.
+  known before the tag is; without an E-value cutoff, `-max_evalue 0`, every candidate is built at once as
+  before, so peak memory stays that of 1.16.4), sorts only those, caches the complement p-value per spectrum, and
+  looks up the m/z-fidelity null and its logarithm through tables. Every output is byte-identical at full
+  precision (`FASTAG_FULL_PRECISION=1`), at 1 and 8 threads: tags, census, QC and the other reports, with
+  defaults at ppm and Da, `-max_evalue 0 -max_tags 0`, the cutoff exactly at and one ulp around a gapped tag's
+  raw E-value, `-tag_lengths`, `-isotope_error 0 1`, `-check_header_charge both`, `-unknown_charge enumerate` on
+  an uncharged MGF, `-ion_series cz -complement_rule both -complement_midp`, `-no_deisotope -peaks_per_window 0`,
+  `-extension 3 -diversity -res_conf`, the TMT filters, `-alkylation_out`, mzPeak input, and the recon, digest,
+  label, mass-gap, glyco, species and id-format outputs (`test/score_identity_test.sh`, against a 1.16.4 build).
+  The E-value tables assume the default round-to-nearest floating-point mode. CPU on one ion-trap CPTAC run
+  (0.5 Da, gaps on) falls by 70 % at one thread and 57 % at eight; on an Orbitrap run (20 ppm) by 28 % and 13 %.
+
 - **Census columns `tic` and `xrea` (census format 4).** `-census` writes two more columns after
   `res_cover_exact`: `tic`, the summed intensity of the spectrum's peaks as read, and `xrea`, Xrea (Na & Paek,
   J Proteome Res 2006) over the same peaks (area between the diagonal and the cumulative intensity curve of the

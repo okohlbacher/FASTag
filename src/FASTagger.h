@@ -458,7 +458,8 @@ namespace FASTag
     /**
       @brief log(max(mzFidelityP(tag_peaks, sse), 1e-300)), from a table.
 
-      The same double as taking that log of mzFidelityP(), which is one of
+      The same double as taking that log of mzFidelityP() under the
+      round-to-nearest mode the table was built in, which is one of
       at most MZ_NULL_SAMPLES + 1 values per peak count; Fisher's method
       needs only the log.
 

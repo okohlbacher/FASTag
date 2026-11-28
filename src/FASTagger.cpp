@@ -27,6 +27,7 @@
 #include <tuple>
 #include <random>
 #include <utility>
+#include <stdexcept>
 
 using namespace OpenMS;
 
@@ -320,7 +321,12 @@ namespace FASTag
       std::sort(v.begin(), v.end());
     }
 
-    // The lookup index and the log table of the m/z-fidelity null.
+    // The lookup index and the log table of the m/z-fidelity null. The table
+    // holds std::log as evaluated here, at construction; scoring takes the
+    // same log at the point of use. The two agree under the default
+    // round-to-nearest mode, which FASTag never changes; a library caller that
+    // tags under another rounding mode than it built Tables under may see the
+    // last bit of an E-value differ.
     constexpr size_t MZ_BUCKETS = 4096;
     mz_index_.resize(mz_null_.size());
     mz_logp_.resize(mz_null_.size());
@@ -1140,10 +1146,23 @@ namespace FASTag
     /// and the path peaks a reported tag carries (Tag::path_mz). The indices
     /// live in one flat per-thread buffer (PathPeaks), [off, off + n): a
     /// vector per candidate would be a heap allocation per candidate.
+    /// Offsets into the per-spectrum path buffers are 40 bits wide: one
+    /// spectrum can hold more than 2^32 path entries (no caps, long seeds, a
+    /// dense spectrum), and packing offset and length into one word keeps a
+    /// candidate as small as with 32-bit offsets. checkedOffset() refuses a
+    /// buffer beyond 2^40 entries (terabytes) instead of wrapping.
+    constexpr unsigned OFF_BITS = 40, LEN_BITS = 24;
+    inline uint64_t checkedOffset(size_t off)
+    {
+      if (static_cast<uint64_t>(off) >> OFF_BITS)
+        throw std::length_error("FASTag: one spectrum's candidate paths exceed 2^40 buffer entries");
+      return static_cast<uint64_t>(off);
+    }
     struct ScoredTag
     {
       Tag tag;
-      uint32_t off = 0, n = 0;
+      uint64_t off : OFF_BITS;   ///< pathPeaks() range [off, off + n)
+      uint64_t n : LEN_BITS;
     };
     /// The flat buffer of ScoredTag's peak indices, reused across spectra.
     std::vector<uint32_t>& pathPeaks()
@@ -1161,9 +1180,11 @@ namespace FASTag
     struct Cand
     {
       double evalue = 1;
-      uint32_t off = 0, n = 0;     ///< pathPeaks() range
-      uint32_t soff = 0, sn = 0;   ///< pathSteps() range
-      int charge = 1;
+      uint64_t off : OFF_BITS;     ///< pathPeaks() range [off, off + n)
+      uint64_t n : LEN_BITS;
+      uint64_t soff : OFF_BITS;    ///< pathSteps() range [soff, soff + sn)
+      uint64_t sn : LEN_BITS;
+      uint8_t charge = 1;          ///< fragment charge, at most 8 (Prepared::n_frag_charges)
       bool gapped = false, extended = false;
     };
     std::vector<Step>& pathSteps()
@@ -1187,33 +1208,45 @@ namespace FASTag
     /// Cost: the spellings differ only in the gap's pair mass, so the terms that
     /// depend on the peaks alone (PathTerms) are computed once per path, a
     /// composition's two orders share one E-value (Step::swap only changes the
-    /// spelling), and no Tag is built here (Cand).
-    void emit(std::vector<Cand>& out, size_t& n_seeds, bool extended, bool gapped,
-              const Prepared& s, const Param& p, const Tables& tab, const std::vector<uint32_t>& peaks,
-              const std::vector<Step>& path, int charge)
+    /// spelling), and no Tag is built here (Cand) -- except without an E-value
+    /// cutoff (direct, max_evalue 0): every candidate is then reported-eligible,
+    /// so it becomes a Tag right away, as before, and no Cand is kept.
+    void emit(std::vector<Cand>& out, std::vector<ScoredTag>* direct, size_t& n_seeds, bool extended,
+              bool gapped, const Prepared& s, const Param& p, const Tables& tab,
+              const std::vector<uint32_t>& peaks, const std::vector<Step>& path, int charge)
     {
       // Every spelling of the path shares its peaks: stored once.
       std::vector<uint32_t>& flat = pathPeaks();
-      const uint32_t off = static_cast<uint32_t>(flat.size());
-      const uint32_t n = static_cast<uint32_t>(peaks.size());
+      const uint64_t off = checkedOffset(flat.size());
+      const uint64_t n = peaks.size();   // a path is at most MAX_FILTER_LEN peaks, far below 2^24
       flat.insert(flat.end(), peaks.begin(), peaks.end());
       std::vector<Step>& steps = pathSteps();
       const auto push = [&](double e, const std::vector<Step>& st) {
         Cand c;
         c.evalue = e;
         c.off = off; c.n = n;
-        c.soff = static_cast<uint32_t>(steps.size());
-        c.sn = static_cast<uint32_t>(st.size());
+        c.soff = checkedOffset(steps.size());
+        c.sn = st.size();
         steps.insert(steps.end(), st.begin(), st.end());
-        c.charge = charge;
+        c.charge = static_cast<uint8_t>(charge);
         c.gapped = gapped;
         c.extended = extended;
         ++n_seeds;
         out.push_back(c);
       };
+      const auto pushTag = [&](Tag&& t) {
+        t.extended = extended;
+        ++n_seeds;
+        direct->push_back(ScoredTag{std::move(t), off, n});
+      };
       static thread_local PathTerms pt;
       pathTerms(s, tab, peaks, charge, pt);
-      if (!gapped) { push(spellingEvalue(s, p, tab, peaks, path, charge, pt), path); return; }
+      if (!gapped)
+      {
+        if (direct) pushTag(scoreSpelling(s, p, tab, peaks, path, charge, pt));
+        else push(spellingEvalue(s, p, tab, peaks, path, charge, pt), path);
+        return;
+      }
 
       size_t gi = 0;   // the gap step; peaks has one entry more than path
       while (!path[gi].gap) ++gi;
@@ -1248,14 +1281,34 @@ namespace FASTag
         if (emitted + orders > MAX_GAP_SPELLINGS) break;
         alt[gi].pair = static_cast<uint16_t>(it - P.begin());
         alt[gi].swap = false;
-        const double e = spellingEvalue(s, p, tab, peaks, alt, charge, pt);
-        push(e, alt);
-        if (orders == 2) { alt[gi].swap = true; push(e, alt); }
+        if (direct)
+        {
+          Tag v = scoreSpelling(s, p, tab, peaks, alt, charge, pt);
+          if (orders == 2)
+          {
+            Tag w = v;
+            alt[gi].swap = true;
+            w.seq = spell(tab.alphabet(), alt);
+            pushTag(std::move(v));
+            pushTag(std::move(w));
+          }
+          else pushTag(std::move(v));
+        }
+        else
+        {
+          const double e = spellingEvalue(s, p, tab, peaks, alt, charge, pt);
+          push(e, alt);
+          if (orders == 2) { alt[gi].swap = true; push(e, alt); }
+        }
         emitted += orders;
       }
       // Unreachable while the gap edge and this window agree (buildGraph
       // matched a pair inside it); kept as the original fallback.
-      if (emitted == 0) push(spellingEvalue(s, p, tab, peaks, path, charge, pt), path);
+      if (emitted == 0)
+      {
+        if (direct) pushTag(scoreSpelling(s, p, tab, peaks, path, charge, pt));
+        else push(spellingEvalue(s, p, tab, peaks, path, charge, pt), path);
+      }
     }
 
     /// Fewest peaks that can carry a tag of p.tag_length residues. A gap
@@ -1294,6 +1347,9 @@ namespace FASTag
     pathSteps().clear();
     complementCache().clear();
     size_t n_seeds = 0;
+    // No E-value cutoff: every candidate can be reported, so emit() builds the
+    // Tags directly (the pre-1.16.5 representation, no second scoring).
+    const bool direct = !(p.max_evalue > 0);
     const Alphabet& A = tables.alphabet();
 
     for (int z = 1; z <= s.n_frag_charges; ++z)
@@ -1338,7 +1394,8 @@ namespace FASTag
             // describe an extended tag, and the per-length nulls are already built.
             // Extension walks ordinary edges only, so gap_used says whether the
             // extended path is gapped.
-            emit(cands, n_seeds, grew > 0, gap_used, s, p, tables, ext_peaks, ext_path, z);
+            emit(cands, direct ? &scored : nullptr, n_seeds, grew > 0, gap_used, s, p, tables, ext_peaks,
+                 ext_path, z);
             pop_step(); dfs_stack.pop_back();
             continue;
           }
@@ -1406,6 +1463,13 @@ namespace FASTag
     static thread_local std::vector<Step> mat_path;
     const std::vector<uint32_t>& flat_peaks = pathPeaks();
     const std::vector<Step>& flat_steps = pathSteps();
+    if (direct)
+      for (ScoredTag& cand : scored)
+      {
+        cand.tag.evalue *= static_cast<double>(std::max<size_t>(n_seeds, 1));
+        if (multiplicity != 1.0) cand.tag.evalue *= multiplicity;
+        if (cand.tag.gapped) cand.tag.evalue *= gap_penalty;
+      }
     for (Cand& c : cands)
     {
       c.evalue *= static_cast<double>(std::max<size_t>(n_seeds, 1));
@@ -1426,7 +1490,7 @@ namespace FASTag
       Tag t = scoreSpelling(s, p, tables, mat_peaks, mat_path, c.charge, pt);
       t.extended = c.extended;
       t.evalue = c.evalue;
-      scored.push_back({std::move(t), c.off, c.n});
+      scored.push_back(ScoredTag{std::move(t), c.off, c.n});
     }
 
     // stable_sort, not sort: the comparator is not total (it ignores charge and
@@ -1465,7 +1529,7 @@ namespace FASTag
       if (a.tag.charge != b.tag.charge) return false;
       if (a.n < 4 || b.n < 4) return false;
       // peaks ascend: every graph edge, and so every path, runs to higher m/z.
-      const uint32_t* pa = flat.data() + a.off;
+      const uint32_t* pa = flat.data() + a.off;   // size_t offsets (ScoredTag)
       const uint32_t* pb = flat.data() + b.off;
       size_t i = 0, j = 0, shared = 0;
       while (i < a.n && j < b.n)
