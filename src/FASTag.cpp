@@ -2883,6 +2883,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   };
   const auto draw_probe = [&](Size want, auto&& keep, double* pass_s = nullptr) {
     namespace CT = FASTag::ComplTol;
+    // A local for the num_threads clauses: MSVC's OpenMP does not resolve a
+    // captured variable there.
+    const int team = read_threads;
     const FASTag::SampleMask cand = FASTag::sampleByCount(n_total, std::min<Size>(n_total, 4 * want), 0x434F4D50u);
     const auto accept = [&keep](const MSSpectrum& s) {
       return s.getMSLevel() == 2 && !s.empty() && !s.getPrecursors().empty() && keep(s);
@@ -2924,7 +2927,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         if (cand[i] && vra->getSpectrumMSLevel(i) == 2) cand_idx.push_back(i);
       std::vector<char> passed(cand_idx.size(), 0);
       std::vector<std::exception_ptr> failed(cand_idx.size());
-#pragma omp parallel for schedule(dynamic, 16) num_threads(read_threads)
+#pragma omp parallel for schedule(dynamic, 16) num_threads(team)
       for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(cand_idx.size()); ++k)
       {
         const Size uk = static_cast<Size>(k);
@@ -2964,7 +2967,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // reads them), in parallel, kept in draw order.
       probe_specs.resize(picked.size());
       std::vector<std::exception_ptr> failed(picked.size());
-#pragma omp parallel for schedule(dynamic, 4) num_threads(read_threads)
+#pragma omp parallel for schedule(dynamic, 4) num_threads(team)
       for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(picked.size()); ++k)
       {
         const Size uk = static_cast<Size>(k);
