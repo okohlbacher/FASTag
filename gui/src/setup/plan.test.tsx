@@ -173,3 +173,15 @@ describe('Spectra to read', () => {
     expect(values.subsample_fraction).toBe('0.1')
   })
 })
+
+// M6 of the 1.16.5 UI test: a changed setting as Setup lists it mid-run.
+import { settingText } from './plan'
+describe('settingText', () => {
+  it('names a setting in the form\'s words, never by its flag', () => {
+    expect(settingText('extension', '2')).toBe('Extension: 2')
+    expect(settingText('species', true)).toMatch(/: on$/)
+    expect(settingText('digest_out', '/data/run01.digest.tsv')).toBe('Digest report → run01.digest.tsv')
+    expect(settingText('fixed_modifications', [])).toMatch(/: none$/)
+    for (const t of [settingText('extension', '2'), settingText('species', true), settingText('digest_out', '/d/x.tsv')]) expect(t).not.toMatch(/(^|\s)-[a-z]/)
+  })
+})

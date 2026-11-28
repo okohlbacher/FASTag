@@ -27,6 +27,7 @@ import { focusLater } from '../app/focus'
 import { DEFAULTS, LAST_WORKFLOW, baseOf, baseValues, originText, runValues, startValues, taskById, taskOf, type Origin, type TaskId } from './tasks'
 import { applyPreset as presetValues, diffNames, droppedPaths, normalizePreset, presetDiff } from './presetDiff'
 import { carryInputs, carriedText, missingInputs, setOf, type Step } from './inputs'
+import { settingText } from './plan'
 import { importReport, iniToValues, parseIni, parsePresetFile, presetFileText } from './iniImport'
 import { defaultOut } from '../app/paths'
 import { LANDING_TASK } from './tasks'
@@ -581,9 +582,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     return files.filter(Boolean).map(baseName)
   })()
   // The parameters a run sends that differ from the defaults.
-  const changedParams = RENDERED.filter((n) => !inertBecause(n, sendable) && isChanged(n, sendable[n])).map((n) =>
-    cliText(n, sendable[n])
-  )
+  const changedParams = RENDERED.filter((n) => !inertBecause(n, sendable) && isChanged(n, sendable[n])).map((n) => settingText(n, sendable[n]))
 
   const fixes = speciesFixes(tooShort)
 

@@ -65,7 +65,7 @@ export const COLUMN_LABEL: Record<SummaryColumn, string> = {
   ms2: 'MS2 spectra',
   yield: 'Tagged (E ≤ 0.01)',
   charge: 'Charges 2+ / 3+ / 4+',
-  analyzer: 'Analyzer, resolution',
+  analyzer: 'Analyser, resolution',
   instrument: 'Instrument',
   kit: 'Isobaric kit',
   spectra: 'MS2 spectra',
@@ -201,7 +201,7 @@ export function qcCells(text: string | null | undefined): Record<(typeof QC_COLU
     ms2: ms2 == null ? none('MS2 count') : { text: ms2.toLocaleString('en-US'), call: null, note: 'MS2 spectra read' },
     yield: y == null ? none('tag yield') : { text: `${(y * 100).toFixed(1)}%`, call: null, note: 'share of MS2 spectra with a tag of E-value ≤ 0.01' },
     charge: { text: [2, 3, 4].map(share).join(' / '), call: null, note: 'shares of the precursor charges 2, 3 and 4' },
-    analyzer: analyzers.length ? { text: analyzers.map((a) => `${a}${res(a)}`).join(', '), call: null, note: 'the analyzers of the MS2 spectra, with the resolution stated or measured' } : none('analyzer counts'),
+    analyzer: analyzers.length ? { text: analyzers.map((a) => `${a}${res(a)}`).join(', '), call: null, note: 'the analysers of the MS2 spectra, with the resolution stated or measured' } : none('analyser counts'),
     instrument: instrument && instrument !== 'n/a' ? { text: instrument, call: instrument, note: 'the instrument model the file names' } : none('instrument model'),
     kit: kitCell
   }

@@ -137,7 +137,7 @@ describe('inspector before a run', () => {
     expect(runButton().getAttribute('aria-describedby')).toBe('run-held')
     expect(document.getElementById('run-held')?.textContent).toMatch(/^Run waits for the checks before the run/)
     // The preset list marks the detected one.
-    expect(screen.getByRole('option', { name: 'Ion trap CID 0.5 Da (detected)' })).toBeDefined()
+    expect(screen.getByRole('option', { name: 'Ion trap CID 0.5 Da (suggested by the file)' })).toBeDefined()
 
     const fix = within(flag).getByRole('button', { name: 'Use Ion trap CID 0.5 Da' })
     fix.focus()
@@ -164,7 +164,7 @@ describe('inspector before a run', () => {
     await flush()
     const w = checkItem(/^Warning: Ion-trap MS2 with a 20 ppm tolerance: tagged at 0.5 Da/)
     expect(w.textContent).toContain('say ITMS')
-    expect(screen.getByRole('option', { name: 'Ion trap CID 0.5 Da (detected)' })).toBeDefined()
+    expect(screen.getByRole('option', { name: 'Ion trap CID 0.5 Da (suggested by the file)' })).toBeDefined()
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
     expect(runButton().getAttribute('aria-describedby')).toBeNull()
     await click(runButton())
@@ -214,7 +214,7 @@ describe('inspector before a run', () => {
     await flush()
     expect(within(checksBefore()).getAllByRole('listitem')).toHaveLength(1)
     checkItem(/^Warning: The mzML index does not match/)
-    expect(screen.getByRole('option', { name: 'Orbitrap/TOF HCD 20 ppm (detected)' })).toBeDefined()
+    expect(screen.getByRole('option', { name: 'Orbitrap/TOF HCD 20 ppm (suggested by the file)' })).toBeDefined()
     // Added file, then Run: two actions, as without the probe.
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
     await click(runButton())

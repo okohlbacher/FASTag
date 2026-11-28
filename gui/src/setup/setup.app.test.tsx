@@ -24,7 +24,9 @@ describe('redesign: setup and run bar', () => {
     const controls = container.querySelector('.controls')!
     expect(controls.textContent).toContain('locked while FASTag runs')
     expect(controls.textContent).toContain('a.tags.tsv')
-    expect(controls.textContent).toContain('-tag_length 7')
+    expect(controls.textContent).toContain('Seed length: 7')
+    // M6 of the 1.16.5 UI test: the form's words, no command-line flag.
+    expect(controls.textContent).not.toContain('-tag_length')
     expect(container.querySelector('#p-tag_length')).toBeNull() // no editable field mid-run
     await emitDone(mock, 1, true)
     expect(container.querySelector('#p-tag_length')).not.toBeNull()

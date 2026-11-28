@@ -1192,9 +1192,9 @@ export default function SetupForm({
             <HelpPopover
               name="fragment_tolerance"
               label="Instrument"
-              description="A preset sets four options at once: the fragment tolerance, its unit, the ion series the MS/MS spectra are read as, and how hybrid (EThcD) spectra are read. Orbitrap and TOF HCD: 20 ppm, b/y ions. Orbitrap ETD: 20 ppm, c/z ions for electron-activated spectra (ion series auto). Orbitrap EThcD: as ETD, and hybrid spectra read as both b/y and c/z. Ion trap CID: 0.5 Da. timsTOF: 30 ppm. Astral: 20 ppm. Custom shows the tolerance and its unit."
+              description="Ion-trap MS2 that the file marks as such are tagged at 0.5 Da whatever the preset; the reports use the preset's tolerance."
               deflt=""
-              more="The tolerance is the largest m/z error accepted between a fragment peak and a residue mass step. Too tight loses tags; too loose admits wrong ones. Species calls are unreliable at Da tolerances. Ion-trap MS2 spectra the file marks as such are tagged at the ion-trap tolerance (0.5 Da, Advanced › Fragment tolerance by analyzer), whatever the preset; the reports use this tolerance."
+              more="A preset sets the fragment tolerance and how the MS/MS spectra are read. Choose the analyser that measured the fragments: Orbitrap, TOF or Astral 20 ppm, timsTOF 30 ppm, ion trap 0.5 Da; Custom shows the tolerance and its unit."
               flags={['fragment_tolerance', 'fragment_tolerance_unit', 'ion_series', 'ion_series_hybrid'].map((n) => ({
                 name: n,
                 deflt: PARAM_BY_NAME.get(n) ? defaultText(PARAM_BY_NAME.get(n)!) : ''
@@ -1210,14 +1210,14 @@ export default function SetupForm({
             {INSTRUMENTS.map((x) => (
               <option key={x.id} value={x.id}>
                 {presetText(x)}
-                {detectedInstrument === x.id ? ' (detected)' : ''}
+                {detectedInstrument === x.id ? ' (suggested by the file)' : ''}
               </option>
             ))}
             <option value="custom">Custom</option>
           </select>
           <div className="brief-row">
             <p id="instrument-h" className="help brief">
-              {input && !batch && !detectedInstrument ? 'Not detected from the file.' : ''}
+              {input && !batch && !detectedInstrument ? 'The file does not say which analyser measured the MS2.' : ''}
               {instrument && !instrument.validated && !custom ? ` ${instrument.label} is not validated against the paper's benchmark.` : ''}
             </p>
             {notCheckedNote && input && !batch && <NotCheckedHelp text={notCheckedNote} />}
@@ -1225,7 +1225,7 @@ export default function SetupForm({
           {custom && (
             <div className="custom-tol">
               {field('fragment_tolerance', {
-                brief: 'The tolerance and its unit, for a custom analyzer.'
+                brief: 'The tolerance and its unit, for a custom analyser.'
               })}
             </div>
           )}
@@ -1593,7 +1593,11 @@ export default function SetupForm({
             <section className="block">
               <h2>Changed from defaults</h2>
               {changedParams.length ? (
-                changedParams.map((c) => <code key={c}>{c}</code>)
+                <ul className="changed-list">
+                  {changedParams.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
               ) : (
                 <span className="muted">nothing: all parameters at their defaults</span>
               )}

@@ -312,6 +312,8 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Tags per spectrum',
     help: {
       text: 'How many tags are written per spectrum, best first; with several tag lengths, per length. 0 writes all of them.',
+      // M11 of the 1.16.5 UI test: one description in the (?), not the CLI's again.
+      cliCovered: true,
       tip: '50 is the default. Lower it for smaller files when only the best tags matter.'
     }
   },
@@ -515,7 +517,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Oxonium flagging',
     help: {
       text: 'Write a report that flags spectra with oxonium ions, the small sugar fragments that glycopeptides and glycans give off. A spectrum is flagged when at least 2 different oxonium ions are found and their summed intensity reaches the minimum fraction of the base peak; the fragments of HexNAc count only when HexNAc itself (204.087) is found.',
-      tip: 'A flag means a sugar broke apart in that spectrum; it does not identify a glycopeptide. On TMT data at 0.3 Da, a TMT reporter ion (126.128) overlaps a sugar fragment (126.055), so read the flags with care. Keep the tolerance that suits the MS2 analyzer.'
+      tip: 'A flag means a sugar broke apart in that spectrum; it does not identify a glycopeptide. On TMT data at 0.3 Da, a TMT reporter ion (126.128) overlaps a sugar fragment (126.055), so read the flags with care. Keep the tolerance that suits the MS2 analyser.'
     }
   },
   glyco_min_fraction: {
@@ -762,6 +764,8 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Fixed modifications',
     help: {
       text: "Modifications present on every residue of a kind, by their OpenMS (Unimod) name, one per line. They change that residue's mass and are not written in the tag.",
+      // M11 of the 1.16.5 UI test: one description in the (?), not the CLI's again.
+      cliCovered: true,
       tip: 'The default is Carbamidomethyl (C), for iodoacetamide alkylation. For a TMT sample add, for example, TMT6plex (K) and TMT6plex (N-term). A terminal one (N-term) appears in the mass-gap report as a peak at its mass.'
     }
   },
@@ -806,7 +810,9 @@ export const PARAM_UI: Record<string, ParamUi> = {
         'Add a res_conf column: a confidence from 0 to 100 for each residue, N- to C-terminal. De novo assembly tools can use it.'
     },
     help: {
-      text: 'Add a column with a confidence from 0 to 100 for each residue of the tag. Tools that build full peptide sequences from tags can use it.'
+      text: 'Add a column with a confidence from 0 to 100 for each residue of the tag. Tools that build full peptide sequences from tags can use it.',
+      // M11 of the 1.16.5 UI test: one description in the (?), not the CLI's again.
+      cliCovered: true
     }
   },
   usi_collection: {
@@ -1456,18 +1462,18 @@ export const PARAM_UI: Record<string, ParamUi> = {
     }
   },
   tolerance_by_analyzer: {
-    section: 'Fragment tolerance by analyzer',
-    label: 'Tolerance by analyzer',
+    section: 'Fragment tolerance by analyser',
+    label: 'Tolerance by analyser',
     help: {
-      text: 'Tags each MS2 spectrum with the tolerance of its analyzer: ion-trap spectra with the ion-trap tolerance (0.5 Da) and a complement window measured on them, Orbitrap and TOF spectra with the fragment tolerance. Off tags every spectrum with the fragment tolerance, as before 1.15.5.'
+      text: 'Tags each MS2 spectrum with the tolerance of its analyser: ion-trap spectra with the ion-trap tolerance (0.5 Da) and a complement window measured on them, Orbitrap and TOF spectra with the fragment tolerance. Off tags every spectrum with the fragment tolerance, as before 1.15.5.'
     }
   },
   fragment_tolerance_itms: {
-    section: 'Fragment tolerance by analyzer',
+    section: 'Fragment tolerance by analyser',
     label: 'Ion-trap fragment tolerance (Da)',
-    depends: [{ on: 'tolerance_by_analyzer', when: { tolerance_by_analyzer: { is: ['on'] } }, say: 'Tolerance by analyzer on', note: 'with it off every spectrum uses the fragment tolerance' }],
+    depends: [{ on: 'tolerance_by_analyzer', when: { tolerance_by_analyzer: { is: ['on'] } }, say: 'Tolerance by analyser on', note: 'with it off every spectrum uses the fragment tolerance' }],
     help: {
-      text: 'Fragment tolerance (Da) of ion-trap MS2 spectra when tolerances follow the analyzer.'
+      text: 'Fragment tolerance (Da) of ion-trap MS2 spectra when tolerances follow the analyser.'
     }
   },
   shortlist_defaults: {

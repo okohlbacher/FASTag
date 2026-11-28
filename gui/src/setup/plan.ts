@@ -2,9 +2,10 @@
 // one line, "Run QC on run01.mzML · 2 reports · 10 % of spectra". Pure text
 // from the form's values.
 
-import { PARAM_BY_NAME } from '../paramLayout'
+import { PARAM_BY_NAME, choiceText, humanName } from '../paramLayout'
+import type { ParamValue } from '../ParamField'
 import { baseName } from '../digestReport'
-import { PRODUCTS, isOn } from './products'
+import { PRODUCTS, isOn, productLabel } from './products'
 
 type V = Record<string, unknown>
 
@@ -45,4 +46,20 @@ export function planLine(label: string, values: V, ctx: { input: string; files: 
   parts.push(samplingSummary(values))
   if (batch) parts.push(ctx.outDir ? `outputs in ${ctx.outDir}` : 'outputs beside each input')
   return parts.join(' · ')
+}
+
+/// A changed setting in the form's words (M6 of the 1.16.5 UI test), as
+/// Setup lists them while a run goes: "Extension: 2", "Species report: on",
+/// "Digest report → run01.digest.tsv"; never the command-line flag.
+export function settingText(name: string, v: ParamValue): string {
+  const spec = PARAM_BY_NAME.get(name)
+  const label = productLabel(name) ?? humanName(name)
+  if (spec?.type === 'output-file') return `${label} → ${baseName(String(v ?? ''))}`
+  if (typeof v === 'boolean') return `${label}: ${v ? 'on' : 'off'}`
+  if (Array.isArray(v)) {
+    const items = v.filter((x) => x.trim() !== '')
+    return `${label}: ${items.length ? items.join(', ') : 'none'}`
+  }
+  const s = String(v ?? '')
+  return `${label}: ${s === '' ? 'not set' : spec?.choices?.length ? choiceText(name, s) : s}`
 }

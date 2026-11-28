@@ -21,6 +21,7 @@ import { loadReports, sameRun, sameRunFiles, sameRunIn, sniffPath, type RunOf, t
 import { TAB_OF, sniffLongForm, sniffSpecies, sniffTags, sniffWorkflow, workflowFiles, workflowPaths, workflowReportsOf, type WorkflowKind, type WorkflowReports } from '../results/workflowReports'
 import { sniffTable } from '../results/tables'
 import { productLabel } from '../setup/products'
+import { settingText } from '../setup/plan'
 import { tablePaths, type TableGen, type TableKind, type TablePaths } from '../results/tables'
 import { sharedOutputs, type BatchJob } from './batch'
 import { buildSummary } from './batchSummary'
@@ -1352,6 +1353,6 @@ export function callView(
       if (typeof v === 'string' && v && !inertBecause(n, sent)) files.push(v)
     }
   }
-  const changedParams = RENDERED.filter((n) => n in sent && !inertBecause(n, sent) && isChanged(n, sent[n])).map((n) => cliText(n, sent[n]))
+  const changedParams = RENDERED.filter((n) => n in sent && !inertBecause(n, sent) && isChanged(n, sent[n])).map((n) => settingText(n, sent[n]))
   return { input, out, writingFiles: [...new Set(files.filter(Boolean).map(baseName))], changedParams }
 }
