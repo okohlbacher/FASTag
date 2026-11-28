@@ -40,6 +40,27 @@ const num = (v: string | undefined): number | null => (v != null && v.trim() !==
 export const int = (n: number): string => Math.round(n).toLocaleString('en-US')
 export const pctText = (share: number, d = 1): string => `${(share * 100).toFixed(d)}%`
 
+// ---- how to read it (M3) ----------------------------------------------------------
+
+/// The only reference values FASTag documents for the QC figures (README,
+/// "Run QC report", Tag yield): two public runs converted twice. No range is
+/// validated as a quality call, so the page shows context, never a verdict.
+export const TAG_YIELD_REFERENCE = {
+  centroided: '25–78 %',
+  profile: '0.7–10 %',
+  source: 'PXD000561 and PXD000865, FASTag documentation'
+} as const
+
+/// One line under the Tagged tile: the documented values, with their source.
+export const TAG_YIELD_CONTEXT = `For reference: ${TAG_YIELD_REFERENCE.centroided} on centroided spectra, ${TAG_YIELD_REFERENCE.profile} on profile spectra of the same runs (${TAG_YIELD_REFERENCE.source}).`
+
+/// The same, short enough for the tile (its tooltip has the source).
+export const TAG_YIELD_SHORT = `Documented: ${TAG_YIELD_REFERENCE.centroided} centroided, ${TAG_YIELD_REFERENCE.profile} profile (2 public runs)`
+
+/// What the page is and is not: said once over its tiles.
+export const QC_HOW_TO_READ =
+  'How to read this: these are measurements of the run, not a verdict. None of them has been validated as a quality call, so the page names no good or poor range. Tag yield depends most on the spectra being centroided.'
+
 // ---- tiles ---------------------------------------------------------------------
 
 export interface Tile {
@@ -78,6 +99,8 @@ export function qcTiles(rows: Row[], summary: SummaryItem[]): Tile[] {
     } else if (s.label === 'Tagged (E ≤ 0.01)') {
       const y = num(get('tag_yield')?.value)
       if (y != null) t.meter = Math.max(0, Math.min(1, y))
+      t.sub = TAG_YIELD_SHORT
+      t.title = [s.title, 'Tagged: MS2 spectra whose best tag has an E-value of 0.01 or less.', TAG_YIELD_CONTEXT].filter(Boolean).join(' ')
     } else if (s.label === 'Instrument') {
       const serial = get('instrument_serial_number')?.value
       const start = get('start_timestamp')?.value
@@ -303,6 +326,20 @@ export function qcChannels(rows: Row[]): Channels {
 
 /// The share above which the report calls a channel seen.
 export const OBSERVED_SHARE = 0.2
+
+/// M8: what "no kit" means for this run, from the assessable counts
+/// (reporter_assessable_<family>): no family's reporters seen in the MS2
+/// that cover its region. null without assessable rows.
+export function noKitNote(rows: Iterable<{ key: string; value: string }>): string | null {
+  const fams: string[] = []
+  for (const r of rows) {
+    const m = /^reporter_assessable_(.+)$/.exec(r.key)
+    const v = num(r.value)
+    if (m && v != null) fams.push(`${m[1]}: ${int(v)}`)
+  }
+  if (!fams.length) return null
+  return `No reporter channel was seen in ${OBSERVED_SHARE * 100} % or more of the MS2 whose scan range covers its reporter region (${fams.join(', ')} MS2).`
+}
 
 /** The kit as the reporter section says it: the kit call and how it was
  *  made (kitCallOf), else the kit tile of an older report. */

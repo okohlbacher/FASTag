@@ -54,7 +54,7 @@ describe('the headline tiles', () => {
     const eco = rowsOf(ecoliQc)
     expect(qcTiles(eco, qcSummary(eco)).find((t) => t.label === 'Isobaric kit')).toMatchObject({ value: 'Not assessable', low: true })
     const old = rowsOf(v2Qc)
-    expect(qcTiles(old, qcSummary(old)).find((t) => t.label === 'Isobaric kit')).toMatchObject({ value: 'none found', low: false })
+    expect(qcTiles(old, qcSummary(old)).find((t) => t.label === 'Isobaric kit')).toMatchObject({ value: 'None seen', low: false })
     await open(ecoliQc)
     expect(tile('Isobaric kit').className).toBe('stat low')
     expect(tile('Isobaric kit').querySelector('dd')!.textContent).toBe('Not assessable')
@@ -159,7 +159,7 @@ describe('the charts', () => {
     const rows = rowsOf(tmtQc)
     expect(kitLine(rows, qcSummary(rows))).toBe('TMT 6-plex, decided by the label mass on the tags (2,251 tag ends)')
     const old = rowsOf(v2Qc)
-    expect(kitLine(old, qcSummary(old))).toBe('none found')
+    expect(kitLine(old, qcSummary(old))).toBe('None seen')
   })
 })
 
@@ -215,9 +215,9 @@ describe('the page', () => {
 
   it('an older report (qc_version 2) gets the same page, the kit from its compatible kits', async () => {
     await open(v2Qc)
-    expect(tile('Isobaric kit').querySelector('dd')!.textContent).toBe('none found')
+    expect(tile('Isobaric kit').querySelector('dd')!.textContent).toBe('None seen')
     expect(tile('Instrument').querySelector('.qc-sub')!.textContent).toBe('serial 01579B · started 2010-02-22 16:21')
-    expect(screen.getByRole('region', { name: 'Reporter ions' }).textContent).toContain('Isobaric kit: none found')
+    expect(screen.getByRole('region', { name: 'Reporter ions' }).textContent).toContain('Isobaric kit: None seen')
     // No per-channel rows and no channel seen: no channel chart.
     expect(document.querySelectorAll('figure.qc-chart')).toHaveLength(3)
   })
@@ -227,7 +227,7 @@ describe('an ion-trap run (qc_version 3)', () => {
   it('why no reporters can be seen, as one bar per family; resolution in words only', async () => {
     await open(ecoliQc)
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
-    expect(rep.querySelector('figcaption')!.textContent).toBe('MS2 that can show reporter ions')
+    expect(rep.querySelector('figcaption')!.textContent).toBe('Could reporter ions be checked? MS2 whose scan range covers the reporter region')
     expect([...rep.querySelectorAll('.qc-legend li')].map((l) => l.textContent!.trim())).toEqual(['ion-trap MS2', 'scan starts above the reporters'])
     expect(rep.textContent).toContain('Isobaric kit: Not assessable')
     const res = screen.getByRole('region', { name: 'Resolution' })
