@@ -668,6 +668,10 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
   set_tests_properties(fasta_proteins_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # 1.15.5 (PREREG-lowres-defaults): -tolerance_by_analyzer and the complement window under Da.
+  # gaps-da: -gaps_da off = -gaps 0 for MS2 at a Da tolerance, no effect at ppm.
+  add_test(NAME gaps_da_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gaps_da_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
   add_test(NAME tolerance_by_analyzer_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/tolerance_by_analyzer_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)

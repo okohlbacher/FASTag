@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`-gaps_da <on|off>`: gaps for MS2 at a Da tolerance (new, default on).** `off` tags MS2 at a Da fragment
+  tolerance (ion-trap MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`) without gap
+  edges, as `-gaps 0` would; MS2 at a ppm tolerance keep `-gaps`, byte for byte. At 0.5 Da almost every peak pair
+  114-372 Da apart is a gap edge, and its spellings take half the CPU of an ion-trap run. On 300 development runs
+  of PXD001945 (CPTAC colon, ion-trap CID) `off` halved CPU (ratio 0.52) with top-1/5/25 agreement with MSFragger
+  PSMs slightly up (+0.0008, +0.0017, +0.0034) and the ranking of identified spectra unchanged at equal yield; a
+  preregistered held-out test decides whether it becomes the default (PREREG-gaps-da). The complement-window probe
+  keeps its gaps, so a run's measured window does not change. Desktop app: Tagging, advanced.
 - **Faster tag scoring, same output.** The tagger scores a gapped path's spellings from one set of peak terms
   (intensity and complement p-values once per path, one E-value for both orders of a composition, no extra
   scoring of the best match first), builds a tag only for candidates that can be reported (their E-value is

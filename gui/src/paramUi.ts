@@ -285,6 +285,14 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'Leave it at 1; it lets a tag continue past a fragment that was not measured.'
     }
   },
+  gaps_da: {
+    section: 'Tagging, advanced',
+    depends: [{ on: 'gaps', note: 'only applies when tags may cross a gap' }],
+    help: {
+      text: 'Whether spectra tagged with a tolerance in Da (ion-trap MS2, or a Da tolerance for the whole run) may also have gapped tags. off tags them without gaps; spectra tagged in ppm keep the Gaps setting.',
+      tip: 'At 0.5 Da almost every peak pair is a possible gap, which costs time and adds little.'
+    }
+  },
   gap_penalty: {
     // -gaps 0 means no gapped tags exist, so nothing can be penalised.
     section: 'Tagging, advanced',

@@ -280,7 +280,7 @@ namespace FASTag
   // to the nearest built k, so a gapped tag below the table would silently lose
   // one subscore and read the wrong null for another.
   Tables::Tables(const Param& p)
-    : k_min_(std::max(2, p.tag_length + 1 - std::max(0, p.max_gaps))),
+    : k_min_(std::max(2, p.tag_length + 1 - std::max(0, effectiveGaps(p)))),
       k_max_(std::max(2, p.tag_length + 1 + 2 * std::max(0, p.max_extension))),
       n_max_(p.max_peak_count > 0 ? p.max_peak_count : PEAK_CEILING),
       alpha_(std::make_shared<const Alphabet>(p.mods)),
@@ -764,7 +764,7 @@ namespace FASTag
       // against the n * 190 = 19k findNearest calls the per-residue construction above would
       // need. Peaks are m/z sorted, so the inner loop stops as soon as the
       // difference exceeds the heaviest pair.
-      if (p.max_gaps > 0 && n > 1)
+      if (effectiveGaps(p) > 0 && n > 1)
       {
         const auto& P = A.pairs;
         const double p_lo = P.front().mass, p_hi = P.back().mass;
@@ -1316,7 +1316,7 @@ namespace FASTag
     /// tag_length residues needs only tag_length peaks.
     size_t minPeaks(const Param& p)
     {
-      return static_cast<size_t>(std::max(2, p.tag_length + 1 - std::max(0, p.max_gaps)));
+      return static_cast<size_t>(std::max(2, p.tag_length + 1 - std::max(0, effectiveGaps(p))));
     }
 
     /// One graph per fragment charge, graphs[z - 1] for charge z.

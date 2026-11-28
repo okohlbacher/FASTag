@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# -gaps_da: off tags MS2 at a Da fragment tolerance without gap edges and leaves
+# ppm MS2 alone; on is the default behaviour.
+#   gaps_da_cli_test.sh <FASTag> <Ecoli_MS2_small.mzML (ion-trap MS2)>
+set -u
+BIN=$1; IN=$2
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-gaps-da.XXXXXX") || exit 1
+trap 'rm -rf "$TMP"' EXIT
+fail() { echo "FAIL: $*" >&2; exit 1; }
+run() { # dir args...
+  local d=$TMP/$1; shift; mkdir -p "$d"
+  FASTAG_FULL_PRECISION=1 "$BIN" -in "$IN" -out "$d/t.tsv" -qc_out "$d/qc.tsv" -census -threads 2 -no_progress "$@" \
+    > "$d/log" 2>&1 || { cat "$d/log" >&2; fail "FASTag $*"; }
+}
+same() { for f in t.tsv t.census.tsv qc.tsv; do cmp -s "$TMP/$1/$f" "$TMP/$2/$f" || fail "$3: $f differs ($1 vs $2)"; done; }
+# ppm for every MS2: -gaps_da has no effect.
+run ppm_def -tolerance_by_analyzer off
+run ppm_off -tolerance_by_analyzer off -gaps_da off
+same ppm_def ppm_off "ppm"
+# Da for every MS2: off = -gaps 0; on = the default; the default has gapped rows.
+run da_def -tolerance_by_analyzer off -fragment_tolerance 0.5 -fragment_tolerance_unit Da
+run da_on  -tolerance_by_analyzer off -fragment_tolerance 0.5 -fragment_tolerance_unit Da -gaps_da on
+run da_off -tolerance_by_analyzer off -fragment_tolerance 0.5 -fragment_tolerance_unit Da -gaps_da off
+run da_g0  -tolerance_by_analyzer off -fragment_tolerance 0.5 -fragment_tolerance_unit Da -gaps 0
+same da_def da_on "Da, on"
+same da_off da_g0 "Da, off vs -gaps 0"
+awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit !g }' "$TMP/da_def/t.tsv" || fail "the Da default has no gapped row"
+awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit g }' "$TMP/da_off/t.tsv" || fail "-gaps_da off left a gapped row"
+# Ion-trap MS2 by analyzer (the fixture's MS2 are ITMS): off = -gaps 0 there too.
+run an_off -gaps_da off
+run an_g0 -gaps 0
+same an_off an_g0 "by analyzer, off vs -gaps 0"
+grep -q "gapped" "$TMP/da_def/t.tsv" || fail "no gapped column"
+echo "gaps_da_cli_test: ppm unchanged, Da off = -gaps 0 (fixed and by analyzer), on = default"
