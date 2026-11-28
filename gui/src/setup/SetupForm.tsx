@@ -20,6 +20,7 @@ import type { Session } from './useSession'
 import type { RunState } from '../run/useRun'
 import { proteomeHint, topSpecies } from './proteomeHint'
 import './setup-f1.css'
+import { checkMods } from './modNames'
 import type { SdrfState } from '../sdrf/useSdrf'
 import { Leftovers } from '../Leftovers'
 import { NotCheckedHelp } from '../inspector/NotCheckedHelp'
@@ -1179,6 +1180,7 @@ export default function SetupForm({
     </fieldset>
   ) : null
 
+  const modNotes = checkMods(Array.isArray(values['fixed_modifications']) ? values['fixed_modifications'] : [])
   const ionTrap = (instrument?.id === 'iontrap-cid' || detectedInstrument === 'iontrap-cid') && (owner?.id === 'species' || owner?.id === 'characterize')
   const aboutBlock = (
     <section className="about-spectra" aria-labelledby="about-spectra-h">
@@ -1236,9 +1238,35 @@ export default function SetupForm({
             </p>
           )}
         </div>
-        {field('fixed_modifications', {
-          brief: 'Remove if the sample was not alkylated.'
-        })}
+        <div className="input-block">
+          {field('fixed_modifications', {
+            brief: 'Remove if the sample was not alkylated.'
+          })}
+          {/* m15: a line that is no common Unimod name, with what it likely means. */}
+          {modNotes.length > 0 && (
+            <div className="input-notes mod-notes" id="p-fixed_modifications-notes">
+              {modNotes.map((m) => (
+                <p key={m.line} className="hint note-flag">
+                  <span>
+                    “{m.line}” is not a common modification name{m.suggestion ? '.' : ': write it as Unimod names it, Name (Site), for example Carbamidomethyl (C).'}
+                  </span>
+                  {m.suggestion && (
+                    <button
+                      type="button"
+                      className="link small"
+                      onClick={() => {
+                        const list = Array.isArray(values['fixed_modifications']) ? values['fixed_modifications'] : []
+                        setValue('fixed_modifications', list.map((x) => (x.trim() === m.line ? m.suggestion! : x)))
+                      }}
+                    >
+                      Use {m.suggestion}
+                    </button>
+                  )}
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
         {aboutParams(owner)
           .filter((n) => !waitsOnShownFile(n) && !(owner?.dbOptional && n === 'recon_proteome'))
           .map((n) =>
