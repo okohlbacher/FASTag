@@ -213,6 +213,28 @@ export default function SetupForm({
   const batch = jobs.length > 0 || session.mode === 'batch'
   // The USI accession is being typed: its row stays checked while empty.
   const [usiEditing, setUsiEditing] = useState(false)
+  // The outputs that already exist (m10 of the 1.16.5 UI test): marked on
+  // Outputs & run before Run asks, by file name. Asked while step 4 shows.
+  const [existing, setExisting] = useState<ReadonlySet<string>>(new Set())
+  const paramsForRef = useRef(run.paramsFor)
+  paramsForRef.current = run.paramsFor
+  useEffect(() => {
+    if (session.step !== 4 || batch || !input || !out) {
+      setExisting(new Set())
+      return
+    }
+    let gone = false
+    const t = setTimeout(() => {
+      Promise.resolve()
+        .then(() => window.fastag.outputsCheck(paramsForRef.current()))
+        .then((c) => !gone && setExisting(new Set((c.existing ?? []).map((p) => baseName(p)))))
+        .catch(() => !gone && setExisting(new Set()))
+    }, 250)
+    return () => {
+      gone = true
+      clearTimeout(t)
+    }
+  }, [session.step, batch, input, out, values])
 
   // Fields a batch cannot use, and why: one run's identifications are no
   // identifications of another (useRun sends none in a batch).
@@ -500,6 +522,11 @@ export default function SetupForm({
         {detail && <HelpPopover name={p.param} label={p.label} description={detail} deflt="not written" />}
         {p.experimental && <span className="badge">experimental</span>}
         {name && <span className="product-file mono">→ {name}</span>}
+        {on && name && existing.has(baseName(name)) && (
+          <span className="badge exists" title="A file of this name is there: the run replaces it once it has finished; until then it is kept.">
+            exists, will be replaced
+          </span>
+        )}
         <span id={`${id}-d`} className="product-note">
           {why}
         </span>
