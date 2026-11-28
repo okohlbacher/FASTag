@@ -132,21 +132,44 @@ records (`tax_k7-<sha256>.taxdb`), so another index unpacks afresh.
 | Linux | `$XDG_CACHE_HOME/de.openms.fastag/taxdb`, else `~/.cache/de.openms.fastag/taxdb` |
 | Windows | `%LOCALAPPDATA%\de.openms.fastag\taxdb` (removed by the uninstaller's "Delete app data") |
 
-- **Atomic.** The image goes to a temp file in the same folder, is flushed to
-  disk (fsync), hashed as written and renamed into place, under an exclusive
-  lock on `tax_k7-<sha256>.lock`. Concurrent first runs (the harness starts 28)
-  wait for one unpack and then map its file; no run sees a partial file.
-- **Verified.** A file is used only after its sha256 matched: right after the
-  unpack, or, for a file without a matching stamp (`<file>.ok`: size and
-  modification time, written after the hash matched), before its first use. A
-  mismatch unpacks it again. With a matching stamp a run does not hash the
-  1.1 GB again; the structural checks of every mapped index still run.
-- **Fallback.** A cache folder that cannot be created or written (read-only
-  home, sandbox, full disk) decodes the image in memory instead, and the run
-  logs why (`taxonomy index: no cache for ... decoded in memory`).
-- **Precedence.** A `tax_k7.taxdb` beside the `.ftz` still wins
-  (`TaxIndex::findInDir`; the desktop app looks the same way), and nothing is
-  unpacked.
+- **Verified, always.** Every decode checks the decoded image against the
+  sha256 the `.ftz` header records, on every path (into the cache, in memory,
+  `FASTAG_TAXDB_CACHE=off`); a mismatch is a corrupt or forged file and the
+  load fails. Each section must be exactly one zstd frame with a content
+  checksum, and a header declaring more than a 4 GiB image is refused before
+  anything is allocated.
+- **Private.** The folder is created 0700 and must be a directory owned by you,
+  not a symlink, and not writable by group or others (Windows: owned by you or
+  the token's default owner, no reparse point); its files are created 0600,
+  opened without following links, and each must be a regular file owned by you.
+  A folder that fails this is not used (decoded in memory, with a log line).
+- **Atomic, once.** Under an exclusive lock on `tax_k7-<sha256>.lock`, taken
+  without blocking and retried for up to `FASTAG_TAXDB_CACHE_WAIT` seconds
+  (300), the image is decoded, hashed, written to a temp file of this process,
+  flushed (fsync), read back and compared, and renamed into place. Concurrent
+  first runs (the harness starts 28) wait for that one unpack and map its file;
+  no run sees a partial file. Where file locks are not available, or the wait
+  times out, a run decodes in memory rather than writing a second copy. A failed
+  write keeps the verified image in memory instead of decoding again.
+- **Stamped.** After the hash matched, a stamp (`<file>.ok`: device, inode or
+  Windows file ID, size, modification time) is written. A later run takes the
+  stamp of the descriptor it then maps and skips the 3 s hash when it matches;
+  otherwise it hashes the file before use and unpacks again on a mismatch. The
+  structural checks of every mapped index still run. **Residual:** a change in
+  place that keeps the inode, size and modification time (bit rot, or you
+  restoring the time after an edit) is not detected; the folder is private.
+- **Tidy.** After an unpack, temp files older than an hour and the images of
+  other index versions are removed from the folder.
+- **Fallback.** A cache folder that cannot be created, is not private or cannot
+  be written (read-only home, sandbox, full disk) decodes the image in memory
+  instead, and the run logs why (`taxonomy index: no cache for ... decoded in
+  memory`); that costs a decode and a hash (about 3.5 s) and 1.1 GB per run.
+- **Precedence.** In a taxonomy folder, `tax_k7.ftz` (what a release ships,
+  its bytes pinned) is used; a `tax_k7.taxdb` beside it is a leftover of an
+  older install and is ignored, with a warning naming it. A `.ftz` that is not
+  whole (its header and length disagree) leaves the `.taxdb` in use. A folder
+  with only a `.taxdb` works as before, and `-taxdb` names any index file
+  (`TaxIndex::findInDir`; the desktop app looks the same way).
 
 Measured on an M4 Max with the shipped index, a species + census run of
 PXD000001 (tag table, `-species`, `-species_call decoy` and `-census` byte for
@@ -155,9 +178,9 @@ byte the same in every case):
 | index | wall | RSS | phys footprint |
 |---|---|---|---|
 | `tax_k7.taxdb` beside the binary (mapped) | 2.6 s | 1.44 GB | 0.29 GB |
-| `tax_k7.ftz`, first run (unpack 3.1 s: decode, write, fsync, hash) | 5.6 s | 2.82 GB | 1.43 GB |
-| `tax_k7.ftz`, later runs (cache mapped) | 2.5 s | 1.45 GB | 0.29 GB |
-| `tax_k7.ftz`, no cache (`FASTAG_TAXDB_CACHE=off`) | 2.8 s | 1.69 GB | 1.43 GB |
+| `tax_k7.ftz`, first run (unpack 3.3 s: decode, hash, write, fsync, read back) | 5.9 s | 2.83 GB | 1.44 GB |
+| `tax_k7.ftz`, later runs (cache mapped) | 2.6 s | 1.44 GB | 0.29 GB |
+| `tax_k7.ftz`, no cache (`FASTAG_TAXDB_CACHE=off`: decode and hash every run) | 5.6 s | 1.69 GB | 1.44 GB |
 
 The cache costs 1.14 GB of disk per index version; delete the folder to reclaim
 it (the next run unpacks again).

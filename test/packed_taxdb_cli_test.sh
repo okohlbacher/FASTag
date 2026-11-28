@@ -55,6 +55,21 @@ got=$("$BUILDTAXDB" --verify "$TMP/toy.ftz" "$want" 2> "$TMP/verify.log") || { c
   && fail "--verify accepted a wrong sha256"
 [ "$("$BUILDTAXDB" --verify "$TMP/toy.taxdb" 2> /dev/null)" = "$want" ] || fail "--verify of the .taxdb"
 [ "$(wc -c < "$TMP/toy.ftz")" -lt "$(wc -c < "$TMP/toy.taxdb")" ] || fail "the .ftz is not smaller than the .taxdb"
+# The output may not be the input (the same path, a hard link, a symlink):
+# refused, the input intact; and nothing is left at the output on failure.
+cp "$TMP/toy.taxdb" "$TMP/alias.taxdb"
+ln -f "$TMP/alias.taxdb" "$TMP/alias-hard.ftz"
+ln -sf "$TMP/alias.taxdb" "$TMP/alias-sym.ftz"
+for out in "$TMP/alias.taxdb" "$TMP/alias-hard.ftz" "$TMP/alias-sym.ftz"; do
+  "$BUILDTAXDB" --pack "$TMP/alias.taxdb" "$out" > /dev/null 2>&1 && fail "--pack onto its own input ($out) was not refused"
+  cmp -s "$TMP/alias.taxdb" "$TMP/toy.taxdb" || fail "--pack onto $out damaged the input"
+done
+cp "$TMP/toy.ftz" "$TMP/alias.ftz"
+"$BUILDTAXDB" --unpack "$TMP/alias.ftz" "$TMP/alias.ftz" > /dev/null 2>&1 && fail "--unpack onto its own input was not refused"
+cmp -s "$TMP/alias.ftz" "$TMP/toy.ftz" || fail "--unpack onto itself damaged the input"
+head -c 100 "$TMP/toy.ftz" > "$TMP/broken.ftz"
+"$BUILDTAXDB" --unpack "$TMP/broken.ftz" "$TMP/never.taxdb" > /dev/null 2>&1 && fail "--unpack of a broken .ftz succeeded"
+[ ! -e "$TMP/never.taxdb" ] && [ ! -e "$TMP/never.taxdb.buildtaxdb-tmp" ] || fail "a failed --unpack left an output"
 echo "packed_taxdb_cli_test: --pack, --unpack and --verify round-trip ($(wc -c < "$TMP/toy.taxdb") -> $(wc -c < "$TMP/toy.ftz") bytes)"
 
 # ---- FASTag: same reports from either form ----------------------------------
@@ -81,6 +96,16 @@ done
 cmp -s "$TMP/raw.species.tsv" "$TMP/x.species.tsv" || fail "the species report differs with -taxdb <.ftz>"
 echo "packed_taxdb_cli_test: tags, species, census and census summary identical from the .taxdb and the .ftz"
 
+# ---- precedence: a .taxdb beside the .ftz is ignored, with a warning ---------
+mkdir -p "$TMP/tax-both"
+cp "$TMP/tax-ftz/"* "$TMP/tax-both/"
+echo "FTX2 an old, broken leftover" > "$TMP/tax-both/tax_k7.taxdb"
+FASTAG_TAXONOMY_DIR="$TMP/tax-both" "$BIN" "${RUN[@]}" -out "$TMP/both.tsv" > "$TMP/both.log" 2>&1 \
+  || { cat "$TMP/both.log" >&2; fail "-species with a .taxdb beside the .ftz"; }
+grep -q "ignores .*tax_k7.taxdb" "$TMP/both.log" || { cat "$TMP/both.log" >&2; fail "no warning naming the ignored .taxdb"; }
+cmp -s "$TMP/raw.species.tsv" "$TMP/both.species.tsv" || fail "a .taxdb beside the .ftz changed the species report"
+echo "packed_taxdb_cli_test: a .taxdb beside the .ftz is ignored, with a warning"
+
 # ---- the cache: concurrent first runs, a hit, an unwritable folder ----------
 export FASTAG_TAXDB_CACHE="$TMP/race-cache"
 pids=()
@@ -97,11 +122,11 @@ ntemps=$(find "$FASTAG_TAXDB_CACHE" -name '*.tmp-*' | wc -l | tr -d ' ')
 [ "$nfiles" = 1 ] && [ "$ntemps" = 0 ] || fail "concurrent runs left $nfiles cache files and $ntemps temp files"
 cmp -s "$(find "$FASTAG_TAXDB_CACHE" -name 'tax_k7-*.taxdb')" "$TMP/toy.taxdb" || fail "the cache file is not the .taxdb"
 nunpack=$(cat "$TMP"/race?.log | grep -c "into the cache")
-[ "$nunpack" -ge 1 ] || fail "no concurrent run says it unpacked"
+[ "$nunpack" = 1 ] || fail "$nunpack concurrent runs unpacked, expected exactly one (the lock)"
 FASTAG_TAXONOMY_DIR="$TMP/tax-ftz" "$BIN" "${RUN[@]}" -out "$TMP/hit.tsv" > "$TMP/hit.log" 2>&1 || { cat "$TMP/hit.log" >&2; fail "cache-hit run"; }
 grep -q "unpacked in the cache" "$TMP/hit.log" || { cat "$TMP/hit.log" >&2; fail "the later run does not map the cache file"; }
 cmp -s "$TMP/raw.species.tsv" "$TMP/hit.species.tsv" || fail "cache-hit run: species report differs"
-echo "packed_taxdb_cli_test: 6 concurrent first runs: same reports, one cache file ($nunpack said they unpacked), later run maps it"
+echo "packed_taxdb_cli_test: 6 concurrent first runs: same reports, one cache file, exactly one unpack, later run maps it"
 mkdir -p "$TMP/ro"
 chmod 555 "$TMP/ro"
 export FASTAG_TAXDB_CACHE="$TMP/ro/cache"

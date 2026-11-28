@@ -21,15 +21,45 @@ fn is_regular(path: &str) -> bool {
     std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false)
 }
 
+/// The packed index @p p is whole: its 160-byte header (magic FTZ1,
+/// version 1, four sections) and its length agree, as the CLI's
+/// packedLooksWhole checks before preferring it.
+fn packed_looks_whole(p: &Path) -> bool {
+    let Ok(m) = std::fs::metadata(p) else { return false };
+    let mut h = [0u8; 160];
+    let Ok(mut f) = std::fs::File::open(p) else { return false };
+    if m.len() < 160 || f.read_exact(&mut h).is_err() {
+        return false;
+    }
+    let u32at = |o: usize| u32::from_le_bytes(h[o..o + 4].try_into().unwrap());
+    let u64at = |o: usize| u64::from_le_bytes(h[o..o + 8].try_into().unwrap());
+    if &h[0..4] != b"FTZ1" || u32at(4) != 1 || u32at(88) != 4 {
+        return false;
+    }
+    let mut total: u64 = 160;
+    for i in 0..4 {
+        let c = u64at(96 + 16 * i);
+        if c > m.len() {
+            return false;
+        }
+        total += c;
+    }
+    total == m.len()
+}
+
 /// The k-mer index in the taxonomy folder @p d, as the CLI picks it
-/// (TaxIndex::findInDir): tax_k7.taxdb, else its packed form tax_k7.ftz
-/// (what the installers ship; the CLI decodes it at load). Non-empty
-/// regular files only.
+/// (TaxIndex::findInDir): tax_k7.ftz, the packed index a release ships,
+/// else tax_k7.taxdb. A .taxdb beside a whole .ftz is a leftover of an older
+/// install and is not used (the CLI warns); a truncated .ftz leaves the
+/// .taxdb in use. Non-empty regular files only.
 pub(crate) fn index_in(d: &Path) -> Option<PathBuf> {
-    ["tax_k7.taxdb", "tax_k7.ftz"]
-        .iter()
-        .map(|n| d.join(n))
-        .find(|p| std::fs::metadata(p).map(|m| m.is_file() && m.len() > 0).unwrap_or(false))
+    let present = |p: &Path| std::fs::metadata(p).map(|m| m.is_file() && m.len() > 0).unwrap_or(false);
+    let (raw, ftz) = (d.join("tax_k7.taxdb"), d.join("tax_k7.ftz"));
+    match (present(&raw), present(&ftz)) {
+        (_, true) if !present(&raw) || packed_looks_whole(&ftz) => Some(ftz),
+        (true, _) => Some(raw),
+        _ => None,
+    }
 }
 
 // Layout: magic "FTXI"/"FTX2"/"FTZ1" (the packed form keeps the v2 header
@@ -239,24 +269,41 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // The installers ship the packed index (tax_k7.ftz): found like the
-    // .taxdb, which still wins when both are there (it is mapped, not decoded).
+    // The installers ship the packed index (tax_k7.ftz): found, and it wins
+    // over a .taxdb beside it (a leftover), as in the CLI; a truncated .ftz
+    // leaves the .taxdb in use.
+    fn whole_ftz() -> Vec<u8> {
+        let mut h = vec![0u8; 160];
+        h[0..4].copy_from_slice(b"FTZ1");
+        h[4..8].copy_from_slice(&1u32.to_le_bytes());
+        h[8..12].copy_from_slice(&7u32.to_le_bytes());
+        h[88..92].copy_from_slice(&4u32.to_le_bytes());
+        for i in 0..4 {
+            h[96 + 16 * i..104 + 16 * i].copy_from_slice(&3u64.to_le_bytes());
+        }
+        h.extend_from_slice(&[0u8; 12]);
+        h
+    }
+
     #[test]
-    fn the_packed_index_counts_and_the_taxdb_wins() {
+    fn the_packed_index_wins_over_a_taxdb_beside_it() {
         let (root, bin) = tax_tree("packed");
         let tax = root.join("share").join("FASTag").join("taxonomy");
         std::fs::create_dir_all(&tax).unwrap();
         std::fs::write(tax.join("nodes.dmp"), "").unwrap();
         std::fs::write(tax.join("names.dmp"), "").unwrap();
-        std::fs::write(tax.join("tax_k7.ftz"), "FTZ1").unwrap();
+        std::fs::write(tax.join("tax_k7.ftz"), whole_ftz()).unwrap();
         let want = dunce::canonicalize(&tax).unwrap();
         let s = taxonomy_status_of(None, None, &bin);
         assert_eq!(s.index, Some(want.join("tax_k7.ftz").display().to_string()));
         assert_eq!(s.expected, s.index);
+        // A .taxdb beside it (an older install's) does not win.
         std::fs::write(tax.join("tax_k7.taxdb"), "FTX2").unwrap();
         let s = taxonomy_status_of(None, None, &bin);
-        assert_eq!(s.index, Some(want.join("tax_k7.taxdb").display().to_string()));
-        // An empty file is no index.
+        assert_eq!(s.index, Some(want.join("tax_k7.ftz").display().to_string()));
+        // A truncated .ftz leaves the .taxdb in use; an empty .taxdb is none.
+        std::fs::write(tax.join("tax_k7.ftz"), &whole_ftz()[..100]).unwrap();
+        assert_eq!(index_in(&tax), Some(tax.join("tax_k7.taxdb")));
         std::fs::write(tax.join("tax_k7.taxdb"), "").unwrap();
         assert_eq!(index_in(&tax), Some(tax.join("tax_k7.ftz")));
         let _ = std::fs::remove_dir_all(&root);

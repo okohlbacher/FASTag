@@ -16,7 +16,8 @@ Layouts (where <folder> is digest, alkylation or taxonomy):
   flat     <root>/share-FASTag-<folder>   (release tarball/zip; build tree)
   gui      <root>/share/FASTag/<folder>   (the app's resources/fastag)
   data     <root>/<folder>                (data/ of the sources)
---index also asks for the taxonomy index tax_k7.taxdb (release layouts and a
+--index also asks for the taxonomy index tax_k7.taxdb, or its packed form
+tax_k7.ftz (release layouts and a
 build with FASTAG_TAXONOMY_INDEX_DIR; the sources and a source install have
 the dumps only).
 Exit 0 when every file is there, 1 (and the missing ones on stderr) when not.
@@ -119,6 +120,9 @@ def missing(src, layout, root, index):
             continue
         name, base = f.split("/", 1)
         p = os.path.join(folder(layout, root, name), base)
+        # The index may be there packed (tax_k7.ftz, what a release ships).
+        if f == INDEX and not os.path.isfile(p) and os.path.isfile(p[: -len(".taxdb")] + ".ftz"):
+            continue
         if not os.path.isfile(p):
             out.append("missing: " + p)
     return out

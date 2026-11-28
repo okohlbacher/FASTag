@@ -145,6 +145,10 @@ endif()
 message(STATUS "zstd for the packed taxonomy index: ${FASTAG_ZSTD}")
 find_package(Threads REQUIRED)
 target_link_libraries(fastag_core PRIVATE ${FASTAG_ZSTD} Threads::Threads)
+if(WIN32)
+  # The cache folder's owner check (GetSecurityInfo, the process token).
+  target_link_libraries(fastag_core PRIVATE advapi32)
+endif()
 
 # ---- 1.12 G: executable sources ----
 # G1: -probe_input and -dump_spectrum, which read through the readers below.
@@ -273,11 +277,12 @@ install(TARGETS FASTag RUNTIME DESTINATION bin)
 # tools/shipped_data.py lists the files; test/shipped_data_test.py checks them.
 option(FASTAG_STAGE_DATA_IN_BUILD "Link (Windows: copy) data/ beside the built FASTag" ON)
 set(FASTAG_TAXONOMY_INDEX_DIR "" CACHE PATH
-    "Folder with tax_k7.taxdb (and its dumps), or the index file itself, staged as share-FASTag-taxonomy beside the built FASTag")
+    "Folder with tax_k7.taxdb or tax_k7.ftz (and its dumps), or the index file itself, staged as share-FASTag-taxonomy beside the built FASTag")
 if(FASTAG_TAXONOMY_INDEX_DIR AND NOT EXISTS "${FASTAG_TAXONOMY_INDEX_DIR}/tax_k7.taxdb"
+   AND NOT EXISTS "${FASTAG_TAXONOMY_INDEX_DIR}/tax_k7.ftz"
    AND (IS_DIRECTORY "${FASTAG_TAXONOMY_INDEX_DIR}" OR NOT EXISTS "${FASTAG_TAXONOMY_INDEX_DIR}"))
   message(FATAL_ERROR "FASTAG_TAXONOMY_INDEX_DIR='${FASTAG_TAXONOMY_INDEX_DIR}' is neither a folder with "
-                      "tax_k7.taxdb nor an index file (run tools/fetch_taxonomy_index.py, or unpack "
+                      "tax_k7.taxdb or tax_k7.ftz nor an index file (run tools/fetch_taxonomy_index.py, or unpack "
                       "FASTag-<version>-taxonomy-k7.tar.gz and name its share-FASTag-taxonomy folder)")
 endif()
 option(FASTAG_TAXONOMY_INDEX_AUTO

@@ -60,6 +60,35 @@ namespace
     return true;
   }
 
+  /// @p out names the same file as @p in (a hard link or a symlink
+  /// included): writing it would truncate the input while it is mapped.
+  bool aliases(const char* in, const char* out)
+  {
+    std::error_code ec;
+    return fs::exists(out, ec) && fs::equivalent(in, out, ec) && !ec;
+  }
+
+  /// A temp file beside @p out, published by publish() only after it
+  /// verified; removed otherwise.
+  struct Staged
+  {
+    fs::path out, tmp;
+    explicit Staged(const char* o) : out(o)
+    {
+      tmp = out;
+      tmp += ".buildtaxdb-tmp";
+    }
+    ~Staged() { std::error_code ec; if (!tmp.empty()) fs::remove(tmp, ec); }
+    bool publish()
+    {
+      std::error_code ec;
+      fs::rename(tmp, out, ec);
+      if (ec) { std::cerr << "cannot rename " << tmp.string() << " to " << out.string() << ": " << ec.message() << "\n"; return false; }
+      tmp.clear();
+      return true;
+    }
+  };
+
   std::string imageSha(const FASTag::TaxIndex& idx)
   {
     FASTag::Sha256 h;
@@ -78,27 +107,34 @@ namespace
       const auto [ptr, ec] = std::from_chars(argv[4], last, level);
       if (ec != std::errc() || ptr != last) { std::cerr << "level must be a number\n"; return 2; }
     }
+    if (aliases(argv[2], argv[3])) { std::cerr << argv[3] << " is the input itself: refusing to overwrite it\n"; return 2; }
     FASTag::TaxIndex in;
     if (!loadTimed(in, argv[2])) return 1;
     if (in.image() == nullptr) { std::cerr << "a v1 index cannot be packed: load and save() it as v2 first\n"; return 1; }
     const auto t0 = std::chrono::steady_clock::now();
     std::string err;
-    if (!in.savePacked(argv[3], level, &err)) { std::cerr << "pack failed: " << err << "\n"; return 1; }
+    Staged st(argv[3]);
+    if (!in.savePacked(st.tmp.string(), level, &err)) { std::cerr << "pack failed: " << err << "\n"; return 1; }
     std::cerr << "packed at zstd level " << level << " in "
               << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s\n";
-    FASTag::TaxIndex back;
-    if (!loadTimed(back, argv[3])) return 1;
-    if (back.imageBytes() != in.imageBytes() || std::memcmp(back.image(), in.image(), in.imageBytes()) != 0)
-    { std::cerr << "round trip FAILED: " << argv[3] << " does not decode to " << argv[2] << "\n"; return 1; }
     const std::string sha = imageSha(in);
-    if (sha != back.packedSha256()) { std::cerr << "recorded sha256 differs from the image\n"; return 1; }
+    {
+      FASTag::TaxIndex back;   // unmapped at the end of this block, before the rename (Windows)
+      if (!loadTimed(back, st.tmp.string())) return 1;
+      if (back.imageBytes() != in.imageBytes() || std::memcmp(back.image(), in.image(), in.imageBytes()) != 0)
+      { std::cerr << "round trip FAILED: the packed file does not decode to " << argv[2] << "\n"; return 1; }
+      if (sha != back.packedSha256()) { std::cerr << "recorded sha256 differs from the image\n"; return 1; }
+    }
+    if (!st.publish()) return 1;
     std::cerr << "round trip ok: decodes to the input byte for byte, sha256 " << sha << "\n";
+    std::cerr << "wrote " << argv[3] << ", " << fs::file_size(argv[3]) << " bytes, sha256 " << FASTag::sha256File(argv[3]) << "\n";
     return 0;
   }
 
   int unpack(int argc, char** argv)
   {
     if (argc != 4) { std::cerr << "usage: buildtaxdb --unpack <in.ftz> <out.taxdb>\n"; return 2; }
+    if (aliases(argv[2], argv[3])) { std::cerr << argv[3] << " is the input itself: refusing to overwrite it\n"; return 2; }
     FASTag::TaxIndex in;
     if (!loadTimed(in, argv[2])) return 1;
     if (in.image() == nullptr) { std::cerr << "a v1 index has no v2 image\n"; return 1; }
@@ -106,7 +142,10 @@ namespace
     if (in.packed() && sha != in.packedSha256())
     { std::cerr << "sha256 " << sha << " differs from the recorded " << in.packedSha256() << "\n"; return 1; }
     std::string err;
-    if (!in.saveImage(argv[3], &err)) { std::cerr << "unpack failed: " << err << "\n"; return 1; }
+    Staged st(argv[3]);
+    if (!in.saveImage(st.tmp.string(), &err)) { std::cerr << "unpack failed: " << err << "\n"; return 1; }
+    if (FASTag::sha256File(st.tmp.string()) != sha) { std::cerr << "the written file does not hash to the image\n"; return 1; }
+    if (!st.publish()) return 1;
     std::cerr << "wrote " << argv[3] << ", sha256 " << sha << "\n";
     return 0;
   }

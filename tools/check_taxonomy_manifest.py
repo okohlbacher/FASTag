@@ -3,6 +3,7 @@
 
     check_taxonomy_manifest.py <share-FASTag-taxonomy dir> [<manifest.json>]
     check_taxonomy_manifest.py --pinned <manifest.json> <taxonomy dir>
+    (either form: [--ftz-sha256 <hex>], the pinned sha256 of a tax_k7.ftz)
 
 Every file the manifest lists under "files" must be in the directory with the
 sha256 (and size) the manifest records; the index must be there. With a
@@ -18,15 +19,20 @@ file the manifest lists must be a regular file there (no symlink) with the
 manifest's size and sha256, whatever MANIFEST.json the folder carries.
 
 The index may be there in its packed form instead (tax_k7.ftz for
-tax_k7.taxdb, what the installers ship; `buildtaxdb --pack`). Its header
-records the size and sha256 of the .taxdb it decodes to, and those must be
-the pinned ones; its sections must add up to its length (a truncated copy
-fails). That the content decodes to that .taxdb is checked where it is
-packed (`buildtaxdb --pack` decodes and compares, `buildtaxdb --verify`
-hashes the decoded image); every load checks each section's zstd checksum.
+tax_k7.taxdb, what the installers ship; `buildtaxdb --pack`). Then its BYTES
+must have the pinned sha256 of the packed file -- `--ftz-sha256 <hex>` or the
+environment variable TAXDB_FTZ_SHA256 (the release workflows pin it; packing
+is deterministic for a zstd version and level, and the pack step checks the
+pin) -- and its header must record the pinned size and sha256 of the
+.taxdb it decodes to, its sections adding up to its length. Without a pin a
+.ftz fails the check. That the content decodes to that .taxdb is checked
+where it is packed (`buildtaxdb --pack` decodes and compares,
+`buildtaxdb --verify` hashes the decoded image), and FASTag hashes every
+image it decodes.
 """
 import hashlib
 import json
+import os
 import shutil
 import struct
 import sys
@@ -57,6 +63,9 @@ def packed_claim(p: Path):
     return (struct.unpack_from("<Q", h, 40)[0], h[56:88].hex()), None
 
 
+FTZ_PIN = ""   # the pinned sha256 of the .ftz bytes (main() sets it)
+
+
 def check(d: Path, files: dict) -> list:
     """The mismatches of @p d against @p files (the manifest's "files")."""
     index = [n for n in files if n.endswith(".taxdb")]
@@ -74,9 +83,15 @@ def check(d: Path, files: dict) -> list:
                 bad.append(f"{z.name}: packs a {claim[0]}-byte {name}, the manifest says {rec['bytes']}")
             elif claim[1] != rec["sha256"]:
                 bad.append(f"{z.name}: packs {name} sha256 {claim[1]}, the manifest says {rec['sha256']}")
+            elif not FTZ_PIN:
+                bad.append(f"{z.name}: no pinned sha256 of the packed file (--ftz-sha256 or TAXDB_FTZ_SHA256)")
             else:
-                print(f"{z.name}: packs {name} sha256 {claim[1]} as pinned ({z.stat().st_size} bytes, sha256 {sha256(z)})",
-                      file=sys.stderr)
+                got = sha256(z)
+                if got != FTZ_PIN:
+                    bad.append(f"{z.name}: sha256 {got}, the pinned packed file has {FTZ_PIN}")
+                else:
+                    print(f"{z.name}: sha256 {got} as pinned ({z.stat().st_size} bytes), packs {name} sha256 {claim[1]} as pinned",
+                          file=sys.stderr)
             continue
         if p.is_symlink() or not p.is_file():
             bad.append(f"{name}: missing or not a regular file in {d}")
@@ -93,6 +108,16 @@ def check(d: Path, files: dict) -> list:
 
 
 def main() -> int:
+    global FTZ_PIN
+    if "--ftz-sha256" in sys.argv:
+        i = sys.argv.index("--ftz-sha256")
+        if i + 1 >= len(sys.argv):
+            print(__doc__, file=sys.stderr)
+            return 2
+        FTZ_PIN = sys.argv[i + 1].strip().lower()
+        del sys.argv[i:i + 2]
+    else:
+        FTZ_PIN = os.environ.get("TAXDB_FTZ_SHA256", "").strip().lower()
     if len(sys.argv) == 4 and sys.argv[1] == "--pinned":
         files = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8")).get("files", {})
         bad = check(Path(sys.argv[3]), files)

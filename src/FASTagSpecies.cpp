@@ -32,8 +32,13 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     {
       // tax_k7.taxdb (mapped) or, failing that, its packed form tax_k7.ftz
       // (decoded at load), which the installers ship.
-      taxdb = FASTag::TaxIndex::findInDir(tdir);
+      std::string ignored;
+      taxdb = FASTag::TaxIndex::findInDir(tdir, &ignored);
       if (taxdb.empty()) taxdb = tdir + "/" + FASTag::TaxIndex::BUNDLED_NAME;
+      if (!ignored.empty())
+        OPENMS_LOG_WARN << "-species: uses " << taxdb << " and ignores " << ignored
+                        << " beside it (the packed index is the one a release ships; a .taxdb there is a leftover"
+                        << " of an older install). Pass -taxdb to use another index." << std::endl;
       nodes = tdir + "/nodes.dmp";
       names = tdir + "/names.dmp";
     }
@@ -76,7 +81,10 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     }
     FASTag::TaxIndex idx;
     std::string ierr;
-    if (!idx.load(taxdb, &ierr))
+    bool loaded = false;
+    try { loaded = idx.load(taxdb, &ierr); }
+    catch (const std::exception& ex) { ierr = ex.what(); }   // an allocation a corrupt header asked for
+    if (!loaded)
     {
       OPENMS_LOG_ERROR << "Failed to load -taxdb '" << taxdb << "': " << ierr << std::endl;
       return INPUT_FILE_CORRUPT;

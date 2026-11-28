@@ -25,6 +25,7 @@
 
 #ifdef _WIN32
 #  include <windows.h>
+#  include <aclapi.h>
 #else
 #  include <fcntl.h>
 #  include <sys/file.h>
@@ -462,9 +463,14 @@ namespace FASTag
       uint32_t ver = 0, k = 0; uint64_t n = 0;
       if (!rd(i, ver) || ver != 1) { if (err) *err = "unsupported index version"; return false; }
       if (!rd(i, k) || !rd(i, n)) { if (err) *err = "truncated index header"; return false; }
+      // Every entry takes at least 5 bytes (key length, set length), so a
+      // count the file cannot hold is a corrupt header, not an allocation.
+      std::error_code fec;
+      const uint64_t fbytes = std::filesystem::file_size(std::filesystem::path(path), fec);
+      if (fec || n > (fbytes > 20 ? (fbytes - 20) / 5 : 0)) { if (err) *err = "index header is malformed (entry count)"; return false; }
       k_ = static_cast<int>(k);
       legacy_ = true;
-      index_.reserve(n);
+      index_.reserve(static_cast<size_t>(n));
       for (uint64_t e = 0; e < n; ++e)
       {
         uint8_t klen = 0;
@@ -491,11 +497,25 @@ namespace FASTag
   // ---- v2: map it and point into the image ---------------------------------
   bool TaxIndex::mapV2_(const std::filesystem::path& path, std::string* err)
   {
-    const std::string shown = path.string();
 #ifdef _WIN32
     HANDLE fh = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr,
                             OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (fh == INVALID_HANDLE_VALUE) { if (err) *err = "cannot open " + shown; return false; }
+    if (fh == INVALID_HANDLE_VALUE) { if (err) *err = "cannot open " + path.string(); return false; }
+    return mapOpened_(reinterpret_cast<std::intptr_t>(fh), path.string(), err);
+#else
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    if (fd < 0) { if (err) *err = "cannot open " + path.string(); return false; }
+    return mapOpened_(static_cast<std::intptr_t>(fd), path.string(), err);
+#endif
+  }
+
+  // Maps a file already opened for reading (a POSIX descriptor or a Windows
+  // HANDLE), taking ownership of it: the cache maps exactly the descriptor it
+  // checked, not whatever the path names a moment later.
+  bool TaxIndex::mapOpened_(std::intptr_t handle, const std::string& shown, std::string* err)
+  {
+#ifdef _WIN32
+    HANDLE fh = reinterpret_cast<HANDLE>(handle);
     LARGE_INTEGER sz;
     if (GetFileSizeEx(fh, &sz) == 0)
     { CloseHandle(fh); if (err) *err = "cannot size " + shown; return false; }
@@ -509,8 +529,7 @@ namespace FASTag
     map_handle_ = mh;
     map_len_ = static_cast<size_t>(sz.QuadPart);
 #else
-    const int fd = ::open(path.c_str(), O_RDONLY);
-    if (fd < 0) { if (err) *err = "cannot open " + shown; return false; }
+    const int fd = static_cast<int>(handle);
     struct stat st;
     if (fstat(fd, &st) != 0) { ::close(fd); if (err) *err = "cannot size " + shown; return false; }
     void* base = mmap(nullptr, static_cast<size_t>(st.st_size), PROT_READ, MAP_PRIVATE, fd, 0);
@@ -781,14 +800,55 @@ namespace FASTag
     }
   }
 
-  std::string TaxIndex::findInDir(const std::string& dir)
+  namespace
   {
-    for (const char* name : {BUNDLED_NAME, BUNDLED_PACKED_NAME})
+    /// The 160-byte header and the file length agree (magic, version, four
+    /// sections that add up to the length): a packed index that is not
+    /// obviously truncated. The full check is load()'s.
+    bool packedLooksWhole(const std::filesystem::path& p)
     {
-      const std::filesystem::path p = std::filesystem::path(dir) / name;
       std::error_code ec;
-      if (std::filesystem::is_regular_file(p, ec) && std::filesystem::file_size(p, ec) > 0 && !ec)
-        return dir + "/" + name;
+      const uint64_t n = std::filesystem::file_size(p, ec);
+      if (ec || n < FTZ_HEADER) return false;
+      std::ifstream f(p, std::ios::binary);
+      uint8_t h[FTZ_HEADER];
+      if (!f.read(reinterpret_cast<char*>(h), FTZ_HEADER)) return false;
+      uint32_t ver = 0, ns = 0;
+      std::memcpy(&ver, h + 4, 4);
+      std::memcpy(&ns, h + 88, 4);
+      if (std::memcmp(h, "FTZ1", 4) != 0 || ver != 1 || ns != FTZ_SECTIONS) return false;
+      uint64_t total = FTZ_HEADER;
+      for (int i = 0; i < FTZ_SECTIONS; ++i)
+      {
+        uint64_t c = 0;
+        std::memcpy(&c, h + 96 + 16 * i, 8);
+        if (c > n) return false;
+        total += c;
+      }
+      return total == n;
+    }
+  }
+
+  std::string TaxIndex::findInDir(const std::string& dir, std::string* ignored)
+  {
+    namespace fs = std::filesystem;
+    if (ignored) ignored->clear();
+    std::error_code ec;
+    const fs::path raw = fs::path(dir) / BUNDLED_NAME, ftz = fs::path(dir) / BUNDLED_PACKED_NAME;
+    const bool has_raw = fs::is_regular_file(raw, ec) && fs::file_size(raw, ec) > 0 && !ec;
+    const bool has_ftz = fs::is_regular_file(ftz, ec) && fs::file_size(ftz, ec) > 0 && !ec;
+    // The packed index is what a release bundle ships (pinned); a .taxdb
+    // beside it is a leftover (an older install extracted over) and must not
+    // shadow it, truncated or not. A .ftz that is not whole leaves the .taxdb.
+    if (has_ftz && (!has_raw || packedLooksWhole(ftz)))
+    {
+      if (has_raw && ignored) *ignored = dir + "/" + BUNDLED_NAME;
+      return dir + "/" + BUNDLED_PACKED_NAME;
+    }
+    if (has_raw)
+    {
+      if (has_ftz && ignored) *ignored = dir + "/" + BUNDLED_PACKED_NAME;
+      return dir + "/" + BUNDLED_NAME;
     }
     return std::string();
   }
@@ -900,23 +960,48 @@ namespace FASTag
 
   // --- Loading a packed index: the cache, else in memory -----------------------
   //
+  // Every load of a .ftz that decodes it checks the decoded image against the
+  // sha256 its header records; a mismatch is a corrupt or forged file and
+  // fails the load (frame checksums alone would let a crafted file through).
+  //
   // The decoded image is written ONCE into a per-user cache folder and mapped
   // from there, so a run costs what a mapped .taxdb costs (file-backed,
-  // evictable, shared between processes) and only the first run pays for the
-  // decode. The cached file is named by the image sha256 the .ftz records, so
-  // another index unpacks afresh. Creation is atomic: decode, write a temp
-  // file in the same folder, fsync, hash it, rename it into place, under an
-  // exclusive lock on a lock file so that concurrent first runs (the harness
-  // starts 28) wait for one unpack instead of each doing it. The rename alone
-  // already keeps a partial file from being seen, where locking is not
-  // available. A stamp (<file>.ok: size and modification time, written after
-  // the hash matched) lets later runs skip the 3 s hash; without a matching
-  // stamp the file is hashed before use, and a mismatch unpacks again. A
-  // folder that cannot be written (read-only home, sandbox, full disk) falls
-  // back to the in-memory decode, with a note the caller logs.
+  // evictable, shared between processes). The cached file is named by the
+  // image sha256, so another index unpacks afresh. The folder must be private:
+  // created 0700, a directory (no symlink) owned by this user and not
+  // writable by group or others (Windows: owned by this user or the token's
+  // default owner, no reparse point); its files are created 0600 and opened
+  // without following symlinks, and each must be a regular file owned by this
+  // user. A folder or file that fails this is not used: the image is decoded
+  // in memory instead, with a note the caller logs.
+  //
+  // Creation is atomic and happens once: under an exclusive lock on
+  // tax_k7-<sha>.lock (taken without blocking, retried for a bounded time),
+  // the image is decoded, hashed, written to a temp file of this process
+  // (O_EXCL), flushed (fsync), read back and compared with the hashed bytes,
+  // and renamed into place. Concurrent first runs wait for that one unpack and
+  // map its file; where locks are not available, or the wait times out, a run
+  // decodes in memory rather than writing a second copy. A failed write keeps
+  // the already verified buffer in memory instead of decoding again.
+  //
+  // Later runs do not hash the 1.1 GB again: a stamp (<file>.ok: device,
+  // inode or file ID, size, modification time, taken from the descriptor that
+  // is then mapped) written after the hash matched marks the file verified.
+  // A file without a matching stamp is hashed before use, and a mismatch
+  // unpacks it again. RESIDUAL, accepted for a private folder: a change in
+  // place that keeps the inode, the size and the modification time (bit rot,
+  // or this user restoring the time after an edit) is not detected; the
+  // structural checks of every mapped index still run.
+  //
+  // After a successful unpack, temp files older than an hour and the cached
+  // images of other index versions are removed from the (private) folder.
   namespace
   {
     namespace fs = std::filesystem;
+
+    // A shipped index is 1.1 GB; anything declaring more than this is not one
+    // (and would be an allocation, not a load).
+    constexpr uint64_t MAX_IMAGE_BYTES = uint64_t(4) << 30;
 
     struct Ftz
     {
@@ -928,6 +1013,20 @@ namespace FASTag
       int kb = 0;
       std::string sha;
     };
+
+    /// One zstd frame exactly, with a content checksum and the stated size:
+    /// what savePacked() writes, and nothing else (no skippable or extra
+    /// frames, no frame without a checksum).
+    bool oneCheckedFrame(const uint8_t* src, uint64_t n, uint64_t raw, std::string& err)
+    {
+      static const uint8_t MAGIC[4] = {0x28, 0xB5, 0x2F, 0xFD};   // 0xFD2FB528, little-endian
+      if (n < 9 || std::memcmp(src, MAGIC, 4) != 0) { err = "not a zstd frame"; return false; }
+      if ((src[4] & 0x04) == 0) { err = "zstd frame without a content checksum"; return false; }
+      const size_t fsz = ZSTD_findFrameCompressedSize(src, static_cast<size_t>(n));
+      if (ZSTD_isError(fsz) || fsz != n) { err = "not exactly one zstd frame"; return false; }
+      if (ZSTD_getFrameContentSize(src, static_cast<size_t>(n)) != raw) { err = "frame size does not match the header"; return false; }
+      return true;
+    }
 
     bool parseFtz(const ReadMap& m, Ftz& z, std::string& err)
     {
@@ -945,10 +1044,12 @@ namespace FASTag
       z.kb = h[32];
       const int tb = h[33];
       const int k = static_cast<int>(u32at(8));
-      if (k < 1 || k > TaxIndex::MAX_K || z.kb != TaxIndex::keyBytes(k) || n_taxa == 0
+      if (k < 1 || k > TaxIndex::MAX_K || z.kb != TaxIndex::keyBytes(k) || n_taxa == 0 || n_taxa > (1u << 24)
           || !layoutOf(n_taxa, z.n_kmers, z.n_post, z.kb, tb, z.L)
           || u64at(40) != z.L.end || u64at(48) != z.L.head)
       { err = "packed index header is malformed"; return false; }
+      if (z.L.end > MAX_IMAGE_BYTES)
+      { err = "packed index declares a " + std::to_string(z.L.end) + "-byte image, more than the 4 GiB limit"; return false; }
       uint64_t total = FTZ_HEADER;
       for (int i = 0; i < FTZ_SECTIONS; ++i)
       {
@@ -958,16 +1059,36 @@ namespace FASTag
         total += z.comp[i];
       }
       if (total != flen) { err = "packed index is truncated or has trailing bytes"; return false; }
-      if (z.raw[0] != z.L.head || z.raw[3] != z.L.end - z.L.post)
+      // Exact for the verbatim sections; at most one escape per value for the
+      // escape-coded ones.
+      if (z.raw[0] != z.L.head || z.raw[3] != z.L.end - z.L.post
+          || z.raw[1] < z.n_kmers || z.raw[1] > z.n_kmers * uint64_t(1 + z.kb)
+          || z.raw[2] < z.n_kmers || z.raw[2] > z.n_kmers * 5)
       { err = "packed index header is malformed (section size)"; return false; }
       size_t o = FTZ_HEADER;
-      for (int i = 0; i < FTZ_SECTIONS; ++i) { z.src[i] = m.p + o; o += static_cast<size_t>(z.comp[i]); }
+      static const char* names[FTZ_SECTIONS] = {"head", "keys", "sizes", "postings"};
+      for (int i = 0; i < FTZ_SECTIONS; ++i)
+      {
+        z.src[i] = m.p + o;
+        std::string fe;
+        if (!oneCheckedFrame(z.src[i], z.comp[i], z.raw[i], fe))
+        { err = std::string("packed index section ") + names[i] + ": " + fe; return false; }
+        o += static_cast<size_t>(z.comp[i]);
+      }
       z.h = h;
       z.sha = toHex(h + 56, 32);
       return true;
     }
 
-    /// Decodes @p z into @p img (z.L.end bytes, every one of them written).
+    std::string hashOf(const uint8_t* p, size_t n)
+    {
+      Sha256 h;
+      h.update(p, n);
+      return h.hexDigest();
+    }
+
+    /// Decodes @p z into @p img (z.L.end bytes, every one of them written) and
+    /// checks the result against the recorded sha256.
     bool decodeFtz(const Ftz& z, uint8_t* img, std::string& err)
     {
       const Layout& L = z.L;
@@ -1001,26 +1122,23 @@ namespace FASTag
                   }, e[2]);
         if (e[2].empty() && run != n_post) e[2] = "postings do not add up";
       };
-      {
-        std::thread t1(keys), t2(sizes);
-        decodeRaw(z.src[3], static_cast<size_t>(z.comp[3]), img + L.post, z.raw[3], e[3]);
-        decodeRaw(z.src[0], static_cast<size_t>(z.comp[0]), img, z.raw[0], e[0]);
-        t1.join();
-        t2.join();
-      }
+      // Two helper threads where they can be had; a thread that cannot be
+      // started runs its part here instead (never std::terminate).
+      std::thread t1, t2;
+      try { t1 = std::thread(keys); } catch (const std::exception&) {}
+      try { t2 = std::thread(sizes); } catch (const std::exception&) {}
+      decodeRaw(z.src[3], static_cast<size_t>(z.comp[3]), img + L.post, z.raw[3], e[3]);
+      decodeRaw(z.src[0], static_cast<size_t>(z.comp[0]), img, z.raw[0], e[0]);
+      if (t1.joinable()) t1.join(); else keys();
+      if (t2.joinable()) t2.join(); else sizes();
       static const char* names[FTZ_SECTIONS] = {"head", "keys", "sizes", "postings"};
       for (int i = 0; i < FTZ_SECTIONS; ++i)
         if (!e[i].empty()) { err = std::string("packed index section ") + names[i] + ": " + e[i]; return false; }
       // The decoded v2 header must say what the packed header says.
       if (std::memcmp(img + 8, z.h + 8, 32) != 0) { err = "packed index header does not match its image"; return false; }
+      if (hashOf(img, static_cast<size_t>(L.end)) != z.sha)
+      { err = "the decoded image does not hash to the sha256 its header records (corrupt or forged .ftz)"; return false; }
       return true;
-    }
-
-    std::string hashOf(const uint8_t* p, size_t n)
-    {
-      Sha256 h;
-      h.update(p, n);
-      return h.hexDigest();
     }
 
     /// An environment variable as a path ("" when unset or empty).
@@ -1036,98 +1154,147 @@ namespace FASTag
 #endif
     }
 
-    /// An exclusive lock on a lock file, held until destruction; best effort
-    /// (held() is false where the file system has no locks).
-    struct FileLock
-    {
+    // ---- privacy and identity of cache folders and files ---------------------
 #ifdef _WIN32
-      HANDLE h = INVALID_HANDLE_VALUE;
-      explicit FileLock(const fs::path& p)
+    /// The owner of @p h is this user (or the token's default owner, which an
+    /// elevated administrator's files get).
+    bool ownedByMe(HANDLE h)
+    {
+      PSID owner = nullptr;
+      PSECURITY_DESCRIPTOR sd = nullptr;
+      if (GetSecurityInfo(h, SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION, &owner, nullptr, nullptr, nullptr, &sd) != ERROR_SUCCESS)
+        return false;
+      bool same = false;
+      HANDLE tok = nullptr;
+      if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok))
       {
-        h = CreateFileW(p.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                        nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (h == INVALID_HANDLE_VALUE) return;
-        OVERLAPPED ov{};
-        if (!LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK, 0, 1, 0, &ov)) { CloseHandle(h); h = INVALID_HANDLE_VALUE; }
+        for (TOKEN_INFORMATION_CLASS c : {TokenUser, TokenOwner})
+        {
+          DWORD n = 0;
+          GetTokenInformation(tok, c, nullptr, 0, &n);
+          std::vector<unsigned char> buf(n == 0 ? 1 : n);
+          if (n != 0 && GetTokenInformation(tok, c, buf.data(), n, &n))
+          {
+            PSID sid = c == TokenUser ? reinterpret_cast<TOKEN_USER*>(buf.data())->User.Sid
+                                      : reinterpret_cast<TOKEN_OWNER*>(buf.data())->Owner;
+            if (EqualSid(owner, sid)) same = true;
+          }
+        }
+        CloseHandle(tok);
       }
-      ~FileLock()
-      {
-        if (h == INVALID_HANDLE_VALUE) return;
-        OVERLAPPED ov{};
-        UnlockFileEx(h, 0, 1, 0, &ov);
-        CloseHandle(h);
-      }
-      bool held() const { return h != INVALID_HANDLE_VALUE; }
-#else
-      int fd = -1;
-      explicit FileLock(const fs::path& p)
-      {
-        fd = ::open(p.c_str(), O_RDWR | O_CREAT, 0644);
-        if (fd < 0) return;
-        if (flock(fd, LOCK_EX) != 0) { ::close(fd); fd = -1; }
-      }
-      ~FileLock() { if (fd >= 0) ::close(fd); }   // closing releases the lock
-      bool held() const { return fd >= 0; }
+      LocalFree(sd);
+      return same;
+    }
 #endif
-      FileLock(const FileLock&) = delete;
-      FileLock& operator=(const FileLock&) = delete;
-    };
 
-    /// Writes @p n bytes to the NEW file @p p and flushes them to the disk.
-    bool writeDurable(const fs::path& p, const uint8_t* d, size_t n, std::string& err)
+    /// @p d exists (or is created, 0700) and is a private folder.
+    bool privateDir(const fs::path& d, std::string& why)
     {
+      std::error_code ec;
+      fs::create_directories(d.parent_path(), ec);
 #ifdef _WIN32
-      HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
-      if (h == INVALID_HANDLE_VALUE) { err = "cannot create " + p.string(); return false; }
-      size_t done = 0;
-      bool ok = true;
-      while (ok && done < n)
-      {
-        const DWORD want = static_cast<DWORD>((std::min)(n - done, size_t(1) << 30));
-        DWORD got = 0;
-        ok = WriteFile(h, d + done, want, &got, nullptr) && got == want;
-        done += got;
-      }
-      ok = ok && FlushFileBuffers(h);
+      if (!CreateDirectoryW(d.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
+      { why = "cannot create " + d.string(); return false; }
+      HANDLE h = CreateFileW(d.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                             nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+      if (h == INVALID_HANDLE_VALUE) { why = "cannot open " + d.string(); return false; }
+      BY_HANDLE_FILE_INFORMATION fi;
+      const bool ok = GetFileInformationByHandle(h, &fi) && (fi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                      && !(fi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && ownedByMe(h);
       CloseHandle(h);
-      if (!ok) err = "cannot write " + p.string() + " (disk full?)";
+      if (!ok) why = d.string() + " is not a private folder (a directory owned by you, no link)";
       return ok;
 #else
-      const int fd = ::open(p.c_str(), O_WRONLY | O_CREAT | O_EXCL, 0644);
-      if (fd < 0) { err = "cannot create " + p.string() + ": " + std::strerror(errno); return false; }
-      size_t done = 0;
-      while (done < n)
-      {
-        const ssize_t w = ::write(fd, d + done, (std::min)(n - done, size_t(1) << 30));
-        if (w < 0 && errno == EINTR) continue;
-        if (w <= 0) { err = "cannot write " + p.string() + ": " + std::strerror(errno); ::close(fd); return false; }
-        done += static_cast<size_t>(w);
-      }
-      if (::fsync(fd) != 0) { err = "cannot sync " + p.string() + ": " + std::strerror(errno); ::close(fd); return false; }
-      ::close(fd);
+      if (::mkdir(d.c_str(), 0700) != 0 && errno != EEXIST)
+      { why = "cannot create " + d.string() + ": " + std::strerror(errno); return false; }
+      struct stat st;
+      if (lstat(d.c_str(), &st) != 0) { why = "cannot stat " + d.string(); return false; }
+      if (!S_ISDIR(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 022) != 0)
+      { why = d.string() + " is not a private folder (a directory owned by you, not a link, not writable by group or others)"; return false; }
+      if ((st.st_mode & 077) != 0) ::chmod(d.c_str(), 0700);   // tighten what we own
+      if (::access(d.c_str(), W_OK) != 0) { why = d.string() + " is not writable"; return false; }
       return true;
 #endif
     }
 
-    /// The stamp of a verified cache file: its size and modification time.
-    std::string stampOf(const fs::path& p)
+    /// A cache file opened for reading without following links, checked
+    /// (regular, owned by this user, not writable by others) and identified
+    /// by its stamp. ok() false: absent; bad: present but not usable.
+    struct OpenedFile
     {
-      std::error_code ec;
-      const auto n = fs::file_size(p, ec);
-      if (ec) return std::string();
-      const auto t = fs::last_write_time(p, ec);
-      if (ec) return std::string();
-      return std::to_string(n) + " " + std::to_string(static_cast<long long>(std::chrono::duration_cast<std::chrono::nanoseconds>(t.time_since_epoch()).count())) + "\n";
+      std::intptr_t h = -1;
+      bool bad = false;
+      uint64_t size = 0;
+      std::string stamp;
+#ifdef _WIN32
+      bool ok() const { return h != reinterpret_cast<std::intptr_t>(INVALID_HANDLE_VALUE) && h != -1; }
+      ~OpenedFile() { if (ok()) CloseHandle(reinterpret_cast<HANDLE>(h)); }
+#else
+      bool ok() const { return h >= 0; }
+      ~OpenedFile() { if (ok()) ::close(static_cast<int>(h)); }
+#endif
+      std::intptr_t release() { std::intptr_t r = h; h = -1; return r; }
+      OpenedFile() = default;
+      OpenedFile(const OpenedFile&) = delete;
+      OpenedFile& operator=(const OpenedFile&) = delete;
+    };
+
+    void openChecked(const fs::path& p, OpenedFile& f)
+    {
+#ifdef _WIN32
+      HANDLE h = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                             FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+      if (h == INVALID_HANDLE_VALUE)
+      {
+        const DWORD e = GetLastError();
+        f.bad = !(e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND);
+        return;
+      }
+      f.h = reinterpret_cast<std::intptr_t>(h);
+      BY_HANDLE_FILE_INFORMATION fi;
+      if (!GetFileInformationByHandle(h, &fi) || (fi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))
+          || !ownedByMe(h))
+      { f.bad = true; return; }
+      f.size = (uint64_t(fi.nFileSizeHigh) << 32) | fi.nFileSizeLow;
+      f.stamp = std::to_string(fi.dwVolumeSerialNumber) + " " + std::to_string((uint64_t(fi.nFileIndexHigh) << 32) | fi.nFileIndexLow)
+                + " " + std::to_string(f.size) + " "
+                + std::to_string((uint64_t(fi.ftLastWriteTime.dwHighDateTime) << 32) | fi.ftLastWriteTime.dwLowDateTime) + "\n";
+#else
+      const int fd = ::open(p.c_str(), O_RDONLY | O_NOFOLLOW | O_CLOEXEC);
+      if (fd < 0) { f.bad = errno != ENOENT; return; }
+      f.h = fd;
+      struct stat st;
+      if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode) || st.st_uid != geteuid() || (st.st_mode & 022) != 0)
+      { f.bad = true; return; }
+      f.size = static_cast<uint64_t>(st.st_size);
+#  ifdef __APPLE__
+      const long long ns = static_cast<long long>(st.st_mtimespec.tv_sec) * 1000000000LL + st.st_mtimespec.tv_nsec;
+#  else
+      const long long ns = static_cast<long long>(st.st_mtim.tv_sec) * 1000000000LL + st.st_mtim.tv_nsec;
+#  endif
+      f.stamp = std::to_string(static_cast<unsigned long long>(st.st_dev)) + " " + std::to_string(static_cast<unsigned long long>(st.st_ino))
+                + " " + std::to_string(f.size) + " " + std::to_string(ns) + "\n";
+#endif
     }
+
     fs::path stampPath(const fs::path& p) { fs::path s = p; s += ".ok"; return s; }
-    bool stampMatches(const fs::path& p)
+
+    /// The stamp file's content, read without following links; "" when absent or not ours.
+    std::string readStamp(const fs::path& p)
     {
-      std::ifstream i(stampPath(p), std::ios::binary);
-      if (!i) return false;
-      const std::string have((std::istreambuf_iterator<char>(i)), std::istreambuf_iterator<char>());
-      const std::string want = stampOf(p);
-      return !want.empty() && have == want;
+      OpenedFile f;
+      openChecked(stampPath(p), f);
+      if (!f.ok() || f.bad || f.size > 256) return std::string();
+      std::string s(static_cast<size_t>(f.size), '\0');
+#ifdef _WIN32
+      DWORD got = 0;
+      if (!ReadFile(reinterpret_cast<HANDLE>(f.h), &s[0], static_cast<DWORD>(s.size()), &got, nullptr) || got != s.size()) return std::string();
+#else
+      if (::read(static_cast<int>(f.h), &s[0], s.size()) != static_cast<ssize_t>(s.size())) return std::string();
+#endif
+      return s;
     }
+
     /// Unique per process and call, in the folder of @p p.
     fs::path tempBeside(const fs::path& p, const char* tag)
     {
@@ -1142,19 +1309,141 @@ namespace FASTag
       t += std::string(".") + tag + "-" + std::to_string(pid) + "-" + std::to_string(seq++) + "-" + std::to_string(rd());
       return t;
     }
-    void writeStamp(const fs::path& p)
+
+    /// Replaces @p to by @p from atomically (an existing @p to included).
+    bool replaceFile(const fs::path& from, const fs::path& to)
     {
-      const std::string s = stampOf(p);
-      if (s.empty()) return;
-      const fs::path t = tempBeside(stampPath(p), "tmp");
+#ifdef _WIN32
+      return MoveFileExW(from.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+      return std::rename(from.c_str(), to.c_str()) == 0;
+#endif
+    }
+
+    /// Writes @p n bytes to the NEW file @p p (0600, no link followed) and
+    /// flushes them to the disk. @p created tells whether @p p is this call's
+    /// (so that only its creator ever removes it).
+    bool writeDurable(const fs::path& p, const uint8_t* d, size_t n, bool& created, std::string& err)
+    {
+      created = false;
+#ifdef _WIN32
+      HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+      if (h == INVALID_HANDLE_VALUE) { err = "cannot create " + p.string(); return false; }
+      created = true;
+      size_t done = 0;
+      bool ok = true;
+      while (ok && done < n)
       {
-        std::ofstream o(t, std::ios::binary);
-        o << s;
-        if (!o) { std::error_code ec; fs::remove(t, ec); return; }
+        const DWORD want = static_cast<DWORD>((std::min)(n - done, size_t(1) << 30));
+        DWORD got = 0;
+        ok = WriteFile(h, d + done, want, &got, nullptr) && got == want;
+        done += got;
       }
+      ok = ok && FlushFileBuffers(h);
+      CloseHandle(h);
+      if (!ok) err = "cannot write " + p.string() + " (disk full?)";
+      return ok;
+#else
+      const int fd = ::open(p.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+      if (fd < 0) { err = "cannot create " + p.string() + ": " + std::strerror(errno); return false; }
+      created = true;
+      size_t done = 0;
+      while (done < n)
+      {
+        const ssize_t w = ::write(fd, d + done, (std::min)(n - done, size_t(1) << 30));
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) { err = "cannot write " + p.string() + ": " + std::strerror(errno); ::close(fd); return false; }
+        done += static_cast<size_t>(w);
+      }
+      if (::fsync(fd) != 0) { err = "cannot sync " + p.string() + ": " + std::strerror(errno); ::close(fd); return false; }
+      ::close(fd);
+      return true;
+#endif
+    }
+
+    void writeStamp(const fs::path& p, const std::string& stamp)
+    {
+      const fs::path t = tempBeside(stampPath(p), "tmp");
+      bool created = false;
+      std::string e;
       std::error_code ec;
-      fs::rename(t, stampPath(p), ec);
-      if (ec) fs::remove(t, ec);
+      if (writeDurable(t, reinterpret_cast<const uint8_t*>(stamp.data()), stamp.size(), created, e) && replaceFile(t, stampPath(p)))
+        return;
+      if (created) fs::remove(t, ec);
+    }
+
+    /// An exclusive lock on a lock file, taken without blocking.
+    struct FileLock
+    {
+      enum State { HELD, BUSY, UNAVAILABLE };
+#ifdef _WIN32
+      HANDLE h = INVALID_HANDLE_VALUE;
+      explicit FileLock(const fs::path& p)
+      {
+        h = CreateFileW(p.c_str(), GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                        nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
+      }
+      State tryLock()
+      {
+        if (h == INVALID_HANDLE_VALUE) return UNAVAILABLE;
+        OVERLAPPED ov{};
+        if (LockFileEx(h, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &ov)) { held = true; return HELD; }
+        return GetLastError() == ERROR_LOCK_VIOLATION ? BUSY : UNAVAILABLE;
+      }
+      ~FileLock()
+      {
+        if (h == INVALID_HANDLE_VALUE) return;
+        if (held) { OVERLAPPED ov{}; UnlockFileEx(h, 0, 1, 0, &ov); }
+        CloseHandle(h);
+      }
+#else
+      int fd = -1;
+      explicit FileLock(const fs::path& p) { fd = ::open(p.c_str(), O_RDWR | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0600); }
+      State tryLock()
+      {
+        if (fd < 0) return UNAVAILABLE;
+        if (flock(fd, LOCK_EX | LOCK_NB) == 0) { held = true; return HELD; }
+        return errno == EWOULDBLOCK ? BUSY : UNAVAILABLE;
+      }
+      ~FileLock() { if (fd >= 0) ::close(fd); }   // closing releases the lock
+#endif
+      bool held = false;
+      FileLock(const FileLock&) = delete;
+      FileLock& operator=(const FileLock&) = delete;
+    };
+
+    /// Seconds to wait for another run's unpack (FASTAG_TAXDB_CACHE_WAIT, default 300).
+    double cacheWait()
+    {
+      const char* v = std::getenv("FASTAG_TAXDB_CACHE_WAIT");
+      if (v == nullptr || *v == '\0') return 300.0;
+      char* end = nullptr;
+      const double d = std::strtod(v, &end);
+      return (end != v && d >= 0) ? d : 300.0;
+    }
+
+    /// In the private folder @p dir: temp files older than an hour and the
+    /// images (and stamps) of index versions other than @p keep.
+    void cleanCache(const fs::path& dir, const std::string& keep)
+    {
+      std::error_code ec;
+      const auto now = fs::file_time_type::clock::now();
+      for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+      {
+        const std::string n = it->path().filename().string();
+        if (n.rfind("tax_k7-", 0) != 0) continue;
+        std::error_code e2;
+        if (!it->is_regular_file(e2) || it->is_symlink(e2)) continue;
+        if (n.find(".tmp-") != std::string::npos)
+        {
+          const auto t = fs::last_write_time(it->path(), e2);
+          if (!e2 && now - t > std::chrono::hours(1)) fs::remove(it->path(), e2);
+          continue;
+        }
+        const bool image = n.size() > 6 && n.compare(n.size() - 6, 6, ".taxdb") == 0;
+        const bool stamp = n.size() > 9 && n.compare(n.size() - 9, 9, ".taxdb.ok") == 0;
+        if ((image || stamp) && n.find(keep) == std::string::npos) fs::remove(it->path(), e2);
+      }
     }
   }
 
@@ -1193,19 +1482,21 @@ namespace FASTag
                             uint64_t bytes, bool* stale)
   {
     *stale = false;
-    std::error_code ec;
-    if (!fs::is_regular_file(file, ec)) return false;
-    if (fs::file_size(file, ec) != bytes || ec) { *stale = true; return false; }
-    const bool stamped = stampMatches(file);
+    OpenedFile f;
+    openChecked(file, f);
+    if (!f.ok() && !f.bad) return false;                 // not there
+    if (f.bad || f.size != bytes) { *stale = true; return false; }
+    const std::string stamp = f.stamp;
+    const bool stamped = readStamp(file) == stamp;      // the stamp of THIS descriptor
     std::string e;
-    if (!mapV2_(file, &e)) { *stale = true; reset_(); return false; }
+    if (!mapOpened_(f.release(), file.string(), &e)) { *stale = true; reset_(); return false; }
     if (std::memcmp(image_ + 8, ftz_header + 8, 32) != 0) { *stale = true; reset_(); return false; }
     if (!stamped)
     {
-      // Unverified (just written by another process, or changed since):
+      // Unverified (no stamp, or another file than the stamp describes):
       // hash it before first use.
       if (hashOf(image_, image_len_) != sha) { *stale = true; reset_(); return false; }
-      writeStamp(file);
+      writeStamp(file, stamp);
     }
     packed_sha256_ = sha;
     cache_path_ = file.string();
@@ -1221,10 +1512,22 @@ namespace FASTag
     std::string e;
     if (!parseFtz(m, z, e)) return fail(e);
 
+    // The image, decoded and verified at most once per load.
+    std::unique_ptr<uint64_t[]> buf;
+    auto decoded = [&]() -> bool {
+      if (buf) return true;
+      buf.reset(new (std::nothrow) uint64_t[(z.L.end + 7) / 8]);
+      if (!buf) { e = "out of memory for the " + std::to_string(z.L.end) + "-byte index image"; return false; }
+      uint8_t* img = reinterpret_cast<uint8_t*>(buf.get());
+      std::memset(img + z.L.end, 0, (z.L.end + 7) / 8 * 8 - z.L.end);
+      if (!decodeFtz(z, img, e)) { buf.reset(); return false; }
+      return true;
+    };
+
     std::string why;
     const fs::path dir = use_cache_ ? packedCacheDir(&why) : fs::path();
-    if (!use_cache_) why = "the cache is off for this load";
-    if (!dir.empty())
+    if (!use_cache_) why.clear();
+    if (!dir.empty() && privateDir(dir, why))
     {
       const auto t0 = std::chrono::steady_clock::now();
       const fs::path file = dir / ("tax_k7-" + z.sha + ".taxdb");
@@ -1234,79 +1537,85 @@ namespace FASTag
         load_note_ = "taxonomy index: " + path + " unpacked in the cache, " + file.string();
         return true;
       }
-      std::error_code ec;
-      fs::create_directories(dir, ec);
-      if (ec) why = "cannot create " + dir.string() + ": " + ec.message();
-      else
+      FileLock lock(dir / ("tax_k7-" + z.sha + ".lock"));
+      const auto deadline = t0 + std::chrono::duration<double>(cacheWait());
+      for (;;)
       {
-        fs::path lockp = dir / ("tax_k7-" + z.sha + ".lock");
-        FileLock lock(lockp);
-        // Another process may have unpacked it while this one waited.
+        const FileLock::State st = lock.tryLock();
+        if (st == FileLock::HELD) break;
+        if (st == FileLock::UNAVAILABLE) { why = "no file lock in " + dir.string(); break; }
+        // Another run holds the lock: it is unpacking. Its file may be there.
         if (useCached_(file, z.sha, z.h, z.L.end, &stale))
         {
           load_note_ = "taxonomy index: " + path + " unpacked in the cache by another run, " + file.string();
           return true;
         }
+        if (std::chrono::steady_clock::now() > deadline)
+        {
+          char secs[32];
+          std::snprintf(secs, sizeof secs, "%.0f", cacheWait());
+          why = std::string("another run's unpack into ") + dir.string() + " did not finish in " + secs + " s";
+          break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      }
+      if (lock.held)
+      {
+        // It may have been unpacked while this run waited.
+        if (useCached_(file, z.sha, z.h, z.L.end, &stale))
+        {
+          load_note_ = "taxonomy index: " + path + " unpacked in the cache by another run, " + file.string();
+          return true;
+        }
+        std::error_code ec;
         if (stale) { fs::remove(file, ec); fs::remove(stampPath(file), ec); }
-        // Decode, write a temp file in the same folder, hash the file as
-        // written, then rename it into place: readers never see a partial
-        // file, and a failed unpack leaves nothing behind.
-        bool ok = false;
+        if (!decoded()) return fail(e);
+        const uint8_t* img = reinterpret_cast<const uint8_t*>(buf.get());
+        const fs::path tmp = tempBeside(file, "tmp");
+        bool created = false, ok = false;
+        if (writeDurable(tmp, img, static_cast<size_t>(z.L.end), created, why))
         {
-          std::unique_ptr<uint64_t[]> buf(new (std::nothrow) uint64_t[(z.L.end + 7) / 8]);
-          if (!buf) return fail("out of memory for the index image");
-          uint8_t* img = reinterpret_cast<uint8_t*>(buf.get());
-          if (!decodeFtz(z, img, e)) return fail(e);
-          const fs::path tmp = tempBeside(file, "tmp");
-          if (writeDurable(tmp, img, static_cast<size_t>(z.L.end), why))
+          // The file as written must be the verified bytes.
+          bool same = false;
           {
-            buf.reset();
-            bool hashed = false;
-            {
-              ReadMap back;
-              hashed = back.open(tmp) && back.n == z.L.end && hashOf(back.p, back.n) == z.sha;
-            }
-            if (!hashed)
-              why = "the unpacked " + tmp.string() + " does not hash to the recorded sha256";
-            else
-            {
-              fs::rename(tmp, file, ec);   // atomic; replaces a stale copy
-              if (!ec) { writeStamp(file); ok = true; }   // hashed above, as written
-              else if (fs::is_regular_file(file)) ok = true;   // Windows: a copy in use stays; checked below
-              else why = "cannot rename into " + file.string() + ": " + ec.message();
-            }
+            ReadMap back;
+            same = back.open(tmp) && back.n == z.L.end && std::memcmp(back.p, img, back.n) == 0;
           }
-          if (!ok) fs::remove(tmp, ec);
+          if (!same) why = "the unpacked " + tmp.string() + " does not read back as written";
+          else if (!replaceFile(tmp, file)) why = "cannot rename into " + file.string();
+          else
+          {
+            created = false;   // it is the cache file now
+            OpenedFile f;
+            openChecked(file, f);
+            if (f.ok() && !f.bad) { writeStamp(file, f.stamp); ok = true; }   // verified above
+            else why = "cannot reopen " + file.string();
+          }
         }
-        if (ok)
+        if (created) fs::remove(tmp, ec);   // only this run's own temp file
+        if (ok && useCached_(file, z.sha, z.h, z.L.end, &stale))
         {
-          if (useCached_(file, z.sha, z.h, z.L.end, &stale))
-          {
-            char secs[32];
-            std::snprintf(secs, sizeof secs, "%.1f", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
-            load_note_ = "taxonomy index: unpacked " + path + " into the cache, " + file.string() + " (" + secs
-                         + " s, once; later runs map it)";
-            return true;
-          }
-          why = "cannot map the unpacked " + file.string();
+          cleanCache(dir, z.sha);
+          char secs[32];
+          std::snprintf(secs, sizeof secs, "%.1f", std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count());
+          load_note_ = "taxonomy index: unpacked " + path + " into the cache, " + file.string() + " (" + secs
+                       + " s, once; later runs map it)";
+          return true;
         }
-        if (!lock.held() && why.empty()) why = "no lock on " + lockp.string();
+        if (ok) why = "cannot map the unpacked " + file.string();
       }
     }
 
-    // ---- in memory: the image as anonymous memory, decoded on every load ----
-    heap_.reset(new (std::nothrow) uint64_t[(z.L.end + 7) / 8]);
-    if (!heap_) return fail("out of memory for the index image");
-    uint8_t* img = reinterpret_cast<uint8_t*>(heap_.get());
-    std::memset(img + z.L.end, 0, (z.L.end + 7) / 8 * 8 - z.L.end);
-    if (!decodeFtz(z, img, e)) return fail(e);
-    image_ = img;
+    // ---- in memory: the verified image as anonymous memory -----------------
+    if (!decoded()) return fail(e);
+    heap_ = std::move(buf);
+    image_ = reinterpret_cast<const uint8_t*>(heap_.get());
     image_len_ = z.L.end;
     if (!bindImage_(err)) return false;   // the same checks as a mapped .taxdb
     packed_sha256_ = z.sha;
     if (use_cache_)
       load_note_ = "taxonomy index: no cache for " + path + " (" + (why.empty() ? "unknown reason" : why)
-                   + "); decoded in memory, 1.1 GB per run (set FASTAG_TAXDB_CACHE to a writable folder)";
+                   + "); decoded in memory, 1.1 GB per run (set FASTAG_TAXDB_CACHE to a private, writable folder)";
     return true;
   }
 }

@@ -5,24 +5,32 @@
 - **Packed taxonomy index (`tax_k7.ftz`).** FASTag also loads the k-mer index from a compressed file,
   `tax_k7.ftz`: 219 MB at zstd level 12 for the 1.14 GB `tax_k7.taxdb` (the release tarball's gzip: 450 MB;
   LZMA, as in the Windows installer and the ULMO dmg: 245 MB). It stores the key deltas and the taxon-set sizes,
-  escape-coded to a byte, and the postings, as four zstd frames with checksums, and records the sha256 of the
-  `.taxdb` image it decodes to. The first run unpacks it once into a per-user cache folder
-  (`~/Library/Caches/de.openms.fastag/taxdb`, `$XDG_CACHE_HOME` or `~/.cache` + `de.openms.fastag/taxdb`,
-  `%LOCALAPPDATA%\de.openms.fastag\taxdb`; `FASTAG_TAXDB_CACHE` overrides it, `off` decodes in memory), named by
-  that sha256: written to a temp file, fsynced, hashed and renamed into place under a lock, so concurrent first
-  runs unpack once and never see a partial file; a cached file without a matching stamp is hashed before use and
-  unpacked again on a mismatch. Later runs map it like a `.taxdb`. A folder that cannot be written falls back to
-  decoding in memory, with a log line. Measured on an M4 Max (species + census run of PXD000001): first run 5.6 s
-  (unpack 3.1 s, once), later runs 2.5 s and 0.29 GB phys footprint, as with the mapped `.taxdb` (2.6 s, 0.29 GB);
-  in memory 2.8 s and 1.43 GB. Tag table, `-species`, `-species_call decoy` and `-census` are the same byte for
-  byte in every case (`packed_taxdb_cli_test` checks the same, with six concurrent first runs and an unwritable
-  cache, on every CI platform). A `tax_k7.taxdb` beside the `.ftz` wins and is mapped as before; `FTX2` and `FTXI`
-  files load unchanged. New `buildtaxdb --pack` (level 12 by default), `--unpack` (restores the `.taxdb` byte for
-  byte) and `--verify`. The desktop app's taxonomy checks, `tools/check_taxonomy_manifest.py` and
-  `tools/windows_installed_check.ps1` accept the packed index (its header must record the pinned size and
-  sha256). The index-only release assets keep the `.taxdb`. With the release workflows packing it, the installers
-  no longer compress 1.14 GB (makensis LZMA, hdiutil, dpkg-deb, mksquashfs) and get smaller (desktop dmg, ULMO,
-  measured with the level-19 file: 336 -> 296 MB).
+  escape-coded to a byte, and the postings, as four zstd frames with content checksums, and records the sha256 of
+  the `.taxdb` image it decodes to; every decode checks the image against it and a mismatch fails the load. The
+  first run unpacks it once into a private per-user cache folder (`~/Library/Caches/de.openms.fastag/taxdb`,
+  `$XDG_CACHE_HOME` or `~/.cache` + `de.openms.fastag/taxdb`, `%LOCALAPPDATA%\de.openms.fastag\taxdb`;
+  `FASTAG_TAXDB_CACHE` overrides it, `off` decodes in memory): 0700, files 0600, no links followed, owner checked;
+  written to a temp file, fsynced, read back and renamed into place under a non-blocking lock with a bounded wait
+  (`FASTAG_TAXDB_CACHE_WAIT`, 300 s), so concurrent first runs unpack once and never see a partial file. Later runs
+  map it like a `.taxdb`; a stamp (device, inode, size, mtime of the mapped descriptor) saves the hash, and a file
+  that does not match it is hashed before use and unpacked again on a mismatch. A folder that cannot be used falls
+  back to decoding in memory, with a log line. Old temp files and other index versions are removed after an unpack.
+  Measured on an M4 Max (species + census run of PXD000001): first run 5.9 s (unpack 3.3 s, once), later runs
+  2.6 s and 0.29 GB phys footprint, as with the mapped `.taxdb` (2.6 s, 0.29 GB); in memory 5.6 s and 1.44 GB.
+  Tag table, `-species`, `-species_call decoy` and `-census` are the same byte for byte in every case
+  (`packed_taxdb_cli_test` checks the same on every CI platform, with six concurrent first runs that must unpack
+  exactly once, an unwritable cache, and a leftover `.taxdb`). In a taxonomy folder holding both, the `.ftz` is used
+  and the `.taxdb` (a leftover of an older install) is ignored with a warning; folders with only a `.taxdb`, and
+  `-taxdb`, work as before; `FTX2` and `FTXI` files load unchanged. New `buildtaxdb --pack` (level 12 by default),
+  `--unpack` (restores the `.taxdb` byte for byte) and `--verify`; their output is written to a temp file and
+  published only after it verified, and an output that is the input itself is refused. The desktop app's taxonomy
+  checks, `tools/check_taxonomy_manifest.py`, `tools/shipped_data.py`, `tools/windows_installed_check.ps1` (which
+  also runs a species smoke on a packed-only install with an empty cache), CMake's `FASTAG_TAXONOMY_INDEX_DIR` and
+  `gui/scripts/bundle-macos.sh` accept the packed index; the checks require the pinned sha256 of the `.ftz` bytes
+  (`TAXDB_FTZ_SHA256`). The index-only release assets keep the `.taxdb`. With the release workflows packing it, the
+  installers no longer compress 1.14 GB (makensis LZMA, hdiutil, dpkg-deb, mksquashfs) and get smaller (desktop
+  dmg, ULMO, measured with the level-19 file: 336 -> 296 MB). Also: the v1 (`FTXI`) loader refuses an entry count
+  its file cannot hold instead of allocating it.
 
 ## 1.16.4 (2026-11-27)
 

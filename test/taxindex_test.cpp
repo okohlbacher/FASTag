@@ -24,6 +24,9 @@
 #include <string>
 #include <vector>
 #ifndef _WIN32
+#  include <fcntl.h>
+#  include <sys/file.h>
+#  include <sys/stat.h>
 #  include <unistd.h>
 #endif
 
@@ -32,6 +35,7 @@ using namespace OpenMS;
 
 namespace
 {
+  constexpr size_t FTZ_HDR = 160;   // the packed header (TaxIndex.cpp)
   void setEnv(const char* k, const std::string& v)
   {
 #ifdef _WIN32
@@ -404,6 +408,9 @@ int main()
       }
       check(good == 8, "race: all 8 concurrent loads give the image (" + std::to_string(good) + ")");
       check(viaCache == 8, "race: all 8 map the cache file (" + std::to_string(viaCache) + ")");
+      int unpacks = 0;
+      for (const auto& ix : idxs) if (ix.loadNote().find("into the cache") != std::string::npos) ++unpacks;
+      check(unpacks == 1, "race: exactly one of the 8 unpacked (" + std::to_string(unpacks) + ")");
       int files = 0, temps = 0;
       for (const auto& de : fs::directory_iterator(race))
       {
@@ -416,6 +423,128 @@ int main()
       std::error_code rec;
       fs::remove_all(race, rec);
       setEnv("FASTAG_TAXDB_CACHE", cache);
+
+#ifndef _WIN32
+      // P2: a private folder only. Group-writable, or a symlink: not used.
+      {
+        const fs::path pub = fs::path(std::string(std::tmpnam(nullptr)) + "_pub");
+        fs::create_directories(pub);
+        fs::permissions(pub, fs::perms::all);   // 0777
+        setEnv("FASTAG_TAXDB_CACHE", pub.string());
+        TaxIndex a;
+        check(a.load(z1, &err) && a.cachePath().empty() && a.loadNote().find("not a private folder") != std::string::npos,
+              "P2: a group/world-writable cache folder is not used: " + a.loadNote());
+        const fs::path real = fs::path(std::string(std::tmpnam(nullptr)) + "_real");
+        fs::create_directories(real);
+        fs::permissions(real, fs::perms::owner_all);
+        const fs::path link = fs::path(std::string(std::tmpnam(nullptr)) + "_link");
+        fs::create_directory_symlink(real, link);
+        setEnv("FASTAG_TAXDB_CACHE", link.string());
+        TaxIndex b;
+        check(b.load(z1, &err) && b.cachePath().empty(), "P2: a symlinked cache folder is not used: " + b.loadNote());
+        std::error_code e3;
+        fs::remove(link, e3);
+        fs::remove_all(real, e3);
+        fs::remove_all(pub, e3);
+      }
+      // P2: modes, a symlinked cache file, a replaced file under an old stamp.
+      {
+        const fs::path pc = fs::path(std::string(std::tmpnam(nullptr)) + "_priv");
+        setEnv("FASTAG_TAXDB_CACHE", pc.string());
+        {
+          TaxIndex a;
+          check(a.load(z1, &err), "P2: first load into a new private folder: " + err);
+        }
+        struct stat sd, sf;
+        check(::stat(pc.c_str(), &sd) == 0 && (sd.st_mode & 0777) == 0700, "P2: the cache folder is created 0700");
+        std::string sha;
+        for (const auto& de : fs::directory_iterator(pc))
+        {
+          const std::string n = de.path().filename().string();
+          if (n.size() > 6 && n.compare(n.size() - 6, 6, ".taxdb") == 0) sha = n.substr(7, 64);
+        }
+        const fs::path img = pc / ("tax_k7-" + sha + ".taxdb");
+        check(::stat(img.c_str(), &sf) == 0 && (sf.st_mode & 0777) == 0600, "P2: the cached image is 0600");
+        // A symlink in its place, to a forged file of the right size.
+        const std::string forged_path = std::string(std::tmpnam(nullptr)) + "_forged";
+        {
+          std::string forged = slurp(img.string());
+          forged[forged.size() / 2] = static_cast<char>(forged[forged.size() / 2] ^ 0x10);
+          spill(forged_path, forged);
+        }
+        fs::remove(img);
+        fs::create_symlink(forged_path, img);
+        {
+          TaxIndex a;
+          check(a.load(z1, &err) && a.loadNote().find("into the cache") != std::string::npos,
+                "P2: a symlinked cache file is not followed; unpacked again: " + a.loadNote());
+        }
+        check(!fs::is_symlink(img) && slurp(img.string()) == slurp(v2), "P2: the cache file is a regular file with the image again");
+        // A different file (new inode) of the same size and time under the
+        // old stamp: hashed, found wrong, unpacked again.
+        {
+          const auto t = fs::last_write_time(img);
+          std::string forged = slurp(img.string());
+          forged[forged.size() / 3] = static_cast<char>(forged[forged.size() / 3] ^ 0x10);
+          const fs::path tmp = fs::path(img.string() + ".swap");
+          spill(tmp.string(), forged);
+          fs::permissions(tmp, fs::perms::owner_read | fs::perms::owner_write);
+          fs::last_write_time(tmp, t);
+          fs::rename(tmp, img);
+        }
+        {
+          TaxIndex a;
+          check(a.load(z1, &err) && a.loadNote().find("into the cache") != std::string::npos,
+                "P2: a replaced file under the old stamp is hashed and unpacked again: " + a.loadNote());
+        }
+        check(slurp(img.string()) == slurp(v2), "P2: and holds the image again");
+        // A cache file others may write: not used as is.
+        fs::permissions(img, fs::perms::owner_read | fs::perms::owner_write | fs::perms::others_write);
+        {
+          TaxIndex a;
+          check(a.load(z1, &err) && a.loadNote().find("into the cache") != std::string::npos,
+                "P2: a world-writable cache file is replaced: " + a.loadNote());
+        }
+        check(::stat(img.c_str(), &sf) == 0 && (sf.st_mode & 0777) == 0600, "P2: the replacement is 0600");
+        // P7: an old temp file and another version's image are removed after an unpack.
+        const fs::path oldtmp = pc / ("tax_k7-" + sha + ".taxdb.tmp-1-2-3");
+        const fs::path other = pc / ("tax_k7-" + std::string(64, 'a') + ".taxdb");
+        spill(oldtmp.string(), "x");
+        spill(other.string(), "y");
+        spill(other.string() + ".ok", "z");
+        fs::last_write_time(oldtmp, fs::file_time_type::clock::now() - std::chrono::hours(2));
+        const fs::path newtmp = pc / ("tax_k7-" + sha + ".taxdb.tmp-9-9-9");
+        spill(newtmp.string(), "fresh");
+        fs::remove(img);
+        {
+          TaxIndex a;
+          check(a.load(z1, &err) && a.loadNote().find("into the cache") != std::string::npos, "P7: unpack for the cleanup test");
+        }
+        check(!fs::exists(oldtmp) && !fs::exists(other) && !fs::exists(fs::path(other.string() + ".ok")),
+              "P7: an old temp file and another version's image are removed");
+        check(fs::exists(newtmp), "P7: a recent temp file (maybe another run's) is kept");
+        // P6: another run holds the lock and never finishes: after the
+        // bounded wait the load decodes in memory, and writes nothing.
+        fs::remove(img);
+        fs::remove(fs::path(img.string() + ".ok"));
+        const int lfd = ::open((pc / ("tax_k7-" + sha + ".lock")).c_str(), O_RDWR | O_CREAT, 0600);
+        check(lfd >= 0 && flock(lfd, LOCK_EX) == 0, "P6: test holds the lock");
+        setEnv("FASTAG_TAXDB_CACHE_WAIT", "1");
+        {
+          TaxIndex a;
+          check(a.load(z1, &err) && a.cachePath().empty() && a.loadNote().find("did not finish") != std::string::npos,
+                "P6: a lock held too long: decoded in memory after the wait: " + a.loadNote());
+          check(std::equal(a.image(), a.image() + a.imageBytes(), mapped.image()), "P6: the in-memory image is the .taxdb");
+        }
+        check(!fs::exists(img), "P6: a run that did not get the lock writes no cache file");
+        setEnv("FASTAG_TAXDB_CACHE_WAIT", "300");
+        ::close(lfd);
+        std::error_code e3;
+        std::remove(forged_path.c_str());
+        fs::remove_all(pc, e3);
+      }
+      setEnv("FASTAG_TAXDB_CACHE", cache);
+#endif
     }
 
     // Corruption: every damaged or truncated .ftz is refused, never crashes.
@@ -467,6 +596,66 @@ int main()
       setEnv("FASTAG_TAXDB_CACHE", cache);
       std::remove(p.c_str());
     }
+    // P1: the decoded image must hash to the recorded sha256, on every
+    // decode path (no cache, a fresh cache); frames must be single, checked
+    // zstd frames; a declared image over 4 GiB is refused before allocating.
+    {
+      auto refuseVia = [&](const std::string& data, const std::string& what, const std::string& needle) {
+        const std::string p = std::string(std::tmpnam(nullptr)) + ".ftz";
+        spill(p, data);
+        for (int mode = 0; mode < 2; ++mode)
+        {
+          const std::string fresh = std::string(std::tmpnam(nullptr)) + "_p1cache";
+          setEnv("FASTAG_TAXDB_CACHE", mode == 0 ? std::string("off") : fresh);
+          TaxIndex bad;
+          std::string e2;
+          const bool loaded = bad.load(p, &e2);
+          check(!loaded, std::string("P1: rejects ") + what + (mode == 0 ? " (no cache)" : " (fresh cache)"));
+          check(needle.empty() || e2.find(needle) != std::string::npos, "P1: " + what + " says why: " + e2);
+          int left = 0;
+          std::error_code dec;
+          if (std::filesystem::is_directory(fresh, dec))
+            for (const auto& de : std::filesystem::directory_iterator(fresh, dec))
+              if (de.path().filename().string().find(".taxdb") != std::string::npos) ++left;
+          check(left == 0, std::string("P1: ") + what + " leaves no cache file");
+          std::filesystem::remove_all(fresh, dec);
+        }
+        setEnv("FASTAG_TAXDB_CACHE", cache);
+        std::remove(p.c_str());
+      };
+      std::string dig = good;
+      dig[60] = static_cast<char>(dig[60] ^ 0x01);   // a byte of the recorded image sha256
+      refuseVia(dig, "a recorded sha256 the image does not hash to", "does not hash");
+      std::string nock = good;
+      nock[FTZ_HDR + 4] = static_cast<char>(nock[FTZ_HDR + 4] & ~0x04);   // section 0: no checksum flag
+      refuseVia(nock, "a frame without a content checksum", "checksum");
+      // A skippable frame after section 3, counted into its size.
+      std::string skip = good + std::string("\x50\x2A\x4D\x18\x00\x00\x00\x00", 8);
+      {
+        uint64_t c3 = 0;
+        std::memcpy(&c3, &skip[96 + 16 * 3], 8);
+        c3 += 8;
+        std::memcpy(&skip[96 + 16 * 3], &c3, 8);
+      }
+      refuseVia(skip, "an extra (skippable) frame", "exactly one zstd frame");
+      // A header that declares a 16 GiB image (4-byte taxon indices, 2^32-1
+      // postings), consistently: refused by the cap, nothing allocated.
+      std::string huge = good;
+      {
+        uint32_t nt = 0;
+        uint64_t nk = 0, np = 0xFFFFFFFFull;
+        std::memcpy(&nt, &huge[12], 4);
+        std::memcpy(&nk, &huge[16], 8);
+        const int kb = static_cast<unsigned char>(huge[32]);
+        huge[33] = 4;
+        auto a8 = [](uint64_t n) { return (n + 7) & ~uint64_t(7); };
+        const uint64_t head = a8(a8(40 + 4ull * nt) + 8ull * nt);
+        const uint64_t offs = a8(head + nk * kb), post = a8(offs + 4 * (nk + 1)), end = post + np * 4;
+        std::memcpy(&huge[24], &np, 8);
+        std::memcpy(&huge[40], &end, 8);
+      }
+      refuseVia(huge, "a declared 16 GiB image", "4 GiB");
+    }
     std::string hk = good;
     for (int i = 16; i < 24; ++i) hk[i] = static_cast<char>(0xFF);
     refuse(hk, "a hostile k-mer count");
@@ -474,13 +663,25 @@ int main()
     hv[4] = 2;
     refuse(hv, "an unknown version");
 
-    // findInDir: the .taxdb wins over the .ftz; the .ftz alone is found.
+    // findInDir: the packed index (what a release ships) wins over a .taxdb
+    // beside it, which is reported as ignored; a truncated .ftz leaves the
+    // .taxdb in use, a truncated .taxdb never shadows a whole .ftz.
     const std::string dir = std::string(std::tmpnam(nullptr)) + "_taxdir";
     std::filesystem::create_directories(dir);
+    std::string ign;
     spill(dir + "/tax_k7.ftz", good);
-    check(TaxIndex::findInDir(dir) == dir + "/tax_k7.ftz", "findInDir: the packed index alone");
+    check(TaxIndex::findInDir(dir, &ign) == dir + "/tax_k7.ftz" && ign.empty(), "findInDir: the packed index alone");
     spill(dir + "/tax_k7.taxdb", slurp(v2));
-    check(TaxIndex::findInDir(dir) == dir + "/tax_k7.taxdb", "findInDir: the .taxdb wins");
+    check(TaxIndex::findInDir(dir, &ign) == dir + "/tax_k7.ftz" && ign == dir + "/tax_k7.taxdb",
+          "findInDir: the .ftz wins over a .taxdb beside it, which is named as ignored");
+    spill(dir + "/tax_k7.taxdb", "FTX2 truncated");
+    check(TaxIndex::findInDir(dir) == dir + "/tax_k7.ftz", "findInDir: a truncated .taxdb does not shadow the .ftz");
+    spill(dir + "/tax_k7.taxdb", slurp(v2));
+    spill(dir + "/tax_k7.ftz", good.substr(0, good.size() / 2));
+    check(TaxIndex::findInDir(dir, &ign) == dir + "/tax_k7.taxdb" && ign == dir + "/tax_k7.ftz",
+          "findInDir: a truncated .ftz leaves the .taxdb in use");
+    std::remove((dir + "/tax_k7.ftz").c_str());
+    check(TaxIndex::findInDir(dir, &ign) == dir + "/tax_k7.taxdb" && ign.empty(), "findInDir: a .taxdb alone (raw-only install)");
     { std::error_code dec2; std::filesystem::remove_all(dir, dec2); }
     check(TaxIndex::findInDir(dir).empty(), "findInDir: neither");
     for (const std::string& p : {v2, z1, z2, back}) std::remove(p.c_str());

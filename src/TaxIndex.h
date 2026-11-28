@@ -171,7 +171,12 @@ namespace FASTag
     */
     bool save(const std::string& path, std::string* err = nullptr) const;
     /**
-      @brief Loads an index file in the compact binary format (v1 into memory, v2 memory-mapped).
+      @brief Loads an index file: v1 (FTXI, into memory), v2 (FTX2, memory-mapped) or packed (FTZ1).
+
+      A packed index is decoded, its image checked against the sha256 its
+      header records (a mismatch fails the load), and then mapped from the
+      per-user cache (packedCacheDir(), unpacked there once) or, without a
+      usable cache, kept in memory; loadNote() says which.
 
       Every section is bounds-checked against the file length; semantics are
       not fully validated (see the file comment).
@@ -248,14 +253,19 @@ namespace FASTag
     static constexpr const char* BUNDLED_PACKED_NAME = "tax_k7.ftz";
 
     /**
-      @brief The bundled index in @p dir: tax_k7.taxdb, else tax_k7.ftz.
+      @brief The bundled index in @p dir: tax_k7.ftz, else tax_k7.taxdb.
 
-      The .taxdb wins when both are there: it is mapped, not decoded.
+      The packed index is what a release ships (its bytes are pinned); a
+      tax_k7.taxdb beside it is a leftover of an older install and is
+      ignored, reported through @p ignored. A tax_k7.ftz whose header and
+      length disagree (truncated) leaves a .taxdb beside it in use. An
+      explicit -taxdb path is not looked up here and always wins.
 
       @param[in] dir a taxonomy directory
-      @return the path of the first that is a regular file; "" for neither
+      @param[out] ignored if not null: the sibling not used, or ""
+      @return the path of the index to load; "" for neither
     */
-    static std::string findInDir(const std::string& dir);
+    static std::string findInDir(const std::string& dir, std::string* ignored = nullptr);
 
     /**
       @brief Folds I to L; other characters pass through unchanged.
@@ -290,6 +300,7 @@ namespace FASTag
     bool bindImage_(std::string* err);   ///< points the v2 fields into image_
     bool loadPacked_(const std::string& path, std::string* err);
     bool mapV2_(const std::filesystem::path& path, std::string* err);
+    bool mapOpened_(std::intptr_t handle, const std::string& shown, std::string* err);
     /// Maps the cache file @p file if it is the image of @p sha (stamped, or
     /// hashed now); sets @p stale when a file is there but is not.
     bool useCached_(const std::filesystem::path& file, const std::string& sha, const uint8_t* ftz_header,
