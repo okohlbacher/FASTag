@@ -1197,6 +1197,28 @@ namespace FASTag
       return buf;
     }
 
+    /// The spellings emit() pushes for a gap step of observed pair mass @p d
+    /// (Da, at charge 1) and tolerance @p tol: f(pair, orders) per admitted
+    /// composition, in pair-mass order. A composition is admitted only if
+    /// BOTH its orders fit MAX_GAP_SPELLINGS (see emit()). One loop for
+    /// emit() and for the seed count (Reach), so the two cannot disagree.
+    /// @return the number of spellings admitted
+    template <class F>
+    int forGapSpellings(const std::vector<Alphabet::Pair>& P, double d, double tol, F&& f)
+    {
+      int emitted = 0;
+      for (auto it = std::lower_bound(P.begin(), P.end(), d - tol,
+               [](const Alphabet::Pair& x, double v) { return x.mass < v; });
+           it != P.end() && it->mass <= d + tol; ++it)
+      {
+        const int orders = (it->a == it->b) ? 1 : 2;
+        if (emitted + orders > MAX_GAP_SPELLINGS) break;
+        f(it, orders);
+        emitted += orders;
+      }
+      return emitted;
+    }
+
     /// Push one scored path as one or more candidate tags.
     ///
     /// A gap edge asserts a two-residue SUM, not a split, so every composition
@@ -1272,17 +1294,11 @@ namespace FASTag
       const auto& P = tab.alphabet().pairs;
       static thread_local std::vector<Step> alt;   // scratch, as in tagSpectrum
       alt = path;
-      int emitted = 0;
-      for (auto it = std::lower_bound(P.begin(), P.end(), d - tol,
-               [](const Alphabet::Pair& x, double v) { return x.mass < v; });
-           it != P.end() && it->mass <= d + tol; ++it)
-      {
-        const int orders = (it->a == it->b) ? 1 : 2;
-        // Admit a composition only if BOTH its orders fit the budget. Stopping
-        // part-way through one would emit a single arbitrary order and silently
-        // drop the other, which is the one case where the caller could end up
-        // with only the wrong spelling of a correct composition.
-        if (emitted + orders > MAX_GAP_SPELLINGS) break;
+      // Admit a composition only if BOTH its orders fit the budget. Stopping
+      // part-way through one would emit a single arbitrary order and silently
+      // drop the other, which is the one case where the caller could end up
+      // with only the wrong spelling of a correct composition.
+      const int emitted = forGapSpellings(P, d, tol, [&](auto it, int orders) {
         alt[gi].pair = static_cast<uint16_t>(it - P.begin());
         alt[gi].swap = false;
         if (direct)
@@ -1304,8 +1320,7 @@ namespace FASTag
           push(e, alt);
           if (orders == 2) { alt[gi].swap = true; push(e, alt); }
         }
-        emitted += orders;
-      }
+      });
       // Unreachable while the gap edge and this window agree (buildGraph
       // matched a pair inside it); kept as the original fallback.
       if (emitted == 0)
@@ -1331,12 +1346,262 @@ namespace FASTag
       for (int z = 1; z <= s.n_frag_charges; ++z) graphs.push_back(buildGraph(s, p, A, z));
       return graphs;
     }
+
+    /// What the seed walk of one graph can still reach from each peak, for
+    /// exact pruning (tagPrepared). Entry [v][r] covers the completions of a
+    /// partial path ending at peak v by r more residues, exactly as the DFS
+    /// enumerates them: A without a gap step, B with one (only when the graph
+    /// has gap edges). Per class: how many seeds the completions emit (a gap
+    /// step counts the spellings emit() pushes for it), the least rank sum
+    /// and the most complemented peaks among the completion's own peaks
+    /// (v excluded). Every edge runs to a higher peak index, so one sweep
+    /// from the top peak down fills it.
+    struct Reach
+    {
+      size_t w = 0;                     ///< entries per peak: tag_length + 1
+      std::vector<size_t> cnt_a, cnt_b;
+      std::vector<int32_t> rs_a, rs_b;  ///< INT32_MAX where the count is 0
+      std::vector<int32_t> cc_a, cc_b;
+      std::vector<uint32_t> gap_w;      ///< per gap edge: its spellings
+
+      void build(const Prepared& s, const Param& p, const Alphabet& A, const Graph& g, int charge)
+      {
+        const size_t n = s.spec.size();
+        const int L = p.tag_length;
+        w = static_cast<size_t>(L) + 1;
+        const bool gaps = !g.goff.empty();
+        cnt_a.assign(n * w, 0); rs_a.assign(n * w, INT32_MAX); cc_a.assign(n * w, 0);
+        cnt_b.assign(gaps ? n * w : 0, 0); rs_b.assign(gaps ? n * w : 0, INT32_MAX); cc_b.assign(gaps ? n * w : 0, 0);
+        if (gaps)
+        {
+          // emit()'s d and tol for a gap step from peak i to peak j.
+          gap_w.resize(g.gdst.size());
+          for (size_t i = 0; i < n; ++i)
+            for (uint32_t e = g.goff[i]; e < g.goff[i + 1]; ++e)
+            {
+              const uint32_t j = g.gdst[e];
+              const double d = (s.spec[j].getMZ() - s.spec[i].getMZ()) * charge;
+              const double tol = tolAt(p, s.spec[j].getMZ()) * charge;
+              const int k = forGapSpellings(A.pairs, d, tol, [](auto, int) {});
+              gap_w[e] = static_cast<uint32_t>(k == 0 ? 1 : k);   // emit()'s fallback pushes one
+            }
+        }
+        const unsigned bit = 1u << (charge - 1);
+        const auto take = [](size_t c, int32_t rs, int32_t cc, size_t& tc, int32_t& trs, int32_t& tcc) {
+          tc += c; trs = std::min(trs, rs); tcc = std::max(tcc, cc);
+        };
+        for (size_t v = n; v-- > 0;)
+        {
+          const size_t b = v * w;
+          cnt_a[b] = 1; rs_a[b] = 0; cc_a[b] = 0;
+          for (size_t r = 1; r < w; ++r)
+          {
+            size_t ca = 0, cb = 0;
+            int32_t ra = INT32_MAX, rb = INT32_MAX, xa = 0, xb = 0;
+            for (uint32_t e = g.off[v]; e < g.off[v + 1]; ++e)
+            {
+              const size_t to = g.dst[e];
+              const int32_t rk = s.rank[to], cp = (s.has_compl[to] & bit) ? 1 : 0;
+              const size_t q = to * w + r - 1;
+              if (cnt_a[q]) take(cnt_a[q], rk + rs_a[q], cp + cc_a[q], ca, ra, xa);
+              if (gaps && cnt_b[q]) take(cnt_b[q], rk + rs_b[q], cp + cc_b[q], cb, rb, xb);
+            }
+            if (gaps && r >= 2)
+              for (uint32_t e = g.goff[v]; e < g.goff[v + 1]; ++e)
+              {
+                const size_t to = g.gdst[e];
+                const size_t q = to * w + r - 2;
+                if (!cnt_a[q]) continue;
+                take(cnt_a[q] * gap_w[e], s.rank[to] + rs_a[q], ((s.has_compl[to] & bit) ? 1 : 0) + cc_a[q], cb, rb, xb);
+              }
+            cnt_a[b + r] = ca; rs_a[b + r] = ra; cc_a[b + r] = xa;
+            if (gaps) { cnt_b[b + r] = cb; rs_b[b + r] = rb; cc_b[b + r] = xb; }
+          }
+        }
+      }
+
+      /// The seeds the DFS emits over this graph: every start, tag_length residues.
+      size_t seeds() const
+      {
+        size_t t = 0;
+        for (size_t i = w - 1; i < cnt_a.size(); i += w) t += cnt_a[i] + (cnt_b.empty() ? 0 : cnt_b[i]);
+        return t;
+      }
+    };
+
+    /// A lower bound on mzStatistic() of every path through a partial one.
+    ///
+    /// The statistic sums w_i (est_i - avg)^2 over the path peaks, est_i the
+    /// peak's back-projection onto the first peak, avg their mean and w_i
+    /// one over the squared tolerance at the peak (ppm; in Da w = 1 and the
+    /// sum is divided by tol^2 at the end). Any centre a gives a sum at least
+    /// the minimum over a, which is the weighted spread of the est_i about
+    /// their weighted mean; adding peaks never lowers that minimum, and
+    /// moving all est_i by one constant does not change it. A gap step's
+    /// mass depends on its spelling (emit() scores each), which moves the
+    /// est_i after the gap by one constant: so the peaks before and after
+    /// the gap are two groups, and the sum of their two minima bounds every
+    /// spelling. Extension adds peaks at either end, and a backward one moves
+    /// every est_i by one constant. Kept by weighted Welford updates.
+    struct MzSpread
+    {
+      double w = 0, mean = 0, m2 = 0;   ///< the group being extended
+      double done = 0;                  ///< the closed group's minimum (before the gap)
+      void add(double x, double wt)
+      {
+        const double nw = w + wt;
+        const double d = x - mean;
+        mean += d * (wt / nw);
+        m2 += wt * d * (x - mean);
+        w = nw;
+      }
+      void restart(double x, double wt) { done += m2; w = 0; mean = 0; m2 = 0; add(x, wt); }
+      /// The bound in mzStatistic()'s units, rounded down by a relative 1e-8
+      /// (the scored statistic carries rounding of its own).
+      double lower(const Param& p) const
+      {
+        double v = done + m2;
+        if (!p.tol_ppm && p.frag_tol > 0) v /= p.frag_tol * p.frag_tol;
+        return std::max(0.0, v * (1.0 - 1e-8) - 1e-12);
+      }
+    };
+
+    /// mzStatistic()'s weight of a peak at @p mz (1 in Da).
+    inline double mzWeight(const Param& p, double mz)
+    {
+      if (!p.tol_ppm) return 1.0;
+      const double t = tolAt(p, mz);
+      const double u = t > 0 ? t : 1.0;
+      return 1.0 / (u * u);
+    }
+
+    /// MzSpread of a whole path (steps between its peaks), as the walk keeps it.
+    MzSpread mzSpreadOf(const Prepared& s, const Param& p, const Alphabet& A, const std::vector<uint32_t>& peaks,
+                        const std::vector<Step>& path, int charge)
+    {
+      MzSpread m;
+      double cum = 0;
+      const double mz0 = s.spec[peaks[0]].getMZ();
+      m.add(mz0, mzWeight(p, mz0));
+      for (size_t i = 0; i + 1 < peaks.size(); ++i)
+      {
+        cum += stepMass(A, path[i]) / charge;
+        const double mz = s.spec[peaks[i + 1]].getMZ();
+        if (path[i].gap) m.restart(mz - cum, mzWeight(p, mz));
+        else m.add(mz - cum, mzWeight(p, mz));
+      }
+      return m;
+    }
+
+    /// The exact reporting bound of one graph (tagPrepared). With n_seeds
+    /// and the multiplicity H known before the walk, a tag is reported only
+    /// if its unmultiplied combined p-value e satisfies e * n_seeds * H <=
+    /// max_evalue (the raw cutoff; the gap penalty orders, never filters).
+    /// e = fisherTail(x, dof), x = -2 (log pI + log pM + log pC) with each
+    /// log floored at 1e-300, falls as x grows, and x is at most
+    /// -2 log(pI pM pC). So a path is pruned when, at the least pI, pM and
+    /// pC any completion can have, pI pM pC >= exp(-x_lo / 2), where x_lo
+    /// is the largest x whose fisherTail still misses the cutoff: pI at the
+    /// least rank sum the walk can reach (Reach), pC at the most
+    /// complemented peaks, pM at the least spread (MzSpread). Each p is the
+    /// scorer's own function (intensityP, complementPValue, mzFidelityP) and
+    /// rises with its argument. Relative margins (1e-6 on the cutoff, 1e-9
+    /// on the product, 1e-8 on the spread) cover the rounding of the
+    /// comparison against the doubles the scorer computes.
+    struct Bound
+    {
+      bool on = false;
+      int L = 0, ext = 0, N = 0, K = 0;
+      bool use_compl = false, midp = false;
+      double p_hi = 0;                ///< prune when the bound's p-value product is >= p_hi
+      size_t stride = 0;
+      std::vector<double> pc;         ///< [(k - L) * stride + c]: pC at c complemented peaks; < 0 unknown
+      const Tables* tab = nullptr;
+
+      void setup(const Prepared& s, const Param& p, const Tables& t, int charge, size_t n_seeds, double multiplicity)
+      {
+        on = false;
+        L = p.tag_length;            // open() reads it in either state
+        ext = std::max(0, p.max_extension);
+        if (!(p.max_evalue > 0)) return;
+        const double thr = p.max_evalue / (static_cast<double>(std::max<size_t>(n_seeds, 1)) * multiplicity);
+        if (!(thr > 0) || !std::isfinite(thr)) return;
+        const double target = thr * (1.0 + 1e-6);
+        if (target >= 1.0) return;   // no p-value misses it
+        tab = &t;
+        N = static_cast<int>(s.spec.size());
+        const size_t zi = static_cast<size_t>(charge);
+        K = zi < s.n_with_compl.size() ? s.n_with_compl[zi] : 0;
+        use_compl = K > 0;
+        midp = t.complement().midp;
+        const int dof = use_compl ? 3 : 2;
+        // Largest x with fisherTail(x) > target: fisherTail falls in x
+        // (1 at x <= 0), so bisect on [0, hi].
+        double lo = 0, hi = 1;
+        while (fisherTail(hi, dof) > target) { lo = hi; hi *= 2; if (hi > 1e6) return; }
+        for (int it = 0; it < 200 && hi - lo > 1e-12 * hi; ++it)
+        {
+          const double mid = 0.5 * (lo + hi);
+          (fisherTail(mid, dof) > target ? lo : hi) = mid;
+        }
+        p_hi = std::exp(-0.5 * lo) * (1.0 + 1e-9);
+        stride = static_cast<size_t>(L + 2 + 2 * ext);
+        pc.assign(static_cast<size_t>(2 + 2 * ext) * stride, -1.0);
+        on = true;
+      }
+
+      /// pathTerms()'s complement p-value of a k-peak tag with c complemented peaks.
+      double complP(int k, int c)
+      {
+        if (!use_compl) return 1.0;
+        double& v = pc[static_cast<size_t>(k - L) * stride + static_cast<size_t>(c)];
+        if (v >= 0) return v;
+        const bool mp = complementMidpApplies(midp, static_cast<unsigned>(c));
+        return v = c > 0 || mp ? complementPValue(static_cast<unsigned>(N), static_cast<unsigned>(K),
+                                                  static_cast<unsigned>(k), static_cast<unsigned>(c), mp)
+                               : 1.0;
+      }
+
+      /// Whether no tag of k peaks with a rank sum of at least rs, at most c
+      /// complemented peaks and an m/z statistic of at least sse can be reported.
+      bool pruned(int k, int32_t rs, int c, double sse)
+      {
+        if (k > N) return true;      // no path has more peaks than the spectrum
+        const double base = tab->intensityP(k, N, rs) * complP(k, c);
+        if (base < p_hi) return false;
+        return base * tab->mzFidelityP(k, sse) >= p_hi;
+      }
+
+      /// Whether some completion of a partial path (at peak v, r residues to
+      /// go, rank sum rs, cc complemented peaks and m/z spread m so far)
+      /// might be reported.
+      bool open(const Reach& R, const Param& p, uint32_t v, int r, bool gap_used, int32_t rs, int32_t cc,
+                const MzSpread& m)
+      {
+        const size_t i = static_cast<size_t>(v) * R.w + static_cast<size_t>(r);
+        const double sse = on ? m.lower(p) : 0.0;
+        const auto cls = [&](size_t cnt, int32_t mr, int32_t mc, int k0) {
+          if (cnt == 0) return false;
+          if (!on) return true;
+          // Extension adds up to 2 * ext peaks of distinct ranks >= 1.
+          for (int e = 0; e <= 2 * ext; ++e)
+          {
+            const int k = k0 + e;
+            if (!pruned(k, rs + mr + e * (e + 1) / 2, std::min(cc + mc + e, k), sse)) return true;
+          }
+          return false;
+        };
+        // A full path has L + 1 peaks, L when one step is a gap.
+        if (cls(R.cnt_a[i], R.rs_a[i], R.cc_a[i], gap_used ? L : L + 1)) return true;
+        return !gap_used && !R.cnt_b.empty() && cls(R.cnt_b[i], R.rs_b[i], R.cc_b[i], L);
+      }
+    };
   }
 
   /// Everything that depends on the seed length -- the walk, extension,
   /// scoring and selection -- over a prepared spectrum and its graphs.
-  static std::vector<Tag> tagPrepared(const Prepared& s, const std::vector<Graph>& graphs,
-                                      const Param& p, const Tables& tables, double multiplicity = 1.0)
+  static std::vector<Tag> tagWalk(const Prepared& s, const std::vector<Graph>& graphs,
+                                  const Param& p, const Tables& tables, double multiplicity, bool prune)
   {
     std::vector<Tag> out;
     // scored and the DFS state below are scratch reused across paths, charges
@@ -1350,7 +1615,7 @@ namespace FASTag
     pathPeaks().clear();
     pathSteps().clear();
     complementCache().clear();
-    size_t n_seeds = 0;
+    size_t n_emitted = 0;   // seeds emit() pushed; all of them unless pruned
     // No E-value cutoff: every candidate can be reported, so emit() builds the
     // Tags directly (the pre-1.16.5 representation, no second scoring).
     const bool direct = !(p.max_evalue > 0);
@@ -1367,24 +1632,51 @@ namespace FASTag
     else if (scored.capacity() > SCORED_KEEP) std::vector<ScoredTag>().swap(scored);
     const Alphabet& A = tables.alphabet();
 
+    // Exact pruning. n_seeds -- every seed the walk below enumerates, every
+    // gap spelling counted -- multiplies every E-value, so it must not depend
+    // on what is pruned: it is counted first, without walking or scoring
+    // (Reach), and the walk then skips a partial path when no completion can
+    // be reported (Bound): no completion at all, or none whose best case
+    // meets the raw cutoff. Pruned paths would have been dropped by the cut
+    // below; the rest are emitted, scored and ordered as before.
+    static thread_local std::vector<Reach> reach;
+    static thread_local Bound bound;
+    if (reach.size() < static_cast<size_t>(s.n_frag_charges)) reach.resize(static_cast<size_t>(s.n_frag_charges));
+    size_t n_seeds = 0;
+    for (int z = 1; z <= s.n_frag_charges; ++z)
+    {
+      Reach& R = reach[static_cast<size_t>(z) - 1];
+      R.build(s, p, A, graphs[static_cast<size_t>(z) - 1], z);
+      n_seeds += R.seeds();
+    }
+
     for (int z = 1; z <= s.n_frag_charges; ++z)
     {
       const Graph& g = graphs[static_cast<size_t>(z) - 1];
+      const Reach& R = reach[static_cast<size_t>(z) - 1];
+      bound.setup(s, p, tables, z, n_seeds, multiplicity);
+      const unsigned bit = 1u << (z - 1);
+      const auto compl_at = [&](uint32_t v) { return (s.has_compl[v] & bit) ? 1 : 0; };
       static thread_local std::vector<uint32_t> peaks, ext_peaks;
       static thread_local std::vector<Step> path, ext_path;
       // edge is a relative index over this node's ordinary edges followed by its
-      // gap edges, so one counter walks both arrays.
-      struct Frame { uint32_t node, edge; };
+      // gap edges, so one counter walks both arrays; rs and cc are the path's
+      // rank sum and complemented peaks up to node (the bound's inputs).
+      struct Frame { uint32_t node, edge; int32_t rs, cc; double cum; MzSpread mz; };
       static thread_local std::vector<Frame> dfs_stack;
 
       for (uint32_t start = 0; start < s.spec.size(); ++start)
       {
+        const double mz0 = s.spec[start].getMZ();
+        MzSpread m0;
+        m0.add(mz0, mzWeight(p, mz0));
+        if (prune && !bound.open(R, p, start, p.tag_length, false, s.rank[start], compl_at(start), m0)) continue;
         dfs_stack.clear();
         peaks.clear(); path.clear();
         int n_res = 0;
         bool gap_used = false;
         peaks.push_back(start);
-        dfs_stack.push_back({start, 0});
+        dfs_stack.push_back({start, 0, s.rank[start], compl_at(start), 0.0, m0});
         // Pop the deepest step, undoing exactly what pushing it did. At most one
         // gap is ever on the path, so clearing the flag on its pop is sufficient.
         auto pop_step = [&]() {
@@ -1405,20 +1697,32 @@ namespace FASTag
             if (p.max_extension > 0)
               grew = extendPath(s, p, A, g, ext_peaks, ext_path, z, true)
                    + extendPath(s, p, A, g, ext_peaks, ext_path, z, false);
+            // The bound before extension covered every length it can reach;
+            // now the extended path's own peaks are known.
+            bool keep = true;
+            if (prune && grew > 0 && bound.on)
+            {
+              int32_t rs = 0, cc = 0;
+              for (const uint32_t v : ext_peaks) { rs += s.rank[v]; cc += compl_at(v); }
+              const int k = static_cast<int>(ext_peaks.size());
+              keep = !bound.pruned(k, rs, cc, mzSpreadOf(s, p, A, ext_peaks, ext_path, z).lower(p));
+            }
             // Rescore at the realised length: a seed's statistic does not
             // describe an extended tag, and the per-length nulls are already built.
             // Extension walks ordinary edges only, so gap_used says whether the
             // extended path is gapped.
-            emit(cands, direct ? &scored : nullptr, n_seeds, grew > 0, gap_used, s, p, tables, ext_peaks,
-                 ext_path, z);
+            if (keep)
+              emit(cands, direct ? &scored : nullptr, n_emitted, grew > 0, gap_used, s, p, tables, ext_peaks,
+                   ext_path, z);
             pop_step(); dfs_stack.pop_back();
             continue;
           }
 
-          const uint32_t node = dfs_stack.back().node;
+          const Frame top = dfs_stack.back();
+          const uint32_t node = top.node;
           const uint32_t n_edges = g.off[node + 1] - g.off[node];
           const uint32_t n_gap_edges = g.goff.empty() ? 0u : g.goff[node + 1] - g.goff[node];
-          if (dfs_stack.back().edge >= n_edges + n_gap_edges)
+          if (top.edge >= n_edges + n_gap_edges)
           {
             dfs_stack.pop_back();
             pop_step();
@@ -1429,10 +1733,20 @@ namespace FASTag
           if (ei < n_edges)
           {
             const uint32_t e = g.off[node] + ei;
-            peaks.push_back(g.dst[e]);
+            const uint32_t to = g.dst[e];
+            const int32_t rs = top.rs + s.rank[to], cc = top.cc + compl_at(to);
+            const double cum = top.cum + A.res[g.res[e]].mass / z;
+            MzSpread m = top.mz;
+            if (prune && bound.on)
+            {
+              const double mz = s.spec[to].getMZ();
+              m.add(mz - cum, mzWeight(p, mz));
+            }
+            if (prune && !bound.open(R, p, to, p.tag_length - n_res - 1, gap_used, rs, cc, m)) continue;
+            peaks.push_back(to);
             path.push_back(Step{0, g.res[e], false, false});
             ++n_res;
-            dfs_stack.push_back({g.dst[e], 0});
+            dfs_stack.push_back({to, 0, rs, cc, cum, m});
           }
           else
           {
@@ -1441,15 +1755,28 @@ namespace FASTag
             // silently return tags longer than asked for.
             if (gap_used || n_res + 2 > p.tag_length) continue;
             const uint32_t e = g.goff[node] + (ei - n_edges);
-            peaks.push_back(g.gdst[e]);
+            const uint32_t to = g.gdst[e];
+            const int32_t rs = top.rs + s.rank[to], cc = top.cc + compl_at(to);
+            const double cum = top.cum + A.pairs[g.gpair[e]].mass / z;
+            MzSpread m = top.mz;
+            if (prune && bound.on)
+            {
+              const double mz = s.spec[to].getMZ();
+              m.restart(mz - cum, mzWeight(p, mz));
+            }
+            if (prune && !bound.open(R, p, to, p.tag_length - n_res - 2, true, rs, cc, m)) continue;
+            peaks.push_back(to);
             path.push_back(Step{g.gpair[e], 0, true, false});
             n_res += 2;
             gap_used = true;
-            dfs_stack.push_back({g.gdst[e], 0});
+            dfs_stack.push_back({to, 0, rs, cc, cum, m});
           }
         }
       }
     }
+    // Unpruned, the walk emits exactly the seeds Reach counted.
+    if (!prune && n_emitted != n_seeds)
+      throw std::logic_error("FASTag: seed count " + std::to_string(n_seeds) + " != " + std::to_string(n_emitted) + " emitted");
 
     // E-value: the combined p-value times the number of candidates. It would be
     // the expected number of tags this good by chance (by linearity of
@@ -1613,6 +1940,33 @@ namespace FASTag
       for (const uint32_t k : div_kept) out.push_back(std::move(with_path(scored[k])));
     }
     return out;
+  }
+
+  /// tagWalk() with exact pruning. Built with FASTAG_PRUNE_SELFTEST, every
+  /// spectrum is also tagged unpruned (whose walk checks the seed count) and
+  /// the two tag lists must agree in every field.
+  static std::vector<Tag> tagPrepared(const Prepared& s, const std::vector<Graph>& graphs,
+                                      const Param& p, const Tables& tables, double multiplicity = 1.0)
+  {
+#ifndef FASTAG_PRUNE_SELFTEST
+    return tagWalk(s, graphs, p, tables, multiplicity, true);
+#else
+    std::vector<Tag> a = tagWalk(s, graphs, p, tables, multiplicity, true);
+    const std::vector<Tag> b = tagWalk(s, graphs, p, tables, multiplicity, false);
+    const auto same = [](const Tag& x, const Tag& y) {
+      return x.seq == y.seq && x.n_res == y.n_res && x.nterm_mass == y.nterm_mass && x.cterm_mass == y.cterm_mass
+          && x.charge == y.charge && x.p_intensity == y.p_intensity && x.p_mzfidelity == y.p_mzfidelity
+          && x.p_complement == y.p_complement && x.evalue == y.evalue && x.min_conf == y.min_conf
+          && x.mean_conf == y.mean_conf && x.res_conf == y.res_conf && x.extended == y.extended && x.gapped == y.gapped
+          && x.low_mz == y.low_mz && x.high_mz == y.high_mz && x.res_mass == y.res_mass && x.peak_tic == y.peak_tic
+          && x.path_mz == y.path_mz && x.step_res == y.step_res && x.ion_series == y.ion_series;
+    };
+    bool ok = a.size() == b.size();
+    for (size_t i = 0; ok && i < a.size(); ++i) ok = same(a[i], b[i]);
+    if (!ok) throw std::logic_error("FASTag: pruned tags differ from unpruned (" + std::to_string(a.size()) + " vs "
+                                    + std::to_string(b.size()) + ")");
+    return a;
+#endif
   }
 
   // ------------------------------------------------------------------ API
