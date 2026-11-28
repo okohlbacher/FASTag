@@ -21,8 +21,8 @@
 #
 # Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY, GITHUB_RUN_ID,
 # GITHUB_SHA and VERSION (the release version). RC_META may hold extra
-# KEY=VALUE pairs (space-separated) the manifest must carry, e.g. the
-# signing policy a tag build would use.
+# KEY=VALUE pairs (one per line; a value may contain spaces) the manifest
+# must carry, e.g. the signing policy and signer a tag build would use.
 set -uo pipefail
 DIR="${1:-rc}"
 OUT="${GITHUB_OUTPUT:-/dev/stdout}"
@@ -58,7 +58,7 @@ CANDIDATES=$(api "repos/$REPO/actions/workflows/$WID/runs?event=workflow_dispatc
 [ -n "$CANDIDATES" ] || no "no completed dispatch run of tree $TREE among the last 50"
 
 META=()
-for kv in ${RC_META:-}; do META+=(--meta "$kv"); done
+while IFS= read -r kv; do [ -n "$kv" ] && META+=(--meta "$kv"); done <<< "${RC_META:-}"
 while read -r id attempt branch sha; do
   [ -n "$id" ] || continue
   # The jobs of the run's latest attempt: its "release candidate" job passed.

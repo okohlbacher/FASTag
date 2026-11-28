@@ -16,7 +16,8 @@ ID="${1:?release id}"; shift
 REPO="${GH_REPO:-${GITHUB_REPOSITORY:?GH_REPO or GITHUB_REPOSITORY}}"
 API="${GH_UPLOAD_URL:-https://uploads.github.com}"
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
-assets() { gh api "repos/$REPO/releases/$ID/assets?per_page=100" --paginate; }
+# Every page as ONE array (--paginate prints one array per page).
+assets() { gh api "repos/$REPO/releases/$ID/assets?per_page=100" --paginate | jq -s 'add // []'; }
 draft() { bash "$(dirname "$0")/release-draft.sh" is-draft "$ID" || exit 1; }
 for f in "$@"; do
   [ -f "$f" ] || { echo "::error::release-upload.sh: no file $f" >&2; exit 1; }

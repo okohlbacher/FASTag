@@ -49,6 +49,13 @@ on:
         description: 'With promote_to: build everything as a tag without a candidate would (the fallback), attaching to the draft'
         type: boolean
         default: false
+      # With promote_to: the id that pairs this dispatch with its windows.yml
+      # dispatch (the same value in both, e.g. a date and a counter). ci.yml's
+      # publisher accepts only the Windows receipt of the same pair.
+      pair:
+        description: 'With promote_to: the pair id shared by the ci.yml and windows.yml dispatches (letters, digits, . _ -)'
+        type: string
+        default: ''
       # Builds and uploads the Windows assets of an EXISTING release from the
       # dispatched ref, e.g. after a Windows-only CI fix landed on main once the
       # tag was cut. The dispatched ref must have the tag's source tree; only
@@ -155,6 +162,7 @@ jobs:
       manifest_sha256: ${{ steps.rc.outputs.manifest_sha256 }}
       # the signing a release of this run gets, which a candidate must match
       signing_policy: ${{ steps.rc.outputs.signing_policy }}
+      signer: ${{ steps.rc.outputs.signer }}
       # ci.yml's outputs of the same names: promote ('true': the candidate's
       # files are attached instead of built), its run, and the release.
       promote: ${{ steps.rc.outputs.promote }}
@@ -206,6 +214,13 @@ jobs:
       #     upload of the Windows files to the tag's existing DRAFT -- a
       #     published release is never written to -- whose dispatched ref must
       #     carry the tag's source: checked here, before anything is built);
+      #     ci.yml's publisher takes only the receipt of the tag's PUSH run, so
+      #     a release_tag dispatch never completes a release by itself: to
+      #     repair a failed Windows half, re-run the failed jobs of the tag's
+      #     windows.yml push run (a new attempt), then ci.yml's windows-gates
+      #     and release-complete. Anything cancelled on the way (a pending
+      #     member of the release-<tag> lock is cancelled when a third one
+      #     queues) leaves the release a draft;
       #   promote: a release candidate of this tree whose installer was
       #     signed under the policy this run would sign under (none while
       #     SignPath is unconfigured; release-signing on a tag otherwise);
@@ -219,12 +234,14 @@ jobs:
           VERSION: ${{ steps.v.outputs.version }}
           IS_TAG_PUSH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
           PROMOTE_TO: ${{ inputs.promote_to }}
+          PAIR: ${{ inputs.pair }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           FORCE: ${{ inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name) }}
           DRY: ${{ inputs.gui_dry_run }}
           FULL: ${{ inputs.gui_full_payload }}
           FORCE_INPUT: ${{ inputs.force_rebuild }}
           POLICY_INPUT: ${{ inputs.signing_policy }}
+          EXPECTED_SIGNER: ${{ vars.WINDOWS_SIGNER || 'SignPath Foundation' }}
           SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
           SIGNPATH_ORG_ID: ${{ secrets.SIGNPATH_ORG_ID }}
         run: |
@@ -234,6 +251,8 @@ jobs:
           if [ -n "$PROMOTE_TO" ]; then
             [[ "$PROMOTE_TO" =~ ^ci-promotion-test-[A-Za-z0-9._-]+$ ]] \
               || { echo "::error::promote_to must be a ci-promotion-test-* draft, not '$PROMOTE_TO'"; exit 1; }
+            [[ "$PAIR" =~ ^[A-Za-z0-9._-]{1,64}$ ]] \
+              || { echo "::error::promote_to needs pair (the id shared with the other workflow's dispatch), not '$PAIR'"; exit 1; }
             [ "$DRY" != true ] && [ "$FULL" != true ] && [ -z "$RELEASE_TAG" ] \
               || { echo "::error::promote_to replays a tag run; it does not combine with gui_dry_run, gui_full_payload or release_tag"; exit 1; }
             REL=$PROMOTE_TO; PUBLISH=false; export RELEASE_DRAFT_ONLY=1
@@ -255,11 +274,14 @@ jobs:
           # The policy this run signs under; a candidate must match it.
           policy=none
           if [ "$signs" = true ]; then policy=${POLICY_INPUT:-release-signing}; fi
-          { echo "release=$REL"; echo "publish=$PUBLISH"; echo "signing_policy=$policy"; } >> "$GITHUB_OUTPUT"
+          # ... and the signer's CN (exact), which a candidate must match too.
+          signer=none; [ "$signs" = true ] && signer=$EXPECTED_SIGNER
+          { echo "release=$REL"; echo "publish=$PUBLISH"; echo "signing_policy=$policy"; echo "signer=$signer"; } >> "$GITHUB_OUTPUT"
           if [ "$FORCE" = true ]; then
             { echo "promote=false"; echo "run_id="; echo "run_attempt="; echo "manifest_sha256="; } >> "$GITHUB_OUTPUT"
           else
-            RC_META="windows_signing_policy=$policy" bash .github/scripts/release-candidate.sh "$RUNNER_TEMP/rc"
+            RC_META=$(printf 'windows_signing_policy=%s\nwindows_signer=%s' "$policy" "$signer") \
+              bash .github/scripts/release-candidate.sh "$RUNNER_TEMP/rc"
             if [ -n "$PROMOTE_TO" ] && ! grep -qx 'promote=true' "$GITHUB_OUTPUT"; then
               echo "::error::promote_to: no release candidate of this tree (see above)"; exit 1
             fi
@@ -287,6 +309,7 @@ jobs:
       signed: ${{ steps.signpath-gate.outputs.enabled }}
       signing_policy: ${{ steps.ship.outputs.policy }}
       signer: ${{ steps.ship.outputs.signer }}
+      signer_thumbprint: ${{ steps.ship.outputs.thumbprint }}
     env:
       ASSET_VERSION: ${{ needs.version.outputs.version }}
       FASTAG_BUILD_TARGET: FASTag
@@ -358,12 +381,24 @@ jobs:
           key: ${{ steps.openms-key.outputs.key }}
           restore-keys: ${{ steps.openms-key.outputs.legacy }}
 
+      # A restored install counts only when its tree digest is the pin
+      # (.github/env/openms-prebuilt.sha256): a cache entry is never trusted
+      # for itself, whoever wrote it. Unpinned or another digest: discarded,
+      # and the pinned prebuilt or a source build takes its place.
+      - &w05c
+        name: Check the restored OpenMS against its pin
+        id: openms-pin
+        shell: bash
+        env:
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash fastag/.github/scripts/openms-prebuilt.sh check
+
       # Nothing restored: the pinned prebuilt install of the deps release, or
       # (unpinned, missing, another digest) a source build (ci.yml's step).
       - &w05b
         name: Fetch the prebuilt OpenMS (cache miss)
         id: openms-prebuilt
-        if: steps.openms-cache.outputs.cache-matched-key == ''
+        if: steps.openms-pin.outputs.ok != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -381,7 +416,7 @@ jobs:
 
       - &w07
         name: Check out OpenMS at the pinned commit
-        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -402,7 +437,7 @@ jobs:
 
       - &w08
         name: Install the .NET SDK (OpenMS Thermo bridge)
-        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -414,7 +449,7 @@ jobs:
       # fastag/.github/scripts/build-openms-windows.sh, part of the cache key.
       - &w09
         name: Build and install OpenMS
-        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash -el {0}
         run: bash fastag/.github/scripts/build-openms-windows.sh
 
@@ -466,7 +501,7 @@ jobs:
       # (ci.yml's step of that name).
       - &w11
         name: Save OpenMS
-        if: steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-cache.outputs.cache-matched-key == '' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        if: steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-pin.outputs.ok != 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: openms-install
@@ -909,7 +944,8 @@ jobs:
           # Valid (chain and hash), and by the expected signer (repository
           # variable WINDOWS_SIGNER, default SignPath Foundation).
           if ($sig.Status -ne 'Valid') { Write-Host "::error::$($signed.Name) from SignPath: Authenticode status $($sig.Status), not Valid"; exit 1 }
-          if ($sig.SignerCertificate.Subject -notlike "*CN=$($env:EXPECTED_SIGNER)*") { Write-Host "::error::$($signed.Name) is signed by '$($sig.SignerCertificate.Subject)', not CN=$($env:EXPECTED_SIGNER)"; exit 1 }
+          $cn = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+          if ($cn -cne $env:EXPECTED_SIGNER) { Write-Host "::error::$($signed.Name) is signed by CN '$cn' ($($sig.SignerCertificate.Subject)), not exactly '$($env:EXPECTED_SIGNER)'"; exit 1 }
           Copy-Item -Path $signed.FullName -Destination "fastag/build/FASTag.exe" -Force
           Write-Host "Signed binary in place: $($signed.Name)"
 
@@ -1523,7 +1559,8 @@ jobs:
           # Valid (chain and hash), and by the expected signer (repository
           # variable WINDOWS_SIGNER, default SignPath Foundation).
           if ($sig.Status -ne 'Valid') { Write-Host "::error::$($signed.Name) from SignPath: Authenticode status $($sig.Status), not Valid"; exit 1 }
-          if ($sig.SignerCertificate.Subject -notlike "*CN=$($env:EXPECTED_SIGNER)*") { Write-Host "::error::$($signed.Name) is signed by '$($sig.SignerCertificate.Subject)', not CN=$($env:EXPECTED_SIGNER)"; exit 1 }
+          $cn = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+          if ($cn -cne $env:EXPECTED_SIGNER) { Write-Host "::error::$($signed.Name) is signed by CN '$cn' ($($sig.SignerCertificate.Subject)), not exactly '$($env:EXPECTED_SIGNER)'"; exit 1 }
 
       # THE installer that ships -- the SignPath-signed one when signing ran --
       # and the zip, under their release names, in ONE artifact: job
@@ -1545,11 +1582,16 @@ jobs:
           if (-not $src) { Write-Host "::error::no installer to ship"; exit 1 }
           Copy-Item $src.FullName "ship/FASTag-$($env:ASSET_VERSION)-gui-windows-x64-setup.exe"
           Copy-Item "FASTag-$($env:ASSET_VERSION)-windows-x64.zip" ship/
-          $signer = 'none'
-          if ($env:SIGNED -eq 'true') { $signer = (Get-AuthenticodeSignature $src.FullName).SignerCertificate.Subject }
+          $signer = 'none'; $thumb = 'none'
+          if ($env:SIGNED -eq 'true') {
+            $cert = (Get-AuthenticodeSignature $src.FullName).SignerCertificate
+            $signer = $cert.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+            $thumb = $cert.Thumbprint
+          }
           $policy = if ($env:SIGNED -eq 'true') { $env:POLICY } else { 'none' }
           "policy=$policy" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           "signer=$signer" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "thumbprint=$thumb" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
           Get-ChildItem ship | ForEach-Object { Write-Host "$($_.Name): $($_.Length) bytes" }
           Write-Host "signing policy: $policy; signer: $signer"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -1603,6 +1645,7 @@ jobs:
       - *w04
       - *w05k
       - *w05
+      - *w05c
       - *w05b
       - *w06
       - *w07
@@ -1638,8 +1681,11 @@ jobs:
       - *w18
       - *w19
       - *w20
+      # 60: the suite takes ~16 minutes; a runner 3-4x slower than usual
+      # (seen once) still fits, a hang does not hold the job for its 240.
       - name: Test
         if: steps.test-reuse.outputs.reuse != 'true'
+        timeout-minutes: 60
         shell: bash
         env:
           FASTAG_PYTHON: ${{ steps.validator-python.outputs.python-path }}
@@ -1667,7 +1713,8 @@ jobs:
           # unchanged; only the wait between regions differs.
           export OMP_WAIT_POLICY=PASSIVE KMP_BLOCKTIME=0
           echo "ctest -j $NJ (OMP_WAIT_POLICY=$OMP_WAIT_POLICY)"
-          ctest --test-dir fastag/build --output-on-failure -j "$NJ" 2>&1 | tee ctest.log
+          # --timeout: no single test may run 25 minutes (the slowest takes ~3).
+          ctest --test-dir fastag/build --output-on-failure --timeout 1500 -j "$NJ" 2>&1 | tee ctest.log
           # The mzPeak tests SKIP themselves in a build without mzPeak support
           # or without the validator. This job has both, so a skip here would
           # be a broken harness presenting as green -- the very class of
@@ -2154,6 +2201,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           POLICY: ${{ needs.windows-x64.outputs.signing_policy }}
           SIGNER: ${{ needs.windows-x64.outputs.signer }}
+          THUMB: ${{ needs.windows-x64.outputs.signer_thumbprint }}
         run: |
           set -euo pipefail
           tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
@@ -2163,7 +2211,7 @@ jobs:
             --require "FASTag-$V-windows-x64.zip" --require "FASTag-$V-gui-windows-x64-setup.exe" --exact \
             --meta "tree=$tree" --meta "version=$V" --meta "run_id=$GITHUB_RUN_ID" --meta "run_attempt=$GITHUB_RUN_ATTEMPT" \
             --meta "workflow_id=$wid" --meta "workflow=$GITHUB_WORKFLOW" --meta "commit=$GITHUB_SHA" --meta "ref=$GITHUB_REF" \
-            --meta "windows_signing_policy=$POLICY" --meta "windows_signer=$SIGNER" parts/*.json
+            --meta "windows_signing_policy=$POLICY" --meta "windows_signer=$SIGNER" --meta "windows_signer_thumbprint=$THUMB" parts/*.json
           { echo "### Release candidate $V (tree \`$tree\`), Windows signing: $POLICY ($SIGNER)"; echo; echo '| file | sha256 |'; echo '|---|---|'
             python3 .github/scripts/rc-manifest.py list rc/manifest.json | awk -F'\t' '{ print "| " $3 " | `" $4 "` |" }'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -2193,6 +2241,8 @@ jobs:
       V: ${{ needs.version.outputs.version }}
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+    outputs:
+      thumbprint: ${{ steps.promote.outputs.thumbprint }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -2203,11 +2253,13 @@ jobs:
             tools/check_no_appledouble.sh
           sparse-checkout-cone-mode: false
       - name: Fetch the candidate's files, check them, attach them by id, check the release's digests
+        id: promote
         env:
           ID: ${{ needs.version.outputs.release_id }}
           MSHA: ${{ needs.version.outputs.manifest_sha256 }}
           ATTEMPT: ${{ needs.version.outputs.candidate_attempt }}
           POLICY: ${{ needs.version.outputs.signing_policy }}
+          SIGNER: ${{ needs.version.outputs.signer }}
         run: |
           set -euo pipefail
           export FETCH_BUDGET=1200
@@ -2217,7 +2269,8 @@ jobs:
           tree=$(gh api "repos/$GH_REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
           wid=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
           python3 .github/scripts/rc-manifest.py verify "$M" --tree "$tree" --version "$V" --run-id "$RUN" \
-            --workflow-id "$wid" --meta "run_attempt=$ATTEMPT" --meta "windows_signing_policy=$POLICY"
+            --workflow-id "$wid" --meta "run_attempt=$ATTEMPT" --meta "windows_signing_policy=$POLICY" --meta "windows_signer=$SIGNER"
+          echo "thumbprint=$(jq -r '.windows_signer_thumbprint // "none"' "$M")" >> "$GITHUB_OUTPUT"
           for a in $(python3 .github/scripts/rc-manifest.py list "$M" | cut -f1 | sort -u); do
             bash .github/scripts/fetch-artifact.sh "$RUN" "$a" "$RUNNER_TEMP/a/$a" 3 600
           done
@@ -2284,6 +2337,21 @@ jobs:
             "https://raw.githubusercontent.com/OpenMS/OpenMS/$OPENMS_REF/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw"
           echo "$THERMO_SMOKE_RAW_SHA256  $RUNNER_TEMP/thermo-smoke.raw" | sha256sum -c -
           echo "FASTAG_THERMO_SMOKE_RAW=$RUNNER_TEMP/thermo-smoke.raw" >> "$GITHUB_ENV"
+      # A signed release: the promoted installer's signature is Valid, by
+      # exactly the signer this run expects, with the candidate's certificate.
+      - name: The promoted installer's signature
+        if: needs.version.outputs.signer != 'none'
+        shell: pwsh
+        env:
+          EXPECTED_SIGNER: ${{ needs.version.outputs.signer }}
+          THUMB: ${{ needs.promote-assets.outputs.thumbprint }}
+        run: |
+          $sig = Get-AuthenticodeSignature "installer\FASTag-$($env:V)-gui-windows-x64-setup.exe"
+          $cn = $sig.SignerCertificate.GetNameInfo([System.Security.Cryptography.X509Certificates.X509NameType]::SimpleName, $false)
+          Write-Host "Authenticode: $($sig.Status) -- CN '$cn', thumbprint $($sig.SignerCertificate.Thumbprint)"
+          if ($sig.Status -ne 'Valid') { Write-Host "::error::the promoted installer's signature is $($sig.Status)"; exit 1 }
+          if ($cn -cne $env:EXPECTED_SIGNER) { Write-Host "::error::signed by CN '$cn', not '$($env:EXPECTED_SIGNER)'"; exit 1 }
+          if ($sig.SignerCertificate.Thumbprint -ne $env:THUMB) { Write-Host "::error::the certificate is not the candidate's ($($env:THUMB))"; exit 1 }
       - name: Installed-app check (per user)
         shell: pwsh
         run: |
@@ -2369,6 +2437,8 @@ jobs:
       # (wait-release-gates.sh): this release and its id, this commit, this
       # run and attempt, and the two files' digests.
       - name: The installer and the zip are on the release, as gated
+        env:
+          PAIR: ${{ inputs.pair }}
         run: |
           set -euo pipefail
           f=$(find expect -name '*.json' | head -1)
@@ -2379,8 +2449,8 @@ jobs:
           diff <(jq -r '.files[].name' "$f" | LC_ALL=C sort) <(tools/release_assets.sh expected "$V" windows)
           mkdir -p gates
           jq --arg r "$REL" --argjson rid "$ID" --arg c "$GITHUB_SHA" --argjson run "$GITHUB_RUN_ID" \
-            --argjson att "$GITHUB_RUN_ATTEMPT" --arg ev "$GITHUB_EVENT_NAME" --arg ref "$GITHUB_REF" \
-            '{release: $r, release_id: $rid, commit: $c, run: $run, run_attempt: $att, event: $ev, ref: $ref,
+            --argjson att "$GITHUB_RUN_ATTEMPT" --arg ev "$GITHUB_EVENT_NAME" --arg ref "$GITHUB_REF" --arg pair "$PAIR" \
+            '{release: $r, release_id: $rid, commit: $c, run: $run, run_attempt: $att, event: $ev, ref: $ref, pair: $pair,
               files: [.files[] | {name, size, sha256}]}' "$f" > gates/gates.json
           cat gates/gates.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

@@ -68,6 +68,13 @@ on:
         description: 'With promote_to: build everything as a tag without a candidate would (the fallback), attaching to the draft'
         type: boolean
         default: false
+      # With promote_to: the id that pairs this dispatch with its windows.yml
+      # dispatch (the same value in both, e.g. a date and a counter). ci.yml's
+      # publisher accepts only the Windows receipt of the same pair.
+      pair:
+        description: 'With promote_to: the pair id shared by the ci.yml and windows.yml dispatches (letters, digits, . _ -)'
+        type: string
+        default: ''
 
 # cancel-in-progress is ON, after turning it off caused something worse.
 #
@@ -306,6 +313,7 @@ jobs:
           RC_META: macos_signed=true
           IS_TAG_PUSH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
           PROMOTE_TO: ${{ inputs.promote_to }}
+          PAIR: ${{ inputs.pair }}
           FORCE: ${{ inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name) }}
           DRY: ${{ inputs.gui_dry_run }}
           FULL: ${{ inputs.gui_full_payload }}
@@ -315,6 +323,8 @@ jobs:
           if [ -n "$PROMOTE_TO" ]; then
             [[ "$PROMOTE_TO" =~ ^ci-promotion-test-[A-Za-z0-9._-]+$ ]] \
               || { echo "::error::promote_to must be a ci-promotion-test-* draft, not '$PROMOTE_TO'"; exit 1; }
+            [[ "$PAIR" =~ ^[A-Za-z0-9._-]{1,64}$ ]] \
+              || { echo "::error::promote_to needs pair (the id shared with the other workflow's dispatch), not '$PAIR'"; exit 1; }
             [ "$DRY" != true ] && [ "$FULL" != true ] \
               || { echo "::error::promote_to replays a tag run; it does not combine with gui_dry_run or gui_full_payload"; exit 1; }
             REL=$PROMOTE_TO; PUBLISH=false; export RELEASE_DRAFT_ONLY=1
@@ -419,6 +429,18 @@ jobs:
           key: ${{ steps.openms-key.outputs.key }}
           restore-keys: ${{ steps.openms-key.outputs.legacy }}
 
+      # A restored install counts only when its tree digest is the pin
+      # (.github/env/openms-prebuilt.sha256): a cache entry is never trusted
+      # for itself, whoever wrote it. Unpinned or another digest: discarded,
+      # and the pinned prebuilt or a source build takes its place.
+      - &s03c
+        name: Check the restored OpenMS against its pin
+        id: openms-pin
+        shell: bash
+        env:
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash .github/scripts/openms-prebuilt.sh check
+
       # Nothing restored (an eviction, a new pin): the same install as a
       # prebuilt asset of the deps release deps-openms-<OPENMS_REF, 8>, used
       # only when its tree digest is pinned in .github/env/openms-prebuilt.sha256
@@ -426,7 +448,7 @@ jobs:
       - &s03b
         name: Fetch the prebuilt OpenMS (cache miss)
         id: openms-prebuilt
-        if: steps.openms-cache.outputs.cache-matched-key == ''
+        if: steps.openms-pin.outputs.ok != 'true'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -436,7 +458,7 @@ jobs:
 
       - &s04
         name: Check out OpenMS at the pinned commit
-        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -460,7 +482,7 @@ jobs:
       # every run).
       - &s05
         name: Install the .NET SDK (OpenMS Thermo bridge)
-        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -470,7 +492,7 @@ jobs:
 
       - &s06
         name: Build and install OpenMS
-        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash -el {0}
         run: bash .github/scripts/build-openms.sh
 
@@ -516,12 +538,12 @@ jobs:
           if-no-files-found: error
 
       # Saved once verified, at once (before anything of FASTag's runs), under
-      # the exact key: when nothing was restored, and on main pushes (an
+      # the exact key: when no pinned install was restored, and on main pushes (an
       # install restored by the legacy key is saved under the recipe key in
       # main's scope, which every branch reads; a branch does not duplicate it).
       - &s07
         name: Save OpenMS
-        if: steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-cache.outputs.cache-matched-key == '' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        if: steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-pin.outputs.ok != 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: openms-install
@@ -2048,6 +2070,7 @@ jobs:
       - *s02
       - *s03k
       - *s03
+      - *s03c
       - *s03b
       - *s04
       - *s05
@@ -2425,11 +2448,18 @@ jobs:
           name: FASTag-linux-${{ env.GUI_ARCH }}-portable
           path: ${{ runner.temp }}/cli
       # See gui-linux-release: a tag without P1 PR b's process lifetime gets
-      # no Linux assets. A dry run only says so.
+      # no Linux assets. A release candidate fails here the same way (a tag
+      # promotes the candidate's files and skips the uploaders' check); any
+      # other dry run only says so.
       - name: Process lifetime (P1 PR b) present?
+        env:
+          STRICT: ${{ env.RC_CANDIDATE == 'true' || needs.version.outputs.release != '' }}
         run: |
           if grep -rqs 'libc::PR_SET_PDEATHSIG' gui/src-tauri/src; then
             echo "libc::PR_SET_PDEATHSIG found in gui/src-tauri/src"
+          elif [ "$STRICT" = true ]; then
+            echo "::error::no libc::PR_SET_PDEATHSIG call in gui/src-tauri/src (P1 PR b): a release candidate or release ships no Linux desktop app without it"
+            exit 1
           else
             echo "::warning::no libc::PR_SET_PDEATHSIG call in gui/src-tauri/src (P1 PR b not merged): a tag build would not attach the Linux desktop app"
           fi
@@ -4007,6 +4037,9 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      run: ${{ steps.receipt.outputs.run }}
+      attempt: ${{ steps.receipt.outputs.attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -4017,14 +4050,25 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REL: ${{ needs.version.outputs.release }}
           ID: ${{ needs.version.outputs.release_id }}
+          PAIR: ${{ inputs.pair }}
           WAIT_S: ${{ needs.version.outputs.publish == 'true' && '7800' || '5400' }}
         run: bash .github/scripts/wait-release-gates.sh windows.yml "$REL" "$ID" gates "$WAIT_S"
+      - name: The accepted Windows run
+        id: receipt
+        run: |
+          set -euo pipefail
+          jq -r '"run=\(.run)", "attempt=\(.run_attempt)"' gates/gates.json | tee -a "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: windows-gates
           path: gates/gates.json
           if-no-files-found: error
 
+  # Known limits (RESULTS.md): a write by hand (API or web UI) to the draft
+  # between the final snapshot and the PATCH is not excluded by any lock; a
+  # re-run that leaves two unexpired artifacts of one name makes every
+  # by-name consumer fail closed (fetch-artifact.sh) -- re-run the whole
+  # workflow instead.
   release-complete:
     # !cancelled(), not always(): a cancelled run must not publish.
     if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' }}
@@ -4178,11 +4222,27 @@ jobs:
           echo "### $REL: $(jq '.assets | length' "$RUNNER_TEMP/release.json") files, exactly the gated ones (Unix and Windows), every digest checked" >> "$GITHUB_STEP_SUMMARY"
       # Published only now, by id, with the whole release on it and checked:
       # until here it was a draft nobody else could see. Only a tag push.
-      - name: Publish the release
-        if: needs.version.outputs.publish == 'true'
+      # Right before the PATCH: the accepted Windows run still stands (its
+      # latest attempt is the gated one and passed), and the release is
+      # still the draft just inventoried -- the same assets (id, name, size,
+      # digest) -- or nothing is published. ci.yml's own uploaders are not in
+      # the release lock (three members would cancel the pending one); this
+      # re-snapshot is what stops a late writer.
+      # The checks run on promote_to dry runs too; only a tag push publishes.
+      - name: Final checks, then publish the release (a tag push)
+        env:
+          WRUN: ${{ needs.windows-gates.outputs.run }}
+          WATT: ${{ needs.windows-gates.outputs.attempt }}
+          PUBLISH: ${{ needs.version.outputs.publish }}
         run: |
           set -euo pipefail
+          bash .github/scripts/wait-release-gates.sh recheck windows.yml "$WRUN" "$WATT"
           bash .github/scripts/release-draft.sh is-draft "$ID"
+          norm() { jq -S '[.assets[] | {id, name, size, digest}] | sort_by(.id)' "$1"; }
+          gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/final.json"
+          [ "$(norm "$RUNNER_TEMP/release.json")" = "$(norm "$RUNNER_TEMP/final.json")" ] \
+            || { echo "::error::the draft changed after the inventory: not publishing"; diff <(norm "$RUNNER_TEMP/release.json") <(norm "$RUNNER_TEMP/final.json") || true; exit 1; }
+          [ "$PUBLISH" = true ] || { echo "not a tag push: the checks passed, the release stays a draft"; exit 0; }
           gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"'
 
   # ------------------------------------------------- Homebrew tap (macOS)

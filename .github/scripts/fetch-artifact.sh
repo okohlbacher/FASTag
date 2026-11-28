@@ -45,6 +45,7 @@ for p in python3 python; do
   "$p" -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null && { PY=$p; break; }
 done
 # The artifact's id: exactly one unexpired artifact of that name in the run.
+# shellcheck disable=SC2329  # runs in the bounded child (declare -f)
 resolve() {
   gh api "repos/$REPO/actions/runs/$RUN/artifacts?per_page=100" --paginate \
     | jq -rs --arg n "$NAME" '[.[].artifacts[] | select(.name == $n and .expired == false) | .id] | if length == 1 then .[0] else "n=\(length)" end'
@@ -55,9 +56,13 @@ fetch() {  # the zip of artifact $AID, unpacked into $DIR
   if [ -n "$PY" ]; then "$PY" -m zipfile -e "$DIR.zip" "$DIR"; else unzip -q -o "$DIR.zip" -d "$DIR"; fi
 }
 AID=
+export REPO RUN NAME DIR PY
 for ((i = 1; i <= ATTEMPTS; i++)); do
   if [ -z "$AID" ]; then
-    r=$(resolve) || r="unreadable"
+    # Inside the budget too: a stalled listing is cut off like a download.
+    left=$(( END - $(date +%s) )); lim=$LIMIT; [ "$left" -lt "$lim" ] && lim=$left
+    [ "$lim" -gt 5 ] || { echo "::warning::artifact $NAME of run $RUN: no time left to look it up"; break; }
+    r=$(bounded "$lim" bash -c "$(declare -f resolve); resolve") || r="unreadable"
     if [[ "$r" =~ ^[0-9]+$ ]]; then AID=$r
     elif [ "$r" != unreadable ]; then echo "::error::run $RUN has ${r#n=} unexpired artifacts named $NAME (one expected)"; exit 1
     fi
@@ -67,7 +72,7 @@ for ((i = 1; i <= ATTEMPTS; i++)); do
   lim=$LIMIT; [ "$left" -lt "$lim" ] && lim=$left
   rm -rf "$DIR" "$DIR.zip"; mkdir -p "$DIR"
   start=$(date +%s)
-  export REPO AID DIR PY
+  export AID
   if [ -n "$AID" ] && bounded "$lim" bash -c "$(declare -f fetch); fetch" && rm -f "$DIR.zip"; then
     if [ -n "$(find "$DIR" -type f | head -1)" ]; then
       echo "artifact $NAME ($AID) of run $RUN: attempt $i, $(( $(date +%s) - start )) s, $(find "$DIR" -type f | wc -l | tr -d ' ') file(s)"

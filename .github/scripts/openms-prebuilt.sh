@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# openms-prebuilt.sh fetch | stage | upload DIR
+# openms-prebuilt.sh check | fetch | stage | upload DIR
 #
 # The prebuilt OpenMS installs of the deps release deps-openms-<OPENMS_REF, 8>.
 # The trust anchor is the repository, not the release: PIN_FILE (default
@@ -7,7 +7,12 @@
 # (det-tar.py digest), one line "<digest>  <cache key>". The release only
 # carries the bytes.
 #
-#   fetch  (an OpenMS cache miss) needs a pin for KEY and a published
+#   check  (after the cache restore) a restored ./openms-install is kept only
+#          when its digest is KEY's pin (ok=true); unpinned, another digest or
+#          nothing restored: it is removed (ok=false), and the job fetches the
+#          pinned prebuilt or builds from source. A cache entry is thus never
+#          trusted for itself, whoever wrote it.
+#   fetch  (no pinned install restored) needs a pin for KEY and a published
 #          prerelease named deps-openms-<8 hex>; downloads KEY.tar.gz (or, the
 #          same tree under its pre-recipe name, LEGACY.tar.gz), unpacks it in a
 #          staging folder (det-tar.py extract: nothing outside openms-install/)
@@ -19,7 +24,10 @@
 #          to add, stage=false.
 #   upload (job deps-openms, main pushes) attaches DIR/<key>.tar.gz for each
 #          pinned key the release lacks, creating the release as a prerelease
-#          (never Latest) when there is none. Never replaces an asset: a
+#          (never Latest) when there is none. An asset counts only when its
+#          state is "uploaded" and its size non-zero; a broken one (an
+#          interrupted upload leaves a "starter" asset) is deleted and the
+#          file uploaded again. A complete asset is never replaced: a
 #          concurrent upload of the same name counts as done.
 #
 # Env: KEY, LEGACY (optional), OPENMS_REF, GITHUB_REPOSITORY, GH_TOKEN,
@@ -38,13 +46,31 @@ for p in python3 python; do
 done
 [ -n "$PY" ] || { echo "::error::no Python 3"; exit 1; }
 pin_of() { awk -v k="$1" '$2 == k { print $1; exit }' "$PIN_FILE" 2>/dev/null; }
-has_asset() { gh api "repos/$REPO/releases/tags/$REL" --jq '.assets[].name' 2>/dev/null | grep -qxF "$1"; }
+# asset NAME: "ok <id>", "broken <id>" or "none" (all pages, one array).
+asset() {
+  local rid a
+  rid=$(gh api "repos/$REPO/releases/tags/$REL" --jq .id 2>/dev/null) || { echo none; return; }
+  a=$(gh api "repos/$REPO/releases/$rid/assets?per_page=100" --paginate 2>/dev/null | jq -rs --arg n "$1" \
+      '[add // [] | .[] | select(.name == $n)][0] // empty | "\(if .state == "uploaded" and .size > 0 then "ok" else "broken" end) \(.id)"')
+  echo "${a:-none}"
+}
+has_asset() { [ "$(asset "$1" | cut -d' ' -f1)" = ok ]; }
 if [ "$MODE" != upload ]; then
   [[ "$KEY" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::odd OpenMS key: $KEY"; exit 1; }
   pin=$(pin_of "$KEY")
 fi
 
 case "$MODE" in
+check)
+  if [ ! -d openms-install ]; then echo "ok=false" >> "$OUT"; echo "no OpenMS install restored"; exit 0; fi
+  dg=$("$PY" "$DET" digest openms-install) || dg=""
+  if [[ "$pin" =~ ^[0-9a-f]{64}$ ]] && [ "$dg" = "$pin" ]; then
+    echo "ok=true" >> "$OUT"; echo "restored OpenMS install $KEY is the pinned one ($dg)"; exit 0
+  fi
+  rm -rf openms-install
+  echo "ok=false" >> "$OUT"
+  echo "::warning::the restored OpenMS install ($dg) is not pinned for $KEY (pin: ${pin:-none}): discarded"
+  ;;
 fetch)
   miss() { echo "got=false" >> "$OUT"; echo "::warning::prebuilt OpenMS: $1 -- building it from source (about an hour)"; exit 0; }
   [[ "$pin" =~ ^[0-9a-f]{64}$ ]] || miss "$KEY is not pinned in $PIN_FILE"
@@ -56,6 +82,7 @@ fetch)
   d="${RUNNER_TEMP:-/tmp}/openms-prebuilt"
   start=$(date +%s)
   for n in "$KEY" ${LEGACY:+"$LEGACY"}; do
+    has_asset "$n.tar.gz" || continue
     rm -rf "$d"; mkdir -p "$d"
     # perl's alarm outlives the exec: a stalled download is killed.
     perl -e 'alarm shift; exec @ARGV' "${PREBUILT_TIMEOUT:-900}" \
@@ -107,8 +134,13 @@ upload)
   for f in "${files[@]}"; do
     n=$(basename "$f"); k=${n%.tar.gz}
     [ -n "$(pin_of "$k")" ] || { echo "::warning::$n is not pinned: not uploaded"; continue; }
-    if has_asset "$n"; then echo "$REL has $n"; continue; fi
-    if gh release upload "$REL" "$f" --repo "$REPO"; then
+    read -r state aid <<< "$(asset "$n")"
+    if [ "$state" = ok ]; then echo "$REL has $n"; continue; fi
+    if [ "$state" = broken ]; then
+      echo "::warning::$REL: $n is an incomplete asset ($aid): deleting it and uploading again"
+      gh api -X DELETE "repos/$REPO/releases/assets/$aid" > /dev/null || true
+    fi
+    if gh release upload "$REL" "$f" --repo "$REPO" && has_asset "$n"; then
       echo "- uploaded $n to $REL" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
     else
       has_asset "$n" || { echo "::error::could not upload $n to $REL"; exit 1; }

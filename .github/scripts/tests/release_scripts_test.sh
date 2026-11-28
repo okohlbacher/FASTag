@@ -224,6 +224,10 @@ echo new-bytes > "$F/f.deb"
 ru 50 "$F/f.deb" > "$F/up" && [ "$(jq '.[0].assets | length' "$F/releases.state.json")" = 1 ] \
   && [ "$(jq -r '.[0].assets[0].digest' "$F/releases.state.json")" = "sha256:$(cut -d' ' -f1 "$F/up")" ] \
   && ok "release-upload: replaces the old asset of the same name, by release id" || bad "release-upload: replace" "$F/log"
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "", "assets": [{"id": 3, "name": "stale.AppImage", "size": 1, "digest": "sha256:00"}]}]'
+touch "$F/split"; echo page-two > "$F/h.deb"
+ru 50 "$F/h.deb" > /dev/null && [ "$(grep -c uploads "$F/calls")" = 1 ] \
+  && ok "R4-5: release-upload: an asset listed on page two verifies at the first attempt" || bad "R4-5: release-upload across pages" "$F/log"
 fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "", "assets": []}]'; touch "$F/corrupt"; echo x > "$F/g.deb"
 ru 50 "$F/g.deb" > /dev/null && bad "release-upload: a wrong digest after upload fails" \
   || { [ "$(grep -c uploads "$F/calls")" = 3 ] && ok "release-upload: a wrong digest is retried 3 times, then fails" || bad "release-upload: retries" "$F/calls"; }
@@ -248,39 +252,54 @@ arts 801 -A1
 fa 801 A1 "$F/d" 1 30 && bad "S10: fetch-artifact: an expired artifact is not fetched" || ok "S10: fetch-artifact: an expired artifact is not fetched"
 
 # ------------------------------------------------------------------ wait-release-gates.sh
-wg() { echo '{"workflow_id": 7, "created_at": "2026-11-28T10:00:00Z"}' > "$F/repos_o_r_actions_runs_$RUN.json"
-  local rel=$1; shift
-  env GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA GITHUB_RUN_ID=$RUN GH_TOKEN=x GATES_POLL=0 FETCH_SLEEP=0 bash "$S/wait-release-gates.sh" windows.yml "$rel" 42 "$@" > "$F/log" 2>&1; }
-gates() {  # run-id release [attempt-in-receipt] [release-id] [latest attempt]
+wg() { local rel=$1; shift
+  env GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA GH_TOKEN=x GATES_POLL=0 FETCH_SLEEP=0 PAIR="${PAIR-p1}" bash "$S/wait-release-gates.sh" windows.yml "$rel" 42 "$@" > "$F/log" 2>&1; }
+gates() {  # run-id release [attempt-in-receipt] [release-id] [latest attempt] [event] [pair]
+  local ev=${6:-push}; case $2 in ci-*) ev=${6:-workflow_dispatch};; esac
   mkdir -p "$F/artifacts/$1/release-gates-$2"
-  echo "{\"release\": \"$2\", \"release_id\": ${4:-42}, \"commit\": \"$SHA\", \"run\": $1, \"run_attempt\": ${3:-1}, \"files\": [{\"name\": \"c.exe\", \"size\": 5, \"sha256\": \"cc\"}]}" > "$F/artifacts/$1/release-gates-$2/gates.json"
+  echo "{\"release\": \"$2\", \"release_id\": ${4:-42}, \"commit\": \"$SHA\", \"run\": $1, \"run_attempt\": ${3:-1}, \"event\": \"$ev\", \"ref\": \"refs/tags/$2\", \"pair\": \"${7:-p1}\", \"files\": [{\"name\": \"c.exe\", \"size\": 5, \"sha256\": \"cc\"}]}" > "$F/artifacts/$1/release-gates-$2/gates.json"
   arts "$1" "release-gates-$2"
   jobs release-complete x success > "$F/repos_o_r_actions_runs_$1_attempts_${5:-1}_jobs_per_page_100.json"
 }
-wruns() { echo "{\"workflow_runs\": [$1]}" > "$F/repos_o_r_actions_workflows_windows.yml_runs_head_sha_${SHA}_per_page_20.json"; }
-wrun() {  # id attempt event status conclusion branch created
-  printf '{"id": %s, "run_attempt": %s, "event": "%s", "status": "%s", "conclusion": %s, "head_branch": "%s", "created_at": "%s"}' "$@"; }
-T0=2026-11-28T10:00:05Z
-fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3 $T0)"; gates 950 v1.2.3
+wruns() { echo "{\"workflow_runs\": [$1]}" > "$F/repos_o_r_actions_workflows_windows.yml_runs_head_sha_${SHA}_per_page_100.json"; }
+wrun() {  # id attempt event status conclusion branch
+  printf '{"id": %s, "run_attempt": %s, "event": "%s", "status": "%s", "conclusion": %s, "head_branch": "%s"}' "$@"; }
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3
 wg v1.2.3 "$F/g" 5 && grep -q c.exe "$F/g/gates.json" && ok "wait-release-gates: Windows passed its gates for this release" || bad "wait-release-gates: passed" "$F/log"
-fixtures; wruns "$(wrun 950 1 push completed '"failure"' v1.2.3 $T0)"; arts 950 x
+fixtures; wruns "$(wrun 950 1 push completed '"failure"' v1.2.3)"; arts 950 x
 wg v1.2.3 "$F/g" 60 && bad "wait-release-gates: a failed Windows run fails at once" || { grep -q 'without passing' "$F/log" && ok "wait-release-gates: a failed Windows tag run fails at once" || bad "wait-release-gates: fail fast" "$F/log"; }
-fixtures; wruns "$(wrun 950 1 workflow_dispatch in_progress null b 2026-11-28T09:59:50Z)"; arts 950 x
+fixtures; wruns "$(wrun 950 1 workflow_dispatch in_progress null b)"; arts 950 x
 wg ci-promotion-test-x "$F/g" 2 && bad "wait-release-gates: no gates in time fails" || ok "wait-release-gates: no gates within the wait fails (the release stays a draft)"
-fixtures; wruns "$(wrun 950 1 workflow_dispatch completed '"success"' b 2026-11-28T09:59:50Z)"; gates 950 ci-promotion-test-y
+fixtures; wruns "$(wrun 950 1 workflow_dispatch completed '"success"' b)"; gates 950 ci-promotion-test-y
 wg ci-promotion-test-x "$F/g" 2 && bad "wait-release-gates: another release's gates do not count" || ok "wait-release-gates: another release's gates do not count"
-fixtures; wruns "$(wrun 940 1 workflow_dispatch completed '"success"' b 2026-11-28T08:00:00Z)"; gates 940 ci-promotion-test-x
-wg ci-promotion-test-x "$F/g" 2 && bad "wait-release-gates: an older run's gates of the same release do not count" || ok "wait-release-gates: an older run's gates of the same release do not count"
-fixtures; wruns "$(wrun 950 1 workflow_dispatch completed '"success"' v1.2.3 $T0)"; gates 950 v1.2.3
+fixtures; wruns "$(wrun 950 1 workflow_dispatch completed '"success"' v1.2.3)"; gates 950 v1.2.3 1 42 1 workflow_dispatch
 wg v1.2.3 "$F/g" 2 && bad "R4: wait-release-gates: a dispatch's receipt does not count for a tag" || ok "R4: wait-release-gates: for a tag only the push run counts (a dispatch's receipt does not)"
-fixtures; wruns "$(wrun 950 2 push in_progress null v1.2.3 $T0)"; gates 950 v1.2.3 1 42 2
+fixtures; wruns "$(wrun 950 2 push in_progress null v1.2.3)"; gates 950 v1.2.3 1 42 2
 wg v1.2.3 "$F/g" 2 && bad "R4: wait-release-gates: an earlier attempt's receipt does not count" || ok "R4: wait-release-gates: a receipt of an earlier attempt does not count for the latest one"
-fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3 $T0)"; gates 950 v1.2.3 1 41
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3 1 41
 wg v1.2.3 "$F/g" 2 && bad "R4: wait-release-gates: another release id is refused" || ok "R4: wait-release-gates: a receipt for another release id (another draft of the tag) is refused"
-fixtures; wruns "$(wrun 951 1 push in_progress null v1.2.3 $T0), $(wrun 950 1 push completed '"failure"' v1.2.3 2026-11-28T09:58:00Z)"; gates 951 v1.2.3
+fixtures; wruns "$(wrun 951 1 push in_progress null v1.2.3), $(wrun 950 1 push completed '"failure"' v1.2.3)"; gates 951 v1.2.3
 wg v1.2.3 "$F/g" 5 && ok "R4: wait-release-gates: an older failed push run does not stop the newer one's receipt" || bad "R4: older failed run short-circuited" "$F/log"
-fixtures; wruns "$(wrun 951 1 push in_progress null v1.2.3 $T0), $(wrun 950 1 push completed '"success"' v1.2.3 2026-11-28T09:58:00Z)"; gates 950 v1.2.3; arts 951 x
+fixtures; wruns "$(wrun 951 1 push in_progress null v1.2.3), $(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3; arts 951 x
 wg v1.2.3 "$F/g" 2 && bad "R4: wait-release-gates: an older push run's receipt does not count" || ok "R4: wait-release-gates: only the newest push run of the tag counts (an older one's receipt does not)"
+# Round 4, item 3: dispatch pairs.
+fixtures; wruns "$(wrun 960 1 workflow_dispatch in_progress null b), $(wrun 950 1 workflow_dispatch completed '"success"' b)"; gates 950 ci-promotion-test-x 1 42 1 workflow_dispatch p0
+wg ci-promotion-test-x "$F/g" 2 && bad "R4-3: the receipt of another dispatch pair does not count" \
+  || ok "R4-3: wait-release-gates: the receipt of another dispatch pair (the previous promotion) does not count"
+fixtures; wruns "$(wrun 960 1 workflow_dispatch completed '"success"' b), $(wrun 950 1 workflow_dispatch completed '"success"' b)"
+gates 950 ci-promotion-test-x 1 42 1 workflow_dispatch p0; gates 960 ci-promotion-test-x 1 42 1 workflow_dispatch p1
+wg ci-promotion-test-x "$F/g" 5 && grep -q '"run": 960' "$F/g/gates.json" && ok "R4-3: wait-release-gates: the run of this pair is taken" || bad "R4-3: pair run not taken" "$F/log"
+fixtures; PAIR="" wg ci-promotion-test-x "$F/g" 2; [ $? = 2 ] && ok "R4-3: wait-release-gates: a draft without a pair id is refused" || bad "R4-3: no pair accepted" "$F/log"
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3
+sed -i.bak 's#refs/tags/v1.2.3#refs/heads/main#' "$F/artifacts/950/release-gates-v1.2.3/gates.json"
+wg v1.2.3 "$F/g" 2 && bad "R4-3: a tag receipt with another ref is refused" || ok "R4-3: wait-release-gates: a tag receipt naming another ref is refused"
+# Round 4, item 4: recheck before the publish.
+rcx() { env GITHUB_REPOSITORY=$R GH_TOKEN=x bash "$S/wait-release-gates.sh" recheck windows.yml 950 1 > "$F/log" 2>&1; }
+rrun() { echo "{\"run_attempt\": $1, \"status\": \"$2\", \"conclusion\": $3}" > "$F/repos_o_r_actions_runs_950.json"; }
+fixtures; rrun 1 completed '"success"'; jobs release-complete x success > "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.json"
+rcx && ok "R4-4: recheck: the gated attempt still stands" || bad "R4-4: recheck stands" "$F/log"
+rrun 2 in_progress null; rcx && bad "R4-4: recheck: a re-run attempt" || ok "R4-4: recheck: a newer attempt (a re-run) stops the publish"
+rrun 1 completed '"failure"'; rcx && bad "R4-4: recheck: failed run" || ok "R4-4: recheck: the gated run failing after its receipt stops the publish"
 
 # ------------------------------------------------------------------ docs-only.sh (R5)
 G="$W/git"; mkdir -p "$G"; (
@@ -308,20 +327,43 @@ OM="$W/om"; mkdir -p "$OM/src/openms-install/lib"; echo lib > "$OM/src/openms-in
 "$PY" "$S/det-tar.py" create "$OM/src/openms-install" "$OM/k1.tar.gz" > /dev/null
 DG=$("$PY" "$S/det-tar.py" digest "$OM/src/openms-install")
 REL8=deps-openms-70cebcd1
-pf() {  # expect case-name [pin-digest] [release-json]
-  fixtures; mkdir -p "$F/release-assets/$REL8" "$F/ws"; cp "$OM/k1.tar.gz" "$F/release-assets/$REL8/k1.tar.gz"
-  echo "${4-{\"prerelease\": true, \"draft\": false, \"tag_name\": \"$REL8\"}}" > "$F/repos_o_r_releases_tags_$REL8.json"
-  [ -n "${3-$DG}" ] && echo "${3-$DG}  k1" > "$F/pins"
+SZ=$(wc -c < "$OM/k1.tar.gz" | tr -d ' ')
+pstate() {  # asset-state asset-size [prerelease]
+  st "[{\"id\": 77, \"tag_name\": \"$REL8\", \"draft\": false, \"prerelease\": ${3:-true}, \"assets\": [{\"id\": 9, \"name\": \"k1.tar.gz\", \"size\": $2, \"state\": \"$1\"}]}]"
+  echo "{\"id\": 77, \"prerelease\": ${3:-true}, \"draft\": false, \"tag_name\": \"$REL8\"}" > "$F/repos_o_r_releases_tags_$REL8.json"
+}
+pbx() {  # mode: run openms-prebuilt.sh in $F/ws
   : > "$F/out"
   (cd "$F/ws" && env GITHUB_REPOSITORY=$R GH_TOKEN=x OPENMS_REF=70cebcd14442cecd6bcd9794fb6786d3342cacc6 KEY=k1 PIN_FILE="$F/pins" \
-     GITHUB_OUTPUT="$F/out" RUNNER_TEMP="$F" bash "$S/openms-prebuilt.sh" fetch > "$F/log" 2>&1)
+     GITHUB_OUTPUT="$F/out" GITHUB_SHA=c1 RUNNER_TEMP="$F" bash "$S/openms-prebuilt.sh" "$@" > "$F/log" 2>&1)
+}
+pf() {  # expect case-name [pin-digest] [asset-state] [asset-size] [prerelease]
+  fixtures; mkdir -p "$F/release-assets/$REL8" "$F/ws"; cp "$OM/k1.tar.gz" "$F/release-assets/$REL8/k1.tar.gz"
+  pstate "${4:-uploaded}" "${5:-$SZ}" "${6:-true}"
+  [ -n "${3-$DG}" ] && echo "${3-$DG}  k1" > "$F/pins"
+  pbx fetch
   if grep -qx "got=$1" "$F/out" && if [ "$1" = true ]; then [ -f "$F/ws/openms-install/lib/libOpenMS.so" ]; else [ ! -e "$F/ws/openms-install" ]; fi; then
     ok "R2: openms-prebuilt: $2"; else bad "R2: openms-prebuilt: $2" "$F/log"; fi
 }
 pf true "the pinned install is unpacked"
 pf false "another digest is refused (and nothing is left behind)" 0000000000000000000000000000000000000000000000000000000000000000
 pf false "an unpinned key builds from source" ""
-pf false "a release that is not a prerelease is refused" "$DG" "{\"prerelease\": false, \"draft\": false, \"tag_name\": \"$REL8\"}"
+pf false "a release that is not a prerelease is refused" "$DG" uploaded "$SZ" false
+pf false "R4-6: a starter (incomplete) asset counts as absent" "$DG" starter 0
+pc() {  # expect case-name pin: a restored install checked against its pin
+  fixtures; mkdir -p "$F/ws"; cp -R "$OM/src/openms-install" "$F/ws/"; [ -n "$3" ] && echo "$3  k1" > "$F/pins"
+  pbx check
+  if grep -qx "ok=$1" "$F/out" && if [ "$1" = true ]; then [ -d "$F/ws/openms-install" ]; else [ ! -e "$F/ws/openms-install" ]; fi; then
+    ok "R4-1: openms-prebuilt check: $2"; else bad "R4-1: openms-prebuilt check: $2" "$F/log"; fi
+}
+pc true "a restored install with the pinned digest is kept" "$DG"
+pc false "a restored install with another digest is discarded" 1111111111111111111111111111111111111111111111111111111111111111
+pc false "a restored install without a pin is discarded" ""
+fixtures; mkdir -p "$F/ws/prebuilt"; cp "$OM/k1.tar.gz" "$F/ws/prebuilt/"; echo "$DG  k1" > "$F/pins"; pstate starter 0
+pbx upload prebuilt
+[ "$(jq -r '.[0].assets | map(select(.name == "k1.tar.gz")) | "\(length) \(.[0].state) \(.[0].size)"' "$F/releases.state.json")" = "1 uploaded $SZ" ] \
+  && ok "R4-6: openms-prebuilt upload: a starter asset is deleted and the file uploaded again" || bad "R4-6: upload self-heal" "$F/log"
+pbx upload prebuilt; [ "$(grep -c '^release upload' "$F/calls")" = 1 ] && ok "R4-6: openms-prebuilt upload: a complete asset is never replaced" || bad "R4-6: upload replaced a complete asset" "$F/calls"
 mkdir -p "$OM/evil/openms-install"; ln -s /etc "$OM/evil/openms-install/etc"; "$PY" "$S/det-tar.py" create "$OM/evil/openms-install" "$OM/evil.tar.gz" > /dev/null
 mkdir -p "$OM/x"; "$PY" "$S/det-tar.py" extract "$OM/evil.tar.gz" "$OM/x" openms-install > /dev/null 2>&1 \
   && bad "R2: det-tar: a link out of the tree is refused" || { [ ! -e "$OM/x/openms-install" ] && ok "R2: det-tar: a link out of the tree is refused, nothing unpacked" || bad "R2: det-tar left files"; }

@@ -13,6 +13,10 @@ on:
     paths:
       - 'gui/**'
       - '.github/workflows/ui.yml'
+      # gui/e2e-web/specs/docs.spec.ts checks these against the app.
+      - 'doc/MANUAL.md'
+      - 'doc/GUI-WORKFLOWS.md'
+      - 'README.md'
   workflow_dispatch:
 
 concurrency:

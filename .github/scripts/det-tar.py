@@ -9,10 +9,12 @@ extraction, and its digest.
       the same sha256 on every run of one platform, so the repository can pin
       it (.github/env/openms-prebuilt.sha256).
   det-tar.py extract ARCHIVE PARENT TOP [DIGEST]
-      Unpacks into an empty staging folder under PARENT, refuses any member
-      outside TOP/ (absolute, "..", devices, hard links, symlinks that
-      resolve outside TOP) and, given DIGEST, a tree whose digest (below) is
-      not DIGEST; only then moves the tree into PARENT/TOP.
+      Unpacks, by hand, into an empty staging folder under PARENT; refuses any
+      member outside TOP/ (absolute, "..", backslashes, drive letters,
+      devices, hard links, duplicates, symlinks that resolve outside TOP),
+      more than DET_TAR_MAX_MEMBERS members or DET_TAR_MAX_BYTES of content
+      (200000, 8 GiB) and, given DIGEST, a tree whose digest (below) is not
+      DIGEST; only then moves the tree into PARENT/TOP.
   det-tar.py digest DIR [EXTRA]
       sha256 over every path, type, mode bit 0o111 and content (or link
       target) under DIR, plus EXTRA (e.g. the compiler's version line). The
@@ -71,28 +73,67 @@ def create(src, out):
     print("%s  %s" % (hashlib.sha256(open(out, "rb").read()).hexdigest(), os.path.basename(out)))
 
 
+MAX_MEMBERS = int(os.environ.get("DET_TAR_MAX_MEMBERS", "200000"))
+MAX_BYTES = int(os.environ.get("DET_TAR_MAX_BYTES", str(8 << 30)))
+
+
+def _bad(n):
+    """A member name or link target that is not a plain relative POSIX path."""
+    return (not n or n.startswith("/") or "\\" in n or ":" in n or "\0" in n
+            or any(p in ("", ".", "..") for p in n.split("/")))
+
+
 def extract(archive, parent, top, want=None):
+    """Unpacks by hand (no extractall, no reliance on tarfile's filters, which
+    older Pythons lack): every member checked before it is written, at most
+    MAX_MEMBERS members and MAX_BYTES of file content, each path resolved
+    inside the staging folder."""
     parent = os.path.abspath(parent)
     stage = tempfile.mkdtemp(prefix=".det-tar-", dir=parent)
+    real_stage = os.path.realpath(stage)
     try:
+        count = total = 0
         with tarfile.open(archive, mode="r:gz") as t:
-            members = t.getmembers()
-            for m in members:
-                n = m.name
+            for m in t:
+                count += 1
+                if count > MAX_MEMBERS:
+                    sys.exit("det-tar: more than %d members" % MAX_MEMBERS)
+                n = m.name.rstrip("/") if m.isdir() else m.name
                 parts = n.split("/")
-                if os.path.isabs(n) or n.startswith("\\") or ":" in parts[0] or ".." in parts or parts[0] != top:
-                    sys.exit("det-tar: refusing %r (outside %s/)" % (n, top))
+                if _bad(n) or parts[0] != top:
+                    sys.exit("det-tar: refusing %r (outside %s/)" % (m.name, top))
                 if not (m.isreg() or m.isdir() or m.issym()):
                     sys.exit("det-tar: refusing %r (not a file, folder or symlink)" % n)
+                dest = os.path.join(stage, *parts)
+                pdir = os.path.dirname(dest)
+                if m.isdir():
+                    os.makedirs(dest, exist_ok=True)
+                    continue
+                os.makedirs(pdir, exist_ok=True)
+                rp = os.path.realpath(pdir)
+                if rp != real_stage and not rp.startswith(real_stage + os.sep):
+                    sys.exit("det-tar: refusing %r (its folder resolves outside the staging folder)" % n)
+                if os.path.lexists(dest):
+                    sys.exit("det-tar: refusing %r (a second member of that name)" % n)
                 if m.issym():
-                    if os.path.isabs(m.linkname) or m.linkname.startswith("\\"):
-                        sys.exit("det-tar: refusing link %r -> %r (absolute)" % (n, m.linkname))
-                    target = os.path.normpath(os.path.join(os.path.dirname(n), m.linkname)).replace(os.sep, "/")
+                    ln = m.linkname
+                    if not ln or ln.startswith("/") or "\\" in ln or ":" in ln:
+                        sys.exit("det-tar: refusing link %r -> %r (absolute or not POSIX)" % (n, ln))
+                    target = os.path.normpath(os.path.join(os.path.dirname(n), ln)).replace(os.sep, "/")
                     if target != top and not target.startswith(top + "/"):
-                        sys.exit("det-tar: refusing link %r -> %r (outside %s/)" % (n, m.linkname, top))
-            # Python's own guard as well, where it has one (3.12+).
-            kw = {"filter": "data"} if hasattr(tarfile, "data_filter") else {}
-            t.extractall(stage, members=members, **kw)
+                        sys.exit("det-tar: refusing link %r -> %r (outside %s/)" % (n, ln, top))
+                    os.symlink(ln, dest)
+                    continue
+                total += m.size
+                if total > MAX_BYTES:
+                    sys.exit("det-tar: more than %d bytes unpacked" % MAX_BYTES)
+                src = t.extractfile(m)
+                with open(dest, "xb") as f:
+                    shutil.copyfileobj(src, f, 1 << 20)
+                if os.name != "nt":
+                    os.chmod(dest, 0o755 if m.mode & 0o111 else 0o644)
+        if not os.path.isdir(os.path.join(stage, top)):
+            sys.exit("det-tar: %s has no %s/" % (archive, top))
         if want is not None:
             got = tree_digest(os.path.join(stage, top))
             if got != want:

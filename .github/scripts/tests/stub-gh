@@ -13,10 +13,12 @@
 #     -> copies $GH_FIXTURES/artifacts/<id>/<N>/ into D
 #   gh release download <tag> --repo R -p <name> -D D
 #     -> copies $GH_FIXTURES/release-assets/<tag>/<name> into D
+#   gh release upload <tag> <file> --repo R -> appends an "uploaded" asset to that release in the state
 #   gh api repos/R/actions/artifacts/<aid>/zip
 #     -> a zip of $GH_FIXTURES/artifacts/<run>/<N>/, where $GH_FIXTURES/artids/<aid>
 #        holds "<run>/<N>" (the test's arts() writes both)
-# Hooks: $GH_FIXTURES/appear (a JSON release): added to the state at the
+# Hooks: $GH_FIXTURES/split: paginated asset lists come as two pages;
+# $GH_FIXTURES/appear (a JSON release): added to the state at the
 # Nth release listing (N in $GH_FIXTURES/appear.after); $GH_FIXTURES/corrupt:
 # an upload stores a wrong digest. Every call is appended to $GH_FIXTURES/calls.
 set -u
@@ -41,15 +43,22 @@ if [ "$1" = release ] && [ "$2" = download ]; then  # gh release download TAG --
   mkdir -p "$dir" && cp "$src" "$dir/"
   exit 0
 fi
+if [ "$1" = release ] && [ "$2" = upload ]; then  # gh release upload TAG FILE --repo R
+  tag=$3; f=$4; size=$(wc -c < "$f" | tr -d ' ')
+  aid=$(( $(jq '[.[].assets[].id] | max // 500' "$state") + 1 ))
+  put --arg t "$tag" --argjson a "$aid" --arg n "$(basename "$f")" --argjson s "$size" \
+    'map(if .tag_name == $t then .assets += [{id: $a, name: $n, size: $s, state: "uploaded"}] else . end)'
+  exit 0
+fi
 [ "$1" = api ] || { echo "stub-gh: unsupported: $*" >&2; exit 2; }
 shift
-method=GET; ep=""; q=""; input=""; fields=()
+method=GET; ep=""; q=""; input=""; fields=(); pag=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -X|--method) method=$2; shift 2;;
     -H) shift 2;;
     -f|-F) fields+=("$2"); shift 2;;
-    --paginate) shift;;
+    --paginate) pag=1; shift;;
     --input) input=$2; shift 2;;
     --jq) q=$2; shift 2;;
     *) ep=$1; shift;;
@@ -89,7 +98,13 @@ PY
     exit 0;;
   "GET repos/"*/releases/*/assets*)
     id=${ep#*releases/}; id=${id%%/*}
-    jq --argjson id "$id" '.[] | select(.id == $id) | .assets' "$state" | out; exit;;
+    # $F/split: --paginate prints the first asset and the rest as two pages (two arrays).
+    if [ "$pag" = 1 ] && [ -f "$F/split" ]; then
+      jq -c --argjson id "$id" '.[] | select(.id == $id) | .assets | .[0:1], .[1:]' "$state" | out
+    else
+      jq --argjson id "$id" '.[] | select(.id == $id) | .assets' "$state" | out
+    fi
+    exit;;
   "GET repos/"*/releases/[0-9]*)
     id=${ep##*/}
     jq --argjson id "$id" '.[] | select(.id == $id)' "$state" | out; exit;;
