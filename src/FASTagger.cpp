@@ -239,6 +239,8 @@ namespace FASTag
       return false;
     }
 
+    inline double safeLog(double v) { return std::log(std::max(v, 1e-300)); }
+
     /// Combine independent-ish p-values by Fisher's method.
     ///
     /// The three subscores are computed from the same peaks and are therefore not
@@ -253,15 +255,19 @@ namespace FASTag
     /// slower on x86-64). It differs by at most 4.4e-16 relative, below the
     /// printed precision. exp(-t) underflows only for a p-value product below
     /// ~1e-323, far under what the subscores' floors allow.
-    double fisher(double p1, double p2, double p3, int k)
+    /// fisher()'s tail from x = -2 * (sum of the floored logs).
+    double fisherTail(double x, int k)
     {
-      auto safe = [](double v) { return std::log(std::max(v, 1e-300)); };
-      const double x = -2.0 * (safe(p1) + safe(p2) + (k == 3 ? safe(p3) : 0.0));
       if (x <= 0) return 1.0;
       const double t = x / 2;
       double term = std::exp(-t), sum = term;
       for (int i = 1; i < k; ++i) { term /= i; term *= t; sum += term; }
       return std::min(sum, 1.0);
+    }
+
+    double fisher(double p1, double p2, double p3, int k)
+    {
+      return fisherTail(-2.0 * (safeLog(p1) + safeLog(p2) + (k == 3 ? safeLog(p3) : 0.0)), k);
     }
   }
 
@@ -313,6 +319,53 @@ namespace FASTag
       }
       std::sort(v.begin(), v.end());
     }
+
+    // The lookup index and the log table of the m/z-fidelity null.
+    constexpr size_t MZ_BUCKETS = 4096;
+    mz_index_.resize(mz_null_.size());
+    mz_logp_.resize(mz_null_.size());
+    for (size_t ki = 0; ki < mz_null_.size(); ++ki)
+    {
+      const auto& v = mz_null_[ki];
+      MzIndex& ix = mz_index_[ki];
+      ix.lo = v.front();
+      const double w = (v.back() - v.front()) / MZ_BUCKETS;
+      ix.inv_w = w > 0 ? 1.0 / w : 0.0;
+      ix.edge.resize(MZ_BUCKETS + 1);
+      ix.start.resize(MZ_BUCKETS + 1);
+      ix.edge[0] = v.front();
+      for (size_t b = 1; b < MZ_BUCKETS; ++b) ix.edge[b] = std::max(ix.edge[b - 1], v.front() + static_cast<double>(b) * w);
+      ix.edge[MZ_BUCKETS] = std::numeric_limits<double>::infinity();
+      for (size_t b = 0; b <= MZ_BUCKETS; ++b)
+        ix.start[b] = static_cast<uint32_t>(std::lower_bound(v.begin(), v.end(), ix.edge[b]) - v.begin());
+      auto& lp = mz_logp_[ki];
+      lp.resize(v.size() + 1);
+      for (size_t r = 0; r <= v.size(); ++r)
+        lp[r] = std::log(std::max(std::max(1.0 / v.size(), static_cast<double>(r) / v.size()), 1e-300));
+    }
+  }
+
+  size_t Tables::mzRank(size_t ki, double sse) const
+  {
+    const auto& v = mz_null_[ki];
+    const MzIndex& ix = mz_index_[ki];
+    // edge[b] <= sse < edge[b + 1]: samples before start[b] are below sse,
+    // samples from start[b + 1] on are above it, so std::upper_bound over the
+    // bucket alone gives its position in the whole table.
+    if (!(sse >= ix.edge[0])) return 0;   // below the smallest sample
+    const size_t B = ix.edge.size() - 1;
+    const double f = (sse - ix.lo) * ix.inv_w;
+    size_t b = f < static_cast<double>(B) ? static_cast<size_t>(f) : B - 1;
+    while (b > 0 && sse < ix.edge[b]) --b;
+    while (sse >= ix.edge[b + 1]) ++b;
+    return static_cast<size_t>(std::upper_bound(v.begin() + ix.start[b], v.begin() + ix.start[b + 1], sse) - v.begin());
+  }
+
+  double Tables::mzFidelityLogP(int tag_peaks, double sse) const
+  {
+    const int k = std::min(std::max(tag_peaks, k_min_), k_max_);
+    if (!std::isfinite(sse)) return std::log(std::max(1.0, 1e-300));
+    return mz_logp_[static_cast<size_t>(k - k_min_)][mzRank(static_cast<size_t>(k - k_min_), sse)];
   }
 
   double Tables::intensityP(int tag_peaks, int npeaks, int ranksum) const
@@ -333,7 +386,7 @@ namespace FASTag
     if (!std::isfinite(sse)) return 1.0;   // a non-finite SSE is not evidence
     // upper_bound, not lower_bound: the claim is P(SSE <= observed), and
     // lower_bound counts only the samples strictly below it.
-    const size_t r = static_cast<size_t>(std::upper_bound(v.begin(), v.end(), sse) - v.begin());
+    const size_t r = mzRank(static_cast<size_t>(k - k_min_), sse);
     return std::max(1.0 / v.size(), static_cast<double>(r) / v.size());
   }
 
@@ -768,6 +821,7 @@ namespace FASTag
     struct PathTerms
     {
       double p_intensity = 1, p_complement = 1;
+      double log_intensity = 0, log_complement = 0;   ///< safeLog() of the two
       bool   use_compl = false;
       std::vector<double> int_fit;   ///< per edge, peaks[i] -> peaks[i + 1]
       double low_mz = 0, high_mz = 0;
@@ -834,6 +888,9 @@ namespace FASTag
                                                 static_cast<unsigned>(k),
                                                 static_cast<unsigned>(n_compl), midp);
 
+      pt.log_intensity = safeLog(pt.p_intensity);
+      pt.log_complement = safeLog(pt.p_complement);
+
       // Census facts, not serialised: the highest path peak and the summed
       // intensity of the path peaks (ScanRanker's BestTagTIC).
       pt.low_mz = s.spec[peaks.front()].getMZ();
@@ -846,15 +903,16 @@ namespace FASTag
       }
     }
 
-    /// The m/z-fidelity p-value of one reading of a path, with the fitted
-    /// first-peak position (avg) and the summed step m/z (cum) the flanks use.
-    double mzFidelity(const Prepared& s, const Param& p, const Tables& tab,
+    /// The m/z-fidelity statistic of one reading of a path (what
+    /// Tables::mzFidelityP looks up), with the fitted first-peak position (avg)
+    /// and the summed step m/z (cum) the flanks use.
+    double mzStatistic(const Prepared& s, const Param& p, const Tables& tab,
                       const std::vector<uint32_t>& peaks, const std::vector<Step>& path,
                       int charge, double& avg, double& cum)
     {
       const Alphabet& A = tab.alphabet();
       const int k = static_cast<int>(peaks.size());
-      double p_mz = 1;
+      double stat = 0;
       // Back-project every peak onto an estimate of the first peak's position.
       // The spread of those estimates is the m/z-fidelity statistic.
       //
@@ -890,16 +948,15 @@ namespace FASTag
           const double d = (est[static_cast<size_t>(i)] - avg) / (ti > 0 ? ti : 1.0);
           sse += d * d;
         }
-        p_mz = tab.mzFidelityP(k, sse);
+        stat = sse;
       }
       else
       {
         for (double e : est) { const double d = e - avg; sse += d * d; }
         const double tol = tolAt(p, avg);
-        p_mz = tab.mzFidelityP(k, tol > 0 ? sse / (tol * tol) : sse);
+        stat = tol > 0 ? sse / (tol * tol) : sse;
       }
-
-      return p_mz;
+      return stat;
     }
 
     /// The unmultiplied E-value of one reading: scoreSpelling()'s, computed
@@ -908,9 +965,13 @@ namespace FASTag
                           const std::vector<uint32_t>& peaks, const std::vector<Step>& path,
                           int charge, const PathTerms& pt)
     {
+      // fisher() on the same floored logs: those of the path terms are taken
+      // once per path, that of the m/z-fidelity p-value comes from its table.
       double avg = 0, cum = 0;
-      const double p_mz = mzFidelity(s, p, tab, peaks, path, charge, avg, cum);
-      return fisher(pt.p_intensity, p_mz, pt.p_complement, pt.use_compl ? 3 : 2);
+      const double stat = mzStatistic(s, p, tab, peaks, path, charge, avg, cum);
+      const int k = static_cast<int>(peaks.size());
+      return fisherTail(-2.0 * (pt.log_intensity + tab.mzFidelityLogP(k, stat) + (pt.use_compl ? pt.log_complement : 0.0)),
+                        pt.use_compl ? 3 : 2);
     }
 
     /// Score one reading of a path whose peak terms are already in pt.
@@ -924,7 +985,7 @@ namespace FASTag
       t.charge = charge;
 
       double avg = 0, cum = 0;
-      t.p_mzfidelity = mzFidelity(s, p, tab, peaks, path, charge, avg, cum);
+      t.p_mzfidelity = tab.mzFidelityP(k, mzStatistic(s, p, tab, peaks, path, charge, avg, cum));
 
       t.p_intensity = pt.p_intensity;
 
