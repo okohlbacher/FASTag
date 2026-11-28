@@ -26,7 +26,15 @@ export interface HelpPopoverProps {
   /// More flags the control sets (the Instrument sets three), each with its
   /// default.
   flags?: { name: string; deflt: string }[]
+  /// The Help section "More in Help" opens: by default the parameter's entry,
+  /// and for a control that sets several flags (the Instrument) the section
+  /// on that control, INSTRUMENT_HELP.
+  helpTo?: string
 }
+
+/// The Help section on the Instrument presets (content.tsx tags-instrument),
+/// which says what each preset sets.
+export const INSTRUMENT_HELP = 'tags-instrument'
 
 /// The pane a popover must stay inside: the nearest ancestor that scrolls
 /// or clips (the Setup form's pane), else the window.
@@ -45,13 +53,16 @@ function clipBox(el: HTMLElement): { left: number; right: number } {
 /// in the Help entry its "More in Help" opens.
 export const POPOVER_SENTENCES = 3
 
-/// @p t split into sentences. A full stop after a common abbreviation
-/// ("e.g.", "i.e.", "vs.") or inside a number ("0.5") ends none.
+/// @p t split into sentences: at a full stop, question or exclamation mark
+/// (also inside a closing quote or bracket) followed by a space. A full stop
+/// after a common abbreviation ("e.g.", "i.e.", "vs.", "Fig.", "et al.") or
+/// inside a number ("0.5") ends none.
 export function sentences(t: string): string[] {
   const out: string[] = []
-  for (const piece of t.split(/(?<=[.!?])\s+/)) {
+  for (const piece of t.trim().split(/(?<=[.!?]["'”’)\]]?)\s+/)) {
     const prev = out[out.length - 1]
-    if (prev !== undefined && /(?:^|[\s(])(?:e\.g|i\.e|vs|cf|approx|etc)\.$/i.test(prev)) out[out.length - 1] = `${prev} ${piece}`
+    // An abbreviation, or a single capital ("E. coli", "J. Proteome").
+    if (prev !== undefined && (/(?:^|[\s(])(?:e\.g|i\.e|vs|cf|approx|ca|fig|figs|no|al|resp)\.$/i.test(prev) || /(?:^|[\s(])[A-Z]\.$/.test(prev))) out[out.length - 1] = `${prev} ${piece}`
     else out.push(piece)
   }
   return out.filter((x) => x.trim() !== '')
@@ -68,19 +79,25 @@ export function sentences(t: string): string[] {
 /// holds facts the plain text lacks (it is not marked @p covered, PARAM_UI
 /// help.cliCovered, and has words the plain text does not), which the Help
 /// entry's "Command-line description" shows. Text and tip together keep at
-/// most POPOVER_SENTENCES sentences (the tip one of them); @p cut says that
-/// sentences were left out. Pure, for vitest.
+/// most POPOVER_SENTENCES sentences: a tip of one or two sentences is kept
+/// whole (never cut before a qualifier), the text gets what is left (at
+/// least one sentence); a longer tip is left to Help. @p cut says that
+/// sentences were left out. Only text Help also has is cut (@p inHelp: the
+/// popover of a parameter or of the Instrument); a popover with no Help
+/// entry of its own (a product note, the settings that wait on a report)
+/// shows its description whole. Pure, for vitest.
 export function popoverTexts(
   description: string,
   more?: string,
   tip?: string,
-  covered?: boolean
+  covered?: boolean,
+  inHelp = more !== undefined
 ): { text: string; cli?: string; tip?: string; off?: string; cut?: true } {
   let off: string | undefined
   const clean = (t: string | undefined): string | undefined => {
     if (!t) return t
     const kept: string[] = []
-    for (const s of t.split(/(?<=[.!?])\s+/)) {
+    for (const s of sentences(t)) {
       if (/^\S+ is the default\.?$/i.test(s.trim())) continue
       // Clauses of a sentence (";"): the one that names the off value goes.
       const parts = s.replace(/[.!?]$/, '').split(/;\s*/)
@@ -91,7 +108,9 @@ export function popoverTexts(
       })
       if (rest.length === 0) continue
       const joined = rest.join('; ')
-      kept.push(`${joined.charAt(0).toUpperCase()}${joined.slice(1)}${/[.!?]$/.test(s) ? s.slice(-1) : ''}`)
+      // Upper case only where a clause was dropped before this one.
+      const first = rest[0] === parts[0] ? joined : `${joined.charAt(0).toUpperCase()}${joined.slice(1)}`
+      kept.push(`${first}${/[.!?]$/.test(s) ? s.slice(-1) : ''}`)
     }
     const out = kept.join(' ').trim()
     return out === '' ? undefined : out
@@ -103,9 +122,10 @@ export function popoverTexts(
   // and still says what the CLI line does.
   const cli = m && d && !covered && !saysNothingNew(d, `${more ?? ''} ${tip ?? ''}`) ? d : undefined
   const tipS = t ? sentences(t) : []
-  const tipKept = tipS.slice(0, 1)
-  const textS = sentences(m ?? d)
-  const textKept = textS.slice(0, Math.max(1, POPOVER_SENTENCES - tipKept.length))
+  const tipKept = !inHelp || tipS.length <= POPOVER_SENTENCES - 1 ? tipS : []
+  // An empty plain text is none: the CLI description stands in.
+  const textS = sentences(m || d)
+  const textKept = inHelp ? textS.slice(0, Math.max(1, POPOVER_SENTENCES - tipKept.length)) : textS
   const cut = textKept.length < textS.length || tipKept.length < tipS.length
   return {
     text: textKept.join(' '),
@@ -124,7 +144,7 @@ function saysNothingNew(cli: string, plain: string): boolean {
   return words(cli).every((w) => (w.length < 4 && !/\d/.test(w)) || have.has(w))
 }
 
-export default function HelpPopover({ name, label, description, deflt, more, tip, covered, flags }: HelpPopoverProps): JSX.Element {
+export default function HelpPopover({ name, label, description, deflt, more, tip, covered, flags, helpTo }: HelpPopoverProps): JSX.Element {
   const [open, setOpen] = useState(false)
   const id = useId()
   const box = useRef<HTMLSpanElement>(null)
@@ -141,7 +161,7 @@ export default function HelpPopover({ name, label, description, deflt, more, tip
     const w = pop.current.getBoundingClientRect().width
     setAlign(at.left + w > pane.right - 8 && at.right - w >= pane.left ? 'right' : 'left')
   }, [open])
-  const shown = popoverTexts(description, more, tip, covered)
+  const shown = popoverTexts(description, more, tip, covered, more !== undefined || flags !== undefined || helpTo !== undefined)
   // A click outside, or Escape, closes it; Escape gives focus back.
   useEffect(() => {
     if (!open) return
@@ -188,6 +208,7 @@ export default function HelpPopover({ name, label, description, deflt, more, tip
               CLI takes (-max_evalue, never --max_evalue). */}
           {flags ? (
             <span className="help-pop-facts">
+              <span>Command line:</span>
               {flags.map((f) => (
                 <span key={f.name}>
                   <code className="flag">-{f.name}</code> default <strong>{f.deflt}</strong>
@@ -209,7 +230,7 @@ export default function HelpPopover({ name, label, description, deflt, more, tip
               </span>
             </span>
           )}
-          <HelpLink to={`param-${name}`}>More in Help</HelpLink>
+          <HelpLink to={helpTo ?? (flags ? INSTRUMENT_HELP : `param-${name}`)}>More in Help</HelpLink>
         </span>
       )}
     </span>

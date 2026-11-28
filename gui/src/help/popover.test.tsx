@@ -2,7 +2,8 @@
 // leaves the rest to Help.
 import { fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
-import HelpPopover, { POPOVER_SENTENCES, popoverTexts, sentences } from './HelpPopover'
+import HelpPopover, { INSTRUMENT_HELP, POPOVER_SENTENCES, popoverTexts, sentences } from './HelpPopover'
+import { GLOSSARY, PAGES } from './content'
 import ParamField from '../ParamField'
 import { PARAMS, PARAM_BY_NAME, uiOf } from '../paramLayout'
 
@@ -43,5 +44,41 @@ describe('help pop-ups say one thing once (M11)', () => {
     expect(pop.querySelector('.help-pop-text')!.textContent).toBe('One. Two. Three.')
     expect(pop.textContent).not.toContain('A preset sets')
     expect(pop.querySelector('[data-help="param-fragment_tolerance"]')!.textContent).toBe('More in Help')
+  })
+
+  // Review round 1 (codex, kimi, vibe).
+  it('splits after a closing quote, and not after Fig., E. or a single capital', () => {
+    expect(sentences('"One." "Two." "Three." "Four."')).toHaveLength(4)
+    expect(sentences('He said “Done.” Next. Then.')).toEqual(['He said “Done.”', 'Next.', 'Then.'])
+    expect(sentences('See Fig. 2. Next. Done.')).toEqual(['See Fig. 2.', 'Next.', 'Done.'])
+    expect(sentences('Shipped for yeast, E. coli and human. Done.')).toEqual(['Shipped for yeast, E. coli and human.', 'Done.'])
+  })
+
+  it('keeps the case after an abbreviation, and a two-sentence tip whole', () => {
+    expect(popoverTexts('d', 'First e.g. set 20 ppm. Done.').text).toBe('First e.g. set 20 ppm. Done.')
+    const t = popoverTexts('d', 'One. Two. Three.', 'Do this. Only if it is valid.')
+    expect(t.tip).toBe('Do this. Only if it is valid.')
+    expect(t.text).toBe('One.')
+    expect(t.cut).toBe(true)
+  })
+
+  it('an empty plain text falls back to the description', () => {
+    expect(popoverTexts('Fallback description.', '').text).toBe('Fallback description.')
+  })
+
+  it('a pop-up without a Help entry of its own (a product note) shows its text whole', () => {
+    const note = 'One. Two. Three. Four. Five.'
+    expect(popoverTexts(note).text).toBe(note)
+    render(<HelpPopover name="alkylation_out" label="Alkylation report" description={note} deflt="not written" />)
+    expect(open('Alkylation report').querySelector('.help-pop-text')!.textContent).toBe(note)
+  })
+
+  it('the Instrument pop-up says "Command line" and opens the Help section on the presets', () => {
+    render(<HelpPopover name="fragment_tolerance" label="Instrument" description="d" deflt="" more="m" flags={[{ name: 'fragment_tolerance', deflt: '20' }]} />)
+    const pop = open('Instrument')
+    expect(pop.querySelector('.help-pop-facts')!.textContent).toMatch(/^Command line:/)
+    expect(pop.querySelector('[data-help]')!.getAttribute('data-help')).toBe(INSTRUMENT_HELP)
+    const ids = new Set([...PAGES.flatMap((p) => p.sections.map((x) => x.id)), ...GLOSSARY.map((g) => g.id)])
+    expect(ids.has(INSTRUMENT_HELP)).toBe(true)
   })
 })
