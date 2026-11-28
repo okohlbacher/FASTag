@@ -4,7 +4,10 @@
 // `section key value n description`; the reports differ only in their sections.
 // Everything here is pure so it can be tested without the bridge.
 
-export type ReportKind = 'digest' | 'label' | 'massgap' | 'alkylation'
+// B-1: alkylationTags, the database-free -alkylation_tags_out (read as an
+// alkylation report whose call is the tag call); chargeCheck, the
+// per-spectrum -check_header_out table (its verdicts counted as rows).
+export type ReportKind = 'digest' | 'label' | 'massgap' | 'alkylation' | 'alkylationTags' | 'chargeCheck'
 
 export interface ReportRow {
   section: string
@@ -48,8 +51,36 @@ export function parseRows(text: string): ReportRow[] {
   })
 }
 
+/// The columns of the precursor charge check (-check_header_out) a file
+/// must have to be read as one.
+export const CHARGE_CHECK_COLUMNS = ['native_id', 'header_charge', 'call_charge', 'verdict'] as const
+
+/// A precursor charge check (-check_header_out, one row per MS2 spectrum)
+/// as a Report: its verdicts and the charge sources counted, section
+/// `verdict` and `call_src` (key: the value, value: the count, n: the rows).
+/// null when @p text is not one.
+export function chargeCheckReport(text: string, path: string): Report | null {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '' && !l.startsWith('#'))
+  const head = (lines[0] ?? '').split('\t').map((h) => h.trim())
+  if (!CHARGE_CHECK_COLUMNS.every((c) => head.includes(c))) return null
+  const body = lines.slice(1).map((l) => l.split('\t'))
+  const counts = (col: string): ReportRow[] => {
+    const j = head.indexOf(col)
+    if (j < 0) return []
+    const m = new Map<string, number>()
+    for (const r of body) {
+      const v = (r[j] ?? '').trim() || '-'
+      m.set(v, (m.get(v) ?? 0) + 1)
+    }
+    return [...m].map(([key, n]) => ({ section: col, key, value: String(n), n: body.length, description: `${n} of ${body.length} spectra: ${col.replace(/_/g, ' ')} ${key}.` }))
+  }
+  return { kind: 'chargeCheck', path, rows: [{ section: 'count', key: 'spectra', value: String(body.length), n: null, description: `${body.length} MS2 spectra checked.` }, ...counts('verdict'), ...counts('call_src')], warnings: [] }
+}
+
 /// Parse one report. Throws with a readable message when the file is not one.
 export function parseReport(text: string, path: string): Report {
+  const charge = chargeCheckReport(text, path)
+  if (charge) return charge
   const rows = parseRows(text)
   const seen = new Set<string>()
   const repeated = new Set<string>()
@@ -66,10 +97,19 @@ export function parseReport(text: string, path: string): Report {
   // tested first: they never collide with the others' names, and a mass-gap
   // report is recognised by its `cys` section.
   if (sections.has('alkylation_call')) kind = 'alkylation'
-  else if (['call', 'pos', 'residue', 'model', 'nocall'].some((x) => sections.has(x))) kind = 'digest'
+  else if (sections.has('alkylation_tags_call')) {
+    // The tag call alone: read as an alkylation report's call from the tags
+    // (source tags, its format the alkt_run one), so one reader serves both.
+    kind = 'alkylationTags'
+    const has = (sec: string, key: string): boolean => rows.some((r) => r.section === sec && r.key === key)
+    for (const r of rows.filter((x) => x.section === 'alkylation_tags_call')) rows.push({ ...r, section: 'alkylation_call' })
+    if (!has('alkylation_call', 'source')) rows.push({ section: 'alkylation_call', key: 'source', value: 'tags', n: null, description: 'The call is that of the tags (no database).' })
+    const fmtRow = rows.find((r) => r.section === 'alkt_run' && r.key === 'format')
+    if (fmtRow && !has('alk_run', 'format')) rows.push({ ...fmtRow, section: 'alk_run' })
+  } else if (['call', 'pos', 'residue', 'model', 'nocall'].some((x) => sections.has(x))) kind = 'digest'
   else if (sections.has('nlabel') || sections.has('heavy')) kind = 'label'
   else if (sections.has('hist') || sections.has('peak') || sections.has('cys')) kind = 'massgap'
-  else throw new Error('not a digest, label, mass-gap or alkylation report: none of their sections is present')
+  else throw new Error('not a digest, label, mass-gap, alkylation or precursor charge report: none of their sections or columns is present')
   return { kind, path, rows, warnings }
 }
 

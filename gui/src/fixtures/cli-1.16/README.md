@@ -20,3 +20,11 @@ C-term|K): the TMT label (+229.16 Da, not given as a fixed modification)
 sits on the peptide N-terminus or the K side chain. The residues column
 holds ties of equal count (229.1620: N-term|A:3, N-term|I:3, N-term|T:3,
 by name), and its counts sum to localized on every row.
+
+ecoli-extra-1.16.5/: the precursor charge check (-check_header_out) and the
+alkylation report from tags (-alkylation_tags_out) of the released FASTag
+1.16.5 CLI (Homebrew, macOS arm64) on the public E. coli example
+(test/fixtures/Ecoli_MS2_small.mzML), recorded by the 1.16.5 UI test
+(lane B, 2026-11-28) with the GUI's argv of Characterize a run plus
+-check_header_out and -alkylation_tags_out. Never hand-edited. The GUI fix
+round F2 (B-1) reads them: Open report… and the Digest tab.

@@ -3,9 +3,10 @@
 // reports of different runs cannot be mistaken for one; an optional line
 // under it says what the report is of (the run, the rank).
 
-import type { JSX, ReactNode } from 'react'
+import { useState, type JSX, type ReactNode } from 'react'
 import { baseName } from '../digestReport'
 import { HelpLink } from '../help/HelpLink'
+import { showInFolderLabel } from './ProductFiles'
 
 export interface ReportHeaderProps {
   title: ReactNode
@@ -20,6 +21,7 @@ export interface ReportHeaderProps {
 }
 
 export default function ReportHeader({ title, id, paths, help, helpButton, sub }: ReportHeaderProps): JSX.Element {
+  const [err, setErr] = useState<string | null>(null)
   return (
     <div className="report-head">
       <div className="card-head">
@@ -27,13 +29,30 @@ export default function ReportHeader({ title, id, paths, help, helpButton, sub }
         {help && <HelpLink to={help.to}>{help.label}</HelpLink>}
         {helpButton}
         <span className="report-files">
+          {/* B m6: each file shows itself in the file manager. */}
           {paths.map((p) => (
-            <code className="src" key={p} title={p}>
-              {baseName(p)}
-            </code>
+            <button
+              type="button"
+              className="src-reveal"
+              key={p}
+              aria-label={`${showInFolderLabel()}: ${baseName(p)}`}
+              onClick={() => {
+                setErr(null)
+                window.fastag.revealOutput(p, false).catch((e: unknown) => setErr(`Cannot show ${baseName(p)}: ${e instanceof Error ? e.message : String(e)}`))
+              }}
+            >
+              <code className="src" title={p}>
+                {baseName(p)}
+              </code>
+            </button>
           ))}
         </span>
       </div>
+      {err && (
+        <p className="warn" role="alert">
+          {err}
+        </p>
+      )}
       {sub && <p className="report-sub">{sub}</p>}
     </div>
   )

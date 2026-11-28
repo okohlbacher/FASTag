@@ -11,13 +11,23 @@
 
 import { useState, type JSX } from 'react'
 import { baseName } from '../digestReport'
-import { revealLabel } from '../app/paths'
+
+/// The file manager's own words (wording rules: "Show in Finder" on macOS,
+/// "Show in Explorer" on Windows, else "Show in folder").
+export function showInFolderLabel(): string {
+  const os = typeof navigator === 'undefined' ? '' : navigator.platform || navigator.userAgent
+  if (/Mac/.test(os)) return 'Show in Finder'
+  if (/Win/.test(os)) return 'Show in Explorer'
+  return 'Show in folder'
+}
 
 export interface ProductFile {
   label: string
   path: string
   /// Why it is a file here, e.g. "idXML, for identification tools; not shown here".
   note?: string
+  /// false: no Open button (a TSV report, which the system may not open).
+  openable?: boolean
 }
 
 export default function ProductFiles({ files, label = 'Files' }: { files: readonly ProductFile[]; label?: string }): JSX.Element | null {
@@ -38,9 +48,9 @@ export default function ProductFiles({ files, label = 'Files' }: { files: readon
               window.fastag.revealOutput(f.path, false).catch(fail('reveal', f.path))
             }}
           >
-            {revealLabel()}: {f.label} ({baseName(f.path)})
+            {showInFolderLabel()}: {f.label} ({baseName(f.path)})
           </button>
-          <button
+          {f.openable !== false && <button
             type="button"
             className="secondary small"
             title={f.path}
@@ -51,7 +61,7 @@ export default function ProductFiles({ files, label = 'Files' }: { files: readon
             }}
           >
             Open with default app
-          </button>
+          </button>}
           {f.note && <span className="muted">{f.note}</span>}
         </div>
       ))}

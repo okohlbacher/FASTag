@@ -29,7 +29,12 @@ export type WorkflowKind = 'qc' | 'shortlist' | 'triage' | 'censusSummary' | 'de
 export function workflowReportsOf(o: ResolvedOutputs): WorkflowReports {
   const files = [
     { label: 'reduced FASTA', path: o.fasta_out },
-    { label: 'engine configuration', path: o.search_config_out }
+    { label: 'engine configuration', path: o.search_config_out },
+    // B-1: the two reports the Digest tab reads besides its own (they are
+    // no workflow's report): listed here so a run's are read, and named
+    // when asked for and not written.
+    { label: EXTRA_REPORT.alkylationTags, path: o.alkylation_tags_out },
+    { label: EXTRA_REPORT.chargeCheck, path: o.check_header_out }
   ].filter((f): f is { label: string; path: string } => !!f.path)
   const w: WorkflowReports = {}
   if (o.qc_out) w.qc = o.qc_out
@@ -42,6 +47,15 @@ export function workflowReportsOf(o: ResolvedOutputs): WorkflowReports {
   if (o.delta_counts_out) w.deltaCounts = o.delta_counts_out
   return w
 }
+
+/// The labels of the reports workflowReportsOf lists among the files for
+/// the Digest tab (B-1), as Setup names them.
+export const EXTRA_REPORT = { alkylationTags: 'alkylation from tags', chargeCheck: 'precursor charge check' } as const
+const EXTRA_LABELS = new Set<string>(Object.values(EXTRA_REPORT))
+
+/// The files of @p w the Digest tab reads (B-1), and the shortlist's own.
+export const digestFiles = (w: WorkflowReports): { label: string; path: string }[] => (w.files ?? []).filter((f) => EXTRA_LABELS.has(f.label))
+export const shortlistFiles = (w: WorkflowReports): { label: string; path: string }[] => (w.files ?? []).filter((f) => !EXTRA_LABELS.has(f.label))
 
 /// The shortlist's reduced FASTA and engine configuration of @p w that
 /// exist (@p exists), and the labels of those that do not: a file the run

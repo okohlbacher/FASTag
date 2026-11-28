@@ -1,7 +1,10 @@
-import { useState, type JSX, type ReactNode } from 'react'
+import { useEffect, useState, type JSX, type ReactNode } from 'react'
+import { loadReports } from './results/reports'
 import SequenceLogo, { LogoLegend } from './SequenceLogo'
 import { HelpButton, HelpLink } from './help/HelpLink'
 import ReportHeader from './results/ReportHeader'
+import ReportTable from './results/ReportTable'
+import ProductFiles from './results/ProductFiles'
 import { alkylationReason, CANDIDATE_HINT, CANDIDATE_NOTE } from './results/overview'
 import { labelCall } from './results/calls'
 import {
@@ -90,11 +93,42 @@ interface Props {
   reports: Report[]
   errors: string[]
   onOpen: () => void
+  /// B-1: the run's other reports this tab reads (alkylation from tags, the
+  /// precursor charge check), by path; read here, beside @p reports.
+  extra?: readonly { label: string; path: string }[]
+  /// Bumped when a run rewrote them: read again.
+  gen?: unknown
+}
+
+/// The reports at @p files, read and parsed (a file that cannot be read is
+/// a message, as loadReports says it).
+function useExtraReports(files: readonly { label: string; path: string }[], gen: unknown): { reports: Report[]; errors: string[] } {
+  const key = files.map((f) => f.path).join('\n')
+  const [state, setState] = useState<{ key: string; gen: unknown; reports: Report[]; errors: string[] }>({ key: '', gen: undefined, reports: [], errors: [] })
+  useEffect(() => {
+    if (!key) return
+    let live = true
+    void loadReports(key.split('\n')).then((r) => live && setState({ key, gen, ...r }))
+    return () => {
+      live = false
+    }
+  }, [key, gen])
+  return state.key === key && key ? state : { reports: [], errors: [] }
 }
 
 /// The report's own sentences: the first few, which carry the call; the rest
 /// stay in All report rows below (each row's description is there too).
 const SAYS_SHOWN = 4
+
+/// M10: a report sentence that counts nothing, in plain words: "A share of
+/// 0 of the filtered tags end in …" reads "None of the filtered tags end in
+/// …", "0 C-terminal tag ends match …" reads "No C-terminal tag ends match …".
+/// Any other sentence is FASTag's as written.
+export function plainSentence(d: string): string {
+  return d
+    .replace(/^A share of 0(?:\.0+)? of the /, 'None of the ')
+    .replace(/^0 (?!(?:of|in|out)\b)([A-Za-z])/, (_, c: string) => `No ${c}`)
+}
 
 function Sentences({ rows }: { rows: ReportRow[] }): JSX.Element | null {
   const seen = new Set<string>()
@@ -106,7 +140,7 @@ function Sentences({ rows }: { rows: ReportRow[] }): JSX.Element | null {
       <span className="card-label">FASTag says</span>
       <ul className="sentences">
         {list.slice(0, SAYS_SHOWN).map((d) => (
-          <li key={d}>{groupDigits(d)}</li>
+          <li key={d}>{groupDigits(plainSentence(d))}</li>
         ))}
       </ul>
       {more > 0 && (
@@ -605,7 +639,7 @@ const PLACEMENT_UNTESTED = 'Not validated on held-out data: a call to check, not
 /// call was made. Format 2 reads the call off the tags (their votes), with a
 /// database also from the placements (source); format 1 from placements on
 /// a shipped proteome or the FASTA given (spectra with one cysteine).
-function Alkylation({ report }: { report: Report }): JSX.Element {
+function Alkylation({ report, title = 'Alkylation' }: { report: Report; title?: string }): JSX.Element {
   const c = alkylationCall(report)
   const db = value(report, 'alk_run', 'database')
   const fromTags = c.source === 'tags' || c.source === 'tags+placement'
@@ -613,7 +647,7 @@ function Alkylation({ report }: { report: Report }): JSX.Element {
   const reagentOf = (r: string | undefined): string | undefined => (r === 'none' ? 'none (not alkylated)' : r)
   return (
     <section className="dg-block card" aria-labelledby="dg-alk">
-      <Heading id="dg-alk" title="Alkylation" report={report} help="digest-gaps" />
+      <Heading id={title === 'Alkylation' ? 'dg-alk' : 'dg-alkt'} title={title} report={report} help="digest-gaps" />
       <dl className="stats">
         <Stat label={c.status === 'call' ? 'Reagent' : 'No call'} big>
           {c.status === 'call'
@@ -652,25 +686,83 @@ function Alkylation({ report }: { report: Report }): JSX.Element {
   )
 }
 
-export default function DigestPanel({ reports, errors, onOpen }: Props): JSX.Element {
+/// The verdicts of the precursor charge check, in words (B-1).
+const VERDICT_WORDS: Record<string, string> = {
+  agree: 'agree with the charge evidence',
+  disagree: 'disagree with the charge evidence',
+  ambiguous: 'two close charges supported, neither the header one',
+  nocall: 'no charge evidence either way'
+}
+
+/// The precursor charge check (-check_header_out): the verdicts counted,
+/// and the table itself, with its export (B-1).
+function ChargeCheck({ report }: { report: Report }): JSX.Element {
+  const total = num(value(report, 'count', 'spectra')) ?? 0
+  const verdicts = section(report, 'verdict')
+  return (
+    <section className="dg-block card" aria-labelledby="dg-charge">
+      <Heading id="dg-charge" title="Precursor charge check" report={report} help="files-outputs" />
+      <p className="hint">
+        Each MS2 spectrum&apos;s precursor charge, as the file states it, against the charge its peaks support (complement
+        pairs, the MS1 isotope spacing). Every spectrum was tagged at the charge the run used; this check only reports.
+        Experimental.
+      </p>
+      <table className="taxa narrow" aria-label="Precursor charge verdicts">
+        <thead>
+          <tr>
+            <th scope="col">Verdict</th>
+            <th scope="col" className="num">Spectra</th>
+            <th scope="col" className="num">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {verdicts.map((v) => (
+            <tr key={v.key}>
+              <td>
+                {v.key} <span className="muted">{VERDICT_WORDS[v.key] ? `(${VERDICT_WORDS[v.key]})` : ''}</span>
+              </td>
+              <td className="num">{fmt(num(v.value))}</td>
+              <td className="num">{total ? pct((num(v.value) ?? 0) / total) : '–'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <details className="raw">
+        <summary>All {fmt(total)} spectra</summary>
+        <ReportTable kind="generic" title="Precursor charge per spectrum" path={report.path} />
+      </details>
+    </section>
+  )
+}
+
+export default function DigestPanel({ reports: listed, errors: listedErrors, onOpen, extra = [], gen }: Props): JSX.Element {
+  const more = useExtraReports(extra.filter((f) => !listed.some((r) => r.path === f.path)), gen)
+  const reports = [...listed, ...more.reports]
+  const errors = [...listedErrors, ...more.errors]
   const by = (k: Report['kind']): Report | undefined => reports.find((r) => r.kind === k)
   const d = by('digest')
   const l = by('label')
   const m = by('massgap')
   const a = by('alkylation')
-  const shown = [d, l, a, m].filter((r): r is Report => !!r)
+  // B-1: the database-free alkylation report, as a section of its own
+  // (the full alkylation report holds the same tag call: then it is a file
+  // to show in the file manager), and the precursor charge check.
+  const at = by('alkylationTags')
+  const ch = by('chargeCheck')
+  const shown = [d, l, a, at, m, ch].filter((r): r is Report => !!r)
+  const onlyCharge = shown.length > 0 && shown.every((r) => r === ch)
   return (
     <div className="digest">
       {/* The tab's title row, as every report tab has (round 4, 19). */}
       {shown.length > 0 && (
-        <ReportHeader title="Digest and labels" paths={shown.map((r) => r.path)} />
+        <ReportHeader title={onlyCharge ? 'Precursor charge check' : 'Digest and labels'} paths={shown.map((r) => r.path)} />
       )}
       {errors.map((e) => (
         <p className="warn" key={e} role="alert">
           {e}
         </p>
       ))}
-      {!d && !l && !m && !a && errors.length === 0 && (
+      {shown.length === 0 && errors.length === 0 && (
         <div className="empty-state">
           <h2>No digest or label report</h2>
           <p>
@@ -688,8 +780,11 @@ export default function DigestPanel({ reports, errors, onOpen }: Props): JSX.Ele
       {d && <Digest report={d} />}
       {l && <Label report={l} />}
       {a && <Alkylation report={a} />}
+      {at && !a && <Alkylation report={at} title="Alkylation from tags" />}
+      {at && a && <ProductFiles files={[{ label: 'Alkylation from tags', path: at.path, note: 'The tag call of the alkylation report above, written on its own.' }]} label="Alkylation from tags" />}
       {m && <MassGap report={m} />}
-      {(d || l || m || a) && (
+      {ch && <ChargeCheck report={ch} />}
+      {shown.length > 0 && (
         <button className="secondary" onClick={onOpen}>
           Open another report…
         </button>
