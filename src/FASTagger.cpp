@@ -1652,22 +1652,28 @@ namespace FASTag
     // be reported (Bound): no completion at all, or none whose best case
     // meets the raw cutoff. Pruned paths would have been dropped by the cut
     // below; the rest are emitted, scored and ordered as before.
+    //
+    // Without a cutoff only dead ends could be skipped, which saves less than
+    // the count costs: then the walk enumerates everything and emit() counts,
+    // as before (unpruned, the count is still taken, to check it).
+    const bool pruning = prune && p.max_evalue > 0;
     static thread_local std::vector<Reach> reach;
     static thread_local Bound bound;
     if (reach.size() < static_cast<size_t>(s.n_frag_charges)) reach.resize(static_cast<size_t>(s.n_frag_charges));
     size_t n_seeds = 0;
-    for (int z = 1; z <= s.n_frag_charges; ++z)
-    {
-      Reach& R = reach[static_cast<size_t>(z) - 1];
-      R.build(s, p, graphs[static_cast<size_t>(z) - 1], z);
-      n_seeds += R.seeds();
-    }
+    if (pruning || !prune)
+      for (int z = 1; z <= s.n_frag_charges; ++z)
+      {
+        Reach& R = reach[static_cast<size_t>(z) - 1];
+        R.build(s, p, graphs[static_cast<size_t>(z) - 1], z);
+        n_seeds += R.seeds();
+      }
 
     for (int z = 1; z <= s.n_frag_charges; ++z)
     {
       const Graph& g = graphs[static_cast<size_t>(z) - 1];
       const Reach& R = reach[static_cast<size_t>(z) - 1];
-      bound.setup(s, p, tables, z, n_seeds, multiplicity);
+      if (pruning) bound.setup(s, p, tables, z, n_seeds, multiplicity);
       const unsigned bit = 1u << (z - 1);
       const auto compl_at = [&](uint32_t v) { return (s.has_compl[v] & bit) ? 1 : 0; };
       static thread_local std::vector<uint32_t> peaks, ext_peaks;
@@ -1683,7 +1689,7 @@ namespace FASTag
         const double mz0 = s.spec[start].getMZ();
         MzSpread m0;
         m0.add(mz0, mzWeight(p, mz0));
-        if (prune && !bound.open(R, p, start, p.tag_length, false, s.rank[start], compl_at(start), m0)) continue;
+        if (pruning && !bound.open(R, p, start, p.tag_length, false, s.rank[start], compl_at(start), m0)) continue;
         dfs_stack.clear();
         peaks.clear(); path.clear();
         int n_res = 0;
@@ -1713,7 +1719,7 @@ namespace FASTag
             // The bound before extension covered every length it can reach;
             // now the extended path's own peaks are known.
             bool keep = true;
-            if (prune && grew > 0 && bound.on)
+            if (pruning && grew > 0 && bound.on)
             {
               int32_t rs = 0, cc = 0;
               for (const uint32_t v : ext_peaks) { rs += s.rank[v]; cc += compl_at(v); }
@@ -1750,12 +1756,12 @@ namespace FASTag
             const int32_t rs = top.rs + s.rank[to], cc = top.cc + compl_at(to);
             const double cum = top.cum + A.res[g.res[e]].mass / z;
             MzSpread m = top.mz;
-            if (prune && bound.on)
+            if (pruning && bound.on)
             {
               const double mz = s.spec[to].getMZ();
               m.add(mz - cum, mzWeight(p, mz));
             }
-            if (prune && !bound.open(R, p, to, p.tag_length - n_res - 1, gap_used, rs, cc, m)) continue;
+            if (pruning && !bound.open(R, p, to, p.tag_length - n_res - 1, gap_used, rs, cc, m)) continue;
             peaks.push_back(to);
             path.push_back(Step{0, g.res[e], false, false});
             ++n_res;
@@ -1772,12 +1778,12 @@ namespace FASTag
             const int32_t rs = top.rs + s.rank[to], cc = top.cc + compl_at(to);
             const double cum = top.cum + A.pairs[g.gpair[e]].mass / z;
             MzSpread m = top.mz;
-            if (prune && bound.on)
+            if (pruning && bound.on)
             {
               const double mz = s.spec[to].getMZ();
               m.restart(mz - cum, mzWeight(p, mz));
             }
-            if (prune && !bound.open(R, p, to, p.tag_length - n_res - 2, true, rs, cc, m)) continue;
+            if (pruning && !bound.open(R, p, to, p.tag_length - n_res - 2, true, rs, cc, m)) continue;
             peaks.push_back(to);
             path.push_back(Step{g.gpair[e], 0, true, false});
             n_res += 2;
@@ -1790,6 +1796,7 @@ namespace FASTag
     // Unpruned, the walk emits exactly the seeds Reach counted.
     if (!prune && n_emitted != n_seeds)
       throw std::logic_error("FASTag: seed count " + std::to_string(n_seeds) + " != " + std::to_string(n_emitted) + " emitted");
+    if (!pruning) n_seeds = n_emitted;
 
     // E-value: the combined p-value times the number of candidates. It would be
     // the expected number of tags this good by chance (by linearity of
