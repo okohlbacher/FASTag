@@ -170,3 +170,11 @@ export const runButton = (): HTMLElement => {
 
 /// The text of the log drawer's log.
 export const logText = (c: HTMLElement): string => c.querySelector('pre.log')?.textContent ?? ''
+
+/// Stop a batch at once from the run pill: its Stop… asks (M12 of the
+/// 1.16.5 UI test), Stop now answers.
+export async function stopBatchNow(): Promise<void> {
+  const pill = screen.getByRole('group', { name: 'Run status' })
+  await click(pill.querySelector<HTMLElement>('button.danger-quiet')!)
+  await click(screen.getByRole('button', { name: 'Stop now' }))
+}

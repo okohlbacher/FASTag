@@ -81,6 +81,12 @@ export interface LastRun {
   earlier?: boolean
   // Its -out as the CLI wrote it (ResolvedOutputs): Reveal and Open folder.
   out?: string
+  // A run of this session that was cancelled (M12 of the 1.16.5 UI test):
+  // how far it had got when Cancel was pressed, and what the backend did
+  // with its files: its own partial outputs removed, the earlier files it
+  // was replacing put back (or kept aside when their path was still taken).
+  // For the Results view's "cancelled" notice.
+  cancel?: { pct: number | null; ms: number; removed: string[]; restored: string[]; kept: string[] }
 }
 
 // Parsed from the CLI's own summary line, so the panel reports what the run
@@ -177,6 +183,11 @@ export interface BatchEnd {
   failed: number
   // The pass was cancelled.
   cancelled: boolean
+  // The pass stopped after a file, as asked (Stop after this file): the
+  // jobs not run stay queued.
+  stopped?: boolean
+  // Jobs of the queue not run yet when the pass ended.
+  left?: number
 }
 
 // The run whose results the tabs show, as the Overview reads it (GUI-DESIGN

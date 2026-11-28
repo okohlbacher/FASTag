@@ -1,0 +1,101 @@
+// Cancel (M12 of the 1.16.5 UI test): a short single run stops at once; one
+// that has gone a minute or more asks first, with how far it got; a batch
+// always asks: Stop after this file (the rest stay queued) or Stop now. Esc
+// and Cmd+. take the same path, and Esc in the question keeps running. The
+// log says which earlier files the backend put back.
+
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installMockBridge } from '../testing/mockBridge'
+import { addBatch, click, key, logText, pickSingle, renderApp, runButton, startBatch } from '../testing/render'
+
+const pill = (): HTMLElement => screen.getByRole('group', { name: 'Run status' })
+const pillStop = (): HTMLElement => pill().querySelector<HTMLElement>('button.danger-quiet')!
+const later = (ms: number): void => vi.setSystemTime(Date.now() + ms)
+
+afterEach(() => {
+  vi.useRealTimers()
+})
+
+describe('Cancel asks first for a long run and for a batch', () => {
+  it('a run under a minute stops at once', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await pickSingle(mock, '/d/a.mzML')
+    await click(runButton())
+    await click(within(pill()).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(mock.cancelCalls).toBe(1)
+  })
+
+  it('a run of a minute or more asks, with its progress; Esc keeps running, Stop now stops it; the log names the earlier file kept', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    const mock = installMockBridge()
+    const c = await renderApp(mock)
+    await pickSingle(mock, '/d/a.mzML')
+    await click(runButton())
+    await act(async () => mock.emitProgress({ done: 50, total: 100 }))
+    later(61_000)
+    await click(within(pill()).getByRole('button', { name: 'Cancel' }))
+    const ask = screen.getByRole('alertdialog', { name: 'Stop a.mzML?' })
+    expect(ask.textContent).toMatch(/It is at 50 % after 1:0\d\./)
+    expect(ask.textContent).toContain('earlier files it was replacing are kept')
+    expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Keep running' }))
+    // Esc is the safe answer.
+    await key({ key: 'Escape' }, ask)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(mock.cancelCalls).toBe(0)
+    // Esc outside the question asks too (one path with the pill).
+    await key({ key: 'Escape' })
+    await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stop now' }))
+    expect(mock.cancelCalls).toBe(1)
+    await act(async () =>
+      mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId, cleanup: { removed: [], renamed: [], failed: [], restored: ['/d/a.tags.tsv'] } })
+    )
+    expect(logText(c)).toContain('Kept the earlier file /d/a.tags.tsv: the run did not replace it')
+  })
+
+  it('a batch: Stop after this file lets it finish and keeps the rest queued; Stop now stops at once', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML', '/d/c.mzML'])
+    await startBatch()
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    expect(pill().textContent).toMatch(/File 1 of 3/)
+    await click(pillStop())
+    const ask = screen.getByRole('alertdialog', { name: 'Stop the batch?' })
+    expect(ask.textContent).toMatch(/a\.mzML \(file 1 of 3\)/)
+    await click(within(ask).getByRole('button', { name: 'Stop after this file' }))
+    expect(mock.cancelCalls).toBe(0)
+    expect(pill().textContent).toContain('stops after this file')
+    // Asked again: the choice can be taken back, or made Stop now.
+    await click(pillStop())
+    expect(screen.getByRole('alertdialog', { name: 'The batch stops after this file' })).toBeDefined()
+    await click(screen.getByRole('button', { name: 'Keep running' }))
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run 2 remaining files' })).toBeDefined())
+    expect(mock.runCalls).toHaveLength(1)
+    expect(mock.cancelCalls).toBe(0)
+    // The next pass: Stop now.
+    await click(screen.getByRole('button', { name: 'Run 2 remaining files' }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(2))
+    await click(pillStop())
+    await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stop now' }))
+    expect(mock.cancelCalls).toBe(1)
+  })
+
+  it('Run the whole batch takes Stop after this file back', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await startBatch()
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    await click(pillStop())
+    await click(screen.getByRole('button', { name: 'Stop after this file' }))
+    await click(pillStop())
+    await click(screen.getByRole('button', { name: 'Run the whole batch' }))
+    expect(pill().textContent).not.toContain('stops after this file')
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(2))
+  })
+})

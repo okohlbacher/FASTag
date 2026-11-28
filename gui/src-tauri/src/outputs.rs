@@ -4,9 +4,14 @@
 // The argv is not changed: the CLI writes its outputs in place, exactly as a
 // cluster user's command line would. A file already at an output path is
 // confirmed before the run (existing, and RunParams.overwrite), never after.
-// When a run does not finish, every file at its output paths is deleted, or
-// renamed to <name>.incomplete if it cannot be deleted, so no truncated file,
-// and no report of an earlier run, is later read as this run's result.
+// A confirmed earlier file is not overwritten while the run goes: it is set
+// aside as <name>.previous (set_aside) and goes only once the run has ended
+// with exit 0 and written its own file there (settle). When a run does not
+// finish (cancelled, failed), every file at its output paths, which can then
+// only be the run's own, is deleted, or renamed to <name>.incomplete if it
+// cannot be deleted, so no truncated file is later read as this run's
+// result; then each earlier file is put back where it was (1.16.5 UI test
+// M12: a cancel never costs the result of an earlier run).
 
 use std::path::{Path, PathBuf};
 
@@ -227,13 +232,92 @@ pub struct Cleanup {
     pub renamed: Vec<String>,
     /// Neither deleted nor renamed: still at its path, possibly truncated.
     pub failed: Vec<String>,
+    /// Earlier files the run was to overwrite, put back at their paths.
+    /// Absent from the wire and the record when there are none (as before).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub restored: Vec<String>,
+    /// Earlier files that could not be put back (the path still holds a
+    /// partial output the cleanup could not remove): where they are kept.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept: Vec<String>,
 }
 
 // Only the Unix tests use it (cleanup_never_touches_a_device).
 #[cfg(all(test, unix))]
 impl Cleanup {
     pub fn is_empty(&self) -> bool {
-        self.removed.is_empty() && self.renamed.is_empty() && self.failed.is_empty()
+        self.removed.is_empty() && self.renamed.is_empty() && self.failed.is_empty() && self.restored.is_empty() && self.kept.is_empty()
+    }
+}
+
+/// The suffix of an earlier file set aside while a run goes.
+pub const PREVIOUS: &str = ".previous";
+
+/// <path>.previous, or the first of <path>.previous-2, -3, ... that is free:
+/// a file kept from an earlier interrupted run is never overwritten.
+pub fn previous_name(p: &Path) -> PathBuf {
+    let with = |suffix: String| {
+        let mut s = p.as_os_str().to_owned();
+        s.push(suffix);
+        PathBuf::from(s)
+    };
+    let first = with(PREVIOUS.to_string());
+    if std::fs::symlink_metadata(&first).is_err() {
+        return first;
+    }
+    (2..).map(|n| with(format!("{PREVIOUS}-{n}"))).find(|c| std::fs::symlink_metadata(c).is_err()).expect("a free name")
+}
+
+/// An earlier file a run was confirmed to overwrite, set aside at @p kept
+/// while the run goes.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetAside {
+    pub orig: PathBuf,
+    pub kept: PathBuf,
+}
+
+/// Set @p existing (the confirmed earlier files at the run's output paths)
+/// aside, each renamed to its previous_name in its own folder (one volume,
+/// so a rename, never a copy). A rename that fails puts back those already
+/// moved and refuses the run: it would otherwise overwrite the file in place.
+pub fn set_aside(existing: &[PathBuf]) -> Result<Vec<SetAside>, String> {
+    set_aside_with(existing, |a, b| std::fs::rename(a, b))
+}
+
+pub fn set_aside_with(existing: &[PathBuf], rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Result<Vec<SetAside>, String> {
+    let mut done: Vec<SetAside> = Vec::new();
+    for orig in existing {
+        let kept = previous_name(orig);
+        if let Err(e) = rename(orig, &kept) {
+            for a in done.iter().rev() {
+                let _ = rename(&a.kept, &a.orig);
+            }
+            return Err(format!("{} could not be set aside before it is replaced ({e}); nothing was run", orig.display()));
+        }
+        done.push(SetAside { orig: orig.clone(), kept });
+    }
+    Ok(done)
+}
+
+/// The end of the earlier files @p aside of a run that ended (@p ok: exit
+/// 0). A finished run that wrote a file at the path replaces the earlier
+/// one, which goes; one that wrote none there leaves the earlier file where
+/// it was, as overwriting in place did. A run that did not finish puts every
+/// earlier file back once its own partial output is gone (cleanup first),
+/// said in @p c (restored), or keeps it set aside (kept) when the path is
+/// still taken.
+pub fn settle(aside: &[SetAside], ok: bool, c: &mut Cleanup) {
+    for a in aside {
+        let taken = std::fs::symlink_metadata(&a.orig).is_ok();
+        if ok && taken {
+            let _ = std::fs::remove_file(&a.kept);
+        } else if !taken && std::fs::rename(&a.kept, &a.orig).is_ok() {
+            if !ok {
+                c.restored.push(a.orig.display().to_string());
+            }
+        } else if !ok {
+            c.kept.push(a.kept.display().to_string());
+        }
     }
 }
 
@@ -246,10 +330,9 @@ pub fn incomplete_name(p: &Path) -> PathBuf {
 
 /// Remove what a run that did not finish leaves at its output paths: every
 /// regular file at one of @p paths. A file that was there before the run was
-/// confirmed for overwriting before it started (start_run refuses otherwise),
-/// so it is this run's output too: after a cancel or failure no file, of this
-/// run or an earlier one, is left at a resolved output path, and no report of
-/// an earlier run sits next to this run's missing table. Every file of
+/// confirmed for overwriting before it started (start_run refuses otherwise)
+/// and set aside (set_aside), so what is there now is this run's own; settle
+/// then puts the earlier files back. Every file of
 /// @p inputs (the spectra, the databases, the identification file, ...) and
 /// anything that is not a regular file (/dev/null, a folder) are never
 /// touched.
@@ -526,6 +609,88 @@ mod tests {
         std::fs::write(&out, "partial").unwrap();
         let c = cleanup_with(&paths, &[PathBuf::from("/x")], denied, |_, _| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)));
         assert_eq!(c.failed, vec![out.display().to_string()]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // M12 of the 1.16.5 UI test: a cancelled or failed run removes only its
+    // own partial output and puts each earlier file back; a finished one
+    // replaces an earlier file it rewrote and keeps one it did not write.
+    #[test]
+    fn an_earlier_file_is_set_aside_and_put_back_after_a_cancel() {
+        let d = tmp("aside-cancel");
+        let input = d.join("a.mzML");
+        let tags = d.join("a.tags.tsv");
+        let qc = d.join("a.qc.tsv");
+        std::fs::write(&input, "spectra").unwrap();
+        std::fs::write(&tags, "earlier tags\n").unwrap();
+        std::fs::write(&qc, "earlier qc\n").unwrap();
+        let paths = vec![tags.clone(), qc.clone(), d.join("a.digest.tsv")];
+        let existing = existing(&paths, std::slice::from_ref(&input));
+        let aside = set_aside(&existing).unwrap();
+        assert_eq!(aside.iter().map(|a| a.kept.clone()).collect::<Vec<_>>(), vec![d.join("a.tags.tsv.previous"), d.join("a.qc.tsv.previous")]);
+        assert!(!tags.exists() && !qc.exists(), "the paths are free for the run");
+        // The run writes a partial table and a new report, then is cancelled.
+        std::fs::write(&tags, "partial").unwrap();
+        std::fs::write(d.join("a.digest.tsv"), "partial").unwrap();
+        let mut c = cleanup(&paths, std::slice::from_ref(&input));
+        settle(&aside, false, &mut c);
+        assert_eq!(c.removed, vec![tags.display().to_string(), d.join("a.digest.tsv").display().to_string()]);
+        assert_eq!(c.restored, vec![tags.display().to_string(), qc.display().to_string()]);
+        assert!(c.kept.is_empty());
+        assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier tags\n");
+        assert_eq!(std::fs::read_to_string(&qc).unwrap(), "earlier qc\n");
+        assert!(!d.join("a.digest.tsv").exists() && !d.join("a.tags.tsv.previous").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_finished_run_replaces_what_it_rewrote_and_keeps_what_it_did_not_write() {
+        let d = tmp("aside-ok");
+        let tags = d.join("a.tags.tsv");
+        let qc = d.join("a.qc.tsv");
+        std::fs::write(&tags, "earlier tags").unwrap();
+        std::fs::write(&qc, "earlier qc").unwrap();
+        let aside = set_aside(&[tags.clone(), qc.clone()]).unwrap();
+        std::fs::write(&tags, "new tags").unwrap();
+        let mut c = Cleanup::default();
+        settle(&aside, true, &mut c);
+        assert!(c.is_empty());
+        assert_eq!(std::fs::read_to_string(&tags).unwrap(), "new tags");
+        assert_eq!(std::fs::read_to_string(&qc).unwrap(), "earlier qc", "not written by the run: as before");
+        assert!(!d.join("a.tags.tsv.previous").exists() && !d.join("a.qc.tsv.previous").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_kept_previous_file_is_never_overwritten_and_a_failed_set_aside_puts_back() {
+        let d = tmp("aside-names");
+        let tags = d.join("a.tags.tsv");
+        std::fs::write(&tags, "earlier").unwrap();
+        std::fs::write(d.join("a.tags.tsv.previous"), "kept from a crash").unwrap();
+        assert_eq!(previous_name(&tags), d.join("a.tags.tsv.previous-2"));
+        let qc = d.join("a.qc.tsv");
+        std::fs::write(&qc, "qc").unwrap();
+        // The second rename fails: the first is put back and the run refused.
+        let n = std::cell::Cell::new(0);
+        let r = set_aside_with(&[tags.clone(), qc.clone()], |a, b| {
+            n.set(n.get() + 1);
+            if n.get() == 2 {
+                Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied))
+            } else {
+                std::fs::rename(a, b)
+            }
+        });
+        assert!(r.unwrap_err().contains("could not be set aside"));
+        assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier");
+        assert_eq!(std::fs::read_to_string(d.join("a.tags.tsv.previous")).unwrap(), "kept from a crash");
+        assert!(qc.exists());
+        // A path the cleanup could not free keeps the earlier file aside, said so.
+        let aside = set_aside(std::slice::from_ref(&tags)).unwrap();
+        std::fs::write(&tags, "partial the cleanup failed on").unwrap();
+        let mut c = Cleanup::default();
+        settle(&aside, false, &mut c);
+        assert_eq!(c.kept, vec![d.join("a.tags.tsv.previous-2").display().to_string()]);
+        assert!(c.restored.is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -9,7 +9,7 @@ import App from '../App'
 import { appendLog } from '../run/useRun'
 import { LOG_WINDOW } from '../run/LogDrawer'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton } from '../testing/render'
+import { addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, stopBatchNow } from '../testing/render'
 import { applyAndCheck } from '../testing/lastUsed'
 import type { SpeciesReport } from '../types'
 
@@ -78,9 +78,10 @@ describe('lifecycle: failure banner', () => {
     const c = await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
     await click(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ }))
-    await click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', true)
-    await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
+    expect(screen.getByRole('button', { name: 'Stop…' })).toHaveProperty('disabled', true)
+    await click(screen.getByRole('button', { name: 'Stop…' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(mock.cancelCalls).toBe(1)
     await done(mock, 1, false, null)
     await waitFor(() => expect(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ })).toBeDefined())
@@ -266,7 +267,7 @@ describe('lifecycle: stale state across runs', () => {
     expect(document.querySelector('.tabpanel')?.textContent).not.toContain('did not finish')
     await done(mock, 3, false, 6) // b.mzML failed
     await waitFor(() => expect(mock.runCalls).toHaveLength(4))
-    await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
     await done(mock, 4, false, null) // c.mzML cancelled
     const pane = (): string => document.querySelector('.tabpanel')?.textContent ?? ''
     await waitFor(() => expect(pane()).toContain('No tags for b.mzML'))

@@ -837,12 +837,22 @@ pub fn start_run(
     if !files.overwrite && !existing.is_empty() {
         return Err(exists_reason(&existing));
     }
+    // The confirmed earlier files are set aside, not overwritten in place,
+    // until the run has finished (outputs::settle): a cancel or a failure
+    // puts them back (1.16.5 UI test M12).
+    let aside = outputs::set_aside(&existing)?;
     // Every CLI child is started by the one long-lived spawner thread and
     // ends with the GUI: PDEATHSIG on Linux, the watchdog on every Unix, a
     // kill-on-close job of the run's own on Windows (lifetime.rs,
     // GUI-DESIGN 6.6).
     lifetime::die_with_parent(&mut cmd);
-    let (mut child, job) = lifetime::spawn_cli(cmd).map_err(|e| e.to_string())?;
+    let (mut child, job) = match lifetime::spawn_cli(cmd) {
+        Ok(x) => x,
+        Err(e) => {
+            outputs::settle(&aside, false, &mut outputs::Cleanup::default());
+            return Err(e.to_string());
+        }
+    };
     // Held by the slot (kill_run) and the coordinator until the run ends.
     let job = Arc::new(job);
     #[cfg(unix)]
@@ -978,7 +988,8 @@ pub fn start_run(
         // A cancel that lost the race to a clean exit is not a cancellation.
         let was_cancelled = !ok && cancelled.load(Ordering::SeqCst);
         let message = if was_cancelled { Some("cancelled".to_string()) } else { message };
-        let cleanup = if ok { outputs::Cleanup::default() } else { outputs::cleanup(&paths, &inputs) };
+        let mut cleanup = if ok { outputs::Cleanup::default() } else { outputs::cleanup(&paths, &inputs) };
+        outputs::settle(&aside, ok, &mut cleanup);
         let log: Vec<String> = tail.lock().map(|t| t.iter().cloned().collect()).unwrap_or_default();
         let end = RunEnd { pid, ok, code, message, cancelled: was_cancelled, cleanup, log };
         finish(&end);
@@ -1995,8 +2006,10 @@ mod tests {
             let _ = std::fs::remove_dir_all(&d);
         }
 
+        // M12 of the 1.16.5 UI test: the run's own partial outputs go, the
+        // earlier files it was confirmed to overwrite come back.
         #[test]
-        fn a_failed_confirmed_rerun_leaves_no_file_at_any_resolved_path() {
+        fn a_failed_confirmed_rerun_removes_its_own_outputs_and_puts_the_earlier_files_back() {
             let d = dir("fail");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
@@ -2014,21 +2027,30 @@ mod tests {
             assert_eq!(done["cancelled"], false);
             assert_eq!(done["code"], 3);
             let removed: Vec<String> = serde_json::from_value(done["cleanup"]["removed"].clone()).unwrap();
-            assert_eq!(removed.len(), 4, "{removed:?}");
+            assert!(!removed.is_empty(), "the stub's partial outputs were not removed");
             assert_eq!(r.outputs.len(), 4);
+            assert_eq!(done["cleanup"]["restored"], serde_json::json!([out.display().to_string(), digest.display().to_string()]));
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier table\n");
+            assert_eq!(std::fs::read_to_string(&digest).unwrap(), "earlier digest\n");
             for p in &r.outputs {
-                assert!(!Path::new(p).exists(), "{p} survived the failure");
+                if Path::new(p) != out && Path::new(p) != digest {
+                    assert!(!Path::new(p).exists(), "{p} survived the failure");
+                }
             }
+            assert!(!d.join("a.tags.tsv.previous").exists() && !d.join("a.digest.tsv.previous").exists());
             assert!(input.exists());
             let (rec, faillog) = recorded(&r);
             assert_eq!(rec.status, history::Status::Failed);
+            assert_eq!(rec.cleanup.restored.len(), 2);
             assert_eq!(rec.exit_code, Some(3));
             assert!(faillog.expect("no last-failure.log").contains("Error: stub told to fail"));
             let _ = std::fs::remove_dir_all(&d);
         }
 
+        // Was a_cancel_before_the_cli_writes_removes_the_confirmed_earlier_outputs:
+        // since the 1.16.5 UI test (M12) a cancel keeps the earlier files.
         #[test]
-        fn a_cancel_before_the_cli_writes_removes_the_confirmed_earlier_outputs() {
+        fn a_cancel_before_the_cli_writes_keeps_the_confirmed_earlier_outputs() {
             let d = dir("early");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
@@ -2043,17 +2065,20 @@ mod tests {
             // Cancelled while loading: the CLI has opened no output yet.
             let r = start(&params, &[("STUB_SLEEP_BEFORE", "30")]).unwrap();
             wait_for_line(&r, "Reading spectra (stub)");
-            assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier table\n");
+            // Set aside while the run goes, not overwritten.
+            assert!(!out.exists());
+            assert_eq!(std::fs::read_to_string(d.join("a.tags.tsv.previous")).unwrap(), "earlier table\n");
             cancel_of(&r.mgr);
             let done = r.done.recv_timeout(Duration::from_secs(10)).expect("no done event");
             assert_eq!(done["cancelled"], true);
+            assert_eq!(done["cleanup"]["removed"], serde_json::json!([]));
             assert_eq!(
-                done["cleanup"]["removed"],
+                done["cleanup"]["restored"],
                 serde_json::json!([out.display().to_string(), digest.display().to_string()])
             );
-            for p in &r.outputs {
-                assert!(!Path::new(p).exists(), "{p} survived the cancel");
-            }
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier table\n");
+            assert_eq!(std::fs::read_to_string(&digest).unwrap(), "earlier digest\n");
+            assert!(!d.join("a.tags.tsv.previous").exists());
             assert!(input.exists());
             assert_eq!(recorded(&r).0.status, history::Status::Cancelled);
             let _ = std::fs::remove_dir_all(&d);
@@ -2136,6 +2161,23 @@ mod tests {
             assert_eq!(done["ok"], true);
             let lines: Vec<String> = r.events.try_iter().filter(|l| l.starts_with("Warning: spectrum ")).collect();
             assert_eq!(lines.len(), 5000, "{:?}", lines.last());
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
+        fn a_finished_confirmed_rerun_replaces_the_earlier_files_and_leaves_nothing_aside() {
+            let d = dir("ok-over");
+            let input = d.join("a.mzML");
+            std::fs::write(&input, "spectra").unwrap();
+            let out = d.join("a.tags.tsv");
+            std::fs::write(&out, "earlier table\n").unwrap();
+            let params = format!(r#"{{"in":"{}","out":"a.tags.tsv","overwrite":true}}"#, input.display());
+            let r = start(&params, &[]).unwrap();
+            let done = r.done.recv_timeout(Duration::from_secs(10)).expect("no done event");
+            assert_eq!(done["ok"], true);
+            assert_eq!(done["cleanup"], serde_json::json!({"removed": [], "renamed": [], "failed": []}));
+            assert_ne!(std::fs::read_to_string(&out).unwrap(), "earlier table\n", "the run's table replaced it");
+            assert!(!d.join("a.tags.tsv.previous").exists());
             let _ = std::fs::remove_dir_all(&d);
         }
 

@@ -40,9 +40,10 @@ export interface PillProps {
   running: boolean
   batchRunning: boolean
   cancelling: boolean
-  // The input of the job in flight, and the queue position in a batch.
+  // The input of the job in flight, and the queue position in a batch with
+  // the time left for the whole queue (seconds; null while unknown).
   input: string | null
-  batch: { at: number; of: number } | null
+  batch: { at: number; of: number; etaSec?: number | null } | null
   phase: string | null
   progress: Progress | null
   // The view shows the run's progress itself (the run bar, or the Results
@@ -50,6 +51,8 @@ export interface PillProps {
   runBarShown: boolean
   onShow(): void
   onCancel(): void
+  /// A batch stops after the file in flight (Stop after this file).
+  stopAfter?: boolean
   /// The busy part went away (the run ended) while focus was in it: the
   /// caller moves focus on, so it does not fall to the page body.
   onFocusLost?(): void
@@ -66,10 +69,21 @@ export function ProgressPill(p: PillProps): JSX.Element {
   )
 }
 
+/// A time left in words, as rough as an estimate is: "under a minute",
+/// "about 12 min", "about 2 h 05 min".
+export function roughly(sec: number): string {
+  const min = Math.round(sec / 60)
+  if (min < 1) return 'under a minute'
+  if (min < 60) return `about ${min} min`
+  return `about ${Math.floor(min / 60)} h ${String(min % 60).padStart(2, '0')} min`
+}
+
 function PillRun(p: PillProps): JSX.Element {
   const pct = p.progress && p.progress.total > 0 ? Math.round((p.progress.done / p.progress.total) * 100) : null
   const eta = p.progress?.etaSec != null ? duration(p.progress.etaSec * 1000) : null
   const what = p.cancelling ? 'Cancelling…' : (p.phase ?? 'Starting FASTag')
+  // The batch: its place, and the time left for the whole queue (m4).
+  const batchLeft = p.batch?.etaSec != null ? roughly(p.batch.etaSec) : null
   // Checked before React removes the busy part (a layout cleanup runs while
   // the nodes are still in the document). Focus inside it counts, and so
   // does focus that left it for nowhere: Cancel turns disabled while
@@ -99,13 +113,15 @@ function PillRun(p: PillProps): JSX.Element {
       <button type="button" className="pill-show" onClick={p.onShow} title="Show the run">
         {p.batch && (
           <span className="pill-batch">
-            {p.batch.at}/{p.batch.of}
+            File {p.batch.at} of {p.batch.of}
+            {batchLeft ? ` · ${batchLeft} left` : ''}
           </span>
         )}
         {p.input && <span className="pill-file">{baseName(p.input)}</span>}
         <span className="pill-what">{what}</span>
-        {pct != null && <span className="pill-pct">{pct}%</span>}
+        {pct != null && <span className="pill-pct">{pct} %</span>}
         {eta && <span className="pill-eta">ETA {eta}</span>}
+        {p.stopAfter && <span className="pill-stop">stops after this file</span>}
       </button>
       {!p.runBarShown && p.running &&
           (pct != null && p.progress ? (
@@ -132,9 +148,9 @@ function PillRun(p: PillProps): JSX.Element {
         onClick={p.onCancel}
         disabled={!p.running || p.cancelling}
         aria-keyshortcuts={isMac() ? 'Meta+Period Escape' : 'Control+Period Escape'}
-        title={`Cancel (${keyText('.')} or Esc)`}
+        title={p.batch ? `Stop the batch: after this file, or now (${keyText('.')} or Esc)` : `Cancel (${keyText('.')} or Esc)`}
       >
-        Cancel
+        {p.batch ? 'Stop…' : 'Cancel'}
       </button>
     </span>
   )
@@ -235,7 +251,7 @@ export default function TopBar(p: TopBarProps): JSX.Element {
         </span>
       )}
       <ProgressPill {...p.pill} />
-      {bin?.ok && (
+      {bin?.ok && !p.pill.running && !p.pill.batchRunning && (
         <span className="ready" title={`${bin.detail} · ${bin.bin}${bin.version ? ` · ${bin.version}` : ''}`}>
           <span className="ready-dot" aria-hidden="true" />
           FASTag ready

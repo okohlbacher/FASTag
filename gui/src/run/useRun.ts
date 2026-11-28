@@ -6,7 +6,7 @@
 // React state, so a Log batch re-renders only the drawer.
 
 import { LAST_WORKFLOW, runValues, taskById } from '../setup/tasks'
-import { useCallback, useEffect, useMemo, useReducer, useRef, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { LogLine, ResolvedOutputs, RunRecord, RunResult, SpeciesReport } from '../types'
 import { recordOutputs } from '../shell/HistoryView'
 import { newJobId, runJob, type Job as RunJob, type JobAction } from '../runJob'
@@ -214,6 +214,13 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   const currentJob = useRef<ReturnType<typeof runJob> | null>(null)
   // Cancel pressed during a batch: stop the QUEUE, not just the current job.
   const batchCancel = useRef(false)
+  // Stop after this file (M12 of the 1.16.5 UI test): the job in flight
+  // finishes, then the pass ends; the jobs not run stay queued. A ref for
+  // the loop, state for the pill and the question.
+  const stopAfter = useRef(false)
+  const [stopAfterShown, setStopAfterShown] = useState(false)
+  // How far the run had got when Cancel was pressed (LastRun.cancel).
+  const cancelAt = useRef<{ pct: number | null; ms: number } | null>(null)
   // Cancel pressed during the current run: its failure is the user's doing.
   const cancelled = useRef(false)
   // The results last asked for (a run, a batch job selected, a file
@@ -716,18 +723,33 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     beforeStart?.()
     view.setLogJob(null)
     hooks.onStart?.()
+    cancelAt.current = null
     const r = await runOne(inFile, outFile, undefined, overwrite, call)
+    const wasCancelled = isCancelled(r)
+    // Set by cancelRun while the run went (TypeScript sees only the reset above).
+    const at = cancelAt.current as { pct: number | null; ms: number } | null
     dispatch({
       type: 'LAST_RUN',
       lastRun: {
         input: inFile,
         ok: r.ok,
-        cancelled: isCancelled(r),
+        cancelled: wasCancelled,
         at: Date.now(),
         ms: r.ms,
         ...(changed ? { changed } : {}),
         cleaned: r.cleanup?.removed.length ?? 0,
-        out: r.outputs?.out ?? undefined
+        out: r.outputs?.out ?? undefined,
+        ...(wasCancelled
+          ? {
+              cancel: {
+                pct: at?.pct ?? null,
+                ms: at?.ms ?? r.ms,
+                removed: r.cleanup?.removed ?? [],
+                restored: r.cleanup?.restored ?? [],
+                kept: r.cleanup?.kept ?? []
+              }
+            }
+          : {})
       }
     })
     if (r.ok) await showResults(inFile, r.outputs ?? noOutputs, r).catch(logResultsError)
@@ -762,6 +784,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // What this pass ran, for the finish notice (useFinish.ts).
     const ended: BatchEnd = { ran: 0, failed: 0, cancelled: false }
     batchCancel.current = false
+    stopAfter.current = false
+    setStopAfterShown(false)
     try {
       // Every input of the queue is protected in every job (fastag.rs
       // RunParams.protect): job 1's output must not be the file job 2 reads
@@ -794,6 +818,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       if (overwrite && !(await askOverwrite(existing))) return
       for (let i = 0; i < queue.length; i++) {
         if (batchCancel.current) break
+        if (stopAfter.current) {
+          ended.stopped = true
+          break
+        }
         const job = queue[i]
         // RUN_START marks the job running and DONE records how it ended
         // (status, reason, time, outputs and its own log) in the queue.
@@ -817,6 +845,13 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
           failedCommand = failedCommand ?? command.current
         }
         if (batchCancel.current) break
+        // Stopped after this file: its results are shown as the last job's.
+        if (stopAfter.current && i < queue.length - 1) {
+          ended.stopped = true
+          ended.left = queue.length - 1 - i
+          if (r.ok) await showResults(job.input, r.outputs ?? noOutputs, r).catch(logResultsError)
+          break
+        }
         if (r.ok && i === queue.length - 1)
           // preview the last
           await showResults(job.input, r.outputs ?? noOutputs, r).catch(logResultsError)
@@ -844,6 +879,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       if (batchCancel.current) ended.cancelled = true
       dispatch({ type: 'BATCH_RUNNING', on: false, ended: ended.ran > 0 ? ended : undefined })
       batchCancel.current = false
+      stopAfter.current = false
+      setStopAfterShown(false)
     }
   }
 
@@ -1125,8 +1162,20 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     if (latest(t)) setTab('digest')
   }
 
+  // Stop the batch after the file in flight (@p on), or take that back.
+  function stopAfterCurrent(on: boolean): void {
+    if (!batchRunning) return
+    stopAfter.current = on
+    setStopAfterShown(on)
+  }
+
   function cancelRun(): void {
     if (!running || cancelling) return
+    const pr = active?.progress
+    cancelAt.current = {
+      pct: pr && pr.done !== null && pr.total ? Math.round((pr.done / pr.total) * 100) : null,
+      ms: active?.startedAt ? Date.now() - active.startedAt : 0
+    }
     cancelled.current = true
     currentJob.current?.dispatch({ type: 'CANCEL_REQUESTED' })
     dispatch({ type: 'CANCEL_REQUESTED' })
@@ -1243,6 +1292,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     runBatch,
     cancelRun,
     cancelForQuit,
+    stopAfterCurrent,
+    // Stop after this file was asked for the batch pass in flight.
+    stopAfter: stopAfterShown,
     showJob,
     showRecord,
     openResults,

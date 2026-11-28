@@ -244,6 +244,12 @@ fn recover_one(dir: &Path, marker: &Path, host: Option<&str>, me: u32, alive: &d
     }
     let _ = std::fs::remove_file(marker);
     let mut rec = m?.rec;
+    // The earlier files the run had set aside (outputs::set_aside) go back
+    // where the run left no file of its own; under a partial output they stay
+    // set aside until that is removed (sweep) or kept.
+    for p in rec.output_paths() {
+        put_back(&p);
+    }
     rec.status = Status::Failed;
     rec.exit_code = None;
     rec.message = Some(INTERRUPTED.to_string());
@@ -338,14 +344,25 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// The earlier file an interrupted run set aside at @p p (<p>.previous) goes
+/// back to @p p when nothing is there. True when it did.
+fn put_back(p: &Path) -> bool {
+    let prev = with_suffix(p, outputs::PREVIOUS);
+    is_regular_file(&prev) && std::fs::symlink_metadata(p).is_err() && std::fs::rename(&prev, p).is_ok()
+}
+
 /// Remove those of @p paths that leftovers() lists; anything else is left
-/// alone and reported as failed.
+/// alone and reported as failed. An earlier file set aside under a removed
+/// partial output goes back to its path (restored).
 pub fn sweep(dir: &Path, paths: &[String]) -> Cleanup {
     let allowed: HashSet<PathBuf> = leftovers(dir).into_iter().collect();
     let mut c = Cleanup::default();
     for p in paths {
         if allowed.contains(Path::new(p)) && std::fs::remove_file(p).is_ok() {
             c.removed.push(p.clone());
+            if put_back(Path::new(p)) {
+                c.restored.push(p.clone());
+            }
         } else {
             c.failed.push(p.clone());
         }
@@ -477,6 +494,36 @@ mod tests {
         let m = mark_running(&app, &r).unwrap();
         clear_running(&m);
         assert!(recover(&app).is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // M12 of the 1.16.5 UI test: the app killed while a run overwrote an
+    // earlier result. The earlier file the run set aside goes back at the
+    // next start where the run left nothing, and once its partial output is
+    // removed where it did.
+    #[test]
+    fn an_interrupted_run_puts_back_the_earlier_files_it_had_set_aside() {
+        let d = tmp("previous");
+        let app = d.join("appdata");
+        let tags = d.join("a.tags.tsv");
+        let digest = d.join("a.digest.tsv");
+        std::fs::write(d.join("a.tags.tsv.previous"), "earlier tags").unwrap();
+        std::fs::write(d.join("a.digest.tsv.previous"), "earlier digest").unwrap();
+        // The run had written its partial table, not yet the digest.
+        let r = interrupted("1-1", &d);
+        let m = mark_running(&app, &r).unwrap();
+        std::fs::write(&tags, "partial").unwrap();
+        set_mtime(&m, r.end);
+        assert_eq!(recover(&app).len(), 1);
+        assert_eq!(std::fs::read_to_string(&digest).unwrap(), "earlier digest");
+        assert_eq!(std::fs::read_to_string(&tags).unwrap(), "partial", "the partial table is the user's to remove");
+        assert!(d.join("a.tags.tsv.previous").exists());
+        assert!(leftovers(&app).contains(&tags));
+        let c = sweep(&app, &[tags.display().to_string()]);
+        assert_eq!(c.removed, vec![tags.display().to_string()]);
+        assert_eq!(c.restored, vec![tags.display().to_string()]);
+        assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier tags");
+        assert!(!d.join("a.tags.tsv.previous").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 

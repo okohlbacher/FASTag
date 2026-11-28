@@ -6,7 +6,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { batchAddButton, addBatch, click, flush, key, pickSingle, renderApp, runButton, startBatch } from '../testing/render'
+import { batchAddButton, addBatch, click, flush, key, pickSingle, renderApp, runButton, startBatch, stopBatchNow } from '../testing/render'
 import { formValue } from '../testing/lastUsed'
 import { closeHelp, resetHelp } from '../help/link'
 
@@ -85,7 +85,7 @@ describe('shell: views', () => {
     const p = pill()
     expect(p.textContent).toMatch(/a\.mzML/)
     expect(p.textContent).toMatch(/Tagging spectra/)
-    expect(p.textContent).toMatch(/25%/)
+    expect(p.textContent).toMatch(/25 %/)
     // One progress element: in Results the running state's.
     expect(screen.getAllByRole('progressbar')).toHaveLength(1)
     const running = screen.getByRole('region', { name: 'Running' })
@@ -136,12 +136,14 @@ describe('shell: views', () => {
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     for (const v of ['Batch', 'Setup', 'Results', 'History']) {
       await click(viewButton(v))
-      const all = screen.getAllByRole('button', { name: 'Cancel' })
+      // In a batch the pill's Cancel is Stop…: after this file, or now (M12).
+      const all = screen.getAllByRole('button', { name: 'Stop…' })
       expect(all).toHaveLength(1)
       expect(pill().contains(all[0])).toBe(true)
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
     }
     await click(viewButton('Batch'))
-    await click(within(pill()).getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
     expect(mock.cancelCalls).toBe(1)
   })
 

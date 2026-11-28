@@ -176,6 +176,12 @@ export interface Cleanup {
   renamed: string[]
   // Neither: still at its path, possibly truncated.
   failed: string[]
+  // Earlier files the run was to overwrite, put back at their paths (the
+  // backend sets them aside while a run goes; absent when none).
+  restored?: string[]
+  // Earlier files that could not be put back (their path still holds a
+  // partial output): where they are kept, <name>.previous.
+  kept?: string[]
 }
 
 // The outputs a run would write (as `run` resolves them) and those that

@@ -32,7 +32,7 @@ import AboutDialog from './shell/AboutDialog'
 import FeedbackDialog from './feedback/FeedbackDialog'
 import { useFeedback } from './feedback/useFeedback'
 import { useDrops } from './shell/useDrops'
-import { CloseQuestion, OverwriteQuestion } from './shell/Questions'
+import { CancelQuestion, CloseQuestion, CONFIRM_CANCEL_AFTER_MS, OverwriteQuestion } from './shell/Questions'
 import Notices, { type Toast } from './shell/Notices'
 import { useFinish } from './shell/useFinish'
 import { LANDING, runValues, taskById, type Origin, type TaskId } from './setup/tasks'
@@ -130,6 +130,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // The backend's close guard asks: the window was closed, or the app asked
   // to quit, while a run or batch is active.
   const [closeAsk, setCloseAsk] = useState<'close' | 'quit' | null>(null)
+  // Cancel asks first for a run that has gone a while, and for a batch
+  // (stop after this file, or now): M12 of the 1.16.5 UI test.
+  const [cancelAsk, setCancelAsk] = useState(false)
   // Parameter search (Cmd+K, "/"): the dialog is open.
   const [searchOpen, setSearchOpen] = useState(false)
   const searchBtnRef = useRef<HTMLButtonElement>(null)
@@ -379,7 +382,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // when no question or dialog is open. The Feedback panel is not modal:
   // Esc inside it is its own (FeedbackDialog), outside it is the app's.
   const escape = (): boolean => {
-    if (closeAsk || run.overwriteAsk || aboutOpen || searchOpen) return false
+    if (closeAsk || cancelAsk || run.overwriteAsk || aboutOpen || searchOpen) return false
     if (dropNote) {
       dismissNote()
       return true
@@ -389,9 +392,20 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       return true
     }
     if (!running || run.cancelling) return false
-    run.cancelRun()
+    requestCancel()
     return true
   }
+  // The pill's Cancel, Esc and Cmd+.: at once for a short single run, else
+  // the question.
+  function requestCancel(): void {
+    if (!running || run.cancelling) return
+    if (batchRunning || Date.now() - run.startedAt >= CONFIRM_CANCEL_AFTER_MS) setCancelAsk(true)
+    else run.cancelRun()
+  }
+  // The run ended while the question was open: nothing left to ask.
+  useEffect(() => {
+    if (!running && cancelAsk) setCancelAsk(false)
+  }, [running, cancelAsk])
   const escRef = useRef(escape)
   escRef.current = escape
 
@@ -636,7 +650,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     // here past its inert background; only a view change goes through (Run
     // would ask the overwrite question again over the pending one). The
     // Feedback panel is not modal: the app behind it keeps its shortcuts.
-    if (!v && (closeAsk || run.overwriteAsk || aboutOpen)) return
+    if (!v && (closeAsk || cancelAsk || run.overwriteAsk || aboutOpen)) return
     // The parameter search closes for any other action.
     if (searchOpen && a !== 'search-params') setSearchOpen(false)
     if (v) {
@@ -669,7 +683,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
         } else if (canRun) void run.run()
         break
       case 'cancel':
-        run.cancelRun()
+        requestCancel()
         break
       case 'export':
         setView('results')
@@ -725,7 +739,19 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // The job in flight's own input (useRun), never the form's: a History
   // Re-run of A while Setup holds B names A.
   const activeInput = run.activeInput ?? (runningJob >= 0 ? jobs[runningJob].input : null)
-  const batchAt = batchRunning && runningJob >= 0 ? { at: runningJob + 1, of: jobs.length } : null
+  // The queue's time left (m4): this file's ETA, and the files after it at
+  // the mean time of the files this queue finished (else at this file's
+  // pace, once its ETA is known).
+  const batchEta = ((): number | null => {
+    if (!batchRunning || runningJob < 0) return null
+    const after = jobs.slice(runningJob + 1).filter((j) => j.status === 'queued' || j.status === 'cancelled').length
+    const done = jobs.filter((j) => j.status === 'done' && j.ms != null)
+    const here = run.progress?.etaSec ?? null
+    const each = done.length ? done.reduce((a, j) => a + (j.ms ?? 0), 0) / done.length / 1000 : here != null ? (Date.now() - run.startedAt) / 1000 + here : null
+    if (each == null || (here == null && !done.length)) return null
+    return (here ?? each) + after * each
+  })()
+  const batchAt = batchRunning && runningJob >= 0 ? { at: runningJob + 1, of: jobs.length, etaSec: batchEta } : null
   const drawer = (
     <LogDrawer
       log={logJobEntry?.log ?? run.log}
@@ -875,6 +901,24 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           }}
         />
       )}
+      {cancelAsk && running && (
+        <CancelQuestion
+          input={activeInput}
+          pct={run.progress && run.progress.total > 0 ? Math.round((run.progress.done / run.progress.total) * 100) : null}
+          ms={Date.now() - run.startedAt}
+          batch={batchAt}
+          stopAfter={run.stopAfter}
+          onStopNow={() => {
+            setCancelAsk(false)
+            run.cancelRun()
+          }}
+          onStopAfter={(on) => {
+            setCancelAsk(false)
+            run.stopAfterCurrent(on)
+          }}
+          onKeep={() => setCancelAsk(false)}
+        />
+      )}
       {overwriteAsk && (
         <OverwriteQuestion
           ask={overwriteAsk}
@@ -925,7 +969,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           // progress; Cancel is the pill's on every view.
           runBarShown: view === runBarView || (view === 'results' && running && jobs.length === 0),
           onShow: () => setView(jobs.length > 0 ? 'batch' : 'results'),
-          onCancel: run.cancelRun,
+          onCancel: requestCancel,
+          stopAfter: run.stopAfter,
           onFocusLost: runStateGone
         }}
         theme={theme}

@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import ResultsTable, { MAX_DOM_ROWS } from './ResultsTable'
 import { installMockBridge, type MockBridge } from './testing/mockBridge'
-import { addBatch, click, goTo, logText, pickSingle, renderApp, runButton, showStep } from './testing/render'
+import { addBatch, click, goTo, logText, pickSingle, renderApp, runButton, showStep, stopBatchNow } from './testing/render'
 import { applyLastUsed, formValue } from './testing/lastUsed'
 import type { ResultsPage, RunRecord } from './types'
 
@@ -178,7 +178,7 @@ describe('P0a: partial outputs after a cancel or failure', () => {
     const c = await renderApp()
     await addBatch(mock, ['/d/a.mzML'])
     await click(screen.getByRole('button', { name: /^Run 1 file$/ }))
-    await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
     await act(async () =>
       mock.emitDone({ ok: false, code: null, cancelled: true, runId: 1, cleanup: { removed: ['/d/a.tags.tsv'], renamed: [], failed: [] } })
     )
@@ -210,7 +210,8 @@ describe('P0a: existing outputs are confirmed before the run, never after', () =
     const ask = screen.getByRole('alertdialog')
     expect(ask.textContent).toContain('An output already exists')
     expect(ask.textContent).toContain('/d/a.tags.tsv')
-    expect(ask.textContent).toContain('If it is cancelled or fails, it is removed, not restored.')
+    // M12 of the 1.16.5 UI test: the earlier file is kept until the run has finished.
+    expect(ask.textContent).toContain('The run replaces this file once it has finished. Until then it is kept; if the run is cancelled or fails, it stays as it was.')
     expect(mock.runCalls).toHaveLength(0)
     await click(within(ask).getByRole('button', { name: "Don't run" }))
     expect(screen.queryByRole('alertdialog')).toBeNull()

@@ -5,7 +5,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { addBatch, click, openGroup, pickSingle, renderApp, runButton, startBatch, showStep } from '../testing/render'
+import { addBatch, click, openGroup, pickSingle, renderApp, runButton, startBatch, showStep, stopBatchNow } from '../testing/render'
 import { applyLastUsed, formValue } from '../testing/lastUsed'
 
 const emitDone = (mock: MockBridge, runId: number | undefined, ok: boolean): Promise<void> =>
@@ -94,7 +94,7 @@ describe('redesign: setup and run bar', () => {
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
     await emitDone(mock, 2, true)
     await waitFor(() => expect(mock.runCalls).toHaveLength(3))
-    await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
     await act(async () => mock.emitDone({ ok: false, code: null, cancelled: true, runId: 3 }))
     expect(container.querySelector('li.job.cancelled')?.textContent).toContain('Cancelled by you')
     expect((await screen.findByRole('alert')).textContent).toMatch(/^1 of 3 batch jobs failed/)
