@@ -692,6 +692,23 @@
       ]
     },
     {
+      "name": "gap_masses_da",
+      "type": "int",
+      "default": "0",
+      "description": "Dev: drop gap edges whose Da window holds more distinct pair masses; 0 = no limit",
+      "required": false,
+      "toppAdvanced": true,
+      "min": 0
+    },
+    {
+      "name": "gap_nearest_da",
+      "type": "bool",
+      "default": "false",
+      "description": "Dev: admit gap compositions nearest-first at a Da tolerance",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
       "name": "gap_penalty",
       "type": "double",
       "default": "100.0",
@@ -699,6 +716,24 @@
       "required": false,
       "toppAdvanced": false,
       "min": 1
+    },
+    {
+      "name": "gap_spellings_da",
+      "type": "int",
+      "default": "8",
+      "description": "Dev: spellings per gap path at a Da tolerance",
+      "required": false,
+      "toppAdvanced": true,
+      "min": 1
+    },
+    {
+      "name": "gap_window_da",
+      "type": "double",
+      "default": "1.0",
+      "description": "Dev: gap window as a factor of a Da tolerance",
+      "required": false,
+      "toppAdvanced": true,
+      "min": 0
     },
     {
       "name": "gaps",
