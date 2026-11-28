@@ -36,7 +36,7 @@ describe('Overview model: key figures', () => {
   it('counts from the CLI summary line and the digest filter, each with its cutoff', () => {
     const o = overviewOf(CLI_CASES.v112)
     expect(tile(o, 'spectra').value).toBe('2,738')
-    expect(tile(o, 'spectra').note).toMatch(/subsampled: 3,251 of 32,513 input spectra/)
+    expect(tile(o, 'spectra').note).toMatch(/a sample of 3,251 of 32,513 input spectra/)
     expect(tile(o, 'tags').value).toBe('128,821')
     expect(tile(o, 'filtered').value).toBe('38,300')
     expect(tile(o, 'filtered').note).toMatch(/E-value ≤ 1/)
@@ -66,19 +66,20 @@ describe('Overview model: calls', () => {
   it('protease from the digest call', () => {
     const o = overviewOf(CLI_CASES.v112)
     expect(tile(o, 'protease')).toMatchObject({ value: 'Trypsin', tone: 'call' })
-    expect(tile(o, 'protease').note).toMatch(/4,257 C-terminal tag ends.*margin 1\.08.*Lys-C/)
+    expect(tile(o, 'protease').note).toMatch(/^Trypsin fits the 4,257 C-terminal tag ends best; Lys-C is next$/)
+    expect(tile(o, 'protease').detail).toMatch(/lead of 1\.08 log-likelihood per tag end over Lys-C/)
   })
 
   it('top genus from the ranking, labelled as a ranking, not a presence call', () => {
     const o = overviewOf(CLI_CASES.v112)
     expect(tile(o, 'genus').value).toBe('Homo')
-    expect(tile(o, 'genus').note).toMatch(/q = <1e-300; ranked first of 50 taxa at genus rank.*not a presence call/)
+    expect(tile(o, 'genus').note).toMatch(/a ranking, not a detection\. First of 50 taxa at genus rank.*q = <1e-300/)
   })
 
   it('top genus from -species_call when present, with the other present genera', () => {
     const o = overviewOf(CLI_CASES.v112Call)
     expect(tile(o, 'genus').value).toBe('Homo')
-    expect(tile(o, 'genus').note).toMatch(/present by the CLI species call.*also present: Macaca, Sus, Equus/)
+    expect(tile(o, 'genus').note).toMatch(/^called present \(tested against decoy tags\).*also present: Macaca, Sus, Equus/)
   })
 
   it.each(['few_spectra', 'low_resolution', 'homology'])('does not turn a %s no-call into biological absence', (reason) => {
@@ -183,17 +184,17 @@ describe('Overview model: calls', () => {
     log: `${c.log}\nCensus: ${read} MS2 spectra read, ${tagged} with a reported tag (0 placed), ${read - tagged} no_tags`
   })
 
-  it('with fewer than 1,000 tagged spectra the CLI calls read "too little evidence", the CLI result in the note', () => {
+  it('with fewer than 1,000 tagged spectra the calls read "too little evidence", FASTag\'s result in the note', () => {
     expect(MIN_TAGGED).toBe(1000)
     const o = overviewOf(withCensus(CLI_CASES.v112, 2738, 400)) // 2,738 MS2 spectra, 400 tagged
     expect(o.lowEvidence).toBe(true)
     expect(o.cutoffApplied).toBe(true)
     for (const id of ['protease', 'genus', 'label']) {
       expect(tile(o, id).value, id).toBe('too little evidence')
-      expect(tile(o, id).note, id).toMatch(/^400 tagged spectra, fewer than 1,000; CLI: /)
+      expect(tile(o, id).note, id).toMatch(/^400 tagged spectra, fewer than 1,000; FASTag's result: /)
     }
-    expect(tile(o, 'protease').note).toMatch(/CLI: Trypsin \(digest call over 4,257/)
-    expect(tile(o, 'genus').note).toMatch(/CLI: Homo/)
+    expect(tile(o, 'protease').note).toMatch(/FASTag's result: Trypsin fits the 4,257 C-terminal tag ends best/)
+    expect(tile(o, 'genus').note).toMatch(/FASTag's result: Homo/)
     expect(line(o, 'enzyme').evidence).toBe('default')
     expect(o.suggestions.find((x) => x.setting === 'database')).toBeUndefined()
   })
@@ -207,9 +208,10 @@ describe('Overview model: calls', () => {
     }
     // Round 6, 26: the shared cause is said once, above the tiles.
     expect(o.warning).toMatch(/^The fragment tolerance is 0\.5 Da: FASTag makes no protease or label call at a tolerance in Da, and species calls are unreliable/)
-    // The genus is a ranking the CLI made: held back.
-    expect(tile(o, 'genus').value).toBe('too little evidence')
-    expect(tile(o, 'genus').note).toMatch(/CLI: Gallus/)
+    // The genus is a ranking over 136 spectra with taxon evidence, below
+    // the species call's 200 (C2): held back, the ranking in the note.
+    expect(tile(o, 'genus')).toMatchObject({ value: 'too little evidence (136 spectra)', tone: 'low' })
+    expect(tile(o, 'genus').note).toMatch(/^136 of 686 MS2 spectra gave taxon evidence, fewer than the 200 a species call needs\. First in the ranking: Gallus/)
   })
 
   it('without a census the cutoff is not applied, and the Overview says so', () => {
@@ -226,7 +228,9 @@ describe('Overview model: calls', () => {
     expect(tile(da, 'protease')).toMatchObject({ value: 'no call', tone: 'nocall' })
     expect(tile(da, 'protease').note).toBe('no call at a fragment tolerance in Da (see above)')
     expect(da.warning).toMatch(/no protease or label call at a tolerance in Da/)
-    expect(tile(da, 'genus').value).toBe('Gallus')
+    // C2: the species ranking has its own cutoff, the species call's (136 < 200).
+    expect(tile(da, 'genus').value).toBe('too little evidence (136 spectra)')
+    expect(da.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'not suggested', note: 'too little species evidence (136 spectra, fewer than 200)' })
     // With a census of at least 1,000 tagged spectra it is applied, and passes.
     const called = overviewOf(CLI_CASES.v112Call)
     expect(called.cutoffApplied).toBe(true)
@@ -356,7 +360,7 @@ describe('Overview card text: tiny numbers and punctuation', () => {
     const o = buildOverview({ log: logLines(c), reports, species, census: null, params: c.params, instrument: null })
     const note = tile(o, 'genus').note
     // Not deconvolved (adjusted = observed): by observed spectra, as the Species tab says (round 9, 11).
-    expect(note).toMatch(/^q = 3\.2e-119; ranked first of 50 taxa at genus rank by observed spectra, not a presence call\.$/)
+    expect(note).toMatch(/^Most spectra \(1,244\): a ranking, not a detection\. First of 50 taxa at genus rank by observed spectra; q = 3\.2e-119\.$/)
     expect(note).not.toMatch(/0\.0{6,}/)
   })
 

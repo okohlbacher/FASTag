@@ -62,7 +62,7 @@ describe('Overview tiles as links', () => {
     const b = within(tile('Protease')).getByRole('button', { name: 'Protease: open the Digest tab' })
     expect(b.closest('h3')).not.toBeNull()
     expect(b.hasAttribute('tabindex')).toBe(false)
-    expect(within(tile('Top genus')).getByRole('button', { name: 'Top genus: open the Species tab' })).toBeDefined()
+    expect(within(tile('Species (genus level)')).getByRole('button', { name: 'Species (genus level): open the Species tab' })).toBeDefined()
     expect(within(tile('Tags')).getByRole('button', { name: 'Tags: open the Tags tab' })).toBeDefined()
     expect(tile('Protease').hasAttribute('data-link')).toBe(true)
     // No Glyco tab: no link; Alkylation only offers to add its report.
@@ -123,7 +123,7 @@ describe('Overview tiles in the app', () => {
     await waitFor(() => expect(document.activeElement?.id).toBe('dg-label'))
 
     await click(screen.getByRole('tab', { name: 'Overview' }))
-    await click(within(tile('Top genus')).getByRole('button', { name: /open the Species tab/ }))
+    await click(within(tile('Species (genus level)')).getByRole('button', { name: /open the Species tab/ }))
     expect(selectedTab()).toMatch(/^Species/)
     await waitFor(() => expect(document.activeElement?.tagName).toBe('H2'))
     expect(document.getElementById('tabpanel')!.contains(document.activeElement)).toBe(true)

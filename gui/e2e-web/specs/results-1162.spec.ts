@@ -132,10 +132,10 @@ test('survey-3: the evidence notes of the suggested search settings wrap inside 
   }
 })
 
-test('survey-5: the Top genus tile says the decoy presence call is experimental', async ({ page }) => {
+test('survey-5: the species tile says the decoy presence call is experimental', async ({ page }) => {
   await runWorkflow(page, 'gate-call', 'Characterize a run')
-  await expect(tile(page, 'Top genus').locator('.tile-value')).toHaveText('Homo')
-  await expect(tile(page, 'Top genus').locator('.tile-note')).toHaveAttribute('title', /experimental/i)
+  await expect(tile(page, 'Species (genus level)').locator('.tile-value')).toHaveText('Homo')
+  await expect(tile(page, 'Species (genus level)').locator('.tile-note')).toHaveAttribute('title', /experimental/i)
 })
 
 test.describe('the reports of a Mass-shift survey (workflows)', () => {

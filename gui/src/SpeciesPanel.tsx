@@ -1,8 +1,9 @@
-import type { JSX, ReactNode } from 'react'
+import { useMemo, useState, type JSX, type ReactNode } from 'react'
 import type { SpeciesReport, Taxon } from './types'
 import { baseName, fmt, fmtQ } from './digestReport'
 import { IconFlag, IconWarning } from './icons'
-import { DA_SPECIES_CAVEAT } from './results/overview'
+import { DA_SPECIES_CAVEAT, DECOY_CALL, SPECIES_MIN_SPECTRA } from './results/overview'
+import { ExportShown, exportName } from './results/exportRows'
 import { EValue } from './ResultsTable'
 import ReportHeader from './results/ReportHeader'
 import { HelpLink } from './help/HelpLink'
@@ -42,7 +43,13 @@ interface Props {
   /// The run's fragment tolerance when it is in Da (daSpeciesTolerance):
   /// the ranking is shown under the Overview's caveat, its top name muted.
   daTolerance?: number | null
+  /// The species evidence cutoff of the run (overview speciesMinSpectra):
+  /// fewer spectra with taxon evidence read as too little evidence (C2).
+  minSpectra?: number
 }
+
+/// The decoy call's status in words.
+const CALL_WORDS: Record<string, string> = { present: 'called present', no_call: 'no call', not_detected: 'not detected' }
 
 /// Why a c/z run's species report is sparse: said on the tab.
 function CzNote({ n }: { n: number | null | undefined }): JSX.Element | null {
@@ -77,8 +84,17 @@ export default function SpeciesPanel({
   formOn,
   runInput,
   czExcluded,
-  daTolerance
+  daTolerance,
+  minSpectra = SPECIES_MIN_SPECTRA
 }: Props): JSX.Element {
+  // The table's order: the report's (the ranking) or by q-value (C2).
+  const [byQ, setByQ] = useState(false)
+  const order = useMemo(() => {
+    const ids = report ? report.taxa.map((_, i) => i) : []
+    if (!byQ || !report) return ids
+    const q = (i: number): number => report.taxa[i].q ?? Infinity
+    return ids.sort((a, b) => q(a) - q(b) || a - b)
+  }, [report, byQ])
   if (!enabled && formOn) {
     return (
       <div className="empty">
@@ -144,7 +160,13 @@ export default function SpeciesPanel({
     contributed != null && totalMs2 ? Math.round((contributed / totalMs2) * 1000) / 10 : null
   const counted = deconvolved ? 'adjusted' : 'observed'
   const da = daTolerance != null
-
+  // C2: below the species evidence cutoff the ranking is no result.
+  const low = !hasCalls && contributed != null && contributed < minSpectra
+  // The taxon with the lowest q-value, when it is not the first: on a
+  // small run q is the better guide (README, Species).
+  const qs = report.taxa.filter((t) => t.q != null)
+  const bestQ = qs.length ? qs.reduce((a, b) => (b.q! < a.q! ? b : a)) : null
+  const lowestQ = bestQ && bestQ !== top && top.q != null && bestQ.q! < top.q ? bestQ : null
   return (
     <div className="species">
       <ReportHeader
@@ -168,12 +190,23 @@ export default function SpeciesPanel({
         The ranking is shown, but do not read the top taxon as the sample&apos;s organism.
       </DaBanner>
 
+      {low && (
+        <p className="banner warn" role="note" data-testid="species-low-evidence">
+          <IconWarning />
+          <span>
+            <strong>Too little evidence ({contributed!.toLocaleString('en-US')} spectra).</strong>{' '}
+            {contributed!.toLocaleString('en-US')} spectra gave taxon evidence, fewer than the {minSpectra.toLocaleString('en-US')} a species
+            call needs. The ranking below is shown for reference: do not read its first taxon as the sample&apos;s organism, and use
+            no database chosen from it.
+          </span>
+        </p>
+      )}
       <section className="cards" aria-label="Taxon ranking">
         <div className="card headline">
-          <span className="card-label">Top-ranked taxon</span>
+          <span className="card-label">Most spectra: a ranking, not a detection</span>
           <div className="call">
-            <span className={`taxon${da ? ' muted' : ''}`} title={da ? 'Unreliable at a fragment tolerance in Da' : undefined}>{tied.length > 1 ? 'No single leader' : <TaxonName t={top} />}</span>
-            {top.rank && <span className="rank">{top.rank}</span>}
+            <span className={`taxon${da || low ? ' muted' : ''}`} title={da ? 'Unreliable at a fragment tolerance in Da' : low ? 'Too little evidence for a result' : undefined}>{tied.length > 1 ? 'No single leader' : <TaxonName t={top} />}</span>
+            {top.rank && <span className="rank">{top.rank} level</span>}
           </div>
           {tied.length > 1 && (
             <div className="sub">
@@ -197,7 +230,12 @@ export default function SpeciesPanel({
             {top.rank === 'species'
               ? 'Species names are not reliable: a reduced reference set and short tags cannot separate close relatives. Interpret the ranking at genus level.'
               : `${top.rank ? `${top.rank}-level ranking` : 'Ranking at an unstated rank'} — a reduced reference set and short tags cannot resolve species.`}
-            {' '}Ranked evidence does not establish presence.{hasCalls && ' See the separate CLI call column below; that decoy presence call is experimental and not calibrated.'}
+            {' '}Ranked evidence does not establish presence.{hasCalls && ` The Decoy test column says which taxa were ${DECOY_CALL}; that call is experimental and not calibrated.`}
+            {lowestQ && (
+              <>
+                {' '}Lowest q-value: <TaxonName t={lowestQ} /> (q <QValue q={lowestQ.q} />, {lowestQ.observed.toLocaleString('en-US')} spectra), marked in the table.
+              </>
+            )}
           </div>
         </div>
         {contributed != null && (
@@ -218,23 +256,44 @@ export default function SpeciesPanel({
       </section>
 
       <div className="card table-card">
+        <div className="dt-bar">
+          <span className="muted">{byQ ? 'Sorted by q-value, smallest first' : `In the report's order: by ${counted} spectra`}</span>
+          <ExportShown
+            spec={{
+              name: exportName(report.path, 'shown'),
+              protect: [report.path],
+              head: ['rank', 'taxid', 'name', 'observed', 'adjusted', 'qvalue', ...(hasCalls ? ['call', 'call_reason'] : [])],
+              row: (i) => {
+                const t = report.taxa[i]
+                return [t.rank, String(t.taxid), t.name, String(t.observed), String(t.adjusted), t.q == null ? 'NA' : String(t.q), ...(hasCalls ? [t.call ?? '', t.callReason ?? ''] : [])]
+              }
+            }}
+            ids={() => order}
+          />
+        </div>
         <table className="taxa">
-          <caption>Taxa by {counted} spectra</caption>
+          <caption>Taxa by {byQ ? 'q-value' : `${counted} spectra`}</caption>
           <thead>
             <tr>
               <th scope="col">Taxon</th>
               <th scope="col">Rank</th>
-              {hasCalls && <th scope="col" title="The status reported by the CLI’s optional species call (decoy presence call); experimental and not calibrated, separate from the evidence ranking">CLI call</th>}
-              <th scope="col" className="rel-col">Relative to top taxon</th>
-              <th scope="col" className="num">Observed</th>
-              {deconvolved && <th scope="col" className="num">Adjusted</th>}
-              <th scope="col" className="num" title={Q_TITLE}>
-                q-value
+              {hasCalls && <th scope="col" title={`The optional decoy test: ${DECOY_CALL}, no call, or not detected. Experimental and not calibrated, separate from the ranking`}>Decoy test</th>}
+              <th scope="col" className="rel-col" title={`Each taxon's ${counted} spectra as a share of the first taxon's; not a probability`}>Relative to top taxon</th>
+              <th scope="col" className="num" aria-sort={byQ ? 'none' : 'descending'} title="Spectra whose best tag points to this taxon: the ranking's order">
+                <button type="button" className="th-sort" onClick={() => setByQ(false)}>
+                  Observed
+                </button>
+              </th>
+              {deconvolved && <th scope="col" className="num" title="Spectra left once sequence shared with stronger taxa is subtracted">Adjusted</th>}
+              <th scope="col" className="num" title={Q_TITLE} aria-sort={byQ ? 'ascending' : 'none'}>
+                <button type="button" className="th-sort" onClick={() => setByQ(true)}>
+                  q-value{byQ && <span aria-hidden="true"> ↑</span>}
+                </button>
               </th>
             </tr>
           </thead>
           <tbody>
-            {report.taxa.map((t: Taxon) => {
+            {order.map((k) => report.taxa[k]).map((t: Taxon) => {
               // Keyed by genus: a species-rank row (Bos taurus) is flagged by its genus.
               const flag = CONTAMINANT[t.name.split(' ')[0]]
               // Relative evidence, normalised so the top is 100%; not a probability.
@@ -257,7 +316,7 @@ export default function SpeciesPanel({
                     )}
                   </td>
                   <td className="dim">{t.rank}</td>
-                  {hasCalls && <td title={t.callReason?.replace(/_/g, ' ')}>{t.call?.replace(/_/g, ' ') ?? 'not reported'}</td>}
+                  {hasCalls && <td title={t.callReason?.replace(/_/g, ' ')}>{t.call ? (CALL_WORDS[t.call] ?? t.call.replace(/_/g, ' ')) : 'not reported'}</td>}
                   <td title={`${counted} spectra as a share of the top taxon`}>
                     <span className="relbar">
                       <span className="track">
@@ -268,7 +327,10 @@ export default function SpeciesPanel({
                   </td>
                   <td className="num">{t.observed.toLocaleString('en-US')}</td>
                   {deconvolved && <td className="num">{t.adjusted.toLocaleString('en-US')}</td>}
-                  <td className="num dim" title={t.q === null ? Q_NA_TITLE : undefined}><QValue q={t.q} /></td>
+                  <td className={t === lowestQ ? 'num' : 'num dim'} title={t.q === null ? Q_NA_TITLE : undefined}>
+                    <QValue q={t.q} />
+                    {t === lowestQ && <span className="chip lowest-q">lowest q</span>}
+                  </td>
                 </tr>
               )
             })}
@@ -304,7 +366,8 @@ export default function SpeciesPanel({
 const Q_NA_TITLE =
   'With Tag orientation set to both no analytic background applies, so the q-value is NA. The optional decoy q-value and call of Presence call Decoy are experimental and also uncalibrated.'
 
-const Q_TITLE = 'q-value: smaller means the evidence is less likely to be chance. Use it to rank taxa, not as an error rate.'
+const Q_TITLE =
+  'q-value: how likely a count this high is by chance for this taxon, corrected for testing many taxa; smaller is stronger evidence. On a small run it is a better guide than the order. Use it to compare taxa, not as an error rate.'
 
 /// Genus and species names are italic, as taxonomy writes them.
 function TaxonName({ t }: { t: Taxon }): JSX.Element {

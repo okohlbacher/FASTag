@@ -53,7 +53,7 @@ describe('Overview in the app', () => {
     expect(shownView()).toBe('results')
     await waitFor(() => expect(selectedTab()).toBe('Overview'))
     expect(within(tile('Protease')).getByText('Trypsin')).toBeDefined()
-    expect(within(tile('Top genus')).getByText('Homo')).toBeDefined()
+    expect(within(tile('Species (genus level)')).getByText('Homo')).toBeDefined()
     expect(within(tile('MS2 spectra')).getByText('2,738')).toBeDefined()
   })
 

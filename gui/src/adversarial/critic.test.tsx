@@ -75,11 +75,11 @@ it('keeps the taxon ranking separate from the CLI presence call', () => {
   }
   const { container } = render(<SpeciesPanel report={report} enabled tooShort={null} contributed={null} totalMs2={null} />)
   expect(container.querySelector('.headline .taxon')!.textContent).toBe('Homo')
-  expect(screen.getByText('Top-ranked taxon')).toBeDefined()
+  expect(screen.getByText('Most spectra: a ranking, not a detection')).toBeDefined()
   expect(screen.queryByText('Species call')).toBeNull()
-  expect(screen.getByRole('columnheader', { name: 'CLI call' })).toBeDefined()
+  expect(screen.getByRole('columnheader', { name: 'Decoy test' })).toBeDefined()
   expect(screen.getByRole('cell', { name: 'no call' }).title).toBe('few spectra')
-  expect(screen.getByRole('cell', { name: 'present' })).toBeDefined()
+  expect(screen.getByRole('cell', { name: 'called present' })).toBeDefined()
 })
 
 async function renderWith(lastUsed: Record<string, unknown>): Promise<MockBridge> {

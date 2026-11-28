@@ -45,7 +45,7 @@ describe('the Overview of Run QC', () => {
 describe('Run QC tiles on the Overview (PLAN-qc-clarity step 4)', () => {
   it('the isobaric kit and the redundancy as the QC page says them', () => {
     const o = buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: qcTsv })
-    expect(tile(o, 'qc-kit')).toMatchObject({ label: 'Isobaric kit', value: 'none found', tone: 'nocall' })
+    expect(tile(o, 'qc-kit')).toMatchObject({ label: 'Isobaric kit', value: 'None seen', tone: 'nocall' })
     expect(tile(o, 'qc-redundancy')!.value).toMatch(/^\d+\.\d%$/)
     expect(tile(o, 'qc-redundancy')!.note).toMatch(/QC report/)
   })
@@ -93,7 +93,7 @@ describe('a species report at another rank', () => {
     expect(reportRank(family, 'family')).toBe('family')
     expect(reportRank(family, undefined)).toBe('family')
     const o = buildOverview({ ...base, species: family, params: { species: true, species_rank: 'family' } })
-    expect(tile(o, 'genus')).toMatchObject({ label: 'Top family', value: 'Enterobacteriaceae', tone: 'call' })
+    expect(tile(o, 'genus')).toMatchObject({ label: 'Species (family level)', value: 'Enterobacteriaceae', tone: 'call' })
   })
 
   it('names the evidence cutoff only beside a call it gates', () => {

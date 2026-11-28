@@ -10,6 +10,7 @@ import { IconChevron } from '../icons'
 import type { Tab } from '../app/viewStore'
 import { leadTiles, settingWords, shownTiles, type Overview, type Tile, type TileAction } from './overview'
 import { TAB_LABEL, tileTarget, type TileTarget } from './tileLinks'
+import { PRODUCTS } from '../setup/products'
 
 export interface OverviewPanelProps {
   overview: Overview
@@ -38,6 +39,28 @@ export interface OverviewPanelProps {
 }
 
 const EVIDENCE: Record<string, string> = { call: 'call', ranking: 'ranking', default: 'default', preset: 'preset', run: 'as run' }
+
+/// m8: a suggestion's note without the word its badge says already
+/// ("default; digest report not written" beside the default badge).
+export function noteAfterBadge(evidence: string, note: string): string {
+  const word = evidence === 'run' ? 'as this run used' : EVIDENCE[evidence] ?? evidence
+  if (evidence === 'run') return note
+  const rest = note.replace(new RegExp(`^${word}(?:[;,]\\s*|\\s+(?=\\())`), '')
+  return rest === note ? note : rest
+}
+
+/// M10: why a report asked for was not written, from the log's lines about
+/// its option (FASTag's own words, the option's name left out), else null.
+export function notWrittenReason(label: string, notes: readonly string[], params: Record<string, unknown> | undefined): string | null {
+  const p = PRODUCTS.find((x) => x.label.toLowerCase() === label.toLowerCase())
+  if (!p) return null
+  const own = notes.find((l) => l.startsWith(`-${p.param}:`) || l.startsWith(`-${p.param} `))
+  if (own) return own.replace(new RegExp(`^-${p.param}:?\\s*`), '').replace(/\s+$/, '')
+  const path = params?.[p.param]
+  const file = typeof path === 'string' && path.trim() ? (path.split(/[\\/]/).pop() ?? '') : ''
+  const failed = file ? notes.find((l) => l.startsWith('Failed writing ') && l.includes(file)) : undefined
+  return failed ?? null
+}
 
 interface TileProps {
   t: Tile
@@ -78,6 +101,12 @@ function TileView({ t, busy, actionable, onAction, to, onOpen }: TileProps): JSX
         <p className="tile-note" title={t.note}>
           {t.note}
         </p>
+        {t.detail && (
+          <details className="check-detail tile-detail">
+            <summary>Details</summary>
+            {t.detail}
+          </details>
+        )}
         {t.action && actionable && (
           <button type="button" className="secondary small" disabled={busy} onClick={() => onAction(t.action!)}>
             {t.action.label}
@@ -112,9 +141,19 @@ export default function OverviewPanel({ overview: o, input, busy, onAction, acti
         Overview of <span className="mono">{baseName(input)}</span>
       </h2>
       {missing.length > 0 && (
-        <p className="caveat" role="status">
-          Asked for, but not written: {missing.join(', ')}. The log says why.
-        </p>
+        <div className="caveat" role="status">
+          Asked for, but not written:
+          <ul className="not-written">
+            {missing.map((m) => {
+              const why = notWrittenReason(m, o.outputNotes ?? [], params)
+              return (
+                <li key={m}>
+                  {m}: {why ? <>FASTag says “{why}”</> : 'FASTag gave no reason; the Log below has the run\'s messages.'}
+                </li>
+              )
+            })}
+          </ul>
+        </div>
       )}
       {o.warning && (
         <ul className="checks" aria-label="Warning">
@@ -182,7 +221,7 @@ export default function OverviewPanel({ overview: o, input, busy, onAction, acti
                 <th scope="row">{settingWords(s.setting)}</th>
                 <td className="mono">{s.value}</td>
                 <td className="sug-note">
-                  <span className={`evidence ev-${s.evidence}`}>{EVIDENCE[s.evidence]}</span> {s.note}
+                  <span className={`evidence ev-${s.evidence}`}>{EVIDENCE[s.evidence]}</span> {noteAfterBadge(s.evidence, s.note)}
                 </td>
               </tr>
             ))}
