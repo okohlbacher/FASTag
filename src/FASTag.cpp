@@ -748,6 +748,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
   p.max_gaps = getIntOption_("gaps");
+  p.gap_spellings_da = getIntOption_("gap_spellings_da");
+  p.gap_nearest_da = getFlag_("gap_nearest_da");
+  p.gap_window_da = getDoubleOption_("gap_window_da");
+  p.gap_masses_da = getIntOption_("gap_masses_da");
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");
   p.frag_tol = getDoubleOption_("fragment_tolerance");

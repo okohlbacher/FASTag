@@ -109,6 +109,15 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // One gap only. Each additional gap multiplies the branching and asserts
   // another unobserved split, and a two-gap tag would be mostly inference.
   setMaxInt_("gaps", 1);
+  // Development knobs (exp/gaps-da-dev; Da fragment tolerance only).
+  registerIntOption_("gap_spellings_da", "<n>", 8, "Dev: spellings per gap path at a Da tolerance", false, true);
+  setMinInt_("gap_spellings_da", 1);
+  registerFlag_("gap_nearest_da", "Dev: admit gap compositions nearest-first at a Da tolerance", true);
+  registerDoubleOption_("gap_window_da", "<f>", 1.0, "Dev: gap window as a factor of a Da tolerance", false, true);
+  setMinFloat_("gap_window_da", 0.0);
+  registerIntOption_("gap_masses_da", "<n>", 0,
+                     "Dev: drop gap edges whose Da window holds more distinct pair masses; 0 = no limit", false, true);
+  setMinInt_("gap_masses_da", 0);
   registerStringOption_("tmt_pseudo_filter", "off|auto|on", "off",
                         "Experimental TMT6/10 G/A pseudo-residue filter before the tag cap; auto probes "
                         "N-terminal and lysine mass signatures, on asserts TMT6/10 labeling", false);

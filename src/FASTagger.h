@@ -87,6 +87,14 @@ namespace FASTag
     int    tag_length     = 3;      ///< seed length in residues
     int    max_extension  = 0;      ///< residues appended per terminus; 0 = off
     int    max_gaps       = 0;      ///< gap edges allowed per tag; 0 = off, 1 = max
+    /// Development knobs (exp/gaps-da-dev), read only when tol_ppm is false:
+    /// spellings per gap path, nearest-first composition order, the gap
+    /// window as a factor of the tolerance, and the most distinct pair masses
+    /// a gap window may hold (0 = no limit).
+    int    gap_spellings_da = 8;
+    bool   gap_nearest_da = false;
+    double gap_window_da  = 1.0;
+    int    gap_masses_da  = 0;
     /// Collapse isotope clusters (charges 1-3) to their monoisotopic peak
     /// before selecting peaks, and move multiply-charged fragments onto the
     /// singly-charged scale.

@@ -215,6 +215,27 @@ namespace FASTag
       return p.tol_ppm ? mz * p.frag_tol * 1e-6 : p.frag_tol;
     }
 
+    /// Window of a gap edge at the higher peak, in neutral mass (dev knob
+    /// gap_window_da at a Da tolerance only).
+    inline double gapTol(const Param& p, double mz, int charge)
+    {
+      const double t = tolAt(p, mz) * charge;
+      return (p.tol_ppm || p.gap_window_da == 1.0) ? t : t * p.gap_window_da;
+    }
+
+    /// Distinct pair masses (isobaric compositions counted once) in [lo, hi].
+    template <class It>
+    inline int distinctMasses(It first, It last)
+    {
+      int n = 0; double prev = -1;
+      for (It it = first; it != last; ++it)
+      {
+        if (n == 0 || it->mass - prev >= 1e-6) ++n;
+        prev = it->mass;
+      }
+      return n;
+    }
+
     /// The m/z windows the ETD precursor filter drops (c/z only): around the
     /// unreacted precursor and each charge-reduced species of a charge-c
     /// precursor of neutral mass M, (M + c*p)/(c - k) for k = 0 .. c-1, from
@@ -727,17 +748,21 @@ namespace FASTag
           for (size_t j = i + 1; j < n; ++j)
           {
             const double d = (s.spec[j].getMZ() - s.spec[i].getMZ()) * charge;
-            const double tol = tolAt(p, s.spec[j].getMZ()) * charge;
+            const double tol = gapTol(p, s.spec[j].getMZ(), charge);
             if (d + tol < p_lo) continue;
             if (d - tol > p_hi) break;
             int best = -1; double best_err = tol;
-            for (auto it = std::lower_bound(P.begin(), P.end(), d - tol,
+            const auto w0 = std::lower_bound(P.begin(), P.end(), d - tol,
                      [](const Alphabet::Pair& x, double v) { return x.mass < v; });
-                 it != P.end() && it->mass <= d + tol; ++it)
+            auto w1 = w0;
+            for (auto it = w0; it != P.end() && it->mass <= d + tol; ++it)
             {
               const double err = std::fabs(it->mass - d);
               if (err < best_err) { best_err = err; best = static_cast<int>(it - P.begin()); }
+              w1 = it + 1;
             }
+            if (best >= 0 && !p.tol_ppm && p.gap_masses_da > 0 && distinctMasses(w0, w1) > p.gap_masses_da)
+              best = -1;
             // A gap stands for ONE MISSING peak. When an ordinary two-step
             // path i -> m -> j exists the peak is there, and the gap edge
             // would only re-read an observed ladder: its spellings (both
@@ -1158,7 +1183,8 @@ namespace FASTag
       while (!path[gi].gap) ++gi;
 
       const double d = (s.spec[peaks[gi + 1]].getMZ() - s.spec[peaks[gi]].getMZ()) * charge;
-      const double tol = tolAt(p, s.spec[peaks[gi + 1]].getMZ()) * charge;
+      const double tol = gapTol(p, s.spec[peaks[gi + 1]].getMZ(), charge);
+      const int budget = p.tol_ppm ? MAX_GAP_SPELLINGS : p.gap_spellings_da;
 
       // Each spelling is rescored against ITS OWN pair mass rather than
       // inheriting the best match's flanks.
@@ -1175,17 +1201,26 @@ namespace FASTag
       static thread_local std::vector<Step> alt;   // scratch, as in tagSpectrum
       alt = path;
       int emitted = 0;
+      static thread_local std::vector<uint16_t> window;
+      window.clear();
       for (auto it = std::lower_bound(P.begin(), P.end(), d - tol,
                [](const Alphabet::Pair& x, double v) { return x.mass < v; });
            it != P.end() && it->mass <= d + tol; ++it)
+        window.push_back(static_cast<uint16_t>(it - P.begin()));
+      if (!p.tol_ppm && p.gap_nearest_da)
+        std::stable_sort(window.begin(), window.end(), [&](uint16_t x, uint16_t y) {
+          return std::fabs(P[x].mass - d) < std::fabs(P[y].mass - d);
+        });
+      for (const uint16_t wi : window)
       {
+        const auto it = P.begin() + wi;
         const int orders = (it->a == it->b) ? 1 : 2;
         // Admit a composition only if BOTH its orders fit the budget. Stopping
         // part-way through one would emit a single arbitrary order and silently
         // drop the other, which is the one case where the caller could end up
         // with only the wrong spelling of a correct composition.
-        if (emitted + orders > MAX_GAP_SPELLINGS) break;
-        alt[gi].pair = static_cast<uint16_t>(it - P.begin());
+        if (emitted + orders > budget) break;
+        alt[gi].pair = wi;
         alt[gi].swap = false;
         const double e = spellingEvalue(s, p, tab, peaks, alt, charge, pt);
         push(e, alt);
