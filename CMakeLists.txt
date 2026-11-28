@@ -593,6 +593,13 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/digest
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/taxonomy)
   set_tests_properties(baseline_identity_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.16.5 scoring speedups: every output equal to a build without them
+  # (FASTAG_SCORE_BASELINE_BIN, e.g. the 1.16.4 release), at full precision,
+  # 1 and 8 threads, over the scoring paths they touch; SKIPs without it.
+  add_test(NAME score_identity_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/score_identity_test.sh $<TARGET_FILE:FASTag>
+                   $<TARGET_FILE:buildtaxdb> ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(score_identity_test PROPERTIES SKIP_RETURN_CODE 77)
   # The harness's interface rule: new options may add whole option blocks to
   # --help, --helphelp, the CTD and the INI; nothing existing may change.
   add_test(NAME baseline_iface_added_test

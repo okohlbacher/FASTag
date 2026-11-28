@@ -21,6 +21,9 @@
 #                        interface (default: all that the inputs allow)
 #   --digest-dir DIR     FASTAG_DIGEST_DIR for both binaries (-digest_out, -massgap_out)
 #   --label NAME         prefix for the report lines (default: input file name)
+#   --full-precision     run both binaries with FASTAG_FULL_PRECISION=1 (every
+#                        double of the tag TSV at round-trip precision); also
+#                        when FASTAG_IDENTITY_FULL_PRECISION=1 is set
 #
 # Per case and thread count both binaries run in their own directory with the
 # same relative output names. Compared:
@@ -64,6 +67,7 @@ if [ -z "$PY" ]; then for c in python3 python; do command -v "$c" >/dev/null 2>&
 [ -n "$PY" ] || { echo "baseline_identity: no python3 for $CANON" >&2; exit 2; }
 
 IN="" FASTA="" TAXDB="" NODES="" NAMES="" COMMON="" SPECIES_ARGS="-tag_length 7" THREADS="1 8" CASES="" DIGEST_DIR="" LABEL=""
+FULLP=${FASTAG_IDENTITY_FULL_PRECISION:-0}
 while [ $# -gt 0 ]; do
   case $1 in
     --in) IN=$2; shift 2 ;;
@@ -77,12 +81,13 @@ while [ $# -gt 0 ]; do
     --cases) CASES=$2; shift 2 ;;
     --digest-dir) DIGEST_DIR=$2; shift 2 ;;
     --label) LABEL=$2; shift 2 ;;
-    -h|--help) sed -n 2,54p "$0"; exit 0 ;;
+    --full-precision) FULLP=1; shift ;;
+    -h|--help) sed -n 2,57p "$0"; exit 0 ;;
     --*) echo "baseline_identity: unknown option $1" >&2; exit 2 ;;
     *) break ;;
   esac
 done
-[ $# -eq 3 ] || { sed -n 2,54p "$0" >&2; exit 2; }
+[ $# -eq 3 ] || { sed -n 2,57p "$0" >&2; exit 2; }
 CAND=$1 BASE=$2 WORK=$3
 [ -n "$IN" ] && [ -f "$IN" ] || { echo "baseline_identity: --in file missing" >&2; exit 2; }
 for b in "$CAND" "$BASE"; do [ -x "$b" ] || { echo "baseline_identity: not executable: $b" >&2; exit 2; }; done
@@ -92,7 +97,7 @@ CAND=$(abspath "$CAND") BASE=$(abspath "$BASE") IN=$(abspath "$IN") FASTA=$(absp
 TAXDB=$(abspath "$TAXDB") NODES=$(abspath "$NODES") NAMES=$(abspath "$NAMES") DIGEST_DIR=$(abspath "$DIGEST_DIR")
 [ -n "$LABEL" ] || LABEL=$(basename "$IN")
 [ -z "$DIGEST_DIR" ] || export FASTAG_DIGEST_DIR="$DIGEST_DIR"
-unset FASTAG_FULL_PRECISION
+if [ "$FULLP" = 1 ]; then export FASTAG_FULL_PRECISION=1; else unset FASTAG_FULL_PRECISION; fi
 export OPENMS_DISABLE_UPDATE_CHECK=ON
 mkdir -p "$WORK" || exit 2
 WORK=$(CDPATH= cd -- "$WORK" && pwd)
