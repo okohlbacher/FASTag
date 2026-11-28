@@ -1152,6 +1152,10 @@ namespace FASTag
     /// candidate as small as with 32-bit offsets. checkedOffset() refuses a
     /// buffer beyond 2^40 entries (terabytes) instead of wrapping.
     constexpr unsigned OFF_BITS = 40, LEN_BITS = 24;
+    /// Tag-buffer capacity a pass with an E-value cutoff keeps between spectra
+    /// (its survivors rarely need more); a larger one, left by a pass without a
+    /// cutoff, is released.
+    constexpr size_t SCORED_KEEP = size_t(1) << 16;
     inline uint64_t checkedOffset(size_t off)
     {
       if (static_cast<uint64_t>(off) >> OFF_BITS)
@@ -1350,6 +1354,17 @@ namespace FASTag
     // No E-value cutoff: every candidate can be reported, so emit() builds the
     // Tags directly (the pre-1.16.5 representation, no second scoring).
     const bool direct = !(p.max_evalue > 0);
+    // A thread may run passes of both kinds (a no-cutoff main pass beside a
+    // probe or the alkylation shadow pass with a cutoff). Each keeps only its
+    // own buffers' capacity, so a thread never holds both representations at
+    // their peak: the direct pass drops the candidate buffers, a cutoff pass
+    // drops a Tag buffer grown far beyond what its survivors need.
+    if (direct)
+    {
+      if (cands.capacity()) std::vector<Cand>().swap(cands);
+      if (pathSteps().capacity()) std::vector<Step>().swap(pathSteps());
+    }
+    else if (scored.capacity() > SCORED_KEEP) std::vector<ScoredTag>().swap(scored);
     const Alphabet& A = tables.alphabet();
 
     for (int z = 1; z <= s.n_frag_charges; ++z)
