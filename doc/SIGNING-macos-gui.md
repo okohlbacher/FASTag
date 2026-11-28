@@ -19,7 +19,9 @@ Windows-trusted, so this never produces a shippable binary.
 
 The self-contained `.app` (see `gui/scripts/bundle-macos.sh`) is one bundle
 carrying the CLI, its full dylib closure with **one** `libomp` (which fixes
-`OMP: Error #15`), `share/OpenMS`, the ~1.1 GB taxonomy, and the icon. It runs
+`OMP: Error #15`), `share/OpenMS`, the taxonomy (the k-mer index packed as
+`tax_k7.ftz`, 219 MB, from the release that packs it; the ~1.1 GB `tax_k7.taxdb`
+before), and the icon. It runs
 species detection standalone with no `KMP_DUPLICATE_LIB_OK`.
 
 ## What the workflows actually do
@@ -147,8 +149,9 @@ manual run.
   missed nested binary; `xcrun notarytool log <id>` names the exact file. That
   is why the CLI step signs *every* dylib rather than a hand-listed set.
 - **One arch.** `macos-arm64` (macos-15) signs, notarizes and staples its CLI
-  and app `.dmg`s, ~1.5 GB apiece because the taxonomy is inside, so the
-  uploads are slow -- hence the 120-minute step timeout. `macos-x64` (Intel)
+  and app `.dmg`s, each carrying the taxonomy index (up to 1.16 the 1.14 GB
+  `tax_k7.taxdb`, about 340 MB per ULMO image; packed, `tax_k7.ftz`, about
+  300 MB), so the uploads are slow -- hence the 120-minute step timeout. `macos-x64` (Intel)
   was built up to 1.16.1 with the same Developer ID identity; nothing is
   universal (conda-forge ships no universal2 dylibs).
 - **A brand-new bundle ID's first notarization can take 8–12 hours.** Prime it

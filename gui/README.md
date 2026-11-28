@@ -811,9 +811,11 @@ and one Apps entry. The app needs the WebView2 runtime (part of current
 Windows 10 and 11; the installer's bootstrapper downloads it otherwise) and
 runs on Windows on ARM64 emulated. Release installers (tag builds; the
 `Embed taxonomy index` step of `.github/workflows/windows.yml`) include the
-taxonomy k-mer index (1.14 GB) in
-`<install>\resources\fastag\share\FASTag\taxonomy\`; the app takes about
-1.5 GB installed. Dry-run installers carry no index; for them, and for custom
+taxonomy k-mer index in
+`<install>\resources\fastag\share\FASTag\taxonomy\`, packed (`tax_k7.ftz`,
+219 MB; up to 1.16 the 1.14 GB `tax_k7.taxdb`); the app takes about 0.6 GB
+installed, and the first species run unpacks the index once into
+`%LOCALAPPDATA%\de.openms.fastag\taxdb` (1.14 GB). Dry-run installers carry no index; for them, and for custom
 installs, the check before a run with `-species` (`inspector/checks.ts`,
 `no-taxdb`) says where it goes: that folder or `FASTAG_TAXONOMY_DIR`. Settings stay in `%APPDATA%\de.openms.fastag`
 (Roaming, `app_config_dir`); history, run markers, `last-failure.log` and
