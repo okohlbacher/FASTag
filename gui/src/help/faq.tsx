@@ -491,7 +491,7 @@ export const FAQ: FaqEntry[] = [
     fixes: [
       <>Nothing needs fixing. You can delete the taxdb folder to free the space; the next species run unpacks the index again.</>,
       <>
-        To keep the unpacked index elsewhere, for example on a larger disk, set the environment variable FASTAG_TAXDB_CACHE to a folder of its own (FASTag keeps it private to your account). Set it to off to unpack the
+        To keep the unpacked index elsewhere, for example on a larger disk, set the environment variable FASTAG_TAXDB_CACHE to a new folder of its own: FASTag creates it private to your account, and does not use a folder that other accounts can write (it then unpacks in memory). Set it to off to unpack the
         index in memory for every species run instead: that needs no disk space, but each run takes longer and needs about 1.4 GB of memory. When the folder cannot
         be used, FASTag unpacks in memory and says so in the log.
       </>,

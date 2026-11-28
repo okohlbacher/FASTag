@@ -38,8 +38,10 @@ export function wordingRules(optionNames: readonly string[]): WordingRule[] {
     { id: 'percent', fix: '"20.9 %" (number, space, %)', re: /\d%(?![A-Za-z])/ },
     { id: 'labeled', fix: 'labelled, labelling', re: /\blabel(?:ed|ing)\b/i },
     { id: 'color', fix: 'colour', re: /\bcolor(?:s|ed|ing)?\b/i },
-    { id: 'reveal', fix: '"Show in Finder" on macOS, "Show in folder" elsewhere (fix brief)', re: /\bReveal\b/ },
-    { id: 'settings-into-form', fix: '"Use these settings"', re: /Settings into form/ }
+    // The target wording; rename a History label in shell/HistoryView.tsx
+    // and help/terms.ts together, or Help and the screen disagree.
+    { id: 'reveal', fix: '"Show in Finder" on macOS, "Show in folder" elsewhere (fix brief; with help/terms.ts)', re: /\bReveal\b/ },
+    { id: 'settings-into-form', fix: '"Use these settings" (with help/terms.ts)', re: /Settings into form/ }
   ]
 }
 

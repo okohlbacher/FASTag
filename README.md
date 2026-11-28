@@ -214,8 +214,8 @@ and later runs map it from there.
 The index-only asset `FASTag-<version>-taxonomy-k7.tar.gz` is needed only for
 a source build or a custom install: unpack it with Windows' own `tar`
 (`tar -xzf FASTag-<version>-taxonomy-k7.tar.gz`), keep the unpacked
-`share-FASTag-taxonomy` folder (the index with the NCBI taxonomy files beside
-it, which FASTag reads from the same folder) where you like and set
+`share-FASTag-taxonomy` folder (besides the index it holds the NCBI taxonomy
+files, which FASTag reads from the same folder) where you like and set
 `FASTAG_TAXONOMY_DIR` to that folder (`setx FASTAG_TAXONOMY_DIR <folder>`, then
 start FASTag again). The app checks for the index before a run with the species
 report and says where it looks.
