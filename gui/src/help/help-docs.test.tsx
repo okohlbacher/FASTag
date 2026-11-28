@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import HelpView from './HelpView'
 import { resetHelp, showHelpPage } from './link'
 import { LANDING_TASK, taskById } from '../setup/tasks'
+import { FAQ_BY_ID } from './faq'
+import { textOf } from './search'
 
 const repo = join(__dirname, '..', '..', '..')
 const doc = (f: string): string => readFileSync(join(repo, f), 'utf8').replace(/\s+/g, ' ')
@@ -69,13 +71,13 @@ describe('help vs docs', () => {
     [readme, 'so it can exceed `-max_evalue`; divide by the penalty for the raw E-value', 'results', 'divide it by the gap penalty (100 by default) to compare it with the cutoff'],
     [readme, '`-out run.tags.tsv` gives `run.tags.species.tsv` and `run.tags.glyco.tsv`', 'files', '<name>.tags.species.tsv'],
     [readme, 'is the ranking value, E × `-gap_penalty`', 'tags', 'the E-value printed for it includes that factor'],
-    [readme, 'gapped tags take **95% of rank-1 slots while being 3.6x less likely to be correct**', 'tags', 'a gapped tag was the top-ranked tag in 95% of simulated spectra, yet a top-ranked gapped tag was 3.6 times less often correct'],
+    [readme, 'gapped tags take **95% of rank-1 slots while being 3.6x less likely to be correct**', 'tags', 'a gapped tag was the top-ranked tag in 95 % of simulated spectra, yet a top-ranked gapped tag was 3.6 times less often correct'],
     [readme, 'with up to eight spellings', 'tags', 'At most eight spellings'],
     [readme, 'on an ion-trap file, 20 ppm returned 3,007 tags where 0.3 Da returned 824,959', 'troubleshooting', '20 ppm gave 3,007 tags and 0.3 Da gave 824,959'],
     [digest, '`gapped == 0` and `evalue <= 1`', 'digest', 'Only tags without a gap and with an E-value of at most 1 are counted'],
     [digest, '(0.008 Da, `TERMINUS_WINDOW_DA`)', 'digest', 'within 0.008 Da'],
     [readme, 'C counts at its carbamidomethyl mass (160.03065 Da', 'digest', 'C counts at its carbamidomethyl mass (160.031 Da)'],
-    [readme, 'Each protease model, mixed with 5 % background', 'digest', 'Each model is mixed with 5% of a background'],
+    [readme, 'Each protease model, mixed with 5 % background', 'digest', 'Each model is mixed with 5 % of a background'],
     [digest, 'only when `n_n ≥ -digest_tag_min` (100, `TAG_MIN`)', 'digest', 'The N-terminal ends are used only when there are at least 100 of them'],
     [digest, 'the runner-up is the best model of **another class**', 'digest', 'The runner-up is the best model of a different protease'],
     [digest, 'K+TMT, K+TMTpro, K+iTRAQ4 and K+8 added to K, R+10 left out', 'digest', 'heavy R (Arg10) is left out of the protease counts'],
@@ -132,5 +134,42 @@ describe('settings groups in Help', () => {
     expect(Object.keys(files).length).toBeGreaterThan(50)
     const hits = Object.entries(files).flatMap(([f, src]) => CARD_TERMS.filter((t) => src.includes(t)).map((t) => `${f}: ${t}`))
     expect(hits).toEqual([])
+  })
+})
+
+// 1.16.5 UI test, B-4: the packed taxonomy index. Each fact is pinned to the
+// sentence of CHANGELOG.md or README.md it restates.
+describe('the packed taxonomy index (1.16.5)', () => {
+  const entry = (id: string): string => {
+    const faq = FAQ_BY_ID.get(id)!
+    return textOf([faq.symptoms, ...faq.causes, ...faq.fixes]).replace(/\s+/g, ' ')
+  }
+  const changelog = doc('CHANGELOG.md')
+  const readme = doc('README.md')
+  it('no entry says the index is a separate download or missing from the Windows app', () => {
+    for (const id of ['faq-species-reference', 'faq-windows-install', 'faq-taxonomy-cache']) {
+      expect(entry(id)).not.toMatch(/ships without the index|separate download/)
+    }
+  })
+  it('names the cache folders, the override and the sizes the docs give', () => {
+    const t = entry('faq-taxonomy-cache')
+    for (const [inDoc, inFaq] of [
+      ['`~/Library/Caches/de.openms.fastag/taxdb`', '~/Library/Caches/de.openms.fastag/taxdb'],
+      ['`$XDG_CACHE_HOME` or `~/.cache` + `de.openms.fastag/taxdb`', '~/.cache/de.openms.fastag/taxdb'],
+      ['`%LOCALAPPDATA%\\de.openms.fastag\\taxdb`', '%LOCALAPPDATA%\\de.openms.fastag\\taxdb'],
+      ['`FASTAG_TAXDB_CACHE` overrides it, `off` decodes in memory', 'Set it to off to unpack the index in memory'],
+      ['219 MB at zstd level 12 for the 1.14 GB `tax_k7.taxdb`', 'tax_k7.ftz, 219 MB'],
+      ['A folder that cannot be used falls back to decoding in memory, with a log line', 'When the folder cannot be used, FASTag unpacks in memory and says so in the log'],
+      ['concurrent first runs unpack once', 'Several runs that start at the same time unpack the index once']
+    ]) {
+      expect(changelog).toContain(inDoc)
+      expect(t).toContain(inFaq)
+    }
+  })
+  it('says what uninstall on Windows keeps, as README.md does', () => {
+    expect(readme).toContain('| `%LOCALAPPDATA%\\de.openms.fastag\\taxdb`, or the folder `FASTAG_TAXDB_CACHE` names | only with "Delete app data" |')
+    expect(entry('faq-windows-install')).toContain('the unpacked index (%LOCALAPPDATA%\\de.openms.fastag\\taxdb, 1.14 GB) unless you tick Delete app data')
+    expect(readme).toContain('the installed app takes about 0.6 GB')
+    expect(entry('faq-windows-install')).toContain('About 0.6 GB')
   })
 })

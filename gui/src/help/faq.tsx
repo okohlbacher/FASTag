@@ -11,6 +11,8 @@
 import type { JSX, ReactNode } from 'react'
 import { HelpLink as L } from './HelpLink'
 import { TAXONOMY_ASSET, WINDOWS_SETUP_ASSET } from '../releaseAssets'
+import { groupOf } from './terms'
+import { humanName } from '../paramLayout'
 
 export interface FaqEntry {
   id: string
@@ -178,8 +180,8 @@ export const FAQ: FaqEntry[] = [
       <>Or run without the report that needs it. The alkylation report needs no proteome at its default (auto): its call is read off the tags.</>,
       <>
         A FASTag program older than the app (named by <C>FASTAG_BIN</C>) may read auto as the shipped human proteome. One that says so asks for human.fasta.gz before
-        the run, or says the report will use the human proteome; one without <C>-data_paths</C> does not say how it reads auto, so the check only warns and does not
-        hold the run. Use the FASTag the app ships, or name the proteome of your sample. A program without <C>-recon_proteome</C> is held before a shipped proteome is
+        the run, or says the report will use the human proteome; one without the <C>data_paths</C> option does not say how it reads auto, so the check only warns and does not
+        hold the run. Use the FASTag the app ships, or name the proteome of your sample. A program without the <C>recon_proteome</C> option is held before a shipped proteome is
         sent to it (Use no shipped proteome).
       </>
     ]
@@ -272,7 +274,7 @@ export const FAQ: FaqEntry[] = [
       <>The <L to="gloss-e-value">E-value</L> cutoff (<C>max_evalue</C>) is low, or the file holds no MS2 spectra.</>
     ],
     fixes: [
-      <>Set the tolerance to the instrument: 20 ppm for Orbitrap, Astral and TOF data, 0.3 Da for an ion trap. Ion-trap spectra that the file marks as such are tagged at 0.5 Da without it (Advanced › Fragment tolerance by analyzer). See <L to="param-fragment_tolerance">Fragment tolerance</L>.</>,
+      <>Set the Instrument to the analyser that measured the MS2 spectra: 20 ppm for Orbitrap, Astral and TOF data, Ion trap CID 0.5 Da for an ion trap. Ion-trap spectra that the file marks as such are tagged at 0.5 Da whatever the preset (Advanced › {groupOf('tolerance_by_analyzer')}). See <L to="param-fragment_tolerance">Fragment tolerance</L>.</>,
       <>Centroid profile spectra first (for example with OpenMS PeakPickerHiRes or msconvert), or convert the run to mzPeak, which FASTag centroids as it reads.</>,
       <>Run once without a sequence database to see how many tags there are at all.</>
     ]
@@ -282,8 +284,8 @@ export const FAQ: FaqEntry[] = [
     group: 'Few or no tags',
     question: 'The log warns "No two peaks anywhere in this file are closer than …"',
     symptoms: <>A warning in the log that names a distance between peaks and the fragment tolerance.</>,
-    causes: [<>The peaks of this file lie much further apart than the tolerance. That is what low-resolution (ion-trap) spectra look like when read with a high-resolution tolerance. With Fragment tolerance by analyzer on (the default), ion-trap spectra that the file marks as such are tagged at 0.5 Da, so the warning points at spectra whose analyser the file does not name.</>],
-    fixes: [<>If the MS2 spectra come from an ion trap, set the fragment tolerance to 0.3 Da. The input checks may identify the instrument and suggest an Instrument preset. Confirm the analyser that measured MS2 before applying it: an instrument with more than one analyser does not always say which one was used.</>]
+    causes: [<>The peaks of this file lie much further apart than the tolerance. That is what low-resolution (ion-trap) spectra look like when read with a high-resolution tolerance. With {humanName('tolerance_by_analyzer')} on (the default), ion-trap spectra that the file marks as such are tagged at 0.5 Da, so the warning points at spectra whose analyser the file does not name.</>],
+    fixes: [<>If the MS2 spectra come from an ion trap, choose the Instrument preset Ion trap CID 0.5 Da. The input checks may identify the instrument and suggest an Instrument preset. Confirm the analyser that measured MS2 before applying it: an instrument with more than one analyser does not always say which one was used.</>]
   },
   {
     id: 'faq-stale-index',
@@ -345,16 +347,15 @@ export const FAQ: FaqEntry[] = [
     question: 'The run fails because the species reference is missing',
     symptoms: <>FASTag&apos;s reason says it found no taxonomy, or could not load the index.</>,
     causes: [
-      <>The species reference (about 1 GB) is not where FASTag looks for it, next to the program.</>,
+      <>The species reference is not where FASTag looks for it, next to the program. Every desktop app downloaded from the release page carries it, packed (tax_k7.ftz, 219 MB); a build of your own or a copied install may not.</>,
       <>An index, nodes or names file of your own was given without the other two.</>
     ],
     fixes: [
       <>Clear all three reference fields to use the bundled reference, or give all three.</>,
+      <>If the taxonomy files that come with the app are missing, install the app again.</>,
       <>
-        The Windows desktop app ships without the index (tax_k7.taxdb, 1.14 GB): download {TAXONOMY_ASSET} from the release page, unpack it (tar -xzf {TAXONOMY_ASSET}) and copy share-FASTag-taxonomy\tax_k7.taxdb into the folder the check before the run names, or set FASTAG_TAXONOMY_DIR to a folder that holds it. Or turn the species report off. See{' '}
-        <L to="faq-windows-install">Where FASTag installs on Windows</L>.
-      </>,
-      <>If the taxonomy files that come with the app are missing, install the app again.</>
+        For a build or install without the index: download {TAXONOMY_ASSET} from the release page, unpack it (for example with tar -xzf {TAXONOMY_ASSET}) and copy tax_k7.taxdb from its share-FASTag-taxonomy folder into the folder the check before the run names, or set the environment variable FASTAG_TAXONOMY_DIR to a folder that holds it. Or turn the species report off.
+      </>
     ]
   },
 
@@ -364,9 +365,9 @@ export const FAQ: FaqEntry[] = [
     group: 'Digest tab',
     question: 'The Digest tab is empty',
     symptoms: <>The Digest tab offers only to open a report.</>,
-    causes: [<>The run wrote none of the digest, label or mass-gap reports. They are off in the CLI defaults; Characterize a run enables the digest and label reports.</>],
+    causes: [<>The run wrote none of the digest, label or mass-gap reports. FASTag writes them only when asked; Characterize a run asks for the digest and label reports.</>],
     fixes: [
-      <>Under Digest and labels, set a file for the digest report and the label report. The mass-gap report sits under Reconciliation and needs the reconciliation table. See <L to="digest">The Digest tab</L>.</>
+      <>In Outputs &amp; run, check <strong>Digest report</strong> and <strong>Label report</strong>, or choose Characterize a run. The <strong>Mass-gap report</strong> belongs to the Mass-shift survey and needs a protein database for the tag placements. See <L to="digest">The Digest tab</L>.</>
     ]
   },
   ...DIGEST_REASONS.map((k) => ({ id: `faq-digest-${k}`, group: 'Digest tab', ...DIGEST[k] })),
@@ -417,7 +418,7 @@ export const FAQ: FaqEntry[] = [
     group: 'Files',
     question: 'The entrapment database is refused (exit code 13)',
     symptoms: <>The reason says the entrapment database shares its sequence space with the target database.</>,
-    causes: [<>Every tag that could match the <L to="gloss-entrapment">entrapment database</L> could also match the sequence database, so no chance rate can be estimated. The CLI can leave partial outputs at this point, but the desktop app treats exit code 13 as a failed run and removes that run&apos;s output files.</>],
+    causes: [<>Every tag that could match the <L to="gloss-entrapment">entrapment database</L> could also match the sequence database, so no chance rate can be estimated. FASTag on the command line can leave partial outputs at this point, but the desktop app treats exit code 13 as a failed run and removes that run&apos;s output files.</>],
     fixes: [<>Choose a more distant organism for the entrapment database, for example archaea for a human sample.</>]
   },
   {
@@ -426,11 +427,11 @@ export const FAQ: FaqEntry[] = [
     question: 'The reduced FASTA was not written (exit code 13)',
     symptoms: <>The reason says the reduced database would be empty.</>,
     causes: [
-      <>No protein of the shortlist reached -shortlist_min_spectra and there is no -shortlist_background, so the reduced FASTA (-fasta_out) would hold no protein. Neither it nor the search configuration (-search_config_out) is written.</>,
-      <>Often the run was not digested with trypsin: with -shortlist_protease trypsin and -shortlist_force, the tryptic placement finds almost nothing in, for example, an Asp-N digest.</>
+      <>No protein of the shortlist reached the <L to="param-shortlist_min_spectra">Minimum spectra per protein</L> and no <L to="param-shortlist_background">Background proteins</L> were given, so the Reduced FASTA would hold no protein. Neither it nor the Search-engine configuration is written.</>,
+      <>Often the run was not digested with trypsin: with the <L to="param-shortlist_protease">Protease</L> set to trypsin and <L to="param-shortlist_force">Write for non-tryptic runs</L> on, the tryptic placement finds almost nothing in, for example, an Asp-N digest.</>
     ],
     fixes: [
-      <>Search the full database instead. If the protease is not trypsin, set -shortlist_protease to it or to auto. The desktop app treats exit code 13 as a failed run and removes that run&apos;s output files.</>
+      <>Search the full database instead. If the protease is not trypsin, set the Protease (Inputs › About these spectra) to it or to auto. The desktop app treats exit code 13 as a failed run and removes that run&apos;s output files.</>
     ]
   },
 
@@ -453,8 +454,12 @@ export const FAQ: FaqEntry[] = [
     causes: [
       <>
         The app: for all users in C:\Program Files\FASTag (the choice preselected when an administrator starts the installer), or for one user in
-        %LOCALAPPDATA%\Programs\FASTag (no administrator needed; an install of 1.13.3 or earlier stays in %LOCALAPPDATA%\FASTag). About 365 MB,
-        and about 1.5 GB with the taxonomy index of the species report, which is a separate download.
+        %LOCALAPPDATA%\Programs\FASTag (no administrator needed; an install of 1.13.3 or earlier stays in %LOCALAPPDATA%\FASTag). About 0.6 GB,
+        with the taxonomy index of the species report packed inside (tax_k7.ftz, 219 MB).
+      </>,
+      <>
+        The unpacked taxonomy index: the first species run unpacks it once into %LOCALAPPDATA%\de.openms.fastag\taxdb (1.14 GB). See{' '}
+        <L to="faq-taxonomy-cache">The first species run takes longer</L>.
       </>,
       <>Settings: %APPDATA%\de.openms.fastag (they follow you to other PCs). History, run records and the failure log: %LOCALAPPDATA%\de.openms.fastag, with the WebView2 data. Outputs: where you chose, beside the input by default.</>,
       <>The app needs the Microsoft Edge WebView2 runtime, which current Windows 10 and 11 have. It also runs on Windows on ARM64 (emulated).</>
@@ -463,8 +468,35 @@ export const FAQ: FaqEntry[] = [
       <>Silent install: {WINDOWS_SETUP_ASSET} /S (for all users when run as administrator), /S /AllUsers or /S /CurrentUser. Silent uninstall: uninstall.exe /S in the install folder.</>,
       <>Installing for all users removes a per-user install of FASTag first (and the other way round, for an administrator), so an upgrade leaves one copy.</>,
       <>
-        Uninstall removes the installed files and the Start-menu entry. It keeps your settings and history unless you tick Delete app data, keeps a taxonomy index you
-        unpacked into the install folder, and never touches your outputs.
+        Uninstall removes the installed files, the packed index among them, and the Start-menu entry. It keeps your settings, your history and the unpacked index
+        (%LOCALAPPDATA%\de.openms.fastag\taxdb, 1.14 GB) unless you tick Delete app data, keeps an index you copied into the install folder yourself, and never touches
+        your outputs.
+      </>
+    ]
+  },
+  {
+    id: 'faq-taxonomy-cache',
+    group: 'Installing',
+    question: 'The first species run takes longer, and 1.14 GB appeared in a cache folder',
+    symptoms: <>The first run with the species report takes a few seconds longer than later ones, and a folder named taxdb holds a file of about 1.14 GB.</>,
+    causes: [
+      <>
+        The app carries the taxonomy index of the species report packed (tax_k7.ftz, 219 MB). The first species run unpacks it once into a folder of your own user
+        account, and later runs read it from there. That folder is ~/Library/Caches/de.openms.fastag/taxdb on macOS, ~/.cache/de.openms.fastag/taxdb on Linux (or
+        de.openms.fastag/taxdb in XDG_CACHE_HOME, when that is set) and %LOCALAPPDATA%\de.openms.fastag\taxdb on Windows. On a fast computer the unpacking takes
+        about 3 seconds.
+      </>,
+      <>Several runs that start at the same time unpack the index once: the others wait for it.</>
+    ],
+    fixes: [
+      <>Nothing needs fixing. You can delete the folder to free the space; the next species run unpacks the index again.</>,
+      <>
+        To keep the unpacked index elsewhere, for example on a larger disk, set the environment variable FASTAG_TAXDB_CACHE to that folder. Set it to off to unpack the
+        index in memory at every species run instead: that needs no disk space, but each run takes longer and needs about 1.4 GB of memory. When the folder cannot
+        be used, FASTag unpacks in memory and says so in the log.
+      </>,
+      <>
+        On Windows, uninstalling keeps the unpacked index unless you tick Delete app data. See <L to="faq-windows-install">Where FASTag installs on Windows</L>.
       </>
     ]
   }
