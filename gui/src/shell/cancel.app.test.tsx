@@ -11,7 +11,9 @@ import { addBatch, click, key, logText, pickSingle, renderApp, runButton, startB
 
 const pill = (): HTMLElement => screen.getByRole('group', { name: 'Run status' })
 const pillStop = (): HTMLElement => pill().querySelector<HTMLElement>('button.danger-quiet')!
-const later = (ms: number): void => vi.setSystemTime(Date.now() + ms)
+const later = (ms: number): void => {
+  vi.setSystemTime(Date.now() + ms)
+}
 
 afterEach(() => {
   vi.useRealTimers()

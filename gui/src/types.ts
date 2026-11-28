@@ -340,6 +340,8 @@ export interface DropRoute {
   results: string | null
   reports: { kind: string; path: string }[]
   sdrf: string | null
+  // A settings file to import (an .ini, a .fastag-preset.json).
+  settings?: string | null
   ignored: string[]
 }
 
@@ -437,6 +439,11 @@ export interface FastagApi extends FeedbackApi {
   // Export INI (ini.rs): the request a run would be given, through
   // `FASTag -ini <tmp> -write_ini <dest>`. Rejects with the CLI's reason.
   exportIni: (params: Record<string, unknown>, dest: string) => Promise<IniExport>
+  // Import settings… (ini.rs): the text of an INI or a preset file (.ini,
+  // .xml, .json, at most 2 MB). Rejects with the reason.
+  settingsFileRead: (path: string) => Promise<string>
+  // Export preset…: a preset file (.json only).
+  settingsFileWrite: (path: string, text: string) => Promise<void>
   // The outputs a run of these params would write, and which exist already.
   outputsCheck: (params: Record<string, unknown>) => Promise<OutputsCheck>
   // params.overwrite: the user confirmed overwriting the existing outputs;

@@ -7,7 +7,8 @@
 //   tab; recon and delta tables -> Mass gaps & recon, a glyco report ->
 //   Glyco (P4c: the report opener sniffs which), a -recon_id_out (.mzTab is
 //   shown; .idXML and .mzid are listed as files) -> Mass gaps & recon; a species report -> the
-//   Species tab; .sdrf.tsv -> Batch.
+//   Species tab; .sdrf.tsv -> Batch; an .ini or a .fastag-preset.json ->
+//   the form (Import settings, Setup).
 // Nothing is taken while FASTag runs (the Open buttons are disabled then).
 
 import type { View } from '../setup/shortcuts'
@@ -25,6 +26,8 @@ export interface DropPlan {
   species?: string
   /// An SDRF for the Batch view's comparison.
   sdrf?: string
+  /// A settings file (an INI, a preset file) to import into the form.
+  settings?: string
   view?: View
   /// What was not taken, and why, in the app's words.
   notes: string[]
@@ -47,7 +50,7 @@ export function planDrop(r: DropRoute, ctx: { busy: boolean; queued?: boolean })
   const plan: DropPlan = { reports: [], notes: [] }
   const all = [
     ...r.spectra,
-    ...[r.fasta, r.taxdb, r.results, r.sdrf].filter((p): p is string => !!p),
+    ...[r.fasta, r.taxdb, r.results, r.sdrf, r.settings].filter((p): p is string => !!p),
     ...r.reports.map((x) => x.path)
   ]
   if (ctx.busy) {
@@ -90,6 +93,10 @@ export function planDrop(r: DropRoute, ctx: { busy: boolean; queued?: boolean })
     plan.sdrf = r.sdrf
     plan.notes.push(`Comparing the batch with the SDRF ${base(r.sdrf)}; the SDRF is not changed.`)
     land('batch')
+  }
+  if (r.settings) {
+    plan.settings = r.settings
+    land('setup')
   }
   if (r.ignored.length) plan.notes.push(`Not a file FASTag opens: ${names(r.ignored)}.`)
   if (view) plan.view = view

@@ -154,6 +154,8 @@ pub fn run() {
             fastag::outputs_check,
             fastag::command_line,
             ini::export_ini,
+            ini::settings_file_read,
+            ini::settings_file_write,
             history::history_list,
             history::history_of,
             history::history_delete,

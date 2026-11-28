@@ -17,3 +17,8 @@
 /* Step 4 of a tags-only survey: a warning box, not grey text. */
 p.db-none-note { background: var(--flag-bg); color: var(--flag-text); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); font-size: var(--text-sm, 13px); }
 p.db-none-note .link { color: inherit; text-decoration: underline; }
+/* B-2: what Import settings took and left. */
+.import-note { border: 1px solid var(--border); border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); margin: 0 0 var(--space-3); display: flex; flex-direction: column; gap: var(--space-1); }
+.import-note.with-issues { border-color: var(--flag-text); }
+.import-note p { margin: 0; }
+.import-issues { margin: 0; padding-left: 1.2em; color: var(--flag-text); font-size: var(--text-xs); }

@@ -1572,6 +1572,37 @@ export default function SetupForm({
             <p className="sr-only" role="status">
               {said}
             </p>
+            {session.importNote && (
+              <section className={`import-note${session.importNote.error || session.importNote.notTaken.length ? ' with-issues' : ''}`} role="status" aria-label="Import settings">
+                {session.importNote.error ? (
+                  <p className="warn">
+                    <IconError />
+                    <span>
+                      Not imported: {session.importNote.file}: {session.importNote.error}.
+                    </span>
+                  </p>
+                ) : (
+                  <p>{session.importNote.taken}</p>
+                )}
+                {session.importNote.notTaken.length > 0 && (
+                  <ul className="import-issues">
+                    {session.importNote.notTaken.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="row tight">
+                  {!session.importNote.error && session.canUndo && (
+                    <button type="button" className="secondary small" onClick={session.undo}>
+                      Undo the import
+                    </button>
+                  )}
+                  <button type="button" className="link small" onClick={session.dismissImport}>
+                    Dismiss
+                  </button>
+                </div>
+              </section>
+            )}
             {/* The menu's Reveal output refused: say so, not swallow it. */}
             {revealErr && (
               <p className="warn" role="alert">

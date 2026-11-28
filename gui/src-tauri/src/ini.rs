@@ -238,6 +238,83 @@ pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Resu
     .unwrap_or_else(|e| Err(format!("export failed: {e}")))
 }
 
+/// The largest settings file Import reads or a preset export writes: an INI
+/// of every FASTag parameter is about 60 kB.
+const SETTINGS_FILE_MAX: u64 = 2 * 1024 * 1024;
+
+/// The extensions of a settings file: a TOPP INI (-write_ini, Export INI…)
+/// and a preset file (Export preset…).
+fn settings_kind(p: &Path) -> Option<&'static str> {
+    match p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("ini") | Some("xml") => Some("ini"),
+        Some("json") => Some("preset"),
+        _ => None,
+    }
+}
+
+/// The text of the settings file @p path (Import settings…, a dropped .ini):
+/// only a regular .ini, .xml or .json file of at most SETTINGS_FILE_MAX. The
+/// CLI writes UTF-8 under an ISO-8859-1 declaration (fix_declaration): bytes
+/// that are not UTF-8 are read as Latin-1, as the declaration says.
+pub fn read_settings_file(path: &Path) -> Result<String, String> {
+    if settings_kind(path).is_none() {
+        return Err(format!("{} is not a settings file (.ini or a preset .json)", path.display()));
+    }
+    let m = std::fs::metadata(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if !m.is_file() {
+        return Err(format!("{} is not a file", path.display()));
+    }
+    if m.len() > SETTINGS_FILE_MAX {
+        return Err(format!("{} is too large for a settings file ({} bytes)", path.display(), m.len()));
+    }
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    Ok(match String::from_utf8(bytes) {
+        Ok(s) => s,
+        Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
+    })
+}
+
+/// Write the preset file @p text to @p path (Export preset…): a .json file
+/// only, never over a folder or another kind of file, through a temporary
+/// file and a rename so a failed write leaves no half file.
+pub fn write_settings_file(path: &Path, text: &str) -> Result<(), String> {
+    if settings_kind(path) != Some("preset") {
+        return Err(format!("{} is not a preset file (.json)", path.display()));
+    }
+    if !path.is_absolute() {
+        return Err(format!("{} is not an absolute path", path.display()));
+    }
+    if text.len() as u64 > SETTINGS_FILE_MAX {
+        return Err("the preset is too large to write".into());
+    }
+    if let Ok(m) = std::fs::symlink_metadata(path) {
+        if !m.is_file() {
+            return Err(format!("{} is not a file", path.display()));
+        }
+    }
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    std::fs::rename(&tmp, path).map_err(|e| {
+        let _ = std::fs::remove_file(&tmp);
+        format!("cannot write {}: {e}", path.display())
+    })
+}
+
+/// Import settings…: the text of an INI or a preset file the user chose or
+/// dropped; the renderer reads it into the form.
+#[tauri::command]
+pub fn settings_file_read(path: String) -> Result<String, String> {
+    read_settings_file(Path::new(&path))
+}
+
+/// Export preset…: a preset as a file to share.
+#[tauri::command]
+pub fn settings_file_write(path: String, text: String) -> Result<(), String> {
+    write_settings_file(Path::new(&path), &text)
+}
+
 /// The items of a TOPP INI by name, for the round-trip tests: every ITEM's
 /// value and every ITEMLIST's items, entities decoded.
 #[cfg(test)]
@@ -372,6 +449,39 @@ mod tests {
         );
         // Real Latin-1 bytes are what they say they are.
         assert_eq!(fix_declaration(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><x v=\"Caf\xE9\"/>"), None);
+    }
+
+    #[test]
+    fn settings_files_are_read_and_written_only_as_settings() {
+        let d = std::env::temp_dir().join(format!("fastag-settings-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let ini = d.join("run01.ini");
+        std::fs::write(&ini, b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><ITEM value=\"Caf\xE9\"/>").unwrap();
+        assert!(read_settings_file(&ini).unwrap().contains("Caf\u{e9}"), "Latin-1 bytes read as such");
+        std::fs::write(&ini, "<ITEM value=\"Café\"/>").unwrap();
+        assert!(read_settings_file(&ini).unwrap().contains("Café"));
+        // Not a settings file, a folder, too large: refused.
+        let tsv = d.join("run01.tags.tsv");
+        std::fs::write(&tsv, "x").unwrap();
+        assert!(read_settings_file(&tsv).unwrap_err().contains("not a settings file"));
+        std::fs::create_dir_all(d.join("dir.ini")).unwrap();
+        assert!(read_settings_file(&d.join("dir.ini")).unwrap_err().contains("not a file"));
+        let big = d.join("big.json");
+        std::fs::write(&big, vec![b' '; (SETTINGS_FILE_MAX + 1) as usize]).unwrap();
+        assert!(read_settings_file(&big).unwrap_err().contains("too large"));
+        // A preset is written as .json only, never over a folder.
+        let p = d.join("lab.fastag-preset.json");
+        write_settings_file(&p, "{\"fastagPreset\":1}").unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "{\"fastagPreset\":1}");
+        assert!(!d.join("lab.fastag-preset.json.tmp").exists());
+        assert!(write_settings_file(&d.join("x.ini"), "{}").unwrap_err().contains("not a preset file"));
+        assert!(write_settings_file(&tsv, "{}").unwrap_err().contains("not a preset file"));
+        std::fs::create_dir_all(d.join("folder.json")).unwrap();
+        assert!(write_settings_file(&d.join("folder.json"), "{}").unwrap_err().contains("not a file"));
+        assert!(write_settings_file(Path::new("rel.json"), "{}").unwrap_err().contains("not an absolute path"));
+        assert_eq!(std::fs::read_to_string(&tsv).unwrap(), "x");
+        std::fs::remove_dir_all(d).unwrap();
     }
 
     #[test]

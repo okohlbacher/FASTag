@@ -16,6 +16,8 @@
     "allow-outputs-check",
     "allow-command-line",
     "allow-export-ini",
+    "allow-settings-file-read",
+    "allow-settings-file-write",
     "allow-history-list",
     "allow-history-of",
     "allow-history-delete",

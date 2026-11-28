@@ -14,6 +14,8 @@ pub const APP_COMMANDS: &[&str] = &[
     "outputs_check",
     "command_line",
     "export_ini",
+    "settings_file_read",
+    "settings_file_write",
     "history_list",
     "history_of",
     "history_delete",

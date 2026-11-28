@@ -180,6 +180,9 @@ export interface MockBridge extends FastagApi {
   commandLineCalls: RunCall[]
   exportIniCalls: { params: RunCall; dest: string }[]
   exportIniError: string | null
+  // Settings files Import reads (path -> text) and the preset files written.
+  settingsFiles: Record<string, string>
+  settingsWrites: { path: string; text: string }[]
   // The command line of a run request, binary first, as commandLine()
   // answers it. (run()'s reply keeps its short -in/-out command, which the
   // failure-banner tests pin; fastag.rs builds both from one function.)
@@ -459,6 +462,16 @@ export function installMockBridge(): MockBridge {
     commandLineCalls: [],
     exportIniCalls: [],
     exportIniError: null,
+    settingsFiles: {},
+    settingsWrites: [],
+    settingsFileRead: (path) =>
+      path in mock.settingsFiles ? Promise.resolve(mock.settingsFiles[path]) : Promise.reject(new Error(`cannot read ${path}: no such file`)),
+    settingsFileWrite: (path, text) => {
+      if (!/\.json$/i.test(path)) return Promise.reject(new Error(`${path} is not a preset file (.json)`))
+      mock.settingsWrites.push({ path, text })
+      mock.settingsFiles[path] = text
+      return Promise.resolve()
+    },
     commandOf: (call) => [mock.binaryInfo.bin, ...mockArgv(call)],
     // Every path exists but one whose name says it is missing.
     pathStatus: (paths) => Promise.resolve(paths.map((path) => ({ path, exists: !/missing/i.test(path), kind: /missing/i.test(path) ? null : ('file' as const) }))),

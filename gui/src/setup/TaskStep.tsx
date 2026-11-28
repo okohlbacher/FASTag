@@ -46,13 +46,24 @@ function leaveStep1(session: Session): void {
   if (missingInputs(null, session.values, { input: session.input, jobs: 0, mode: batch ? 'batch' : 'one' }).length) session.setStep(2)
 }
 
+/// The file formats Import settings… opens: a TOPP INI and a preset file.
+export const SETTINGS_FORMATS = ['ini', 'xml', 'json']
+
 /// The preset menu: load a preset of yours or FASTag's defaults, delete the
-/// one the form started from; with @p withSave (step 3) also Save as preset.
+/// one the form started from; with @p withSave (step 3) also Save as preset;
+/// import an INI or a preset file, export the preset the form started from.
 export function PresetMenu({ session, withSave = false }: { session: Session; withSave?: boolean }): JSX.Element {
   // Loaded from step 1: on to Inputs when one is missing (step 3 stays).
   const load = async (name: string): Promise<void> => {
     await session.applyPreset(name)
     if (session.step === 1) leaveStep1(session)
+  }
+  // Import settings… (B-2): an INI or a preset file, into the form.
+  const importSettings = async (): Promise<void> => {
+    const p = await window.fastag.pickFile(SETTINGS_FORMATS)
+    if (!p) return
+    await session.importFile(p)
+    if (session.step === 1) session.setStep(3)
   }
   return (
     <label className="preset-pick">
@@ -67,6 +78,8 @@ export function PresetMenu({ session, withSave = false }: { session: Session; wi
           if (v === '__save') session.setSavingName(session.preset || '')
           else if (v === '__delete') void session.removePreset()
           else if (v === '__defaults') void load('')
+          else if (v === '__import') void importSettings()
+          else if (v === '__export') void session.exportPreset()
           else if (v) void load(v)
         }}
       >
@@ -82,6 +95,8 @@ export function PresetMenu({ session, withSave = false }: { session: Session; wi
           </optgroup>
         )}
         <option value="__defaults">Load FASTag defaults</option>
+        <option value="__import">Import settings (INI or preset file)…</option>
+        {session.preset && <option value="__export">Export preset {session.preset}…</option>}
         {session.preset && <option value="__delete">Delete preset {session.preset}</option>}
       </select>
     </label>

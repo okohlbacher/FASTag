@@ -27,6 +27,8 @@ import { focusLater } from '../app/focus'
 import { DEFAULTS, LAST_WORKFLOW, baseOf, baseValues, originText, runValues, startValues, taskById, taskOf, type Origin, type TaskId } from './tasks'
 import { applyPreset as presetValues, diffNames, droppedPaths, normalizePreset, presetDiff } from './presetDiff'
 import { carryInputs, carriedText, missingInputs, setOf, type Step } from './inputs'
+import { importReport, iniToValues, parseIni, parsePresetFile, presetFileText } from './iniImport'
+import { defaultOut } from '../app/paths'
 import { LANDING_TASK } from './tasks'
 
 // Initial form state IS the tool's own defaults, straight from the manifest.
@@ -53,6 +55,19 @@ interface Snapshot {
   originValues: Record<string, ParamValue>
   // The recipe fields the user edited (fillRecipe keeps them).
   edited: Set<string>
+  // The spectra and tags output, when the replacement changed them (an
+  // imported INI that names its spectra).
+  files?: { input: string; out: string }
+}
+
+/// What the last Import settings… did (B-2 of the 1.16.5 UI test): the
+/// file, one line of what was taken, a line per kind of what was not, or
+/// why the file could not be read.
+export interface ImportNote {
+  file: string
+  taken: string
+  notTaken: string[]
+  error?: string
 }
 
 /// @p start: where the session's values come from (D1: the app passes the
@@ -259,8 +274,13 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setOriginValues(undoSnapshot.originValues)
     replaceValues(undoSnapshot.values)
     edited.current = new Set(undoSnapshot.edited)
+    if (undoSnapshot.files) {
+      setInput(undoSnapshot.files.input)
+      setOut(undoSnapshot.files.out)
+    }
     setUndoSnapshot(null)
     setCarried(null)
+    setImportNote(null)
   }
   // The task already chosen keeps the form as it is, edits and all.
   function chooseTask(id: TaskId): void {
@@ -316,6 +336,83 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // Saved over Batch QC: Characterize on a batch.
     if (p.batch) setMode('batch')
   }
+  // Import settings… (B-2): an INI (the CLI's -write_ini, Export INI…) or
+  // a preset file, picked or dropped. An INI replaces the form's values
+  // with FASTag's defaults and the INI's (it lists every parameter), keeps
+  // the workflow the form is in, and can be undone; a preset file is saved
+  // as a preset (renamed when the name is taken) and loaded.
+  const [importNote, setImportNote] = useState<ImportNote | null>(null)
+  async function importFile(path: string): Promise<void> {
+    const file = baseName(path)
+    let text: string
+    try {
+      text = await window.fastag.settingsFileRead(path)
+    } catch (e) {
+      setImportNote({ file, taken: '', notTaken: [], error: e instanceof Error ? e.message : String(e) })
+      return
+    }
+    if (/\.json$/i.test(path)) {
+      const p = parsePresetFile(text)
+      if ('error' in p) {
+        setImportNote({ file, taken: '', notTaken: [], error: p.error })
+        return
+      }
+      const names = await refreshPresets()
+      let name = p.name
+      for (let k = 1; names.includes(name); k++) name = `${p.name} (imported${k > 1 ? ` ${k}` : ''})`
+      const saved = await window.fastag.savePreset(name, p.preset as unknown as Record<string, unknown>)
+      await refreshPresets()
+      if (!saved) {
+        setImportNote({ file, taken: '', notTaken: [], error: `the preset “${name}” could not be saved: the settings file cannot be written` })
+        return
+      }
+      await applyPreset(name)
+      setImportNote({
+        file,
+        taken: `${file}: saved as the preset “${name}” and loaded.`,
+        notTaken: p.dropped.length ? [`Not taken, unknown to this FASTag or refused: ${p.dropped.join(', ')}.`] : []
+      })
+      return
+    }
+    const parsed = parseIni(text)
+    if (parsed.error) {
+      setImportNote({ file, taken: '', notTaken: [], error: parsed.error })
+      return
+    }
+    const imp = iniToValues(parsed, initialValues())
+    const rep = importReport(file, imp)
+    setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), files: { input, out } })
+    setPresetError(null)
+    let tagsOut = out
+    if (imp.input) {
+      tagsOut = imp.out || defaultOut(imp.input)
+      setInput(imp.input)
+      setOut(tagsOut)
+    }
+    replaceValues(tagsOut ? { ...imp.values, ...rebaseOutputs(imp.values, tagsOut) } : imp.values)
+    setCarried({ text: `Imported ${file}.`, gen: formGen + 1 })
+    setRevealed(new Set())
+    setTaskConfirmed(true)
+    setImportNote({ file, taken: rep.taken, notTaken: rep.notTaken })
+  }
+  // Export preset… (B-2): the preset the form started from, as a file to
+  // share or take to another computer.
+  async function exportPreset(): Promise<void> {
+    if (origin.kind !== 'preset') return
+    const name = origin.name
+    const st = await window.fastag.loadSettings()
+    const p = normalizePreset(st.presets[name])
+    if (!p) return
+    const dest = await window.fastag.saveFile(`${name.replace(/[\\/:*?"<>|]/g, '_')}.fastag-preset.json`, ['json'])
+    if (!dest) return
+    try {
+      await window.fastag.settingsFileWrite(dest, presetFileText(name, p))
+      setImportNote({ file: baseName(dest), taken: `The preset “${name}” is written to ${dest}. Import settings… on another computer loads it.`, notTaken: [] })
+    } catch (e) {
+      setImportNote({ file: baseName(dest), taken: '', notTaken: [], error: `the preset could not be written: ${e instanceof Error ? e.message : String(e)}` })
+    }
+  }
+
   async function refreshPresets(): Promise<string[]> {
     const st = await window.fastag.loadSettings()
     const names = Object.keys(st.presets).sort()
@@ -530,6 +627,10 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       setUndoSnapshot(null)
     },
     takeRun,
+    importFile,
+    exportPreset,
+    importNote,
+    dismissImport: (): void => setImportNote(null),
     applyFix: (v: Record<string, ParamValue>): void => setValues((cur) => ({ ...cur, ...v })),
     openGroups,
     setOpenGroups,
