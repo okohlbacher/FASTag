@@ -12,9 +12,12 @@
   for the resolution opens on a thread of its own while the probes and the loop run (with more than one thread),
   and the sampled scans are read and measured in parallel. (3) The .NET runtime that hosts Thermo's reader runs
   with tiered PGO off and, with more than one thread, the server GC with at most 4 heaps (`DOTNET_TieredPGO=0`,
-  `DOTNET_gcServer=1`, `DOTNET_GCHeapCount`, `DOTNET_GCNoAffinitize=1`; a value the user sets wins). Peak memory
-  grows by about 0.3-0.5 GB at 32 threads. `FASTAG_TIMING=1` also prints `FASTAG_TIMING_STEPS`, the named steps
-  before and after the loop.
+  `DOTNET_gcServer=1`, `DOTNET_GCHeapCount`, `DOTNET_GCNoAffinitize=1`; a value the user sets wins). Measured on
+  three Pandey (PXD000561, Orbitrap Elite) and three CPTAC (PXD001945, LTQ Orbitrap Velos, ion-trap MS2) runs with
+  `-census -qc_out`, wall time per run at 32 threads: 2.95 to 1.74 s (Pandey) and 4.33 to 3.36 s (CPTAC); at 8
+  threads 3.52 to 2.27 s and 10.30 to 9.25 s; at 1 thread within 4%. Peak memory grows by 0.3-0.6 GB at 8 and 32
+  threads (the server GC). `FASTAG_TIMING=1` also prints `FASTAG_TIMING_STEPS`, the named steps before and after
+  the loop.
 
 - **Census columns `tic` and `xrea` (census format 4).** `-census` writes two more columns after
   `res_cover_exact`: `tic`, the summed intensity of the spectrum's peaks as read, and `xrea`, Xrea (Na & Paek,
