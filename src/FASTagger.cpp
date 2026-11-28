@@ -1225,6 +1225,12 @@ namespace FASTag
       Tag tag;
       uint64_t off : OFF_BITS;   ///< pathPeaks() range [off, off + n)
       uint64_t n : LEN_BITS;
+      /// Until built, tag holds only what the ranking and the cutoff read
+      /// (evalue, seq, low_mz, gapped, charge); [soff, soff + sn) are its
+      /// pathSteps(). A Tag emit() builds directly (no cutoff) is built.
+      uint64_t soff : OFF_BITS;
+      uint64_t sn : LEN_BITS;
+      bool extended = false, built = true;
     };
     /// The flat buffer of ScoredTag's peak indices, reused across spectra.
     std::vector<uint32_t>& pathPeaks()
@@ -1861,14 +1867,32 @@ namespace FASTag
         const double raw = c.gapped ? c.evalue / gap_penalty : c.evalue;
         if (raw > p.max_evalue) continue;
       }
+      // The ranking's keys only (scoreSpelling()'s seq and low_mz are these
+      // same values); the Tag is built when the selection below reaches the
+      // candidate, and most it never reaches (the cap ends it).
+      ScoredTag st;
+      mat_path.assign(flat_steps.begin() + c.soff, flat_steps.begin() + c.soff + c.sn);
+      st.tag.seq = spell(A, mat_path);
+      st.tag.evalue = c.evalue;
+      st.tag.low_mz = s.spec[flat_peaks[c.off]].getMZ();
+      st.tag.gapped = c.gapped;
+      st.tag.charge = c.charge;
+      st.off = c.off; st.n = c.n; st.soff = c.soff; st.sn = c.sn;
+      st.extended = c.extended;
+      st.built = false;
+      scored.push_back(std::move(st));
+    }
+    const auto build = [&](ScoredTag& c) {
+      if (c.built) return;
       mat_peaks.assign(flat_peaks.begin() + c.off, flat_peaks.begin() + c.off + c.n);
       mat_path.assign(flat_steps.begin() + c.soff, flat_steps.begin() + c.soff + c.sn);
-      pathTerms(s, tables, mat_peaks, c.charge, pt);
-      Tag t = scoreSpelling(s, p, tables, mat_peaks, mat_path, c.charge, pt);
-      t.extended = c.extended;
-      t.evalue = c.evalue;
-      scored.push_back(ScoredTag{std::move(t), c.off, c.n});
-    }
+      pathTerms(s, tables, mat_peaks, c.tag.charge, pt);
+      const double e = c.tag.evalue;
+      c.tag = scoreSpelling(s, p, tables, mat_peaks, mat_path, c.tag.charge, pt);
+      c.tag.extended = c.extended;
+      c.tag.evalue = e;
+      c.built = true;
+    };
 
     // stable_sort, not sort: the comparator is not total (it ignores charge and
     // the flanks), so only stability makes the survivor among equals
@@ -1944,6 +1968,7 @@ namespace FASTag
       if (p.max_evalue > 0 && t.evalue > p.max_evalue * gap_penalty) break;
       const double raw = t.gapped ? t.evalue / gap_penalty : t.evalue;
       if (p.max_evalue > 0 && raw > p.max_evalue) continue;
+      build(cand);
       // After multiplicity/scoring, before deduplication and the output cap:
       // a removed artifact frees a slot without altering surviving E-values.
       if (tmt_filter.rejects(t)) continue;
@@ -2166,11 +2191,23 @@ namespace FASTag
 
   namespace
   {
-    /// The residues of a tag sequence as written, one token each: a letter
-    /// and its inline modification ("M[Oxidation]").
-    std::vector<std::string_view> residueTokens(const std::string& seq)
+    /// A read-only run of T: what liesIn() compares, cut from flat buffers.
+    template <class T>
+    struct Run
     {
-      std::vector<std::string_view> out;
+      const T* p = nullptr;
+      size_t n = 0;
+      bool empty() const { return n == 0; }
+      size_t size() const { return n; }
+      const T* begin() const { return p; }
+      const T* end() const { return p + n; }
+      const T& operator[](size_t i) const { return p[i]; }
+    };
+
+    /// Append the residues of a tag sequence as written, one token each: a
+    /// letter and its inline modification ("M[Oxidation]").
+    void residueTokens(const std::string& seq, std::vector<std::string_view>& out)
+    {
       for (size_t i = 0; i < seq.size();)
       {
         size_t j = i + 1;
@@ -2186,29 +2223,30 @@ namespace FASTag
         out.emplace_back(seq.data() + i, j - i);
         i = j;
       }
-      return out;
     }
-    /// A tag's residues per path step, ascending m/z (Tag::step_res); a tag
-    /// without them reads one residue per step if that fits its @p n_tok
-    /// residues. Empty: unknown (fewer than two peaks, or no fit).
-    std::vector<uint8_t> stepCounts(const Tag& t, size_t n_tok)
+    /// Append a tag's residues per path step, ascending m/z (Tag::step_res);
+    /// a tag without them reads one residue per step if that fits its @p
+    /// n_tok residues. Nothing appended: unknown (fewer than two peaks, or no
+    /// fit).
+    void stepCounts(const Tag& t, size_t n_tok, std::vector<uint8_t>& out)
     {
-      if (t.path_mz.size() < 2) return {};
+      if (t.path_mz.size() < 2) return;
       const size_t steps = t.path_mz.size() - 1;
       if (t.step_res.size() == steps)
       {
         size_t sum = 0;
         for (const uint8_t c : t.step_res) sum += c;
-        return sum == n_tok ? t.step_res : std::vector<uint8_t>();
+        if (sum == n_tok) out.insert(out.end(), t.step_res.begin(), t.step_res.end());
+        return;
       }
-      return n_tok == steps ? std::vector<uint8_t>(steps, 1) : std::vector<uint8_t>();
+      if (n_tok == steps) out.insert(out.end(), steps, uint8_t{1});
     }
     /// Whether row a lies in row b: a's path peaks a contiguous run of b's
     /// and, on those peaks, b reads a's residues step by step. seq runs from
     /// the high m/z end (spell()), so b's residues on its steps k .. k+n-1
     /// start after the residues of its steps above k+n-1.
-    bool liesIn(const std::vector<double>& pa, const std::vector<uint8_t>& ca, const std::vector<std::string_view>& ta,
-                const std::vector<double>& pb, const std::vector<uint8_t>& cb, const std::vector<std::string_view>& tb)
+    bool liesIn(const std::vector<double>& pa, Run<uint8_t> ca, Run<std::string_view> ta,
+                const std::vector<double>& pb, Run<uint8_t> cb, Run<std::string_view> tb)
     {
       if (ca.empty() || cb.empty() || pa.size() > pb.size()) return false;
       const auto it = std::search(pb.begin(), pb.end(), pa.begin(), pa.end());
@@ -2232,13 +2270,24 @@ namespace FASTag
     const size_t n = tags.size();
     std::vector<char> out(n, 0);
     if (n < 2) return out;
-    std::vector<std::vector<std::string_view>> tok(n);
-    std::vector<std::vector<uint8_t>> cnt(n);
+    // Every row's tokens and step counts, in two flat buffers reused per
+    // thread (row i: [tok_off[i], tok_off[i + 1]) and likewise for cnt).
+    static thread_local std::vector<std::string_view> tok_buf;
+    static thread_local std::vector<uint8_t> cnt_buf;
+    static thread_local std::vector<size_t> tok_off, cnt_off;
+    tok_buf.clear(); cnt_buf.clear();
+    tok_off.assign(1, 0); cnt_off.assign(1, 0);
     for (size_t i = 0; i < n; ++i)
     {
-      tok[i] = residueTokens(tags[i].seq);
-      cnt[i] = stepCounts(tags[i], tok[i].size());
+      residueTokens(tags[i].seq, tok_buf);
+      stepCounts(tags[i], tok_buf.size() - tok_off.back(), cnt_buf);
+      tok_off.push_back(tok_buf.size());
+      cnt_off.push_back(cnt_buf.size());
     }
+    const auto tok = [&](size_t i) {
+      return Run<std::string_view>{tok_buf.data() + tok_off[i], tok_off[i + 1] - tok_off[i]};
+    };
+    const auto cnt = [&](size_t i) { return Run<uint8_t>{cnt_buf.data() + cnt_off[i], cnt_off[i + 1] - cnt_off[i]}; };
     const auto takes_part = [&](size_t i) { return eligible.empty() || eligible[i]; };
     const auto hyp_of = [&](size_t i) { return hyp.empty() ? 0 : static_cast<int>(hyp[i]); };
     // An unscored row (NaN E-value) counts as +infinity: it licenses no drop
@@ -2258,12 +2307,12 @@ namespace FASTag
         const Tag& B = tags[b];
         if (A.charge != B.charge || A.ion_series != B.ion_series || hyp_of(a) != hyp_of(b)) continue;
         if (!eligible.empty() && eligible[a] != eligible[b]) continue;  // another hit class
-        if (!liesIn(A.path_mz, cnt[a], tok[a], B.path_mz, cnt[b], tok[b])) continue;
+        if (!liesIn(A.path_mz, cnt(a), tok(a), B.path_mz, cnt(b), tok(b))) continue;
         // A lies in B. If B lies in A as well they are duplicates: the
         // better E-value (then the earlier row) is the one kept. Otherwise B
         // is longer, and A gives way only to a B at least as significant:
         // E(B) <= E(A).
-        const bool dup = A.path_mz.size() == B.path_mz.size() && tok[a].size() == tok[b].size();
+        const bool dup = A.path_mz.size() == B.path_mz.size() && tok(a).size() == tok(b).size();
         if (dup && (ev(a) < ev(b) || (!(ev(b) < ev(a)) && a < b))) continue;
         if (!dup && !(ev(b) <= ev(a))) continue;
         out[a] = 1;
