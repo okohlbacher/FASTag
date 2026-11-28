@@ -132,7 +132,7 @@ find_package(ZLIB REQUIRED)
 set(FASTAG_EXE_SOURCES_G src/InputProbe.cpp)
 add_executable(FASTag src/FASTag.cpp src/FASTagOptions.cpp src/FASTagReports.cpp src/FASTagModes.cpp src/FASTagSpecies.cpp
                src/IndexedMzMLReader.cpp src/MzMLDirectDecoder.cpp src/MgfReader.cpp src/MzPeakStream.cpp
-               src/AcquisitionProbe.cpp ${FASTAG_EXE_SOURCES_G})
+               src/AcquisitionProbe.cpp src/ReaderPipeline.cpp ${FASTAG_EXE_SOURCES_G})
 
 # mimalloc on Windows, with redirection of the C runtime heap.
 #
@@ -975,6 +975,17 @@ if(FASTAG_BUILD_TESTS)
                              FASTAG_TEST_DATA="${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures")
   add_test(NAME mzpeak_stream_test COMMAND mzpeak_stream_test)
   set_tests_properties(mzpeak_stream_test PROPERTIES SKIP_RETURN_CODE 77)
+
+  # Dedicated reader threads (-reader_threads): every spectrum handed out
+  # once, in any taking order the monotonic chunks produce, with a mask, a
+  # window smaller than the takers' spread, a failing reader and abort().
+  add_executable(reader_pipeline_test test/reader_pipeline_test.cpp src/ReaderPipeline.cpp)
+  target_link_libraries(reader_pipeline_test PRIVATE fastag_core)
+  target_include_directories(reader_pipeline_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+  if(OpenMP_CXX_FOUND)
+    target_link_libraries(reader_pipeline_test PRIVATE OpenMP::OpenMP_CXX)
+  endif()
+  add_test(NAME reader_pipeline_test COMMAND reader_pipeline_test)
 
   # The mzML fast path against OpenMS itself: the tag TSV carries neither RT
   # nor precursor charge, so only a direct field-by-field comparison proves

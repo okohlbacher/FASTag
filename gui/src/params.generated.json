@@ -1145,6 +1145,15 @@
       ]
     },
     {
+      "name": "reader_threads",
+      "type": "int",
+      "default": "0",
+      "description": "Threads that read the spectra of a Thermo .raw file for the tagging threads, through a bounded queue in input order: 0 = auto (currently none: every tagging thread reads its own spectra, which measured as fast or faster; see README, 'Reading Thermo .raw files'), -1 = none, n = n readers (Thermo .raw or indexed mzML input). Output does not depend on this setting",
+      "required": false,
+      "toppAdvanced": false,
+      "min": -1
+    },
+    {
       "name": "recon_fasta",
       "type": "input-file",
       "default": "",

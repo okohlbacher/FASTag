@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **`-reader_threads` (experimental; default unchanged).** `-reader_threads n` reads a Thermo `.raw` (or indexed
+  mzML) file through n dedicated threads into a bounded queue in input order, from which the `-threads` tagging
+  threads take the spectra (`src/ReaderPipeline.h`); 0 (auto, the default) and -1 keep the tagging threads reading
+  their own spectra, which measured as fast or faster: Thermo's .NET reader reaches at most 2× one thread's
+  throughput (at 12 threads), and dedicated readers beside the tagging threads ran at half that speed (README,
+  "Reading Thermo .raw files"). Tags, census, census summary and QC are byte-identical for every setting (1, 8 and
+  32 threads, none and 1–8 readers, with subsampling and `-extension 6`). The desktop app keeps the default (the
+  option is hidden there).
 - **Census columns `tic` and `xrea` (census format 4).** `-census` writes two more columns after
   `res_cover_exact`: `tic`, the summed intensity of the spectrum's peaks as read, and `xrea`, Xrea (Na & Paek,
   J Proteome Res 2006) over the same peaks (area between the diagonal and the cumulative intensity curve of the

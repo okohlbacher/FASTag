@@ -84,6 +84,7 @@
 #include "ThermoInput.h"
 #include "Usi.h"
 #include "MzPeakStream.h"
+#include "ReaderPipeline.h"
 
 
 #include <algorithm>

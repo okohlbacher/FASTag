@@ -908,6 +908,12 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'A mode that reads spectra one at a time from another program. It does not work from the app.'
     }
   },
+  reader_threads: {
+    hidden: 'performance tuning of the Thermo .raw reader; auto (the CLI default) is right for the app',
+    help: {
+      text: 'How many threads read the spectra of a Thermo .raw file for the tagging threads. The app leaves it at auto; the results do not depend on it.'
+    }
+  },
   mzpeak_read_memory: {
     hidden: 'ignored by the CLI: mzPeak is read in file order without a decode cache',
     help: {

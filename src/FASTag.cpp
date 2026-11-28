@@ -4866,6 +4866,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (vra) vreaders[t] = vra->clone();
     if (mzs) pickers[t] = std::make_unique<PeakPickerHiRes>();
   }
+  // Dedicated readers (-reader_threads; src/ReaderPipeline.h): a few threads
+  // read the spectra in input order into a bounded window and the tagging
+  // threads take them, instead of every tagging thread calling into the
+  // reader. On request only: auto (autoReaderThreads) is none, which measured
+  // as fast or faster for Thermo .raw (README). Each reader thread has its
+  // own reader and makes the same call the tagging thread would have made.
+  const int reader_opt = getIntOption_("reader_threads");
+  int pipe_readers = 0;
+  if (vra && reader_opt == 0) pipe_readers = FASTag::autoReaderThreads(read_threads);
+  else if ((vra || fastmz) && reader_opt > 0) pipe_readers = reader_opt;
+  std::vector<std::unique_ptr<IMSExperimentRandomAccess>> pvreaders;
+  std::vector<std::unique_ptr<FASTag::IndexedMzMLReader>> pfreaders;
+  for (int r = 0; r < pipe_readers; ++r)
+  {
+    if (vra) pvreaders.push_back(vra->clone());
+    else pfreaders.push_back(std::make_unique<FASTag::IndexedMzMLReader>(*fastmz));
+  }
   t_readers = secs(t_readers_a, Clock::now());
   // 1.13 -check_header_charge: MS1 access for the formats that keep MS1
   // scans (indexed or in-memory mzML); MGF and mzPeak have none here.
@@ -4922,6 +4939,32 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // the writer starts: a throw between its start and join() would destroy a
   // joinable std::thread (std::terminate).
   std::vector<Clock::time_point> t_done(static_cast<size_t>(read_threads));
+  // With dedicated readers the tagging threads take chunks of TAIL_CHUNK
+  // throughout: the window must cover every thread's chunk, and small chunks
+  // keep it (and the memory it holds) small. Output does not depend on the
+  // chunking: every spectrum is recorded at its own index.
+  std::unique_ptr<FASTag::ReaderPipeline> pipe;
+  const int chunk = pipe_readers > 0 ? TAIL_CHUNK : CHUNK;
+  if (pipe_readers > 0)
+  {
+    const size_t window = static_cast<size_t>(read_threads) * TAIL_CHUNK * 4 + 1024;
+    FASTag::ReaderPipeline::ReadFn read_fn;
+    if (vra)
+      read_fn = [&](size_t r, size_t i) -> MSSpectrum {
+        IMSExperimentRandomAccess& x = *pvreaders[r];
+        // As the tagging loop reads: peaks for MS2 only.
+        return x.getSpectrumMSLevel(i) == 2 ? x.getSpectrum(i) : x.getSpectrumMetadata(i);
+      };
+    else
+      read_fn = [&](size_t r, size_t i) -> MSSpectrum {
+        return pfreaders[r]->getSpectrum(i, FASTag::IndexedMzMLReader::TAGGING_FIELDS | qc_fields);
+      };
+    pipe = std::make_unique<FASTag::ReaderPipeline>(static_cast<size_t>(n_spec), pipe_readers, window,
+                                                    std::move(read_fn), sample_mask);
+    std::cerr << (vra ? "Thermo .raw" : "mzML") << " input: " << pipe_readers << " reader thread"
+              << (pipe_readers == 1 ? "" : "s") << " for " << read_threads << " tagging thread"
+              << (read_threads == 1 ? "" : "s") << " (-reader_threads)" << std::endl;
+  }
   std::thread writer([&]
   {
     try
@@ -4955,6 +4998,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       }
       ring_cv.notify_all();
       if (mzs) mzs->abort();
+      if (pipe) pipe->abort();
     }
   });
 
@@ -4977,7 +5021,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       const Clock::time_point ta = timing ? Clock::now() : Clock::time_point();
       MSSpectrum loaded;
       bool loaded_here = false;
-      if (mzs) { loaded = mzs->take(static_cast<size_t>(i), *picker); loaded_here = true; }
+      if (pipe) { loaded = pipe->take(static_cast<size_t>(i)); loaded_here = true; }
+      if (!loaded_here && mzs) { loaded = mzs->take(static_cast<size_t>(i), *picker); loaded_here = true; }
       if (!loaded_here && mreader) { loaded = mreader->getSpectrum(static_cast<Size>(i)); loaded_here = true; }
       // Thermo: the peaks of other levels are not decoded here (the loop
       // tags MS2; -check_header_charge reads MS1 through ms1_read).
@@ -5041,7 +5086,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // second loop keeps the hand-out monotonic: a thread only reaches it
     // once every chunk of the first has been handed out.
     const SignedSize tail_from =
-        std::max<SignedSize>(0, n_spec - static_cast<SignedSize>(read_threads) * CHUNK);
+        std::max<SignedSize>(0, n_spec - static_cast<SignedSize>(read_threads) * chunk);
     auto one = [&](SignedSize i)
     {
       const size_t k = static_cast<size_t>(i) / BLOCK;
@@ -5070,6 +5115,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           }
           // A thread waiting for a spectrum the reader will not reach.
           if (mzs) mzs->abort();
+          if (pipe) pipe->abort();
         }
       }
       if (pending[k].fetch_sub(1, std::memory_order_acq_rel) == 1)
@@ -5078,7 +5124,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         ring_cv.notify_all();
       }
     };
-#pragma omp for schedule(FASTAG_MONOTONIC dynamic, CHUNK) nowait
+#pragma omp for schedule(FASTAG_MONOTONIC dynamic, chunk) nowait
     for (SignedSize i = 0; i < tail_from; ++i) one(i);
 #pragma omp for schedule(FASTAG_MONOTONIC dynamic, TAIL_CHUNK) nowait
     for (SignedSize i = tail_from; i < n_spec; ++i) one(i);
@@ -5092,6 +5138,25 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // write= is only what the loop waits for; write_busy= is the writer's own.
   writer.join();
   t_write = secs(t_write_a, Clock::now());
+  // The readers are done once every wanted spectrum was taken; after a
+  // failure they are stopped. A reader's error reached the tagging thread
+  // that waited for its spectrum (take() rethrows it), so it is already the
+  // loop's failure; one no thread waited for is reported here.
+  double pipe_read_s = 0, pipe_wait_s = 0;
+  if (pipe)
+  {
+    if (work_failed || write_failed) pipe->abort();
+    try
+    {
+      pipe->finish();
+    }
+    catch (...)
+    {
+      if (!work_failed) work_failed = std::current_exception();
+    }
+    pipe_read_s = pipe->readSeconds();
+    pipe_wait_s = pipe->spaceWaitSeconds();
+  }
   // The writer's failure is the cause when both are set: it aborts the
   // mzPeak stream, and a worker blocked in take() then fails with
   // "mzPeak read stopped", which would otherwise be reported instead.
@@ -5211,6 +5276,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::cerr << "FASTAG_THREADS threads=" << read_threads << " read=" << s_read
               << " slow_reads=" << n_slow << " slow_read=" << s_slow << " tag=" << s_tag
               << " ring_wait=" << s_ring << " idle=" << s_idle;
+    if (pipe)  // read= above is then the tagging threads' wait in take()
+      std::cerr << " pipe_readers=" << pipe_readers << " pipe_read=" << pipe_read_s
+                << " pipe_space_wait=" << pipe_wait_s;
     std::cerr << std::endl;
   }
   // Once, at the end. Profile MS2 is a property of the archive the user

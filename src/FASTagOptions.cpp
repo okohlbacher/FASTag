@@ -174,6 +174,17 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setMinFloat_("subsample_fraction", 0.0);
   setMaxFloat_("subsample_fraction", 1.0);
 
+  // Dedicated reader threads (ReaderPipeline.h): Thermo's .NET reader slows
+  // down when many threads read through it at once, so a few threads read and
+  // the -threads tagging threads take the decoded spectra from a bounded queue.
+  registerIntOption_("reader_threads", "<n>", 0,
+                     "Threads that read the spectra of a Thermo .raw file for the tagging threads, "
+                     "through a bounded queue in input order: 0 = auto (currently none: every tagging thread "
+                     "reads its own spectra, which measured as fast or faster; see README, 'Reading Thermo "
+                     ".raw files'), -1 = none, n = n readers (Thermo .raw or indexed mzML input). Output "
+                     "does not depend on this setting", false);
+  setMinInt_("reader_threads", -1);
+
   // Accepted so that existing command lines and INI files keep working; the
   // mzPeak reader has no decode cache to size any more.
   registerIntOption_("mzpeak_read_memory", "<MB>", 0,

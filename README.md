@@ -707,6 +707,7 @@ message; convert it with
   each tagging thread then decodes the scans it is given through its own
   handle, like the indexed mzML path. Memory stays per thread, plus the .NET
   runtime (peak RSS 1.5–2.3× that of the same run as mzML on the runs below).
+  `-reader_threads n` reads through n dedicated threads instead (below).
 - **Centroids.** Tagging reads Thermo's own centroids (vendor peak picking,
   set explicitly: the reader's default is the acquired profile). Profile
   scans as acquired stay available to code that measures peak shapes
@@ -743,6 +744,29 @@ message; convert it with
   release bundles include RawFileReader (all but the AppImage); its terms for
   you are under Install, the distribution terms and how the bundles meet them
   in BOM.md (Vendor readers).
+
+#### Reading Thermo .raw files
+
+Thermo's reader runs in .NET and does not scale with the threads that read
+through it. Read-only, after warm-up, on PXD000561 and PXD001945 runs on one
+224-CPU node: one thread reads 22,000–30,000 MS2/s, eight 1.7× that, twelve
+1.9–2.0× (the most), 32 fewer than twelve, and the CPU per spectrum grows
+about 5× (eight threads) to 20× (32): the workstation garbage collector
+(allocation lock, collections triggered by the per-scan managed allocations)
+and the shared counters of .NET's tiered profile-guided optimisation.
+
+`-reader_threads n` (1.17) lets n dedicated threads read, in input order,
+into a bounded queue (64 spectra per tagging thread plus 1,024) from which the
+tagging threads take them in chunks of 16 (`src/ReaderPipeline.h`); the
+output does not depend on it (checked byte for byte at 1, 8 and 32 threads
+with none and 1–8 readers). It does not pay off, so auto uses none. Tagging
+threads that read for themselves are inside the reader only about a tenth of
+the time, so few compete there at once: at 32 tagging threads they read an
+Orbitrap run's 15,725 MS2 in 0.33 s, while 1–8 dedicated readers, slowed to
+half their stand-alone speed beside the tagging threads, need 0.61–0.75 s
+(the run 2.61 s → 2.95–3.08 s). On ion-trap runs, where tagging dominates,
+dedicated readers are within ±3%; in 28 × 8 batches they change throughput by
+less than 2%, at 7 × 32 they cost 12–17%.
 
 Checked on three development runs (two PXD000561 Orbitrap Velos/Elite runs,
 one PXD045734 Q Exactive run; FASTag 1.15.2): every spectrum, native ID,
@@ -892,6 +916,7 @@ vendored.
 | `-species_pi0 <f>` | 1 | With `-species_call decoy`: pi0 of the q-values; 1 = Benjamini-Hochberg, 0 = estimate (Storey) |
 | `-species_orientation <mode>` | forward | `both`: also look each tag up reversed (a tag read from b ions is written reversed); one informative reading is used as it is, two are intersected, two without a common taxon skip the tag. Independent of `-orientation` (which applies to `-fasta` and `-recon_fasta`). The analytic `log_pvalue` and `qvalue` columns are NA under `both`, also with `-species_call decoy`; the decoy-based value is its `decoy_qvalue` (not calibrated in 1.12.0; see `-species_call`) |
 | `-subsample_spectra <n>` / `-subsample_fraction <f>` | 0 | Tag only a random subset (count or fraction; if both are given, the count wins); 0 = all |
+| `-reader_threads <n>` | 0 (auto) | Threads that read a Thermo `.raw` (or indexed mzML) file's spectra for the tagging threads (`-threads`), through a bounded queue in input order. 0 = auto, currently none: every tagging thread reads its own spectra, which measured as fast or faster (see Thermo .raw, Reading Thermo .raw files); -1 = none; n = n dedicated readers. The output does not depend on it |
 | `-subsample_seed <n>` | 1 | Seed for the `-subsample_*` selection |
 | `-mzpeak_read_memory <MB>` | 0 | No effect; accepted for existing command lines |
 | `-acquisition_check <refuse\|warn\|off>` | refuse | Refuse raw DIA input with exit code 11, tag it anyway with a warning, or skip the check. The 1.12 rule failed its release test E7-03 (8 of 202 DDA-labelled files refused, all Astral DIA runs filed as DDA; Orbitrap DIA refused 7/12); the revised 1.13 rule passed a second held-out test on Thermo files: 0 of 58 non-DIA and 35 of 37 DIA files refused; a third test on Astral, timsTOF and SCIEX files refused 0 of 75 non-DIA and 60 of 60 DIA files, inconclusive with no criterion failed (only 3 Astral DDA files, no closed-window DIA file); a fourth refused 0 of 86 non-DIA (12 Astral DDA) and 70 of 71 DIA files, inconclusive with no criterion failed (1 closed-window DIA file, minimum 5; see Raw DIA input is refused) |
