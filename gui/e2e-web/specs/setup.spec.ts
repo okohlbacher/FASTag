@@ -74,7 +74,7 @@ test('Generate tags after Characterize leaves the Species tab for the requested 
   await goTo(page, 'Setup')
   await setMock(page, 'nextPickResults', '/data/previous.tags.tsv')
   await toStep(page, 'Task')
-  await page.getByRole('button', { name: 'Open earlier results…' }).click()
+  await page.getByRole('button', { name: 'Open results…' }).click()
   await expect(page.getByRole('heading', { name: 'previous.tags.tsv' })).toBeVisible()
   expect(await mockState<RunCall[]>(page, 'runCalls')).toHaveLength(2)
 })

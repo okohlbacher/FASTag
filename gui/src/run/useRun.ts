@@ -792,7 +792,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       // (s.mzML writing s.spectra.mzML, queued too). The backend compares
       // canonical paths, refuses such a run and never cleans one up.
       const protect = [...new Set(jobs.map((j) => j.input))]
-      const calls = queue.map((j) => withWorkflow({ ...runParams(j.input, j.out, perJobOutputs(values, j.out)), protect }))
+      // One id per pass: History groups its jobs (m5 of the 1.16.5 UI test).
+      const pass = `${Date.now()}`
+      const calls = queue.map((j) => withWorkflow({ ...runParams(j.input, j.out, perJobOutputs(values, j.out)), protect, batch: pass }))
       // One question for the whole batch, before its first job.
       const check = await existingOutputs(calls)
       if (check.clashes.length) {

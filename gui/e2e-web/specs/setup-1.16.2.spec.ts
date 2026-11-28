@@ -79,7 +79,7 @@ test.describe('database-1: a Mass-shift survey without a database can still get 
     await goTo(page, 'History')
     const row = page.getByRole('table', { name: 'Run history' }).getByRole('row').filter({ hasText: 'run01.mzML' })
     await row.getByRole('button', { name: /^More actions for / }).click()
-    await row.getByRole('menuitem', { name: 'Settings into form' }).click()
+    await row.getByRole('menuitem', { name: 'Use these settings' }).click()
     await page.getByRole('status', { name: 'History' }).getByRole('button', { name: 'Go to Setup' }).click()
     expect(await ways(page)).toEqual({ fasta: true, proteome: true })
     // The run's None came back with its settings.

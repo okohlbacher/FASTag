@@ -124,11 +124,11 @@ describe('History', () => {
       rec('2', '/d/b.mzML', 'failed'),
       rec('1', '/d/a.mzML', 'ok', { tags: 2028 })
     ])
-    expect(rows.map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['c.mzML', 'b.mzML', 'a.mzML'])
+    expect(rows.map((r) => within(r).getAllByRole('cell')[1].querySelector('.hist-name')!.textContent)).toEqual(['c.mzML', 'b.mzML', 'a.mzML'])
     for (const r of rows.slice(0, 2)) {
       expect(r.textContent).toMatch(/incomplete/)
       expect(btn(r, 'Open')).toBeNull()
-      expect(await action(r, 'Reveal')).toBeNull()
+      expect(await action(r, 'Show in folder')).toBeNull()
       expect(await action(r, 'Copy command')).not.toBeNull()
     }
     expect(rows[0].textContent).toMatch(/Cancelled/)
@@ -146,7 +146,7 @@ describe('History', () => {
   it('Reveal shows the run\'s tags file through the backend\'s checked reveal', async () => {
     const mock = installMockBridge()
     const [row] = await showWith(mock, [rec('1', '/d/a.mzML', 'ok')])
-    await click((await action(row, 'Reveal'))!)
+    await click((await action(row, 'Show in folder'))!)
     expect(mock.revealCalls).toEqual([{ path: '/d/a.tags.tsv', folder: false }])
   })
 
@@ -176,7 +176,7 @@ describe('History', () => {
     await flush()
     expect(mock.historyDeleteCalls).toEqual(['2'])
     const left = within(screen.getByRole('table', { name: 'Run history' })).getAllByRole('row').slice(1)
-    expect(left.map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['a.mzML'])
+    expect(left.map((r) => within(r).getAllByRole('cell')[1].querySelector('.hist-name')!.textContent)).toEqual(['a.mzML'])
     expect(screen.getByRole('status', { name: 'History' }).textContent).toMatch(/b\.mzML.*files were kept/)
     // Focus is on the next row's first action, not on <body>.
     expect(document.activeElement).toBe(within(left[0]).getAllByRole('button')[0])
@@ -341,7 +341,7 @@ describe('History', () => {
     await pickSingle(mock, '/d/x.mzML')
     mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { species: true, tag_length: '5', not_a_param: 'x' } })]
     const [row] = await history()
-    await click((await action(row, 'Settings into form'))!)
+    await click((await action(row, 'Use these settings'))!)
     const note = screen.getByRole('status', { name: 'History' })
     expect(note.textContent).toMatch(/a\.mzML/)
     await goTo('setup')
@@ -370,7 +370,7 @@ describe('History', () => {
       rec('2', '/d/b.mzML', 'ok')
     ]
     const rows = await history()
-    await click((await action(rows[0], 'Settings into form'))!)
+    await click((await action(rows[0], 'Use these settings'))!)
     await click((await action(rows[1], 'Copy command'))!)
     expect(writeText).toHaveBeenCalledTimes(1)
     expect(note().textContent).toMatch(/settings of a\.mzML are in the form/)
@@ -394,7 +394,7 @@ describe('History', () => {
     expect(before).not.toBe('run-qc')
     mock.history = [rec('1', '/d/a.mzML', 'ok', { workflow: 'run-qc', params: { qc_out: '/d/a.qc.tsv', threads: '0', subsample_fraction: '0.1' } })]
     const [row] = await history()
-    await click((await action(row, 'Settings into form'))!)
+    await click((await action(row, 'Use these settings'))!)
     await goTo('setup')
     expect(chosen()).toBe('run-qc')
     // A run with its input lands on Outputs & run.
@@ -427,7 +427,7 @@ describe('History', () => {
     }
     mock.history = [rec('1', '/d/a.mzML', 'ok', { workflow: 'db-reduction', params })]
     const [row] = await history()
-    await click((await action(row, 'Settings into form'))!)
+    await click((await action(row, 'Use these settings'))!)
     await goTo('setup')
     expect(document.querySelector<HTMLElement>('button.task-tile[aria-current="true"]')?.dataset.task).toBe('db-reduction')
     expect(await formValue('shortlist_max_evalue')).toBe('0.1')
@@ -485,7 +485,7 @@ describe('History', () => {
     await renderApp(mock)
     mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { tag_length: '4' } })]
     const [row] = await history()
-    await click((await action(row, 'Settings into form'))!)
+    await click((await action(row, 'Use these settings'))!)
     await goTo('setup')
     expect(document.querySelector('input[name="task"]:checked')).toBeNull()
   })
@@ -493,7 +493,7 @@ describe('History', () => {
   it('a record without the parameters (from 1.13) offers no Settings into form; Open is off while a run is busy', async () => {
     const mock = installMockBridge()
     const [row] = await showWith(mock, [rec('1', '/d/a.mzML', 'ok')])
-    expect(await action(row, 'Settings into form')).toBeNull()
+    expect(await action(row, 'Use these settings')).toBeNull()
     await pickSingle(mock, '/d/x.mzML')
     await click(runButton())
     const [busyRow] = await history()
@@ -516,7 +516,7 @@ describe('History', () => {
     expect(m.getAttribute('aria-expanded')).toBe('true')
     const menu = within(row).getByRole('menu')
     expect(within(menu).getAllByRole('menuitem').map((b) => b.textContent)).toEqual([
-      'Reveal', 'Copy command', 'Settings into form', 'Re-run', 'Delete record'
+      'Show in folder', 'Copy command', 'Use these settings', 'Re-run', 'Delete record'
     ])
     expect(within(menu).getAllByRole('separator')).toHaveLength(1)
     expect(within(menu).getByRole('menuitem', { name: 'Delete record' }).getAttribute('data-action')).toBe('delete')
@@ -541,17 +541,17 @@ describe('History', () => {
     }
     m.focus()
     await key('ArrowDown')
-    expect(document.activeElement).toBe(within(row).getByRole('menuitem', { name: 'Reveal' }))
+    expect(document.activeElement).toBe(within(row).getByRole('menuitem', { name: 'Show in folder' }))
     await key('ArrowDown')
     expect(document.activeElement).toBe(within(row).getByRole('menuitem', { name: 'Copy command' }))
     await key('End')
     expect(document.activeElement).toBe(within(row).getByRole('menuitem', { name: 'Delete record' }))
     await key('ArrowDown') // wraps
-    expect(document.activeElement).toBe(within(row).getByRole('menuitem', { name: 'Reveal' }))
+    expect(document.activeElement).toBe(within(row).getByRole('menuitem', { name: 'Show in folder' }))
     await key('ArrowUp')
     expect(document.activeElement).toBe(within(row).getByRole('menuitem', { name: 'Delete record' }))
     await key('Home')
-    expect(document.activeElement).toBe(within(row).getByRole('menuitem', { name: 'Reveal' }))
+    expect(document.activeElement).toBe(within(row).getByRole('menuitem', { name: 'Show in folder' }))
     await key('Escape')
     expect(within(row).queryByRole('menu')).toBeNull()
     expect(document.activeElement).toBe(m)
@@ -574,5 +574,28 @@ describe('History', () => {
     const ask = within(row).getByRole('group', { name: 'Delete this record?' })
     expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Keep' }))
     expect(row.querySelectorAll('td.hist-actions button.danger')).toHaveLength(1)
+  })
+})
+
+// m5 of the 1.16.5 UI test: each row names its task; the jobs of one batch
+// pass sit under one header; a raw-DIA refusal reads as the Batch view says.
+describe('History: tasks and batches', () => {
+  it('names the task, groups a batch pass under a header, and says why a job was refused', async () => {
+    const { batchGroups, failureText } = await import('./HistoryView')
+    expect(batchGroups([{ batch: 'b1' }, { batch: 'b1' }, { batch: null }, { batch: 'b2' }])).toEqual(new Map([[0, 2], [3, 1]]))
+    expect(failureText({ status: 'failed', exitCode: 11 })).toBe(' (raw DIA, not tagged; exit 11)')
+    expect(failureText({ status: 'failed', exitCode: 3 })).toBe(' (exit 3)')
+    const mock = installMockBridge()
+    const all = await showWith(mock, [
+      { ...rec('3', '/d/c.mzML', 'failed'), exitCode: 11, workflow: 'run-qc', batch: 'p1' },
+      { ...rec('2', '/d/b.mzML', 'ok'), workflow: 'run-qc', batch: 'p1' },
+      { ...rec('1', '/d/a.mzML', 'ok'), workflow: 'species' }
+    ])
+    const rows = all.filter((r) => r.dataset.id)
+    expect(all[0].classList.contains('hist-batch')).toBe(true)
+    const table = screen.getByRole('table', { name: 'Run history' })
+    expect(within(table).getByRole('rowheader', { name: 'Batch of 2 files · Run QC' })).toBeDefined()
+    expect(rows.map((r) => r.querySelector('.hist-task')?.textContent)).toEqual(['Run QC', 'Run QC', 'Species'])
+    expect(rows[0].textContent).toContain('Failed (raw DIA, not tagged; exit 11)')
   })
 })

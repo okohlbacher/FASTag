@@ -184,6 +184,9 @@ pub struct RunParams {
     // RunRecord.workflow), never part of the argv.
     #[serde(default)]
     pub(crate) workflow: Option<String>,
+    // The batch pass the run is a job of: recorded only (RunRecord.batch).
+    #[serde(default)]
+    pub(crate) batch: Option<String>,
     // The inputs of the other jobs of a batch: no output of this run may be
     // one of them, and its cleanup never removes one (outputs::run_inputs).
     #[serde(default)]
@@ -1036,6 +1039,7 @@ pub fn record_of(
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
+        batch: None,
     }
 }
 
@@ -1061,6 +1065,7 @@ pub fn marker_of(files: &RunFiles<'_>, argv: &[String], start: u64) -> history::
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
+        batch: None,
     }
 }
 
@@ -1204,6 +1209,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     let (rec_input, rec_outputs, rec_cwd, rec_argv) = (params.input.clone(), outputs.clone(), cwd.clone(), command.clone());
     let rec_params = params.params.clone();
     let rec_workflow = params.workflow.clone();
+    let rec_batch = params.batch.clone();
     let rec_databases = dbs.clone();
     let run_marker = marker.clone();
     // The outputs whose identity the run commits when it ends with exit 0:
@@ -1249,6 +1255,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             let mut rec = record_of(&files, &rec_argv, start, end);
             rec.params = Some(rec_params);
             rec.workflow = rec_workflow;
+            rec.batch = rec_batch;
             rec.databases = rec_databases;
             rec.tags_identity = tags_identity;
             rec.open_identities = open_identities;

@@ -306,7 +306,7 @@ describe('shell: views', () => {
     await click(viewButton('History'))
     const table = await screen.findByRole('table', { name: 'Run history' })
     const rows = within(table).getAllByRole('row').slice(1)
-    expect(rows.map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['b.mzML', 'a.mzML'])
+    expect(rows.map((r) => within(r).getAllByRole('cell')[1].querySelector('.hist-name')!.textContent)).toEqual(['b.mzML', 'a.mzML'])
     expect(rows[0].textContent).toMatch(/Failed/)
     expect(rows[1].textContent).toMatch(/Finished/)
     expect(rows[0].textContent).toMatch(/0:41/)

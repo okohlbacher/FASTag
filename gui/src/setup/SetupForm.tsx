@@ -165,7 +165,7 @@ export interface SetupFormProps {
   // The Batch input's "Add files…" button, where focus goes when the queue
   // is cleared.
   addBatchRef: RefObject<HTMLButtonElement | null>
-  // "Open earlier results…" under the chooser.
+  // "Open results…" under the chooser.
   onOpenResults(): void
   // The inspector's checks of the input (inspector/InspectorPanel.tsx).
   inspector?: JSX.Element | null
@@ -1446,7 +1446,7 @@ export default function SetupForm({
   const tile = taskById(session.tile)
   const stillMissing = missing.length > 0 ? <span className="still-missing">Still missing: {missingText(missing)}</span> : undefined
   // The page header: the step's title (focused on a step change), one line
-  // of context, and the page's actions: Presets and Open earlier results…
+  // of context, and the page's actions: Presets and Open results…
   // on every step (Continue last run on step 1).
   const title = step === 1 ? 'What do you want to do?' : step === 2 ? `Inputs for ${taskLabel}` : step === 3 ? `Settings for ${taskLabel}` : 'Outputs and run'
   const context =
@@ -1480,7 +1480,7 @@ export default function SetupForm({
           <div className="row tight start-row">
             <PresetMenu session={session} withSave={step === 3} />
             <button type="button" onClick={onOpenResults}>
-              Open earlier results…
+              Open results…
             </button>
           </div>
         )

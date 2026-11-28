@@ -216,6 +216,8 @@ export interface RunRecord {
   // The Setup workflow it was started from (setup/tasks.ts TaskId); absent
   // in records before 1.15.4.
   workflow?: string | null
+  // The batch pass the run was a job of (history.rs RunRecord.batch).
+  batch?: string | null
 }
 
 // The reply of `run` (fastag.rs RunStarted). The run's events come on the

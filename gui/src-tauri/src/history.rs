@@ -71,6 +71,11 @@ pub struct RunRecord {
     /// records before 1.15.4 and for runs of no workflow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
+    /// The batch pass the run was one job of (RunParams.batch): History
+    /// groups the jobs of one pass. Absent for a single run and in records
+    /// before 1.16.6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<String>,
     /// The databases the run read (-fasta, -entrapment_fasta), each as it
     /// was when the run started (fasta.rs identity_of): the only files the
     /// Spectrum tab's alignment of this run reads. Absent in records before
@@ -409,6 +414,7 @@ mod tests {
             databases: Vec::new(),
             tags_identity: None,
             open_identities: Vec::new(),
+        batch: None,
         }
     }
 

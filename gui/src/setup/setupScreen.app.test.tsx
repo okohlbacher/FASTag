@@ -173,7 +173,7 @@ describe('Setup: the task chooser', () => {
     await renderColdApp(mock)
     expect(document.querySelector('button.task-tile[data-task="open-results"]')).toBeNull()
     mock.nextPickResults = '/d/old.tags.tsv'
-    await click(screen.getByRole('button', { name: 'Open earlier results…' }))
+    await click(screen.getByRole('button', { name: 'Open results…' }))
     expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Tags')
     await waitFor(() => expect(mock.resultsOpenCalls).toEqual(['/d/old.tags.tsv']))
   })

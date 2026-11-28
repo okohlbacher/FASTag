@@ -161,7 +161,7 @@ export function OriginRow({ session }: { session: Session }): JSX.Element {
 }
 
 /// The start row, the page actions of step 1: Continue last run, Presets
-/// and Open earlier results….
+/// and Open results….
 export function StartRow({ session, onOpenResults }: { session: Session; onOpenResults(): void }): JSX.Element {
   const { lastUsed, lastUsedDiff } = session
   const lastTask = session.lastWorkflow ? taskById(session.lastWorkflow) : undefined
@@ -182,7 +182,7 @@ export function StartRow({ session, onOpenResults }: { session: Session; onOpenR
       )}
       <PresetMenu session={session} />
       <button type="button" onClick={onOpenResults}>
-        Open earlier results…
+        Open results…
       </button>
     </div>
   )
