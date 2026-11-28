@@ -11,6 +11,8 @@
 #     of {id, tag_name, draft, body, assets: [{id, name, size, digest}]}
 #   gh run download <id> --repo R --name N --dir D
 #     -> copies $GH_FIXTURES/artifacts/<id>/<N>/ into D
+#   gh release download <tag> --repo R -p <name> -D D
+#     -> copies $GH_FIXTURES/release-assets/<tag>/<name> into D
 #   gh api repos/R/actions/artifacts/<aid>/zip
 #     -> a zip of $GH_FIXTURES/artifacts/<run>/<N>/, where $GH_FIXTURES/artids/<aid>
 #        holds "<run>/<N>" (the test's arts() writes both)
@@ -29,6 +31,14 @@ if [ "$1" = run ] && [ "$2" = download ]; then
   src="$F/artifacts/$id/$name"
   [ -d "$src" ] || { echo "no artifact $name in run $id" >&2; exit 1; }
   mkdir -p "$dir" && cp -R "$src/." "$dir/"
+  exit 0
+fi
+if [ "$1" = release ] && [ "$2" = download ]; then  # gh release download TAG --repo R -p NAME -D DIR
+  tag=$3; shift 3; pat=""; dir=""
+  while [ $# -gt 0 ]; do case "$1" in -p) pat=$2; shift 2;; -D) dir=$2; shift 2;; *) shift;; esac; done
+  src="$F/release-assets/$tag/$pat"
+  [ -f "$src" ] || { echo "no asset $pat in $tag" >&2; exit 1; }
+  mkdir -p "$dir" && cp "$src" "$dir/"
   exit 0
 fi
 [ "$1" = api ] || { echo "stub-gh: unsupported: $*" >&2; exit 2; }

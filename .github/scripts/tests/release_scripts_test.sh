@@ -303,5 +303,28 @@ line.png"'); dos false "an odd file name (newline) is still one path" "$B5" "$B6
 dos true "no base revision" "" "$B6"
 dos true "an unknown revision" "0123456789012345678901234567890123456789" "$B6"
 
+# ------------------------------------------------------------------ openms-prebuilt.sh fetch (R2)
+OM="$W/om"; mkdir -p "$OM/src/openms-install/lib"; echo lib > "$OM/src/openms-install/lib/libOpenMS.so"
+"$PY" "$S/det-tar.py" create "$OM/src/openms-install" "$OM/k1.tar.gz" > /dev/null
+DG=$("$PY" "$S/det-tar.py" digest "$OM/src/openms-install")
+REL8=deps-openms-70cebcd1
+pf() {  # expect case-name [pin-digest] [release-json]
+  fixtures; mkdir -p "$F/release-assets/$REL8" "$F/ws"; cp "$OM/k1.tar.gz" "$F/release-assets/$REL8/k1.tar.gz"
+  echo "${4-{\"prerelease\": true, \"draft\": false, \"tag_name\": \"$REL8\"}}" > "$F/repos_o_r_releases_tags_$REL8.json"
+  [ -n "${3-$DG}" ] && echo "${3-$DG}  k1" > "$F/pins"
+  : > "$F/out"
+  (cd "$F/ws" && env GITHUB_REPOSITORY=$R GH_TOKEN=x OPENMS_REF=70cebcd14442cecd6bcd9794fb6786d3342cacc6 KEY=k1 PIN_FILE="$F/pins" \
+     GITHUB_OUTPUT="$F/out" RUNNER_TEMP="$F" bash "$S/openms-prebuilt.sh" fetch > "$F/log" 2>&1)
+  if grep -qx "got=$1" "$F/out" && if [ "$1" = true ]; then [ -f "$F/ws/openms-install/lib/libOpenMS.so" ]; else [ ! -e "$F/ws/openms-install" ]; fi; then
+    ok "R2: openms-prebuilt: $2"; else bad "R2: openms-prebuilt: $2" "$F/log"; fi
+}
+pf true "the pinned install is unpacked"
+pf false "another digest is refused (and nothing is left behind)" 0000000000000000000000000000000000000000000000000000000000000000
+pf false "an unpinned key builds from source" ""
+pf false "a release that is not a prerelease is refused" "$DG" "{\"prerelease\": false, \"draft\": false, \"tag_name\": \"$REL8\"}"
+mkdir -p "$OM/evil/openms-install"; ln -s /etc "$OM/evil/openms-install/etc"; "$PY" "$S/det-tar.py" create "$OM/evil/openms-install" "$OM/evil.tar.gz" > /dev/null
+mkdir -p "$OM/x"; "$PY" "$S/det-tar.py" extract "$OM/evil.tar.gz" "$OM/x" openms-install > /dev/null 2>&1 \
+  && bad "R2: det-tar: a link out of the tree is refused" || { [ ! -e "$OM/x/openms-install" ] && ok "R2: det-tar: a link out of the tree is refused, nothing unpacked" || bad "R2: det-tar left files"; }
+
 echo "release_scripts_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]
