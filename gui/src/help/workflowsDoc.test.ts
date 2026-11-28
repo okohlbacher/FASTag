@@ -8,7 +8,8 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import manifest from '../params.generated.json'
-import { ALWAYS_SENT, PARAMS, SECTIONS, humanName, uiOf } from '../paramLayout'
+import { ALWAYS_SENT, PARAMS, SECTIONS, UNIT_PARAMS, dependsOf, humanName, masters, uiOf, valueOfUnit } from '../paramLayout'
+import { advancedParams, ownerOf, WIRED } from '../setup/SetupForm'
 import { INSTRUMENTS, presetText } from '../setup/presets'
 import { PRODUCTS } from '../setup/products'
 import { TASKS, TASK_GROUPS, TILE_ORDER, LANDING_TASK, taskById, type Task } from '../setup/tasks'
@@ -50,7 +51,14 @@ function where(name: string): string {
   }
   const wiredBy = PRODUCTS.filter((p) => p.flag === name || (p.also && name in p.also))
   if (wiredBy.length) parts.push(`set by ${wiredBy.map((p) => `“${p.label}”`).join(', ')}`)
-  if (ui.section !== 'Common') parts.push('Advanced')
+  if (UNIT_PARAMS.has(name)) parts.push(`the unit beside ${humanName(valueOfUnit(name)!)}`)
+  const owner = WIRED.has(name) ? null : ownerOf(name)
+  if (owner?.revealCount) parts.push('Spectra to read › Custom count…')
+  // Where Advanced shows it, as SetupForm lays Advanced out per workflow.
+  const adv = TASKS.filter((t) => advancedParams(t).includes(name))
+  if (adv.length) parts.push(`Advanced (${adv.length === TASKS.length ? 'all' : ws(adv)})`)
+  const needs = dependsOf(name).filter((d) => !d.replaced).flatMap(masters)
+  if (needs.length) parts.push(`needs ${needs.map(humanName).join(' or ')}`)
   return parts.join('; ')
 }
 
@@ -88,7 +96,9 @@ export function tileTable(): string {
 }
 
 export function presetList(): string {
-  return INSTRUMENTS.map((p) => `- ${presetText(p)}: ions ${p.ions ?? 'by'}${p.hybrid ? `, hybrid spectra ${p.hybrid}` : ''}`).concat('- Custom: the tolerance and its unit as fields').join('\n')
+  const ions = (p: (typeof INSTRUMENTS)[number]): string =>
+    p.ions === 'auto' ? `c/z ions for electron-activated spectra (\`ion_series auto\`), hybrid spectra ${p.hybrid === 'both' ? 'as b/y and c/z (`ion_series_hybrid both`)' : 'as b/y'}` : 'b/y ions'
+  return INSTRUMENTS.map((p) => `- ${presetText(p)}: ${ions(p)}`).concat('- Custom: the tolerance and its unit as fields').join('\n')
 }
 
 export function settingsTable(): string {
@@ -105,6 +115,8 @@ export function regenerate(doc: string): string {
   let out = doc
   for (const [name, gen] of Object.entries(BLOCKS)) {
     const re = new RegExp(`(<!-- generated:${name} -->\\n)(?:[\\s\\S]*?\\n)?(<!-- /generated:${name} -->)`)
+    if (out.split(`<!-- generated:${name} -->`).length !== 2 || out.split(`<!-- /generated:${name} -->`).length !== 2)
+      throw new Error(`doc/GUI-WORKFLOWS.md must have exactly one generated:${name} block`)
     if (!re.test(out)) throw new Error(`doc/GUI-WORKFLOWS.md has no generated:${name} block`)
     out = out.replace(re, (_m, a: string, b: string) => `${a}${gen()}\n${b}`)
   }
@@ -122,6 +134,23 @@ describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
   it('names the manifest count everywhere it gives one', () => {
     const n = manifest.params.length
     for (const m of doc.matchAll(/\b(\d{3}) param(?:eter)?s\b|\ball (\d{3})\b/g)) expect(Number(m[1] ?? m[2]), m[0]).toBe(n)
+  })
+
+  it('the values table of section 1 has every value each workflow sets', () => {
+    const table = doc.slice(doc.indexOf('### Values each workflow sets'), doc.indexOf('## 2. Parameters per workflow'))
+    for (const t of TASKS) {
+      const row = table.split('\n').find((l) => l.startsWith(`| ${W[t.id]} |`)) ?? ''
+      for (const [k, v] of Object.entries(t.values)) {
+        if (k === 'threads') continue
+        const shown = typeof v === 'string' && /\.(tsv|fasta|json|params)$/.test(v) ? `\`${k}\`` : `\`${k} ${String(v)}\``
+        expect(row, `${W[t.id]} ${k}`).toContain(shown)
+      }
+    }
+  })
+
+  it('a duplicated generated block is refused', () => {
+    const twice = doc.replace('<!-- /generated:presets -->', '<!-- /generated:presets -->\n<!-- generated:presets -->\n- stale\n<!-- /generated:presets -->')
+    expect(() => regenerate(twice)).toThrow(/exactly one generated:presets/)
   })
 
   it('2.4 names every global group', () => {

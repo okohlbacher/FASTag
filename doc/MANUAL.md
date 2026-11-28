@@ -27,16 +27,16 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
    report the run's quality or rank spectra by how identifiable they are. Click
    **Continue with Generate tags ›**.
 2. **Inputs**: **Checks before the run** reads the file's metadata. Here the instrument is an LTQ
-   Orbitrap XL, which can read MS2 in either analyser. Its instrument configuration does not say
-   which, but the MS2's filter strings say `ITMS`: since 1.16.4 the app detects ion-trap MS2 from
+   Orbitrap XL, which can measure MS2 in either analyser. Its instrument configuration does not say
+   which, but the filter strings of its MS2 spectra say `ITMS`: since 1.16.4 the app detects ion-trap MS2 from
    them and warns that they are tagged at 0.5 Da while the reports use the 20 ppm default.
 3. The **Instrument** preset under **About these spectra** sets the fragment tolerance. MS2
    spectra that the file marks as ion-trap (in the Thermo filter string, `ITMS`, or in the
    spectrum's instrument configuration) are tagged at 0.5 Da regardless of the preset (Advanced ›
    Fragment tolerance by analyzer › **Tolerance by analyzer**, on by default). The preset's tolerance applies to all
    other spectra and to the placement and mass-shift reports, so it must match the analyser that
-   read the MS2: about 20 ppm for Orbitrap, Astral or TOF MS2, 0.5 Da for ion-trap MS2. This
-   file's spectra are marked `ITMS`, so its tags are read at 0.5 Da with any preset; choose
+   measured the MS2: about 20 ppm for Orbitrap, Astral or TOF MS2, 0.5 Da for ion-trap MS2. This
+   file's spectra are marked `ITMS`, so its tags are read at 0.5 Da regardless of the preset; choose
    **Ion trap CID 0.5 Da**, which also clears the warning and gives the reports of the other
    tasks a Da tolerance.
 4. **Settings** keeps the task's values (tag length 3, extension 3).
@@ -57,11 +57,11 @@ on each side (`nterm_mass`, `cterm_mass`), the E-value (smaller is better) and, 
 it occurs. Filter by text, length, E-value or database hit; **Export shown rows…** saves what is
 shown.
 
-With a FASTA, the CLI option `-fasta_proteins <n>` (which the GUI sets to 3) also writes which
+With a FASTA, the command-line option `-fasta_proteins <n>` (which the app sets to 3) also writes which
 proteins the tag occurs in and where: `db_proteins` lists up to n of them as
 `identifier@start-end` (1-based positions in the protein), `db_genes` their gene names (`GN=` in
 the FASTA header, `-` when there is none) and `db_protein_count` how many proteins hold the tag in
-all. Only matches in the orientation `fasta_hit` names count, target proteins come before decoys,
+all. Only matches in the orientation `fasta_hit` names count; target proteins come before decoys,
 and entrapment matches name proteins of the entrapment database. A protein is named by its
 identifier only, so give each entry its own: when entries repeat an identifier the run warns, and
 the Spectrum tab names such a protein with the positions but does not align the tags on it.
@@ -74,7 +74,7 @@ and Mass shifts tables, a click on a scan (it has the spectrum icon) opens it th
 ![A tag drawn on its spectrum](images/manual-04-spectrum.png)
 
 The stick plot shows the peaks FASTag used; the tag's b and y ladders are drawn over them on
-their own lines, each labelled with its series as judged from the peaks (**b or y?** when it is not
+their own lines, each labelled with its series as judged from the peaks (**b or y?** when the series cannot be
 told apart), with the mass error of each step. Below the plot, a run with a FASTA aligns the tag on its
 proteins (**Alignment on the database**), and the table lists the spectrum's other tags.
 
@@ -131,29 +131,31 @@ Without a database the run still starts, but writes the tags table only: the shi
 tags from 8 residues (human, mouse) or 7 (yeast, E. coli); the workflow's Extension 3 reaches 9.
 
 **Identifiability triage** writes one row per MS/MS spectrum, tagged or not (the identifiability
-table, which the command line calls the census), and the **Triage** tab ranks it. Besides the best
-tag and its E-value, the table gives:
+table, which the command line calls the census), and the **Triage** tab ranks it. Besides figures of
+the best tag (its E-value, length and confidence, not the tag itself), the table gives:
 
 | Column in the app | In the file | What it is |
 |---|---|---|
 | **Longest tag** | `max_len` | The longest tag of the spectrum. |
-| **Residues covered** | `res_cover` | How many residues of the peptide the spectrum's tags cover together. A tag read on b ions is placed by its orientation when a Filter database match tells it; otherwise the tags are folded so that a stretch read on b and on y ions counts once, and the cover is a lower bound (`res_cover_exact` 0, marked approximate). |
-| **Total ion current** | `tic` | The summed intensity of the spectrum's peaks, as read, before any peak is removed. |
-| **Xrea** | `xrea` | How unevenly that intensity is spread over the peaks (Na and Paek, J Proteome Res 2006): 0 when all peaks are equally intense, higher when a few strong peaks stand out over many weak ones, always below 1. |
+| **Residues covered** | `res_cover` | How many residues of the peptide the spectrum's tags cover together. A tag read from b ions is placed by its orientation when a Filter database match determines it; otherwise the tags are folded so that a stretch read on b and on y ions counts once, and the cover is a lower bound (`res_cover_exact` 0, marked approximate). |
+| **Total ion current** | `tic` | The summed intensity of the spectrum's peaks as read (those with a positive intensity), before any peak is removed; 0 for a spectrum without such a peak. |
+| **Xrea** | `xrea` | How unevenly that intensity is spread over the same peaks (Na and Paek, J Proteome Res 2006): 0 when all peaks are equally intense or there is only one, higher when a few strong peaks stand out over many weak ones, always below 1; empty for a spectrum without such peaks. |
 
 Total ion current and Xrea are candidate features for predicting identification; FASTag makes no
 call from them. A table written before FASTag 1.16.5 (census format 3 or older) has neither. The
 run summary gives the cap on the tags per spectrum (Tags per spectrum, `max_tags`). Give the
 identifications of the same run (idXML or mzIdentML) under **Add optional input** to mark which
-spectra your search identified: an unidentified spectrum with a strong tag (E-value 0.01 or below)
-is a triage candidate. The score is experimental and not an error rate.
+spectra your search identified: an unidentified spectrum whose best tag is at or below the
+**Triage E-value** (Settings, 0.01 by default) is a triage candidate. The score is experimental and
+not an error rate.
 
 ## 4. Database reduction
 
 **Database reduction** places the tags on a protein FASTA (**Protein database**, required in
 Inputs) and writes a ranked protein shortlist, a reduced FASTA (the shortlisted proteins plus your
 **Background proteins**, such as the host proteome and contaminants) and a configuration for Sage,
-Comet or MSFragger. Choose the engine and the protease under **About these spectra** in Inputs;
+Comet or MSFragger (for Comet, a fragment to merge into your `comet.params`, unless you give your
+own Comet template in Inputs). Choose the engine and the protease under **About these spectra** in Inputs;
 Settings holds the variable modifications written into the configuration. Results open on the
 **Shortlist** tab, which ranks the proteins and shows where the reduced FASTA and the configuration
 were written.
@@ -163,14 +165,15 @@ the reduced FASTA with your engine. Sage and Comet make their own decoys; for MS
 reversed `rev_` decoys to the reduced FASTA. The workflow sets the shortlist recipe of
 [SHORTLIST.md](SHORTLIST.md) (tag length 4, extension 6, at least 1 spectrum per protein, gapped
 placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages). With E-value 100 it
-passed its held-out test on large metaproteome databases; FASTag's own recipe default, E-value 10,
-is not validated. When no protein reaches the minimum and no background proteins are given, the
+passed its held-out test on large metaproteome databases (searched with Sage). With MSFragger and a
+tryptic shortlist, Settings shows FASTag's own recipe value, E-value 10, which is not validated: it
+passed its second held-out test and failed the third. When no protein reaches the minimum and no background proteins are given, the
 reduced FASTA would be empty: neither it nor the configuration is written, and the run counts as
 failed.
 
 ## 5. Batch runs
 
-Every task runs on several files. In **Inputs**, switch **One file | Batch** to **Batch**, then
+Every task can run on several files. In **Inputs**, switch **One file | Batch** to **Batch**, then
 **Add files…** or **Add folder…** (the spectra files directly inside the folder). Each file runs in
 turn with the same settings, and writes its tags and reports beside its input, named after it
 (`sample1.tags.tsv`, `sample1.digest.tsv`); **Change…** beside Output folder sends them elsewhere,
