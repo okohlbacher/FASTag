@@ -284,7 +284,7 @@ export const FAQ: FaqEntry[] = [
     group: 'Few or no tags',
     question: 'The log warns "No two peaks anywhere in this file are closer than …"',
     symptoms: <>A warning in the log that names a distance between peaks and the fragment tolerance.</>,
-    causes: [<>The peaks of this file lie much further apart than the tolerance. That is what low-resolution (ion-trap) spectra look like when read with a high-resolution tolerance. With {humanName('tolerance_by_analyzer')} on (the default), ion-trap spectra that the file marks as such are tagged at 0.5 Da, so the warning points to spectra whose analyser the file does not name.</>],
+    causes: [<>The peaks of this file lie much further apart than the tolerance. That is what low-resolution (ion-trap) spectra look like when read with a high-resolution tolerance. FASTag gives this warning for an MGF file, which names no analyser, or when {humanName('tolerance_by_analyzer')} is off; otherwise ion-trap spectra that the file marks as such are tagged at their own tolerance (0.5 Da by default).</>],
     fixes: [<>If the MS2 spectra come from an ion trap, choose the Instrument preset Ion trap CID 0.5 Da. The input checks may identify the instrument and suggest an Instrument preset. Confirm the analyser that measured MS2 before applying it: an instrument with more than one analyser does not always say which one was used.</>]
   },
   {
@@ -354,7 +354,7 @@ export const FAQ: FaqEntry[] = [
       <>Clear all three reference fields to use the bundled reference, or give all three.</>,
       <>If the taxonomy files that come with the app are missing, install the app again.</>,
       <>
-        For a build or install without the index: download {TAXONOMY_ASSET} from the release page and unpack it (for example with tar -xzf {TAXONOMY_ASSET}). Copy tax_k7.taxdb from its share-FASTag-taxonomy folder into the folder the check before the run names, or set the environment variable FASTAG_TAXONOMY_DIR to the unpacked share-FASTag-taxonomy folder itself, which holds the taxonomy files beside the index, and start the app again. Or turn the species report off.
+        For a build or install without the index: download {TAXONOMY_ASSET} from the release page and unpack it (for example with tar -xzf {TAXONOMY_ASSET}). Copy tax_k7.taxdb from its share-FASTag-taxonomy folder into the folder the check before the run names, or set the environment variable FASTAG_TAXONOMY_DIR to the unpacked share-FASTag-taxonomy folder itself, which holds the taxonomy files beside the index, and start the app again. The experimental decoy presence call also needs species_call.tsv in that folder, which the index-only download lacks (it is in data/taxonomy of the FASTag sources). Or turn the species report off.
       </>
     ]
   },
@@ -486,7 +486,7 @@ export const FAQ: FaqEntry[] = [
         de.openms.fastag/taxdb in XDG_CACHE_HOME, when that is set to a full path) and %LOCALAPPDATA%\de.openms.fastag\taxdb on Windows. On a fast computer the unpacking takes
         about 3 seconds.
       </>,
-      <>If several runs start at the same time, only one unpacks the index and the others wait for it, for up to 5 minutes; a run that waits longer unpacks the index in memory for itself.</>
+      <>If several runs start at the same time, only one unpacks the index and the others wait for it, for up to 5 minutes by default (FASTAG_TAXDB_CACHE_WAIT, in seconds); a run that waits longer unpacks the index in memory for itself.</>
     ],
     fixes: [
       <>Nothing needs fixing. You can delete the taxdb folder to free the space; the next species run unpacks the index again.</>,
@@ -496,7 +496,7 @@ export const FAQ: FaqEntry[] = [
         be used, FASTag unpacks in memory and says so in the log.
       </>,
       <>
-        On Windows, uninstalling keeps the unpacked index unless you tick Delete app data; a folder you set with FASTAG_TAXDB_CACHE is never removed. See <L to="faq-windows-install">Where FASTag installs on Windows</L>.
+        On Windows, uninstalling keeps the unpacked index unless you tick Delete app data, which removes the app&apos;s data folders and what lies inside them; a folder you set with FASTAG_TAXDB_CACHE outside them is not removed. See <L to="faq-windows-install">Where FASTag installs on Windows</L>.
       </>
     ]
   }

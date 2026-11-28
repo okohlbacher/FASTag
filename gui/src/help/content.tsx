@@ -548,10 +548,12 @@ export const TAGS: HelpPage = {
             </tbody>
           </table>
           <p>
-            An unvalidated preset was not tested against the benchmark the others were chosen on. Spectra the file
-            marks as ion-trap are tagged at 0.5 Da regardless of the preset (Advanced ›{' '}
-            {groupOf('tolerance_by_analyzer')}); the preset sets the tolerance of all other spectra and of the
-            reports. See <L to="tags-tolerance">Choosing a fragment tolerance</L> and{' '}
+            An unvalidated preset was not tested against the benchmark the others were chosen on. Electron-activated
+            spectra are told apart by the file&apos;s activation information; MGF and mzPeak spectra are read as b/y.
+            While <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default,
+            Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at the{' '}
+            <L to="param-fragment_tolerance_itms">ion-trap tolerance</L> (0.5 Da by default) regardless of the preset;
+            the preset sets the tolerance of all other spectra and of the placement and mass-shift reports. See <L to="tags-tolerance">Choosing a fragment tolerance</L> and{' '}
             <L to="tags-ions">Choosing ion series</L>.
           </p>
         </>
@@ -1212,7 +1214,7 @@ export const SPECIES: HelpPage = {
           </p>
           <p>
             Only tags without a gap count by default, because the two residues across a gap are inferred; including them
-            in moved the true genus from rank 1 to rank 20 on a public test run (<L to="param-species_use_gapped">use
+            moved the true genus from rank 1 to rank 20 on a public test run (<L to="param-species_use_gapped">Count
             gapped tags</L>). Tags need at least 7 residues. The <strong>Species</strong> and{' '}
             <strong>Characterize a run</strong> workflows use <L to="param-tag_length">tag length</L> 3 with{' '}
             <L to="param-extension">extension</L> 2, which can reach 7; only tags that actually grow that far
@@ -1510,13 +1512,13 @@ export const GLOSSARY: GlossEntry[] = [
   { id: 'gloss-ppm', term: 'ppm and Da', text: <>Two units of tolerance. Da (dalton) is an absolute mass; ppm (parts per million) is relative: 20 ppm at m/z 500 is 0.01. <L to="param-fragment_tolerance">Fragment tolerance</L>.</> },
   { id: 'gloss-precursor', term: 'Precursor', text: <>The peptide ion selected in MS1 and broken for an MS2 spectrum. <L to="tags-spectrum">MS2 spectrum</L>.</> },
   { id: 'gloss-protease', term: 'Protease', text: <>An enzyme that cuts proteins into peptides at certain residues, such as trypsin after K and R. <L to="digest-ends">Digest</L>.</> },
-  { id: 'gloss-q-value', term: 'q-value and false discovery rate (FDR)', text: <>The false discovery rate is the expected share of wrong results among those accepted. A result&apos;s q-value is the lowest FDR at which it would be accepted, as a search engine reports it for an identification (Identifiability triage reads it from your identifications: <L to="param-census_ids_fdr">ID q-value</L>). FASTag gives no FDR per tag, and the species q-value only ranks taxa (<L to="species-limits">When to trust a call</L>). <L to="results-nofdr">No error rate per tag</L>.</> },
+  { id: 'gloss-q-value', term: 'q-value and false discovery rate (FDR)', text: <>The false discovery rate is the expected share of wrong results among those accepted. A result&apos;s q-value is the lowest FDR at which it would be accepted, as a search engine reports it for an identification (Identifiability triage reads it from your identifications: <L to="param-census_ids_fdr">ID q-value</L>). FASTag gives no FDR per tag, and the species q-value helps read the ranking but is not a calibrated error rate (<L to="species-limits">When to trust a call</L>). <L to="results-nofdr">No error rate per tag</L>.</> },
   { id: 'gloss-reconciliation', term: 'Reconciliation', text: <>Placing a tag in the tryptic peptides of a protein database by its flanking masses. <L to="digest-gaps">Mass gaps</L>.</> },
   { id: 'gloss-residue-mass', term: 'Residue mass', text: <>The mass an amino acid adds to a peptide chain, for example 128.095 Da for K and 113.084 Da for L. <L to="tags-tag">Sequence tag</L>.</> },
   { id: 'gloss-sdrf', term: 'SDRF', text: <>Sample and Data Relationship Format: a tab-separated metadata file connecting samples, preparation and instrument information to data files. The GUI compares these annotations with batch results and run settings, and can export proposed corrections for review. Loading an SDRF does not configure the run. <L to="workflow-sdrf">SDRF comparison</L>.</> },
   { id: 'gloss-seed', term: 'Seed', text: <>A first tag of exactly tag length residues, before extension. <L to="tags-seed">Seeds</L>.</> },
   { id: 'gloss-silac', term: 'SILAC', text: <>Labelling by growing cells in medium containing heavy K and R (for example Lys8, Arg10). <L to="digest-labels">Labels</L>.</> },
-  { id: 'gloss-strong-tag', term: 'Strong tag', text: <>A spectrum&apos;s best tag with an <L to="gloss-e-value">E-value</L> of 0.01 or below. The Run QC tag yield counts spectra with a strong tag. The Triage headline and its candidates use the <L to="param-census_triage_evalue">Triage E-value</L> instead, which is 0.01 by default and can be set. A strong tag is still not an identification. <L to="workflow-triage">Identifiability triage</L>.</> },
+  { id: 'gloss-strong-tag', term: 'Strong tag', text: <>A spectrum&apos;s best tag with an <L to="gloss-e-value">E-value</L> of 0.01 or below. The Run QC tag yield counts spectra with a strong tag. Identifiability triage uses the <L to="param-census_triage_evalue">Triage E-value</L> of the run instead (0.01 by default): its headline counts the spectra at or below it, and FASTag marks the candidates in the table with it. A strong tag is still not an identification. <L to="workflow-triage">Identifiability triage</L>.</> },
   { id: 'gloss-tag', term: 'Sequence tag', text: <>A short piece of peptide sequence read from the distances between peaks of an MS2 spectrum. <L to="tags-tag">Sequence tag</L>.</> },
   { id: 'gloss-tagged', term: 'Tagged spectrum', text: <>A spectrum with at least one reported tag: a tag passed the <L to="param-max_evalue">E-value cutoff</L> (20 by default). For a gapped tag the cutoff applies before the gap penalty, so its printed E-value can be higher than the cutoff. Tagged says that a tag was written, not that it is right; a <L to="gloss-strong-tag">strong tag</L> is the stricter count. <L to="results-evalue">E-value</L>.</> },
   { id: 'gloss-taxon', term: 'Taxon and rank', text: <>A group of organisms in the NCBI taxonomy, such as the genus Homo; its rank is its level (species, genus, family …). <L to="species-howto">Species detection</L>.</> },

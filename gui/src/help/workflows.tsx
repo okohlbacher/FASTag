@@ -174,13 +174,15 @@ export const WORKFLOWS: HelpPage = {
           <p>
             <strong>Database reduction</strong> places the tags on a protein FASTA and writes a ranked protein
             shortlist, a reduced FASTA (the shortlisted proteins plus your background proteins) and a configuration
-            for Sage, Comet or MSFragger. The shortlist is a search-space reduction, not an identification and not
+            for Sage, Comet or MSFragger (for Comet, a fragment to merge into your comet.params, unless you give your
+            own Comet template under About these spectra). The shortlist is a search-space reduction, not an identification and not
             FDR-controlled: search the reduced FASTA with your engine. Sage and Comet make their own decoys; for
             MSFragger, FASTag appends reversed <code>rev_</code> decoys to the reduced FASTA.
           </p>
           <p>
             The workflow sets the shortlist recipe of doc/SHORTLIST.md (tag length 4, extension 6, at least 1 spectrum per
             shortlisted protein, gapped placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages) as its default recipe.
+            With MSFragger and trypsin, Settings shows E-value 10 instead, FASTag&apos;s own recipe value, unless you entered another.
             With E-value 100 it passed its held-out test on large metaproteome databases (PXD045390, Sage: 96 % of the
             full-search peptides kept with 20–33 % of the proteins). FASTag&apos;s own recipe default, E-value 10, is <strong>not validated</strong>: with
             MSFragger and the tryptic shortlist it passed its second held-out test and failed the third (8 new runs:
@@ -213,8 +215,9 @@ export const WORKFLOWS: HelpPage = {
           <p>
             <strong>Reading the overview.</strong> Above the table, the overview counts every spectrum, regardless
             of the filter. The headline is the share of the processed spectra whose best tag is at or below the{' '}
-            <L to="param-census_triage_evalue">Triage E-value</L> (0.01 by default, a{' '}
-            <L to="gloss-strong-tag">strong tag</L>). A spectrum with any tag that passed the{' '}
+            <L to="param-census_triage_evalue">Triage E-value</L> the run used, as its tile says (0.01 by default, a{' '}
+            <L to="gloss-strong-tag">strong tag</L>; for a table no run of this app wrote, 0.01). The candidates are the
+            ones FASTag marked in the table. A spectrum with any tag that passed the{' '}
             <L to="param-max_evalue">E-value cutoff</L> (20 by default) counts as{' '}
             <L to="gloss-tagged">tagged</L>; that is not a quality call. The first chart compares the peptide length the
             precursor mass implies with the length of the tags; if every tag has the same length (Extension 0),
@@ -222,7 +225,8 @@ export const WORKFLOWS: HelpPage = {
             the <L to="param-max_tags">Tags per spectrum</L> limit (per seed length). The third shows how much
             of the peptide the tags cover; on an older table without a residue cover it is approximate. Without
             a <L to="param-fasta">Filter database</L> match the app cannot tell a b from a y reading, so the cover
-            is folded: a lower bound, marked &ldquo;approximate: orientation unresolved&rdquo;.
+            is folded: a lower bound, marked approximate. A gapped tag also makes the cover a lower bound, since a gap
+            does not say where its two residues meet.
           </p>
           <p>
             <strong>Reading the table.</strong> One row per MS2 spectrum: the{' '}
@@ -309,7 +313,7 @@ export const WORKFLOWS: HelpPage = {
             <li>The best name, as the Mass-shift table and the Overview&apos;s Top mass shift give it: an isotope error when the gap is 1, 2 or 3 × 1.00336 Da (the <code>isotope_error</code> column, or within 0.02 Da of it when the row lists no common modification), also added to a common modification (Deamidated + isotope error +1, within 0.005 Da); else the first common modification among the Unimod entries that fit a site of the row (Oxidation, Deamidated, Carbamidomethyl, Acetyl, Methyl, Phospho, Carbamyl, Formyl, Amidated, Dehydrated, Cation:Na, Cation:K, Ammonia-loss, Gln-&gt;pyro-Glu, Glu-&gt;pyro-Glu); else the first Unimod entry, else the first PSI-MOD name. The <code>unimod</code> column lists every entry; the first is often an exotic reading of a common shift (Label:15N(1) for an isotope error).</li>
             <li>The columns are the 20 residues, and <strong>N-term</strong> and <strong>C-term</strong> when the table has terminal-ambiguous sites (N-term|K: the N-terminus or the K side chain; Protein N-term|M). <strong>Terminal sites under their residue</strong> counts those under K or M instead. Hover a cell for the sites behind it. The shading follows the log of the count, so a rare modification still shows beside a frequent one such as oxidation.</li>
             <li><strong>Localized at least</strong> keeps the rows with that many localized spectra (1 at first); <strong>Hide empty residue columns</strong> leaves out residues that no shown row has. Click a heading to sort, by spectra (the initial order) or by gap; in the table the arrow keys, Page Up/Down, Home and End move the active row.</li>
-            <li><strong>Rows under 0.5 Da are left out.</strong> A row with a gap under 0.5 Da (the threshold of the Shifted count) is an unshifted placement: its localized sites are sequence-constrained by construction (the gap region is the residue the placement ends on, so C-term|K and C-term|R), not modification sites. The line under the matrix gives the spectra left out.</li>
+            <li><strong>Rows under 0.5 Da are left out</strong> (by size: a gap of −0.98 Da is shown). A row with a gap under 0.5 Da (the threshold of the Shifted count) is an unshifted placement: its localized sites are sequence-constrained by construction (the gap region is the residue the placement ends on, so C-term|K and C-term|R), not modification sites. The line under the matrix gives the spectra left out.</li>
             <li><strong>Export matrix…</strong> writes the rows and columns shown, in the order shown, as TSV, or as CSV when the file is named .csv: <code>delta</code>, <code>name</code>, <code>spectra</code>, <code>localized</code>, <code>unlocalized</code>, <code>localized_pct</code>, then one column per site (0 where the matrix is blank).</li>
           </ul>
           <p>

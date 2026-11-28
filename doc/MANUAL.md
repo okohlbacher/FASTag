@@ -43,8 +43,9 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
 5. **Outputs & run**: by default the tags TSV is written beside the input, named after the run.
 6. Click **Run**.
 
-If the tolerance was wrong for spectra the file does not mark as ion-trap, **Checks after the run**
-says so from the peak spacing it saw and offers a re-run with the right setting. (The screenshot
+If the tolerance was wrong for ion-trap spectra the file does not mark as such (an MGF file, or any
+file with **Tolerance by analyzer** turned off), **Checks after the run** says so from the peak
+spacing it saw and offers a re-run with the right setting. (The screenshot
 was taken with **Tolerance by analyzer** turned off, so the example's ion-trap spectra were read at
 20 ppm.)
 
@@ -137,16 +138,17 @@ the best tag (its E-value, length and confidence, not the tag itself), the table
 | Column in the app | In the file | What it is |
 |---|---|---|
 | **Longest tag** | `max_len` | The longest tag of the spectrum. |
-| **Residues covered** | `res_cover` | How many residues of the peptide the spectrum's tags cover together. A tag read from b ions is placed by its orientation when a Filter database match determines it; otherwise the tags are folded so that a stretch read on b and on y ions counts once, and the cover is a lower bound (`res_cover_exact` 0, marked approximate). |
+| **Residues covered** | `res_cover` | How many residues of the peptide the spectrum's tags cover together. A tag read from b ions is placed by its orientation when a Filter database match determines it; otherwise the tags are folded so that a stretch read on b and on y ions counts once, and the cover is a lower bound (`res_cover_exact` 0, marked approximate). A gapped tag makes it a lower bound too. |
 | **Total ion current** | `tic` | The summed intensity of the spectrum's peaks as read (those with a positive intensity), before any peak is removed; 0 for a spectrum without such a peak. |
 | **Xrea** | `xrea` | How unevenly that intensity is spread over the same peaks (Na and Paek, J Proteome Res 2006): 0 when all peaks are equally intense or there is only one, higher when a few strong peaks stand out over many weak ones, always below 1; empty for a spectrum without such peaks. |
 
 Total ion current and Xrea are candidate features for predicting identification; FASTag makes no
 call from them. A table written before FASTag 1.16.5 (census format 3 or older) has neither. The
 run summary gives the cap on the tags per spectrum (Tags per spectrum, `max_tags`). Give the
-identifications of the same run (idXML or mzIdentML) under **Add optional input** to mark which
+identifications of the same run (idXML or mzIdentML with q-values; for a file without them see
+**Accept hits** under Advanced) under **Add optional input** to mark which
 spectra your search identified: an unidentified spectrum whose best tag is at or below the
-**Triage E-value** (Settings, 0.01 by default) is a triage candidate. The score is experimental and
+**Triage E-value** (Settings, 0.01 by default) is a triage candidate, which FASTag marks in the table. The score is experimental and
 not an error rate.
 
 ## 4. Database reduction

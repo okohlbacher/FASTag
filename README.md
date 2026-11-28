@@ -204,11 +204,12 @@ and later runs map it from there.
 |---|---|---|
 | App, bundled CLI (`resources\fastag\bin\FASTag.exe` and its DLLs), OpenMS data, taxonomy dumps and index (`resources\fastag\share\FASTag\taxonomy\tax_k7.ftz`; `tax_k7.taxdb` up to 1.16), digest models | all users: `C:\Program Files\FASTag`; per user: `%LOCALAPPDATA%\Programs\FASTag` (a per-user install of 1.13.3 or earlier stays in `%LOCALAPPDATA%\FASTag`) | yes |
 | A taxonomy index you installed yourself (source build or custom install) | the folder `FASTAG_TAXONOMY_DIR` names, or a file you copied into the install | no: the uninstaller removes only what it installed |
-| The unpacked taxonomy index (`tax_k7-<sha256>.taxdb`, 1.14 GB), when the app carries it packed (`tax_k7.ftz`) | `%LOCALAPPDATA%\de.openms.fastag\taxdb`, or the folder `FASTAG_TAXDB_CACHE` names | only with "Delete app data" |
+| The unpacked taxonomy index (`tax_k7-<sha256>.taxdb`, 1.14 GB), when the app carries it packed (`tax_k7.ftz`) | `%LOCALAPPDATA%\de.openms.fastag\taxdb` | only with "Delete app data" |
+| The same, in a folder `FASTAG_TAXDB_CACHE` names | that folder | no, unless it lies inside the app data folders above and "Delete app data" is ticked |
 | Settings (`settings.json`) | `%APPDATA%\de.openms.fastag` (Roaming: follows the user) | only with "Delete app data" |
 | History, run markers, `last-failure.log`, `leftovers-kept.json` | `%LOCALAPPDATA%\de.openms.fastag` (moved there once from `%APPDATA%` by the first start after 1.13.3) | only with "Delete app data" |
 | WebView2 profile | `%LOCALAPPDATA%\de.openms.fastag\EBWebView` | only with "Delete app data" |
-| Run outputs | beside the input, or where you chose | never |
+| Run outputs | beside the input, or where you chose | never, unless saved inside the app data folders above and "Delete app data" is ticked |
 
 The index-only asset `FASTag-<version>-taxonomy-k7.tar.gz` is needed only for
 a source build or a custom install: unpack it with Windows' own `tar`

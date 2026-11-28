@@ -168,7 +168,9 @@ describe('the packed taxonomy index (1.16.5)', () => {
     }
   })
   it('says what uninstall on Windows keeps, as README.md does', () => {
-    expect(readme).toContain('| `%LOCALAPPDATA%\\de.openms.fastag\\taxdb`, or the folder `FASTAG_TAXDB_CACHE` names | only with "Delete app data" |')
+    expect(readme).toContain('| `%LOCALAPPDATA%\\de.openms.fastag\\taxdb` | only with "Delete app data" |')
+    expect(readme).toContain('| The same, in a folder `FASTAG_TAXDB_CACHE` names | that folder | no, unless it lies inside the app data folders above')
+    expect(entry('faq-taxonomy-cache')).toContain('a folder you set with FASTAG_TAXDB_CACHE outside them is not removed')
     expect(entry('faq-windows-install')).toContain('the unpacked index (%LOCALAPPDATA%\\de.openms.fastag\\taxdb, 1.14 GB) unless you tick Delete app data')
     expect(readme).toContain('the installed app takes about 0.6 GB')
     expect(entry('faq-windows-install')).toContain('About 0.6 GB')
