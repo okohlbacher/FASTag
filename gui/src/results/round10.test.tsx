@@ -91,7 +91,7 @@ describe('round 10, 7: Seed length, and the changed note on its own line', () =>
     const spec = PARAM_BY_NAME.get('extension')!
     render(<ParamField spec={spec} value="3" onChange={vi.fn()} setBy="Characterize a run" />)
     expect(document.getElementById('h-extension')!.textContent).not.toMatch(/Default/)
-    expect(document.getElementById('h-extension-c')!.textContent).toBe('Default 0 · set by Characterize a run')
+    expect(document.getElementById('h-extension-c')!.textContent).toBe('Characterize a run sets 3 (FASTag default: 0)')
     expect(document.getElementById('p-extension')!.getAttribute('aria-describedby')).toBe('h-extension h-extension-c')
   })
 })

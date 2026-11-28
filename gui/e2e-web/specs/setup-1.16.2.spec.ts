@@ -230,7 +230,7 @@ test('survey-1: every edited Settings field is marked changed with the default i
   for (const [id, value] of [['tag_length', '5'], ['extension', '2'], ['max_evalue', '1'], ['max_tags', '10']] as const) {
     await page.locator(`#p-${id}`).fill(value)
     const field = page.locator('#step-3 .settings > .field', { has: page.locator(`#p-${id}`) })
-    await expect(field, id).toContainText(/Default .+ · changed/)
+    await expect(field, id).toContainText(/^Changed \(FASTag default: .+\)$/)
   }
 })
 

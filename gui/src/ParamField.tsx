@@ -93,6 +93,14 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
     return () => el.removeEventListener('fastag:reveal-count', reveal)
   }, [count])
   const deflt = `${defaultText(spec)}${unit ? ` ${defaultText(unit.spec)}` : ''}`
+  // The value as the changed line says it ("Mass-shift survey sets 3
+  // (FASTag default: 0)", m9 of the 1.16.5 UI test): one phrase everywhere.
+  const valueText = (() => {
+    if (spec.type === 'bool') return value === true ? 'on' : 'off'
+    const v = Array.isArray(value) ? value.filter((x) => x.trim()).join(', ') : String(value ?? '')
+    const shown = spec.choices?.length ? choiceText(spec.name, v) : v
+    return `${shown}${unit ? ` ${String(unit.value ?? '')}` : ''}`.trim() || 'not set'
+  })()
   // A Settings hint (brief) of a value the workflow set off the CLI default.
   const defaultNote = !!brief && changed && !!setBy && !blocked && !needs
   // The line "Default … · changed" (or "set by …"): every changed field but
@@ -111,7 +119,7 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
         id={helpId}
         ref={helpRef}
         className={`${off ? 'help inert' : 'help'}${brief ? ' brief' : ''}${defaultNote ? ' with-default' : ''}`}
-        title={off ? undefined : `${brief ?? sentence(hintText(spec.name, plainOptions(spec.description)))}${defaultNote ? ` FASTag default ${deflt}.` : ''}`}
+        title={off ? undefined : `${brief ?? sentence(hintText(spec.name, plainOptions(spec.description)))}${defaultNote ? ` ${setBy} sets ${valueText} (FASTag default: ${deflt}).` : ''}`}
       >
         {blocked ? (
           <span className="needs">{blocked}</span>
@@ -131,7 +139,8 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
             so a run compared with a plain CLI run holds no surprise. */}
         {defaultNote && (
           <span id={`${helpId}-c`} className="changed">
-            {' '}FASTag default {deflt}.
+            {' '}
+            {setBy} sets {valueText} (FASTag default: {deflt}).
           </span>
         )}
         {!!turnsOn && (
@@ -146,7 +155,15 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
           the workflow set. */}
       {showChanged && (
         <p id={`${helpId}-c`} className="help changed">
-          Default {deflt} · {setBy ? <>set by {setBy}</> : <span className="mark">changed</span>}
+          {setBy ? (
+            <>
+              {setBy} sets {valueText} (FASTag default: {deflt})
+            </>
+          ) : (
+            <>
+              <span className="mark">Changed</span> (FASTag default: {deflt})
+            </>
+          )}
         </p>
       )}
     </>

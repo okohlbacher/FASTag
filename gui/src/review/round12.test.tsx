@@ -66,7 +66,7 @@ describe('round 12: a Settings value the workflow set off the CLI default says s
   it('Generate tags: Extension 3, FASTag default 0', async () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
-    expect(document.getElementById('h-extension')?.textContent).toBe('3 lets a seed of 3 grow to 9. FASTag default 0.')
+    expect(document.getElementById('h-extension')?.textContent).toBe('3 lets a seed of 3 grow to 9. Generate tags sets 3 (FASTag default: 0).')
     // A field at the CLI default has no such line.
     expect(document.getElementById('h-tag_length-c')).toBeNull()
   })
