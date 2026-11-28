@@ -7,6 +7,8 @@ import HelpView from './HelpView'
 import { resetHelp, showHelpPage } from './link'
 import { textOf } from './search'
 import { LANDING_TASK, TASKS, taskById } from '../setup/tasks'
+import { HISTORY_REVEAL, HISTORY_USE_SETTINGS } from './terms'
+import historySource from '../shell/HistoryView.tsx?raw'
 
 afterEach(() => resetHelp())
 
@@ -62,5 +64,11 @@ describe('the first run (M7)', () => {
     const rec = TASKS.find((x) => x.recommended)
     if (rec && rec.id === LANDING_TASK) expect(t).toContain('Its tile is marked Start here')
     else if (rec) expect(t).toContain(`The Start here chip marks ${rec.label}`)
+  })
+})
+
+describe('Help names the History actions as the screen does (m3)', () => {
+  it('terms.ts holds the labels of the History row menu', () => {
+    for (const l of [HISTORY_REVEAL, HISTORY_USE_SETTINGS]) expect(historySource).toContain(`label: '${l}'`)
   })
 })

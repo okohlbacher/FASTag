@@ -67,11 +67,11 @@ describe('help vs docs', () => {
     [readme, 'A run whose tags mostly come from ion-trap MS2 tagged at 0.5 Da (`-tolerance_by_analyzer`, the default) counts as a Da tolerance', 'digest', 'A run whose tags come mostly from ion-trap spectra tagged at 0.5 Da'],
     [readme, 'The 304.2 Da mass is written `TMTpro/iTRAQ8`', 'digest', 'a call at that mass reads TMTpro/iTRAQ8'],
     [readme, '`decoy_qvalue` are not calibrated', 'species', 'neither its calls nor its decoy q-values are calibrated error guarantees'],
-    [readme, 'The E-value ranks tags; it is not a calibrated expected count.', 'results', 'The E-value ranks tags; it is not an error rate, and its value does not tell how many such tags arise by chance'],
+    [readme, 'The E-value ranks tags; it is not a calibrated expected count.', 'results', 'The E-value ranks tags; it is not an error rate, and its value does not tell you how many such tags arise by chance'],
     [readme, 'so it can exceed `-max_evalue`; divide by the penalty for the raw E-value', 'results', 'divide it by the gap penalty (100 by default) to compare it with the cutoff'],
     [readme, '`-out run.tags.tsv` gives `run.tags.species.tsv` and `run.tags.glyco.tsv`', 'files', '<name>.tags.species.tsv'],
     [readme, 'is the ranking value, E × `-gap_penalty`', 'tags', 'the E-value printed for it includes that factor'],
-    [readme, 'gapped tags take **95% of rank-1 slots while being 3.6x less likely to be correct**', 'tags', 'a gapped tag was the top-ranked tag in 95 % of simulated spectra, yet a top-ranked gapped tag was 3.6 times less often correct'],
+    [readme, 'gapped tags take **95% of rank-1 slots while being 3.6x less likely to be correct**', 'tags', 'a gapped tag was the top-ranked tag in 95 % of simulated spectra, yet a top-ranked gapped tag was 3.6 times less likely to be correct'],
     [readme, 'with up to eight spellings', 'tags', 'At most eight spellings'],
     [readme, 'on an ion-trap file, 20 ppm returned 3,007 tags where 0.3 Da returned 824,959', 'troubleshooting', '20 ppm gave 3,007 tags and 0.3 Da gave 824,959'],
     [digest, '`gapped == 0` and `evalue <= 1`', 'digest', 'Only tags without a gap and with an E-value of at most 1 are counted'],
@@ -160,7 +160,8 @@ describe('the packed taxonomy index (1.16.5)', () => {
       ['`FASTAG_TAXDB_CACHE` overrides it, `off` decodes in memory', 'Set it to off to unpack the index in memory'],
       ['219 MB at zstd level 12 for the 1.14 GB `tax_k7.taxdb`', 'tax_k7.ftz, 219 MB'],
       ['A folder that cannot be used falls back to decoding in memory, with a log line', 'When the folder cannot be used, FASTag unpacks in memory and says so in the log'],
-      ['concurrent first runs unpack once', 'Several runs that start at the same time unpack the index once']
+      ['concurrent first runs unpack once', 'If several runs start at the same time, only one unpacks the index'],
+      ['(`FASTAG_TAXDB_CACHE_WAIT`, 300 s)', 'for up to 5 minutes']
     ]) {
       expect(changelog).toContain(inDoc)
       expect(t).toContain(inFaq)

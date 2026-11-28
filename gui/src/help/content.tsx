@@ -22,6 +22,12 @@ import { WORKFLOWS } from './workflows'
 import { LANDING_TASK, TASK_GROUPS, TASKS, TILE_ORDER, taskById } from '../setup/tasks'
 import { humanName } from '../paramLayout'
 import { groupOf } from './terms'
+import { INSTRUMENTS, type InstrumentPreset } from '../setup/presets'
+
+/// The ions a preset reads: b/y, or c/z for electron-activated spectra, and
+/// both for hybrid ones.
+const ionsText = (p: InstrumentPreset): string =>
+  p.ions === 'auto' ? `c/z for electron-activated spectra (ETD, ECD)${p.hybrid === 'both' ? '; hybrid spectra as both b/y and c/z' : '; hybrid spectra as b/y'}, b/y otherwise` : 'b/y'
 
 export interface HelpSection {
   id: string
@@ -103,14 +109,14 @@ export const START: HelpPage = {
               <L to="files-inputs">Input files</L>).
             </li>
             <li>
-              In Outputs &amp; run (step 4), the run name is the input&apos;s name: the tags file is <code>&lt;name&gt;.tags.tsv</code>, next to the input.
+              In Outputs &amp; run (step 4), the run is named after the input: the tags file is <code>&lt;name&gt;.tags.tsv</code>, next to the input.
             </li>
             <li>
               Check the instrument suggestion and the checks below the input. Under About these spectra (step 2), choose the
               <strong> Instrument</strong>, which sets the <L to="param-fragment_tolerance">fragment tolerance</L>: 20 <G to="gloss-ppm">ppm</G> is a starting
               point for high-resolution MS2; 0.5 Da is a starting point for ion-trap MS2. Spectra the file marks as
               ion-trap are tagged at 0.5 Da regardless of the preset (Advanced › {groupOf('tolerance_by_analyzer')}); the
-              preset sets the tolerance of all other spectra and of the reports. Use the analyser that
+              preset sets the tolerance for all other spectra and for the reports. Use the analyser that
               measured the fragments, not just the instrument name. Apply a suggested preset only when it fits
               your acquisition.
             </li>
@@ -133,16 +139,16 @@ export const START: HelpPage = {
           <p>
             &quot;FASTag ready&quot; in the app bar means the FASTag program that comes with the app can be run; its
             version is in Help › About. A field marked <em>changed</em> differs from FASTag&apos;s default; the
-            selected task can set that value for you. The plan at the left of the bar at the bottom lists the
-            enabled analyses and what the run assumes about the sample; Run and Next are at its right.
+            selected task can set that value for you. The plan on the left of the bar at the bottom lists the
+            enabled analyses and what the run assumes about the sample; Run and Next are on its right.
           </p>
           <p>
-            While a run goes, <strong>Changed from defaults</strong> lists the settings it was given that differ from
+            While a run is in progress, <strong>Changed from defaults</strong> lists the settings it was given that differ from
             the defaults. Afterwards, <strong>History</strong> shows whether it finished, was cancelled or failed.{' '}
             <strong>Cancel</strong>, in the run status at the top right on every view (or Esc, or Cmd/Ctrl+.),
             stops a run at once, and the files at its output paths are removed, so no half-written table is
             later read as a result. If an output file already exists, the app asks before the run whether to
-            overwrite it; a run that is then cancelled or fails removes it too. Closing the window or quitting while a run goes asks first: Cancel run and quit,
+            overwrite it; a run that is then cancelled or fails removes it too. Closing the window or quitting while a run is in progress asks first: Cancel run and quit,
             or Keep running. More in{' '}
             <L to="faq-incomplete">The Tags tab says Outdated, Removed or Incomplete</L>.
           </p>
@@ -194,17 +200,17 @@ export const START: HelpPage = {
           <ul>
             <li>
               By default, each file writes its own <code>&lt;name&gt;.tags.tsv</code> beside the input. Each report is
-              renamed after that file, for example <code>sample1.digest.tsv</code>. Use <strong>Choose output folder…</strong>
+              renamed after that file, for example <code>sample1.digest.tsv</code>. Use <strong>Choose output folder…</strong>{' '}
               in Batch to change the destination for pending or retried jobs; completed jobs keep their existing paths.
             </li>
             <li>
               <strong>Run N remaining files</strong> (Batch view; <strong>Run N files</strong> in Setup&apos;s action
-              bar) runs the files not run yet. <strong>Retry failed</strong> runs the failed ones again, and is the
-              bar&apos;s button once only failed files are left. Cancel, in the run status at the top right, stops the whole queue.
+              bar) runs the files that have not run yet. <strong>Retry failed</strong> runs the failed ones again, and is the
+              bar&apos;s button once only failed files remain. Cancel, in the run status at the top right, stops the whole queue.
             </li>
             <li>
               Each file keeps its own log: <strong>Log</strong> beside a file in the list shows it, and Show full log
-              in the red box of a failed batch shows the failed file&apos;s log, also after later files have run.
+              in the red box of a failed batch shows the failed file&apos;s log, even after later files have run.
             </li>
             <li>
               When a file is done, click it in the batch list to see its tags and reports. The results of the last
@@ -267,7 +273,7 @@ export const START: HelpPage = {
           </p>
           <p>
             A task replaces the settings but keeps the input files it uses and the instrument you chose; a line in
-            Inputs says what it kept and dropped, and <strong>Undo</strong> brings back what it replaced. The head of
+            Inputs says what it kept and dropped, and <strong>Undo</strong> brings back what it replaced. The top of
             Settings says when the form differs from the task (modified), and its <strong>Reset</strong> takes that
             back. <strong>Presets</strong> (at the top right of every step) loads FASTag&apos;s own defaults or a preset of yours; on Settings it also offers <strong>Save as preset…</strong>.
           </p>
@@ -276,12 +282,12 @@ export const START: HelpPage = {
             No paths are stored: input files such as a FASTA are left out, and a report is stored by its name and
             written next to the current tags file. The app also remembers the parameters of the last run, but they
             are never used on their own: <strong>Continue last run (n)</strong> at the top right of step 1 offers the n settings of the last run,
-            and nothing of them is used until you click it. <strong>Presets → Load FASTag defaults</strong> sets every parameter
+            and none of them is used until you click it. <strong>Presets → Load FASTag defaults</strong> sets every parameter
             back to FASTag&apos;s default.
           </p>
           <p>
             <strong>Export INI…</strong> writes the parameters a run would use as an INI file;{' '}
-            <code>FASTag -ini file.ini</code> runs the command line with the same parameters.
+            <code>FASTag -ini file.ini</code> runs FASTag on the command line with the same parameters.
           </p>
         </>
       )
@@ -349,13 +355,13 @@ export const START: HelpPage = {
             <strong>Feedback</strong> in the app bar (the speech-bubble icon; also Help › Send Feedback…, Cmd/Ctrl+Shift+F) takes a screenshot
             of the window, notes the app and engine versions, the system, the view and the settings, and opens a
             short form. <strong>Mark up…</strong> draws numbered boxes, arrows, lines and labels on the screenshot;
-            a <strong>Redaction</strong> blacks out what must not be seen, for good. <strong>Remove screenshot</strong>{' '}
+            a <strong>Redaction</strong> permanently blacks out what must not be seen. <strong>Remove screenshot</strong>{' '}
             leaves it out.
           </p>
           <p>
             The form is a panel, not a blocking dialog: it sits at the bottom right and the app behind it still works,
             so you can look around while you write. Drag its title bar to move it (or use the arrow keys on its move
-            handle), drag the corner to resize it, and collapse it to its title bar. F6 goes between the panel and the
+            handle), drag the corner to resize it, and collapse it to its title bar. F6 moves focus between the panel and the
             app. <strong>Retake screenshot</strong> hides the panel and takes a new screenshot of the window as it is
             now. Copy and paste work in every field, from the keyboard, the Edit menu and the right-click menu.
           </p>
@@ -502,6 +508,56 @@ export const TAGS: HelpPage = {
       )
     },
     {
+      id: 'tags-instrument',
+      title: 'The Instrument presets',
+      body: (
+        <>
+          <p>
+            <strong>Instrument</strong>, under About these spectra in Inputs, sets four settings at once: the{' '}
+            <L to="param-fragment_tolerance">fragment tolerance</L>, its unit, the{' '}
+            <L to="param-ion_series">ion series</L> the MS2 spectra are read as, and how{' '}
+            <L to="param-ion_series_hybrid">hybrid</L> (EThcD, ETciD) spectra are read. Choose the analyser that
+            measured the MS2 spectra, not just the instrument name.
+          </p>
+          <table className="help-table">
+            <thead>
+              <tr>
+                <th scope="col">Preset</th>
+                <th scope="col">Tolerance</th>
+                <th scope="col">Ions</th>
+              </tr>
+            </thead>
+            <tbody>
+              {INSTRUMENTS.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    {p.label}
+                    {p.validated ? '' : ' (unvalidated)'}
+                  </td>
+                  <td>
+                    {p.tolerance} {p.unit}
+                  </td>
+                  <td>{ionsText(p)}</td>
+                </tr>
+              ))}
+              <tr>
+                <td>Custom</td>
+                <td>shows the tolerance and its unit as fields</td>
+                <td>as set under Advanced › {groupOf('ion_series')}</td>
+              </tr>
+            </tbody>
+          </table>
+          <p>
+            An unvalidated preset was not tested against the benchmark the others were chosen on. Spectra the file
+            marks as ion-trap are tagged at 0.5 Da regardless of the preset (Advanced ›{' '}
+            {groupOf('tolerance_by_analyzer')}); the preset sets the tolerance of all other spectra and of the
+            reports. See <L to="tags-tolerance">Choosing a fragment tolerance</L> and{' '}
+            <L to="tags-ions">Choosing ion series</L>.
+          </p>
+        </>
+      )
+    },
+    {
       id: 'tags-seed',
       title: 'Seeds and extension',
       body: (
@@ -527,13 +583,13 @@ export const TAGS: HelpPage = {
             In the example above, suppose the peak at 389.240 is missing. The step from 260.197 to 460.277 is 200.080,
             the mass of A + E (71.037 + 129.043). FASTag cannot tell the order of the two, so it writes both spellings as
             separate tags, <strong>AEL</strong> and <strong>EAL</strong>, each with Gapped = 1. A wide tolerance can fit
-            other pairs too: at 0.3 Da, V + T (200.116) would also be spelled. At most eight spellings are written for one
+            other pairs too: at 0.3 Da, V + T (200.116) would also be spelled out. At most eight spellings are written for one
             gap.
           </p>
           <p>
             Gaps help because a tag can continue past a fragment that was not measured. But a gapped tag claims a split
             that no peak shows, so it is wrong more often. Without a penalty, a gapped tag was the top-ranked tag in 95 %
-            of simulated spectra, yet a top-ranked gapped tag was 3.6 times less often correct than an ungapped one.
+            of simulated spectra, yet a top-ranked gapped tag was 3.6 times less likely to be correct than an ungapped one.
             By default, FASTag therefore ranks a gapped tag as if its{' '}
             <L to="results-evalue">E-value</L> were 100 times worse (<L to="param-gap_penalty">gap penalty</L>), and
             the E-value printed for it includes that factor. Gaps are on by default; set{' '}
@@ -569,10 +625,10 @@ export const TAGS: HelpPage = {
       body: (
         <>
           <p>
-            The GUI uses b/y ions, appropriate for <G to="gloss-activation">CID and HCD</G> fragmentation.
+            The app uses b/y ions, appropriate for <G to="gloss-activation">CID and HCD</G> fragmentation.
             ETD and ECD produce mainly c/z• ions, with different end masses. For a run with those spectra, choose the
             Orbitrap ETD (or EThcD) preset under Instrument, or set the <L to="param-ion_series">Ion series</L> field
-            (Advanced, Charge and ions): <code>cz</code> reads all spectra as
+            (Advanced › {groupOf('ion_series')}): <code>cz</code> reads all spectra as
             c/z•; <code>auto</code> reads ETD/ECD spectra as c/z• and other spectra as b/y. Automatic selection
             uses activation metadata from mzML only; MGF and mzPeak are read as b/y under <code>auto</code>.
           </p>
@@ -637,7 +693,7 @@ export const RESULTS: HelpPage = {
             <tr><td>Gapped</td><td>1 when the tag crosses a missing peak (<L to="tags-gapped">gapped tag</L>).</td></tr>
             <tr><td>E-value</td><td>The score; lower is better (<L to="results-evalue">E-value</L>).</td></tr>
             <tr><td>Min. conf., Mean conf.</td><td>The weakest and the average observed-step score, 0 to 1 (<L to="results-conf">residue confidence</L>).</td></tr>
-            <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database the app asks FASTag for up to 3 proteins per tag, and the cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists them all. The columns Proteins (position), Gene and Proteins (n) hold them all and can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags while it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
+            <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database the app asks FASTag for up to 3 proteins per tag, and the cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists them all. The columns Proteins (position), Gene and Proteins (n) hold them all and can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags provided it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
             <tr><td>Database q-value</td><td>q_db, only with an <G to="gloss-entrapment">entrapment database</G> (<L to="results-nofdr">see below</L>).</td></tr>
             <tr><td>ProForma, Residue conf., USI</td><td>Optional columns: <L to="param-proforma">ProForma</L> and <L to="param-usi_collection">USI</L> are checked in Outputs &amp; run of Generate tags; <L to="param-res_conf">Per-residue confidence</L> is set in Settings, under Tagging.</td></tr>
             <tr><td>Series, Terminus</td><td>Optional columns (<L to="param-terminus">series and terminus</L>): the series (b, y, c or z) of the one reading of a tag that reaches a peptide terminus in a way measured to hold (- when none or both do, or above 25 ppm or 0.02 Da), and every terminus found (for example C+K; - when neither reading reaches one).</td></tr>
@@ -700,7 +756,7 @@ export const RESULTS: HelpPage = {
             claims a peak nobody saw.
           </p>
           <p>
-            The E-value ranks tags; it is not an error rate, and its value does not tell how many such tags arise by
+            The E-value ranks tags; it is not an error rate, and its value does not tell you how many such tags arise by
             chance.
           </p>
         </>
@@ -748,7 +804,7 @@ export const RESULTS: HelpPage = {
     7          212          212            2      86.0x`}</pre>
           <p>
             Here the 316 matches of length 4 are no more than chance (291), while the 212 of length 7 are 86 times
-            more than chance. Read the &quot;by chance&quot; column before believing a count.
+            more than chance. Read the &quot;by chance&quot; column before trusting a count.
           </p>
         </>
       )
@@ -785,7 +841,7 @@ export const RESULTS: HelpPage = {
             In <strong>Tags</strong>, <strong>Export as</strong> offers the shown table or assembly reads for
             Stitch and ALPS. A table export keeps the current filters, columns and sort order. The read exports
             use the whole tags file and their own settings, not the table filters; by default they keep the best
-            tag per spectrum with at least 8 residues. Reads need the <L to="param-res_conf">per-residue confidence</L>
+            tag per spectrum with at least 8 residues. Reads need the <L to="param-res_conf">per-residue confidence</L>{' '}
             column, which the <strong>Generate tags</strong> task enables.
           </p>
           <p>
@@ -805,12 +861,12 @@ export const RESULTS: HelpPage = {
           <p>
             In Tags, double-click a row, or choose it and press Enter (or Open in Spectrum). In Glyco, Triage and Mass shifts, click a scan (it has the spectrum icon), or choose its row and press Enter. The Spectrum tab shows that spectrum with the
             peaks FASTag tagged: after centroiding, the precursor cut, deisotoping and the peak budget, as the run
-            prepared them (FASTag prints them on request, under the settings of the run that wrote the
-            table). The chosen tag&apos;s ladder is drawn on them: its ions one residue apart (the residue divided by
-            the fragment charge), each step with its error in ppm. The tag is walked from both of its flanks, so
+            prepared them (FASTag prints them on request, with the settings of the run that wrote the
+            table). The chosen tag&apos;s ladder is drawn on them: its ions one residue apart (the residue mass divided by
+            the fragment charge), each step with its error in ppm. The tag is traced from both of its flanks, so
             its b ladder and its y ladder (c and z for a c/z row) each get their own line when they lie on the
             peaks, labelled with the series as judged (below), with a dashed line down to each peak. A{' '}
-            <L to="tags-gapped">gapped tag</L> crossed a missing peak, shown dashed. Choose another tag of the
+            <L to="tags-gapped">gapped tag</L> is shown dashed where it crosses a missing peak. Choose another tag of the
             spectrum in the table below to draw its ladder. Point at a residue, or Tab to it, to pick out its two
             peaks; its tooltip gives their m/z and the step&apos;s error. A position with no peak is flagged on its
             line. ◀ and ▶ (Alt+← and Alt+→, or Page Up and Page Down) go to the previous and next spectrum in the
@@ -844,7 +900,7 @@ export const RESULTS: HelpPage = {
             spectrum were placed on is named under the plot, and its fragments in the ion series and charge of the
             tag drawn are the top row of the plot (DB), with the residues the tag confirms in bold; the strip marks
             each of its peaks against the peptide&apos;s fragment with ×. A mass the placement leaves over is added
-            from the end of its region on; inside the region no fragment is drawn. The peptide is a candidate from
+            from the end of its region onwards; inside the region no fragment is drawn. The peptide is a candidate from
             the placement of the tags, not an identification: FASTag does not score it.
           </p>
           <p>
@@ -852,13 +908,13 @@ export const RESULTS: HelpPage = {
             decides which way the tag reads from N to C. The tab judges the series on the peaks: a ions (b − CO)
             beside at least two of its peaks make it b; a ions beside its complement peaks, or a start right after
             a C-terminal K or R, make it y; one a ion makes it likely (b? or y?). Then the termini: only the kinds
-            that held when measured are used: at a terminus, one residue from the N terminus (such as b1, also
+            that proved reliable when measured are used: at a terminus, one residue from the N terminus (such as b1, also
             after an N-terminal label), y1 of a C-terminal K or R, and one residue from the C terminus that may be
             K or R among others (such as [KQ]). A ladder whose high peak is one K or R from the C terminus, or that
-            is one other residue from it (such as W, which GE, AD or SV weigh as well), is not used. When only one
+            is one other residue from it (such as W, whose mass GE, AD or SV also have), is not used. When only one
             reading of its peaks, as b ions or as y ions (c or z), lies at a terminus in a used way, that reading
             settles a call the a ions left open (sure), makes a call that agrees sure, and leaves a call that
-            disagrees open; when both readings do, the termini decide nothing. The series column that{' '}
+            disagrees open; when both readings do, the termini decide nothing. The series column that the option{' '}
             <L to="param-terminus">{humanName('terminus')}</L> adds to the tags table makes the same call from the termini alone. For c and z ions no terminus was measured, so it makes a
             call likely at most (c? or z?). Otherwise it says b or y? (c or z?) and shows the tag as FASTag wrote it. When the run placed the
             spectrum&apos;s tags on a database peptide, the peptide&apos;s ions decide. A ladder and its complement
@@ -870,8 +926,8 @@ export const RESULTS: HelpPage = {
           </p>
           <p>
             The tab needs FASTag 1.12 or later; with an older one it is not there, and the row action says
-            &quot;Spectrum view needs FASTag 1.12 or later&quot;. A table no run of this app wrote asks for its input
-            (Locate input…) and is shown at FASTag&apos;s default settings, which it says. No other reader is used:
+            &quot;Spectrum view needs FASTag 1.12 or later&quot;. A table that no run of this app wrote asks for its input
+            (Locate input…) and is shown at FASTag&apos;s default settings, as it says. No other reader is used:
             peaks read another way are not the peaks FASTag tagged.
           </p>
         </>
@@ -920,7 +976,7 @@ export const DIGEST: HelpPage = {
           </p>
           <p>
             With a sequence database, only the tags written to the Tags tab are counted, and that includes
-            entrapment-only rows. For a fair picture, write these reports in a run without a sequence or entrapment
+            entrapment-only rows. For an unbiased picture, write these reports in a run without a sequence or entrapment
             database.
           </p>
         </>
@@ -954,7 +1010,7 @@ export const DIGEST: HelpPage = {
           <p>
             The call is the best model. The runner-up is the best model of a different protease. (If you load{' '}
             <L to="param-digest_models">your own protease table</L>, models with the same class name count as one
-            protease.) The lead is the difference of the two scores per tag end; larger means clearer. The N-terminal ends are used only when there are at least 100 of them.
+            protease.) The lead is the difference between the two scores per tag end; larger means clearer. The N-terminal ends are used only when there are at least 100 of them.
           </p>
           <p>
             Worked example: 3,614 C-terminal tag ends fit a residue; 2,209 have K at P1 and 1,338 have R. Trypsin fits
@@ -989,7 +1045,7 @@ export const DIGEST: HelpPage = {
       body: (
         <>
           <p>
-            Sometimes the tag ends cannot show the protease fairly. FASTag then writes <em>No call</em> and the reason.
+            Sometimes the tag ends cannot show the protease reliably. FASTag then writes <em>No call</em> and the reason.
             The first rule that applies is the reason; others that also apply are listed after it.
           </p>
           <table className="help-table">
@@ -1053,7 +1109,7 @@ export const DIGEST: HelpPage = {
             that mass reads <code>TMTpro/iTRAQ8</code>; the reporter kit of the Run QC report tells them apart.
           </p>
           <p>
-            These calls belong to <L to="param-label_out">Label report</L>.
+            These calls belong to the <L to="param-label_out">Label report</L>.
           </p>
         </>
       )
@@ -1097,7 +1153,7 @@ export const DIGEST: HelpPage = {
             call from the cysteine forms in the tags, with no database. With a shipped proteome named (human, mouse, yeast, E. coli) it also places tags on it as a check; that needs tags of 8 residues (human, mouse) or 7 (yeast, E. coli), so turning it on then raises Extension to 3 or 2 (not on a FASTA of your own, as the proteome or as Protein database, nor with another report that places tags).
           </p>
           <p>
-            Some reagents leave a cysteine with the mass of two plain residues: carbamidomethyl C equals C + G and
+            Some reagents give a cysteine the mass of two unmodified residues: carbamidomethyl C equals C + G and
             propionamide C equals A + C, to the last digit. A tag that skips a missing peak reads an unmodified GC
             or AC as the reagent, and no ion of the spectrum tells the two readings apart (the immonium ion of the
             reagent has the mass of the pair&apos;s internal ion). So the tags alone never call such a reagent: the
@@ -1155,7 +1211,7 @@ export const SPECIES: HelpPage = {
             tag found only in Homo would count for Homo alone; a tag found in no organism counts for none.
           </p>
           <p>
-            Only tags without a gap count by default, because the two residues across a gap are inferred; letting them
+            Only tags without a gap count by default, because the two residues across a gap are inferred; including them
             in moved the true genus from rank 1 to rank 20 on a public test run (<L to="param-species_use_gapped">use
             gapped tags</L>). Tags need at least 7 residues. The <strong>Species</strong> and{' '}
             <strong>Characterize a run</strong> workflows use <L to="param-tag_length">tag length</L> 3 with{' '}
@@ -1192,9 +1248,10 @@ export const SPECIES: HelpPage = {
               probability.
             </li>
             <li>
-              <strong>Presence call</strong> (the column of the optional species call, experimental): shown only when
-              the report includes that call. It gives FASTag&apos;s decoy-tested status (present, no call or not
-              detected) separately from the ranking; hover for its reason when one was reported.
+              <strong>The species call column</strong> (experimental): shown only when the report includes
+              the optional decoy-tested species call (<L to="param-species_call">Presence call</L> in Settings). It
+              gives that call&apos;s status (present, no call or not detected) separately from the ranking; hover for
+              its reason when one was reported.
             </li>
             <li>
               <strong>q-value:</strong> smaller means stronger evidence against the analytic chance model. It helps
@@ -1254,7 +1311,7 @@ export const SPECIES: HelpPage = {
             pieces cannot separate close relatives.
           </li>
           <li>
-            <strong>Only what is in the reference.</strong> An organism that is not among the about 50 cannot be
+            <strong>Only what is in the reference.</strong> An organism that is not among the roughly 50 in the reference cannot be
             called. It may show up as a related genus that is in the reference, or give little evidence at all; no call
             does not rule it out.
           </li>
@@ -1316,7 +1373,7 @@ export const FILES: HelpPage = {
             window) or its <strong>.d.zip</strong> archive, and a Thermo <strong>.raw</strong> file in every download
             but the Linux AppImage (convert .raw there with ThermoRawFileParser). Other vendor formats need converting
             first, for example with msconvert. MS2 spectra should be <G to="gloss-centroid">centroided</G> (one peak per ion); profile
-            spectra in an mzML file are tagged as they are, which finds fewer tags.
+            spectra in an mzML file are tagged without centroiding, which finds fewer tags.
           </p>
           <p>
             The usual input is <G to="gloss-acquisition">DDA</G>, where a precursor is selected for fragmentation.
@@ -1359,7 +1416,7 @@ export const FILES: HelpPage = {
           </table>
           <p>
             The digest, label and mass-gap reports are tables with the columns section, key, value, n and description;
-            the description is one plain sentence with the numbers. The Digest tab shows these descriptions as they are,
+            the description is one plain sentence with the numbers. The Digest tab shows these descriptions verbatim,
             under &quot;FASTag says&quot;, and every row under &quot;All N report rows&quot;.{' '}
             <strong>Open report…</strong> shows a report from an earlier run.
           </p>
@@ -1377,12 +1434,12 @@ export const FILES: HelpPage = {
             a 0/1 flag and the ion names. By default, the flag is 1 when at least 2 different oxonium ions are found and their
             share reaches the <L to="param-glyco_min_fraction">minimum fraction</L> (0.10). The fragments of HexNAc
             (126.055 to 186.076) count only when HexNAc itself (204.087) is found. These are raw-spectrum
-            signals, measured before the peak budget used for tagging; the fraction is relative to the strongest
+            signals, measured before the peak budget for tagging is applied; the fraction is relative to the strongest
             peak, not the sum of all peak intensities, and can exceed 1.
           </p>
           <p>
             A flag supports glycan fragmentation in that spectrum (a glycopeptide, a free glycan or O-GlcNAc); it
-            does not identify a peptide, a glycan or a modification site. Such spectra often give few tags, so the report covers spectra without tags too. The
+            does not identify a peptide, a glycan or a modification site. Such spectra often give few tags, so the report covers spectra without tags too. The{' '}
             <strong>Glyco</strong> tab lists these spectra. On TMT data at 0.3 Da a TMT reporter ion
             overlaps a sugar fragment, so flags on labelled ion-trap data are unreliable. Keep the tolerance that
             suits the MS2 analyser.
@@ -1432,11 +1489,11 @@ export const GLOSSARY: GlossEntry[] = [
   { id: 'gloss-activation', term: 'Fragmentation: CID, HCD, ETD and ECD', text: <>Collision-induced dissociation (CID) and higher-energy collisional dissociation (HCD) mainly produce b/y ions. Electron-transfer dissociation (ETD) and electron-capture dissociation (ECD) mainly produce c/z• ions. EThcD and ETciD combine electron-transfer and collisional activation; UVPD uses ultraviolet light. <L to="tags-ions">Choosing ion series</L>.</> },
   { id: 'gloss-alkylation', term: 'Alkylation (of cysteine)', text: <>A chemical cap on cysteine (C), added in sample preparation, most often carbamidomethyl (+57.021 Da) from iodoacetamide. <L to="digest-gaps">Mass gaps</L>.</> },
   { id: 'gloss-by-ions', term: 'b and y ions', text: <>The two pieces of a peptide broken between two residues: the b ion keeps the N-terminus, the y ion the C-terminus. <L to="tags-spectrum">MS2 spectrum</L>.</> },
-  { id: 'gloss-census', term: 'Identifiability table (census)', text: <>One row per MS2 spectrum, tagged or not: its peaks, its best tag and its status (<code>&lt;run&gt;.census.tsv</code>, with a run summary beside it). The Triage tab ranks it. <L to="workflow-triage">Identifiability triage</L>.</> },
-  { id: 'gloss-centroid', term: 'Centroid and profile', text: <>A profile spectrum stores each ion as a curve of many points; a centroided one stores one peak per ion. FASTag works best on centroided MS2: profile mzML is tagged as it is and finds fewer tags; profile mzPeak is centroided as it is read. <L to="files-inputs">Input files</L>.</> },
+  { id: 'gloss-census', term: 'Identifiability table (census)', text: <>One row per MS2 spectrum, tagged or not: counts of its peaks, figures of its best tag (E-value, length, confidence) and its status, but not the tag itself (<code>&lt;run&gt;.census.tsv</code>, with a run summary beside it). The Triage tab shows it, ranked when the run computed the identifiability score. <L to="workflow-triage">Identifiability triage</L>.</> },
+  { id: 'gloss-centroid', term: 'Centroid and profile', text: <>A profile spectrum stores each ion as a curve of many points; a centroided one stores one peak per ion. FASTag works best on centroided MS2: profile mzML is tagged without centroiding and finds fewer tags; profile mzPeak is centroided as it is read. <L to="files-inputs">Input files</L>.</> },
   { id: 'gloss-complement', term: 'Complementary ions (complement pairs)', text: <>Two fragments of the same cut, one from each end of the peptide, such as a b ion and a y ion: their neutral masses add up to the precursor&apos;s neutral mass. A tag whose peaks have such partners scores better. <L to="results-evalue">E-value</L>.</> },
   { id: 'gloss-decoy', term: 'Target and decoy', text: <>Targets are the real sequences being tested. Decoys are artificial sequences, tags or spectra used to model chance matches. Their usefulness depends on how well they reproduce false results; they are different from an entrapment database of real proteins known to be absent. <L to="results-nofdr">Error-rate limits</L>.</> },
-  { id: 'gloss-e-value', term: 'E-value', text: <>FASTag&apos;s score for a tag: how likely peaks this good would form a tag by chance in this spectrum (from peak strength, mass fit and, when available, <L to="gloss-complement">complementary ions</L>), multiplied by the number of candidate tags the spectrum gave. A gapped tag also receives a penalty. Lower is better: a tag at 0.01 or below is a <L to="gloss-strong-tag">strong tag</L>. It ranks tags; it is not a calibrated count of chance tags and not an error rate. <L to="results-evalue">E-value</L>.</> },
+  { id: 'gloss-e-value', term: 'E-value', text: <>FASTag&apos;s score for a tag: a model-based probability that peaks this good form a tag by chance (from peak strength, mass fit and, when available, <L to="gloss-complement">complementary ions</L>), multiplied by the number of candidate tags the spectrum gave. A gapped tag also receives a penalty. Lower is better: a tag at 0.01 or below is a <L to="gloss-strong-tag">strong tag</L>. It ranks tags; it is not a calibrated count of chance tags and not an error rate. <L to="results-evalue">E-value</L>.</> },
   { id: 'gloss-entrapment', term: 'Entrapment database', text: <>Proteins of organisms the sample cannot contain. Matches to them show how often tags match by chance. <L to="results-nofdr">q_db</L>.</> },
   { id: 'gloss-fasta', term: 'FASTA', text: <>A text file of sequences, each with a header beginning with &gt;. FASTag uses protein FASTA files to filter tags or place them in candidate peptides. A match to a short sequence alone does not identify a protein. <L to="results-fasta">Matching a sequence database</L>.</> },
   { id: 'gloss-flanking', term: 'Flanking mass', text: <>The mass of the peptide beyond one end of a tag (N-term mass, C-term mass). <L to="tags-tag">Sequence tag</L>.</> },
@@ -1447,26 +1504,26 @@ export const GLOSSARY: GlossEntry[] = [
   { id: 'gloss-log-likelihood', term: 'Log-likelihood', text: <>How well a model explains counts, as a logarithm; higher (closer to 0) is better. <L to="digest-protease">Protease call</L>.</> },
   { id: 'gloss-mass-gap', term: 'Mass gap', text: <>The mass left over on the one side of a tag that does not fit the database peptide (0 when both sides fit); a candidate for a modification, not an identification. <L to="digest-gaps">Mass gaps</L>.</> },
   { id: 'gloss-ms2', term: 'MS1 and MS2', text: <>MS1 measures intact ions; MS2 measures fragments after precursor selection. An MS2 spectrum can contain fragments from more than one peptide. Tags are read from MS2 spectra. <L to="tags-spectrum">MS2 spectrum</L>.</> },
-  { id: 'gloss-mz', term: 'm/z', text: <>Mass divided by charge, what a mass spectrometer measures. For a fragment of charge 1 it is close to its mass plus one proton. <L to="tags-spectrum">MS2 spectrum</L>.</> },
+  { id: 'gloss-mz', term: 'm/z', text: <>Mass divided by charge: what a mass spectrometer measures. For a fragment of charge 1 it is close to its mass plus one proton. <L to="tags-spectrum">MS2 spectrum</L>.</> },
   { id: 'gloss-oxonium', term: 'Oxonium ion', text: <>A small sugar fragment that glycopeptides and glycans give off in MS2. <L to="files-glyco">Glyco report</L>.</> },
   { id: 'gloss-p1', term: 'P1 and P1′', text: <>The residues on either side of a protease cut: P1 before it, P1′ after it. <L to="digest-positions">Positions</L>.</> },
   { id: 'gloss-ppm', term: 'ppm and Da', text: <>Two units of tolerance. Da (dalton) is an absolute mass; ppm (parts per million) is relative: 20 ppm at m/z 500 is 0.01. <L to="param-fragment_tolerance">Fragment tolerance</L>.</> },
   { id: 'gloss-precursor', term: 'Precursor', text: <>The peptide ion selected in MS1 and broken for an MS2 spectrum. <L to="tags-spectrum">MS2 spectrum</L>.</> },
   { id: 'gloss-protease', term: 'Protease', text: <>An enzyme that cuts proteins into peptides at certain residues, such as trypsin after K and R. <L to="digest-ends">Digest</L>.</> },
-  { id: 'gloss-q-value', term: 'q-value and false discovery rate (FDR)', text: <>The expected share of wrong results among those accepted at a threshold. FASTag gives none per tag; the species q-value only ranks. <L to="results-nofdr">No error rate per tag</L>.</> },
+  { id: 'gloss-q-value', term: 'q-value and false discovery rate (FDR)', text: <>The false discovery rate is the expected share of wrong results among those accepted. A result&apos;s q-value is the lowest FDR at which it would be accepted, as a search engine reports it for an identification (Identifiability triage reads it from your identifications: <L to="param-census_ids_fdr">ID q-value</L>). FASTag gives no FDR per tag, and the species q-value only ranks taxa (<L to="species-limits">When to trust a call</L>). <L to="results-nofdr">No error rate per tag</L>.</> },
   { id: 'gloss-reconciliation', term: 'Reconciliation', text: <>Placing a tag in the tryptic peptides of a protein database by its flanking masses. <L to="digest-gaps">Mass gaps</L>.</> },
   { id: 'gloss-residue-mass', term: 'Residue mass', text: <>The mass an amino acid adds to a peptide chain, for example 128.095 Da for K and 113.084 Da for L. <L to="tags-tag">Sequence tag</L>.</> },
   { id: 'gloss-sdrf', term: 'SDRF', text: <>Sample and Data Relationship Format: a tab-separated metadata file connecting samples, preparation and instrument information to data files. The GUI compares these annotations with batch results and run settings, and can export proposed corrections for review. Loading an SDRF does not configure the run. <L to="workflow-sdrf">SDRF comparison</L>.</> },
   { id: 'gloss-seed', term: 'Seed', text: <>A first tag of exactly tag length residues, before extension. <L to="tags-seed">Seeds</L>.</> },
-  { id: 'gloss-silac', term: 'SILAC', text: <>Labelling by growing cells with heavy K and R (for example Lys8, Arg10). <L to="digest-labels">Labels</L>.</> },
-  { id: 'gloss-strong-tag', term: 'Strong tag', text: <>A spectrum&apos;s best tag with an <L to="gloss-e-value">E-value</L> of 0.01 or below. The Run QC tag yield and the Triage headline count spectra with a strong tag; the Triage E-value (0.01 by default) sets the line for triage candidates. A strong tag is still not an identification. <L to="workflow-triage">Identifiability triage</L>.</> },
+  { id: 'gloss-silac', term: 'SILAC', text: <>Labelling by growing cells in medium containing heavy K and R (for example Lys8, Arg10). <L to="digest-labels">Labels</L>.</> },
+  { id: 'gloss-strong-tag', term: 'Strong tag', text: <>A spectrum&apos;s best tag with an <L to="gloss-e-value">E-value</L> of 0.01 or below. The Run QC tag yield counts spectra with a strong tag. The Triage headline and its candidates use the <L to="param-census_triage_evalue">Triage E-value</L> instead, which is 0.01 by default and can be set. A strong tag is still not an identification. <L to="workflow-triage">Identifiability triage</L>.</> },
   { id: 'gloss-tag', term: 'Sequence tag', text: <>A short piece of peptide sequence read from the distances between peaks of an MS2 spectrum. <L to="tags-tag">Sequence tag</L>.</> },
-  { id: 'gloss-tagged', term: 'Tagged spectrum', text: <>A spectrum with at least one reported tag: its best tag is at or below the <L to="param-max_evalue">E-value cutoff</L> (20 by default). Tagged says that a tag was written, not that it is right; a <L to="gloss-strong-tag">strong tag</L> is the stricter count. <L to="results-evalue">E-value</L>.</> },
+  { id: 'gloss-tagged', term: 'Tagged spectrum', text: <>A spectrum with at least one reported tag: a tag passed the <L to="param-max_evalue">E-value cutoff</L> (20 by default). For a gapped tag the cutoff applies before the gap penalty, so its printed E-value can be higher than the cutoff. Tagged says that a tag was written, not that it is right; a <L to="gloss-strong-tag">strong tag</L> is the stricter count. <L to="results-evalue">E-value</L>.</> },
   { id: 'gloss-taxon', term: 'Taxon and rank', text: <>A group of organisms in the NCBI taxonomy, such as the genus Homo; its rank is its level (species, genus, family …). <L to="species-howto">Species detection</L>.</> },
   { id: 'gloss-terminal', term: 'Terminal chemistry (tag ends)', text: <>What sits at a peptide&apos;s ends (the residue at the protease cut, an N-terminal label, a heavy K or R), read from the flanking mass beyond a tag. <L to="digest-ends">Reading the peptide ends</L>.</> },
-  { id: 'gloss-tic', term: 'TIC (total ion current)', text: <>The summed intensity of a spectrum&apos;s peaks, as read, before any peak is removed (the Total ion current column of the Triage table). Intensities depend on the instrument, so compare them within a run. <L to="workflow-triage">Identifiability triage</L>.</> },
-  { id: 'gloss-tolerance', term: 'Fragment tolerance', text: <>How far a peak may lie from the expected mass and still count. Set it to the instrument. <L to="param-fragment_tolerance">Fragment tolerance</L>.</> },
-  { id: 'gloss-xrea', term: 'Xrea', text: <>How unevenly a spectrum&apos;s intensity is spread over its peaks (Na and Paek, J Proteome Res 2006): 0 when all peaks are equally intense, higher when a few strong peaks stand out over many weak ones, always below 1 (the Xrea column of the Triage table). A candidate feature for predicting identification; FASTag makes no call from it. <L to="workflow-triage">Identifiability triage</L>.</> }
+  { id: 'gloss-tic', term: 'TIC (total ion current)', text: <>The summed intensity of a spectrum&apos;s peaks as read (those with a positive intensity), before any peak is removed: the Total ion current column of the Triage table, 0 for a spectrum without such a peak. Intensities depend on the instrument, so compare them within a run. <L to="workflow-triage">Identifiability triage</L>.</> },
+  { id: 'gloss-tolerance', term: 'Fragment tolerance', text: <>How far a peak may lie from the expected mass and still count. Set it to suit the instrument. <L to="param-fragment_tolerance">Fragment tolerance</L>.</> },
+  { id: 'gloss-xrea', term: 'Xrea', text: <>How unevenly a spectrum&apos;s intensity is spread over its peaks (Na and Paek, J Proteome Res 2006), over the same peaks as the total ion current: 0 when all peaks are equally intense or there is only one, higher when a few strong peaks stand out over many weak ones, always below 1, and empty for a spectrum without such peaks (the Xrea column of the Triage table). A candidate feature for predicting identification; FASTag makes no call from it. <L to="workflow-triage">Identifiability triage</L>.</> },
 ]
 
 export const GLOSSARY_PAGE: HelpPage = {

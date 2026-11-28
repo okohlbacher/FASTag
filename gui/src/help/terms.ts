@@ -6,7 +6,10 @@ import { uiOf } from '../paramLayout'
 /// SECTIONS).
 export const groupOf = (param: string): string => uiOf(param).section ?? ''
 
-/// One name per action (1.16.5 UI test, m3; fix brief "One name per
-/// quantity"): the History row menu and Help use these. "Show in Finder"
-/// (macOS) or "Show in folder" is app/paths revealLabel.
-export const USE_SETTINGS = 'Use these settings'
+/// The History row menu's actions as the screen names them
+/// (shell/HistoryView.tsx), for Help to name them. glossary.test.tsx pins
+/// them to that file. The wording rules ask for "Use these settings" and
+/// "Show in Finder" (macOS) or "Show in folder" (1.16.5 UI test, m3): the
+/// setup track renames them in HistoryView and here together.
+export const HISTORY_REVEAL = 'Reveal'
+export const HISTORY_USE_SETTINGS = 'Settings into form'
