@@ -979,6 +979,12 @@ export default function SetupForm({
           <span>{batch ? 'Add the spectra files of the batch.' : `Required for ${taskLabel}: choose a spectra file.`}</span>
         </p>
       )}
+      {!batch && !!input && notFound.includes(input) && (
+        <p className="warn">
+          <IconError />
+          <span>Not found: {input}. Choose the spectra file again.</span>
+        </p>
+      )}
       {/* One file: why a picked file was not taken (a .zip that is no .d.zip). */}
       {!batch && folderNote}
       {batch ? (

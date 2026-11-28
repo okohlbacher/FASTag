@@ -8,7 +8,7 @@ test('the run bar names the phase the run is in, and the time left once measured
   await page.getByRole('button', { name: 'Choose file…' }).click()
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(page.locator('.runbar .what')).toHaveText('Tagging spectra')
-  await expect(page.locator('.runbar .pct')).toContainText('50% · 70 of 139 spectra')
+  await expect(page.locator('.runbar .pct')).toContainText('50 % · 70 of 139 spectra')
   await expect(page.locator('.runbar .pct')).toContainText('left')
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page.locator('#run-status')).toContainText('partial outputs removed')

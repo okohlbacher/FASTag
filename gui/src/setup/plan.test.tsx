@@ -16,7 +16,7 @@ const ctx = { input: '/d/run01.mzML', files: 0 }
 describe('the plan line', () => {
   it('sampling follows CLI count precedence and keeps small fractions visible', () => {
     expect(samplingSummary({ subsample_spectra: '1000', subsample_fraction: '0.1' })).toBe('up to 1,000 spectra sampled')
-    expect(samplingSummary({ subsample_fraction: '0.0001' })).toBe('0.01% of spectra')
+    expect(samplingSummary({ subsample_fraction: '0.0001' })).toBe('0.01 % of spectra')
     expect(samplingSummary({ subsample_fraction: '1' })).toBe('all spectra')
     expect(samplingSummary({ subsample_fraction: '0' })).toBe('all spectra')
   })
@@ -29,9 +29,9 @@ describe('the plan line', () => {
     expect(planLine('Generate tags', baseValues('builtin:export-tags'), { input: '', files: 0 })).toBe('Generate tags · no file yet · tags table only · all spectra')
     // A share set by the user is named in the line.
     const tenth = { ...v, subsample_fraction: '0.1' }
-    expect(planLine('Characterize a run', tenth, ctx)).toBe('Characterize a run on run01.mzML · 5 reports · 10% of spectra')
-    expect(planLine('Run QC', tenth, { input: '', files: 3, outDir: '/share/out' })).toBe('Run QC on 3 files · 5 reports · 10% of spectra · outputs in /share/out')
-    expect(planLine('Run QC', tenth, { input: '', files: 3 })).toBe('Run QC on 3 files · 5 reports · 10% of spectra · outputs beside each input')
+    expect(planLine('Characterize a run', tenth, ctx)).toBe('Characterize a run on run01.mzML · 5 reports · 10 % of spectra')
+    expect(planLine('Run QC', tenth, { input: '', files: 3, outDir: '/share/out' })).toBe('Run QC on 3 files · 5 reports · 10 % of spectra · outputs in /share/out')
+    expect(planLine('Run QC', tenth, { input: '', files: 3 })).toBe('Run QC on 3 files · 5 reports · 10 % of spectra · outputs beside each input')
   })
   it('in Batch mode the queue is the input: no files yet, never the single file', () => {
     const v = startValues('builtin:run-qc', '/d/run01.tags.tsv')

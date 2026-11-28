@@ -340,13 +340,28 @@ describe('inspector before a run', () => {
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('a probe that fails says so and holds nothing', async () => {
+  // A-4 of the 1.16.5 UI test: a file the probe cannot read is one a run
+  // cannot read either: Run waits, as for a FASTA that is not found.
+  it('a file the probe cannot read blocks Run, with the reason', async () => {
     const mock = installMockBridge()
     withProbe(mock, iontrapProbe, '/elsewhere.mzML')
     await renderApp(mock)
     await pickSingle(mock, IN)
     await flush()
-    notChecked(/Not checked before the run: the probe failed \(exit code 5: Error: cannot read/)
+    const li = document.querySelector<HTMLElement>('li.check[data-check="unreadable-input"]')!
+    expect(li.textContent).toMatch(/FASTag cannot read this file.*exit code 5: Error: cannot read/)
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+  })
+
+  it('a probe that times out says so and holds nothing', async () => {
+    const mock = installMockBridge()
+    mock.cliOptions = { options: [...mock.cliOptions.options, 'probe_input'], ok: true, detail: '' }
+    const probe = mock.probeInput
+    mock.probeInput = (i, f) => probe(i, f).then(() => ({ supported: true, ok: false, code: null, timed_out: true, stdout: '', reason: 'timed out after 30 s' }))
+    await renderApp(mock)
+    await pickSingle(mock, IN)
+    await flush()
+    notChecked(/Not checked before the run: the probe failed \(timed out after 30 s\)/)
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
   })
 })

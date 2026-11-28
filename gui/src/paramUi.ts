@@ -224,12 +224,15 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Spectra to read',
     steps: [
       { label: 'All spectra', value: '0' },
-      { label: '10%', value: '0.1' },
-      { label: '25%', value: '0.25' }
+      { label: '10 %', value: '0.1' },
+      { label: '25 %', value: '0.25' }
     ],
     help: {
-      text: 'Tag only this share of the spectra (more than 0, up to 1), chosen at random. 0 tags all of them.',
-      tip: 'All spectra is the default. 0.1 gives a faster species call on a large run, but too few cysteines may vote for an alkylation call.'
+      // m11 of the 1.16.5 UI test: in % as the choices are; a custom share
+      // is typed as a fraction, said with its % (0.05 is 5 %).
+      text: 'Tag only this share of the spectra, chosen at random: 10 %, 25 %, or a custom share typed as a fraction (0.05 is 5 %). All spectra is the default.',
+      tip: '10 % gives a faster species call on a large run, but too few cysteines may vote for an alkylation call.',
+      cliCovered: true
     }
   },
   subsample_seed: {

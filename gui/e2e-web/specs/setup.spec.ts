@@ -127,8 +127,8 @@ test('the workflow row counts what differs, and Reset takes it back', async ({ p
   await expect(plan(page)).toContainText('Characterize a run on run01.mzML · 5 reports · all spectra')
   await toStep(page, 'Settings')
   await expect(page.locator('.origin-name')).toHaveText('Characterize a run')
-  // Spectra to read is a select: All spectra, 10%, 25%, Custom.
-  await page.locator('#p-subsample_fraction').selectOption({ label: '25%' })
+  // Spectra to read is a select: All spectra, 10 %, 25 %, Custom.
+  await page.locator('#p-subsample_fraction').selectOption({ label: '25 %' })
   await expect(page.locator('.origin-name')).toContainText('(modified)')
   await page.getByRole('button', { name: 'Reset to Characterize a run' }).click()
   // All spectra from 1.16.

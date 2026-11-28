@@ -295,7 +295,7 @@ export default function RunBar(p: RunBarProps): JSX.Element {
             <span className="what">{p.phase ?? 'Starting FASTag'}</span>
             <span className="pct">
               {pct != null && progress
-                ? `${pct}% · ${progress.done.toLocaleString('en-US')} of ${progress.total.toLocaleString('en-US')} spectra${elapsed}${eta}`
+                ? `${pct} % · ${progress.done.toLocaleString('en-US')} of ${progress.total.toLocaleString('en-US')} spectra${elapsed}${eta}`
                 : progress
                   ? `${progress.done.toLocaleString('en-US')} spectra${elapsed}`
                   : `starting…${elapsed}`}

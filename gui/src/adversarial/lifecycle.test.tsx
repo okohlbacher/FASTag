@@ -333,7 +333,7 @@ describe('lifecycle: run gating races', () => {
     await act(async () => mock.emitProgress({ done: 5, total: 0 }))
     expect(c.querySelector('.bar.indeterminate')).not.toBeNull()
     await act(async () => mock.emitProgress({ done: 139, total: 139 }))
-    expect(c.querySelector('.pct')?.textContent).toContain('100%')
+    expect(c.querySelector('.pct')?.textContent).toContain('100 %')
     await done(mock, 1, true)
     expect(c.querySelector('.progress')).toBeNull()
   })

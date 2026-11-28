@@ -162,13 +162,21 @@ describe('shell: views', () => {
     await waitFor(() => expect(document.activeElement).toBe(document.querySelector('.view[data-view="history"]')))
   })
 
-  it('Esc cancels a run when nothing else is open', async () => {
+  // A-2 of the 1.16.5 UI test: one stray Esc never ends a run; it asks.
+  it('Esc asks before it cancels a run, even a short one; Esc again keeps it running', async () => {
     const mock = installMockBridge()
     await renderApp(mock)
     await pickSingle(mock, '/d/a.mzML')
     await click(runButton())
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     await key({ key: 'Escape' })
+    expect(mock.cancelCalls).toBe(0)
+    const ask = screen.getByRole('alertdialog', { name: 'Stop a.mzML?' })
+    await key({ key: 'Escape' }, ask)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(mock.cancelCalls).toBe(0)
+    await key({ key: 'Escape' })
+    await click(screen.getByRole('button', { name: 'Stop now' }))
     expect(mock.cancelCalls).toBe(1)
   })
 
@@ -183,9 +191,10 @@ describe('shell: views', () => {
     await key({ key: 'Escape' })
     expect(screen.queryByRole('alert')).toBeNull()
     expect(mock.cancelCalls).toBe(0)
-    // The next Esc, with no notice shown, cancels.
+    // The next Esc, with no notice shown, asks to cancel.
     await key({ key: 'Escape' })
-    expect(mock.cancelCalls).toBe(1)
+    expect(screen.getByRole('alertdialog', { name: 'Stop a.mzML?' })).toBeDefined()
+    expect(mock.cancelCalls).toBe(0)
   })
 
   it('Esc dismisses the finish toast', async () => {

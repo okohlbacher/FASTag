@@ -392,14 +392,15 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       return true
     }
     if (!running || run.cancelling) return false
-    requestCancel()
+    // One stray Esc never ends a run (A-2 of the 1.16.5 UI test): it asks.
+    requestCancel(true)
     return true
   }
-  // The pill's Cancel, Esc and Cmd+.: at once for a short single run, else
-  // the question.
-  function requestCancel(): void {
+  // The pill's Cancel and Run > Cancel Run (Cmd+.): at once for a single
+  // run under a minute, else the question; Esc (@p ask) always asks.
+  function requestCancel(ask = false): void {
     if (!running || run.cancelling) return
-    if (batchRunning || Date.now() - run.startedAt >= CONFIRM_CANCEL_AFTER_MS) setCancelAsk(true)
+    if (ask || batchRunning || Date.now() - run.startedAt >= CONFIRM_CANCEL_AFTER_MS) setCancelAsk(true)
     else run.cancelRun()
   }
   // The run ended while the question was open: nothing left to ask.
@@ -475,7 +476,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const batchMode = session.mode === 'batch' || jobs.length > 0
   // The step-2 input files of the form that are not on disk (pathStatus):
   // they block Run as a missing input does.
-  const notFound = usePathStatus(stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values))
+  // The spectra too (A-4 of the 1.16.5 UI test): a single input not on disk
+  // holds Run as a missing FASTA does.
+  const notFound = usePathStatus([...(batchMode || !input ? [] : [input]), ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values)])
   const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !batchMode && !blocked && !inspector.held && notFound.length === 0
   // A file not found is refused in the run bar too, with its field's step.
   const refused = useMemo(
@@ -969,7 +972,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           // progress; Cancel is the pill's on every view.
           runBarShown: view === runBarView || (view === 'results' && running && jobs.length === 0),
           onShow: () => setView(jobs.length > 0 ? 'batch' : 'results'),
-          onCancel: requestCancel,
+          onCancel: () => requestCancel(),
           stopAfter: run.stopAfter,
           onFocusLost: runStateGone
         }}

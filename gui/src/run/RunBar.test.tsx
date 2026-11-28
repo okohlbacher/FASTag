@@ -51,10 +51,10 @@ describe('the run bar', () => {
     expect(pct(c)).toMatch(/^starting…/)
     rerender({ ...run, phase: 'Tagging spectra', progress: { done: 50, total: 200, ratePerSec: null, etaSec: null } })
     expect(what(c)).toBe('Tagging spectra')
-    expect(pct(c)).toMatch(/^25% · 50 of 200 spectra/)
+    expect(pct(c)).toMatch(/^25 % · 50 of 200 spectra/)
     expect(pct(c)).not.toContain('left')
     rerender({ ...run, phase: 'Tagging spectra', progress: { done: 100, total: 200, ratePerSec: 10, etaSec: 10 } })
-    expect(pct(c)).toMatch(/^50% · 100 of 200 spectra .* · about 0:10 left$/)
+    expect(pct(c)).toMatch(/^50 % · 100 of 200 spectra .* · about 0:10 left$/)
   })
 
   it('a progress without a total is an indeterminate bar with a count', () => {

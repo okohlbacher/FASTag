@@ -362,6 +362,10 @@ function etdAdvice(input: string, hybrid: boolean): string {
     : 'Choose the Orbitrap ETD preset under Instrument, or set Ion series to auto or cz (Advanced, Charge and ions).'
 }
 
+/// A probe that ended with the exit code of a file a run cannot read
+/// (useInspector whyFailed: "exit code 3: …").
+const UNREADABLE = /^exit code [1-6]\b/
+
 /// The checks before a run of @p input with @p values. @p probe: the probe's
 /// output, null when there is none (no -probe_input, or not run yet);
 /// @p probeError: why the probe failed; @p taxonomy: where the taxonomy index
@@ -441,7 +445,20 @@ export function preStartChecks(o: {
 
   let notChecked: string | null = null
   if (!o.supported) notChecked = NOT_CHECKED_NO_PROBE
-  else if (o.probeError) notChecked = `Not checked before the run: the probe failed (${o.probeError}).`
+  else if (o.probeError && UNREADABLE.test(o.probeError)) {
+    // The probe reads the file as a run does and exits as a run would (1 to
+    // 6: not found, not readable, not a spectra file): the run would stop
+    // with the same error, so Run waits (A-4 of the 1.16.5 UI test).
+    checks.push({
+      id: 'unreadable-input',
+      level: 'block',
+      title: 'FASTag cannot read this file',
+      detail: `Reading the file before the run failed (${o.probeError}); a run would stop with the same error. Check that the file exists, can be read and is a complete spectra file, then choose Check again.`,
+      faq: 'faq-inspector',
+      source: 'the probe'
+    })
+    return { checks, detected: null, notChecked: null, pending: false }
+  } else if (o.probeError) notChecked = `Not checked before the run: the probe failed (${o.probeError}).`
   else if (probe && probe.status === 'newer')
     notChecked = `Not checked before the run: the probe writes format ${probe.format}, newer than this app reads (${PROBE_FORMAT}).`
   else if (probe && probe.status !== 'ok') notChecked = 'Not checked before the run: the probe output is incomplete.'
@@ -585,7 +602,12 @@ export function preStartChecks(o: {
       id: 'stale-index',
       level: 'warn',
       title: probe.index.state === 'stale' ? 'The mzML index does not match the file' : 'The mzML file has no index',
-      detail: 'FASTag finds the spectra by reading the whole file once more. The results are not affected; re-indexing the file (for example with OpenMS FileConverter) skips that pass.',
+      // A-3 of the 1.16.5 UI test: a stale index is also what a damaged
+      // file shows, and the run then stops; no promise about the results.
+      detail:
+        probe.index.state === 'stale'
+          ? 'The file was changed after it was indexed, or it is damaged. FASTag finds the spectra by reading the whole file once more; if a spectrum cannot be read, the run stops with an error. Re-indexing an intact file (for example with OpenMS FileConverter) skips that pass.'
+          : 'FASTag finds the spectra by reading the whole file once more, which takes a little longer. Indexing the file (for example with OpenMS FileConverter) skips that pass.',
       faq: 'faq-stale-index',
       source: 'the probe'
     })

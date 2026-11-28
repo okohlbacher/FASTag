@@ -1,5 +1,5 @@
 // The plan line of the run bar (doc/GUI-WORKFLOWS.md 3): what a run does in
-// one line, "Run QC on run01.mzML · 2 reports · 10% of spectra". Pure text
+// one line, "Run QC on run01.mzML · 2 reports · 10 % of spectra". Pure text
 // from the form's values.
 
 import { PARAM_BY_NAME } from '../paramLayout'
@@ -19,7 +19,7 @@ export function samplingSummary(values: V): string {
   const n = Number(shown(values['subsample_spectra'], 'subsample_spectra'))
   const fraction = Number(shown(values['subsample_fraction'], 'subsample_fraction'))
   if (n > 0) return `up to ${n.toLocaleString('en-US')} spectra sampled`
-  if (fraction > 0 && fraction < 1) return `${Number((fraction * 100).toPrecision(6))}% of spectra`
+  if (fraction > 0 && fraction < 1) return `${Number((fraction * 100).toPrecision(6))} % of spectra`
   return 'all spectra'
 }
 
@@ -29,7 +29,7 @@ export function reportsOn(values: V): string[] {
   return PRODUCTS.filter((p) => p.param !== 'out' && !p.column && !p.follows && isOn(p, values as never)).map((p) => p.label)
 }
 
-/// "Run QC on run01.mzML · 1 report · 10% of spectra"; a batch counts its
+/// "Run QC on run01.mzML · 1 report · 10 % of spectra"; a batch counts its
 /// files, and names its output folder when it has one.
 /// In Batch mode (@p ctx.batch) the queue is the input: "no files yet"
 /// until it holds one, never the single file. @p ctx.waiting: the reports
