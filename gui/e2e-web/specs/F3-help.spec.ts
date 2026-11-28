@@ -98,3 +98,36 @@ test('Search Help finds the new glossary terms and the taxonomy cache entry', as
   await search.fill('separate download')
   await expect(panel.getByText('The run fails because the species reference is missing', { exact: true })).toHaveCount(0)
 })
+
+test('Tab from an opened (?) reaches More in Help; the Instrument (?) opens the Help section on the presets', async ({ page, browserName }) => {
+  // Safari moves between buttons with Option+Tab.
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
+  await page.setViewportSize({ width: 1024, height: 700 })
+  await openApp(page)
+  await toStep(page, 'Settings')
+  const q = page.locator('[data-param-help="max_evalue"]')
+  await q.focus()
+  await page.keyboard.press('Enter')
+  const pop = page.getByRole('dialog', { name: 'About E-value cutoff' })
+  await expect(pop).toBeVisible()
+  // The pop-up follows its button in the tab order; at most a few stops in.
+  let reached = false
+  for (let i = 0; i < 4 && !reached; i++) {
+    await page.keyboard.press(nextControl)
+    reached = await pop.getByRole('button', { name: 'More in Help' }).evaluate((el) => el === document.activeElement)
+  }
+  expect(reached).toBe(true)
+  await page.keyboard.press('Escape')
+  await toStep(page, 'Inputs')
+  const inst = page.getByRole('button', { name: 'About Instrument' })
+  await inst.focus()
+  await page.keyboard.press('Enter')
+  const ipop = page.getByRole('dialog', { name: 'About Instrument' })
+  await expect(ipop.locator('.help-pop-facts')).toContainText('Command line:')
+  await ipop.getByRole('button', { name: 'More in Help' }).click()
+  const panel = helpPanel(page)
+  await expect(panel.locator('#tags-instrument-h')).toBeFocused()
+  const rows = await panel.locator('#tags-instrument table tbody tr td:first-child').allTextContents()
+  const options = (await page.locator('#instrument option').allTextContents()).map((t) => t.replace(/\s+\d.*$/, '').trim())
+  for (const o of options) expect(rows.map((r) => r.replace(/ \(unvalidated\)$/, ''))).toContain(o)
+})
