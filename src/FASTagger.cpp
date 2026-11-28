@@ -684,6 +684,35 @@ namespace FASTag
       return s;
     }
 
+    /// The spellings emit() pushes for a gap step of observed pair mass @p d
+    /// (Da, at charge 1) and tolerance @p tol: f(pair, orders) per admitted
+    /// composition, in pair-mass order. A composition is admitted only if
+    /// BOTH its orders fit MAX_GAP_SPELLINGS (see emit()). One loop for
+    /// emit() and for the seed count (Reach), so the two cannot disagree.
+    /// @return the number of spellings admitted
+    template <class F>
+    int forGapSpellingsFrom(const std::vector<Alphabet::Pair>& P, std::vector<Alphabet::Pair>::const_iterator it,
+                            double d, double tol, F&& f)
+    {
+      int emitted = 0;
+      for (; it != P.end() && it->mass <= d + tol; ++it)
+      {
+        const int orders = (it->a == it->b) ? 1 : 2;
+        if (emitted + orders > MAX_GAP_SPELLINGS) break;
+        f(it, orders);
+        emitted += orders;
+      }
+      return emitted;
+    }
+    /// forGapSpellingsFrom() from the first pair of mass >= d - tol.
+    template <class F>
+    int forGapSpellings(const std::vector<Alphabet::Pair>& P, double d, double tol, F&& f)
+    {
+      return forGapSpellingsFrom(P, std::lower_bound(P.begin(), P.end(), d - tol,
+                                                     [](const Alphabet::Pair& x, double v) { return x.mass < v; }),
+                                 d, tol, std::forward<F>(f));
+    }
+
     /// Residue-gap graph in compressed-sparse-row form, per fragment charge.
     struct Graph
     {
@@ -693,6 +722,7 @@ namespace FASTag
       std::vector<uint8_t>  rres;       ///< extension is O(degree) too
       std::vector<uint32_t> goff, gdst; ///< gap edges, empty unless max_gaps > 0
       std::vector<uint16_t> gpair;      ///< matched entry in Alphabet::pairs
+      std::vector<uint8_t>  gspell;     ///< spellings emit() pushes for the gap edge (Reach)
     };
 
     Graph buildGraph(const Prepared& s, const Param& p, const Alphabet& A, int charge)
@@ -768,7 +798,9 @@ namespace FASTag
       {
         const auto& P = A.pairs;
         const double p_lo = P.front().mass, p_hi = P.back().mass;
-        static thread_local std::vector<std::vector<std::pair<uint32_t, uint16_t>>> gadj;
+        // Per gap edge: (target, pair, spellings).
+        struct GapEdge { uint32_t to; uint16_t pair; uint8_t spell; };
+        static thread_local std::vector<std::vector<GapEdge>> gadj;
         if (gadj.size() < n) gadj.resize(n);
         // adj[] (ordinary edges, built above) is sorted by nothing in
         // particular, so scan it: degree is a handful at real tolerances.
@@ -783,16 +815,22 @@ namespace FASTag
         };
         for (size_t i = 0; i < n; ++i) gadj[i].clear();
         for (size_t i = 0; i < n; ++i)
+        {
+          // The window start, std::lower_bound(P, d - tol) for each j: d - tol
+          // grows with j, so a cursor moved to that same position replaces
+          // the search (moved back as well, should rounding ever lower it).
+          auto lo = P.begin();
           for (size_t j = i + 1; j < n; ++j)
           {
             const double d = (s.spec[j].getMZ() - s.spec[i].getMZ()) * charge;
             const double tol = tolAt(p, s.spec[j].getMZ()) * charge;
             if (d + tol < p_lo) continue;
             if (d - tol > p_hi) break;
+            const double v = d - tol;
+            while (lo != P.begin() && !((lo - 1)->mass < v)) --lo;
+            while (lo != P.end() && lo->mass < v) ++lo;
             int best = -1; double best_err = tol;
-            for (auto it = std::lower_bound(P.begin(), P.end(), d - tol,
-                     [](const Alphabet::Pair& x, double v) { return x.mass < v; });
-                 it != P.end() && it->mass <= d + tol; ++it)
+            for (auto it = lo; it != P.end() && it->mass <= d + tol; ++it)
             {
               const double err = std::fabs(it->mass - d);
               if (err < best_err) { best_err = err; best = static_cast<int>(it - P.begin()); }
@@ -806,15 +844,21 @@ namespace FASTag
             // ordinary step whose residue is itself a pair sum (N = GG, W = AD)
             // keeps its gap edge: the two-residue reading is an alternative.
             if (best >= 0 && !twoStep(static_cast<uint32_t>(i), static_cast<uint32_t>(j)))
-              gadj[i].emplace_back(static_cast<uint32_t>(j), static_cast<uint16_t>(best));
+            {
+              // emit()'s d and tol for this step, so its spelling count.
+              const int k = forGapSpellingsFrom(P, lo, d, tol, [](auto, int) {});
+              gadj[i].push_back({static_cast<uint32_t>(j), static_cast<uint16_t>(best),
+                                 static_cast<uint8_t>(k == 0 ? 1 : k)});   // emit()'s fallback pushes one
+            }
           }
+        }
         g.goff.assign(n + 1, 0);
         uint32_t gt = 0;
         for (size_t i = 0; i < n; ++i) { g.goff[i] = gt; gt += gadj[i].size(); }
         g.goff[n] = gt;
-        g.gdst.reserve(gt); g.gpair.reserve(gt);
+        g.gdst.reserve(gt); g.gpair.reserve(gt); g.gspell.reserve(gt);
         for (size_t i = 0; i < n; ++i)
-          for (const auto& e : gadj[i]) { g.gdst.push_back(e.first); g.gpair.push_back(e.second); }
+          for (const auto& e : gadj[i]) { g.gdst.push_back(e.to); g.gpair.push_back(e.pair); g.gspell.push_back(e.spell); }
       }
       return g;
     }
@@ -1197,27 +1241,6 @@ namespace FASTag
       return buf;
     }
 
-    /// The spellings emit() pushes for a gap step of observed pair mass @p d
-    /// (Da, at charge 1) and tolerance @p tol: f(pair, orders) per admitted
-    /// composition, in pair-mass order. A composition is admitted only if
-    /// BOTH its orders fit MAX_GAP_SPELLINGS (see emit()). One loop for
-    /// emit() and for the seed count (Reach), so the two cannot disagree.
-    /// @return the number of spellings admitted
-    template <class F>
-    int forGapSpellings(const std::vector<Alphabet::Pair>& P, double d, double tol, F&& f)
-    {
-      int emitted = 0;
-      for (auto it = std::lower_bound(P.begin(), P.end(), d - tol,
-               [](const Alphabet::Pair& x, double v) { return x.mass < v; });
-           it != P.end() && it->mass <= d + tol; ++it)
-      {
-        const int orders = (it->a == it->b) ? 1 : 2;
-        if (emitted + orders > MAX_GAP_SPELLINGS) break;
-        f(it, orders);
-        emitted += orders;
-      }
-      return emitted;
-    }
 
     /// Push one scored path as one or more candidate tags.
     ///
@@ -1362,9 +1385,8 @@ namespace FASTag
       std::vector<size_t> cnt_a, cnt_b;
       std::vector<int32_t> rs_a, rs_b;  ///< INT32_MAX where the count is 0
       std::vector<int32_t> cc_a, cc_b;
-      std::vector<uint32_t> gap_w;      ///< per gap edge: its spellings
 
-      void build(const Prepared& s, const Param& p, const Alphabet& A, const Graph& g, int charge)
+      void build(const Prepared& s, const Param& p, const Graph& g, int charge)
       {
         const size_t n = s.spec.size();
         const int L = p.tag_length;
@@ -1372,20 +1394,6 @@ namespace FASTag
         const bool gaps = !g.goff.empty();
         cnt_a.assign(n * w, 0); rs_a.assign(n * w, INT32_MAX); cc_a.assign(n * w, 0);
         cnt_b.assign(gaps ? n * w : 0, 0); rs_b.assign(gaps ? n * w : 0, INT32_MAX); cc_b.assign(gaps ? n * w : 0, 0);
-        if (gaps)
-        {
-          // emit()'s d and tol for a gap step from peak i to peak j.
-          gap_w.resize(g.gdst.size());
-          for (size_t i = 0; i < n; ++i)
-            for (uint32_t e = g.goff[i]; e < g.goff[i + 1]; ++e)
-            {
-              const uint32_t j = g.gdst[e];
-              const double d = (s.spec[j].getMZ() - s.spec[i].getMZ()) * charge;
-              const double tol = tolAt(p, s.spec[j].getMZ()) * charge;
-              const int k = forGapSpellings(A.pairs, d, tol, [](auto, int) {});
-              gap_w[e] = static_cast<uint32_t>(k == 0 ? 1 : k);   // emit()'s fallback pushes one
-            }
-        }
         const unsigned bit = 1u << (charge - 1);
         const auto take = [](size_t c, int32_t rs, int32_t cc, size_t& tc, int32_t& trs, int32_t& tcc) {
           tc += c; trs = std::min(trs, rs); tcc = std::max(tcc, cc);
@@ -1412,7 +1420,7 @@ namespace FASTag
                 const size_t to = g.gdst[e];
                 const size_t q = to * w + r - 2;
                 if (!cnt_a[q]) continue;
-                take(cnt_a[q] * gap_w[e], s.rank[to] + rs_a[q], ((s.has_compl[to] & bit) ? 1 : 0) + cc_a[q], cb, rb, xb);
+                take(cnt_a[q] * g.gspell[e], s.rank[to] + rs_a[q], ((s.has_compl[to] & bit) ? 1 : 0) + cc_a[q], cb, rb, xb);
               }
             cnt_a[b + r] = ca; rs_a[b + r] = ra; cc_a[b + r] = xa;
             if (gaps) { cnt_b[b + r] = cb; rs_b[b + r] = rb; cc_b[b + r] = xb; }
@@ -1646,7 +1654,7 @@ namespace FASTag
     for (int z = 1; z <= s.n_frag_charges; ++z)
     {
       Reach& R = reach[static_cast<size_t>(z) - 1];
-      R.build(s, p, A, graphs[static_cast<size_t>(z) - 1], z);
+      R.build(s, p, graphs[static_cast<size_t>(z) - 1], z);
       n_seeds += R.seeds();
     }
 
