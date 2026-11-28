@@ -303,37 +303,52 @@ int main()
     {
       namespace fs = std::filesystem;
       const fs::path want = fs::path(cache) / ("tax_k7-" + unz.packedSha256() + ".taxdb");
+      const fs::path stamp = fs::path(want.string() + ".ok");
+      std::error_code fec;
       check(unz.cachePath() == want.string(), "cache: the first load mapped " + want.string() + " (" + unz.cachePath() + ")");
       check(unz.loadNote().find("into the cache") != std::string::npos, "cache: the first load says it unpacked: " + unz.loadNote());
-      check(fs::is_regular_file(want) && fs::file_size(want) == mapped.imageBytes(), "cache: the file has the image's size");
+      // Windows deletes no file that is mapped: every TaxIndex that maps the
+      // cache file lets go of it (a scope, or another load) before the file
+      // is changed below.
+      check(unz.load(v2, &err), "cache: unz back on the .taxdb: " + err);
+      check(fs::is_regular_file(want, fec) && fs::file_size(want, fec) == mapped.imageBytes(), "cache: the file has the image's size");
       check(slurp(want.string()) == slurp(v2), "cache: the cached file is the .taxdb byte for byte");
-      check(fs::is_regular_file(fs::path(want.string() + ".ok")), "cache: the verified file is stamped");
-      TaxIndex hit;
-      check(hit.load(z1, &err) && hit.cachePath() == want.string(), "cache: the second load maps the cached file: " + err);
-      check(hit.loadNote().find("unpacked in the cache") != std::string::npos, "cache: the second load is a hit: " + hit.loadNote());
-      check(std::equal(hit.image(), hit.image() + hit.imageBytes(), mapped.image()), "cache: hit image is the .taxdb");
+      check(fs::is_regular_file(stamp, fec), "cache: the verified file is stamped");
+      {
+        TaxIndex hit;
+        check(hit.load(z1, &err) && hit.cachePath() == want.string(), "cache: the second load maps the cached file: " + err);
+        check(hit.loadNote().find("unpacked in the cache") != std::string::npos, "cache: the second load is a hit: " + hit.loadNote());
+        check(std::equal(hit.image(), hit.image() + hit.imageBytes(), mapped.image()), "cache: hit image is the .taxdb");
+      }
       // A byte changed in place, the time moved: the stamp no longer matches.
       {
         std::string bad = slurp(want.string());
         bad[bad.size() / 2] = static_cast<char>(bad[bad.size() / 2] ^ 0x21);
-        fs::remove(want);
+        check(fs::remove(want, fec), "cache: the cache file can be replaced: " + fec.message());
         spill(want.string(), bad);
-        fs::last_write_time(want, fs::last_write_time(want) + std::chrono::seconds(5));
+        const auto t = fs::last_write_time(want, fec);
+        fs::last_write_time(want, t + std::chrono::seconds(5), fec);
       }
-      TaxIndex redo;
-      check(redo.load(z1, &err), "cache: a changed cache file still loads: " + err);
-      check(redo.loadNote().find("into the cache") != std::string::npos, "cache: a changed cache file is unpacked again: " + redo.loadNote());
+      {
+        TaxIndex redo;
+        check(redo.load(z1, &err), "cache: a changed cache file still loads: " + err);
+        check(redo.loadNote().find("into the cache") != std::string::npos, "cache: a changed cache file is unpacked again: " + redo.loadNote());
+      }
       check(slurp(want.string()) == slurp(v2), "cache: the re-unpacked file is the .taxdb again");
       // No stamp: the file is hashed before use (and stamped).
-      fs::remove(fs::path(want.string() + ".ok"));
-      TaxIndex unst;
-      check(unst.load(z1, &err) && unst.cachePath() == want.string() && fs::is_regular_file(fs::path(want.string() + ".ok")),
-            "cache: an unstamped cache file is hashed, used and stamped");
+      fs::remove(stamp, fec);
+      {
+        TaxIndex unst;
+        check(unst.load(z1, &err) && unst.cachePath() == want.string() && fs::is_regular_file(stamp, fec),
+              "cache: an unstamped cache file is hashed, used and stamped");
+      }
       // A cache file of the wrong size is replaced.
-      fs::remove(want);
+      fs::remove(want, fec);
       spill(want.string(), "FTX2");
-      TaxIndex shortf;
-      check(shortf.load(z1, &err) && fs::file_size(want) == mapped.imageBytes(), "cache: a short cache file is unpacked again");
+      {
+        TaxIndex shortf;
+        check(shortf.load(z1, &err) && fs::file_size(want, fec) == mapped.imageBytes(), "cache: a short cache file is unpacked again");
+      }
 
       // Not writable: a "folder" under a regular file. The load decodes in
       // memory and says so.
@@ -466,7 +481,7 @@ int main()
     check(TaxIndex::findInDir(dir) == dir + "/tax_k7.ftz", "findInDir: the packed index alone");
     spill(dir + "/tax_k7.taxdb", slurp(v2));
     check(TaxIndex::findInDir(dir) == dir + "/tax_k7.taxdb", "findInDir: the .taxdb wins");
-    std::filesystem::remove_all(dir);
+    { std::error_code dec2; std::filesystem::remove_all(dir, dec2); }
     check(TaxIndex::findInDir(dir).empty(), "findInDir: neither");
     for (const std::string& p : {v2, z1, z2, back}) std::remove(p.c_str());
     std::error_code cec;
