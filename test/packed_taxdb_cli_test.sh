@@ -59,8 +59,11 @@ got=$("$BUILDTAXDB" --verify "$TMP/toy.ftz" "$want" 2> "$TMP/verify.log") || { c
 # refused, the input intact; and nothing is left at the output on failure.
 cp "$TMP/toy.taxdb" "$TMP/alias.taxdb"
 ln -f "$TMP/alias.taxdb" "$TMP/alias-hard.ftz"
-ln -sf "$TMP/alias.taxdb" "$TMP/alias-sym.ftz"
-for out in "$TMP/alias.taxdb" "$TMP/alias-hard.ftz" "$TMP/alias-sym.ftz"; do
+aliases=("$TMP/alias.taxdb" "$TMP/alias-hard.ftz")
+# Git Bash on Windows copies for `ln -s` unless symlinks are enabled: only a
+# real symlink is an alias.
+ln -sf "$TMP/alias.taxdb" "$TMP/alias-sym.ftz" 2> /dev/null && [ -L "$TMP/alias-sym.ftz" ] && aliases+=("$TMP/alias-sym.ftz")
+for out in "${aliases[@]}"; do
   "$BUILDTAXDB" --pack "$TMP/alias.taxdb" "$out" > /dev/null 2>&1 && fail "--pack onto its own input ($out) was not refused"
   cmp -s "$TMP/alias.taxdb" "$TMP/toy.taxdb" || fail "--pack onto $out damaged the input"
 done
