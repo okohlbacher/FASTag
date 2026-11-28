@@ -61,8 +61,14 @@ while :; do
     [ "${RELEASE_DRAFT_ONLY:-0}" != 1 ] || { echo "::error::$TAG: no draft to write to (promote_to and release_tag need an existing draft)" >&2; exit 1; }
     gh api -X POST "repos/$REPO/releases" -f tag_name="$TAG" -f name="$TAG" -F draft=true \
       -f body="Automated binary upload; the release notes follow from CHANGELOG.md (job release-notes)." > /dev/null
-    rels=$(list)
-    rc=0; id=$(check "$rels") || rc=$?
+    # The release list lags a POST by a few seconds (v1.16.5's first tag run
+    # read it empty right after creating the draft): poll it, never create twice.
+    for _ in $(seq 1 "${RELEASE_CREATE_POLLS:-12}"); do
+      rels=$(list)
+      rc=0; id=$(check "$rels") || rc=$?
+      [ "$rc" = 1 ] || break
+      sleep "${RELEASE_POLL:-5}"
+    done
     [ "$rc" = 0 ] || { [ "$rc" = 1 ] && echo "::error::no release of $TAG after creating one" >&2; exit 1; }
     echo "$id"; exit 0
   fi
