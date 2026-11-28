@@ -1,9 +1,9 @@
 // @ts-nocheck -- test-only file; uses node APIs outside the app tsconfig
-// The wording lint (wording.ts) over every source file of the app. Help and
-// the other files Help owns must have no hit; the other files may not get
-// more hits than wording-baseline.json records for them (their tracks fix
-// them; the baseline only goes down). WORDING_REPORT=<file> writes every hit
-// as TSV.
+// The wording lint (wording.ts) over every source file of the app. Help must
+// have no hit; in every other file each hit must be one wording-baseline.json
+// records by its text (their tracks fix them; the baseline only goes down, and
+// a new hit fails even where an old one was removed). WORDING_REPORT=<file>
+// writes every hit as TSV; WORDING_BASELINE=<file> writes the baseline.
 import { writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -20,8 +20,9 @@ const files = import.meta.glob(['../**/*.tsx', '../**/*.ts', '!../**/*.test.ts',
   eager: true
 }) as Record<string, string>
 
-/// Files with no allowance: Help, and the words of the tasks Help shows.
-const STRICT = (f: string): boolean => f.startsWith('help/')
+/// Files with no allowance: Help. help/terms.ts mirrors labels other
+/// screens show (the History menu), which their owner renames.
+const STRICT = (f: string): boolean => f.startsWith('help/') && f !== 'help/terms.ts'
 
 const all: WordingHit[] = Object.entries(files).flatMap(([p, text]) => wordingHits(text, relative(src, join(__dirname, p)), RULES))
 
@@ -35,8 +36,19 @@ describe('wording lint', () => {
        el.querySelector('.a b')
        const d = { 'key with space': 1 }`,
       'x.tsx'
-    ).map((x) => x.text)
-    expect(s).toEqual(['A CLI hint', 'Run with', 'or -extension 2.', 'tags per spectrum and more'])
+    ).map((x) => `${x.code ? 'code: ' : ''}${x.text}`)
+    expect(s).toEqual(['A CLI hint', 'Run with', 'code: -max_evalue 20', 'or -extension 2.', 'tags per spectrum and more'])
+  })
+
+  it('checks single words a JSX element shows, interpolated percentages, and spelling inside code', () => {
+    const rules = (src: string): string[] => wordingHits(src, 'x.tsx', RULES).map((h) => h.rule)
+    expect(rules('const a = <span>{"UniMod"}</span>')).toEqual(['unimod'])
+    expect(rules('const a = <b aria-label={"Reveal"} />')).toEqual(['reveal'])
+    expect(rules('const a = <span>{`${share}% of tags`}</span>')).toEqual(['percent'])
+    expect(rules('const a = <code>CLI UniMod analyzer -max_evalue</code>')).toEqual(['unimod', 'analyzer'])
+    expect(rules('const a = <p>labeled in color</p>')).toEqual(['labeled', 'color'])
+    expect(rules('const s = { width: "20%" }')).toEqual([])
+    expect(rules('fetch("https://example.test/blob/abc1e-20f with words")')).toEqual([])
   })
 
   it('flags each rule and leaves its look-alikes alone', () => {
@@ -57,15 +69,25 @@ describe('wording lint', () => {
     expect(all.filter((h) => STRICT(h.file))).toEqual([])
   })
 
-  it('no other file has more hits than the baseline', () => {
-    const count = new Map<string, number>()
-    for (const h of all) if (!STRICT(h.file)) count.set(`${h.file}\t${h.rule}`, (count.get(`${h.file}\t${h.rule}`) ?? 0) + 1)
-    const over = [...count].filter(([k, n]) => n > ((baseline as Record<string, number>)[k] ?? 0)).map(([k, n]) => `${k}: ${n} > ${(baseline as Record<string, number>)[k] ?? 0}`)
-    if (process.env.WORDING_REPORT) {
-      writeFileSync(process.env.WORDING_REPORT, ['file\tline\trule\ttext', ...all.map((h) => `${h.file}\t${h.line}\t${h.rule}\t${h.text}`)].join('\n') + '\n')
-      if (process.env.WORDING_BASELINE) writeFileSync(process.env.WORDING_BASELINE, JSON.stringify(Object.fromEntries([...count].sort()), null, 2) + '\n')
+  it('every hit outside Help is one the baseline records', () => {
+    const base = baseline as Record<string, string[]>
+    const left = new Map(Object.entries(base).map(([k, v]) => [k, [...v]]))
+    const fresh: string[] = []
+    for (const h of all) {
+      if (STRICT(h.file)) continue
+      const k = `${h.file}\t${h.rule}`
+      const texts = left.get(k) ?? []
+      const i = texts.indexOf(h.text)
+      if (i >= 0) texts.splice(i, 1)
+      else fresh.push(`${h.file}:${h.line} ${h.rule}: ${h.text}`)
     }
-    expect(over).toEqual([])
+    if (process.env.WORDING_REPORT)
+      writeFileSync(process.env.WORDING_REPORT, ['file\tline\trule\ttext', ...all.map((h) => `${h.file}\t${h.line}\t${h.rule}\t${h.text}`)].join('\n') + '\n')
+    if (process.env.WORDING_BASELINE) {
+      const out: Record<string, string[]> = {}
+      for (const h of all) if (!STRICT(h.file)) (out[`${h.file}\t${h.rule}`] ??= []).push(h.text)
+      writeFileSync(process.env.WORDING_BASELINE, JSON.stringify(Object.fromEntries(Object.entries(out).sort()), null, 2) + '\n')
+    }
+    expect(fresh).toEqual([])
   })
 })
-

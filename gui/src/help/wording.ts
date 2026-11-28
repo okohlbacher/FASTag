@@ -1,9 +1,10 @@
 // The wording rules of the app's text (1.16.5 UI test, fix brief "Wording
 // rules"), as a lint over the source: the strings a user reads are found in
 // the syntax tree (JSX text, the user-facing JSX attributes, and string
-// literals that read as prose), and each is checked against the rules below.
-// Text inside <code>, <kbd>, <pre> or Help's <C> is a command-line block and
-// may name a flag. Test-only: wording.test.ts runs it over gui/src.
+// literals that read as prose, every string a JSX element shows), and each is
+// checked against the rules below. Text inside <code>, <kbd>, <pre> or Help's
+// <C> is a command-line block: it may name a flag and say CLI; every other
+// rule still applies there. Test-only: wording.test.ts runs it over gui/src.
 
 import { parseAst } from 'rolldown/parseAst'
 
@@ -12,27 +13,32 @@ export interface WordingRule {
   /// What to write instead, for the report.
   fix: string
   re: RegExp
+  /// Allowed in a command-line block (<code>, <kbd>, <pre>, <C>).
+  codeOk?: true
 }
 
 /// The manifest's option names, which a flag rule matches as "-name".
 export function wordingRules(optionNames: readonly string[]): WordingRule[] {
   const names = [...optionNames].sort((a, b) => b.length - a.length).map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
   return [
-    { id: 'cli', fix: 'say "command line", or name the field', re: /\bCLI\b/ },
+    { id: 'cli', fix: 'say "command line", or name the field', re: /\bCLI\b/, codeOk: true },
     {
       id: 'flag',
       fix: 'name the field in words; a flag only in a marked command-line detail',
       // A dash right after a space, an opening bracket or quote, or at the
       // start: not the hyphen of "N-term" or "Lys-C".
-      re: new RegExp(`(?:^|[\\s(“"'‘])-(?:${names.join('|')})(?![\\w-])|(?:^|[\\s(“"'‘])-[a-z][a-z0-9]*_[a-z0-9_]+\\b`)
+      re: new RegExp(`(?:^|[\\s(“"'‘])-(?:${names.join('|')})(?![\\w-])|(?:^|[\\s(“"'‘])-[a-z][a-z0-9]*_[a-z0-9_]+\\b`),
+      codeOk: true
     },
     { id: 'unimod', fix: 'Unimod', re: /UniMod/ },
     // British spelling, as the UI mostly has it; an option name
     // (tolerance_by_analyzer) is not text.
     { id: 'analyzer', fix: 'analyser', re: /(?<![\w_])[Aa]nalyzer/ },
-    { id: 'e-notation', fix: '"2.4 × 10⁻⁵", or "< 10⁻³⁰⁰" below the smallest value', re: /\d(?:\.\d+)?e[-+]?\d/ },
+    { id: 'e-notation', fix: '"2.4 × 10⁻⁵", or "< 10⁻³⁰⁰" below the smallest value', re: /(?<![\w.])\d+(?:\.\d+)?e[-+]?\d+(?!\w)/ },
     { id: 'percent', fix: '"20.9 %" (number, space, %)', re: /\d%(?![A-Za-z])/ },
-    { id: 'reveal', fix: '"Show in Finder" on macOS, "Show in folder" elsewhere', re: /\bReveal\b/ },
+    { id: 'labeled', fix: 'labelled, labelling', re: /\blabel(?:ed|ing)\b/i },
+    { id: 'color', fix: 'colour', re: /\bcolor(?:s|ed|ing)?\b/i },
+    { id: 'reveal', fix: '"Show in Finder" on macOS, "Show in folder" elsewhere (fix brief)', re: /\bReveal\b/ },
     { id: 'settings-into-form', fix: '"Use these settings"', re: /Settings into form/ }
   ]
 }
@@ -43,6 +49,9 @@ export interface WordingHit {
   rule: string
   text: string
 }
+
+/// Style properties: a value such as '20%' is CSS, not text.
+const STYLE_KEYS = /^(?:width|height|min[A-Z]\w*|max[A-Z]\w*|left|right|top|bottom|inset|flex\w*|grid\w*|margin\w*|padding\w*|transform|background\w*|font\w*|lineHeight|gap|opacity|border\w*|translate|scale)$/
 
 /// JSX attributes a user reads.
 const UI_ATTRS = new Set(['title', 'aria-label', 'aria-description', 'placeholder', 'alt', 'label', 'summary', 'caption', 'description', 'more', 'tip', 'question', 'text', 'note', 'hint'])
@@ -76,17 +85,22 @@ function classOf(n: Node): string {
   return ''
 }
 
-/// The text a user reads in @p source, each with its line.
-export function uiStrings(source: string, file = 'x.tsx'): { line: number; text: string }[] {
+/// The text a user reads in @p source, each with its line, and whether it
+/// is in a command-line block.
+export function uiStrings(source: string, file = 'x.tsx'): { line: number; text: string; code: boolean }[] {
   const lang = file.endsWith('.tsx') ? 'tsx' : 'ts'
   const ast = parseAst(source, { lang }) as unknown as Node
   const lineAt = (pos: number): number => source.slice(0, pos).split('\n').length
-  const out: { line: number; text: string }[] = []
-  const push = (pos: number, text: string): void => {
+  const out: { line: number; text: string; code: boolean }[] = []
+  type Ctx = { code: boolean; skip: boolean; ui: boolean }
+  const push = (pos: number, text: string, code: boolean): void => {
     const t = text.replace(/\s+/g, ' ').trim()
-    if (t !== '') out.push({ line: lineAt(pos), text: t })
+    if (t !== '') out.push({ line: lineAt(pos), text: t, code })
   }
-  const walk = (n: unknown, ctx: { code: boolean; skip: boolean }): void => {
+  // A string a JSX element shows (ctx.ui) is text whatever its length;
+  // elsewhere only prose is.
+  const isText = (s: string, ctx: Ctx): boolean => !ctx.skip && (ctx.ui ? /[A-Za-z%]/.test(s) : prose(s))
+  const walk = (n: unknown, ctx: Ctx): void => {
     if (Array.isArray(n)) {
       for (const c of n) walk(c, ctx)
       return
@@ -105,35 +119,43 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
       case 'JSXElement': {
         const name = elementName(node)
         const code = ctx.code || CODE_ELEMENTS.has(name) || /\b(cli|flag)\b/.test(classOf(node))
-        walk(node.openingElement, { ...ctx, code })
-        walk(node.children, { ...ctx, code })
+        walk(node.openingElement, { ...ctx, code, ui: false })
+        walk(node.children, { ...ctx, code, ui: true })
         return
       }
+      case 'JSXFragment':
+        walk(node.children, { ...ctx, ui: true })
+        return
       case 'JSXAttribute': {
         const nm = String((node.name as Node).name ?? '')
         if (!UI_ATTRS.has(nm)) return
         const v = node.value as Node | null
         if (v && v.type === 'Literal' && typeof v.value === 'string') {
-          if (!ctx.code) push(v.start, v.value)
+          push(v.start, v.value, ctx.code)
           return
         }
-        walk(v, { ...ctx, skip: false })
+        walk(v, { ...ctx, skip: false, ui: true })
         return
       }
       case 'JSXText':
-        if (!ctx.code && !ctx.skip) push(node.start, String(node.value))
+        if (!ctx.skip) push(node.start, String(node.value), ctx.code)
         return
       case 'Literal':
-        if (typeof node.value === 'string' && !ctx.code && !ctx.skip && prose(node.value)) push(node.start, node.value)
+        if (typeof node.value === 'string' && isText(node.value, ctx)) push(node.start, node.value, ctx.code)
         return
       case 'TemplateLiteral': {
-        if (!ctx.code && !ctx.skip) {
-          const s = (node.quasis as Node[]).map((q) => String((q.value as { cooked?: string; raw: string }).cooked ?? (q.value as { raw: string }).raw)).join('…')
-          if (prose(s)) push(node.start, s)
-        }
+        // An interpolation reads as a number: `${share}%` is "0%".
+        const s = (node.quasis as Node[]).map((q) => String((q.value as { cooked?: string; raw: string }).cooked ?? (q.value as { raw: string }).raw)).join('0')
+        if (isText(s, ctx)) push(node.start, s, ctx.code)
         walk(node.expressions, ctx)
         return
       }
+      case 'ConditionalExpression':
+      case 'LogicalExpression':
+        // Both branches of a shown value are shown; the test is not.
+        walk(node.test, { ...ctx, ui: false })
+        walk([node.consequent, node.alternate, node.left, node.right].filter((x) => x && x !== node.test), ctx)
+        return
       case 'CallExpression':
       case 'NewExpression': {
         const callee = node.callee as Node
@@ -146,10 +168,14 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         // A comparison with a string is matching, not text.
         if (['===', '!==', '==', '!='].includes(String(node.operator))) return
         break
-      case 'Property':
-        // The key is not text; the value may be.
+      case 'Property': {
+        // The key is not text; the value may be, unless it is a style.
+        const key = node.key as Node
+        const kn = key.type === 'Identifier' ? String(key.name) : key.type === 'Literal' ? String(key.value) : ''
+        if (STYLE_KEYS.test(kn)) return
         walk(node.value, ctx)
         return
+      }
       case 'SwitchCase':
         walk(node.consequent, ctx)
         return
@@ -159,13 +185,13 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
       if (v && typeof v === 'object') walk(v, ctx)
     }
   }
-  walk(ast, { code: false, skip: false })
+  walk(ast, { code: false, skip: false, ui: false })
   return out
 }
 
 /// The rule breaches of @p source.
 export function wordingHits(source: string, file: string, rules: WordingRule[]): WordingHit[] {
   const hits: WordingHit[] = []
-  for (const s of uiStrings(source, file)) for (const r of rules) if (r.re.test(s.text)) hits.push({ file, line: s.line, rule: r.id, text: s.text.length > 160 ? `${s.text.slice(0, 157)}…` : s.text })
+  for (const s of uiStrings(source, file)) for (const r of rules) if (!(s.code && r.codeOk) && r.re.test(s.text)) hits.push({ file, line: s.line, rule: r.id, text: s.text.length > 160 ? `${s.text.slice(0, 157)}…` : s.text })
   return hits
 }
