@@ -1,0 +1,257 @@
+// @ts-nocheck -- test-only file
+// F2 of the GUI fix round after the 1.16.5 UI test (output/ui-test-1.16.5,
+// FIX-F2.md): the Results and export findings, each with a test that failed
+// before its fix.
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { installMockBridge } from '../testing/mockBridge'
+import { click, flush } from '../testing/render'
+import { CLI_CASES, logLines } from '../testing/cliFixtures'
+import { speciesFromTsv } from '../testing/speciesTsv'
+import { alkylationCall, parseReport, section, value } from '../digestReport'
+import { buildOverview, speciesLowEvidence, SPECIES_MIN_SPECTRA } from './overview'
+import OverviewPanel, { noteAfterBadge, notWrittenReason } from './OverviewPanel'
+import { cancelledNotice, noDatabaseNotice, clock, stamp } from './ResultTabs'
+import SpeciesPanel from '../SpeciesPanel'
+import DigestPanel, { plainSentence } from '../DigestPanel'
+import DataTable from './DataTable'
+import ReconView, { interpText, MIN_SPECTRA_SHOWN } from './ReconView'
+import ReportTable, { qcSummary } from './ReportTable'
+import { QC_HOW_TO_READ, TAG_YIELD_SHORT, qcTiles } from './qcModel'
+import ResultsTable, { columnLabel, columnTitle, EVALUE_TITLE } from '../ResultsTable'
+import { digestFiles, shortlistFiles, workflowReportsOf } from './workflowReports'
+import speciesTsv from '../fixtures/cli-1.15/workflows/species/run01.tags.species.tsv?raw'
+import speciesOut from '../fixtures/cli-1.15/workflows/species/run01.stdout?raw'
+import speciesErr from '../fixtures/cli-1.15/workflows/species/run01.stderr?raw'
+import qcTsv from '../fixtures/cli-1.15/ecoli_ms2_small_0.3da.qc.tsv?raw'
+import checkHeader from '../fixtures/cli-1.16/ecoli-extra-1.16.5/run01.check_header.tsv?raw'
+import alkTags from '../fixtures/cli-1.16/ecoli-extra-1.16.5/run01.alkylation_tags.tsv?raw'
+import humanDelta from '../fixtures/cli/v112-pxd014764-delta-ext3/run.delta.tsv?raw'
+
+const speciesLog = [...speciesErr.split('\n'), ...speciesOut.split('\n')].filter((l) => l.trim() !== '')
+const speciesRun = () =>
+  buildOverview({ log: speciesLog, reports: [], species: speciesFromTsv(speciesTsv, '/d/run01.tags.species.tsv'), census: null, params: { species: true }, instrument: null })
+const tile = (o, id) => [...o.figures, ...o.calls].find((t) => t.id === id)
+
+describe('C2: a weak species ranking is no result', () => {
+  it('the species cutoff is the CLI\'s own (species_call_min_units, 200)', () => {
+    expect(SPECIES_MIN_SPECTRA).toBe(200)
+    expect(speciesLowEvidence(47, {})).toEqual({ spectra: 47, min: 200 })
+    expect(speciesLowEvidence(250, {})).toBeNull()
+    expect(speciesLowEvidence(150, { species_call_min_units: '100' })).toBeNull()
+    expect(speciesLowEvidence(null, {})).toBeNull()
+  })
+
+  it('the E. coli example (47 spectra with taxon evidence): too little evidence, genus level, no database suggested', () => {
+    const o = speciesRun()
+    const g = tile(o, 'genus')
+    expect(g).toMatchObject({ label: 'Species (genus level)', value: 'too little evidence (47 spectra)', tone: 'low' })
+    expect(g.note).toMatch(/^47 of 139 MS2 spectra gave taxon evidence, fewer than the 200 a species call needs\. First in the ranking: Cricetulus \(10 spectra\); a ranking, not a detection\.$/)
+    expect(o.suggestions.find((s) => s.setting === 'database')).toMatchObject({ value: 'not suggested', evidence: 'default' })
+    expect(o.suggestions.some((s) => /proteome/.test(s.value))).toBe(false)
+  })
+
+  it('no command-line words in any tile, and the decoy call in words', () => {
+    const called = buildOverview({ log: logLines(CLI_CASES.v112Call), reports: [], species: speciesFromTsv(CLI_CASES.v112Call.species, '/d/a.species.tsv'), census: null, params: CLI_CASES.v112Call.params, instrument: null })
+    expect(tile(called, 'genus').note).toMatch(/^called present \(tested against decoy tags\)/)
+    for (const o of [called, speciesRun()]) for (const t of [...o.figures, ...o.calls]) expect(`${t.value} ${t.note}`).not.toMatch(/\bCLI\b|decoy null|-[a-z]+_[a-z_]+/)
+    expect(called.caveats.join(' ')).not.toMatch(/prose-auto|ported|CLI/)
+  })
+
+  it('the Species tab says too little evidence, sorts by q and marks the lowest q', async () => {
+    installMockBridge()
+    const report = speciesFromTsv(speciesTsv, '/d/run01.tags.species.tsv')
+    render(<SpeciesPanel report={report} enabled tooShort={null} contributed={47} totalMs2={139} />)
+    expect(screen.getByTestId('species-low-evidence').textContent).toMatch(/Too little evidence \(47 spectra\)\..*fewer than the 200/)
+    expect(screen.getByText('Most spectra: a ranking, not a detection')).toBeDefined()
+    const lowest = document.querySelector('.chip.lowest-q')
+    expect(lowest).not.toBeNull()
+    expect(lowest.closest('tr').querySelector('td').textContent).toBe('Serratia')
+    // Sorted by q: the lowest first.
+    await click(screen.getByRole('button', { name: /^q-value/ }))
+    const firstRow = screen.getAllByRole('row')[1]
+    expect(firstRow.querySelector('td').textContent).toBe('Serratia')
+    expect(screen.getByRole('columnheader', { name: /q-value/ }).getAttribute('aria-sort')).toBe('ascending')
+    expect(screen.getByRole('columnheader', { name: /q-value/ }).getAttribute('title')).toMatch(/corrected for testing many taxa/)
+  })
+
+  it('no low-evidence banner at or above the cutoff', () => {
+    installMockBridge()
+    render(<SpeciesPanel report={speciesFromTsv(speciesTsv, '/d/s.tsv')} enabled tooShort={null} contributed={200} totalMs2={1000} />)
+    expect(screen.queryByTestId('species-low-evidence')).toBeNull()
+  })
+})
+
+describe('C1 and M12: notices on the Results page', () => {
+  it('a mass-shift run without a protein database says so', () => {
+    expect(noDatabaseNotice('mass-shift', { extension: '3' })).toMatch(/^No mass shifts: this run had no protein database\. Choose a FASTA or a shipped proteome in Inputs and run again\.$/)
+    expect(noDatabaseNotice('mass-shift', { recon_proteome: 'human' })).toBeNull()
+    expect(noDatabaseNotice('mass-shift', { recon_fasta: '/d/e.fasta' })).toBeNull()
+    expect(noDatabaseNotice('mass-shift', { fasta: '/d/e.fasta' })).toBeNull()
+    expect(noDatabaseNotice('species', {})).toBeNull()
+  })
+
+  it('a cancelled run says when, after how long, and that nothing was written', () => {
+    const at = new Date(2010, 1, 22, 16, 21).getTime()
+    expect(clock(723_000)).toBe('12:03')
+    expect(stamp(at)).toBe('2010-02-22 16:21')
+    expect(cancelledNotice({ input: '/d/run01.mzML', ok: false, cancelled: true, at, ms: 723_000, cleaned: 2 }, null)).toBe(
+      'Cancelled: the run of run01.mzML was stopped after 12:03 (2010-02-22 16:21); its partial outputs (2 files) were removed, so it wrote nothing.'
+    )
+    expect(cancelledNotice({ input: '/d/run01.mzML', ok: false, cancelled: true, at, ms: 1000, cleaned: 0, earlier: true }, '/d/run00.mzML')).toMatch(
+      /^Cancelled: the run of run01\.mzML was stopped \(2010-02-22 16:21\); it wrote no complete output\. The results shown are from an earlier run of run00\.mzML\.$/
+    )
+    expect(cancelledNotice({ input: 'a', ok: true, cancelled: false, at, ms: 1, cleaned: 0 }, null)).toBeNull()
+  })
+})
+
+describe('M3 and M8: the QC page reads with context, and the reporter chart says what it counts', () => {
+  const rows = qcTsv
+    .split('\n')
+    .slice(1)
+    .filter((l) => l.trim())
+    .map((l) => {
+      const [sec, key, value, n, desc] = l.split('\t')
+      return { sec, key, value, n, desc }
+    })
+  it('the Tagged tile carries the documented reference values with their source', () => {
+    const t = qcTiles(rows, qcSummary(rows)).find((x) => x.label === 'Tagged (E ≤ 0.01)')
+    expect(t.sub).toBe(TAG_YIELD_SHORT)
+    expect(t.sub).toMatch(/^Documented: 25–78 % centroided, 0\.7–10 % profile/)
+    expect(t.title).toMatch(/PXD000561 and PXD000865/)
+  })
+  it('no kit: what was looked at, per family', () => {
+    const kit = qcSummary(rows).find((x) => x.label === 'Isobaric kit')
+    expect(kit.value).toBe('None seen')
+    expect(kit.title).toMatch(/TMT: 66, iTRAQ: 43 MS2/)
+  })
+  it('the page says how to read it, and the reporter bars what they count', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles = { '/d/run01.qc.tsv': qcTsv }
+    render(<ReportTable kind="qc" path="/d/run01.qc.tsv" />)
+    await flush()
+    expect(screen.getByTestId('qc-how-to-read').textContent).toBe(QC_HOW_TO_READ)
+    expect(QC_HOW_TO_READ).toMatch(/not a verdict/)
+    const rep = screen.getByRole('region', { name: 'Reporter ions' })
+    expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? MS2 whose scan range covers the reporter region')
+    expect(rep.textContent).toMatch(/region covered in 47\.5% of 139 MS2/)
+  })
+})
+
+describe('M9: mass shifts read in words', () => {
+  it('"?" is unexplained, the nearest Unimod delta is named, and single-spectrum shifts wait for a click', async () => {
+    expect(interpText('?')).toBe('unexplained')
+    expect(interpText('mod:Oxidation')).toBe('mod:Oxidation')
+    expect(MIN_SPECTRA_SHOWN).toBe('2')
+    const mock = installMockBridge()
+    mock.reportFiles = { '/d/run.delta.tsv': humanDelta }
+    render(<ReconView massgap={null} tables={{ delta: '/d/run.delta.tsv' }} onOpen={vi.fn()} />)
+    await flush()
+    const grid = screen.getByRole('grid', { name: 'Mass-shift table' })
+    expect(within(grid).getByRole('button', { name: /^Nearest Unimod mass/ })).toBeDefined()
+    expect(grid.textContent).not.toMatch(/\? \d/)
+    expect(screen.getByText(/^24 of 270 rows/)).toBeDefined()
+    expect(screen.getByText('Placed spectra (best placement)')).toBeDefined()
+  })
+})
+
+describe('B-1: the charge check and the alkylation from tags have a view', () => {
+  it('Open report… reads both real 1.16.5 files', () => {
+    const ch = parseReport(checkHeader, '/d/run01.check_header.tsv')
+    expect(ch.kind).toBe('chargeCheck')
+    expect(value(ch, 'count', 'spectra')).toBe('139')
+    expect(Object.fromEntries(section(ch, 'verdict').map((r) => [r.key, r.value]))).toEqual({ agree: '123', nocall: '13', ambiguous: '2', disagree: '1' })
+    const at = parseReport(alkTags, '/d/run01.alkylation_tags.tsv')
+    expect(at.kind).toBe('alkylationTags')
+    expect(alkylationCall(at)).toMatchObject({ status: 'no_call', reason: 'few_cys_spectra', source: 'tags', format: 4 })
+  })
+  it('the Digest tab shows them; a run lists them for it, not for the shortlist', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles = { '/d/run01.check_header.tsv': checkHeader }
+    render(<DigestPanel reports={[parseReport(checkHeader, '/d/run01.check_header.tsv'), parseReport(alkTags, '/d/run01.alkylation_tags.tsv')]} errors={[]} onOpen={vi.fn()} />)
+    await flush()
+    expect(screen.getByRole('heading', { name: 'Precursor charge check' })).toBeDefined()
+    expect(screen.getByRole('heading', { name: 'Alkylation from tags' })).toBeDefined()
+    expect(screen.getByRole('table', { name: 'Precursor charge verdicts' }).textContent).toMatch(/agree.*123/)
+    const w = workflowReportsOf({ out: '/d/run01.tags.tsv', check_header_out: '/d/run01.check_header.tsv', alkylation_tags_out: '/d/run01.alkylation_tags.tsv', fasta_out: '/d/r.fasta' })
+    expect(digestFiles(w).map((f) => f.path)).toEqual(['/d/run01.alkylation_tags.tsv', '/d/run01.check_header.tsv'])
+    expect(shortlistFiles(w).map((f) => f.path)).toEqual(['/d/r.fasta'])
+  })
+})
+
+describe('B-3: every filtered table exports the rows shown', () => {
+  it('in the order shown, never over the file read', async () => {
+    const mock = installMockBridge()
+    const writes = []
+    mock.saveFile = vi.fn(async () => '/d/out.tsv')
+    window.fastag.saveFile = mock.saveFile
+    window.fastag.writeSummary = vi.fn(async (dest, text) => void writes.push({ dest, text }))
+    const rows = [['b', '2'], ['a', '1'], ['c', '3']]
+    render(
+      <DataTable
+        label="T"
+        columns={[{ id: 'k', label: 'Key', text: (i) => rows[i][0] }, { id: 'n', label: 'N', num: true, text: (i) => rows[i][1] }]}
+        ids={[0, 1, 2]}
+        total={3}
+        sort={{ column: 'n', desc: false }}
+        exportAs={{ name: '/d/t.shown.tsv', protect: ['/d/t.tsv'] }}
+      />
+    )
+    await click(screen.getByRole('button', { name: 'Export shown rows…' }))
+    await flush()
+    expect(writes).toEqual([{ dest: '/d/out.tsv', text: 'Key\tN\na\t1\nb\t2\nc\t3\n' }])
+    expect(screen.getByText('3 rows written to /d/out.tsv, in the order shown.')).toBeDefined()
+    window.fastag.saveFile = vi.fn(async () => '/D/T.tsv')
+    await click(screen.getByRole('button', { name: 'Export shown rows…' }))
+    await flush()
+    expect(screen.getByText(/^Not written: \/D\/T\.tsv is the table shown/)).toBeDefined()
+    expect(writes).toHaveLength(1)
+  })
+})
+
+describe('M5 and m13: the tags table explains its columns and keeps resize handles out of the Tab order', () => {
+  it('header tooltips, Fragment charge, the E-value defined', async () => {
+    expect(columnLabel('charge')).toBe('Fragment charge')
+    expect(columnTitle('evalue')).toBe(EVALUE_TITLE)
+    expect(EVALUE_TITLE).toMatch(/expected by chance.*lower is better/)
+    const mock = installMockBridge()
+    mock.resultsColumns = ['spectrum', 'tag', 'charge', 'evalue']
+    mock.resultsRows = [['controllerType=0 controllerNumber=1 scan=11482', 'ADGWAQA', '1', '4.17011e-08']]
+    render(<ResultsTable path="/x.tags.tsv" />)
+    await flush()
+    for (const sep of screen.getAllByRole('separator')) expect(sep.getAttribute('tabindex')).toBe('-1')
+    const head = screen.getByRole('button', { name: 'Fragment charge' })
+    expect(head.getAttribute('title')).toMatch(/^Sort by Fragment charge\. The charge of the fragment ions.*not the precursor charge/)
+    const before = screen.getAllByRole('separator')[2].getAttribute('aria-valuenow')
+    await act(async () => void fireEvent.keyDown(head, { key: 'ArrowRight', altKey: true }))
+    expect(Number(screen.getAllByRole('separator')[2].getAttribute('aria-valuenow'))).toBe(Number(before) + 16)
+  })
+})
+
+describe('m8 and M10: plain notes', () => {
+  it('no "default default"', () => {
+    expect(noteAfterBadge('default', 'default; digest report not written')).toBe('digest report not written')
+    expect(noteAfterBadge('default', 'default, not measured')).toBe('not measured')
+    expect(noteAfterBadge('call', 'from the digest call')).toBe('from the digest call')
+  })
+  it('a report not written names FASTag\'s reason from the log', () => {
+    const notes = ['-alkylation_out: no tags reach the proteome.', 'Failed writing /d/run01.qc.tsv.']
+    expect(notWrittenReason('Alkylation report', notes, {})).toBe('no tags reach the proteome.')
+    expect(notWrittenReason('QC report', notes, { qc_out: '/d/run01.qc.tsv' })).toBe('Failed writing /d/run01.qc.tsv.')
+    expect(notWrittenReason('Digest report', notes, {})).toBeNull()
+  })
+  it('zero counts read as words', () => {
+    expect(plainSentence('A share of 0 of the filtered tags end in the TMT gap.')).toBe('None of the filtered tags end in the TMT gap.')
+    expect(plainSentence('0 C-terminal tag ends match a residue key.')).toBe('No C-terminal tag ends match a residue key.')
+    expect(plainSentence('0 of 139 MS2 spectra were read.')).toBe('0 of 139 MS2 spectra were read.')
+  })
+  it('the label and protease tiles lead with a plain verdict, the rule under Details', () => {
+    const c = CLI_CASES.v112
+    const o = buildOverview({ log: logLines(c), reports: [parseReport(c.digest, '/d/a.digest.tsv'), parseReport(c.label, '/d/a.label.tsv')], species: null, census: null, params: c.params, instrument: null })
+    expect(tile(o, 'protease').note).toMatch(/^Trypsin fits the 4,257 C-terminal tag ends best/)
+    expect(tile(o, 'protease').detail).toMatch(/log-likelihood per tag end/)
+    expect(tile(o, 'label').note).toMatch(/^(No label found|.* found) on [\d,]+ C-terminal tag ends\.$/)
+    render(<OverviewPanel overview={o} input="/d/a.mzML" busy={false} onAction={vi.fn()} />)
+    expect(within(screen.getByRole('region', { name: 'Label' })).getByText('Details')).toBeDefined()
+  })
+})

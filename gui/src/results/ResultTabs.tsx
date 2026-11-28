@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import type { ResultsView, RunRecord, SpeciesReport, SpectrumSupport } from '../types'
+import type { LastRun } from '../run/runReducer'
 import ResultsTable from '../ResultsTable'
 import FailureBanner from './FailureBanner'
 import SpeciesPanel from '../SpeciesPanel'
@@ -20,10 +21,10 @@ import type { Tab } from '../app/viewStore'
 import type { Evidence, Failure, Reports, Results } from '../run/useRun'
 import type { speciesReach } from '../paramLayout'
 import OverviewPanel from './OverviewPanel'
-import { daSpeciesTolerance, type Overview, type TileAction } from './overview'
+import { daSpeciesTolerance, speciesMinSpectra, type Overview, type TileAction } from './overview'
 import ReconView from './ReconView'
 import ReportTable from './ReportTable'
-import { shownArtifact, type WorkflowReports } from './workflowReports'
+import { EXTRA_REPORT, digestFiles, shortlistFiles, shownArtifact, type WorkflowReports } from './workflowReports'
 import GlycoTable from './GlycoTable'
 import { TAB_LABEL, focusTab } from './tileLinks'
 import SpectrumPanel, { type SpectrumSource, type SpectrumTarget } from '../spectrum/SpectrumPanel'
@@ -31,7 +32,8 @@ import { SPECTRUM_NEEDS } from '../spectrum/support'
 import { NO_SPECTRA_FILE, SpectrumLinkContext, type SpectrumLink } from './spectrumLink'
 
 // The order of every tab, after those a workflow puts first.
-const ORDER: Tab[] = ['overview', 'results', 'spectrum', 'qc', 'recon', 'species', 'shortlist', 'triage', 'digest', 'glyco']
+// The Spectrum tab last: it opens from a table, as after a run (B m8).
+const ORDER: Tab[] = ['overview', 'results', 'qc', 'recon', 'species', 'shortlist', 'triage', 'digest', 'glyco', 'spectrum']
 
 /// The tabs each workflow opens, in its order (doc/GUI-WORKFLOWS.md 1): the
 /// Overview, the workflow's reports, then Tags and Spectrum, in every one.
@@ -120,6 +122,49 @@ export interface ResultTabsProps {
   // The input of the run going (a single run or the batch job running):
   // the page title while running, never the input of a table kept from before.
   activeInput?: string | null
+  // How the last single run ended (useRun lastRun, also read from the run
+  // record at start): a cancelled one is said on the Results page (M12).
+  lastRun?: LastRun | null
+}
+
+/// A run's duration as m:ss (h:mm:ss from an hour).
+export function clock(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = String(s % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+/// A time as the wording rules write it: 2010-02-22 16:21 (local time).
+export function stamp(at: number): string {
+  const d = new Date(at)
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+/// The notice of a cancelled last run (M12): what stopped, when, after how
+/// long, and what became of its outputs. null when the last run was not
+/// cancelled.
+export function cancelledNotice(last: LastRun | null | undefined, shownInput: string | null | undefined): string | null {
+  if (!last?.cancelled) return null
+  const removed =
+    last.cleaned > 0
+      ? `its partial ${last.cleaned === 1 ? 'output was' : `outputs (${last.cleaned} files) were`} removed, so it wrote nothing`
+      : 'it wrote no complete output'
+  const earlier = shownInput ? ` The results shown are from an earlier run of ${baseName(shownInput)}.` : ''
+  return `Cancelled: the run of ${baseName(last.input)} was stopped${last.earlier ? '' : ` after ${clock(last.ms)}`} (${stamp(last.at)}); ${removed}.${earlier}`
+}
+
+const givenParam = (v: unknown): boolean => (typeof v === 'string' ? v.trim() !== '' : v === true)
+
+/// C1: a Mass-shift survey run without a protein database (no FASTA, no
+/// shipped proteome) writes no mass shift: said on every tab, since the run
+/// lands on Tags.
+export function noDatabaseNotice(workflowId: string | null | undefined, params: Record<string, unknown> | null | undefined): string | null {
+  if (workflowId !== 'mass-shift' || !params) return null
+  if (['fasta', 'recon_fasta', 'recon_proteome'].some((k) => givenParam(params[k]) && params[k] !== 'none')) return null
+  return 'No mass shifts: this run had no protein database. Choose a FASTA or a shipped proteome in Inputs and run again.'
 }
 
 /// The tags output a recorded run wrote (its -out), as one of its outputs.
@@ -162,7 +207,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     species: !!species,
     shortlist: !!wr.shortlist,
     triage: !!wr.triage || !!wr.censusSummary,
-    digest: reports.list.length > 0 || reports.errors.length > 0,
+    digest: reports.list.length > 0 || reports.errors.length > 0 || digestFiles(wr).length > 0,
     glyco: !!tables.glyco
   }, p.workflow)
   // A tab whose content is gone (a new run started, or the Spectrum tab with
@@ -261,6 +306,11 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     ? (p.activeInput ?? null)
     : (p.overview?.input ?? results?.input ?? speciesRun?.input ?? null)
   const artifact = shownArtifact(results?.path, wr, tables, reports.list)
+  // C1 and M12: what the run shown did not write, and a cancelled last run.
+  const noDb = running ? null : noDatabaseNotice(p.overview?.workflowId, p.overview?.params)
+  // Not over the Removed or Incomplete banner of a table, which says it already.
+  const cancelled = results?.stale && results.incomplete ? null : cancelledNotice(p.lastRun, results?.input ?? p.overview?.input ?? null)
+  const [dismissed, setDismissed] = useState<number | null>(null)
   const shownFile = headerInput ?? artifact
   // The tags table names itself (h2 and source) unless the header already
   // names it: a file opened from disk, with no run on the page.
@@ -276,6 +326,9 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         {from}
       </>
     ) : null
+  // B-1: a Digest tab that holds the precursor charge check only is named for it.
+  const digestKinds = [...reports.list.map((r) => r.kind === 'chargeCheck'), ...digestFiles(wr).map((f) => f.label === EXTRA_REPORT.chargeCheck)]
+  const digestLabel = digestKinds.length > 0 && digestKinds.every(Boolean) && reports.errors.length === 0 ? 'Charge check' : TAB_LABEL.digest
   const tabStrip = (
     <div className="tabs localnav">
         <div role="tablist" aria-label="Results" onKeyDown={onTabKey}>
@@ -290,7 +343,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               className={tab === t ? 'on' : ''}
               onClick={() => setTab(t)}
             >
-              {TAB_LABEL[t]}
+              {t === 'digest' ? digestLabel : TAB_LABEL[t]}
               {t === 'species' && species && <span className={`count${species.taxa.length === 0 ? ' zero' : ''}`}>{species.taxa.length}</span>}
             </button>
           ))}
@@ -321,6 +374,32 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         nav={tabStrip}
       />
       {p.afterRun}
+
+      {noDb && (
+        <div className="banner warn" role="status" data-testid="no-database-notice">
+          <IconWarning />
+          <span>
+            <strong>No mass shifts.</strong> {noDb.replace(/^No mass shifts: /, '')}
+          </span>
+          {p.reconAction && (
+            <button type="button" className="secondary" disabled={p.reconAction.disabled} onClick={p.reconAction.run}>
+              {p.reconAction.label}
+            </button>
+          )}
+        </div>
+      )}
+
+      {cancelled && !running && dismissed !== p.lastRun?.at && (
+        <div className="banner" role="status" data-testid="cancelled-notice">
+          <IconWarning />
+          <span>
+            <strong>Cancelled.</strong> {cancelled.replace(/^Cancelled: /, '')}
+          </span>
+          <button type="button" className="icon-btn" aria-label="Dismiss the cancelled notice" onClick={() => setDismissed(p.lastRun?.at ?? null)}>
+            <IconClose />
+          </button>
+        </div>
+      )}
 
       {failure && p.showFailure !== false && (
         <FailureBanner
@@ -428,7 +507,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               kind={tab}
               path={wr[tab]!}
               gen={reports.workflowGen?.[tab]}
-              files={tab === 'shortlist' ? wr.files : undefined}
+              files={tab === 'shortlist' ? shortlistFiles(wr) : undefined}
               openSpectrum={tab === 'triage' && spectrumOn ? (sp) => openSpectrum(sp, null) : undefined}
               params={tab === 'triage' ? (p.overview?.params ?? p.spectrumRun?.params ?? rec?.params ?? null) : undefined}
               summaryPath={tab === 'triage' ? wr.censusSummary : undefined}
@@ -507,7 +586,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
           </div>
         ) : tab === 'digest' ? (
           <div className="tablewrap">
-            <DigestPanel reports={reports.list} errors={reports.errors} onOpen={p.openReport} />
+            <DigestPanel reports={reports.list} errors={reports.errors} onOpen={p.openReport} extra={digestFiles(wr)} gen={reports.workflowGen} />
           </div>
         ) : tab === 'species' ? (
           <div className="tablewrap">
@@ -522,6 +601,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               totalMs2={p.evidence.ms2}
               czExcluded={p.evidence.czExcluded ?? null}
               daTolerance={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params)}
+              minSpectra={speciesMinSpectra(speciesRun?.params ?? p.overview?.params ?? null)}
             />
           </div>
         ) : batchMiss ? (
