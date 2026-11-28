@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Faster tag scoring, same output.** The tagger scores a gapped path's spellings from one set of peak terms
+  (intensity and complement p-values once per path, one E-value for both orders of a composition, no extra
+  scoring of the best match first), builds a tag only for candidates that can be reported (their E-value is
+  known before the tag is), sorts only those, caches the complement p-value per spectrum, and looks up the
+  m/z-fidelity null and its logarithm through tables. Every output is byte-identical (tags, census, QC; checked
+  with defaults, extension, `-tag_length 4 -res_conf -diversity`, `-tag_lengths`, `-complement_midp`, no E-value
+  cutoff, Da tolerances). CPU on one ion-trap CPTAC run (0.5 Da, gaps on) falls by 70 % at one thread and 57 % at
+  eight; on an Orbitrap run (20 ppm) by 28 % and 13 %.
 - **Census columns `tic` and `xrea` (census format 4).** `-census` writes two more columns after
   `res_cover_exact`: `tic`, the summed intensity of the spectrum's peaks as read, and `xrea`, Xrea (Na & Paek,
   J Proteome Res 2006) over the same peaks (area between the diagonal and the cumulative intensity curve of the
