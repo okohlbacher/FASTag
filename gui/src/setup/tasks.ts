@@ -58,7 +58,8 @@ export interface Task {
   time: 'short' | 'longer'
   timeNote: string
   group: TaskGroup
-  /// The "Start here" chip on its tile (title: "Recommended to start").
+  /// The "Start here" chip on its tile (title: TaskStep START_WHY): the
+  /// landing task, so the chip, the preselected tile and Help agree.
   recommended?: true
   /// One gray line under each basic field, for this workflow.
   help: Record<string, string>
@@ -98,6 +99,8 @@ export const TASKS: readonly Task[] = [
     time: 'short',
     timeNote: 'tagging only',
     group: 'tags',
+    // The task step 1 selects, and the first run of Help and the manual (M7).
+    recommended: true,
     blurb: 'Sequence tags from every spectrum, with per-residue confidence, for de novo assembly and export.',
     products: 'tags table',
     // Extension 3 (round 11): a seed of 3 can grow to 9 residues, so the
@@ -284,7 +287,6 @@ export const TASKS: readonly Task[] = [
     time: 'short',
     timeNote: 'tagging plus the survey reports',
     group: 'sample',
-    recommended: true,
     blurb: 'Protease, labels, alkylation, glycopeptides and species, from all spectra.',
     products: '5 reports',
     // All spectra and the alkylation report by default (user decision,

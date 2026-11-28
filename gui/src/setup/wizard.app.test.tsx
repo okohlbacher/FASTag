@@ -42,17 +42,18 @@ describe('wizard: step 1', () => {
     expect(document.querySelector('.view-setup .runbar')).toBeNull()
   })
 
-  it('tiles are buttons in lists under their group; arrows move focus, Enter continues', async () => {
+  it('tiles are radios in lists under their group; arrows move the selection, Enter continues', async () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
     const groups = [...document.querySelectorAll('.task-group h3')].map((h) => h.textContent)
     expect(groups).toEqual(['Look at the tags', 'Learn about the sample', 'Check run quality'])
     expect(tile('export-tags').closest('ul')).not.toBeNull()
-    expect(tile('export-tags').getAttribute('role')).toBeNull()
+    // One radio group (M2 of the 1.16.5 UI test): Tab no longer selects.
+    expect(tile('export-tags').getAttribute('role')).toBe('radio')
     act(() => tile('export-tags').focus())
     fireEvent.keyDown(tile('export-tags'), { key: 'ArrowRight' })
     expect(document.activeElement).toBe(tile('characterize'))
-    // Focus selects (the detail panel), it does not choose.
+    // The arrow selects (the detail panel), it does not choose.
     expect(screen.getByRole('region', { name: /Characterize a run/ }).textContent).toMatch(/protease, labels, alkylation, glycopeptides and species, from all spectra/)
     expect(stepBtn(2).getAttribute('aria-disabled')).toBe('true')
     await act(async () => void fireEvent.keyDown(tile('characterize'), { key: 'Enter' }))

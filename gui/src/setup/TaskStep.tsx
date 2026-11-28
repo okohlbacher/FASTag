@@ -16,6 +16,10 @@ import { HelpLink } from '../help/HelpLink'
 import { TaskIcon } from '../icons'
 import { INPUTS, inputLabel, missingInputs } from './inputs'
 
+/// Why the recommended tile is where to start (M7): the task Step 1
+/// selects, Help's "A first run" and the manual's walk-through.
+export const START_WHY = 'A short first run: tags from every spectrum, no FASTA needed.'
+
 /// The badge of a tile: "needs FASTA" when a required input is a FASTA,
 /// "IDs optional" when identifications are an optional input; "FASTA or
 /// shipped proteome" when its database reports take either (dbOptional).
@@ -178,19 +182,25 @@ export interface TaskStepProps {
 export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.Element {
   const selected = taskById(session.tile) ?? TASKS[0]
   const grid = useRef<HTMLDivElement>(null)
-  // Arrows move focus across all tiles (a plain focus group): focus selects.
+  // The tiles are one radio group (M2): a single Tab stop, the selected
+  // tile; the arrow keys move the selection (and focus) across all tiles,
+  // Tab moves on to the detail and Continue. Selecting changes nothing in
+  // the form: Continue, or Enter on a tile, confirms it.
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, id: TaskId): void => {
     if (e.key === 'Enter') {
       e.preventDefault()
       onContinue(id)
       return
     }
-    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
-    if (!d) return
-    e.preventDefault()
     const tiles = [...(grid.current?.querySelectorAll<HTMLButtonElement>('button.task-tile') ?? [])]
     const i = tiles.indexOf(e.currentTarget)
-    tiles[(i + d + tiles.length) % tiles.length]?.focus()
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+    const to = d ? tiles[(i + d + tiles.length) % tiles.length] : e.key === 'Home' ? tiles[0] : e.key === 'End' ? tiles[tiles.length - 1] : undefined
+    if (!to) return
+    e.preventDefault()
+    const next = to.dataset.task as TaskId | undefined
+    if (next) session.setTile(next)
+    to.focus()
   }
   const current = session.taskConfirmed ? session.task : null
   return (
@@ -201,7 +211,10 @@ export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.El
         </p>
       )}
       <div className="task-pick">
-        <div className="task-grid" ref={grid}>
+        <div className="task-grid" ref={grid} role="radiogroup" aria-label="Task" aria-describedby="task-keys">
+          <span id="task-keys" className="sr-only">
+            Arrow keys choose a task; Enter continues with it.
+          </span>
           {TASK_GROUPS.map((g) => (
             <section key={g.id} className="task-group" aria-labelledby={`tg-${g.id}`}>
               <h3 id={`tg-${g.id}`}>{g.title}</h3>
@@ -215,12 +228,13 @@ export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.El
                         type="button"
                         className={`task-tile${on ? ' selected' : ''}${current === t.id ? ' current' : ''}`}
                         data-task={t.id}
-                        aria-pressed={on}
+                        role="radio"
+                        aria-checked={on}
+                        tabIndex={on ? 0 : -1}
                         aria-current={current === t.id ? 'true' : undefined}
                         aria-describedby={`tile-${t.id}-q`}
                         aria-controls="task-detail"
                         onClick={() => session.setTile(t.id)}
-                        onFocus={() => session.setTile(t.id)}
                         onKeyDown={(e) => onKey(e, t.id)}
                       >
                         <TaskIcon id={t.id} />
@@ -229,7 +243,7 @@ export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.El
                           <span className="task-tile-head">
                             <span className="task-tile-label">{t.label}</span>
                             {t.recommended && (
-                              <span className="chip accent" title="Recommended to start">
+                              <span className="chip accent" title={START_WHY}>
                                 Start here
                               </span>
                             )}
@@ -262,6 +276,7 @@ export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.El
               {selected.time === 'short' ? 'Short' : 'Longer'}: {selected.timeNote}
             </dd>
           </dl>
+          {selected.recommended && <p className="hint start-why">Start here: {START_WHY.charAt(0).toLowerCase() + START_WHY.slice(1)}</p>}
           {/* When to use it and what it is not for: in Help. */}
           <HelpLink to={`task-${selected.id}`}>More about this task</HelpLink>
         </section>

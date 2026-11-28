@@ -29,7 +29,7 @@ test('a cold start selects Generate tags and reaches all-spectra Tags results in
   await expect(page.locator('button.task-tile .task-tile-label')).toHaveText([
     'Generate tags', 'Characterize a run', 'Species', 'Mass-shift survey', 'Database reduction', 'Run QC', 'Identifiability triage'
   ])
-  await expect(page.locator('button.task-tile[data-task="export-tags"]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('button.task-tile[data-task="export-tags"]')).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('#task-detail')).toContainText('confidence per residue')
   await expect(page.getByRole('navigation', { name: 'Setup steps' }).getByRole('button')).toHaveText(['1Task', '2Inputs', '3Settings', '4Outputs & run'])
   await expect(page.locator('details.advanced')).not.toHaveAttribute('open', '')

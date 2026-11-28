@@ -26,10 +26,10 @@ test('step 1 says FASTag is no search engine, recommends a start, and fits 1280 
   await openApp(page)
   await expect(page.locator('#not-search-engine')).toContainText('It is not a search engine.')
   // The recommendation is the tile's chip, not a paragraph above the tiles.
-  await expect(page.locator('button.task-tile[data-task="characterize"]')).toContainText('Start here')
+  await expect(page.locator('button.task-tile[data-task="export-tags"]')).toContainText('Start here')
   // ...on the label's line, as the other chips are: no line of its own.
   const [label, chip] = await Promise.all(
-    ['.task-tile-label', '.chip.accent'].map((s) => page.locator(`button.task-tile[data-task="characterize"] ${s}`).boundingBox())
+    ['.task-tile-label', '.chip.accent'].map((s) => page.locator(`button.task-tile[data-task="export-tags"] ${s}`).boundingBox())
   )
   expect(Math.abs(label!.y + label!.height / 2 - (chip!.y + chip!.height / 2))).toBeLessThan(6)
   await stepOneFits(page)
