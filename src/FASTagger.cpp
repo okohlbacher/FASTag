@@ -1247,7 +1247,6 @@ namespace FASTag
       return buf;
     }
 
-
     /// Push one scored path as one or more candidate tags.
     ///
     /// A gap edge asserts a two-residue SUM, not a split, so every composition
