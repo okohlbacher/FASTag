@@ -19,7 +19,8 @@ file the manifest lists must be a regular file there (no symlink) with the
 manifest's size and sha256, whatever MANIFEST.json the folder carries.
 
 The index may be there in its packed form instead (tax_k7.ftz for
-tax_k7.taxdb, what the installers ship; `buildtaxdb --pack`). Then its BYTES
+tax_k7.taxdb, what the installers ship; `buildtaxdb --pack`), and then alone:
+both in one folder fail (FASTag would use the .ftz). Then its BYTES
 must have the pinned sha256 of the packed file -- `--ftz-sha256 <hex>` or the
 environment variable TAXDB_FTZ_SHA256 (the release workflows pin it; packing
 is deterministic for a zstd version and level, and the pack step checks the
@@ -75,6 +76,11 @@ def check(d: Path, files: dict) -> list:
     for name, rec in sorted(files.items()):
         p = d / name
         z = d / (name[: -len(".taxdb")] + ".ftz") if name.endswith(".taxdb") else None
+        # A packed bundle carries the .ftz ALONE: FASTag prefers it and
+        # ignores a .taxdb beside it, so a gate must never validate that one.
+        if z is not None and (z.exists() or z.is_symlink()) and (p.exists() or p.is_symlink()):
+            bad.append(f"{z.name} and {name} both in {d}: FASTag uses {z.name} and ignores {name}; ship one")
+            continue
         if z is not None and not p.exists() and not z.is_symlink() and z.is_file():
             claim, why = packed_claim(z)
             if claim is None:

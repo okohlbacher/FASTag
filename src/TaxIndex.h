@@ -257,9 +257,11 @@ namespace FASTag
 
       The packed index is what a release ships (its bytes are pinned); a
       tax_k7.taxdb beside it is a leftover of an older install and is
-      ignored, reported through @p ignored. A tax_k7.ftz whose header and
-      length disagree (truncated) leaves a .taxdb beside it in use. An
-      explicit -taxdb path is not looked up here and always wins.
+      ignored, reported through @p ignored. Only a file whose header and
+      length agree counts (a truncated copy is no index, here or for the
+      folder search of taxonomyDir_), so a truncated tax_k7.ftz leaves a
+      .taxdb beside it in use. An explicit -taxdb path is not looked up here
+      and always wins.
 
       @param[in] dir a taxonomy directory
       @param[out] ignored if not null: the sibling not used, or ""

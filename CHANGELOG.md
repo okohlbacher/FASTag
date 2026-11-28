@@ -22,15 +22,19 @@
   exactly once, an unwritable cache, and a leftover `.taxdb`). In a taxonomy folder holding both, the `.ftz` is used
   and the `.taxdb` (a leftover of an older install) is ignored with a warning; folders with only a `.taxdb`, and
   `-taxdb`, work as before; `FTX2` and `FTXI` files load unchanged. New `buildtaxdb --pack` (level 12 by default),
-  `--unpack` (restores the `.taxdb` byte for byte) and `--verify`; their output is written to a temp file and
-  published only after it verified, and an output that is the input itself is refused. The desktop app's taxonomy
+  `--unpack` (restores the `.taxdb` byte for byte) and `--verify`; their output is written to a staging file of
+  their own (unique, created exclusively, never the input) and renamed onto the output (replacing it, also on
+  Windows) only after it verified, and an output that is the input itself is refused. The desktop app's taxonomy
   checks, `tools/check_taxonomy_manifest.py`, `tools/shipped_data.py`, `tools/windows_installed_check.ps1` (which
   also runs a species smoke on a packed-only install with an empty cache), CMake's `FASTAG_TAXONOMY_INDEX_DIR` and
-  `gui/scripts/bundle-macos.sh` accept the packed index; the checks require the pinned sha256 of the `.ftz` bytes
-  (`TAXDB_FTZ_SHA256`). The index-only release assets keep the `.taxdb`. With the release workflows packing it, the
+  `gui/scripts/bundle-macos.sh` accept the packed index; the release checks require the pinned sha256 of the `.ftz`
+  bytes (`TAXDB_FTZ_SHA256`) and the `.ftz` alone (with a `.taxdb` beside it they fail). Only an index file whose
+  header and length agree counts in the folder search, so a truncated copy never shadows a working index. On
+  Windows the cache folder gets a protected access list (you, SYSTEM, Administrators), and an existing folder that
+  lets another account write is not used. The index-only release assets keep the `.taxdb`. With the release workflows packing it, the
   installers no longer compress 1.14 GB (makensis LZMA, hdiutil, dpkg-deb, mksquashfs) and get smaller (desktop
   dmg, ULMO, measured with the level-19 file: 336 -> 296 MB). Also: the v1 (`FTXI`) loader refuses an entry count
-  its file cannot hold instead of allocating it.
+  or a posting list its file cannot hold instead of allocating it.
 
 ## 1.16.4 (2026-11-27)
 

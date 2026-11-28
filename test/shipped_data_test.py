@@ -98,13 +98,21 @@ try:
     # (c) the build tree
     if STAGED == "ON":
         check("(c) build tree (FASTAG_STAGE_DATA_IN_BUILD)", "flat", BIN, index=bool(INDEX_USED))
-        staged = os.path.join(BIN, "share-FASTag-taxonomy", "tax_k7.taxdb")
+        # The staged index keeps its form: tax_k7.ftz for a packed index
+        # (stage-data.cmake names a packed file by its magic), else tax_k7.taxdb.
+        def packed_src(p):
+            if os.path.isdir(p):
+                return not os.path.isfile(os.path.join(p, "tax_k7.taxdb")) and os.path.isfile(os.path.join(p, "tax_k7.ftz"))
+            with open(p, "rb") as f:
+                return f.read(4) == b"FTZ1"
+        name = "tax_k7.ftz" if INDEX_USED and packed_src(INDEX_USED) else "tax_k7.taxdb"
+        staged = os.path.join(BIN, "share-FASTag-taxonomy", name)
         if INDEX_USED:
-            want = INDEX_USED if os.path.isfile(INDEX_USED) else os.path.join(INDEX_USED, "tax_k7.taxdb")
+            want = INDEX_USED if os.path.isfile(INDEX_USED) else os.path.join(INDEX_USED, name)
             same = os.path.isfile(staged) and (os.path.samefile(staged, want)
                                                or os.path.getsize(staged) == os.path.getsize(want))
             if not same:
-                fail("(c) build tree: share-FASTag-taxonomy/tax_k7.taxdb is not the index %s" % want)
+                fail("(c) build tree: share-FASTag-taxonomy/%s is not the index %s" % (name, want))
             else:
                 print("note: (c) the build tree stages the index %s" % want, file=sys.stderr)
         elif os.path.exists(staged):
@@ -174,6 +182,21 @@ try:
             fail("(f) COPY=%s: without INDEX the staged index folder was not replaced: %s" % (copy, r.stdout))
         elif not os.path.isfile(os.path.join(dst, "species_call.tsv")):
             fail("(f) COPY=%s: without INDEX, %s lacks data/taxonomy" % (copy, dst))
+    # A packed-only index folder, and a packed index file, stage as tax_k7.ftz.
+    pidx = os.path.join(tmp, "index-packed")
+    os.makedirs(pidx)
+    for f in ("nodes.dmp", "names.dmp"):
+        write(os.path.join(pidx, f), "index " + f)
+    write(os.path.join(pidx, "tax_k7.ftz"), "FTZ1 packed")
+    for copy in modes:
+        for label, src in (("folder", pidx), ("file", os.path.join(pidx, "tax_k7.ftz"))):
+            dst = os.path.join(tmp, "bin-packed-%s-%s" % (label, copy), "share-FASTag-taxonomy")
+            os.makedirs(os.path.dirname(dst))
+            r = run_stage(TAX, dst, copy, src)
+            if r.returncode != 0:
+                fail("(f) stage-data.cmake with a packed index %s (COPY=%s) failed: %s" % (label, copy, r.stdout))
+            elif not os.path.isfile(os.path.join(dst, "tax_k7.ftz")) or os.path.exists(os.path.join(dst, "tax_k7.taxdb")):
+                fail("(f) COPY=%s: a packed index %s was not staged as tax_k7.ftz alone" % (copy, label))
     # A folder of the user's own (no .fastag-staged marker) is left alone, in
     # both modes, with an index and without one.
     for copy in modes:

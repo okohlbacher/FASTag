@@ -235,6 +235,18 @@ int main()
     writeAndTryLoad(bytes.substr(0, 40), "a header-only file");
     writeAndTryLoad("FTX2\x02\x00\x00\x00", "a 8-byte stub");
     writeAndTryLoad("not an index at all", "a non-index file");
+    // v1: one entry whose posting list claims ~16 GiB in a 40-byte file is
+    // refused before anything is allocated.
+    {
+      std::string v1("FTXI", 4);
+      auto put32 = [&v1](uint32_t v) { v1.append(reinterpret_cast<const char*>(&v), 4); };
+      auto put64 = [&v1](uint64_t v) { v1.append(reinterpret_cast<const char*>(&v), 8); };
+      put32(1); put32(7); put64(1);
+      v1.push_back(7); v1 += "AAAAAAA";
+      put32(0xFFFFFFF0u);
+      v1 += std::string(8, '\0');
+      writeAndTryLoad(v1, "a v1 posting list longer than its file");
+    }
     // Hostile header: huge n_kmers must be rejected by the bounds check, not wrap.
     std::string hostile = bytes.substr(0, 40);
     for (int i = 16; i < 24; ++i) hostile[i] = static_cast<char>(0xFF);  // n_kmers = UINT64_MAX
@@ -682,6 +694,13 @@ int main()
           "findInDir: a truncated .ftz leaves the .taxdb in use");
     std::remove((dir + "/tax_k7.ftz").c_str());
     check(TaxIndex::findInDir(dir, &ign) == dir + "/tax_k7.taxdb" && ign.empty(), "findInDir: a .taxdb alone (raw-only install)");
+    // A truncated copy alone is no index: its folder does not count (so an
+    // interrupted copy does not shadow a working index in the next folder).
+    spill(dir + "/tax_k7.taxdb", slurp(v2).substr(0, slurp(v2).size() - 3));
+    check(TaxIndex::findInDir(dir).empty(), "findInDir: a truncated .taxdb alone is no index");
+    std::remove((dir + "/tax_k7.taxdb").c_str());
+    spill(dir + "/tax_k7.ftz", good.substr(0, good.size() - 3));
+    check(TaxIndex::findInDir(dir).empty(), "findInDir: a truncated .ftz alone is no index");
     { std::error_code dec2; std::filesystem::remove_all(dir, dec2); }
     check(TaxIndex::findInDir(dir).empty(), "findInDir: neither");
     for (const std::string& p : {v2, z1, z2, back}) std::remove(p.c_str());

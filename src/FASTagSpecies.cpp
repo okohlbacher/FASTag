@@ -34,7 +34,13 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       // (decoded at load), which the installers ship.
       std::string ignored;
       taxdb = FASTag::TaxIndex::findInDir(tdir, &ignored);
-      if (taxdb.empty()) taxdb = tdir + "/" + FASTag::TaxIndex::BUNDLED_NAME;
+      if (taxdb.empty())
+      {
+        // No whole index: a broken one there is loaded anyway, so the error
+        // names it ("truncated"), else the message below names the .taxdb.
+        const std::string ftz = tdir + "/" + FASTag::TaxIndex::BUNDLED_PACKED_NAME;
+        taxdb = File::exists(ftz) ? ftz : tdir + "/" + FASTag::TaxIndex::BUNDLED_NAME;
+      }
       if (!ignored.empty())
         OPENMS_LOG_WARN << "-species: uses " << taxdb << " and ignores " << ignored
                         << " beside it (the packed index is the one a release ships; a .taxdb there is a leftover"
@@ -194,7 +200,10 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       if (const char* ddb = std::getenv("FASTAG_SPECIES_DECOYDB"))
       {
         std::string derr;
-        if (!dump_didx.load(ddb, &derr))
+        bool dloaded = false;
+        try { dloaded = dump_didx.load(ddb, &derr); }
+        catch (const std::exception& ex) { derr = ex.what(); }   // as the main load
+        if (!dloaded)
         {
           OPENMS_LOG_ERROR << "FASTAG_SPECIES_DECOYDB: " << derr << std::endl;
           return INPUT_FILE_CORRUPT;

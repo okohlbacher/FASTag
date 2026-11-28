@@ -34,6 +34,8 @@
 
 #include <chrono>
 #include <charconv>
+#include <cstdio>
+#include <random>
 #include <cstring>
 #include <cstdint>
 #include <filesystem>
@@ -42,6 +44,16 @@
 #include <vector>
 
 using namespace OpenMS;
+#ifdef _WIN32
+#  ifndef NOMINMAX
+#    define NOMINMAX
+#  endif
+#  include <windows.h>
+#else
+#  include <fcntl.h>
+#  include <unistd.h>
+#endif
+
 namespace fs = std::filesystem;
 
 namespace
@@ -68,22 +80,47 @@ namespace
     return fs::exists(out, ec) && fs::equivalent(in, out, ec) && !ec;
   }
 
-  /// A temp file beside @p out, published by publish() only after it
-  /// verified; removed otherwise.
+  /// A staging file beside @p out of this invocation alone: a unique name
+  /// (pid, a random number), created exclusively without following a link
+  /// (O_EXCL | O_NOFOLLOW, Windows CREATE_NEW), and refused if it is the
+  /// input itself; published by publish() (replacing @p out, also on
+  /// Windows) only after it verified, removed otherwise.
   struct Staged
   {
     fs::path out, tmp;
-    explicit Staged(const char* o) : out(o)
+    std::string err;
+    Staged(const char* o, const char* in) : out(o)
     {
-      tmp = out;
-      tmp += ".buildtaxdb-tmp";
+      std::random_device rd;
+      for (int attempt = 0; attempt < 8 && tmp.empty(); ++attempt)
+      {
+        fs::path t = out;
+#ifdef _WIN32
+        t += ".buildtaxdb-" + std::to_string(GetCurrentProcessId()) + "-" + std::to_string(rd());
+        HANDLE h = CreateFileW(t.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (h == INVALID_HANDLE_VALUE) continue;
+        CloseHandle(h);
+#else
+        t += ".buildtaxdb-" + std::to_string(getpid()) + "-" + std::to_string(rd());
+        const int fd = ::open(t.c_str(), O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0644);
+        if (fd < 0) continue;
+        ::close(fd);
+#endif
+        tmp = t;
+      }
+      std::error_code ec;
+      if (tmp.empty()) err = "cannot create a staging file beside " + out.string();
+      else if (fs::equivalent(in, tmp, ec) && !ec) { err = "the staging file is the input itself"; fs::remove(tmp, ec); tmp.clear(); }
     }
     ~Staged() { std::error_code ec; if (!tmp.empty()) fs::remove(tmp, ec); }
     bool publish()
     {
-      std::error_code ec;
-      fs::rename(tmp, out, ec);
-      if (ec) { std::cerr << "cannot rename " << tmp.string() << " to " << out.string() << ": " << ec.message() << "\n"; return false; }
+#ifdef _WIN32
+      const bool ok = MoveFileExW(tmp.c_str(), out.c_str(), MOVEFILE_REPLACE_EXISTING) != 0;
+#else
+      const bool ok = std::rename(tmp.c_str(), out.c_str()) == 0;
+#endif
+      if (!ok) { std::cerr << "cannot rename " << tmp.string() << " to " << out.string() << "\n"; return false; }
       tmp.clear();
       return true;
     }
@@ -113,7 +150,8 @@ namespace
     if (in.image() == nullptr) { std::cerr << "a v1 index cannot be packed: load and save() it as v2 first\n"; return 1; }
     const auto t0 = std::chrono::steady_clock::now();
     std::string err;
-    Staged st(argv[3]);
+    Staged st(argv[3], argv[2]);
+    if (!st.err.empty()) { std::cerr << st.err << "\n"; return 1; }
     if (!in.savePacked(st.tmp.string(), level, &err)) { std::cerr << "pack failed: " << err << "\n"; return 1; }
     std::cerr << "packed at zstd level " << level << " in "
               << std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count() << " s\n";
@@ -142,7 +180,8 @@ namespace
     if (in.packed() && sha != in.packedSha256())
     { std::cerr << "sha256 " << sha << " differs from the recorded " << in.packedSha256() << "\n"; return 1; }
     std::string err;
-    Staged st(argv[3]);
+    Staged st(argv[3], argv[2]);
+    if (!st.err.empty()) { std::cerr << st.err << "\n"; return 1; }
     if (!in.saveImage(st.tmp.string(), &err)) { std::cerr << "unpack failed: " << err << "\n"; return 1; }
     if (FASTag::sha256File(st.tmp.string()) != sha) { std::cerr << "the written file does not hash to the image\n"; return 1; }
     if (!st.publish()) return 1;

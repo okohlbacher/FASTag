@@ -12,6 +12,7 @@
 #include <array>
 #include <cstdio>
 #include <atomic>
+#include <cmath>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
@@ -26,6 +27,7 @@
 #ifdef _WIN32
 #  include <windows.h>
 #  include <aclapi.h>
+#  include <sddl.h>
 #else
 #  include <fcntl.h>
 #  include <sys/file.h>
@@ -479,6 +481,9 @@ namespace FASTag
         if (!i.read(&key[0], klen)) { if (err) *err = "truncated index key"; return false; }
         uint32_t setlen = 0;
         if (!rd(i, setlen)) { if (err) *err = "truncated index set length"; return false; }
+        const std::streamoff at = i.tellg();
+        if (at < 0 || static_cast<uint64_t>(setlen) * 4 > fbytes - static_cast<uint64_t>(at))
+        { if (err) *err = "truncated index set"; return false; }   // before allocating it
         std::vector<uint32_t> set(setlen);
         for (uint32_t s = 0; s < setlen; ++s)
           if (!rd(i, set[s])) { if (err) *err = "truncated index set"; return false; }
@@ -829,6 +834,33 @@ namespace FASTag
     }
   }
 
+  namespace
+  {
+    /// A v2 file's 40-byte header describes exactly its length (a v1 file:
+    /// its magic and version): an index that is not obviously truncated.
+    bool rawLooksWhole(const std::filesystem::path& p)
+    {
+      std::error_code ec;
+      const uint64_t n = std::filesystem::file_size(p, ec);
+      if (ec || n < 16) return false;
+      std::ifstream f(p, std::ios::binary);
+      uint8_t h[40] = {};
+      if (!f.read(reinterpret_cast<char*>(h), n >= 40 ? 40 : 16)) return false;
+      uint32_t ver = 0, k = 0, n_taxa = 0;
+      std::memcpy(&ver, h + 4, 4);
+      if (std::memcmp(h, "FTXI", 4) == 0) return ver == 1;
+      if (std::memcmp(h, "FTX2", 4) != 0 || ver != 2 || n < 40) return false;
+      std::memcpy(&k, h + 8, 4);
+      std::memcpy(&n_taxa, h + 12, 4);
+      uint64_t nk = 0, np = 0;
+      std::memcpy(&nk, h + 16, 8);
+      std::memcpy(&np, h + 24, 8);
+      Layout L;
+      return k >= 1 && k <= static_cast<uint32_t>(TaxIndex::MAX_K) && h[32] == TaxIndex::keyBytes(static_cast<int>(k))
+             && layoutOf(n_taxa, nk, np, h[32], h[33], L) && L.end == n;
+    }
+  }
+
   std::string TaxIndex::findInDir(const std::string& dir, std::string* ignored)
   {
     namespace fs = std::filesystem;
@@ -840,12 +872,15 @@ namespace FASTag
     // The packed index is what a release bundle ships (pinned); a .taxdb
     // beside it is a leftover (an older install extracted over) and must not
     // shadow it, truncated or not. A .ftz that is not whole leaves the .taxdb.
-    if (has_ftz && (!has_raw || packedLooksWhole(ftz)))
+    // Only a file that passes the cheap header/length check counts: an
+    // interrupted copy in one folder must not shadow a working index in the
+    // next one (taxonomyDir_ looks at several).
+    if (has_ftz && packedLooksWhole(ftz))
     {
       if (has_raw && ignored) *ignored = dir + "/" + BUNDLED_NAME;
       return dir + "/" + BUNDLED_PACKED_NAME;
     }
-    if (has_raw)
+    if (has_raw && rawLooksWhole(raw))
     {
       if (has_ftz && ignored) *ignored = dir + "/" + BUNDLED_PACKED_NAME;
       return dir + "/" + BUNDLED_NAME;
@@ -907,6 +942,7 @@ namespace FASTag
     // One thread per section, each compressing single-threaded: the output is
     // a function of the input and the level only (no worker-count dependence).
     auto compress = [level](Sec& s) {
+      try {
       std::unique_ptr<ZSTD_CCtx, CCtxFree> c(ZSTD_createCCtx());
       if (!c) { s.err = "out of memory"; return; }
       ZSTD_CCtx_setParameter(c.get(), ZSTD_c_compressionLevel, level);
@@ -916,12 +952,22 @@ namespace FASTag
       const size_t r = ZSTD_compress2(c.get(), &s.out[0], s.out.size(), s.src, s.n);
       if (ZSTD_isError(r)) { s.err = ZSTD_getErrorName(r); return; }
       s.out.resize(r);
+      } catch (const std::exception& ex) { s.err = ex.what(); }
     };
     {
-      std::vector<std::thread> th;
-      for (int i = 1; i < FTZ_SECTIONS; ++i) th.emplace_back(compress, std::ref(sec[i]));
+      // A thread that cannot be started compresses on this one instead:
+      // never a joinable thread destroyed during unwinding (std::terminate).
+      std::thread th[FTZ_SECTIONS];
+      for (int i = 1; i < FTZ_SECTIONS; ++i)
+      {
+        try { th[i] = std::thread(compress, std::ref(sec[i])); } catch (const std::exception&) {}
+      }
       compress(sec[0]);
-      for (auto& t : th) t.join();
+      for (int i = 1; i < FTZ_SECTIONS; ++i)
+      {
+        if (th[i].joinable()) th[i].join();
+        else compress(sec[i]);
+      }
     }
     for (const Sec& s : sec)
       if (!s.err.empty()) { if (err) *err = "zstd: " + s.err; return false; }
@@ -1099,6 +1145,7 @@ namespace FASTag
       std::string e[FTZ_SECTIONS];
       const uint64_t max_key = kb >= 8 ? UINT64_MAX : (uint64_t(1) << (8 * kb)) - 1;
       auto keys = [&]() {
+        try {
         uint8_t* dst = img + L.keys;
         uint64_t prev = 0, i = 0;
         decodeEsc(z.src[1], static_cast<size_t>(z.comp[1]), z.raw[1], kb, n_kmers,
@@ -1108,8 +1155,10 @@ namespace FASTag
                     wrKey(dst + (i++) * static_cast<size_t>(kb), kb, prev);
                     return true;
                   }, e[1]);
+        } catch (const std::exception& ex) { e[1] = ex.what(); }   // never out of a thread
       };
       auto sizes = [&]() {
+        try {
         uint32_t* off = reinterpret_cast<uint32_t*>(img + L.offs);
         uint64_t run = 0, i = 0;
         off[0] = 0;
@@ -1121,6 +1170,7 @@ namespace FASTag
                     return true;
                   }, e[2]);
         if (e[2].empty() && run != n_post) e[2] = "postings do not add up";
+        } catch (const std::exception& ex) { e[2] = ex.what(); }
       };
       // Two helper threads where they can be had; a thread that cannot be
       // started runs its part here instead (never std::terminate).
@@ -1185,6 +1235,121 @@ namespace FASTag
       LocalFree(sd);
       return same;
     }
+
+    /// The token user's SID as a string ("S-1-5-21-..."), "" on failure.
+    std::wstring tokenUserSid()
+    {
+      std::wstring out;
+      HANDLE tok = nullptr;
+      if (!OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok)) return out;
+      DWORD n = 0;
+      GetTokenInformation(tok, TokenUser, nullptr, 0, &n);
+      std::vector<unsigned char> buf(n == 0 ? 1 : n);
+      LPWSTR str = nullptr;
+      if (n != 0 && GetTokenInformation(tok, TokenUser, buf.data(), n, &n)
+          && ConvertSidToStringSidW(reinterpret_cast<TOKEN_USER*>(buf.data())->User.Sid, &str))
+      {
+        out = str;
+        LocalFree(str);
+      }
+      CloseHandle(tok);
+      return out;
+    }
+
+    /// A protected DACL (no inheritance from the parent): full control for
+    /// this user, SYSTEM and Administrators only, inherited by every file
+    /// created in the folder.
+    struct ProtectedSA
+    {
+      PSECURITY_DESCRIPTOR sd = nullptr;
+      SECURITY_ATTRIBUTES sa{};
+      bool make()
+      {
+        const std::wstring me = tokenUserSid();
+        if (me.empty()) return false;
+        const std::wstring sddl = L"D:P(A;OICI;FA;;;" + me + L")(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1, &sd, nullptr)) return false;
+        sa.nLength = sizeof sa;
+        sa.lpSecurityDescriptor = sd;
+        sa.bInheritHandle = FALSE;
+        return true;
+      }
+      ~ProtectedSA() { if (sd != nullptr) LocalFree(sd); }
+    };
+
+    /// The DACL of @p h grants write, modify or delete to no one but its
+    /// owner, this user, SYSTEM, Administrators, CREATOR OWNER and OWNER
+    /// RIGHTS (a null DACL grants everyone everything).
+    bool daclPrivate(HANDLE h, std::string& why)
+    {
+      PACL dacl = nullptr;
+      PSID owner = nullptr;
+      PSECURITY_DESCRIPTOR sd = nullptr;
+      if (GetSecurityInfo(h, SE_FILE_OBJECT, DACL_SECURITY_INFORMATION | OWNER_SECURITY_INFORMATION, &owner, nullptr, &dacl,
+                          nullptr, &sd) != ERROR_SUCCESS)
+      { why = "cannot read its access list"; return false; }
+      bool ok = dacl != nullptr;
+      if (!ok) why = "it has no access list (everyone may write)";
+      std::vector<std::vector<unsigned char>> allowed;
+      auto wk = [&allowed](WELL_KNOWN_SID_TYPE t) {
+        std::vector<unsigned char> b(SECURITY_MAX_SID_SIZE);
+        DWORD n = static_cast<DWORD>(b.size());
+        if (CreateWellKnownSid(t, nullptr, b.data(), &n)) allowed.push_back(b);
+      };
+      wk(WinLocalSystemSid);
+      wk(WinBuiltinAdministratorsSid);
+      wk(WinCreatorOwnerSid);
+      wk(WinCreatorOwnerRightsSid);
+      HANDLE tok = nullptr;
+      if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &tok))
+      {
+        DWORD n = 0;
+        GetTokenInformation(tok, TokenUser, nullptr, 0, &n);
+        std::vector<unsigned char> b(n == 0 ? 1 : n);
+        if (n != 0 && GetTokenInformation(tok, TokenUser, b.data(), n, &n))
+        {
+          PSID u = reinterpret_cast<TOKEN_USER*>(b.data())->User.Sid;
+          allowed.emplace_back(static_cast<unsigned char*>(u), static_cast<unsigned char*>(u) + GetLengthSid(u));
+        }
+        CloseHandle(tok);
+      }
+      const DWORD WRITE_MASK = FILE_WRITE_DATA | FILE_APPEND_DATA | FILE_WRITE_EA | FILE_WRITE_ATTRIBUTES | FILE_DELETE_CHILD
+                               | DELETE | WRITE_DAC | WRITE_OWNER | GENERIC_WRITE | GENERIC_ALL;
+      ACL_SIZE_INFORMATION info{};
+      if (ok && !GetAclInformation(dacl, &info, sizeof info, AclSizeInformation)) { ok = false; why = "cannot read its access list"; }
+      for (DWORD i = 0; ok && i < info.AceCount; ++i)
+      {
+        void* ace = nullptr;
+        if (!GetAce(dacl, i, &ace)) { ok = false; why = "cannot read its access list"; break; }
+        const ACE_HEADER* hd = static_cast<const ACE_HEADER*>(ace);
+        if (hd->AceType == ACCESS_ALLOWED_ACE_TYPE)
+        {
+          const ACCESS_ALLOWED_ACE* a = static_cast<const ACCESS_ALLOWED_ACE*>(ace);
+          if ((a->Mask & WRITE_MASK) == 0) continue;
+          PSID sid = const_cast<DWORD*>(&a->SidStart);
+          bool mine = owner != nullptr && EqualSid(sid, owner);
+          for (auto& b : allowed) mine = mine || EqualSid(sid, reinterpret_cast<PSID>(b.data()));
+          if (!mine)
+          {
+            LPWSTR str = nullptr;
+            std::string who = "another account";
+            if (ConvertSidToStringSidW(sid, &str))
+            {
+              std::wstring w(str);
+              who = std::string(w.begin(), w.end());
+              LocalFree(str);
+            }
+            why = "its access list lets " + who + " write to it";
+            ok = false;
+          }
+        }
+        else if (hd->AceType == ACCESS_ALLOWED_OBJECT_ACE_TYPE || hd->AceType == ACCESS_ALLOWED_CALLBACK_ACE_TYPE
+                 || hd->AceType == ACCESS_ALLOWED_CALLBACK_OBJECT_ACE_TYPE || hd->AceType == ACCESS_ALLOWED_COMPOUND_ACE_TYPE)
+        { ok = false; why = "its access list has a conditional or object grant"; }
+      }
+      LocalFree(sd);
+      return ok;
+    }
 #endif
 
     /// @p d exists (or is created, 0700) and is a private folder.
@@ -1193,16 +1358,22 @@ namespace FASTag
       std::error_code ec;
       fs::create_directories(d.parent_path(), ec);
 #ifdef _WIN32
-      if (!CreateDirectoryW(d.c_str(), nullptr) && GetLastError() != ERROR_ALREADY_EXISTS)
+      // Created with a protected DACL (this user, SYSTEM, Administrators);
+      // an existing folder is checked for any other account that may write.
+      ProtectedSA psa;
+      if (!psa.make()) { why = "cannot build a private access list"; return false; }
+      if (!CreateDirectoryW(d.c_str(), &psa.sa) && GetLastError() != ERROR_ALREADY_EXISTS)
       { why = "cannot create " + d.string(); return false; }
       HANDLE h = CreateFileW(d.c_str(), READ_CONTROL | FILE_READ_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
                              nullptr, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, nullptr);
       if (h == INVALID_HANDLE_VALUE) { why = "cannot open " + d.string(); return false; }
       BY_HANDLE_FILE_INFORMATION fi;
-      const bool ok = GetFileInformationByHandle(h, &fi) && (fi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
-                      && !(fi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && ownedByMe(h);
-      CloseHandle(h);
+      bool ok = GetFileInformationByHandle(h, &fi) && (fi.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                && !(fi.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) && ownedByMe(h);
       if (!ok) why = d.string() + " is not a private folder (a directory owned by you, no link)";
+      std::string acl;
+      if (ok && !daclPrivate(h, acl)) { ok = false; why = d.string() + " is not a private folder: " + acl; }
+      CloseHandle(h);
       return ok;
 #else
       if (::mkdir(d.c_str(), 0700) != 0 && errno != EEXIST)
@@ -1252,8 +1423,9 @@ namespace FASTag
       }
       f.h = reinterpret_cast<std::intptr_t>(h);
       BY_HANDLE_FILE_INFORMATION fi;
+      std::string acl;
       if (!GetFileInformationByHandle(h, &fi) || (fi.dwFileAttributes & (FILE_ATTRIBUTE_REPARSE_POINT | FILE_ATTRIBUTE_DIRECTORY))
-          || !ownedByMe(h))
+          || !ownedByMe(h) || !daclPrivate(h, acl))
       { f.bad = true; return; }
       f.size = (uint64_t(fi.nFileSizeHigh) << 32) | fi.nFileSizeLow;
       f.stamp = std::to_string(fi.dwVolumeSerialNumber) + " " + std::to_string((uint64_t(fi.nFileIndexHigh) << 32) | fi.nFileIndexLow)
@@ -1419,7 +1591,9 @@ namespace FASTag
       if (v == nullptr || *v == '\0') return 300.0;
       char* end = nullptr;
       const double d = std::strtod(v, &end);
-      return (end != v && d >= 0) ? d : 300.0;
+      // Finite and at most an hour: "inf" or a typo never waits forever.
+      if (end == v || !std::isfinite(d) || d < 0) return 300.0;
+      return d > 3600.0 ? 3600.0 : d;
     }
 
     /// In the private folder @p dir: temp files older than an hour and the

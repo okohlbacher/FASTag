@@ -160,14 +160,32 @@ records (`tax_k7-<sha256>.taxdb`), so another index unpacks afresh.
   restoring the time after an edit) is not detected; the folder is private.
 - **Tidy.** After an unpack, temp files older than an hour and the images of
   other index versions are removed from the folder.
+- **Windows.** FASTag creates the folder with a protected access list (no
+  inheritance): full control for you, SYSTEM and Administrators only, which
+  the files in it inherit. An existing folder (or cache file) whose access list
+  lets any other account write, modify or delete is not used.
+- **`FASTAG_TAXDB_CACHE` must name a private folder** (your own, as the default
+  per-user folders are). Two cases are documented, not prevented: the folder is
+  checked by path and then used by path, so under a parent that others can
+  write to and that is not sticky, it could be renamed or swapped between the
+  check and a later step (the image itself is checked and mapped through one
+  descriptor); and the cleanup after an unpack removes the image of another
+  index version even while another FASTag (an older install) maps it -- that
+  run keeps its mapping on POSIX (on Windows the file stays until it is
+  unmapped), and its next start unpacks again.
+- **Waiting.** `FASTAG_TAXDB_CACHE_WAIT` is capped at 3600 s (a non-number,
+  `inf` or a negative value means 300). The wait bounds the retries, not a
+  single file-system call: a hung network mount can still block one.
 - **Fallback.** A cache folder that cannot be created, is not private or cannot
   be written (read-only home, sandbox, full disk) decodes the image in memory
   instead, and the run logs why (`taxonomy index: no cache for ... decoded in
   memory`); that costs a decode and a hash (about 3.5 s) and 1.1 GB per run.
 - **Precedence.** In a taxonomy folder, `tax_k7.ftz` (what a release ships,
   its bytes pinned) is used; a `tax_k7.taxdb` beside it is a leftover of an
-  older install and is ignored, with a warning naming it. A `.ftz` that is not
-  whole (its header and length disagree) leaves the `.taxdb` in use. A folder
+  older install and is ignored, with a warning naming it. Only a file whose
+  header and length agree counts: a truncated `.ftz` leaves the `.taxdb` in use,
+  and a folder whose only index is truncated has none, so it does not shadow a
+  working index in the next folder FASTag looks in. A folder
   with only a `.taxdb` works as before, and `-taxdb` names any index file
   (`TaxIndex::findInDir`; the desktop app looks the same way).
 
@@ -196,10 +214,16 @@ packing is deterministic (each section is compressed single-threaded), so the
 same index and level give the same `.ftz`. `--unpack` restores the `.taxdb`;
 `--verify` decodes, hashes the image and checks it against the recorded and the
 given digest (it prints the digest on stdout). These three decode in memory and
-never touch the cache. `tools/check_taxonomy_manifest.py` and
+never touch the cache; `--pack` and `--unpack` write a staging file of their
+own (a unique name, created exclusively, never the input) and rename it onto
+the output only after it verified. `tools/check_taxonomy_manifest.py` and
 `tools/windows_installed_check.ps1` accept a `tax_k7.ftz` in place of the pinned
-`tax_k7.taxdb` when its header records the pinned size and sha256 and its
-sections add up to its length. The index-only release assets keep the `.taxdb`.
+`tax_k7.taxdb` when its bytes have the pinned sha256 (`TAXDB_FTZ_SHA256`, or
+`--ftz-sha256` / `-FtzSha256`), its header records the pinned size and sha256
+of the `.taxdb` and its sections add up to its length -- and only alone: a
+folder with both fails, since FASTag would use the `.ftz` and ignore the
+`.taxdb`. The Windows check also runs a species smoke on a packed-only install
+with an empty cache. The index-only release assets keep the `.taxdb`.
 
 ## Rebuilding the index
 

@@ -74,6 +74,9 @@ $taxdb = Join-Path $R 'share\FASTag\taxonomy\tax_k7.taxdb'
 $taxftz = Join-Path $R 'share\FASTag\taxonomy\tax_k7.ftz'
 $packed = (-not (Test-Path $taxdb)) -and (Test-Path $taxftz) -and (Get-Item $taxftz).Length -gt 0
 if ($RequireTaxonomyIndex) {
+  # A packed install carries the .ftz alone: FASTag uses it and ignores a
+  # .taxdb beside it, which this check must never be the one to validate.
+  if ((Test-Path $taxdb) -and (Test-Path $taxftz)) { Fail "the installed app carries both tax_k7.ftz and tax_k7.taxdb (FASTag uses the .ftz and ignores the .taxdb)" }
   if (-not $packed -and (-not (Test-Path $taxdb) -or (Get-Item $taxdb).Length -eq 0)) { Fail "the installed app has no resources\fastag\share\FASTag\taxonomy\tax_k7.taxdb or tax_k7.ftz (-species would fail)" }
   if (-not $TaxonomyManifest) {
     $mans = Join-Path $PSScriptRoot '..\data\taxonomy\manifests'

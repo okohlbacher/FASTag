@@ -67,6 +67,20 @@ for out in "${aliases[@]}"; do
   "$BUILDTAXDB" --pack "$TMP/alias.taxdb" "$out" > /dev/null 2>&1 && fail "--pack onto its own input ($out) was not refused"
   cmp -s "$TMP/alias.taxdb" "$TMP/toy.taxdb" || fail "--pack onto $out damaged the input"
 done
+# The staging file is this run's own: an input named like the old fixed
+# staging name stays intact, an existing output is replaced (Windows too),
+# and two packs of one output at once both finish with a valid file.
+cp "$TMP/toy.taxdb" "$TMP/st.ftz.buildtaxdb-tmp"
+"$BUILDTAXDB" --pack "$TMP/st.ftz.buildtaxdb-tmp" "$TMP/st.ftz" > /dev/null 2>&1 || fail "--pack from an input named like a staging file"
+cmp -s "$TMP/st.ftz.buildtaxdb-tmp" "$TMP/toy.taxdb" || fail "--pack damaged an input named like its staging file"
+"$BUILDTAXDB" --pack "$TMP/toy.taxdb" "$TMP/st.ftz" > /dev/null 2>&1 || fail "--pack onto an existing output"
+cmp -s "$TMP/st.ftz" "$TMP/toy.ftz" || fail "--pack onto an existing output did not replace it"
+"$BUILDTAXDB" --pack "$TMP/toy.taxdb" "$TMP/two.ftz" > "$TMP/two1.log" 2>&1 & p1=$!
+"$BUILDTAXDB" --pack "$TMP/toy.taxdb" "$TMP/two.ftz" > "$TMP/two2.log" 2>&1 & p2=$!
+wait $p1 || { cat "$TMP/two1.log" >&2; fail "concurrent --pack 1"; }
+wait $p2 || { cat "$TMP/two2.log" >&2; fail "concurrent --pack 2"; }
+cmp -s "$TMP/two.ftz" "$TMP/toy.ftz" || fail "two concurrent packs left a wrong output"
+[ -z "$(ls "$TMP" | grep 'buildtaxdb-[0-9]')" ] || fail "a staging file was left behind"
 cp "$TMP/toy.ftz" "$TMP/alias.ftz"
 "$BUILDTAXDB" --unpack "$TMP/alias.ftz" "$TMP/alias.ftz" > /dev/null 2>&1 && fail "--unpack onto its own input was not refused"
 cmp -s "$TMP/alias.ftz" "$TMP/toy.ftz" || fail "--unpack onto itself damaged the input"
@@ -141,6 +155,33 @@ for o in $outs; do cmp -s "$TMP/raw.$o" "$TMP/ro.$o" || fail "unwritable cache: 
 chmod 755 "$TMP/ro"
 echo "packed_taxdb_cli_test: an unwritable cache folder decodes in memory, same reports"
 export FASTAG_TAXDB_CACHE="$TMP/cache"
+
+# ---- the release gate (tools/check_taxonomy_manifest.py) ---------------------
+CHECK="$(dirname "$(dirname "$TAXDIR")")/tools/check_taxonomy_manifest.py"
+PY=$(command -v python3 || command -v python || true)
+if [ -n "$PY" ] && [ -f "$CHECK" ]; then
+  M="$TMP/toy-manifest.json"
+  "$PY" - "$TMP/toy.taxdb" "$TAXDIR/nodes.dmp" "$TAXDIR/names.dmp" > "$M" <<'PYEOF'
+import hashlib, json, os, sys
+rec = lambda p: {"sha256": hashlib.sha256(open(p, "rb").read()).hexdigest(), "bytes": os.path.getsize(p)}
+print(json.dumps({"files": {"tax_k7.taxdb": rec(sys.argv[1]), "nodes.dmp": rec(sys.argv[2]), "names.dmp": rec(sys.argv[3])}}))
+PYEOF
+  zpin=$(sha "$TMP/toy.ftz")
+  G="$TMP/gate"; rm -rf "$G"; mkdir -p "$G"
+  cp "$TAXDIR/nodes.dmp" "$TAXDIR/names.dmp" "$G/"
+  cp "$TMP/toy.taxdb" "$G/tax_k7.taxdb"
+  "$PY" "$CHECK" --pinned "$M" "$G" > /dev/null 2>&1 || fail "gate: a raw-only folder with the pinned .taxdb fails"
+  cp "$TMP/toy.ftz" "$G/tax_k7.ftz"
+  TAXDB_FTZ_SHA256="$zpin" "$PY" "$CHECK" --pinned "$M" "$G" > /dev/null 2>&1 && fail "gate: a folder with both the .ftz and the .taxdb passes"
+  rm "$G/tax_k7.taxdb"
+  TAXDB_FTZ_SHA256="$zpin" "$PY" "$CHECK" --pinned "$M" "$G" > /dev/null 2>&1 || fail "gate: the pinned .ftz alone fails"
+  env -u TAXDB_FTZ_SHA256 "$PY" "$CHECK" --pinned "$M" "$G" > /dev/null 2>&1 && fail "gate: a .ftz passes without a pin of its bytes"
+  "$PY" "$CHECK" --pinned "$M" "$G" --ftz-sha256 0000000000000000000000000000000000000000000000000000000000000000 > /dev/null 2>&1 \
+    && fail "gate: a .ftz passes with another pin"
+  echo "packed_taxdb_cli_test: the release gate wants the pinned .ftz alone"
+else
+  echo "packed_taxdb_cli_test: no python; the release-gate checks are skipped"
+fi
 
 # ---- a damaged .ftz is refused -----------------------------------------------
 n=$(wc -c < "$TMP/toy.ftz")
