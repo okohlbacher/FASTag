@@ -173,3 +173,23 @@ describe('the packed taxonomy index (1.16.5)', () => {
     expect(entry('faq-windows-install')).toContain('About 0.6 GB')
   })
 })
+
+// 1.16.5 UI test: doc/MANUAL.md covers Batch, Presets and Database reduction
+// (B m3), and names the census columns as the Triage table does (B m1, m2).
+describe('doc/MANUAL.md', () => {
+  const manual = readFileSync(join(repo, 'doc', 'MANUAL.md'), 'utf8')
+  const reportTable = readFileSync(join(repo, 'gui', 'src', 'results', 'ReportTable.tsx'), 'utf8')
+  it('has the Database reduction, Batch and Presets sections', () => {
+    for (const h of ['Database reduction', 'Batch runs', 'Presets and remembered settings']) expect(manual).toMatch(new RegExp(`^## \\d\\. ${h}$`, 'm'))
+  })
+  it('names each census column by the label the Triage table gives it, with its file name', () => {
+    for (const col of ['max_len', 'res_cover', 'tic', 'xrea']) {
+      const label = new RegExp(`\\b${col}: \\{ label: '([^']+)'`).exec(reportTable)?.[1]
+      expect(label, col).toBeTruthy()
+      expect(manual, col).toContain(`| **${label}** | \`${col}\` |`)
+    }
+  })
+  it('names no command-line flag as an instruction outside code', () => {
+    expect(manual.replace(/`[^`]*`/g, '')).not.toMatch(/(?:^|\s)-[a-z]+_[a-z_]+\b/m)
+  })
+})

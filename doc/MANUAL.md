@@ -20,8 +20,9 @@ write to and selects it as input. Any mzML, mzPeak or MGF file works the same wa
 
 Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs & run**.
 
-1. **Task** asks **What do you want to do?** Keep **Generate tags**: tags for all spectra, with a
-   confidence per residue. The other six tasks characterize a run (protease, labels, alkylation,
+1. **Task** asks **What do you want to do?** Keep **Generate tags**, which is selected at start:
+   tags for all spectra, with a confidence per residue. It is the quickest run, and the other tasks
+   build on its tags. The other six tasks characterize a run (protease, labels, alkylation,
    glycopeptides, species), rank its species, survey its mass shifts, reduce a search database,
    report the run's quality or rank spectra by how identifiable they are. Click
    **Continue with Generate tags ›**.
@@ -85,12 +86,12 @@ reports. The screenshots use PXD000001 (an *Erwinia carotovora* lysate, trypsin,
 
 The **Alkylation report** (step 4, on by default) needs no protein database and no shipped
 proteome: it reads the cysteine forms in the tags. Its votes need a cysteine inside a tag, so a
-larger Extension gives more; with Spectra to read set to 10% at Extension 2 it often says "no call"
+larger Extension gives more; with Spectra to read set to 10 % at Extension 2 it often says "no call"
 with the counts. On all of PXD000001 at Extension 2 it calls Methylthio (MMTS): the Overview tile
 reads "75.36% of 69 tag votes (57 for a form, 1 conflicted, 11 abstained)", that is 52 of the 69
 votes for Methylthio.
 
-![Setup for a survey](images/manual-05-setup-characterize.png)
+![Characterize a run, step Outputs & run: the five reports it writes](images/manual-05-setup-characterize.png)
 
 **Results > Overview** summarises the reports on one page:
 
@@ -129,17 +130,91 @@ Without a database the run still starts, but writes the tags table only: the shi
 "needs a protein database", and the plan line says how many are off. The shipped proteomes place
 tags from 8 residues (human, mouse) or 7 (yeast, E. coli); the workflow's Extension 3 reaches 9.
 
-**Identifiability triage** writes one row per MS/MS spectrum (the census). Besides the best tag it
-gives `max_len`, the longest tag of the spectrum, and `res_cover`, how many residues of the
-peptide the spectrum's tags cover together. A tag read on b ions is placed by its orientation
-when the `-fasta` match tells it; otherwise the tags are folded so that a stretch read on b and
-on y ions counts once, and `res_cover` is a lower bound (`res_cover_exact` 0). The run summary
-gives `max_tags`, the cap on the tags per spectrum.
+**Identifiability triage** writes one row per MS/MS spectrum, tagged or not (the identifiability
+table, which the command line calls the census), and the **Triage** tab ranks it. Besides the best
+tag and its E-value, the table gives:
 
-## 4. Getting help
+| Column in the app | In the file | What it is |
+|---|---|---|
+| **Longest tag** | `max_len` | The longest tag of the spectrum. |
+| **Residues covered** | `res_cover` | How many residues of the peptide the spectrum's tags cover together. A tag read on b ions is placed by its orientation when a Filter database match tells it; otherwise the tags are folded so that a stretch read on b and on y ions counts once, and the cover is a lower bound (`res_cover_exact` 0, marked approximate). |
+| **Total ion current** | `tic` | The summed intensity of the spectrum's peaks, as read, before any peak is removed. |
+| **Xrea** | `xrea` | How unevenly that intensity is spread over the peaks (Na and Paek, J Proteome Res 2006): 0 when all peaks are equally intense, higher when a few strong peaks stand out over many weak ones, always below 1. |
+
+Total ion current and Xrea are candidate features for predicting identification; FASTag makes no
+call from them. A table written before FASTag 1.16.5 (census format 3 or older) has neither. The
+run summary gives the cap on the tags per spectrum (Tags per spectrum, `max_tags`). Give the
+identifications of the same run (idXML or mzIdentML) under **Add optional input** to mark which
+spectra your search identified: an unidentified spectrum with a strong tag (E-value 0.01 or below)
+is a triage candidate. The score is experimental and not an error rate.
+
+## 4. Database reduction
+
+**Database reduction** places the tags on a protein FASTA (**Protein database**, required in
+Inputs) and writes a ranked protein shortlist, a reduced FASTA (the shortlisted proteins plus your
+**Background proteins**, such as the host proteome and contaminants) and a configuration for Sage,
+Comet or MSFragger. Choose the engine and the protease under **About these spectra** in Inputs;
+Settings holds the variable modifications written into the configuration. Results open on the
+**Shortlist** tab, which ranks the proteins and shows where the reduced FASTA and the configuration
+were written.
+
+The shortlist narrows the search space; it is not an identification and not FDR-controlled. Search
+the reduced FASTA with your engine. Sage and Comet make their own decoys; for MSFragger, FASTag adds
+reversed `rev_` decoys to the reduced FASTA. The workflow sets the shortlist recipe of
+[SHORTLIST.md](SHORTLIST.md) (tag length 4, extension 6, at least 1 spectrum per protein, gapped
+placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages). With E-value 100 it
+passed its held-out test on large metaproteome databases; FASTag's own recipe default, E-value 10,
+is not validated. When no protein reaches the minimum and no background proteins are given, the
+reduced FASTA would be empty: neither it nor the configuration is written, and the run counts as
+failed.
+
+## 5. Batch runs
+
+Every task runs on several files. In **Inputs**, switch **One file | Batch** to **Batch**, then
+**Add files…** or **Add folder…** (the spectra files directly inside the folder). Each file runs in
+turn with the same settings, and writes its tags and reports beside its input, named after it
+(`sample1.tags.tsv`, `sample1.digest.tsv`); **Change…** beside Output folder sends them elsewhere,
+for example when the inputs are read-only. **Run N files** starts the queue; the **Batch** view
+lists the files with their state and log, and **Retry failed** runs the failed ones again. Cancel,
+in the run status at the top right, stops the active file and the queue; completed files keep their
+results. Identifications cannot be given in Batch mode, since one file of identifications cannot
+belong to every input.
+
+The **Summary** in the Batch view compares the files: one row per file, with the task's key
+columns (for Run QC, for example, MS/MS count, tag yield, charges, analyser, instrument and
+isobaric kit). A ≠ marks a call that differs from its column's majority, which needs at least three
+files with calls. **Export summary TSV…** saves the table. **Load SDRF…** (or dropping an
+`.sdrf.tsv` on the window) compares the results with the sample annotations of an SDRF file:
+organism, cleavage agent, label, modifications, instrument and fragment tolerance.
+**Export SDRF corrections TSV…** writes the proposed differences with their evidence for a curator;
+the SDRF itself is never changed. After a batch of mass-shift surveys, **Pool the batch** in
+Results › Mass shifts › By residue pools the mass-shift tables of the finished files into one
+matrix.
+
+## 6. Presets and remembered settings
+
+A task sets the values it needs; every other value starts at FASTag's default. **Presets**, at the
+top right of every Setup step, loads FASTag's own defaults (**Load FASTag defaults**) or a preset of
+yours; on Settings it also offers **Save as preset…**, which stores what differs from the task or
+the defaults under a name. A preset stores no file paths: input files such as a FASTA are left
+out, and a report is stored by its name and written next to the tags file of the run that uses it.
+Presets are kept on this computer.
+
+The app also remembers the settings of the last run, but never uses them on its own:
+**Continue last run (n)** at the top right of step 1 offers its n settings. Choosing another task
+replaces the settings but keeps the input files it uses and the instrument; a line in Inputs says
+what it kept and dropped, and **Undo** brings back what it replaced. **Reset** on Settings takes
+the form back to the task's values. **History** keeps every run with its settings: its row menu
+loads them into Setup again or re-runs them. **Export INI…** writes the parameters of a run as an
+INI file for the command line (`FASTag -ini file.ini`); the app cannot read INI files.
+
+## 7. Getting help
 
 **Help** (F1) opens a searchable guide beside the results: a getting-started page, every tab,
-every setting and every error message, and a glossary.
+every setting and every error message, and a glossary of the terms the app uses (E-value, tagged
+and strong tags, identifiability table, Total ion current, Xrea and others). The (?) beside a
+setting gives a short description, its default and its command-line name; **More in Help** opens
+the full entry.
 
 ![Help panel](images/manual-09-help.png)
 

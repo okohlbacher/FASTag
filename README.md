@@ -102,7 +102,7 @@ is systematically over-ranked relative to its real correctness, which
 
 **Modifications.** `-fixed_modifications` (default `Carbamidomethyl (C)`) shifts
 a residue's mass; `-variable_modifications` adds a modified alternative, written
-inline in the tag as `X[Name]`. Both take any OpenMS/UniMod name. Residue-specific
+inline in the tag as `X[Name]`. Both take any OpenMS (Unimod) name. Residue-specific
 modifications only — a terminal modification shifts the whole precursor and is
 already carried in the reported flanking masses.
 
@@ -786,7 +786,7 @@ vendored.
 | `-isobaric_tolerance <value>` | 0.04 | Isobaric residue-pair substitution tolerance when matching `-fasta` and when reconciling against `-recon_fasta`; 0 requires exact strings |
 | `-min_filter_length <n>` | 0 | Ignore tags shorter than this when matching `-fasta`; 0 derives a floor from database size |
 | `-orientation <both\|forward>` | both | Also match a tag reversed (b-ion reading), or only as written; applies to `-fasta` matching and `-recon_fasta` reconciliation |
-| `-fixed_modifications <mods>` | `Carbamidomethyl (C)` | Shift residue masses; not annotated in the tag. OpenMS/UniMod names, e.g. `'TMT6plex (K)'` |
+| `-fixed_modifications <mods>` | `Carbamidomethyl (C)` | Shift residue masses; not annotated in the tag. OpenMS (Unimod) names, e.g. `'TMT6plex (K)'` |
 | `-variable_modifications <mods>` | none | Add a modified alternative, written inline as `X[Name]`, e.g. `'Phospho (S)'` |
 | `-proforma` | off | Append a ProForma 2.0 column for each tag (see Output) |
 | `-res_conf` | off | Append per-residue confidences 0..100, N→C, space-separated (see Assembly export) |

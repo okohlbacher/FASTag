@@ -265,8 +265,9 @@ manifest: the shell empties the file before the script runs.
 Four views, switched from the top bar: **Setup** (the input, the parameters
 and Run), **Results** (Overview, Tags, Spectrum when supported, QC, Mass shifts, Species, Shortlist, Triage, Digest and Glyco, each shown when its report exists, full width), **Batch** (the
 queue, its run bar, the failure banner, the summary table and each job's log) and **History**
-(every recorded run: input, status, duration, tags, outputs; Open, Reveal,
-Copy command, Settings into form with Undo, Re-run, Delete record). Copy command
+(every recorded run: input, status, duration, tags, outputs; Open, show the file in
+the file manager, Copy command, load the settings into Setup with Undo, Re-run, Delete
+record). Copy command
 copies the command line exactly as the run was started, with the outputs at
 their final paths; a cancelled or failed run is marked incomplete and does
 not open. Re-run starts the recorded run again with the parameters it was
@@ -353,10 +354,9 @@ summary) refuse the SDRF's own path, in the panel and in the backend (`summary_w
 or a link to the same file).
 
 Setup has four steps: **Task**, **Inputs**, **Settings** and **Outputs & run**. Step
-**Task** offers seven tasks in three groups: **Generate tags** (the default: all spectra,
-with the per-residue confidence column, extension 3), **Characterize a run** (marked
-"Start here": species with extension 2, digest, label, alkylation and glyco reports, all
-spectra), **Species**, **Mass-shift survey** and **Database reduction**, then **Run QC**
+**Task** offers seven tasks in three groups: **Generate tags** (selected at start: all
+spectra, with the per-residue confidence column, extension 3), **Characterize a run**
+(species with extension 2, digest, label, alkylation and glyco reports, all spectra), **Species**, **Mass-shift survey** and **Database reduction**, then **Run QC**
 and **Identifiability triage**. Each tile states its question, what it gives, when to use
 it and when not; **Continue with … ›** confirms it. **Inputs** takes one file or a
 **Batch**, the task's required and optional input files, and **About these spectra**
