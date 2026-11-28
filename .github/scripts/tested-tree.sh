@@ -8,6 +8,10 @@
 # a pull_request run tests the merge commit refs/pull/N/merge, while the API
 # reports the PR head as its head_sha, so its head tree is not what it tested.
 #
+# The earlier run must also have tested against the same OpenMS and compiler:
+# its artifact openms-identity-<job name>-test (openms-identity.sh record) must
+# carry OPENMS_IDENTITY, this job's. Without OPENMS_IDENTITY nothing is reused.
+#
 # Writes reuse=true|false (and run_url, run_id) to $GITHUB_OUTPUT and a line
 # to $GITHUB_STEP_SUMMARY. Never fails the job: any error, or anything but a
 # v* tag push, gives reuse=false and the tests run as before.
@@ -30,7 +34,7 @@ run_tests() {
 [[ "$JOB" =~ ^[A-Za-z0-9._-]+$ ]] || run_tests "no usable job name given"
 [ "${GITHUB_EVENT_NAME:-}" = push ] || run_tests "not a push (${GITHUB_EVENT_NAME:-unknown event})"
 case "${GITHUB_REF:-}" in refs/tags/v*) ;; *) run_tests "not a v* tag (${GITHUB_REF:-no ref})" ;; esac
-for v in GITHUB_REPOSITORY GITHUB_RUN_ID GITHUB_SHA GH_TOKEN; do
+for v in GITHUB_REPOSITORY GITHUB_RUN_ID GITHUB_SHA GH_TOKEN OPENMS_IDENTITY; do
   [ -n "${!v:-}" ] || run_tests "$v is not set"
 done
 command -v gh >/dev/null 2>&1 || run_tests "gh is not installed"
@@ -62,6 +66,14 @@ while read -r id event branch sha; do
     [.jobs[] | select(.name == \"$JOB\") | .steps[]? | select(.name == \"Test\" and .conclusion == \"success\")] | length") \
     || { echo "Test reuse: could not read the jobs of run $id; skipping it"; continue; }
   if [ "${ok:-0}" -ge 1 ]; then
+    idd=$(mktemp -d)
+    GH_REPO=$REPO FETCH_BUDGET=150 bash "$(dirname "$0")/fetch-artifact.sh" "$id" "openms-identity-$JOB-test" "$idd" 2 60 >/dev/null 2>&1 || true
+    theirs=$(sed -n 's/^identity=//p' "$idd/$JOB-test.txt" 2>/dev/null | head -1)
+    rm -rf "$idd"
+    if [ "$theirs" != "$OPENMS_IDENTITY" ]; then
+      echo "Test reuse: run $id passed the Test step with OpenMS identity '${theirs:-none recorded}', not this job's $OPENMS_IDENTITY; skipping it"
+      continue
+    fi
     url="https://github.com/$REPO/actions/runs/$id"
     echo "::notice title=Tests not re-run::$JOB: tree $TREE already passed the Test step in run $id ($event on $branch, $sha): $url"
     { echo "reuse=true"; echo "run_url=$url"; echo "run_id=$id"; } >> "$OUT"

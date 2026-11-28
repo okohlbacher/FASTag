@@ -1,0 +1,372 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015  # ok/bad never fail: A && ok || bad is the intent
+# The release scripts against written API responses (stub-gh): tested-tree.sh
+# (test reuse on a tag), release-candidate.sh and rc-manifest.py (promotion),
+# release-draft.sh (one draft per tag, also when jobs race). Each case states
+# what the script must decide.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+S="$HERE/.."
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+mkdir -p "$W/bin"; cp "$HERE/stub-gh" "$W/bin/gh"; chmod +x "$W/bin/gh"
+export PATH="$W/bin:$PATH"
+pass=0; fail=0
+ok() { pass=$((pass + 1)); echo "ok   $1"; }
+bad() { fail=$((fail + 1)); echo "FAIL $1"; [ -n "${2:-}" ] && cat "$2"; }
+R=o/r; TREE=t1; SHA=c1; RUN=900; WID=7
+fixtures() {  # fresh fixture dir in $F
+  F="$W/f$((++n))"; mkdir -p "$F"; export GH_FIXTURES="$F"
+  echo "{\"tree\": {\"sha\": \"$TREE\"}}" > "$F/repos_o_r_git_commits_$SHA.json"
+  echo "{\"workflow_id\": $WID}" > "$F/repos_o_r_actions_runs_$RUN.json"
+}
+n=0
+arts() {  # run-id live artifact names... (any name prefixed with "-" is expired)
+  local id=$1; shift; local j='{"artifacts": [' sep="" k=0
+  mkdir -p "$F/artids"
+  for a in "$@"; do e=false; case $a in -*) e=true; a=${a#-};; esac
+    k=$((k + 1)); echo "$id/$a" > "$F/artids/$id$k"
+    j="$j$sep{\"id\": $id$k, \"name\": \"$a\", \"expired\": $e}"; sep=,; done
+  echo "$j]}" > "$F/repos_o_r_actions_runs_${id}_artifacts_per_page_100.json"
+}
+run_env() { env GITHUB_REPOSITORY=$R GITHUB_RUN_ID=$RUN GITHUB_SHA=$SHA GH_TOKEN=x "$@"; }
+
+# ------------------------------------------------------------------ tested-tree.sh
+tt() {  # expect-reuse case-name; the runs list and jobs are in $F
+  local out="$F/out"; : > "$out"
+  run_env GITHUB_EVENT_NAME=push GITHUB_REF=refs/tags/v1.2.3 GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY=/dev/null OPENMS_IDENTITY="${IDENT-idA}" \
+    bash "$S/tested-tree.sh" linux-x64 > "$F/log" 2>&1
+  if grep -qx "reuse=$1" "$out"; then ok "tested-tree: $2"; else bad "tested-tree: $2" "$F/log"; fi
+}
+runs() {  # id:event:tree ...
+  local j='{"workflow_runs": ['; local sep=""
+  for r in "$@"; do IFS=: read -r id ev tr <<< "$r"
+    j="$j$sep{\"id\": $id, \"event\": \"$ev\", \"head_branch\": \"b\", \"head_sha\": \"s$id\", \"run_attempt\": 1, \"head_commit\": {\"tree_id\": \"$tr\"}}"; sep=,; done
+  echo "$j]}"
+}
+ident() {  # run-id identity: the run's openms-identity-linux-x64-test artifact
+  mkdir -p "$F/artifacts/$1/openms-identity-linux-x64-test"; printf 'leg=linux-x64\nidentity=%s\n' "$2" > "$F/artifacts/$1/openms-identity-linux-x64-test/linux-x64-test.txt"
+  arts "$1" openms-identity-linux-x64-test
+}
+jobs() {  # job-name step-name conclusion
+  echo "{\"jobs\": [{\"name\": \"$1\", \"conclusion\": \"$3\", \"steps\": [{\"name\": \"$2\", \"conclusion\": \"$3\"}]}]}"
+}
+fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+jobs linux-x64 Test success > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
+tt true "a dispatch run of the tree passed Test"
+IDENT=idB tt false "R6: a run tested against another OpenMS/compiler does not count"
+IDENT="" tt false "R6: without this job's identity nothing is reused"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+jobs linux-x64 Test success > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"
+tt false "R6: a run that recorded no identity does not count"
+fixtures; runs 801:pull_request:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+jobs linux-x64 Test success > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"
+tt false "a pull_request run does not count"
+fixtures; runs 801:workflow_dispatch:t2 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+jobs linux-x64 Test success > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"
+tt false "another tree does not count"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+jobs linux-x64 Test failure > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"
+tt false "a failed Test step does not count"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+jobs "linux-x64 build" Test success > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"
+tt false "the build job (another name) does not count"
+fixtures; runs 801:workflow_dispatch:t1 802:push:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+touch "$F/repos_o_r_actions_runs_801_jobs_per_page_100.fail"
+jobs linux-x64 Test success > "$F/repos_o_r_actions_runs_802_jobs_per_page_100.json"; ident 802 idA
+tt true "an unreadable run is skipped, the next one counts"
+fixtures; touch "$F/repos_o_r_actions_workflows_7_runs_per_page_100.fail"
+tt false "an API error runs the tests"
+
+# ------------------------------------------------------------------ rc-manifest.py
+PY=$(command -v python3)
+M="$W/m"; mkdir -p "$M/a/A1" "$M/a/A2"
+echo deb > "$M/a/A1/x.deb"; echo tgz > "$M/a/A1/x.tar.gz"; echo img > "$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg"
+"$PY" "$S/rc-manifest.py" part --job gui-linux --artifact A1 --group linux-x64 --out "$M/p1.json" \
+  fastag-gui_1.2.3_amd64.deb="$M/a/A1/x.deb" FASTag-1.2.3-gui-linux-x64.tar.gz="$M/a/A1/x.tar.gz" > /dev/null \
+  && "$PY" "$S/rc-manifest.py" part --job macos-app --artifact A2 --group macos --out "$M/p2.json" \
+     FASTag-1.2.3-gui-macos-arm64.dmg="$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg" > /dev/null \
+  && ok "rc-manifest: parts" || bad "rc-manifest: parts"
+"$PY" "$S/rc-manifest.py" merge --out "$M/m.json" --meta tree=t1 --meta version=1.2.3 --meta run_id=801 --meta workflow_id=7 --meta run_attempt=1 \
+  --meta macos_signed=true --require fastag-gui_1.2.3_amd64.deb "$M/p1.json" "$M/p2.json" > /dev/null \
+  && ok "rc-manifest: merge" || bad "rc-manifest: merge"
+"$PY" "$S/rc-manifest.py" merge --out "$M/m2.json" --meta tree=t1 --meta version=1.2.3 --meta run_id=801 --meta workflow_id=7 \
+  --require FASTag-1.2.3-linux-x64.tar.gz "$M/p1.json" 2> /dev/null && bad "rc-manifest: a missing required file fails the merge" \
+  || ok "rc-manifest: a missing required file fails the merge"
+"$PY" "$S/rc-manifest.py" merge --out "$M/m3.json" --meta tree=t1 --meta version=1.2.3 --meta run_id=801 --meta workflow_id=7 \
+  --require fastag-gui_1.2.3_amd64.deb --require FASTag-1.2.3-gui-linux-x64.tar.gz --exact "$M/p1.json" "$M/p2.json" 2> /dev/null \
+  && bad "R1: rc-manifest: --exact refuses a file outside the set" || ok "R1: rc-manifest: --exact refuses a file outside the release set"
+"$PY" "$S/rc-manifest.py" merge --out "$M/m3.json" --meta tree=t1 --meta version=1.2.3 --meta run_id=801 --meta workflow_id=7 \
+  --require fastag-gui_1.2.3_amd64.deb --require FASTag-1.2.3-gui-linux-x64.tar.gz --exact "$M/p1.json" > /dev/null \
+  && ok "R1: rc-manifest: --exact takes exactly the set" || bad "R1: rc-manifest: --exact takes exactly the set"
+X=$("$S/../../tools/release_assets.sh" expected 1.2.3 all)
+[ "$(wc -l <<< "$X" | tr -d ' ')" = 16 ] && grep -qx FASTag-1.2.3-gui-linux-x64.AppImage <<< "$X" && grep -qx FASTag-1.2.3-gui-linux-arm64.AppImage <<< "$X" \
+  && [ "$("$S/../../tools/release_assets.sh" expected 1.2.3 unix | wc -l | tr -d ' ')" = 14 ] \
+  && ok "R1: release_assets.sh expected: 16 files (14 Unix, both AppImages; 2 Windows)" || bad "R1: release_assets.sh expected"
+"$S/../../tools/release_assets.sh" expected 1.2.3 all | "$S/../../tools/release_assets.sh" check 1.2.3 > /dev/null \
+  && ok "R1: every expected name passes the name check" || bad "R1: expected names fail the name check"
+vf() { "$PY" "$S/rc-manifest.py" verify "$M/m.json" --tree "$1" --version "$2" --run-id "$3" --workflow-id 7 ${4:+--meta "$4"} > /dev/null 2>&1; }
+vf t1 1.2.3 801 && ok "rc-manifest: verify" || bad "rc-manifest: verify"
+vf t2 1.2.3 801 && bad "rc-manifest: another tree is refused" || ok "rc-manifest: another tree is refused"
+vf t1 1.2.4 801 && bad "rc-manifest: another version is refused" || ok "rc-manifest: another version is refused"
+vf t1 1.2.3 802 && bad "rc-manifest: another run is refused" || ok "rc-manifest: another run is refused"
+vf t1 1.2.3 801 macos_signed=false && bad "rc-manifest: another signing is refused" || ok "rc-manifest: another signing is refused"
+"$PY" "$S/rc-manifest.py" check "$M/m.json" --dir "$M/a" --out "$M/out" --group linux-x64 > /dev/null \
+  && [ -f "$M/out/fastag-gui_1.2.3_amd64.deb" ] && ok "rc-manifest: check copies the verified files under their names" \
+  || bad "rc-manifest: check copies the verified files under their names"
+echo tampered > "$M/a/A1/x.deb"
+"$PY" "$S/rc-manifest.py" check "$M/m.json" --dir "$M/a" --out "$M/out2" --group linux-x64 > /dev/null 2>&1 \
+  && bad "rc-manifest: a changed byte is refused" || ok "rc-manifest: a changed byte is refused"
+d=$("$PY" -c 'import hashlib,sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg")
+echo "{\"assets\": [{\"name\": \"FASTag-1.2.3-gui-macos-arm64.dmg\", \"size\": 4, \"digest\": \"sha256:$d\"}]}" > "$M/assets.json"
+"$PY" "$S/rc-manifest.py" release "$M/m.json" "$M/assets.json" --group macos > /dev/null \
+  && ok "rc-manifest: release digests match" || bad "rc-manifest: release digests match"
+echo "{\"assets\": [{\"name\": \"FASTag-1.2.3-gui-macos-arm64.dmg\", \"size\": 4, \"digest\": \"sha256:$d\"}]}" > "$M/assets.json"
+"$PY" "$S/rc-manifest.py" release "$M/p2.json" "$M/assets.json" > /dev/null \
+  && ok "rc-manifest: release digests against a part (not a manifest)" || bad "rc-manifest: release digests against a part"
+echo '{"assets": [{"name": "FASTag-1.2.3-gui-macos-arm64.dmg", "size": 4, "digest": "sha256:00"}]}' > "$M/assets.json"
+"$PY" "$S/rc-manifest.py" release "$M/m.json" "$M/assets.json" --group macos > /dev/null \
+  && bad "rc-manifest: another release digest is refused" || ok "rc-manifest: another release digest is refused"
+
+# ------------------------------------------------------------------ release-candidate.sh
+rc() {  # expect case-name [RC_META]
+  local out="$F/out"; : > "$out"
+  run_env VERSION=1.2.3 GITHUB_OUTPUT="$out" GITHUB_STEP_SUMMARY=/dev/null RC_META="${3:-}" \
+    bash "$S/release-candidate.sh" "$F/rc" > "$F/log" 2>&1
+  if grep -qx "promote=$1" "$out"; then ok "release-candidate: $2"; else bad "release-candidate: $2" "$F/log"; fi
+}
+cand() {  # run-id manifest-run-id
+  mkdir -p "$F/artifacts/$1/release-candidate-manifest"
+  sed "s/\"run_id\": \"801\"/\"run_id\": \"$2\"/" "$M/m.json" > "$F/artifacts/$1/release-candidate-manifest/manifest.json"
+  jobs "release candidate" "Merge" success > "$F/repos_o_r_actions_runs_$1_attempts_1_jobs_per_page_100.json"
+  arts "$1" release-candidate-manifest A1 A2
+}
+LIST=repos_o_r_actions_workflows_7_runs_event_workflow_dispatch_status_completed_per_page_50.json
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+rc true "a candidate of the tree with a matching manifest"
+grep -q '"version": "1.2.3"' "$F/rc/manifest.json" && ok "release-candidate: the manifest is kept" || bad "release-candidate: the manifest is kept"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+rc false "a manifest without the required signing" "macos_signed=false"
+fixtures; runs 801:workflow_dispatch:t2 > "$F/$LIST"; cand 801 801
+rc false "another tree is no candidate"
+fixtures; runs 802:workflow_dispatch:t1 > "$F/$LIST"; cand 802 801
+rc false "a manifest naming another run is refused"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+jobs "release candidate" "Merge" failure > "$F/repos_o_r_actions_runs_801_attempts_1_jobs_per_page_100.json"
+rc false "a failed release candidate job is no candidate"
+fixtures; runs 803:workflow_dispatch:t1 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+jobs "release candidate" "Merge" success > "$F/repos_o_r_actions_runs_803_attempts_1_jobs_per_page_100.json"
+rc true "a newer run without its manifest is skipped, the older candidate counts"
+fixtures; touch "$F/${LIST%.json}.fail"
+rc false "an API error builds everything"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+rm -f "$F/repos_o_r_git_commits_$SHA.json"
+rc false "an unreadable tag commit builds everything"
+
+fixtures; runs 803:workflow_dispatch:t1 801:workflow_dispatch:t1 > "$F/$LIST"; cand 803 803; cand 801 801
+arts 803 release-candidate-manifest A1 -A2
+rc true "a newer candidate with an expired artifact is skipped, the complete older one counts"
+grep -qx 'run_id=801' "$F/out" && ok "release-candidate: ... and it is the older run" || bad "release-candidate: ... and it is the older run" "$F/log"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801; arts 801 release-candidate-manifest A1
+rc false "a candidate whose payload artifact is gone builds everything"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+sed -i.bak 's/"run_attempt": "1"/"run_attempt": "2"/' "$F/artifacts/801/release-candidate-manifest/manifest.json"
+rc false "a manifest of another attempt is refused"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+rc true "the manifest's sha256 is an output" && grep -q '^manifest_sha256=[0-9a-f]\{64\}$' "$F/out" \
+  && ok "release-candidate: manifest_sha256 written" || bad "release-candidate: manifest_sha256 written" "$F/out"
+
+# ------------------------------------------------------------------ rc-manifest.py inventory
+INV="$W/inv"; mkdir -p "$INV"
+printf '{"files": [{"name": "a.deb", "size": 3, "sha256": "aa"}, {"name": "b.dmg", "size": 4, "sha256": "bb"}]}' > "$INV/unix.json"
+printf '{"files": [{"name": "c.exe", "size": 5, "sha256": "cc"}]}' > "$INV/win.json"
+asset() { printf '{"id": %s, "name": "%s", "size": %s, "digest": "sha256:%s"}' "$1" "$2" "$3" "$4"; }
+inv() { "$PY" "$S/rc-manifest.py" inventory "$INV/rel.json" "$INV/unix.json" "$INV/win.json" --unexpected-out "$INV/extra" > "$INV/log" 2>&1; }
+echo "[$(asset 1 a.deb 3 aa), $(asset 2 b.dmg 4 bb), $(asset 3 c.exe 5 cc)]" > "$INV/rel.json"
+inv && ok "inventory: exactly the expected files" || bad "inventory: exactly the expected files" "$INV/log"
+echo "[$(asset 1 a.deb 3 aa), $(asset 2 b.dmg 4 bb), $(asset 3 c.exe 5 cc), $(asset 9 old.AppImage 7 ff)]" > "$INV/rel.json"
+inv && bad "inventory: a stale asset fails" "$INV/log" || { [ "$(cat "$INV/extra")" = 9 ] && ok "inventory: a stale asset fails and is named for removal" || bad "inventory: a stale asset fails and is named for removal" "$INV/log"; }
+echo "[$(asset 1 a.deb 3 aa), $(asset 2 b.dmg 4 bb)]" > "$INV/rel.json"
+inv && bad "inventory: a missing Windows file fails" || ok "inventory: a missing Windows file fails"
+echo "[$(asset 1 a.deb 3 aa), $(asset 2 b.dmg 4 xx), $(asset 3 c.exe 5 cc)]" > "$INV/rel.json"
+inv && bad "inventory: an old file of the same name (other digest) fails" || ok "inventory: an old file of the same name (other digest) fails"
+
+# ------------------------------------------------------------------ release-draft.sh
+rd() { env GH_REPO=$R GH_TOKEN=x RELEASE_POLL=0 bash "$S/release-draft.sh" "$@" 2> "$F/log"; }
+st() { echo "$1" > "$F/releases.state.json"; }
+mut() { grep -cE '^api (-X|--method) (POST|DELETE|PATCH)|uploads' "$F/calls" || true; }
+fixtures; id=$(rd create v1.2.3) && [ "$(jq 'length' "$F/releases.state.json")" = 1 ] && [ "$(jq '.[0].draft' "$F/releases.state.json")" = true ] \
+  && [ "$id" = "$(jq '.[0].id' "$F/releases.state.json")" ] && ok "release-draft: create makes one draft, prints its id" || bad "release-draft: create makes one draft, prints its id" "$F/log"
+id2=$(rd create v1.2.3) && [ "$id2" = "$id" ] && [ "$(jq 'length' "$F/releases.state.json")" = 1 ] \
+  && ok "release-draft: a second create finds it" || bad "release-draft: a second create finds it" "$F/log"
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "x", "assets": []}, {"id": 60, "tag_name": "v1.2.3", "draft": true, "body": "y", "assets": []}]'
+rd create v1.2.3 > /dev/null && bad "release-draft: two drafts of one tag fail" || { [ "$(mut)" = 0 ] && [ "$(jq length "$F/releases.state.json")" = 2 ] \
+  && ok "release-draft: two drafts of one tag fail, and nothing is deleted or created" || bad "release-draft: two drafts fail without mutation" "$F/calls"; }
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": false, "body": "", "assets": [{"id": 1}]}]'
+rd create v1.2.3 > /dev/null && bad "release-draft: a published release is refused" || ok "release-draft: a published release is refused (a tag run never writes to it)"
+RELEASE_ALLOW_PUBLISHED=1 rd find v1.2.3 > /dev/null && bad "R3: release-draft: no switch reopens a published release" \
+  || { [ "$(mut)" = 0 ] && ok "R3: release-draft: no switch reopens a published release (the repair is gone)" || bad "R3: release-draft: mutated" "$F/calls"; }
+fixtures; st '[{"id": 50, "tag_name": "ci-promotion-test-x", "draft": false, "body": "", "assets": []}]'
+RELEASE_DRAFT_ONLY=1 RELEASE_ALLOW_PUBLISHED=1 rd create ci-promotion-test-x > /dev/null && bad "release-draft: draft-only refuses a published target" \
+  || { [ "$(mut)" = 0 ] && ok "release-draft: draft-only refuses a published target before any mutation" || bad "release-draft: draft-only mutated" "$F/calls"; }
+fixtures; RELEASE_DRAFT_ONLY=1 rd create ci-promotion-test-x > /dev/null && bad "release-draft: draft-only does not create" \
+  || { [ "$(mut)" = 0 ] && ok "release-draft: draft-only with no draft fails without creating one" || bad "release-draft: draft-only created" "$F/calls"; }
+fixtures; echo '{"id": 70, "tag_name": "v1.2.3", "draft": true, "body": "", "assets": []}' > "$F/appear"; echo 3 > "$F/appear.after"
+id=$(RELEASE_WAIT=30 rd find v1.2.3) && [ "$id" = 70 ] && [ "$(mut)" = 0 ] \
+  && ok "release-draft: find waits for the creator's draft and never creates one" || bad "release-draft: find waits" "$F/log"
+fixtures; RELEASE_WAIT=0 rd find v1.2.3 > /dev/null && bad "release-draft: find without a draft fails" || { [ "$(mut)" = 0 ] && ok "release-draft: find without a draft fails, creating nothing" || bad "release-draft: find created" "$F/calls"; }
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3\" or true", "draft": true, "body": "", "assets": []}, {"id": 51, "tag_name": "v9", "draft": false, "body": "", "assets": []}]'
+id=$(rd find 'v1.2.3" or true') && [ "$id" = 50 ] && ok "release-draft: a tag with a quote is compared as data, not jq code" || bad "release-draft: tag quoting" "$F/log"
+
+# ------------------------------------------------------------------ release-upload.sh
+ru() { env GH_REPO=$R GH_TOKEN=x RELEASE_UPLOAD_SLEEP=0 bash "$S/release-upload.sh" "$@" 2> "$F/log"; }
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "", "assets": [{"id": 7, "name": "f.deb", "size": 3, "digest": "sha256:old"}]}]'
+echo new-bytes > "$F/f.deb"
+ru 50 "$F/f.deb" > "$F/up" && [ "$(jq '.[0].assets | length' "$F/releases.state.json")" = 1 ] \
+  && [ "$(jq -r '.[0].assets[0].digest' "$F/releases.state.json")" = "sha256:$(cut -d' ' -f1 "$F/up")" ] \
+  && ok "release-upload: replaces the old asset of the same name, by release id" || bad "release-upload: replace" "$F/log"
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "", "assets": [{"id": 3, "name": "stale.AppImage", "size": 1, "digest": "sha256:00"}]}]'
+touch "$F/split"; echo page-two > "$F/h.deb"
+ru 50 "$F/h.deb" > /dev/null && [ "$(grep -c uploads "$F/calls")" = 1 ] \
+  && ok "R4-5: release-upload: an asset listed on page two verifies at the first attempt" || bad "R4-5: release-upload across pages" "$F/log"
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "", "assets": []}]'; touch "$F/corrupt"; echo x > "$F/g.deb"
+ru 50 "$F/g.deb" > /dev/null && bad "release-upload: a wrong digest after upload fails" \
+  || { [ "$(grep -c uploads "$F/calls")" = 3 ] && ok "release-upload: a wrong digest is retried 3 times, then fails" || bad "release-upload: retries" "$F/calls"; }
+
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": false, "body": "", "assets": [{"id": 7, "name": "f.deb", "size": 3, "digest": "sha256:old"}]}]'
+echo new-bytes > "$F/f.deb"
+ru 50 "$F/f.deb" > /dev/null && bad "R3: release-upload: a published release is refused" \
+  || { [ "$(mut)" = 0 ] && [ "$(jq -r '.[0].assets[0].digest' "$F/releases.state.json")" = sha256:old ] \
+       && ok "R3: release-upload: a published release is refused before any delete or upload" || bad "R3: release-upload: mutated a published release" "$F/calls"; }
+fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "", "assets": []}]'
+env GH_REPO=$R bash "$S/release-draft.sh" is-draft 50 2> /dev/null && ok "R3: release-draft is-draft: a draft" || bad "R3: is-draft on a draft"
+st '[{"id": 50, "tag_name": "v1.2.3", "draft": false, "body": "", "assets": []}]'
+env GH_REPO=$R bash "$S/release-draft.sh" is-draft 50 2> /dev/null && bad "R3: is-draft on a published release" || ok "R3: release-draft is-draft: a published release is not"
+
+# ------------------------------------------------------------------ fetch-artifact.sh
+fa() { env GH_REPO=$R FETCH_SLEEP=0 bash "$S/fetch-artifact.sh" "$@" > "$F/log" 2>&1; }
+fixtures; mkdir -p "$F/artifacts/801/A1"; echo x > "$F/artifacts/801/A1/x.txt"; arts 801 A1 B
+fa 801 A1 "$F/d" 1 30 && [ "$(cat "$F/d/x.txt")" = x ] && ok "S10: fetch-artifact: by id, unpacked" || bad "S10: fetch-artifact by id" "$F/log"
+arts 801 A1 A1
+fa 801 A1 "$F/d" 1 30 && bad "S10: fetch-artifact: two artifacts of one name fail" || ok "S10: fetch-artifact: two artifacts of one name fail (none is picked)"
+arts 801 -A1
+fa 801 A1 "$F/d" 1 30 && bad "S10: fetch-artifact: an expired artifact is not fetched" || ok "S10: fetch-artifact: an expired artifact is not fetched"
+
+# ------------------------------------------------------------------ wait-release-gates.sh
+wg() { local rel=$1; shift
+  env GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA GH_TOKEN=x GATES_POLL=0 FETCH_SLEEP=0 PAIR="${PAIR-p1}" bash "$S/wait-release-gates.sh" windows.yml "$rel" 42 "$@" > "$F/log" 2>&1; }
+gates() {  # run-id release [attempt-in-receipt] [release-id] [latest attempt] [event] [pair]
+  local ev=${6:-push}; case $2 in ci-*) ev=${6:-workflow_dispatch};; esac
+  mkdir -p "$F/artifacts/$1/release-gates-$2"
+  echo "{\"release\": \"$2\", \"release_id\": ${4:-42}, \"commit\": \"$SHA\", \"run\": $1, \"run_attempt\": ${3:-1}, \"event\": \"$ev\", \"ref\": \"refs/tags/$2\", \"pair\": \"${7:-p1}\", \"files\": [{\"name\": \"c.exe\", \"size\": 5, \"sha256\": \"cc\"}]}" > "$F/artifacts/$1/release-gates-$2/gates.json"
+  arts "$1" "release-gates-$2"
+  jobs release-complete x success > "$F/repos_o_r_actions_runs_$1_attempts_${5:-1}_jobs_per_page_100.json"
+}
+wruns() { echo "{\"workflow_runs\": [$1]}" > "$F/repos_o_r_actions_workflows_windows.yml_runs_head_sha_${SHA}_per_page_100.json"; }
+wrun() {  # id attempt event status conclusion branch
+  printf '{"id": %s, "run_attempt": %s, "event": "%s", "status": "%s", "conclusion": %s, "head_branch": "%s"}' "$@"; }
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3
+wg v1.2.3 "$F/g" 5 && grep -q c.exe "$F/g/gates.json" && ok "wait-release-gates: Windows passed its gates for this release" || bad "wait-release-gates: passed" "$F/log"
+fixtures; wruns "$(wrun 950 1 push completed '"failure"' v1.2.3)"; arts 950 x
+wg v1.2.3 "$F/g" 60 && bad "wait-release-gates: a failed Windows run fails at once" || { grep -q 'without passing' "$F/log" && ok "wait-release-gates: a failed Windows tag run fails at once" || bad "wait-release-gates: fail fast" "$F/log"; }
+fixtures; wruns "$(wrun 950 1 workflow_dispatch in_progress null b)"; arts 950 x
+wg ci-promotion-test-x "$F/g" 2 && bad "wait-release-gates: no gates in time fails" || ok "wait-release-gates: no gates within the wait fails (the release stays a draft)"
+fixtures; wruns "$(wrun 950 1 workflow_dispatch completed '"success"' b)"; gates 950 ci-promotion-test-y
+wg ci-promotion-test-x "$F/g" 2 && bad "wait-release-gates: another release's gates do not count" || ok "wait-release-gates: another release's gates do not count"
+fixtures; wruns "$(wrun 950 1 workflow_dispatch completed '"success"' v1.2.3)"; gates 950 v1.2.3 1 42 1 workflow_dispatch
+wg v1.2.3 "$F/g" 2 && bad "R4: wait-release-gates: a dispatch's receipt does not count for a tag" || ok "R4: wait-release-gates: for a tag only the push run counts (a dispatch's receipt does not)"
+fixtures; wruns "$(wrun 950 2 push in_progress null v1.2.3)"; gates 950 v1.2.3 1 42 2
+wg v1.2.3 "$F/g" 2 && bad "R4: wait-release-gates: an earlier attempt's receipt does not count" || ok "R4: wait-release-gates: a receipt of an earlier attempt does not count for the latest one"
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3 1 41
+wg v1.2.3 "$F/g" 2 && bad "R4: wait-release-gates: another release id is refused" || ok "R4: wait-release-gates: a receipt for another release id (another draft of the tag) is refused"
+fixtures; wruns "$(wrun 951 1 push in_progress null v1.2.3), $(wrun 950 1 push completed '"failure"' v1.2.3)"; gates 951 v1.2.3
+wg v1.2.3 "$F/g" 5 && ok "R4: wait-release-gates: an older failed push run does not stop the newer one's receipt" || bad "R4: older failed run short-circuited" "$F/log"
+fixtures; wruns "$(wrun 951 1 push in_progress null v1.2.3), $(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3; arts 951 x
+wg v1.2.3 "$F/g" 2 && bad "R4: wait-release-gates: an older push run's receipt does not count" || ok "R4: wait-release-gates: only the newest push run of the tag counts (an older one's receipt does not)"
+# Round 4, item 3: dispatch pairs.
+fixtures; wruns "$(wrun 960 1 workflow_dispatch in_progress null b), $(wrun 950 1 workflow_dispatch completed '"success"' b)"; gates 950 ci-promotion-test-x 1 42 1 workflow_dispatch p0
+wg ci-promotion-test-x "$F/g" 2 && bad "R4-3: the receipt of another dispatch pair does not count" \
+  || ok "R4-3: wait-release-gates: the receipt of another dispatch pair (the previous promotion) does not count"
+fixtures; wruns "$(wrun 960 1 workflow_dispatch completed '"success"' b), $(wrun 950 1 workflow_dispatch completed '"success"' b)"
+gates 950 ci-promotion-test-x 1 42 1 workflow_dispatch p0; gates 960 ci-promotion-test-x 1 42 1 workflow_dispatch p1
+wg ci-promotion-test-x "$F/g" 5 && grep -q '"run": 960' "$F/g/gates.json" && ok "R4-3: wait-release-gates: the run of this pair is taken" || bad "R4-3: pair run not taken" "$F/log"
+fixtures; PAIR="" wg ci-promotion-test-x "$F/g" 2; [ $? = 2 ] && ok "R4-3: wait-release-gates: a draft without a pair id is refused" || bad "R4-3: no pair accepted" "$F/log"
+fixtures; wruns "$(wrun 950 1 push completed '"success"' v1.2.3)"; gates 950 v1.2.3
+sed -i.bak 's#refs/tags/v1.2.3#refs/heads/main#' "$F/artifacts/950/release-gates-v1.2.3/gates.json"
+wg v1.2.3 "$F/g" 2 && bad "R4-3: a tag receipt with another ref is refused" || ok "R4-3: wait-release-gates: a tag receipt naming another ref is refused"
+# Round 4, item 4: recheck before the publish.
+rcx() { env GITHUB_REPOSITORY=$R GH_TOKEN=x bash "$S/wait-release-gates.sh" recheck windows.yml 950 1 > "$F/log" 2>&1; }
+rrun() { echo "{\"run_attempt\": $1, \"status\": \"$2\", \"conclusion\": $3}" > "$F/repos_o_r_actions_runs_950.json"; }
+fixtures; rrun 1 completed '"success"'; jobs release-complete x success > "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.json"
+rcx && ok "R4-4: recheck: the gated attempt still stands" || bad "R4-4: recheck stands" "$F/log"
+rrun 2 in_progress null; rcx && bad "R4-4: recheck: a re-run attempt" || ok "R4-4: recheck: a newer attempt (a re-run) stops the publish"
+rrun 1 completed '"failure"'; rcx && bad "R4-4: recheck: failed run" || ok "R4-4: recheck: the gated run failing after its receipt stops the publish"
+
+# ------------------------------------------------------------------ docs-only.sh (R5)
+G="$W/git"; mkdir -p "$G"; (
+  cd "$G" && git init -q && git config user.email t@t && git config user.name t
+  mkdir -p .github doc/images src && printf 'doc/images/*\ndoc/GUI-REVIEW-*.md\n' > .github/docs-only.txt
+  echo a > doc/images/a.png; echo c > src/c.cpp; echo m > doc/MANUAL.md; git add -A; git commit -qm base
+) > /dev/null
+gc() { (cd "$G" && "$@" > /dev/null && git add -A && git commit -qm x && git rev-parse HEAD); }
+dos() {  # expect case-name base head
+  local r; r=$(cd "$G" && bash "$S/docs-only.sh" "$3" "$4" 2> "$W/dlog")
+  [ "$r" = "code=$1" ] && ok "R5: docs-only: $2" || bad "R5: docs-only: $2 (got $r)" "$W/dlog"; }
+B0=$(cd "$G" && git rev-parse HEAD)
+B1=$(gc sh -c 'echo b > doc/images/b.png'); dos false "an image only" "$B0" "$B1"
+B2=$(gc sh -c 'echo x >> doc/MANUAL.md'); dos true "the manual (a test reads it) is code" "$B1" "$B2"
+B3=$(gc git mv src/c.cpp doc/images/c.png); dos true "a rename out of code counts its old side" "$B2" "$B3"
+B4=$(gc sh -c 'echo "doc/*" >> .github/docs-only.txt; echo y >> doc/MANUAL.md'); dos true "a change cannot allow-list itself" "$B3" "$B4"
+B5=$(gc sh -c 'echo z > ".github/x y.yml"'); dos true "anything under .github/ is code" "$B4" "$B5"
+B6=$(gc sh -c 'printf q > "doc/images/new
+line.png"'); dos false "an odd file name (newline) is still one path" "$B5" "$B6"
+dos true "no base revision" "" "$B6"
+dos true "an unknown revision" "0123456789012345678901234567890123456789" "$B6"
+
+# ------------------------------------------------------------------ openms-prebuilt.sh fetch (R2)
+OM="$W/om"; mkdir -p "$OM/src/openms-install/lib"; echo lib > "$OM/src/openms-install/lib/libOpenMS.so"
+"$PY" "$S/det-tar.py" create "$OM/src/openms-install" "$OM/k1.tar.gz" > /dev/null
+DG=$("$PY" "$S/det-tar.py" digest "$OM/src/openms-install")
+REL8=deps-openms-70cebcd1
+SZ=$(wc -c < "$OM/k1.tar.gz" | tr -d ' ')
+pstate() {  # asset-state asset-size [prerelease]
+  st "[{\"id\": 77, \"tag_name\": \"$REL8\", \"draft\": false, \"prerelease\": ${3:-true}, \"assets\": [{\"id\": 9, \"name\": \"k1.tar.gz\", \"size\": $2, \"state\": \"$1\"}]}]"
+  echo "{\"id\": 77, \"prerelease\": ${3:-true}, \"draft\": false, \"tag_name\": \"$REL8\"}" > "$F/repos_o_r_releases_tags_$REL8.json"
+}
+pbx() {  # mode: run openms-prebuilt.sh in $F/ws
+  : > "$F/out"
+  (cd "$F/ws" && env GITHUB_REPOSITORY=$R GH_TOKEN=x OPENMS_REF=70cebcd14442cecd6bcd9794fb6786d3342cacc6 KEY=k1 PIN_FILE="$F/pins" \
+     GITHUB_OUTPUT="$F/out" GITHUB_SHA=c1 RUNNER_TEMP="$F" bash "$S/openms-prebuilt.sh" "$@" > "$F/log" 2>&1)
+}
+pf() {  # expect case-name [pin-digest] [asset-state] [asset-size] [prerelease]
+  fixtures; mkdir -p "$F/release-assets/$REL8" "$F/ws"; cp "$OM/k1.tar.gz" "$F/release-assets/$REL8/k1.tar.gz"
+  pstate "${4:-uploaded}" "${5:-$SZ}" "${6:-true}"
+  [ -n "${3-$DG}" ] && echo "${3-$DG}  k1" > "$F/pins"
+  pbx fetch
+  if grep -qx "got=$1" "$F/out" && if [ "$1" = true ]; then [ -f "$F/ws/openms-install/lib/libOpenMS.so" ]; else [ ! -e "$F/ws/openms-install" ]; fi; then
+    ok "R2: openms-prebuilt: $2"; else bad "R2: openms-prebuilt: $2" "$F/log"; fi
+}
+pf true "the pinned install is unpacked"
+pf false "another digest is refused (and nothing is left behind)" 0000000000000000000000000000000000000000000000000000000000000000
+pf false "an unpinned key builds from source" ""
+pf false "a release that is not a prerelease is refused" "$DG" uploaded "$SZ" false
+pf false "R4-6: a starter (incomplete) asset counts as absent" "$DG" starter 0
+pc() {  # expect case-name pin: a restored install checked against its pin
+  fixtures; mkdir -p "$F/ws"; cp -R "$OM/src/openms-install" "$F/ws/"; [ -n "$3" ] && echo "$3  k1" > "$F/pins"
+  pbx check
+  if grep -qx "ok=$1" "$F/out" && if [ "$1" = true ]; then [ -d "$F/ws/openms-install" ]; else [ ! -e "$F/ws/openms-install" ]; fi; then
+    ok "R4-1: openms-prebuilt check: $2"; else bad "R4-1: openms-prebuilt check: $2" "$F/log"; fi
+}
+pc true "a restored install with the pinned digest is kept" "$DG"
+pc false "a restored install with another digest is discarded" 1111111111111111111111111111111111111111111111111111111111111111
+pc false "a restored install without a pin is discarded" ""
+fixtures; mkdir -p "$F/ws/prebuilt"; cp "$OM/k1.tar.gz" "$F/ws/prebuilt/"; echo "$DG  k1" > "$F/pins"; pstate starter 0
+pbx upload prebuilt
+[ "$(jq -r '.[0].assets | map(select(.name == "k1.tar.gz")) | "\(length) \(.[0].state) \(.[0].size)"' "$F/releases.state.json")" = "1 uploaded $SZ" ] \
+  && ok "R4-6: openms-prebuilt upload: a starter asset is deleted and the file uploaded again" || bad "R4-6: upload self-heal" "$F/log"
+pbx upload prebuilt; [ "$(grep -c '^release upload' "$F/calls")" = 1 ] && ok "R4-6: openms-prebuilt upload: a complete asset is never replaced" || bad "R4-6: upload replaced a complete asset" "$F/calls"
+mkdir -p "$OM/evil/openms-install"; ln -s /etc "$OM/evil/openms-install/etc"; "$PY" "$S/det-tar.py" create "$OM/evil/openms-install" "$OM/evil.tar.gz" > /dev/null
+mkdir -p "$OM/x"; "$PY" "$S/det-tar.py" extract "$OM/evil.tar.gz" "$OM/x" openms-install > /dev/null 2>&1 \
+  && bad "R2: det-tar: a link out of the tree is refused" || { [ ! -e "$OM/x/openms-install" ] && ok "R2: det-tar: a link out of the tree is refused, nothing unpacked" || bad "R2: det-tar left files"; }
+
+echo "release_scripts_test: $pass passed, $fail failed"
+[ "$fail" = 0 ]
