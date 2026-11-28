@@ -417,10 +417,13 @@ namespace FASTag
       const PeakGrid* grid = nullptr;
     };
 
-    Prepared prepare(const MSSpectrum& in, double precursor_mz, int charge, const Param& p,
+    /// Prepare @p in into @p s, whose vectors keep their capacity (the
+    /// tagger reuses one Prepared per thread).
+    void prepareInto(Prepared& s, const MSSpectrum& in, double precursor_mz, int charge, const Param& p,
                      const ComplementSpec& cs)
     {
-      Prepared s;
+      s.spec.clear(true);
+      s.rank.clear();
       s.precursor_mass = precursor_mz * charge - charge * PROTON;
       s.prec_charge = charge;
       // +2 fragments are only sought from precursors of charge >= 3, as DirecTag
@@ -438,7 +441,9 @@ namespace FASTag
       // counts, so ties at the cut are common (23% of timsTOF spectra at 100
       // peaks), and which one survives would depend on the standard library.
       // The total order below (intensity desc, m/z desc) makes it reproducible.
-      MSSpectrum work;
+      // Scratch reused across spectra, as the vectors below.
+      static thread_local MSSpectrum work;
+      work.clear(true);
       work.reserve(in.size());
       const double max_mz = s.precursor_mass + PROTON + PRECURSOR_TOL;
       // c/z (electron activation, #15 phase B): the unreacted precursor and
@@ -681,6 +686,13 @@ namespace FASTag
       for (size_t i = 0; i < n; ++i)
         for (int z = 1; z <= s.n_frag_charges; ++z)
           if (s.has_compl[i] & (1u << (z - 1))) ++s.n_with_compl[static_cast<size_t>(z)];
+    }
+
+    Prepared prepare(const MSSpectrum& in, double precursor_mz, int charge, const Param& p,
+                     const ComplementSpec& cs)
+    {
+      Prepared s;
+      prepareInto(s, in, precursor_mz, charge, p, cs);
       return s;
     }
 
@@ -725,10 +737,13 @@ namespace FASTag
       std::vector<uint8_t>  gspell;     ///< spellings emit() pushes for the gap edge (Reach)
     };
 
-    Graph buildGraph(const Prepared& s, const Param& p, const Alphabet& A, int charge)
+    /// Build the graph of @p s at fragment charge @p charge into @p g, whose
+    /// vectors keep their capacity (one set of graphs per thread).
+    void buildGraph(Graph& g, const Prepared& s, const Param& p, const Alphabet& A, int charge)
     {
       const size_t n = s.spec.size();
-      Graph g;
+      g.dst.clear(); g.res.clear(); g.rsrc.clear(); g.rres.clear();
+      g.goff.clear(); g.gdst.clear(); g.gpair.clear(); g.gspell.clear();
       g.off.assign(n + 1, 0);
       g.roff.assign(n + 1, 0);
       // Scratch reused across calls (one buildGraph per spectrum x charge inside
@@ -860,7 +875,6 @@ namespace FASTag
         for (size_t i = 0; i < n; ++i)
           for (const auto& e : gadj[i]) { g.gdst.push_back(e.to); g.gpair.push_back(e.pair); g.gspell.push_back(e.spell); }
       }
-      return g;
     }
 
     /// The score terms that depend on a path's PEAKS only, not on the masses
@@ -1361,13 +1375,26 @@ namespace FASTag
       return static_cast<size_t>(std::max(2, p.tag_length + 1 - std::max(0, p.max_gaps)));
     }
 
-    /// One graph per fragment charge, graphs[z - 1] for charge z.
-    std::vector<Graph> buildGraphs(const Prepared& s, const Param& p, const Alphabet& A)
+    /// One graph per fragment charge, graphs[z - 1] for charge z, into
+    /// @p graphs; entries past s.n_frag_charges are left as they are (the
+    /// tagger reads graphs[0 .. n_frag_charges - 1] only).
+    void buildGraphs(std::vector<Graph>& graphs, const Prepared& s, const Param& p, const Alphabet& A)
     {
-      std::vector<Graph> graphs;
-      graphs.reserve(static_cast<size_t>(s.n_frag_charges));
-      for (int z = 1; z <= s.n_frag_charges; ++z) graphs.push_back(buildGraph(s, p, A, z));
-      return graphs;
+      if (graphs.size() < static_cast<size_t>(s.n_frag_charges)) graphs.resize(static_cast<size_t>(s.n_frag_charges));
+      for (int z = 1; z <= s.n_frag_charges; ++z) buildGraph(graphs[static_cast<size_t>(z) - 1], s, p, A, z);
+    }
+
+    /// The per-thread spectrum and graphs tagSpectrum works on (valid until
+    /// its next call on the thread, as Prepared::grid).
+    Prepared& threadPrepared()
+    {
+      static thread_local Prepared s;
+      return s;
+    }
+    std::vector<Graph>& threadGraphs()
+    {
+      static thread_local std::vector<Graph> g;
+      return g;
     }
 
     /// What the seed walk of one graph can still reach from each peak, for
@@ -2045,10 +2072,10 @@ namespace FASTag
       diag->n_compl = s.n_with_compl.size() > 1 ? static_cast<std::size_t>(s.n_with_compl[1]) : 0;
       diag->enough_peaks = enough;
     }
-    void countEdges(SpectrumDiag* diag, const std::vector<Graph>& graphs)
+    void countEdges(SpectrumDiag* diag, const std::vector<Graph>& graphs, int n_frag_charges)
     {
       if (!diag) return;
-      for (const Graph& g : graphs) diag->n_edges += g.dst.size();
+      for (int z = 0; z < n_frag_charges; ++z) diag->n_edges += graphs[static_cast<size_t>(z)].dst.size();
     }
   }
 
@@ -2064,12 +2091,14 @@ namespace FASTag
     if (p.tag_length < 1 || in.empty() || !(precursor_mz > 0) || !std::isfinite(precursor_mz)) return {};
     if (charge <= 0) charge = 2;
 
-    const Prepared s = prepare(in, precursor_mz, charge, p, tables.complement());
+    Prepared& s = threadPrepared();
+    prepareInto(s, in, precursor_mz, charge, p, tables.complement());
     const bool enough = s.spec.size() >= minPeaks(p);
     fillDiag(diag, s, enough);
     if (!enough) return {};
-    const std::vector<Graph> graphs = buildGraphs(s, p, tables.alphabet());
-    countEdges(diag, graphs);
+    std::vector<Graph>& graphs = threadGraphs();
+    buildGraphs(graphs, s, p, tables.alphabet());
+    countEdges(diag, graphs, s.n_frag_charges);
     return tagPrepared(s, graphs, p, tables, multiplicity);
   }
 
@@ -2086,18 +2115,19 @@ namespace FASTag
 
     // Neither the preprocessing nor the graphs read tag_length, so one of each
     // serves every length; built only once some length has enough peaks.
-    const Prepared s = prepare(in, precursor_mz, charge, params[0], tables[0].complement());
-    std::vector<Graph> graphs;
+    Prepared& s = threadPrepared();
+    prepareInto(s, in, precursor_mz, charge, params[0], tables[0].complement());
+    std::vector<Graph>& graphs = threadGraphs();
     bool enough = false;
     for (size_t i = 0; i < params.size(); ++i)
     {
       if (params[i].tag_length < 1 || s.spec.size() < minPeaks(params[i])) continue;
-      enough = true;
-      if (graphs.empty())
+      if (!enough)
       {
-        graphs = buildGraphs(s, params[0], tables[0].alphabet());
-        countEdges(diag, graphs);
+        buildGraphs(graphs, s, params[0], tables[0].alphabet());
+        countEdges(diag, graphs, s.n_frag_charges);
       }
+      enough = true;
       out[i] = tagPrepared(s, graphs, params[i], tables[i], multiplicity);
     }
     fillDiag(diag, s, enough);
