@@ -130,23 +130,45 @@ pub fn argv_as_run(bin: &Path, args: &[String], appdir: Option<&Path>) -> Vec<St
     std::iter::once(first).chain(args.iter().cloned()).collect()
 }
 
-/// The tags a run wrote, from the last summary line in @p log:
-/// "139 MS2 spectra, 2028 tags" (2028) or "... 2028 tags -> 5 after
-/// filtering" (5, the rows in -out).
+/// The tags a run wrote (the rows of its -out), from @p log: the
+/// "Tags written: 6175" line after the last summary line (the CLI from the
+/// 1.16.5 UI test fix on), else that summary line: "139 MS2 spectra, 2028
+/// tags" (2028) or "... 2028 tags -> 5 after filtering" (5, the rows in -out),
+/// less the "Subsumed tags dropped: 457" that follows an unfiltered one
+/// (A-1: the summary counts the tags before subsumption).
 pub fn tags_of_log(log: &[String]) -> Option<u64> {
-    log.iter().rev().find_map(|l| {
-        let (n, rest) = l.trim().split_once(' ')?;
-        if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
+    let at = log.iter().rposition(|l| summary_of(l).is_some())?;
+    let (tags, filtered) = summary_of(&log[at])?;
+    let mut written = None;
+    let mut subsumed = 0u64;
+    for l in &log[at + 1..] {
+        let l = l.trim();
+        if let Some(n) = l.strip_prefix("Tags written: ").and_then(|v| v.trim().parse().ok()) {
+            written = Some(n);
+        } else if let Some(n) = l.strip_prefix("Subsumed tags dropped: ").and_then(|v| v.trim().parse::<u64>().ok()) {
+            subsumed = n;
         }
-        let rest = rest.strip_prefix("MS2 spectra, ")?;
-        let (tags, after) = rest.split_once(" tags").unwrap_or((rest, ""));
-        let tags: u64 = tags.parse().ok()?;
-        match after.trim().strip_prefix("->").map(str::trim) {
-            Some(f) => f.strip_suffix("after filtering")?.trim().parse().ok(),
-            None => Some(tags),
-        }
+    }
+    written.or(match filtered {
+        Some(f) => Some(f),
+        None => Some(tags.saturating_sub(subsumed)),
     })
+}
+
+/// "139 MS2 spectra, 2028 tags[ -> 5 after filtering]": the tags and the
+/// rows after the filter.
+fn summary_of(l: &str) -> Option<(u64, Option<u64>)> {
+    let (n, rest) = l.trim().split_once(' ')?;
+    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let rest = rest.strip_prefix("MS2 spectra, ")?;
+    let (tags, after) = rest.split_once(" tags").unwrap_or((rest, ""));
+    let tags: u64 = tags.parse().ok()?;
+    match after.trim().strip_prefix("->").map(str::trim) {
+        Some(f) => Some((tags, Some(f.strip_suffix("after filtering")?.trim().parse().ok()?))),
+        None => Some((tags, None)),
+    }
 }
 
 // One writer at a time in this process: a delete rewrites the file, and an
@@ -597,5 +619,11 @@ mod tests {
         assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags -> 5 after filtering"])), Some(5));
         assert_eq!(tags_of_log(&log(&["Reading spectra", "progress 3/4"])), None);
         assert_eq!(tags_of_log(&log(&["MS2 spectra, 3 tags", "x MS2 spectra, 3 tags"])), None);
+        // A-1: the subsumed rows are not in -out; the CLI's own count wins.
+        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 6632 tags", "Subsumed tags dropped: 457"])), Some(6175));
+        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 6632 tags", "Subsumed tags dropped: 457", "Tags written: 6175"])), Some(6175));
+        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags -> 5 after filtering", "Subsumed tags dropped: 2"])), Some(5));
+        // A summary of an earlier run in the log: only the last one's lines count.
+        assert_eq!(tags_of_log(&log(&["9 MS2 spectra, 90 tags", "Subsumed tags dropped: 10", "9 MS2 spectra, 80 tags"])), Some(80));
     }
 }

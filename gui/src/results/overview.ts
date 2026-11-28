@@ -126,6 +126,9 @@ export interface Overview {
   /// M10: the log's lines about an output (an option's own warning or
   /// error, a failed write): why a report asked for was not written.
   outputNotes: string[]
+  /// A-7: the Da tolerance ion-trap MS2 of a species run were tagged at
+  /// (Tolerance by analyzer): the Species tab shows the caveat too.
+  itmsDa?: number
 }
 
 export interface OverviewInputs {
@@ -438,7 +441,15 @@ export function buildOverview(i: OverviewInputs): Overview {
           note: 'MS2 spectra with any reported tag (identifiability table)'
         }
       : { id: 'tagged', label: 'With any tag', value: 'not counted', tone: 'off', note: 'counted by the identifiability table (Identifiability triage)' },
-    { id: 'tags', label: 'Tags', value: count(log.tags), tone: 'figure', note: 'all tags written, gapped tags included' },
+    // A-1: the rows of the tags table, as the Tags tab counts them (not the
+    // summary line's count before the filter and the subsumed rows).
+    {
+      id: 'tags',
+      label: 'Tags',
+      value: count(log.written),
+      tone: 'figure',
+      note: `rows of the tags table, gapped tags included${log.subsumed ? `; ${fmt(log.subsumed)} near-copies of longer tags left out` : ''}`
+    },
     (() => {
       const f = digest ? digest.rows.find((r) => r.section === 'count' && r.key === 'tags_filtered') : undefined
       return f
@@ -587,11 +598,18 @@ export function buildOverview(i: OverviewInputs): Overview {
         lowRes.push(what)
       }
   }
-  const daSpecies = da && (i.species != null || given(i.params['species']))
+  // A-7: ion-trap MS2 tagged at a Da tolerance (Tolerance by analyzer, the
+  // default), whatever the run's own fragment tolerance: the same caveat,
+  // with the counts the log gives.
+  const itms = log.itmsTagged && log.itmsTagged.itms > 0 ? log.itmsTagged : null
+  const speciesRun = i.species != null || given(i.params['species'])
+  const daSpecies = (da || !!itms) && speciesRun
   // The species name stays, muted, as the Species tab shows it.
   if (daSpecies && calls[1].tone === 'call') calls[1].muted = `Unreliable: ${DA_SPECIES_CAVEAT}`
   const warning =
-    lowRes.length || daSpecies
+    !da && daSpecies && itms
+      ? `${fmt(itms.itms)} of ${fmt(itms.itms + itms.other)} MS2 spectra were ion-trap spectra, tagged at ${fmt(itms.tol)} Da: ${DA_SPECIES_CAVEAT}.`
+      : lowRes.length || daSpecies
       ? `The fragment tolerance is ${fmt(tol!.value)} Da: ${[
           lowRes.length ? `FASTag makes no ${lowRes.join(' or ')} call at a tolerance in Da` : '',
           daSpecies ? DA_SPECIES_CAVEAT : ''
@@ -807,7 +825,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   const caveats = [
     'Not validated: these are what FASTag reports, not checked search settings.',
     // Only where the check line says so: a tolerance in Da, or none known.
-    ...((da || !tol) && (i.species != null || given(i.params['species'])) ? ['The species calls are unreliable on ion-trap/Da data.'] : [])
+    ...((da || !tol || itms) && speciesRun ? ['The species calls are unreliable on ion-trap/Da data.'] : [])
   ]
   const copyText = [
     ...suggestions.map((s) => `${settingWords(s.setting)}: ${s.value} (${s.note})`),
@@ -815,7 +833,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   ].join('\n')
   const measured = suggestions.some((x) => x.evidence === 'call' || x.evidence === 'ranking')
   const outputNotes = i.log.map((l) => l.trim()).filter((l) => /^-[a-z_]+_out\b/.test(l) || /^Failed writing /.test(l))
-  return { figures, calls, checks, suggestions, caveats, lowEvidence, cutoffApplied, copyText, measured, outputNotes, ...(warning ? { warning } : {}) }
+  return { figures, calls, checks, suggestions, caveats, lowEvidence, cutoffApplied, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: itms.tol } : {}) }
 }
 
 /// @p note with @p more after it: "a; more", or, when the note ends a

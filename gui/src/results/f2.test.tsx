@@ -255,3 +255,89 @@ describe('m8 and M10: plain notes', () => {
     expect(within(screen.getByRole('region', { name: 'Label' })).getByText('Details')).toBeDefined()
   })
 })
+
+// Lane A (the real app) findings given to F2.
+import realSpecies from '../fixtures/cli-1.16/ecoli-extra-1.16.5/species.run01.tags.species.tsv?raw'
+import realLog from '../fixtures/cli-1.16/ecoli-extra-1.16.5/species.run.stdout?raw'
+import { parseLog } from './calls'
+import ResultTabs from './ResultTabs'
+
+const realRun = () =>
+  buildOverview({
+    log: realLog.split('\n').filter((l) => l.trim()),
+    reports: [],
+    species: speciesFromTsv(realSpecies, '/d/run01.tags.species.tsv'),
+    census: null,
+    params: { species: true, fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' },
+    instrument: null
+  })
+
+describe('A-1: the tag count is the rows of the tags table', () => {
+  it('the real 1.16.5 log: 6,632 tags before 457 subsumed rows, 6,175 written', () => {
+    expect(parseLog(realLog.split('\n'))).toMatchObject({ tags: 6632, subsumed: 457, written: 6175 })
+    expect(tile(realRun(), 'tags')).toMatchObject({ value: '6,175' })
+    expect(tile(realRun(), 'tags').note).toMatch(/457 near-copies of longer tags left out/)
+  })
+  it('the CLI\'s own Tags written line wins; with the filter its count; a later summary resets', () => {
+    expect(parseLog(['139 MS2 spectra, 6632 tags', 'Subsumed tags dropped: 457', 'Tags written: 6170']).written).toBe(6170)
+    expect(parseLog(['139 MS2 spectra, 2028 tags -> 5 after filtering', 'Subsumed tags dropped: 2']).written).toBe(5)
+    expect(parseLog(['9 MS2 spectra, 90 tags', 'Subsumed tags dropped: 10', '9 MS2 spectra, 80 tags']).written).toBe(80)
+    expect(parseLog(['no summary']).written).toBeNull()
+  })
+})
+
+describe('A-7: the ion-trap caveat reaches the result', () => {
+  it('the real E. coli species run: caveat said once, the ranking no result, no database', () => {
+    const o = realRun()
+    expect(o.warning).toBe('139 of 139 MS2 spectra were ion-trap spectra, tagged at 0.5 Da: species calls are unreliable on ion-trap/Da data.')
+    expect(o.itmsDa).toBe(0.5)
+    expect(tile(o, 'genus')).toMatchObject({ value: 'too little evidence (64 spectra)', tone: 'low' })
+    expect(o.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
+    expect(o.caveats).toContain('The species calls are unreliable on ion-trap/Da data.')
+  })
+})
+
+describe('A-5 and A-6: a cancelled or failed run on the Results page', () => {
+  const base = {
+    tab: 'results',
+    setTab: vi.fn(),
+    species: null,
+    speciesRun: null,
+    speciesOn: false,
+    tooShort: null,
+    evidence: { contributed: null, ms2: null, czExcluded: null },
+    reports: { list: [], errors: [] },
+    batchMiss: null,
+    results: null,
+    setResults: vi.fn(),
+    running: false,
+    busy: false,
+    setFailure: vi.fn(),
+    copied: null,
+    setCopied: vi.fn(),
+    openResults: vi.fn(),
+    openReport: vi.fn(),
+    openLog: vi.fn()
+  }
+  it('cancelled: the notice, and the empty state says so', () => {
+    installMockBridge()
+    render(<ResultTabs {...base} failure={null} lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: true, at: Date.now(), ms: 4000, cleaned: 1 }} />)
+    expect(screen.getByTestId('cancelled-notice').textContent).toMatch(/Cancelled\..*run01\.mzML was stopped after 0:04.*partial output was removed/)
+    expect(screen.getByText('No results: the last run was cancelled')).toBeDefined()
+  })
+  it('failed: the workflow and the input of its run record stay on the page', async () => {
+    const mock = installMockBridge()
+    window.fastag.historyList = vi.fn(async () => [{ id: 'r1', input: '/d/run01.mzML', status: 'failed', workflow: 'characterize', start: 1, end: 2, argv: [], outputs: [], params: {}, cleanup: { removed: [] } }])
+    render(
+      <ResultTabs
+        {...base}
+        failure={{ title: 'FASTag failed', reasons: [{ text: 'exit 5' }] }}
+        lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: false, at: Date.now(), ms: 1000, cleaned: 0 }}
+      />
+    )
+    await flush()
+    expect(document.querySelector('.run-workflow')?.textContent).toBe('Characterize a run')
+    expect(screen.getByText('No results: the last run failed')).toBeDefined()
+    void mock
+  })
+})

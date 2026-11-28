@@ -30,6 +30,7 @@ import { TAB_LABEL, focusTab } from './tileLinks'
 import SpectrumPanel, { type SpectrumSource, type SpectrumTarget } from '../spectrum/SpectrumPanel'
 import { SPECTRUM_NEEDS } from '../spectrum/support'
 import { NO_SPECTRA_FILE, SpectrumLinkContext, type SpectrumLink } from './spectrumLink'
+import { taskById } from '../setup/tasks'
 
 // The order of every tab, after those a workflow puts first.
 // The Spectrum tab last: it opens from a table, as after a run (B m8).
@@ -300,11 +301,36 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     document.getElementById(`tab-${tabs[to]}`)?.focus()
   }
 
+  // A-6: a failed run has no Overview; its workflow and input come from
+  // its run record, so the page still says what failed.
+  const [failedRun, setFailedRun] = useState<{ input: string; workflow: string | null } | null>(null)
+  // Only for the last run that started and failed (a run refused before it
+  // started has no record of its own: the newest record is another run's).
+  const lastFailed = p.lastRun && !p.lastRun.ok && !p.lastRun.cancelled ? p.lastRun : null
+  const failedNow = !!failure && !p.overview && !running && !!lastFailed
+  useEffect(() => {
+    if (!failedNow) {
+      setFailedRun(null)
+      return
+    }
+    let live = true
+    window.fastag
+      .historyList(1)
+      .then((h) => {
+        const r = h[0]
+        if (live && r && r.status === 'failed' && r.input === lastFailed?.input) setFailedRun({ input: r.input, workflow: r.workflow ? (taskById(r.workflow)?.label ?? null) : null })
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [failedNow, failure, lastFailed?.input])
+
   // The page title: the run going (never the run whose table is kept from
   // before it), else the run shown, else the file shown.
   const headerInput = running
     ? (p.activeInput ?? null)
-    : (p.overview?.input ?? results?.input ?? speciesRun?.input ?? null)
+    : (p.overview?.input ?? results?.input ?? speciesRun?.input ?? failedRun?.input ?? null)
   const artifact = shownArtifact(results?.path, wr, tables, reports.list)
   // C1 and M12: what the run shown did not write, and a cancelled last run.
   const noDb = running ? null : noDatabaseNotice(p.overview?.workflowId, p.overview?.params)
@@ -315,9 +341,9 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
   // The tags table names itself (h2 and source) unless the header already
   // names it: a file opened from disk, with no run on the page.
   const tableTitled = !!results && !headerInput && !results.input && artifact === results.path
-  const workflowLabel = running ? null : (p.overview?.workflow ?? null)
+  const workflowLabel = running ? null : (p.overview?.workflow ?? failedRun?.workflow ?? null)
   // The workflow of the run shown, then where the file came from.
-  const from = running ? 'running' : !headerInput && artifact ? 'opened from disk' : null
+  const from = running ? 'running' : failedRun && !p.overview && !results ? 'failed' : !headerInput && artifact ? 'opened from disk' : null
   const context =
     workflowLabel || from ? (
       <>
@@ -600,7 +626,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               contributed={p.evidence.contributed}
               totalMs2={p.evidence.ms2}
               czExcluded={p.evidence.czExcluded ?? null}
-              daTolerance={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params)}
+              daTolerance={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) ?? p.overview?.model.itmsDa ?? null}
               minSpectra={speciesMinSpectra(speciesRun?.params ?? p.overview?.params ?? null)}
             />
           </div>
@@ -682,7 +708,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         ) : (
           <div className="tablewrap">
             {/* The Open buttons are the page header's: none here twice. */}
-            <EmptyState title="No results yet">
+            <EmptyState title={cancelled ? 'No results: the last run was cancelled' : failedRun ? 'No results: the last run failed' : 'No results yet'}>
               Run FASTag in Setup, or open tags or a report of an earlier run with the buttons above.
             </EmptyState>
           </div>

@@ -28,3 +28,10 @@ alkylation report from tags (-alkylation_tags_out) of the released FASTag
 (lane B, 2026-11-28) with the GUI's argv of Characterize a run plus
 -check_header_out and -alkylation_tags_out. Never hand-edited. The GUI fix
 round F2 (B-1) reads them: Open report… and the Digest tab.
+species.*: the same CLI's species run on that example at its defaults
+(-species -species_rank genus -extension 2; Tolerance by analyzer tags the
+139 ion-trap MS2 at 0.5 Da), recorded by F2 on 2026-11-28: its species
+report and its log (stdout and stderr in one file; the taxonomy paths
+shortened). Cricetulus ranks first (10 spectra, q 0.255); 64 spectra gave
+taxon evidence. The log's summary counts 6,632 tags before 457 subsumed
+rows were dropped: the tags table held 6,175 rows.

@@ -22,6 +22,15 @@ export interface LogFacts {
   tags: number | null
   /// Tags left after the -fasta filter; null without one.
   afterFilter: number | null
+  /// "Subsumed tags dropped: 457" (1.15.5 on, -subsume_tags on).
+  subsumed: number | null
+  /// A-1: the rows the tags table holds: "Tags written: 6175" (from the
+  /// F2 CLI on), else the summary's count less the subsumed rows (the
+  /// filter's count already leaves them out). null without a summary line.
+  written: number | null
+  /// A-7, FASTag 1.15.5 on: "Tolerance by analyzer: 139 ion-trap MS2 tagged
+  /// at 0.5 Da, 0 other MS2 at 20 ppm".
+  itmsTagged: { itms: number; tol: number; other: number } | null
   /// "Subsampling: tagging 3251 of 32513 input spectra".
   subsample: { tagged: number; of: number } | null
   /// "Glyco: 1318 of 2738 processed MS2 spectra carry oxonium evidence".
@@ -57,6 +66,9 @@ export function parseLog(lines: readonly string[]): LogFacts {
     ms2: null,
     tags: null,
     afterFilter: null,
+    subsumed: null,
+    written: null,
+    itmsTagged: null,
     subsample: null,
     glyco: null,
     speciesEvidence: null,
@@ -76,7 +88,14 @@ export function parseLog(lines: readonly string[]): LogFacts {
       f.ms2 = n(m[1])
       f.tags = n(m[2])
       f.afterFilter = m[3] ? n(m[3]) : null
-    } else if ((m = /^Subsampling: tagging (\d+) of (\d+) input spectra/.exec(l))) f.subsample = { tagged: n(m[1]), of: n(m[2]) }
+      // The lines after it belong to this summary (a log of two runs).
+      f.subsumed = null
+      f.written = null
+    } else if ((m = /^Subsumed tags dropped: (\d+)/.exec(l))) f.subsumed = n(m[1])
+    else if ((m = /^Tags written: (\d+)/.exec(l))) f.written = n(m[1])
+    else if ((m = /^Tolerance by analyzer: (\d+) ion-trap MS2 tagged at ([\d.]+) Da, (\d+) other MS2/.exec(l)))
+      f.itmsTagged = { itms: n(m[1]), tol: Number(m[2]), other: n(m[3]) }
+    else if ((m = /^Subsampling: tagging (\d+) of (\d+) input spectra/.exec(l))) f.subsample = { tagged: n(m[1]), of: n(m[2]) }
     else if ((m = /^Glyco: (\d+) of (\d+) processed MS2 spectra carry oxonium/.exec(l))) f.glyco = { flagged: n(m[1]), of: n(m[2]) }
     else if ((m = /^Species: (\d+) spectra contributed taxon evidence/.exec(l))) f.speciesEvidence = n(m[1])
     else if ((m = /^Acquisition check: (\S+) \((.*)\)$/.exec(l))) f.acquisition = { mode: m[1], why: m[2] }
@@ -89,6 +108,9 @@ export function parseLog(lines: readonly string[]): LogFacts {
     else if ((m = /^Ion series: (\d+) electron-activated MS2 spectra were tagged as b\/y/.exec(l))) f.autoNoColumn = n(m[1])
     else if ((m = /^Collisional activation: (\d+) of (\d+) MS2 spectra/.exec(l))) f.collisionalCz = { collisional: n(m[1]), of: n(m[2]) }
   }
+  // The count of a log without the Tags written line: with the filter its
+  // count (the rows written), else the summary's less the subsumed rows.
+  if (f.written == null && f.tags != null) f.written = f.afterFilter ?? f.tags - (f.subsumed ?? 0)
   return f
 }
 
