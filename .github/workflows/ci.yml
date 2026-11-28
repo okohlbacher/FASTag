@@ -126,6 +126,15 @@ env:
   # windows.yml carries the same two pins and must stay in lockstep.
   TAXDB_TAG: taxonomy-k7-20260901
   TAXDB_SHA256: 520d93229df807e45b0e6fdf4d8d20c7aad95b73952749cb041c3e54de474a4b
+  # The packed index (tax_k7.ftz) the "Embed taxonomy index" step makes from
+  # that tarball (buildtaxdb --pack at zstd level 12, with the zstd of
+  # .github/env/openms.yml): packing is deterministic, so its BYTES are pinned
+  # too. The pack step fails unless it reproduces them, and every later check of
+  # a shipped .ftz (tools/check_taxonomy_manifest.py and
+  # tools/windows_installed_check.ps1 read this variable; the zip check below)
+  # compares the shipped bytes with it. Moves with TAXDB_TAG, the zstd pin or
+  # the level; ci.yml and windows.yml carry the same value.
+  TAXDB_FTZ_SHA256: 32f6d926ab9ea751e17c8a1baf80b17be9f27a1ff624326234378c7bf3f52aac
   # The OpenMS this binary is built against: OpenMS/OpenMS develop
   # (3.7.0-dev), after the mzPeak merge. Pinned by SHA -- a moving ref would
   # silently change what a release contains -- and part of the cache key.
@@ -1426,6 +1435,30 @@ jobs:
           # that predates it the reconstructed one (data/taxonomy/manifests/),
           # and every file checked against it.
           python3 tools/check_taxonomy_manifest.py dist/FASTag/share-FASTag-taxonomy "data/taxonomy/manifests/$TAXDB_TAG.json"
+          # Every bundle carries the index packed (tax_k7.ftz, ~219 MB for the
+          # 1.14 GB tax_k7.taxdb; FASTag unpacks it once into a per-user cache
+          # and maps it from there): no packager
+          # below spends time compressing it (tarballs, the tauri dmg and its
+          # ULMO conversion, the .deb, the AppImage), and every bundle is
+          # smaller. --pack decodes what it wrote and compares it with the
+          # .taxdb byte for byte; --verify hashes the decoded image against
+          # the pinned sha256. The smoke runs below load the packed index.
+          # The build jobs build the CLI alone; buildtaxdb links the same
+          # fastag_core, so this is one more object and a link.
+          cmake --build build --target buildtaxdb
+          T=dist/FASTag/share-FASTag-taxonomy
+          # zstd level 12: 219 MB in ~10 s (M4 Max); 19 gives 207 MB but takes
+          # ~110 s, on every leg of every release.
+          ./build/buildtaxdb --pack "$T/tax_k7.taxdb" "$T/tax_k7.ftz" 12
+          pin=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["files"]["tax_k7.taxdb"]["sha256"])' "data/taxonomy/manifests/$TAXDB_TAG.json")
+          ./build/buildtaxdb --verify "$T/tax_k7.ftz" "$pin" > /dev/null
+          got=$(python3 -c "import hashlib,sys;print(hashlib.sha256(open(sys.argv[1],'rb').read()).hexdigest())" "$T/tax_k7.ftz")
+          [ "$got" = "$TAXDB_FTZ_SHA256" ] || { echo "::error::the packed index has sha256 $got, TAXDB_FTZ_SHA256 pins $TAXDB_FTZ_SHA256 (zstd or level changed? re-pin both workflows)"; exit 1; }
+          rm "$T/tax_k7.taxdb"
+          python3 tools/check_taxonomy_manifest.py --pinned "data/taxonomy/manifests/$TAXDB_TAG.json" "$T"
+          # The smoke runs below unpack it into this cache (the first run) and
+          # map it (the second); not the runner's home, and removed after.
+          export FASTAG_TAXDB_CACHE="$RUNNER_TEMP/taxdb-cache"
           MZ=dist/FASTag/share-OpenMS/examples/ID/Ecoli_MS2_small.mzML
           test -s "$MZ" || { echo "smoke fixture missing from bundle"; exit 1; }
           dist/FASTag/FASTag -in "$MZ" -out /tmp/smoke.tsv \
@@ -1442,6 +1475,7 @@ jobs:
             -fragment_tolerance 0.3 -fragment_tolerance_unit Da
           nf=$(head -1 /tmp/smoke_call.species.tsv | tr -d '\r' | awk -F'\t' '{print NF}')
           [ "$nf" = 15 ] || { echo "species_call smoke: $nf header fields, expected 15"; exit 1; }
+          rm -rf "$FASTAG_TAXDB_CACHE"
 
       # ------------------------------------- portable CLI for the Linux GUI
       # The gui-linux job and the release tauri-driver run take the CLI from
@@ -1612,10 +1646,11 @@ jobs:
           # reached users. A gui_full_payload dry run embeds the index too and
           # is held to the same rule; a plain dry run stays a warning, because
           # it embeds no index.
-          if [ -s "$R/share/FASTag/taxonomy/tax_k7.taxdb" ]; then
-            echo "taxonomy index present: $(du -h "$R/share/FASTag/taxonomy/tax_k7.taxdb" | cut -f1)"
+          idx="$R/share/FASTag/taxonomy/tax_k7.ftz"; [ -s "$idx" ] || idx="$R/share/FASTag/taxonomy/tax_k7.taxdb"
+          if [ -s "$idx" ]; then
+            echo "taxonomy index present: $(basename "$idx"), $(du -h "$idx" | cut -f1)"
           elif [ "${{ needs.version.outputs.release != '' || (inputs.gui_dry_run && inputs.gui_full_payload) }}" = "true" ]; then
-            echo "::error::the app bundle has no tax_k7.taxdb -- -species would fail in the shipped app"
+            echo "::error::the app bundle has no tax_k7.ftz or tax_k7.taxdb -- -species would fail in the shipped app"
             exit 1
           else
             echo "::warning::no taxonomy index (not a tag or full-payload build); -species unavailable in this app"
@@ -1831,6 +1866,22 @@ jobs:
           if [ "${{ needs.version.outputs.release != '' || (inputs.gui_dry_run && inputs.gui_full_payload) }}" = "true" ]; then
             python3 tools/check_taxonomy_manifest.py --pinned "data/taxonomy/manifests/$TAXDB_TAG.json" "$(dirname "$(dirname "$CLI")")/share/FASTag/taxonomy" \
               || { echo "::error::the app in the dmg does not carry the pinned taxonomy index"; exit 1; }
+            # A species run of the shipped CLI on the packed index alone (no
+            # .taxdb beside it), with a fresh empty cache folder: it must
+            # unpack the index there and write a report.
+            R="$(dirname "$(dirname "$CLI")")"; T="$R/share/FASTag/taxonomy"
+            [ ! -e "$T/tax_k7.taxdb" ] || { echo "::error::the app in the dmg carries a tax_k7.taxdb beside the packed index"; exit 1; }
+            MZ=$(ls "$R/examples/Ecoli_MS2_small.mzML" "$R/share/OpenMS/examples/ID/Ecoli_MS2_small.mzML" 2>/dev/null | head -1)
+            [ -n "$MZ" ] || { echo "::error::the app in the dmg carries no Ecoli_MS2_small.mzML for the species smoke"; exit 1; }
+            C="$RUNNER_TEMP/dmg-taxcache"; rm -rf "$C"
+            env -i HOME="$HOME" FASTAG_TAXDB_CACHE="$C" OPENMS_DATA_PATH="$R/share/OpenMS" FASTAG_TAXONOMY_DIR="$T" "$CLI" -in "$MZ" \
+              -out "$RUNNER_TEMP/dmg-sp.tsv" -species -species_out "$RUNNER_TEMP/dmg-sp.species.tsv" \
+              -tag_length 7 -extension 2 -fragment_tolerance 0.3 -fragment_tolerance_unit Da > "$RUNNER_TEMP/dmg-sp.log" 2>&1 \
+              || { cat "$RUNNER_TEMP/dmg-sp.log"; echo "::error::the species run of the app in the dmg on its packed index failed"; exit 1; }
+            grep -q "into the cache" "$RUNNER_TEMP/dmg-sp.log" \
+              || { cat "$RUNNER_TEMP/dmg-sp.log"; echo "::error::the species run of the app in the dmg did not unpack the packed index into the empty cache"; exit 1; }
+            [ "$(wc -l < "$RUNNER_TEMP/dmg-sp.species.tsv")" -ge 2 ] || { echo "::error::the species run of the app in the dmg wrote an empty report"; exit 1; }
+            rm -rf "$C"
           fi
           env -i HOME="$HOME" "$CLI" --help > "$RUNNER_TEMP/dmg-help.txt" 2>&1 \
             || { echo "::error::the CLI inside the mounted dmg does not run"; cat "$RUNNER_TEMP/dmg-help.txt"; exit 1; }
@@ -2498,10 +2549,11 @@ jobs:
           # (the linux-x64 leg embeds it in both); a plain dry run has none.
           # The same rule as the macOS staging step: a hard failure where the
           # index is due, so the release-sized bundle is what gets tested.
-          if [ -s "$R/share/FASTag/taxonomy/tax_k7.taxdb" ]; then
-            echo "taxonomy index present: $(du -h "$R/share/FASTag/taxonomy/tax_k7.taxdb" | cut -f1)"
+          idx="$R/share/FASTag/taxonomy/tax_k7.ftz"; [ -s "$idx" ] || idx="$R/share/FASTag/taxonomy/tax_k7.taxdb"
+          if [ -s "$idx" ]; then
+            echo "taxonomy index present: $(basename "$idx"), $(du -h "$idx" | cut -f1)"
           elif [ "${{ needs.version.outputs.release != '' || (inputs.gui_dry_run && inputs.gui_full_payload) }}" = "true" ]; then
-            echo "::error::the Linux app bundle has no tax_k7.taxdb -- -species would fail in the shipped app"
+            echo "::error::the Linux app bundle has no tax_k7.ftz or tax_k7.taxdb -- -species would fail in the shipped app"
             exit 1
           else
             echo "::warning::no taxonomy index (not a tag or full-payload build); -species unavailable in this app"
@@ -2644,6 +2696,22 @@ jobs:
           if [ "${{ needs.version.outputs.release != '' || (inputs.gui_dry_run && inputs.gui_full_payload) }}" = "true" ]; then
             python3 tools/check_taxonomy_manifest.py --pinned "data/taxonomy/manifests/$TAXDB_TAG.json" "$(dirname "$(dirname "$cli")")/share/FASTag/taxonomy" \
               || { echo "::error::the .deb does not carry the pinned taxonomy index in resources/fastag/share/FASTag/taxonomy"; exit 1; }
+            # A species run of the shipped CLI on the packed index alone (no
+            # .taxdb beside it), with a fresh empty cache folder: it must
+            # unpack the index there and write a report.
+            R="$(dirname "$(dirname "$cli")")"; T="$R/share/FASTag/taxonomy"
+            [ ! -e "$T/tax_k7.taxdb" ] || { echo "::error::the .deb carries a tax_k7.taxdb beside the packed index"; exit 1; }
+            MZ=$(ls "$R/examples/Ecoli_MS2_small.mzML" "$R/share/OpenMS/examples/ID/Ecoli_MS2_small.mzML" 2>/dev/null | head -1)
+            [ -n "$MZ" ] || { echo "::error::the .deb carries no Ecoli_MS2_small.mzML for the species smoke"; exit 1; }
+            C="$RUNNER_TEMP/deb-taxcache"; rm -rf "$C"
+            FASTAG_TAXDB_CACHE="$C" OPENMS_DATA_PATH="$R/share/OpenMS" FASTAG_TAXONOMY_DIR="$T" "$cli" -in "$MZ" \
+              -out "$RUNNER_TEMP/deb-sp.tsv" -species -species_out "$RUNNER_TEMP/deb-sp.species.tsv" \
+              -tag_length 7 -extension 2 -fragment_tolerance 0.3 -fragment_tolerance_unit Da > "$RUNNER_TEMP/deb-sp.log" 2>&1 \
+              || { cat "$RUNNER_TEMP/deb-sp.log"; echo "::error::the species run of the .deb on its packed index failed"; exit 1; }
+            grep -q "into the cache" "$RUNNER_TEMP/deb-sp.log" \
+              || { cat "$RUNNER_TEMP/deb-sp.log"; echo "::error::the species run of the .deb did not unpack the packed index into the empty cache"; exit 1; }
+            [ "$(wc -l < "$RUNNER_TEMP/deb-sp.species.tsv")" -ge 2 ] || { echo "::error::the species run of the .deb wrote an empty report"; exit 1; }
+            rm -rf "$C"
           fi
           # bundle.category in tauri.conf.json sets the menu category;
           # without it Categories= is empty and menus file FASTag under
@@ -2826,8 +2894,8 @@ jobs:
           # regular file with the manifest's size and sha256), not a name in
           # the listing.
           if [ "${{ needs.version.outputs.release != '' || (inputs.gui_dry_run && inputs.gui_full_payload) }}" = "true" ]; then
-            tdir=$(awk '{print $NF}' "$L" | grep '/resources/fastag/share/FASTag/taxonomy/tax_k7.taxdb$' | head -1)
-            [ -n "$tdir" ] || { echo "::error::the AppImage carries no resources/fastag/share/FASTag/taxonomy/tax_k7.taxdb"; exit 1; }
+            tdir=$(awk '{print $NF}' "$L" | grep -E '/resources/fastag/share/FASTag/taxonomy/tax_k7\.(ftz|taxdb)$' | head -1)
+            [ -n "$tdir" ] || { echo "::error::the AppImage carries no resources/fastag/share/FASTag/taxonomy/tax_k7.ftz or tax_k7.taxdb"; exit 1; }
             tdir=$(dirname "${tdir#squashfs-root/}")
             TX="$RUNNER_TEMP/appimage-taxonomy"; rm -rf "$TX"
             unsquashfs -o "$("$app" --appimage-offset)" -d "$TX" "$app" "$tdir" > /dev/null
@@ -3417,7 +3485,7 @@ jobs:
         run: |
           set -euo pipefail
           root="$RUNNER_TEMP/cli/FASTag"
-          if [ ! -s "$root/share-FASTag-taxonomy/tax_k7.taxdb" ]; then
+          if [ ! -s "$root/share-FASTag-taxonomy/tax_k7.taxdb" ] && [ ! -s "$root/share-FASTag-taxonomy/tax_k7.ftz" ]; then
             mkdir -p "$RUNNER_TEMP/taxdb"
             gh release download "$TAXDB_TAG" --repo "$GITHUB_REPOSITORY" -p 'FASTag-taxonomy-k7.tar.gz' -D "$RUNNER_TEMP/taxdb"
             archive="$RUNNER_TEMP/taxdb/FASTag-taxonomy-k7.tar.gz"
@@ -3426,7 +3494,7 @@ jobs:
             # AppleDouble files (._*) into every package. bsdtar turns them into xattrs.
             tar --exclude='._*' -xzf "$archive" -C "$root"
           fi
-          test -s "$root/share-FASTag-taxonomy/tax_k7.taxdb"
+          [ -s "$root/share-FASTag-taxonomy/tax_k7.taxdb" ] || test -s "$root/share-FASTag-taxonomy/tax_k7.ftz"
           cp data/taxonomy/species_call.tsv "$root/share-FASTag-taxonomy/"
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
         with:

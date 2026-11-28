@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.5 (2026-11-28)
 
 - **Faster tag scoring, same output.** The tagger scores a gapped path's spellings from one set of peak terms
   (intensity and complement p-values once per path, one E-value for both orders of a composition, no extra
