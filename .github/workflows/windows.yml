@@ -167,45 +167,32 @@ jobs:
           sparse-checkout: |
             CMakeLists.txt
             tools/release_assets.sh
-            .github/docs-only.txt
             .github/scripts
           sparse-checkout-cone-mode: false
           # the commit's whole tree, for release_tag's comparison
           fetch-depth: 1
       # A pull request or main push that changes only files of
-      # .github/docs-only.txt (screenshots, the manual, ...) skips every build
-      # and test job: they report as skipped, the run stays green. Tags,
-      # dispatches and anything else: code=true.
+      # .github/docs-only.txt (screenshots, review notes) skips every build
+      # and test job: they report as skipped, the run stays green. The change
+      # is the git diff between the event's two revisions (a PR: its base and
+      # the merge commit CI tests; a main push: event.before and the pushed
+      # commit), judged by the allowlist of the base (.github/scripts/docs-only.sh:
+      # a change to the allowlist or to .github/ is never documentation).
+      # Tags, dispatches and anything else: code=true.
       - name: Documentation-only change?
         id: changes
         env:
-          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          PR: ${{ github.event.pull_request.number }}
-          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -uo pipefail
-          files=""
-          if [ "$EVENT" = pull_request ] && [ -n "$PR" ]; then
-            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename') || files=""
-          elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ] && [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
-            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '.files[].filename') || files=""
-          fi
           code=true
-          if [ -n "$files" ] && [ -f .github/docs-only.txt ]; then
-            mapfile -t pats < <(grep -v '^#' .github/docs-only.txt | grep .)
-            code=false
-            while IFS= read -r f; do
-              hit=0
-              for p in "${pats[@]}"; do
-                # shellcheck disable=SC2053  # the patterns are globs
-                if [[ "$f" == $p ]]; then hit=1; break; fi
-              done
-              [ "$hit" = 1 ] || { code=true; echo "code change: $f"; break; }
-            done <<< "$files"
+          if [ "$EVENT" = pull_request ] || { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; }; then
+            code=$(bash .github/scripts/docs-only.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')
+            [ "$code" = false ] || code=true
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          [ "$code" = true ] || echo "### Documentation only ($(wc -l <<< "$files") files): build and test jobs skipped" >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = true ] || echo "### Documentation only: build and test jobs skipped" >> "$GITHUB_STEP_SUMMARY"
       - id: v
         env:
           TAG: ${{ inputs.release_tag || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name || '') }}
@@ -216,9 +203,9 @@ jobs:
           echo "### Release files carry version $v (FASTag-$v-<variant>.<ext>)" >> "$GITHUB_STEP_SUMMARY"
       # ci.yml's release intent, promotion and draft, for Windows:
       #   release: a v* tag push, promote_to's draft, or release_tag (an
-      #     upload of the Windows files to an existing, possibly published
-      #     release: the explicit repair, whose dispatched ref must carry the
-      #     tag's source -- checked here, before anything is built);
+      #     upload of the Windows files to the tag's existing DRAFT -- a
+      #     published release is never written to -- whose dispatched ref must
+      #     carry the tag's source: checked here, before anything is built);
       #   promote: a release candidate of this tree whose installer was
       #     signed under the policy this run would sign under (none while
       #     SignPath is unconfigured; release-signing on a tag otherwise);
@@ -234,7 +221,6 @@ jobs:
           PROMOTE_TO: ${{ inputs.promote_to }}
           RELEASE_TAG: ${{ inputs.release_tag }}
           FORCE: ${{ inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name) }}
-          REPAIR: ${{ vars.RELEASE_REPAIR != '' && vars.RELEASE_REPAIR == github.ref_name }}
           DRY: ${{ inputs.gui_dry_run }}
           FULL: ${{ inputs.gui_full_payload }}
           FORCE_INPUT: ${{ inputs.force_rebuild }}
@@ -258,10 +244,9 @@ jobs:
             git diff --stat "$RELEASE_TAG" HEAD -- . ':(exclude).github' || true
             git diff --quiet "$RELEASE_TAG" HEAD -- . ':(exclude).github' \
               || { echo "::error::$GITHUB_REF differs from $RELEASE_TAG outside .github/"; exit 1; }
-            REL=$RELEASE_TAG; PUBLISH=false; FORCE=true; export RELEASE_ALLOW_PUBLISHED=1
+            REL=$RELEASE_TAG; PUBLISH=false; FORCE=true; export RELEASE_DRAFT_ONLY=1
           elif [ "$IS_TAG_PUSH" = true ]; then
             REL=$GITHUB_REF_NAME; PUBLISH=true
-            [ "$REPAIR" = true ] && export RELEASE_ALLOW_PUBLISHED=1
           else
             [ "$FORCE_INPUT" != true ] || { echo "::error::force_rebuild needs promote_to"; exit 1; }
             { echo "release="; echo "publish=false"; echo "promote=false"; echo "release_id="; } >> "$GITHUB_OUTPUT"
@@ -350,6 +335,17 @@ jobs:
         with:
           arch: amd64
 
+      # The OpenMS cache key (ci.yml's step of that name): BASE plus the hash
+      # of the build recipe fastag/.github/scripts/build-openms-windows.sh.
+      - &w05k
+        name: OpenMS cache key
+        id: openms-key
+        shell: bash
+        env:
+          BASE: windows-x64-openms-${{ env.OPENMS_REF }}-msvc2022-${{ hashFiles('fastag/.github/env/openms.yml') }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}
+          RECIPE: fastag/.github/scripts/build-openms-windows.sh
+        run: bash fastag/.github/scripts/openms-key.sh
+
       # OpenMS: restored from the cache, or built from source (about an hour)
       # and saved at once, right after it is installed and before any FASTag
       # step (see "Save OpenMS" below).
@@ -359,38 +355,21 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: openms-install
-          key: windows-x64-openms-${{ env.OPENMS_REF }}-msvc2022-${{ hashFiles('fastag/.github/env/openms.yml') }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}-v1
+          key: ${{ steps.openms-key.outputs.key }}
+          restore-keys: ${{ steps.openms-key.outputs.legacy }}
 
-      # A cache miss (an eviction, a new pin): the same install as a prebuilt
-      # asset of the deps release (deps-openms-<OPENMS_REF, 8>: a prerelease,
-      # never Latest, written only by main and tag pushes), sha256-checked, in
-      # seconds; only when that is missing too is OpenMS built from source.
+      # Nothing restored: the pinned prebuilt install of the deps release, or
+      # (unpinned, missing, another digest) a source build (ci.yml's step).
       - &w05b
         name: Fetch the prebuilt OpenMS (cache miss)
         id: openms-prebuilt
-        if: steps.openms-cache.outputs.cache-hit != 'true'
+        if: steps.openms-cache.outputs.cache-matched-key == ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: windows-x64-openms-${{ env.OPENMS_REF }}-msvc2022-${{ hashFiles('fastag/.github/env/openms.yml') }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}-v1
-        run: |
-          set -uo pipefail
-          sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
-          rel=${OPENMS_DEPS_RELEASE:-deps-openms-${OPENMS_REF:0:8}}
-          d="$RUNNER_TEMP/openms-prebuilt"; rm -rf "$d"; mkdir -p "$d"
-          start=$(date +%s)
-          if gh release download "$rel" --repo "$GITHUB_REPOSITORY" -p "$KEY.tar.gz" -p "$KEY.tar.gz.sha256" -D "$d"; then
-            (cd "$d" && sha -c "$KEY.tar.gz.sha256") || { echo "::error::the prebuilt OpenMS in $rel does not match its sha256"; exit 1; }
-            # Relative archive path: GNU tar reads "D:..." as a remote host.
-            ws=$PWD; rm -rf openms-install
-            (cd "$d" && tar -xzf "$KEY.tar.gz" -C "$ws") || { echo "::error::the prebuilt OpenMS did not unpack"; exit 1; }
-            rm -rf "$d"
-            echo "got=true" >> "$GITHUB_OUTPUT"
-            echo "prebuilt OpenMS from $rel in $(( $(date +%s) - start )) s" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "got=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::no prebuilt OpenMS $KEY in $rel: building it from source (about an hour)"
-          fi
+          KEY: ${{ steps.openms-key.outputs.key }}
+          LEGACY: ${{ steps.openms-key.outputs.legacy }}
+        run: bash fastag/.github/scripts/openms-prebuilt.sh fetch
 
       - &w06
         name: Install the dependencies
@@ -402,7 +381,7 @@ jobs:
 
       - &w07
         name: Check out OpenMS at the pinned commit
-        if: steps.openms-cache.outputs.cache-hit != 'true' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -420,17 +399,10 @@ jobs:
           fi
           git checkout -q "$OPENMS_REF"
           test -f src/openms/include/OpenMS/FORMAT/MzPeakFile.h
-          # libOpenMS turns MSVC's unused-parameter/-variable warnings into
-          # errors, and LPWrapper.cpp includes the HiGHS headers OpenMS fetches,
-          # which have unused parameters (C4100 in Highs.h). Warnings only:
-          # they stay warnings here.
-          grep -q '"/we4100"' src/openms/CMakeLists.txt
-          sed -i -e 's#"/we4100"#"/w14100"#' -e 's#"/we4189"#"/w14189"#' src/openms/CMakeLists.txt
 
-      # The .NET SDK the Thermo bridge's managed half is built with (ci.yml).
       - &w08
         name: Install the .NET SDK (OpenMS Thermo bridge)
-        if: steps.openms-cache.outputs.cache-hit != 'true' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -438,44 +410,13 @@ jobs:
           & "$env:RUNNER_TEMP\dotnet-install.ps1" -Version $env:DOTNET_SDK_VERSION -InstallDir "$env:RUNNER_TEMP\dotnet-sdk" -NoPath
           & "$env:RUNNER_TEMP\dotnet-sdk\dotnet.exe" --info | Select-Object -First 20
 
+      # The recipe (the source patch, configure, build, install) is
+      # fastag/.github/scripts/build-openms-windows.sh, part of the cache key.
       - &w09
         name: Build and install OpenMS
-        if: steps.openms-cache.outputs.cache-hit != 'true' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash -el {0}
-        run: |
-          set -euo pipefail
-          DN="${RUNNER_TEMP//\\//}/dotnet-sdk"
-          export DOTNET_ROOT="$DN" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-          # conda's Windows packages live under Library/. Forward slashes:
-          # CMake treats a backslash in a quoted path as an escape.
-          # Not LIB: that is MSVC's library search path, and overwriting it
-          # leaves link.exe without kernel32.lib.
-          CLIB="${CONDA_PREFIX//\\//}/Library"
-          WS="${GITHUB_WORKSPACE//\\//}"
-          # Git's /usr/bin/link shadows MSVC's link.exe in this login shell.
-          CLDIR=$(dirname "$(which cl)"); export PATH="$CLDIR:$PATH"
-          # The flags of ci.yml's OpenMS build, with the conda prefix spelled
-          # out for Windows. LibXml2 is named directly: CMake's FindLibXml2
-          # does not find conda-forge's Windows layout on its own.
-          cmake -S openms-src -B openms-build -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_C_COMPILER=cl -DCMAKE_CXX_COMPILER=cl \
-            -DCMAKE_INSTALL_PREFIX="$WS/openms-install" \
-            -DCMAKE_PREFIX_PATH="$CLIB" \
-            -DLIBXML2_INCLUDE_DIR="$CLIB/include/libxml2" \
-            -DLIBXML2_LIBRARY="$CLIB/lib/libxml2.lib" \
-            -DOPENMS_USE_VCPKG=OFF \
-            -DOPENMS_ENABLE_MZPEAK=ON \
-            -DARROW_USE_STATIC=OFF \
-            -DWITH_GUI=OFF -DPYOPENMS=OFF -DENABLE_DOCS=OFF -DHAS_XSERVER=OFF \
-            -DWITH_OPENTIMS=ON -DWITH_THERMO_RAW=ON \
-            -DDOTNET_EXECUTABLE="$DN/dotnet.exe" \
-            -DMT_ENABLE_OPENMP=ON -DMT_REQUIRE_OPENMP=ON \
-            -DBUILD_TOPP_TOOLS=OFF \
-            -DINSTALL_OPENMS_EXAMPLES=OFF \
-            -DBUILD_TESTING=OFF
-          cmake --build openms-build --parallel
-          cmake --install openms-build
+        run: bash fastag/.github/scripts/build-openms-windows.sh
 
       - &w10
         name: Verify the OpenMS install
@@ -501,40 +442,46 @@ jobs:
           find openms-install -name 'BrukerTimsFile.h' | grep -q . \
             || { echo "::error::OpenMS installed without the timsTOF reader."; exit 1; }
 
-      # Saved at once, once verified and before anything of FASTag's runs: a later failure in
-      # this job cannot throw the hour-long build away (actions/cache's own
-      # post-job save runs only for a successful job -- the reason this was a
-      # job of its own until 1.16.5).
+      # The install's identity as the release gates compare it (ci.yml's step
+      # of that name): its digest plus MSVC's version line, per role.
+      - &w10i
+        name: Record the OpenMS identity
+        id: openms-id
+        shell: bash -el {0}
+        env:
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash fastag/.github/scripts/openms-identity.sh record windows-x64 "${FASTAG_BUILD_TARGET:+build}" "$(cl 2>&1 | head -1 | tr -d '\r')"
+      - &w10u
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: openms-identity-windows-x64-${{ env.FASTAG_BUILD_TARGET && 'build' || 'test' }}
+          path: openms-identity/
+          retention-days: 30
+          if-no-files-found: error
+
+      # Saved at once, once verified and before anything of FASTag's runs: a
+      # later failure in this job cannot throw the hour-long build away
+      # (actions/cache's own post-job save runs only for a successful job).
+      # Under the exact key: when nothing was restored, and on main pushes
+      # (ci.yml's step of that name).
       - &w11
         name: Save OpenMS
-        if: steps.openms-cache.outputs.cache-hit != 'true'
+        if: steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-cache.outputs.cache-matched-key == '' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: openms-install
-          key: windows-x64-openms-${{ env.OPENMS_REF }}-msvc2022-${{ hashFiles('fastag/.github/env/openms.yml') }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}-v1
+          key: ${{ steps.openms-key.outputs.key }}
 
-      # Main and tag pushes only: the install this job has (from the cache or
-      # just built) becomes the deps release's asset when that lacks it, so a
-      # later miss downloads it instead of building (job deps-openms uploads).
-      - name: Stage the OpenMS install for the deps release (main and tag pushes)
+      # Main pushes only: the pinned install becomes the deps release's asset
+      # when that lacks it (openms-prebuilt.sh stage; job deps-openms uploads).
+      - name: Stage the OpenMS install for the deps release (main pushes)
         id: openms-stage
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: windows-x64-openms-${{ env.OPENMS_REF }}-msvc2022-${{ hashFiles('fastag/.github/env/openms.yml') }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}-v1
-        run: |
-          set -euo pipefail
-          sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
-          rel=${OPENMS_DEPS_RELEASE:-deps-openms-${OPENMS_REF:0:8}}
-          if gh release view "$rel" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qxF "$KEY.tar.gz"; then
-            echo "$rel has $KEY.tar.gz"; echo "stage=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          mkdir -p openms-prebuilt
-          tar -czf "openms-prebuilt/$KEY.tar.gz" openms-install
-          (cd openms-prebuilt && sha "$KEY.tar.gz" > "$KEY.tar.gz.sha256")
-          ls -l openms-prebuilt
-          echo "stage=true" >> "$GITHUB_OUTPUT"
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash fastag/.github/scripts/openms-prebuilt.sh stage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.openms-stage.outputs.stage == 'true'
         with:
@@ -950,6 +897,8 @@ jobs:
       - name: Replace unsigned binary with the signed one (Windows)
         if: steps.signpath-gate.outputs.enabled == 'true'
         shell: pwsh
+        env:
+          EXPECTED_SIGNER: ${{ vars.WINDOWS_SIGNER || 'SignPath Foundation' }}
         run: |
           # An error, not a warning: carrying on would ship the unsigned CLI in
           # the zip and inside an installer that is itself signed.
@@ -957,7 +906,10 @@ jobs:
           if (-not $signed) { Write-Host "::error::SignPath returned no signed FASTag.exe under signed/"; exit 1 }
           $sig = Get-AuthenticodeSignature $signed.FullName
           Write-Host "Authenticode: $($sig.Status) -- $($sig.SignerCertificate.Subject)"
-          if (-not $sig.SignerCertificate -or $sig.Status -eq 'HashMismatch') { Write-Host "::error::$($signed.Name) from SignPath carries no intact signature"; exit 1 }
+          # Valid (chain and hash), and by the expected signer (repository
+          # variable WINDOWS_SIGNER, default SignPath Foundation).
+          if ($sig.Status -ne 'Valid') { Write-Host "::error::$($signed.Name) from SignPath: Authenticode status $($sig.Status), not Valid"; exit 1 }
+          if ($sig.SignerCertificate.Subject -notlike "*CN=$($env:EXPECTED_SIGNER)*") { Write-Host "::error::$($signed.Name) is signed by '$($sig.SignerCertificate.Subject)', not CN=$($env:EXPECTED_SIGNER)"; exit 1 }
           Copy-Item -Path $signed.FullName -Destination "fastag/build/FASTag.exe" -Force
           Write-Host "Signed binary in place: $($signed.Name)"
 
@@ -1561,12 +1513,17 @@ jobs:
       - name: Check the signed installer (Windows)
         if: steps.signpath-gate.outputs.enabled == 'true'
         shell: pwsh
+        env:
+          EXPECTED_SIGNER: ${{ vars.WINDOWS_SIGNER || 'SignPath Foundation' }}
         run: |
           $signed = Get-ChildItem -Path "signed-gui" -Filter "*.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $signed) { Write-Host "::error::SignPath returned no signed installer"; exit 1 }
           $sig = Get-AuthenticodeSignature $signed.FullName
           Write-Host "Authenticode: $($sig.Status) -- $($sig.SignerCertificate.Subject)"
-          if (-not $sig.SignerCertificate -or $sig.Status -eq 'HashMismatch') { Write-Host "::error::$($signed.Name) from SignPath carries no intact signature"; exit 1 }
+          # Valid (chain and hash), and by the expected signer (repository
+          # variable WINDOWS_SIGNER, default SignPath Foundation).
+          if ($sig.Status -ne 'Valid') { Write-Host "::error::$($signed.Name) from SignPath: Authenticode status $($sig.Status), not Valid"; exit 1 }
+          if ($sig.SignerCertificate.Subject -notlike "*CN=$($env:EXPECTED_SIGNER)*") { Write-Host "::error::$($signed.Name) is signed by '$($sig.SignerCertificate.Subject)', not CN=$($env:EXPECTED_SIGNER)"; exit 1 }
 
       # THE installer that ships -- the SignPath-signed one when signing ran --
       # and the zip, under their release names, in ONE artifact: job
@@ -1641,25 +1598,10 @@ jobs:
     timeout-minutes: 240
     steps:
       - *w01
-      # A v* tag push does not re-run ctest when an earlier push or dispatch
-      # run of this workflow with the SAME git tree passed the Test step of
-      # this job (ci.yml has the same step; .github/scripts/tested-tree.sh).
-      # Any API error, a main push or a dispatch (release_tag included): the
-      # tests run as before.
-      - name: Look for an identical tree that already passed the tests (tag builds)
-        id: test-reuse
-        if: needs.version.outputs.publish == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash fastag/.github/scripts/tested-tree.sh windows-x64
-          # The shared Configure, Build and validator steps read this.
-          grep -q '^reuse=true$' "$GITHUB_OUTPUT" && echo "TESTS_REUSED=true" >> "$GITHUB_ENV" || true
-
       - *w02
       - *w03
       - *w04
+      - *w05k
       - *w05
       - *w05b
       - *w06
@@ -1667,7 +1609,26 @@ jobs:
       - *w08
       - *w09
       - *w10
+      - *w10i
+      - *w10u
       - *w11
+      # A v* tag push does not re-run ctest when an earlier push or dispatch
+      # run of this workflow with the SAME git tree and the same OpenMS
+      # identity (step openms-id) passed the Test step of this job (ci.yml has
+      # the same step; .github/scripts/tested-tree.sh). Any API error, a main
+      # push or a dispatch (release_tag included): the tests run as before.
+      - name: Look for an identical tree that already passed the tests (tag builds)
+        id: test-reuse
+        if: needs.version.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENMS_IDENTITY: ${{ steps.openms-id.outputs.identity }}
+        run: |
+          bash fastag/.github/scripts/tested-tree.sh windows-x64
+          # The shared Configure, Build and validator steps read this.
+          grep -q '^reuse=true$' "$GITHUB_OUTPUT" && echo "TESTS_REUSED=true" >> "$GITHUB_ENV" || true
+
       - *w12
       - *w13
       - *w14
@@ -1768,6 +1729,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           sparse-checkout: |
             tools
             test/fixtures
@@ -1979,6 +1941,11 @@ jobs:
   release-assets:
     if: needs.version.outputs.release != '' && needs.version.outputs.promote != 'true'
     needs: [version, windows-x64, windows-x64-test, installed-app, installed-app-scopes]
+    # One writer of this release at a time, with ci.yml's publisher
+    # (release-complete there): never cancelled while it runs.
+    concurrency:
+      group: release-${{ needs.version.outputs.release || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     # A ceiling: the job takes about a minute. v1.16.4's sat 53 minutes in a
     # stalled artifact download (its rerun took one).
@@ -2027,45 +1994,31 @@ jobs:
   # The OpenMS installs the build jobs staged, as immutable assets of the
   # deps release deps-openms-<OPENMS_REF, 8> (created here as a PRERELEASE,
   # never Latest, at this commit; existing assets are never replaced). Only
-  # main and v* tag pushes: no pull request or dispatch ever writes it.
+  # main pushes (of code): no tag, pull request or dispatch ever writes it.
   deps-openms:
-    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
-    needs: [windows-x64]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.code != 'false' }}
+    needs: [version, windows-x64]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write
       actions: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
+          path: fastag
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         timeout-minutes: 10
         with:
           pattern: openms-prebuilt-*
           path: prebuilt
           merge-multiple: true
-      - name: Upload what the deps release lacks
+      - name: Upload the pinned installs the deps release lacks
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          files=(prebuilt/*.tar.gz)
-          [ ${#files[@]} -gt 0 ] || { echo "nothing staged: the deps release has every install"; exit 0; }
-          rel=${OPENMS_DEPS_RELEASE:-deps-openms-${OPENMS_REF:0:8}}
-          if ! gh release view "$rel" > /dev/null 2>&1; then
-            gh release create "$rel" --prerelease --latest=false --target "$GITHUB_SHA" --title "$rel" \
-              --notes "OpenMS $OPENMS_REF, built for FASTag's CI (one install per platform and toolchain, the actions/cache key as the file name, with its sha256). Not a FASTag release." \
-              || gh release view "$rel" > /dev/null
-          fi
-          have=$(gh release view "$rel" --json assets,isPrerelease --jq '.assets[].name')
-          [ "$(gh release view "$rel" --json isPrerelease --jq .isPrerelease)" = true ] || { echo "::error::$rel is not a prerelease"; exit 1; }
-          for f in "${files[@]}"; do
-            n=$(basename "$f")
-            if grep -qxF "$n" <<< "$have"; then echo "$rel has $n"; continue; fi
-            gh release upload "$rel" "$f" "$f.sha256"
-            echo "- uploaded $n to $rel" >> "$GITHUB_STEP_SUMMARY"
-          done
+        run: bash fastag/.github/scripts/openms-prebuilt.sh upload prebuilt
 
   # ------------------------------------------------- Rust dependency cache
   # The release profile's compiled dependencies for the Tauri builds, saved
@@ -2075,7 +2028,8 @@ jobs:
   # everything bundle- or resource-related stay out. Nothing to do -- a
   # lookup of about a second -- unless Cargo.lock or the toolchain changed.
   cargo-warm:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.code != 'false'
+    needs: [version]
     runs-on: windows-2022
     timeout-minutes: 45
     steps:
@@ -2185,6 +2139,14 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         timeout-minutes: 10
         with:
+          pattern: openms-identity-*
+          path: identity
+          merge-multiple: true
+      - name: The shipped CLI was built against the tested OpenMS
+        run: bash .github/scripts/openms-identity.sh check identity windows-x64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        timeout-minutes: 10
+        with:
           name: rc-part-windows-x64
           path: parts
       - name: Write the manifest
@@ -2198,7 +2160,7 @@ jobs:
           wid=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
           mkdir -p rc
           python3 .github/scripts/rc-manifest.py merge --out rc/manifest.json \
-            --require "FASTag-$V-windows-x64.zip" --require "FASTag-$V-gui-windows-x64-setup.exe" \
+            --require "FASTag-$V-windows-x64.zip" --require "FASTag-$V-gui-windows-x64-setup.exe" --exact \
             --meta "tree=$tree" --meta "version=$V" --meta "run_id=$GITHUB_RUN_ID" --meta "run_attempt=$GITHUB_RUN_ATTEMPT" \
             --meta "workflow_id=$wid" --meta "workflow=$GITHUB_WORKFLOW" --meta "commit=$GITHUB_SHA" --meta "ref=$GITHUB_REF" \
             --meta "windows_signing_policy=$POLICY" --meta "windows_signer=$SIGNER" parts/*.json
@@ -2216,6 +2178,11 @@ jobs:
   promote-assets:
     if: needs.version.outputs.promote == 'true'
     needs: [version]
+    # One writer of this release at a time, with ci.yml's publisher
+    # (release-complete there): never cancelled while it runs.
+    concurrency:
+      group: release-${{ needs.version.outputs.release || github.run_id }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
@@ -2258,7 +2225,7 @@ jobs:
           find promoted -type f -exec basename {} \; | tools/release_assets.sh check "$V"
           bash tools/check_no_appledouble.sh promoted/*.zip
           bash .github/scripts/release-upload.sh "$ID" promoted/*
-          gh api "repos/$GH_REPO/releases/$ID" > "$RUNNER_TEMP/release.json"
+          gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/release.json"
           python3 .github/scripts/rc-manifest.py release "$M" "$RUNNER_TEMP/release.json"
           cp "$M" promoted-manifest.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -2380,27 +2347,41 @@ jobs:
           for r in $list; do
             [ "${r#*=}" = success ] || { echo "::error::${r%%=*} was ${r#*=}"; exit 1; }
           done
+      # A rebuilt release: the shipped CLI was built against the OpenMS and
+      # MSVC its tests ran with (promoted: release-candidate checked it).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.version.outputs.promote != 'true'
+        timeout-minutes: 10
+        with:
+          pattern: openms-identity-*
+          path: identity
+          merge-multiple: true
+      - name: The shipped CLI was built against the tested OpenMS
+        if: needs.version.outputs.promote != 'true'
+        run: bash .github/scripts/openms-identity.sh check identity windows-x64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         timeout-minutes: 10
         with:
           name: ${{ needs.version.outputs.promote == 'true' && 'promoted-manifest' || 'rel-part-windows' }}
           path: expect
       # The two files on the release are exactly those (name, size, sha256);
-      # then the release gates for ci.yml, which publishes only after them
-      # (wait-release-gates.sh): this release, this commit, this run, and
-      # the two files' digests.
+      # then the receipt for ci.yml, which publishes only after it
+      # (wait-release-gates.sh): this release and its id, this commit, this
+      # run and attempt, and the two files' digests.
       - name: The installer and the zip are on the release, as gated
         run: |
           set -euo pipefail
           f=$(find expect -name '*.json' | head -1)
-          gh api "repos/$GH_REPO/releases/$ID" > "$RUNNER_TEMP/release.json"
+          bash .github/scripts/release-draft.sh is-draft "$ID"
+          gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/release.json"
           python3 .github/scripts/rc-manifest.py release "$f" "$RUNNER_TEMP/release.json"
-          for a in "FASTag-$V-windows-x64.zip" "FASTag-$V-gui-windows-x64-setup.exe"; do
-            jq -e --arg n "$a" '.files | any(.name == $n)' "$f" > /dev/null || { echo "MISSING from what this run gated: $a"; exit 1; }
-          done
+          # Exactly the two Windows files of the fixed release set.
+          diff <(jq -r '.files[].name' "$f" | LC_ALL=C sort) <(tools/release_assets.sh expected "$V" windows)
           mkdir -p gates
-          jq --arg r "$REL" --arg c "$GITHUB_SHA" --argjson run "$GITHUB_RUN_ID" \
-            '{release: $r, commit: $c, run: $run, files: [.files[] | {name, size, sha256}]}' "$f" > gates/gates.json
+          jq --arg r "$REL" --argjson rid "$ID" --arg c "$GITHUB_SHA" --argjson run "$GITHUB_RUN_ID" \
+            --argjson att "$GITHUB_RUN_ATTEMPT" --arg ev "$GITHUB_EVENT_NAME" --arg ref "$GITHUB_REF" \
+            '{release: $r, release_id: $rid, commit: $c, run: $run, run_attempt: $att, event: $ev, ref: $ref,
+              files: [.files[] | {name, size, sha256}]}' "$f" > gates/gates.json
           cat gates/gates.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

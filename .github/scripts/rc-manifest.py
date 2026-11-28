@@ -13,7 +13,8 @@ of building them again (.github/scripts/release-candidate.sh finds the run;
 this script checks every byte).
 
   rc-manifest.py part --job J --artifact A [--group G] --out F NAME=PATH...
-  rc-manifest.py merge --out M [--meta K=V]... [--require NAME]... PART...
+  rc-manifest.py merge --out M [--meta K=V]... [--require NAME]... [--exact] PART...
+        (--exact: the files are exactly the required ones, nothing more)
   rc-manifest.py verify M --tree T --version V --run-id R --workflow-id W [--meta K=V]...
   rc-manifest.py list M [--group G]            (artifact<TAB>path<TAB>name<TAB>sha256 per file)
   rc-manifest.py check M --dir D --out O [--group G]
@@ -107,6 +108,9 @@ def cmd_merge(a):
     missing = [n for n in a.require or [] if n not in names]
     if missing:
         die("the candidate lacks " + ", ".join(missing))
+    extra = sorted(names - set(a.require or [])) if a.exact else []
+    if extra:
+        die("the candidate has files outside the release set: " + ", ".join(extra))
     m = {"schema": SCHEMA}
     m.update(meta_pairs(a.meta))
     for k in ("tree", "version", "run_id", "workflow_id"):
@@ -232,7 +236,8 @@ def main():
     p = sp.add_parser("part"); p.add_argument("--job", required=True); p.add_argument("--artifact", required=True)
     p.add_argument("--group"); p.add_argument("--out", required=True); p.add_argument("files", nargs="+")
     p = sp.add_parser("merge"); p.add_argument("--out", required=True); p.add_argument("--meta", action="append")
-    p.add_argument("--require", action="append"); p.add_argument("parts", nargs="*")
+    p.add_argument("--require", action="append"); p.add_argument("--exact", action="store_true")
+    p.add_argument("parts", nargs="*")
     p = sp.add_parser("verify"); p.add_argument("manifest"); p.add_argument("--tree", required=True)
     p.add_argument("--version", required=True); p.add_argument("--run-id", required=True)
     p.add_argument("--workflow-id", required=True); p.add_argument("--meta", action="append")

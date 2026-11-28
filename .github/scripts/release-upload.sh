@@ -5,7 +5,9 @@
 # by tag name: an asset of the same name is deleted first (the release is a
 # draft), then the file goes up through the uploads endpoint, up to 3
 # attempts each, and the asset the API then lists must have the file's size
-# and sha256 digest. Prints "<sha256>  <name>" per file.
+# and sha256 digest. Prints "<sha256>  <name>" per file. Before every
+# delete and every upload the release must still be a draft
+# (release-draft.sh is-draft): a published release is never written to.
 #
 # Needs GH_TOKEN (contents: write) and GH_REPO or GITHUB_REPOSITORY.
 set -euo pipefail
@@ -15,6 +17,7 @@ REPO="${GH_REPO:-${GITHUB_REPOSITORY:?GH_REPO or GITHUB_REPOSITORY}}"
 API="${GH_UPLOAD_URL:-https://uploads.github.com}"
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
 assets() { gh api "repos/$REPO/releases/$ID/assets?per_page=100" --paginate; }
+draft() { bash "$(dirname "$0")/release-draft.sh" is-draft "$ID" || exit 1; }
 for f in "$@"; do
   [ -f "$f" ] || { echo "::error::release-upload.sh: no file $f" >&2; exit 1; }
   name=$(basename "$f"); want=$(sha "$f"); size=$(wc -c < "$f" | tr -d ' ')
@@ -22,8 +25,10 @@ for f in "$@"; do
   for i in 1 2 3; do
     # The same name, from an earlier attempt or a failed upload: replaced.
     for old in $(assets | jq -r --arg n "$name" '.[] | select(.name == $n) | .id'); do
+      draft
       gh api -X DELETE "repos/$REPO/releases/assets/$old" > /dev/null
     done
+    draft
     if gh api -X POST -H "Content-Type: application/octet-stream" \
          "$API/repos/$REPO/releases/$ID/assets?name=$name" --input "$f" > /dev/null; then
       got=$(assets | jq -r --arg n "$name" '[.[] | select(.name == $n)] | if length == 1 then "\(.[0].size) \(.[0].digest // "")" else "" end')

@@ -45,16 +45,15 @@ try: print(json.load(sys.stdin).get(sys.argv[1], ""))
 except Exception: print("")' "$1"; }
 left() { echo $(( DEADLINE - $(date +%s) )); }
 # Runs "$@" for at most min($1, what is left) seconds: TERM, KILL 10 s later.
-# NOCAP=1: the full s (stapling an accepted submission is not cut short).
 bounded() {
   local s=$1 l; shift; l=$(left)
-  [ "${NOCAP:-0}" = 1 ] || { [ "$l" -lt "$s" ] && s=$l; }
+  [ "$l" -lt "$s" ] && s=$l
   [ "$s" -gt 0 ] || return 124
   perl -e '
     my $s = shift; my $pid = fork // die "fork: $!";
     if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
     local $SIG{ALRM} = sub { kill "TERM", -$pid; sleep 10; kill "KILL", -$pid; waitpid $pid, 0; exit 124 };
-    alarm $s; waitpid $pid, 0; alarm 0; exit($? >> 8)' "$s" "$@"
+    alarm $s; waitpid $pid, 0; alarm 0; exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$s" "$@"
 }
 
 IDFILE="${RUNNER_TEMP:-/tmp}/notary-$LABEL.id"
@@ -111,12 +110,16 @@ while :; do
   sleep "$SLEEP"
 done
 
+# Stapling an accepted submission has a budget of its own (STAPLE_BUDGET,
+# default 900 s from here), not what is left of the notary deadline: every
+# staple and validate call, and the pauses between, fit in it.
+DEADLINE=$(( $(date +%s) + ${STAPLE_BUDGET:-900} ))
 for i in 1 2 3; do
-  if NOCAP=1 bounded 300 xcrun stapler staple "$FILE"; then
-    NOCAP=1 bounded 120 xcrun stapler validate "$FILE" && exit 0
+  if bounded 300 xcrun stapler staple "$FILE"; then
+    bounded 120 xcrun stapler validate "$FILE" && exit 0
   fi
-  echo "stapling $LABEL, attempt $i failed"
-  [ "$i" -lt 3 ] && sleep $((i * SLEEP))
+  echo "stapling $LABEL, attempt $i failed ($(left) s of the staple budget left)"
+  [ "$i" -lt 3 ] && [ "$(left)" -gt $((i * SLEEP)) ] && sleep $((i * SLEEP))
 done
 echo "::error::$LABEL: notarized (submission $id) but the ticket could not be stapled"
 exit 1

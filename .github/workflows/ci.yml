@@ -208,43 +208,30 @@ jobs:
           sparse-checkout: |
             CMakeLists.txt
             tools/release_assets.sh
-            .github/docs-only.txt
             .github/scripts
           sparse-checkout-cone-mode: false
       # A pull request or main push that changes only files of
-      # .github/docs-only.txt (screenshots, the manual, ...) skips every build
-      # and test job: they report as skipped, the run stays green. Tags,
-      # dispatches and anything else: code=true.
+      # .github/docs-only.txt (screenshots, review notes) skips every build
+      # and test job: they report as skipped, the run stays green. The change
+      # is the git diff between the event's two revisions (a PR: its base and
+      # the merge commit CI tests; a main push: event.before and the pushed
+      # commit), judged by the allowlist of the base (.github/scripts/docs-only.sh:
+      # a change to the allowlist or to .github/ is never documentation).
+      # Tags, dispatches and anything else: code=true.
       - name: Documentation-only change?
         id: changes
         env:
-          GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}
-          PR: ${{ github.event.pull_request.number }}
-          BEFORE: ${{ github.event.before }}
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
         run: |
           set -uo pipefail
-          files=""
-          if [ "$EVENT" = pull_request ] && [ -n "$PR" ]; then
-            files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename') || files=""
-          elif [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ] && [[ "$BEFORE" =~ ^[0-9a-f]{40}$ ]] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
-            files=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BEFORE...$GITHUB_SHA" --jq '.files[].filename') || files=""
-          fi
           code=true
-          if [ -n "$files" ] && [ -f .github/docs-only.txt ]; then
-            mapfile -t pats < <(grep -v '^#' .github/docs-only.txt | grep .)
-            code=false
-            while IFS= read -r f; do
-              hit=0
-              for p in "${pats[@]}"; do
-                # shellcheck disable=SC2053  # the patterns are globs
-                if [[ "$f" == $p ]]; then hit=1; break; fi
-              done
-              [ "$hit" = 1 ] || { code=true; echo "code change: $f"; break; }
-            done <<< "$files"
+          if [ "$EVENT" = pull_request ] || { [ "$EVENT" = push ] && [ "$GITHUB_REF" = refs/heads/main ]; }; then
+            code=$(bash .github/scripts/docs-only.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^code=//p')
+            [ "$code" = false ] || code=true
           fi
           echo "code=$code" >> "$GITHUB_OUTPUT"
-          [ "$code" = true ] || echo "### Documentation only ($(wc -l <<< "$files") files): build and test jobs skipped" >> "$GITHUB_STEP_SUMMARY"
+          [ "$code" = true ] || echo "### Documentation only: build and test jobs skipped" >> "$GITHUB_STEP_SUMMARY"
       - id: v
         env:
           TAG: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
@@ -308,8 +295,8 @@ jobs:
       #     RELEASE_FORCE_REBUILD naming the tag: everything is built and
       #     tested as before.
       #   release_id: the draft (release-draft.sh create: the one creator;
-      #     a published release is refused unless the repository variable
-      #     RELEASE_REPAIR names the tag; promote_to only ever a draft).
+      #     a published release is always refused: no run writes to what the
+      #     public already sees; promote_to only ever an existing draft).
       # Incompatible inputs are refused before anything runs.
       - name: Release intent, promotion and the draft
         id: rc
@@ -320,7 +307,6 @@ jobs:
           IS_TAG_PUSH: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
           PROMOTE_TO: ${{ inputs.promote_to }}
           FORCE: ${{ inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name) }}
-          REPAIR: ${{ vars.RELEASE_REPAIR != '' && vars.RELEASE_REPAIR == github.ref_name }}
           DRY: ${{ inputs.gui_dry_run }}
           FULL: ${{ inputs.gui_full_payload }}
           FORCE_INPUT: ${{ inputs.force_rebuild }}
@@ -334,7 +320,6 @@ jobs:
             REL=$PROMOTE_TO; PUBLISH=false; export RELEASE_DRAFT_ONLY=1
           elif [ "$IS_TAG_PUSH" = true ]; then
             REL=$GITHUB_REF_NAME; PUBLISH=true
-            [ "$REPAIR" = true ] && export RELEASE_ALLOW_PUBLISHED=1
           else
             [ "$FORCE_INPUT" != true ] || { echo "::error::force_rebuild needs promote_to"; exit 1; }
             { echo "release="; echo "publish=false"; echo "promote=false"; echo "release_id="; } >> "$GITHUB_OUTPUT"
@@ -408,6 +393,20 @@ jobs:
           init-shell: bash
           cache-environment: true
 
+      # The OpenMS cache key: the pin, platform, toolchain, conda environment,
+      # deployment target, .NET SDK and the build recipe itself (the sha256 of
+      # .github/scripts/build-openms.sh). The installs cached before the
+      # recipe moved into that script (key ...-v1) were built by the same
+      # commands; they restore while the recipe is that one (OPENMS_RECIPE_V1).
+      - &s03k
+        name: OpenMS cache key
+        id: openms-key
+        shell: bash
+        env:
+          BASE: openms-${{ env.OPENMS_REF }}-${{ matrix.name }}-${{ matrix.toolchain }}-${{ hashFiles('.github/env/openms.yml') }}-osx${{ env.MACOS_MIN_VERSION }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}
+          RECIPE: .github/scripts/build-openms.sh
+        run: bash .github/scripts/openms-key.sh
+
       # OpenMS: restored from the cache, or built from source and saved at once,
       # so a later FASTag failure in this job cannot keep the build from the
       # cache (actions/cache would save only from a successful job).
@@ -417,42 +416,27 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: openms-install
-          key: openms-${{ env.OPENMS_REF }}-${{ matrix.name }}-${{ matrix.toolchain }}-${{ hashFiles('.github/env/openms.yml') }}-osx${{ env.MACOS_MIN_VERSION }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}-v1
+          key: ${{ steps.openms-key.outputs.key }}
+          restore-keys: ${{ steps.openms-key.outputs.legacy }}
 
-      # A cache miss (an eviction, a new pin): the same install as a prebuilt
-      # asset of the deps release (deps-openms-<OPENMS_REF, 8>: a prerelease,
-      # never Latest, written only by main and tag pushes), sha256-checked, in
-      # seconds; only when that is missing too is OpenMS built from source.
+      # Nothing restored (an eviction, a new pin): the same install as a
+      # prebuilt asset of the deps release deps-openms-<OPENMS_REF, 8>, used
+      # only when its tree digest is pinned in .github/env/openms-prebuilt.sha256
+      # (.github/scripts/openms-prebuilt.sh); otherwise OpenMS is built here.
       - &s03b
         name: Fetch the prebuilt OpenMS (cache miss)
         id: openms-prebuilt
-        if: steps.openms-cache.outputs.cache-hit != 'true'
+        if: steps.openms-cache.outputs.cache-matched-key == ''
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: openms-${{ env.OPENMS_REF }}-${{ matrix.name }}-${{ matrix.toolchain }}-${{ hashFiles('.github/env/openms.yml') }}-osx${{ env.MACOS_MIN_VERSION }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}-v1
-        run: |
-          set -uo pipefail
-          sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
-          rel=${OPENMS_DEPS_RELEASE:-deps-openms-${OPENMS_REF:0:8}}
-          d="$RUNNER_TEMP/openms-prebuilt"; rm -rf "$d"; mkdir -p "$d"
-          start=$(date +%s)
-          if gh release download "$rel" --repo "$GITHUB_REPOSITORY" -p "$KEY.tar.gz" -p "$KEY.tar.gz.sha256" -D "$d"; then
-            (cd "$d" && sha -c "$KEY.tar.gz.sha256") || { echo "::error::the prebuilt OpenMS in $rel does not match its sha256"; exit 1; }
-            # Relative archive path: GNU tar reads "D:..." as a remote host.
-            ws=$PWD; rm -rf openms-install
-            (cd "$d" && tar -xzf "$KEY.tar.gz" -C "$ws") || { echo "::error::the prebuilt OpenMS did not unpack"; exit 1; }
-            rm -rf "$d"
-            echo "got=true" >> "$GITHUB_OUTPUT"
-            echo "prebuilt OpenMS from $rel in $(( $(date +%s) - start )) s" | tee -a "$GITHUB_STEP_SUMMARY"
-          else
-            echo "got=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::no prebuilt OpenMS $KEY in $rel: building it from source (about an hour)"
-          fi
+          KEY: ${{ steps.openms-key.outputs.key }}
+          LEGACY: ${{ steps.openms-key.outputs.legacy }}
+        run: bash .github/scripts/openms-prebuilt.sh fetch
 
       - &s04
         name: Check out OpenMS at the pinned commit
-        if: steps.openms-cache.outputs.cache-hit != 'true' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -476,7 +460,7 @@ jobs:
       # every run).
       - &s05
         name: Install the .NET SDK (OpenMS Thermo bridge)
-        if: steps.openms-cache.outputs.cache-hit != 'true' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -486,40 +470,9 @@ jobs:
 
       - &s06
         name: Build and install OpenMS
-        if: steps.openms-cache.outputs.cache-hit != 'true' && steps.openms-prebuilt.outputs.got != 'true'
+        if: steps.openms-cache.outputs.cache-matched-key == '' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash -el {0}
-        run: |
-          set -euo pipefail
-          # The flags the cluster build of this commit used, minus the TOPP
-          # tools: FASTag links libOpenMS and OpenMS_CLI, which build without
-          # them. No GUI, pyOpenMS, docs or tests. The vendor readers ON
-          # (1.15.2): timsTOF (opentims) and Thermo (bridge, built by the SDK
-          # above; DOTNET_ROOT for its build-time runs).
-          # mzPeak ON (the vendored library); Arrow shared, from conda.
-          export DOTNET_ROOT="$RUNNER_TEMP/dotnet-sdk" DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
-          OSX_MIN=()
-          if [ "$RUNNER_OS" = macOS ]; then
-            export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION"
-            OSX_MIN=(-DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION")
-          fi
-          cmake -S openms-src -B openms-build -G Ninja "${OSX_MIN[@]}" \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DCMAKE_INSTALL_PREFIX="$GITHUB_WORKSPACE/openms-install" \
-            -DCMAKE_PREFIX_PATH="$CONDA_PREFIX" \
-            -DOPENMS_USE_VCPKG=OFF \
-            -DOPENMS_ENABLE_MZPEAK=ON \
-            -DARROW_USE_STATIC=OFF \
-            -DWITH_GUI=OFF -DPYOPENMS=OFF -DENABLE_DOCS=OFF -DHAS_XSERVER=OFF \
-            -DWITH_OPENTIMS=ON -DWITH_THERMO_RAW=ON \
-            -DDOTNET_EXECUTABLE="$RUNNER_TEMP/dotnet-sdk/dotnet" \
-            -DMT_ENABLE_OPENMP=ON -DMT_REQUIRE_OPENMP=ON \
-            -DBUILD_TOPP_TOOLS=OFF \
-            -DINSTALL_OPENMS_EXAMPLES=OFF \
-            -DBUILD_TESTING=OFF
-          # One job per core: some OpenMS translation units need well over
-          # a gigabyte, and the macOS runner has 7 GB for 3 cores.
-          cmake --build openms-build --parallel "$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)"
-          cmake --install openms-build
+        run: bash .github/scripts/build-openms.sh
 
       - &s08
         name: Verify the OpenMS install
@@ -541,37 +494,51 @@ jobs:
           find openms-install/include -name 'BrukerTimsFile.h' | grep -q .
           grep -m1 -oE 'PACKAGE_VERSION "[^"]+"' openms-install/lib/cmake/OpenMS/OpenMSConfigVersion.cmake
 
-      # Saved once verified, at once (before anything of FASTag's runs).
+      # The install the CLI is built against, as the release gates compare it:
+      # its tree digest plus the compiler's version line, per leg and role
+      # (build: the shipped CLI; test: the CLI ctest ran). release-candidate
+      # and release-complete require build == test for every leg, and a tag's
+      # test reuse requires the earlier run's test identity to be this one.
+      - &s08i
+        name: Record the OpenMS identity
+        id: openms-id
+        shell: bash -el {0}
+        env:
+          LEG: ${{ matrix.name }}
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash .github/scripts/openms-identity.sh record "$LEG" "${FASTAG_BUILD_TARGET:+build}" "$(${CXX:-c++} --version | head -1)"
+      - &s08u
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: openms-identity-${{ matrix.name }}-${{ env.FASTAG_BUILD_TARGET && 'build' || 'test' }}
+          path: openms-identity/
+          retention-days: 30
+          if-no-files-found: error
+
+      # Saved once verified, at once (before anything of FASTag's runs), under
+      # the exact key: when nothing was restored, and on main pushes (an
+      # install restored by the legacy key is saved under the recipe key in
+      # main's scope, which every branch reads; a branch does not duplicate it).
       - &s07
         name: Save OpenMS
-        if: steps.openms-cache.outputs.cache-hit != 'true'
+        if: steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-cache.outputs.cache-matched-key == '' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: openms-install
-          key: openms-${{ env.OPENMS_REF }}-${{ matrix.name }}-${{ matrix.toolchain }}-${{ hashFiles('.github/env/openms.yml') }}-osx${{ env.MACOS_MIN_VERSION }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}-v1
+          key: ${{ steps.openms-key.outputs.key }}
 
-      # Main and tag pushes only: the install this job has (from the cache or
-      # just built) becomes the deps release's asset when that lacks it, so a
-      # later miss downloads it instead of building (job deps-openms uploads).
-      - name: Stage the OpenMS install for the deps release (main and tag pushes)
+      # Main pushes only: the install this job has (from the cache or just
+      # built) becomes the deps release's asset when that lacks it and its
+      # digest is the pinned one, so a later miss downloads it instead of
+      # building (job deps-openms uploads; openms-prebuilt.sh stage).
+      - name: Stage the OpenMS install for the deps release (main pushes)
         id: openms-stage
-        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          KEY: openms-${{ env.OPENMS_REF }}-${{ matrix.name }}-${{ matrix.toolchain }}-${{ hashFiles('.github/env/openms.yml') }}-osx${{ env.MACOS_MIN_VERSION }}-vendor-dotnet${{ env.DOTNET_SDK_VERSION }}-v1
-        run: |
-          set -euo pipefail
-          sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
-          rel=${OPENMS_DEPS_RELEASE:-deps-openms-${OPENMS_REF:0:8}}
-          if gh release view "$rel" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' 2>/dev/null | grep -qxF "$KEY.tar.gz"; then
-            echo "$rel has $KEY.tar.gz"; echo "stage=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          mkdir -p openms-prebuilt
-          tar -czf "openms-prebuilt/$KEY.tar.gz" openms-install
-          (cd openms-prebuilt && sha "$KEY.tar.gz" > "$KEY.tar.gz.sha256")
-          ls -l openms-prebuilt
-          echo "stage=true" >> "$GITHUB_OUTPUT"
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash .github/scripts/openms-prebuilt.sh stage
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: steps.openms-stage.outputs.stage == 'true'
         with:
@@ -2078,31 +2045,36 @@ jobs:
         include: ${{ fromJSON(needs.version.outputs.linux_legs) }}
     steps: &test-steps
       - *s01
-      # A v* tag build does not re-run ctest when an earlier push or dispatch
-      # run of this workflow (the release dry run, the main push of the merge
-      # commit) has the SAME git tree and a successful Test step in the job of
-      # the same name. Any API error, a PR, a main push or a dispatch: the
-      # tests run as before. The run it relied on is named in the log and the
-      # job summary.
-      - name: Look for an identical tree that already passed the tests (tag builds)
-        id: test-reuse
-        if: needs.version.outputs.publish == 'true'
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          bash .github/scripts/tested-tree.sh "${{ matrix.name }}"
-          # The shared Configure, Build and validator steps read this.
-          grep -q '^reuse=true$' "$GITHUB_OUTPUT" && echo "TESTS_REUSED=true" >> "$GITHUB_ENV" || true
-
       - *s02
+      - *s03k
       - *s03
       - *s03b
       - *s04
       - *s05
       - *s06
       - *s08
+      - *s08i
+      - *s08u
       - *s07
+      # A v* tag build does not re-run ctest when an earlier push or dispatch
+      # run of this workflow (the release dry run, the main push of the merge
+      # commit) has the SAME git tree, a successful Test step in the job of
+      # the same name AND this job's OpenMS identity (step openms-id: the
+      # install's digest and the compiler). Any API error, a PR, a main push
+      # or a dispatch: the tests run as before. The run it relied on is named
+      # in the log and the job summary.
+      - name: Look for an identical tree that already passed the tests (tag builds)
+        id: test-reuse
+        if: needs.version.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OPENMS_IDENTITY: ${{ steps.openms-id.outputs.identity }}
+        run: |
+          bash .github/scripts/tested-tree.sh "${{ matrix.name }}"
+          # The shared Configure, Build and validator steps read this.
+          grep -q '^reuse=true$' "$GITHUB_OUTPUT" && echo "TESTS_REUSED=true" >> "$GITHUB_ENV" || true
+
       - *s09
       - *s10
       - *s11
@@ -2721,11 +2693,11 @@ jobs:
       tarball: ${{ steps.assets.outputs.tarball }}
     steps: *gui-linux-steps
 
-  # The AppImage, best-effort (GUI-DESIGN section 8), in a job of its own:
-  # beside the .deb job rather than after it, so the required .deb and
-  # tarball and their smoke jobs never wait for it, and a failure here holds
-  # back only the AppImage (continue-on-error: the run stays green, the
-  # AppImage smoke jobs and the upload skip it). The same staged CLI and
+  # The AppImage, in a job of its own beside the .deb job rather than after
+  # it, so the .deb and tarball and their smoke jobs never wait for it. A
+  # release gate since 1.16.5: every release carries both AppImages (the
+  # fixed 16-file set, tools/release_assets.sh expected), so a failure here
+  # fails the release like any other build. The same staged CLI and
   # notices as the .deb job (its steps by alias), then the Thermo reader
   # removed, the AppImage built and checked, named, and uploaded as its own
   # artifact, which only the AppImage smoke jobs download.
@@ -2735,7 +2707,6 @@ jobs:
     needs: [version, build-linux-x64]
     runs-on: ubuntu-22.04
     timeout-minutes: 120
-    continue-on-error: true
     env:
       GUI_ARCH: x64
     outputs:
@@ -2892,7 +2863,6 @@ jobs:
     needs: [version, build-linux-arm64]
     runs-on: ubuntu-22.04-arm
     timeout-minutes: 120
-    continue-on-error: true
     env:
       GUI_ARCH: arm64
     outputs:
@@ -3178,8 +3148,8 @@ jobs:
   # Windows attach steps, but only after the .deb smoke passed on both
   # Ubuntu releases. The .deb is fastag-gui_<version>_amd64.deb; the tarball
   # and the AppImage are FASTag-<version>-gui-linux-x64.tar.gz and
-  # .AppImage (named in job gui-linux). The AppImage goes up only when it launched on
-  # both Ubuntu releases. Rocky/RHEL 9 is not supported by the desktop app
+  # .AppImage (named in job gui-linux), which goes up only after it launched
+  # on both Ubuntu releases (both required). Rocky/RHEL 9 is not supported by the desktop app
   # (decision of 2026-11-07: glibc 2.34 and WebKitGTK API 4.0 only; the CLI
   # covers RHEL-family systems), so no job tests it. Never on a dry run: that
   # run's artifact FASTag-gui-linux-x64 is the thing to open and check by
@@ -3193,7 +3163,7 @@ jobs:
   # attaching anything, so a tag cut before PR b lands ships no Linux GUI
   # and release-complete turns red on the missing .deb and tarball.
   gui-linux-release:
-    if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.outputs.promote != 'true' && needs.build-linux-x64.result == 'success' && needs.gui-linux.result == 'success' && needs.gui-linux-smoke-deb.result == 'success' }}
+    if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.outputs.promote != 'true' && needs.build-linux-x64.result == 'success' && needs.gui-linux.result == 'success' && needs.gui-linux-smoke-deb.result == 'success' && needs.gui-linux-appimage.result == 'success' && needs.gui-linux-smoke-appimage.result == 'success' }}
     needs: [version, build-linux-x64, gui-linux, gui-linux-appimage, gui-linux-smoke-deb, gui-linux-smoke-appimage]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -3222,13 +3192,12 @@ jobs:
           }
       # The files the smoke jobs passed, under their release names: the
       # .deb and the GUI tarball, the CLI tarball (the portable one the GUI
-      # jobs staged), and the AppImage only when it launched on both Ubuntu
+      # jobs staged), and the AppImage, which launched on both Ubuntu
       # releases. Attached by release id, each checked by its digest
       # (release-upload.sh); what went up is recorded for release-complete.
       - name: Attach the Linux x64 files to the draft
         env:
           ID: ${{ needs.version.outputs.release_id }}
-          APPIMAGE_OK: ${{ needs.gui-linux-smoke-appimage.result == 'success' }}
           DEB: ${{ needs.gui-linux.outputs.deb }}
           TGZ: ${{ needs.gui-linux.outputs.tarball }}
           APPIMAGE: ${{ needs.gui-linux-appimage.outputs.appimage_file }}
@@ -3242,13 +3211,11 @@ jobs:
             || { echo "::error::the artifact's files are '$DEB' and '$TGZ', not this version's"; exit 1; }
           mv "a/deb/$DEB" "a/deb/$TGZ" up/
           mv a/cli/FASTag-linux-x64-portable.tar.gz "up/FASTag-$V-linux-x64.tar.gz"
-          if [ "$APPIMAGE_OK" = true ]; then
-            bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-gui-linux-x64-appimage a/app 3 300
-            mv "a/app/$APPIMAGE" up/
-          else
-            echo "::warning::no AppImage on this release (not built, or it did not launch on both Ubuntu releases)"
-          fi
-          find up -type f -exec basename {} \; | tools/release_assets.sh check "$V"
+          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-gui-linux-x64-appimage a/app 3 300
+          [ "$APPIMAGE" = "FASTag-$V-gui-linux-x64.AppImage" ] || { echo "::error::the AppImage is '$APPIMAGE', not this version's"; exit 1; }
+          mv "a/app/$APPIMAGE" up/
+          # Exactly this leg's four files of the fixed set.
+          diff <(ls up | LC_ALL=C sort) <(tools/release_assets.sh expected "$V" unix | grep -E -- '-linux-x64\.|_amd64\.deb$')
           # The AppImage was checked in its own job, on its own architecture
           # (the check extracts it by running it).
           find up -type f ! -name '*.AppImage' -exec bash tools/check_no_appledouble.sh {} +
@@ -3264,10 +3231,10 @@ jobs:
 
   # Attaches the arm64 bundles as gui-linux-release attaches x64: only on a
   # tag, only after the arm64 .deb smoke passed on both Ubuntu releases, the
-  # AppImage only when it launched on both. release-complete requires the
-  # arm64 .deb and tarball from 1.15.0 on, as it does the x64 ones.
+  # AppImage after it launched on both. release-complete requires all four,
+  # as it does the x64 ones.
   gui-linux-arm64-release:
-    if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.outputs.promote != 'true' && needs.build-linux-arm64.result == 'success' && needs.gui-linux-arm64.result == 'success' && needs.gui-linux-arm64-smoke-deb.result == 'success' }}
+    if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.outputs.promote != 'true' && needs.build-linux-arm64.result == 'success' && needs.gui-linux-arm64.result == 'success' && needs.gui-linux-arm64-smoke-deb.result == 'success' && needs.gui-linux-arm64-appimage.result == 'success' && needs.gui-linux-arm64-smoke-appimage.result == 'success' }}
     needs: [version, build-linux-arm64, gui-linux-arm64, gui-linux-arm64-appimage, gui-linux-arm64-smoke-deb, gui-linux-arm64-smoke-appimage]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -3296,13 +3263,12 @@ jobs:
           }
       # The files the smoke jobs passed, under their release names: the
       # .deb and the GUI tarball, the CLI tarball (the portable one the GUI
-      # jobs staged), and the AppImage only when it launched on both Ubuntu
+      # jobs staged), and the AppImage, which launched on both Ubuntu
       # releases. Attached by release id, each checked by its digest
       # (release-upload.sh); what went up is recorded for release-complete.
       - name: Attach the Linux arm64 files to the draft
         env:
           ID: ${{ needs.version.outputs.release_id }}
-          APPIMAGE_OK: ${{ needs.gui-linux-arm64-smoke-appimage.result == 'success' }}
           DEB: ${{ needs.gui-linux-arm64.outputs.deb }}
           TGZ: ${{ needs.gui-linux-arm64.outputs.tarball }}
           APPIMAGE: ${{ needs.gui-linux-arm64-appimage.outputs.appimage_file }}
@@ -3316,13 +3282,11 @@ jobs:
             || { echo "::error::the artifact's files are '$DEB' and '$TGZ', not this version's"; exit 1; }
           mv "a/deb/$DEB" "a/deb/$TGZ" up/
           mv a/cli/FASTag-linux-arm64-portable.tar.gz "up/FASTag-$V-linux-arm64.tar.gz"
-          if [ "$APPIMAGE_OK" = true ]; then
-            bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-gui-linux-arm64-appimage a/app 3 300
-            mv "a/app/$APPIMAGE" up/
-          else
-            echo "::warning::no AppImage on this release (not built, or it did not launch on both Ubuntu releases)"
-          fi
-          find up -type f -exec basename {} \; | tools/release_assets.sh check "$V"
+          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-gui-linux-arm64-appimage a/app 3 300
+          [ "$APPIMAGE" = "FASTag-$V-gui-linux-arm64.AppImage" ] || { echo "::error::the AppImage is '$APPIMAGE', not this version's"; exit 1; }
+          mv "a/app/$APPIMAGE" up/
+          # Exactly this leg's four files of the fixed set.
+          diff <(ls up | LC_ALL=C sort) <(tools/release_assets.sh expected "$V" unix | grep -E -- '-linux-arm64\.|_arm64\.deb$')
           # The AppImage was checked in its own job, on its own architecture
           # (the check extracts it by running it).
           find up -type f ! -name '*.AppImage' -exec bash tools/check_no_appledouble.sh {} +
@@ -3368,16 +3332,13 @@ jobs:
           set -euo pipefail
           export FETCH_BUDGET=900
           mkdir -p up
-          if [ "$SIGNED" = true ]; then
-            bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-gui-macos-arm64-dmg a/gui 3 300
-            bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-macos-arm64-cli-dmg a/cli 3 300
-            mv "a/gui/FASTag-$V-gui-macos-arm64.dmg" "a/cli/FASTag-$V-macos-arm64.dmg" up/
-          else
-            echo "::warning::no macOS signing secrets: the CLI ships as a tarball, the desktop app not at all"
-            bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-macos-arm64-tarball a/tgz 3 300
-            mv "a/tgz/FASTag-$V-macos-arm64.tar.gz" up/
-          fi
-          find up -type f -exec basename {} \; | tools/release_assets.sh check "$V"
+          # The fixed release set has both signed disk images: no signing
+          # secrets, no macOS files (and release-complete does not publish).
+          [ "$SIGNED" = true ] || { echo "::error::no macOS signing secrets: a release needs both signed, notarized disk images"; exit 1; }
+          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-gui-macos-arm64-dmg a/gui 3 300
+          bash .github/scripts/fetch-artifact.sh "$GITHUB_RUN_ID" FASTag-macos-arm64-cli-dmg a/cli 3 300
+          mv "a/gui/FASTag-$V-gui-macos-arm64.dmg" "a/cli/FASTag-$V-macos-arm64.dmg" up/
+          diff <(ls up | LC_ALL=C sort) <(tools/release_assets.sh expected "$V" unix | grep -E -- '-macos-arm64\.dmg$')
           bash .github/scripts/release-upload.sh "$ID" up/*
           names=(); for f in up/*; do names+=("$(basename "$f")=$f"); done
           python3 .github/scripts/rc-manifest.py part --job macos-release --group macos-arm64 --artifact release \
@@ -3555,45 +3516,30 @@ jobs:
   # The OpenMS installs the build jobs staged, as immutable assets of the
   # deps release deps-openms-<OPENMS_REF, 8> (created here as a PRERELEASE,
   # never Latest, at this commit; existing assets are never replaced). Only
-  # main and v* tag pushes: no pull request or dispatch ever writes it.
+  # main pushes (of code): no tag, pull request or dispatch ever writes it.
   deps-openms:
-    if: ${{ !cancelled() && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
-    needs: [build-linux-x64, build-linux-arm64, build-macos]
+    if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.code != 'false' }}
+    needs: [version, build-linux-x64, build-linux-arm64, build-macos]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
       contents: write
       actions: read
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         timeout-minutes: 10
         with:
           pattern: openms-prebuilt-*
           path: prebuilt
           merge-multiple: true
-      - name: Upload what the deps release lacks
+      - name: Upload the pinned installs the deps release lacks
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          set -euo pipefail
-          shopt -s nullglob
-          files=(prebuilt/*.tar.gz)
-          [ ${#files[@]} -gt 0 ] || { echo "nothing staged: the deps release has every install"; exit 0; }
-          rel=${OPENMS_DEPS_RELEASE:-deps-openms-${OPENMS_REF:0:8}}
-          if ! gh release view "$rel" > /dev/null 2>&1; then
-            gh release create "$rel" --prerelease --latest=false --target "$GITHUB_SHA" --title "$rel" \
-              --notes "OpenMS $OPENMS_REF, built for FASTag's CI (one install per platform and toolchain, the actions/cache key as the file name, with its sha256). Not a FASTag release." \
-              || gh release view "$rel" > /dev/null
-          fi
-          have=$(gh release view "$rel" --json assets,isPrerelease --jq '.assets[].name')
-          [ "$(gh release view "$rel" --json isPrerelease --jq .isPrerelease)" = true ] || { echo "::error::$rel is not a prerelease"; exit 1; }
-          for f in "${files[@]}"; do
-            n=$(basename "$f")
-            if grep -qxF "$n" <<< "$have"; then echo "$rel has $n"; continue; fi
-            gh release upload "$rel" "$f" "$f.sha256"
-            echo "- uploaded $n to $rel" >> "$GITHUB_STEP_SUMMARY"
-          done
+        run: bash .github/scripts/openms-prebuilt.sh upload prebuilt
 
   # ------------------------------------------------- Rust dependency cache
   # The release profile's compiled dependencies for the Tauri builds, saved
@@ -3603,7 +3549,8 @@ jobs:
   # everything bundle- or resource-related stay out. Nothing to do -- a
   # lookup of about a second -- unless Cargo.lock or the toolchain changed.
   cargo-warm:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.code != 'false'
+    needs: [version]
     strategy:
       fail-fast: false
       matrix:
@@ -3713,6 +3660,7 @@ jobs:
             codemeta.json
             tools/release_notes.py
             tools/check_citation_metadata.py
+            .github/scripts/release-draft.sh
           sparse-checkout-cone-mode: false
       # CITATION.cff and codemeta.json must name the tag's version, its
       # CHANGELOG date and its release URLs, or "Cite this repository" cites
@@ -3740,7 +3688,8 @@ jobs:
             echo "not a tag: notes rendered into the job summary only"
             exit 0
           fi
-          # By id: the draft job version made.
+          # By id: the draft job version made, and only while it is a draft.
+          bash .github/scripts/release-draft.sh is-draft "$ID"
           gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F "body=@$RUNNER_TEMP/notes.md" --jq .body | head -3
       # Ask Software Heritage to archive the repository with this tag. Not
       # blocking: the archive's queue or rate limit must not fail a release.
@@ -3761,10 +3710,12 @@ jobs:
   # macOS images notarized, stapled, mounted and started, the GUI's argv
   # against the CLI, the taxonomy asset and the release notes -- and merges
   # the parts the producing jobs wrote into manifest.json: tree, commit,
-  # version, run and attempt, every file's artifact, size and sha256. An
-  # AppImage enters only when it launched on both Ubuntu releases, as on a
-  # tag. A v* tag of the same tree promotes exactly these files (job
-  # version, promote-assets).
+  # version, run and attempt, every file's artifact, size and sha256 --
+  # exactly the 14 files of tools/release_assets.sh expected (unix), the
+  # AppImages included. The shipped CLI of every leg must have been built
+  # against the OpenMS and compiler its tests ran with (openms-identity.sh).
+  # A v* tag of the same tree promotes exactly these files (job version,
+  # promote-assets).
   release-candidate:
     name: release candidate
     if: ${{ !cancelled() && inputs.gui_dry_run && inputs.gui_full_payload }}
@@ -3782,7 +3733,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          sparse-checkout: .github/scripts
+          sparse-checkout: |
+            .github/scripts
+            tools/release_assets.sh
+          sparse-checkout-cone-mode: false
       - name: Every gate passed
         env:
           RESULTS: >-
@@ -3794,11 +3748,22 @@ jobs:
             gui-cli-consistency=${{ needs.gui-cli-consistency.result }} taxonomy-asset=${{ needs.taxonomy-asset.result }}
             release-notes=${{ needs.release-notes.result }}
             gui=${{ needs.gui.result }} gui-windows=${{ needs.gui-windows.result }} tauri-driver=${{ needs.tauri-driver.result }}
+            gui-linux-appimage=${{ needs.gui-linux-appimage.result }} gui-linux-arm64-appimage=${{ needs.gui-linux-arm64-appimage.result }}
+            gui-linux-smoke-appimage=${{ needs.gui-linux-smoke-appimage.result }}
+            gui-linux-arm64-smoke-appimage=${{ needs.gui-linux-arm64-smoke-appimage.result }}
         run: |
           echo "$RESULTS"
           for r in $RESULTS; do
             [ "${r#*=}" = success ] || { echo "::error::${r%%=*} was ${r#*=}: no release candidate"; exit 1; }
           done
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        timeout-minutes: 10
+        with:
+          pattern: openms-identity-*
+          path: identity
+          merge-multiple: true
+      - name: The shipped CLIs were built against the tested OpenMS
+        run: bash .github/scripts/openms-identity.sh check identity linux-x64 linux-arm64 macos-arm64
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         timeout-minutes: 10
         with:
@@ -3808,30 +3773,18 @@ jobs:
       - name: Write the manifest
         env:
           GH_TOKEN: ${{ github.token }}
-          APPIMAGE_X64: ${{ needs.gui-linux-smoke-appimage.result }}
-          APPIMAGE_ARM64: ${{ needs.gui-linux-arm64-smoke-appimage.result }}
         run: |
           set -euo pipefail
-          # An AppImage only when it launched on both Ubuntu releases.
-          [ "$APPIMAGE_X64" = success ] || rm -f parts/rc-part-gui-linux-x64-appimage.json
-          [ "$APPIMAGE_ARM64" = success ] || rm -f parts/rc-part-gui-linux-arm64-appimage.json
           find parts -type f
           tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
           wid=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
           req=()
-          for f in "FASTag-$V-linux-x64.tar.gz" "FASTag-$V-linux-arm64.tar.gz" \
-                   "FASTag-$V-macos-arm64.dmg" "FASTag-$V-gui-macos-arm64.dmg" \
-                   "fastag-gui_${V}_amd64.deb" "FASTag-$V-gui-linux-x64.tar.gz" \
-                   "fastag-gui_${V}_arm64.deb" "FASTag-$V-gui-linux-arm64.tar.gz" \
-                   "FASTag-$V-taxonomy-k7.tar.gz" "FASTag-$V-taxonomy-k7.tar.gz.sha256" \
-                   "FASTag-$V-taxonomy-k7.tar.xz" "FASTag-$V-taxonomy-k7.tar.xz.sha256"; do
-            req+=(--require "$f")
-          done
+          while read -r f; do req+=(--require "$f"); done < <(tools/release_assets.sh expected "$V" unix)
           mkdir -p rc
           python3 .github/scripts/rc-manifest.py merge --out rc/manifest.json "${req[@]}" \
             --meta "tree=$tree" --meta "version=$V" --meta "run_id=$GITHUB_RUN_ID" --meta "run_attempt=$GITHUB_RUN_ATTEMPT" \
             --meta "workflow_id=$wid" --meta "workflow=$GITHUB_WORKFLOW" --meta "commit=$GITHUB_SHA" --meta "ref=$GITHUB_REF" \
-            --meta macos_signed=true parts/*.json
+            --meta macos_signed=true --exact parts/*.json
           { echo "### Release candidate $V (tree \`$tree\`)"; echo; echo '| file | sha256 |'; echo '|---|---|'
             python3 .github/scripts/rc-manifest.py list rc/manifest.json | awk -F'\t' '{ print "| " $3 " | `" $4 "` |" }'; } >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -3900,7 +3853,7 @@ jobs:
           set -euo pipefail
           # Six uploads at a time (each replaces its own name, checks its digest).
           find promoted -type f -print0 | xargs -0 -P 6 -n 1 bash .github/scripts/release-upload.sh "$ID"
-          gh api "repos/$GH_REPO/releases/$ID" > "$RUNNER_TEMP/release.json"
+          gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/release.json"
           python3 .github/scripts/rc-manifest.py release "$MANIFEST" "$RUNNER_TEMP/release.json"
           cp "$MANIFEST" promoted-manifest.json
           mkdir -p smoke/linux-x64 smoke/linux-arm64 smoke/macos
@@ -4038,16 +3991,56 @@ jobs:
   # job at the end of windows.yml instead -- that workflow is the long pole,
   # so by its end every asset should exist and it checks the FULL list.
   # Non-destructive: the release stays up; the red run is the signal.
+  # The one publisher waits (bounded) for windows.yml's receipt in a job of
+  # its own, from the start of the run (wait-release-gates.sh: only the
+  # newest push run of the tag, or the paired promote_to dispatch; its
+  # latest attempt; this release id, commit, run and attempt). It holds no
+  # lock while it waits: release-complete, which takes the release's lock,
+  # starts only once the receipt is here.
+  windows-gates:
+    name: windows.yml release gates
+    if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' }}
+    needs: [version]
+    runs-on: ubuntu-24.04
+    # 140: the wait (up to 130 minutes on a tag: a Windows rebuild with a cold OpenMS) and the fetch.
+    timeout-minutes: 140
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Wait for windows.yml's release gates
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL: ${{ needs.version.outputs.release }}
+          ID: ${{ needs.version.outputs.release_id }}
+          WAIT_S: ${{ needs.version.outputs.publish == 'true' && '7800' || '5400' }}
+        run: bash .github/scripts/wait-release-gates.sh windows.yml "$REL" "$ID" gates "$WAIT_S"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: windows-gates
+          path: gates/gates.json
+          if-no-files-found: error
+
   release-complete:
     # !cancelled(), not always(): a cancelled run must not publish.
     if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' }}
-    needs: [version, test, test-macos, build-linux-x64, build-linux-arm64, build-macos, taxonomy-asset, release-notes,
+    # One writer of this release at a time across both workflows (with
+    # windows.yml's uploaders): the clean-up and the publish never interleave
+    # with an upload. Never cancelled while it runs.
+    concurrency:
+      group: release-${{ needs.version.outputs.release || github.run_id }}
+      cancel-in-progress: false
+    needs: [version, windows-gates, test, test-macos, build-linux-x64, build-linux-arm64, build-macos, taxonomy-asset, release-notes,
             gui-linux, gui-linux-arm64, gui-linux-smoke-deb, gui-linux-arm64-smoke-deb,
             gui-linux-release, gui-linux-arm64-release, macos-release, gui-cli-consistency, gui, gui-windows, tauri-driver,
-            promote-assets, promoted-smoke-deb, promoted-smoke-macos]
+            promote-assets, promoted-smoke-deb, promoted-smoke-macos, gui-linux-appimage, gui-linux-arm64-appimage,
+            gui-linux-smoke-appimage, gui-linux-arm64-smoke-appimage]
     runs-on: ubuntu-24.04
-    # 120: the bounded wait for windows.yml's gates (90 minutes) and the checks.
-    timeout-minutes: 120
+    timeout-minutes: 30
     # write: the release is a draft (visible only with write access) until
     # the last step publishes it.
     permissions:
@@ -4080,8 +4073,12 @@ jobs:
           PUBLISH: ${{ needs.version.outputs.publish }}
           PROMOTION: >-
             promote-assets=${{ needs.promote-assets.result }} promoted-smoke-deb=${{ needs.promoted-smoke-deb.result }}
-            promoted-smoke-macos=${{ needs.promoted-smoke-macos.result }}
+            promoted-smoke-macos=${{ needs.promoted-smoke-macos.result }} windows-gates=${{ needs.windows-gates.result }}
           REBUILD: >-
+            windows-gates=${{ needs.windows-gates.result }}
+            gui-linux-appimage=${{ needs.gui-linux-appimage.result }} gui-linux-arm64-appimage=${{ needs.gui-linux-arm64-appimage.result }}
+            gui-linux-smoke-appimage=${{ needs.gui-linux-smoke-appimage.result }}
+            gui-linux-arm64-smoke-appimage=${{ needs.gui-linux-arm64-smoke-appimage.result }}
             test=${{ needs.test.result }} test-macos=${{ needs.test-macos.result }}
             build-linux-x64=${{ needs.build-linux-x64.result }} build-linux-arm64=${{ needs.build-linux-arm64.result }}
             build-macos=${{ needs.build-macos.result }} gui-linux=${{ needs.gui-linux.result }}
@@ -4100,6 +4097,20 @@ jobs:
           for r in $list; do
             [ "${r#*=}" = success ] || { echo "::error::${r%%=*} was ${r#*=}: not publishing"; exit 1; }
           done
+      # A rebuilt release: the shipped CLI of every leg was built against the
+      # OpenMS and compiler its tests ran with (a promoted one: the
+      # candidate's release-candidate job checked it before writing the
+      # manifest).
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        if: needs.version.outputs.promote != 'true'
+        timeout-minutes: 10
+        with:
+          pattern: openms-identity-*
+          path: identity
+          merge-multiple: true
+      - name: The shipped CLIs were built against the tested OpenMS
+        if: needs.version.outputs.promote != 'true'
+        run: bash .github/scripts/openms-identity.sh check identity linux-x64 linux-arm64 macos-arm64
       # What this workflow's part of the release is, file by file with its
       # sha256: the candidate's manifest (the one job version selected), or
       # what this run's uploaders attached.
@@ -4110,6 +4121,11 @@ jobs:
           pattern: rel-part-*
           path: expect/parts
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        timeout-minutes: 10
+        with:
+          name: windows-gates
+          path: expect/windows
       - name: This workflow's files
         env:
           PROMOTED: ${{ needs.version.outputs.promote }}
@@ -4126,27 +4142,11 @@ jobs:
             jq -s '{files: (map(.files) | add)}' expect/parts/*.json > expect/unix.json
           fi
           jq -r '.files[] | "\(.sha256)  \(.name)"' expect/unix.json
-          # The files every release of this version carries from this
-          # workflow (the AppImages are best-effort: in the set only when they
-          # launched and were attached, and then exactly those bytes).
-          missing=0
-          for a in "FASTag-$V-linux-x64.tar.gz" "FASTag-$V-linux-arm64.tar.gz" \
-                   "FASTag-$V-macos-arm64.dmg" "FASTag-$V-gui-macos-arm64.dmg" \
-                   "fastag-gui_${V}_amd64.deb" "FASTag-$V-gui-linux-x64.tar.gz" \
-                   "fastag-gui_${V}_arm64.deb" "FASTag-$V-gui-linux-arm64.tar.gz" \
-                   "FASTag-$V-taxonomy-k7.tar.gz" "FASTag-$V-taxonomy-k7.tar.gz.sha256" \
-                   "FASTag-$V-taxonomy-k7.tar.xz" "FASTag-$V-taxonomy-k7.tar.xz.sha256"; do
-            jq -e --arg n "$a" '.files | any(.name == $n)' expect/unix.json > /dev/null || { echo "MISSING: $a"; missing=1; }
-          done
-          exit $missing
-      # The one publisher waits (bounded) for windows.yml: its run for this
-      # commit passed its gates and left its two files' digests
-      # (wait-release-gates.sh). No gates in time, or a failed Windows run:
-      # the release stays a draft.
-      - name: Wait for windows.yml's release gates
-        env:
-          WAIT_S: ${{ needs.version.outputs.publish == 'true' && '5400' || '3600' }}
-        run: bash .github/scripts/wait-release-gates.sh windows.yml "$REL" expect/windows "$WAIT_S"
+          # The fixed release set, always all 16 (tools/release_assets.sh
+          # expected): this workflow's 14 and windows.yml's 2, no more, no less.
+          diff <(jq -r '.files[].name' expect/unix.json expect/windows/gates.json | LC_ALL=C sort) \
+               <(tools/release_assets.sh expected "$V" all) \
+            || { echo "::error::the gated files are not the release set of $V (above: < gated, > expected)"; exit 1; }
       # Exactly these files, nothing else: the draft's assets against the
       # union of this workflow's set and windows.yml's, name, size and
       # sha256. An asset of neither (left by an earlier attempt or another
@@ -4155,16 +4155,23 @@ jobs:
       - name: The release holds exactly the gated files
         run: |
           set -euo pipefail
-          gh api "repos/$GH_REPO/releases/$ID" > "$RUNNER_TEMP/release.json"
-          [ "$(jq -r .draft "$RUNNER_TEMP/release.json")" = true ] || { echo "::error::release $ID is not a draft"; exit 1; }
+          # Every asset, from the paginated assets endpoint (a release's own
+          # JSON may list only some), and the draft flag read fresh before
+          # each removal.
+          snap() {
+            bash .github/scripts/release-draft.sh is-draft "$ID"
+            gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/release.json"
+          }
+          snap
           if ! python3 .github/scripts/rc-manifest.py inventory "$RUNNER_TEMP/release.json" expect/unix.json expect/windows/gates.json \
                --unexpected-out "$RUNNER_TEMP/extra"; then
             [ -s "$RUNNER_TEMP/extra" ] || exit 1
             while read -r aid; do
               echo "removing asset $aid from the draft (not a file of this release)"
+              bash .github/scripts/release-draft.sh is-draft "$ID"
               gh api -X DELETE "repos/$GH_REPO/releases/assets/$aid"
             done < "$RUNNER_TEMP/extra"
-            gh api "repos/$GH_REPO/releases/$ID" > "$RUNNER_TEMP/release.json"
+            snap
             python3 .github/scripts/rc-manifest.py inventory "$RUNNER_TEMP/release.json" expect/unix.json expect/windows/gates.json
           fi
           jq -r '.assets[].name' "$RUNNER_TEMP/release.json" | tools/release_assets.sh check "$V"
@@ -4175,6 +4182,7 @@ jobs:
         if: needs.version.outputs.publish == 'true'
         run: |
           set -euo pipefail
+          bash .github/scripts/release-draft.sh is-draft "$ID"
           gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"'
 
   # ------------------------------------------------- Homebrew tap (macOS)

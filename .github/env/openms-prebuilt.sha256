@@ -1,0 +1,6 @@
+# The prebuilt OpenMS installs CI may use on a cache miss, by tree digest
+# (.github/scripts/det-tar.py digest openms-install) and cache key, one per
+# line: "<digest>  <key>". The deps release (deps-openms-<OPENMS_REF, 8>)
+# only carries the archives; an install whose digest is not here is never
+# used (the job builds OpenMS from source). A main push prints the line for
+# an install that is not pinned yet ("OpenMS install not pinned").

@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # fetch-artifact.sh <run id> <artifact name> <dir> [attempts] [seconds per attempt]
 #
-# Downloads one workflow artifact with gh run download, bounded: each attempt
+# Downloads one workflow artifact BY ID, bounded: the name must resolve to
+# exactly one unexpired artifact of the run (two of one name, e.g. from
+# re-run attempts, fail rather than pick one), whose zip is then fetched
+# through the artifacts API and unpacked. Each attempt
 # gets a time limit and a fresh, empty directory, and the next attempt starts
 # over. The v1.16.4 Windows release-assets job sat 53 minutes in a stalled
 # actions/download-artifact; its rerun took a minute. Exits non-zero after the
@@ -31,27 +34,56 @@ bounded() {
       my $s = shift; my $pid = fork // die "fork: $!";
       if (!$pid) { setpgrp(0, 0); exec @ARGV or exit 127 }
       local $SIG{ALRM} = sub { kill "TERM", -$pid; sleep 10; kill "KILL", -$pid; waitpid $pid, 0; exit 124 };
-      alarm $s; waitpid $pid, 0; alarm 0; exit($? >> 8)' "$s" "$@"
+      alarm $s; waitpid $pid, 0; alarm 0;
+      # A child killed by a signal fails too (128 + the signal), as in a shell.
+      exit($? & 127 ? 128 + ($? & 127) : $? >> 8)' "$s" "$@"
   fi
 }
 
+PY=
+for p in python3 python; do
+  "$p" -c 'import sys; sys.exit(sys.version_info < (3, 8))' 2>/dev/null && { PY=$p; break; }
+done
+# The artifact's id: exactly one unexpired artifact of that name in the run.
+resolve() {
+  gh api "repos/$REPO/actions/runs/$RUN/artifacts?per_page=100" --paginate \
+    | jq -rs --arg n "$NAME" '[.[].artifacts[] | select(.name == $n and .expired == false) | .id] | if length == 1 then .[0] else "n=\(length)" end'
+}
+# shellcheck disable=SC2329  # runs in the bounded child (declare -f)
+fetch() {  # the zip of artifact $AID, unpacked into $DIR
+  gh api "repos/$REPO/actions/artifacts/$AID/zip" > "$DIR.zip" || return 1
+  if [ -n "$PY" ]; then "$PY" -m zipfile -e "$DIR.zip" "$DIR"; else unzip -q -o "$DIR.zip" -d "$DIR"; fi
+}
+AID=
 for ((i = 1; i <= ATTEMPTS; i++)); do
+  if [ -z "$AID" ]; then
+    r=$(resolve) || r="unreadable"
+    if [[ "$r" =~ ^[0-9]+$ ]]; then AID=$r
+    elif [ "$r" != unreadable ]; then echo "::error::run $RUN has ${r#n=} unexpired artifacts named $NAME (one expected)"; exit 1
+    fi
+  fi
   left=$(( END - $(date +%s) ))
   [ "$left" -gt 5 ] || { echo "::warning::artifact $NAME of run $RUN: no time left for attempt $i"; break; }
   lim=$LIMIT; [ "$left" -lt "$lim" ] && lim=$left
-  rm -rf "$DIR"; mkdir -p "$DIR"
+  rm -rf "$DIR" "$DIR.zip"; mkdir -p "$DIR"
   start=$(date +%s)
-  if bounded "$lim" gh run download "$RUN" --repo "$REPO" --name "$NAME" --dir "$DIR"; then
+  export REPO AID DIR PY
+  if [ -n "$AID" ] && bounded "$lim" bash -c "$(declare -f fetch); fetch" && rm -f "$DIR.zip"; then
     if [ -n "$(find "$DIR" -type f | head -1)" ]; then
-      echo "artifact $NAME of run $RUN: attempt $i, $(( $(date +%s) - start )) s, $(find "$DIR" -type f | wc -l | tr -d ' ') file(s)"
+      echo "artifact $NAME ($AID) of run $RUN: attempt $i, $(( $(date +%s) - start )) s, $(find "$DIR" -type f | wc -l | tr -d ' ') file(s)"
       exit 0
     fi
     echo "::warning::artifact $NAME of run $RUN: attempt $i gave no file"
   else
     echo "::warning::artifact $NAME of run $RUN: attempt $i failed or exceeded ${lim} s"
   fi
-  [ "$i" -lt "$ATTEMPTS" ] && sleep $((i * ${FETCH_SLEEP:-10}))
+  # The back-off never outlasts the budget.
+  if [ "$i" -lt "$ATTEMPTS" ]; then
+    w=$((i * ${FETCH_SLEEP:-10})); left=$(( END - $(date +%s) - 5 ))
+    [ "$left" -lt "$w" ] && w=$left
+    [ "$w" -gt 0 ] && sleep "$w"
+  fi
 done
-rm -rf "$DIR"
+rm -rf "$DIR" "$DIR.zip"
 echo "::error::could not download artifact $NAME of run $RUN in $ATTEMPTS attempts"
 exit 1

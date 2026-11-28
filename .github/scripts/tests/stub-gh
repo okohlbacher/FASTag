@@ -11,6 +11,9 @@
 #     of {id, tag_name, draft, body, assets: [{id, name, size, digest}]}
 #   gh run download <id> --repo R --name N --dir D
 #     -> copies $GH_FIXTURES/artifacts/<id>/<N>/ into D
+#   gh api repos/R/actions/artifacts/<aid>/zip
+#     -> a zip of $GH_FIXTURES/artifacts/<run>/<N>/, where $GH_FIXTURES/artids/<aid>
+#        holds "<run>/<N>" (the test's arts() writes both)
 # Hooks: $GH_FIXTURES/appear (a JSON release): added to the state at the
 # Nth release listing (N in $GH_FIXTURES/appear.after); $GH_FIXTURES/corrupt:
 # an upload stores a wrong digest. Every call is appended to $GH_FIXTURES/calls.
@@ -46,6 +49,20 @@ out() { if [ -n "$q" ]; then jq -r "$q"; else cat; fi; }
 field() { local kv; for kv in "${fields[@]}"; do [ "${kv%%=*}" = "$1" ] && { echo "${kv#*=}"; return; }; done; }
 ep=${ep#https://api.github.com/}
 case "$method $ep" in
+  "GET repos/"*/actions/artifacts/*/zip)
+    aid=${ep%/zip}; aid=${aid##*/}
+    [ -f "$F/artids/$aid" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
+    src="$F/artifacts/$(cat "$F/artids/$aid")"; [ -d "$src" ] || { echo "gh: Not Found (HTTP 404) $ep" >&2; exit 1; }
+    python3 - "$src" <<'PY'
+import io, os, sys, zipfile
+src = sys.argv[1]; b = io.BytesIO()
+with zipfile.ZipFile(b, "w") as z:
+    for d, _, fs in os.walk(src):
+        for f in fs:
+            p = os.path.join(d, f); z.write(p, os.path.relpath(p, src))
+sys.stdout.buffer.write(b.getvalue())
+PY
+    exit;;
   "GET repos/"*/releases\?*|"GET repos/"*/releases)
     n=$(( $(cat "$F/lists" 2>/dev/null || echo 0) + 1 )); echo "$n" > "$F/lists"
     if [ -f "$F/appear" ] && [ "$n" -ge "$(cat "$F/appear.after" 2>/dev/null || echo 1)" ]; then
