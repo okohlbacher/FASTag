@@ -222,7 +222,7 @@ export default function SpeciesPanel({
             <span title={top.q === null ? Q_NA_TITLE : Q_TITLE}>q <QValue q={top.q} /></span>
             {next && (
               <>
-                {' '}· next: <TaxonName t={next} /> at {relOf(next)}% of its evidence
+                {' '}· next: <TaxonName t={next} /> at {relOf(next)} % of its evidence
               </>
             )}
           </div>
@@ -245,7 +245,7 @@ export default function SpeciesPanel({
             <span className="muted">
               {totalMs2 ? (
                 <>
-                  of {totalMs2.toLocaleString('en-US')} MS2 spectra ({pctSpectra}%) gave taxon evidence
+                  of {totalMs2.toLocaleString('en-US')} MS2 spectra ({pctSpectra} %) gave taxon evidence
                 </>
               ) : (
                 'spectra gave taxon evidence'
@@ -322,7 +322,7 @@ export default function SpeciesPanel({
                       <span className="track">
                         <span className="minibar" style={{ width: `${rel}%` }} />
                       </span>
-                      <span className="v">{rel}%</span>
+                      <span className="v">{rel} %</span>
                     </span>
                   </td>
                   <td className="num">{t.observed.toLocaleString('en-US')}</td>

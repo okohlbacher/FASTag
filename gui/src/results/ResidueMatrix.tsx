@@ -152,8 +152,8 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
       id: 'name',
       label: 'Best name',
       title: pooled
-        ? "The best name the most of the row's spectra carry, over the pooled rows (each row's: an isotope error, else the first common modification of its UniMod match, else its first UniMod name, else the first PSI-MOD name); without its mass error"
-        : 'An isotope error (k × 1.00336 Da, also added to a common modification), else the first common modification of the UniMod match, else its first UniMod name, else the first PSI-MOD name; without its mass error',
+        ? "The best name the most of the row's spectra carry, over the pooled rows (each row's: an isotope error, else the first common modification of its Unimod match, else its first Unimod name, else the first PSI-MOD name); without its mass error"
+        : 'An isotope error (k × 1.00336 Da, also added to a common modification), else the first common modification of the Unimod match, else its first Unimod name, else the first PSI-MOD name; without its mass error',
       text: (i) => rowAt(i).name,
       cellTitle: (i) => rowAt(i).names || undefined,
       raw: (i) => rowAt(i).name
@@ -181,7 +181,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
       title: "Localized spectra as a share of the row's spectra",
       text: (i) => {
         const p = localizedPct(rowAt(i))
-        return p == null ? '' : `${p}%`
+        return p == null ? '' : `${p} %`
       },
       key: (i) => localizedPct(rowAt(i)) ?? NaN,
       raw: (i) => String(localizedPct(rowAt(i)) ?? '')
@@ -313,7 +313,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
       <p className="report-sum" aria-live="polite">
         {ids.length === 0
           ? 'No mass shift has that many localized spectra.'
-          : `${en(ids.length)} mass ${ids.length === 1 ? 'shift' : 'shifts'} with ${en(spectra)} spectra: ${en(loc)} localized (${spectra > 0 ? Math.round((100 * loc) / spectra) : 0}%), ${en(unloc)} unlocalized.`}
+          : `${en(ids.length)} mass ${ids.length === 1 ? 'shift' : 'shifts'} with ${en(spectra)} spectra: ${en(loc)} localized (${spectra > 0 ? Math.round((100 * loc) / spectra) : 0} %), ${en(unloc)} unlocalized.`}
       </p>
       {m.mismatched.length > 0 && (
         <p className="warn" role="status">

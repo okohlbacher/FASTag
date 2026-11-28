@@ -32,8 +32,8 @@ describe('the Overview of Run QC', () => {
 
   it('shows its tag yield and top charge, and no suggested settings of defaults alone', () => {
     const o = buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: qcTsv })
-    expect(tile(o, 'qc-tagged')!.value).toBe('18.7% (26)')
-    expect(tile(o, 'qc-charge')!.value).toBe('2+ (69.8%)')
+    expect(tile(o, 'qc-tagged')!.value).toBe('18.7 % (26)')
+    expect(tile(o, 'qc-charge')!.value).toBe('2+ (69.8 %)')
     const shown = shownTiles(o, { qc_out: '/d/a.qc.tsv' })
     expect(shown.figures.map((t) => t.id)).toEqual(['spectra', 'instrument', 'tags', 'qc-tagged', 'qc-charge', 'qc-kit', 'qc-redundancy'])
     expect(o.measured).toBe(false)
@@ -46,7 +46,7 @@ describe('Run QC tiles on the Overview (PLAN-qc-clarity step 4)', () => {
   it('the isobaric kit and the redundancy as the QC page says them', () => {
     const o = buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: qcTsv })
     expect(tile(o, 'qc-kit')).toMatchObject({ label: 'Isobaric kit', value: 'None seen', tone: 'nocall' })
-    expect(tile(o, 'qc-redundancy')!.value).toMatch(/^\d+\.\d%$/)
+    expect(tile(o, 'qc-redundancy')!.value).toMatch(/^\d+\.\d %$/)
     expect(tile(o, 'qc-redundancy')!.note).toMatch(/QC report/)
   })
   it('a kit call of qc_version 3 is a call', () => {

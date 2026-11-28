@@ -509,18 +509,27 @@ export function fmt(v: number | null, digits = 3): string {
   if (v == null) return '–'
   // Far below the decimals (a q-value of 3e-119): scientific notation, never
   // a fixed-point string of a hundred zeros.
-  if (v !== 0 && Number.isFinite(v) && Math.abs(v) < 1e-6) return v.toExponential(2)
+  if (v !== 0 && Number.isFinite(v) && Math.abs(v) < 1e-6) return sci(v, 2)
   if (v !== 0 && Math.abs(v) < 0.5 * 10 ** -digits) return format({ maximumSignificantDigits: 3 }).format(v)
   return format({ maximumFractionDigits: digits }).format(v)
 }
 
-/// A q-value as the Species tab and the Overview show it: 3.2e-119 below
-/// 0.001, three decimals above; "<1e-300" for 0 (beyond a double); null (the
+const SUP: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' }
+
+/// Scientific notation as the wording rules write it: 2.4 × 10⁻⁵ (@p digits
+/// decimals of the mantissa), never 2.4e-5.
+export function sci(v: number, digits = 1): string {
+  const [m, e] = v.toExponential(digits).split('e')
+  return `${m} × 10${String(Number(e)).replace(/./g, (c) => SUP[c] ?? c)}`
+}
+
+/// A q-value as the Species tab and the Overview show it: 3.2 × 10⁻¹¹⁹ below
+/// 0.001, three decimals above; "< 10⁻³⁰⁰" for 0 (beyond a double); null (the
 /// CLI wrote NA under -species_orientation both): "uncalibrated".
 export function fmtQ(q: number | null): string {
   if (q === null) return 'uncalibrated'
-  if (q === 0) return '<1e-300'
-  if (q < 0.001) return q.toExponential(1)
+  if (q === 0) return '< 10⁻³⁰⁰'
+  if (q < 0.001) return sci(q, 1)
   return q.toFixed(3)
 }
 
@@ -528,7 +537,7 @@ export function fmtQ(q: number | null): string {
 /// share too small for them keeps three significant digits (0.00181%), as
 /// fmt does, so it does not read as 0.
 export function pct(v: number | null): string {
-  return v == null ? '–' : `${fmt(v * 100, 2)}%`
+  return v == null ? '–' : `${fmt(v * 100, 2)} %`
 }
 
 /// A mass difference in Da with its sign and four decimals: +0.9840, −484.5920.

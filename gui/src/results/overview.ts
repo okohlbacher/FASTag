@@ -20,7 +20,7 @@ import { alkylationExtension, alkylationTagOnly, alkylationShipped, alkylationSh
 import { PARAM_BY_NAME, longestSeed } from '../paramLayout'
 import { bestShiftName } from './shiftName'
 import { kitCallOf, unassessedKits } from './calls'
-import { TAG_YIELD_CONTEXT, noKitNote } from './qcModel'
+import { TAG_YIELD_CONTEXT, noKitNote, shortTime } from './qcModel'
 import {
   alkylationCall,
   censusFacts,
@@ -425,8 +425,8 @@ export function buildOverview(i: OverviewInputs): Overview {
           tone: 'figure',
           note:
             !facts.instrument && qc
-              ? `as the input names it (QC report)${qc.serial ? `; serial ${qc.serial}` : ''}${qc.started ? `; started ${qc.started}` : ''}`
-              : 'as the input names it, from the report meta rows (no analyzer named)'
+              ? `as the input names it (QC report)${qc.serial ? `; serial ${qc.serial}` : ''}${qc.started ? `; started ${shortTime(qc.started)}` : ''}`
+              : 'as the input names it, from the report meta rows (no analyser named)'
         }
       : { id: 'instrument', label: 'Instrument', value: 'not named', tone: 'off', note: digest || label || massgap || qc ? 'the input names no instrument' : 'no report with meta rows was written' },
     census || log.census
@@ -463,14 +463,14 @@ export function buildOverview(i: OverviewInputs): Overview {
       id: 'qc-tagged',
       label: 'Tagged (E ≤ 0.01)',
       // To one decimal, as the QC view's summary strip writes it.
-      value: qc.tagYield != null ? `${(qc.tagYield * 100).toFixed(1)}%${qc.tagged != null ? ` (${fmt(qc.tagged)})` : ''}` : '–',
+      value: qc.tagYield != null ? `${(qc.tagYield * 100).toFixed(1)} %${qc.tagged != null ? ` (${fmt(qc.tagged)})` : ''}` : '–',
       tone: qc.tagYield != null ? 'figure' : 'off',
       note: `MS2 spectra whose best tag has E ≤ 0.01 (QC report). ${TAG_YIELD_CONTEXT} Not a quality call.`
     })
     figures.push({
       id: 'qc-charge',
       label: 'Top charge',
-      value: qc.topCharge ? `${qc.topCharge.z}+${qc.topCharge.share != null ? ` (${(qc.topCharge.share * 100).toFixed(1)}%)` : ''}` : 'none given',
+      value: qc.topCharge ? `${qc.topCharge.z}+${qc.topCharge.share != null ? ` (${(qc.topCharge.share * 100).toFixed(1)} %)` : ''}` : 'none given',
       tone: qc.topCharge ? 'figure' : 'off',
       note: qc.topCharge ? 'the most frequent precursor charge of the MS2 spectra (QC report)' : 'no MS2 spectrum states its precursor charge'
     })
@@ -487,10 +487,10 @@ export function buildOverview(i: OverviewInputs): Overview {
       figures.push({
         id: 'qc-redundancy',
         label: 'Redundancy',
-        value: `${(qc.redundancy.share * 100).toFixed(1)}%`,
+        value: `${(qc.redundancy.share * 100).toFixed(1)} %`,
         tone: 'figure',
         note: `MS2 spectra in clusters of the same precursor${qc.redundancy.clusters != null ? ` (${qc.redundancy.clusters} clusters, the largest of ${qc.redundancy.largest ?? '?'})` : ''}${
-          qc.redundancy.tagShare != null ? `; same best tag: ${(qc.redundancy.tagShare * 100).toFixed(1)}%` : ''
+          qc.redundancy.tagShare != null ? `; same best tag: ${(qc.redundancy.tagShare * 100).toFixed(1)} %` : ''
         } (QC report)`
       })
   }
@@ -623,7 +623,7 @@ export function buildOverview(i: OverviewInputs): Overview {
     checks.push({
       tone: 'muted',
       gates: true,
-      text: `Evidence cutoff not applied: this run did not count tagged spectra, so calls over fewer than ${fmt(MIN_TAGGED)} tagged spectra are not held back.`
+      text: `Evidence cutoff not applied: this run did not count tagged spectra, so a call is shown even when it rests on fewer than ${fmt(MIN_TAGGED)} of them.`
     })
   if (log.acquisition)
     checks.push({

@@ -47,7 +47,7 @@ const int = (n: number): string => fmt(n)
 const Opt = ({ children }: { children: ReactNode }): JSX.Element => <span className="tri-opt">{children}</span>
 
 /// M4: a headline share to one decimal, as the QC page and the Overview write it.
-const pct1 = (v: number | null): string => (v == null ? '–' : `${(v * 100).toFixed(1)}%`)
+const pct1 = (v: number | null): string => (v == null ? '–' : `${(v * 100).toFixed(1)} %`)
 
 // ---- The chart ---------------------------------------------------------------
 
@@ -673,13 +673,13 @@ function CoverageChart({ st, source, keep }: { st: OverviewStats; source: string
   const columns: Column[] = [
     { id: 'len', label: 'Estimated length', text: (i) => cb[i].label, key: (i) => cb[i].r0 },
     { id: 'tn', label: `${tagWord}: spectra`, num: true, text: sp('tag', 'n'), key: (i) => cb[i].tag?.n ?? 0 },
-    { id: 'tm', label: `${tagWord}: median %`, num: true, text: sp('tag', 'median'), key: (i) => cb[i].tag?.median ?? NaN },
+    { id: 'tm', label: `${tagWord}: median (%)`, num: true, text: sp('tag', 'median'), key: (i) => cb[i].tag?.median ?? NaN },
     { id: 't25', label: '25th', num: true, text: sp('tag', 'p25'), key: (i) => cb[i].tag?.p25 ?? NaN },
     { id: 't75', label: '75th', num: true, text: sp('tag', 'p75'), key: (i) => cb[i].tag?.p75 ?? NaN },
     ...(st.coverFrom
       ? [
           { id: 'cn', label: `${proxy ? 'Proxy' : 'Covered'}: spectra`, num: true, text: sp('cover', 'n'), key: (i: number) => cb[i].cover?.n ?? 0 },
-          { id: 'cm', label: `${proxy ? 'Proxy' : 'Covered'}: median %`, num: true, text: sp('cover', 'median'), key: (i: number) => cb[i].cover?.median ?? NaN },
+          { id: 'cm', label: `${proxy ? 'Proxy' : 'Covered'}: median (%)`, num: true, text: sp('cover', 'median'), key: (i: number) => cb[i].cover?.median ?? NaN },
           { id: 'c25', label: '25th ', num: true, text: sp('cover', 'p25'), key: (i: number) => cb[i].cover?.p25 ?? NaN },
           { id: 'c75', label: '75th ', num: true, text: sp('cover', 'p75'), key: (i: number) => cb[i].cover?.p75 ?? NaN }
         ]

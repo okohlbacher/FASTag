@@ -134,7 +134,7 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
     expect(QC_HOW_TO_READ).toMatch(/not a verdict/)
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
     expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? MS2 whose scan range covers the reporter region')
-    expect(rep.textContent).toMatch(/region covered in 47\.5% of 139 MS2/)
+    expect(rep.textContent).toMatch(/region covered in 47\.5 % of 139 MS2/)
   })
 })
 

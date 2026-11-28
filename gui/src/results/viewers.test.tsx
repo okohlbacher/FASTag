@@ -53,22 +53,22 @@ describe('MassGapChart', () => {
     expect(container.querySelectorAll('.mg-grid line').length).toBeGreaterThanOrEqual(3)
     const legend = screen.getByRole('list', { name: 'Legend' })
     expect(legend.textContent).toMatch(/Spectra per gap peak/)
-    expect(legend.textContent).toMatch(/UniMod delta at a gap peak \(\d+\)/)
+    expect(legend.textContent).toMatch(/Unimod delta at a gap peak \(\d+\)/)
   })
 
   // Round 6, 27: only the marks near a gap peak by default; every bundled
   // delta in range on request.
-  it('marks the UniMod deltas near gap peaks, and all of them on request', async () => {
+  it('marks the Unimod deltas near gap peaks, and all of them on request', async () => {
     const { container } = render(<MassGapChart bins={deltaBins()} window={0.02} source="d" />)
     const near = container.querySelectorAll('.mg-mark')
     expect(near.length).toBeGreaterThan(0)
     expect([...near].every((m) => m.classList.contains('hit'))).toBe(true)
-    expect(screen.getByRole('list', { name: 'Legend' }).textContent).not.toMatch(/Other UniMod delta/)
-    await click(screen.getByRole('checkbox', { name: 'All UniMod marks' }))
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).not.toMatch(/Other Unimod delta/)
+    await click(screen.getByRole('checkbox', { name: 'All Unimod marks' }))
     const all = container.querySelectorAll('.mg-mark')
     expect(all.length).toBeGreaterThan(near.length)
     expect([...all].map((m) => m.querySelector('title')?.textContent)).toContain('Oxidation (M) +15.9949 Da')
-    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toMatch(/Other UniMod delta \(\d+\)/)
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toMatch(/Other Unimod delta \(\d+\)/)
   })
 
   it('labels the peak the CLI explains, with its explanation', () => {
@@ -87,7 +87,7 @@ describe('MassGapChart', () => {
       await act(async () => void fireEvent.keyDown(plot, { key: 'ArrowRight' }))
     const tip = screen.getByRole('tooltip').textContent ?? ''
     expect(tip).toMatch(/10 spectra/)
-    expect(tip).toMatch(/CLI peak 1: Label:13C\(6\)15N\(4\)/)
+    expect(tip).toMatch(/Mass-gap report peak 1: Label:13C\(6\)15N\(4\)/)
     expect(tip).toMatch(/Label:13C\(6\)15N\(4\) \(R\), 0\.7 mDa off/)
     expect(document.querySelector('.sr-only[aria-live]')?.textContent).toMatch(/^\+10\.009 Da: 10 spectra; peak 1, explained by Label:13C\(6\)15N\(4\)/)
     await act(async () => void fireEvent.keyDown(plot, { key: 'Escape' }))

@@ -55,9 +55,9 @@ describe('Triage overview', () => {
     expect(value('MS2 spectra')).toBe('139')
     expect(value('Processed')).toBe('139')
     // 26 of 139 processed spectra are tagged with best_evalue <= 0.01.
-    expect(value('Tagged (E ≤ 0.01)')).toBe('18.7%')
+    expect(value('Tagged (E ≤ 0.01)')).toBe('18.7 %')
     expect(within(tile('Tagged (E ≤ 0.01)')).getByText('26 of 139 processed spectra.')).toBeDefined()
-    expect(value('With any tag')).toBe('98.6%')
+    expect(value('With any tag')).toBe('98.6 %')
     expect(tile('With any tag').textContent).toMatch(/not a quality call/)
     expect(value('Identified')).toBe('—')
     expect(tile('Identified').textContent).toMatch(/Give the identifications of this run in Setup/)
@@ -96,7 +96,7 @@ describe('Triage overview', () => {
     const tip = await screen.findByRole('tooltip')
     expect(tip.textContent).toMatch(/^40–59 peaks kept/)
     expect(tip.textContent).toMatch(/tags reported: median 50/)
-    expect(tip.textContent).toMatch(/at the cap \(50\): 100%/)
+    expect(tip.textContent).toMatch(/at the cap \(50\): 100 %/)
     expect(plot.nextElementSibling?.textContent).toMatch(/^40–59 peaks kept; 20 spectra/)
   })
 
@@ -120,7 +120,7 @@ describe('Triage overview', () => {
     )
     render(<ReportTable kind="triage" path={PATH} params={{}} />)
     await screen.findByRole('region', { name: 'Identifiability overview' })
-    expect(value('Identified')).toBe('50.0%')
+    expect(value('Identified')).toBe('50.0 %')
     expect(tile('Identified').textContent).toMatch(/4 of 8 with a known state; 2 unknown; 3 triage candidates\./)
     expect(screen.getByText(/Best tag length of identified spectra \(4\)/)).toBeDefined()
     const before = document.querySelector('.tri-overview')!.textContent

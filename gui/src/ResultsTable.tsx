@@ -1268,11 +1268,12 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
             onChange={(e) => setExportKind(e.target.value as 'table' | DenovoFormat)}
           >
             <option value="table">Table (TSV or CSV)</option>
+            {/* m14: a disabled option says why in its own text, not only on hover. */}
             <option value="stitch" disabled={!readsOk}>
-              Stitch reads (CSV)
+              Stitch reads (CSV){readsOk ? '' : ': needs the Residue conf. (%) column'}
             </option>
             <option value="alps" disabled={!readsOk}>
-              ALPS reads (CSV)
+              ALPS reads (CSV){readsOk ? '' : ': needs the Residue conf. (%) column'}
             </option>
           </select>
           <button ref={exportBtnRef} type="button" className="secondary" disabled={!canExport} onClick={startExport}>

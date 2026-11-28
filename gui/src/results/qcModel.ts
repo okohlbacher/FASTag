@@ -38,7 +38,7 @@ export type Tone = 'tag' | 'peaks' | 'gap' | 'muted'
 
 const num = (v: string | undefined): number | null => (v != null && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
 export const int = (n: number): string => Math.round(n).toLocaleString('en-US')
-export const pctText = (share: number, d = 1): string => `${(share * 100).toFixed(d)}%`
+export const pctText = (share: number, d = 1): string => `${(share * 100).toFixed(d)} %`
 
 // ---- how to read it (M3) ----------------------------------------------------------
 

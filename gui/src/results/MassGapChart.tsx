@@ -192,7 +192,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
     if (d.mark)
       parts.push(
         windowAssumed
-          ? `nearest known mass ${d.mark.name} (${da(d.mark.mass)} Da, ±${fmt(window, 1)} Da assumed; not a CLI assignment)`
+          ? `nearest known mass ${d.mark.name} (${da(d.mark.mass)} Da, ±${fmt(window, 1)} Da assumed; not FASTag's assignment)`
           : `near ${d.mark.name} (${da(d.mark.mass)} Da, ${fmt(Math.abs(d.bin.gap - d.mark.mass) * 1000, 1)} mDa off)`
       )
     if (d.bin.interps?.length) parts.push(`placements: ${d.bin.interps.map((i) => `${i.name} ${fmt(i.n)}`).join(', ')}`)
@@ -246,7 +246,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
     { id: 'spectra', label: 'Spectra', num: true, text: (i) => fmt(sorted[i].spectra), key: (i) => sorted[i].spectra },
     {
       id: 'mark',
-      label: 'UniMod delta within window',
+      label: 'Unimod delta within window',
       text: (i) => {
         const m = nearestMark(sorted[i].gap, window)
         return m ? `${m.name} (${m.site})` : ''
@@ -267,7 +267,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
     },
     {
       id: 'peak',
-      label: 'CLI peak',
+      label: 'Mass-gap report peak',
       text: (i) => {
         const p = peakOf(sorted[i])
         return p ? `${p.index}: ${p.explainedBy}` : ''
@@ -319,7 +319,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
               ))}
             </div>
             <label className="mg-toggle">
-              <input type="checkbox" checked={allMarks} onChange={(e) => setAllMarks(e.target.checked)} /> All UniMod marks
+              <input type="checkbox" checked={allMarks} onChange={(e) => setAllMarks(e.target.checked)} /> All Unimod marks
             </label>
           </>
         )}
@@ -336,11 +336,11 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
               <span className="key stick" aria-hidden="true" /> Spectra per gap peak
             </li>
             <li>
-              <span className="key mark" aria-hidden="true" /> UniMod delta at a gap peak ({fmt(marks.filter((m) => hit.has(m.name)).length)})
+              <span className="key mark" aria-hidden="true" /> Unimod delta at a gap peak ({fmt(marks.filter((m) => hit.has(m.name)).length)})
             </li>
             {allMarks && (
               <li>
-                <span className="key mark faint" aria-hidden="true" /> Other UniMod delta ({fmt(marks.filter((m) => !hit.has(m.name)).length)})
+                <span className="key mark faint" aria-hidden="true" /> Other Unimod delta ({fmt(marks.filter((m) => !hit.has(m.name)).length)})
               </li>
             )}
           </ul>
@@ -423,7 +423,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
               >
                 <strong>{fmt(cur.bin.spectra)} spectra</strong>
                 <span>at {da(cur.bin.gap)} Da</span>
-                {cur.peak && <span>CLI peak {cur.peak.index}: {cur.peak.explainedBy}</span>}
+                {cur.peak && <span>Mass-gap report peak {cur.peak.index}: {cur.peak.explainedBy}</span>}
                 {cur.mark ? (
                   <span>
                     {cur.mark.name} ({cur.mark.site}), {fmt(Math.abs(cur.bin.gap - cur.mark.mass) * 1000, 1)} mDa off

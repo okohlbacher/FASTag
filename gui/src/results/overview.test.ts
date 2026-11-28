@@ -46,7 +46,7 @@ describe('Overview model: key figures', () => {
 
   it('spectra with tags come from the census; without one the tile says so', () => {
     const called = overviewOf(CLI_CASES.v112Call)
-    expect(tile(called, 'tagged').value).toBe('2,723 (99.45%)')
+    expect(tile(called, 'tagged').value).toBe('2,723 (99.45 %)')
     expect(tile(called, 'tagged').note).toMatch(/identifiability/)
     const plain = overviewOf(CLI_CASES.v112)
     expect(tile(plain, 'tagged').value).toBe('not counted')
@@ -73,7 +73,7 @@ describe('Overview model: calls', () => {
   it('top genus from the ranking, labelled as a ranking, not a presence call', () => {
     const o = overviewOf(CLI_CASES.v112)
     expect(tile(o, 'genus').value).toBe('Homo')
-    expect(tile(o, 'genus').note).toMatch(/a ranking, not a detection\. First of 50 taxa at genus rank.*q = <1e-300/)
+    expect(tile(o, 'genus').note).toMatch(/a ranking, not a detection\. First of 50 taxa at genus rank.*q = < 10⁻³⁰⁰/)
   })
 
   it('top genus from -species_call when present, with the other present genera', () => {
@@ -341,14 +341,14 @@ describe('Overview model: suggested settings', () => {
 describe('Overview card text: tiny numbers and punctuation', () => {
   it('a tiny q-value reads as the Species tab writes it', async () => {
     const { fmt, fmtQ } = await import('../digestReport')
-    expect(fmtQ(3.16e-119)).toBe('3.2e-119')
+    expect(fmtQ(3.16e-119)).toBe('3.2 × 10⁻¹¹⁹')
     expect(fmtQ(0.0123)).toBe('0.012')
-    expect(fmtQ(0)).toBe('<1e-300')
+    expect(fmtQ(0)).toBe('< 10⁻³⁰⁰')
     expect(fmtQ(null)).toBe('uncalibrated')
     // fmt never spells a tiny value as a long fixed-point decimal either.
-    expect(fmt(3.16e-119)).toBe('3.16e-119')
+    expect(fmt(3.16e-119)).toBe('3.16 × 10⁻¹¹⁹')
     expect(fmt(0.000123)).toBe('0.000123')
-    expect(fmt(3.16e-119).length).toBeLessThan(12)
+    expect(fmt(3.16e-119).length).toBeLessThan(16)
   })
 
   it('the Top genus card of a ranking with q = 3.16e-119', () => {
@@ -360,7 +360,7 @@ describe('Overview card text: tiny numbers and punctuation', () => {
     const o = buildOverview({ log: logLines(c), reports, species, census: null, params: c.params, instrument: null })
     const note = tile(o, 'genus').note
     // Not deconvolved (adjusted = observed): by observed spectra, as the Species tab says (round 9, 11).
-    expect(note).toMatch(/^Most spectra \(1,244\): a ranking, not a detection\. First of 50 taxa at genus rank by observed spectra; q = 3\.2e-119\.$/)
+    expect(note).toMatch(/^Most spectra \(1,244\): a ranking, not a detection\. First of 50 taxa at genus rank by observed spectra; q = 3\.2 × 10⁻¹¹⁹\.$/)
     expect(note).not.toMatch(/0\.0{6,}/)
   })
 
@@ -426,7 +426,7 @@ describe('Overview model: the alkylation report', () => {
     expect(t.action).toBeUndefined()
     const c = tile(of(tagReport('call', '-', 'alkylation_call\treagent\tMethylthio\t6\t-\nalkylation_call\tmass\t45.987721\t-\t-\nalkylation_call\tshare\t0.75\t8\t-')), 'alkylation')
     expect(c).toMatchObject({ value: 'Methylthio', tone: 'call' })
-    expect(c.note).toMatch(/75% of 8 spectra whose tags read a cysteine, no database; experimental/)
+    expect(c.note).toMatch(/75 % of 8 spectra whose tags read a cysteine, no database; experimental/)
     const u = tile(of(tagReport('no_call', 'unresolved_forms')), 'alkylation')
     expect(u.note).toMatch(/cannot tell two cysteine forms apart/)
   })
@@ -443,7 +443,7 @@ describe('Overview model: the alkylation report', () => {
     expect(r.kind).toBe('alkylation')
     const t = tile(of(text), 'alkylation')
     expect(t).toMatchObject({ value: 'Candidate: Carbamidomethyl', tone: 'nocall' })
-    expect(t.note).toMatch(/^needs a protein database to confirm \(90% of 40 tag votes\); run again with a FASTA \(Protein database\) or a shipped proteome/)
+    expect(t.note).toMatch(/^needs a protein database to confirm \(90 % of 40 tag votes\); run again with a FASTA \(Protein database\) or a shipped proteome/)
     expect(alkylationReason('alias_needs_database')).toMatch(/needs a protein database/)
   })
 
@@ -457,7 +457,7 @@ describe('Overview model: the alkylation report', () => {
     ).replace('alkylation_call\tstatus\tcall\t8\t-', 'alkylation_call\tstatus\tcall\t20\t-')
     const c = tile(of(text), 'alkylation')
     expect(c).toMatchObject({ value: 'Carbamidomethyl', tone: 'call' })
-    expect(c.note).toMatch(/^75% of 24 tag votes \(20 for a form, 4 conflicted\), no database; experimental$/)
+    expect(c.note).toMatch(/^75 % of 24 tag votes \(20 for a form, 4 conflicted\), no database; experimental$/)
     expect(c.note).not.toMatch(/of 20/)
   })
 
@@ -475,7 +475,7 @@ describe('Overview model: the alkylation report', () => {
     expect(alkylationCall(parseReport(text, '/d/a.alkylation.tsv')).abstained).toBe(11)
     const c = tile(of(text), 'alkylation')
     expect(c).toMatchObject({ value: 'Methylthio', tone: 'call' })
-    expect(c.note).toMatch(/^75\.36% of 69 tag votes \(57 for a form, 1 conflicted, 11 abstained\), no database; experimental$/)
+    expect(c.note).toMatch(/^75\.36 % of 69 tag votes \(57 for a form, 1 conflicted, 11 abstained\), no database; experimental$/)
     // Format 3 has no abstentions: the same rows read as 12 conflicts.
     const f3 = text.replace('alk_run\tformat\t4\t-\t-', 'alk_run\tformat\t3\t-\t-')
     expect(alkylationCall(parseReport(f3, '/d/a.alkylation.tsv')).abstained).toBe(0)

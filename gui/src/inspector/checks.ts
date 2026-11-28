@@ -69,7 +69,7 @@ const tolOf = (values: Record<string, ParamValue>): string => {
   // "20.0" (the manifest's default) reads as 20.
   return t !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t
 }
-const pct = (n: number, of: number): string => `${Math.round((100 * n) / of)}%`
+const pct = (n: number, of: number): string => `${Math.round((100 * n) / of)} %`
 const IONTRAP = INSTRUMENTS.find((p) => p.id === 'iontrap-cid')!
 
 /// <stem>.pseudo.mzML, the name FASTag's own refusal proposes

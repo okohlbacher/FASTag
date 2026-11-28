@@ -5,6 +5,7 @@ import { HelpButton, HelpLink } from './help/HelpLink'
 import ReportHeader from './results/ReportHeader'
 import ReportTable from './results/ReportTable'
 import ProductFiles from './results/ProductFiles'
+import { ExportShown, exportName } from './results/exportRows'
 import { alkylationReason, CANDIDATE_HINT, CANDIDATE_NOTE } from './results/overview'
 import { labelCall } from './results/calls'
 import {
@@ -473,12 +474,30 @@ function MassGap({ report }: { report: Report }): JSX.Element {
               ))}
             </tbody>
           </table>
-          {bins.length > BIN_LIMIT && (
-            <button className="link" onClick={() => setAll((a) => !a)}>
-              {all ? `Show the ${BIN_LIMIT} fullest bins` : `Show all ${fmt(bins.length)} bins`}
-            </button>
-          )}
+          <div className="row tight">
+            {bins.length > BIN_LIMIT && (
+              <button className="link" onClick={() => setAll((a) => !a)}>
+                {all ? `Show the ${BIN_LIMIT} fullest bins` : `Show all ${fmt(bins.length)} bins`}
+              </button>
+            )}
+            <ExportShown
+              spec={{ name: exportName(report.path, 'gaps_shown'), protect: [report.path], head: ['gap_da', 'spectra'], row: (i) => [shown[i].key, String(shown[i].spectra)] }}
+              ids={() => shown.map((_, i) => i)}
+            />
+          </div>
         </>
+      )}
+      {peaks.length > 0 && (
+        <ExportShown
+          label="Export peaks…"
+          spec={{
+            name: exportName(report.path, 'peaks'),
+            protect: [report.path],
+            head: ['gap_da', 'spectra', 'explained_by', 'alternatives', 'context'],
+            row: (i) => [peaks[i].delta == null ? '' : String(peaks[i].delta), peaks[i].spectra == null ? '' : String(peaks[i].spectra), peaks[i].explainedBy, peaks[i].alternatives.join(', '), peaks[i].context]
+          }}
+          ids={() => peaks.map((_, i) => i)}
+        />
       )}
       {peaks.length > 0 && (
         <table className="taxa narrow">

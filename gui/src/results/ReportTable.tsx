@@ -333,7 +333,7 @@ export interface QcLine {
   empty: boolean
 }
 
-const pct = (v: string): string => (isNum(v) ? `${(Number(v) * 100).toFixed(1)}%` : v)
+const pct = (v: string): string => (isNum(v) ? `${(Number(v) * 100).toFixed(1)} %` : v)
 
 export function qcLines(rows: QcRow[]): QcLine[] {
   const byKey = new Map(rows.map((r) => [r.key, r]))
@@ -370,7 +370,7 @@ export function qcSummary(rows: QcRow[]): { label: string; value: string; title?
   if (yieldRow && isNum(yieldRow.value))
     out.push({
       label: 'Tagged (E ≤ 0.01)',
-      value: `${(Number(yieldRow.value) * 100).toFixed(1)}%${tagged && isNum(tagged.value) ? ` (${fmtInt(Number(tagged.value))})` : ''}`,
+      value: `${(Number(yieldRow.value) * 100).toFixed(1)} %${tagged && isNum(tagged.value) ? ` (${fmtInt(Number(tagged.value))})` : ''}`,
       title: yieldRow.desc
     })
   for (const [k, label] of [
@@ -585,11 +585,11 @@ function QcView({ tsv }: { tsv: Tsv }): JSX.Element {
                 caption="Share of the assessable MS2 with each reporter channel"
                 bars={model.channels.channels.map((c) => ({ id: c.label, label: c.label, value: c.seen ?? c.share ?? 0, share: c.share, n: c.assessable, muted: c.observed === false || (c.observed == null && (c.share ?? 0) < OBSERVED_SHARE) }))}
                 xTitle="channel"
-                rule={{ at: OBSERVED_SHARE, label: `seen: ${OBSERVED_SHARE * 100}%` }}
+                rule={{ at: OBSERVED_SHARE, label: `seen: ${OBSERVED_SHARE * 100} %` }}
                 legend={[
                   { tone: 'peaks', label: 'seen' },
                   { tone: 'muted', label: 'not seen' },
-                  { tone: 'muted', shape: 'rule', label: `seen threshold (${OBSERVED_SHARE * 100}% of the MS2)` }
+                  { tone: 'muted', shape: 'rule', label: `seen threshold (${OBSERVED_SHARE * 100} % of the MS2)` }
                 ]}
                 tableLabel="Reporter channels"
                 tip={(b) => {
@@ -609,7 +609,7 @@ function QcView({ tsv }: { tsv: Tsv }): JSX.Element {
               >
                 <p className="footnote">
                   Seen: the reporter ion within 20 ppm at 3× the median peak or more.
-                  {model.channels.partial && ' Older report: shares only, no per-channel counts; only the channels seen in 20% of the MS2 or more are listed.'}
+                  {model.channels.partial && ' Older report: shares only, no per-channel counts; only the channels seen in 20 % of the MS2 or more are listed.'}
                 </p>
               </BarChart>
             )}
@@ -726,7 +726,7 @@ function ReporterChannels({ channels }: { channels: ReporterChannel[] }): JSX.El
               <td className="num mono">{c.mz == null ? '–' : c.mz.toFixed(4)}</td>
               <td className="num mono">{c.seen == null ? '–' : fmtInt(c.seen)}</td>
               <td className="num mono">{fmtInt(c.assessable)}</td>
-              <td className="num mono">{c.share == null ? '–' : `${(c.share * 100).toFixed(1)}%`}</td>
+              <td className="num mono">{c.share == null ? '–' : `${(c.share * 100).toFixed(1)} %`}</td>
             </tr>
           ))}
         </tbody>

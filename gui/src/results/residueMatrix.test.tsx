@@ -55,8 +55,8 @@ describe('Mass shifts › By residue', () => {
     expect(heads(grid)).toEqual(['Gap (Da)', 'Best name', 'Spectra', 'Localized', 'Unlocalized', 'Localized %', 'N-term', 'C-term'])
     // Most spectra first: 229.1680, 240 spectra, 58 localized.
     const first = within(grid).getAllByRole('row')[1]
-    expect(within(first).getAllByRole('gridcell').map((c) => c.textContent)).toEqual(['229.1680', 'TMT6plex@N-term/K/S', '240', '58', '37', '24%', '41', '17'])
-    expect(screen.getByText(/26 mass shifts with 562 spectra: 147 localized \(26%\), 193 unlocalized\./)).toBeTruthy()
+    expect(within(first).getAllByRole('gridcell').map((c) => c.textContent)).toEqual(['229.1680', 'TMT6plex@N-term/K/S', '240', '58', '37', '24 %', '41', '17'])
+    expect(screen.getByText(/26 mass shifts with 562 spectra: 147 localized \(26 %\), 193 unlocalized\./)).toBeTruthy()
   })
 
   it('filters by localized count, shows every residue on request, and counts terminal sites under their residue', async () => {
