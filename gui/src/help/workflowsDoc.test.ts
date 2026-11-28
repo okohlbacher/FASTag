@@ -1,0 +1,136 @@
+// @ts-nocheck -- test-only file; uses node APIs outside the app tsconfig
+// doc/GUI-WORKFLOWS.md against the app (1.16.5 UI test, B-5): the parts of
+// the spec that list what the app has are generated from the app's own
+// tables, between `<!-- generated:<name> -->` markers, and this test fails
+// when they drift. `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts`
+// rewrites them.
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import manifest from '../params.generated.json'
+import { ALWAYS_SENT, PARAMS, SECTIONS, humanName, uiOf } from '../paramLayout'
+import { INSTRUMENTS, presetText } from '../setup/presets'
+import { PRODUCTS } from '../setup/products'
+import { TASKS, TASK_GROUPS, TILE_ORDER, LANDING_TASK, taskById, type Task } from '../setup/tasks'
+
+const FILE = join(__dirname, '..', '..', '..', 'doc', 'GUI-WORKFLOWS.md')
+
+/// The workflow numbers of the spec (section 1).
+export const W: Record<string, string> = {
+  'export-tags': 'W1',
+  'run-qc': 'W2',
+  'mass-shift': 'W3',
+  species: 'W4',
+  'db-reduction': 'W5',
+  triage: 'W6',
+  characterize: 'W7'
+}
+const ws = (ts: Task[]): string => ts.map((t) => W[t.id]).sort().join(', ')
+const code = (n: string): string => `\`${n}\``
+const COMMON = ['fragment_tolerance', 'fragment_tolerance_unit', 'ion_series', 'ion_series_hybrid', 'fixed_modifications']
+
+/// Where @p name is in the window, per workflow.
+function where(name: string): string {
+  const ui = uiOf(name)
+  if (ui.hidden) return `hidden: ${ui.hidden}`
+  const parts: string[] = []
+  if (COMMON.includes(name)) parts.push(name === 'fixed_modifications' ? 'Inputs › About these spectra (all)' : 'Instrument preset, Inputs › About these spectra (all)')
+  const req = TASKS.filter((t) => t.required?.includes(name))
+  const opt = TASKS.filter((t) => t.optionalInputs?.includes(name))
+  const about = TASKS.filter((t) => t.about?.includes(name))
+  if (req.length) parts.push(`Inputs, required (${ws(req)})`)
+  if (opt.length) parts.push(`Inputs, optional (${ws(opt)})`)
+  if (about.length) parts.push(`Inputs › About these spectra (${ws(about)})`)
+  const basic = TASKS.filter((t) => t.basic.includes(name))
+  if (basic.length) parts.push(`Settings (${ws(basic)})`)
+  const prod = PRODUCTS.find((p) => p.param === name)
+  if (prod) {
+    const own = TASKS.filter((t) => t.outputs.includes(name))
+    parts.push(`output “${prod.label}”${own.length ? ` (${ws(own)})` : ''}`)
+  }
+  const wiredBy = PRODUCTS.filter((p) => p.flag === name || (p.also && name in p.also))
+  if (wiredBy.length) parts.push(`set by ${wiredBy.map((p) => `“${p.label}”`).join(', ')}`)
+  if (ui.section !== 'Common') parts.push('Advanced')
+  return parts.join('; ')
+}
+
+/// The values the workflows set for @p name.
+function setBy(name: string): string {
+  return TASKS.filter((t) => name in t.values)
+    .map((t) => `${W[t.id]} ${String(t.values[name])}`)
+    .sort()
+    .join(', ')
+}
+
+export function paramTable(): string {
+  const rows: string[] = ['| Advanced heading (home) | Parameter | Field | Where it is | Set by the workflow |', '|---|---|---|---|---|']
+  const home = (h: string): string => (h === 'common' ? 'all' : h === 'global' ? 'global' : W[h])
+  for (const s of SECTIONS) for (const n of s.params) rows.push(`| ${s.title} (${home(s.home)}) | ${code(n)} | ${humanName(n)} | ${where(n)} | ${setBy(n)} |`)
+  const inForm = new Set(SECTIONS.flatMap((s) => s.params))
+  for (const p of PARAMS) if (!inForm.has(p.name)) rows.push(`| not in the form | ${code(p.name)} | ${humanName(p.name)} | ${where(p.name)} | ${setBy(p.name)} |`)
+  return rows.join('\n')
+}
+
+export function countLine(): string {
+  const n = manifest.params.length
+  const inForm = SECTIONS.reduce((a, s) => a + s.params.length, 0)
+  return `The manifest (\`gui/src/params.generated.json\`, written from FASTag's own parameter list by \`npm run params\`) has ${n} parameters: ${inForm} in the form, in ${SECTIONS.length} groups (the Advanced headings), and ${n - inForm} not in the form. A run sends the ${ALWAYS_SENT.size} parameters the form had before the workflows (\`ALWAYS_SENT\` in \`paramLayout.ts\`) at their value, every other one only when it differs from FASTag's default.`
+}
+
+export function tileTable(): string {
+  const rows = ['| Tile (in step 1 order) | # | Group | Blurb |', '|---|---|---|---|']
+  for (const id of TILE_ORDER) {
+    const t = taskById(id)!
+    const marks = [id === LANDING_TASK ? 'selected at start' : '', t.recommended ? '“Start here”' : ''].filter(Boolean).join(', ')
+    rows.push(`| **${t.label}**${marks ? ` (${marks})` : ''} | ${W[id]} | ${TASK_GROUPS.find((g) => g.id === t.group)!.title} | ${t.blurb} |`)
+  }
+  return rows.join('\n')
+}
+
+export function presetList(): string {
+  return INSTRUMENTS.map((p) => `- ${presetText(p)}: ions ${p.ions ?? 'by'}${p.hybrid ? `, hybrid spectra ${p.hybrid}` : ''}`).concat('- Custom: the tolerance and its unit as fields').join('\n')
+}
+
+export function settingsTable(): string {
+  const rows = ['| W | Workflow | Inputs › About these spectra (besides Instrument, Fixed modifications) | Required inputs | Optional inputs | Settings (step 3) |', '|---|---|---|---|---|---|']
+  const list = (xs?: string[]): string => (xs && xs.length ? xs.map((n) => `${humanName(n)} (${code(n)})`).join(', ') : '–')
+  for (const t of [...TASKS].sort((a, b) => W[a.id].localeCompare(W[b.id]))) rows.push(`| ${W[t.id]} | ${t.label} | ${list(t.about)} | ${list(t.required)} | ${list(t.optionalInputs)} | ${list(t.basic)} |`)
+  return rows.join('\n')
+}
+
+const BLOCKS: Record<string, () => string> = { 'param-count': countLine, tiles: tileTable, presets: presetList, settings: settingsTable, params: paramTable }
+
+/// @p doc with every generated block replaced by what the app has now.
+export function regenerate(doc: string): string {
+  let out = doc
+  for (const [name, gen] of Object.entries(BLOCKS)) {
+    const re = new RegExp(`(<!-- generated:${name} -->\\n)(?:[\\s\\S]*?\\n)?(<!-- /generated:${name} -->)`)
+    if (!re.test(out)) throw new Error(`doc/GUI-WORKFLOWS.md has no generated:${name} block`)
+    out = out.replace(re, (_m, a: string, b: string) => `${a}${gen()}\n${b}`)
+  }
+  return out
+}
+
+describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
+  if (process.env.UPDATE_DOCS) writeFileSync(FILE, regenerate(readFileSync(FILE, 'utf8')))
+  const doc = readFileSync(FILE, 'utf8')
+
+  it('its generated blocks are what the app has', () => {
+    expect(doc).toBe(regenerate(doc))
+  })
+
+  it('names the manifest count everywhere it gives one', () => {
+    const n = manifest.params.length
+    for (const m of doc.matchAll(/\b(\d{3}) param(?:eter)?s\b|\ball (\d{3})\b/g)) expect(Number(m[1] ?? m[2]), m[0]).toBe(n)
+  })
+
+  it('2.4 names every global group', () => {
+    const para = doc.slice(doc.indexOf('2. **Global**'), doc.indexOf('3. **Other analyses**'))
+    for (const s of SECTIONS.filter((x) => x.home === 'global')) expect(para.replace(/\s+/g, ' '), s.title).toContain(s.title)
+  })
+
+  it('every Advanced heading and every parameter is in it', () => {
+    for (const s of SECTIONS) expect(doc, s.title).toContain(`| ${s.title} (`)
+    for (const p of PARAMS) expect(doc, p.name).toContain(`| ${code(p.name)} |`)
+  })
+})
