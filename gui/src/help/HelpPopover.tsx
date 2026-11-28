@@ -59,7 +59,7 @@ export const POPOVER_SENTENCES = 3
 /// inside a number ("0.5") ends none.
 export function sentences(t: string): string[] {
   const out: string[] = []
-  for (const piece of t.trim().split(/(?<=[.!?]["'”’)\]]?)\s+/)) {
+  for (const piece of t.trim().split(/(?<=[.!?]["'”’)\]]{0,2})\s+/)) {
     const prev = out[out.length - 1]
     // An abbreviation, or a single capital ("E. coli", "J. Proteome").
     if (prev !== undefined && (/(?:^|[\s(])(?:e\.g|i\.e|vs|cf|approx|ca|fig|figs|no|al|resp)\.$/i.test(prev) || /(?:^|[\s(])[A-Z]\.$/.test(prev))) out[out.length - 1] = `${prev} ${piece}`

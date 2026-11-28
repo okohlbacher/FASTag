@@ -50,6 +50,7 @@ describe('help pop-ups say one thing once (M11)', () => {
   it('splits after a closing quote, and not after Fig., E. or a single capital', () => {
     expect(sentences('"One." "Two." "Three." "Four."')).toHaveLength(4)
     expect(sentences('He said “Done.” Next. Then.')).toEqual(['He said “Done.”', 'Next.', 'Then.'])
+    expect(sentences('Use 20 ppm (for example, “Orbitrap.”) Next. Third.')).toHaveLength(3)
     expect(sentences('See Fig. 2. Next. Done.')).toEqual(['See Fig. 2.', 'Next.', 'Done.'])
     expect(sentences('Shipped for yeast, E. coli and human. Done.')).toEqual(['Shipped for yeast, E. coli and human.', 'Done.'])
   })

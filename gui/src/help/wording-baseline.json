@@ -13,6 +13,7 @@
     "CLI call"
   ],
   "SpeciesPanel.tsx\tpercent": [
+    "0%",
     "spectra with the top taxon&apos;s (100%); they are not probabilities. The q-value only helps sort the list. It is"
   ],
   "app/paths.ts\treveal": [
@@ -28,11 +29,11 @@
     "Settings into form"
   ],
   "inspector/checks.ts\tanalyzer": [
-    "The filter strings of 0 probed MS2 of 0 say ITMS (read in the ion trap). Tolerance by analyzer is on, so FASTag tags them at 0 Da; the placement and mass-shi…"
+    "The filter strings of 0 probed MS2 of 0 say ITMS (read in the ion trap). Tolerance by analyzer is on, so FASTag tags them at 0 Da; the placement and mass-shift reports use the 0 ppm fragment tolerance. 0 is the preset for them."
   ],
   "inspector/checks.ts\tflag": [
-    "It has no -data_paths, so the app cannot tell whether its alkylation report calls the reagent from the tags alone (as the current FASTag does) or places the …",
-    "The run would send -recon_proteome, which this FASTag program (older than the app) does not know: it would stop before tagging. Use the FASTag the app ships,…"
+    "It has no -data_paths, so the app cannot tell whether its alkylation report calls the reagent from the tags alone (as the current FASTag does) or places the tags on the shipped human proteome (as FASTag before the call from the tags did). The run is not held. Use the FASTag the app ships for the call from the tags alone, or name the proteome of your sample.",
+    "The run would send -recon_proteome, which this FASTag program (older than the app) does not know: it would stop before tagging. Use the FASTag the app ships, give a protein database (FASTA) for the placements, or choose no shipped proteome."
   ],
   "inspector/checks.ts\tpercent": [
     "0%"
@@ -47,10 +48,10 @@
     "How close a shift must be to a UniMod or PSI-MOD entry."
   ],
   "paramUi.ts\tanalyzer": [
-    "A flag means a sugar broke apart in that spectrum; it does not identify a glycopeptide. On TMT data at 0.3 Da, a TMT reporter ion (126.128) overlaps a sugar …",
+    "A flag means a sugar broke apart in that spectrum; it does not identify a glycopeptide. On TMT data at 0.3 Da, a TMT reporter ion (126.128) overlaps a sugar fragment (126.055), so read the flags with care. Keep the tolerance that suits the MS2 analyzer.",
     "Fragment tolerance by analyzer",
     "Tolerance by analyzer",
-    "Tags each MS2 spectrum with the tolerance of its analyzer: ion-trap spectra with the ion-trap tolerance (0.5 Da) and a complement window measured on them, Or…",
+    "Tags each MS2 spectrum with the tolerance of its analyzer: ion-trap spectra with the ion-trap tolerance (0.5 Da) and a complement window measured on them, Orbitrap and TOF spectra with the fragment tolerance. Off tags every spectrum with the fragment tolerance, as before 1.15.5.",
     "Fragment tolerance by analyzer",
     "Tolerance by analyzer on",
     "Fragment tolerance (Da) of ion-trap MS2 spectra when tolerances follow the analyzer."
@@ -67,7 +68,7 @@
     "10%",
     "25%",
     "Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5%.",
-    "The E-value a tag needs for its placements to count for the shortlist. 10 by the shortlist recipe; for a metaproteome database use 100 (held-out test: 96% of…"
+    "The E-value a tag needs for its placements to count for the shortlist. 10 by the shortlist recipe; for a metaproteome database use 100 (held-out test: 96% of the full-search peptides kept with 23% of an 870k-protein database)."
   ],
   "results/MassGapChart.tsx\tcli": [
     "nearest known mass 0 (0 Da, ±0 Da assumed; not a CLI assignment)",
@@ -81,6 +82,7 @@
     "Other UniMod delta ("
   ],
   "results/QcCharts.tsx\tpercent": [
+    "0%",
     "0%"
   ],
   "results/ReconView.tsx\tunimod": [
@@ -94,6 +96,8 @@
   "results/ReportTable.tsx\tpercent": [
     "0%",
     "0%0",
+    "seen: 0%",
+    "seen threshold (0% of the MS2)",
     "Older report: shares only, no per-channel counts; only the channels seen in 20% of the MS2 or more are listed.",
     "0%"
   ],
@@ -108,8 +112,8 @@
     "0 mass 0 with 0 spectra: 0 localized (0%), 0 unlocalized."
   ],
   "results/ResidueMatrix.tsx\tunimod": [
-    "The best name the most of the row's spectra carry, over the pooled rows (each row's: an isotope error, else the first common modification of its UniMod match…",
-    "An isotope error (k × 1.00336 Da, also added to a common modification), else the first common modification of the UniMod match, else its first UniMod name, e…"
+    "The best name the most of the row's spectra carry, over the pooled rows (each row's: an isotope error, else the first common modification of its UniMod match, else its first UniMod name, else the first PSI-MOD name); without its mass error",
+    "An isotope error (k × 1.00336 Da, also added to a common modification), else the first common modification of the UniMod match, else its first UniMod name, else the first PSI-MOD name; without its mass error"
   ],
   "results/RunningPanel.tsx\tpercent": [
     "0%"
@@ -120,7 +124,7 @@
     "-extension",
     "-tag_length",
     "Cap (-max_tags) 0",
-    "tagged spectra. Without a -fasta match a tag may be a b or a y read, so residues covered counts mirror-image residues once; a gap does not say where its resi…",
+    "tagged spectra. Without a -fasta match a tag may be a b or a y read, so residues covered counts mirror-image residues once; a gap does not say where its residues meet, so they are left out (never below the longest tag).",
     "-max_evalue"
   ],
   "results/overview.ts\tanalyzer": [
@@ -169,10 +173,10 @@
     "Not started: the CLI would refuse these settings"
   ],
   "sdrf/SdrfPanel.tsx\tcli": [
-    "Compared against FASTag's output only: the calls of the summary (a no call or too little evidence is never a difference), the instrument the input names (its…"
+    "Compared against FASTag's output only: the calls of the summary (a no call or too little evidence is never a difference), the instrument the input names (its reports), the run's fragment tolerance (its reports) and the run's fixed modifications (its log; this comparison does not use the separate CLI alkylation call). The last two are settings of the run, not measurements: where they differ from the SDRF the table shows ≠ run setting differs, a hint on how the run was set up, and no correction is written. The organism is matched by NCBI taxid against the called (top) genus only: a call that contains the SDRF species, or an SDRF taxon above genus that contains the call, is consistent. An SDRF organism the species report finds only below the call differs, unless the SDRF lists several organisms for the run (a mixed sample): then it is ~ present, not called. Not validated: the corrections are FASTag's view of each run, for a curator to check."
   ],
   "setup/SetupForm.tsx\tanalyzer": [
-    "The tolerance is the largest m/z error accepted between a fragment peak and a residue mass step. Too tight loses tags; too loose admits wrong ones. Species c…",
+    "The tolerance is the largest m/z error accepted between a fragment peak and a residue mass step. Too tight loses tags; too loose admits wrong ones. Species calls are unreliable at Da tolerances. Ion-trap MS2 spectra the file marks as such are tagged at the ion-trap tolerance (0.5 Da, Advanced › Fragment tolerance by analyzer), whatever the preset; the reports use this tolerance.",
     "The tolerance and its unit, for a custom analyzer."
   ],
   "setup/plan.ts\tpercent": [
@@ -187,15 +191,18 @@
     "QC of one run: MS/MS counts and resolution by analyzer, charges, isobaric kit, tag yield and instrument."
   ],
   "setup/tasks.ts\tcli": [
-    "The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2…"
+    "The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2 missed cleavages) passed its held-out test with Sage on large metaproteome databases (96% of the full-search peptides kept with 20-33% of the proteins); the recipe default of the CLI, E-value 10, passed one held-out test with MSFragger and failed the next. Neither has a held-out test with Comet or another protease. Its values are under Advanced: Tagging (tag length, extension), Shortlist, advanced (spectra per protein, E-value, gapped), Placement, advanced (shortest tag) and Placement on the database (missed cleavages)."
   ],
   "setup/tasks.ts\tpercent": [
-    "The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2…"
+    "The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2 missed cleavages) passed its held-out test with Sage on large metaproteome databases (96% of the full-search peptides kept with 20-33% of the proteins); the recipe default of the CLI, E-value 10, passed one held-out test with MSFragger and failed the next. Neither has a held-out test with Comet or another protease. Its values are under Advanced: Tagging (tag length, extension), Shortlist, advanced (spectra per protein, E-value, gapped), Placement, advanced (shortest tag) and Placement on the database (missed cleavages)."
   ],
   "setup/tasks.ts\tunimod": [
-    "Blind modification search: mass shifts between tags and a protein database (your FASTA or a shipped proteome), with sites and UniMod names, and the mass shif…"
+    "Blind modification search: mass shifts between tags and a protein database (your FASTA or a shipped proteome), with sites and UniMod names, and the mass shifts by residue."
   ],
   "shell/HistoryView.tsx\tsettings-into-form": [
     "Settings into form"
+  ],
+  "shell/TopBar.tsx\tpercent": [
+    "0%"
   ]
 }

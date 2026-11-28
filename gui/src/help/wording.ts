@@ -34,7 +34,7 @@ export function wordingRules(optionNames: readonly string[]): WordingRule[] {
     // British spelling, as the UI mostly has it; an option name
     // (tolerance_by_analyzer) is not text.
     { id: 'analyzer', fix: 'analyser', re: /(?<![\w_])[Aa]nalyzer/ },
-    { id: 'e-notation', fix: '"2.4 × 10⁻⁵", or "< 10⁻³⁰⁰" below the smallest value', re: /(?<![\w.])\d+(?:\.\d+)?e[-+]?\d+(?!\w)/ },
+    { id: 'e-notation', fix: '"2.4 × 10⁻⁵", or "< 10⁻³⁰⁰" below the smallest value', re: /(?<![\w.])(?:\d+(?:\.\d+)?|\.\d+)[eE][-+]?\d+(?!\w)/ },
     { id: 'percent', fix: '"20.9 %" (number, space, %)', re: /\d%(?![A-Za-z])/ },
     { id: 'labeled', fix: 'labelled, labelling', re: /\blabel(?:ed|ing)\b/i },
     { id: 'color', fix: 'colour', re: /\bcolor(?:s|ed|ing)?\b/i },
@@ -120,7 +120,13 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         const name = elementName(node)
         const code = ctx.code || CODE_ELEMENTS.has(name) || /\b(cli|flag)\b/.test(classOf(node))
         walk(node.openingElement, { ...ctx, code, ui: false })
-        walk(node.children, { ...ctx, code, ui: true })
+        // A number shown just before "%": {pct}% reads as "0%".
+        const kids = (node.children as Node[]) ?? []
+        kids.forEach((k, i) => {
+          if (k.type === 'JSXText' && /^%/.test(String(k.value)) && kids[i - 1]?.type === 'JSXExpressionContainer' && !ctx.skip)
+            push(k.start, `0${String(k.value)}`, code)
+          else walk(k, { ...ctx, code, ui: true })
+        })
         return
       }
       case 'JSXFragment':
@@ -128,7 +134,11 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         return
       case 'JSXAttribute': {
         const nm = String((node.name as Node).name ?? '')
-        if (!UI_ATTRS.has(nm)) return
+        // Another prop is not text, but JSX passed through it is shown.
+        if (!UI_ATTRS.has(nm)) {
+          walk(node.value, { ...ctx, ui: false })
+          return
+        }
         const v = node.value as Node | null
         if (v && v.type === 'Literal' && typeof v.value === 'string') {
           push(v.start, v.value, ctx.code)
@@ -192,6 +202,6 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
 /// The rule breaches of @p source.
 export function wordingHits(source: string, file: string, rules: WordingRule[]): WordingHit[] {
   const hits: WordingHit[] = []
-  for (const s of uiStrings(source, file)) for (const r of rules) if (!(s.code && r.codeOk) && r.re.test(s.text)) hits.push({ file, line: s.line, rule: r.id, text: s.text.length > 160 ? `${s.text.slice(0, 157)}…` : s.text })
+  for (const s of uiStrings(source, file)) for (const r of rules) if (!(s.code && r.codeOk) && r.re.test(s.text)) hits.push({ file, line: s.line, rule: r.id, text: s.text })
   return hits
 }

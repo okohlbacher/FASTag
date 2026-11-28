@@ -1,8 +1,9 @@
 // @ts-nocheck -- test-only file; uses node APIs outside the app tsconfig
 // The wording lint (wording.ts) over every source file of the app. Help must
 // have no hit; in every other file each hit must be one wording-baseline.json
-// records by its text (their tracks fix them; the baseline only goes down, and
-// a new hit fails even where an old one was removed). WORDING_REPORT=<file>
+// records by its full text, and every recorded hit must still be there (their
+// tracks fix them and remove the entry: the baseline only goes down, and a new
+// hit fails even where an old one was removed). WORDING_REPORT=<file>
 // writes every hit as TSV; WORDING_BASELINE=<file> writes the baseline.
 import { writeFileSync } from 'node:fs'
 import { join, relative } from 'node:path'
@@ -49,6 +50,9 @@ describe('wording lint', () => {
     expect(rules('const a = <p>labeled in color</p>')).toEqual(['labeled', 'color'])
     expect(rules('const s = { width: "20%" }')).toEqual([])
     expect(rules('fetch("https://example.test/blob/abc1e-20f with words")')).toEqual([])
+    expect(rules('const a = <p>q below 1E-3 and .1e-3</p>')).toEqual(['e-notation'])
+    expect(rules('const a = <span>{pct}% of the spectra</span>')).toEqual(['percent'])
+    expect(rules('const a = <Chart legend={<span>UniMod</span>} className="a b" />')).toEqual(['unimod'])
   })
 
   it('flags each rule and leaves its look-alikes alone', () => {
@@ -82,12 +86,14 @@ describe('wording lint', () => {
       else fresh.push(`${h.file}:${h.line} ${h.rule}: ${h.text}`)
     }
     if (process.env.WORDING_REPORT)
-      writeFileSync(process.env.WORDING_REPORT, ['file\tline\trule\ttext', ...all.map((h) => `${h.file}\t${h.line}\t${h.rule}\t${h.text}`)].join('\n') + '\n')
+      writeFileSync(process.env.WORDING_REPORT, ['file\tline\trule\ttext', ...all.map((h) => `${h.file}\t${h.line}\t${h.rule}\t${h.text.replace(/\s+/g, ' ')}`)].join('\n') + '\n')
     if (process.env.WORDING_BASELINE) {
       const out: Record<string, string[]> = {}
       for (const h of all) if (!STRICT(h.file)) (out[`${h.file}\t${h.rule}`] ??= []).push(h.text)
       writeFileSync(process.env.WORDING_BASELINE, JSON.stringify(Object.fromEntries(Object.entries(out).sort()), null, 2) + '\n')
     }
     expect(fresh).toEqual([])
+    const stale = [...left].flatMap(([k, v]) => v.map((t) => `${k}: ${t}`))
+    expect(stale, 'fixed hits still in wording-baseline.json: remove them (or regenerate it with WORDING_BASELINE)').toEqual([])
   })
 })
