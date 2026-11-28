@@ -779,6 +779,10 @@ vendored.
 | `-max_tags <n>` | 50 | Tags reported per spectrum; 0 = unlimited |
 | `-max_evalue <value>` | 20 | E-value cutoff; 0 disables |
 | `-gap_penalty <value>` | 100 | Rank gapped tags as if their E-value were this many times worse. Never removes a tag at the `-max_evalue` cutoff (applied to the unpenalised value), but under `-max_tags` it decides which tags fill the capped slots, and the printed `evalue` of a gapped row includes it. 1 disables |
+| `-gap_spellings_da <n>` | 8 | Dev branch only: spellings per gap path at a Da tolerance |
+| `-gap_nearest_da` | off | Dev branch only: admit gap compositions nearest-first at a Da tolerance |
+| `-gap_window_da <f>` | 1 | Dev branch only: gap window as a factor of a Da tolerance |
+| `-gap_masses_da <n>` | 0 | Dev branch only: drop gap edges whose Da window holds more distinct pair masses; 0 = no limit |
 | `-isobaric_tolerance <value>` | 0.04 | Isobaric residue-pair substitution tolerance when matching `-fasta` and when reconciling against `-recon_fasta`; 0 requires exact strings |
 | `-min_filter_length <n>` | 0 | Ignore tags shorter than this when matching `-fasta`; 0 derives a floor from database size |
 | `-orientation <both\|forward>` | both | Also match a tag reversed (b-ion reading), or only as written; applies to `-fasta` matching and `-recon_fasta` reconciliation |
