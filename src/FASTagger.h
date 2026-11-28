@@ -92,7 +92,7 @@ namespace FASTag
     /// window holds many pair compositions, the spellings multiply the
     /// candidates, and the measured tag quality does not depend on them
     /// (gaps-da, PXD001945). A ppm tolerance ignores it. effectiveGaps().
-    bool   gaps_da        = true;
+    bool   gaps_da        = true;   ///< the library default keeps 1.16.4 tagging; the CLI's is off
     /// Collapse isotope clusters (charges 1-3) to their monoisotopic peak
     /// before selecting peaks, and move multiply-charged fragments onto the
     /// singly-charged scale.

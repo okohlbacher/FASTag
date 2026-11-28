@@ -60,7 +60,8 @@ grep -q '^CHARGE=' "$TMP/noz.mgf" && fail "CHARGE lines survived the strip"
 
 # All outputs at once: every report that reads the tags.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
-COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -fasta "$DB")
+# -gaps_da on: the stored 1.11.0 digests were made with gaps at a Da tolerance (the default until gaps-da).
+COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -fasta "$DB" -gaps_da on)
 OUTS=(tsv recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv)
 # -subsume_tags off: the pinned 1.11.0 -out keeps the rows -extension 1 makes
 # subsumed (the other reports count every row either way, checked below).
@@ -251,7 +252,7 @@ else
 fi
 
 # ---- species: losing hypotheses add no taxon --------------------------------
-SPC=(-tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm -max_evalue 0 -max_tags 200)
+SPC=(-tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm -max_evalue 0 -max_tags 200 -gaps_da on)
 "$BIN" -in "$TMP/noz.mgf" -out "$TMP/sp0.tsv" "${SPC[@]}" -unknown_charge enumerate -threads 2 > "$TMP/sp0.log" 2>&1 \
   || { cat "$TMP/sp0.log" >&2; fail "species pre-run failed"; }
 # The construct, on disjoint spectrum sets (TaxStats reports a taxon only

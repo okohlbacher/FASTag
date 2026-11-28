@@ -98,10 +98,17 @@ tag continue past a missing fragment ion; how many more identified spectra gain 
 correctly placed tag with gaps on is being measured on public data (see
 Validation). Because a gapped tag asserts an unobserved split, it
 is systematically over-ranked relative to its real correctness, which
-`-gap_penalty` corrects; disable gaps entirely with `-gaps 0`. `-gaps_da off` disables them only for MS2
-tagged at a Da fragment tolerance (ion-trap MS2 under `-tolerance_by_analyzer`, or a run with
-`-fragment_tolerance_unit Da`): at 0.5 Da almost every peak pair 114-372 Da apart matches some residue pair, so the
-gapped spellings dominate the run time there.
+`-gap_penalty` corrects; disable gaps entirely with `-gaps 0`. MS2 tagged at a Da fragment tolerance (ion-trap
+MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`) have no gaps by default since
+1.16.5 (`-gaps_da off`; `-gaps_da on` restores them): at 0.5 Da almost every peak pair 114-372 Da apart matches
+some residue pair, so the gapped spellings took half the run time while tag agreement with database search was
+the same or slightly better without them (preregistered held-out test on 1,080 CPTAC ion-trap runs: top-1 +0.0008,
+top-5 +0.0015, CPU -49 %). **The E-value scale changes there:** fewer candidate spellings mean every E-value of an
+ion-trap spectrum is smaller, so more ion-trap spectra pass a fixed cut such as E <= 0.01 (on CPTAC 60 % of the
+MS2 instead of 43 %), and those that pass are less often identified (59 % -> 51 % by MSFragger at 1 % FDR). The
+ranking does not change: the same number of best-scoring spectra is identified as often. Re-derive E-value
+thresholds for ion-trap data, or use `-gaps_da on` to keep the 1.16.4 scale. Orbitrap and other ppm MS2 are
+unchanged byte for byte.
 
 **Modifications.** `-fixed_modifications` (default `Carbamidomethyl (C)`) shifts
 a residue's mass; `-variable_modifications` adds a modified alternative, written
@@ -770,7 +777,7 @@ vendored.
 | `-tag_lengths <n> ...` | none | Several seed lengths in one pass over the input, replacing `-tag_length`, e.g. `-tag_lengths 3 4 5`. Each length is tagged, scored and capped by `-max_tags` exactly as on its own, and a spectrum's rows are those runs' rows in ascending length. A tag several lengths report (same tag, charge, flanking masses and gapped flag, typically after extension) is kept only from the length that scores it best (lowest E-value; ties go to the shorter length), in every output. Masses are compared at full precision, so two different readings that merely print alike are both kept. The caps apply per length before this, so a spectrum can end up with fewer rows than they allow. `-delta_out` samples the lowest-E-value placed tag across lengths, and `-species` pools a spectrum's tags across lengths. Not combined with `-entrapment_fasta` |
 | `-extension <n>` | 0 | Max residues appended per terminus; 0 disables extension (max 12); 6 by the shortlist recipe default (with `-shortlist_out`, `-fasta_out` or `-search_config_out` and a tryptic shortlist, unless given; 1.15.4) |
 | `-gaps <n>` | 1 | Allow a tag to cross one missing peak (0 or 1) |
-| `-gaps_da <on\|off>` | on | Gaps also for MS2 tagged at a Da fragment tolerance (ion trap); off tags them without gaps, ppm MS2 keep `-gaps` |
+| `-gaps_da <on\|off>` | off | Gaps also for MS2 tagged at a Da fragment tolerance (ion trap). off (the default since 1.16.5) tags them without gaps; ppm MS2 keep `-gaps`. on is the 1.16.4 tagging |
 | `-tmt_pseudo_filter <off\|auto\|on>` | off | Experimental (1.13.2, no held-out test): reject b/y tags whose bare G or A at a tag end is a TMT6/10 label artifact (pseudo-residue), after scoring and before the `-max_tags` cap; `auto` probes the run for TMT6/10 labelling first (not with `-stream` or mzPeak input), `on` asserts TMT6/10 and skips the probe (see Output, TMT6/10 artifact filtering) |
 | `-tmt_reporter_filter` | off | Experimental (1.13.2, no held-out test): also reject b/y tags anchored on a singly charged TMT6/10 reporter ion; needs `-tmt_pseudo_filter auto` (with TMT detected) or `on` |
 | `-no_deisotope` | off | Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection |

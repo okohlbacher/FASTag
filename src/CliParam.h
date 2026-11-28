@@ -32,7 +32,7 @@ namespace FASTag::Cli
   inline constexpr int TAG_LENGTH = 3;  ///< -tag_length
   inline constexpr int EXTENSION = 0;  ///< -extension
   inline constexpr int GAPS = 1;       ///< -gaps
-  inline constexpr const char* GAPS_DA = "on";   ///< -gaps_da
+  inline constexpr const char* GAPS_DA = "off";  ///< -gaps_da (off since PREREG-gaps-da passed)
   inline constexpr bool DEISOTOPE = true;  ///< -no_deisotope is a flag, off
   inline constexpr int PEAKS_PER_WINDOW = 10;                ///< -peaks_per_window
   inline constexpr double FRAGMENT_TOLERANCE = 20.0;        ///< -fragment_tolerance

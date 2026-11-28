@@ -289,8 +289,8 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Tagging, advanced',
     depends: [{ on: 'gaps', note: 'only applies when tags may cross a gap' }],
     help: {
-      text: 'Whether spectra tagged with a tolerance in Da (ion-trap MS2, or a Da tolerance for the whole run) may also have gapped tags. off tags them without gaps; spectra tagged in ppm keep the Gaps setting.',
-      tip: 'At 0.5 Da almost every peak pair is a possible gap, which costs time and adds little.'
+      text: 'Whether spectra tagged with a tolerance in Da (ion-trap MS2, or a Da tolerance for the whole run) may also have gapped tags. off (the default) tags them without gaps; spectra tagged in ppm keep the Gaps setting. Without gaps their E-values are lower, so more of them pass an E-value cutoff.',
+      tip: 'Leave it off: at 0.5 Da almost every peak pair is a possible gap, which costs half the run time and adds nothing measurable. on gives the tags and E-values of earlier versions.'
     }
   },
   gap_penalty: {

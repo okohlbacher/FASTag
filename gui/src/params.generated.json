@@ -713,8 +713,8 @@
     {
       "name": "gaps_da",
       "type": "string",
-      "default": "on",
-      "description": "Gaps (-gaps) also for MS2 tagged at a Da fragment tolerance (ion trap, -fragment_tolerance_unit Da or -tolerance_by_analyzer). off tags them without gaps; ppm spectra keep -gaps",
+      "default": "off",
+      "description": "Gaps (-gaps) also for MS2 tagged at a Da fragment tolerance (ion trap, -fragment_tolerance_unit Da or -tolerance_by_analyzer). off tags them without gaps, which lowers their E-values (fewer candidates): more pass a fixed cutoff; ppm spectra keep -gaps. on is the 1.16.4 tagging",
       "required": false,
       "toppAdvanced": false,
       "choices": [

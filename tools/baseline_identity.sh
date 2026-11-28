@@ -21,6 +21,9 @@
 #                        interface (default: all that the inputs allow)
 #   --digest-dir DIR     FASTAG_DIGEST_DIR for both binaries (-digest_out, -massgap_out)
 #   --label NAME         prefix for the report lines (default: input file name)
+#   --candidate-args "ARGS"  options for the candidate's tag runs only (word-split),
+#                        e.g. "-gaps_da on" to compare a build whose default moved
+#                        with the baseline's behaviour; also FASTAG_IDENTITY_CANDIDATE_ARGS
 #   --full-precision     run both binaries with FASTAG_FULL_PRECISION=1 (every
 #                        double of the tag TSV at round-trip precision); also
 #                        when FASTAG_IDENTITY_FULL_PRECISION=1 is set
@@ -68,6 +71,8 @@ if [ -z "$PY" ]; then for c in python3 python; do command -v "$c" >/dev/null 2>&
 
 IN="" FASTA="" TAXDB="" NODES="" NAMES="" COMMON="" SPECIES_ARGS="-tag_length 7" THREADS="1 8" CASES="" DIGEST_DIR="" LABEL=""
 FULLP=${FASTAG_IDENTITY_FULL_PRECISION:-0}
+CAND_ARGS=${FASTAG_IDENTITY_CANDIDATE_ARGS:-}
+CAND_RE=""
 while [ $# -gt 0 ]; do
   case $1 in
     --in) IN=$2; shift 2 ;;
@@ -82,12 +87,13 @@ while [ $# -gt 0 ]; do
     --digest-dir) DIGEST_DIR=$2; shift 2 ;;
     --label) LABEL=$2; shift 2 ;;
     --full-precision) FULLP=1; shift ;;
-    -h|--help) sed -n 2,57p "$0"; exit 0 ;;
+    --candidate-args) CAND_ARGS=$2; shift 2 ;;
+    -h|--help) sed -n 2,60p "$0"; exit 0 ;;
     --*) echo "baseline_identity: unknown option $1" >&2; exit 2 ;;
     *) break ;;
   esac
 done
-[ $# -eq 3 ] || { sed -n 2,57p "$0" >&2; exit 2; }
+[ $# -eq 3 ] || { sed -n 2,60p "$0" >&2; exit 2; }
 CAND=$1 BASE=$2 WORK=$3
 [ -n "$IN" ] && [ -f "$IN" ] || { echo "baseline_identity: --in file missing" >&2; exit 2; }
 for b in "$CAND" "$BASE"; do [ -x "$b" ] || { echo "baseline_identity: not executable: $b" >&2; exit 2; }; done
@@ -98,6 +104,8 @@ TAXDB=$(abspath "$TAXDB") NODES=$(abspath "$NODES") NAMES=$(abspath "$NAMES") DI
 [ -n "$LABEL" ] || LABEL=$(basename "$IN")
 [ -z "$DIGEST_DIR" ] || export FASTAG_DIGEST_DIR="$DIGEST_DIR"
 if [ "$FULLP" = 1 ]; then export FASTAG_FULL_PRECISION=1; else unset FASTAG_FULL_PRECISION; fi
+# Option names of --candidate-args (tokens starting with '-'), for masking them in spectra exports.
+for a in $CAND_ARGS; do case $a in -*) CAND_RE="${CAND_RE:+$CAND_RE|}${a#-}" ;; esac; done
 export OPENMS_DISABLE_UPDATE_CHECK=ON
 mkdir -p "$WORK" || exit 2
 WORK=$(CDPATH= cd -- "$WORK" && pwd)
@@ -196,8 +204,9 @@ run_case() { # case threads
   case_args "$c" || { rec "$c" "$t" case "ERROR (unknown case)"; return; }
   rm -rf "$d"; mkdir -p "$d/c" "$d/b"
   for side in c b; do
-    local bin=$CAND; [ $side = b ] && bin=$BASE
-    ( cd "$d/$side" && "$bin" -in "$IN" "${CASE_ARGS[@]}" -threads "$t" > run.log 2>&1 ); echo $? > "$d/$side.rc"
+    local bin=$CAND extra=(); [ $side = b ] && bin=$BASE
+    [ $side = c ] && [ -n "$CAND_ARGS" ] && read -r -a extra <<< "$CAND_ARGS"
+    ( cd "$d/$side" && "$bin" -in "$IN" "${CASE_ARGS[@]}" ${extra[@]+"${extra[@]}"} -threads "$t" > run.log 2>&1 ); echo $? > "$d/$side.rc"
   done
   rc_c=$(cat "$d/c.rc") rc_b=$(cat "$d/b.rc")
   if [ "$rc_c" = "$rc_b" ]; then rec "$c" "$t" exit SAME; else rec "$c" "$t" exit "DIFF ($rc_c vs baseline $rc_b)"; fi
@@ -219,6 +228,14 @@ run_case() { # case threads
     [ -f "$d/c/$f" ] || continue
     "$PY" "$CANON" "$d/c/$f" "$CV" "$CO" > "$d/c/$f.canon" || { rec "$c" "$t" "$f" "ERROR (canon failed on candidate)"; continue; }
     "$PY" "$CANON" "$d/b/$f" "$BV" "$BO" > "$d/b/$f.canon" || { rec "$c" "$t" "$f" "ERROR (canon failed on baseline)"; continue; }
+    # A spectra export records every option given; drop those --candidate-args added (and only those).
+    # Both sides go through the same filter, so line endings stay comparable.
+    if [ -n "$CAND_RE" ]; then
+      case $f in *.mzML) for sd in c b; do
+                           grep -v -E "<userParam name=\"parameter: ($CAND_RE)\"" "$d/$sd/$f.canon" > "$d/$sd/$f.canon2"
+                           mv "$d/$sd/$f.canon2" "$d/$sd/$f.canon"
+                         done ;; esac
+    fi
     if cmp -s "$d/c/$f.canon" "$d/b/$f.canon"; then rec "$c" "$t" "$f" SAME
     elif [ "$f" = label.tsv ] && n=$(label_prefix "$d/b/$f.canon" "$d/c/$f.canon"); then
       rec "$c" "$t" "$f" "PREFIX (the baseline's rows, then $n label_call rows)"
