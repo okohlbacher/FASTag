@@ -7,20 +7,21 @@
   partial path when no completion can be reported: none exists, or even its best case misses the E-value cutoff
   (the least intensity rank sum the walk can still reach, the most complemented peaks, the least m/z spread its
   peaks already have). Pruned paths are exactly those the cutoff would drop, so the seed count, every E-value
-  and every row are unchanged; on the ion-trap CPTAC runs 94 % of the seeds are no longer scored. Gap edges are
-  found with a moving window start instead of a search per peak pair, and a candidate's tag is built only when
-  the selection reaches it (most never are), with `-subsume_tags` keeping its scratch in two flat buffers: 36 %
-  fewer allocations per CPTAC run. On 3 CPTAC (PXD001945, ion trap, 0.5 Da) and 3 Pandey (PXD000561, Orbitrap,
-  20 ppm) RAW files against the previous build: CPTAC CPU -44 % at one thread, -41 % at 8 and -39 % at 32 (wall
-  -46 %, -25 %, -11 %; the tagging loop itself -51 %, -49 %, -42 %), Pandey CPU -3 % at one thread and unchanged
-  within noise at 8 and 32 (its loop is a small share); peak memory unchanged or lower (CPTAC -3 % at 8 threads,
-  -8 % at 32). Outputs are byte-identical at full precision (`FASTAG_FULL_PRECISION=1`): tags, census, census
-  summary and QC on the six RAW files at 1, 8 and 32 threads and under 14 option sets (`-extension`,
-  `-tag_lengths`, `-max_evalue 0`, 0.01 and 1000, `-isotope_error`, `-gaps 0`, Da tolerance, `-complement_midp`,
-  `-gap_penalty 1`, `-diversity -max_tags 0`, `-ion_series cz`, `-res_conf`), every `tools/baseline_identity.sh`
-  case on the E. coli fixtures at 1, 8 and 32 threads, and `test/score_identity_test.sh`. A build with
-  `FASTAG_PRUNE_SELFTEST` defined also tags every spectrum unpruned, checks the seed count against the walk and
-  compares the two tag lists field by field.
+  and every row are unchanged; on the ion-trap CPTAC runs 94 % of the seeds are no longer scored. Without a
+  cutoff (`-max_evalue 0`) the walk is unpruned, as before. Gap edges are found with a moving window start
+  instead of a search per peak pair, and a candidate's tag is built only when the selection reaches it (most
+  never are), with `-subsume_tags` keeping its scratch in two flat buffers: 36 % fewer allocations per CPTAC
+  run. On 3 CPTAC (PXD001945, ion trap, 0.5 Da) and 3 Pandey (PXD000561, Orbitrap, 20 ppm) RAW files against
+  the previous build: CPTAC CPU -47 % at one thread, -44 % at 8 and -40 % at 32 (wall -49 %, -27 %, -10 %; the
+  tagging loop itself -54 %, -52 %, -45 %), with `-tag_lengths 3 4 5` -79 % (wall 19.9 s -> 5.7 s at 8
+  threads); Pandey CPU -2 to -3 % (its loop is a small share of the run); peak memory the same or lower
+  (CPTAC -3 % at 8 threads, -5 % at 32, -15 % at 64). Outputs are byte-identical at full precision
+  (`FASTAG_FULL_PRECISION=1`): tags, census, census summary and QC on the six RAW files at 1, 8 and 32 threads
+  and under 14 option sets (`-extension`, `-tag_lengths`, `-max_evalue 0`, 0.01 and 1000, `-isotope_error`,
+  `-gaps 0`, Da tolerance, `-complement_midp`, `-gap_penalty 1`, `-diversity -max_tags 0`, `-ion_series cz`,
+  `-res_conf`), every `tools/baseline_identity.sh` case on the E. coli fixtures at 1, 8 and 32 threads, and
+  `test/score_identity_test.sh`. A build with `FASTAG_PRUNE_SELFTEST` defined also tags every spectrum
+  unpruned, checks the seed count against the walk and compares the two tag lists field by field.
 
 - **Faster tag scoring, same output.** The tagger scores a gapped path's spellings from one set of peak terms
   (intensity and complement p-values once per path, one E-value for both orders of a composition, no extra
