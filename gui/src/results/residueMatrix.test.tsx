@@ -36,7 +36,10 @@ async function openMatrix(text = pxd1Delta) {
 describe('Mass shifts › By residue', () => {
   it('sits beside the Mass-shift table and shows the 26 shifts with localized spectra, the unshifted rows left out', async () => {
     await openMatrix()
-    // The Mass-shift table lists the 217 rows with a gap of 0.5 Da or more.
+    // The Mass-shift table lists the 217 rows with a gap of 0.5 Da or more;
+    // by default (M9) those with at least 2 spectra, 55 of them.
+    expect(screen.getByRole('grid', { name: 'Mass-shift table' }).getAttribute('aria-rowcount')).toBe('56')
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Spectra at least' }), { target: { value: '' } })
     expect(screen.getByRole('grid', { name: 'Mass-shift table' }).getAttribute('aria-rowcount')).toBe('218')
     expect(screen.getByText('32 spectra with a gap under 0.5 Da (no shift) not listed.')).toBeTruthy()
     await click(screen.getByRole('button', { name: 'By residue' }))

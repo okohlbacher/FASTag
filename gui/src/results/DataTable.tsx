@@ -9,6 +9,7 @@ import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type J
 import { useSticky } from './tableStore'
 import { useSpectrumLink } from './spectrumLink'
 import { IconSpectrum } from '../icons'
+import { ExportShown, type ExportSpec } from './exportRows'
 import './viewers.css'
 
 export interface Column {
@@ -61,6 +62,9 @@ export interface DataTableProps {
   onOrder?(order: readonly number[]): void
   /// A class of the table besides "taxa dt" (the residue matrix: "matrix").
   className?: string
+  /// "Export shown rows…" (B-3): the default name and the files read; the
+  /// file's own columns when given, else the columns as shown.
+  exportAs?: (Omit<ExportSpec, 'head' | 'row'> & Partial<Pick<ExportSpec, 'head' | 'row'>>) | null
 }
 
 /// The ids of @p ids in the order of @p col (stable: ties keep file order).
@@ -92,7 +96,7 @@ export function sortIds(ids: ArrayLike<number>, col: Column | undefined, desc: b
   return order.map((j) => out[j])
 }
 
-export default function DataTable({ label, columns, ids, total, empty, sort: initial = null, keep, onOpen: openRow, openLabel: rowLabel, onOrder, className }: DataTableProps): JSX.Element {
+export default function DataTable({ label, columns, ids, total, empty, sort: initial = null, keep, onOpen: openRow, openLabel: rowLabel, onOrder, className, exportAs }: DataTableProps): JSX.Element {
   // A spectrum column links its scans; without a row action of its own the
   // table opens the active row's spectrum (Enter, double-click, the button).
   const link = useSpectrumLink()
@@ -196,6 +200,17 @@ export default function DataTable({ label, columns, ids, total, empty, sort: ini
           <button type="button" className="secondary small" onClick={() => onOpen(order[at])}>
             {openLabel}
           </button>
+        )}
+        {exportAs && (
+          <ExportShown
+            spec={{
+              name: exportAs.name,
+              protect: exportAs.protect,
+              head: exportAs.head ?? columnsNow.current.map((c) => c.label),
+              row: exportAs.row ?? ((id) => columnsNow.current.map((c) => c.text(id)))
+            }}
+            ids={() => order}
+          />
         )}
         {n > PAGE && (
           <span className="dt-pages">

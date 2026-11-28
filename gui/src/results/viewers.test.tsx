@@ -269,16 +269,19 @@ describe('ReconView', () => {
     const stat = (l: string): string | null | undefined => screen.getByText(l, { selector: 'dt' }).nextElementSibling?.textContent
     // Round 9, 12: the spectra with a gap, and the gap peaks of 0.5 Da or
     // more as the Overview counts shifts (3 of the 273 bins sit near 0).
-    expect(stat('Placed spectra')).toBe('475')
+    expect(stat('Placed spectra (best placement)')).toBe('475')
     // Round 10 minor: the spectra away from 0 Da (awk over the hist rows).
     expect(stat('Shifted (≥ 0.5 Da)')).toBe('334')
     expect(stat('Placements')).toBe('4,706')
-    expect(stat('Spectra with a placement')).toBe('482')
-    expect(stat('Gap peaks (≥ 0.5 Da)')).toBe('270')
+    expect(stat('Spectra with any placement')).toBe('482')
+    expect(stat('Mass shifts (≥ 0.5 Da)')).toBe('270')
     expect(screen.queryByRole('status')).toBeNull() // 475 >= LOW_PLACED: no warning
     expect(screen.getByRole('group', { name: /^Mass-gap chart/ })).toBeTruthy()
     // Round 11: the mass-shift table leads; the placements are one click away.
-    // The 3 rows under 0.5 Da (141 spectra, awk) are not listed: 270 rows.
+    // The 3 rows under 0.5 Da (141 spectra, awk) are not listed: 270 rows,
+    // 24 of them with 2 spectra or more (the default, M9).
+    expect(screen.getByRole('grid', { name: 'Mass-shift table' }).getAttribute('aria-rowcount')).toBe('25')
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Spectra at least' }), { target: { value: '' } })
     expect(screen.getByRole('grid', { name: 'Mass-shift table' }).getAttribute('aria-rowcount')).toBe('271')
     expect(screen.getByText('141 spectra with a gap under 0.5 Da (no shift) not listed.')).toBeTruthy()
     await click(screen.getByRole('button', { name: 'Placements' }))
@@ -319,7 +322,7 @@ describe('ReconView', () => {
     expect(within(grid).getByRole('button', { name: /^Site score/ })).toBeTruthy()
     // awk: 194 placements, 130 with a gap of 0.5 Da or more; the first of them is the file's second row.
     expect(grid.getAttribute('aria-rowcount')).toBe('131')
-    expect(within(grid).getAllByRole('row')[1].textContent).toMatch(/−1660\.9183.*9-29\?R69267/)
+    expect(within(grid).getAllByRole('row')[1].textContent).toMatch(/−1660\.9183.*9-29unexplainedR69267/)
     expect(screen.getByText('64 placements with a gap under 0.5 Da (no shift) not listed.')).toBeTruthy()
     await click(screen.getByRole('button', { name: 'Identifications (mzTab)' }))
     const ids = screen.getByRole('grid', { name: 'Identifications' })
