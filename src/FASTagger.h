@@ -455,6 +455,20 @@ namespace FASTag
     */
     double mzFidelityP(int tag_peaks, double sse) const;
 
+    /**
+      @brief log(max(mzFidelityP(tag_peaks, sse), 1e-300)), from a table.
+
+      The same double as taking that log of mzFidelityP() under the
+      round-to-nearest mode the table was built in, which is one of
+      at most MZ_NULL_SAMPLES + 1 values per peak count; Fisher's method
+      needs only the log.
+
+      @param[in] tag_peaks the number of peaks of the tag
+      @param[in] sse the observed sum of squared m/z errors
+      @return the log of the cumulative probability, floored at 1e-300
+    */
+    double mzFidelityLogP(int tag_peaks, double sse) const;
+
     /// @brief The residue/pair alphabet for this run, built once from Param.mods.
     /// @return the alphabet
     const Alphabet& alphabet() const { return *alpha_; }
@@ -468,6 +482,13 @@ namespace FASTag
     size_t n_max_;
     std::vector<std::vector<std::vector<float>>> ranksum_;  ///< [k][npeaks] -> CDF
     std::vector<std::vector<double>> mz_null_;              ///< [k] -> sorted SSE samples
+    /// [k] -> a bucket index over mz_null_[k]: start[b] is the first sample
+    /// >= edge[b]; edge[0] is the smallest sample, edge[B] +infinity. Only a
+    /// shortcut to std::upper_bound over the whole table: the same position.
+    struct MzIndex { double lo = 0, inv_w = 0; std::vector<double> edge; std::vector<uint32_t> start; };
+    std::vector<MzIndex> mz_index_;
+    std::vector<std::vector<double>> mz_logp_;              ///< [k][rank] -> log of the p-value
+    size_t mzRank(size_t ki, double sse) const;             ///< upper_bound position in mz_null_[ki]
     std::shared_ptr<const Alphabet> alpha_;                 ///< residue + pair tables
     ComplementSpec compl_;                                  ///< complement rule and tolerance
   };
