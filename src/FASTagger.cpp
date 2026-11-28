@@ -722,7 +722,8 @@ namespace FASTag
       std::vector<uint8_t>  rres;       ///< extension is O(degree) too
       std::vector<uint32_t> goff, gdst; ///< gap edges, empty unless max_gaps > 0
       std::vector<uint16_t> gpair;      ///< matched entry in Alphabet::pairs
-      std::vector<uint8_t>  gspell;     ///< spellings emit() pushes for the gap edge (Reach)
+      std::vector<uint8_t>  gspell;     ///< spellings emit() pushes for the gap edge (Reach);
+                                        ///< only with an E-value cutoff, else empty
     };
 
     Graph buildGraph(const Prepared& s, const Param& p, const Alphabet& A, int charge)
@@ -845,8 +846,9 @@ namespace FASTag
             // keeps its gap edge: the two-residue reading is an alternative.
             if (best >= 0 && !twoStep(static_cast<uint32_t>(i), static_cast<uint32_t>(j)))
             {
-              // emit()'s d and tol for this step, so its spelling count.
-              const int k = forGapSpellingsFrom(P, lo, d, tol, [](auto, int) {});
+              // emit()'s d and tol for this step, so its spelling count (the
+              // seed count of the pruning, which needs a cutoff).
+              const int k = p.max_evalue > 0 ? forGapSpellingsFrom(P, lo, d, tol, [](auto, int) {}) : 0;
               gadj[i].push_back({static_cast<uint32_t>(j), static_cast<uint16_t>(best),
                                  static_cast<uint8_t>(k == 0 ? 1 : k)});   // emit()'s fallback pushes one
             }
@@ -856,9 +858,13 @@ namespace FASTag
         uint32_t gt = 0;
         for (size_t i = 0; i < n; ++i) { g.goff[i] = gt; gt += gadj[i].size(); }
         g.goff[n] = gt;
-        g.gdst.reserve(gt); g.gpair.reserve(gt); g.gspell.reserve(gt);
+        g.gdst.reserve(gt); g.gpair.reserve(gt);
         for (size_t i = 0; i < n; ++i)
-          for (const auto& e : gadj[i]) { g.gdst.push_back(e.to); g.gpair.push_back(e.pair); g.gspell.push_back(e.spell); }
+          for (const auto& e : gadj[i])
+          {
+            g.gdst.push_back(e.to); g.gpair.push_back(e.pair);
+            if (p.max_evalue > 0) g.gspell.push_back(e.spell);
+          }
       }
       return g;
     }
@@ -1391,12 +1397,28 @@ namespace FASTag
       std::vector<int32_t> rs_a, rs_b;  ///< INT32_MAX where the count is 0
       std::vector<int32_t> cc_a, cc_b;
 
-      void build(const Prepared& s, const Param& p, const Graph& g, int charge)
+      std::vector<uint32_t> spell;      ///< per gap edge: its spellings (Graph::gspell, or counted here)
+
+      void build(const Prepared& s, const Param& p, const Alphabet& A, const Graph& g, int charge)
       {
         const size_t n = s.spec.size();
         const int L = p.tag_length;
         w = static_cast<size_t>(L) + 1;
         const bool gaps = !g.goff.empty();
+        // Graph::gspell exists with a cutoff; without one (an unpruned check
+        // walk) count with emit()'s own d and tol.
+        spell.assign(g.gdst.size(), 1);
+        if (gaps)
+          for (size_t i = 0; i < n; ++i)
+            for (uint32_t e = g.goff[i]; e < g.goff[i + 1]; ++e)
+            {
+              if (!g.gspell.empty()) { spell[e] = g.gspell[e]; continue; }
+              const uint32_t j = g.gdst[e];
+              const double d = (s.spec[j].getMZ() - s.spec[i].getMZ()) * charge;
+              const double tol = tolAt(p, s.spec[j].getMZ()) * charge;
+              const int k = forGapSpellings(A.pairs, d, tol, [](auto, int) {});
+              spell[e] = static_cast<uint32_t>(k == 0 ? 1 : k);
+            }
         cnt_a.assign(n * w, 0); rs_a.assign(n * w, INT32_MAX); cc_a.assign(n * w, 0);
         cnt_b.assign(gaps ? n * w : 0, 0); rs_b.assign(gaps ? n * w : 0, INT32_MAX); cc_b.assign(gaps ? n * w : 0, 0);
         const unsigned bit = 1u << (charge - 1);
@@ -1425,7 +1447,7 @@ namespace FASTag
                 const size_t to = g.gdst[e];
                 const size_t q = to * w + r - 2;
                 if (!cnt_a[q]) continue;
-                take(cnt_a[q] * g.gspell[e], s.rank[to] + rs_a[q], ((s.has_compl[to] & bit) ? 1 : 0) + cc_a[q], cb, rb, xb);
+                take(cnt_a[q] * spell[e], s.rank[to] + rs_a[q], ((s.has_compl[to] & bit) ? 1 : 0) + cc_a[q], cb, rb, xb);
               }
             cnt_a[b + r] = ca; rs_a[b + r] = ra; cc_a[b + r] = xa;
             if (gaps) { cnt_b[b + r] = cb; rs_b[b + r] = rb; cc_b[b + r] = xb; }
@@ -1665,7 +1687,7 @@ namespace FASTag
       for (int z = 1; z <= s.n_frag_charges; ++z)
       {
         Reach& R = reach[static_cast<size_t>(z) - 1];
-        R.build(s, p, graphs[static_cast<size_t>(z) - 1], z);
+        R.build(s, p, A, graphs[static_cast<size_t>(z) - 1], z);
         n_seeds += R.seeds();
       }
 
@@ -1679,23 +1701,46 @@ namespace FASTag
       static thread_local std::vector<uint32_t> peaks, ext_peaks;
       static thread_local std::vector<Step> path, ext_path;
       // edge is a relative index over this node's ordinary edges followed by its
-      // gap edges, so one counter walks both arrays; rs and cc are the path's
-      // rank sum and complemented peaks up to node (the bound's inputs).
-      struct Frame { uint32_t node, edge; int32_t rs, cc; double cum; MzSpread mz; };
+      // gap edges, so one counter walks both arrays.
+      struct Frame { uint32_t node, edge; };
       static thread_local std::vector<Frame> dfs_stack;
+      // When pruning, the bound's inputs for each frame, kept in step with
+      // dfs_stack: the path's rank sum, complemented peaks, summed step m/z
+      // and m/z spread up to the frame's node. Apart from the walk's own
+      // stack so the walk without a cutoff carries none of it.
+      struct Partial { int32_t rs, cc; double cum; MzSpread mz; };
+      static thread_local std::vector<Partial> partial;
+      // The partial path one step further, to peak to over a step of m/z
+      // `step`, a gap step restarting the spread's group.
+      const auto extend = [&](uint32_t to, double step, bool gap) {
+        const Partial& t = partial.back();
+        Partial q{t.rs + s.rank[to], t.cc + compl_at(to), t.cum + step, t.mz};
+        if (bound.on)
+        {
+          const double mz = s.spec[to].getMZ();
+          if (gap) q.mz.restart(mz - q.cum, mzWeight(p, mz));
+          else q.mz.add(mz - q.cum, mzWeight(p, mz));
+        }
+        return q;
+      };
 
       for (uint32_t start = 0; start < s.spec.size(); ++start)
       {
-        const double mz0 = s.spec[start].getMZ();
-        MzSpread m0;
-        m0.add(mz0, mzWeight(p, mz0));
-        if (pruning && !bound.open(R, p, start, p.tag_length, false, s.rank[start], compl_at(start), m0)) continue;
+        if (pruning)
+        {
+          const double mz0 = s.spec[start].getMZ();
+          Partial q0{s.rank[start], compl_at(start), 0.0, MzSpread{}};
+          q0.mz.add(mz0, mzWeight(p, mz0));
+          if (!bound.open(R, p, start, p.tag_length, false, q0.rs, q0.cc, q0.mz)) continue;
+          partial.clear();
+          partial.push_back(q0);
+        }
         dfs_stack.clear();
         peaks.clear(); path.clear();
         int n_res = 0;
         bool gap_used = false;
         peaks.push_back(start);
-        dfs_stack.push_back({start, 0, s.rank[start], compl_at(start), 0.0, m0});
+        dfs_stack.push_back({start, 0});
         // Pop the deepest step, undoing exactly what pushing it did. At most one
         // gap is ever on the path, so clearing the flag on its pop is sufficient.
         auto pop_step = [&]() {
@@ -1704,6 +1749,10 @@ namespace FASTag
           path.pop_back(); peaks.pop_back();
           n_res -= stepResidues(sp);
           if (sp.gap) gap_used = false;
+        };
+        const auto pop_frame = [&]() {
+          dfs_stack.pop_back();
+          if (pruning) partial.pop_back();
         };
 
         while (!dfs_stack.empty())
@@ -1733,17 +1782,16 @@ namespace FASTag
             if (keep)
               emit(cands, direct ? &scored : nullptr, n_emitted, grew > 0, gap_used, s, p, tables, ext_peaks,
                    ext_path, z);
-            pop_step(); dfs_stack.pop_back();
+            pop_step(); pop_frame();
             continue;
           }
 
-          const Frame top = dfs_stack.back();
-          const uint32_t node = top.node;
+          const uint32_t node = dfs_stack.back().node;
           const uint32_t n_edges = g.off[node + 1] - g.off[node];
           const uint32_t n_gap_edges = g.goff.empty() ? 0u : g.goff[node + 1] - g.goff[node];
-          if (top.edge >= n_edges + n_gap_edges)
+          if (dfs_stack.back().edge >= n_edges + n_gap_edges)
           {
-            dfs_stack.pop_back();
+            pop_frame();
             pop_step();
             continue;
           }
@@ -1753,19 +1801,16 @@ namespace FASTag
           {
             const uint32_t e = g.off[node] + ei;
             const uint32_t to = g.dst[e];
-            const int32_t rs = top.rs + s.rank[to], cc = top.cc + compl_at(to);
-            const double cum = top.cum + A.res[g.res[e]].mass / z;
-            MzSpread m = top.mz;
-            if (pruning && bound.on)
+            if (pruning)
             {
-              const double mz = s.spec[to].getMZ();
-              m.add(mz - cum, mzWeight(p, mz));
+              const Partial q = extend(to, A.res[g.res[e]].mass / z, false);
+              if (!bound.open(R, p, to, p.tag_length - n_res - 1, gap_used, q.rs, q.cc, q.mz)) continue;
+              partial.push_back(q);
             }
-            if (pruning && !bound.open(R, p, to, p.tag_length - n_res - 1, gap_used, rs, cc, m)) continue;
             peaks.push_back(to);
             path.push_back(Step{0, g.res[e], false, false});
             ++n_res;
-            dfs_stack.push_back({to, 0, rs, cc, cum, m});
+            dfs_stack.push_back({to, 0});
           }
           else
           {
@@ -1775,20 +1820,17 @@ namespace FASTag
             if (gap_used || n_res + 2 > p.tag_length) continue;
             const uint32_t e = g.goff[node] + (ei - n_edges);
             const uint32_t to = g.gdst[e];
-            const int32_t rs = top.rs + s.rank[to], cc = top.cc + compl_at(to);
-            const double cum = top.cum + A.pairs[g.gpair[e]].mass / z;
-            MzSpread m = top.mz;
-            if (pruning && bound.on)
+            if (pruning)
             {
-              const double mz = s.spec[to].getMZ();
-              m.restart(mz - cum, mzWeight(p, mz));
+              const Partial q = extend(to, A.pairs[g.gpair[e]].mass / z, true);
+              if (!bound.open(R, p, to, p.tag_length - n_res - 2, true, q.rs, q.cc, q.mz)) continue;
+              partial.push_back(q);
             }
-            if (pruning && !bound.open(R, p, to, p.tag_length - n_res - 2, true, rs, cc, m)) continue;
             peaks.push_back(to);
             path.push_back(Step{g.gpair[e], 0, true, false});
             n_res += 2;
             gap_used = true;
-            dfs_stack.push_back({to, 0, rs, cc, cum, m});
+            dfs_stack.push_back({to, 0});
           }
         }
       }
