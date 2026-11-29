@@ -120,6 +120,9 @@ function stepOfParam(name: string, task: import('./setup/tasks').Task | null, va
 /// built-in task "Generate tags".
 export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const [bin, setBin] = useState<BinaryInfo | null>(null)
+  // The CLI writes in place (older than 1.16.6, decision 17): the dialogs and
+  // Help make no promise that earlier results stay unchanged.
+  const inPlace = !!bin?.ok && bin.atomicOutputs === false
   // The view shown (Cmd+1..4, the top bar, the View menu).
   const [view, setView] = useState<View>('setup')
   const viewRef = useRef(view)
@@ -996,6 +999,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       {closeAsk && (
         <CloseQuestion
           what={closeAsk}
+          inPlace={inPlace}
           batch={busy && jobs.length > 0}
           batchRunning={batchRunning}
           onAnswer={(quit) => {
@@ -1008,6 +1012,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       {cancelAsk !== null && !closeAsk && running && (run.activeInput ?? '') === cancelAsk && (
         <CancelQuestion
           input={activeInput}
+          inPlace={inPlace}
           pct={run.progress && run.progress.total > 0 ? Math.round((run.progress.done / run.progress.total) * 100) : null}
           ms={Date.now() - run.startedAt}
           batch={batchAt}
@@ -1026,6 +1031,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       {overwriteAsk && (
         <OverwriteQuestion
           ask={overwriteAsk}
+          inPlace={inPlace}
           onAnswer={(yes) => {
             run.setOverwriteAsk(null)
             overwriteAsk.answer(yes)
@@ -1380,7 +1386,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
         </div>
         {help.open && (
           <aside id="help-panel" className="help-panel" aria-label="Help">
-            <HelpView />
+            <HelpView inPlace={inPlace} />
           </aside>
         )}
       </div>

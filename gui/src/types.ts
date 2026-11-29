@@ -8,6 +8,10 @@ export interface BinaryInfo {
   ok: boolean
   version?: string
   detail: string
+  // The CLI writes its outputs under temporary names and renames them only
+  // when a run succeeds (fastag.rs atomic_outputs: the bundled CLI, or 1.16.6
+  // and later). False: an older CLI (FASTAG_BIN) that writes in place.
+  atomicOutputs?: boolean
 }
 
 // The options the CLI's --helphelp lists (inspect.rs Capabilities): every

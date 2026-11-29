@@ -149,6 +149,27 @@ pub struct BinaryInfo {
     ok: bool,
     version: Option<String>,
     detail: String,
+    /// The CLI writes its outputs under temporary names and renames them only
+    /// when the run succeeds (atomic_outputs): the dialogs may promise that
+    /// earlier results stay unchanged. False for an older CLI (FASTAG_BIN).
+    atomic_outputs: bool,
+}
+
+/// The first FASTag that writes its outputs atomically (#168, decision 12).
+pub const ATOMIC_OUTPUTS_SINCE: (u32, u32, u32) = (1, 16, 6);
+
+/// Whether the CLI of @p source and @p version writes its outputs atomically.
+/// The bundled CLI is built from the app's own sources, so it does (also in a
+/// build whose version has not been raised yet); any other one by its version
+/// (an exception to "options, never versions": atomic writes add no option).
+pub fn atomic_outputs(source: &str, version: Option<&str>) -> bool {
+    if source == "bundled" {
+        return true;
+    }
+    let Some(v) = version else { return false };
+    let mut parts = v.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse::<u32>().unwrap_or(0));
+    let got = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
+    got >= ATOMIC_OUTPUTS_SINCE
 }
 
 #[derive(Serialize)]
@@ -387,6 +408,7 @@ pub async fn probe(app: AppHandle) -> BinaryInfo {
             ok: false,
             version: None,
             detail: format!("probe failed: {e}"),
+            atomic_outputs: false,
         })
 }
 
@@ -419,6 +441,7 @@ fn probe_blocking(app: &AppHandle) -> BinaryInfo {
             source: r.source.into(),
             ok: false,
             version: None,
+            atomic_outputs: false,
         };
     }
     let mut cmd = Command::new(&r.bin);
@@ -440,7 +463,8 @@ fn probe_blocking(app: &AppHandle) -> BinaryInfo {
                 String::from_utf8_lossy(&out.stderr)
             );
             let (ok, version, detail) = probe_verdict(out.status.success(), exit_message(&out.status), &text, r.source);
-            BinaryInfo { bin: bin_s, source: r.source.into(), ok, version, detail }
+            let atomic_outputs = atomic_outputs(r.source, version.as_deref());
+            BinaryInfo { bin: bin_s, source: r.source.into(), ok, version, detail, atomic_outputs }
         }
         Err(e) => BinaryInfo {
             bin: bin_s,
@@ -448,6 +472,7 @@ fn probe_blocking(app: &AppHandle) -> BinaryInfo {
             ok: false,
             version: None,
             detail: format!("cannot execute: {e}"),
+            atomic_outputs: false,
         },
     }
 }
@@ -1235,6 +1260,9 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
         // An interrupted run keeps its task and batch in History (review round 1).
         m.workflow = params.workflow.clone();
         m.batch = params.batch.clone();
+        // Not written (app data unwritable): the run goes on without one
+        // (decision 16: with atomic outputs and no GUI journal, no marker
+        // beside the outputs is needed).
         sweep::mark_running(d, &m).ok()
     });
     // What the history says before the run (the leftovers check below).
@@ -1751,6 +1779,20 @@ mod tests {
         assert_eq!(exit_message(&st).as_deref(), Some("exit code 5"));
         let st = Command::new("sh").args(["-c", "exit 0"]).status().unwrap();
         assert_eq!(exit_message(&st), None);
+    }
+
+    #[test]
+    fn atomic_outputs_by_source_and_version() {
+        // The bundled CLI is the app's own build, whatever its version says.
+        assert!(atomic_outputs("bundled", Some("1.16.5")));
+        assert!(atomic_outputs("bundled", None));
+        // Any other one from 1.16.6 on.
+        assert!(!atomic_outputs("env", Some("1.16.5")));
+        assert!(!atomic_outputs("path", Some("1.9.0")));
+        assert!(!atomic_outputs("env", None));
+        assert!(atomic_outputs("env", Some("1.16.6")));
+        assert!(atomic_outputs("path", Some("1.17.0")));
+        assert!(atomic_outputs("env", Some("2.0.0-rc1")));
     }
 
     #[cfg(unix)]

@@ -23,7 +23,13 @@
   of being written in place. The desktop app's Cancel and "Cancel run and quit" send SIGTERM first on macOS and
   Linux (the run rolls back) and kill only after 10 s. A SIGKILL (and the Cancel on Windows) cannot be caught:
   it leaves the hidden temporary files, and changes an earlier output only when it lands inside the final
-  renames. Another hard link to an output keeps the old content. `-stream` writes
+  renames. Another hard link to an output keeps the old content. A signal that arrives once every output is in
+  place no longer ends the run by the signal: the run has succeeded and exits 0. A rename that a network file
+  system reports as failed although it took place is rolled back like any other failed rename.
+- **Desktop app: no promise about earlier results for an older FASTag.** The app asks its FASTag for its version
+  at start; with one older than 1.16.6 (set by `FASTAG_BIN`; the bundled one is always current) the Cancel, close
+  and overwrite questions and Help say that it writes in place and may leave incomplete files, instead of
+  "earlier results are unchanged". `-stream` writes
   to stdout only and is unchanged; `-log` is appended to as before. The temporary names cannot collide with
   inputs, so the `<out>.qtmp` and `.part.part` collision checks are gone.
 

@@ -354,7 +354,7 @@ export function installE2EBridge(): Origin | undefined {
   // -probe_input is left out: the probe fixtures add it with their output.
   // gate-1.11 plays FASTag 1.11.0.
   const old = fixture === 'gate-1.11'
-  mock.binaryInfo = { bin: '/e2e/FASTag', source: 'env', ok: true, version: old ? '1.11.0' : pkg.version, detail: 'e2e fixture: no CLI' }
+  mock.binaryInfo = { bin: '/e2e/FASTag', source: 'env', ok: true, version: old ? '1.11.0' : pkg.version, detail: 'e2e fixture: no CLI', atomicOutputs: !old }
   if (!old) {
     const options = (manifest.params as { name: string }[]).map((p) => p.name).filter((n) => n !== 'probe_input')
     mock.cliOptions = { options, ok: true, detail: `${options.length} options` }

@@ -6,6 +6,7 @@ import { HelpLink } from './HelpLink'
 import { closeHelp, helpBack, openHelp, rememberHelpPage, showHelpPage, useHelp } from './link'
 import { parameterLimits, searchHelp } from './search'
 import { TASKS } from '../setup/tasks'
+import { IN_PLACE_NOTE } from '../app/format'
 
 export const slug = (s: string): string => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
@@ -324,7 +325,9 @@ function HelpSearch(): JSX.Element {
 
 /// The Help panel (GUI-DESIGN 3 S10, a side panel beside any view from P2a):
 /// search and the page list above, the page below.
-export default function HelpView(): JSX.Element {
+/// @p inPlace: the CLI writes in place (older than 1.16.6): Help's account of
+/// earlier results staying unchanged does not hold for it, and says so.
+export default function HelpView({ inPlace = false }: { inPlace?: boolean } = {}): JSX.Element {
   const { page, target, back } = useHelp()
   const shown = (target && PAGE_OF.get(target.id)) || page
   const current = PAGES.find((p) => p.id === shown) ?? PAGES[0]
@@ -377,6 +380,11 @@ export default function HelpView(): JSX.Element {
       <main className="help-main" ref={mainRef} aria-labelledby="help-page-h">
         <article className="help-page">
           <h2 id="help-page-h">{current.title}</h2>
+          {inPlace && (
+            <p className="banner warn" role="note" data-testid="help-in-place">
+              {IN_PLACE_NOTE} What Help says about earlier results staying unchanged holds from 1.16.6 on.
+            </p>
+          )}
           <p className="lead">{current.lead}</p>
           <PageBody page={current} />
         </article>

@@ -401,7 +401,7 @@ export function installMockBridge(): MockBridge {
   const mockExists = (p: string): boolean =>
     Object.prototype.hasOwnProperty.call(mock.reportFiles, p) || Object.prototype.hasOwnProperty.call(mock.tagsFiles, p) || Object.prototype.hasOwnProperty.call(mock.sdrfFiles, p)
   const mock: MockBridge = {
-    binaryInfo: { bin: '/mock/FASTag', source: 'env', ok: true, detail: 'FASTag 9.9.9 (mock)' },
+    binaryInfo: { bin: '/mock/FASTag', source: 'env', ok: true, detail: 'FASTag 9.9.9 (mock)', atomicOutputs: true },
     settings: { schemaVersion: 1, lastUsed: null, presets: {} },
     settingsWritable: true,
     nextPickInput: null,
