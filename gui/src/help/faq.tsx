@@ -207,7 +207,7 @@ export const FAQ: FaqEntry[] = [
     causes: [
       <>Outdated: a run is writing a new tags file for the path shown. FASTag writes it under a temporary name, so the file at the path stays as it was until the run finishes and replaces it.</>,
       <>Removed: the run was cancelled or failed and wrote no tags file. The app deletes nothing at an output path; it removes only the run&apos;s own temporary files. A file that was at an output path before the run is unchanged: open it again with Open tags… or from History.</>,
-      <>Incomplete: an output that a FASTag writing in place (before outputs were written under a temporary name) had begun when the run stopped. The app leaves it as it is, marks it incomplete in Results and History, offers it as a leftover to remove, and the log says &quot;The run did not finish: … may be incomplete (left as it is)&quot;. It may hold only part of the table, or none, also when opened in a later session.</>
+      <>Incomplete: an output that a FASTag writing in place (before outputs were written under a temporary name) had begun when the run stopped. The app leaves it as it is and marks it incomplete in Results and History (it is not removed or offered for removal), and the log says &quot;The run did not finish: … may be incomplete (left as it is)&quot;. It may hold only part of the table, or none, also when opened in a later session. Only when the app itself was killed during a run does the next start offer that run&apos;s written outputs and temporary files as leftovers to remove.</>
     ],
     fixes: [
       <>Run again to get a complete tags file and reports.</>,

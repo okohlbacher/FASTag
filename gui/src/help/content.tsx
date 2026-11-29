@@ -151,7 +151,8 @@ export const START: HelpPage = {
             notice or Help that is open closes first. Earlier results stay as they are until a run succeeds: FASTag
             writes each output under a temporary name beside it and gives it its real name only when the run
             finishes, so a cancelled or failed run leaves the files at its output paths unchanged and no half-written
-            table is later read as a result. If an output file already exists, the app asks before the run whether to
+            table is later read as a result. The app deletes nothing at an output path; it removes only the run&apos;s
+            own temporary files. If an output file already exists, the app asks before the run whether to
             replace it. Closing the window or quitting while a run is in progress asks first: Cancel run and quit,
             or Keep running. More in{' '}
             <L to="faq-incomplete">The Tags tab says Outdated, Removed or Incomplete</L>.
