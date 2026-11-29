@@ -917,83 +917,83 @@ items:
 
   # ---- GUI: workflow x Setup step (doc 7.1)
   - {id: GUI-W-TAGS-TASK, title: "Generate tags: Task tile, detail, Continue", tests: ["pw:wizard.spec.ts", "pw:setup.spec.ts", "wd:e2e-tauri/app.test.mjs#cold start"]}
-  - {id: GUI-W-TAGS-INPUTS, title: "Generate tags: Inputs (one file, optional FASTA/entrapment)", tests: ["pw:wizard.spec.ts", "pw:inspector.spec.ts"]}
-  - {id: GUI-W-TAGS-SETTINGS, title: "Generate tags: Settings basic fields and Advanced", tests: ["pw:setup.spec.ts", "vitest:setup/wizard.app.test.tsx"]}
-  - {id: GUI-W-TAGS-OUTPUTS, title: "Generate tags: products (ProForma, USI, spectra)", tests: ["pw:setup.spec.ts", "vitest:setup/products.test.ts"]}
+  - {id: GUI-W-TAGS-INPUTS, title: "Generate tags: Inputs (one file, optional FASTA/entrapment)", tests: ["pw:wizard.spec.ts#Generate tags: no FASTA field in Inputs; the Filter database", "vitest:setup/wizard.app.test.tsx#Generate tags asks for no FASTA; the Filter database is one", "vitest:setup/inputs.test.ts#offers per task what the step-2 table says"]}
+  - {id: GUI-W-TAGS-SETTINGS, title: "Generate tags: Settings basic fields and Advanced", tests: ["pw:setup-1.16.2.spec.ts#survey-1: every edited Settings field is marked changed", "pw:setup-1.16.2.spec.ts#tags-2: a report switched on by its flag is counted", "vitest:setup/setupScreen.app.test.tsx#four steps, Advanced collapsed with 0 changed"]}
+  - {id: GUI-W-TAGS-OUTPUTS, title: "Generate tags: products (ProForma, USI, spectra)", tests: ["vitest:setup/round2.app.test.tsx#USI column writes the column at once, with the placeholder", "vitest:adversarial/cli-consistency.test.tsx#out_spectra = the input is refused before the start"]}
   - {id: GUI-W-TAGS-RUN, title: "Generate tags: a real run of the real CLI from the GUI", tests: ["wd:e2e-real/visibility.test.mjs#export-tags", "wd:e2e-tauri/app.test.mjs#run: Choose file", "wd:e2e-tauri/windows.test.mjs#export tags"]}
   - {id: GUI-W-TAGS-RESULTS, title: "Generate tags: every output visible, numbers equal the files", tests: ["replay:export-tags", "wd:e2e-real/visibility.test.mjs#export-tags"]}
-  - {id: GUI-W-QC-TASK, title: "Run QC: Task", tests: ["pw:wizard.spec.ts", "pw:workflow-tabs.spec.ts"]}
-  - {id: GUI-W-QC-INPUTS, title: "Run QC: Inputs", tests: ["pw:wizard.spec.ts"]}
-  - {id: GUI-W-QC-SETTINGS, title: "Run QC: Settings (Spectra to read)", tests: ["pw:setup.spec.ts", "vitest:setup/wizard.app.test.tsx"]}
-  - {id: GUI-W-QC-OUTPUTS, title: "Run QC: products", tests: ["pw:setup.spec.ts"]}
+  - {id: GUI-W-QC-TASK, title: "Run QC: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "vitest:setup/setupScreen.app.test.tsx#each tile asks its question; the selected one fills"]}
+  - {id: GUI-W-QC-INPUTS, title: "Run QC: Inputs", tests: ["vitest:setup/inputs.test.ts#offers per task what the step-2 table says", "vitest:setup/wizard.app.test.tsx#a database set under Advanced (%s, %s) leaves Inputs clean"]}
+  - {id: GUI-W-QC-SETTINGS, title: "Run QC: Settings (Spectra to read)", tests: ["pending:no test opens Run QC Settings or checks its Spectra to read field; only the generic ParamField count test and a History Settings into form value check exist"]}
+  - {id: GUI-W-QC-OUTPUTS, title: "Run QC: products", tests: ["vitest:setup/plan.test.tsx#names the workflow, the file or batch, the reports", "vitest:review/round13.test.tsx#Sage note from the queued inputs", "pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
   - {id: GUI-W-QC-RUN, title: "Run QC: a real run", tests: ["wd:e2e-real/visibility.test.mjs#run-qc"]}
   - {id: GUI-W-QC-RESULTS, title: "Run QC: every output visible, numbers equal", tests: ["replay:run-qc", "wd:e2e-real/visibility.test.mjs#run-qc", "pw:qc-tiles.spec.ts"]}
-  - {id: GUI-W-SHIFT-TASK, title: "Mass-shift survey: Task", tests: ["pw:wizard.spec.ts", "pw:workflow-tabs.spec.ts"]}
-  - {id: GUI-W-SHIFT-INPUTS, title: "Mass-shift survey: Inputs (FASTA or shipped proteome, none)", tests: ["pw:wizard.spec.ts", "vitest:setup/massShiftNoDb.app.test.tsx"]}
-  - {id: GUI-W-SHIFT-SETTINGS, title: "Mass-shift survey: Settings", tests: ["pw:setup.spec.ts"]}
-  - {id: GUI-W-SHIFT-OUTPUTS, title: "Mass-shift survey: products and their wiring (needs recon)", tests: ["pw:setup.spec.ts", "vitest:setup/products.test.ts"]}
+  - {id: GUI-W-SHIFT-TASK, title: "Mass-shift survey: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
+  - {id: GUI-W-SHIFT-INPUTS, title: "Mass-shift survey: Inputs (FASTA or shipped proteome, none)", tests: ["pw:wizard.spec.ts#Mass-shift survey: the FASTA is optional, a wrong extension", "pw:setup.spec.ts#Mass-shift survey: without a database only the tags run", "vitest:setup/massShiftNoDb.app.test.tsx#Run is not blocked; the shift reports say they need"]}
+  - {id: GUI-W-SHIFT-SETTINGS, title: "Mass-shift survey: Settings", tests: ["pending:no test checks the Mass-shift survey Settings fields database, extension or missed cleavages; the tests only save a preset or Export INI from that step"]}
+  - {id: GUI-W-SHIFT-OUTPUTS, title: "Mass-shift survey: products and their wiring (needs recon)", tests: ["pw:setup.spec.ts#the placements stay while the mass-shift table needs them", "vitest:setup/plan.test.tsx#checking the mass-shift table also checks the placements", "vitest:setup/massShiftNoDb.app.test.tsx#sends the tags run only, with the shift reports off"]}
   - {id: GUI-W-SHIFT-RUN, title: "Mass-shift survey: a real run", tests: ["wd:e2e-real/visibility.test.mjs#mass-shift"]}
   - {id: GUI-W-SHIFT-RESULTS, title: "Mass-shift survey: every output visible, numbers equal", tests: ["replay:mass-shift", "wd:e2e-real/visibility.test.mjs#mass-shift", "pw:p4c.spec.ts"]}
-  - {id: GUI-W-SPECIES-TASK, title: "Species: Task", tests: ["pw:wizard.spec.ts", "pw:workflow-tabs.spec.ts"]}
-  - {id: GUI-W-SPECIES-INPUTS, title: "Species: Inputs", tests: ["pw:wizard.spec.ts"]}
-  - {id: GUI-W-SPECIES-SETTINGS, title: "Species: Settings (rank, spectra to read)", tests: ["pw:setup.spec.ts"]}
-  - {id: GUI-W-SPECIES-OUTPUTS, title: "Species: products", tests: ["pw:setup.spec.ts"]}
+  - {id: GUI-W-SPECIES-TASK, title: "Species: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "pw:setup.spec.ts#arrowing through the tiles by keyboard browses them"]}
+  - {id: GUI-W-SPECIES-INPUTS, title: "Species: Inputs", tests: ["pw:wizard.spec.ts#Species: no FASTA; Add optional input offers the taxonomy", "vitest:setup/wizard.app.test.tsx#Species offers only the taxonomy, as one set of three files"]}
+  - {id: GUI-W-SPECIES-SETTINGS, title: "Species: Settings (rank, spectra to read)", tests: ["pending:only the species_rank choice list is checked; nothing renders the Species workflow's rank or Spectra to read fields in Settings"]}
+  - {id: GUI-W-SPECIES-OUTPUTS, title: "Species: products", tests: ["vitest:setup/plan.test.tsx#a report behind a switch is the switch, and is named beside", "pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
   - {id: GUI-W-SPECIES-RUN, title: "Species: a real run (needs the taxonomy index)", tests: ["wd:e2e-real/visibility.test.mjs#species", "wd:e2e-tauri/windows.test.mjs#characterize"]}
   - {id: GUI-W-SPECIES-RESULTS, title: "Species: every output visible, numbers equal", tests: ["replay:species", "wd:e2e-real/visibility.test.mjs#species"]}
-  - {id: GUI-W-DBRED-TASK, title: "Database reduction: Task", tests: ["pw:wizard.spec.ts", "pw:workflow-tabs.spec.ts"]}
-  - {id: GUI-W-DBRED-INPUTS, title: "Database reduction: Inputs (FASTA required, background)", tests: ["pw:wizard.spec.ts"]}
-  - {id: GUI-W-DBRED-SETTINGS, title: "Database reduction: Settings (engine, protease, variable mods)", tests: ["pw:setup.spec.ts"]}
-  - {id: GUI-W-DBRED-OUTPUTS, title: "Database reduction: products (engine extension)", tests: ["vitest:setup/products.test.ts"]}
+  - {id: GUI-W-DBRED-TASK, title: "Database reduction: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
+  - {id: GUI-W-DBRED-INPUTS, title: "Database reduction: Inputs (FASTA required, background)", tests: ["vitest:setup/inputs.test.ts#needs a FASTA only for Database reduction", "vitest:setup/inputs.test.ts#offers per task what the step-2 table says"]}
+  - {id: GUI-W-DBRED-SETTINGS, title: "Database reduction: Settings (engine, protease, variable mods)", tests: ["vitest:review/round11.test.tsx#Protease beside the instrument (About these spectra)", "pw:setup-1.16.2.spec.ts#database-6: Database reduction sends the whole shortlist", "pw:setup-1.16.2.spec.ts#database-7: the Comet note names Inputs, where the template"]}
+  - {id: GUI-W-DBRED-OUTPUTS, title: "Database reduction: products (engine extension)", tests: ["vitest:setup/round2.app.test.tsx#names the engine configuration by its engine: .json for Sage", "pw:setup-1.16.2.spec.ts#database-8: a Comet preset names its configuration .params", "vitest:review/round14.test.tsx#database reduction keeps .fasta and .json"]}
   - {id: GUI-W-DBRED-RUN, title: "Database reduction: a real run", tests: ["wd:e2e-real/visibility.test.mjs#db-reduction"]}
   - {id: GUI-W-DBRED-RESULTS, title: "Database reduction: every output visible (FASTA and config as file rows)", tests: ["replay:db-reduction", "wd:e2e-real/visibility.test.mjs#db-reduction"]}
-  - {id: GUI-W-TRIAGE-TASK, title: "Triage: Task", tests: ["pw:wizard.spec.ts", "pw:workflow-tabs.spec.ts"]}
-  - {id: GUI-W-TRIAGE-INPUTS, title: "Triage: Inputs (identifications optional)", tests: ["pw:wizard.spec.ts"]}
-  - {id: GUI-W-TRIAGE-SETTINGS, title: "Triage: Settings (q-value, triage E-value)", tests: ["pw:setup.spec.ts"]}
-  - {id: GUI-W-TRIAGE-OUTPUTS, title: "Triage: products (census wiring)", tests: ["vitest:setup/products.test.ts"]}
+  - {id: GUI-W-TRIAGE-TASK, title: "Triage: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
+  - {id: GUI-W-TRIAGE-INPUTS, title: "Triage: Inputs (identifications optional)", tests: ["vitest:setup/setupScreen.app.test.tsx#Triage hides the ID q-value and Triage E-value until", "vitest:setup/inputs.test.ts#an input with no control for the task is listed"]}
+  - {id: GUI-W-TRIAGE-SETTINGS, title: "Triage: Settings (q-value, triage E-value)", tests: ["vitest:setup/setupScreen.app.test.tsx#Triage hides the ID q-value and Triage E-value until"]}
+  - {id: GUI-W-TRIAGE-OUTPUTS, title: "Triage: products (census wiring)", tests: ["pw:setup-1.16.2.spec.ts#database-5: unchecking the ranking takes -census_score out", "vitest:setup/products.test.ts#the ranking takes census_score back; the table keeps census", "vitest:setup/round2.app.test.tsx#the ranked spectra need the identifiability table"]}
   - {id: GUI-W-TRIAGE-RUN, title: "Triage: a real run", tests: ["wd:e2e-real/visibility.test.mjs#triage"]}
   - {id: GUI-W-TRIAGE-RESULTS, title: "Triage: every output visible, numbers equal", tests: ["replay:triage", "wd:e2e-real/visibility.test.mjs#triage", "pw:triage-overview.spec.ts"]}
-  - {id: GUI-W-CHAR-TASK, title: "Characterize: Task", tests: ["pw:wizard.spec.ts", "pw:workflow-tabs.spec.ts"]}
-  - {id: GUI-W-CHAR-INPUTS, title: "Characterize: Inputs", tests: ["pw:wizard.spec.ts"]}
-  - {id: GUI-W-CHAR-SETTINGS, title: "Characterize: Settings", tests: ["pw:setup.spec.ts"]}
-  - {id: GUI-W-CHAR-OUTPUTS, title: "Characterize: products (alkylation raise)", tests: ["vitest:setup/products.test.ts"]}
+  - {id: GUI-W-CHAR-TASK, title: "Characterize: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "vitest:setup/wizard.app.test.tsx#tiles are buttons in lists under their group; arrows move"]}
+  - {id: GUI-W-CHAR-INPUTS, title: "Characterize: Inputs", tests: ["pw:wizard.spec.ts#Characterize: Tag placements turned on under Advanced make", "vitest:setup/wizard.app.test.tsx#Characterize with Tag placements turned on under Advanced", "pw:wizard.spec.ts#the Instrument select and the one-entry Fixed modifications"]}
+  - {id: GUI-W-CHAR-SETTINGS, title: "Characterize: Settings", tests: ["pw:setup.spec.ts#the workflow row counts what differs, and Reset takes it"]}
+  - {id: GUI-W-CHAR-OUTPUTS, title: "Characterize: products (alkylation raise)", tests: ["vitest:setup/plan.test.tsx#the alkylation report raises Extension to 3 on a shipped", "vitest:results/round6.test.tsx#raises to 3 alone; not with placements, a hand-off output", "vitest:results/round10.test.tsx#before and after the tick, with a link to the field"]}
   - {id: GUI-W-CHAR-RUN, title: "Characterize: a real run", tests: ["wd:e2e-real/visibility.test.mjs#characterize", "wd:e2e-tauri/windows.test.mjs#characterize"]}
   - {id: GUI-W-CHAR-RESULTS, title: "Characterize: every output visible, numbers equal", tests: ["replay:characterize", "wd:e2e-real/visibility.test.mjs#characterize"]}
   - {id: GUI-W-EXTRA-RESULTS, title: "Outputs no workflow writes by default (precursor charge check, alkylation from tags, spectra with tags) are visible", tests: ["replay:extra outputs"]}
   # ---- GUI: Results tabs and sub-views (doc 7.2)
   - {id: GUI-R-OVERVIEW, title: "Overview: tiles, Main result, Key figures, Calls, Checks, 'Asked for, but not written'", tests: ["pw:overview.spec.ts", "pw:workflow-counts.spec.ts", "replay:Overview"]}
-  - {id: GUI-R-OVERVIEW-LINKS, title: "Overview tiles open their tab and section", tests: ["pw:tile-links.spec.ts", "pw:qc-tiles.spec.ts"]}
+  - {id: GUI-R-OVERVIEW-LINKS, title: "Overview tiles open their tab and section", tests: ["pw:tile-links.spec.ts#a click on the Protease card opens Digest with focus", "pw:tile-links.spec.ts#the keyboard: Enter on the Label link opens Digest at Labels", "pw:qc-tiles.spec.ts#a click on a QC tile opens the QC tab"]}
   - {id: GUI-R-TAGS, title: "Tags: grid, 'Showing X of Y' = file rows", tests: ["replay:export-tags", "wd:e2e-tauri/app.test.mjs#run: Choose file"]}
-  - {id: GUI-R-TAGS-FILTERS, title: "Tags: filters commute, E-value monotone", tests: ["pw:p3.spec.ts"]}
-  - {id: GUI-R-TAGS-EXPORT, title: "Tags: export shown rows (TSV/CSV), Stitch/ALPS reads", tests: ["pw:p3.spec.ts", "pw:p3b.spec.ts"]}
-  - {id: GUI-R-TAGS-DBHIT, title: "Tags: database hit column and protein positions", tests: ["pw:dbhit.spec.ts"]}
+  - {id: GUI-R-TAGS-FILTERS, title: "Tags: filters commute, E-value monotone", tests: ["pw:p3.spec.ts#filters commute: the order they are set in changes neither", "pw:p3.spec.ts#a tighter E-value cutoff never adds rows"]}
+  - {id: GUI-R-TAGS-EXPORT, title: "Tags: export shown rows (TSV/CSV), Stitch/ALPS reads", tests: ["pw:p3.spec.ts#an export equals the view: its rows, its order, the shown", "pw:p3b.spec.ts#Stitch and ALPS reads equal what tools/tags_to_denovo.py"]}
+  - {id: GUI-R-TAGS-DBHIT, title: "Tags: database hit column and protein positions", tests: ["pw:dbhit.spec.ts#the Tags table names the protein", "vitest:spectrum/dbAlignment.test.tsx#the Database hit cell names the protein, its gene and the", "vitest:results/dbProteins.test.ts#has the three columns after fasta_hit, and every row names"]}
   - {id: GUI-R-SPECTRUM, title: "Spectrum: ladder on the dumped peaks, navigation, zoom", tests: ["pw:p4a.spec.ts", "wd:e2e-tauri/app.test.mjs#spectrum"]}
-  - {id: GUI-R-SPECTRUM-ALIGN, title: "Spectrum: alignment on the database", tests: ["pw:dbhit.spec.ts"]}
+  - {id: GUI-R-SPECTRUM-ALIGN, title: "Spectrum: alignment on the database", tests: ["pw:dbhit.spec.ts#the Spectrum tab aligns the tags on it", "vitest:spectrum/dbAlignment.test.tsx#aligns the tags that hit one protein uniquely on its", "vitest:spectrum/alignment.test.ts#scan 11539: forward and reversed tags on one protein"]}
   - {id: GUI-R-QC, title: "QC: summary tiles, sections, All values = file rows", tests: ["replay:run-qc", "pw:qc-tiles.spec.ts", "vitest:results/qcPage.test.tsx"]}
   - {id: GUI-R-SHIFT-PLACEMENTS, title: "Mass shifts › Placements = recon rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
   - {id: GUI-R-SHIFT-TABLE, title: "Mass shifts › Mass-shift table = delta rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
-  - {id: GUI-R-SHIFT-RESIDUE, title: "Mass shifts › By residue (matrix, pooled tables, export)", tests: ["pw:residue-matrix.spec.ts", "pw:residue-matrix-pool.spec.ts"]}
+  - {id: GUI-R-SHIFT-RESIDUE, title: "Mass shifts › By residue (matrix, pooled tables, export)", tests: ["pw:residue-matrix.spec.ts#By residue: the rows and totals of the survey, most spectra", "pw:residue-matrix.spec.ts#writes the rows and columns shown, in the order shown", "pw:residue-matrix-pool.spec.ts#Pooled: four lens tables, rows and sums as the files pool"]}
   - {id: GUI-R-SHIFT-IDS, title: "Mass shifts › Identifications (mzTab); idXML/mzid as file rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
-  - {id: GUI-R-SHIFT-GAPS, title: "Mass shifts: mass-gap chart (view, range, UniMod marks)", tests: ["pw:p4c.spec.ts", "vitest:results/massgap.test.tsx"]}
+  - {id: GUI-R-SHIFT-GAPS, title: "Mass shifts: mass-gap chart (view, range, UniMod marks)", tests: ["pw:p4c.spec.ts#the mass-gap chart: thin sticks, UniMod marks, legend", "vitest:results/viewers.test.tsx#the three ranges: the modification window (default)", "vitest:results/viewers.test.tsx#draws one thin stick per gap peak in range"]}
   - {id: GUI-R-SHIFT-SPECTRA, title: "Mass shifts: Spectra per mass shift, Mass-shift accounting", tests: ["replay:mass-shift"]}
   - {id: GUI-R-SPECIES, title: "Species: Taxon ranking = file rows", tests: ["replay:species", "wd:e2e-tauri/windows.test.mjs#characterize"]}
   - {id: GUI-R-SHORTLIST, title: "Shortlist: table = file rows, files reduced FASTA and engine configuration", tests: ["replay:db-reduction"]}
   - {id: GUI-R-TRIAGE, title: "Triage: overview charts, filter, export, run summary", tests: ["replay:triage", "pw:triage-overview.spec.ts"]}
   - {id: GUI-R-DIGEST, title: "Digest: Protease, Labels, Alkylation, Precursor mass gaps", tests: ["replay:characterize", "vitest:results/digest.app.test.tsx", "vitest:results/alkylationPanel.test.tsx"]}
   - {id: GUI-R-GLYCO, title: "Glyco: table and filters", tests: ["replay:characterize", "pw:p4c.spec.ts"]}
-  - {id: GUI-R-SCANLINKS, title: "Scan cells open the Spectrum tab (Glyco, Triage, Mass shifts)", tests: ["pw:scan-links.spec.ts"]}
-  - {id: GUI-R-OPEN, title: "Open tags… / Open report… on a file from disk (sniffers)", tests: ["vitest:results/workflowOpen.app.test.tsx", "pw:history.spec.ts"]}
+  - {id: GUI-R-SCANLINKS, title: "Scan cells open the Spectrum tab (Glyco, Triage, Mass shifts)", tests: ["pw:scan-links.spec.ts#Glyco: a click on the scan opens it in Spectrum", "pw:scan-links.spec.ts#Mass shifts placements: a click on the scan opens it", "vitest:results/scanLinks.test.tsx#Triage: the scan icon opens the row, as Enter does"]}
+  - {id: GUI-R-OPEN, title: "Open tags… / Open report… on a file from disk (sniffers)", tests: ["vitest:results/workflowOpen.app.test.tsx#Open report… on a cold start shows", "pw:p4c.spec.ts#opens a delta table in Mass shifts", "vitest:results/workflowOpen.app.test.tsx#opening B's tags after a QC run on A closes"]}
   # ---- GUI: states (doc 7.3)
-  - {id: GUI-S-EMPTY, title: "Empty: 'No results yet' and the empty states of every tab", tests: ["pw:smoke.spec.ts", "vitest:results/ResultTabs.test.tsx"]}
+  - {id: GUI-S-EMPTY, title: "Empty: 'No results yet' and the empty states of every tab", tests: ["pw:smoke.spec.ts#the e2e build starts on its fixture bridge with nothing run", "vitest:results/ResultTabs.test.tsx#the header offers both opens, locked while busy", "vitest:results/round10Minor.test.tsx#says the caveat of a tolerance in Da on an empty report too"]}
   - {id: GUI-S-RUNNING, title: "Running: progress, run pill, locked actions", tests: ["pw:safety.spec.ts", "vitest:results/RunningPanel.test.tsx", "wd:e2e-tauri/app.test.mjs#cancel"]}
   - {id: GUI-S-SUCCESS, title: "Success: toast, tabs of the workflow, checks after the run", tests: ["pw:workflow-tabs.spec.ts", "replay:export-tags"]}
-  - {id: GUI-S-PARTIAL, title: "Partial: 'Reports may be partial', 'Asked for, but not written', batch with failures", tests: ["pw:batch.spec.ts", "pw:overview.spec.ts"]}
+  - {id: GUI-S-PARTIAL, title: "Partial: 'Reports may be partial', 'Asked for, but not written', batch with failures", tests: ["vitest:results/round9.test.tsx#a QC report whose run failed shows", "vitest:results/workflowOpen.app.test.tsx#a requested report the run did not write gets no tab", "pw:batch.spec.ts#a three-file batch where run02 fails"]}
   - {id: GUI-S-FAILURE, title: "Failure: banner with FASTag's reason, log, copy command; refusal (exit 11)", tests: ["pw:inspector.spec.ts", "pw:p1a.spec.ts", "wd:e2e-tauri/windows.test.mjs#refusal", "wd:e2e-real/visibility.test.mjs#refused input"]}
   - {id: GUI-S-CANCELLED, title: "Cancelled: CLI ended, partial outputs removed, History status", tests: ["wd:e2e-tauri/app.test.mjs#cancel", "pw:safety.spec.ts", "vitest:run/RunBar.test.tsx#Cancel"]}
   - {id: GUI-S-HUGE, title: "Huge table: 10M rows, at most 200 in the DOM; 1M rows first-rows time on the real backend", tests: ["pw:layout.spec.ts", "vitest:safety.test.tsx", "wd:e2e-tauri/app.test.mjs#1M-row"]}
-  - {id: GUI-S-WITHHELD, title: "Withheld: Outdated, Incomplete, Removed, Outputs overwritten", tests: ["pw:safety.spec.ts", "pw:lifetime.spec.ts"]}
+  - {id: GUI-S-WITHHELD, title: "Withheld: Outdated, Incomplete, Removed, Outputs overwritten", tests: ["vitest:adversarial/lifecycle.test.tsx#after a cancel or failure it stays withheld as incomplete", "vitest:safety.test.tsx#a cancelled run whose outputs the backend removed says so", "vitest:run/round6.app.test.tsx#opens the run that wrote the files last, and says so"]}
   # ---- GUI: invariants (doc 7.4)
   - {id: GUI-V-01, title: "Every output the CLI writes for a run is visible: a view, or a file row with Reveal/Open", tests: ["replay:every output", "wd:e2e-real/visibility.test.mjs#every output"]}
-  - {id: GUI-V-02, title: "The oracle knows every output option of the manifest", tests: ["node:e2e-real/oracle.test.mjs"]}
+  - {id: GUI-V-02, title: "The oracle knows every output option of the manifest", tests: ["node:e2e-real/oracle.test.mjs#every output-file option of the manifest has a view"]}
   - {id: GUI-N-01, title: "Tags: 'Showing X of Y' total = rows of the tags file", tests: ["replay:numbers", "wd:e2e-real/visibility.test.mjs#numbers"]}
   - {id: GUI-N-02, title: "QC: All values (N) = rows of the QC report; tiles = file values", tests: ["replay:numbers", "pw:qc-tiles.spec.ts"]}
   - {id: GUI-N-03, title: "Tables (shortlist, triage, placements, mass-shift, glyco): 'N rows' = file rows", tests: ["replay:numbers", "pw:workflow-counts.spec.ts"]}
@@ -1001,29 +1001,29 @@ items:
   - {id: GUI-N-05, title: "Overview figures = the reports (MS2 count, tags, calls)", tests: ["replay:Overview", "pw:overview.spec.ts"]}
   - {id: GUI-N-06, title: "GUI run equals the CLI run: History argv re-run on the CLI gives byte-identical outputs", tests: ["wd:e2e-real/visibility.test.mjs#GUI run equals the CLI run"]}
   # ---- GUI: round trips (doc 7.5)
-  - {id: GUI-RT-01, title: "Presets: save, load, diff over the workflow", tests: ["pw:setup.spec.ts", "vitest:setup/presetDiff.test.ts"]}
+  - {id: GUI-RT-01, title: "Presets: save, load, diff over the workflow", tests: ["pw:setup.spec.ts#a preset saves its diff over the workflow and no paths", "vitest:setup/presetDiff.test.ts#a preset stores only the diff over its base, no input paths", "vitest:setup/presetDiff.test.ts#applying a preset gives its base plus its diff"]}
   - {id: GUI-RT-02, title: "Export INI… writes the request; the CLI runs it", tests: ["pw:setup.spec.ts", "vitest:setup/setupScreen.app.test.tsx#Export INI"]}
   - {id: GUI-RT-03, title: "Import settings from an INI (PR #165) restores the form", tests: ["pending:INI import arrives with PR #165 (setup/iniImport.test.ts, setup/importSettings.app.test.tsx); point the references there after it merges"]}
-  - {id: GUI-RT-04, title: "History: Re-run sends the recorded params; Settings into form", tests: ["vitest:shell/history.app.test.tsx", "pw:history.spec.ts"]}
-  - {id: GUI-RT-05, title: "Copy command line = the argv Run starts = History argv", tests: ["pw:history.spec.ts", "vitest:setup/wizard.app.test.tsx"]}
-  - {id: GUI-RT-06, title: "Last-used session offered at start", tests: ["pw:safety.spec.ts"]}
+  - {id: GUI-RT-04, title: "History: Re-run sends the recorded params; Settings into form", tests: ["vitest:shell/history.app.test.tsx#Re-run starts the recorded run with its own parameters", "pw:history.spec.ts#Re-run records the same command line", "pw:history.spec.ts#Settings into form puts a recorded run back into Setup"]}
+  - {id: GUI-RT-05, title: "Copy command line = the argv Run starts = History argv", tests: ["pw:history.spec.ts#Copy command in History equals the argv the run was started", "vitest:setup/wizard.app.test.tsx#the command preview of step 4 is the command line Run starts", "vitest:setup/setupScreen.app.test.tsx#Copy command copies the command line the run is given"]}
+  - {id: GUI-RT-06, title: "Last-used session offered at start", tests: ["pw:safety.spec.ts#last-used is an offer: a fresh start runs with defaults", "vitest:safety.test.tsx#a fresh start runs with the defaults; the chip names"]}
   # ---- GUI: keyboard, accessibility, themes, sizes (doc 7.6)
   - {id: GUI-K-01, title: "Keyboard: views (Cmd/Ctrl+1..4), parameter search (Cmd/Ctrl+K, /), Help (F1), Escape", tests: ["pw:shell.spec.ts", "pw:parameter-search.spec.ts", "pw:help-navigation.spec.ts", "wd:e2e-tauri/app.test.mjs#help: keyboard"]}
-  - {id: GUI-K-02, title: "Keyboard: tabs (arrows, Home, End), table rows, Enter opens Spectrum", tests: ["pw:p3b.spec.ts", "vitest:results/ResultTabs.test.tsx"]}
+  - {id: GUI-K-02, title: "Keyboard: tabs (arrows, Home, End), table rows, Enter opens Spectrum", tests: ["vitest:results/ResultTabs.test.tsx#wraps with the arrows; Home and End go to the first and last", "pw:p3b.spec.ts#the active row moves by keyboard: arrows, PageDown/PageUp", "pw:p4a.spec.ts#Enter on a row opens its spectrum"]}
   - {id: GUI-A11Y-01, title: "Roles and names: every control named, landmarks, live regions", tests: ["vitest:adversarial/a11y-ux.test.tsx", "replay:accessible names"]}
   - {id: GUI-TH-01, title: "Light theme: every view renders", tests: ["pw:themes.spec.ts", "replay:theme"]}
   - {id: GUI-TH-02, title: "Dark theme: every view renders, colours only change", tests: ["pw:themes.spec.ts", "replay:theme"]}
   - {id: GUI-WS-01, title: "Minimum window 960x600: no sideways scroll, tabs reachable", tests: ["pw:layout.spec.ts", "pw:themes.spec.ts", "replay:window"]}
-  - {id: GUI-WS-02, title: "Default 1200x800 and large 1440x900+", tests: ["pw:setup.spec.ts", "pw:residue-matrix.spec.ts"]}
+  - {id: GUI-WS-02, title: "Default 1200x800 and large 1440x900+", tests: ["pw:setup.spec.ts#Setup in light and dark, no page scroll", "pw:shell.spec.ts#every view in light and dark, no page scroll", "pw:residue-matrix.spec.ts#the Mass shifts tab takes the window width, every site"]}
   # ---- GUI: other flows (doc 7.7)
-  - {id: GUI-B-01, title: "Batch: add files/folder, run, summary table = per-file reports", tests: ["pw:batch-summary.spec.ts", "pw:batch.spec.ts"]}
-  - {id: GUI-B-02, title: "Batch with an SDRF: comparison states", tests: ["pw:sdrf.spec.ts"]}
+  - {id: GUI-B-01, title: "Batch: add files/folder, run, summary table = per-file reports", tests: ["pw:batch-summary.spec.ts#Batch summary: one row per job, the CLI calls and the", "pw:wizard.spec.ts#a batch: after Continue, Batch, Add folder", "pw:setup.spec.ts#Batch is an input mode: Add files/folder"]}
+  - {id: GUI-B-02, title: "Batch with an SDRF: comparison states", tests: ["pw:sdrf.spec.ts#Batch SDRF: each job against its SDRF rows, field by field", "pw:sdrf.spec.ts#Batch SDRF: the corrections TSV equals the golden file"]}
   - {id: GUI-B-03, title: "Batch on the real CLI (two files, one refused)", tests: ["pending:wd batch spec on the real app"]}
   - {id: GUI-X-01, title: "Release build carries no mock or fixture code", tests: ["workflow:ui.yml#check:dist"]}
-  - {id: GUI-X-02, title: "Drops, native menu, close guard while busy", tests: ["pw:shell.spec.ts", "pw:safety.spec.ts"]}
-  - {id: GUI-X-03, title: "Pre-run checks (probe) and after-run checks", tests: ["pw:inspector.spec.ts"]}
-  - {id: GUI-X-04, title: "Help and documentation match the app", tests: ["pw:docs.spec.ts", "pw:help-navigation.spec.ts"]}
-  - {id: GUI-X-05, title: "Feedback report", tests: ["pw:feedback.spec.ts"]}
+  - {id: GUI-X-02, title: "Drops, native menu, close guard while busy", tests: ["pw:shell.spec.ts#drops go where their type belongs", "pw:shell.spec.ts#the top bar, the keyboard and the View menu switch", "pw:safety.spec.ts#the close guard asks, and Keep running keeps it"]}
+  - {id: GUI-X-03, title: "Pre-run checks (probe) and after-run checks", tests: ["pw:inspector.spec.ts#ion-trap probe: the Da red flag before the run", "pw:inspector.spec.ts#after it the ion-trap red flag and the re-run at 0.5 Da", "pw:inspector.spec.ts#a probe in flight holds Run"]}
+  - {id: GUI-X-04, title: "Help and documentation match the app", tests: ["pw:docs.spec.ts#the controls the documents name for a first run are in the", "pw:docs.spec.ts#name no control of the 1.15 window", "pw:help-navigation.spec.ts#the app bar Help opens the page of the screen shown"]}
+  - {id: GUI-X-05, title: "Feedback report", tests: ["pw:feedback.spec.ts#feedback: mark up, redact, save locally, preview equals the", "pw:feedback.spec.ts#a non-modal panel over the Spectrum tab, movable and"]}
 
   # ---- platforms (doc 6)
   - {id: PLAT-MAC-01, title: "macOS arm64: CLI spec suite (full)", tests: ["workflow:test-matrix.yml#macos-arm64"]}
