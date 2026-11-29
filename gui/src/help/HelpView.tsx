@@ -234,7 +234,7 @@ function Troubleshooting(): JSX.Element {
 function Glossary(): JSX.Element {
   return (
     <dl className="glossary">
-      {GLOSSARY.map((g) => (
+      {[...GLOSSARY].sort((a, b) => a.term.localeCompare(b.term, 'en')).map((g) => (
         <div key={g.id}>
           <dt id={g.id}>{g.term}</dt>
           <dd>{g.text}</dd>

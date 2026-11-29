@@ -16,7 +16,7 @@ Kept, unchanged in function: every CLI option stays reachable (Advanced and
 the parameter search), presets, last-used, Undo, batch runs, open earlier
 results, keyboard access, light and dark mode, the command preview (plan
 line, Copy command line, Export INI…), the run bar's refusals and fixes,
-the input checks (inspector), the History "Settings into form" path.
+the input checks (inspector), the History "Use these settings" path.
 
 ## 1a. Screen regions (UI refresh, feat/ui-refresh, 2026-11-24)
 
@@ -29,7 +29,7 @@ sketches below where they differ.
    Setup / Results / Batch / History as underline tabs. Right, in this
    order: the run-status pill ("Idle", or the job's file, phase, % and
    ETA with an outlined **Cancel**, the run's one Cancel on every view;
-   Esc or ⌘. cancel too), a quiet
+   Esc outside a text field or ⌘. cancel too, after asking), a quiet
    "FASTag ready" (a red chip only when FASTag cannot start), **Search
    settings… ⌘K** (works from every view and switches to Setup), **Help**
    (icon, F1), **Feedback** (icon, ⌘⇧F) and the **Theme** (icon, "Theme:
@@ -37,7 +37,7 @@ sketches below where they differ.
 2. **Page header** (`shell/PageHeader.tsx`): the title (20 px), at most one
    line of context, the page actions at the right (secondary only), and
    under it the local navigation: the four Setup steps, or the result tabs.
-   Setup: Presets and Open earlier results… on every step (Continue last
+   Setup: Presets and Open results… on every step (Continue last
    run on step 1). Results: the run or file shown as the title, the
    workflow as context, Open tags… and Open report…. History: Open
    results….
@@ -78,7 +78,7 @@ run bar, all visible at once, whatever the task:
 |---|---|---|
 | Top bar | Setup / Results / Batch / History, Theme, Feedback, Help, status pill | not part of Setup; unchanged |
 | (above cards) | Leftovers warning | shown after a run |
-| 1 Input | One file / Batch switch; file chip with Choose file… / Change…; inspector (PreStartPanel: detected instrument, DIA check, Run anyway); head: **Open earlier results…**, (?) | Batch mode: Add files…, Add folder…, **Output folder** + Change…/Beside inputs, **SDRF file (optional)** Choose…/Replace…/Remove |
+| 1 Input | One file / Batch switch; file chip with Choose file… / Change…; inspector (PreStartPanel: detected instrument, DIA check, Run anyway); head: **Open results…**, (?) | Batch mode: Add files…, Add folder…, **Output folder** + Change…/Beside inputs, **SDRF file (optional)** Choose…/Replace…/Remove |
 | 2 Workflow | 7 radio tiles (label + "→ product"); blurb line; head: **Preset** select (Choose…, Save as preset…, Load ›, Load FASTag defaults, Delete preset), origin name "(modified)", Reset, Apply last-used (n), Undo, Learn more | Save as preset opens an inline name field + Save/Cancel |
 | 3 Settings | head: Search settings… ⌘K; the task's required inputs (Protein database + Browse… for Mass-shift, Database reduction); **Instrument** select (+ Custom tolerance); **Fixed modifications**; the task's basic fields; settings note (Database reduction) | Species: Report rank, Spectra to read. Generate tags: Seed length, Extension, E-value cutoff, Tags per spectrum, Per-residue confidence. Mass-shift: Extension, Missed cleavages |
 | 4 Outputs | Output folder + Change…, Run name; "Some of these need the protein database" hint; products checklist (file names, "needed by", Change… per file, USI accession field, Set Extension to n) | Mass-shift lists 7 products; batch: one line instead of folder/name |
@@ -131,7 +131,7 @@ What makes it convoluted (from the screenshots):
 
 ```
 [App bar: FASTag  Setup Results Batch History        Idle · FASTag ready · Search settings ⌘K · Help · Feedback · Theme]
-[Page header: Inputs for Mass-shift survey                      Presets [Choose… ▾]  Open earlier results…]
+[Page header: Inputs for Mass-shift survey                      Presets [Choose… ▾]  Open results…]
 [             Needs spectra + a protein FASTA.                                                           ]
 [Steps:  ✓ Task Mass-shift survey   (2) Inputs run01.mzML   (3) Settings   (4) Outputs & run              ]
 [Leftovers warning, when there is one]
@@ -217,8 +217,10 @@ tile, Continue, Add folder…, Run n files (in the bar).
 
 Heading: **What do you want to do?** Under it, one line of context
 (`#not-search-engine`): "FASTag reads sequence tags from MS/MS spectra. It is
-not a search engine." The recommendation is the "Start here" chip (its tooltip: "Recommended to start")
-of Characterize a run; no paragraph above the tiles.
+not a search engine." The recommendation is the "Start here" chip of Generate tags, the task
+step 1 selects at launch (its tooltip: "A short first run: tags from every spectrum, no FASTA
+needed."); no paragraph above the tiles. (Owner decision of 2026-11-29: the chip, the
+preselected tile, Help's first run and the manual name the same task.)
 
 The "start from" row (`StartRow`), the page actions of step 1:
 
@@ -230,21 +232,21 @@ The "start from" row (`StartRow`), the page actions of step 1:
   preset <name>. The same component is in the page header of every step
   (with Save as preset… on step 3). Loading from step 1 goes to step 2 only
   if an input of the new task is missing; on the other steps it stays.
-- **Open earlier results…** (secondary button): `openResults()`, goes to
+- **Open results…** (secondary button): `openResults()`, goes to
   Results.
 
 Tiles, in three groups, each a `<ul>` under an `h3`:
 
 | Group | Tiles |
 |---|---|
-| **Look at the tags** | Generate tags |
-| **Learn about the sample** | Characterize a run (Start here) · Species · Mass-shift survey · Database reduction |
+| **Look at the tags** | Generate tags (Start here) |
+| **Learn about the sample** | Characterize a run · Species · Mass-shift survey · Database reduction |
 | **Check run quality** | Run QC · Identifiability triage |
 
 **Two levels.** A tile (about 70 px high, 3-4 per row at 1280 px, 1 per row
 under 640 px) shows the icon, the label, the plain question and one badge
 ("needs FASTA", "IDs optional"), plus "Current" on the current task and
-"Start here" on Characterize. The selected tile fills one shared
+"Start here" on Generate tags. The selected tile fills one shared
 **detail card** beside the grid (300 px; under it below 820 px): the task's
 name, then You get, You need and Run time, and **More about this task**, which
 opens Help at the task (Getting started › The seven tasks: Use when, Not
@@ -257,11 +259,11 @@ format names; the blurb stays for the plan line, History and the Overview):
 | Task | Question | You get | Use when | Not for | Run time |
 |---|---|---|---|---|---|
 | Generate tags | Which sequence tags do my spectra carry? | a table of tags per spectrum with a confidence per residue, for assembly or other tools | de novo assembly, export of tags to other tools | identifying peptides: these are tags, not identifications | short: tagging only |
-| Characterize a run | What was done to this sample before it was measured? | the protease, labels, alkylation, glycopeptides and species, from all spectra | an unknown or legacy data set, before choosing search settings | a final call on very few spectra: the calls then say "too little evidence" | short: tagging plus the survey reports |
+| Characterize a run | What was done to this sample before it was measured? | the protease, labels, alkylation, glycopeptides and species, from all spectra | an unknown or legacy data set, before choosing search settings | a final call on very few spectra: the species ranking then says "too little evidence", the other calls give no call with the reason | short: tagging plus the survey reports |
 | Species | Which organisms does my sample contain? | only the species, ranked at a rank you choose (Characterize a run includes this) | contamination checks, mixed or unknown samples | ion-trap data: the calls are unreliable at the wide tolerances it needs | short: tagging plus a lookup in the bundled index |
 | Mass-shift survey | Which modifications does my sample carry, without guessing them first? | the mass shifts between tags and your proteins, with sites and modification names | unexpected or unknown modifications | confirmed identifications: shifts and placements are candidates without FDR control | longer: places every tag on the FASTA |
 | Database reduction | Can my search use a smaller database? | files to run your own Sage, Comet or MSFragger search with: a protein shortlist, a reduced FASTA and its settings | large or multi-species databases before a search | a final result: it may drop proteins your full search would find; compare with a full search before relying on it | longer: places every tag on the FASTA |
-| Run QC | Is this run usable, and how was it measured? | a QC report: spectra counts and resolution per analyzer, charges, labels, tag yield, instrument | checking a run before analysis, comparing runs in a batch | sample content: use Characterize a run | short: tagging only |
+| Run QC | How did this run tag, and how does it compare with reference values? | a QC report: spectra counts and resolution per analyser, charges, labels, tag yield, instrument | checking a run before analysis, comparing runs in a batch | sample content: use Characterize a run | short: tagging only |
 | Identifiability triage | Which spectra could be identified but were not? | every spectrum ranked by how identifiable it is, and marked when your search found it | finding missed identifications after a search | Batch mode with identifications: one ID file cannot belong to every input | short: tagging plus one row per spectrum |
 
 Rules for the tile text: plain language, no CLI flag; the texts derive from
@@ -294,7 +296,7 @@ sibling button in the detail card, never inside a tile.
 - ⌘O (`open-spectra`) and a dropped spectra file replace the file and keep the
   current step when a task is confirmed. On an unconfirmed launch they confirm
   the selected tile and open step 2, with Run enabled.
-- History "Settings into form" (`takeRun`) confirms the run's task and opens
+- History "Use these settings" (`takeRun`) confirms the run's task and opens
   step 2 when an input is missing or not found, else step 4.
 - The Overview's "Add … and run again" (`rerunWith`, `overviewAction`) keep
   their behaviour: apply the fix, then run when `canRun`. Only when the run is
@@ -319,10 +321,11 @@ Order:
      "used only in Batch mode").
 2. **Required inputs**, each a file field with Browse…, a help line ("A
    protein FASTA of your organism, e.g. its UniProt reference proteome") and
-   the "required" chip: Protein database for Database reduction only.
-   Mass-shift survey shows the Protein database open but optional, with a
-   shipped proteome under About these spectra as the alternative; without
-   either its shift reports are off and the run writes the tags only. When the Filter database (`fasta`) stands in for it (the
+   the "required" chip: Protein database for Database reduction; for
+   Mass-shift survey the Protein database is one required choice (Your FASTA,
+   A shipped proteome, or None: tags only, no mass shifts; 2026-11-29); with
+   None its shift reports are off (the tags table and any other report
+   chosen are written). When the Filter database (`fasta`) stands in for it (the
    CLI rule "give -recon_fasta (or -fasta)"), the field reads "Using your
    Filter database: x.fasta" with **Choose another**, never "not set".
    What is required follows the products that are on, not only the task: a
@@ -357,7 +360,7 @@ and SECTIONS blurbs):
 | Task | Required | Optional |
 |---|---|---|
 | Generate tags | | Filter database (`fasta`); Entrapment database (`entrapment_fasta`), offered once a Filter database is set |
-| Mass-shift survey | | Protein database (`recon_fasta`, shown open; or a shipped proteome, `recon_proteome`); Filter database (`fasta`; its menu entry says it also stands in for the Protein database); Entrapment database, offered once a Filter database is set |
+| Mass-shift survey | Protein database, one choice: your FASTA (`recon_fasta`), a shipped proteome (`recon_proteome`) or none (tags only) | Filter database (`fasta`; its menu entry says it also stands in for the Protein database); Entrapment database, offered once a Filter database is set |
 | Species | | Your taxonomy (`taxdb` + `taxonomy_nodes` + `taxonomy_names`, one entry) |
 | Characterize a run | | Your taxonomy (one entry, as above) |
 | Database reduction | Protein database (`recon_fasta`, or `fasta`) | Filter database (`fasta`, as for Mass-shift survey); Entrapment database after it; Background proteins (`shortlist_background`) |
@@ -452,7 +455,7 @@ New fields on `Task`, the only new data:
 question: string; gets: string; use: string; notFor: string
 time: 'short' | 'longer'; timeNote: string
 group: 'tags' | 'sample' | 'quality'
-recommended?: true          // Characterize a run
+recommended?: true          // Generate tags (the landing task)
 /// Inputs the task can use but does not need, by name, in menu order.
 optionalInputs?: string[]
 /// Settings shown in step 2 "About these spectra" (Database reduction:
@@ -514,7 +517,7 @@ for the task. For another task the same option is under Advanced as today.
 
 `taskOf(DEFAULTS)` is undefined; the wizard treats it as the pseudo-task
 "defaults" (`task = null` in inputs.ts). Paths there: Load FASTag defaults, a
-preset saved over the defaults, History "Settings into form" of a record
+preset saved over the defaults, History "Use these settings" of a record
 without a workflow, `?start=defaults` (e2e fixtures) and `fromDefaults()` in
 app.test.mjs. Stepper label "Task: FASTag defaults (no workflow)"; no
 required inputs; step 2 `shown` = every step-2 input with a value, `addable`
@@ -555,14 +558,14 @@ Nothing is dropped. Every control of the audit (section 0):
 | Origin "(modified)", Reset, Undo | 2 Workflow head | Step 3 head; Undo also in the carry-over status line |
 | Apply last-used (n) | 2 Workflow head | Step 1 "Continue last run" |
 | Learn more (task) | 2 Workflow head | More about this task (detail card); the app bar's Help on step 3 |
-| Open earlier results… | 1 Input head | Page header, right, every step |
+| Open results… | 1 Input head | Page header, right, every step |
 | One file / Batch switch, file chip, Choose/Change, Add files…, Add folder… | 1 Input | Step 2, Spectra |
 | Input checks (PreStartPanel) | 1 Input | Step 2, under the file |
 | Batch output folder (Change…, Beside inputs) | 1 Input | Step 2, next to the queue; step 4 read-only |
 | SDRF file (optional) | 1 Input (Batch) | Step 2, Batch mode |
 | Help on input files (?) | 1 Input head | The app bar's Help on step 2 |
 | Search settings… ⌘K | 3 Settings head | App bar (every view) |
-| Protein database (required) | 3 Settings | Step 2: required for Database reduction, optional and shown open for Mass-shift survey |
+| Protein database (required) | 3 Settings | Step 2: required for Database reduction; for Mass-shift survey a required choice that includes None (tags only) |
 | Background proteins, Identifications | 3 Settings | Step 2, Add optional input |
 | Instrument, Fixed modifications | 3 Settings | Step 2, About these spectra |
 | Search engine, Comet template, Protease (Database reduction) | 3 Settings | Step 2, About these spectra |
@@ -657,9 +660,9 @@ The design review of the first draft (23 issues). Each adopted or rejected:
    "files to run your own search with"; wizard.spec checks the line.
 2. Tiles as a wall of jargon — **adopted**: two-level tiles with one shared
    detail panel, consequence language without format names, a no-scroll test.
-3. No recommended start — **adopted in part**: "Not sure? Start with
-   Characterize a run" and a Recommended badge; Species says Characterize
-   includes it. The selected tile at launch stays the current task (Export
+3. No recommended start — **adopted in part**: a "Start here" chip, since
+   2026-11-29 on Generate tags (before: Characterize a run); Species says
+   Characterize includes it. The selected tile at launch stays the current task (Generate
    tags), because a drop or ⌘O on a fresh launch confirms the selected tile and
    must keep running the landing task's values.
 4. Sample facts hidden in step 3 — **adopted**: "About these spectra" in step

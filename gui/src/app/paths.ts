@@ -35,12 +35,13 @@ export function dirName(p: string): string {
   return p.slice(0, lastSep(p) + 1)
 }
 
-// The file manager's own name for "show this file".
-// The platform first, as setup/shortcuts isMac reads it: a user agent can
-// name another system than the one the app runs on.
+// The file manager's own name for "show this file" (owner decision,
+// 2026-11-29): Show in Finder on macOS, Show in Explorer on Windows, Show in
+// folder elsewhere. The platform first, as setup/shortcuts isMac reads it: a
+// user agent can name another system than the one the app runs on.
 export function revealLabel(): string {
   const os = typeof navigator === 'undefined' ? '' : navigator.platform || navigator.userAgent
-  if (/Mac/.test(os)) return 'Reveal in Finder'
+  if (/Mac/.test(os)) return 'Show in Finder'
   if (/Win/.test(os)) return 'Show in Explorer'
   return 'Show in folder'
 }
