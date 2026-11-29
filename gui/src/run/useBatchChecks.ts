@@ -48,6 +48,9 @@ export interface BatchChecks {
   /// failed: review round 4), or null.
   heldFor(files: readonly string[]): string | null
   isAnswered(id: string): boolean
+  /// Why @p file may not run now (changed since its checks, or its checks,
+  /// read now if it was never read, hold it), or null.
+  beforeJob(file: string): Promise<string | null>
   /// Ask the size and mtime of @p files (default: every queued file) again;
   /// a changed file is read again. True when one changed or is still read
   /// again (a pass about to start, or its next job, waits for it).
@@ -140,6 +143,28 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     }
     return stale.length > 0 || all.some((p) => recheckingRef.current.has(p))
   }, [])
+  // Before each job of a pass (useRun hooks.beforeJob): changed since its
+  // checks, or never read yet (Run does not wait for a probe): read now, and
+  // its own checks hold it as they would have held Run (review round 9).
+  const latest = useRef({ caps, values, answered })
+  latest.current = { caps, values, answered }
+  const beforeJob = useCallback(
+    async (file: string): Promise<string | null> => {
+      if (await refresh([file])) return `${file} changed on disk after its checks; it is checked again in Inputs. Run the remaining files once it is.`
+      const { caps: c, values: v } = latest.current
+      if (!c?.probeInput || probesRef.current[file] || typeof window.fastag.probeInput !== 'function') return null
+      const st = typeof window.fastag.pathStatus === 'function' ? await window.fastag.pathStatus([file]).catch(() => []) : []
+      const r = await window.fastag.probeInput(file, null).catch((e: unknown) => ({ ok: false, supported: true, timed_out: false, code: null, reason: e instanceof Error ? e.message : String(e), stdout: '' }))
+      if (!r.ok && r.reason && /superseded/i.test(r.reason)) return null
+      const probed: Probed = { ...(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }), stamp: st[0] ? stampOf(st[0]) : '' }
+      setProbes((m) => ({ ...m, [file]: probed }))
+      const found = preStartChecks({ input: file, values: v, supported: true, options: c.options.length ? c.options : null, probe: probed.report ?? null, probeError: probed.error ?? null }).checks
+      const answered = latest.current.answered
+      const hit = found.find((x) => x.level === 'block') ?? found.find((x) => x.level === 'flag' && !(answered.get(x.id) ?? []).includes(file))
+      return hit ? `${baseName(file)}: ${hit.title} Fix it in Inputs, or choose Run anyway there, then run the remaining files.` : null
+    },
+    [refresh]
+  )
   useEffect(() => {
     const onFocus = (): void => void refresh()
     window.addEventListener('focus', onFocus)
@@ -288,6 +313,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     heldWhy,
     heldFor,
     refresh,
+    beforeJob,
     isAnswered: (id) => {
       const c = checks.find((x) => x.check.id === id)
       return !!c && isAnswered(c)

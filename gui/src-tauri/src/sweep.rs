@@ -301,7 +301,22 @@ pub fn migrate(old: &Path, new: &Path) -> Vec<PathBuf> {
 /// coarse times) and not later than AFTER_HEARTBEAT_MS after its last
 /// heartbeat (rec.end).
 fn written_by_interrupted(p: &Path, rec: &RunRecord) -> bool {
-    mtime_ms(p).is_some_and(|t| t >= rec.start / 1000 * 1000 && t <= rec.end.saturating_add(AFTER_HEARTBEAT_MS))
+    // From the run's start itself (review round 9: rounding it down to the
+    // second offered an earlier run's file written in that second).
+    mtime_ms(p).is_some_and(|t| t >= rec.start && t <= rec.end.saturating_add(AFTER_HEARTBEAT_MS))
+}
+
+/// The CLI's staged files beside @p p (`.<name>.fastag-tmp-*`, track F4)
+/// written while @p rec went: a CLI killed with the app leaves them.
+fn staged_of(p: &Path, rec: &RunRecord) -> Vec<PathBuf> {
+    let Some(d) = p.parent() else { return Vec::new() };
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+    let Ok(rd) = std::fs::read_dir(if d.as_os_str().is_empty() { Path::new(".") } else { d }) else { return Vec::new() };
+    rd.filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|c| c.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!(".{stem}.fastag-tmp-"))))
+        .filter(|c| written_by_interrupted(c, rec))
+        .collect()
 }
 
 fn is_regular_file(p: &Path) -> bool {
@@ -334,9 +349,13 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
         let interrupted = rec.status == Status::Failed && rec.message.as_deref() == Some(INTERRUPTED);
         // A partial the cleanup of a cancelled or failed run could not
         // remove (a lock at the time) is a leftover once it can be (round 4).
-        let failed_here: Vec<PathBuf> = outputs::resolve(&rec.cleanup.failed, cwd);
+        // And one it changed and left (a CLI that writes in place, round 9).
+        let failed_here: Vec<PathBuf> = outputs::resolve(&rec.cleanup.failed, cwd).into_iter().chain(outputs::resolve(&rec.cleanup.left, cwd)).collect();
         for p in rec.output_paths() {
             let mut cands = vec![with_suffix(&p, ".part"), outputs::incomplete_name(&p)];
+            if interrupted {
+                cands.extend(staged_of(&p, &rec));
+            }
             // Only the file that run left (written while it went, round 5).
             if !newer.contains(&p) && failed_here.contains(&p) && written_by_interrupted(&p, &rec) {
                 cands.push(p.clone());

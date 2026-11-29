@@ -262,7 +262,8 @@ fn marks_incomplete(text: &str, rec: &RunRecord) -> Option<PathBuf> {
     if rec.status == Status::Ok {
         return None;
     }
-    let failed = crate::outputs::resolve(&rec.cleanup.failed, rec.cwd.as_deref().map(Path::new));
+    let cwd = rec.cwd.as_deref().map(Path::new);
+    let failed = crate::outputs::resolve(&rec.cleanup.failed, cwd).into_iter().chain(crate::outputs::resolve(&rec.cleanup.left, cwd));
     rec.output_paths().into_iter().chain(failed).find(|p| {
         p.exists() && newest_of(text, p).is_some_and(|n| n.id == rec.id)
     })
@@ -271,7 +272,7 @@ fn marks_incomplete(text: &str, rec: &RunRecord) -> Option<PathBuf> {
 /// The reason delete gives for a record it keeps.
 pub fn kept_reason(p: &Path) -> String {
     format!(
-        "The record was kept: it is what marks {} as incomplete (the run did not finish, and its cleanup could not remove the file). Delete or replace that file first.",
+        "The record was kept: it is what marks {} as incomplete (the run did not finish and left the file as it was). Delete or replace that file first.",
         p.display()
     )
 }

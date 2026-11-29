@@ -180,6 +180,9 @@ export interface Cleanup {
   // writes to a temporary file and renames it once finished): as they were.
   // Absent when none.
   unchanged?: string[]
+  // Output paths the run changed although it did not finish (a CLI that
+  // writes in place): left as they are, possibly incomplete.
+  left?: string[]
 }
 
 // The outputs a run would write (as `run` resolves them) and those that

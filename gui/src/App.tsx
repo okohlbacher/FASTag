@@ -165,10 +165,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const { input, out, values, blocked } = session
   const taskRef = useRef(session.task)
   taskRef.current = session.task
-  // useBatchChecks' refresh, for the batch loop's check before each job.
-  const jobChanged = useRef<(input: string) => Promise<boolean>>(async () => false)
+  // useBatchChecks' beforeJob, for the batch loop's check before each job.
+  const beforeJob = useRef<(input: string) => Promise<string | null>>(async () => null)
   const run = useRun(session, viewStore, {
-    jobChanged: (i) => jobChanged.current(i),
+    beforeJob: (i) => beforeJob.current(i),
     onStart: () => setView('results'),
     // A Mass-shift survey without a database wrote the tags only: no Mass shifts tab to land on.
     landing: (wf, params) => (wf === 'mass-shift' && params && !params['recon_out'] ? null : wf ? (LANDING_TAB[wf as TaskId] ?? null) : null),
@@ -235,7 +235,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // read when the files have been asked (review round 8): the queue, the
   // settings and the checks as they are then, never as they were at the
   // click.
-  jobChanged.current = (i) => batchChecks.refresh([i])
+  beforeJob.current = batchChecks.beforeJob
   const batchStarting = useRef(false)
   const latest = useRef({ run, remainingHeld, retryHeld, remainingFiles, failedFiles })
   latest.current = { run, remainingHeld, retryHeld, remainingFiles, failedFiles }

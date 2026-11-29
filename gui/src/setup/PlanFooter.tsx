@@ -66,7 +66,7 @@ export default function PlanFooter({ session, run, importable = true }: { sessio
       if (!dest) return
       const r = await window.fastag.exportIni(params, dest)
       const name = baseName(r.dest)
-      if (revision.current === started) setIni({ ok: true, text: `INI written: ${name}. The command line runs it with FASTag -ini ${name}` })
+      if (revision.current === started) setIni({ ok: true, text: `INI written: ${name}, with the settings of this run.` })
     } catch (e) {
       if (revision.current === started) setIni({ ok: false, text: `Export INI failed: ${e instanceof Error ? e.message : String(e)}` })
     }

@@ -22,7 +22,7 @@
 //   E2E_OUT      a folder for tauri-driver-<mode>.json, the recorded gates
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { once } from 'node:events'
@@ -253,13 +253,15 @@ test('cancel: a Cancel mid-run ends the CLI and leaves no truncated output', { t
       await s.click(await s.button('Stop now', 10000))
       const end = await until('the run to end', async () => {
         const l = await lastRun(s)
-        if (/^Cancelled/m.test(l) || /partial outputs removed/.test(l)) return 'cancelled'
+        if (/^Cancelled/m.test(l)) return 'cancelled'
         if (/Showing [\d,]+ of/.test(await s.bodyText())) return 'finished'
         return null
       }, 60000)
       assert.equal(end, 'cancelled', `the run finished before the Cancel took effect${MODE === 'real' ? ': raise E2E_CANCEL_COPIES' : ''}`)
-      assert.match(await lastRun(s), /partial outputs removed/)
-      assert.ok(!existsSync(out), `${out} survived the cancel`)
+      // Nothing at an output path is deleted (the CLI writes to a temporary
+      // file and renames it once finished; one that writes in place leaves
+      // its partial table, marked incomplete); no staged file stays.
+      assert.ok(!readdirSync(dirname(out)).some((n) => n.includes('.fastag-tmp-')), 'a staged file survived the cancel')
       await until(`no ${CLI_PATTERN} process`, () => !cliAlive(), 5000, 100)
       gates.cancel = { end, cliGoneMs: Date.now() - t0 }
     } finally {

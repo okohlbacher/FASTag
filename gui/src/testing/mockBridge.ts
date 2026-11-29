@@ -907,7 +907,7 @@ export function installMockBridge(): MockBridge {
       if (marked)
         return Promise.reject(
           new Error(
-            `The record was kept: it is what marks ${marked} as incomplete (the run did not finish, and its cleanup could not remove the file). Delete or replace that file first.`
+            `The record was kept: it is what marks ${marked} as incomplete (the run did not finish and left the file as it was). Delete or replace that file first.`
           )
         )
       const n = mock.history.length

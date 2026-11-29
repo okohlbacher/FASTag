@@ -452,7 +452,7 @@ describe('Setup: the plan footer', () => {
     expect(mock.pickFileCalls[mock.pickFileCalls.length - 1]).toEqual({ kind: 'save', formats: ['ini'] })
     await waitFor(() => expect(mock.exportIniCalls).toHaveLength(1))
     expect(mock.exportIniCalls[0].dest).toBe('/d/run01.ini')
-    expect(await within(footer()).findByRole('status')).toHaveProperty('textContent', 'INI written: run01.ini. The command line runs it with FASTag -ini run01.ini')
+    expect(await within(footer()).findByRole('status')).toHaveProperty('textContent', 'INI written: run01.ini, with the settings of this run.')
     await click(runButton())
     expect(mock.exportIniCalls[0].params).toEqual(mock.runCalls[0])
   })

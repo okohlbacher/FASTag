@@ -776,6 +776,9 @@ pub struct RunEnd {
     pub cleanup: outputs::Cleanup,
     /// The last LOG_TAIL log lines (for last-failure.log).
     pub log: Vec<String>,
+    /// The first lines of a log longer than LOG_TAIL (for the record's
+    /// summary); empty when the tail has them all.
+    pub first: Vec<String>,
 }
 
 /// The log lines a run keeps for last-failure.log.
@@ -878,13 +881,16 @@ pub fn start_run(
     let batcher = Arc::new(Batcher::start(sink, FLUSH_INTERVAL));
     // The tail of the log, for last-failure.log.
     let tail = Arc::new(Mutex::new(std::collections::VecDeque::<String>::new()));
+    // And its first lines, which the tail loses on a long run: the record's
+    // summary keeps them (D-02: the acquisition check comes early).
+    let head = Arc::new(Mutex::new((Vec::<String>::new(), 0usize)));
 
     // One reader thread per stream (stderr carries the progress contract;
     // stdout is drained as log so a full pipe can never block the child).
     // Each says when its stream has ended.
     let (eof_tx, eof_rx) = std::sync::mpsc::channel::<()>();
     for (stream, is_err) in [(stderr.map(|s| Box::new(s) as Box<dyn Read + Send>), true), (stdout.map(|s| Box::new(s) as Box<dyn Read + Send>), false)] {
-        let (b, tail, eof) = (batcher.clone(), tail.clone(), eof_tx.clone());
+        let (b, tail, head, eof) = (batcher.clone(), tail.clone(), head.clone(), eof_tx.clone());
         std::thread::spawn(move || {
             if let Some(s) = stream {
                 for_each_line(s, |line| {
@@ -894,6 +900,11 @@ pub fn start_run(
                             t.pop_front();
                         }
                         t.push_back(line.clone());
+                        let mut h = head.lock().unwrap_or_else(|p| p.into_inner());
+                        h.1 += 1;
+                        if h.0.len() < history::SUMMARY_LINES / 2 && !line.starts_with("Warning: spectrum ") {
+                            h.0.push(line.clone());
+                        }
                     }
                     b.line(line, is_err);
                 });
@@ -992,13 +1003,14 @@ pub fn start_run(
         // A cancel that lost the race to a clean exit is not a cancellation.
         let was_cancelled = !ok && cancelled.load(Ordering::SeqCst);
         let message = if was_cancelled { Some("cancelled".to_string()) } else { message };
-        let cleanup = if ok { outputs::Cleanup::default() } else { outputs::cleanup(&paths, &inputs, &before) };
-        // The run's own temporary files beside its outputs (review round 5).
-        if !ok {
-            outputs::remove_temps(&paths, &inputs, &temps_before, run_start);
-        }
+        // Nothing at an output path is deleted; the run's own temporary
+        // files go (review round 9: the CLI completes its outputs or leaves
+        // the earlier files).
+        let cleanup = if ok { outputs::Cleanup::default() } else { outputs::cleanup(&paths, &inputs, &before, pid, &temps_before, run_start) };
         let log: Vec<String> = tail.lock().map(|t| t.iter().cloned().collect()).unwrap_or_default();
-        let end = RunEnd { pid, ok, code, message, cancelled: was_cancelled, cleanup, log };
+        // The tail lost the run's first lines: those kept go before it.
+        let first: Vec<String> = head.lock().map(|h| if h.1 > LOG_TAIL { h.0.clone() } else { Vec::new() }).unwrap_or_default();
+        let end = RunEnd { pid, ok, code, message, cancelled: was_cancelled, cleanup, log, first };
         finish(&end);
         release_slot(&current, &child_arc);
         batcher.finish(RunResult {
@@ -1020,7 +1032,7 @@ pub fn record_of(
     end: &RunEnd,
 ) -> history::RunRecord {
     history::RunRecord {
-        summary: history::summary_of_log(&end.log),
+        summary: history::summary_of_log(&[end.first.as_slice(), end.log.as_slice()].concat()),
         id: format!("{start}-{}", end.pid),
         input: files.input.to_string(),
         outputs: files.outputs.to_vec(),
@@ -1960,7 +1972,7 @@ mod tests {
         }
 
         #[test]
-        fn a_cancelled_run_leaves_no_output_at_any_resolved_path() {
+        fn a_cancelled_run_deletes_no_output_and_says_what_it_left() {
             let d = dir("cancel");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
@@ -1994,10 +2006,11 @@ mod tests {
             let done = r.done.recv_timeout(Duration::from_secs(10)).expect("no done event");
             assert_eq!(done["cancelled"], true);
             assert_eq!(done["ok"], false);
-            assert_eq!(done["cleanup"]["removed"], serde_json::json!([out.display().to_string()]));
-            for p in &r.outputs {
-                assert!(!Path::new(p).exists(), "{p} survived the cancel");
-            }
+            // The stub writes in place (as 1.16.5 does): its partial table is
+            // left, said so, never deleted (review round 9; the CLI's
+            // temp+rename leaves none, track F4).
+            assert_eq!(done["cleanup"]["left"], serde_json::json!([out.display().to_string()]));
+            assert!(out.exists());
             assert!(input.exists());
             // The slot is free before the done event: a quit may go ahead.
             assert!(!r.mgr.is_busy());
@@ -2005,7 +2018,7 @@ mod tests {
             let (rec, faillog) = recorded(&r);
             assert_eq!(rec.status, history::Status::Cancelled);
             assert_eq!(rec.outputs, r.outputs);
-            assert_eq!(rec.cleanup.removed, vec![out.display().to_string()]);
+            assert_eq!(rec.cleanup.left, vec![out.display().to_string()]);
             assert_eq!(history::of_output(&r.hist, &out).unwrap().status, history::Status::Cancelled);
             let faillog = faillog.expect("no last-failure.log");
             assert!(faillog.contains("status: Cancelled") && faillog.contains("Reading spectra (stub)"), "{faillog}");
@@ -2043,7 +2056,7 @@ mod tests {
         // M12 of the 1.16.5 UI test: the run's own partial outputs go, the
         // earlier files it was confirmed to overwrite come back.
         #[test]
-        fn a_failed_confirmed_rerun_removes_what_it_wrote() {
+        fn a_failed_confirmed_rerun_deletes_nothing_and_says_what_it_left() {
             let d = dir("fail");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
@@ -2060,13 +2073,14 @@ mod tests {
             assert_eq!(done["ok"], false);
             assert_eq!(done["cancelled"], false);
             assert_eq!(done["code"], 3);
-            let removed: Vec<String> = serde_json::from_value(done["cleanup"]["removed"].clone()).unwrap();
-            assert!(!removed.is_empty(), "the stub's partial outputs were not removed");
             assert_eq!(r.outputs.len(), 4);
-            // What the run wrote goes; an earlier file it left is unchanged.
-            let unchanged: Vec<String> = serde_json::from_value(done["cleanup"].get("unchanged").cloned().unwrap_or(serde_json::json!([]))).unwrap();
+            // Nothing at an output path is deleted: each is unchanged or
+            // left (the stub wrote it in place).
+            let list = |k: &str| -> Vec<String> { serde_json::from_value(done["cleanup"].get(k).cloned().unwrap_or(serde_json::json!([]))).unwrap() };
+            let (unchanged, left) = (list("unchanged"), list("left"));
+            assert!(!left.is_empty(), "the stub's partial outputs are said left");
             for p in &r.outputs {
-                assert_eq!(Path::new(p).exists(), unchanged.contains(p), "{p}");
+                assert_eq!(Path::new(p).exists(), unchanged.contains(p) || left.contains(p), "{p}");
             }
             assert!(input.exists());
             let (rec, faillog) = recorded(&r);
@@ -2679,7 +2693,7 @@ mod tests {
         }
 
         // A failed run is recorded failed (P0a), with its exit code and the
-        // same command line, and its outputs are gone from their paths.
+        // same command line; its partial outputs are left and said so.
         #[test]
         fn a_failed_run_is_recorded_failed_with_its_command_line() {
             let d = dir("hist-failed");
@@ -2690,7 +2704,7 @@ mod tests {
             assert_eq!(Some(&rec.argv), started.command.as_ref());
             let out = d.join("a.tags.tsv");
             assert!(rec.argv.contains(&out.display().to_string()), "{:?}", rec.argv);
-            assert!(!out.exists());
+            assert!(out.exists() && rec.cleanup.left.contains(&out.display().to_string()), "left, marked incomplete");
             assert_eq!(history::of_output(&d.join("appdata"), &out).unwrap().status, history::Status::Failed);
             let _ = std::fs::remove_dir_all(&d);
         }

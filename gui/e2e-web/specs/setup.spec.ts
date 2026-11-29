@@ -142,7 +142,7 @@ test('Export INI writes the request Run sends', async ({ page }) => {
   await page.getByRole('button', { name: 'Choose file…' }).click()
   await setMock(page, 'nextPickOutput', '/data/run01.ini')
   await plan(page).getByRole('button', { name: 'Export INI…' }).click()
-  await expect(plan(page).getByRole('status')).toHaveText('INI written: run01.ini. The command line runs it with FASTag -ini run01.ini')
+  await expect(plan(page).getByRole('status')).toHaveText('INI written: run01.ini, with the settings of this run.')
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   const exported = await mockState<{ params: RunCall; dest: string }[]>(page, 'exportIniCalls')
   const runs = await mockState<RunCall[]>(page, 'runCalls')

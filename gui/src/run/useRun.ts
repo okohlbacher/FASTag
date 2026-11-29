@@ -150,9 +150,10 @@ export interface RunHooks {
   landing?(workflow: string | null, params?: Record<string, unknown>): Tab | null
   // The workflow a run is started from (its tab order and Overview).
   workflow?(): string | null
-  // A batch file changed on disk since its checks (useBatchChecks.changed):
-  // the pass stops before it (review round 8).
-  jobChanged?(input: string): Promise<boolean>
+  // Why a batch file may not run now (useBatchChecks.beforeJob: changed on
+  // disk since its checks, or its own checks hold it), or null: the pass
+  // stops before it (review rounds 8 and 9).
+  beforeJob?(input: string): Promise<string | null>
 }
 
 // The workflow a run was sent with: a Re-run's is its record's, not the
@@ -844,7 +845,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   }
 
   async function runBatch(only?: BatchJob['status']): Promise<void> {
-    if (jobs.length === 0 || batchRunning || running || blocked || asking.current) return
+    // Nor while a single run's start is being checked (review round 9: a
+    // Re-run and the batch at once).
+    if (jobs.length === 0 || batchRunning || running || blocked || asking.current || checking.current) return
     // Checked again over the queue itself: the form's checks may not have
     // seen a file just added (the CLI would refuse each mzPeak job, rc 6).
     // Over the files this pass runs (review round 4: a finished job is not
@@ -930,16 +933,14 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         }
         // Stopped while that was asked (Cancel between two jobs).
         if (batchCancel.current) break
-        // Changed since it was checked (replaced while the question was open
-        // or an earlier job ran): not run on the old checks (review round 8).
-        if (await (hooks.jobChanged?.(job.input) ?? Promise.resolve(false))) {
-          dispatch({
-            type: 'FAILURE',
-            failure: {
-              title: 'Stopped before a file that changed since it was checked',
-              reasons: [{ text: `${job.input} changed on disk after its checks; it is checked again in Inputs. Run the remaining files once it is.` }]
-            }
-          })
+        // Checked again before it runs (replaced while the question was open
+        // or an earlier job ran, or never read yet): not run on old or no
+        // checks (review rounds 8 and 9).
+        const held = await (hooks.beforeJob?.(job.input) ?? Promise.resolve(null))
+        if (held) {
+          dispatch({ type: 'FAILURE', failure: { title: `Stopped before ${baseName(job.input)}`, reasons: [{ text: held }] } })
+          ended.stopped = true
+          ended.left = queue.length - i
           break
         }
         if (batchCancel.current) break

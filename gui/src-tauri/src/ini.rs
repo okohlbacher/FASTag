@@ -207,6 +207,10 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     if !out.status.success() {
         let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         let why = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no message").trim().to_string();
+        // What a failed write left there is its own (the name was free
+        // before it: refuse_existing): it goes, so the name stays free for
+        // the retry (review round 9).
+        let _ = std::fs::remove_file(dest);
         return Err(format!("FASTag could not write the INI ({why})"));
     }
     let bytes = std::fs::read(dest).map_err(|e| format!("FASTag wrote no INI at {}: {e}", dest.display()))?;

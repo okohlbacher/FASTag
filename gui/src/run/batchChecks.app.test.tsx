@@ -207,7 +207,29 @@ describe('checks before a batch: review round 8', () => {
     const status = mock.pathStatus
     mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => (x.path === '/d/b.mzML' ? { ...x, size: 1, mtime: 2 } : x)))
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Stopped before a file that changed since it was checked/))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Stopped before b\.mzML.*changed on disk after its checks/))
     expect(mock.runCalls).toHaveLength(1)
+  })
+
+  // Review round 9: a file Run did not wait for is read before its job, and
+  // its red flag stops the pass there as it would have held Run.
+  it('a file not read yet when Run is pressed is read before its job; its flag stops the pass', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': orbitrapProbe, '/d/b.mzML': iontrapProbe })
+    const probe = mock.probeInput
+    let release: () => void = () => {}
+    const held = new Promise<void>((r) => (release = r))
+    let first = true
+    mock.probeInput = (input, fasta) => (input === '/d/b.mzML' && first ? ((first = false), held.then(() => ({ supported: true, ok: false, code: null, timed_out: false, stdout: '', reason: 'superseded' }))) : probe(input, fasta))
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await waitFor(() => expect(within(section()).getByText(/1 file checked|1 of 2/)).toBeDefined())
+    expect(queueRun().disabled).toBe(false)
+    await click(queueRun())
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Stopped before b\.mzML/))
+    expect(mock.runCalls).toHaveLength(1)
+    release()
   })
 })
