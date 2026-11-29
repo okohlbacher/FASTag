@@ -121,8 +121,11 @@ function stepOfParam(name: string, task: import('./setup/tasks').Task | null, va
 export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const [bin, setBin] = useState<BinaryInfo | null>(null)
   // The CLI writes in place (older than 1.16.6, decision 17): the dialogs and
-  // Help make no promise that earlier results stay unchanged.
+  // Help make no promise that earlier results stay unchanged. The questions
+  // also make none while the probe has not answered yet (a History Re-run
+  // can ask before it has); Help and Results only for a CLI known to be older.
   const inPlace = !!bin?.ok && bin.atomicOutputs === false
+  const askInPlace = bin === null || inPlace
   // The view shown (Cmd+1..4, the top bar, the View menu).
   const [view, setView] = useState<View>('setup')
   const viewRef = useRef(view)
@@ -999,7 +1002,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       {closeAsk && (
         <CloseQuestion
           what={closeAsk}
-          inPlace={inPlace}
+          inPlace={askInPlace}
           batch={busy && jobs.length > 0}
           batchRunning={batchRunning}
           onAnswer={(quit) => {
@@ -1012,7 +1015,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       {cancelAsk !== null && !closeAsk && running && (run.activeInput ?? '') === cancelAsk && (
         <CancelQuestion
           input={activeInput}
-          inPlace={inPlace}
+          inPlace={askInPlace}
           pct={run.progress && run.progress.total > 0 ? Math.round((run.progress.done / run.progress.total) * 100) : null}
           ms={Date.now() - run.startedAt}
           batch={batchAt}
@@ -1031,7 +1034,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       {overwriteAsk && (
         <OverwriteQuestion
           ask={overwriteAsk}
-          inPlace={inPlace}
+          inPlace={askInPlace}
           onAnswer={(yes) => {
             run.setOverwriteAsk(null)
             overwriteAsk.answer(yes)

@@ -785,7 +785,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
             <EmptyState title={cancelled ? 'No results: the last run was cancelled' : failedRun ? 'No results: the last run failed' : 'No results yet'}>
               {failedRun &&
                 (p.inPlace
-                  ? 'This FASTag is older than 1.16.6: a failed run may have left incomplete files, also where earlier results were; its log says why (Show full log). '
+                  ? 'This FASTag is older than 1.16.6, or does not say its version: a failed run may have left incomplete files, also where earlier results were; its log says why (Show full log). '
                   : 'A failed run writes no output files, and earlier files stay as they were; its log says why (Show full log). ')}
               Run FASTag in Setup, or open tags or a report of an earlier run with the buttons above.
             </EmptyState>

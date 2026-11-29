@@ -396,7 +396,7 @@ describe('A-5 and A-6: a cancelled or failed run on the Results page', () => {
     await flush()
     expect(screen.getByText('No results: the last run failed')).toBeDefined()
     expect(document.body.textContent).not.toMatch(/earlier files stay as they were/)
-    expect(document.body.textContent).toMatch(/older than 1\.16\.6: a failed run may have left incomplete files/)
+    expect(document.body.textContent).toMatch(/older than 1\.16\.6, or does not say its version: a failed run may have left incomplete files/)
   })
   it('failed, adversarial: a later refusal, an old record, or another report on the page takes no workflow from it', async () => {
     installMockBridge()

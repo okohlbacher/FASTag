@@ -1016,12 +1016,16 @@ namespace FASTag
               // dropping it could lose that file).
               const auto ts = fs::symlink_status(e.tmp.path, et);
               const bool present = !et && ts.type() != fs::file_type::not_found;
-              if (why.find("FASTAG_TEST") == std::string::npos && !present)
+              const bool gone = ts.type() == fs::file_type::not_found && (!et || et == std::errc::no_such_file_or_directory);
+              // Not known, and no earlier file to put back: undoing would
+              // unlink whatever is at the name now, possibly another
+              // writer's file, so it is left as it is (review round 2).
+              if (why.find("FASTAG_TEST") == std::string::npos && !present && (gone || !d.bak.empty()))
               {
                 done.push_back(std::move(d));
                 // Known gone: no temporary left. Not known: the cleanup
                 // removes it if it is still there.
-                if (ts.type() == fs::file_type::not_found)
+                if (gone)
                 {
                   releaseSlot(e.tmp.slot);
                   e.tmp.path.clear();
