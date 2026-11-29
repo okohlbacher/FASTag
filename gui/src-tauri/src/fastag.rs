@@ -1409,6 +1409,12 @@ fn kill_tree(pid: u32, job: &lifetime::RunJob) -> bool {
     }
 }
 
+/// How long Cancel waits after SIGTERM before it kills the run (Unix): the
+/// CLI ends at once on SIGTERM, and inside its final renames rolls them back
+/// first (milliseconds; a stalled file system may take longer).
+#[cfg(unix)]
+pub const CANCEL_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// Kill a run's child and everything it started. Returns false when there was
 /// nothing left to kill (already cancelled once, or the CLI has ended and
 /// nothing of its group is left).
@@ -1423,6 +1429,15 @@ pub fn kill_run(run: &CurrentRun, cancel: bool) -> bool {
         // coordinator is draining its output or cleaning up): what it started
         // may still run in its group. Signal the group only, never the pid.
         return kill_tree(pid, &run.job);
+    }
+    // Cancel: SIGTERM first, so the CLI rolls back and removes its own
+    // temporary files (it renames its outputs into place only when the run
+    // succeeds; a SIGKILL inside those renames would leave some new outputs
+    // beside old ones), SIGKILL only after CANCEL_GRACE.
+    #[cfg(unix)]
+    if cancel {
+        lifetime::term_group_then_kill(pid, run.child.clone(), run.reaped.clone(), CANCEL_GRACE);
+        return true;
     }
     // The child leads its own group (new_process_group): signal the group,
     // and again until the child is reaped, for a process the group was
@@ -1702,6 +1717,63 @@ mod tests {
         assert_eq!(exit_message(&st).as_deref(), Some("exit code 5"));
         let st = Command::new("sh").args(["-c", "exit 0"]).status().unwrap();
         assert_eq!(exit_message(&st), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cancel_sends_sigterm_first_so_the_cli_can_roll_back() {
+        // The CLI renames its outputs into place only on success and rolls
+        // back on SIGTERM (track F4): Cancel must give it that chance.
+        let d = std::env::temp_dir().join(format!("fastag-term-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let mark = d.join("term");
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "trap 'echo rolled-back > \"$0\"; exit 143' TERM; while :; do sleep 0.05; done", mark.to_str().unwrap()])
+            .stdin(Stdio::null());
+        new_process_group(&mut cmd);
+        let run = CurrentRun {
+            child: Arc::new(Mutex::new(cmd.spawn().unwrap())),
+            cancelled: Arc::new(AtomicBool::new(false)),
+            reaped: Arc::new(AtomicBool::new(false)),
+            job: Arc::default(),
+        };
+        std::thread::sleep(std::time::Duration::from_millis(200)); // the trap is set
+        let t0 = std::time::Instant::now();
+        assert!(kill_run(&run, true));
+        let st = run.child.lock().unwrap().wait().unwrap();
+        run.reaped.store(true, Ordering::SeqCst);
+        assert!(t0.elapsed() < CANCEL_GRACE, "the CLI ended only by the SIGKILL after the grace");
+        assert_eq!(st.code(), Some(143));
+        assert_eq!(std::fs::read_to_string(&mark).unwrap().trim(), "rolled-back");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_cli_that_ignores_sigterm_is_killed_after_the_grace() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "trap '' TERM; while :; do sleep 0.05; done"]).stdin(Stdio::null());
+        new_process_group(&mut cmd);
+        let child = Arc::new(Mutex::new(cmd.spawn().unwrap()));
+        let reaped = Arc::new(AtomicBool::new(false));
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        let pid = child.lock().unwrap().id();
+        let t0 = std::time::Instant::now();
+        {
+            let _g = child.lock().unwrap();
+            lifetime::term_group_then_kill(pid, child.clone(), reaped.clone(), std::time::Duration::from_millis(300));
+        }
+        let st = loop {
+            if let Some(st) = child.lock().unwrap().try_wait().unwrap() {
+                reaped.store(true, Ordering::SeqCst);
+                break st;
+            }
+            assert!(t0.elapsed() < std::time::Duration::from_secs(10), "never killed");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        use std::os::unix::process::ExitStatusExt;
+        assert_eq!(st.signal(), Some(9));
+        assert!(t0.elapsed() >= std::time::Duration::from_millis(300));
     }
 
     #[cfg(unix)]

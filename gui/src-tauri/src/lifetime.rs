@@ -205,6 +205,43 @@ pub fn kill_group_until_reaped(
     });
 }
 
+/// Cancel's stop (owner decision 12, track F4): SIGTERM to process group
+/// @p pgid first, so the CLI rolls back and removes its own temporary files
+/// (a SIGKILL inside its final renames would leave a mixed set of outputs);
+/// then, if the child is not reaped within @p grace, SIGKILL as
+/// kill_group_until_reaped does. Called with the @p child lock held, like
+/// that one; the wait runs on a thread of its own.
+#[cfg(unix)]
+pub fn term_group_then_kill(
+    pgid: u32,
+    child: std::sync::Arc<std::sync::Mutex<Child>>,
+    reaped: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    grace: std::time::Duration,
+) {
+    use std::sync::atomic::Ordering;
+    let Ok(group) = i32::try_from(pgid) else { return };
+    // SAFETY: kill(2) with a negative pid only sends a signal. The leader is
+    // not reaped (the caller holds its lock), so the group id is still its.
+    unsafe {
+        kill(-group, 15);
+    }
+    std::thread::spawn(move || {
+        let end = std::time::Instant::now() + grace;
+        while std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if reaped.load(Ordering::SeqCst) {
+                return;
+            }
+        }
+        let Ok(guard) = child.lock() else { return };
+        if reaped.load(Ordering::SeqCst) {
+            return;
+        }
+        kill_group_until_reaped(pgid, child.clone(), reaped.clone());
+        drop(guard);
+    });
+}
+
 /// Whether child @p pid has exited, without reaping it (waitid with
 /// WNOWAIT): the coordinator releases the run's watchdog between the exit
 /// and the reap, while the group id cannot be reused yet. An error (no such

@@ -38,6 +38,7 @@
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Write};
+#[cfg(test)]
 use std::path::Path;
 
 use std::sync::{Arc, Mutex};
