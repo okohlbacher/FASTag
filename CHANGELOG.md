@@ -11,17 +11,22 @@
   cutoff (`-max_evalue 0`) the walk is unpruned, as before. Gap edges are found with a moving window start
   instead of a search per peak pair, and a candidate's tag is built only when the selection reaches it (most
   never are), with `-subsume_tags` keeping its scratch in two flat buffers: 36 % fewer allocations per CPTAC
-  run. On 3 CPTAC (PXD001945, ion trap, 0.5 Da) and 3 Pandey (PXD000561, Orbitrap, 20 ppm) RAW files against
-  the previous build: CPTAC CPU -47 % at one thread, -44 % at 8 and -40 % at 32 (wall -49 %, -27 %, -10 %; the
-  tagging loop itself -54 %, -52 %, -45 %), with `-tag_lengths 3 4 5` -79 % (wall 19.9 s -> 5.7 s at 8
-  threads); Pandey CPU -2 to -3 % (its loop is a small share of the run); peak memory the same or lower
-  (CPTAC -3 % at 8 threads, -5 % at 32, -15 % at 64). Outputs are byte-identical at full precision
-  (`FASTAG_FULL_PRECISION=1`): tags, census, census summary and QC on the six RAW files at 1, 8 and 32 threads
-  and under 14 option sets (`-extension`, `-tag_lengths`, `-max_evalue 0`, 0.01 and 1000, `-isotope_error`,
-  `-gaps 0`, Da tolerance, `-complement_midp`, `-gap_penalty 1`, `-diversity -max_tags 0`, `-ion_series cz`,
-  `-res_conf`), every `tools/baseline_identity.sh` case on the E. coli fixtures at 1, 8 and 32 threads, and
-  `test/score_identity_test.sh`. A build with `FASTAG_PRUNE_SELFTEST` defined also tags every spectrum
-  unpruned, checks the seed count against the walk and compares the two tag lists field by field.
+  run. Against 1.16.5 (with the serial reader phases), five interleaved runs each: on a CPTAC RAW file
+  (PXD001945, ion trap, 0.5 Da) CPU -43 % at one thread and -38 % at 8 (19.7 s -> 11.2 s, 22.1 s -> 13.6 s;
+  wall -45 % and -32 %), on a Pandey RAW file (PXD000561, Orbitrap, 20 ppm) unchanged (7.45 s at one thread,
+  10.3 -> 10.4 s at 8; its loop is a small share of the run); peak memory the same. Against the scoring build
+  before it, on 3 + 3 such files: CPTAC CPU -40 % at 32 threads, `-tag_lengths 3 4 5` -79 % (wall 19.9 s ->
+  5.7 s at 8 threads), peak memory -15 % at 64 threads. Outputs are byte-identical at full precision
+  (`FASTAG_FULL_PRECISION=1`): tags, census, census summary and QC on six RAW files at 1 and 8 threads and on
+  one CPTAC and one Pandey file under 16 option sets (`-extension` 2 and 6 with `-diversity -res_conf`,
+  `-tag_lengths 3 4 5`, `-max_evalue 0`, 0.01 and 1000, `-isotope_error 0 1`, `-gaps 0`, `-gap_penalty 1`, Da
+  and ppm tolerances, `-complement_rule both -complement_midp`, `-ion_series cz`, `-diversity -max_tags 0`),
+  every `tools/baseline_identity.sh` case on the E. coli fixtures, and `test/score_identity_test.sh`. The
+  bounds carry rounding margins sized from the spectrum's m/z and tolerances, so even tolerances near the
+  resolution of a double (1e-9 ppm or Da) prune nothing reportable. The new `prune_selftest_test` builds the
+  tagger with `FASTAG_PRUNE_SELFTEST`, which also tags every spectrum unpruned, checks the seed count against
+  the walk and compares the two tag lists field by field, on about 50,000 synthetic spectra from tolerances
+  near a double's resolution to 0.5 Da and 20 ppm.
 - **Atomic outputs: a failed or cancelled run no longer touches earlier results.** Every file a run writes (the
   tag table, `-recon_out`, `-delta_out`, `-delta_spectra_out`, `-delta_counts_out`, `-recon_id_out`,
   `-out_spectra`, `-digest_out`, `-label_out`, `-massgap_out`, `-glyco_out`, `-species_out`, the census files,
