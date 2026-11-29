@@ -23,7 +23,11 @@
 #   --label NAME         prefix for the report lines (default: input file name)
 #   --candidate-args "ARGS"  options for the candidate's tag runs only (word-split),
 #                        e.g. "-gaps_da on" to compare a build whose default moved
-#                        with the baseline's behaviour; also FASTAG_IDENTITY_CANDIDATE_ARGS
+#                        with the baseline's behaviour; also FASTAG_IDENTITY_CANDIDATE_ARGS.
+#                        Default "auto": "-gaps_da on" when the candidate has -gaps_da
+#                        and the baseline does not (a baseline of 1.16.5 or earlier
+#                        tags with gaps at Da; 1.16.6 made off the default), else none.
+#                        An empty value gives the candidate no extra options.
 #   --full-precision     run both binaries with FASTAG_FULL_PRECISION=1 (every
 #                        double of the tag TSV at round-trip precision); also
 #                        when FASTAG_IDENTITY_FULL_PRECISION=1 is set
@@ -71,7 +75,7 @@ if [ -z "$PY" ]; then for c in python3 python; do command -v "$c" >/dev/null 2>&
 
 IN="" FASTA="" TAXDB="" NODES="" NAMES="" COMMON="" SPECIES_ARGS="-tag_length 7" THREADS="1 8" CASES="" DIGEST_DIR="" LABEL=""
 FULLP=${FASTAG_IDENTITY_FULL_PRECISION:-0}
-CAND_ARGS=${FASTAG_IDENTITY_CANDIDATE_ARGS:-}
+CAND_ARGS=${FASTAG_IDENTITY_CANDIDATE_ARGS-auto}
 CAND_RE=""
 while [ $# -gt 0 ]; do
   case $1 in
@@ -88,12 +92,12 @@ while [ $# -gt 0 ]; do
     --label) LABEL=$2; shift 2 ;;
     --full-precision) FULLP=1; shift ;;
     --candidate-args) CAND_ARGS=$2; shift 2 ;;
-    -h|--help) sed -n 2,60p "$0"; exit 0 ;;
+    -h|--help) sed -n 2,67p "$0"; exit 0 ;;
     --*) echo "baseline_identity: unknown option $1" >&2; exit 2 ;;
     *) break ;;
   esac
 done
-[ $# -eq 3 ] || { sed -n 2,60p "$0" >&2; exit 2; }
+[ $# -eq 3 ] || { sed -n 2,67p "$0" >&2; exit 2; }
 CAND=$1 BASE=$2 WORK=$3
 [ -n "$IN" ] && [ -f "$IN" ] || { echo "baseline_identity: --in file missing" >&2; exit 2; }
 for b in "$CAND" "$BASE"; do [ -x "$b" ] || { echo "baseline_identity: not executable: $b" >&2; exit 2; }; done
@@ -104,6 +108,14 @@ TAXDB=$(abspath "$TAXDB") NODES=$(abspath "$NODES") NAMES=$(abspath "$NAMES") DI
 [ -n "$LABEL" ] || LABEL=$(basename "$IN")
 [ -z "$DIGEST_DIR" ] || export FASTAG_DIGEST_DIR="$DIGEST_DIR"
 if [ "$FULLP" = 1 ]; then export FASTAG_FULL_PRECISION=1; else unset FASTAG_FULL_PRECISION; fi
+# auto: a baseline without -gaps_da (1.16.5 or earlier) tags MS2 at a Da tolerance with gaps, as the
+# candidate does with -gaps_da on; any other baseline is compared with the candidate's defaults.
+has_opt() { "$1" --helphelp 2>&1 | tr -d '\r' | grep -q -- "-$2 "; }
+if [ "$CAND_ARGS" = auto ]; then
+  CAND_ARGS=""
+  if has_opt "$CAND" gaps_da && ! has_opt "$BASE" gaps_da; then CAND_ARGS="-gaps_da on"; fi
+fi
+[ -z "$CAND_ARGS" ] || echo "baseline_identity: candidate runs with: $CAND_ARGS" >&2
 # Option names of --candidate-args (tokens starting with '-'), for masking them in spectra exports.
 for a in $CAND_ARGS; do case $a in -*) CAND_RE="${CAND_RE:+$CAND_RE|}${a#-}" ;; esac; done
 export OPENMS_DISABLE_UPDATE_CHECK=ON

@@ -39,9 +39,9 @@ R2=$GATE_IN/PXD014764/20190412_KEH_HF_SA_ANW_R11_100419_CNOT_R1_f008.mzML
 for f in "$R1" "$R2" "$GATE_IN/db/Homo_sapiens.fasta" "$GATE_IN/tax/tax_k7.taxdb"; do
   [ -f "$f" ] || { echo "baseline_identity_gate: missing $f (gate.sh --stage)" >&2; exit 2; }
 done
-# The baseline predates -gaps_da off (the default since gaps-da, which changes MS2 tagged at a Da tolerance by
-# design, PREREG-gaps-da): the candidate runs with -gaps_da on, the behaviour the baseline has.
-export FASTAG_IDENTITY_CANDIDATE_ARGS="${FASTAG_IDENTITY_CANDIDATE_ARGS--gaps_da on}"
+# A baseline without -gaps_da (1.16.5 or earlier) is compared with the candidate at -gaps_da on, its behaviour:
+# tools/baseline_identity.sh's default (FASTAG_IDENTITY_CANDIDATE_ARGS=auto). Off at Da changes tags by design
+# (PREREG-gaps-da).
 H="$HERE/baseline_identity.sh"
 rc=0
 bash "$H" --label PXD014764 --in "$R2" --fasta "$GATE_IN/db/Homo_sapiens.fasta" --digest-dir "$DIGEST" \
