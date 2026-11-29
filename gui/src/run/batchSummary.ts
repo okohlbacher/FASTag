@@ -429,7 +429,9 @@ export function buildSummary(jobs: readonly BatchJob[], data: ReadonlyMap<string
       status: j.status,
       statusText: jobWords(j),
       ms: j.ms ?? null,
-      tags: c ? c.tags : j.status === 'done' ? (j.tags ?? null) : null,
+      // The job's own count (the rows written: after filtering, less the
+      // subsumed ones), before the log's summary line (review round 7).
+      tags: j.status === 'done' ? (j.tags ?? c?.tags ?? null) : c ? c.tags : null,
       cells: c
         ? c.cells
         : done

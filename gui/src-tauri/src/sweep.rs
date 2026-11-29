@@ -477,8 +477,16 @@ pub fn sweep(dir: &Path, paths: &[String], live: bool) -> Cleanup {
     let mut c = Cleanup::default();
     // Each path once: a second entry would remove the file just put back
     // (review round 6).
+    // By the file, not the spelling (review round 7), known before any is
+    // removed.
+    let key = |p: &str| {
+        let p = Path::new(p);
+        let dir = p.parent().map(|d| d.canonicalize().unwrap_or_else(|_| d.to_path_buf())).unwrap_or_default();
+        dir.join(p.file_name().unwrap_or_default())
+    };
+    let keys: Vec<PathBuf> = paths.iter().map(|p| key(p)).collect();
     let mut seen = HashSet::new();
-    for p in paths.iter().filter(|p| seen.insert(p.as_str())) {
+    for (p, _) in paths.iter().zip(&keys).filter(|(_, k)| seen.insert((*k).clone())) {
         if allowed.contains(Path::new(p)) && std::fs::remove_file(p).is_ok() {
             c.removed.push(p.clone());
             if let Some(kept) = aside_of(dir, Path::new(p)) {

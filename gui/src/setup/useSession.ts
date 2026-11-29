@@ -292,8 +292,9 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setDbNoneRaw(!!undoSnapshot.dbNone)
     setDbFilterOk(!!undoSnapshot.dbFilterOk)
     // The task step 1 shows is the form's again (review round 5).
-    const t = taskOf(undoSnapshot.origin)
-    if (t) setTile(t.id)
+    // FASTag defaults are no task: the landing tile then, as at start
+    // (review round 7).
+    setTile(taskOf(undoSnapshot.origin)?.id ?? LANDING_TASK)
     setUndoSnapshot(null)
     setCarried(null)
     setImportNote(null)

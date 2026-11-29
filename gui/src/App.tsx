@@ -227,10 +227,19 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const retryHeld = batchChecks.heldFor(failedFiles)
   // A batch starts once its files are as they were checked: a file changed
   // since is read again first and Run is pressed again (review round 6).
-  const startBatch = (only?: Parameters<typeof run.runBatch>[0]): void =>
-    void batchChecks.refresh().then((changed) => {
-      if (!changed) void run.runBatch(only)
-    })
+  // One start at a time: a second click while the files are asked again
+  // (or the pass goes) starts nothing (review round 7).
+  const batchStarting = useRef(false)
+  const startBatch = (only?: Parameters<typeof run.runBatch>[0]): void => {
+    if (batchStarting.current) return
+    batchStarting.current = true
+    void batchChecks
+      .refresh()
+      .then((changed) => (changed ? undefined : run.runBatch(only)))
+      .finally(() => {
+        batchStarting.current = false
+      })
+  }
   // Re-run with this fix (an instrument preset, its parameters) once the
   // form holds its values.
   const [rerunWith, setRerunWith] = useState<CheckFix | null>(null)

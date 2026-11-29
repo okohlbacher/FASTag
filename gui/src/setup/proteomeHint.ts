@@ -35,9 +35,12 @@ export const PROTEOME_HELP = "The organism's shipped proteome, when you have no 
 /// first genus. null when the report has neither.
 export function topSpecies(sp: SpeciesReport | null): { name: string; proteome: string | null; present: boolean } | null {
   const live = (sp?.taxa ?? []).filter((t) => t.call !== 'not_detected')
-  const top = live.find((t) => t.rank === 'species')
+  // A taxon called present before one only ranked above it (the CLI orders
+  // by counts, not by its call: review round 7).
+  const first = (rank: string) => live.find((t) => t.rank === rank && t.call === 'present') ?? live.find((t) => t.rank === rank)
+  const top = first('species')
   if (top) return { name: top.name, proteome: SHIPPED_TAXA[top.taxid] ?? null, present: top.call === 'present' }
-  const genus = live.find((t) => t.rank === 'genus')
+  const genus = first('genus')
   return genus ? { name: genus.name, proteome: SHIPPED_GENERA[genus.taxid] ?? null, present: genus.call === 'present' } : null
 }
 

@@ -3,7 +3,6 @@
 // majority (batchSummary.ts: at least 3 calls, more than half), and the
 // summary TSV export, which writes the table's text.
 
-import HelpPopover from '../help/HelpPopover'
 import { useState, type JSX } from 'react'
 import { dirName } from '../app/paths'
 import { folderPath } from './batch'
@@ -170,20 +169,19 @@ export default function SummaryTable({ summary, busy, outDir, onShow, sdrf, prot
           {note.text}
         </p>
       )}
-      {/* Two short lines and the rest in the (?) (m6 of the 1.16.5 UI test). */}
-      <p className="hint summary-foot">
-        ≠: the call differs from the majority of its column.{' '}
-        <HelpPopover
-          name="batch-summary"
-          label="the batch summary"
-          description=""
-          covered
-          deflt=""
-          more={`A column's majority needs at least ${MIN_CALLS} jobs with a call and more than half of them; a no call, too little evidence, a ranking and a job without reports never count. These are the calls FASTag wrote, not validated; each cell's cutoff or caveat is shown under it with Show cutoffs and caveats, as the run's Overview states them, and is read with the cell by a screen reader.`}
-        />
-        <br />
-        Calls are not validated: read each with its cutoff (Show cutoffs and caveats).
-      </p>
+      {/* Two short lines and the rest behind a (?) (m6 of the 1.16.5 UI
+          test): a disclosure of its own, not a parameter's pop-up (no
+          command-line option or default to show: review round 7). */}
+      <div className="hint summary-foot">
+        <p>≠: the call differs from the majority of its column.</p>
+        <p>Calls are not validated: read each with its cutoff (Show cutoffs and caveats).</p>
+        <details>
+          <summary aria-label="About the batch summary">(?)</summary>
+          <p>
+            A column&apos;s majority needs at least {MIN_CALLS} jobs with a call and more than half of them; a no call, too little evidence, a ranking and a job without reports never count. These are the calls FASTag wrote, not validated; each cell&apos;s cutoff or caveat is shown under it with Show cutoffs and caveats, as the run&apos;s Overview states them, and is read with the cell by a screen reader.
+          </p>
+        </details>
+      </div>
     </section>
   )
 }

@@ -286,6 +286,8 @@ struct Journal {
 /// @p p resolved through links where it exists (another spelling of one
 /// folder is that folder: review round 6).
 fn canon(p: &Path) -> PathBuf {
+    // The parent of a bare name is the current folder (review round 7).
+    let p = if p.as_os_str().is_empty() { Path::new(".") } else { p };
     p.canonicalize().unwrap_or_else(|_| p.to_path_buf())
 }
 
@@ -358,8 +360,14 @@ fn root_of(kept: &Path) -> Option<&Path> {
 
 fn write_journal(root: &Path, aside: &[[String; 2]]) -> std::io::Result<()> {
     let j = Journal { host: crate::sweep::host_name(), pid: Some(std::process::id()), aside: aside.to_vec() };
+    // A new file, never one that is there (a link planted in a shared
+    // folder is removed, not written through: review round 7).
+    use std::io::Write;
     let tmp = root.join(format!("{JOURNAL}.tmp"));
-    std::fs::write(&tmp, serde_json::to_vec(&j).map_err(std::io::Error::other)?)?;
+    let _ = std::fs::remove_file(&tmp);
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+    f.write_all(&serde_json::to_vec(&j).map_err(std::io::Error::other)?)?;
+    drop(f);
     std::fs::rename(&tmp, root.join(JOURNAL))
 }
 
@@ -413,6 +421,8 @@ fn tidy_root(r: &Path) {
     if empty {
         let _ = std::fs::remove_dir(r.join(FILES));
         let _ = std::fs::remove_file(r.join(JOURNAL));
+        // A journal write a kill cut short (review round 7).
+        let _ = std::fs::remove_file(r.join(format!("{JOURNAL}.tmp")));
         let _ = std::fs::remove_dir(r);
     }
 }
@@ -424,7 +434,7 @@ fn tidy_root(r: &Path) {
 fn journals_of(paths: &[PathBuf], own: bool) -> Vec<(PathBuf, PathBuf, Journal)> {
     let host = crate::sweep::host_name();
     let me = std::process::id();
-    let mut dirs: Vec<PathBuf> = paths.iter().filter_map(|p| p.parent()).map(canon).collect();
+    let mut dirs: Vec<PathBuf> = paths.iter().map(|p| canon(p.parent().unwrap_or(Path::new("")))).collect();
     dirs.sort();
     dirs.dedup();
     let mut found = Vec::new();
@@ -464,7 +474,12 @@ pub fn recover_journals(paths: &[PathBuf], own: bool) -> Vec<PathBuf> {
         for [orig, kept] in &j.aside {
             let (o, k) = (Path::new(orig), Path::new(kept));
             if !own_entry(&d, &root, o, k) {
-                // Not a file of this folder (or gone): never acted on.
+                // Not a file of this folder now (another spelling, a planted
+                // entry): never acted on, and kept while its file is there,
+                // so a backup is never left unrecorded (review round 7).
+                if std::fs::symlink_metadata(k).is_ok() {
+                    left.push([orig.clone(), kept.clone()]);
+                }
                 continue;
             }
             if std::fs::symlink_metadata(o).is_err() && std::fs::rename(k, o).is_ok() {
@@ -481,26 +496,6 @@ pub fn recover_journals(paths: &[PathBuf], own: bool) -> Vec<PathBuf> {
         }
     }
     back
-}
-
-/// The run of @p plan sets aside a file at each of its paths: an older
-/// journal entry for one of them is no longer the earlier file there and
-/// goes from its journal (its backup stays where it is, as said when it was
-/// kept), so it never comes back over a newer result (review round 6).
-fn forget_older(plan: &[SetAside]) {
-    let origs: Vec<String> = plan.iter().map(|a| path_key(&a.orig)).collect();
-    let paths: Vec<PathBuf> = plan.iter().map(|a| a.orig.clone()).collect();
-    let mine: Vec<PathBuf> = plan.iter().filter_map(|a| root_of(&a.kept)).map(canon).collect();
-    for (_, root, j) in journals_of(&paths, true).into_iter().filter(|(_, r, _)| !mine.contains(&canon(r))) {
-        let left: Vec<[String; 2]> = j.aside.iter().filter(|[o, _]| !origs.contains(&path_key(Path::new(o)))).cloned().collect();
-        if left.len() < j.aside.len() {
-            if left.is_empty() {
-                let _ = std::fs::remove_file(root.join(JOURNAL));
-            } else {
-                let _ = write_journal(&root, &left);
-            }
-        }
-    }
 }
 
 #[cfg(test)]
@@ -535,7 +530,6 @@ pub fn apply_aside(plan: &[SetAside], rename: impl Fn(&Path, &Path) -> std::io::
         }
         done.push(SetAside { orig: orig.clone(), kept });
     }
-    forget_older(plan);
     Ok(done)
 }
 
@@ -603,7 +597,10 @@ pub fn remove_temps(paths: &[PathBuf], inputs: &[PathBuf], before: &[PathBuf], s
     let since = since.checked_sub(std::time::Duration::from_secs(2)).unwrap_or(since);
     for t in temps_of(paths) {
         let fresh = std::fs::symlink_metadata(&t).ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()).is_some_and(|m| m >= since);
-        if fresh && !before.contains(&t) && !is_input(&t, inputs) {
+        // Never an output of the run itself (a custom output named
+        // <other output>.part, put back by settle: review round 7).
+        let output = paths.iter().any(|p| p == &t || same_file(p, &t));
+        if fresh && !output && !before.contains(&t) && !is_input(&t, inputs) {
             let _ = std::fs::remove_file(&t);
         }
     }
@@ -1063,10 +1060,11 @@ mod tests {
     }
 
     // Review round 6: a file a later run settled (replaced or put back)
-    // never comes back from a journal; a later run at the same path forgets
-    // an older kept backup.
+    // never comes back from a journal. An older backup kept under a partial
+    // stays recorded (round 7: forgetting it lost track of the only complete
+    // result): it comes back only where nothing is, before the next question.
     #[test]
-    fn a_settled_or_superseded_backup_never_comes_back() {
+    fn a_settled_backup_never_comes_back_a_kept_one_only_onto_a_free_path() {
         let d = tmp("journal-settled");
         let tags = d.join("a.tags.tsv");
         std::fs::write(&tags, "v0").unwrap();
@@ -1089,8 +1087,8 @@ mod tests {
         std::fs::write(&tags, "v2").unwrap();
         settle(&second, true, &mut Cleanup::default());
         std::fs::remove_file(&tags).unwrap();
-        assert!(recover_journals(std::slice::from_ref(&tags), true).is_empty(), "v1 was superseded");
-        assert!(!tags.exists());
+        assert_eq!(recover_journals(std::slice::from_ref(&tags), true), vec![tags.clone()]);
+        assert_eq!(std::fs::read_to_string(&tags).unwrap(), "v1");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1133,7 +1131,7 @@ mod tests {
         recover_journals(std::slice::from_ref(&tags), true);
         assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier");
         assert!(!d.join("b").exists() && d.join("elsewhere").exists());
-        assert!(earlier_dirs(&d).is_empty());
+        assert_eq!(earlier_dirs(&d), vec![f.clone()], "a foreign entry is never acted on, nor dropped");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -1172,6 +1170,11 @@ mod tests {
         remove_temps(&[out.clone(), d.join("a.tags.tsv")], &[], &before, since);
         assert!(d.join("a.tags.tsv.qtmp").exists());
         assert!(!d.join("a.qc.tsv.qtmp").exists());
+        // Review round 7: an output of the run named like a temporary file
+        // of another (put back by settle) is never removed.
+        std::fs::write(d.join("a.qc.tsv.qtmp"), "an earlier complete output").unwrap();
+        remove_temps(&[out.clone(), d.join("a.qc.tsv.qtmp")], &[], &[], since);
+        assert!(d.join("a.qc.tsv.qtmp").exists());
         assert!(d.join("a.qc.tsv.part").exists(), "an older .part is a leftover, not this run's");
         let _ = std::fs::remove_dir_all(&d);
     }

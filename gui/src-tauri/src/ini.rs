@@ -251,7 +251,10 @@ fn refuse_recorded(app: &AppHandle, dest: &Path) -> Result<(), String> {
 /// 6: not only the newest 1,000), its input, outputs and every argument that
 /// names a file, and nothing inside a folder of earlier files.
 fn refuse_recorded_in(dir: Option<&Path>, dest: &Path) -> Result<(), String> {
-    if dest.ancestors().any(|a| a.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(crate::outputs::EARLIER_PREFIX))) {
+    // Any spelling: a case variant, a link to the folder (review round 7).
+    let real = dest.parent().and_then(|p| p.canonicalize().ok());
+    let earlier = |p: &Path| p.ancestors().any(|a| a.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.to_ascii_lowercase().starts_with(crate::outputs::EARLIER_PREFIX)));
+    if earlier(dest) || real.as_deref().is_some_and(earlier) {
         return Err(format!("cannot write {}: it is in a folder of earlier results FASTag set aside (choose another folder)", dest.display()));
     }
     if std::fs::symlink_metadata(dest).is_err() {
@@ -265,7 +268,8 @@ fn refuse_recorded_in(dir: Option<&Path>, dest: &Path) -> Result<(), String> {
             (false, Some(c)) => c.join(a),
             _ => PathBuf::from(a),
         });
-        let files = std::iter::once(PathBuf::from(&rec.input)).chain(rec.output_paths()).chain(args);
+        let backups = rec.aside.iter().map(|[_, kept]| PathBuf::from(kept));
+        let files = std::iter::once(PathBuf::from(&rec.input)).chain(rec.output_paths()).chain(args).chain(backups);
         if let Some(p) = files.into_iter().find(|p| crate::report::same_file(&d, &p.to_string_lossy())) {
             return Err(format!("cannot write {}: it is {}, a file of the run of {} (choose another name)", dest.display(), p.display(), rec.input));
         }
@@ -586,6 +590,13 @@ mod tests {
         std::fs::write(&other, "x").unwrap();
         assert!(refuse_recorded_in(Some(&d), &other).is_ok());
         assert!(refuse_recorded_in(None, &d.join(".fastag-earlier-1-2-0").join("files").join("x.json")).is_err());
+        assert!(refuse_recorded_in(None, &d.join(".FASTAG-EARLIER-1-2-0").join("files").join("x.json")).is_err(), "a case variant");
+        #[cfg(unix)]
+        {
+            std::fs::create_dir_all(d.join(".fastag-earlier-9").join("files")).unwrap();
+            std::os::unix::fs::symlink(d.join(".fastag-earlier-9").join("files"), d.join("alias")).unwrap();
+            assert!(refuse_recorded_in(None, &d.join("alias").join("run.search.json")).is_err(), "a link to the folder");
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 

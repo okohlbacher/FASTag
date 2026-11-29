@@ -109,18 +109,26 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
   // True when one changed.
   const probesRef = useRef(probes)
   probesRef.current = probes
+  const [rechecking, setRechecking] = useState<ReadonlySet<string>>(() => new Set())
+  const recheckingRef = useRef(rechecking)
+  recheckingRef.current = rechecking
   const refresh = useCallback(async (): Promise<boolean> => {
     const all = inputsRef.current
     if (!all.length || typeof window.fastag.pathStatus !== 'function') return false
     const st = await window.fastag.pathStatus([...all]).catch(() => [])
     const stale = st.filter((x) => probesRef.current[x.path] && probesRef.current[x.path].stamp !== stampOf(x)).map((x) => x.path)
-    if (!stale.length) return false
-    setProbes((m) => {
-      const n = { ...m }
-      for (const p of stale) delete n[p]
-      return n
-    })
-    return true
+    // A file read again after a change holds its pass until it is (review
+    // round 7: a second Run while it is read must not run the new file
+    // unchecked); a file never read yet still holds nothing.
+    if (stale.length) {
+      setRechecking((r) => new Set([...r, ...stale]))
+      setProbes((m) => {
+        const n = { ...m }
+        for (const p of stale) delete n[p]
+        return n
+      })
+    }
+    return stale.length > 0 || all.some((p) => recheckingRef.current.has(p))
   }, [])
   useEffect(() => {
     const onFocus = (): void => void refresh()
@@ -133,6 +141,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
       const keep = Object.fromEntries(Object.entries(m).filter(([k]) => inputs.includes(k)))
       return Object.keys(keep).length === Object.keys(m).length ? m : keep
     })
+    setRechecking((r) => ([...r].every((p) => inputs.includes(p)) ? r : new Set([...r].filter((p) => inputs.includes(p)))))
   }, [inputsKey])
 
   useEffect(() => {
@@ -174,7 +183,15 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
           release()
           if (!live) return
           if (now !== stamp) setRetry((n) => n + 1)
-          else setProbes((m) => ({ ...m, [next]: { ...p, stamp } }))
+          else {
+            setProbes((m) => ({ ...m, [next]: { ...p, stamp } }))
+            setRechecking((r) => {
+              if (!r.has(next)) return r
+              const n = new Set(r)
+              n.delete(next)
+              return n
+            })
+          }
         })
     }
     Promise.resolve()
@@ -234,6 +251,8 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     if (!active) return null
     if (caps === null && binOk) return 'Run waits for the checks of the batch files.'
     const mine = files.filter((p) => inputs.includes(p))
+    const again = mine.filter((p) => rechecking.has(p) && !probes[p])
+    if (again.length) return `Run waits while ${filesText(again)} ${again.length === 1 ? 'is' : 'are'} checked again: ${again.length === 1 ? 'it' : 'they'} changed since the last check.`
     // Files still being read hold nothing (the issue review): each is
     // checked on disk when its job starts, and a check that comes in holds
     // the pass from then on.

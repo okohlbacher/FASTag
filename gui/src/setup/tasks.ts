@@ -121,7 +121,7 @@ export const TASKS: readonly Task[] = [
   {
     id: 'run-qc',
     label: 'Run QC',
-    question: 'Is this run usable, and how was it measured?',
+    question: 'How did this run tag, and how does it compare with reference values?',
     gets: 'A QC report: spectra counts and resolution per analyser, charges, labels, tag yield and the instrument.',
     use: 'Checking a run before analysis, or comparing the runs of a batch.',
     notFor: 'What the sample contains: use Characterize a run.',

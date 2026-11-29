@@ -181,7 +181,7 @@ describe('Setup: the task chooser', () => {
   it('each tile asks its question; the selected one fills the detail panel without choosing it', async () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
-    expect(within(tile('Run QC')).getByText('Is this run usable, and how was it measured?')).toBeDefined()
+    expect(within(tile('Run QC')).getByText('How did this run tag, and how does it compare with reference values?')).toBeDefined()
     expect(within(tile('Mass-shift survey')).getByText('FASTA, shipped proteome or none')).toBeDefined()
     expect(within(tile('Database reduction')).getByText('needs FASTA')).toBeDefined()
     expect(within(tile('Generate tags')).getByText('Start here').getAttribute('title')).toBe('A short first run: tags from every spectrum, no FASTA needed.')

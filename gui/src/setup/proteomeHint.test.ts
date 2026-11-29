@@ -39,6 +39,12 @@ describe('proteomeHint at rank genus (database-3)', () => {
     expect(proteomeHint(null, '')).toBe(PROTEOME_HELP)
     expect(proteomeHint(report({ rank: 'family', taxid: 9604, name: 'Hominidae', observed: 9, adjusted: 9, q: 0 }), '')).toBe(PROTEOME_HELP)
   })
+  // Review round 7: a genus called present is suggested over one ranked above it with no call.
+  it('a present call wins over a higher-ranked taxon without one', () => {
+    const sp = report(genus(9606, 'Homo', 'no_call'), genus(10088, 'Mus', 'present'))
+    expect(topSpecies(sp)).toMatchObject({ name: 'Mus', proteome: 'mouse', present: true })
+    expect(suggestedProteome(sp, { spectra: 500, min: 200 })).toBe('mouse')
+  })
   // Review round 6: a report with no taxon evidence says so.
   it('a report without evidence says there is too little', () => {
     expect(proteomeHint(report(), '', { spectra: 0, min: 200 })).toMatch(/^Species detection found too little evidence in this file \(0 spectra, fewer than 200\)/)
