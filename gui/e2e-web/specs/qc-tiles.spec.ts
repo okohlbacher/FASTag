@@ -22,7 +22,7 @@ async function runQc(page: Page): Promise<void> {
 test('the QC values are Overview tiles with the values of the QC page', async ({ page }) => {
   await runQc(page)
   const want: Record<string, string> = {}
-  for (const name of ['Tagged (E ≤ 0.01)', 'Isobaric kit', 'Redundancy']) want[name] = ((await tile(page, name).locator('.tile-value').textContent()) ?? '').trim()
+  for (const name of ['Strong tag (E ≤ 0.01)', 'Isobaric kit', 'Redundancy']) want[name] = ((await tile(page, name).locator('.tile-value').textContent()) ?? '').trim()
   await expect(tile(page, 'Top charge')).toBeVisible()
   await page.getByRole('tab', { name: 'QC' }).click()
   for (const [name, v] of Object.entries(want)) await expect(qcValue(page, name.replace(/[()]/g, '\\$&')), name).toHaveText(v)
@@ -30,7 +30,7 @@ test('the QC values are Overview tiles with the values of the QC page', async ({
 
 test('a click on a QC tile opens the QC tab', async ({ page }) => {
   await runQc(page)
-  for (const name of ['Isobaric kit', 'Redundancy', 'Top charge', 'Tagged (E ≤ 0.01)']) {
+  for (const name of ['Isobaric kit', 'Redundancy', 'Top charge', 'Strong tag (E ≤ 0.01)']) {
     await expect(tile(page, name).locator('.chev-icon')).toHaveCount(1)
     await tile(page, name).locator('.tile-value').click()
     await expect(page.getByRole('tab', { name: 'QC' })).toHaveAttribute('aria-selected', 'true')

@@ -426,8 +426,8 @@ describe('Stitch and ALPS export', () => {
     await act(async () => mock.emitExport({ kind: 'progress', jobId: mock.lastExportId, done: 250_000_000, total: 1_000_000_000 }))
     const bar = screen.getByRole('progressbar', { name: 'Export progress' })
     expect(bar.getAttribute('aria-valuenow')).toBe('25')
-    expect(bar.getAttribute('aria-valuetext')).toBe('25% (250 of 1,000 MB read)')
-    expect(bar.textContent).toMatch(/^Writing ALPS reads… 25%/)
+    expect(bar.getAttribute('aria-valuetext')).toBe('25 % (250 of 1,000 MB read)')
+    expect(bar.textContent).toMatch(/^Writing ALPS reads… 25 %/)
     // One job per file: neither export starts while it runs.
     expect(screen.getByRole('button', { name: 'Export reads…' })).toHaveProperty('disabled', true)
     await click(screen.getByRole('button', { name: 'Cancel export' }))

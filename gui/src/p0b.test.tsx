@@ -297,7 +297,7 @@ describe('D5: file order first, ranked order swapped in', () => {
     await screen.findByText(/Ranking by E-value/)
     expect(tags()).toEqual(['AQRQAAN', 'QRQAANS', 'LNDLAAK'])
     await act(async () => mock.emitBrowser({ kind: 'rankProgress', generation: 1, done: 31, total: 50 }))
-    expect(screen.getByText(/Ranking by E-value… 62%/)).toBeDefined()
+    expect(screen.getByText(/Ranking by E-value… 62 %/)).toBeDefined()
     // Events of another open are dropped.
     mock.rankedNow = true
     await act(async () => mock.emitBrowser({ kind: 'ranked', generation: 7, column: 'evalue' }))

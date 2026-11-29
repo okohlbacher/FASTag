@@ -105,7 +105,7 @@ export const columnLabel = (c: string): string => LABEL[c] ?? c
 
 /// What an E-value is, in one sentence (wording rules): the header tooltip
 /// of every E-value column.
-export const EVALUE_TITLE = 'E-value: the number of tags at least this good expected by chance in this spectrum; lower is better. A spectrum is tagged when its best tag has 0.01 or less.'
+export const EVALUE_TITLE = 'E-value: FASTag\'s score for a tag (peak strength, mass fit and complementary ions, times the number of candidate tags); lower is better. A best tag at 0.01 or below is a strong tag. It ranks tags; it is not a calibrated count of chance tags and not an error rate.'
 
 /// M5: what each column of the tags table holds, as its header tooltip.
 const HEAD_TITLE: Record<string, string> = {
@@ -363,9 +363,9 @@ export function spectrumHint(id: string | undefined): string {
 /// What a job's progress counts: rows written, or (a reads job) MB read.
 function progressText(job: ExportJob): string {
   const pct = exportPct(job.done, job.total)
-  if (job.unit === 'rows') return `${pct}% (${job.done.toLocaleString('en-US')} of ${job.total.toLocaleString('en-US')} rows)`
+  if (job.unit === 'rows') return `${pct} % (${job.done.toLocaleString('en-US')} of ${job.total.toLocaleString('en-US')} rows)`
   const mb = (b: number): string => (b / 1e6).toLocaleString('en-US', { maximumFractionDigits: b < 1e7 ? 1 : 0 })
-  return `${pct}% (${mb(job.done)} of ${mb(job.total)} MB read)`
+  return `${pct} % (${mb(job.done)} of ${mb(job.total)} MB read)`
 }
 
 /// What a job is said to do when it starts: a reads job names the tags it
@@ -1187,7 +1187,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
         </span>
         {sort?.column === RANK_COLUMN && rank?.state === 'ranking' && (
           <span className="rt-rank" title="The table shows the file order until the E-value order is ready.">
-            <span className="spin" aria-hidden="true">⟳</span> Ranking by E-value…{rank.pct != null ? ` ${rank.pct}%` : ''} (file order shown)
+            <span className="spin" aria-hidden="true">⟳</span> Ranking by E-value…{rank.pct != null ? ` ${rank.pct} %` : ''} (file order shown)
           </span>
         )}
         {/* Always in the page, so the swap is announced. */}

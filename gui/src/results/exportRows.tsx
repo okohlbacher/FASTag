@@ -53,7 +53,7 @@ export async function exportRows(spec: ExportSpec, ids: readonly number[]): Prom
   if (!dest) return null
   const format = /\.csv$/i.test(dest) ? 'csv' : /\.tsv$/i.test(dest) ? 'tsv' : null
   if (!format) return { ok: false, text: `Not written: name the file .tsv or .csv (${dest}).` }
-  if (spec.protect.some((p) => sameName(p, dest))) return { ok: false, text: `Not written: ${dest} is the table shown. Choose another name.` }
+  if (spec.protect.some((p) => sameName(p, dest))) return { ok: false, text: `Not written: ${dest} is a file this view reads. Choose another name.` }
   const text = delimited(head, body, format)
   try {
     await window.fastag.writeSummary(dest, text, [...spec.protect])

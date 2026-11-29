@@ -96,7 +96,7 @@ export function qcTiles(rows: Row[], summary: SummaryItem[]): Tile[] {
       const read = num(get('spectra_read')?.value)
       const input = num(get('spectra_input')?.value)
       if (read != null) t.sub = get('subsampled')?.value === '1' && input != null ? `of ${int(read)} read (subsampled from ${int(input)})` : `of ${int(read)} spectra read`
-    } else if (s.label === 'Tagged (E ≤ 0.01)') {
+    } else if (s.label === 'Strong tag (E ≤ 0.01)') {
       const y = num(get('tag_yield')?.value)
       if (y != null) t.meter = Math.max(0, Math.min(1, y))
       t.sub = TAG_YIELD_SHORT

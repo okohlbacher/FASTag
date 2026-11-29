@@ -88,7 +88,7 @@ describe('Overview in the app', () => {
       mock.emitProgress({ done: 50, total: 200, ratePerSec: 100, etaSec: 2 })
     })
     const running = screen.getByRole('region', { name: 'Running' })
-    expect(running.textContent).toMatch(/run01\.mzML — Tagging spectra 25%/)
+    expect(running.textContent).toMatch(/run01\.mzML — Tagging spectra 25 %/)
     expect(within(running).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50')
     // Outside Setup one progress element: the pane's, not a second in the pill.
     expect(screen.getAllByRole('progressbar')).toHaveLength(1)

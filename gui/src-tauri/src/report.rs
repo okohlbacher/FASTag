@@ -82,7 +82,7 @@ pub fn report_head(path: String) -> Result<Option<String>, String> {
 
 /// Write the batch summary TSV (P2b), or a table the app exports (the
 /// residue matrix: .tsv or .csv), to @p dest, a file the user chose:
-/// to a part file of its own (`<dest>.<pid>-<nanos>.part`) first, renamed over @p dest once complete, so a failed
+/// to a part file of its own (`.fastag-<pid>-<nanos>.part` in its folder) first, renamed over @p dest once complete, so a failed
 /// write never leaves a truncated summary under the chosen name.
 ///
 /// @p protect: files the write must never replace (the corrections export
@@ -106,7 +106,10 @@ pub(crate) fn write_summary(dest: &str, text: &str, protect: &[String]) -> Resul
     // a link to a protected file or another writer's part file), and no
     // existing file is removed (review of the 1.16.5 UI-test fixes, F2).
     let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let part = format!("{dest}.{}-{nonce}.part", std::process::id());
+    // Short and in dest's folder (one file system, so the rename is atomic),
+    // whatever the length of dest's own name.
+    let dir = std::path::Path::new(dest).parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
+    let part = dir.join(format!(".fastag-{}-{nonce}.part", std::process::id())).display().to_string();
     let created = std::fs::OpenOptions::new().write(true).create_new(true).open(&part);
     let mut f = created.map_err(|e| format!("cannot write {dest}: its temporary file {part} could not be created: {e}"))?;
     let done = std::io::Write::write_all(&mut f, text.as_bytes()).and_then(|_| {
@@ -279,6 +282,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&part).unwrap(), "kept\n");
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "y\n");
         std::fs::remove_file(&part).ok();
+        // A name as long as the file system allows still exports.
+        let long = tmp(&format!("{}.tsv", "n".repeat(200)));
+        write_summary(long.to_str().unwrap(), "z\n", &[]).unwrap();
+        assert_eq!(std::fs::read_to_string(&long).unwrap(), "z\n");
+        std::fs::remove_file(&long).ok();
         std::fs::remove_file(&src).ok();
         std::fs::remove_file(&dest).ok();
     }

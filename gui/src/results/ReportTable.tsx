@@ -97,6 +97,10 @@ const REASON_WORDS: Record<string, string> = {
   decoy: 'a decoy entry'
 }
 
+/// The census status in words (tagged: a tag passed the E-value cutoff, as
+/// the glossary's Tagged spectrum).
+export const statusText = (v: string): string => v.replace(/_/g, ' ')
+
 /// The identified column (census_ids): 1 identified, 0 not, empty unknown
 /// (the CLI could not tell).
 export type IdState = 'identified' | 'not' | 'unknown'
@@ -141,7 +145,7 @@ const FORMATS: Record<string, Format> = {
   n_found: { label: 'Tags found', head: 'Tags found in the spectrum before the database filter.' },
   n_reported: { label: 'Tags reported', head: 'Tags written to the tags table for the spectrum.' },
   // The CLI's tag status (tagged, no tags, ...), not the identification.
-  status: { label: 'Tag status', head: 'tagged: a tag at or below the E-value cutoff; placed: placed on the database; no tags, too few peaks, filtered and others: why there is none.', text: (v) => v.replace(/_/g, ' ') },
+  status: { label: 'Tag status', head: 'tagged: a tag at or below the E-value cutoff; placed: placed on the database; no tags, too few peaks, filtered and others: why there is none.', text: (v) => statusText(v) },
   identified: {
     label: 'Identified',
     head: 'Whether the identifications given name this spectrum: yes, no, or unknown.',
@@ -309,7 +313,7 @@ export function qcKeyText(key: string): string {
   m = /^count_ms(\d)_(.+)$/.exec(key)
   if (m) return `MS${m[1]} spectra, ${m[2]}`
   m = /^analyzer_source_(.+)$/.exec(key)
-  if (m) return `Analyzer class from ${m[1] === 'none' ? 'nothing (unknown)' : m[1] === 'run' ? 'the run default' : `the ${m[1]}`}`
+  if (m) return `Analyser class from ${m[1] === 'none' ? 'nothing (unknown)' : m[1] === 'run' ? 'the run default' : `the ${m[1]}`}`
   m = /^activation_(.+)$/.exec(key)
   if (m) return `Activation: ${m[1]}`
   m = /^charge_(.+)$/.exec(key)
@@ -369,7 +373,7 @@ export function qcSummary(rows: QcRow[]): { label: string; value: string; title?
   const tagged = get('ms2_tagged_e001')
   if (yieldRow && isNum(yieldRow.value))
     out.push({
-      label: 'Tagged (E ≤ 0.01)',
+      label: 'Strong tag (E ≤ 0.01)',
       value: `${(Number(yieldRow.value) * 100).toFixed(1)} %${tagged && isNum(tagged.value) ? ` (${fmtInt(Number(tagged.value))})` : ''}`,
       title: yieldRow.desc
     })
@@ -413,7 +417,7 @@ export function qcSummary(rows: QcRow[]): { label: string; value: string; title?
 /// in the table. The yield's count goes with the yield.
 const SUMMARY_KEYS: Record<string, string[]> = {
   'MS2 spectra': ['count_ms2'],
-  'Tagged (E ≤ 0.01)': ['tag_yield', 'ms2_tagged_e001'],
+  'Strong tag (E ≤ 0.01)': ['tag_yield', 'ms2_tagged_e001'],
   Instrument: ['instrument_model'],
   Serial: ['instrument_serial_number'],
   Started: ['start_timestamp'],
@@ -910,15 +914,16 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
   async function exportShown(): Promise<void> {
     setSaved(null)
     const suffix = filter === 'candidates' ? 'triage_candidates' : filter === 'all' ? 'all' : filter
+    // The rows as shown now, before the save dialog (review round 3).
+    const clean = (v: string): string => v.replace(/[\t\r\n]+/g, ' ')
+    const order = shownOrder.current && shownOrder.current.length === ids.length ? shownOrder.current : Array.from(ids)
+    const text = [tsv.columns.join('\t'), ...order.map((i) => tsv.rows[i].map((v) => clean(v ?? '')).join('\t'))].join('\n') + '\n'
     const dest = await window.fastag.saveFile(`${stripExt(path)}.${suffix}.tsv`, ['tsv'])
     if (!dest) return
     if (pathKey(dest) === pathKey(path)) {
       setSaved({ ok: false, text: `Not written: ${dest} is the table shown. Choose another name.` })
       return
     }
-    const clean = (v: string): string => v.replace(/[\t\r\n]+/g, ' ')
-    const order = shownOrder.current && shownOrder.current.length === ids.length ? shownOrder.current : Array.from(ids)
-    const text = [tsv.columns.join('\t'), ...order.map((i) => tsv.rows[i].map((v) => clean(v ?? '')).join('\t'))].join('\n') + '\n'
     try {
       await window.fastag.writeSummary(dest, text, [path])
       setSaved({ ok: true, text: `${fmtInt(order.length)} rows written to ${dest}, in the order shown.` })
@@ -934,7 +939,7 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
       <p className="report-sum">
         {fmtInt(tsv.rows.length)} MS2 spectra{scored ? ', ranked by how identifiable they are' : ' in file order (no identifiability score)'}
         {trc >= 0 && <>; {fmtInt(count('candidates'))} triage candidates</>}
-        {counts.length > 0 && <>; tag status: {counts.map(([k, n]) => `${fmtInt(n)} ${k.replace(/_/g, ' ')}`).join(', ')}</>}.
+        {counts.length > 0 && <>; tag status: {counts.map(([k, n]) => `${fmtInt(n)} ${statusText(k)}`).join(', ')}</>}.
       </p>
       <div className="row tight" role="group" aria-label="Show">
         {FILTERS.map((f) => (

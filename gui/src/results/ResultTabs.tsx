@@ -4,7 +4,7 @@
 // (GUI-DESIGN 3 S3), and the running state over the tabs while a single run
 // goes (S2).
 
-import { useEffect, useMemo, useRef, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
+import { useEffect, useMemo, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import type { ResultsView, RunRecord, SpeciesReport, SpectrumSupport } from '../types'
 import type { LastRun } from '../run/runReducer'
 import ResultsTable from '../ResultsTable'
@@ -318,21 +318,22 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
   const [failedRun, setFailedRun] = useState<{ input: string; workflow: string | null } | null>(null)
   const lastFailed = p.lastRun && !p.lastRun.ok && !p.lastRun.cancelled ? p.lastRun : null
   // The lastRun a failure banner was paired with: the banner that arrives
-  // with a new failed lastRun (one render) is the run's; a later banner on
-  // the same lastRun (a refusal) is not. Dismissing the banner keeps it.
-  const [pairedAt, setPairedAt] = useState<number | null>(null)
-  const consumedAt = useRef<number | null>(null)
+  // with a new failed lastRun is the run's; a later banner on the same
+  // lastRun (a refusal) is not, nor any banner over a lastRun read from the
+  // run record at start (an earlier session's). Dismissing the banner keeps
+  // the pairing. State, not a ref: StrictMode's second effect computes the
+  // same next state from the same render.
+  const [pair, setPair] = useState<{ consumed: number | null; paired: number | null }>({ consumed: null, paired: null })
   useEffect(() => {
     if (!failure) return
-    if (lastFailed && consumedAt.current !== lastFailed.at) {
-      consumedAt.current = lastFailed.at
-      setPairedAt(lastFailed.at)
-    } else setPairedAt(null)
-    // Only a new banner decides; lastFailed is read as it is then.
+    const fresh = !!lastFailed && !lastFailed.earlier && pair.consumed !== lastFailed.at
+    setPair(fresh ? { consumed: lastFailed!.at, paired: lastFailed!.at } : { consumed: lastFailed?.at ?? pair.consumed, paired: null })
+    // Only a new banner decides; lastFailed and pair are read as they are then.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [failure])
+  const pairedAt = pair.paired
   const otherContent =
-    !!results || !!p.overview || !!species || reports.list.length > 0 || reports.errors.length > 0 || !!batchMiss || Object.keys(tables).length > 0 || workflowPaths(wr).length > 0
+    !!results || !!p.overview || !!species || reports.list.length > 0 || reports.errors.length > 0 || !!batchMiss || Object.keys(tables).length > 0 || workflowPaths(wr).length > 0 || (wr.files?.length ?? 0) > 0
   const failedNow = !!lastFailed && pairedAt === lastFailed.at && !running && !otherContent
   useEffect(() => {
     if (!failedNow || !lastFailed) {

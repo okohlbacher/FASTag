@@ -3,7 +3,7 @@
 // reports of different runs cannot be mistaken for one; an optional line
 // under it says what the report is of (the run, the rank).
 
-import { useState, type JSX, type ReactNode } from 'react'
+import { useEffect, useState, type JSX, type ReactNode } from 'react'
 import { baseName } from '../digestReport'
 import { HelpLink } from '../help/HelpLink'
 import { showInFolderLabel } from './ProductFiles'
@@ -22,6 +22,9 @@ export interface ReportHeaderProps {
 
 export default function ReportHeader({ title, id, paths, help, helpButton, sub }: ReportHeaderProps): JSX.Element {
   const [err, setErr] = useState<string | null>(null)
+  // A message about another file does not stay over this one.
+  const key = paths.join('\n')
+  useEffect(() => setErr(null), [key])
   return (
     <div className="report-head">
       <div className="card-head">

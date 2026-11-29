@@ -128,7 +128,7 @@ describe('shipped data before a run', () => {
     expect(shippedDataNeeds(values, unknown)).toEqual([])
     const cs = missingDataChecks(values, unknown)
     expect(cs.map((c) => [c.id, c.level])).toEqual([['auto-reading-unknown', 'warn']])
-    expect(cs[0].detail).toContain('-data_paths')
+    expect(cs[0].detail).toContain('cannot report where its data is')
     // In the checks before a run: nothing blocks, nothing waits.
     const pre = preStartChecks({ input: '', values, supported: false, probe: null, data: unknown })
     expect(pre.checks.filter((c) => c.level === 'block' || c.level === 'flag')).toEqual([])

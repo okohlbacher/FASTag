@@ -263,6 +263,9 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
 
   const files = [massgap?.path, tables.recon, tables.delta, tables.reconIds].filter((p): p is string => !!p)
   const sources = [...new Set(files)]
+  // Every file this view reads, the sibling mass-gap report whose window it
+  // may take included: no export of it writes over any of them.
+  const readFiles = [...new Set([...sources, ...(tables.delta && !massgap ? [siblingMassgap(tables.delta)] : [])])]
   return (
     <div className="recon-view">
       <ReportHeader id="recon-title" title="Mass shifts" paths={sources} />
@@ -349,11 +352,11 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
           The gap chart is hidden while By residue pools {pooled} mass-shift tables: it shows the opened run only. This table only brings it back.
         </p>
       ) : bins.length > 0 ? (
-        <MassGapChart bins={bins} peaks={peaks} window={win} windowAssumed={winAssumed} source={baseName(tables.delta ?? massgap?.path ?? '')} sourcePath={tables.delta ?? massgap?.path} sourcePaths={sources} />
+        <MassGapChart bins={bins} peaks={peaks} window={win} windowAssumed={winAssumed} source={baseName(tables.delta ?? massgap?.path ?? '')} sourcePath={tables.delta ?? massgap?.path} sourcePaths={readFiles} />
       ) : (
         !loading && <p className="muted">No gap rows to draw.</p>
       )}
-      <ReconTables recon={recon.table} delta={delta.table} ids={ids.table} loading={loading} batch={batchDeltas} onPooled={setPooled} window={win} />
+      <ReconTables recon={recon.table} delta={delta.table} ids={ids.table} loading={loading} batch={batchDeltas} onPooled={setPooled} window={win} protect={readFiles} />
     </div>
   )
 }
@@ -368,9 +371,11 @@ interface ReconTablesProps {
   onPooled?(n: number): void
   /// The gap window (Da): the nearest Unimod delta of a mass shift within it.
   window?: number
+  /// Every file the view reads: never an export's destination.
+  protect?: readonly string[]
 }
 
-function ReconTables({ recon, delta, ids, loading, batch, onPooled, window }: ReconTablesProps): JSX.Element | null {
+function ReconTables({ recon, delta, ids, loading, batch, onPooled, window, protect = [] }: ReconTablesProps): JSX.Element | null {
   // The survey's answer first: the mass-shift table with sites and Unimod
   // names, and the same by residue (a table with a residues column, 1.15.2
   // on); the placements behind it are the detail.
@@ -391,10 +396,10 @@ function ReconTables({ recon, delta, ids, loading, batch, onPooled, window }: Re
           ))}
         </div>
       )}
-      {ds === 'recon' && recon && <PlacementTable t={recon} />}
-      {ds === 'delta' && delta && <DeltaPeaks t={delta} window={window ?? ASSUMED_WINDOW} />}
+      {ds === 'recon' && recon && <PlacementTable t={recon} protect={protect} />}
+      {ds === 'delta' && delta && <DeltaPeaks t={delta} window={window ?? ASSUMED_WINDOW} protect={protect} />}
       {ds === 'residues' && delta && <ResidueMatrix t={delta} batch={batch} onPooled={onPooled} />}
-      {ds === 'reconIds' && ids && <IdTable t={ids} />}
+      {ds === 'reconIds' && ids && <IdTable t={ids} protect={protect} />}
     </section>
   )
 }
@@ -406,7 +411,7 @@ const INTERP_CHOICES: { v: string; label: string }[] = [
   { v: 'mod:', label: 'mod: (modification)' }
 ]
 
-function PlacementTable({ t }: { t: ReconTable }): JSX.Element {
+function PlacementTable({ t, protect }: { t: ReconTable; protect: readonly string[] }): JSX.Element {
   const [text, setText] = useSticky(t, 'text', '')
   const [gapped, setGapped] = useSticky(t, 'gapped', false)
   const [minAbs, setMinAbs] = useSticky(t, 'minAbs', '')
@@ -481,7 +486,7 @@ function PlacementTable({ t }: { t: ReconTable }): JSX.Element {
         total={listed}
         empty={listed === 0 ? `No placement with a shift: every gap is under ${SHIFT_MIN_DA} Da.` : 'No placement matches these filters.'}
         keep={t}
-        exportAs={{ name: exportName(t.path, 'placements_shown'), protect: [t.path] }}
+        exportAs={{ name: exportName(t.path, 'placements_shown'), protect: [...new Set([t.path, ...protect])] }}
       />
       <UnshiftedLine n={unshifted} one="placement" many="placements" />
     </>
@@ -524,7 +529,7 @@ export const interpText = (s: string): string => (s.trim() === '?' ? 'unexplaine
 /// spectrum only is listed on request (M9); the count says how many are hidden.
 export const MIN_SPECTRA_SHOWN = '2'
 
-function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Element {
+function DeltaPeaks({ t, window, protect }: { t: DeltaTable; window: number; protect: readonly string[] }): JSX.Element {
   const [minSpectra, setMinSpectra] = useSticky(t, 'minSpectra', MIN_SPECTRA_SHOWN)
   const min = minSpectra.trim() !== '' && Number.isFinite(Number(minSpectra)) ? Number(minSpectra) : 0
   // The rows with a shift: a gap under SHIFT_MIN_DA is the unshifted
@@ -610,7 +615,7 @@ function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Eleme
         empty={shifted.length === 0 ? `No mass shift: every row has a gap under ${SHIFT_MIN_DA} Da.` : 'No mass shift has that many spectra: lower Spectra at least.'}
         sort={{ column: 'spectra', desc: true }}
         keep={t}
-        exportAs={{ name: exportName(t.path, 'shifts_shown'), protect: [t.path] }}
+        exportAs={{ name: exportName(t.path, 'shifts_shown'), protect: [...new Set([t.path, ...protect])] }}
       />
       {/* M9: the default hides single-spectrum shifts; said, with the way back. */}
       {shifted.length > rows.length && (
@@ -623,7 +628,7 @@ function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Eleme
   )
 }
 
-function IdTable({ t }: { t: ReconIdTable }): JSX.Element {
+function IdTable({ t, protect }: { t: ReconIdTable; protect: readonly string[] }): JSX.Element {
   const [text, setText] = useSticky(t, 'text', '')
   const rows = useMemo(() => {
     const needle = text.trim().toLowerCase()
@@ -655,7 +660,7 @@ function IdTable({ t }: { t: ReconIdTable }): JSX.Element {
           <input type="search" value={text} placeholder="peptide, protein or spectrum" onChange={(e) => setText(e.target.value)} />
         </label>
       </div>
-      <DataTable label="Identifications" columns={cols} ids={rows} total={t.rows} sort={{ column: 'score', desc: false }} keep={t} exportAs={{ name: exportName(t.path, 'identifications_shown'), protect: [t.path] }} />
+      <DataTable label="Identifications" columns={cols} ids={rows} total={t.rows} sort={{ column: 'score', desc: false }} keep={t} exportAs={{ name: exportName(t.path, 'identifications_shown'), protect: [...new Set([t.path, ...protect])] }} />
     </>
   )
 }

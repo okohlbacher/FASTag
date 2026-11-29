@@ -116,7 +116,7 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
       return { sec, key, value, n, desc }
     })
   it('the Tagged tile carries the documented reference values with their source', () => {
-    const t = qcTiles(rows, qcSummary(rows)).find((x) => x.label === 'Tagged (E ≤ 0.01)')
+    const t = qcTiles(rows, qcSummary(rows)).find((x) => x.label === 'Strong tag (E ≤ 0.01)')
     expect(t.sub).toBe(TAG_YIELD_SHORT)
     expect(t.sub).toMatch(/^Documented: 25–78 % centroided, 0\.7–10 % profile/)
     expect(t.title).toMatch(/PXD000561 and PXD000865/)
@@ -208,7 +208,7 @@ describe('B-3: every filtered table exports the rows shown', () => {
     window.fastag.saveFile = vi.fn(async () => '/d/t.tsv')
     await click(screen.getByRole('button', { name: 'Export shown rows…' }))
     await flush()
-    expect(screen.getByText(/^Not written: \/d\/t\.tsv is the table shown/)).toBeDefined()
+    expect(screen.getByText(/^Not written: \/d\/t\.tsv is a file this view reads/)).toBeDefined()
     expect(writes).toHaveLength(1)
   })
 })
@@ -217,7 +217,7 @@ describe('M5 and m13: the tags table explains its columns and keeps resize handl
   it('header tooltips, Fragment charge, the E-value defined', async () => {
     expect(columnLabel('charge')).toBe('Fragment charge')
     expect(columnTitle('evalue')).toBe(EVALUE_TITLE)
-    expect(EVALUE_TITLE).toMatch(/expected by chance.*lower is better/)
+    expect(EVALUE_TITLE).toMatch(/lower is better.*not a calibrated count of chance tags/)
     const mock = installMockBridge()
     mock.resultsColumns = ['spectrum', 'tag', 'charge', 'evalue']
     mock.resultsRows = [['controllerType=0 controllerNumber=1 scan=11482', 'ADGWAQA', '1', '4.17011e-08']]
@@ -408,7 +408,7 @@ describe('review round 2', () => {
     await click(screen.getByRole('button', { name: 'Bins' }))
     await click(screen.getByRole('button', { name: 'Export shown rows…' }))
     await flush()
-    expect(screen.getByText(/^Not written: \/d\/run\.massgap\.tsv is the table shown/)).toBeDefined()
+    expect(screen.getByText(/^Not written: \/d\/run\.massgap\.tsv is a file this view reads/)).toBeDefined()
     expect(protects).toEqual([])
     void mock
   })
@@ -416,5 +416,53 @@ describe('review round 2', () => {
     installMockBridge()
     render(<SpeciesPanel report={speciesFromTsv(realSpecies, '/d/s.tsv')} enabled tooShort={null} contributed={null} totalMs2={139} />)
     expect(screen.getByTestId('species-low-evidence').textContent).toMatch(/^Too little evidence \(at most 139 spectra\)\. At most 139 spectra \(the MS2 spectra read for tags\) can have given taxon evidence/)
+  })
+})
+
+// Review round 3.
+import { StrictMode } from 'react'
+import { sameRun } from './reports'
+
+describe('review round 3', () => {
+  it('a charge check and a long-form report of one run (folder, name) are one run without History records', () => {
+    const d = parseReport(alkTags, '/d/run01.alkylation_tags.tsv')
+    const c = parseReport(checkHeader, '/d/run01.check_header.tsv')
+    expect(sameRun(d, c)).toBe(true)
+    expect(sameRun(d, parseReport(checkHeader, '/d/run02.check_header.tsv'))).toBe(false)
+  })
+  it('a ranking reopened without its log suggests no database', () => {
+    const o = buildOverview({ log: [], reports: [], species: speciesFromTsv(realSpecies, '/d/s.tsv'), census: null, params: { species: true }, instrument: null })
+    expect(o.suggestions.find((s) => s.setting === 'database')).toMatchObject({ value: 'not suggested' })
+  })
+  it('the Mass-shift table export protects the sibling mass-gap report the view reads', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles = { '/d/run.delta.tsv': humanDelta }
+    window.fastag.saveFile = vi.fn(async () => '/d/run.massgap.tsv')
+    window.fastag.writeSummary = vi.fn(async () => {})
+    render(<ReconView massgap={null} tables={{ delta: '/d/run.delta.tsv' }} onOpen={vi.fn()} />)
+    await flush()
+    await click(within(document.querySelector('.recon-tables')).getByRole('button', { name: 'Export shown rows…' }))
+    await flush()
+    expect(screen.getByText(/^Not written: \/d\/run\.massgap\.tsv is a file this view reads/)).toBeDefined()
+    expect(window.fastag.writeSummary).not.toHaveBeenCalled()
+  })
+  const base = {
+    tab: 'results', setTab: vi.fn(), species: null, speciesRun: null, speciesOn: false, tooShort: null,
+    evidence: { contributed: null, ms2: null, czExcluded: null }, reports: { list: [], errors: [] }, batchMiss: null,
+    results: null, setResults: vi.fn(), running: false, busy: false, setFailure: vi.fn(), copied: null, setCopied: vi.fn(),
+    openResults: vi.fn(), openReport: vi.fn(), openLog: vi.fn()
+  }
+  it('under StrictMode a run failure keeps its context; a lastRun from an earlier session pairs with no banner', async () => {
+    installMockBridge()
+    const end = Date.now()
+    window.fastag.historyList = vi.fn(async () => [{ id: 'r1', input: '/d/run01.mzML', status: 'failed', workflow: 'characterize', start: end - 1000, end, argv: [], outputs: [], params: {}, cleanup: { removed: [] } }])
+    const last = { input: '/d/run01.mzML', ok: false, cancelled: false, at: end, ms: 1000, cleaned: 0 }
+    const a = render(<StrictMode><ResultTabs {...base} failure={{ title: 'run01.mzML failed (exit 5)', reasons: [] }} lastRun={last} /></StrictMode>)
+    await flush()
+    expect(document.querySelector('.run-workflow')?.textContent).toBe('Characterize a run')
+    a.unmount()
+    render(<ResultTabs {...base} failure={{ title: 'Not started: an output is also an input', reasons: [] }} lastRun={{ ...last, earlier: true }} />)
+    await flush()
+    expect(document.querySelector('.run-workflow')).toBeNull()
   })
 })

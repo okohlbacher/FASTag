@@ -57,7 +57,7 @@ export function notWrittenReason(label: string, notes: readonly string[], params
   if (!p) return null
   const own = notes.find((l) => l.startsWith(`-${p.param}:`) || l.startsWith(`-${p.param} `))
   // The option's own name left out; any other option in its words (Setup's).
-  if (own) return own.replace(new RegExp(`^-${p.param}:?\\s*`), '').replace(/\s+$/, '').replace(/-\b([a-z]+(?:_[a-z0-9]+)+)\b/g, (m, n: string) => (PARAM_BY_NAME.has(n) ? humanName(n) : m))
+  if (own) return own.replace(new RegExp(`^-${p.param}:?\\s*`), '').replace(/\s+$/, '').replace(/(^|[\s(])-([a-z][a-z0-9_]*)\b/g, (m, pre: string, n: string) => (PARAM_BY_NAME.has(n) ? `${pre}${humanName(n)}` : m))
   const path = params?.[p.param]
   const file = typeof path === 'string' && path.trim() ? (path.split(/[\\/]/).pop() ?? '') : ''
   const failed = file ? notes.find((l) => l.startsWith('Failed writing ') && l.includes(file)) : undefined

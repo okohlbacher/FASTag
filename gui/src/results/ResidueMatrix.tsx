@@ -212,6 +212,11 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
 
   async function exportMatrix(): Promise<void> {
     setSaved(null)
+    // The rows and cells as shown now, before the save dialog (review round 3, F2).
+    const rows = order.current && order.current.length === ids.length ? order.current.slice() : Array.from(ids)
+    const head = cols.map((c) => c.id)
+    const body = rows.map((i) => cols.map((c) => c.raw(i)))
+    const nSites = sites.length
     const dest = await window.fastag.saveFile(`${stripExt(t.path)}${pooled ? '.pooled' : ''}.by_residue.tsv`, ['tsv', 'csv'])
     if (!dest) return
     const format = /\.csv$/i.test(dest) ? 'csv' : /\.tsv$/i.test(dest) ? 'tsv' : null
@@ -227,15 +232,10 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
         return
       }
     }
-    const rows = order.current && order.current.length === ids.length ? order.current : Array.from(ids)
-    const text = delimited(
-      cols.map((c) => c.id),
-      rows.map((i) => cols.map((c) => c.raw(i))),
-      format
-    )
+    const text = delimited(head, body, format)
     try {
       await window.fastag.writeSummary(dest, text, paths)
-      const written = `${plural(rows.length, 'row')} and ${en(sites.length)} site ${sites.length === 1 ? 'column' : 'columns'} written to ${dest}, in the order shown`
+      const written = `${plural(rows.length, 'row')} and ${en(nSites)} site ${nSites === 1 ? 'column' : 'columns'} written to ${dest}, in the order shown`
       if (side && pool && tol) {
         const groups = [pool.own, ...pool.tables.map((x) => x.group)]
         const sources = delimited(

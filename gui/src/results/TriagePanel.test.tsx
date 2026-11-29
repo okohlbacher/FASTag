@@ -55,10 +55,10 @@ describe('Triage overview', () => {
     expect(value('MS2 spectra')).toBe('139')
     expect(value('Processed')).toBe('139')
     // 26 of 139 processed spectra are tagged with best_evalue <= 0.01.
-    expect(value('Tagged (E ≤ 0.01)')).toBe('18.7 %')
-    expect(within(tile('Tagged (E ≤ 0.01)')).getByText('26 of 139 processed spectra.')).toBeDefined()
-    expect(value('With any tag')).toBe('98.6 %')
-    expect(tile('With any tag').textContent).toMatch(/not a quality call/)
+    expect(value('Strong tag (E ≤ 0.01)')).toBe('18.7 %')
+    expect(within(tile('Strong tag (E ≤ 0.01)')).getByText('26 of 139 processed spectra.')).toBeDefined()
+    expect(value('Tagged')).toBe('98.6 %')
+    expect(tile('Tagged').textContent).toMatch(/not a quality call/)
     expect(value('Identified')).toBe('—')
     expect(tile('Identified').textContent).toMatch(/Give the identifications of this run in Setup/)
     expect(ov.querySelectorAll('figure.tri-chart')).toHaveLength(3)
@@ -158,7 +158,7 @@ describe('Triage overview', () => {
     mock.reportFiles[PATH] = census(20, (i) => ({ max_len: 5, res_cover: 7, res_cover_exact: i < 15 ? 0 : 1 }), ['max_len', 'res_cover', 'res_cover_exact'])
     render(<ReportTable kind="triage" path={PATH} params={{ max_tags: 50 }} />)
     ov = await screen.findByRole('region', { name: 'Identifiability overview' })
-    expect(ov.textContent).toMatch(/Approximate: a lower bound \(orientation unresolved, or a gap in a tag\) for 15 of 20 spectra with a tag/)
+    expect(ov.textContent).toMatch(/Approximate: a lower bound \(orientation unresolved, or a gap in a tag\) for 15 of 20 tagged spectra/)
     expect(ov.textContent).toMatch(/\(res_cover\) \/ estimated length; approximate: a lower bound \(orientation unresolved, or a gap in a tag\)\./)
   })
 

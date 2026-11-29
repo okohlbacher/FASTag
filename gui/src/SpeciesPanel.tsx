@@ -234,7 +234,7 @@ export default function SpeciesPanel({
             {top.rank === 'species'
               ? 'Species names are not reliable: a reduced reference set and short tags cannot separate close relatives. Interpret the ranking at genus level.'
               : `${top.rank ? `${top.rank}-level ranking` : 'Ranking at an unstated rank'} — a reduced reference set and short tags cannot resolve species.`}
-            {' '}Ranked evidence does not establish presence.{hasCalls && ` The Decoy test column says which taxa were ${DECOY_CALL}; that call is experimental and not calibrated.`}
+            {' '}Ranked evidence does not establish presence.{hasCalls && ` The Species call column says which taxa were ${DECOY_CALL}; that call is experimental and not calibrated.`}
             {lowestQ && (
               <>
                 {' '}Lowest q-value: <TaxonName t={lowestQ} /> (q <QValue q={lowestQ.q} />, {lowestQ.observed.toLocaleString('en-US')} spectra), marked in the table.
@@ -281,7 +281,7 @@ export default function SpeciesPanel({
             <tr>
               <th scope="col">Taxon</th>
               <th scope="col">Rank</th>
-              {hasCalls && <th scope="col" title={`The optional decoy test: ${DECOY_CALL}, no call, or not detected. Experimental and not calibrated, separate from the ranking`}>Decoy test</th>}
+              {hasCalls && <th scope="col" title={`The optional species call: ${DECOY_CALL}, no call, or not detected. Experimental and not calibrated, separate from the ranking`}>Species call</th>}
               <th scope="col" className="rel-col" title={`Each taxon's ${counted} spectra as a share of the first taxon's; not a probability`}>Relative to top taxon</th>
               {/* The report's order is by the counted column (observed, or
                   adjusted when deconvolved): its heading holds the sort state. */}
@@ -367,7 +367,7 @@ export default function SpeciesPanel({
         )}{' '}
         Ranking by significance instead would favour a near neighbour, whose borrowed count is
         exactly what makes it significant. Relative values compare each taxon&apos;s {counted} spectra with the
-        top taxon&apos;s (100%); they are not probabilities. The q-value only helps sort the list. It is{' '}
+        top taxon&apos;s (100 %); they are not probabilities. The q-value only helps sort the list. It is{' '}
         <em>not an error rate</em> you can rely on, because the background it assumes is approximate and spectra
         that mix two peptides can make a taxon look stronger than it is. “Common contaminant” marks genera that
         turn up in most runs, from reagents such as trypsin or serum, or from handling (keratin).{' '}

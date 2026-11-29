@@ -39,7 +39,7 @@ describe('the headline tiles', () => {
   it('TMT Velos: five tiles in the order of the questions, serial and start under the instrument', () => {
     const rows = rowsOf(tmtQc)
     const tiles = qcTiles(rows, qcSummary(rows))
-    expect(tiles.map((t) => t.label)).toEqual(['MS2 spectra', 'Tagged (E ≤ 0.01)', 'Instrument', 'Isobaric kit', 'Redundancy'])
+    expect(tiles.map((t) => t.label)).toEqual(['MS2 spectra', 'Strong tag (E ≤ 0.01)', 'Instrument', 'Isobaric kit', 'Redundancy'])
     const [ms2, tagged, inst, kit, red] = tiles
     expect(ms2).toMatchObject({ value: '6,103', sub: 'of 7,534 spectra read' })
     expect(tagged).toMatchObject({ value: '48.9 % (2,982)', meter: 0.4886 })

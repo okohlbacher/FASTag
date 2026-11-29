@@ -405,14 +405,14 @@ export function buildOverview(i: OverviewInputs): Overview {
   const qc = qcFacts(i.qc)
   const instrument = facts.instrument ?? qc?.instrument ?? null
 
-  // The evidence the calls rest on: spectra with a tag, as the census
+  // The evidence the calls rest on: tagged spectra, as the census
   // counted them. Without a census the cutoff is not applied: the MS2
   // spectra processed are an upper bound on the tagged ones.
   const tagged = census?.tagged ?? log.census?.tagged ?? null
   const cutoffApplied = tagged != null
   const lowEvidence = tagged != null && tagged < MIN_TAGGED
-  const fewer = `${fmt(tagged)} spectra with a tag, fewer than ${fmt(MIN_TAGGED)}`
-  const NOT_APPLIED = `evidence cutoff (${fmt(MIN_TAGGED)} spectra with a tag) not applied: spectra with a tag not counted`
+  const fewer = `${fmt(tagged)} tagged spectra, fewer than ${fmt(MIN_TAGGED)}`
+  const NOT_APPLIED = `evidence cutoff (${fmt(MIN_TAGGED)} tagged spectra) not applied: tagged spectra not counted`
 
   // ---- key figures
   const figures: Tile[] = [
@@ -443,12 +443,12 @@ export function buildOverview(i: OverviewInputs): Overview {
     census || log.census
       ? {
           id: 'tagged',
-          label: 'With any tag',
+          label: 'Tagged',
           value: `${fmt(tagged)}${census?.taggedShare != null ? ` (${pct(census.taggedShare)})` : ''}`,
           tone: 'figure',
           note: 'MS2 spectra with any reported tag (identifiability table)'
         }
-      : { id: 'tagged', label: 'With any tag', value: 'not counted', tone: 'off', note: 'counted by the identifiability table (Identifiability triage)' },
+      : { id: 'tagged', label: 'Tagged', value: 'not counted', tone: 'off', note: 'counted by the identifiability table (Identifiability triage)' },
     // A-1: the rows of the tags table, as the Tags tab counts them (not the
     // summary line's count before the filter and the subsumed rows).
     {
@@ -480,7 +480,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   if (qc) {
     figures.push({
       id: 'qc-tagged',
-      label: 'Tagged (E ≤ 0.01)',
+      label: 'Strong tag (E ≤ 0.01)',
       // To one decimal, as the QC view's summary strip writes it.
       value: qc.tagYield != null ? `${(qc.tagYield * 100).toFixed(1)} %${qc.tagged != null ? ` (${fmt(qc.tagged)})` : ''}` : '–',
       tone: qc.tagYield != null ? 'figure' : 'off',
@@ -649,7 +649,7 @@ export function buildOverview(i: OverviewInputs): Overview {
     checks.push({
       tone: 'muted',
       gates: true,
-      text: `Evidence cutoff not applied: this run did not count its spectra with a tag, so calls on fewer than ${fmt(MIN_TAGGED)} are shown too.`
+      text: `Evidence cutoff not applied: this run did not count its tagged spectra, so calls on fewer than ${fmt(MIN_TAGGED)} are shown too.`
     })
   if (log.acquisition)
     checks.push({
@@ -821,6 +821,16 @@ export function buildOverview(i: OverviewInputs): Overview {
       value: `${sp.present[0].name} proteome`,
       evidence: 'call',
       note: `from the species call (tested against decoy tags; not validated)${cutoffApplied ? '' : `; ${NOT_APPLIED}`}`
+    })
+  // A ranking whose evidence the log does not tell (a run reopened from
+  // History has no log): no database from it, since the cutoff cannot be
+  // checked (review round 3).
+  else if (sp.state === 'ranked' && sp.tied.length < 2 && log.speciesEvidence == null && log.ms2 == null)
+    suggestions.push({
+      setting: 'database',
+      value: 'not suggested',
+      evidence: 'default',
+      note: 'the species evidence of this run is not known (its log is not at hand)'
     })
   else if (callOk && sp.state === 'ranked' && sp.tied.length < 2)
     suggestions.push({
@@ -1015,8 +1025,9 @@ function alkylationTile(c: AlkylationCall, fasta: boolean, params: Record<string
       note: `${hits.length ? hits.map((s) => `${s.name} ${fmt(s.spectra)} of ${placed} placed spectra`).join(', ') : `no Cys alkylation gap among ${placed} placed spectra`}; this mass-gap report contains counts, not an alkylation call. The alkylation report (Characterize a run) makes that call`
     }
   }
-  // Asked for and not written: the log says why; no action to add it.
-  if (given(params['alkylation_out'])) return { ...base, value: 'not assessed', tone: 'off', note: 'the alkylation report was asked for but not written; the log says why' }
+  // Asked for and not written: the notice above the tiles says why; no action to add it.
+  if (given(params['alkylation_out'])) return { ...base, value: 'not assessed', tone: 'off', note: 'the alkylation report was asked for but not written (see above)' }
+  if (given(params['alkylation_tags_out'])) return { ...base, value: 'not assessed', tone: 'off', note: 'the alkylation report from tags was asked for but not written (see above)' }
   // The alkylation report places tags on a shipped proteome (or the FASTA
   // given): the extension it needs follows the proteome and the tag length
   // (products.ts alkylationExtension), as the Setup toggle raises it.

@@ -147,6 +147,6 @@ describe('Run QC tiles as links', () => {
     expect(document.activeElement?.id).toBe(QC_SECTION.spectra)
     expect(within(strip).getAllByRole('button')).toHaveLength(2)
     const dts = [...strip.querySelectorAll('dt')].map((d) => d.textContent)
-    expect(dts).toEqual(['MS2 spectra', 'Tagged (E ≤ 0.01)', 'Instrument', 'Isobaric kit', 'Redundancy'])
+    expect(dts).toEqual(['MS2 spectra', 'Strong tag (E ≤ 0.01)', 'Instrument', 'Isobaric kit', 'Redundancy'])
   })
 })

@@ -191,7 +191,7 @@ describe('Overview model: calls', () => {
     expect(o.cutoffApplied).toBe(true)
     for (const id of ['protease', 'genus', 'label']) {
       expect(tile(o, id).value, id).toBe('too little evidence')
-      expect(tile(o, id).note, id).toMatch(/^400 spectra with a tag, fewer than 1,000; FASTag's result: /)
+      expect(tile(o, id).note, id).toMatch(/^400 tagged spectra, fewer than 1,000; FASTag's result: /)
     }
     expect(tile(o, 'protease').note).toMatch(/FASTag's result: Trypsin fits the 4,257 C-terminal tag ends best/)
     expect(tile(o, 'genus').note).toMatch(/FASTag's result: Homo/)
@@ -204,7 +204,7 @@ describe('Overview model: calls', () => {
     expect(o.lowEvidence).toBe(true)
     for (const id of ['protease', 'label']) {
       expect(tile(o, id).value, id).toBe('no call')
-      expect(tile(o, id).note, id).toMatch(/no call at a fragment tolerance in Da \(see above\); also 600 spectra with a tag, fewer than 1,000\.?$/)
+      expect(tile(o, id).note, id).toMatch(/no call at a fragment tolerance in Da \(see above\); also 600 tagged spectra, fewer than 1,000\.?$/)
     }
     // Round 6, 26: the shared cause is said once, above the tiles.
     expect(o.warning).toMatch(/^The fragment tolerance is 0\.5 Da: FASTag makes no protease or label call at a tolerance in Da, and species calls are unreliable/)
@@ -219,7 +219,7 @@ describe('Overview model: calls', () => {
       const o = overviewOf(c)
       expect(o.lowEvidence, c.name).toBe(false)
       expect(o.cutoffApplied, c.name).toBe(false)
-      expect(o.checks, c.name).toContainEqual({ tone: 'muted', gates: true, text: expect.stringMatching(/^Evidence cutoff not applied: this run did not count its spectra with a tag/) })
+      expect(o.checks, c.name).toContainEqual({ tone: 'muted', gates: true, text: expect.stringMatching(/^Evidence cutoff not applied: this run did not count its tagged spectra/) })
       // Said once, by the check line: not repeated in every call tile.
       for (const id of ['protease', 'genus', 'label']) expect(tile(o, id).note, `${c.name} ${id}`).not.toMatch(/[Ee]vidence cutoff/)
     }
