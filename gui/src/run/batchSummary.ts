@@ -217,8 +217,9 @@ export function workflowCells(d: JobData): Record<(typeof WORKFLOW_COLUMNS)[numb
   const off = (what: string): Cell => ({ text: 'not written', call: null, note: `the job wrote no ${what}` })
   const spectra: Cell = log.ms2 == null ? { text: '–', call: null, note: 'the log has no summary line' } : { text: fmtN(log.ms2), call: null, note: 'MS2 spectra processed by the tagger' }
   const tagRate: Cell =
-    log.ms2 && log.tags != null
-      ? { text: (log.tags / log.ms2).toFixed(1), call: null, note: `${fmtN(log.tags)} tags over ${fmtN(log.ms2)} MS2 spectra` }
+    // A-1 (F2): the rows of the tags table, as the Overview and History count them.
+    log.ms2 && log.written != null
+      ? { text: (log.written / log.ms2).toFixed(1), call: null, note: `${fmtN(log.written)} tags over ${fmtN(log.ms2)} MS2 spectra` }
       : { text: '–', call: null, note: 'the log has no tag count' }
   const dc = keyValues(d.deltaCounts)
   const placedN = dc.get('ms2_placed')
@@ -340,7 +341,7 @@ export function jobCells(d: JobData): { tags: number | null; cells: Record<Summa
     ? or('alkylation_out', { text: a.value, call: alk?.status === 'call' && a.tone === 'call' ? (alk.reagent ?? null) : null, note: a.note })
     : or('massgap_out', { text: a.value, call: null, note: a.note })
   return {
-    tags: parseLog(d.log).tags,
+    tags: parseLog(d.log).written,
     cells: {
       ...qc,
       ...w,

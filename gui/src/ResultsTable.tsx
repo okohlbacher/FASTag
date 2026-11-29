@@ -1234,7 +1234,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                 disabled={spectrum.state !== 'yes' || rowPos == null || spectrumCol < 0}
                 title={
                   spectrum.state === 'no'
-                    ? `${SPECTRUM_NEEDS}: this FASTag has no -dump_spectrum`
+                    ? `${SPECTRUM_NEEDS}: this FASTag cannot show spectra`
                     : spectrum.state === 'checking'
                       ? 'Asking FASTag whether it can show spectra…'
                       : "The active row's spectrum, with FASTag's processed peaks and the tag's ladder (Enter)"
@@ -1571,7 +1571,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                       onKeyDown={(e) => {
                         if ((e.altKey || e.shiftKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) resizeKey(c, e)
                       }}
-                      title={`Sort by ${label}.${columnTitle(c) ? ` ${columnTitle(c)}` : ''} Alt+← or Alt+→ changes the width.`}
+                      title={`Sort by ${label}.${columnTitle(c) ? ` ${columnTitle(c)}` : ''} Alt (or Shift) with ← → changes the width.`}
                     >
                       {label}
                       {sort?.column === c && (

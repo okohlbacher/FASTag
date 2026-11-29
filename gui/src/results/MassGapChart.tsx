@@ -13,6 +13,7 @@
 import { useId, useMemo, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react'
 import { fmt, type GapPeak } from '../digestReport'
 import DataTable, { type Column } from './DataTable'
+import { exportName } from './exportRows'
 import { UnshiftedLine, listedGap } from './unshifted'
 import { marksIn, nearestMark, type Mark } from './unimod'
 
@@ -44,6 +45,8 @@ export interface MassGapChartProps {
   windowAssumed?: boolean
   /// The file the bins come from, for the caption.
   source: string
+  /// The file the bins come from, by full path: Export shown rows never writes over it.
+  sourcePath?: string
 }
 
 // The SVG's own coordinates; it scales to the card's width.
@@ -119,7 +122,7 @@ function binName(b: GapBin): string | null {
   return it ? it.name : null
 }
 
-export default function MassGapChart({ bins, peaks = [], window, windowAssumed = false, source }: MassGapChartProps): JSX.Element {
+export default function MassGapChart({ bins, peaks = [], window, windowAssumed = false, source, sourcePath }: MassGapChartProps): JSX.Element {
   // The modification window first: where the bundled deltas lie.
   const [range, setRange] = useState<GapRange>('mods')
   const [view, setView] = useState<'chart' | 'table'>('chart')
@@ -326,7 +329,14 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
       </div>
       {view === 'table' ? (
         <>
-          <DataTable label="Gap peaks" columns={tableCols} ids={listedIds} total={listedIds.length} sort={{ column: 'spectra', desc: true }} />
+          <DataTable
+            label="Gap peaks"
+            columns={tableCols}
+            ids={listedIds}
+            total={listedIds.length}
+            sort={{ column: 'spectra', desc: true }}
+            exportAs={sourcePath ? { name: exportName(sourcePath, 'gap_bins_shown'), protect: [sourcePath] } : null}
+          />
           <UnshiftedLine n={unshiftedSpectra} />
         </>
       ) : (

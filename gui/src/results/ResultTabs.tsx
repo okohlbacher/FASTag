@@ -149,13 +149,21 @@ export function stamp(at: number): string {
 /// cancelled.
 export function cancelledNotice(last: LastRun | null | undefined, shownInput: string | null | undefined): string | null {
   if (!last?.cancelled) return null
+  // Never "it wrote nothing": cleanup may also rename or leave a file.
   const removed =
     last.cleaned > 0
-      ? `its partial ${last.cleaned === 1 ? 'output was' : `outputs (${last.cleaned} files) were`} removed, so it wrote nothing`
+      ? `it wrote no complete output, and ${last.cleaned === 1 ? 'its partial file was' : `${last.cleaned} partial files were`} removed`
       : 'it wrote no complete output'
   const earlier = shownInput ? ` The results shown are from an earlier run of ${baseName(shownInput)}.` : ''
   return `Cancelled: the run of ${baseName(last.input)} was stopped${last.earlier ? '' : ` after ${clock(last.ms)}`} (${stamp(last.at)}); ${removed}.${earlier}`
 }
+
+/// How far apart a failed run's end, its record and its failure banner may
+/// be and still be one run (the record is written as the run ends).
+const FAILED_RUN_SLACK_MS = 15_000
+
+/// The rest of a notice after its bold lead, as a sentence of its own.
+const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
 
 const givenParam = (v: unknown): boolean => (typeof v === 'string' ? v.trim() !== '' : v === true)
 
@@ -302,14 +310,20 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
   }
 
   // A-6: a failed run has no Overview; its workflow and input come from
-  // its run record, so the page still says what failed.
+  // its run record, so the page still says what failed. Only for the last
+  // run that started and failed (lastRun), with no other result on the page
+  // (a table kept from another input would read as the failed run's), and
+  // not under a later failure (a run refused before it started writes no
+  // record: the failure banner then belongs to that refusal).
   const [failedRun, setFailedRun] = useState<{ input: string; workflow: string | null } | null>(null)
-  // Only for the last run that started and failed (a run refused before it
-  // started has no record of its own: the newest record is another run's).
   const lastFailed = p.lastRun && !p.lastRun.ok && !p.lastRun.cancelled ? p.lastRun : null
-  const failedNow = !!failure && !p.overview && !running && !!lastFailed
+  // When the failure banner appeared: a run's failure comes with its lastRun.
+  const [failureAt, setFailureAt] = useState<number | null>(null)
+  useEffect(() => setFailureAt(failure ? Date.now() : null), [failure])
+  const failureIsTheRun = !failure || (failureAt != null && lastFailed != null && Math.abs(failureAt - lastFailed.at) < FAILED_RUN_SLACK_MS)
+  const failedNow = !!lastFailed && !p.overview && !running && !results && failureIsTheRun
   useEffect(() => {
-    if (!failedNow) {
+    if (!failedNow || !lastFailed) {
       setFailedRun(null)
       return
     }
@@ -318,13 +332,14 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
       .historyList(1)
       .then((h) => {
         const r = h[0]
-        if (live && r && r.status === 'failed' && r.input === lastFailed?.input) setFailedRun({ input: r.input, workflow: r.workflow ? (taskById(r.workflow)?.label ?? null) : null })
+        const ours = r && r.status === 'failed' && r.input === lastFailed.input && Math.abs(r.end - lastFailed.at) < FAILED_RUN_SLACK_MS
+        if (live) setFailedRun(ours ? { input: r.input, workflow: r.workflow ? (taskById(r.workflow)?.label ?? null) : null } : null)
       })
       .catch(() => {})
     return () => {
       live = false
     }
-  }, [failedNow, failure, lastFailed?.input])
+  }, [failedNow, lastFailed?.input, lastFailed?.at])
 
   // The page title: the run going (never the run whose table is kept from
   // before it), else the run shown, else the file shown.
@@ -405,7 +420,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         <div className="banner warn" role="status" data-testid="no-database-notice">
           <IconWarning />
           <span>
-            <strong>No mass shifts.</strong> {noDb.replace(/^No mass shifts: /, '')}
+            <strong>No mass shifts.</strong> {sentence(noDb.replace(/^No mass shifts: /, ''))}
           </span>
           {p.reconAction && (
             <button type="button" className="secondary" disabled={p.reconAction.disabled} onClick={p.reconAction.run}>
@@ -419,7 +434,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         <div className="banner" role="status" data-testid="cancelled-notice">
           <IconWarning />
           <span>
-            <strong>Cancelled.</strong> {cancelled.replace(/^Cancelled: /, '')}
+            <strong>Cancelled.</strong> {sentence(cancelled.replace(/^Cancelled: /, ''))}
           </span>
           <button type="button" className="icon-btn" aria-label="Dismiss the cancelled notice" onClick={() => setDismissed(p.lastRun?.at ?? null)}>
             <IconClose />

@@ -96,7 +96,7 @@ describe('C1 and M12: notices on the Results page', () => {
     expect(clock(723_000)).toBe('12:03')
     expect(stamp(at)).toBe('2010-02-22 16:21')
     expect(cancelledNotice({ input: '/d/run01.mzML', ok: false, cancelled: true, at, ms: 723_000, cleaned: 2 }, null)).toBe(
-      'Cancelled: the run of run01.mzML was stopped after 12:03 (2010-02-22 16:21); its partial outputs (2 files) were removed, so it wrote nothing.'
+      'Cancelled: the run of run01.mzML was stopped after 12:03 (2010-02-22 16:21); it wrote no complete output, and 2 partial files were removed.'
     )
     expect(cancelledNotice({ input: '/d/run01.mzML', ok: false, cancelled: true, at, ms: 1000, cleaned: 0, earlier: true }, '/d/run00.mzML')).toMatch(
       /^Cancelled: the run of run01\.mzML was stopped \(2010-02-22 16:21\); it wrote no complete output\. The results shown are from an earlier run of run00\.mzML\.$/
@@ -123,7 +123,7 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
   it('no kit: what was looked at, per family', () => {
     const kit = qcSummary(rows).find((x) => x.label === 'Isobaric kit')
     expect(kit.value).toBe('None seen')
-    expect(kit.title).toMatch(/TMT: 66, iTRAQ: 43 MS2/)
+    expect(kit.title).toMatch(/^No isobaric kit fits the reporter channels seen. .*TMT: 66, iTRAQ: 43.$/)
   })
   it('the page says how to read it, and the reporter bars what they count', async () => {
     const mock = installMockBridge()
@@ -151,6 +151,7 @@ describe('M9: mass shifts read in words', () => {
     expect(within(grid).getByRole('button', { name: /^Nearest Unimod mass/ })).toBeDefined()
     expect(grid.textContent).not.toMatch(/\? \d/)
     expect(screen.getByText(/^24 of 270 rows/)).toBeDefined()
+    expect(screen.getByTestId('shifts-hidden').textContent).toBe('246 mass shifts with fewer than 2 spectra not listed (nor exported): set Spectra at least to 1 to list them.')
     expect(screen.getByText('Placed spectra (best placement)')).toBeDefined()
   })
 })
@@ -163,6 +164,8 @@ describe('B-1: the charge check and the alkylation from tags have a view', () =>
     expect(Object.fromEntries(section(ch, 'verdict').map((r) => [r.key, r.value]))).toEqual({ agree: '123', nocall: '13', ambiguous: '2', disagree: '1' })
     const at = parseReport(alkTags, '/d/run01.alkylation_tags.tsv')
     expect(at.kind).toBe('alkylationTags')
+    // Its rows as the file has them (91), none made up.
+    expect(at.rows).toHaveLength(alkTags.trim().split('\n').length - 1)
     expect(alkylationCall(at)).toMatchObject({ status: 'no_call', reason: 'few_cys_spectra', source: 'tags', format: 4 })
   })
   it('the Digest tab shows them; a run lists them for it, not for the shortlist', async () => {
@@ -201,10 +204,10 @@ describe('B-3: every filtered table exports the rows shown', () => {
     await flush()
     expect(writes).toEqual([{ dest: '/d/out.tsv', text: 'Key\tN\na\t1\nb\t2\nc\t3\n' }])
     expect(screen.getByText('3 rows written to /d/out.tsv, in the order shown.')).toBeDefined()
-    window.fastag.saveFile = vi.fn(async () => '/D/T.tsv')
+    window.fastag.saveFile = vi.fn(async () => '/d/t.tsv')
     await click(screen.getByRole('button', { name: 'Export shown rows…' }))
     await flush()
-    expect(screen.getByText(/^Not written: \/D\/T\.tsv is the table shown/)).toBeDefined()
+    expect(screen.getByText(/^Not written: \/d\/t\.tsv is the table shown/)).toBeDefined()
     expect(writes).toHaveLength(1)
   })
 })
@@ -322,12 +325,13 @@ describe('A-5 and A-6: a cancelled or failed run on the Results page', () => {
   it('cancelled: the notice, and the empty state says so', () => {
     installMockBridge()
     render(<ResultTabs {...base} failure={null} lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: true, at: Date.now(), ms: 4000, cleaned: 1 }} />)
-    expect(screen.getByTestId('cancelled-notice').textContent).toMatch(/Cancelled\..*run01\.mzML was stopped after 0:04.*partial output was removed/)
+    expect(screen.getByTestId('cancelled-notice').textContent).toMatch(/^Cancelled\. The run of run01\.mzML was stopped after 0:04.*its partial file was removed/)
     expect(screen.getByText('No results: the last run was cancelled')).toBeDefined()
   })
   it('failed: the workflow and the input of its run record stay on the page', async () => {
     const mock = installMockBridge()
-    window.fastag.historyList = vi.fn(async () => [{ id: 'r1', input: '/d/run01.mzML', status: 'failed', workflow: 'characterize', start: 1, end: 2, argv: [], outputs: [], params: {}, cleanup: { removed: [] } }])
+    const end = Date.now()
+    window.fastag.historyList = vi.fn(async () => [{ id: 'r1', input: '/d/run01.mzML', status: 'failed', workflow: 'characterize', start: end - 1000, end, argv: [], outputs: [], params: {}, cleanup: { removed: [] } }])
     render(
       <ResultTabs
         {...base}
@@ -339,5 +343,23 @@ describe('A-5 and A-6: a cancelled or failed run on the Results page', () => {
     expect(document.querySelector('.run-workflow')?.textContent).toBe('Characterize a run')
     expect(screen.getByText('No results: the last run failed')).toBeDefined()
     void mock
+  })
+  it('failed, adversarial: a refusal long after the last failed run, or an old record, takes no workflow from it', async () => {
+    installMockBridge()
+    const end = Date.now()
+    const rec = (at) => [{ id: 'r1', input: '/d/run01.mzML', status: 'failed', workflow: 'characterize', start: at - 1000, end: at, argv: [], outputs: [], params: {}, cleanup: { removed: [] } }]
+    // The failure banner of a refusal now; the run that failed a minute ago.
+    window.fastag.historyList = vi.fn(async () => rec(end - 60_000))
+    const { unmount } = render(
+      <ResultTabs {...base} failure={{ title: 'Not started', reasons: [{ text: 'refused' }] }} lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: false, at: end - 60_000, ms: 1000, cleaned: 0 }} />
+    )
+    await flush()
+    expect(document.querySelector('.run-workflow')).toBeNull()
+    unmount()
+    // The newest record is an older failure of the same input.
+    window.fastag.historyList = vi.fn(async () => rec(end - 600_000))
+    render(<ResultTabs {...base} failure={{ title: 'FASTag failed', reasons: [{ text: 'exit 5' }] }} lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: false, at: end, ms: 1000, cleaned: 0 }} />)
+    await flush()
+    expect(document.querySelector('.run-workflow')).toBeNull()
   })
 })

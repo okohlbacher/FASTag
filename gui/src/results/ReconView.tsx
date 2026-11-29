@@ -25,6 +25,7 @@ import ResidueMatrix from './ResidueMatrix'
 import { UnshiftedLine, listedGap } from './unshifted'
 import { bestShiftName } from './shiftName'
 import { nearestMark } from './unimod'
+import { EVALUE_TITLE, evalueText } from '../ResultsTable'
 import { exportName } from './exportRows'
 import './viewers.css'
 
@@ -348,7 +349,7 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
           The gap chart is hidden while By residue pools {pooled} mass-shift tables: it shows the opened run only. This table only brings it back.
         </p>
       ) : bins.length > 0 ? (
-        <MassGapChart bins={bins} peaks={peaks} window={win} windowAssumed={winAssumed} source={baseName(tables.delta ?? massgap?.path ?? '')} />
+        <MassGapChart bins={bins} peaks={peaks} window={win} windowAssumed={winAssumed} source={baseName(tables.delta ?? massgap?.path ?? '')} sourcePath={tables.delta ?? massgap?.path} />
       ) : (
         !loading && <p className="muted">No gap rows to draw.</p>
       )}
@@ -611,6 +612,12 @@ function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Eleme
         keep={t}
         exportAs={{ name: exportName(t.path, 'shifts_shown'), protect: [t.path] }}
       />
+      {/* M9: the default hides single-spectrum shifts; said, with the way back. */}
+      {shifted.length > rows.length && (
+        <p className="hint" data-testid="shifts-hidden">
+          {fmt(shifted.length - rows.length)} {shifted.length - rows.length === 1 ? 'mass shift' : 'mass shifts'} with fewer than {fmt(min)} spectra not listed (nor exported): set Spectra at least to 1 to list them.
+        </p>
+      )}
       <UnshiftedLine n={unshifted} />
     </>
   )
@@ -632,7 +639,7 @@ function IdTable({ t }: { t: ReconIdTable }): JSX.Element {
     { id: 'spectrum', label: 'Spectrum', mono: true, text: (i) => t.spectrum[i], spectrum: (i) => t.spectrum[i] },
     { id: 'sequence', label: 'Peptide', mono: true, text: (i) => t.sequence[i] },
     { id: 'accession', label: 'Protein', text: (i) => t.accession[i] },
-    { id: 'score', label: 'E-value', num: true, text: (i) => (Number.isNaN(t.score[i]) ? '' : t.score[i].toExponential(2)), key: (i) => t.score[i] },
+    { id: 'score', label: 'E-value', num: true, title: EVALUE_TITLE, text: (i) => (Number.isNaN(t.score[i]) ? '' : evalueText(String(t.score[i]))), key: (i) => t.score[i] },
     { id: 'charge', label: 'z', num: true, text: (i) => String(t.charge[i]), key: (i) => t.charge[i] },
     { id: 'mz', label: 'm/z', num: true, text: (i) => (Number.isNaN(t.expMz[i]) ? '' : t.expMz[i].toFixed(4)), key: (i) => t.expMz[i] },
     { id: 'delta', label: 'Δ mass (Da)', num: true, text: (i) => signed(t.delta[i]), key: (i) => t.delta[i] },

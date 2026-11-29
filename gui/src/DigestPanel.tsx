@@ -705,6 +705,15 @@ function Alkylation({ report, title = 'Alkylation' }: { report: Report; title?: 
   )
 }
 
+/// A key per Report object: the table under it is read again when the
+/// report was (Open report… on the same path, a run that rewrote it).
+const reportKeys = new WeakMap<Report, number>()
+let reportKeyNext = 0
+function reportKey(r: Report): string {
+  if (!reportKeys.has(r)) reportKeys.set(r, ++reportKeyNext)
+  return `${r.path}#${reportKeys.get(r)}`
+}
+
 /// The verdicts of the precursor charge check, in words (B-1).
 const VERDICT_WORDS: Record<string, string> = {
   agree: 'agree with the charge evidence',
@@ -723,8 +732,7 @@ function ChargeCheck({ report }: { report: Report }): JSX.Element {
       <Heading id="dg-charge" title="Precursor charge check" report={report} help="files-outputs" />
       <p className="hint">
         Each MS2 spectrum&apos;s precursor charge, as the file states it, against the charge its peaks support (complement
-        pairs, the MS1 isotope spacing). Every spectrum was tagged at the charge the run used; this check only reports.
-        Experimental.
+        pairs, the MS1 isotope spacing). The tagged charge column says which charges each spectrum was tagged at. Experimental.
       </p>
       <table className="taxa narrow" aria-label="Precursor charge verdicts">
         <thead>
@@ -748,7 +756,8 @@ function ChargeCheck({ report }: { report: Report }): JSX.Element {
       </table>
       <details className="raw">
         <summary>All {fmt(total)} spectra</summary>
-        <ReportTable kind="generic" title="Precursor charge per spectrum" path={report.path} />
+        {/* Read again for each report read (a file rewritten at one path). */}
+        <ReportTable key={reportKey(report)} kind="generic" title="Precursor charge per spectrum" path={report.path} />
       </details>
     </section>
   )
@@ -800,7 +809,7 @@ export default function DigestPanel({ reports: listed, errors: listedErrors, onO
       {l && <Label report={l} />}
       {a && <Alkylation report={a} />}
       {at && !a && <Alkylation report={at} title="Alkylation from tags" />}
-      {at && a && <ProductFiles files={[{ label: 'Alkylation from tags', path: at.path, note: 'The tag call of the alkylation report above, written on its own.' }]} label="Alkylation from tags" />}
+      {at && a && <ProductFiles files={[{ label: 'Alkylation from tags', path: at.path, note: 'The tag call of the alkylation report above, written on its own.', openable: false }]} label="Alkylation from tags" />}
       {m && <MassGap report={m} />}
       {ch && <ChargeCheck report={ch} />}
       {shown.length > 0 && (

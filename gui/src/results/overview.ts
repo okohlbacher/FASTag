@@ -54,10 +54,17 @@ export function speciesMinSpectra(params: Record<string, unknown> | null | undef
 
 /// A ranking over too little evidence (speciesMinSpectra): the spectra with
 /// taxon evidence (the log's Species line) and the cutoff; null when the
-/// evidence reaches it, or the log does not count it.
-export function speciesLowEvidence(evidence: number | null | undefined, params: Record<string, unknown> | null | undefined): { spectra: number; min: number } | null {
+/// evidence reaches it. Without that line, @p ms2 (the MS2 spectra tagged,
+/// an upper bound on those with taxon evidence) decides when it is below
+/// the cutoff (atMost: the count is that bound); else nothing is known.
+export function speciesLowEvidence(
+  evidence: number | null | undefined,
+  params: Record<string, unknown> | null | undefined,
+  ms2?: number | null
+): { spectra: number; min: number; atMost?: true } | null {
   const min = speciesMinSpectra(params)
-  return evidence != null && evidence < min ? { spectra: evidence, min } : null
+  if (evidence != null) return evidence < min ? { spectra: evidence, min } : null
+  return ms2 != null && ms2 < min ? { spectra: ms2, min, atMost: true } : null
 }
 
 /// Below this many placed spectra the gap distribution supports no
@@ -393,7 +400,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   // The CLI's species evidence cutoff (species_call_min_units) over the
   // spectra the log counts with taxon evidence: a ranking below it is no
   // result (C2).
-  const spLow = sp.state === 'ranked' ? speciesLowEvidence(log.speciesEvidence, i.params) : null
+  const spLow = sp.state === 'ranked' ? speciesLowEvidence(log.speciesEvidence, i.params, log.ms2) : null
   const qc = qcFacts(i.qc)
   const instrument = facts.instrument ?? qc?.instrument ?? null
 
@@ -403,8 +410,8 @@ export function buildOverview(i: OverviewInputs): Overview {
   const tagged = census?.tagged ?? log.census?.tagged ?? null
   const cutoffApplied = tagged != null
   const lowEvidence = tagged != null && tagged < MIN_TAGGED
-  const fewer = `${fmt(tagged)} tagged spectra, fewer than ${fmt(MIN_TAGGED)}`
-  const NOT_APPLIED = `evidence cutoff (${fmt(MIN_TAGGED)} tagged spectra) not applied: tagged spectra not counted`
+  const fewer = `${fmt(tagged)} spectra with a tag, fewer than ${fmt(MIN_TAGGED)}`
+  const NOT_APPLIED = `evidence cutoff (${fmt(MIN_TAGGED)} spectra with a tag) not applied: spectra with a tag not counted`
 
   // ---- key figures
   const figures: Tile[] = [
@@ -417,8 +424,8 @@ export function buildOverview(i: OverviewInputs): Overview {
         log.ms2 == null
           ? 'not in the log (no summary line)'
           : log.subsample
-            ? `MS2 spectra FASTag tagged (those with peaks and a precursor); a sample of ${fmt(log.subsample.tagged)} of ${fmt(log.subsample.of)} input spectra`
-            : 'MS2 spectra FASTag tagged (those with peaks and a precursor)'
+            ? `MS2 spectra FASTag read for tags (those with peaks and a precursor); a sample of ${fmt(log.subsample.tagged)} of ${fmt(log.subsample.of)} input spectra`
+            : 'MS2 spectra FASTag read for tags (those with peaks and a precursor)'
     },
     instrument
       ? {
@@ -641,7 +648,7 @@ export function buildOverview(i: OverviewInputs): Overview {
     checks.push({
       tone: 'muted',
       gates: true,
-      text: `Evidence cutoff not applied: this run did not count tagged spectra, so a call is shown even when it rests on fewer than ${fmt(MIN_TAGGED)} of them.`
+      text: `Evidence cutoff not applied: this run did not count its spectra with a tag, so calls on fewer than ${fmt(MIN_TAGGED)} are shown too.`
     })
   if (log.acquisition)
     checks.push({
@@ -798,7 +805,7 @@ export function buildOverview(i: OverviewInputs): Overview {
       setting: 'database',
       value: 'not suggested',
       evidence: 'default',
-      note: `too little species evidence (${fmt(spLow.spectra)} spectra, fewer than ${fmt(spLow.min)})`
+      note: `too little species evidence (${spLow.atMost ? 'at most ' : ''}${fmt(spLow.spectra)} spectra, fewer than ${fmt(spLow.min)})`
     })
   else if (callOk && daSpecies && spSuggest)
     suggestions.push({
@@ -887,7 +894,7 @@ export const speciesTileLabel = (rank = 'genus'): string => `Species (${rank} le
 /// What the decoy presence call is, in words (the Species tab says the same).
 export const DECOY_CALL = 'called present (tested against decoy tags)'
 
-function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: number } | null = null, ms2: number | null = null): Tile {
+function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: number; atMost?: true } | null = null, ms2: number | null = null): Tile {
   const base = { id: 'genus', label: speciesTileLabel(rank) }
   // The Da caveat is the check line's (said once), not the tile's.
   const caveat = ''
@@ -926,9 +933,9 @@ function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: 
   if ((c.state === 'ranked') && low)
     return {
       ...base,
-      value: `too little evidence (${fmt(low.spectra)} spectra)`,
+      value: `too little evidence (${low.atMost ? 'at most ' : ''}${fmt(low.spectra)} spectra)`,
       tone: 'low',
-      note: `${fmt(low.spectra)}${ms2 != null ? ` of ${fmt(ms2)} MS2` : ''} spectra gave taxon evidence, fewer than the ${fmt(low.min)} a species call needs. First in the ranking: ${c.tied.length > 1 ? `a tie (${c.tied.map((t) => t.name).join(', ')})` : `${c.top.name} (${fmt(c.top.observed)} spectra)`}; a ranking, not a detection.${caveat}`
+      note: `${low.atMost ? `At most ${fmt(low.spectra)} spectra (the MS2 spectra read for tags) can have given` : `${fmt(low.spectra)}${ms2 != null ? ` of ${fmt(ms2)} MS2` : ''} spectra gave`} taxon evidence, fewer than the ${fmt(low.min)} a species call needs. First in the ranking: ${c.tied.length > 1 ? `a tie (${c.tied.map((t) => t.name).join(', ')})` : `${c.top.name} (${fmt(c.top.observed)} spectra)`}; a ranking, not a detection.${caveat}`
     }
   if (c.state === 'ranked' && c.tied.length > 1)
     return {

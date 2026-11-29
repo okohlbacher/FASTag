@@ -91,7 +91,7 @@ describe('a job row, from the reports the CLI wrote', () => {
     expect(cell(BATCH_CASES.pxd040407.label, 'label_call', 'status')).toBe('call')
     const c = jobCells(dataOf(BATCH_CASES.pxd040407))
     expect(c.cells.label).toMatchObject({ text: 'too little evidence', call: null })
-    expect(c.cells.label.note).toContain('916 tagged spectra')
+    expect(c.cells.label.note).toContain('916 spectra with a tag')
     expect(c.cells.protease).toMatchObject({ text: 'no call', call: null })
   })
 

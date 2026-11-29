@@ -138,7 +138,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
       id: 'delta',
       label: 'Gap (Da)',
       num: true,
-      title: pooled ? 'The mass shift: the gap of the pooled row with the most spectra, as -delta_out prints it' : 'The mass shift, as -delta_out prints it',
+      title: pooled ? 'The mass shift: the gap of the pooled row with the most spectra, as the mass-shift table prints it' : 'The mass shift, as the mass-shift table prints it',
       text: (i) => rowAt(i).key,
       key: (i) => rowAt(i).delta,
       cellTitle: (i) => {
@@ -259,7 +259,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
           <span className="pool-files" tabIndex={0} title={paths.join('\n')}>
             {plural(paths.length, 'mass-shift table')}
           </span>{' '}
-          (hover for the files); rows of different tables within {tol.tolerance} Da of each other are one row ({tol.recorded ? 'the -delta_group of their runs' : 'the -delta_group default: the tables do not record their own'}), their counts summed.
+          (hover for the files); rows of different tables within {tol.tolerance} Da of each other are one row ({tol.recorded ? 'the Row width of their runs' : 'the default Row width: the tables do not record their own'}), their counts summed.
         </p>
       )}
       <p className="caveat">

@@ -47,6 +47,9 @@ const int = (n: number): string => fmt(n)
 const Opt = ({ children }: { children: ReactNode }): JSX.Element => <span className="tri-opt">{children}</span>
 
 /// M4: a headline share to one decimal, as the QC page and the Overview write it.
+/// M4: "Tagged" is a best tag at E ≤ 0.01 everywhere; another Triage
+/// E-value names its own cutoff instead.
+const taggedLabel = (thr: number): string => (thr === 0.01 ? 'Tagged (E ≤ 0.01)' : `Best tag E ≤ ${fmt(thr, 4)}`)
 const pct1 = (v: number | null): string => (v == null ? '–' : `${(v * 100).toFixed(1)} %`)
 
 // ---- The chart ---------------------------------------------------------------
@@ -545,7 +548,7 @@ function PeaksChart({ st, source, keep }: { st: OverviewStats; source: string; k
   const tip = (i: number): Tip => {
     const b = bs[i]
     if (b.n === 0) return { head: `${rangeText(i)} ${xWord.toLowerCase()}`, lines: ['no spectra'] }
-    const lines = [`${int(b.n)} spectra${b.n < FEW ? ` (fewer than ${FEW})` : ''}`, `tags reported: ${spreadText(b.median, b.p25, b.p75)}`, `tagged (E ≤ ${fmt(st.threshold, 4)}): ${pct(share(b.strong, b.n))}`]
+    const lines = [`${int(b.n)} spectra${b.n < FEW ? ` (fewer than ${FEW})` : ''}`, `tags reported: ${spreadText(b.median, b.p25, b.p75)}`, `${taggedLabel(st.threshold).toLowerCase()}: ${pct(share(b.strong, b.n))}`]
     if (cap) lines.push(`at the cap (${int(cap.value)}): ${pct(share(b.atCap, b.n))}`)
     return { head: `${rangeText(i)} ${xWord.toLowerCase()}`, lines }
   }
@@ -560,7 +563,7 @@ function PeaksChart({ st, source, keep }: { st: OverviewStats; source: string; k
     { id: 'med', label: 'Median tags', num: true, text: (i) => (bs[i].n ? fmt(bs[i].median, 1) : ''), key: (i) => bs[i].median },
     { id: 'p25', label: '25th percentile', num: true, text: (i) => (bs[i].n ? fmt(bs[i].p25, 1) : ''), key: (i) => bs[i].p25 },
     { id: 'p75', label: '75th percentile', num: true, text: (i) => (bs[i].n ? fmt(bs[i].p75, 1) : ''), key: (i) => bs[i].p75 },
-    { id: 'strong', label: `Tagged (E ≤ ${fmt(st.threshold, 4)})`, num: true, text: (i) => pct(share(bs[i].strong, bs[i].n)), key: (i) => (bs[i].n ? bs[i].strong / bs[i].n : NaN) },
+    { id: 'strong', label: taggedLabel(st.threshold), num: true, text: (i) => pct(share(bs[i].strong, bs[i].n)), key: (i) => (bs[i].n ? bs[i].strong / bs[i].n : NaN) },
     ...(cap ? [{ id: 'cap', label: 'At the cap', num: true, text: (i: number) => pct(share(bs[i].atCap, bs[i].n)), key: (i: number) => (bs[i].n ? bs[i].atCap / bs[i].n : NaN) }] : [])
   ]
   return (
@@ -838,7 +841,7 @@ export default function TriageOverview({ tsv, params, summaryPath, summaryGen, s
           <Tile label="Processed" value={int(st.processed)} note={`${pct1(share(st.processed, st.rows))} had peaks and a precursor.`} />
           <Tile
             lead
-            label={`Tagged (E ≤ ${thr})`}
+            label={taggedLabel(st.threshold)}
             value={st.strong == null ? '—' : pct1(share(st.strong, st.processed))}
             note={st.strong == null ? 'This table has no best_evalue column.' : `${int(st.strong)} of ${int(st.processed)} processed spectra.`}
           />

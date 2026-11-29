@@ -338,7 +338,7 @@ export function noKitNote(rows: Iterable<{ key: string; value: string }>): strin
     if (m && v != null) fams.push(`${m[1]}: ${int(v)}`)
   }
   if (!fams.length) return null
-  return `No reporter channel was seen in ${OBSERVED_SHARE * 100} % or more of the MS2 whose scan range covers its reporter region (${fams.join(', ')} MS2).`
+  return `No isobaric kit fits the reporter channels seen. MS2 whose scan range covers each family's reporter region: ${fams.join(', ')}.`
 }
 
 /** The kit as the reporter section says it: the kit call and how it was

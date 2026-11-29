@@ -166,7 +166,8 @@ export default function SpeciesPanel({
   // small run q is the better guide (README, Species).
   const qs = report.taxa.filter((t) => t.q != null)
   const bestQ = qs.length ? qs.reduce((a, b) => (b.q! < a.q! ? b : a)) : null
-  const lowestQ = bestQ && bestQ !== top && top.q != null && bestQ.q! < top.q ? bestQ : null
+  // Only a single lowest q: a tie singles out no taxon.
+  const lowestQ = bestQ && bestQ !== top && top.q != null && bestQ.q! < top.q && qs.filter((t) => t.q === bestQ.q).length === 1 ? bestQ : null
   return (
     <div className="species">
       <ReportHeader
@@ -196,8 +197,8 @@ export default function SpeciesPanel({
           <span>
             <strong>Too little evidence ({contributed!.toLocaleString('en-US')} spectra).</strong>{' '}
             {contributed!.toLocaleString('en-US')} spectra gave taxon evidence, fewer than the {minSpectra.toLocaleString('en-US')} a species
-            call needs. The ranking below is shown for reference: do not read its first taxon as the sample&apos;s organism, and use
-            no database chosen from it.
+            call needs. The ranking below is shown for reference: do not read its first taxon as the sample&apos;s organism, nor
+            choose a search database from it.
           </span>
         </p>
       )}
@@ -279,13 +280,23 @@ export default function SpeciesPanel({
               <th scope="col">Rank</th>
               {hasCalls && <th scope="col" title={`The optional decoy test: ${DECOY_CALL}, no call, or not detected. Experimental and not calibrated, separate from the ranking`}>Decoy test</th>}
               <th scope="col" className="rel-col" title={`Each taxon's ${counted} spectra as a share of the first taxon's; not a probability`}>Relative to top taxon</th>
-              <th scope="col" className="num" aria-sort={byQ ? 'none' : 'descending'} title="Spectra whose best tag points to this taxon: the ranking's order">
-                <button type="button" className="th-sort" onClick={() => setByQ(false)}>
-                  Observed
-                </button>
+              {/* The report's order is by the counted column (observed, or
+                  adjusted when deconvolved): its heading holds the sort state. */}
+              <th scope="col" className="num" aria-sort={!deconvolved && !byQ ? 'descending' : undefined} title={`Spectra whose best tag points to this taxon${deconvolved ? '' : ': the ranking\'s order'}`}>
+                {deconvolved ? 'Observed' : (
+                  <button type="button" className="th-sort" onClick={() => setByQ(false)}>
+                    Observed
+                  </button>
+                )}
               </th>
-              {deconvolved && <th scope="col" className="num" title="Spectra left once sequence shared with stronger taxa is subtracted">Adjusted</th>}
-              <th scope="col" className="num" title={Q_TITLE} aria-sort={byQ ? 'ascending' : 'none'}>
+              {deconvolved && (
+                <th scope="col" className="num" aria-sort={!byQ ? 'descending' : undefined} title="Spectra left once sequence shared with stronger taxa is subtracted: the ranking's order">
+                  <button type="button" className="th-sort" onClick={() => setByQ(false)}>
+                    Adjusted
+                  </button>
+                </th>
+              )}
+              <th scope="col" className="num" title={Q_TITLE} aria-sort={byQ ? 'ascending' : undefined}>
                 <button type="button" className="th-sort" onClick={() => setByQ(true)}>
                   q-value{byQ && <span aria-hidden="true"> ↑</span>}
                 </button>
@@ -367,7 +378,7 @@ const Q_NA_TITLE =
   'With Tag orientation set to both no analytic background applies, so the q-value is NA. The optional decoy q-value and call of Presence call Decoy are experimental and also uncalibrated.'
 
 const Q_TITLE =
-  'q-value: how likely a count this high is by chance for this taxon, corrected for testing many taxa; smaller is stronger evidence. On a small run it is a better guide than the order. Use it to compare taxa, not as an error rate.'
+  'q-value: how likely a count this high is by chance for this taxon, corrected for testing many taxa; smaller is stronger evidence. On a small run, where a large proteome can rank first on chance hits, it is the better guide (FASTag documentation); a near relative of the true taxon can have a small q too. Use it to compare taxa, not as an error rate.'
 
 /// Genus and species names are italic, as taxonomy writes them.
 function TaxonName({ t }: { t: Taxon }): JSX.Element {

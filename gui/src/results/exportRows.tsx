@@ -5,7 +5,6 @@
 
 import { useState, type JSX } from 'react'
 import { stripExt } from '../app/paths'
-import { pathKey } from '../run/batch'
 import { delimited } from './shiftMatrix'
 
 export interface ExportSpec {
@@ -22,6 +21,15 @@ export interface ExportSpec {
 /// The default name of an export of @p source's rows: <stem>.<what>.tsv.
 export const exportName = (source: string, what: string): string => `${stripExt(source)}.${what}.tsv`
 
+/// One file name, compared as the file system compares it: case-blind on
+/// macOS and Windows (their default volumes), exact elsewhere. The backend
+/// refuses the same file by any spelling (report.rs same_file) besides.
+function sameName(a: string, b: string): boolean {
+  const os = typeof navigator === 'undefined' ? '' : navigator.platform || navigator.userAgent
+  const norm = (p: string): string => p.replace(/\\/g, '/')
+  return /Mac|Win/.test(os) ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b)
+}
+
 /// Writes @p ids (in that order) as @p spec says to a file the user picks.
 /// Resolves with what to tell the user, or null when the dialog was
 /// cancelled.
@@ -30,7 +38,7 @@ export async function exportRows(spec: ExportSpec, ids: readonly number[]): Prom
   if (!dest) return null
   const format = /\.csv$/i.test(dest) ? 'csv' : /\.tsv$/i.test(dest) ? 'tsv' : null
   if (!format) return { ok: false, text: `Not written: name the file .tsv or .csv (${dest}).` }
-  if (spec.protect.some((p) => pathKey(p) === pathKey(dest))) return { ok: false, text: `Not written: ${dest} is the table shown. Choose another name.` }
+  if (spec.protect.some((p) => sameName(p, dest))) return { ok: false, text: `Not written: ${dest} is the table shown. Choose another name.` }
   const text = delimited(spec.head, ids.map((i) => spec.row(i)), format)
   try {
     await window.fastag.writeSummary(dest, text, [...spec.protect])

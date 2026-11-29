@@ -17,7 +17,7 @@ import { EVALUE_TITLE, evalueText, spectrumHint } from '../ResultsTable'
 import { PARAM_BY_NAME, choiceText, humanName } from '../paramLayout'
 import ReportHeader from './ReportHeader'
 import ProductFiles from './ProductFiles'
-import { exportName } from './exportRows'
+import { ExportShown, exportName } from './exportRows'
 import { evidenceText, isKitCallKey, kitCallOf, reporterChannels, unassessedKits, type ReporterChannel } from './calls'
 import { SHIFT_MIN_DA, shortlistFacts } from './overview'
 import { UnshiftedLine, listedGap } from './unshifted'
@@ -136,8 +136,8 @@ const FORMATS: Record<string, Format> = {
   n_compl: { label: 'Complement pairs', head: 'Kept peaks whose complement (precursor minus the peak) is there too.' },
   int_gini: { label: 'Intensity spread (Gini)', head: 'How unevenly the intensity is spread over the peaks, 0 (even) to 1.' },
   // Census 4: summed intensity and Xrea (Na & Paek 2006) of the peaks as read.
-  tic: { label: 'Total ion current', head: 'Total ion current: the summed intensity of the spectrum\'s peaks, as read (before any processing).', text: (v) => (isNum(v) ? Number(v).toPrecision(4) : v), num: true },
-  xrea: { label: 'Xrea', head: 'Xrea (Na and Paek, 2006): how far a few strong peaks stand out over many weak ones, 0 to below 1 (higher: more distinct peaks). 0 for equal intensities.' },
+  tic: { label: 'Total ion current', head: 'Total ion current: the summed intensity of the spectrum\'s peaks (positive, finite), as read, before any processing.', text: (v) => (isNum(v) ? Number(v).toPrecision(4) : v), num: true },
+  xrea: { label: 'Xrea', head: 'Xrea (Na and Paek, 2006): how unevenly the intensity is spread over the peaks, 0 to below 1; high when a few strong peaks of similar height stand over many weak ones, 0 for equal intensities.' },
   n_found: { label: 'Tags found', head: 'Tags found in the spectrum before the database filter.' },
   n_reported: { label: 'Tags reported', head: 'Tags written to the tags table for the spectrum.' },
   // The CLI's tag status (tagged, no tags, ...), not the identification.
@@ -423,7 +423,7 @@ export const summaryKeys = (summary: { label: string }[]): Set<string> => new Se
 
 /// The QC page: headline tiles, small charts of the distributions, and every
 /// other row behind one "All values" disclosure (qcModel.ts, QcCharts.tsx).
-function QcView({ tsv }: { tsv: Tsv }): JSX.Element {
+function QcView({ tsv, path }: { tsv: Tsv; path: string }): JSX.Element {
   const rows = useMemo(() => qcRows(tsv), [tsv])
   const summary = useMemo(() => qcSummary(rows), [rows])
   const model = useMemo(() => {
@@ -616,7 +616,7 @@ function QcView({ tsv }: { tsv: Tsv }): JSX.Element {
           </div>
         </section>
       )}
-      <AllValues groups={model.groups} />
+      <AllValues groups={model.groups} path={path} />
     </div>
   )
 }
@@ -637,7 +637,7 @@ function ResolutionNotes({ classes }: { classes: ResClass[] }): JSX.Element {
 
 /// Every row the page does not say on a tile or as the kit call (its
 /// channel counts are the channel chart's Table view), grouped, with a filter.
-function AllValues({ groups }: { groups: QcGroup[] }): JSX.Element | null {
+function AllValues({ groups, path }: { groups: QcGroup[]; path: string }): JSX.Element | null {
   const [all, setAll] = useState(false)
   const [filter, setFilter] = useState('')
   const total = groups.reduce((n, g) => n + g.lines.length, 0)
@@ -645,6 +645,7 @@ function AllValues({ groups }: { groups: QcGroup[] }): JSX.Element | null {
   const hidden = groups.reduce((n, g) => n + g.lines.filter((l) => l.empty).length, 0)
   const f = filter.trim().toLowerCase()
   const match = (l: QcLine): boolean => f === '' || `${l.label} ${l.key} ${l.value}`.toLowerCase().includes(f)
+  const shownLines = groups.flatMap((g) => g.lines.filter((l) => (all || !l.empty) && match(l)).map((l) => ({ g: g.name, l })))
   return (
     <details className="qc-all">
       <summary className="section-label">All values ({fmtInt(total)})</summary>
@@ -655,6 +656,11 @@ function AllValues({ groups }: { groups: QcGroup[] }): JSX.Element | null {
             <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show {hidden} empty {hidden === 1 ? 'row' : 'rows'}
           </label>
         )}
+        {/* B-3: the values the filter shows, as the report has them. */}
+        <ExportShown
+          spec={{ name: exportName(path, 'values_shown'), protect: [path], head: ['group', 'key', 'value', 'n', 'description'], row: (i) => [shownLines[i].g, shownLines[i].l.key, shownLines[i].l.value, shownLines[i].l.n, shownLines[i].l.desc] }}
+          ids={() => shownLines.map((_, i) => i)}
+        />
       </div>
       {groups.map((g) => {
         const lines = g.lines.filter((l) => (all || !l.empty) && match(l))
@@ -1041,7 +1047,7 @@ export default function ReportTable({ kind, title: given, path, gen, files = [],
       ) : !tsv ? (
         <p className="muted">Reading…</p>
       ) : kind === 'qc' ? (
-        <QcView tsv={tsv} />
+        <QcView tsv={tsv} path={path} />
       ) : kind === 'shortlist' ? (
         <ShortlistView tsv={tsv} files={files} path={path} />
       ) : kind === 'triage' ? (

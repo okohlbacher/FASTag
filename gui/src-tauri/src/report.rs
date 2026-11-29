@@ -103,7 +103,16 @@ pub(crate) fn write_summary(dest: &str, text: &str, protect: &[String]) -> Resul
         return Err(format!("cannot write {dest}: it is {p}, which is never written (choose another name)"));
     }
     let part = format!("{dest}.part");
-    let done = std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, dest));
+    // A `<dest>.part` left as a link (hard or symbolic) to a protected file
+    // must not be written through: drop that name first and create the part
+    // file anew (review of the 1.16.5 UI-test fixes, F2).
+    std::fs::remove_file(&part).ok();
+    let done = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part)
+        .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
+        .and_then(|_| std::fs::rename(&part, dest));
     done.map_err(|e| {
         std::fs::remove_file(&part).ok();
         format!("cannot write {dest}: {e}")
@@ -239,6 +248,30 @@ mod tests {
         assert!(e.starts_with(TOO_LARGE_PREFIX), "{e}");
         assert!(e.contains("the limit is 128 MB"), "{e}");
         std::fs::remove_file(&f).ok();
+    }
+
+    // A stale `<dest>.part` linked to a protected file is not written through.
+    #[cfg(unix)]
+    #[test]
+    fn summary_part_link_never_truncates_its_target() {
+        let src = tmp("source.tsv");
+        std::fs::write(&src, "spectrum\tdelta\nA\t1\n").unwrap();
+        let dest = tmp("shown.tsv");
+        let part = format!("{}.part", dest.display());
+        for hard in [true, false] {
+            std::fs::remove_file(&part).ok();
+            if hard {
+                std::fs::hard_link(&src, &part).unwrap();
+            } else {
+                std::os::unix::fs::symlink(&src, &part).unwrap();
+            }
+            let p = src.to_str().unwrap().to_string();
+            write_summary(dest.to_str().unwrap(), "x\n", std::slice::from_ref(&p)).unwrap();
+            assert_eq!(std::fs::read_to_string(&src).unwrap(), "spectrum\tdelta\nA\t1\n");
+            assert_eq!(std::fs::read_to_string(&dest).unwrap(), "x\n");
+        }
+        std::fs::remove_file(&src).ok();
+        std::fs::remove_file(&dest).ok();
     }
 
     // The corrections export (P4) never replaces the loaded SDRF: not by its

@@ -97,16 +97,11 @@ export function parseReport(text: string, path: string): Report {
   // tested first: they never collide with the others' names, and a mass-gap
   // report is recognised by its `cys` section.
   if (sections.has('alkylation_call')) kind = 'alkylation'
-  else if (sections.has('alkylation_tags_call')) {
-    // The tag call alone: read as an alkylation report's call from the tags
-    // (source tags, its format the alkt_run one), so one reader serves both.
-    kind = 'alkylationTags'
-    const has = (sec: string, key: string): boolean => rows.some((r) => r.section === sec && r.key === key)
-    for (const r of rows.filter((x) => x.section === 'alkylation_tags_call')) rows.push({ ...r, section: 'alkylation_call' })
-    if (!has('alkylation_call', 'source')) rows.push({ section: 'alkylation_call', key: 'source', value: 'tags', n: null, description: 'The call is that of the tags (no database).' })
-    const fmtRow = rows.find((r) => r.section === 'alkt_run' && r.key === 'format')
-    if (fmtRow && !has('alk_run', 'format')) rows.push({ ...fmtRow, section: 'alk_run' })
-  } else if (['call', 'pos', 'residue', 'model', 'nocall'].some((x) => sections.has(x))) kind = 'digest'
+  // The tag call alone (-alkylation_tags_out): alkylationCall reads its
+  // alkylation_tags_call section as the call, from the tags. Its rows stay
+  // as the file has them.
+  else if (sections.has('alkylation_tags_call')) kind = 'alkylationTags'
+  else if (['call', 'pos', 'residue', 'model', 'nocall'].some((x) => sections.has(x))) kind = 'digest'
   else if (sections.has('nlabel') || sections.has('heavy')) kind = 'label'
   else if (sections.has('hist') || sections.has('peak') || sections.has('cys')) kind = 'massgap'
   else throw new Error('not a digest, label, mass-gap, alkylation or precursor charge report: none of their sections or columns is present')
@@ -395,11 +390,14 @@ function alkylationPart(r: Report, sect: string): AlkylationPart {
 /// The call of an -alkylation_out report, read by (section, key) as
 /// doc/ALKYLATION-REPORT.md requires.
 export function alkylationCall(r: Report): AlkylationCall {
-  const v = (k: string): string | undefined => value(r, 'alkylation_call', k)
-  const { status, reagent, share, binned, voted, reason } = alkylationPart(r, 'alkylation_call')
+  // B-1: a report from tags alone has the tag call's section, from the tags.
+  const tagsOnly = r.kind === 'alkylationTags'
+  const sec = tagsOnly ? 'alkylation_tags_call' : 'alkylation_call'
+  const v = (k: string): string | undefined => value(r, sec, k)
+  const { status, reagent, share, binned, voted, reason } = alkylationPart(r, sec)
   const placed = row(r, 'alkylation_placement_call', 'status') != null
-  const source = v('source')
-  const format = num(value(r, 'alk_run', 'format'))
+  const source = tagsOnly ? 'tags' : v('source')
+  const format = num(value(r, tagsOnly ? 'alkt_run' : 'alk_run', 'format'))
   // Codex6 review n1: from format 4 the tag call's denominator holds its
   // abstentions; the call of the report is the tag call unless it comes
   // from the placements (source), and a format 1 report has no tag call.
