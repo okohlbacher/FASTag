@@ -259,6 +259,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     const snap = always || diffNames(originValues, values).length > 0
     if (snap) setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), dbNone })
     setPresetError(null)
+    // An import's report and its Undo belong to the form it replaced (round 2).
+    setImportNote(null)
     const c = carryInputs(values, v, taskOf(o) ?? null, originValues, common)
     // Said when something was kept, dropped or replaced, or when Undo can
     // bring back an earlier form.
@@ -409,7 +411,9 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       tagsOut = imp.out
       setOut(tagsOut)
     }
-    replaceValues(tagsOut ? { ...imp.values, ...rebaseOutputs(imp.values, tagsOut) } : imp.values)
+    // The reports go beside the tags output, unless the INI names its own
+    // (a full run's INI keeps its paths, review round 2).
+    replaceValues(tagsOut && !imp.out ? { ...imp.values, ...rebaseOutputs(imp.values, tagsOut) } : imp.values)
     setCarried({ text: `Imported ${file}.`, gen: formGen + 1 })
     setRevealed(new Set())
     setTaskConfirmed(true)
@@ -526,7 +530,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // FASTag's defaults and stays unlabelled. Returns the Undo, which puts
   // the form, its origin and base back as they were.
   function takeRun(runInput: string, runOut: string, params: Record<string, unknown>, workflow?: string | null): () => void {
-    const before = { input, out, values, origin, originValues, edited: new Set(edited.current) }
+    const before = { input, out, values, origin, originValues, edited: new Set(edited.current), dbNone }
     const task = workflow ? taskById(workflow) : undefined
     const o: Origin = task ? { kind: 'builtin', id: task.id } : DEFAULTS
     const ov = startValues(baseOf(o), runOut)
@@ -565,6 +569,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       setOriginValues(before.originValues)
       setRawValues(before.values)
       setFormGen((g) => g + 1)
+      // The form's own None again (review round 2).
+      setDbNoneRaw(before.dbNone)
       edited.current = before.edited
     }
   }

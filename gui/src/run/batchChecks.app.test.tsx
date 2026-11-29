@@ -119,9 +119,13 @@ describe('checks before a batch: review round 1', () => {
     await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML'])
     await waitFor(() => expect(within(section()).getByText(/1 file checked/)).toBeDefined())
-    // Replaced by an ion-trap file meanwhile.
+    // Replaced by an ion-trap file meanwhile; while it is read again Run waits (round 2).
     mock.probeOutputs['/d/a.mzML'] = iontrapProbe
+    mock.holdProbes = true
     await act(async () => void window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(queueRun().disabled).toBe(true))
+    mock.holdProbes = false
+    await act(async () => mock.releaseProbes())
     await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')).not.toBeNull())
   })
 })

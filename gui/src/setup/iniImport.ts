@@ -104,12 +104,16 @@ const APP_SET = new Set(['progress', 'no_progress', 'log', 'debug', 'version', '
 function formValue(name: string, e: IniEntry): ParamValue | null {
   const spec = PARAM_BY_NAME.get(name)!
   if (spec.type === 'bool') {
-    // Only what TOPP writes: true or false (review round 1: "ture" is no false).
-    const b = Array.isArray(e.value) ? '' : e.value.trim().toLowerCase()
-    return b === 'true' ? true : b === 'false' || b === '' ? false : null
+    // Only what TOPP writes: true or false (review rounds 1 and 2: "ture",
+    // an empty value or a list is no false).
+    if (Array.isArray(e.value)) return null
+    const b = e.value.trim().toLowerCase()
+    return b === 'true' ? true : b === 'false' ? false : null
   }
   if (spec.type === 'string-list') return Array.isArray(e.value) ? e.value : String(e.value) === '' ? [] : [String(e.value)]
-  const v = Array.isArray(e.value) ? e.value.join(' ') : String(e.value)
+  // A list for a single value (round 2): refused, not joined.
+  if (Array.isArray(e.value)) return null
+  const v = String(e.value)
   if (spec.type === 'double' && /e/i.test(v) && Number.isFinite(Number(v))) return String(Number(v))
   return v
 }
@@ -145,7 +149,7 @@ export function iniToValues(p: IniParse, defaults: Record<string, ParamValue>): 
     const v = formValue(e.name, e)
     if (APP_SET.has(e.name)) continue
     if (v === null) {
-      r.invalid.push({ name: e.name, value: String(e.value), why: 'not true or false' })
+      r.invalid.push({ name: e.name, value: Array.isArray(e.value) ? e.value.join(', ') : String(e.value), why: PARAM_BY_NAME.get(e.name)?.type === 'bool' ? 'not true or false' : 'a list where one value is expected' })
       continue
     }
     if (!rendered.has(e.name)) {
@@ -204,9 +208,14 @@ export function parsePresetFile(text: string): { name: string; preset: StoredPre
   if (!o || typeof o !== 'object' || o.fastagPreset !== 1 || typeof o.name !== 'string' || !o.name.trim()) return { error: 'not a FASTag preset file' }
   const p = normalizePreset(o.preset)
   if (!p) return { error: 'the preset in the file cannot be read' }
+  // A workflow this app does not know is no FASTag defaults (round 2).
+  const base = (o.preset as unknown as { base?: unknown }).base
+  if (typeof base === 'string' && base !== 'defaults' && p.base !== base && p.base === 'defaults') return { error: `the preset is for a workflow this FASTag does not know (${base})` }
   // Each value as the file has it, of the parameter's own type (review
   // round 1: a list given as a string, a number as a switch, an object).
-  const given = ((o.preset as unknown as { diff?: Record<string, unknown> }).diff ?? {}) as Record<string, unknown>
+  // A v2 preset's diff, or a v1 preset's values as they are (round 2).
+  const stored = o.preset as unknown as { v?: unknown; diff?: Record<string, unknown> }
+  const given = (stored.v === 2 && stored.diff ? stored.diff : (stored as Record<string, unknown>)) as Record<string, unknown>
   const typed = (k: string, v: unknown): boolean => {
     const t = PARAM_BY_NAME.get(k)?.type
     if (t === 'bool') return typeof v === 'boolean'

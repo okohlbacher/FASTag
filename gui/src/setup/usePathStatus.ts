@@ -4,6 +4,40 @@
 
 import { useEffect, useState } from 'react'
 
+/// The paths not found, and whether the refresh on focus is still on its
+/// way: Run waits for it (review round 2).
+export function usePathStatusPending(paths: readonly string[]): { missing: string[]; pending: boolean } {
+  const key = [...new Set(paths)].sort().join('\n')
+  const [missing, setMissing] = useState<{ key: string; paths: string[]; at: number }>({ key: '', paths: [], at: -1 })
+  const [focusCount, setFocusCount] = useState(0)
+  useEffect(() => {
+    const onFocus = (): void => setFocusCount((n) => n + 1)
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+  useEffect(() => {
+    if (!key || typeof window.fastag.pathStatus !== 'function') {
+      setMissing({ key, paths: [], at: focusCount })
+      return
+    }
+    let gone = false
+    const t = setTimeout(() => {
+      window.fastag
+        .pathStatus(key.split('\n'))
+        .then((st) => !gone && setMissing({ key, paths: st.filter((x) => !x.exists).map((x) => x.path), at: focusCount }))
+        .catch(() => !gone && setMissing({ key, paths: [], at: focusCount }))
+    }, 200)
+    return () => {
+      gone = true
+      clearTimeout(t)
+    }
+  }, [key, focusCount])
+  const current = missing.key === key
+  // Held only while a refresh on focus is on its way (a file may have gone
+  // meanwhile); a path just chosen comes from the picker and is there.
+  return { missing: current ? missing.paths : [], pending: !!key && missing.key === key && missing.at !== focusCount }
+}
+
 export function usePathStatus(paths: readonly string[]): string[] {
   const key = [...new Set(paths)].sort().join('\n')
   const [missing, setMissing] = useState<{ key: string; paths: string[] }>({ key: '', paths: [] })

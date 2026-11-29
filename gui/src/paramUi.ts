@@ -26,8 +26,9 @@
 //
 // Help text. Reader: someone who has measured MS2 spectra but has not used a
 // tagger. `text` says what the setting does; `tip` says when to change it,
-// with a number where one helps. The CLI's own description stays the
-// technical line and is shown beside this text, so it is not repeated here.
+// with a number where one helps. The CLI's own description is shown in the
+// (?) only when it adds to this text (help/HelpPopover popoverTexts; none
+// with cliCovered), so this text must stand on its own.
 // Every fact in it must match src/FASTag.cpp, README.md, doc/DESIGN-digest.md
 // or doc/SPECIES-DETECTOR.md. It must not claim: that a tag, a database
 // match, a species call, a mass gap or a glyco flag is an identification;
@@ -111,7 +112,7 @@ export interface ParamUi {
 /// FASTag 1.14 removed these options: they failed their held-out tests. The
 /// CLI still accepts each name, with a warning and no effect, so that saved
 /// command lines and INI files keep working; the form never offers them.
-const REMOVED_1_14 = 'removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect'
+const REMOVED_1_14 = 'removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect'
 const REMOVED_1_14_HELP: ParamHelp = {
   text: 'Removed in FASTag 1.14 because it failed its held-out test. It has no effect; it is kept so that old command lines and INI files still run.'
 }
@@ -237,7 +238,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
   subsample_seed: {
     section: 'Sampling and checks',
-    depends: [{ on: ['subsample_fraction', 'subsample_spectra'], note: 'nothing is being subsampled', say: 'Spectra to read set below all spectra' }],
+    depends: [{ on: ['subsample_fraction', 'subsample_spectra'], note: 'nothing is being subsampled', say: 'Spectra to read set to a share or a count' }],
     help: {
       text: 'The starting number of the random choice. The same seed picks the same spectra again.',
       tip: 'Change it to draw a different random subset.'
@@ -641,7 +642,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Shortest tag placed',
     depends: [DB_UNUSED],
     help: {
-      text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5%.',
+      text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5 %.',
       tip: 'FASTag uses 0 by default. Database reduction sets 6 (the shortlist recipe), as FASTag does for MSFragger with trypsin; keep 6 there.'
     }
   },
@@ -894,7 +895,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     }
   },
   no_progress: {
-    hidden: 'TOPP boilerplate; unrelated to -progress',
+    hidden: 'TOPP boilerplate; unrelated to the progress option',
     help: {
       text: "A standard OpenMS option that hides OpenMS's own progress messages."
     }
@@ -918,7 +919,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     }
   },
   mzpeak_read_memory: {
-    hidden: 'ignored by the CLI: mzPeak is read in file order without a decode cache',
+    hidden: 'ignored by FASTag: mzPeak is read in file order without a decode cache',
     help: {
       text: 'Has no effect; kept so that old command lines still run.'
     }
@@ -1477,7 +1478,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     }
   },
   shortlist_defaults: {
-    hidden: '1.15.4 command-line option, not in the form (CLI default applies: the shortlist recipe)',
+    hidden: '1.15.4 option, not in the form (FASTag’s default applies: the shortlist recipe)',
     help: {
       text: 'Defaults of a tryptic shortlist run (shortlist, reduced FASTA or search configuration): recipe (the default) sets tag length 4, extension 6, gapped placement, E-value 10, 1 spectrum per protein, reconciliation length 6 and 2 missed cleavages unless you set them; plain keeps every option at its own default, as before 1.15.4.'
     }
@@ -1514,7 +1515,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Shortlist, advanced',
     depends: [SHORTLIST_READ],
     help: {
-      text: 'The E-value a tag needs for its placements to count for the shortlist. 10 by the shortlist recipe; for a metaproteome database use 100 (held-out test: 96% of the full-search peptides kept with 23% of an 870k-protein database).'
+      text: 'The E-value a tag needs for its placements to count for the shortlist. 10 by the shortlist recipe; for a metaproteome database use 100 (held-out test: 96 % of the full-search peptides kept with 23 % of an 870k-protein database).'
     }
   },
   shortlist_min_spectra: {

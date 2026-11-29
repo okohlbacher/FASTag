@@ -252,7 +252,7 @@ export const TASKS: readonly Task[] = [
     },
     outputs: ['out', 'shortlist_out', 'fasta_out', 'search_config_out'],
     settingsNote:
-      'The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2 missed cleavages) passed its held-out test with Sage on large metaproteome databases (96% of the full-search peptides kept with 20-33% of the proteins); the recipe default of the CLI, E-value 10, passed one held-out test with MSFragger and failed the next. Neither has a held-out test with Comet or another protease. Its values are under Advanced: Tagging (tag length, extension), Shortlist, advanced (spectra per protein, E-value, gapped), Placement, advanced (shortest tag) and Placement on the database (missed cleavages).',
+      'The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2 missed cleavages) passed its held-out test with Sage on large metaproteome databases (96 % of the full-search peptides kept with 20–33 % of the proteins); FASTag’s own recipe default, E-value 10, passed one held-out test with MSFragger and failed the next. Neither has a held-out test with Comet or another protease. Its values are under Advanced: Tagging (tag length, extension), Shortlist, advanced (spectra per protein, E-value, gapped), Placement, advanced (shortest tag) and Placement on the database (missed cleavages).',
     docs: { to: 'workflow-db-reduction', label: 'Database reduction' }
   },
   {

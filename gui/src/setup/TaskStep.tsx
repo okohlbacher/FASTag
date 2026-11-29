@@ -24,7 +24,7 @@ export const START_WHY = 'A short first run: tags from every spectrum, no FASTA 
 /// "IDs optional" when identifications are an optional input; "FASTA or
 /// shipped proteome" when its database reports take either (dbOptional).
 export function taskBadge(t: Task): string | null {
-  if (t.dbOptional) return 'FASTA or shipped proteome'
+  if (t.dbOptional) return 'FASTA, shipped proteome or none'
   if ((t.required ?? []).some((n) => (PARAM_BY_NAME.get(n)?.formats ?? []).includes('fasta'))) return 'needs FASTA'
   if ((t.optionalInputs ?? []).includes('census_ids')) return 'IDs optional'
   return null
@@ -36,6 +36,8 @@ export function youNeed(t: Task | null): string {
   const opt = (t?.optionalInputs ?? [])
     .filter((n) => !INPUTS[n]?.after)
     .map((n) => (t?.dbOptional && n === 'recon_fasta' ? 'protein database (your FASTA or a shipped proteome)' : inputLabel(n).replace(/^Your /, 'your ').toLowerCase()))
+  // Mass-shift survey: the database is one choice to make, None included (review round 2).
+  if (t?.dbOptional) return `spectra + a protein database choice: your FASTA, a shipped proteome, or none (the tags only)${opt.filter((x) => !x.startsWith('protein database')).length ? `; optional: ${opt.filter((x) => !x.startsWith('protein database')).join(', ')}` : ''}`
   return ['spectra', ...req].join(' + ') + (opt.length ? `; optional: ${opt.join(', ')}` : '')
 }
 

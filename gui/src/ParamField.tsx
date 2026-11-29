@@ -75,8 +75,9 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
     </span>
   )
   const helpId = `h-${spec.name}`
-  // The help is one line in words (hintText); the full CLI description is
-  // in the (?) popover and the line's tooltip, so no field needs a 'more'.
+  // The help is one line in words (hintText); the full text is in the (?)
+  // popover (the CLI's description only where it adds to it, cliCovered)
+  // and the line's tooltip, so no field needs a 'more'.
   const helpRef = useRef<HTMLParagraphElement>(null)
   // Custom chosen in a steps select, before a value of its own is typed.
   const [customStep, setCustomStep] = useState(false)

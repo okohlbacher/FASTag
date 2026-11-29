@@ -90,6 +90,14 @@ describe('Import INI', () => {
     expect(importReport('f.ini', other).notTaken[0]).toBe('The file is for IDFilter, not FASTag: only the names FASTag knows were read.')
   })
 
+  it('refuses a list for one value and an empty switch (review round 2)', () => {
+    let x = ini.replace('<ITEM name="recon_fasta" value=""', '<ITEMLIST name="recon_fasta" type="input-file"><LISTITEM value="/d/h.fasta"/></ITEMLIST><ITEM name="x_unused" value=""')
+    x = item(x, 'res_conf', '')
+    const r = iniToValues(parseIni(x), initialValues())
+    expect(r.invalid.map((i) => [i.name, i.why])).toEqual(expect.arrayContaining([['recon_fasta', 'a list where one value is expected'], ['res_conf', 'not true or false']]))
+    expect(r.values['recon_fasta']).toBe('')
+  })
+
   it('says why a file is not an INI', () => {
     expect(parseIni('not xml at all <').error).toBe('not a well-formed XML file')
     expect(parseIni('<?xml version="1.0"?><root/>').error).toBe('not a TOPP parameter file (no PARAMETERS element)')
@@ -112,6 +120,9 @@ describe('preset files', () => {
     expect(bad.dropped.sort()).toEqual(['extension', 'fixed_modifications', 'other', 'res_conf'])
     expect(bad.preset.diff).toEqual({})
     expect(parsePresetFile('{"x":1}')).toEqual({ error: 'not a FASTag preset file' })
+    // Round 2: a workflow this app does not know; a v1 preset's flat values.
+    expect(parsePresetFile(JSON.stringify({ fastagPreset: 1, name: 'N', preset: { v: 2, base: 'builtin:no-such', diff: {} } }))).toEqual({ error: 'the preset is for a workflow this FASTag does not know (builtin:no-such)' })
+    expect(parsePresetFile(JSON.stringify({ fastagPreset: 1, name: 'Old', preset: { tag_length: '5' } }))).toMatchObject({ preset: { diff: { tag_length: '5' } }, dropped: [] })
     expect(parsePresetFile('nope')).toEqual({ error: 'not a preset file (not JSON)' })
   })
 })

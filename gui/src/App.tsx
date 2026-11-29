@@ -38,7 +38,7 @@ import { useFinish } from './shell/useFinish'
 import { LANDING, runValues, taskById, type Origin, type TaskId } from './setup/tasks'
 import PlanFooter from './setup/PlanFooter'
 import { INPUTS, aboutParams, inputParams, taskInputs, type Step } from './setup/inputs'
-import { usePathStatus } from './setup/usePathStatus'
+import { usePathStatusPending } from './setup/usePathStatus'
 import { SECTION_OF } from './paramLayout'
 import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
@@ -408,9 +408,14 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // run under a minute, else the question; Esc (@p ask) always asks.
   function requestCancel(ask = false): void {
     if (!running || run.cancelling) return
+    if (closeAsk) return
     if (ask || batchRunning || Date.now() - run.startedAt >= CONFIRM_CANCEL_AFTER_MS) setCancelAsk(true)
     else run.cancelRun()
   }
+  // The close question takes over: one modal at a time (review round 2).
+  useEffect(() => {
+    if (closeAsk && cancelAsk !== null) setCancelAsk(false)
+  }, [closeAsk, cancelAsk])
   // The run ended while the question was open: nothing left to ask.
   useEffect(() => {
     if (cancelAsk !== null && (!running || (run.activeInput ?? '') !== cancelAsk)) setCancelAsk(false)
@@ -462,7 +467,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   async function overviewAction(a: TileAction): Promise<void> {
     // Not over a value the CLI would refuse, a file not found or a check
     // that holds Run: Run is disabled for them too (review round 1).
-    if (busy || blocked || notFound.length > 0 || inspector.held) return
+    if (busy || blocked || notFound.length > 0 || pathsPending || inspector.held) return
     let set: Record<string, ParamValue>
     if (a.kind === 'add-fasta') {
       const p = await window.fastag.pickFile(FASTA_FORMATS)
@@ -487,8 +492,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // they block Run as a missing input does.
   // The spectra too (A-4 of the 1.16.5 UI test): a single input not on disk
   // holds Run as a missing FASTA does.
-  const notFound = usePathStatus([...(batchMode || !input ? [] : [input]), ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values)])
-  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !batchMode && !blocked && !inspector.held && notFound.length === 0
+  const pathStatus = usePathStatusPending([...(batchMode || !input ? [] : [input]), ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values)])
+  const notFound = pathStatus.missing
+  // An answer still on its way (a refresh on focus) holds Run too.
+  const pathsPending = pathStatus.pending
+  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !batchMode && !blocked && !inspector.held && notFound.length === 0 && !pathsPending
   // A file not found is refused in the run bar too, with its field's step.
   const refused = useMemo(
     () => [...session.refused, ...notFound.map((p) => ({ params: ['in_file'], note: `Not found: ${p}. Choose it again in Inputs.` }))],
@@ -691,7 +699,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           session.setTaskConfirmed(true)
           setRunOnConfirm(true)
         } else if (jobs.length > 0) {
-          if (!batchRunning && !running && bin?.ok && !blocked && !batchChecks.held && notFound.length === 0 && run.remaining > 0) void run.runBatch()
+          if (!batchRunning && !running && bin?.ok && !blocked && !batchChecks.held && notFound.length === 0 && !pathsPending && run.remaining > 0) void run.runBatch()
         } else if (canRun) void run.run()
         break
       case 'cancel':
@@ -852,7 +860,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // the slot Run has elsewhere; filled on Outputs, the wizard's last step
   // (doc/GUI-SETUP-WIZARD.md 2.3). After a failed batch with nothing left,
   // Retry failed takes the slot.
-  const queueDisabled = batchRunning || running || !bin?.ok || !!blocked || notFound.length > 0 || batchChecks.held
+  const queueDisabled = batchRunning || running || !bin?.ok || !!blocked || notFound.length > 0 || pathsPending || batchChecks.held
   // Why the queue's Run is disabled, said beside it (as in the run bar).
   const queueBlocked = !busy && (Object.keys(session.invalid).length > 0 || refused.length > 0)
   const queueHeld = !busy && !queueBlocked && jobs.length > 0 ? batchChecks.heldWhy : null

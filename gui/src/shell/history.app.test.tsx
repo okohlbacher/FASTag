@@ -8,7 +8,7 @@
 import { act, screen, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { click, flush, goTo, pickSingle, renderApp, runButton } from '../testing/render'
+import { addBatch, click, flush, goTo, pickSingle, renderApp, runButton } from '../testing/render'
 import { shellLine } from '../app/format'
 import { formValue } from '../testing/lastUsed'
 import type { RunRecord } from '../types'
@@ -610,6 +610,20 @@ describe('History: Re-run of a moved input', () => {
     await click((await action(row, 'Re-run'))!)
     await flush()
     expect(mock.runCalls).toHaveLength(0)
-    expect((await screen.findByRole('alert')).textContent).toMatch(/Not started: the spectra file of this run is not found/)
+    expect(screen.getByRole('status', { name: 'History' }).textContent).toMatch(/Not started: \/d\/missing-a\.mzML is not there/)
+  })
+})
+
+describe('History: Re-run of a file queued in the batch (review round 2)', () => {
+  it('is not started: the job is the batch\'s', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { tag_length: '5' } })]
+    const [row] = await history()
+    await click((await action(row, 'Re-run'))!)
+    await flush()
+    expect(mock.runCalls).toHaveLength(0)
+    expect(screen.getByRole('status', { name: 'History' }).textContent).toMatch(/Not started: a\.mzML is queued in the batch/)
   })
 })

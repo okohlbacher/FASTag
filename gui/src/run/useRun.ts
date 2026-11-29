@@ -694,16 +694,19 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     const inFile = typeof call.in === 'string' ? call.in : ''
     const outFile = typeof call.out === 'string' ? call.out : ''
     if (!inFile || !outFile) return false
-    // Its spectra are where they were (review round 1): else not started,
-    // as a missing input holds Run in Setup.
+    // Not started, said where Re-run was chosen (History's note): a file
+    // queued in the batch is the batch's (review round 2), and its spectra
+    // and the files it reads must be where they were (rounds 1 and 2).
+    if (jobs.some((j) => j.input === inFile))
+      throw new Error(`Not started: ${baseName(inFile)} is queued in the batch. Run the batch, or remove the file from the queue first.`)
+    const sentParams = (call.params ?? {}) as Record<string, unknown>
+    const reads = [inFile, ...Object.entries(sentParams).filter(([k, v]) => PARAM_BY_NAME.get(k)?.type === 'input-file' && typeof v === 'string' && v.trim()).map(([, v]) => String(v))]
     const st = await Promise.resolve()
-      .then(() => window.fastag.pathStatus([inFile]))
+      .then(() => window.fastag.pathStatus(reads))
       .catch(() => null)
-    if (st && st[0] && !st[0].exists) {
-      hooks.onStart?.()
-      dispatch({ type: 'FAILURE', failure: { title: 'Not started: the spectra file of this run is not found', reasons: [{ text: `${inFile} is not there (moved or deleted?). Choose it again in Setup, or move it back.` }] } })
-      return false
-    }
+    const gone = (st ?? []).filter((x) => !x.exists).map((x) => x.path)
+    if (gone.length)
+      throw new Error(`Not started: ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not there (moved or deleted?). Move ${gone.length === 1 ? 'it' : 'them'} back, or choose ${gone.length === 1 ? 'it' : 'them'} again in Setup.`)
     return single(inFile, outFile, call)
   }
 
@@ -774,7 +777,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // seen a file just added (the CLI would refuse each mzPeak job, rc 6).
     const refusedNow = conflicts(toRun(values), { inputs: jobs.map((j) => j.input) })
     if (refusedNow.length) {
-      dispatch({ type: 'FAILURE', failure: { title: 'Not started: the CLI would refuse these settings', reasons: refusedNow.map((c) => ({ text: c.note })) } })
+      dispatch({ type: 'FAILURE', failure: { title: 'Not started: FASTag would refuse these settings', reasons: refusedNow.map((c) => ({ text: c.note })) } })
       return
     }
     window.fastag.saveLast(lastOf(values))

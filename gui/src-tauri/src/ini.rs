@@ -278,24 +278,21 @@ pub fn read_settings_file(path: &Path) -> Result<String, String> {
     })
 }
 
-/// The ending of a preset file (Export preset…; drop.rs routes it).
-pub const PRESET_SUFFIX: &str = ".fastag-preset.json";
-
 /// @p text is a preset file as Export preset… writes it.
 fn is_preset_text(text: &str) -> bool {
     serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.get("fastagPreset") == Some(&serde_json::json!(1)) && v.get("preset").is_some_and(|p| p.is_object()))
 }
 
-/// Write the preset file @p text to @p path (the path the save dialog gave,
-/// ending in PRESET_SUFFIX): never over a folder or another kind of file,
+/// Write the preset file @p text to @p path (the path the save dialog
+/// confirmed, a .json name): never over a folder or another kind of file,
 /// through a temporary file of a fresh name created anew (never one that is
 /// there, never through a link) and a rename, so a failed write leaves no
 /// half file. The rename replaces an existing preset file on every platform.
 pub fn write_settings_file(path: &Path, text: &str) -> Result<(), String> {
     use std::io::Write;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    if !name.to_ascii_lowercase().ends_with(PRESET_SUFFIX) {
-        return Err(format!("{} is not a preset file ({PRESET_SUFFIX})", path.display()));
+    if !name.to_ascii_lowercase().ends_with(".json") {
+        return Err(format!("{} is not a preset file (.json)", path.display()));
     }
     if !path.is_absolute() {
         return Err(format!("{} is not an absolute path", path.display()));
@@ -354,7 +351,18 @@ pub async fn settings_file_open(app: AppHandle) -> Result<Option<SettingsFile>, 
 #[tauri::command]
 pub fn settings_file_read(grants: tauri::State<'_, SettingsGrants>, path: String) -> Result<String, String> {
     let p = PathBuf::from(&path);
-    let granted = grants.0.lock().map(|g| g.iter().any(|x| x == &p)).unwrap_or(false);
+    // A grant is used once (review round 2): the file read is the one dropped.
+    let granted = grants
+        .0
+        .lock()
+        .map(|mut g| match g.iter().position(|x| x == &p) {
+            Some(i) => {
+                g.remove(i);
+                true
+            }
+            None => false,
+        })
+        .unwrap_or(false);
     if !granted {
         return Err(format!("{path} was not dropped on the window"));
     }
@@ -373,14 +381,10 @@ pub async fn settings_file_save(app: AppHandle, name: String, text: String) -> R
         let Some(chosen) = app.dialog().file().add_filter("FASTag preset", &["json"]).set_file_name(name).blocking_save_file() else {
             return Ok(None);
         };
-        let mut path = chosen.into_path().map_err(|e| e.to_string())?;
-        // The dialog may drop the double extension: the file stays a preset file.
-        let lower = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
-        if !lower.ends_with(PRESET_SUFFIX) {
-            let full = path.display().to_string();
-            let base = if lower.ends_with(".json") { full[..full.len() - ".json".len()].to_string() } else { full };
-            path = PathBuf::from(format!("{base}{PRESET_SUFFIX}"));
-        }
+        // Written where the dialog confirmed it, never renamed after (review
+        // round 2: a changed name could replace another file unasked); a
+        // name without .json is refused.
+        let path = chosen.into_path().map_err(|e| e.to_string())?;
         write_settings_file(&path, &text)?;
         Ok(Some(path.display().to_string()))
     })
@@ -551,7 +555,8 @@ mod tests {
         // Over an existing preset file: replaced, no temporary file left.
         write_settings_file(&p, preset).unwrap();
         assert_eq!(std::fs::read_dir(&d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".tmp")).count(), 0);
-        assert!(write_settings_file(&d.join("other.json"), preset).unwrap_err().contains("not a preset file"));
+        // A .json name the save dialog confirmed is written as it is.
+        write_settings_file(&d.join("other.json"), preset).unwrap();
         assert!(write_settings_file(&d.join("x.ini"), preset).unwrap_err().contains("not a preset file"));
         assert!(write_settings_file(&d.join("y.fastag-preset.json"), "{\"other\": true}").unwrap_err().contains("not a FASTag preset"));
         std::fs::create_dir_all(d.join("folder.fastag-preset.json")).unwrap();

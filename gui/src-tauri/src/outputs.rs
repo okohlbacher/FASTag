@@ -193,6 +193,15 @@ fn same_file(a: &Path, b: &Path) -> bool {
     a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y)
 }
 
+/// @p p as a key that two spellings of one path share even when the file
+/// does not exist yet: its folder canonical (links, `..`), its name, both
+/// compared without case (a case-insensitive volume; a stricter key only
+/// makes a backup skip one more name). Review round 2 of the F1 fixes.
+fn path_key(p: &Path) -> String {
+    let dir = p.parent().map(|d| d.canonicalize().unwrap_or_else(|_| d.to_path_buf())).unwrap_or_default();
+    dir.join(p.file_name().unwrap_or_default()).display().to_string().to_lowercase()
+}
+
 fn is_input(p: &Path, inputs: &[PathBuf]) -> bool {
     inputs.iter().any(|i| same_file(p, i))
 }
@@ -263,7 +272,8 @@ pub fn previous_name(p: &Path, reserved: &[PathBuf]) -> PathBuf {
         s.push(suffix);
         PathBuf::from(s)
     };
-    let free = |c: &PathBuf| std::fs::symlink_metadata(c).is_err() && !reserved.iter().any(|r| same_file(r, c));
+    let keys: Vec<String> = reserved.iter().map(|r| path_key(r)).collect();
+    let free = |c: &PathBuf| std::fs::symlink_metadata(c).is_err() && !keys.contains(&path_key(c));
     std::iter::once(with(PREVIOUS.to_string()))
         .chain((2..).map(|n| with(format!("{PREVIOUS}-{n}"))))
         .find(free)
@@ -283,17 +293,36 @@ pub struct SetAside {
 /// so a rename, never a copy). A rename that fails puts back those already
 /// moved and refuses the run: it would otherwise overwrite the file in place.
 /// @p reserved: every path the run writes or reads (no backup goes there).
+#[cfg(test)]
 pub fn set_aside(existing: &[PathBuf], reserved: &[PathBuf]) -> Result<Vec<SetAside>, String> {
-    set_aside_with(existing, reserved, |a, b| std::fs::rename(a, b))
+    apply_aside(&plan_aside(existing, reserved), |a, b| std::fs::rename(a, b))
 }
 
-pub fn set_aside_with(existing: &[PathBuf], reserved: &[PathBuf], rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Result<Vec<SetAside>, String> {
-    let mut done: Vec<SetAside> = Vec::new();
+/// Where each of @p existing goes (no file is moved yet): recorded in the
+/// run's marker before the moves, so a kill between two moves still finds
+/// each backup (review round 2).
+pub fn plan_aside(existing: &[PathBuf], reserved: &[PathBuf]) -> Vec<SetAside> {
+    let mut plan: Vec<SetAside> = Vec::new();
     for orig in existing {
         let mut taken: Vec<PathBuf> = reserved.to_vec();
-        taken.extend(done.iter().map(|a| a.kept.clone()));
-        let kept = previous_name(orig, &taken);
-        if let Err(e) = rename(orig, &kept) {
+        taken.extend(plan.iter().map(|a| a.kept.clone()));
+        plan.push(SetAside { orig: orig.clone(), kept: previous_name(orig, &taken) });
+    }
+    plan
+}
+
+#[cfg(test)]
+pub fn set_aside_with(existing: &[PathBuf], reserved: &[PathBuf], rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Result<Vec<SetAside>, String> {
+    apply_aside(&plan_aside(existing, reserved), rename)
+}
+
+/// Move each earlier file of @p plan aside; a move that fails puts back the
+/// ones done and refuses the run.
+pub fn apply_aside(plan: &[SetAside], rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Result<Vec<SetAside>, String> {
+    let mut done: Vec<SetAside> = Vec::new();
+    for a in plan {
+        let (orig, kept) = (a.orig.clone(), a.kept.clone());
+        if let Err(e) = rename(&orig, &kept) {
             let mut stranded = Vec::new();
             for a in done.iter().rev() {
                 if rename(&a.kept, &a.orig).is_err() {
@@ -322,9 +351,9 @@ pub fn settle(aside: &[SetAside], ok: bool, c: &mut Cleanup) {
         if ok && is_regular_file(&a.orig) {
             let _ = std::fs::remove_file(&a.kept);
         } else if !taken && std::fs::rename(&a.kept, &a.orig).is_ok() {
-            if !ok {
-                c.restored.push(a.orig.display().to_string());
-            }
+            // Also after a finished run that wrote nothing there: the file
+            // is the earlier run's, not this one's (History, review round 2).
+            c.restored.push(a.orig.display().to_string());
         } else {
             c.kept.push(a.kept.display().to_string());
         }
@@ -366,7 +395,17 @@ pub fn cleanup_with(
             c.removed.push(shown);
             continue;
         }
-        let to = incomplete_name(path);
+        // Never over a file that is there (review round 2): the first free
+        // of <name>.incomplete, <name>.incomplete-2, ...
+        let first = incomplete_name(path);
+        let to = std::iter::once(first.clone())
+            .chain((2..1000).map(|n| {
+                let mut s = first.as_os_str().to_owned();
+                s.push(format!("-{n}"));
+                PathBuf::from(s)
+            }))
+            .find(|c| std::fs::symlink_metadata(c).is_err())
+            .unwrap_or(first);
         if rename(path, &to).is_ok() {
             c.renamed.push(to.display().to_string());
         } else {
@@ -615,6 +654,11 @@ mod tests {
         let c = cleanup_with(&paths, &[PathBuf::from("/nonexistent/in.mzML")], denied, |a, b| std::fs::rename(a, b));
         assert_eq!(c.renamed, vec![format!("{}.incomplete", out.display())]);
         assert!(!out.exists() && d.join("a.tags.tsv.incomplete").exists());
+        // Round 2: never renamed over a file at <name>.incomplete.
+        std::fs::write(&out, "partial again").unwrap();
+        let c = cleanup_with(&paths, &[PathBuf::from("/nonexistent/in.mzML")], denied, |a, b| std::fs::rename(a, b));
+        assert_eq!(c.renamed, vec![format!("{}.incomplete-2", out.display())]);
+        assert_eq!(std::fs::read_to_string(d.join("a.tags.tsv.incomplete")).unwrap(), "partial");
         // Neither works: reported, not hidden.
         std::fs::write(&out, "partial").unwrap();
         let c = cleanup_with(&paths, &[PathBuf::from("/x")], denied, |_, _| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)));
@@ -664,7 +708,9 @@ mod tests {
         std::fs::write(&tags, "new tags").unwrap();
         let mut c = Cleanup::default();
         settle(&aside, true, &mut c);
-        assert!(c.is_empty());
+        // The QC file the run did not write is the earlier run's again.
+        assert_eq!(c.restored, vec![qc.display().to_string()]);
+        assert!(c.removed.is_empty() && c.kept.is_empty());
         assert_eq!(std::fs::read_to_string(&tags).unwrap(), "new tags");
         assert_eq!(std::fs::read_to_string(&qc).unwrap(), "earlier qc", "not written by the run: as before");
         assert!(!d.join("a.tags.tsv.previous").exists() && !d.join("a.qc.tsv.previous").exists());
@@ -678,6 +724,9 @@ mod tests {
         std::fs::write(&tags, "earlier").unwrap();
         std::fs::write(d.join("a.tags.tsv.previous"), "kept from a crash").unwrap();
         assert_eq!(previous_name(&tags, &[]), d.join("a.tags.tsv.previous-2"));
+        // Round 2: nor one spelled another way (a `..`, another case).
+        std::fs::create_dir_all(d.join("x")).unwrap();
+        assert_eq!(previous_name(&tags, &[d.join("x").join("..").join("A.TAGS.TSV.previous-2")]), d.join("a.tags.tsv.previous-3"));
         // Codex review 1: never a path the run writes (a custom output named so).
         assert_eq!(previous_name(&tags, &[d.join("a.tags.tsv.previous-2")]), d.join("a.tags.tsv.previous-3"));
         let qc = d.join("a.qc.tsv");

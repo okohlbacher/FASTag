@@ -8,7 +8,7 @@
 // While a run is in flight, a locked summary of what it uses.
 
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type RefObject } from 'react'
-import { BRIEF_HINT, SECTIONS, SECTION_OF, PARAM_BY_NAME, type Dependency, type Section, UNIT_PARAMS, choiceText, defaultText, dependsOf, forcedValue, humanName, inertDependency, masterSet, masters, recipeNote, unknownParams, unitOf, unplacedParams } from '../paramLayout'
+import { BRIEF_HINT, SECTIONS, SECTION_OF, PARAM_BY_NAME, type Dependency, type Section, UNIT_PARAMS, choiceText, defaultText, uiOf, dependsOf, forcedValue, humanName, inertDependency, masterSet, masters, recipeNote, unknownParams, unitOf, unplacedParams } from '../paramLayout'
 import ParamField, { type ParamValue } from '../ParamField'
 import { disclosure } from '../disclosure'
 import { baseName } from '../digestReport'
@@ -1141,7 +1141,10 @@ export default function SetupForm({
               <input type="radio" name="db-choice" value="shipped" checked={dbShown === 'shipped'} onChange={() => pickDb('shipped')} />
               A shipped proteome
             </label>
-            {proteomeSpec && <HelpPopover name="recon_proteome" label="Shipped proteome" description={proteomeSpec.description} deflt="none" />}
+            {proteomeSpec && (
+              // The app's own text, no command-line flag (review round 2).
+              <HelpPopover name="recon_proteome" label="Shipped proteome" description="" more={uiOf('recon_proteome').help?.text} tip={uiOf('recon_proteome').help?.tip} covered deflt="none" />
+            )}
           </span>
           <select
             id="p-recon_proteome"
@@ -1199,9 +1202,10 @@ export default function SetupForm({
             <HelpPopover
               name="fragment_tolerance"
               label="Instrument"
-              description="Ion-trap MS2 that the file marks as such are tagged at 0.5 Da whatever the preset; the reports use the preset's tolerance."
+              description=""
+              covered
               deflt=""
-              more="A preset sets the fragment tolerance and how the MS/MS spectra are read. Choose the analyser that measured the fragments: Orbitrap, TOF or Astral 20 ppm, timsTOF 30 ppm, ion trap 0.5 Da; Custom shows the tolerance and its unit."
+              more="While Tolerance by analyser is on (the default), ion-trap MS2 that the file marks as such are tagged at 0.5 Da whatever the preset; the placement and mass-shift reports use the preset's tolerance. A preset sets the fragment tolerance and how the MS/MS spectra are read. Choose the analyser that measured the fragments: Orbitrap, TOF or Astral 20 ppm, timsTOF 30 ppm, ion trap 0.5 Da; Custom shows the tolerance and its unit."
               flags={['fragment_tolerance', 'fragment_tolerance_unit', 'ion_series', 'ion_series_hybrid'].map((n) => ({
                 name: n,
                 deflt: PARAM_BY_NAME.get(n) ? defaultText(PARAM_BY_NAME.get(n)!) : ''

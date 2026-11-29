@@ -86,7 +86,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
   // Run anyway, by check id, for the files it named when it was chosen: a
   // file added later with the same flag asks again (review round 1).
   const [answered, setAnswered] = useState<Map<string, readonly string[]>>(() => new Map())
-  const busy = useRef(false)
+  const busy = useRef<object | null>(null)
   const [retry, setRetry] = useState(0)
   // The files are read again when the window gets the focus back (a file
   // replaced, repaired or moved meanwhile), and a file that left the queue
@@ -121,13 +121,22 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
 
   // One probe at a time, the queue's order: the next once one has ended.
   const next = inputs.find((p) => !(p in probes)) ?? inputs.find((p) => probes[p].gen !== gen)
+  // busy: the token of the probe in flight. A probe of an effect run that
+  // was cleaned up still holds it until it ends (one probe at a time, review
+  // round 2), then asks for the next.
   useEffect(() => {
     if (!active || !caps?.probeInput || !next || busy.current) return
-    busy.current = true
+    const token = {}
+    busy.current = token
     let live = true
     const at = gen
+    const release = (): void => {
+      if (busy.current !== token) return
+      busy.current = null
+      if (!live) setRetry((n) => n + 1)
+    }
     const done = (p: Omit<Probed, 'gen'>): void => {
-      busy.current = false
+      release()
       if (live) setProbes((m) => ({ ...m, [next]: { ...p, gen: at } }))
     }
     window.fastag
@@ -136,8 +145,8 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
         // Superseded by the single-file inspector's probe (one generation
         // per kind, inspect.rs): asked again shortly, never kept.
         if (!r.ok && r.reason && /superseded/i.test(r.reason)) {
-          busy.current = false
-          if (live) setTimeout(() => live && setRetry((n) => n + 1), 300)
+          release()
+          setTimeout(() => setRetry((n) => n + 1), 300)
           return
         }
         done(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) })
@@ -145,12 +154,14 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
       .catch((e: unknown) => done({ error: e instanceof Error ? e.message : String(e) }))
     return () => {
       live = false
-      busy.current = false
     }
   }, [active, caps?.probeInput, next, retry, gen])
 
   const checks = useMemo(() => {
-    if (!caps?.probeInput) return []
+    // The settings' own checks, once (they name no file), also with a CLI
+    // that cannot read the files first (review round 2).
+    const own = (o.settings ?? []).filter((c) => c.level !== 'info').map((c) => ({ check: c, files: [] as string[] }))
+    if (!caps?.probeInput) return own
     const perFile = inputs
       .filter((p) => probes[p])
       .map((p) => ({
@@ -164,12 +175,12 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
           probeError: probes[p].error ?? null
         }).checks
       }))
-    // The settings' own checks, once (they name no file).
-    const own = (o.settings ?? []).filter((c) => c.level !== 'info').map((c) => ({ check: c, files: [] as string[] }))
     return [...own.filter((x) => x.check.level === 'block'), ...mergeChecks(perFile), ...own.filter((x) => x.check.level !== 'block')]
   }, [inputs, probes, values, caps, o.settings])
 
-  const probed = inputs.filter((p) => p in probes).length
+  // A file read before the window was left counts as not read yet: Run
+  // waits until it is read again (review round 2), its earlier checks shown.
+  const probed = inputs.filter((p) => p in probes && probes[p].gen === gen).length
   const pending = !!caps?.probeInput && probed < inputs.length
   const blocks = checks.filter((c) => c.check.level === 'block')
   const isAnswered = (c: BatchCheck): boolean => {

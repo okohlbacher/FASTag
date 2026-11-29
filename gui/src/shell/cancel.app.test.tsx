@@ -118,3 +118,17 @@ describe('Cancel: review round 1', () => {
     expect(mock.cancelCalls).toBe(0)
   })
 })
+
+describe('Cancel: review round 2', () => {
+  it('the close question takes over from an open cancel question: one modal at a time', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await pickSingle(mock, '/d/a.mzML')
+    await click(runButton())
+    await key({ key: 'Escape' })
+    expect(screen.getByRole('alertdialog', { name: 'Stop a.mzML?' })).toBeDefined()
+    await act(async () => mock.emitCloseRequested('close'))
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1)
+    expect(screen.getByRole('alertdialog', { name: 'FASTag is running' })).toBeDefined()
+  })
+})

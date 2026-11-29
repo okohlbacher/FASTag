@@ -100,6 +100,8 @@ pub struct RunManager {
     // with its identity when it was committed or dropped. Shared with the
     // run's finish.
     pub openable: Arc<Mutex<Vec<crate::fasta::FileIdentity>>>,
+    // Held while a run starts (start_run): the slot check and its fill.
+    pub starting: Mutex<()>,
 }
 
 impl RunManager {
@@ -825,6 +827,9 @@ pub fn start_run(
     sink: Sink,
     finish: Box<dyn FnOnce(&RunEnd) + Send>,
 ) -> Result<(), String> {
+    // One start at a time: the slot check and the slot are one step (review
+    // round 2; two `run` calls at once both passed the check).
+    let _starting = mgr.starting.lock().unwrap_or_else(|p| p.into_inner());
     if mgr.current.lock().map(|c| c.is_some()).unwrap_or(true) {
         return Err("a run is already in progress".into());
     }
@@ -847,10 +852,15 @@ pub fn start_run(
     // until the run has finished (outputs::settle): a cancel or a failure
     // puts them back (1.16.5 UI test M12).
     let reserved: Vec<PathBuf> = paths.iter().chain(inputs.iter()).cloned().collect();
-    let aside = outputs::set_aside(&existing, &reserved)?;
-    if let (Some(m), false) = (files.marker, aside.is_empty()) {
-        sweep::note_aside(m, &aside);
+    // Where each earlier file goes, noted in the marker before any moves:
+    // a kill between two moves still finds every backup (review round 2).
+    // A marker that cannot be noted refuses the run rather than move files
+    // no next start could put back.
+    let plan = outputs::plan_aside(&existing, &reserved);
+    if let (Some(m), false) = (files.marker, plan.is_empty()) {
+        sweep::note_aside(m, &plan).map_err(|e| format!("cannot record the earlier files before they are set aside ({e}); nothing was run"))?;
     }
+    let aside = outputs::apply_aside(&plan, |a, b| std::fs::rename(a, b))?;
     // Every CLI child is started by the one long-lived spawner thread and
     // ends with the GUI: PDEATHSIG on Linux, the watchdog on every Unix, a
     // kill-on-close job of the run's own on Windows (lifetime.rs,
