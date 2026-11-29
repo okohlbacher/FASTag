@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
+import { flushSync } from 'react-dom'
 import type { BinaryInfo } from './types'
 import { inertDependency, masters, type Conflict } from './paramLayout'
 import HelpView from './help/HelpView'
@@ -551,16 +552,19 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       if (owner?.revealCount) {
         const sel = document.getElementById(owner.id)
         if (sel && !(sel as HTMLSelectElement).disabled) {
-          sel.dispatchEvent(new Event('fastag:reveal-count'))
           // From another step (Spectra to read, count from Outputs & run):
-          // the step that holds the control first.
+          // the step that holds the control first. Committed before the
+          // focus (flushSync): updates made in a timer render in a task of
+          // React's own, and a focus that runs first lands on a field of a
+          // step still hidden, so focus falls to the page body (#159).
           const at = Number(sel.closest<HTMLElement>('[data-step]')?.dataset.step ?? 0)
-          if (at >= 1 && at <= 4) session.setStep(at as Step)
-          setTimeout(() => {
-            const c = document.getElementById(`p-${hit.name}`) ?? sel
-            c.scrollIntoView?.({ block: 'center' })
-            c.focus()
+          flushSync(() => {
+            sel.dispatchEvent(new Event('fastag:reveal-count'))
+            if (at >= 1 && at <= 4) session.setStep(at as Step)
           })
+          const c = document.getElementById(`p-${hit.name}`) ?? sel
+          c.scrollIntoView?.({ block: 'center' })
+          c.focus()
           return
         }
       }
@@ -578,12 +582,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
         if (master && !master.disabled) el = master
       }
       // The step whose body holds the control (all four are mounted).
+      // Shown before it is focused, as above.
       const at = Number(el?.closest<HTMLElement>('[data-step]')?.dataset.step ?? 0)
-      if (at >= 1 && at <= 4) session.setStep(at as Step)
-      setTimeout(() => {
-        el?.scrollIntoView?.({ block: 'center' })
-        el?.focus()
-      })
+      if (at >= 1 && at <= 4) flushSync(() => session.setStep(at as Step))
+      el?.scrollIntoView?.({ block: 'center' })
+      el?.focus()
     })
   }
 

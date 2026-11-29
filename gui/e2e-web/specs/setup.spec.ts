@@ -221,7 +221,8 @@ test('Batch is an input mode: Add files/folder, an output folder and an optional
 // together in one row. A toast floats above the bar, never over Run.
 test('the action bar wraps the plan above Back, Run and Next with Help open at 1024x700, and toasts sit above it', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 })
-  await openApp(page)
+  // slow: the run goes until the test ends it (below).
+  await openApp(page, 'slow')
   await chooseTask(page, 'Mass-shift survey')
   await page.getByRole('button', { name: 'Help', exact: true }).click()
   await expect(page.locator('#help-panel')).toBeVisible()
@@ -253,9 +254,21 @@ test('the action bar wraps the plan above Back, Run and Next with Help open at 1
   await chooseTask(page, 'Generate tags')
   await page.getByRole('button', { name: 'Choose file…' }).click()
   await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Running' })).toBeVisible()
   await goTo(page, 'Setup')
+  // The run ends once Setup is shown: a run that ends while its results are
+  // shown has no toast (useFinish), and the default fixture's run ends 200 ms
+  // after Run, sooner than a busy runner clicks Setup (#159).
+  await expect(page.locator('.view-setup')).toBeVisible()
+  await page.evaluate(() => {
+    const m = (window as unknown as { __fastagE2E: { mock: { lastRunId: number; emitDone(r: { runId: number; ok: boolean; code: number }): void } } }).__fastagE2E.mock
+    m.emitDone({ runId: m.lastRunId, ok: true, code: 0 })
+  })
   const toast = page.getByRole('status', { name: 'Run finished' })
   await expect(toast).toBeVisible()
+  // The notices follow the shown view's bar once a frame (Notices.tsx
+  // useAboveActionbar): measure after the frame the switch to Setup asked for.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   const t = (await toast.boundingBox())!
   const b2 = (await bar.boundingBox())!
   expect(t.y + t.height).toBeLessThanOrEqual(b2.y + 0.5)
