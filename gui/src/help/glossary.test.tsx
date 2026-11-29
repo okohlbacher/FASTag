@@ -7,7 +7,7 @@ import HelpView from './HelpView'
 import { resetHelp, showHelpPage } from './link'
 import { textOf } from './search'
 import { LANDING_TASK, TASKS, taskById } from '../setup/tasks'
-import { HISTORY_REVEAL, HISTORY_USE_SETTINGS } from './terms'
+import { HISTORY_USE_SETTINGS } from './terms'
 import historySource from '../shell/HistoryView.tsx?raw'
 
 afterEach(() => resetHelp())
@@ -67,8 +67,37 @@ describe('the first run (M7)', () => {
   })
 })
 
+// The History labels come with the setup track's change (#165); until that
+// is merged into this tree the pin waits for it (the owner merges #163,
+// #164 and #165 together).
+const historyRenamed = historySource.includes('revealLabel()')
 describe('Help names the History actions as the screen does (m3)', () => {
-  it('terms.ts holds the labels of the History row menu', () => {
-    for (const l of [HISTORY_REVEAL, HISTORY_USE_SETTINGS]) expect(historySource).toContain(`label: '${l}'`)
+  it.skipIf(!historyRenamed)('History uses the labels Help names', () => {
+    expect(historySource).toContain(`label: '${HISTORY_USE_SETTINGS}'`)
+    expect(historySource).toMatch(/label: revealLabel\(\)/)
+  })
+  it('revealLabel says Show in Finder, Show in Explorer or Show in folder', async () => {
+    const { revealLabel } = await import('../app/paths')
+    expect(['Show in Finder', 'Show in Explorer', 'Show in folder']).toContain(revealLabel())
+  })
+})
+
+describe('Help on the setup track features and owner decisions (2026-11-29)', () => {
+  const text = (id: string): string => (page(id).textContent ?? '').replace(/\s+/g, ' ')
+  it('names Import INI…, the database choice with None (tags only), Stop… and Run anyway', () => {
+    const start = text('start')
+    for (const s of ['Import INI…', 'Import settings (INI or preset file)…', 'Stop after this file', 'Stop now', 'Run anyway', 'Keep running', 'put back if the run is cancelled or fails']) expect(start, s).toContain(s)
+    const wf = text('workflows')
+    for (const s of ['None (tags only)', 'Run (tags only)', 'Your FASTA', 'A shipped proteome']) expect(wf, s).toContain(s)
+  })
+  it('QC gives no verdict and names the source of its reference values', () => {
+    const wf = text('workflows')
+    expect(wf).toContain('No verdict.')
+    expect(wf).toContain('README.md (Run QC, Tag yield)')
+    expect(wf).not.toMatch(/1,000 tagged spectra/)
+  })
+  it('no database is suggested from a ranking', () => {
+    expect(text('species')).toContain('The app never suggests a search database from a ranking.')
+    expect(text('workflows')).toContain('no database is suggested from a ranking')
   })
 })

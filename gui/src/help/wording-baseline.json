@@ -18,17 +18,11 @@
     "0%",
     "spectra with the top taxon&apos;s (100%); they are not probabilities. The q-value only helps sort the list. It is"
   ],
-  "app/paths.ts\treveal": [
-    "Reveal in Finder"
-  ],
   "digestReport.ts\te-notation": [
     "<1e-300"
   ],
   "digestReport.ts\tpercent": [
     "0%"
-  ],
-  "help/terms.ts\tsettings-into-form": [
-    "Settings into form"
   ],
   "inspector/checks.ts\tanalyzer": [
     "The filter strings of 0 probed MS2 of 0 say ITMS (read in the ion trap). Tolerance by analyzer is on, so FASTag tags them at 0 Da; the placement and mass-shift reports use the 0 ppm fragment tolerance. 0 is the preset for them."
@@ -64,7 +58,8 @@
     "1.15.4 command-line option, not in the form (CLI default applies: the shortlist recipe)"
   ],
   "paramUi.ts\tflag": [
-    "TOPP boilerplate; unrelated to -progress"
+    "TOPP boilerplate; unrelated to -progress",
+    "For Comet only: your comet.params (comet -p writes one). The written settings are merged into it, giving a complete file; without it FASTag writes a fragment of the managed keys to merge by hand."
   ],
   "paramUi.ts\tpercent": [
     "10%",
@@ -177,6 +172,9 @@
   "sdrf/SdrfPanel.tsx\tcli": [
     "Compared against FASTag's output only: the calls of the summary (a no call or too little evidence is never a difference), the instrument the input names (its reports), the run's fragment tolerance (its reports) and the run's fixed modifications (its log; this comparison does not use the separate CLI alkylation call). The last two are settings of the run, not measurements: where they differ from the SDRF the table shows ≠ run setting differs, a hint on how the run was set up, and no correction is written. The organism is matched by NCBI taxid against the called (top) genus only: a call that contains the SDRF species, or an SDRF taxon above genus that contains the call, is consistent. An SDRF organism the species report finds only below the call differs, unless the SDRF lists several organisms for the run (a mixed sample): then it is ~ present, not called. Not validated: the corrections are FASTag's view of each run, for a curator to check."
   ],
+  "setup/PlanFooter.tsx\tflag": [
+    "INI written: 0. The command line runs it with FASTag -ini 0"
+  ],
   "setup/SetupForm.tsx\tanalyzer": [
     "The tolerance is the largest m/z error accepted between a fragment peak and a residue mass step. Too tight loses tags; too loose admits wrong ones. Species calls are unreliable at Da tolerances. Ion-trap MS2 spectra the file marks as such are tagged at the ion-trap tolerance (0.5 Da, Advanced › Fragment tolerance by analyzer), whatever the preset; the reports use this tolerance.",
     "The tolerance and its unit, for a custom analyzer."
@@ -194,6 +192,9 @@
   ],
   "setup/tasks.ts\tcli": [
     "The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2 missed cleavages) passed its held-out test with Sage on large metaproteome databases (96% of the full-search peptides kept with 20-33% of the proteins); the recipe default of the CLI, E-value 10, passed one held-out test with MSFragger and failed the next. Neither has a held-out test with Comet or another protease. Its values are under Advanced: Tagging (tag length, extension), Shortlist, advanced (spectra per protein, E-value, gapped), Placement, advanced (shortest tag) and Placement on the database (missed cleavages)."
+  ],
+  "setup/tasks.ts\tflag": [
+    "Your comet.params (from comet -p); without it a fragment to merge by hand."
   ],
   "setup/tasks.ts\tpercent": [
     "The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2 missed cleavages) passed its held-out test with Sage on large metaproteome databases (96% of the full-search peptides kept with 20-33% of the proteins); the recipe default of the CLI, E-value 10, passed one held-out test with MSFragger and failed the next. Neither has a held-out test with Comet or another protease. Its values are under Advanced: Tagging (tag length, extension), Shortlist, advanced (spectra per protein, E-value, gapped), Placement, advanced (shortest tag) and Placement on the database (missed cleavages)."

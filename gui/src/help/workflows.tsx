@@ -1,6 +1,7 @@
 import type { HelpPage } from './content'
 import { HelpLink as L } from './HelpLink'
-import { HISTORY_REVEAL, HISTORY_USE_SETTINGS, groupOf } from './terms'
+import { HISTORY_USE_SETTINGS, groupOf } from './terms'
+import { revealLabel } from '../app/paths'
 import { humanName } from '../paramLayout'
 
 // Guides for the result and batch workflows. Keep thresholds and action
@@ -25,13 +26,13 @@ export const WORKFLOWS: HelpPage = {
             <li><strong>MS2 spectra</strong> counts spectra processed by the tagger. <strong>With any tag</strong> counts spectra with any reported tag, when the run recorded that count.</li>
             <li><strong>Tags</strong> is the tag count from FASTag&apos;s final log summary; one spectrum can contribute several tags.</li>
             <li><strong>No call</strong> means the report did not support a classification; read its reason. <strong>Not assessed</strong> means the necessary analysis or report is missing. <strong>Not checked</strong> means the relevant check was unavailable. None establishes absence.</li>
-            <li><strong>Too little evidence</strong> replaces protease, genus or label results when fewer than 1,000 tagged spectra were counted. If the run did not count tagged spectra, this extra cutoff of the app cannot be applied; the warning says so. Alkylation uses separate mass-gap counts.</li>
+            <li><strong>Too little evidence</strong> replaces the species ranking when fewer than 200 spectra carry taxon evidence, the minimum the species call needs (see <L to="species-limits">Limits of the ranking</L>). The protease, label and alkylation calls use FASTag&apos;s own minimums and say no call with the reason.</li>
           </ul>
           <p>
             <strong>Suggested search settings</strong> labels the source of every value: <em>call</em>,{' '}
             <em>ranking</em>, <em>default</em>, <em>preset</em> or <em>as run</em>. For example, a suggested fixed
             Carbamidomethyl modification can be a default even when alkylation was not assessed. A ranking does
-            not establish presence. <strong>Copy</strong> copies these suggestions and their caveats; it does not
+            not establish presence, and no database is suggested from a ranking. <strong>Copy</strong> copies these suggestions and their caveats; it does not
             configure a search engine or change Setup. Check them before using them elsewhere.
           </p>
           <p>
@@ -53,7 +54,7 @@ export const WORKFLOWS: HelpPage = {
             <li>In Setup, choose the task, then switch Inputs (step 2) to <strong>Batch</strong> and add files or a folder. Every workflow can run as a batch; <strong>Characterize a run</strong> is the usual survey. An SDRF file is optional.</li>
             <li>Use <strong>Add files…</strong> (in Inputs; <strong>Add…</strong> in the Batch view) to select files or <strong>Add folder…</strong> for the spectra files directly inside a folder. Check the common settings in Setup; each file runs in turn with those settings.</li>
             <li>Use <strong>Change…</strong> beside Output folder (Inputs) or <strong>Choose output folder…</strong> (Batch view) if results should go elsewhere, for example when the inputs are read-only. <strong>Beside inputs</strong> restores the usual location. Changing the folder affects pending or retried jobs; completed jobs keep their existing output paths.</li>
-            <li><strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. Cancel, in the run status at the top right, stops the active job and the queue; it does not remove results of completed jobs.</li>
+            <li>Each file is checked before the run, and the checks show in Inputs under the list of files: fix what a blocking check names, and fix a red flag or choose <strong>Run anyway</strong> beside it. <strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. <strong>Stop…</strong>, in the run status at the top right, offers <strong>Stop after this file</strong> or <strong>Stop now</strong>; neither removes the results of completed jobs.</li>
             <li>After processing stops, click a completed file to open its results. Each file&apos;s <strong>Log</strong> shows its own messages.</li>
           </ol>
           <p>
@@ -124,7 +125,7 @@ export const WORKFLOWS: HelpPage = {
             keyboard: arrow keys to move, Enter to choose, Escape to close).
           </p>
           <ul>
-            <li><strong>Open</strong> reads a completed run&apos;s output. <strong>{HISTORY_REVEAL}</strong> shows it in the file manager. If it was moved or deleted, the recorded path cannot restore it.</li>
+            <li><strong>Open</strong> reads a completed run&apos;s output. <strong>{revealLabel()}</strong> shows it in the file manager. If it was moved or deleted, the recorded path cannot restore it.</li>
             <li><strong>Copy command</strong> copies the command recorded for that run, including its output paths.</li>
             <li><strong>{HISTORY_USE_SETTINGS}</strong> loads the recorded input, output and parameters into Setup without starting a run. Use <strong>Undo</strong> to restore the previous form. For a changed experiment, review these settings and choose new output paths before running.</li>
             <li><strong>Re-run</strong> starts the recorded setup, rather than your current Setup edits. It asks before overwriting existing output.</li>
@@ -158,6 +159,13 @@ export const WORKFLOWS: HelpPage = {
             them as a table. When the label mass and the reporter channels disagree, the kit tile says Conflict, as a
             warning, and no kit is called; in the channel chart and its table, the channels the report does not count as
             seen are dimmed. Every other value of the report is under <strong>All values</strong>, with a filter.
+          </p>
+          <p>
+            <strong>No verdict.</strong> The QC tab gives no good or poor verdict: no threshold for one has been
+            validated. For context, README.md (Run QC, Tag yield) reports the tag yield of profile and centroided
+            conversions of the same runs (PXD000561 and PXD000865): 0.7–10 % from profile MS2, 25–78 % from centroided
+            MS2. Profile MS2 in an mzML are tagged as read and give far fewer tags; the report says whether the run&apos;s
+            profile spectra were kept or centroided. These are two data sets, not a normal range.
           </p>
           <p>
             <strong>Spectra to read</strong> below 1 reads a random share of the spectra; the counts then describe
@@ -194,7 +202,9 @@ export const WORKFLOWS: HelpPage = {
             by default to every tryptic shortlist run, with any engine; the app also sets it for other
             proteases, where it has no held-out test. With a protease other than trypsin only exact
             placements count; gapped placements are ignored. With MSFragger and trypsin, Count gapped placements stays
-            on: FASTag cannot be told to leave them out. Change the rest under Advanced. Add the host proteome and
+            on: FASTag cannot be told to leave them out. With the protease set to Trypsin, a run whose tag ends show
+            another protease gets the shortlist but not the reduced FASTA or the configuration (the log says why): set
+            the protease to the one used, or to Auto. Change the rest under Advanced. Add the host proteome and
             contaminants as <strong>Background proteins</strong>, so they are always searched. Details: doc/SHORTLIST.md
             in the FASTag sources.
           </p>
@@ -267,15 +277,16 @@ export const WORKFLOWS: HelpPage = {
             length 3). You can instead open a recon, delta or mass-gap report from an earlier run.
           </p>
           <p>
-            The database is your FASTA (<strong>Protein database</strong>) or a <strong>Shipped proteome</strong>{' '}
-            (human, mouse, yeast or E. coli), both in Inputs. Every shift report needs one, the mass-gap report
-            too: its gaps are those of the placements. Without a database the run writes the tags table only, and
-            Outputs marks the shift reports &ldquo;needs a protein database&rdquo;. A species report of the same file
+            In Inputs, <strong>Protein database</strong> is one required choice: <strong>Your FASTA</strong>,{' '}
+            <strong>A shipped proteome</strong> (human, mouse, yeast or E. coli) or <strong>None (tags only)</strong>; a
+            Filter database can stand in for your FASTA. Every shift report needs a database, the mass-gap report too:
+            its gaps are those of the placements. With None the run writes the tags table only, Run reads{' '}
+            <strong>Run (tags only)</strong>, and Outputs says that the shift reports need a protein database. A species report of the same file
             names the organism under the proteome choice.
           </p>
           <p>
-            <strong>Placed spectra</strong> counts the spectra placed on the database, unmodified ones (gap near
-            0 Da) included; <strong>Shifted</strong> counts those with a gap of 0.5 Da or more in size.{' '}
+            <strong>Placed spectra</strong> counts the spectra placed on the database, those with a gap under 0.5 Da
+            in size included; <strong>Shifted</strong> counts those with a gap of 0.5 Da or more in size.{' '}
             <strong>Placements</strong> counts table rows; one spectrum can have several placements.{' '}
             <strong>Spectra with a placement</strong> counts the distinct spectra in that table. The view warns
             below 100 placed spectra: too few for a conclusion about modifications. If none were placed, check the

@@ -101,7 +101,7 @@ export const START: HelpPage = {
               </>
             ) : null}
             Click <strong>Continue with {LANDING_LABEL}</strong>. To inspect an
-            earlier analysis instead, click <strong>Open earlier results…</strong> at the top right of Setup.
+            earlier analysis instead, click <strong>Open results…</strong> at the top right of Setup.
           </p>
           <ol>
             <li>
@@ -147,10 +147,12 @@ export const START: HelpPage = {
             While a run is in progress, <strong>Changed from defaults</strong> lists the settings it was given that differ from
             the defaults. Afterwards, <strong>History</strong> shows whether it finished, was cancelled or failed.{' '}
             <strong>Cancel</strong>, in the run status at the top right on every view (or Esc, or Cmd/Ctrl+.),
-            stops a run at once, and the files at its output paths are removed, so no half-written table is
-            later read as a result. If an output file already exists, the app asks before the run whether to
-            overwrite it; a run that is then cancelled or fails removes it too. Closing the window or quitting while a run is in progress asks first: Cancel run and quit,
-            or Keep running. More in{' '}
+            stops a run. Esc always asks first, and so does Cancel once a run has gone for a minute or more:{' '}
+            <strong>Stop now</strong> or <strong>Keep running</strong>. The files the run has written so far are
+            removed, so no half-written table is later read as a result. If an output file already exists, the app
+            asks before the run whether to replace it; the earlier file is set aside while the run goes and put back
+            if the run is cancelled or fails, and only a finished run replaces it. Closing the window or quitting while
+            a run is in progress asks first: Cancel run and quit, or Keep running. More in{' '}
             <L to="faq-incomplete">The Tags tab says Outdated, Removed or Incomplete</L>.
           </p>
         </>
@@ -207,7 +209,14 @@ export const START: HelpPage = {
             <li>
               <strong>Run N remaining files</strong> (Batch view; <strong>Run N files</strong> in Setup&apos;s action
               bar) runs the files that have not run yet. <strong>Retry failed</strong> runs the failed ones again, and is the
-              bar&apos;s button once only failed files remain. Cancel, in the run status at the top right, stops the whole queue.
+              bar&apos;s button once only failed files remain. <strong>Stop…</strong>, in the run status at the top right,
+              asks: <strong>Stop after this file</strong> lets the file finish and keeps the rest in the queue,{' '}
+              <strong>Stop now</strong> stops at once, and <strong>Keep running</strong> goes on.
+            </li>
+            <li>
+              Each file is checked before the batch runs, as a single file is, and the checks show in Inputs under the
+              list of files. A check that blocks the run names what to fix; a red flag waits until you fix it or choose{' '}
+              <strong>Run anyway</strong> beside it, for the files it names.
             </li>
             <li>
               Each file keeps its own log: <strong>Log</strong> beside a file in the list shows it, and Show full log
@@ -270,12 +279,12 @@ export const START: HelpPage = {
             under Advanced, the task&apos;s own groups first. Outputs &amp; run lists the task&apos;s files as
             checkboxes, named after the run, and the command line behind <strong>Command line</strong>. <strong>Batch</strong> in Inputs runs the same
             task over several files, with an output folder and an optional SDRF. To look at earlier results, use{' '}
-            <strong>Open earlier results…</strong> at the top right of Setup, or the Results view.
+            <strong>Open results…</strong> at the top right of Setup, or the Results view.
           </p>
           <p>
             A task replaces the settings but keeps the input files it uses and the instrument you chose; a line in
             Inputs says what it kept and dropped, and <strong>Undo</strong> brings back what it replaced. The top of
-            Settings says when the form differs from the task (modified), and its <strong>Reset</strong> takes that
+            Settings says when the form differs from where it started, the task, a preset or FASTag&apos;s defaults (modified), and its <strong>Reset</strong> takes that
             back. <strong>Presets</strong> (at the top right of every step) loads FASTag&apos;s own defaults or a preset of yours; on Settings it also offers <strong>Save as preset…</strong>.
           </p>
           <p>
@@ -289,7 +298,13 @@ export const START: HelpPage = {
           </p>
           <p>
             <strong>Export INI…</strong> writes the parameters a run would use as an INI file;{' '}
-            <code>FASTag -ini file.ini</code> runs FASTag on the command line with the same parameters.
+            <code>FASTag -ini file.ini</code> runs FASTag on the command line with the same parameters.{' '}
+            <strong>Import INI…</strong>, beside it, reads such a file into the form: FASTag&apos;s defaults plus the
+            file&apos;s values, the task kept, with <strong>Undo</strong>. A note lists the names the app does not know,
+            the values it refused and the parameters it does not set. <strong>Presets</strong> also offers{' '}
+            <strong>Import settings (INI or preset file)…</strong> and, for a preset of yours,{' '}
+            <strong>Export preset …</strong>, which writes it as a file another computer can import. Dropping an
+            INI or a preset file on the window imports it too.
           </p>
         </>
       )
@@ -534,10 +549,10 @@ export const TAGS: HelpPage = {
             <tbody>
               {INSTRUMENTS.map((p) => (
                 <tr key={p.id}>
-                  <td>
+                  <th scope="row">
                     {p.label}
                     {p.validated ? '' : ' (unvalidated)'}
-                  </td>
+                  </th>
                   <td>
                     {p.tolerance} {p.unit}
                   </td>
@@ -545,7 +560,7 @@ export const TAGS: HelpPage = {
                 </tr>
               ))}
               <tr>
-                <td>Custom</td>
+                <th scope="row">Custom</th>
                 <td>shows the tolerance and its unit as fields</td>
                 <td>as set under Advanced › {groupOf('ion_series')}</td>
               </tr>
@@ -637,7 +652,7 @@ export const TAGS: HelpPage = {
             Orbitrap ETD (or EThcD) preset under Instrument, or set the <L to="param-ion_series">Ion series</L> field
             (Advanced › {groupOf('ion_series')}): <code>cz</code> reads all spectra as
             c/z•; <code>auto</code> reads ETD/ECD spectra as c/z• and other spectra as b/y. Automatic selection
-            uses activation metadata from mzML only; MGF and mzPeak are read as b/y under <code>auto</code>.
+            uses the activation information of mzML and Thermo .raw files; MGF and mzPeak are read as b/y under <code>auto</code>.
           </p>
           <p>
             Hybrid EThcD/ETciD spectra stay b/y under <code>auto</code> unless the experimental{' '}
@@ -700,7 +715,7 @@ export const RESULTS: HelpPage = {
             <tr><td>Gapped</td><td>1 when the tag crosses a missing peak (<L to="tags-gapped">gapped tag</L>).</td></tr>
             <tr><td>E-value</td><td>The score; lower is better (<L to="results-evalue">E-value</L>).</td></tr>
             <tr><td>Min. conf., Mean conf.</td><td>The weakest and the average observed-step score, 0 to 1 (<L to="results-conf">residue confidence</L>).</td></tr>
-            <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database the app asks FASTag for up to 3 proteins per tag, and the cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists them all. The columns Proteins (position), Gene and Proteins (n) hold them all and can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags provided it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
+            <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database the app lists up to 3 proteins per tag (it always asks FASTag for 3; the command line can ask for more), and the cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists the ones named. The columns Proteins (position) and Gene hold those up to 3, Proteins (n) counts every protein that holds the tag; they can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags provided it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
             <tr><td>Database q-value</td><td>q_db, only with an <G to="gloss-entrapment">entrapment database</G> (<L to="results-nofdr">see below</L>).</td></tr>
             <tr><td>ProForma, Residue conf., USI</td><td>Optional columns: <L to="param-proforma">ProForma</L> and <L to="param-usi_collection">USI</L> are checked in Outputs &amp; run of Generate tags; <L to="param-res_conf">Per-residue confidence</L> is set in Settings, under Tagging.</td></tr>
             <tr><td>Series, Terminus</td><td>Optional columns (<L to="param-terminus">series and terminus</L>): the series (b, y, c or z) of the one reading of a tag that reaches a peptide terminus in a way measured to hold (- when none or both do, or above 25 ppm or 0.02 Da), and every terminus found (for example C+K; - when neither reading reaches one).</td></tr>
@@ -1015,7 +1030,7 @@ export const DIGEST: HelpPage = {
             explains the counts.
           </p>
           <p>
-            The call is the best model. The runner-up is the best model of a different protease. (If you load{' '}
+            The call is the best model. The runner-up is the best model of another class of protease. (If you load{' '}
             <L to="param-digest_models">your own protease table</L>, models with the same class name count as one
             protease.) The lead is the difference between the two scores per tag end; larger means clearer. The N-terminal ends are used only when there are at least 100 of them.
           </p>
@@ -1337,6 +1352,12 @@ export const SPECIES: HelpPage = {
             proof of biological absence.
           </li>
           <li>
+            <strong>Too little evidence.</strong> Below 200 spectra with taxon evidence, the minimum the species call
+            needs (<L to="param-species_call_min_units">{humanName('species_call_min_units')}</L>), the app shows the
+            ranking as too little evidence. That is a display rule for the ranking; it does not make a larger ranking a
+            presence call. The app never suggests a search database from a ranking.
+          </li>
+          <li>
             <strong>With a sequence database, only matching tags count.</strong> Run species detection without one to
             see what the sample contains.
           </li>
@@ -1496,11 +1517,11 @@ export const GLOSSARY: GlossEntry[] = [
   { id: 'gloss-activation', term: 'Fragmentation: CID, HCD, ETD and ECD', text: <>Collision-induced dissociation (CID) and higher-energy collisional dissociation (HCD) mainly produce b/y ions. Electron-transfer dissociation (ETD) and electron-capture dissociation (ECD) mainly produce c/z• ions. EThcD and ETciD combine electron-transfer and collisional activation; UVPD uses ultraviolet light. <L to="tags-ions">Choosing ion series</L>.</> },
   { id: 'gloss-alkylation', term: 'Alkylation (of cysteine)', text: <>A chemical cap on cysteine (C), added in sample preparation, most often carbamidomethyl (+57.021 Da) from iodoacetamide. <L to="digest-gaps">Mass gaps</L>.</> },
   { id: 'gloss-by-ions', term: 'b and y ions', text: <>The two pieces of a peptide broken between two residues: the b ion keeps the N-terminus, the y ion the C-terminus. <L to="tags-spectrum">MS2 spectrum</L>.</> },
-  { id: 'gloss-census', term: 'Identifiability table (census)', text: <>One row per MS2 spectrum, tagged or not: counts of its peaks, figures of its best tag (E-value, length, confidence) and its status, but not the tag itself (<code>&lt;run&gt;.census.tsv</code>, with a run summary beside it). The Triage tab shows it, ranked when the run computed the identifiability score. <L to="workflow-triage">Identifiability triage</L>.</> },
+  { id: 'gloss-census', term: 'Identifiability table (census)', text: <>One row per MS2 spectrum read (all of them, or the share Spectra to read sets), tagged or not: counts of its peaks, figures of its best tag (E-value, length, confidence) and its status, but not the tag itself (<code>&lt;run&gt;.census.tsv</code>, with a run summary beside it). The Triage tab shows it ranked, when the run wrote Spectra ranked by identifiability; without that file the tab shows the run summary only. <L to="workflow-triage">Identifiability triage</L>.</> },
   { id: 'gloss-centroid', term: 'Centroid and profile', text: <>A profile spectrum stores each ion as a curve of many points; a centroided one stores one peak per ion. FASTag works best on centroided MS2: profile mzML is tagged without centroiding and finds fewer tags; profile mzPeak is centroided as it is read. <L to="files-inputs">Input files</L>.</> },
   { id: 'gloss-complement', term: 'Complementary ions (complement pairs)', text: <>Two fragments of the same cut, one from each end of the peptide, such as a b ion and a y ion: their neutral masses add up to the precursor&apos;s neutral mass (for c and z• ions, plus one hydrogen). A tag whose peaks have such partners scores better. <L to="results-evalue">E-value</L>.</> },
   { id: 'gloss-decoy', term: 'Target and decoy', text: <>Targets are the real sequences being tested. Decoys are artificial sequences, tags or spectra used to model chance matches. Their usefulness depends on how well they reproduce false results; they are different from an entrapment database of real proteins known to be absent. <L to="results-nofdr">Error-rate limits</L>.</> },
-  { id: 'gloss-e-value', term: 'E-value', text: <>FASTag&apos;s score for a tag: a model-based probability that peaks this good form a tag by chance (from peak strength, mass fit and, when available, <L to="gloss-complement">complementary ions</L>), multiplied by the number of candidate tags the spectrum gave. A gapped tag also receives a penalty. Lower is better: a spectrum whose best tag is at 0.01 or below has a <L to="gloss-strong-tag">strong tag</L>. It ranks tags; it is not a calibrated count of chance tags and not an error rate. <L to="results-evalue">E-value</L>.</> },
+  { id: 'gloss-e-value', term: 'E-value', text: <>FASTag&apos;s score for a tag: a model-based probability that peaks this good form a tag by chance (from peak strength, mass fit and, when available, <L to="gloss-complement">complementary ions</L>), multiplied by the number of candidate tags the spectrum gave. A gapped tag also receives a penalty, and a spectrum tagged under several precursor charges has its E-values multiplied by their number. Lower is better: a spectrum whose best tag is at 0.01 or below has a <L to="gloss-strong-tag">strong tag</L>. It ranks tags; it is not a calibrated count of chance tags and not an error rate. <L to="results-evalue">E-value</L>.</> },
   { id: 'gloss-entrapment', term: 'Entrapment database', text: <>Proteins of organisms the sample cannot contain. Matches to them show how often tags match by chance. <L to="results-nofdr">q_db</L>.</> },
   { id: 'gloss-fasta', term: 'FASTA', text: <>A text file of sequences, each with a header beginning with &gt;. FASTag uses protein FASTA files to filter tags or place them in candidate peptides. A match to a short sequence alone does not identify a protein. <L to="results-fasta">Matching a sequence database</L>.</> },
   { id: 'gloss-flanking', term: 'Flanking mass', text: <>The mass of the peptide beyond one end of a tag (N-term mass, C-term mass). <L to="tags-tag">Sequence tag</L>.</> },

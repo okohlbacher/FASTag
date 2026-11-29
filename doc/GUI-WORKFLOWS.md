@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 193 parameters: 156 in the form, in 30 groups (the Advanced headings), and 37 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value, every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 193 parameters: 156 in the form, in 30 groups (the Advanced headings), and 37 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -58,7 +58,7 @@ The table below numbers the workflows W1 to W7, as the rest of this spec does.
 |---|---|---|---|---|---|
 | W1 | **Generate tags** (selected at start) | Sequence tags from every spectrum, with per-residue confidence, for de novo assembly and export. | spectra | tags.tsv (spectra with tags .mzML) | Overview, Tags, Spectrum |
 | W2 | **Run QC** | QC of one run: MS/MS counts and resolution by analyser, charges, isobaric kit (one call, with the count of each reporter channel), tag yield, instrument, serial and start time. | spectra | qc.tsv; tags.tsv (always) | Overview, QC, Tags, Spectrum |
-| W3 | **Mass-shift survey** (blind modification search) | Mass shifts between tags and a protein database (your FASTA or a shipped proteome): a frequency table, sites and Unimod names, and the mass shifts by residue. | spectra; protein FASTA or shipped proteome (without one: tags only, the shift reports off) | recon.tsv, delta.tsv, delta_spectra.tsv, delta_counts.tsv (massgap.tsv, recon_id.mzTab) | Overview, Mass shifts, Tags, Spectrum |
+| W3 | **Mass-shift survey** (blind modification search) | Mass shifts between tags and a protein database (your FASTA or a shipped proteome): a frequency table, sites and Unimod names, and the mass shifts by residue. | spectra; a protein database choice: FASTA, shipped proteome or none (tags only, the shift reports off) | recon.tsv, delta.tsv, delta_spectra.tsv, delta_counts.tsv (massgap.tsv, recon_id.mzTab) | Overview, Mass shifts, Tags, Spectrum |
 | W4 | **Species** | Which taxa the sample contains, from the bundled taxonomy index. No FASTA needed. | spectra | species.tsv | Overview, Species, Tags, Spectrum |
 | W5 | **Database reduction** | A protein shortlist, a reduced FASTA and a Sage, Comet or MSFragger configuration for your search. | spectra, protein FASTA | shortlist.tsv, reduced.fasta, engine config | Overview, Shortlist, Tags, Spectrum |
 | W6 | **Identifiability triage** | Rank MS/MS spectra by how identifiable they are (experimental score), and mark those your search identified. | spectra (IDs optional) | census.tsv, census_summary.tsv, census_sorted.tsv | Overview, Triage, Tags, Spectrum |
@@ -135,7 +135,7 @@ so where they are offered):
   "Orbitrap/TOF HCD", not "custom" (Astral at 20 ppm has the same values:
   it shows as Astral when chosen, else as Orbitrap/TOF HCD).
 - While `tolerance_by_analyzer` is on (the default; Advanced › Fragment
-  tolerance by analyzer), ion-trap MS2 that the file marks as such is
+  tolerance by analyser), ion-trap MS2 that the file marks as such is
   tagged at the ion-trap tolerance (`fragment_tolerance_itms`, 0.5 Da by
   default) whatever the preset; the preset's tolerance applies to every
   other spectrum and to the placement and mass-shift reports. With it off,
@@ -164,9 +164,10 @@ other option is under Advanced. *Generated* from `tasks.ts` (`about`,
 | W7 | Characterize a run | – | – | Species reference index (`taxdb`) | Spectra to read (`subsample_fraction`) |
 <!-- /generated:settings -->
 
-- W3 opens the Protein database field (`openInputs`) and offers the shipped
-  proteomes beside it; without either the run writes the tags only, with
-  the shift reports off.
+- W3 asks for the protein database as one required choice: your FASTA, a
+  shipped proteome or None (tags only; the shift reports off). A Filter
+  database stands in for the Protein database in W3 and W5 (`STANDS_IN` in
+  `setup/inputs.ts`; FASTag takes `-recon_fasta` or `-fasta`).
 - W6: ID q-value (`census_ids_fdr`) and Triage E-value
   (`census_triage_evalue`) act only on identifications: until
   Identifications (`census_ids`) are added in Inputs, Settings says that
@@ -303,7 +304,7 @@ Rules:
   - New tabs: **QC** (qc.tsv as a short page: tiles for MS2 spectra, tag
     yield, instrument with serial and start time, isobaric kit and
     redundancy; small charts, each with a Table view, for spectra per MS
-    level by analyzer, precursor charge, resolution by m/z band, reporter
+    level by analyser, precursor charge, resolution by m/z band, reporter
     assessability and reporter channels; every other row under a closed
     **All values** with a filter; older `qc_version` reports get the same
     page, the kit from their compatible kits and the channels from
@@ -343,7 +344,7 @@ place the parameter can be set, per workflow. Advanced shows a parameter
 under its heading in every workflow whose earlier steps do not already show
 it (open in its home workflow, under "Other analyses" in the others). A workflow that writes another home's report by default
 leads with that home's groups too (`Task.leadGroups` in `tasks.ts`): W7
-writes the species report, so Species, Species, advanced and Taxonomy follow
+writes the species report, so the groups “Species”, “Species, advanced” and “Taxonomy” follow
 Digest and labels, Alkylation and Glycopeptides in W7, open, and are not
 under "Other analyses" there.
 
@@ -369,7 +370,7 @@ under "Other analyses" there.
 | Tagging, advanced (global) | `diversity` | Diversity | Advanced (all) |  |
 | Tagging, advanced (global) | `orientation` | Orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
 | Tagging, advanced (global) | `isobaric_tolerance` | Isobaric tolerance | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
-| Keep only tags found in a database (global) | `fasta` | Filter database | Inputs, optional (W1, W3); Advanced (W2, W4, W6, W7) |  |
+| Keep only tags found in a database (global) | `fasta` | Filter database | Inputs, stands in for Protein database (W3, W5); Inputs, optional (W1, W3); Advanced (W2, W4, W6, W7) |  |
 | Keep only tags found in a database (global) | `min_filter_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
@@ -581,9 +582,10 @@ every results tab.
 7. Outputs shows a folder, a run name and checkboxes with derived file
    names. There is no per-output path field. In W3, unchecking recon.tsv is
    impossible while delta.tsv is checked, and the row says why.
-8. W5 marks "Protein database" as required; Run is disabled with the reason
-   until it is set. In W3 the database is optional: without one the shift
-   reports are off and the run writes the tags only.
+8. W5 marks "Protein database" as required (a Filter database stands in);
+   Run is disabled with the reason until it is set. In W3 the database is a
+   choice that includes None: then the shift reports are off and the run
+   writes the tags only.
 9. Batch mode shows Add files/folder, Output folder and SDRF (optional).
    There is no single-file Output stem or "Or choose one file…".
 10. No screen text names a CLI option as an instruction ("-census", "FASTag
@@ -627,7 +629,7 @@ Changes after the second review, beyond the table edits above:
 - **Batch.** Run needs queued files in Batch mode; the output folder is in
   the Input card; `census_ids` is disabled (one file of identifications
   cannot belong to every input). The summary has each workflow's key
-  columns (Run QC: MS/MS count, tag yield, charges, analyzer, instrument,
+  columns (Run QC: MS/MS count, tag yield, charges, analyser, instrument,
   isobaric kit, read from each job's QC report).
 - **Results.** A tab only for a report that exists, the workflow's tabs
   first in the order of section 1; a requested report that was not written

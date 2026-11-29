@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest'
 import manifest from '../params.generated.json'
 import { ALWAYS_SENT, MSF_RECIPE, PARAMS, SECTIONS, UNIT_PARAMS, dependsOf, humanName, masters, uiOf, valueOfUnit } from '../paramLayout'
 import { advancedParams, ownerOf, WIRED } from '../setup/SetupForm'
-import { COMMON_BLOCK, stepTwoDependents } from '../setup/inputs'
+import { COMMON_BLOCK, STANDS_IN, stepTwoDependents } from '../setup/inputs'
 import { INSTRUMENTS, presetText } from '../setup/presets'
 import { PRODUCTS } from '../setup/products'
 import { TASKS, TASK_GROUPS, TILE_ORDER, LANDING_TASK, taskById, type Task } from '../setup/tasks'
@@ -38,6 +38,12 @@ function where(name: string): string {
   const parts: string[] = []
   if (COMMON.includes(name)) parts.push(name === 'fixed_modifications' ? 'Inputs › About these spectra (all)' : 'Instrument preset, Inputs › About these spectra (all)')
   const req = TASKS.filter((t) => t.required?.includes(name))
+  // The Filter database stands in for the Protein database (STANDS_IN).
+  const standsIn = Object.entries(STANDS_IN).filter(([, v]) => v === name).map(([k]) => k)
+  for (const k of standsIn) {
+    const ts = TASKS.filter((t) => t.required?.includes(k) || t.openInputs?.includes(k))
+    if (ts.length) parts.push(`Inputs, stands in for ${humanName(k)} (${ws(ts)})`)
+  }
   const opt = TASKS.filter((t) => t.optionalInputs?.includes(name))
   const about = TASKS.filter((t) => t.about?.includes(name))
   if (req.length) parts.push(`Inputs, required (${ws(req)})`)
@@ -94,7 +100,7 @@ export function paramTable(): string {
 export function countLine(): string {
   const n = manifest.params.length
   const inForm = SECTIONS.reduce((a, s) => a + s.params.length, 0)
-  return `The manifest (\`gui/src/params.generated.json\`, written from FASTag's own parameter list by \`npm run params\`) has ${n} parameters: ${inForm} in the form, in ${SECTIONS.length} groups (the Advanced headings), and ${n - inForm} not in the form. A run sends the ${ALWAYS_SENT.size} parameters the form had before the workflows (\`ALWAYS_SENT\` in \`paramLayout.ts\`) at their value, every other one only when it differs from FASTag's default.`
+  return `The manifest (\`gui/src/params.generated.json\`, written from FASTag's own parameter list by \`npm run params\`) has ${n} parameters: ${inForm} in the form, in ${SECTIONS.length} groups (the Advanced headings), and ${n - inForm} not in the form. A run sends the ${ALWAYS_SENT.size} parameters the form had before the workflows (\`ALWAYS_SENT\` in \`paramLayout.ts\`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.`
 }
 
 export function tileTable(): string {

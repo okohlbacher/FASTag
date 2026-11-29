@@ -21,7 +21,7 @@ read as hybrid.
 `-ion_series_hybrid <by|both>` (advanced, hidden in the GUI), read only under `-ion_series auto`:
 
 - `by` (default): `auto` as in 1.12. Hybrid spectra are read as b/y, with the `Hybrid activation:` warning.
-- `both`: every hybrid mzML spectrum is tagged twice, once as b/y and once as c/z•.
+- `both`: every hybrid spectrum of an mzML or Thermo .raw input is tagged twice, once as b/y and once as c/z•.
 - Under `-ion_series by` or `cz` the option is ignored with a warning (`-ion_series_hybrid is only read for
   -ion_series auto; it is ignored here`); `-stream` refuses it.
 

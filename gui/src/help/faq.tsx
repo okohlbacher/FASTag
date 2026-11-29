@@ -206,7 +206,7 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>A box in the Tags tab: &quot;Outdated&quot; while a run is in progress, &quot;Removed&quot; after a run stopped part-way, or &quot;Incomplete&quot; with an Open it anyway link.</>,
     causes: [
       <>Outdated: a run is writing the tags file again, in place. Its tags appear when it finishes.</>,
-      <>Removed: the run was cancelled or failed, and the app removed every file it had written so far (the tags and each report), so none of them can later be read as a complete result. A file that cannot be removed is renamed to <code>&lt;name&gt;.incomplete</code>; the log names each one. A file that was already there before the run is removed too: the app asked before the run whether to overwrite it, so no report of an earlier run is left next to this run&apos;s missing tags.</>,
+      <>Removed: the run was cancelled or failed, and the app removed every file it had written so far (the tags and each report), so none of them can later be read as a complete result. A file that cannot be removed is renamed to <code>&lt;name&gt;.incomplete</code>; the log names each one. A file that was already there before the run is put back: the app set it aside while the run went, and the log says &quot;Kept the earlier file&quot; for each one.</>,
       <>Incomplete: the run was cancelled or failed while it was writing the tags file, and the file is still there. The file may hold only part of the table, or none. The app keeps a record of each run, so a tags file whose run did not finish also opens as Incomplete in a later session.</>
     ],
     fixes: [
@@ -354,7 +354,7 @@ export const FAQ: FaqEntry[] = [
       <>Clear all three reference fields to use the bundled reference, or give all three.</>,
       <>If the taxonomy files that come with the app are missing, install the app again.</>,
       <>
-        For a build or install without the index: download {TAXONOMY_ASSET} from the release page and unpack it (for example with tar -xzf {TAXONOMY_ASSET}). Copy tax_k7.taxdb from its share-FASTag-taxonomy folder into the folder the check before the run names, or set the environment variable FASTAG_TAXONOMY_DIR to the unpacked share-FASTag-taxonomy folder itself, which holds the taxonomy files beside the index, and start the app again. The experimental decoy presence call also needs its settings file: species_call.tsv in that folder, which the index-only download lacks (it is in data/taxonomy of the FASTag sources), or a file of your own under <L to="param-species_call_params">{humanName('species_call_params')}</L>. Or turn the species report off.
+        For a build or install without the index: download {TAXONOMY_ASSET} from the release page and unpack it (for example with <code>tar -xzf {TAXONOMY_ASSET}</code>). Copy tax_k7.taxdb from its share-FASTag-taxonomy folder into the folder the check before the run names, or set the environment variable FASTAG_TAXONOMY_DIR to the unpacked share-FASTag-taxonomy folder itself, which holds the taxonomy files beside the index, and start the app again. The experimental decoy presence call also needs its settings file: species_call.tsv in that folder, which the index-only download lacks (it is in data/taxonomy of the FASTag sources), or a file of your own under <L to="param-species_call_params">{humanName('species_call_params')}</L>. Or turn the species report off.
       </>
     ]
   },

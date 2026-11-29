@@ -13,6 +13,8 @@ import { uiStrings, wordingHits, wordingRules, type WordingHit } from './wording
 import baseline from './wording-baseline.json'
 
 const src = join(__dirname, '..')
+/// The most entries wording-baseline.json may hold. Only ever lowered.
+const BASELINE_MAX = 114
 const RULES = wordingRules((manifest.params as { name: string }[]).map((p) => p.name))
 
 const files = import.meta.glob(['../**/*.tsx', '../**/*.ts', '!../**/*.test.ts', '!../**/*.test.tsx', '!../testing/**', '!../fixtures/**', '!../**/*.d.ts', '!./wording.ts'], {
@@ -65,6 +67,10 @@ describe('wording lint', () => {
     expect(rules("const items = [{ label: 'Reveal' }]")).toEqual(['reveal'])
     expect(rules("const c = <BarChart legend={[{ label: 'UniMod' }]} />")).toEqual(['unimod'])
     expect(rules('const a = <stop offset={active ? "20%" : "30%"} />')).toEqual([])
+    expect(rules("const a = <p>unpack it with tar -xzf file.tar.gz, or use [-max_evalue 20]</p>")).toEqual(['flag'])
+    expect(rules("const series = [{ name: 'UniMod' }]")).toEqual(['unimod'])
+    expect(rules("const stops = [{ offset: '20%', stopColor: '#fff' }]")).toEqual([])
+    expect(rules("const a = <p>the N-term, Lys-C and −0.98 Da, - not a flag</p>")).toEqual([])
     expect(rules('const a = <BarChart rule={{ at: 1, label: `seen: ${s * 100}%` }} legend={[{ label: `seen threshold (${s}% of the MS2)` }]} />')).toEqual(['percent', 'percent'])
   })
 
@@ -109,6 +115,10 @@ describe('wording lint', () => {
       fresh,
       'new wording hits: fix them (the rules are in src/help/wording.ts). A hit in a string you only edited must be fixed too; then remove its old entry from wording-baseline.json. Do not regenerate the baseline to accept a new hit.'
     ).toEqual([])
+    // The baseline only shrinks: a new entry would raise this count, and the
+    // count may only be lowered (to the new total) when entries go.
+    const total = Object.values(base).reduce((a, v) => a + v.length, 0)
+    expect(total, `wording-baseline.json holds ${total} entries; BASELINE_MAX is ${BASELINE_MAX}: lower BASELINE_MAX to ${total} when you remove entries; never raise it to accept a new hit`).toBeLessThanOrEqual(BASELINE_MAX)
     const stale = [...left].flatMap(([k, v]) => v.map((t) => `${k}: ${t}`))
     expect(stale, 'fixed hits still in wording-baseline.json: remove them (or regenerate it with WORDING_BASELINE)').toEqual([])
   })

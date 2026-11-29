@@ -201,15 +201,19 @@ export default function HelpPopover({ name, label, description, deflt, more, tip
         ?
       </button>
       {open && (
-        <span id={id} ref={pop} className={`help-pop${align === 'right' ? ' right' : ''}`} role="dialog" aria-label={`About ${label}`} aria-describedby={`${id}-text`}>
+        <span id={id} ref={pop} className={`help-pop${align === 'right' ? ' right' : ''}`} role="dialog" aria-label={`About ${label}`} aria-describedby={`${id}-text${shown.tip ? ` ${id}-tip` : ''} ${id}-facts`}>
           <span className="help-pop-text" id={`${id}-text`}>
             {shown.text}
           </span>
-          {shown.tip && <span className="help-pop-more help-pop-tip">{shown.tip}</span>}
+          {shown.tip && (
+            <span className="help-pop-more help-pop-tip" id={`${id}-tip`}>
+              {shown.tip}
+            </span>
+          )}
           {/* The dash is written here, once: copied, the flag is what the
               CLI takes (-max_evalue, never --max_evalue). */}
           {flags ? (
-            <span className="help-pop-facts">
+            <span className="help-pop-facts" id={`${id}-facts`}>
               <span>Command line:</span>
               {flags.map((f) => (
                 <span key={f.name}>
@@ -218,7 +222,7 @@ export default function HelpPopover({ name, label, description, deflt, more, tip
               ))}
             </span>
           ) : (
-            <span className="help-pop-facts">
+            <span className="help-pop-facts" id={`${id}-facts`}>
               <span>
                 Default: <strong>{deflt}</strong>
               </span>

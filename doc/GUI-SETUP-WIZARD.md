@@ -217,8 +217,10 @@ tile, Continue, Add folder…, Run n files (in the bar).
 
 Heading: **What do you want to do?** Under it, one line of context
 (`#not-search-engine`): "FASTag reads sequence tags from MS/MS spectra. It is
-not a search engine." The recommendation is the "Start here" chip (its tooltip: "Recommended to start")
-of Characterize a run; no paragraph above the tiles.
+not a search engine." The recommendation is the "Start here" chip of Generate tags, the task
+step 1 selects at launch (its tooltip: "A short first run: tags from every spectrum, no FASTA
+needed."); no paragraph above the tiles. (Owner decision of 2026-11-29: the chip, the
+preselected tile, Help's first run and the manual name the same task.)
 
 The "start from" row (`StartRow`), the page actions of step 1:
 
@@ -230,21 +232,21 @@ The "start from" row (`StartRow`), the page actions of step 1:
   preset <name>. The same component is in the page header of every step
   (with Save as preset… on step 3). Loading from step 1 goes to step 2 only
   if an input of the new task is missing; on the other steps it stays.
-- **Open earlier results…** (secondary button): `openResults()`, goes to
+- **Open results…** (secondary button): `openResults()`, goes to
   Results.
 
 Tiles, in three groups, each a `<ul>` under an `h3`:
 
 | Group | Tiles |
 |---|---|
-| **Look at the tags** | Generate tags |
-| **Learn about the sample** | Characterize a run (Start here) · Species · Mass-shift survey · Database reduction |
+| **Look at the tags** | Generate tags (Start here) |
+| **Learn about the sample** | Characterize a run · Species · Mass-shift survey · Database reduction |
 | **Check run quality** | Run QC · Identifiability triage |
 
 **Two levels.** A tile (about 70 px high, 3-4 per row at 1280 px, 1 per row
 under 640 px) shows the icon, the label, the plain question and one badge
 ("needs FASTA", "IDs optional"), plus "Current" on the current task and
-"Start here" on Characterize. The selected tile fills one shared
+"Start here" on Generate tags. The selected tile fills one shared
 **detail card** beside the grid (300 px; under it below 820 px): the task's
 name, then You get, You need and Run time, and **More about this task**, which
 opens Help at the task (Getting started › The seven tasks: Use when, Not
@@ -452,7 +454,7 @@ New fields on `Task`, the only new data:
 question: string; gets: string; use: string; notFor: string
 time: 'short' | 'longer'; timeNote: string
 group: 'tags' | 'sample' | 'quality'
-recommended?: true          // Characterize a run
+recommended?: true          // Generate tags (the landing task)
 /// Inputs the task can use but does not need, by name, in menu order.
 optionalInputs?: string[]
 /// Settings shown in step 2 "About these spectra" (Database reduction:
@@ -657,9 +659,9 @@ The design review of the first draft (23 issues). Each adopted or rejected:
    "files to run your own search with"; wizard.spec checks the line.
 2. Tiles as a wall of jargon — **adopted**: two-level tiles with one shared
    detail panel, consequence language without format names, a no-scroll test.
-3. No recommended start — **adopted in part**: "Not sure? Start with
-   Characterize a run" and a Recommended badge; Species says Characterize
-   includes it. The selected tile at launch stays the current task (Export
+3. No recommended start — **adopted in part**: a "Start here" chip, since
+   2026-11-29 on Generate tags (before: Characterize a run); Species says
+   Characterize includes it. The selected tile at launch stays the current task (Export
    tags), because a drop or ⌘O on a fresh launch confirms the selected tile and
    must keep running the landing task's values.
 4. Sample facts hidden in step 3 — **adopted**: "About these spectra" in step

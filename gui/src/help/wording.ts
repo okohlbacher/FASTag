@@ -26,8 +26,9 @@ export function wordingRules(optionNames: readonly string[]): WordingRule[] {
       id: 'flag',
       fix: 'name the field in words; a flag only in a marked command-line detail',
       // A dash right after a space, an opening bracket or quote, or at the
-      // start: not the hyphen of "N-term" or "Lys-C".
-      re: new RegExp(`(?:^|[\\s(“"'‘])-(?:${names.join('|')})(?![\\w-])|(?:^|[\\s(“"'‘])-[a-z][a-z0-9]*_[a-z0-9_]+\\b`),
+      // start, then a letter: any option (-max_evalue, tar's -xzf), not the
+      // hyphen of "N-term" or "Lys-C", nor "−0.98" or a list's "- ".
+      re: new RegExp(`(?:^|[\\s(\\[“"'‘])-(?:${names.join('|')})(?![\\w-])|(?:^|[\\s(\\[“"'‘])-[A-Za-z][A-Za-z0-9_]*\\b`),
       codeOk: true
     },
     { id: 'unimod', fix: 'Unimod', re: /UniMod/ },
@@ -54,10 +55,10 @@ export interface WordingHit {
 
 /// Object keys whose value a screen shows (a menu item's or a chart's
 /// label): a single word there is text too.
-const LABEL_KEYS = new Set(['label', 'title', 'text', 'note', 'hint', 'tip', 'tooltip', 'caption', 'heading', 'summary', 'message', 'placeholder', 'ariaLabel'])
+const LABEL_KEYS = new Set(['label', 'name', 'title', 'text', 'note', 'hint', 'tip', 'tooltip', 'caption', 'heading', 'summary', 'message', 'placeholder', 'ariaLabel'])
 
 /// Style properties: a value such as '20%' is CSS, not text.
-const STYLE_KEYS = /^(?:width|height|min[A-Z]\w*|max[A-Z]\w*|left|right|top|bottom|inset|flex\w*|grid\w*|margin\w*|padding\w*|transform|background\w*|font\w*|lineHeight|gap|opacity|border\w*|translate|scale)$/
+const STYLE_KEYS = /^(?:offset|stopColor|x|y|x1|x2|y1|y2|cx|cy|r|width|height|min[A-Z]\w*|max[A-Z]\w*|left|right|top|bottom|inset|flex\w*|grid\w*|margin\w*|padding\w*|transform|background\w*|font\w*|lineHeight|gap|opacity|border\w*|translate|scale)$/
 
 /// JSX attributes a user reads.
 const UI_ATTRS = new Set(['title', 'aria-label', 'aria-description', 'aria-valuetext', 'aria-roledescription', 'placeholder', 'alt', 'label', 'summary', 'caption', 'description', 'more', 'tip', 'question', 'text', 'note', 'hint'])

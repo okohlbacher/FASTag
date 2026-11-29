@@ -30,9 +30,9 @@ backend has to satisfy.
    the fragment tolerance: 20 ppm for high-resolution MS2, 0.5 Da for ion-trap MS2. MS2
    spectra that the file marks as ion-trap (Thermo filter string `ITMS`, or the spectrum's
    instrument configuration) are tagged at the ion-trap tolerance (0.5 Da by default) regardless of
-   the preset while **Tolerance by analyzer** is on (the default; Advanced › **Fragment tolerance by
-   analyzer**); turned off, the preset applies to every spectrum. Otherwise the preset sets the tolerance of all other spectra and of the
-   placement and mass-shift reports, so it must match the analyser that measured the MS2
+   the preset while **Tolerance by analyser** is on (the default; Advanced › **Fragment tolerance by
+   analyser**); turned off, the preset applies to every spectrum. The placement and mass-shift
+   reports always use the preset's tolerance, as do all spectra not tagged at the ion-trap tolerance, so it must match the analyser that measured the MS2
    fragments. A hybrid instrument's name alone may not identify its MS2 analyser. A detected
    instrument is marked in the list and applied only when you choose it; **Custom** shows the
    tolerance and its unit.
@@ -370,7 +370,7 @@ and **Run**. The **Presets** menu (in the header of every step) loads a saved pr
 **Load FASTag defaults**; on Settings it also offers **Save as preset…**. Choosing a task
 or a preset replaces the form; **Undo** brings back what it replaced, and **Reset**
 returns to the task or preset after changes. **Continue last run** loads the settings of
-the last run, **Open earlier results…** opens existing output without a run.
+the last run, **Open results…** opens existing output without a run.
 
 A preset stores only what differs from the task or defaults it was saved
 over, and no paths: input files (a FASTA, a taxonomy) are left out, and a
@@ -482,7 +482,7 @@ first (1.16.4: the probe's `ms2_filter_itms` and `ms2_filter_ftms`): when
 most probed MS2 say `ITMS` the run is ion trap, when most say `FTMS` it is
 high-resolution and gets no ion-trap warning, whatever the instrument
 configurations name. An ion-trap run by its filter strings at a ppm tolerance
-gets a warning, not a red flag, while Tolerance by analyzer is on: FASTag tags
+gets a warning, not a red flag, while Tolerance by analyser is on: FASTag tags
 those MS2 at `-fragment_tolerance_itms` anyway. Otherwise the instrument family is the CLI's
 `ms2_analyzer` where it names one; by name only an instrument without a
 second analyser (LTQ XL, LTQ Velos) is an ion trap, while the hybrids (LTQ
@@ -527,7 +527,7 @@ fixtures are `src/fixtures/probe/`):
 | record | fields |
 |---|---|
 | `probe` | `format`, `version`, `input`, `file_format` (`mzML`, `mzPeak`, `MGF`) |
-| `instrument` | `name`, `model` (CV names or null), `ms2_analyzer` (CV name of the analyzer of the instrument configuration most MS2 reference, or null), `ms2_analyzer_from` (`spectra`, `run_default` or null), `ion_mobility` (`1/K0`, `drift`, `FAIMS` or null), `ms2_filter_itms`, `ms2_filter_ftms` (1.16.4: probed MS2 whose filter string names ITMS / FTMS) |
+| `instrument` | `name`, `model` (CV names or null), `ms2_analyzer` (CV name of the analyser of the instrument configuration most MS2 reference, or null), `ms2_analyzer_from` (`spectra`, `run_default` or null), `ion_mobility` (`1/K0`, `drift`, `FAIMS` or null), `ms2_filter_itms`, `ms2_filter_ftms` (1.16.4: probed MS2 whose filter string names ITMS / FTMS) |
 | `spectra` | `ms1`, `ms2` (whole file), `ms2_probed`, `ms2_centroid`, `ms2_profile`, `ms2_type_unknown` (of the probed MS2) |
 | `activation` | `of`, `collisional`, `electron`, `hybrid`, `unknown` (the RunMeta activation classes, of the probed MS2) |
 | `index` | `state`: `ok`, `stale`, `absent` or `not_applicable` |

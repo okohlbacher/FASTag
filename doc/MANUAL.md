@@ -33,8 +33,8 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
 3. The **Instrument** preset under **About these spectra** sets the fragment tolerance. MS2
    spectra that the file marks as ion-trap (in the Thermo filter string, `ITMS`, or in the
    spectrum's instrument configuration) are tagged at the ion-trap tolerance (0.5 Da by default)
-   regardless of the preset while Advanced › Fragment tolerance by analyzer › **Tolerance by
-   analyzer** is on (the default; turned off, the preset applies to every spectrum). The preset's tolerance applies to all
+   regardless of the preset while Advanced › Fragment tolerance by analyser › **Tolerance by
+   analyser** is on (the default; turned off, the preset applies to every spectrum). The preset's tolerance applies to all
    other spectra and to the placement and mass-shift reports, so it must match the analyser that
    measured the MS2: about 20 ppm for Orbitrap, Astral or TOF MS2, 0.5 Da for ion-trap MS2. This
    file's spectra are marked `ITMS`, so at the defaults its tags are read at 0.5 Da whatever the preset; choose
@@ -45,9 +45,9 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
 6. Click **Run**.
 
 If the tolerance was wrong for ion-trap spectra the file does not mark as such (an MGF file, or any
-file with **Tolerance by analyzer** turned off), **Checks after the run** can say so from the peak
+file with **Tolerance by analyser** turned off), **Checks after the run** can say so from the peak
 spacing it saw (the absence of a warning does not confirm that the tolerance is correct) and offers a re-run with the right setting. (The screenshot
-was taken with **Tolerance by analyzer** turned off, so the example's ion-trap spectra were read at
+was taken with **Tolerance by analyser** turned off, so the example's ion-trap spectra were read at
 20 ppm.)
 
 ![Checks after a run at the wrong tolerance](images/manual-02-checks-after-run.png)
@@ -101,7 +101,9 @@ votes for Methylthio.
 
 **Species** ranks taxa by the spectra whose tags occur in their proteomes. The top genus here,
 *Pectobacterium*, is the current genus of *Erwinia carotovora*. A ranking is evidence, not a
-presence call: short tags cannot resolve close species, and "no call" does not mean absent.
+presence call: short tags cannot resolve close species, and "no call" does not mean absent. Below
+200 spectra with taxon evidence (the minimum the experimental species call needs) the app shows
+the ranking as too little evidence, and it never suggests a search database from a ranking.
 
 ![Species ranking](images/manual-07-species.png)
 
@@ -110,7 +112,9 @@ the runner-up model and FASTag's reasoning:
 
 ![Protease call](images/manual-08-digest.png)
 
-**Run QC** (`-qc_out`) names the isobaric kit of a labelled run (`reporter_kit`): the label
+**Run QC** (`-qc_out`) gives no good or poor verdict: no threshold for one has been validated.
+Help gives reference values with their source (the tag yield of profile and centroided conversions
+of the same runs). It names the isobaric kit of a labelled run (`reporter_kit`): the label
 mass on the tag ends decides TMT (229.163 Da) or TMTpro (304.207 Da), and the kit is the
 smallest one of that label that holds every reporter channel seen, so the PXD000001 run is
 `tmt6plex` (the original TMT 6-plex reagent, with 127C and 129C; the current one has 127N and
@@ -124,12 +128,12 @@ kits the channels allow.
 `reporter_channel_<label>` counts the MS/MS spectra with each reporter above the noise
 threshold (3x the spectrum's median peak), out of the spectra that can show it.
 
-**Mass-shift survey** measures mass shifts against a protein database: your FASTA (Protein
-database), or a shipped proteome (human, mouse, yeast or E. coli) chosen beside it in Inputs.
-When a species report of the same file is open, the line under the choice names its organism.
-Without a database the run still starts, but writes the tags table only: the shift reports
-(placements, mass-shift table, spectra per shift, accounting, mass-gap report) are off and marked
-"needs a protein database", and the plan line says how many are off. The shipped proteomes place
+**Mass-shift survey** measures mass shifts against a protein database. In Inputs, **Protein
+database** is one required choice: **Your FASTA**, **A shipped proteome** (human, mouse, yeast or
+E. coli) or **None (tags only)**; a Filter database can stand in for your FASTA. When a species
+report of the same file is open, the line under the choice names its organism. With None the run
+writes the tags table only: the shift reports (placements, mass-shift table, spectra per shift,
+accounting, mass-gap report) are off, Outputs & run says why, and Run reads **Run (tags only)**. The shipped proteomes place
 tags from 8 residues (human, mouse) or 7 (yeast, E. coli); the workflow's Extension 3 reaches 9.
 
 **Identifiability triage** writes one row per MS/MS spectrum, tagged or not (the identifiability
@@ -173,7 +177,10 @@ passed its held-out test on large metaproteome databases (searched with Sage). W
 tryptic shortlist and the Search-engine configuration on, Settings shows FASTag's own recipe value, E-value 10, which is not validated: it
 passed its second held-out test and failed the third. When no protein reaches the minimum and no background proteins are given, the
 reduced FASTA would be empty: neither it nor the configuration is written, and the run counts as
-failed.
+failed. With the protease set to Trypsin, a run whose tag ends show another protease (an Asp-N
+digest, for example) gets the shortlist but neither the reduced FASTA nor the configuration: the
+log says the shortlist does not describe this run. Set the protease to the one used, or to Auto;
+**Write for non-tryptic runs** (Advanced) writes them anyway.
 
 ## 5. Batch runs
 

@@ -38,7 +38,7 @@ describe('help vs docs', () => {
     expect(start).toContain('Generate tags, the default task')
     expect(start).toContain('tags from all input spectra and includes per-residue confidence')
     expect(start).toContain('Results opens on Tags')
-    expect(start).toContain('Open earlier results…')
+    expect(start).toContain('Open results…')
     // QC remains available as an explicit optional workflow.
     expect(taskById('characterize')!.values).toMatchObject({ species: true, extension: '2', digest_out: 'digest.tsv', label_out: 'label.tsv', alkylation_out: 'alkylation.tsv', glyco: true })
     // All spectra (1.16): no share is set, so the CLI default (all) applies.
@@ -62,7 +62,7 @@ describe('help vs docs', () => {
   const claims: [string, string, string, string][] = [
     [tagger, 'use_compl ? 3 : 2', 'results', 'This component is omitted when the spectrum has no complementary pairs'],
     [tagger, 'pair shares one score', 'results', 'That step counts once in Mean conf., even though its score appears twice in the residue list'],
-    [readme, '`auto` reads the activation of mzML input only', 'tags', 'Automatic selection uses activation metadata from mzML only'],
+    [readme, '`auto` reads the activation of mzML and Thermo .raw input', 'tags', 'Automatic selection uses the activation information of mzML and Thermo .raw files'],
     [readme, 'or no call on a Da tolerance or below 175 C-terminal tag ends', 'digest', 'The label call needs at least 175 counted C-terminal ends and a ppm tolerance'],
     [readme, 'A run whose tags mostly come from ion-trap MS2 tagged at 0.5 Da (`-tolerance_by_analyzer`, the default) counts as a Da tolerance', 'digest', 'A run whose tags come mostly from ion-trap spectra tagged at 0.5 Da'],
     [readme, 'The 304.2 Da mass is written `TMTpro/iTRAQ8`', 'digest', 'a call at that mass reads TMTpro/iTRAQ8'],
@@ -79,7 +79,7 @@ describe('help vs docs', () => {
     [readme, 'C counts at its carbamidomethyl mass (160.03065 Da', 'digest', 'C counts at its carbamidomethyl mass (160.031 Da)'],
     [readme, 'Each protease model, mixed with 5 % background', 'digest', 'Each model is mixed with 5 % of a background'],
     [digest, 'only when `n_n ≥ -digest_tag_min` (100, `TAG_MIN`)', 'digest', 'The N-terminal ends are used only when there are at least 100 of them'],
-    [digest, 'the runner-up is the best model of **another class**', 'digest', 'The runner-up is the best model of a different protease'],
+    [digest, 'the runner-up is the best model of **another class**', 'digest', 'The runner-up is the best model of another class of protease'],
     [digest, 'K+TMT, K+TMTpro, K+iTRAQ4 and K+8 added to K, R+10 left out', 'digest', 'heavy R (Arg10) is left out of the protease counts'],
     [digest, 'a call needs two of them', 'settings', 'a SILAC call needs two of Lys4, Arg6, Lys8 and Arg10'],
     [readme, 'first-peak rule needs no metadata', 'troubleshooting', 'so it also works when the file has no instrument information'],
@@ -97,7 +97,12 @@ describe('help vs docs', () => {
     [readme, 'Each length is tagged, scored and capped by `-max_tags` exactly as on its own', 'results', 'each length has its own limit of 50'],
     [readme, '**underestimates the true false-match rate ~1.6x at 0.05–0.1**', 'results', 'at 0.05 to 0.1 the real rate was about 1.6 times higher'],
     [readme, 'The `residues` column counts localized spectra only.', 'workflows', 'count localized spectra only'],
-    [readme, '| `localized` | spectra whose gap the fragments place on one site class (the sum of `residues`) |', 'workflows', 'the site columns of a row add up to its Localized count']
+    [readme, '| `localized` | spectra whose gap the fragments place on one site class (the sum of `residues`) |', 'workflows', 'the site columns of a row add up to its Localized count'],
+    // Owner decisions 2026-11-29: QC reference values with their source, the
+    // 200-spectrum species display rule, 3 proteins per tag.
+    [readme, 'centroided conversions: 0.7-10% vs 25-78%', 'workflows', '0.7–10 % from profile MS2, 25–78 % from centroided MS2'],
+    [readme, '| `-species_call_min_units <n>` | 200 |', 'species', 'Below 200 spectra with taxon evidence, the minimum the species call needs'],
+    [doc('doc/MANUAL.md'), '(which the app sets to 3)', 'results', 'the app lists up to 3 proteins per tag']
   ]
 
   for (const [text, inDoc, page, inHelp] of claims) {

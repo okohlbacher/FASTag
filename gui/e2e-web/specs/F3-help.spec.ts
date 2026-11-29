@@ -127,7 +127,7 @@ test('Tab from an opened (?) reaches More in Help; the Instrument (?) opens the 
   await ipop.getByRole('button', { name: 'More in Help' }).click()
   const panel = helpPanel(page)
   await expect(panel.locator('#tags-instrument-h')).toBeFocused()
-  const rows = await panel.locator('#tags-instrument table tbody tr td:first-child').allTextContents()
+  const rows = await panel.locator('#tags-instrument table tbody tr > :first-child').allTextContents()
   const options = (await page.locator('#instrument option').allTextContents()).map((t) => t.replace(/\s+\d.*$/, '').trim())
   for (const o of options) expect(rows.map((r) => r.replace(/ \(unvalidated\)$/, ''))).toContain(o)
 })
