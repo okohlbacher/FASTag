@@ -150,6 +150,22 @@ describe('Run start: review round 3', () => {
     expect(mock.runCalls).toHaveLength(0)
   })
 
+  it('an output that appeared while the overwrite question was open is not replaced on that answer (integration review)', async () => {
+    const mock = installMockBridge()
+    mock.existingOutputs = ['/d/a.tags.tsv']
+    await renderApp(mock)
+    await pickSingle(mock, '/d/a.mzML')
+    await click(runButton())
+    const ask = screen.getByRole('alertdialog')
+    const check = mock.outputsCheck
+    mock.outputsCheck = (p) => check(p).then((c) => ({ ...c, existing: [...c.existing, '/d/a.digest.tsv'] }))
+    await click(within(ask).getByRole('button', { name: 'Overwrite and run' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Not started: an output appeared while you were asked/))
+    expect(screen.getByRole('alert').textContent).toMatch(/\/d\/a\.digest\.tsv was not there/)
+    expect(mock.runCalls).toHaveLength(0)
+    mock.outputsCheck = check
+  })
+
   it('Cancel between two batch jobs stops the queue before the next', async () => {
     const mock = installMockBridge()
     await renderApp(mock)

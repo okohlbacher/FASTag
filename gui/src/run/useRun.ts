@@ -803,13 +803,28 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // the files are looked up again waits, as during the outputs check.
     checking.current = true
     let goneNow: string[]
+    let appeared: string[] = []
     try {
       goneNow = await missingReads([call])
+      // An output that appeared while the question was open was not in it:
+      // never replaced on that answer (as for a batch job, round 11).
+      if (overwrite) appeared = (await existingOutputs([call])).existing.filter((p) => !existing.includes(p))
     } finally {
       checking.current = false
     }
     if (goneNow.length) {
       refuseMissing(goneNow)
+      return false
+    }
+    if (appeared.length) {
+      hooks.onStart?.()
+      dispatch({
+        type: 'FAILURE',
+        failure: {
+          title: 'Not started: an output appeared while you were asked',
+          reasons: [{ text: `${appeared.join(', ')} ${appeared.length === 1 ? 'was' : 'were'} not there when you were asked about replacing files. Run again to be asked about ${appeared.length === 1 ? 'it' : 'them'}.` }]
+        }
+      })
       return false
     }
     // Nor while another run is live (round 11: a delayed Re-run).
