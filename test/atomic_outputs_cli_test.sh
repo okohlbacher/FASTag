@@ -154,7 +154,7 @@ no_leftovers "$R" "(l)"
 if [ "$WINDOWS" = 0 ]; then
   run "$R" "$TMP/fixture.taxdb" FASTAG_TEST_SIGNAL_AFTER_COMMIT=1
   [ "$rc" = 0 ] || { cat "$R/run.log" >&2; fail "(k) a SIGTERM after the commit ended a committed run with $rc, not 0"; }
-  [ "$(cat "$R/qc.tsv")" != "earlier qc" ] || fail "(k) the committed qc.tsv is not the new one"
+  [ -s "$R/qc.tsv" ] && [ "$(cat "$R/qc.tsv")" != "earlier qc" ] || fail "(k) the committed qc.tsv is not the new one"
   no_leftovers "$R" "(k)"
 fi
 

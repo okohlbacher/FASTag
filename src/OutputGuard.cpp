@@ -660,6 +660,13 @@ namespace FASTag
         return;
       }
       settleForSignal(sig != SIGABRT);
+      // The commit this handler waited for has succeeded: the run ends on
+      // its own with exit 0.
+      if (sig != SIGABRT && g_committed.load())
+      {
+        errno = saved_errno;
+        return;
+      }
       int k = 0;
       while (k < N_HANDLED && HANDLED[k] != sig) ++k;
       if (k == N_HANDLED || !g_have_old[k].load()) { errno = saved_errno; return; }
@@ -753,7 +760,7 @@ namespace FASTag
     {
       if (g_committed.load()) return TRUE;  // committed: the run ends with exit 0
       settleForSignal(true);
-      return FALSE;
+      return g_committed.load() ? TRUE : FALSE;
     }
     using Handler = void (*)(int);
     Handler g_old_term = SIG_DFL, g_old_abrt = SIG_DFL;
@@ -765,6 +772,11 @@ namespace FASTag
         return;
       }
       settleForSignal(sig != SIGABRT);
+      if (sig != SIGABRT && g_committed.load())
+      {
+        std::signal(sig, onCrtSignal);  // the commit it waited for succeeded
+        return;
+      }
       const Handler old = sig == SIGTERM ? g_old_term : g_old_abrt;
       std::signal(sig, old == SIG_ERR ? SIG_DFL : old);
       if (old == SIG_DFL || old == SIG_ERR) std::raise(sig);
@@ -998,13 +1010,22 @@ namespace FASTag
               // in libstdc++ and libc++, also sets ENOENT: that is "gone",
               // any other error is not known to be (decision 17).
               std::error_code et;
+              // A lookup that fails otherwise (EIO, ESTALE) leaves it open:
+              // the rename may have happened, so it is undone too (putting
+              // the backup back over an untouched earlier file is harmless;
+              // dropping it could lose that file).
               const auto ts = fs::symlink_status(e.tmp.path, et);
-              const bool gone = ts.type() == fs::file_type::not_found && (!et || et == std::errc::no_such_file_or_directory);
-              if (why.find("FASTAG_TEST") == std::string::npos && gone)
+              const bool present = !et && ts.type() != fs::file_type::not_found;
+              if (why.find("FASTAG_TEST") == std::string::npos && !present)
               {
                 done.push_back(std::move(d));
-                releaseSlot(e.tmp.slot);
-                e.tmp.path.clear();
+                // Known gone: no temporary left. Not known: the cleanup
+                // removes it if it is still there.
+                if (ts.type() == fs::file_type::not_found)
+                {
+                  releaseSlot(e.tmp.slot);
+                  e.tmp.path.clear();
+                }
                 failed = true;
                 failure = "Cannot rename the outputs: the rename onto " + e.key + " reported an error";
                 break;
@@ -1063,7 +1084,13 @@ namespace FASTag
           if (!it->bak.empty()) ok = MoveFileExW(it->bak.c_str(), e.target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
           else ok = DeleteFileW(e.target.c_str()) != 0 || GetLastError() == ERROR_FILE_NOT_FOUND;
 #else
-          if (!it->bak.empty()) ok = ::rename(it->bak.c_str(), e.target.c_str()) == 0;
+          if (!it->bak.empty())
+          {
+            ok = ::rename(it->bak.c_str(), e.target.c_str()) == 0;
+            // A backup that is a hard link of the target (a rename that never
+            // happened): rename() leaves both names; the backup's goes.
+            if (ok) ::unlink(it->bak.c_str());
+          }
           else ok = ::unlink(e.target.c_str()) == 0 || errno == ENOENT;
 #endif
           if (!ok && stuck.size() < stuck.capacity()) stuck.push_back(static_cast<size_t>(it - done.rbegin()));
@@ -1097,14 +1124,15 @@ namespace FASTag
         }
         return false;
       }
-      // 4. Committed: the backups go. A signal from here on ends a run whose
-      // outputs are all in place.
+      // 4. Committed: every output is in place. From here on a termination
+      // signal, also one a handler on another thread is waiting with, leaves
+      // the run's success (exit 0). Then the backups go.
+      g_committed.store(true);
       for (const Done& d : done)
         if (!d.bak.empty()) removeQuiet(d.bak);
       for (Entry& e : g_entries) removeEntryFiles(e);
       g_entries.clear();
       g_phase.store(IDLE);
-      g_committed.store(true);
 #ifndef _WIN32
       // A SIGTERM that arrives now, while blocked: delivered when the block
       // ends below, and ignored (test hook).
