@@ -5,6 +5,7 @@
 
 import type { SpeciesReport } from '../types'
 import { choiceText } from '../paramLayout'
+import { noOrganismReason, suggestedOrganism, type SpeciesFacts } from '../results/speciesRule'
 
 /// The NCBI taxa of the shipped proteomes (data/alkylation/proteomes.tsv),
 /// with the strains a species report may name.
@@ -55,16 +56,39 @@ export interface SpeciesContext {
   atMost?: boolean
   min: number
   ionTrap?: boolean
+  /// The species run's fragment tolerance is known (its parameters); unknown,
+  /// a tolerance in Da cannot be ruled out. Known unless said otherwise.
+  tolKnown?: boolean
 }
 
-/// The proteome Setup may suggest from @p sp (C2 of the 1.16.5 UI test,
-/// with F2's rule): only a taxon the CLI's decoy call names present, with
-/// enough evidence and no ion-trap caveat; never a ranking.
+/// The facts of the shared species rule (results/speciesRule.ts) for the
+/// top taxon's rank, from what Setup knows of the species run.
+function factsOf(sp: SpeciesReport, rank: string, ctx: SpeciesContext): SpeciesFacts {
+  return {
+    report: sp,
+    rank,
+    evidence: ctx.atMost ? null : ctx.spectra,
+    ms2: ctx.atMost ? ctx.spectra : null,
+    params: { species_call_min_units: String(ctx.min) },
+    da: !!ctx.ionTrap,
+    tolKnown: ctx.tolKnown ?? true
+  }
+}
+
+/// The rank topSpecies reads its taxon from (species first, then genus).
+function topRank(sp: SpeciesReport | null): string {
+  return (sp?.taxa ?? []).some((t) => t.call !== 'not_detected' && t.rank === 'species') ? 'species' : 'genus'
+}
+
+/// The proteome Setup may suggest from @p sp (C2 of the 1.16.5 UI test):
+/// only what the app's one species rule (results/speciesRule.ts
+/// suggestedOrganism, owner decision 1) suggests to Results as well: the one
+/// taxon the decoy call names present, with enough evidence, no caveat;
+/// never a ranking. Without @p ctx nothing is known of the evidence: null.
 export function suggestedProteome(sp: SpeciesReport | null, ctx?: SpeciesContext): string | null {
   const top = topSpecies(sp)
-  if (!top?.proteome || !top.present) return null
-  if (ctx && (ctx.ionTrap || ctx.spectra == null || ctx.spectra < ctx.min)) return null
-  return top.proteome
+  if (!sp || !ctx || !top?.proteome || !top.present) return null
+  return suggestedOrganism(factsOf(sp, topRank(sp), ctx)) === top.name ? top.proteome : null
 }
 
 /// The line under Shipped proteome: @p sp is a species report of the file
@@ -84,6 +108,8 @@ export function proteomeHint(sp: SpeciesReport | null, chosen: string, ctx?: Spe
   const said = `Species detection calls ${top.name} present in this file`
   if (ctx && ctx.spectra == null) return `${said}; its evidence is not known here, so no shipped proteome is suggested.`
   if (!top.proteome) return `${said}; no shipped proteome fits: give its FASTA as Protein database.`
+  // The shared rule's other reasons (several taxa present, tolerance not known).
+  if (ctx && !suggestedProteome(sp, ctx)) return `${said}; no shipped proteome is suggested: ${noOrganismReason(factsOf(sp, topRank(sp), ctx))}.`
   if (chosen === top.proteome) return `${said}.`
   return `${said}: choose ${choiceText('recon_proteome', top.proteome)}.`
 }
