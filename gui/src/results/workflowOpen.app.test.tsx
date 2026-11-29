@@ -123,7 +123,7 @@ describe('the run shown and another result', () => {
     await waitFor(() => expect(tabs()).toContain('Overview'))
     expect(tabs()).not.toContain('QC')
     await click(screen.getByRole('tab', { name: 'Overview' }))
-    expect(screen.getByText(/Asked for, but not written: QC report/)).toBeDefined()
+    expect(screen.getByText(/Asked for, but not written/).textContent).toMatch(/QC report: FASTag gave no reason/)
   })
 })
 

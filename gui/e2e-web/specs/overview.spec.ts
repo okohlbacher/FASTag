@@ -81,7 +81,7 @@ test('Overview figures and calls equal the oracles of the 1.12 gate output', asy
   await expect(value(page, 'Tags')).toHaveText(en(o.tags))
   await expect(value(page, 'Glyco')).toHaveText(`${en(o.glyco)} flagged`)
   await expect(value(page, 'Protease')).toHaveText(o.protease!)
-  await expect(value(page, 'Top genus')).toHaveText(o.topGenus)
+  await expect(value(page, 'Species (genus level)')).toHaveText(o.topGenus)
   expect(o.label).toBe('label-free')
   await expect(value(page, 'Label')).toHaveText('none (label-free)')
   // Every tile names its cutoff or caveat.
@@ -116,7 +116,7 @@ test('FASTag 1.11 output: no label call and no acquisition check, never filled i
   await expect(page.getByRole('list', { name: 'Checks', exact: true })).toContainText('Acquisition not checked')
 })
 
-test('a Da run without a census: the CLI no calls with their reason, the cutoff not applied, Da and ETD flagged', async ({ page }) => {
+test('a Da run without a census: the CLI no calls with their reason, no GUI cutoff, Da and ETD flagged', async ({ page }) => {
   const o = oracle('v112-pxd010783-da')
   // Oracle: fewer than 1,000 MS2 spectra, no Census line, and the CLI's own
   // no call with its reason in the digest and label reports.
@@ -133,11 +133,14 @@ test('a Da run without a census: the CLI no calls with their reason, the cutoff 
   expect(why).toMatch(/fragment tolerance is in Da/)
   await expect(page.getByRole('list', { name: 'Warning', exact: true })).toContainText('FASTag makes no protease or label call at a tolerance in Da')
   await expect(tile(page, 'Protease')).toContainText('no call at a fragment tolerance in Da (see above)')
-  for (const t of ['Protease', 'Top genus', 'Label']) await expect(value(page, t)).not.toHaveText('too little evidence')
+  for (const t of ['Protease', 'Label']) await expect(value(page, t)).not.toHaveText('too little evidence')
+  // C2 (F2): the genus ranking has the species call's own cutoff: 136 spectra with taxon evidence, fewer than 200.
+  await expect(value(page, 'Species (genus level)')).toHaveText('too little evidence (136 spectra)')
   // The Overview's own checks: the Inspector's "Checks after the run" (#24)
   // is a second list beside it, so the name is matched exactly.
   const checks = page.getByRole('list', { name: 'Checks', exact: true })
-  await expect(checks).toContainText('Evidence cutoff not applied: this run did not count tagged spectra')
+  // Owner decision 1: no GUI evidence cutoff, so no check about one.
+  await expect(checks).not.toContainText('Evidence cutoff')
   await expect(page.getByRole('list', { name: 'Warning', exact: true })).toContainText('species calls are unreliable on ion-trap/Da data')
   await expect(checks).toContainText('electron-activated')
   // The instrument as the meta rows name it, no ion-trap inference.
@@ -169,6 +172,6 @@ test('focus does not fall to the page body when the run ends or is cancelled', a
 
 test('-species_call decoy: the top genus is the first present one, the others named', async ({ page }) => {
   await characterize(page, 'gate-call')
-  await expect(value(page, 'Top genus')).toHaveText('Homo')
-  await expect(tile(page, 'Top genus')).toContainText('also present: Macaca, Sus, Equus')
+  await expect(value(page, 'Species (genus level)')).toHaveText('Homo')
+  await expect(tile(page, 'Species (genus level)')).toContainText('also present: Macaca, Sus, Equus')
 })

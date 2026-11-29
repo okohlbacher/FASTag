@@ -197,7 +197,7 @@ describe('a11y/UX: number formatting', () => {
     const table = screen.getByRole('columnheader', { name: 'Heavy SILAC label (Lys8, Arg10)' }).closest('table')!
     const cells = within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))
     // The rows in words, a share as a percentage (not raw keys and '0').
-    expect(cells).toContainEqual(['K8 share', '0.4%'])
+    expect(cells).toContainEqual(['K8 share', '0.4 %'])
     expect(cells).toContainEqual(['K tag ends', '1,234']) // a grouping comma, not a decimal-looking point
     expect(cells).toContainEqual(['Enough K and R tag ends to judge', 'Yes'])
   })

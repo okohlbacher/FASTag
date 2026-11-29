@@ -71,7 +71,7 @@ export default function RunningPanel(p: RunningPanelProps): JSX.Element {
     >
       <p className="running-what">
         <span className="mono">{baseName(p.input)}</span> — {what}
-        {pct != null && ` ${pct}%`}
+        {pct != null && ` ${pct} %`}
       </p>
       {pct != null && progress ? (
         <div

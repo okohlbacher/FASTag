@@ -154,36 +154,41 @@ pub fn summary_of_log(log: &[String]) -> Vec<String> {
     kept[..half].iter().chain(kept[kept.len() - half..].iter()).map(|l| (*l).clone()).collect()
 }
 
-/// The tags a run wrote, from the last summary line in @p log:
-/// "139 MS2 spectra, 2028 tags" (2028) or "... 2028 tags -> 5 after
-/// filtering" (5, the rows in -out).
+/// The tags a run wrote (the rows of its -out), from @p log's last summary
+/// line: "... 2028 tags -> 5 after filtering" gives 5 (the rows written:
+/// the filter's count already leaves the subsumed rows out), else "139 MS2
+/// spectra, 6632 tags" less the "Subsumed tags dropped: 457" that follows it
+/// (6175; A-1: the summary counts the tags before subsumption). The same
+/// rule as the frontend's parseLog(...).written (results/calls.ts).
 pub fn tags_of_log(log: &[String]) -> Option<u64> {
-    // Without a filter, the subsumed tags the CLI dropped after it are not
-    // rows either (the live count's rule, review round 6).
-    let at = log.iter().rposition(|l| summary_tags(l).is_some())?;
-    let (tags, filtered) = summary_tags(&log[at])?;
-    if filtered {
-        return Some(tags);
+    let at = log.iter().rposition(|l| summary_of(l).is_some())?;
+    let (tags, filtered) = summary_of(&log[at])?;
+    let mut subsumed = 0u64;
+    for l in &log[at + 1..] {
+        if let Some(n) = l.trim().strip_prefix("Subsumed tags dropped: ").and_then(|v| v.trim().parse::<u64>().ok()) {
+            subsumed = n;
+        }
     }
-    let sub = log[at + 1..].iter().find_map(|l| l.trim().strip_prefix("Subsumed tags dropped: ")?.split_whitespace().next()?.parse::<u64>().ok());
-    Some(tags.saturating_sub(sub.unwrap_or(0)))
+    Some(match filtered {
+        Some(f) => f,
+        None => tags.saturating_sub(subsumed),
+    })
 }
 
-/// The rows of a summary line @p l and whether they are after filtering.
-fn summary_tags(l: &str) -> Option<(u64, bool)> {
-    Some(l).and_then(|l| {
-        let (n, rest) = l.trim().split_once(' ')?;
-        if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        let rest = rest.strip_prefix("MS2 spectra, ")?;
-        let (tags, after) = rest.split_once(" tags").unwrap_or((rest, ""));
-        let tags: u64 = tags.parse().ok()?;
-        match after.trim().strip_prefix("->").map(str::trim) {
-            Some(f) => Some((f.strip_suffix("after filtering")?.trim().parse().ok()?, true)),
-            None => Some((tags, false)),
-        }
-    })
+/// "139 MS2 spectra, 2028 tags[ -> 5 after filtering]": the tags and the
+/// rows after the filter.
+fn summary_of(l: &str) -> Option<(u64, Option<u64>)> {
+    let (n, rest) = l.trim().split_once(' ')?;
+    if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let rest = rest.strip_prefix("MS2 spectra, ")?;
+    let (tags, after) = rest.split_once(" tags").unwrap_or((rest, ""));
+    let tags: u64 = tags.parse().ok()?;
+    match after.trim().strip_prefix("->").map(str::trim) {
+        Some(f) => Some((tags, Some(f.strip_suffix("after filtering")?.trim().parse().ok()?))),
+        None => Some((tags, None)),
+    }
 }
 
 // One writer at a time in this process: a delete rewrites the file, and an
@@ -669,5 +674,10 @@ mod tests {
         assert_eq!(kept.last().unwrap(), "139 MS2 spectra, 2028 tags");
         assert!(!kept.iter().any(|l| l.starts_with("Warning: spectrum")));
         assert_eq!(tags_of_log(&log(&["MS2 spectra, 3 tags", "x MS2 spectra, 3 tags"])), None);
+        // A-1: the subsumed rows are not in -out; the CLI's own count wins.
+        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 6632 tags", "Subsumed tags dropped: 457"])), Some(6175));
+        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags -> 5 after filtering", "Subsumed tags dropped: 2"])), Some(5));
+        // A summary of an earlier run in the log: only the last one's lines count.
+        assert_eq!(tags_of_log(&log(&["9 MS2 spectra, 90 tags", "Subsumed tags dropped: 10", "9 MS2 spectra, 80 tags"])), Some(80));
     }
 }

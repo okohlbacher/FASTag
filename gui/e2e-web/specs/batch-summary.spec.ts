@@ -19,29 +19,31 @@ const NAMES = readdirSync(DIR, { withFileTypes: true })
   .map((d) => d.name)
   .sort()
 
-// What each job's row must say, from its files alone: the CLI's calls, held
-// back below 1,000 tagged spectra (census), "no call" for a CLI no call.
+// What each job's row must say, from its files alone: the CLI's calls; the
+// genus held back below the species call's 200 spectra with taxon evidence
+// (the log's Species line; owner decision 1, no other cutoff); "no call" for
+// a CLI no call.
 function oracle(c: string) {
   if (!existsSync(`${DIR}${c}/run.digest.tsv`)) return { refused: true as const, name: c }
   const log = read(c, 'run.log')
   const digest = read(c, 'run.digest.tsv')
   const label = read(c, 'run.label.tsv')
-  const census = read(c, 'run.tags.census_summary.tsv')
-  const tagged = Number(cell(census, 'census', 'count_tagged')) + Number(cell(census, 'census', 'count_placed') ?? 0)
-  const low = tagged < 1000
+  const evidence = /^Species: (\d+) spectra contributed taxon evidence/m.exec(log)
+  const lowSpecies = evidence != null && Number(evidence[1]) < 200
   const genera = rows(read(c, 'run.tags.species.tsv')).filter((r) => r[0] === 'genus')
   const present = genera.find((r) => r[8] === 'present')
-  const call = (v: string | null, shown: string, nocall: string): { text: string; call: string | null } =>
+  const call = (v: string | null, shown: string, nocall: string, low = false): { text: string; call: string | null } =>
     v == null ? { text: nocall, call: null } : low ? { text: 'too little evidence', call: null } : { text: shown, call: v }
   const protease = cell(digest, 'call', 'status') === 'call' ? cell(digest, 'call', 'model')! : null
   const lab = cell(label, 'label_call', 'status') === 'call' ? cell(label, 'label_call', 'label')! : null
   return {
     refused: false as const,
     name: c,
-    tags: Number(/^(\d+) MS2 spectra, (\d+) tags/m.exec(log)![2]),
+    // The rows written (calls.ts parseLog .written): the filter count, else the summary minus subsumed.
+    tags: ((m) => (m[3] ? Number(m[3]) : Number(m[2]) - Number(/^Subsumed tags dropped: (\d+)/m.exec(log)?.[1] ?? 0)))(/^(\d+) MS2 spectra, (\d+) tags(?: -> (\d+) after filtering)?/m.exec(log)!),
     protease: call(protease, protease ?? '', 'no call'),
     label: call(lab, lab === 'label-free' ? 'none (label-free)' : (lab ?? ''), 'no call'),
-    genus: call(present ? present[2] : null, present?.[2] ?? '', genera.length ? (genera.some((r) => r[8] === 'no_call') ? 'no presence call' : 'none detected') : 'no genus')
+    genus: call(present ? present[2] : null, present?.[2] ?? '', genera.length ? (genera.every((r) => r[8] === 'no_call' && r[9] === 'few_spectra') ? 'too little evidence' : genera.some((r) => r[8] === 'no_call') ? 'no presence call' : 'none detected') : 'no genus', lowSpecies)
   }
 }
 
@@ -88,7 +90,7 @@ test('Batch summary: one row per job, the CLI calls and the majority flags equal
     protease: majority(done.map((x) => x.protease.call)),
     label: majority(done.map((x) => x.label.call))
   }
-  // The batch as it is: label-free 3 of 5 label calls, Trypsin and Homo everywhere called.
+  // The batch as it is: label-free 4 of 6 label calls (no GUI cutoff, owner decision 1), Trypsin and Homo everywhere called.
   expect(maj).toEqual({ genus: 'Homo', protease: 'Trypsin', label: 'label-free' })
   for (let i = 0; i < NAMES.length; i++) {
     const x = o[i]
@@ -119,7 +121,7 @@ test('Batch summary: one row per job, the CLI calls and the majority flags equal
   })
   expect(want.length).toBe(2) // TMT and SILAC
   expect(flagged.sort()).toEqual(want.sort())
-  await expect(table(page).locator('tfoot')).toContainText('label-free (3 of 5 calls)')
+  await expect(table(page).locator('tfoot')).toContainText('label-free (4 of 6 calls)')
   // A done row opens that run in Results.
   await table(page).getByRole('button', { name: `Open ${NAMES[0]}.mzML in Results` }).click()
   await expect(page.getByRole('heading', { name: `Overview of ${NAMES[0]}.mzML` })).toBeVisible()

@@ -2,6 +2,9 @@ import { useState, type JSX, type ReactNode } from 'react'
 import SequenceLogo, { LogoLegend } from './SequenceLogo'
 import { HelpButton, HelpLink } from './help/HelpLink'
 import ReportHeader from './results/ReportHeader'
+import ReportTable from './results/ReportTable'
+import ProductFiles from './results/ProductFiles'
+import { ExportShown, exportName } from './results/exportRows'
 import { alkylationReason, CANDIDATE_HINT, CANDIDATE_NOTE } from './results/overview'
 import { labelCall } from './results/calls'
 import {
@@ -92,9 +95,20 @@ interface Props {
   onOpen: () => void
 }
 
+
 /// The report's own sentences: the first few, which carry the call; the rest
 /// stay in All report rows below (each row's description is there too).
 const SAYS_SHOWN = 4
+
+/// M10: a report sentence that counts nothing, in plain words: "A share of
+/// 0 of the filtered tags end in …" reads "None of the filtered tags end in
+/// …", "0 C-terminal tag ends match …" reads "No C-terminal tag ends match …".
+/// Any other sentence is FASTag's as written.
+export function plainSentence(d: string): string {
+  return d
+    .replace(/^A share of 0(?:\.0+)? of the /, 'None of the ')
+    .replace(/^0 (?!(?:of|in|out)\b)([A-Za-z])/, (_, c: string) => `No ${c}`)
+}
 
 function Sentences({ rows }: { rows: ReportRow[] }): JSX.Element | null {
   const seen = new Set<string>()
@@ -106,7 +120,7 @@ function Sentences({ rows }: { rows: ReportRow[] }): JSX.Element | null {
       <span className="card-label">FASTag says</span>
       <ul className="sentences">
         {list.slice(0, SAYS_SHOWN).map((d) => (
-          <li key={d}>{groupDigits(d)}</li>
+          <li key={d}>{groupDigits(plainSentence(d))}</li>
         ))}
       </ul>
       {more > 0 && (
@@ -439,12 +453,29 @@ function MassGap({ report }: { report: Report }): JSX.Element {
               ))}
             </tbody>
           </table>
-          {bins.length > BIN_LIMIT && (
-            <button className="link" onClick={() => setAll((a) => !a)}>
-              {all ? `Show the ${BIN_LIMIT} fullest bins` : `Show all ${fmt(bins.length)} bins`}
-            </button>
-          )}
+          <div className="row tight">
+            {bins.length > BIN_LIMIT && (
+              <button className="link" onClick={() => setAll((a) => !a)}>
+                {all ? `Show the ${BIN_LIMIT} fullest bins` : `Show all ${fmt(bins.length)} bins`}
+              </button>
+            )}
+            <ExportShown
+              spec={{ name: exportName(report.path, 'gaps_shown'), head: ['gap_da', 'spectra'], row: (i) => [shown[i].key, String(shown[i].spectra)] }}
+              ids={() => shown.map((_, i) => i)}
+            />
+          </div>
         </>
+      )}
+      {peaks.length > 0 && (
+        <ExportShown
+          label="Export peaks…"
+          spec={{
+            name: exportName(report.path, 'peaks'),
+            head: ['gap_da', 'spectra', 'explained_by', 'alternatives', 'context'],
+            row: (i) => [peaks[i].delta == null ? '' : String(peaks[i].delta), peaks[i].spectra == null ? '' : String(peaks[i].spectra), peaks[i].explainedBy, peaks[i].alternatives.join(', '), peaks[i].context]
+          }}
+          ids={() => peaks.map((_, i) => i)}
+        />
       )}
       {peaks.length > 0 && (
         <table className="taxa narrow">
@@ -605,15 +636,15 @@ const PLACEMENT_UNTESTED = 'Not validated on held-out data: a call to check, not
 /// call was made. Format 2 reads the call off the tags (their votes), with a
 /// database also from the placements (source); format 1 from placements on
 /// a shipped proteome or the FASTA given (spectra with one cysteine).
-function Alkylation({ report }: { report: Report }): JSX.Element {
+function Alkylation({ report, title = 'Alkylation' }: { report: Report; title?: string }): JSX.Element {
   const c = alkylationCall(report)
   const db = value(report, 'alk_run', 'database')
   const fromTags = c.source === 'tags' || c.source === 'tags+placement'
   const p = c.placement
   const reagentOf = (r: string | undefined): string | undefined => (r === 'none' ? 'none (not alkylated)' : r)
   return (
-    <section className="dg-block card" aria-labelledby="dg-alk">
-      <Heading id="dg-alk" title="Alkylation" report={report} help="digest-gaps" />
+    <section className="dg-block card" aria-labelledby={title === 'Alkylation' ? 'dg-alk' : 'dg-alkt'}>
+      <Heading id={title === 'Alkylation' ? 'dg-alk' : 'dg-alkt'} title={title} report={report} help="digest-gaps" />
       <dl className="stats">
         <Stat label={c.status === 'call' ? 'Reagent' : 'No call'} big>
           {c.status === 'call'
@@ -652,25 +683,89 @@ function Alkylation({ report }: { report: Report }): JSX.Element {
   )
 }
 
+/// A key per Report object: the table under it is read again when the
+/// report was (Open report… on the same path, a run that rewrote it).
+const reportKeys = new WeakMap<Report, number>()
+let reportKeyNext = 0
+function reportKey(r: Report): string {
+  if (!reportKeys.has(r)) reportKeys.set(r, ++reportKeyNext)
+  return `${r.path}#${reportKeys.get(r)}`
+}
+
+/// The verdicts of the precursor charge check, in words (B-1).
+const VERDICT_WORDS: Record<string, string> = {
+  agree: 'agree with the charge evidence',
+  disagree: 'disagree with the charge evidence',
+  ambiguous: 'two close charges supported, neither the header one',
+  nocall: 'no call: the evidence decides neither way'
+}
+
+/// The precursor charge check (-check_header_out): the verdicts counted,
+/// and the table itself, with its export (B-1).
+function ChargeCheck({ report }: { report: Report }): JSX.Element {
+  const total = num(value(report, 'count', 'spectra')) ?? 0
+  const verdicts = section(report, 'verdict')
+  return (
+    <section className="dg-block card" aria-labelledby="dg-charge">
+      <Heading id="dg-charge" title="Precursor charge check" report={report} help="files-outputs" />
+      <p className="hint">
+        Each MS2 spectrum&apos;s precursor charge as the file states it (spectra without one are not listed), against the charge its peaks support (complement
+        pairs, the MS1 isotope spacing). The tagged charge column says which charges each spectrum was tagged at. Experimental.
+      </p>
+      <table className="taxa narrow" aria-label="Precursor charge verdicts">
+        <thead>
+          <tr>
+            <th scope="col">Verdict</th>
+            <th scope="col" className="num">Spectra</th>
+            <th scope="col" className="num">Share</th>
+          </tr>
+        </thead>
+        <tbody>
+          {verdicts.map((v) => (
+            <tr key={v.key}>
+              <td>
+                {v.key} <span className="muted">{VERDICT_WORDS[v.key] ? `(${VERDICT_WORDS[v.key]})` : ''}</span>
+              </td>
+              <td className="num">{fmt(num(v.value))}</td>
+              <td className="num">{total ? pct((num(v.value) ?? 0) / total) : '–'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <details className="raw">
+        <summary>All {fmt(total)} spectra</summary>
+        {/* Read again for each report read (a file rewritten at one path). */}
+        <ReportTable key={reportKey(report)} kind="generic" title="Precursor charge per spectrum" path={report.path} />
+      </details>
+    </section>
+  )
+}
+
 export default function DigestPanel({ reports, errors, onOpen }: Props): JSX.Element {
   const by = (k: Report['kind']): Report | undefined => reports.find((r) => r.kind === k)
   const d = by('digest')
   const l = by('label')
   const m = by('massgap')
   const a = by('alkylation')
-  const shown = [d, l, a, m].filter((r): r is Report => !!r)
+  // B-1: the database-free alkylation report, as a section of its own
+  // (the full alkylation report holds the same tag call: then it is a file
+  // to show in the file manager), and the precursor charge check.
+  const at = by('alkylationTags')
+  const ch = by('chargeCheck')
+  const shown = [d, l, a, at, m, ch].filter((r): r is Report => !!r)
+  const onlyCharge = shown.length > 0 && shown.every((r) => r === ch)
   return (
     <div className="digest">
       {/* The tab's title row, as every report tab has (round 4, 19). */}
       {shown.length > 0 && (
-        <ReportHeader title="Digest and labels" paths={shown.map((r) => r.path)} />
+        <ReportHeader title={onlyCharge ? 'Precursor charge check' : 'Digest and labels'} paths={shown.map((r) => r.path)} />
       )}
       {errors.map((e) => (
         <p className="warn" key={e} role="alert">
           {e}
         </p>
       ))}
-      {!d && !l && !m && !a && errors.length === 0 && (
+      {shown.length === 0 && errors.length === 0 && (
         <div className="empty-state">
           <h2>No digest or label report</h2>
           <p>
@@ -688,8 +783,11 @@ export default function DigestPanel({ reports, errors, onOpen }: Props): JSX.Ele
       {d && <Digest report={d} />}
       {l && <Label report={l} />}
       {a && <Alkylation report={a} />}
+      {at && !a && <Alkylation report={at} title="Alkylation from tags" />}
+      {at && a && <ProductFiles files={[{ label: 'Alkylation from tags', path: at.path, note: 'The tag call of the alkylation report above, written on its own.', openable: false }]} label="Alkylation from tags" />}
       {m && <MassGap report={m} />}
-      {(d || l || m || a) && (
+      {ch && <ChargeCheck report={ch} />}
+      {shown.length > 0 && (
         <button className="secondary" onClick={onOpen}>
           Open another report…
         </button>

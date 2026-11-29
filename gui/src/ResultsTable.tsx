@@ -76,7 +76,8 @@ const LABEL: Record<string, string> = {
   spectrum: 'Spectrum',
   tag: 'Tag',
   length: 'Length',
-  charge: 'Charge',
+  // M5: the fragment ions' charge, not the precursor's (QC, Triage).
+  charge: 'Fragment charge',
   nterm_mass: 'N-term mass',
   cterm_mass: 'C-term mass',
   extended: 'Extended',
@@ -101,6 +102,36 @@ const LABEL: Record<string, string> = {
   q_db: 'Database q-value'
 }
 export const columnLabel = (c: string): string => LABEL[c] ?? c
+
+/// What an E-value is, in one sentence (wording rules): the header tooltip
+/// of every E-value column.
+export const EVALUE_TITLE = 'E-value: FASTag\'s score for a tag (peak strength, mass fit and complementary ions, times the number of candidate tags); lower is better. A best tag at 0.01 or below is a strong tag. It ranks tags; it is not a calibrated count of chance tags and not an error rate.'
+
+/// M5: what each column of the tags table holds, as its header tooltip.
+const HEAD_TITLE: Record<string, string> = {
+  spectrum: 'The spectrum the tag was read from: its scan number (the full native ID in the cell tooltip).',
+  tag: 'The residues read off the fragment-ion ladder, N- to C-terminal.',
+  length: 'Residues in the tag.',
+  charge: 'The charge of the fragment ions the tag was read from (1 = singly charged); not the precursor charge.',
+  nterm_mass: 'Mass (Da) of the peptide before the tag: the part the tag does not cover on the N-terminal side.',
+  cterm_mass: 'Mass (Da) of the peptide after the tag: the part the tag does not cover on the C-terminal side.',
+  extended: 'The tag grew beyond its seed (Extension).',
+  gapped: 'The tag spells two residues from one summed mass (a gap).',
+  evalue: EVALUE_TITLE,
+  min_conf: 'The weakest step score of the tag, from 0 to 1 (higher: a better mass fit and stronger peaks; not a probability, and I and L have the same mass). A score of the whole tag, not the per-residue confidence.',
+  mean_conf: 'The average step score of the tag, from 0 to 1 (higher: a better mass fit and stronger peaks; not a probability, and I and L have the same mass). A score of the whole tag, not the per-residue confidence.',
+  fasta_hit: 'Whether the tag occurs in the protein database the run was given.',
+  db_proteins: 'The database proteins the tag occurs in, with its position.',
+  db_genes: 'The genes of those proteins.',
+  db_protein_count: 'How many database proteins hold the tag.',
+  proforma: 'The tag in ProForma notation: peptide notation with modifications.',
+  res_conf: 'Per-residue confidence: one value per residue, in percent (higher: better supported; not a probability, and I and L have the same mass).',
+  usi: 'USI: a public link to the spectrum (Universal Spectrum Identifier).',
+  series: 'Which ion series (b or y) the tag was read off, from a terminal anchor; - when not measured.',
+  terminus: 'Every terminal anchor found for the tag.',
+  q_db: 'The estimated false-match rate of the database filter at this E-value, calibrated on the entrapment database.'
+}
+export const columnTitle = (c: string): string | undefined => HEAD_TITLE[c]
 
 // Not shown until ticked under Columns: the tag says its length, the two
 // confidence columns sum up the per-residue ones.
@@ -332,9 +363,9 @@ export function spectrumHint(id: string | undefined): string {
 /// What a job's progress counts: rows written, or (a reads job) MB read.
 function progressText(job: ExportJob): string {
   const pct = exportPct(job.done, job.total)
-  if (job.unit === 'rows') return `${pct}% (${job.done.toLocaleString('en-US')} of ${job.total.toLocaleString('en-US')} rows)`
+  if (job.unit === 'rows') return `${pct} % (${job.done.toLocaleString('en-US')} of ${job.total.toLocaleString('en-US')} rows)`
   const mb = (b: number): string => (b / 1e6).toLocaleString('en-US', { maximumFractionDigits: b < 1e7 ? 1 : 0 })
-  return `${pct}% (${mb(job.done)} of ${mb(job.total)} MB read)`
+  return `${pct} % (${mb(job.done)} of ${mb(job.total)} MB read)`
 }
 
 /// What a job is said to do when it starts: a reads job names the tags it
@@ -796,6 +827,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
     const dest = await window.fastag.saveFile(`${stem}.shown.tsv`, ['tsv', 'csv'])
     if (!dest) return
     const format = dest.toLowerCase().endsWith('.csv') ? 'csv' : 'tsv'
+    // A new file only (the backend refuses an existing name).
     await exportJobs.start(path, view, shown.map((j) => columns[j]), dest, format, matched)
   }
 
@@ -835,10 +867,13 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
   // Cmd+E and File > Export Shown Rows… (App dispatches 'fastag-action').
   const exportRef = useRef(startExport)
   exportRef.current = startExport
+  // While the E-value order is being built the table shows file order, but
+  // the backend would write the ranked one: the table export waits (round 6).
+  const rankingShown = sort?.column === RANK_COLUMN && rank?.state === 'ranking'
   const canExport =
     !!meta &&
     !job?.running &&
-    (kind === 'table' ? matched > 0 : meta.total > 0 && readsMin != null && readsTop != null)
+    (kind === 'table' ? matched > 0 && !rankingShown : meta.total > 0 && readsMin != null && readsTop != null)
   useEffect(() => {
     const on = (e: Event): void => {
       if ((e as CustomEvent<string>).detail === 'export' && canExport) void exportRef.current()
@@ -1156,7 +1191,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
         </span>
         {sort?.column === RANK_COLUMN && rank?.state === 'ranking' && (
           <span className="rt-rank" title="The table shows the file order until the E-value order is ready.">
-            <span className="spin" aria-hidden="true">⟳</span> Ranking by E-value…{rank.pct != null ? ` ${rank.pct}%` : ''} (file order shown)
+            <span className="spin" aria-hidden="true">⟳</span> Ranking by E-value…{rank.pct != null ? ` ${rank.pct} %` : ''} (file order shown)
           </span>
         )}
         {/* Always in the page, so the swap is announced. */}
@@ -1203,7 +1238,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                 disabled={spectrum.state !== 'yes' || rowPos == null || spectrumCol < 0}
                 title={
                   spectrum.state === 'no'
-                    ? `${SPECTRUM_NEEDS}: this FASTag has no -dump_spectrum`
+                    ? `${SPECTRUM_NEEDS}: this FASTag cannot show spectra`
                     : spectrum.state === 'checking'
                       ? 'Asking FASTag whether it can show spectra…'
                       : "The active row's spectrum, with FASTag's processed peaks and the tag's ladder (Enter)"
@@ -1237,14 +1272,15 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
             onChange={(e) => setExportKind(e.target.value as 'table' | DenovoFormat)}
           >
             <option value="table">Table (TSV or CSV)</option>
+            {/* m14: a disabled option says why in its own text, not only on hover. */}
             <option value="stitch" disabled={!readsOk}>
-              Stitch reads (CSV)
+              Stitch reads (CSV){readsOk ? '' : ': needs the Residue conf. (%) column'}
             </option>
             <option value="alps" disabled={!readsOk}>
-              ALPS reads (CSV)
+              ALPS reads (CSV){readsOk ? '' : ': needs the Residue conf. (%) column'}
             </option>
           </select>
-          <button ref={exportBtnRef} type="button" className="secondary" disabled={!canExport} onClick={startExport}>
+          <button ref={exportBtnRef} type="button" className="secondary" disabled={!canExport} title={kind === 'table' && rankingShown ? 'Export waits for the E-value order: the table shows file order until it is built' : undefined} onClick={startExport}>
             {kind === 'table' ? 'Export shown rows…' : 'Export reads…'}
           </button>
         </span>
@@ -1534,7 +1570,12 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                       className="rt-th"
                       style={{ flex: 1, minWidth: 0 }}
                       onClick={() => clickSort(c)}
-                      title={`Sort by ${label}`}
+                      // m13: the width by keyboard on the header itself (Alt or
+                      // Shift with ← →); the separator is out of the Tab order.
+                      onKeyDown={(e) => {
+                        if ((e.altKey || e.shiftKey) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) resizeKey(c, e)
+                      }}
+                      title={`Sort by ${label}.${columnTitle(c) ? ` ${columnTitle(c)}` : ''} Alt (or Shift) with ← → changes the width.`}
                     >
                       {label}
                       {sort?.column === c && (
@@ -1550,8 +1591,8 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                       aria-valuenow={width(c)}
                       aria-valuemin={MIN_W}
                       aria-valuemax={MAX_W}
-                      tabIndex={0}
-                      title="drag to resize, double-click to fit"
+                      tabIndex={-1}
+                      title="Drag to resize, double-click to fit (or Alt+← → on the column heading)"
                       onPointerDown={(e) => startResize(c, e)}
                       onKeyDown={(e) => resizeKey(c, e)}
                       onDoubleClick={() => resetWidth(c)}

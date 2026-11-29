@@ -111,9 +111,9 @@ describe('inspector before a run', () => {
     const why = screen.getByRole('button', { name: 'Why the file was not checked' })
     expect(why.closest('.field')?.querySelector('#instrument')).not.toBeNull()
     await click(why)
-    expect(within(screen.getByRole('dialog', { name: 'Not checked before the run' })).getByText(/^The instrument and checks come from the reports after the run\.$/, { selector: 'p.not-checked' })).toBeDefined()
-    notChecked(/^The instrument and checks come from the reports after the run\.$/)
-    expect(summary()).toMatch(/^The instrument and checks come from the reports after the run\./)
+    expect(within(screen.getByRole('dialog', { name: 'Not checked before the run' })).getByText(/^This FASTag program cannot read a file before the run, so the instrument and the checks come from its reports afterwards\.$/, { selector: 'p.not-checked' })).toBeDefined()
+    notChecked(/^This FASTag program cannot read a file before the run, so the instrument and the checks come from its reports afterwards\.$/)
+    expect(summary()).toMatch(/^This FASTag program cannot read a file before the run, so the instrument and the checks come from its reports afterwards\./)
     expect(mock.probeCalls).toEqual([])
     expect(screen.queryByRole('list', { name: 'Checks before the run' })).toBeNull()
     // Round 4, 17: no section heading over checks that did not run.

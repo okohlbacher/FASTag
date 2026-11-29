@@ -30,7 +30,7 @@ test('the keyboard: Enter on the Label link opens Digest at Labels', async ({ pa
   await expect(page.getByRole('tab', { name: /^Digest/ })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('#dg-label')).toBeFocused()
   await page.getByRole('tab', { name: 'Overview' }).click()
-  await tile(page, 'Top genus').getByRole('button', { name: /open the Species tab/ }).press('Enter')
+  await tile(page, 'Species (genus level)').getByRole('button', { name: /open the Species tab/ }).press('Enter')
   await expect(page.getByRole('tab', { name: /^Species/ })).toHaveAttribute('aria-selected', 'true')
   await expect(page.locator('#tabpanel h2').first()).toBeFocused()
 })

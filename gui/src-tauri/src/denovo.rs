@@ -31,15 +31,15 @@
 // A NaN E-value, which no FASTag writes, ranks last (as in denovo.ts);
 // Python's sort leaves it wherever its comparisons happen to put it.
 //
-// The reads go to `<dest>.<pid>-<n>.part` and replace the chosen .csv only
-// once complete; a refusal, a failure or Cancel leaves nothing under it, and
-// the tags file itself is never the destination.
+// The reads go to a new file only (guard.rs: a part file beside it, moved in
+// by a rename that never replaces); a refusal, a failure or Cancel leaves
+// nothing under the chosen name, and an existing name is refused.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -498,30 +498,20 @@ pub fn convert(
     Ok(sum)
 }
 
-fn same_file(a: &str, b: &str) -> bool {
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => a == b,
-    }
-}
-
 /// Refusals before a job starts: reads go to a .csv that is neither a
 /// folder nor the tags file itself.
 pub(crate) fn check_dest(source: &str, dest: &str) -> Result<(), String> {
     if !dest.to_ascii_lowercase().ends_with(".csv") {
         return Err(format!("reads are written to a .csv file, not {dest:?}"));
     }
-    if same_file(source, dest) {
-        return Err(format!("{dest} is the tags file being exported; choose another name"));
-    }
-    if Path::new(dest).is_dir() {
-        return Err(format!("cannot write {dest}: it is a folder"));
-    }
-    Ok(())
+    // Never replace (guard.rs): the tags file itself, a folder or any file
+    // at the name is refused with one sentence.
+    let _ = source;
+    crate::guard::refuse_existing(dest)
 }
 
-/// The reads of @p source to @p dest through a .part file of this export's
-/// own, renamed over @p dest only when complete. @p progress gets (bytes
+/// The reads of @p source to @p dest as a new file (guard.rs: a part file of
+/// this export's own, moved in only when complete, never over a file). @p progress gets (bytes
 /// read, file size).
 pub fn export_reads(
     source: &str,
@@ -540,11 +530,11 @@ pub fn export_reads(
         return Err(format!("{source} is not a file"));
     }
     let total = meta.len();
-    static PART: AtomicU64 = AtomicU64::new(0);
-    let part = format!("{dest}.{}-{}.part", std::process::id(), PART.fetch_add(1, Ordering::Relaxed));
+    // A new file (guard.rs): never over an existing name, not even one taken since.
+    let (part, file) = crate::guard::begin(dest)?;
     let run = || -> Result<DenovoSummary, String> {
         let werr = |e: std::io::Error| format!("cannot write {dest}: {e}");
-        let mut w = BufWriter::with_capacity(4 << 20, File::create(&part).map_err(werr)?);
+        let mut w = BufWriter::with_capacity(4 << 20, file);
         progress(0, total);
         let s = convert(BufReader::with_capacity(4 << 20, src), opts, &mut w, cancel, &mut |done| progress(done, total))?;
         w.flush().map_err(werr)?;
@@ -552,14 +542,11 @@ pub fn export_reads(
         if cancel.is_cancelled() {
             return Err(browser::CANCELLED.into());
         }
-        std::fs::rename(&part, dest).map_err(werr)?;
         Ok(s)
     };
-    let r = run();
-    if r.is_err() {
-        std::fs::remove_file(&part).ok();
-    }
-    r
+    let s = run()?;
+    part.commit()?;
+    Ok(s)
 }
 
 /// Start a reads export job on a thread of its own; its events go to
@@ -612,6 +599,7 @@ pub async fn denovo_export(
     min_length: i64,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
+    check_dest(&source, &dest)?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });
@@ -789,7 +777,7 @@ mod tests {
         let dir = std::fs::read_dir(dest.parent().unwrap()).unwrap();
         dir.flatten().any(|e| {
             let n = e.file_name().to_string_lossy().into_owned();
-            n.starts_with(&stem) && n.ends_with(".part")
+            n.starts_with(&format!(".{stem}")) && n.ends_with(".part")
         })
     }
 
@@ -798,7 +786,7 @@ mod tests {
         let src = tmp("job.tags.tsv");
         let dest = tmp("job.stitch.csv");
         std::fs::copy(format!("{DIR}/ecoli.res_conf.tags.tsv"), &src).unwrap();
-        std::fs::write(&dest, "old\n").unwrap();
+        std::fs::remove_file(&dest).ok();
         let shared = Arc::new(browser::Shared::default());
         let (emit, got) = collector();
         let opts = DenovoOptions { format: DenovoFormat::Stitch, top_n: 1, min_length: 8 };
@@ -877,14 +865,15 @@ mod tests {
         let shared = Arc::new(browser::Shared::default());
         let opts = DenovoOptions { format: DenovoFormat::Alps, top_n: 1, min_length: 1 };
         let e = start_reads(&shared, s, s, opts, collector().0).unwrap_err();
-        assert!(e.contains("being exported"), "{e}");
+        // Never replace (guard.rs): the source exists, so one sentence refuses it.
+        assert!(e.starts_with(crate::guard::EXISTS), "{e}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "spectrum\n");
         let e = start_reads(&shared, s, tmp("r.tsv").to_str().unwrap(), opts, collector().0).unwrap_err();
         assert!(e.contains(".csv"), "{e}");
         let folder = tmp("folder.csv");
         std::fs::create_dir_all(&folder).unwrap();
         let e = start_reads(&shared, s, folder.to_str().unwrap(), opts, collector().0).unwrap_err();
-        assert!(e.contains("folder"), "{e}");
+        assert!(e.starts_with(crate::guard::EXISTS), "{e}");
         std::fs::remove_dir(&folder).ok();
         let bad = DenovoOptions { top_n: 0, ..opts };
         assert!(start_reads(&shared, s, tmp("t.csv").to_str().unwrap(), bad, collector().0).unwrap_err().contains("top"));

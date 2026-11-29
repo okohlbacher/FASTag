@@ -52,8 +52,8 @@ describe('Mass shifts › By residue', () => {
     expect(heads(grid)).toEqual(['Gap (Da)', 'Best name', 'Spectra', 'Localized', 'Unlocalized', 'Localized %', 'N-term', 'C-term'])
     // Most spectra first: 229.1680, 240 spectra, 58 localized.
     const first = within(grid).getAllByRole('row')[1]
-    expect(within(first).getAllByRole('gridcell').map((c) => c.textContent)).toEqual(['229.1680', 'TMT6plex@N-term/K/S', '240', '58', '37', '24%', '41', '17'])
-    expect(screen.getByText(/26 mass shifts with 562 spectra: 147 localized \(26%\), 193 unlocalized\./)).toBeTruthy()
+    expect(within(first).getAllByRole('gridcell').map((c) => c.textContent)).toEqual(['229.1680', 'TMT6plex@N-term/K/S', '240', '58', '37', '24 %', '41', '17'])
+    expect(screen.getByText(/26 mass shifts with 562 spectra: 147 localized \(26 %\), 193 unlocalized\./)).toBeTruthy()
   })
 
   it('filters by localized count, shows every residue on request, and counts terminal sites under their residue', async () => {
@@ -93,17 +93,16 @@ describe('Mass shifts › By residue', () => {
         '229.1620,TMT6plex@N-term/K/T/H,135,26,48,19,17,9\n' +
         '229.1680,TMT6plex@N-term/K/S,240,58,37,24,41,17\n'
     )
-    expect(mock.summaryProtect[mock.summaryProtect.length - 1]).toEqual([DELTA])
     expect(screen.getByText(/^3 rows and 2 site columns written to/)).toBeTruthy()
   })
 
-  it('never writes over the table shown, and names a .tsv or .csv', async () => {
+  it('never writes over the table shown (nor any file that exists), and names a .tsv or .csv', async () => {
     const mock = await openMatrix()
     await click(screen.getByRole('button', { name: 'By residue' }))
     mock.nextPickOutput = DELTA
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await flush()
-    expect(screen.getByText(/is the mass-shift table shown/)).toBeTruthy()
+    expect(screen.getByText(/^Could not write the matrix: A file with this name exists\. Choose another name\./)).toBeTruthy()
     mock.nextPickOutput = '/d/m.txt'
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await flush()
@@ -151,7 +150,7 @@ describe('Mass shifts › By residue, pooled', () => {
     expect(mock.pickFileCalls[mock.pickFileCalls.length - 1]).toEqual({ kind: 'open', formats: ['tsv'] })
     const files = screen.getByText('4 mass-shift tables')
     expect(files.getAttribute('title')).toBe([L1, L2, L3, L4].join('\n'))
-    expect(screen.getByText(/rows of different tables within 0\.004 Da of each other are one row \(the -delta_group default: the tables do not record their own\)/)).toBeTruthy()
+    expect(screen.getByText(/rows of different tables within 0\.004 Da of each other are one row \(the default Row width: the tables do not record their own\)/)).toBeTruthy()
     expect(screen.getByText('7,522 spectra with a gap under 0.5 Da (no shift) not listed.')).toBeTruthy()
     const grid = screen.getByRole('grid', { name: 'Mass shifts by residue' })
     expect(heads(grid).slice(0, 4)).toEqual(['Gap (Da)', 'Best name', 'Tables', 'Spectra'])
@@ -190,7 +189,7 @@ describe('Mass shifts › By residue, pooled', () => {
     await click(screen.getByRole('button', { name: 'By residue' }))
     await click(screen.getByRole('button', { name: 'Pool the batch (3 tables)' }))
     await waitFor(() => expect(screen.getByText('3 mass-shift tables')).toBeTruthy())
-    expect(screen.getByText(/within 0\.006 Da of each other are one row \(the -delta_group of their runs\)/)).toBeTruthy()
+    expect(screen.getByText(/within 0\.006 Da of each other are one row \(the Row width of their runs\)/)).toBeTruthy()
     // Every batch table pooled: the button is gone.
     expect(screen.queryByRole('button', { name: /^Pool the batch/ })).toBeNull()
   })
@@ -201,16 +200,24 @@ describe('Mass shifts › By residue, pooled', () => {
     await click(screen.getByRole('button', { name: 'Add tables…' }))
     await waitFor(() => expect(screen.getByText('3 mass-shift tables')).toBeTruthy())
     await act(async () => void fireEvent.change(screen.getByRole('spinbutton', { name: 'Localized at least' }), { target: { value: '50' } }))
-    // A pooled table is never written over.
+    // A pooled table is never written over (it exists: never replace).
     mock.nextPickOutput = L3
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await flush()
-    expect(screen.getByText(/is a pooled mass-shift table/)).toBeTruthy()
+    expect(screen.getByText(/^Could not write the matrix: A file with this name exists\./)).toBeTruthy()
+    // The sidecar's name taken: nothing is written, not even the matrix.
+    window.fastag.pathStatus = async (paths) => paths.map((path) => ({ path, exists: path.endsWith('.sources.tsv'), kind: path.endsWith('.sources.tsv') ? 'file' : null }))
+    mock.nextPickOutput = '/out/taken.by_residue.tsv'
+    await click(screen.getByRole('button', { name: 'Export matrix…' }))
+    await flush()
+    expect(screen.getByText(/^Could not write the matrix: A file with this name exists\. Choose another name\. \(\/out\/taken\.by_residue\.sources\.tsv\)$/)).toBeTruthy()
+    expect(mock.summaryWrites).toEqual([])
+    // Both names free (the export checks the matrix and its sidecar first).
+    window.fastag.pathStatus = async (paths) => paths.map((path) => ({ path, exists: !path.startsWith('/out/'), kind: path.startsWith('/out/') ? null : 'file' }))
     mock.nextPickOutput = '/out/lens.by_residue.tsv'
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await waitFor(() => expect(mock.summaryWrites).toHaveLength(2))
     expect(mock.summaryWrites.map((w) => w.dest)).toEqual(['/out/lens.by_residue.tsv', '/out/lens.by_residue.sources.tsv'])
-    expect(mock.summaryProtect[mock.summaryProtect.length - 1]).toEqual([L1, L2, L3])
     const [head, ...rows] = mock.summaryWrites[0].text.trim().split('\n').map((l) => l.split('\t'))
     expect(head.slice(0, 7)).toEqual(['delta', 'name', 'tables', 'spectra', 'localized', 'unlocalized', 'localized_pct'])
     for (const r of rows) expect(Number(r[4])).toBeGreaterThanOrEqual(50)

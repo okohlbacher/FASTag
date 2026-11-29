@@ -69,7 +69,7 @@ const tolOf = (values: Record<string, ParamValue>): string => {
   // "20.0" (the manifest's default) reads as 20.
   return t !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t
 }
-const pct = (n: number, of: number): string => `${Math.round((100 * n) / of)}%`
+const pct = (n: number, of: number): string => `${Math.round((100 * n) / of)} %`
 const IONTRAP = INSTRUMENTS.find((p) => p.id === 'iontrap-cid')!
 
 /// <stem>.pseudo.mzML, the name FASTag's own refusal proposes
@@ -83,7 +83,8 @@ export function pseudoPath(input: string): string {
 /// The DIAspeXtract call for a raw-DIA input.
 export const diaspextract = (input: string): string[] => ['DIAspeXtract', '-in', input, '-out', pseudoPath(input)]
 
-export const NOT_CHECKED_NO_PROBE = 'The instrument and checks come from the reports after the run.'
+// M11: the reason it was not checked, not only what happens instead.
+export const NOT_CHECKED_NO_PROBE = 'This FASTag program cannot read a file before the run, so the instrument and the checks come from its reports afterwards.'
 
 /// The release asset with the taxonomy k-mer index (versioned, see releaseAssets.ts).
 export { TAXONOMY_ASSET }
@@ -97,7 +98,7 @@ export function noTaxdbCheck(values: Record<string, ParamValue>, taxonomy: Taxon
   const where = taxonomy.expected ? `at ${taxonomy.expected}` : 'beside FASTag (there is no taxonomy folder)'
   const how = explicit
     ? 'Point the taxonomy index field at an existing tax_k7.taxdb, or clear it to use the one beside FASTag.'
-    : `Download ${TAXONOMY_ASSET} from the FASTag release page, unpack it, and copy tax_k7.taxdb from its share-FASTag-taxonomy folder into ${
+    : `Reinstall FASTag: its installers carry the index. Or download ${TAXONOMY_ASSET} from the FASTag release page, unpack it, and copy tax_k7.taxdb from its share-FASTag-taxonomy folder into ${
         taxonomy.dir ?? 'a folder of your choice'
       }${taxonomy.fromEnv ? ' (the folder FASTAG_TAXONOMY_DIR names)' : ''}${
         /^[A-Za-z]:\\Program Files/i.test(taxonomy.dir ?? '') ? ' (writing there needs an administrator)' : ''
@@ -106,7 +107,7 @@ export function noTaxdbCheck(values: Record<string, ParamValue>, taxonomy: Taxon
     id: 'no-taxdb',
     level: 'block',
     title: 'The species report needs the taxonomy index',
-    detail: `The species report needs the taxonomy k-mer index (tax_k7.taxdb, about 1.1 GB), and it is not found ${where}. FASTag would stop before tagging. ${how} Or run without the species report.`,
+    detail: `The species report needs the taxonomy k-mer index (tax_k7.ftz, packed, 219 MB, as the installers ship it, or tax_k7.taxdb, about 1.1 GB), and it is not found ${where}. FASTag would stop before tagging. ${how} Or run without the species report.`,
     faq: 'faq-species-reference',
     source: 'the settings and the installed files',
     fix: { label: 'Run without the species report', params: { species: false } }
@@ -278,7 +279,7 @@ export function missingDataChecks(values: Record<string, ParamValue>, data: Data
       level: 'warn',
       title: 'This FASTag program does not say how it reads Alkylation proteome auto',
       detail:
-        'It has no -data_paths, so the app cannot tell whether its alkylation report calls the reagent from the tags alone (as the current FASTag does) or places the tags on the shipped human proteome (as FASTag before the call from the tags did). The run is not held. Use the FASTag the app ships for the call from the tags alone, or name the proteome of your sample.',
+        'It cannot report where its data is, so the app cannot tell whether its alkylation report calls the reagent from the tags alone (as the current FASTag does) or places the tags on the shipped human proteome (as FASTag before the call from the tags did). The run is not held. Use the FASTag the app ships for the call from the tags alone, or name the proteome of your sample.',
       faq: 'faq-shipped-data',
       source: 'the FASTag program and the settings'
     })
@@ -297,7 +298,7 @@ export function reconProteomeCapabilityCheck(values: Record<string, ParamValue>,
     level: 'block',
     title: 'This FASTag program has no shipped proteomes for the placements',
     detail:
-      'The run would send -recon_proteome, which this FASTag program (older than the app) does not know: it would stop before tagging. Use the FASTag the app ships, give a protein database (FASTA) for the placements, or choose no shipped proteome.',
+      'The run would send a shipped proteome for the placements, which this FASTag program (older than the app) does not know: it would stop before tagging. Use the FASTag the app ships, give a protein database (FASTA) for the placements, or choose no shipped proteome.',
     faq: 'faq-shipped-data',
     source: 'the FASTag program and the settings',
     fix: { label: 'Use no shipped proteome', params: { recon_proteome: '' } }

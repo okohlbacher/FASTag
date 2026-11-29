@@ -189,30 +189,59 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     if let Some(path) = files.into_iter().find(|path| crate::report::same_file(&dest_text, path)) {
         return Err(format!("cannot export INI to {}: it is a run input or output ({path}); choose another name", dest.display()));
     }
-    refuse_existing(dest)?;
-    let tmp = temp_ini(tmp_dir);
-    std::fs::write(&tmp, ini_xml(&items)).map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
+    // Never replace: refused before the CLI runs (and again by the write).
+    crate::guard::refuse_existing(&dest_text)?;
+    // Both staging files in a folder of this export's own, created new (a
+    // name that exists, a link included, fails it): nothing outside it is
+    // written through a staging name. Removed with what it holds at the end.
+    let work = temp_ini(tmp_dir).with_extension("d");
+    // Private (0700 on Unix): no one else can put a file in it.
+    let mut dir = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+    dir.create(&work).map_err(|e| format!("cannot create the temporary folder {}: {e}", work.display()))?;
+    struct Work(PathBuf);
+    impl Drop for Work {
+        fn drop(&mut self) {
+            for f in ["request.ini", "written.ini"] {
+                let _ = std::fs::remove_file(self.0.join(f));
+            }
+            let _ = std::fs::remove_dir(&self.0);
+        }
+    }
+    let work = Work(work);
+    let tmp = work.0.join("request.ini");
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
+    std::io::Write::write_all(&mut f, ini_xml(&items).as_bytes()).map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
+    drop(f);
+    // The CLI writes into that folder; the result reaches dest only as a new
+    // file (guard.rs write_new), never directly.
+    let written = work.0.join("written.ini");
     cmd.arg("-ini")
         .arg(&tmp)
         .arg("-write_ini")
-        .arg(dest)
+        .arg(&written)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Started by the spawner thread like every CLI child (lifetime.rs); on
     // Windows in a job of its own, which is closed once it has ended.
     let out = lifetime::spawn_cli(cmd).and_then(|(c, _job)| c.wait_with_output());
-    let _ = std::fs::remove_file(&tmp);
     let out = out.map_err(|e| format!("cannot start FASTag: {e}"))?;
     if !out.status.success() {
         let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         let why = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no message").trim().to_string();
         return Err(format!("FASTag could not write the INI ({why})"));
     }
-    let bytes = std::fs::read(dest).map_err(|e| format!("FASTag wrote no INI at {}: {e}", dest.display()))?;
-    if let Some(fixed) = fix_declaration(&bytes) {
-        std::fs::write(dest, fixed).map_err(|e| format!("cannot write {}: {e}", dest.display()))?;
-    }
+    let bytes = std::fs::read(&written).map_err(|e| format!("FASTag wrote no INI at {}: {e}", written.display()))?;
+    let out = fix_declaration(&bytes).unwrap_or(bytes);
+    crate::guard::write_new(&dest.display().to_string(), |f| {
+        std::io::Write::write_all(f, &out).map_err(|e| format!("cannot write {}: {e}", dest.display()))
+    })?;
     Ok(IniExport { dest: dest.display().to_string(), items: items.len() })
 }
 
@@ -221,6 +250,8 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
 #[tauri::command]
 pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Result<IniExport, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // Never replace: said before the CLI runs (and again by the write).
+        crate::guard::refuse_existing(&dest)?;
         let r = fastag::resolve_binary(&app);
         if r.source == "missing" {
             return Err("the FASTag command-line tool is not in this app".to_string());
@@ -237,17 +268,6 @@ pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Resu
     })
     .await
     .unwrap_or_else(|e| Err(format!("export failed: {e}")))
-}
-
-/// Owner decision: an export or save never replaces an existing file.
-// ponytail: F2's one no-replace write helper replaces this on integration.
-pub const EXISTS: &str = "A file with this name exists. Choose another name.";
-
-fn refuse_existing(dest: &Path) -> Result<(), String> {
-    if std::fs::symlink_metadata(dest).is_ok() {
-        return Err(EXISTS.into());
-    }
-    Ok(())
 }
 
 /// The largest settings file Import reads or a preset export writes: an INI
@@ -296,10 +316,9 @@ fn is_preset_text(text: &str) -> bool {
 }
 
 /// Write the preset file @p text to @p path (the path the save dialog
-/// confirmed, a .json name): never over a folder or another kind of file,
-/// through a temporary file of a fresh name created anew (never one that is
-/// there, never through a link) and a rename, so a failed write leaves no
-/// half file. The rename replaces an existing preset file on every platform.
+/// confirmed, a .json name): only as a new file (guard::write_new: a name
+/// that exists, a folder or a link included, is refused), whole or not at
+/// all.
 pub fn write_settings_file(path: &Path, text: &str) -> Result<(), String> {
     use std::io::Write;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
@@ -312,25 +331,11 @@ pub fn write_settings_file(path: &Path, text: &str) -> Result<(), String> {
     if text.len() as u64 > SETTINGS_FILE_MAX || !is_preset_text(text) {
         return Err("not a FASTag preset".into());
     }
-    refuse_existing(path)?;
-    let dir = path.parent().ok_or_else(|| format!("{} has no folder", path.display()))?;
-    let tmp = temp_ini(dir).with_extension("json.tmp");
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    let wrote = f.write_all(text.as_bytes()).and_then(|_| f.sync_all());
-    drop(f);
-    // Whole or not at all, and never over a file that appeared meanwhile:
-    // a link fails when the name is taken (a rename where links are not
-    // supported, the name still free).
-    let placed = wrote.and_then(|_| match std::fs::hard_link(&tmp, path) {
-        Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists && std::fs::symlink_metadata(path).is_err() => std::fs::rename(&tmp, path),
-        r => r,
-    });
-    let _ = std::fs::remove_file(&tmp);
-    match placed {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(EXISTS.into()),
-        Err(e) => Err(format!("cannot write {}: {e}", path.display())),
-    }
+    // Never replace (owner decision 13): the one no-replace write of every
+    // user-chosen file (guard.rs), whole or not at all.
+    let dest = path.display().to_string();
+    crate::guard::refuse_existing(&dest)?;
+    crate::guard::write_new(&dest, |f| f.write_all(text.as_bytes()).and_then(|_| f.sync_all()).map_err(|e| format!("cannot write {}: {e}", path.display())))
 }
 
 /// The settings files the renderer may read by path: those dropped on the
@@ -571,15 +576,15 @@ mod tests {
         // Over an existing file: refused (owner decision), it is unchanged
         // and no temporary file is left.
         std::fs::write(&p, "mine").unwrap();
-        assert_eq!(write_settings_file(&p, preset).unwrap_err(), EXISTS);
+        assert!(write_settings_file(&p, preset).unwrap_err().starts_with(crate::guard::EXISTS));
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
-        assert_eq!(std::fs::read_dir(&d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".tmp")).count(), 0);
+        assert_eq!(std::fs::read_dir(&d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".part")).count(), 0);
         // A .json name the save dialog confirmed is written as it is.
         write_settings_file(&d.join("other.json"), preset).unwrap();
         assert!(write_settings_file(&d.join("x.ini"), preset).unwrap_err().contains("not a preset file"));
         assert!(write_settings_file(&d.join("y.fastag-preset.json"), "{\"other\": true}").unwrap_err().contains("not a FASTag preset"));
         std::fs::create_dir_all(d.join("folder.fastag-preset.json")).unwrap();
-        assert_eq!(write_settings_file(&d.join("folder.fastag-preset.json"), preset).unwrap_err(), EXISTS);
+        assert!(write_settings_file(&d.join("folder.fastag-preset.json"), preset).unwrap_err().starts_with(crate::guard::EXISTS));
         assert!(write_settings_file(Path::new("rel.fastag-preset.json"), preset).unwrap_err().contains("not an absolute path"));
         assert_eq!(std::fs::read_to_string(&tsv).unwrap(), "x");
         std::fs::remove_dir_all(d).unwrap();
@@ -593,7 +598,7 @@ mod tests {
         let taken = std::env::temp_dir().join(format!("fastag-ini-taken-{}.ini", std::process::id()));
         std::fs::write(&taken, "mine").unwrap();
         let e = export_with(Command::new("fastag-export-must-not-start"), &rp(r#"{"in":"","out":""}"#), &taken, &std::env::temp_dir());
-        assert_eq!(e.unwrap_err(), EXISTS);
+        assert!(e.unwrap_err().starts_with(crate::guard::EXISTS));
         assert_eq!(std::fs::read_to_string(&taken).unwrap(), "mine");
         let _ = std::fs::remove_file(&taken);
     }

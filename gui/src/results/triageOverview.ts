@@ -67,6 +67,9 @@ export interface TriageSettings {
   nLengths: number
   /// The Triage E-value of the strong-tag share.
   triageEvalue: number
+  /// The run's Triage E-value is known (its parameters): else 0.01 is assumed
+  /// (the census summary does not record it).
+  triageEvalueKnown?: boolean
   /// -max_evalue, if known.
   maxEvalue: number | null
   /// The single seed length, if known; null for a multi-length run.
@@ -120,7 +123,10 @@ export function triageSettings(params?: Record<string, unknown> | null, summary?
     maxTags,
     maxTagsFrom,
     nLengths,
-    triageEvalue: (p ? numOf(p['census_triage_evalue']) : null) ?? DEFAULT_TRIAGE_EVALUE,
+    // The summary's census_ids/triage_evalue (written with identifications),
+    // else the run's parameter, else the CLI's default (round 6).
+    triageEvalue: numOf(summaryValue(summary, 'census_ids', 'triage_evalue')) ?? (p ? numOf(p['census_triage_evalue']) : null) ?? DEFAULT_TRIAGE_EVALUE,
+    triageEvalueKnown: numOf(summaryValue(summary, 'census_ids', 'triage_evalue')) != null || !!p,
     maxEvalue: p ? numOf(p['max_evalue']) : null,
     tagLength: sumLens.length === 1 ? sumLens[0] : sumLens.length > 1 ? null : p ? numOf(p['tag_length']) : null,
     extension: p ? (numOf(p['extension']) ?? 0) : null,

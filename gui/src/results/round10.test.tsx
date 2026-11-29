@@ -75,11 +75,11 @@ describe('round 10, 5: the Triage Overview leads with the ranking', () => {
 })
 
 describe('round 10, 6: one wording per count', () => {
-  it('Tagged (E ≤ 0.01), With any tag, MS2 spectra with any tag', () => {
+  it('Strong tag (E ≤ 0.01), Tagged, MS2 spectra with any tag', () => {
     const qc = 'section\tkey\tvalue\tn\tdescription\nqc\ttag_yield\t0.5\t-\t-\nqc\tms2_tagged_e001\t70\t-\t-\n'
     const o = buildOverview(base({ qc, deltaCounts: 'key\tvalue\nms2_placed\t40\nms2_tagged\t90\n', params: { census: true } }))
-    expect(o.figures.find((t) => t.id === 'qc-tagged')!.label).toBe('Tagged (E ≤ 0.01)')
-    expect(o.figures.find((t) => t.id === 'tagged')!.label).toBe('With any tag')
+    expect(o.figures.find((t) => t.id === 'qc-tagged')!.label).toBe('Strong tag (E ≤ 0.01)')
+    expect(o.figures.find((t) => t.id === 'tagged')!.label).toBe('Tagged')
     expect(o.figures.find((t) => t.id === 'placed')!.note).toMatch(/^of 90 MS2 spectra with any tag/)
   })
 })
@@ -131,7 +131,7 @@ describe('round 10, 10: Characterize puts its calls on a row of their own', () =
     const o = buildOverview(base({ params }))
     render(<OverviewPanel overview={o} input="/d/a.mzML" busy={false} onAction={vi.fn()} params={params} workflowId="characterize" />)
     const lead = screen.getByRole('list', { name: 'Main result' })
-    expect(within(lead).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Protease', 'Label', 'Top genus', 'Glyco'])
+    expect(within(lead).getAllByRole('heading').map((h) => h.textContent)).toEqual(['Protease', 'Label', 'Species (genus level)', 'Glyco'])
     const facts = screen.getByRole('list', { name: 'Key figures' })
     expect(within(facts).getAllByRole('heading').map((h) => h.textContent)).toEqual(['MS2 spectra', 'Instrument', 'Tags'])
   })

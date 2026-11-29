@@ -218,7 +218,7 @@ export function StackChart({ caption, rowName, stacks, relative = false, end, su
               <g key={t} className="mg-grid">
                 <line x1={x} x2={x} y1={M.t} y2={base} />
                 <text x={x} y={base + 15} textAnchor="middle">
-                  {relative ? `${t * 100}%` : int(t)}
+                  {relative ? `${t * 100} %` : int(t)}
                 </text>
               </g>
             )
@@ -282,7 +282,7 @@ export function BarChart({ caption, bars, xTitle, rule, tip, legend, columns = [
             <g key={t} className="mg-grid">
               <line x1={M.l} x2={W - M.r} y1={y(t)} y2={y(t)} />
               <text x={M.l - 6} y={y(t)} dy="0.32em" textAnchor="end">
-                {t}%
+                {t} %
               </text>
             </g>
           ))}

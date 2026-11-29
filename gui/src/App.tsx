@@ -1189,6 +1189,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                 spectrumRun={spectrumRun}
                 workflow={shown?.workflow ?? null}
                 activeInput={activeInput}
+                lastRun={jobs.length === 0 ? run.lastRun : null}
                 rerunResConf={
                   // Only for the output of the run the form would repeat
                   // (shownRerunnable: the run on screen, sent what the form sends).

@@ -122,15 +122,15 @@ describe('round 8, 9 and 10: species under a Da tolerance', () => {
     expect(o.copyText).not.toMatch(/Cricetulus proteome/)
     expect(o.calls.find((t) => t.id === 'genus')!.muted).toMatch(/^Unreliable/)
   })
-  it('at ppm the suggestion stands and the value is not muted', () => {
+  it('at ppm the value is not muted, and a ranking still suggests no database (owner decision 1)', () => {
     const o = buildOverview(base({ params: { species: true, fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' }, species: daSpecies }))
-    expect(o.suggestions.find((s) => s.setting === 'database')!.value).toBe('Cricetulus proteome')
+    expect(o.suggestions.find((s) => s.setting === 'database')!.value).toBe('not suggested')
     expect(o.calls.find((t) => t.id === 'genus')!.muted).toBeUndefined()
   })
-  it('the Species Overview keeps the evidence cutoff line with the genus tile in the lead', () => {
+  it('the Species Overview leads with the genus tile, muted, and no evidence-cutoff line', () => {
     const o = buildOverview(base({ params, species: daSpecies }))
     render(<OverviewPanel overview={o} input="/d/a.mzML" busy={false} onAction={vi.fn()} params={params} workflowId="species" />)
-    expect(screen.getByText(/^Evidence cutoff not applied/)).toBeDefined()
+    expect(screen.queryByText(/^Evidence cutoff not applied/)).toBeNull()
     const value = screen.getByText('Cricetulus', { selector: '.tile-value' })
     expect(value.classList.contains('muted')).toBe(true)
   })

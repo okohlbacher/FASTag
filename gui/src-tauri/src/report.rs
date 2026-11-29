@@ -82,12 +82,12 @@ pub fn report_head(path: String) -> Result<Option<String>, String> {
 
 /// Write the batch summary TSV (P2b), or a table the app exports (the
 /// residue matrix: .tsv or .csv), to @p dest, a file the user chose:
-/// to `<dest>.part` first, renamed over @p dest once complete, so a failed
-/// write never leaves a truncated summary under the chosen name.
+/// as a new file (guard.rs write_new: never over an existing name; a part
+/// file of its own, moved into place when complete, so a failed write
+/// leaves nothing under the chosen name).
 ///
-/// @p protect: files the write must never replace (the corrections export
-/// passes the loaded SDRF): a @p dest that is one of them, by its path or
-/// as the same file on disk (another spelling, case, a link), is refused.
+/// @p protect: kept for its callers (the corrections export passes the
+/// loaded SDRF); never-replace covers it, since every such file exists.
 pub(crate) fn write_summary(dest: &str, text: &str, protect: &[String]) -> Result<(), String> {
     let lower = dest.to_ascii_lowercase();
     if !(lower.ends_with(".tsv") || lower.ends_with(".csv")) {
@@ -96,18 +96,11 @@ pub(crate) fn write_summary(dest: &str, text: &str, protect: &[String]) -> Resul
     if text.len() as u64 > SUMMARY_MAX_BYTES {
         return Err(format!("the summary is {} MB, too large", text.len() >> 20));
     }
-    if std::path::Path::new(dest).is_dir() {
-        return Err(format!("cannot write {dest}: it is a folder"));
-    }
-    if let Some(p) = protect.iter().find(|p| same_file(dest, p)) {
-        return Err(format!("cannot write {dest}: it is {p}, which is never written (choose another name)"));
-    }
-    let part = format!("{dest}.part");
-    let done = std::fs::write(&part, text).and_then(|_| std::fs::rename(&part, dest));
-    done.map_err(|e| {
-        std::fs::remove_file(&part).ok();
-        format!("cannot write {dest}: {e}")
-    })
+    // Never replace (guard.rs): a name that exists (the loaded SDRF, a
+    // folder, a link) is refused with one sentence; @p protect is kept for
+    // its callers and is covered by it.
+    let _ = protect;
+    crate::guard::write_new(dest, |f| std::io::Write::write_all(f, text.as_bytes()).map_err(|e| format!("cannot write {dest}: {e}")))
 }
 
 /// Whether @p a and @p b name the same file: the same path, or (both
@@ -165,14 +158,24 @@ mod tests {
         std::fs::remove_file(&f).ok();
     }
 
+    /// A part file of a write to @p f left beside it (guard.rs names them `.<name>.fastag-….part`).
+    fn parts_beside(f: &std::path::Path) -> bool {
+        let lead = format!(".{}.", f.file_name().unwrap().to_string_lossy());
+        std::fs::read_dir(f.parent().unwrap()).map(|d| d.flatten().any(|e| { let n = e.file_name().to_string_lossy().into_owned(); n.starts_with(&lead) && n.ends_with(".part") })).unwrap_or(false)
+    }
+
     // The batch summary TSV (P2b): written whole or not at all.
     #[test]
     fn summary_is_written_through_a_part_file() {
         let f = tmp("summary.tsv");
+        // Never replace: an existing file keeps its content.
         std::fs::write(&f, "old\n").unwrap();
+        assert!(write_summary(f.to_str().unwrap(), "x\n", &[]).unwrap_err().starts_with(crate::guard::EXISTS));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "old\n");
+        std::fs::remove_file(&f).unwrap();
         write_summary(f.to_str().unwrap(), "file\tstatus\na.mzML\tdone\n", &[]).unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "file\tstatus\na.mzML\tdone\n");
-        assert!(!std::path::Path::new(&format!("{}.part", f.display())).exists());
+        assert!(!parts_beside(&f));
         std::fs::remove_file(&f).ok();
     }
 
@@ -190,7 +193,7 @@ mod tests {
         let missing = std::env::temp_dir().join("fastag-no-such-dir").join("s.tsv");
         let e = write_summary(missing.to_str().unwrap(), "x\n", &[]).unwrap_err();
         assert!(e.contains("cannot write"), "{e}");
-        assert!(!std::path::Path::new(&format!("{}.part", missing.display())).exists());
+        assert!(!parts_beside(&missing));
         // Not over a folder of that name.
         let d = tmp("dir.tsv");
         std::fs::create_dir_all(&d).unwrap();
@@ -250,12 +253,12 @@ mod tests {
         let before = std::fs::read(&sdrf).unwrap();
         let p = sdrf.to_str().unwrap().to_string();
         let e = write_summary(&p, "data_file\n", std::slice::from_ref(&p)).unwrap_err();
-        assert!(e.contains("never written"), "{e}");
+        assert!(e.starts_with(crate::guard::EXISTS), "{e}");
         // The same file by another path (a "." segment).
         let dir = sdrf.parent().unwrap();
         let other = format!("{}/./{}", dir.display(), sdrf.file_name().unwrap().to_str().unwrap());
         let e = write_summary(&other, "data_file\n", std::slice::from_ref(&p)).unwrap_err();
-        assert!(e.contains("never written"), "{e}");
+        assert!(e.starts_with(crate::guard::EXISTS), "{e}");
         #[cfg(unix)]
         {
             let link = tmp("link.sdrf.tsv");
@@ -265,7 +268,7 @@ mod tests {
             std::fs::remove_file(&link).ok();
         }
         assert_eq!(std::fs::read(&sdrf).unwrap(), before);
-        assert!(!std::path::Path::new(&format!("{p}.part")).exists());
+        assert!(!parts_beside(std::path::Path::new(&p)));
         // Another file in the same folder is written.
         let out = tmp("project.corrections.tsv");
         write_summary(out.to_str().unwrap(), "data_file\n", std::slice::from_ref(&p)).unwrap();

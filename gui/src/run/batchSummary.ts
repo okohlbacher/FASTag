@@ -63,7 +63,7 @@ export const COLUMN_LABEL: Record<SummaryColumn, string> = {
   label: 'Label',
   alkylation: 'Alkylation',
   ms2: 'MS2 spectra',
-  yield: 'Tagged (E ≤ 0.01)',
+  yield: 'Strong tag (E ≤ 0.01)',
   charge: 'Charges 2+ / 3+ / 4+',
   analyzer: 'Analyser, resolution',
   instrument: 'Instrument',
@@ -141,6 +141,8 @@ export type SentReport =
   | 'label_out'
   | 'massgap_out'
   | 'alkylation_out'
+  | 'alkylation_tags_out'
+  | 'check_header_out'
   | 'qc_out'
   | 'species_out'
   | 'delta_out'
@@ -217,8 +219,9 @@ export function workflowCells(d: JobData): Record<(typeof WORKFLOW_COLUMNS)[numb
   const off = (what: string): Cell => ({ text: 'not written', call: null, note: `the job wrote no ${what}` })
   const spectra: Cell = log.ms2 == null ? { text: '–', call: null, note: 'the log has no summary line' } : { text: fmtN(log.ms2), call: null, note: 'MS2 spectra processed by the tagger' }
   const tagRate: Cell =
-    log.ms2 && log.tags != null
-      ? { text: (log.tags / log.ms2).toFixed(1), call: null, note: `${fmtN(log.tags)} tags over ${fmtN(log.ms2)} MS2 spectra` }
+    // A-1 (F2): the rows of the tags table, as the Overview and History count them.
+    log.ms2 && log.written != null
+      ? { text: (log.written / log.ms2).toFixed(1), call: null, note: `${fmtN(log.written)} tags over ${fmtN(log.ms2)} MS2 spectra` }
       : { text: '–', call: null, note: 'the log has no tag count' }
   const dc = keyValues(d.deltaCounts)
   const placedN = dc.get('ms2_placed')
@@ -334,13 +337,15 @@ export function jobCells(d: JobData): { tags: number | null; cells: Record<Summa
   const w = workflowCells(d)
   // The alkylation report's call when one was written (it counts for the
   // majority); else the mass-gap counts, which are no call.
-  const alkReport = kind('alkylation')
+  // The full report, else the one read off the tags alone (F2, B-1).
+  const alkReport = kind('alkylation') ?? kind('alkylationTags')
+  const alkKey: SentReport = alkReport?.kind === 'alkylationTags' || (!alkReport && !d.unread?.alkylation_out && d.unread?.alkylation_tags_out) ? 'alkylation_tags_out' : 'alkylation_out'
   const alk = alkReport ? alkylationReportCall(alkReport) : null
-  const alkylation: Cell = alkReport || d.unread?.alkylation_out
-    ? or('alkylation_out', { text: a.value, call: alk?.status === 'call' && a.tone === 'call' ? (alk.reagent ?? null) : null, note: a.note })
+  const alkylation: Cell = alkReport || d.unread?.alkylation_out || d.unread?.alkylation_tags_out
+    ? or(alkKey, { text: a.value, call: alk?.status === 'call' && a.tone === 'call' ? (alk.reagent ?? null) : null, note: a.note })
     : or('massgap_out', { text: a.value, call: null, note: a.note })
   return {
-    tags: parseLog(d.log).tags,
+    tags: parseLog(d.log).written,
     cells: {
       ...qc,
       ...w,
@@ -410,7 +415,7 @@ export function buildSummary(jobs: readonly BatchJob[], data: ReadonlyMap<string
   // Alkylation is off by default: its column only when a job asked for the
   // alkylation or mass-gap report (the Overview shows its tile alike).
   const sent = (d: JobData, k: string): boolean => typeof d.params[k] === 'string' && d.params[k] !== ''
-  const alkAsked = [...data.values()].some((d) => sent(d, 'alkylation_out') || sent(d, 'massgap_out'))
+  const alkAsked = [...data.values()].some((d) => sent(d, 'alkylation_out') || sent(d, 'alkylation_tags_out') || sent(d, 'massgap_out'))
   const columns = alkAsked ? all : all.filter((c) => c !== 'alkylation')
   const base = jobs.map((j) => {
     const done = j.status === 'done'

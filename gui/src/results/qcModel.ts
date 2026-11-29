@@ -38,7 +38,42 @@ export type Tone = 'tag' | 'peaks' | 'gap' | 'muted'
 
 const num = (v: string | undefined): number | null => (v != null && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
 export const int = (n: number): string => Math.round(n).toLocaleString('en-US')
-export const pctText = (share: number, d = 1): string => `${(share * 100).toFixed(d)}%`
+export const pctText = (share: number, d = 1): string => `${(share * 100).toFixed(d)} %`
+
+// ---- how to read it (M3) ----------------------------------------------------------
+
+/// What the page is and is not (owner decision 2: no verdict, context
+/// only; the documented reference values, with their source, are in Help).
+export const QC_HOW_TO_READ =
+  'How to read this: these are measurements of the run, not a verdict. None of them has been validated as a quality call, so the page names no good or poor range; Help gives the reference values FASTag documents, with their source. Tag yield depends most on whether the spectra are centroided.'
+
+/// Whether this run's MS2 were profile or centroided, from the QC report's
+/// run rows (profile_ms2_picked, profile_ms2_kept: n = the profile MS2). The
+/// CLI counts profile MS2 only where it centroids them: mzPeak input under
+/// -pick_profile legacy (Centroid.h), and only the spectra it read (after
+/// subsampling) that are typed PROFILE: a spectrum of unknown type is not
+/// counted. So zero says none of those was marked profile, not that the file
+/// is centroided. For any other input, or with picking off, the report does
+/// not say, and neither does the line. Null for a report without those rows.
+export function profileLine(rows: readonly { key: string; value: string; n: string }[]): string | null {
+  const get = (k: string): { value: string; n: string } | undefined => rows.find((r) => r.key === k)
+  const picked = get('profile_ms2_picked')
+  const kept = get('profile_ms2_kept')
+  if (!picked && !kept) return null
+  const input = get('input')?.value ?? ''
+  const mode = (get('pick_profile')?.value ?? 'legacy').trim()
+  // Thermo .raw: FASTag reads the vendor's centroids, whatever was acquired (FASTag.cpp, Thermo::open CENTROID).
+  if (/\.raw$/i.test(input.trim())) return 'Read as vendor centroids: FASTag tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid mode.'
+  if (!/\.mzpeak[\\/]?$/i.test(input.trim()) || mode === 'off')
+    return 'Profile or centroided: not counted for this run. FASTag counts profile MS2 only on mzPeak input with Profile picking on; check the file\'s spectrum type before comparing its tag yield.'
+  const profile = num((picked ?? kept)!.n) ?? 0
+  const nKept = num(kept?.value) ?? 0
+  const nPicked = num(picked?.value) ?? 0
+  if (profile === 0) return 'Not marked as profile: no MS2 spectrum FASTag read was counted as profile data (empty spectra and spectra of unknown type are not counted).'
+  if (nKept > 0)
+    return `Profile: ${int(nKept)} of ${int(profile)} MS2 spectra marked as profile could not be centroided and were left as profile data (Help, Run QC, says how that affects tag yield).`
+  return `Profile, centroided before tagging: ${int(nPicked)} of ${int(profile)} MS2 spectra marked as profile were centroided by FASTag.`
+}
 
 // ---- tiles ---------------------------------------------------------------------
 
@@ -75,9 +110,11 @@ export function qcTiles(rows: Row[], summary: SummaryItem[]): Tile[] {
       const read = num(get('spectra_read')?.value)
       const input = num(get('spectra_input')?.value)
       if (read != null) t.sub = get('subsampled')?.value === '1' && input != null ? `of ${int(read)} read (subsampled from ${int(input)})` : `of ${int(read)} spectra read`
-    } else if (s.label === 'Tagged (E ≤ 0.01)') {
+    } else if (s.label === 'Strong tag (E ≤ 0.01)') {
       const y = num(get('tag_yield')?.value)
       if (y != null) t.meter = Math.max(0, Math.min(1, y))
+      t.sub = profileLine(rows) ?? undefined
+      t.title = [s.title, 'Strong tag: MS2 spectra whose best tag has an E-value of 0.01 or less.'].filter(Boolean).join(' ')
     } else if (s.label === 'Instrument') {
       const serial = get('instrument_serial_number')?.value
       const start = get('start_timestamp')?.value
@@ -244,7 +281,7 @@ export const FEW_PEAKS = 20
 
 const REASON_WORDS: Record<string, string> = {
   ion_trap_ms2: 'ion-trap MS2',
-  low_mass_cutoff: 'scan starts above the reporters',
+  low_mass_cutoff: 'scan starts above, or within 0.5 Da below, the reporters',
   no_peaks: 'no peaks'
 }
 const REASON_TONE: Record<string, Tone> = { low_mass_cutoff: 'gap', ion_trap_ms2: 'peaks' }
@@ -303,6 +340,20 @@ export function qcChannels(rows: Row[]): Channels {
 
 /// The share above which the report calls a channel seen.
 export const OBSERVED_SHARE = 0.2
+
+/// M8: what "no kit" means for this run, from the assessable counts
+/// (reporter_assessable_<family>): no family's reporters seen in the MS2
+/// that cover its region. null without assessable rows.
+export function noKitNote(rows: Iterable<{ key: string; value: string }>): string | null {
+  const fams: string[] = []
+  for (const r of rows) {
+    const m = /^reporter_assessable_(.+)$/.exec(r.key)
+    const v = num(r.value)
+    if (m && v != null) fams.push(`${m[1]}: ${int(v)}`)
+  }
+  if (!fams.length) return null
+  return `No isobaric kit fits the reporter channels seen. MS2 assessable for each family's reporters (with peaks, not read in an ion trap, the scan, or without a scan range the lowest peak, at least 0.5 Da below the reporters): ${fams.join(', ')}.`
+}
 
 /** The kit as the reporter section says it: the kit call and how it was
  *  made (kitCallOf), else the kit tile of an older report. */
