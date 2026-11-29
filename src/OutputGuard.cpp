@@ -519,7 +519,9 @@ namespace FASTag
       std::lock_guard<std::mutex> lock(g_mu);
       // A second writer for one output (the collision guard covers the
       // options; this is for anything else, FASTAG_SPECIES_DUMP): refused.
-      if (find(key))
+      bool twice = find(key) != nullptr;
+      for (size_t i = 0; !twice && i < g_entries.size(); ++i) twice = samePath(g_entries[i].key, key);
+      if (twice)
       {
         std::cerr << "Error: " << key << " is written twice in this run." << std::endl;
         return Staged::FAILED;
@@ -633,7 +635,11 @@ namespace FASTag
 
 #ifndef _WIN32
     constexpr int HANDLED[] = {SIGINT,  SIGTERM, SIGHUP,  SIGQUIT,   SIGPIPE, SIGXFSZ, SIGXCPU,
-                               SIGUSR1, SIGUSR2, SIGALRM, SIGVTALRM, SIGPROF, SIGABRT};
+                               SIGUSR1, SIGUSR2, SIGALRM, SIGVTALRM, SIGPROF,
+#ifdef SIGPWR
+                               SIGPWR,
+#endif
+                               SIGABRT};
     constexpr int N_HANDLED = sizeof HANDLED / sizeof HANDLED[0];
     struct sigaction g_old[N_HANDLED];
     struct sigaction g_ours;
@@ -685,8 +691,11 @@ namespace FASTag
         // SIGPIPE and the signals after it only where they would end the
         // process: one a library handles (a profiler's SIGUSR2) is not an end.
         const int sg = HANDLED[k];
-        const bool fatal_only = sg == SIGPIPE || sg == SIGXFSZ || sg == SIGXCPU || sg == SIGUSR1 || sg == SIGUSR2
-                                || sg == SIGALRM || sg == SIGVTALRM || sg == SIGPROF;
+        bool fatal_only = sg == SIGPIPE || sg == SIGXFSZ || sg == SIGXCPU || sg == SIGUSR1 || sg == SIGUSR2
+                          || sg == SIGALRM || sg == SIGVTALRM || sg == SIGPROF;
+#ifdef SIGPWR
+        fatal_only = fatal_only || sg == SIGPWR;
+#endif
         if (fatal_only && ((old.sa_flags & SA_SIGINFO) || old.sa_handler != SIG_DFL)) continue;
         g_old[k] = old;
         g_have_old[k].store(true);
@@ -922,6 +931,12 @@ namespace FASTag
             }
             std::error_code ec;
             const auto st = fs::symlink_status(e.target, ec);
+            if (ec && ec != std::errc::no_such_file_or_directory)
+            {
+              failed = true;
+              failure = "Cannot check " + e.key + ": " + ec.message();
+              break;
+            }
             const bool exists = !ec && fs::exists(st);
             if (exists && !fs::is_regular_file(st))
             {
@@ -955,6 +970,18 @@ namespace FASTag
               why = "failure injected by FASTAG_TEST_FAIL_RENAME";
             if (!why.empty() || !replaceFile(e.tmp.path, e.target, why))
             {
+              // A rename reported as failed that took place (an NFS retry):
+              // the temporary file is gone, so it is undone like the others.
+              std::error_code et;
+              if (why.find("FASTAG_TEST") == std::string::npos && !fs::exists(fs::symlink_status(e.tmp.path, et)) && !et)
+              {
+                done.push_back(std::move(d));
+                releaseSlot(e.tmp.slot);
+                e.tmp.path.clear();
+                failed = true;
+                failure = "Cannot rename the outputs: the rename onto " + e.key + " reported an error";
+                break;
+              }
               if (!d.bak.empty()) removeQuiet(d.bak);
               failed = true;
               failure = "Cannot rename " + e.tmp.path.string() + " to " + e.target.string() + ": " + why;
@@ -1085,6 +1112,8 @@ namespace FASTag
       e.key = (fs::path(dir) / name).string();
       if (const Entry* had = find(e.key))
         return had->folder.path.empty() ? unusable() : had->folder.path.string();  // a plain output already
+      for (const Entry& other : g_entries)
+        if (samePath(other.key, e.key)) return unusable();  // another spelling of a staged output
       e.target = resolveTarget(fs::path(dir) / name);
       if (writesDirect(fs::path(dir) / name) || writesDirect(e.target)) return dir;
 #ifndef _WIN32
