@@ -111,9 +111,9 @@ describe('inspector before a run', () => {
     const why = screen.getByRole('button', { name: 'Why the file was not checked' })
     expect(why.closest('.field')?.querySelector('#instrument')).not.toBeNull()
     await click(why)
-    expect(within(screen.getByRole('dialog', { name: 'Not checked before the run' })).getByText(/^The instrument and checks come from the reports after the run\.$/, { selector: 'p.not-checked' })).toBeDefined()
-    notChecked(/^The instrument and checks come from the reports after the run\.$/)
-    expect(summary()).toMatch(/^The instrument and checks come from the reports after the run\./)
+    expect(within(screen.getByRole('dialog', { name: 'Not checked before the run' })).getByText(/^This FASTag program cannot read a file before the run, so the instrument and the checks come from its reports afterwards\.$/, { selector: 'p.not-checked' })).toBeDefined()
+    notChecked(/^This FASTag program cannot read a file before the run, so the instrument and the checks come from its reports afterwards\.$/)
+    expect(summary()).toMatch(/^This FASTag program cannot read a file before the run, so the instrument and the checks come from its reports afterwards\./)
     expect(mock.probeCalls).toEqual([])
     expect(screen.queryByRole('list', { name: 'Checks before the run' })).toBeNull()
     // Round 4, 17: no section heading over checks that did not run.
@@ -137,7 +137,7 @@ describe('inspector before a run', () => {
     expect(runButton().getAttribute('aria-describedby')).toBe('run-held')
     expect(document.getElementById('run-held')?.textContent).toMatch(/^Run waits for the checks before the run/)
     // The preset list marks the detected one.
-    expect(screen.getByRole('option', { name: 'Ion trap CID 0.5 Da (detected)' })).toBeDefined()
+    expect(screen.getByRole('option', { name: 'Ion trap CID 0.5 Da (suggested by the file)' })).toBeDefined()
 
     const fix = within(flag).getByRole('button', { name: 'Use Ion trap CID 0.5 Da' })
     fix.focus()
@@ -164,7 +164,7 @@ describe('inspector before a run', () => {
     await flush()
     const w = checkItem(/^Warning: Ion-trap MS2 with a 20 ppm tolerance: tagged at 0.5 Da/)
     expect(w.textContent).toContain('say ITMS')
-    expect(screen.getByRole('option', { name: 'Ion trap CID 0.5 Da (detected)' })).toBeDefined()
+    expect(screen.getByRole('option', { name: 'Ion trap CID 0.5 Da (suggested by the file)' })).toBeDefined()
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
     expect(runButton().getAttribute('aria-describedby')).toBeNull()
     await click(runButton())
@@ -214,7 +214,7 @@ describe('inspector before a run', () => {
     await flush()
     expect(within(checksBefore()).getAllByRole('listitem')).toHaveLength(1)
     checkItem(/^Warning: The mzML index does not match/)
-    expect(screen.getByRole('option', { name: 'Orbitrap/TOF HCD 20 ppm (detected)' })).toBeDefined()
+    expect(screen.getByRole('option', { name: 'Orbitrap/TOF HCD 20 ppm (suggested by the file)' })).toBeDefined()
     // Added file, then Run: two actions, as without the probe.
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
     await click(runButton())
@@ -340,13 +340,30 @@ describe('inspector before a run', () => {
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
   })
 
-  it('a probe that fails says so and holds nothing', async () => {
+  // A-4 of the 1.16.5 UI test: a file the probe cannot read is one a run
+  // cannot read either: Run waits, as for a FASTA that is not found.
+  it('a file the probe cannot read holds Run as a red flag, with the reason and Run anyway', async () => {
     const mock = installMockBridge()
     withProbe(mock, iontrapProbe, '/elsewhere.mzML')
     await renderApp(mock)
     await pickSingle(mock, IN)
     await flush()
-    notChecked(/Not checked before the run: the probe failed \(exit code 5: Error: cannot read/)
+    const li = document.querySelector<HTMLElement>('li.check[data-check="unreadable-input"]')!
+    expect(li.textContent).toMatch(/FASTag could not read this file.*exit code 5: Error: cannot read/)
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    await click(within(li).getByRole('button', { name: 'Run anyway' }))
+    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('a probe that times out says so and holds nothing', async () => {
+    const mock = installMockBridge()
+    mock.cliOptions = { options: [...mock.cliOptions.options, 'probe_input'], ok: true, detail: '' }
+    const probe = mock.probeInput
+    mock.probeInput = (i, f) => probe(i, f).then(() => ({ supported: true, ok: false, code: null, timed_out: true, stdout: '', reason: 'timed out after 30 s' }))
+    await renderApp(mock)
+    await pickSingle(mock, IN)
+    await flush()
+    notChecked(/Not checked before the run: the probe failed \(timed out after 30 s\)/)
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
   })
 })

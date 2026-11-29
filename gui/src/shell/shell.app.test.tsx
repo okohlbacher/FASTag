@@ -6,7 +6,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { batchAddButton, addBatch, click, flush, key, pickSingle, renderApp, runButton, startBatch } from '../testing/render'
+import { stopNow, batchAddButton, addBatch, click, flush, key, pickSingle, renderApp, runButton, startBatch, stopBatchNow } from '../testing/render'
 import { formValue } from '../testing/lastUsed'
 import { closeHelp, resetHelp } from '../help/link'
 
@@ -85,7 +85,7 @@ describe('shell: views', () => {
     const p = pill()
     expect(p.textContent).toMatch(/a\.mzML/)
     expect(p.textContent).toMatch(/Tagging spectra/)
-    expect(p.textContent).toMatch(/25%/)
+    expect(p.textContent).toMatch(/25 %/)
     // One progress element: in Results the running state's.
     expect(screen.getAllByRole('progressbar')).toHaveLength(1)
     const running = screen.getByRole('region', { name: 'Running' })
@@ -123,6 +123,7 @@ describe('shell: views', () => {
     await click(screen.getByRole('button', { name: 'Help' }))
     expect(screen.getByRole('complementary', { name: 'Help' })).toBeDefined()
     await click(oneCancel())
+    await stopNow()
     expect(mock.cancelCalls).toBe(1)
     expect(oneCancel().hasAttribute('disabled')).toBe(true)
     expect(pill().textContent).toMatch(/Cancelling…/)
@@ -136,12 +137,14 @@ describe('shell: views', () => {
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     for (const v of ['Batch', 'Setup', 'Results', 'History']) {
       await click(viewButton(v))
-      const all = screen.getAllByRole('button', { name: 'Cancel' })
+      // In a batch the pill's Cancel is Stop…: after this file, or now (M12).
+      const all = screen.getAllByRole('button', { name: 'Stop…' })
       expect(all).toHaveLength(1)
       expect(pill().contains(all[0])).toBe(true)
+      expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull()
     }
     await click(viewButton('Batch'))
-    await click(within(pill()).getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
     expect(mock.cancelCalls).toBe(1)
   })
 
@@ -155,18 +158,27 @@ describe('shell: views', () => {
     const cancel = within(pill()).getByRole('button', { name: 'Cancel' })
     cancel.focus()
     await click(cancel)
+    await stopNow()
     await act(async () => mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId }))
     expect(within(pill()).queryByRole('button', { name: 'Cancel' })).toBeNull()
     await waitFor(() => expect(document.activeElement).toBe(document.querySelector('.view[data-view="history"]')))
   })
 
-  it('Esc cancels a run when nothing else is open', async () => {
+  // A-2 of the 1.16.5 UI test: one stray Esc never ends a run; it asks.
+  it('Esc asks before it cancels a run, even a short one; Esc again keeps it running', async () => {
     const mock = installMockBridge()
     await renderApp(mock)
     await pickSingle(mock, '/d/a.mzML')
     await click(runButton())
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     await key({ key: 'Escape' })
+    expect(mock.cancelCalls).toBe(0)
+    const ask = screen.getByRole('alertdialog', { name: 'Stop a.mzML?' })
+    await key({ key: 'Escape' }, ask)
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(mock.cancelCalls).toBe(0)
+    await key({ key: 'Escape' })
+    await click(screen.getByRole('button', { name: 'Stop now' }))
     expect(mock.cancelCalls).toBe(1)
   })
 
@@ -181,9 +193,10 @@ describe('shell: views', () => {
     await key({ key: 'Escape' })
     expect(screen.queryByRole('alert')).toBeNull()
     expect(mock.cancelCalls).toBe(0)
-    // The next Esc, with no notice shown, cancels.
+    // The next Esc, with no notice shown, asks to cancel.
     await key({ key: 'Escape' })
-    expect(mock.cancelCalls).toBe(1)
+    expect(screen.getByRole('alertdialog', { name: 'Stop a.mzML?' })).toBeDefined()
+    expect(mock.cancelCalls).toBe(0)
   })
 
   it('Esc dismisses the finish toast', async () => {
@@ -221,13 +234,13 @@ describe('shell: views', () => {
     await key({ key: '2', ctrlKey: true })
     expect(current()).toBe('results')
     expect(inShown()).toBe(true)
-    // A drop of two spectra files moves to Batch.
+    // A drop of two spectra files moves to Setup, where the batch is set up (M1).
     ;(c.querySelector('.view[data-view="results"]') as HTMLElement).querySelector<HTMLElement>('button, [tabindex]')?.focus()
     await act(async () => mock.emitDrop({ spectra: ['/d/x.mzML', '/d/y.mzML'], batch: true }))
     await flush()
-    expect(shown(c)).toEqual(['batch'])
+    expect(shown(c)).toEqual(['setup'])
     expect(inShown()).toBe(true)
-    expect((document.activeElement as HTMLElement).closest('.view')?.getAttribute('data-view')).toBe('batch')
+    expect((document.activeElement as HTMLElement).closest('.view')?.getAttribute('data-view')).toBe('setup')
   })
 
   it('opening a results file lands on Results', async () => {
@@ -240,15 +253,22 @@ describe('shell: views', () => {
     await waitFor(() => expect([...mock.resultsOpenCalls, ...mock.resultsQueryCalls.map((q) => q.path)]).toContain('/d/x.tags.tsv'))
   })
 
-  it('adding batch files lands on Batch, which holds the queue and its Run', async () => {
+  it('adding batch files in Setup stays in Setup (M1 of the 1.16.5 UI test); the Batch view holds the queue and its Run', async () => {
     const mock = installMockBridge()
     const c = await renderApp(mock)
     mock.nextPickInputs = ['/d/a.mzML', '/d/b.mzML']
     await click(batchAddButton())
+    expect(shown(c)).toEqual(['setup'])
+    // The instrument is beside the queue's card, and the queue's Run is in Setup's bar.
+    expect(document.getElementById('instrument')!.closest('[data-step]')!.getAttribute('data-step')).toBe('2')
+    expect(screen.getByText(/2 files in the batch/)).toBeDefined()
+    await click(screen.getByRole('button', { name: 'Open the batch' }))
     expect(shown(c)).toEqual(['batch'])
     const batch = c.querySelector<HTMLElement>('.view[data-view="batch"]')!
+    // Beside its Run: the instrument it runs at, with a way to change it.
+    expect(batch.querySelector('.batch-instrument')!.textContent).toMatch(/^Files run at Orbitrap\/TOF HCD 20 ppm Change$/)
     expect(within(batch).getByRole('heading', { name: /Batch · 2 files/ })).toBeDefined()
-    expect(within(batch).getByRole('button', { name: /^Run 2 remaining files/ })).toBeDefined()
+    expect(within(batch).getByRole('button', { name: /^Run 2 files/ })).toBeDefined()
   })
 
   it('History lists the recorded runs, newest first, and says so when there are none', async () => {
@@ -288,7 +308,7 @@ describe('shell: views', () => {
     await click(viewButton('History'))
     const table = await screen.findByRole('table', { name: 'Run history' })
     const rows = within(table).getAllByRole('row').slice(1)
-    expect(rows.map((r) => within(r).getAllByRole('cell')[1].textContent)).toEqual(['b.mzML', 'a.mzML'])
+    expect(rows.map((r) => within(r).getAllByRole('cell')[1].querySelector('.hist-name')!.textContent)).toEqual(['b.mzML', 'a.mzML'])
     expect(rows[0].textContent).toMatch(/Failed/)
     expect(rows[1].textContent).toMatch(/Finished/)
     expect(rows[0].textContent).toMatch(/0:41/)
@@ -370,12 +390,14 @@ describe('shell: drop routing', () => {
     expect(await formValue('taxdb')).toBe('/d/t.taxdb')
   })
 
-  it('two spectra files go to the batch queue', async () => {
+  it('two spectra files go to the batch queue, set up in Setup', async () => {
     const mock = installMockBridge()
     const c = await renderApp(mock)
     await act(async () => mock.emitDrop({ spectra: ['/d/a.mzML', '/d/b.mzML'], batch: true }))
     await flush()
-    expect(shown(c)).toEqual(['batch'])
+    expect(shown(c)).toEqual(['setup'])
+    expect(screen.getByText(/2 files in the batch/)).toBeDefined()
+    await click(screen.getByRole('button', { name: 'Open the batch' }))
     expect(screen.getByRole('heading', { name: /Batch · 2 files/ })).toBeDefined()
   })
 
@@ -465,6 +487,7 @@ describe('shell: finish', () => {
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     // Cancel is the run status pill's on every view, Results too.
     await click(within(pill()).getByRole('button', { name: 'Cancel' }))
+    await stopNow()
     await act(async () => mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId }))
     await flush()
     expect(mock.notifyCalls).toHaveLength(0)

@@ -48,7 +48,7 @@ test('D5: the file opens in file order with a ranking note', async ({ page }) =>
   await expect(page.getByText(/Ranking by E-value/)).toBeVisible()
   await expect.poll(async () => (await column(page, TAG)).slice(0, 5)).toEqual(ROWS.slice(0, 5).map((r) => r[TAG]))
   await ctl(page, 'rankProgress', 1014, 2028)
-  await expect(page.getByText(/Ranking by E-value… 50%/)).toBeVisible()
+  await expect(page.getByText(/Ranking by E-value… 50 %/)).toBeVisible()
 })
 
 test('D5: the swap changes the order but not the row set', async ({ page }) => {

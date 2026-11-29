@@ -278,14 +278,17 @@ The database is streamed again and the kept entries are written in database
 order as `>identifier description`, the sequence wrapped at 80 columns, then
 the background. Identifier, description and sequence round-trip through
 `FASTAFile::load`; the original line wrapping is not kept. The file is written
-to `<path>.part` and renamed when every write succeeded; on a failure nothing
-is left under the name, and no configuration is written.
+to a temporary file beside it and renamed when the run has succeeded (README,
+Output); on a failure nothing is left under the name (an earlier file stays),
+and no configuration is written.
 
 A reduced FASTA without a protein (no protein reaches `-shortlist_min_spectra`
 and there is no `-shortlist_background`) is not written (1.14). Neither is the
-`-search_config_out` that names it; files an earlier run left at those paths
-are removed, every other output is written, and FASTag exits with code 13
+`-search_config_out` that names it, and FASTag exits with code 13
 (`UNEXPECTED_RESULT`) after an ERROR ("the reduced database would be empty").
+Since 1.16.6 such a run, like every failed run, keeps none of its outputs and
+leaves the files an earlier run left (before, those at these two paths were
+removed and the other outputs kept).
 Before 1.14 it wrote an empty file and exited 0. A FASTA that holds only the
 background is written, with a warning.
 

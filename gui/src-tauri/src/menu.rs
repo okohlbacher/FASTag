@@ -8,7 +8,7 @@
 // both go through the close guard (lib.rs).
 //
 //   File: Open spectra… Cmd+O; Open results… Cmd+Shift+O; Open example
-//         data (examples.rs); Export shown rows… Cmd+E; Reveal outputs;
+//         data (examples.rs); Export shown rows… Cmd+E; Show outputs in Finder (Explorer, folder);
 //         Close Cmd+W (and Quit off macOS)
 //   Run:  Run Cmd+Enter; Cancel Cmd+. (Esc in the webview)
 //   View: Setup, Results, Batch, History Cmd+1..4; Search parameters Cmd+K;
@@ -42,12 +42,20 @@ pub struct Item {
     pub accel: Option<&'static str>,
 }
 
+/// The file manager's own name (owner decision; app/paths.ts revealLabel).
+#[cfg(target_os = "macos")]
+const REVEAL: &str = "Show Outputs in Finder";
+#[cfg(windows)]
+const REVEAL: &str = "Show Outputs in Explorer";
+#[cfg(not(any(target_os = "macos", windows)))]
+const REVEAL: &str = "Show Outputs in Folder";
+
 pub const FILE: &[Item] = &[
     Item { id: "open-spectra", label: "Open Spectra…", accel: Some("CmdOrCtrl+O") },
     Item { id: "open-results", label: "Open Results…", accel: Some("CmdOrCtrl+Shift+O") },
     Item { id: "open-example", label: "Open Example Data", accel: None },
     Item { id: "export", label: "Export Shown Rows…", accel: Some("CmdOrCtrl+E") },
-    Item { id: "reveal", label: "Reveal Outputs", accel: None },
+    Item { id: "reveal", label: REVEAL, accel: None },
 ];
 
 pub const RUN: &[Item] = &[

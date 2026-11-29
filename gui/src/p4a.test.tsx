@@ -299,7 +299,7 @@ describe('P4a: a native ID that is a prefix of many others', () => {
     await openTags(mock, rows.length)
     // Sorted by spectrum, S's tags come first (S sorts before S0), in file
     // order: the first row is S's first tag.
-    await click(within(table()).getByTitle(/^Sort by spectrum$/i))
+    await click(within(table()).getByTitle(/^Sort by spectrum\./i))
     await waitFor(() => expect(firstRow().querySelector('[role=gridcell]')!.getAttribute('title')).toBe(S))
     await click(firstRow())
     await click(screen.getByRole('button', { name: 'Open in Spectrum' }))
@@ -379,7 +379,7 @@ describe('P4a: ◀ ▶ walk the Tags table order', () => {
   it('sorted by tag: next ▶ goes to the next row of another spectrum in that order, and opens on that row', async () => {
     const mock = bridge(true)
     await openTags(mock)
-    await click(within(table()).getByTitle(/^Sort by tag$/i))
+    await click(within(table()).getByTitle(/^Sort by tag\./i))
     await flush()
     const tv = tableView(mock)
     expect(tv.sort).toEqual({ column: 'tag', desc: false })

@@ -98,7 +98,7 @@ describe('the batch queue', () => {
     expect([...document.querySelectorAll('li.job .js')].map((e) => e.textContent)).toEqual([
       'Done · 1:01',
       'Failed: exit code 1: Error',
-      'Cancelled by you, partial outputs removed',
+      'Cancelled by you, its temporary files removed',
       'Not run'
     ])
   })

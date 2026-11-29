@@ -29,7 +29,7 @@ test('a cold start selects Generate tags and reaches all-spectra Tags results in
   await expect(page.locator('button.task-tile .task-tile-label')).toHaveText([
     'Generate tags', 'Characterize a run', 'Species', 'Mass-shift survey', 'Database reduction', 'Run QC', 'Identifiability triage'
   ])
-  await expect(page.locator('button.task-tile[data-task="export-tags"]')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('button.task-tile[data-task="export-tags"]')).toHaveAttribute('aria-checked', 'true')
   await expect(page.locator('#task-detail')).toContainText('confidence per residue')
   await expect(page.getByRole('navigation', { name: 'Setup steps' }).getByRole('button')).toHaveText(['1Task', '2Inputs', '3Settings', '4Outputs & run'])
   await expect(page.locator('details.advanced')).not.toHaveAttribute('open', '')
@@ -74,7 +74,7 @@ test('Generate tags after Characterize leaves the Species tab for the requested 
   await goTo(page, 'Setup')
   await setMock(page, 'nextPickResults', '/data/previous.tags.tsv')
   await toStep(page, 'Task')
-  await page.getByRole('button', { name: 'Open earlier results…' }).click()
+  await page.getByRole('button', { name: 'Open results…' }).click()
   await expect(page.getByRole('heading', { name: 'previous.tags.tsv' })).toBeVisible()
   expect(await mockState<RunCall[]>(page, 'runCalls')).toHaveLength(2)
 })
@@ -84,11 +84,14 @@ test('Mass-shift survey: without a database only the tags run; a shipped proteom
   await chooseTask(page, 'Mass-shift survey')
   await toStep(page, 'Inputs')
   await page.getByRole('button', { name: 'Choose file…' }).click()
-  // The database sits beside the spectra, in Inputs: a FASTA or a shipped proteome, not required (feedback 422372a2).
+  // The database sits beside the spectra, in Inputs: one required choice of
+  // a FASTA, a shipped proteome or None (feedback 422372a2; C1 of the 1.16.5 UI test).
   await expect(page.locator('#step-2')).toContainText('Protein database')
   await expect(page.locator('#step-2 #p-recon_proteome')).toBeVisible()
-  await expect(page.locator('#step-2 .badge.todo')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled()
+  await expect(page.locator('#step-2 fieldset.db-choice .badge.todo')).toHaveCount(1)
+  await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled()
+  await page.getByRole('radio', { name: 'None: tags only, no mass shifts' }).check()
+  await expect(page.getByRole('button', { name: 'Run (tags only)', exact: true })).toBeEnabled()
   await expect(page.locator('.plan-line')).toContainText('tags table only · 4 reports off: no protein database')
   await toStep(page, 'Outputs & run')
   await expect(page.locator('#out-recon_out')).toBeDisabled()
@@ -103,7 +106,8 @@ test('Mass-shift survey: without a database only the tags run; a shipped proteom
   await expect(page.locator('#step-4')).toContainText('run01.delta.tsv')
   await expect(page.locator('.plan-line')).not.toContainText('no protein database')
   await toStep(page, 'Inputs')
-  await page.locator('#p-recon_proteome').selectOption('')
+  await page.getByRole('radio', { name: 'Your FASTA' }).check()
+  await expect(page.locator('#p-recon_proteome')).toHaveValue('')
   await page.locator('#p-recon_fasta').fill('/data/human.fasta')
   await toStep(page, 'Outputs & run')
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled()
@@ -123,8 +127,8 @@ test('the workflow row counts what differs, and Reset takes it back', async ({ p
   await expect(plan(page)).toContainText('Characterize a run on run01.mzML · 5 reports · all spectra')
   await toStep(page, 'Settings')
   await expect(page.locator('.origin-name')).toHaveText('Characterize a run')
-  // Spectra to read is a select: All spectra, 10%, 25%, Custom.
-  await page.locator('#p-subsample_fraction').selectOption({ label: '25%' })
+  // Spectra to read is a select: All spectra, 10 %, 25 %, Custom.
+  await page.locator('#p-subsample_fraction').selectOption({ label: '25 %' })
   await expect(page.locator('.origin-name')).toContainText('(modified)')
   await page.getByRole('button', { name: 'Reset to Characterize a run' }).click()
   // All spectra from 1.16.
@@ -138,7 +142,7 @@ test('Export INI writes the request Run sends', async ({ page }) => {
   await page.getByRole('button', { name: 'Choose file…' }).click()
   await setMock(page, 'nextPickOutput', '/data/run01.ini')
   await plan(page).getByRole('button', { name: 'Export INI…' }).click()
-  await expect(plan(page).getByRole('status')).toHaveText('INI written: run01.ini. The command line runs it with FASTag -ini run01.ini')
+  await expect(plan(page).getByRole('status')).toHaveText('INI written: run01.ini, with the settings of this run.')
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   const exported = await mockState<{ params: RunCall; dest: string }[]>(page, 'exportIniCalls')
   const runs = await mockState<RunCall[]>(page, 'runCalls')
@@ -221,7 +225,8 @@ test('Batch is an input mode: Add files/folder, an output folder and an optional
 // together in one row. A toast floats above the bar, never over Run.
 test('the action bar wraps the plan above Back, Run and Next with Help open at 1024x700, and toasts sit above it', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 })
-  await openApp(page)
+  // slow: the run goes until the test ends it (below).
+  await openApp(page, 'slow')
   await chooseTask(page, 'Mass-shift survey')
   await page.getByRole('button', { name: 'Help', exact: true }).click()
   await expect(page.locator('#help-panel')).toBeVisible()
@@ -253,9 +258,21 @@ test('the action bar wraps the plan above Back, Run and Next with Help open at 1
   await chooseTask(page, 'Generate tags')
   await page.getByRole('button', { name: 'Choose file…' }).click()
   await page.getByRole('button', { name: 'Run', exact: true }).click()
+  await expect(page.getByRole('region', { name: 'Running' })).toBeVisible()
   await goTo(page, 'Setup')
+  // The run ends once Setup is shown: a run that ends while its results are
+  // shown has no toast (useFinish), and the default fixture's run ends 200 ms
+  // after Run, sooner than a busy runner clicks Setup (#159).
+  await expect(page.locator('.view-setup')).toBeVisible()
+  await page.evaluate(() => {
+    const m = (window as unknown as { __fastagE2E: { mock: { lastRunId: number; emitDone(r: { runId: number; ok: boolean; code: number }): void } } }).__fastagE2E.mock
+    m.emitDone({ runId: m.lastRunId, ok: true, code: 0 })
+  })
   const toast = page.getByRole('status', { name: 'Run finished' })
   await expect(toast).toBeVisible()
+  // The notices follow the shown view's bar once a frame (Notices.tsx
+  // useAboveActionbar): measure after the frame the switch to Setup asked for.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   const t = (await toast.boundingBox())!
   const b2 = (await bar.boundingBox())!
   expect(t.y + t.height).toBeLessThanOrEqual(b2.y + 0.5)

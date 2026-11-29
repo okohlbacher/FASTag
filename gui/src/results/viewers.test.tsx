@@ -13,7 +13,7 @@ import type { Tab } from '../app/viewStore'
 import ResultTabs, { type ResultTabsProps } from './ResultTabs'
 import ReconView, { LOW_PLACED, reconExtend, reconRerun } from './ReconView'
 import GlycoTable from './GlycoTable'
-import MassGapChart, { gapDomain, type GapBin } from './MassGapChart'
+import MassGapChart, { gapDomain, initialRange, type GapBin } from './MassGapChart'
 import DataTable, { sortIds, type Column } from './DataTable'
 import humanMassgap from '../fixtures/cli/v112-pxd014764-delta-ext3/run.massgap.tsv?raw'
 import humanDelta from '../fixtures/cli/v112-pxd014764-delta-ext3/run.delta.tsv?raw'
@@ -42,7 +42,9 @@ function deltaBins(): GapBin[] {
 describe('MassGapChart', () => {
   it('draws one thin stick per gap peak in range, the zero bin cut and labelled', () => {
     const bins = deltaBins()
-    const [lo, hi] = gapDomain(bins, 'mods') // the default range
+    // C-M9: shifts beyond −150 to +400 Da (−4181 Da and others): the chart opens on every gap.
+    expect(initialRange(bins, [])).toBe('all')
+    const [lo, hi] = gapDomain(bins, 'all') // the default range here
     const inRange = bins.filter((b) => b.gap >= lo && b.gap <= hi)
     const { container } = render(<MassGapChart bins={bins} window={0.02} source="run.delta.tsv" />)
     expect(container.querySelectorAll('.mg-stick').length).toBe(inRange.length)
@@ -53,22 +55,22 @@ describe('MassGapChart', () => {
     expect(container.querySelectorAll('.mg-grid line').length).toBeGreaterThanOrEqual(3)
     const legend = screen.getByRole('list', { name: 'Legend' })
     expect(legend.textContent).toMatch(/Spectra per gap peak/)
-    expect(legend.textContent).toMatch(/UniMod delta at a gap peak \(\d+\)/)
+    expect(legend.textContent).toMatch(/Unimod delta at a gap peak \(\d+\)/)
   })
 
   // Round 6, 27: only the marks near a gap peak by default; every bundled
   // delta in range on request.
-  it('marks the UniMod deltas near gap peaks, and all of them on request', async () => {
+  it('marks the Unimod deltas near gap peaks, and all of them on request', async () => {
     const { container } = render(<MassGapChart bins={deltaBins()} window={0.02} source="d" />)
     const near = container.querySelectorAll('.mg-mark')
     expect(near.length).toBeGreaterThan(0)
     expect([...near].every((m) => m.classList.contains('hit'))).toBe(true)
-    expect(screen.getByRole('list', { name: 'Legend' }).textContent).not.toMatch(/Other UniMod delta/)
-    await click(screen.getByRole('checkbox', { name: 'All UniMod marks' }))
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).not.toMatch(/Other Unimod delta/)
+    await click(screen.getByRole('checkbox', { name: 'All Unimod marks' }))
     const all = container.querySelectorAll('.mg-mark')
     expect(all.length).toBeGreaterThan(near.length)
     expect([...all].map((m) => m.querySelector('title')?.textContent)).toContain('Oxidation (M) +15.9949 Da')
-    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toMatch(/Other UniMod delta \(\d+\)/)
+    expect(screen.getByRole('list', { name: 'Legend' }).textContent).toMatch(/Other Unimod delta \(\d+\)/)
   })
 
   it('labels the peak the CLI explains, with its explanation', () => {
@@ -87,7 +89,7 @@ describe('MassGapChart', () => {
       await act(async () => void fireEvent.keyDown(plot, { key: 'ArrowRight' }))
     const tip = screen.getByRole('tooltip').textContent ?? ''
     expect(tip).toMatch(/10 spectra/)
-    expect(tip).toMatch(/CLI peak 1: Label:13C\(6\)15N\(4\)/)
+    expect(tip).toMatch(/Mass-gap report peak 1: Label:13C\(6\)15N\(4\)/)
     expect(tip).toMatch(/Label:13C\(6\)15N\(4\) \(R\), 0\.7 mDa off/)
     expect(document.querySelector('.sr-only[aria-live]')?.textContent).toMatch(/^\+10\.009 Da: 10 spectra; peak 1, explained by Label:13C\(6\)15N\(4\)/)
     await act(async () => void fireEvent.keyDown(plot, { key: 'Escape' }))
@@ -108,10 +110,11 @@ describe('MassGapChart', () => {
     expect(row?.textContent).toMatch(/Label:13C\(6\)15N\(4\) \(R\)0\.71: Label:13C\(6\)15N\(4\)\? 10/)
   })
 
-  it('the three ranges: the modification window (default), central and all', async () => {
+  it('the three ranges: every gap (default here: shifts lie outside the window), central and the modification window', async () => {
     const bins = deltaBins()
     const { container } = render(<MassGapChart bins={bins} window={0.02} source="d" />)
-    expect(screen.getByRole('button', { name: '−150 to +400 Da' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'All gaps' }).getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelectorAll('.mg-stick').length).toBe(bins.length)
     await click(screen.getByRole('button', { name: 'Central 98 %' }))
     const [lo, hi] = gapDomain(bins, 'central')
     expect(container.querySelectorAll('.mg-stick').length).toBe(bins.filter((b) => b.gap >= lo && b.gap <= hi).length)
@@ -269,12 +272,12 @@ describe('ReconView', () => {
     const stat = (l: string): string | null | undefined => screen.getByText(l, { selector: 'dt' }).nextElementSibling?.textContent
     // Round 9, 12: the spectra with a gap, and the gap peaks of 0.5 Da or
     // more as the Overview counts shifts (3 of the 273 bins sit near 0).
-    expect(stat('Placed spectra')).toBe('475')
+    expect(stat('Placed spectra (best placement)')).toBe('475')
     // Round 10 minor: the spectra away from 0 Da (awk over the hist rows).
     expect(stat('Shifted (≥ 0.5 Da)')).toBe('334')
     expect(stat('Placements')).toBe('4,706')
-    expect(stat('Spectra with a placement')).toBe('482')
-    expect(stat('Gap peaks (≥ 0.5 Da)')).toBe('270')
+    expect(stat('Spectra with any placement')).toBe('482')
+    expect(stat('Mass shifts (≥ 0.5 Da)')).toBe('270')
     expect(screen.queryByRole('status')).toBeNull() // 475 >= LOW_PLACED: no warning
     expect(screen.getByRole('group', { name: /^Mass-gap chart/ })).toBeTruthy()
     // Round 11: the mass-shift table leads; the placements are one click away.
@@ -319,7 +322,7 @@ describe('ReconView', () => {
     expect(within(grid).getByRole('button', { name: /^Site score/ })).toBeTruthy()
     // awk: 194 placements, 130 with a gap of 0.5 Da or more; the first of them is the file's second row.
     expect(grid.getAttribute('aria-rowcount')).toBe('131')
-    expect(within(grid).getAllByRole('row')[1].textContent).toMatch(/−1660\.9183.*9-29\?R69267/)
+    expect(within(grid).getAllByRole('row')[1].textContent).toMatch(/−1660\.9183.*9-29unexplainedR69267/)
     expect(screen.getByText('64 placements with a gap under 0.5 Da (no shift) not listed.')).toBeTruthy()
     await click(screen.getByRole('button', { name: 'Identifications (mzTab)' }))
     const ids = screen.getByRole('grid', { name: 'Identifications' })

@@ -24,7 +24,8 @@ describe('round 12: Triage candidates go to a file for the second search', () =>
     mock.nextPickOutput = '/d/a.census_sorted.tsv'
     await click(screen.getByRole('button', { name: 'Export candidate table…' }))
     expect(mock.summaryWrites).toHaveLength(0)
-    expect(screen.getByRole('status').textContent).toMatch(/^Not written/)
+    // Never replace (guard.rs): the table exists, so the backend refuses it.
+    expect(screen.getByRole('status').textContent).toMatch(/A file with this name exists\. Choose another name\./)
     mock.nextPickOutput = '/d/a.triage_candidates.tsv'
     await click(screen.getByRole('button', { name: 'Export candidate table…' }))
     expect(mock.summaryWrites).toHaveLength(1)
@@ -66,7 +67,7 @@ describe('round 12: a Settings value the workflow set off the CLI default says s
   it('Generate tags: Extension 3, FASTag default 0', async () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
-    expect(document.getElementById('h-extension')?.textContent).toBe('3 lets a seed of 3 grow to 9. FASTag default 0.')
+    expect(document.getElementById('h-extension')?.textContent).toBe('3 lets a seed of 3 grow to 9. Generate tags sets 3 (FASTag default: 0).')
     // A field at the CLI default has no such line.
     expect(document.getElementById('h-tag_length-c')).toBeNull()
   })

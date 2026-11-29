@@ -35,7 +35,7 @@ describe('export as a job', () => {
     const id = mock.lastExportId
     expect(screen.getByRole('button', { name: 'Export shown rows…' })).toHaveProperty('disabled', true)
     await act(async () => mock.emitExport({ kind: 'progress', jobId: id, done: 1, total: 3 }))
-    expect(screen.getByText(/Exporting… 33%/)).toBeDefined()
+    expect(screen.getByText(/Exporting… 33 %/)).toBeDefined()
     await clickIn(screen.getByRole('button', { name: 'Cancel export' }))
     expect(mock.exportCancelCalls).toEqual([id])
     await act(async () => mock.emitExport({ kind: 'cancelled', jobId: id }))
@@ -104,7 +104,7 @@ describe('export job state and accessibility', () => {
     }
     const bar = screen.getByRole('progressbar', { name: 'Export progress' })
     expect(bar.getAttribute('aria-valuenow')).toBe('100')
-    expect(bar.getAttribute('aria-valuetext')).toBe('100% (3 of 3 rows)')
+    expect(bar.getAttribute('aria-valuetext')).toBe('100 % (3 of 3 rows)')
     expect(bar.closest('[role="status"]')).toBeNull()
     const cancel = screen.getByRole('button', { name: 'Cancel export' })
     expect(cancel.closest('[role="status"], [aria-live]')).toBeNull()
@@ -141,7 +141,7 @@ describe('export job state and accessibility', () => {
     render(table())
     await flush()
     await screen.findByText('Showing 3 of 3')
-    expect(screen.getByText(/Exporting… 66%/)).toBeDefined()
+    expect(screen.getByText(/Exporting… 66 %/)).toBeDefined()
     // No second export of this file over the running one.
     expect(screen.getByRole('button', { name: 'Export shown rows…' })).toHaveProperty('disabled', true)
     expect(mock.exportCalls).toHaveLength(1)

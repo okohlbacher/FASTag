@@ -21,7 +21,110 @@ fn is_regular(path: &str) -> bool {
     std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false)
 }
 
-// Layout: magic "FTXI"/"FTX2" | u32 version | u32 k | ...; only k is needed.
+/// The packed index @p p is whole: its 160-byte header (magic FTZ1,
+/// version 1, four sections) and its length agree, as the CLI's
+/// packedLooksWhole checks before preferring it.
+fn packed_looks_whole(p: &Path) -> bool {
+    let Ok(m) = std::fs::metadata(p) else { return false };
+    let mut h = [0u8; 160];
+    let Ok(mut f) = std::fs::File::open(p) else { return false };
+    if m.len() < 160 || f.read_exact(&mut h).is_err() {
+        return false;
+    }
+    let u32at = |o: usize| u32::from_le_bytes(h[o..o + 4].try_into().unwrap());
+    let u64at = |o: usize| u64::from_le_bytes(h[o..o + 8].try_into().unwrap());
+    if &h[0..4] != b"FTZ1" || u32at(4) != 1 || u32at(88) != 4 {
+        return false;
+    }
+    let mut total: u64 = 160;
+    for i in 0..4 {
+        let c = u64at(96 + 16 * i);
+        if c > m.len() {
+            return false;
+        }
+        total += c;
+    }
+    total == m.len()
+}
+
+/// A v2 index whose 40-byte header describes exactly its length (a v1
+/// index: its magic and version), as the CLI's rawLooksWhole checks.
+fn raw_looks_whole(p: &Path) -> bool {
+    let Ok(m) = std::fs::metadata(p) else { return false };
+    let Ok(mut f) = std::fs::File::open(p) else { return false };
+    let mut h = [0u8; 40];
+    let want = if m.len() >= 40 { 40 } else { 16 };
+    if m.len() < 16 || f.read_exact(&mut h[..want]).is_err() {
+        return false;
+    }
+    let u32at = |o: usize| u32::from_le_bytes(h[o..o + 4].try_into().unwrap()) as u64;
+    let u64at = |o: usize| u64::from_le_bytes(h[o..o + 8].try_into().unwrap());
+    if &h[0..4] == b"FTXI" {
+        return u32at(4) == 1;
+    }
+    if &h[0..4] != b"FTX2" || u32at(4) != 2 || m.len() < 40 {
+        return false;
+    }
+    let (k, n_taxa, n_kmers, n_post, kb, tb) = (u32at(8), u32at(12), u64at(16), u64at(24), h[32] as u64, h[33] as u64);
+    // TaxIndex::keyBytes: the bytes a base-19 code of length k needs.
+    let key_bytes = |k: u64| {
+        let mut max: u128 = 1;
+        for _ in 0..k {
+            max *= 19;
+        }
+        let mut b = 1u64;
+        while b < 8 && ((max - 1) >> (8 * b)) != 0 {
+            b += 1;
+        }
+        b
+    };
+    if !(1..=12).contains(&k) || kb != key_bytes(k) || !(1..=4).contains(&tb) || n_kmers == 0 || n_kmers > u32::MAX as u64 || n_post > u32::MAX as u64 {
+        return false;
+    }
+    let a8 = |n: u64| (n + 7) & !7u64;
+    let head = a8(a8(40 + 4 * n_taxa) + 8 * n_taxa);
+    let offs = a8(head + n_kmers * kb);
+    let post = a8(offs + 4 * (n_kmers + 1));
+    post + n_post * tb == m.len()
+}
+
+/// The k-mer index in the taxonomy folder @p d, as the CLI picks it
+/// (TaxIndex::findInDir): tax_k7.ftz, the packed index a release ships,
+/// else tax_k7.taxdb. A .taxdb beside a whole .ftz is a leftover of an older
+/// install and is not used (the CLI warns). Only a file whose header and
+/// length agree counts: a truncated copy is no index, so it neither shadows
+/// a sibling nor makes its folder the one the CLI uses.
+pub(crate) fn index_in(d: &Path) -> Option<PathBuf> {
+    let (raw, ftz) = (d.join("tax_k7.taxdb"), d.join("tax_k7.ftz"));
+    if packed_looks_whole(&ftz) {
+        Some(ftz)
+    } else if raw_looks_whole(&raw) {
+        Some(raw)
+    } else {
+        None
+    }
+}
+
+/// A minimal v2 index (header and sections, no postings) of exactly the
+/// length its header describes: what the taxonomy tests write as an index.
+#[cfg(test)]
+pub(crate) fn tiny_taxdb() -> Vec<u8> {
+    // k=7 (4-byte keys), 1 taxon, 1 k-mer, 0 postings, 1-byte taxon indices.
+    let mut h = vec![0u8; 40];
+    h[0..4].copy_from_slice(b"FTX2");
+    h[4..8].copy_from_slice(&2u32.to_le_bytes());
+    h[8..12].copy_from_slice(&7u32.to_le_bytes());
+    h[12..16].copy_from_slice(&1u32.to_le_bytes());
+    h[16..24].copy_from_slice(&1u64.to_le_bytes());
+    h[32] = 4;
+    h[33] = 1;
+    // head 40 + 8 (taxa, padded) + 8 (taxpost) = 56; keys 4 -> 64; offsets 8 -> 72.
+    h.resize(72, 0);
+    h
+}
+
+// Layout: magic "FTXI"/"FTX2"/"FTZ1" (the packed form keeps the v2 header
+// fields in place) | u32 version | u32 k | ...; only k is needed.
 fn read_taxdb_info(path: &str) -> Option<TaxdbInfo> {
     if !is_regular(path) {
         return None;
@@ -29,7 +132,7 @@ fn read_taxdb_info(path: &str) -> Option<TaxdbInfo> {
     let mut f = std::fs::File::open(path).ok()?;
     let mut buf = [0u8; 12];
     f.read_exact(&mut buf).ok()?;
-    if &buf[0..4] != b"FTX2" && &buf[0..4] != b"FTXI" {
+    if &buf[0..4] != b"FTX2" && &buf[0..4] != b"FTXI" && &buf[0..4] != b"FTZ1" {
         return None;
     }
     let k = u32::from_le_bytes(buf[8..12].try_into().ok()?);
@@ -59,13 +162,7 @@ pub(crate) fn taxonomy_dirs(app: &AppHandle) -> Vec<PathBuf> {
 // The same search order the CLI uses (taxonomyDir_ in FASTag.cpp), so the GUI
 // reports on the index the run will actually load.
 fn bundled_taxdb(app: &AppHandle) -> Option<String> {
-    for d in taxonomy_dirs(app) {
-        let p = d.join("tax_k7.taxdb");
-        if p.exists() {
-            return Some(p.display().to_string());
-        }
-    }
-    None
+    taxonomy_dirs(app).iter().find_map(|d| index_in(d)).map(|p| p.display().to_string())
 }
 
 #[tauri::command]
@@ -89,7 +186,8 @@ pub struct TaxonomyStatus {
     /// The folder the CLI looks in (where the index belongs), None when it
     /// finds no taxonomy folder at all. For an explicit -taxdb: that file's.
     dir: Option<String>,
-    /// The index the CLI would look for: <dir>/tax_k7.taxdb or the explicit
+    /// The index the CLI would look for: the one in <dir> (tax_k7.taxdb or
+    /// tax_k7.ftz), <dir>/tax_k7.taxdb when there is none, or the explicit
     /// -taxdb.
     expected: Option<String>,
     /// The folder comes from FASTAG_TAXONOMY_DIR.
@@ -110,7 +208,7 @@ fn cli_taxonomy_dir(env: Option<&str>, bin: &Path) -> (Option<PathBuf>, bool) {
     let dumps = |c: &Path| c.join("nodes.dmp").is_file() && c.join("names.dmp").is_file();
     let pick = cands
         .iter()
-        .find(|c| c.is_dir() && dumps(c) && c.join("tax_k7.taxdb").is_file())
+        .find(|c| c.is_dir() && dumps(c) && index_in(c).is_some())
         .or_else(|| cands.iter().find(|c| c.is_dir() && dumps(c)))
         .or_else(|| cands.iter().find(|c| c.is_dir()));
     // ".." spelled out reads badly in the message: the folder as it is.
@@ -129,9 +227,10 @@ fn taxonomy_status_of(explicit: Option<&str>, env: Option<&str>, bin: &Path) -> 
         };
     }
     let (dir, from_env) = cli_taxonomy_dir(env, bin);
-    let expected = dir.as_ref().map(|d| d.join("tax_k7.taxdb"));
+    let found = dir.as_deref().and_then(index_in);
+    let expected = found.clone().or_else(|| dir.as_ref().map(|d| d.join("tax_k7.taxdb")));
     TaxonomyStatus {
-        index: expected.as_ref().filter(|p| p.is_file()).map(|p| shown(p)),
+        index: found.as_deref().map(shown),
         dir: dir.as_deref().map(shown),
         expected: expected.as_deref().map(shown),
         from_env,
@@ -182,7 +281,7 @@ mod tests {
         assert_eq!(s.expected, Some(want.join("tax_k7.taxdb").display().to_string()));
         assert!(!s.from_env);
         // Unpacked there: found.
-        std::fs::write(tax.join("tax_k7.taxdb"), "FTX2").unwrap();
+        std::fs::write(tax.join("tax_k7.taxdb"), tiny_taxdb()).unwrap();
         let s = taxonomy_status_of(None, None, &bin);
         assert_eq!(s.index, s.expected);
         assert!(s.index.is_some());
@@ -225,7 +324,59 @@ mod tests {
             std::fs::write(d.join("nodes.dmp"), "").unwrap();
             std::fs::write(d.join("names.dmp"), "").unwrap();
         }
-        std::fs::write(flat.join("tax_k7.taxdb"), "FTX2").unwrap();
+        std::fs::write(flat.join("tax_k7.taxdb"), tiny_taxdb()).unwrap();
+        let s = taxonomy_status_of(None, None, &bin);
+        assert_eq!(s.index, Some(dunce::canonicalize(&flat).unwrap().join("tax_k7.taxdb").display().to_string()));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    // The installers ship the packed index (tax_k7.ftz): found, and it wins
+    // over a .taxdb beside it (a leftover), as in the CLI; a truncated .ftz
+    // leaves the .taxdb in use.
+    fn whole_ftz() -> Vec<u8> {
+        let mut h = vec![0u8; 160];
+        h[0..4].copy_from_slice(b"FTZ1");
+        h[4..8].copy_from_slice(&1u32.to_le_bytes());
+        h[8..12].copy_from_slice(&7u32.to_le_bytes());
+        h[88..92].copy_from_slice(&4u32.to_le_bytes());
+        for i in 0..4 {
+            h[96 + 16 * i..104 + 16 * i].copy_from_slice(&3u64.to_le_bytes());
+        }
+        h.extend_from_slice(&[0u8; 12]);
+        h
+    }
+
+    #[test]
+    fn the_packed_index_wins_over_a_taxdb_beside_it() {
+        let (root, bin) = tax_tree("packed");
+        let tax = root.join("share").join("FASTag").join("taxonomy");
+        std::fs::create_dir_all(&tax).unwrap();
+        std::fs::write(tax.join("nodes.dmp"), "").unwrap();
+        std::fs::write(tax.join("names.dmp"), "").unwrap();
+        std::fs::write(tax.join("tax_k7.ftz"), whole_ftz()).unwrap();
+        let want = dunce::canonicalize(&tax).unwrap();
+        let s = taxonomy_status_of(None, None, &bin);
+        assert_eq!(s.index, Some(want.join("tax_k7.ftz").display().to_string()));
+        assert_eq!(s.expected, s.index);
+        // A .taxdb beside it (an older install's) does not win.
+        std::fs::write(tax.join("tax_k7.taxdb"), tiny_taxdb()).unwrap();
+        let s = taxonomy_status_of(None, None, &bin);
+        assert_eq!(s.index, Some(want.join("tax_k7.ftz").display().to_string()));
+        // A truncated .ftz leaves the .taxdb in use.
+        std::fs::write(tax.join("tax_k7.ftz"), &whole_ftz()[..100]).unwrap();
+        assert_eq!(index_in(&tax), Some(tax.join("tax_k7.taxdb")));
+        // A truncated copy of either is no index: the folder has none.
+        std::fs::write(tax.join("tax_k7.taxdb"), &tiny_taxdb()[..60]).unwrap();
+        assert_eq!(index_in(&tax), None);
+        std::fs::write(tax.join("tax_k7.taxdb"), "FTX2").unwrap();
+        assert_eq!(index_in(&tax), None);
+        // A complete folder later in the search wins over one whose index
+        // is truncated (it only has the dumps).
+        let flat = root.join("bin").join("share-FASTag-taxonomy");
+        std::fs::create_dir_all(&flat).unwrap();
+        std::fs::write(flat.join("nodes.dmp"), "").unwrap();
+        std::fs::write(flat.join("names.dmp"), "").unwrap();
+        std::fs::write(flat.join("tax_k7.taxdb"), tiny_taxdb()).unwrap();
         let s = taxonomy_status_of(None, None, &bin);
         assert_eq!(s.index, Some(dunce::canonicalize(&flat).unwrap().join("tax_k7.taxdb").display().to_string()));
         let _ = std::fs::remove_dir_all(&root);
@@ -241,7 +392,7 @@ mod tests {
     #[test]
     fn ftx2_and_ftxi_headers_read_k() {
         let f = tempfile_path("t.taxdb");
-        for (magic, k) in [(b"FTX2", 7u32), (b"FTXI", 6u32)] {
+        for (magic, k) in [(b"FTX2", 7u32), (b"FTXI", 6u32), (b"FTZ1", 7u32)] {
             let mut buf = Vec::new();
             buf.extend_from_slice(magic);
             buf.extend_from_slice(&2u32.to_le_bytes()); // version

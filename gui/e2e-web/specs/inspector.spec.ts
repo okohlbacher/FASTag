@@ -17,7 +17,7 @@ test('ion-trap probe: the Da red flag before the run, fixed in one click (focus 
   await expect(page.getByText(/Instrument: LTQ Orbitrap XL/)).toBeVisible()
   const run = page.getByRole('button', { name: 'Run', exact: true })
   await expect(run).toBeDisabled()
-  await expect(page.locator('#instrument option', { hasText: 'Ion trap CID 0.5 Da (detected)' })).toHaveCount(1)
+  await expect(page.locator('#instrument option', { hasText: 'Ion trap CID 0.5 Da (suggested by the file)' })).toHaveCount(1)
 
   await expect(run).toHaveAttribute('aria-describedby', 'run-held')
 
@@ -55,7 +55,7 @@ test('without the probe: "not checked" before the run; after it the ion-trap red
   // No prose line under the card: the sentence is behind the (?) by the Instrument brief.
   await expect(page.locator('p.not-checked')).toHaveCount(0)
   await page.getByRole('button', { name: 'Why the file was not checked' }).click()
-  await expect(page.locator('p.not-checked', { hasText: /^The instrument and checks come from the reports after the run\.$/ })).toBeVisible()
+  await expect(page.locator('p.not-checked', { hasText: /^This FASTag program cannot read a file before the run, so the instrument and the checks come from its reports afterwards\.$/ })).toBeVisible()
   await page.keyboard.press('Escape')
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   const after = page.getByRole('list', { name: 'Checks after the run' })

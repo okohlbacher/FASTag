@@ -129,19 +129,22 @@ const taxon = (name: string, taxid: number, n: number, call = 'present'): Taxon 
 
 describe('round 6, 8: a tie at the top of the species call names no proteome', () => {
   const sp = (taxa: Taxon[]): SpeciesReport => ({ path: '/d/a.species.tsv', taxa })
-  const o = (taxa: Taxon[]) => buildOverview({ log: [], reports: [], species: sp(taxa), census: null, params: { species: true }, instrument: null })
+  // A run's log (F2 round 6: without one no proteome is suggested, the tolerance being unknown).
+  const o = (taxa: Taxon[]) => buildOverview({ log: ['5000 MS2 spectra, 9000 tags', 'Species: 3000 spectra contributed taxon evidence'], reports: [], species: sp(taxa), census: null, params: { species: true, fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' }, instrument: null })
 
   it('two present taxa level at the top: calls kept, no database suggested', () => {
     const tied = o([taxon('Homo', 9605, 40), taxon('Mus', 10088, 40), taxon('Bos', 9903, 5)])
     const t = tied.calls.find((c) => c.id === 'genus')!
     expect(t.value).toBe('No single leader')
     expect(t.note).toMatch(/tied at the top: Homo, Mus; also present: Bos/)
-    expect(tied.suggestions.find((s) => s.setting === 'database')).toBeUndefined()
+    expect(tied.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
   })
 
-  it('one leader: its proteome is suggested', () => {
-    const one = o([taxon('Homo', 9605, 40), taxon('Mus', 10088, 20)])
-    expect(one.calls.find((c) => c.id === 'genus')!.value).toBe('Homo')
+  it('one leader of several present: no proteome (a ranking among them); one present taxon: its proteome', () => {
+    const two = o([taxon('Homo', 9605, 40), taxon('Mus', 10088, 20)])
+    expect(two.calls.find((c) => c.id === 'genus')!.value).toBe('Homo')
+    expect(two.suggestions.find((s) => s.setting === 'database')).toMatchObject({ value: 'not suggested', note: 'several taxa were called present (Homo, Mus): no single organism to search' })
+    const one = o([taxon('Homo', 9605, 40)])
     expect(one.suggestions.find((s) => s.setting === 'database')?.value).toBe('Homo proteome')
   })
 })

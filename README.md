@@ -102,7 +102,7 @@ is systematically over-ranked relative to its real correctness, which
 
 **Modifications.** `-fixed_modifications` (default `Carbamidomethyl (C)`) shifts
 a residue's mass; `-variable_modifications` adds a modified alternative, written
-inline in the tag as `X[Name]`. Both take any OpenMS/UniMod name. Residue-specific
+inline in the tag as `X[Name]`. Both take any OpenMS (Unimod) name. Residue-specific
 modifications only — a terminal modification shifts the whole precursor and is
 already carried in the reported flanking masses.
 
@@ -194,22 +194,28 @@ Windows 10 and 11 already have (the installer downloads it otherwise, so a
 machine without it needs a network connection). Started by an administrator,
 the installer asks for whom to install: all users (preselected) or only the
 current user. A standard user installs for themselves, with no administrator
-prompt. The installer (about 305 MB) includes the taxonomy index of the
-species report (`tax_k7.taxdb`, 1.14 GB); the installed app takes about 1.5 GB.
+prompt. The installer (about 310 MB) includes the taxonomy index of the
+species report, packed (`tax_k7.ftz`, 219 MB; up to 1.16 the 1.14 GB
+`tax_k7.taxdb`); the installed app takes about 0.6 GB. The first species run
+unpacks the index once into `%LOCALAPPDATA%\de.openms.fastag\taxdb` (1.14 GB),
+and later runs map it from there.
 
 | What | Where | Removed by uninstall? |
 |---|---|---|
-| App, bundled CLI (`resources\fastag\bin\FASTag.exe` and its DLLs), OpenMS data, taxonomy dumps and index (`resources\fastag\share\FASTag\taxonomy\tax_k7.taxdb`), digest models | all users: `C:\Program Files\FASTag`; per user: `%LOCALAPPDATA%\Programs\FASTag` (a per-user install of 1.13.3 or earlier stays in `%LOCALAPPDATA%\FASTag`) | yes |
+| App, bundled CLI (`resources\fastag\bin\FASTag.exe` and its DLLs), OpenMS data, taxonomy dumps and index (`resources\fastag\share\FASTag\taxonomy\tax_k7.ftz`; `tax_k7.taxdb` up to 1.16), digest models | all users: `C:\Program Files\FASTag`; per user: `%LOCALAPPDATA%\Programs\FASTag` (a per-user install of 1.13.3 or earlier stays in `%LOCALAPPDATA%\FASTag`) | yes |
 | A taxonomy index you installed yourself (source build or custom install) | the folder `FASTAG_TAXONOMY_DIR` names, or a file you copied into the install | no: the uninstaller removes only what it installed |
+| The unpacked taxonomy index (`tax_k7-<sha256>.taxdb`, 1.14 GB), when the app carries it packed (`tax_k7.ftz`) | `%LOCALAPPDATA%\de.openms.fastag\taxdb` | only with "Delete app data" |
+| The same, in a folder `FASTAG_TAXDB_CACHE` names | that folder | no, unless it lies inside the app data folders above and "Delete app data" is ticked |
 | Settings (`settings.json`) | `%APPDATA%\de.openms.fastag` (Roaming: follows the user) | only with "Delete app data" |
 | History, run markers, `last-failure.log`, `leftovers-kept.json` | `%LOCALAPPDATA%\de.openms.fastag` (moved there once from `%APPDATA%` by the first start after 1.13.3) | only with "Delete app data" |
 | WebView2 profile | `%LOCALAPPDATA%\de.openms.fastag\EBWebView` | only with "Delete app data" |
-| Run outputs | beside the input, or where you chose | never |
+| Run outputs | beside the input, or where you chose | never, unless saved inside the app data folders above and "Delete app data" is ticked |
 
 The index-only asset `FASTag-<version>-taxonomy-k7.tar.gz` is needed only for
 a source build or a custom install: unpack it with Windows' own `tar`
-(`tar -xzf FASTag-<version>-taxonomy-k7.tar.gz`), keep
-`share-FASTag-taxonomy\tax_k7.taxdb` in a folder of your own and set
+(`tar -xzf FASTag-<version>-taxonomy-k7.tar.gz`), keep the unpacked
+`share-FASTag-taxonomy` folder (besides the index it holds the NCBI taxonomy
+files, which FASTag reads from the same folder) where you like and set
 `FASTAG_TAXONOMY_DIR` to that folder (`setx FASTAG_TAXONOMY_DIR <folder>`, then
 start FASTag again). The app checks for the index before a run with the species
 report and says where it looks.
@@ -291,7 +297,7 @@ placed too few spectra with an extension below 3 it offers the run with extensio
 `-delta_out` opened without its run's `-massgap_out` beside it is matched with an assumed
 0.5 Da window, and the chart says so. Its **By residue** view is the `residues` column as a
 mass-shift × residue matrix, for one run or the tables of several runs pooled by mass. The tab's
-tables (bins, mass shifts, placements, spectra per shift) do not list gaps under 0.5 Da (unshifted
+tables (bins, mass shifts, placements, spectra per shift) do not list gaps under 0.5 Da in size (unshifted
 placements), which the files keep, and the tab uses the full window width. Tables up to 128 MB open in the app; larger ones
 open only in a spreadsheet. A **Glyco** tab lists the `-glyco_out` spectra, flagged ones first by their
 oxonium intensity. Setup goes through four steps (Task, Inputs, Settings,
@@ -772,7 +778,7 @@ vendored.
 | `-no_deisotope` | off | Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection |
 | `-fragment_tolerance <value>` | 20 | Fragment mass tolerance |
 | `-fragment_tolerance_unit <ppm\|Da>` | ppm | Tolerance unit |
-| `-tolerance_by_analyzer <on\|off>` | on | Since 1.15.5: tag each MS2 spectrum with the tolerance of its analyzer (filter string, as a cvParam or the spectrum userParam OpenMS writes, else the scan's or the run's instrument configuration). Ion-trap (ITMS) spectra use `-fragment_tolerance_itms` and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR, TOF and spectra without analyzer information use `-fragment_tolerance`. Only the tags change: placement, mass-shift and other reports use `-fragment_tolerance`. Not under `-stream`. mzPeak input reads the ion-trap probe in a pass of its own before tagging (the same probe as the run read as mzML, so the same tags); an archive needs its filter strings for that, which OpenMS keeps in mzPeak only with OpenMS/OpenMS#10955: an archive without them (or any other analyzer information) has no ion-trap spectra and keeps `-fragment_tolerance`. `off` is the 1.15.4 behaviour |
+| `-tolerance_by_analyzer <on\|off>` | on | Since 1.15.5: tag each MS2 spectrum with the tolerance of its analyser (filter string, as a cvParam or the spectrum userParam OpenMS writes, else the scan's or the run's instrument configuration). Ion-trap (ITMS) spectra use `-fragment_tolerance_itms` and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR, TOF and spectra without analyser information use `-fragment_tolerance`. Only the tags change: placement, mass-shift and other reports use `-fragment_tolerance`. Not under `-stream`. mzPeak input reads the ion-trap probe in a pass of its own before tagging (the same probe as the run read as mzML, so the same tags); an archive needs its filter strings for that, which OpenMS keeps in mzPeak only with OpenMS/OpenMS#10955: an archive without them (or any other analyser information) has no ion-trap spectra and keeps `-fragment_tolerance`. `off` is the 1.15.4 behaviour |
 | `-fragment_tolerance_itms <Da>` | 0.5 | Fragment tolerance of ion-trap MS2 spectra under `-tolerance_by_analyzer on` |
 | `-max_peaks <n>` | 400 | Peaks kept per spectrum, at most 1024; 0 means 1024, not unlimited. Higher values use more memory. Also caps `-peaks_per_window` |
 | `-peaks_per_window <n>` | 10 | Keep this many peaks per 100 Da window instead of the strongest `-max_peaks` overall; 0 disables |
@@ -782,7 +788,7 @@ vendored.
 | `-isobaric_tolerance <value>` | 0.04 | Isobaric residue-pair substitution tolerance when matching `-fasta` and when reconciling against `-recon_fasta`; 0 requires exact strings |
 | `-min_filter_length <n>` | 0 | Ignore tags shorter than this when matching `-fasta`; 0 derives a floor from database size |
 | `-orientation <both\|forward>` | both | Also match a tag reversed (b-ion reading), or only as written; applies to `-fasta` matching and `-recon_fasta` reconciliation |
-| `-fixed_modifications <mods>` | `Carbamidomethyl (C)` | Shift residue masses; not annotated in the tag. OpenMS/UniMod names, e.g. `'TMT6plex (K)'` |
+| `-fixed_modifications <mods>` | `Carbamidomethyl (C)` | Shift residue masses; not annotated in the tag. OpenMS (Unimod) names, e.g. `'TMT6plex (K)'` |
 | `-variable_modifications <mods>` | none | Add a modified alternative, written inline as `X[Name]`, e.g. `'Phospho (S)'` |
 | `-proforma` | off | Append a ProForma 2.0 column for each tag (see Output) |
 | `-res_conf` | off | Append per-residue confidences 0..100, N→C, space-separated (see Assembly export) |
@@ -899,7 +905,7 @@ vendored.
 | `-pick_profile <legacy\|off>` | legacy | Centroid profile MS2 (MS:1000128) with OpenMS `PeakPickerHiRes` before tagging: `legacy` on mzPeak input only (as 1.11), `off` never. Centroided MS2 are never re-picked. `-out_spectra` writes the spectra as they were tagged. Not with `-stream`. `auto` was removed in 1.14 (failed its held-out test, see Held-out acceptance): accepted with a warning, read as `legacy` |
 | `-pick_unknown_type` | off | Removed in 1.14 (read only by `-pick_profile auto`, which failed its held-out test): accepted with a warning, no effect |
 | `-ion_series <by\|cz\|auto>` | by | Ion series the MS2 spectra are read as: `by` (b/y ions, as 1.11), `cz` (c/z• ions of ETD/ECD, every spectrum), `auto` (c/z• for spectra whose activation is ETD or ECD, b/y for all others, hybrid EThcD/ETciD included, with a warning). `ax` (1.13, a/x ions) was removed in 1.14 (failed its held-out test, see Held-out acceptance): accepted with a warning, read as `by`. Under `cz`, and under `auto` when the run has electron-activated spectra, the tag TSV gains a last `ion_series` column and the census a `best_ion_series` column (see Ion series). Not with `-stream`. Opt-in: on held-out Orbitrap ETD spectra `auto` gave 82.2% correct rank-1 tags against 0.9% under `by` (verdict inconclusive, see Validation) |
-| `-ion_series_hybrid <by\|both>` | by | 1.13, under `-ion_series auto` only: how hybrid EThcD/ETciD spectra are read. `by` is `auto` as in 1.12 (b/y ions, with the `Hybrid activation:` warning); `both` tags each hybrid mzML spectrum twice, as b/y and as c/z• ions, multiplies every E-value by 2 and merges the two passes' rows by E-value under one `-max_tags` cap; each row keeps its `ion_series` and every per-row consumer reads its offsets from it; `-species` and `-alkylation_out` count b/y rows only. The precursor hypotheses, `-check_header_charge`, the `-complement_tolerance_unit auto` probe and the census diagnostics (`n_kept`, `n_edges`, `n_compl`) still read a hybrid spectrum as b/y; `-dump_spectrum` takes the union of its b/y and c/z• preparations (doc/HYBRID-IONS.md). Ignored with a warning under other modes; not with `-stream`. Experimental; **passed** its held-out test (see Held-out acceptance) |
+| `-ion_series_hybrid <by\|both>` | by | 1.13, under `-ion_series auto` only: how hybrid EThcD/ETciD spectra are read. `by` is `auto` as in 1.12 (b/y ions, with the `Hybrid activation:` warning); `both` tags each hybrid spectrum of an mzML or Thermo .raw input twice, as b/y and as c/z• ions, multiplies every E-value by 2 and merges the two passes' rows by E-value under one `-max_tags` cap; each row keeps its `ion_series` and every per-row consumer reads its offsets from it; `-species` and `-alkylation_out` count b/y rows only. The precursor hypotheses, `-check_header_charge`, the `-complement_tolerance_unit auto` probe and the census diagnostics (`n_kept`, `n_edges`, `n_compl`) still read a hybrid spectrum as b/y; `-dump_spectrum` takes the union of its b/y and c/z• preparations (doc/HYBRID-IONS.md). Ignored with a warning under other modes; not with `-stream`. Experimental; **passed** its held-out test (see Held-out acceptance) |
 | `-ion_series_photo <series>` | by | Removed in 1.14 (the a/x reading failed its held-out test, see Held-out acceptance): accepted with a warning, no effect |
 | `-complement_tolerance_unit <Da\|fragment\|auto>` | Da | How the complement window is set: `Da` is `-complement_tolerance` (0.02 Da, as 1.11); `fragment` is `-complement_tol_factor` x (the fragment tolerance at the peak + at its partner); `auto` measures it on the run from the complement pairs of high-confidence tags (see doc/COMPLEMENT-TOLERANCE.md) and never sets a window narrower than `-complement_tolerance`, which is also the fallback when the probe finds too few pairs. The window in force is logged and recorded in `-out_spectra` (mzML) and the `-census`/`-alkylation_out` run rows. `auto` is **validated**: its third held-out test passed (+3.31 points of correct rank-1 tags on ion trap, timsTOF not worse; see Validation); the first, with an earlier estimator, failed and the second was inconclusive. The default stays `Da`. Not with `-stream` or mzPeak input. Since 1.15.5 `auto` is the default when `-fragment_tolerance_unit Da` and no complement option is given (not under `-stream` or with mzPeak input) |
 | `-complement_rule <same_charge\|precursor\|both>` | same_charge | Experimental (1.12; held-out test of `both` inconclusive, see Validation): which fragment pairs count as complements in the complement subscore: `same_charge` (both at the fragment charge z), `precursor` (the partner carries the precursor's remaining c - z charges) or `both` (advanced) |
@@ -950,36 +956,72 @@ half.
 The OpenMS framework returns its own codes before FASTag starts, for example 1
 for an input file that does not exist.
 
+Outputs are renamed onto their names only on exit code 0 (see Output). Since
+1.16.6 every other exit code keeps none of the run's files and leaves the
+earlier ones as they were, including the runs below that used to keep the
+files they wrote (13, 11 after the run, 6 for a refused hand-off) or to remove
+a stale `-out_spectra`, `-fasta_out` or `-search_config_out`.
+
 Code 11 from `-census_ids` (see Census) has two paths. Before any output, when the
 file cannot be read, when no hit in the identification file carries a q-value, when identifications with hits
 have no `spectrum_reference`, or when the file names more than one run. After the
 run, when more than 50 % of the file's spectrum references match no spectrum
-read: every other output is complete, and neither census file is written.
+read (up to 1.16.5 every other output was kept).
 
-Code 13 covers four runs that fail although files were written:
+Code 13 covers four runs that fail after the spectra were read:
 
 - `-fasta_out` when the reduced FASTA would hold no protein (no protein
   reaches `-shortlist_min_spectra` and there is no `-shortlist_background`).
-  Neither it nor `-search_config_out` is written, files an earlier run left
-  there are removed, and every other output is complete (1.14; before, an empty
-  FASTA and exit code 0).
-- `-out_spectra` when no spectrum carried a reported tag. The tag TSV and every
-  report are complete; the spectra file is not written, and a stale one from an
-  earlier run is removed.
+  Neither it nor `-search_config_out` is written (1.14; before, an empty
+  FASTA and exit code 0); 1.14 to 1.16.5 also removed the files an earlier run
+  left there and kept the other outputs.
+- `-out_spectra` when no spectrum carried a reported tag. The spectra file is
+  not written (up to 1.16.5 the tag TSV and the reports were kept and a stale
+  spectra file removed).
 - An input with spectra but no MS2 spectrum FASTag can tag, although some of
   them are MS2 (without peaks or a precursor) or carry a precursor: the run's
   MS/MS was not read (before 1.16 every SCIEX MS Data Converter mzML read as
-  MS1 this way, with exit code 0). Every output is written and holds no tags;
-  the error names the counts. A run with no MS2 level and no precursor at all
+  MS1 this way, with exit code 0). The error names the counts (up to 1.16.5
+  the outputs, without tags, were kept). A run with no MS2 level and no precursor at all
   is MS1-only: FASTag warns and exits with 0.
-- `-entrapment_fasta` whose key space lies entirely inside the target's. The
-  files written while the spectra are read (the tag TSV, `-recon_out`,
-  `-glyco_out`) are kept, the tag TSV without a `q_db` column; the outputs
-  written after it (`-delta_out`, `-recon_id_out`, `-digest_out`, `-label_out`,
-  `-massgap_out`, `-out_spectra`) are not. Choose a more distant entrapment
-  proteome (see q_db).
+- `-entrapment_fasta` whose key space lies entirely inside the target's (up
+  to 1.16.5 the tag TSV, `-recon_out` and `-glyco_out` were kept, the tag TSV
+  without a `q_db` column). Choose a more distant entrapment proteome (see
+  q_db).
 
 ## Output
+
+**How outputs are written (1.16.6).** A run writes every output to a hidden
+temporary file in the output's folder, `.<name>.fastag-tmp-<pid>-<random><ext>`,
+and renames it onto its name only when the whole run has succeeded (exit code
+0). Until then the files an earlier run left at those names are not touched,
+so a run that fails (any non-zero exit code), is interrupted (Ctrl-C, SIGTERM,
+SIGHUP; on Windows Ctrl-C, Ctrl-Break or closing the console) or crashes
+leaves the earlier results as they were and removes its temporary files. At
+the end the files are flushed to the disk and renamed in a fixed order, the
+tag table (`-out`) last; each earlier file is kept as a hard-link backup
+(`.<name>.fastag-bak-…`) until every rename has succeeded. When one fails, or
+a signal arrives meanwhile, the outputs already renamed are put back, and
+FASTag exits with 5 (or ends by the signal). This covers every file option,
+the census files, `-write_ini` and the tool descriptions; a file that names
+another output names its final path (`-search_config_out` names `-fasta_out`).
+The log explains a failure. Limits: a rename gives the name a new file, so its
+permission bits are kept but not its owner, and another hard link to the earlier
+file keeps the old content; a device or FIFO (`/dev/null`) is written
+directly; in a folder that takes no new file (read-only, with a writable
+output in it) the output cannot be written and the run fails with 5;
+`-stream` writes stdout and is not affected; `-log` is appended to as it goes
+(a log of a failed run is kept on purpose). The desktop app's Cancel and
+"Cancel run and quit" send SIGTERM first on macOS and Linux, so the run rolls
+back as above, and kill it only when it has not ended after 10 s. A kill that
+cannot be caught (SIGKILL, `TerminateProcess`; the desktop app's Cancel on
+Windows) leaves the hidden
+temporary files but no changed earlier output, unless it lands inside the
+final renames (milliseconds), when some outputs may be new and the backups of
+the others remain. The temporary files can be removed once no FASTag process
+with that pid runs. On Windows, a temporary file still open when Ctrl-C
+arrives cannot be deleted (Windows deletes no open file) and is left the same
+way.
 
 **Experimental TMT6/10 artifact filtering.** `-tmt_pseudo_filter auto` probes up
 to 1,024 MS2 spectra drawn deterministically across an mzML or MGF input. It
@@ -1099,7 +1141,9 @@ both preparations (doc/HYBRID-IONS.md). The a/x reading
 (1.13, `-ion_series ax` and `-ion_series_photo`) was removed in 1.14: it failed its held-out test (see
 Held-out acceptance).
 `-ion_series auto` on a run without electron activation writes exactly what
-`by` writes. `auto` reads the activation of mzML input only: MGF and mzPeak
+`by` writes. `auto` reads the activation of mzML and Thermo .raw input (the
+precursor's activation methods, else the Thermo filter string), not of MGF or
+mzPeak input: MGF and mzPeak
 spectra are read as b/y (an electron-activated spectrum such a reader delivers
 is counted in a warning), so a c/z row always comes with the `ion_series`
 column. With `-unknown_charge enumerate|infer` a spectrum read as c/z• takes
@@ -1377,9 +1421,10 @@ shared-spectrum weight, best E-value and accession; decoys (by accession
 affix) are listed but never kept or written, and FASTag adds no decoys of its
 own: the configuration lets the engine generate them. Placement windows are
 tryptic, so the run's tag ends are checked first: a confidently non-tryptic
-protease call (the PXD040407 chymotrypsin run calls `unspecific`) writes the
-shortlist with the call in its header but no FASTA and no configuration, and
-exits with `ILLEGAL_PARAMETERS` unless `-shortlist_force` (a run asking for
+protease call (the PXD040407 chymotrypsin run calls `unspecific`) exits with
+`ILLEGAL_PARAMETERS` and, as every failed run since 1.16.6, writes nothing (up
+to 1.16.5 the shortlist with the call in its header, but no FASTA and no
+configuration), unless `-shortlist_force` (a run asking for
 `-shortlist_out` alone withholds nothing: WARN, exit 0). Experimental in 1.13
 (`auto` passed its held-out test, see Held-out acceptance; a named rule and
 `unspecific` have none): `-shortlist_protease auto` (or a protease name, or `unspecific`) places the
@@ -1781,8 +1826,9 @@ neither; 2 had no
 `no_charge`, and p10/p50/p90 of the best E-value (tagged and placed spectra),
 of `n_peaks_kept` and of `int_gini`. Subsampling draws from the input spectra
 of all MS levels, so `-subsample_spectra 1000` on a run with MS1 scans reads
-fewer than 1000 MS2 spectra. Both files are written as `.part` files and
-renamed when the run finishes; `-census` cannot be combined with `-stream`.
+fewer than 1000 MS2 spectra. Both files are written to temporary files and
+renamed when the run finishes, like every output (see Output); `-census` cannot
+be combined with `-stream`.
 
 `-census_ids <idXML|mzid>` joins the identifications of the same run to the
 census. The table gains two columns: `identified` (1, 0, or empty when the
@@ -1818,8 +1864,9 @@ So is a file with identifications
 exactly; a scan number is used only when it is unique among the references
 and the spectra read. A file naming another run warns, one naming several
 runs is refused, and when more than 1% of the references match no spectrum
-FASTag warns, above 50% it writes no census (exit code
-INCOMPATIBLE_INPUT_DATA; the other outputs are complete). Under subsampling
+FASTag warns, above 50% the run fails (exit code
+INCOMPATIBLE_INPUT_DATA) and, as every failed run since 1.16.6, writes nothing
+(up to 1.16.5 the other outputs were complete). Under subsampling
 that count is not known and is left empty. The summary adds section
 `census_ids`: the file name, the thresholds, `run_check`, `id_no_ref`, the reference
 counts (`refs`, `refs_exact`, `refs_scan`, `refs_ambiguous`,
@@ -2208,7 +2255,7 @@ run.
 **Get the index.** Every release bundle carries the full k-mer index, so
 `-species` works out of the box; only a source build needs the download:
 
-| bundle | NCBI dumps (`nodes.dmp`, `names.dmp`) | k-mer index `tax_k7.taxdb` (~1.06 GB) | `MANIFEST.json` |
+| bundle | NCBI dumps (`nodes.dmp`, `names.dmp`) | k-mer index `tax_k7.taxdb` (~1.06 GB), or packed `tax_k7.ftz` (219 MB) | `MANIFEST.json` |
 |---|---|---|---|
 | CLI: Linux x64/arm64 `.tar.gz`, macOS arm64/x64 `.dmg`, Windows x64 `.zip` (`share-FASTag-taxonomy/`) | yes | **yes** | yes |
 | Desktop app: macOS `.dmg`, Linux `.deb`, `.tar.gz` and `.AppImage` (x64, arm64), Windows installer (`resources/fastag/share/FASTag/taxonomy/`) | yes | **yes** | yes |
@@ -2253,7 +2300,12 @@ normal release would take GitHub's "Latest" slot, and every `releases/latest`
 link above would show the index instead of the binaries.
 
 The index is a bit-packed, memory-mapped format (`FTX2`): a 50-taxon index is
-~1 GB on disk and **under 1 GB resident**, and loads instantly. Rebuild it from
+~1 GB on disk and **under 1 GB resident**, and loads instantly. Its packed form
+`tax_k7.ftz` (219 MB, `buildtaxdb --pack`) loads too: the first run unpacks it
+once into a per-user cache folder (`FASTAG_TAXDB_CACHE` overrides it), later runs
+map that file, with the same reports. Where both are bundled the `.ftz` is used
+(a `.taxdb` beside it is a leftover, and the run warns); `-taxdb` names any index
+([data/taxonomy/README.md](data/taxonomy/README.md), "The packed form"). Rebuild it from
 `data/taxonomy/reference-set.tsv` with `tools/fetch_reference_set.py` +
 `buildtaxdb` (deterministic, so a checksum verifies a download).
 

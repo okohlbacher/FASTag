@@ -10,14 +10,19 @@
     windows_installed_check.ps1 -Installer <setup.exe> [-Scope AllUsers|CurrentUser]
                                 [-Out <dir>] [-Keep] [-DirOut <file>]
                                 [-ThermoRaw <file.raw>] [-RequireTaxonomyIndex]
-                                [-TaxonomyManifest <manifest.json>]
+                                [-TaxonomyManifest <manifest.json>] [-FtzSha256 <hex>]
 
   -DirOut: a file the install folder is written to (for the steps after).
-  -RequireTaxonomyIndex: the installed app must carry the k-mer index
-  (resources\fastag\share\FASTag\taxonomy\tax_k7.taxdb), as a release does:
-  each file -TaxonomyManifest pins (default: the newest
+  -RequireTaxonomyIndex: the installed app must carry the k-mer index, as a
+  release does: each file -TaxonomyManifest pins (default: the newest
   data\taxonomy\manifests\*.json beside this script) a regular file with
-  the manifest's size and sha256.
+  the manifest's size and sha256, in resources\fastag\share\FASTag\taxonomy.
+  The index may be there packed (tax_k7.ftz, what a release ships, with no
+  tax_k7.taxdb): then its bytes must have the sha256 -FtzSha256 pins (default:
+  the environment variable TAXDB_FTZ_SHA256), its header must record the
+  pinned size and sha256 of tax_k7.taxdb, and a species run of the installed
+  CLI on the bundled fixture, with a fresh empty cache folder
+  (FASTAG_TAXDB_CACHE), must unpack it and write a species report.
 
   Checks, each with the exit code printed in hex (0xC0000142 is
   STATUS_DLL_INIT_FAILED, 0xC0000135 STATUS_DLL_NOT_FOUND):
@@ -43,7 +48,8 @@ param(
   [string]$DirOut = '',
   [string]$ThermoRaw = $env:FASTAG_THERMO_SMOKE_RAW,
   [switch]$RequireTaxonomyIndex,
-  [string]$TaxonomyManifest = ''
+  [string]$TaxonomyManifest = '',
+  [string]$FtzSha256 = $env:TAXDB_FTZ_SHA256
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows_install_lib.ps1')
@@ -63,8 +69,15 @@ foreach ($f in @('LICENSE', 'THIRD-PARTY-NOTICES.txt', 'GUI-THIRD-PARTY-NOTICES.
   if (-not (Test-Path (Join-Path $R $f))) { Fail "the installed app has no resources\fastag\$f" }
 }
 $taxdb = Join-Path $R 'share\FASTag\taxonomy\tax_k7.taxdb'
+# The installers ship the index packed (tax_k7.ftz, `buildtaxdb --pack`); its
+# header records the size and sha256 of the tax_k7.taxdb it decodes to.
+$taxftz = Join-Path $R 'share\FASTag\taxonomy\tax_k7.ftz'
+$packed = (-not (Test-Path $taxdb)) -and (Test-Path $taxftz) -and (Get-Item $taxftz).Length -gt 0
 if ($RequireTaxonomyIndex) {
-  if (-not (Test-Path $taxdb) -or (Get-Item $taxdb).Length -eq 0) { Fail "the installed app has no resources\fastag\share\FASTag\taxonomy\tax_k7.taxdb (-species would fail)" }
+  # A packed install carries the .ftz alone: FASTag uses it and ignores a
+  # .taxdb beside it, which this check must never be the one to validate.
+  if ((Test-Path $taxdb) -and (Test-Path $taxftz)) { Fail "the installed app carries both tax_k7.ftz and tax_k7.taxdb (FASTag uses the .ftz and ignores the .taxdb)" }
+  if (-not $packed -and (-not (Test-Path $taxdb) -or (Get-Item $taxdb).Length -eq 0)) { Fail "the installed app has no resources\fastag\share\FASTag\taxonomy\tax_k7.taxdb or tax_k7.ftz (-species would fail)" }
   if (-not $TaxonomyManifest) {
     $mans = Join-Path $PSScriptRoot '..\data\taxonomy\manifests'
     $TaxonomyManifest = Get-ChildItem -Path $mans -Filter '*.json' -ErrorAction SilentlyContinue | Sort-Object Name -Descending | Select-Object -First 1 -ExpandProperty FullName
@@ -73,6 +86,24 @@ if ($RequireTaxonomyIndex) {
   $pin = Get-Content -Raw $TaxonomyManifest | ConvertFrom-Json
   foreach ($f in $pin.files.PSObject.Properties) {
     $p = Join-Path $R "share\FASTag\taxonomy\$($f.Name)"
+    if ($packed -and $f.Name -eq 'tax_k7.taxdb') {
+      $it = Get-Item -LiteralPath $taxftz -Force -ErrorAction SilentlyContinue
+      if (-not $it -or $it.PSIsContainer -or ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Fail "the installed app's taxonomy has no regular file tax_k7.ftz" }
+      $h = New-Object byte[] 160
+      $fs = [IO.File]::OpenRead($taxftz); try { $n = $fs.Read($h, 0, 160) } finally { $fs.Close() }
+      if ($n -ne 160 -or [Text.Encoding]::ASCII.GetString($h, 0, 4) -ne 'FTZ1' -or [BitConverter]::ToUInt32($h, 4) -ne 1) { Fail "the installed tax_k7.ftz is not a packed taxonomy index" }
+      $comp = [uint64]0; for ($i = 0; $i -lt 4; $i++) { $comp += [BitConverter]::ToUInt64($h, 96 + 16 * $i) }
+      if ((160 + $comp) -ne [uint64]$it.Length) { Fail "the installed tax_k7.ftz is $($it.Length) bytes, its sections add up to $(160 + $comp) (truncated?)" }
+      $ib = [BitConverter]::ToUInt64($h, 40)
+      $isha = -join ($h[56..87] | ForEach-Object { $_.ToString('x2') })
+      if ($ib -ne [uint64]$f.Value.bytes) { Fail "the installed tax_k7.ftz packs a $ib-byte tax_k7.taxdb, $(Split-Path -Leaf $TaxonomyManifest) pins $($f.Value.bytes)" }
+      if ($isha -ne $f.Value.sha256) { Fail "the installed tax_k7.ftz packs tax_k7.taxdb sha256 $isha, $(Split-Path -Leaf $TaxonomyManifest) pins $($f.Value.sha256)" }
+      if (-not $FtzSha256) { Fail "no pinned sha256 of the packed tax_k7.ftz (-FtzSha256 or TAXDB_FTZ_SHA256)" }
+      $zsha = (Get-FileHash -LiteralPath $taxftz -Algorithm SHA256).Hash.ToLowerInvariant()
+      if ($zsha -ne $FtzSha256.ToLowerInvariant()) { Fail "the installed tax_k7.ftz has sha256 $zsha, the pinned packed file $FtzSha256" }
+      Write-Host "taxonomy: tax_k7.ftz, $($it.Length) bytes, sha256 as pinned, packs tax_k7.taxdb with the pinned sha256"
+      continue
+    }
     $it = Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue
     if (-not $it -or $it.PSIsContainer -or ($it.Attributes -band [IO.FileAttributes]::ReparsePoint)) { Fail "the installed app's taxonomy has no regular file $($f.Name)" }
     if ($it.Length -ne [int64]$f.Value.bytes) { Fail "the installed $($f.Name) is $($it.Length) bytes, $(Split-Path -Leaf $TaxonomyManifest) pins $($f.Value.bytes)" }
@@ -103,6 +134,7 @@ Write-Host ("host: {0}, process arch {1}, native {2}" -f [Environment]::OSVersio
 # CRT redirection for its CLI children, as cli_env() does.
 $arm64 = (Get-CimInstance Win32_Processor | Select-Object -First 1).Architecture -eq 12
 Write-Host "ARM64 host: $arm64"
+$script:TaxCache = $null   # FASTAG_TAXDB_CACHE for Invoke-Cli, set by the packed-index species run
 
 # The app's own start-up probe, through its own code (fastag.rs self_test).
 $selftest = Join-Path $Out 'selftest.json'
@@ -128,8 +160,9 @@ function Invoke-Cli([string]$label, [string[]]$argv) {
   $psi.WorkingDirectory = $Out
   $psi.EnvironmentVariables['OPENMS_DATA_PATH'] = (Join-Path $R 'share\OpenMS')
   $tax = Join-Path $R 'share\FASTag\taxonomy'
-  if (Test-Path (Join-Path $tax 'tax_k7.taxdb')) { $psi.EnvironmentVariables['FASTAG_TAXONOMY_DIR'] = $tax }
+  if ((Test-Path (Join-Path $tax 'tax_k7.taxdb')) -or (Test-Path (Join-Path $tax 'tax_k7.ftz'))) { $psi.EnvironmentVariables['FASTAG_TAXONOMY_DIR'] = $tax }
   $psi.EnvironmentVariables['OPENBLAS_NUM_THREADS'] = '1'
+  if ($script:TaxCache) { $psi.EnvironmentVariables['FASTAG_TAXDB_CACHE'] = $script:TaxCache }
   # The installed app's own .NET runtime (bin\dotnet), never this runner's.
   $psi.EnvironmentVariables.Remove('DOTNET_ROOT')
   if ($arm64) { $psi.EnvironmentVariables['MIMALLOC_DISABLE_REDIRECT'] = '1' }
@@ -162,6 +195,25 @@ Invoke-Cli 'FASTag.exe tagging run' @('-in', $mz, '-out', $tsv, '-threads', '2')
 $rows = (Get-Content $tsv | Measure-Object -Line).Lines
 if ($rows -lt 2) { Fail "the tagging run wrote $rows lines to $tsv" }
 Write-Host "tagging run: $rows lines in $tsv"
+
+# The packed index as the installed app ships it: a species run with a fresh,
+# empty cache folder unpacks it there and writes a report (no tax_k7.taxdb in
+# the install to fall back on).
+if ($RequireTaxonomyIndex -and $packed) {
+  $script:TaxCache = Join-Path $Out 'taxdb-cache'
+  Remove-Item -Recurse -Force $script:TaxCache -ErrorAction SilentlyContinue
+  $sp = Join-Path $Out 'installed.species.tsv'
+  $log = Invoke-Cli 'FASTag.exe species run (packed index, empty cache)' @('-in', $mz, '-out', (Join-Path $Out 'installed.sp.tsv'),
+    '-species', '-species_out', $sp, '-tag_length', '7', '-extension', '2', '-fragment_tolerance', '0.3', '-fragment_tolerance_unit', 'Da', '-threads', '2')
+  if ($log -notmatch 'into the cache') { Write-Host $log; Fail 'the species run did not unpack the packed index into the fresh cache' }
+  $lines = if (Test-Path $sp) { (Get-Content $sp | Measure-Object -Line).Lines } else { 0 }
+  if ($lines -lt 2) { Fail "the species run wrote $lines lines to $sp" }
+  $cached = @(Get-ChildItem $script:TaxCache -Filter 'tax_k7-*.taxdb' -ErrorAction SilentlyContinue)
+  if ($cached.Count -ne 1) { Fail "the cache folder holds $($cached.Count) unpacked images, expected one" }
+  Write-Host "species run from the packed index: $lines report lines, unpacked to $($cached[0].Name)"
+  Remove-Item -Recurse -Force $script:TaxCache -ErrorAction SilentlyContinue
+  $script:TaxCache = $null
+}
 
 if ($ThermoRaw) {
   if (-not (Test-Path $ThermoRaw)) { Fail "-ThermoRaw $ThermoRaw does not exist" }

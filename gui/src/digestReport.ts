@@ -4,7 +4,10 @@
 // `section key value n description`; the reports differ only in their sections.
 // Everything here is pure so it can be tested without the bridge.
 
-export type ReportKind = 'digest' | 'label' | 'massgap' | 'alkylation'
+// B-1: alkylationTags, the database-free -alkylation_tags_out (read as an
+// alkylation report whose call is the tag call); chargeCheck, the
+// per-spectrum -check_header_out table (its verdicts counted as rows).
+export type ReportKind = 'digest' | 'label' | 'massgap' | 'alkylation' | 'alkylationTags' | 'chargeCheck'
 
 export interface ReportRow {
   section: string
@@ -48,8 +51,36 @@ export function parseRows(text: string): ReportRow[] {
   })
 }
 
+/// The columns of the precursor charge check (-check_header_out) a file
+/// must have to be read as one.
+export const CHARGE_CHECK_COLUMNS = ['native_id', 'header_charge', 'call_charge', 'verdict'] as const
+
+/// A precursor charge check (-check_header_out, one row per MS2 spectrum)
+/// as a Report: its verdicts and the charge sources counted, section
+/// `verdict` and `call_src` (key: the value, value: the count, n: the rows).
+/// null when @p text is not one.
+export function chargeCheckReport(text: string, path: string): Report | null {
+  const lines = text.split(/\r?\n/).filter((l) => l.trim() !== '' && !l.startsWith('#'))
+  const head = (lines[0] ?? '').split('\t').map((h) => h.trim())
+  if (!CHARGE_CHECK_COLUMNS.every((c) => head.includes(c))) return null
+  const body = lines.slice(1).map((l) => l.split('\t'))
+  const counts = (col: string): ReportRow[] => {
+    const j = head.indexOf(col)
+    if (j < 0) return []
+    const m = new Map<string, number>()
+    for (const r of body) {
+      const v = (r[j] ?? '').trim() || '-'
+      m.set(v, (m.get(v) ?? 0) + 1)
+    }
+    return [...m].map(([key, n]) => ({ section: col, key, value: String(n), n: body.length, description: `${n} of ${body.length} spectra: ${col.replace(/_/g, ' ')} ${key}.` }))
+  }
+  return { kind: 'chargeCheck', path, rows: [{ section: 'count', key: 'spectra', value: String(body.length), n: null, description: `${body.length} MS2 spectra checked.` }, ...counts('verdict'), ...counts('call_src')], warnings: [] }
+}
+
 /// Parse one report. Throws with a readable message when the file is not one.
 export function parseReport(text: string, path: string): Report {
+  const charge = chargeCheckReport(text, path)
+  if (charge) return charge
   const rows = parseRows(text)
   const seen = new Set<string>()
   const repeated = new Set<string>()
@@ -64,12 +95,16 @@ export function parseReport(text: string, path: string): Report {
   let kind: ReportKind
   // The alkylation report's sections (alk_run, alk_cys, alkylation_call) are
   // tested first: they never collide with the others' names, and a mass-gap
-  // report is recognised by its `cys` section.
+  // report is recognized by its `cys` section.
   if (sections.has('alkylation_call')) kind = 'alkylation'
+  // The tag call alone (-alkylation_tags_out): alkylationCall reads its
+  // alkylation_tags_call section as the call, from the tags. Its rows stay
+  // as the file has them.
+  else if (sections.has('alkylation_tags_call')) kind = 'alkylationTags'
   else if (['call', 'pos', 'residue', 'model', 'nocall'].some((x) => sections.has(x))) kind = 'digest'
   else if (sections.has('nlabel') || sections.has('heavy')) kind = 'label'
   else if (sections.has('hist') || sections.has('peak') || sections.has('cys')) kind = 'massgap'
-  else throw new Error('not a digest, label, mass-gap or alkylation report: none of their sections is present')
+  else throw new Error('not a digest, label, mass-gap, alkylation or precursor charge report: none of their sections or columns is present')
   return { kind, path, rows, warnings }
 }
 
@@ -355,11 +390,14 @@ function alkylationPart(r: Report, sect: string): AlkylationPart {
 /// The call of an -alkylation_out report, read by (section, key) as
 /// doc/ALKYLATION-REPORT.md requires.
 export function alkylationCall(r: Report): AlkylationCall {
-  const v = (k: string): string | undefined => value(r, 'alkylation_call', k)
-  const { status, reagent, share, binned, voted, reason } = alkylationPart(r, 'alkylation_call')
+  // B-1: a report from tags alone has the tag call's section, from the tags.
+  const tagsOnly = r.kind === 'alkylationTags'
+  const sec = tagsOnly ? 'alkylation_tags_call' : 'alkylation_call'
+  const v = (k: string): string | undefined => value(r, sec, k)
+  const { status, reagent, share, binned, voted, reason } = alkylationPart(r, sec)
   const placed = row(r, 'alkylation_placement_call', 'status') != null
-  const source = v('source')
-  const format = num(value(r, 'alk_run', 'format'))
+  const source = tagsOnly ? 'tags' : v('source')
+  const format = num(value(r, tagsOnly ? 'alkt_run' : 'alk_run', 'format'))
   // Codex6 review n1: from format 4 the tag call's denominator holds its
   // abstentions; the call of the report is the tag call unless it comes
   // from the placements (source), and a format 1 report has no tag call.
@@ -469,18 +507,27 @@ export function fmt(v: number | null, digits = 3): string {
   if (v == null) return '–'
   // Far below the decimals (a q-value of 3e-119): scientific notation, never
   // a fixed-point string of a hundred zeros.
-  if (v !== 0 && Number.isFinite(v) && Math.abs(v) < 1e-6) return v.toExponential(2)
+  if (v !== 0 && Number.isFinite(v) && Math.abs(v) < 1e-6) return sci(v, 2)
   if (v !== 0 && Math.abs(v) < 0.5 * 10 ** -digits) return format({ maximumSignificantDigits: 3 }).format(v)
   return format({ maximumFractionDigits: digits }).format(v)
 }
 
-/// A q-value as the Species tab and the Overview show it: 3.2e-119 below
-/// 0.001, three decimals above; "<1e-300" for 0 (beyond a double); null (the
+const SUP: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' }
+
+/// Scientific notation as the wording rules write it: 2.4 × 10⁻⁵ (@p digits
+/// decimals of the mantissa), never 2.4e-5.
+export function sci(v: number, digits = 1): string {
+  const [m, e] = v.toExponential(digits).split('e')
+  return `${m} × 10${String(Number(e)).replace(/./g, (c) => SUP[c] ?? c)}`
+}
+
+/// A q-value as the Species tab and the Overview show it: 3.2 × 10⁻¹¹⁹ below
+/// 0.001, three decimals above; "< 10⁻³⁰⁰" for 0 (beyond a double); null (the
 /// CLI wrote NA under -species_orientation both): "uncalibrated".
 export function fmtQ(q: number | null): string {
   if (q === null) return 'uncalibrated'
-  if (q === 0) return '<1e-300'
-  if (q < 0.001) return q.toExponential(1)
+  if (q === 0) return '< 10⁻³⁰⁰'
+  if (q < 0.001) return sci(q, 1)
   return q.toFixed(3)
 }
 
@@ -488,7 +535,7 @@ export function fmtQ(q: number | null): string {
 /// share too small for them keeps three significant digits (0.00181%), as
 /// fmt does, so it does not read as 0.
 export function pct(v: number | null): string {
-  return v == null ? '–' : `${fmt(v * 100, 2)}%`
+  return v == null ? '–' : `${fmt(v * 100, 2)} %`
 }
 
 /// A mass difference in Da with its sign and four decimals: +0.9840, −484.5920.

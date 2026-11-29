@@ -174,7 +174,9 @@ edit to `data/` alone, or a deleted `share-FASTag-*` folder, is picked up; a sta
 finds nothing (the error says so).
 
 **Species detection index.** `data/taxonomy` holds the NCBI dumps only; `-species` also needs the
-k-mer index `tax_k7.taxdb` (about 1.1 GB, never in git). Releases embed it. For a source build,
+k-mer index `tax_k7.taxdb` (about 1.1 GB, never in git), or its packed form `tax_k7.ftz` (219 MB,
+`buildtaxdb --pack`; [data/taxonomy/README.md](data/taxonomy/README.md), "The packed form"). Releases
+embed it. For a source build,
 fetch it once per machine:
 
 ```bash
@@ -204,8 +206,8 @@ when the cache goes, the next build stages the dumps alone again. Already have a
 again whenever a build or the debug app uses it, and one that resolves into the cache folder being
 replaced is copied). The fetch refuses to replace a `share-FASTag-taxonomy` that holds files other
 than a fetch's own. Or name it directly:
-`-DFASTAG_TAXONOMY_INDEX_DIR=<folder with tax_k7.taxdb, or the index file itself>` (a file is
-staged as `tax_k7.taxdb`, with the dumps of `data/taxonomy`; in copy mode, on Windows, it is compared
+`-DFASTAG_TAXONOMY_INDEX_DIR=<folder with tax_k7.taxdb or tax_k7.ftz, or the index file itself>` (a file is
+staged as `tax_k7.ftz` when it is a packed index (magic `FTZ1`), else as `tax_k7.taxdb`, with the dumps of `data/taxonomy`; in copy mode, on Windows, it is compared
 byte for byte with the staged copy on every build and copied again when it differs). `-DFASTAG_TAXONOMY_INDEX_AUTO=OFF`
 turns the lookup off. `tools/shipped_data.py list` prints every data file the CLI reads, and
 `test/shipped_data_test.py` (ctest `shipped_data_test`) checks that `data/`, `cmake --install`,

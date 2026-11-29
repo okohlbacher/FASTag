@@ -28,6 +28,6 @@ describe('round 13: Batch names outputs per input and offers no single destinati
     await renderColdApp(mock)
     const h = document.getElementById('h-extension')!
     expect(h.classList.contains('with-default')).toBe(true)
-    expect(h.getAttribute('title')).toBe('3 lets a seed of 3 grow to 9. FASTag default 0.')
+    expect(h.getAttribute('title')).toBe('3 lets a seed of 3 grow to 9. Generate tags sets 3 (FASTag default: 0).')
   })
 })

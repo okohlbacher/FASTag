@@ -6,7 +6,7 @@
 # 3.28: the floor .github/env/openms.yml (and so every CI and release build)
 # guarantees; README, BUILDING.md and BOM.md state the same.
 cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
-project(FASTag VERSION 1.16.4 LANGUAGES CXX)
+project(FASTag VERSION 1.16.5 LANGUAGES CXX)
 # Policy CMP0155 (NEW from 3.28) would scan every C++23 source for module
 # imports, which needs clang-scan-deps beside clang; FASTag uses no modules.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -126,6 +126,29 @@ endif()
 # zlib for the direct mzML peak decoder (src/MzMLDirectDecoder.cpp); OpenMS
 # links the same library.
 find_package(ZLIB REQUIRED)
+# zstd for the packed taxonomy index (tax_k7.ftz, src/TaxIndex.cpp). The same
+# conda-forge library OpenMS links (libOpenMS already depends on it, so the
+# bundles carry it); its CMake package where it has one, else a plain search.
+find_package(zstd CONFIG QUIET)
+if(TARGET zstd::libzstd_shared)
+  set(FASTAG_ZSTD zstd::libzstd_shared)
+elseif(TARGET zstd::libzstd)
+  set(FASTAG_ZSTD zstd::libzstd)
+else()
+  find_path(FASTAG_ZSTD_INCLUDE zstd.h REQUIRED)
+  find_library(FASTAG_ZSTD_LIB NAMES zstd libzstd zstd_static REQUIRED)
+  add_library(fastag_zstd UNKNOWN IMPORTED)
+  set_target_properties(fastag_zstd PROPERTIES IMPORTED_LOCATION "${FASTAG_ZSTD_LIB}"
+                        INTERFACE_INCLUDE_DIRECTORIES "${FASTAG_ZSTD_INCLUDE}")
+  set(FASTAG_ZSTD fastag_zstd)
+endif()
+message(STATUS "zstd for the packed taxonomy index: ${FASTAG_ZSTD}")
+find_package(Threads REQUIRED)
+target_link_libraries(fastag_core PRIVATE ${FASTAG_ZSTD} Threads::Threads)
+if(WIN32)
+  # The cache folder's owner check (GetSecurityInfo, the process token).
+  target_link_libraries(fastag_core PRIVATE advapi32)
+endif()
 
 # ---- 1.12 G: executable sources ----
 # G1: -probe_input and -dump_spectrum, which read through the readers below.
@@ -254,11 +277,12 @@ install(TARGETS FASTag RUNTIME DESTINATION bin)
 # tools/shipped_data.py lists the files; test/shipped_data_test.py checks them.
 option(FASTAG_STAGE_DATA_IN_BUILD "Link (Windows: copy) data/ beside the built FASTag" ON)
 set(FASTAG_TAXONOMY_INDEX_DIR "" CACHE PATH
-    "Folder with tax_k7.taxdb (and its dumps), or the index file itself, staged as share-FASTag-taxonomy beside the built FASTag")
+    "Folder with tax_k7.taxdb or tax_k7.ftz (and its dumps), or the index file itself, staged as share-FASTag-taxonomy beside the built FASTag")
 if(FASTAG_TAXONOMY_INDEX_DIR AND NOT EXISTS "${FASTAG_TAXONOMY_INDEX_DIR}/tax_k7.taxdb"
+   AND NOT EXISTS "${FASTAG_TAXONOMY_INDEX_DIR}/tax_k7.ftz"
    AND (IS_DIRECTORY "${FASTAG_TAXONOMY_INDEX_DIR}" OR NOT EXISTS "${FASTAG_TAXONOMY_INDEX_DIR}"))
   message(FATAL_ERROR "FASTAG_TAXONOMY_INDEX_DIR='${FASTAG_TAXONOMY_INDEX_DIR}' is neither a folder with "
-                      "tax_k7.taxdb nor an index file (run tools/fetch_taxonomy_index.py, or unpack "
+                      "tax_k7.taxdb or tax_k7.ftz nor an index file (run tools/fetch_taxonomy_index.py, or unpack "
                       "FASTag-<version>-taxonomy-k7.tar.gz and name its share-FASTag-taxonomy folder)")
 endif()
 option(FASTAG_TAXONOMY_INDEX_AUTO
@@ -513,6 +537,17 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta)
   set_tests_properties(cli_guards_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.16.6: atomic outputs (src/OutputGuard.h): earlier outputs survive a
+  # failed run, a failed commit and SIGTERM/SIGINT; no temporary file left;
+  # the written configuration names the final -fasta_out.
+  add_test(NAME atomic_outputs_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/atomic_outputs_cli_test.sh $<TARGET_FILE:FASTag>
+                   $<TARGET_FILE:buildtaxdb>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/digest
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/taxonomy)
+  set_tests_properties(atomic_outputs_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # Integration: every output (tags, recon, delta, digest, label, massgap,
   # glyco, idXML) byte-identical at 1, 3 and 8 threads on the mzML path.
@@ -715,14 +750,30 @@ if(FASTAG_BUILD_TESTS)
   # #6: -unknown_charge, -charge_*, -isotope_error on the fixture MGF with its
   # charges stripped: defaults equal 1.11.0, the infer call, header charges
   # kept, threads, losing hypotheses add no species, refusals.
-  add_test(NAME charge_cli_test
-           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/charge_cli_test.sh $<TARGET_FILE:FASTag>
+  # Four tests, one per part of the script (its header names them), so that
+  # ctest -j runs them side by side: the whole script was the suite's longest
+  # test by far.
+  foreach(_part defaults calls threads species)
+    add_test(NAME charge_cli_test_${_part}
+             COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/charge_cli_test.sh $<TARGET_FILE:FASTag>
+                     $<TARGET_FILE:buildtaxdb>
+                     ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mgf
+                     ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
+                     ${CMAKE_CURRENT_SOURCE_DIR}/data/digest
+                     ${CMAKE_CURRENT_SOURCE_DIR}/data/taxonomy
+                     ${_part})
+    set_tests_properties(charge_cli_test_${_part} PROPERTIES SKIP_RETURN_CODE 77)
+  endforeach()
+  # The packed taxonomy index (tax_k7.ftz): buildtaxdb --pack/--unpack/--verify
+  # round-trip, and -species/-census write the same bytes from it as from the
+  # .taxdb; a truncated one is refused.
+  add_test(NAME packed_taxdb_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/packed_taxdb_cli_test.sh $<TARGET_FILE:FASTag>
                    $<TARGET_FILE:buildtaxdb>
-                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mgf
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
-                   ${CMAKE_CURRENT_SOURCE_DIR}/data/digest
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/taxonomy)
-  set_tests_properties(charge_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  set_tests_properties(packed_taxdb_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # 1.13 (backlog #14): -check_header_charge on the fixture MGF and on a copy
   # whose 3+/4+ headers are given as 2+: off and warn change no output, the
   # wrong headers are found, both tags them under two charges, threads, refusals.
@@ -902,6 +953,21 @@ if(FASTAG_BUILD_TESTS)
     set_tests_properties(stage_data_setup PROPERTIES FIXTURES_SETUP fastag_staged_data)
     set_tests_properties(gui_cli_test shipped_data_test PROPERTIES FIXTURES_REQUIRED fastag_staged_data)
   endif()
+  # The spec-driven CLI cases (doc/TEST-SPEC.md 6.1, test/spec/matrix.yaml),
+  # their fast tier and offline: every mode, output contract and refusal on
+  # the in-repo fixtures in seconds. test-matrix.yml runs the full tier on
+  # every platform, nightly. spec_coverage_test: every spec ID traces to tests
+  # that exist, and doc/TEST-SPEC.md and the matrix name the same IDs. Skip
+  # (77) without python3.
+  add_test(NAME spec_fast_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$@\"" _
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/spec/specrun.py --fastag $<TARGET_FILE:FASTag> --tier fast --offline --capability atomic
+                   --work ${CMAKE_BINARY_DIR}/spec-fast)
+  set_tests_properties(spec_fast_test PROPERTIES SKIP_RETURN_CODE 77)
+  add_test(NAME spec_coverage_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$@\"" _
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/spec/coverage.py --check)
+  set_tests_properties(spec_coverage_test PROPERTIES SKIP_RETURN_CODE 77)
   # Every option FASTagOptions.cpp registers has a row in README's
   # command-line table, and no row names an unregistered one. Skips (77)
   # without python3 (FASTAG_PYTHON names another).
@@ -1101,7 +1167,8 @@ if(FASTAG_BUILD_TESTS)
   # so ctest would start tests in number order and the slowest ones, near the
   # end of the list, would finish last on their own. COST (about their serial
   # seconds on the CI runners, 1.16.4) starts them first.
-  foreach(_cost charge_cli_test:200 species_call_cli_test:150 species_orientation_cli_test:80
+  foreach(_cost charge_cli_test_species:60 charge_cli_test_threads:60 charge_cli_test_defaults:50
+                charge_cli_test_calls:40 species_call_cli_test:150 species_orientation_cli_test:80
                 species_dump_cli_test:55 subsume_cli_test:55 digest_cli_test:45 msfragger_cli_test:40
                 threads_test:40 shortlist_cli_test:40 proteomes_cli_test:40 cli_guards_test:35
                 census_ids_cli_test:35 gui_cli_test:30)
@@ -1110,6 +1177,15 @@ if(FASTAG_BUILD_TESTS)
     list(GET _cost 1 _c)
     if(TEST ${_t})
       set_tests_properties(${_t} PROPERTIES COST ${_c})
+    endif()
+  endforeach()
+  # The two tests whose point is FASTag's own threading (threads_test, and the
+  # 1/3/8-thread identity of charge_cli_test's threads part) get four of
+  # ctest's -j slots, so they run their -threads 8 on real cores rather than
+  # beside three other tests.
+  foreach(_t threads_test charge_cli_test_threads)
+    if(TEST ${_t})
+      set_tests_properties(${_t} PROPERTIES PROCESSORS 4)
     endif()
   endforeach()
 endif()

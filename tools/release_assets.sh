@@ -13,6 +13,13 @@
 #       from the arguments, or one per line on stdin when none are given.
 #       Accepted: FASTag-VERSION-<variant>.<ext> and Debian's
 #       fastag-gui_VERSION_<arch>.deb.
+#
+#   release_assets.sh expected VERSION [unix|windows|all]
+#       Prints the release's files, one per line: the fixed set every
+#       release carries (14 from ci.yml, 2 from windows.yml, 16 in all; the
+#       AppImages included -- they are release gates since 1.16.5). The
+#       candidate manifests, the promotion and the publisher all require
+#       exactly this set.
 set -euo pipefail
 
 here=$(cd "$(dirname "$0")/.." && pwd)
@@ -53,8 +60,25 @@ case "${1:-}" in
     done
     exit $bad
     ;;
+  expected)
+    v="${2:-}"; which="${3:-all}"
+    [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: $0 expected VERSION [unix|windows|all]" >&2; exit 2; }
+    unix() {
+      for a in linux-x64.tar.gz linux-arm64.tar.gz macos-arm64.dmg gui-macos-arm64.dmg \
+               gui-linux-x64.tar.gz gui-linux-arm64.tar.gz gui-linux-x64.AppImage gui-linux-arm64.AppImage \
+               taxonomy-k7.tar.gz taxonomy-k7.tar.gz.sha256 taxonomy-k7.tar.xz taxonomy-k7.tar.xz.sha256; do
+        echo "FASTag-$v-$a"
+      done
+      echo "fastag-gui_${v}_amd64.deb"; echo "fastag-gui_${v}_arm64.deb"
+    }
+    windows() { echo "FASTag-$v-windows-x64.zip"; echo "FASTag-$v-gui-windows-x64-setup.exe"; }
+    case "$which" in
+      unix) unix ;; windows) windows ;; all) unix; windows ;;
+      *) echo "usage: $0 expected VERSION [unix|windows|all]" >&2; exit 2 ;;
+    esac | LC_ALL=C sort
+    ;;
   *)
-    echo "usage: $0 version [TAG] | check VERSION [NAME ...]" >&2
+    echo "usage: $0 version [TAG] | check VERSION [NAME ...] | expected VERSION [unix|windows|all]" >&2
     exit 2
     ;;
 esac

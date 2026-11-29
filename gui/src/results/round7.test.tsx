@@ -181,12 +181,12 @@ describe('round 7, 6: the QC strip says Not assessable, as the batch does', () =
     expect(unassessedKits('TMT', [])).toBeNull()
   })
 
-  it('a "none" with an absent kit stays none found', () => {
+  it('a "none" with an absent kit reads None seen', () => {
     const rows = [
       { sec: 'qc', key: 'reporter_compatible_kits', value: 'none', n: '-', desc: '' },
       { sec: 'qc', key: 'reporter_tmt', value: 'absent', n: '-', desc: '' }
     ]
-    expect(qcSummary(rows).find((x) => x.label === 'Isobaric kit')!.value).toBe('none found')
+    expect(qcSummary(rows).find((x) => x.label === 'Isobaric kit')!.value).toBe('None seen')
   })
 })
 

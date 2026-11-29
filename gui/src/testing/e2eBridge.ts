@@ -354,7 +354,7 @@ export function installE2EBridge(): Origin | undefined {
   // -probe_input is left out: the probe fixtures add it with their output.
   // gate-1.11 plays FASTag 1.11.0.
   const old = fixture === 'gate-1.11'
-  mock.binaryInfo = { bin: '/e2e/FASTag', source: 'env', ok: true, version: old ? '1.11.0' : pkg.version, detail: 'e2e fixture: no CLI' }
+  mock.binaryInfo = { bin: '/e2e/FASTag', source: 'env', ok: true, version: old ? '1.11.0' : pkg.version, detail: 'e2e fixture: no CLI', atomicOutputs: !old }
   if (!old) {
     const options = (manifest.params as { name: string }[]).map((p) => p.name).filter((n) => n !== 'probe_input')
     mock.cliOptions = { options, ok: true, detail: `${options.length} options` }
@@ -435,6 +435,9 @@ export function installE2EBridge(): Origin | undefined {
     mock.cliOptions = { options: [...mock.cliOptions.options, 'probe_input'], ok: true, detail: 'e2e fixture' }
     mock.probeOutputs['/data/run01.mzML'] =
       fixture === 'dia-probe' ? diaRawProbe : fixture === 'orbitrap-probe' ? orbitrapProbe : iontrapProbe
+    // The other files of the fixture's batch read as Orbitrap runs: a probe
+    // of a file without output is a file the CLI cannot read (a block).
+    for (const f of ['/data/run02.mzML', '/data/run03.mzML']) mock.probeOutputs[f] = orbitrapProbe
   }
   if (query.get('hold') === 'probes') mock.holdProbes = true
   if (fixture === 'iontrap') {
@@ -619,6 +622,9 @@ export function installE2EBridge(): Origin | undefined {
     mock.resultsPosition = (_path, view, row) => Promise.resolve(ids(view).indexOf(row))
     // A job: progress, then the file, as browser.rs start_export.
     mock.exportResults = (path, view, columns, dest, format, onEvent) => {
+      // As guard.rs: never over a file the mock serves.
+      if (Object.prototype.hasOwnProperty.call(mock.reportFiles, dest) || Object.prototype.hasOwnProperty.call(mock.tagsFiles, dest))
+        return Promise.reject(new Error(`A file with this name exists. Choose another name. (${dest})`))
       mock.exportCalls.push({ path, view, columns, dest })
       mock.exportFormats.push(format)
       const jobId = ++mock.lastExportId

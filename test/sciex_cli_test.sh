@@ -52,7 +52,7 @@ sed 's/accession="MS:1000511"/accession="MS:9999511"/' "$MZML" > "$TMP/nolevel.m
 rc=$?
 [ "$rc" -eq 13 ] || { cat "$TMP/c.log" >&2; fail "c: exit $rc, want 13"; }
 grep -q "None of the 14 spectra" "$TMP/c.log" || { cat "$TMP/c.log" >&2; fail "c: no error message"; }
-[ -f "$TMP/c.tsv" ] || fail "c: the tag table was not written"
+[ ! -e "$TMP/c.tsv" ] || fail "c: a failed run kept its tag table (1.16.6: it keeps none)"
 
 # d. MS1 only: a warning, exit 0
 awk '/<precursorList/{skip=1} !skip{print} /<\/precursorList>/{skip=0}' "$MZML" \
