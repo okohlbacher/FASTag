@@ -207,8 +207,9 @@ export const WORKFLOWS: HelpPage = {
             placements count; gapped placements are ignored. With MSFragger and trypsin, Count gapped placements stays
             on: FASTag cannot be told to leave them out. With the protease set to Trypsin, a run whose tag ends show
             another protease (one that does not cut like trypsin, Lys-C or Arg-C) and that asks for the reduced FASTA
-            or the configuration fails: FASTag writes neither, the log says why, and the app removes the run&apos;s
-            outputs. A run that asks for the shortlist alone gets it, with the protease call in its header. Set the
+            or the configuration fails, unless <strong>Write for non-tryptic runs</strong> (Advanced) is on: FASTag
+            writes neither, the log says why, and the run counts as failed. A run that asks for the shortlist alone
+            gets it, with the protease call in its header. Set the
             protease to the one used, or to Auto. Change the rest under Advanced. Add the host proteome and
             contaminants as <strong>Background proteins</strong>, so they are always searched. Details: doc/SHORTLIST.md
             in the FASTag sources.
@@ -288,8 +289,9 @@ export const WORKFLOWS: HelpPage = {
             database to run the tags only). Every shift report needs a database, the mass-gap report too:
             its gaps are those of the placements. With None the run writes no shift report (the tags table, and any other report you chose), Run reads{' '}
             <strong>Run (tags only)</strong>, and Outputs says that the shift reports need a protein database. When a
-            species report of the same file is open, the line under the proteome choice names an organism only when the
-            species call found it present; a ranking is never used to suggest a proteome.
+            species report of the same file is open, the line under the proteome choice says what it found: a taxon it
+            ranks first is named as a ranking, and a shipped proteome is suggested only when the species call found the
+            organism present, never from a ranking.
           </p>
           <p>
             <strong>Placed spectra</strong> counts the spectra placed on the database, those with a gap under 0.5 Da

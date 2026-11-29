@@ -602,7 +602,7 @@ File, Run, View and Help menus.
 |---|---|
 | Cmd+O / Cmd+Shift+O | Open spectra / open a tags TSV |
 | Cmd+Enter | Run (or run the batch) |
-| Cmd+. or Esc | Cancel the run |
+| Cmd+. or Esc | Cancel the run, after asking (Esc not in a text field) |
 | Cmd+E | Export the shown rows (or the reads, with Stitch or ALPS chosen) |
 | ↑ ↓, Page Up/Down, Home/End | Move the active row of the Tags table |
 | Cmd+C / Cmd+Shift+C | Copy the active row / its USI |

@@ -344,7 +344,7 @@ place the parameter can be set, per workflow. Advanced shows a parameter
 under its heading in every workflow whose earlier steps do not already show
 it (open in its home workflow, under "Other analyses" in the others). A workflow that writes another home's report by default
 leads with that home's groups too (`Task.leadGroups` in `tasks.ts`): W7
-writes the species report, so the groups “Species”, “Species, advanced” and “Taxonomy” follow
+writes the species report, so the groups "Species", "Species, advanced" and "Taxonomy" follow
 Digest and labels, Alkylation and Glycopeptides in W7, open, and are not
 under "Other analyses" there.
 
@@ -584,8 +584,8 @@ every results tab.
    impossible while delta.tsv is checked, and the row says why.
 8. W5 marks "Protein database" as required (a Filter database stands in);
    Run is disabled with the reason until it is set. In W3 the database is a
-   choice that includes None: then the shift reports are off and the run
-   writes the tags only.
+   choice that includes None: then the shift reports are off (the tags
+   and any other report chosen are written).
 9. Batch mode shows Add files/folder, Output folder and SDRF (optional).
    There is no single-file Output stem or "Or choose one file…".
 10. No screen text names a CLI option as an instruction ("-census", "FASTag

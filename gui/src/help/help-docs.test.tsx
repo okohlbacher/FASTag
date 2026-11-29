@@ -102,7 +102,7 @@ describe('help vs docs', () => {
     // 200-spectrum species display rule, 3 proteins per tag.
     [readme, 'centroided conversions: 0.7-10% vs 25-78%', 'workflows', '0.7–10 % from profile MS2, 25–78 % from centroided MS2'],
     [readme, '| `-species_call_min_units <n>` | 200 |', 'species', 'Below the minimum the species call needs (Minimum spectra for a call, 200 spectra with taxon evidence by default'],
-    [doc('doc/MANUAL.md'), '(which the app sets to 3)', 'results', 'the app lists up to 3 proteins per tag']
+    [doc('doc/MANUAL.md'), '(which the app sets to 3)', 'results', 'a run of this app lists up to 3 proteins per tag']
   ]
 
   for (const [text, inDoc, page, inHelp] of claims) {

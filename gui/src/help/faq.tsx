@@ -206,7 +206,7 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>A box in the Tags tab: &quot;Outdated&quot; while a run is in progress, &quot;Removed&quot; after a run stopped part-way, or &quot;Incomplete&quot; with an Open it anyway link.</>,
     causes: [
       <>Outdated: a run is writing the tags file again, in place. Its tags appear when it finishes.</>,
-      <>Removed: the run was cancelled or failed, and the app removed every file it had written so far (the tags and each report), so none of them can later be read as a complete result. A file that cannot be removed is renamed to <code>&lt;name&gt;.incomplete</code>; the log names each one. A file that was already there before the run is put back: the app set it aside while the run went, and the log says &quot;Kept the earlier file&quot; for each one. If the partial file at its path could be neither removed nor renamed (another program holds it open), the earlier file stays aside, and the log says where: &quot;The earlier file is kept as …&quot;.</>,
+      <>Removed: the run was cancelled or failed, so it wrote no tags file. FASTag writes each output under a temporary name and gives it its real name only when the run finishes; the app removes the temporary files of a run that did not finish. A file that was at an output path before the run is left unchanged.</>,
       <>Incomplete: the run was cancelled or failed while it was writing the tags file, and the file is still there. The file may hold only part of the table, or none. The app keeps a record of each run, so a tags file whose run did not finish also opens as Incomplete in a later session.</>
     ],
     fixes: [

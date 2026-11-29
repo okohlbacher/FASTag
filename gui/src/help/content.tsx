@@ -146,15 +146,14 @@ export const START: HelpPage = {
           <p>
             While a run is in progress, <strong>Changed from defaults</strong> lists the settings it was given that differ from
             the defaults. Afterwards, <strong>History</strong> shows whether it finished, was cancelled or failed.{' '}
-            <strong>Cancel</strong>, in the run status at the top right on every view (or Esc, or Cmd/Ctrl+.),
-            stops a run. While a run goes, Esc asks first (once any notice or Help it closes first is gone), and so does Cancel once the run has gone for a
-            minute or more: <strong>Stop now</strong> or <strong>Keep running</strong>. The files the run has written so far are
-            removed, so no half-written table is later read as a result. If an output file already exists, the app
-            asks before the run whether to replace it; the earlier file is set aside while the run goes and put back
-            if the run is cancelled or fails, and only a finished run replaces it. If the partial file cannot be
-            removed (a file another program holds open, for example), the earlier file stays aside and the log says
-            where: &quot;The earlier file is kept as …&quot;. Closing the window or quitting while
-            a run is in progress asks first: Cancel run and quit, or Keep running. More in{' '}
+            <strong>Cancel</strong>, in the run status at the top right on every view (or Esc outside a text field, or
+            Cmd/Ctrl+.), stops a run after asking: <strong>Stop now</strong> or <strong>Keep running</strong>. A
+            notice or Help that is open closes first. Earlier results stay as they are until a run succeeds: FASTag
+            writes each output under a temporary name beside it and gives it its real name only when the run
+            finishes, so a cancelled or failed run leaves the files at its output paths unchanged and no half-written
+            table is later read as a result. If an output file already exists, the app asks before the run whether to
+            replace it. Closing the window or quitting while a run is in progress asks first: Cancel run and quit,
+            or Keep running. More in{' '}
             <L to="faq-incomplete">The Tags tab says Outdated, Removed or Incomplete</L>.
           </p>
         </>
@@ -720,7 +719,7 @@ export const RESULTS: HelpPage = {
             <tr><td>Gapped</td><td>1 when the tag crosses a missing peak (<L to="tags-gapped">gapped tag</L>).</td></tr>
             <tr><td>E-value</td><td>The score; lower is better (<L to="results-evalue">E-value</L>).</td></tr>
             <tr><td>Min. conf., Mean conf.</td><td>The weakest and the average observed-step score, 0 to 1 (<L to="results-conf">residue confidence</L>).</td></tr>
-            <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database the app lists up to 3 proteins per tag (a run of this app asks FASTag for 3; a table written on the command line can name more, and all of them are shown), and the cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists the ones named. The columns Proteins (position) and Gene hold those up to 3, Proteins (n) counts every protein that holds the tag; they can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags provided it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
+            <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database, a run of this app lists up to 3 proteins per tag (it asks FASTag for 3; a table written on the command line can name more, and all of them are shown). The cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists the ones the table names. The columns Proteins (position) and Gene hold the proteins the table names, Proteins (n) counts every protein that holds the tag; they can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags provided it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
             <tr><td>Database q-value</td><td>q_db, only with an <G to="gloss-entrapment">entrapment database</G> (<L to="results-nofdr">see below</L>).</td></tr>
             <tr><td>ProForma, Residue conf., USI</td><td>Optional columns: <L to="param-proforma">ProForma</L> and <L to="param-usi_collection">USI</L> are checked in Outputs &amp; run of Generate tags; <L to="param-res_conf">Per-residue confidence</L> is set in Settings, under Tagging.</td></tr>
             <tr><td>Series, Terminus</td><td>Optional columns (<L to="param-terminus">series and terminus</L>): the series (b, y, c or z) of the one reading of a tag that reaches a peptide terminus in a way measured to hold (- when none or both do, or above 25 ppm or 0.02 Da), and every terminus found (for example C+K; - when neither reading reaches one).</td></tr>

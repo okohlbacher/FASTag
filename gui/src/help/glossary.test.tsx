@@ -86,7 +86,7 @@ describe('Help on the setup track features and owner decisions (2026-11-29)', ()
   const text = (id: string): string => (page(id).textContent ?? '').replace(/\s+/g, ' ')
   it('names Import INI…, the database choice with None (tags only), Stop… and Run anyway', () => {
     const start = text('start')
-    for (const s of ['Import INI…', 'Import settings (INI or preset file)…', 'Stop after this file', 'Stop now', 'Run anyway', 'Keep running', 'put back if the run is cancelled or fails']) expect(start, s).toContain(s)
+    for (const s of ['Import INI…', 'Import settings (INI or preset file)…', 'Stop after this file', 'Stop now', 'Run anyway', 'Keep running', 'Earlier results stay as they are until a run succeeds']) expect(start, s).toContain(s)
     const wf = text('workflows')
     for (const s of ['None: tags only, no mass shifts', 'Run (tags only)', 'Your FASTA', 'A shipped proteome']) expect(wf, s).toContain(s)
   })

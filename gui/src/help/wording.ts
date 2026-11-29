@@ -41,7 +41,7 @@ export function wordingRules(optionNames: readonly string[]): WordingRule[] {
     { id: 'color', fix: 'colour', re: /\bcolor(?:s|ed|ing)?\b/i },
     // The target wording; rename a History label in shell/HistoryView.tsx
     // and help/terms.ts together, or Help and the screen disagree.
-    { id: 'reveal', fix: '"Show in Finder" on macOS, "Show in folder" elsewhere (fix brief; with help/terms.ts)', re: /\bReveal\b/ },
+    { id: 'reveal', fix: 'revealLabel(): "Show in Finder" (macOS), "Show in Explorer" (Windows), "Show in folder" (Linux)', re: /\bReveal\b/ },
     { id: 'settings-into-form', fix: '"Use these settings" (with help/terms.ts)', re: /Settings into form/ }
   ]
 }
@@ -102,14 +102,18 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
   const out: { line: number; text: string; code: boolean }[] = []
   // attr: inside a prop that is not text: its JSX is shown, its strings
   // (offset="20%", a class name) are not.
-  type Ctx = { code: boolean; skip: boolean; ui: boolean; attr?: boolean }
+  // argv: inside an array literal, where a bare option is a command's argument.
+  type Ctx = { code: boolean; skip: boolean; ui: boolean; attr?: boolean; argv?: boolean }
   const push = (pos: number, text: string, code: boolean): void => {
     const t = text.replace(/\s+/g, ' ').trim()
     if (t !== '') out.push({ line: lineAt(pos), text: t, code })
   }
   // A string a JSX element shows (ctx.ui) is text whatever its length;
   // elsewhere only prose is.
-  const isText = (s: string, ctx: Ctx): boolean => !ctx.skip && !ctx.attr && (ctx.ui ? /[A-Za-z%]/.test(s) : prose(s))
+  // A bare option name ('-max_evalue') is text unless it is an argument of a
+  // command (an array element): kept in a constant, it may be shown.
+  const bareOption = (s: string, ctx: Ctx): boolean => !ctx.argv && /^--?[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(s)
+  const isText = (s: string, ctx: Ctx): boolean => !ctx.skip && !ctx.attr && (ctx.ui ? /[A-Za-z%]/.test(s) : prose(s) || bareOption(s, ctx))
   // The children of an element or fragment: a number shown just before
   // "%" ({pct}% or {pct}{'%'}) reads as "0%".
   const children = (kids: Node[], ctx: Ctx): void => {
@@ -193,6 +197,9 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         walk(node.expressions, ctx)
         return
       }
+      case 'ArrayExpression':
+        walk(node.elements, { ...ctx, argv: true })
+        return
       case 'ConditionalExpression':
       case 'LogicalExpression':
         // Both branches of a shown value are shown; the test is not.
@@ -217,7 +224,9 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         const kn = key.type === 'Identifier' ? String(key.name) : key.type === 'Literal' ? String(key.value) : ''
         // A style value is not text; JSX under such a key still is.
         const val = node.value as Node
-        if (STYLE_KEYS.test(kn) && (val.type === 'Literal' || val.type === 'TemplateLiteral')) return
+        const lit = (x: Node | undefined): boolean =>
+          !!x && (x.type === 'Literal' || x.type === 'TemplateLiteral' || (x.type === 'ConditionalExpression' && lit(x.consequent as Node) && lit(x.alternate as Node)))
+        if (STYLE_KEYS.test(kn) && lit(val)) return
         walk(node.value, LABEL_KEYS.has(kn) ? { ...ctx, ui: true, attr: false } : ctx)
         return
       }

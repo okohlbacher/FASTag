@@ -263,7 +263,7 @@ format names; the blurb stays for the plan line, History and the Overview):
 | Species | Which organisms does my sample contain? | only the species, ranked at a rank you choose (Characterize a run includes this) | contamination checks, mixed or unknown samples | ion-trap data: the calls are unreliable at the wide tolerances it needs | short: tagging plus a lookup in the bundled index |
 | Mass-shift survey | Which modifications does my sample carry, without guessing them first? | the mass shifts between tags and your proteins, with sites and modification names | unexpected or unknown modifications | confirmed identifications: shifts and placements are candidates without FDR control | longer: places every tag on the FASTA |
 | Database reduction | Can my search use a smaller database? | files to run your own Sage, Comet or MSFragger search with: a protein shortlist, a reduced FASTA and its settings | large or multi-species databases before a search | a final result: it may drop proteins your full search would find; compare with a full search before relying on it | longer: places every tag on the FASTA |
-| Run QC | How was this run measured, and what did it give? | a QC report: spectra counts and resolution per analyser, charges, labels, tag yield, instrument | checking a run before analysis, comparing runs in a batch | sample content: use Characterize a run | short: tagging only |
+| Run QC | How did this run tag, and how does it compare with reference values? | a QC report: spectra counts and resolution per analyser, charges, labels, tag yield, instrument | checking a run before analysis, comparing runs in a batch | sample content: use Characterize a run | short: tagging only |
 | Identifiability triage | Which spectra could be identified but were not? | every spectrum ranked by how identifiable it is, and marked when your search found it | finding missed identifications after a search | Batch mode with identifications: one ID file cannot belong to every input | short: tagging plus one row per spectrum |
 
 Rules for the tile text: plain language, no CLI flag; the texts derive from
@@ -324,7 +324,8 @@ Order:
    the "required" chip: Protein database for Database reduction; for
    Mass-shift survey the Protein database is one required choice (Your FASTA,
    A shipped proteome, or None: tags only, no mass shifts; 2026-11-29); with
-   None its shift reports are off and the run writes the tags only. When the Filter database (`fasta`) stands in for it (the
+   None its shift reports are off (the tags table and any other report
+   chosen are written). When the Filter database (`fasta`) stands in for it (the
    CLI rule "give -recon_fasta (or -fasta)"), the field reads "Using your
    Filter database: x.fasta" with **Choose another**, never "not set".
    What is required follows the products that are on, not only the task: a
@@ -359,7 +360,7 @@ and SECTIONS blurbs):
 | Task | Required | Optional |
 |---|---|---|
 | Generate tags | | Filter database (`fasta`); Entrapment database (`entrapment_fasta`), offered once a Filter database is set |
-| Mass-shift survey | | Protein database, one required choice: your FASTA (`recon_fasta`), a shipped proteome (`recon_proteome`) or none (tags only); Filter database (`fasta`; its menu entry says it also stands in for the Protein database); Entrapment database, offered once a Filter database is set |
+| Mass-shift survey | Protein database, one choice: your FASTA (`recon_fasta`), a shipped proteome (`recon_proteome`) or none (tags only) | Filter database (`fasta`; its menu entry says it also stands in for the Protein database); Entrapment database, offered once a Filter database is set |
 | Species | | Your taxonomy (`taxdb` + `taxonomy_nodes` + `taxonomy_names`, one entry) |
 | Characterize a run | | Your taxonomy (one entry, as above) |
 | Database reduction | Protein database (`recon_fasta`, or `fasta`) | Filter database (`fasta`, as for Mass-shift survey); Entrapment database after it; Background proteins (`shortlist_background`) |

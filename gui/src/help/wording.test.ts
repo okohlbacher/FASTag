@@ -80,6 +80,9 @@ describe('wording lint', () => {
     // A bare option is code (an argv element) outside text; shown, it is text.
     expect(rules("const argv = ['FASTag', '-max_evalue', '20']")).toEqual([])
     expect(rules("const a = <p>{'--threads'}</p>")).toEqual(['flag'])
+    expect(rules("const opt = '-max_evalue'; const hint = <p>{opt}</p>")).toEqual(['flag'])
+    expect(rules("const s = <div style={{ width: selected ? '20%' : '30%' }} />")).toEqual([])
+    expect(rules("const stops = [{ offset: active ? '20%' : '30%' }]")).toEqual([])
     expect(rules('const a = <p>Use `--threads` here</p>')).toEqual(['flag'])
     expect(rules('const actions = { right: <button title="Use --help">Help</button> }')).toEqual(['flag'])
     expect(rules('const a = <BarChart rule={{ at: 1, label: `seen: ${s * 100}%` }} legend={[{ label: `seen threshold (${s}% of the MS2)` }]} />')).toEqual(['percent', 'percent'])
