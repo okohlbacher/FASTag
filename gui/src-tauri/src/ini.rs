@@ -244,13 +244,28 @@ pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Resu
 // ponytail: F2's guard::refuse (#164) is the one rule for every save; call it
 // here instead once #164 is merged (it also covers the files Results reads).
 fn refuse_recorded(app: &AppHandle, dest: &Path) -> Result<(), String> {
+    refuse_recorded_in(crate::history::dir(app).as_deref(), dest)
+}
+
+/// refuse_recorded with the history in @p dir: every record (review round
+/// 6: not only the newest 1,000), its input, outputs and every argument that
+/// names a file, and nothing inside a folder of earlier files.
+fn refuse_recorded_in(dir: Option<&Path>, dest: &Path) -> Result<(), String> {
+    if dest.ancestors().any(|a| a.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(crate::outputs::EARLIER_PREFIX))) {
+        return Err(format!("cannot write {}: it is in a folder of earlier results FASTag set aside (choose another folder)", dest.display()));
+    }
     if std::fs::symlink_metadata(dest).is_err() {
         return Ok(());
     }
     let d = dest.to_string_lossy();
-    let Some(dir) = crate::history::dir(app) else { return Ok(()) };
-    for rec in crate::history::list(&dir, 1000) {
-        let files = std::iter::once(PathBuf::from(&rec.input)).chain(rec.output_paths());
+    let Some(dir) = dir else { return Ok(()) };
+    for rec in crate::history::list(dir, usize::MAX) {
+        let cwd = rec.cwd.as_deref().map(Path::new);
+        let args = rec.argv.iter().skip(1).filter(|a| !a.is_empty() && !a.starts_with('-')).map(|a| match (Path::new(a).is_absolute(), cwd) {
+            (false, Some(c)) => c.join(a),
+            _ => PathBuf::from(a),
+        });
+        let files = std::iter::once(PathBuf::from(&rec.input)).chain(rec.output_paths()).chain(args);
         if let Some(p) = files.into_iter().find(|p| crate::report::same_file(&d, &p.to_string_lossy())) {
             return Err(format!("cannot write {}: it is {}, a file of the run of {} (choose another name)", dest.display(), p.display(), rec.input));
         }
@@ -547,6 +562,31 @@ mod tests {
         );
         // Real Latin-1 bytes are what they say they are.
         assert_eq!(fix_declaration(b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><x v=\"Caf\xE9\"/>"), None);
+    }
+
+    // Review round 6: a settings file never replaces a file of any recorded
+    // run (an argument file too), nor lands in a folder of earlier files.
+    #[test]
+    fn a_settings_file_is_never_written_over_a_recorded_runs_file() {
+        let d = std::env::temp_dir().join(format!("fastag-refuse-recorded-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let template = d.join("template.ini");
+        std::fs::write(&template, "<ITEM/>").unwrap();
+        let rec: crate::history::RunRecord = serde_json::from_value(serde_json::json!({
+            "id": "1-1", "input": d.join("a.mzML").display().to_string(), "outputs": ["a.tags.tsv"],
+            "cwd": d.display().to_string(), "argv": ["FASTag", "-comet_template", "template.ini"],
+            "status": "ok", "start": 1, "end": 2, "cleanup": {"removed": [], "renamed": [], "failed": []}
+        }))
+        .unwrap();
+        crate::history::append(&d, &rec).unwrap();
+        assert!(refuse_recorded_in(Some(&d), &template).unwrap_err().contains("a file of the run"));
+        assert!(refuse_recorded_in(Some(&d), &d.join("new.ini")).is_ok());
+        let other = d.join("other.ini");
+        std::fs::write(&other, "x").unwrap();
+        assert!(refuse_recorded_in(Some(&d), &other).is_ok());
+        assert!(refuse_recorded_in(None, &d.join(".fastag-earlier-1-2-0").join("files").join("x.json")).is_err());
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

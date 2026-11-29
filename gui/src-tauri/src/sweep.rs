@@ -103,7 +103,7 @@ pub fn note_aside(marker: &Path, aside: &[outputs::SetAside]) -> std::io::Result
 pub fn marker_needed(marker: &Path) -> bool {
     let Ok(text) = std::fs::read(marker) else { return false };
     let Ok(m) = serde_json::from_slice::<Marker>(&text) else { return false };
-    m.rec.aside.iter().any(|[orig, kept]| is_regular_file(Path::new(kept)) && std::fs::symlink_metadata(orig).is_err())
+    m.rec.aside.iter().any(|[orig, kept]| std::fs::symlink_metadata(kept).is_ok_and(|m| !m.is_dir()) && std::fs::symlink_metadata(orig).is_err())
 }
 
 /// The mtime of @p p in ms since the epoch.
@@ -419,7 +419,10 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
 /// The earlier file @p kept an interrupted run set aside goes back to @p p
 /// when nothing is there. True when it did.
 fn put_back(p: &Path, kept: &Path) -> bool {
-    let back = is_regular_file(kept) && std::fs::symlink_metadata(p).is_err() && std::fs::rename(kept, p).is_ok();
+    // The backup itself, not what it links to: a relative link set aside
+    // in its folder points nowhere until it is back (review round 6).
+    let backup = std::fs::symlink_metadata(kept).is_ok_and(|m| !m.is_dir());
+    let back = backup && std::fs::symlink_metadata(p).is_err() && std::fs::rename(kept, p).is_ok();
     if back {
         outputs::tidy_earlier(kept);
     }
@@ -472,7 +475,10 @@ pub fn sweep(dir: &Path, paths: &[String], live: bool) -> Cleanup {
         return Cleanup { failed: paths.to_vec(), ..Cleanup::default() };
     }
     let mut c = Cleanup::default();
-    for p in paths {
+    // Each path once: a second entry would remove the file just put back
+    // (review round 6).
+    let mut seen = HashSet::new();
+    for p in paths.iter().filter(|p| seen.insert(p.as_str())) {
         if allowed.contains(Path::new(p)) && std::fs::remove_file(p).is_ok() {
             c.removed.push(p.clone());
             if let Some(kept) = aside_of(dir, Path::new(p)) {

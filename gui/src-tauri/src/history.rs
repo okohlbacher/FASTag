@@ -144,7 +144,20 @@ pub fn argv_as_run(bin: &Path, args: &[String], appdir: Option<&Path>) -> Vec<St
 /// "139 MS2 spectra, 2028 tags" (2028) or "... 2028 tags -> 5 after
 /// filtering" (5, the rows in -out).
 pub fn tags_of_log(log: &[String]) -> Option<u64> {
-    log.iter().rev().find_map(|l| {
+    // Without a filter, the subsumed tags the CLI dropped after it are not
+    // rows either (the live count's rule, review round 6).
+    let at = log.iter().rposition(|l| summary_tags(l).is_some())?;
+    let (tags, filtered) = summary_tags(&log[at])?;
+    if filtered {
+        return Some(tags);
+    }
+    let sub = log[at + 1..].iter().find_map(|l| l.trim().strip_prefix("Subsumed tags dropped: ")?.split_whitespace().next()?.parse::<u64>().ok());
+    Some(tags.saturating_sub(sub.unwrap_or(0)))
+}
+
+/// The rows of a summary line @p l and whether they are after filtering.
+fn summary_tags(l: &str) -> Option<(u64, bool)> {
+    Some(l).and_then(|l| {
         let (n, rest) = l.trim().split_once(' ')?;
         if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -153,8 +166,8 @@ pub fn tags_of_log(log: &[String]) -> Option<u64> {
         let (tags, after) = rest.split_once(" tags").unwrap_or((rest, ""));
         let tags: u64 = tags.parse().ok()?;
         match after.trim().strip_prefix("->").map(str::trim) {
-            Some(f) => f.strip_suffix("after filtering")?.trim().parse().ok(),
-            None => Some(tags),
+            Some(f) => Some((f.strip_suffix("after filtering")?.trim().parse().ok()?, true)),
+            None => Some((tags, false)),
         }
     })
 }
@@ -627,6 +640,8 @@ mod tests {
         let log = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(tags_of_log(&log(&["Reading spectra", "139 MS2 spectra, 2028 tags", "Digest: 3 calls -> d.tsv"])), Some(2028));
         assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags -> 5 after filtering"])), Some(5));
+        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags", "Subsumed tags dropped: 28"])), Some(2000));
+        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags -> 5 after filtering", "Subsumed tags dropped: 28"])), Some(5));
         assert_eq!(tags_of_log(&log(&["Reading spectra", "progress 3/4"])), None);
         assert_eq!(tags_of_log(&log(&["MS2 spectra, 3 tags", "x MS2 spectra, 3 tags"])), None);
     }

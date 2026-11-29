@@ -225,6 +225,12 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const batchChecks = useBatchChecks({ inputs: toCheckList, values: runForm, binOk: !!bin?.ok, active: (session.mode === 'batch' || jobs.length > 0) && !batchRunning, settings: settingsChecks })
   const remainingHeld = batchChecks.heldFor(remainingFiles)
   const retryHeld = batchChecks.heldFor(failedFiles)
+  // A batch starts once its files are as they were checked: a file changed
+  // since is read again first and Run is pressed again (review round 6).
+  const startBatch = (only?: Parameters<typeof run.runBatch>[0]): void =>
+    void batchChecks.refresh().then((changed) => {
+      if (!changed) void run.runBatch(only)
+    })
   // Re-run with this fix (an instrument preset, its parameters) once the
   // form holds its values.
   const [rerunWith, setRerunWith] = useState<CheckFix | null>(null)
@@ -539,7 +545,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const pathStatus = usePathStatusPending([
     ...(batchMode || !input ? [] : [input]),
     ...(batchMode ? remainingFiles : []),
-    ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values, batchMode ? (remainingFiles[0] ?? '') : input)
+    ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values, batchMode ? (remainingFiles[0] ?? failedFiles[0] ?? jobs[0]?.input ?? '') : input)
   ])
   const notFound = pathStatus.missing
   // An answer still on its way (a refresh on focus) holds Run too.
@@ -747,7 +753,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           session.setTaskConfirmed(true)
           setRunOnConfirm(true)
         } else if (jobs.length > 0) {
-          if (!batchRunning && !running && bin?.ok && !blocked && !remainingHeld && notFound.length === 0 && !pathsPending && run.remaining > 0) void run.runBatch()
+          if (!batchRunning && !running && bin?.ok && !blocked && !remainingHeld && notFound.length === 0 && !pathsPending && run.remaining > 0) startBatch()
         } else if (canRun) void run.run()
         break
       case 'cancel':
@@ -867,7 +873,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
         focusHeldCheck()
       }}
       onRun={run.run}
-      onRunBatch={(only) => run.runBatch(only)}
+      onRunBatch={(only) => startBatch(only)}
       runSuffix={runSuffix}
       batchHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : remainingHeld}
       retryHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : retryHeld}
@@ -932,7 +938,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           disabled={queueDisabled}
           aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
           onClick={() => {
-            void run.runBatch()
+            startBatch()
             setView('batch')
           }}
         >
@@ -948,7 +954,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           disabled={retryDisabled}
           aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
           onClick={() => {
-            void run.runBatch('failed')
+            startBatch('failed')
             setView('batch')
           }}
         >

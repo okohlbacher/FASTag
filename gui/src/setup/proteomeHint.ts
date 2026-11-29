@@ -69,10 +69,12 @@ export function suggestedProteome(sp: SpeciesReport | null, ctx?: SpeciesContext
 /// proteome (C2 of the 1.16.5 UI test).
 export function proteomeHint(sp: SpeciesReport | null, chosen: string, ctx?: SpeciesContext): string {
   const top = topSpecies(sp)
-  if (!top) return PROTEOME_HELP
+  // A report with no evidence at all says so too (review round 6).
+  if (!sp) return PROTEOME_HELP
   if (ctx?.ionTrap) return `Species calls are unreliable on ion-trap spectra at Da tolerances: no shipped proteome is suggested. ${PROTEOME_HELP}`
   if (ctx && ctx.spectra != null && ctx.spectra < ctx.min)
     return `Species detection found too little evidence in this file (${ctx.spectra.toLocaleString('en-US')} spectra, fewer than ${ctx.min.toLocaleString('en-US')}) to name the organism. ${PROTEOME_HELP}`
+  if (!top) return PROTEOME_HELP
   if (!top.present) return `Species detection ranks ${top.name} first in this file; a ranking is no detection, so no shipped proteome is suggested.`
   const said = `Species detection calls ${top.name} present in this file`
   if (ctx && ctx.spectra == null) return `${said}; its evidence is not known here, so no shipped proteome is suggested.`

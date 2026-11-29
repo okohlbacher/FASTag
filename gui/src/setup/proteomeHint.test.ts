@@ -39,4 +39,8 @@ describe('proteomeHint at rank genus (database-3)', () => {
     expect(proteomeHint(null, '')).toBe(PROTEOME_HELP)
     expect(proteomeHint(report({ rank: 'family', taxid: 9604, name: 'Hominidae', observed: 9, adjusted: 9, q: 0 }), '')).toBe(PROTEOME_HELP)
   })
+  // Review round 6: a report with no taxon evidence says so.
+  it('a report without evidence says there is too little', () => {
+    expect(proteomeHint(report(), '', { spectra: 0, min: 200 })).toMatch(/^Species detection found too little evidence in this file \(0 spectra, fewer than 200\)/)
+  })
 })

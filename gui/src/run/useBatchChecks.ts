@@ -8,7 +8,7 @@
 // The taxonomy and shipped-data checks need their status, which only the
 // single-file inspector asks for: they are not shown here.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ParamValue } from '../ParamField'
 import { capabilitiesOf, NO_CAPABILITIES, type CliCapabilities } from '../inspector/capabilities'
 import { preStartChecks, type Check } from '../inspector/checks'
@@ -48,6 +48,9 @@ export interface BatchChecks {
   /// failed: review round 4), or null.
   heldFor(files: readonly string[]): string | null
   isAnswered(id: string): boolean
+  /// Ask each probed file's size and mtime again; a changed file is read
+  /// again. True when one changed (a batch about to start waits for it).
+  refresh(): Promise<boolean>
   runAnyway(id: string): void
   undoRunAnyway(id: string): void
 }
@@ -101,31 +104,29 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
   // queue is forgotten.
   const inputsRef = useRef(inputs)
   inputsRef.current = inputs
+  // Also before a batch starts (refresh): a file changed while the window
+  // kept the focus is read again, not run on its old probe (review round 6).
+  // True when one changed.
+  const probesRef = useRef(probes)
+  probesRef.current = probes
+  const refresh = useCallback(async (): Promise<boolean> => {
+    const all = inputsRef.current
+    if (!all.length || typeof window.fastag.pathStatus !== 'function') return false
+    const st = await window.fastag.pathStatus([...all]).catch(() => [])
+    const stale = st.filter((x) => probesRef.current[x.path] && probesRef.current[x.path].stamp !== stampOf(x)).map((x) => x.path)
+    if (!stale.length) return false
+    setProbes((m) => {
+      const n = { ...m }
+      for (const p of stale) delete n[p]
+      return n
+    })
+    return true
+  }, [])
   useEffect(() => {
-    const onFocus = (): void => {
-      const all = inputsRef.current
-      if (!all.length || typeof window.fastag.pathStatus !== 'function') return
-      void Promise.resolve()
-        .then(() => window.fastag.pathStatus([...all]))
-        .then((st) =>
-          setProbes((m) => {
-            let changed = false
-            const n = { ...m }
-            for (const x of st) {
-              const p = n[x.path]
-              if (p && p.stamp !== stampOf(x)) {
-                delete n[x.path]
-                changed = true
-              }
-            }
-            return changed ? n : m
-          })
-        )
-        .catch(() => {})
-    }
+    const onFocus = (): void => void refresh()
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
-  }, [])
+  }, [refresh])
   const inputsKey = inputs.join('\n')
   useEffect(() => {
     setProbes((m) => {
@@ -162,9 +163,19 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
       if (!live) setRetry((n) => n + 1)
     }
     let stamp = ''
+    // Kept only when the file is as it was when its probe began: one that
+    // changed meanwhile is read again (review round 6).
     const done = (p: Omit<Probed, 'stamp'>): void => {
-      release()
-      if (live) setProbes((m) => ({ ...m, [next]: { ...p, stamp } }))
+      void Promise.resolve()
+        .then(() => (typeof window.fastag.pathStatus === 'function' ? window.fastag.pathStatus([next]) : []))
+        .catch(() => [])
+        .then((st) => {
+          const now = st[0] ? stampOf(st[0]) : ''
+          release()
+          if (!live) return
+          if (now !== stamp) setRetry((n) => n + 1)
+          else setProbes((m) => ({ ...m, [next]: { ...p, stamp } }))
+        })
     }
     Promise.resolve()
       .then(() => (typeof window.fastag.pathStatus === 'function' ? window.fastag.pathStatus([next]) : []))
@@ -247,6 +258,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     held: heldWhy !== null,
     heldWhy,
     heldFor,
+    refresh,
     isAnswered: (id) => {
       const c = checks.find((x) => x.check.id === id)
       return !!c && isAnswered(c)

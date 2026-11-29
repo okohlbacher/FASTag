@@ -848,9 +848,16 @@ pub fn start_run(
     if !clash.is_empty() {
         return Err(outputs::clash_reason(&clash));
     }
-    // Earlier files a run that did not end here left aside go back first,
-    // so they are confirmed like any other (outputs::recover_journals).
-    outputs::recover_journals(&paths);
+    // Earlier files a run that did not end here left aside go back first
+    // (outputs::recover_journals; outputs_check does so before the
+    // question). One put back only now at an output path was not in the
+    // question: the run is refused, so the next question names it (review
+    // round 6), never replaced unconfirmed.
+    let back = outputs::recover_journals(&paths, true);
+    let same = |a: &Path, b: &Path| a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y);
+    if let Some(b) = back.iter().find(|b| files.overwrite && paths.iter().any(|p| same(p, b))) {
+        return Err(format!("{} was put back from a run that did not finish; run again to confirm replacing it", b.display()));
+    }
     let existing = outputs::existing(&paths, &inputs);
     if !files.overwrite && !existing.is_empty() {
         return Err(exists_reason(&existing));
@@ -884,6 +891,7 @@ pub fn start_run(
     // GUI-DESIGN 6.6).
     lifetime::die_with_parent(&mut cmd);
     let run_start = std::time::SystemTime::now();
+    let temps_before = outputs::temps_of(&paths);
     let (mut child, job) = match lifetime::spawn_cli(cmd) {
         Ok(x) => x,
         Err(e) => {
@@ -1032,7 +1040,7 @@ pub fn start_run(
         let replaced = outputs::settle_back(&aside, ok, &mut cleanup);
         // The run's own temporary files beside its outputs (review round 5).
         if !ok {
-            outputs::remove_temps(&paths, &inputs, run_start);
+            outputs::remove_temps(&paths, &inputs, &temps_before, run_start);
         }
         let log: Vec<String> = tail.lock().map(|t| t.iter().cloned().collect()).unwrap_or_default();
         let still_aside: Vec<[String; 2]> = aside
@@ -1185,6 +1193,9 @@ pub fn outputs_check(params: RunParams) -> OutputsCheck {
     let pl = plan_of(build_args(&params), &params);
     let paths = outputs::resolve(&pl.outputs, pl.cwd.as_deref());
     let inputs = outputs::run_inputs(&params.input, &pl.args, &params.protect, pl.cwd.as_deref());
+    // Earlier files an unfinished run left aside go back before the
+    // question, so it names them (not those of this process's live run).
+    outputs::recover_journals(&paths, false);
     let show = |v: &[PathBuf]| v.iter().map(|p| p.display().to_string()).collect();
     OutputsCheck {
         existing: show(&outputs::existing(&paths, &inputs)),
@@ -2139,6 +2150,35 @@ mod tests {
             let _ = std::fs::remove_dir_all(&d);
         }
 
+        // Review round 6: an earlier file a journal puts back only when the
+        // run starts was not in the overwrite question: refused, never
+        // replaced unasked; the next question names it.
+        #[test]
+        fn an_earlier_file_put_back_at_start_is_never_replaced_unconfirmed() {
+            let d = dir("journal-start");
+            let input = d.join("a.mzML");
+            std::fs::write(&input, "spectra").unwrap();
+            let out = d.join("a.tags.tsv");
+            std::fs::write(d.join("a.digest.tsv"), "earlier digest\n").unwrap();
+            // A killed run left the earlier table aside, with its journal.
+            let root = d.join(".fastag-earlier-1-1-0");
+            std::fs::create_dir_all(root.join(outputs::FILES)).unwrap();
+            let kept = root.join(outputs::FILES).join("a.tags.tsv");
+            std::fs::write(&kept, "earlier table\n").unwrap();
+            let canon = |p: &Path| p.parent().unwrap().canonicalize().unwrap().join(p.file_name().unwrap());
+            let j = serde_json::json!({ "host": crate::sweep::host_name(), "pid": u32::MAX - 1, "aside": [[canon(&out).display().to_string(), canon(&kept).display().to_string()]] });
+            std::fs::write(root.join(outputs::JOURNAL), j.to_string()).unwrap();
+            let params = format!(
+                r#"{{"in":"{}","out":"a.tags.tsv","overwrite":true,"params":{{"digest_out":"a.digest.tsv"}}}}"#,
+                input.display()
+            );
+            let e = start(&params, &[]).err().expect("refused");
+            assert!(e.contains("was put back from a run that did not finish"), "{e}");
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier table\n");
+            assert!(earlier_of(&d).is_empty());
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
         // Was a_cancel_before_the_cli_writes_removes_the_confirmed_earlier_outputs:
         // since the 1.16.5 UI test (M12) a cancel keeps the earlier files.
         #[test]
@@ -2159,7 +2199,7 @@ mod tests {
             wait_for_line(&r, "Reading spectra (stub)");
             // Set aside while the run goes, not overwritten.
             assert!(!out.exists());
-            assert_eq!(std::fs::read_to_string(earlier_of(&d)[0].join("a.tags.tsv")).unwrap(), "earlier table\n");
+            assert_eq!(std::fs::read_to_string(earlier_of(&d)[0].join(outputs::FILES).join("a.tags.tsv")).unwrap(), "earlier table\n");
             cancel_of(&r.mgr);
             let done = r.done.recv_timeout(Duration::from_secs(10)).expect("no done event");
             assert_eq!(done["cancelled"], true);

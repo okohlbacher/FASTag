@@ -190,12 +190,19 @@ pub(crate) fn path_status_cmd(paths: Vec<String>) -> Vec<PathStatus> {
         .map(|path| {
             let m = if path.trim().is_empty() { None } else { std::fs::metadata(&path).ok() };
             let kind = m.as_ref().map(|m| if m.is_dir() { "dir" } else { "file" });
-            let size = m.as_ref().map(|m| m.len());
-            let mtime = m
-                .as_ref()
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64);
+            let ms = |m: &std::fs::Metadata| m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
+            let (mut size, mut mtime) = (m.as_ref().map(|m| m.len()), m.as_ref().and_then(ms));
+            // A folder input (a Bruker .d): its files' sizes and newest mtime,
+            // one level down, so a changed analysis.tdf is a change (review
+            // round 6); the folder's own entry changes only when one is added.
+            if m.as_ref().is_some_and(|m| m.is_dir()) && path.to_ascii_lowercase().trim_end_matches(['/', '\\']).ends_with(".d") {
+                if let Ok(rd) = std::fs::read_dir(&path) {
+                    for e in rd.filter_map(|e| e.ok()).filter_map(|e| e.metadata().ok()) {
+                        size = size.map(|s| s.wrapping_add(e.len()));
+                        mtime = mtime.max(ms(&e));
+                    }
+                }
+            }
             PathStatus { exists: kind.is_some(), kind, path, size, mtime }
         })
         .collect()
