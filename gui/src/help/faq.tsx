@@ -268,7 +268,7 @@ export const FAQ: FaqEntry[] = [
     question: 'The run wrote no tags, or very few',
     symptoms: <>The Tags tab says "The file has no tags", or shows far fewer tags than spectra.</>,
     causes: [
-      <>The <L to="gloss-tolerance">fragment tolerance</L> does not fit the instrument. A <L to="gloss-ppm">ppm</L> tolerance on ion-trap spectra finds almost nothing: on one ion-trap file, 20 ppm gave 3,007 tags and 0.3 Da gave 824,959. For an MGF file, or with {humanName('tolerance_by_analyzer')} off, the log can warn that no two peaks are closer than the tolerance allows; no warning does not prove the tolerance right.</>,
+      <>The <L to="gloss-tolerance">fragment tolerance</L> does not fit the instrument. A <L to="gloss-ppm">ppm</L> tolerance on ion-trap spectra finds almost nothing: on one ion-trap file, 20 ppm gave 3,007 tags and 0.3 Da gave 824,959. For an MGF file, or with {humanName('tolerance_by_analyzer')} off, the log can warn that no two peaks are closer than the tolerance allows; the absence of a warning does not confirm that the tolerance is correct.</>,
       <>The MS2 spectra in an mzML file are profile data (raw curves, not peaks). They are tagged without centroiding, which finds fewer tags.</>,
       <>A sequence database is set: only tags that occur in it are written.</>,
       <>The <L to="gloss-e-value">E-value</L> cutoff (<C>max_evalue</C>) is low, or the file holds no MS2 spectra.</>
@@ -508,7 +508,7 @@ export const FAQ_BY_ID = new Map(FAQ.map((f) => [f.id, f]))
 export const CLASSES: [RegExp, string][] = [
   [/FASTAG_REFUSED reason=raw_dia|' is raw \S*DIA\b|-acquisition_check warn/, 'faq-raw-dia'],
   [/cannot reach the index k/, 'faq-species-short'],
-  [/-species: no |taxonomy directory|Failed to load (-taxdb|taxonomy)|no shipped species_call\.tsv/, 'faq-species-reference'],
+  [/-species: no |[Nn]o taxonomy directory|Failed to load (-taxdb|taxonomy)|no shipped species_call\.tsv/, 'faq-species-reference'],
   [/shipped digest data|no shipped \w+ proteome|FASTAG_DIGEST_DIR|FASTAG_ALKYLATION_DIR/, 'faq-shipped-data'],
   [/Unknown modification/, 'faq-modification'],
   [/reach the minimum filter length/, 'faq-min-filter'],

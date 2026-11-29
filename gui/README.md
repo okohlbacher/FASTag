@@ -29,8 +29,9 @@ backend has to satisfy.
 3. Review those checks and the **Instrument** preset under **About these spectra**. It sets
    the fragment tolerance: 20 ppm for high-resolution MS2, 0.5 Da for ion-trap MS2. MS2
    spectra that the file marks as ion-trap (Thermo filter string `ITMS`, or the spectrum's
-   instrument configuration) are tagged at 0.5 Da regardless of the preset (Advanced › **Fragment
-   tolerance by analyzer**); the preset sets the tolerance of all other spectra and of the
+   instrument configuration) are tagged at the ion-trap tolerance (0.5 Da by default) regardless of
+   the preset while **Tolerance by analyzer** is on (the default; Advanced › **Fragment tolerance by
+   analyzer**); turned off, the preset applies to every spectrum. Otherwise the preset sets the tolerance of all other spectra and of the
    placement and mass-shift reports, so it must match the analyser that measured the MS2
    fragments. A hybrid instrument's name alone may not identify its MS2 analyser. A detected
    instrument is marked in the list and applied only when you choose it; **Custom** shows the

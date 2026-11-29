@@ -46,7 +46,7 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
 
 If the tolerance was wrong for ion-trap spectra the file does not mark as such (an MGF file, or any
 file with **Tolerance by analyzer** turned off), **Checks after the run** can say so from the peak
-spacing it saw (no warning does not prove the tolerance right) and offers a re-run with the right setting. (The screenshot
+spacing it saw (the absence of a warning does not confirm that the tolerance is correct) and offers a re-run with the right setting. (The screenshot
 was taken with **Tolerance by analyzer** turned off, so the example's ion-trap spectra were read at
 20 ppm.)
 
@@ -165,11 +165,12 @@ were written.
 
 The shortlist narrows the search space; it is not an identification and not FDR-controlled. Search
 the reduced FASTA with your engine. Sage and Comet make their own decoys; for MSFragger, FASTag adds
-reversed `rev_` decoys to the reduced FASTA. The workflow sets the shortlist recipe of
+reversed `rev_` decoys to the reduced FASTA, but only while the Search-engine configuration is
+written too. The workflow sets the shortlist recipe of
 [SHORTLIST.md](SHORTLIST.md) (tag length 4, extension 6, at least 1 spectrum per protein, gapped
 placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages). With E-value 100 it
-passed its held-out test on large metaproteome databases (searched with Sage). With MSFragger and a
-tryptic shortlist, Settings shows FASTag's own recipe value, E-value 10, which is not validated: it
+passed its held-out test on large metaproteome databases (searched with Sage). With MSFragger, a
+tryptic shortlist and the Search-engine configuration on, Settings shows FASTag's own recipe value, E-value 10, which is not validated: it
 passed its second held-out test and failed the third. When no protein reaches the minimum and no background proteins are given, the
 reduced FASTA would be empty: neither it nor the configuration is written, and the run counts as
 failed.
@@ -210,7 +211,8 @@ The app also remembers the settings of the last run, but never uses them on its 
 **Continue last run (n)** at the top right of step 1 offers its n settings. Choosing another task
 replaces the settings but keeps the input files it uses and the instrument; a line in Inputs says
 what it kept and dropped, and **Undo** brings back what it replaced. **Reset** on Settings takes
-the form back to the task's values. **History** keeps every run with its settings: its row menu
+the form back to where it started: the task, the preset or the defaults. **Load FASTag defaults**,
+like choosing a task, keeps the input files and an Instrument or Fixed modifications you changed. **History** keeps every run with its settings: its row menu
 loads them into Setup again or re-runs them. **Export INI…** writes the parameters of a run as an
 INI file for the command line (`FASTag -ini file.ini`); the app cannot read INI files.
 

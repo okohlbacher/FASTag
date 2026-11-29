@@ -59,6 +59,12 @@ describe('wording lint', () => {
     expect(rules('const a = <stop offset="20%" />')).toEqual([])
     expect(rules('const a = <i style={x} width={`${w}%`} />')).toEqual([])
     expect(rules("const a = <>{pct}{' '}{'%'}</>")).toEqual([])
+    expect(rules("const a = <p>{20.9}{'%'}</p>")).toEqual(['percent'])
+    expect(rules('const a = <p>{20}%</p>')).toEqual(['percent'])
+    expect(rules('const a = <div aria-valuetext={`${share}% of spectra`} />')).toEqual(['percent'])
+    expect(rules("const items = [{ label: 'Reveal' }]")).toEqual(['reveal'])
+    expect(rules("const c = <BarChart legend={[{ label: 'UniMod' }]} />")).toEqual(['unimod'])
+    expect(rules('const a = <stop offset={active ? "20%" : "30%"} />')).toEqual([])
     expect(rules('const a = <BarChart rule={{ at: 1, label: `seen: ${s * 100}%` }} legend={[{ label: `seen threshold (${s}% of the MS2)` }]} />')).toEqual(['percent', 'percent'])
   })
 

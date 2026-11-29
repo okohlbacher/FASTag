@@ -8,9 +8,9 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import manifest from '../params.generated.json'
-import { ALWAYS_SENT, PARAMS, SECTIONS, UNIT_PARAMS, dependsOf, humanName, masters, uiOf, valueOfUnit } from '../paramLayout'
+import { ALWAYS_SENT, MSF_RECIPE, PARAMS, SECTIONS, UNIT_PARAMS, dependsOf, humanName, masters, uiOf, valueOfUnit } from '../paramLayout'
 import { advancedParams, ownerOf, WIRED } from '../setup/SetupForm'
-import { stepTwoDependents } from '../setup/inputs'
+import { COMMON_BLOCK, stepTwoDependents } from '../setup/inputs'
 import { INSTRUMENTS, presetText } from '../setup/presets'
 import { PRODUCTS } from '../setup/products'
 import { TASKS, TASK_GROUPS, TILE_ORDER, LANDING_TASK, taskById, type Task } from '../setup/tasks'
@@ -29,7 +29,7 @@ export const W: Record<string, string> = {
 }
 const ws = (ts: Task[]): string => ts.map((t) => W[t.id]).sort().join(', ')
 const code = (n: string): string => `\`${n}\``
-const COMMON = ['fragment_tolerance', 'fragment_tolerance_unit', 'ion_series', 'ion_series_hybrid', 'fixed_modifications']
+const COMMON = COMMON_BLOCK
 
 /// Where @p name is in the window, per workflow.
 function where(name: string): string {
@@ -164,6 +164,10 @@ describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
         else expect(v, `${W[t.id]} ${k}`).toBe(want)
       }
     }
+    // The value the form shows with MSFragger, trypsin and the search
+    // configuration on (paramLayout MSF_RECIPE), stated in the W5 row.
+    const w5 = table.split('\n').find((l) => l.startsWith('| W5 |')) ?? ''
+    expect(w5).toContain(`the form shows the CLI's recipe value ${MSF_RECIPE.shortlist_max_evalue})`)
     // threads is the same in every workflow and stated once, in the shared
     // row, with progress, which the app always sends.
     const all = table.split('\n').find((l) => l.startsWith('| all run workflows |')) ?? ''

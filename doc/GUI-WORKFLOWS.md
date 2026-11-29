@@ -106,7 +106,7 @@ The table below numbers the workflows W1 to W7, as the rest of this spec does.
 | W4 | `species true`, `extension 2` (validated in the paper: seed 3 + 2 x 2 = k 7) |
 | W5 | `shortlist_out`, `fasta_out`, `search_config_out`, plus the shortlist recipe of doc/SHORTLIST.md: `tag_length 4`, `extension 6`, `shortlist_min_spectra 1`, `shortlist_gapped true`, `recon_min_length 6`, `shortlist_max_evalue 100`, `recon_missed_cleavages 2` (from 1.16.2; 1.16.1 and earlier sent `extension 3` at tag length 3; E-value 100 from 1.16.4, the value of the metaproteome held-out PASS, 10 before; with MSFragger, trypsin and the search configuration on, the form shows the CLI's recipe value 10). The recipe is **not validated**: with MSFragger and the tryptic shortlist it passed its second held-out test and failed the third. The GUI sets it for every engine and protease as its default recipe, and the workflow help says so. |
 | W6 | `census true`, `census_score true`, `census_sorted_out` |
-| W7 | `digest_out`, `label_out`, `alkylation_out`, `glyco true`, `species true`, `extension 2`; all spectra (no `subsample_fraction`). From 1.16 the alkylation report is on and every spectrum is read: the report needs no database (its call is read off the tags), and on all spectra at extension 2 enough cysteines vote (PXD000001: methylthio, 52 of 69 votes), where 10% of the spectra (the earlier default) gave 8 votes and no call. Before 1.16 it placed on the shipped human proteome, which needs tags of 8+ residues. |
+| W7 | `digest_out`, `label_out`, `alkylation_out`, `glyco true`, `species true`, `extension 2`; all spectra (no `subsample_fraction`). From 1.16 the alkylation report is on and every spectrum is read: the report needs no database (its call is read off the tags), and on all spectra at extension 2 enough cysteines vote (PXD000001: methylthio, 52 of 69 votes), where 10 % of the spectra (the earlier default) gave 8 votes and no call. Before 1.16 it placed on the shipped human proteome, which needs tags of 8+ residues. |
 
 ## 2. Parameters per workflow
 
@@ -132,8 +132,8 @@ so where they are offered):
 <!-- /generated:presets -->
 
 - The Instrument preset is matched by value: 20 ppm with b/y ions shows
-  "Orbitrap/TOF HCD", not "custom" (Astral at 20 ppm has the same values
-  and shows as Orbitrap/TOF HCD).
+  "Orbitrap/TOF HCD", not "custom" (Astral at 20 ppm has the same values:
+  it shows as Astral when chosen, else as Orbitrap/TOF HCD).
 - While `tolerance_by_analyzer` is on (the default; Advanced › Fragment
   tolerance by analyzer), ion-trap MS2 that the file marks as such is
   tagged at the ion-trap tolerance (`fragment_tolerance_itms`, 0.5 Da by
@@ -339,9 +339,9 @@ Rules:
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
 parameters and why), `tasks.ts` and `products.ts`. "Where it is" lists every
-place the parameter can be set; every parameter of the form is also under
-its Advanced heading, open in its home workflow and under "Other analyses"
-in the others. A workflow that writes another home's report by default
+place the parameter can be set, per workflow. Advanced shows a parameter
+under its heading in every workflow whose earlier steps do not already show
+it (open in its home workflow, under "Other analyses" in the others). A workflow that writes another home's report by default
 leads with that home's groups too (`Task.leadGroups` in `tasks.ts`): W7
 writes the species report, so Species, Species, advanced and Taxonomy follow
 Digest and labels, Alkylation and Glycopeptides in W7, open, and are not
@@ -564,11 +564,13 @@ every results tab.
 1. Step 1 shows exactly 7 workflow tiles in the order of section 1, each
    with a blurb of at most 1 line and its products. "Open results" is not a
    tile; Open earlier results… is in the page header.
-2. Setup shows the numbered cards in this order: Input, Workflow, Settings,
-   Outputs, Advanced. The Run bar holds only the plan line, Copy command
-   line, Export INI… and Run.
-3. Per workflow, Settings shows the Common block plus exactly the fields of
-   section 2.2 (at most 6 incl. inputs) and nothing else. Generate tags shows
+2. Setup shows the four steps in this order: Task, Inputs, Settings,
+   Outputs & run, with Advanced in Settings (doc/GUI-SETUP-WIZARD.md). The
+   action bar holds the plan line, Copy command line, Export INI…, Back,
+   Run and Next.
+3. Per workflow, Inputs shows the Common block (About these spectra) and
+   the inputs of section 2.2, and Settings exactly its basic fields and
+   nothing else. Generate tags shows
    no Species, Glyco, Digest or Reconciliation field.
 4. Every basic field has a one-line help under it and a (?) control. The
    (?) popover shows the CLI flag and default.

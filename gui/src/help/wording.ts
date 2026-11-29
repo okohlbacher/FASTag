@@ -52,11 +52,15 @@ export interface WordingHit {
   text: string
 }
 
+/// Object keys whose value a screen shows (a menu item's or a chart's
+/// label): a single word there is text too.
+const LABEL_KEYS = new Set(['label', 'title', 'text', 'note', 'hint', 'tip', 'tooltip', 'caption', 'heading', 'summary', 'message', 'placeholder', 'ariaLabel'])
+
 /// Style properties: a value such as '20%' is CSS, not text.
 const STYLE_KEYS = /^(?:width|height|min[A-Z]\w*|max[A-Z]\w*|left|right|top|bottom|inset|flex\w*|grid\w*|margin\w*|padding\w*|transform|background\w*|font\w*|lineHeight|gap|opacity|border\w*|translate|scale)$/
 
 /// JSX attributes a user reads.
-const UI_ATTRS = new Set(['title', 'aria-label', 'aria-description', 'placeholder', 'alt', 'label', 'summary', 'caption', 'description', 'more', 'tip', 'question', 'text', 'note', 'hint'])
+const UI_ATTRS = new Set(['title', 'aria-label', 'aria-description', 'aria-valuetext', 'aria-roledescription', 'placeholder', 'alt', 'label', 'summary', 'caption', 'description', 'more', 'tip', 'question', 'text', 'note', 'hint'])
 /// Elements whose text is a command-line block.
 const CODE_ELEMENTS = new Set(['code', 'kbd', 'pre', 'C', 'samp'])
 /// Calls whose string arguments are not text: module paths, matching, DOM.
@@ -114,7 +118,8 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
     kids.forEach((k, i) => {
       const prev = kids[i - 1]
       // The number is an expression, not a literal such as {' '}.
-      const number = prev?.type === 'JSXExpressionContainer' && (prev.expression as Node)?.type !== 'Literal' && (prev.expression as Node)?.type !== 'JSXEmptyExpression'
+      const pe = prev?.type === 'JSXExpressionContainer' ? (prev.expression as Node) : undefined
+      const number = !!pe && pe.type !== 'JSXEmptyExpression' && (pe.type !== 'Literal' || typeof pe.value === 'number')
       if (pct(k) && number && !ctx.skip) {
         const v = k.type === 'JSXText' ? String(k.value) : String((k.expression as Node).value)
         push(k.start, `0${v}`, ctx.code)
@@ -155,7 +160,13 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
           // arrays and JSX passed through it are checked (a chart's labels).
           const v = node.value as Node | null
           const e = v?.type === 'JSXExpressionContainer' ? (v.expression as Node) : v
-          if (!e || e.type === 'Literal' || e.type === 'TemplateLiteral') return
+          const own = (x: Node | undefined): boolean =>
+            !x ||
+            x.type === 'Literal' ||
+            x.type === 'TemplateLiteral' ||
+            (x.type === 'ConditionalExpression' && own(x.consequent as Node) && own(x.alternate as Node)) ||
+            (x.type === 'LogicalExpression' && own(x.right as Node))
+          if (!e || own(e)) return
           walk(e, { ...ctx, ui: false, attr: false })
           return
         }
@@ -203,7 +214,7 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         const key = node.key as Node
         const kn = key.type === 'Identifier' ? String(key.name) : key.type === 'Literal' ? String(key.value) : ''
         if (STYLE_KEYS.test(kn)) return
-        walk(node.value, ctx)
+        walk(node.value, LABEL_KEYS.has(kn) ? { ...ctx, ui: true, attr: false } : ctx)
         return
       }
       case 'SwitchCase':

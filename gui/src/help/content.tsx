@@ -283,8 +283,9 @@ export const START: HelpPage = {
             No paths are stored: input files such as a FASTA are left out, and a report is stored by its name and
             written next to the current tags file. The app also remembers the parameters of the last run, but they
             are never used on their own: <strong>Continue last run (n)</strong> at the top right of step 1 offers the n settings of the last run,
-            and none of them is used until you click it. <strong>Presets → Load FASTag defaults</strong> sets every parameter
-            back to FASTag&apos;s default.
+            and none of them is used until you click it. <strong>Presets → Load FASTag defaults</strong> sets the parameters
+            back to FASTag&apos;s defaults; like a task, it keeps the input files and an Instrument or Fixed
+            modifications you changed (the line in Inputs says so, and <strong>Undo</strong> brings back the form).
           </p>
           <p>
             <strong>Export INI…</strong> writes the parameters a run would use as an INI file;{' '}
@@ -551,7 +552,7 @@ export const TAGS: HelpPage = {
             </tbody>
           </table>
           <p>
-            An unvalidated preset was not tested against the benchmark the others were chosen on. Electron-activated
+            An unvalidated preset has not passed a held-out test on the benchmark the others were chosen on. Electron-activated
             spectra are told apart by the file&apos;s activation information under ion series auto, which reads MGF and
             mzPeak spectra as b/y; the Ion series field can set c/z for all spectra instead.
             While <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default,
@@ -1497,7 +1498,7 @@ export const GLOSSARY: GlossEntry[] = [
   { id: 'gloss-by-ions', term: 'b and y ions', text: <>The two pieces of a peptide broken between two residues: the b ion keeps the N-terminus, the y ion the C-terminus. <L to="tags-spectrum">MS2 spectrum</L>.</> },
   { id: 'gloss-census', term: 'Identifiability table (census)', text: <>One row per MS2 spectrum, tagged or not: counts of its peaks, figures of its best tag (E-value, length, confidence) and its status, but not the tag itself (<code>&lt;run&gt;.census.tsv</code>, with a run summary beside it). The Triage tab shows it, ranked when the run computed the identifiability score. <L to="workflow-triage">Identifiability triage</L>.</> },
   { id: 'gloss-centroid', term: 'Centroid and profile', text: <>A profile spectrum stores each ion as a curve of many points; a centroided one stores one peak per ion. FASTag works best on centroided MS2: profile mzML is tagged without centroiding and finds fewer tags; profile mzPeak is centroided as it is read. <L to="files-inputs">Input files</L>.</> },
-  { id: 'gloss-complement', term: 'Complementary ions (complement pairs)', text: <>Two fragments of the same cut, one from each end of the peptide, such as a b ion and a y ion: their neutral masses add up to the precursor&apos;s neutral mass. A tag whose peaks have such partners scores better. <L to="results-evalue">E-value</L>.</> },
+  { id: 'gloss-complement', term: 'Complementary ions (complement pairs)', text: <>Two fragments of the same cut, one from each end of the peptide, such as a b ion and a y ion: their neutral masses add up to the precursor&apos;s neutral mass (for c and z• ions, plus one hydrogen). A tag whose peaks have such partners scores better. <L to="results-evalue">E-value</L>.</> },
   { id: 'gloss-decoy', term: 'Target and decoy', text: <>Targets are the real sequences being tested. Decoys are artificial sequences, tags or spectra used to model chance matches. Their usefulness depends on how well they reproduce false results; they are different from an entrapment database of real proteins known to be absent. <L to="results-nofdr">Error-rate limits</L>.</> },
   { id: 'gloss-e-value', term: 'E-value', text: <>FASTag&apos;s score for a tag: a model-based probability that peaks this good form a tag by chance (from peak strength, mass fit and, when available, <L to="gloss-complement">complementary ions</L>), multiplied by the number of candidate tags the spectrum gave. A gapped tag also receives a penalty. Lower is better: a spectrum whose best tag is at 0.01 or below has a <L to="gloss-strong-tag">strong tag</L>. It ranks tags; it is not a calibrated count of chance tags and not an error rate. <L to="results-evalue">E-value</L>.</> },
   { id: 'gloss-entrapment', term: 'Entrapment database', text: <>Proteins of organisms the sample cannot contain. Matches to them show how often tags match by chance. <L to="results-nofdr">q_db</L>.</> },
@@ -1522,7 +1523,7 @@ export const GLOSSARY: GlossEntry[] = [
   { id: 'gloss-sdrf', term: 'SDRF', text: <>Sample and Data Relationship Format: a tab-separated metadata file connecting samples, preparation and instrument information to data files. The GUI compares these annotations with batch results and run settings, and can export proposed corrections for review. Loading an SDRF does not configure the run. <L to="workflow-sdrf">SDRF comparison</L>.</> },
   { id: 'gloss-seed', term: 'Seed', text: <>A first tag of exactly tag length residues, before extension. <L to="tags-seed">Seeds</L>.</> },
   { id: 'gloss-silac', term: 'SILAC', text: <>Labelling by growing cells in medium containing heavy K and R (for example Lys8, Arg10). <L to="digest-labels">Labels</L>.</> },
-  { id: 'gloss-strong-tag', term: 'Strong tag', text: <>A spectrum&apos;s best tag with an <L to="gloss-e-value">E-value</L> of 0.01 or below. The Run QC tag yield counts spectra with a strong tag. Identifiability triage uses the <L to="param-census_triage_evalue">Triage E-value</L> instead (0.01 by default): FASTag marks the candidates in the table with the run&apos;s value, and the headline counts the spectra at or below the run&apos;s value when this app has the run&apos;s settings, else at or below 0.01. A strong tag is still not an identification. <L to="workflow-triage">Identifiability triage</L>.</> },
+  { id: 'gloss-strong-tag', term: 'Strong tag', text: <>A spectrum&apos;s best tag with an <L to="gloss-e-value">E-value</L> of 0.01 or below. The Run QC tag yield is the share of the MS2 spectra read that have a strong tag. Identifiability triage uses the <L to="param-census_triage_evalue">Triage E-value</L> instead (0.01 by default): with identifications given, FASTag marks the unidentified spectra at or below the run&apos;s value as candidates in the table, and the headline counts the spectra at or below the run&apos;s value when this app has the run&apos;s settings, else at or below 0.01. A strong tag is still not an identification. <L to="workflow-triage">Identifiability triage</L>.</> },
   { id: 'gloss-tag', term: 'Sequence tag', text: <>A short piece of peptide sequence read from the distances between peaks of an MS2 spectrum. <L to="tags-tag">Sequence tag</L>.</> },
   { id: 'gloss-tagged', term: 'Tagged spectrum', text: <>A spectrum with at least one reported tag: a tag passed the <L to="param-max_evalue">E-value cutoff</L> (20 by default). For a gapped tag the cutoff applies before the gap penalty, so its printed E-value can be higher than the cutoff. Tagged says that a tag was written, not that it is right; a <L to="gloss-strong-tag">strong tag</L> is the stricter count. <L to="results-evalue">E-value</L>.</> },
   { id: 'gloss-taxon', term: 'Taxon and rank', text: <>A group of organisms in the NCBI taxonomy, such as the genus Homo; its rank is its level (species, genus, family …). <L to="species-howto">Species detection</L>.</> },

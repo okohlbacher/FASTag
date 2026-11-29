@@ -201,6 +201,9 @@
   "setup/tasks.ts\tunimod": [
     "Blind modification search: mass shifts between tags and a protein database (your FASTA or a shipped proteome), with sites and UniMod names, and the mass shifts by residue."
   ],
+  "shell/HistoryView.tsx\treveal": [
+    "Reveal"
+  ],
   "shell/HistoryView.tsx\tsettings-into-form": [
     "Settings into form"
   ],
