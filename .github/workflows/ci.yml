@@ -4311,7 +4311,9 @@ jobs:
           [ "$(norm "$RUNNER_TEMP/release.json")" = "$(norm "$RUNNER_TEMP/final.json")" ] \
             || { echo "::error::the draft changed after the inventory: not publishing"; diff <(norm "$RUNNER_TEMP/release.json") <(norm "$RUNNER_TEMP/final.json") || true; exit 1; }
           [ "$PUBLISH" = true ] || { echo "not a tag push: the checks passed, the release stays a draft"; exit 0; }
-          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"'
+          # tag_name too: a draft made through the API can carry a placeholder tag
+          # (untagged-...), which publishing alone keeps (v1.16.5).
+          gh api -X PATCH "repos/$GH_REPO/releases/$ID" -f tag_name="$REL" -F draft=false --jq '"published: \(.html_url) (draft \(.draft))"'
 
   # ------------------------------------------------- Homebrew tap (macOS)
   # okohlbacher/homebrew-fastag carries two casks (fastag = the desktop app,
