@@ -1,6 +1,7 @@
 import type { HelpPage } from './content'
 import { HelpLink as L } from './HelpLink'
-import { HISTORY_REVEAL, HISTORY_USE_SETTINGS } from './terms'
+import { HISTORY_REVEAL, HISTORY_USE_SETTINGS, groupOf } from './terms'
+import { humanName } from '../paramLayout'
 
 // Guides for the result and batch workflows. Keep thresholds and action
 // descriptions aligned with overview.ts, batchSummary.ts and ReconView.tsx.
@@ -182,7 +183,8 @@ export const WORKFLOWS: HelpPage = {
           <p>
             The workflow sets the shortlist recipe of doc/SHORTLIST.md (tag length 4, extension 6, at least 1 spectrum per
             shortlisted protein, gapped placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages) as its default recipe.
-            With MSFragger and trypsin, Settings shows E-value 10 instead, FASTag&apos;s own recipe value, unless you entered another.
+            With MSFragger, trypsin and the Search-engine configuration on, Advanced › {groupOf('shortlist_max_evalue')} shows
+            E-value 10 instead, FASTag&apos;s own recipe value, unless you entered another.
             With E-value 100 it passed its held-out test on large metaproteome databases (PXD045390, Sage: 96 % of the
             full-search peptides kept with 20–33 % of the proteins). FASTag&apos;s own recipe default, E-value 10, is <strong>not validated</strong>: with
             MSFragger and the tryptic shortlist it passed its second held-out test and failed the third (8 new runs:
@@ -205,7 +207,8 @@ export const WORKFLOWS: HelpPage = {
           <p>
             <strong>Identifiability triage</strong> writes one row per MS/MS spectrum, tagged or not, ranks the
             spectra by an identifiability score, and opens the ranking in the <strong>Triage</strong> tab. Give the
-            identifications of the same run (idXML or mzIdentML with q-values) to mark which spectra your search
+            identifications of the same run (idXML or mzIdentML with q-values, or see{' '}
+            <L to="param-census_ids_accept">{humanName('census_ids_accept')}</L> for a file without them) to mark which spectra your search
             identified; an unidentified spectrum with a good tag is a triage candidate.
           </p>
           <p>
@@ -215,15 +218,18 @@ export const WORKFLOWS: HelpPage = {
           <p>
             <strong>Reading the overview.</strong> Above the table, the overview counts every spectrum, regardless
             of the filter. The headline is the share of the processed spectra whose best tag is at or below the{' '}
-            <L to="param-census_triage_evalue">Triage E-value</L> the run used, as its tile says (0.01 by default, a{' '}
-            <L to="gloss-strong-tag">strong tag</L>; for a table no run of this app wrote, 0.01). The candidates are the
+            <L to="param-census_triage_evalue">Triage E-value</L>, as its tile says: the value of the run when this
+            app&apos;s History has the run&apos;s settings, else 0.01 (the default, a{' '}
+            <L to="gloss-strong-tag">strong tag</L>), which can differ from the value FASTag marked the candidates
+            with. The candidates are the
             ones FASTag marked in the table. A spectrum with any tag that passed the{' '}
             <L to="param-max_evalue">E-value cutoff</L> (20 by default) counts as{' '}
             <L to="gloss-tagged">tagged</L>; that is not a quality call. The first chart compares the peptide length the
             precursor mass implies with the length of the tags; if every tag has the same length (Extension 0),
             the tag length tells you nothing. The second shows how many tags a spectrum gives for its peaks, up to
             the <L to="param-max_tags">Tags per spectrum</L> limit (per seed length). The third shows how much
-            of the peptide the tags cover; on an older table without a residue cover it is approximate. Without
+            of the peptide the tags cover; on a table from an older FASTag it is approximate: without a residue
+            cover, or with one that read every tag as y ions and can count too many. Without
             a <L to="param-fasta">Filter database</L> match the app cannot tell a b from a y reading, so the cover
             is folded: a lower bound, marked approximate. A gapped tag also makes the cover a lower bound, since a gap
             does not say where its two residues meet.
@@ -279,7 +285,7 @@ export const WORKFLOWS: HelpPage = {
             <li>Switch the gap plot between <strong>Chart</strong> and <strong>Bins</strong> (a table of the plotted bins with a shift; the Mass-shift table below has sites and Unimod names). The chart still draws the zero bin, truncated, as a reference. Change the gap range to inspect outlying peaks; the chart reports peaks outside the shown range and any clipped zero peak. Arrow keys step through peaks when the chart is focused.</li>
             <li>Unimod marks show known mass changes near a peak; the checkbox beside the chart shows all of them. A nearby mark, or an explanation FASTag gives for a peak, is a hypothesis, not an identified modification. Opening a delta table without its mass-gap report uses an explicitly labelled, assumed 0.5 Da matching window.</li>
             <li>In the placement table, <strong>Contains</strong> searches spectrum, tag, protein or peptide. <strong>|Δ| at least (Da)</strong> filters by the size of the gap in either direction. <strong>Interpretation</strong> selects modification, substitution or unexplained rows; <strong>One flank off</strong> keeps placements with a gap localized to one side of the tag.</li>
-            <li>Every table of this tab (Bins, the Mass-shift table, By residue, the placements and Spectra per mass shift) lists only gaps of 0.5 Da or more: a gap nearer 0 Da is an unshifted placement (no modification), and a line under each table gives the spectra, or placements, it leaves out. The files keep them, and the Placed spectra, Shifted (≥ 0.5 Da) and Placements counts above and the Overview count them as before.</li>
+            <li>Every table of this tab (Bins, the Mass-shift table, By residue, the placements and Spectra per mass shift) lists only gaps of 0.5 Da or more in size (−0.98 Da is listed): a gap nearer 0 Da is an unshifted placement (no modification), and a line under each table gives the spectra, or placements, it leaves out. The files keep them, and the Placed spectra, Shifted (≥ 0.5 Da) and Placements counts above and the Overview count them as before.</li>
             <li>The tab fills the window&apos;s width, and its tables grow with the window&apos;s height (never below 420 px); on a small window they scroll in their own box.</li>
             <li><strong>By residue</strong>, beside the Mass-shift table, shows the same mass shifts as a matrix over the residues, for one run or several pooled: see <L to="workflow-shift-residues">Mass shifts by residue</L>.</li>
           </ul>

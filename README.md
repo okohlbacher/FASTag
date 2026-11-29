@@ -297,7 +297,7 @@ placed too few spectra with an extension below 3 it offers the run with extensio
 `-delta_out` opened without its run's `-massgap_out` beside it is matched with an assumed
 0.5 Da window, and the chart says so. Its **By residue** view is the `residues` column as a
 mass-shift × residue matrix, for one run or the tables of several runs pooled by mass. The tab's
-tables (bins, mass shifts, placements, spectra per shift) do not list gaps under 0.5 Da (unshifted
+tables (bins, mass shifts, placements, spectra per shift) do not list gaps under 0.5 Da in size (unshifted
 placements), which the files keep, and the tab uses the full window width. Tables up to 128 MB open in the app; larger ones
 open only in a spreadsheet. A **Glyco** tab lists the `-glyco_out` spectra, flagged ones first by their
 oxonium intensity. Setup goes through four steps (Task, Inputs, Settings,

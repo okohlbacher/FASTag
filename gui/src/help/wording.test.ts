@@ -53,6 +53,10 @@ describe('wording lint', () => {
     expect(rules('const a = <p>q below 1E-3 and .1e-3</p>')).toEqual(['e-notation'])
     expect(rules('const a = <span>{pct}% of the spectra</span>')).toEqual(['percent'])
     expect(rules('const a = <Chart legend={<span>UniMod</span>} className="a b" />')).toEqual(['unimod'])
+    expect(rules('const a = <>{pct}%</>')).toEqual(['percent'])
+    expect(rules("const a = <span>{pct}{'%'}</span>")).toEqual(['percent'])
+    expect(rules("const label = '1E-3'")).toEqual(['e-notation'])
+    expect(rules('const a = <stop offset="20%" />')).toEqual([])
   })
 
   it('flags each rule and leaves its look-alikes alone', () => {
@@ -92,7 +96,10 @@ describe('wording lint', () => {
       for (const h of all) if (!STRICT(h.file)) (out[`${h.file}\t${h.rule}`] ??= []).push(h.text)
       writeFileSync(process.env.WORDING_BASELINE, JSON.stringify(Object.fromEntries(Object.entries(out).sort()), null, 2) + '\n')
     }
-    expect(fresh).toEqual([])
+    expect(
+      fresh,
+      'new wording hits: fix them (the rules are in src/help/wording.ts). A hit in a string you only edited must be fixed too; then remove its old entry from wording-baseline.json. Do not regenerate the baseline to accept a new hit.'
+    ).toEqual([])
     const stale = [...left].flatMap(([k, v]) => v.map((t) => `${k}: ${t}`))
     expect(stale, 'fixed hits still in wording-baseline.json: remove them (or regenerate it with WORDING_BASELINE)').toEqual([])
   })

@@ -66,7 +66,7 @@ type Node = { type: string; start: number; end: number; [k: string]: unknown }
 
 /// Prose: two words of letters at least, so keys, paths, class names and
 /// single tokens are not checked.
-const prose = (s: string): boolean => /[A-Za-z]{2,}[^\S\n]+[A-Za-z(]/.test(s) || /\d%/.test(s) || /\bCLI\b/.test(s) || /\de[-+]?\d/.test(s)
+const prose = (s: string): boolean => /[A-Za-z]{2,}[^\S\n]+[A-Za-z(]/.test(s) || /\d%/.test(s) || /\bCLI\b/.test(s) || /\d[eE][-+]?\d/.test(s)
 
 function elementName(n: Node): string {
   const o = (n.openingElement as Node | undefined)?.name as Node | undefined
@@ -94,14 +94,30 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
   const ast = parseAst(source, { lang }) as unknown as Node
   const lineAt = (pos: number): number => source.slice(0, pos).split('\n').length
   const out: { line: number; text: string; code: boolean }[] = []
-  type Ctx = { code: boolean; skip: boolean; ui: boolean }
+  // attr: inside a prop that is not text: its JSX is shown, its strings
+  // (offset="20%", a class name) are not.
+  type Ctx = { code: boolean; skip: boolean; ui: boolean; attr?: boolean }
   const push = (pos: number, text: string, code: boolean): void => {
     const t = text.replace(/\s+/g, ' ').trim()
     if (t !== '') out.push({ line: lineAt(pos), text: t, code })
   }
   // A string a JSX element shows (ctx.ui) is text whatever its length;
   // elsewhere only prose is.
-  const isText = (s: string, ctx: Ctx): boolean => !ctx.skip && (ctx.ui ? /[A-Za-z%]/.test(s) : prose(s))
+  const isText = (s: string, ctx: Ctx): boolean => !ctx.skip && !ctx.attr && (ctx.ui ? /[A-Za-z%]/.test(s) : prose(s))
+  // The children of an element or fragment: a number shown just before
+  // "%" ({pct}% or {pct}{'%'}) reads as "0%".
+  const children = (kids: Node[], ctx: Ctx): void => {
+    const pct = (k: Node | undefined): boolean =>
+      !!k &&
+      ((k.type === 'JSXText' && /^%/.test(String(k.value))) ||
+        (k.type === 'JSXExpressionContainer' && (k.expression as Node)?.type === 'Literal' && /^%/.test(String((k.expression as Node).value))))
+    kids.forEach((k, i) => {
+      if (pct(k) && kids[i - 1]?.type === 'JSXExpressionContainer' && !pct(kids[i - 1]) && !ctx.skip) {
+        const v = k.type === 'JSXText' ? String(k.value) : String((k.expression as Node).value)
+        push(k.start, `0${v}`, ctx.code)
+      } else walk(k, ctx)
+    })
+  }
   const walk = (n: unknown, ctx: Ctx): void => {
     if (Array.isArray(n)) {
       for (const c of n) walk(c, ctx)
@@ -121,24 +137,18 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
       case 'JSXElement': {
         const name = elementName(node)
         const code = ctx.code || CODE_ELEMENTS.has(name) || /\b(cli|flag)\b/.test(classOf(node))
-        walk(node.openingElement, { ...ctx, code, ui: false })
-        // A number shown just before "%": {pct}% reads as "0%".
-        const kids = (node.children as Node[]) ?? []
-        kids.forEach((k, i) => {
-          if (k.type === 'JSXText' && /^%/.test(String(k.value)) && kids[i - 1]?.type === 'JSXExpressionContainer' && !ctx.skip)
-            push(k.start, `0${String(k.value)}`, code)
-          else walk(k, { ...ctx, code, ui: true })
-        })
+        walk(node.openingElement, { ...ctx, code, ui: false, attr: false })
+        children((node.children as Node[]) ?? [], { ...ctx, code, ui: true, attr: false })
         return
       }
       case 'JSXFragment':
-        walk(node.children, { ...ctx, ui: true })
+        children((node.children as Node[]) ?? [], { ...ctx, ui: true, attr: false })
         return
       case 'JSXAttribute': {
         const nm = String((node.name as Node).name ?? '')
         // Another prop is not text, but JSX passed through it is shown.
         if (!UI_ATTRS.has(nm)) {
-          walk(node.value, { ...ctx, ui: false })
+          walk(node.value, { ...ctx, ui: false, attr: true })
           return
         }
         const v = node.value as Node | null
@@ -146,7 +156,7 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
           push(v.start, v.value, ctx.code)
           return
         }
-        walk(v, { ...ctx, skip: false, ui: true })
+        walk(v, { ...ctx, skip: false, ui: true, attr: false })
         return
       }
       case 'JSXText':

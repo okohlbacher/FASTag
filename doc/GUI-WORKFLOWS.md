@@ -104,7 +104,7 @@ The table below numbers the workflows W1 to W7, as the rest of this spec does.
 | W2 | `qc_out` |
 | W3 | `recon_out`, `delta_out`, `delta_spectra_out`, `delta_counts_out`, `extension 3` |
 | W4 | `species true`, `extension 2` (validated in the paper: seed 3 + 2 x 2 = k 7) |
-| W5 | `shortlist_out`, `fasta_out`, `search_config_out`, plus the shortlist recipe of doc/SHORTLIST.md: `tag_length 4`, `extension 6`, `shortlist_min_spectra 1`, `shortlist_gapped true`, `recon_min_length 6`, `shortlist_max_evalue 100`, `recon_missed_cleavages 2` (from 1.16.2; 1.16.1 and earlier sent `extension 3` at tag length 3; E-value 100 from 1.16.4, the value of the metaproteome held-out PASS, 10 before; with MSFragger chosen the form shows the CLI's recipe value 10). The recipe is **not validated**: with MSFragger and the tryptic shortlist it passed its second held-out test and failed the third. The GUI sets it for every engine and protease as its default recipe, and the workflow help says so. |
+| W5 | `shortlist_out`, `fasta_out`, `search_config_out`, plus the shortlist recipe of doc/SHORTLIST.md: `tag_length 4`, `extension 6`, `shortlist_min_spectra 1`, `shortlist_gapped true`, `recon_min_length 6`, `shortlist_max_evalue 100`, `recon_missed_cleavages 2` (from 1.16.2; 1.16.1 and earlier sent `extension 3` at tag length 3; E-value 100 from 1.16.4, the value of the metaproteome held-out PASS, 10 before; with MSFragger, trypsin and the search configuration on, the form shows the CLI's recipe value 10). The recipe is **not validated**: with MSFragger and the tryptic shortlist it passed its second held-out test and failed the third. The GUI sets it for every engine and protease as its default recipe, and the workflow help says so. |
 | W6 | `census true`, `census_score true`, `census_sorted_out` |
 | W7 | `digest_out`, `label_out`, `alkylation_out`, `glyco true`, `species true`, `extension 2`; all spectra (no `subsample_fraction`). From 1.16 the alkylation report is on and every spectrum is read: the report needs no database (its call is read off the tags), and on all spectra at extension 2 enough cysteines vote (PXD000001: methylthio, 52 of 69 votes), where 10% of the spectra (the earlier default) gave 8 votes and no call. Before 1.16 it placed on the shipped human proteome, which needs tags of 8+ residues. |
 
@@ -134,10 +134,12 @@ so where they are offered):
 - The Instrument preset is matched by value: 20 ppm with b/y ions shows
   "Orbitrap/TOF HCD", not "custom" (Astral at 20 ppm has the same values
   and shows as Orbitrap/TOF HCD).
-- Ion-trap MS2 that the file marks as such is tagged at the ion-trap
-  tolerance (0.5 Da) whatever the preset (Advanced › Fragment tolerance by
-  analyzer, `tolerance_by_analyzer`, on by default); the preset's tolerance
-  applies to every other spectrum and to the reports.
+- While `tolerance_by_analyzer` is on (the default; Advanced › Fragment
+  tolerance by analyzer), ion-trap MS2 that the file marks as such is
+  tagged at the ion-trap tolerance (`fragment_tolerance_itms`, 0.5 Da by
+  default) whatever the preset; the preset's tolerance applies to every
+  other spectrum and to the placement and mass-shift reports. With it off,
+  the preset's tolerance applies to every spectrum.
 - Custom shows the value and unit fields inline.
 - The tolerance preset is removed from the Run bar.
 
@@ -365,8 +367,8 @@ under "Other analyses" there.
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
 | Tagging, advanced (global) | `gap_penalty` | Gap penalty | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `diversity` | Diversity | Advanced (all) |  |
-| Tagging, advanced (global) | `orientation` | Orientation | Advanced (all); needs Filter database or Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation proteome |  |
-| Tagging, advanced (global) | `isobaric_tolerance` | Isobaric tolerance | Advanced (all); needs Filter database or Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation proteome |  |
+| Tagging, advanced (global) | `orientation` | Orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
+| Tagging, advanced (global) | `isobaric_tolerance` | Isobaric tolerance | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
 | Keep only tags found in a database (global) | `fasta` | Filter database | Inputs, optional (W1, W3); Advanced (W2, W4, W6, W7) |  |
 | Keep only tags found in a database (global) | `min_filter_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
@@ -374,11 +376,11 @@ under "Other analyses" there.
 | Sampling and checks (global) | `subsample_fraction` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
 | Sampling and checks (global) | `subsample_spectra` | Spectra to read, count | Spectra to read › Custom count… |  |
-| Sampling and checks (global) | `subsample_seed` | Random seed | Advanced (all); needs Spectra to read or Spectra to read, count |  |
-| Sampling and checks (global) | `acquisition_probe_spectra` | Spectra read by the DIA check | Advanced (all); needs DIA input |  |
+| Sampling and checks (global) | `subsample_seed` | Random seed | Advanced (all); needs Spectra to read set below all spectra |  |
+| Sampling and checks (global) | `acquisition_probe_spectra` | Spectra read by the DIA check | Advanced (all); needs DIA input set to refuse or warn |  |
 | Sampling and checks (global) | `check_header_charge` | Charge check mode | set by “Precursor charge check”; Advanced (all) |  |
-| Sampling and checks (global) | `check_header_margin` | Charge check margin | Advanced (all); needs Charge check mode |  |
-| Sampling and checks (global) | `check_header_out` | Charge check report | output “Precursor charge check”; Advanced (all); needs Charge check mode |  |
+| Sampling and checks (global) | `check_header_margin` | Charge check margin | Advanced (all); needs Charge check mode set to warn or both |  |
+| Sampling and checks (global) | `check_header_out` | Charge check report | output “Precursor charge check”; Advanced (all); needs Charge check mode set to warn or both |  |
 | Placement on the database (W3) | `recon_fasta` | Protein database | Inputs, required (W5); Inputs, optional (W3); Advanced (W1, W2, W4, W6, W7); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report |  |
 | Placement on the database (W3) | `recon_missed_cleavages` | Missed cleavages | Settings (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report | W5 2 |
 | Placement on the database (W3) | `recon_out` | Tag placements | output “Tag placements” (W3); Advanced (W1, W2, W4, W5, W6, W7) | W3 recon.tsv |
@@ -421,10 +423,10 @@ under "Other analyses" there.
 | Species, advanced (W4) | `species_max_kmer_share` | Maximum taxon share of a k-mer | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_min_margin` | Minimum lead over runner-up taxon | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_orientation` | Tag orientation | Advanced (all); needs Species report |  |
-| Species, advanced (W4) | `species_call_decoys` | Decoys per tag | Advanced (all); needs Species report and Presence call |  |
-| Species, advanced (W4) | `species_call_min_units` | Minimum spectra for a call | Advanced (all); needs Species report and Presence call |  |
-| Species, advanced (W4) | `species_call_params` | Call settings file | Advanced (all); needs Species report and Presence call |  |
-| Species, advanced (W4) | `species_pi0` | Share of absent taxa (pi0) | Advanced (all); needs Species report and Presence call |  |
+| Species, advanced (W4) | `species_call_decoys` | Decoys per tag | Advanced (all); needs Species report and Presence call set to Decoy |  |
+| Species, advanced (W4) | `species_call_min_units` | Minimum spectra for a call | Advanced (all); needs Species report and Presence call set to Decoy |  |
+| Species, advanced (W4) | `species_call_params` | Call settings file | Advanced (all); needs Species report and Presence call set to Decoy |  |
+| Species, advanced (W4) | `species_pi0` | Share of absent taxa (pi0) | Advanced (all); needs Species report and Presence call set to Decoy |  |
 | Taxonomy (W4) | `taxdb` | Species reference index | Inputs, optional (W4, W7); Advanced (W1, W2, W3, W5, W6); needs Species report |  |
 | Taxonomy (W4) | `taxonomy_nodes` | Taxonomy tree (nodes.dmp) | Advanced (W1, W2, W3, W5, W6); needs Species report |  |
 | Taxonomy (W4) | `taxonomy_names` | Taxonomy names (names.dmp) | Advanced (W1, W2, W3, W5, W6); needs Species report |  |
@@ -437,12 +439,12 @@ under "Other analyses" there.
 | Shortlist, advanced (W5) | `shortlist_min_spectra` | Minimum spectra per protein | Advanced (all); needs Protein shortlist or Reduced FASTA | W5 1 |
 | Shortlist, advanced (W5) | `shortlist_top` | Proteins kept at most | Advanced (all); needs Protein shortlist or Reduced FASTA |  |
 | Shortlist, advanced (W5) | `shortlist_parsimony` | Drop subsumed proteins | Advanced (all); needs Protein shortlist or Reduced FASTA |  |
-| Shortlist, advanced (W5) | `shortlist_specificity` | Cleavage specificity | Advanced (all); needs Protein shortlist or Reduced FASTA or Search-engine configuration and Protease |  |
-| Shortlist, advanced (W5) | `shortlist_gapped` | Count gapped placements | Advanced (all); needs Protein shortlist or Reduced FASTA and Protease | W5 true |
+| Shortlist, advanced (W5) | `shortlist_specificity` | Cleavage specificity | Advanced (all); needs (Protein shortlist or Reduced FASTA or Search-engine configuration) and Protease set to a rule other than Trypsin |  |
+| Shortlist, advanced (W5) | `shortlist_gapped` | Count gapped placements | Advanced (all); needs (Protein shortlist or Reduced FASTA) and Protease set to Trypsin | W5 true |
 | Shortlist, advanced (W5) | `shortlist_max_evalue` | E-value cutoff for placements | Advanced (all); needs Protein shortlist or Reduced FASTA | W5 100 |
 | Shortlist, advanced (W5) | `shortlist_force` | Write for non-tryptic runs | Advanced (all); needs Reduced FASTA or Search-engine configuration |  |
 | Shortlist, advanced (W5) | `shortlist_decoy_affix` | Decoy name markers | Advanced (all); needs Protein shortlist or Reduced FASTA |  |
-| Search configuration (W5) | `search_config_template` | Comet template | Inputs › About these spectra (W5); Advanced (W1, W2, W3, W4, W6, W7); needs Search-engine configuration and Search engine |  |
+| Search configuration (W5) | `search_config_template` | Comet template | Inputs › About these spectra (W5); Advanced (W1, W2, W3, W4, W6, W7); needs Search-engine configuration and Search engine set to Comet |  |
 | Search configuration (W5) | `search_decoy_prefix` | Decoy prefix | Advanced (all); needs Search-engine configuration |  |
 | Search configuration (W5) | `search_isotope_errors` | Precursor isotope errors | Advanced (all); needs Search-engine configuration |  |
 | Search configuration (W5) | `search_missed_cleavages` | Missed cleavages in the search | Advanced (all); needs Search-engine configuration |  |
@@ -455,7 +457,7 @@ under "Other analyses" there.
 | Identifiability (W6) | `census_summary_out` | Identifiability summary | output “Identifiability summary” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table |  |
 | Identifiability (W6) | `census_sorted_out` | Spectra ranked by identifiability | output “Spectra ranked by identifiability” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifiability score | W6 census_sorted.tsv |
 | Identifiability (W6) | `census_ids` | Identifications | Inputs, optional (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table |  |
-| Identifiability (W6) | `census_ids_fdr` | ID q-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifications and Accept hits |  |
+| Identifiability (W6) | `census_ids_fdr` | ID q-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifications and Accept hits set to q-value |  |
 | Identifiability (W6) | `census_triage_evalue` | Triage E-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifications |  |
 | Identifiability, advanced (W6) | `census_ids_accept` | Accept hits | Advanced (all); needs Identifiability table and Identifications |  |
 | Identifiability, advanced (W6) | `census_ids_exact` | Exact spectrum match | Advanced (all); needs Identifiability table and Identifications |  |
@@ -477,23 +479,23 @@ under "Other analyses" there.
 | Alkylation (W7) | `alkylation_proteome` | Alkylation proteome | Advanced (all); needs Alkylation report |  |
 | Alkylation (W7) | `alkylation_min_share` | Minimum share for a call | Advanced (all); needs Alkylation report or Alkylation from tags |  |
 | Alkylation (W7) | `alkylation_min_spectra` | Minimum spectra for a call | Advanced (all); needs Alkylation report or Alkylation from tags |  |
-| Alkylation (W7) | `alkylation_window` | Mass window | Advanced (all); needs Alkylation report and Protein database or Filter database or Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation proteome |  |
+| Alkylation (W7) | `alkylation_window` | Mass window | Advanced (all); needs Alkylation report and (a protein database or a named proteome) |  |
 | Glycopeptides (W7) | `glyco` | Oxonium flagging | set by “Glycopeptide report” | W7 true |
 | Glycopeptides (W7) | `glyco_out` | Glycopeptide report file | output “Glycopeptide report” (W7); Advanced (W1, W2, W3, W4, W5, W6); needs Oxonium flagging |  |
 | Glycopeptides (W7) | `glyco_min_fraction` | Minimum oxonium intensity | Advanced (all); needs Oxonium flagging |  |
 | Performance (global) | `threads` | Threads | Advanced (all) | W1 0, W2 0, W3 0, W4 0, W5 0, W6 0, W7 0 |
 | Fragment tolerance by analyzer (global) | `tolerance_by_analyzer` | Tolerance by analyzer | Advanced (all) |  |
-| Fragment tolerance by analyzer (global) | `fragment_tolerance_itms` | Ion-trap fragment tolerance (Da) | Advanced (all); needs Tolerance by analyzer |  |
+| Fragment tolerance by analyzer (global) | `fragment_tolerance_itms` | Ion-trap fragment tolerance (Da) | Advanced (all); needs Tolerance by analyzer on |  |
 | Peaks (global) | `no_deisotope` | Skip deisotoping | Advanced (all) |  |
 | Peaks (global) | `max_peaks` | Peaks kept | Advanced (all) |  |
 | Peaks (global) | `peaks_per_window` | Peaks per 100 Da | Advanced (all) |  |
 | Peaks (global) | `pick_profile` | Centroid profile spectra | Advanced (all) |  |
 | Charge and ions (global) | `ion_series` | Ion series | Instrument preset, Inputs › About these spectra (all); Advanced (all) |  |
-| Charge and ions (global) | `ion_series_hybrid` | Hybrid spectra (EThcD) | Instrument preset, Inputs › About these spectra (all); Advanced (all); needs Ion series |  |
+| Charge and ions (global) | `ion_series_hybrid` | Hybrid spectra (EThcD) | Instrument preset, Inputs › About these spectra (all); Advanced (all); needs Ion series set to auto |  |
 | Charge and ions (global) | `unknown_charge` | Precursors without a charge | Advanced (all) |  |
-| Charge and ions (global) | `charge_min` | Lowest charge tried | Advanced (all); needs Precursors without a charge or Charge check mode |  |
-| Charge and ions (global) | `charge_max` | Highest charge tried | Advanced (all); needs Precursors without a charge or Charge check mode |  |
-| Charge and ions (global) | `charge_infer_margin` | Charge margin | Advanced (all); needs Precursors without a charge or Charge check mode |  |
+| Charge and ions (global) | `charge_min` | Lowest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
+| Charge and ions (global) | `charge_max` | Highest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
+| Charge and ions (global) | `charge_infer_margin` | Charge margin | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
 | Charge and ions (global) | `isotope_error` | Precursor isotope error | Advanced (all) |  |
 | Complement pairs (global) | `complement_rule` | Complement pairs | Advanced (all) |  |
 | Complement pairs (global) | `complement_tolerance` | Complement tolerance | Advanced (all) |  |

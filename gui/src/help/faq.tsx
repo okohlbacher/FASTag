@@ -268,13 +268,13 @@ export const FAQ: FaqEntry[] = [
     question: 'The run wrote no tags, or very few',
     symptoms: <>The Tags tab says "The file has no tags", or shows far fewer tags than spectra.</>,
     causes: [
-      <>The <L to="gloss-tolerance">fragment tolerance</L> does not fit the instrument. A <L to="gloss-ppm">ppm</L> tolerance on ion-trap spectra finds almost nothing: on one ion-trap file, 20 ppm gave 3,007 tags and 0.3 Da gave 824,959. The log then warns that no two peaks are closer than the tolerance allows.</>,
+      <>The <L to="gloss-tolerance">fragment tolerance</L> does not fit the instrument. A <L to="gloss-ppm">ppm</L> tolerance on ion-trap spectra finds almost nothing: on one ion-trap file, 20 ppm gave 3,007 tags and 0.3 Da gave 824,959. For an MGF file, or with {humanName('tolerance_by_analyzer')} off, the log then warns that no two peaks are closer than the tolerance allows; otherwise there may be no warning.</>,
       <>The MS2 spectra in an mzML file are profile data (raw curves, not peaks). They are tagged without centroiding, which finds fewer tags.</>,
       <>A sequence database is set: only tags that occur in it are written.</>,
       <>The <L to="gloss-e-value">E-value</L> cutoff (<C>max_evalue</C>) is low, or the file holds no MS2 spectra.</>
     ],
     fixes: [
-      <>Set the Instrument to the analyser that measured the MS2 spectra: 20 ppm for Orbitrap, Astral and TOF data, Ion trap CID 0.5 Da for an ion trap. Ion-trap spectra that the file marks as such are tagged at 0.5 Da regardless of the preset (Advanced › {groupOf('tolerance_by_analyzer')}). See <L to="param-fragment_tolerance">Fragment tolerance</L>.</>,
+      <>Set the Instrument to the analyser that measured the MS2 spectra: 20 ppm for Orbitrap, Astral and TOF data, Ion trap CID 0.5 Da for an ion trap. While {humanName('tolerance_by_analyzer')} is on (the default, Advanced › {groupOf('tolerance_by_analyzer')}), ion-trap spectra that the file marks as such are tagged at the ion-trap tolerance (0.5 Da by default) regardless of the preset. See <L to="param-fragment_tolerance">Fragment tolerance</L>.</>,
       <>Centroid profile spectra first (for example with OpenMS PeakPickerHiRes or msconvert), or convert the run to mzPeak, which FASTag centroids as it reads.</>,
       <>Run once without a sequence database to see how many tags there are in total.</>
     ]
@@ -354,7 +354,7 @@ export const FAQ: FaqEntry[] = [
       <>Clear all three reference fields to use the bundled reference, or give all three.</>,
       <>If the taxonomy files that come with the app are missing, install the app again.</>,
       <>
-        For a build or install without the index: download {TAXONOMY_ASSET} from the release page and unpack it (for example with tar -xzf {TAXONOMY_ASSET}). Copy tax_k7.taxdb from its share-FASTag-taxonomy folder into the folder the check before the run names, or set the environment variable FASTAG_TAXONOMY_DIR to the unpacked share-FASTag-taxonomy folder itself, which holds the taxonomy files beside the index, and start the app again. The experimental decoy presence call also needs species_call.tsv in that folder, which the index-only download lacks (it is in data/taxonomy of the FASTag sources). Or turn the species report off.
+        For a build or install without the index: download {TAXONOMY_ASSET} from the release page and unpack it (for example with tar -xzf {TAXONOMY_ASSET}). Copy tax_k7.taxdb from its share-FASTag-taxonomy folder into the folder the check before the run names, or set the environment variable FASTAG_TAXONOMY_DIR to the unpacked share-FASTag-taxonomy folder itself, which holds the taxonomy files beside the index, and start the app again. The experimental decoy presence call also needs its settings file: species_call.tsv in that folder, which the index-only download lacks (it is in data/taxonomy of the FASTag sources), or a file of your own under <L to="param-species_call_params">{humanName('species_call_params')}</L>. Or turn the species report off.
       </>
     ]
   },
@@ -508,7 +508,7 @@ export const FAQ_BY_ID = new Map(FAQ.map((f) => [f.id, f]))
 export const CLASSES: [RegExp, string][] = [
   [/FASTAG_REFUSED reason=raw_dia|' is raw \S*DIA\b|-acquisition_check warn/, 'faq-raw-dia'],
   [/cannot reach the index k/, 'faq-species-short'],
-  [/-species: no |taxonomy directory|Failed to load (-taxdb|taxonomy)/, 'faq-species-reference'],
+  [/-species: no |taxonomy directory|Failed to load (-taxdb|taxonomy)|species_call\.tsv/, 'faq-species-reference'],
   [/shipped digest data|no shipped \w+ proteome|FASTAG_DIGEST_DIR|FASTAG_ALKYLATION_DIR/, 'faq-shipped-data'],
   [/Unknown modification/, 'faq-modification'],
   [/reach the minimum filter length/, 'faq-min-filter'],

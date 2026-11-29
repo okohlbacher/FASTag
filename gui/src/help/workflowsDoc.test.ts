@@ -64,9 +64,12 @@ function where(name: string): string {
   for (const k of [...new Set(under.map(([, k]) => k))])
     parts.push(`Inputs, under ${humanName(k)} once set (${ws(under.filter(([, x]) => x === k).map(([t]) => t))})`)
   // Each dependency must hold; within one, any of its settings will do.
+  // A dependency's own words (`say`, "Accept hits set to q-value") name the
+  // value it needs; else its settings, any of which will do.
   const needs = dependsOf(name)
     .filter((d) => !d.replaced)
-    .map((d) => masters(d).map(humanName).join(' or '))
+    .map((d) => (d.say ? d.say : masters(d).map(humanName).join(' or ')))
+    .map((t, _, all) => (all.length > 1 && / or /.test(t) ? `(${t})` : t))
   if (needs.length) parts.push(`needs ${needs.join(' and ')}`)
   return parts.join('; ')
 }
@@ -161,8 +164,13 @@ describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
         else expect(v, `${W[t.id]} ${k}`).toBe(want)
       }
     }
+    // threads is the same in every workflow and stated once, in the shared
+    // row, with progress, which the app always sends.
     const all = table.split('\n').find((l) => l.startsWith('| all run workflows |')) ?? ''
-    for (const [k, v] of Object.entries(TASKS[0].values).filter(([k]) => k === 'threads')) expect(all).toContain(`\`${k} ${String(v)}\``)
+    const threads = new Set(TASKS.map((t) => String(t.values.threads)))
+    expect([...threads]).toEqual(['0'])
+    expect([...all.split(' (')[0].matchAll(/`([a-z_]+) ([^`]+)`/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['threads 0'])
+    expect(all).toMatch(/`progress true`/)
   })
 
   it('a duplicated generated block is refused', () => {

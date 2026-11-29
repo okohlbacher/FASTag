@@ -114,9 +114,10 @@ export const START: HelpPage = {
             <li>
               Check the instrument suggestion and the checks below the input. Under About these spectra (step 2), choose the
               <strong> Instrument</strong>, which sets the <L to="param-fragment_tolerance">fragment tolerance</L>: 20 <G to="gloss-ppm">ppm</G> is a starting
-              point for high-resolution MS2; 0.5 Da is a starting point for ion-trap MS2. Spectra the file marks as
-              ion-trap are tagged at 0.5 Da regardless of the preset (Advanced › {groupOf('tolerance_by_analyzer')}); the
-              preset sets the tolerance for all other spectra and for the reports. Use the analyser that
+              point for high-resolution MS2; 0.5 Da is a starting point for ion-trap MS2. While {humanName('tolerance_by_analyzer')}{' '}
+              is on (the default, Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at
+              the ion-trap tolerance (0.5 Da by default) regardless of the preset; the preset sets the tolerance for all
+              other spectra and for the placement and mass-shift reports. Use the analyser that
               measured the fragments, not just the instrument name. Apply a suggested preset only when it fits
               your acquisition.
             </li>
@@ -498,9 +499,11 @@ export const TAGS: HelpPage = {
           </p>
           <p>
             Use the analyser that measured MS2 to choose the setting: 20 ppm is a starting point for high-resolution
-            Orbitrap, Astral or TOF spectra; 0.5 Da for ion-trap spectra. Ion-trap spectra that the file marks as
-            such are tagged at the ion-trap tolerance (0.5 Da) regardless of this setting, which then applies to the
-            other spectra and to the placement and mass-shift reports. Too narrow a window loses real steps;
+            Orbitrap, Astral or TOF spectra; 0.5 Da for ion-trap spectra. While{' '}
+            <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default), ion-trap
+            spectra that the file marks as such are tagged at the ion-trap tolerance (0.5 Da by default) regardless of
+            this setting, which then applies to the other spectra and to the placement and mass-shift reports; with it
+            off, this setting applies to every spectrum. Too narrow a window loses real steps;
             too wide a window admits more chance matches. Changing the unit to ppm cannot make low-resolution
             data high-resolution. With a Da tolerance, the default digest and label rules make no call.
           </p>
@@ -549,7 +552,8 @@ export const TAGS: HelpPage = {
           </table>
           <p>
             An unvalidated preset was not tested against the benchmark the others were chosen on. Electron-activated
-            spectra are told apart by the file&apos;s activation information; MGF and mzPeak spectra are read as b/y.
+            spectra are told apart by the file&apos;s activation information under ion series auto, which reads MGF and
+            mzPeak spectra as b/y; the Ion series field can set c/z for all spectra instead.
             While <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default,
             Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at the{' '}
             <L to="param-fragment_tolerance_itms">ion-trap tolerance</L> (0.5 Da by default) regardless of the preset;

@@ -44,8 +44,8 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
 6. Click **Run**.
 
 If the tolerance was wrong for ion-trap spectra the file does not mark as such (an MGF file, or any
-file with **Tolerance by analyzer** turned off), **Checks after the run** says so from the peak
-spacing it saw and offers a re-run with the right setting. (The screenshot
+file with **Tolerance by analyzer** turned off), **Checks after the run** can say so from the peak
+spacing it saw (no warning does not prove the tolerance right) and offers a re-run with the right setting. (The screenshot
 was taken with **Tolerance by analyzer** turned off, so the example's ion-trap spectra were read at
 20 ppm.)
 
