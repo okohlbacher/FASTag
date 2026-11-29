@@ -67,12 +67,11 @@ describe('the first run (M7)', () => {
   })
 })
 
-// The History labels come with the setup track's change (#165); the pin
-// waits only while this tree still has the old label (before the owner's
-// integration of #163, #164 and #165), then holds for good.
-const historyRenamed = !historySource.includes("label: 'Settings into form'")
+// The History labels of the setup track (#165), pinned for good since the
+// integration of #163, #164 and #165.
 describe('Help names the History actions as the screen does (m3)', () => {
-  it.skipIf(!historyRenamed)('History uses the labels Help names', () => {
+  it('History uses the labels Help names', () => {
+    expect(historySource).not.toContain("label: 'Settings into form'")
     expect(historySource).toContain(`label: '${HISTORY_USE_SETTINGS}'`)
     expect(historySource).toMatch(/label: revealLabel\(\)/)
   })
