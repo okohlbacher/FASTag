@@ -180,6 +180,12 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     uint64_t dump_spec = 0;
     if (const char* dp = std::getenv("FASTAG_SPECIES_DUMP"))
     {
+      // Never another output of the run (one already staged under that name).
+      if (FASTag::Outputs::current(dp) != dp)
+      {
+        OPENMS_LOG_ERROR << "FASTAG_SPECIES_DUMP: '" << dp << "' is an output of this run." << std::endl;
+        return ILLEGAL_PARAMETERS;
+      }
       dump.reset(new std::ofstream(FASTag::Outputs::stage(dp)));
       if (!*dump)
       {

@@ -284,9 +284,11 @@ and no configuration is written.
 
 A reduced FASTA without a protein (no protein reaches `-shortlist_min_spectra`
 and there is no `-shortlist_background`) is not written (1.14). Neither is the
-`-search_config_out` that names it; files an earlier run left at those paths
-are removed, every other output is written, and FASTag exits with code 13
+`-search_config_out` that names it, and FASTag exits with code 13
 (`UNEXPECTED_RESULT`) after an ERROR ("the reduced database would be empty").
+Since 1.16.6 such a run, like every failed run, keeps none of its outputs and
+leaves the files an earlier run left (before, those at these two paths were
+removed and the other outputs kept).
 Before 1.14 it wrote an empty file and exited 0. A FASTA that holds only the
 background is written, with a warning.
 

@@ -70,12 +70,13 @@ namespace FASTag
     return !ea && !eb && ca == cb;
   }
 
+
   namespace
   {
     // `path` with symlinks followed (up to 40 hops, like the kernel), kept
     // relative when the links are relative. A dangling link resolves to the
     // file it would create.
-    fs::path resolveTarget(const std::string& path)
+    fs::path resolveTarget(const fs::path& path)
     {
       fs::path p(path);
       for (int hop = 0; hop < 40; ++hop)
@@ -94,6 +95,13 @@ namespace FASTag
     // directory), or is Windows' NUL: such a target is written directly.
     bool writesDirect(const fs::path& target)
     {
+#ifndef _WIN32
+      // /dev/stdout, /dev/fd/N, /proc/self/fd/N: a stream of this process,
+      // even when it is redirected to a regular file (whose folder is not
+      // /dev/fd: no temporary file can sit beside it).
+      const std::string t = target.string();
+      if (t.rfind("/dev/", 0) == 0 || t.rfind("/proc/", 0) == 0) return true;
+#endif
 #ifdef _WIN32
       std::wstring f = target.stem().wstring();
       for (wchar_t& c : f) c = static_cast<wchar_t>(std::towlower(c));
@@ -132,12 +140,33 @@ namespace FASTag
       return buf;
     }
 
-    // `.<name>.fastag-<kind>-<pid>-<random><ext>` beside @p target. The name
-    // part is cut to 120 code units (at a character boundary), so that the
-    // temporary name stays within the 255 a file name may have; <ext> keeps
-    // the format OpenMS's writers read off the name (two parts for .gz and
-    // the like).
-    fs::path tempBeside(const fs::path& target, const char* kind, bool with_ext = true)
+    // The suffix OpenMS's writers read the format off (FileHandler::
+    // getTypeByFileName): from the last '.' of the name the caller gave (a
+    // dot file such as ".mzid" included), two parts for a compression
+    // suffix (".mzML.gz"), any case.
+    fs::path::string_type formatSuffix(const fs::path& named)
+    {
+      const fs::path::string_type n = named.filename().native();
+      const auto dot = n.rfind(fs::path::value_type('.'));
+      if (dot == fs::path::string_type::npos) return fs::path::string_type();
+      fs::path::string_type low = n.substr(dot);
+      for (auto& c : low)
+        if (c >= 'A' && c <= 'Z') c = static_cast<fs::path::value_type>(c - 'A' + 'a');
+      static const char* const packed[] = {".gz", ".bz2", ".xz", ".zst", ".zip"};
+      for (const char* z : packed)
+        if (low == fs::path(z).native() && dot > 0)
+        {
+          const auto dot2 = n.rfind(fs::path::value_type('.'), dot - 1);
+          if (dot2 != fs::path::string_type::npos) return n.substr(dot2);
+        }
+      return n.substr(dot);
+    }
+
+    // `.<name>.fastag-<kind>-<pid>-<random><suffix>` beside @p target. The
+    // name part is cut to 120 code units (at a character boundary), so that
+    // the temporary name stays within the 255 a file name may have; the
+    // suffix is formatSuffix(@p named) ("" for a backup).
+    fs::path tempBeside(const fs::path& target, const char* kind, const fs::path& named = fs::path())
     {
       fs::path::string_type name = target.filename().native();
       if (name.size() > 120)
@@ -153,31 +182,32 @@ namespace FASTag
       fs::path n(".");
       n += fs::path(name);
       n += std::string(".fastag-") + kind + "-" + std::to_string(processId()) + "-" + randomTag();
-      if (with_ext)
-      {
-        const fs::path fname = target.filename();
-        fs::path ext = fname.extension();
-        if (ext == fs::path(".gz") || ext == fs::path(".bz2") || ext == fs::path(".xz") || ext == fs::path(".zst")
-            || ext == fs::path(".zip"))
-        {
-          fs::path two = fname.stem().extension();
-          two += ext;
-          ext = two;
-        }
-        n += ext;
-      }
+      if (!named.empty()) n += fs::path(formatSuffix(named));
       return target.parent_path() / n;
     }
 
-    // Creates @p p as a new, empty file (never through an existing name or link).
-    bool createExclusive(const fs::path& p, std::string& why)
+    std::string lastError()
     {
 #ifdef _WIN32
+      return std::system_category().message(static_cast<int>(GetLastError()));
+#else
+      return std::strerror(errno);
+#endif
+    }
+
+    // Creates @p p as a new, empty file (never through an existing name or
+    // link), with the permission bits of @p like when that is a regular
+    // file (POSIX), so the data are never more readable than the file they
+    // replace.
+    bool createExclusive(const fs::path& p, const fs::path& like, std::string& why)
+    {
+#ifdef _WIN32
+      (void)like;
       HANDLE h = CreateFileW(p.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                              CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
       if (h == INVALID_HANDLE_VALUE)
       {
-        why = std::system_category().message(static_cast<int>(GetLastError()));
+        why = lastError();
         return false;
       }
       CloseHandle(h);
@@ -189,17 +219,10 @@ namespace FASTag
         why = std::strerror(errno);
         return false;
       }
+      struct stat st;
+      if (::stat(like.c_str(), &st) == 0 && S_ISREG(st.st_mode)) ::fchmod(fd, st.st_mode & 07777);
       ::close(fd);
       return true;
-#endif
-    }
-
-    std::string lastError()
-    {
-#ifdef _WIN32
-      return std::system_category().message(static_cast<int>(GetLastError()));
-#else
-      return std::strerror(errno);
 #endif
     }
 
@@ -248,9 +271,10 @@ namespace FASTag
         why = lastError();
         return false;
       }
-      FlushFileBuffers(h);  // best effort: MOVEFILE_WRITE_THROUGH flushes the rename
+      const bool ok = FlushFileBuffers(h) != 0;
+      if (!ok) why = lastError();
       CloseHandle(h);
-      return true;
+      return ok;
 #else
       const int fd = ::open(p.c_str(), O_RDONLY | O_CLOEXEC);
       if (fd < 0)
@@ -288,6 +312,16 @@ namespace FASTag
     {
       std::error_code e;
       fs::remove(p, e);
+    }
+
+    // Test hooks (test/output_guard_test.cpp, test/atomic_outputs_cli_test.sh),
+    // live only with FASTAG_TEST_HOOKS=1 as well: the value of @p name.
+    const char* testHook(const char* name)
+    {
+      const char* on = std::getenv("FASTAG_TEST_HOOKS");
+      if (!on || std::strcmp(on, "1") != 0) return nullptr;
+      const char* v = std::getenv(name);
+      return v && *v ? v : nullptr;
     }
 
     // ---- the temporary files the signal handlers remove -------------------
@@ -334,10 +368,13 @@ namespace FASTag
 
     // IDLE: no transaction (or it ended); OPEN: stage() stages; COMMITTING:
     // commit() renames; ABORTED: a signal handler removed the temporary
-    // files, the process is ending.
+    // files. ABORTED still stages (a handler that returned, of an embedding
+    // program, lets the run go on): nothing is ever written to a final name,
+    // and commit() refuses.
     enum Phase : int { IDLE = 0, OPEN = 1, COMMITTING = 2, ABORTED = 3 };
     std::atomic<int> g_phase{IDLE};
-    std::atomic<bool> g_complete{false};
+    // Set by a handler that ran while commit() renamed: commit() rolls back.
+    std::atomic<bool> g_interrupt{false};
     static_assert(std::atomic<bool>::is_always_lock_free, "the signal handlers need a lock-free flag");
 
     struct Temp
@@ -353,7 +390,6 @@ namespace FASTag
       std::vector<Temp> extra;   ///< next()'s files not adopted (yet)
       Temp folder;               ///< stageInFolder(): the folder holding tmp
       bool last = false;         ///< committed after the others
-      bool removal = false;      ///< removeAtCommit(): no data, the target is removed
     };
     std::mutex g_mu;
     std::vector<Entry> g_entries;
@@ -365,13 +401,34 @@ namespace FASTag
       return nullptr;
     }
 
+    // Also files a writer made beside its temporary file and left (OpenMS's
+    // mzPeak writer builds `<file>.tmp-…` and renames it): every name in the
+    // folder that starts with the temporary file's name. Not in a handler.
     void removeTemp(Temp& t, bool folder = false) noexcept
     {
       if (!t.path.empty())
       {
         std::error_code e;
         if (folder) fs::remove_all(t.path, e);
-        else fs::remove(t.path, e);
+        else
+        {
+          fs::remove(t.path, e);
+          try
+          {
+            const fs::path::string_type stem = t.path.filename().native();
+            const fs::path dir = t.path.parent_path().empty() ? fs::path(".") : t.path.parent_path();
+            std::vector<fs::path> nested;
+            for (const auto& de : fs::directory_iterator(dir, e))
+            {
+              const fs::path::string_type n = de.path().filename().native();
+              if (n.size() > stem.size() && n.compare(0, stem.size(), stem) == 0) nested.push_back(de.path());
+            }
+            for (const fs::path& p : nested) fs::remove(p, e);
+          }
+          catch (...)
+          {
+          }
+        }
       }
       releaseSlot(t.slot);
       t.path.clear();
@@ -388,21 +445,21 @@ namespace FASTag
     // A new temporary file beside @p target, registered for the handlers.
     // Registered before it is created, so a handler that runs in between
     // removes it if it was created.
-    bool newTemp(const fs::path& target, Temp& out, std::string& why)
+    bool newTemp(const fs::path& target, const fs::path& named, Temp& out, std::string& why)
     {
       for (int attempt = 0; attempt < 8; ++attempt)
       {
         Temp t;
-        t.path = tempBeside(target, "tmp");
+        t.path = tempBeside(target, "tmp", named);
         t.slot = registerSlot(t.path, FILE_SLOT);
-        if (createExclusive(t.path, why))
+        if (createExclusive(t.path, target, why))
         {
           out = t;
           return true;
         }
         releaseSlot(t.slot);
         std::error_code e;
-          if (!fs::exists(fs::symlink_status(t.path, e))) break;  // not a name clash: give up
+        if (!fs::exists(fs::symlink_status(t.path, e))) break;  // not a name clash: give up
       }
       return false;
     }
@@ -410,53 +467,48 @@ namespace FASTag
     void installHandlers();
     std::once_flag g_install_once;
 
-    // Test hook: FASTAG_TEST_FAIL_RENAME=<file name> fails the commit's
-    // rename onto that name (test/output_guard_test.cpp,
-    // test/atomic_outputs_cli_test.sh), to show the rollback.
-    bool failRename(const fs::path& target, std::string& why)
-    {
-      const char* v = std::getenv("FASTAG_TEST_FAIL_RENAME");
-      if (!v || !*v || target.filename() != fs::path(v)) return false;
-      why = "failure injected by FASTAG_TEST_FAIL_RENAME";
-      return true;
-    }
+    enum class Staged { STAGED, DIRECT, FAILED };
 
-    // stage() and PartFile::begin(): the temporary file for @p key, or "" for
-    // a direct write (warned about when the folder exists but takes no new file).
-    std::string stageImpl(const std::string& key, bool last)
+    // stage() and PartFile::begin(): the temporary file for @p key in @p out.
+    // DIRECT: a device or other non-regular file, written as itself.
+    // FAILED: no temporary file can be made beside it (an error is printed
+    // when the folder exists; a missing folder is left to the writer's own
+    // error): the output is not written, never written in place.
+    Staged stageImpl(const std::string& key, bool last, std::string& out)
     {
-      if (key.empty()) return std::string();
+      out.clear();
+      if (key.empty()) return Staged::FAILED;
       std::lock_guard<std::mutex> lock(g_mu);
       if (Entry* e = find(key))
       {
-        if (!e->removal) return e->tmp.path.string();
-        g_entries.erase(g_entries.begin() + (e - g_entries.data()));
+        out = e->tmp.path.string();
+        return Staged::STAGED;
       }
-      const fs::path target = resolveTarget(key);
-      if (writesDirect(target)) return std::string();
+      const fs::path target = resolveTarget(fs::path(key));
+      if (writesDirect(fs::path(key)) || writesDirect(target))
+      {
+        out = key;
+        return Staged::DIRECT;
+      }
       std::call_once(g_install_once, installHandlers);
       Entry e;
       e.key = key;
       e.target = target;
       e.last = last;
       std::string why;
-      if (!newTemp(target, e.tmp, why))
+      if (!newTemp(target, fs::path(key), e.tmp, why))
       {
         std::error_code ec;
         const fs::path dir = target.parent_path().empty() ? fs::path(".") : target.parent_path();
         if (fs::is_directory(dir, ec))
-          std::cerr << "Warning: cannot create a temporary file in '" << dir.string() << "' (" << why << "); "
-                    << key << " is written in place, so a failed or cancelled run leaves it incomplete." << std::endl;
-        return std::string();
-      }
-      // A handler that ran meanwhile (another thread) found the slot already.
-      if (g_phase.load() == ABORTED)
-      {
-        removeTemp(e.tmp);
-        return std::string();
+          std::cerr << "Error: cannot create a temporary file in '" << dir.string() << "' (" << why << "): " << key
+                    << " is not written (FASTag writes every output to a temporary file beside it and renames it "
+                       "when the run has succeeded)." << std::endl;
+        return Staged::FAILED;
       }
       g_entries.push_back(std::move(e));
-      return g_entries.back().tmp.path.string();
+      out = g_entries.back().tmp.path.string();
+      return Staged::STAGED;
     }
 
     // PartFile::commit() without the transaction: this one output, now.
@@ -501,33 +553,33 @@ namespace FASTag
 
     // ---- signals ---------------------------------------------------------
 
-    // What a handler does before the signal goes on: a commit under way on
-    // another thread is waited for (the committing thread blocks the
-    // signals, so it is never this one); then, unless the outputs were
-    // committed, every temporary file is removed.
-    // Set on the thread that commits: a SIGABRT there (abort() is never
-    // blocked) must not wait for its own commit.
-    thread_local bool t_committing = false;
-
-    void settleForSignal() noexcept
+    // What a handler does before the signal goes on. While no commit runs:
+    // the transaction is marked aborted and every temporary file removed.
+    // While one runs (on another thread: the committing thread blocks the
+    // signals): it is told to roll back (g_interrupt), and waited for, at
+    // most 5 s; then the temporary files left are removed. SIGABRT never
+    // waits: it may come from the committing thread itself.
+    void settleForSignal(bool may_wait) noexcept
     {
-      if (t_committing) return;
       int ph = g_phase.load();
       if (ph == OPEN)
       {
         int expect = OPEN;
-        if (!g_phase.compare_exchange_strong(expect, ABORTED)) ph = expect;
-        else ph = ABORTED;
+        ph = g_phase.compare_exchange_strong(expect, ABORTED) ? int(ABORTED) : expect;
       }
-      while (ph == COMMITTING)
+      if (ph == COMMITTING)
       {
+        g_interrupt.store(true);
+        for (int ms = 0; may_wait && ms < 5000 && g_phase.load() == COMMITTING; ++ms)
+        {
 #ifdef _WIN32
-        Sleep(1);
+          Sleep(1);
 #else
-        struct timespec ts{0, 1000000};
-        nanosleep(&ts, nullptr);
+          struct timespec ts{0, 1000000};
+          nanosleep(&ts, nullptr);
 #endif
-        ph = g_phase.load();
+        }
+        if (g_phase.load() == COMMITTING) return;  // still renaming: its temporary files are its own
       }
       // After a commit no slot is live: the renamed files were released.
       Outputs::removeTemporaries();
@@ -537,33 +589,46 @@ namespace FASTag
     constexpr int HANDLED[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGABRT};
     constexpr int N_HANDLED = sizeof HANDLED / sizeof HANDLED[0];
     struct sigaction g_old[N_HANDLED];
+    struct sigaction g_ours;
     std::atomic<bool> g_have_old[N_HANDLED];
 
     void onSignal(int sig, siginfo_t* info, void* ctx)
     {
       const int saved_errno = errno;
-      settleForSignal();
+      settleForSignal(sig != SIGABRT);
       int k = 0;
       while (k < N_HANDLED && HANDLED[k] != sig) ++k;
       if (k == N_HANDLED || !g_have_old[k].load()) { errno = saved_errno; return; }
       // Hand the signal on to what was there before: the default action
       // (terminate, re-raised once this handler returns and unblocks it) or
-      // a handler of the embedding program.
+      // a handler of the embedding program. Should that one return, this
+      // handler is put back for the next signal.
       const struct sigaction& old = g_old[k];
       sigaction(sig, &old, nullptr);
       if (old.sa_flags & SA_SIGINFO)
       {
-        if (old.sa_sigaction) old.sa_sigaction(sig, info, ctx);
+        if (old.sa_sigaction)
+        {
+          old.sa_sigaction(sig, info, ctx);
+          sigaction(sig, &g_ours, nullptr);
+        }
       }
       else if (old.sa_handler == SIG_DFL)
         raise(sig);
       else if (old.sa_handler != SIG_IGN)
+      {
         old.sa_handler(sig);
+        sigaction(sig, &g_ours, nullptr);
+      }
       errno = saved_errno;
     }
 
     void installHandlers()
     {
+      std::memset(&g_ours, 0, sizeof g_ours);
+      g_ours.sa_sigaction = onSignal;
+      sigemptyset(&g_ours.sa_mask);
+      g_ours.sa_flags = SA_SIGINFO | SA_RESTART;
       for (int k = 0; k < N_HANDLED; ++k)
       {
         struct sigaction old;
@@ -572,16 +637,13 @@ namespace FASTag
         if (!(old.sa_flags & SA_SIGINFO) && old.sa_handler == SIG_IGN) continue;
         g_old[k] = old;
         g_have_old[k].store(true);
-        struct sigaction sa;
-        std::memset(&sa, 0, sizeof sa);
-        sa.sa_sigaction = onSignal;
-        sigemptyset(&sa.sa_mask);
-        sa.sa_flags = SA_SIGINFO | SA_RESTART;
-        sigaction(HANDLED[k], &sa, nullptr);
+        sigaction(HANDLED[k], &g_ours, nullptr);
       }
     }
 
-    // Blocks the handled signals on this thread while the commit renames.
+    // Blocks the handled termination signals on this thread while the commit
+    // renames; one that arrives meanwhile (pending, or handled on another
+    // thread) makes the commit roll back before it goes on.
     struct SignalBlock
     {
       sigset_t old;
@@ -599,23 +661,36 @@ namespace FASTag
         if (set) pthread_sigmask(SIG_SETMASK, &old, nullptr);
       }
     };
+    bool signalPending()
+    {
+      sigset_t p;
+      if (g_interrupt.load()) return true;
+      if (sigpending(&p) != 0) return false;
+      for (int k = 0; k < N_HANDLED; ++k)
+        if (HANDLED[k] != SIGABRT && g_have_old[k].load() && sigismember(&p, HANDLED[k]) == 1) return true;
+      return false;
+    }
 #else
     // The console's Ctrl-C, Ctrl-Break and close run this on a thread of
     // their own; FALSE hands the event on (the default ends the process).
     BOOL WINAPI onConsoleEvent(DWORD)
     {
-      settleForSignal();
+      settleForSignal(true);
       return FALSE;
     }
     using Handler = void (*)(int);
     Handler g_old_term = SIG_DFL, g_old_abrt = SIG_DFL;
     void onCrtSignal(int sig)
     {
-      settleForSignal();
+      settleForSignal(sig != SIGABRT);
       const Handler old = sig == SIGTERM ? g_old_term : g_old_abrt;
       std::signal(sig, old == SIG_ERR ? SIG_DFL : old);
       if (old == SIG_DFL || old == SIG_ERR) std::raise(sig);
-      else if (old != SIG_IGN) old(sig);
+      else if (old != SIG_IGN)
+      {
+        old(sig);
+        std::signal(sig, onCrtSignal);
+      }
     }
     void installHandlers()
     {
@@ -631,6 +706,7 @@ namespace FASTag
     struct SignalBlock
     {
     };
+    bool signalPending() { return g_interrupt.load(); }
 #endif
   }
 
@@ -641,34 +717,39 @@ namespace FASTag
     void start()
     {
       std::lock_guard<std::mutex> lock(g_mu);
-      g_complete.store(false);
+      g_interrupt.store(false);
       g_phase.store(OPEN);
     }
 
-    bool active() { return g_phase.load() == OPEN; }
+    bool active()
+    {
+      const int ph = g_phase.load();
+      return ph == OPEN || ph == ABORTED;
+    }
 
     std::string stage(const std::string& path, bool last)
     {
-      if (!active()) return path;
-      const std::string t = stageImpl(path, last);
-      return t.empty() ? path : t;
+      if (!active() || path.empty()) return path;
+      std::string out;
+      stageImpl(path, last, out);
+      return out;
     }
 
     std::string current(const std::string& path)
     {
       std::lock_guard<std::mutex> lock(g_mu);
       const Entry* e = find(path);
-      return e && !e->removal ? e->tmp.path.string() : path;
+      return e ? e->tmp.path.string() : path;
     }
 
     std::string next(const std::string& path)
     {
       std::lock_guard<std::mutex> lock(g_mu);
       Entry* e = find(path);
-      if (!e || e->removal || !e->folder.path.empty()) return std::string();
+      if (!e || !e->folder.path.empty()) return std::string();
       Temp t;
       std::string why;
-      if (!newTemp(e->target, t, why)) return std::string();
+      if (!newTemp(e->target, fs::path(e->key), t, why)) return std::string();
       e->extra.push_back(t);
       return t.path.string();
     }
@@ -705,49 +786,28 @@ namespace FASTag
       }
     }
 
-    bool removeAtCommit(const std::string& path)
-    {
-      std::error_code ec;
-      if (path.empty() || !fs::is_regular_file(path, ec)) return false;
-      if (!active()) return fs::remove(path, ec);
-      std::lock_guard<std::mutex> lock(g_mu);
-      if (Entry* e = find(path))
-      {
-        removeEntryFiles(*e);
-        g_entries.erase(g_entries.begin() + (e - g_entries.data()));
-      }
-      Entry e;
-      e.key = path;
-      e.target = fs::path(path);
-      e.removal = true;
-      g_entries.push_back(std::move(e));
-      return true;
-    }
-
-    void setComplete() { g_complete.store(true); }
-    bool complete() { return g_complete.load(); }
-
     bool commit(std::string& err)
     {
       std::lock_guard<std::mutex> lock(g_mu);
       SignalBlock block;
-      struct Mark
-      {
-        Mark() { t_committing = true; }
-        ~Mark() { t_committing = false; }
-      } mark;
       int expect = OPEN;
       if (!g_phase.compare_exchange_strong(expect, COMMITTING))
       {
         err = expect == ABORTED ? "the run was interrupted before its outputs were renamed"
                                 : "no output transaction is open";
+        for (Entry& e : g_entries) removeEntryFiles(e);
+        g_entries.clear();
         return false;
       }
-      std::vector<size_t> order;
-      for (size_t i = 0; i < g_entries.size(); ++i)
-        if (!g_entries[i].last) order.push_back(i);
-      for (size_t i = 0; i < g_entries.size(); ++i)
-        if (g_entries[i].last) order.push_back(i);
+      // Whatever happens below, the phase leaves COMMITTING.
+      struct PhaseEnd
+      {
+        ~PhaseEnd()
+        {
+          int c = COMMITTING;
+          g_phase.compare_exchange_strong(c, IDLE);
+        }
+      } phase_end;
 
       struct Done
       {
@@ -756,70 +816,96 @@ namespace FASTag
       };
       std::vector<Done> done;
       std::string failure;
-      // 1. The data on the disk before any name changes.
-      for (size_t i : order)
+      try
       {
-        Entry& e = g_entries[i];
-        if (e.removal) continue;
-        std::error_code ec;
-        if (!e.folder.path.empty() && !fs::exists(e.tmp.path, ec)) continue;  // the writer wrote nothing
-        std::string why;
-        if (!syncFile(e.tmp.path, why))
-        {
-          failure = "Cannot flush " + e.tmp.path.string() + " to the disk: " + why;
-          break;
-        }
-      }
-      // 2. The renames, in order; each earlier file kept as a backup.
-      if (failure.empty())
+        std::vector<size_t> order;
+        order.reserve(g_entries.size());
+        done.reserve(g_entries.size());
+        for (size_t i = 0; i < g_entries.size(); ++i)
+          if (!g_entries[i].last) order.push_back(i);
+        for (size_t i = 0; i < g_entries.size(); ++i)
+          if (g_entries[i].last) order.push_back(i);
+        // A writer that wrote nothing into its stageInFolder() folder (an
+        // option TOPPBase did not act on, --help): nothing to commit.
+        const auto written = [](const Entry& e) {
+          std::error_code ec;
+          return e.folder.path.empty() || fs::exists(e.tmp.path, ec);
+        };
+        // 1. The data on the disk before any name changes.
         for (size_t i : order)
         {
-          Entry& e = g_entries[i];
-          std::error_code ec;
-          if (!e.folder.path.empty() && !fs::exists(e.tmp.path, ec)) continue;
-          const auto st = fs::symlink_status(e.target, ec);
-          const bool exists = !ec && fs::exists(st);
-          if (exists && !fs::is_regular_file(st) && !(e.removal && fs::is_symlink(st)))
+          const Entry& e = g_entries[i];
+          if (!written(e)) continue;
+          std::string why;
+          if (!syncFile(e.tmp.path, why))
           {
-            failure = "Cannot replace " + e.key + ": it is no longer a regular file";
+            failure = "Cannot flush " + e.tmp.path.string() + " to the disk: " + why;
             break;
           }
-          if (e.removal && !exists) continue;
-          Done d{i, fs::path()};
-          std::string why;
-          if (exists)
+        }
+        // 2. The renames, in order; each earlier file kept as a backup.
+        const char* fail_at = testHook("FASTAG_TEST_FAIL_RENAME");
+        const char* signal_at = testHook("FASTAG_TEST_SIGNAL_AT_RENAME");
+        if (failure.empty())
+          for (size_t i : order)
           {
-            d.bak = tempBeside(e.target, "bak", false);
-            const bool kept = e.removal ? replaceFile(e.target, d.bak, why) : linkOrCopy(e.target, d.bak, why);
-            if (!kept)
+            Entry& e = g_entries[i];
+            if (!written(e)) continue;
+#ifndef _WIN32
+            if (signal_at && e.target.filename() == fs::path(signal_at)) raise(SIGTERM);  // pending: blocked here
+#endif
+            if (signalPending())
             {
-              failure = "Cannot keep the earlier " + e.key + " as " + d.bak.string() + " while replacing it: " + why;
-              removeQuiet(d.bak);
+              failure = "Interrupted by a signal while renaming the outputs";
               break;
             }
-#ifndef _WIN32
-            if (!e.removal)
+            std::error_code ec;
+            const auto st = fs::symlink_status(e.target, ec);
+            const bool exists = !ec && fs::exists(st);
+            if (exists && !fs::is_regular_file(st))
             {
+              failure = "Cannot replace " + e.key + ": it is no longer a regular file";
+              break;
+            }
+            Done d{i, fs::path()};
+            std::string why;
+            if (exists)
+            {
+              d.bak = tempBeside(e.target, "bak");
+              if (!linkOrCopy(e.target, d.bak, why))
+              {
+                failure = "Cannot keep the earlier " + e.key + " as " + d.bak.string() + " while replacing it: " + why;
+                removeQuiet(d.bak);
+                break;
+              }
+#ifndef _WIN32
               std::error_code ep;  // best effort: a mode we cannot copy keeps the new file's
               fs::permissions(e.tmp.path, st.permissions(), fs::perm_options::replace, ep);
-            }
 #endif
-          }
-          if (e.removal)
-          {
+            }
+            if (fail_at && e.target.filename() == fs::path(fail_at))
+              why = "failure injected by FASTAG_TEST_FAIL_RENAME";
+            if (!why.empty() || !replaceFile(e.tmp.path, e.target, why))
+            {
+              failure = "Cannot rename " + e.tmp.path.string() + " to " + e.target.string() + ": " + why;
+              if (!d.bak.empty()) removeQuiet(d.bak);
+              break;
+            }
+            releaseSlot(e.tmp.slot);
+            e.tmp.path.clear();
             done.push_back(d);
-            continue;
           }
-          if (failRename(e.target, why) || !replaceFile(e.tmp.path, e.target, why))
-          {
-            failure = "Cannot rename " + e.tmp.path.string() + " to " + e.target.string() + ": " + why;
-            if (!d.bak.empty()) removeQuiet(d.bak);
-            break;
-          }
-          releaseSlot(e.tmp.slot);
-          e.tmp.path.clear();
-          done.push_back(d);
-        }
+        // A signal during the last renames: back to the earlier files too.
+        if (failure.empty() && signalPending()) failure = "Interrupted by a signal while renaming the outputs";
+      }
+      catch (const std::exception& ex)
+      {
+        if (failure.empty()) failure = std::string("Cannot rename the outputs: ") + ex.what();
+      }
+      catch (...)
+      {
+        if (failure.empty()) failure = "Cannot rename the outputs";
+      }
 
       if (!failure.empty())
       {
@@ -828,34 +914,50 @@ namespace FASTag
         for (auto it = done.rbegin(); it != done.rend(); ++it)
         {
           const Entry& e = g_entries[it->i];
-          std::string why;
-          if (!it->bak.empty())
+          try
           {
-            if (!replaceFile(it->bak, e.target, why))
-              stranded += "; the earlier " + e.key + " is kept as " + it->bak.string() + " (" + why + ")";
+            std::string why;
+            if (!it->bak.empty())
+            {
+              if (!replaceFile(it->bak, e.target, why))
+                stranded += "; the earlier " + e.key + " could not be put back and is kept as " + it->bak.string() +
+                            " (" + why + ")";
+            }
+            else
+            {
+              std::error_code ec;
+              fs::remove(e.target, ec);
+              if (ec) stranded += "; this run's " + e.key + " could not be removed again (" + ec.message() + ")";
+            }
           }
-          else
+          catch (...)
           {
-            std::error_code ec;
-            fs::remove(e.target, ec);
-            if (ec) stranded += "; this run's " + e.key + " could not be removed again (" + ec.message() + ")";
+            stranded += "; " + e.key + " could not be put back";
           }
         }
         for (Entry& e : g_entries) removeEntryFiles(e);
         g_entries.clear();
         g_phase.store(IDLE);
-        err = failure + ". No output of this run was kept" +
-              (stranded.empty() ? std::string("; the earlier files are back in place.") : stranded + ".");
+        err = failure + (stranded.empty()
+                             ? std::string(". No output of this run was kept; the earlier files are back in place.")
+                             : ". The commit was rolled back except" + stranded + ".");
         return false;
       }
       // 4. The new names on the disk, then the backups go.
-      std::set<fs::path> dirs;
-      for (const Done& d : done)
+      try
       {
-        const fs::path dir = g_entries[d.i].target.parent_path();
-        dirs.insert(dir.empty() ? fs::path(".") : dir);
+        std::vector<fs::path> dirs;
+        for (const Done& d : done)
+        {
+          fs::path dir = g_entries[d.i].target.parent_path();
+          if (dir.empty()) dir = ".";
+          if (std::find(dirs.begin(), dirs.end(), dir) == dirs.end()) dirs.push_back(dir);
+        }
+        for (const fs::path& d : dirs) syncFolder(d);
       }
-      for (const fs::path& d : dirs) syncFolder(d);
+      catch (...)
+      {
+      }
       for (const Done& d : done)
         if (!d.bak.empty()) removeQuiet(d.bak);
       for (Entry& e : g_entries) removeEntryFiles(e);
@@ -869,8 +971,7 @@ namespace FASTag
       try
       {
         std::lock_guard<std::mutex> lock(g_mu);
-        int expect = OPEN;
-        g_phase.compare_exchange_strong(expect, IDLE);
+        g_phase.store(IDLE);
         for (Entry& e : g_entries) removeEntryFiles(e);
         g_entries.clear();
       }
@@ -886,12 +987,15 @@ namespace FASTag
       std::lock_guard<std::mutex> lock(g_mu);
       std::call_once(g_install_once, installHandlers);
       Entry e;
-      e.target = fs::path(dir) / name;
-      e.key = e.target.string();
+      e.key = (fs::path(dir) / name).string();
+      if (find(e.key)) return find(e.key)->folder.path.string();
+      e.target = resolveTarget(fs::path(dir) / name);
+      if (writesDirect(e.target)) return dir;
+      const fs::path in = e.target.parent_path().empty() ? fs::path(".") : e.target.parent_path();
       for (int attempt = 0; attempt < 8 && e.folder.path.empty(); ++attempt)
       {
         Temp f;
-        f.path = fs::path(dir) / (".fastag-tmp-" + std::to_string(processId()) + "-" + randomTag());
+        f.path = in / (".fastag-tmp-" + std::to_string(processId()) + "-" + randomTag());
         f.slot = registerSlot(f.path, FOLDER_SLOT);
         std::error_code ec;
         if (fs::create_directory(f.path, ec) && !ec) e.folder = f;
@@ -901,7 +1005,12 @@ namespace FASTag
           if (!fs::exists(fs::symlink_status(f.path, ec))) break;
         }
       }
-      if (e.folder.path.empty()) return dir;
+      if (e.folder.path.empty())
+      {
+        std::cerr << "Error: cannot create a temporary folder in '" << in.string() << "': " << e.key
+                  << " is not written." << std::endl;
+        return (in / ".fastag-tmp-unavailable").string();  // the writer fails: nothing written in place
+      }
       e.tmp.path = e.folder.path / name;
       e.tmp.slot = registerSlot(e.tmp.path, FILE_SLOT);
       const std::string out = e.folder.path.string();
@@ -978,10 +1087,16 @@ namespace FASTag
   {
     if (begun_) return true;
     error_.clear();
-    const std::string t = stageImpl(path_, false);
-    staged_ = !t.empty();
+    std::string t;
+    const Staged s = stageImpl(path_, false, t);
+    if (s == Staged::FAILED)
+    {
+      error_ = "Cannot create a temporary file beside " + path_ + ".";
+      return false;
+    }
+    staged_ = s == Staged::STAGED;
     direct_ = !staged_;
-    write_ = staged_ ? t : path_;
+    write_ = t;
     begun_ = true;
     committed_ = false;
     return true;
@@ -989,7 +1104,11 @@ namespace FASTag
 
   bool PartFile::open(std::ofstream& os, std::ios::openmode mode)
   {
-    if (!begin()) return false;
+    if (!begin())
+    {
+      error_ = "Cannot open output file " + path_ + " for writing.";
+      return false;
+    }
     os.open(write_, mode | std::ios::out);
     if (!os)
     {

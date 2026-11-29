@@ -5383,9 +5383,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                           "space with the target at every matched length; "
                           "q_db cannot be calibrated. Choose a more distant "
                           "entrapment proteome." << std::endl;
-      // As 1.16.5 (README, exit code 13): the files written while the
-      // spectra were read are kept, the tag table without q_db.
-      FASTag::Outputs::setComplete();
+      // 1.16.6: a failed run keeps none of its outputs (the earlier files
+      // stay as they were); before, the tag table was kept without q_db.
       return UNEXPECTED_RESULT;
     }
     if (entrap_e.size() < 200)
@@ -5407,6 +5406,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     const std::string cur = FASTag::Outputs::current(out);
     std::string tmp = FASTag::Outputs::next(out);
     const bool staged_tmp = !tmp.empty();
+    if (!staged_tmp && cur != out)
+    {
+      OPENMS_LOG_ERROR << "Failed appending q_db to " << out << ": no second temporary file can be created beside it."
+                       << std::endl;
+      return CANNOT_WRITE_OUTPUT_FILE;
+    }
     if (!staged_tmp) tmp = out + ".qtmp";
     std::ifstream in_tsv(cur.c_str());
     std::ofstream out_tsv(tmp.c_str());
@@ -6234,24 +6239,18 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       }
       // 1.14: a reduced database without a protein (the shortlist kept none
       // and there is no background) lets the engine search nothing. Neither
-      // it nor the configuration naming it is written, files an earlier run
-      // left at those paths are removed, the other outputs are written and
-      // the run ends with UNEXPECTED_RESULT.
+      // it nor the configuration naming it is written and the run ends with
+      // UNEXPECTED_RESULT. 1.16.6: like every failed run it keeps none of
+      // its outputs and leaves the earlier files, those at these two paths
+      // included (before, they were removed and the other outputs kept).
       if (!handoff_refused && !fasta_out.empty() &&
           static_cast<std::size_t>(std::count(keep.begin(), keep.end(), true)) + sl_background.size() == 0)
       {
         empty_database = true;
-        std::vector<std::string> stale;
-        // Removed with the commit of the run's outputs (kept if it fails).
-        for (const std::string& f : {fasta_out, search_config_out})
-          if (FASTag::Outputs::removeAtCommit(f)) stale.push_back(f);
-        std::string removed;
-        for (const std::string& f : stale) removed += (removed.empty() ? "" : ", ") + f;
         OPENMS_LOG_ERROR << "Reduced FASTA: no protein has " << sl_settings.min_spectra
                          << " qualifying spectra and there is no -shortlist_background, so the reduced database "
                             "would be empty. Not writing -fasta_out"
                          << (search_config_out.empty() ? "" : " and -search_config_out")
-                         << (removed.empty() ? std::string() : " (removed " + removed + ", left by an earlier run)")
                          << ". Search the full database; if the protease is not trypsin, name it with "
                             "-shortlist_protease."
                          << std::endl;
@@ -6285,10 +6284,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           OPENMS_LOG_ERROR << "-search_config_out: " << err << (sl_nontryptic ? " (the placement rule " + sl_plan.enzyme.name + ")" : std::string())
                            << ". Neither " << (fasta_out.empty() ? std::string() : "-fasta_out nor ")
                            << "-search_config_out written." << std::endl;
-          // A refused hand-off, as 1.16.5 reported it: the outputs written
-          // so far (the tag table, the shortlist) are kept, so they are
-          // committed (the later reports were not written).
-          FASTag::Outputs::setComplete();
           return ILLEGAL_PARAMETERS;
         }
       }
@@ -6782,15 +6777,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     if (kept_idx.empty())
     {
-      // Remove what an earlier run left there: next to this run's TSV it
-      // would read as this run's spectra. The collision check
-      // up front guarantees this is not the input.
-      // Removed with the commit of the other outputs, which are complete.
-      const bool stale = FASTag::Outputs::removeAtCommit(out_spectra);
-      OPENMS_LOG_ERROR << "No spectrum carried a reported tag; not writing " << out_spectra
-                       << (stale ? " (removed the file an earlier run left there)" : "")
-                       << std::endl;
-      FASTag::Outputs::setComplete();
+      // 1.16.6: a failed run keeps none of its outputs and leaves the
+      // earlier files, one at this path included (before, it was removed
+      // and the other outputs kept).
+      OPENMS_LOG_ERROR << "No spectrum carried a reported tag; not writing " << out_spectra << std::endl;
       return UNEXPECTED_RESULT;
     }
     // An MGF input names itself as the source file (MgfReader::settings());
@@ -6849,8 +6839,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                          << " of the spectra to write have an ion mobility per peak, which "
                             "mzPeak output cannot store yet. Write -out_spectra as .mzML instead."
                          << std::endl;
-        // As 1.16.5: every other output is written and kept.
-        FASTag::Outputs::setComplete();
         return INCOMPATIBLE_INPUT_DATA;
       }
       try
@@ -6910,9 +6898,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
 
   g_t_main_end = std::chrono::steady_clock::now();
-  // Every output is written: the exit codes below report findings, and
-  // main() commits the outputs for them as for 0.
-  FASTag::Outputs::setComplete();
+  // 1.16.6: the exit codes below fail the run, so main() keeps none of its
+  // outputs and the earlier files stay (before, they were replaced).
   // #5: a confidently non-tryptic run withheld the FASTA or the
   // configuration it was asked for (a shortlist-only run is not refused).
   if (handoff_refused) return ILLEGAL_PARAMETERS;
@@ -7071,22 +7058,47 @@ int main(int argc, const char** argv)
   FASTag::Outputs::start();
   std::vector<std::string> staged_args;  // owns the rewritten values
   staged_args.reserve(args.size());
-  for (size_t i = 1; i + 1 < args.size(); ++i)
+  // Each is a file in a temporary folder of its own, so that one TOPPBase
+  // does not write (--help, a repeated option: only the last one counts) is
+  // not committed. A description option without a value writes to the
+  // current folder: "." is put in. A value that starts with '-' and a digit
+  // is a value (TOPPBase reads it as one), any other '-' word the next option.
+  const auto is_option = [](const char* a) {
+    return a[0] == '-' && !(std::isdigit(static_cast<unsigned char>(a[1])) || a[1] == '.');
+  };
+  staged_args.reserve(2 * args.size());
+  std::vector<const char*> rewritten{args.front()};
+  for (size_t i = 1; i < args.size(); ++i)
   {
     const std::string opt = args[i];
+    rewritten.push_back(args[i]);
     const char* ext = opt == "-write_ini" ? ""
                       : opt == "-write_ctd" ? ".ctd"
                       : (opt == "-write_cwl" || opt == "-write_nested_cwl") ? ".cwl"
                       : (opt == "-write_json" || opt == "-write_nested_json") ? ".json"
                                                                               : nullptr;
     if (!ext) continue;
-    const std::string v = args[i + 1];
-    ++i;
-    if (v.empty() || v[0] == '-') continue;
-    staged_args.push_back(opt == "-write_ini" ? FASTag::Outputs::stage(v)
-                                              : FASTag::Outputs::stageInFolder(v, std::string("FASTag") + ext));
-    args[i] = staged_args.back().c_str();
+    const bool has_value = i + 1 < args.size() && !is_option(args[i + 1]);
+    const std::string v = has_value ? std::string(args[i + 1]) : std::string();
+    if (has_value) ++i;
+    if (opt == "-write_ini")
+    {
+      if (v.empty())
+      {
+        if (has_value) rewritten.push_back(args[i]);
+        continue;
+      }
+      const std::filesystem::path p(v);
+      const std::string dir = p.parent_path().empty() ? std::string(".") : p.parent_path().string();
+      staged_args.push_back((std::filesystem::path(FASTag::Outputs::stageInFolder(dir, p.filename().string()))
+                             / p.filename()).string());
+    }
+    else
+      staged_args.push_back(FASTag::Outputs::stageInFolder(v.empty() ? std::string(".") : v,
+                                                           std::string("FASTag") + ext));
+    rewritten.push_back(staged_args.back().c_str());
   }
+  args = rewritten;
 
   TOPPFASTag tool;
   TOPPBase::ExitCodes rc;
@@ -7104,24 +7116,35 @@ int main(int argc, const char** argv)
               << std::endl;
     rc = TOPPBase::UNKNOWN_ERROR;
   }
-  // The outputs: renamed onto their names when the run succeeded, or ended
-  // with an exit code that reports a finding after writing them all
-  // (Outputs::setComplete()); otherwise their temporary files are removed
+  // The outputs: renamed onto their names when the run succeeded (exit
+  // code 0); after any other exit code their temporary files are removed
   // and the files an earlier run left stay as they were.
-  if (rc == TOPPBase::EXECUTION_OK || FASTag::Outputs::complete())
+  if (rc == TOPPBase::EXECUTION_OK)
   {
-    // Test hook (test/atomic_outputs_cli_test.sh): wait here, every output
-    // staged, for the test's signal.
-    if (const char* hold = std::getenv("FASTAG_TEST_HOLD_BEFORE_COMMIT"))
+    // Test hook (test/atomic_outputs_cli_test.sh, with FASTAG_TEST_HOOKS=1):
+    // wait here, every output staged, for the test's signal.
+    const char* hooks = std::getenv("FASTAG_TEST_HOOKS");
+    const char* hold = hooks && std::strcmp(hooks, "1") == 0 ? std::getenv("FASTAG_TEST_HOLD_BEFORE_COMMIT") : nullptr;
+    if (hold)
     {
       std::cerr << "FASTAG_TEST hold_before_commit" << std::endl;
       std::this_thread::sleep_for(std::chrono::seconds(std::atoi(hold)));
     }
     std::string err;
-    if (!FASTag::Outputs::commit(err))
+    bool committed = false;
+    try
+    {
+      committed = FASTag::Outputs::commit(err);
+    }
+    catch (const std::exception& e)
+    {
+      err = e.what();
+    }
+    if (!committed)
     {
       std::cerr << "Error: " << err << std::endl;
-      if (rc == TOPPBase::EXECUTION_OK) rc = TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
+      FASTag::Outputs::discard();
+      rc = TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
     }
   }
   else

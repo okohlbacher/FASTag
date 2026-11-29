@@ -360,17 +360,16 @@ int main(int argc, char** argv)
     Outputs::start();
     put(Outputs::stage(A), "new a\n");
     put(Outputs::stage(C), "new c\n");
-    check(Outputs::removeAtCommit(B), "removeAtCommit names a file");
     Outputs::discard();
     check(!Outputs::active(), "the transaction ends with discard()");
     check(slurp(A) == "old a\n" && slurp(B) == "old b\n" && !fs::exists(C), "discard leaves the earlier files");
     check(leftovers(tdir).empty(), "no temporary file after discard: " + joined(leftovers(tdir)));
   }
   {
-    // removeAtCommit, drop, next/adopt and stageInFolder in one commit.
+    // drop, next/adopt and stageInFolder in one commit; a stageInFolder
+    // file the writer did not write is not committed.
     reset();
     Outputs::start();
-    check(Outputs::removeAtCommit(B), "removeAtCommit");
     const std::string wa = Outputs::stage(A);
     put(wa, "1\n");
     const std::string nx = Outputs::next(A);
@@ -381,10 +380,12 @@ int main(int argc, char** argv)
     const std::string folder = Outputs::stageInFolder(tdir.string(), "FASTag.ctd");
     check(folder != tdir.string() && fs::is_directory(folder), "stageInFolder makes a temporary folder");
     put(fs::path(folder) / "FASTag.ctd", "ctd\n");
+    const std::string unwritten = Outputs::stageInFolder(tdir.string(), "b.tsv");
+    check(fs::is_directory(unwritten), "a second stageInFolder folder");
     std::string err;
-    check(Outputs::commit(err), "commit with a removal: " + err);
+    check(Outputs::commit(err), "commit: " + err);
     check(slurp(A) == "1\n2\n", "the adopted file committed");
-    check(!fs::exists(B), "removeAtCommit removed the stale file");
+    check(slurp(B) == "old b\n" && !fs::exists(unwritten), "a file the writer did not write is not committed");
     check(!fs::exists(C), "a dropped output is not written");
     check(slurp(tdir / "FASTag.ctd") == "ctd\n" && !fs::exists(folder), "stageInFolder committed, folder gone");
     check(leftovers(tdir).empty(), "no temporary file: " + joined(leftovers(tdir)));
@@ -392,13 +393,11 @@ int main(int argc, char** argv)
   {
     // A failed commit: the entry that is no longer a regular file stops it;
     // every output renamed before it is put back (one that did not exist is
-    // removed again), the removal undone.
+    // removed again).
     reset();
-    put(tdir / "stale.tsv", "stale\n");
     Outputs::start();
     put(Outputs::stage(A), "new a\n");
     put(Outputs::stage(C), "new c\n");  // new: did not exist
-    check(Outputs::removeAtCommit((tdir / "stale.tsv").string()), "removeAtCommit (rollback case)");
     put(Outputs::stage(B), "new b\n");
     fs::remove(B);
     fs::create_directories(fs::path(B) / "sub");
@@ -408,7 +407,6 @@ int main(int argc, char** argv)
           "the failure message: " + err);
     check(slurp(A) == "old a\n", "an output renamed before the failure is put back");
     check(!fs::exists(C), "an output that did not exist is removed again");
-    check(slurp(tdir / "stale.tsv") == "stale\n", "the removal is undone");
     check(leftovers(tdir).empty(), "no temporary or backup file after a failed commit: " + joined(leftovers(tdir)));
   }
   {
@@ -434,8 +432,10 @@ int main(int argc, char** argv)
       if (variant == 0)
       {
 #ifdef _WIN32
+        _putenv_s("FASTAG_TEST_HOOKS", "1");
         _putenv_s("FASTAG_TEST_FAIL_RENAME", "d.tsv");
 #else
+        setenv("FASTAG_TEST_HOOKS", "1", 1);
         setenv("FASTAG_TEST_FAIL_RENAME", "d.tsv", 1);
 #endif
         ok = Outputs::commit(err);
@@ -459,6 +459,77 @@ int main(int argc, char** argv)
     }
   }
   {
+    // The format suffix comes from the name given: a dot file (".mzid"), a
+    // compression suffix in any case, a symlink to a file without one.
+    reset();
+    Outputs::start();
+    const std::string dotfile = (tdir / ".mzid").string(), packed = (tdir / "x.mzML.GZ").string();
+    check(fs::path(Outputs::stage(dotfile)).filename().string().size() > 5
+              && Outputs::stage(dotfile).substr(Outputs::stage(dotfile).size() - 5) == ".mzid",
+          "a dot file keeps its suffix: " + Outputs::stage(dotfile));
+    const std::string ps = Outputs::stage(packed);
+    check(ps.size() > 8 && ps.substr(ps.size() - 8) == ".mzML.GZ", "a compression suffix keeps two parts: " + ps);
+#ifndef _WIN32
+    put(tdir / "plainfile", "x\n");
+    fs::create_symlink(tdir / "plainfile", tdir / "ids.idXML");
+    const std::string ls = Outputs::stage((tdir / "ids.idXML").string());
+    check(ls.size() > 6 && ls.substr(ls.size() - 6) == ".idXML", "a link's own suffix is kept: " + ls);
+#endif
+    Outputs::discard();
+    check(leftovers(tdir).empty(), "no temporary file after the suffix cases: " + joined(leftovers(tdir)));
+  }
+#ifndef _WIN32
+  if (geteuid() != 0)
+  {
+    // No temporary file possible (a read-only folder holding a writable
+    // file): the output is not written at all, never in place.
+    reset();
+    const fs::path ro = tdir / "ro";
+    fs::create_directories(ro);
+    put(ro / "t.tsv", "old\n");
+    chmod(ro.c_str(), 0555);
+    Outputs::start();
+    check(Outputs::stage((ro / "t.tsv").string()).empty(), "stage() in a read-only folder returns \"\"");
+    PartFile pf((ro / "t.tsv").string());
+    std::ofstream os;
+    check(!pf.open(os), "a PartFile in a read-only folder does not open");
+    std::string err;
+    check(Outputs::commit(err), "commit with nothing staged: " + err);
+    chmod(ro.c_str(), 0755);
+    check(slurp(ro / "t.tsv") == "old\n", "the file in the read-only folder is untouched");
+  }
+  for (const char* sig_name : {"TERM"})
+  {
+    // A signal pending during the commit (FASTAG_TEST_SIGNAL_AT_RENAME
+    // raises SIGTERM on the committing thread, where it is blocked, before
+    // the second rename): the commit rolls back, then the signal ends the
+    // process. The earlier files are as they were.
+    (void)sig_name;
+    reset();
+    const pid_t pid = fork();
+    if (pid == 0)
+    {
+      setenv("FASTAG_TEST_HOOKS", "1", 1);
+      setenv("FASTAG_TEST_SIGNAL_AT_RENAME", "b.tsv", 1);
+      Outputs::start();
+      put(Outputs::stage(A), "new a\n");
+      put(Outputs::stage(B), "new b\n");
+      put(Outputs::stage(C), "new c\n");
+      std::string err;
+      const bool ok = Outputs::commit(err);
+      _exit(ok ? 10 : 11);  // not reached: SIGTERM ends the process on unblocking
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    check(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM,
+          "a signal during the commit ends the process (status " + std::to_string(status) + ")");
+    check(slurp(A) == "old a\n" && slurp(B) == "old b\n" && !fs::exists(C),
+          "a signal during the commit leaves the earlier files");
+    check(leftovers(tdir).empty(), "no temporary or backup file after a signal in the commit: " + joined(leftovers(tdir)));
+  }
+#endif
+#ifndef _WIN32  // MAX_PATH: the runner's temp folder plus 200 characters is already too long
+  {
     // A name that does not fit beside its temporary suffix is cut, the
     // extension kept.
     reset();
@@ -471,6 +542,7 @@ int main(int argc, char** argv)
     std::string err;
     check(Outputs::commit(err) && slurp(long_name) == "x\n", "long name committed: " + err);
   }
+#endif
 #ifndef _WIN32
   for (const int sig : {SIGTERM, SIGINT})
   {

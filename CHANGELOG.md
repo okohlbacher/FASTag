@@ -2,26 +2,28 @@
 
 ## Unreleased
 
-- **Atomic outputs: a failed or cancelled run no longer destroys earlier results.** Every file a run writes (the
+- **Atomic outputs: a failed or cancelled run no longer touches earlier results.** Every file a run writes (the
   tag table, `-recon_out`, `-delta_out`, `-delta_spectra_out`, `-delta_counts_out`, `-recon_id_out`,
   `-out_spectra`, `-digest_out`, `-label_out`, `-massgap_out`, `-glyco_out`, `-species_out`, the census files,
   `-qc_out`, `-check_header_out`, `-alkylation_out`, `-alkylation_tags_out`, `-shortlist_out`, `-fasta_out`,
   `-search_config_out`, `-write_ini`, `-write_ctd` and the other tool descriptions, `FASTAG_SPECIES_DUMP`) is
   written to a hidden temporary file beside it, `.<name>.fastag-tmp-<pid>-<random><ext>`, and renamed onto its
-  name only when the whole run has succeeded. Before, each output was opened, and so emptied, when the run
-  started: a run that failed or was cancelled half-way had already destroyed the files of the run before. Now a
-  failure, an exception, or SIGINT, SIGTERM, SIGHUP, SIGQUIT or SIGABRT removes the temporary files and leaves
-  every earlier file as it was. The commit flushes the files to the disk, then renames them in a fixed order
-  (the tag table last), each earlier file kept as a hard-link backup until all are renamed; when one rename
-  fails, the outputs renamed before it are put back and the run exits with 5. Exit codes are unchanged; the
-  outputs of a run that ends with a code documented to keep them (13 and 11 in the cases the README lists, 6
-  for a refused hand-off) are committed as for 0. Contents are byte-identical to 1.16.5. A rename gives the
-  name a new file: its permission bits are copied, its owner and other hard links are not kept; a device or
-  FIFO (`/dev/null`) is written directly, and an output in a folder that takes no new file (read-only) is
-  written in place, with a warning. A SIGKILL (the desktop app's Cancel) cannot be caught: it leaves the hidden
-  temporary files, never a changed earlier output. `-stream` writes to stdout only and is unchanged. The
-  temporary names no longer collide with inputs, so the `<out>.qtmp` and `.part.part` collision checks are
-  gone.
+  name only when the whole run has succeeded (exit code 0). Before, each output was opened, and so emptied, when
+  the run started: a run that failed or was cancelled half-way had already destroyed the files of the run before.
+  Now a failure, an exception, or SIGINT, SIGTERM, SIGHUP, SIGQUIT or SIGABRT removes the temporary files and
+  leaves every earlier file as it was. The commit flushes the files to the disk, then renames them in a fixed
+  order (the tag table last), each earlier file kept as a hard-link backup until all are renamed; when one rename
+  fails or a signal arrives meanwhile, the outputs renamed before it are put back (exit 5, or the signal). Exit
+  codes are unchanged, but every non-zero one now keeps no output: the runs that ended with 13, 11 or 6 after
+  writing files (no MS2 read, no tagged spectrum for `-out_spectra`, an empty reduced FASTA, an entrapment
+  database inside the target, a withheld census, a refused hand-off) keep none and remove no stale file.
+  Contents are byte-identical to 1.16.5. A rename gives the name a new file: its permission bits are copied (also
+  onto the temporary file at once), its owner and other hard links are not kept; a device or FIFO (`/dev/null`)
+  is written directly; an output in a folder that takes no new file (read-only) is refused with exit 5 instead
+  of being written in place. A SIGKILL (the desktop app's Cancel) cannot be caught: it leaves the hidden
+  temporary files, and changes an earlier output only when it lands inside the final renames. `-stream` writes
+  to stdout only and is unchanged; `-log` is appended to as before. The temporary names cannot collide with
+  inputs, so the `<out>.qtmp` and `.part.part` collision checks are gone.
 
 ## 1.16.5 (2026-11-28)
 

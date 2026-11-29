@@ -164,7 +164,8 @@ mkdir -p "$TMP/foreign" "$TMP/fewforeign"
 "$BIN" -in "$IN" -out "$TMP/foreign/tags.tsv" -census -census_ids "$TMP/foreign.idXML" ${ARGS[@]+"${ARGS[@]}"} >"$TMP/foreign/log" 2>&1 \
   && fail "(f) more than 50% foreign references ran (exit 0)"
 grep -q "match no spectrum" "$TMP/foreign/log" || fail "(f) no message for the foreign references"
-cmp -s "$TMP/plain/tags.tsv" "$TMP/foreign/tags.tsv" || fail "(f) foreign: the tag TSV is not complete"
+# 1.16.6: a failed (refused) run keeps none of its outputs.
+[ ! -e "$TMP/foreign/tags.tsv" ] || fail "(f) foreign: a refused run kept its tag TSV"
 ls "$TMP/foreign" | grep -q census && fail "(f) foreign: a census file was written"
 run "$TMP/fewforeign/log" -in "$IN" -out "$TMP/fewforeign/tags.tsv" -census -census_ids "$TMP/fewforeign.idXML" ${ARGS[@]+"${ARGS[@]}"}
 grep -q "match no spectrum" "$TMP/fewforeign/log" || fail "(f) no warning for 1-50% foreign references"

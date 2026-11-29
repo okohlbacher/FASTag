@@ -9,11 +9,11 @@
 // beside it, `.<name>.fastag-tmp-<pid>-<random><ext>` (<ext> is the output's
 // own extension, which OpenMS's writers choose the format by), and is renamed
 // onto its name only when the whole run has succeeded: main() calls
-// Outputs::start() before the tool runs and Outputs::commit() or
-// Outputs::discard() after it. A failed run, an exception, or SIGINT,
-// SIGTERM, SIGHUP, SIGQUIT or SIGABRT (on Windows a console Ctrl-C, Ctrl-Break
-// or close) removes the temporary files and leaves every file that was there
-// before untouched. The commit:
+// Outputs::start() before the tool runs, Outputs::commit() after exit code 0
+// and Outputs::discard() after any other. A failed run (any non-zero exit
+// code), an exception, or SIGINT, SIGTERM, SIGHUP, SIGQUIT or SIGABRT (on
+// Windows a console Ctrl-C, Ctrl-Break or close) removes the temporary files
+// and leaves every file that was there before untouched. The commit:
 //   1. flushes every temporary file to the disk (fsync; FlushFileBuffers);
 //   2. renames them onto their names in the order they were staged, those
 //      staged `last` (the tag table, -out) after all others. An existing
@@ -26,12 +26,14 @@
 //      run is kept, every earlier file is in place again;
 //   4. after the last rename, flushes the folders (POSIX) and removes the
 //      backups.
-// The catchable termination signals are blocked on the committing thread; a
-// signal handled on another thread meanwhile waits for the commit to end, so
-// a signal never leaves a half-committed set. A SIGKILL (or TerminateProcess)
-// cannot be handled: the temporary files stay (hidden, named by the pid), the
-// earlier outputs stay untouched; killed inside the commit itself (a few
-// renames), some outputs may be new and the backups of the others remain.
+// The catchable termination signals are blocked on the committing thread. A
+// signal that arrives during the commit (pending there, or handled on another
+// thread, which waits up to 5 s) makes it roll back before the next rename
+// and after the last one, so a signal leaves the earlier files. A SIGKILL (or
+// TerminateProcess) cannot be handled: the temporary files stay (hidden,
+// named by the pid), the earlier outputs stay untouched; killed inside the
+// commit itself (a few renames, milliseconds), some outputs may be new and
+// the backups of the others remain.
 //
 // What a staged output does with an existing target:
 //   - a regular file is replaced by the rename; its permission bits are
@@ -42,8 +44,8 @@
 //   - a device, FIFO or other non-regular file (/dev/null, /dev/stdout, NUL)
 //     is written directly: such an output cannot be atomic;
 //   - when no temporary file can be created in the folder (a read-only folder
-//     holding a writable file), the output is written in place, as before
-//     1.16.6, with a warning: a failed run leaves it incomplete.
+//     holding a writable file), the output is not written: stage() returns
+//     "" (the writer's open fails, exit code 5), never the final path.
 //
 // Without Outputs::start() (unit tests, buildtaxdb) Outputs::stage() returns
 // the path itself, and a PartFile renames its temporary file on commit().
@@ -127,7 +129,7 @@ namespace FASTag
     */
     void start();
     /// @brief Whether start() was called and neither commit() nor discard() has run.
-    /// @return True while the transaction is open.
+    /// @return True while the transaction is open (also after a signal aborted it: it still stages).
     bool active();
 
     /**
@@ -142,7 +144,8 @@ namespace FASTag
 
       @param[in] path The output path as the option names it; "" is returned as is.
       @param[in] last Commit this output after all others (the tag table).
-      @return The path to write.
+      @return The path to write; "" when no temporary file can be made (an
+        error is printed when the folder exists): the open fails.
     */
     std::string stage(const std::string& path, bool last = false);
 
@@ -180,29 +183,6 @@ namespace FASTag
     void drop(const std::string& path) noexcept;
 
     /**
-      @brief Removes the file at @p path as part of the commit (a stale output an earlier run left).
-
-      Rolled back like a rename when the commit fails; nothing happens when
-      the run fails. Without the transaction the file is removed at once.
-
-      @param[in] path The file to remove.
-      @return True when a regular file is there (it is, or will be, removed).
-    */
-    bool removeAtCommit(const std::string& path);
-
-    /**
-      @brief Marks the run as complete although its exit code is not 0.
-
-      For an exit code that reports a finding (no MS2 read, an empty reduced
-      database, a withheld census) after every output was written: main()
-      then commits the outputs as for exit code 0.
-    */
-    void setComplete();
-    /// @brief Whether setComplete() was called.
-    /// @return True when the outputs are to be committed whatever the exit code.
-    bool complete();
-
-    /**
       @brief Renames every staged output onto its name (see the file comment).
       @param[out] err Why the commit failed; every earlier output is back in place.
       @return True when every output was renamed (and the transaction ends).
@@ -216,8 +196,10 @@ namespace FASTag
       @brief Stages the file @p name that a writer creates in the folder @p dir (TOPPBase's -write_ctd).
       @param[in] dir The folder the writer is given.
       @param[in] name The file name it writes there.
-      @return A new temporary folder in @p dir to give the writer instead, or
-        @p dir when the transaction is not open or the folder cannot be made.
+      @return A new temporary folder beside the target to give the writer
+        instead; @p dir when the transaction is not open or the target is a
+        device; a folder that does not exist (the writer fails) when none can
+        be made. A file the writer did not write is not committed.
     */
     std::string stageInFolder(const std::string& dir, const std::string& name);
 

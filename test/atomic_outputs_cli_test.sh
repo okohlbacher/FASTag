@@ -16,10 +16,16 @@
 #   (e) a rename that fails during the commit (FASTAG_TEST_FAIL_RENAME, on
 #       the last output, -out): every output renamed before it is put back,
 #       no temporary or backup file, exit 5 (CANNOT_WRITE_OUTPUT_FILE)
-#   (f) -write_ini and -write_ctd over existing files: replaced, nothing left
-#   (g) an exit code that reports a finding after every output was written
-#       (-out_spectra with no tagged spectrum: 13) still commits the outputs
-#       and removes the stale -out_spectra of an earlier run
+#   (f) -write_ini and -write_ctd over existing files: replaced, nothing
+#       left; --help with -write_ini leaves the existing INI untouched
+#   (g) exit 13 runs keep none of their outputs and touch no earlier file:
+#       -out_spectra with no tagged spectrum (the stale -out_spectra stays)
+#       and an -entrapment_fasta whose key space is the target's
+#   (h) a signal during the commit's renames (FASTAG_TEST_SIGNAL_AT_RENAME):
+#       rolled back, the process ended by SIGTERM (not on Windows)
+#   (i) a writable output in a read-only folder: no temporary file possible,
+#       so the run fails (5) and the file is untouched (not on Windows)
+# The test hooks are live only with FASTAG_TEST_HOOKS=1.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
@@ -34,6 +40,7 @@ if ! "$BIN" --help >/dev/null 2>&1; then
   exit 77
 fi
 export FASTAG_DIGEST_DIR="$DATA"
+export FASTAG_TEST_HOOKS=1
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-atomic.XXXXXX") || exit 1
 trap 'chmod -R u+w "$TMP" 2>/dev/null; rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -98,8 +105,10 @@ mkdir -p "$TMP/abs"
 ( cd "$TMP/abs" && "$BIN" -in "$IN" -recon_fasta "$DB" -out "$TMP/abs/t.tsv" -fasta_out "$TMP/abs/red.fasta" \
     -search_config_out "$TMP/abs/comet.params" -search_engine comet -tag_length 4 "${TOL[@]}" > run.log 2>&1 ) \
   || { cat "$TMP/abs/run.log" >&2; fail "(d) comet run"; }
-grep -q "^database_name = $TMP/abs/red.fasta" "$TMP/abs/comet.params" \
+# The final path (on Windows FASTag spells it natively, so only its end is compared).
+grep -q "^database_name = .*abs[/\\]red\.fasta" "$TMP/abs/comet.params" \
   || { grep database_name "$TMP/abs/comet.params" >&2; fail "(d) comet.params does not name the final -fasta_out"; }
+grep -q 'fastag-tmp' "$TMP/abs/comet.params" && fail "(d) comet.params names a temporary file"
 no_leftovers "$TMP/abs" "(d)"
 
 # ---- (b) a run that fails after its outputs were opened ----
@@ -163,15 +172,49 @@ printf 'old\n' > "$TMP/ini/FASTag.ctd"
 grep -q '<tool ' "$TMP/ini/FASTag.ctd" || fail "(f) -write_ctd did not replace FASTag.ctd"
 no_leftovers "$TMP/ini" "(f)"
 
-# ---- (g) a finding exit code still commits ----
+# ---- (f2) --help with -write_ini: nothing written, the INI untouched ----
+printf 'keep\n' > "$TMP/ini/k.ini"
+"$BIN" --help -write_ini "$TMP/ini/k.ini" > "$TMP/ini/log" 2>&1
+[ "$(cat "$TMP/ini/k.ini")" = keep ] || fail "(f2) --help -write_ini replaced the INI"
+no_leftovers "$TMP/ini" "(f2)"
+
+# ---- (g) exit 13 runs keep nothing and touch no earlier file ----
 mkdir -p "$TMP/g"
 printf 'stale\n' > "$TMP/g/s.mzML"
 printf 'old\n' > "$TMP/g/t.tsv"
 ( cd "$TMP/g" && "$BIN" -in "$IN" -out t.tsv -out_spectra s.mzML -max_evalue 1e-300 "${TOL[@]}" > run.log 2>&1 )
 rc=$?
 [ "$rc" = 13 ] || { cat "$TMP/g/run.log" >&2; fail "(g) no tagged spectrum exited $rc, not 13 (UNEXPECTED_RESULT)"; }
-[ ! -e "$TMP/g/s.mzML" ] || fail "(g) the stale -out_spectra was not removed"
-grep -q '^spectrum' "$TMP/g/t.tsv" || fail "(g) the tag table of a finding exit was not committed"
-no_leftovers "$TMP/g" "(g)"
+[ "$(cat "$TMP/g/s.mzML")" = stale ] || fail "(g) the earlier -out_spectra was touched by an exit-13 run"
+[ "$(cat "$TMP/g/t.tsv")" = old ] || fail "(g) the earlier tag table was replaced by an exit-13 run"
+no_leftovers "$TMP/g" "(g) no tagged spectrum"
+printf 'old\n' > "$TMP/g/e.tsv"
+( cd "$TMP/g" && "$BIN" -in "$IN" -out e.tsv -fasta "$DB" -entrapment_fasta "$DB" -recon_fasta "$DB" -recon_out er.tsv \
+    -tag_length 4 "${TOL[@]}" > run2.log 2>&1 )
+rc=$?
+[ "$rc" = 13 ] || { cat "$TMP/g/run2.log" >&2; fail "(g) an entrapment refusal exited $rc, not 13"; }
+grep -q "q_db cannot be calibrated" "$TMP/g/run2.log" || fail "(g) no entrapment refusal message"
+[ "$(cat "$TMP/g/e.tsv")" = old ] || fail "(g) the earlier tag table was replaced by an entrapment refusal"
+[ ! -e "$TMP/g/er.tsv" ] || fail "(g) an entrapment refusal wrote -recon_out"
+no_leftovers "$TMP/g" "(g) entrapment refusal"
+
+if [ "$WINDOWS" = 0 ]; then
+  # ---- (h) a signal during the commit's renames ----
+  before=$(sums "$R" | grep -v run.log)
+  run "$R" "$TMP/fixture.taxdb" FASTAG_TEST_SIGNAL_AT_RENAME=r.tsv
+  [ "$rc" = 143 ] || { cat "$R/run.log" >&2; fail "(h) a signal in the commit: exit $rc, not 143"; }
+  [ "$(sums "$R" | grep -v run.log)" = "$before" ] || fail "(h) a signal in the commit changed an earlier output"
+  no_leftovers "$R" "(h)"
+  # ---- (i) a writable output in a read-only folder ----
+  if [ "$(id -u)" != 0 ]; then
+    mkdir -p "$TMP/ro"; printf 'old\n' > "$TMP/ro/t.tsv"; chmod 555 "$TMP/ro"
+    "$BIN" -in "$IN" -out "$TMP/ro/t.tsv" "${TOL[@]}" > "$TMP/ro.log" 2>&1
+    rc=$?; chmod 755 "$TMP/ro"
+    [ "$rc" = 5 ] || { cat "$TMP/ro.log" >&2; fail "(i) a read-only folder exited $rc, not 5"; }
+    grep -q "cannot create a temporary file in" "$TMP/ro.log" || fail "(i) no message for the read-only folder"
+    [ "$(cat "$TMP/ro/t.tsv")" = old ] || fail "(i) the file in a read-only folder was touched"
+    no_leftovers "$TMP/ro" "(i)"
+  fi
+fi
 
 echo "atomic_outputs_cli_test: all checks passed"

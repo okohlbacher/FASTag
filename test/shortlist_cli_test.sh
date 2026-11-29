@@ -211,19 +211,19 @@ CH+=(-shortlist_defaults plain)  # 1.15.4: these checks pin the pre-recipe defau
     > ch.log 2>&1 ); rc=$?
 [ $rc != 0 ] || fail "a chymotryptic run wrote the hand-off outputs (exit 0)"
 grep -q 'Chymotrypsin fits the tag ends best' "$TMP/ch.log" || { cat "$TMP/ch.log" >&2; fail "no chymotrypsin protease ERROR"; }
-[ -s "$TMP/ch.sl.tsv" ] && grep -q '^# protease: non_tryptic Chymotrypsin' "$TMP/ch.sl.tsv" \
-  || fail "the refused run's shortlist is missing or does not carry the call"
+# 1.16.6: a refused (failed) run keeps none of its outputs; the call is in
+# the log, and the shortlist-only run below writes it into its header.
+[ ! -e "$TMP/ch.sl.tsv" ] && [ ! -e "$TMP/ch.tsv" ] || fail "a refused run kept its shortlist or tag TSV"
 [ ! -e "$TMP/ch.fasta" ] && [ ! -e "$TMP/ch.json" ] || fail "a refused run wrote -fasta_out or -search_config_out"
-[ -s "$TMP/ch.tsv" ] || fail "a refused run lost its tag TSV"
 # (with a background: the forced tryptic shortlist of this run is empty, see i)
 ( cd "$TMP" && "$BIN" "${CH[@]}" -out chf.tsv -shortlist_out chf.sl.tsv -fasta_out chf.fasta -search_config_out chf.json \
     -shortlist_force -shortlist_background "$TMP/bg.fasta" > chf.log 2>&1 ) || { cat "$TMP/chf.log" >&2; fail "-shortlist_force did not exit 0"; }
 [ -e "$TMP/chf.fasta" ] && [ -s "$TMP/chf.json" ] || fail "-shortlist_force did not write the hand-off outputs"
 grep -q 'shortlist_force writes the hand-off outputs anyway' "$TMP/chf.log" || fail "no WARN under -shortlist_force"
-cmp -s "$TMP/ch.tsv" "$TMP/chf.tsv" || fail "the protease check changed the tag TSV"
 # nothing withheld: a shortlist-only run gets its TSV with the call, a WARN and exit 0
 ( cd "$TMP" && "$BIN" "${CH[@]}" -out cho.tsv -shortlist_out cho.sl.tsv > cho.log 2>&1 ) \
   || { cat "$TMP/cho.log" >&2; fail "a non-tryptic shortlist-only run did not exit 0"; }
+cmp -s "$TMP/cho.tsv" "$TMP/chf.tsv" || fail "the protease check changed the tag TSV"
 grep -q '^# protease: non_tryptic Chymotrypsin' "$TMP/cho.sl.tsv" || fail "the shortlist-only run's TSV lacks the call"
 grep -q 'the call is in its header' "$TMP/cho.log" || fail "no protease WARN in a shortlist-only run"
 grep -q 'Not writing' "$TMP/cho.log" && fail "a shortlist-only run names outputs it was not asked for"
@@ -239,10 +239,13 @@ echo stale > "$TMP/e/red.fasta"; echo stale > "$TMP/e/sage.json"
 [ $rc = 13 ] || { cat "$TMP/e/run.log" >&2; fail "an empty reduced database: exit $rc, not 13"; }
 grep -q 'the reduced database would be empty. Not writing -fasta_out and -search_config_out' "$TMP/e/run.log" \
   || { cat "$TMP/e/run.log" >&2; fail "no ERROR for the empty reduced database"; }
-grep -q 'removed red.fasta, sage.json, left by an earlier run' "$TMP/e/run.log" || fail "the ERROR does not name the removed files"
-[ ! -e "$TMP/e/red.fasta" ] && [ ! -e "$TMP/e/sage.json" ] || fail "an empty reduced database or its configuration is on disk"
-[ -s "$TMP/e/sl.tsv" ] && [ -s "$TMP/e/t.tsv" ] || fail "the empty-database run lost its shortlist or tag TSV"
-grep -q 'proteins: [0-9]* with evidence, 0 kept' "$TMP/e/sl.tsv" || fail "the shortlist header does not say 0 kept"
+# 1.16.6: the failed run keeps none of its outputs and touches no earlier file.
+[ "$(cat "$TMP/e/red.fasta")" = stale ] && [ "$(cat "$TMP/e/sage.json")" = stale ] \
+  || fail "a failed empty-database run touched the earlier -fasta_out or -search_config_out"
+[ ! -e "$TMP/e/sl.tsv" ] && [ ! -e "$TMP/e/t.tsv" ] || fail "the failed empty-database run kept its shortlist or tag TSV"
+( cd "$TMP/e" && "$BIN" "${ARGS[@]}" -out t0.tsv -shortlist_out sl0.tsv -shortlist_min_spectra 100000 -threads 2 > run0.log 2>&1 ) \
+  || { cat "$TMP/e/run0.log" >&2; fail "the shortlist-only run of the empty-database case did not exit 0"; }
+grep -q 'proteins: [0-9]* with evidence, 0 kept' "$TMP/e/sl0.tsv" || fail "the shortlist header does not say 0 kept"
 grep -q 'holds the background only' "$TMP/e/run.log" && fail "the WARN claims a background the run does not have"
 ( cd "$TMP/e" && "$BIN" "${ARGS[@]}" -out tb.tsv -shortlist_out slb.tsv -fasta_out redb.fasta -shortlist_min_spectra 100000 \
     -shortlist_background "$TMP/bg.fasta" -threads 2 > runb.log 2>&1 ) || { cat "$TMP/e/runb.log" >&2; fail "a background-only reduced database did not exit 0"; }
@@ -265,13 +268,22 @@ grep -q -i 'recipe defaults' "$TMP/r2/run.log" && fail "r: recipe applied withou
 # database: the shortlist is empty and FASTag exits 13; this is the 1.15.3 behaviour the recipe fixes)
 mkdir -p "$TMP/r3"; ( cd "$TMP/r3" && "$BIN" "${RIN[@]}" -out t.tsv "${NEW[@]}" -shortlist_defaults plain > run.log 2>&1 ); rc=$?
 [ $rc = 13 ] || { cat "$TMP/r3/run.log" >&2; fail "r: plain on this fixture: exit $rc, not 13 (empty shortlist)"; }
-grep -q -i 'recipe defaults' "$TMP/r3/run.log" "$TMP/r3/sl.tsv" && fail "r: plain still applied the recipe"
-cmp -s "$TMP/r2/t.tsv" "$TMP/r3/t.tsv" || fail "r: plain shortlist outputs changed the tag TSV"
+grep -q -i 'recipe defaults' "$TMP/r3/run.log" && fail "r: plain still applied the recipe"
+# 1.16.6: the failed run keeps none of its outputs; the shortlist-only run
+# at the plain defaults gives its tag TSV.
+[ ! -e "$TMP/r3/t.tsv" ] || fail "r: the failed plain run kept its tag TSV"
+mkdir -p "$TMP/r3s"; ( cd "$TMP/r3s" && "$BIN" "${RIN[@]}" -out t.tsv -shortlist_out sl.tsv -shortlist_defaults plain > run.log 2>&1 ) \
+  || { cat "$TMP/r3s/run.log" >&2; fail "r: plain shortlist-only run: exit non-zero"; }
+grep -q -i 'recipe defaults' "$TMP/r3s/run.log" "$TMP/r3s/sl.tsv" && fail "r: plain still applied the recipe"
+cmp -s "$TMP/r2/t.tsv" "$TMP/r3s/t.tsv" || fail "r: plain shortlist outputs changed the tag TSV"
 # tagging options given on the command line win: the tags equal a run without a shortlist
 # (tags of 3 without extension cannot reach the recipe's -recon_min_length 6: empty shortlist, exit 13)
 mkdir -p "$TMP/r4"; ( cd "$TMP/r4" && "$BIN" "${RIN[@]}" -out t.tsv "${NEW[@]}" -tag_length 3 -extension 0 > run.log 2>&1 ); rc=$?
 [ $rc = 13 ] || { cat "$TMP/r4/run.log" >&2; fail "r: r4: exit $rc, not 13"; }
-cmp -s "$TMP/r2/t.tsv" "$TMP/r4/t.tsv" || fail "r: explicit -tag_length 3 -extension 0 lost under the recipe"
+# (1.16.6: that failed run keeps no output; its tags from the shortlist-only run)
+mkdir -p "$TMP/r4s"; ( cd "$TMP/r4s" && "$BIN" "${RIN[@]}" -out t.tsv -shortlist_out sl.tsv -tag_length 3 -extension 0 > run.log 2>&1 ) \
+  || { cat "$TMP/r4s/run.log" >&2; fail "r: r4 shortlist-only: exit non-zero"; }
+cmp -s "$TMP/r2/t.tsv" "$TMP/r4s/t.tsv" || fail "r: explicit -tag_length 3 -extension 0 lost under the recipe"
 grep -q -- '-tag_length 4\|-extension 6' <(grep 'Shortlist recipe defaults' "$TMP/r4/run.log") && fail "r: the log lists a tagging value the command line set"
 # -tag_lengths replaces -tag_length, so the recipe leaves both alone
 rgo "$TMP/r5" -out t.tsv "${NEW[@]}" -tag_lengths 3 4
