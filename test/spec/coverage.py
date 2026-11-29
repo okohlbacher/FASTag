@@ -155,7 +155,7 @@ def load_pw(paths: list[str]) -> dict[str, list[str]]:
                 elif v == "expected":
                     status = "xfail" if t.get("expectedStatus") == "failed" else "pass"
                 elif v == "flaky":
-                    status = "fail"
+                    status = "flaky"  # passed on its retry: reported apart, not a pass
                 elif v == "unexpected":
                     status = "fail"
                 else:
@@ -251,21 +251,23 @@ def main() -> int:
                     if gone and ref["result"] == "pass":
                         ref["result"] = "incomplete"
                         ref["missing_platforms"] = gone
-            if kind == "pw" and pw:
+            # A whole-file reference (no #text) pins no test: it takes no result.
+            if kind == "pw" and pw and "#" in r:
                 f, _, text = r[3:].partition("#")
                 sts = [s for k, v in pw.items() if k.startswith(f + "::") and (not text or text in k) for s in v]
                 if sts:
-                    ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("pass" if "pass" in sts else "skip"))
+                    ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("flaky" if "flaky" in sts else ("pass" if "pass" in sts else "skip")))
             if kind == "replay" and pw:
                 sts = [s for k, v in pw.items() if k.startswith("replay.spec.ts::") and r[7:] in k for s in v]
                 if sts:
-                    ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("pass" if "pass" in sts else "skip"))
-            if kind == "wd" and "#" in r and node:
+                    ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("flaky" if "flaky" in sts else ("pass" if "pass" in sts else "skip")))
+            # The JSON results are those of the visibility specs only.
+            if kind == "wd" and "#" in r and node and r.split("#", 1)[0].endswith("e2e-real/visibility.test.mjs"):
                 text = r.split("#", 1)[1]
                 got = [(pl, st) for k, v in node.items() if text in k for pl, st in v]
                 if got:
                     sts = [st for _, st in got]
-                    ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("pass" if "pass" in sts else "skip"))
+                    ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("flaky" if "flaky" in sts else ("pass" if "pass" in sts else "skip")))
                     ref["platforms"] = {pl: st for pl, st in sorted(got)}
                     want = [x for x in a.expect_gui_platforms.split(",") if x]
                     gone = [x for x in want if ref["platforms"].get(x) != "pass"]
@@ -283,7 +285,7 @@ def main() -> int:
         # A known defect or a pending decision in any of its tests keeps an item
         # from reading as verified, as does a platform that did not pass it.
         verdict = ("fail" if "fail" in ran else "xfail" if "xfail" in ran else "incomplete" if "incomplete" in ran
-                   else "pass" if "pass" in ran else "skip" if ran else "not-run")
+                   else "flaky" if "flaky" in ran else "pass" if "pass" in ran else "skip" if ran else "not-run")
         rows.append({"id": it["id"], "title": it.get("title", ""), "status": status, "run": verdict, "refs": refs,
                      "pending": [x["ref"][8:] for x in refs if x["kind"] == "pending"]})
 
@@ -292,11 +294,11 @@ def main() -> int:
     summary: dict[str, dict[str, int]] = {}
     for r in rows:
         g = r["id"].split("-")[0]
-        s = summary.setdefault(g, {"items": 0, "covered": 0, "file-level": 0, "manual": 0, "uncovered": 0, "pass": 0, "fail": 0, "xfail": 0, "incomplete": 0, "not-run": 0})
+        s = summary.setdefault(g, {"items": 0, "covered": 0, "file-level": 0, "manual": 0, "uncovered": 0, "pass": 0, "fail": 0, "xfail": 0, "incomplete": 0, "flaky": 0, "not-run": 0})
         s["items"] += 1
         s[r["status"]] += 1
-        s[r["run"] if r["run"] in ("pass", "fail", "xfail", "incomplete") else "not-run"] += 1
-    total = {k: sum(v[k] for v in summary.values()) for k in ("items", "covered", "file-level", "manual", "uncovered", "pass", "fail", "xfail", "incomplete", "not-run")}
+        s[r["run"] if r["run"] in ("pass", "fail", "xfail", "incomplete", "flaky") else "not-run"] += 1
+    total = {k: sum(v[k] for v in summary.values()) for k in ("items", "covered", "file-level", "manual", "uncovered", "pass", "fail", "xfail", "incomplete", "flaky", "not-run")}
 
     out = {"summary": summary, "total": total, "items": rows, "options_unset": missing_opts,
            "options_set": sum(1 for n, w in where.items() if w), "options_total": len(where), "problems": problems,
@@ -312,6 +314,7 @@ def main() -> int:
     if any(r["run"] != "not-run" for r in rows):
         md.append(f"With the results given: {total['pass']} items verified by a passing run, {total['fail']} with a failing run, "
                   f"{total['xfail']} with a known defect or a pending decision, {total['incomplete']} not passed on every expected platform, "
+                  f"{total['flaky']} passed only on a retry (flaky), "
                   f"{total['not-run']} not run here.\n")
     md.append("| area | items | covered | file-level only | manual | uncovered | verified (pass) | failing | known defect / pending | incomplete |\n|---|---|---|---|---|---|---|---|---|---|")
     for g, s in summary.items():

@@ -4616,6 +4616,27 @@
    ]
   },
   {
+   "id": "CLI-X-21",
+   "title": "Atomic writes: an existing output survives a run that fails or is killed (same bytes before and after) (F4)",
+   "tests": [
+    "pending:F4 feat/cli-atomic-writes: cases cli.x.atomic-fail (write run.tags.tsv, run again with a refused option / a corrupt input: the file keeps its bytes) and cli.x.atomic-kill (kill the CLI mid-run on a repeated fixture: the earlier outputs keep their bytes)"
+   ]
+  },
+  {
+   "id": "CLI-X-22",
+   "title": "Atomic writes: no temporary file remains after a success, a failure or a kill (F4)",
+   "tests": [
+    "pending:F4 feat/cli-atomic-writes: the same cases assert that the case folder holds only the declared outputs (no *.tmp, *.part or hidden temporaries)"
+   ]
+  },
+  {
+   "id": "CLI-X-23",
+   "title": "Atomic writes: engine configurations and reports name the final output paths, never a temporary (F4)",
+   "tests": [
+    "pending:F4 feat/cli-atomic-writes: config_names_fasta and the long-form run/input rows already check the final names; add a check that no output names a temporary path"
+   ]
+  },
+  {
    "id": "CLI-X-19",
    "title": "Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap)",
    "tests": [

@@ -912,6 +912,10 @@ items:
   - {id: CLI-X-16, title: "Exhaustive workflow x spectra format (6 x 3)", tests: ["case:^cli\\.gen\\.wf-x-format"]}
   - {id: CLI-X-17, title: "GUI manifest equals the CLI's option list (params.generated.json vs -write_ini)", tests: ["case:^cli\\.m\\.write-ini"]}
   - {id: CLI-X-20, title: "Options removed in 1.14 are accepted and change nothing (old command lines and INI files keep working)", tests: ["case:^cli\\.x\\.removed-options"]}
+  # Atomic writes (owner decision; track F4, branch feat/cli-atomic-writes, not merged): pending until F4 merges.
+  - {id: CLI-X-21, title: "Atomic writes: an existing output survives a run that fails or is killed (same bytes before and after) (F4)", tests: ["pending:F4 feat/cli-atomic-writes: cases cli.x.atomic-fail (write run.tags.tsv, run again with a refused option / a corrupt input: the file keeps its bytes) and cli.x.atomic-kill (kill the CLI mid-run on a repeated fixture: the earlier outputs keep their bytes)"]}
+  - {id: CLI-X-22, title: "Atomic writes: no temporary file remains after a success, a failure or a kill (F4)", tests: ["pending:F4 feat/cli-atomic-writes: the same cases assert that the case folder holds only the declared outputs (no *.tmp, *.part or hidden temporaries)"]}
+  - {id: CLI-X-23, title: "Atomic writes: engine configurations and reports name the final output paths, never a temporary (F4)", tests: ["pending:F4 feat/cli-atomic-writes: config_names_fasta and the long-form run/input rows already check the final names; add a check that no output names a temporary path"]}
   - {id: CLI-X-19, title: "Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap)", tests: ["case:^cli\\.x\\.unbounded"]}
   - {id: CLI-X-18, title: "Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest)", tests: ["case:^cli\\.gen\\.oat"]}
 

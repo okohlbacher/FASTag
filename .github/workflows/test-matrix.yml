@@ -14,10 +14,6 @@ name: test-matrix
 # No cache is written.
 
 on:
-  # Until this file is on main (workflow_dispatch needs it there), a push to
-  # the branch that adds it runs it. Remove before merging.
-  push:
-    branches: [feat/test-spec-harness]
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:

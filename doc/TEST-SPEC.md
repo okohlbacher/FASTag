@@ -276,6 +276,33 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-X-19 | Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap) |
 | CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
 
+### 4.7 Atomic writes (owner decision; pending)
+
+The CLI is to write its outputs atomically. The work is track F4, on branch
+`feat/cli-atomic-writes`, not yet merged. The items below are pending until
+it merges. Then they get their cases (`cli.x.atomic-fail`, `cli.x.atomic-kill`)
+and the pending references go.
+
+- **Existing outputs survive.** An output that exists before a run keeps
+  its bytes when the run fails (a refused option, a corrupt input) or is
+  killed mid-run.
+- **No temporaries remain.** After a success, a failure or a kill, the
+  output folder holds no temporary file.
+- **Final names only.** Engine configurations and reports name the final
+  output paths, never a temporary. `config_names_fasta` and the `run/input`
+  rows already check the final names.
+
+| ID | Item |
+|---|---|
+| CLI-X-21 | An existing output survives a run that fails or is killed (F4; pending) |
+| CLI-X-22 | No temporary file remains after a success, a failure or a kill (F4; pending) |
+| CLI-X-23 | Configurations and reports name the final output paths (F4; pending) |
+
+The GUI depends on the same property. A cancelled run that leaves no
+truncated output (`app.test.mjs` cancel) is GUI-S-CANCELLED. Once F4 has
+merged, the GUI's own clean-up of partial outputs on a cancel can be
+narrowed.
+
 ## 5. Combinations
 
 The option space is far too large for a full product, so the generators of

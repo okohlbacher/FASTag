@@ -134,6 +134,8 @@ if [ "$PLAT" = windows-gui ]; then
   inst=""
   for f in "$DEST"/dl/*setup*.exe; do [ -e "$f" ] && { inst=$f; break; }; done
   [ -n "$inst" ] || { echo "::error::no installer in $DEST/dl" >&2; ls -la "$DEST/dl" >&2; exit 1; }
+  # For PowerShell: a Windows path, not Git Bash's /d/a/...
+  if command -v cygpath >/dev/null; then inst=$(cygpath -w "$inst"); fi
   out "installer=$inst"
   exit 0
 fi
