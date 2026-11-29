@@ -576,15 +576,14 @@ function QcView({ tsv, path }: { tsv: Tsv; path: string }): JSX.Element {
           <div className="qc-pair">
             {model.assess.length > 0 && !assessAll && (
               <StackChart
-                caption="Could reporter ions be checked? Assessable: MS2 from a high-resolution analyser whose scan range covers the reporter region"
+                caption="Could reporter ions be checked? Assessable: MS2 not read in an ion trap whose scan starts below the reporter region"
                 rowName="Family"
                 stacks={model.assess}
                 relative
-                end={(s) => {
-                  // C-M8: the CLI's rule has two halves (RunQC): a high-resolution analyser and the range in the scan.
-                  const why = s.segments.filter((g) => g.id !== 'assessable').map((g) => `${g.label} ${fmtInt(g.value)}`)
-                  return `assessable for ${s.label} reporters: ${fmtInt(s.segments.find((g) => g.id === 'assessable')?.value ?? 0)} of ${fmtInt(s.total)} MS2${why.length ? ` (${why.join(', ')})` : ''}`
-                }}
+                // C-M8: the CLI's rule (RunQC assessReporters): peaks, the scan
+                // starting below the family's reporters, not an ion trap. The
+                // other parts of the bar say why the rest are not assessable.
+                end={(s) => `${fmtInt(s.segments.find((g) => g.id === 'assessable')?.value ?? 0)} of ${fmtInt(s.total)} assessable`}
                 summary={model.assess.map((s) => `${s.label}: ${s.segments.map((g) => `${g.label} ${fmtInt(g.value)}`).join(', ')}`).join('; ')}
               />
             )}

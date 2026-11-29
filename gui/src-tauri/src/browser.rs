@@ -3490,6 +3490,11 @@ pub async fn results_export(
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
     let _ = &app;
+    // The files the page says it reads join the read registry with their
+    // identity now: the job's commit-time check keeps them (guard.rs).
+    for p in protect.as_deref().unwrap_or(&[]) {
+        crate::guard::note_read(p);
+    }
     crate::guard::refuse(&dest, protect.as_deref().unwrap_or(&[]))?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);

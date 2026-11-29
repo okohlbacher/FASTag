@@ -44,6 +44,9 @@ interface Props {
   /// The run's fragment tolerance when it is in Da (daSpeciesTolerance):
   /// the ranking is shown under the Overview's caveat, its top name muted.
   daTolerance?: number | null
+  /// The tolerance in Da is that of the ion-trap MS2 only (Tolerance by
+  /// analyser): how many of the MS2 it applies to, for the banner.
+  daShare?: { tol: number; itms: number; of: number }
   /// The species evidence cutoff of the run (overview speciesMinSpectra):
   /// fewer spectra with taxon evidence read as too little evidence (C2).
   minSpectra?: number
@@ -64,13 +67,17 @@ function CzNote({ n }: { n: number | null | undefined }): JSX.Element | null {
 }
 
 /// The caveat of a fragment tolerance in Da: on the ranking and on an empty report.
-function DaBanner({ tol, children }: { tol: number | null | undefined; children: ReactNode }): JSX.Element | null {
+function DaBanner({ tol, share, children }: { tol: number | null | undefined; share?: { tol: number; itms: number; of: number }; children: ReactNode }): JSX.Element | null {
   if (tol == null) return null
   return (
     <p className="banner warn" role="note">
       <IconWarning />
       <span>
-        <strong>Unreliable here.</strong> The fragment tolerance is {fmt(tol)} Da: {DA_SPECIES_CAVEAT}. {children}
+        <strong>Unreliable here.</strong>{' '}
+        {share
+          ? `${share.itms.toLocaleString('en-US')} of ${share.of.toLocaleString('en-US')} MS2 spectra were ion-trap spectra, tagged at ${fmt(share.tol)} Da`
+          : `The fragment tolerance is ${fmt(tol)} Da`}
+        : {DA_SPECIES_CAVEAT}. {children}
       </span>
     </p>
   )
@@ -86,6 +93,7 @@ export default function SpeciesPanel({
   runInput,
   czExcluded,
   daTolerance,
+  daShare,
   minSpectra = SPECIES_MIN_SPECTRA
 }: Props): JSX.Element {
   // The table's order: the report's (the ranking) or by q-value (C2).
@@ -133,7 +141,7 @@ export default function SpeciesPanel({
       <div className="species">
         <ReportHeader title="Species" paths={[report.path]} />
         <CzNote n={czExcluded} />
-        <DaBanner tol={daTolerance}>An empty report at this tolerance says nothing about the sample.</DaBanner>
+        <DaBanner tol={daTolerance} share={daShare}>An empty report at this tolerance says nothing about the sample.</DaBanner>
         <div className="empty-state">
           <h2>No taxon in the report</h2>
           <p>
@@ -161,10 +169,10 @@ export default function SpeciesPanel({
     contributed != null && totalMs2 ? Math.round((contributed / totalMs2) * 1000) / 10 : null
   const counted = deconvolved ? 'adjusted' : 'observed'
   const da = daTolerance != null
-  // C2: below the species evidence cutoff the ranking is no result.
-  // As the Overview decides it (overview speciesLowEvidence): the log's
-  // count, else the MS2 spectra read as an upper bound on it.
-  const lowEv = hasCalls ? null : speciesLowEvidence(contributed, { species_call_min_units: minSpectra }, totalMs2)
+  // C2: below the species evidence cutoff the ranking is no result, with or
+  // without the decoy call's columns (the one rule, speciesRule.ts): the
+  // log's count, else the MS2 spectra read as an upper bound on it.
+  const lowEv = speciesLowEvidence(contributed, { species_call_min_units: minSpectra }, totalMs2)
   const low = !!lowEv
   // The taxon with the lowest q-value, when it is not the first: on a
   // small run q is the better guide (README, Species).
@@ -201,7 +209,7 @@ export default function SpeciesPanel({
           Read the {hasCalls ? 'calls' : 'ranking'} with care.
         </p>
       )}
-      <DaBanner tol={daTolerance}>
+      <DaBanner tol={daTolerance} share={daShare}>
         The ranking is shown, but do not read the top taxon as the sample&apos;s organism.
       </DaBanner>
 

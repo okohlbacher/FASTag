@@ -76,12 +76,14 @@ pub fn init(app: AppHandle) {
 }
 
 /// Every file a read command served this session, with its identity then
-/// (so a file moved or renamed afterwards is still known).
+/// (so a file moved or renamed afterwards is still known, and a file that
+/// later takes its old name is not).
 static READ: Mutex<Vec<(String, Option<FileId>)>> = Mutex::new(Vec::new());
 
-/// Record that @p path was read for the Results page.
+/// Record that @p path was read for the Results page. A path with no file
+/// (a probe for a sibling that is not there, a failed read) records nothing.
 pub fn note_read(path: &str) {
-    if path.trim().is_empty() {
+    if path.trim().is_empty() || std::fs::metadata(path).is_err() {
         return;
     }
     let id = file_id(Path::new(path));
@@ -91,32 +93,51 @@ pub fn note_read(path: &str) {
     }
 }
 
+/// The identities of @p paths now (for a writer that checks them again at commit).
+fn ids_of(paths: &[String]) -> Vec<(String, Option<FileId>)> {
+    paths.iter().map(|p| (p.clone(), file_id(Path::new(p)))).collect()
+}
+
 /// Why @p dest may not be written, or Ok. @p extra: the files the page says
-/// it reads (checked too; the rule does not depend on them).
-pub fn refuse(dest: &str, extra: &[String]) -> Result<(), String> {
+/// it reads, with their identity when it was taken (checked too; the rule
+/// does not depend on them).
+fn refuse_with(dest: &str, extra: &[(String, Option<FileId>)]) -> Result<(), String> {
     if std::fs::symlink_metadata(dest).is_err() {
         return Ok(());
     }
     let dest_id = file_id(Path::new(dest));
+    // One stat per candidate: its identity (kept, or now), else its path.
     let same = |p: &str, id: Option<FileId>| -> bool {
         if p.is_empty() {
             return false;
         }
-        match (dest_id, id.or_else(|| file_id(Path::new(p)))) {
+        match (dest_id, id) {
             (Some(x), Some(y)) => x == y,
             _ => same_file(dest, p),
         }
     };
-    if let Some(p) = extra.iter().find(|p| same(p, None)) {
+    if let Some((p, _)) = extra.iter().find(|(p, id)| same(p, *id) || same(p, file_id(Path::new(p)))) {
         return Err(format!("cannot write {dest}: it is {p}, which the Results page reads (choose another name)"));
     }
     let read = READ.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    if let Some((p, _)) = read.iter().find(|(p, id)| same(p, *id) || same(p, None)) {
+    if let Some((p, _)) = read.iter().find(|(p, id)| same(p, *id)) {
         return Err(format!("cannot write {dest}: it is {p}, which the app has read for Results (choose another name)"));
     }
-    if let Some(dir) = APP.get().and_then(crate::history::dir) {
+    let Some(app) = APP.get() else { return Ok(()) };
+    // This session's runs, running ones included (their entry exists from
+    // before the CLI starts, so no hand-over from marker to record misses one).
+    let session: Vec<PathBuf> = {
+        use tauri::Manager;
+        app.try_state::<crate::fastag::RunManager>()
+            .and_then(|m| m.databases.lock().ok().map(|d| d.iter().flat_map(|r| r.outputs.clone()).collect()))
+            .unwrap_or_default()
+    };
+    if let Some(p) = session.iter().find(|p| { let s = p.display().to_string(); same(&s, file_id(p)) }) {
+        return Err(format!("cannot write {dest}: it is {}, an output of a run of this session (choose another name)", p.display()));
+    }
+    if let Some(dir) = crate::history::dir(app) {
         for rec in recorded_and_running(&dir) {
-            if let Some(p) = run_files(&rec).into_iter().find(|p| same(&p.display().to_string(), None)) {
+            if let Some(p) = run_files(&rec).into_iter().find(|p| same(&p.display().to_string(), file_id(p))) {
                 return Err(format!("cannot write {dest}: it is {}, a file of the run of {} (choose another name)", p.display(), rec.input));
             }
         }
@@ -124,25 +145,29 @@ pub fn refuse(dest: &str, extra: &[String]) -> Result<(), String> {
     Ok(())
 }
 
+/// Why @p dest may not be written, or Ok. @p extra: the files the page says
+/// it reads (checked too; the rule does not depend on them).
+pub fn refuse(dest: &str, extra: &[String]) -> Result<(), String> {
+    refuse_with(dest, &ids_of(extra))
+}
+
 /// Every run the app recorded (all of them) and every run still going (its
-/// marker: its outputs exist before its record does).
+/// marker holds its record, flattened beside host and pid: its outputs
+/// exist before its record does).
 fn recorded_and_running(dir: &Path) -> Vec<crate::history::RunRecord> {
     let mut v = crate::history::list(dir, usize::MAX);
-    for m in crate::sweep::markers(dir) {
-        let rec = std::fs::read(&m)
-            .ok()
-            .and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok())
-            .and_then(|j| serde_json::from_value::<crate::history::RunRecord>(j.get("rec")?.clone()).ok());
-        if let Some(r) = rec {
-            v.push(r);
-        }
-    }
+    v.extend(crate::sweep::markers(dir).iter().filter_map(|m| marker_record(m)));
     v
 }
 
-/// The files of a run: its input, its outputs, and every argument that
-/// names an existing file (databases, identifications, indexes); relative
-/// ones against its folder.
+/// The run record of the marker @p m (sweep::mark_running).
+fn marker_record(m: &Path) -> Option<crate::history::RunRecord> {
+    serde_json::from_slice(&std::fs::read(m).ok()?).ok()
+}
+
+/// The files of a run: its input, its outputs, and every argument (an
+/// argument that names no file matches nothing); relative ones against its
+/// folder.
 fn run_files(rec: &crate::history::RunRecord) -> Vec<PathBuf> {
     let cwd = rec.cwd.as_deref().map(Path::new);
     let at = |a: &str| -> PathBuf {
@@ -154,15 +179,7 @@ fn run_files(rec: &crate::history::RunRecord) -> Vec<PathBuf> {
     };
     let mut v = vec![at(&rec.input)];
     v.extend(rec.output_paths());
-    for a in rec.argv.iter().skip(1) {
-        if a.is_empty() || a.starts_with('-') {
-            continue;
-        }
-        let p = at(a);
-        if p.is_file() {
-            v.push(p);
-        }
-    }
+    v.extend(rec.argv.iter().skip(1).filter(|a| !a.is_empty() && !a.starts_with('-')).map(|a| at(a)));
     v
 }
 
@@ -171,7 +188,9 @@ fn run_files(rec: &crate::history::RunRecord) -> Vec<PathBuf> {
 pub struct Part {
     path: PathBuf,
     dest: String,
-    extra: Vec<String>,
+    /// The page's files with their identity at begin: one moved onto the
+    /// destination while the part is written is still refused.
+    extra: Vec<(String, Option<FileId>)>,
     done: bool,
 }
 
@@ -179,7 +198,8 @@ pub struct Part {
 /// own beside it (same folder, so the rename is atomic), never through a
 /// name that exists. Returns the part and its open file.
 pub fn begin(dest: &str, extra: &[String]) -> Result<(Part, std::fs::File), String> {
-    refuse(dest, extra)?;
+    let extra = ids_of(extra);
+    refuse_with(dest, &extra)?;
     if Path::new(dest).is_dir() {
         return Err(format!("cannot write {dest}: it is a folder"));
     }
@@ -192,7 +212,7 @@ pub fn begin(dest: &str, extra: &[String]) -> Result<(Part, std::fs::File), Stri
         .create_new(true)
         .open(&path)
         .map_err(|e| format!("cannot write {dest}: its temporary file {} could not be created: {e}", path.display()))?;
-    Ok((Part { path, dest: dest.to_string(), extra: extra.to_vec(), done: false }, f))
+    Ok((Part { path, dest: dest.to_string(), extra, done: false }, f))
 }
 
 impl Part {
@@ -200,7 +220,7 @@ impl Part {
     /// part over the destination. On a refusal or a failed rename the part
     /// is removed and the destination left as it was.
     pub fn commit(mut self) -> Result<(), String> {
-        refuse(&self.dest, &self.extra)?;
+        refuse_with(&self.dest, &self.extra)?;
         std::fs::rename(&self.path, &self.dest).map_err(|e| format!("cannot write {}: {e}", self.dest))?;
         self.done = true;
         Ok(())
@@ -286,6 +306,45 @@ mod tests {
         for f in [&input, &fasta, &out] {
             assert!(files.contains(f), "{} in {files:?}", f.display());
         }
+    }
+
+    #[test]
+    fn a_running_marker_gives_its_record_and_a_missing_file_is_not_noted() {
+        let dir = tmp("markers");
+        let out = tmp("live.tags.tsv");
+        let rec: crate::history::RunRecord = serde_json::from_value(serde_json::json!({
+            "id": "m", "input": "/d/a.mzML", "outputs": [out.display().to_string()], "argv": ["FASTag"],
+            "status": "failed", "exitCode": null, "message": null, "start": 7, "end": 0, "cleanup": { "removed": [], "failed": [], "renamed": [] }
+        }))
+        .unwrap();
+        let m = crate::sweep::mark_running(&dir, &rec).unwrap();
+        let got = marker_record(&m).expect("the marker's record");
+        assert_eq!(got.output_paths(), vec![out.clone()]);
+        assert!(recorded_and_running(&dir).iter().any(|r| r.id == "m"));
+        crate::sweep::clear_running(&m);
+        // A read of a path with no file notes nothing: a file that takes the name later may be written.
+        let later = tmp("later.massgap.tsv");
+        std::fs::remove_file(&later).ok();
+        note_read(later.to_str().unwrap());
+        std::fs::write(&later, "x").unwrap();
+        assert!(refuse(later.to_str().unwrap(), &[]).is_ok());
+        // A read file replaced by another at its name: the other may be written.
+        let old = tmp("replaced.tsv");
+        std::fs::write(&old, "a").unwrap();
+        note_read(old.to_str().unwrap());
+        std::fs::rename(&old, tmp("replaced.kept.tsv")).unwrap();
+        std::fs::write(&old, "b").unwrap();
+        assert!(refuse(old.to_str().unwrap(), &[]).is_ok());
+        // The page's file moved onto a destination being written: refused at commit.
+        let page = tmp("page.delta.tsv");
+        std::fs::write(&page, "p").unwrap();
+        let dest = tmp("moved-onto.tsv");
+        std::fs::remove_file(&dest).ok();
+        let (part, f) = begin(dest.to_str().unwrap(), &[page.display().to_string()]).unwrap();
+        drop(f);
+        std::fs::rename(&page, &dest).unwrap();
+        assert!(part.commit().is_err());
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "p");
     }
 
     #[test]

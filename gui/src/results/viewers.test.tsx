@@ -13,7 +13,7 @@ import type { Tab } from '../app/viewStore'
 import ResultTabs, { type ResultTabsProps } from './ResultTabs'
 import ReconView, { LOW_PLACED, reconExtend, reconRerun } from './ReconView'
 import GlycoTable from './GlycoTable'
-import MassGapChart, { gapDomain, type GapBin } from './MassGapChart'
+import MassGapChart, { gapDomain, initialRange, type GapBin } from './MassGapChart'
 import DataTable, { sortIds, type Column } from './DataTable'
 import humanMassgap from '../fixtures/cli/v112-pxd014764-delta-ext3/run.massgap.tsv?raw'
 import humanDelta from '../fixtures/cli/v112-pxd014764-delta-ext3/run.delta.tsv?raw'
@@ -42,7 +42,9 @@ function deltaBins(): GapBin[] {
 describe('MassGapChart', () => {
   it('draws one thin stick per gap peak in range, the zero bin cut and labelled', () => {
     const bins = deltaBins()
-    const [lo, hi] = gapDomain(bins, 'mods') // the default range
+    // C-M9: shifts beyond −150 to +400 Da (−4181 Da and others): the chart opens on every gap.
+    expect(initialRange(bins, [])).toBe('all')
+    const [lo, hi] = gapDomain(bins, 'all') // the default range here
     const inRange = bins.filter((b) => b.gap >= lo && b.gap <= hi)
     const { container } = render(<MassGapChart bins={bins} window={0.02} source="run.delta.tsv" />)
     expect(container.querySelectorAll('.mg-stick').length).toBe(inRange.length)
@@ -108,10 +110,11 @@ describe('MassGapChart', () => {
     expect(row?.textContent).toMatch(/Label:13C\(6\)15N\(4\) \(R\)0\.71: Label:13C\(6\)15N\(4\)\? 10/)
   })
 
-  it('the three ranges: the modification window (default), central and all', async () => {
+  it('the three ranges: every gap (default here: shifts lie outside the window), central and the modification window', async () => {
     const bins = deltaBins()
     const { container } = render(<MassGapChart bins={bins} window={0.02} source="d" />)
-    expect(screen.getByRole('button', { name: '−150 to +400 Da' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.getByRole('button', { name: 'All gaps' }).getAttribute('aria-pressed')).toBe('true')
+    expect(container.querySelectorAll('.mg-stick').length).toBe(bins.length)
     await click(screen.getByRole('button', { name: 'Central 98 %' }))
     const [lo, hi] = gapDomain(bins, 'central')
     expect(container.querySelectorAll('.mg-stick').length).toBe(bins.filter((b) => b.gap >= lo && b.gap <= hi).length)

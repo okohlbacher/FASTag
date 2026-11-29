@@ -141,9 +141,10 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
       { key: 'profile_ms2_picked', value: String(picked), n: String(n) },
       { key: 'profile_ms2_kept', value: String(kept), n: String(n) }
     ]
-    expect(profileLine(r('run.mzpeak', 'legacy', 0, 0, 0))).toBe('Centroided: no MS2 spectrum in the file is marked as profile.')
+    // Zero counted is not proof of centroided data (unknown-typed spectra, subsampling).
+    expect(profileLine(r('run.mzpeak', 'legacy', 0, 0, 0))).toBe('Not marked as profile: none of the MS2 spectra FASTag read is marked as profile data (spectra of unknown type are not counted).')
     expect(profileLine(r('run.mzpeak', 'legacy', 90, 0, 90))).toMatch(/^Profile, centroided before tagging: 90 of 90 /)
-    expect(profileLine(r('run.mzpeak', 'legacy', 80, 10, 90))).toMatch(/^Profile: 10 of 90 profile MS2 spectra could not be centroided/)
+    expect(profileLine(r('run.mzpeak', 'legacy', 80, 10, 90))).toMatch(/^Profile: 10 of 90 MS2 spectra marked as profile could not be centroided/)
     expect(profileLine(r('run.mzpeak', 'off', 0, 0, 0))).toMatch(/^Profile or centroided: not counted/)
     expect(profileLine(r('run.mzML', 'legacy', 0, 0, 0))).toMatch(/^Profile or centroided: not counted/)
     expect(profileLine([{ key: 'input', value: 'a.mzML', n: '-' }])).toBeNull()
@@ -161,8 +162,9 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
     expect(screen.getByTestId('qc-how-to-read').textContent).toBe(QC_HOW_TO_READ)
     expect(QC_HOW_TO_READ).toMatch(/not a verdict/)
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
-    expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? Assessable: MS2 from a high-resolution analyser whose scan range covers the reporter region')
-    expect(rep.textContent).toMatch(/assessable for TMT reporters: 66 of 139 MS2 \(scan starts above the reporters 73\)/)
+    expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? Assessable: MS2 not read in an ion trap whose scan starts below the reporter region')
+    expect(rep.textContent).toMatch(/66 of 139 assessable/)
+    expect(rep.textContent).toMatch(/scan starts above the reporters/)
   })
 })
 
@@ -323,7 +325,7 @@ describe('A-7: the ion-trap caveat reaches the result', () => {
   it('the real E. coli species run: caveat said once, the ranking no result, no database', () => {
     const o = realRun()
     expect(o.warning).toBe('139 of 139 MS2 spectra were ion-trap spectra, tagged at 0.5 Da: species calls are unreliable on ion-trap/Da data.')
-    expect(o.itmsDa).toBe(0.5)
+    expect(o.itmsDa).toEqual({ tol: 0.5, itms: 139, of: 139 })
     expect(tile(o, 'genus')).toMatchObject({ value: 'too little evidence (64 spectra)', tone: 'low' })
     expect(o.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
     expect(o.caveats).toContain('The species calls are unreliable on ion-trap/Da data.')
@@ -613,11 +615,14 @@ describe('review round 6', () => {
 
 describe('C-M9: the gap chart opens where the shifts are', () => {
   const bin = (gap: number, spectra = 1) => ({ gap, spectra })
-  it('every gap when the modification window would hide all shifts or a report peak', () => {
+  it('every gap when the modification window would hide a listed shift or a report peak', () => {
     // The E. coli example (1.16.5): its only shift is −798.3375 Da, one spectrum.
-    expect(initialRange([bin(-798.3375), bin(-0.013), bin(0.008, 2)], [], 0.04)).toBe('all')
-    expect(initialRange([bin(15.995, 3), bin(-798.3)], [], 0.04)).toBe('mods')
-    expect(initialRange([bin(15.995, 3)], [{ index: 1, delta: 980.1, spectra: 4, explainedBy: '', alternatives: [], context: '' }], 0.04)).toBe('all')
-    expect(initialRange([bin(0.01)], [], 0.04)).toBe('mods')
+    expect(initialRange([bin(-798.3375), bin(-0.013), bin(0.008, 2)], [])).toBe('all')
+    // A gap under 0.5 Da is no shift (the table's rule), so +0.10 does not keep the window.
+    expect(initialRange([bin(0.1, 5), bin(-798.3375)], [])).toBe('all')
+    expect(initialRange([bin(15.995, 3), bin(-798.3)], [])).toBe('all')
+    expect(initialRange([bin(15.995, 3), bin(229.163, 40)], [])).toBe('mods')
+    expect(initialRange([bin(15.995, 3)], [{ index: 1, delta: 980.1, spectra: 4, explainedBy: '', alternatives: [], context: '' }])).toBe('all')
+    expect(initialRange([bin(0.01)], [])).toBe('mods')
   })
 })

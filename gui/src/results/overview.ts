@@ -103,8 +103,9 @@ export interface Overview {
   /// error, a failed write): why a report asked for was not written.
   outputNotes: string[]
   /// A-7: the Da tolerance ion-trap MS2 of a species run were tagged at
-  /// (Tolerance by analyser): the Species tab shows the caveat too.
-  itmsDa?: number
+  /// (Tolerance by analyser), and how many of the MS2: the Species tab
+  /// shows the caveat with the same counts.
+  itmsDa?: { tol: number; itms: number; of: number }
 }
 
 export interface OverviewInputs {
@@ -766,8 +767,12 @@ export function buildOverview(i: OverviewInputs): Overview {
 
   const caveats = [
     'Not validated: these are what FASTag reports, not checked search settings.',
-    // Only where the check line says so: a tolerance in Da, or none known.
-    ...((da || !tol || itms) && speciesRun ? ['The species calls are unreliable on ion-trap/Da data.'] : [])
+    // Only where the check line says so: a tolerance in Da; or none known, said as unknown.
+    ...((da || itms) && speciesRun
+      ? ['The species calls are unreliable on ion-trap/Da data.']
+      : !tol && speciesRun
+      ? ['The tolerance the MS2 were tagged at is not known: at a tolerance in Da the species calls would be unreliable.']
+      : [])
   ]
   const copyText = [
     ...suggestions.map((s) => `${settingWords(s.setting)}: ${s.value} (${s.note})`),
@@ -775,7 +780,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   ].join('\n')
   const measured = suggestions.some((x) => x.evidence === 'call' || x.evidence === 'ranking')
   const outputNotes = i.log.map((l) => l.trim()).filter((l) => /^-[a-z_]+_out\b/.test(l) || /^Failed writing /.test(l))
-  return { figures, calls, checks, suggestions, caveats, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: itms.tol } : {}) }
+  return { figures, calls, checks, suggestions, caveats, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: { tol: itms.tol, itms: itms.itms, of: itms.itms + itms.other } } : {}) }
 }
 
 /// @p note with @p more after it: "a; more", or, when the note ends a

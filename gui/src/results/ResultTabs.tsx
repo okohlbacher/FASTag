@@ -695,7 +695,8 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               contributed={p.evidence.contributed}
               totalMs2={p.evidence.ms2}
               czExcluded={p.evidence.czExcluded ?? null}
-              daTolerance={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) ?? p.overview?.model.itmsDa ?? null}
+              daTolerance={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) ?? p.overview?.model.itmsDa?.tol ?? null}
+              daShare={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) == null ? p.overview?.model.itmsDa : undefined}
               minSpectra={speciesMinSpectra(speciesRun?.params ?? p.overview?.params ?? null)}
             />
           </div>

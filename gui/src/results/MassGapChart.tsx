@@ -12,6 +12,7 @@
 
 import { useId, useMemo, useState, type JSX, type KeyboardEvent, type PointerEvent } from 'react'
 import { fmt, type GapPeak } from '../digestReport'
+import { SHIFT_MIN_DA } from './overview'
 import DataTable, { type Column } from './DataTable'
 import { exportName } from './exportRows'
 import { UnshiftedLine, listedGap } from './unshifted'
@@ -89,15 +90,15 @@ export function gapDomain(bins: GapBin[], range: GapRange): [number, number] {
   return [lo - pad, hi + pad]
 }
 
-/// The range the chart opens at (C-M9): the modification window, unless it
-/// would hide every shift (no bin beyond the shift cutoff inside it) or a
-/// peak of the mass-gap report; then every gap.
-export function initialRange(bins: GapBin[], peaks: GapPeak[], shiftedAt: number): GapRange {
+/// The range the chart opens at (C-M9): the modification window when it
+/// holds every mass shift the table lists (a gap of SHIFT_MIN_DA or more)
+/// and every peak of the mass-gap report; else every gap, so no listed shift
+/// opens off the chart.
+export function initialRange(bins: GapBin[], peaks: GapPeak[]): GapRange {
   const [lo, hi] = gapDomain(bins, 'mods')
-  const inMods = (v: number): boolean => v >= lo && v <= hi
-  const shifts = bins.filter((b) => Math.abs(b.gap) > shiftedAt)
-  if (shifts.length > 0 && !shifts.some((b) => inMods(b.gap))) return 'all'
-  if (peaks.some((p) => p.delta != null && !inMods(p.delta))) return 'all'
+  const out = (v: number): boolean => v < lo || v > hi
+  if (bins.some((b) => Math.abs(b.gap) >= SHIFT_MIN_DA && out(b.gap))) return 'all'
+  if (peaks.some((p) => p.delta != null && out(p.delta))) return 'all'
   return 'mods'
 }
 
@@ -140,7 +141,7 @@ function binName(b: GapBin): string | null {
 export default function MassGapChart({ bins, peaks = [], window, windowAssumed = false, source, sourcePath, sourcePaths = [] }: MassGapChartProps): JSX.Element {
   // The modification window first: where the bundled deltas lie; every gap
   // when that window would hide the run's shifts (initialRange).
-  const [range, setRange] = useState<GapRange>(() => initialRange(bins, peaks, 2 * window))
+  const [range, setRange] = useState<GapRange>(() => initialRange(bins, peaks))
   const [view, setView] = useState<'chart' | 'table'>('chart')
   // Only the marks near a gap peak by default: every bundled delta over
   // -150 to +400 Da would swamp a run's few bars.

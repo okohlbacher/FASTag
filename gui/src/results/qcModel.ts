@@ -50,9 +50,11 @@ export const QC_HOW_TO_READ =
 /// Whether this run's MS2 were profile or centroided, from the QC report's
 /// run rows (profile_ms2_picked, profile_ms2_kept: n = the profile MS2). The
 /// CLI counts profile MS2 only where it centroids them: mzPeak input under
-/// -pick_profile legacy (Centroid.h). For any other input, or with picking
-/// off, the report does not say, and neither does the line. Null for a
-/// report without those rows.
+/// -pick_profile legacy (Centroid.h), and only the spectra it read (after
+/// subsampling) that are typed PROFILE: a spectrum of unknown type is not
+/// counted. So zero says none of those was marked profile, not that the file
+/// is centroided. For any other input, or with picking off, the report does
+/// not say, and neither does the line. Null for a report without those rows.
 export function profileLine(rows: readonly { key: string; value: string; n: string }[]): string | null {
   const get = (k: string): { value: string; n: string } | undefined => rows.find((r) => r.key === k)
   const picked = get('profile_ms2_picked')
@@ -65,10 +67,10 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   const profile = num((picked ?? kept)!.n) ?? 0
   const nKept = num(kept?.value) ?? 0
   const nPicked = num(picked?.value) ?? 0
-  if (profile === 0) return 'Centroided: no MS2 spectrum in the file is marked as profile.'
+  if (profile === 0) return 'Not marked as profile: none of the MS2 spectra FASTag read is marked as profile data (spectra of unknown type are not counted).'
   if (nKept > 0)
-    return `Profile: ${int(nKept)} of ${int(profile)} profile MS2 spectra could not be centroided and were tagged as profile data, which gives far fewer tags.`
-  return `Profile, centroided before tagging: ${int(nPicked)} of ${int(profile)} profile MS2 spectra were centroided by FASTag.`
+    return `Profile: ${int(nKept)} of ${int(profile)} MS2 spectra marked as profile could not be centroided and were tagged as profile data (Help, Run QC, says how that affects tag yield).`
+  return `Profile, centroided before tagging: ${int(nPicked)} of ${int(profile)} MS2 spectra marked as profile were centroided by FASTag.`
 }
 
 // ---- tiles ---------------------------------------------------------------------
@@ -348,7 +350,7 @@ export function noKitNote(rows: Iterable<{ key: string; value: string }>): strin
     if (m && v != null) fams.push(`${m[1]}: ${int(v)}`)
   }
   if (!fams.length) return null
-  return `No isobaric kit fits the reporter channels seen. MS2 whose scan range covers each family's reporter region: ${fams.join(', ')}.`
+  return `No isobaric kit fits the reporter channels seen. MS2 assessable for each family's reporters (not read in an ion trap, scan starting below the reporters): ${fams.join(', ')}.`
 }
 
 /** The kit as the reporter section says it: the kit call and how it was

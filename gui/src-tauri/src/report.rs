@@ -119,9 +119,12 @@ pub(crate) fn same_file(a: &str, b: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn summary_write(app: tauri::AppHandle, dest: String, text: String, protect: Option<Vec<String>>) -> Result<(), String> {
+pub async fn summary_write(app: tauri::AppHandle, dest: String, text: String, protect: Option<Vec<String>>) -> Result<(), String> {
     let _ = &app;
-    write_summary(&dest, &text, protect.as_deref().unwrap_or(&[]))
+    // Off the main thread: the guard reads the run history.
+    tauri::async_runtime::spawn_blocking(move || write_summary(&dest, &text, protect.as_deref().unwrap_or(&[])))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

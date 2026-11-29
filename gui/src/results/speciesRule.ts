@@ -5,8 +5,9 @@
 // - Display only: below the CLI species call's own cutoff (species_call_min_units,
 //   200 spectra with taxon evidence) a ranking reads "too little evidence".
 // - No search database or proteome is ever suggested from a ranking: only from
-//   a taxon the decoy species call called present, with enough evidence, at a
-//   ppm tolerance, with the run's log at hand (its tolerance known), and no tie.
+//   the one taxon the decoy species call called present (several present is
+//   a ranking among them), with enough evidence, at a ppm tolerance, with the
+//   run's log at hand (its tolerance known).
 // - The ion-trap caveat applies when any MS2 was tagged at a tolerance in Da.
 // Pure, for vitest.
 
@@ -54,15 +55,15 @@ export interface SpeciesFacts {
   da: boolean
 }
 
-/// The organism a search may use, or null: only a single taxon the decoy
-/// call called present, never the top of a ranking, never under a caveat.
+/// The organism a search may use, or null: only the one taxon the decoy
+/// call called present, never the top of a ranking (of all taxa, or of
+/// several present ones), never under a caveat.
 export function suggestedOrganism(f: SpeciesFacts): string | null {
   const c = speciesCall(f.report, f.rank ?? 'genus')
-  if (c.state !== 'called' || c.present.length === 0) return null
+  if (c.state !== 'called' || c.present.length !== 1) return null
   if (f.da) return null
   if (f.evidence == null && f.ms2 == null) return null
   if (speciesLowEvidence(f.evidence, f.params, f.ms2)) return null
-  if (tiedLeaders(c.present).length > 1) return null
   return c.present[0].name
 }
 
@@ -74,6 +75,7 @@ export function noOrganismReason(f: SpeciesFacts): string {
   if (f.da) return 'species calls are unreliable when MS2 are tagged at a tolerance in Da'
   if (c.state === 'ranked') return 'a ranking is not a detection: no search database is suggested from it'
   if (f.evidence == null && f.ms2 == null) return 'the run\'s log is not at hand, so its species evidence and tolerance are not known'
-  if (c.state === 'called' && c.present.length > 1 && tiedLeaders(c.present).length > 1) return 'several taxa tied at the top'
+  if (c.state === 'called' && c.present.length > 1)
+    return `${tiedLeaders(c.present).length > 1 ? 'several taxa tied at the top' : 'several taxa were called present'} (${c.present.map((t) => t.name).join(', ')}): no single organism to search`
   return 'no taxon was called present'
 }

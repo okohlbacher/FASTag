@@ -212,9 +212,9 @@ describe('Overview model: calls', () => {
     // A ranking with enough evidence: still no database.
     const ranked = overviewOf(CLI_CASES.v112)
     expect(ranked.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'not suggested', note: 'a ranking is not a detection: no search database is suggested from it' })
-    // The decoy call's present taxon: its proteome.
+    // The decoy call names four present genera (PXD003531): no single organism, no database.
     const called = overviewOf(CLI_CASES.v112Call)
-    expect(called.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'Homo proteome', evidence: 'call' })
+    expect(called.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'not suggested', note: expect.stringMatching(/^several taxa were called present \(Homo, .*\): no single organism to search$/) })
   })
 })
 

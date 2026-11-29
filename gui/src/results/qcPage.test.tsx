@@ -227,7 +227,7 @@ describe('an ion-trap run (qc_version 3)', () => {
   it('why no reporters can be seen, as one bar per family; resolution in words only', async () => {
     await open(ecoliQc)
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
-    expect(rep.querySelector('figcaption')!.textContent).toBe('Could reporter ions be checked? Assessable: MS2 from a high-resolution analyser whose scan range covers the reporter region')
+    expect(rep.querySelector('figcaption')!.textContent).toBe('Could reporter ions be checked? Assessable: MS2 not read in an ion trap whose scan starts below the reporter region')
     expect([...rep.querySelectorAll('.qc-legend li')].map((l) => l.textContent!.trim())).toEqual(['ion-trap MS2', 'scan starts above the reporters'])
     expect(rep.textContent).toContain('Isobaric kit: Not assessable')
     const res = screen.getByRole('region', { name: 'Resolution' })

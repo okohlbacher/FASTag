@@ -140,9 +140,11 @@ describe('round 6, 8: a tie at the top of the species call names no proteome', (
     expect(tied.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
   })
 
-  it('one leader: its proteome is suggested', () => {
-    const one = o([taxon('Homo', 9605, 40), taxon('Mus', 10088, 20)])
-    expect(one.calls.find((c) => c.id === 'genus')!.value).toBe('Homo')
+  it('one leader of several present: no proteome (a ranking among them); one present taxon: its proteome', () => {
+    const two = o([taxon('Homo', 9605, 40), taxon('Mus', 10088, 20)])
+    expect(two.calls.find((c) => c.id === 'genus')!.value).toBe('Homo')
+    expect(two.suggestions.find((s) => s.setting === 'database')).toMatchObject({ value: 'not suggested', note: 'several taxa were called present (Homo, Mus): no single organism to search' })
+    const one = o([taxon('Homo', 9605, 40)])
     expect(one.suggestions.find((s) => s.setting === 'database')?.value).toBe('Homo proteome')
   })
 })

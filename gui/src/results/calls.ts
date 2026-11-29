@@ -94,7 +94,7 @@ export function parseLog(lines: readonly string[]): LogFacts {
       f.subsumed = null
       f.written = null
     } else if ((m = /^Subsumed tags dropped: (\d+)/.exec(l))) f.subsumed = n(m[1])
-    else if ((m = /^Tolerance by analyzer: (\d+) ion-trap MS2 tagged at ([\d.]+) Da, (\d+) other MS2/.exec(l)))
+    else if ((m = /^Tolerance by analyzer: (\d+) ion-trap MS2 tagged at ([\d.]+(?:[eE][-+]?\d+)?) Da, (\d+) other MS2/.exec(l)))
       f.itmsTagged = { itms: n(m[1]), tol: Number(m[2]), other: n(m[3]) }
     else if ((m = /^Subsampling: tagging (\d+) of (\d+) input spectra/.exec(l))) f.subsample = { tagged: n(m[1]), of: n(m[2]) }
     else if ((m = /^Glyco: (\d+) of (\d+) processed MS2 spectra carry oxonium/.exec(l))) f.glyco = { flagged: n(m[1]), of: n(m[2]) }

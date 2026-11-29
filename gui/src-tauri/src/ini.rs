@@ -226,6 +226,8 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
 #[tauri::command]
 pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Result<IniExport, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // The rule first, for its message before any work (checked again at the write).
+        crate::guard::refuse(&dest, &params.protect)?;
         let r = fastag::resolve_binary(&app);
         if r.source == "missing" {
             return Err("the FASTag command-line tool is not in this app".to_string());
