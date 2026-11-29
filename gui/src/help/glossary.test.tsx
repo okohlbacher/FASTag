@@ -88,7 +88,7 @@ describe('Help on the setup track features and owner decisions (2026-11-29)', ()
     const start = text('start')
     for (const s of ['Import INI…', 'Import settings (INI or preset file)…', 'Stop after this file', 'Stop now', 'Run anyway', 'Keep running', 'put back if the run is cancelled or fails']) expect(start, s).toContain(s)
     const wf = text('workflows')
-    for (const s of ['None (tags only)', 'Run (tags only)', 'Your FASTA', 'A shipped proteome']) expect(wf, s).toContain(s)
+    for (const s of ['None: tags only, no mass shifts', 'Run (tags only)', 'Your FASTA', 'A shipped proteome']) expect(wf, s).toContain(s)
   })
   it('QC gives no verdict and names the source of its reference values', () => {
     const wf = text('workflows')

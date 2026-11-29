@@ -292,8 +292,9 @@ cysteine mass-gap counts from a mass-gap report, which needs a FASTA; otherwise
 "not assessed (needs a FASTA)"), the checks (the 1.12 acquisition check
 line, a Da tolerance, electron activation) and suggested search settings,
 each line naming its evidence (a call, a default, a preset or the run).
-Every tile names its cutoff or caveat; with fewer than 1,000 spectra a call
-reads "too little evidence". The Overview does not turn report counts into a call: `calls.ts`
+Every tile names its cutoff or caveat; the species ranking reads "too little
+evidence" below the minimum the species call needs (200 spectra with taxon
+evidence by default), and the other calls give FASTag's own no call with its reason. The Overview does not turn report counts into a call: `calls.ts`
 only parses what the CLI wrote, and what an older CLI does not write reads
 "not called" or "not checked" (detected from the rows and columns present,
 never from the version string). A tile whose report the run did not write
@@ -445,7 +446,7 @@ PXD014764 rows repeated) took 0.18 to 0.25 s and 80 to 130 MB of heap
 beyond the text in Node 26 (V8, vitest) on an M4 Max; the IPC transfer of such a
 string is not measured. A larger table shows "too large" and opens only in
 a spreadsheet; a larger `-recon_id_out` mzTab is listed under Identification
-files with Open and Reveal (the error starts with `too large to show`,
+files with Open and Show in Finder (Show in Explorer, Show in folder) (the error starts with `too large to show`,
 report.rs `TOO_LARGE_PREFIX`).
 
 Themes: System (the default), Light and Dark, from the top bar or View >

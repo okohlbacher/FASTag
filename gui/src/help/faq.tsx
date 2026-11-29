@@ -172,7 +172,7 @@ export const FAQ: FaqEntry[] = [
       </>
     ],
     fixes: [
-      <>Use an installed FASTag: cmake --install puts the data in &lt;prefix&gt;/share/FASTag/digest and share/FASTag/alkylation.</>,
+      <>Use an installed FASTag: <code>cmake --install</code> puts the data in &lt;prefix&gt;/share/FASTag/digest and share/FASTag/alkylation.</>,
       <>
         Or set <C>FASTAG_DIGEST_DIR</C> to a folder that holds the file (data/digest in the FASTag sources), and for the alkylation report{' '}
         <C>FASTAG_ALKYLATION_DIR</C> (data/alkylation). Then start FASTag again.

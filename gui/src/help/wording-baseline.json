@@ -28,6 +28,7 @@
     "The filter strings of 0 probed MS2 of 0 say ITMS (read in the ion trap). Tolerance by analyzer is on, so FASTag tags them at 0 Da; the placement and mass-shift reports use the 0 ppm fragment tolerance. 0 is the preset for them."
   ],
   "inspector/checks.ts\tflag": [
+    "Use an installed FASTag (cmake --install puts it in <prefix>/share/FASTag/digest), or set FASTAG_DIGEST_DIR to a folder that holds it (data/digest in the FASTag sources) and start FASTag again.",
     "It has no -data_paths, so the app cannot tell whether its alkylation report calls the reagent from the tags alone (as the current FASTag does) or places the tags on the shipped human proteome (as FASTag before the call from the tags did). The run is not held. Use the FASTag the app ships for the call from the tags alone, or name the proteome of your sample.",
     "The run would send -recon_proteome, which this FASTag program (older than the app) does not know: it would stop before tagging. Use the FASTag the app ships, give a protein database (FASTA) for the placements, or choose no shipped proteome."
   ],

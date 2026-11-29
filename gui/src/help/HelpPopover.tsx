@@ -218,6 +218,8 @@ export default function HelpPopover({ name, label, description, deflt, more, tip
               {flags.map((f) => (
                 <span key={f.name}>
                   <code className="flag">-{f.name}</code> default <strong>{f.deflt}</strong>
+                  {/* Read as separate facts by a screen reader. */}
+                  <span className="sr-only">. </span>
                 </span>
               ))}
             </span>
@@ -225,10 +227,12 @@ export default function HelpPopover({ name, label, description, deflt, more, tip
             <span className="help-pop-facts" id={`${id}-facts`}>
               <span>
                 Default: <strong>{deflt}</strong>
+                <span className="sr-only">. </span>
               </span>
               {shown.off && (
                 <span>
                   <strong>{shown.off}</strong> turns it off
+                  <span className="sr-only">. </span>
                 </span>
               )}
               <span>

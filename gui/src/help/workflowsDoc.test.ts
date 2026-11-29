@@ -190,7 +190,9 @@ describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
 
   it('2.4 names every global group', () => {
     const para = doc.slice(doc.indexOf('2. **Global**'), doc.indexOf('3. **Other analyses**'))
-    for (const s of SECTIONS.filter((x) => x.home === 'global')) expect(para.replace(/\s+/g, ' '), s.title).toContain(s.title)
+    // Oxford spelling in the doc whichever the code's title has.
+    const ox = (t: string): string => t.replace(/analyzer/g, 'analyser')
+    for (const s of SECTIONS.filter((x) => x.home === 'global')) expect(ox(para.replace(/\s+/g, ' ')), s.title).toContain(ox(s.title))
   })
 
   it('every Advanced heading and every parameter is in it', () => {

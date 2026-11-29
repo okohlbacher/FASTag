@@ -215,7 +215,7 @@ Order inside Advanced:
 2. **Global** (the same in every workflow): the groups whose home is
    "global" in section 4 (Tagging, Tagging, advanced, Keep only tags found
    in a database, Sampling and checks, Performance, Fragment tolerance by
-   analyzer, Peaks, Charge and ions, Complement pairs, Isobaric reporters,
+   analyser, Peaks, Charge and ions, Complement pairs, Isobaric reporters,
    Modifications).
 3. **Other analyses** (collapsed): the remaining workflow groups, with their
    outputs as checkboxes. A tagging run can still add a species report.

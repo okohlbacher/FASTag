@@ -37,7 +37,7 @@ sketches below where they differ.
 2. **Page header** (`shell/PageHeader.tsx`): the title (20 px), at most one
    line of context, the page actions at the right (secondary only), and
    under it the local navigation: the four Setup steps, or the result tabs.
-   Setup: Presets and Open earlier results… on every step (Continue last
+   Setup: Presets and Open results… on every step (Continue last
    run on step 1). Results: the run or file shown as the title, the
    workflow as context, Open tags… and Open report…. History: Open
    results….
@@ -78,7 +78,7 @@ run bar, all visible at once, whatever the task:
 |---|---|---|
 | Top bar | Setup / Results / Batch / History, Theme, Feedback, Help, status pill | not part of Setup; unchanged |
 | (above cards) | Leftovers warning | shown after a run |
-| 1 Input | One file / Batch switch; file chip with Choose file… / Change…; inspector (PreStartPanel: detected instrument, DIA check, Run anyway); head: **Open earlier results…**, (?) | Batch mode: Add files…, Add folder…, **Output folder** + Change…/Beside inputs, **SDRF file (optional)** Choose…/Replace…/Remove |
+| 1 Input | One file / Batch switch; file chip with Choose file… / Change…; inspector (PreStartPanel: detected instrument, DIA check, Run anyway); head: **Open results…**, (?) | Batch mode: Add files…, Add folder…, **Output folder** + Change…/Beside inputs, **SDRF file (optional)** Choose…/Replace…/Remove |
 | 2 Workflow | 7 radio tiles (label + "→ product"); blurb line; head: **Preset** select (Choose…, Save as preset…, Load ›, Load FASTag defaults, Delete preset), origin name "(modified)", Reset, Apply last-used (n), Undo, Learn more | Save as preset opens an inline name field + Save/Cancel |
 | 3 Settings | head: Search settings… ⌘K; the task's required inputs (Protein database + Browse… for Mass-shift, Database reduction); **Instrument** select (+ Custom tolerance); **Fixed modifications**; the task's basic fields; settings note (Database reduction) | Species: Report rank, Spectra to read. Generate tags: Seed length, Extension, E-value cutoff, Tags per spectrum, Per-residue confidence. Mass-shift: Extension, Missed cleavages |
 | 4 Outputs | Output folder + Change…, Run name; "Some of these need the protein database" hint; products checklist (file names, "needed by", Change… per file, USI accession field, Set Extension to n) | Mass-shift lists 7 products; batch: one line instead of folder/name |
@@ -131,7 +131,7 @@ What makes it convoluted (from the screenshots):
 
 ```
 [App bar: FASTag  Setup Results Batch History        Idle · FASTag ready · Search settings ⌘K · Help · Feedback · Theme]
-[Page header: Inputs for Mass-shift survey                      Presets [Choose… ▾]  Open earlier results…]
+[Page header: Inputs for Mass-shift survey                      Presets [Choose… ▾]  Open results…]
 [             Needs spectra + a protein FASTA.                                                           ]
 [Steps:  ✓ Task Mass-shift survey   (2) Inputs run01.mzML   (3) Settings   (4) Outputs & run              ]
 [Leftovers warning, when there is one]
@@ -259,11 +259,11 @@ format names; the blurb stays for the plan line, History and the Overview):
 | Task | Question | You get | Use when | Not for | Run time |
 |---|---|---|---|---|---|
 | Generate tags | Which sequence tags do my spectra carry? | a table of tags per spectrum with a confidence per residue, for assembly or other tools | de novo assembly, export of tags to other tools | identifying peptides: these are tags, not identifications | short: tagging only |
-| Characterize a run | What was done to this sample before it was measured? | the protease, labels, alkylation, glycopeptides and species, from all spectra | an unknown or legacy data set, before choosing search settings | a final call on very few spectra: the calls then say "too little evidence" | short: tagging plus the survey reports |
+| Characterize a run | What was done to this sample before it was measured? | the protease, labels, alkylation, glycopeptides and species, from all spectra | an unknown or legacy data set, before choosing search settings | a final call on very few spectra: the species ranking then says "too little evidence", the other calls give no call with the reason | short: tagging plus the survey reports |
 | Species | Which organisms does my sample contain? | only the species, ranked at a rank you choose (Characterize a run includes this) | contamination checks, mixed or unknown samples | ion-trap data: the calls are unreliable at the wide tolerances it needs | short: tagging plus a lookup in the bundled index |
 | Mass-shift survey | Which modifications does my sample carry, without guessing them first? | the mass shifts between tags and your proteins, with sites and modification names | unexpected or unknown modifications | confirmed identifications: shifts and placements are candidates without FDR control | longer: places every tag on the FASTA |
 | Database reduction | Can my search use a smaller database? | files to run your own Sage, Comet or MSFragger search with: a protein shortlist, a reduced FASTA and its settings | large or multi-species databases before a search | a final result: it may drop proteins your full search would find; compare with a full search before relying on it | longer: places every tag on the FASTA |
-| Run QC | Is this run usable, and how was it measured? | a QC report: spectra counts and resolution per analyzer, charges, labels, tag yield, instrument | checking a run before analysis, comparing runs in a batch | sample content: use Characterize a run | short: tagging only |
+| Run QC | Is this run usable, and how was it measured? | a QC report: spectra counts and resolution per analyser, charges, labels, tag yield, instrument | checking a run before analysis, comparing runs in a batch | sample content: use Characterize a run | short: tagging only |
 | Identifiability triage | Which spectra could be identified but were not? | every spectrum ranked by how identifiable it is, and marked when your search found it | finding missed identifications after a search | Batch mode with identifications: one ID file cannot belong to every input | short: tagging plus one row per spectrum |
 
 Rules for the tile text: plain language, no CLI flag; the texts derive from
@@ -557,7 +557,7 @@ Nothing is dropped. Every control of the audit (section 0):
 | Origin "(modified)", Reset, Undo | 2 Workflow head | Step 3 head; Undo also in the carry-over status line |
 | Apply last-used (n) | 2 Workflow head | Step 1 "Continue last run" |
 | Learn more (task) | 2 Workflow head | More about this task (detail card); the app bar's Help on step 3 |
-| Open earlier results… | 1 Input head | Page header, right, every step |
+| Open results… | 1 Input head | Page header, right, every step |
 | One file / Batch switch, file chip, Choose/Change, Add files…, Add folder… | 1 Input | Step 2, Spectra |
 | Input checks (PreStartPanel) | 1 Input | Step 2, under the file |
 | Batch output folder (Change…, Beside inputs) | 1 Input | Step 2, next to the queue; step 4 read-only |
@@ -661,7 +661,7 @@ The design review of the first draft (23 issues). Each adopted or rejected:
    detail panel, consequence language without format names, a no-scroll test.
 3. No recommended start — **adopted in part**: a "Start here" chip, since
    2026-11-29 on Generate tags (before: Characterize a run); Species says
-   Characterize includes it. The selected tile at launch stays the current task (Export
+   Characterize includes it. The selected tile at launch stays the current task (Generate
    tags), because a drop or ⌘O on a fresh launch confirms the selected tile and
    must keep running the landing task's values.
 4. Sample facts hidden in step 3 — **adopted**: "About these spectra" in step

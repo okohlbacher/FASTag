@@ -102,7 +102,7 @@ votes for Methylthio.
 **Species** ranks taxa by the spectra whose tags occur in their proteomes. The top genus here,
 *Pectobacterium*, is the current genus of *Erwinia carotovora*. A ranking is evidence, not a
 presence call: short tags cannot resolve close species, and "no call" does not mean absent. Below
-200 spectra with taxon evidence (the minimum the experimental species call needs) the app shows
+200 spectra with taxon evidence (the minimum the experimental species call needs, by default) the app shows
 the ranking as too little evidence, and it never suggests a search database from a ranking.
 
 ![Species ranking](images/manual-07-species.png)
@@ -130,7 +130,8 @@ threshold (3x the spectrum's median peak), out of the spectra that can show it.
 
 **Mass-shift survey** measures mass shifts against a protein database. In Inputs, **Protein
 database** is one required choice: **Your FASTA**, **A shipped proteome** (human, mouse, yeast or
-E. coli) or **None (tags only)**; a Filter database can stand in for your FASTA. When a species
+E. coli) or **None: tags only, no mass shifts**; a Filter database can stand in for your FASTA
+(None is then not offered). When a species
 report of the same file is open, the line under the choice names its organism. With None the run
 writes the tags table only: the shift reports (placements, mass-shift table, spectra per shift,
 accounting, mass-gap report) are off, Outputs & run says why, and Run reads **Run (tags only)**. The shipped proteomes place
@@ -177,9 +178,10 @@ passed its held-out test on large metaproteome databases (searched with Sage). W
 tryptic shortlist and the Search-engine configuration on, Settings shows FASTag's own recipe value, E-value 10, which is not validated: it
 passed its second held-out test and failed the third. When no protein reaches the minimum and no background proteins are given, the
 reduced FASTA would be empty: neither it nor the configuration is written, and the run counts as
-failed. With the protease set to Trypsin, a run whose tag ends show another protease (an Asp-N
-digest, for example) gets the shortlist but neither the reduced FASTA nor the configuration: the
-log says the shortlist does not describe this run. Set the protease to the one used, or to Auto;
+failed. With the protease set to Trypsin, a run whose tag ends show a protease that does not cut
+like trypsin, Lys-C or Arg-C (an Asp-N digest, for example) fails too: FASTag writes neither the
+reduced FASTA nor the configuration, the log says the shortlist does not describe this run, and
+the app removes the run's outputs. Set the protease to the one used, or to Auto;
 **Write for non-tryptic runs** (Advanced) writes them anyway.
 
 ## 5. Batch runs
@@ -189,9 +191,9 @@ Every task can run on several files. In **Inputs**, switch **One file | Batch** 
 turn with the same settings, and writes its tags and reports beside its input, named after it
 (`sample1.tags.tsv`, `sample1.digest.tsv`); **Change…** beside Output folder sends them elsewhere,
 for example when the inputs are read-only. **Run N files** starts the queue; the **Batch** view
-lists the files with their state and log, and **Retry failed** runs the failed ones again. Cancel,
-in the run status at the top right, stops the active file and the queue; completed files keep their
-results. Identifications cannot be given in Batch mode, since one file of identifications cannot
+lists the files with their state and log, and **Retry failed** runs the failed ones again.
+**Stop…**, in the run status at the top right, offers **Stop after this file** or **Stop now**;
+completed files keep their results. Identifications cannot be given in Batch mode, since one file of identifications cannot
 belong to every input.
 
 The **Summary** in the Batch view compares the files: one row per file, with the task's key
@@ -221,7 +223,8 @@ what it kept and dropped, and **Undo** brings back what it replaced. **Reset** o
 the form back to where it started: the task, the preset or the defaults. **Load FASTag defaults**,
 like choosing a task, keeps the input files and an Instrument or Fixed modifications you changed. **History** keeps every run with its settings: its row menu
 loads them into Setup again or re-runs them. **Export INI…** writes the parameters of a run as an
-INI file for the command line (`FASTag -ini file.ini`); the app cannot read INI files.
+INI file for the command line (`FASTag -ini file.ini`); **Import INI…** reads one back into the
+form (with Undo; an INI that names a spectra file or outputs brings those paths too).
 
 ## 7. Getting help
 

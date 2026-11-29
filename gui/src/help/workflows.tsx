@@ -26,7 +26,7 @@ export const WORKFLOWS: HelpPage = {
             <li><strong>MS2 spectra</strong> counts spectra processed by the tagger. <strong>With any tag</strong> counts spectra with any reported tag, when the run recorded that count.</li>
             <li><strong>Tags</strong> is the tag count from FASTag&apos;s final log summary; one spectrum can contribute several tags.</li>
             <li><strong>No call</strong> means the report did not support a classification; read its reason. <strong>Not assessed</strong> means the necessary analysis or report is missing. <strong>Not checked</strong> means the relevant check was unavailable. None establishes absence.</li>
-            <li><strong>Too little evidence</strong> replaces the species ranking when fewer than 200 spectra carry taxon evidence, the minimum the species call needs (see <L to="species-limits">Limits of the ranking</L>). The protease, label and alkylation calls use FASTag&apos;s own minimums and say no call with the reason.</li>
+            <li><strong>Too little evidence</strong> replaces the species ranking when fewer spectra carry taxon evidence than the species call needs (200 by default) (see <L to="species-limits">Limits of the ranking</L>). The protease, label and alkylation calls use FASTag&apos;s own minimums and say no call with the reason.</li>
           </ul>
           <p>
             <strong>Suggested search settings</strong> labels the source of every value: <em>call</em>,{' '}
@@ -54,7 +54,7 @@ export const WORKFLOWS: HelpPage = {
             <li>In Setup, choose the task, then switch Inputs (step 2) to <strong>Batch</strong> and add files or a folder. Every workflow can run as a batch; <strong>Characterize a run</strong> is the usual survey. An SDRF file is optional.</li>
             <li>Use <strong>Add files…</strong> (in Inputs; <strong>Add…</strong> in the Batch view) to select files or <strong>Add folder…</strong> for the spectra files directly inside a folder. Check the common settings in Setup; each file runs in turn with those settings.</li>
             <li>Use <strong>Change…</strong> beside Output folder (Inputs) or <strong>Choose output folder…</strong> (Batch view) if results should go elsewhere, for example when the inputs are read-only. <strong>Beside inputs</strong> restores the usual location. Changing the folder affects pending or retried jobs; completed jobs keep their existing output paths.</li>
-            <li>Each file is checked before the run, and the checks show in Inputs under the list of files: fix what a blocking check names, and fix a red flag or choose <strong>Run anyway</strong> beside it. <strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. <strong>Stop…</strong>, in the run status at the top right, offers <strong>Stop after this file</strong> or <strong>Stop now</strong>; neither removes the results of completed jobs.</li>
+            <li>Each file is checked, and the checks show in Inputs under the list of files: fix what a blocking check names, and fix a red flag or choose <strong>Run anyway</strong> beside it. A file still being checked when the batch starts is checked when its turn comes. <strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. <strong>Stop…</strong>, in the run status at the top right, offers <strong>Stop after this file</strong> or <strong>Stop now</strong>; neither removes the results of completed jobs.</li>
             <li>After processing stops, click a completed file to open its results. Each file&apos;s <strong>Log</strong> shows its own messages.</li>
           </ol>
           <p>
@@ -152,7 +152,9 @@ export const WORKFLOWS: HelpPage = {
             tag yield and redundancy, and the instrument model, serial number and start time the file records.
           </p>
           <p>
-            <strong>Reading the QC tab.</strong> Tiles at the top give the headline: MS2 spectra, tag yield,
+            <strong>Reading the QC tab.</strong> Tiles at the top give the headline: MS2 spectra,{' '}
+            <strong>Strong tag (E ≤ 0.01)</strong> (the tag yield: the share of the MS2 with a{' '}
+            <L to="gloss-strong-tag">strong tag</L>),
             instrument, isobaric kit and redundancy. Small charts show the spread: spectra per MS level by analyser,
             precursor charges, resolution by m/z band, and the reporter ions (which MS2 can show them, and how often
             each channel is seen). Hover a mark, or focus a chart and use the arrow keys, to see its numbers; Table shows
@@ -164,8 +166,9 @@ export const WORKFLOWS: HelpPage = {
             <strong>No verdict.</strong> The QC tab gives no good or poor verdict: no threshold for one has been
             validated. For context, README.md (Run QC, Tag yield) reports the tag yield of profile and centroided
             conversions of the same runs (PXD000561 and PXD000865): 0.7–10 % from profile MS2, 25–78 % from centroided
-            MS2. Profile MS2 in an mzML are tagged as read and give far fewer tags; the report says whether the run&apos;s
-            profile spectra were kept or centroided. These are two data sets, not a normal range.
+            MS2. Profile MS2 in an mzML are tagged as read and give far fewer tags; for mzPeak input with profile picking
+            on, the report counts the profile spectra it centroided, and for mzML it cannot tell. These are two data
+            sets, not a normal range.
           </p>
           <p>
             <strong>Spectra to read</strong> below 1 reads a random share of the spectra; the counts then describe
@@ -203,8 +206,9 @@ export const WORKFLOWS: HelpPage = {
             proteases, where it has no held-out test. With a protease other than trypsin only exact
             placements count; gapped placements are ignored. With MSFragger and trypsin, Count gapped placements stays
             on: FASTag cannot be told to leave them out. With the protease set to Trypsin, a run whose tag ends show
-            another protease gets the shortlist but not the reduced FASTA or the configuration (the log says why): set
-            the protease to the one used, or to Auto. Change the rest under Advanced. Add the host proteome and
+            another protease (one that does not cut like trypsin, Lys-C or Arg-C) fails: FASTag writes neither the
+            reduced FASTA nor the configuration, the log says why, and the app removes the run&apos;s outputs. Set the
+            protease to the one used, or to Auto. Change the rest under Advanced. Add the host proteome and
             contaminants as <strong>Background proteins</strong>, so they are always searched. Details: doc/SHORTLIST.md
             in the FASTag sources.
           </p>
@@ -278,8 +282,9 @@ export const WORKFLOWS: HelpPage = {
           </p>
           <p>
             In Inputs, <strong>Protein database</strong> is one required choice: <strong>Your FASTA</strong>,{' '}
-            <strong>A shipped proteome</strong> (human, mouse, yeast or E. coli) or <strong>None (tags only)</strong>; a
-            Filter database can stand in for your FASTA. Every shift report needs a database, the mass-gap report too:
+            <strong>A shipped proteome</strong> (human, mouse, yeast or E. coli) or <strong>None: tags only, no mass
+            shifts</strong>; a Filter database can stand in for your FASTA (None is then not offered: remove the Filter
+            database to run the tags only). Every shift report needs a database, the mass-gap report too:
             its gaps are those of the placements. With None the run writes the tags table only, Run reads{' '}
             <strong>Run (tags only)</strong>, and Outputs says that the shift reports need a protein database. A species report of the same file
             names the organism under the proteome choice.

@@ -28,7 +28,7 @@ export function wordingRules(optionNames: readonly string[]): WordingRule[] {
       // A dash right after a space, an opening bracket or quote, or at the
       // start, then a letter: any option (-max_evalue, tar's -xzf), not the
       // hyphen of "N-term" or "Lys-C", nor "−0.98" or a list's "- ".
-      re: new RegExp(`(?:^|[\\s(\\[“"'‘])-(?:${names.join('|')})(?![\\w-])|(?:^|[\\s(\\[“"'‘])-[A-Za-z][A-Za-z0-9_]*\\b`),
+      re: new RegExp(`(?:^|[\\s(\\[“"'‘])--?(?:${names.join('|')})(?![\\w-])|(?:^|[\\s(\\[“"'‘])--?[A-Za-z][A-Za-z0-9_]*\\b`),
       codeOk: true
     },
     { id: 'unimod', fix: 'Unimod', re: /UniMod/ },
@@ -71,7 +71,8 @@ type Node = { type: string; start: number; end: number; [k: string]: unknown }
 
 /// Prose: two words of letters at least, so keys, paths, class names and
 /// single tokens are not checked.
-const prose = (s: string): boolean => /[A-Za-z]{2,}[^\S\n]+[A-Za-z(]/.test(s) || /\d%/.test(s) || /\bCLI\b/.test(s) || /\d[eE][-+]?\d/.test(s)
+const prose = (s: string): boolean =>
+  /[A-Za-z]{2,}[^\S\n]+[A-Za-z(]/.test(s) || /\d%/.test(s) || /\bCLI\b/.test(s) || /\d[eE][-+]?\d/.test(s) || /^--?[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(s)
 
 function elementName(n: Node): string {
   const o = (n.openingElement as Node | undefined)?.name as Node | undefined
