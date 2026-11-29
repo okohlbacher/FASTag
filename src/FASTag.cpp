@@ -2902,6 +2902,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // A local for the num_threads clauses: MSVC's OpenMP does not resolve a
     // captured variable there.
     const int team = read_threads;
+    static_cast<void>(team);  // used by the pragmas only
     const FASTag::SampleMask cand = FASTag::sampleByCount(n_total, std::min<Size>(n_total, 4 * want), 0x434F4D50u);
     const auto accept = [&keep](const MSSpectrum& s) {
       return s.getMSLevel() == 2 && !s.empty() && !s.getPrecursors().empty() && keep(s);

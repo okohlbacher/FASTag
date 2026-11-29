@@ -48,10 +48,11 @@ namespace FASTag::Thermo
     void setUnlessSet(const char* name, const std::string& value)
     {
       if (userSet(name)) return;
+      // Overwrite: an empty value counts as not set (as for the runtime).
 #ifdef _WIN32
       _putenv_s(name, value.c_str());
 #else
-      ::setenv(name, value.c_str(), 0);
+      ::setenv(name, value.c_str(), 1);
 #endif
     }
   }

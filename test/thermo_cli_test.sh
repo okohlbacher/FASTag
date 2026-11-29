@@ -100,10 +100,16 @@ ck "raw: qc start_timestamp is ISO 8601" \
 # -tolerance_by_analyzer, the -complement_tolerance_unit auto draw): their
 # outcome, and so the tags, do not depend on the threads either.
 "$BIN" -in "$RAW" -out "$W/q1.tsv" -qc_out "$W/q1.qc.tsv" -threads 1 "${A[@]}" > /dev/null 2>&1
+ck "raw: -qc_out at 1 thread exit code" "$?" "0"
 ck "raw: -qc_out at 1 and 3 threads gives the same report" "$(cmp -s "$W/q1.qc.tsv" "$W/q.qc.tsv" && echo same)" "same"
+ck "raw: -qc_out measured resolution on the scans as acquired" \
+   "$(grep -Eq $'^qc\tresolution_measured_[A-Za-z]+_ms[12]_mz[^\t]*\t[0-9]' "$W/q.qc.tsv" && echo yes)" "yes"
 for t in 1 3; do
   "$BIN" -in "$RAW" -out "$W/c$t.tsv" -complement_tolerance_unit auto -qc_out "$W/c$t.qc.tsv" -threads $t \
     > /dev/null 2> "$W/c$t.err"
+  ck "raw: probes at $t threads exit code" "$?" "0"
+  has "raw: the ion-trap probe draw reported ($t threads)" "The probe draw found" "$W/c$t.err"
+  has "raw: the complement auto probe reported ($t threads)" "Complement tolerance (auto):" "$W/c$t.err"
 done
 ck "raw: probes (by analyzer, complement auto) at 1 and 3 threads give the same tags" \
    "$(cmp -s "$W/c1.tsv" "$W/c3.tsv" && cmp -s "$W/c1.qc.tsv" "$W/c3.qc.tsv" && echo same)" "same"
