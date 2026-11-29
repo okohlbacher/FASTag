@@ -1,0 +1,404 @@
+name: test-matrix
+
+# The spec-driven test matrix (doc/TEST-SPEC.md 6): the CLI cases of
+# test/spec/matrix.yaml on every platform, the GUI's views against real CLI
+# outputs (macOS: real-output replay on the e2e build; Linux: the app built
+# here with tauri-driver; Windows: the installed release app with
+# tauri-driver), and the coverage report of the spec IDs.
+#
+# Nightly and on demand only: pull requests run the fast subset inside ctest
+# (spec_fast_test) and nothing here, so PR CI time is unchanged. The CLI is
+# not built: it comes from the newest green ci.yml run (the portable Linux
+# tarballs and the macOS bundle, for main or for the ref given), or from a
+# release (Windows always, since ci.yml keeps no runnable Windows bundle
+# outside a release). No cache is written; tauri-driver is restored from the
+# caches ci.yml keeps and built when missing.
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      cli_source:
+        description: 'CLI under test: ci (newest green ci.yml run of cli_ref) or release'
+        type: choice
+        options: [ci, release]
+        default: ci
+      cli_ref:
+        description: 'Branch whose green ci.yml run provides the CLI (cli_source ci)'
+        default: main
+      release_tag:
+        description: 'Release for cli_source release, the Windows CLI and the Windows app (empty: latest)'
+        default: ''
+      tier:
+        description: 'Spec tier: fast or full'
+        type: choice
+        options: [full, fast]
+        default: full
+      gui:
+        description: 'Run the GUI jobs too'
+        type: boolean
+        default: true
+
+concurrency:
+  group: test-matrix-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  TIER: ${{ inputs.tier || 'full' }}
+  CLI_SOURCE: ${{ inputs.cli_source || 'ci' }}
+  CLI_REF: ${{ inputs.cli_ref || 'main' }}
+  RELEASE_TAG: ${{ inputs.release_tag }}
+  # The taxonomy index for -species (the CLI artifacts of ci.yml carry none):
+  # the data release ci.yml and windows.yml pin.
+  TAXDB_TAG: taxonomy-k7-20260901
+  TAXDB_SHA256: 520d93229df807e45b0e6fdf4d8d20c7aad95b73952749cb041c3e54de474a4b
+
+jobs:
+  cli:
+    name: cli (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, runner: ubuntu-24.04, artifact: FASTag-linux-x64-portable, asset: linux-x64.tar.gz }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm, artifact: FASTag-linux-arm64-portable, asset: linux-arm64.tar.gz }
+          - { platform: macos-arm64, runner: macos-15, artifact: FASTag-bundle-macos-arm64, asset: macos-arm64.dmg }
+          - { platform: windows-x64, runner: windows-2022, artifact: '', asset: windows-x64.zip }
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: The CLI under test
+        id: cli
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/cli"; mkdir -p "$R"
+          src="$CLI_SOURCE"
+          [ -z "${{ matrix.artifact }}" ] && src=release
+          if [ "$src" = ci ]; then
+            run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch "$CLI_REF" --status success --limit 20 --json databaseId,headSha \
+                  -q '.[].databaseId' | while read -r id; do
+                    gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" -q ".artifacts[] | select(.name == \"${{ matrix.artifact }}\" and .expired == false) | .name" | grep -q . && { echo "$id"; break; }
+                  done || true)
+            if [ -n "$run" ]; then
+              gh run download "$run" -R "$GITHUB_REPOSITORY" -n "${{ matrix.artifact }}" -D "$R/dl"
+              tar -xzf "$R"/dl/*.tar.gz -C "$R"
+              echo "source=ci.yml run $run (${CLI_REF}), artifact ${{ matrix.artifact }}" >> "$GITHUB_OUTPUT"
+            else
+              echo "::warning::no green ci.yml run of $CLI_REF with ${{ matrix.artifact }}: testing the release instead"
+              src=release
+            fi
+          fi
+          if [ "$src" = release ]; then
+            tag="$RELEASE_TAG"; [ -n "$tag" ] || tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "FASTag-${tag#v}-${{ matrix.asset }}" -D "$R/dl"
+            f=$(ls "$R"/dl/*)
+            case "$f" in
+              *.zip) (cd "$R" && 7z x -y "$f" >/dev/null) ;;
+              *.tar.gz) tar -xzf "$f" -C "$R" ;;
+              *.dmg) m=$(hdiutil attach -nobrowse -readonly "$f" | tail -1 | awk -F'\t' '{print $NF}'); cp -R "$m/FASTag" "$R/"; hdiutil detach "$m" >/dev/null ;;
+            esac
+            echo "source=release $tag" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$RUNNER_OS" = Windows ]; then
+            bin=$(cygpath -m "$R/FASTag/FASTag.core.exe")
+            echo "env=--env OPENMS_DATA_PATH=$(cygpath -m "$R/FASTag/share-OpenMS") --env OPENBLAS_NUM_THREADS=1" >> "$GITHUB_OUTPUT"
+          else
+            bin="$R/FASTag/FASTag"
+            echo "env=" >> "$GITHUB_OUTPUT"
+          fi
+          test -e "$bin" || { ls -la "$R" "$R/FASTag" || true; echo "::error::no CLI at $bin"; exit 1; }
+          echo "bin=$bin" >> "$GITHUB_OUTPUT"
+          echo "dir=$R/FASTag" >> "$GITHUB_OUTPUT"
+      - name: The taxonomy index beside the CLI (Species, Characterize)
+        run: |
+          set -euo pipefail
+          D="${{ steps.cli.outputs.dir }}/share-FASTag-taxonomy"
+          if ls "$D"/tax_k7.* >/dev/null 2>&1; then echo "the CLI carries the index"; exit 0; fi
+          gh release download "$TAXDB_TAG" -R "$GITHUB_REPOSITORY" -p 'FASTag-taxonomy-k7.tar.gz' -D "$RUNNER_TEMP/taxdb"
+          got=$( (sha256sum 2>/dev/null || shasum -a 256) < "$RUNNER_TEMP/taxdb/FASTag-taxonomy-k7.tar.gz" | cut -d' ' -f1)
+          [ "$got" = "$TAXDB_SHA256" ] || { echo "::error::taxonomy sha256 $got"; exit 1; }
+          mkdir -p "$D"
+          (cd "$RUNNER_TEMP/taxdb" && tar -xzf FASTag-taxonomy-k7.tar.gz)
+          cp "$RUNNER_TEMP"/taxdb/share-FASTag-taxonomy/tax_k7.* "$D/"
+          ls -la "$D"
+      - name: Spec cases (${{ env.TIER }})
+        run: |
+          set -uo pipefail
+          python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" ${{ steps.cli.outputs.env }} \
+            --tier "$TIER" --platform "${{ matrix.platform }}" --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" \
+            --json "spec-${{ matrix.platform }}.json" --junit "spec-${{ matrix.platform }}.xml" --replay-out "$RUNNER_TEMP/replay" \
+            | tee spec.log
+          rc=${PIPESTATUS[0]}
+          { echo "### CLI spec cases, ${{ matrix.platform }} (${{ steps.cli.outputs.source }})"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - name: Keep the failed cases' folders
+        if: failure()
+        run: |
+          mkdir -p failed
+          python - <<'EOF'
+          import json, shutil, os, re
+          d = json.load(open("spec-${{ matrix.platform }}.json"))
+          for c in d["cases"]:
+              if c["status"] in ("fail", "xpass"):
+                  src = os.path.join(os.environ["RUNNER_TEMP"], "spec-work", re.sub(r"[^A-Za-z0-9._-]", "_", c["id"]))
+                  if os.path.isdir(src):
+                      shutil.copytree(src, os.path.join("failed", os.path.basename(src)), ignore=shutil.ignore_patterns("*.mzML", "*.mzpeak", "*.raw"))
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: spec-${{ matrix.platform }}
+          path: |
+            spec-${{ matrix.platform }}.json
+            spec-${{ matrix.platform }}.xml
+            failed
+          if-no-files-found: warn
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always() && matrix.platform == 'macos-arm64'
+        with:
+          name: replay-macos-arm64
+          path: ${{ runner.temp }}/replay
+          if-no-files-found: warn
+          retention-days: 14
+
+  # macOS: no WebDriver for WKWebView, so the views are checked on the e2e
+  # build against the outputs the CLI wrote on a macOS runner (replay), and
+  # the e2e suite runs in WebKit and Chromium there too.
+  gui-replay:
+    needs: cli
+    if: ${{ always() && (github.event_name == 'schedule' || inputs.gui) }}
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: gui
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: replay-macos-arm64
+          path: ${{ runner.temp }}/replay
+      - run: npm ci
+      - run: npx playwright install chromium webkit
+      - run: npm run build:e2e
+      - name: Oracle unit tests
+        run: node --test e2e-real/oracle.test.mjs
+      - name: Real-output replay (Chromium, WebKit)
+        env:
+          CI: '1'
+          REPLAY_DIR: ${{ runner.temp }}/replay
+          REPLAY_JSON: ${{ github.workspace }}/gui/e2e-real/replay-results.json
+        run: npx playwright test -c e2e-real
+      - name: The e2e suite on macOS (Chromium, WebKit)
+        if: always()
+        env:
+          CI: '1'
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/gui/e2e-web/e2e-results.json
+        run: npx playwright test -c e2e-web --reporter=list,json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: gui-replay-macos-arm64
+          path: |
+            gui/e2e-real/replay-results.json
+            gui/e2e-web/e2e-results.json
+            gui/e2e-real/playwright-report
+            gui/e2e-real/test-results
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Linux: the app built from this ref (debug), its CLI the real one of the
+  # cli job's source, driven through WebKitWebDriver.
+  gui-linux:
+    if: ${{ github.event_name == 'schedule' || inputs.gui }}
+    runs-on: ubuntu-22.04
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Tauri build deps, WebKitWebDriver, a display and a session bus
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev webkit2gtk-driver xvfb dbus-x11
+      - name: Restore tauri-driver (ci.yml keeps it)
+        id: tauri-driver
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cargo/bin/tauri-driver
+          key: tauri-driver-2.1.0-ubuntu-22.04-${{ runner.arch }}
+      - name: Install tauri-driver
+        if: steps.tauri-driver.outputs.cache-hit != 'true'
+        run: |
+          rustup update stable --no-self-update
+          cargo +stable install tauri-driver --version 2.1.0 --locked
+      - name: The real CLI (portable linux-x64) with the taxonomy index
+        run: |
+          set -euo pipefail
+          R="$RUNNER_TEMP/cli"; mkdir -p "$R"
+          run=""
+          if [ "$CLI_SOURCE" = ci ]; then
+            run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch "$CLI_REF" --status success --limit 20 --json databaseId -q '.[].databaseId' | while read -r id; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" -q '.artifacts[] | select(.name == "FASTag-linux-x64-portable" and .expired == false) | .name' | grep -q . && { echo "$id"; break; }
+            done || true)
+          fi
+          if [ -n "$run" ]; then
+            gh run download "$run" -R "$GITHUB_REPOSITORY" -n FASTag-linux-x64-portable -D "$R/dl"
+            tar -xzf "$R"/dl/*.tar.gz -C "$R"
+          else
+            tag="$RELEASE_TAG"; [ -n "$tag" ] || tag=$(gh release view -R "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+            gh release download "$tag" -R "$GITHUB_REPOSITORY" -p "FASTag-${tag#v}-linux-x64.tar.gz" -D "$R/dl"
+            tar -xzf "$R"/dl/*.tar.gz -C "$R"
+          fi
+          D="$R/FASTag/share-FASTag-taxonomy"
+          if ! ls "$D"/tax_k7.* >/dev/null 2>&1; then
+            gh release download "$TAXDB_TAG" -R "$GITHUB_REPOSITORY" -p 'FASTag-taxonomy-k7.tar.gz' -D "$RUNNER_TEMP/taxdb"
+            echo "$TAXDB_SHA256  $RUNNER_TEMP/taxdb/FASTag-taxonomy-k7.tar.gz" | sha256sum -c -
+            (cd "$RUNNER_TEMP/taxdb" && tar -xzf FASTag-taxonomy-k7.tar.gz)
+            mkdir -p "$D" && cp "$RUNNER_TEMP"/taxdb/share-FASTag-taxonomy/tax_k7.* "$D/"
+          fi
+          "$R/FASTag/FASTag" -version
+          echo "FASTAG_BIN=$R/FASTag/FASTag" >> "$GITHUB_ENV"
+      - name: Build the debug app
+        working-directory: gui
+        run: |
+          npm ci
+          mkdir -p src-tauri/resources/fastag
+          npx tauri build --debug --no-bundle
+          test -x src-tauri/target/debug/fastag
+      - name: Oracle unit tests
+        working-directory: gui
+        run: node --test e2e-real/oracle.test.mjs
+      - name: Visibility specs (real app, real CLI, WebKitGTK)
+        working-directory: gui
+        env:
+          E2E_SPECIES: '1'
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash e2e-real/run-linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: gui-linux-x64
+          path: gui/e2e-real/results
+          if-no-files-found: warn
+          retention-days: 14
+
+  # Windows: the installed release app (NSIS, silent, per user) with its
+  # bundled CLI, driven through msedgedriver. A release, not this ref: ci.yml
+  # builds a Windows installer only for tags and dry runs.
+  gui-windows:
+    if: ${{ github.event_name == 'schedule' || inputs.gui }}
+    runs-on: windows-2022
+    timeout-minutes: 75
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Restore tauri-driver (windows.yml keeps it)
+        id: tauri-driver
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cargo/bin/tauri-driver.exe
+          key: tauri-driver-2.1.0-windows-2022-${{ runner.arch }}
+      - name: tauri-driver
+        shell: pwsh
+        env:
+          CACHED: ${{ steps.tauri-driver.outputs.cache-hit }}
+        run: |
+          "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          if ($env:CACHED -eq 'true' -and (Test-Path "$env:USERPROFILE\.cargo\bin\tauri-driver.exe")) { exit 0 }
+          cargo install tauri-driver --version 2.1.0 --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Install the release app
+        shell: pwsh
+        run: |
+          $tag = $env:RELEASE_TAG
+          if (-not $tag) { $tag = gh release view -R $env:GITHUB_REPOSITORY --json tagName -q .tagName }
+          $v = $tag.TrimStart('v')
+          gh release download $tag -R $env:GITHUB_REPOSITORY -p "FASTag-$v-gui-windows-x64-setup.exe" -D "$env:RUNNER_TEMP\setup"
+          . ./tools/windows_install_lib.ps1
+          $i = Install-Fastag (Get-ChildItem "$env:RUNNER_TEMP\setup\*.exe").FullName @('/CurrentUser') 'CurrentUser'
+          "FASTAG_APP_DIR=$($i.Dir)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: npm ci (the specs import gui/src)
+        working-directory: gui
+        run: npm ci
+      - name: Visibility specs (installed app, bundled CLI, WebView2)
+        shell: pwsh
+        run: |
+          ./gui/e2e-real/run-windows.ps1 -App "$env:FASTAG_APP_DIR\fastag.exe" -Out "$env:RUNNER_TEMP\e2e-real"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: gui-windows-x64
+          path: |
+            ${{ runner.temp }}/e2e-real/visibility-*.json
+            ${{ runner.temp }}/e2e-real/tauri-driver.log*
+          if-no-files-found: warn
+          retention-days: 14
+
+  coverage:
+    needs: [cli, gui-replay, gui-linux, gui-windows]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml==6.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: results
+      - name: Coverage report
+        run: |
+          set -uo pipefail
+          python test/spec/coverage.py --results 'results/spec-*/spec-*.json' \
+            --pw-json 'results/gui-replay-*/**/replay-results.json' 'results/gui-replay-*/**/e2e-results.json' \
+            --node-json 'results/gui-*/visibility-*.json' 'results/gui-*/**/visibility-*.json' \
+            --md coverage.md --json coverage.json --check
+          rc=$?
+          cat coverage.md | sed -n '1,80p' >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: coverage
+          path: |
+            coverage.md
+            coverage.json
+          retention-days: 30
