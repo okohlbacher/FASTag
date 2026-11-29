@@ -243,9 +243,12 @@ test('cancel: a Cancel mid-run ends the CLI and leaves no truncated output', { t
       await until(`the input probe to end (${CLI_PATTERN})`, () => !cliAlive(), 120000, 100)
       await runOn(s, input)
       const cancel = await s.button('Cancel', 60000)
-      // The CLI has opened -out (FASTag.cpp opens it before the first
-      // spectrum): the cleanup then has something to remove.
-      await until(`the partial ${basename(out)}`, () => existsSync(out), 60000)
+      // The CLI is writing: -out at its final path (a CLI that writes in
+      // place), or its staged file beside it (the CLI's temp+rename, track
+      // F4: .<name>.fastag-tmp-<pid>-<random><ext>, at the final path only
+      // once the run has succeeded).
+      const writing = () => existsSync(out) || readdirSync(dirname(out)).some((n) => n.includes('.fastag-tmp-'))
+      await until(`the partial ${basename(out)} or its staged file`, writing, 60000)
       assert.ok(cliAlive(), 'the CLI is not running when Cancel is clicked')
       const t0 = Date.now()
       await s.click(cancel)
