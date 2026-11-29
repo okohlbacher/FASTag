@@ -10,7 +10,8 @@
 // - the two Da cases codex gave (a seed and an extended tag at 1e-9 Da);
 // - 0.5 Da and 20 ppm with gaps and extension, the real settings;
 // - a gap penalty of +inf (library only), where the cut is a NaN comparison;
-// - fragments at negative m/z and near 2^563 (review round 2, codex and kimi).
+// - fragments at negative m/z and near 2^563 (review round 2, codex and kimi);
+// - ppm weights many orders apart around m/z 0 (review round 3, codex).
 #include "FASTagger.h"
 
 #include <OpenMS/CHEMISTRY/Residue.h>
@@ -169,6 +170,39 @@ int main()
     q.mods = {{'G', 4 * u - G, "Gx", false}};
     const FASTag::Tables t(q);
     tag("m/z near 2^563", spectrum({T + 2 * u, T + 5 * u, T + 8 * u, T + 12 * u}), 2 * T, 2, q, t);
+  }
+
+  // Review round 3 (codex): ppm weights many orders apart, a peak at m/z
+  // <= 0 weighed at 1 beside one near 0 at 1e6 ppm; the walk's Welford sum
+  // rounded above the scorer's statistic.
+  for (const double cut : {20.0, 26.0, 30.0})
+  {
+    FASTag::Param q;
+    q.tag_length = 2; q.max_gaps = 0; q.max_extension = 0; q.max_tag_count = 0; q.tol_ppm = true; q.frag_tol = 1e6;
+    q.deisotope = false; q.peaks_per_window = 0; q.complement_tol = 0.02; q.max_evalue = cut;
+    const FASTag::Tables t(q);
+    tag("mixed ppm weights", spectrum({-56.521463735, 9e-8, 56.521463915}), 800, 2, q, t);
+  }
+  {
+    // The same regime at random: G ladders across m/z 0, 1e5 and 1e6 ppm.
+    std::mt19937_64 rng(5);
+    std::uniform_real_distribution<double> U(0, 1);
+    const double G = mass('G');
+    for (const double tol : {1e5, 1e6})
+    {
+      FASTag::Param q;
+      q.tag_length = 2; q.max_gaps = 0; q.max_extension = 0; q.max_tag_count = 0; q.tol_ppm = true; q.frag_tol = tol;
+      q.deisotope = false; q.peaks_per_window = 0;
+      std::vector<FASTag::Param> qs;
+      std::vector<FASTag::Tables> ts;
+      for (const double c : {1.0, 5.0, 20.0, 30.0, 100.0}) { qs.push_back(q); qs.back().max_evalue = c; ts.emplace_back(qs.back()); }
+      for (int it = 0; it < 300; ++it)
+      {
+        const double b = -G * (0.5 + U(rng)), j = 1e-6 * (U(rng) - 0.5);
+        const MSSpectrum s = spectrum({b, b + G + j * U(rng), b + 2 * G + j * U(rng), b + 3 * G + j}, &rng);
+        for (size_t c = 0; c < qs.size(); ++c) tag("mixed ppm weights, random", s, 800, 2, qs[c], ts[c]);
+      }
+    }
   }
 
   // Real settings, gaps and extension on, noise peaks.

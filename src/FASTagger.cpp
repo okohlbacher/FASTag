@@ -1575,9 +1575,11 @@ namespace FASTag
       /// path's peaks, in the walk's Welford sums and in the scorer's own
       /// centring alike; over k deviations that moves the root of either sum
       /// by at most about k^1.5 such units. Negligible at real tolerances
-      /// (~1e-7 tolerance units at 20 ppm, ~1e-9 at 0.5 Da), it switches the
-      /// spread bound off where the tolerance nears an ulp of the m/z (ppm
-      /// far below 1e-6, Da near 1e-9), and on an overflowed sum.
+      /// (~4e-7 tolerance units at 20 ppm over m/z 100-2000, ~1e-10 at 0.5
+      /// Da), it switches the spread bound off where the tolerance nears an
+      /// ulp of the m/z (ppm far below 1e-6, Da near 1e-9) or the peaks'
+      /// tolerances differ by many orders (ppm with m/z near 0), and an
+      /// overflowed sum gives no bound (MzSpread::lower()).
       double slack = 0;
       size_t stride = 0;
       std::vector<double> pc;         ///< [(k - L) * stride + c]: pC at c complemented peaks; < 0 unknown
@@ -1611,21 +1613,23 @@ namespace FASTag
         }
         p_hi = std::exp(-0.5 * lo) * (1.0 + 1e-9);
         const double k_max = L + 2.0 + 2.0 * ext;
-        // The ulps of m/z per tolerance unit. In Da the largest |m/z| over the
-        // tolerance; in ppm 1e6 / frag_tol at each peak, times the spectrum's
-        // |m/z| span for a path's back-projections and centre drawn from peaks
-        // other than the one it is measured at, plus |m/z| itself for a peak
-        // at m/z <= 0, which the scorer weighs at 1 (tolerance 1 Da).
-        double mz_max = 0, mz_min = std::numeric_limits<double>::infinity();
+        // The scale of the rounding, from the tolerance t_i mzStatistic()
+        // measures each peak in (Da: frag_tol; ppm: tolAt, or 1 where that is
+        // <= 0): the back-projections and centres round by ulps of the
+        // largest |m/z|, read in the smallest t (max|m/z| / t_min), and a
+        // Welford update multiplies a rounded residual by its peak's weight
+        // while the deviation it pairs with may be measured in a t up to
+        // t_max / t_min wider (one ppm span more). Da: a span of 1.
+        double mz_max = 0, t_min = std::numeric_limits<double>::infinity(), t_max = 0;
         for (const auto& pk : s.spec)
         {
-          const double a = std::fabs(pk.getMZ());
-          mz_max = std::max(mz_max, a);
-          mz_min = std::min(mz_min, a);
+          const double mz = pk.getMZ(), t0 = tolAt(p, mz), t = p.tol_ppm ? (t0 > 0 ? t0 : 1.0) : t0;
+          mz_max = std::max(mz_max, std::fabs(mz));
+          t_min = std::min(t_min, t);
+          t_max = std::max(t_max, t);
         }
-        const double ratio = !(p.frag_tol > 0) || !(mz_min > 0) ? std::numeric_limits<double>::infinity()
-                           : p.tol_ppm ? 1e6 / p.frag_tol * (mz_max / mz_min) + mz_max
-                                       : mz_max / p.frag_tol;
+        const double ratio = !(p.frag_tol > 0) || !(t_min > 0) ? std::numeric_limits<double>::infinity()
+                           : (mz_max / t_min) * (t_max / t_min);
         slack = 8.0 * k_max * std::sqrt(k_max) * std::numeric_limits<double>::epsilon() * ratio;
         if (!std::isfinite(slack)) slack = std::numeric_limits<double>::infinity();
         stride = static_cast<size_t>(L + 2 + 2 * ext);
