@@ -3786,7 +3786,8 @@
     "case:^cli\\.w1\\.",
     "ctest:fastag_test",
     "ctest:baseline_identity_test",
-    "ctest:score_identity_test"
+    "ctest:score_identity_test",
+    "ctest:prune_selftest_test"
    ]
   },
   {

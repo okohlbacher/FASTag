@@ -836,7 +836,7 @@ generators:
 # Every spec item of doc/TEST-SPEC.md, with the tests that cover it.
 items:
   # ---- CLI modes (doc 4.1)
-  - {id: CLI-M-01, title: "Tagging (Generate tags, W1): tags table, per-residue confidence", tests: ["case:^cli\\.w1\\.", "ctest:fastag_test", "ctest:baseline_identity_test", "ctest:score_identity_test"]}
+  - {id: CLI-M-01, title: "Tagging (Generate tags, W1): tags table, per-residue confidence", tests: ["case:^cli\\.w1\\.", "ctest:fastag_test", "ctest:baseline_identity_test", "ctest:score_identity_test", "ctest:prune_selftest_test"]}
   - {id: CLI-M-02, title: "Run QC (W2): -qc_out", tests: ["case:^cli\\.w2\\.", "ctest:run_qc_cli_test", "ctest:run_qc_test"]}
   - {id: CLI-M-03, title: "Mass-shift survey (W3) on a FASTA: placements, mass-shift table, per-spectrum, accounting, mass gaps, identifications", tests: ["case:^cli\\.w3\\.(shift|ids|localize)", "ctest:recon_ids_test", "ctest:delta_sites_cli_test", "ctest:shift_survey_test"]}
   - {id: CLI-M-04, title: "Mass-shift survey on a shipped proteome (-recon_proteome)", tests: ["case:^cli\\.w3\\.proteome", "ctest:recon_proteome_cli_test"]}
