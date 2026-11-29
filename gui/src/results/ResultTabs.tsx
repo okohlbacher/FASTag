@@ -6,6 +6,7 @@
 
 import { useCallback, useEffect, useMemo, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import type { ResultsView, RunRecord, SpeciesReport, SpectrumSupport } from '../types'
+import ProductFiles from './ProductFiles'
 import type { LastRun } from '../run/runReducer'
 import ResultsTable from '../ResultsTable'
 import FailureBanner from './FailureBanner'
@@ -21,7 +22,7 @@ import type { Tab } from '../app/viewStore'
 import type { Evidence, Failure, Reports, Results } from '../run/useRun'
 import type { speciesReach } from '../paramLayout'
 import OverviewPanel from './OverviewPanel'
-import { daSpeciesTolerance, speciesMinSpectra, type Overview, type TileAction } from './overview'
+import { daSpeciesTolerance, speciesMinSpectra, toleranceKnown, type Overview, type TileAction } from './overview'
 import ReconView, { siblingMassgap } from './ReconView'
 import ReportTable from './ReportTable'
 import { shownArtifact, workflowPaths, type WorkflowReports } from './workflowReports'
@@ -177,6 +178,15 @@ export function noDatabaseNotice(workflowId: string | null | undefined, params: 
   return 'No mass shifts: this run had no protein database. Choose a FASTA or a shipped proteome in Inputs and run again.'
 }
 
+/// D-01: the spectra file (-out_spectra) a recorded run wrote, as one of its outputs.
+export function spectraOutput(r: RunRecord): string | null {
+  const i = r.argv.indexOf('-out_spectra')
+  const out = i >= 0 ? r.argv[i + 1] : undefined
+  if (!out) return null
+  const name = out.replace(/^.*[\\/]/, '')
+  return r.outputs.find((o) => o === out || o.replace(/^.*[\\/]/, '') === name) ?? null
+}
+
 /// The tags output a recorded run wrote (its -out), as one of its outputs.
 function tagsOutput(r: RunRecord): string | null {
   const i = r.argv.indexOf('-out')
@@ -253,6 +263,23 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
       live = false
     }
   }, [path, fromRun, spectrumOn])
+  // D-01: the run's Spectra with tags (-out_spectra): a file row under the table.
+  const [spectraFile, setSpectraFile] = useState<{ tags: string; path: string } | null>(null)
+  const tagsShown = results?.path ?? null
+  useEffect(() => {
+    if (!tagsShown) return
+    let live = true
+    void window.fastag
+      .historyOf(tagsShown)
+      .catch(() => null)
+      .then((r) => {
+        const s = r ? spectraOutput(r) : null
+        if (live) setSpectraFile(s ? { tags: tagsShown, path: s } : null)
+      })
+    return () => {
+      live = false
+    }
+  }, [tagsShown, results?.gen])
   const runInput = fromRun ? p.spectrumRun!.input : null
   const runParams = fromRun ? p.spectrumRun!.params : null
   const rec = record && record.path === path ? record : null
@@ -697,6 +724,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               czExcluded={p.evidence.czExcluded ?? null}
               daTolerance={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) ?? p.overview?.model.itmsDa?.tol ?? null}
               daShare={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) == null ? p.overview?.model.itmsDa : undefined}
+              tolUnknown={!toleranceKnown(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) && p.overview?.model.itmsDa == null}
               minSpectra={speciesMinSpectra(speciesRun?.params ?? p.overview?.params ?? null)}
             />
           </div>
@@ -759,6 +787,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
             </div>
           </div>
         ) : results ? (
+          <>
           <ResultsTable
             key={`${results.path}#${results.gen}`}
             path={results.path}
@@ -770,6 +799,10 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               open: openSpectrum
             }}
           />
+          {spectraFile && spectraFile.tags === results.path && (
+            <ProductFiles files={[{ label: 'Spectra with tags', path: spectraFile.path, note: 'The spectra that carry a reported tag, as written by the run.', openable: false }]} label="Spectra with tags" />
+          )}
+          </>
         ) : p.runningState ? null : running ? (
           // A batch job writing its tags (the running panel is the Batch view's).
           <div className="tablewrap">

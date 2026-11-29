@@ -39,7 +39,8 @@ function oracle(c: string) {
   return {
     refused: false as const,
     name: c,
-    tags: Number(/^(\d+) MS2 spectra, (\d+) tags/m.exec(log)![2]),
+    // The rows written (calls.ts parseLog .written): the filter count, else the summary minus subsumed.
+    tags: ((m) => (m[3] ? Number(m[3]) : Number(m[2]) - Number(/^Subsumed tags dropped: (\d+)/m.exec(log)?.[1] ?? 0)))(/^(\d+) MS2 spectra, (\d+) tags(?: -> (\d+) after filtering)?/m.exec(log)!),
     protease: call(protease, protease ?? '', 'no call'),
     label: call(lab, lab === 'label-free' ? 'none (label-free)' : (lab ?? ''), 'no call'),
     genus: call(present ? present[2] : null, present?.[2] ?? '', genera.length ? (genera.some((r) => r[8] === 'no_call') ? 'no presence call' : 'none detected') : 'no genus', lowSpecies)

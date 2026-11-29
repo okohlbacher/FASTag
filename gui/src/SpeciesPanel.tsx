@@ -3,7 +3,7 @@ import type { SpeciesReport, Taxon } from './types'
 import { baseName, fmt, fmtQ } from './digestReport'
 import { IconFlag, IconWarning } from './icons'
 import { DA_SPECIES_CAVEAT, DECOY_CALL } from './results/overview'
-import { SPECIES_MIN_SPECTRA, speciesLowEvidence } from './results/speciesRule'
+import { SPECIES_MIN_SPECTRA, reportLowEvidence, speciesLowEvidence } from './results/speciesRule'
 import { ExportShown, exportName } from './results/exportRows'
 import { EValue } from './ResultsTable'
 import ReportHeader from './results/ReportHeader'
@@ -47,6 +47,9 @@ interface Props {
   /// The tolerance in Da is that of the ion-trap MS2 only (Tolerance by
   /// analyser): how many of the MS2 it applies to, for the banner.
   daShare?: { tol: number; itms: number; of: number }
+  /// The run's fragment tolerance is not known: a tolerance in Da cannot be
+  /// ruled out, so no taxon is singled out.
+  tolUnknown?: boolean
   /// The species evidence cutoff of the run (overview speciesMinSpectra):
   /// fewer spectra with taxon evidence read as too little evidence (C2).
   minSpectra?: number
@@ -94,6 +97,7 @@ export default function SpeciesPanel({
   czExcluded,
   daTolerance,
   daShare,
+  tolUnknown = false,
   minSpectra = SPECIES_MIN_SPECTRA
 }: Props): JSX.Element {
   // The table's order: the report's (the ranking) or by q-value (C2).
@@ -173,14 +177,16 @@ export default function SpeciesPanel({
   // without the decoy call's columns (the one rule, speciesRule.ts): the
   // log's count, else the MS2 spectra read as an upper bound on it.
   const lowEv = speciesLowEvidence(contributed, { species_call_min_units: minSpectra }, totalMs2)
-  const low = !!lowEv
+  // The report's own few_spectra no call says the same without the log.
+  const reportLow = !lowEv && reportLowEvidence(report, top.rank ?? 'genus')
+  const low = !!lowEv || reportLow
   // The taxon with the lowest q-value, when it is not the first: on a
   // small run q is the better guide (README, Species).
   const qs = report.taxa.filter((t) => t.q != null)
   const bestQ = qs.length ? qs.reduce((a, b) => (b.q! < a.q! ? b : a)) : null
   // Only a single lowest q: a tie singles out no taxon. Never under a caveat
   // (too little evidence, a tolerance in Da, no log): a mark would read as a pick.
-  const caveat = low || da || (contributed == null && totalMs2 == null)
+  const caveat = low || da || tolUnknown || (contributed == null && totalMs2 == null)
   const lowestQ = !caveat && bestQ && bestQ !== top && top.q != null && bestQ.q! < top.q && qs.filter((t) => t.q === bestQ.q).length === 1 ? bestQ : null
   return (
     <div className="species">
@@ -209,6 +215,12 @@ export default function SpeciesPanel({
           Read the {hasCalls ? 'calls' : 'ranking'} with care.
         </p>
       )}
+      {tolUnknown && daTolerance == null && !(contributed == null && totalMs2 == null) && (
+        <p className="caveat" role="note" data-testid="species-tol-unknown">
+          The fragment tolerance of this run is not known, so a tolerance in Da, at which {DA_SPECIES_CAVEAT}, cannot be ruled out. Read the{' '}
+          {hasCalls ? 'calls' : 'ranking'} with care.
+        </p>
+      )}
       <DaBanner tol={daTolerance} share={daShare}>
         The ranking is shown, but do not read the top taxon as the sample&apos;s organism.
       </DaBanner>
@@ -217,9 +229,18 @@ export default function SpeciesPanel({
         <p className="banner warn" role="note" data-testid="species-low-evidence">
           <IconWarning />
           <span>
-            <strong>Too little evidence ({lowEv!.atMost ? 'at most ' : ''}{lowEv!.spectra.toLocaleString('en-US')} spectra).</strong>{' '}
-            {lowEv!.atMost ? `At most ${lowEv!.spectra.toLocaleString('en-US')} spectra (the MS2 spectra read for tags) can have given` : `${lowEv!.spectra.toLocaleString('en-US')} spectra gave`} taxon evidence, fewer than the {minSpectra.toLocaleString('en-US')} a species
-            call needs. The ranking below is shown for reference: do not read its first taxon as the sample&apos;s organism, nor
+            {lowEv ? (
+              <>
+                <strong>Too little evidence ({lowEv.atMost ? 'at most ' : ''}{lowEv.spectra.toLocaleString('en-US')} spectra).</strong>{' '}
+                {lowEv.atMost ? `At most ${lowEv.spectra.toLocaleString('en-US')} spectra (the MS2 spectra read for tags) can have given` : `${lowEv.spectra.toLocaleString('en-US')} spectra gave`} taxon evidence, fewer than the {minSpectra.toLocaleString('en-US')} a species
+                call needs.
+              </>
+            ) : (
+              <>
+                <strong>Too little evidence.</strong> The species call made no call for the whole run: too few spectra gave taxon evidence.
+              </>
+            )}{' '}
+            The ranking below is shown for reference: do not read its first taxon as the sample&apos;s organism, nor
             choose a search database from it.
           </span>
         </p>

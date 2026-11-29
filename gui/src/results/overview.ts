@@ -354,6 +354,9 @@ const labelMods = (label: string): string =>
 
 export function buildOverview(i: OverviewInputs): Overview {
   const log = parseLog(i.log)
+  // D-02: a run reopened from History has no log (the record keeps none):
+  // say so, not that the log lacks a line.
+  const noLogText = i.log.some((l) => l.trim() !== '') ? null : LOG_NOT_KEPT
   const kind = (k: Report['kind']): Report | undefined => i.reports.find((r) => r.kind === k)
   const digest = kind('digest')
   const label = kind('label')
@@ -392,7 +395,7 @@ export function buildOverview(i: OverviewInputs): Overview {
       tone: 'figure',
       note:
         log.ms2 == null
-          ? 'not in the log (no summary line)'
+          ? noLogText ?? 'not in the log (no summary line)'
           : log.subsample
             ? `MS2 spectra FASTag read for tags (those with peaks and a precursor); a sample of ${fmt(log.subsample.tagged)} of ${fmt(log.subsample.of)} input spectra`
             : 'MS2 spectra FASTag read for tags (those with peaks and a precursor)'
@@ -442,7 +445,7 @@ export function buildOverview(i: OverviewInputs): Overview {
           note: `of ${fmt(log.glyco.of)} MS2 spectra carry oxonium ions; evidence, not an identification`
         }
       : given(i.params['glyco'])
-        ? { id: 'glyco', label: 'Glyco', value: '–', tone: 'off', note: 'the log has no glyco line' }
+        ? { id: 'glyco', label: 'Glyco', value: '–', tone: 'off', note: noLogText ?? 'the log has no glyco line' }
         : { id: 'glyco', label: 'Glyco', value: 'off', tone: 'off', note: 'oxonium flagging was off', action: enable('Glycopeptide report', { glyco: true }) }
   ]
   // ---- the workflows' own figures
@@ -611,7 +614,7 @@ export function buildOverview(i: OverviewInputs): Overview {
       text: `Acquisition: ${log.acquisition.mode}`,
       detail: log.acquisition.why
     })
-  else checks.push({ tone: 'muted', text: 'Acquisition not checked: this run\'s log has no acquisition check line' })
+  else checks.push({ tone: 'muted', text: noLogText ? `Acquisition check not shown: ${noLogText}` : 'Acquisition not checked: this run\'s log has no acquisition check line' })
   // The species report counts b/y tags only: a c/z run's left-out rows
   // explain a sparse or empty report (the CLI says so in its log only).
   const czExcluded = ((): number | null => {
@@ -756,7 +759,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   // Owner decision 1 (speciesRule.ts): an organism only from the decoy
   // call, never from a ranking; said why not whenever species ran.
   if (i.species && sp.state !== 'none') {
-    const facts = { report: i.species, rank, evidence: log.speciesEvidence, ms2: log.ms2, params: i.params, da: daSpecies }
+    const facts = { report: i.species, rank, evidence: log.speciesEvidence, ms2: log.ms2, params: i.params, da: daSpecies, tolKnown: tol != null }
     const organism = suggestedOrganism(facts)
     suggestions.push(
       organism
@@ -804,6 +807,11 @@ export function daSpeciesTolerance(reports: readonly Report[], params: Record<st
   return tol?.unit === 'Da' ? tol.value : null
 }
 
+/// Whether the run's fragment tolerance is known (from its reports or parameters).
+export function toleranceKnown(reports: readonly Report[], params: Record<string, unknown> | null | undefined): boolean {
+  return runTolerance(reports, params) != null
+}
+
 /// The caveat's text, as the Overview and the Species tab say it.
 export const DA_SPECIES_CAVEAT = 'species calls are unreliable on ion-trap/Da data'
 
@@ -828,6 +836,8 @@ function proteaseTile(c: ProteaseCall): Tile {
 }
 
 /// What a species tile adds when the run's log is not at hand (History).
+/// D-02: what a figure from the log says for a run whose log is not at hand.
+export const LOG_NOT_KEPT = "the run's log is not at hand (a run opened from History or opened from disk keeps none)"
 const NO_LOG = "The run's log is not at hand, so its species evidence and the tolerance its MS2 were tagged at are not known."
 
 /// The species tile's heading: the task is Species, the report ranks at

@@ -1025,6 +1025,7 @@ pub fn record_of(
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
+        file_ids: Vec::new(),
     }
 }
 
@@ -1050,6 +1051,7 @@ pub fn marker_of(files: &RunFiles<'_>, argv: &[String], start: u64) -> history::
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
+        file_ids: Vec::new(),
     }
 }
 
@@ -1184,11 +1186,14 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     let dbs = crate::fasta::identities_of(&args, cwd.as_deref());
     // Before the CLI starts: if the app is killed while it runs, the next
     // start finds this run's marker and offers what it left (sweep.rs).
-    let marker = history_dir.as_deref().and_then(|d| {
+    let running = {
         let mut m = marker_of(&files, &command, start);
         m.databases = dbs.clone();
-        sweep::mark_running(d, &m).ok()
-    });
+        m
+    };
+    // The save guard knows this run's files from now on, marker or not.
+    crate::guard::note_run(&running);
+    let marker = history_dir.as_deref().and_then(|d| sweep::mark_running(d, &running).ok());
     // When the run has ended: record it (history.rs).
     let (rec_input, rec_outputs, rec_cwd, rec_argv) = (params.input.clone(), outputs.clone(), cwd.clone(), command.clone());
     let rec_params = params.params.clone();
@@ -1241,6 +1246,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             rec.databases = rec_databases;
             rec.tags_identity = tags_identity;
             rec.open_identities = open_identities;
+            rec.file_ids = crate::guard::run_file_ids(&rec);
             record_run(&d, &rec, &end.log);
         }
     });

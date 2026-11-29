@@ -44,7 +44,8 @@ pub fn file_id(path: &Path) -> Option<FileId> {
         // SAFETY: a valid open handle and a zeroed out-structure the call fills.
         let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
         let ok = unsafe { GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) };
-        if ok == 0 {
+        // FAT and exFAT give no stable index (0): no identity, the path decides.
+        if ok == 0 || (info.nFileIndexHigh == 0 && info.nFileIndexLow == 0) {
             return None;
         }
         Some(FileId(info.dwVolumeSerialNumber as u64, ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64))
@@ -86,11 +87,53 @@ pub fn note_read(path: &str) {
     if path.trim().is_empty() || std::fs::metadata(path).is_err() {
         return;
     }
+    // Not while a write commits: a read noted now is either seen by that
+    // commit's check or reads the file the commit wrote.
+    let _w = COMMIT.lock().unwrap_or_else(|p| p.into_inner());
     let id = file_id(Path::new(path));
     let mut r = READ.lock().unwrap_or_else(|p| p.into_inner());
     if !r.iter().any(|(p, i)| p == path && *i == id) {
         r.push((path.to_string(), id));
     }
+}
+
+/// Held from a commit's last check to its rename, and by note_read.
+static COMMIT: Mutex<()> = Mutex::new(());
+
+/// The runs this session started, from before their CLI starts (fastag.rs):
+/// their files are refused while they run and through the hand-over from
+/// their marker to their record, with or without a marker.
+static RUNS: Mutex<Vec<crate::history::RunRecord>> = Mutex::new(Vec::new());
+
+/// Record a run about to start.
+pub fn note_run(rec: &crate::history::RunRecord) {
+    RUNS.lock().unwrap_or_else(|p| p.into_inner()).push(rec.clone());
+}
+
+/// The identities of the files of @p rec now, for its record (history.rs file_ids).
+pub fn run_file_ids(rec: &crate::history::RunRecord) -> Vec<[u64; 2]> {
+    let mut v: Vec<[u64; 2]> = run_files(rec).iter().filter_map(|p| file_id(p)).map(|FileId(a, b)| [a, b]).collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// The folders of FASTag's own data the CLI reads without an argument
+/// naming the file (the taxonomy and species call tables, digest and
+/// alkylation data): nothing in them is a save destination.
+fn data_dirs(app: &AppHandle) -> Vec<PathBuf> {
+    let r = crate::fastag::resolve_binary(app);
+    let mut v = crate::species::taxonomy_dirs(app);
+    v.extend(crate::data::digest_dir(&r));
+    v.extend(crate::data::alkylation_dir(&r));
+    v.into_iter().filter_map(|d| std::fs::canonicalize(d).ok()).collect()
+}
+
+/// Whether @p dest lies in one of @p dirs (canonical paths; case as the file system stores it).
+fn inside(dest: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
+    let parent = Path::new(dest).parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let p = std::fs::canonicalize(parent).ok()?;
+    dirs.iter().find(|d| p.starts_with(d)).cloned()
 }
 
 /// The identities of @p paths now (for a writer that checks them again at commit).
@@ -123,26 +166,33 @@ fn refuse_with(dest: &str, extra: &[(String, Option<FileId>)]) -> Result<(), Str
     if let Some((p, _)) = read.iter().find(|(p, id)| same(p, *id)) {
         return Err(format!("cannot write {dest}: it is {p}, which the app has read for Results (choose another name)"));
     }
+    let runs = RUNS.lock().unwrap_or_else(|p| p.into_inner()).clone();
+    if let Some((rec, p)) = runs.iter().find_map(|r| run_hit(dest, dest_id, r).map(|p| (r, p))) {
+        return Err(format!("cannot write {dest}: it is {}, a file of the run of {} (choose another name)", p.display(), rec.input));
+    }
     let Some(app) = APP.get() else { return Ok(()) };
-    // This session's runs, running ones included (their entry exists from
-    // before the CLI starts, so no hand-over from marker to record misses one).
-    let session: Vec<PathBuf> = {
-        use tauri::Manager;
-        app.try_state::<crate::fastag::RunManager>()
-            .and_then(|m| m.databases.lock().ok().map(|d| d.iter().flat_map(|r| r.outputs.clone()).collect()))
-            .unwrap_or_default()
-    };
-    if let Some(p) = session.iter().find(|p| { let s = p.display().to_string(); same(&s, file_id(p)) }) {
-        return Err(format!("cannot write {dest}: it is {}, an output of a run of this session (choose another name)", p.display()));
+    if let Some(d) = inside(dest, &data_dirs(app)) {
+        return Err(format!("cannot write {dest}: it is in {}, FASTag's own data (choose another folder)", d.display()));
     }
     if let Some(dir) = crate::history::dir(app) {
-        for rec in recorded_and_running(&dir) {
-            if let Some(p) = run_files(&rec).into_iter().find(|p| same(&p.display().to_string(), file_id(p))) {
-                return Err(format!("cannot write {dest}: it is {}, a file of the run of {} (choose another name)", p.display(), rec.input));
-            }
+        if let Some((rec, p)) = recorded_and_running(&dir).iter().find_map(|r| run_hit(dest, dest_id, r).map(|p| (r.clone(), p))) {
+            return Err(format!("cannot write {dest}: it is {}, a file of the run of {} (choose another name)", p.display(), rec.input));
         }
     }
     Ok(())
+}
+
+/// The file of run @p rec that @p dest (identity @p dest_id) is: by the
+/// identity each file had when the run ended (so a file moved since), else
+/// by its path now.
+fn run_hit(dest: &str, dest_id: Option<FileId>, rec: &crate::history::RunRecord) -> Option<PathBuf> {
+    if dest_id.is_some_and(|FileId(a, b)| rec.file_ids.contains(&[a, b])) {
+        return Some(PathBuf::from(dest));
+    }
+    run_files(rec).into_iter().find(|p| match (dest_id, file_id(p)) {
+        (Some(x), Some(y)) => x == y,
+        _ => same_file(dest, &p.display().to_string()),
+    })
 }
 
 /// Why @p dest may not be written, or Ok. @p extra: the files the page says
@@ -220,6 +270,7 @@ impl Part {
     /// part over the destination. On a refusal or a failed rename the part
     /// is removed and the destination left as it was.
     pub fn commit(mut self) -> Result<(), String> {
+        let _w = COMMIT.lock().unwrap_or_else(|p| p.into_inner());
         refuse_with(&self.dest, &self.extra)?;
         std::fs::rename(&self.path, &self.dest).map_err(|e| format!("cannot write {}: {e}", self.dest))?;
         self.done = true;
@@ -345,6 +396,36 @@ mod tests {
         std::fs::rename(&page, &dest).unwrap();
         assert!(part.commit().is_err());
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "p");
+    }
+
+    #[test]
+    fn a_run_file_is_refused_after_a_move_and_from_the_start_of_its_run() {
+        let out = tmp("moved-run.tags.tsv");
+        std::fs::write(&out, "x").unwrap();
+        let input = tmp("live.mzML");
+        std::fs::write(&input, "x").unwrap();
+        let mut rec: crate::history::RunRecord = serde_json::from_value(serde_json::json!({
+            "id": "v", "input": input.display().to_string(), "outputs": [out.display().to_string()], "argv": ["FASTag"],
+            "status": "ok", "exitCode": 0, "message": null, "start": 9, "end": 10, "cleanup": { "removed": [], "failed": [], "renamed": [] }
+        }))
+        .unwrap();
+        rec.file_ids = run_file_ids(&rec);
+        assert_eq!(rec.file_ids.len(), 2);
+        // Moved after the run: refused at its new name by the identity the record keeps.
+        let archived = tmp("archive.tsv");
+        std::fs::rename(&out, &archived).unwrap();
+        let a = archived.display().to_string();
+        assert!(run_hit(&a, file_id(&archived), &rec).is_some());
+        // Not by path alone: an unrelated file at the old name has another identity.
+        std::fs::write(&out, "y").unwrap();
+        let o = out.display().to_string();
+        let mut plain = rec.clone();
+        plain.file_ids.clear();
+        assert!(run_hit(&a, file_id(&archived), &plain).is_none());
+        assert!(run_hit(&o, file_id(&out), &plain).is_some(), "the path the run names is still refused");
+        // A run this session started: its input refused from the start.
+        note_run(&rec);
+        assert!(refuse(&input.display().to_string(), &[]).unwrap_err().contains("a file of the run of"));
     }
 
     #[test]

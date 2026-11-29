@@ -41,6 +41,14 @@ export function speciesLowEvidence(
   return ms2 != null && ms2 < min ? { spectra: ms2, min, atMost: true } : null
 }
 
+/// The report's own word on its evidence: its decoy call made no call for
+/// the whole run for too few spectra with taxon evidence (every row
+/// no_call, few_spectra). Known without the log.
+export function reportLowEvidence(report: SpeciesReport | null, rank = 'genus'): boolean {
+  const c = speciesCall(report, rank)
+  return c.state === 'called' && c.runNoCall === 'few_spectra'
+}
+
 /// What the species results rest on, as a run tells it.
 export interface SpeciesFacts {
   report: SpeciesReport | null
@@ -53,6 +61,9 @@ export interface SpeciesFacts {
   /// Some MS2 were tagged at a tolerance in Da (the run's unit, or ion-trap
   /// MS2 under Tolerance by analyser).
   da: boolean
+  /// The run's fragment tolerance is known (its parameters or reports);
+  /// unknown, a tolerance in Da cannot be ruled out.
+  tolKnown: boolean
 }
 
 /// The organism a search may use, or null: only the one taxon the decoy
@@ -61,7 +72,7 @@ export interface SpeciesFacts {
 export function suggestedOrganism(f: SpeciesFacts): string | null {
   const c = speciesCall(f.report, f.rank ?? 'genus')
   if (c.state !== 'called' || c.present.length !== 1) return null
-  if (f.da) return null
+  if (f.da || !f.tolKnown) return null
   if (f.evidence == null && f.ms2 == null) return null
   if (speciesLowEvidence(f.evidence, f.params, f.ms2)) return null
   return c.present[0].name
@@ -71,9 +82,11 @@ export function suggestedOrganism(f: SpeciesFacts): string | null {
 export function noOrganismReason(f: SpeciesFacts): string {
   const c = speciesCall(f.report, f.rank ?? 'genus')
   const low = speciesLowEvidence(f.evidence, f.params, f.ms2)
+  if (!low && reportLowEvidence(f.report, f.rank ?? 'genus')) return 'too little species evidence (the species call made no call for the whole run: too few spectra with taxon evidence)'
   if (low) return `too little species evidence (${low.atMost ? 'at most ' : ''}${low.spectra.toLocaleString('en-US')} spectra, fewer than ${low.min.toLocaleString('en-US')})`
   if (f.da) return 'species calls are unreliable when MS2 are tagged at a tolerance in Da'
   if (c.state === 'ranked') return 'a ranking is not a detection: no search database is suggested from it'
+  if (!f.tolKnown) return 'the fragment tolerance of the run is not known, so a tolerance in Da cannot be ruled out'
   if (f.evidence == null && f.ms2 == null) return 'the run\'s log is not at hand, so its species evidence and tolerance are not known'
   if (c.state === 'called' && c.present.length > 1)
     return `${tiedLeaders(c.present).length > 1 ? 'several taxa tied at the top' : 'several taxa were called present'} (${c.present.map((t) => t.name).join(', ')}): no single organism to search`

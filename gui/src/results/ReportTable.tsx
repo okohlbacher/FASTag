@@ -576,7 +576,7 @@ function QcView({ tsv, path }: { tsv: Tsv; path: string }): JSX.Element {
           <div className="qc-pair">
             {model.assess.length > 0 && !assessAll && (
               <StackChart
-                caption="Could reporter ions be checked? Assessable: MS2 not read in an ion trap whose scan starts below the reporter region"
+                caption="Could reporter ions be checked? Assessable: MS2 with peaks, not read in an ion trap, whose scan (without a scan range, its lowest peak) starts below the reporter region"
                 rowName="Family"
                 stacks={model.assess}
                 relative

@@ -67,7 +67,7 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   const profile = num((picked ?? kept)!.n) ?? 0
   const nKept = num(kept?.value) ?? 0
   const nPicked = num(picked?.value) ?? 0
-  if (profile === 0) return 'Not marked as profile: none of the MS2 spectra FASTag read is marked as profile data (spectra of unknown type are not counted).'
+  if (profile === 0) return 'Not marked as profile: no MS2 spectrum FASTag read was counted as profile data (empty spectra and spectra of unknown type are not counted).'
   if (nKept > 0)
     return `Profile: ${int(nKept)} of ${int(profile)} MS2 spectra marked as profile could not be centroided and were tagged as profile data (Help, Run QC, says how that affects tag yield).`
   return `Profile, centroided before tagging: ${int(nPicked)} of ${int(profile)} MS2 spectra marked as profile were centroided by FASTag.`
@@ -350,7 +350,7 @@ export function noKitNote(rows: Iterable<{ key: string; value: string }>): strin
     if (m && v != null) fams.push(`${m[1]}: ${int(v)}`)
   }
   if (!fams.length) return null
-  return `No isobaric kit fits the reporter channels seen. MS2 assessable for each family's reporters (not read in an ion trap, scan starting below the reporters): ${fams.join(', ')}.`
+  return `No isobaric kit fits the reporter channels seen. MS2 assessable for each family's reporters (with peaks, not read in an ion trap, the scan, or without a scan range the lowest peak, below the reporters): ${fams.join(', ')}.`
 }
 
 /** The kit as the reporter section says it: the kit call and how it was

@@ -29,6 +29,9 @@ import qcTsv from '../fixtures/cli-1.15/ecoli_ms2_small_0.3da.qc.tsv?raw'
 import checkHeader from '../fixtures/cli-1.16/ecoli-extra-1.16.5/run01.check_header.tsv?raw'
 import alkTags from '../fixtures/cli-1.16/ecoli-extra-1.16.5/run01.alkylation_tags.tsv?raw'
 import humanDelta from '../fixtures/cli/v112-pxd014764-delta-ext3/run.delta.tsv?raw'
+import chymoSpecies from '../fixtures/cli/batch/pxd040407-chymo/run.tags.species.tsv?raw'
+import { suggestedOrganism, noOrganismReason } from './speciesRule'
+import { spectraOutput } from './ResultTabs'
 
 const speciesLog = [...speciesErr.split('\n'), ...speciesOut.split('\n')].filter((l) => l.trim() !== '')
 const speciesRun = () =>
@@ -142,7 +145,7 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
       { key: 'profile_ms2_kept', value: String(kept), n: String(n) }
     ]
     // Zero counted is not proof of centroided data (unknown-typed spectra, subsampling).
-    expect(profileLine(r('run.mzpeak', 'legacy', 0, 0, 0))).toBe('Not marked as profile: none of the MS2 spectra FASTag read is marked as profile data (spectra of unknown type are not counted).')
+    expect(profileLine(r('run.mzpeak', 'legacy', 0, 0, 0))).toBe('Not marked as profile: no MS2 spectrum FASTag read was counted as profile data (empty spectra and spectra of unknown type are not counted).')
     expect(profileLine(r('run.mzpeak', 'legacy', 90, 0, 90))).toMatch(/^Profile, centroided before tagging: 90 of 90 /)
     expect(profileLine(r('run.mzpeak', 'legacy', 80, 10, 90))).toMatch(/^Profile: 10 of 90 MS2 spectra marked as profile could not be centroided/)
     expect(profileLine(r('run.mzpeak', 'off', 0, 0, 0))).toMatch(/^Profile or centroided: not counted/)
@@ -162,7 +165,7 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
     expect(screen.getByTestId('qc-how-to-read').textContent).toBe(QC_HOW_TO_READ)
     expect(QC_HOW_TO_READ).toMatch(/not a verdict/)
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
-    expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? Assessable: MS2 not read in an ion trap whose scan starts below the reporter region')
+    expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? Assessable: MS2 with peaks, not read in an ion trap, whose scan (without a scan range, its lowest peak) starts below the reporter region')
     expect(rep.textContent).toMatch(/66 of 139 assessable/)
     expect(rep.textContent).toMatch(/scan starts above the reporters/)
   })
@@ -622,7 +625,39 @@ describe('C-M9: the gap chart opens where the shifts are', () => {
     expect(initialRange([bin(0.1, 5), bin(-798.3375)], [])).toBe('all')
     expect(initialRange([bin(15.995, 3), bin(-798.3)], [])).toBe('all')
     expect(initialRange([bin(15.995, 3), bin(229.163, 40)], [])).toBe('mods')
-    expect(initialRange([bin(15.995, 3)], [{ index: 1, delta: 980.1, spectra: 4, explainedBy: '', alternatives: [], context: '' }])).toBe('all')
+    expect(initialRange([bin(15.995, 3), bin(980.1, 4)], [{ index: 1, delta: 980.1, spectra: 4, explainedBy: '', alternatives: [], context: '' }])).toBe('all')
     expect(initialRange([bin(0.01)], [])).toBe('mods')
+  })
+})
+
+describe('new-work round 2: what a reopened report and an unknown tolerance say', () => {
+  it('PXD040407-chymo opened without its log: the report\'s few_spectra no call is too little evidence, no lowest q', () => {
+    installMockBridge()
+    render(<SpeciesPanel report={speciesFromTsv(chymoSpecies, '/d/run.tags.species.tsv')} enabled tooShort={null} contributed={null} totalMs2={null} />)
+    expect(screen.getByTestId('species-low-evidence').textContent).toMatch(/^Too little evidence\. The species call made no call for the whole run/)
+    expect(document.querySelector('.chip.lowest-q')).toBeNull()
+  })
+  it('an unknown tolerance suggests no proteome and marks no lowest q', () => {
+    const report = { path: '/d/a.species.tsv', taxa: [{ rank: 'genus', taxid: 9606, name: 'Homo', observed: 900, adjusted: 900, q: 0.001, call: 'present' }] }
+    const f = { report, evidence: 3000, ms2: 5000, params: {}, da: false, tolKnown: false }
+    expect(suggestedOrganism(f)).toBeNull()
+    expect(noOrganismReason(f)).toBe('the fragment tolerance of the run is not known, so a tolerance in Da cannot be ruled out')
+    expect(suggestedOrganism({ ...f, tolKnown: true })).toBe('Homo')
+    installMockBridge()
+    render(<SpeciesPanel report={speciesFromTsv(speciesTsv, '/d/run01.tags.species.tsv')} enabled tooShort={null} contributed={500} totalMs2={1000} tolUnknown />)
+    expect(screen.getByTestId('species-tol-unknown')).toBeDefined()
+    expect(document.querySelector('.chip.lowest-q')).toBeNull()
+  })
+  it('D-02: a run reopened without its log says the log is not at hand, not that it lacks lines', () => {
+    const o = buildOverview({ log: [], reports: [], species: null, census: null, params: { glyco: true }, instrument: null })
+    expect(tile(o, 'spectra').note).toMatch(/^the run's log is not at hand/)
+    expect(tile(o, 'glyco').note).toMatch(/^the run's log is not at hand/)
+    expect(o.checks.map((c) => c.text).join(' ')).toMatch(/Acquisition check not shown: the run's log is not at hand/)
+    expect(o.checks.map((c) => c.text).join(' ')).not.toMatch(/has no acquisition check line/)
+  })
+  it('D-01: the spectra file a run wrote is found in its record', () => {
+    const r = { argv: ['FASTag', '-in', 'a.mzML', '-out', 'a.tags.tsv', '-out_spectra', 'a.spectra.mzML'], outputs: ['/d/a.tags.tsv', '/d/a.spectra.mzML'] }
+    expect(spectraOutput(r as never)).toBe('/d/a.spectra.mzML')
+    expect(spectraOutput({ argv: ['FASTag'], outputs: [] } as never)).toBeNull()
   })
 })

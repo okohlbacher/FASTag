@@ -46,13 +46,12 @@ export function useProtectNow(own: readonly string[]): () => string[] {
 /// The default name of an export of @p source's rows: <stem>.<what>.tsv.
 export const exportName = (source: string, what: string): string => `${stripExt(source)}.${what}.tsv`
 
-/// One file name, compared as the file system compares it: case-blind on
-/// macOS and Windows (their default volumes), exact elsewhere. The backend
-/// refuses the same file by any spelling (report.rs same_file) besides.
+/// One file name, for the page's own message only: exact (slashes aside),
+/// so a distinct name on a case-sensitive volume is never refused here. The
+/// backend refuses the same file by any spelling, case or link (guard.rs).
 export function sameFileName(a: string, b: string): boolean {
-  const os = typeof navigator === 'undefined' ? '' : navigator.platform || navigator.userAgent
   const norm = (p: string): string => p.replace(/\\/g, '/')
-  return /Mac|Win/.test(os) ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b)
+  return norm(a) === norm(b)
 }
 
 /// Writes @p ids (in that order) as @p spec says to a file the user picks.
