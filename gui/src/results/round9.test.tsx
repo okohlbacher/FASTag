@@ -142,7 +142,7 @@ describe('round 9, 4: values that replace the form are not raised', () => {
     const [row] = await historyRows()
     // Settings into form is under the row's More menu.
     await click(within(row).getByRole('button', { name: /^More actions for / }))
-    await click(within(row).getByRole('menuitem', { name: 'Settings into form' }))
+    await click(within(row).getByRole('menuitem', { name: 'Use these settings' }))
     await goTo('setup')
     await flush()
     expect(await formValue('extension')).toBe('2')

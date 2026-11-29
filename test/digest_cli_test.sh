@@ -42,7 +42,7 @@ val() { tr -d '\r' < "$1" | awk -F'\t' -v s="$2" -v k="$3" '$1 == s && $2 == k {
 
 # The fixture's MS2 is ion trap: at 20 ppm almost no tag passes E <= 1.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
-# -gaps_da on: the references below were made with gaps at a Da tolerance (the 1.16.4 default).
+# -gaps_da on: the references below were made with gaps at a Da tolerance (the default until 1.16.5).
 COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -gaps_da on)
 
 # ---- existing outputs unchanged, report structure
@@ -452,7 +452,7 @@ for prot in human mouse yeast ecoli zebrafish; do
     *) grep -q "no shipped $prot proteome found" "$TMP/log" || fail "no 'no shipped $prot proteome' message for $prot"
        grep -q -- "Give -alkylation_proteome <fasta> or -recon_fasta" "$TMP/log" || fail "no advice for $prot" ;;
   esac
-  { [ ! -e "$TMP/noprot/alk.tsv" ] && [ ! -e "$TMP/noprot/alk.tsv.part" ]; } \
+  { [ ! -e "$TMP/noprot/alk.tsv" ] && ! ls -A "$TMP/noprot" | grep -q 'fastag-tmp'; } \
     || fail "$prot: -alkylation_out written although the run was refused"
   [ "$(tr -d '\r' < "$TMP/noprot/tags.tsv")" = sentinel ] || fail "$prot: -out written although the run was refused"
 done
@@ -487,6 +487,6 @@ grep -q -- "-stream cannot be combined with -alkylation_out" "$TMP/log" || fail 
 grep -q -- "-alkylation_min_spectra is only read for -alkylation_out" "$TMP/log" || fail "no warning for -alkylation_min_spectra"
 run "${COMMON[@]}" -out "$TMP/a7.tsv" -recon_fasta "$DB" -alkylation_out "$TMP/alk7.tsv" -alkylation_proteome human
 grep -q -- "-alkylation_proteome is ignored" "$TMP/log" || fail "no warning for -alkylation_proteome with -recon_fasta"
-[ ! -e "$TMP/alk7.tsv.part" ] || fail "a .part file is left behind"
+! ls -A "$TMP" | grep -q '^\.alk7\.tsv\.fastag-' || fail "a temporary file is left behind"
 
 echo "digest_cli_test: all checks passed"

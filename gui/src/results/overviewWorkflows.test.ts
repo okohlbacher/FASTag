@@ -32,8 +32,8 @@ describe('the Overview of Run QC', () => {
 
   it('shows its tag yield and top charge, and no suggested settings of defaults alone', () => {
     const o = buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: qcTsv })
-    expect(tile(o, 'qc-tagged')!.value).toBe('18.7% (26)')
-    expect(tile(o, 'qc-charge')!.value).toBe('2+ (69.8%)')
+    expect(tile(o, 'qc-tagged')!.value).toBe('18.7 % (26)')
+    expect(tile(o, 'qc-charge')!.value).toBe('2+ (69.8 %)')
     const shown = shownTiles(o, { qc_out: '/d/a.qc.tsv' })
     expect(shown.figures.map((t) => t.id)).toEqual(['spectra', 'instrument', 'tags', 'qc-tagged', 'qc-charge', 'qc-kit', 'qc-redundancy'])
     expect(o.measured).toBe(false)
@@ -45,8 +45,8 @@ describe('the Overview of Run QC', () => {
 describe('Run QC tiles on the Overview (PLAN-qc-clarity step 4)', () => {
   it('the isobaric kit and the redundancy as the QC page says them', () => {
     const o = buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: qcTsv })
-    expect(tile(o, 'qc-kit')).toMatchObject({ label: 'Isobaric kit', value: 'none found', tone: 'nocall' })
-    expect(tile(o, 'qc-redundancy')!.value).toMatch(/^\d+\.\d%$/)
+    expect(tile(o, 'qc-kit')).toMatchObject({ label: 'Isobaric kit', value: 'None seen', tone: 'nocall' })
+    expect(tile(o, 'qc-redundancy')!.value).toMatch(/^\d+\.\d %$/)
     expect(tile(o, 'qc-redundancy')!.note).toMatch(/QC report/)
   })
   it('a kit call of qc_version 3 is a call', () => {
@@ -93,12 +93,12 @@ describe('a species report at another rank', () => {
     expect(reportRank(family, 'family')).toBe('family')
     expect(reportRank(family, undefined)).toBe('family')
     const o = buildOverview({ ...base, species: family, params: { species: true, species_rank: 'family' } })
-    expect(tile(o, 'genus')).toMatchObject({ label: 'Top family', value: 'Enterobacteriaceae', tone: 'call' })
+    expect(tile(o, 'genus')).toMatchObject({ label: 'Species (family level)', value: 'Enterobacteriaceae', tone: 'call' })
   })
 
-  it('names the evidence cutoff only beside a call it gates', () => {
+  it('owner decision 1: no evidence-cutoff line at all (the GUI\'s 1,000 cutoff is gone)', () => {
     const o = buildOverview({ ...base, species: family, params: { species: true } })
-    expect(o.checks.find((c) => c.gates)).toBeDefined()
+    expect(o.checks.find((c) => c.gates)).toBeUndefined()
     // The panel filters it by the shown calls: none for a QC run.
     expect(shownTiles(o, { qc_out: 'q' }).calls).toHaveLength(0)
   })

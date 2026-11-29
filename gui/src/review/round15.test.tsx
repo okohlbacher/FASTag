@@ -27,6 +27,10 @@ describe('round 15', () => {
     const standin = document.querySelector('.field.standin')!
     expect(standin.textContent).toMatch(/Protein database.*Using your Filter database: h\.fasta/)
     expect(within(standin as HTMLElement).getByRole('button', { name: 'Choose another' })).toBeDefined()
+    // 1.16.5 UI test (F1 review round 3): a Filter database carried over is
+    // no choice made here; Your FASTA confirms it stands in.
+    expect(document.querySelector('.still-missing')!.textContent).toBe('Still missing: spectra, protein database (or None)')
+    await click(document.querySelector<HTMLInputElement>('input[name="db-choice"][value="fasta"]')!)
     expect(document.querySelector('.still-missing')!.textContent).toBe('Still missing: spectra')
   })
 })

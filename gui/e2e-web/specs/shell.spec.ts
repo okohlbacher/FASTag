@@ -176,8 +176,9 @@ test('the theme button overrides the system theme with the D9 colours, and chang
 test('drops go where their type belongs', async ({ page }) => {
   await openApp(page, 'default', 'defaults')
   await e2e(page, 'drop', { spectra: ['/data/run01.mzML', '/data/run02.mzML'], batch: true })
-  await expect(page.getByRole('heading', { name: /Batch · 2 files/ })).toBeVisible()
-  expect(await shownViews(page)).toEqual(['batch'])
+  // Set up in Setup, where the instrument and the checks are (M1 of the 1.16.5 UI test).
+  await expect(page.getByText(/2 files in the batch/)).toBeVisible()
+  expect(await shownViews(page)).toEqual(['setup'])
   await e2e(page, 'drop', { results: '/data/run01.tags.tsv' })
   await expect(page.getByText('Showing 2,028 of 2,028')).toBeVisible()
   expect(await shownViews(page)).toEqual(['results'])
@@ -187,7 +188,12 @@ test('drops go where their type belongs', async ({ page }) => {
 
 test('a view switch that hides the focused control moves focus into the view shown', async ({ page }) => {
   await openApp(page, 'default', 'defaults')
-  // Where focus is: the view it sits in, or BODY.
+  // Where focus is: the view it sits in, or BODY. The app moves focus in an
+  // effect after the commit that switched the view. After Cmd+1/2 (a key
+  // event) React runs it in that commit, and after Run the table's later
+  // commits come after it; after a drop (an update from outside a React
+  // event) it runs in a later task, so the drop's check polls: one read right
+  // after the heading showed could still see the body (#159, WebKit).
   const focusIn = (): Promise<string> =>
     page.evaluate(() => {
       const a = document.activeElement as HTMLElement | null
@@ -210,8 +216,8 @@ test('a view switch that hides the focused control moves focus into the view sho
   expect(await shownViews(page)).toEqual(['results'])
   expect(await focusIn()).toBe('results')
   await e2e(page, 'drop', { spectra: ['/data/run01.mzML', '/data/run02.mzML'], batch: true })
-  await expect(page.getByRole('heading', { name: /Batch · 2 files/ })).toBeVisible()
-  expect(await focusIn()).toBe('batch')
+  await expect(page.getByText(/2 files in the batch/)).toBeVisible()
+  await expect.poll(focusIn).toBe('setup')
 })
 
 /** Wait until no element of the page scrolls any more (a smooth scrollIntoView has ended). */

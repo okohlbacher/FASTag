@@ -466,6 +466,7 @@ namespace FASTag::Shortlist
         if (ordinal >= keep.size())
         {
           res.error = "'" + db_path + "' has more entries than when it was indexed (changed during the run?)";
+          os.close();
           pf.discard();
           return res;
         }
@@ -481,6 +482,7 @@ namespace FASTag::Shortlist
       if (os && ordinal != keep.size())
       {
         res.error = "'" + db_path + "' has fewer entries than when it was indexed (changed during the run?)";
+        os.close();
         pf.discard();
         return res;
       }
@@ -488,6 +490,7 @@ namespace FASTag::Shortlist
     catch (const std::exception& ex)
     {
       res.error = std::string("cannot read '") + db_path + "': " + ex.what();
+      os.close();
       pf.discard();
       return res;
     }

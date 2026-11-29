@@ -103,8 +103,8 @@ describe('map: SpeciesPanel columns', () => {
     const top = within(rows[1]).getAllByRole('cell').map((c) => c.textContent)
     const second = within(rows[2]).getAllByRole('cell').map((c) => c.textContent)
     expect(top[0]).toBe('True')
-    expect(top[2]).toBe('100%') // the rank-1 taxon is the reference
+    expect(top[2]).toBe('100 %') // the rank-1 taxon is the reference
     expect(top[4]).toBe('90')
-    expect(second[2]).toBe('1%')
+    expect(second[2]).toBe('1 %')
   })
 })

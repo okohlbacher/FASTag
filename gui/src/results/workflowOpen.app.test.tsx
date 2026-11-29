@@ -60,7 +60,7 @@ describe('opening a workflow report', () => {
       mock.reportFiles[path] = text
       mock.nextPickResults = path
       await renderColdApp(mock)
-      await click(screen.getByRole('button', { name: 'Open earlier results…' }))
+      await click(screen.getByRole('button', { name: 'Open results…' }))
       await goTo('results')
       await waitFor(() => expect(selected()).toBe(tab))
       expect(tabs()).not.toContain('Tags')
@@ -123,7 +123,7 @@ describe('the run shown and another result', () => {
     await waitFor(() => expect(tabs()).toContain('Overview'))
     expect(tabs()).not.toContain('QC')
     await click(screen.getByRole('tab', { name: 'Overview' }))
-    expect(screen.getByText(/Asked for, but not written: QC report/)).toBeDefined()
+    expect(screen.getByText(/Asked for, but not written/).textContent).toMatch(/QC report: FASTag gave no reason/)
   })
 })
 
@@ -183,7 +183,7 @@ describe('opening another run\'s report (round 4)', () => {
     mock.speciesFiles[path] = { path, taxa: [{ rank: 'genus', taxid: 561, name: 'Escherichia', observed: 40, adjusted: 40, q: 0.001 }] }
     mock.nextPickResults = path
     await renderColdApp(mock)
-    await click(screen.getByRole('button', { name: 'Open earlier results…' }))
+    await click(screen.getByRole('button', { name: 'Open results…' }))
     await goTo('results')
     await waitFor(() => expect(selected()).toMatch(/^Species/))
     const panel = document.querySelector('.tablewrap')!

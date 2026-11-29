@@ -1,7 +1,7 @@
 {
   "name": "fastag-gui",
   "private": true,
-  "version": "1.16.4",
+  "version": "1.16.5",
   "description": "Cross-platform desktop GUI for the FASTag mass-spectrometry sequence tagger (Tauri)",
   "author": "Oliver Kohlbacher and contributors",
   "license": "MIT",
@@ -15,6 +15,7 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "e2e": "playwright test -c e2e-web",
+    "test:gui-matrix": "node e2e-real/gui-matrix.mjs",
     "tauri": "tauri",
     "params": "node scripts/gen-params.mjs src-tauri/resources/fastag/bin/FASTag src/params.generated.json"
   },
@@ -36,6 +37,7 @@
     "@types/react-dom": "^19.2.5",
     "@vitejs/plugin-react": "^6.1.1",
     "jsdom": "^30.0.1",
+    "rolldown": "1.2.6",
     "typescript": "^7.0.2",
     "vite": "^8.2.2",
     "vitest": "^4.1.11"

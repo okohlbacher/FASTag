@@ -133,7 +133,7 @@ export function sniffTable(text: string): TableKind | null {
 export class NotShownFormat extends Error {
   readonly format: string
   constructor(path: string, format: string) {
-    super(`${baseName(path)} is ${format}; this viewer reads the mzTab form of -recon_id_out (name the file .mzTab), or open it in an identification tool`)
+    super(`${baseName(path)} is ${format}; this viewer reads the mzTab form of Placements as identifications (name the file .mzTab), or open it in an identification tool`)
     this.name = 'NotShownFormat'
     this.format = format
   }
@@ -190,7 +190,7 @@ const shortRow = (path: string, i: number, got: number, of: number): string =>
   `${baseName(path)}: row ${i + 2} has ${got} of ${of} columns; the missing cells read as empty.`
 
 export function parseRecon(text: string, path: string): ReconTable {
-  const { idx, body, width } = columns(text, RECON, 'recon table (-recon_out)')
+  const { idx, body, width } = columns(text, RECON, 'placements table (Tag placements)')
   const n = body.length
   const c = Object.fromEntries([...RECON, ...LOC].map((k) => [k, idx(k)])) as Record<(typeof RECON)[number] | (typeof LOC)[number], number>
   const withLoc = LOC.every((k) => c[k] >= 0)
@@ -282,7 +282,7 @@ export function filterRecon(t: ReconTable, f: ReconFilter): Uint32Array {
 }
 
 export function parseDelta(text: string, path: string): DeltaTable {
-  const { idx, body, width } = columns(text, DELTA, 'delta histogram (-delta_out)')
+  const { idx, body, width } = columns(text, DELTA, 'mass-shift table')
   const n = body.length
   const [cd, cs, ci] = DELTA.map(idx)
   const t: DeltaTable = { kind: 'delta', path, rows: n, warnings: [], keys: [], delta: new Float64Array(n), spectra: new Uint32Array(n), interps: [], extra: {} }
@@ -311,7 +311,7 @@ export function parseDelta(text: string, path: string): DeltaTable {
 }
 
 export function parseGlyco(text: string, path: string): GlycoTable {
-  const { idx, body, width } = columns(text, GLYCO, 'glyco report (-glyco_out)')
+  const { idx, body, width } = columns(text, GLYCO, 'glycopeptide report')
   const n = body.length
   const [cs, cn, cf, cg, ci] = GLYCO.map(idx)
   const t: GlycoTable = {

@@ -1,8 +1,12 @@
 // OutputGuard: the input/output path guard (exact path, relative spelling,
-// symlink, hard link, devices, .part paths) and the PartFile helper (commit,
-// discard, failure, mode kept, symlink kept, device written directly, stale
-// and planted .part files, SIGTERM removing the .part file and still
-// terminating the process).
+// symlink, hard link, devices), the PartFile helper without the run's
+// transaction (commit, discard, failure, mode kept, symlink kept, device
+// written directly, next/adopt), and the run's atomic outputs (Outputs):
+// nothing replaced before commit(), commit order, -out last, discard,
+// removeAtCommit, stageInFolder, rename over an existing file (Windows:
+// MoveFileExW), hard links of an earlier file keep it, a failed rename rolling
+// back every output renamed before it, no temporary or backup file left, and
+// SIGTERM/SIGINT removing the temporary files and still ending the process.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -15,6 +19,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <vector>
 
 #ifndef _WIN32
 #include <csignal>
@@ -24,6 +29,7 @@
 #endif
 
 namespace fs = std::filesystem;
+namespace Outputs = FASTag::Outputs;
 using FASTag::PartFile;
 using FASTag::PathGuard;
 using FASTag::samePath;
@@ -40,7 +46,7 @@ namespace
     }
   }
   // Text mode, as FASTag writes its outputs (and 1.11 did): on Windows a
-  // PartFile stream writes CRLF, which reads back as "\n" here.
+  // stream writes CRLF, which reads back as "\n" here.
   std::string slurp(const fs::path& p)
   {
     std::ifstream f(p);
@@ -54,25 +60,42 @@ namespace
     f << text;
   }
   bool contains(const std::string& s, const std::string& what) { return s.find(what) != std::string::npos; }
+  // The temporary and backup files of Outputs in @p dir.
+  std::vector<std::string> leftovers(const fs::path& dir)
+  {
+    std::vector<std::string> v;
+    std::error_code e;
+    for (const auto& de : fs::directory_iterator(dir, e))
+      if (Outputs::isTemporaryName(de.path().filename().string())) v.push_back(de.path().filename().string());
+    return v;
+  }
+  std::string joined(const std::vector<std::string>& v)
+  {
+    std::string s;
+    for (const auto& x : v) s += (s.empty() ? "" : ", ") + x;
+    return s;
+  }
 }
 
 #ifndef _WIN32
 // The ignored-SIGTERM case runs in a fresh image of this binary (fork+exec),
-// so the PartFile once-flag is still unused when its first PartFile opens:
+// so the handlers' once-flag is still unused when its first output is staged:
 // a forked child would inherit the parent's used flag and never reach the
-// SIG_IGN check in installTermHandler().
+// SIG_IGN check.
 static int ignoredSigtermMode(const std::string& target)
 {
-  PartFile pf(target);
-  std::ofstream os;
-  if (!pf.open(os)) return 3;
+  Outputs::start();
+  const std::string w = Outputs::stage(target);
+  if (w == target) return 3;
+  std::ofstream os(w);
   struct sigaction now;
   if (sigaction(SIGTERM, nullptr, &now) != 0) return 6;
   if ((now.sa_flags & SA_SIGINFO) || now.sa_handler != SIG_IGN) return 7;
   raise(SIGTERM);
   os << "still here\n";
   os.close();
-  return pf.commit() ? 0 : 5;
+  std::string err;
+  return Outputs::commit(err) ? 0 : 5;
 }
 #endif
 
@@ -83,6 +106,12 @@ int main(int argc, char** argv)
 #else
   (void)argc;
   (void)argv;
+#endif
+#ifndef _WIN32
+  // A background job may start with SIGINT ignored, which the handlers keep
+  // ignored; the SIGINT case below needs it live. Before the first output is
+  // staged, when the handlers are installed.
+  signal(SIGINT, SIG_DFL);
 #endif
   const char* tmp_env = std::getenv("TMPDIR");
   fs::path root = fs::path(tmp_env && *tmp_env ? tmp_env : fs::temp_directory_path().string())
@@ -166,67 +195,28 @@ int main(int argc, char** argv)
     g.output("out", db);
     check(contains(g.check(), "is the -fasta file"), "first output against -fasta: " + g.check());
   }
-  {
-    // A .part path against an input and against another output.
-    put(dir + "/x.tsv.part", "input\n");
-    PathGuard g;
-    g.input("in", in);
-    g.input("census_model", dir + "/x.tsv.part");
-    g.output("census_out", dir + "/x.tsv", /*via_part=*/true);
-    check(g.check() == "-census_out's temporary file (" + dir + "/x.tsv.part) is the -census_model file; "
-                       "writing it would destroy that input.",
-          ".part = input: " + g.check());
-    PathGuard h;
-    h.input("in", in);
-    h.output("out", dir + "/y.tsv.part");
-    h.output("census_out", dir + "/y.tsv", true);
-    check(contains(h.check(), "collide through a temporary file"), ".part = other output: " + h.check());
-    PathGuard k;
-    k.input("in", in);
-    k.output("out", dir + "/y.tsv.part");
-    k.output("census_out", dir + "/y.tsv", false);
-    check(k.check().empty(), "no .part without via_part: " + k.check());
-    // The -census_ids join: a PartFile on the .part path writes .part.part.
-    put(dir + "/z.tsv.part.part", "input\n");
-    PathGuard q;
-    q.input("in", in);
-    q.input("search_config_template", dir + "/z.tsv.part.part");
-    q.output("census_out", dir + "/z.tsv", true, /*part_of_part=*/true);
-    check(q.check() == "-census_out's temporary file (" + dir + "/z.tsv.part.part) is the -search_config_template "
-                       "file; writing it would destroy that input.",
-          ".part.part = input: " + q.check());
-    PathGuard r;
-    r.input("in", in);
-    r.output("out", dir + "/z.tsv.part.part");
-    r.output("census_out", dir + "/z.tsv", true, true);
-    check(contains(r.check(), "collide through a temporary file"), ".part.part = other output: " + r.check());
-    PathGuard u;
-    u.input("in", in);
-    u.input("search_config_template", dir + "/z.tsv.part.part");
-    u.output("census_out", dir + "/z.tsv", true);
-    check(u.check().empty(), "no .part.part without part_of_part: " + u.check());
-    PathGuard w;
-    w.input("in", in);
-    w.output("census_out", dir + "/z.tsv", true, true);
-    check(w.check().empty(), "an output's own temporaries do not collide: " + w.check());
-  }
-
-  // ---- PartFile --------------------------------------------------------------
+  // ---- PartFile without the transaction (unit use) --------------------------
+  check(!Outputs::active(), "no transaction before start()");
+  check(Outputs::stage(dir + "/plain.tsv") == dir + "/plain.tsv", "without the transaction stage() is the path");
   {
     const std::string fin = dir + "/new.tsv";
     {
       PartFile pf(fin);
       std::ofstream os;
       check(pf.open(os), "open: " + pf.error());
-      check(pf.writePath() == fin + ".part", "writes the .part file");
+      const fs::path w(pf.writePath());
+      check(w.parent_path() == fs::path(dir), "the temporary file is beside the target");
+      check(Outputs::isTemporaryName(w.filename().string()), "a temporary file name: " + w.filename().string());
+      check(contains(w.filename().string(), ".new.tsv.fastag-tmp-") && w.extension() == ".tsv",
+            "hidden, names the output, keeps its extension: " + w.filename().string());
       os << "row\n";
       os.close();
       check(!fs::exists(fin), "the target does not exist before commit");
-      check(fs::exists(fin + ".part"), "the .part file exists while writing");
+      check(fs::exists(w), "the temporary file exists while writing");
       check(pf.commit(), "commit: " + pf.error());
     }
     check(slurp(fin) == "row\n", "committed content");
-    check(!fs::exists(fin + ".part"), "no .part after commit");
+    check(leftovers(dir).empty(), "no temporary file after commit: " + joined(leftovers(dir)));
   }
   {
     const std::string fin = dir + "/old.tsv";
@@ -240,32 +230,7 @@ int main(int argc, char** argv)
       // destroyed without commit
     }
     check(slurp(fin) == "old\n", "an uncommitted write leaves the old file");
-    check(!fs::exists(fin + ".part"), "an uncommitted write leaves no .part");
-  }
-  {
-    // A stale .part, and a planted symlink at the .part path.
-    const std::string fin = dir + "/stale.tsv";
-    put(fin + ".part", "stale\n");
-    PartFile pf(fin);
-    std::ofstream os;
-    check(pf.open(os), "open over a stale .part");
-    os << "fresh\n";
-    os.close();
-    check(pf.commit(), "commit over a stale .part");
-    check(slurp(fin) == "fresh\n", "stale .part replaced");
-#ifndef _WIN32
-    const std::string victim = dir + "/victim.txt";
-    put(victim, "keep\n");
-    fs::create_symlink(victim, dir + "/planted.tsv.part");
-    PartFile pp(dir + "/planted.tsv");
-    std::ofstream o2;
-    check(pp.open(o2), "open over a planted .part symlink");
-    o2 << "data\n";
-    o2.close();
-    check(pp.commit(), "commit over a planted .part symlink");
-    check(slurp(victim) == "keep\n", "a planted .part symlink was followed");
-    check(slurp(dir + "/planted.tsv") == "data\n", "planted case content");
-#endif
+    check(leftovers(dir).empty(), "an uncommitted write leaves no temporary file");
   }
   {
     // Path-based writer: begin(), write writePath(), commit().
@@ -275,6 +240,24 @@ int main(int argc, char** argv)
     put(pf.writePath(), "by path\n");
     check(pf.commit(), "commit by path");
     check(slurp(fin) == "by path\n", "path-based content");
+  }
+  {
+    // A pass that rewrites the output: next() and adopt().
+    const std::string fin = dir + "/rewrite.tsv";
+    PartFile pf(fin);
+    std::ofstream os;
+    check(pf.open(os), "open rewrite");
+    os << "first\n";
+    os.close();
+    const std::string first = pf.writePath();
+    const std::string nx = pf.next();
+    check(!nx.empty() && nx != first, "next() is another temporary file");
+    put(nx, slurp(first) + "second\n");
+    check(pf.adopt(nx), "adopt: " + pf.error());
+    check(!fs::exists(first) && pf.writePath() == nx, "adopt removes the previous temporary file");
+    check(pf.commit(), "commit rewrite");
+    check(slurp(fin) == "first\nsecond\n", "rewritten content");
+    check(leftovers(dir).empty(), "no temporary file after a rewrite: " + joined(leftovers(dir)));
   }
   {
     const std::string fin = dir + "/nodir/x.tsv";
@@ -305,13 +288,14 @@ int main(int argc, char** argv)
     PartFile pl(link);
     std::ofstream ol;
     check(pl.open(ol), "open through a symlink");
-    check(pl.writePath() == real + ".part", "the .part file sits next to the link's target");
+    check(fs::path(pl.writePath()).parent_path() == fs::path(real).parent_path()
+              && contains(pl.writePath(), ".real.tsv.fastag-tmp-"),
+          "the temporary file sits next to the link's target: " + pl.writePath());
     ol << "via link\n";
     ol.close();
     check(pl.commit(), "commit through a symlink");
     check(fs::is_symlink(link), "the symlink stays a link");
     check(slurp(real) == "via link\n", "the link's target got the data");
-    check(FASTag::partPathFor(link) == real + ".part", "partPathFor resolves the link");
 
     PartFile pn("/dev/null");
     std::ofstream on;
@@ -322,20 +306,259 @@ int main(int argc, char** argv)
     check(pn.commit(), "commit /dev/null");
     check(fs::exists("/dev/null") && !fs::is_regular_file("/dev/null"), "/dev/null left alone");
   }
+#endif
+
+  // ---- the run's transaction ---------------------------------------------------
+  const fs::path tdir = root / "tx";
+  fs::create_directories(tdir);
+  const std::string A = (tdir / "a.tsv").string(), B = (tdir / "b.tsv").string(), C = (tdir / "c.tsv").string();
+  const auto reset = [&] {
+    for (const auto& de : fs::directory_iterator(tdir))
+    {
+      std::error_code e;
+      fs::permissions(de.path(), fs::perms::owner_all, fs::perm_options::add, e);
+      fs::remove_all(de.path(), e);
+    }
+    put(A, "old a\n");
+    put(B, "old b\n");
+  };
   {
-    // SIGTERM while a .part file is open: removed, and the process still
-    // dies of SIGTERM.
-    const std::string fin = dir + "/term.tsv";
+    // Commit: nothing replaced before it; then every output, no file left over.
+    reset();
+    Outputs::start();
+    check(Outputs::active(), "start() opens the transaction");
+    const std::string wa = Outputs::stage(A), wb = Outputs::stage(B), wc = Outputs::stage(C, /*last=*/true);
+    check(wa != A && wb != B && wc != C, "staged outputs write temporary files");
+    check(Outputs::stage(A).empty(), "staging one output twice is refused");
+    check(Outputs::current(A) == wa && Outputs::current(dir + "/none") == dir + "/none", "current()");
+    put(wa, "new a\n");
+    put(wb, "new b\n");
+    put(wc, "new c\n");
+    check(slurp(A) == "old a\n" && slurp(B) == "old b\n" && !fs::exists(C), "nothing replaced before commit()");
+#ifndef _WIN32
+    chmod(A.c_str(), 0604);
+    fs::create_hard_link(B, tdir / "b-hardlink.tsv");
+#else
+    fs::create_hard_link(B, tdir / "b-hardlink.tsv");
+#endif
+    std::string err;
+    check(Outputs::commit(err), "commit: " + err);
+    check(!Outputs::active(), "the transaction ends with commit()");
+    check(slurp(A) == "new a\n" && slurp(B) == "new b\n" && slurp(C) == "new c\n",
+          "every output replaced (rename over an existing file)");
+    check(slurp(tdir / "b-hardlink.tsv") == "old b\n", "another hard link keeps the earlier file");
+#ifndef _WIN32
+    struct stat st;
+    stat(A.c_str(), &st);
+    check((st.st_mode & 0777) == 0604, "the earlier file's mode kept");
+#endif
+    check(leftovers(tdir).empty(), "no temporary or backup file after commit: " + joined(leftovers(tdir)));
+  }
+  {
+    // Discard: every temporary file goes, the earlier files stay.
+    reset();
+    Outputs::start();
+    put(Outputs::stage(A), "new a\n");
+    put(Outputs::stage(C), "new c\n");
+    Outputs::discard();
+    check(!Outputs::active(), "the transaction ends with discard()");
+    check(slurp(A) == "old a\n" && slurp(B) == "old b\n" && !fs::exists(C), "discard leaves the earlier files");
+    check(leftovers(tdir).empty(), "no temporary file after discard: " + joined(leftovers(tdir)));
+  }
+  {
+    // drop, next/adopt and stageInFolder in one commit; a stageInFolder
+    // file the writer did not write is not committed.
+    reset();
+    Outputs::start();
+    const std::string wa = Outputs::stage(A);
+    put(wa, "1\n");
+    const std::string nx = Outputs::next(A);
+    put(nx, "1\n2\n");
+    check(Outputs::adopt(A, nx) && !fs::exists(wa), "adopt within the transaction");
+    put(Outputs::stage(C), "dropped\n");
+    Outputs::drop(C);
+    const std::string folder = Outputs::stageInFolder(tdir.string(), "FASTag.ctd");
+    check(folder != tdir.string() && fs::is_directory(folder), "stageInFolder makes a temporary folder");
+    put(fs::path(folder) / "FASTag.ctd", "ctd\n");
+    const std::string unwritten = Outputs::stageInFolder(tdir.string(), "b.tsv");
+    check(fs::is_directory(unwritten), "a second stageInFolder folder");
+    std::string err;
+    check(Outputs::commit(err), "commit: " + err);
+    check(slurp(A) == "1\n2\n", "the adopted file committed");
+    check(slurp(B) == "old b\n" && !fs::exists(unwritten), "a file the writer did not write is not committed");
+    check(!fs::exists(C), "a dropped output is not written");
+    check(slurp(tdir / "FASTag.ctd") == "ctd\n" && !fs::exists(folder), "stageInFolder committed, folder gone");
+    check(leftovers(tdir).empty(), "no temporary file: " + joined(leftovers(tdir)));
+  }
+  {
+    // A failed commit: the entry that is no longer a regular file stops it;
+    // every output renamed before it is put back (one that did not exist is
+    // removed again).
+    reset();
+    Outputs::start();
+    put(Outputs::stage(A), "new a\n");
+    put(Outputs::stage(C), "new c\n");  // new: did not exist
+    put(Outputs::stage(B), "new b\n");
+    fs::remove(B);
+    fs::create_directories(fs::path(B) / "sub");
+    std::string err;
+    check(!Outputs::commit(err), "a commit onto a folder fails");
+    check(contains(err, "no longer a regular file") && contains(err, "No output of this run was kept"),
+          "the failure message: " + err);
+    check(slurp(A) == "old a\n", "an output renamed before the failure is put back");
+    check(!fs::exists(C), "an output that did not exist is removed again");
+    check(leftovers(tdir).empty(), "no temporary or backup file after a failed commit: " + joined(leftovers(tdir)));
+  }
+  {
+    // A failed rename itself (not a pre-check) of the last output, after
+    // two have been renamed: the injected failure (FASTAG_TEST_FAIL_RENAME,
+    // every platform) and, on Windows, a target held open without
+    // FILE_SHARE_DELETE (MoveFileExW cannot replace it).
+    for (int variant = 0; variant < 2; ++variant)
+    {
+#ifndef _WIN32
+      if (variant == 1) break;
+#endif
+      reset();
+      const std::string D = (tdir / "d.tsv").string();
+      put(D, "old d\n");
+      Outputs::start();
+      put(Outputs::stage(A), "new a\n");
+      put(Outputs::stage(B), "new b\n");
+      put(Outputs::stage(D, /*last=*/true), "new d\n");
+      put(Outputs::stage(C), "new c\n");  // staged after D, renamed before it (D is last)
+      std::string err;
+      bool ok;
+      if (variant == 0)
+      {
+#ifdef _WIN32
+        _putenv_s("FASTAG_TEST_HOOKS", "1");
+        _putenv_s("FASTAG_TEST_FAIL_RENAME", "d.tsv");
+#else
+        setenv("FASTAG_TEST_HOOKS", "1", 1);
+        setenv("FASTAG_TEST_FAIL_RENAME", "d.tsv", 1);
+#endif
+        ok = Outputs::commit(err);
+#ifdef _WIN32
+        _putenv_s("FASTAG_TEST_FAIL_RENAME", "");
+#else
+        unsetenv("FASTAG_TEST_FAIL_RENAME");
+#endif
+      }
+      else
+      {
+        std::ifstream hold(D);
+        ok = Outputs::commit(err);
+      }
+      check(!ok, "a rename that fails fails the commit (variant " + std::to_string(variant) + ")");
+      check(contains(err, "Cannot rename") && contains(err, "No output of this run was kept"),
+            "the rename failure message: " + err);
+      check(slurp(A) == "old a\n" && slurp(B) == "old b\n" && slurp(D) == "old d\n" && !fs::exists(C),
+            "every earlier file is back after a failed rename (variant " + std::to_string(variant) + ")");
+      check(leftovers(tdir).empty(), "no temporary or backup file after a failed rename: " + joined(leftovers(tdir)));
+    }
+  }
+  {
+    // The format suffix comes from the name given: a dot file (".mzid"), a
+    // compression suffix in any case, a symlink to a file without one.
+    reset();
+    Outputs::start();
+    const std::string dotfile = (tdir / ".mzid").string(), packed = (tdir / "x.mzML.GZ").string();
+    const std::string ds = Outputs::stage(dotfile);
+    check(fs::path(ds).filename().string().size() > 5 && ds.substr(ds.size() - 5) == ".mzid",
+          "a dot file keeps its suffix: " + ds);
+    const std::string ps = Outputs::stage(packed);
+    check(ps.size() > 8 && ps.substr(ps.size() - 8) == ".mzML.GZ", "a compression suffix keeps two parts: " + ps);
+#ifndef _WIN32
+    put(tdir / "plainfile", "x\n");
+    fs::create_symlink(tdir / "plainfile", tdir / "ids.idXML");
+    const std::string ls = Outputs::stage((tdir / "ids.idXML").string());
+    check(ls.size() > 6 && ls.substr(ls.size() - 6) == ".idXML", "a link's own suffix is kept: " + ls);
+#endif
+    Outputs::discard();
+    check(leftovers(tdir).empty(), "no temporary file after the suffix cases: " + joined(leftovers(tdir)));
+  }
+#ifndef _WIN32
+  if (geteuid() != 0)
+  {
+    // No temporary file possible (a read-only folder holding a writable
+    // file): the output is not written at all, never in place.
+    reset();
+    const fs::path ro = tdir / "ro";
+    fs::create_directories(ro);
+    put(ro / "t.tsv", "old\n");
+    chmod(ro.c_str(), 0555);
+    Outputs::start();
+    check(Outputs::stage((ro / "t.tsv").string()).empty(), "stage() in a read-only folder returns \"\"");
+    PartFile pf((ro / "t.tsv").string());
+    std::ofstream os;
+    check(!pf.open(os), "a PartFile in a read-only folder does not open");
+    std::string err;
+    check(Outputs::commit(err), "commit with nothing staged: " + err);
+    chmod(ro.c_str(), 0755);
+    check(slurp(ro / "t.tsv") == "old\n", "the file in the read-only folder is untouched");
+  }
+  for (const char* hook : {"FASTAG_TEST_SIGNAL_AT_RENAME", "FASTAG_TEST_SIGNAL_AT_SYNC"})
+  {
+    // A signal pending during the commit (FASTAG_TEST_SIGNAL_AT_RENAME
+    // raises SIGTERM on the committing thread, where it is blocked, before
+    // the second rename): the commit rolls back, then the signal ends the
+    // process. The earlier files are as they were.
+    reset();
+    const pid_t pid = fork();
+    if (pid == 0)
+    {
+      setenv("FASTAG_TEST_HOOKS", "1", 1);
+      setenv(hook, "b.tsv", 1);  // at the second rename, or once every rename is done
+      Outputs::start();
+      put(Outputs::stage(A), "new a\n");
+      put(Outputs::stage(B), "new b\n");
+      put(Outputs::stage(C), "new c\n");
+      std::string err;
+      const bool ok = Outputs::commit(err);
+      _exit(ok ? 10 : 11);  // not reached: SIGTERM ends the process on unblocking
+    }
+    int status = 0;
+    waitpid(pid, &status, 0);
+    check(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM,
+          std::string(hook) + ": a signal during the commit ends the process (status " + std::to_string(status) + ")");
+    check(slurp(A) == "old a\n" && slurp(B) == "old b\n" && !fs::exists(C),
+          "a signal during the commit leaves the earlier files");
+    check(leftovers(tdir).empty(), "no temporary or backup file after a signal in the commit: " + joined(leftovers(tdir)));
+  }
+#endif
+#ifndef _WIN32  // MAX_PATH: the runner's temp folder plus 200 characters is already too long
+  {
+    // A name that does not fit beside its temporary suffix is cut, the
+    // extension kept.
+    reset();
+    const std::string long_name = (tdir / (std::string(200, 'x') + ".mzid")).string();
+    Outputs::start();
+    const std::string w = Outputs::stage(long_name);
+    check(w != long_name && fs::path(w).extension() == ".mzid" && fs::path(w).filename().string().size() < 200,
+          "a long name's temporary file: " + fs::path(w).filename().string());
+    put(w, "x\n");
+    std::string err;
+    check(Outputs::commit(err) && slurp(long_name) == "x\n", "long name committed: " + err);
+  }
+#endif
+#ifndef _WIN32
+  for (const int sig : {SIGTERM, SIGINT})
+  {
+    // A signal while outputs are staged: the temporary files go, the earlier
+    // file stays, and the process still dies of the signal.
+    reset();
     int pipefd[2];
     check(pipe(pipefd) == 0, "pipe");
     const pid_t pid = fork();
     if (pid == 0)
     {
       close(pipefd[0]);
-      PartFile pf(fin);
-      std::ofstream os;
-      if (!pf.open(os)) _exit(3);
+      Outputs::start();
+      std::ofstream os(Outputs::stage(A));
+      std::ofstream oc(Outputs::stage(C, true));
       os << "partial" << std::flush;
+      oc << "partial" << std::flush;
       const char c = 'r';
       if (write(pipefd[1], &c, 1) != 1) _exit(4);
       for (;;) pause();
@@ -344,17 +567,18 @@ int main(int argc, char** argv)
     char c = 0;
     check(read(pipefd[0], &c, 1) == 1 && c == 'r', "child ready");
     close(pipefd[0]);
-    check(fs::exists(fin + ".part"), "the child's .part file exists before SIGTERM");
-    kill(pid, SIGTERM);
+    check(leftovers(tdir).size() == 2, "the child's temporary files exist before the signal");
+    kill(pid, sig);
     int status = 0;
     waitpid(pid, &status, 0);
-    check(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM, "the child died of SIGTERM");
-    check(!fs::exists(fin + ".part"), "SIGTERM removed the .part file");
-    check(!fs::exists(fin), "SIGTERM created no target");
+    check(WIFSIGNALED(status) && WTERMSIG(status) == sig,
+          "the child died of signal " + std::to_string(sig) + " (status " + std::to_string(status) + ")");
+    check(leftovers(tdir).empty(), "the signal removed the temporary files: " + joined(leftovers(tdir)));
+    check(slurp(A) == "old a\n" && !fs::exists(C), "the signal left the earlier files as they were");
   }
   {
     // SIGTERM ignored by the parent stays ignored. SIG_IGN survives exec; the
-    // re-executed test binary opens its first PartFile under it.
+    // re-executed test binary stages its first output under it.
     const std::string target = dir + "/ign.tsv";
     const pid_t pid = fork();
     if (pid == 0)

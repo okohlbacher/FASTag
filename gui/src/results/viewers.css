@@ -126,3 +126,14 @@ table.dt.matrix tr.active td:first-child { background-color: var(--primary-soft)
 .written-file { flex-wrap: wrap; gap: var(--space-2); }
 .written-file .muted { font-size: var(--text-sm); }
 .written-file button { max-width: 100%; overflow-wrap: anywhere; white-space: normal; height: auto; }
+
+/* F2 (1.16.5 UI test): the shown-rows export's outcome line, the lowest-q
+   mark of the species table, and the QC page's reading line. */
+.export-note { font-size: var(--text-xs); }
+.chip.lowest-q { margin-left: 6px; background: var(--primary-soft); color: var(--primary-text); }
+.qc-read { margin: 0 0 8px; }
+.taxa th .th-sort { font: inherit; color: inherit; background: none; border: none; padding: 0; cursor: pointer; }
+/* B m6: the report header's file names are buttons that show the file. */
+button.src-reveal { all: unset; cursor: pointer; border-radius: var(--radius-sm); }
+button.src-reveal:hover code { text-decoration: underline; color: var(--foreground); }
+button.src-reveal:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }

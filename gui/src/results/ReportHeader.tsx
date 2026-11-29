@@ -3,9 +3,10 @@
 // reports of different runs cannot be mistaken for one; an optional line
 // under it says what the report is of (the run, the rank).
 
-import type { JSX, ReactNode } from 'react'
+import { useEffect, useState, type JSX, type ReactNode } from 'react'
 import { baseName } from '../digestReport'
 import { HelpLink } from '../help/HelpLink'
+import { showInFolderLabel } from './ProductFiles'
 
 export interface ReportHeaderProps {
   title: ReactNode
@@ -20,6 +21,10 @@ export interface ReportHeaderProps {
 }
 
 export default function ReportHeader({ title, id, paths, help, helpButton, sub }: ReportHeaderProps): JSX.Element {
+  const [err, setErr] = useState<string | null>(null)
+  // A message about another file does not stay over this one.
+  const key = paths.join('\n')
+  useEffect(() => setErr(null), [key])
   return (
     <div className="report-head">
       <div className="card-head">
@@ -27,13 +32,34 @@ export default function ReportHeader({ title, id, paths, help, helpButton, sub }
         {help && <HelpLink to={help.to}>{help.label}</HelpLink>}
         {helpButton}
         <span className="report-files">
+          {/* B m6: each file shows itself in the file manager. */}
           {paths.map((p) => (
-            <code className="src" key={p} title={p}>
-              {baseName(p)}
-            </code>
+            <button
+              type="button"
+              className="src-reveal"
+              key={p}
+              aria-label={`${showInFolderLabel()}: ${baseName(p)}`}
+              onClick={() => {
+                setErr(null)
+                window.fastag.revealOutput(p, false).catch((e: unknown) => {
+                  const m = e instanceof Error ? e.message : String(e)
+                  // The app shows only files its own runs wrote (reveal.rs).
+                  setErr(/not an output of a run of this app/.test(m) ? `${showInFolderLabel()} works for files this app's runs wrote; ${baseName(p)} was opened from elsewhere.` : `Cannot show ${baseName(p)}: ${m}`)
+                })
+              }}
+            >
+              <code className="src" title={p}>
+                {baseName(p)}
+              </code>
+            </button>
           ))}
         </span>
       </div>
+      {err && (
+        <p className="warn" role="alert">
+          {err}
+        </p>
+      )}
       {sub && <p className="report-sub">{sub}</p>}
     </div>
   )

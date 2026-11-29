@@ -76,7 +76,7 @@ export interface Section {
 /// then the global ones. Each parameter of the form is in exactly one group;
 /// its PARAM_UI `section` names it (paramUi.test.ts holds both to that).
 const SECTION_DEFS: Omit<Section, 'open'>[] = [
-  { title: 'Common', home: 'common', blurb: 'The fragment tolerance of your analyzer and the fixed modifications.', params: ['fragment_tolerance', 'fragment_tolerance_unit', 'fixed_modifications'] },
+  { title: 'Common', home: 'common', blurb: 'The fragment tolerance of your analyser and the fixed modifications.', params: ['fragment_tolerance', 'fragment_tolerance_unit', 'fixed_modifications'] },
   { title: 'Tagging', home: 'global', blurb: 'How long the tags are, how good, and how many per spectrum.', params: ['tag_length', 'extension', 'max_evalue', 'max_tags', 'res_conf'] },
   { title: 'Tag columns and files', home: 'export-tags', blurb: 'Extra columns in the tags table, the tags it leaves out, and the spectra that carry tags.', params: ['proforma', 'terminus', 'subsume_tags', 'usi_collection', 'out_spectra'] },
   { title: 'Tagging, advanced', home: 'global', blurb: 'Several seed lengths, gapped tags, and how near-copies of a tag are ranked.', params: ['tag_lengths', 'gaps', 'gaps_da', 'gap_penalty', 'diversity', 'orientation', 'isobaric_tolerance'] },
@@ -85,9 +85,9 @@ const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Sampling and checks', home: 'global', blurb: 'How much of the run is read, the check for raw DIA data, and the check of the precursor charges.', params: ['subsample_fraction', 'acquisition_check', 'subsample_spectra', 'subsample_seed', 'acquisition_probe_spectra', 'check_header_charge', 'check_header_margin', 'check_header_out'] },
   { title: 'Placement on the database', home: 'mass-shift', blurb: 'Place tags on the proteins of a FASTA and keep the mass left over at each end.', params: ['recon_fasta', 'recon_missed_cleavages', 'recon_out', 'recon_id_out'] },
   { title: 'Placement, advanced', home: 'mass-shift', blurb: 'A shipped proteome, site localization, the shortest tag placed, and single-residue substitutions.', params: ['recon_proteome', 'recon_localize', 'recon_min_length', 'recon_sub_tolerance', 'recon_sub_tolerance_unit'] },
-  { title: 'Mass-shift survey', home: 'mass-shift', blurb: 'The mass shifts between tag flanks and the database: a frequency table with sites and UniMod names, and the mass shifts by residue.', params: ['delta_out', 'delta_spectra_out', 'delta_counts_out', 'massgap_out'] },
+  { title: 'Mass-shift survey', home: 'mass-shift', blurb: 'The mass shifts between tag flanks and the database: a frequency table with sites and Unimod names, and the mass shifts by residue.', params: ['delta_out', 'delta_spectra_out', 'delta_counts_out', 'massgap_out'] },
   { title: 'Mass-shift survey, advanced', home: 'mass-shift', experimental: true, blurb: 'How shifts are grouped, localized and named.', params: ['delta_select', 'delta_group', 'delta_isobar_tolerance', 'delta_isotope_flank', 'delta_loc_model', 'delta_loc_min_evidence', 'delta_loc_null', 'delta_name_tolerance', 'delta_name_tolerance_unit'] },
-  { title: 'Mass-gap report', home: 'mass-shift', blurb: 'Peaks of the mass-gap distribution, explained as UniMod combinations.', params: ['massgap_max_mods', 'massgap_min_bin', 'massgap_min_share', 'massgap_min_spectra', 'massgap_silac_min', 'massgap_silac_share', 'massgap_top', 'massgap_window', 'massgap_window_da'] },
+  { title: 'Mass-gap report', home: 'mass-shift', blurb: 'Peaks of the mass-gap distribution, explained as Unimod combinations.', params: ['massgap_max_mods', 'massgap_min_bin', 'massgap_min_share', 'massgap_min_spectra', 'massgap_silac_min', 'massgap_silac_share', 'massgap_top', 'massgap_window', 'massgap_window_da'] },
   { title: 'Species', home: 'species', blurb: 'Which taxa the tags point to, from the species index bundled with FASTag.', params: ['species', 'species_out', 'species_rank', 'species_call'] },
   { title: 'Species, advanced', home: 'species', blurb: 'Which tags count as evidence, and how a taxon is called present.', params: ['species_evidence', 'species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_max_kmer_share', 'species_min_margin', 'species_orientation', 'species_call_decoys', 'species_call_min_units', 'species_call_params', 'species_pi0'] },
   { title: 'Taxonomy', home: 'species', blurb: 'Your own species index and taxonomy. Leave all three empty to use the bundled ones.', params: ['taxdb', 'taxonomy_nodes', 'taxonomy_names'] },
@@ -100,7 +100,7 @@ const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Alkylation', home: 'characterize', blurb: 'Which reagent alkylated the cysteines, read off the tags; a protein database adds a check.', params: ['alkylation_out', 'alkylation_tags_out', 'alkylation_proteome', 'alkylation_min_share', 'alkylation_min_spectra', 'alkylation_window'] },
   { title: 'Glycopeptides', home: 'characterize', blurb: 'Flag spectra that carry oxonium ions.', params: ['glyco', 'glyco_out', 'glyco_min_fraction'] },
   { title: 'Performance', home: 'global', blurb: 'How much of the computer a run may use.', params: ['threads'] },
-  { title: 'Fragment tolerance by analyzer', home: 'global', blurb: 'Ion-trap spectra of a mixed run (for example Orbitrap MS1, ion-trap MS2) tagged at their own tolerance; the reports use the fragment tolerance.', params: ['tolerance_by_analyzer', 'fragment_tolerance_itms'] },
+  { title: 'Fragment tolerance by analyser', home: 'global', blurb: 'Ion-trap spectra of a mixed run (for example Orbitrap MS1, ion-trap MS2) tagged at their own tolerance; the reports use the fragment tolerance.', params: ['tolerance_by_analyzer', 'fragment_tolerance_itms'] },
   { title: 'Peaks', home: 'global', blurb: 'Which peaks of a spectrum survive preprocessing.', params: ['no_deisotope', 'max_peaks', 'peaks_per_window', 'pick_profile'] },
   { title: 'Charge and ions', home: 'global', blurb: 'The ion series spectra are read as, and the precursor charges tried.', params: ['ion_series', 'ion_series_hybrid', 'unknown_charge', 'charge_min', 'charge_max', 'charge_infer_margin', 'isotope_error'] },
   { title: 'Complement pairs', home: 'global', blurb: 'How b/y complement pairs are found and scored.', params: ['complement_rule', 'complement_tolerance', 'complement_tolerance_unit', 'complement_tol_factor', 'complement_probe', 'complement_midp'] },
@@ -360,6 +360,13 @@ const LABEL_WORDS: Record<string, string> = {
   check_header_margin: 'Charge check margin',
   check_header_out: 'Charge check report',
   recon_sub_tolerance: 'Substitution tolerance',
+  // Units, as the parameter search lists them (M6 of the 1.16.5 UI test:
+  // not "Recon sub tolerance unit").
+  recon_sub_tolerance_unit: 'Substitution tolerance unit',
+  fragment_tolerance_unit: 'Fragment tolerance unit',
+  complement_tolerance_unit: 'Complement tolerance unit',
+  delta_name_tolerance_unit: 'Naming tolerance unit',
+  search_precursor_unit: 'Precursor tolerance unit',
   delta_spectra_out: 'Spectra per mass shift',
   delta_counts_out: 'Mass-shift accounting',
   delta_select: 'Placement counted',
@@ -536,7 +543,7 @@ export const BRIEF_HINT: Record<string, string> = {
   delta_isobar_tolerance: 'How close two explanations of a shift must be to be isobars.',
   delta_loc_min_evidence: 'How much the best site must lead to count as localized.',
   delta_loc_null: 'Repeats the localization on shifted peaks, as a chance check.',
-  delta_name_tolerance: 'How close a shift must be to a UniMod or PSI-MOD entry.',
+  delta_name_tolerance: 'How close a shift must be to a Unimod or PSI-MOD entry.',
   massgap_window: 'How close a leftover mass must be to a modification (ppm runs).',
   // Species
   species: 'Which organisms the tags come from, from the bundled index.',

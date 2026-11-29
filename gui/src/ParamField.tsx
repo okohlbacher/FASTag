@@ -41,13 +41,16 @@ interface Props {
   /// a value off the CLI default reads "set by <it>", not "changed", as
   /// Advanced counts changes against where the form started.
   setBy?: string
+  /// A warning about the value with others (no E-value cutoff and no tag
+  /// limit: D-03), on a line of its own; never blocks the run.
+  warn?: string
 }
 
 // One widget per declared type. The tool's restrictions drive the control: a
 // string with `choices` becomes a select. A number is a text field checked by
 // invalidBecause() against the type, min and max the CLI declares; a value the
 // CLI would refuse is marked invalid and says why (App keeps Run disabled).
-export default function ParamField({ spec, value, onChange, onPickFile, needs, unit, turnsOn, brief, hint, label: name, required, blocked, count, setBy }: Props): JSX.Element {
+export default function ParamField({ spec, value, onChange, onPickFile, needs, unit, turnsOn, brief, hint, label: name, required, blocked, count, setBy, warn }: Props): JSX.Element {
   const off = !!needs || !!blocked
   // An inert field is not sent, so its value cannot fail the run.
   const invalid = off ? null : invalidBecause(spec, value)
@@ -75,8 +78,9 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
     </span>
   )
   const helpId = `h-${spec.name}`
-  // The help is one line in words (hintText); the full CLI description is
-  // in the (?) popover and the line's tooltip, so no field needs a 'more'.
+  // The help is one line in words (hintText); the full text is in the (?)
+  // popover (the CLI's description only where it adds to it, cliCovered)
+  // and the line's tooltip, so no field needs a 'more'.
   const helpRef = useRef<HTMLParagraphElement>(null)
   // Custom chosen in a steps select, before a value of its own is typed.
   const [customStep, setCustomStep] = useState(false)
@@ -93,6 +97,14 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
     return () => el.removeEventListener('fastag:reveal-count', reveal)
   }, [count])
   const deflt = `${defaultText(spec)}${unit ? ` ${defaultText(unit.spec)}` : ''}`
+  // The value as the changed line says it ("Mass-shift survey sets 3
+  // (FASTag default: 0)", m9 of the 1.16.5 UI test): one phrase everywhere.
+  const valueText = (() => {
+    if (spec.type === 'bool') return value === true ? 'on' : 'off'
+    const v = Array.isArray(value) ? value.filter((x) => x.trim()).join(', ') : String(value ?? '')
+    const shown = spec.choices?.length ? choiceText(spec.name, v) : v
+    return `${shown}${unit ? ` ${String(unit.value ?? '')}` : ''}`.trim() || 'not set'
+  })()
   // A Settings hint (brief) of a value the workflow set off the CLI default.
   const defaultNote = !!brief && changed && !!setBy && !blocked && !needs
   // The line "Default … · changed" (or "set by …"): every changed field but
@@ -111,7 +123,7 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
         id={helpId}
         ref={helpRef}
         className={`${off ? 'help inert' : 'help'}${brief ? ' brief' : ''}${defaultNote ? ' with-default' : ''}`}
-        title={off ? undefined : `${brief ?? sentence(hintText(spec.name, plainOptions(spec.description)))}${defaultNote ? ` FASTag default ${deflt}.` : ''}`}
+        title={off ? undefined : `${brief ?? sentence(hintText(spec.name, plainOptions(spec.description)))}${defaultNote ? ` ${setBy} sets ${valueText} (FASTag default: ${deflt}).` : ''}`}
       >
         {blocked ? (
           <span className="needs">{blocked}</span>
@@ -131,7 +143,8 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
             so a run compared with a plain CLI run holds no surprise. */}
         {defaultNote && (
           <span id={`${helpId}-c`} className="changed">
-            {' '}FASTag default {deflt}.
+            {' '}
+            {setBy} sets {valueText} (FASTag default: {deflt}).
           </span>
         )}
         {!!turnsOn && (
@@ -144,15 +157,28 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
           clamps to two lines). Every edited field says so, a Settings field
           with a brief too (survey-1); the brief's own note covers a value
           the workflow set. */}
+      {warn && !off && (
+        <p id={`${helpId}-w`} className="help warn" role="note">
+          {warn}
+        </p>
+      )}
       {showChanged && (
         <p id={`${helpId}-c`} className="help changed">
-          Default {deflt} · {setBy ? <>set by {setBy}</> : <span className="mark">changed</span>}
+          {setBy ? (
+            <>
+              {setBy} sets {valueText} (FASTag default: {deflt})
+            </>
+          ) : (
+            <>
+              <span className="mark">Changed</span> (FASTag default: {deflt})
+            </>
+          )}
         </p>
       )}
     </>
   )
   // The hint, and the changed line when it shows.
-  const describedBy = !invalid && showChanged ? `${helpId} ${helpId}-c` : helpId
+  const describedBy = [helpId, !invalid && showChanged ? `${helpId}-c` : '', warn && !off ? `${helpId}-w` : ''].filter(Boolean).join(' ')
   const cls = `field${off ? ' off' : ''}${invalid ? ' invalid' : ''}`
 
   if (spec.type === 'bool') {

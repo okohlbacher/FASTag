@@ -197,8 +197,8 @@ namespace
   /// Loading the index to learn k maps a ~1 GB file, which is exactly the work
   /// we want to refuse to waste.
   ///
-  /// Both index versions put k at the same place: magic(4) | u32 version | u32 k,
-  /// so both the current "FTX2" and the legacy "FTXI" are accepted.
+  /// Every index format puts k at the same place: magic(4) | u32 version | u32 k,
+  /// so the current "FTX2", its packed form "FTZ1" and the legacy "FTXI" are accepted.
   int peekTaxdbK_(const std::string& path)
   {
     std::ifstream f(path.c_str(), std::ios::binary);
@@ -207,13 +207,14 @@ namespace
     if (!f.read(magic, 4)) return -1;
     const bool v1 = std::memcmp(magic, "FTXI", 4) == 0;
     const bool v2 = std::memcmp(magic, "FTX2", 4) == 0;
-    if (!v1 && !v2) return -1;
+    const bool z1 = std::memcmp(magic, "FTZ1", 4) == 0;
+    if (!v1 && !v2 && !z1) return -1;
     std::uint32_t ver = 0, k = 0;
     if (!f.read(reinterpret_cast<char*>(&ver), 4)) return -1;
     if (!f.read(reinterpret_cast<char*>(&k), 4)) return -1;
     // Reject a header the real loader would reject, so a corrupt/hostile file
     // does not yield a plausible k and a misleading precondition error.
-    if ((v1 && ver != 1) || (v2 && ver != 2)) return -1;
+    if ((v1 && ver != 1) || (v2 && ver != 2) || (z1 && ver != 1)) return -1;
     if (k < 1 || k > static_cast<std::uint32_t>(FASTag::TaxIndex::MAX_K)) return -1;
     return static_cast<int>(k);
   }
@@ -251,7 +252,7 @@ std::string taxonomyDir_()
     if (!File::isDirectory(c)) continue;
     if (any.empty()) any = c;
     const bool dumps = File::exists(c + "/nodes.dmp") && File::exists(c + "/names.dmp");
-    if (dumps && File::exists(c + "/tax_k7.taxdb")) return c;   // complete
+    if (dumps && !FASTag::TaxIndex::findInDir(c).empty()) return c;   // complete (.taxdb or .ftz)
     if (dumps && with_dumps.empty()) with_dumps = c;
   }
   return !with_dumps.empty() ? with_dumps : any;
@@ -514,7 +515,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (probe_taxdb.empty())
     {
       const std::string d = taxonomyDir_();
-      if (!d.empty()) probe_taxdb = d + "/tax_k7.taxdb";
+      if (!d.empty()) probe_taxdb = FASTag::TaxIndex::findInDir(d);
     }
     const int index_k = probe_taxdb.empty() ? -1 : peekTaxdbK_(probe_taxdb);
     if (index_k > 0)
@@ -3191,10 +3192,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       const std::string tdir = taxonomyDir_();
       if (!tdir.empty())
-        for (const auto& tf : {std::make_pair("taxdb (bundled)", "/tax_k7.taxdb"),
-                               std::make_pair("taxonomy_nodes (bundled)", "/nodes.dmp"),
+      {
+        const std::string tdb = FASTag::TaxIndex::findInDir(tdir);
+        if (!tdb.empty()) guard.input("taxdb (bundled)", tdb);
+        for (const auto& tf : {std::make_pair("taxonomy_nodes (bundled)", "/nodes.dmp"),
                                std::make_pair("taxonomy_names (bundled)", "/names.dmp")})
           if (File::exists(tdir + tf.second)) guard.input(tf.first, tdir + tf.second);
+      }
     }
     // ---- 1.12 F: guarded inputs ----
     if (getFlag_("census")) guard.input("census_ids", getStringOption_("census_ids"));
@@ -3208,9 +3212,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     guard.output("digest_out", digest_out);
     guard.output("label_out", label_out);
     guard.output("massgap_out", massgap_out);
-    if (hdr_check_on) guard.output("check_header_out", check_header_out, true);
-    // The q_db post-pass writes <out>.qtmp and renames it onto -out.
-    if (entrap_on) guard.output("out (q_db temporary file)", out + ".qtmp");
+    if (hdr_check_on) guard.output("check_header_out", check_header_out);
     if (getFlag_("glyco"))
     {
       const std::string g = getStringOption_("glyco_out");
@@ -3225,28 +3227,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // at its own anchor.
     // ---- 1.12 E: output paths ----
     // ---- 1.12 A: output paths ----
-    guard.output("shortlist_out", shortlist_out, true);
-    guard.output("fasta_out", fasta_out, true);
-    guard.output("search_config_out", search_config_out, true);
+    guard.output("shortlist_out", shortlist_out);
+    guard.output("fasta_out", fasta_out);
+    guard.output("search_config_out", search_config_out);
     // ---- 1.12 D: output paths ----
-    guard.output("alkylation_out", alkylation_out, true);
-    guard.output("alkylation_tags_out", alkylation_tags_out, true);  // 1.13 #22
+    guard.output("alkylation_out", alkylation_out);
+    guard.output("alkylation_tags_out", alkylation_tags_out);  // 1.13 #22
     // ---- 1.12 F: output paths ----
     if (getFlag_("census"))
     {
       const std::string c = getStringOption_("census_out");
       const std::string cs = getStringOption_("census_summary_out");
-      // -census_ids joins the finished <census_out>.part into a .part of
-      // that .part (a PartFile on the temporary path), so that path is
-      // checked too.
-      guard.output("census_out", c.empty() ? defaultReportPath_(out, ".census.tsv") : c, /*via_part=*/true,
-                   /*part_of_part=*/!getStringOption_("census_ids").empty() || getFlag_("census_score"));
-      if (getFlag_("census_score")) guard.output("census_sorted_out", getStringOption_("census_sorted_out"), true);
-      guard.output("census_summary_out", cs.empty() ? defaultReportPath_(out, ".census_summary.tsv") : cs,
-                   /*via_part=*/true);
+      guard.output("census_out", c.empty() ? defaultReportPath_(out, ".census.tsv") : c);
+      if (getFlag_("census_score")) guard.output("census_sorted_out", getStringOption_("census_sorted_out"));
+      guard.output("census_summary_out", cs.empty() ? defaultReportPath_(out, ".census_summary.tsv") : cs);
     }
     // ---- 1.16 QC: output paths ----
-    guard.output("qc_out", getStringOption_("qc_out"), /*via_part=*/true);
+    guard.output("qc_out", getStringOption_("qc_out"));
     const std::string collision = guard.check();
     if (!collision.empty())
     {
@@ -3312,7 +3309,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                       << " of them name their spectrum by the NativeID in the spectrum title." << std::endl;
   }
 
-  std::ofstream tsv(out.c_str());
+  // 1.16.6: every output goes to a temporary file beside it, renamed onto
+  // its name when the run has succeeded (FASTag::Outputs, OutputGuard.h);
+  // -out, the tag table, is renamed last.
+  std::ofstream tsv(FASTag::Outputs::stage(out, /*last=*/true).c_str());
   if (!tsv)
   {
     OPENMS_LOG_ERROR << "Cannot open output file " << out << " for writing." << std::endl;
@@ -3332,7 +3332,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   std::ofstream rtsv;
   if (recon_on)
   {
-    rtsv.open(recon_out.c_str());
+    rtsv.open(FASTag::Outputs::stage(recon_out).c_str());
     if (!rtsv)
     {
       OPENMS_LOG_ERROR << "Cannot open output file " << recon_out << " for writing." << std::endl;
@@ -3351,7 +3351,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (glyco_on)
   {
     if (glyco_out.empty()) glyco_out = defaultReportPath_(out, ".glyco.tsv");
-    gtsv.open(glyco_out.c_str());
+    gtsv.open(FASTag::Outputs::stage(glyco_out).c_str());
     if (!gtsv)
     {
       OPENMS_LOG_ERROR << "Cannot open output file " << glyco_out << " for writing." << std::endl;
@@ -3360,8 +3360,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     gtsv << "spectrum\tn_oxonium\toxonium_frac\tglyco\tions\n";
   }
 
-  // -census (#11): written through .part files, renamed when the run
-  // finished; a failed run leaves neither.
+  // -census (#11): staged like every output; a failed run leaves neither.
   const bool census_on = getFlag_("census");
   std::string census_out = getStringOption_("census_out");
   std::string census_summary_out = getStringOption_("census_summary_out");
@@ -5096,18 +5095,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // The writer's failure is the cause when both are set: it aborts the
   // mzPeak stream, and a worker blocked in take() then fails with
   // "mzPeak read stopped", which would otherwise be reported instead.
-  // Partial reports are no result, whatever stopped the loop: remove the
+  // Partial reports are no result, whatever stopped the loop: drop the
   // ones opened before it (the others are written after it). An MGF block's
   // content is only parsed here, so a bad block outside the tolerance probe
   // fails after these files exist, and the rows before it look complete.
-  // Only regular files: -out may name a device such as /dev/null.
+  // Their temporary files go; a file an earlier run left at the path stays
+  // (1.16.6; before, it was removed with the partial one). A device such as
+  // /dev/null is only closed.
   const auto drop_partial = [&]
   {
     const auto drop = [](std::ofstream& os, const std::string& path)
     {
       os.close();
-      std::error_code ec;
-      if (std::filesystem::is_regular_file(path, ec)) std::filesystem::remove(path, ec);
+      FASTag::Outputs::drop(path);
     };
     drop(tsv, out);
     if (recon_on) drop(rtsv, recon_out);
@@ -5384,6 +5384,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                           "space with the target at every matched length; "
                           "q_db cannot be calibrated. Choose a more distant "
                           "entrapment proteome." << std::endl;
+      // 1.16.6: a failed run keeps none of its outputs (the earlier files
+      // stay as they were); before, the tag table was kept without q_db.
       return UNEXPECTED_RESULT;
     }
     if (entrap_e.size() < 200)
@@ -5400,8 +5402,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     const size_t n_curve_events = wdecoys.size();
     const FASTag::TagFDR fdr(std::move(target_e), std::move(wdecoys));
 
-    const std::string tmp = out + ".qtmp";
-    std::ifstream in_tsv(out.c_str());
+    // From -out's temporary file to a second one that replaces it (or, for
+    // -out written directly, <out>.qtmp renamed onto it).
+    const std::string cur = FASTag::Outputs::current(out);
+    std::string tmp = FASTag::Outputs::next(out);
+    const bool staged_tmp = !tmp.empty();
+    if (!staged_tmp)
+    {
+      // Not staged: -out is a device or FIFO, which cannot be read back (and
+      // a rename would replace the device node); or no second temporary
+      // file can be made.
+      OPENMS_LOG_ERROR << "Failed appending q_db to " << out
+                       << (cur == out ? ": -out is not a regular file, so the q_db column cannot be added."
+                                      : ": no second temporary file can be created beside it.")
+                       << std::endl;
+      return CANNOT_WRITE_OUTPUT_FILE;
+    }
+    std::ifstream in_tsv(cur.c_str());
     std::ofstream out_tsv(tmp.c_str());
     std::string line;
     size_t ri = 0;
@@ -5426,18 +5443,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     in_tsv.close();
     out_tsv.close();
     std::error_code rc_ec;
-    if (ok)
+    if (ok && staged_tmp) ok = FASTag::Outputs::adopt(out, tmp);
+    else if (ok)
     {
       // std::filesystem::rename replaces an existing destination on every
       // platform; C rename() refuses to on Windows.
-      std::filesystem::rename(tmp.c_str(), out.c_str(), rc_ec);
+      std::filesystem::rename(tmp.c_str(), cur.c_str(), rc_ec);
     }
     if (!ok || rc_ec)
     {
       OPENMS_LOG_ERROR << "Failed appending q_db to " << out
                        << " (row/meta mismatch or write failure); the TSV is "
                           "left WITHOUT the column." << std::endl;
-      std::remove(tmp.c_str());
+      if (!staged_tmp) std::remove(tmp.c_str());
       return CANNOT_WRITE_OUTPUT_FILE;
     }
     OPENMS_LOG_INFO << "q_db: " << row_meta.size() << " rows calibrated against "
@@ -5475,37 +5493,37 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::string census_head = FASTag::Census::header();
     census_head.pop_back();  // the newline
     // -census_score (1.16 item 4): ident_score from the finished table, to
-    // a second .part file that replaces it; before the join, so identified
-    // and triage stay the last two columns.
+    // a second temporary file that replaces it; before the join, so
+    // identified and triage stay the last two columns.
     if (census_score_on && !ctsv.fail())
     {
-      FASTag::PartFile scored(census_part.writePath());
+      const std::string scored = census_part.next();
       std::string err;
-      if (!scored.begin()
-          || !FASTag::CensusScore::scoreTableAs(census_head, census_part.writePath(), scored.writePath(),
+      if (scored.empty()
+          || !FASTag::CensusScore::scoreTableAs(census_head, census_part.writePath(), scored,
                                                 FASTag::CensusScore::model(), score_tally, err)
-          || !scored.commit())
+          || !census_part.adopt(scored))
       {
-        OPENMS_LOG_ERROR << "Failed scoring " << census_out << ": " << (err.empty() ? scored.error() : err)
+        OPENMS_LOG_ERROR << "Failed scoring " << census_out << ": " << (err.empty() ? census_part.error() : err)
                          << std::endl;
         census_part.discard();
         return CANNOT_WRITE_OUTPUT_FILE;
       }
       census_head += FASTag::CensusScore::SCORE_COLUMN;
     }
-    // -census_ids: the join, from the finished table to a second .part
-    // file that replaces it before the commit.
+    // -census_ids: the join, from the finished table to a second
+    // temporary file that replaces it before the commit.
     if (census_ids_on && !ctsv.fail())
     {
-      FASTag::PartFile joined(census_part.writePath());
+      const std::string joined = census_part.next();
       std::string err;
-      if (!joined.begin()
-          || !FASTag::CensusIds::joinTableAs(census_head, census_part.writePath(), joined.writePath(),
+      if (joined.empty()
+          || !FASTag::CensusIds::joinTableAs(census_head, census_part.writePath(), joined,
                                              census_ids_index, census_triage_evalue, ids_tally, err)
-          || !joined.commit())
+          || !census_part.adopt(joined))
       {
         OPENMS_LOG_ERROR << "Failed joining -census_ids to " << census_out << ": "
-                         << (err.empty() ? joined.error() : err) << std::endl;
+                         << (err.empty() ? census_part.error() : err) << std::endl;
         census_part.discard();
         return CANNOT_WRITE_OUTPUT_FILE;
       }
@@ -5566,13 +5584,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                        << (summary_part.error().empty() ? std::string() : ": " + summary_part.error()) << std::endl;
       return CANNOT_WRITE_OUTPUT_FILE;
     }
-    // -census_sorted_out: the committed table, ordered by ident_score.
+    // -census_sorted_out: the finished table, ordered by ident_score.
     const std::string census_sorted_out = census_score_on ? getStringOption_("census_sorted_out") : std::string();
     if (!census_sorted_out.empty())
     {
       FASTag::PartFile sorted_part(census_sorted_out);
       std::string err;
-      if (!sorted_part.begin() || !FASTag::CensusScore::writeSorted(census_out, sorted_part.writePath(), err)
+      if (!sorted_part.begin() || !FASTag::CensusScore::writeSorted(census_part.writePath(), sorted_part.writePath(), err)
           || !sorted_part.commit())
       {
         OPENMS_LOG_ERROR << "Failed writing " << census_sorted_out << ": "
@@ -5763,7 +5781,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       std::ofstream dtsv;
       if (write_delta)
       {
-        dtsv.open(delta_out.c_str());
+        dtsv.open(FASTag::Outputs::stage(delta_out).c_str());
         if (!dtsv)
         {
           OPENMS_LOG_ERROR << "Cannot open output file " << delta_out << " for writing." << std::endl;
@@ -5906,7 +5924,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         for (const PerThread& pt : per_thread)
           for (const auto& d : pt.delta) all.push_back(&d);
         std::sort(all.begin(), all.end(), [](const DeltaSample* a, const DeltaSample* b) { return a->index < b->index; });
-        std::ofstream stsv(delta_spectra_out.c_str());
+        std::ofstream stsv(FASTag::Outputs::stage(delta_spectra_out).c_str());
         if (!stsv)
         {
           OPENMS_LOG_ERROR << "Cannot open output file " << delta_spectra_out << " for writing." << std::endl;
@@ -5963,7 +5981,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // 1.16b: every MS2 to the rows, with the sums that must hold.
         size_t ms2 = 0;
         for (const PerThread& pt : per_thread) ms2 += pt.ms2;
-        std::ofstream ctsv(delta_counts_out.c_str());
+        std::ofstream ctsv(FASTag::Outputs::stage(delta_counts_out).c_str());
         if (!ctsv)
         {
           OPENMS_LOG_ERROR << "Cannot open output file " << delta_counts_out << " for writing." << std::endl;
@@ -6033,7 +6051,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         std::vector<FD::Row> rows = run_rows();
         const auto more = FD::massgapRows(gap_rows, gap_keys, gap_mods, cys_alkylations, gap_settings, gap_result);
         rows.insert(rows.end(), more.begin(), more.end());
-        if (!FD::writeReport(massgap_out, rows))
+        if (!FD::writeReport(FASTag::Outputs::stage(massgap_out), rows))
         {
           OPENMS_LOG_ERROR << "Failed writing " << massgap_out << "." << std::endl;
           return CANNOT_WRITE_OUTPUT_FILE;
@@ -6226,27 +6244,18 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       }
       // 1.14: a reduced database without a protein (the shortlist kept none
       // and there is no background) lets the engine search nothing. Neither
-      // it nor the configuration naming it is written, files an earlier run
-      // left at those paths are removed, the other outputs are written and
-      // the run ends with UNEXPECTED_RESULT.
+      // it nor the configuration naming it is written and the run ends with
+      // UNEXPECTED_RESULT. 1.16.6: like every failed run it keeps none of
+      // its outputs and leaves the earlier files, those at these two paths
+      // included (before, they were removed and the other outputs kept).
       if (!handoff_refused && !fasta_out.empty() &&
           static_cast<std::size_t>(std::count(keep.begin(), keep.end(), true)) + sl_background.size() == 0)
       {
         empty_database = true;
-        std::vector<std::string> stale;
-        for (const std::string& f : {fasta_out, search_config_out})
-        {
-          std::error_code ec;
-          if (!f.empty() && std::filesystem::is_regular_file(f, ec) && std::filesystem::remove(f, ec))
-            stale.push_back(f);
-        }
-        std::string removed;
-        for (const std::string& f : stale) removed += (removed.empty() ? "" : ", ") + f;
         OPENMS_LOG_ERROR << "Reduced FASTA: no protein has " << sl_settings.min_spectra
                          << " qualifying spectra and there is no -shortlist_background, so the reduced database "
                             "would be empty. Not writing -fasta_out"
                          << (search_config_out.empty() ? "" : " and -search_config_out")
-                         << (removed.empty() ? std::string() : " (removed " + removed + ", left by an earlier run)")
                          << ". Search the full database; if the protease is not trypsin, name it with "
                             "-shortlist_protease."
                          << std::endl;
@@ -6337,7 +6346,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // earlier run left at that path.
     if (recon_ids.empty() && FileHandler::getTypeByFileName(recon_id_out) == FileTypes::MZIDENTML)
     {
-      if (!std::ofstream(recon_id_out.c_str(), std::ios::trunc))
+      if (!std::ofstream(FASTag::Outputs::stage(recon_id_out).c_str(), std::ios::trunc))
       {
         OPENMS_LOG_ERROR << "Cannot write " << recon_id_out << "." << std::endl;
         return CANNOT_WRITE_OUTPUT_FILE;
@@ -6347,9 +6356,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     else
     {
+      const std::string id_dest = FASTag::Outputs::stage(recon_id_out);
+      if (id_dest.empty())
+      {
+        OPENMS_LOG_ERROR << "Cannot write " << recon_id_out << "." << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
       try
       {
-        FASTag::storeReconIds(recon_id_out, in, FASTAG_VERSION, id_params, recon_ids);
+        FASTag::storeReconIds(recon_id_out, in, FASTAG_VERSION, id_params, recon_ids, id_dest);
       }
       catch (const Exception::BaseException& e)
       {
@@ -6445,7 +6460,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         const auto qrows = FD::qualityRows(qual, FD::reportSettings(digest_settings, tc));
         rows.insert(rows.end(), qrows.begin(), qrows.end());
       }
-      if (!FD::writeReport(digest_out, rows))
+      if (!FD::writeReport(FASTag::Outputs::stage(digest_out), rows))
       {
         OPENMS_LOG_ERROR << "Failed writing " << digest_out << "." << std::endl;
         return CANNOT_WRITE_OUTPUT_FILE;
@@ -6464,7 +6479,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // Appended after the 1.11 rows, which stay a byte prefix.
       const auto call = FD::labelCallRows(FD::labelCall(tc, digest_settings), tc, digest_settings);
       rows.insert(rows.end(), call.begin(), call.end());
-      if (!FD::writeReport(label_out, rows))
+      if (!FD::writeReport(FASTag::Outputs::stage(label_out), rows))
       {
         OPENMS_LOG_ERROR << "Failed writing " << label_out << "." << std::endl;
         return CANNOT_WRITE_OUTPUT_FILE;
@@ -6772,15 +6787,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     if (kept_idx.empty())
     {
-      // Remove what an earlier run left there: next to this run's TSV it
-      // would read as this run's spectra. The collision check
-      // up front guarantees this is not the input.
-      std::error_code ec;
-      const bool stale = std::filesystem::is_regular_file(out_spectra, ec)
-                         && std::filesystem::remove(out_spectra, ec);
-      OPENMS_LOG_ERROR << "No spectrum carried a reported tag; not writing " << out_spectra
-                       << (stale ? " (removed the file an earlier run left there)" : "")
-                       << std::endl;
+      // 1.16.6: a failed run keeps none of its outputs and leaves the
+      // earlier files, one at this path included (before, it was removed
+      // and the other outputs kept).
+      OPENMS_LOG_ERROR << "No spectrum carried a reported tag; not writing " << out_spectra << std::endl;
       return UNEXPECTED_RESULT;
     }
     // An MGF input names itself as the source file (MgfReader::settings());
@@ -6841,9 +6851,24 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                          << std::endl;
         return INCOMPATIBLE_INPUT_DATA;
       }
+      // MzPeakFile::store builds the archive as <file>.tmp-<unique> and
+      // renames it: in a temporary folder of its own, so that a signal or a
+      // failure leaves at most that hidden folder (removed with the run's
+      // temporaries) and the rename lands inside it. An archive cannot go to
+      // a device or another non-regular file.
+      const std::filesystem::path sp(out_spectra);
+      const std::string sp_dir = sp.parent_path().empty() ? std::string(".") : sp.parent_path().string();
+      const std::string sp_folder = FASTag::Outputs::stageInFolder(sp_dir, sp.filename().string());
+      if (sp_folder == sp_dir)
+      {
+        OPENMS_LOG_ERROR << "Failed writing " << out_spectra << ": an mzPeak -out_spectra must be a regular file in "
+                         << "an existing folder." << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
+      const std::string spectra_dest = (std::filesystem::path(sp_folder) / sp.filename()).string();
       try
       {
-        MzPeakFile().store(out_spectra, out_map);
+        MzPeakFile().store(spectra_dest, out_map);
       }
       catch (const Exception::BaseException& e)
       {
@@ -6854,19 +6879,26 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     else
     {
+      // The consumer never checks its stream: no staged file, no write.
+      const std::string spectra_dest = FASTag::Outputs::stage(out_spectra);
+      if (spectra_dest.empty())
+      {
+        OPENMS_LOG_ERROR << "Failed writing " << out_spectra << " (truncated or unwritable)." << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
       {
         // Scoped: the destructor writes footer + index. The count is known
         // exactly BEFORE the first consume, where the header bakes it in.
         // The header is built from the run-level settings alone; the
         // FILTERING processing step is declared for every spectrum.
-        PlainMSDataWritingConsumer consumer(out_spectra);
+        PlainMSDataWritingConsumer consumer(spectra_dest);
         consumer.setExperimentalSettings(kept.getExperimentalSettings());
         consumer.setExpectedSize(kept_idx.size(), 0);
         consumer.addDataProcessing(outSpectraProcessingInfo_());
         each_kept([&consumer](MSSpectrum& sp) { consumer.consumeSpectrum(sp); });
       }
       // The consumer never checks its stream; verify the artifact instead.
-      std::ifstream chk(out_spectra.c_str(), std::ios::ate | std::ios::binary);
+      std::ifstream chk(spectra_dest.c_str(), std::ios::ate | std::ios::binary);
       bool ok = chk.good() && chk.tellg() > 0;
       if (ok)
       {
@@ -6898,6 +6930,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
 
   g_t_main_end = std::chrono::steady_clock::now();
+  // 1.16.6: the exit codes below fail the run, so main() keeps none of its
+  // outputs and the earlier files stay (before, they were replaced).
   // #5: a confidently non-tryptic run withheld the FASTA or the
   // configuration it was asked for (a shortlist-only run is not refused).
   if (handoff_refused) return ILLEGAL_PARAMETERS;
@@ -7047,6 +7081,69 @@ int main(int argc, const char** argv)
   }
 #endif
 
+  // 1.16.6: every file the run writes goes to a temporary file beside it
+  // and is renamed onto its name only when the run has succeeded
+  // (FASTag::Outputs, OutputGuard.h). TOPPBase writes -write_ini and the
+  // tool descriptions itself: they are pointed at a temporary file (for a
+  // description, a temporary folder holding FASTag<ext>) here, and renamed
+  // with the others.
+  FASTag::Outputs::start();
+  std::vector<std::string> staged_args;  // owns the rewritten values
+  staged_args.reserve(args.size());
+  // Each is a file in a temporary folder of its own, so that one TOPPBase
+  // does not write (--help, a repeated option: only the last one counts) is
+  // not committed. A description option without a value writes to the
+  // current folder: "." is put in. A value that starts with '-' and a digit
+  // is a value (TOPPBase reads it as one), any other '-' word the next option.
+  // TOPPBase's rule (parseCommandLine_): an option is '-' or '--' followed
+  // by a letter; anything else ("-", "-1", "-_x.ini") is a value.
+  const auto is_option = [](const char* a) {
+    const auto letter = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; };
+    return a[0] == '-' && (letter(a[1]) || (a[1] == '-' && letter(a[2])));
+  };
+  staged_args.reserve(2 * args.size());
+  std::vector<const char*> rewritten{args.front()};
+  for (size_t i = 1; i < args.size(); ++i)
+  {
+    const std::string opt = args[i];
+    rewritten.push_back(args[i]);
+    const char* ext = opt == "-write_ini" ? ""
+                      : opt == "-write_ctd" ? ".ctd"
+                      : (opt == "-write_cwl" || opt == "-write_nested_cwl") ? ".cwl"
+                      : (opt == "-write_json" || opt == "-write_nested_json") ? ".json"
+                                                                              : nullptr;
+    if (!ext) continue;
+    const bool has_value = i + 1 < args.size() && !is_option(args[i + 1]);
+    const std::string v = has_value ? std::string(args[i + 1]) : std::string();
+    if (has_value) ++i;
+    if (opt == "-write_ini")
+    {
+      // "" fails TOPPBase's own check; "-" is stdout to OpenMS's INI writer.
+      if (v.empty() || v == "-")
+      {
+        if (has_value) rewritten.push_back(args[i]);
+        continue;
+      }
+      const std::filesystem::path p(v);
+      const std::string dir = p.parent_path().empty() ? std::string(".") : p.parent_path().string();
+      const std::string folder = FASTag::Outputs::stageInFolder(dir, p.filename().string());
+      staged_args.push_back(folder == dir ? v : (std::filesystem::path(folder) / p.filename()).string());
+    }
+    else
+    {
+      // A folder that cannot be staged is given as a path that does not
+      // exist (stageInFolder): TOPPBase fails only if it uses the option.
+      const std::string d = v.empty() ? std::string(".") : v;
+      staged_args.push_back(FASTag::Outputs::stageInFolder(d, std::string("FASTag") + ext));
+    }
+    // A rewritten path TOPPBase would read as an option (a relative link
+    // target "-archive/…") is spelled "./-archive/…".
+    if (staged_args.back().size() > 1 && staged_args.back()[0] == '-' && staged_args.back() != v)
+      staged_args.back() = "./" + staged_args.back();
+    rewritten.push_back(staged_args.back().c_str());
+  }
+  args = rewritten;
+
   TOPPFASTag tool;
   TOPPBase::ExitCodes rc;
   // TOPPBase::main catches OpenMS's own exceptions only. Anything else -- a
@@ -7063,6 +7160,39 @@ int main(int argc, const char** argv)
               << std::endl;
     rc = TOPPBase::UNKNOWN_ERROR;
   }
+  // The outputs: renamed onto their names when the run succeeded (exit
+  // code 0); after any other exit code their temporary files are removed
+  // and the files an earlier run left stay as they were.
+  if (rc == TOPPBase::EXECUTION_OK)
+  {
+    // Test hook (test/atomic_outputs_cli_test.sh, with FASTAG_TEST_HOOKS=1):
+    // wait here, every output staged, for the test's signal.
+    const char* hooks = std::getenv("FASTAG_TEST_HOOKS");
+    const char* hold = hooks && std::strcmp(hooks, "1") == 0 ? std::getenv("FASTAG_TEST_HOLD_BEFORE_COMMIT") : nullptr;
+    if (hold)
+    {
+      std::cerr << "FASTAG_TEST hold_before_commit" << std::endl;
+      std::this_thread::sleep_for(std::chrono::seconds(std::atoi(hold)));
+    }
+    std::string err;
+    bool committed = false;
+    try
+    {
+      committed = FASTag::Outputs::commit(err);
+    }
+    catch (const std::exception& e)
+    {
+      err = e.what();
+    }
+    if (!committed)
+    {
+      std::cerr << "Error: " << err << std::endl;
+      FASTag::Outputs::discard();
+      rc = TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
+    }
+  }
+  else
+    FASTag::Outputs::discard();
   // What the run's own FASTAG_TIMING line cannot see: destroying main_()'s
   // state and TOPPBase's epilogue. Wall time past since_program_start is the
   // loader, the libraries' static initialisers, and the kernel's exit.

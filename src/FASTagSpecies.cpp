@@ -30,7 +30,21 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     const bool any_explicit = !taxdb.empty() || !nodes.empty() || !names.empty();
     if (!any_explicit && !tdir.empty())
     {
-      taxdb = tdir + "/tax_k7.taxdb";
+      // tax_k7.taxdb (mapped) or, failing that, its packed form tax_k7.ftz
+      // (decoded at load), which the installers ship.
+      std::string ignored;
+      taxdb = FASTag::TaxIndex::findInDir(tdir, &ignored);
+      if (taxdb.empty())
+      {
+        // No whole index: a broken one there is loaded anyway, so the error
+        // names it ("truncated"), else the message below names the .taxdb.
+        const std::string ftz = tdir + "/" + FASTag::TaxIndex::BUNDLED_PACKED_NAME;
+        taxdb = File::exists(ftz) ? ftz : tdir + "/" + FASTag::TaxIndex::BUNDLED_NAME;
+      }
+      if (!ignored.empty())
+        OPENMS_LOG_WARN << "-species: uses " << taxdb << " and ignores " << ignored
+                        << " beside it (the packed index is the one a release ships; a .taxdb there is a leftover"
+                        << " of an older install). Pass -taxdb to use another index." << std::endl;
       nodes = tdir + "/nodes.dmp";
       names = tdir + "/names.dmp";
     }
@@ -59,7 +73,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
           // separate asset). Missing index is the common case, so name it:
           // the release asset of this version, FASTag-<version>-taxonomy-k7.tar.gz.
           OPENMS_LOG_ERROR << "The taxonomy dumps are present in '" << tdir
-                           << "' but the k-mer index (tax_k7.taxdb) is not. Download "
+                           << "' but the k-mer index (tax_k7.taxdb, or tax_k7.ftz) is not. Download "
                            << "FASTag-" FASTAG_VERSION "-taxonomy-k7.tar.gz from the release and extract it "
                            << "there, or set FASTAG_TAXONOMY_DIR / pass -taxdb." << std::endl;
         }
@@ -73,11 +87,17 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     }
     FASTag::TaxIndex idx;
     std::string ierr;
-    if (!idx.load(taxdb, &ierr))
+    bool loaded = false;
+    try { loaded = idx.load(taxdb, &ierr); }
+    catch (const std::exception& ex) { ierr = ex.what(); }   // an allocation a corrupt header asked for
+    if (!loaded)
     {
       OPENMS_LOG_ERROR << "Failed to load -taxdb '" << taxdb << "': " << ierr << std::endl;
       return INPUT_FILE_CORRUPT;
     }
+    // A packed index (tax_k7.ftz): where it was unpacked to, or why it was
+    // decoded in memory instead.
+    if (!idx.loadNote().empty()) OPENMS_LOG_INFO << idx.loadNote() << std::endl;
     FASTag::Taxonomy tax;
     std::string terr;
     if (!tax.load(nodes, names, &terr))
@@ -160,7 +180,13 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     uint64_t dump_spec = 0;
     if (const char* dp = std::getenv("FASTAG_SPECIES_DUMP"))
     {
-      dump.reset(new std::ofstream(dp));
+      // Never another output of the run (one already staged under that name).
+      if (FASTag::Outputs::isOutput(dp) || FASTag::samePath(dp, species_out))
+      {
+        OPENMS_LOG_ERROR << "FASTAG_SPECIES_DUMP: '" << dp << "' is an output of this run." << std::endl;
+        return ILLEGAL_PARAMETERS;
+      }
+      dump.reset(new std::ofstream(FASTag::Outputs::stage(dp)));
       if (!*dump)
       {
         OPENMS_LOG_ERROR << "FASTAG_SPECIES_DUMP: cannot open '" << dp << "' for writing." << std::endl;
@@ -180,7 +206,10 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       if (const char* ddb = std::getenv("FASTAG_SPECIES_DECOYDB"))
       {
         std::string derr;
-        if (!dump_didx.load(ddb, &derr))
+        bool dloaded = false;
+        try { dloaded = dump_didx.load(ddb, &derr); }
+        catch (const std::exception& ex) { derr = ex.what(); }   // as the main load
+        if (!dloaded)
         {
           OPENMS_LOG_ERROR << "FASTAG_SPECIES_DECOYDB: " << derr << std::endl;
           return INPUT_FILE_CORRUPT;
@@ -438,7 +467,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       for (const auto& st : stats) call_stats[st.taxid] = st;
     }
 
-    std::ofstream so(species_out.c_str());
+    std::ofstream so(FASTag::Outputs::stage(species_out).c_str());
     if (!so)
     {
       OPENMS_LOG_ERROR << "Cannot open species report " << species_out << std::endl;

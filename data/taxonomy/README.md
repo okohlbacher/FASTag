@@ -18,7 +18,7 @@ The same table is in the README ("Species detection"). Release bundles are
 built by `.github/workflows/ci.yml` and `windows.yml` on a `v*` tag, which
 embed the pinned index (`TAXDB_TAG`, sha256-checked) before packing:
 
-| bundle | NCBI dumps (`nodes.dmp`, `names.dmp`) | k-mer index `tax_k7.taxdb` (~1.06 GB) | `MANIFEST.json` |
+| bundle | NCBI dumps (`nodes.dmp`, `names.dmp`) | k-mer index `tax_k7.taxdb` (~1.06 GB), or packed `tax_k7.ftz` (219 MB, below) | `MANIFEST.json` |
 |---|---|---|---|
 | CLI: Linux x64/arm64 `.tar.gz`, macOS arm64/x64 `.dmg`, Windows x64 `.zip` (`share-FASTag-taxonomy/`) | yes | **yes** | yes |
 | Desktop app: macOS `.dmg`, Linux `.deb`, `.tar.gz` and `.AppImage` (x64, arm64), Windows installer (`resources/fastag/share/FASTag/taxonomy/`) | yes | **yes** | yes |
@@ -104,6 +104,126 @@ loads instantly (nothing is deserialized):
 
 The earlier `FTXI` format (a serialized hash map, ~10× the RAM) still loads for
 backward compatibility. `save()` always writes `FTX2`.
+
+## The packed form (`FTZ1`, `tax_k7.ftz`)
+
+The `FTX2` image compresses badly as it is (zstd -19: 1138 → 366 MB; gzip, as in
+the release tarball: 450 MB; LZMA, as in the Windows installer and the ULMO dmg:
+245 MB), because its sorted keys and its offsets are arithmetic progressions
+that LZ matching does not see. The packed form stores the key **deltas** and the
+taxon-set **sizes** instead, each escape-coded to one byte (a value of 255 or
+more is `0xFF` and the full value), and the postings as they are; each of the
+four sections is one zstd frame with a content checksum. The shipped index packs
+to **219 MB** at zstd level 12 (the default; 10 s) or 207 MB at level 19 (110 s),
+and no general-purpose compressor shrinks that further, so a packager that
+compresses its payload (makensis, hdiutil, dpkg-deb, mksquashfs, tar) passes over
+it quickly.
+
+**Unpacked once, then mapped.** The first run that loads a `.ftz` decodes it into
+the exact `FTX2` image, writes that to a per-user cache folder and maps it from
+there; every later run maps the cached file, as it would a `.taxdb` beside the
+binary. The file is named by the sha256 of the image, which the `.ftz` header
+records (`tax_k7-<sha256>.taxdb`), so another index unpacks afresh.
+
+| folder | |
+|---|---|
+| `$FASTAG_TAXDB_CACHE` | if set; `off` (or `0`, `none`) decodes in memory instead. For clusters: node-local scratch |
+| macOS | `~/Library/Caches/de.openms.fastag/taxdb` |
+| Linux | `$XDG_CACHE_HOME/de.openms.fastag/taxdb`, else `~/.cache/de.openms.fastag/taxdb` |
+| Windows | `%LOCALAPPDATA%\de.openms.fastag\taxdb` (removed by the uninstaller's "Delete app data") |
+
+- **Verified, always.** Every decode checks the decoded image against the
+  sha256 the `.ftz` header records, on every path (into the cache, in memory,
+  `FASTAG_TAXDB_CACHE=off`); a mismatch is a corrupt or forged file and the
+  load fails. Each section must be exactly one zstd frame with a content
+  checksum, and a header declaring more than a 4 GiB image is refused before
+  anything is allocated.
+- **Private.** The folder is created 0700 and must be a directory owned by you,
+  not a symlink, and not writable by group or others (Windows: owned by you or
+  the token's default owner, no reparse point); its files are created 0600,
+  opened without following links, and each must be a regular file owned by you.
+  A folder that fails this is not used (decoded in memory, with a log line).
+- **Atomic, once.** Under an exclusive lock on `tax_k7-<sha256>.lock`, taken
+  without blocking and retried for up to `FASTAG_TAXDB_CACHE_WAIT` seconds
+  (300), the image is decoded, hashed, written to a temp file of this process,
+  flushed (fsync), read back and compared, and renamed into place. Concurrent
+  first runs (the harness starts 28) wait for that one unpack and map its file;
+  no run sees a partial file. Where file locks are not available, or the wait
+  times out, a run decodes in memory rather than writing a second copy. A failed
+  write keeps the verified image in memory instead of decoding again.
+- **Stamped.** After the hash matched, a stamp (`<file>.ok`: device, inode or
+  Windows file ID, size, modification time) is written. A later run takes the
+  stamp of the descriptor it then maps and skips the 3 s hash when it matches;
+  otherwise it hashes the file before use and unpacks again on a mismatch. The
+  structural checks of every mapped index still run. **Residual:** a change in
+  place that keeps the inode, size and modification time (bit rot, or you
+  restoring the time after an edit) is not detected; the folder is private.
+- **Tidy.** After an unpack, temp files older than an hour and the images of
+  other index versions are removed from the folder.
+- **Windows.** FASTag creates the folder with a protected access list (no
+  inheritance): full control for you, SYSTEM and Administrators only, which
+  the files in it inherit. An existing folder (or cache file) whose access list
+  lets any other account write, modify or delete is not used.
+- **`FASTAG_TAXDB_CACHE` must name a private folder** (your own, as the default
+  per-user folders are). Two cases are documented, not prevented: the folder is
+  checked by path and then used by path, so under a parent that others can
+  write to and that is not sticky, it could be renamed or swapped between the
+  check and a later step (the image itself is checked and mapped through one
+  descriptor); and the cleanup after an unpack removes the image of another
+  index version even while another FASTag (an older install) maps it -- that
+  run keeps its mapping on POSIX (on Windows the file stays until it is
+  unmapped), and its next start unpacks again.
+- **Waiting.** `FASTAG_TAXDB_CACHE_WAIT` is capped at 3600 s (a non-number,
+  `inf` or a negative value means 300). The wait bounds the retries, not a
+  single file-system call: a hung network mount can still block one.
+- **Fallback.** A cache folder that cannot be created, is not private or cannot
+  be written (read-only home, sandbox, full disk) decodes the image in memory
+  instead, and the run logs why (`taxonomy index: no cache for ... decoded in
+  memory`); that costs a decode and a hash (about 3.5 s) and 1.1 GB per run.
+- **Precedence.** In a taxonomy folder, `tax_k7.ftz` (what a release ships,
+  its bytes pinned) is used; a `tax_k7.taxdb` beside it is a leftover of an
+  older install and is ignored, with a warning naming it. Only a file whose
+  header and length agree counts: a truncated `.ftz` leaves the `.taxdb` in use,
+  and a folder whose only index is truncated has none, so it does not shadow a
+  working index in the next folder FASTag looks in. A folder
+  with only a `.taxdb` works as before, and `-taxdb` names any index file
+  (`TaxIndex::findInDir`; the desktop app looks the same way).
+
+Measured on an M4 Max with the shipped index, a species + census run of
+PXD000001 (tag table, `-species`, `-species_call decoy` and `-census` byte for
+byte the same in every case):
+
+| index | wall | RSS | phys footprint |
+|---|---|---|---|
+| `tax_k7.taxdb` beside the binary (mapped) | 2.6 s | 1.44 GB | 0.29 GB |
+| `tax_k7.ftz`, first run (unpack 3.3 s: decode, hash, write, fsync, read back) | 5.9 s | 2.83 GB | 1.44 GB |
+| `tax_k7.ftz`, later runs (cache mapped) | 2.6 s | 1.44 GB | 0.29 GB |
+| `tax_k7.ftz`, no cache (`FASTAG_TAXDB_CACHE=off`: decode and hash every run) | 5.6 s | 1.69 GB | 1.44 GB |
+
+The cache costs 1.14 GB of disk per index version; delete the folder to reclaim
+it (the next run unpacks again).
+
+```
+buildtaxdb --pack   share-FASTag-taxonomy/tax_k7.taxdb share-FASTag-taxonomy/tax_k7.ftz [level=12]
+buildtaxdb --unpack share-FASTag-taxonomy/tax_k7.ftz   share-FASTag-taxonomy/tax_k7.taxdb
+buildtaxdb --verify share-FASTag-taxonomy/tax_k7.ftz   [<sha256 of the .taxdb>]
+```
+
+`--pack` decodes what it wrote and compares it with its input byte for byte;
+packing is deterministic (each section is compressed single-threaded), so the
+same index and level give the same `.ftz`. `--unpack` restores the `.taxdb`;
+`--verify` decodes, hashes the image and checks it against the recorded and the
+given digest (it prints the digest on stdout). These three decode in memory and
+never touch the cache; `--pack` and `--unpack` write a staging file of their
+own (a unique name, created exclusively, never the input) and rename it onto
+the output only after it verified. `tools/check_taxonomy_manifest.py` and
+`tools/windows_installed_check.ps1` accept a `tax_k7.ftz` in place of the pinned
+`tax_k7.taxdb` when its bytes have the pinned sha256 (`TAXDB_FTZ_SHA256`, or
+`--ftz-sha256` / `-FtzSha256`), its header records the pinned size and sha256
+of the `.taxdb` and its sections add up to its length -- and only alone: a
+folder with both fails, since FASTag would use the `.ftz` and ignore the
+`.taxdb`. The Windows check also runs a species smoke on a packed-only install
+with an empty cache. The index-only release assets keep the `.taxdb`.
 
 ## Rebuilding the index
 

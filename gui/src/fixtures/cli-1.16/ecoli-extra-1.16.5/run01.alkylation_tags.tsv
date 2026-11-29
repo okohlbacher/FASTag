@@ -1,0 +1,92 @@
+section	key	value	n	description
+run	version	1.16.5	-	FASTag 1.16.5 wrote this report.
+run	input	Ecoli_MS2_small.mzML	-	The spectra were read from Ecoli_MS2_small.mzML.
+run	fragment_tolerance	20	-	The fragment tolerance is 20 ppm.
+run	fragment_tolerance_unit	ppm	-	The fragment tolerance is in ppm.
+run	tag_length	3	-	Tags were seeded at length 3.
+run	subsample_fraction	0	-	A fraction of 0 of the spectra was tagged (0 = all).
+run	subsample_spectra	0	-	0 spectra were drawn for tagging (0 = all).
+run	run_report_version	5	-	The run section follows FASTag run report format 5.
+run	pick_profile	legacy	-	Profile MS2 was centroided under -pick_profile legacy.
+run	profile_ms2_picked	0	0	0 of 0 profile MS2 spectra were centroided before tagging.
+run	profile_ms2_kept	0	0	0 of 0 profile MS2 spectra were tagged as profile (picking yielded nothing).
+run	activation_collisional	139	139	139 of 139 MS2 spectra were activated by collision (CID, HCD, trap-type CID, PQD).
+run	activation_electron	0	139	0 of 139 MS2 spectra were activated by electron transfer or capture (ETD, ECD).
+run	activation_hybrid	0	139	0 of 139 MS2 spectra were activated by a hybrid method (EThcD, ETciD).
+run	activation_unknown	0	139	0 of 139 MS2 spectra carry no activation FASTag classifies.
+run	unknown_charge	assume2	-	Precursors without a charge were tagged under -unknown_charge assume2.
+run	isotope_error	0	-	Precursor isotope offsets 0 were considered.
+run	charge_header	0	0	0 of 0 MS2 spectra were reported at their precursor's charge.
+run	charge_possible	0	0	0 of 0 MS2 spectra were reported at a listed possible charge.
+run	charge_inferred	0	0	0 of 0 MS2 spectra were reported at an inferred charge.
+run	charge_ambiguous	0	0	0 of 0 MS2 spectra were reported at the better of two inferred charges.
+run	charge_assumed	0	0	0 of 0 MS2 spectra were reported at charge 2 without charge evidence.
+run	charge_enumerated	0	0	0 of 0 MS2 spectra were reported at an enumerated charge.
+run	isotope_shifted	0	0	0 of 0 MS2 spectra were reported at a precursor isotope offset other than 0.
+run	multi_hypothesis	0	0	0 of 0 MS2 spectra were tagged under more than one precursor hypothesis.
+run	check_header_charge	warn	-	Header charges were checked under -check_header_charge warn.
+run	header_charge_agree	123	139	123 of 139 header-charged MS2 spectra agree with their charge evidence.
+run	header_charge_disagree	1	139	1 of 139 header-charged MS2 spectra disagree with their charge evidence.
+run	header_charge_ambiguous	2	139	2 of 139 header-charged MS2 spectra have two close supported charges, neither the header.
+run	header_charge_nocall	13	139	13 of 139 header-charged MS2 spectra have no charge evidence either way.
+run	header_charge_both	0	139	0 of 139 header-charged MS2 spectra were tagged under their header charge and the charge the check found.
+run	ion_series	by	-	MS2 spectra were read under -ion_series by.
+run	ion_series_by	139	139	139 of 139 MS2 spectra were tagged as b/y ions.
+run	ion_series_cz	0	139	0 of 139 MS2 spectra were tagged as c/z-dot ions.
+alkt_run	format	4	-	The database-free alkylation report follows format 4 (doc/ALKYLATION-REPORT.md, -alkylation_tags_out).
+alkt_run	method	shadow_tags	-	Every MS2 spectrum is tagged a second time with unmodified C and one alternative C edge per reagent; those tags are not written. No database is used.
+alkt_run	status	experimental	-	Experimental: the held-out test passed at the margin, 40 of 57 runs called and 37 of the calls right, with report format 2; the voting rules of format 4 were not tested again (doc/ALKYLATION-REPORT.md). Unalkylated and low-resolution runs are rarely called.
+alkt_run	forms	Carbamidomethyl,Propionamide,Nethylmaleimide,Methylthio,Carboxymethyl,unmodified	6	The C forms the shadow pass can spell.
+alkt_run	c_mods_removed	Carbamidomethyl (fixed)	1	The shadow pass leaves out the run's C modifications: Carbamidomethyl (fixed).
+alkt_run	tag_lengths	3	-	The shadow pass uses the run's seed lengths, extension and tolerances, without gap edges.
+alkt_run	spectra_tagged	139	-	139 MS2 spectra with peaks and a precursor were shadow-tagged (b/y); some may give no tag.
+alkt_run	spectra_cz	0	-	0 MS2 spectra were read as c/z and are not shadow-tagged.
+alkt_run	tags	19	-	19 shadow tags are ungapped with an E-value of at most 1, read at fragment charge 1.
+alkt_run	tags_multi	0	-	0 such tags read at fragment charge 2 or more are not counted (C[Propionamide]/2 reads like S).
+alkt_run	tags_with_c	11	19	11 of them hold a C.
+alkt_run	spectra	0	139	0 spectra vote: their best counted tag holds a C, none at an end of the tag, with an E-value of at most 1e-04.
+alkt_run	min_spectra	10	-	A call needs 10 votes in total and for the called class.
+alkt_run	min_share	0.6	-	A call needs a share of 0.6 of the votes, conflicts included.
+alkt_run	edge_tolerance	0.02	-	The report reasons with an edge tolerance of 0.02 Da (the fragment tolerance, or in ppm at 1000 m/z).
+alkt_run	forms_resolved	yes	-	No C form lies within twice the edge tolerance of another C form or of a residue this run can read (two-step and isotope-shifted readings are listed under alias).
+alkt_run	resolved_below_mz	24600.37499999999	-	A C edge reaching 24600.37499999999 m/z or more has a twin of its form in the two edge windows (the tolerance at its own m/z); its vote is set aside (alkt_form unresolved).
+alkt_form	Carbamidomethyl	0	0	0 spectra vote Carbamidomethyl (57.021464 Da on C; class Carbamidomethyl).
+alkt_form	Propionamide	0	0	0 spectra vote Propionamide (71.037114 Da on C; class Propionamide).
+alkt_form	Nethylmaleimide	0	0	0 spectra vote Nethylmaleimide (125.047679 Da on C; class Nethylmaleimide).
+alkt_form	Methylthio	0	0	0 spectra vote Methylthio (45.987721 Da on C; class Methylthio).
+alkt_form	Carboxymethyl	0	0	0 spectra vote Carboxymethyl (58.005479 Da on C; class Carboxymethyl).
+alkt_form	unmodified	0	0	0 spectra vote unmodified (0 Da on C; class none).
+alkt_form	residues.Carbamidomethyl	4	13	4 of 13 C residues in counted tags are Carbamidomethyl.
+alkt_form	residues.Propionamide	1	13	1 of 13 C residues in counted tags are Propionamide.
+alkt_form	residues.Nethylmaleimide	3	13	3 of 13 C residues in counted tags are Nethylmaleimide.
+alkt_form	residues.Methylthio	1	13	1 of 13 C residues in counted tags are Methylthio.
+alkt_form	residues.Carboxymethyl	2	13	2 of 13 C residues in counted tags are Carboxymethyl.
+alkt_form	residues.unmodified	2	13	2 of 13 C residues in counted tags are unmodified.
+alkt_form	alias.Carbamidomethyl	C+G:0.0000,C[Carboxymethyl]-13C:0.0193	-	Two residues whose middle peak is missing (X+Y), or another C form whose edge starts or ends on a 13C peak (C[Name]+13C / -13C), read like C[Carbamidomethyl] (reading:distance in Da); a vote whose edge the spectrum explains so is a conflict (alias_rejected); one it does not explain counts only with the C[Carbamidomethyl] immonium ion at 133.043010736671 m/z and, for X+Y, with the immonium ions of X and Y absent where the spectrum could hold them (one of them there at least; the X+Y internal a-ion has the immonium's m/z), else it abstains (alias_unconfirmed).
+alkt_form	alias.Propionamide	A+C:0.0000,S+S:0.0178	-	Two residues whose middle peak is missing (X+Y), or another C form whose edge starts or ends on a 13C peak (C[Name]+13C / -13C), read like C[Propionamide] (reading:distance in Da); a vote whose edge the spectrum explains so is a conflict (alias_rejected); one it does not explain counts only with the C[Propionamide] immonium ion at 147.05866073667102 m/z and, for X+Y, with the immonium ions of X and Y absent where the spectrum could hold them (one of them there at least; the X+Y internal a-ion has the immonium's m/z), else it abstains (alias_unconfirmed).
+alkt_form	alias.Nethylmaleimide	N+N:0.0290,M+P:0.0364	-	Two residues whose middle peak is missing (X+Y), or another C form whose edge starts or ends on a 13C peak (C[Name]+13C / -13C), read like C[Nethylmaleimide] (reading:distance in Da); a vote whose edge the spectrum explains so is a conflict (alias_rejected); one it does not explain counts only with the C[Nethylmaleimide] immonium ion at 201.069225736671 m/z and, for X+Y, with the immonium ions of X and Y absent where the spectrum could hold them (one of them there at least; the X+Y internal a-ion has the immonium's m/z), else it abstains (alias_unconfirmed).
+alkt_form	alias.Methylthio	-	-	No two residues sum to C[Methylthio] and no 13C-shifted C form reads like it within twice the edge tolerance.
+alkt_form	alias.Carboxymethyl	C[Carbamidomethyl]+13C:0.0193	-	Two residues whose middle peak is missing (X+Y), or another C form whose edge starts or ends on a 13C peak (C[Name]+13C / -13C), read like C[Carboxymethyl] (reading:distance in Da); a vote whose edge the spectrum explains so is a conflict (alias_rejected); one it does not explain counts only with the C[Carboxymethyl] immonium ion at 134.027025736671 m/z and, for X+Y, with the immonium ions of X and Y absent where the spectrum could hold them (one of them there at least; the X+Y internal a-ion has the immonium's m/z), else it abstains (alias_unconfirmed).
+alkt_form	alias.unmodified	-	-	No two residues sum to C[unmodified] and no 13C-shifted C form reads like it within twice the edge tolerance.
+alkt_form	twin.Carbamidomethyl	-	-	No other C form and no residue this run can read lies within twice the edge tolerance of C[Carbamidomethyl].
+alkt_form	twin.Propionamide	-	-	No other C form and no residue this run can read lies within twice the edge tolerance of C[Propionamide].
+alkt_form	twin.Nethylmaleimide	-	-	No other C form and no residue this run can read lies within twice the edge tolerance of C[Nethylmaleimide].
+alkt_form	twin.Methylthio	-	-	No other C form and no residue this run can read lies within twice the edge tolerance of C[Methylthio].
+alkt_form	twin.Carboxymethyl	-	-	No other C form and no residue this run can read lies within twice the edge tolerance of C[Carboxymethyl].
+alkt_form	twin.unmodified	-	-	No other C form and no residue this run can read lies within twice the edge tolerance of C[unmodified].
+alkt_form	needs_database.Carbamidomethyl	C+G:0.0000	-	These aliases of C[Carbamidomethyl] (reading:distance in Da) give an ion within the tolerance of its immonium ion at 133.043010736671 m/z (a pair's internal a-ion, or a 13C immonium ion), so no spectrum tells them apart: the tags alone do not call Carbamidomethyl (no_call alias_needs_database); the placements on a protein database can confirm it.
+alkt_form	needs_database.Propionamide	A+C:0.0000	-	These aliases of C[Propionamide] (reading:distance in Da) give an ion within the tolerance of its immonium ion at 147.05866073667102 m/z (a pair's internal a-ion, or a 13C immonium ion), so no spectrum tells them apart: the tags alone do not call Propionamide (no_call alias_needs_database); the placements on a protein database can confirm it.
+alkt_form	needs_database.Nethylmaleimide	-	-	No alias of C[Nethylmaleimide] gives an ion within the tolerance of its immonium ion at 201.069225736671 m/z: the tags alone can call Nethylmaleimide.
+alkt_form	needs_database.Methylthio	-	-	No alias of C[Methylthio] gives an ion within the tolerance of its immonium ion at 122.009267736671 m/z: the tags alone can call Methylthio.
+alkt_form	needs_database.Carboxymethyl	-	-	No alias of C[Carboxymethyl] gives an ion within the tolerance of its immonium ion at 134.027025736671 m/z: the tags alone can call Carboxymethyl.
+alkt_form	needs_database.unmodified	-	-	No alias of C[unmodified] gives an ion within the tolerance of its immonium ion at 76.021546736671 m/z: the tags alone can call unmodified.
+alkt_form	conflict	0	0	0 voting spectra have a best tag (or tags of equal E-value) with C residues of two forms, or one an alias explains; they count against the share.
+alkt_form	alias_rejected	0	0	0 of the conflicts have a C edge that the spectrum explains as an alias (a peak between the two residues, in either series, or the monoisotopic peak beside a 13C endpoint), or one it cannot test.
+alkt_form	unresolved	0	0	0 spectra would vote with a C edge at or above resolved_below_mz, where the edge windows hold a twin of its form; they are set aside, not in the share.
+alkt_form	alias_unconfirmed	0	0	0 spectra would vote with a C edge that an alias also reads, with no trace of the alias and without an ion that tells the readings apart (the form's immonium, none of the alias's own immonium ions); they abstain, and count in the share's denominator.
+alkylation_tags_call	status	no_call	0	No alkylation is called: 0 votes are fewer than 10.
+alkylation_tags_call	reagent	-	-	No reagent is called.
+alkylation_tags_call	mass	-	-	No reagent is called.
+alkylation_tags_call	share	-	0	No spectrum votes.
+alkylation_tags_call	voted	0	0	0 votes are in the share: 0 for a form, 0 conflicted, 0 abstained (alias_unconfirmed).
+alkylation_tags_call	reason	few_cys_spectra	-	The first no-call rule that applies is few_cys_spectra.

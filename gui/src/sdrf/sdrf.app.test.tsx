@@ -128,7 +128,8 @@ describe('the SDRF comparison in the Batch view', () => {
     mock.nextPickOutput = '/proj/gate-batch.corrections.tsv'
     await click(screen.getByRole('button', { name: 'Export SDRF corrections TSV…' }))
     await waitFor(() => expect(mock.summaryWrites).toHaveLength(1))
-    expect(mock.summaryProtect).toEqual([[SDRF_PATH]])
+    // The SDRF, and every file of the batch (F1 review round 3, F2's rule).
+    expect(mock.summaryProtect[0]).toEqual(expect.arrayContaining([SDRF_PATH, '/d/a.mzML', '/d/a.tags.tsv']))
   })
 
   it('the batch summary export refuses the loaded SDRF too: its bytes unchanged, the backend told to protect it', async () => {
@@ -141,7 +142,7 @@ describe('the SDRF comparison in the Batch view', () => {
       mock.nextPickOutput = pick
       await click(screen.getByRole('button', { name: 'Export summary TSV…' }))
       expect((await screen.findByRole('alert')).textContent).toBe(
-        `Not written: ${pick} is the loaded SDRF, which is never changed. Choose another name for the summary.`
+        `Not written: ${pick} is a file of this batch (an input, a report it wrote or the loaded SDRF), which is never replaced. Choose another name for the summary.`
       )
     }
     expect(mock.summaryWrites).toEqual([])
@@ -151,7 +152,8 @@ describe('the SDRF comparison in the Batch view', () => {
     await click(screen.getByRole('button', { name: 'Export summary TSV…' }))
     await waitFor(() => expect(mock.summaryWrites).toHaveLength(1))
     expect(mock.summaryWrites[0].dest).toBe('/proj/batch-summary.tsv')
-    expect(mock.summaryProtect).toEqual([[SDRF_PATH]])
+    // The SDRF, and every file of the batch (F1 review round 3, F2's rule).
+    expect(mock.summaryProtect[0]).toEqual(expect.arrayContaining([SDRF_PATH, '/d/a.mzML', '/d/a.tags.tsv']))
   })
 
   it('a dropped SDRF is loaded and lands on Batch', async () => {

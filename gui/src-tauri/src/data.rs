@@ -94,9 +94,14 @@ fn dev_cache() -> Option<PathBuf> {
     set("XDG_CACHE_HOME").map(|x| x.join("fastag")).or_else(|| set("HOME").map(|h| h.join(".cache").join("fastag")))
 }
 
-/// A taxonomy folder -species can use: the dumps and the k-mer index.
+/// A taxonomy folder of the dev index search: the dumps and a k-mer index
+/// file (tax_k7.taxdb or its packed form tax_k7.ftz). Presence only: a
+/// fetched folder counts only with a complete fetch (fetched_complete checks
+/// each file's pinned size and sha256, more than the header check of
+/// species::index_in, which the release lookup uses).
 fn has_index(d: &Path) -> bool {
-    ["nodes.dmp", "names.dmp", "tax_k7.taxdb"].iter().all(|f| d.join(f).is_file())
+    ["nodes.dmp", "names.dmp"].iter().all(|f| d.join(f).is_file())
+        && ["tax_k7.taxdb", "tax_k7.ftz"].iter().any(|f| d.join(f).is_file())
 }
 
 /// The sha256 of the file @p p, lower-case hex.

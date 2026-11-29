@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # -gaps_da: off (the default since gaps-da) tags MS2 at a Da fragment tolerance
-# without gap edges and leaves ppm MS2 alone; on keeps gaps there (1.16.4).
+# without gap edges and leaves ppm MS2 alone; on keeps gaps there (1.16.5 and earlier).
 #   gaps_da_cli_test.sh <FASTag> <Ecoli_MS2_small.mzML (ion-trap MS2)>
 set -u
 BIN=$1; IN=$2

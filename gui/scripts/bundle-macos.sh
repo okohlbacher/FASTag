@@ -18,7 +18,7 @@
 #   OPENMS_LIB     dylibbundler search path (OpenMS) [openms-build/lib]
 #   DEPS_LIB       dylibbundler search path (deps)   [fastag-mm/envs/omsbuild/lib]
 #   OPENMS_SHARE   OpenMS data dir                   [openms-src/share/OpenMS]
-#   TAXONOMY_DIR   share/FASTag/taxonomy             [the first that holds tax_k7.taxdb of
+#   TAXONOMY_DIR   share/FASTag/taxonomy             [the first that holds tax_k7.taxdb (or .ftz) of
 #                  share/FASTag/taxonomy (an unpacked FASTag-<version>-taxonomy-k7.tar.gz), the
 #                  CLI's own share-FASTag-taxonomy (a build tree with the index staged) and the
 #                  folder tools/fetch_taxonomy_index.py fetched it into (when its completion
@@ -39,7 +39,7 @@ _fetched="$(python3 "$repo/tools/fetch_taxonomy_index.py" --print-dir 2>/dev/nul
 # completion marker; an interrupted or failed fetch is not bundled).
 if [ -n "$_fetched" ] && ! python3 "$repo/tools/fetch_taxonomy_index.py" --check "$_fetched" 2>/dev/null; then _fetched=""; fi
 for _c in "$repo/share/FASTag/taxonomy" "$(dirname "$FASTAG_BIN")/share-FASTag-taxonomy" "$_fetched"; do
-  if [ -n "$_c" ] && [ -s "$_c/tax_k7.taxdb" ]; then _tax="$_c"; break; fi
+  if [ -n "$_c" ] && { [ -s "$_c/tax_k7.taxdb" ] || [ -s "$_c/tax_k7.ftz" ]; }; then _tax="$_c"; break; fi
 done
 TAXONOMY_DIR="${TAXONOMY_DIR:-$_tax}"
 DIGEST_DIR="${DIGEST_DIR:-$repo/data/digest}"
@@ -98,8 +98,8 @@ for f in "$repo"/data/taxonomy/*; do
 done
 # Every data file the CLI reads (tools/shipped_data.py), or no bundle.
 python3 "$repo/tools/shipped_data.py" check --layout gui "$OUT"
-[ -s "$OUT/share/FASTag/taxonomy/tax_k7.taxdb" ] \
-  || echo "!! no tax_k7.taxdb in $TAXONOMY_DIR: -species will not run in this app (set TAXONOMY_DIR)"
+[ -s "$OUT/share/FASTag/taxonomy/tax_k7.taxdb" ] || [ -s "$OUT/share/FASTag/taxonomy/tax_k7.ftz" ] \
+  || echo "!! no tax_k7.taxdb or tax_k7.ftz in $TAXONOMY_DIR: -species will not run in this app (set TAXONOMY_DIR)"
 
 libomp=$(ls "$OUT"/lib | grep -c '^libomp\.dylib$' || true)
 echo ">> done: $(du -sh "$OUT" | cut -f1) at $OUT (libomp copies: $libomp — must be 1)"

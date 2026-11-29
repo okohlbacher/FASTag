@@ -3190,10 +3190,10 @@ impl RowWriter<'_> {
 }
 
 /// Write the rows of @p spec, in its order, with only @p columns (header
-/// names; unknown ones are skipped), to @p dest as @p fmt (item 11). The
-/// rows go to `<dest>.part` first and replace @p dest only once complete,
-/// so a failed or cancelled export never leaves a truncated file under the
-/// chosen name. Returns the number of rows written.
+/// names; unknown ones are skipped), to @p dest as @p fmt (item 11), as a
+/// new file only (guard.rs: a part file beside it, moved in by a rename
+/// that never replaces), so a failed or cancelled export leaves nothing
+/// under the chosen name. Returns the number of rows written.
 ///
 /// An unfiltered, unsorted TSV of every column of a clean file is a copy of
 /// its byte range. Any other export reads its rows in passes of up to
@@ -3210,14 +3210,8 @@ pub(crate) fn export_to(
     cancel: &Cancel,
     progress: &dyn Fn(usize, usize),
 ) -> Result<usize, String> {
-    // Writing the view over its own source would truncate what it reads.
-    let same = match (std::fs::canonicalize(path), std::fs::canonicalize(dest)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => path == dest,
-    };
-    if same {
-        return Err(format!("{dest} is the file being exported; choose another name"));
-    }
+    // Never replace (guard.rs): its own source exists, so it is refused too.
+    crate::guard::refuse_existing(dest)?;
     if cancel.is_cancelled() {
         return Err(CANCELLED.into());
     }
@@ -3244,15 +3238,14 @@ pub(crate) fn export_to(
         cells: Vec::new(),
         line: Vec::new(),
     };
-    // A name of this export's own: two exports to one name never share a
-    // temporary file (start_export refuses the second while the first
-    // runs; this keeps even a direct call from writing into another's).
-    static PART: AtomicU64 = AtomicU64::new(0);
-    let part = format!("{dest}.{}-{}.part", std::process::id(), PART.fetch_add(1, Ordering::Relaxed));
+    // A new file (guard.rs): a part file of this export's own beside dest,
+    // moved into place at the end by a rename that never replaces.
+    let (part, file) = crate::guard::begin(dest)?;
+    let mut file = Some(file);
     let err = |e: std::io::Error| format!("cannot write {dest}: {e}");
     let rerr = |e: std::io::Error| format!("cannot read {path}: {e}");
-    let write = |rw: &mut RowWriter| -> Result<usize, String> {
-        let mut w = BufWriter::with_capacity(4 << 20, File::create(&part).map_err(err)?);
+    let mut write = |rw: &mut RowWriter| -> Result<usize, String> {
+        let mut w = BufWriter::with_capacity(4 << 20, file.take().ok_or_else(|| format!("cannot write {dest}: written twice"))?);
         let mut head = Vec::new();
         format_header(&index.columns, &pick, fmt, &mut head);
         w.write_all(&head).map_err(err)?;
@@ -3383,16 +3376,10 @@ pub(crate) fn export_to(
     };
     let written = write(&mut rw);
     drop(rw);
-    match written {
-        Ok(n) => {
-            std::fs::rename(&part, dest).map_err(|e| format!("cannot write {dest}: {e}"))?;
-            Ok(n)
-        }
-        Err(e) => {
-            std::fs::remove_file(&part).ok();
-            Err(e)
-        }
-    }
+    // A failed write drops the part (removed); a whole one is committed.
+    let n = written?;
+    part.commit()?;
+    Ok(n)
 }
 
 /// export_to as v1.11's synchronous TSV export (the tests).
@@ -3493,6 +3480,8 @@ pub async fn results_export(
     format: Option<ExportFormat>,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
+    // Said before the job starts; the job's rename refuses a name taken since.
+    crate::guard::refuse_existing(&dest)?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });
@@ -3770,7 +3759,8 @@ mod tests {
         assert_eq!(n, 2);
         let text = std::fs::read_to_string(&dest).unwrap();
         assert_eq!(text, "tag\tevalue\nAQRQAAN\t0.003\nLNDLAAK\t0.0001\n");
-        assert!(!std::path::Path::new(&format!("{dest}.part")).exists());
+        let lead = format!(".{}.", std::path::Path::new(&dest).file_name().unwrap().to_string_lossy());
+        assert!(!std::fs::read_dir(std::path::Path::new(&dest).parent().unwrap()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(&lead)));
         // Never over its own source.
         assert!(export(&cache, &p, &spec, &cols, &p).is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap().lines().count(), 5);
@@ -3839,7 +3829,7 @@ mod tests {
         let name = std::path::Path::new(&dest).file_name().unwrap().to_string_lossy().to_string();
         assert!(!std::fs::read_dir(dir).unwrap().flatten().any(|e| {
             let n = e.file_name().to_string_lossy().to_string();
-            n.starts_with(&name) && n.ends_with(".part")
+            n.starts_with(&format!(".{name}")) && n.ends_with(".part")
         }));
         // An unchanged source exports (read again: a new index).
         let cache2 = Arc::new(Shared::default());

@@ -69,6 +69,8 @@ export interface RunCall {
   params: Record<string, unknown>
   // Set (true) only when the user confirmed overwriting existing outputs.
   overwrite?: boolean
+  // The existing outputs the question named (fastag.rs RunParams.approved).
+  approved?: string[]
   // The inputs of the other jobs of a batch (fastag.rs RunParams.protect).
   protect?: string[]
 }
@@ -180,6 +182,10 @@ export interface MockBridge extends FastagApi {
   commandLineCalls: RunCall[]
   exportIniCalls: { params: RunCall; dest: string }[]
   exportIniError: string | null
+  // Settings files Import reads (path -> text) and the preset files written;
+  // the dialogs answer nextPickInput (open) and nextPickOutput (save).
+  settingsFiles: Record<string, string>
+  settingsWrites: { path: string; text: string }[]
   // The command line of a run request, binary first, as commandLine()
   // answers it. (run()'s reply keeps its short -in/-out command, which the
   // failure-banner tests pin; fastag.rs builds both from one function.)
@@ -332,6 +338,9 @@ function mockArgv(call: RunCall): string[] {
   return a
 }
 
+/// guard.rs EXISTS: what the backend says for a name that exists.
+export const EXISTS = 'A file with this name exists. Choose another name.'
+
 export function installMockBridge(): MockBridge {
   // One bridge per test: no table read under another test's files.
   forgetTables()
@@ -388,8 +397,11 @@ export function installMockBridge(): MockBridge {
   let held: ((error?: Error) => void)[] | null = null
   const heldProbes: (() => void)[] = []
 
+  // A file the mock serves exists: the backend never writes over one (guard.rs).
+  const mockExists = (p: string): boolean =>
+    Object.prototype.hasOwnProperty.call(mock.reportFiles, p) || Object.prototype.hasOwnProperty.call(mock.tagsFiles, p) || Object.prototype.hasOwnProperty.call(mock.sdrfFiles, p)
   const mock: MockBridge = {
-    binaryInfo: { bin: '/mock/FASTag', source: 'env', ok: true, detail: 'FASTag 9.9.9 (mock)' },
+    binaryInfo: { bin: '/mock/FASTag', source: 'env', ok: true, detail: 'FASTag 9.9.9 (mock)', atomicOutputs: true },
     settings: { schemaVersion: 1, lastUsed: null, presets: {} },
     settingsWritable: true,
     nextPickInput: null,
@@ -459,6 +471,24 @@ export function installMockBridge(): MockBridge {
     commandLineCalls: [],
     exportIniCalls: [],
     exportIniError: null,
+    settingsFiles: {},
+    settingsWrites: [],
+    settingsFileRead: (path) =>
+      path in mock.settingsFiles ? Promise.resolve(mock.settingsFiles[path]) : Promise.reject(new Error(`cannot read ${path}: no such file`)),
+    settingsFileOpen: () => {
+      mock.pickFileCalls.push({ kind: 'open', formats: ['ini', 'xml', 'json'] })
+      const p = mock.nextPickInput
+      if (!p) return Promise.resolve(null)
+      return p in mock.settingsFiles ? Promise.resolve({ path: p, text: mock.settingsFiles[p] }) : Promise.reject(new Error(`cannot read ${p}: no such file`))
+    },
+    settingsFileSave: (_name, text) => {
+      mock.pickFileCalls.push({ kind: 'save', formats: ['json'] })
+      const p = mock.nextPickOutput
+      if (!p) return Promise.resolve(null)
+      mock.settingsWrites.push({ path: p, text })
+      mock.settingsFiles[p] = text
+      return Promise.resolve(p)
+    },
     commandOf: (call) => [mock.binaryInfo.bin, ...mockArgv(call)],
     // Every path exists but one whose name says it is missing.
     pathStatus: (paths) => Promise.resolve(paths.map((path) => ({ path, exists: !/missing/i.test(path), kind: /missing/i.test(path) ? null : ('file' as const) }))),
@@ -470,6 +500,7 @@ export function installMockBridge(): MockBridge {
     exportIni: (params, dest) => {
       mock.exportIniCalls.push({ params: params as unknown as RunCall, dest })
       if (mock.exportIniError) return Promise.reject(mock.exportIniError)
+      if (mockExists(dest)) return Promise.reject(new Error(`${EXISTS} (${dest})`))
       return Promise.resolve({ dest, items: mockArgv(params as unknown as RunCall).filter((a) => a.startsWith('-')).length })
     },
     recordRuns: false,
@@ -636,6 +667,8 @@ export function installMockBridge(): MockBridge {
       if (!/\.(tsv|csv)$/i.test(dest)) return Promise.reject(new Error(`the summary is a .tsv or .csv file, not "${dest}"`))
       // As report.rs write_summary: never over a protected file (the SDRF).
       if (protect?.includes(dest)) return Promise.reject(new Error(`cannot write ${dest}: it is the loaded SDRF, which is never written`))
+      // As guard.rs write_new: never over a file that exists (one the mock serves).
+      if (mockExists(dest)) return Promise.reject(new Error(`${EXISTS} (${dest})`))
       mock.summaryWrites.push({ dest, text })
       return Promise.resolve()
     },
@@ -797,6 +830,7 @@ export function installMockBridge(): MockBridge {
     // A job per export (browser.rs start_export): its id now, its events
     // on its own Channel after the reply.
     exportResults: (path, view, columns, dest, format, onEvent) => {
+      if (mockExists(dest)) return Promise.reject(new Error(`${EXISTS} (${dest})`))
       mock.exportCalls.push({ path, view, columns, dest })
       mock.exportFormats.push(format)
       const jobId = ++exportSeq
@@ -819,6 +853,7 @@ export function installMockBridge(): MockBridge {
     // A reads job (denovo.rs start_reads): its id now; progress in bytes of
     // the file, then readsDone (the reads in readsWrites) or failed.
     exportReads: (path, dest, format, topN, minLength, onEvent) => {
+      if (mockExists(dest)) return Promise.reject(new Error(`${EXISTS} (${dest})`))
       mock.readsCalls.push({ path, dest, format, topN, minLength })
       const jobId = ++exportSeq
       mock.lastExportId = jobId
@@ -885,7 +920,7 @@ export function installMockBridge(): MockBridge {
       if (marked)
         return Promise.reject(
           new Error(
-            `The record was kept: it is what marks ${marked} as incomplete (the run did not finish, and its cleanup could not remove the file). Delete or replace that file first.`
+            `The record was kept: it is what marks ${marked} as incomplete (the run did not finish and left the file as it was). Delete or replace that file first.`
           )
         )
       const n = mock.history.length

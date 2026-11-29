@@ -9,6 +9,8 @@ import { afterEach, describe, expect, it } from 'vitest'
 import HelpView from './HelpView'
 import { resetHelp, showHelpPage } from './link'
 import { LANDING_TASK, taskById } from '../setup/tasks'
+import { FAQ_BY_ID } from './faq'
+import { textOf } from './search'
 
 const repo = join(__dirname, '..', '..', '..')
 const doc = (f: string): string => readFileSync(join(repo, f), 'utf8').replace(/\s+/g, ' ')
@@ -36,7 +38,7 @@ describe('help vs docs', () => {
     expect(start).toContain('Generate tags, the default task')
     expect(start).toContain('tags from all input spectra and includes per-residue confidence')
     expect(start).toContain('Results opens on Tags')
-    expect(start).toContain('Open earlier results…')
+    expect(start).toContain('Open results…')
     // QC remains available as an explicit optional workflow.
     expect(taskById('characterize')!.values).toMatchObject({ species: true, extension: '2', digest_out: 'digest.tsv', label_out: 'label.tsv', alkylation_out: 'alkylation.tsv', glyco: true })
     // All spectra (1.16): no share is set, so the CLI default (all) applies.
@@ -60,24 +62,24 @@ describe('help vs docs', () => {
   const claims: [string, string, string, string][] = [
     [tagger, 'use_compl ? 3 : 2', 'results', 'This component is omitted when the spectrum has no complementary pairs'],
     [tagger, 'pair shares one score', 'results', 'That step counts once in Mean conf., even though its score appears twice in the residue list'],
-    [readme, '`auto` reads the activation of mzML input only', 'tags', 'Automatic selection uses activation metadata from mzML only'],
+    [readme, '`auto` reads the activation of mzML and Thermo .raw input', 'tags', 'Automatic selection uses the activation information of mzML and Thermo .raw files'],
     [readme, 'or no call on a Da tolerance or below 175 C-terminal tag ends', 'digest', 'The label call needs at least 175 counted C-terminal ends and a ppm tolerance'],
     [readme, 'A run whose tags mostly come from ion-trap MS2 tagged at 0.5 Da (`-tolerance_by_analyzer`, the default) counts as a Da tolerance', 'digest', 'A run whose tags come mostly from ion-trap spectra tagged at 0.5 Da'],
     [readme, 'The 304.2 Da mass is written `TMTpro/iTRAQ8`', 'digest', 'a call at that mass reads TMTpro/iTRAQ8'],
     [readme, '`decoy_qvalue` are not calibrated', 'species', 'neither its calls nor its decoy q-values are calibrated error guarantees'],
-    [readme, 'The E-value ranks tags; it is not a calibrated expected count.', 'results', 'The E-value ranks tags; it is not an error rate, and its value does not tell how many such tags arise by chance'],
+    [readme, 'The E-value ranks tags; it is not a calibrated expected count.', 'results', 'The E-value ranks tags; it is not an error rate, and its value does not tell you how many such tags arise by chance'],
     [readme, 'so it can exceed `-max_evalue`; divide by the penalty for the raw E-value', 'results', 'divide it by the gap penalty (100 by default) to compare it with the cutoff'],
     [readme, '`-out run.tags.tsv` gives `run.tags.species.tsv` and `run.tags.glyco.tsv`', 'files', '<name>.tags.species.tsv'],
     [readme, 'is the ranking value, E × `-gap_penalty`', 'tags', 'the E-value printed for it includes that factor'],
-    [readme, 'gapped tags take **95% of rank-1 slots while being 3.6x less likely to be correct**', 'tags', 'a gapped tag was the top-ranked tag in 95% of simulated spectra, yet a top-ranked gapped tag was 3.6 times less often correct'],
+    [readme, 'gapped tags take **95% of rank-1 slots while being 3.6x less likely to be correct**', 'tags', 'a gapped tag was the top-ranked tag in 95 % of simulated spectra, yet a top-ranked gapped tag was 3.6 times less likely to be correct'],
     [readme, 'with up to eight spellings', 'tags', 'At most eight spellings'],
     [readme, 'on an ion-trap file, 20 ppm returned 3,007 tags where 0.3 Da returned 824,959', 'troubleshooting', '20 ppm gave 3,007 tags and 0.3 Da gave 824,959'],
     [digest, '`gapped == 0` and `evalue <= 1`', 'digest', 'Only tags without a gap and with an E-value of at most 1 are counted'],
     [digest, '(0.008 Da, `TERMINUS_WINDOW_DA`)', 'digest', 'within 0.008 Da'],
     [readme, 'C counts at its carbamidomethyl mass (160.03065 Da', 'digest', 'C counts at its carbamidomethyl mass (160.031 Da)'],
-    [readme, 'Each protease model, mixed with 5 % background', 'digest', 'Each model is mixed with 5% of a background'],
+    [readme, 'Each protease model, mixed with 5 % background', 'digest', 'Each model is mixed with 5 % of a background'],
     [digest, 'only when `n_n ≥ -digest_tag_min` (100, `TAG_MIN`)', 'digest', 'The N-terminal ends are used only when there are at least 100 of them'],
-    [digest, 'the runner-up is the best model of **another class**', 'digest', 'The runner-up is the best model of a different protease'],
+    [digest, 'the runner-up is the best model of **another class**', 'digest', 'The runner-up is the best model of another class of protease'],
     [digest, 'K+TMT, K+TMTpro, K+iTRAQ4 and K+8 added to K, R+10 left out', 'digest', 'heavy R (Arg10) is left out of the protease counts'],
     [digest, 'a call needs two of them', 'settings', 'a SILAC call needs two of Lys4, Arg6, Lys8 and Arg10'],
     [readme, 'first-peak rule needs no metadata', 'troubleshooting', 'so it also works when the file has no instrument information'],
@@ -95,7 +97,12 @@ describe('help vs docs', () => {
     [readme, 'Each length is tagged, scored and capped by `-max_tags` exactly as on its own', 'results', 'each length has its own limit of 50'],
     [readme, '**underestimates the true false-match rate ~1.6x at 0.05–0.1**', 'results', 'at 0.05 to 0.1 the real rate was about 1.6 times higher'],
     [readme, 'The `residues` column counts localized spectra only.', 'workflows', 'count localized spectra only'],
-    [readme, '| `localized` | spectra whose gap the fragments place on one site class (the sum of `residues`) |', 'workflows', 'the site columns of a row add up to its Localized count']
+    [readme, '| `localized` | spectra whose gap the fragments place on one site class (the sum of `residues`) |', 'workflows', 'the site columns of a row add up to its Localized count'],
+    // Owner decisions 2026-11-29: QC reference values with their source, the
+    // 200-spectrum species display rule, 3 proteins per tag.
+    [readme, 'centroided conversions: 0.7-10% vs 25-78%', 'workflows', '0.7–10 % from profile MS2, 25–78 % from centroided MS2'],
+    [readme, '| `-species_call_min_units <n>` | 200 |', 'species', 'Below the minimum the species call needs (Minimum spectra for a call, 200 spectra with taxon evidence by default'],
+    [doc('doc/MANUAL.md'), '(which the app sets to 3)', 'results', 'a run of this app lists up to 3 proteins per tag']
   ]
 
   for (const [text, inDoc, page, inHelp] of claims) {
@@ -132,5 +139,70 @@ describe('settings groups in Help', () => {
     expect(Object.keys(files).length).toBeGreaterThan(50)
     const hits = Object.entries(files).flatMap(([f, src]) => CARD_TERMS.filter((t) => src.includes(t)).map((t) => `${f}: ${t}`))
     expect(hits).toEqual([])
+  })
+})
+
+// 1.16.5 UI test, B-4: the packed taxonomy index. Each fact is pinned to the
+// sentence of CHANGELOG.md or README.md it restates.
+describe('the packed taxonomy index (1.16.5)', () => {
+  it('the missing decoy settings file leads to the taxonomy entry, a failed write does not', async () => {
+    const { faqForMessage } = await import('./faq')
+    expect(faqForMessage("-species_call decoy: no shipped species_call.tsv in '/x/taxonomy'")).toBe('faq-species-reference')
+    expect(faqForMessage('Cannot open output file /read-only/species_call.tsv for writing.')).toBe('faq-cannot-write')
+  })
+  const entry = (id: string): string => {
+    const faq = FAQ_BY_ID.get(id)!
+    return textOf([faq.symptoms, ...faq.causes, ...faq.fixes]).replace(/\s+/g, ' ')
+  }
+  const changelog = doc('CHANGELOG.md')
+  const readme = doc('README.md')
+  it('no entry says the index is a separate download or missing from the Windows app', () => {
+    for (const id of ['faq-species-reference', 'faq-windows-install', 'faq-taxonomy-cache']) {
+      expect(entry(id)).not.toMatch(/ships without the index|separate download/)
+    }
+  })
+  it('names the cache folders, the override and the sizes the docs give', () => {
+    const t = entry('faq-taxonomy-cache')
+    for (const [inDoc, inFaq] of [
+      ['`~/Library/Caches/de.openms.fastag/taxdb`', '~/Library/Caches/de.openms.fastag/taxdb'],
+      ['`$XDG_CACHE_HOME` or `~/.cache` + `de.openms.fastag/taxdb`', '~/.cache/de.openms.fastag/taxdb'],
+      ['`%LOCALAPPDATA%\\de.openms.fastag\\taxdb`', '%LOCALAPPDATA%\\de.openms.fastag\\taxdb'],
+      ['`FASTAG_TAXDB_CACHE` overrides it, `off` decodes in memory', 'Set it to off to unpack the index in memory'],
+      ['219 MB at zstd level 12 for the 1.14 GB `tax_k7.taxdb`', 'tax_k7.ftz, 219 MB'],
+      ['A folder that cannot be used falls back to decoding in memory, with a log line', 'When the folder cannot be used, FASTag unpacks in memory and says so in the log'],
+      ['concurrent first runs unpack once', 'If several runs start at the same time, only one unpacks the index'],
+      ['(`FASTAG_TAXDB_CACHE_WAIT`, 300 s)', 'for up to 5 minutes']
+    ]) {
+      expect(changelog).toContain(inDoc)
+      expect(t).toContain(inFaq)
+    }
+  })
+  it('says what uninstall on Windows keeps, as README.md does', () => {
+    expect(readme).toContain('| `%LOCALAPPDATA%\\de.openms.fastag\\taxdb` | only with "Delete app data" |')
+    expect(readme).toContain('| The same, in a folder `FASTAG_TAXDB_CACHE` names | that folder | no, unless it lies inside the app data folders above')
+    expect(entry('faq-taxonomy-cache')).toContain('a folder you set with FASTAG_TAXDB_CACHE outside them is not removed')
+    expect(entry('faq-windows-install')).toContain('the unpacked index (%LOCALAPPDATA%\\de.openms.fastag\\taxdb, 1.14 GB) unless you tick Delete app data')
+    expect(readme).toContain('the installed app takes about 0.6 GB')
+    expect(entry('faq-windows-install')).toContain('About 0.6 GB')
+  })
+})
+
+// 1.16.5 UI test: doc/MANUAL.md covers Batch, Presets and Database reduction
+// (B m3), and names the census columns as the Triage table does (B m1, m2).
+describe('doc/MANUAL.md', () => {
+  const manual = readFileSync(join(repo, 'doc', 'MANUAL.md'), 'utf8')
+  const reportTable = readFileSync(join(repo, 'gui', 'src', 'results', 'ReportTable.tsx'), 'utf8')
+  it('has the Database reduction, Batch and Presets sections', () => {
+    for (const h of ['Database reduction', 'Batch runs', 'Presets and remembered settings']) expect(manual).toMatch(new RegExp(`^## \\d\\. ${h}$`, 'm'))
+  })
+  it('names each census column by the label the Triage table gives it, with its file name', () => {
+    for (const col of ['max_len', 'res_cover', 'tic', 'xrea']) {
+      const label = new RegExp(`\\b${col}: \\{ label: '([^']+)'`).exec(reportTable)?.[1]
+      expect(label, col).toBeTruthy()
+      expect(manual, col).toContain(`| **${label}** | \`${col}\` |`)
+    }
+  })
+  it('names no command-line flag as an instruction outside code', () => {
+    expect(manual.replace(/`[^`]*`/g, '')).not.toMatch(/(?:^|\s)-[a-z]+_[a-z_]+\b/m)
   })
 })

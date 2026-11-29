@@ -9,7 +9,7 @@ import App from '../App'
 import { appendLog } from '../run/useRun'
 import { LOG_WINDOW } from '../run/LogDrawer'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton } from '../testing/render'
+import { stopNow, addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, stopBatchNow } from '../testing/render'
 import { applyAndCheck } from '../testing/lastUsed'
 import type { SpeciesReport } from '../types'
 
@@ -60,7 +60,7 @@ describe('lifecycle: failure banner', () => {
     const mock = installMockBridge()
     const c = await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
-    await click(screen.getByRole('button', { name: /^Run \d+ remaining file/ }))
+    await click(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ }))
     await log(mock, 'Error: File not found (the file /d/a.mzML could not be found)')
     await done(mock, 1, false, 1)
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
@@ -77,13 +77,14 @@ describe('lifecycle: failure banner', () => {
     const mock = installMockBridge()
     const c = await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
-    await click(screen.getByRole('button', { name: /^Run \d+ remaining file/ }))
-    await click(screen.getByRole('button', { name: 'Cancel' }))
-    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveProperty('disabled', true)
-    await click(screen.getByRole('button', { name: 'Cancel' }))
+    await click(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ }))
+    await stopBatchNow()
+    expect(screen.getByRole('button', { name: 'Stop…' })).toHaveProperty('disabled', true)
+    await click(screen.getByRole('button', { name: 'Stop…' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(mock.cancelCalls).toBe(1)
     await done(mock, 1, false, null)
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Run \d+ remaining file/ })).toBeDefined())
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ })).toBeDefined())
     expect(c.querySelector('li.job.failed')).toBeNull()
     expect(c.querySelector('li.job.cancelled')?.textContent).toContain('a.mzML')
     expect(c.querySelector('li.job.cancelled .st')?.getAttribute('aria-label')).toBe('cancelled')
@@ -230,6 +231,7 @@ describe('lifecycle: stale state across runs', () => {
     expect(screen.queryByText('AQRQAAN')).toBeNull() // no old rows during the re-run
     expect(document.querySelector('.tabpanel')?.textContent).toContain('This run is rewriting /d/a.tags.tsv')
     await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopNow()
     await done(mock, 2, false, null)
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByText('AQRQAAN')).toBeNull() // the file may be truncated: no rows shown as if whole
@@ -260,13 +262,13 @@ describe('lifecycle: stale state across runs', () => {
     await done(mock, 1, true)
     await screen.findByText('Showing 3 of 3')
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML', '/d/c.mzML'])
-    await click(screen.getByRole('button', { name: /^Run \d+ remaining files?$/ }))
+    await click(screen.getByRole('button', { name: /^Run \d+( remaining)? files?$/ }))
     await done(mock, 2, true) // a.mzML rewrote /d/a.tags.tsv
     await waitFor(() => expect(mock.runCalls).toHaveLength(3))
     expect(document.querySelector('.tabpanel')?.textContent).not.toContain('did not finish')
     await done(mock, 3, false, 6) // b.mzML failed
     await waitFor(() => expect(mock.runCalls).toHaveLength(4))
-    await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
     await done(mock, 4, false, null) // c.mzML cancelled
     const pane = (): string => document.querySelector('.tabpanel')?.textContent ?? ''
     await waitFor(() => expect(pane()).toContain('No tags for b.mzML'))
@@ -294,7 +296,7 @@ describe('lifecycle: run gating races', () => {
     expect(document.getElementById('out-name')).toBeNull() // nor its output
     // No single Run at all: the run bar runs the queue.
     expect(screen.queryByRole('button', { name: /^(Run( on .+)?|Running…)$/ })).toBeNull()
-    expect(screen.getByRole('button', { name: /^Run \d+ remaining file/ })).toBeDefined()
+    expect(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ })).toBeDefined()
     expect(mock.runCalls).toHaveLength(0)
   })
 
@@ -332,7 +334,7 @@ describe('lifecycle: run gating races', () => {
     await act(async () => mock.emitProgress({ done: 5, total: 0 }))
     expect(c.querySelector('.bar.indeterminate')).not.toBeNull()
     await act(async () => mock.emitProgress({ done: 139, total: 139 }))
-    expect(c.querySelector('.pct')?.textContent).toContain('100%')
+    expect(c.querySelector('.pct')?.textContent).toContain('100 %')
     await done(mock, 1, true)
     expect(c.querySelector('.progress')).toBeNull()
   })

@@ -1,0 +1,10 @@
+# The prebuilt OpenMS installs CI may use on a cache miss, by tree digest
+# (.github/scripts/det-tar.py digest openms-install) and cache key, one per
+# line: "<digest>  <key>". The deps release (deps-openms-<OPENMS_REF, 8>)
+# only carries the archives; an install whose digest is not here is never
+# used (the job builds OpenMS from source). A main push prints the line for
+# an install that is not pinned yet ("OpenMS install not pinned").
+79ea3caf0e7451e3db6c3e63a4f7d2ccbc3044cd1e878ccab61bf13edf5d5b76  openms-70cebcd14442cecd6bcd9794fb6786d3342cacc6-linux-x64-gcc14-glibc2.28-52e7dd6c476738ef9aaeec82329a5f27662da90e052c57c01a1c85cb97d6f7d2-osx13.4-vendor-dotnet8.0.428-recipee4a6b59ad6d6446f-v2
+00875558e99fdb234e68e0d98c6708552dc060f540ba8cc66fd2375e6bf4e5db  openms-70cebcd14442cecd6bcd9794fb6786d3342cacc6-linux-arm64-gcc14-glibc2.28-52e7dd6c476738ef9aaeec82329a5f27662da90e052c57c01a1c85cb97d6f7d2-osx13.4-vendor-dotnet8.0.428-recipee4a6b59ad6d6446f-v2
+f411d04ee8b9c36310350f7c8caa209fe69843da49dc03fc177afa2250ac6876  openms-70cebcd14442cecd6bcd9794fb6786d3342cacc6-macos-arm64-clang19-52e7dd6c476738ef9aaeec82329a5f27662da90e052c57c01a1c85cb97d6f7d2-osx13.4-vendor-dotnet8.0.428-recipee4a6b59ad6d6446f-v2
+4d6ba909cfed3e7714673fef2f704150411853d700264465c92252bd7419195b  windows-x64-openms-70cebcd14442cecd6bcd9794fb6786d3342cacc6-msvc2022-1e02a4c911759d54fcf8baf53ead1de8bbbc9372986337e809ffc7501352bdff-vendor-dotnet8.0.428-recipe02a76a97d34b1411-v2

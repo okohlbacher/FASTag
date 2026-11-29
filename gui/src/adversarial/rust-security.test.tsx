@@ -5,7 +5,7 @@
 import { act, fireEvent, screen } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
-import { click, logText, renderApp, runButton, fileButton } from '../testing/render'
+import { stopNow, click, logText, renderApp, runButton, fileButton } from '../testing/render'
 import manifest from '../params.generated.json'
 
 describe('rust-security: working directory', () => {
@@ -40,6 +40,7 @@ describe('rust-security: cancel exit status', () => {
     await click(fileButton())
     await click(runButton())
     await click(screen.getByRole('button', { name: /Cancel/ }))
+    await stopNow()
     expect(mock.cancelCalls).toBe(1)
     await act(async () => mock.emitDone({ ok: false, code: 1, cancelled: true, message: 'cancelled', runId: mock.lastRunId }))
     expect(logText(c)).toContain('— cancelled (stopped before it finished) —')

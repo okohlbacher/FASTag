@@ -18,7 +18,7 @@ describe('Results running state', () => {
       />
     )
     const s = screen.getByRole('region', { name: 'Running' })
-    expect(s.textContent).toMatch(/run01\.mzML — Tagging spectra 48%/)
+    expect(s.textContent).toMatch(/run01\.mzML — Tagging spectra 48 %/)
     expect(s.textContent).toMatch(/61,204 \/ 127,551 · 1,850\/s · ETA 0:36/)
     const bar = screen.getByRole('progressbar', { name: 'Run progress' })
     expect(bar.getAttribute('aria-valuenow')).toBe('61204')

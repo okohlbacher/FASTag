@@ -231,7 +231,7 @@ nav.viewnav .badge {
 .pill-idle { display: inline-flex; align-items: center; gap: 6px; padding-right: 6px; }
 .pill.busy { color: var(--foreground); }
 button.pill-show {
-  display: flex; align-items: center; gap: var(--space-2); min-width: 0;
+  display: flex; align-items: center; gap: var(--space-2); min-width: 0; overflow: hidden;
   height: 24px; padding: 0; background: none; border: none; color: inherit; font-size: inherit;
 }
 button.pill-show:hover:not(:disabled) { background: none; border: none; text-decoration: underline; }
@@ -244,6 +244,9 @@ button.pill-show:hover:not(:disabled) { background: none; border: none; text-dec
 /* The phase gives way first; the file name is cut only when it alone is too long. */
 .pill-what { flex: 0 1000 auto; overflow: hidden; text-overflow: ellipsis; min-width: 0; color: var(--muted-foreground); }
 .pill-pct, .pill-eta, .pill-batch { font-variant-numeric: tabular-nums; }
+/* A batch's "File 3 of 8 · … left" gives way after the phase, before the
+   file name: in WebKit at 1024 px it ran under Stop… (lane C re-run). */
+.pill-batch { flex: 0 100 auto; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .pill-bar { flex: none; position: relative; width: 64px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; }
 .pill-bar .fill { position: absolute; inset: 0 auto 0 0; background: var(--primary); }
 .pill-bar.indeterminate .fill { width: 35%; animation: slide 1.1s ease-in-out infinite; }
@@ -1216,6 +1219,10 @@ button.help-page-btn {
 button.help-page-btn:hover:not(:disabled) { background: var(--panel); border: none; }
 button.help-page-btn[aria-current='page'] { background: var(--primary-soft); color: var(--primary-text); font-weight: 600; }
 .help-main { overflow: auto; min-height: 0; padding: var(--space-5) var(--space-6) 48px; }
+/* An older FASTag (decision 17): the notice stays at the top of the scrolling
+   Help, and a jump to a section lands below it. */
+.help-main .help-in-place { position: sticky; top: 0; z-index: 1; max-width: 760px; margin: 0 0 var(--space-4); }
+.help-main.in-place { scroll-padding-top: 6rem; }
 .help-page { max-width: 760px; display: flex; flex-direction: column; gap: var(--space-5); line-height: 1.55; }
 .help-page h2 { font-size: var(--text-xl); font-weight: 600; }
 .help-page .lead { margin: calc(-1 * var(--space-4)) 0 0; color: var(--muted-foreground); }
@@ -1362,17 +1369,17 @@ button.tile-open .chev-icon { opacity: 0.6; transition: transform 0.12s; }
 .inspector h3 { font-size: var(--text-sm); font-weight: 600; margin: 0; }
 .inspector.after-run { margin: var(--space-4) 0 0; padding: var(--space-3) 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); }
 .inspector .detected { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; font-size: var(--text-sm); }
-.inspector .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
-.inspector .check { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 10px; border: 1px solid var(--border); border-left-width: 3px; border-radius: var(--radius-sm); font-size: var(--text-sm); overflow-wrap: anywhere; }
-.inspector .check p { margin: 0; }
-.inspector .check-head { display: flex; gap: 6px; align-items: flex-start; }
-.inspector .check-head .icon { margin-top: 3px; flex: none; }
-.inspector .check-block { border-left-color: var(--destructive); }
-.inspector .check-block .check-head { color: var(--destructive-text); }
-.inspector .check-flag { border-left-color: var(--flag); }
-.inspector .check-flag .check-head { color: var(--flag-text); }
-.inspector .check-warn { border-left-color: var(--border); }
-.inspector .check-actions { flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.inspector .checks, .batch-checks .checks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.inspector .check, .batch-checks .check { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-2) 10px; border: 1px solid var(--border); border-left-width: 3px; border-radius: var(--radius-sm); font-size: var(--text-sm); overflow-wrap: anywhere; }
+.inspector .check p, .batch-checks .check p { margin: 0; }
+.inspector .check-head, .batch-checks .check-head { display: flex; gap: 6px; align-items: flex-start; }
+.inspector .check-head .icon, .batch-checks .check-head .icon { margin-top: 3px; flex: none; }
+.inspector .check-block, .batch-checks .check-block { border-left-color: var(--destructive); }
+.inspector .check-block .check-head, .batch-checks .check-block .check-head { color: var(--destructive-text); }
+.inspector .check-flag, .batch-checks .check-flag { border-left-color: var(--flag); }
+.inspector .check-flag .check-head, .batch-checks .check-flag .check-head { color: var(--flag-text); }
+.inspector .check-warn, .batch-checks .check-warn { border-left-color: var(--border); }
+.inspector .check-actions, .batch-checks .check-actions { flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .check-command { display: flex; flex-wrap: wrap; gap: var(--space-2); align-items: center; }
 .check-command code.why { flex: 1 1 100%; }
 .refusal { display: flex; flex-direction: column; gap: var(--space-2); }

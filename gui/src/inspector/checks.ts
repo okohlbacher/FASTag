@@ -69,7 +69,7 @@ const tolOf = (values: Record<string, ParamValue>): string => {
   // "20.0" (the manifest's default) reads as 20.
   return t !== '' && Number.isFinite(Number(t)) ? String(Number(t)) : t
 }
-const pct = (n: number, of: number): string => `${Math.round((100 * n) / of)}%`
+const pct = (n: number, of: number): string => `${Math.round((100 * n) / of)} %`
 const IONTRAP = INSTRUMENTS.find((p) => p.id === 'iontrap-cid')!
 
 /// <stem>.pseudo.mzML, the name FASTag's own refusal proposes
@@ -83,7 +83,8 @@ export function pseudoPath(input: string): string {
 /// The DIAspeXtract call for a raw-DIA input.
 export const diaspextract = (input: string): string[] => ['DIAspeXtract', '-in', input, '-out', pseudoPath(input)]
 
-export const NOT_CHECKED_NO_PROBE = 'The instrument and checks come from the reports after the run.'
+// M11: the reason it was not checked, not only what happens instead.
+export const NOT_CHECKED_NO_PROBE = 'This FASTag program cannot read a file before the run, so the instrument and the checks come from its reports afterwards.'
 
 /// The release asset with the taxonomy k-mer index (versioned, see releaseAssets.ts).
 export { TAXONOMY_ASSET }
@@ -97,7 +98,7 @@ export function noTaxdbCheck(values: Record<string, ParamValue>, taxonomy: Taxon
   const where = taxonomy.expected ? `at ${taxonomy.expected}` : 'beside FASTag (there is no taxonomy folder)'
   const how = explicit
     ? 'Point the taxonomy index field at an existing tax_k7.taxdb, or clear it to use the one beside FASTag.'
-    : `Download ${TAXONOMY_ASSET} from the FASTag release page, unpack it, and copy tax_k7.taxdb from its share-FASTag-taxonomy folder into ${
+    : `Reinstall FASTag: its installers carry the index. Or download ${TAXONOMY_ASSET} from the FASTag release page, unpack it, and copy tax_k7.taxdb from its share-FASTag-taxonomy folder into ${
         taxonomy.dir ?? 'a folder of your choice'
       }${taxonomy.fromEnv ? ' (the folder FASTAG_TAXONOMY_DIR names)' : ''}${
         /^[A-Za-z]:\\Program Files/i.test(taxonomy.dir ?? '') ? ' (writing there needs an administrator)' : ''
@@ -106,7 +107,7 @@ export function noTaxdbCheck(values: Record<string, ParamValue>, taxonomy: Taxon
     id: 'no-taxdb',
     level: 'block',
     title: 'The species report needs the taxonomy index',
-    detail: `The species report needs the taxonomy k-mer index (tax_k7.taxdb, about 1.1 GB), and it is not found ${where}. FASTag would stop before tagging. ${how} Or run without the species report.`,
+    detail: `The species report needs the taxonomy k-mer index (tax_k7.ftz, packed, 219 MB, as the installers ship it, or tax_k7.taxdb, about 1.1 GB), and it is not found ${where}. FASTag would stop before tagging. ${how} Or run without the species report.`,
     faq: 'faq-species-reference',
     source: 'the settings and the installed files',
     fix: { label: 'Run without the species report', params: { species: false } }
@@ -278,7 +279,7 @@ export function missingDataChecks(values: Record<string, ParamValue>, data: Data
       level: 'warn',
       title: 'This FASTag program does not say how it reads Alkylation proteome auto',
       detail:
-        'It has no -data_paths, so the app cannot tell whether its alkylation report calls the reagent from the tags alone (as the current FASTag does) or places the tags on the shipped human proteome (as FASTag before the call from the tags did). The run is not held. Use the FASTag the app ships for the call from the tags alone, or name the proteome of your sample.',
+        'It cannot report where its data is, so the app cannot tell whether its alkylation report calls the reagent from the tags alone (as the current FASTag does) or places the tags on the shipped human proteome (as FASTag before the call from the tags did). The run is not held. Use the FASTag the app ships for the call from the tags alone, or name the proteome of your sample.',
       faq: 'faq-shipped-data',
       source: 'the FASTag program and the settings'
     })
@@ -297,7 +298,7 @@ export function reconProteomeCapabilityCheck(values: Record<string, ParamValue>,
     level: 'block',
     title: 'This FASTag program has no shipped proteomes for the placements',
     detail:
-      'The run would send -recon_proteome, which this FASTag program (older than the app) does not know: it would stop before tagging. Use the FASTag the app ships, give a protein database (FASTA) for the placements, or choose no shipped proteome.',
+      'The run would send a shipped proteome for the placements, which this FASTag program (older than the app) does not know: it would stop before tagging. Use the FASTag the app ships, give a protein database (FASTA) for the placements, or choose no shipped proteome.',
     faq: 'faq-shipped-data',
     source: 'the FASTag program and the settings',
     fix: { label: 'Use no shipped proteome', params: { recon_proteome: '' } }
@@ -361,6 +362,10 @@ function etdAdvice(input: string, hybrid: boolean): string {
     ? 'Choose the Orbitrap EThcD preset under Instrument, or set Ion series to auto and Hybrid ion series to both (Advanced, Charge and ions).'
     : 'Choose the Orbitrap ETD preset under Instrument, or set Ion series to auto or cz (Advanced, Charge and ions).'
 }
+
+/// A probe that ended with the exit code of a file a run cannot read
+/// (useInspector whyFailed: "exit code 3: …").
+const UNREADABLE = /^exit code [1-6]\b/
 
 /// The checks before a run of @p input with @p values. @p probe: the probe's
 /// output, null when there is none (no -probe_input, or not run yet);
@@ -441,7 +446,21 @@ export function preStartChecks(o: {
 
   let notChecked: string | null = null
   if (!o.supported) notChecked = NOT_CHECKED_NO_PROBE
-  else if (o.probeError) notChecked = `Not checked before the run: the probe failed (${o.probeError}).`
+  else if (o.probeError && UNREADABLE.test(o.probeError)) {
+    // The probe reads the file as a run does and exits as a run would (1 to
+    // 6: not found, not readable, not a spectra file): a red flag, so Run
+    // waits for the fix or Run anyway (A-4 of the 1.16.5 UI test; the issue
+    // review: a probe failure the run would not hit must not stop it).
+    checks.push({
+      id: 'unreadable-input',
+      level: 'flag',
+      title: 'FASTag could not read this file',
+      detail: `Reading the file before the run failed (${o.probeError}); a run would most likely stop with the same error. Check that the file exists, can be read and is a complete spectra file, then choose Check again, or Run anyway.`,
+      faq: 'faq-inspector',
+      source: 'the probe'
+    })
+    return { checks, detected: null, notChecked: null, pending: false }
+  } else if (o.probeError) notChecked = `Not checked before the run: the probe failed (${o.probeError}).`
   else if (probe && probe.status === 'newer')
     notChecked = `Not checked before the run: the probe writes format ${probe.format}, newer than this app reads (${PROBE_FORMAT}).`
   else if (probe && probe.status !== 'ok') notChecked = 'Not checked before the run: the probe output is incomplete.'
@@ -525,7 +544,7 @@ export function preStartChecks(o: {
       id: 'iontrap-ppm-tagged',
       level: 'warn',
       title: `Ion-trap MS2 with a ${tolOf(values)} ppm tolerance: tagged at ${itmsTol} Da`,
-      detail: `The filter strings of ${facts.ms2FilterItms} probed MS2 of ${instrumentText(facts) ?? 'this instrument'} say ITMS (read in the ion trap). Tolerance by analyzer is on, so FASTag tags them at ${itmsTol} Da; the placement and mass-shift reports use the ${tolOf(values)} ppm fragment tolerance. ${presetText(IONTRAP)} is the preset for them.`,
+      detail: `The filter strings of ${facts.ms2FilterItms} probed MS2 of ${instrumentText(facts) ?? 'this instrument'} say ITMS (read in the ion trap). Tolerance by analyser is on, so FASTag tags them at ${itmsTol} Da; the placement and mass-shift reports use the ${tolOf(values)} ppm fragment tolerance. ${presetText(IONTRAP)} is the preset for them.`,
       faq: 'faq-tolerance-warning',
       source: 'the probe',
       fix: { label: `Use ${presetText(IONTRAP)}`, instrument: IONTRAP.id }
@@ -585,7 +604,12 @@ export function preStartChecks(o: {
       id: 'stale-index',
       level: 'warn',
       title: probe.index.state === 'stale' ? 'The mzML index does not match the file' : 'The mzML file has no index',
-      detail: 'FASTag finds the spectra by reading the whole file once more. The results are not affected; re-indexing the file (for example with OpenMS FileConverter) skips that pass.',
+      // A-3 of the 1.16.5 UI test: a stale index is also what a damaged
+      // file shows, and the run then stops; no promise about the results.
+      detail:
+        probe.index.state === 'stale'
+          ? 'The file was changed after it was indexed, or it is damaged. FASTag finds the spectra by reading the whole file once more; if a spectrum cannot be read, the run stops with an error. Re-indexing an intact file (for example with OpenMS FileConverter) skips that pass.'
+          : 'FASTag finds the spectra by reading the whole file once more, which takes a little longer. Indexing the file (for example with OpenMS FileConverter) skips that pass.',
       faq: 'faq-stale-index',
       source: 'the probe'
     })

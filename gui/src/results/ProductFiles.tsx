@@ -13,11 +13,17 @@ import { useState, type JSX } from 'react'
 import { baseName } from '../digestReport'
 import { revealLabel } from '../app/paths'
 
+/// The file manager's own words: app/paths revealLabel(), the one helper
+/// (owner decision: Show in Finder, Show in Explorer, Show in folder).
+export const showInFolderLabel = revealLabel
+
 export interface ProductFile {
   label: string
   path: string
   /// Why it is a file here, e.g. "idXML, for identification tools; not shown here".
   note?: string
+  /// false: no Open button (a TSV report, which the system may not open).
+  openable?: boolean
 }
 
 export default function ProductFiles({ files, label = 'Files' }: { files: readonly ProductFile[]; label?: string }): JSX.Element | null {
@@ -38,9 +44,9 @@ export default function ProductFiles({ files, label = 'Files' }: { files: readon
               window.fastag.revealOutput(f.path, false).catch(fail('reveal', f.path))
             }}
           >
-            {revealLabel()}: {f.label} ({baseName(f.path)})
+            {showInFolderLabel()}: {f.label} ({baseName(f.path)})
           </button>
-          <button
+          {f.openable !== false && <button
             type="button"
             className="secondary small"
             title={f.path}
@@ -51,7 +57,7 @@ export default function ProductFiles({ files, label = 'Files' }: { files: readon
             }}
           >
             Open with default app
-          </button>
+          </button>}
           {f.note && <span className="muted">{f.note}</span>}
         </div>
       ))}
