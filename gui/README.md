@@ -160,14 +160,14 @@ gui/
     src/fastag.rs      resolve/probe the binary, run it (its events to the job's Channel), cancel
     src/events.rs      RunEvent (Log/Progress/Phase/Done) and the batching: one Log{lines} per 75 ms or 500 lines
     src/progress.rs    phase labels from the CLI's output (tests/fixtures/stderr) and the ETA from a weighted rate
-    src/outputs.rs     the files a run writes (from its argv); after a run that did not finish, removes what it
-                       wrote at them (a file the run did not touch stays: the CLI writes to a temporary
-                       file and renames it once finished) and its .part/.qtmp temporary files
+    src/outputs.rs     the files a run writes (from its argv); after a run that did not finish, says which
+                       outputs are unchanged and which it left (never deletes at an output path) and
+                       removes the run's own temporary files (the CLI's .fastag-tmp staging, .part/.qtmp)
     src/lifetime.rs    process lifetime: the one spawner thread every CLI child starts from, PDEATHSIG
                        (Linux), the per-run watchdog (Unix), the per-run kill-on-close job (Windows)
     src/sweep.rs       the marker (with a heartbeat) of a running run; at startup, interrupted runs
-                       recorded and their leftovers (.part, .incomplete, the outputs they wrote while
-                       alive) offered for removal
+                       recorded and their leftovers (.part, .incomplete, the CLI's staged files and the
+                       outputs they left while alive) offered for removal
     src/close_guard.rs asks before a window close or Cmd+Q kills an active run
     src/settings.rs    named presets (diffs) + last-used in a tauri-plugin-store file (settings.json
                        in the app config dir); migrates the v1 file once (kept as settings.v1.json.bak)
@@ -720,7 +720,7 @@ and, for the probe, the unpacked tarball before a tag). In real mode the
 cancel spec runs the E. coli fixture's spectra repeated 500 times
 (`e2e-tauri/mzml.mjs`, `E2E_CANCEL_COPIES`) on one thread, clicks Cancel once
 the run is under way, answers the question with Stop now, and asserts the run
-was cancelled, no output left at its paths and no CLI process left. `E2E_ONLY` picks specs by name. Results go to
+was cancelled, no staged file left and no CLI process left. `E2E_ONLY` picks specs by name. Results go to
 `e2e-tauri/results/`.
 
 Setup (P2a): `setup/setupScreen.app.test.tsx` renders the window as it starts
