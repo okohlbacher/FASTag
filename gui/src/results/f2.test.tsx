@@ -19,7 +19,8 @@ import ReconView, { interpText, MIN_SPECTRA_SHOWN } from './ReconView'
 import ReportTable, { qcSummary } from './ReportTable'
 import { QC_HOW_TO_READ, TAG_YIELD_SHORT, qcTiles } from './qcModel'
 import ResultsTable, { columnLabel, columnTitle, EVALUE_TITLE } from '../ResultsTable'
-import { digestFiles, shortlistFiles, workflowReportsOf } from './workflowReports'
+import { workflowReportsOf } from './workflowReports'
+import { REPORT_PARAMS } from '../app/paths'
 import speciesTsv from '../fixtures/cli-1.15/workflows/species/run01.tags.species.tsv?raw'
 import speciesOut from '../fixtures/cli-1.15/workflows/species/run01.stdout?raw'
 import speciesErr from '../fixtures/cli-1.15/workflows/species/run01.stderr?raw'
@@ -176,9 +177,9 @@ describe('B-1: the charge check and the alkylation from tags have a view', () =>
     expect(screen.getByRole('heading', { name: 'Precursor charge check' })).toBeDefined()
     expect(screen.getByRole('heading', { name: 'Alkylation from tags' })).toBeDefined()
     expect(screen.getByRole('table', { name: 'Precursor charge verdicts' }).textContent).toMatch(/agree.*123/)
-    const w = workflowReportsOf({ out: '/d/run01.tags.tsv', check_header_out: '/d/run01.check_header.tsv', alkylation_tags_out: '/d/run01.alkylation_tags.tsv', fasta_out: '/d/r.fasta' })
-    expect(digestFiles(w).map((f) => f.path)).toEqual(['/d/run01.alkylation_tags.tsv', '/d/run01.check_header.tsv'])
-    expect(shortlistFiles(w).map((f) => f.path)).toEqual(['/d/r.fasta'])
+    // A run reads both as its reports (and names them when not written).
+    expect(REPORT_PARAMS).toEqual(expect.arrayContaining(['alkylation_tags_out', 'check_header_out']))
+    expect(workflowReportsOf({ out: '/d/run01.tags.tsv', check_header_out: '/d/c.tsv', fasta_out: '/d/r.fasta' }).files).toEqual([{ label: 'reduced FASTA', path: '/d/r.fasta' }])
   })
 })
 
@@ -344,22 +345,76 @@ describe('A-5 and A-6: a cancelled or failed run on the Results page', () => {
     expect(screen.getByText('No results: the last run failed')).toBeDefined()
     void mock
   })
-  it('failed, adversarial: a refusal long after the last failed run, or an old record, takes no workflow from it', async () => {
+  it('failed, adversarial: a later refusal, an old record, or another report on the page takes no workflow from it', async () => {
     installMockBridge()
     const end = Date.now()
     const rec = (at) => [{ id: 'r1', input: '/d/run01.mzML', status: 'failed', workflow: 'characterize', start: at - 1000, end: at, argv: [], outputs: [], params: {}, cleanup: { removed: [] } }]
-    // The failure banner of a refusal now; the run that failed a minute ago.
-    window.fastag.historyList = vi.fn(async () => rec(end - 60_000))
-    const { unmount } = render(
-      <ResultTabs {...base} failure={{ title: 'Not started', reasons: [{ text: 'refused' }] }} lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: false, at: end - 60_000, ms: 1000, cleaned: 0 }} />
-    )
+    const last = { input: '/d/run01.mzML', ok: false, cancelled: false, at: end, ms: 1000, cleaned: 0 }
+    window.fastag.historyList = vi.fn(async () => rec(end))
+    // The run's own failure: its context; then a refusal five seconds later on the same lastRun: none.
+    const { rerender, unmount } = render(<ResultTabs {...base} failure={{ title: 'run01.mzML failed (exit 5)', reasons: [] }} lastRun={last} />)
+    await flush()
+    expect(document.querySelector('.run-workflow')?.textContent).toBe('Characterize a run')
+    rerender(<ResultTabs {...base} failure={{ title: 'Not started: an output is also an input', reasons: [] }} lastRun={last} />)
+    await flush()
+    expect(document.querySelector('.run-workflow')).toBeNull()
+    // Dismissing the refusal does not bring the old run back.
+    rerender(<ResultTabs {...base} failure={null} lastRun={last} />)
     await flush()
     expect(document.querySelector('.run-workflow')).toBeNull()
     unmount()
     // The newest record is an older failure of the same input.
     window.fastag.historyList = vi.fn(async () => rec(end - 600_000))
-    render(<ResultTabs {...base} failure={{ title: 'FASTag failed', reasons: [{ text: 'exit 5' }] }} lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: false, at: end, ms: 1000, cleaned: 0 }} />)
+    const second = render(<ResultTabs {...base} failure={{ title: 'FASTag failed', reasons: [{ text: 'exit 5' }] }} lastRun={last} />)
     await flush()
     expect(document.querySelector('.run-workflow')).toBeNull()
+    second.unmount()
+    // A report of another run opened after the failure: the page is that report's.
+    window.fastag.historyList = vi.fn(async () => rec(end))
+    render(<ResultTabs {...base} reports={{ list: [parseReport(checkHeader, '/d/b.check_header.tsv')], errors: [] }} failure={{ title: 'x failed', reasons: [] }} lastRun={last} />)
+    await flush()
+    expect(document.querySelector('.run-workflow')).toBeNull()
+  })
+
+})
+
+// Review round 2.
+import { jobCells } from '../run/batchSummary'
+import { exportCell } from './DataTable'
+import MassGapChart from './MassGapChart'
+
+describe('review round 2', () => {
+  it('a run with only the alkylation report from tags: the Overview tile and the Batch cell read it', () => {
+    const at = parseReport(alkTags, '/d/run01.alkylation_tags.tsv')
+    const o = buildOverview({ log: realLog.split('\n'), reports: [at], species: null, census: null, params: { alkylation_tags_out: '/d/run01.alkylation_tags.tsv' }, instrument: null })
+    const a = tile(o, 'alkylation')
+    expect(a).toMatchObject({ value: 'no call', tone: 'nocall' })
+    const c = jobCells({ log: realLog.split('\n'), reports: [at], species: null, census: null, params: { alkylation_tags_out: '/d/run01.alkylation_tags.tsv' } })
+    expect(c.cells.alkylation.text).toBe('no call')
+    expect(c.tags).toBe(6175)
+  })
+  it('an export writes counts without thousands separators, as shown otherwise', () => {
+    const col = (num, text) => ({ id: 'x', label: 'X', num, text: () => text })
+    expect(exportCell(col(true, '1,234,567'), 0)).toBe('1234567')
+    expect(exportCell(col(true, '2.4 × 10⁻⁵'), 0)).toBe('2.4 × 10⁻⁵')
+    expect(exportCell(col(false, 'A,B,C'), 0)).toBe('A,B,C')
+  })
+  it('the Bins export protects every file the chart reads', async () => {
+    const mock = installMockBridge()
+    window.fastag.saveFile = vi.fn(async () => '/d/run.massgap.tsv')
+    const protects = []
+    window.fastag.writeSummary = vi.fn(async (_d, _t, p) => void protects.push(p))
+    render(<MassGapChart bins={[{ gap: 15.995, key: '15.9950', spectra: 3 }]} window={0.5} source="run.delta.tsv" sourcePath="/d/run.delta.tsv" sourcePaths={['/d/run.massgap.tsv', '/d/run.delta.tsv']} />)
+    await click(screen.getByRole('button', { name: 'Bins' }))
+    await click(screen.getByRole('button', { name: 'Export shown rows…' }))
+    await flush()
+    expect(screen.getByText(/^Not written: \/d\/run\.massgap\.tsv is the table shown/)).toBeDefined()
+    expect(protects).toEqual([])
+    void mock
+  })
+  it('the Species tab bounds the evidence by the MS2 count when the log has no Species line', () => {
+    installMockBridge()
+    render(<SpeciesPanel report={speciesFromTsv(realSpecies, '/d/s.tsv')} enabled tooShort={null} contributed={null} totalMs2={139} />)
+    expect(screen.getByTestId('species-low-evidence').textContent).toMatch(/^Too little evidence \(at most 139 spectra\)\. At most 139 spectra \(the MS2 spectra read for tags\) can have given taxon evidence/)
   })
 })

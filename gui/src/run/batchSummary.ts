@@ -141,6 +141,8 @@ export type SentReport =
   | 'label_out'
   | 'massgap_out'
   | 'alkylation_out'
+  | 'alkylation_tags_out'
+  | 'check_header_out'
   | 'qc_out'
   | 'species_out'
   | 'delta_out'
@@ -335,10 +337,12 @@ export function jobCells(d: JobData): { tags: number | null; cells: Record<Summa
   const w = workflowCells(d)
   // The alkylation report's call when one was written (it counts for the
   // majority); else the mass-gap counts, which are no call.
-  const alkReport = kind('alkylation')
+  // The full report, else the one read off the tags alone (F2, B-1).
+  const alkReport = kind('alkylation') ?? kind('alkylationTags')
+  const alkKey: SentReport = alkReport?.kind === 'alkylationTags' || (!alkReport && !d.unread?.alkylation_out && d.unread?.alkylation_tags_out) ? 'alkylation_tags_out' : 'alkylation_out'
   const alk = alkReport ? alkylationReportCall(alkReport) : null
-  const alkylation: Cell = alkReport || d.unread?.alkylation_out
-    ? or('alkylation_out', { text: a.value, call: alk?.status === 'call' && a.tone === 'call' ? (alk.reagent ?? null) : null, note: a.note })
+  const alkylation: Cell = alkReport || d.unread?.alkylation_out || d.unread?.alkylation_tags_out
+    ? or(alkKey, { text: a.value, call: alk?.status === 'call' && a.tone === 'call' ? (alk.reagent ?? null) : null, note: a.note })
     : or('massgap_out', { text: a.value, call: null, note: a.note })
   return {
     tags: parseLog(d.log).written,
@@ -411,7 +415,7 @@ export function buildSummary(jobs: readonly BatchJob[], data: ReadonlyMap<string
   // Alkylation is off by default: its column only when a job asked for the
   // alkylation or mass-gap report (the Overview shows its tile alike).
   const sent = (d: JobData, k: string): boolean => typeof d.params[k] === 'string' && d.params[k] !== ''
-  const alkAsked = [...data.values()].some((d) => sent(d, 'alkylation_out') || sent(d, 'massgap_out'))
+  const alkAsked = [...data.values()].some((d) => sent(d, 'alkylation_out') || sent(d, 'alkylation_tags_out') || sent(d, 'massgap_out'))
   const columns = alkAsked ? all : all.filter((c) => c !== 'alkylation')
   const base = jobs.map((j) => {
     const done = j.status === 'done'

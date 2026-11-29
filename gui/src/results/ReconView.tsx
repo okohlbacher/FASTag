@@ -349,7 +349,7 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
           The gap chart is hidden while By residue pools {pooled} mass-shift tables: it shows the opened run only. This table only brings it back.
         </p>
       ) : bins.length > 0 ? (
-        <MassGapChart bins={bins} peaks={peaks} window={win} windowAssumed={winAssumed} source={baseName(tables.delta ?? massgap?.path ?? '')} sourcePath={tables.delta ?? massgap?.path} />
+        <MassGapChart bins={bins} peaks={peaks} window={win} windowAssumed={winAssumed} source={baseName(tables.delta ?? massgap?.path ?? '')} sourcePath={tables.delta ?? massgap?.path} sourcePaths={sources} />
       ) : (
         !loading && <p className="muted">No gap rows to draw.</p>
       )}

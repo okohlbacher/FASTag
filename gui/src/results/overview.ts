@@ -393,7 +393,8 @@ export function buildOverview(i: OverviewInputs): Overview {
   const protease = proteaseCall(digest)
   const lab = labelCall(label)
   const alk = alkylationCall(massgap)
-  const alkReport = kind('alkylation')
+  // The full report, else the one read off the tags alone (B-1, review round 2).
+  const alkReport = kind('alkylation') ?? kind('alkylationTags')
   const alkCall = alkReport ? alkylationReportCall(alkReport) : null
   const rank = reportRank(i.species, i.params['species_rank'])
   const sp = speciesCall(i.species, rank)
@@ -1165,7 +1166,7 @@ export function shownTiles(o: Overview, params: Record<string, unknown>): { figu
     protease: on('digest_out'),
     genus: on('species'),
     label: on('label_out'),
-    alkylation: on('alkylation_out') || on('massgap_out')
+    alkylation: on('alkylation_out') || on('alkylation_tags_out') || on('massgap_out')
   }
   return { figures: o.figures.filter((t) => want[t.id]), calls: o.calls.filter((t) => want[t.id]) }
 }

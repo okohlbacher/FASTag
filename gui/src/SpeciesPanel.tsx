@@ -2,7 +2,7 @@ import { useMemo, useState, type JSX, type ReactNode } from 'react'
 import type { SpeciesReport, Taxon } from './types'
 import { baseName, fmt, fmtQ } from './digestReport'
 import { IconFlag, IconWarning } from './icons'
-import { DA_SPECIES_CAVEAT, DECOY_CALL, SPECIES_MIN_SPECTRA } from './results/overview'
+import { DA_SPECIES_CAVEAT, DECOY_CALL, SPECIES_MIN_SPECTRA, speciesLowEvidence } from './results/overview'
 import { ExportShown, exportName } from './results/exportRows'
 import { EValue } from './ResultsTable'
 import ReportHeader from './results/ReportHeader'
@@ -161,7 +161,10 @@ export default function SpeciesPanel({
   const counted = deconvolved ? 'adjusted' : 'observed'
   const da = daTolerance != null
   // C2: below the species evidence cutoff the ranking is no result.
-  const low = !hasCalls && contributed != null && contributed < minSpectra
+  // As the Overview decides it (overview speciesLowEvidence): the log's
+  // count, else the MS2 spectra read as an upper bound on it.
+  const lowEv = hasCalls ? null : speciesLowEvidence(contributed, { species_call_min_units: minSpectra }, totalMs2)
+  const low = !!lowEv
   // The taxon with the lowest q-value, when it is not the first: on a
   // small run q is the better guide (README, Species).
   const qs = report.taxa.filter((t) => t.q != null)
@@ -195,8 +198,8 @@ export default function SpeciesPanel({
         <p className="banner warn" role="note" data-testid="species-low-evidence">
           <IconWarning />
           <span>
-            <strong>Too little evidence ({contributed!.toLocaleString('en-US')} spectra).</strong>{' '}
-            {contributed!.toLocaleString('en-US')} spectra gave taxon evidence, fewer than the {minSpectra.toLocaleString('en-US')} a species
+            <strong>Too little evidence ({lowEv!.atMost ? 'at most ' : ''}{lowEv!.spectra.toLocaleString('en-US')} spectra).</strong>{' '}
+            {lowEv!.atMost ? `At most ${lowEv!.spectra.toLocaleString('en-US')} spectra (the MS2 spectra read for tags) can have given` : `${lowEv!.spectra.toLocaleString('en-US')} spectra gave`} taxon evidence, fewer than the {minSpectra.toLocaleString('en-US')} a species
             call needs. The ranking below is shown for reference: do not read its first taxon as the sample&apos;s organism, nor
             choose a search database from it.
           </span>

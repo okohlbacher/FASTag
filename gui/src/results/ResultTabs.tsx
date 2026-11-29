@@ -4,7 +4,7 @@
 // (GUI-DESIGN 3 S3), and the running state over the tabs while a single run
 // goes (S2).
 
-import { useEffect, useMemo, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
+import { useEffect, useMemo, useRef, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import type { ResultsView, RunRecord, SpeciesReport, SpectrumSupport } from '../types'
 import type { LastRun } from '../run/runReducer'
 import ResultsTable from '../ResultsTable'
@@ -24,7 +24,7 @@ import OverviewPanel from './OverviewPanel'
 import { daSpeciesTolerance, speciesMinSpectra, type Overview, type TileAction } from './overview'
 import ReconView from './ReconView'
 import ReportTable from './ReportTable'
-import { EXTRA_REPORT, digestFiles, shortlistFiles, shownArtifact, type WorkflowReports } from './workflowReports'
+import { shownArtifact, workflowPaths, type WorkflowReports } from './workflowReports'
 import GlycoTable from './GlycoTable'
 import { TAB_LABEL, focusTab } from './tileLinks'
 import SpectrumPanel, { type SpectrumSource, type SpectrumTarget } from '../spectrum/SpectrumPanel'
@@ -216,7 +216,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     species: !!species,
     shortlist: !!wr.shortlist,
     triage: !!wr.triage || !!wr.censusSummary,
-    digest: reports.list.length > 0 || reports.errors.length > 0 || digestFiles(wr).length > 0,
+    digest: reports.list.length > 0 || reports.errors.length > 0,
     glyco: !!tables.glyco
   }, p.workflow)
   // A tab whose content is gone (a new run started, or the Spectrum tab with
@@ -311,17 +311,29 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
 
   // A-6: a failed run has no Overview; its workflow and input come from
   // its run record, so the page still says what failed. Only for the last
-  // run that started and failed (lastRun), with no other result on the page
-  // (a table kept from another input would read as the failed run's), and
-  // not under a later failure (a run refused before it started writes no
-  // record: the failure banner then belongs to that refusal).
+  // run that started and failed (lastRun), whose failure banner came with
+  // it (a run refused before it started writes no record and leaves lastRun
+  // as it was: its banner is not that run's), and with nothing else on the
+  // page (a table or report kept from another run would read as its).
   const [failedRun, setFailedRun] = useState<{ input: string; workflow: string | null } | null>(null)
   const lastFailed = p.lastRun && !p.lastRun.ok && !p.lastRun.cancelled ? p.lastRun : null
-  // When the failure banner appeared: a run's failure comes with its lastRun.
-  const [failureAt, setFailureAt] = useState<number | null>(null)
-  useEffect(() => setFailureAt(failure ? Date.now() : null), [failure])
-  const failureIsTheRun = !failure || (failureAt != null && lastFailed != null && Math.abs(failureAt - lastFailed.at) < FAILED_RUN_SLACK_MS)
-  const failedNow = !!lastFailed && !p.overview && !running && !results && failureIsTheRun
+  // The lastRun a failure banner was paired with: the banner that arrives
+  // with a new failed lastRun (one render) is the run's; a later banner on
+  // the same lastRun (a refusal) is not. Dismissing the banner keeps it.
+  const [pairedAt, setPairedAt] = useState<number | null>(null)
+  const consumedAt = useRef<number | null>(null)
+  useEffect(() => {
+    if (!failure) return
+    if (lastFailed && consumedAt.current !== lastFailed.at) {
+      consumedAt.current = lastFailed.at
+      setPairedAt(lastFailed.at)
+    } else setPairedAt(null)
+    // Only a new banner decides; lastFailed is read as it is then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [failure])
+  const otherContent =
+    !!results || !!p.overview || !!species || reports.list.length > 0 || reports.errors.length > 0 || !!batchMiss || Object.keys(tables).length > 0 || workflowPaths(wr).length > 0
+  const failedNow = !!lastFailed && pairedAt === lastFailed.at && !running && !otherContent
   useEffect(() => {
     if (!failedNow || !lastFailed) {
       setFailedRun(null)
@@ -368,7 +380,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
       </>
     ) : null
   // B-1: a Digest tab that holds the precursor charge check only is named for it.
-  const digestKinds = [...reports.list.map((r) => r.kind === 'chargeCheck'), ...digestFiles(wr).map((f) => f.label === EXTRA_REPORT.chargeCheck)]
+  const digestKinds = reports.list.map((r) => r.kind === 'chargeCheck')
   const digestLabel = digestKinds.length > 0 && digestKinds.every(Boolean) && reports.errors.length === 0 ? 'Charge check' : TAB_LABEL.digest
   const tabStrip = (
     <div className="tabs localnav">
@@ -548,7 +560,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               kind={tab}
               path={wr[tab]!}
               gen={reports.workflowGen?.[tab]}
-              files={tab === 'shortlist' ? shortlistFiles(wr) : undefined}
+              files={tab === 'shortlist' ? wr.files : undefined}
               openSpectrum={tab === 'triage' && spectrumOn ? (sp) => openSpectrum(sp, null) : undefined}
               params={tab === 'triage' ? (p.overview?.params ?? p.spectrumRun?.params ?? rec?.params ?? null) : undefined}
               summaryPath={tab === 'triage' ? wr.censusSummary : undefined}
@@ -627,7 +639,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
           </div>
         ) : tab === 'digest' ? (
           <div className="tablewrap">
-            <DigestPanel reports={reports.list} errors={reports.errors} onOpen={p.openReport} extra={digestFiles(wr)} gen={reports.workflowGen} />
+            <DigestPanel reports={reports.list} errors={reports.errors} onOpen={p.openReport} />
           </div>
         ) : tab === 'species' ? (
           <div className="tablewrap">

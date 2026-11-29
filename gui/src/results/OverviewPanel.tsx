@@ -11,6 +11,7 @@ import type { Tab } from '../app/viewStore'
 import { leadTiles, settingWords, shownTiles, type Overview, type Tile, type TileAction } from './overview'
 import { TAB_LABEL, tileTarget, type TileTarget } from './tileLinks'
 import { PRODUCTS } from '../setup/products'
+import { PARAM_BY_NAME, humanName } from '../paramLayout'
 
 export interface OverviewPanelProps {
   overview: Overview
@@ -55,7 +56,8 @@ export function notWrittenReason(label: string, notes: readonly string[], params
   const p = PRODUCTS.find((x) => x.label.toLowerCase() === label.toLowerCase())
   if (!p) return null
   const own = notes.find((l) => l.startsWith(`-${p.param}:`) || l.startsWith(`-${p.param} `))
-  if (own) return own.replace(new RegExp(`^-${p.param}:?\\s*`), '').replace(/\s+$/, '')
+  // The option's own name left out; any other option in its words (Setup's).
+  if (own) return own.replace(new RegExp(`^-${p.param}:?\\s*`), '').replace(/\s+$/, '').replace(/-\b([a-z]+(?:_[a-z0-9]+)+)\b/g, (m, n: string) => (PARAM_BY_NAME.has(n) ? humanName(n) : m))
   const path = params?.[p.param]
   const file = typeof path === 'string' && path.trim() ? (path.split(/[\\/]/).pop() ?? '') : ''
   const failed = file ? notes.find((l) => l.startsWith('Failed writing ') && l.includes(file)) : undefined

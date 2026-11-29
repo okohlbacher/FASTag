@@ -67,6 +67,14 @@ export interface DataTableProps {
   exportAs?: (Omit<ExportSpec, 'head' | 'row'> & Partial<Pick<ExportSpec, 'head' | 'row'>>) | null
 }
 
+/// A cell as an export writes it: as shown, a count without its thousands
+/// separators ("1,234" reads 1234 in a spreadsheet, not text). The sort key
+/// is no stand-in: some columns sort by another quantity than they show.
+export function exportCell(c: Column, id: number): string {
+  const t = c.text(id)
+  return c.num ? t.replace(/(\d),(?=\d{3}(?!\d))/g, '$1') : t
+}
+
 /// The ids of @p ids in the order of @p col (stable: ties keep file order).
 export function sortIds(ids: ArrayLike<number>, col: Column | undefined, desc: boolean): number[] {
   const out = Array.from(ids)
@@ -207,7 +215,7 @@ export default function DataTable({ label, columns, ids, total, empty, sort: ini
               name: exportAs.name,
               protect: exportAs.protect,
               head: exportAs.head ?? columnsNow.current.map((c) => c.label),
-              row: exportAs.row ?? ((id) => columnsNow.current.map((c) => c.text(id)))
+              row: exportAs.row ?? ((id) => columnsNow.current.map((c) => exportCell(c, id)))
             }}
             ids={() => order}
           />

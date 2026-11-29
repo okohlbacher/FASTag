@@ -45,8 +45,11 @@ export interface MassGapChartProps {
   windowAssumed?: boolean
   /// The file the bins come from, for the caption.
   source: string
-  /// The file the bins come from, by full path: Export shown rows never writes over it.
+  /// The file the bins come from, by full path (the export's default name).
   sourcePath?: string
+  /// Every file the chart reads (the mass-shift table and the mass-gap
+  /// report): Export shown rows never writes over any of them.
+  sourcePaths?: readonly string[]
 }
 
 // The SVG's own coordinates; it scales to the card's width.
@@ -122,7 +125,7 @@ function binName(b: GapBin): string | null {
   return it ? it.name : null
 }
 
-export default function MassGapChart({ bins, peaks = [], window, windowAssumed = false, source, sourcePath }: MassGapChartProps): JSX.Element {
+export default function MassGapChart({ bins, peaks = [], window, windowAssumed = false, source, sourcePath, sourcePaths = [] }: MassGapChartProps): JSX.Element {
   // The modification window first: where the bundled deltas lie.
   const [range, setRange] = useState<GapRange>('mods')
   const [view, setView] = useState<'chart' | 'table'>('chart')
@@ -335,7 +338,7 @@ export default function MassGapChart({ bins, peaks = [], window, windowAssumed =
             ids={listedIds}
             total={listedIds.length}
             sort={{ column: 'spectra', desc: true }}
-            exportAs={sourcePath ? { name: exportName(sourcePath, 'gap_bins_shown'), protect: [sourcePath] } : null}
+            exportAs={sourcePath ? { name: exportName(sourcePath, 'gap_bins_shown'), protect: [...new Set([sourcePath, ...sourcePaths])] } : null}
           />
           <UnshiftedLine n={unshiftedSpectra} />
         </>

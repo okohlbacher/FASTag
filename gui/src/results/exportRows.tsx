@@ -34,15 +34,30 @@ function sameName(a: string, b: string): boolean {
 /// Resolves with what to tell the user, or null when the dialog was
 /// cancelled.
 export async function exportRows(spec: ExportSpec, ids: readonly number[]): Promise<{ ok: boolean; text: string } | null> {
-  const dest = await window.fastag.saveFile(spec.name, ['tsv', 'csv'])
+  // The rows as they are now, before the save dialog: a table that changes
+  // while it is open (a report still loading) must not mix into them.
+  let head: readonly string[]
+  let body: (readonly string[])[]
+  try {
+    head = [...spec.head]
+    body = ids.map((i) => [...spec.row(i)])
+  } catch (e) {
+    return { ok: false, text: `Could not read the rows: ${e instanceof Error ? e.message : String(e)}` }
+  }
+  let dest: string | null
+  try {
+    dest = await window.fastag.saveFile(spec.name, ['tsv', 'csv'])
+  } catch (e) {
+    return { ok: false, text: `Could not choose a file: ${e instanceof Error ? e.message : String(e)}` }
+  }
   if (!dest) return null
   const format = /\.csv$/i.test(dest) ? 'csv' : /\.tsv$/i.test(dest) ? 'tsv' : null
   if (!format) return { ok: false, text: `Not written: name the file .tsv or .csv (${dest}).` }
   if (spec.protect.some((p) => sameName(p, dest))) return { ok: false, text: `Not written: ${dest} is the table shown. Choose another name.` }
-  const text = delimited(spec.head, ids.map((i) => spec.row(i)), format)
+  const text = delimited(head, body, format)
   try {
     await window.fastag.writeSummary(dest, text, [...spec.protect])
-    return { ok: true, text: `${ids.length.toLocaleString('en-US')} ${ids.length === 1 ? 'row' : 'rows'} written to ${dest}, in the order shown.` }
+    return { ok: true, text: `${body.length.toLocaleString('en-US')} ${body.length === 1 ? 'row' : 'rows'} written to ${dest}, in the order shown.` }
   } catch (e) {
     return { ok: false, text: `Could not write the rows: ${e instanceof Error ? e.message : String(e)}` }
   }

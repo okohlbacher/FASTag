@@ -428,12 +428,12 @@ function LengthChart({ st, set, source, keep }: { st: OverviewStats; set: Triage
     if (h.idTag) lines.push(`identified: ${int(h.idTag.counts[r])} (${pct(share(h.idTag.counts[r], nId))})`)
     return { head: `${r} residues`, lines }
   }
-  const summary = `${int(nEst)} spectra with an estimated length, ${int(nTag)} tagged spectra` + (single != null ? `; every tag has length ${single}` : '')
+  const summary = `${int(nEst)} spectra with an estimated length, ${int(nTag)} spectra with a tag` + (single != null ? `; every tag has length ${single}` : '')
   const legend: { key: string; label: ReactNode; cls: string }[] = [
     { key: 'est', label: `Estimated peptide length (${int(nEst - h.assumed.n)})`, cls: 'bar' }
   ]
   if (h.assumed.n > 0) legend.push({ key: 'assumed', label: `${CHARGE_LABEL.assumed} (${int(h.assumed.n)})`, cls: 'bar faint' })
-  legend.push({ key: 'tag', label: `${tagLabel} length of tagged spectra (${int(nTag)})`, cls: single != null ? 'dot tone-tag' : 'line tone-tag' })
+  legend.push({ key: 'tag', label: `${tagLabel} length of spectra with a tag (${int(nTag)})`, cls: single != null ? 'dot tone-tag' : 'line tone-tag' })
   if (h.idTag) legend.push({ key: 'id', label: `${tagLabel} length of identified spectra (${int(nId)})`, cls: 'line tone-ok' })
 
   const columns: Column[] = [
@@ -666,7 +666,7 @@ function CoverageChart({ st, source, keep }: { st: OverviewStats; source: string
     const lines: string[] = []
     if (b.tag) lines.push(`${tagWord.toLowerCase()}: ${spreadText(b.tag.median, b.tag.p25, b.tag.p75, ' %')}, ${int(b.tag.n)} spectra`)
     if (b.cover) lines.push(`${proxy ? 'm/z span (proxy)' : 'residues covered'}: ${spreadText(b.cover.median, b.cover.p25, b.cover.p75, ' %')}, ${int(b.cover.n)} spectra`)
-    if (lines.length === 0) lines.push('no tagged spectra')
+    if (lines.length === 0) lines.push('no spectra with a tag')
     return { head: `${b.label} residues (estimated)`, lines }
   }
   const sp = (k: 'tag' | 'cover', f: 'median' | 'p25' | 'p75' | 'n') => (i: number): string => {
@@ -707,7 +707,7 @@ function CoverageChart({ st, source, keep }: { st: OverviewStats; source: string
           {st.coverFrom === 'res_cover' && st.coverFolded && st.coverFolded.folded > 0 && (
             <p className="caveat tri-note" role="note">
               Approximate: a lower bound (orientation unresolved, or a gap in a tag) for {int(st.coverFolded.folded)} of{' '}
-              {int(st.coverFolded.of)} tagged spectra. Without a match in a protein database (Keep only tags found in a database) a tag may be a b or a y read, so
+              {int(st.coverFolded.of)} spectra with a tag. Without a match in a protein database (Keep only tags found in a database) a tag may be a b or a y read, so
               residues covered counts mirror-image residues once; a gap does not say where its residues meet, so
               they are left out (never below the longest tag).
             </p>
@@ -743,7 +743,7 @@ function CoverageChart({ st, source, keep }: { st: OverviewStats; source: string
           yFmt={(v) => fmt(v, 0)}
           lines={lines}
           tip={tip}
-          summary={`${int(n)} tagged spectra with an estimated length`}
+          summary={`${int(n)} spectra with a tag and an estimated length`}
         />
       }
       table={{ columns, n: cb.length }}

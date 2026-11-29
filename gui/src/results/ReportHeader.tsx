@@ -38,7 +38,11 @@ export default function ReportHeader({ title, id, paths, help, helpButton, sub }
               aria-label={`${showInFolderLabel()}: ${baseName(p)}`}
               onClick={() => {
                 setErr(null)
-                window.fastag.revealOutput(p, false).catch((e: unknown) => setErr(`Cannot show ${baseName(p)}: ${e instanceof Error ? e.message : String(e)}`))
+                window.fastag.revealOutput(p, false).catch((e: unknown) => {
+                  const m = e instanceof Error ? e.message : String(e)
+                  // The app shows only files its own runs wrote (reveal.rs).
+                  setErr(/not an output of a run of this app/.test(m) ? `${showInFolderLabel()} works for files this app's runs wrote; ${baseName(p)} was opened from elsewhere.` : `Cannot show ${baseName(p)}: ${m}`)
+                })
               }}
             >
               <code className="src" title={p}>

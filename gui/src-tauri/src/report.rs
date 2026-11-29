@@ -82,7 +82,7 @@ pub fn report_head(path: String) -> Result<Option<String>, String> {
 
 /// Write the batch summary TSV (P2b), or a table the app exports (the
 /// residue matrix: .tsv or .csv), to @p dest, a file the user chose:
-/// to `<dest>.part` first, renamed over @p dest once complete, so a failed
+/// to a part file of its own (`<dest>.<pid>-<nanos>.part`) first, renamed over @p dest once complete, so a failed
 /// write never leaves a truncated summary under the chosen name.
 ///
 /// @p protect: files the write must never replace (the corrections export
@@ -102,17 +102,17 @@ pub(crate) fn write_summary(dest: &str, text: &str, protect: &[String]) -> Resul
     if let Some(p) = protect.iter().find(|p| same_file(dest, p)) {
         return Err(format!("cannot write {dest}: it is {p}, which is never written (choose another name)"));
     }
-    let part = format!("{dest}.part");
-    // A `<dest>.part` left as a link (hard or symbolic) to a protected file
-    // must not be written through: drop that name first and create the part
-    // file anew (review of the 1.16.5 UI-test fixes, F2).
-    std::fs::remove_file(&part).ok();
-    let done = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&part)
-        .and_then(|mut f| std::io::Write::write_all(&mut f, text.as_bytes()))
-        .and_then(|_| std::fs::rename(&part, dest));
+    // A part file of its own, created new (never through an existing name,
+    // a link to a protected file or another writer's part file), and no
+    // existing file is removed (review of the 1.16.5 UI-test fixes, F2).
+    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
+    let part = format!("{dest}.{}-{nonce}.part", std::process::id());
+    let created = std::fs::OpenOptions::new().write(true).create_new(true).open(&part);
+    let mut f = created.map_err(|e| format!("cannot write {dest}: its temporary file {part} could not be created: {e}"))?;
+    let done = std::io::Write::write_all(&mut f, text.as_bytes()).and_then(|_| {
+        drop(f);
+        std::fs::rename(&part, dest)
+    });
     done.map_err(|e| {
         std::fs::remove_file(&part).ok();
         format!("cannot write {dest}: {e}")
@@ -269,7 +269,16 @@ mod tests {
             write_summary(dest.to_str().unwrap(), "x\n", std::slice::from_ref(&p)).unwrap();
             assert_eq!(std::fs::read_to_string(&src).unwrap(), "spectrum\tdelta\nA\t1\n");
             assert_eq!(std::fs::read_to_string(&dest).unwrap(), "x\n");
+            // The name is left as it was: nothing the export did not create is removed.
+            assert!(std::fs::symlink_metadata(&part).is_ok());
         }
+        // A protected file named <dest>.part is neither written nor removed.
+        std::fs::remove_file(&part).ok();
+        std::fs::write(&part, "kept\n").unwrap();
+        write_summary(dest.to_str().unwrap(), "y\n", &[part.clone()]).unwrap();
+        assert_eq!(std::fs::read_to_string(&part).unwrap(), "kept\n");
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "y\n");
+        std::fs::remove_file(&part).ok();
         std::fs::remove_file(&src).ok();
         std::fs::remove_file(&dest).ok();
     }

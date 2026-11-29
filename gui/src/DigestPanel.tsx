@@ -1,5 +1,4 @@
-import { useEffect, useState, type JSX, type ReactNode } from 'react'
-import { loadReports } from './results/reports'
+import { useState, type JSX, type ReactNode } from 'react'
 import SequenceLogo, { LogoLegend } from './SequenceLogo'
 import { HelpButton, HelpLink } from './help/HelpLink'
 import ReportHeader from './results/ReportHeader'
@@ -94,28 +93,8 @@ interface Props {
   reports: Report[]
   errors: string[]
   onOpen: () => void
-  /// B-1: the run's other reports this tab reads (alkylation from tags, the
-  /// precursor charge check), by path; read here, beside @p reports.
-  extra?: readonly { label: string; path: string }[]
-  /// Bumped when a run rewrote them: read again.
-  gen?: unknown
 }
 
-/// The reports at @p files, read and parsed (a file that cannot be read is
-/// a message, as loadReports says it).
-function useExtraReports(files: readonly { label: string; path: string }[], gen: unknown): { reports: Report[]; errors: string[] } {
-  const key = files.map((f) => f.path).join('\n')
-  const [state, setState] = useState<{ key: string; gen: unknown; reports: Report[]; errors: string[] }>({ key: '', gen: undefined, reports: [], errors: [] })
-  useEffect(() => {
-    if (!key) return
-    let live = true
-    void loadReports(key.split('\n')).then((r) => live && setState({ key, gen, ...r }))
-    return () => {
-      live = false
-    }
-  }, [key, gen])
-  return state.key === key && key ? state : { reports: [], errors: [] }
-}
 
 /// The report's own sentences: the first few, which carry the call; the rest
 /// stay in All report rows below (each row's description is there too).
@@ -665,7 +644,7 @@ function Alkylation({ report, title = 'Alkylation' }: { report: Report; title?: 
   const p = c.placement
   const reagentOf = (r: string | undefined): string | undefined => (r === 'none' ? 'none (not alkylated)' : r)
   return (
-    <section className="dg-block card" aria-labelledby="dg-alk">
+    <section className="dg-block card" aria-labelledby={title === 'Alkylation' ? 'dg-alk' : 'dg-alkt'}>
       <Heading id={title === 'Alkylation' ? 'dg-alk' : 'dg-alkt'} title={title} report={report} help="digest-gaps" />
       <dl className="stats">
         <Stat label={c.status === 'call' ? 'Reagent' : 'No call'} big>
@@ -719,7 +698,7 @@ const VERDICT_WORDS: Record<string, string> = {
   agree: 'agree with the charge evidence',
   disagree: 'disagree with the charge evidence',
   ambiguous: 'two close charges supported, neither the header one',
-  nocall: 'no charge evidence either way'
+  nocall: 'no call: the evidence decides neither way'
 }
 
 /// The precursor charge check (-check_header_out): the verdicts counted,
@@ -731,7 +710,7 @@ function ChargeCheck({ report }: { report: Report }): JSX.Element {
     <section className="dg-block card" aria-labelledby="dg-charge">
       <Heading id="dg-charge" title="Precursor charge check" report={report} help="files-outputs" />
       <p className="hint">
-        Each MS2 spectrum&apos;s precursor charge, as the file states it, against the charge its peaks support (complement
+        Each MS2 spectrum&apos;s precursor charge as the file states it (spectra without one are not listed), against the charge its peaks support (complement
         pairs, the MS1 isotope spacing). The tagged charge column says which charges each spectrum was tagged at. Experimental.
       </p>
       <table className="taxa narrow" aria-label="Precursor charge verdicts">
@@ -763,10 +742,7 @@ function ChargeCheck({ report }: { report: Report }): JSX.Element {
   )
 }
 
-export default function DigestPanel({ reports: listed, errors: listedErrors, onOpen, extra = [], gen }: Props): JSX.Element {
-  const more = useExtraReports(extra.filter((f) => !listed.some((r) => r.path === f.path)), gen)
-  const reports = [...listed, ...more.reports]
-  const errors = [...listedErrors, ...more.errors]
+export default function DigestPanel({ reports, errors, onOpen }: Props): JSX.Element {
   const by = (k: Report['kind']): Report | undefined => reports.find((r) => r.kind === k)
   const d = by('digest')
   const l = by('label')
