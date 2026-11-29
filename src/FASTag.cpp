@@ -9,6 +9,7 @@
 #include "FASTagTool.h"
 #include "Terminus.h"
 
+#include <future>
 #include <tuple>
 #include <unordered_set>
 
@@ -28,6 +29,17 @@ namespace
   double g_t_probe = 0, g_t_tables = 0; ///< tolerance probe, null tables
   /// When main_() finished a file run; what follows it is teardown.
   std::chrono::steady_clock::time_point g_t_main_end;
+  /// FASTAG_TIMING: the named steps before and after the tagging loop, in
+  /// the order they ran (one clock read each, so recorded always); printed
+  /// as one FASTAG_TIMING_STEPS line when main_() ends.
+  std::vector<std::pair<const char*, double>> g_steps;
+  /// Records step @p name as the time since @p a, and returns now.
+  std::chrono::steady_clock::time_point step_(const char* name, std::chrono::steady_clock::time_point a)
+  {
+    const auto now = std::chrono::steady_clock::now();
+    g_steps.emplace_back(name, std::chrono::duration<double>(now - a).count());
+    return now;
+  }
 
   /// Thrown by the tagging loop at the first MS2 with an ion mobility per
   /// peak when -out_spectra is mzPeak, which cannot store it.
@@ -335,6 +347,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   //   (9) digest and label reports
   //   (10) species detection
   //   (11) filter summary and -out_spectra writing
+  g_steps.clear();
+  std::chrono::steady_clock::time_point t_step = step_("start", g_t_program);
 
   // -threads 0 is FASTag's default (main() puts it on argv when the user
   // gives none) and it means HALF the logical cores, where TOPPBase would
@@ -2310,6 +2324,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // threads cost more than they decode. 4-16 were alike at 64 tagging
   // threads (1.0-1.2 s on a 27k-spectrum run); 64 took 2.2 s.
   const int mzpeak_decode_threads = std::min(read_threads, 8);
+  t_step = step_("setup", t_step);
   std::unique_ptr<FASTag::MzPeakStream> mzs;
   if (mzpeak_in)
   {
@@ -2385,6 +2400,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // reads Thermo's centroids (src/ThermoInput.h: set explicitly, the
   // reader's default is profile).
   std::unique_ptr<IMSExperimentRandomAccess> vra;
+  std::future<std::unique_ptr<IMSExperimentRandomAccess>> vprof_open;  // -qc_out: the PROFILE reader
   if (thermo_in)
   {
     try
@@ -2395,6 +2411,36 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       std::cerr << "Thermo .raw input: " << vra->getNrSpectra() << " scans indexed in "
                 << std::round(g_t_open * 10.0) / 10.0
                 << " s (OpenMS OnDiscThermoRawExperiment; vendor centroiding on)" << std::endl;
+      // -qc_out measures resolution on scans read as acquired, through a
+      // second reader (Representation::PROFILE) whose open indexes every
+      // scan header again: about as long as the open above. With more than
+      // one thread it is opened now, on a thread of its own, while the
+      // probes and the tagging loop run (the runtime is up: the open above
+      // started it), and taken after the loop; a failed open is reported
+      // there, as before. The future waits for the open on every path out
+      // of main_(). With -threads 1 it is opened after the loop, as before.
+      // A thread that cannot be started leaves the open to after the loop
+      // (it is optional: the input is open and fine).
+      if (!getStringOption_("qc_out").empty() && read_threads > 1)
+      {
+        try
+        {
+          vprof_open = std::async(std::launch::async, [path = in, read_threads] {
+#ifdef _OPENMP
+            // The reader sizes its read-ahead by the calling thread's OpenMP
+            // budget: -threads, as on the main thread.
+            omp_set_num_threads(read_threads);
+#else
+            static_cast<void>(read_threads);
+#endif
+            return FASTag::Thermo::open(path, FASTag::Thermo::Representation::PROFILE);
+          });
+        }
+        catch (const std::exception&)
+        {
+          vprof_open = {};
+        }
+      }
     }
     catch (const Exception::FileNotFound& e)
     {
@@ -2541,6 +2587,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (mgf) n_total = mgf->getNrSpectra();
   if (vra) n_total = vra->getNrSpectra();
 
+  t_step = step_("open", t_step);
   // The analyzer of each spectrum (RunQC::factsOf): -qc_out counts MS2 per
   // analyzer and, 1.15.5, -tolerance_by_analyzer picks each MS2 spectrum's
   // tolerance from it. Built from the run's header once.
@@ -2580,6 +2627,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return FASTag::RunQC::factsOf(s, run_imap).analyzer == FASTag::RunQC::Analyzer::ITMS;
   };
 
+  t_step = step_("run_header", t_step);
   // ---- 1.12 E: acquisition check (#7) ------------------------------------
 
   // Raw DIA is refused HERE: after the reader is chosen and before any
@@ -2636,6 +2684,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
   }
 
+  t_step = step_("acq_check", t_step);
   // #15 phase B: whether the tag TSV and the census carry an ion_series
   // column. Under cz always; under auto when some MS2 of the run is
   // electron activated -- found by a metadata-only scan here, before any
@@ -2664,6 +2713,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // The census layout of this run (Census::header() reads it; so does
   // -census_ids, which takes that header as the table's layout).
   FASTag::Census::runColumns().ion_series = ion_column;
+  t_step = step_("ion_scan", t_step);
   // 1.16 item 4: -census_score adds the pre-filter columns (and, after the
   // run, ident_score).
   const bool census_score_on = getFlag_("census") && getFlag_("census_score");
@@ -2755,7 +2805,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // mzPeak is read once, in file order, so its probe runs on copies the
   // reader keeps aside, after the loop.
   if (mzs) mzs->start(sample_mask, probe_idx, pick_mzpeak);
-  else tolerance_probe(read_spectrum);
+  // Its only outcome is the warning, which -tolerance_by_analyzer on
+  // withholds for every input but MGF: then nothing is read for it.
+  else if (!by_analyzer || mgf_in) tolerance_probe(read_spectrum);
+  t_step = step_("tol_probe", t_step);
 
   // 1.13 item 15: -complement_tolerance_unit auto (src/ComplementTol.h).
   // A probe of up to -complement_probe MS2 spectra, drawn uniformly over
@@ -2835,8 +2888,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // (readMzPeakSpectra, centroided as the tagging pass centroids) and keeps
   // the accepted ones, so the probe is the one the same run read as mzML
   // draws. @p pass_s, when given, receives that pass's wall time.
+  // Thermo .raw: the probes read through one clone of the input's reader
+  // per OpenMP thread (as the tagging loop does), made on first use and
+  // dropped after the probes.
+  std::vector<std::unique_ptr<IMSExperimentRandomAccess>> thermo_probe_readers(static_cast<size_t>(read_threads));
+  const auto thermo_probe_reader = [&]() -> IMSExperimentRandomAccess& {
+    std::unique_ptr<IMSExperimentRandomAccess>& r = thermo_probe_readers.at(static_cast<size_t>(omp_get_thread_num()));
+    if (!r) r = vra->clone();
+    return *r;
+  };
   const auto draw_probe = [&](Size want, auto&& keep, double* pass_s = nullptr) {
     namespace CT = FASTag::ComplTol;
+    // A local for the num_threads clauses: MSVC's OpenMP does not resolve a
+    // captured variable there.
+    const int team = read_threads;
+    static_cast<void>(team);  // used by the pragmas only
     const FASTag::SampleMask cand = FASTag::sampleByCount(n_total, std::min<Size>(n_total, 4 * want), 0x434F4D50u);
     const auto accept = [&keep](const MSSpectrum& s) {
       return s.getMSLevel() == 2 && !s.empty() && !s.getPrecursors().empty() && keep(s);
@@ -2861,6 +2927,46 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           pick_mzpeak);
       if (pass_s) *pass_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - a).count();
     }
+    else if (vra)
+    {
+      // Thermo .raw: what accept() reads but the peaks is in the scan
+      // header (the MS level is indexed; precursors, filter string and
+      // instrument configuration come with the metadata, which decodes no
+      // peaks -- and, unlike a full read, no parent MS1 for the precursor
+      // intensity). Only a scan that passes there has its peaks read
+      // (alone) for the emptiness test, so a run whose MS2 keep() rejects
+      // decodes nothing. The decision is accept()'s on the scan as read:
+      // the same set, in the same order, as reading every candidate. The
+      // candidates are read in parallel (thermo_probe_reader), the first
+      // failure in index order rethrown, as the serial read would.
+      std::vector<Size> cand_idx;
+      for (Size i = 0; i < n_total; ++i)
+        if (cand[i] && vra->getSpectrumMSLevel(i) == 2) cand_idx.push_back(i);
+      std::vector<char> passed(cand_idx.size(), 0);
+      std::vector<std::exception_ptr> failed(cand_idx.size());
+#pragma omp parallel for schedule(dynamic, 16) num_threads(team)
+      for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(cand_idx.size()); ++k)
+      {
+        const Size uk = static_cast<Size>(k);
+        try
+        {
+          IMSExperimentRandomAccess& r = thermo_probe_reader();
+          const MSSpectrum head = FASTag::Thermo::ms2Metadata(r, cand_idx[uk]);
+          if (head.getMSLevel() != 2 || head.getPrecursors().empty() || !keep(head)) continue;
+          passed[uk] = r.getSpectrumPeaks(cand_idx[uk]).empty() ? 0 : 1;
+        }
+        catch (...)
+        {
+          failed[uk] = std::current_exception();  // an exception must not leave the region
+        }
+      }
+      for (Size k = 0; k < cand_idx.size(); ++k)
+      {
+        if (failed[k]) std::rethrow_exception(failed[k]);
+        if (passed[k]) ms2_idx.push_back(cand_idx[k]);
+      }
+      t_step = step_("probe_scan", t_step);
+    }
     else
     {
       for (Size i = 0; i < n_total; ++i)
@@ -2871,7 +2977,33 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     std::vector<MSSpectrum> probe_specs;
     probe_specs.reserve(want);
-    for (const Size i : CT::pickProbe(ms2_idx, want, 0x50524F42u))
+    const std::vector<Size> picked = CT::pickProbe(ms2_idx, want, 0x50524F42u);
+    if (vra)
+    {
+      // Thermo .raw: the probe spectra read in full (as the tagging loop
+      // reads them), in parallel, kept in draw order.
+      probe_specs.resize(picked.size());
+      std::vector<std::exception_ptr> failed(picked.size());
+#pragma omp parallel for schedule(dynamic, 4) num_threads(team)
+      for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(picked.size()); ++k)
+      {
+        const Size uk = static_cast<Size>(k);
+        try
+        {
+          probe_specs[uk] = thermo_probe_reader().getSpectrum(picked[uk]);
+          probe_specs[uk].sortByPosition();
+        }
+        catch (...)
+        {
+          failed[uk] = std::current_exception();
+        }
+      }
+      for (const std::exception_ptr& e : failed)
+        if (e) std::rethrow_exception(e);
+      t_step = step_("probe_read", t_step);
+      return probe_specs;
+    }
+    for (const Size i : picked)
     {
       MSSpectrum s = mzs ? std::move(held.at(i)) : read_spectrum(i);
       s.sortByPosition();
@@ -2947,6 +3079,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     compl_auto_rec_.probe = probe_txt.str() + (est.ok ? std::string() : "; " + est.why);
   }
 
+  t_step = step_("compl_probe", t_step);
   // Resolve the experimental gate once, before any production tag is
   // selected. A fixed, deterministic probe is independent of worker order.
   if (tmt_mode == "auto")
@@ -2998,6 +3131,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::cerr << "TMT pseudo-filter (auto): " << tmt_filter_rec_ << std::endl;
   }
 
+  t_step = step_("tmt_probe", t_step);
   // 1.15.5 change B (-tolerance_by_analyzer on): ion-trap MS2 spectra are
   // tagged with -fragment_tolerance_itms (Da). Their complement window
   // follows change A: a complement option given on the command line is kept;
@@ -3018,6 +3152,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     const Size want = static_cast<Size>(getIntOption_("complement_probe"));
     double mzpeak_pass_s = 0;
     const std::vector<MSSpectrum> it_specs = draw_probe(want, is_itms, &mzpeak_pass_s);
+    t_step = step_("itms_draw", t_step);
     if (mzs)
       std::cerr << "Tolerance by analyzer: mzPeak probe pass " << std::fixed << std::setprecision(2) << mzpeak_pass_s
                 << std::defaultfloat << " s" << std::endl;
@@ -3084,6 +3219,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::cerr << itms_log_ << std::endl;
   }
 
+  thermo_probe_readers.clear();
+  t_step = step_("itms_probe", t_step);
   const auto t_tables_a = std::chrono::steady_clock::now();
   g_t_probe = std::chrono::duration<double>(t_tables_a - t_probe_a).count();
   const std::vector<FASTag::Tables> tables = build_tables();
@@ -5213,6 +5350,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
               << " ring_wait=" << s_ring << " idle=" << s_idle;
     std::cerr << std::endl;
   }
+  t_step = std::chrono::steady_clock::now();
   // Once, at the end. Profile MS2 is a property of the archive the user
   // cannot see and would otherwise only notice as an unexplained tag count.
   const auto log_picked = [](const char* reader, size_t picked, size_t failed)
@@ -5481,6 +5619,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                     << glyco_out << std::endl;
   }
 
+  t_step = step_("post_merge", t_step);
   // -census (#11): the table is complete; the summary starts with the run
   // rows (format Versioned: a new 1.12 report) and adds section `census`.
   FASTag::CensusIds::JoinTally ids_tally;
@@ -5613,12 +5752,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                       << " MS2 spectra were tagged; please report this." << std::endl;
   }
 
+  t_step = step_("census", t_step);
   // -qc_out (1.16): merge, measure resolution on the sampled profile
   // spectra (read with their peaks, before any centroiding), write.
   if (qc)
   {
     const auto qa = std::chrono::steady_clock::now();
     qc->finish();
+    t_step = step_("qc_finish", t_step);
     if (mzs) qc->setProfileUnavailable("mzpeak_input");
     else
     {
@@ -5630,7 +5771,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         try
         {
-          vprof = FASTag::Thermo::open(in, FASTag::Thermo::Representation::PROFILE);
+          // Opened beside the probes and the loop (above, after the input).
+          vprof = vprof_open.valid() ? vprof_open.get()
+                                     : FASTag::Thermo::open(in, FASTag::Thermo::Representation::PROFILE);
         }
         catch (const std::exception& e)
         {
@@ -5639,14 +5782,62 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         }
         if (!vprof) qc->setProfileUnavailable("thermo_profile_unavailable");
       }
+      t_step = step_("qc_profile_open", t_step);
       const std::vector<size_t> samples =
           vra ? (vprof ? qc->profileSamples(/*include_centroid=*/true) : std::vector<size_t>{}) : qc->profileSamples();
-      for (const size_t i : samples)
+      if (vprof)
+      {
+        // Read and measured in parallel, thread 0 through the reader, the
+        // others each through a clone, and counted in sample order, as one
+        // thread would. Only
+        // the peaks are read (the measurement reads nothing else; a full
+        // read of an MS2 would also decode its parent MS1 for the
+        // precursor intensity).
+        std::vector<FASTag::RunQC::Collector::ProfileMeasure> measured(samples.size());
+        std::vector<std::exception_ptr> failed(samples.size());
+        std::vector<std::unique_ptr<IMSExperimentRandomAccess>> prof_readers(static_cast<size_t>(read_threads));
+#pragma omp parallel for schedule(dynamic, 1) num_threads(read_threads)
+        for (std::ptrdiff_t k = 0; k < static_cast<std::ptrdiff_t>(samples.size()); ++k)
+        {
+          const size_t uk = static_cast<size_t>(k);
+          try
+          {
+            // Thread 0 reads through the reader itself (as with -threads 1
+            // before), the others through clones of it.
+            const int tid = omp_get_thread_num();
+            auto& c = prof_readers[static_cast<size_t>(tid)];
+            if (tid != 0 && !c) c = vprof->clone();
+            IMSExperimentRandomAccess& r = tid == 0 ? *vprof : *c;
+            measured[uk] = qc->measureProfile(samples[uk], r.getSpectrumPeaks(samples[uk]));
+          }
+          catch (...)
+          {
+            failed[uk] = std::current_exception();  // an exception must not leave the region
+          }
+        }
+        for (size_t k = 0; k < samples.size(); ++k)
+        {
+          if (!failed[k])
+          {
+            qc->addProfile(samples[k], measured[k]);
+            continue;
+          }
+          try
+          {
+            std::rethrow_exception(failed[k]);
+          }
+          catch (const Exception::BaseException& e)
+          {
+            OPENMS_LOG_WARN << "-qc_out: spectrum " << samples[k] << " could not be read for the resolution ("
+                            << e.what() << "); it is skipped." << std::endl;
+          }
+        }
+      }
+      for (const size_t i : vprof ? std::vector<size_t>{} : samples)
       {
         try
         {
-          if (vprof) qc->profile(i, vprof->getSpectrum(i));
-          else if (fastmz) qc->profile(i, fastmz->getSpectrumAnyLevel(i));
+          if (fastmz) qc->profile(i, fastmz->getSpectrumAnyLevel(i));
           else if (mgf) qc->profile(i, mgf->getSpectrum(i));
           else if (streaming) qc->profile(i, ondisc->getSpectrum(i));
           else if (i < exp.size()) qc->profile(i, exp[i]);
@@ -5658,6 +5849,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         }
       }
     }
+    t_step = step_("qc_profile_read", t_step);
     // The label mass of the tag ends (the -label_out call) decides the kit family.
     if (count_on)
     {
@@ -5666,7 +5858,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       qc->setLabelEvidence(FASTag::RunQC::labelEvidence(qc_tc, digest_settings));
     }
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
+    t_step = step_("qc_label", t_step);
     for (FD::Row& r : qc->rows(subsampling)) rows.push_back(std::move(r));
+    t_step = step_("qc_rows", t_step);
     FASTag::PartFile qc_part(qc_out);
     if (!qc_part.begin() || !FD::writeReport(qc_part.writePath(), rows) || !qc_part.commit())
     {
@@ -5674,6 +5868,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                        << (qc_part.error().empty() ? std::string() : ": " + qc_part.error()) << std::endl;
       return CANNOT_WRITE_OUTPUT_FILE;
     }
+    t_step = step_("qc_write", t_step);
     OPENMS_LOG_INFO << "QC report -> " << qc_out << " ("
                     << std::round(std::chrono::duration<double>(std::chrono::steady_clock::now() - qa).count() * 100.0) / 100.0
                     << " s after the tagging loop)" << std::endl;
@@ -6929,6 +7124,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
 
   g_t_main_end = std::chrono::steady_clock::now();
+  step_("post_rest", t_step);
+  if (std::getenv("FASTAG_TIMING"))
+  {
+    std::cerr << "FASTAG_TIMING_STEPS";
+    for (const auto& [name, secs] : g_steps) std::cerr << ' ' << name << '=' << secs;
+    std::cerr << std::endl;
+  }
   // 1.16.6: the exit codes below fail the run, so main() keeps none of its
   // outputs and the earlier files stay (before, they were replaced).
   // #5: a confidently non-tryptic run withheld the FASTA or the
