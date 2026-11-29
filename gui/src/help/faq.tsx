@@ -205,13 +205,13 @@ export const FAQ: FaqEntry[] = [
     question: 'The Tags tab says Outdated, Removed or Incomplete',
     symptoms: <>A box in the Tags tab: &quot;Outdated&quot; while a run is in progress, &quot;Removed&quot; after a run stopped part-way, or &quot;Incomplete&quot; with an Open it anyway link.</>,
     causes: [
-      <>Outdated: a run is writing the tags file again, in place. Its tags appear when it finishes.</>,
-      <>Removed: the run was cancelled or failed, so it wrote no tags file. FASTag writes each output under a temporary name and gives it its real name only when the run finishes; the app removes the temporary files of a run that did not finish. A file that was at an output path before the run is left unchanged.</>,
-      <>Incomplete: the run was cancelled or failed while it was writing the tags file, and the file is still there. The file may hold only part of the table, or none. The app keeps a record of each run, so a tags file whose run did not finish also opens as Incomplete in a later session.</>
+      <>Outdated: a run is writing a new tags file for the path shown. FASTag writes it under a temporary name, so the file at the path stays as it was until the run finishes and replaces it.</>,
+      <>Removed: the run was cancelled or failed, so it wrote no tags file; the app removes the temporary files of a run that did not finish. A file that was at an output path before the run is left unchanged: open it again with Open tags… or from History.</>,
+      <>Incomplete: a tags file whose run did not finish, written by an earlier version of the app or FASTag that wrote its outputs in place. It may hold only part of the table, or none. The app keeps a record of each run, so such a file also opens as Incomplete in a later session.</>
     ],
     fixes: [
       <>Run again to get a complete tags file and reports.</>,
-      <>Open it anyway shows what the file holds. That is safe for inspection, but the rows may stop part-way: do not count or export them as a full result.</>
+      <>Open it anyway shows what an incomplete file holds. That is safe for inspection, but the rows may stop part-way: do not count or export them as a full result.</>
     ]
   },
   {
@@ -410,7 +410,7 @@ export const FAQ: FaqEntry[] = [
       <>With "Spectra with tags" set, no spectrum had a tag to write, for example because no tag matched the sequence database.</>
     ],
     fixes: [
-      <>The desktop app treats exit code 13 as a failed run and removes that run&apos;s output files. Clear the “Spectra with tags” output and run again to inspect the tags and reports. An absence of matching spectra does not show that the protein is absent. See <L to="faq-no-tags">Few or no tags</L>.</>
+      <>The desktop app treats exit code 13 as a failed run: it writes none of its output files, and an earlier file at an output path stays as it was. Clear the “Spectra with tags” output and run again to inspect the tags and reports. An absence of matching spectra does not show that the protein is absent. See <L to="faq-no-tags">Few or no tags</L>.</>
     ]
   },
   {
@@ -431,7 +431,7 @@ export const FAQ: FaqEntry[] = [
       <>Often the run was not digested with trypsin: with the <L to="param-shortlist_protease">Protease</L> set to trypsin and <L to="param-shortlist_force">Write for non-tryptic runs</L> on, the tryptic placement finds almost nothing in, for example, an Asp-N digest.</>
     ],
     fixes: [
-      <>Search the full database instead. If the protease is not trypsin, set the Protease (Inputs › About these spectra) to it or to auto. The desktop app treats exit code 13 as a failed run and removes that run&apos;s output files.</>
+      <>Search the full database instead. If the protease is not trypsin, set the Protease (Inputs › About these spectra) to it or to auto. The desktop app treats exit code 13 as a failed run: it writes none of its output files, and an earlier file at an output path stays as it was.</>
     ]
   },
 

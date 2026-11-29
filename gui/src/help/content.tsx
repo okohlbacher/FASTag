@@ -211,7 +211,7 @@ export const START: HelpPage = {
               <strong>Run N remaining files</strong> (Batch view; <strong>Run N files</strong> in Setup&apos;s action
               bar) runs the files that have not run yet. <strong>Retry failed</strong> runs the failed ones again, and is the
               bar&apos;s button once only failed files remain. <strong>Stop…</strong>, in the run status at the top right,
-              asks: <strong>Stop after this file</strong> lets the file finish and keeps the rest in the queue,{' '}
+              asks while a file is running: <strong>Stop after this file</strong> lets the file finish and keeps the rest in the queue,{' '}
               <strong>Stop now</strong> stops at once, and <strong>Keep running</strong> goes on.
             </li>
             <li>
@@ -249,6 +249,10 @@ export const START: HelpPage = {
             <strong>Setup</strong> prepares a run. <strong>Results</strong> shows its tags and reports.{' '}
             <L to="workflow-batch">Batch</L> manages several files. <L to="workflow-history">History</L> reopens
             earlier outputs or loads their settings. Switch views with Cmd+1–4 on macOS or Ctrl+1–4 elsewhere.
+          </p>
+          <p>
+            No export or save replaces an existing file: choosing the name of a file that exists gives &quot;A file
+            with this name exists. Choose another name.&quot;
           </p>
           <p>
             <strong>Help</strong> (the ? in the app bar, or F1) opens the page for the screen you are on. Use{' '}
@@ -300,7 +304,8 @@ export const START: HelpPage = {
           </p>
           <p>
             <strong>Export INI…</strong> writes the parameters a run would use as an INI file;{' '}
-            <code>FASTag -ini file.ini</code> runs FASTag on the command line with the same parameters.{' '}
+            <code>FASTag -ini file.ini</code> runs FASTag on the command line with the same parameters. Like every
+            export, it never replaces an existing file.{' '}
             <strong>Import INI…</strong>, beside it, reads such a file into the form: FASTag&apos;s defaults plus the
             file&apos;s values, the task kept, with <strong>Undo</strong>. An INI that names a spectra file or outputs
             brings those paths too: check Inputs and Outputs &amp; run afterwards. A note lists the names the app does
@@ -719,7 +724,7 @@ export const RESULTS: HelpPage = {
             <tr><td>Gapped</td><td>1 when the tag crosses a missing peak (<L to="tags-gapped">gapped tag</L>).</td></tr>
             <tr><td>E-value</td><td>The score; lower is better (<L to="results-evalue">E-value</L>).</td></tr>
             <tr><td>Min. conf., Mean conf.</td><td>The weakest and the average observed-step score, 0 to 1 (<L to="results-conf">residue confidence</L>).</td></tr>
-            <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database, a run of this app lists up to 3 proteins per tag (it asks FASTag for 3; a table written on the command line can name more, and all of them are shown). The cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists the ones the table names. The columns Proteins (position) and Gene hold the proteins the table names, Proteins (n) counts every protein that holds the tag; they can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags provided it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
+            <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database, a run of this app lists up to 3 proteins per tag (it asks FASTag for 3; a table written on the command line can name more, and all of them are shown). The cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists the ones the table names. The columns Proteins (position) and Gene hold the proteins the table names, Proteins (n) counts every protein that holds the tag in the orientation the Database hit column reports; they can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags provided it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
             <tr><td>Database q-value</td><td>q_db, only with an <G to="gloss-entrapment">entrapment database</G> (<L to="results-nofdr">see below</L>).</td></tr>
             <tr><td>ProForma, Residue conf., USI</td><td>Optional columns: <L to="param-proforma">ProForma</L> and <L to="param-usi_collection">USI</L> are checked in Outputs &amp; run of Generate tags; <L to="param-res_conf">Per-residue confidence</L> is set in Settings, under Tagging.</td></tr>
             <tr><td>Series, Terminus</td><td>Optional columns (<L to="param-terminus">series and terminus</L>): the series (b, y, c or z) of the one reading of a tag that reaches a peptide terminus in a way measured to hold (- when none or both do, or above 25 ppm or 0.02 Da), and every terminus found (for example C+K; - when neither reading reaches one).</td></tr>
@@ -738,7 +743,8 @@ export const RESULTS: HelpPage = {
           leave. Click a column header to sort, drag its edge to resize, and use <strong>Columns…</strong> to hide
           columns. <strong>Export shown rows…</strong> writes the rows that pass the filters, in the table&apos;s
           order and in the shown columns, to a new file: TSV, or CSV when the name ends in .csv. A large export shows
-          its progress and can be cancelled; nothing is written under the name until it is complete.{' '}
+          its progress and can be cancelled; nothing is written under the name until it is complete, and an export
+          never replaces an existing file.{' '}
           <strong>Open tags…</strong> shows a tags file from an earlier run.
         </p>
       )

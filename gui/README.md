@@ -313,7 +313,8 @@ its column's majority is marked ≠; a majority needs at least 3 jobs with a
 call and more than half of them, and a no call, "too little evidence", a
 ranking without call columns, a failed or a queued job never counts. A raw
 DIA input that FASTag 1.12 refuses (exit 11) fails with the CLI's sentence.
-**Export summary TSV…** writes the table, cell for cell, with a `yes` column
+**Export summary TSV…** (like every export and save, never over an existing file:
+"A file with this name exists. Choose another name.") writes the table, cell for cell, with a `yes` column
 after each call column where it differs.
 
 **Load SDRF…** (or an `.sdrf.tsv` dropped on the window) compares each job

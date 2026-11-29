@@ -65,7 +65,7 @@ const UI_ATTRS = new Set(['title', 'aria-label', 'aria-description', 'aria-value
 /// Elements whose text is a command-line block.
 const CODE_ELEMENTS = new Set(['code', 'kbd', 'pre', 'C', 'samp'])
 /// Calls whose string arguments are not text: module paths, matching, DOM.
-const NOT_TEXT_CALLS = new Set(['require', 'import', 'querySelector', 'querySelectorAll', 'getElementById', 'matches', 'closest', 'test', 'match', 'replace', 'split', 'startsWith', 'endsWith', 'includes', 'indexOf', 'invoke', 'getItem', 'setItem', 'removeItem', 'addEventListener', 'removeEventListener', 'emit', 'listen', 'RegExp'])
+const NOT_TEXT_CALLS = new Set(['require', 'import', 'querySelector', 'querySelectorAll', 'getElementById', 'matches', 'closest', 'test', 'match', 'replace', 'split', 'startsWith', 'endsWith', 'includes', 'indexOf', 'invoke', 'getItem', 'setItem', 'removeItem', 'addEventListener', 'removeEventListener', 'emit', 'listen', 'RegExp', 'getPropertyValue', 'setProperty', 'removeProperty'])
 
 type Node = { type: string; start: number; end: number; [k: string]: unknown }
 
@@ -112,7 +112,8 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
   // elsewhere only prose is.
   // A bare option name ('-max_evalue') is text unless it is an argument of a
   // command (an array element): kept in a constant, it may be shown.
-  const bareOption = (s: string, ctx: Ctx): boolean => !ctx.argv && /^--?[a-z][a-z0-9]*(?:_[a-z0-9]+)+$/.test(s)
+  // Not a CSS custom property ('--actionbar-h').
+  const bareOption = (s: string, ctx: Ctx): boolean => !ctx.argv && /^--?[A-Za-z][A-Za-z0-9_-]*$/.test(s) && !/^--[a-z0-9]+(?:-[a-z0-9]+)+$/.test(s)
   const isText = (s: string, ctx: Ctx): boolean => !ctx.skip && !ctx.attr && (ctx.ui ? /[A-Za-z%]/.test(s) : prose(s) || bareOption(s, ctx))
   // The children of an element or fragment: a number shown just before
   // "%" ({pct}% or {pct}{'%'}) reads as "0%".
@@ -197,9 +198,15 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         walk(node.expressions, ctx)
         return
       }
-      case 'ArrayExpression':
-        walk(node.elements, { ...ctx, argv: true })
+      case 'ArrayExpression': {
+        // A command line: a program name first, then its arguments
+        // (['DIAspeXtract', '-in', x]). Any other array may be shown.
+        const els = (node.elements as (Node | null)[]) ?? []
+        const first = els[0]
+        const cmd = !!first && first.type === 'Literal' && typeof first.value === 'string' && /^[A-Za-z][\w.+-]*$/.test(first.value) && els.slice(1).some((e) => !!e && e.type === 'Literal' && /^--?[A-Za-z]/.test(String(e.value)))
+        walk(node.elements, { ...ctx, argv: cmd })
         return
+      }
       case 'ConditionalExpression':
       case 'LogicalExpression':
         // Both branches of a shown value are shown; the test is not.
@@ -225,7 +232,11 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         // A style value is not text; JSX under such a key still is.
         const val = node.value as Node
         const lit = (x: Node | undefined): boolean =>
-          !!x && (x.type === 'Literal' || x.type === 'TemplateLiteral' || (x.type === 'ConditionalExpression' && lit(x.consequent as Node) && lit(x.alternate as Node)))
+          !!x &&
+          (x.type === 'Literal' ||
+            x.type === 'TemplateLiteral' ||
+            (x.type === 'ConditionalExpression' && lit(x.consequent as Node) && lit(x.alternate as Node)) ||
+            (x.type === 'LogicalExpression' && lit(x.right as Node)))
         if (STYLE_KEYS.test(kn) && lit(val)) return
         walk(node.value, LABEL_KEYS.has(kn) ? { ...ctx, ui: true, attr: false } : ctx)
         return

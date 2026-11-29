@@ -624,8 +624,10 @@ Changes after the second review, beyond the table edits above:
   `-shortlist_protease auto`, the MSFragger defaults of `-search_engine`).
 - **Outputs.** The backend's output list is the manifest's output-file
   options, plus the census table and summary the CLI derives from `-out`:
-  every workflow report is confirmed before an overwrite, removed after a
-  failed or cancelled run, recorded and revealable.
+  every workflow report is confirmed before an overwrite, written under a
+  temporary name and given its real name only when the run succeeds
+  (owner decision 2026-11-29: a failed or cancelled run leaves earlier
+  files unchanged), recorded and revealable.
 - **Batch.** Run needs queued files in Batch mode; the output folder is in
   the Input card; `census_ids` is disabled (one file of identifications
   cannot belong to every input). The summary has each workflow's key

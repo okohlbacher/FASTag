@@ -66,7 +66,7 @@ export const WORKFLOWS: HelpPage = {
             majority; one of each gives none.
           </p>
           <p>
-            <strong>Export summary TSV…</strong> writes the table and its difference flags. To compare sample
+            <strong>Export summary TSV…</strong> writes the table and its difference flags, under a name no file has yet. To compare sample
             annotations instead, see <L to="workflow-sdrf">SDRF comparison</L>. For a failed job, see{' '}
             <L to="faq-batch-failed">batch troubleshooting</L>.
           </p>
@@ -104,8 +104,8 @@ export const WORKFLOWS: HelpPage = {
           </p>
           <p>
             <strong>Export SDRF corrections TSV…</strong> writes proposed differences with their evidence for a
-            curator to review. It leaves the original SDRF unchanged, and neither this export nor the batch
-            summary can overwrite the loaded SDRF. <strong>Close SDRF</strong> removes it from the comparison;
+            curator to review, under a new name: like every export it never replaces an existing file, so the original
+            SDRF stays unchanged. <strong>Close SDRF</strong> removes it from the comparison;
             it does not delete the file.
           </p>
         </>
@@ -167,8 +167,8 @@ export const WORKFLOWS: HelpPage = {
             validated. For context, README.md (Run QC, Tag yield) reports the tag yield of profile and centroided
             conversions of the same runs (PXD000561 and PXD000865): 0.7–10 % from profile MS2, 25–78 % from centroided
             MS2. Profile MS2 in an mzML are tagged as read and give far fewer tags; for mzPeak input with profile picking
-            on, the report counts the profile spectra it centroided, and for mzML it cannot tell. These are two data
-            sets, not a normal range.
+            on, the report counts the profile spectra it centroided; mzML spectra are tagged as read, so for mzML input
+            it counts none either way. These are two data sets, not a normal range.
           </p>
           <p>
             <strong>Spectra to read</strong> below 1 reads a random share of the spectra; the counts then describe
@@ -289,9 +289,10 @@ export const WORKFLOWS: HelpPage = {
             database to run the tags only). Every shift report needs a database, the mass-gap report too:
             its gaps are those of the placements. With None the run writes no shift report (the tags table, and any other report you chose), Run reads{' '}
             <strong>Run (tags only)</strong>, and Outputs says that the shift reports need a protein database. When a
-            species report of the same file is open, the line under the proteome choice says what it found: a taxon it
-            ranks first is named as a ranking, and a shipped proteome is suggested only when the species call found the
-            organism present, never from a ranking.
+            species report of the same file is open, the line under the proteome choice says what it found: too little
+            evidence, unreliable ion-trap calls or evidence it cannot see suggest nothing; a taxon ranked first is named
+            as a ranking; and a shipped proteome is suggested only when the species call found the organism present,
+            never from a ranking.
           </p>
           <p>
             <strong>Placed spectra</strong> counts the spectra placed on the database, those with a gap under 0.5 Da

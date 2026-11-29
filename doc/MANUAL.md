@@ -132,8 +132,9 @@ threshold (3x the spectrum's median peak), out of the spectra that can show it.
 database** is one required choice: **Your FASTA**, **A shipped proteome** (human, mouse, yeast or
 E. coli) or **None: tags only, no mass shifts**; a Filter database can stand in for your FASTA
 (None is then not offered). When a species
-report of the same file is open, the line under the choice names the taxon it ranks first, as a
-ranking, and suggests a shipped proteome only when the species call found the organism present. With None the run
+report of the same file is open, the line under the choice says what it found: with too little
+evidence, or on ion-trap spectra, it suggests nothing; it names a taxon ranked first as a ranking;
+and it suggests a shipped proteome only when the species call found the organism present. With None the run
 writes no shift report (the tags table, and any other report you chose): the shift reports (placements, mass-shift table, spectra per shift,
 accounting, mass-gap report) are off, Outputs & run says why, and Run reads **Run (tags only)**. The shipped proteomes place
 tags from 8 residues (human, mouse) or 7 (yeast, E. coli); the workflow's Extension 3 reaches 9.
@@ -194,8 +195,9 @@ turn with the same settings, and writes its tags and reports beside its input, n
 (`sample1.tags.tsv`, `sample1.digest.tsv`); **Change…** beside Output folder sends them elsewhere,
 for example when the inputs are read-only. **Run N files** starts the queue; the **Batch** view
 lists the files with their state and log, and **Retry failed** runs the failed ones again.
-**Stop…**, in the run status at the top right, offers **Stop after this file** or **Stop now**;
-completed files keep their results. Identifications cannot be given in Batch mode, since one file of identifications cannot
+**Stop…**, in the run status at the top right, offers **Stop after this file**, **Stop now** or
+**Keep running** while a file is running; completed files keep their results. A cancelled or failed run never
+touches earlier results: FASTag gives an output its real name only when the run succeeds. Identifications cannot be given in Batch mode, since one file of identifications cannot
 belong to every input.
 
 The **Summary** in the Batch view compares the files: one row per file, with the task's key
@@ -227,6 +229,9 @@ like choosing a task, keeps the input files and an Instrument or Fixed modificat
 loads them into Setup again or re-runs them. **Export INI…** writes the parameters of a run as an
 INI file for the command line (`FASTag -ini file.ini`); **Import INI…** reads one back into the
 form (with Undo; an INI that names a spectra file or outputs brings those paths too).
+
+No export or save replaces an existing file: choosing the name of a file that exists gives "A file
+with this name exists. Choose another name."
 
 ## 7. Getting help
 
