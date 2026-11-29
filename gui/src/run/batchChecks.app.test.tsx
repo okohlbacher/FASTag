@@ -233,3 +233,38 @@ describe('checks before a batch: review round 8', () => {
     release()
   })
 })
+
+describe('the overwrite answer of a batch (integration review, round 1)', () => {
+  it('covers only the jobs whose outputs were in the question', async () => {
+    const mock = installMockBridge()
+    mock.existingOutputs = ['/d/a.tags.tsv']
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await click(screen.getByRole('button', { name: /^Run 2 files$/ }))
+    const ask = await waitFor(() => screen.getByRole('alertdialog'))
+    await click(within(ask).getByRole('button', { name: 'Overwrite and run' }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    expect(mock.runCalls[0]).toMatchObject({ in: '/d/a.mzML', overwrite: true })
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(2))
+    expect(mock.runCalls[1].in).toBe('/d/b.mzML')
+    expect(mock.runCalls[1].overwrite).toBeFalsy()
+  })
+
+  it('a job whose output check fails starts without the answer (the backend then refuses what exists)', async () => {
+    const mock = installMockBridge()
+    mock.existingOutputs = ['/d/a.tags.tsv', '/d/b.tags.tsv']
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await click(screen.getByRole('button', { name: /^Run 2 files$/ }))
+    const ask = await waitFor(() => screen.getByRole('alertdialog'))
+    await click(within(ask).getByRole('button', { name: 'Overwrite and run' }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    const check = mock.outputsCheck
+    mock.outputsCheck = () => Promise.reject(new Error('disk gone'))
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(2))
+    expect(mock.runCalls[1].overwrite).toBeFalsy()
+    mock.outputsCheck = check
+  })
+})

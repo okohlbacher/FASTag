@@ -945,7 +945,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         // checks (review rounds 8 and 9).
         // An output that has appeared since the question was not in it: never
         // replaced on that answer (review round 11).
-        const appeared = (await existingOutputs([calls[i]]).catch(() => ({ existing: [] as string[] }))).existing.filter((p) => !existing.includes(p))
+        // (A check that fails reads as none existing: the job then starts
+        // without the answer below, so the backend refuses what exists.)
+        const mine = (await existingOutputs([calls[i]])).existing
+        const appeared = mine.filter((p) => !existing.includes(p))
         const held =
           appeared.length > 0
             ? `${appeared.join(', ')} ${appeared.length === 1 ? 'was' : 'were'} not there when you were asked about replacing files; run the remaining files to be asked again.`
@@ -957,7 +960,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
           break
         }
         if (batchCancel.current) break
-        const r = await runOne(job.input, job.out, undefined, overwrite, calls[i])
+        // The answer covers only the files that were in the question: a job
+        // none of whose outputs existed is started without it, so one that
+        // appears before the CLI starts is refused by the backend.
+        const r = await runOne(job.input, job.out, undefined, overwrite && mine.length > 0, calls[i])
         const status: BatchJob['status'] = r.ok ? 'done' : isCancelled(r) ? 'cancelled' : 'failed'
         ended.ran++
         if (status === 'failed') ended.failed++
