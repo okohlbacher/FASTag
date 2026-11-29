@@ -198,6 +198,8 @@ fixtures; id=$(rd create v1.2.3) && [ "$(jq 'length' "$F/releases.state.json")" 
   && [ "$id" = "$(jq '.[0].id' "$F/releases.state.json")" ] && ok "release-draft: create makes one draft, prints its id" || bad "release-draft: create makes one draft, prints its id" "$F/log"
 id2=$(rd create v1.2.3) && [ "$id2" = "$id" ] && [ "$(jq 'length' "$F/releases.state.json")" = 1 ] \
   && ok "release-draft: a second create finds it" || bad "release-draft: a second create finds it" "$F/log"
+fixtures; echo 3 > "$F/post_lag"; id=$(rd create v1.2.3) && [ "$id" = "$(jq .id "$F/appear")" ] && [ "$(grep -c 'POST' "$F/calls")" = 1 ] \
+  && ok "release-draft: create takes the POST's id when the list does not show the draft yet, and creates once" || bad "release-draft: create takes the POST id" "$F/log"
 fixtures; st '[{"id": 50, "tag_name": "v1.2.3", "draft": true, "body": "x", "assets": []}, {"id": 60, "tag_name": "v1.2.3", "draft": true, "body": "y", "assets": []}]'
 rd create v1.2.3 > /dev/null && bad "release-draft: two drafts of one tag fail" || { [ "$(mut)" = 0 ] && [ "$(jq length "$F/releases.state.json")" = 2 ] \
   && ok "release-draft: two drafts of one tag fail, and nothing is deleted or created" || bad "release-draft: two drafts fail without mutation" "$F/calls"; }
