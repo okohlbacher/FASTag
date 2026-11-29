@@ -22,9 +22,10 @@ import type { Evidence, Failure, Reports, Results } from '../run/useRun'
 import type { speciesReach } from '../paramLayout'
 import OverviewPanel from './OverviewPanel'
 import { daSpeciesTolerance, speciesMinSpectra, type Overview, type TileAction } from './overview'
-import ReconView from './ReconView'
+import ReconView, { siblingMassgap } from './ReconView'
 import ReportTable from './ReportTable'
 import { shownArtifact, workflowPaths, type WorkflowReports } from './workflowReports'
+import { ReadFilesContext } from './exportRows'
 import GlycoTable from './GlycoTable'
 import { TAB_LABEL, focusTab } from './tileLinks'
 import SpectrumPanel, { type SpectrumSource, type SpectrumTarget } from '../spectrum/SpectrumPanel'
@@ -345,7 +346,9 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
       .historyList(1)
       .then((h) => {
         const r = h[0]
-        const ours = r && r.status === 'failed' && r.input === lastFailed.input && Math.abs(r.end - lastFailed.at) < FAILED_RUN_SLACK_MS
+        // The record of this run: it ended with it and began no earlier than it
+        // (an earlier failure of the same input began before; review round 4).
+        const ours = r && r.status === 'failed' && r.input === lastFailed.input && Math.abs(r.end - lastFailed.at) < FAILED_RUN_SLACK_MS && r.start >= lastFailed.at - lastFailed.ms - 1000
         if (live) setFailedRun(ours ? { input: r.input, workflow: r.workflow ? (taskById(r.workflow)?.label ?? null) : null } : null)
       })
       .catch(() => {})
@@ -360,6 +363,19 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     ? (p.activeInput ?? null)
     : (p.overview?.input ?? results?.input ?? speciesRun?.input ?? failedRun?.input ?? null)
   const artifact = shownArtifact(results?.path, wr, tables, reports.list)
+  // Every file the page reads: no export on it writes over one (review round 4).
+  const readFiles = useMemo(() => {
+    const all = [
+      results?.path,
+      ...workflowPaths(wr).map(([, q]) => q),
+      ...(wr.files ?? []).map((f) => f.path),
+      ...Object.values(tables),
+      ...reports.list.map((r) => r.path),
+      species?.path,
+      tables.delta ? siblingMassgap(tables.delta) : undefined
+    ]
+    return [...new Set(all.filter((x): x is string => typeof x === 'string' && x !== ''))]
+  }, [results?.path, wr, tables, reports.list, species?.path])
   // C1 and M12: what the run shown did not write, and a cancelled last run.
   const noDb = running ? null : noDatabaseNotice(p.overview?.workflowId, p.overview?.params)
   // Not over the Removed or Incomplete banner of a table, which says it already.
@@ -532,6 +548,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
 
       {p.runningState}
 
+      <ReadFilesContext.Provider value={readFiles}>
       <div className="tabpanel" id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         <SpectrumLinkContext.Provider value={spectrumLink}>
         {tab === 'overview' && p.overview ? (
@@ -743,6 +760,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         )}
         </SpectrumLinkContext.Provider>
       </div>
+      </ReadFilesContext.Provider>
       {p.children}
       </div>
     </section>

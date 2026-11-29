@@ -466,3 +466,46 @@ describe('review round 3', () => {
     expect(document.querySelector('.run-workflow')).toBeNull()
   })
 })
+
+// Review round 4.
+import { ReadFilesContext } from './exportRows'
+import { sniffLongForm } from './workflowReports'
+
+describe('review round 4', () => {
+  it('an export never writes over any file the page reads, not only its own', async () => {
+    installMockBridge()
+    window.fastag.saveFile = vi.fn(async () => '/d/run.census_summary.tsv')
+    window.fastag.writeSummary = vi.fn(async () => {})
+    const rows = [['a']]
+    render(
+      <ReadFilesContext.Provider value={['/d/run.census_summary.tsv', '/d/run.recon.tsv']}>
+        <DataTable label="T" columns={[{ id: 'k', label: 'K', text: (i) => rows[i][0] }]} ids={[0]} total={1} exportAs={{ name: '/d/t.shown.tsv', protect: ['/d/t.tsv'] }} />
+      </ReadFilesContext.Provider>
+    )
+    await click(screen.getByRole('button', { name: 'Export shown rows…' }))
+    await flush()
+    expect(screen.getByText(/^Not written: \/d\/run\.census_summary\.tsv is a file this view reads/)).toBeDefined()
+    expect(window.fastag.writeSummary).not.toHaveBeenCalled()
+  })
+  it('Open tags… reads a precursor charge check as a report, not as tags', () => {
+    expect(sniffLongForm(checkHeader)).toBe(true)
+    expect(sniffLongForm('spectrum\ttag\tevalue\n')).toBe(false)
+  })
+  it('a failed record that began before the run that failed is not its record', async () => {
+    installMockBridge()
+    const end = Date.now()
+    // The run (1 s) began at end - 1000; this record began a minute before.
+    window.fastag.historyList = vi.fn(async () => [{ id: 'old', input: '/d/run01.mzML', status: 'failed', workflow: 'characterize', start: end - 60_000, end: end - 5_000, argv: [], outputs: [], params: {}, cleanup: { removed: [] } }])
+    render(
+      <ResultTabs
+        tab="results" setTab={vi.fn()} species={null} speciesRun={null} speciesOn={false} tooShort={null}
+        evidence={{ contributed: null, ms2: null, czExcluded: null }} reports={{ list: [], errors: [] }} batchMiss={null}
+        results={null} setResults={vi.fn()} running={false} busy={false} setFailure={vi.fn()} copied={null} setCopied={vi.fn()}
+        openResults={vi.fn()} openReport={vi.fn()} openLog={vi.fn()}
+        failure={{ title: 'run01.mzML failed (exit 3)', reasons: [] }} lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: false, at: end, ms: 1000, cleaned: 0 }}
+      />
+    )
+    await flush()
+    expect(document.querySelector('.run-workflow')).toBeNull()
+  })
+})

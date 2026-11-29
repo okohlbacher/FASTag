@@ -3,7 +3,7 @@
 // file is named .csv. The file a table was read from is never written over
 // (the backend refuses it too: report.rs write_summary's protect list).
 
-import { useState, type JSX } from 'react'
+import { createContext, useContext, useState, type JSX } from 'react'
 import { stripExt } from '../app/paths'
 import { delimited } from './shiftMatrix'
 
@@ -16,6 +16,18 @@ export interface ExportSpec {
   /// when the caller has them, else what the table shows).
   head: readonly string[]
   row(id: number): readonly string[]
+}
+
+/// Every file the Results page reads (tables, reports, summaries, the
+/// sibling mass-gap report): no export on the page writes over any of them
+/// (review round 4: an export's own sources are not enough, a view reads
+/// others beside them). ResultTabs provides it.
+export const ReadFilesContext = createContext<readonly string[]>([])
+
+/// @p own and every file the page reads.
+export function useProtect(own: readonly string[]): string[] {
+  const page = useContext(ReadFilesContext)
+  return [...new Set([...own, ...page])]
 }
 
 /// The default name of an export of @p source's rows: <stem>.<what>.tsv.
@@ -65,7 +77,9 @@ export async function exportRows(spec: ExportSpec, ids: readonly number[]): Prom
 
 /// The button and its outcome line. @p ids: the rows shown, in their order
 /// (a function, read when the button is pressed).
-export function ExportShown({ spec, ids, label = 'Export shown rows…' }: { spec: ExportSpec; ids: () => readonly number[]; label?: string }): JSX.Element {
+export function ExportShown({ spec: own, ids, label = 'Export shown rows…' }: { spec: ExportSpec; ids: () => readonly number[]; label?: string }): JSX.Element {
+  const protect = useProtect(own.protect)
+  const spec = { ...own, protect }
   const [saved, setSaved] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   return (

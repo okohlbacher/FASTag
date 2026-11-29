@@ -50,7 +50,7 @@ const Opt = ({ children }: { children: ReactNode }): JSX.Element => <span classN
 /// M4 (F3's glossary): a strong tag is a best tag at or below the cutoff
 /// (0.01, the Triage E-value here); Tagged is any tag that passed the
 /// E-value cutoff.
-const taggedLabel = (thr: number): string => `Strong tag (E ≤ ${fmt(thr, 4)})`
+const taggedLabel = (thr: number): string => `Strong tag (E ≤ ${fmt(thr, 6)})`
 const pct1 = (v: number | null): string => (v == null ? '–' : `${(v * 100).toFixed(1)} %`)
 
 // ---- The chart ---------------------------------------------------------------

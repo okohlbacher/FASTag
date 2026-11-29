@@ -18,6 +18,7 @@ import type { DeltaTable } from './tables'
 import { SHIFT_MIN_DA } from './overview'
 import { UnshiftedLine } from './unshifted'
 import { readPool, recordedGroup, type PoolRead, type PoolTable } from './poolLoad'
+import { useProtect } from './exportRows'
 import { C_TERM, N_TERM, RESIDUE_NAME, delimited, localizedPct, poolTables, poolTolerance, shownColumns, sourceOf, type MatrixRow, type TerminalMode } from './shiftMatrix'
 
 const en = (n: number): string => n.toLocaleString('en-US')
@@ -103,6 +104,9 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
   const count = (i: number, c: string): number => rowAt(i).counts.get(c) ?? 0
   const file = baseName(t.path)
   const paths = [t.path, ...(pool?.tables.map((x) => x.source.path) ?? [])]
+  // The tables pooled and every file the page reads: never a destination (review round 4).
+  const protect = useProtect(paths)
+  const isProtected = new Set(protect.map(pathKey))
   const inPool = new Set(paths.map(pathKey))
   const batchNew = batch.filter((p) => !inPool.has(pathKey(p)))
   const batchAll = new Set([pathKey(t.path), ...batch.map(pathKey)]).size
@@ -227,14 +231,14 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
     // A pooled matrix names its tables in a sidecar beside it: <name>.sources.tsv (or .csv).
     const side = pooled ? `${stripExt(dest)}.sources.${format}` : null
     for (const out of side ? [dest, side] : [dest]) {
-      if (inPool.has(pathKey(out))) {
-        setSaved({ ok: false, text: `Not written: ${out} is ${pathKey(out) === pathKey(t.path) ? 'the mass-shift table shown' : 'a pooled mass-shift table'}. Choose another name.` })
+      if (isProtected.has(pathKey(out))) {
+        setSaved({ ok: false, text: `Not written: ${out} is ${pathKey(out) === pathKey(t.path) ? 'the mass-shift table shown' : inPool.has(pathKey(out)) ? 'a pooled mass-shift table' : 'a file this view reads'}. Choose another name.` })
         return
       }
     }
     const text = delimited(head, body, format)
     try {
-      await window.fastag.writeSummary(dest, text, paths)
+      await window.fastag.writeSummary(dest, text, protect)
       const written = `${plural(rows.length, 'row')} and ${en(nSites)} site ${nSites === 1 ? 'column' : 'columns'} written to ${dest}, in the order shown`
       if (side && pool && tol) {
         const groups = [pool.own, ...pool.tables.map((x) => x.group)]
@@ -243,7 +247,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
           m!.parts.map((p, k) => [p.path, String(p.rows), String(p.spectra), String(p.unshiftedRows), String(p.unshiftedSpectra), groups[k] == null ? '-' : String(groups[k])]),
           format
         )
-        await window.fastag.writeSummary(side, sources, paths)
+        await window.fastag.writeSummary(side, sources, protect)
         setSaved({ ok: true, text: `${written}; the ${plural(paths.length, 'table')} pooled (rows within ${tol.tolerance} Da merged) listed in ${side}.` })
       } else setSaved({ ok: true, text: `${written}.` })
     } catch (e) {

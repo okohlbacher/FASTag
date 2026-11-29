@@ -100,7 +100,7 @@ export function qcTiles(rows: Row[], summary: SummaryItem[]): Tile[] {
       const y = num(get('tag_yield')?.value)
       if (y != null) t.meter = Math.max(0, Math.min(1, y))
       t.sub = TAG_YIELD_SHORT
-      t.title = [s.title, 'Tagged: MS2 spectra whose best tag has an E-value of 0.01 or less.', TAG_YIELD_CONTEXT].filter(Boolean).join(' ')
+      t.title = [s.title, 'Strong tag: MS2 spectra whose best tag has an E-value of 0.01 or less.', TAG_YIELD_CONTEXT].filter(Boolean).join(' ')
     } else if (s.label === 'Instrument') {
       const serial = get('instrument_serial_number')?.value
       const start = get('start_timestamp')?.value
