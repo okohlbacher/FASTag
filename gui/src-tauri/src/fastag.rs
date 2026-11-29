@@ -100,6 +100,8 @@ pub struct RunManager {
     // with its identity when it was committed or dropped. Shared with the
     // run's finish.
     pub openable: Arc<Mutex<Vec<crate::fasta::FileIdentity>>>,
+    // Held while a run starts (start_run): the slot check and its fill.
+    pub starting: Mutex<()>,
 }
 
 impl RunManager {
@@ -184,6 +186,9 @@ pub struct RunParams {
     // RunRecord.workflow), never part of the argv.
     #[serde(default)]
     pub(crate) workflow: Option<String>,
+    // The batch pass the run is a job of: recorded only (RunRecord.batch).
+    #[serde(default)]
+    pub(crate) batch: Option<String>,
     // The inputs of the other jobs of a batch: no output of this run may be
     // one of them, and its cleanup never removes one (outputs::run_inputs).
     #[serde(default)]
@@ -771,6 +776,9 @@ pub struct RunEnd {
     pub cleanup: outputs::Cleanup,
     /// The last LOG_TAIL log lines (for last-failure.log).
     pub log: Vec<String>,
+    /// The first lines of a log longer than LOG_TAIL (for the record's
+    /// summary); empty when the tail has them all.
+    pub first: Vec<String>,
 }
 
 /// The log lines a run keeps for last-failure.log.
@@ -819,6 +827,9 @@ pub fn start_run(
     sink: Sink,
     finish: Box<dyn FnOnce(&RunEnd) + Send>,
 ) -> Result<(), String> {
+    // One start at a time: the slot check and the slot are one step (review
+    // round 2; two `run` calls at once both passed the check).
+    let _starting = mgr.starting.lock().unwrap_or_else(|p| p.into_inner());
     if mgr.current.lock().map(|c| c.is_some()).unwrap_or(true) {
         return Err("a run is already in progress".into());
     }
@@ -837,11 +848,17 @@ pub fn start_run(
     if !files.overwrite && !existing.is_empty() {
         return Err(exists_reason(&existing));
     }
+    // The earlier files as they are now: what the run did not touch is no
+    // partial output of it (outputs::cleanup; the CLI writes each output to
+    // a temporary file and renames it once finished, track F4).
+    let before = outputs::identities(&paths);
     // Every CLI child is started by the one long-lived spawner thread and
     // ends with the GUI: PDEATHSIG on Linux, the watchdog on every Unix, a
     // kill-on-close job of the run's own on Windows (lifetime.rs,
     // GUI-DESIGN 6.6).
     lifetime::die_with_parent(&mut cmd);
+    let run_start = std::time::SystemTime::now();
+    let temps_before: Vec<PathBuf> = outputs::temps_of(&paths).into_iter().chain(outputs::staged_of(&paths)).collect();
     let (mut child, job) = lifetime::spawn_cli(cmd).map_err(|e| e.to_string())?;
     // Held by the slot (kill_run) and the coordinator until the run ends.
     let job = Arc::new(job);
@@ -864,13 +881,16 @@ pub fn start_run(
     let batcher = Arc::new(Batcher::start(sink, FLUSH_INTERVAL));
     // The tail of the log, for last-failure.log.
     let tail = Arc::new(Mutex::new(std::collections::VecDeque::<String>::new()));
+    // And its first lines, which the tail loses on a long run: the record's
+    // summary keeps them (D-02: the acquisition check comes early).
+    let head = Arc::new(Mutex::new((Vec::<String>::new(), 0usize)));
 
     // One reader thread per stream (stderr carries the progress contract;
     // stdout is drained as log so a full pipe can never block the child).
     // Each says when its stream has ended.
     let (eof_tx, eof_rx) = std::sync::mpsc::channel::<()>();
     for (stream, is_err) in [(stderr.map(|s| Box::new(s) as Box<dyn Read + Send>), true), (stdout.map(|s| Box::new(s) as Box<dyn Read + Send>), false)] {
-        let (b, tail, eof) = (batcher.clone(), tail.clone(), eof_tx.clone());
+        let (b, tail, head, eof) = (batcher.clone(), tail.clone(), head.clone(), eof_tx.clone());
         std::thread::spawn(move || {
             if let Some(s) = stream {
                 for_each_line(s, |line| {
@@ -880,6 +900,11 @@ pub fn start_run(
                             t.pop_front();
                         }
                         t.push_back(line.clone());
+                        let mut h = head.lock().unwrap_or_else(|p| p.into_inner());
+                        h.1 += 1;
+                        if h.0.len() < history::SUMMARY_LINES / 2 && !line.starts_with("Warning: spectrum ") {
+                            h.0.push(line.clone());
+                        }
                     }
                     b.line(line, is_err);
                 });
@@ -978,9 +1003,14 @@ pub fn start_run(
         // A cancel that lost the race to a clean exit is not a cancellation.
         let was_cancelled = !ok && cancelled.load(Ordering::SeqCst);
         let message = if was_cancelled { Some("cancelled".to_string()) } else { message };
-        let cleanup = if ok { outputs::Cleanup::default() } else { outputs::cleanup(&paths, &inputs) };
+        // Nothing at an output path is deleted; the run's own temporary
+        // files go (review round 9: the CLI completes its outputs or leaves
+        // the earlier files).
+        let cleanup = if ok { outputs::Cleanup::default() } else { outputs::cleanup(&paths, &inputs, &before, pid, &temps_before, run_start) };
         let log: Vec<String> = tail.lock().map(|t| t.iter().cloned().collect()).unwrap_or_default();
-        let end = RunEnd { pid, ok, code, message, cancelled: was_cancelled, cleanup, log };
+        // The tail lost the run's first lines: those kept go before it.
+        let first: Vec<String> = head.lock().map(|h| if h.1 > LOG_TAIL { h.0.clone() } else { Vec::new() }).unwrap_or_default();
+        let end = RunEnd { pid, ok, code, message, cancelled: was_cancelled, cleanup, log, first };
         finish(&end);
         release_slot(&current, &child_arc);
         batcher.finish(RunResult {
@@ -1002,6 +1032,7 @@ pub fn record_of(
     end: &RunEnd,
 ) -> history::RunRecord {
     history::RunRecord {
+        summary: history::summary_of_log(&[end.first.as_slice(), end.log.as_slice()].concat()),
         id: format!("{start}-{}", end.pid),
         input: files.input.to_string(),
         outputs: files.outputs.to_vec(),
@@ -1025,6 +1056,7 @@ pub fn record_of(
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
+        batch: None,
     }
 }
 
@@ -1033,6 +1065,7 @@ pub fn record_of(
 /// sees the run end.
 pub fn marker_of(files: &RunFiles<'_>, argv: &[String], start: u64) -> history::RunRecord {
     history::RunRecord {
+        summary: Vec::new(),
         id: format!("{start}-interrupted"),
         input: files.input.to_string(),
         outputs: files.outputs.to_vec(),
@@ -1050,6 +1083,7 @@ pub fn marker_of(files: &RunFiles<'_>, argv: &[String], start: u64) -> history::
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
+        batch: None,
     }
 }
 
@@ -1177,7 +1211,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     cli_env(&mut cmd);
     no_console_window(&mut cmd);
     let start = history::now_ms();
-    let files = RunFiles { input: &params.input, outputs: &outputs, cwd: cwd.as_deref(), overwrite: params.overwrite, protect: &params.protect };
+    let files0 = RunFiles { input: &params.input, outputs: &outputs, cwd: cwd.as_deref(), overwrite: params.overwrite, protect: &params.protect };
     // The databases as the run reads them, resolved and opened once before
     // the CLI starts: the only files the Spectrum tab's alignment of this
     // run's tags reads, while each is still that file (fasta.rs).
@@ -1185,14 +1219,20 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     // Before the CLI starts: if the app is killed while it runs, the next
     // start finds this run's marker and offers what it left (sweep.rs).
     let marker = history_dir.as_deref().and_then(|d| {
-        let mut m = marker_of(&files, &command, start);
+        let mut m = marker_of(&files0, &command, start);
         m.databases = dbs.clone();
+        // An interrupted run keeps its task and batch in History (review round 1).
+        m.workflow = params.workflow.clone();
+        m.batch = params.batch.clone();
         sweep::mark_running(d, &m).ok()
     });
+    // What the history says before the run (the leftovers check below).
+    let left_now: Option<Vec<PathBuf>> = history_dir.as_deref().map(sweep::leftovers);
     // When the run has ended: record it (history.rs).
     let (rec_input, rec_outputs, rec_cwd, rec_argv) = (params.input.clone(), outputs.clone(), cwd.clone(), command.clone());
     let rec_params = params.params.clone();
     let rec_workflow = params.workflow.clone();
+    let rec_batch = params.batch.clone();
     let rec_databases = dbs.clone();
     let run_marker = marker.clone();
     // The outputs whose identity the run commits when it ends with exit 0:
@@ -1238,12 +1278,29 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             let mut rec = record_of(&files, &rec_argv, start, end);
             rec.params = Some(rec_params);
             rec.workflow = rec_workflow;
+            rec.batch = rec_batch;
             rec.databases = rec_databases;
             rec.tags_identity = tags_identity;
             rec.open_identities = open_identities;
             record_run(&d, &rec, &end.log);
         }
     });
+    // A file an unfinished run left at an output path is no earlier result
+    // to replace: it is removed or kept first (Setup's notice; round 3).
+    if let Some(left) = &left_now {
+        let resolved_paths = outputs::resolve(&outputs, cwd.as_deref());
+        // Any spelling of the same file (review round 4).
+        let same = |a: &Path, b: &Path| a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y);
+        if let Some(p) = resolved_paths.iter().find(|p| left.iter().any(|l| same(l, p))) {
+            if let Some(m) = &marker {
+                sweep::clear_running(m);
+            }
+            return refused(format!(
+                "{} was left by a run that did not finish; remove it or keep it (the notice in Setup) before running over it",
+                p.display()
+            ));
+        }
+    }
     let abs: Vec<PathBuf> = resolved.paths().into_iter().map(PathBuf::from).collect();
     // The session's entry before the CLI starts: a run that ends at once
     // finds it to set its tags identity on. No tags identity until then, so
@@ -1253,7 +1310,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     }
     // A spawn failure is known synchronously: report it as a non-start so the
     // frontend reports "FASTag could not start" and settles cleanly.
-    match start_run(mgr, cmd, files, sink, finish) {
+    match start_run(mgr, cmd, files0, sink, finish) {
         Ok(()) => {
             if let Ok(mut r) = mgr.revealable.lock() {
                 r.extend(abs);
@@ -1915,7 +1972,7 @@ mod tests {
         }
 
         #[test]
-        fn a_cancelled_run_leaves_no_output_at_any_resolved_path() {
+        fn a_cancelled_run_deletes_no_output_and_says_what_it_left() {
             let d = dir("cancel");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
@@ -1949,10 +2006,11 @@ mod tests {
             let done = r.done.recv_timeout(Duration::from_secs(10)).expect("no done event");
             assert_eq!(done["cancelled"], true);
             assert_eq!(done["ok"], false);
-            assert_eq!(done["cleanup"]["removed"], serde_json::json!([out.display().to_string()]));
-            for p in &r.outputs {
-                assert!(!Path::new(p).exists(), "{p} survived the cancel");
-            }
+            // The stub writes in place (as 1.16.5 does): its partial table is
+            // left, said so, never deleted (review round 9; the CLI's
+            // temp+rename leaves none, track F4).
+            assert_eq!(done["cleanup"]["left"], serde_json::json!([out.display().to_string()]));
+            assert!(out.exists());
             assert!(input.exists());
             // The slot is free before the done event: a quit may go ahead.
             assert!(!r.mgr.is_busy());
@@ -1960,7 +2018,7 @@ mod tests {
             let (rec, faillog) = recorded(&r);
             assert_eq!(rec.status, history::Status::Cancelled);
             assert_eq!(rec.outputs, r.outputs);
-            assert_eq!(rec.cleanup.removed, vec![out.display().to_string()]);
+            assert_eq!(rec.cleanup.left, vec![out.display().to_string()]);
             assert_eq!(history::of_output(&r.hist, &out).unwrap().status, history::Status::Cancelled);
             let faillog = faillog.expect("no last-failure.log");
             assert!(faillog.contains("status: Cancelled") && faillog.contains("Reading spectra (stub)"), "{faillog}");
@@ -1995,8 +2053,10 @@ mod tests {
             let _ = std::fs::remove_dir_all(&d);
         }
 
+        // M12 of the 1.16.5 UI test: the run's own partial outputs go, the
+        // earlier files it was confirmed to overwrite come back.
         #[test]
-        fn a_failed_confirmed_rerun_leaves_no_file_at_any_resolved_path() {
+        fn a_failed_confirmed_rerun_deletes_nothing_and_says_what_it_left() {
             let d = dir("fail");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
@@ -2013,11 +2073,14 @@ mod tests {
             assert_eq!(done["ok"], false);
             assert_eq!(done["cancelled"], false);
             assert_eq!(done["code"], 3);
-            let removed: Vec<String> = serde_json::from_value(done["cleanup"]["removed"].clone()).unwrap();
-            assert_eq!(removed.len(), 4, "{removed:?}");
             assert_eq!(r.outputs.len(), 4);
+            // Nothing at an output path is deleted: each is unchanged or
+            // left (the stub wrote it in place).
+            let list = |k: &str| -> Vec<String> { serde_json::from_value(done["cleanup"].get(k).cloned().unwrap_or(serde_json::json!([]))).unwrap() };
+            let (unchanged, left) = (list("unchanged"), list("left"));
+            assert!(!left.is_empty(), "the stub's partial outputs are said left");
             for p in &r.outputs {
-                assert!(!Path::new(p).exists(), "{p} survived the failure");
+                assert_eq!(Path::new(p).exists(), unchanged.contains(p) || left.contains(p), "{p}");
             }
             assert!(input.exists());
             let (rec, faillog) = recorded(&r);
@@ -2027,8 +2090,10 @@ mod tests {
             let _ = std::fs::remove_dir_all(&d);
         }
 
+        // Was a_cancel_before_the_cli_writes_removes_the_confirmed_earlier_outputs:
+        // since the 1.16.5 UI test (M12) a cancel keeps the earlier files.
         #[test]
-        fn a_cancel_before_the_cli_writes_removes_the_confirmed_earlier_outputs() {
+        fn a_cancel_before_the_cli_writes_keeps_the_confirmed_earlier_outputs() {
             let d = dir("early");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
@@ -2043,17 +2108,17 @@ mod tests {
             // Cancelled while loading: the CLI has opened no output yet.
             let r = start(&params, &[("STUB_SLEEP_BEFORE", "30")]).unwrap();
             wait_for_line(&r, "Reading spectra (stub)");
-            assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier table\n");
             cancel_of(&r.mgr);
             let done = r.done.recv_timeout(Duration::from_secs(10)).expect("no done event");
             assert_eq!(done["cancelled"], true);
+            assert_eq!(done["cleanup"]["removed"], serde_json::json!([]));
+            // Not touched by the run: said unchanged, never removed.
             assert_eq!(
-                done["cleanup"]["removed"],
+                done["cleanup"]["unchanged"],
                 serde_json::json!([out.display().to_string(), digest.display().to_string()])
             );
-            for p in &r.outputs {
-                assert!(!Path::new(p).exists(), "{p} survived the cancel");
-            }
+            assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier table\n");
+            assert_eq!(std::fs::read_to_string(&digest).unwrap(), "earlier digest\n");
             assert!(input.exists());
             assert_eq!(recorded(&r).0.status, history::Status::Cancelled);
             let _ = std::fs::remove_dir_all(&d);
@@ -2140,6 +2205,22 @@ mod tests {
         }
 
         #[test]
+        fn a_finished_confirmed_rerun_replaces_the_earlier_files() {
+            let d = dir("ok-over");
+            let input = d.join("a.mzML");
+            std::fs::write(&input, "spectra").unwrap();
+            let out = d.join("a.tags.tsv");
+            std::fs::write(&out, "earlier table\n").unwrap();
+            let params = format!(r#"{{"in":"{}","out":"a.tags.tsv","overwrite":true}}"#, input.display());
+            let r = start(&params, &[]).unwrap();
+            let done = r.done.recv_timeout(Duration::from_secs(10)).expect("no done event");
+            assert_eq!(done["ok"], true);
+            assert_eq!(done["cleanup"], serde_json::json!({"removed": [], "renamed": [], "failed": []}));
+            assert_ne!(std::fs::read_to_string(&out).unwrap(), "earlier table\n", "the run's table replaced it");
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
+        #[test]
         fn a_finished_run_keeps_its_outputs() {
             let d = dir("ok");
             let input = d.join("a.mzML");
@@ -2183,7 +2264,7 @@ mod tests {
         const GUI_HELPER: &str = "FASTAG_GUI_HELPER";
 
         #[test]
-        #[ignore = "a helper process of a_killed_gui_ends_the_run_and_the_next_start_offers_what_it_left"]
+        #[ignore = "a helper process of a_killed_gui_ends_the_run_and_the_next_start_marks_what_it_left"]
         fn gui_process_helper() {
             let Ok(d) = std::env::var(GUI_HELPER) else { return };
             let input = Path::new(&d).join("a.mzML");
@@ -2208,7 +2289,7 @@ mod tests {
         // within 3 s, and the next start records the run as interrupted and
         // offers the partial table it left for removal.
         #[test]
-        fn a_killed_gui_ends_the_run_and_the_next_start_offers_what_it_left() {
+        fn a_killed_gui_ends_the_run_and_the_next_start_marks_what_it_left() {
             use std::io::BufRead;
             let d = dir("killed");
             let input = d.join("a.mzML");
@@ -2251,11 +2332,12 @@ mod tests {
             assert_eq!(rec.status, history::Status::Failed);
             assert_eq!(rec.message.as_deref(), Some(sweep::INTERRUPTED));
             assert_eq!(history::of_output(&hist, &out_path).unwrap().message.as_deref(), Some(sweep::INTERRUPTED));
-            assert_eq!(sweep::leftovers(&hist), vec![out_path.clone()]);
-            let c = sweep::sweep(&hist, &[out_path.display().to_string()]);
-            assert_eq!(c.removed, vec![out_path.display().to_string()]);
-            assert!(!out_path.exists() && input.exists());
+            // Its partial table (the stub writes in place) stays, marked
+            // incomplete by the interrupted record; never offered for
+            // removal (review round 11: a file at an output path may be
+            // complete, F4).
             assert!(sweep::leftovers(&hist).is_empty());
+            assert!(out_path.exists() && input.exists());
             let _ = std::fs::remove_dir_all(&d);
         }
 
@@ -2296,6 +2378,44 @@ mod tests {
             let params = params.replace("$IN", &input.display().to_string());
             let started = launch(&mgr, &r, serde_json::from_str(&params).unwrap(), sink, Some(d.join("appdata")));
             (mgr, started, wire)
+        }
+
+        // Review round 3: a file an interrupted run left at an output path
+        // is no earlier result: the run is refused until it is removed or kept.
+        #[test]
+        fn a_confirmed_run_over_an_interrupted_runs_output_starts() {
+            let d = dir("over-leftover");
+            let app = d.join("appdata");
+            let now = history::now_ms();
+            let rec = history::RunRecord {
+                summary: Vec::new(),
+                id: "1-interrupted".into(),
+                input: d.join("a.mzML").display().to_string(),
+                outputs: vec![d.join("a.tags.tsv").display().to_string()],
+                cwd: Some(d.display().to_string()),
+                argv: vec!["FASTag".into()],
+                status: history::Status::Failed,
+                exit_code: None,
+                message: Some(sweep::INTERRUPTED.into()),
+                start: now - 60_000,
+                end: now + 5_000,
+                cleanup: outputs::Cleanup::default(),
+                params: None,
+                tags: None,
+                workflow: None,
+                databases: Vec::new(),
+                tags_identity: None,
+                open_identities: Vec::new(),
+                batch: None,
+            };
+            history::append(&app, &rec).unwrap();
+            std::fs::write(d.join("a.tags.tsv"), "partial").unwrap();
+            let params = format!(r#"{{"in":"$IN","out":"{}","overwrite":true}}"#, d.join("a.tags.tsv").display());
+            // Round 11: no leftover at an output path, so a confirmed run over
+            // it starts as over any existing output.
+            let (_mgr, started, _wire) = launch_stub(&d, &params, "");
+            assert!(started.started, "{:?}", started.reason);
+            let _ = std::fs::remove_dir_all(&d);
         }
 
         /// Every message up to Done (included); none may follow it.
@@ -2572,7 +2692,7 @@ mod tests {
         }
 
         // A failed run is recorded failed (P0a), with its exit code and the
-        // same command line, and its outputs are gone from their paths.
+        // same command line; its partial outputs are left and said so.
         #[test]
         fn a_failed_run_is_recorded_failed_with_its_command_line() {
             let d = dir("hist-failed");
@@ -2583,7 +2703,7 @@ mod tests {
             assert_eq!(Some(&rec.argv), started.command.as_ref());
             let out = d.join("a.tags.tsv");
             assert!(rec.argv.contains(&out.display().to_string()), "{:?}", rec.argv);
-            assert!(!out.exists());
+            assert!(out.exists() && rec.cleanup.left.contains(&out.display().to_string()), "left, marked incomplete");
             assert_eq!(history::of_output(&d.join("appdata"), &out).unwrap().status, history::Status::Failed);
             let _ = std::fs::remove_dir_all(&d);
         }

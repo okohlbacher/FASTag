@@ -17,7 +17,7 @@ test('ion-trap probe: the Da red flag before the run, fixed in one click (focus 
   await expect(page.getByText(/Instrument: LTQ Orbitrap XL/)).toBeVisible()
   const run = page.getByRole('button', { name: 'Run', exact: true })
   await expect(run).toBeDisabled()
-  await expect(page.locator('#instrument option', { hasText: 'Ion trap CID 0.5 Da (detected)' })).toHaveCount(1)
+  await expect(page.locator('#instrument option', { hasText: 'Ion trap CID 0.5 Da (suggested by the file)' })).toHaveCount(1)
 
   await expect(run).toHaveAttribute('aria-describedby', 'run-held')
 

@@ -20,13 +20,16 @@ import {
 import type { ParamValue } from '../ParamField'
 import { baseName } from '../digestReport'
 import { applyInstrument, INSTRUMENTS, speciesFixes } from './presets'
-import { PRODUCTS, fileName, hasDatabase, renameSearchConfig } from './products'
+import { DB_CHOICE_NOTE, PRODUCTS, dbChoiceOf, fileName, hasDatabase, renameSearchConfig } from './products'
 import { defaultSpeciesOut, dirName, rebaseOutputs, stripExt } from '../app/paths'
 import { cliText, sameValue } from '../app/format'
 import { focusLater } from '../app/focus'
 import { DEFAULTS, LAST_WORKFLOW, baseOf, baseValues, originText, runValues, startValues, taskById, taskOf, type Origin, type TaskId } from './tasks'
 import { applyPreset as presetValues, diffNames, droppedPaths, normalizePreset, presetDiff } from './presetDiff'
 import { carryInputs, carriedText, missingInputs, setOf, type Step } from './inputs'
+import { settingText } from './plan'
+import { importReport, iniToValues, parseIni, parsePresetFile, presetFileText } from './iniImport'
+import { defaultOut } from '../app/paths'
 import { LANDING_TASK } from './tasks'
 
 // Initial form state IS the tool's own defaults, straight from the manifest.
@@ -53,6 +56,23 @@ interface Snapshot {
   originValues: Record<string, ParamValue>
   // The recipe fields the user edited (fillRecipe keeps them).
   edited: Set<string>
+  // The spectra and tags output, when the replacement changed them (an
+  // imported INI that names its spectra).
+  files?: { input: string; out: string }
+  // Mass-shift survey's None (tags only), as the form had it, and its Your
+  // FASTA over a Filter database (review round 4).
+  dbNone?: boolean
+  dbFilterOk?: boolean
+}
+
+/// What the last Import settings… did (B-2 of the 1.16.5 UI test): the
+/// file, one line of what was taken, a line per kind of what was not, or
+/// why the file could not be read.
+export interface ImportNote {
+  file: string
+  taken: string
+  notTaken: string[]
+  error?: string
 }
 
 /// @p start: where the session's values come from (D1: the app passes the
@@ -122,9 +142,17 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // taken over): what the form remembered of the values before (the
   // Extension the alkylation report raised) is forgotten with them.
   const [formGen, setFormGen] = useState(0)
+  // Mass-shift survey's protein database is a required choice (C1 of the
+  // 1.16.5 UI test): a FASTA, a shipped proteome or None (tags only). None
+  // is the one choice no value records; a replaced form has not made it.
+  const [dbNone, setDbNoneRaw] = useState(false)
+  // Your FASTA chosen with the Filter database standing in (dbChoiceOf).
+  const [dbFilterOk, setDbFilterOk] = useState(false)
   const replaceValues = (v: Record<string, ParamValue>): void => {
     edited.current = new Set()
     setFormGen((g) => g + 1)
+    setDbNoneRaw(false)
+    setDbFilterOk(false)
     setRawValues(v)
   }
   const [undoSnapshot, setUndoSnapshot] = useState<Snapshot | null>(null)
@@ -234,8 +262,10 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // so in step 2's status line.
   function replaceForm(o: Origin, ov: Record<string, ParamValue>, v: Record<string, ParamValue> = ov, always = false, common = true): void {
     const snap = always || diffNames(originValues, values).length > 0
-    if (snap) setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current) })
+    if (snap) setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), dbNone, dbFilterOk })
     setPresetError(null)
+    // An import's report and its Undo belong to the form it replaced (round 2).
+    setImportNote(null)
     const c = carryInputs(values, v, taskOf(o) ?? null, originValues, common)
     // Said when something was kept, dropped or replaced, or when Undo can
     // bring back an earlier form.
@@ -254,8 +284,20 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setOriginValues(undoSnapshot.originValues)
     replaceValues(undoSnapshot.values)
     edited.current = new Set(undoSnapshot.edited)
+    if (undoSnapshot.files) {
+      setInput(undoSnapshot.files.input)
+      setOut(undoSnapshot.files.out)
+    }
+    // After replaceValues, which forgets None: the form's own choice again.
+    setDbNoneRaw(!!undoSnapshot.dbNone)
+    setDbFilterOk(!!undoSnapshot.dbFilterOk)
+    // The task step 1 shows is the form's again (review round 5).
+    // FASTag defaults are no task: the landing tile then, as at start
+    // (review round 7).
+    setTile(taskOf(undoSnapshot.origin)?.id ?? LANDING_TASK)
     setUndoSnapshot(null)
     setCarried(null)
+    setImportNote(null)
   }
   // The task already chosen keeps the form as it is, edits and all.
   function chooseTask(id: TaskId): void {
@@ -272,6 +314,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   function resetToOrigin(): void {
     const c = carryInputs(values, originValues, taskOf(origin) ?? null, originValues, false)
     setCarried(null)
+    setImportNote(null)
     replaceValues(beside(c.values))
     setUndoSnapshot(null)
   }
@@ -284,7 +327,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setValues((v) => ({ ...v, ...Object.fromEntries(setOf(name).map((n) => [n, initialValues()[n]])) }))
   }
 
-  async function applyPreset(name: string): Promise<void> {
+  /// @p always: keep an Undo even over a form without edits (an import).
+  async function applyPreset(name: string, always = false): Promise<void> {
     if (!name) {
       setTaskConfirmed(true)
       return chooseDefaults()
@@ -304,13 +348,105 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // (database-8: a Comet preset writes .params, as choosing Comet does).
     let pv = presetValues(p, '')
     if ('search_engine' in p.diff && !('search_config_out' in p.diff)) pv = renameSearchConfig(pv, p.diff['search_engine'])
-    replaceForm({ kind: 'preset', name, base: p.base }, fillRecipe(pv, new Set(Object.keys(p.diff))))
+    const pf = fillRecipe(pv, new Set(Object.keys(p.diff)))
+    replaceForm({ kind: 'preset', name, base: p.base }, pf, pf, always)
     setTaskConfirmed(true)
     const t = taskOf({ kind: 'preset', name, base: p.base })
     if (t) setTile(t.id)
     // Saved over Batch QC: Characterize on a batch.
     if (p.batch) setMode('batch')
   }
+  // Import settings… (B-2): an INI (the CLI's -write_ini, Export INI…) or
+  // a preset file, picked or dropped. An INI replaces the form's values
+  // with FASTag's defaults and the INI's (it lists every parameter), keeps
+  // the workflow the form is in, and can be undone; a preset file is saved
+  // as a preset (renamed when the name is taken) and loaded.
+  const [importNote, setImportNote] = useState<ImportNote | null>(null)
+  /// @p dropped: a settings file dropped on the window; none: the open
+  /// dialog (the backend reads only what is picked or dropped, ini.rs).
+  async function importFile(dropped?: string): Promise<void> {
+    let path = dropped ?? ''
+    let text: string
+    try {
+      if (dropped) text = await window.fastag.settingsFileRead(dropped)
+      else {
+        const f = await window.fastag.settingsFileOpen()
+        if (!f) return
+        path = f.path
+        text = f.text
+      }
+    } catch (e) {
+      setImportNote({ file: baseName(path) || 'the file', taken: '', notTaken: [], error: e instanceof Error ? e.message : String(e) })
+      return
+    }
+    const file = baseName(path)
+    if (/\.json$/i.test(path)) {
+      const p = parsePresetFile(text)
+      if ('error' in p) {
+        setImportNote({ file, taken: '', notTaken: [], error: p.error })
+        return
+      }
+      const names = await refreshPresets()
+      let name = p.name
+      for (let k = 1; names.includes(name); k++) name = `${p.name} (imported${k > 1 ? ` ${k}` : ''})`
+      const saved = await window.fastag.savePreset(name, p.preset as unknown as Record<string, unknown>)
+      await refreshPresets()
+      if (!saved) {
+        setImportNote({ file, taken: '', notTaken: [], error: `the preset “${name}” could not be saved: the settings file cannot be written` })
+        return
+      }
+      await applyPreset(name, true)
+      setImportNote({
+        file,
+        taken: `${file}: saved as the preset “${name}” and loaded.`,
+        notTaken: p.dropped.length ? [`Not taken, unknown to this FASTag or refused: ${p.dropped.join(', ')}.`] : []
+      })
+      return
+    }
+    const parsed = parseIni(text)
+    if (parsed.error) {
+      setImportNote({ file, taken: '', notTaken: [], error: parsed.error })
+      return
+    }
+    const imp = iniToValues(parsed, initialValues())
+    const rep = importReport(file, imp)
+    setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), files: { input, out }, dbNone, dbFilterOk })
+    setPresetError(null)
+    let tagsOut = out
+    if (imp.input) {
+      tagsOut = imp.out || defaultOut(imp.input)
+      setInput(imp.input)
+      setOut(tagsOut)
+    } else if (imp.out) {
+      // An INI that names its tags output only: that output.
+      tagsOut = imp.out
+      setOut(tagsOut)
+    }
+    // The reports go beside the tags output, unless the INI names its own
+    // (a full run's INI keeps its paths, review round 2).
+    replaceValues(tagsOut && !imp.out ? { ...imp.values, ...rebaseOutputs(imp.values, tagsOut) } : imp.values)
+    setCarried({ text: `Imported ${file}.`, gen: formGen + 1 })
+    setRevealed(new Set())
+    setTaskConfirmed(true)
+    setImportNote({ file, taken: rep.taken, notTaken: rep.notTaken })
+  }
+  // Export preset… (B-2): the preset the form started from, as a file to
+  // share or take to another computer.
+  async function exportPreset(): Promise<void> {
+    if (origin.kind !== 'preset') return
+    const name = origin.name
+    const st = await window.fastag.loadSettings()
+    const p = normalizePreset(st.presets[name])
+    if (!p) return
+    try {
+      const dest = await window.fastag.settingsFileSave(`${name.replace(/[\\/:*?"<>|]/g, '_')}.fastag-preset.json`, presetFileText(name, p))
+      if (!dest) return
+      setImportNote({ file: baseName(dest), taken: `The preset “${name}” is written to ${dest}. Import settings… on another computer loads it.`, notTaken: [] })
+    } catch (e) {
+      setImportNote({ file: name, taken: '', notTaken: [], error: `the preset could not be written: ${e instanceof Error ? e.message : String(e)}` })
+    }
+  }
+
   async function refreshPresets(): Promise<string[]> {
     const st = await window.fastag.loadSettings()
     const names = Object.keys(st.presets).sort()
@@ -405,7 +541,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // FASTag's defaults and stays unlabelled. Returns the Undo, which puts
   // the form, its origin and base back as they were.
   function takeRun(runInput: string, runOut: string, params: Record<string, unknown>, workflow?: string | null): () => void {
-    const before = { input, out, values, origin, originValues, edited: new Set(edited.current) }
+    const before = { input, out, values, origin, originValues, edited: new Set(edited.current), dbNone, dbFilterOk }
     const task = workflow ? taskById(workflow) : undefined
     const o: Origin = task ? { kind: 'builtin', id: task.id } : DEFAULTS
     const ov = startValues(baseOf(o), runOut)
@@ -420,14 +556,17 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // survey, dbOptional) ran them off when it had none: they come back
     // waiting, as the workflow starts (database-1), so choosing a database
     // brings them back.
-    if (task?.dbOptional && !PRODUCTS.some((p) => p.db && hasDatabase(p, v)))
-      for (const p of PRODUCTS) if (p.db && String(ov[p.param] ?? '') !== '' && String(v[p.param] ?? '') === '') v[p.param] = ov[p.param]
+    const noDb = !!task?.dbOptional && !PRODUCTS.some((p) => p.db && hasDatabase(p, v))
+    if (noDb) for (const p of PRODUCTS) if (p.db && String(ov[p.param] ?? '') !== '' && String(v[p.param] ?? '') === '') v[p.param] = ov[p.param]
     setInput(runInput)
     setOut(runOut)
     setOrigin(o)
     setOriginValues(ov)
+    setImportNote(null)
     // A recipe field the run did not send ran at the recipe's value.
     replaceValues(fillRecipe(v, new Set(Object.keys(params))))
+    // That run chose no database: None again, so its settings run as it did.
+    if (noDb) setDbNoneRaw(true)
     setUndoSnapshot(null)
     setCarried(null)
     setRevealed(new Set())
@@ -442,6 +581,9 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       setOriginValues(before.originValues)
       setRawValues(before.values)
       setFormGen((g) => g + 1)
+      // The form's own None again (review round 2).
+      setDbNoneRaw(before.dbNone)
+      setDbFilterOk(before.dbFilterOk)
       edited.current = before.edited
     }
   }
@@ -452,7 +594,12 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // What a run is sent: Mass-shift survey's shift reports wait for a
   // protein database (tasks.ts runValues), so they neither block nor run.
   const sendable = runValues(taskOf(origin), values)
-  const refused = conflicts(sendable, { taxdbK, input: mode === 'one' ? input : undefined, inputs: batchInputs })
+  const dbOptional = !!taskOf(origin)?.dbOptional
+  const dbChoice = dbOptional ? dbChoiceOf(values, dbNone, dbFilterOk) : null
+  const refused = [
+    ...(dbOptional && dbChoice === null ? [{ params: ['recon_fasta'], note: DB_CHOICE_NOTE, neutral: true as const }] : []),
+    ...conflicts(sendable, { taxdbK, input: mode === 'one' ? input : undefined, inputs: batchInputs })
+  ]
   const blocked = Object.keys(invalid).length > 0 || refused.length > 0
 
   // What a run writes, by file name: the tags, then each output it is sent.
@@ -472,9 +619,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     return files.filter(Boolean).map(baseName)
   })()
   // The parameters a run sends that differ from the defaults.
-  const changedParams = RENDERED.filter((n) => !inertBecause(n, sendable) && isChanged(n, sendable[n])).map((n) =>
-    cliText(n, sendable[n])
-  )
+  const changedParams = RENDERED.filter((n) => !inertBecause(n, sendable) && isChanged(n, sendable[n])).map((n) => settingText(n, sendable[n]))
 
   const fixes = speciesFixes(tooShort)
 
@@ -512,12 +657,17 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     formGen,
     // Reset… (RunBar): every parameter to FASTag's default.
     reset: (): void => {
+      setImportNote(null)
       setOrigin(DEFAULTS)
       setOriginValues(initialValues())
       replaceValues(initialValues())
       setUndoSnapshot(null)
     },
     takeRun,
+    importFile,
+    exportPreset,
+    importNote,
+    dismissImport: (): void => setImportNote(null),
     applyFix: (v: Record<string, ParamValue>): void => setValues((cur) => ({ ...cur, ...v })),
     openGroups,
     setOpenGroups,
@@ -565,6 +715,11 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     pickFor,
     invalid,
     refused,
+    // Mass-shift survey's database choice (null: not made, or another
+    // workflow); setDbNone(true) is "None (tags only)".
+    dbChoice,
+    setDbNone: setDbNoneRaw,
+    setDbFilterOk,
     setBatchInputs,
     blocked,
     writingFiles,

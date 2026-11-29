@@ -10,7 +10,7 @@ import { viewOfAction, type Action, type View } from './setup/shortcuts'
 import { useKeys } from './shell/useKeys'
 import { useSession } from './setup/useSession'
 import SetupForm, { ownerOf } from './setup/SetupForm'
-import { useRun } from './run/useRun'
+import { besideInput, useRun } from './run/useRun'
 import RunBar, { NavBar, Preflight, type ActionNav } from './run/RunBar'
 import PageHeader from './shell/PageHeader'
 import EmptyState from './shell/EmptyState'
@@ -33,14 +33,14 @@ import AboutDialog from './shell/AboutDialog'
 import FeedbackDialog from './feedback/FeedbackDialog'
 import { useFeedback } from './feedback/useFeedback'
 import { useDrops } from './shell/useDrops'
-import { CloseQuestion, OverwriteQuestion } from './shell/Questions'
+import { CancelQuestion, CloseQuestion, OverwriteQuestion } from './shell/Questions'
 import Notices, { type Toast } from './shell/Notices'
 import { useFinish } from './shell/useFinish'
 import { LANDING, runValues, taskById, type Origin, type TaskId } from './setup/tasks'
 import PlanFooter from './setup/PlanFooter'
 import { INPUTS, aboutParams, inputParams, taskInputs, type Step } from './setup/inputs'
-import { usePathStatus } from './setup/usePathStatus'
-import { SECTION_OF } from './paramLayout'
+import { usePathStatusPending } from './setup/usePathStatus'
+import { PARAM_BY_NAME, SECTION_OF } from './paramLayout'
 import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
 import RunningPanel from './results/RunningPanel'
@@ -50,12 +50,25 @@ import { useInspector } from './inspector/useInspector'
 import { AfterRunPanel, PreStartPanel, focusHeldCheck } from './inspector/InspectorPanel'
 import { NOT_CHECKED_NO_PROBE, postRunChecks, type CheckFix } from './inspector/checks'
 import { INSTRUMENTS, matchesInstrument, presetText, shownInstrument } from './setup/presets'
+import { useBatchChecks } from './run/useBatchChecks'
+import BatchChecks from './run/BatchChecks'
 
 // The tab a workflow's run lands on (doc/GUI-WORKFLOWS.md 3): its own view.
 // Generate tags and Species keep the Tags/Species rule of useRun.
 const LANDING_TAB: Partial<Record<TaskId, Tab>> = { 'run-qc': 'qc', 'mass-shift': 'recon', 'db-reduction': 'shortlist', triage: 'triage', characterize: 'overview' }
 // A .zip the picker let through that is not a timsTOF .d.zip.
 const notSpectraZip = (p: string): boolean => /\.zip$/i.test(p) && !/\.d\.zip$/i.test(p)
+// The checks of the settings and the install alone (inspector/checks.ts).
+const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|no-recon-proteome-option|legacy-auto-human|auto-reading-unknown|da-species|cz-species)/
+// Focus @p el, and again on the next frame when the closing search dialog
+// gave focus back to the page (its own focus restore can land after ours).
+function focusStays(el: HTMLElement): void {
+  el.focus()
+  requestAnimationFrame(() => {
+    const a = document.activeElement
+    if (el.isConnected && (!a || a === document.body)) el.focus()
+  })
+}
 // The FASTA formats the recon_fasta field takes.
 const FASTA_FORMATS = ['fasta', 'fa', 'faa']
 
@@ -75,8 +88,9 @@ const TAB_HELP: Record<Tab, string> = {
   glyco: 'files-glyco'
 }
 
-function stepTwoPaths(task: import('./setup/tasks').Task | null, values: Record<string, ParamValue>): string[] {
-  return [...inputParams(task, values)].map((n) => String(values[n] ?? '').trim()).filter(Boolean)
+/// Relative ones beside @p input, as the CLI reads them (review round 5).
+function stepTwoPaths(task: import('./setup/tasks').Task | null, values: Record<string, ParamValue>, input = ''): string[] {
+  return [...inputParams(task, values)].map((n) => String(values[n] ?? '').trim()).filter(Boolean).map((p) => besideInput(p, input))
 }
 /// The step whose control a refusal names first, for @p task: 2 for an input
 /// or about field step 2 shows for the task with @p values (or a file not
@@ -129,6 +143,12 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // The backend's close guard asks: the window was closed, or the app asked
   // to quit, while a run or batch is active.
   const [closeAsk, setCloseAsk] = useState<'close' | 'quit' | null>(null)
+  // Cancel asks first for a run that has gone a while, and for a batch
+  // (stop after this file, or now): M12 of the 1.16.5 UI test.
+  // The input of the job it was asked for: a batch that moves on to the
+  // next file closes it, so Stop now never stops a file it did not name.
+  const [cancelAsk, setCancelAskFor] = useState<string | null>(null)
+  const setCancelAsk = (on: boolean): void => setCancelAskFor(on ? (run.activeInput ?? '') : null)
   // Parameter search (Cmd+K, "/"): the dialog is open.
   const [searchOpen, setSearchOpen] = useState(false)
   const searchBtnRef = useRef<HTMLButtonElement>(null)
@@ -146,7 +166,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const { input, out, values, blocked } = session
   const taskRef = useRef(session.task)
   taskRef.current = session.task
+  // useBatchChecks' beforeJob, for the batch loop's check before each job.
+  const beforeJob = useRef<(input: string) => Promise<string | null>>(async () => null)
   const run = useRun(session, viewStore, {
+    beforeJob: (i) => beforeJob.current(i),
     onStart: () => setView('results'),
     // A Mass-shift survey without a database wrote the tags only: no Mass shifts tab to land on.
     landing: (wf, params) => (wf === 'mass-shift' && params && !params['recon_out'] ? null : wf ? (LANDING_TAB[wf as TaskId] ?? null) : null),
@@ -154,7 +177,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   })
   const { running, batchRunning, busy, jobs } = run
   // The queued inputs reach the session's checks (mzPeak refusals per file).
-  const queued = jobs.map((j) => j.input).join('\n')
+  // Not the done ones: a finished mzPeak job no longer refuses the rest (round 4).
+  const queued = jobs.filter((j) => j.status !== 'done').map((j) => j.input).join('\n')
   const { setBatchInputs } = session
   useEffect(() => setBatchInputs(queued ? queued.split('\n') : []), [queued, setBatchInputs])
   // The Batch view's SDRF (P4): compared with the jobs as they finish.
@@ -166,7 +190,23 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // caller in the Batch view passes this one list, and the backend refuses
   // a destination that is one of them (report.rs write_summary).
   const sdrfPath = sdrf.file?.path ?? null
-  const writeProtect = useMemo(() => (sdrfPath ? [sdrfPath] : []), [sdrfPath])
+  // Every file the batch reads or wrote too (F2's rule for the Results
+  // exports, review round 3): an export never replaces a job's input or
+  // one of its reports.
+  const jobFiles = jobs
+    .flatMap((j) => [j.input, j.out, ...Object.values((j.outputs ?? {}) as Record<string, unknown>).filter((x): x is string => typeof x === 'string' && x !== '')])
+    .join('\n')
+  // And every file the batch's settings read (a model table, a database,
+  // a FASTA as the alkylation proteome: review round 4).
+  // A relative one beside each job's input, as the CLI reads it (round 5).
+  const readFiles = Object.entries(values)
+    .filter(([k, v]) => typeof v === 'string' && v.trim() && (PARAM_BY_NAME.get(k)?.type === 'input-file' || (k === 'alkylation_proteome' && /[\\/.]/.test(v))))
+    .flatMap(([, v]) => [String(v).trim(), ...jobs.map((j) => besideInput(String(v), j.input))])
+    .join('\n')
+  const writeProtect = useMemo(
+    () => [...(sdrfPath ? [sdrfPath] : []), ...(jobFiles ? jobFiles.split('\n') : []), ...(readFiles ? readFiles.split('\n') : [])],
+    [sdrfPath, jobFiles, readFiles]
+  )
   // The checks before a run (GUI-DESIGN 3 S1, P2b): from the CLI's metadata
   // probe when it has one, and the form.
   // The values the run is sent (tasks.ts runValues, as useRun's toRun):
@@ -174,6 +214,47 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // holds a run on a file it would not read (Codex finding 5).
   const runForm = useMemo(() => runValues(taskById(session.task ?? ''), values), [session.task, values])
   const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok })
+  // The checks before a batch (M1): each file not run yet, probed as a
+  // single input is; they hold the batch's Run as they hold a single run.
+  // Every job not done is checked; each pass is held only by the checks of
+  // its own files (review rounds 3 and 4): Run remaining files by the jobs
+  // not run, Retry failed by the failed ones.
+  const toCheck = jobs.filter((j) => j.status !== 'done').map((j) => j.input).join('\n')
+  const toCheckList = useMemo(() => (toCheck ? toCheck.split('\n') : []), [toCheck])
+  const remainingFiles = jobs.filter((j) => j.status !== 'done' && j.status !== 'failed').map((j) => j.input)
+  const failedFiles = jobs.filter((j) => j.status === 'failed').map((j) => j.input)
+  // The settings' and the install's own checks (taxonomy index, shipped
+  // data, engine options) hold a batch as they hold a single run.
+  const settingsChecks = useMemo(() => inspector.pre.checks.filter((c) => SETTINGS_CHECK.test(c.id)), [inspector.pre.checks])
+  const batchChecks = useBatchChecks({ inputs: toCheckList, values: runForm, binOk: !!bin?.ok, active: (session.mode === 'batch' || jobs.length > 0) && !batchRunning, settings: settingsChecks })
+  const remainingHeld = batchChecks.heldFor(remainingFiles)
+  const retryHeld = batchChecks.heldFor(failedFiles)
+  // A batch starts once its files are as they were checked: a file changed
+  // since is read again first and Run is pressed again (review round 6).
+  // One start at a time: a second click while the files are asked again
+  // (or the pass goes) starts nothing (review round 7). What it starts is
+  // read when the files have been asked (review round 8): the queue, the
+  // settings and the checks as they are then, never as they were at the
+  // click.
+  beforeJob.current = batchChecks.beforeJob
+  const batchStarting = useRef(false)
+  const latest = useRef({ run, remainingHeld, retryHeld, remainingFiles, failedFiles })
+  latest.current = { run, remainingHeld, retryHeld, remainingFiles, failedFiles }
+  const startBatch = (only?: Parameters<typeof run.runBatch>[0]): void => {
+    if (batchStarting.current) return
+    batchStarting.current = true
+    const files = only === 'failed' ? failedFiles : remainingFiles
+    void batchChecks
+      .refresh(files)
+      .then((changed) => {
+        const l = latest.current
+        const held = only === 'failed' ? l.retryHeld : l.remainingHeld
+        return changed || held || l.run.busy ? undefined : l.run.runBatch(only)
+      })
+      .finally(() => {
+        batchStarting.current = false
+      })
+  }
   // Re-run with this fix (an instrument preset, its parameters) once the
   // form holds its values.
   const [rerunWith, setRerunWith] = useState<CheckFix | null>(null)
@@ -215,14 +296,27 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
 
   // Navigation (GUI-DESIGN 2): a run moves to Results (useRun's onStart);
   // the first file of a queue moves to Batch.
+  // Files added from Setup (Add files…, Add folder…, Add to batch, a drop)
+  // stay in Setup (M1 of the 1.16.5 UI test): the instrument, the checks
+  // of the files and the queue's Run are there; the Batch view is one
+  // click away (Open the batch).
   const hadJobs = useRef(0)
   useEffect(() => {
     if (jobs.length > 0 && hadJobs.current === 0) {
       session.setMode('batch')
-      setView('batch')
-      // Files or a folder added from the Batch view's empty state: the
-      // button that added them is gone with it.
-      focusLater(() => (focusLost() ? queueAddRef.current : null))
+      if (viewRef.current === 'batch') {
+        // Files or a folder added from the Batch view's empty state: the
+        // button that added them is gone with it.
+        focusLater(() => (focusLost() ? queueAddRef.current : null))
+      } else {
+        if (!session.taskConfirmed) {
+          session.chooseTask(session.tile)
+          session.setTaskConfirmed(true)
+        }
+        if (viewRef.current === 'setup' && session.step === 1) session.setStep(2)
+        // The drop zone that held Add files… is replaced by the queue's card.
+        focusLater(() => (focusLost() ? addBatchRef.current : null))
+      }
     }
     hadJobs.current = jobs.length
   }, [jobs.length])
@@ -360,7 +454,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // when no question or dialog is open. The Feedback panel is not modal:
   // Esc inside it is its own (FeedbackDialog), outside it is the app's.
   const escape = (): boolean => {
-    if (closeAsk || run.overwriteAsk || aboutOpen || searchOpen) return false
+    if (closeAsk || cancelAsk !== null || run.overwriteAsk || aboutOpen || searchOpen) return false
     if (dropNote) {
       dismissNote()
       return true
@@ -369,10 +463,34 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       setToast(null)
       return true
     }
-    if (!running || run.cancelling) return false
-    run.cancelRun()
+    if ((!running && !batchRunning) || run.cancelling) return false
+    // One stray Esc never ends a run (A-2 of the 1.16.5 UI test): it asks.
+    requestCancel(true)
     return true
   }
+  // The pill's Cancel, Run > Cancel Run (Cmd+.) and Esc ask first; between
+  // two batch jobs (nothing running) the pill and Cmd+. stop the queue.
+  function requestCancel(ask = false): void {
+    // Between two batch jobs: the pill and Cmd+. stop the queue before the
+    // next (round 3); a stray Esc there does nothing (round 4).
+    if (!running && batchRunning) {
+      if (!ask) run.cancelRun()
+      return
+    }
+    if (!running || run.cancelling) return
+    if (closeAsk) return
+    // Always asked (Stop now / Keep running), as Help says (F3): a stopped
+    // run cannot be resumed.
+    setCancelAsk(true)
+  }
+  // The close question takes over: one modal at a time (review round 2).
+  useEffect(() => {
+    if (closeAsk && cancelAsk !== null) setCancelAsk(false)
+  }, [closeAsk, cancelAsk])
+  // The run ended while the question was open: nothing left to ask.
+  useEffect(() => {
+    if (cancelAsk !== null && (!running || (run.activeInput ?? '') !== cancelAsk)) setCancelAsk(false)
+  }, [running, cancelAsk, run.activeInput])
   const escRef = useRef(escape)
   escRef.current = escape
 
@@ -418,8 +536,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // An Overview tile's action: the option on in the form, and the run again
   // with it. An output named by its file (digest.tsv) goes beside -out.
   async function overviewAction(a: TileAction): Promise<void> {
-    // Not over a value the CLI would refuse: Run is disabled for it too.
-    if (busy || blocked) return
+    // Not over a value the CLI would refuse, a file not found or a check
+    // that holds Run: Run is disabled for them too (review round 1).
+    if (busy || blocked || notFound.length > 0 || pathsPending || inspector.held) return
     let set: Record<string, ParamValue>
     if (a.kind === 'add-fasta') {
       const p = await window.fastag.pickFile(FASTA_FORMATS)
@@ -442,8 +561,21 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const batchMode = session.mode === 'batch' || jobs.length > 0
   // The step-2 input files of the form that are not on disk (pathStatus):
   // they block Run as a missing input does.
-  const notFound = usePathStatus(stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values))
-  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !batchMode && !blocked && !inspector.held && notFound.length === 0
+  // The spectra too (A-4 of the 1.16.5 UI test): a single input not on disk
+  // holds Run as a missing FASTA does.
+  // A batch's files too (review round 3: with a CLI without the probe they
+  // were never checked).
+  // The jobs the next pass runs (round 5: a failed file Retry failed would
+  // run is checked when it starts, never holding the others).
+  const pathStatus = usePathStatusPending([
+    ...(batchMode || !input ? [] : [input]),
+    ...(batchMode ? remainingFiles : []),
+    ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values, batchMode ? (remainingFiles[0] ?? failedFiles[0] ?? jobs[0]?.input ?? '') : input)
+  ])
+  const notFound = pathStatus.missing
+  // An answer still on its way (a refresh on focus) holds Run too.
+  const pathsPending = pathStatus.pending
+  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !batchMode && !blocked && !inspector.held && notFound.length === 0 && !pathsPending
   // A file not found is refused in the run bar too, with its field's step.
   const refused = useMemo(
     () => [...session.refused, ...notFound.map((p) => ({ params: ['in_file'], note: `Not found: ${p}. Choose it again in Inputs.` }))],
@@ -564,7 +696,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           })
           const c = document.getElementById(`p-${hit.name}`) ?? sel
           c.scrollIntoView?.({ block: 'center' })
-          c.focus()
+          focusStays(c)
           return
         }
       }
@@ -586,7 +718,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       const at = Number(el?.closest<HTMLElement>('[data-step]')?.dataset.step ?? 0)
       if (at >= 1 && at <= 4) flushSync(() => session.setStep(at as Step))
       el?.scrollIntoView?.({ block: 'center' })
-      el?.focus()
+      if (el) focusStays(el)
     })
   }
 
@@ -619,7 +751,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     // here past its inert background; only a view change goes through (Run
     // would ask the overwrite question again over the pending one). The
     // Feedback panel is not modal: the app behind it keeps its shortcuts.
-    if (!v && (closeAsk || run.overwriteAsk || aboutOpen)) return
+    if (!v && (closeAsk || cancelAsk !== null || run.overwriteAsk || aboutOpen)) return
     // The parameter search closes for any other action.
     if (searchOpen && a !== 'search-params') setSearchOpen(false)
     if (v) {
@@ -648,11 +780,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           session.setTaskConfirmed(true)
           setRunOnConfirm(true)
         } else if (jobs.length > 0) {
-          if (!batchRunning && !running && bin?.ok && !blocked && run.remaining > 0) void run.runBatch()
+          if (!batchRunning && !running && bin?.ok && !blocked && !remainingHeld && notFound.length === 0 && !pathsPending && run.remaining > 0) startBatch()
         } else if (canRun) void run.run()
         break
       case 'cancel':
-        run.cancelRun()
+        requestCancel()
         break
       case 'export':
         setView('results')
@@ -708,7 +840,19 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // The job in flight's own input (useRun), never the form's: a History
   // Re-run of A while Setup holds B names A.
   const activeInput = run.activeInput ?? (runningJob >= 0 ? jobs[runningJob].input : null)
-  const batchAt = batchRunning && runningJob >= 0 ? { at: runningJob + 1, of: jobs.length } : null
+  // The queue's time left (m4): this file's ETA, and the files after it at
+  // the mean time of the files this queue finished (else at this file's
+  // pace, once its ETA is known).
+  const batchEta = ((): number | null => {
+    if (!batchRunning || runningJob < 0) return null
+    const after = jobs.slice(runningJob + 1).filter((j) => j.status === 'queued' || j.status === 'cancelled').length
+    const done = jobs.filter((j) => j.status === 'done' && j.ms != null)
+    const here = run.progress?.etaSec ?? null
+    const each = done.length ? done.reduce((a, j) => a + (j.ms ?? 0), 0) / done.length / 1000 : here != null ? (Date.now() - run.startedAt) / 1000 + here : null
+    if (each == null || (here == null && !done.length)) return null
+    return (here ?? each) + after * each
+  })()
+  const batchAt = batchRunning && runningJob >= 0 ? { at: runningJob + 1, of: jobs.length, etaSec: batchEta } : null
   const drawer = (
     <LogDrawer
       log={logJobEntry?.log ?? run.log}
@@ -720,6 +864,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       logRef={logRef}
     />
   )
+  // Mass-shift survey with None as its database runs the tags only (C1).
+  const runSuffix = session.dbChoice === 'none' ? ' (tags only)' : undefined
   const runBarWith = (nav?: ActionNav): JSX.Element => (
     <RunBar
       nav={nav}
@@ -754,8 +900,26 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
         focusHeldCheck()
       }}
       onRun={run.run}
-      onRunBatch={(only) => run.runBatch(only)}
-      plan={<PlanFooter session={session} run={run} />}
+      onRunBatch={(only) => startBatch(only)}
+      runSuffix={runSuffix}
+      batchHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : remainingHeld}
+      retryHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : retryHeld}
+      batchInstrument={
+        jobs.length > 0 && !busy && run.remaining > 0
+          ? {
+              text: (() => {
+                const p = shownInstrument(values, session.instrument)
+                return p ? presetText(p) : 'Custom tolerance'
+              })(),
+              change: () => {
+                setView('setup')
+                session.goStep(2)
+                focusLater(() => document.getElementById('instrument'))
+              }
+            }
+          : null
+      }
+      plan={<PlanFooter session={session} run={run} importable={!!nav} />}
     />
   )
   // The one Go to Inputs / Go to Settings of a refusal, for both bars.
@@ -778,11 +942,18 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // the slot Run has elsewhere; filled on Outputs, the wizard's last step
   // (doc/GUI-SETUP-WIZARD.md 2.3). After a failed batch with nothing left,
   // Retry failed takes the slot.
-  const queueDisabled = batchRunning || running || !bin?.ok || !!blocked || notFound.length > 0
+  const queueBase = batchRunning || running || !bin?.ok || !!blocked || notFound.length > 0 || pathsPending
+  const queueDisabled = queueBase || !!remainingHeld
+  const retryDisabled = queueBase || !!retryHeld
   // Why the queue's Run is disabled, said beside it (as in the run bar).
   const queueBlocked = !busy && (Object.keys(session.invalid).length > 0 || refused.length > 0)
+  const queueHeld = !busy && !queueBlocked && jobs.length > 0 ? (run.remaining > 0 ? remainingHeld : retryHeld) : null
   const queuePreflight = queueBlocked ? (
     <Preflight id="queue-preflight" invalid={session.invalid} refused={refused} fixes={session.fixes} onFix={session.applyFix} goTo={goTo} />
+  ) : queueHeld ? (
+    <p className="warn" id="queue-preflight">
+      {queueHeld}
+    </p>
   ) : null
   const queueRun = (nav: ActionNav): JSX.Element | null => {
     const cls = nav.next ? 'secondary' : 'primary'
@@ -792,13 +963,14 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           type="button"
           className={cls}
           disabled={queueDisabled}
-          aria-describedby={queueBlocked ? 'queue-preflight' : undefined}
+          aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
           onClick={() => {
-            void run.runBatch()
+            startBatch()
             setView('batch')
           }}
         >
           Run {run.remaining} {run.remaining === 1 ? 'file' : 'files'}
+          {runSuffix}
         </button>
       )
     if (run.failedJobs > 0)
@@ -806,10 +978,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
         <button
           type="button"
           className={cls}
-          disabled={queueDisabled}
-          aria-describedby={queueBlocked ? 'queue-preflight' : undefined}
+          disabled={retryDisabled}
+          aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
           onClick={() => {
-            void run.runBatch('failed')
+            startBatch('failed')
             setView('batch')
           }}
         >
@@ -831,6 +1003,24 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
             setCloseAsk(null)
             window.fastag.answerClose(quit)
           }}
+        />
+      )}
+      {cancelAsk !== null && !closeAsk && running && (run.activeInput ?? '') === cancelAsk && (
+        <CancelQuestion
+          input={activeInput}
+          pct={run.progress && run.progress.total > 0 ? Math.round((run.progress.done / run.progress.total) * 100) : null}
+          ms={Date.now() - run.startedAt}
+          batch={batchAt}
+          stopAfter={run.stopAfter}
+          onStopNow={() => {
+            setCancelAsk(false)
+            run.cancelRun()
+          }}
+          onStopAfter={(on) => {
+            setCancelAsk(false)
+            run.stopAfterCurrent(on)
+          }}
+          onKeep={() => setCancelAsk(false)}
         />
       )}
       {overwriteAsk && (
@@ -883,7 +1073,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           // progress; Cancel is the pill's on every view.
           runBarShown: view === runBarView || (view === 'results' && running && jobs.length === 0),
           onShow: () => setView(jobs.length > 0 ? 'batch' : 'results'),
-          onCancel: run.cancelRun,
+          onCancel: () => requestCancel(),
+          stopAfter: run.stopAfter,
           onFocusLost: runStateGone
         }}
         theme={theme}
@@ -936,6 +1127,15 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                 detectedInstrument={detectedPreset}
                 notFound={notFound}
                 notCheckedNote={inspector.pre.notChecked === NOT_CHECKED_NO_PROBE ? inspector.pre.notChecked : null}
+                batchChecks={
+                  <BatchChecks
+                    state={batchChecks}
+                    onFix={(fix) => {
+                      if (fix.instrument) session.chooseInstrument(fix.instrument)
+                      if (fix.params) session.setValues((v) => ({ ...v, ...fix.params }))
+                    }}
+                  />
+                }
                 legacyAuto={inspector.legacyAuto}
                 inspector={
                   <PreStartPanel

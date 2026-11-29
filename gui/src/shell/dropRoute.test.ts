@@ -24,18 +24,19 @@ describe('planDrop', () => {
     expect(p.view).toBe('setup')
   })
 
-  it('two or more, or a folder, go to the batch', () => {
+  // M1 of the 1.16.5 UI test: the batch is set up in Setup (instrument, checks).
+  it('two or more, or a folder, go to the batch, set up in Setup', () => {
     const p = planDrop(route({ spectra: ['/d/a.mzML', '/d/b.mzML'], batch: true }), { busy: false })
     expect(p.input).toBeUndefined()
     expect(p.batch).toEqual(['/d/a.mzML', '/d/b.mzML'])
-    expect(p.view).toBe('batch')
+    expect(p.view).toBe('setup')
   })
 
   it('with a queue, even one file joins the batch', () => {
     const p = planDrop(route({ spectra: ['/d/c.mzML'] }), { busy: false, queued: true })
     expect(p.batch).toEqual(['/d/c.mzML'])
     expect(p.input).toBeUndefined()
-    expect(p.view).toBe('batch')
+    expect(p.view).toBe('setup')
   })
 
   it('a FASTA and a taxonomy set their fields', () => {

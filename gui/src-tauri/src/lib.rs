@@ -144,6 +144,7 @@ pub fn run() {
         .manage(browser::SideTables::default())
         .manage(spectrum::SpectrumCache::default())
         .manage(fasta::FastaCache::default())
+        .manage(ini::SettingsGrants::default())
         .invoke_handler(tauri::generate_handler![
             fastag::probe,
             examples::example_input,
@@ -154,6 +155,9 @@ pub fn run() {
             fastag::outputs_check,
             fastag::command_line,
             ini::export_ini,
+            ini::settings_file_open,
+            ini::settings_file_read,
+            ini::settings_file_save,
             history::history_list,
             history::history_of,
             history::history_delete,
@@ -230,6 +234,12 @@ pub fn run() {
                     }
                     if let Ok(mut r) = mgr.revealable.lock() {
                         r.extend(dropped);
+                    }
+                    // A dropped settings file may be read by its path (ini.rs).
+                    if let Some(p) = &route.settings {
+                        if let Ok(mut g) = window.app_handle().state::<ini::SettingsGrants>().0.lock() {
+                            g.push(std::path::PathBuf::from(p));
+                        }
                     }
                     let _ = window.emit(drop::DROP_EVENT, route);
                 },

@@ -66,11 +66,22 @@ pub struct RunRecord {
     /// None when it printed none (a run that did not finish, an older CLI).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<u64>,
+    /// The log lines the run's Overview reads (D-02 of the test spec: a run
+    /// reopened from History shows its MS2, glyco and acquisition lines):
+    /// the CLI's own lines, per-spectrum warnings left out, at most
+    /// SUMMARY_LINES (its first and last half). Absent in older records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub summary: Vec<String>,
     /// The Setup workflow the run was started from (gui/src/setup/tasks.ts
     /// TaskId), so a Re-run shows its results as that workflow's. Absent in
     /// records before 1.15.4 and for runs of no workflow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workflow: Option<String>,
+    /// The batch pass the run was one job of (RunParams.batch): History
+    /// groups the jobs of one pass. Absent for a single run and in records
+    /// before 1.16.6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub batch: Option<String>,
     /// The databases the run read (-fasta, -entrapment_fasta), each as it
     /// was when the run started (fasta.rs identity_of): the only files the
     /// Spectrum tab's alignment of this run reads. Absent in records before
@@ -130,11 +141,37 @@ pub fn argv_as_run(bin: &Path, args: &[String], appdir: Option<&Path>) -> Vec<St
     std::iter::once(first).chain(args.iter().cloned()).collect()
 }
 
+/// How many log lines a record keeps for its Overview (RunRecord.summary).
+pub const SUMMARY_LINES: usize = 400;
+
+/// The lines of @p log a record keeps (RunRecord.summary).
+pub fn summary_of_log(log: &[String]) -> Vec<String> {
+    let kept: Vec<&String> = log.iter().filter(|l| !l.starts_with("Warning: spectrum ") && !l.trim().is_empty()).collect();
+    if kept.len() <= SUMMARY_LINES {
+        return kept.into_iter().cloned().collect();
+    }
+    let half = SUMMARY_LINES / 2;
+    kept[..half].iter().chain(kept[kept.len() - half..].iter()).map(|l| (*l).clone()).collect()
+}
+
 /// The tags a run wrote, from the last summary line in @p log:
 /// "139 MS2 spectra, 2028 tags" (2028) or "... 2028 tags -> 5 after
 /// filtering" (5, the rows in -out).
 pub fn tags_of_log(log: &[String]) -> Option<u64> {
-    log.iter().rev().find_map(|l| {
+    // Without a filter, the subsumed tags the CLI dropped after it are not
+    // rows either (the live count's rule, review round 6).
+    let at = log.iter().rposition(|l| summary_tags(l).is_some())?;
+    let (tags, filtered) = summary_tags(&log[at])?;
+    if filtered {
+        return Some(tags);
+    }
+    let sub = log[at + 1..].iter().find_map(|l| l.trim().strip_prefix("Subsumed tags dropped: ")?.split_whitespace().next()?.parse::<u64>().ok());
+    Some(tags.saturating_sub(sub.unwrap_or(0)))
+}
+
+/// The rows of a summary line @p l and whether they are after filtering.
+fn summary_tags(l: &str) -> Option<(u64, bool)> {
+    Some(l).and_then(|l| {
         let (n, rest) = l.trim().split_once(' ')?;
         if n.is_empty() || !n.bytes().all(|b| b.is_ascii_digit()) {
             return None;
@@ -143,8 +180,8 @@ pub fn tags_of_log(log: &[String]) -> Option<u64> {
         let (tags, after) = rest.split_once(" tags").unwrap_or((rest, ""));
         let tags: u64 = tags.parse().ok()?;
         match after.trim().strip_prefix("->").map(str::trim) {
-            Some(f) => f.strip_suffix("after filtering")?.trim().parse().ok(),
-            None => Some(tags),
+            Some(f) => Some((f.strip_suffix("after filtering")?.trim().parse().ok()?, true)),
+            None => Some((tags, false)),
         }
     })
 }
@@ -225,7 +262,8 @@ fn marks_incomplete(text: &str, rec: &RunRecord) -> Option<PathBuf> {
     if rec.status == Status::Ok {
         return None;
     }
-    let failed = crate::outputs::resolve(&rec.cleanup.failed, rec.cwd.as_deref().map(Path::new));
+    let cwd = rec.cwd.as_deref().map(Path::new);
+    let failed = crate::outputs::resolve(&rec.cleanup.failed, cwd).into_iter().chain(crate::outputs::resolve(&rec.cleanup.left, cwd));
     rec.output_paths().into_iter().chain(failed).find(|p| {
         p.exists() && newest_of(text, p).is_some_and(|n| n.id == rec.id)
     })
@@ -234,7 +272,7 @@ fn marks_incomplete(text: &str, rec: &RunRecord) -> Option<PathBuf> {
 /// The reason delete gives for a record it keeps.
 pub fn kept_reason(p: &Path) -> String {
     format!(
-        "The record was kept: it is what marks {} as incomplete (the run did not finish, and its cleanup could not remove the file). Delete or replace that file first.",
+        "The record was kept: it is what marks {} as incomplete (the run did not finish and left the file as it was). Delete or replace that file first.",
         p.display()
     )
 }
@@ -303,7 +341,12 @@ fn newest_of(text: &str, path: &Path) -> Option<RunRecord> {
     text.lines()
         .rev()
         .filter_map(|l| serde_json::from_str::<RunRecord>(l).ok())
-        .find(|r| r.output_paths().iter().any(|p| p == path || canon(p) == want))
+        // A run that left the earlier file at @p path unchanged (a cancel or
+        // a failure, outputs::cleanup) did not leave its own there.
+        .find(|r| {
+            r.output_paths().iter().any(|p| p == path || canon(p) == want)
+                && !r.cleanup.unchanged.iter().any(|x| Path::new(x) == path || canon(Path::new(x)) == want)
+        })
 }
 
 /// The app's data folder, where the record, the run markers, the failure log
@@ -392,6 +435,7 @@ mod tests {
 
     fn rec(id: &str, out: &str, status: Status) -> RunRecord {
         RunRecord {
+            summary: Vec::new(),
             id: id.into(),
             input: "/d/a.mzML".into(),
             outputs: vec![out.into(), "a.digest.tsv".into()],
@@ -409,7 +453,23 @@ mod tests {
             databases: Vec::new(),
             tags_identity: None,
             open_identities: Vec::new(),
+            batch: None,
         }
+    }
+
+    // Codex review round 1: a cancelled rerun that left the earlier table
+    // unchanged is not that table's run; the run that wrote it is.
+    #[test]
+    fn a_run_that_left_the_earlier_file_unchanged_is_not_its_record() {
+        let d = tmp("restored");
+        append(&d, &rec("1-1", "/d/a.tags.tsv", Status::Ok)).unwrap();
+        let mut c = rec("2-2", "/d/a.tags.tsv", Status::Cancelled);
+        c.cleanup.unchanged = vec!["/d/a.tags.tsv".into()];
+        append(&d, &c).unwrap();
+        assert_eq!(of_output(&d, Path::new("/d/a.tags.tsv")).unwrap().id, "1-1");
+        // Its other output, which it wrote, is still its own.
+        assert_eq!(of_output(&d, Path::new("/d/a.digest.tsv")).unwrap().id, "2-2");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -595,7 +655,19 @@ mod tests {
         let log = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         assert_eq!(tags_of_log(&log(&["Reading spectra", "139 MS2 spectra, 2028 tags", "Digest: 3 calls -> d.tsv"])), Some(2028));
         assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags -> 5 after filtering"])), Some(5));
+        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags", "Subsumed tags dropped: 28"])), Some(2000));
+        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags -> 5 after filtering", "Subsumed tags dropped: 28"])), Some(5));
         assert_eq!(tags_of_log(&log(&["Reading spectra", "progress 3/4"])), None);
+        // D-02: the record keeps the run's own lines for its Overview.
+        let mut many: Vec<String> = vec!["Acquisition: DDA".into()];
+        many.extend((0..5000).map(|i| format!("Warning: spectrum {i} has no peaks")));
+        many.extend((0..600).map(|i| format!("line {i}")));
+        many.push("139 MS2 spectra, 2028 tags".into());
+        let kept = summary_of_log(&many);
+        assert_eq!(kept.len(), SUMMARY_LINES);
+        assert_eq!(kept[0], "Acquisition: DDA");
+        assert_eq!(kept.last().unwrap(), "139 MS2 spectra, 2028 tags");
+        assert!(!kept.iter().any(|l| l.starts_with("Warning: spectrum")));
         assert_eq!(tags_of_log(&log(&["MS2 spectra, 3 tags", "x MS2 spectra, 3 tags"])), None);
     }
 }

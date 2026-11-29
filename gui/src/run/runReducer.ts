@@ -81,6 +81,13 @@ export interface LastRun {
   earlier?: boolean
   // Its -out as the CLI wrote it (ResolvedOutputs): Reveal and Open folder.
   out?: string
+  // A run of this session that was cancelled (M12 of the 1.16.5 UI test):
+  // how far it had got when Cancel was pressed, and what the backend did
+  // with its files: its own partial outputs removed, the earlier results it
+  // did not touch unchanged (the CLI writes to a temporary file and renames
+  // it once finished).
+  // For the Results view's "cancelled" notice.
+  cancel?: { pct: number | null; ms: number; removed: string[]; unchanged: string[] }
 }
 
 // Parsed from the CLI's own summary line, so the panel reports what the run
@@ -141,6 +148,8 @@ export interface Job {
   input: string
   // The -out the queue named for it (a single run: the form's).
   out: string
+  // The rows its tags table has, when it finished (DONE tags).
+  tags?: number
   // A job of the batch queue; otherwise the single run.
   batch: boolean
   // What `run` was given.
@@ -177,6 +186,11 @@ export interface BatchEnd {
   failed: number
   // The pass was cancelled.
   cancelled: boolean
+  // The pass stopped after a file, as asked (Stop after this file): the
+  // jobs not run stay queued.
+  stopped?: boolean
+  // Jobs of the queue not run yet when the pass ended.
+  left?: number
 }
 
 // The run whose results the tabs show, as the Overview reads it (GUI-DESIGN
@@ -388,7 +402,10 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
     result: r,
     endedAt: a.at,
     reason: status === 'failed' ? a.reason : undefined,
-    notes: a.notes
+    notes: a.notes,
+    // The rows its table has (the live count's rule): the batch summary's
+    // Tags cell (review round 11).
+    tags: a.tags ?? undefined
   }))
   // The CLI writes -out in place: a finished run rewrote it, so the table
   // reads it afresh; a failed or cancelled one may have left it truncated or
@@ -396,14 +413,28 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
   // what the run wrote: the table has nothing left to open, not even
   // "anyway".
   const marked = j.resolvedOutputs?.out
+  // An earlier file the run did not touch is there (review round 1).
   const gone = (p: string): 'removed' | 'renamed' | undefined =>
-    r.cleanup?.removed.includes(p) ? 'removed' : r.cleanup?.renamed.includes(`${p}.incomplete`) ? 'renamed' : undefined
+    r.cleanup?.unchanged?.includes(p)
+      ? undefined
+      : r.cleanup?.removed.includes(p)
+        ? 'removed'
+        : r.cleanup?.renamed.includes(`${p}.incomplete`)
+          ? 'renamed'
+          : undefined
   const x = next.results
   const results =
     x?.stale && marked && x.path === marked
       ? r.ok
         ? { ...x, stale: false, incomplete: false, removed: undefined, gen: x.gen + 1 }
-        : { ...x, incomplete: true, removed: gone(x.path) }
+        : r.cleanup?.unchanged?.includes(x.path)
+          ? // The earlier table is there as it was (review round 5): read
+            // afresh; one already incomplete stays withheld as it was
+            // (rounds 10 and 11: a partial an earlier run left).
+            x.incomplete
+            ? { ...x, removed: undefined }
+            : { ...x, stale: false, removed: undefined, gen: x.gen + 1 }
+          : { ...x, incomplete: true, removed: gone(x.path) }
       : x
   const name = baseName(j.input)
   const cleaned = r.cleanup?.removed.length ?? 0
@@ -574,6 +605,7 @@ export function queueView(s: RunState): BatchJob[] {
       if (ended(j)) {
         if (j.startedAt !== undefined && j.endedAt !== undefined) b.ms = j.endedAt - j.startedAt
         if (j.status === 'ok' && j.resolvedOutputs) b.outputs = j.resolvedOutputs
+        if (j.status === 'ok' && j.tags != null) b.tags = j.tags
         if (j.log) b.log = j.log
         b.cleaned = j.result?.cleanup?.removed.length ?? 0
       }

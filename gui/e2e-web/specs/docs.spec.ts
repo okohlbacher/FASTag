@@ -32,7 +32,7 @@ test('the controls the documents name for a first run are in the window', async 
   await toStep(page, 'Task')
   await expect(page.getByRole('heading', { name: 'What do you want to do?' })).toBeVisible()
   expect((await page.locator('button.task-tile .task-tile-label').allTextContents()).sort()).toEqual([...TASKS].sort())
-  await expect(page.getByRole('button', { name: 'Open earlier results…' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open results…' })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Presets' }).locator('option', { hasText: 'Load FASTag defaults' })).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Continue with Generate tags ›' })).toBeVisible()
   await toStep(page, 'Inputs')

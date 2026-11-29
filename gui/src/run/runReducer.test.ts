@@ -172,6 +172,19 @@ describe('runReducer: DONE', () => {
     expect(s.announce).toBe('a.mzML failed, partial outputs removed.')
   })
 
+  // Review rounds 10 and 11: a stopped run that left the table unchanged
+  // shows it again as it was; one already incomplete stays withheld.
+  it('an unchanged table reads afresh, an incomplete one stays withheld', () => {
+    const cleanup = { removed: [], renamed: [], failed: [], unchanged: ['/d/a.tags.tsv'] }
+    const fine: RunState = { ...initialRunState, results: { path: '/d/a.tags.tsv', gen: 1 } }
+    const a = apply(fine, start('job-1'), reply('job-1'), done('job-1', { ok: false, code: null, cancelled: true, cleanup }))
+    expect(a.results).toMatchObject({ stale: false, gen: 2 })
+    expect(a.results?.incomplete).toBeFalsy()
+    const partial: RunState = { ...initialRunState, results: { path: '/d/a.tags.tsv', gen: 1, incomplete: true } }
+    const b = apply(partial, start('job-1'), reply('job-1'), done('job-1', { ok: false, code: null, cancelled: true, cleanup }))
+    expect(b.results).toMatchObject({ stale: true, incomplete: true })
+  })
+
   it('a failed exit after a requested cancel is cancelled; a run that finished despite it stays ok', () => {
     const c = apply(initialRunState, start('job-1'), { type: 'CANCEL_REQUESTED' }, done('job-1', { ok: false, code: 1 }))
     expect(job(c, 'job-1').status).toBe('cancelled')

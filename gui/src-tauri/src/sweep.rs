@@ -32,7 +32,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::history::{self, RunRecord, Status};
 use crate::outputs::{self, Cleanup};
@@ -244,6 +244,15 @@ fn recover_one(dir: &Path, marker: &Path, host: Option<&str>, me: u32, alive: &d
     }
     let _ = std::fs::remove_file(marker);
     let mut rec = m?.rec;
+    // A run already recorded as it ended (its marker could not be removed,
+    // a lock on Windows): no interrupted record over the real one, and its
+    // outputs are no leftovers (review round 4).
+    if history::list(dir, RUNS_SEARCHED).iter().any(|r| r.start == rec.start && r.input == rec.input && r.message.as_deref() != Some(INTERRUPTED)) {
+        return None;
+    }
+    // An output that predates the run is the earlier file, untouched: not
+    // marked incomplete by this record (review round 11).
+    rec.cleanup.unchanged = rec.output_paths().iter().filter(|p| mtime_ms(p).is_some_and(|t| t < rec.start)).map(|p| p.display().to_string()).collect();
     rec.status = Status::Failed;
     rec.exit_code = None;
     rec.message = Some(INTERRUPTED.to_string());
@@ -295,7 +304,24 @@ pub fn migrate(old: &Path, new: &Path) -> Vec<PathBuf> {
 /// coarse times) and not later than AFTER_HEARTBEAT_MS after its last
 /// heartbeat (rec.end).
 fn written_by_interrupted(p: &Path, rec: &RunRecord) -> bool {
-    mtime_ms(p).is_some_and(|t| t >= rec.start / 1000 * 1000 && t <= rec.end.saturating_add(AFTER_HEARTBEAT_MS))
+    // From the run's start itself (review round 9: rounding it down to the
+    // second offered an earlier run's file written in that second).
+    mtime_ms(p).is_some_and(|t| t >= rec.start && t <= rec.end.saturating_add(AFTER_HEARTBEAT_MS))
+}
+
+/// The CLI's staged files beside @p p (`.<name>.fastag-tmp-*`, track F4)
+/// written while @p rec went: a CLI killed with the app leaves them.
+fn staged_of(p: &Path, rec: &RunRecord) -> Vec<PathBuf> {
+    let Some(d) = p.parent() else { return Vec::new() };
+    // `.<name>.fastag-tmp-`: the whole name or its stem (review round 10).
+    let name = p.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+    let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
+    let Ok(rd) = std::fs::read_dir(if d.as_os_str().is_empty() { Path::new(".") } else { d }) else { return Vec::new() };
+    rd.filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|c| c.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!(".{name}.fastag-tmp-")) || n.starts_with(&format!(".{stem}.fastag-tmp-"))))
+        .filter(|c| written_by_interrupted(c, rec))
+        .collect()
 }
 
 fn is_regular_file(p: &Path) -> bool {
@@ -314,22 +340,36 @@ fn kept(dir: &Path) -> Vec<String> {
 
 /// The files unfinished runs of @p dir's history left, newest run first.
 pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
-    let kept: HashSet<PathBuf> = kept(dir).into_iter().map(PathBuf::from).collect();
+    let all_kept = kept(dir);
+    let kept: HashSet<PathBuf> = all_kept.iter().filter(|k| !k.contains('\u{0}')).map(PathBuf::from).collect();
+    // A file put back by a sweep: kept as long as it is that file (its
+    // mtime), so a later partial at the same path is offered (round 2).
+    let kept_at: HashSet<String> = all_kept.into_iter().filter(|k| k.contains('\u{0}')).collect();
     let mut found: Vec<PathBuf> = Vec::new();
-    // Final paths a newer run already wrote (or tried to).
-    let mut newer: HashSet<PathBuf> = HashSet::new();
     for rec in history::list(dir, RUNS_SEARCHED) {
         let cwd = rec.cwd.as_deref().map(Path::new);
         let input = outputs::resolve(std::slice::from_ref(&rec.input), cwd).pop().unwrap_or_default();
         let interrupted = rec.status == Status::Failed && rec.message.as_deref() == Some(INTERRUPTED);
+        // Never a file at an output path itself (review round 11): with the
+        // CLI's temp+rename (track F4) one there after a run is the earlier
+        // file or one the CLI completed, and one another process put there
+        // is no leftover either; a partial a CLI that writes in place left
+        // stays, marked incomplete in History and Results. Offered: the
+        // run's temporary files (.part, the CLI's staged files) and a
+        // <name>.incomplete an older version's cleanup made, of a run that
+        // did not finish, written while it went (never a file of the same
+        // name that predates it).
+        if rec.status == Status::Ok {
+            continue;
+        }
         for p in rec.output_paths() {
-            let mut cands = vec![with_suffix(&p, ".part"), outputs::incomplete_name(&p)];
-            if interrupted && !newer.contains(&p) && written_by_interrupted(&p, &rec) {
-                cands.push(p.clone());
+            let mut cands: Vec<PathBuf> =
+                [with_suffix(&p, ".part"), outputs::incomplete_name(&p)].into_iter().filter(|c| written_by_interrupted(c, &rec)).collect();
+            if interrupted {
+                cands.extend(staged_of(&p, &rec));
             }
-            newer.insert(p);
             for c in cands {
-                if is_regular_file(&c) && c != input && !kept.contains(&c) && !found.contains(&c) {
+                if is_regular_file(&c) && c != input && !kept.contains(&c) && !kept_now(&kept_at, &c) && !found.contains(&c) {
                     found.push(c);
                 }
             }
@@ -338,10 +378,23 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
+/// The key of a kept leftover at @p p, as it is now: path and mtime.
+fn kept_key(p: &Path) -> Option<String> {
+    Some(format!("{}\u{0}{}", p.display(), mtime_ms(p)?))
+}
+fn kept_now(kept_at: &HashSet<String>, p: &Path) -> bool {
+    kept_key(p).is_some_and(|k| kept_at.contains(&k))
+}
+
 /// Remove those of @p paths that leftovers() lists; anything else is left
-/// alone and reported as failed.
-pub fn sweep(dir: &Path, paths: &[String]) -> Cleanup {
+/// alone and reported as failed. Nothing while @p live (a run of this app
+/// goes) or another GUI has a marker here: a file of that run may be among
+/// them (review round 2).
+pub fn sweep(dir: &Path, paths: &[String], live: bool) -> Cleanup {
     let allowed: HashSet<PathBuf> = leftovers(dir).into_iter().collect();
+    if live || !markers(dir).is_empty() {
+        return Cleanup { failed: paths.to_vec(), ..Cleanup::default() };
+    }
     let mut c = Cleanup::default();
     for p in paths {
         if allowed.contains(Path::new(p)) && std::fs::remove_file(p).is_ok() {
@@ -357,9 +410,12 @@ pub fn sweep(dir: &Path, paths: &[String]) -> Cleanup {
 pub fn keep(dir: &Path, paths: &[String]) -> std::io::Result<()> {
     let allowed: HashSet<PathBuf> = leftovers(dir).into_iter().collect();
     let mut all = kept(dir);
+    // Kept as the file it is now (path and mtime, review round 4): a later
+    // partial at the same path is offered again.
     for p in paths {
-        if allowed.contains(Path::new(p)) && !all.contains(p) {
-            all.push(p.clone());
+        let Some(k) = kept_key(Path::new(p)) else { continue };
+        if allowed.contains(Path::new(p)) && !all.contains(&k) {
+            all.push(k);
         }
     }
     std::fs::create_dir_all(dir)?;
@@ -378,7 +434,7 @@ pub fn leftovers_list(app: AppHandle) -> Vec<String> {
 #[tauri::command]
 pub fn leftovers_sweep(app: AppHandle, paths: Vec<String>) -> Cleanup {
     match history::dir(&app) {
-        Some(d) => sweep(&d, &paths),
+        Some(d) => sweep(&d, &paths, app.state::<crate::fastag::RunManager>().is_busy()),
         None => Cleanup { failed: paths, ..Cleanup::default() },
     }
 }
@@ -404,6 +460,7 @@ mod tests {
 
     fn rec(id: &str, data: &Path, status: Status) -> RunRecord {
         RunRecord {
+            summary: Vec::new(),
             id: id.into(),
             input: data.join("a.mzML").display().to_string(),
             outputs: vec!["a.tags.tsv".into(), "a.digest.tsv".into()],
@@ -421,6 +478,7 @@ mod tests {
             databases: Vec::new(),
             tags_identity: None,
             open_identities: Vec::new(),
+        batch: None,
         }
     }
 
@@ -438,6 +496,28 @@ mod tests {
         r.start = history::now_ms() - 60_000;
         r.end = history::now_ms();
         r
+    }
+
+    // Review round 10: the CLI's staged files of an interrupted run, by
+    // either spelling of the name (whole name or stem), are offered; one
+    // older than the run is not.
+    #[test]
+    fn an_interrupted_runs_staged_files_are_offered() {
+        let d = tmp("staged");
+        let app = d.join("appdata");
+        let r = interrupted("1-1", &d);
+        history::append(&app, &r).unwrap();
+        let a = d.join(".a.tags.tsv.fastag-tmp-9-0a1b2c3d.tsv");
+        let b = d.join(".a.tags.fastag-tmp-9-0a1b2c3e.tsv");
+        let old = d.join(".a.tags.tsv.fastag-tmp-8-0a1b2c3f.tsv");
+        for f in [&a, &b, &old] {
+            std::fs::write(f, "staged").unwrap();
+        }
+        set_mtime(&old, r.start - 3_600_000);
+        let l = leftovers(&app);
+        assert!(l.contains(&a) && l.contains(&b), "{l:?}");
+        assert!(!l.contains(&old));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn shown(v: &[PathBuf]) -> Vec<String> {
@@ -480,62 +560,73 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    // Review round 4: a marker left by a run that was recorded (its removal
+    // failed) adds no interrupted record and offers nothing; a partial a
+    // cancelled run's cleanup could not remove is offered, and a kept file
+    // is kept as the file it is.
     #[test]
-    fn leftovers_are_part_and_incomplete_files_and_an_interrupted_runs_outputs() {
-        let d = tmp("list");
+    fn recorded_runs_markers_and_failed_cleanups() {
+        let d = tmp("round4");
         let app = d.join("appdata");
         let tags = d.join("a.tags.tsv");
-        let digest = d.join("a.digest.tsv");
-        // An older failed run whose cleanup renamed the table, and a .part
-        // a CLI left (Q3) next to the digest; then an interrupted run that
-        // left its table at the final path.
-        history::append(&app, &rec("1-1", &d, Status::Failed)).unwrap();
-        history::append(&app, &interrupted("2-2", &d)).unwrap();
-        std::fs::write(d.join("a.tags.tsv.incomplete"), "x").unwrap();
-        std::fs::write(d.join("a.digest.tsv.part"), "x").unwrap();
-        std::fs::write(&tags, "partial").unwrap();
-        std::fs::write(&digest, "partial").unwrap();
-        std::fs::write(d.join("a.mzML"), "spectra").unwrap();
-        std::fs::write(d.join("unrelated.tsv.part"), "x").unwrap();
-        assert_eq!(
-            shown(&leftovers(&app)),
-            shown(&[d.join("a.tags.tsv.incomplete"), tags.clone(), d.join("a.digest.tsv.part"), digest.clone()])
-        );
-        // A later finished run of the same paths: its table is a result.
-        let mut ok = rec("3-3", &d, Status::Ok);
+        let mut ok = rec("1000-7", &d, Status::Ok);
         ok.exit_code = Some(0);
         history::append(&app, &ok).unwrap();
-        let after = leftovers(&app);
-        assert!(!after.contains(&tags), "a later run's table offered for removal");
-        assert!(after.contains(&d.join("a.tags.tsv.incomplete")));
+        std::fs::write(&tags, "complete").unwrap();
+        let m = mark_running(&app, &ok).unwrap();
+        set_mtime(&m, 1000);
+        assert!(recover(&app).is_empty());
+        assert!(markers(&app).is_empty());
+        assert!(!leftovers(&app).contains(&tags));
+        assert_eq!(history::list(&app, 10).len(), 1);
+        // A cancelled run's temporary file (its output itself never is one).
+        let mut c = rec("2000-8", &d, Status::Cancelled);
+        c.start = history::now_ms() - 60_000;
+        c.end = history::now_ms();
+        history::append(&app, &c).unwrap();
+        let part = d.join("a.tags.tsv.part");
+        std::fs::write(&tags, "partial").unwrap();
+        std::fs::write(&part, "partial").unwrap();
+        assert!(leftovers(&app).contains(&part) && !leftovers(&app).contains(&tags));
+        // A file put there later (another tool) is no leftover (round 5).
+        set_mtime(&part, history::now_ms() + 3_600_000);
+        assert!(!leftovers(&app).contains(&part));
+        set_mtime(&part, history::now_ms() - 30_000);
+        keep(&app, &[part.display().to_string()]).unwrap();
+        assert!(!leftovers(&app).contains(&part));
+        // Another file at the path later (still within that run): offered again.
+        std::fs::write(&part, "partial again").unwrap();
+        set_mtime(&part, history::now_ms() - 20_000);
+        assert!(leftovers(&app).contains(&part));
+        let s = sweep(&app, &[part.display().to_string()], false);
+        assert_eq!(s.removed, vec![part.display().to_string()]);
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    // Only what the interrupted run itself wrote is offered: an output older
-    // than its start (a confirmed earlier result it had not rewritten yet)
-    // and one newer than its last heartbeat (remade after the kill) are
-    // complete files.
+    // Review round 11: leftovers are temporary files of runs that did not
+    // finish, written while they went; never a file at an output path, and
+    // never one of the same name that predates the run.
     #[test]
-    fn only_outputs_written_while_the_interrupted_run_was_alive_are_leftovers() {
-        let d = tmp("alive");
+    fn leftovers_are_temporary_files_never_outputs() {
+        let d = tmp("list");
         let app = d.join("appdata");
+        let tags = d.join("a.tags.tsv");
         let now = history::now_ms();
-        let mut i = rec("1-1", &d, Status::Failed);
-        i.message = Some(INTERRUPTED.into());
-        i.outputs = vec!["a.tags.tsv".into(), "a.digest.tsv".into(), "a.species.tsv".into()];
-        i.start = now - 600_000;
-        i.end = now - 300_000;
+        let mut f = rec("1-1", &d, Status::Failed);
+        (f.start, f.end) = (now - 60_000, now);
+        history::append(&app, &f).unwrap();
+        let mut i = interrupted("2-2", &d);
+        (i.start, i.end) = (now - 60_000, now);
         history::append(&app, &i).unwrap();
-        let (older, newer, partial) = (d.join("a.tags.tsv"), d.join("a.digest.tsv"), d.join("a.species.tsv"));
-        for f in [&older, &newer, &partial] {
-            std::fs::write(f, "x").unwrap();
+        let inc = d.join("a.tags.tsv.incomplete");
+        let part = d.join("a.digest.tsv.part");
+        let backup = d.join("a.digest.tsv.incomplete");
+        for x in [&inc, &part, &backup, &tags, &d.join("a.digest.tsv"), &d.join("a.mzML"), &d.join("unrelated.tsv.part")] {
+            std::fs::write(x, "x").unwrap();
         }
-        set_mtime(&older, now - 3_600_000);
-        set_mtime(&newer, now - 300_000 + AFTER_HEARTBEAT_MS + 1000);
-        set_mtime(&partial, now - 400_000);
-        assert_eq!(shown(&leftovers(&app)), shown(std::slice::from_ref(&partial)));
-        assert_eq!(sweep(&app, &[older.display().to_string(), newer.display().to_string()]).removed.len(), 0);
-        assert!(older.exists() && newer.exists());
+        // A user's own copy under that name, older than the runs.
+        set_mtime(&backup, now - 3_600_000);
+        assert_eq!(shown(&leftovers(&app)), shown(&[inc.clone(), part.clone()]));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -660,7 +751,7 @@ mod tests {
         history::append(&app, &i).unwrap();
         std::fs::write(d.join("a.mzML"), "spectra").unwrap();
         assert!(leftovers(&app).is_empty());
-        assert!(sweep(&app, &[d.join("a.mzML").display().to_string()]).removed.is_empty());
+        assert!(sweep(&app, &[d.join("a.mzML").display().to_string()], false).removed.is_empty());
         assert!(d.join("a.mzML").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -669,7 +760,9 @@ mod tests {
     fn sweep_removes_only_listed_leftovers_and_keep_hides_them() {
         let d = tmp("sweep");
         let app = d.join("appdata");
-        history::append(&app, &rec("1-1", &d, Status::Failed)).unwrap();
+        let mut f = rec("1-1", &d, Status::Failed);
+        (f.start, f.end) = (history::now_ms() - 60_000, history::now_ms());
+        history::append(&app, &f).unwrap();
         let inc = d.join("a.tags.tsv.incomplete");
         let part = d.join("a.digest.tsv.part");
         let other = d.join("results.tsv");
@@ -683,16 +776,17 @@ mod tests {
         std::fs::write(&table, "a later table").unwrap();
         assert_eq!(shown(&leftovers(&app)), shown(&[inc.clone(), part.clone()]));
         // A crafted request for a file that is no leftover is refused.
-        let c = sweep(&app, &[inc.display().to_string(), other.display().to_string()]);
+        let c = sweep(&app, &[inc.display().to_string(), other.display().to_string()], false);
         assert_eq!(c.removed, vec![inc.display().to_string()]);
         assert_eq!(c.failed, vec![other.display().to_string()]);
         assert!(!inc.exists() && other.exists());
         // Kept: not offered again, and not removable by a later sweep.
         keep(&app, &[part.display().to_string(), other.display().to_string()]).unwrap();
         assert!(leftovers(&app).is_empty());
-        assert_eq!(sweep(&app, &[part.display().to_string()]).failed.len(), 1);
+        assert_eq!(sweep(&app, &[part.display().to_string()], false).failed.len(), 1);
         assert!(part.exists());
-        assert_eq!(kept(&app), vec![part.display().to_string()]);
+        // Kept as the file it is (path and mtime, review round 4).
+        assert_eq!(kept(&app), vec![kept_key(&part).unwrap()]);
         let _ = std::fs::remove_dir_all(&d);
     }
 }

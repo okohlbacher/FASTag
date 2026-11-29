@@ -11,16 +11,39 @@
 // outputs were removed, and one its cleanup could not remove opens as
 // incomplete wherever it is opened.
 
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { Fragment, useEffect, useRef, useState, type JSX } from 'react'
 import type { ResolvedOutputs, RunRecord } from '../types'
 import { baseName } from '../digestReport'
 import { PARAM_BY_NAME } from '../paramLayout'
-import { dirName, stripExt } from '../app/paths'
+import { dirName, revealLabel, stripExt } from '../app/paths'
 import { duration, shellLine } from '../app/format'
 import { JobIcon } from '../icons'
+import { taskById } from '../setup/tasks'
+import './shell-f1.css'
 import PageHeader from './PageHeader'
 import EmptyState from './EmptyState'
 import RowMenu, { type RowMenuItem } from './RowMenu'
+
+/// Why a run failed, in the Batch view's words (m5): FASTag's refusal of
+/// raw DIA input exits 11 (inspector/checks.ts refusalOf).
+export function failureText(r: Pick<RunRecord, 'status' | 'exitCode'>): string {
+  if (r.status !== 'failed' || r.exitCode == null) return ''
+  return r.exitCode === 11 ? ' (raw DIA, not tagged; exit 11)' : ` (exit ${r.exitCode})`
+}
+
+/// The jobs of one batch pass, newest first as listed: the index of each
+/// record's first row in its pass and the pass's size (m5).
+export function batchGroups(records: readonly Pick<RunRecord, 'batch'>[]): Map<number, number> {
+  const heads = new Map<number, number>()
+  for (let i = 0; i < records.length; i++) {
+    const b = records[i].batch
+    if (!b || (i > 0 && records[i - 1].batch === b)) continue
+    let n = 1
+    while (i + n < records.length && records[i + n].batch === b) n++
+    heads.set(i, n)
+  }
+  return heads
+}
 
 const STATUS: Record<RunRecord['status'], { text: string; icon: 'done' | 'failed' | 'cancelled' }> = {
   ok: { text: 'Finished', icon: 'done' },
@@ -226,16 +249,17 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
   // apart.
   function rowItems(r: RunRecord, out: string | null, finished: boolean): RowMenuItem[] {
     const items: RowMenuItem[] = []
-    if (finished && out) items.push({ label: 'Reveal', onSelect: () => void window.fastag.revealOutput(out, false).catch(fail) })
+    if (finished && out) items.push({ label: revealLabel(), onSelect: () => void window.fastag.revealOutput(out, false).catch(fail) })
     items.push({ label: 'Copy command', title: shellLine(r.argv), onSelect: () => copy(r) })
     if (r.params && out) {
-      items.push({ label: 'Settings into form', disabled: busy, onSelect: () => settings(r, out) })
+      items.push({ label: 'Use these settings', disabled: busy, onSelect: () => settings(r, out) })
       items.push({ label: 'Re-run', disabled: busy, onSelect: () => void p.onRerun(r.id).catch(fail) })
     }
     items.push({ label: 'Delete record', action: 'delete', separatorBefore: true, onSelect: () => setConfirming(r.id) })
     return items
   }
 
+  const groups = batchGroups(records ?? [])
   return (
     <div className="history page-col" ref={rootRef}>
       <PageHeader
@@ -298,7 +322,7 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
           <thead>
             <tr>
               <th scope="col">Started</th>
-              <th scope="col">Input</th>
+              <th scope="col">Input and task</th>
               <th scope="col">Status</th>
               <th scope="col">Duration</th>
               <th scope="col">Tags</th>
@@ -309,20 +333,33 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
             </tr>
           </thead>
           <tbody>
-            {records.map((r) => {
+            {records.map((r, i) => {
               const st = STATUS[r.status]
               const out = recordOut(r)
               const finished = r.status === 'ok'
+              const group = groups.get(i)
+              const task = r.workflow ? taskById(r.workflow)?.label : undefined
               return (
-                <tr key={r.id} data-id={r.id}>
+                <Fragment key={r.id}>
+                {group != null && (
+                  <tr className="hist-batch">
+                    <th scope="rowgroup" colSpan={7}>
+                      Batch of {group} {group === 1 ? 'file' : 'files'}
+                      {task ? ` · ${task}` : ''}
+                    </th>
+                  </tr>
+                )}
+                <tr data-id={r.id} className={r.batch ? 'in-batch' : undefined}>
                   <td>{new Date(r.start).toLocaleString()}</td>
                   <td className="hist-input">
                     <FileName path={r.input} />
+                    {/* The task the run was started from (m5): a line of its own. */}
+                    <span className="hist-task muted">{task ?? 'no task recorded'}</span>
                   </td>
                   <td>
                     <span className={`hist-status ${r.status}`}>
                       <JobIcon status={st.icon} /> {st.text}
-                      {r.status === 'failed' && r.exitCode != null ? ` (exit ${r.exitCode})` : ''}
+                      {failureText(r)}
                     </span>
                     {!finished && (
                       <span className="hist-incomplete" title="This run did not finish: its outputs are not complete.">
@@ -377,6 +414,7 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
                     </div>
                   </td>
                 </tr>
+                </Fragment>
               )
             })}
           </tbody>

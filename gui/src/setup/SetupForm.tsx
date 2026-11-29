@@ -8,7 +8,7 @@
 // While a run is in flight, a locked summary of what it uses.
 
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type RefObject } from 'react'
-import { BRIEF_HINT, SECTIONS, SECTION_OF, PARAM_BY_NAME, type Dependency, type Section, UNIT_PARAMS, defaultText, dependsOf, forcedValue, humanName, inertDependency, masterSet, masters, recipeNote, unknownParams, unitOf, unplacedParams } from '../paramLayout'
+import { BRIEF_HINT, SECTIONS, SECTION_OF, PARAM_BY_NAME, type Dependency, type Section, UNIT_PARAMS, choiceText, defaultText, uiOf, dependsOf, forcedValue, humanName, inertDependency, masterSet, masters, recipeNote, unknownParams, unitOf, unplacedParams } from '../paramLayout'
 import ParamField, { type ParamValue } from '../ParamField'
 import { disclosure } from '../disclosure'
 import { baseName } from '../digestReport'
@@ -18,7 +18,10 @@ import PageHeader from '../shell/PageHeader'
 import type { ActionNav } from '../run/RunBar'
 import type { Session } from './useSession'
 import type { RunState } from '../run/useRun'
-import { proteomeHint } from './proteomeHint'
+import { proteomeHint, suggestedProteome } from './proteomeHint'
+import { speciesLowEvidence, speciesMinSpectra } from '../app/speciesEvidence'
+import './setup-f1.css'
+import { checkMods } from './modNames'
 import type { SdrfState } from '../sdrf/useSdrf'
 import { Leftovers } from '../Leftovers'
 import { NotCheckedHelp } from '../inspector/NotCheckedHelp'
@@ -47,7 +50,8 @@ import {
 } from './inputs'
 import { IconCheck, IconUpload, TaskIcon } from '../icons'
 import { INSTRUMENTS, presetText, shownInstrument } from './presets'
-import { PRODUCT_OF, PRODUCTS, USI_PLACEHOLDER, fileName, hasDatabase, isOn, missingDatabase, neededBy, productLabel, alkylationExtension, alkylationRaise, alkylationShipped, alkylationShort, alkylationTagOnly, toggleProduct, type Product } from './products'
+import { NO_TAG_LIMITS, noTagLimits } from './plan'
+import { PRODUCT_OF, PRODUCTS, USI_PLACEHOLDER, fileName, withDbChoice, dbChoiceOf, type DbChoice, hasDatabase, isOn, missingDatabase, neededBy, productLabel, alkylationExtension, alkylationRaise, alkylationShipped, alkylationShort, alkylationTagOnly, toggleProduct, type Product } from './products'
 
 // A parameter that exists in the CLI but nowhere in the layout would silently
 // be unreachable; surface it instead of hiding it.
@@ -164,7 +168,7 @@ export interface SetupFormProps {
   // The Batch input's "Add files…" button, where focus goes when the queue
   // is cleared.
   addBatchRef: RefObject<HTMLButtonElement | null>
-  // "Open earlier results…" under the chooser.
+  // "Open results…" under the chooser.
   onOpenResults(): void
   // The inspector's checks of the input (inspector/InspectorPanel.tsx).
   inspector?: JSX.Element | null
@@ -180,6 +184,8 @@ export interface SetupFormProps {
   // The engine reads Alkylation proteome auto as the shipped human proteome
   // (from before 1.16; Inspector.legacyAuto).
   legacyAuto?: boolean
+  // The checks of the batch's files (run/BatchChecks.tsx, M1).
+  batchChecks?: JSX.Element | null
 }
 
 export default function SetupForm({
@@ -197,7 +203,8 @@ export default function SetupForm({
   detectedInstrument,
   notFound = [],
   notCheckedNote = null,
-  legacyAuto = false
+  legacyAuto = false,
+  batchChecks = null
 }: SetupFormProps): JSX.Element {
   const { input, out, values, setValue, openGroups, setOpenGroups, writingFiles, changedParams } = session
   const { busy, jobs, revealErr } = run
@@ -209,6 +216,28 @@ export default function SetupForm({
   const batch = jobs.length > 0 || session.mode === 'batch'
   // The USI accession is being typed: its row stays checked while empty.
   const [usiEditing, setUsiEditing] = useState(false)
+  // The outputs that already exist (m10 of the 1.16.5 UI test): marked on
+  // Outputs & run before Run asks, by file name. Asked while step 4 shows.
+  const [existing, setExisting] = useState<ReadonlySet<string>>(new Set())
+  const paramsForRef = useRef(run.paramsFor)
+  paramsForRef.current = run.paramsFor
+  useEffect(() => {
+    if (session.step !== 4 || batch || !input || !out) {
+      setExisting(new Set())
+      return
+    }
+    let gone = false
+    const t = setTimeout(() => {
+      Promise.resolve()
+        .then(() => window.fastag.outputsCheck(paramsForRef.current()))
+        .then((c) => !gone && setExisting(new Set((c.existing ?? []).map((p) => baseName(p)))))
+        .catch(() => !gone && setExisting(new Set()))
+    }, 250)
+    return () => {
+      gone = true
+      clearTimeout(t)
+    }
+  }, [session.step, batch, input, out, values])
 
   // Fields a batch cannot use, and why: one run's identifications are no
   // identifications of another (useRun sends none in a batch).
@@ -242,6 +271,7 @@ export default function SetupForm({
         hint={task.help[name] ?? BRIEF_HINT[name]}
         required={opts.required}
         setBy={session.edits.includes(name) || (!!unitName && session.edits.includes(unitName)) ? undefined : session.originText}
+        warn={(name === 'max_evalue' || name === 'max_tags') && noTagLimits(values) ? NO_TAG_LIMITS : undefined}
         blocked={batchBlocked(name) ?? forced?.note}
         unit={
           unitSpec && unitName
@@ -496,6 +526,11 @@ export default function SetupForm({
         {detail && <HelpPopover name={p.param} label={p.label} description={detail} deflt="not written" />}
         {p.experimental && <span className="badge">experimental</span>}
         {name && <span className="product-file mono">→ {name}</span>}
+        {on && name && existing.has(baseName(name)) && (
+          <span className="badge exists" title="A file of this name is there: the run replaces it once it has finished; until then it is kept.">
+            exists, will be replaced
+          </span>
+        )}
         <span id={`${id}-d`} className="product-note">
           {why}
         </span>
@@ -701,7 +736,8 @@ export default function SetupForm({
   const missing = missingInputs(owner, values, {
     input,
     jobs: jobs.length,
-    mode: batch ? 'batch' : 'one'
+    mode: batch ? 'batch' : 'one',
+    dbOpen: session.dbChoice === null
   })
   const deps = inputDependents(task, owner, values)
   // Errors are shown once the user tried to move on or run, never on an
@@ -748,7 +784,9 @@ export default function SetupForm({
     const miss = missingInputs(t, values, {
       input,
       jobs: jobs.length,
-      mode: batch ? 'batch' : 'one'
+      mode: batch ? 'batch' : 'one',
+      // A task just chosen has made no None choice yet (a FASTA carried over counts).
+      dbOpen: dbChoiceOf(values, false, false) === null
     })
     const n: Step = miss.length || back === 1 || !session.taskConfirmed ? 2 : back
     session.goStep(n)
@@ -972,6 +1010,12 @@ export default function SetupForm({
           <span>{batch ? 'Add the spectra files of the batch.' : `Required for ${taskLabel}: choose a spectra file.`}</span>
         </p>
       )}
+      {!batch && !!input && notFound.includes(input) && (
+        <p className="warn">
+          <IconError />
+          <span>Not found: {input}. Choose the spectra file again.</span>
+        </p>
+      )}
       {/* One file: why a picked file was not taken (a .zip that is no .d.zip). */}
       {!batch && folderNote}
       {batch ? (
@@ -1008,6 +1052,7 @@ export default function SetupForm({
             )}
           </div>
           {folderNote}
+          {jobs.length > 0 && batchChecks}
           <div className="out-row">
             <span className="sublabel">Output folder</span>
             <span className={run.outDir ? 'mono grow' : 'muted grow'}>{run.outDir ?? 'beside each input file'}</span>
@@ -1045,6 +1090,123 @@ export default function SetupForm({
     </div>
   )
 
+  // Mass-shift survey (tasks.ts dbOptional): the protein database is one
+  // required choice of three (C1 of the 1.16.5 UI test), each with its
+  // control beside it; Run waits until one is made (useSession refused).
+  // The radio picked before its value is given (Your FASTA, no file yet):
+  // it belongs to the form it was picked in (formGen), never to the next.
+  const [dbPickAt, setDbPickAt] = useState<{ gen: number; pick: DbChoice | null }>({ gen: -1, pick: null })
+  const dbPick = dbPickAt.gen === session.formGen ? dbPickAt.pick : null
+  const setDbPick = (pick: DbChoice | null): void => setDbPickAt({ gen: session.formGen, pick })
+  const dbShown: DbChoice | null = session.dbChoice ?? (dbPick === 'fasta' ? 'fasta' : null)
+  // A Filter database is the placement database whenever no Protein
+  // database is given (the CLI's rule): None cannot hold while it is set.
+  const filterStandsIn = hasValue(values, 'fasta')
+  const speciesHere = !batch && run.speciesRun?.input === input ? run.species : null
+  // The evidence of that species run, against the CLI's cutoff (C2).
+  // The shared species display rule (owner decision 1): the CLI's cutoff.
+  const low = speciesLowEvidence(run.evidence.contributed, run.shown?.params, run.evidence.ms2)
+  const speciesEvidence = {
+    spectra: low ? low.spectra : run.evidence.contributed ?? (run.evidence.ms2 != null ? run.evidence.ms2 : null),
+    atMost: !!low?.atMost,
+    min: speciesMinSpectra(run.shown?.params),
+    // Tagged at a Da tolerance (the preset, or ion-trap MS2 the CLI tagged
+    // at Da, its log line): species calls are unreliable there.
+    ionTrap:
+      String(run.shown?.params?.['fragment_tolerance_unit'] ?? '') === 'Da' || (run.shown?.log ?? []).some((l) => /^Tolerance by analy[sz]er: [1-9]\d* ion-trap MS2 tagged at/.test(l))
+  }
+  const pickDb = (c: DbChoice): void => {
+    setDbPick(c)
+    session.setDbNone(c === 'none')
+    session.setDbFilterOk(c === 'fasta')
+    // Only a proteome the hint would suggest (a present call with enough
+    // evidence, no ion-trap caveat), never one from a ranking (C2).
+    session.setValues((v) => withDbChoice(v, c, suggestedProteome(speciesHere, speciesEvidence) ?? 'human'))
+  }
+  // A FASTA given (typed, browsed, a History run) wins over a shipped
+  // proteome in the CLI: the proteome is cleared, so the choice shows one.
+  const bothDb = !!owner?.dbOptional && hasValue(values, 'recon_fasta') && hasValue(values, 'recon_proteome')
+  useEffect(() => {
+    if (bothDb) session.setValues((v) => ({ ...v, recon_proteome: '' }))
+  }, [bothDb])
+  const proteomeSpec = PARAM_BY_NAME.get('recon_proteome')
+  const dbChoiceBlock = owner?.dbOptional ? (
+    <fieldset className={`db-choice${tried && dbShown === null ? ' todo' : ''}`} aria-describedby="db-choice-h">
+      <legend>
+        <span className="pname">Protein database</span> <span className={`badge${dbShown === null ? ' todo' : ''}`}>required</span>
+        <span id="db-choice-h" className="help brief">
+          {' '}The mass shifts are measured against it; without one the run writes the tags table only.
+        </span>
+      </legend>
+      <div className="db-opts">
+        <div className={`db-opt${dbShown === 'fasta' ? ' on' : ''}`}>
+          <span className="db-opt-head">
+            <label className="radio">
+              <input type="radio" name="db-choice" value="fasta" checked={dbShown === 'fasta'} onChange={() => pickDb('fasta')} />
+              Your FASTA
+            </label>
+          </span>
+          {standIn('recon_fasta') ?? (
+            <div className="input-block">
+              {field('recon_fasta', { brief: task.help['recon_fasta'] ?? INPUTS['recon_fasta']?.why })}
+              {inputNotes('recon_fasta')}
+            </div>
+          )}
+        </div>
+        <div className={`db-opt${dbShown === 'shipped' ? ' on' : ''}`}>
+          <span className="db-opt-head">
+            <label className="radio">
+              <input type="radio" name="db-choice" value="shipped" checked={dbShown === 'shipped'} onChange={() => pickDb('shipped')} />
+              A shipped proteome
+            </label>
+            {proteomeSpec && (
+              // The app's own text, no command-line flag (review round 2).
+              <HelpPopover name="recon_proteome" label="Shipped proteome" description="" more={uiOf('recon_proteome').help?.text} tip={uiOf('recon_proteome').help?.tip} covered deflt="none" />
+            )}
+          </span>
+          <select
+            id="p-recon_proteome"
+            aria-label="Shipped proteome"
+            value={String(values['recon_proteome'] ?? '')}
+            aria-describedby="h-recon_proteome"
+            onChange={(e) => {
+              const v = e.target.value
+              session.setDbNone(false)
+              setDbPick(v ? 'shipped' : null)
+              session.setValues((cur) => (v ? { ...cur, recon_fasta: '', recon_proteome: v } : { ...cur, recon_proteome: '' }))
+            }}
+          >
+            {!hasValue(values, 'recon_proteome') && <option value="">Choose…</option>}
+            {(proteomeSpec?.choices ?? []).filter((c) => c !== '').map((c) => (
+              <option key={c} value={c}>
+                {choiceText('recon_proteome', c)}
+              </option>
+            ))}
+          </select>
+          <p id="h-recon_proteome" className="help brief">
+            {proteomeHint(speciesHere, String(values['recon_proteome'] ?? ''), speciesEvidence)}
+          </p>
+        </div>
+        <div className={`db-opt${dbShown === 'none' ? ' on' : ''}`}>
+          <span className="db-opt-head">
+            <label className="radio" title={filterStandsIn ? 'Your Filter database stands in for the Protein database: remove it to run the tags only.' : undefined}>
+              <input type="radio" name="db-choice" value="none" checked={dbShown === 'none'} disabled={filterStandsIn} onChange={() => pickDb('none')} />
+              None: tags only, no mass shifts
+            </label>
+          </span>
+          <p className="help brief">{filterStandsIn ? 'Not with a Filter database: the shifts are measured against it. Remove it to run the tags only.' : 'The tags table only; no shift reports.'}</p>
+        </div>
+      </div>
+      {tried && dbShown === null && (
+        <p className="warn">
+          <IconError />
+          <span>Required for Mass-shift survey: choose your FASTA, a shipped proteome, or None (tags only).</span>
+        </p>
+      )}
+    </fieldset>
+  ) : null
+
+  const modNotes = checkMods(Array.isArray(values['fixed_modifications']) ? values['fixed_modifications'] : [])
   const ionTrap = (instrument?.id === 'iontrap-cid' || detectedInstrument === 'iontrap-cid') && (owner?.id === 'species' || owner?.id === 'characterize')
   const aboutBlock = (
     <section className="about-spectra" aria-labelledby="about-spectra-h">
@@ -1058,9 +1220,10 @@ export default function SetupForm({
             <HelpPopover
               name="fragment_tolerance"
               label="Instrument"
-              description="A preset sets four options at once: the fragment tolerance, its unit, the ion series the MS/MS spectra are read as, and how hybrid (EThcD) spectra are read. Orbitrap and TOF HCD: 20 ppm, b/y ions. Orbitrap ETD: 20 ppm, c/z ions for electron-activated spectra (ion series auto). Orbitrap EThcD: as ETD, and hybrid spectra read as both b/y and c/z. Ion trap CID: 0.5 Da. timsTOF: 30 ppm. Astral: 20 ppm. Custom shows the tolerance and its unit."
+              description=""
+              covered
               deflt=""
-              more="The tolerance is the largest m/z error accepted between a fragment peak and a residue mass step. Too tight loses tags; too loose admits wrong ones. Species calls are unreliable at Da tolerances. Ion-trap MS2 spectra the file marks as such are tagged at the ion-trap tolerance (0.5 Da, Advanced › Fragment tolerance by analyzer), whatever the preset; the reports use this tolerance."
+              more="While Tolerance by analyser is on (the default), ion-trap MS2 that the file marks as such are tagged at 0.5 Da whatever the preset; the placement and mass-shift reports use the preset's tolerance. A preset sets the fragment tolerance and how the MS/MS spectra are read. Choose the analyser that measured the fragments: Orbitrap, TOF or Astral 20 ppm, timsTOF 30 ppm, ion trap 0.5 Da; Custom shows the tolerance and its unit."
               flags={['fragment_tolerance', 'fragment_tolerance_unit', 'ion_series', 'ion_series_hybrid'].map((n) => ({
                 name: n,
                 deflt: PARAM_BY_NAME.get(n) ? defaultText(PARAM_BY_NAME.get(n)!) : ''
@@ -1076,14 +1239,14 @@ export default function SetupForm({
             {INSTRUMENTS.map((x) => (
               <option key={x.id} value={x.id}>
                 {presetText(x)}
-                {detectedInstrument === x.id ? ' (detected)' : ''}
+                {detectedInstrument === x.id ? ' (suggested by the file)' : ''}
               </option>
             ))}
             <option value="custom">Custom</option>
           </select>
           <div className="brief-row">
             <p id="instrument-h" className="help brief">
-              {input && !batch && !detectedInstrument ? 'Not detected from the file.' : ''}
+              {input && !batch && !detectedInstrument ? 'The file does not say which analyser measured the MS2.' : ''}
               {instrument && !instrument.validated && !custom ? ` ${instrument.label} is not validated against the paper's benchmark.` : ''}
             </p>
             {notCheckedNote && input && !batch && <NotCheckedHelp text={notCheckedNote} />}
@@ -1091,7 +1254,7 @@ export default function SetupForm({
           {custom && (
             <div className="custom-tol">
               {field('fragment_tolerance', {
-                brief: 'The tolerance and its unit, for a custom analyzer.'
+                brief: 'The tolerance and its unit, for a custom analyser.'
               })}
             </div>
           )}
@@ -1102,15 +1265,41 @@ export default function SetupForm({
             </p>
           )}
         </div>
-        {field('fixed_modifications', {
-          brief: 'Remove if the sample was not alkylated.'
-        })}
+        <div className="input-block">
+          {field('fixed_modifications', {
+            brief: 'Remove if the sample was not alkylated.'
+          })}
+          {/* m15: a line that is no common Unimod name, with what it likely means. */}
+          {modNotes.length > 0 && (
+            <div className="input-notes mod-notes" id="p-fixed_modifications-notes">
+              {modNotes.map((m) => (
+                <p key={m.line} className="hint note-flag">
+                  <span>
+                    “{m.line}” is not a common modification name{m.suggestion ? '.' : ': write it as Unimod names it, Name (Site), for example Carbamidomethyl (C).'}
+                  </span>
+                  {m.suggestion && (
+                    <button
+                      type="button"
+                      className="link small"
+                      onClick={() => {
+                        const list = Array.isArray(values['fixed_modifications']) ? values['fixed_modifications'] : []
+                        setValue('fixed_modifications', list.map((x) => (x.trim() === m.line ? m.suggestion! : x)))
+                      }}
+                    >
+                      Use {m.suggestion}
+                    </button>
+                  )}
+                </p>
+              ))}
+            </div>
+          )}
+        </div>
         {aboutParams(owner)
-          .filter((n) => !waitsOnShownFile(n))
+          .filter((n) => !waitsOnShownFile(n) && !(owner?.dbOptional && n === 'recon_proteome'))
           .map((n) =>
             field(n, {
               // Shipped proteome: which one fits, from a species report of this file.
-              brief: n === 'recon_proteome' ? proteomeHint(!batch && run.speciesRun?.input === input ? run.species : null, String(values['recon_proteome'] ?? '')) : task.help[n]
+              brief: n === 'recon_proteome' ? proteomeHint(speciesHere, String(values['recon_proteome'] ?? ''), speciesEvidence) : task.help[n]
             })
           )}
       </div>
@@ -1131,10 +1320,11 @@ export default function SetupForm({
         </p>
       )}
       {spectraBlock}
-      {(ti.required.length > 0 || ti.shown.length > 0 || ti.addable.length > 0) && (
+      {(ti.required.length > 0 || ti.shown.length > 0 || ti.addable.length > 0 || !!dbChoiceBlock) && (
         <section className="task-inputs" aria-label="Files of the task">
           {ti.required.map(requiredInput)}
-          {ti.shown.map(optionalInput)}
+          {dbChoiceBlock}
+          {ti.shown.filter((n) => !(dbChoiceBlock && n === 'recon_fasta')).map(optionalInput)}
           {ti.addable.length > 0 && (
             <label className="add-input">
               <span className="sublabel">Add optional input</span>
@@ -1280,15 +1470,35 @@ export default function SetupForm({
           )}
         </div>
       )}
+      {/* D-03 (test-spec): no cutoff and no limit, said where the run starts too. */}
+      {noTagLimits(values) && (
+        <p className="warn no-tag-limits" role="note">
+          <IconError />
+          <span>{NO_TAG_LIMITS}</span>
+        </p>
+      )}
       {missingDatabase(values) &&
         (owner?.dbOptional ? (
-          <p className="hint" role="note">
-            No protein database: only the tags table is written. The shift reports need your FASTA or a shipped proteome:{' '}
-            <button type="button" className="link small" onClick={() => go(2)}>
-              choose one in Inputs
-            </button>
-            .
-          </p>
+          session.dbChoice === 'none' ? (
+            <p className="warn db-none-note" role="note">
+              <IconError />
+              <span>
+                No protein database: this run writes the tags table only, with no mass shifts. To measure mass shifts, choose your FASTA or a shipped proteome{' '}
+                <button type="button" className="link small" onClick={() => go(2)}>
+                  in Inputs
+                </button>
+                .
+              </span>
+            </p>
+          ) : (
+            <p className="hint" role="note">
+              No protein database chosen yet. The shift reports need your FASTA or a shipped proteome; None runs the tags only:{' '}
+              <button type="button" className="link small" onClick={() => go(2)}>
+                choose in Inputs
+              </button>
+              .
+            </p>
+          )
         ) : (
           <p className="hint">
             Some of these need the protein database:{' '}
@@ -1325,7 +1535,7 @@ export default function SetupForm({
   const tile = taskById(session.tile)
   const stillMissing = missing.length > 0 ? <span className="still-missing">Still missing: {missingText(missing)}</span> : undefined
   // The page header: the step's title (focused on a step change), one line
-  // of context, and the page's actions: Presets and Open earlier results…
+  // of context, and the page's actions: Presets and Open results…
   // on every step (Continue last run on step 1).
   const title = step === 1 ? 'What do you want to do?' : step === 2 ? `Inputs for ${taskLabel}` : step === 3 ? `Settings for ${taskLabel}` : 'Outputs and run'
   const context =
@@ -1359,7 +1569,7 @@ export default function SetupForm({
           <div className="row tight start-row">
             <PresetMenu session={session} withSave={step === 3} />
             <button type="button" onClick={onOpenResults}>
-              Open earlier results…
+              Open results…
             </button>
           </div>
         )
@@ -1445,7 +1655,11 @@ export default function SetupForm({
             <section className="block">
               <h2>Changed from defaults</h2>
               {changedParams.length ? (
-                changedParams.map((c) => <code key={c}>{c}</code>)
+                <ul className="changed-list">
+                  {changedParams.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
               ) : (
                 <span className="muted">nothing: all parameters at their defaults</span>
               )}
@@ -1457,6 +1671,40 @@ export default function SetupForm({
             <p className="sr-only" role="status">
               {said}
             </p>
+            {/* Always in the page, so a report that appears is announced. */}
+            <div role="status" aria-label="Import settings" className="import-live">
+            {session.importNote && (
+              <section className={`import-note${session.importNote.error || session.importNote.notTaken.length ? ' with-issues' : ''}`}>
+                {session.importNote.error ? (
+                  <p className="warn">
+                    <IconError />
+                    <span>
+                      Not imported: {session.importNote.file}: {session.importNote.error}.
+                    </span>
+                  </p>
+                ) : (
+                  <p>{session.importNote.taken}</p>
+                )}
+                {session.importNote.notTaken.length > 0 && (
+                  <ul className="import-issues">
+                    {session.importNote.notTaken.map((t) => (
+                      <li key={t}>{t}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="row tight">
+                  {!session.importNote.error && session.canUndo && (
+                    <button type="button" className="secondary small" onClick={session.undo}>
+                      Undo the import
+                    </button>
+                  )}
+                  <button type="button" className="link small" onClick={session.dismissImport}>
+                    Dismiss
+                  </button>
+                </div>
+              </section>
+            )}
+            </div>
             {/* The menu's Reveal output refused: say so, not swallow it. */}
             {revealErr && (
               <p className="warn" role="alert">

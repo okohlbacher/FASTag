@@ -31,7 +31,9 @@ export function cleanupLines(c: Cleanup | undefined): string[] {
   return [
     ...c.removed.map((p) => `Removed the partial output ${p}`),
     ...c.renamed.map((p) => `Could not remove a partial output; renamed it to ${p}`),
-    ...c.failed.map((p) => `Could not remove the partial output ${p}: it may be incomplete`)
+    ...c.failed.map((p) => `Could not remove the partial output ${p}: it may be incomplete`),
+    ...(c.unchanged ?? []).map((p) => `The run was stopped; the earlier result ${p} is unchanged`),
+    ...(c.left ?? []).map((p) => `The run did not finish: ${p} may be incomplete (left as it is)`)
   ]
 }
 

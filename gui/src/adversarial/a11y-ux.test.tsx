@@ -126,6 +126,8 @@ describe('a11y: run feedback in App', () => {
     await until(() => document.getElementById('origin'))
     mock.nextPickInputs = ['/d/a.mzML', '/d/b.mzML']
     await click(batchAddButton())
+    // Added in Setup, the queue is in the Batch view one click away (M1).
+    await click(screen.getByRole('button', { name: 'Open the batch' }))
     await click(screen.getByRole('button', { name: 'Remove /d/a.mzML' }))
     await until(() => screen.getByRole('button', { name: 'Remove /d/b.mzML' }))
     await click(screen.getByRole('button', { name: 'Clear' }))
@@ -157,7 +159,7 @@ describe('a11y: run feedback in App', () => {
     const container = await renderApp(mock)
     mock.nextPickInputs = ['/d/a.mzML', '/d/b.mzML']
     await click(batchAddButton())
-    await click(screen.getByRole('button', { name: /^Run \d+ remaining file/ }))
+    await click(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ }))
     await act(async () => { mock.emitDone({ runId: mock.lastRunId, ok: false, code: 6, message: null }) })
     await flush()
     await act(async () => { mock.emitDone({ runId: mock.lastRunId, ok: true, code: 0, message: null }) })

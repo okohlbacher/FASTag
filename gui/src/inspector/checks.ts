@@ -362,6 +362,10 @@ function etdAdvice(input: string, hybrid: boolean): string {
     : 'Choose the Orbitrap ETD preset under Instrument, or set Ion series to auto or cz (Advanced, Charge and ions).'
 }
 
+/// A probe that ended with the exit code of a file a run cannot read
+/// (useInspector whyFailed: "exit code 3: …").
+const UNREADABLE = /^exit code [1-6]\b/
+
 /// The checks before a run of @p input with @p values. @p probe: the probe's
 /// output, null when there is none (no -probe_input, or not run yet);
 /// @p probeError: why the probe failed; @p taxonomy: where the taxonomy index
@@ -441,7 +445,21 @@ export function preStartChecks(o: {
 
   let notChecked: string | null = null
   if (!o.supported) notChecked = NOT_CHECKED_NO_PROBE
-  else if (o.probeError) notChecked = `Not checked before the run: the probe failed (${o.probeError}).`
+  else if (o.probeError && UNREADABLE.test(o.probeError)) {
+    // The probe reads the file as a run does and exits as a run would (1 to
+    // 6: not found, not readable, not a spectra file): a red flag, so Run
+    // waits for the fix or Run anyway (A-4 of the 1.16.5 UI test; the issue
+    // review: a probe failure the run would not hit must not stop it).
+    checks.push({
+      id: 'unreadable-input',
+      level: 'flag',
+      title: 'FASTag could not read this file',
+      detail: `Reading the file before the run failed (${o.probeError}); a run would most likely stop with the same error. Check that the file exists, can be read and is a complete spectra file, then choose Check again, or Run anyway.`,
+      faq: 'faq-inspector',
+      source: 'the probe'
+    })
+    return { checks, detected: null, notChecked: null, pending: false }
+  } else if (o.probeError) notChecked = `Not checked before the run: the probe failed (${o.probeError}).`
   else if (probe && probe.status === 'newer')
     notChecked = `Not checked before the run: the probe writes format ${probe.format}, newer than this app reads (${PROBE_FORMAT}).`
   else if (probe && probe.status !== 'ok') notChecked = 'Not checked before the run: the probe output is incomplete.'
@@ -525,7 +543,7 @@ export function preStartChecks(o: {
       id: 'iontrap-ppm-tagged',
       level: 'warn',
       title: `Ion-trap MS2 with a ${tolOf(values)} ppm tolerance: tagged at ${itmsTol} Da`,
-      detail: `The filter strings of ${facts.ms2FilterItms} probed MS2 of ${instrumentText(facts) ?? 'this instrument'} say ITMS (read in the ion trap). Tolerance by analyzer is on, so FASTag tags them at ${itmsTol} Da; the placement and mass-shift reports use the ${tolOf(values)} ppm fragment tolerance. ${presetText(IONTRAP)} is the preset for them.`,
+      detail: `The filter strings of ${facts.ms2FilterItms} probed MS2 of ${instrumentText(facts) ?? 'this instrument'} say ITMS (read in the ion trap). Tolerance by analyser is on, so FASTag tags them at ${itmsTol} Da; the placement and mass-shift reports use the ${tolOf(values)} ppm fragment tolerance. ${presetText(IONTRAP)} is the preset for them.`,
       faq: 'faq-tolerance-warning',
       source: 'the probe',
       fix: { label: `Use ${presetText(IONTRAP)}`, instrument: IONTRAP.id }
@@ -585,7 +603,12 @@ export function preStartChecks(o: {
       id: 'stale-index',
       level: 'warn',
       title: probe.index.state === 'stale' ? 'The mzML index does not match the file' : 'The mzML file has no index',
-      detail: 'FASTag finds the spectra by reading the whole file once more. The results are not affected; re-indexing the file (for example with OpenMS FileConverter) skips that pass.',
+      // A-3 of the 1.16.5 UI test: a stale index is also what a damaged
+      // file shows, and the run then stops; no promise about the results.
+      detail:
+        probe.index.state === 'stale'
+          ? 'The file was changed after it was indexed, or it is damaged. FASTag finds the spectra by reading the whole file once more; if a spectrum cannot be read, the run stops with an error. Re-indexing an intact file (for example with OpenMS FileConverter) skips that pass.'
+          : 'FASTag finds the spectra by reading the whole file once more, which takes a little longer. Indexing the file (for example with OpenMS FileConverter) skips that pass.',
       faq: 'faq-stale-index',
       source: 'the probe'
     })

@@ -30,7 +30,9 @@ export function iniName(out: string): string {
   return `${stem}.ini`
 }
 
-export default function PlanFooter({ session, run }: { session: Session; run: RunState }): JSX.Element {
+/// @p importable: Import INI… beside Export INI… (Setup's bar; the Batch
+/// view's bar stays one row).
+export default function PlanFooter({ session, run, importable = true }: { session: Session; run: RunState; importable?: boolean }): JSX.Element {
   const { values, input, out, originText } = session
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null)
   const [ini, setIni] = useState<{ ok: boolean; text: string } | null>(null)
@@ -64,7 +66,7 @@ export default function PlanFooter({ session, run }: { session: Session; run: Ru
       if (!dest) return
       const r = await window.fastag.exportIni(params, dest)
       const name = baseName(r.dest)
-      if (revision.current === started) setIni({ ok: true, text: `INI written: ${name}. The command line runs it with FASTag -ini ${name}` })
+      if (revision.current === started) setIni({ ok: true, text: `INI written: ${name}, with the settings of this run.` })
     } catch (e) {
       if (revision.current === started) setIni({ ok: false, text: `Export INI failed: ${e instanceof Error ? e.message : String(e)}` })
     }
@@ -112,6 +114,16 @@ export default function PlanFooter({ session, run }: { session: Session; run: Ru
         <button type="button" className="secondary small" onClick={exportIni} title="Write these settings as an INI file the FASTag command line reads">
           Export INI…
         </button>
+        {importable && (
+        <button
+          type="button"
+          className="secondary small"
+          onClick={() => void session.importFile()}
+          title="Read the settings of an INI file (from the FASTag command line, or Export INI…) or a preset file into the form"
+        >
+          Import INI…
+        </button>
+        )}
       </div>
       {copied === 'no' && <p className="muted">The clipboard refused the command.</p>}
       {ini &&

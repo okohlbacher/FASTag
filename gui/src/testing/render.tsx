@@ -2,7 +2,7 @@
 // The test files had their own copies of these; one copy keeps the queries
 // the tests drive the app with in step with the markup.
 
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../App'
 import type { MockBridge } from './mockBridge'
 import { DEFAULTS } from '../setup/tasks'
@@ -15,6 +15,9 @@ export const click = (el: Element): Promise<void> =>
   act(async () => {
     fireEvent.click(el)
   })
+
+/// Cancel always asks (Stop now / Keep running): answer Stop now.
+export const stopNow = (): Promise<void> => click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stop now' }))
 
 /// A keydown on @p target (the window by default), as the keyboard sends it.
 export const key = (init: KeyboardEventInit, target: EventTarget = window): Promise<void> =>
@@ -156,7 +159,7 @@ export async function openGroup(title: string): Promise<void> {
 /// Start the queued batch.
 export const startBatch = (): Promise<void> => {
   showView('batch')
-  return click(screen.getByRole('button', { name: /^Run \d+ remaining file/ }))
+  return click(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ }))
 }
 
 /// The single Run button, idle or running.
@@ -165,8 +168,16 @@ export const runButton = (): HTMLElement => {
   showView(v)
   // No run bar on step 1 of Setup.
   if (v === 'setup' && !document.querySelector('.runbar')) showStep(2)
-  return screen.getByRole('button', { name: /^(Run( on .+)?|Running…)$/ })
+  return screen.getByRole('button', { name: /^(Run( on .+)?( \(tags only\))?|Running…)$/ })
 }
 
 /// The text of the log drawer's log.
 export const logText = (c: HTMLElement): string => c.querySelector('pre.log')?.textContent ?? ''
+
+/// Stop a batch at once from the run pill: its Stop… asks (M12 of the
+/// 1.16.5 UI test), Stop now answers.
+export async function stopBatchNow(): Promise<void> {
+  const pill = screen.getByRole('group', { name: 'Run status' })
+  await click(pill.querySelector<HTMLElement>('button.danger-quiet')!)
+  await click(screen.getByRole('button', { name: 'Stop now' }))
+}

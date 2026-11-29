@@ -16,7 +16,7 @@ const ctx = { input: '/d/run01.mzML', files: 0 }
 describe('the plan line', () => {
   it('sampling follows CLI count precedence and keeps small fractions visible', () => {
     expect(samplingSummary({ subsample_spectra: '1000', subsample_fraction: '0.1' })).toBe('up to 1,000 spectra sampled')
-    expect(samplingSummary({ subsample_fraction: '0.0001' })).toBe('0.01% of spectra')
+    expect(samplingSummary({ subsample_fraction: '0.0001' })).toBe('0.01 % of spectra')
     expect(samplingSummary({ subsample_fraction: '1' })).toBe('all spectra')
     expect(samplingSummary({ subsample_fraction: '0' })).toBe('all spectra')
   })
@@ -29,9 +29,9 @@ describe('the plan line', () => {
     expect(planLine('Generate tags', baseValues('builtin:export-tags'), { input: '', files: 0 })).toBe('Generate tags · no file yet · tags table only · all spectra')
     // A share set by the user is named in the line.
     const tenth = { ...v, subsample_fraction: '0.1' }
-    expect(planLine('Characterize a run', tenth, ctx)).toBe('Characterize a run on run01.mzML · 5 reports · 10% of spectra')
-    expect(planLine('Run QC', tenth, { input: '', files: 3, outDir: '/share/out' })).toBe('Run QC on 3 files · 5 reports · 10% of spectra · outputs in /share/out')
-    expect(planLine('Run QC', tenth, { input: '', files: 3 })).toBe('Run QC on 3 files · 5 reports · 10% of spectra · outputs beside each input')
+    expect(planLine('Characterize a run', tenth, ctx)).toBe('Characterize a run on run01.mzML · 5 reports · 10 % of spectra')
+    expect(planLine('Run QC', tenth, { input: '', files: 3, outDir: '/share/out' })).toBe('Run QC on 3 files · 5 reports · 10 % of spectra · outputs in /share/out')
+    expect(planLine('Run QC', tenth, { input: '', files: 3 })).toBe('Run QC on 3 files · 5 reports · 10 % of spectra · outputs beside each input')
   })
   it('in Batch mode the queue is the input: no files yet, never the single file', () => {
     const v = startValues('builtin:run-qc', '/d/run01.tags.tsv')
@@ -171,5 +171,27 @@ describe('Spectra to read', () => {
     fireEvent.change(screen.getByRole('combobox'), { target: { value: '0.1' } })
     expect(values.subsample_spectra).toBe('0')
     expect(values.subsample_fraction).toBe('0.1')
+  })
+})
+
+// M6 of the 1.16.5 UI test: a changed setting as Setup lists it mid-run.
+import { settingText } from './plan'
+describe('settingText', () => {
+  it('names a setting in the form\'s words, never by its flag', () => {
+    expect(settingText('extension', '2')).toBe('Extension: 2')
+    expect(settingText('species', true)).toMatch(/: on$/)
+    expect(settingText('digest_out', '/data/run01.digest.tsv')).toBe('Digest report → run01.digest.tsv')
+    expect(settingText('fixed_modifications', [])).toMatch(/: none$/)
+    for (const t of [settingText('extension', '2'), settingText('species', true), settingText('digest_out', '/d/x.tsv')]) expect(t).not.toMatch(/(^|\s)-[a-z]/)
+  })
+})
+
+// C2 with F2: the shipped-proteome hint names no organism below the evidence cutoff.
+import { proteomeHint } from './proteomeHint'
+describe('proteomeHint below the species evidence cutoff', () => {
+  it('names no organism, with the count and the cutoff', () => {
+    const sp = { path: '/d/a.species.tsv', taxa: [{ rank: 'genus', taxid: 9605, name: 'Homo', observed: 9, adjusted: 9, q: 0 }] }
+    expect(proteomeHint(sp, '', { spectra: 47, min: 200 })).toMatch(/^Species detection found too little evidence in this file \(47 spectra, fewer than 200\) to name the organism\./)
+    expect(proteomeHint(sp, '', { spectra: 500, min: 200 })).toMatch(/a ranking is no detection/)
   })
 })

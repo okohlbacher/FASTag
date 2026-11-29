@@ -219,15 +219,22 @@ export function taskInputs(
 export const satisfied = (values: V, name: string): boolean => hasValue(values, name) || (!!STANDS_IN[name] && hasValue(values, STANDS_IN[name]))
 
 /// What a run of @p task still needs, by name ('in' for the spectra).
-export function missingInputs(task: Task | null, values: V, ctx: { input: string; jobs: number; mode: 'one' | 'batch' }): string[] {
+/// @p ctx.dbOpen: Mass-shift survey's protein database is not chosen yet
+/// (FASTA, shipped proteome or None; useSession dbChoice): missing as DB_CHOICE.
+export function missingInputs(task: Task | null, values: V, ctx: { input: string; jobs: number; mode: 'one' | 'batch'; dbOpen?: boolean }): string[] {
   const miss: string[] = []
   if (ctx.mode === 'batch' || ctx.jobs > 0 ? ctx.jobs === 0 : !ctx.input) miss.push('in')
+  if (ctx.dbOpen && task?.dbOptional) miss.push(DB_CHOICE)
   for (const n of requiredInputs(task, values)) if (!satisfied(values, n)) miss.push(n)
   return miss
 }
 
+/// The missing name of the open database choice (missingInputs).
+export const DB_CHOICE = 'db-choice'
+
 /// The one-word names of what is missing ("spectra", "Protein database").
-export const missingText = (names: string[]): string => names.map((n) => (n === 'in' ? 'spectra' : inputLabel(n))).join(', ')
+export const missingText = (names: string[]): string =>
+  names.map((n) => (n === 'in' ? 'spectra' : n === DB_CHOICE ? 'protein database (or None)' : inputLabel(n))).join(', ')
 
 /// A warning when @p path does not end in one of the formats the manifest
 /// lists for @p name (a .gz of them allowed). Not a block: the CLI decides.

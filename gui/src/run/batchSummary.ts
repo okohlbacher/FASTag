@@ -65,7 +65,7 @@ export const COLUMN_LABEL: Record<SummaryColumn, string> = {
   ms2: 'MS2 spectra',
   yield: 'Tagged (E ≤ 0.01)',
   charge: 'Charges 2+ / 3+ / 4+',
-  analyzer: 'Analyzer, resolution',
+  analyzer: 'Analyser, resolution',
   instrument: 'Instrument',
   kit: 'Isobaric kit',
   spectra: 'MS2 spectra',
@@ -173,7 +173,7 @@ export function qcCells(text: string | null | undefined): Record<(typeof QC_COLU
   const y = num(get('tag_yield'))
   const share = (z: number): string => {
     const v = num(get(`precursor_charge_${z}_share`))
-    return v == null ? '–' : `${Math.round(v * 100)}%`
+    return v == null ? '–' : `${Math.round(v * 100)} %`
   }
   // The analyzers that took MS2 spectra, each with its resolution.
   const analyzers = [...rows.keys()].filter((k) => /^count_ms2_./.test(k) && (num(rows.get(k)) ?? 0) > 0).map((k) => k.slice('count_ms2_'.length))
@@ -199,9 +199,9 @@ export function qcCells(text: string | null | undefined): Record<(typeof QC_COLU
         : { text: kit, call: kit, note: 'isobaric kits whose reporters are present' }
   return {
     ms2: ms2 == null ? none('MS2 count') : { text: ms2.toLocaleString('en-US'), call: null, note: 'MS2 spectra read' },
-    yield: y == null ? none('tag yield') : { text: `${(y * 100).toFixed(1)}%`, call: null, note: 'share of MS2 spectra with a tag of E-value ≤ 0.01' },
+    yield: y == null ? none('tag yield') : { text: `${(y * 100).toFixed(1)} %`, call: null, note: 'share of MS2 spectra with a tag of E-value ≤ 0.01' },
     charge: { text: [2, 3, 4].map(share).join(' / '), call: null, note: 'shares of the precursor charges 2, 3 and 4' },
-    analyzer: analyzers.length ? { text: analyzers.map((a) => `${a}${res(a)}`).join(', '), call: null, note: 'the analyzers of the MS2 spectra, with the resolution stated or measured' } : none('analyzer counts'),
+    analyzer: analyzers.length ? { text: analyzers.map((a) => `${a}${res(a)}`).join(', '), call: null, note: 'the analysers of the MS2 spectra, with the resolution stated or measured' } : none('analyser counts'),
     instrument: instrument && instrument !== 'n/a' ? { text: instrument, call: instrument, note: 'the instrument model the file names' } : none('instrument model'),
     kit: kitCell
   }
@@ -246,7 +246,7 @@ export function workflowCells(d: JobData): Record<(typeof WORKFLOW_COLUMNS)[numb
   const censusTagged: Cell = !d.census
     ? off('identifiability summary')
     : cf
-      ? { text: `${fmtN(cf.tagged)} of ${fmtN(cf.read)}${cf.taggedShare != null ? ` (${(cf.taggedShare * 100).toFixed(1)}%)` : ''}`, call: null, note: 'MS2 spectra with a reported tag (identifiability summary); a batch uses no identifications' }
+      ? { text: `${fmtN(cf.tagged)} of ${fmtN(cf.read)}${cf.taggedShare != null ? ` (${(cf.taggedShare * 100).toFixed(1)} %)` : ''}`, call: null, note: 'MS2 spectra with a reported tag (identifiability summary); a batch uses no identifications' }
       : { text: 'not in the report', call: null, note: 'the summary has no census counts' }
   const tf = d.triage ? triageFacts(d.triage) : null
   const identScore: Cell = !d.triage
@@ -257,7 +257,7 @@ export function workflowCells(d: JobData): Record<(typeof WORKFLOW_COLUMNS)[numb
   const g = log.glyco
   const glycoOn = d.params['glyco'] === true || (typeof d.params['glyco_out'] === 'string' && d.params['glyco_out'] !== '')
   const glyco: Cell = g
-    ? { text: `${fmtN(g.flagged)} of ${fmtN(g.of)}${g.of ? ` (${((g.flagged / g.of) * 100).toFixed(1)}%)` : ''}`, call: null, note: 'MS2 spectra with oxonium ions; evidence, not an identification' }
+    ? { text: `${fmtN(g.flagged)} of ${fmtN(g.of)}${g.of ? ` (${((g.flagged / g.of) * 100).toFixed(1)} %)` : ''}`, call: null, note: 'MS2 spectra with oxonium ions; evidence, not an identification' }
     : glycoOn
       ? { text: '–', call: null, note: 'the log has no glyco line' }
       : off('glycopeptide report')
@@ -429,7 +429,9 @@ export function buildSummary(jobs: readonly BatchJob[], data: ReadonlyMap<string
       status: j.status,
       statusText: jobWords(j),
       ms: j.ms ?? null,
-      tags: c ? c.tags : j.status === 'done' ? (j.tags ?? null) : null,
+      // The job's own count (the rows written: after filtering, less the
+      // subsumed ones), before the log's summary line (review round 7).
+      tags: j.status === 'done' ? (j.tags ?? c?.tags ?? null) : c ? c.tags : null,
       cells: c
         ? c.cells
         : done

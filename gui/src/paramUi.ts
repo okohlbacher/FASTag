@@ -26,8 +26,9 @@
 //
 // Help text. Reader: someone who has measured MS2 spectra but has not used a
 // tagger. `text` says what the setting does; `tip` says when to change it,
-// with a number where one helps. The CLI's own description stays the
-// technical line and is shown beside this text, so it is not repeated here.
+// with a number where one helps. The CLI's own description is shown in the
+// (?) only when it adds to this text (help/HelpPopover popoverTexts; none
+// with cliCovered), so this text must stand on its own.
 // Every fact in it must match src/FASTag.cpp, README.md, doc/DESIGN-digest.md
 // or doc/SPECIES-DETECTOR.md. It must not claim: that a tag, a database
 // match, a species call, a mass gap or a glyco flag is an identification;
@@ -111,7 +112,7 @@ export interface ParamUi {
 /// FASTag 1.14 removed these options: they failed their held-out tests. The
 /// CLI still accepts each name, with a warning and no effect, so that saved
 /// command lines and INI files keep working; the form never offers them.
-const REMOVED_1_14 = 'removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect'
+const REMOVED_1_14 = 'removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect'
 const REMOVED_1_14_HELP: ParamHelp = {
   text: 'Removed in FASTag 1.14 because it failed its held-out test. It has no effect; it is kept so that old command lines and INI files still run.'
 }
@@ -224,17 +225,20 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Spectra to read',
     steps: [
       { label: 'All spectra', value: '0' },
-      { label: '10%', value: '0.1' },
-      { label: '25%', value: '0.25' }
+      { label: '10 %', value: '0.1' },
+      { label: '25 %', value: '0.25' }
     ],
     help: {
-      text: 'Tag only this share of the spectra (more than 0, up to 1), chosen at random. 0 tags all of them.',
-      tip: 'All spectra is the default. 0.1 gives a faster species call on a large run, but too few cysteines may vote for an alkylation call.'
+      // m11 of the 1.16.5 UI test: in % as the choices are; a custom share
+      // is typed as a fraction, said with its % (0.05 is 5 %).
+      text: 'Tag only this share of the spectra, chosen at random: 10 %, 25 %, or a custom share typed as a fraction (0.05 is 5 %). All spectra is the default.',
+      tip: '10 % gives a faster species call on a large run, but too few cysteines may vote for an alkylation call.',
+      cliCovered: true
     }
   },
   subsample_seed: {
     section: 'Sampling and checks',
-    depends: [{ on: ['subsample_fraction', 'subsample_spectra'], note: 'nothing is being subsampled', say: 'Spectra to read set below all spectra' }],
+    depends: [{ on: ['subsample_fraction', 'subsample_spectra'], note: 'nothing is being subsampled', say: 'Spectra to read set to a share or a count' }],
     help: {
       text: 'The starting number of the random choice. The same seed picks the same spectra again.',
       tip: 'Change it to draw a different random subset.'
@@ -309,6 +313,8 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Tags per spectrum',
     help: {
       text: 'How many tags are written per spectrum, best first; with several tag lengths, per length. 0 writes all of them.',
+      // M11 of the 1.16.5 UI test: one description in the (?), not the CLI's again.
+      cliCovered: true,
       tip: '50 is the default. Lower it for smaller files when only the best tags matter.'
     }
   },
@@ -316,7 +322,9 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Tagging',
     label: 'E-value cutoff',
     help: {
-      text: 'Tags with an E-value above this are not written; for a gapped tag the value before the gap penalty counts, so its printed E-value can be up to this times the gap penalty. 0 turns the cutoff off.',
+      // M5 of the 1.16.5 UI test: what an E-value is first, as F3's glossary
+      // and the README say it (a score that ranks tags, no calibrated count).
+      text: "The E-value is FASTag's score for a tag: lower is better, and it ranks tags; it is not a calibrated count of chance tags and not an error rate. Tags with an E-value above this cutoff are not written (for a gapped tag the value before the gap penalty counts). 0 turns the cutoff off.",
       tip: '20 is the default. Lower it, for example to 1, to keep only the stronger tags.'
     }
   },
@@ -512,7 +520,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Oxonium flagging',
     help: {
       text: 'Write a report that flags spectra with oxonium ions, the small sugar fragments that glycopeptides and glycans give off. A spectrum is flagged when at least 2 different oxonium ions are found and their summed intensity reaches the minimum fraction of the base peak; the fragments of HexNAc count only when HexNAc itself (204.087) is found.',
-      tip: 'A flag means a sugar broke apart in that spectrum; it does not identify a glycopeptide. On TMT data at 0.3 Da, a TMT reporter ion (126.128) overlaps a sugar fragment (126.055), so read the flags with care. Keep the tolerance that suits the MS2 analyzer.'
+      tip: 'A flag means a sugar broke apart in that spectrum; it does not identify a glycopeptide. On TMT data at 0.3 Da, a TMT reporter ion (126.128) overlaps a sugar fragment (126.055), so read the flags with care. Keep the tolerance that suits the MS2 analyser.'
     }
   },
   glyco_min_fraction: {
@@ -636,7 +644,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Shortest tag placed',
     depends: [DB_UNUSED],
     help: {
-      text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5%.',
+      text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5 %.',
       tip: 'FASTag uses 0 by default. Database reduction sets 6 (the shortlist recipe), as FASTag does for MSFragger with trypsin; keep 6 there.'
     }
   },
@@ -759,6 +767,8 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Fixed modifications',
     help: {
       text: "Modifications present on every residue of a kind, by their OpenMS (Unimod) name, one per line. They change that residue's mass and are not written in the tag.",
+      // M11 of the 1.16.5 UI test: one description in the (?), not the CLI's again.
+      cliCovered: true,
       tip: 'The default is Carbamidomethyl (C), for iodoacetamide alkylation. For a TMT sample add, for example, TMT6plex (K) and TMT6plex (N-term). A terminal one (N-term) appears in the mass-gap report as a peak at its mass.'
     }
   },
@@ -803,7 +813,9 @@ export const PARAM_UI: Record<string, ParamUi> = {
         'Add a res_conf column: a confidence from 0 to 100 for each residue, N- to C-terminal. De novo assembly tools can use it.'
     },
     help: {
-      text: 'Add a column with a confidence from 0 to 100 for each residue of the tag. Tools that build full peptide sequences from tags can use it.'
+      text: 'Add a column with a confidence from 0 to 100 for each residue of the tag. Tools that build full peptide sequences from tags can use it.',
+      // M11 of the 1.16.5 UI test: one description in the (?), not the CLI's again.
+      cliCovered: true
     }
   },
   usi_collection: {
@@ -885,7 +897,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     }
   },
   no_progress: {
-    hidden: 'TOPP boilerplate; unrelated to -progress',
+    hidden: 'TOPP boilerplate; unrelated to the progress option',
     help: {
       text: "A standard OpenMS option that hides OpenMS's own progress messages."
     }
@@ -909,7 +921,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     }
   },
   mzpeak_read_memory: {
-    hidden: 'ignored by the CLI: mzPeak is read in file order without a decode cache',
+    hidden: 'ignored by FASTag: mzPeak is read in file order without a decode cache',
     help: {
       text: 'Has no effect; kept so that old command lines still run.'
     }
@@ -1453,22 +1465,22 @@ export const PARAM_UI: Record<string, ParamUi> = {
     }
   },
   tolerance_by_analyzer: {
-    section: 'Fragment tolerance by analyzer',
-    label: 'Tolerance by analyzer',
+    section: 'Fragment tolerance by analyser',
+    label: 'Tolerance by analyser',
     help: {
-      text: 'Tags each MS2 spectrum with the tolerance of its analyzer: ion-trap spectra with the ion-trap tolerance (0.5 Da) and a complement window measured on them, Orbitrap and TOF spectra with the fragment tolerance. Off tags every spectrum with the fragment tolerance, as before 1.15.5.'
+      text: 'Tags each MS2 spectrum with the tolerance of its analyser: ion-trap spectra with the ion-trap tolerance (0.5 Da) and a complement window measured on them, Orbitrap and TOF spectra with the fragment tolerance. Off tags every spectrum with the fragment tolerance, as before 1.15.5.'
     }
   },
   fragment_tolerance_itms: {
-    section: 'Fragment tolerance by analyzer',
+    section: 'Fragment tolerance by analyser',
     label: 'Ion-trap fragment tolerance (Da)',
-    depends: [{ on: 'tolerance_by_analyzer', when: { tolerance_by_analyzer: { is: ['on'] } }, say: 'Tolerance by analyzer on', note: 'with it off every spectrum uses the fragment tolerance' }],
+    depends: [{ on: 'tolerance_by_analyzer', when: { tolerance_by_analyzer: { is: ['on'] } }, say: 'Tolerance by analyser on', note: 'with it off every spectrum uses the fragment tolerance' }],
     help: {
-      text: 'Fragment tolerance (Da) of ion-trap MS2 spectra when tolerances follow the analyzer.'
+      text: 'Fragment tolerance (Da) of ion-trap MS2 spectra when tolerances follow the analyser.'
     }
   },
   shortlist_defaults: {
-    hidden: '1.15.4 command-line option, not in the form (CLI default applies: the shortlist recipe)',
+    hidden: '1.15.4 option, not in the form (FASTag’s default applies: the shortlist recipe)',
     help: {
       text: 'Defaults of a tryptic shortlist run (shortlist, reduced FASTA or search configuration): recipe (the default) sets tag length 4, extension 6, gapped placement, E-value 10, 1 spectrum per protein, reconciliation length 6 and 2 missed cleavages unless you set them; plain keeps every option at its own default, as before 1.15.4.'
     }
@@ -1505,7 +1517,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Shortlist, advanced',
     depends: [SHORTLIST_READ],
     help: {
-      text: 'The E-value a tag needs for its placements to count for the shortlist. 10 by the shortlist recipe; for a metaproteome database use 100 (held-out test: 96% of the full-search peptides kept with 23% of an 870k-protein database).'
+      text: 'The E-value a tag needs for its placements to count for the shortlist. 10 by the shortlist recipe; for a metaproteome database use 100 (held-out test: 96 % of the full-search peptides kept with 23 % of an 870k-protein database).'
     }
   },
   shortlist_min_spectra: {

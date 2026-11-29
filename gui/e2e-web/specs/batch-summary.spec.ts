@@ -71,7 +71,7 @@ async function runFolder(page: Page): Promise<void> {
   await goTo(page, 'Batch')
   await page.getByRole('button', { name: 'Add folder…' }).click()
   await expect(bodyRows(page)).toHaveCount(NAMES.length)
-  await page.getByRole('button', { name: `Run ${NAMES.length} remaining files` }).click()
+  await page.getByRole('button', { name: `Run ${NAMES.length} files` }).click()
   await expect(page.getByText(`${NAMES.length - 1}/${NAMES.length} done`)).toBeVisible({ timeout: 15_000 })
   // Every done job's reports are read.
   await expect(table(page).getByText('reading…')).toHaveCount(0)
@@ -102,7 +102,7 @@ test('Batch summary: one row per job, the CLI calls and the majority flags equal
     expect([r[3], r[4], r[5]]).toEqual([x.genus.text, x.protease.text, x.label.text])
     // Round 12: Glyco flagged follows the label; no job asked for the
     // alkylation report, so there is no Alkylation column.
-    expect(r[6]).toMatch(/^[\d,]+ of [\d,]+ \(\d+\.\d%\)$|^–$|^not written$/)
+    expect(r[6]).toMatch(/^[\d,]+ of [\d,]+ \(\d+\.\d %\)$|^–$|^not written$/)
     expect(r).toHaveLength(7)
   }
   // ≠ exactly where a call differs from its column's majority.
@@ -161,7 +161,7 @@ test('an output folder takes every job output; fewer than 3 jobs flag nothing', 
   })
   await page.getByRole('button', { name: 'Choose output folder…' }).click()
   await expect(page.locator('.outdir code')).toHaveText('/out')
-  await page.getByRole('button', { name: 'Run 2 remaining files' }).click()
+  await page.getByRole('button', { name: 'Run 2 files' }).click()
   await expect(page.getByText('2/2 done')).toBeVisible()
   const calls = await mockState<{ in: string; out: string; params: Record<string, unknown> }[]>(page, 'runCalls')
   expect(calls.map((c) => [c.in, c.out, c.params['digest_out'], c.params['label_out']])).toEqual([
@@ -187,7 +187,7 @@ test('by keyboard, focus does not fall to the page body after Add folder… or a
   await expect(page.locator('.view[data-view="batch"] .block-head').getByRole('button', { name: 'Add…', exact: true })).toBeFocused()
   // Run by keyboard: Run and the queue's buttons are disabled or gone while
   // the batch runs; when it ends, focus is on the summary it filled.
-  await page.getByRole('button', { name: `Run ${NAMES.length} remaining files` }).focus()
+  await page.getByRole('button', { name: `Run ${NAMES.length} files` }).focus()
   await page.keyboard.press('Enter')
   await expect(page.getByText(`${NAMES.length - 1}/${NAMES.length} done`)).toBeVisible({ timeout: 15_000 })
   await expect(page.getByRole('heading', { name: 'Summary' })).toBeFocused()

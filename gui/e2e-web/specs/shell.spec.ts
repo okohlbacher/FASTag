@@ -176,8 +176,9 @@ test('the theme button overrides the system theme with the D9 colours, and chang
 test('drops go where their type belongs', async ({ page }) => {
   await openApp(page, 'default', 'defaults')
   await e2e(page, 'drop', { spectra: ['/data/run01.mzML', '/data/run02.mzML'], batch: true })
-  await expect(page.getByRole('heading', { name: /Batch · 2 files/ })).toBeVisible()
-  expect(await shownViews(page)).toEqual(['batch'])
+  // Set up in Setup, where the instrument and the checks are (M1 of the 1.16.5 UI test).
+  await expect(page.getByText(/2 files in the batch/)).toBeVisible()
+  expect(await shownViews(page)).toEqual(['setup'])
   await e2e(page, 'drop', { results: '/data/run01.tags.tsv' })
   await expect(page.getByText('Showing 2,028 of 2,028')).toBeVisible()
   expect(await shownViews(page)).toEqual(['results'])
@@ -210,8 +211,8 @@ test('a view switch that hides the focused control moves focus into the view sho
   expect(await shownViews(page)).toEqual(['results'])
   expect(await focusIn()).toBe('results')
   await e2e(page, 'drop', { spectra: ['/data/run01.mzML', '/data/run02.mzML'], batch: true })
-  await expect(page.getByRole('heading', { name: /Batch · 2 files/ })).toBeVisible()
-  expect(await focusIn()).toBe('batch')
+  await expect(page.getByText(/2 files in the batch/)).toBeVisible()
+  expect(await focusIn()).toBe('setup')
 })
 
 /** Wait until no element of the page scrolls any more (a smooth scrollIntoView has ended). */
