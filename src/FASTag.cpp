@@ -5406,13 +5406,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     const std::string cur = FASTag::Outputs::current(out);
     std::string tmp = FASTag::Outputs::next(out);
     const bool staged_tmp = !tmp.empty();
-    if (!staged_tmp && cur != out)
+    if (!staged_tmp)
     {
-      OPENMS_LOG_ERROR << "Failed appending q_db to " << out << ": no second temporary file can be created beside it."
+      // Not staged: -out is a device or FIFO, which cannot be read back (and
+      // a rename would replace the device node); or no second temporary
+      // file can be made.
+      OPENMS_LOG_ERROR << "Failed appending q_db to " << out
+                       << (cur == out ? ": -out is not a regular file, so the q_db column cannot be added."
+                                      : ": no second temporary file can be created beside it.")
                        << std::endl;
       return CANNOT_WRITE_OUTPUT_FILE;
     }
-    if (!staged_tmp) tmp = out + ".qtmp";
     std::ifstream in_tsv(cur.c_str());
     std::ofstream out_tsv(tmp.c_str());
     std::string line;
@@ -6351,10 +6355,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     else
     {
+      const std::string id_dest = FASTag::Outputs::stage(recon_id_out);
+      if (id_dest.empty())
+      {
+        OPENMS_LOG_ERROR << "Cannot write " << recon_id_out << "." << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
       try
       {
-        FASTag::storeReconIds(recon_id_out, in, FASTAG_VERSION, id_params, recon_ids,
-                              FASTag::Outputs::stage(recon_id_out));
+        FASTag::storeReconIds(recon_id_out, in, FASTAG_VERSION, id_params, recon_ids, id_dest);
       }
       catch (const Exception::BaseException& e)
       {
@@ -6841,9 +6850,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                          << std::endl;
         return INCOMPATIBLE_INPUT_DATA;
       }
+      const std::string spectra_dest = FASTag::Outputs::stage(out_spectra);
+      if (spectra_dest.empty())
+      {
+        OPENMS_LOG_ERROR << "Failed writing " << out_spectra << "." << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
       try
       {
-        MzPeakFile().store(FASTag::Outputs::stage(out_spectra), out_map);
+        MzPeakFile().store(spectra_dest, out_map);
       }
       catch (const Exception::BaseException& e)
       {
@@ -6854,19 +6869,26 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     else
     {
+      // The consumer never checks its stream: no staged file, no write.
+      const std::string spectra_dest = FASTag::Outputs::stage(out_spectra);
+      if (spectra_dest.empty())
+      {
+        OPENMS_LOG_ERROR << "Failed writing " << out_spectra << " (truncated or unwritable)." << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
       {
         // Scoped: the destructor writes footer + index. The count is known
         // exactly BEFORE the first consume, where the header bakes it in.
         // The header is built from the run-level settings alone; the
         // FILTERING processing step is declared for every spectrum.
-        PlainMSDataWritingConsumer consumer(FASTag::Outputs::stage(out_spectra));
+        PlainMSDataWritingConsumer consumer(spectra_dest);
         consumer.setExperimentalSettings(kept.getExperimentalSettings());
         consumer.setExpectedSize(kept_idx.size(), 0);
         consumer.addDataProcessing(outSpectraProcessingInfo_());
         each_kept([&consumer](MSSpectrum& sp) { consumer.consumeSpectrum(sp); });
       }
       // The consumer never checks its stream; verify the artifact instead.
-      std::ifstream chk(FASTag::Outputs::current(out_spectra).c_str(), std::ios::ate | std::ios::binary);
+      std::ifstream chk(spectra_dest.c_str(), std::ios::ate | std::ios::binary);
       bool ok = chk.good() && chk.tellg() > 0;
       if (ok)
       {
@@ -7063,8 +7085,11 @@ int main(int argc, const char** argv)
   // not committed. A description option without a value writes to the
   // current folder: "." is put in. A value that starts with '-' and a digit
   // is a value (TOPPBase reads it as one), any other '-' word the next option.
+  // TOPPBase's rule (parseCommandLine_): an option is '-' or '--' followed
+  // by a letter; anything else ("-", "-1", "-_x.ini") is a value.
   const auto is_option = [](const char* a) {
-    return a[0] == '-' && !(std::isdigit(static_cast<unsigned char>(a[1])) || a[1] == '.');
+    const auto letter = [](char c) { return std::isalpha(static_cast<unsigned char>(c)) != 0; };
+    return a[0] == '-' && (letter(a[1]) || (a[1] == '-' && letter(a[2])));
   };
   staged_args.reserve(2 * args.size());
   std::vector<const char*> rewritten{args.front()};
@@ -7090,12 +7115,17 @@ int main(int argc, const char** argv)
       }
       const std::filesystem::path p(v);
       const std::string dir = p.parent_path().empty() ? std::string(".") : p.parent_path().string();
-      staged_args.push_back((std::filesystem::path(FASTag::Outputs::stageInFolder(dir, p.filename().string()))
-                             / p.filename()).string());
+      const std::string folder = FASTag::Outputs::stageInFolder(dir, p.filename().string());
+      if (folder.empty()) return TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
+      staged_args.push_back(folder == dir ? v : (std::filesystem::path(folder) / p.filename()).string());
     }
     else
-      staged_args.push_back(FASTag::Outputs::stageInFolder(v.empty() ? std::string(".") : v,
-                                                           std::string("FASTag") + ext));
+    {
+      const std::string d = v.empty() ? std::string(".") : v;
+      const std::string folder = FASTag::Outputs::stageInFolder(d, std::string("FASTag") + ext);
+      if (folder.empty()) return TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
+      staged_args.push_back(folder == d && !has_value ? d : folder);
+    }
     rewritten.push_back(staged_args.back().c_str());
   }
   args = rewritten;

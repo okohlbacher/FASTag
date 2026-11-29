@@ -146,16 +146,16 @@ if [ "$WINDOWS" = 0 ]; then
   before=$(sums "$R" | grep -v run.log)
   for sig in TERM INT; do
     ( cd "$R" && exec env FASTAG_TEST_HOLD_BEFORE_COMMIT=60 "$BIN" -in "$IN" "${OUTS[@]}" -taxdb "$TMP/fixture.taxdb" \
-        "${TOL[@]}" > "$TMP/sig.log" 2>&1 ) &
+        "${TOL[@]}" > "$TMP/sig-$sig.log" 2>&1 ) &
     pid=$!
-    for _ in $(seq 1 600); do grep -q "FASTAG_TEST hold_before_commit" "$TMP/sig.log" 2>/dev/null && break; sleep 0.1; done
-    grep -q "FASTAG_TEST hold_before_commit" "$TMP/sig.log" || { kill -KILL $pid; cat "$TMP/sig.log" >&2; fail "(c) the run never reached the commit"; }
+    for _ in $(seq 1 600); do grep -q "FASTAG_TEST hold_before_commit" "$TMP/sig-$sig.log" 2>/dev/null && break; sleep 0.1; done
+    grep -q "FASTAG_TEST hold_before_commit" "$TMP/sig-$sig.log" || { kill -KILL $pid; cat "$TMP/sig-$sig.log" >&2; fail "(c) the run never reached the commit"; }
     [ -n "$(leftovers "$R")" ] || fail "(c) no temporary file while staged"
     kill -$sig $pid
     wait $pid
     st=$?
     want=$((128 + $(kill -l $sig)))
-    [ "$st" = "$want" ] || { cat "$TMP/sig.log" >&2; fail "(c) SIG$sig: exit status $st, not $want"; }
+    [ "$st" = "$want" ] || { cat "$TMP/sig-$sig.log" >&2; fail "(c) SIG$sig: exit status $st, not $want"; }
     [ "$(sums "$R" | grep -v run.log)" = "$before" ] || fail "(c) SIG$sig changed an earlier output"
     no_leftovers "$R" "(c) SIG$sig"
   done
@@ -174,8 +174,11 @@ no_leftovers "$TMP/ini" "(f)"
 
 # ---- (f2) --help with -write_ini: nothing written, the INI untouched ----
 printf 'keep\n' > "$TMP/ini/k.ini"
-"$BIN" --help -write_ini "$TMP/ini/k.ini" > "$TMP/ini/log" 2>&1
+"$BIN" --help -write_ini "$TMP/ini/k.ini" > "$TMP/ini/log" 2>&1 || fail "(f2) --help -write_ini: exit non-zero"
 [ "$(cat "$TMP/ini/k.ini")" = keep ] || fail "(f2) --help -write_ini replaced the INI"
+# a value TOPPBase reads as a value although it starts with '-'
+( cd "$TMP/ini" && "$BIN" -write_ini -_dash.ini > log 2>&1 ) || fail "(f2) -write_ini -_dash.ini"
+grep -q '<PARAMETERS' "$TMP/ini/-_dash.ini" || fail "(f2) -write_ini -_dash.ini not written"
 no_leftovers "$TMP/ini" "(f2)"
 
 # ---- (g) exit 13 runs keep nothing and touch no earlier file ----
@@ -199,9 +202,10 @@ grep -q "q_db cannot be calibrated" "$TMP/g/run2.log" || fail "(g) no entrapment
 no_leftovers "$TMP/g" "(g) entrapment refusal"
 
 if [ "$WINDOWS" = 0 ]; then
-  # ---- (h) a signal during the commit's renames ----
+  # ---- (h) a signal during the commit's renames (after several renames:
+  # sp.tsv is staged late, -out is renamed last) ----
   before=$(sums "$R" | grep -v run.log)
-  run "$R" "$TMP/fixture.taxdb" FASTAG_TEST_SIGNAL_AT_RENAME=r.tsv
+  run "$R" "$TMP/fixture.taxdb" FASTAG_TEST_SIGNAL_AT_RENAME=sp.tsv
   [ "$rc" = 143 ] || { cat "$R/run.log" >&2; fail "(h) a signal in the commit: exit $rc, not 143"; }
   [ "$(sums "$R" | grep -v run.log)" = "$before" ] || fail "(h) a signal in the commit changed an earlier output"
   no_leftovers "$R" "(h)"
@@ -214,6 +218,21 @@ if [ "$WINDOWS" = 0 ]; then
     grep -q "cannot create a temporary file in" "$TMP/ro.log" || fail "(i) no message for the read-only folder"
     [ "$(cat "$TMP/ro/t.tsv")" = old ] || fail "(i) the file in a read-only folder was touched"
     no_leftovers "$TMP/ro" "(i)"
+    # the same for the OpenMS writers: -recon_id_out, -out_spectra (mzML), -write_ini
+    chmod 755 "$TMP/ro"; printf 'old ids\n' > "$TMP/ro/ids.idXML"; printf 'old\n' > "$TMP/ro/s.mzML"
+    cp "$R/s.mzML" "$TMP/ro/s.mzML"; printf 'old ini\n' > "$TMP/ro/f.ini"; chmod 555 "$TMP/ro"
+    mkdir -p "$TMP/rw"
+    "$BIN" -in "$IN" -out "$TMP/rw/t.tsv" -recon_fasta "$DB" -recon_out "$TMP/rw/r.tsv" -recon_id_out "$TMP/ro/ids.idXML" \
+      -tag_length 4 "${TOL[@]}" > "$TMP/ro2.log" 2>&1; rc=$?
+    [ "$rc" = 5 ] && [ "$(cat "$TMP/ro/ids.idXML")" = "old ids" ] || { chmod 755 "$TMP/ro"; cat "$TMP/ro2.log" >&2; fail "(i) -recon_id_out in a read-only folder: rc $rc or the file was touched"; }
+    cmp -s "$TMP/ro/s.mzML" "$R/s.mzML" || fail "(i) setup"
+    "$BIN" -in "$IN" -out "$TMP/rw/t2.tsv" -out_spectra "$TMP/ro/s.mzML" "${TOL[@]}" > "$TMP/ro3.log" 2>&1; rc=$?
+    [ "$rc" = 5 ] && cmp -s "$TMP/ro/s.mzML" "$R/s.mzML" || { chmod 755 "$TMP/ro"; cat "$TMP/ro3.log" >&2; fail "(i) -out_spectra in a read-only folder: rc $rc or the file was touched"; }
+    "$BIN" -write_ini "$TMP/ro/f.ini" > "$TMP/ro4.log" 2>&1; rc=$?
+    [ "$rc" = 5 ] && [ "$(cat "$TMP/ro/f.ini")" = "old ini" ] || { chmod 755 "$TMP/ro"; cat "$TMP/ro4.log" >&2; fail "(i) -write_ini in a read-only folder: rc $rc or the file was touched"; }
+    [ ! -e "$TMP/rw/t.tsv" ] && [ ! -e "$TMP/rw/t2.tsv" ] || fail "(i) a refused run committed -out"
+    chmod 755 "$TMP/ro"
+    no_leftovers "$TMP/ro" "(i) OpenMS writers"; no_leftovers "$TMP/rw" "(i) OpenMS writers"
   fi
 fi
 

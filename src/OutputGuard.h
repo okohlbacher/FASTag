@@ -28,8 +28,10 @@
 //      backups.
 // The catchable termination signals are blocked on the committing thread. A
 // signal that arrives during the commit (pending there, or handled on another
-// thread, which waits up to 5 s) makes it roll back before the next rename
-// and after the last one, so a signal leaves the earlier files. A SIGKILL (or
+// thread, which waits up to 60 s) makes it roll back before the next rename
+// or once the renamed names are flushed, so a signal leaves the earlier
+// files; one after that ends a run whose outputs are all in place. SIGABRT
+// (abort() on the committing thread) does not wait: like SIGKILL. A SIGKILL (or
 // TerminateProcess) cannot be handled: the temporary files stay (hidden,
 // named by the pid), the earlier outputs stay untouched; killed inside the
 // commit itself (a few renames, milliseconds), some outputs may be new and
@@ -197,11 +199,20 @@ namespace FASTag
       @param[in] dir The folder the writer is given.
       @param[in] name The file name it writes there.
       @return A new temporary folder beside the target to give the writer
-        instead; @p dir when the transaction is not open or the target is a
-        device; a folder that does not exist (the writer fails) when none can
-        be made. A file the writer did not write is not committed.
+        instead; @p dir when the transaction is not open, the target is a
+        device or its folder does not exist (the writer's own error); "" when
+        no temporary folder can be made in an existing folder, or the target
+        exists and is not writable (an error is printed; refuse the run). A
+        file the writer did not write is not committed.
     */
     std::string stageInFolder(const std::string& dir, const std::string& name);
+
+    /**
+      @brief Whether @p path names (by any spelling, samePath()) an output staged so far.
+      @param[in] path A path.
+      @return True when it is one of the run's staged outputs.
+    */
+    bool isOutput(const std::string& path);
 
     /**
       @brief Whether @p filename is the name of a temporary or backup file of Outputs.
