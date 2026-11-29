@@ -166,9 +166,9 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
     expect(screen.getByTestId('qc-how-to-read').textContent).toBe(QC_HOW_TO_READ)
     expect(QC_HOW_TO_READ).toMatch(/not a verdict/)
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
-    expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? Assessable: MS2 with peaks, not read in an ion trap, whose scan (without a scan range, its lowest peak) starts below the reporter region')
+    expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? Assessable: MS2 with peaks, not read in an ion trap, whose scan (without a scan range, its lowest peak) starts at least 0.5 Da below the reporter region')
     expect(rep.textContent).toMatch(/66 of 139 assessable/)
-    expect(rep.textContent).toMatch(/scan starts above the reporters/)
+    expect(rep.textContent).toMatch(/scan starts above, or within 0\.5 Da below, the reporters/)
   })
 })
 

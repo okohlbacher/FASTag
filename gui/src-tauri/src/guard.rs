@@ -45,12 +45,20 @@ pub fn begin(dest: &str) -> Result<(NewFile, std::fs::File), String> {
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_nanos()).unwrap_or(0);
     // `.<name>.fastag-<pid>-<nanos>-<seq>.part`: hidden, named after its
     // destination (at most 64 characters of it, to stay under NAME_MAX).
-    let name: String = d.file_name().map(|n| n.to_string_lossy().chars().take(64).collect()).unwrap_or_default();
+    // At most 64 bytes of the name (NAME_MAX counts bytes), cut at a character.
+    let name: String = d
+        .file_name()
+        .map(|n| n.to_string_lossy().chars().scan(0, |len, c| { *len += c.len_utf8(); (*len <= 64).then_some(c) }).collect())
+        .unwrap_or_default();
     let part = dir.join(format!(".{name}.fastag-{}-{nanos}-{}.part", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    #[cfg(windows)]
+    let open_at = verbatim(&part);
+    #[cfg(not(windows))]
+    let open_at = part.clone();
     let f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&part)
+        .open(&open_at)
         .map_err(|e| format!("cannot write {dest}: its temporary file {} could not be created: {e}", part.display()))?;
     Ok((NewFile { part, dest: d.to_path_buf(), done: false }, f))
 }
@@ -95,19 +103,29 @@ fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
         Some(Err(e)) if !unsupported(&e) => Err(e),
         // No such call, or not on this file system: link (never replaces), then unlink.
         _ => match link_noreplace(from, to) {
-            Err(e) if unsupported(&e) || e.kind() == std::io::ErrorKind::PermissionDenied && std::fs::symlink_metadata(to).is_err() => {
-                // ponytail: a volume with neither (exFAT on macOS, FUSE): a check
-                // and a plain rename, so a file that appears in between could be
-                // replaced; the window is this one call. A no-replace call on
-                // such volumes would close it.
-                if std::fs::symlink_metadata(to).is_ok() {
-                    return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
-                }
-                std::fs::rename(from, to)
-            }
+            Err(e) if unsupported(&e) || e.kind() == std::io::ErrorKind::PermissionDenied && std::fs::symlink_metadata(to).is_err() => copy_noreplace(from, to),
             r => r,
         },
     }
+}
+
+/// The last resort on a volume with neither a no-replace rename nor hard
+/// links (exFAT on macOS, FUSE): @p to created new (O_EXCL: a file that
+/// appears first wins and is never touched), the part copied into it, the
+/// part removed. ponytail: a crash mid-copy leaves a partial file at the new
+/// name (never an older file's loss); a no-replace rename on such volumes
+/// would avoid the copy.
+fn copy_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
+    let done = std::fs::File::open(from).and_then(|mut i| std::io::copy(&mut i, &mut out)).and_then(|_| out.sync_all());
+    drop(out);
+    if let Err(e) = done {
+        // The file is this export's own: created above, so removed again.
+        let _ = std::fs::remove_file(to);
+        return Err(e);
+    }
+    let _ = std::fs::remove_file(from);
+    Ok(())
 }
 
 /// The fallback: a hard link at @p to (refused if it exists), then the part removed.
@@ -144,7 +162,9 @@ fn native_noreplace(from: &Path, to: &Path) -> Option<std::io::Result<()>> {
     use std::os::unix::ffi::OsStrExt;
     let (a, b) = (cstr(from.as_os_str().as_bytes())?, cstr(to.as_os_str().as_bytes())?);
     // SAFETY: two NUL-terminated paths, relative to the working directory.
-    let r = unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_NOREPLACE) };
+    // The raw system call, not glibc's wrapper (glibc 2.28 on): an older glibc
+    // lacks the symbol, and an older kernel answers ENOSYS (the fallback).
+    let r = unsafe { libc::syscall(libc::SYS_renameat2, libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_NOREPLACE) };
     Some(if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) })
 }
 
@@ -235,6 +255,14 @@ mod tests {
     }
 
     #[test]
+    fn a_long_multibyte_name_still_gets_a_part_file() {
+        // 60 four-byte characters: a valid name of 244 bytes; its part name stays under 255.
+        let dest = tmp(&format!("{}.tsv", "\u{20BB7}".repeat(60)));
+        write_new(dest.to_str().unwrap(), |f| std::io::Write::write_all(f, b"x").map_err(|e| e.to_string())).unwrap();
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "x");
+    }
+
+    #[test]
     fn a_file_created_after_the_check_is_not_replaced() {
         let dest = tmp("race.tsv");
         let (new, f) = begin(dest.to_str().unwrap()).unwrap();
@@ -273,6 +301,16 @@ mod tests {
         // The link fallback (no native call, or a file system without one).
         assert_eq!(link_noreplace(&from, &to).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
         assert_eq!(std::fs::read_to_string(&to).unwrap(), "kept");
+        // The last resort (neither, as on exFAT): created new, so refused too.
+        assert_eq!(copy_noreplace(&from, &to).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "kept");
+        assert!(std::fs::symlink_metadata(&from).is_ok(), "the part stays for its owner to remove");
+        let copied = tmp("n-copied.tsv");
+        let from3 = tmp("n-from3.part");
+        std::fs::write(&from3, "z").unwrap();
+        copy_noreplace(&from3, &copied).unwrap();
+        assert!(std::fs::symlink_metadata(&from3).is_err());
+        assert_eq!(std::fs::read_to_string(&copied).unwrap(), "z");
         // And both move a part to a free name.
         let free = tmp("n-free.tsv");
         rename_noreplace(&from, &free).unwrap();

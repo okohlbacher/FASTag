@@ -226,8 +226,9 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
     }
     // A pooled matrix names its tables in a sidecar beside it: <name>.sources.tsv (or .csv).
     const side = pooled ? `${stripExt(dest)}.sources.${format}` : null
-    // Never replace: both names must be free before either is written, so a
-    // refused sidecar never leaves a matrix without its sources.
+    // Never replace: both names checked free before either is written (a
+    // sidecar name taken later, or a dangling link the check cannot see, is
+    // said below: the matrix stays, with what went wrong).
     if (side) {
       const taken = (await window.fastag.pathStatus([dest, side]).catch(() => [])).find((x) => x.exists)
       if (taken) {
@@ -246,7 +247,12 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
           m!.parts.map((p, k) => [p.path, String(p.rows), String(p.spectra), String(p.unshiftedRows), String(p.unshiftedSpectra), groups[k] == null ? '-' : String(groups[k])]),
           format
         )
-        await window.fastag.writeSummary(side, sources)
+        try {
+          await window.fastag.writeSummary(side, sources)
+        } catch (e) {
+          setSaved({ ok: false, text: `${written}, but its list of pooled tables could not be written to ${side}: ${e instanceof Error ? e.message : String(e)}` })
+          return
+        }
         setSaved({ ok: true, text: `${written}; the ${plural(paths.length, 'table')} pooled (rows within ${tol.tolerance} Da merged) listed in ${side}.` })
       } else setSaved({ ok: true, text: `${written}.` })
     } catch (e) {

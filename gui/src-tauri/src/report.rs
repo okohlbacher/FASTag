@@ -86,9 +86,8 @@ pub fn report_head(path: String) -> Result<Option<String>, String> {
 /// file of its own, moved into place when complete, so a failed write
 /// leaves nothing under the chosen name).
 ///
-/// @p protect: files the write must never replace (the corrections export
-/// passes the loaded SDRF): a @p dest that is one of them, by its path or
-/// as the same file on disk (another spelling, case, a link), is refused.
+/// @p protect: kept for its callers (the corrections export passes the
+/// loaded SDRF); never-replace covers it, since every such file exists.
 pub(crate) fn write_summary(dest: &str, text: &str, protect: &[String]) -> Result<(), String> {
     let lower = dest.to_ascii_lowercase();
     if !(lower.ends_with(".tsv") || lower.ends_with(".csv")) {

@@ -281,7 +281,7 @@ export const FEW_PEAKS = 20
 
 const REASON_WORDS: Record<string, string> = {
   ion_trap_ms2: 'ion-trap MS2',
-  low_mass_cutoff: 'scan starts above the reporters',
+  low_mass_cutoff: 'scan starts above, or within 0.5 Da below, the reporters',
   no_peaks: 'no peaks'
 }
 const REASON_TONE: Record<string, Tone> = { low_mass_cutoff: 'gap', ion_trap_ms2: 'peaks' }
@@ -352,7 +352,7 @@ export function noKitNote(rows: Iterable<{ key: string; value: string }>): strin
     if (m && v != null) fams.push(`${m[1]}: ${int(v)}`)
   }
   if (!fams.length) return null
-  return `No isobaric kit fits the reporter channels seen. MS2 assessable for each family's reporters (with peaks, not read in an ion trap, the scan, or without a scan range the lowest peak, below the reporters): ${fams.join(', ')}.`
+  return `No isobaric kit fits the reporter channels seen. MS2 assessable for each family's reporters (with peaks, not read in an ion trap, the scan, or without a scan range the lowest peak, at least 0.5 Da below the reporters): ${fams.join(', ')}.`
 }
 
 /** The kit as the reporter section says it: the kit call and how it was

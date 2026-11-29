@@ -114,7 +114,7 @@ describe('the charts', () => {
     expect(tmt.total).toBe(139)
     expect(tmt.segments.map((s) => [s.label, s.value])).toEqual([
       ['ion-trap MS2', 66],
-      ['scan starts above the reporters', 73]
+      ['scan starts above, or within 0.5 Da below, the reporters', 73]
     ])
   })
 
@@ -227,8 +227,8 @@ describe('an ion-trap run (qc_version 3)', () => {
   it('why no reporters can be seen, as one bar per family; resolution in words only', async () => {
     await open(ecoliQc)
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
-    expect(rep.querySelector('figcaption')!.textContent).toBe('Could reporter ions be checked? Assessable: MS2 with peaks, not read in an ion trap, whose scan (without a scan range, its lowest peak) starts below the reporter region')
-    expect([...rep.querySelectorAll('.qc-legend li')].map((l) => l.textContent!.trim())).toEqual(['ion-trap MS2', 'scan starts above the reporters'])
+    expect(rep.querySelector('figcaption')!.textContent).toBe('Could reporter ions be checked? Assessable: MS2 with peaks, not read in an ion trap, whose scan (without a scan range, its lowest peak) starts at least 0.5 Da below the reporter region')
+    expect([...rep.querySelectorAll('.qc-legend li')].map((l) => l.textContent!.trim())).toEqual(['ion-trap MS2', 'scan starts above, or within 0.5 Da below, the reporters'])
     expect(rep.textContent).toContain('Isobaric kit: Not assessable')
     const res = screen.getByRole('region', { name: 'Resolution' })
     expect(res.querySelector('figure')).toBeNull()

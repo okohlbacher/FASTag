@@ -510,8 +510,8 @@ pub(crate) fn check_dest(source: &str, dest: &str) -> Result<(), String> {
     crate::guard::refuse_existing(dest)
 }
 
-/// The reads of @p source to @p dest through a .part file of this export's
-/// own, renamed over @p dest only when complete. @p progress gets (bytes
+/// The reads of @p source to @p dest as a new file (guard.rs: a part file of
+/// this export's own, moved in only when complete, never over a file). @p progress gets (bytes
 /// read, file size).
 pub fn export_reads(
     source: &str,

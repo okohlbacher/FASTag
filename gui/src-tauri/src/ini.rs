@@ -193,7 +193,11 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     // name that exists, a link included, fails it): nothing outside it is
     // written through a staging name. Removed with what it holds at the end.
     let work = temp_ini(tmp_dir).with_extension("d");
-    std::fs::create_dir(&work).map_err(|e| format!("cannot create the temporary folder {}: {e}", work.display()))?;
+    // Private (0700 on Unix): no one else can put a file in it.
+    let mut dir = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+    dir.create(&work).map_err(|e| format!("cannot create the temporary folder {}: {e}", work.display()))?;
     struct Work(PathBuf);
     impl Drop for Work {
         fn drop(&mut self) {

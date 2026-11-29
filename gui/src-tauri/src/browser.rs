@@ -3759,7 +3759,8 @@ mod tests {
         assert_eq!(n, 2);
         let text = std::fs::read_to_string(&dest).unwrap();
         assert_eq!(text, "tag\tevalue\nAQRQAAN\t0.003\nLNDLAAK\t0.0001\n");
-        assert!(!std::path::Path::new(&format!("{dest}.part")).exists());
+        let lead = format!(".{}.", std::path::Path::new(&dest).file_name().unwrap().to_string_lossy());
+        assert!(!std::fs::read_dir(std::path::Path::new(&dest).parent().unwrap()).unwrap().flatten().any(|e| e.file_name().to_string_lossy().starts_with(&lead)));
         // Never over its own source.
         assert!(export(&cache, &p, &spec, &cols, &p).is_err());
         assert_eq!(std::fs::read_to_string(&p).unwrap().lines().count(), 5);
