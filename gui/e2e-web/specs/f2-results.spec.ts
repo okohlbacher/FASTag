@@ -50,6 +50,8 @@ test('M12, A-5: a cancelled run says so on Results; the notice dismisses by keyb
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(page.getByRole('region', { name: 'Running' })).toContainText(/Tagging spectra/)
   await page.getByRole('group', { name: 'Run status' }).getByRole('button', { name: 'Cancel' }).click()
+  // Cancel always asks (owner decision 12, #165).
+  await page.getByRole('button', { name: 'Stop now' }).click()
   await goTo(page, 'Results')
   const notice = page.getByTestId('cancelled-notice')
   await expect(notice).toContainText(/Cancelled\. The run of run01\.mzML was stopped after \d+:\d\d \(\d{4}-\d\d-\d\d \d\d:\d\d\)/)
