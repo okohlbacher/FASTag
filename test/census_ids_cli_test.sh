@@ -96,7 +96,7 @@ check_join() {  # dir want
     done
   done
   [ "$sum" = "$(rows "$c")" ] || fail "(d) $d: the cross-tab sums to $sum"
-  ls "$d" | grep -q '\.part' && fail "$d: a .part file was left behind"
+  ls -A "$d" | grep -q '\.part\|fastag-tmp\|fastag-bak' && fail "$d: a temporary file was left behind"
   return 0
 }
 

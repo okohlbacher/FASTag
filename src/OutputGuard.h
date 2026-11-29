@@ -1,31 +1,52 @@
-// Output safety: the input/output path guard and the .part-then-rename helper.
+// Output safety: the input/output path guard and the run's atomic outputs.
 //
 // PathGuard. No output may be an input the run consumes, or another output,
 // by any name: the exact path, a symlink, a hard link or a relative spelling.
-// Opening an output truncates it, so -out_spectra equal to -in destroyed the
-// raw file before it was re-read, and -species_out equal to -out replaced the
-// finished tag table. The tool registers every consumed input and every output
-// it will write, then calls check() once, before the first output is opened.
-// An output written through a PartFile also registers its temporary path,
-// which is checked against the inputs and the other outputs as well.
+// The tool registers every consumed input and every output it will write,
+// then calls check() once, before the first output is opened.
 //
-// PartFile. Writes an output to `<target>.part` in the target's directory and
-// renames it onto the target only when the writer finished, so an interrupted
-// or failed run never leaves a truncated file under the final name. A SIGTERM
-// handler, installed the first time a PartFile is used, removes every .part
-// file still open and then lets the signal terminate the process as before.
-// The existing outputs do not use it: -out and the other legacy outputs are
-// still written in place (a rename changes the file's mode and owner, breaks
-// hard links and cannot replace a file in a read-only directory). New outputs
-// opt in. What a PartFile does with an existing target:
+// Outputs (1.16.6). Every file a FASTag run writes goes to a temporary file
+// beside it, `.<name>.fastag-tmp-<pid>-<random><ext>` (<ext> is the output's
+// own extension, which OpenMS's writers choose the format by), and is renamed
+// onto its name only when the whole run has succeeded: main() calls
+// Outputs::start() before the tool runs and Outputs::commit() or
+// Outputs::discard() after it. A failed run, an exception, or SIGINT,
+// SIGTERM, SIGHUP, SIGQUIT or SIGABRT (on Windows a console Ctrl-C, Ctrl-Break
+// or close) removes the temporary files and leaves every file that was there
+// before untouched. The commit:
+//   1. flushes every temporary file to the disk (fsync; FlushFileBuffers);
+//   2. renames them onto their names in the order they were staged, those
+//      staged `last` (the tag table, -out) after all others. An existing
+//      output is first hard-linked (where links are not supported: copied) to
+//      a backup `.<name>.fastag-bak-<pid>-<random>`, and its permission bits
+//      are copied onto the temporary file;
+//   3. when a rename fails, puts back every output renamed before it, from
+//      its backup (an output that did not exist before is removed again),
+//      removes the temporary files and reports the failure: no output of the
+//      run is kept, every earlier file is in place again;
+//   4. after the last rename, flushes the folders (POSIX) and removes the
+//      backups.
+// The catchable termination signals are blocked on the committing thread; a
+// signal handled on another thread meanwhile waits for the commit to end, so
+// a signal never leaves a half-committed set. A SIGKILL (or TerminateProcess)
+// cannot be handled: the temporary files stay (hidden, named by the pid), the
+// earlier outputs stay untouched; killed inside the commit itself (a few
+// renames), some outputs may be new and the backups of the others remain.
+//
+// What a staged output does with an existing target:
 //   - a regular file is replaced by the rename; its permission bits are
-//     copied onto the .part file first, its owner and hard links are not kept;
-//   - a symlink stays a link: the .part file sits next to the file it points
-//     to, and the rename replaces that file;
-//   - a device, FIFO or other non-regular file (/dev/null, /dev/stdout) is
-//     written directly, without a .part file.
-// A stale .part file from an earlier run is removed before writing (a planted
-// symlink there is unlinked, never followed).
+//     copied, its owner and hard links are not kept (the name gets a new
+//     file; another link to the old file keeps the old content);
+//   - a symlink stays a link: the temporary file sits next to the file it
+//     points to, and the rename replaces that file;
+//   - a device, FIFO or other non-regular file (/dev/null, /dev/stdout, NUL)
+//     is written directly: such an output cannot be atomic;
+//   - when no temporary file can be created in the folder (a read-only folder
+//     holding a writable file), the output is written in place, as before
+//     1.16.6, with a warning: a failed run leaves it incomplete.
+//
+// Without Outputs::start() (unit tests, buildtaxdb) Outputs::stage() returns
+// the path itself, and a PartFile renames its temporary file on commit().
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -55,18 +76,11 @@ namespace FASTag
   bool samePath(const std::string& a, const std::string& b);
 
   /**
-    @brief The temporary path a PartFile for @p path writes.
-    @param[in] path The output path.
-    @return `<target>.part`, where the target is @p path with a symlink
-      resolved (see PartFile).
-  */
-  std::string partPathFor(const std::string& path);
-
-  /**
     @brief The input/output collision guard.
 
     No output may be an input the run consumes, or another output, by any
-    name (see the file comment).
+    name (see the file comment). The temporary files of Outputs are new files
+    of unique names, created exclusively: they cannot be another file.
   */
   class PathGuard
   {
@@ -81,12 +95,8 @@ namespace FASTag
       @brief Registers an output.
       @param[in] opt The option name without the dash.
       @param[in] path The output path; an empty path is ignored.
-      @param[in] via_part The output is written through a PartFile: its
-        temporary path is checked too.
-      @param[in] part_of_part Also check the temporary of a PartFile on that
-        temporary path (partPathFor(partPathFor(path)), the -census_ids join).
     */
-    void output(const char* opt, const std::string& path, bool via_part = false, bool part_of_part = false);
+    void output(const char* opt, const std::string& path);
     /**
       @brief Checks the registered paths for collisions.
 
@@ -101,25 +111,135 @@ namespace FASTag
     struct Entry
     {
       std::string opt, path;
-      bool via_part = false;
-      bool part_of_part = false;
     };
     std::vector<Entry> ins_, outs_;
   };
 
+  /// The run's outputs, written to temporary files and renamed at the end (see the file comment).
+  namespace Outputs
+  {
+    /**
+      @brief Starts the run's output transaction: from now on stage() stages.
+
+      FASTag's main() calls it once, before the tool runs. The signal handlers
+      are installed by the first stage() (after the input readers, which may
+      install their own, so that these run first and hand the signal on).
+    */
+    void start();
+    /// @brief Whether start() was called and neither commit() nor discard() has run.
+    /// @return True while the transaction is open.
+    bool active();
+
+    /**
+      @brief The path to write the output @p path to.
+
+      With the transaction open: a new, empty temporary file beside the
+      output (beside a symlink's target), created exclusively and registered
+      for commit(). Calling it again for the same @p path returns the same
+      file. Without the transaction, and for a device or other non-regular
+      file, or when no temporary file can be created there (see the file
+      comment): @p path itself.
+
+      @param[in] path The output path as the option names it; "" is returned as is.
+      @param[in] last Commit this output after all others (the tag table).
+      @return The path to write.
+    */
+    std::string stage(const std::string& path, bool last = false);
+
+    /**
+      @brief Where the data of the output @p path are now.
+      @param[in] path The output path.
+      @return Its temporary file while it is staged, else @p path.
+    */
+    std::string current(const std::string& path);
+
+    /**
+      @brief A further temporary file for a pass that rewrites the staged output @p path.
+
+      The pass reads current(@p path), writes the returned file and calls
+      adopt(). Removed with the others when the run fails.
+
+      @param[in] path A staged output.
+      @return The new temporary file, or "" when @p path is not staged (it is
+        written directly) or no file can be created.
+    */
+    std::string next(const std::string& path);
+
+    /**
+      @brief Makes @p tmp (from next()) the data of the staged output @p path; its previous temporary file is removed.
+      @param[in] path A staged output.
+      @param[in] tmp The file next(@p path) returned.
+      @return False when @p path is not staged or @p tmp is not its.
+    */
+    bool adopt(const std::string& path, const std::string& tmp);
+
+    /**
+      @brief The run does not write @p path after all: its temporary file is removed, an existing file stays.
+      @param[in] path The output path.
+    */
+    void drop(const std::string& path) noexcept;
+
+    /**
+      @brief Removes the file at @p path as part of the commit (a stale output an earlier run left).
+
+      Rolled back like a rename when the commit fails; nothing happens when
+      the run fails. Without the transaction the file is removed at once.
+
+      @param[in] path The file to remove.
+      @return True when a regular file is there (it is, or will be, removed).
+    */
+    bool removeAtCommit(const std::string& path);
+
+    /**
+      @brief Marks the run as complete although its exit code is not 0.
+
+      For an exit code that reports a finding (no MS2 read, an empty reduced
+      database, a withheld census) after every output was written: main()
+      then commits the outputs as for exit code 0.
+    */
+    void setComplete();
+    /// @brief Whether setComplete() was called.
+    /// @return True when the outputs are to be committed whatever the exit code.
+    bool complete();
+
+    /**
+      @brief Renames every staged output onto its name (see the file comment).
+      @param[out] err Why the commit failed; every earlier output is back in place.
+      @return True when every output was renamed (and the transaction ends).
+    */
+    bool commit(std::string& err);
+
+    /// @brief Removes every temporary file; the transaction ends. Earlier outputs stay untouched.
+    void discard() noexcept;
+
+    /**
+      @brief Stages the file @p name that a writer creates in the folder @p dir (TOPPBase's -write_ctd).
+      @param[in] dir The folder the writer is given.
+      @param[in] name The file name it writes there.
+      @return A new temporary folder in @p dir to give the writer instead, or
+        @p dir when the transaction is not open or the folder cannot be made.
+    */
+    std::string stageInFolder(const std::string& dir, const std::string& name);
+
+    /**
+      @brief Whether @p filename is the name of a temporary or backup file of Outputs.
+      @param[in] filename A file name (no folder).
+      @return True for `.<name>.fastag-tmp-*` and `.<name>.fastag-bak-*`.
+    */
+    bool isTemporaryName(const std::string& filename);
+
+    /// @brief Removes every temporary file still registered. Async-signal-safe; for the signal handlers and tests.
+    void removeTemporaries() noexcept;
+  }
+
   /**
-    @brief Removes every .part file a live PartFile holds.
+    @brief One output written to a temporary file and renamed on success.
 
-    Async-signal-safe; the SIGTERM handler calls it. Exposed for tests and for
-    fatal-error paths.
-  */
-  void dropPartialOutputs() noexcept;
-
-  /**
-    @brief One output written to `<target>.part` and renamed on success.
-
-    See the file comment for how an existing target (regular file, symlink,
-    device) is handled.
+    With the run's transaction open (Outputs::start()) the output is staged:
+    commit() marks it complete and Outputs::commit() renames it with the
+    run's other outputs. Without it, commit() renames it at once. See the file
+    comment for how an existing target (regular file, symlink, device) is
+    handled.
   */
   class PartFile
   {
@@ -129,51 +249,58 @@ namespace FASTag
       @param[in] path The output path the caller named.
     */
     explicit PartFile(std::string path);
-    /// @brief Removes the .part file unless commit() succeeded.
+    /// @brief Removes the temporary file unless commit() succeeded (see discard()).
     ~PartFile();
     PartFile(const PartFile&) = delete;
     PartFile& operator=(const PartFile&) = delete;
 
     /**
-      @brief Prepares the write.
+      @brief Prepares the write: creates the temporary file (writePath()).
 
-      Resolves the target, removes a stale .part file and registers the .part
-      file for removal on SIGTERM. For a writer that opens the file itself:
-      write to writePath() after this. Calling it again does nothing.
+      For a writer that opens the file itself: write to writePath() after
+      this. Calling it again does nothing.
 
-      @return False (with error() set) when the stale .part file cannot be
-        removed; true otherwise.
+      @return False (with error() set) when the temporary file cannot be made.
     */
     bool begin();
     /**
-      @brief Calls begin(), then creates the .part file exclusively and opens a stream on it.
+      @brief Calls begin(), then opens a stream on writePath().
       @param[out] os The stream to open on writePath().
       @param[in] mode The open mode.
       @return False (with error() set) on failure; true otherwise.
     */
     bool open(std::ofstream& os, std::ios::openmode mode = std::ios::out);
     /**
-      @brief Renames the finished .part file onto the target.
+      @brief The output is complete. Close the stream first.
 
-      Nothing to do for a direct write. Close the stream first.
+      With the run's transaction: it stays staged for Outputs::commit().
+      Without: renamed onto the target now.
 
-      @return False (with error() set, the .part file removed) on failure;
-        true otherwise.
+      @return False (with error() set, the temporary file removed) on failure.
     */
     bool commit();
-    /// @brief Removes the .part file. Also what the destructor does without commit().
+    /// @brief The output is not written: the temporary file is removed, a file already at the path stays.
     void discard() noexcept;
+
+    /**
+      @brief A further temporary file for a pass from writePath() to a new version of the output.
+      @return The file to write; writePath() itself for a direct write; "" (with error() set) on failure.
+    */
+    std::string next();
+    /**
+      @brief Makes @p tmp (from next()) the output's data; the previous temporary file is removed.
+      @param[in] tmp The file next() returned.
+      @return False (with error() set) on failure.
+    */
+    bool adopt(const std::string& tmp);
 
     /// @brief The path the caller named.
     /// @return The output path as given to the constructor.
     const std::string& path() const { return path_; }
-    /// @brief The file the rename replaces (path() with a symlink resolved).
-    /// @return The resolved target path (set by begin()).
-    const std::string& target() const { return target_; }
-    /// @brief Where the data go: the .part file, or the target for a direct write.
-    /// @return The path to write to.
-    const std::string& writePath() const { return direct_ ? target_ : part_; }
-    /// @brief Whether the target is not a regular file and is written directly.
+    /// @brief Where the data go: the temporary file, or the target for a direct write.
+    /// @return The path to write to (set by begin()).
+    const std::string& writePath() const { return write_; }
+    /// @brief Whether the output is written directly (a device, or no temporary file possible).
     /// @return True for a direct write.
     bool direct() const { return direct_; }
     /// @brief The last error message.
@@ -181,10 +308,7 @@ namespace FASTag
     const std::string& error() const { return error_; }
 
   private:
-    void unregister_() noexcept;
-
-    std::string path_, target_, part_, error_;
-    bool direct_ = false, begun_ = false, committed_ = false;
-    int slot_ = -1;
+    std::string path_, write_, error_;
+    bool direct_ = false, begun_ = false, committed_ = false, staged_ = false;
   };
 }

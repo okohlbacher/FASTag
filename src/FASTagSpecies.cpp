@@ -180,7 +180,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     uint64_t dump_spec = 0;
     if (const char* dp = std::getenv("FASTAG_SPECIES_DUMP"))
     {
-      dump.reset(new std::ofstream(dp));
+      dump.reset(new std::ofstream(FASTag::Outputs::stage(dp)));
       if (!*dump)
       {
         OPENMS_LOG_ERROR << "FASTAG_SPECIES_DUMP: cannot open '" << dp << "' for writing." << std::endl;
@@ -461,7 +461,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       for (const auto& st : stats) call_stats[st.taxid] = st;
     }
 
-    std::ofstream so(species_out.c_str());
+    std::ofstream so(FASTag::Outputs::stage(species_out).c_str());
     if (!so)
     {
       OPENMS_LOG_ERROR << "Cannot open species report " << species_out << std::endl;

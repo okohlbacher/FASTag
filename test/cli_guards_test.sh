@@ -35,9 +35,11 @@
 #     symlink, hard link; the file unchanged) and a missing or unreadable
 #     -census_ids are refused before -out is written
 #   - outputs on inputs no option names are refused: the shipped digest
-#     tables (-digest_out, -shortlist_out, -massgap_out on them), -fasta on
-#     the q_db temporary <out>.qtmp, -out on the -census_ids join's
-#     <census_out>.part.part
+#     tables (-digest_out, -shortlist_out, -massgap_out on them). The
+#     temporary files of the outputs (1.16.6: .<name>.fastag-tmp-<pid>-<random>,
+#     created exclusively) cannot be another file; the q_db pass and the
+#     -census_ids join write such files too, and a file at the names they used
+#     to write (<out>.qtmp, <census_out>.part.part) is never touched
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
@@ -181,8 +183,10 @@ grep -q "are one set" "$TMP/sp2.log" || fail "a bad -species_rank hid the one-se
   && fail "-stream -species ran (exit 0)"
 grep -q "stream cannot be combined" "$TMP/sp3.log" || fail "a bad -species_rank hid the -stream refusal"
 
-# -out is written in place, so it keeps what the old file had (not on Windows:
-# no POSIX modes, hard links or read-only directories there in Git Bash).
+# -out replaces the old file by a rename (1.16.6, OutputGuard.h): its mode is
+# kept; another hard link keeps the old content (the name gets a new file); in
+# a read-only directory it is written in place, with a warning (not on
+# Windows: no POSIX modes, hard links or read-only directories there in Git Bash).
 case "$(uname -s)" in
   MINGW*|MSYS*|CYGWIN*) ;;
   *)
@@ -195,13 +199,16 @@ case "$(uname -s)" in
     done
     echo old > "$TMP/hl1.tsv"; ln "$TMP/hl1.tsv" "$TMP/hl2.tsv"
     "$BIN" -in "$IN" -out "$TMP/hl1.tsv" "${ARGS[@]}" >/dev/null 2>&1 || fail "a hard-linked -out failed"
-    cmp -s "$TMP/r.tsv" "$TMP/hl2.tsv" || fail "the other hard link of -out kept the old content"
+    cmp -s "$TMP/r.tsv" "$TMP/hl1.tsv" || fail "the hard-linked -out did not get the table"
+    [ "$(cat "$TMP/hl2.tsv")" = old ] || fail "the other hard link of -out did not keep the old content"
     if [ "$(id -u)" != 0 ]; then
       mkdir "$TMP/ro"; echo old > "$TMP/ro/t.tsv"; chmod 555 "$TMP/ro"
       "$BIN" -in "$IN" -out "$TMP/ro/t.tsv" "${ARGS[@]}" >"$TMP/ro.log" 2>&1
       rc=$?; chmod 755 "$TMP/ro"
       [ $rc = 0 ] || { cat "$TMP/ro.log"; fail "a writable -out in a read-only directory failed (rc $rc)"; }
       cmp -s "$TMP/r.tsv" "$TMP/ro/t.tsv" || fail "the -out in a read-only directory did not get the table"
+      grep -q "is written in place, so a failed or cancelled run leaves it incomplete" "$TMP/ro.log" \
+        || { cat "$TMP/ro.log"; fail "no warning for the -out written in place"; }
     fi ;;
 esac
 
@@ -390,9 +397,8 @@ else
 fi
 
 # Inputs no option names are guarded too (OutputGuard.h): the shipped
-# digest tables resolved from FASTAG_DIGEST_DIR, the q_db temporary
-# <out>.qtmp and the -census_ids join's <census_out>.part.part. A copy of
-# the digest directory, so the shipped data is never at risk.
+# digest tables resolved from FASTAG_DIGEST_DIR. A copy of the digest
+# directory, so the shipped data is never at risk.
 mkdir -p "$TMP/dig"
 cp "$FASTAG_DIGEST_DIR"/* "$TMP/dig/"
 dm_before=$(cksum < "$TMP/dig/digest_models.tsv")
@@ -407,26 +413,16 @@ FASTAG_DIGEST_DIR="$TMP/dig" "$BIN" -in "$IN" -out "$TMP/g3.tsv" -recon_fasta "$
 grep -q "is the -massgap_mods (shipped) file" "$TMP/g3.log" || { cat "$TMP/g3.log"; fail "no message naming the shipped massgap_mods.tsv"; }
 [ "$(cksum < "$TMP/dig/digest_models.tsv")" = "$dm_before" ] || fail "the shipped digest_models.tsv was modified"
 [ ! -e "$TMP/g1.tsv" ] && [ ! -e "$TMP/g2.tsv" ] && [ ! -e "$TMP/g3.tsv" ] && [ ! -e "$TMP/g3.recon.tsv" ] || fail "a refused shipped-table collision wrote -out"
-case "$(uname -s)" in
-  MINGW*|MSYS*|CYGWIN*) ;;
-  *)
-    # q_db: -fasta is (a link to) <out>.qtmp.
-    cp "$DB" "$TMP/q.tsv.qtmp"
-    ln -s "$TMP/q.tsv.qtmp" "$TMP/qlink.fasta"
-    q_before=$(cksum < "$TMP/q.tsv.qtmp")
-    printf '>ENT1\nMWWHHGWWYHHWWPHHWWHFHWWHNHWWHHKWWHHWMWHHWWHYHWWHHWWQHHWWHHR\n' > "$TMP/qent.fasta"
-    "$BIN" -in "$IN" -out "$TMP/q.tsv" -fasta "$TMP/qlink.fasta" -entrapment_fasta "$TMP/qent.fasta" -tag_length 4 "${ARGS[@]}" \
-      >"$TMP/q.log" 2>&1 && fail "-fasta on the q_db temporary file ran (exit 0)"
-    grep -q "is the -fasta file" "$TMP/q.log" || { cat "$TMP/q.log"; fail "no message naming -fasta for the q_db temporary file"; }
-    [ "$(cksum < "$TMP/q.tsv.qtmp")" = "$q_before" ] || fail "the -fasta file behind <out>.qtmp was modified"
-    # -census_ids join: -out is (behind a link) <census_out>.part.part.
-    printf 'an earlier table\n' > "$TMP/cj_out.tsv"
-    cj_before=$(cksum < "$TMP/cj_out.tsv")
-    ln -s "$TMP/cj_out.tsv" "$TMP/cj.tsv.part.part"
-    "$BIN" -in "$IN" -out "$TMP/cj_out.tsv" -census -census_ids "$TMP/ids.idXML" -census_out "$TMP/cj.tsv" "${ARGS[@]}" \
-      >"$TMP/cj.log" 2>&1 && fail "-out on the -census_ids join's temporary file ran (exit 0)"
-    grep -q "collide through a temporary file" "$TMP/cj.log" || { cat "$TMP/cj.log"; fail "no message for the -census_ids join's temporary file"; }
-    [ "$(cksum < "$TMP/cj_out.tsv")" = "$cj_before" ] && [ ! -e "$TMP/cj.tsv" ] || fail "a refused join collision wrote an output" ;;
-esac
+# The names the q_db pass and the -census_ids join wrote before 1.16.6 are
+# no longer written: an input there is read, never replaced.
+cp "$DB" "$TMP/q.tsv.qtmp"
+ln -s "$TMP/q.tsv.qtmp" "$TMP/qlink.fasta"  # Git Bash: a copy, which is fine here
+q_before=$(cksum < "$TMP/q.tsv.qtmp")
+printf '>ENT1\nMWWHHGWWYHHWWPHHWWHFHWWHNHWWHHKWWHHWMWHHWWHYHWWHHWWQHHWWHHR\n' > "$TMP/qent.fasta"
+"$BIN" -in "$IN" -out "$TMP/q.tsv" -fasta "$TMP/qlink.fasta" -entrapment_fasta "$TMP/qent.fasta" -tag_length 4 "${ARGS[@]}" \
+  >"$TMP/q.log" 2>&1 || { cat "$TMP/q.log"; fail "-fasta at the old q_db temporary name did not run"; }
+[ "$(cksum < "$TMP/q.tsv.qtmp")" = "$q_before" ] || fail "the -fasta file at <out>.qtmp was modified"
+grep -q 'q_db' "$TMP/q.tsv" || fail "no q_db column"
+ls -A "$TMP" | grep -q 'fastag-tmp' && fail "the q_db run left a temporary file"
 
 echo "cli_guards_test: all checks passed"

@@ -954,6 +954,13 @@ half.
 The OpenMS framework returns its own codes before FASTag starts, for example 1
 for an input file that does not exist.
 
+Outputs are renamed onto their names only on success (see Output). The runs
+below that end with 13, 11 after the run, 6 for a refused hand-off (a
+non-tryptic call without `-shortlist_force`, or a cleavage rule the engine
+cannot express) or 11 for an mzPeak `-out_spectra` with ion mobility keep the
+outputs they wrote, as before 1.16.6; every other non-zero exit keeps none of
+the run's files and leaves the earlier ones.
+
 Code 11 from `-census_ids` (see Census) has two paths. Before any output, when the
 file cannot be read, when no hit in the identification file carries a q-value, when identifications with hits
 have no `spectrum_reference`, or when the file names more than one run. After the
@@ -984,6 +991,29 @@ Code 13 covers four runs that fail although files were written:
   proteome (see q_db).
 
 ## Output
+
+**How outputs are written (1.16.6).** A run writes every output to a hidden
+temporary file in the output's folder, `.<name>.fastag-tmp-<pid>-<random><ext>`,
+and renames it onto its name only when the whole run has succeeded. Until then
+the files an earlier run left at those names are not touched, so a run that
+fails, is interrupted (Ctrl-C, SIGTERM, SIGHUP; on Windows Ctrl-C, Ctrl-Break or
+closing the console) or crashes leaves the earlier results as they were and
+removes its temporary files. At the end the files are flushed to the disk and
+renamed in a fixed order, the tag table (`-out`) last; each earlier file is kept
+as a hard-link backup (`.<name>.fastag-bak-…`) until every rename has succeeded,
+and when one fails, the outputs already renamed are put back and FASTag exits
+with 5. This covers every file option, the census files, `-write_ini` and the
+tool descriptions. A file that names another output names its final path
+(`-search_config_out` names `-fasta_out`). Limits: a rename gives the name a new
+file, so its permission bits are kept but not its owner or other hard links; a
+device or FIFO (`/dev/null`) is written directly; in a folder that takes no new
+file (read-only, with a writable output in it) the output is written in place,
+with a warning; `-stream` writes stdout and is not affected. A kill that cannot
+be caught (SIGKILL, `TerminateProcess`; the desktop app's Cancel) leaves the
+hidden temporary files, but never a changed earlier output; they can be removed
+once no FASTag process with that pid runs. On Windows, a temporary file still
+open when Ctrl-C arrives cannot be deleted (Windows deletes no open file) and is
+left the same way.
 
 **Experimental TMT6/10 artifact filtering.** `-tmt_pseudo_filter auto` probes up
 to 1,024 MS2 spectra drawn deterministically across an mzML or MGF input. It
@@ -1785,8 +1815,9 @@ neither; 2 had no
 `no_charge`, and p10/p50/p90 of the best E-value (tagged and placed spectra),
 of `n_peaks_kept` and of `int_gini`. Subsampling draws from the input spectra
 of all MS levels, so `-subsample_spectra 1000` on a run with MS1 scans reads
-fewer than 1000 MS2 spectra. Both files are written as `.part` files and
-renamed when the run finishes; `-census` cannot be combined with `-stream`.
+fewer than 1000 MS2 spectra. Both files are written to temporary files and
+renamed when the run finishes, like every output (see Output); `-census` cannot
+be combined with `-stream`.
 
 `-census_ids <idXML|mzid>` joins the identifications of the same run to the
 census. The table gains two columns: `identified` (1, 0, or empty when the

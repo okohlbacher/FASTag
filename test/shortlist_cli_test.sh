@@ -172,7 +172,7 @@ cmp -s "$TMP/t1/sl.tsv" "$TMP/b/sl.tsv" || fail "the shortlist depends on -recon
 
 # ---- f: no -recon_out: shortlist written, no placement TSV
 [ -s "$TMP/t1/sl.tsv" ] && [ ! -e "$TMP/t1/r.tsv" ] || fail "without -recon_out: no shortlist, or a placement TSV"
-ls "$TMP/t1" | grep -q '\.part$' && fail "a .part file was left behind"
+ls -A "$TMP/t1" | grep -q '\.part$\|fastag-tmp\|fastag-bak' && fail "a temporary file was left behind"
 
 # ---- g: engine configurations
 S="$TMP/b/sage.json"

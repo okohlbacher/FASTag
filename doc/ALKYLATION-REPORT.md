@@ -124,8 +124,9 @@ decimal, `FASTAG_FULL_PRECISION=1` widens them). Windows writes CRLF.
 A reader must look rows up by `(section, key)`, never by line number, and
 ignore rows and sections it does not know. Each `(section, key)` appears once.
 
-The file is written to `<path>.part` and renamed when complete, so a reader
-never sees a partial report. A refused or failed run leaves no file.
+The file is written to a temporary file beside it and renamed when the run has
+succeeded (README, Output), so a reader never sees a partial report. A refused
+or failed run leaves no file, and an earlier file at the path unchanged.
 
 ## Sections, in this order
 

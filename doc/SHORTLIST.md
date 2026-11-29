@@ -278,8 +278,9 @@ The database is streamed again and the kept entries are written in database
 order as `>identifier description`, the sequence wrapped at 80 columns, then
 the background. Identifier, description and sequence round-trip through
 `FASTAFile::load`; the original line wrapping is not kept. The file is written
-to `<path>.part` and renamed when every write succeeded; on a failure nothing
-is left under the name, and no configuration is written.
+to a temporary file beside it and renamed when the run has succeeded (README,
+Output); on a failure nothing is left under the name (an earlier file stays),
+and no configuration is written.
 
 A reduced FASTA without a protein (no protein reaches `-shortlist_min_spectra`
 and there is no `-shortlist_background`) is not written (1.14). Neither is the
