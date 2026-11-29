@@ -812,7 +812,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       refuseMissing(goneNow)
       return false
     }
-    if (batchStarted.current) return false
+    // Nor while another run is live (round 11: a delayed Re-run).
+    if (batchStarted.current || currentJob.current) return false
     beforeStart?.()
     view.setLogJob(null)
     hooks.onStart?.()
@@ -942,7 +943,13 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         // Checked again before it runs (replaced while the question was open
         // or an earlier job ran, or never read yet): not run on old or no
         // checks (review rounds 8 and 9).
-        const held = await (hooks.beforeJob?.(job.input) ?? Promise.resolve(null))
+        // An output that has appeared since the question was not in it: never
+        // replaced on that answer (review round 11).
+        const appeared = (await existingOutputs([calls[i]]).catch(() => ({ existing: [] as string[] }))).existing.filter((p) => !existing.includes(p))
+        const held =
+          appeared.length > 0
+            ? `${appeared.join(', ')} ${appeared.length === 1 ? 'was' : 'were'} not there when you were asked about replacing files; run the remaining files to be asked again.`
+            : await (hooks.beforeJob?.(job.input) ?? Promise.resolve(null))
         if (held) {
           dispatch({ type: 'FAILURE', failure: { title: `Stopped before ${baseName(job.input)}`, reasons: [{ text: held }] } })
           ended.stopped = true

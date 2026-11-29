@@ -148,6 +148,8 @@ export interface Job {
   input: string
   // The -out the queue named for it (a single run: the form's).
   out: string
+  // The rows its tags table has, when it finished (DONE tags).
+  tags?: number
   // A job of the batch queue; otherwise the single run.
   batch: boolean
   // What `run` was given.
@@ -400,7 +402,10 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
     result: r,
     endedAt: a.at,
     reason: status === 'failed' ? a.reason : undefined,
-    notes: a.notes
+    notes: a.notes,
+    // The rows its table has (the live count's rule): the batch summary's
+    // Tags cell (review round 11).
+    tags: a.tags ?? undefined
   }))
   // The CLI writes -out in place: a finished run rewrote it, so the table
   // reads it afresh; a failed or cancelled one may have left it truncated or
@@ -424,9 +429,11 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
         ? { ...x, stale: false, incomplete: false, removed: undefined, gen: x.gen + 1 }
         : r.cleanup?.unchanged?.includes(x.path)
           ? // The earlier table is there as it was (review round 5): read
-            // afresh, still incomplete if it was (round 10: a partial an
-            // earlier run left is no complete table now).
-            { ...x, stale: false, removed: undefined, gen: x.gen + 1 }
+            // afresh; one already incomplete stays withheld as it was
+            // (rounds 10 and 11: a partial an earlier run left).
+            x.incomplete
+            ? { ...x, removed: undefined }
+            : { ...x, stale: false, removed: undefined, gen: x.gen + 1 }
           : { ...x, incomplete: true, removed: gone(x.path) }
       : x
   const name = baseName(j.input)
@@ -598,6 +605,7 @@ export function queueView(s: RunState): BatchJob[] {
       if (ended(j)) {
         if (j.startedAt !== undefined && j.endedAt !== undefined) b.ms = j.endedAt - j.startedAt
         if (j.status === 'ok' && j.resolvedOutputs) b.outputs = j.resolvedOutputs
+        if (j.status === 'ok' && j.tags != null) b.tags = j.tags
         if (j.log) b.log = j.log
         b.cleaned = j.result?.cleanup?.removed.length ?? 0
       }

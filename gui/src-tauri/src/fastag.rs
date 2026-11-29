@@ -2264,7 +2264,7 @@ mod tests {
         const GUI_HELPER: &str = "FASTAG_GUI_HELPER";
 
         #[test]
-        #[ignore = "a helper process of a_killed_gui_ends_the_run_and_the_next_start_offers_what_it_left"]
+        #[ignore = "a helper process of a_killed_gui_ends_the_run_and_the_next_start_marks_what_it_left"]
         fn gui_process_helper() {
             let Ok(d) = std::env::var(GUI_HELPER) else { return };
             let input = Path::new(&d).join("a.mzML");
@@ -2289,7 +2289,7 @@ mod tests {
         // within 3 s, and the next start records the run as interrupted and
         // offers the partial table it left for removal.
         #[test]
-        fn a_killed_gui_ends_the_run_and_the_next_start_offers_what_it_left() {
+        fn a_killed_gui_ends_the_run_and_the_next_start_marks_what_it_left() {
             use std::io::BufRead;
             let d = dir("killed");
             let input = d.join("a.mzML");
@@ -2332,11 +2332,12 @@ mod tests {
             assert_eq!(rec.status, history::Status::Failed);
             assert_eq!(rec.message.as_deref(), Some(sweep::INTERRUPTED));
             assert_eq!(history::of_output(&hist, &out_path).unwrap().message.as_deref(), Some(sweep::INTERRUPTED));
-            assert_eq!(sweep::leftovers(&hist), vec![out_path.clone()]);
-            let c = sweep::sweep(&hist, &[out_path.display().to_string()], false);
-            assert_eq!(c.removed, vec![out_path.display().to_string()]);
-            assert!(!out_path.exists() && input.exists());
+            // Its partial table (the stub writes in place) stays, marked
+            // incomplete by the interrupted record; never offered for
+            // removal (review round 11: a file at an output path may be
+            // complete, F4).
             assert!(sweep::leftovers(&hist).is_empty());
+            assert!(out_path.exists() && input.exists());
             let _ = std::fs::remove_dir_all(&d);
         }
 
@@ -2382,7 +2383,7 @@ mod tests {
         // Review round 3: a file an interrupted run left at an output path
         // is no earlier result: the run is refused until it is removed or kept.
         #[test]
-        fn a_run_over_a_leftover_of_an_interrupted_run_is_refused() {
+        fn a_confirmed_run_over_an_interrupted_runs_output_starts() {
             let d = dir("over-leftover");
             let app = d.join("appdata");
             let now = history::now_ms();
@@ -2410,12 +2411,10 @@ mod tests {
             history::append(&app, &rec).unwrap();
             std::fs::write(d.join("a.tags.tsv"), "partial").unwrap();
             let params = format!(r#"{{"in":"$IN","out":"{}","overwrite":true}}"#, d.join("a.tags.tsv").display());
-            let (mgr, started, _wire) = launch_stub(&d, &params, "");
-            assert!(!started.started);
-            assert!(started.reason.unwrap().contains("was left by a run that did not finish"));
-            assert!(!mgr.is_busy());
-            assert_eq!(std::fs::read_to_string(d.join("a.tags.tsv")).unwrap(), "partial");
-            assert!(sweep::markers(&app).is_empty());
+            // Round 11: no leftover at an output path, so a confirmed run over
+            // it starts as over any existing output.
+            let (_mgr, started, _wire) = launch_stub(&d, &params, "");
+            assert!(started.started, "{:?}", started.reason);
             let _ = std::fs::remove_dir_all(&d);
         }
 

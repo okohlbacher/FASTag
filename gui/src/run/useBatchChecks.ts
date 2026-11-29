@@ -190,6 +190,18 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
       return Object.keys(keep).length === Object.keys(m).length ? m : keep
     })
     setRechecking((r) => ([...r].every((p) => inputs.includes(p)) ? r : new Set([...r].filter((p) => inputs.includes(p)))))
+    // A Run anyway goes with its file: one queued again may be another file
+    // (review round 11).
+    setAnswered((a) => {
+      const n = new Map<string, readonly string[]>()
+      let changed = false
+      for (const [id, fs] of a) {
+        const keep = fs.filter((f) => inputs.includes(f))
+        if (keep.length !== fs.length) changed = true
+        n.set(id, keep)
+      }
+      return changed ? n : a
+    })
   }, [inputsKey])
 
   useEffect(() => {
