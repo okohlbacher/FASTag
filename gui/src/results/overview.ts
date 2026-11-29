@@ -106,6 +106,8 @@ export interface Overview {
   /// (Tolerance by analyser), and how many of the MS2: the Species tab
   /// shows the caveat with the same counts.
   itmsDa?: { tol: number; itms: number; of: number }
+  /// D-02: the run's log is not at hand (a run reopened from History).
+  noLog?: true
 }
 
 export interface OverviewInputs {
@@ -378,7 +380,8 @@ export function buildOverview(i: OverviewInputs): Overview {
   // The CLI's species evidence cutoff (species_call_min_units) over the
   // spectra the log counts with taxon evidence: a ranking below it is no
   // result (C2).
-  const spLow = sp.state === 'ranked' ? speciesLowEvidence(log.speciesEvidence, i.params, log.ms2) : null
+  // The same for a decoy call that named no taxon (the Species tab's rule).
+  const spLow = sp.state === 'ranked' || (sp.state === 'called' && sp.present.length === 0) ? speciesLowEvidence(log.speciesEvidence, i.params, log.ms2) : null
   const qc = qcFacts(i.qc)
   const instrument = facts.instrument ?? qc?.instrument ?? null
 
@@ -783,7 +786,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   ].join('\n')
   const measured = suggestions.some((x) => x.evidence === 'call' || x.evidence === 'ranking')
   const outputNotes = i.log.map((l) => l.trim()).filter((l) => /^-[a-z_]+_out\b/.test(l) || /^Failed writing /.test(l))
-  return { figures, calls, checks, suggestions, caveats, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: { tol: itms.tol, itms: itms.itms, of: itms.itms + itms.other } } : {}) }
+  return { figures, calls, checks, suggestions, caveats, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: { tol: itms.tol, itms: itms.itms, of: itms.itms + itms.other } } : {}), ...(noLogText ? { noLog: true as const } : {}) }
 }
 
 /// @p note with @p more after it: "a; more", or, when the note ends a
@@ -859,8 +862,8 @@ function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: 
         ...base,
         // The one species rule (speciesRule.ts): the call's own few_spectra no
         // call reads as the Species tab says it, too little evidence.
-        value: c.runNoCall === 'few_spectra' ? 'too little evidence' : c.noCall > 0 ? 'no presence call' : 'none detected',
-        tone: c.runNoCall === 'few_spectra' ? 'low' : 'nocall',
+        value: c.runNoCall === 'few_spectra' || low ? 'too little evidence' : c.noCall > 0 ? 'no presence call' : 'none detected',
+        tone: c.runNoCall === 'few_spectra' || low ? 'low' : 'nocall',
         note: `${c.runNoCall ? `no call for the whole run (${c.runNoCall === 'few_spectra' ? 'too few spectra with taxon evidence' : c.runNoCall === 'low_resolution' ? 'the fragment tolerance is in Da' : c.runNoCall.replace(/_/g, ' ')})` : `no ${rank} was ${DECOY_CALL}; ${c.noCall} no call, ${c.notDetected} not detected`}. This does not establish absence.${caveat}`
       }
     // Present taxa level at the top: the calls stand, no single leader.

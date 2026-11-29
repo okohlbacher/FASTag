@@ -44,7 +44,6 @@ export function resetTriageOverview(): void {
 
 const int = (n: number): string => fmt(n)
 /// An option name, never broken at its hyphen.
-const Opt = ({ children }: { children: ReactNode }): JSX.Element => <span className="tri-opt">{children}</span>
 
 /// M4: a headline share to one decimal, as the QC page and the Overview write it.
 /// M4 (F3's glossary): a strong tag is a best tag at or below the cutoff

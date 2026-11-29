@@ -95,7 +95,7 @@ export function parseReport(text: string, path: string): Report {
   let kind: ReportKind
   // The alkylation report's sections (alk_run, alk_cys, alkylation_call) are
   // tested first: they never collide with the others' names, and a mass-gap
-  // report is recognised by its `cys` section.
+  // report is recognized by its `cys` section.
   if (sections.has('alkylation_call')) kind = 'alkylation'
   // The tag call alone (-alkylation_tags_out): alkylationCall reads its
   // alkylation_tags_call section as the call, from the tags. Its rows stay

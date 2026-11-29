@@ -205,6 +205,15 @@ describe('Mass shifts › By residue, pooled', () => {
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await flush()
     expect(screen.getByText(/^Could not write the matrix: A file with this name exists\./)).toBeTruthy()
+    // The sidecar's name taken: nothing is written, not even the matrix.
+    window.fastag.pathStatus = async (paths) => paths.map((path) => ({ path, exists: path.endsWith('.sources.tsv'), kind: path.endsWith('.sources.tsv') ? 'file' : null }))
+    mock.nextPickOutput = '/out/taken.by_residue.tsv'
+    await click(screen.getByRole('button', { name: 'Export matrix…' }))
+    await flush()
+    expect(screen.getByText(/^Could not write the matrix: A file with this name exists\. Choose another name\. \(\/out\/taken\.by_residue\.sources\.tsv\)$/)).toBeTruthy()
+    expect(mock.summaryWrites).toEqual([])
+    // Both names free (the export checks the matrix and its sidecar first).
+    window.fastag.pathStatus = async (paths) => paths.map((path) => ({ path, exists: !path.startsWith('/out/'), kind: path.startsWith('/out/') ? null : 'file' }))
     mock.nextPickOutput = '/out/lens.by_residue.tsv'
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await waitFor(() => expect(mock.summaryWrites).toHaveLength(2))

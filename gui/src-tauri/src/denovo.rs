@@ -31,9 +31,9 @@
 // A NaN E-value, which no FASTag writes, ranks last (as in denovo.ts);
 // Python's sort leaves it wherever its comparisons happen to put it.
 //
-// The reads go to `<dest>.<pid>-<n>.part` and replace the chosen .csv only
-// once complete; a refusal, a failure or Cancel leaves nothing under it, and
-// the tags file itself is never the destination.
+// The reads go to a new file only (guard.rs: a part file beside it, moved in
+// by a rename that never replaces); a refusal, a failure or Cancel leaves
+// nothing under the chosen name, and an existing name is refused.
 
 use std::collections::{HashMap, VecDeque};
 use std::fs::File;
@@ -498,23 +498,15 @@ pub fn convert(
     Ok(sum)
 }
 
-fn same_file(a: &str, b: &str) -> bool {
-    crate::report::same_file(a, b)
-}
-
 /// Refusals before a job starts: reads go to a .csv that is neither a
 /// folder nor the tags file itself.
 pub(crate) fn check_dest(source: &str, dest: &str) -> Result<(), String> {
     if !dest.to_ascii_lowercase().ends_with(".csv") {
         return Err(format!("reads are written to a .csv file, not {dest:?}"));
     }
-    if same_file(source, dest) {
-        return Err(format!("{dest} is the tags file being exported; choose another name"));
-    }
-    if Path::new(dest).is_dir() {
-        return Err(format!("cannot write {dest}: it is a folder"));
-    }
-    // Never replace (guard.rs).
+    // Never replace (guard.rs): the tags file itself, a folder or any file
+    // at the name is refused with one sentence.
+    let _ = source;
     crate::guard::refuse_existing(dest)
 }
 
@@ -785,7 +777,7 @@ mod tests {
         let dir = std::fs::read_dir(dest.parent().unwrap()).unwrap();
         dir.flatten().any(|e| {
             let n = e.file_name().to_string_lossy().into_owned();
-            n.starts_with(&stem) && n.ends_with(".part")
+            n.starts_with(&format!(".{stem}")) && n.ends_with(".part")
         })
     }
 
@@ -873,14 +865,15 @@ mod tests {
         let shared = Arc::new(browser::Shared::default());
         let opts = DenovoOptions { format: DenovoFormat::Alps, top_n: 1, min_length: 1 };
         let e = start_reads(&shared, s, s, opts, collector().0).unwrap_err();
-        assert!(e.contains("being exported"), "{e}");
+        // Never replace (guard.rs): the source exists, so one sentence refuses it.
+        assert!(e.starts_with(crate::guard::EXISTS), "{e}");
         assert_eq!(std::fs::read_to_string(&src).unwrap(), "spectrum\n");
         let e = start_reads(&shared, s, tmp("r.tsv").to_str().unwrap(), opts, collector().0).unwrap_err();
         assert!(e.contains(".csv"), "{e}");
         let folder = tmp("folder.csv");
         std::fs::create_dir_all(&folder).unwrap();
         let e = start_reads(&shared, s, folder.to_str().unwrap(), opts, collector().0).unwrap_err();
-        assert!(e.contains("folder"), "{e}");
+        assert!(e.starts_with(crate::guard::EXISTS), "{e}");
         std::fs::remove_dir(&folder).ok();
         let bad = DenovoOptions { top_n: 0, ..opts };
         assert!(start_reads(&shared, s, tmp("t.csv").to_str().unwrap(), bad, collector().0).unwrap_err().contains("top"));

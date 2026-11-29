@@ -779,7 +779,7 @@ fn leftover_parts(dest: &str) -> Vec<String> {
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|f| f.starts_with(&format!("{name}.")) && f.ends_with(".part"))
+        .filter(|f| f.starts_with(&format!(".{name}.")) && f.ends_with(".part"))
         .collect()
 }
 

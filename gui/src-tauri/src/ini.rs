@@ -189,11 +189,32 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     if let Some(path) = files.into_iter().find(|path| crate::report::same_file(&dest_text, path)) {
         return Err(format!("cannot export INI to {}: it is a run input or output ({path}); choose another name", dest.display()));
     }
-    let tmp = temp_ini(tmp_dir);
-    std::fs::write(&tmp, ini_xml(&items)).map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
-    // The CLI writes into the app's own temporary folder; the result reaches
-    // dest only as a new file (guard.rs write_new), never directly.
-    let written = temp_ini(tmp_dir);
+    // Both staging files in a folder of this export's own, created new (a
+    // name that exists, a link included, fails it): nothing outside it is
+    // written through a staging name. Removed with what it holds at the end.
+    let work = temp_ini(tmp_dir).with_extension("d");
+    std::fs::create_dir(&work).map_err(|e| format!("cannot create the temporary folder {}: {e}", work.display()))?;
+    struct Work(PathBuf);
+    impl Drop for Work {
+        fn drop(&mut self) {
+            for f in ["request.ini", "written.ini"] {
+                let _ = std::fs::remove_file(self.0.join(f));
+            }
+            let _ = std::fs::remove_dir(&self.0);
+        }
+    }
+    let work = Work(work);
+    let tmp = work.0.join("request.ini");
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
+    std::io::Write::write_all(&mut f, ini_xml(&items).as_bytes()).map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
+    drop(f);
+    // The CLI writes into that folder; the result reaches dest only as a new
+    // file (guard.rs write_new), never directly.
+    let written = work.0.join("written.ini");
     cmd.arg("-ini")
         .arg(&tmp)
         .arg("-write_ini")
@@ -204,16 +225,13 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     // Started by the spawner thread like every CLI child (lifetime.rs); on
     // Windows in a job of its own, which is closed once it has ended.
     let out = lifetime::spawn_cli(cmd).and_then(|(c, _job)| c.wait_with_output());
-    let _ = std::fs::remove_file(&tmp);
     let out = out.map_err(|e| format!("cannot start FASTag: {e}"))?;
     if !out.status.success() {
         let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         let why = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no message").trim().to_string();
         return Err(format!("FASTag could not write the INI ({why})"));
     }
-    let bytes = std::fs::read(&written).map_err(|e| format!("FASTag wrote no INI at {}: {e}", written.display()));
-    let _ = std::fs::remove_file(&written);
-    let bytes = bytes?;
+    let bytes = std::fs::read(&written).map_err(|e| format!("FASTag wrote no INI at {}: {e}", written.display()))?;
     let out = fix_declaration(&bytes).unwrap_or(bytes);
     crate::guard::write_new(&dest.display().to_string(), |f| {
         std::io::Write::write_all(f, &out).map_err(|e| format!("cannot write {}: {e}", dest.display()))

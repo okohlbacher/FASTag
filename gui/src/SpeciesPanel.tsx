@@ -349,7 +349,7 @@ export default function SpeciesPanel({
             {order.map((k) => report.taxa[k]).map((t: Taxon) => {
               // Keyed by genus: a species-rank row (Bos taurus) is flagged by its genus.
               const flag = CONTAMINANT[t.name.split(' ')[0]]
-              // Relative evidence, normalised so the top is 100%; not a probability.
+              // Relative evidence, normalized so the top is 100 %; not a probability.
               const rel = relOf(t)
               return (
                 <tr key={t.taxid}>

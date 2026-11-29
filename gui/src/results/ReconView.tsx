@@ -263,8 +263,6 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
 
   const files = [massgap?.path, tables.recon, tables.delta, tables.reconIds].filter((p): p is string => !!p)
   const sources = [...new Set(files)]
-  // Every file this view reads, the sibling mass-gap report whose window it
-  // may take included: no export of it writes over any of them.
   return (
     <div className="recon-view">
       <ReportHeader id="recon-title" title="Mass shifts" paths={sources} />
@@ -370,7 +368,6 @@ interface ReconTablesProps {
   onPooled?(n: number): void
   /// The gap window (Da): the nearest Unimod delta of a mass shift within it.
   window?: number
-  /// Every file the view reads: never an export's destination.
 }
 
 function ReconTables({ recon, delta, ids, loading, batch, onPooled, window }: ReconTablesProps): JSX.Element | null {

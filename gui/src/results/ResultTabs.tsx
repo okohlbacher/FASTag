@@ -276,7 +276,9 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         // Only while this run is the file's newest writer: a later run that
         // wrote the same spectra name made it that run's file.
         const w = s ? await window.fastag.historyOf(s).catch(() => null) : null
-        if (live) setSpectraFile(s && r && (!w || w.id === r.id) ? { tags: tagsShown, path: s } : null)
+        // And only while it is there (History knows paths, not later moves).
+        const there = s ? (await window.fastag.pathStatus([s]).catch(() => []))[0]?.exists === true : false
+        if (live) setSpectraFile(s && r && there && (!w || w.id === r.id) ? { tags: tagsShown, path: s } : null)
       })
     return () => {
       live = false

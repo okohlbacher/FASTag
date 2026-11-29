@@ -43,7 +43,10 @@ pub fn begin(dest: &str) -> Result<(NewFile, std::fs::File), String> {
     let d = Path::new(dest);
     let dir = d.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_nanos()).unwrap_or(0);
-    let part = dir.join(format!(".fastag-{}-{nanos}-{}.part", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    // `.<name>.fastag-<pid>-<nanos>-<seq>.part`: hidden, named after its
+    // destination (at most 64 characters of it, to stay under NAME_MAX).
+    let name: String = d.file_name().map(|n| n.to_string_lossy().chars().take(64).collect()).unwrap_or_default();
+    let part = dir.join(format!(".{name}.fastag-{}-{nanos}-{}.part", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
     let f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -91,7 +94,19 @@ fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
         Some(Ok(())) => Ok(()),
         Some(Err(e)) if !unsupported(&e) => Err(e),
         // No such call, or not on this file system: link (never replaces), then unlink.
-        _ => link_noreplace(from, to),
+        _ => match link_noreplace(from, to) {
+            Err(e) if unsupported(&e) || e.kind() == std::io::ErrorKind::PermissionDenied && std::fs::symlink_metadata(to).is_err() => {
+                // ponytail: a volume with neither (exFAT on macOS, FUSE): a check
+                // and a plain rename, so a file that appears in between could be
+                // replaced; the window is this one call. A no-replace call on
+                // such volumes would close it.
+                if std::fs::symlink_metadata(to).is_ok() {
+                    return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists));
+                }
+                std::fs::rename(from, to)
+            }
+            r => r,
+        },
     }
 }
 
@@ -106,7 +121,7 @@ fn link_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
 fn unsupported(e: &std::io::Error) -> bool {
     #[cfg(unix)]
     {
-        matches!(e.raw_os_error(), Some(libc::EINVAL) | Some(libc::ENOSYS) | Some(libc::ENOTSUP))
+        matches!(e.raw_os_error(), Some(libc::EINVAL) | Some(libc::ENOSYS) | Some(libc::ENOTSUP) | Some(libc::EOPNOTSUPP))
     }
     #[cfg(not(unix))]
     {
@@ -137,7 +152,8 @@ fn native_noreplace(from: &Path, to: &Path) -> Option<std::io::Result<()>> {
 fn native_noreplace(from: &Path, to: &Path) -> Option<std::io::Result<()>> {
     use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
-    let w = |p: &Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    // Extended-length paths (\\?\), so a part name past MAX_PATH still moves.
+    let w = |p: &Path| verbatim(p).as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
     let (a, b) = (w(from), w(to));
     // SAFETY: two NUL-terminated wide paths; no MOVEFILE_REPLACE_EXISTING, so
     // an existing destination fails with ERROR_ALREADY_EXISTS / ERROR_FILE_EXISTS.
@@ -149,6 +165,20 @@ fn native_noreplace(from: &Path, to: &Path) -> Option<std::io::Result<()>> {
         // 80 ERROR_FILE_EXISTS, 183 ERROR_ALREADY_EXISTS: std maps both to AlreadyExists.
         Err(e)
     })
+}
+
+/// @p p as an extended-length path: \\?\C:\… or \\?\UNC\server\share\…
+#[cfg(windows)]
+fn verbatim(p: &Path) -> PathBuf {
+    let abs = std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf());
+    let s = abs.as_os_str().to_string_lossy().replace('/', "\\");
+    if s.starts_with("\\\\?\\") {
+        PathBuf::from(s)
+    } else if let Some(unc) = s.strip_prefix("\\\\") {
+        PathBuf::from(format!("\\\\?\\UNC\\{unc}"))
+    } else {
+        PathBuf::from(format!("\\\\?\\{s}"))
+    }
 }
 
 #[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux", target_os = "android", windows)))]

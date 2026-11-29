@@ -226,6 +226,15 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
     }
     // A pooled matrix names its tables in a sidecar beside it: <name>.sources.tsv (or .csv).
     const side = pooled ? `${stripExt(dest)}.sources.${format}` : null
+    // Never replace: both names must be free before either is written, so a
+    // refused sidecar never leaves a matrix without its sources.
+    if (side) {
+      const taken = (await window.fastag.pathStatus([dest, side]).catch(() => [])).find((x) => x.exists)
+      if (taken) {
+        setSaved({ ok: false, text: `Could not write the matrix: A file with this name exists. Choose another name. (${taken.path})` })
+        return
+      }
+    }
     const text = delimited(head, body, format)
     try {
       await window.fastag.writeSummary(dest, text)

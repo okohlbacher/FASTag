@@ -1,6 +1,6 @@
 // The one species rule of the app (owner decision 1, 2026-11-29): Results
-// (the Overview, the Species tab) and Setup (the shipped-proteome hint) import
-// it, so they cannot disagree.
+// (the Overview, the Species tab) import it, and Setup's shipped-proteome
+// hint is to import it (F1), so they cannot disagree.
 //
 // - Display only: below the CLI species call's own cutoff (species_call_min_units,
 //   200 spectra with taxon evidence) a ranking reads "too little evidence".

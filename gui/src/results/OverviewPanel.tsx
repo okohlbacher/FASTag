@@ -150,7 +150,7 @@ export default function OverviewPanel({ overview: o, input, busy, onAction, acti
               const why = notWrittenReason(m, o.outputNotes ?? [], params)
               return (
                 <li key={m}>
-                  {m}: {why ? <>FASTag says “{why}”</> : 'FASTag gave no reason; the Log below has the run\'s messages.'}
+                  {m}: {why ? <>FASTag says “{why}”</> : o.noLog ? 'its reason is not known: the run\'s log is not at hand.' : 'FASTag gave no reason; the Log below has the run\'s messages.'}
                 </li>
               )
             })}

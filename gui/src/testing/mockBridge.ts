@@ -476,6 +476,7 @@ export function installMockBridge(): MockBridge {
     exportIni: (params, dest) => {
       mock.exportIniCalls.push({ params: params as unknown as RunCall, dest })
       if (mock.exportIniError) return Promise.reject(mock.exportIniError)
+      if (mockExists(dest)) return Promise.reject(new Error(`${EXISTS} (${dest})`))
       return Promise.resolve({ dest, items: mockArgv(params as unknown as RunCall).filter((a) => a.startsWith('-')).length })
     },
     recordRuns: false,

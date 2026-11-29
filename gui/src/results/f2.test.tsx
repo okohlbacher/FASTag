@@ -584,3 +584,18 @@ describe('new-work round 2: what a reopened report and an unknown tolerance say'
     expect(spectraOutput({ argv: ['FASTag'], outputs: [] } as never)).toBeNull()
   })
 })
+
+describe('never-replace round 1', () => {
+  it('an empty decoy call over too little evidence reads as the Species tab says it', () => {
+    const o = buildOverview({
+      log: ['139 MS2 spectra, 900 tags', 'Species: 64 spectra contributed taxon evidence'], reports: [], census: null, params: {}, instrument: null,
+      species: { path: '/d/s.tsv', taxa: [{ rank: 'genus', taxid: 9606, name: 'Homo', observed: 9, adjusted: 9, q: 1, call: 'no_call', callReason: 'low_resolution' }] }
+    })
+    expect(tile(o, 'genus')).toMatchObject({ value: 'too little evidence', tone: 'low' })
+  })
+  it('D-02: a report asked for and not written, without the log, says its reason is not known', () => {
+    const o = buildOverview({ log: [], reports: [], species: null, census: null, params: {}, instrument: null })
+    expect(o.noLog).toBe(true)
+    expect(buildOverview({ log: ['139 MS2 spectra, 9 tags'], reports: [], species: null, census: null, params: {}, instrument: null }).noLog).toBeUndefined()
+  })
+})

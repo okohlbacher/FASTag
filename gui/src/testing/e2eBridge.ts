@@ -619,6 +619,9 @@ export function installE2EBridge(): Origin | undefined {
     mock.resultsPosition = (_path, view, row) => Promise.resolve(ids(view).indexOf(row))
     // A job: progress, then the file, as browser.rs start_export.
     mock.exportResults = (path, view, columns, dest, format, onEvent) => {
+      // As guard.rs: never over a file the mock serves.
+      if (Object.prototype.hasOwnProperty.call(mock.reportFiles, dest) || Object.prototype.hasOwnProperty.call(mock.tagsFiles, dest))
+        return Promise.reject(new Error(`A file with this name exists. Choose another name. (${dest})`))
       mock.exportCalls.push({ path, view, columns, dest })
       mock.exportFormats.push(format)
       const jobId = ++mock.lastExportId

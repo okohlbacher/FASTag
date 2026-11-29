@@ -3190,10 +3190,10 @@ impl RowWriter<'_> {
 }
 
 /// Write the rows of @p spec, in its order, with only @p columns (header
-/// names; unknown ones are skipped), to @p dest as @p fmt (item 11). The
-/// rows go to `<dest>.part` first and replace @p dest only once complete,
-/// so a failed or cancelled export never leaves a truncated file under the
-/// chosen name. Returns the number of rows written.
+/// names; unknown ones are skipped), to @p dest as @p fmt (item 11), as a
+/// new file only (guard.rs: a part file beside it, moved in by a rename
+/// that never replaces), so a failed or cancelled export leaves nothing
+/// under the chosen name. Returns the number of rows written.
 ///
 /// An unfiltered, unsorted TSV of every column of a clean file is a copy of
 /// its byte range. Any other export reads its rows in passes of up to
@@ -3828,7 +3828,7 @@ mod tests {
         let name = std::path::Path::new(&dest).file_name().unwrap().to_string_lossy().to_string();
         assert!(!std::fs::read_dir(dir).unwrap().flatten().any(|e| {
             let n = e.file_name().to_string_lossy().to_string();
-            n.starts_with(&name) && n.ends_with(".part")
+            n.starts_with(&format!(".{name}")) && n.ends_with(".part")
         }));
         // An unchanged source exports (read again: a new index).
         let cache2 = Arc::new(Shared::default());
