@@ -104,12 +104,15 @@ export function expectedViews(outputs) {
 
 /// An argv as the settings it gives the CLI (CLI-X-06: the GUI's run and the
 /// CLI case of its workflow must agree): option -> value, a switch as
-/// 'true', a list joined by '|'. Left out: what legitimately differs between
-/// the two runs (-in, -out, -threads, -progress, the GUI's -data_paths) and
-/// every option at its CLI default (the GUI names some at their default,
-/// paramLayout ALWAYS_SENT). Output options count as present; input files
-/// by their file name. @p manifest is params.generated.json.
-export function normalizeArgv(argv, manifest) {
+/// 'true', a list joined by '|'. Repeated options: the last wins, as on the
+/// CLI. Left out: -out, -threads, -progress and the GUI's -data_paths (they
+/// legitimately differ), and every option at its CLI default (the GUI names
+/// some at their default, paramLayout ALWAYS_SENT). An option the manifest
+/// does not know is kept, marked '?', so a misspelt option differs. Output
+/// options count as present; input files (-in included) by @p fileKey: the
+/// file's content hash where both runs read real files (visibility.test.mjs),
+/// else its name. @p manifest is params.generated.json.
+export function normalizeArgv(argv, manifest, fileKey = (p) => p.replace(/^.*[\\/]/, ''), ignore = []) {
   const spec = new Map(manifest.params.map((p) => [p.name, p]))
   const flag = (t) => /^-[a-z_][a-z0-9_]*$/.test(t)
   const out = {}
@@ -118,18 +121,24 @@ export function normalizeArgv(argv, manifest) {
     const name = argv[i].slice(1)
     const vals = []
     while (i + 1 < argv.length && !flag(argv[i + 1])) vals.push(argv[++i])
-    const p = spec.get(name)
-    if (!p || ['in', 'out', 'threads', 'progress', 'data_paths', 'no_progress'].includes(name)) continue
+    if (['out', 'threads', 'progress', 'data_paths', 'no_progress', ...ignore].includes(name)) continue
+    const p = spec.get(name) ?? (name === 'in' ? { type: 'input-file', default: '' } : null)
+    if (!p) {
+      out[`?${name}`] = vals.join('|')
+      continue
+    }
     let v
     if (p.type === 'bool') v = vals.length ? String(vals[0]) : 'true'
     else if (p.type === 'string-list') v = vals.join('|')
-    else if (p.type === 'output-file') v = '(written)'
-    else if (p.type === 'input-file') v = (vals[0] ?? '').replace(/^.*[\\/]/, '')
+    else if (p.type === 'output-file') v = vals.length && vals[0] !== '' ? '(written)' : ''
+    else if (p.type === 'input-file') v = vals[0] ? fileKey(vals[0]) : ''
     else v = vals[0] ?? ''
     const d = Array.isArray(p.default) ? p.default.join('|') : String(p.default ?? '')
     const same = p.type === 'bool' ? v === String(d === 'true') || (v === 'false' && d !== 'true') : v === d || (v !== '' && d !== '' && Number(v) === Number(d))
-    if (same && p.type !== 'output-file') continue
-    out[name] = v
+    // A later occurrence at the default clears an earlier value (last wins).
+    if (same && p.type !== 'output-file') delete out[name]
+    else if (p.type === 'output-file' && v === '') delete out[name]
+    else out[name] = v
   }
   return out
 }
@@ -158,6 +167,12 @@ const listed = (cell) => {
   return Number.isNaN(d) || Math.abs(d) >= SHIFT_MIN_DA
 }
 const en = (n) => Number(n).toLocaleString('en-US')
+
+/// The spectra that contributed taxon evidence, from a run's stdout.
+export function speciesEvidence(stdout) {
+  const m = /^Species: (\d+) spectra contributed taxon evidence/m.exec(stdout || '')
+  return m ? Number(m[1]) : null
+}
 
 /// The numbers the GUI must show for output @p e (an expectedViews entry):
 /// { what, value } pairs, compared with what PROBE reads off the page
@@ -194,11 +209,15 @@ export function numbers(e) {
       const name = header.indexOf('name')
       const obs = header.indexOf('observed')
       if (!rows.length) return []
-      // Decision 1: below the cutoff the ranking reads "too little evidence".
-      if (!PENDING_DECISIONS.speciesDisplay && Number(rows[0][obs]) < SPECIES_DISPLAY_MIN)
+      // Decision 1: below the cutoff of the CLI call, on the spectra that
+      // contributed taxon evidence (stdout "Species: N spectra contributed"),
+      // the ranking reads "too little evidence".
+      if (!PENDING_DECISIONS.speciesDisplay && e.evidence != null && e.evidence < SPECIES_DISPLAY_MIN)
         return [{ what: 'shows', value: 'too little evidence' }, { what: 'taxa', value: rows.length }]
-      // A tie at the top reads "No single leader" (SpeciesPanel).
-      const tie = rows.length > 1 && rows[1][0] === rows[0][0] && Number(rows[1][obs]) === Number(rows[0][obs])
+      // A tie at the top reads "No single leader" (SpeciesPanel): the same
+      // observed and the same adjusted count.
+      const adj = header.indexOf('adjusted')
+      const tie = rows.length > 1 && rows[1][0] === rows[0][0] && Number(rows[1][obs]) === Number(rows[0][obs]) && (adj < 0 || Number(rows[1][adj]) === Number(rows[0][adj]))
       return [
         { what: 'top taxon', value: tie ? 'No single leader' : rows[0][name], exact: true },
         { what: 'top taxon spectra', value: Number(rows[0][obs]) },
@@ -223,7 +242,7 @@ export const PROBE = String.raw`
 const e = arguments[0]
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const norm = (s) => (s || '').replace(/\s+/g, ' ').trim()
-const until = async (fn, ms = 6000) => { const end = Date.now() + ms; for (;;) { const v = fn(); if (v) return v; if (Date.now() > end) return null; await sleep(50) } }
+const until = async (fn, ms = 6000) => { const end = Date.now() + ms; for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) return null; await sleep(50) } }
 const visible = (el) => !!el && el.getClientRects().length > 0
 const nav = document.querySelector('nav[aria-label="Views"] button[data-view="results"]')
 if (nav && nav.getAttribute('aria-current') !== 'page') nav.click()
@@ -236,9 +255,9 @@ const open = async (id) => {
   // The panel must be the selected tab's, and settled: the same text twice, 150 ms apart.
   const ok = await until(() => t.getAttribute('aria-selected') === 'true' && document.getElementById('tabpanel')?.getAttribute('aria-labelledby') === 'tab-' + id)
   if (!ok) return false
+  // Settled: the same non-empty text on two reads 150 ms apart, not loading.
   let last = null
-  await until(() => { const now = (document.getElementById('tabpanel') || {}).innerText || ''; const same = now === last && !/Loading|Reading/.test(now); last = now; return same }, 8000)
-  return true
+  return !!(await until(async () => { const now = (document.getElementById('tabpanel') || {}).innerText || ''; const same = now !== '' && now === last && !/Loading|Reading/.test(now); last = now; if (!same) await sleep(100); return same }, 10000))
 }
 const panel = () => document.getElementById('tabpanel')
 // The numbers of the tab shown.
@@ -265,15 +284,21 @@ const read = async (scope) => {
   if (taxa.length) seen.taxa = taxa.length
   const tx = p.querySelector('section[aria-label="Taxon ranking"] .taxon')
   if (tx) seen['top taxon'] = norm(tx.textContent)
-  const sub = p.querySelector('section[aria-label="Taxon ranking"] .headline .sub')
-  const sm = sub && /([\d,]+) spectra/.exec(norm(sub.textContent))
+  const sm = [...p.querySelectorAll('section[aria-label="Taxon ranking"] .headline .sub')].map((x) => /^([\d,]+) spectra/.exec(norm(x.textContent))).find(Boolean)
   if (sm) seen['top taxon spectra'] = Number(sm[1].replace(/,/g, ''))
   return seen
 }
-// A file row: its Reveal and its Open button, both for this very file (ProductFiles: title = the path).
+// A file row: its Reveal and its Open button, in the same row, both for
+// this very file (ProductFiles: title = the path; Reveal reads "<reveal>:
+// <label> (<file>)", Open has the aria-label "Open … with the default app").
 const fileRow = (root) => {
-  const bs = [...(root || document).querySelectorAll('.written-files button')].filter((b) => b.title === e.path && visible(b))
-  return bs.length >= 2 && bs.some((b) => /^Open /.test(b.getAttribute('aria-label') || '')) ? bs[0] : null
+  for (const row of (root || document).querySelectorAll('.written-files .written-file')) {
+    const bs = [...row.querySelectorAll('button')].filter((b) => b.title === e.path && visible(b))
+    const open = bs.find((b) => /^Open .* with the default app$/.test(b.getAttribute('aria-label') || ''))
+    const reveal = bs.find((b) => b !== open && norm(b.textContent).endsWith('(' + e.name + ')'))
+    if (open && reveal) return reveal
+  }
+  return null
 }
 const out = { ok: false, where: null, why: null, seen: {}, tabs: tabs().map((t) => t.id.replace(/^tab-/, '')) }
 if (e.anywhere || e.unknown) {
@@ -291,7 +316,8 @@ if (e.anywhere || e.unknown) {
   out.why = 'no tab shows ' + e.name + ' (' + e.label + ') as a view or a file row'
   return out
 }
-if (!(await open(e.tab))) { out.why = 'no ' + e.tab + ' tab (tabs: ' + out.tabs.join(', ') + ')'; return out }
+if (!document.getElementById('tab-' + e.tab)) { out.why = 'no ' + e.tab + ' tab (tabs: ' + out.tabs.join(', ') + ')'; return out }
+if (!(await open(e.tab))) { out.why = 'the ' + e.tab + ' tab did not settle'; return out }
 await sleep(100)
 const p = panel()
 if (e.segment) {
@@ -299,7 +325,9 @@ if (e.segment) {
   if (!b) { out.why = 'tab ' + e.tab + ' has no "' + e.segment + '" switch'; return out }
   if (b.getAttribute('aria-pressed') !== 'true') b.click()
   if (!(await until(() => b.getAttribute('aria-pressed') === 'true'))) { out.why = 'the "' + e.segment + '" switch does not select'; return out }
-  await sleep(200)
+  // The segment's table, loaded: a count or rows in its section.
+  const sec = b.closest('section') || p
+  if (!(await until(() => [...sec.querySelectorAll('.dt-count, table tbody tr, [role=row]')].find(visible)))) { out.why = 'the "' + e.segment + '" segment shows no table'; return out }
   out.where = e.tab + ' > ' + e.segment
   // The counts of this segment's table, not of another table on the tab.
   out.seen = await read(b.closest('section') || p)
@@ -308,6 +336,11 @@ if (e.segment) {
 } else if (e.section) {
   const s = await until(() => { const x = document.getElementById(e.section); return x && p.contains(x) && visible(x) ? x : null })
   if (!s) { out.why = 'tab ' + e.tab + ' has no #' + e.section; return out }
+  // The section shows the report: some content beyond its heading (the id
+  // may be the heading's; the section is then the one it labels).
+  const block = document.querySelector('[aria-labelledby="' + e.section + '"]') || s.closest('section') || s
+  const body = norm(block.innerText).replace(norm(s.textContent || ''), '')
+  if (body.length < 10) { out.why = '#' + e.section + ' is empty'; return out }
   out.where = e.tab + ' > #' + e.section
 } else if (e.text) {
   // A disclosure: its summary, and once open, a table with rows.

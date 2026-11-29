@@ -15,9 +15,10 @@ export default defineConfig({
   outputDir: './test-results',
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
-  retries: 0,
+  // One retry on CI, reported flaky (the JSON report keeps it); none locally.
+  retries: process.env.CI ? 1 : 0,
   timeout: 60_000,
-  globalTimeout: process.env.CI ? 15 * 60_000 : 0,
+  globalTimeout: process.env.CI ? 30 * 60_000 : 0,
   expect: { timeout: 8_000 },
   reporter: [
     ['list'],

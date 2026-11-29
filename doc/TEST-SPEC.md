@@ -21,10 +21,17 @@ result a run writes, and every number it shows must equal the file.
 - **Public data only.** Small fixtures live in the repository
   (`test/fixtures`, see its README). Larger files are pinned by URL and sha256
   (section 3). No private or vendor-confidential file is used.
-- **CI runs on GitHub-hosted runners only.** Pull requests run the fast tier
-  inside ctest (`spec_fast_test`, about 10 s, offline). Everything else runs
-  nightly or on dispatch in `.github/workflows/test-matrix.yml`. The release
-  workflows are not changed.
+- **CI runs on GitHub-hosted runners only.** There are three tiers (6.6):
+  - **Pull requests.** The fast tier runs inside ctest
+    (`spec_fast_test`, about 10 s, offline).
+  - **The CLI matrix.** `.github/workflows/test-matrix.yml` runs on four
+    platforms, nightly and on dispatch.
+  - **The GUI matrix.** `.github/workflows/gui-matrix.yml` runs the real app
+    on Linux and Windows and the replay on macOS. It is a target of its own:
+    a feature-release tag vX.Y.0, a pull request labelled `gui-full-test`,
+    or a dispatch. It never runs nightly or on every pull request.
+
+  The release workflows are not changed, and neither matrix gates them.
 - **Test changes and fixes are kept apart.** A defect the new tests find is
   not fixed on the test branch. It goes to `output/test-spec/DEFECTS.md`
   with a repro, and the test marks it as a known defect: `xfail` in the
@@ -43,7 +50,7 @@ Every item names what decides pass or fail:
 | **invariant** | A relation between outputs, or between an output and stdout. The tag count on stdout, minus the subsumed tags, equals the rows of `-out`. The census has one row per MS/MS spectrum (`ms2_total`), and its status counts equal the summary's `count_*`. The ranking is a permutation of the census with ranks 1..N. Glyco rows match the `Glyco:` line. Every placed spectrum carries a reported tag (and with `-subsume_tags off`, every placed tag). Every kept shortlist protein is in the reduced FASTA, which the engine configuration names. `-out_spectra` holds exactly the spectra with tags. Every `-> file` on stdout exists. | `contracts.INVARIANTS` |
 | **error contract** | A refusal or failure. It gives the documented exit code (README "Exit codes": 1, 2, 3, 4, 5, 6, 11, 13) and names the reason, and the fix where the CLI gives one, on stderr. A refusal before tagging leaves no output behind (`no_files`). Exit 13 (an empty shortlist) writes the tags and the shortlist but not the reduced FASTA or the configuration, and the case asserts exactly that. | `expect.exit`, `stderr`, `no_files`, `absent` |
 | **alternatives** | Builds differ in what they can read: a Thermo `.raw` needs the .NET runtime, a Bruker `.d` needs OpenTIMS. Such a case passes only if it ends in one of its documented branches (read, or the named refusal). The branch taken goes to `_branch.txt` and the results JSON. A refusal branch marked `unless_capability` is not acceptable when the runner is told that the build has that reader (`--capability thermo --capability bruker`). test-matrix.yml passes both for every bundle, because they all ship the readers, so a broken reader fails. | `expect.alternatives` |
-| **CLI = GUI** | Each workflow has a CLI reference case (`gui_ref` in the matrix). The argv the GUI starts for that workflow must give the CLI the same settings as that case: `oracle.normalizeArgv`, which leaves out paths, `-threads`, `-progress` and options at their CLI default. The live replay (macOS) checks this on the request the GUI sends. The real-app specs (Linux, Windows) check it on the argv History recorded. Both also check that the same outputs are asked for, option by option. A GUI run, re-run on the CLI from its History argv, writes byte-identical TSV, JSON and FASTA files. | `replay.spec.ts` (live), `visibility.test.mjs`, `cli-consistency.test.tsx` |
+| **CLI = GUI** | Each workflow has a CLI reference case (`gui_ref` in the matrix). The argv the GUI starts for that workflow must give the CLI the same settings as that case. `oracle.normalizeArgv` decides this:<br>• it leaves out `-out`, `-threads`, `-progress`, `-data_paths` and options at their CLI default;<br>• a repeated option counts by its last value;<br>• an option the manifest does not know stays in, marked `?`;<br>• input files, `-in` included, are compared by their content hash on the real app, and by name in the replay, whose paths are virtual.<br>On macOS the argv comes from the shipped Rust `build_args`, built in gui-matrix.yml. Only the workflows' default settings are compared: a changed Settings value relies on `cli-consistency.test.tsx` (open gap). The live replay (macOS) checks this on the request the GUI sends. The real-app specs (Linux, Windows) check it on the argv History recorded. Both also check that the same outputs are asked for, option by option. A GUI run, re-run on the CLI from its History argv, writes byte-identical TSV, JSON and FASTA files. | `replay.spec.ts` (live), `visibility.test.mjs`, `cli-consistency.test.tsx` |
 | **visibility** | Every output of a run can be reached in Results, as a view or as a file row with Reveal and Open. A file row needs both buttons for that very path. A disclosure needs rows once it is open. A segment needs to select. The probe waits until the selected tab's panel has settled. The real-app spec also fails when the run wrote a file that no option of its argv names, so the oracle cannot miss it. | `gui/e2e-real/oracle.mjs` |
 | **number equality** | The totals the GUI shows equal the files:<br>• "Showing X of Y": Y equals the tag rows.<br>• "N rows" of the shortlist, triage, glyco, placement and mass-shift tables equals the file rows. The count is read from the selected segment's own table. The mass-shift tables list shifts of 0.5 Da or more (`results/unshifted.tsx`), and the line under each table must count the rest.<br>• The QC page shows `count_ms2` and the instrument, matched as whole tokens: 139 does not match 1,139.<br>• The species ranking has one row per file row. The top taxon (or "No single leader" on a tie) and its spectra are those of the file.<br>• The Overview shows the log's MS/MS count.<br>A file that cannot be read is a failure, not an empty comparison. | `oracle.numbers`, `compareNumbers` |
 | **metamorphic** | Relations that hold without a known answer. Tag filters commute. Raising the E-value cutoff only adds rows. An export holds what the view shows. | `pw:p3.spec.ts` |
@@ -324,10 +331,14 @@ its real CLI:
   the portable linux-x64 CLI of the newest green ci.yml run, through
   `FASTAG_BIN`, with the taxonomy index copied beside it. Script:
   `e2e-real/run-linux.sh`.
-- **Windows.** The test installs the latest release (or `release_tag`) per
-  user with the NSIS installer (`/S /CurrentUser`) and runs its bundled CLI.
-  Script: `e2e-real/run-windows.ps1`. ci.yml builds a Windows installer only
-  for tags and dry runs, so Windows tests the release, not the ref.
+- **Windows.** The test installs the app per user with the NSIS installer
+  (`/S /CurrentUser`) and runs its bundled CLI. On a vX.Y.0 tag the installer
+  is that tag's windows.yml build. Otherwise it is the latest release (or
+  `release_tag`): ci.yml and windows.yml build a Windows installer only for
+  tags and dry runs, so a branch is tested on Windows against the release.
+  Script: `e2e-real/run-windows.ps1`. On a workstation it leaves FASTag's
+  settings and History alone, and `-Fresh`, which CI passes, empties them
+  first. It stops only the processes it started.
 
 Each workflow is run through Setup as a user runs it: the task tile,
 Continue, Choose file…, and the database typed into its field. The test then
@@ -413,7 +424,7 @@ under the spec runner are the automated real-binary checks on macOS.
 | CLI under test | ci.yml bundle `FASTag-bundle-macos-arm64` (or the release dmg) | ci.yml `FASTag-linux-x64-portable` (or the release tarball) | ci.yml `FASTag-linux-arm64-portable` (or the release tarball) | release zip |
 | CLI spec cases | full tier | full tier | full tier | full tier |
 | ctest (PRs, ci.yml/windows.yml) | `spec_fast_test`, `spec_coverage_test` | same | same | same (skips without python3) |
-| GUI | e2e suite + replay (Chromium, WebKit) | real app, WebKitGTK, tauri-driver, real CLI | none (PLAT-LNX-04 open) | installed release app, WebView2, tauri-driver |
+| GUI (gui-matrix.yml only) | e2e suite + replay (Chromium, WebKit), argv from the Rust `build_args` | real app built from the ref, WebKitGTK, tauri-driver, real CLI | none (PLAT-LNX-04 open) | installed app (the tag's windows.yml build on a tag, else the release), WebView2, tauri-driver |
 | Real window | manual (6.4) | automated | — | automated |
 
 | ID | Item |
@@ -428,24 +439,31 @@ under the spec runner are the automated real-binary checks on macOS.
 | PLAT-LNX-04 | Linux arm64: real app via tauri-driver |
 | PLAT-WIN-01 | Windows x64: CLI spec suite (release zip) |
 | PLAT-WIN-02 | Windows x64: installed app (WebView2) + bundled CLI via tauri-driver |
-| PLAT-ALL-01 | Coverage report as a CI artifact |
+| PLAT-ALL-01 | Coverage report as a CI artifact (test-matrix.yml for the CLI, gui-matrix.yml for the GUI) |
+| PLAT-ALL-02 | The GUI matrix is a target of its own: vX.Y.0 tags, PRs labelled gui-full-test, dispatch; never nightly or on every PR; locally `npm run test:gui-matrix` |
 
-### 6.6 The workflow (`.github/workflows/test-matrix.yml`)
+### 6.6 The workflows, and when to run what
 
-The workflow runs nightly (02:17 UTC) and on `workflow_dispatch` with these
-inputs: `cli_source` (ci or release), `cli_ref`, `release_tag`, `tier` and
-`gui`. Its jobs:
+| What | When | Where |
+|---|---|---|
+| fast spec tier and traceability check | every pull request and push: ctest `spec_fast_test`, `spec_coverage_test` | ci.yml, windows.yml (unchanged jobs) |
+| CLI matrix: the full tier on four platforms, coverage report `coverage` | nightly (02:17 UTC) and `workflow_dispatch` (`cli_source`, `cli_ref`, `release_tag`, `tier`) | `test-matrix.yml` |
+| GUI matrix: real app on Linux and Windows, replay and the e2e suite on macOS, coverage report `coverage-gui` | a **feature-release tag vX.Y.0** (patch tags vX.Y.Z, Z > 0, do not run it); a pull request **labelled `gui-full-test`** (each push while the label is on); `workflow_dispatch` (`platforms`: all, macos, linux, windows) | `gui-matrix.yml` |
+| the same GUI matrix on one machine | before a feature release, after a large GUI change | `cd gui && npm run test:gui-matrix -- [--fastag <CLI>] [--app <app>]` (`gui/e2e-real/gui-matrix.mjs`; macOS replay, Linux real app, Windows installed app) |
 
-- `cli`: the four platforms.
-- `gui-replay`: macOS.
-- `gui-linux` and `gui-windows`.
-- `coverage`: merges every result into `coverage.md` and `coverage.json`
-  (artifact `coverage`, and the job summary) and fails on a broken
-  traceability reference.
+On a vX.Y.0 tag the GUI matrix runs beside the release workflows and gates
+none of them. It waits for that tag's ci.yml build (the Linux and macOS CLI)
+and windows.yml build (the Windows installer); `tools/fetch_test_cli.sh`
+fetches them with `CLI_SHA`. **Check a feature release against its
+gui-matrix run before the release is announced.** For a release-candidate
+branch, add the `gui-full-test` label to its pull request. For a large GUI
+change, label the pull request or dispatch the workflow.
 
-The workflow writes no cache. tauri-driver is restored from ci.yml's and
-windows.yml's caches and built when missing. Pull requests do not run this
-workflow.
+Neither workflow builds FASTag, and neither writes a cache. The CLI comes from
+the newest green ci.yml run, or from the commit's own run on a tag, or from a
+release. tauri-driver is restored from the caches ci.yml and windows.yml keep,
+and built when missing. A pull request without the label starts no runner
+for gui-matrix.yml: its only job is skipped.
 
 ## 7. The GUI
 
@@ -514,7 +532,7 @@ suites. RUN and RESULTS are the new real-output tests.
 | GUI-R-TAGS-DBHIT | Tags: database hit column and protein positions |
 | GUI-R-SPECTRUM | Spectrum: ladder on the dumped peaks, navigation, zoom |
 | GUI-R-SPECTRUM-ALIGN | Spectrum: alignment on the database |
-| GUI-R-QC | QC: summary tiles, sections, All values = file rows |
+| GUI-R-QC | QC: summary tiles, sections, the file's MS/MS count and instrument shown |
 | GUI-R-SHIFT-PLACEMENTS | Mass shifts › Placements = recon rows |
 | GUI-R-SHIFT-TABLE | Mass shifts › Mass-shift table = delta rows |
 | GUI-R-SHIFT-RESIDUE | Mass shifts › By residue (matrix, pooled tables, export) |
@@ -576,7 +594,10 @@ output option to its place:
 | `alkylation_tags_out`, `check_header_out`, `out_spectra` | anywhere, as a view or a file row |
 
 `oracle.test.mjs` fails when an output option of the manifest, or a file
-product of `setup/products.ts`, has no entry. The removed options
+product of `setup/products.ts`, has no entry. When a run also writes the
+ranking (`census_sorted_out`), its census table (`census_out`) has no view of
+its own. The ranking shows the same rows, and the CLI cases check that it
+does (`census_consistent`). The removed options
 `label_discovery_out` and `search_shifts_out` write nothing.
 
 **Every number the GUI shows equals the file.** Section 2 lists the number
@@ -589,7 +610,7 @@ build, WebKitGTK and WebView2 are judged by the same code.
 | GUI-V-01 | Every output the CLI writes for a run is visible: a view, or a file row with Reveal/Open |
 | GUI-V-02 | The oracle knows every output option of the manifest |
 | GUI-N-01 | Tags: 'Showing X of Y' total = rows of the tags file |
-| GUI-N-02 | QC: All values (N) = rows of the QC report; tiles = file values |
+| GUI-N-02 | QC: the tiles show the file's values (`count_ms2`, instrument, whole tokens) |
 | GUI-N-03 | Tables (shortlist, triage, placements, mass-shift, glyco): 'N rows' = file rows |
 | GUI-N-04 | Species: ranking rows and top taxon = file |
 | GUI-N-05 | Overview figures = the reports (MS2 count, tags, calls) |
@@ -687,6 +708,17 @@ profile or centroided, already hold on main and are enforced.
   separately, so a test suite that merely exists is not read as coverage.
   With results, an item is verified only when no platform failed it. The
   report gives the result per platform for the spec cases.
+- **What a result says.**
+  - **Known defect or pending decision.** A test that passed only because
+    of a known defect (a `KNOWN_GAPS` output, an `xfail` case) or a pending
+    owner decision is reported as **xfail**, not as a pass, and so is the
+    item.
+  - **Platforms.** `--expect-platforms` (test-matrix.yml lists the four)
+    makes a case reference **incomplete** unless every platform passed it.
+    Each test workflow reports its own part: the CLI items in test-matrix.yml,
+    the GUI items in gui-matrix.yml.
+  - **Option count.** The count of options set separates those a spec case
+    runs from those only named in a ctest script.
 - **The report.** `python3 test/spec/coverage.py [--results 'spec-*.json']
   [--pw-json replay-results.json e2e-results.json] [--node-json
   'visibility-*.json'] --md coverage.md --json coverage.json`. For every ID

@@ -207,11 +207,14 @@ class Fixtures:
             return None
         f = self.spec.get(fid)
         if f is None:
-            raise SystemExit(f"unknown fixture {fid}")
+            raise FixtureError(f"unknown fixture {fid}")
         try:
             path = self._make(fid, f)
         except FixtureError:
             raise
+        except OSError as e:
+            # A cache that cannot be written is a broken setup, not an absent download.
+            raise FixtureError(f"fixture {fid}: {e}")
         except Exception as e:  # noqa: BLE001
             self.missing[fid] = str(e)
             return None
@@ -228,6 +231,8 @@ class Fixtures:
         name = f.get("name") or fid
         out = os.path.join(self.cache, name)
         if "url" in f:
+            if os.path.exists(out) and sha256(out) != f["sha256"] and self.offline:
+                raise FixtureError(f"fixture {fid}: the cached {out} has sha256 {sha256(out)}, not the pinned {f['sha256']}")
             if not (os.path.exists(out) and sha256(out) == f["sha256"]):
                 if self.offline:
                     raise RuntimeError("offline: not downloaded")
@@ -365,14 +370,14 @@ class Runner:
         self.results[c["id"]] = {"id": c["id"], "status": "running"}
         t0 = time.time()
         cdir = os.path.join(self.work, re.sub(r"[^A-Za-z0-9._-]", "_", c["id"]))
+        res = {"id": c["id"], "covers": c.get("covers", []), "dir": cdir, "tier": c.get("tier", "full")}
         if os.path.exists(cdir):
             shutil.rmtree(cdir)
         os.makedirs(cdir)
-        res = {"id": c["id"], "covers": c.get("covers", []), "dir": cdir, "tier": c.get("tier", "full")}
         try:
             try:
                 errs, argv = self._run(c, cdir)
-            except CaseError as e:
+            except (CaseError, FixtureError) as e:
                 errs, argv = [str(e)], []
             except Skip:
                 raise
@@ -388,7 +393,9 @@ class Runner:
             # expected and reported as xfail; a pass (xpass) says the defect
             # may be fixed and the marker should go.
             if c.get("xfail"):
-                xf = c["xfail"] if isinstance(c["xfail"], dict) else {"id": c["xfail"], "match": ""}
+                xf = c["xfail"] if isinstance(c["xfail"], dict) else {"id": c["xfail"]}
+                if not xf.get("match"):
+                    raise SystemExit(f"case {c['id']}: xfail needs a match (the error the defect gives)")
                 res["xfail"] = xf["id"]
                 # Only the failure the defect describes is expected; any other is a failure.
                 if not errs:
@@ -444,6 +451,9 @@ class Runner:
         exp = c.get("expect", {})
         for s in exp.get("skip_if", []):
             if re.search(s["stderr"], r.stderr + r.stdout, re.M):
+                # Not a skip when the runner was told the build has it (--capability taxonomy).
+                if s.get("capability") in self.caps:
+                    return [f"{s['reason']}, but this build must have {s['capability']}"], argv
                 raise Skip(s["reason"])
         ctx = C.Ctx(c, argv, r.stdout, r.stderr, cdir, self.version, input_path)
         alts = exp.get("alternatives")
@@ -519,6 +529,10 @@ class Runner:
                     files = {n: n for n in names}
                     if not names:
                         errs.append(f"same_as {same['case']}: that case wrote no files")
+                    # Both ways: a file only this run wrote differs too.
+                    extra = sorted(f for f in os.listdir(ctx.workdir) if not f.startswith("_") and f not in names)
+                    if extra:
+                        errs.append(f"same_as {same['case']}: this run also wrote {extra}, that one did not")
                 for mine, theirs in files.items():
                     if not os.path.exists(ctx.path(mine)):
                         errs.append(f"same_as: {mine} missing here, {same['case']} wrote it")
@@ -660,7 +674,8 @@ def main() -> int:
         junit(results, a.junit)
     if n["fail"] or n["xpass"]:
         return 1
-    return 77 if n["pass"] == 0 else 0
+    # 77 (ctest SKIP) only when nothing ran at all: every case skipped.
+    return 77 if n["skip"] == len(results) else 0
 
 
 if __name__ == "__main__":

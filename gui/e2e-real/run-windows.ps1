@@ -2,16 +2,21 @@
   The visibility specs (visibility.test.mjs) against an INSTALLED Windows app
   and its bundled CLI (test-matrix.yml job gui-windows).
 
-    run-windows.ps1 -App <install dir>\fastag.exe -Out <dir>
+    run-windows.ps1 -App <install dir>\fastag.exe -Out <dir> [-Fresh]
 
   tauri-driver must be on PATH; msedgedriver.exe is fetched for the
-  WebView2 runtime this machine has (the versions must match). The app's
-  settings and history start empty, as after a fresh install.
+  WebView2 runtime this machine has (the versions must match; one folder per
+  runtime version). -Fresh (CI) empties the app's settings and history
+  first, as after a fresh install; without it (a workstation) they are left
+  alone, and the specs' runs are added to History. Only the processes this
+  script started are stopped at the end.
 #>
 param(
   [Parameter(Mandatory = $true)][string]$App,
-  [Parameter(Mandatory = $true)][string]$Out
+  [Parameter(Mandatory = $true)][string]$Out,
+  [switch]$Fresh
 )
+$t0 = Get-Date
 $ErrorActionPreference = 'Stop'
 $GUI = Split-Path $PSScriptRoot -Parent
 $REPO = Split-Path $GUI -Parent
@@ -21,7 +26,7 @@ $wv = (Get-ItemProperty $key -ErrorAction SilentlyContinue).pv
 if (-not $wv) { $wv = (Get-ItemProperty ($key -replace 'WOW6432Node\\', '') -ErrorAction SilentlyContinue).pv }
 if (-not $wv) { throw 'no WebView2 runtime version in the registry' }
 $arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'win64' }
-$drv = Join-Path $Out 'edgedriver'
+$drv = Join-Path $Out "edgedriver-$wv"
 if (-not (Test-Path "$drv\msedgedriver.exe")) {
   New-Item -ItemType Directory -Force $drv | Out-Null
   Invoke-WebRequest "https://msedgedriver.microsoft.com/$wv/edgedriver_$arch.zip" -OutFile "$drv\d.zip"
@@ -36,7 +41,7 @@ $env:E2E_REFUSED = Join-Path $REPO 'test\fixtures\dia_like.mzML'
 # A release installer carries the taxonomy index.
 $tax = Join-Path (Split-Path $env:FASTAG_APP -Parent) 'resources\fastag\share\FASTag\taxonomy'
 if ((Test-Path "$tax\tax_k7.ftz") -or (Test-Path "$tax\tax_k7.taxdb")) { $env:E2E_SPECIES = '1' }
-Remove-Item -Recurse -Force "$env:APPDATA\de.openms.fastag", "$env:LOCALAPPDATA\de.openms.fastag" -ErrorAction SilentlyContinue
+if ($Fresh) { Remove-Item -Recurse -Force "$env:APPDATA\de.openms.fastag", "$env:LOCALAPPDATA\de.openms.fastag" -ErrorAction SilentlyContinue }
 $log = Join-Path $Out 'tauri-driver.log'
 $d = Start-Process tauri-driver -ArgumentList '--port', '4444', '--native-driver', "$drv\msedgedriver.exe" -PassThru -NoNewWindow -RedirectStandardOutput $log -RedirectStandardError "$log.err"
 try {
@@ -51,7 +56,10 @@ try {
   Pop-Location
 } finally {
   Stop-Process -Id $d.Id -Force -ErrorAction SilentlyContinue
-  Get-Process msedgedriver -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-  Get-Process fastag -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+  # Only what this run started: the driver, and the app at -App (and its CLI) started since $t0.
+  $mine = @(Get-CimInstance Win32_Process | Where-Object {
+      ($_.Name -eq 'msedgedriver.exe' -and $_.ExecutablePath -like "$drv*") -or
+      ($_.ExecutablePath -and $_.ExecutablePath.StartsWith((Split-Path $env:FASTAG_APP -Parent), [StringComparison]::OrdinalIgnoreCase) -and $_.CreationDate -gt $t0) })
+  $mine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 exit $code

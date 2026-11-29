@@ -26,11 +26,15 @@ command -v WebKitWebDriver >/dev/null || { echo "run-linux.sh: WebKitWebDriver i
 mkdir -p "$E2E_OUT"
 tauri-driver --port 4444 > "$E2E_OUT/tauri-driver.log" 2>&1 &
 DRIVER=$!
-trap 'kill $DRIVER 2>/dev/null || true; pkill -f -- "$FASTAG_APP" 2>/dev/null || true; rm -rf "$XDG"' EXIT
+# The app is stopped by its own path only (the debug build or FASTAG_APP).
+trap 'kill $DRIVER 2>/dev/null || true; pkill -f -- "^$FASTAG_APP" 2>/dev/null || true; rm -rf "$XDG"' EXIT
+ready=0
 for _ in $(seq 1 100); do
-  curl -fsS http://127.0.0.1:4444/status >/dev/null 2>&1 && break
   kill -0 $DRIVER 2>/dev/null || { cat "$E2E_OUT/tauri-driver.log"; exit 1; }
+  curl -fsS http://127.0.0.1:4444/status >/dev/null 2>&1 && { ready=1; break; }
   sleep 0.2
 done
+# Ours, and up: another driver on the port would answer for a dead one.
+[ "$ready" = 1 ] && kill -0 $DRIVER 2>/dev/null || { echo "run-linux.sh: tauri-driver did not come up on :4444" >&2; cat "$E2E_OUT/tauri-driver.log"; exit 1; }
 cd "$GUI"
 node --test --test-concurrency=1 --test-reporter=spec e2e-real/visibility.test.mjs

@@ -1,0 +1,314 @@
+name: gui-matrix
+
+# The cross-platform GUI matrix (doc/TEST-SPEC.md 6.6): the real app with the
+# real CLI through tauri-driver on Linux (WebKitGTK) and Windows (WebView2),
+# and on macOS the real-output replay plus the whole Playwright suite. Each
+# run checks that every output is visible, that every number equals its file,
+# that the GUI's argv matches the CLI reference case, and that GUI run = CLI
+# run.
+#
+# When it runs, and only then:
+# - a feature-release tag vX.Y.0 (not a patch tag vX.Y.Z, Z > 0). It runs
+#   beside the release workflows, waiting for that tag's ci.yml / windows.yml
+#   builds, and gates nothing. Check it before announcing the release;
+# - a pull request labelled gui-full-test, for a large GUI change (again on
+#   each push while the label is on);
+# - workflow_dispatch, optionally for one platform.
+# Not nightly, not on every pull request. Locally: `npm run test:gui-matrix`
+# in gui/ (gui/e2e-real/gui-matrix.mjs) runs this platform's part.
+
+on:
+  push:
+    tags: ['v*.*.0']
+  pull_request:
+    types: [labeled, synchronize, reopened]
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: 'Platforms to run'
+        type: choice
+        options: [all, macos, linux, windows]
+        default: all
+      cli_source:
+        description: 'CLI: ci (newest green ci.yml run of cli_ref) or release'
+        type: choice
+        options: [ci, release]
+        default: ci
+      cli_ref:
+        description: 'Branch whose green ci.yml run provides the CLI (cli_source ci)'
+        default: main
+      release_tag:
+        description: 'Release of the Windows app (and of the CLI for cli_source release); empty: latest'
+        default: ''
+
+concurrency:
+  group: gui-matrix-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  CLI_SOURCE: ${{ inputs.cli_source || 'ci' }}
+  CLI_REF: ${{ inputs.cli_ref || 'main' }}
+  RELEASE_TAG: ${{ inputs.release_tag }}
+  # A tag run tests that tag's own builds (tools/fetch_test_cli.sh waits for them).
+  CLI_SHA: ${{ github.ref_type == 'tag' && github.sha || '' }}
+  CLI_RUN_BRANCH: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+  TAXDB_TAG: taxonomy-k7-20260901
+  TAXDB_SHA256: 520d93229df807e45b0e6fdf4d8d20c7aad95b73952749cb041c3e54de474a4b
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  # Whether this event runs the matrix, and on which platforms.
+  plan:
+    # A pull request without the label starts no runner at all.
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'gui-full-test')
+    runs-on: ubuntu-24.04
+    outputs:
+      macos: ${{ steps.p.outputs.macos }}
+      linux: ${{ steps.p.outputs.linux }}
+      windows: ${{ steps.p.outputs.windows }}
+    steps:
+      - id: p
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref_name }}
+          PLATFORMS: ${{ inputs.platforms || 'all' }}
+          LABELLED: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'gui-full-test') }}
+        run: |
+          set -euo pipefail
+          run=false
+          case "$EVENT" in
+            workflow_dispatch) run=true ;;
+            push) [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.0$ ]] && run=true ;;
+            pull_request) [ "$LABELLED" = true ] && run=true ;;
+          esac
+          for p in macos linux windows; do
+            on=false
+            if [ "$run" = true ] && { [ "$PLATFORMS" = all ] || [ "$PLATFORMS" = "$p" ]; }; then on=true; fi
+            echo "$p=$on" >> "$GITHUB_OUTPUT"
+          done
+          echo "event $EVENT ($REF): run=$run, platforms $PLATFORMS"
+
+  # macOS: no WebDriver for WKWebView, so the views are checked on the e2e
+  # build against outputs the CLI wrote on this runner (replay), and the e2e
+  # suite runs in WebKit and Chromium too.
+  gui-replay:
+    needs: plan
+    if: needs.plan.outputs.macos == 'true'
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: The CLI (macOS bundle) with the taxonomy index
+        id: cli
+        run: bash tools/fetch_test_cli.sh macos-arm64 "$RUNNER_TEMP/cli"
+      - name: Real outputs of every workflow (the fast spec tier, with replay)
+        run: |
+          python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" --tier fast \
+            --capability thermo --capability bruker --capability taxonomy --source "${{ steps.cli.outputs.source }}" \
+            --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" --replay-out "$RUNNER_TEMP/replay" \
+            --json spec-gui-macos.json
+      - working-directory: gui
+        run: |
+          npm ci
+          npx playwright install chromium webkit
+          npm run build:e2e
+          node --test e2e-real/oracle.test.mjs
+      # The shipped argv builder (src-tauri build_args), so the live replay
+      # compares the argv the app would start, not a JavaScript spelling of it.
+      - name: The Rust build_args
+        working-directory: gui/src-tauri
+        run: |
+          mkdir -p resources/fastag
+          cargo build --example build_args
+          echo "BUILD_ARGS=$PWD/target/debug/examples/build_args" >> "$GITHUB_ENV"
+      - name: Real-output replay (Chromium, WebKit)
+        working-directory: gui
+        env:
+          CI: '1'
+          REPLAY_DIR: ${{ runner.temp }}/replay
+          REPLAY_JSON: ${{ github.workspace }}/gui/e2e-real/replay-results.json
+        run: npx playwright test -c e2e-real
+      # One retry, reported flaky; a budget of its own (e2e-web's 10-minute
+      # CI limit is sized for the Linux container ui.yml uses).
+      - name: The e2e suite on macOS (Chromium, WebKit)
+        if: always()
+        working-directory: gui
+        env:
+          CI: '1'
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/gui/e2e-web/e2e-results.json
+        run: npx playwright test -c e2e-web --reporter=list,json --retries 1 --global-timeout 2400000
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: gui-macos-arm64
+          path: |
+            spec-gui-macos.json
+            gui/e2e-real/replay-results.json
+            gui/e2e-web/e2e-results.json
+            gui/e2e-real/playwright-report
+            gui/e2e-real/test-results
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Linux: the app built from this ref (debug), its CLI the real one,
+  # driven through WebKitWebDriver.
+  gui-linux:
+    needs: plan
+    if: needs.plan.outputs.linux == 'true'
+    runs-on: ubuntu-22.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Tauri build deps, WebKitWebDriver, a display and a session bus
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q libwebkit2gtk-4.1-dev librsvg2-dev libgtk-3-dev webkit2gtk-driver xvfb dbus-x11
+      - name: Restore tauri-driver (ci.yml keeps it)
+        id: tauri-driver
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cargo/bin/tauri-driver
+          key: tauri-driver-2.1.0-ubuntu-22.04-${{ runner.arch }}
+      - name: Install tauri-driver
+        if: steps.tauri-driver.outputs.cache-hit != 'true'
+        run: |
+          rustup update stable --no-self-update
+          cargo +stable install tauri-driver --version 2.1.0 --locked
+      - name: The real CLI (portable linux-x64) with the taxonomy index
+        id: cli
+        run: |
+          bash tools/fetch_test_cli.sh linux-x64 "$RUNNER_TEMP/cli"
+      - name: Build the debug app
+        working-directory: gui
+        run: |
+          npm ci
+          mkdir -p src-tauri/resources/fastag
+          npx tauri build --debug --no-bundle
+          test -x src-tauri/target/debug/fastag
+          node --test e2e-real/oracle.test.mjs
+      - name: Visibility specs (real app, real CLI, WebKitGTK)
+        working-directory: gui
+        env:
+          E2E_SPECIES: '1'
+          FASTAG_BIN: ${{ steps.cli.outputs.bin }}
+        run: dbus-run-session -- xvfb-run -a -s "-screen 0 1440x900x24" bash e2e-real/run-linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: gui-linux-x64
+          path: gui/e2e-real/results
+          if-no-files-found: warn
+          retention-days: 30
+
+  # Windows: the installed app (NSIS, silent, per user) with its bundled CLI,
+  # through msedgedriver. A tag run installs that tag's windows.yml build;
+  # otherwise the release (ci.yml and windows.yml build no Windows
+  # installer for a branch).
+  gui-windows:
+    needs: plan
+    if: needs.plan.outputs.windows == 'true'
+    runs-on: windows-2022
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - name: Restore tauri-driver (windows.yml keeps it)
+        id: tauri-driver
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: ~/.cargo/bin/tauri-driver.exe
+          key: tauri-driver-2.1.0-windows-2022-${{ runner.arch }}
+      - name: tauri-driver
+        shell: pwsh
+        env:
+          CACHED: ${{ steps.tauri-driver.outputs.cache-hit }}
+        run: |
+          "$env:USERPROFILE\.cargo\bin" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          if ($env:CACHED -eq 'true' -and (Test-Path "$env:USERPROFILE\.cargo\bin\tauri-driver.exe")) { exit 0 }
+          cargo install tauri-driver --version 2.1.0 --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: The installer
+        id: app
+        shell: bash
+        env:
+          CLI_SOURCE: ${{ github.ref_type == 'tag' && 'ci' || 'release' }}
+        run: bash tools/fetch_test_cli.sh windows-gui "$RUNNER_TEMP/app"
+      - name: Install it per user
+        shell: pwsh
+        run: |
+          . ./tools/windows_install_lib.ps1
+          $i = Install-Fastag "${{ steps.app.outputs.installer }}" @('/CurrentUser') 'CurrentUser'
+          "FASTAG_APP_DIR=$($i.Dir)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+      - name: npm ci (the specs import gui/src)
+        working-directory: gui
+        run: npm ci
+      - name: Visibility specs (installed app, bundled CLI, WebView2)
+        shell: pwsh
+        run: |
+          ./gui/e2e-real/run-windows.ps1 -App "$env:FASTAG_APP_DIR\fastag.exe" -Out "$env:RUNNER_TEMP\e2e-real" -Fresh
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: gui-windows-x64
+          path: |
+            ${{ runner.temp }}/e2e-real/visibility-*.json
+            ${{ runner.temp }}/e2e-real/tauri-driver.log*
+          if-no-files-found: warn
+          retention-days: 30
+
+  coverage:
+    needs: [plan, gui-replay, gui-linux, gui-windows]
+    if: always() && (needs.plan.outputs.macos == 'true' || needs.plan.outputs.linux == 'true' || needs.plan.outputs.windows == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml==6.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: results
+      - name: Coverage report (GUI items; the CLI items are test-matrix.yml's)
+        run: |
+          set +e
+          python test/spec/coverage.py --results 'results/gui-*/spec-*.json' \
+            --pw-json 'results/gui-macos-*/**/replay-results.json' 'results/gui-macos-*/**/e2e-results.json' \
+            --node-json 'results/gui-*/visibility-*.json' 'results/gui-*/**/visibility-*.json' \
+            --md coverage.md --json coverage.json --check
+          rc=$?
+          sed -n '1,80p' coverage.md >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: coverage-gui
+          path: |
+            coverage.md
+            coverage.json
+          retention-days: 30

@@ -178,6 +178,8 @@ def c_tags(path: str, ctx: Ctx, opt: dict) -> list[str]:
         tag = r[col["tag"]]
         gaps = r[col["gapped"]] == "1"
         n = int(r[col["length"]]) if r[col["length"]].isdigit() else -1
+        if gaps and (n < 1 or not tag or not re.match(r"^[A-Z\[\]()0-9.+\-/]+$", tag)):
+            errs.append(f"tags: gapped row tag {tag!r} length {r[col['length']]}")
         if not gaps and (not RESIDUES.match(tag) or n != len(tag)):
             errs.append(f"tags: tag {tag!r} length column {r[col['length']]}")
         if not gaps and not (min(seeds) <= n <= max(seeds) + 2 * ext):
@@ -191,9 +193,10 @@ def c_tags(path: str, ctx: Ctx, opt: dict) -> list[str]:
             v = as_float(r[col[c]])
             if v is None or not (0 <= v <= 1):
                 errs.append(f"tags: {c} {r[col[c]]!r} not in [0,1]")
-        for c in ("charge", "extended", "gapped"):
-            if not r[col[c]].lstrip("-").isdigit():
-                errs.append(f"tags: {c} {r[col[c]]!r} is not an integer")
+        for c, ok in (("charge", lambda v: v >= 1), ("extended", lambda v: v in (0, 1)), ("gapped", lambda v: v in (0, 1))):
+            v = r[col[c]]
+            if not v.isdigit() or not ok(int(v)):
+                errs.append(f"tags: {c} {v!r} out of its domain")
         for c in ("nterm_mass", "cterm_mass"):
             if as_float(r[col[c]]) is None:
                 errs.append(f"tags: {c} {r[col[c]]!r} is not a number")
@@ -520,6 +523,9 @@ def i_census_consistent(ctx: Ctx, p: dict) -> list[str]:
     if p.get("sorted"):
         hs, srows = read_tsv(ctx.path(p["sorted"]))
         # The ranking holds the census rows themselves (each census column the same), reordered.
+        lost = [c for c in h if c not in hs]
+        if lost:
+            errs.append(f"census_sorted lacks census columns {lost[:5]}")
         shared = [c for c in h if c in hs]
         a = sorted(tuple(r[h.index(c)] for c in shared) for r in rows)
         b = sorted(tuple(r[hs.index(c)] for c in shared) for r in srows)
@@ -582,7 +588,7 @@ def i_delta_counts_consistent(ctx: Ctx, p: dict) -> list[str]:
     if p.get("recon"):
         hr, rrows = read_tsv(ctx.path(p["recon"]))
         placed = len({r[0] for r in rrows})
-        if num("ms2_placed") is None or num("ms2_placed") > placed:
+        if num("ms2_placed") != placed:
             errs.append(f"delta_counts ms2_placed={kv.get('ms2_placed')} but -recon_out places {placed} spectra")
     a, b, c = num("ms2_read"), num("ms2_tagged"), num("ms2_placed")
     if None in (a, b, c) or not (a >= b >= c):
@@ -595,21 +601,32 @@ def i_delta_counts_consistent(ctx: Ctx, p: dict) -> list[str]:
 def i_ids_match_recon(ctx: Ctx, p: dict) -> list[str]:
     """-recon_id_out holds identifications for the placed spectra: at least one
     when -recon_out has rows, and no spectrum that -recon_out did not place."""
+    import html
     _, rrows = read_tsv(ctx.path(p["recon"]))
     path = ctx.path(p["ids"])
     text = open(path, encoding="utf-8", errors="replace").read()
+    # The spectrum each identification names: mzTab spectra_ref, idXML
+    # spectrum_reference, mzIdentML spectrumID.
     if path.lower().endswith(".mztab"):
-        n = sum(1 for l in text.splitlines() if l.startswith("PSM\t"))
+        lines = text.splitlines()
+        head = next((l.split("\t") for l in lines if l.startswith("PSH\t")), [])
+        col = head.index("spectra_ref") if "spectra_ref" in head else -1
+        refs = [re.sub(r"^ms_run\[\d+\]:", "", l.split("\t")[col]) for l in lines if l.startswith("PSM\t") and col >= 0]
     elif path.lower().endswith(".idxml"):
-        n = len(re.findall(r"<PeptideIdentification\b", text))
+        refs = [html.unescape(x) for x in re.findall(r'<PeptideIdentification\b[^>]*\bspectrum_reference="([^"]*)"', text)]
     else:
-        n = len(re.findall(r"<SpectrumIdentificationResult\b", text))
-    placed = len({r[0] for r in rrows})
-    if rrows and n == 0:
-        return [f"{p['ids']} holds no identification, -recon_out places {placed} spectra"]
-    if n > len(rrows):
-        return [f"{p['ids']} holds {n} identifications, more than the {len(rrows)} placements"]
-    return []
+        refs = [html.unescape(x) for x in re.findall(r'<SpectrumIdentificationResult\b[^>]*\bspectrumID="([^"]*)"', text)]
+    placed = {r[0] for r in rrows}
+    errs = []
+    if placed and not refs:
+        errs.append(f"{p['ids']} holds no identification, -recon_out places {len(placed)} spectra")
+    stray = sorted(set(refs) - placed)
+    if stray:
+        errs.append(f"{p['ids']} identifies {len(stray)} spectra -recon_out did not place, e.g. {stray[0]!r}")
+    missing = sorted(placed - set(refs))
+    if missing:
+        errs.append(f"{len(missing)} placed spectra have no identification in {p['ids']}, e.g. {missing[0]!r}")
+    return errs
 
 
 def i_shortlist_fasta(ctx: Ctx, p: dict) -> list[str]:
@@ -618,7 +635,9 @@ def i_shortlist_fasta(ctx: Ctx, p: dict) -> list[str]:
     kept = {r[1] for r in rows if r[h.index("kept")] == "1"}
     text = open(ctx.path(p["fasta"]), encoding="utf-8", errors="replace").read()
     heads = {l[1:].split()[0] for l in text.splitlines() if l.startswith(">")}
-    miss = sorted(a for a in kept if a not in heads and not any(a in x for x in heads))
+    # An accession is the header's first word, or its UniProt middle field (sp|P12345|NAME).
+    ids = heads | {h.split("|")[1] for h in heads if h.count("|") >= 2}
+    miss = sorted(a for a in kept if a not in ids)
     return [f"kept accessions not in the reduced FASTA: {miss[:5]}"] if miss else []
 
 
@@ -636,7 +655,9 @@ def i_config_names_fasta(ctx: Ctx, p: dict) -> list[str]:
             s = line.split("#", 1)[0]
             if re.match(r"^\s*database_name\s*=", s):
                 db = s.split("=", 1)[1].strip()
-    return [] if os.path.basename(db.replace("\\", "/")) == name else [f"{p['config']} names the database {db!r}, not {name}"]
+    want = os.path.realpath(ctx.path(p["fasta"]))
+    got = os.path.realpath(db if os.path.isabs(db) else ctx.path(db))
+    return [] if got == want else [f"{p['config']} names the database {db!r}, not {p['fasta']} of this run"]
 
 
 def i_spectra_out_count(ctx: Ctx, p: dict) -> list[str]:
@@ -646,7 +667,12 @@ def i_spectra_out_count(ctx: Ctx, p: dict) -> list[str]:
     text = open(ctx.path(p["mzml"]), encoding="utf-8", errors="replace").read()
     m = re.search(r'<spectrumList[^>]*count="(\d+)"', text)
     got = int(m.group(1)) if m else -1
-    ids = set(re.findall(r'<spectrum [^>]*\bid="([^"]+)"', text))
+    import html
+    ids = {html.unescape(x) for x in re.findall(r'<spectrum [^>]*\bid="([^"]+)"', text)}
+    try:
+        ET.fromstring(text.encode("utf-8"))  # a complete, well-formed document
+    except ET.ParseError as e:
+        return [f"out_spectra is not well-formed XML: {e}"]
     errs = [] if got == len(want) else [f"out_spectra's spectrumList count is {got}, the tags table names {len(want)} spectra"]
     if ids != want:
         errs.append(f"out_spectra holds other spectra than the tags table: {len(ids - want)} extra, {len(want - ids)} missing")

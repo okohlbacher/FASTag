@@ -623,7 +623,8 @@
     "skip_if": [
      {
       "stderr": "-species: no taxdb",
-      "reason": "no taxonomy index (tax_k7) in this install: set FASTAG_TAXONOMY_DIR"
+      "reason": "no taxonomy index (tax_k7) in this install: set FASTAG_TAXONOMY_DIR",
+      "capability": "taxonomy"
      }
     ]
    }
@@ -652,7 +653,8 @@
     "skip_if": [
      {
       "stderr": "-species: no taxdb",
-      "reason": "no taxonomy index in this install"
+      "reason": "no taxonomy index in this install",
+      "capability": "taxonomy"
      }
     ]
    }
@@ -1067,7 +1069,8 @@
     "skip_if": [
      {
       "stderr": "-species: no taxdb",
-      "reason": "no taxonomy index in this install"
+      "reason": "no taxonomy index in this install",
+      "capability": "taxonomy"
      }
     ]
    }
@@ -2145,7 +2148,7 @@
    ],
    "xfail": {
     "id": "D-03",
-    "match": "timed out after"
+    "match": "^timed out after 120 s$"
    },
    "in": "ecoli-mzml",
    "timeout": 120,
@@ -2493,7 +2496,12 @@
       "args": [
        "-qc_out",
        "run.qc.tsv"
-      ]
+      ],
+      "outputs": {
+       "run.qc.tsv": {
+        "contract": "longform"
+       }
+      }
      },
      "w3": {
       "args": [
@@ -2511,7 +2519,24 @@
        "run.massgap.tsv",
        "-extension",
        "3"
-      ]
+      ],
+      "outputs": {
+       "run.recon.tsv": {
+        "contract": "nonempty"
+       },
+       "run.delta.tsv": {
+        "contract": "nonempty"
+       },
+       "run.delta_spectra.tsv": {
+        "contract": "nonempty"
+       },
+       "run.delta_counts.tsv": {
+        "contract": "keyvalue"
+       },
+       "run.massgap.tsv": {
+        "contract": "longform"
+       }
+      }
      },
      "w4": {
       "args": [
@@ -2519,11 +2544,18 @@
        "-extension",
        "2"
       ],
+      "outputs": {
+       "run.tags.species.tsv": {
+        "contract": "table",
+        "table": "species"
+       }
+      },
       "expect": {
        "skip_if": [
         {
          "stderr": "-species: no taxdb",
-         "reason": "no taxonomy index in this install"
+         "reason": "no taxonomy index in this install",
+         "capability": "taxonomy"
         }
        ]
       }
@@ -2546,7 +2578,18 @@
        "6",
        "-shortlist_min_spectra",
        "1"
-      ]
+      ],
+      "outputs": {
+       "run.shortlist.tsv": {
+        "contract": "nonempty"
+       },
+       "run.reduced.fasta": {
+        "contract": "fasta"
+       },
+       "run.search.json": {
+        "contract": "json"
+       }
+      }
      },
      "w6": {
       "args": [
@@ -2554,7 +2597,18 @@
        "-census_score",
        "-census_sorted_out",
        "run.census_sorted.tsv"
-      ]
+      ],
+      "outputs": {
+       "run.tags.census.tsv": {
+        "contract": "nonempty"
+       },
+       "run.tags.census_summary.tsv": {
+        "contract": "longform"
+       },
+       "run.census_sorted.tsv": {
+        "contract": "nonempty"
+       }
+      }
      },
      "w7": {
       "args": [
@@ -2567,7 +2621,21 @@
        "-glyco",
        "-extension",
        "2"
-      ]
+      ],
+      "outputs": {
+       "run.digest.tsv": {
+        "contract": "longform"
+       },
+       "run.label.tsv": {
+        "contract": "longform"
+       },
+       "run.alkylation.tsv": {
+        "contract": "longform"
+       },
+       "run.tags.glyco.tsv": {
+        "contract": "nonempty"
+       }
+      }
      }
     },
     "threads": {
@@ -3425,7 +3493,8 @@
        "skip_if": [
         {
          "stderr": "-species: no taxdb",
-         "reason": "no taxonomy index in this install"
+         "reason": "no taxonomy index in this install",
+         "capability": "taxonomy"
         }
        ]
       },
@@ -5336,31 +5405,30 @@
   },
   {
    "id": "GUI-D-01",
-   "title": "Species ranking display: one rule, the CLI call's 200-spectrum cutoff; below it the ranking reads 'too little evidence' (decision 1; pending on main)",
+   "title": "Species ranking display: one rule, the CLI call's 200-spectrum cutoff on the spectra that contributed evidence; below it the ranking reads 'too little evidence' (decision 1; pending on main)",
    "tests": [
-    "replay:decisions (DECISIONS.md 1, 2)"
+    "replay:decision 1a"
    ]
   },
   {
    "id": "GUI-D-02",
    "title": "No search database is suggested from a species ranking (decision 1; pending on main)",
    "tests": [
-    "replay:decisions (DECISIONS.md 1, 2)"
+    "replay:decision 1b"
    ]
   },
   {
    "id": "GUI-D-03",
    "title": "Run QC gives no verdict, and says whether the spectra are profile or centroided (decision 2)",
    "tests": [
-    "replay:decisions (DECISIONS.md 1, 2)"
+    "replay:decision 2"
    ]
   },
   {
    "id": "GUI-D-04",
    "title": "fasta_proteins stays 3 in the GUI: a Generate tags run with a Filter database sends -fasta_proteins 3 (decision 4)",
    "tests": [
-    "pw:dbhit.spec.ts#the Tags table names the protein",
-    "pending:a live replay of Generate tags with a Filter database (gui_ref with -fasta, -fasta_proteins 3)"
+    "pending:a gui_ref case of Generate tags with a Filter database (-fasta, -fasta_proteins 3) and its live replay and real-app run; the mock test pw:dbhit.spec.ts does not assert the argv"
    ]
   },
   {
@@ -5448,14 +5516,14 @@
    "id": "PLAT-MAC-02",
    "title": "macOS arm64: Playwright e2e build (Chromium, WebKit)",
    "tests": [
-    "workflow:test-matrix.yml#gui-replay"
+    "workflow:gui-matrix.yml#gui-replay"
    ]
   },
   {
    "id": "PLAT-MAC-03",
    "title": "macOS arm64: real-output replay (outputs made on the runner)",
    "tests": [
-    "workflow:test-matrix.yml#gui-replay"
+    "workflow:gui-matrix.yml#gui-replay"
    ]
   },
   {
@@ -5483,7 +5551,7 @@
    "id": "PLAT-LNX-03",
    "title": "Linux x64: real app (WebKitGTK) + real CLI via tauri-driver",
    "tests": [
-    "workflow:test-matrix.yml#gui-linux"
+    "workflow:gui-matrix.yml#gui-linux"
    ]
   },
   {
@@ -5504,14 +5572,24 @@
    "id": "PLAT-WIN-02",
    "title": "Windows x64: installed app (WebView2) + bundled CLI via tauri-driver",
    "tests": [
-    "workflow:test-matrix.yml#gui-windows"
+    "workflow:gui-matrix.yml#gui-windows"
    ]
   },
   {
    "id": "PLAT-ALL-01",
-   "title": "Coverage report as a CI artifact",
+   "title": "Coverage report as a CI artifact (test-matrix.yml for the CLI, gui-matrix.yml for the GUI)",
    "tests": [
-    "workflow:test-matrix.yml#coverage"
+    "workflow:test-matrix.yml#coverage",
+    "workflow:gui-matrix.yml#coverage-gui"
+   ]
+  },
+  {
+   "id": "PLAT-ALL-02",
+   "title": "The GUI matrix is a target of its own: feature-release tags vX.Y.0, PRs labelled gui-full-test, dispatch (one platform or all); never nightly or on every PR; locally npm run test:gui-matrix",
+   "tests": [
+    "workflow:gui-matrix.yml#gui-full-test",
+    "workflow:gui-matrix.yml#v[0-9]+",
+    "node:e2e-real/gui-matrix.mjs#process.platform === 'darwin'"
    ]
   }
  ]

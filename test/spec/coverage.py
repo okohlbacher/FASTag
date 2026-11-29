@@ -146,7 +146,11 @@ def load_pw(paths: list[str]) -> dict[str, list[str]]:
                 # marks as a known defect), unexpected, flaky or skipped.
                 v = t.get("status")
                 st = [r.get("status") for r in t.get("results", [])]
-                if v == "skipped":
+                notes = list(t.get("annotations", [])) + [a for r in t.get("results", []) for a in r.get("annotations", [])]
+                known = any(a.get("type") == "known defect" or (a.get("type") == "pending decision" and "not yet" in (a.get("description") or "")) for a in notes)
+                if v in ("expected",) and known:
+                    status = "xfail"
+                elif v == "skipped":
                     status = "skip"
                 elif v == "expected":
                     status = "xfail" if t.get("expectedStatus") == "failed" else "pass"
@@ -175,7 +179,10 @@ def load_node(paths: list[str]) -> dict[str, list[str]]:
         for f in glob.glob(p, recursive=True):
             d = json.load(open(f))
             for t in d.get("tests", []):
-                out.setdefault(t["name"], []).append(t["status"])
+                st = t["status"]
+                if st == "pass" and t.get("known"):
+                    st = "xfail"  # passed only with KNOWN_GAPS
+                out.setdefault(t["name"], []).append(st)
     return out
 
 
@@ -187,6 +194,7 @@ def main() -> int:
     ap.add_argument("--md")
     ap.add_argument("--json")
     ap.add_argument("--check", action="store_true")
+    ap.add_argument("--expect-platforms", default="", help="comma list: a case reference without a result on one of them is 'incomplete'")
     a = ap.parse_args()
 
     matrix = specrun.load_matrix()
@@ -233,22 +241,28 @@ def main() -> int:
                         plats.setdefault(plat, set()).add(st)
                 if plats:
                     ref["platforms"] = {pl: ("fail" if {"fail", "xpass"} & v else "pass" if "pass" in v else "xfail" if "xfail" in v else "skip") for pl, v in sorted(plats.items())}
+
                 if sts:
                     ref["result"] = "fail" if any(s in ("fail", "xpass") for s in sts) else ("pass" if any(s == "pass" for s in sts) else ("xfail" if any(s == "xfail" for s in sts) else "skip"))
+                    want = [x for x in a.expect_platforms.split(",") if x]
+                    gone = [x for x in want if ref.get("platforms", {}).get(x) not in ("pass", "xfail")]
+                    if gone and ref["result"] == "pass":
+                        ref["result"] = "incomplete"
+                        ref["missing_platforms"] = gone
             if kind == "pw" and pw:
                 f, _, text = r[3:].partition("#")
                 sts = [s for k, v in pw.items() if k.startswith(f + "::") and (not text or text in k) for s in v]
                 if sts:
-                    ref["result"] = "fail" if "fail" in sts else ("pass" if "pass" in sts else "skip")
+                    ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("pass" if "pass" in sts else "skip"))
             if kind == "replay" and pw:
                 sts = [s for k, v in pw.items() if k.startswith("replay.spec.ts::") and r[7:] in k for s in v]
                 if sts:
-                    ref["result"] = "fail" if "fail" in sts else ("pass" if "pass" in sts else "skip")
+                    ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("pass" if "pass" in sts else "skip"))
             if kind == "wd" and "#" in r and node:
                 text = r.split("#", 1)[1]
                 sts = [s for k, v in node.items() if text in k for s in v]
                 if sts:
-                    ref["result"] = "fail" if "fail" in sts else ("pass" if "pass" in sts else "skip")
+                    ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("pass" if "pass" in sts else "skip"))
             if state == "broken" and kind not in ("pending",):
                 problems.append(f"{it['id']}: broken reference {r}")
             refs.append(ref)
@@ -257,7 +271,10 @@ def main() -> int:
         manual = [x for x in refs if x["state"] == "manual"]
         status = "covered" if auto else ("file-level" if weak else ("manual" if manual else "uncovered"))
         ran = [x["result"] for x in refs if "result" in x]
-        verdict = "fail" if "fail" in ran else ("pass" if "pass" in ran else ("xfail" if "xfail" in ran else ("skip" if ran else "not-run")))
+        # A known defect or a pending decision in any of its tests keeps an item
+        # from reading as verified, as does a platform that did not pass it.
+        verdict = ("fail" if "fail" in ran else "xfail" if "xfail" in ran else "incomplete" if "incomplete" in ran
+                   else "pass" if "pass" in ran else "skip" if ran else "not-run")
         rows.append({"id": it["id"], "title": it.get("title", ""), "status": status, "run": verdict, "refs": refs,
                      "pending": [x["ref"][8:] for x in refs if x["kind"] == "pending"]})
 
@@ -266,11 +283,11 @@ def main() -> int:
     summary: dict[str, dict[str, int]] = {}
     for r in rows:
         g = r["id"].split("-")[0]
-        s = summary.setdefault(g, {"items": 0, "covered": 0, "file-level": 0, "manual": 0, "uncovered": 0, "pass": 0, "fail": 0, "not-run": 0})
+        s = summary.setdefault(g, {"items": 0, "covered": 0, "file-level": 0, "manual": 0, "uncovered": 0, "pass": 0, "fail": 0, "xfail": 0, "incomplete": 0, "not-run": 0})
         s["items"] += 1
         s[r["status"]] += 1
-        s[r["run"] if r["run"] in ("pass", "fail") else "not-run"] += 1
-    total = {k: sum(v[k] for v in summary.values()) for k in ("items", "covered", "file-level", "manual", "uncovered", "pass", "fail", "not-run")}
+        s[r["run"] if r["run"] in ("pass", "fail", "xfail", "incomplete") else "not-run"] += 1
+    total = {k: sum(v[k] for v in summary.values()) for k in ("items", "covered", "file-level", "manual", "uncovered", "pass", "fail", "xfail", "incomplete", "not-run")}
 
     out = {"summary": summary, "total": total, "items": rows, "options_unset": missing_opts,
            "options_set": sum(1 for n, w in where.items() if w), "options_total": len(where), "problems": problems,
@@ -284,10 +301,12 @@ def main() -> int:
               f"{total['file-level']} only by a whole-file reference (the file exists; no text pins the assertion), "
               f"{total['manual']} by a manual procedure only, {total['uncovered']} uncovered. {len(cases)} spec-driven CLI cases.")
     if any(r["run"] != "not-run" for r in rows):
-        md.append(f"With the results given: {total['pass']} items verified by a passing run, {total['fail']} with a failing run, {total['not-run']} not run here.\n")
-    md.append("| area | items | covered | file-level only | manual | uncovered | verified (pass) | failing |\n|---|---|---|---|---|---|---|---|")
+        md.append(f"With the results given: {total['pass']} items verified by a passing run, {total['fail']} with a failing run, "
+                  f"{total['xfail']} with a known defect or a pending decision, {total['incomplete']} not passed on every expected platform, "
+                  f"{total['not-run']} not run here.\n")
+    md.append("| area | items | covered | file-level only | manual | uncovered | verified (pass) | failing | known defect / pending | incomplete |\n|---|---|---|---|---|---|---|---|---|---|")
     for g, s in summary.items():
-        md.append(f"| {g} | {s['items']} | {s['covered']} | {s['file-level']} | {s['manual']} | {s['uncovered']} | {s['pass']} | {s['fail']} |")
+        md.append(f"| {g} | {s['items']} | {s['covered']} | {s['file-level']} | {s['manual']} | {s['uncovered']} | {s['pass']} | {s['fail']} | {s['xfail']} | {s['incomplete']} |")
     by_spec = sum(1 for w in where.values() if "spec" in w)
     md.append(f"\nCLI options set by at least one test: {out['options_set']} of {out['options_total']} "
               f"({by_spec} by a spec case that runs; the rest only named in a ctest script).")

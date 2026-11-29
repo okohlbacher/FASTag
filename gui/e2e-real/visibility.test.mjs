@@ -29,6 +29,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpat
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
 import { ELEMENT, Session, chooseTask, toStep, until } from '../e2e-tauri/wd.mjs'
 import { argvDiff, compareNumbers, expectedViews, KNOWN_GAPS, normalizeArgv, PROBE } from './oracle.mjs'
@@ -46,7 +47,17 @@ const TYPE = new Map(manifest.params.map((p) => [p.name, p.type]))
 // its argv is what the GUI's run must send (CLI-X-06).
 const MATRIX = JSON.parse(readFileSync(join(HERE, '..', '..', 'test', 'spec', 'matrix.json'), 'utf8'))
 const REF = Object.fromEntries(MATRIX.cases.filter((c) => c.gui_ref).map((c) => [c.gui_ref, c]))
-const refArgv = (c) => [...(MATRIX.defaults?.args ?? []), ...(c.args ?? [])].map((a) => String(a).replace(/\{fixture:([^}]+)\}/g, (_, f) => MATRIX.fixtures[f]?.path ?? f))
+const REPO = join(HERE, '..', '..')
+const fixturePath = (f) => (MATRIX.fixtures[f]?.path ? join(REPO, MATRIX.fixtures[f].path) : f)
+const refArgv = (c) => ['-in', fixturePath(c.in), ...(c.bare ? [] : MATRIX.defaults?.args ?? []), ...(c.args ?? [])].map((a) => String(a).replace(/\{fixture:([^}]+)\}/g, (_, f) => fixturePath(f)))
+/** An input file by its content (sha256), so a GUI run on the wrong file of the same name differs. */
+const contentKey = (p) => {
+  try {
+    return 'sha256:' + createHash('sha256').update(readFileSync(p)).digest('hex').slice(0, 16)
+  } catch {
+    return `(unreadable) ${p}`
+  }
+}
 /** A path as the OS names it, for comparing a recorded path with ours. */
 const canonPath = (p) => {
   let r = resolve(p)
@@ -223,7 +234,17 @@ function cliRerun(rec, outputs) {
       problems.push(`the CLI re-run did not write ${basename(cli)}`)
       continue
     }
-    if (/\.(mzML|mzpeak|mzid|idXML|mzTab)$/i.test(gui)) continue // carry dates and paths
+    // Identifications by their rows (mzTab PSM/PEP/PRT lines; the MTD header
+    // carries dates and paths); mzML, mzPeak, idXML and mzid by existence
+    // only (dates, ids and paths in their XML).
+    if (/\.mzTab$/i.test(gui)) {
+      const rows = (p) => readFileSync(p, 'utf8').split(/\r?\n/).filter((l) => /^(PSM|PEP|PRT|PSH|PEH|PRH)\t/.test(l))
+      const a = rows(gui)
+      const b = rows(cli)
+      if (a.join('\n') !== b.join('\n')) problems.push(`${basename(gui)}: the GUI run and the CLI run identify differently (${a.length} vs ${b.length} rows)`)
+      continue
+    }
+    if (/\.(mzML|mzpeak|mzid|idXML)$/i.test(gui)) continue
     const a = canon(gui)
     // Paths of the other folder, also as JSON spells them on Windows (\\).
     const esc = (p) => p.replace(/\\/g, '\\\\')
@@ -261,7 +282,10 @@ for (const w of WORKFLOWS) {
     const unlisted = run.outputs.filter((p) => existsSync(p) && !listed.has(canonPath(p)))
     // The GUI's argv equals its workflow's CLI reference case (CLI-X-06).
     const ref = REF[w.id]
-    const diff = ref ? argvDiff(normalizeArgv(run.argv.slice(1), manifest), normalizeArgv(['-in', 'x', '-out', 'x', ...refArgv(ref)], manifest)) : [`no gui_ref case for ${w.id} in test/spec/matrix.yaml`]
+    const abs = (p) => (isAbsolute(p) || !run.cwd ? p : join(run.cwd, p))
+    const diff = ref
+      ? argvDiff(normalizeArgv(run.argv.slice(1), manifest, (p) => contentKey(abs(p))), normalizeArgv(refArgv(ref), manifest, contentKey))
+      : [`no gui_ref case for ${w.id} in test/spec/matrix.yaml`]
     const { problems, found, known } = await checkVisible(s, outputs)
     rec.found = found
     rec.known = known
@@ -287,7 +311,15 @@ spec('refused input: raw DIA is blocked or refused with its reason, and writes n
   rec.block = block.slice(0, 600)
   assert.match(block, /DIA/, `the raw-DIA check does not say why: ${block}`)
   await toStep(s, 'Outputs & run')
-  const run = await s.buttonNow('Run')
+  // The Run state once the checks have settled: the same for 3 s.
+  let run = null
+  let seen = []
+  await until('a settled Run state', async () => {
+    run = await s.buttonNow('Run')
+    seen.push(!!run)
+    seen = seen.slice(-6)
+    return seen.length === 6 && seen.every((x) => x === seen[0])
+  }, 30000, 500)
   rec.outcome = run ? 'run offered' : 'blocked'
   if (run) {
     // Offered anyway: the run must end refused (exit 11), with no tags.

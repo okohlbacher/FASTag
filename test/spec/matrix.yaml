@@ -191,14 +191,14 @@ cases:
       run.tags.tsv: {contract: tags, param: out}
       run.tags.species.tsv: {contract: table, table: species, min_rows: 1, param: species_out}
     expect:
-      skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index (tax_k7) in this install: set FASTAG_TAXONOMY_DIR"}]
+      skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index (tax_k7) in this install: set FASTAG_TAXONOMY_DIR", capability: taxonomy}]
   - id: cli.w4.species-call
     covers: [CLI-M-22, CLI-OUT-16]
     in: ecoli-mzml
     args: [-species, -species_call, decoy, -extension, "2"]
     outputs: {run.tags.species.tsv: {contract: table, table: species}}
     expect:
-      skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install"}]
+      skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]
   - id: cli.w5.sage
     covers: [CLI-M-06, CLI-OUT-17, CLI-OUT-18, CLI-OUT-19]
     tier: fast
@@ -284,7 +284,7 @@ cases:
       run.tags.species.tsv: {contract: table, table: species, param: species_out}
     invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}, {check: rows_equal_ms2, file: run.tags.glyco.tsv}, {check: stdout_outputs_exist}]
     expect:
-      skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install"}]
+      skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]
   - id: cli.w7.no-species
     covers: [CLI-M-09, CLI-OUT-25, CLI-OUT-26, CLI-OUT-27, CLI-OUT-29]
     tier: fast
@@ -590,7 +590,7 @@ cases:
     same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
   - id: cli.x.unbounded
     covers: [CLI-X-19]
-    xfail: {id: D-03, match: 'timed out after'}
+    xfail: {id: D-03, match: '^timed out after 120 s$'}
     in: ecoli-mzml
     timeout: 120
     args: [-max_tags, "0", -max_evalue, "0", -tag_length, "5", -extension, "2", -unknown_charge, enumerate]
@@ -652,12 +652,12 @@ generators:
     factors:
       wf:
         w1: {args: [-res_conf, -extension, "3"]}
-        w2: {args: [-qc_out, run.qc.tsv]}
-        w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_spectra_out, run.delta_spectra.tsv, -delta_counts_out, run.delta_counts.tsv, -massgap_out, run.massgap.tsv, -extension, "3"]}
-        w4: {args: [-species, -extension, "2"], expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install"}]}}
-        w5: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]}
-        w6: {args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv]}
-        w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"]}
+        w2: {args: [-qc_out, run.qc.tsv], outputs: {run.qc.tsv: {contract: longform}}}
+        w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_spectra_out, run.delta_spectra.tsv, -delta_counts_out, run.delta_counts.tsv, -massgap_out, run.massgap.tsv, -extension, "3"], outputs: {run.recon.tsv: {contract: nonempty}, run.delta.tsv: {contract: nonempty}, run.delta_spectra.tsv: {contract: nonempty}, run.delta_counts.tsv: {contract: keyvalue}, run.massgap.tsv: {contract: longform}}}
+        w4: {args: [-species, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}}
+        w5: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: nonempty}, run.reduced.fasta: {contract: fasta}, run.search.json: {contract: json}}}
+        w6: {args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv], outputs: {run.tags.census.tsv: {contract: nonempty}, run.tags.census_summary.tsv: {contract: longform}, run.census_sorted.tsv: {contract: nonempty}}}
+        w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}, run.alkylation.tsv: {contract: longform}, run.tags.glyco.tsv: {contract: nonempty}}}
       threads:
         t1: {args: [-threads, "1"]}
         t4: {args: [-threads, "4"], same_as: {case: "cli.gen.threads.{row.wf}.t1", files: "*"}}
@@ -758,7 +758,7 @@ generators:
         itms-tolerance: {args: [-tolerance_by_analyzer, "on", -fragment_tolerance_itms, "0.3"], expect: {stderr: ['ion-trap MS2 (at|tagged at) 0\.3 Da']}, covers: [CLI-P-tolerance-by-analyzer]}
         decoy-affix: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -shortlist_decoy_affix, "REV_", "DECOY_", -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: table, table: shortlist}}, covers: [CLI-P-shortlist-advanced]}
         progress: {args: [-progress], expect: {stderr: ['^FASTAG_PROGRESS done=139 total=139$']}, covers: [CLI-OUT-36]}
-        species-advanced: {args: [-species, -species_min_len, "7", -species_min_margin, "0.1", -species_max_kmer_share, "0.5", -species_use_gapped, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install"}]}, covers: [CLI-P-species-advanced]}
+        species-advanced: {args: [-species, -species_min_len, "7", -species_min_margin, "0.1", -species_max_kmer_share, "0.5", -species_use_gapped, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}, covers: [CLI-P-species-advanced]}
         mzpeak-memory: {in: mzpeak-small, args: [-mzpeak_read_memory, "64", -fragment_tolerance, "20", -fragment_tolerance_unit, ppm], covers: [CLI-IN-03]}
 
 # ------------------------------------------------------------------ items
@@ -1016,10 +1016,10 @@ items:
   - {id: GUI-WS-01, title: "Minimum window 960x600: no sideways scroll, tabs reachable", tests: ["pw:layout.spec.ts", "pw:themes.spec.ts", "replay:window"]}
   - {id: GUI-WS-02, title: "Default 1200x800 and large 1440x900+", tests: ["pw:setup.spec.ts#Setup in light and dark, no page scroll", "pw:shell.spec.ts#every view in light and dark, no page scroll", "pw:residue-matrix.spec.ts#the Mass shifts tab takes the window width, every site"]}
   # ---- GUI: the owner's decisions (doc 7.8, output/ui-test-1.16.5/DECISIONS.md)
-  - {id: GUI-D-01, title: "Species ranking display: one rule, the CLI call's 200-spectrum cutoff; below it the ranking reads 'too little evidence' (decision 1; pending on main)", tests: ["replay:decisions (DECISIONS.md 1, 2)"]}
-  - {id: GUI-D-02, title: "No search database is suggested from a species ranking (decision 1; pending on main)", tests: ["replay:decisions (DECISIONS.md 1, 2)"]}
-  - {id: GUI-D-03, title: "Run QC gives no verdict, and says whether the spectra are profile or centroided (decision 2)", tests: ["replay:decisions (DECISIONS.md 1, 2)"]}
-  - {id: GUI-D-04, title: "fasta_proteins stays 3 in the GUI: a Generate tags run with a Filter database sends -fasta_proteins 3 (decision 4)", tests: ["pw:dbhit.spec.ts#the Tags table names the protein", "pending:a live replay of Generate tags with a Filter database (gui_ref with -fasta, -fasta_proteins 3)"]}
+  - {id: GUI-D-01, title: "Species ranking display: one rule, the CLI call's 200-spectrum cutoff on the spectra that contributed evidence; below it the ranking reads 'too little evidence' (decision 1; pending on main)", tests: ["replay:decision 1a"]}
+  - {id: GUI-D-02, title: "No search database is suggested from a species ranking (decision 1; pending on main)", tests: ["replay:decision 1b"]}
+  - {id: GUI-D-03, title: "Run QC gives no verdict, and says whether the spectra are profile or centroided (decision 2)", tests: ["replay:decision 2"]}
+  - {id: GUI-D-04, title: "fasta_proteins stays 3 in the GUI: a Generate tags run with a Filter database sends -fasta_proteins 3 (decision 4)", tests: ["pending:a gui_ref case of Generate tags with a Filter database (-fasta, -fasta_proteins 3) and its live replay and real-app run; the mock test pw:dbhit.spec.ts does not assert the argv"]}
   - {id: GUI-D-05, title: "CLI output identical to main (no 'Tags written' line; decision 5)", tests: ["ctest:baseline_identity_test", "case:^cli\\.x\\.determinism"]}
   # ---- GUI: other flows (doc 7.7)
   - {id: GUI-B-01, title: "Batch: add files/folder, run, summary table = per-file reports", tests: ["pw:batch-summary.spec.ts#Batch summary: one row per job, the CLI calls and the", "pw:wizard.spec.ts#a batch: after Continue, Batch, Add folder", "pw:setup.spec.ts#Batch is an input mode: Add files/folder"]}
@@ -1033,13 +1033,14 @@ items:
 
   # ---- platforms (doc 6)
   - {id: PLAT-MAC-01, title: "macOS arm64: CLI spec suite (full)", tests: ["workflow:test-matrix.yml#macos-arm64"]}
-  - {id: PLAT-MAC-02, title: "macOS arm64: Playwright e2e build (Chromium, WebKit)", tests: ["workflow:test-matrix.yml#gui-replay"]}
-  - {id: PLAT-MAC-03, title: "macOS arm64: real-output replay (outputs made on the runner)", tests: ["workflow:test-matrix.yml#gui-replay"]}
+  - {id: PLAT-MAC-02, title: "macOS arm64: Playwright e2e build (Chromium, WebKit)", tests: ["workflow:gui-matrix.yml#gui-replay"]}
+  - {id: PLAT-MAC-03, title: "macOS arm64: real-output replay (outputs made on the runner)", tests: ["workflow:gui-matrix.yml#gui-replay"]}
   - {id: PLAT-MAC-04, title: "macOS arm64: the real window (manual procedure)", tests: ["manual:real-window-macos"]}
   - {id: PLAT-LNX-01, title: "Linux x64: CLI spec suite", tests: ["workflow:test-matrix.yml#linux-x64"]}
   - {id: PLAT-LNX-02, title: "Linux arm64: CLI spec suite", tests: ["workflow:test-matrix.yml#linux-arm64"]}
-  - {id: PLAT-LNX-03, title: "Linux x64: real app (WebKitGTK) + real CLI via tauri-driver", tests: ["workflow:test-matrix.yml#gui-linux"]}
+  - {id: PLAT-LNX-03, title: "Linux x64: real app (WebKitGTK) + real CLI via tauri-driver", tests: ["workflow:gui-matrix.yml#gui-linux"]}
   - {id: PLAT-LNX-04, title: "Linux arm64: real app via tauri-driver", tests: ["pending:arm64 debug app build (ubuntu-22.04-arm) for tauri-driver"]}
   - {id: PLAT-WIN-01, title: "Windows x64: CLI spec suite (release zip)", tests: ["workflow:test-matrix.yml#windows-x64"]}
-  - {id: PLAT-WIN-02, title: "Windows x64: installed app (WebView2) + bundled CLI via tauri-driver", tests: ["workflow:test-matrix.yml#gui-windows"]}
-  - {id: PLAT-ALL-01, title: "Coverage report as a CI artifact", tests: ["workflow:test-matrix.yml#coverage"]}
+  - {id: PLAT-WIN-02, title: "Windows x64: installed app (WebView2) + bundled CLI via tauri-driver", tests: ["workflow:gui-matrix.yml#gui-windows"]}
+  - {id: PLAT-ALL-01, title: "Coverage report as a CI artifact (test-matrix.yml for the CLI, gui-matrix.yml for the GUI)", tests: ["workflow:test-matrix.yml#coverage", "workflow:gui-matrix.yml#coverage-gui"]}
+  - {id: PLAT-ALL-02, title: "The GUI matrix is a target of its own: feature-release tags vX.Y.0, PRs labelled gui-full-test, dispatch (one platform or all); never nightly or on every PR; locally npm run test:gui-matrix", tests: ["workflow:gui-matrix.yml#gui-full-test", "workflow:gui-matrix.yml#v[0-9]+", "node:e2e-real/gui-matrix.mjs#process.platform === 'darwin'"]}

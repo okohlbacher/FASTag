@@ -17,7 +17,8 @@
 import { test, expect, type Page } from '@playwright/test'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { argvDiff, compareNumbers, expectedViews, KNOWN_GAPS, normalizeArgv, PENDING_DECISIONS, PROBE, readTsv, SPECIES_DISPLAY_MIN } from './oracle.mjs'
+import { argvDiff, compareNumbers, expectedViews, KNOWN_GAPS, normalizeArgv, PENDING_DECISIONS, PROBE, readTsv, SPECIES_DISPLAY_MIN, speciesEvidence } from './oracle.mjs'
+import { spawnSync } from 'node:child_process'
 import { parseSpecies } from '../src/results/species'
 import { fileURLToPath } from 'node:url'
 
@@ -126,7 +127,7 @@ type Probe = { ok: boolean; where: string | null; why: string | null; seen: Reco
 
 async function probe(page: Page, e: unknown, path: string): Promise<Probe> {
   // The page sees the run's paths (/replay/<case>/<file>), not this machine's.
-  const ex = { ...(e as Record<string, unknown>), path }
+  const ex = { ...(e as Record<string, unknown>), path, name: path.replace(/^.*[\\/]/, '') }
   return page.evaluate(`(async function () { ${PROBE} }).apply(null, [${JSON.stringify(ex)}])`) as Promise<Probe>
 }
 
@@ -136,11 +137,15 @@ async function check(page: Page, id: string, outputs: Record<string, string>): P
   const known: string[] = []
   const found: Record<string, string | null> = {}
   const gaps = KNOWN_GAPS as Record<string, string>
-  for (const e of expectedViews(outputs)) {
+  const evidence = speciesEvidence(readFileSync(join(DIR, id, '_stdout.txt'), 'utf8'))
+  for (const e of expectedViews(outputs).map((x) => ({ ...x, evidence }))) {
     const r = await probe(page, e, `/replay/${id}/${e.name}`)
     found[e.param] = r.ok ? r.where : null
     if (gaps[e.param]) {
+      // Only the documented symptom is the known defect; a broken tab or
+      // probe is a failure of its own.
       if (r.ok) problems.push(`${e.param} is visible now (${r.where}): remove it from KNOWN_GAPS (${gaps[e.param]})`)
+      else if (!/^no tab shows /.test(r.why ?? '')) problems.push(`${e.param}: ${r.why} (not the known defect's symptom)`)
       else known.push(`${e.param} (${e.name}): ${r.why} [known defect ${gaps[e.param]}]`)
       continue
     }
@@ -203,38 +208,46 @@ test.describe('real-output replay', () => {
     await expect(panel, 'D-02 is fixed? Then check the MS/MS count of the log here and drop the marker').toContainText('MS2 spectra–not in the log (no summary line)')
   })
 
-  // The owner's decisions (output/ui-test-1.16.5/DECISIONS.md): a decision
-  // main does not implement yet (PENDING_DECISIONS) is recorded, not failed.
-  test('decisions (DECISIONS.md 1, 2): species display rule, no database from a ranking, QC without a verdict', async ({ page }, info) => {
-    const pending = PENDING_DECISIONS as Record<string, boolean>
-    const check = (name: string, ok: boolean, what: string): void => {
-      if (pending[name]) info.annotations.push({ type: 'pending decision', description: `${name}: ${ok ? 'already holds' : 'not yet'}: ${what}` })
-      else expect(ok, what).toBe(true)
-    }
+  // The owner's decisions (output/ui-test-1.16.5/DECISIONS.md), one test each:
+  // a decision main does not implement yet (PENDING_DECISIONS) is annotated
+  // 'pending decision' and reported as pending by test/spec/coverage.py,
+  // never as a pass.
+  const decision = (info: { annotations: { type: string; description?: string }[] }, name: string, ok: boolean, what: string): void => {
+    if ((PENDING_DECISIONS as Record<string, boolean>)[name]) info.annotations.push({ type: 'pending decision', description: `${name}: ${ok ? 'already holds' : 'not yet'}: ${what}` })
+    else expect(ok, what).toBe(true)
+  }
+  test('decision 1a: the species ranking reads "too little evidence" below the 200-spectrum cutoff', async ({ page }, info) => {
     const sp = runs.find((r) => r.includes('w7.characterize'))
-    if (sp) {
-      const man = JSON.parse(readFileSync(join(DIR, sp, 'replay.json'), 'utf8')) as Replay
-      const { header, rows } = readTsv(join(DIR, sp, man.outputs['species_out']))
-      const top = rows.length ? Number(rows[0][header.indexOf('observed')]) : 0
-      await load(page, sp)
-      await page.locator('#tab-species').click()
-      const text = await page.locator('#tabpanel').innerText()
-      if (top < SPECIES_DISPLAY_MIN)
-        check('speciesDisplay', /too little evidence/i.test(text), `the top taxon has ${top} spectra (< ${SPECIES_DISPLAY_MIN}): the ranking must read "too little evidence"`)
-      await page.locator('#tab-overview').click()
-      const ov = await page.locator('#tabpanel').innerText()
-      check('noDatabaseFromRanking', !/species ranking/i.test(ov.split(/Suggested search settings/)[1] ?? ''), 'the suggested search settings name no database taken from the species ranking')
-    }
+    test.skip(!sp, 'no characterize replay')
+    const evidence = speciesEvidence(readFileSync(join(DIR, sp!, '_stdout.txt'), 'utf8'))
+    expect(evidence, 'the run printed no "Species: N spectra contributed taxon evidence" line').not.toBeNull()
+    await load(page, sp!)
+    await page.locator('#tab-species').click()
+    const text = await page.locator('#tabpanel').innerText()
+    const below = evidence! < SPECIES_DISPLAY_MIN
+    decision(info, 'speciesDisplay', below === /too little evidence/i.test(text), `${evidence} spectra contributed (cutoff ${SPECIES_DISPLAY_MIN}): "too little evidence" ${below ? 'must' : 'must not'} show`)
+  })
+  test('decision 1b: no search database is suggested from the species ranking', async ({ page }, info) => {
+    const sp = runs.find((r) => r.includes('w7.characterize'))
+    test.skip(!sp, 'no characterize replay')
+    await load(page, sp!)
+    await page.locator('#tab-overview').click()
+    const ov = await page.locator('#tabpanel').innerText()
+    const settings = ov.split(/Suggested search settings/)[1]
+    // No suggestion block at all also holds; with one, no database line may come from the ranking.
+    const db = settings ? /^Database\b[^\n]*\n?[^\n]*/m.exec(settings)?.[0] ?? '' : ''
+    decision(info, 'noDatabaseFromRanking', !/(species )?ranking|top genus/i.test(db), `the suggested search settings name a database from the ranking: "${db.replace(/\s+/g, ' ')}"`)
+  })
+  test('decision 2: Run QC gives no verdict and says whether the spectra are profile or centroided', async ({ page }, info) => {
     const qc = runs.find((r) => r.includes('w2.qc'))
-    if (qc) {
-      await load(page, qc)
-      await page.locator('#tab-qc').click()
-      const text = await page.locator('#tabpanel').innerText()
-      // No verdict on the run: context only (decision 2).
-      const verdict = /\b(verdict|run (passes|fails|passed|failed)|(good|poor|bad|acceptable|unusable) (run|quality))\b/i.exec(text)
-      check('qcNoVerdict', !verdict, `the QC page gives a verdict: "${verdict?.[0]}"`)
-      check('qcProfileCentroid', /\b(profile|centroid(ed)?)\b/i.test(text), 'the QC page says whether the spectra are profile or centroided')
-    }
+    test.skip(!qc, 'no QC replay')
+    await load(page, qc!)
+    await page.locator('#tab-qc').click()
+    const text = await page.locator('#tabpanel').innerText()
+    const verdict = /\b(verdict|run (passes|fails|passed|failed)|(good|poor|bad|acceptable|unusable|excellent) (run|quality)|quality: (good|poor|bad|excellent))\b/i.exec(text)
+    decision(info, 'qcNoVerdict', !verdict, `the QC page gives a verdict: "${verdict?.[0]}"`)
+    // The fixture's MS2 are centroided (qc run/profile_ms2_picked 0): the page says so, not "profile".
+    decision(info, 'qcProfileCentroid', /\bcentroid(ed)?\b/i.test(text) && !/\bspectra are profile\b/i.test(text), 'the QC page says the spectra are centroided')
   })
 
   test('theme: every view of a real run renders in dark and light', async ({ page }) => {
@@ -352,15 +365,26 @@ test.describe('live replay: a run started in Setup plays the real CLI log and fi
       expect(asked, `GUI ${man.workflow} asks for ${asked.join(', ')}; the CLI case writes ${want.join(', ')}`).toEqual(want)
       // And with the same settings (CLI-X-06): the argv the run starts (the
       // request as build_args spells it) against the CLI case's argv.
-      const guiArgv = ['-in', call.in, '-out', call.out]
-      for (const [n, v] of Object.entries(call.params)) {
-        if (v === true) guiArgv.push(`-${n}`)
-        else if (Array.isArray(v)) {
-          const items = v.map(String).filter((x) => x.trim() !== '')
-          if (items.length) guiArgv.push(`-${n}`, ...items)
-        } else if ((typeof v === 'string' && v.trim() !== '') || typeof v === 'number') guiArgv.push(`-${n}`, String(v).trim())
+      // BUILD_ARGS: the shipped Rust builder (src-tauri example build_args),
+      // which gui-matrix.yml builds; without it a JavaScript spelling of it.
+      let guiArgv: string[] = []
+      if (process.env.BUILD_ARGS) {
+        const r = spawnSync(process.env.BUILD_ARGS, [], { input: JSON.stringify({ in: call.in, out: call.out, params: call.params }), encoding: 'utf8' })
+        expect(r.status, `build_args: ${r.stderr}`).toBe(0)
+        guiArgv = JSON.parse(r.stdout) as string[]
+        info.annotations.push({ type: 'argv', description: 'from the Rust build_args' })
+      } else {
+        guiArgv = ['-in', call.in, '-out', call.out]
+        for (const [n, v] of Object.entries(call.params)) {
+          if (v === true) guiArgv.push(`-${n}`)
+          else if (Array.isArray(v)) {
+            const items = v.map(String).filter((x) => x.trim() !== '')
+            if (items.length) guiArgv.push(`-${n}`, ...items)
+          } else if ((typeof v === 'string' && v.trim() !== '') || typeof v === 'number') guiArgv.push(`-${n}`, String(v).trim())
+        }
       }
-      const diff = argvDiff(normalizeArgv(guiArgv, manifest), normalizeArgv(man.argv, manifest))
+      // -in: the replay's spectra are a virtual /data path; the CLI case read the fixture.
+      const diff = argvDiff(normalizeArgv(guiArgv, manifest, undefined, ['in']), normalizeArgv(man.argv, manifest, undefined, ['in']))
       expect(diff, `the GUI's ${man.workflow} run and ${id} differ:\n${diff.join('\n')}`).toEqual([])
       // The real files where the GUI's run reply names them.
       const reports: Record<string, string> = {}
@@ -394,7 +418,7 @@ test.describe('live replay: a run started in Setup plays the real CLI log and fi
       await page.locator('#tab-overview').click()
       const panel = page.locator('#tabpanel')
       const ms2 = /^(\d+) MS2 spectra/m.exec(readFileSync(join(DIR, id, '_stdout.txt'), 'utf8'))?.[1]
-      if (ms2) await expect(panel).toContainText(Number(ms2).toLocaleString('en-US'))
+      if (ms2) await expect(panel).toHaveText(new RegExp(`(^|[^\\d,.])${Number(ms2).toLocaleString('en-US').replace(',', '\\,')}([^\\d,.]|$)`))
       await expect(panel).not.toContainText('Asked for, but not written')
       await expect(panel).not.toContainText('not in the log')
       // Every output visible, every number equal (the GUI's paths).
