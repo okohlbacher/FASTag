@@ -38,7 +38,11 @@ describe('the questions with an atomic and with an older CLI', () => {
     expect(screen.queryByTestId('help-in-place')).toBeNull()
     atomic.unmount()
     render(<HelpView inPlace />)
-    expect(screen.getByTestId('help-in-place').textContent).toContain(IN_PLACE_NOTE)
+    const note = screen.getByTestId('help-in-place')
+    expect(note.textContent).toContain(IN_PLACE_NOTE)
+    // Outside the page's article: it stays (sticky) above any section a link jumps to.
+    expect(note.closest('article')).toBeNull()
+    expect(note.closest('.help-main')?.classList.contains('in-place')).toBe(true)
   })
 })
 
@@ -46,7 +50,8 @@ describe('the app reads it from the CLI probe once at start', () => {
   for (const atomicOutputs of [true, false]) {
     it(`atomicOutputs ${atomicOutputs}: the Cancel question ${atomicOutputs ? 'promises' : 'does not promise'} unchanged earlier results`, async () => {
       const mock = installMockBridge()
-      mock.binaryInfo = { ...mock.binaryInfo, version: atomicOutputs ? '1.16.6' : '1.16.5', atomicOutputs }
+      // The flag the backend computed decides, not the version string.
+      mock.binaryInfo = { ...mock.binaryInfo, version: '1.16.6', atomicOutputs }
       await renderApp(mock)
       await pickSingle(mock, '/d/a.mzML')
       await click(runButton())

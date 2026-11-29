@@ -1166,6 +1166,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           <section className="view view-results" data-view="results" hidden={view !== 'results'} tabIndex={-1} aria-label="Results">
             <ExportJobsContext.Provider value={exportJobs}>
               <ResultTabs
+                inPlace={inPlace}
                 tab={tab}
                 setTab={viewStore.setTab}
                 shownTab={shownTabRef}

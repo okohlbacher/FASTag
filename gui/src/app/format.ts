@@ -50,4 +50,4 @@ export function failText(r: RunResult): string {
 /// results stay unchanged (decision 17): the Cancel, close and overwrite
 /// questions and Help.
 export const IN_PLACE_NOTE =
-  'This FASTag is older than 1.16.6 and writes its outputs in place: a run that is stopped or fails may leave incomplete files, also where earlier results were.'
+  'This FASTag is older than 1.16.6, or does not say its version: it may overwrite existing result files while it runs, so a run that is stopped or fails may leave incomplete files, also where earlier results were.'

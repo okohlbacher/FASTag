@@ -377,14 +377,17 @@ export default function HelpView({ inPlace = false }: { inPlace?: boolean } = {}
           </button>
         )}
       </nav>
-      <main className="help-main" ref={mainRef} aria-labelledby="help-page-h">
+      <main className={`help-main${inPlace ? ' in-place' : ''}`} ref={mainRef} aria-labelledby="help-page-h">
+        {/* Kept in view (sticky) on every page and after a jump to a section
+            or FAQ entry: what Help says about earlier results holds only for
+            a FASTag from 1.16.6 on. */}
+        {inPlace && (
+          <p className="banner warn help-in-place" role="note" data-testid="help-in-place">
+            {IN_PLACE_NOTE} What Help says about earlier results staying unchanged holds only from FASTag 1.16.6 on.
+          </p>
+        )}
         <article className="help-page">
           <h2 id="help-page-h">{current.title}</h2>
-          {inPlace && (
-            <p className="banner warn" role="note" data-testid="help-in-place">
-              {IN_PLACE_NOTE} What Help says about earlier results staying unchanged holds from 1.16.6 on.
-            </p>
-          )}
           <p className="lead">{current.lead}</p>
           <PageBody page={current} />
         </article>

@@ -23,9 +23,12 @@
   of being written in place. The desktop app's Cancel and "Cancel run and quit" send SIGTERM first on macOS and
   Linux (the run rolls back) and kill only after 10 s. A SIGKILL (and the Cancel on Windows) cannot be caught:
   it leaves the hidden temporary files, and changes an earlier output only when it lands inside the final
-  renames. Another hard link to an output keeps the old content. A signal that arrives once every output is in
-  place no longer ends the run by the signal: the run has succeeded and exits 0. A rename that a network file
-  system reports as failed although it took place is rolled back like any other failed rename.
+  renames. Another hard link to an output keeps the old content.
+- **A signal after the commit no longer turns a success into an interruption.** Once every output is in place,
+  SIGINT, SIGTERM, SIGHUP and the like are ignored and the run exits 0 (before, a SIGTERM arriving then ended a
+  run whose outputs were all new by the signal, and the desktop app recorded it as cancelled). A rename that a
+  network file system reports as failed although it may have taken place is rolled back like any other failed
+  rename (before, the earlier file's backup was removed).
 - **Desktop app: no promise about earlier results for an older FASTag.** The app asks its FASTag for its version
   at start; with one older than 1.16.6 (set by `FASTAG_BIN`; the bundled one is always current) the Cancel, close
   and overwrite questions and Help say that it writes in place and may leave incomplete files, instead of
