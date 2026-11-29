@@ -278,7 +278,7 @@ the matrix reduce it. The reduction is stated per family:
 |---|---|---|---|---|
 | 5.1 `cli.gen.wf-x-format` | full product | spectra format (mzML, MGF, mzPeak) x workflow (W1, W2, W3, W5, W6, W7) | 18 | **yes**: every workflow on every in-repo or pinned spectra format. Species (W4) is in 4.1 on mzML, since it needs the index. Thermo and Bruker are 4.2 cases, because the build decides whether they can be read. |
 | `cli.gen.threads` | full product | workflow (W1 to W7, with every report of each) x threads (1, 4). Each 4-thread case compares every file it wrote with its 1-thread case (`same_as files: "*"`, masked as `contracts.canon`). | 14 | **yes**: every workflow |
-| 5.2 `cli.gen.pw-tagging` | pairwise | tag length (3, 4, 5), extension (0, 2, 3), tolerance (20 ppm, 0.5 Da), tolerance by analyzer (on, off), max tags (0, 5, 50), max E-value (20, 1, 0), deisotoping, unknown charge (assume2, infer, enumerate), orientation, subsume, complement rule (3), diversity | 17 | **pairwise**: every pair of levels of any two factors, except (max tags 0, E-value 0), which reports every candidate and runs for minutes (D-03, `cli.x.unbounded`) |
+| 5.2 `cli.gen.pw-tagging` | pairwise | tag length (3, 4, 5), extension (0, 2, 3), tolerance (20 ppm, 0.5 Da), tolerance by analyser (on, off), max tags (0, 5, 50), max E-value (20, 1, 0), deisotoping, unknown charge (assume2, infer, enumerate), orientation, subsume, complement rule (3), diversity | 17 | **pairwise**: every pair of levels of any two factors, except (max tags 0, E-value 0), which reports every candidate and runs for minutes (D-03, `cli.x.unbounded`) |
 | 5.3 `cli.gen.pw-reports` | pairwise | 9 reports, each on or off (QC, placements + mass shifts + mass gaps, census, digest + label, alkylation, glyco, header check, spectra, extra columns) | 10 | **pairwise**: each two reports occur together and apart |
 | 5.4 `cli.gen.pw-shortlist` | pairwise | engine (3), protease (trypsin, unspecific, auto), parsimony (3), specificity (2), gapped (2) | 10 | **pairwise** |
 | 5.5 `cli.gen.oat` | one at a time | each option no other test sets, at one non-default value, with the report it shapes | 12 | per option, not interactions. These cases check that the run succeeds and its reports meet their contracts, not that the option changes the result: an option the CLI ignored would pass (open gap) |
@@ -634,6 +634,37 @@ The app window defaults to 1200×800 with a minimum of 960×600
 | GUI-X-03 | Pre-run checks (probe) and after-run checks |
 | GUI-X-04 | Help and documentation match the app |
 | GUI-X-05 | Feedback report |
+
+### 7.8 The owner's decisions
+
+The owner's GUI decisions of 2026-11-29 (`output/ui-test-1.16.5/DECISIONS.md`)
+are part of the spec:
+
+- **Species.** The ranking has one display rule, the 200-spectrum cutoff of
+  the CLI species call. Below it the ranking reads "too little evidence". No
+  search database is ever suggested from a ranking.
+- **Run QC.** The page gives no verdict, and it says whether the spectra are
+  profile or centroided.
+- **`fasta_proteins`** stays at 3 in the GUI.
+- **CLI output** is identical to main.
+- **Spelling.** These texts use Oxford spelling ("analyser", "colour") except
+  in option and control names, which keep their spelling.
+
+`oracle.mjs` `PENDING_DECISIONS` names the decisions that main does not
+implement yet; the integration branch of #163–#166 does. While a decision is
+pending, the decisions test in `replay.spec.ts` records what the page shows
+as an annotation instead of failing. Set the entry to false when that branch
+merges: the test and the species number check then enforce it. On
+2026-11-29 the two species rules are pending. No verdict on the QC page, and
+profile or centroided, already hold on main and are enforced.
+
+| ID | Item |
+|---|---|
+| GUI-D-01 | Species ranking display: one rule, the CLI call's 200-spectrum cutoff; below it "too little evidence" (decision 1; pending on main) |
+| GUI-D-02 | No search database suggested from a species ranking (decision 1; pending on main) |
+| GUI-D-03 | Run QC: no verdict; profile or centroided stated (decision 2) |
+| GUI-D-04 | `fasta_proteins` stays 3 in the GUI (decision 4) |
+| GUI-D-05 | CLI output identical to main (decision 5) |
 
 ## 8. Traceability and the coverage report
 

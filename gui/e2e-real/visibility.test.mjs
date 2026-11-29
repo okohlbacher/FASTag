@@ -225,7 +225,9 @@ function cliRerun(rec, outputs) {
     }
     if (/\.(mzML|mzpeak|mzid|idXML|mzTab)$/i.test(gui)) continue // carry dates and paths
     const a = canon(gui)
-    const b = canon(cli).map((l) => l.split(dir).join(dirname(gui)))
+    // Paths of the other folder, also as JSON spells them on Windows (\\).
+    const esc = (p) => p.replace(/\\/g, '\\\\')
+    const b = canon(cli).map((l) => l.split(dir).join(dirname(gui)).split(esc(dir)).join(esc(dirname(gui))))
     if (a.length !== b.length || a.some((l, i) => l !== b[i])) {
       const i = a.findIndex((l, k) => l !== b[k])
       problems.push(`${basename(gui)}: the GUI run and the CLI run differ at line ${i + 1}: ${JSON.stringify(a[i]?.slice(0, 120))} vs ${JSON.stringify(b[i]?.slice(0, 120))}`)
@@ -279,35 +281,22 @@ spec('refused input: raw DIA is blocked or refused with its reason, and writes n
   const input = spectraCopy(process.env.E2E_REFUSED, 'dia01.mzML')
   const before = (await history(s)).map((r) => r.id)
   await pickSpectra(s, input)
+  // The probe before the run: a "Blocks the run" check quoting FASTag's
+  // classification (as windows.test.mjs asserts), and Run not offered.
+  const block = await until('the raw-DIA check', () => s.exec(`const f = document.querySelector('li.check-block[data-check="raw-dia"]'); return f ? f.innerText : ''`), 120000, 300)
+  rec.block = block.slice(0, 600)
+  assert.match(block, /DIA/, `the raw-DIA check does not say why: ${block}`)
   await toStep(s, 'Outputs & run')
-  await until('the run name dia01', () => s.exec("const e = document.getElementById('out-name'); return !!e && e.value === 'dia01'"), 20000)
-  // A terminal outcome: Run blocked with the DIA reason, or a run that ended
-  // refused (exit 11) in History. Never a run that wrote tags.
-  const outcome = await until(
-    'a terminal outcome for the DIA input',
-    async () => {
-      const b = await s.exec("const b = document.querySelector('button[data-run]'); return b ? { disabled: b.disabled, el: b } : null")
-      if (b && b.disabled) {
-        const why = await s.bodyText()
-        return /DIA/.test(why) ? { kind: 'blocked' } : null
-      }
-      if (b && !b.disabled && !rec.clicked) {
-        rec.clicked = true
-        await s.click(b.el[ELEMENT] ?? Object.values(b.el)[0])
-        return null
-      }
+  const run = await s.buttonNow('Run')
+  rec.outcome = run ? 'run offered' : 'blocked'
+  if (run) {
+    // Offered anyway: the run must end refused (exit 11), with no tags.
+    await s.click(run)
+    const r = await until('the refused run in History', async () => {
       const h = await history(s)
-      const r = Array.isArray(h) ? h.find((x) => !before.includes(x.id) && canonPath(x.input) === canonPath(input) && x.status !== 'running') : null
-      return r ? { kind: 'ran', rec: r } : null
-    },
-    240000,
-    500
-  )
-  rec.outcome = outcome.kind
-  if (outcome.kind === 'ran') {
-    assert.equal(outcome.rec.status, 'failed', `the DIA run ended ${outcome.rec.status}`)
-    assert.equal(outcome.rec.exitCode, 11, `the DIA run exited ${outcome.rec.exitCode}, not 11 (raw DIA refused)`)
-    await s.waitText(/DIA/, 30000)
+      return Array.isArray(h) ? h.find((x) => !before.includes(x.id) && canonPath(x.input) === canonPath(input) && x.status !== 'running') : null
+    }, 240000, 500)
+    assert.equal(r.exitCode, 11, `Run was offered for raw DIA and the run exited ${r.exitCode} (${r.status}), not 11`)
   }
   assert.ok(!existsSync(join(dirname(input), 'dia01.tags.tsv')), 'a refused run left a tags table')
 })

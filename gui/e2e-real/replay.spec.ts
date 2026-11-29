@@ -17,7 +17,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { argvDiff, compareNumbers, expectedViews, KNOWN_GAPS, normalizeArgv, PROBE } from './oracle.mjs'
+import { argvDiff, compareNumbers, expectedViews, KNOWN_GAPS, normalizeArgv, PENDING_DECISIONS, PROBE, readTsv, SPECIES_DISPLAY_MIN } from './oracle.mjs'
 import { parseSpecies } from '../src/results/species'
 import { fileURLToPath } from 'node:url'
 
@@ -201,6 +201,40 @@ test.describe('real-output replay', () => {
     await expect(panel).toContainText('Top genus')
     info.annotations.push({ type: 'known defect', description: 'D-02: the log figures of a reopened run read "not in the log"' })
     await expect(panel, 'D-02 is fixed? Then check the MS/MS count of the log here and drop the marker').toContainText('MS2 spectra–not in the log (no summary line)')
+  })
+
+  // The owner's decisions (output/ui-test-1.16.5/DECISIONS.md): a decision
+  // main does not implement yet (PENDING_DECISIONS) is recorded, not failed.
+  test('decisions (DECISIONS.md 1, 2): species display rule, no database from a ranking, QC without a verdict', async ({ page }, info) => {
+    const pending = PENDING_DECISIONS as Record<string, boolean>
+    const check = (name: string, ok: boolean, what: string): void => {
+      if (pending[name]) info.annotations.push({ type: 'pending decision', description: `${name}: ${ok ? 'already holds' : 'not yet'}: ${what}` })
+      else expect(ok, what).toBe(true)
+    }
+    const sp = runs.find((r) => r.includes('w7.characterize'))
+    if (sp) {
+      const man = JSON.parse(readFileSync(join(DIR, sp, 'replay.json'), 'utf8')) as Replay
+      const { header, rows } = readTsv(join(DIR, sp, man.outputs['species_out']))
+      const top = rows.length ? Number(rows[0][header.indexOf('observed')]) : 0
+      await load(page, sp)
+      await page.locator('#tab-species').click()
+      const text = await page.locator('#tabpanel').innerText()
+      if (top < SPECIES_DISPLAY_MIN)
+        check('speciesDisplay', /too little evidence/i.test(text), `the top taxon has ${top} spectra (< ${SPECIES_DISPLAY_MIN}): the ranking must read "too little evidence"`)
+      await page.locator('#tab-overview').click()
+      const ov = await page.locator('#tabpanel').innerText()
+      check('noDatabaseFromRanking', !/species ranking/i.test(ov.split(/Suggested search settings/)[1] ?? ''), 'the suggested search settings name no database taken from the species ranking')
+    }
+    const qc = runs.find((r) => r.includes('w2.qc'))
+    if (qc) {
+      await load(page, qc)
+      await page.locator('#tab-qc').click()
+      const text = await page.locator('#tabpanel').innerText()
+      // No verdict on the run: context only (decision 2).
+      const verdict = /\b(verdict|run (passes|fails|passed|failed)|(good|poor|bad|acceptable|unusable) (run|quality))\b/i.exec(text)
+      check('qcNoVerdict', !verdict, `the QC page gives a verdict: "${verdict?.[0]}"`)
+      check('qcProfileCentroid', /\b(profile|centroid(ed)?)\b/i.test(text), 'the QC page says whether the spectra are profile or centroided')
+    }
   })
 
   test('theme: every view of a real run renders in dark and light', async ({ page }) => {

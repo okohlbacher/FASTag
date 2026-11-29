@@ -1015,6 +1015,12 @@ items:
   - {id: GUI-TH-02, title: "Dark theme: every view renders, colours only change", tests: ["pw:themes.spec.ts", "replay:theme"]}
   - {id: GUI-WS-01, title: "Minimum window 960x600: no sideways scroll, tabs reachable", tests: ["pw:layout.spec.ts", "pw:themes.spec.ts", "replay:window"]}
   - {id: GUI-WS-02, title: "Default 1200x800 and large 1440x900+", tests: ["pw:setup.spec.ts#Setup in light and dark, no page scroll", "pw:shell.spec.ts#every view in light and dark, no page scroll", "pw:residue-matrix.spec.ts#the Mass shifts tab takes the window width, every site"]}
+  # ---- GUI: the owner's decisions (doc 7.8, output/ui-test-1.16.5/DECISIONS.md)
+  - {id: GUI-D-01, title: "Species ranking display: one rule, the CLI call's 200-spectrum cutoff; below it the ranking reads 'too little evidence' (decision 1; pending on main)", tests: ["replay:decisions (DECISIONS.md 1, 2)"]}
+  - {id: GUI-D-02, title: "No search database is suggested from a species ranking (decision 1; pending on main)", tests: ["replay:decisions (DECISIONS.md 1, 2)"]}
+  - {id: GUI-D-03, title: "Run QC gives no verdict, and says whether the spectra are profile or centroided (decision 2)", tests: ["replay:decisions (DECISIONS.md 1, 2)"]}
+  - {id: GUI-D-04, title: "fasta_proteins stays 3 in the GUI: a Generate tags run with a Filter database sends -fasta_proteins 3 (decision 4)", tests: ["pw:dbhit.spec.ts#the Tags table names the protein", "pending:a live replay of Generate tags with a Filter database (gui_ref with -fasta, -fasta_proteins 3)"]}
+  - {id: GUI-D-05, title: "CLI output identical to main (no 'Tags written' line; decision 5)", tests: ["ctest:baseline_identity_test", "case:^cli\\.x\\.determinism"]}
   # ---- GUI: other flows (doc 7.7)
   - {id: GUI-B-01, title: "Batch: add files/folder, run, summary table = per-file reports", tests: ["pw:batch-summary.spec.ts#Batch summary: one row per job, the CLI calls and the", "pw:wizard.spec.ts#a batch: after Continue, Batch, Add folder", "pw:setup.spec.ts#Batch is an input mode: Add files/folder"]}
   - {id: GUI-B-02, title: "Batch with an SDRF: comparison states", tests: ["pw:sdrf.spec.ts#Batch SDRF: each job against its SDRF rows, field by field", "pw:sdrf.spec.ts#Batch SDRF: the corrections TSV equals the golden file"]}

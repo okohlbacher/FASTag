@@ -5335,6 +5335,43 @@
    ]
   },
   {
+   "id": "GUI-D-01",
+   "title": "Species ranking display: one rule, the CLI call's 200-spectrum cutoff; below it the ranking reads 'too little evidence' (decision 1; pending on main)",
+   "tests": [
+    "replay:decisions (DECISIONS.md 1, 2)"
+   ]
+  },
+  {
+   "id": "GUI-D-02",
+   "title": "No search database is suggested from a species ranking (decision 1; pending on main)",
+   "tests": [
+    "replay:decisions (DECISIONS.md 1, 2)"
+   ]
+  },
+  {
+   "id": "GUI-D-03",
+   "title": "Run QC gives no verdict, and says whether the spectra are profile or centroided (decision 2)",
+   "tests": [
+    "replay:decisions (DECISIONS.md 1, 2)"
+   ]
+  },
+  {
+   "id": "GUI-D-04",
+   "title": "fasta_proteins stays 3 in the GUI: a Generate tags run with a Filter database sends -fasta_proteins 3 (decision 4)",
+   "tests": [
+    "pw:dbhit.spec.ts#the Tags table names the protein",
+    "pending:a live replay of Generate tags with a Filter database (gui_ref with -fasta, -fasta_proteins 3)"
+   ]
+  },
+  {
+   "id": "GUI-D-05",
+   "title": "CLI output identical to main (no 'Tags written' line; decision 5)",
+   "tests": [
+    "ctest:baseline_identity_test",
+    "case:^cli\\.x\\.determinism"
+   ]
+  },
+  {
    "id": "GUI-B-01",
    "title": "Batch: add files/folder, run, summary table = per-file reports",
    "tests": [

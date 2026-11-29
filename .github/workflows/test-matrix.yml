@@ -195,7 +195,7 @@ jobs:
     needs: cli
     if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.gui) }}
     runs-on: macos-15
-    timeout-minutes: 45
+    timeout-minutes: 75
     defaults:
       run:
         working-directory: gui
@@ -229,7 +229,9 @@ jobs:
         env:
           CI: '1'
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/gui/e2e-web/e2e-results.json
-        run: npx playwright test -c e2e-web --reporter=list,json --retries 1
+        # Its own time budget: e2e-web's 10-minute CI limit is sized for the
+        # Linux container; the macOS runner needs longer for the same suite.
+        run: npx playwright test -c e2e-web --reporter=list,json --retries 1 --global-timeout 2400000
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

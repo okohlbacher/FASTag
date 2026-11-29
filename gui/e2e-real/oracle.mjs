@@ -61,6 +61,20 @@ export const KNOWN_GAPS = {
   out_spectra: 'D-01'
 }
 
+/// The owner's GUI decisions (output/ui-test-1.16.5/DECISIONS.md, 2026-11-29)
+/// that main does not implement yet; the integration branch of PRs #163-#166
+/// does. While one is pending, replay.spec.ts records what the page shows
+/// instead of failing; set it false when that branch is merged.
+///   speciesDisplay: below SPECIES_DISPLAY_MIN spectra the ranking shows
+///     "too little evidence" (decision 1; the GUI's 1,000 cutoff goes)
+///   noDatabaseFromRanking: no search database is suggested from a ranking (1)
+///   qcProfileCentroid: the QC page says whether the spectra are profile or
+///     centroided (2; holds on main, checked strictly)
+/// Decision 2's "no verdict" holds on main too and is checked strictly.
+export const PENDING_DECISIONS = { speciesDisplay: true, noDatabaseFromRanking: true, qcProfileCentroid: false }
+/// The CLI species call's cutoff, the one display rule of decision 1.
+export const SPECIES_DISPLAY_MIN = 200
+
 /// Output options that write nothing (removed from the CLI).
 export const NOT_WRITTEN = { label_discovery_out: 'removed in 1.14, no effect', search_shifts_out: 'removed in 1.14, no effect' }
 
@@ -180,6 +194,9 @@ export function numbers(e) {
       const name = header.indexOf('name')
       const obs = header.indexOf('observed')
       if (!rows.length) return []
+      // Decision 1: below the cutoff the ranking reads "too little evidence".
+      if (!PENDING_DECISIONS.speciesDisplay && Number(rows[0][obs]) < SPECIES_DISPLAY_MIN)
+        return [{ what: 'shows', value: 'too little evidence' }, { what: 'taxa', value: rows.length }]
       // A tie at the top reads "No single leader" (SpeciesPanel).
       const tie = rows.length > 1 && rows[1][0] === rows[0][0] && Number(rows[1][obs]) === Number(rows[0][obs])
       return [
