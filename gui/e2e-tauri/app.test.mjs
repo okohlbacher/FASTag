@@ -243,12 +243,14 @@ test('cancel: a Cancel mid-run ends the CLI and leaves no truncated output', { t
       await until(`the input probe to end (${CLI_PATTERN})`, () => !cliAlive(), 120000, 100)
       await runOn(s, input)
       const cancel = await s.button('Cancel', 60000)
-      // The CLI is writing: -out at its final path (a CLI that writes in
-      // place), or its staged file beside it (the CLI's temp+rename, track
-      // F4: .<name>.fastag-tmp-<pid>-<random><ext>, at the final path only
-      // once the run has succeeded).
-      const writing = () => existsSync(out) || readdirSync(dirname(out)).some((n) => n.includes('.fastag-tmp-'))
-      await until(`the partial ${basename(out)} or its staged file`, writing, 60000)
+      // The run is under way: the app shows the CLI's progress past the
+      // first spectrum (FASTAG_PROGRESS done >= 1, the Run progress bar).
+      // Not a file: with atomic outputs (#168) the CLI writes under a
+      // temporary name and puts nothing at -out before the run succeeds, so
+      // where its files are says nothing reliable about the run.
+      const underWay = () =>
+        s.exec(`return [...document.querySelectorAll('[role=progressbar][aria-label="Run progress"]')].some((e) => Number(e.getAttribute('aria-valuenow')) >= 1)`)
+      await until('the run progress past its first spectrum', underWay, 120000, 100)
       assert.ok(cliAlive(), 'the CLI is not running when Cancel is clicked')
       const t0 = Date.now()
       await s.click(cancel)

@@ -719,7 +719,8 @@ the CLI in the app's own resources (CI does against the installed `.deb`
 and, for the probe, the unpacked tarball before a tag). In real mode the
 cancel spec runs the E. coli fixture's spectra repeated 500 times
 (`e2e-tauri/mzml.mjs`, `E2E_CANCEL_COPIES`) on one thread, clicks Cancel once
-the run is under way, answers the question with Stop now, and asserts the run
+the run is under way (the Run progress bar past its first spectrum: with
+atomic outputs nothing is at `-out` before the run succeeds), answers the question with Stop now, and asserts the run
 was cancelled, no staged file left and no CLI process left. `E2E_ONLY` picks specs by name. Results go to
 `e2e-tauri/results/`.
 
