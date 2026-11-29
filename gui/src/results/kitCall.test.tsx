@@ -124,8 +124,8 @@ describe('reporter channel counts', () => {
     const table = within(screen.getByRole('region', { name: 'Reporter channels' })).getByRole('table')
     const rows = within(table).getAllByRole('row').slice(1)
     expect(rows).toHaveLength(11)
-    expect(rows[0].textContent).toBe('126126.12774,6586,10376.3%')
-    expect(rows[5].textContent).toBe('129N129.13150' + '6,103' + '0.0%')
+    expect(rows[0].textContent).toBe('126126.12774,6586,10376.3 %')
+    expect(rows[5].textContent).toBe('129N129.13150' + '6,103' + '0.0 %')
     expect(rows[5].className).toBe('muted')
     // Dimmed: every channel the report does not call seen, 127N and 128N (one MS2 each) too.
     expect(rows.filter((r) => r.className === 'muted').map((r) => r.querySelector('th')!.textContent)).toEqual(['127N', '128N', '129N', '130N', '131C'])

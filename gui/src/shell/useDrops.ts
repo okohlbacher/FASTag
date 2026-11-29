@@ -18,7 +18,7 @@ export interface DropInputs {
   // Queued batch jobs: spectra then join the queue.
   jobs: number
   setInputPath(p: string): void
-  session: Pick<Session, 'setValues' | 'setOpenGroups' | 'revealInput'>
+  session: Pick<Session, 'setValues' | 'setOpenGroups' | 'revealInput' | 'importFile'>
   run: Pick<RunState, 'addBatchPaths' | 'openDropped'>
   setView(v: View): void
   // A dropped SDRF is loaded for the Batch view's comparison (P4).
@@ -53,6 +53,8 @@ export function useDrops(d: DropInputs): { dragOver: boolean; dropNote: string |
       placed.push(`${baseName(v)} went to ${spec.label} in Inputs.`)
     }
     if (plan.sdrf) void d.loadSdrf(plan.sdrf)
+    // Import settings (B-2): its report shows in Setup.
+    if (plan.settings) void d.session.importFile(plan.settings)
     if (plan.view) d.setView(plan.view)
     setDropNote(plan.notes.length || placed.length ? [...placed, ...plan.notes].join(' ') : null)
   }

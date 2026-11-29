@@ -537,6 +537,17 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta)
   set_tests_properties(cli_guards_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.16.6: atomic outputs (src/OutputGuard.h): earlier outputs survive a
+  # failed run, a failed commit and SIGTERM/SIGINT; no temporary file left;
+  # the written configuration names the final -fasta_out.
+  add_test(NAME atomic_outputs_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/atomic_outputs_cli_test.sh $<TARGET_FILE:FASTag>
+                   $<TARGET_FILE:buildtaxdb>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/digest
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/taxonomy)
+  set_tests_properties(atomic_outputs_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # Integration: every output (tags, recon, delta, digest, label, massgap,
   # glyco, idXML) byte-identical at 1, 3 and 8 threads on the mzML path.
@@ -942,6 +953,21 @@ if(FASTAG_BUILD_TESTS)
     set_tests_properties(stage_data_setup PROPERTIES FIXTURES_SETUP fastag_staged_data)
     set_tests_properties(gui_cli_test shipped_data_test PROPERTIES FIXTURES_REQUIRED fastag_staged_data)
   endif()
+  # The spec-driven CLI cases (doc/TEST-SPEC.md 6.1, test/spec/matrix.yaml),
+  # their fast tier and offline: every mode, output contract and refusal on
+  # the in-repo fixtures in seconds. test-matrix.yml runs the full tier on
+  # every platform, nightly. spec_coverage_test: every spec ID traces to tests
+  # that exist, and doc/TEST-SPEC.md and the matrix name the same IDs. Skip
+  # (77) without python3.
+  add_test(NAME spec_fast_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$@\"" _
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/spec/specrun.py --fastag $<TARGET_FILE:FASTag> --tier fast --offline --capability atomic
+                   --work ${CMAKE_BINARY_DIR}/spec-fast)
+  set_tests_properties(spec_fast_test PROPERTIES SKIP_RETURN_CODE 77)
+  add_test(NAME spec_coverage_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$@\"" _
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/spec/coverage.py --check)
+  set_tests_properties(spec_coverage_test PROPERTIES SKIP_RETURN_CODE 77)
   # Every option FASTagOptions.cpp registers has a row in README's
   # command-line table, and no row names an unregistered one. Skips (77)
   # without python3 (FASTAG_PYTHON names another).

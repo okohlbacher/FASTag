@@ -7,6 +7,7 @@
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
 #include "Digest.h"
+#include "OutputGuard.h"
 #include "Shortlist.h"
 
 #include <OpenMS/FORMAT/FASTAFile.h>
@@ -441,7 +442,12 @@ int main()
       while (std::getline(f, l)) longest = std::max(longest, l.size());
       check(longest <= 80, "sequence lines wrapped at 80 columns");
     }
-    check(!fs::exists(out.string() + ".part"), "no .part file left after success");
+    {
+      bool left = false;
+      for (const auto& de : fs::directory_iterator(out.parent_path()))
+        left = left || FASTag::Outputs::isTemporaryName(de.path().filename().string());
+      check(!left, "no temporary file left after success");
+    }
     r = SL::writeReducedFasta(in.string(), {false, false, false}, {}, (root / "empty.fasta").string());
     check(r.ok && r.entries == 0 && fs::exists(root / "empty.fasta") && fs::file_size(root / "empty.fasta") == 0,
           "an empty selection writes an empty file");
@@ -458,7 +464,7 @@ int main()
     fs::create_directories(gone);
     fs::remove(gone);
     r = SL::writeReducedFasta(in.string(), {true, true, true}, bg, (gone / "x.fasta").string());
-    check(!r.ok && !fs::exists(gone / "x.fasta") && !fs::exists(gone / "x.fasta.part"),
+    check(!r.ok && !fs::exists(gone / "x.fasta") && !fs::exists(gone),
           "a write into a removed directory fails and leaves nothing");
     // the shortlist TSV
     std::string err;

@@ -27,7 +27,7 @@ describe('Overview panel', () => {
     render(<OverviewPanel overview={model(CLI_CASES.v112)} input="/d/run01.mzML" busy={false} onAction={vi.fn()} />)
     expect(screen.getByRole('heading', { name: /Overview of run01\.mzML/ })).toBeDefined()
     expect(within(tile('Protease')).getByText('Trypsin')).toBeDefined()
-    expect(within(tile('Top genus')).getByText('Homo')).toBeDefined()
+    expect(within(tile('Species (genus level)')).getByText('Homo')).toBeDefined()
     expect(within(tile('Label')).getByText('none (label-free)')).toBeDefined()
     expect(within(tile('Alkylation')).getByText('not assessed')).toBeDefined()
     for (const t of screen.getAllByRole('region').filter((r) => r.classList.contains('tile')))
@@ -66,7 +66,7 @@ describe('Overview panel', () => {
         missing={['Glycopeptide report']}
       />
     )
-    expect(screen.getByRole('status').textContent).toMatch(/not written: Glycopeptide report/)
+    expect(screen.getByRole('status').textContent).toMatch(/not written:\s*Glycopeptide report: FASTag gave no reason/)
     const names = screen.getAllByRole('region').filter((r) => r.classList.contains('tile')).map((r) => r.getAttribute('aria-label'))
     expect(names).toEqual(['MS2 spectra', 'Instrument', 'Tags', 'Glyco'])
   })

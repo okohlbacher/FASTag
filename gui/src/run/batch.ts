@@ -111,7 +111,7 @@ export const jobWords = (j: BatchJob): string =>
     : j.status === 'failed'
       ? `Failed: ${j.reason ?? 'no reason given'}`
       : j.status === 'cancelled'
-        ? `Cancelled by you${j.cleaned ? ', partial outputs removed' : ''}`
+        ? `Cancelled by you${j.cleaned ? ', its temporary files removed' : ''}`
         : j.status === 'running'
           ? 'Running…'
           : 'Not run'

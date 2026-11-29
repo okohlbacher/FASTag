@@ -93,8 +93,8 @@ describe('the comparison table of the gate batch against the fixture SDRF', () =
       // Too few tagged spectra: protease and label no call, species a run-level no call.
       'pxd010783.mzML': ['no_call', 'no_call', 'no_call', 'match', 'match', 'setting_differs'],
       'pxd014764.mzML': ['mismatch', 'match', 'match', 'match', 'match', 'match'],
-      // 916 tagged spectra: the label-free call is held back (too little evidence).
-      'pxd040407-chymo.mzML': ['no_call', 'no_call', 'no_call', 'setting_differs', 'mismatch', 'match']
+      // 916 tagged spectra: the label-free call stands (owner decision 1: no 1,000 cutoff).
+      'pxd040407-chymo.mzML': ['no_call', 'no_call', 'match', 'setting_differs', 'mismatch', 'match']
     })
   })
 
@@ -108,7 +108,7 @@ describe('the comparison table of the gate batch against the fixture SDRF', () =
       'pxd006096-pseudo.mzML': '✓ consistent; not checked: instrument',
       'pxd010783.mzML': '✓ consistent; ≠ run setting: fragment tolerance; not checked: organism, cleavage agent, label',
       'pxd014764.mzML': '✗ organism',
-      'pxd040407-chymo.mzML': '✗ instrument; ≠ run setting: modifications; not checked: organism, cleavage agent, label'
+      'pxd040407-chymo.mzML': '✗ instrument; ≠ run setting: modifications; not checked: organism, cleavage agent'
     })
     // A run setting is never among the verdict's mismatches.
     expect(c.jobs.flatMap((j) => j.verdict.mismatches)).toEqual(['organism', 'instrument'])
@@ -383,7 +383,7 @@ describe('modification parameters', () => {
     const j: SdrfJob = { input: '/data/pxd040407-chymo.mzML', status: 'done', data: { ...d, log: [DROPPED_MARKER, ...d.log.filter((l) => !l.startsWith('Modifications:'))] } }
     const x = compareSdrf(SDRF, [j], tx).jobs[0]
     expect(x.fields!.modifications.state).toBe('no_call')
-    expect(x.verdict.text).toBe('✗ instrument; not checked: organism, cleavage agent, label, modifications')
+    expect(x.verdict.text).toBe('✗ instrument; not checked: organism, cleavage agent, modifications')
   })
 
   it('label, terminal and variable modifications are not compared', () => {

@@ -9,7 +9,7 @@
 // theme tokens only (triageOverview.css), so dark mode is its own.
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
-import { fmt, pct } from '../digestReport'
+import { fmt, pct, sci } from '../digestReport'
 import DataTable, { type Column } from './DataTable'
 import { xTicks as niceTicks, yTicks } from './MassGapChart'
 import { useSticky } from './tableStore'
@@ -44,7 +44,22 @@ export function resetTriageOverview(): void {
 
 const int = (n: number): string => fmt(n)
 /// An option name, never broken at its hyphen.
-const Opt = ({ children }: { children: ReactNode }): JSX.Element => <span className="tri-opt">{children}</span>
+
+/// M4: a headline share to one decimal, as the QC page and the Overview write it.
+/// M4 (F3's glossary): a strong tag is a best tag at or below the cutoff
+/// (0.01, the Triage E-value here); Tagged is any tag that passed the
+/// E-value cutoff.
+// The cutoff as the run has it: rounded only when that loses nothing.
+const taggedLabel = (thr: number): string => `Strong tag (E ≤ ${cutoffText(thr)})`
+/// A cutoff as the run has it, in the wording rules' notation: plain when
+/// that loses nothing, else 2.4 × 10⁻⁷ with every digit of the mantissa.
+export function cutoffText(thr: number): string {
+  const plain = fmt(thr, 6)
+  if (!/×/.test(plain) && Number(plain.replace(/,/g, '')) === thr) return plain
+  const digits = (thr.toExponential().split('e')[0].split('.')[1] ?? '').length
+  return sci(thr, digits)
+}
+const pct1 = (v: number | null): string => (v == null ? '–' : `${(v * 100).toFixed(1)} %`)
 
 // ---- The chart ---------------------------------------------------------------
 
@@ -463,12 +478,12 @@ function LengthChart({ st, set, source, keep }: { st: OverviewStats; set: Triage
             {seeded && set.tagLength === single ? (
               <>
                 {' '}
-                (seeded at <Opt>-tag_length {single}</Opt>, no <Opt>-extension</Opt>)
+                (Seed length {single}, Extension 0)
               </>
             ) : (
               ''
             )}
-            , so tag length says nothing here. Run with <Opt>-extension</Opt> or several <Opt>-tag_length</Opt> values to see it.
+            , so tag length says nothing here. To see it, raise Extension in Settings, or give several Tag lengths (Advanced), and run again.
           </p>
         ) : null
       }
@@ -542,14 +557,14 @@ function PeaksChart({ st, source, keep }: { st: OverviewStats; source: string; k
   const tip = (i: number): Tip => {
     const b = bs[i]
     if (b.n === 0) return { head: `${rangeText(i)} ${xWord.toLowerCase()}`, lines: ['no spectra'] }
-    const lines = [`${int(b.n)} spectra${b.n < FEW ? ` (fewer than ${FEW})` : ''}`, `tags reported: ${spreadText(b.median, b.p25, b.p75)}`, `strong tag: ${pct(share(b.strong, b.n))}`]
+    const lines = [`${int(b.n)} spectra${b.n < FEW ? ` (fewer than ${FEW})` : ''}`, `tags reported: ${spreadText(b.median, b.p25, b.p75)}`, `${taggedLabel(st.threshold).toLowerCase()}: ${pct(share(b.strong, b.n))}`]
     if (cap) lines.push(`at the cap (${int(cap.value)}): ${pct(share(b.atCap, b.n))}`)
     return { head: `${rangeText(i)} ${xWord.toLowerCase()}`, lines }
   }
   const legend = [
     { key: 'med', label: 'Tags reported per spectrum: median', cls: 'line tone-tag' },
     { key: 'iqr', label: 'middle half', cls: 'band tone-tag' },
-    ...(cap ? [{ key: 'cap', label: cap.from === 'run' ? `Cap (-max_tags) ${int(cap.value)}` : `Cap ${int(cap.value)} (from the data)`, cls: 'rule' }] : [])
+    ...(cap ? [{ key: 'cap', label: cap.from === 'run' ? `Cap (Tags per spectrum) ${int(cap.value)}` : `Cap ${int(cap.value)} (from the data)`, cls: 'rule' }] : [])
   ]
   const columns: Column[] = [
     { id: 'x', label: xWord, text: rangeText, key: (i) => bs[i].x0 },
@@ -557,7 +572,7 @@ function PeaksChart({ st, source, keep }: { st: OverviewStats; source: string; k
     { id: 'med', label: 'Median tags', num: true, text: (i) => (bs[i].n ? fmt(bs[i].median, 1) : ''), key: (i) => bs[i].median },
     { id: 'p25', label: '25th percentile', num: true, text: (i) => (bs[i].n ? fmt(bs[i].p25, 1) : ''), key: (i) => bs[i].p25 },
     { id: 'p75', label: '75th percentile', num: true, text: (i) => (bs[i].n ? fmt(bs[i].p75, 1) : ''), key: (i) => bs[i].p75 },
-    { id: 'strong', label: 'Strong tag', num: true, text: (i) => pct(share(bs[i].strong, bs[i].n)), key: (i) => (bs[i].n ? bs[i].strong / bs[i].n : NaN) },
+    { id: 'strong', label: taggedLabel(st.threshold), num: true, text: (i) => pct(share(bs[i].strong, bs[i].n)), key: (i) => (bs[i].n ? bs[i].strong / bs[i].n : NaN) },
     ...(cap ? [{ id: 'cap', label: 'At the cap', num: true, text: (i: number) => pct(share(bs[i].atCap, bs[i].n)), key: (i: number) => (bs[i].n ? bs[i].atCap / bs[i].n : NaN) }] : [])
   ]
   return (
@@ -670,13 +685,13 @@ function CoverageChart({ st, source, keep }: { st: OverviewStats; source: string
   const columns: Column[] = [
     { id: 'len', label: 'Estimated length', text: (i) => cb[i].label, key: (i) => cb[i].r0 },
     { id: 'tn', label: `${tagWord}: spectra`, num: true, text: sp('tag', 'n'), key: (i) => cb[i].tag?.n ?? 0 },
-    { id: 'tm', label: `${tagWord}: median %`, num: true, text: sp('tag', 'median'), key: (i) => cb[i].tag?.median ?? NaN },
+    { id: 'tm', label: `${tagWord}: median (%)`, num: true, text: sp('tag', 'median'), key: (i) => cb[i].tag?.median ?? NaN },
     { id: 't25', label: '25th', num: true, text: sp('tag', 'p25'), key: (i) => cb[i].tag?.p25 ?? NaN },
     { id: 't75', label: '75th', num: true, text: sp('tag', 'p75'), key: (i) => cb[i].tag?.p75 ?? NaN },
     ...(st.coverFrom
       ? [
           { id: 'cn', label: `${proxy ? 'Proxy' : 'Covered'}: spectra`, num: true, text: sp('cover', 'n'), key: (i: number) => cb[i].cover?.n ?? 0 },
-          { id: 'cm', label: `${proxy ? 'Proxy' : 'Covered'}: median %`, num: true, text: sp('cover', 'median'), key: (i: number) => cb[i].cover?.median ?? NaN },
+          { id: 'cm', label: `${proxy ? 'Proxy' : 'Covered'}: median (%)`, num: true, text: sp('cover', 'median'), key: (i: number) => cb[i].cover?.median ?? NaN },
           { id: 'c25', label: '25th ', num: true, text: sp('cover', 'p25'), key: (i: number) => cb[i].cover?.p25 ?? NaN },
           { id: 'c75', label: '75th ', num: true, text: sp('cover', 'p75'), key: (i: number) => cb[i].cover?.p75 ?? NaN }
         ]
@@ -701,7 +716,7 @@ function CoverageChart({ st, source, keep }: { st: OverviewStats; source: string
           {st.coverFrom === 'res_cover' && st.coverFolded && st.coverFolded.folded > 0 && (
             <p className="caveat tri-note" role="note">
               Approximate: a lower bound (orientation unresolved, or a gap in a tag) for {int(st.coverFolded.folded)} of{' '}
-              {int(st.coverFolded.of)} tagged spectra. Without a -fasta match a tag may be a b or a y read, so
+              {int(st.coverFolded.of)} tagged spectra. Without a match in a protein database (Keep only tags found in a database) a tag may be a b or a y read, so
               residues covered counts mirror-image residues once; a gap does not say where its residues meet, so
               they are left out (never below the longest tag).
             </p>
@@ -812,7 +827,6 @@ export default function TriageOverview({ tsv, params, summaryPath, summaryGen, s
   const set = useMemo(() => triageSettings(params, summary, tsv.rows.length), [params, summary, tsv])
   const st = useMemo(() => overviewStats(tsv, set), [tsv, set])
   const [open, setOpen] = useState(overviewOpen)
-  const thr = fmt(st.threshold, 4)
   const ids = st.ids
   const known = ids ? ids.identified + ids.not : 0
   return (
@@ -828,30 +842,26 @@ export default function TriageOverview({ tsv, params, summaryPath, summaryGen, s
       <summary className="section-label">Overview</summary>
       <section aria-label="Identifiability overview" className="tri-body">
         <p className="hint">
-          From all {int(st.rows)} {set.subsampled ? 'sampled ' : ''}spectra of the table, whatever the filter below shows.
+          From all {int(st.rows)} {set.subsampled ? 'sampled ' : ''}spectra of the table, regardless of the filter below.
         </p>
         <ul className="tri-tiles" aria-label="Headline figures">
           <Tile label="MS2 spectra" value={int(st.rows)} note={set.subsampled ? 'Read from a subsample of the run.' : 'One row each in the table.'} />
-          <Tile label="Processed" value={int(st.processed)} note={`${pct(share(st.processed, st.rows))} had peaks and a precursor.`} />
+          <Tile label="Processed" value={int(st.processed)} note={`${pct1(share(st.processed, st.rows))} had peaks and a precursor.`} />
           <Tile
             lead
-            label={`Strong tag (E ≤ ${thr})`}
-            value={st.strong == null ? '—' : pct(share(st.strong, st.processed))}
-            note={st.strong == null ? 'This table has no best_evalue column.' : `${int(st.strong)} of ${int(st.processed)} processed spectra.`}
+            label={taggedLabel(st.threshold)}
+            value={st.strong == null ? '—' : pct1(share(st.strong, st.processed))}
+            note={st.strong == null ? 'This table has no best_evalue column.' : `${int(st.strong)} of ${int(st.processed)} processed spectra.${set.triageEvalueKnown ? '' : ' The run\'s Triage E-value is not known here: 0.01 is assumed.'}`}
           />
           <Tile
-            label="Tagged"
-            value={pct(share(st.tagged, st.processed))}
-            note={
-              <>
-                {int(st.tagged)} spectra: a tag passed <Opt>-max_evalue{set.maxEvalue != null ? ` ${fmt(set.maxEvalue)}` : ''}</Opt>; not a quality call.
-              </>
-            }
+            label={`Tagged${set.maxEvalue != null ? ` (E ≤ ${fmt(set.maxEvalue)})` : ''}`}
+            value={pct1(share(st.tagged, st.processed))}
+            note={`${int(st.tagged)} spectra with a tag at or below the E-value cutoff${set.maxEvalue != null ? ` (${fmt(set.maxEvalue)})` : ''}; not a quality call.`}
           />
           {ids ? (
             <Tile
               label="Identified"
-              value={pct(share(ids.identified, known))}
+              value={pct1(share(ids.identified, known))}
               note={
                 `${int(ids.identified)} of ${int(known)} with a known state` +
                 (ids.unknown ? `; ${int(ids.unknown)} unknown` : '') +

@@ -126,6 +126,8 @@ describe('a11y: run feedback in App', () => {
     await until(() => document.getElementById('origin'))
     mock.nextPickInputs = ['/d/a.mzML', '/d/b.mzML']
     await click(batchAddButton())
+    // Added in Setup, the queue is in the Batch view one click away (M1).
+    await click(screen.getByRole('button', { name: 'Open the batch' }))
     await click(screen.getByRole('button', { name: 'Remove /d/a.mzML' }))
     await until(() => screen.getByRole('button', { name: 'Remove /d/b.mzML' }))
     await click(screen.getByRole('button', { name: 'Clear' }))
@@ -157,7 +159,7 @@ describe('a11y: run feedback in App', () => {
     const container = await renderApp(mock)
     mock.nextPickInputs = ['/d/a.mzML', '/d/b.mzML']
     await click(batchAddButton())
-    await click(screen.getByRole('button', { name: /^Run \d+ remaining file/ }))
+    await click(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ }))
     await act(async () => { mock.emitDone({ runId: mock.lastRunId, ok: false, code: 6, message: null }) })
     await flush()
     await act(async () => { mock.emitDone({ runId: mock.lastRunId, ok: true, code: 0, message: null }) })
@@ -195,7 +197,7 @@ describe('a11y/UX: number formatting', () => {
     const table = screen.getByRole('columnheader', { name: 'Heavy SILAC label (Lys8, Arg10)' }).closest('table')!
     const cells = within(table).getAllByRole('row').slice(1).map((r) => within(r).getAllByRole('cell').map((c) => c.textContent))
     // The rows in words, a share as a percentage (not raw keys and '0').
-    expect(cells).toContainEqual(['K8 share', '0.4%'])
+    expect(cells).toContainEqual(['K8 share', '0.4 %'])
     expect(cells).toContainEqual(['K tag ends', '1,234']) // a grouping comma, not a decimal-looking point
     expect(cells).toContainEqual(['Enough K and R tag ends to judge', 'Yes'])
   })

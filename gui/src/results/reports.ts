@@ -52,7 +52,11 @@ export function sameRunIn(runs: RunsOf, a: string, b: string): boolean {
 const RUN_KEYS = ['input', 'version', 'fragment_tolerance', 'fragment_tolerance_unit', 'tag_length', 'subsample_fraction', 'subsample_spectra']
 export function sameRun(a: Report, b: Report, runs?: RunsOf): boolean {
   if (runs && (runs.has(a.path) || runs.has(b.path))) return sameRunIn(runs, a.path, b.path)
-  if (dirName(a.path) !== dirName(b.path) || !RUN_KEYS.every((k) => value(a, 'run', k) === value(b, 'run', k))) return false
+  // A report without run rows (the precursor charge check, a wide table) is
+  // told by its folder and run name alone (review round 3, F2).
+  const hasRun = (r: Report): boolean => r.rows.some((x) => x.section === 'run')
+  const rowsAgree = !hasRun(a) || !hasRun(b) || RUN_KEYS.every((k) => value(a, 'run', k) === value(b, 'run', k))
+  if (dirName(a.path) !== dirName(b.path) || !rowsAgree) return false
   const sa = runStem(a.path)
   const sb = runStem(b.path)
   return sa != null && sa === sb

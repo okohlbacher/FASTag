@@ -54,7 +54,7 @@ export default function SummaryTable({ summary, busy, outDir, onShow, sdrf, prot
     const dest = await window.fastag.saveFile(`${dir}batch-summary.tsv`, ['tsv'])
     if (!dest) return
     if (protect.some((p) => samePath(dest, p))) {
-      setNote({ ok: false, text: `Not written: ${dest} is the loaded SDRF, which is never changed. Choose another name for the summary.` })
+      setNote({ ok: false, text: `Not written: ${dest} is a file of this batch (an input, a report it wrote or the loaded SDRF), which is never replaced. Choose another name for the summary.` })
       return
     }
     try {
@@ -169,12 +169,19 @@ export default function SummaryTable({ summary, busy, outDir, onShow, sdrf, prot
           {note.text}
         </p>
       )}
-      <p className="hint">
-        ≠: the call differs from the majority of its column, which needs at least {MIN_CALLS} jobs with a call and more than half of
-        them. A no call, too little evidence, a ranking and a job without reports never count. Not validated: these are the calls
-        FASTag wrote; each cell's cutoff or caveat is read with it by a screen reader and shown under it with Show cutoffs and caveats,
-        as the run's Overview states them.
-      </p>
+      {/* Two short lines and the rest behind a (?) (m6 of the 1.16.5 UI
+          test): a disclosure of its own, not a parameter's pop-up (no
+          command-line option or default to show: review round 7). */}
+      <div className="hint summary-foot">
+        <p>≠: the call differs from the majority of its column.</p>
+        <p>Calls are not validated: read each with its cutoff (Show cutoffs and caveats).</p>
+        <details>
+          <summary aria-label="About the batch summary">(?)</summary>
+          <p>
+            A column&apos;s majority needs at least {MIN_CALLS} jobs with a call and more than half of them; a no call, too little evidence, a ranking and a job without reports never count. These are the calls FASTag wrote, not validated; each cell&apos;s cutoff or caveat is shown under it with Show cutoffs and caveats, as the run&apos;s Overview states them, and is read with the cell by a screen reader.
+          </p>
+        </details>
+      </div>
     </section>
   )
 }

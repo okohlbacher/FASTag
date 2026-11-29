@@ -55,9 +55,9 @@ describe('Triage overview', () => {
     expect(value('MS2 spectra')).toBe('139')
     expect(value('Processed')).toBe('139')
     // 26 of 139 processed spectra are tagged with best_evalue <= 0.01.
-    expect(value('Strong tag (E ≤ 0.01)')).toBe('18.71%')
+    expect(value('Strong tag (E ≤ 0.01)')).toBe('18.7 %')
     expect(within(tile('Strong tag (E ≤ 0.01)')).getByText('26 of 139 processed spectra.')).toBeDefined()
-    expect(value('Tagged')).toBe('98.56%')
+    expect(value('Tagged')).toBe('98.6 %')
     expect(tile('Tagged').textContent).toMatch(/not a quality call/)
     expect(value('Identified')).toBe('—')
     expect(tile('Identified').textContent).toMatch(/Give the identifications of this run in Setup/)
@@ -69,7 +69,7 @@ describe('Triage overview', () => {
     expect(ov.textContent).not.toMatch(/All tags have length/)
     expect(ov.textContent).toMatch(/Approximate: this table has no res_cover column/)
     // The cap from the run's -max_tags.
-    expect(screen.getByText('Cap (-max_tags) 50')).toBeDefined()
+    expect(screen.getByText('Cap (Tags per spectrum) 50')).toBeDefined()
   })
 
   it('the Bins view lists every bin of the chart', async () => {
@@ -96,16 +96,16 @@ describe('Triage overview', () => {
     const tip = await screen.findByRole('tooltip')
     expect(tip.textContent).toMatch(/^40–59 peaks kept/)
     expect(tip.textContent).toMatch(/tags reported: median 50/)
-    expect(tip.textContent).toMatch(/at the cap \(50\): 100%/)
+    expect(tip.textContent).toMatch(/at the cap \(50\): 100 %/)
     expect(plot.nextElementSibling?.textContent).toMatch(/^40–59 peaks kept; 20 spectra/)
   })
 
-  it('one tag length: a marker and the note, seeded at -tag_length without -extension', async () => {
+  it('one tag length: a marker and the note, seeded at Seed length without Extension, in the form\'s words', async () => {
     const mock = installMockBridge()
     mock.reportFiles[PATH] = census(40, () => ({}))
     render(<ReportTable kind="triage" path={PATH} params={{ tag_length: 3, extension: 0 }} />)
     await screen.findByRole('region', { name: 'Identifiability overview' })
-    expect(document.querySelector('.tri-note')?.textContent).toMatch(/^All tags have length 3 \(seeded at -tag_length 3, no -extension\), so tag length says nothing here\. Run with -extension or several -tag_length values to see it\.$/)
+    expect(document.querySelector('.tri-note')?.textContent).toMatch(/^All tags have length 3 \(Seed length 3, Extension 0\), so tag length says nothing here\. To see it, raise Extension in Settings, or give several Tag lengths \(Advanced\), and run again\.$/)
     expect(document.querySelector('.tri-marker')?.textContent).toBe('all 40 tags: 3')
     expect(screen.getByText(/With one tag length the best tag line is just 3 \/ length/)).toBeDefined()
   })
@@ -120,7 +120,7 @@ describe('Triage overview', () => {
     )
     render(<ReportTable kind="triage" path={PATH} params={{}} />)
     await screen.findByRole('region', { name: 'Identifiability overview' })
-    expect(value('Identified')).toBe('50%')
+    expect(value('Identified')).toBe('50.0 %')
     expect(tile('Identified').textContent).toMatch(/4 of 8 with a known state; 2 unknown; 3 triage candidates\./)
     expect(screen.getByText(/Best tag length of identified spectra \(4\)/)).toBeDefined()
     const before = document.querySelector('.tri-overview')!.textContent
@@ -136,7 +136,7 @@ describe('Triage overview', () => {
     mock.reportFiles['/d/run01.census_summary.tsv'] = 'section\tkey\tvalue\tn\tdescription\nrun\tmax_tags\t30\t-\tx\ncensus\tsubsampled\t1\t-\tx\n'
     render(<ReportTable kind="triage" path={PATH} params={{ max_tags: 50 }} summaryPath="/d/run01.census_summary.tsv" />)
     await screen.findByRole('region', { name: 'Identifiability overview' })
-    expect(await screen.findByText('Cap (-max_tags) 30')).toBeDefined()
+    expect(await screen.findByText('Cap (Tags per spectrum) 30')).toBeDefined()
     expect(screen.getByText(/From all 20 sampled spectra/)).toBeDefined()
     const ov = screen.getByRole('region', { name: 'Identifiability overview' })
     // Format 2 placed every tag as a y read: its res_cover is flagged, nothing else is.

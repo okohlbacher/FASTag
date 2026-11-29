@@ -1,5 +1,8 @@
 import type { HelpPage } from './content'
 import { HelpLink as L } from './HelpLink'
+import { HISTORY_USE_SETTINGS, groupOf } from './terms'
+import { revealLabel } from '../app/paths'
+import { humanName } from '../paramLayout'
 
 // Guides for the result and batch workflows. Keep thresholds and action
 // descriptions aligned with overview.ts, batchSummary.ts and ReconView.tsx.
@@ -23,20 +26,20 @@ export const WORKFLOWS: HelpPage = {
             <li><strong>MS2 spectra</strong> counts spectra processed by the tagger. <strong>With any tag</strong> counts spectra with any reported tag, when the run recorded that count.</li>
             <li><strong>Tags</strong> is the tag count from FASTag&apos;s final log summary; one spectrum can contribute several tags.</li>
             <li><strong>No call</strong> means the report did not support a classification; read its reason. <strong>Not assessed</strong> means the necessary analysis or report is missing. <strong>Not checked</strong> means the relevant check was unavailable. None establishes absence.</li>
-            <li><strong>Too little evidence</strong> replaces protease, genus or label results when fewer than 1,000 tagged spectra were counted. If the run did not count tagged spectra, this extra GUI cutoff cannot be applied; the warning says so. Alkylation uses separate mass-gap counts.</li>
+            <li><strong>Too little evidence</strong> replaces the top taxon on the Overview when fewer spectra carry taxon evidence than the species call needs (200 by default); the Species tab keeps the ranking, for reference, under that warning (see <L to="species-limits">Limits of the ranking</L>). The protease, label and alkylation calls use FASTag&apos;s own minimums and say no call with the reason.</li>
           </ul>
           <p>
             <strong>Suggested search settings</strong> labels the source of every value: <em>call</em>,{' '}
             <em>ranking</em>, <em>default</em>, <em>preset</em> or <em>as run</em>. For example, a suggested fixed
             Carbamidomethyl modification can be a default even when alkylation was not assessed. A ranking does
-            not establish presence. <strong>Copy</strong> copies these suggestions and their caveats; it does not
+            not establish presence, and no database is suggested from a ranking. <strong>Copy</strong> copies these suggestions and their caveats; it does not
             configure a search engine or change Setup. Check them before using them elsewhere.
           </p>
           <p>
             A tile whose figure needs a report the run did not write can offer an <strong>Add … and run
             again</strong> button; it starts a new analysis with that report enabled.
             Adding a FASTA for mass gaps can also raise the extension so tags can reach the database&apos;s required
-            length. Review overwrite questions. For detail, open <L to="species">Species</L>,{' '}
+            length. Read any overwrite prompts carefully. For detail, open <L to="species">Species</L>,{' '}
             <L to="digest">Digest</L> or <L to="results">Tags</L>.
           </p>
         </>
@@ -48,11 +51,12 @@ export const WORKFLOWS: HelpPage = {
       body: (
         <>
           <ol>
-            <li>In Setup, choose the task, then switch Inputs (step 2) to <strong>Batch</strong> and add files or a folder. Every workflow runs on a batch; <strong>Characterize a run</strong> is the usual survey. An SDRF file is optional.</li>
+            <li>In Setup, choose the task, then switch Inputs (step 2) to <strong>Batch</strong> and add files or a folder. Every workflow can run as a batch; <strong>Characterize a run</strong> is the usual survey. An SDRF file is optional.</li>
             <li>Use <strong>Add files…</strong> (in Inputs; <strong>Add…</strong> in the Batch view) to select files or <strong>Add folder…</strong> for the spectra files directly inside a folder. Check the common settings in Setup; each file runs in turn with those settings.</li>
             <li>Use <strong>Change…</strong> beside Output folder (Inputs) or <strong>Choose output folder…</strong> (Batch view) if results should go elsewhere, for example when the inputs are read-only. <strong>Beside inputs</strong> restores the usual location. Changing the folder affects pending or retried jobs; completed jobs keep their existing output paths.</li>
-            <li><strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. Cancel, in the run status at the top right, stops the active job and the queue; it does not remove results of completed jobs.</li>
-            <li>After processing stops, click a completed file to open its results. Each file&apos;s <strong>Log</strong> opens its own messages.</li>
+            <li>Each file is checked, and the checks show in Inputs under the list of files: fix what a blocking check names, and fix a red flag or choose <strong>Run anyway</strong> beside it. Wait until every file is checked: a file whose first check is still running when the batch starts is only checked to exist when its turn comes, so its red flags are not shown. A file that changes on disk is checked again; if it changed while the batch ran, the batch stops before it, and
+            the remaining files run once it has been checked. <strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. <strong>Stop…</strong>, in the run status at the top right, asks while a file is running: <strong>Stop after this file</strong>, <strong>Stop now</strong> or <strong>Keep running</strong> (after Stop after this file, <strong>Run the whole batch</strong> takes it back); none removes the results of completed jobs.</li>
+            <li>After processing stops, click a completed file to open its results. Each file&apos;s <strong>Log</strong> shows its own messages.</li>
           </ol>
           <p>
             The <strong>Summary</strong> compares each file&apos;s results. Choose <strong>Show cutoffs and caveats</strong>{' '}
@@ -63,7 +67,7 @@ export const WORKFLOWS: HelpPage = {
             majority; one of each gives none.
           </p>
           <p>
-            <strong>Export summary TSV…</strong> writes the table and its difference flags. To compare sample
+            <strong>Export summary TSV…</strong> writes the table and its difference flags, under a name no file has yet. To compare sample
             annotations instead, see <L to="workflow-sdrf">SDRF comparison</L>. For a failed job, see{' '}
             <L to="faq-batch-failed">batch troubleshooting</L>.
           </p>
@@ -101,8 +105,7 @@ export const WORKFLOWS: HelpPage = {
           </p>
           <p>
             <strong>Export SDRF corrections TSV…</strong> writes proposed differences with their evidence for a
-            curator to review. It leaves the original SDRF unchanged, and neither this export nor the batch
-            summary can overwrite the loaded SDRF. <strong>Close SDRF</strong> removes it from the comparison;
+            curator to review, under a new file name, as every export needs; the original SDRF stays unchanged. <strong>Close SDRF</strong> removes it from the comparison;
             it does not delete the file.
           </p>
         </>
@@ -122,16 +125,16 @@ export const WORKFLOWS: HelpPage = {
             keyboard: arrow keys to move, Enter to choose, Escape to close).
           </p>
           <ul>
-            <li><strong>Open</strong> reads a completed run&apos;s output. <strong>Reveal</strong> locates it in the file manager. If it was moved or deleted, the recorded path cannot restore it.</li>
+            <li><strong>Open</strong> reads a completed run&apos;s output. <strong>{revealLabel()}</strong> shows it in the file manager. If it was moved or deleted, the recorded path cannot restore it.</li>
             <li><strong>Copy command</strong> copies the command recorded for that run, including its output paths.</li>
-            <li><strong>Settings into form</strong> loads the recorded input, output and parameters into Setup without starting a run. Use <strong>Undo</strong> to restore the previous form. For a changed experiment, review these settings and choose new output paths before running.</li>
+            <li><strong>{HISTORY_USE_SETTINGS}</strong> loads the recorded input, output and parameters into Setup without starting a run. Use <strong>Undo</strong> to restore the previous form. For a changed experiment, review these settings and choose new output paths before running.</li>
             <li><strong>Re-run</strong> starts the recorded setup, rather than your current Setup edits. It asks before overwriting existing output.</li>
             <li><strong>Delete record</strong> removes the history entry after confirmation and keeps its files. A record may be retained when it is the only warning that a surviving output is incomplete; the message explains what needs attention.</li>
           </ul>
           <p>
             Failed, cancelled and interrupted runs are marked <strong>incomplete</strong> and do not offer the
             normal Open action. Run again to obtain complete results. Older records without saved parameters
-            cannot offer Settings into form or Re-run. See <L to="faq-incomplete">incomplete output</L> for
+            cannot offer {HISTORY_USE_SETTINGS} or Re-run. See <L to="faq-incomplete">incomplete output</L> for
             details of cleanup and inspection.
           </p>
         </>
@@ -144,18 +147,31 @@ export const WORKFLOWS: HelpPage = {
         <>
           <p>
             <strong>Run QC</strong> writes a QC report of one run and opens it in the <strong>QC</strong> tab: MS/MS
-            counts and stated resolution by analyzer (ion trap, Orbitrap, TOF), precursor charges, the isobaric kit (one kit, decided by the label mass on the tags where it
-            can be; otherwise the kits the reporter channels leave) with the number of spectra that show each reporter channel,
+            counts and stated resolution by analyser (ion trap, Orbitrap, TOF), precursor charges, the isobaric kit (one kit, decided by the label mass on the tags where it
+            can be; otherwise the kits the reporter channels allow) with the number of spectra that show each reporter channel,
             tag yield and redundancy, and the instrument model, serial number and start time the file records.
           </p>
           <p>
-            <strong>Reading the QC tab.</strong> Tiles at the top give the headline: MS2 spectra, tag yield,
-            instrument, isobaric kit and redundancy. Small charts show the spread: spectra per MS level by analyzer,
+            <strong>Reading the QC tab.</strong> Tiles at the top give the headline: MS2 spectra,{' '}
+            <strong>Strong tag (E ≤ 0.01)</strong> (the tag yield: the share of the MS2 with a{' '}
+            <L to="gloss-strong-tag">strong tag</L>),
+            instrument, isobaric kit and redundancy. Small charts show the spread: spectra per MS level by analyser,
             precursor charges, resolution by m/z band, and the reporter ions (which MS2 can show them, and how often
-            each channel is seen). Hover a mark, or focus a chart and use the arrow keys, for its numbers; Table shows
+            each channel is seen). Hover a mark, or focus a chart and use the arrow keys, to see its numbers; Table shows
             them as a table. When the label mass and the reporter channels disagree, the kit tile says Conflict, as a
-            warning, and no kit is called; in the channel chart and its table, the channels the report does not call
+            warning, and no kit is called; in the channel chart and its table, the channels the report does not count as
             seen are dimmed. Every other value of the report is under <strong>All values</strong>, with a filter.
+          </p>
+          <p>
+            <strong>No verdict.</strong> The QC tab gives no good or poor verdict: no threshold for one has been
+            validated. For context, README.md (Run QC, Tag yield) reports the tag yield of profile and centroided
+            conversions of the same runs (PXD000561 and PXD000865): 0.7–10 % from profile MS2, 25–78 % from centroided
+            MS2. Profile MS2 in an mzML are tagged as read and give far fewer tags; for mzPeak input with profile picking
+            on, the report counts the profile MS2 centroided before tagging; for mzML input, whose spectra are tagged as
+            read, that count says &quot;not counted for this run&quot;. A Thermo .raw run is read as vendor centroids: FASTag
+            tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid
+            mode. The reference values describe what was tagged (profile or centroided peaks), not how the scans were
+            acquired. These are two data sets, not a normal range.
           </p>
           <p>
             <strong>Spectra to read</strong> below 1 reads a random share of the spectra; the counts then describe
@@ -173,21 +189,32 @@ export const WORKFLOWS: HelpPage = {
           <p>
             <strong>Database reduction</strong> places the tags on a protein FASTA and writes a ranked protein
             shortlist, a reduced FASTA (the shortlisted proteins plus your background proteins) and a configuration
-            for Sage, Comet or MSFragger. The shortlist is a search-space reduction, not an identification and not
+            for Sage, Comet or MSFragger (for Comet, a fragment to merge into your comet.params, unless you give your
+            own Comet template under About these spectra). The shortlist is a search-space reduction, not an identification and not
             FDR-controlled: search the reduced FASTA with your engine. Sage and Comet make their own decoys; for
-            MSFragger, FASTag appends reversed <code>rev_</code> decoys to the reduced FASTA.
+            MSFragger, FASTag appends reversed <code>rev_</code> decoys to the reduced FASTA while the Search-engine
+            configuration is written too (without it, the reduced FASTA has no decoys).
           </p>
           <p>
             The workflow sets the shortlist recipe of doc/SHORTLIST.md (tag length 4, extension 6, at least 1 spectrum per
             shortlisted protein, gapped placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages) as its default recipe.
-            With E-value 100 it passed its held-out test on large metaproteome databases (PXD045390, Sage: 96% of the
-            full-search peptides kept with 20-33% of the proteins). FASTag&apos;s own recipe default, E-value 10, is <strong>not validated</strong>: with
+            With MSFragger, trypsin and the Search-engine configuration on, Advanced › {groupOf('shortlist_max_evalue')} shows
+            E-value 10 instead (while the shortlist or the reduced FASTA is written, which the field needs), FASTag&apos;s own
+            recipe value, unless you entered another.
+            With E-value 100 it passed its held-out test on large metaproteome databases (PXD045390, Sage: 96 % of the
+            full-search peptides kept with 20–33 % of the proteins). FASTag&apos;s own recipe default, E-value 10, is <strong>not validated</strong>: with
             MSFragger and the tryptic shortlist it passed its second held-out test and failed the third (8 new runs:
-            one run kept 53% of the full search, another had an entrapment FDP of 2.1%). From FASTag 1.15.4 the CLI
-            applies the recipe by default to every tryptic shortlist run, any engine; the GUI also sets it for other
+            one run kept 53 % of the full search, another had an entrapment FDP of 2.1 %). FASTag applies the recipe
+            by default to every tryptic shortlist run, with any engine; the app also sets it for other
             proteases, where it has no held-out test. With a protease other than trypsin only exact
             placements count; gapped placements are ignored. With MSFragger and trypsin, Count gapped placements stays
-            on: FASTag cannot be told to leave them out. Change the rest under Advanced. Add the host proteome and
+            on: FASTag cannot be told to leave them out. When the tag ends clearly show a protease that does not fit the one
+            set (Lys-C and Arg-C fit Trypsin; an inconclusive call, an unspecific protease or a cleavage specificity of
+            none refuses nothing), a run that asks for the reduced FASTA or the configuration fails, unless{' '}
+            <strong>Write for non-tryptic runs</strong> (Advanced) is on: FASTag writes neither, the log says why, and
+            the run counts as failed. A run that asks for the shortlist alone
+            gets it, with the protease call in its header. Set the
+            protease to the one used, or to Auto. Change the rest under Advanced. Add the host proteome and
             contaminants as <strong>Background proteins</strong>, so they are always searched. Details: doc/SHORTLIST.md
             in the FASTag sources.
           </p>
@@ -202,24 +229,45 @@ export const WORKFLOWS: HelpPage = {
           <p>
             <strong>Identifiability triage</strong> writes one row per MS/MS spectrum, tagged or not, ranks the
             spectra by an identifiability score, and opens the ranking in the <strong>Triage</strong> tab. Give the
-            identifications of the same run (idXML or mzIdentML with q-values) to mark which spectra your search
+            identifications of the same run (idXML or mzIdentML with q-values, or see{' '}
+            <L to="param-census_ids_accept">{humanName('census_ids_accept')}</L> for a file without them) to mark which spectra your search
             identified; an unidentified spectrum with a good tag is a triage candidate.
           </p>
           <p>
             The score ranks spectra; it is not a quality call and not an error rate. It is experimental
-            (<code>-census_score</code>): not yet validated on held-out data.
+            (<L to="param-census_score">Identifiability score</L>): not yet validated on held-out data.
           </p>
           <p>
-            <strong>Reading the overview.</strong> Above the table, the overview counts every spectrum, whatever
-            the filter shows. The headline is the share with a <strong>strong tag</strong>: a best tag at or below
-            the Triage E-value. <strong>Tagged</strong> only says a tag passed <code>-max_evalue</code>; it is
-            not a quality call. The first chart sets the peptide length the precursor mass implies against the
-            length of the tags; if every tag has one length (no <code>-extension</code>), tag length says
-            nothing. The second shows how many tags a spectrum gives for its peaks, up to the{' '}
-            <code>-max_tags</code> cap (per seed length). The third shows how much of the peptide the tags
-            cover; on a census without <code>res_cover</code> it is approximate. Without a <code>-fasta</code>{' '}
-            match the app cannot tell a b from a y read, so the cover is folded: a lower bound, marked
-            &ldquo;approximate: orientation unresolved&rdquo;.
+            <strong>Reading the overview.</strong> Above the table, the overview counts every spectrum, regardless
+            of the filter. The headline is the share of the processed spectra whose best tag is at or below the{' '}
+            <L to="param-census_triage_evalue">Triage E-value</L>, as its tile says: the value of the run when this
+            app&apos;s History has the run&apos;s settings, else 0.01 (the default, a{' '}
+            <L to="gloss-strong-tag">strong tag</L>), which can differ from the value FASTag marked the candidates
+            with. The candidates are the
+            ones FASTag marked in the table. A spectrum with any tag that passed the{' '}
+            <L to="param-max_evalue">E-value cutoff</L> (20 by default) counts as{' '}
+            <L to="gloss-tagged">tagged</L>; that is not a quality call. The first chart compares the peptide length the
+            precursor mass implies with the length of the tags; if every tag has the same length (Extension 0),
+            the tag length tells you nothing. The second shows how many tags a spectrum gives for its peaks, up to
+            the <L to="param-max_tags">Tags per spectrum</L> limit (per seed length). The third shows how much
+            of the peptide the tags cover; on a table from an older FASTag it is approximate: without a residue
+            cover, or with one that read every tag as y ions and can count too many. Without
+            a <L to="param-fasta">Filter database</L> match the app cannot tell a b from a y reading, so the cover
+            is folded: a lower bound, marked approximate. A gapped tag also makes the cover a lower bound, since a gap
+            does not say where its two residues meet.
+          </p>
+          <p>
+            <strong>Reading the table.</strong> One row per MS2 spectrum: the{' '}
+            <L to="gloss-census">identifiability table</L>. Besides figures of the best tag (its E-value, length
+            and confidence) it gives{' '}
+            <strong>Longest tag</strong> (the longest reported tag), <strong>Residues covered</strong> (how many
+            residues of the peptide the tags cover together; on a current table a lower bound when marked approximate),
+            the <L to="gloss-tic">Total ion current</L> (the summed peak intensity, as read) and{' '}
+            <L to="gloss-xrea">Xrea</L> (how unevenly that intensity is spread over the peaks: 0 when all peaks are
+            equally intense, higher when a few peaks stand out). A table written by an older FASTag has neither
+            column. Both are candidate features for
+            predicting identification; FASTag makes no call from them. An unidentified spectrum whose best
+            tag is at or below the Triage E-value is a triage candidate.
           </p>
         </>
       )
@@ -239,28 +287,33 @@ export const WORKFLOWS: HelpPage = {
             length 3). You can instead open a recon, delta or mass-gap report from an earlier run.
           </p>
           <p>
-            The database is your FASTA (<strong>Protein database</strong>) or a <strong>Shipped proteome</strong>{' '}
-            (human, mouse, yeast or E. coli), both in Inputs. Every shift report needs one, the mass-gap report
-            too: its gaps are those of the placements. Without a database the run writes the tags table only, and
-            Outputs marks the shift reports &ldquo;needs a protein database&rdquo;. A species report of the same file
-            names the organism under the proteome choice.
+            In Inputs, <strong>Protein database</strong> is one required choice: <strong>Your FASTA</strong>,{' '}
+            <strong>A shipped proteome</strong> (human, mouse, yeast or E. coli) or <strong>None: tags only, no mass
+            shifts</strong>; a Filter database can stand in for your FASTA: choose <strong>Your FASTA</strong> to use it (None is then not
+            offered: remove the Filter database to run the tags only). Every shift report needs a database, the mass-gap report too:
+            its gaps are those of the placements. With None the run writes no shift report (the tags table, and any other report you chose), Run reads{' '}
+            <strong>Run (tags only)</strong>, and Outputs says that the shift reports need a protein database. When a
+            species report of the same file is open, the line under the proteome choice says what it found: too little
+            evidence, unreliable ion-trap calls or evidence it cannot see suggest nothing; a taxon ranked first is named
+            as a ranking; and a shipped proteome is suggested only when the species call found the organism present,
+            never from a ranking.
           </p>
           <p>
-            <strong>Placed spectra</strong> counts the spectra placed on the database, unmodified ones (gap near
-            0 Da) included; <strong>Shifted</strong> counts those with a gap of 0.5 Da or more.{' '}
+            <strong>Placed spectra</strong> counts the spectra placed on the database, those with a gap under 0.5 Da
+            in size included; <strong>Shifted</strong> counts those with a gap of 0.5 Da or more in size.{' '}
             <strong>Placements</strong> counts table rows; one spectrum can have several placements.{' '}
             <strong>Spectra with a placement</strong> counts the distinct spectra in that table. The view warns
-            below 100 placed spectra: too few for a conclusion about modifications. If none placed, check the
+            below 100 placed spectra: too few for a conclusion about modifications. If none were placed, check the
             minimum tag length in the log; <strong>Run again with extension N</strong> computes the extension the
             seeds need (with a FASTA filter, every seed must reach its floor) and, past the largest extension of
             12, suggests a longer seed instead. It may help, but does not guarantee a match.
           </p>
           <ul>
-            <li>Switch the gap plot between <strong>Chart</strong> and <strong>Bins</strong> (a table of the plotted bins with a shift; the Mass-shift table below has sites and UniMod names). The chart still draws the zero bin, cut, as the reference. Change the gap range to inspect outlying peaks; the chart reports peaks outside the shown range and any clipped zero peak. Arrow keys step through peaks when the chart is focused.</li>
-            <li>UniMod marks (all of them with <strong>All UniMod marks</strong>) show known mass changes near a peak. A nearby mark or a CLI explanation is a hypothesis, not an identified modification. Opening a delta table without its mass-gap report uses an explicitly labelled, assumed 0.5 Da matching window.</li>
+            <li>Switch the gap plot between <strong>Chart</strong> and <strong>Bins</strong> (a table of the plotted bins with a shift; the Mass-shift table below has sites and Unimod names). The chart still draws the zero bin, truncated, as a reference. Change the gap range to inspect outlying peaks; the chart reports peaks outside the shown range and any clipped zero peak. Arrow keys step through peaks when the chart is focused.</li>
+            <li>Unimod marks show known mass changes near a peak; the checkbox beside the chart shows all of them. A nearby mark, or an explanation FASTag gives for a peak, is a hypothesis, not an identified modification. Opening a delta table without its mass-gap report uses an explicitly labelled, assumed 0.5 Da matching window.</li>
             <li>In the placement table, <strong>Contains</strong> searches spectrum, tag, protein or peptide. <strong>|Δ| at least (Da)</strong> filters by the size of the gap in either direction. <strong>Interpretation</strong> selects modification, substitution or unexplained rows; <strong>One flank off</strong> keeps placements with a gap localized to one side of the tag.</li>
-            <li>Every table of this tab (Bins, the Mass-shift table, By residue, the placements and Spectra per mass shift) lists only gaps of 0.5 Da or more: a gap nearer 0 Da is an unshifted placement (no modification), and a line under each table gives the spectra, or placements, it leaves out. The files keep them, and the Placed spectra, Shifted (≥ 0.5 Da) and Placements counts above and the Overview count them as before.</li>
-            <li>The tab takes the window&apos;s width, and its tables grow with the window&apos;s height (never under 420 px); on a small window they scroll in their own box.</li>
+            <li>Every table of this tab (Bins, the Mass-shift table, By residue, the placements and Spectra per mass shift) lists only gaps of 0.5 Da or more in size (−0.98 Da is listed): a gap nearer 0 Da counts as unshifted (it shows no shift of 0.5 Da or more; it does not rule out a smaller modification or prove the placement right), and a line under each table gives the spectra, or placements, it leaves out. The files keep them, and the Placed spectra, Shifted (≥ 0.5 Da) and Placements counts above and the Overview count them as before.</li>
+            <li>The tab fills the window&apos;s width, and its tables grow with the window&apos;s height (never below 420 px); on a small window they scroll in their own box.</li>
             <li><strong>By residue</strong>, beside the Mass-shift table, shows the same mass shifts as a matrix over the residues, for one run or several pooled: see <L to="workflow-shift-residues">Mass shifts by residue</L>.</li>
           </ul>
           <p>
@@ -284,16 +337,16 @@ export const WORKFLOWS: HelpPage = {
             <strong>Results › Mass shifts › By residue</strong> is the mass-shift-by-residue matrix of a
             Mass-shift survey: one row per mass shift, one column per residue, each cell the spectra of that
             shift localized on that residue. It reads the <code>residues</code> column of the Mass-shift table,{' '}
-            <code>&lt;run&gt;.delta.tsv</code> (<L to="param-delta_out">-delta_out</L>), whose{' '}
+            <code>&lt;run&gt;.delta.tsv</code> (<L to="param-delta_out">Mass-shift table</L>), whose{' '}
             <code>site:count</code> pairs count localized spectra only; a table without that column (FASTag
             1.15.1 or earlier) has no By residue view.
           </p>
           <ul>
             <li>Each row gives the gap (Da), the best name, its spectra, and the row totals <strong>Localized</strong>, <strong>Unlocalized</strong> and <strong>Localized %</strong>: the site columns of a row add up to its Localized count, so a shift with few localized spectra says little about where it sits.</li>
-            <li>The best name, as the Mass-shift table and the Overview&apos;s Top mass shift give it: an isotope error when the gap is 1, 2 or 3 × 1.00336 Da (the <code>isotope_error</code> column, or within 0.02 Da of it when the row lists no common modification), also added to a common modification (Deamidated + isotope error +1, within 0.005 Da); else the first common modification among the UniMod entries that fit a site of the row (Oxidation, Deamidated, Carbamidomethyl, Acetyl, Methyl, Phospho, Carbamyl, Formyl, Amidated, Dehydrated, Cation:Na, Cation:K, Ammonia-loss, Gln-&gt;pyro-Glu, Glu-&gt;pyro-Glu); else the first UniMod entry, else the first PSI-MOD name. The <code>unimod</code> column lists every entry; the first is often an exotic reading of a common shift (Label:15N(1) for an isotope error).</li>
+            <li>The best name, as the Mass-shift table and the Overview&apos;s Top mass shift give it: an isotope error when the gap is 1, 2 or 3 × 1.00336 Da (the <code>isotope_error</code> column, or within 0.02 Da of it when the row lists no common modification), also added to a common modification (Deamidated + isotope error +1, within 0.005 Da); else the first common modification among the Unimod entries that fit a site of the row (Oxidation, Deamidated, Carbamidomethyl, Acetyl, Methyl, Phospho, Carbamyl, Formyl, Amidated, Dehydrated, Cation:Na, Cation:K, Ammonia-loss, Gln-&gt;pyro-Glu, Glu-&gt;pyro-Glu); else the first Unimod entry, else the first PSI-MOD name. The <code>unimod</code> column lists every entry; the first is often an exotic reading of a common shift (Label:15N(1) for an isotope error).</li>
             <li>The columns are the 20 residues, and <strong>N-term</strong> and <strong>C-term</strong> when the table has terminal-ambiguous sites (N-term|K: the N-terminus or the K side chain; Protein N-term|M). <strong>Terminal sites under their residue</strong> counts those under K or M instead. Hover a cell for the sites behind it. The shading follows the log of the count, so a rare modification still shows beside a frequent one such as oxidation.</li>
-            <li><strong>Localized at least</strong> keeps the rows with that many localized spectra (1 at first); <strong>Hide empty residue columns</strong> leaves out the residues no row shown has. Click a heading to sort, by spectra (the first order) or by gap; in the table the arrow keys, Page Up/Down, Home and End move the active row.</li>
-            <li><strong>Rows under 0.5 Da are left out.</strong> A row with a gap under 0.5 Da (the threshold of the Shifted count) is an unshifted placement: its localized sites are sequence-constrained by construction (the gap region is the residue the placement ends on, so C-term|K and C-term|R), not modification sites. The line under the matrix gives the spectra left out.</li>
+            <li><strong>Localized at least</strong> keeps the rows with that many localized spectra (1 at first); <strong>Hide empty residue columns</strong> leaves out residues that no shown row has. Click a heading to sort, by spectra (the initial order) or by gap; in the table the arrow keys, Page Up/Down, Home and End move the active row.</li>
+            <li><strong>Rows under 0.5 Da are left out</strong> (by size: a gap of −0.98 Da is shown). A row with a gap under 0.5 Da in size (the threshold of the Shifted count) counts as unshifted: its localized sites are sequence-constrained by construction (the gap region is the residue the placement ends on, so C-term|K and C-term|R), not modification sites. The line under the matrix gives the spectra left out.</li>
             <li><strong>Export matrix…</strong> writes the rows and columns shown, in the order shown, as TSV, or as CSV when the file is named .csv: <code>delta</code>, <code>name</code>, <code>spectra</code>, <code>localized</code>, <code>unlocalized</code>, <code>localized_pct</code>, then one column per site (0 where the matrix is blank).</li>
           </ul>
           <p>
@@ -304,11 +357,11 @@ export const WORKFLOWS: HelpPage = {
             a time, with a progress line.
           </p>
           <ul>
-            <li>Rows of different tables are merged by mass, as <L to="param-delta_group">-delta_group</L> merges one run&apos;s bins: the row with the most spectra takes every row not yet taken within the tolerance of its gap, then the next, without chaining, so a pooled row is at most twice the tolerance wide. The tolerance is the -delta_group the runs used when the app&apos;s History records every run with the same value, else its default, 0.004 Da (a table does not record its own); the caption says which.</li>
+            <li>Rows of different tables are merged by mass, as <L to="param-delta_group">Row width</L> merges the bins of one run: the row with the most spectra takes every row not yet taken within the tolerance of its gap, then the next, without chaining, so a pooled row is at most twice the tolerance wide. The tolerance is the row width the runs used when the app&apos;s History records every run with the same value, else its default, 0.004 Da (a table does not record its own); the caption says which.</li>
             <li>A pooled row has the gap of its row with the most spectra; its spectra, localized, unlocalized and site counts are the sums of its rows. <strong>Tables</strong> counts the runs with the shift.</li>
-            <li>The best name is the entry (the name before @) the most of the row&apos;s spectra carry, each run&apos;s row voting with its best name; it is written with the sites the runs named, most localized spectra first, the first three shown (hover for all names, with their spectra and tables).</li>
+            <li>The best name is the entry (the name before @) that most of the row&apos;s spectra carry, each run&apos;s row voting with its best name; it is written with the sites the runs named, most localized spectra first, the first three shown (hover for all names, with their spectra and tables).</li>
             <li>The caption names how many tables are pooled; hover it for the files. A file that is not a mass-shift table, or has no residues column, is named and left out.</li>
-            <li><strong>Export matrix…</strong> of a pooled matrix adds a <code>tables</code> column and writes <code>&lt;name&gt;.sources.tsv</code> (or .csv) beside it: one line per table pooled, with its shifted rows and spectra, the unshifted ones left out, and its run&apos;s -delta_group (<code>-</code> when not recorded).</li>
+            <li><strong>Export matrix…</strong> of a pooled matrix adds a <code>tables</code> column and writes <code>&lt;name&gt;.sources.tsv</code> (or .csv) beside it: one line per table pooled, with its shifted rows and spectra, the unshifted ones left out, and the row width of its run (<code>-</code> when not recorded).</li>
           </ul>
           <p>
             The counts are candidates, not identifications: localization is by fragment ions, nothing is

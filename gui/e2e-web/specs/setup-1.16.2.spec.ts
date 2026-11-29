@@ -11,7 +11,7 @@ interface RunCall {
 const runCalls = (page: Page): Promise<RunCall[]> => mockState<RunCall[]>(page, 'runCalls')
 const setMock = (page: Page, key: string, value: unknown): Promise<void> =>
   page.evaluate(([k, v]) => void ((window as unknown as { __fastagE2E: { mock: Record<string, unknown> } }).__fastagE2E.mock[k as string] = v), [key, value] as [string, unknown])
-const runButton = (page: Page) => page.locator('.view-setup .runbar').getByRole('button', { name: /^Run$/ })
+const runButton = (page: Page) => page.locator('.view-setup .runbar').getByRole('button', { name: /^Run( \(tags only\))?$/ })
 async function clickRun(page: Page): Promise<RunCall> {
   const before = (await runCalls(page)).length
   await runButton(page).click()
@@ -69,6 +69,8 @@ test.describe('database-1: a Mass-shift survey without a database can still get 
     await openApp(page, 'workflows')
     await chooseTask(page, 'Mass-shift survey')
     await page.getByRole('button', { name: 'Choose file…' }).click()
+    // No database is a choice of its own (C1 of the 1.16.5 UI test).
+    await page.getByRole('radio', { name: 'None: tags only, no mass shifts' }).check()
     const call = await clickRun(page)
     expect(String(call.params['recon_out'] ?? '')).toBe('')
     await runEnded(page)
@@ -77,9 +79,11 @@ test.describe('database-1: a Mass-shift survey without a database can still get 
     await goTo(page, 'History')
     const row = page.getByRole('table', { name: 'Run history' }).getByRole('row').filter({ hasText: 'run01.mzML' })
     await row.getByRole('button', { name: /^More actions for / }).click()
-    await row.getByRole('menuitem', { name: 'Settings into form' }).click()
+    await row.getByRole('menuitem', { name: 'Use these settings' }).click()
     await page.getByRole('status', { name: 'History' }).getByRole('button', { name: 'Go to Setup' }).click()
     expect(await ways(page)).toEqual({ fasta: true, proteome: true })
+    // The run's None came back with its settings.
+    await expect(page.getByRole('radio', { name: 'None: tags only, no mass shifts' })).toBeChecked()
     await page.locator('#p-recon_fasta').fill('/data/ecoli.fasta')
     await toStep(page, 'Outputs & run')
     // The reports came back waiting: the database turns them on.
@@ -94,7 +98,8 @@ test.describe('database-1: a Mass-shift survey without a database can still get 
     await toStep(page, 'Outputs & run')
     for (const n of ['delta_spectra_out', 'delta_counts_out', 'delta_out', 'recon_out']) await productBox(page, n).uncheck()
     await toStep(page, 'Inputs')
-    await page.getByRole('button', { name: 'Remove Protein database' }).click()
+    await page.getByRole('radio', { name: 'None: tags only, no mass shifts' }).check()
+    await expect(page.locator('#p-recon_fasta')).toHaveValue('')
     expect(await ways(page)).toEqual({ fasta: true, proteome: true })
   })
 })
@@ -133,7 +138,7 @@ test('database-3: after a Species run at rank genus, the Shipped proteome line n
   await goTo(page, 'Setup')
   await chooseTask(page, 'Mass-shift survey')
   await toStep(page, 'Inputs')
-  await expect(page.locator('#h-recon_proteome')).toContainText(/Species detection names Homo first in this file: choose Human\./)
+  await expect(page.locator('#h-recon_proteome')).toContainText(/Species detection (ranks Homo first in this file; a ranking is no detection|calls Homo present in this file: choose Human)/)
 })
 
 test('database-6: Database reduction sends the whole shortlist recipe, and its texts name it', async ({ page }) => {
@@ -225,7 +230,7 @@ test('survey-1: every edited Settings field is marked changed with the default i
   for (const [id, value] of [['tag_length', '5'], ['extension', '2'], ['max_evalue', '1'], ['max_tags', '10']] as const) {
     await page.locator(`#p-${id}`).fill(value)
     const field = page.locator('#step-3 .settings > .field', { has: page.locator(`#p-${id}`) })
-    await expect(field, id).toContainText(/Default .+ · changed/)
+    await expect(field, id).toContainText(/Changed \(FASTag default: .+\)/)
   }
 })
 

@@ -54,7 +54,7 @@ test('a run going: the run status pill names "run01.mzML" whole from 960 to 1440
   await toStep(page, 'Inputs')
   await page.getByRole('button', { name: 'Choose file…' }).click()
   await runButton(page).click()
-  await expect(page.getByRole('region', { name: 'Running' })).toContainText('50%')
+  await expect(page.getByRole('region', { name: 'Running' })).toContainText('50 %')
   const cut: string[] = []
   for (const width of [960, 1024, 1100, 1200, 1280, 1440]) {
     await page.setViewportSize({ width, height: 600 })

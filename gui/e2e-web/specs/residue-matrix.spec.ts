@@ -152,7 +152,8 @@ test('By residue: Export matrix… writes the rows and columns shown, in the ord
     ;(window as unknown as { __fastagE2E: { mock: { nextPickOutput: string } } }).__fastagE2E.mock.nextPickOutput = p
   }, PATH)
   await page.getByRole('button', { name: 'Export matrix…' }).click()
-  await expect(page.getByText(/is the mass-shift table shown/)).toBeVisible()
+  // Never replace (guard.rs): the table exists, so the backend refuses it.
+  await expect(page.getByText(/A file with this name exists\. Choose another name\./)).toBeVisible()
   expect(await mockState<unknown[]>(page, 'summaryWrites')).toHaveLength(1)
 })
 

@@ -9,7 +9,7 @@ import App from '../App'
 import { perJobOutputs } from '../app/paths'
 import { SPECTRA } from '../api'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, showView, startBatch, fileButton } from '../testing/render'
+import { stopNow, addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, showView, startBatch, fileButton, stopBatchNow } from '../testing/render'
 import { applyLastUsed, formValue } from '../testing/lastUsed'
 
 // fireEvent wraps only the synchronous handler in act; the async continuations
@@ -141,11 +141,11 @@ describe('run/batch orchestration', () => {
     await startBatch()
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
 
-    await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
     expect(mock.cancelCalls).toBe(1)
     await emitDone(mock, 1, false) // the killed child's terminal event
 
-    await waitFor(() => expect(screen.getByRole('button', { name: /^Run \d+ remaining file/ })).toBeDefined())
+    await waitFor(() => expect(screen.getByRole('button', { name: /^Run \d+( remaining)? file/ })).toBeDefined())
     expect(mock.runCalls).toHaveLength(1) // b and c never started
     expect(screen.getByText('0/3 done')).toBeDefined()
   })
@@ -157,7 +157,7 @@ describe('run/batch orchestration', () => {
     await startBatch()
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
 
-    await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
     // The kill missed: the run finished ok anyway. Cancel still means
     // "don't show me results".
     await emitDone(mock, 1, true)
@@ -497,6 +497,7 @@ describe('run/batch orchestration', () => {
     await pickSingle(mock, '/d/a.mzML')
     await click(runButton())
     await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopNow()
     await act(async () => mock.emitDone({ ok: false, code: null, runId: 1 }))
     expect(logText(container)).toMatch(/stopped before it finished/)
     expect(screen.queryByRole('alert')).toBeNull()

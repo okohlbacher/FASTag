@@ -39,14 +39,14 @@ describe('the headline tiles', () => {
   it('TMT Velos: five tiles in the order of the questions, serial and start under the instrument', () => {
     const rows = rowsOf(tmtQc)
     const tiles = qcTiles(rows, qcSummary(rows))
-    expect(tiles.map((t) => t.label)).toEqual(['MS2 spectra', 'Tagged (E ≤ 0.01)', 'Instrument', 'Isobaric kit', 'Redundancy'])
+    expect(tiles.map((t) => t.label)).toEqual(['MS2 spectra', 'Strong tag (E ≤ 0.01)', 'Instrument', 'Isobaric kit', 'Redundancy'])
     const [ms2, tagged, inst, kit, red] = tiles
     expect(ms2).toMatchObject({ value: '6,103', sub: 'of 7,534 spectra read' })
-    expect(tagged).toMatchObject({ value: '48.9% (2,982)', meter: 0.4886 })
+    expect(tagged).toMatchObject({ value: '48.9 % (2,982)', meter: 0.4886 })
     expect(inst).toMatchObject({ value: 'LTQ Orbitrap Velos', sub: 'serial Slot 144 · started 2010-06-15 19:01' })
     expect(inst.title).toContain('Started 2010-06-15T19:01:07Z.')
     expect(kit).toMatchObject({ value: 'TMT 6-plex', low: false })
-    expect(red).toMatchObject({ value: '10.4%', sub: 'same best tag: 0.9%' })
+    expect(red).toMatchObject({ value: '10.4 %', sub: 'same best tag: 0.9 %' })
     expect(red.title).toMatch(/286 clusters, the largest of 4 spectra.*28 clusters, the largest of 2/)
   })
 
@@ -54,7 +54,7 @@ describe('the headline tiles', () => {
     const eco = rowsOf(ecoliQc)
     expect(qcTiles(eco, qcSummary(eco)).find((t) => t.label === 'Isobaric kit')).toMatchObject({ value: 'Not assessable', low: true })
     const old = rowsOf(v2Qc)
-    expect(qcTiles(old, qcSummary(old)).find((t) => t.label === 'Isobaric kit')).toMatchObject({ value: 'none found', low: false })
+    expect(qcTiles(old, qcSummary(old)).find((t) => t.label === 'Isobaric kit')).toMatchObject({ value: 'None seen', low: false })
     await open(ecoliQc)
     expect(tile('Isobaric kit').className).toBe('stat low')
     expect(tile('Isobaric kit').querySelector('dd')!.textContent).toBe('Not assessable')
@@ -114,7 +114,7 @@ describe('the charts', () => {
     expect(tmt.total).toBe(139)
     expect(tmt.segments.map((s) => [s.label, s.value])).toEqual([
       ['ion-trap MS2', 66],
-      ['scan starts above the reporters', 73]
+      ['scan starts above, or within 0.5 Da below, the reporters', 73]
     ])
   })
 
@@ -150,8 +150,8 @@ describe('the charts', () => {
     const table = within(screen.getByRole('region', { name: 'Reporter channels' })).getByRole('table')
     const ch = within(table).getAllByRole('row').slice(1)
     expect(ch.map((r) => [...r.querySelectorAll('th,td')].map((c) => c.textContent))).toEqual([
-      ['126', '–', '–', '123,457', '76.3%'],
-      ['131', '–', '–', '123,457', '50.0%']
+      ['126', '–', '–', '123,457', '76.3 %'],
+      ['131', '–', '–', '123,457', '50.0 %']
     ])
   })
 
@@ -159,7 +159,7 @@ describe('the charts', () => {
     const rows = rowsOf(tmtQc)
     expect(kitLine(rows, qcSummary(rows))).toBe('TMT 6-plex, decided by the label mass on the tags (2,251 tag ends)')
     const old = rowsOf(v2Qc)
-    expect(kitLine(old, qcSummary(old))).toBe('none found')
+    expect(kitLine(old, qcSummary(old))).toBe('None seen')
   })
 })
 
@@ -181,12 +181,12 @@ describe('the page', () => {
 
   it('a chart steps through its marks with the keyboard and says the active one', async () => {
     await open(tmtQc)
-    const plot = within(screen.getByRole('region', { name: 'Precursor charge' })).getByRole('group', { name: /^Precursor charges: 2 61\.4%/ })
+    const plot = within(screen.getByRole('region', { name: 'Precursor charge' })).getByRole('group', { name: /^Precursor charges: 2 61\.4 %/ })
     fireEvent.keyDown(plot, { key: 'ArrowRight' })
     const tip = screen.getByRole('tooltip')
-    expect(tip.textContent).toBe('Charge 23,749 of 6,103 MS2 (61.4%)')
+    expect(tip.textContent).toBe('Charge 23,749 of 6,103 MS2 (61.4 %)')
     fireEvent.keyDown(plot, { key: 'End' })
-    expect(screen.getByRole('tooltip').textContent).toBe('Charge 66 of 6,103 MS2 (0.1%)')
+    expect(screen.getByRole('tooltip').textContent).toBe('Charge 66 of 6,103 MS2 (0.1 %)')
   })
 
   it("each chart's Table view lists the values it draws", async () => {
@@ -195,11 +195,11 @@ describe('the page', () => {
     fireEvent.click(within(charge).getByRole('button', { name: 'Table' }))
     const rows = within(within(charge).getByRole('grid', { name: 'Precursor charge' })).getAllByRole('row').slice(1)
     expect(rows.map((r) => [...r.querySelectorAll('td')].map((c) => c.textContent))).toEqual([
-      ['2', '3,749', '61.4%'],
-      ['3', '1,955', '32.0%'],
-      ['4', '368', '6.0%'],
-      ['5', '25', '0.4%'],
-      ['6', '6', '0.1%']
+      ['2', '3,749', '61.4 %'],
+      ['3', '1,955', '32.0 %'],
+      ['4', '368', '6.0 %'],
+      ['5', '25', '0.4 %'],
+      ['6', '6', '0.1 %']
     ])
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
     const channelChart = [...rep.querySelectorAll('figure')].find((f) => /reporter channel/.test(f.querySelector('figcaption')!.textContent!))!
@@ -207,7 +207,7 @@ describe('the page', () => {
     const table = within(screen.getByRole('region', { name: 'Reporter channels' })).getByRole('table')
     const ch = within(table).getAllByRole('row').slice(1)
     expect(ch).toHaveLength(11)
-    expect(ch[0].textContent).toBe('126126.12774,6586,10376.3%')
+    expect(ch[0].textContent).toBe('126126.12774,6586,10376.3 %')
     // The chart and its table dim the same channels: those the report does not call seen.
     expect(ch.filter((r) => r.className === 'muted').map((r) => r.querySelector('th')!.textContent)).toEqual(['127N', '128N', '129N', '130N', '131C'])
     expect(qcChannels(rowsOf(tmtQc)).channels.filter((c) => c.observed === false).map((c) => c.label)).toEqual(['127N', '128N', '129N', '130N', '131C'])
@@ -215,9 +215,9 @@ describe('the page', () => {
 
   it('an older report (qc_version 2) gets the same page, the kit from its compatible kits', async () => {
     await open(v2Qc)
-    expect(tile('Isobaric kit').querySelector('dd')!.textContent).toBe('none found')
+    expect(tile('Isobaric kit').querySelector('dd')!.textContent).toBe('None seen')
     expect(tile('Instrument').querySelector('.qc-sub')!.textContent).toBe('serial 01579B · started 2010-02-22 16:21')
-    expect(screen.getByRole('region', { name: 'Reporter ions' }).textContent).toContain('Isobaric kit: none found')
+    expect(screen.getByRole('region', { name: 'Reporter ions' }).textContent).toContain('Isobaric kit: None seen')
     // No per-channel rows and no channel seen: no channel chart.
     expect(document.querySelectorAll('figure.qc-chart')).toHaveLength(3)
   })
@@ -227,8 +227,8 @@ describe('an ion-trap run (qc_version 3)', () => {
   it('why no reporters can be seen, as one bar per family; resolution in words only', async () => {
     await open(ecoliQc)
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
-    expect(rep.querySelector('figcaption')!.textContent).toBe('MS2 that can show reporter ions')
-    expect([...rep.querySelectorAll('.qc-legend li')].map((l) => l.textContent!.trim())).toEqual(['ion-trap MS2', 'scan starts above the reporters'])
+    expect(rep.querySelector('figcaption')!.textContent).toBe('Could reporter ions be checked? Assessable: MS2 with peaks, not read in an ion trap, whose scan (without a scan range, its lowest peak) starts at least 0.5 Da below the reporter region')
+    expect([...rep.querySelectorAll('.qc-legend li')].map((l) => l.textContent!.trim())).toEqual(['ion-trap MS2', 'scan starts above, or within 0.5 Da below, the reporters'])
     expect(rep.textContent).toContain('Isobaric kit: Not assessable')
     const res = screen.getByRole('region', { name: 'Resolution' })
     expect(res.querySelector('figure')).toBeNull()

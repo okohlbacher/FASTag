@@ -6,6 +6,8 @@
 
 import { useEffect, useMemo, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import type { ResultsView, RunRecord, SpeciesReport, SpectrumSupport } from '../types'
+import ProductFiles from './ProductFiles'
+import type { LastRun } from '../run/runReducer'
 import ResultsTable from '../ResultsTable'
 import FailureBanner from './FailureBanner'
 import SpeciesPanel from '../SpeciesPanel'
@@ -20,18 +22,20 @@ import type { Tab } from '../app/viewStore'
 import type { Evidence, Failure, Reports, Results } from '../run/useRun'
 import type { speciesReach } from '../paramLayout'
 import OverviewPanel from './OverviewPanel'
-import { daSpeciesTolerance, type Overview, type TileAction } from './overview'
+import { daSpeciesTolerance, speciesMinSpectra, toleranceKnown, type Overview, type TileAction } from './overview'
 import ReconView from './ReconView'
 import ReportTable from './ReportTable'
-import { shownArtifact, type WorkflowReports } from './workflowReports'
+import { shownArtifact, workflowPaths, type WorkflowReports } from './workflowReports'
 import GlycoTable from './GlycoTable'
 import { TAB_LABEL, focusTab } from './tileLinks'
 import SpectrumPanel, { type SpectrumSource, type SpectrumTarget } from '../spectrum/SpectrumPanel'
 import { SPECTRUM_NEEDS } from '../spectrum/support'
 import { NO_SPECTRA_FILE, SpectrumLinkContext, type SpectrumLink } from './spectrumLink'
+import { taskById } from '../setup/tasks'
 
 // The order of every tab, after those a workflow puts first.
-const ORDER: Tab[] = ['overview', 'results', 'spectrum', 'qc', 'recon', 'species', 'shortlist', 'triage', 'digest', 'glyco']
+// The Spectrum tab last: it opens from a table, as after a run (B m8).
+const ORDER: Tab[] = ['overview', 'results', 'qc', 'recon', 'species', 'shortlist', 'triage', 'digest', 'glyco', 'spectrum']
 
 /// The tabs each workflow opens, in its order (doc/GUI-WORKFLOWS.md 1): the
 /// Overview, the workflow's reports, then Tags and Spectrum, in every one.
@@ -61,6 +65,9 @@ export function tabsOf(has: Partial<Record<Tab, boolean>>, workflow?: string | n
 export type { WorkflowReports }
 
 export interface ResultTabsProps {
+  // The CLI writes in place (older than 1.16.6, decision 17): no promise
+  // that a failed run left earlier files as they were.
+  inPlace?: boolean
   tab: Tab
   setTab(t: Tab): void
   /// Set to the tab actually shown (the store's tab may be one that is gone):
@@ -120,6 +127,66 @@ export interface ResultTabsProps {
   // The input of the run going (a single run or the batch job running):
   // the page title while running, never the input of a table kept from before.
   activeInput?: string | null
+  // How the last single run ended (useRun lastRun, also read from the run
+  // record at start): a cancelled one is said on the Results page (M12).
+  lastRun?: LastRun | null
+}
+
+/// A run's duration as m:ss (h:mm:ss from an hour).
+export function clock(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000))
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = String(s % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`
+}
+
+/// A time as the wording rules write it: 2010-02-22 16:21 (local time).
+export function stamp(at: number): string {
+  const d = new Date(at)
+  const p = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}
+
+/// The notice of a cancelled last run (M12): what stopped, when, after how
+/// long, and what became of its outputs. null when the last run was not
+/// cancelled.
+export function cancelledNotice(last: LastRun | null | undefined, shownInput: string | null | undefined): string | null {
+  if (!last?.cancelled) return null
+  // Never "it wrote nothing": cleanup may also rename or leave a file.
+  const removed =
+    last.cleaned > 0
+      ? `it wrote no complete output, and ${last.cleaned === 1 ? 'its temporary file was' : `${last.cleaned} temporary files were`} removed`
+      : 'it wrote no complete output'
+  const earlier = shownInput ? ` The results shown are from an earlier run of ${baseName(shownInput)}.` : ''
+  return `Cancelled: the run of ${baseName(last.input)} was stopped${last.earlier ? '' : ` after ${clock(last.ms)}`} (${stamp(last.at)}); ${removed}.${earlier}`
+}
+
+/// How far apart a failed run's end, its record and its failure banner may
+/// be and still be one run (the record is written as the run ends).
+const FAILED_RUN_SLACK_MS = 15_000
+
+/// The rest of a notice after its bold lead, as a sentence of its own.
+const sentence = (s: string): string => s.charAt(0).toUpperCase() + s.slice(1)
+
+const givenParam = (v: unknown): boolean => (typeof v === 'string' ? v.trim() !== '' : v === true)
+
+/// C1: a Mass-shift survey run without a protein database (no FASTA, no
+/// shipped proteome) writes no mass shift: said on every tab, since the run
+/// lands on Tags.
+export function noDatabaseNotice(workflowId: string | null | undefined, params: Record<string, unknown> | null | undefined): string | null {
+  if (workflowId !== 'mass-shift' || !params) return null
+  if (['fasta', 'recon_fasta', 'recon_proteome'].some((k) => givenParam(params[k]) && params[k] !== 'none')) return null
+  return 'No mass shifts: this run had no protein database. Choose a FASTA or a shipped proteome in Inputs and run again.'
+}
+
+/// D-01: the spectra file (-out_spectra) a recorded run wrote, as one of its outputs.
+export function spectraOutput(r: RunRecord): string | null {
+  const i = r.argv.indexOf('-out_spectra')
+  const out = i >= 0 ? r.argv[i + 1] : undefined
+  if (!out) return null
+  const name = out.replace(/^.*[\\/]/, '')
+  return r.outputs.find((o) => o === out || o.replace(/^.*[\\/]/, '') === name) ?? null
 }
 
 /// The tags output a recorded run wrote (its -out), as one of its outputs.
@@ -198,6 +265,29 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
       live = false
     }
   }, [path, fromRun, spectrumOn])
+  // D-01: the run's Spectra with tags (-out_spectra): a file row under the table.
+  const [spectraFile, setSpectraFile] = useState<{ tags: string; path: string } | null>(null)
+  const tagsShown = results?.path ?? null
+  useEffect(() => {
+    if (!tagsShown) return
+    let live = true
+    void window.fastag
+      .historyOf(tagsShown)
+      .catch(() => null)
+      .then(async (r) => {
+        const s = r ? spectraOutput(r) : null
+        // Only while this run is the file's newest writer: a later run that
+        // wrote the same spectra name made it that run's file.
+        const w = s ? await window.fastag.historyOf(s).catch(() => null) : null
+        // And only while it is there (History knows paths, not later moves).
+        const st = s ? (await window.fastag.pathStatus([s]).catch(() => []))[0] : undefined
+        const there = st?.exists === true && st.kind === 'file'
+        if (live) setSpectraFile(s && r && there && (!w || w.id === r.id) ? { tags: tagsShown, path: s } : null)
+      })
+    return () => {
+      live = false
+    }
+  }, [tagsShown, results?.gen])
   const runInput = fromRun ? p.spectrumRun!.input : null
   const runParams = fromRun ? p.spectrumRun!.params : null
   const rec = record && record.path === path ? record : null
@@ -255,19 +345,72 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     document.getElementById(`tab-${tabs[to]}`)?.focus()
   }
 
+  // A-6: a failed run has no Overview; its workflow and input come from
+  // its run record, so the page still says what failed. Only for the last
+  // run that started and failed (lastRun), whose failure banner came with
+  // it (a run refused before it started writes no record and leaves lastRun
+  // as it was: its banner is not that run's), and with nothing else on the
+  // page (a table or report kept from another run would read as its).
+  const [failedRun, setFailedRun] = useState<{ input: string; workflow: string | null } | null>(null)
+  const lastFailed = p.lastRun && !p.lastRun.ok && !p.lastRun.cancelled ? p.lastRun : null
+  // The lastRun a failure banner was paired with: the banner that arrives
+  // with a new failed lastRun is the run's; a later banner on the same
+  // lastRun (a refusal) is not, nor any banner over a lastRun read from the
+  // run record at start (an earlier session's). Dismissing the banner keeps
+  // the pairing. State, not a ref: StrictMode's second effect computes the
+  // same next state from the same render.
+  const [pair, setPair] = useState<{ consumed: number | null; paired: number | null }>({ consumed: null, paired: null })
+  useEffect(() => {
+    if (!failure) return
+    const fresh = !!lastFailed && !lastFailed.earlier && pair.consumed !== lastFailed.at
+    setPair(fresh ? { consumed: lastFailed!.at, paired: lastFailed!.at } : { consumed: lastFailed?.at ?? pair.consumed, paired: null })
+    // Only a new banner decides; lastFailed and pair are read as they are then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [failure])
+  const pairedAt = pair.paired
+  const otherContent =
+    !!results || !!p.overview || !!species || reports.list.length > 0 || reports.errors.length > 0 || !!batchMiss || Object.keys(tables).length > 0 || workflowPaths(wr).length > 0 || (wr.files?.length ?? 0) > 0
+  const failedNow = !!lastFailed && pairedAt === lastFailed.at && !running && !otherContent
+  useEffect(() => {
+    if (!failedNow || !lastFailed) {
+      setFailedRun(null)
+      return
+    }
+    let live = true
+    window.fastag
+      .historyList(1)
+      .then((h) => {
+        const r = h[0]
+        // The record of this run: it ended with it, began no earlier than it
+        // and ended after it began (an earlier failure of the same input ran
+        // before it; review rounds 4, 5).
+        const ours = r && r.status === 'failed' && r.input === lastFailed.input && Math.abs(r.end - lastFailed.at) < FAILED_RUN_SLACK_MS && r.start >= lastFailed.at - lastFailed.ms - 1000 && r.end >= lastFailed.at - lastFailed.ms - 250
+        if (live) setFailedRun(ours ? { input: r.input, workflow: r.workflow ? (taskById(r.workflow)?.label ?? null) : null } : null)
+      })
+      .catch(() => {})
+    return () => {
+      live = false
+    }
+  }, [failedNow, lastFailed?.input, lastFailed?.at])
+
   // The page title: the run going (never the run whose table is kept from
   // before it), else the run shown, else the file shown.
   const headerInput = running
     ? (p.activeInput ?? null)
-    : (p.overview?.input ?? results?.input ?? speciesRun?.input ?? null)
+    : (p.overview?.input ?? results?.input ?? speciesRun?.input ?? failedRun?.input ?? null)
   const artifact = shownArtifact(results?.path, wr, tables, reports.list)
+  // C1 and M12: what the run shown did not write, and a cancelled last run.
+  const noDb = running ? null : noDatabaseNotice(p.overview?.workflowId, p.overview?.params)
+  // Not over the Removed or Incomplete banner of a table, which says it already.
+  const cancelled = results?.stale && results.incomplete ? null : cancelledNotice(p.lastRun, results?.input ?? p.overview?.input ?? null)
+  const [dismissed, setDismissed] = useState<number | null>(null)
   const shownFile = headerInput ?? artifact
   // The tags table names itself (h2 and source) unless the header already
   // names it: a file opened from disk, with no run on the page.
   const tableTitled = !!results && !headerInput && !results.input && artifact === results.path
-  const workflowLabel = running ? null : (p.overview?.workflow ?? null)
+  const workflowLabel = running ? null : (p.overview?.workflow ?? failedRun?.workflow ?? null)
   // The workflow of the run shown, then where the file came from.
-  const from = running ? 'running' : !headerInput && artifact ? 'opened from disk' : null
+  const from = running ? 'running' : failedRun && !p.overview && !results ? 'failed' : !headerInput && artifact ? 'opened from disk' : null
   const context =
     workflowLabel || from ? (
       <>
@@ -276,6 +419,9 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         {from}
       </>
     ) : null
+  // B-1: a Digest tab that holds the precursor charge check only is named for it.
+  const digestKinds = reports.list.map((r) => r.kind === 'chargeCheck')
+  const digestLabel = digestKinds.length > 0 && digestKinds.every(Boolean) && reports.errors.length === 0 ? 'Charge check' : TAB_LABEL.digest
   const tabStrip = (
     <div className="tabs localnav">
         <div role="tablist" aria-label="Results" onKeyDown={onTabKey}>
@@ -290,7 +436,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               className={tab === t ? 'on' : ''}
               onClick={() => setTab(t)}
             >
-              {TAB_LABEL[t]}
+              {t === 'digest' ? digestLabel : TAB_LABEL[t]}
               {t === 'species' && species && <span className={`count${species.taxa.length === 0 ? ' zero' : ''}`}>{species.taxa.length}</span>}
             </button>
           ))}
@@ -321,6 +467,32 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         nav={tabStrip}
       />
       {p.afterRun}
+
+      {noDb && (
+        <div className="banner warn" role="status" data-testid="no-database-notice">
+          <IconWarning />
+          <span>
+            <strong>No mass shifts.</strong> {sentence(noDb.replace(/^No mass shifts: /, ''))}
+          </span>
+          {p.reconAction && (
+            <button type="button" className="secondary" disabled={p.reconAction.disabled} onClick={p.reconAction.run}>
+              {p.reconAction.label}
+            </button>
+          )}
+        </div>
+      )}
+
+      {cancelled && !running && dismissed !== p.lastRun?.at && (
+        <div className="banner" role="status" data-testid="cancelled-notice">
+          <IconWarning />
+          <span>
+            <strong>Cancelled.</strong> {sentence(cancelled.replace(/^Cancelled: /, ''))}
+          </span>
+          <button type="button" className="icon-btn" aria-label="Dismiss the cancelled notice" onClick={() => setDismissed(p.lastRun?.at ?? null)}>
+            <IconClose />
+          </button>
+        </div>
+      )}
 
       {failure && p.showFailure !== false && (
         <FailureBanner
@@ -521,7 +693,10 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               contributed={p.evidence.contributed}
               totalMs2={p.evidence.ms2}
               czExcluded={p.evidence.czExcluded ?? null}
-              daTolerance={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params)}
+              daTolerance={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) ?? p.overview?.model.itmsDa?.tol ?? null}
+              daShare={daSpeciesTolerance(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) == null ? p.overview?.model.itmsDa : undefined}
+              tolUnknown={!toleranceKnown(reports.list, speciesRun?.params ?? p.overview?.params ?? p.spectrumRun?.params ?? rec?.params) && p.overview?.model.itmsDa == null}
+              minSpectra={speciesMinSpectra(speciesRun?.params ?? p.overview?.params ?? null)}
             />
           </div>
         ) : batchMiss ? (
@@ -583,6 +758,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
             </div>
           </div>
         ) : results ? (
+          <>
           <ResultsTable
             key={`${results.path}#${results.gen}`}
             path={results.path}
@@ -594,6 +770,10 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               open: openSpectrum
             }}
           />
+          {spectraFile && spectraFile.tags === results.path && (
+            <ProductFiles files={[{ label: 'Spectra with tags', path: spectraFile.path, note: 'The spectra that carry a reported tag, as written by the run.', openable: false }]} label="Spectra with tags" />
+          )}
+          </>
         ) : p.runningState ? null : running ? (
           // A batch job writing its tags (the running panel is the Batch view's).
           <div className="tablewrap">
@@ -602,7 +782,11 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         ) : (
           <div className="tablewrap">
             {/* The Open buttons are the page header's: none here twice. */}
-            <EmptyState title="No results yet">
+            <EmptyState title={cancelled ? 'No results: the last run was cancelled' : failedRun ? 'No results: the last run failed' : 'No results yet'}>
+              {failedRun &&
+                (p.inPlace
+                  ? 'This FASTag is older than 1.16.6, or does not say its version: a failed run may have left incomplete files, also where earlier results were; its log says why (Show full log). '
+                  : 'A failed run writes no output files, and earlier files stay as they were; its log says why (Show full log). ')}
               Run FASTag in Setup, or open tags or a report of an earlier run with the buttons above.
             </EmptyState>
           </div>

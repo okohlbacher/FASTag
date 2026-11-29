@@ -29,9 +29,10 @@ backend has to satisfy.
 3. Review those checks and the **Instrument** preset under **About these spectra**. It sets
    the fragment tolerance: 20 ppm for high-resolution MS2, 0.5 Da for ion-trap MS2. MS2
    spectra that the file marks as ion-trap (Thermo filter string `ITMS`, or the spectrum's
-   instrument configuration) are tagged at 0.5 Da whatever the preset (Advanced › **Fragment
-   tolerance by analyzer**); the preset sets the tolerance of all other spectra and of the
-   placement and mass-shift reports, so it must match the analyser that measured the MS2
+   instrument configuration) are tagged at the ion-trap tolerance (0.5 Da by default) regardless of
+   the preset while **Tolerance by analyser** is on (the default; Advanced › **Fragment tolerance by
+   analyser**); turned off, the preset applies to every spectrum. The placement and mass-shift
+   reports always use the preset's tolerance, as do all spectra not tagged at the ion-trap tolerance, so it must match the analyser that measured the MS2
    fragments. A hybrid instrument's name alone may not identify its MS2 analyser. A detected
    instrument is marked in the list and applied only when you choose it; **Custom** shows the
    tolerance and its unit.
@@ -159,12 +160,15 @@ gui/
     src/fastag.rs      resolve/probe the binary, run it (its events to the job's Channel), cancel
     src/events.rs      RunEvent (Log/Progress/Phase/Done) and the batching: one Log{lines} per 75 ms or 500 lines
     src/progress.rs    phase labels from the CLI's output (tests/fixtures/stderr) and the ETA from a weighted rate
-    src/outputs.rs     the files a run writes (from its argv); removes them when it is cancelled or fails
+    src/outputs.rs     the files a run writes (from its argv); after a run that did not finish, says which
+                       outputs are unchanged and which it left (never deletes at an output path) and
+                       removes the run's own temporary files (the CLI's .fastag-tmp staging, .part/.qtmp)
     src/lifetime.rs    process lifetime: the one spawner thread every CLI child starts from, PDEATHSIG
                        (Linux), the per-run watchdog (Unix), the per-run kill-on-close job (Windows)
     src/sweep.rs       the marker (with a heartbeat) of a running run; at startup, interrupted runs
-                       recorded and their leftovers (.part, .incomplete, the outputs they wrote while
-                       alive) offered for removal
+                       recorded and their leftovers offered for removal: only temporary files (.part,
+                       a legacy .incomplete, the CLI's staged files) written while they went, never a
+                       file at an output path
     src/close_guard.rs asks before a window close or Cmd+Q kills an active run
     src/settings.rs    named presets (diffs) + last-used in a tauri-plugin-store file (settings.json
                        in the app config dir); migrates the v1 file once (kept as settings.v1.json.bak)
@@ -265,8 +269,9 @@ manifest: the shell empties the file before the script runs.
 Four views, switched from the top bar: **Setup** (the input, the parameters
 and Run), **Results** (Overview, Tags, Spectrum when supported, QC, Mass shifts, Species, Shortlist, Triage, Digest and Glyco, each shown when its report exists, full width), **Batch** (the
 queue, its run bar, the failure banner, the summary table and each job's log) and **History**
-(every recorded run: input, status, duration, tags, outputs; Open, Reveal,
-Copy command, Settings into form with Undo, Re-run, Delete record). Copy command
+(every recorded run: input, status, duration, tags, outputs; Open, show the file in
+the file manager, Copy command, load the settings into Setup with Undo, Re-run, Delete
+record). Copy command
 copies the command line exactly as the run was started, with the outputs at
 their final paths; a cancelled or failed run is marked incomplete and does
 not open. Re-run starts the recorded run again with the parameters it was
@@ -290,8 +295,9 @@ cysteine mass-gap counts from a mass-gap report, which needs a FASTA; otherwise
 "not assessed (needs a FASTA)"), the checks (the 1.12 acquisition check
 line, a Da tolerance, electron activation) and suggested search settings,
 each line naming its evidence (a call, a default, a preset or the run).
-Every tile names its cutoff or caveat; with fewer than 1,000 spectra a call
-reads "too little evidence". The Overview does not turn report counts into a call: `calls.ts`
+Every tile names its cutoff or caveat; the species ranking reads "too little
+evidence" below the minimum the species call needs (200 spectra with taxon
+evidence by default), and the other calls give FASTag's own no call with its reason. The Overview does not turn report counts into a call: `calls.ts`
 only parses what the CLI wrote, and what an older CLI does not write reads
 "not called" or "not checked" (detected from the rows and columns present,
 never from the version string). A tile whose report the run did not write
@@ -310,7 +316,8 @@ its column's majority is marked ≠; a majority needs at least 3 jobs with a
 call and more than half of them, and a no call, "too little evidence", a
 ranking without call columns, a failed or a queued job never counts. A raw
 DIA input that FASTag 1.12 refuses (exit 11) fails with the CLI's sentence.
-**Export summary TSV…** writes the table, cell for cell, with a `yes` column
+**Export summary TSV…** (like every export and save, never over an existing file:
+"A file with this name exists. Choose another name.") writes the table, cell for cell, with a `yes` column
 after each call column where it differs.
 
 **Load SDRF…** (or an `.sdrf.tsv` dropped on the window) compares each job
@@ -353,10 +360,9 @@ summary) refuse the SDRF's own path, in the panel and in the backend (`summary_w
 or a link to the same file).
 
 Setup has four steps: **Task**, **Inputs**, **Settings** and **Outputs & run**. Step
-**Task** offers seven tasks in three groups: **Generate tags** (the default: all spectra,
-with the per-residue confidence column, extension 3), **Characterize a run** (marked
-"Start here": species with extension 2, digest, label, alkylation and glyco reports, all
-spectra), **Species**, **Mass-shift survey** and **Database reduction**, then **Run QC**
+**Task** offers seven tasks in three groups: **Generate tags** (selected at start: all
+spectra, with the per-residue confidence column, extension 3), **Characterize a run**
+(species with extension 2, digest, label, alkylation and glyco reports, all spectra), **Species**, **Mass-shift survey** and **Database reduction**, then **Run QC**
 and **Identifiability triage**. Each tile states its question, what it gives, when to use
 it and when not; **Continue with … ›** confirms it. **Inputs** takes one file or a
 **Batch**, the task's required and optional input files, and **About these spectra**
@@ -369,7 +375,7 @@ and **Run**. The **Presets** menu (in the header of every step) loads a saved pr
 **Load FASTag defaults**; on Settings it also offers **Save as preset…**. Choosing a task
 or a preset replaces the form; **Undo** brings back what it replaced, and **Reset**
 returns to the task or preset after changes. **Continue last run** loads the settings of
-the last run, **Open earlier results…** opens existing output without a run.
+the last run, **Open results…** opens existing output without a run.
 
 A preset stores only what differs from the task or defaults it was saved
 over, and no paths: input files (a FASTA, a taxonomy) are left out, and a
@@ -444,7 +450,7 @@ PXD014764 rows repeated) took 0.18 to 0.25 s and 80 to 130 MB of heap
 beyond the text in Node 26 (V8, vitest) on an M4 Max; the IPC transfer of such a
 string is not measured. A larger table shows "too large" and opens only in
 a spreadsheet; a larger `-recon_id_out` mzTab is listed under Identification
-files with Open and Reveal (the error starts with `too large to show`,
+files with Open and Show in Finder (Show in Explorer, Show in folder) (the error starts with `too large to show`,
 report.rs `TOO_LARGE_PREFIX`).
 
 Themes: System (the default), Light and Dark, from the top bar or View >
@@ -481,7 +487,7 @@ first (1.16.4: the probe's `ms2_filter_itms` and `ms2_filter_ftms`): when
 most probed MS2 say `ITMS` the run is ion trap, when most say `FTMS` it is
 high-resolution and gets no ion-trap warning, whatever the instrument
 configurations name. An ion-trap run by its filter strings at a ppm tolerance
-gets a warning, not a red flag, while Tolerance by analyzer is on: FASTag tags
+gets a warning, not a red flag, while Tolerance by analyser is on: FASTag tags
 those MS2 at `-fragment_tolerance_itms` anyway. Otherwise the instrument family is the CLI's
 `ms2_analyzer` where it names one; by name only an instrument without a
 second analyser (LTQ XL, LTQ Velos) is an ion trap, while the hybrids (LTQ
@@ -526,7 +532,7 @@ fixtures are `src/fixtures/probe/`):
 | record | fields |
 |---|---|
 | `probe` | `format`, `version`, `input`, `file_format` (`mzML`, `mzPeak`, `MGF`) |
-| `instrument` | `name`, `model` (CV names or null), `ms2_analyzer` (CV name of the analyzer of the instrument configuration most MS2 reference, or null), `ms2_analyzer_from` (`spectra`, `run_default` or null), `ion_mobility` (`1/K0`, `drift`, `FAIMS` or null), `ms2_filter_itms`, `ms2_filter_ftms` (1.16.4: probed MS2 whose filter string names ITMS / FTMS) |
+| `instrument` | `name`, `model` (CV names or null), `ms2_analyzer` (CV name of the analyser of the instrument configuration most MS2 reference, or null), `ms2_analyzer_from` (`spectra`, `run_default` or null), `ion_mobility` (`1/K0`, `drift`, `FAIMS` or null), `ms2_filter_itms`, `ms2_filter_ftms` (1.16.4: probed MS2 whose filter string names ITMS / FTMS) |
 | `spectra` | `ms1`, `ms2` (whole file), `ms2_probed`, `ms2_centroid`, `ms2_profile`, `ms2_type_unknown` (of the probed MS2) |
 | `activation` | `of`, `collisional`, `electron`, `hybrid`, `unknown` (the RunMeta activation classes, of the probed MS2) |
 | `index` | `state`: `ok`, `stale`, `absent` or `not_applicable` |
@@ -600,7 +606,7 @@ File, Run, View and Help menus.
 |---|---|
 | Cmd+O / Cmd+Shift+O | Open spectra / open a tags TSV |
 | Cmd+Enter | Run (or run the batch) |
-| Cmd+. or Esc | Cancel the run |
+| Cmd+. or Esc | Cancel the run (asks first; Esc not in a text field) |
 | Cmd+E | Export the shown rows (or the reads, with Stitch or ALPS chosen) |
 | ↑ ↓, Page Up/Down, Home/End | Move the active row of the Tags table |
 | Cmd+C / Cmd+Shift+C | Copy the active row / its USI |
@@ -714,8 +720,9 @@ the CLI in the app's own resources (CI does against the installed `.deb`
 and, for the probe, the unpacked tarball before a tag). In real mode the
 cancel spec runs the E. coli fixture's spectra repeated 500 times
 (`e2e-tauri/mzml.mjs`, `E2E_CANCEL_COPIES`) on one thread, clicks Cancel once
-the partial output exists, and asserts the run was cancelled, the partial file
-removed and no CLI process left. `E2E_ONLY` picks specs by name. Results go to
+the run is under way (the Run progress bar past its first spectrum: with
+atomic outputs nothing is at `-out` before the run succeeds), answers the question with Stop now, and asserts the run
+was cancelled, no staged file left and no CLI process left. `E2E_ONLY` picks specs by name. Results go to
 `e2e-tauri/results/`.
 
 Setup (P2a): `setup/setupScreen.app.test.tsx` renders the window as it starts
