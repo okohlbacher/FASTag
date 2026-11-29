@@ -9,7 +9,7 @@ import App from '../App'
 import { appendLog } from '../run/useRun'
 import { LOG_WINDOW } from '../run/LogDrawer'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, stopBatchNow } from '../testing/render'
+import { stopNow, addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, stopBatchNow } from '../testing/render'
 import { applyAndCheck } from '../testing/lastUsed'
 import type { SpeciesReport } from '../types'
 
@@ -231,6 +231,7 @@ describe('lifecycle: stale state across runs', () => {
     expect(screen.queryByText('AQRQAAN')).toBeNull() // no old rows during the re-run
     expect(document.querySelector('.tabpanel')?.textContent).toContain('This run is rewriting /d/a.tags.tsv')
     await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopNow()
     await done(mock, 2, false, null)
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.queryByText('AQRQAAN')).toBeNull() // the file may be truncated: no rows shown as if whole

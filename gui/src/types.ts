@@ -176,12 +176,10 @@ export interface Cleanup {
   renamed: string[]
   // Neither: still at its path, possibly truncated.
   failed: string[]
-  // Earlier files the run was to overwrite, put back at their paths (the
-  // backend sets them aside while a run goes; absent when none).
-  restored?: string[]
-  // Earlier files that could not be put back (their path still holds a
-  // partial output): where they are kept, .fastag-earlier-<run>/<name>.
-  kept?: string[]
+  // Earlier files at the output paths the run did not touch (the CLI
+  // writes to a temporary file and renames it once finished): as they were.
+  // Absent when none.
+  unchanged?: string[]
 }
 
 // The outputs a run would write (as `run` resolves them) and those that
@@ -218,6 +216,9 @@ export interface RunRecord {
   workflow?: string | null
   // The batch pass the run was a job of (history.rs RunRecord.batch).
   batch?: string | null
+  // The log lines its Overview reads (history.rs RunRecord.summary, D-02);
+  // absent in older records.
+  summary?: string[]
 }
 
 // The reply of `run` (fastag.rs RunStarted). The run's events come on the

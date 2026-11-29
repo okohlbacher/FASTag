@@ -9,7 +9,7 @@ import App from '../App'
 import { perJobOutputs } from '../app/paths'
 import { SPECTRA } from '../api'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, showView, startBatch, fileButton, stopBatchNow } from '../testing/render'
+import { stopNow, addBatch, click, goTo, logText, openGroup, pickSingle, renderApp, runButton, showView, startBatch, fileButton, stopBatchNow } from '../testing/render'
 import { applyLastUsed, formValue } from '../testing/lastUsed'
 
 // fireEvent wraps only the synchronous handler in act; the async continuations
@@ -497,6 +497,7 @@ describe('run/batch orchestration', () => {
     await pickSingle(mock, '/d/a.mzML')
     await click(runButton())
     await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopNow()
     await act(async () => mock.emitDone({ ok: false, code: null, runId: 1 }))
     expect(logText(container)).toMatch(/stopped before it finished/)
     expect(screen.queryByRole('alert')).toBeNull()

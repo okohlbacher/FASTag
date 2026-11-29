@@ -107,7 +107,10 @@ function PillRun(p: PillProps): JSX.Element {
         inside.current = true
       }}
       onBlur={(e) => {
-        if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget as Node)) inside.current = false
+        // Into the Cancel question asked from here: still ours, as focus
+        // comes back to a Cancel that may be disabled by then.
+        const to = e.relatedTarget as HTMLElement | null
+        if (to && !e.currentTarget.contains(to) && !to.closest('.modal-backdrop')) inside.current = false
       }}
     >
       <button type="button" className="pill-show" onClick={p.onShow} title="Show the run">

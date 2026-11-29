@@ -283,7 +283,7 @@ export const TASKS: readonly Task[] = [
     question: 'What was done to this sample before it was measured?',
     gets: 'The protease, labels, alkylation, glycopeptides and species, from all spectra.',
     use: 'An unknown or legacy data set, before choosing search settings.',
-    notFor: 'A final call on very few spectra: the calls then say \'too little evidence\'.',
+    notFor: 'Naming the species from very few spectra: the species ranking then says \'too little evidence\'.',
     time: 'short',
     timeNote: 'tagging plus the survey reports',
     group: 'sample',

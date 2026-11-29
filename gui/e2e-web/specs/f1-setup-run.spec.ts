@@ -73,7 +73,7 @@ test('M1: an ion-trap file in a batch added from Setup is flagged there and hold
   await expect(run).toBeEnabled()
 })
 
-test('M12 and A-2: Esc asks before stopping a run; Esc in the question keeps it; the pill stops a short run at once', async ({ page }) => {
+test('M12 and A-2: Esc and the pill ask before stopping a run; Esc in the question keeps it', async ({ page }) => {
   await openApp(page, 'slow')
   await toStep(page, 'Inputs')
   await page.getByRole('button', { name: 'Choose file…' }).click()
@@ -81,12 +81,13 @@ test('M12 and A-2: Esc asks before stopping a run; Esc in the question keeps it;
   await expect(page.getByRole('region', { name: 'Running' })).toBeVisible()
   await page.locator('body').press('Escape')
   const ask = page.getByRole('alertdialog')
-  await expect(ask).toContainText('earlier files it was replacing are kept')
+  await expect(ask).toContainText('earlier results are unchanged')
   await expect(ask.getByRole('button', { name: 'Keep running' })).toBeFocused()
   await page.keyboard.press('Escape')
   await expect(ask).toHaveCount(0)
   expect(await mockState<number>(page, 'cancelCalls')).toBe(0)
   await page.getByRole('group', { name: 'Run status' }).getByRole('button', { name: 'Cancel' }).click()
+  await ask.getByRole('button', { name: 'Stop now' }).click()
   await expect.poll(() => mockState<number>(page, 'cancelCalls')).toBe(1)
 })
 

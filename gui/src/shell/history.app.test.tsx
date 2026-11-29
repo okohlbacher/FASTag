@@ -117,6 +117,19 @@ describe('History', () => {
     expect(writeText.mock.calls[1][0]).toBe(fromBanner)
   })
 
+  // D-02 (test spec): a run reopened from History shows the log lines its
+  // record kept, for the Overview's MS2, glyco and acquisition lines.
+  it('a reopened run brings back the log lines its record kept', async () => {
+    const mock = installMockBridge()
+    const rows = await showWith(mock, [rec('1', '/d/a.mzML', 'ok', { tags: 500, summary: ['Acquisition: DDA', '139 MS2 spectra, 500 tags'] })])
+    await click(btn(rows[0], 'Open')!)
+    await flush()
+    await click(screen.getByRole('tab', { name: /^Overview/ }))
+    const text = document.querySelector('.view[data-view="results"]')?.textContent ?? ''
+    expect(text).toMatch(/MS2 spectra139/)
+    expect(text).toMatch(/Tags500/)
+  })
+
   it('a cancelled or failed run is marked incomplete and offers no Open or Reveal; a finished one opens in Results', async () => {
     const mock = installMockBridge()
     const rows = await showWith(mock, [

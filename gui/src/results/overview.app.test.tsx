@@ -9,7 +9,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { click, goTo, renderApp, renderCharacterizeApp, runButton, fileButton } from '../testing/render'
+import { stopNow, click, goTo, renderApp, renderCharacterizeApp, runButton, fileButton } from '../testing/render'
 import { CLI_CASES, logLines, type CliCase } from '../testing/cliFixtures'
 import { applyLastUsed } from '../testing/lastUsed'
 import { speciesFromTsv } from '../testing/speciesTsv'
@@ -166,6 +166,7 @@ describe('Overview in the app', () => {
     const cancel = within(screen.getByRole('group', { name: 'Run status' })).getByRole('button', { name: 'Cancel' })
     cancel.focus()
     await click(cancel)
+    await stopNow()
     await act(async () => {
       mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId })
     })

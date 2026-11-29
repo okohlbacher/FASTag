@@ -77,7 +77,10 @@ export interface RunInputs {
 /// relative path beside the input.
 export function besideInput(p: string, inFile: string): string {
   const v = p.trim()
-  const abs = v.startsWith('/') || v.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(v)
+  // A leading backslash is a root only on Windows (review round 8): on Unix
+  // it is a character of the name.
+  const win = /^[A-Za-z]:[\\/]|^\\\\/.test(inFile)
+  const abs = v.startsWith('/') || (win && v.startsWith('\\')) || /^[A-Za-z]:[\\/]/.test(v)
   return abs || !inFile ? v : `${dirName(inFile)}${v}`
 }
 
@@ -147,6 +150,9 @@ export interface RunHooks {
   landing?(workflow: string | null, params?: Record<string, unknown>): Tab | null
   // The workflow a run is started from (its tab order and Overview).
   workflow?(): string | null
+  // A batch file changed on disk since its checks (useBatchChecks.changed):
+  // the pass stops before it (review round 8).
+  jobChanged?(input: string): Promise<boolean>
 }
 
 // The workflow a run was sent with: a Re-run's is its record's, not the
@@ -826,8 +832,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
                 pct: at?.pct ?? null,
                 ms: at?.ms ?? r.ms,
                 removed: r.cleanup?.removed ?? [],
-                restored: r.cleanup?.restored ?? [],
-                kept: r.cleanup?.kept ?? []
+                unchanged: r.cleanup?.unchanged ?? []
               }
             }
           : {})
@@ -924,6 +929,19 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
           break
         }
         // Stopped while that was asked (Cancel between two jobs).
+        if (batchCancel.current) break
+        // Changed since it was checked (replaced while the question was open
+        // or an earlier job ran): not run on the old checks (review round 8).
+        if (await (hooks.jobChanged?.(job.input) ?? Promise.resolve(false))) {
+          dispatch({
+            type: 'FAILURE',
+            failure: {
+              title: 'Stopped before a file that changed since it was checked',
+              reasons: [{ text: `${job.input} changed on disk after its checks; it is checked again in Inputs. Run the remaining files once it is.` }]
+            }
+          })
+          break
+        }
         if (batchCancel.current) break
         const r = await runOne(job.input, job.out, undefined, overwrite, calls[i])
         const status: BatchJob['status'] = r.ok ? 'done' : isCancelled(r) ? 'cancelled' : 'failed'
@@ -1084,7 +1102,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         reportsReplaced.push({ path: p, by: w.input, end: w.end })
       }
     }
-    await showResults(shown.input, outputs, { params: call, log: createLogStore() }).catch(logResultsError)
+    // Its log as the record keeps it (D-02): the Overview's MS2, glyco and
+    // acquisition lines of a run reopened from History.
+    await showResults(shown.input, outputs, { params: call, log: createLogStore(shown.summary ?? []) }).catch(logResultsError)
     if (shown !== r || reportsReplaced.length || reportsTouched.length)
       dispatch({
         type: 'RESULTS',

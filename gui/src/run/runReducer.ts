@@ -83,10 +83,11 @@ export interface LastRun {
   out?: string
   // A run of this session that was cancelled (M12 of the 1.16.5 UI test):
   // how far it had got when Cancel was pressed, and what the backend did
-  // with its files: its own partial outputs removed, the earlier files it
-  // was replacing put back (or kept aside when their path was still taken).
+  // with its files: its own partial outputs removed, the earlier results it
+  // did not touch unchanged (the CLI writes to a temporary file and renames
+  // it once finished).
   // For the Results view's "cancelled" notice.
-  cancel?: { pct: number | null; ms: number; removed: string[]; restored: string[]; kept: string[] }
+  cancel?: { pct: number | null; ms: number; removed: string[]; unchanged: string[] }
 }
 
 // Parsed from the CLI's own summary line, so the panel reports what the run
@@ -407,9 +408,9 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
   // what the run wrote: the table has nothing left to open, not even
   // "anyway".
   const marked = j.resolvedOutputs?.out
-  // An earlier file the backend put back at @p p is there (review round 1).
+  // An earlier file the run did not touch is there (review round 1).
   const gone = (p: string): 'removed' | 'renamed' | undefined =>
-    r.cleanup?.restored?.includes(p)
+    r.cleanup?.unchanged?.includes(p)
       ? undefined
       : r.cleanup?.removed.includes(p)
         ? 'removed'
@@ -421,8 +422,8 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
     x?.stale && marked && x.path === marked
       ? r.ok
         ? { ...x, stale: false, incomplete: false, removed: undefined, gen: x.gen + 1 }
-        : r.cleanup?.restored?.includes(x.path)
-          ? // The earlier table is back, complete (review round 5): read afresh.
+        : r.cleanup?.unchanged?.includes(x.path)
+          ? // The earlier table is there, complete (review round 5): read afresh.
             { ...x, stale: false, incomplete: false, removed: undefined, gen: x.gen + 1 }
           : { ...x, incomplete: true, removed: gone(x.path) }
       : x

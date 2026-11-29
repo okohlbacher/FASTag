@@ -2,7 +2,7 @@
 // The test files had their own copies of these; one copy keeps the queries
 // the tests drive the app with in step with the markup.
 
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import App from '../App'
 import type { MockBridge } from './mockBridge'
 import { DEFAULTS } from '../setup/tasks'
@@ -15,6 +15,9 @@ export const click = (el: Element): Promise<void> =>
   act(async () => {
     fireEvent.click(el)
   })
+
+/// Cancel always asks (Stop now / Keep running): answer Stop now.
+export const stopNow = (): Promise<void> => click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stop now' }))
 
 /// A keydown on @p target (the window by default), as the keyboard sends it.
 export const key = (init: KeyboardEventInit, target: EventTarget = window): Promise<void> =>

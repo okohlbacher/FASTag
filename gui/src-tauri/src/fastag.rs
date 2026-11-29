@@ -763,9 +763,6 @@ pub struct RunFiles<'a> {
     pub overwrite: bool,
     /// The inputs of the other jobs of its batch (RunParams.protect).
     pub protect: &'a [String],
-    /// The run's marker (sweep::mark_running): the earlier files it sets
-    /// aside are noted there, so a killed app's next start puts them back.
-    pub marker: Option<&'a Path>,
 }
 
 /// How a run ended, for the done event and the run record.
@@ -779,10 +776,6 @@ pub struct RunEnd {
     pub cleanup: outputs::Cleanup,
     /// The last LOG_TAIL log lines (for last-failure.log).
     pub log: Vec<String>,
-    /// Earlier files still set aside when the run ended (a partial at their
-    /// path could not be removed): [path, backup], for the record, so a
-    /// later removal of that partial puts them back (review round 5).
-    pub aside: Vec<[String; 2]>,
 }
 
 /// The log lines a run keeps for last-failure.log.
@@ -848,43 +841,14 @@ pub fn start_run(
     if !clash.is_empty() {
         return Err(outputs::clash_reason(&clash));
     }
-    // Earlier files a run that did not end here left aside go back first
-    // (outputs::recover_journals; outputs_check does so before the
-    // question). One put back only now at an output path was not in the
-    // question: the run is refused, so the next question names it (review
-    // round 6), never replaced unconfirmed.
-    let back = outputs::recover_journals(&paths, true);
-    let same = |a: &Path, b: &Path| a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y);
-    if let Some(b) = back.iter().find(|b| files.overwrite && paths.iter().any(|p| same(p, b))) {
-        return Err(format!("{} was put back from a run that did not finish; run again to confirm replacing it", b.display()));
-    }
     let existing = outputs::existing(&paths, &inputs);
     if !files.overwrite && !existing.is_empty() {
         return Err(exists_reason(&existing));
     }
-    // The confirmed earlier files are set aside, not overwritten in place,
-    // until the run has finished (outputs::settle): a cancel or a failure
-    // puts them back (1.16.5 UI test M12).
-    let mut reserved: Vec<PathBuf> = paths.iter().chain(inputs.iter()).cloned().collect();
-    // Where an output that is a link writes (review round 5): no backup
-    // goes to a name the run writes through a link.
-    for p in &paths {
-        if let Ok(t) = std::fs::read_link(p) {
-            reserved.push(if t.is_relative() { p.parent().map(|d| d.join(&t)).unwrap_or(t) } else { t });
-        }
-    }
-    // Where each earlier file goes, noted in the marker before any moves:
-    // a kill between two moves still finds every backup (review round 2).
-    // A marker that cannot be noted refuses the run rather than move files
-    // no next start could put back.
-    // Without a marker (the app's data folder cannot be written) the
-    // journal beside the outputs (apply_aside) is the record: the next run
-    // there puts the files back (owner decision 9).
-    let plan = outputs::plan_aside(&existing, &reserved);
-    if let (Some(m), false) = (files.marker, plan.is_empty()) {
-        let _ = sweep::note_aside(m, &plan);
-    }
-    let aside = outputs::apply_aside(&plan, |a, b| std::fs::rename(a, b))?;
+    // The earlier files as they are now: what the run did not touch is no
+    // partial output of it (outputs::cleanup; the CLI writes each output to
+    // a temporary file and renames it once finished, track F4).
+    let before = outputs::identities(&paths);
     // Every CLI child is started by the one long-lived spawner thread and
     // ends with the GUI: PDEATHSIG on Linux, the watchdog on every Unix, a
     // kill-on-close job of the run's own on Windows (lifetime.rs,
@@ -892,15 +856,7 @@ pub fn start_run(
     lifetime::die_with_parent(&mut cmd);
     let run_start = std::time::SystemTime::now();
     let temps_before = outputs::temps_of(&paths);
-    let (mut child, job) = match lifetime::spawn_cli(cmd) {
-        Ok(x) => x,
-        Err(e) => {
-            let mut c = outputs::Cleanup::default();
-            outputs::settle(&aside, false, &mut c);
-            let kept = if c.kept.is_empty() { String::new() } else { format!("; earlier files are kept as {}", c.kept.join(", ")) };
-            return Err(format!("{e}{kept}"));
-        }
-    };
+    let (mut child, job) = lifetime::spawn_cli(cmd).map_err(|e| e.to_string())?;
     // Held by the slot (kill_run) and the coordinator until the run ends.
     let job = Arc::new(job);
     #[cfg(unix)]
@@ -1036,24 +992,14 @@ pub fn start_run(
         // A cancel that lost the race to a clean exit is not a cancellation.
         let was_cancelled = !ok && cancelled.load(Ordering::SeqCst);
         let message = if was_cancelled { Some("cancelled".to_string()) } else { message };
-        let mut cleanup = if ok { outputs::Cleanup::default() } else { outputs::cleanup(&paths, &inputs) };
-        let replaced = outputs::settle_back(&aside, ok, &mut cleanup);
+        let cleanup = if ok { outputs::Cleanup::default() } else { outputs::cleanup(&paths, &inputs, &before) };
         // The run's own temporary files beside its outputs (review round 5).
         if !ok {
             outputs::remove_temps(&paths, &inputs, &temps_before, run_start);
         }
         let log: Vec<String> = tail.lock().map(|t| t.iter().cloned().collect()).unwrap_or_default();
-        let still_aside: Vec<[String; 2]> = aside
-            .iter()
-            .filter(|a| cleanup.kept.iter().any(|k| std::path::Path::new(k) == a.kept))
-            .map(|a| [a.orig.display().to_string(), a.kept.display().to_string()])
-            .collect();
-        let end = RunEnd { pid, ok, code, message, cancelled: was_cancelled, cleanup, log, aside: still_aside };
-        // Recorded (and the marker cleared) before the backups of replaced
-        // files go: a kill in between leaves a backup, never a finished run
-        // read as an interrupted one with its predecessor gone (round 3).
+        let end = RunEnd { pid, ok, code, message, cancelled: was_cancelled, cleanup, log };
         finish(&end);
-        outputs::drop_replaced(&replaced);
         release_slot(&current, &child_arc);
         batcher.finish(RunResult {
             ok: end.ok,
@@ -1074,6 +1020,7 @@ pub fn record_of(
     end: &RunEnd,
 ) -> history::RunRecord {
     history::RunRecord {
+        summary: history::summary_of_log(&end.log),
         id: format!("{start}-{}", end.pid),
         input: files.input.to_string(),
         outputs: files.outputs.to_vec(),
@@ -1098,7 +1045,6 @@ pub fn record_of(
         tags_identity: None,
         open_identities: Vec::new(),
         batch: None,
-        aside: end.aside.clone(),
     }
 }
 
@@ -1107,6 +1053,7 @@ pub fn record_of(
 /// sees the run end.
 pub fn marker_of(files: &RunFiles<'_>, argv: &[String], start: u64) -> history::RunRecord {
     history::RunRecord {
+        summary: Vec::new(),
         id: format!("{start}-interrupted"),
         input: files.input.to_string(),
         outputs: files.outputs.to_vec(),
@@ -1125,7 +1072,6 @@ pub fn marker_of(files: &RunFiles<'_>, argv: &[String], start: u64) -> history::
         tags_identity: None,
         open_identities: Vec::new(),
         batch: None,
-        aside: Vec::new(),
     }
 }
 
@@ -1193,9 +1139,6 @@ pub fn outputs_check(params: RunParams) -> OutputsCheck {
     let pl = plan_of(build_args(&params), &params);
     let paths = outputs::resolve(&pl.outputs, pl.cwd.as_deref());
     let inputs = outputs::run_inputs(&params.input, &pl.args, &params.protect, pl.cwd.as_deref());
-    // Earlier files an unfinished run left aside go back before the
-    // question, so it names them (not those of this process's live run).
-    outputs::recover_journals(&paths, false);
     let show = |v: &[PathBuf]| v.iter().map(|p| p.display().to_string()).collect();
     OutputsCheck {
         existing: show(&outputs::existing(&paths, &inputs)),
@@ -1256,7 +1199,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     cli_env(&mut cmd);
     no_console_window(&mut cmd);
     let start = history::now_ms();
-    let files0 = RunFiles { input: &params.input, outputs: &outputs, cwd: cwd.as_deref(), overwrite: params.overwrite, protect: &params.protect, marker: None };
+    let files0 = RunFiles { input: &params.input, outputs: &outputs, cwd: cwd.as_deref(), overwrite: params.overwrite, protect: &params.protect };
     // The databases as the run reads them, resolved and opened once before
     // the CLI starts: the only files the Spectrum tab's alignment of this
     // run's tags reads, while each is still that file (fasta.rs).
@@ -1319,7 +1262,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             }
         }
         if let Some(d) = history_dir {
-            let files = RunFiles { input: &rec_input, outputs: &rec_outputs, cwd: rec_cwd.as_deref(), overwrite: true, protect: &[], marker: None };
+            let files = RunFiles { input: &rec_input, outputs: &rec_outputs, cwd: rec_cwd.as_deref(), overwrite: true, protect: &[] };
             let mut rec = record_of(&files, &rec_argv, start, end);
             rec.params = Some(rec_params);
             rec.workflow = rec_workflow;
@@ -1330,8 +1273,8 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             record_run(&d, &rec, &end.log);
         }
     });
-    // A file an unfinished run left at an output path is not set aside as an
-    // earlier result: it is removed or kept first (Setup's notice; round 3).
+    // A file an unfinished run left at an output path is no earlier result
+    // to replace: it is removed or kept first (Setup's notice; round 3).
     if let Some(left) = &left_now {
         let resolved_paths = outputs::resolve(&outputs, cwd.as_deref());
         // Any spelling of the same file (review round 4).
@@ -1355,8 +1298,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     }
     // A spawn failure is known synchronously: report it as a non-start so the
     // frontend reports "FASTag could not start" and settles cleanly.
-    let files = RunFiles { marker: marker.as_deref(), ..files0 };
-    match start_run(mgr, cmd, files, sink, finish) {
+    match start_run(mgr, cmd, files0, sink, finish) {
         Ok(()) => {
             if let Ok(mut r) = mgr.revealable.lock() {
                 r.extend(abs);
@@ -1374,13 +1316,9 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
                 d.retain(|r| r.start != start || r.tags.is_some());
             }
             // Its own marker only: a refusal because another run is live
-            // must not take that run's marker. Kept while it names an
-            // earlier file a failed rollback left aside (round 4): the next
-            // start puts it back.
+            // must not take that run's marker.
             if let Some(m) = &marker {
-                if !sweep::marker_needed(m) {
-                    sweep::clear_running(m);
-                }
+                sweep::clear_running(m);
             }
             refused(e)
         }
@@ -1976,12 +1914,12 @@ mod tests {
             });
             let (input, outs, h) = (p.input.clone(), outputs.clone(), hist.clone());
             let argv: Vec<String> = std::iter::once("FASTag".to_string()).chain(args.iter().cloned()).collect();
-            let files = RunFiles { input: &p.input, outputs: &outputs, cwd: None, overwrite: p.overwrite, protect: &p.protect, marker: None };
+            let files = RunFiles { input: &p.input, outputs: &outputs, cwd: None, overwrite: p.overwrite, protect: &p.protect };
             let marker = sweep::mark_running(&hist, &marker_of(&files, &argv, 1)).unwrap();
             let run_marker = marker.clone();
             let finish = Box::new(move |end: &RunEnd| {
                 sweep::clear_running(&run_marker);
-                let files = RunFiles { input: &input, outputs: &outs, cwd: None, overwrite: true, protect: &[], marker: None };
+                let files = RunFiles { input: &input, outputs: &outs, cwd: None, overwrite: true, protect: &[] };
                 record_run(&h, &record_of(&files, &argv, 1, end), &end.log);
             });
             if let Err(e) = start_run(&mgr, cmd, files, sink, finish) {
@@ -1999,13 +1937,6 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(10));
             }
             panic!("{} was never written", path.display());
-        }
-
-        /// The folders of earlier files set aside in @p d.
-        fn earlier_of(d: &Path) -> Vec<PathBuf> {
-            std::fs::read_dir(d)
-                .map(|rd| rd.filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().starts_with(outputs::EARLIER_PREFIX)).map(|e| e.path()).collect())
-                .unwrap_or_default()
         }
 
         fn wait_for_line(r: &Run, line: &str) {
@@ -2112,7 +2043,7 @@ mod tests {
         // M12 of the 1.16.5 UI test: the run's own partial outputs go, the
         // earlier files it was confirmed to overwrite come back.
         #[test]
-        fn a_failed_confirmed_rerun_removes_its_own_outputs_and_puts_the_earlier_files_back() {
+        fn a_failed_confirmed_rerun_removes_what_it_wrote() {
             let d = dir("fail");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
@@ -2132,50 +2063,16 @@ mod tests {
             let removed: Vec<String> = serde_json::from_value(done["cleanup"]["removed"].clone()).unwrap();
             assert!(!removed.is_empty(), "the stub's partial outputs were not removed");
             assert_eq!(r.outputs.len(), 4);
-            assert_eq!(done["cleanup"]["restored"], serde_json::json!([out.display().to_string(), digest.display().to_string()]));
-            assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier table\n");
-            assert_eq!(std::fs::read_to_string(&digest).unwrap(), "earlier digest\n");
+            // What the run wrote goes; an earlier file it left is unchanged.
+            let unchanged: Vec<String> = serde_json::from_value(done["cleanup"].get("unchanged").cloned().unwrap_or(serde_json::json!([]))).unwrap();
             for p in &r.outputs {
-                if Path::new(p) != out && Path::new(p) != digest {
-                    assert!(!Path::new(p).exists(), "{p} survived the failure");
-                }
+                assert_eq!(Path::new(p).exists(), unchanged.contains(p), "{p}");
             }
-            assert!(earlier_of(&d).is_empty());
             assert!(input.exists());
             let (rec, faillog) = recorded(&r);
             assert_eq!(rec.status, history::Status::Failed);
-            assert_eq!(rec.cleanup.restored.len(), 2);
             assert_eq!(rec.exit_code, Some(3));
             assert!(faillog.expect("no last-failure.log").contains("Error: stub told to fail"));
-            let _ = std::fs::remove_dir_all(&d);
-        }
-
-        // Review round 6: an earlier file a journal puts back only when the
-        // run starts was not in the overwrite question: refused, never
-        // replaced unasked; the next question names it.
-        #[test]
-        fn an_earlier_file_put_back_at_start_is_never_replaced_unconfirmed() {
-            let d = dir("journal-start");
-            let input = d.join("a.mzML");
-            std::fs::write(&input, "spectra").unwrap();
-            let out = d.join("a.tags.tsv");
-            std::fs::write(d.join("a.digest.tsv"), "earlier digest\n").unwrap();
-            // A killed run left the earlier table aside, with its journal.
-            let root = d.join(".fastag-earlier-1-1-0");
-            std::fs::create_dir_all(root.join(outputs::FILES)).unwrap();
-            let kept = root.join(outputs::FILES).join("a.tags.tsv");
-            std::fs::write(&kept, "earlier table\n").unwrap();
-            let canon = |p: &Path| p.parent().unwrap().canonicalize().unwrap().join(p.file_name().unwrap());
-            let j = serde_json::json!({ "host": crate::sweep::host_name(), "pid": u32::MAX - 1, "aside": [[canon(&out).display().to_string(), canon(&kept).display().to_string()]] });
-            std::fs::write(root.join(outputs::JOURNAL), j.to_string()).unwrap();
-            let params = format!(
-                r#"{{"in":"{}","out":"a.tags.tsv","overwrite":true,"params":{{"digest_out":"a.digest.tsv"}}}}"#,
-                input.display()
-            );
-            let e = start(&params, &[]).err().expect("refused");
-            assert!(e.contains("was put back from a run that did not finish"), "{e}");
-            assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier table\n");
-            assert!(earlier_of(&d).is_empty());
             let _ = std::fs::remove_dir_all(&d);
         }
 
@@ -2197,20 +2094,17 @@ mod tests {
             // Cancelled while loading: the CLI has opened no output yet.
             let r = start(&params, &[("STUB_SLEEP_BEFORE", "30")]).unwrap();
             wait_for_line(&r, "Reading spectra (stub)");
-            // Set aside while the run goes, not overwritten.
-            assert!(!out.exists());
-            assert_eq!(std::fs::read_to_string(earlier_of(&d)[0].join(outputs::FILES).join("a.tags.tsv")).unwrap(), "earlier table\n");
             cancel_of(&r.mgr);
             let done = r.done.recv_timeout(Duration::from_secs(10)).expect("no done event");
             assert_eq!(done["cancelled"], true);
             assert_eq!(done["cleanup"]["removed"], serde_json::json!([]));
+            // Not touched by the run: said unchanged, never removed.
             assert_eq!(
-                done["cleanup"]["restored"],
+                done["cleanup"]["unchanged"],
                 serde_json::json!([out.display().to_string(), digest.display().to_string()])
             );
             assert_eq!(std::fs::read_to_string(&out).unwrap(), "earlier table\n");
             assert_eq!(std::fs::read_to_string(&digest).unwrap(), "earlier digest\n");
-            assert!(earlier_of(&d).is_empty());
             assert!(input.exists());
             assert_eq!(recorded(&r).0.status, history::Status::Cancelled);
             let _ = std::fs::remove_dir_all(&d);
@@ -2297,7 +2191,7 @@ mod tests {
         }
 
         #[test]
-        fn a_finished_confirmed_rerun_replaces_the_earlier_files_and_leaves_nothing_aside() {
+        fn a_finished_confirmed_rerun_replaces_the_earlier_files() {
             let d = dir("ok-over");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
@@ -2309,7 +2203,6 @@ mod tests {
             assert_eq!(done["ok"], true);
             assert_eq!(done["cleanup"], serde_json::json!({"removed": [], "renamed": [], "failed": []}));
             assert_ne!(std::fs::read_to_string(&out).unwrap(), "earlier table\n", "the run's table replaced it");
-            assert!(earlier_of(&d).is_empty());
             let _ = std::fs::remove_dir_all(&d);
         }
 
@@ -2342,7 +2235,7 @@ mod tests {
             let params = format!(r#"{{"in":"{}","out":"a.tags.tsv"}}"#, input.display());
             let r = start(&params, &[("STUB_SLEEP", "30")]).unwrap();
             let sink: Sink = Arc::new(|_| {});
-            let files = RunFiles { input: "x", outputs: &[], cwd: None, overwrite: false, protect: &[], marker: None };
+            let files = RunFiles { input: "x", outputs: &[], cwd: None, overwrite: false, protect: &[] };
             let again = start_run(&r.mgr, Command::new("true"), files, sink, Box::new(|_| {}));
             assert_eq!(again.unwrap_err(), "a run is already in progress");
             kill_current_of(&r.mgr);
@@ -2480,6 +2373,7 @@ mod tests {
             let app = d.join("appdata");
             let now = history::now_ms();
             let rec = history::RunRecord {
+                summary: Vec::new(),
                 id: "1-interrupted".into(),
                 input: d.join("a.mzML").display().to_string(),
                 outputs: vec![d.join("a.tags.tsv").display().to_string()],
@@ -2498,7 +2392,6 @@ mod tests {
                 tags_identity: None,
                 open_identities: Vec::new(),
                 batch: None,
-                aside: Vec::new(),
             };
             history::append(&app, &rec).unwrap();
             std::fs::write(d.join("a.tags.tsv"), "partial").unwrap();
@@ -2508,7 +2401,6 @@ mod tests {
             assert!(started.reason.unwrap().contains("was left by a run that did not finish"));
             assert!(!mgr.is_busy());
             assert_eq!(std::fs::read_to_string(d.join("a.tags.tsv")).unwrap(), "partial");
-            assert!(earlier_of(&d).is_empty());
             assert!(sweep::markers(&app).is_empty());
             let _ = std::fs::remove_dir_all(&d);
         }

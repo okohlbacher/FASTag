@@ -1,8 +1,8 @@
-// Cancel (M12 of the 1.16.5 UI test): a short single run stops at once; one
-// that has gone a minute or more asks first, with how far it got; a batch
-// always asks: Stop after this file (the rest stay queued) or Stop now. Esc
-// and Cmd+. take the same path, and Esc in the question keeps running. The
-// log says which earlier files the backend put back.
+// Cancel (M12 of the 1.16.5 UI test): always asked first (Stop now / Keep
+// running, as Help says), with how far the run got; a batch also offers
+// Stop after this file (the rest stay queued). Esc and Cmd+. take the same
+// path, and Esc in the question keeps running. The log says which earlier
+// results the stopped run left unchanged.
 
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -19,18 +19,20 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('Cancel asks first for a long run and for a batch', () => {
-  it('a run under a minute stops at once', async () => {
+describe('Cancel always asks first', () => {
+  it('a short run asks too: Stop now / Keep running', async () => {
     const mock = installMockBridge()
     await renderApp(mock)
     await pickSingle(mock, '/d/a.mzML')
     await click(runButton())
     await click(within(pill()).getByRole('button', { name: 'Cancel' }))
-    expect(screen.queryByRole('alertdialog')).toBeNull()
+    const ask = screen.getByRole('alertdialog', { name: 'Stop a.mzML?' })
+    expect(mock.cancelCalls).toBe(0)
+    await click(within(ask).getByRole('button', { name: 'Stop now' }))
     expect(mock.cancelCalls).toBe(1)
   })
 
-  it('a run of a minute or more asks, with its progress; Esc keeps running, Stop now stops it; the log names the earlier file kept', async () => {
+  it('a run asks with its progress; Esc keeps running, Stop now stops it; the log names the earlier result left unchanged', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     const mock = installMockBridge()
     const c = await renderApp(mock)
@@ -41,7 +43,7 @@ describe('Cancel asks first for a long run and for a batch', () => {
     await click(within(pill()).getByRole('button', { name: 'Cancel' }))
     const ask = screen.getByRole('alertdialog', { name: 'Stop a.mzML?' })
     expect(ask.textContent).toMatch(/It is at 50 % after 1:0\d\./)
-    expect(ask.textContent).toContain('earlier files it was replacing are kept')
+    expect(ask.textContent).toContain('earlier results are unchanged')
     expect(document.activeElement).toBe(within(ask).getByRole('button', { name: 'Keep running' }))
     // Esc is the safe answer.
     await key({ key: 'Escape' }, ask)
@@ -52,9 +54,9 @@ describe('Cancel asks first for a long run and for a batch', () => {
     await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Stop now' }))
     expect(mock.cancelCalls).toBe(1)
     await act(async () =>
-      mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId, cleanup: { removed: [], renamed: [], failed: [], restored: ['/d/a.tags.tsv'] } })
+      mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId, cleanup: { removed: [], renamed: [], failed: [], unchanged: ['/d/a.tags.tsv'] } })
     )
-    expect(logText(c)).toContain('Kept the earlier file /d/a.tags.tsv: the run did not replace it')
+    expect(logText(c)).toContain('The run was stopped; the earlier result /d/a.tags.tsv is unchanged')
   })
 
   it('a batch: Stop after this file lets it finish and keeps the rest queued; Stop now stops at once', async () => {
@@ -197,7 +199,11 @@ describe('Run start: review round 4', () => {
     mock.pathStatus = (paths) => new Promise((res) => { release = () => void status(paths).then(res) })
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
     await key({ key: 'Escape' })
-    await act(async () => release())
+    // Later lookups (the check of b before it runs) answer at once.
+    await act(async () => {
+      mock.pathStatus = status
+      release()
+    })
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
   })
 })

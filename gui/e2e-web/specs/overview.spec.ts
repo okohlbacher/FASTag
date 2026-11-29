@@ -159,6 +159,9 @@ test('focus does not fall to the page body when the run ends or is cancelled', a
   const cancel = page.getByRole('group', { name: 'Run status' }).getByRole('button', { name: 'Cancel' })
   await cancel.focus()
   await page.keyboard.press('Enter')
+  // Cancel asks (Stop now / Keep running), answered by keyboard.
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Stop now' }).focus()
+  await page.keyboard.press('Enter')
   await expect(page.getByRole('region', { name: 'Running' })).toHaveCount(0)
   await expect(page.locator('.view[data-view="results"]')).toBeFocused()
   expect(await page.evaluate(() => document.activeElement?.tagName)).not.toBe('BODY')

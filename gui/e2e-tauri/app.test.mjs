@@ -249,6 +249,8 @@ test('cancel: a Cancel mid-run ends the CLI and leaves no truncated output', { t
       assert.ok(cliAlive(), 'the CLI is not running when Cancel is clicked')
       const t0 = Date.now()
       await s.click(cancel)
+      // Cancel always asks (Stop now / Keep running).
+      await s.click(await s.button('Stop now', 10000))
       const end = await until('the run to end', async () => {
         const l = await lastRun(s)
         if (/^Cancelled/m.test(l) || /partial outputs removed/.test(l)) return 'cancelled'

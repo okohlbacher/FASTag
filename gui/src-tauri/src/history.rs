@@ -66,6 +66,12 @@ pub struct RunRecord {
     /// None when it printed none (a run that did not finish, an older CLI).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<u64>,
+    /// The log lines the run's Overview reads (D-02 of the test spec: a run
+    /// reopened from History shows its MS2, glyco and acquisition lines):
+    /// the CLI's own lines, per-spectrum warnings left out, at most
+    /// SUMMARY_LINES (its first and last half). Absent in older records.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub summary: Vec<String>,
     /// The Setup workflow the run was started from (gui/src/setup/tasks.ts
     /// TaskId), so a Re-run shows its results as that workflow's. Absent in
     /// records before 1.15.4 and for runs of no workflow.
@@ -76,11 +82,6 @@ pub struct RunRecord {
     /// before 1.16.6.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch: Option<String>,
-    /// The earlier files the run set aside (outputs::set_aside), [path,
-    /// backup]: written into the run's marker once they are moved, so the
-    /// next start puts back exactly those (sweep.rs).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub aside: Vec<[String; 2]>,
     /// The databases the run read (-fasta, -entrapment_fasta), each as it
     /// was when the run started (fasta.rs identity_of): the only files the
     /// Spectrum tab's alignment of this run reads. Absent in records before
@@ -138,6 +139,19 @@ pub fn is_ephemeral_bin(bin: &Path, appdir: Option<&Path>) -> bool {
 pub fn argv_as_run(bin: &Path, args: &[String], appdir: Option<&Path>) -> Vec<String> {
     let first = if is_ephemeral_bin(bin, appdir) { PROGRAM.to_string() } else { bin.display().to_string() };
     std::iter::once(first).chain(args.iter().cloned()).collect()
+}
+
+/// How many log lines a record keeps for its Overview (RunRecord.summary).
+pub const SUMMARY_LINES: usize = 400;
+
+/// The lines of @p log a record keeps (RunRecord.summary).
+pub fn summary_of_log(log: &[String]) -> Vec<String> {
+    let kept: Vec<&String> = log.iter().filter(|l| !l.starts_with("Warning: spectrum ") && !l.trim().is_empty()).collect();
+    if kept.len() <= SUMMARY_LINES {
+        return kept.into_iter().cloned().collect();
+    }
+    let half = SUMMARY_LINES / 2;
+    kept[..half].iter().chain(kept[kept.len() - half..].iter()).map(|l| (*l).clone()).collect()
 }
 
 /// The tags a run wrote, from the last summary line in @p log:
@@ -326,11 +340,11 @@ fn newest_of(text: &str, path: &Path) -> Option<RunRecord> {
     text.lines()
         .rev()
         .filter_map(|l| serde_json::from_str::<RunRecord>(l).ok())
-        // A run that put the earlier file back at @p path (a cancel or a
-        // failure, outputs::settle) did not leave its own there.
+        // A run that left the earlier file at @p path unchanged (a cancel or
+        // a failure, outputs::cleanup) did not leave its own there.
         .find(|r| {
             r.output_paths().iter().any(|p| p == path || canon(p) == want)
-                && !r.cleanup.restored.iter().any(|x| Path::new(x) == path || canon(Path::new(x)) == want)
+                && !r.cleanup.unchanged.iter().any(|x| Path::new(x) == path || canon(Path::new(x)) == want)
         })
 }
 
@@ -420,6 +434,7 @@ mod tests {
 
     fn rec(id: &str, out: &str, status: Status) -> RunRecord {
         RunRecord {
+            summary: Vec::new(),
             id: id.into(),
             input: "/d/a.mzML".into(),
             outputs: vec![out.into(), "a.digest.tsv".into()],
@@ -438,21 +453,20 @@ mod tests {
             tags_identity: None,
             open_identities: Vec::new(),
             batch: None,
-            aside: Vec::new(),
         }
     }
 
-    // Codex review round 1: a cancelled rerun that put the earlier table back
-    // is not that table's run; the run that wrote it is.
+    // Codex review round 1: a cancelled rerun that left the earlier table
+    // unchanged is not that table's run; the run that wrote it is.
     #[test]
-    fn a_run_that_put_the_earlier_file_back_is_not_its_record() {
+    fn a_run_that_left_the_earlier_file_unchanged_is_not_its_record() {
         let d = tmp("restored");
         append(&d, &rec("1-1", "/d/a.tags.tsv", Status::Ok)).unwrap();
         let mut c = rec("2-2", "/d/a.tags.tsv", Status::Cancelled);
-        c.cleanup.restored = vec!["/d/a.tags.tsv".into()];
+        c.cleanup.unchanged = vec!["/d/a.tags.tsv".into()];
         append(&d, &c).unwrap();
         assert_eq!(of_output(&d, Path::new("/d/a.tags.tsv")).unwrap().id, "1-1");
-        // Its other output it did not put back is still its own.
+        // Its other output, which it wrote, is still its own.
         assert_eq!(of_output(&d, Path::new("/d/a.digest.tsv")).unwrap().id, "2-2");
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -643,6 +657,16 @@ mod tests {
         assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags", "Subsumed tags dropped: 28"])), Some(2000));
         assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags -> 5 after filtering", "Subsumed tags dropped: 28"])), Some(5));
         assert_eq!(tags_of_log(&log(&["Reading spectra", "progress 3/4"])), None);
+        // D-02: the record keeps the run's own lines for its Overview.
+        let mut many: Vec<String> = vec!["Acquisition: DDA".into()];
+        many.extend((0..5000).map(|i| format!("Warning: spectrum {i} has no peaks")));
+        many.extend((0..600).map(|i| format!("line {i}")));
+        many.push("139 MS2 spectra, 2028 tags".into());
+        let kept = summary_of_log(&many);
+        assert_eq!(kept.len(), SUMMARY_LINES);
+        assert_eq!(kept[0], "Acquisition: DDA");
+        assert_eq!(kept.last().unwrap(), "139 MS2 spectra, 2028 tags");
+        assert!(!kept.iter().any(|l| l.starts_with("Warning: spectrum")));
         assert_eq!(tags_of_log(&log(&["MS2 spectra, 3 tags", "x MS2 spectra, 3 tags"])), None);
     }
 }

@@ -31,8 +31,8 @@ export function CloseQuestion({ what, batch, batchRunning, onAnswer }: CloseQues
           <h2 id="close-ask-h">{batch ? 'A batch is running' : 'FASTag is running'}</h2>
           <p id="close-ask-p">
             {what === 'quit' ? 'Quitting' : 'Closing the window'} stops the run
-            {batchRunning ? ' and the rest of the batch' : ''}, and removes the files it has written so far. Earlier files it was
-            replacing are kept.
+            {batchRunning ? ' and the rest of the batch' : ''}, and removes the files it has written so far; earlier results are
+            unchanged.
           </p>
           <div className="row actions">
             <button
@@ -115,10 +115,6 @@ export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnsw
   )
 }
 
-/// How long a single run goes before Cancel asks first (M12): a short run
-/// is quick to start again.
-export const CONFIRM_CANCEL_AFTER_MS = 60_000
-
 export interface CancelQuestionProps {
   // The file in flight.
   input: string | null
@@ -134,14 +130,14 @@ export interface CancelQuestionProps {
   onKeep(): void
 }
 
-/// Cancel, asked first: a run that has gone a while, or any batch (stop
-/// after this file, or now). Escape keeps running: the safe answer.
+/// Cancel, always asked first (stop after this file in a batch, or now).
+/// Escape keeps running: the safe answer.
 export function CancelQuestion(p: CancelQuestionProps): JSX.Element {
   const box = useRef<HTMLDivElement>(null)
   const onKeyDown = useModal(box, p.onKeep)
   const name = p.input ? baseName(p.input) : 'the run'
   const where = `${p.pct != null ? `at ${p.pct} %` : 'running'} after ${duration(p.ms)}`
-  const kept = 'The files it has written so far are removed; earlier files it was replacing are kept.'
+  const kept = 'What it has written so far is removed; earlier results are unchanged.'
   return (
     <div className="modal-backdrop">
       <div ref={box} onKeyDown={onKeyDown} className="modal" role="alertdialog" aria-modal="true" aria-labelledby="cancel-ask-h" aria-describedby="cancel-ask-p">

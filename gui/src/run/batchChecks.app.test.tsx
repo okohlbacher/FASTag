@@ -178,3 +178,36 @@ describe('checks before a batch: review round 4', () => {
     expect(retry.disabled).toBe(true)
   })
 })
+
+describe('checks before a batch: review round 8', () => {
+  it('a Run anyway does not carry over to a file replaced at the same path', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': iontrapProbe })
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML'])
+    const flag = await waitFor(() => section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!)
+    await click(within(flag).getByRole('button', { name: 'Run anyway' }))
+    expect(queueRun().disabled).toBe(false)
+    // Replaced by another ion-trap file: read again, and asked again.
+    const status = mock.pathStatus
+    mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => ({ ...x, size: 1, mtime: 2 })))
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(within(section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!).getByRole('button', { name: 'Run anyway' })).toBeDefined())
+    expect(queueRun().disabled).toBe(true)
+  })
+
+  it('a file that changes while an earlier job runs stops the pass before it', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': orbitrapProbe, '/d/b.mzML': orbitrapProbe })
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await waitFor(() => expect(within(section()).getByText(/2 files checked/)).toBeDefined())
+    await click(queueRun())
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    const status = mock.pathStatus
+    mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => (x.path === '/d/b.mzML' ? { ...x, size: 1, mtime: 2 } : x)))
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Stopped before a file that changed since it was checked/))
+    expect(mock.runCalls).toHaveLength(1)
+  })
+})

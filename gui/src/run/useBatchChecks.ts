@@ -48,9 +48,10 @@ export interface BatchChecks {
   /// failed: review round 4), or null.
   heldFor(files: readonly string[]): string | null
   isAnswered(id: string): boolean
-  /// Ask each probed file's size and mtime again; a changed file is read
-  /// again. True when one changed (a batch about to start waits for it).
-  refresh(): Promise<boolean>
+  /// Ask the size and mtime of @p files (default: every queued file) again;
+  /// a changed file is read again. True when one changed or is still read
+  /// again (a pass about to start, or its next job, waits for it).
+  refresh(files?: readonly string[]): Promise<boolean>
   runAnyway(id: string): void
   undoRunAnyway(id: string): void
 }
@@ -112,8 +113,12 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
   const [rechecking, setRechecking] = useState<ReadonlySet<string>>(() => new Set())
   const recheckingRef = useRef(rechecking)
   recheckingRef.current = rechecking
-  const refresh = useCallback(async (): Promise<boolean> => {
-    const all = inputsRef.current
+  // @p files (default: the whole queue): those whose size or mtime changed
+  // since their probe are read again, and a Run anyway given for one of
+  // them no longer counts (review round 8: the new file asks again). True
+  // when one of @p files changed or is still read again.
+  const refresh = useCallback(async (files?: readonly string[]): Promise<boolean> => {
+    const all = (files ?? inputsRef.current).filter((p) => inputsRef.current.includes(p))
     if (!all.length || typeof window.fastag.pathStatus !== 'function') return false
     const st = await window.fastag.pathStatus([...all]).catch(() => [])
     const stale = st.filter((x) => probesRef.current[x.path] && probesRef.current[x.path].stamp !== stampOf(x)).map((x) => x.path)
@@ -125,6 +130,11 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
       setProbes((m) => {
         const n = { ...m }
         for (const p of stale) delete n[p]
+        return n
+      })
+      setAnswered((a) => {
+        const n = new Map<string, readonly string[]>()
+        for (const [id, fs] of a) n.set(id, fs.filter((f) => !stale.includes(f)))
         return n
       })
     }

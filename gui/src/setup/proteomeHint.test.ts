@@ -48,5 +48,6 @@ describe('proteomeHint at rank genus (database-3)', () => {
   // Review round 6: a report with no taxon evidence says so.
   it('a report without evidence says there is too little', () => {
     expect(proteomeHint(report(), '', { spectra: 0, min: 200 })).toMatch(/^Species detection found too little evidence in this file \(0 spectra, fewer than 200\)/)
+    expect(proteomeHint(report(), '', { spectra: 150, atMost: true, min: 200 })).toMatch(/\(at most 150 spectra, fewer than 200\)/)
   })
 })

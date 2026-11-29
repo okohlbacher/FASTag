@@ -6,7 +6,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { batchAddButton, addBatch, click, flush, key, pickSingle, renderApp, runButton, startBatch, stopBatchNow } from '../testing/render'
+import { stopNow, batchAddButton, addBatch, click, flush, key, pickSingle, renderApp, runButton, startBatch, stopBatchNow } from '../testing/render'
 import { formValue } from '../testing/lastUsed'
 import { closeHelp, resetHelp } from '../help/link'
 
@@ -123,6 +123,7 @@ describe('shell: views', () => {
     await click(screen.getByRole('button', { name: 'Help' }))
     expect(screen.getByRole('complementary', { name: 'Help' })).toBeDefined()
     await click(oneCancel())
+    await stopNow()
     expect(mock.cancelCalls).toBe(1)
     expect(oneCancel().hasAttribute('disabled')).toBe(true)
     expect(pill().textContent).toMatch(/Cancelling…/)
@@ -157,6 +158,7 @@ describe('shell: views', () => {
     const cancel = within(pill()).getByRole('button', { name: 'Cancel' })
     cancel.focus()
     await click(cancel)
+    await stopNow()
     await act(async () => mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId }))
     expect(within(pill()).queryByRole('button', { name: 'Cancel' })).toBeNull()
     await waitFor(() => expect(document.activeElement).toBe(document.querySelector('.view[data-view="history"]')))
@@ -485,6 +487,7 @@ describe('shell: finish', () => {
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     // Cancel is the run status pill's on every view, Results too.
     await click(within(pill()).getByRole('button', { name: 'Cancel' }))
+    await stopNow()
     await act(async () => mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId }))
     await flush()
     expect(mock.notifyCalls).toHaveLength(0)

@@ -50,6 +50,7 @@ import {
 } from './inputs'
 import { IconCheck, IconUpload, TaskIcon } from '../icons'
 import { INSTRUMENTS, presetText, shownInstrument } from './presets'
+import { NO_TAG_LIMITS, noTagLimits } from './plan'
 import { PRODUCT_OF, PRODUCTS, USI_PLACEHOLDER, fileName, withDbChoice, dbChoiceOf, type DbChoice, hasDatabase, isOn, missingDatabase, neededBy, productLabel, alkylationExtension, alkylationRaise, alkylationShipped, alkylationShort, alkylationTagOnly, toggleProduct, type Product } from './products'
 
 // A parameter that exists in the CLI but nowhere in the layout would silently
@@ -270,6 +271,7 @@ export default function SetupForm({
         hint={task.help[name] ?? BRIEF_HINT[name]}
         required={opts.required}
         setBy={session.edits.includes(name) || (!!unitName && session.edits.includes(unitName)) ? undefined : session.originText}
+        warn={(name === 'max_evalue' || name === 'max_tags') && noTagLimits(values) ? NO_TAG_LIMITS : undefined}
         blocked={batchBlocked(name) ?? forced?.note}
         unit={
           unitSpec && unitName
@@ -1106,6 +1108,7 @@ export default function SetupForm({
   const low = speciesLowEvidence(run.evidence.contributed, run.shown?.params, run.evidence.ms2)
   const speciesEvidence = {
     spectra: low ? low.spectra : run.evidence.contributed ?? (run.evidence.ms2 != null ? run.evidence.ms2 : null),
+    atMost: !!low?.atMost,
     min: speciesMinSpectra(run.shown?.params),
     // Tagged at a Da tolerance (the preset, or ion-trap MS2 the CLI tagged
     // at Da, its log line): species calls are unreliable there.
@@ -1466,6 +1469,13 @@ export default function SetupForm({
             </p>
           )}
         </div>
+      )}
+      {/* D-03 (test-spec): no cutoff and no limit, said where the run starts too. */}
+      {noTagLimits(values) && (
+        <p className="warn no-tag-limits" role="note">
+          <IconError />
+          <span>{NO_TAG_LIMITS}</span>
+        </p>
       )}
       {missingDatabase(values) &&
         (owner?.dbOptional ? (

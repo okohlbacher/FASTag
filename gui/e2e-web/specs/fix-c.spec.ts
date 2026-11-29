@@ -25,6 +25,7 @@ test('while a History Re-run goes, Setup shows what that run uses, not the form 
   await runButton(page).click()
   await expect(page.getByRole('region', { name: 'Running' })).toContainText('50%')
   await pill(page).getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Stop now' }).click()
   await expect(pill(page)).toHaveText('Idle')
   await goTo(page, 'Setup')
   await toStep(page, 'Settings')
@@ -45,6 +46,7 @@ test('while a History Re-run goes, Setup shows what that run uses, not the form 
   // The form's words, not the flag (M6 of the 1.16.5 UI test).
   await expect(changed).toContainText(['Seed length: 5'])
   await pill(page).getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Stop now' }).click()
 })
 
 async function search(page: Page, q: string): Promise<Locator> {
@@ -138,6 +140,7 @@ test('at 960x600 the docked Feedback panel leaves the app bar and the run\'s Can
   })
   await d.getByRole('button', { name: 'Close Feedback' }).click()
   await pill(page).getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Stop now' }).click()
   expect(covered).toEqual([])
 })
 

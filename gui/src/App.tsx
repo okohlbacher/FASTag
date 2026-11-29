@@ -32,7 +32,7 @@ import AboutDialog from './shell/AboutDialog'
 import FeedbackDialog from './feedback/FeedbackDialog'
 import { useFeedback } from './feedback/useFeedback'
 import { useDrops } from './shell/useDrops'
-import { CancelQuestion, CloseQuestion, CONFIRM_CANCEL_AFTER_MS, OverwriteQuestion } from './shell/Questions'
+import { CancelQuestion, CloseQuestion, OverwriteQuestion } from './shell/Questions'
 import Notices, { type Toast } from './shell/Notices'
 import { useFinish } from './shell/useFinish'
 import { LANDING, runValues, taskById, type Origin, type TaskId } from './setup/tasks'
@@ -165,7 +165,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const { input, out, values, blocked } = session
   const taskRef = useRef(session.task)
   taskRef.current = session.task
+  // useBatchChecks' refresh, for the batch loop's check before each job.
+  const jobChanged = useRef<(input: string) => Promise<boolean>>(async () => false)
   const run = useRun(session, viewStore, {
+    jobChanged: (i) => jobChanged.current(i),
     onStart: () => setView('results'),
     // A Mass-shift survey without a database wrote the tags only: no Mass shifts tab to land on.
     landing: (wf, params) => (wf === 'mass-shift' && params && !params['recon_out'] ? null : wf ? (LANDING_TAB[wf as TaskId] ?? null) : null),
@@ -228,14 +231,25 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // A batch starts once its files are as they were checked: a file changed
   // since is read again first and Run is pressed again (review round 6).
   // One start at a time: a second click while the files are asked again
-  // (or the pass goes) starts nothing (review round 7).
+  // (or the pass goes) starts nothing (review round 7). What it starts is
+  // read when the files have been asked (review round 8): the queue, the
+  // settings and the checks as they are then, never as they were at the
+  // click.
+  jobChanged.current = (i) => batchChecks.refresh([i])
   const batchStarting = useRef(false)
+  const latest = useRef({ run, remainingHeld, retryHeld, remainingFiles, failedFiles })
+  latest.current = { run, remainingHeld, retryHeld, remainingFiles, failedFiles }
   const startBatch = (only?: Parameters<typeof run.runBatch>[0]): void => {
     if (batchStarting.current) return
     batchStarting.current = true
+    const files = only === 'failed' ? failedFiles : remainingFiles
     void batchChecks
-      .refresh()
-      .then((changed) => (changed ? undefined : run.runBatch(only)))
+      .refresh(files)
+      .then((changed) => {
+        const l = latest.current
+        const held = only === 'failed' ? l.retryHeld : l.remainingHeld
+        return changed || held || l.run.busy ? undefined : l.run.runBatch(only)
+      })
       .finally(() => {
         batchStarting.current = false
       })
@@ -453,8 +467,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     requestCancel(true)
     return true
   }
-  // The pill's Cancel and Run > Cancel Run (Cmd+.): at once for a single
-  // run under a minute, else the question; Esc (@p ask) always asks.
+  // The pill's Cancel, Run > Cancel Run (Cmd+.) and Esc ask first; between
+  // two batch jobs (nothing running) the pill and Cmd+. stop the queue.
   function requestCancel(ask = false): void {
     // Between two batch jobs: the pill and Cmd+. stop the queue before the
     // next (round 3); a stray Esc there does nothing (round 4).
@@ -464,8 +478,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     }
     if (!running || run.cancelling) return
     if (closeAsk) return
-    if (ask || batchRunning || Date.now() - run.startedAt >= CONFIRM_CANCEL_AFTER_MS) setCancelAsk(true)
-    else run.cancelRun()
+    // Always asked (Stop now / Keep running), as Help says (F3): a stopped
+    // run cannot be resumed.
+    setCancelAsk(true)
   }
   // The close question takes over: one modal at a time (review round 2).
   useEffect(() => {

@@ -8,7 +8,7 @@ import App from './App'
 import { closeHelp } from './help/link'
 import ResultsTable, { headServes, scrollTopFor } from './ResultsTable'
 import { installMockBridge, type MockBridge } from './testing/mockBridge'
-import { click, flush, goTo, key, pickSingle, renderApp, showStep } from './testing/render'
+import { stopNow, click, flush, goTo, key, pickSingle, renderApp, showStep } from './testing/render'
 import { searchParams } from './setup/searchRank'
 import { applyInstrument, INSTRUMENTS, matchesInstrument, presetText, speciesFixes } from './setup/presets'
 import { actionOfKey, deduper } from './setup/shortcuts'
@@ -203,6 +203,7 @@ describe('App wiring', () => {
     // The same action from the key right after: dropped (one run).
     await key({ key: 'Enter', ctrlKey: true })
     await act(async () => mock.emitMenu('cancel'))
+    await stopNow()
     expect(mock.cancelCalls).toBe(1)
     await act(async () => mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId }))
     expect(mock.runCalls).toHaveLength(1)

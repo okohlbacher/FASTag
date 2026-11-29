@@ -51,6 +51,8 @@ export function topSpecies(sp: SpeciesReport | null): { name: string; proteome: 
 /// tolerance (ion trap), where species calls are unreliable.
 export interface SpeciesContext {
   spectra: number | null
+  /// spectra is the MS2 count, an upper bound (no Species line: review round 8).
+  atMost?: boolean
   min: number
   ionTrap?: boolean
 }
@@ -76,7 +78,7 @@ export function proteomeHint(sp: SpeciesReport | null, chosen: string, ctx?: Spe
   if (!sp) return PROTEOME_HELP
   if (ctx?.ionTrap) return `Species calls are unreliable on ion-trap spectra at Da tolerances: no shipped proteome is suggested. ${PROTEOME_HELP}`
   if (ctx && ctx.spectra != null && ctx.spectra < ctx.min)
-    return `Species detection found too little evidence in this file (${ctx.spectra.toLocaleString('en-US')} spectra, fewer than ${ctx.min.toLocaleString('en-US')}) to name the organism. ${PROTEOME_HELP}`
+    return `Species detection found too little evidence in this file (${ctx.atMost ? 'at most ' : ''}${ctx.spectra.toLocaleString('en-US')} spectra, fewer than ${ctx.min.toLocaleString('en-US')}) to name the organism. ${PROTEOME_HELP}`
   if (!top) return PROTEOME_HELP
   if (!top.present) return `Species detection ranks ${top.name} first in this file; a ranking is no detection, so no shipped proteome is suggested.`
   const said = `Species detection calls ${top.name} present in this file`

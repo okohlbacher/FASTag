@@ -63,3 +63,12 @@ export function settingText(name: string, v: ParamValue): string {
   const s = String(v ?? '')
   return `${label}: ${s === '' ? 'not set' : spec?.choices?.length ? choiceText(name, s) : s}`
 }
+
+/// D-03 (test-spec): no E-value cutoff and no tag limit keep every candidate
+/// tag, which is slow and large on real data (13 min, 459 MB on 139
+/// spectra). A warning, never a block: the CLI runs it as asked.
+export const NO_TAG_LIMITS = 'No E-value cutoff and no tag limit: every candidate tag is kept — slow and large on real data.'
+export function noTagLimits(values: Record<string, unknown>): boolean {
+  const zero = (n: string): boolean => values[n] != null && String(values[n]).trim() !== '' && Number(values[n]) === 0
+  return zero('max_evalue') && zero('max_tags')
+}

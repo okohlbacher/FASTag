@@ -32,8 +32,7 @@ export function cleanupLines(c: Cleanup | undefined): string[] {
     ...c.removed.map((p) => `Removed the partial output ${p}`),
     ...c.renamed.map((p) => `Could not remove a partial output; renamed it to ${p}`),
     ...c.failed.map((p) => `Could not remove the partial output ${p}: it may be incomplete`),
-    ...(c.restored ?? []).map((p) => `Kept the earlier file ${p}: the run did not replace it`),
-    ...(c.kept ?? []).map((p) => `The earlier file is kept as ${p}: its path still holds a partial output`)
+    ...(c.unchanged ?? []).map((p) => `The run was stopped; the earlier result ${p} is unchanged`)
   ]
 }
 

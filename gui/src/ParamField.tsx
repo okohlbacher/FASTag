@@ -41,13 +41,16 @@ interface Props {
   /// a value off the CLI default reads "set by <it>", not "changed", as
   /// Advanced counts changes against where the form started.
   setBy?: string
+  /// A warning about the value with others (no E-value cutoff and no tag
+  /// limit: D-03), on a line of its own; never blocks the run.
+  warn?: string
 }
 
 // One widget per declared type. The tool's restrictions drive the control: a
 // string with `choices` becomes a select. A number is a text field checked by
 // invalidBecause() against the type, min and max the CLI declares; a value the
 // CLI would refuse is marked invalid and says why (App keeps Run disabled).
-export default function ParamField({ spec, value, onChange, onPickFile, needs, unit, turnsOn, brief, hint, label: name, required, blocked, count, setBy }: Props): JSX.Element {
+export default function ParamField({ spec, value, onChange, onPickFile, needs, unit, turnsOn, brief, hint, label: name, required, blocked, count, setBy, warn }: Props): JSX.Element {
   const off = !!needs || !!blocked
   // An inert field is not sent, so its value cannot fail the run.
   const invalid = off ? null : invalidBecause(spec, value)
@@ -154,6 +157,11 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
           clamps to two lines). Every edited field says so, a Settings field
           with a brief too (survey-1); the brief's own note covers a value
           the workflow set. */}
+      {warn && !off && (
+        <p id={`${helpId}-w`} className="help warn" role="note">
+          {warn}
+        </p>
+      )}
       {showChanged && (
         <p id={`${helpId}-c`} className="help changed">
           {setBy ? (
@@ -170,7 +178,7 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
     </>
   )
   // The hint, and the changed line when it shows.
-  const describedBy = !invalid && showChanged ? `${helpId} ${helpId}-c` : helpId
+  const describedBy = [helpId, !invalid && showChanged ? `${helpId}-c` : '', warn && !off ? `${helpId}-w` : ''].filter(Boolean).join(' ')
   const cls = `field${off ? ' off' : ''}${invalid ? ' invalid' : ''}`
 
   if (spec.type === 'bool') {

@@ -11,6 +11,7 @@ test('the run bar names the phase the run is in, and the time left once measured
   await expect(page.locator('.runbar .pct')).toContainText('50 % · 70 of 139 spectra')
   await expect(page.locator('.runbar .pct')).toContainText('left')
   await page.getByRole('button', { name: 'Cancel' }).click()
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Stop now' }).click()
   await expect(page.locator('#run-status')).toContainText('partial outputs removed')
 })
 
