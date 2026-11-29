@@ -38,9 +38,16 @@ namespace FASTag::Thermo
       return v != nullptr && *v != '\0';
     }
 
+    /// A runtime setting @p name ("DOTNET_x") the user set, as DOTNET_x or
+    /// under its legacy name COMPlus_x (the runtime reads both).
+    bool userSet(const std::string& name)
+    {
+      return isSet(name.c_str()) || isSet(("COMPlus_" + name.substr(7)).c_str());
+    }
+
     void setUnlessSet(const char* name, const std::string& value)
     {
-      if (isSet(name)) return;
+      if (userSet(name)) return;
 #ifdef _WIN32
       _putenv_s(name, value.c_str());
 #else
@@ -69,7 +76,7 @@ namespace FASTag::Thermo
       // core, which costs memory for nothing here: at most 4 heaps, never
       // more than the threads the run may use, and its GC threads not
       // pinned to cores. With one thread the workstation GC stays.
-      if (threads > 1 && !isSet("DOTNET_gcServer"))
+      if (threads > 1 && !userSet("DOTNET_gcServer"))
       {
         setUnlessSet("DOTNET_gcServer", "1");
         char hex[16];

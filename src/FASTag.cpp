@@ -2419,13 +2419,28 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // started it), and taken after the loop; a failed open is reported
       // there, as before. The future waits for the open on every path out
       // of main_(). With -threads 1 it is opened after the loop, as before.
+      // A thread that cannot be started leaves the open to after the loop
+      // (it is optional: the input is open and fine).
       if (!getStringOption_("qc_out").empty() && read_threads > 1)
-        vprof_open = std::async(std::launch::async, [path = in, read_threads] {
-          // The reader sizes its read-ahead by the calling thread's OpenMP
-          // budget: -threads, as on the main thread.
-          omp_set_num_threads(read_threads);
-          return FASTag::Thermo::open(path, FASTag::Thermo::Representation::PROFILE);
-        });
+      {
+        try
+        {
+          vprof_open = std::async(std::launch::async, [path = in, read_threads] {
+#ifdef _OPENMP
+            // The reader sizes its read-ahead by the calling thread's OpenMP
+            // budget: -threads, as on the main thread.
+            omp_set_num_threads(read_threads);
+#else
+            static_cast<void>(read_threads);
+#endif
+            return FASTag::Thermo::open(path, FASTag::Thermo::Representation::PROFILE);
+          });
+        }
+        catch (const std::exception&)
+        {
+          vprof_open = {};
+        }
+      }
     }
     catch (const Exception::FileNotFound& e)
     {
@@ -2936,7 +2951,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {
           IMSExperimentRandomAccess& r = thermo_probe_reader();
           const MSSpectrum head = FASTag::Thermo::ms2Metadata(r, cand_idx[uk]);
-          if (head.getPrecursors().empty() || !keep(head)) continue;
+          if (head.getMSLevel() != 2 || head.getPrecursors().empty() || !keep(head)) continue;
           passed[uk] = r.getSpectrumPeaks(cand_idx[uk]).empty() ? 0 : 1;
         }
         catch (...)
