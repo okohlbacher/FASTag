@@ -428,6 +428,8 @@ test.describe('live replay: a run started in Setup plays the real CLI log and fi
         const gap = (KNOWN_GAPS as Record<string, string>)[e.param]
         if (gap) {
           if (r.ok) problems.push(`${e.param} is visible now (${r.where}): remove it from KNOWN_GAPS (${gap})`)
+          else if (!/^no tab shows /.test(r.why ?? '')) problems.push(`${e.param}: ${r.why} (not the known defect's symptom)`)
+          else info.annotations.push({ type: 'known defect', description: `${e.param}: ${r.why} [${gap}]` })
           continue
         }
         if (!r.ok) problems.push(`${e.param} not visible: ${r.why}`)

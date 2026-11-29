@@ -205,7 +205,9 @@ async function checkVisible(s, outputs) {
     )
     found[e.param] = r.ok ? r.where : null
     if (KNOWN_GAPS[e.param]) {
+      // Only the documented symptom is the known defect.
       if (r.ok) problems.push(`${e.param} is visible now (${r.where}): remove it from KNOWN_GAPS (${KNOWN_GAPS[e.param]})`)
+      else if (!/^no tab shows /.test(r.why ?? '')) problems.push(`${e.param}: ${r.why} (not the known defect's symptom)`)
       else known.push(`${e.param}: ${r.why} [${KNOWN_GAPS[e.param]}]`)
       continue
     }

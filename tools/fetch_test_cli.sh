@@ -8,17 +8,22 @@
 #             main) that still has the platform's artifact (the portable
 #             Linux tarballs, the macOS bundle);
 #             release: the release RELEASE_TAG (default: the latest).
-# CLI_SHA     a commit, for example a release tag's. The ci.yml run of that
-#             commit is used, after waiting for it to finish (a tag's release
-#             build runs alongside). windows-gui uses its windows.yml run.
+# CLI_SHA     a commit, for example a release tag's or a pull request's head.
+#             The ci.yml run of that commit is used, after waiting for it to
+#             finish (a tag's release build runs alongside). windows-gui uses
+#             its windows.yml run. A tag whose run promoted an earlier release
+#             candidate uploads no build artifacts: then the release itself is
+#             used, once it is published (RELEASE_WAIT minutes, default 240).
 # CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
 #             also on main, whose push run builds no installer).
 # TAXDB_TAG / TAXDB_SHA256  the taxonomy index copied beside a CLI that
 #             carries none (Species, Characterize).
 #
 # Windows has no runnable CLI outside a release (ci.yml keeps only the bare
-# exe), so windows-x64 is always a release zip, or the windows.yml release
-# build's zip with CLI_SHA. windows-gui fetches the NSIS installer.
+# exe), so windows-x64 is always a release zip. windows-gui fetches the NSIS
+# installer: of the commit's windows.yml run with CLI_SHA (a tag), of a
+# green windows.yml run of CLI_REF that has one (a gui_dry_run dispatch on
+# the branch), else of the release.
 #
 # Prints bin=, dir=, env=, source= (and installer= for windows-gui), and
 # appends them to $GITHUB_OUTPUT when set. Needs gh with a token
@@ -26,6 +31,8 @@
 set -euo pipefail
 PLAT=${1:?platform}
 DEST=${2:?destination folder}
+mkdir -p "$DEST"
+DEST=$(cd "$DEST" && pwd)
 REPO=${REPO:-${GITHUB_REPOSITORY:-okohlbacher/FASTag}}
 SRC=${CLI_SOURCE:-ci}
 REF=${CLI_REF:-main}
@@ -50,7 +57,8 @@ find_run() {
   local id
   if [ -n "${CLI_SHA:-}" ]; then
     for _ in $(seq 1 60); do
-      id=$(gh run list -R "$REPO" --workflow "$WF" --commit "$CLI_SHA" ${CLI_RUN_BRANCH:+--branch "$CLI_RUN_BRANCH"} --limit 1 --json databaseId -q '.[0].databaseId' || true)
+      id=$(gh run list -R "$REPO" --workflow "$WF" --commit "$CLI_SHA" ${CLI_RUN_BRANCH:+--branch "$CLI_RUN_BRANCH"} --limit 5 --json databaseId,event \
+           -q '[.[] | select(.event == "push" or .event == "pull_request")][0].databaseId // empty' || true)
       [ -n "$id" ] && break
       sleep 30
     done
@@ -61,7 +69,7 @@ find_run() {
     return 0
   fi
   gh run list -R "$REPO" --workflow "$WF" --branch "$REF" --status success --limit 20 --json databaseId -q '.[].databaseId' | while read -r id; do
-    if gh api "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" | grep -q .; then
+    if gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" | grep -q .; then
       echo "$id"
       break
     fi
@@ -73,12 +81,15 @@ unpack() {
     *.zip) (cd "$DEST" && 7z x -y "$1" >/dev/null) ;;
     *.tar.gz) tar -xzf "$1" -C "$DEST" ;;
     *.dmg)
-      # A disk image with a licence: attach it non-interactively at a mount point of our own.
-      local m="$DEST/mnt"
+      # A disk image with a licence: attach it non-interactively at a mount
+      # point of our own (ci.yml's form: yes on stdin, no pipe for pipefail
+      # to trip on), and detach it whatever the copy does.
+      local m="$DEST/mnt" rc=0
       mkdir -p "$m"
-      yes | hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$m" "$1" >/dev/null
-      cp -R "$m/FASTag" "$DEST/"
-      hdiutil detach "$m" >/dev/null ;;
+      hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$m" "$1" < <(yes) >/dev/null
+      cp -R "$m/FASTag" "$DEST/" || rc=$?
+      hdiutil detach "$m" >/dev/null || hdiutil detach -force "$m" >/dev/null || true
+      return $rc ;;
     *.exe) ;;
   esac
 }
@@ -86,6 +97,18 @@ unpack() {
 got=""
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   run=$(find_run || true)
+  if [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -q .; then
+    # A promoted release candidate: the tag's run built nothing. Use the
+    # release once it is published.
+    echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
+    for _ in $(seq 1 $(( ${RELEASE_WAIT:-240} * 2 ))); do
+      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -qx false; then break; fi
+      sleep 30
+    done
+    RELEASE_TAG=$CLI_RUN_BRANCH
+    run=""
+    unset CLI_SHA
+  fi
   if [ -n "$run" ]; then
     gh run download "$run" -R "$REPO" -n "$ART" -D "$DEST/dl"
     sha=$(gh run view "$run" -R "$REPO" --json headSha -q .headSha)
@@ -108,7 +131,8 @@ fi
 out "source=$got"
 
 if [ "$PLAT" = windows-gui ]; then
-  inst=$(ls "$DEST"/dl/*setup*.exe 2>/dev/null | head -1)
+  inst=""
+  for f in "$DEST"/dl/*setup*.exe; do [ -e "$f" ] && { inst=$f; break; }; done
   [ -n "$inst" ] || { echo "::error::no installer in $DEST/dl" >&2; ls -la "$DEST/dl" >&2; exit 1; }
   out "installer=$inst"
   exit 0

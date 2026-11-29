@@ -446,10 +446,10 @@ under the spec runner are the automated real-binary checks on macOS.
 
 | What | When | Where |
 |---|---|---|
-| fast spec tier and traceability check | every pull request and push: ctest `spec_fast_test`, `spec_coverage_test` | ci.yml, windows.yml (unchanged jobs) |
+| fast spec tier and traceability check | ctest `spec_fast_test`, `spec_coverage_test`: in ci.yml's test jobs, which run on pull requests and pushes to main; in windows.yml's, which run on pushes to main and tags (no pull_request trigger) | ci.yml, windows.yml (unchanged jobs) |
 | CLI matrix: the full tier on four platforms, coverage report `coverage` | nightly (02:17 UTC) and `workflow_dispatch` (`cli_source`, `cli_ref`, `release_tag`, `tier`) | `test-matrix.yml` |
 | GUI matrix: real app on Linux and Windows, replay and the e2e suite on macOS, coverage report `coverage-gui` | a **feature-release tag vX.Y.0** (patch tags vX.Y.Z, Z > 0, do not run it); a pull request **labelled `gui-full-test`** (each push while the label is on); `workflow_dispatch` (`platforms`: all, macos, linux, windows) | `gui-matrix.yml` |
-| the same GUI matrix on one machine | before a feature release, after a large GUI change | `cd gui && npm run test:gui-matrix -- [--fastag <CLI>] [--app <app>]` (`gui/e2e-real/gui-matrix.mjs`; macOS replay, Linux real app, Windows installed app) |
+| the same GUI matrix on one machine | before a feature release, after a large GUI change | `cd gui && npm run test:gui-matrix -- [--fastag <CLI>] [--app <app>] [--species]` (`gui/e2e-real/gui-matrix.mjs`): the macOS replay (needs cargo for the Rust `build_args` and a CLI with the taxonomy index); the Linux real app (rebuilt only when missing: delete `src-tauri/target/debug/fastag` after GUI changes); the Windows installed app (settings and History kept) |
 
 On a vX.Y.0 tag the GUI matrix runs beside the release workflows and gates
 none of them. It waits for that tag's ci.yml build (the Linux and macOS CLI)
@@ -459,7 +459,21 @@ gui-matrix run before the release is announced.** For a release-candidate
 branch, add the `gui-full-test` label to its pull request. For a large GUI
 change, label the pull request or dispatch the workflow.
 
-Neither workflow builds FASTag, and neither writes a cache. The CLI comes from
+**What each GUI leg tests.**
+
+| Event | macOS and Linux | Windows |
+|---|---|---|
+| tag | the tag's own CLI build | the tag's own installer |
+| labelled pull request | the pull request's own ci.yml CLI build (waited for). The Linux app is built from the pull request. | windows.yml builds no installer for a pull request. The leg uses a green `gui_dry_run` dispatch of windows.yml on the branch when there is one. Without one it installs the latest release, so it checks the released app and does **not** test the pull request's Windows code. The job summary names the app under test. |
+| dispatch | the newest green build of `cli_ref` | the latest release, or `release_tag` |
+
+On a tag whose release workflows promoted an earlier release candidate, the
+tag's runs upload no build artifacts. The legs then wait for the release to
+be published (up to 4 h) and test its assets. GUI jobs may take up to 330
+minutes, which includes this waiting.
+
+Neither workflow builds FASTag, and neither writes a cache. The Linux leg
+builds the app (debug) from the ref. The CLI comes from
 the newest green ci.yml run, or from the commit's own run on a tag, or from a
 release. tauri-driver is restored from the caches ci.yml and windows.yml keep,
 and built when missing. A pull request without the label starts no runner

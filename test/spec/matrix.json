@@ -5045,7 +5045,7 @@
   },
   {
    "id": "GUI-R-QC",
-   "title": "QC: summary tiles, sections, All values = file rows",
+   "title": "QC: summary tiles, sections, the file's MS/MS count and instrument shown",
    "tests": [
     "replay:run-qc",
     "pw:qc-tiles.spec.ts",
@@ -5256,7 +5256,7 @@
   },
   {
    "id": "GUI-N-02",
-   "title": "QC: All values (N) = rows of the QC report; tiles = file values",
+   "title": "QC: the tiles show the file's values (count_ms2, instrument, whole tokens)",
    "tests": [
     "replay:numbers",
     "pw:qc-tiles.spec.ts"

@@ -968,7 +968,7 @@ items:
   - {id: GUI-R-TAGS-DBHIT, title: "Tags: database hit column and protein positions", tests: ["pw:dbhit.spec.ts#the Tags table names the protein", "vitest:spectrum/dbAlignment.test.tsx#the Database hit cell names the protein, its gene and the", "vitest:results/dbProteins.test.ts#has the three columns after fasta_hit, and every row names"]}
   - {id: GUI-R-SPECTRUM, title: "Spectrum: ladder on the dumped peaks, navigation, zoom", tests: ["pw:p4a.spec.ts", "wd:e2e-tauri/app.test.mjs#spectrum"]}
   - {id: GUI-R-SPECTRUM-ALIGN, title: "Spectrum: alignment on the database", tests: ["pw:dbhit.spec.ts#the Spectrum tab aligns the tags on it", "vitest:spectrum/dbAlignment.test.tsx#aligns the tags that hit one protein uniquely on its", "vitest:spectrum/alignment.test.ts#scan 11539: forward and reversed tags on one protein"]}
-  - {id: GUI-R-QC, title: "QC: summary tiles, sections, All values = file rows", tests: ["replay:run-qc", "pw:qc-tiles.spec.ts", "vitest:results/qcPage.test.tsx"]}
+  - {id: GUI-R-QC, title: "QC: summary tiles, sections, the file's MS/MS count and instrument shown", tests: ["replay:run-qc", "pw:qc-tiles.spec.ts", "vitest:results/qcPage.test.tsx"]}
   - {id: GUI-R-SHIFT-PLACEMENTS, title: "Mass shifts › Placements = recon rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
   - {id: GUI-R-SHIFT-TABLE, title: "Mass shifts › Mass-shift table = delta rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
   - {id: GUI-R-SHIFT-RESIDUE, title: "Mass shifts › By residue (matrix, pooled tables, export)", tests: ["pw:residue-matrix.spec.ts#By residue: the rows and totals of the survey, most spectra", "pw:residue-matrix.spec.ts#writes the rows and columns shown, in the order shown", "pw:residue-matrix-pool.spec.ts#Pooled: four lens tables, rows and sums as the files pool"]}
@@ -995,7 +995,7 @@ items:
   - {id: GUI-V-01, title: "Every output the CLI writes for a run is visible: a view, or a file row with Reveal/Open", tests: ["replay:every output", "wd:e2e-real/visibility.test.mjs#every output"]}
   - {id: GUI-V-02, title: "The oracle knows every output option of the manifest", tests: ["node:e2e-real/oracle.test.mjs#every output-file option of the manifest has a view"]}
   - {id: GUI-N-01, title: "Tags: 'Showing X of Y' total = rows of the tags file", tests: ["replay:numbers", "wd:e2e-real/visibility.test.mjs#numbers"]}
-  - {id: GUI-N-02, title: "QC: All values (N) = rows of the QC report; tiles = file values", tests: ["replay:numbers", "pw:qc-tiles.spec.ts"]}
+  - {id: GUI-N-02, title: "QC: the tiles show the file's values (count_ms2, instrument, whole tokens)", tests: ["replay:numbers", "pw:qc-tiles.spec.ts"]}
   - {id: GUI-N-03, title: "Tables (shortlist, triage, placements, mass-shift, glyco): 'N rows' = file rows", tests: ["replay:numbers", "pw:workflow-counts.spec.ts"]}
   - {id: GUI-N-04, title: "Species: ranking rows and top taxon = file", tests: ["replay:numbers"]}
   - {id: GUI-N-05, title: "Overview figures = the reports (MS2 count, tags, calls)", tests: ["replay:Overview", "pw:overview.spec.ts"]}

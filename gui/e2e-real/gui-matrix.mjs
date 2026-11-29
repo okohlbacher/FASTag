@@ -15,10 +15,13 @@
 //            %LOCALAPPDATA%\Programs\FASTag\fastag.exe); needs tauri-driver.
 //
 // Species and Characterize need the taxonomy index beside the CLI
-// (share-FASTag-taxonomy) or FASTAG_TAXONOMY_DIR; without it they skip.
-// The app's settings are left alone on macOS (no app runs); on Linux the
-// run uses a throwaway XDG folder; on Windows run-windows.ps1 removes the
-// app's settings and history first, as on a fresh install.
+// (share-FASTag-taxonomy) or FASTAG_TAXONOMY_DIR. On macOS the replay then
+// insists on a run of every workflow: without the index, its replay-set test
+// fails (pass a CLI that has it). On Linux they run only with --species.
+// The app's settings stay as they are: macOS runs no app, Linux uses a
+// throwaway XDG folder, and on Windows run-windows.ps1 runs without -Fresh,
+// so FASTag's settings and History are kept (the runs are added to it).
+// macOS also needs cargo (the Rust build_args) unless --js-argv.
 import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -34,7 +37,12 @@ const opt = (name) => {
 }
 const run = (cmd, argv, env = {}, cwd = GUI) => {
   console.log(`\n> ${cmd} ${argv.join(' ')}`)
-  const r = spawnSync(cmd, argv, { cwd, stdio: 'inherit', env: { ...process.env, ...env }, shell: process.platform === 'win32' })
+  // A shell only for npm/npx (.cmd shims on Windows); everything else gets its
+  // arguments as they are, so paths with spaces stay one argument.
+  const shim = process.platform === 'win32' && ['npm', 'npx'].includes(cmd)
+  const r = shim
+    ? spawnSync([cmd, ...argv.map((x) => (/[\s"]/.test(x) ? `"${x.replace(/"/g, '\\"')}"` : x))].join(' '), { cwd, stdio: 'inherit', env: { ...process.env, ...env }, shell: true })
+    : spawnSync(cmd, argv, { cwd, stdio: 'inherit', env: { ...process.env, ...env } })
   return r.status ?? 1
 }
 const which = (name) => {
@@ -51,9 +59,14 @@ if (process.platform === 'darwin') {
   rc ||= run('npm', ['run', 'build:e2e'])
   rc ||= run('node', ['--test', 'e2e-real/oracle.test.mjs'])
   // The shipped argv builder for the live replay, when cargo is there.
+  // Built every time (incremental), and a failed build stops the run: no silent
+  // fall-back to the JavaScript spelling of the argv (--js-argv asks for it).
   const ba = join(GUI, 'src-tauri/target/debug/examples/build_args')
-  if (!existsSync(ba) && which('cargo')) run('cargo', ['build', '--example', 'build_args'], {}, join(GUI, 'src-tauri'))
-  rc ||= run('npx', ['playwright', 'test', '-c', 'e2e-real'], { REPLAY_DIR: replay, E2E_PORT: process.env.E2E_PORT || '4183', ...(existsSync(ba) ? { BUILD_ARGS: ba } : {}) })
+  if (!args.includes('--js-argv')) {
+    if (!which('cargo')) throw new Error('cargo is needed for the Rust build_args (or pass --js-argv)')
+    rc ||= run('cargo', ['build', '--example', 'build_args'], {}, join(GUI, 'src-tauri'))
+  }
+  rc ||= run('npx', ['playwright', 'test', '-c', 'e2e-real'], { REPLAY_DIR: replay, E2E_PORT: process.env.E2E_PORT || '4183', ...(args.includes('--js-argv') ? {} : { BUILD_ARGS: ba }) })
   if (!args.includes('--skip-e2e')) rc ||= run('npx', ['playwright', 'test', '-c', 'e2e-web', '--retries', '1'])
   console.log(`\nreplay outputs: ${replay}`)
 } else if (process.platform === 'linux') {
@@ -61,7 +74,8 @@ if (process.platform === 'darwin') {
   if (!fastag) throw new Error('no CLI: pass --fastag <FASTag>')
   const app = opt('--app') ?? join(GUI, 'src-tauri/target/debug/fastag')
   if (!existsSync(app)) rc ||= run('npx', ['tauri', 'build', '--debug', '--no-bundle'])
-  const env = { FASTAG_BIN: fastag, FASTAG_APP: app, E2E_SPECIES: process.env.E2E_SPECIES ?? '1' }
+  // Species and Characterize only with --species (the CLI has the index).
+  const env = { FASTAG_BIN: fastag, FASTAG_APP: app, E2E_SPECIES: args.includes('--species') ? '1' : (process.env.E2E_SPECIES ?? '') }
   rc ||= process.env.DISPLAY
     ? run('bash', ['e2e-real/run-linux.sh'], env)
     : run('dbus-run-session', ['--', 'xvfb-run', '-a', '-s', '-screen 0 1440x900x24', 'bash', 'e2e-real/run-linux.sh'], env)

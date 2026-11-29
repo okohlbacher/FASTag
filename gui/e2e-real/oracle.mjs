@@ -131,7 +131,7 @@ export function normalizeArgv(argv, manifest, fileKey = (p) => p.replace(/^.*[\\
     if (p.type === 'bool') v = vals.length ? String(vals[0]) : 'true'
     else if (p.type === 'string-list') v = vals.join('|')
     else if (p.type === 'output-file') v = vals.length && vals[0] !== '' ? '(written)' : ''
-    else if (p.type === 'input-file') v = vals[0] ? fileKey(vals[0]) : ''
+    else if (p.type === 'input-file') v = vals.filter((x) => x !== '').map(fileKey).join('|')
     else v = vals[0] ?? ''
     const d = Array.isArray(p.default) ? p.default.join('|') : String(p.default ?? '')
     const same = p.type === 'bool' ? v === String(d === 'true') || (v === 'false' && d !== 'true') : v === d || (v !== '' && d !== '' && Number(v) === Number(d))
@@ -293,7 +293,7 @@ const read = async (scope) => {
 // <label> (<file>)", Open has the aria-label "Open … with the default app").
 const fileRow = (root) => {
   for (const row of (root || document).querySelectorAll('.written-files .written-file')) {
-    const bs = [...row.querySelectorAll('button')].filter((b) => b.title === e.path && visible(b))
+    const bs = [...row.querySelectorAll('button')].filter((b) => b.title === e.path && visible(b) && !b.disabled)
     const open = bs.find((b) => /^Open .* with the default app$/.test(b.getAttribute('aria-label') || ''))
     const reveal = bs.find((b) => b !== open && norm(b.textContent).endsWith('(' + e.name + ')'))
     if (open && reveal) return reveal
@@ -305,7 +305,8 @@ if (e.anywhere || e.unknown) {
   for (const t of tabs()) {
     const id = t.id.replace(/^tab-/, '')
     if (id === 'spectrum') continue
-    await open(id)
+    // A tab that does not open is a failure of its own, not "no tab shows it".
+    if (!(await open(id))) { out.why = 'the ' + id + ' tab did not settle'; return out }
     await sleep(150)
     const p = panel()
     if (fileRow(p)) { out.ok = true; out.where = id + ': file row'; return out }

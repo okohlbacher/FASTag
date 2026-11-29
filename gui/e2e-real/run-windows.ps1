@@ -47,19 +47,26 @@ $d = Start-Process tauri-driver -ArgumentList '--port', '4444', '--native-driver
 try {
   $up = $false
   for ($i = 0; $i -lt 100 -and -not $up; $i++) {
+    if ($d.HasExited) { break }
     try { Invoke-RestMethod http://127.0.0.1:4444/status | Out-Null; $up = $true } catch { Start-Sleep -Milliseconds 200 }
   }
+  # Ours that answered: another driver on the port would answer for a dead one.
+  if ($up -and $d.HasExited) { $up = $false }
   if (-not $up) { Get-Content $log, "$log.err" -ErrorAction SilentlyContinue; throw 'tauri-driver did not come up' }
   Push-Location $GUI
   node --test --test-concurrency=1 --test-reporter=spec e2e-real/visibility.test.mjs
   $code = $LASTEXITCODE
   Pop-Location
 } finally {
-  Stop-Process -Id $d.Id -Force -ErrorAction SilentlyContinue
-  # Only what this run started: the driver, and the app at -App (and its CLI) started since $t0.
-  $mine = @(Get-CimInstance Win32_Process | Where-Object {
-      ($_.Name -eq 'msedgedriver.exe' -and $_.ExecutablePath -like "$drv*") -or
-      ($_.ExecutablePath -and $_.ExecutablePath.StartsWith((Split-Path $env:FASTAG_APP -Parent), [StringComparison]::OrdinalIgnoreCase) -and $_.CreationDate -gt $t0) })
-  $mine | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+  # Only what this run started: tauri-driver and its descendants (msedgedriver,
+  # the app, the app's CLI), found by parent process id before it stops.
+  $all = @(Get-CimInstance Win32_Process)
+  $mine = @($d.Id)
+  do {
+    $more = @($all | Where-Object { $mine -contains $_.ParentProcessId -and $mine -notcontains $_.ProcessId } | ForEach-Object { $_.ProcessId })
+    $mine += $more
+  } while ($more.Count)
+  [array]::Reverse($mine)
+  $mine | ForEach-Object { Stop-Process -Id $_ -Force -ErrorAction SilentlyContinue }
 }
 exit $code

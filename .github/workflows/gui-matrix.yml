@@ -21,7 +21,8 @@ on:
   push:
     tags: ['v*.*.0']
   pull_request:
-    types: [labeled, synchronize, reopened]
+    # unlabeled: removing the label cancels a matrix in flight (same group).
+    types: [labeled, unlabeled, synchronize, reopened]
   workflow_dispatch:
     inputs:
       platforms:
@@ -42,7 +43,8 @@ on:
         default: ''
 
 concurrency:
-  group: gui-matrix-${{ github.ref }}
+  # A one-platform dispatch does not cancel a tag's full run.
+  group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.platforms || 'all' }}
   cancel-in-progress: true
 
 permissions:
@@ -53,9 +55,11 @@ env:
   CLI_SOURCE: ${{ inputs.cli_source || 'ci' }}
   CLI_REF: ${{ inputs.cli_ref || 'main' }}
   RELEASE_TAG: ${{ inputs.release_tag }}
-  # A tag run tests that tag's own builds (tools/fetch_test_cli.sh waits for them).
-  CLI_SHA: ${{ github.ref_type == 'tag' && github.sha || '' }}
-  CLI_RUN_BRANCH: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+  # A tag run tests that tag's own builds, a labelled pull request its own
+  # ci.yml build (tools/fetch_test_cli.sh waits for them); a dispatch the
+  # newest green build of cli_ref.
+  CLI_SHA: ${{ github.ref_type == 'tag' && github.sha || github.event.pull_request.head.sha || '' }}
+  CLI_RUN_BRANCH: ${{ github.ref_type == 'tag' && github.ref_name || github.head_ref || '' }}
   TAXDB_TAG: taxonomy-k7-20260901
   TAXDB_SHA256: 520d93229df807e45b0e6fdf4d8d20c7aad95b73952749cb041c3e54de474a4b
   GH_TOKEN: ${{ github.token }}
@@ -99,7 +103,8 @@ jobs:
     needs: plan
     if: needs.plan.outputs.macos == 'true'
     runs-on: macos-15
-    timeout-minutes: 120
+    # Room to wait for a tag's or a pull request's own build first.
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -168,7 +173,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.linux == 'true'
     runs-on: ubuntu-22.04
-    timeout-minutes: 120
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -225,7 +230,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.windows == 'true'
     runs-on: windows-2022
-    timeout-minutes: 150
+    timeout-minutes: 330
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -248,12 +253,21 @@ jobs:
           if ($env:CACHED -eq 'true' -and (Test-Path "$env:USERPROFILE\.cargo\bin\tauri-driver.exe")) { exit 0 }
           cargo install tauri-driver --version 2.1.0 --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      # A tag: its windows.yml build. Otherwise windows.yml builds no installer
+      # (no pull_request trigger): a green gui_dry_run dispatch of windows.yml
+      # on the branch is used when there is one, else the release; the job
+      # summary names which ("source"). A pull request's Windows leg without
+      # such a dispatch is a released-app check, not a test of its Windows app.
       - name: The installer
         id: app
         shell: bash
         env:
-          CLI_SOURCE: ${{ github.ref_type == 'tag' && 'ci' || 'release' }}
-        run: bash tools/fetch_test_cli.sh windows-gui "$RUNNER_TEMP/app"
+          CLI_SOURCE: ci
+          CLI_SHA: ${{ github.ref_type == 'tag' && github.sha || '' }}
+          CLI_REF: ${{ github.head_ref || inputs.cli_ref || github.ref_name }}
+        run: |
+          bash tools/fetch_test_cli.sh windows-gui "$RUNNER_TEMP/app"
+          echo "### Windows app under test: $(grep '^source=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)" >> "$GITHUB_STEP_SUMMARY"
       - name: Install it per user
         shell: pwsh
         run: |
@@ -300,6 +314,7 @@ jobs:
           python test/spec/coverage.py --results 'results/gui-*/spec-*.json' \
             --pw-json 'results/gui-macos-*/**/replay-results.json' 'results/gui-macos-*/**/e2e-results.json' \
             --node-json 'results/gui-*/visibility-*.json' 'results/gui-*/**/visibility-*.json' \
+            ${{ (inputs.platforms || 'all') == 'all' && '--expect-gui-platforms linux-x64,windows-x64' || '' }} \
             --md coverage.md --json coverage.json --check
           rc=$?
           sed -n '1,80p' coverage.md >> "$GITHUB_STEP_SUMMARY"

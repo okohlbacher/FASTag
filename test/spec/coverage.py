@@ -182,7 +182,7 @@ def load_node(paths: list[str]) -> dict[str, list[str]]:
                 st = t["status"]
                 if st == "pass" and t.get("known"):
                     st = "xfail"  # passed only with KNOWN_GAPS
-                out.setdefault(t["name"], []).append(st)
+                out.setdefault(t["name"], []).append((d.get("platform", "?"), st))
     return out
 
 
@@ -195,6 +195,7 @@ def main() -> int:
     ap.add_argument("--json")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--expect-platforms", default="", help="comma list: a case reference without a result on one of them is 'incomplete'")
+    ap.add_argument("--expect-gui-platforms", default="", help="comma list: the same for the real-app (wd:) references")
     a = ap.parse_args()
 
     matrix = specrun.load_matrix()
@@ -240,12 +241,13 @@ def main() -> int:
                     for plat, st in results.get(cid, []):
                         plats.setdefault(plat, set()).add(st)
                 if plats:
-                    ref["platforms"] = {pl: ("fail" if {"fail", "xpass"} & v else "pass" if "pass" in v else "xfail" if "xfail" in v else "skip") for pl, v in sorted(plats.items())}
+                    ref["platforms"] = {pl: ("fail" if {"fail", "xpass"} & v else "xfail" if "xfail" in v else "pass" if v == {"pass"} else "skip" if "pass" not in v else "partial") for pl, v in sorted(plats.items())}
 
                 if sts:
-                    ref["result"] = "fail" if any(s in ("fail", "xpass") for s in sts) else ("pass" if any(s == "pass" for s in sts) else ("xfail" if any(s == "xfail" for s in sts) else "skip"))
+                    # A known defect on any platform keeps the reference from passing.
+                    ref["result"] = "fail" if any(s in ("fail", "xpass") for s in sts) else ("xfail" if any(s == "xfail" for s in sts) else ("pass" if any(s == "pass" for s in sts) else "skip"))
                     want = [x for x in a.expect_platforms.split(",") if x]
-                    gone = [x for x in want if ref.get("platforms", {}).get(x) not in ("pass", "xfail")]
+                    gone = [x for x in want if ref.get("platforms", {}).get(x) != "pass"]
                     if gone and ref["result"] == "pass":
                         ref["result"] = "incomplete"
                         ref["missing_platforms"] = gone
@@ -260,9 +262,16 @@ def main() -> int:
                     ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("pass" if "pass" in sts else "skip"))
             if kind == "wd" and "#" in r and node:
                 text = r.split("#", 1)[1]
-                sts = [s for k, v in node.items() if text in k for s in v]
-                if sts:
+                got = [(pl, st) for k, v in node.items() if text in k for pl, st in v]
+                if got:
+                    sts = [st for _, st in got]
                     ref["result"] = "fail" if "fail" in sts else ("xfail" if "xfail" in sts else ("pass" if "pass" in sts else "skip"))
+                    ref["platforms"] = {pl: st for pl, st in sorted(got)}
+                    want = [x for x in a.expect_gui_platforms.split(",") if x]
+                    gone = [x for x in want if ref["platforms"].get(x) != "pass"]
+                    if gone and ref["result"] == "pass":
+                        ref["result"] = "incomplete"
+                        ref["missing_platforms"] = gone
             if state == "broken" and kind not in ("pending",):
                 problems.append(f"{it['id']}: broken reference {r}")
             refs.append(ref)

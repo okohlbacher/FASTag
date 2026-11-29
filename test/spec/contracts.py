@@ -588,7 +588,12 @@ def i_delta_counts_consistent(ctx: Ctx, p: dict) -> list[str]:
     if p.get("recon"):
         hr, rrows = read_tsv(ctx.path(p["recon"]))
         placed = len({r[0] for r in rrows})
-        if num("ms2_placed") != placed:
+        # Exact for one precursor hypothesis per spectrum. With several
+        # (-unknown_charge infer/enumerate, -isotope_error), -recon_out lists
+        # placements of every hypothesis and the accounting counts the
+        # selected one: at most.
+        multi = hypotheses_on(ctx.args)
+        if num("ms2_placed") is None or (num("ms2_placed") > placed if multi else num("ms2_placed") != placed):
             errs.append(f"delta_counts ms2_placed={kv.get('ms2_placed')} but -recon_out places {placed} spectra")
     a, b, c = num("ms2_read"), num("ms2_tagged"), num("ms2_placed")
     if None in (a, b, c) or not (a >= b >= c):
@@ -614,6 +619,10 @@ def i_ids_match_recon(ctx: Ctx, p: dict) -> list[str]:
         refs = [re.sub(r"^ms_run\[\d+\]:", "", l.split("\t")[col]) for l in lines if l.startswith("PSM\t") and col >= 0]
     elif path.lower().endswith(".idxml"):
         refs = [html.unescape(x) for x in re.findall(r'<PeptideIdentification\b[^>]*\bspectrum_reference="([^"]*)"', text)]
+        # Each identification carries its hit (the placed peptide).
+        blocks = re.findall(r"<PeptideIdentification\b.*?</PeptideIdentification>", text, re.S)
+        if any("<PeptideHit" not in b for b in blocks):
+            return [f"{p['ids']}: an identification without a PeptideHit"]
     else:
         refs = [html.unescape(x) for x in re.findall(r'<SpectrumIdentificationResult\b[^>]*\bspectrumID="([^"]*)"', text)]
     placed = {r[0] for r in rrows}
@@ -673,7 +682,10 @@ def i_spectra_out_count(ctx: Ctx, p: dict) -> list[str]:
         ET.fromstring(text.encode("utf-8"))  # a complete, well-formed document
     except ET.ParseError as e:
         return [f"out_spectra is not well-formed XML: {e}"]
-    errs = [] if got == len(want) else [f"out_spectra's spectrumList count is {got}, the tags table names {len(want)} spectra"]
+    elems = re.findall(r'<spectrum [^>]*\bid="([^"]+)"', text)
+    errs = [] if got == len(want) == len(elems) else [f"out_spectra: spectrumList count {got}, {len(elems)} <spectrum> elements, the tags table names {len(want)} spectra"]
+    if len(set(elems)) != len(elems):
+        errs.append("out_spectra holds a spectrum id twice")
     if ids != want:
         errs.append(f"out_spectra holds other spectra than the tags table: {len(ids - want)} extra, {len(want - ids)} missing")
     return errs
