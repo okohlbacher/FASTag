@@ -5787,8 +5787,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           vra ? (vprof ? qc->profileSamples(/*include_centroid=*/true) : std::vector<size_t>{}) : qc->profileSamples();
       if (vprof)
       {
-        // Read and measured in parallel, each thread through its own
-        // clone, and counted in sample order, as one thread would. Only
+        // Read and measured in parallel, thread 0 through the reader, the
+        // others each through a clone, and counted in sample order, as one
+        // thread would. Only
         // the peaks are read (the measurement reads nothing else; a full
         // read of an MS2 would also decode its parent MS1 for the
         // precursor intensity).
@@ -5801,9 +5802,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           const size_t uk = static_cast<size_t>(k);
           try
           {
-            auto& r = prof_readers[static_cast<size_t>(omp_get_thread_num())];
-            if (!r) r = vprof->clone();
-            measured[uk] = qc->measureProfile(samples[uk], r->getSpectrumPeaks(samples[uk]));
+            // Thread 0 reads through the reader itself (as with -threads 1
+            // before), the others through clones of it.
+            const int tid = omp_get_thread_num();
+            auto& c = prof_readers[static_cast<size_t>(tid)];
+            if (tid != 0 && !c) c = vprof->clone();
+            IMSExperimentRandomAccess& r = tid == 0 ? *vprof : *c;
+            measured[uk] = qc->measureProfile(samples[uk], r.getSpectrumPeaks(samples[uk]));
           }
           catch (...)
           {
