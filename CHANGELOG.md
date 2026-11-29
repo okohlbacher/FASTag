@@ -3,20 +3,23 @@
 ## Unreleased
 
 - **Ion-trap MS2 without gaps by default (`-gaps_da`, new; default off).** MS2 tagged at a Da fragment tolerance
-  (ion-trap MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`) are tagged without
-  gap edges, as `-gaps 0` would; MS2 at a ppm tolerance keep `-gaps`, byte for byte. `-gaps_da on` restores the
-  tagging of 1.16.5 and earlier. At 0.5 Da almost every peak pair 114-372 Da apart is a gap edge and its spellings took half the
-  CPU of an ion-trap run. Preregistered held-out test (bench harness PREREG-gaps-da, frozen before the held-out
-  runs; development on 18 of 90 CPTAC patients): on 1,080 PXD001945 ion-trap runs (69 patients) top-1 and top-5
-  agreement with MSFragger PSMs rose by 0.0008 and 0.0015, P(identified) among the best-scoring spectra was
+  (ion-trap MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`) are tagged without gap
+  edges, as `-gaps 0` would; MS2 at a ppm tolerance keep `-gaps`, byte for byte. `-gaps_da on` restores the tagging
+  of 1.16.5 and earlier. At 0.5 Da almost every peak pair 114-372 Da apart is a gap edge and its spellings took
+  half the CPU of an ion-trap run. Preregistered held-out test (bench harness PREREG-gaps-da, frozen before the
+  held-out runs; development on 18 of 90 CPTAC patients): on 1,080 PXD001945 ion-trap runs (69 patients) top-1 and
+  top-5 agreement with MSFragger PSMs rose by 0.0008 and 0.0015, P(identified) among the best-scoring spectra was
   unchanged at equal count (0.5932 -> 0.5933), the identification AUC of the best E-value fell by 0.0008, and CPU
   per run fell by 49 % (21.2 -> 10.9 s at 8 threads); on 35 ion-trap runs of five other projects (Sage truth) CPU
   fell by 68 % at the same agreement; 30 Orbitrap runs, 10 FTMS runs and the FTMS spectra of 16 mixed runs were
   byte-identical. **E-value scale at a Da tolerance:** with fewer candidate spellings every E-value of an ion-trap
-  spectrum is lower, so more of them pass a fixed cut (E <= 0.01: 60 % instead of 43 % of the CPTAC MS2) and
-  fewer of those are identified (59 % -> 51 %); thresholds tuned on ion-trap output of 1.16.5 or earlier need re-deriving, or
-  use `-gaps_da on`. The complement-window probe keeps its gaps, so a run's measured window is unchanged. Desktop
-  app: Tagging, advanced.
+  spectrum is lower, so more of them pass a fixed cut (E <= 0.01: 60 % instead of 43 % of the CPTAC MS2) and fewer
+  of those are identified (59 % -> 51 %); thresholds tuned on ion-trap output of 1.16.5 or earlier need
+  re-deriving, or use `-gaps_da on`. The complement-window probe keeps its gaps, so a run's measured window is
+  unchanged. Desktop app: Advanced › Tagging, advanced › Gaps at a Da tolerance (Off); Help explains it under
+  Gapped tags, the Instrument presets (Ion trap CID tags without gaps) and the E-value. The identity harness
+  (`tools/baseline_identity.sh`) runs the candidate with `-gaps_da on` only against a baseline that has no
+  `-gaps_da`.
 - **Atomic outputs: a failed or cancelled run no longer touches earlier results.** Every file a run writes (the
   tag table, `-recon_out`, `-delta_out`, `-delta_spectra_out`, `-delta_counts_out`, `-recon_id_out`,
   `-out_spectra`, `-digest_out`, `-label_out`, `-massgap_out`, `-glyco_out`, `-species_out`, the census files,
