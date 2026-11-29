@@ -11,15 +11,11 @@
 
 import { useState, type JSX } from 'react'
 import { baseName } from '../digestReport'
+import { revealLabel } from '../app/paths'
 
-/// The file manager's own words (wording rules: "Show in Finder" on macOS,
-/// "Show in Explorer" on Windows, else "Show in folder").
-export function showInFolderLabel(): string {
-  const os = typeof navigator === 'undefined' ? '' : navigator.platform || navigator.userAgent
-  if (/Mac/.test(os)) return 'Show in Finder'
-  if (/Win/.test(os)) return 'Show in Explorer'
-  return 'Show in folder'
-}
+/// The file manager's own words: app/paths revealLabel(), the one helper
+/// (owner decision: Show in Finder, Show in Explorer, Show in folder).
+export const showInFolderLabel = revealLabel
 
 export interface ProductFile {
   label: string
