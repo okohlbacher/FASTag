@@ -766,6 +766,9 @@ pub struct RunFiles<'a> {
     /// The run's marker (sweep::mark_running): the earlier files it sets
     /// aside are noted there, so a killed app's next start puts them back.
     pub marker: Option<&'a Path>,
+    /// The run is recorded (a history folder): no file is set aside without
+    /// a marker that notes it (review round 3).
+    pub needs_marker: bool,
 }
 
 /// How a run ended, for the done event and the run record.
@@ -857,6 +860,9 @@ pub fn start_run(
     // A marker that cannot be noted refuses the run rather than move files
     // no next start could put back.
     let plan = outputs::plan_aside(&existing, &reserved);
+    if files.needs_marker && files.marker.is_none() && !plan.is_empty() {
+        return Err("cannot record the run before its earlier files are set aside (the app's data folder cannot be written); nothing was run".into());
+    }
     if let (Some(m), false) = (files.marker, plan.is_empty()) {
         sweep::note_aside(m, &plan).map_err(|e| format!("cannot record the earlier files before they are set aside ({e}); nothing was run"))?;
     }
@@ -1011,10 +1017,14 @@ pub fn start_run(
         let was_cancelled = !ok && cancelled.load(Ordering::SeqCst);
         let message = if was_cancelled { Some("cancelled".to_string()) } else { message };
         let mut cleanup = if ok { outputs::Cleanup::default() } else { outputs::cleanup(&paths, &inputs) };
-        outputs::settle(&aside, ok, &mut cleanup);
+        let replaced = outputs::settle_back(&aside, ok, &mut cleanup);
         let log: Vec<String> = tail.lock().map(|t| t.iter().cloned().collect()).unwrap_or_default();
         let end = RunEnd { pid, ok, code, message, cancelled: was_cancelled, cleanup, log };
+        // Recorded (and the marker cleared) before the backups of replaced
+        // files go: a kill in between leaves a backup, never a finished run
+        // read as an interrupted one with its predecessor gone (round 3).
         finish(&end);
+        outputs::drop_replaced(&replaced);
         release_slot(&current, &child_arc);
         batcher.finish(RunResult {
             ok: end.ok,
@@ -1214,7 +1224,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     cli_env(&mut cmd);
     no_console_window(&mut cmd);
     let start = history::now_ms();
-    let files0 = RunFiles { input: &params.input, outputs: &outputs, cwd: cwd.as_deref(), overwrite: params.overwrite, protect: &params.protect, marker: None };
+    let files0 = RunFiles { input: &params.input, outputs: &outputs, cwd: cwd.as_deref(), overwrite: params.overwrite, protect: &params.protect, marker: None, needs_marker: false };
     // The databases as the run reads them, resolved and opened once before
     // the CLI starts: the only files the Spectrum tab's alignment of this
     // run's tags reads, while each is still that file (fasta.rs).
@@ -1229,6 +1239,10 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
         m.batch = params.batch.clone();
         sweep::mark_running(d, &m).ok()
     });
+    // What the history says before the run (the leftovers check below), and
+    // whether the run is recorded (no backup without a marker).
+    let left_now: Option<Vec<PathBuf>> = history_dir.as_deref().map(sweep::leftovers);
+    let recording = history_dir.is_some();
     // When the run has ended: record it (history.rs).
     let (rec_input, rec_outputs, rec_cwd, rec_argv) = (params.input.clone(), outputs.clone(), cwd.clone(), command.clone());
     let rec_params = params.params.clone();
@@ -1275,7 +1289,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             }
         }
         if let Some(d) = history_dir {
-            let files = RunFiles { input: &rec_input, outputs: &rec_outputs, cwd: rec_cwd.as_deref(), overwrite: true, protect: &[], marker: None };
+            let files = RunFiles { input: &rec_input, outputs: &rec_outputs, cwd: rec_cwd.as_deref(), overwrite: true, protect: &[], marker: None, needs_marker: false };
             let mut rec = record_of(&files, &rec_argv, start, end);
             rec.params = Some(rec_params);
             rec.workflow = rec_workflow;
@@ -1286,6 +1300,20 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             record_run(&d, &rec, &end.log);
         }
     });
+    // A file an unfinished run left at an output path is not set aside as an
+    // earlier result: it is removed or kept first (Setup's notice; round 3).
+    if let Some(left) = &left_now {
+        let resolved_paths = outputs::resolve(&outputs, cwd.as_deref());
+        if let Some(p) = resolved_paths.iter().find(|p| left.iter().any(|l| l == *p)) {
+            if let Some(m) = &marker {
+                sweep::clear_running(m);
+            }
+            return refused(format!(
+                "{} was left by a run that did not finish; remove it or keep it (the notice in Setup) before running over it",
+                p.display()
+            ));
+        }
+    }
     let abs: Vec<PathBuf> = resolved.paths().into_iter().map(PathBuf::from).collect();
     // The session's entry before the CLI starts: a run that ends at once
     // finds it to set its tags identity on. No tags identity until then, so
@@ -1295,7 +1323,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     }
     // A spawn failure is known synchronously: report it as a non-start so the
     // frontend reports "FASTag could not start" and settles cleanly.
-    let files = RunFiles { marker: marker.as_deref(), ..files0 };
+    let files = RunFiles { marker: marker.as_deref(), needs_marker: recording, ..files0 };
     match start_run(mgr, cmd, files, sink, finish) {
         Ok(()) => {
             if let Ok(mut r) = mgr.revealable.lock() {
@@ -1912,12 +1940,12 @@ mod tests {
             });
             let (input, outs, h) = (p.input.clone(), outputs.clone(), hist.clone());
             let argv: Vec<String> = std::iter::once("FASTag".to_string()).chain(args.iter().cloned()).collect();
-            let files = RunFiles { input: &p.input, outputs: &outputs, cwd: None, overwrite: p.overwrite, protect: &p.protect, marker: None };
+            let files = RunFiles { input: &p.input, outputs: &outputs, cwd: None, overwrite: p.overwrite, protect: &p.protect, marker: None, needs_marker: false };
             let marker = sweep::mark_running(&hist, &marker_of(&files, &argv, 1)).unwrap();
             let run_marker = marker.clone();
             let finish = Box::new(move |end: &RunEnd| {
                 sweep::clear_running(&run_marker);
-                let files = RunFiles { input: &input, outputs: &outs, cwd: None, overwrite: true, protect: &[], marker: None };
+                let files = RunFiles { input: &input, outputs: &outs, cwd: None, overwrite: true, protect: &[], marker: None, needs_marker: false };
                 record_run(&h, &record_of(&files, &argv, 1, end), &end.log);
             });
             if let Err(e) = start_run(&mgr, cmd, files, sink, finish) {
@@ -2242,7 +2270,7 @@ mod tests {
             let params = format!(r#"{{"in":"{}","out":"a.tags.tsv"}}"#, input.display());
             let r = start(&params, &[("STUB_SLEEP", "30")]).unwrap();
             let sink: Sink = Arc::new(|_| {});
-            let files = RunFiles { input: "x", outputs: &[], cwd: None, overwrite: false, protect: &[], marker: None };
+            let files = RunFiles { input: "x", outputs: &[], cwd: None, overwrite: false, protect: &[], marker: None, needs_marker: false };
             let again = start_run(&r.mgr, Command::new("true"), files, sink, Box::new(|_| {}));
             assert_eq!(again.unwrap_err(), "a run is already in progress");
             kill_current_of(&r.mgr);
@@ -2370,6 +2398,47 @@ mod tests {
             let params = params.replace("$IN", &input.display().to_string());
             let started = launch(&mgr, &r, serde_json::from_str(&params).unwrap(), sink, Some(d.join("appdata")));
             (mgr, started, wire)
+        }
+
+        // Review round 3: a file an interrupted run left at an output path
+        // is no earlier result: the run is refused until it is removed or kept.
+        #[test]
+        fn a_run_over_a_leftover_of_an_interrupted_run_is_refused() {
+            let d = dir("over-leftover");
+            let app = d.join("appdata");
+            let now = history::now_ms();
+            let rec = history::RunRecord {
+                id: "1-interrupted".into(),
+                input: d.join("a.mzML").display().to_string(),
+                outputs: vec![d.join("a.tags.tsv").display().to_string()],
+                cwd: Some(d.display().to_string()),
+                argv: vec!["FASTag".into()],
+                status: history::Status::Failed,
+                exit_code: None,
+                message: Some(sweep::INTERRUPTED.into()),
+                start: now - 60_000,
+                end: now + 5_000,
+                cleanup: outputs::Cleanup::default(),
+                params: None,
+                tags: None,
+                workflow: None,
+                databases: Vec::new(),
+                tags_identity: None,
+                open_identities: Vec::new(),
+                batch: None,
+                aside: Vec::new(),
+            };
+            history::append(&app, &rec).unwrap();
+            std::fs::write(d.join("a.tags.tsv"), "partial").unwrap();
+            let params = format!(r#"{{"in":"$IN","out":"{}","overwrite":true}}"#, d.join("a.tags.tsv").display());
+            let (mgr, started, _wire) = launch_stub(&d, &params, "");
+            assert!(!started.started);
+            assert!(started.reason.unwrap().contains("was left by a run that did not finish"));
+            assert!(!mgr.is_busy());
+            assert_eq!(std::fs::read_to_string(d.join("a.tags.tsv")).unwrap(), "partial");
+            assert!(!d.join("a.tags.tsv.previous").exists());
+            assert!(sweep::markers(&app).is_empty());
+            let _ = std::fs::remove_dir_all(&d);
         }
 
         /// Every message up to Done (included); none may follow it.

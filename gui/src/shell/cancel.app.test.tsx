@@ -132,3 +132,37 @@ describe('Cancel: review round 2', () => {
     expect(screen.getByRole('alertdialog', { name: 'FASTag is running' })).toBeDefined()
   })
 })
+
+describe('Run start: review round 3', () => {
+  it('a spectra file moved while the overwrite question was open is not run', async () => {
+    const mock = installMockBridge()
+    mock.existingOutputs = ['/d/a.tags.tsv']
+    await renderApp(mock)
+    await pickSingle(mock, '/d/a.mzML')
+    await click(runButton())
+    const ask = screen.getByRole('alertdialog')
+    const status = mock.pathStatus
+    mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => (x.path === '/d/a.mzML' ? { ...x, exists: false, kind: null } : x)))
+    await click(within(ask).getByRole('button', { name: 'Overwrite and run' }))
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Not started: a file this run reads is not found/))
+    expect(mock.runCalls).toHaveLength(0)
+  })
+
+  it('Cancel between two batch jobs stops the queue before the next', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await startBatch()
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    // Job a ends; while b's files are looked up, nothing runs: Stop… stops the queue.
+    const status = mock.pathStatus
+    let release: () => void = () => {}
+    mock.pathStatus = (paths) => new Promise((res) => { release = () => void status(paths).then(res) })
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await click(pillStop())
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    await act(async () => release())
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Run 1 remaining file' })).toBeDefined())
+    expect(mock.runCalls).toHaveLength(1)
+  })
+})

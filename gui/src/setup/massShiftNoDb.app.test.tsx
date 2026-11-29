@@ -190,8 +190,12 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await click(screen.getByRole('combobox', { name: 'Add optional input' }))
     await change(screen.getByRole('combobox', { name: 'Add optional input' }), 'fasta')
     await change(field('fasta')!, '/d/filter.fasta')
-    expect(radio('fasta').checked).toBe(true)
+    // Review round 3: the Filter database is no choice made here; Your FASTA
+    // confirms it stands in.
     expect(radio('none').disabled).toBe(true)
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    await click(radio('fasta'))
+    expect(radio('fasta').checked).toBe(true)
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
   })
 

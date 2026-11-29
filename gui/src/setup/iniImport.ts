@@ -136,7 +136,12 @@ export function iniToValues(p: IniParse, defaults: Record<string, ParamValue>): 
   const rendered = new Set(RENDERED)
   for (const e of p.entries) {
     if (e.name === 'in' || e.name === 'out') {
-      const v = Array.isArray(e.value) ? '' : e.value.trim()
+      // A list for one path (round 3): refused, said.
+      if (Array.isArray(e.value)) {
+        r.invalid.push({ name: e.name, value: e.value.join(', '), why: 'a list where one value is expected' })
+        continue
+      }
+      const v = e.value.trim()
       if (e.name === 'in') r.input = v
       else r.out = v
       continue
@@ -220,7 +225,9 @@ export function parsePresetFile(text: string): { name: string; preset: StoredPre
     const t = PARAM_BY_NAME.get(k)?.type
     if (t === 'bool') return typeof v === 'boolean'
     if (t === 'string-list') return Array.isArray(v) && v.every((x) => typeof x === 'string')
-    return typeof v === 'string' || typeof v === 'number'
+    // A number only for a number (round 3: a path given as 123 is no path).
+    if (t === 'int' || t === 'double') return typeof v === 'string' || typeof v === 'number'
+    return typeof v === 'string'
   }
   const dropped: string[] = Object.keys(given).filter((k) => !(k in p.diff))
   const diff: Record<string, ParamValue> = {}

@@ -98,6 +98,16 @@ describe('Import INI', () => {
     expect(r.values['recon_fasta']).toBe('')
   })
 
+  it('refuses a list for the output and a number for a path (review round 3)', () => {
+    const x = ini.replace('<ITEM name="out" value=""', '<ITEMLIST name="out" type="output-file"><LISTITEM value="/d/a.tsv"/></ITEMLIST><ITEM name="x_unused2" value=""')
+    const r = iniToValues(parseIni(x), initialValues())
+    expect(r.out).toBe('')
+    expect(r.invalid.map((i) => i.name)).toContain('out')
+    const bad = parsePresetFile(JSON.stringify({ fastagPreset: 1, name: 'N', preset: { v: 2, base: 'defaults', diff: { recon_fasta: 123, tag_length: 4 } } })) as { dropped: string[]; preset: { diff: object } }
+    expect(bad.dropped).toEqual(['recon_fasta'])
+    expect(bad.preset.diff).toEqual({ tag_length: '4' })
+  })
+
   it('says why a file is not an INI', () => {
     expect(parseIni('not xml at all <').error).toBe('not a well-formed XML file')
     expect(parseIni('<?xml version="1.0"?><root/>').error).toBe('not a TOPP parameter file (no PARAMETERS element)')

@@ -243,7 +243,33 @@ pub fn recover(dir: &Path) -> Vec<RunRecord> {
 }
 
 fn recover_with(dir: &Path, host: Option<&str>, me: u32, alive: &dyn Fn(u32) -> bool) -> Vec<RunRecord> {
-    markers(dir).iter().filter_map(|m| recover_one(dir, m, host, me, alive)).collect()
+    let recs: Vec<RunRecord> = markers(dir).iter().filter_map(|m| recover_one(dir, m, host, me, alive)).collect();
+    // A put-back deferred while another marker was there (review round 3):
+    // once no run may be live, every recorded backup whose path is free.
+    if markers(dir).is_empty() {
+        put_back_pending(dir);
+    }
+    recs
+}
+
+/// The earlier files interrupted runs of @p dir's history set aside that are
+/// still aside with their path free: put back, and kept from the leftovers
+/// while they are those files.
+fn put_back_pending(dir: &Path) {
+    let mut back = Vec::new();
+    for r in history::list(dir, RUNS_SEARCHED) {
+        if !(r.status == Status::Failed && r.message.as_deref() == Some(INTERRUPTED)) {
+            continue;
+        }
+        for [orig, kept] in &r.aside {
+            if put_back(Path::new(orig), Path::new(kept)) {
+                back.push(orig.clone());
+            }
+        }
+    }
+    if !back.is_empty() {
+        let _ = add_kept(dir, &back);
+    }
 }
 
 fn recover_one(dir: &Path, marker: &Path, host: Option<&str>, me: u32, alive: &dyn Fn(u32) -> bool) -> Option<RunRecord> {
@@ -610,6 +636,28 @@ mod tests {
         assert_eq!(c.restored, vec![tags.display().to_string()]);
         assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier tags");
         assert_eq!(std::fs::read_to_string(d.join("a.tags.tsv.previous")).unwrap(), "someone else's");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // Review round 3: two interrupted runs of one output, recovered in turn:
+    // the first is deferred while the second's marker is there, then put
+    // back once no marker is left.
+    #[test]
+    fn a_put_back_deferred_by_another_marker_happens_once_none_is_left() {
+        let d = tmp("deferred");
+        let app = d.join("appdata");
+        let tags = d.join("a.tags.tsv");
+        std::fs::write(d.join("a.tags.tsv.previous"), "earlier tags").unwrap();
+        let a = interrupted("1-1", &d);
+        let ma = mark_running(&app, &a).unwrap();
+        note_aside(&ma, &[outputs::SetAside { orig: tags.clone(), kept: d.join("a.tags.tsv.previous") }]).unwrap();
+        let mut b = interrupted("2-2", &d);
+        b.outputs = vec!["b.tags.tsv".into()];
+        let _mb = mark_running(&app, &b).unwrap();
+        set_mtime(&ma, a.end);
+        assert_eq!(recover_with(&app, host_name().as_deref(), 0, &|_| false).len(), 2);
+        assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier tags");
+        assert!(!leftovers(&app).contains(&tags));
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -369,10 +369,13 @@ export type DbChoice = 'fasta' | 'shipped' | 'none'
 /// The choice @p values make, in the CLI's order (-recon_fasta, then
 /// -recon_proteome, then -fasta); @p none: the user chose None, which no
 /// value records.
-export function dbChoiceOf(values: V, none: boolean): DbChoice | null {
+/// @p filterOk: the user chose Your FASTA with a Filter database standing
+/// in (review round 3: a Filter database carried over from another workflow
+/// is no choice made here; it filters the tags too).
+export function dbChoiceOf(values: V, none: boolean, filterOk = false): DbChoice | null {
   if (text(values['recon_fasta']) !== '') return 'fasta'
   if (text(values['recon_proteome']) !== '') return 'shipped'
-  if (text(values['fasta']) !== '') return 'fasta'
+  if (text(values['fasta']) !== '') return filterOk ? 'fasta' : null
   return none ? 'none' : null
 }
 

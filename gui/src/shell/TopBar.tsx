@@ -140,13 +140,13 @@ function PillRun(p: PillProps): JSX.Element {
               <span className="fill" />
             </span>
           ))}
-      {/* The run's one Cancel, on every view; between batch jobs nothing
-          runs to cancel. */}
+      {/* The run's one Cancel, on every view; between batch jobs it stops
+          the queue before the next file. */}
       <button
         type="button"
         className="danger-quiet small"
         onClick={p.onCancel}
-        disabled={!p.running || p.cancelling}
+        disabled={(!p.running && !p.batchRunning) || p.cancelling}
         aria-keyshortcuts={isMac() ? 'Meta+Period Escape' : 'Control+Period Escape'}
         title={p.batch ? `Stop the batch: after this file, or now (${keyText('.')} or Esc)` : `Cancel (${keyText('.')} or Esc)`}
       >

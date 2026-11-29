@@ -59,6 +59,15 @@ const LANDING_TAB: Partial<Record<TaskId, Tab>> = { 'run-qc': 'qc', 'mass-shift'
 const notSpectraZip = (p: string): boolean => /\.zip$/i.test(p) && !/\.d\.zip$/i.test(p)
 // The checks of the settings and the install alone (inspector/checks.ts).
 const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|no-recon-proteome-option|legacy-auto-human|auto-reading-unknown|da-species|cz-species)/
+// Focus @p el, and again on the next frame when the closing search dialog
+// gave focus back to the page (its own focus restore can land after ours).
+function focusStays(el: HTMLElement): void {
+  el.focus()
+  requestAnimationFrame(() => {
+    const a = document.activeElement
+    if (el.isConnected && (!a || a === document.body)) el.focus()
+  })
+}
 // The FASTA formats the recon_fasta field takes.
 const FASTA_FORMATS = ['fasta', 'fa', 'faa']
 
@@ -175,7 +184,13 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // caller in the Batch view passes this one list, and the backend refuses
   // a destination that is one of them (report.rs write_summary).
   const sdrfPath = sdrf.file?.path ?? null
-  const writeProtect = useMemo(() => (sdrfPath ? [sdrfPath] : []), [sdrfPath])
+  // Every file the batch reads or wrote too (F2's rule for the Results
+  // exports, review round 3): an export never replaces a job's input or
+  // one of its reports.
+  const jobFiles = jobs
+    .flatMap((j) => [j.input, j.out, ...Object.values((j.outputs ?? {}) as Record<string, unknown>).filter((x): x is string => typeof x === 'string' && x !== '')])
+    .join('\n')
+  const writeProtect = useMemo(() => [...(sdrfPath ? [sdrfPath] : []), ...(jobFiles ? jobFiles.split('\n') : [])], [sdrfPath, jobFiles])
   // The checks before a run (GUI-DESIGN 3 S1, P2b): from the CLI's metadata
   // probe when it has one, and the form.
   // The values the run is sent (tasks.ts runValues, as useRun's toRun):
@@ -185,7 +200,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok })
   // The checks before a batch (M1): each file not run yet, probed as a
   // single input is; they hold the batch's Run as they hold a single run.
-  const toCheck = jobs.filter((j) => j.status !== 'done').map((j) => j.input).join('\n')
+  // The jobs the next pass runs: not the failed ones, which Retry failed
+  // runs (review round 3; a failed file no longer holds the others).
+  const toCheck = jobs.filter((j) => j.status !== 'done' && j.status !== 'failed').map((j) => j.input).join('\n')
   const toCheckList = useMemo(() => (toCheck ? toCheck.split('\n') : []), [toCheck])
   // The settings' and the install's own checks (taxonomy index, shipped
   // data, engine options) hold a batch as they hold a single run.
@@ -399,7 +416,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       setToast(null)
       return true
     }
-    if (!running || run.cancelling) return false
+    if ((!running && !batchRunning) || run.cancelling) return false
     // One stray Esc never ends a run (A-2 of the 1.16.5 UI test): it asks.
     requestCancel(true)
     return true
@@ -407,6 +424,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // The pill's Cancel and Run > Cancel Run (Cmd+.): at once for a single
   // run under a minute, else the question; Esc (@p ask) always asks.
   function requestCancel(ask = false): void {
+    // Between two batch jobs: the queue stops before the next (round 3).
+    if (!running && batchRunning) {
+      run.cancelRun()
+      return
+    }
     if (!running || run.cancelling) return
     if (closeAsk) return
     if (ask || batchRunning || Date.now() - run.startedAt >= CONFIRM_CANCEL_AFTER_MS) setCancelAsk(true)
@@ -492,7 +514,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // they block Run as a missing input does.
   // The spectra too (A-4 of the 1.16.5 UI test): a single input not on disk
   // holds Run as a missing FASTA does.
-  const pathStatus = usePathStatusPending([...(batchMode || !input ? [] : [input]), ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values)])
+  // A batch's files too (review round 3: with a CLI without the probe they
+  // were never checked).
+  const pathStatus = usePathStatusPending([...(batchMode || !input ? [] : [input]), ...(batchMode ? toCheckList : []), ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values)])
   const notFound = pathStatus.missing
   // An answer still on its way (a refresh on focus) holds Run too.
   const pathsPending = pathStatus.pending
@@ -613,7 +637,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           setTimeout(() => {
             const c = document.getElementById(`p-${hit.name}`) ?? sel
             c.scrollIntoView?.({ block: 'center' })
-            c.focus()
+            focusStays(c)
           })
           return
         }
@@ -636,7 +660,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       if (at >= 1 && at <= 4) session.setStep(at as Step)
       setTimeout(() => {
         el?.scrollIntoView?.({ block: 'center' })
-        el?.focus()
+        if (el) focusStays(el)
       })
     })
   }
@@ -821,7 +845,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       onRun={run.run}
       onRunBatch={(only) => run.runBatch(only)}
       runSuffix={runSuffix}
-      batchHeld={busy ? null : batchChecks.heldWhy}
+      batchHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : batchChecks.heldWhy}
       batchInstrument={
         jobs.length > 0 && !busy && run.remaining > 0
           ? {
@@ -921,7 +945,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           }}
         />
       )}
-      {cancelAsk !== null && running && (run.activeInput ?? '') === cancelAsk && (
+      {cancelAsk !== null && !closeAsk && running && (run.activeInput ?? '') === cancelAsk && (
         <CancelQuestion
           input={activeInput}
           pct={run.progress && run.progress.total > 0 ? Math.round((run.progress.done / run.progress.total) * 100) : null}

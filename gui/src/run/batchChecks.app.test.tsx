@@ -129,3 +129,21 @@ describe('checks before a batch: review round 1', () => {
     await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')).not.toBeNull())
   })
 })
+
+describe('Batch summary export: review round 3 (F2 rule)', () => {
+  it('never writes over a file of the batch: its inputs and its reports', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML'])
+    await click(screen.getByRole('button', { name: /^Run 1 file$/ }))
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    showStep(2)
+    const { showView } = await import('../testing/render')
+    showView('batch')
+    mock.nextPickOutput = '/d/a.tags.tsv'
+    const exp = await waitFor(() => screen.getByRole('button', { name: /Export summary TSV/ }))
+    await click(exp)
+    await waitFor(() => expect(document.body.textContent).toMatch(/Not written: \/d\/a\.tags\.tsv is a file of this batch/))
+    expect(mock.summaryWrites).toEqual([])
+  })
+})

@@ -30,6 +30,8 @@ describe('the spectra file is checked before Run', () => {
     gone = true
     await act(async () => void window.dispatchEvent(new Event('focus')))
     await waitFor(() => expect((runButton() as HTMLButtonElement).disabled).toBe(true))
+    // Held while the refresh is on its way, then said with the way to Inputs.
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'Go to Inputs' }).length).toBeGreaterThan(0))
     await click(screen.getAllByRole('button', { name: 'Go to Inputs' })[0])
     expect(screen.getByText('Not found: /d/run01.mzML. Choose the spectra file again.')).toBeDefined()
   })

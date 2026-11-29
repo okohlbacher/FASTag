@@ -144,10 +144,13 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // 1.16.5 UI test): a FASTA, a shipped proteome or None (tags only). None
   // is the one choice no value records; a replaced form has not made it.
   const [dbNone, setDbNoneRaw] = useState(false)
+  // Your FASTA chosen with the Filter database standing in (dbChoiceOf).
+  const [dbFilterOk, setDbFilterOk] = useState(false)
   const replaceValues = (v: Record<string, ParamValue>): void => {
     edited.current = new Set()
     setFormGen((g) => g + 1)
     setDbNoneRaw(false)
+    setDbFilterOk(false)
     setRawValues(v)
   }
   const [undoSnapshot, setUndoSnapshot] = useState<Snapshot | null>(null)
@@ -304,6 +307,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   function resetToOrigin(): void {
     const c = carryInputs(values, originValues, taskOf(origin) ?? null, originValues, false)
     setCarried(null)
+    setImportNote(null)
     replaceValues(beside(c.values))
     setUndoSnapshot(null)
   }
@@ -551,6 +555,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setOut(runOut)
     setOrigin(o)
     setOriginValues(ov)
+    setImportNote(null)
     // A recipe field the run did not send ran at the recipe's value.
     replaceValues(fillRecipe(v, new Set(Object.keys(params))))
     // That run chose no database: None again, so its settings run as it did.
@@ -582,7 +587,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // protein database (tasks.ts runValues), so they neither block nor run.
   const sendable = runValues(taskOf(origin), values)
   const dbOptional = !!taskOf(origin)?.dbOptional
-  const dbChoice = dbOptional ? dbChoiceOf(values, dbNone) : null
+  const dbChoice = dbOptional ? dbChoiceOf(values, dbNone, dbFilterOk) : null
   const refused = [
     ...(dbOptional && dbChoice === null ? [{ params: ['recon_fasta'], note: DB_CHOICE_NOTE, neutral: true as const }] : []),
     ...conflicts(sendable, { taxdbK, input: mode === 'one' ? input : undefined, inputs: batchInputs })
@@ -644,6 +649,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     formGen,
     // Reset… (RunBar): every parameter to FASTag's default.
     reset: (): void => {
+      setImportNote(null)
       setOrigin(DEFAULTS)
       setOriginValues(initialValues())
       replaceValues(initialValues())
@@ -705,6 +711,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // workflow); setDbNone(true) is "None (tags only)".
     dbChoice,
     setDbNone: setDbNoneRaw,
+    setDbFilterOk,
     setBatchInputs,
     blocked,
     writingFiles,

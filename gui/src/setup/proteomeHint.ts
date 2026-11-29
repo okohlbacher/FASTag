@@ -43,9 +43,15 @@ export function topSpecies(sp: SpeciesReport | null): { name: string; proteome: 
 
 /// The line under Shipped proteome: @p sp is a species report of the file
 /// in Inputs (null when there is none), @p chosen the proteome chosen now.
-export function proteomeHint(sp: SpeciesReport | null, chosen: string): string {
+/// @p evidence: the spectra with taxon evidence (the run's Species line)
+/// and the CLI's species evidence cutoff (-species_call_min_units): below
+/// it, Results holds the ranking back, and so does this hint (C2 of the
+/// 1.16.5 UI test, with F2).
+export function proteomeHint(sp: SpeciesReport | null, chosen: string, evidence?: { spectra: number | null; min: number }): string {
   const top = topSpecies(sp)
   if (!top) return PROTEOME_HELP
+  if (evidence && evidence.spectra != null && evidence.spectra < evidence.min)
+    return `Species detection found too little evidence in this file (${evidence.spectra.toLocaleString('en-US')} spectra, fewer than ${evidence.min.toLocaleString('en-US')}) to name the organism. ${PROTEOME_HELP}`
   const said = `Species detection names ${top.name} first in this file`
   if (!top.proteome) return `${said}; no shipped proteome fits: give its FASTA as Protein database.`
   if (chosen === top.proteome) return `${said}.`

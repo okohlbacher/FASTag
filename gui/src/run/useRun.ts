@@ -202,6 +202,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   const lastError = useRef<StreamLines>(noLines())
   // The tag count of the CLI's summary line, for the announcement.
   const lastTags = useRef<number | null>(null)
+  // lastTags came from "Tags written" (it wins over the summary line).
+  const tagsWritten = useRef(false)
   // The last log line: FASTag's own refusals name no error, exception or fatal.
   const lastLine = useRef<StreamLines>(noLines())
   // Inside the --help dump OpenMS prints after a ConversionError.
@@ -321,7 +323,14 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     const cz = CZ_EXCLUDED.exec(line)
     if (cz) dispatch({ type: 'EVIDENCE', evidence: { czExcluded: Number(cz[1]) } })
     const t = ms2?.[3] ?? ms2?.[2]
-    if (t) lastTags.current = Number(t)
+    if (t && !tagsWritten.current) lastTags.current = Number(t)
+    // The rows the tags table holds (A-1 of the 1.16.5 UI test, F2): the
+    // CLI's "Tags written: N" after subsumption, where it prints one.
+    const w = /^Tags written: (\d+)/.exec(line)
+    if (w) {
+      lastTags.current = Number(w[1])
+      tagsWritten.current = true
+    }
   }
 
   async function addBatchFiles(): Promise<void> {
@@ -421,6 +430,33 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       }
     })
   }
+  // The files @p calls read (each spectra input, each input-file option)
+  // that are not on disk, asked at the moment a run starts (review round 3):
+  // a file moved while a question was open, or while an earlier batch job
+  // ran, never starts a run.
+  async function missingReads(calls: Record<string, unknown>[]): Promise<string[]> {
+    const reads = new Set<string>()
+    for (const c of calls) {
+      if (typeof c['in'] === 'string' && c['in']) reads.add(c['in'])
+      for (const [k, v] of Object.entries((c['params'] ?? {}) as Record<string, unknown>))
+        if (PARAM_BY_NAME.get(k)?.type === 'input-file' && typeof v === 'string' && v.trim()) reads.add(v)
+    }
+    if (!reads.size || typeof window.fastag.pathStatus !== 'function') return []
+    const st = await Promise.resolve()
+      .then(() => window.fastag.pathStatus([...reads]))
+      .catch(() => null)
+    return (st ?? []).filter((x) => !x.exists).map((x) => x.path)
+  }
+  const refuseMissing = (gone: string[], batch = false): void => {
+    if (!batch) hooks.onStart?.()
+    dispatch({
+      type: 'FAILURE',
+      failure: {
+        title: batch ? 'Not started: a file this batch reads is not found' : 'Not started: a file this run reads is not found',
+        reasons: gone.map((p) => ({ text: `${p} is not there (moved or deleted?). Choose it again in Inputs, or move it back.` }))
+      }
+    })
+  }
   // While the overwrite question is open, no other run starts: a second
   // Run (a shortcut, the menu) would ask again over the pending question.
   const asking = useRef(false)
@@ -483,6 +519,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         dispatch({ type: 'EVENT', id, action: a })
       }
       lastTags.current = null
+      tagsWritten.current = false
       // The Overview and the Digest reports of the run before go.
       setTab((t) => (t === 'digest' || t === 'overview' ? 'results' : t))
       command.current = undefined
@@ -734,6 +771,11 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     }
     const overwrite = existing.length > 0
     if (overwrite && !(await askOverwrite(existing))) return false
+    const goneNow = await missingReads([call])
+    if (goneNow.length) {
+      refuseMissing(goneNow)
+      return false
+    }
     beforeStart?.()
     view.setLogJob(null)
     hooks.onStart?.()
@@ -832,6 +874,11 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       const existing = check.existing
       const overwrite = existing.length > 0
       if (overwrite && !(await askOverwrite(existing))) return
+      const goneNow = await missingReads(calls)
+      if (goneNow.length) {
+        refuseMissing(goneNow, true)
+        return
+      }
       for (let i = 0; i < queue.length; i++) {
         if (batchCancel.current) break
         if (stopAfter.current) {
@@ -841,6 +888,15 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         const job = queue[i]
         // RUN_START marks the job running and DONE records how it ended
         // (status, reason, time, outputs and its own log) in the queue.
+        // Gone since the pass started (an earlier job ran meanwhile): the
+        // pass stops before it, said so (review round 3).
+        const goneJob = await missingReads([calls[i]])
+        if (goneJob.length) {
+          refuseMissing(goneJob, true)
+          break
+        }
+        // Stopped while that was asked (Cancel between two jobs).
+        if (batchCancel.current) break
         const r = await runOne(job.input, job.out, undefined, overwrite, calls[i])
         const status: BatchJob['status'] = r.ok ? 'done' : isCancelled(r) ? 'cancelled' : 'failed'
         ended.ran++
@@ -1186,6 +1242,12 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   }
 
   function cancelRun(): void {
+    // Between two batch jobs nothing runs to kill: the queue stops before
+    // the next one (review round 3).
+    if (!running && batchRunning) {
+      batchCancel.current = true
+      return
+    }
     if (!running || cancelling) return
     const pr = active?.progress
     cancelAt.current = {

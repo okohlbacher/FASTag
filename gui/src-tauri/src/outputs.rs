@@ -345,11 +345,22 @@ pub fn apply_aside(plan: &[SetAside], rename: impl Fn(&Path, &Path) -> std::io::
 /// said in @p c (restored), or keeps it set aside (kept) when the path is
 /// still taken.
 pub fn settle(aside: &[SetAside], ok: bool, c: &mut Cleanup) {
+    let replaced = settle_back(aside, ok, c);
+    drop_replaced(&replaced);
+}
+
+/// settle in two steps (review round 3): the earlier files go back (or are
+/// kept aside) and the backups of files the finished run replaced are
+/// returned, still on disk; drop_replaced removes them once the run is
+/// recorded, so a kill in between leaves a backup, never a sweep that offers
+/// the new complete file with its predecessor gone.
+pub fn settle_back(aside: &[SetAside], ok: bool, c: &mut Cleanup) -> Vec<PathBuf> {
+    let mut replaced = Vec::new();
     for a in aside {
         let taken = std::fs::symlink_metadata(&a.orig).is_ok();
         // Replaced only by a file the run wrote there (not a folder).
         if ok && is_regular_file(&a.orig) {
-            let _ = std::fs::remove_file(&a.kept);
+            replaced.push(a.kept.clone());
         } else if !taken && std::fs::rename(&a.kept, &a.orig).is_ok() {
             // Also after a finished run that wrote nothing there: the file
             // is the earlier run's, not this one's (History, review round 2).
@@ -357,6 +368,14 @@ pub fn settle(aside: &[SetAside], ok: bool, c: &mut Cleanup) {
         } else {
             c.kept.push(a.kept.display().to_string());
         }
+    }
+    replaced
+}
+
+/// Remove the backups @p replaced of files a finished run replaced.
+pub fn drop_replaced(replaced: &[PathBuf]) {
+    for k in replaced {
+        let _ = std::fs::remove_file(k);
     }
 }
 

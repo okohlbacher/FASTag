@@ -783,7 +783,7 @@ export default function SetupForm({
       jobs: jobs.length,
       mode: batch ? 'batch' : 'one',
       // A task just chosen has made no None choice yet (a FASTA carried over counts).
-      dbOpen: dbChoiceOf(values, false) === null
+      dbOpen: dbChoiceOf(values, false, false) === null
     })
     const n: Step = miss.length || back === 1 || !session.taskConfirmed ? 2 : back
     session.goStep(n)
@@ -1100,9 +1100,15 @@ export default function SetupForm({
   // database is given (the CLI's rule): None cannot hold while it is set.
   const filterStandsIn = hasValue(values, 'fasta')
   const speciesHere = !batch && run.speciesRun?.input === input ? run.species : null
+  // The evidence of that species run, against the CLI's cutoff (C2).
+  const speciesEvidence = {
+    spectra: run.evidence.contributed,
+    min: Number(String(run.shown?.params?.['species_call_min_units'] ?? '').trim() || PARAM_BY_NAME.get('species_call_min_units')?.default || 200)
+  }
   const pickDb = (c: DbChoice): void => {
     setDbPick(c)
     session.setDbNone(c === 'none')
+    session.setDbFilterOk(c === 'fasta')
     session.setValues((v) => withDbChoice(v, c, topSpecies(speciesHere)?.proteome ?? 'human'))
   }
   // A FASTA given (typed, browsed, a History run) wins over a shipped
@@ -1166,7 +1172,7 @@ export default function SetupForm({
             ))}
           </select>
           <p id="h-recon_proteome" className="help brief">
-            {proteomeHint(speciesHere, String(values['recon_proteome'] ?? ''))}
+            {proteomeHint(speciesHere, String(values['recon_proteome'] ?? ''), speciesEvidence)}
           </p>
         </div>
         <div className={`db-opt${dbShown === 'none' ? ' on' : ''}`}>
@@ -1281,7 +1287,7 @@ export default function SetupForm({
           .map((n) =>
             field(n, {
               // Shipped proteome: which one fits, from a species report of this file.
-              brief: n === 'recon_proteome' ? proteomeHint(!batch && run.speciesRun?.input === input ? run.species : null, String(values['recon_proteome'] ?? '')) : task.help[n]
+              brief: n === 'recon_proteome' ? proteomeHint(speciesHere, String(values['recon_proteome'] ?? ''), speciesEvidence) : task.help[n]
             })
           )}
       </div>

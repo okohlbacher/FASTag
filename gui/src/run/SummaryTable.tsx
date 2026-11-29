@@ -54,7 +54,7 @@ export default function SummaryTable({ summary, busy, outDir, onShow, sdrf, prot
     const dest = await window.fastag.saveFile(`${dir}batch-summary.tsv`, ['tsv'])
     if (!dest) return
     if (protect.some((p) => samePath(dest, p))) {
-      setNote({ ok: false, text: `Not written: ${dest} is the loaded SDRF, which is never changed. Choose another name for the summary.` })
+      setNote({ ok: false, text: `Not written: ${dest} is a file of this batch (an input, a report it wrote or the loaded SDRF), which is never replaced. Choose another name for the summary.` })
       return
     }
     try {

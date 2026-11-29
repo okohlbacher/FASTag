@@ -81,6 +81,11 @@ pub fn classify(p: &Path) -> Kind {
     if stem.ends_with(".sdrf") || stem.ends_with("_sdrf") || stem == "sdrf" {
         return Kind::Sdrf;
     }
+    // The tag-based alkylation report (run01.alkylation_tags.tsv) is a
+    // report, not a tags table (F2's finding; the Digest tab reads it).
+    if stem.ends_with(".alkylation_tags") || stem.ends_with("_alkylation_tags") {
+        return Kind::Report("alkylation");
+    }
     if stem.ends_with(".tags") || stem.ends_with("_tags") {
         return Kind::Tags;
     }
@@ -486,6 +491,8 @@ mod tests {
         assert_eq!(classify(Path::new("/d/RUN01.INI")), Kind::Settings);
         assert_eq!(classify(Path::new("/d/lab.fastag-preset.json")), Kind::Settings);
         assert_eq!(classify(Path::new("/d/other.json")), Kind::Other);
+        assert_eq!(classify(Path::new("/d/run01.alkylation_tags.tsv")), Kind::Report("alkylation"));
+        assert_eq!(classify(Path::new("/d/run01.tags.tsv")), Kind::Tags);
         let r = route(&pb(&["/d/a.ini", "/d/b.ini", "/d/a.mzML"]));
         assert_eq!(r.settings.as_deref(), Some("/d/a.ini"));
         assert_eq!(r.ignored, vec!["/d/b.ini".to_string()]);
