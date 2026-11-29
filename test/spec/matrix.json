@@ -2639,6 +2639,18 @@
           "run.reduced.fasta",
           "run.search.json"
          ]
+        },
+        {
+         "label": "empty-shortlist (writes in place)",
+         "unless_capability": "atomic",
+         "exit": 13,
+         "stderr": [
+          "the reduced database would be empty. Not writing -fasta_out and -search_config_out"
+         ],
+         "absent": [
+          "run.reduced.fasta",
+          "run.search.json"
+         ]
         }
        ]
       }

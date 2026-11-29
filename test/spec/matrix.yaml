@@ -707,6 +707,8 @@ generators:
             alternatives:
               - {label: written, exit: 0, outputs: {run.shortlist.tsv: {contract: table, table: shortlist}, run.reduced.fasta: {contract: fasta}}}
               - {label: empty-shortlist, exit: 13, stderr: ['the reduced database would be empty. Not writing -fasta_out and -search_config_out'], absent: [run.tags.tsv, run.shortlist.tsv, run.reduced.fasta, run.search.json]}
+              # A CLI without atomic outputs (a release before #168) still writes the tags and the shortlist.
+              - {label: empty-shortlist (writes in place), unless_capability: atomic, exit: 13, stderr: ['the reduced database would be empty. Not writing -fasta_out and -search_config_out'], absent: [run.reduced.fasta, run.search.json]}
         w6: {args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv], outputs: {run.tags.census.tsv: {contract: table, table: census}, run.census_sorted.tsv: {contract: table, table: census_sorted}}, invariants: [{check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv, sorted: run.census_sorted.tsv}], covers: [CLI-M-07]}
         w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}, run.alkylation.tsv: {contract: longform}, run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}], covers: [CLI-M-09]}
   # Thread invariance, exhaustive over the workflows: -threads 1 and 4 write
