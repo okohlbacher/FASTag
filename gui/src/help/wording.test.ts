@@ -16,7 +16,7 @@ const src = join(__dirname, '..')
 /// The most entries wording-baseline.json may hold. Only ever lowered by a
 /// fix; raised only when a new lint rule finds text that was already there
 /// (115: `--option` found in inspector/checks.ts, 2026-11-29).
-const BASELINE_MAX = 115
+const BASELINE_MAX = 3
 const RULES = wordingRules((manifest.params as { name: string }[]).map((p) => p.name))
 
 const files = import.meta.glob(['../**/*.tsx', '../**/*.ts', '!../**/*.test.ts', '!../**/*.test.tsx', '!../testing/**', '!../fixtures/**', '!../**/*.d.ts', '!./wording.ts'], {

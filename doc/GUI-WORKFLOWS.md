@@ -43,12 +43,12 @@ the Decision at the end of this section.
 <!-- generated:tiles -->
 | Tile (in step 1 order) | # | Group | Blurb |
 |---|---|---|---|
-| **Generate tags** (selected at start) | W1 | Look at the tags | Sequence tags from every spectrum, with per-residue confidence, for de novo assembly and export. |
-| **Characterize a run** (“Start here”) | W7 | Learn about the sample | Protease, labels, alkylation, glycopeptides and species, from all spectra. |
+| **Generate tags** (selected at start, “Start here”) | W1 | Look at the tags | Sequence tags from every spectrum, with per-residue confidence, for de novo assembly and export. |
+| **Characterize a run** | W7 | Learn about the sample | Protease, labels, alkylation, glycopeptides and species, from all spectra. |
 | **Species** | W4 | Learn about the sample | Which taxa the sample contains, from the bundled taxonomy index. No FASTA needed. |
-| **Mass-shift survey** | W3 | Learn about the sample | Blind modification search: mass shifts between tags and a protein database (your FASTA or a shipped proteome), with sites and UniMod names, and the mass shifts by residue. |
+| **Mass-shift survey** | W3 | Learn about the sample | Blind modification search: mass shifts between tags and a protein database (your FASTA or a shipped proteome), with sites and Unimod names, and the mass shifts by residue. |
 | **Database reduction** | W5 | Learn about the sample | A protein shortlist, a reduced FASTA and a Sage, Comet or MSFragger configuration for your search. |
-| **Run QC** | W2 | Check run quality | QC of one run: MS/MS counts and resolution by analyzer, charges, isobaric kit, tag yield and instrument. |
+| **Run QC** | W2 | Check run quality | QC of one run: MS/MS counts and resolution by analyser, charges, isobaric kit, tag yield and instrument. |
 | **Identifiability triage** | W6 | Check run quality | Rank MS/MS spectra by how identifiable they are (experimental score), and mark those your search identified. |
 <!-- /generated:tiles -->
 
@@ -378,7 +378,7 @@ under "Other analyses" there.
 | Sampling and checks (global) | `subsample_fraction` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
 | Sampling and checks (global) | `subsample_spectra` | Spectra to read, count | Spectra to read › Custom count… |  |
-| Sampling and checks (global) | `subsample_seed` | Random seed | Advanced (all); needs Spectra to read set below all spectra |  |
+| Sampling and checks (global) | `subsample_seed` | Random seed | Advanced (all); needs Spectra to read set to a share or a count |  |
 | Sampling and checks (global) | `acquisition_probe_spectra` | Spectra read by the DIA check | Advanced (all); needs DIA input set to refuse or warn |  |
 | Sampling and checks (global) | `check_header_charge` | Charge check mode | set by “Precursor charge check”; Advanced (all) |  |
 | Sampling and checks (global) | `check_header_margin` | Charge check margin | Advanced (all); needs Charge check mode set to warn or both |  |
@@ -391,7 +391,7 @@ under "Other analyses" there.
 | Placement, advanced (W3) | `recon_localize` | Localize mass gaps | Advanced (all); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_min_length` | Shortest tag placed | Advanced (all); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report | W5 6 |
 | Placement, advanced (W3) | `recon_sub_tolerance` | Substitution tolerance | Advanced (all); needs Tag placements |  |
-| Placement, advanced (W3) | `recon_sub_tolerance_unit` | Recon sub tolerance unit | the unit beside Substitution tolerance |  |
+| Placement, advanced (W3) | `recon_sub_tolerance_unit` | Substitution tolerance unit | the unit beside Substitution tolerance |  |
 | Mass-shift survey (W3) | `delta_out` | Mass-shift table | output “Mass-shift table” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements | W3 delta.tsv |
 | Mass-shift survey (W3) | `delta_spectra_out` | Spectra per mass shift | output “Spectra per mass shift” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Mass-shift table | W3 delta_spectra.tsv |
 | Mass-shift survey (W3) | `delta_counts_out` | Mass-shift accounting | output “Mass-shift accounting” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Mass-shift table | W3 delta_counts.tsv |
@@ -404,7 +404,7 @@ under "Other analyses" there.
 | Mass-shift survey, advanced (W3) | `delta_loc_min_evidence` | Localization margin | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_loc_null` | Localization null shift | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_name_tolerance` | Naming tolerance | Advanced (all); needs Mass-shift table |  |
-| Mass-shift survey, advanced (W3) | `delta_name_tolerance_unit` | Delta name tolerance unit | the unit beside Naming tolerance |  |
+| Mass-shift survey, advanced (W3) | `delta_name_tolerance_unit` | Naming tolerance unit | the unit beside Naming tolerance |  |
 | Mass-gap report (W3) | `massgap_max_mods` | Modifications per gap | Advanced (all); needs Tag placements and Mass-gap report |  |
 | Mass-gap report (W3) | `massgap_min_bin` | Spectra per histogram row | Advanced (all); needs Tag placements and Mass-gap report |  |
 | Mass-gap report (W3) | `massgap_min_share` | Minimum share of a peak | Advanced (all); needs Tag placements and Mass-gap report |  |
@@ -452,7 +452,7 @@ under "Other analyses" there.
 | Search configuration (W5) | `search_missed_cleavages` | Missed cleavages in the search | Advanced (all); needs Search-engine configuration |  |
 | Search configuration (W5) | `search_nterm_acetyl` | Protein N-terminal acetylation | Advanced (all); needs Search-engine configuration |  |
 | Search configuration (W5) | `search_precursor_tolerance` | Precursor tolerance | Advanced (all); needs Search-engine configuration |  |
-| Search configuration (W5) | `search_precursor_unit` | Search precursor unit | the unit beside Precursor tolerance |  |
+| Search configuration (W5) | `search_precursor_unit` | Precursor tolerance unit | the unit beside Precursor tolerance |  |
 | Identifiability (W6) | `census` | Identifiability table | set by “Identifiability table”, “Identifiability summary”, “Spectra ranked by identifiability” | W6 true |
 | Identifiability (W6) | `census_score` | Identifiability score | set by “Spectra ranked by identifiability”; needs Identifiability table | W6 true |
 | Identifiability (W6) | `census_out` | Identifiability table | output “Identifiability table” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table |  |
@@ -486,8 +486,8 @@ under "Other analyses" there.
 | Glycopeptides (W7) | `glyco_out` | Glycopeptide report file | output “Glycopeptide report” (W7); Advanced (W1, W2, W3, W4, W5, W6); needs Oxonium flagging |  |
 | Glycopeptides (W7) | `glyco_min_fraction` | Minimum oxonium intensity | Advanced (all); needs Oxonium flagging |  |
 | Performance (global) | `threads` | Threads | Advanced (all) | W1 0, W2 0, W3 0, W4 0, W5 0, W6 0, W7 0 |
-| Fragment tolerance by analyzer (global) | `tolerance_by_analyzer` | Tolerance by analyzer | Advanced (all) |  |
-| Fragment tolerance by analyzer (global) | `fragment_tolerance_itms` | Ion-trap fragment tolerance (Da) | Advanced (all); needs Tolerance by analyzer on |  |
+| Fragment tolerance by analyser (global) | `tolerance_by_analyzer` | Tolerance by analyser | Advanced (all) |  |
+| Fragment tolerance by analyser (global) | `fragment_tolerance_itms` | Ion-trap fragment tolerance (Da) | Advanced (all); needs Tolerance by analyser on |  |
 | Peaks (global) | `no_deisotope` | Skip deisotoping | Advanced (all) |  |
 | Peaks (global) | `max_peaks` | Peaks kept | Advanced (all) |  |
 | Peaks (global) | `peaks_per_window` | Peaks per 100 Da | Advanced (all) |  |
@@ -514,34 +514,34 @@ under "Other analyses" there.
 | not in the form | `fasta_proteins` | Fasta proteins | hidden: set by the GUI: 3 whenever a filter database is given, so the tables name the proteins of each database hit |  |
 | not in the form | `force` | Force | hidden: TOPP boilerplate |  |
 | not in the form | `in` | In | hidden: dedicated input picker |  |
-| not in the form | `ion_series_photo` | Ion series photo | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `label_call_min_tags` | Label call min tags | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_depth` | Label discovery depth | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_max_flank` | Label discovery max flank | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_min_share` | Label discovery min share | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_min_spectra` | Label discovery min spectra | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_out` | Label discovery out | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_unimod_top` | Label discovery unimod top | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_window_c` | Label discovery window c | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_window_n` | Label discovery window n | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
+| not in the form | `ion_series_photo` | Ion series photo | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_call_min_tags` | Label call min tags | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_discovery_depth` | Label discovery depth | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_discovery_max_flank` | Label discovery max flank | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_discovery_min_share` | Label discovery min share | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_discovery_min_spectra` | Label discovery min spectra | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_discovery_out` | Label discovery out | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_discovery_unimod_top` | Label discovery unimod top | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_discovery_window_c` | Label discovery window c | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_discovery_window_n` | Label discovery window n | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `log` | Log | hidden: TOPP boilerplate |  |
-| not in the form | `mzpeak_read_memory` | Mzpeak read memory | hidden: ignored by the CLI: mzPeak is read in file order without a decode cache |  |
-| not in the form | `no_progress` | No progress | hidden: TOPP boilerplate; unrelated to -progress |  |
+| not in the form | `mzpeak_read_memory` | Mzpeak read memory | hidden: ignored by FASTag: mzPeak is read in file order without a decode cache |  |
+| not in the form | `no_progress` | No progress | hidden: TOPP boilerplate; unrelated to the progress option |  |
 | not in the form | `out` | Out | hidden: dedicated output field |  |
-| not in the form | `pick_unknown_type` | Pick unknown type | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
+| not in the form | `pick_unknown_type` | Pick unknown type | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
 | not in the form | `progress` | Progress | hidden: forced on; the GUI consumes the progress stream |  |
-| not in the form | `search_shifts` | Search shifts | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `search_shifts_out` | Search shifts out | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `shift_expand_sites` | Shift expand sites | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `shift_max_offsets` | Shift max offsets | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `shift_max_variable` | Shift max variable | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `shift_site_min_count` | Shift site min count | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `shift_site_min_ions` | Shift site min ions | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `shift_site_min_share` | Shift site min share | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `shortlist_defaults` | Shortlist defaults | hidden: 1.15.4 command-line option, not in the form (CLI default applies: the shortlist recipe) |  |
-| not in the form | `shortlist_exact_only` | Shortlist exact only | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
-| not in the form | `species_reagents` | Species reagents | hidden: removed in 1.14 (failed its held-out test); the CLI accepts it with a warning, no effect |  |
+| not in the form | `search_shifts` | Search shifts | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `search_shifts_out` | Search shifts out | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `shift_expand_sites` | Shift expand sites | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `shift_max_offsets` | Shift max offsets | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `shift_max_variable` | Shift max variable | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `shift_site_min_count` | Shift site min count | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `shift_site_min_ions` | Shift site min ions | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `shift_site_min_share` | Shift site min share | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `shortlist_defaults` | Shortlist defaults | hidden: 1.15.4 option, not in the form (FASTag’s default applies: the shortlist recipe) |  |
+| not in the form | `shortlist_exact_only` | Shortlist exact only | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `species_reagents` | Species reagents | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `stream` | Stream | hidden: stdin/stdout resident mode; meaningless under a GUI |  |
 | not in the form | `test` | Test | hidden: TOPP boilerplate |  |
 | not in the form | `version` | Version | hidden: TOPP boilerplate |  |
