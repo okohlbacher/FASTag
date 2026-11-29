@@ -166,8 +166,9 @@ gui/
     src/lifetime.rs    process lifetime: the one spawner thread every CLI child starts from, PDEATHSIG
                        (Linux), the per-run watchdog (Unix), the per-run kill-on-close job (Windows)
     src/sweep.rs       the marker (with a heartbeat) of a running run; at startup, interrupted runs
-                       recorded and their leftovers (.part, .incomplete, the CLI's staged files and the
-                       outputs they left while alive) offered for removal
+                       recorded and their leftovers offered for removal: only temporary files (.part,
+                       a legacy .incomplete, the CLI's staged files) written while they went, never a
+                       file at an output path
     src/close_guard.rs asks before a window close or Cmd+Q kills an active run
     src/settings.rs    named presets (diffs) + last-used in a tauri-plugin-store file (settings.json
                        in the app config dir); migrates the v1 file once (kept as settings.v1.json.bak)
