@@ -29,7 +29,7 @@ export function cliText(name: string, v: ParamValue): string {
 export function cleanupLines(c: Cleanup | undefined): string[] {
   if (!c) return []
   return [
-    ...c.removed.map((p) => `Removed the partial output ${p}`),
+    ...c.removed.map((p) => `Removed its temporary file ${p}`),
     ...c.renamed.map((p) => `Could not remove a partial output; renamed it to ${p}`),
     ...c.failed.map((p) => `Could not remove the partial output ${p}: it may be incomplete`),
     ...(c.unchanged ?? []).map((p) => `The run was stopped; the earlier result ${p} is unchanged`),
