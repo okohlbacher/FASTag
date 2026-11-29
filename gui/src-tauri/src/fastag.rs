@@ -182,6 +182,11 @@ pub struct RunParams {
     // (outputs_check). Without it a run with an existing output is refused.
     #[serde(default)]
     overwrite: bool,
+    // With overwrite: the existing outputs the user was asked about. One that
+    // exists now and is not among them is refused (it appeared after the
+    // question). Empty: every existing output (a request without the list).
+    #[serde(default)]
+    approved: Vec<String>,
     // The Setup workflow the run is started from: recorded only (history.rs
     // RunRecord.workflow), never part of the argv.
     #[serde(default)]
@@ -761,6 +766,9 @@ pub struct RunFiles<'a> {
     pub outputs: &'a [String],
     pub cwd: Option<&'a Path>,
     pub overwrite: bool,
+    /// With overwrite: the existing outputs the user was asked about
+    /// (RunParams.approved); empty: all of them.
+    pub approved: &'a [String],
     /// The inputs of the other jobs of its batch (RunParams.protect).
     pub protect: &'a [String],
 }
@@ -845,8 +853,11 @@ pub fn start_run(
         return Err(outputs::clash_reason(&clash));
     }
     let existing = outputs::existing(&paths, &inputs);
-    if !files.overwrite && !existing.is_empty() {
-        return Err(exists_reason(&existing));
+    // Replaced only on the user's answer, and only what the question named.
+    let asked = |p: &PathBuf| files.approved.iter().any(|a| Path::new(a) == p.as_path() || crate::report::same_file(a, &p.display().to_string()));
+    let unasked: Vec<PathBuf> = if !files.overwrite { existing } else { existing.into_iter().filter(|p| !files.approved.is_empty() && !asked(p)).collect() };
+    if !unasked.is_empty() {
+        return Err(exists_reason(&unasked));
     }
     // The earlier files as they are now: what the run did not touch is no
     // partial output of it (outputs::cleanup; the CLI writes each output to
@@ -1211,7 +1222,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     cli_env(&mut cmd);
     no_console_window(&mut cmd);
     let start = history::now_ms();
-    let files0 = RunFiles { input: &params.input, outputs: &outputs, cwd: cwd.as_deref(), overwrite: params.overwrite, protect: &params.protect };
+    let files0 = RunFiles { input: &params.input, outputs: &outputs, cwd: cwd.as_deref(), overwrite: params.overwrite, approved: &params.approved, protect: &params.protect };
     // The databases as the run reads them, resolved and opened once before
     // the CLI starts: the only files the Spectrum tab's alignment of this
     // run's tags reads, while each is still that file (fasta.rs).
@@ -1274,7 +1285,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             }
         }
         if let Some(d) = history_dir {
-            let files = RunFiles { input: &rec_input, outputs: &rec_outputs, cwd: rec_cwd.as_deref(), overwrite: true, protect: &[] };
+            let files = RunFiles { input: &rec_input, outputs: &rec_outputs, cwd: rec_cwd.as_deref(), overwrite: true, approved: &[], protect: &[] };
             let mut rec = record_of(&files, &rec_argv, start, end);
             rec.params = Some(rec_params);
             rec.workflow = rec_workflow;
@@ -1458,6 +1469,23 @@ pub fn kill_current(app: &AppHandle) {
         kill_run(run, false);
     }
 }
+
+/// Cancel the in-flight run, if any, as Cancel does (SIGTERM first on Unix,
+/// so the CLI rolls back; recorded as cancelled): "Cancel run and quit".
+pub fn cancel_current(app: &AppHandle) {
+    let st = app.state::<RunManager>();
+    let cur = st.current.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some(run) = cur.as_ref() {
+        kill_run(run, true);
+    }
+}
+
+/// How long "Cancel run and quit" waits for the run's end and cleanup
+/// before the app exits: past Cancel's grace, so its kill has come.
+#[cfg(unix)]
+pub const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(CANCEL_GRACE.as_secs() + 5);
+#[cfg(not(unix))]
+pub const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[tauri::command]
 pub fn cancel(state: State<'_, RunManager>) -> Value {
@@ -1998,12 +2026,12 @@ mod tests {
             });
             let (input, outs, h) = (p.input.clone(), outputs.clone(), hist.clone());
             let argv: Vec<String> = std::iter::once("FASTag".to_string()).chain(args.iter().cloned()).collect();
-            let files = RunFiles { input: &p.input, outputs: &outputs, cwd: None, overwrite: p.overwrite, protect: &p.protect };
+            let files = RunFiles { input: &p.input, outputs: &outputs, cwd: None, overwrite: p.overwrite, approved: &p.approved, protect: &p.protect };
             let marker = sweep::mark_running(&hist, &marker_of(&files, &argv, 1)).unwrap();
             let run_marker = marker.clone();
             let finish = Box::new(move |end: &RunEnd| {
                 sweep::clear_running(&run_marker);
-                let files = RunFiles { input: &input, outputs: &outs, cwd: None, overwrite: true, protect: &[] };
+                let files = RunFiles { input: &input, outputs: &outs, cwd: None, overwrite: true, approved: &[], protect: &[] };
                 record_run(&h, &record_of(&files, &argv, 1, end), &end.log);
             });
             if let Err(e) = start_run(&mgr, cmd, files, sink, finish) {
@@ -2122,6 +2150,16 @@ mod tests {
             assert!(!d.join("a.label.tsv").exists());
             assert!(history::list(&input.with_extension("appdata"), 1).is_empty());
             assert!(sweep::markers(&input.with_extension("appdata")).is_empty(), "a refused run left a marker");
+            // Confirmed for the tags table only (the question named it; the
+            // digest appeared afterwards): refused, naming the digest.
+            let asked = format!(
+                r#"{{"in":"{}","out":"a.tags.tsv","overwrite":true,"approved":["{}"],"params":{{"digest_out":"a.digest.tsv","label_out":"a.label.tsv"}}}}"#,
+                input.display(),
+                out.display()
+            );
+            let err = start(&asked, &[]).err().expect("replaced an output the question did not name");
+            assert_eq!(err, exists_reason(&[digest.clone()]));
+            assert_eq!(std::fs::read_to_string(&digest).unwrap(), "earlier digest\n");
             let _ = std::fs::remove_dir_all(&d);
         }
 
@@ -2321,7 +2359,7 @@ mod tests {
             let params = format!(r#"{{"in":"{}","out":"a.tags.tsv"}}"#, input.display());
             let r = start(&params, &[("STUB_SLEEP", "30")]).unwrap();
             let sink: Sink = Arc::new(|_| {});
-            let files = RunFiles { input: "x", outputs: &[], cwd: None, overwrite: false, protect: &[] };
+            let files = RunFiles { input: "x", outputs: &[], cwd: None, overwrite: false, approved: &[], protect: &[] };
             let again = start_run(&r.mgr, Command::new("true"), files, sink, Box::new(|_| {}));
             assert_eq!(again.unwrap_err(), "a run is already in progress");
             kill_current_of(&r.mgr);

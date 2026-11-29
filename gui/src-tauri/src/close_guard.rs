@@ -12,11 +12,10 @@
 // calls AppHandle::exit, which does raise ExitRequested.
 
 use std::sync::atomic::Ordering;
-use std::time::Duration;
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::fastag::{kill_current, RunManager};
+use crate::fastag::{cancel_current, RunManager, QUIT_WAIT};
 
 /// The event the renderer listens to; its payload says what was requested.
 pub const ASK_EVENT: &str = "fastag:close-requested";
@@ -67,8 +66,9 @@ pub fn set_ui_busy(state: State<'_, RunManager>, busy: bool) {
 }
 
 /// The answer to ASK_EVENT. quit=false ("Keep running") changes nothing.
-/// quit=true ("Cancel run and quit") kills the run, waits for its cleanup of
-/// partial outputs, then exits the app.
+/// quit=true ("Cancel run and quit") cancels the run as Cancel does (SIGTERM
+/// first, so the CLI rolls back; recorded as cancelled), waits for its end
+/// and cleanup, then exits the app.
 #[tauri::command]
 pub fn close_answer(app: AppHandle, quit: bool) {
     if !quit {
@@ -79,11 +79,11 @@ pub fn close_answer(app: AppHandle, quit: bool) {
         st.quitting.store(true, Ordering::SeqCst);
         st.ui_busy.store(false, Ordering::SeqCst);
     }
-    kill_current(&app);
+    cancel_current(&app);
     std::thread::spawn(move || {
         // The coordinator releases the slot only after the cleanup; a child
         // that ignores the kill must not keep the app open for ever.
-        let _ = app.state::<RunManager>().wait_idle(Duration::from_secs(10));
+        let _ = app.state::<RunManager>().wait_idle(QUIT_WAIT);
         app.exit(0);
     });
 }
