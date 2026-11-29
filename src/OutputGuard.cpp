@@ -407,6 +407,11 @@ namespace FASTag
     std::atomic<int> g_phase{IDLE};
     // Set by a handler that ran while commit() renamed: commit() rolls back.
     std::atomic<bool> g_interrupt{false};
+    // Set once commit() has put every output in place: a termination signal
+    // from then on (one that arrived during the commit and was blocked, or a
+    // later one) is ignored, so the run ends with exit 0 as a success, never
+    // as interrupted with all its outputs new (decision 17).
+    std::atomic<bool> g_committed{false};
     static_assert(std::atomic<bool>::is_always_lock_free, "the signal handlers need a lock-free flag");
 
     struct Temp
@@ -648,6 +653,12 @@ namespace FASTag
     void onSignal(int sig, siginfo_t* info, void* ctx)
     {
       const int saved_errno = errno;
+      // Committed: the run has succeeded; it ends on its own with exit 0.
+      if (sig != SIGABRT && g_committed.load())
+      {
+        errno = saved_errno;
+        return;
+      }
       settleForSignal(sig != SIGABRT);
       int k = 0;
       while (k < N_HANDLED && HANDLED[k] != sig) ++k;
@@ -740,6 +751,7 @@ namespace FASTag
     // their own; FALSE hands the event on (the default ends the process).
     BOOL WINAPI onConsoleEvent(DWORD)
     {
+      if (g_committed.load()) return TRUE;  // committed: the run ends with exit 0
       settleForSignal(true);
       return FALSE;
     }
@@ -747,6 +759,11 @@ namespace FASTag
     Handler g_old_term = SIG_DFL, g_old_abrt = SIG_DFL;
     void onCrtSignal(int sig)
     {
+      if (sig != SIGABRT && g_committed.load())
+      {
+        std::signal(sig, onCrtSignal);  // committed: the run ends with exit 0
+        return;
+      }
       settleForSignal(sig != SIGABRT);
       const Handler old = sig == SIGTERM ? g_old_term : g_old_abrt;
       std::signal(sig, old == SIG_ERR ? SIG_DFL : old);
@@ -783,6 +800,7 @@ namespace FASTag
     {
       std::lock_guard<std::mutex> lock(g_mu);
       g_interrupt.store(false);
+      g_committed.store(false);
       g_phase.store(OPEN);
     }
 
@@ -916,6 +934,7 @@ namespace FASTag
         // 2. The renames, in order; each earlier file kept as a backup.
         const char* fail_at = testHook("FASTAG_TEST_FAIL_RENAME");
         const char* signal_at = testHook("FASTAG_TEST_SIGNAL_AT_RENAME");
+        const char* took_at = testHook("FASTAG_TEST_RENAME_TOOK_EFFECT");
         if (failure.empty())
           for (size_t i : order)
           {
@@ -968,12 +987,20 @@ namespace FASTag
             }
             if (fail_at && e.target.filename() == fs::path(fail_at))
               why = "failure injected by FASTAG_TEST_FAIL_RENAME";
+            // An NFS client that renamed but reported a failure (test hook).
+            if (why.empty() && took_at && e.target.filename() == fs::path(took_at) && replaceFile(e.tmp.path, e.target, why))
+              why = "the rename took effect but reported an error (injected)";
             if (!why.empty() || !replaceFile(e.tmp.path, e.target, why))
             {
               // A rename reported as failed that took place (an NFS retry):
               // the temporary file is gone, so it is undone like the others.
+              // symlink_status reports a missing file as not_found and,
+              // in libstdc++ and libc++, also sets ENOENT: that is "gone",
+              // any other error is not known to be (decision 17).
               std::error_code et;
-              if (why.find("FASTAG_TEST") == std::string::npos && !fs::exists(fs::symlink_status(e.tmp.path, et)) && !et)
+              const auto ts = fs::symlink_status(e.tmp.path, et);
+              const bool gone = ts.type() == fs::file_type::not_found && (!et || et == std::errc::no_such_file_or_directory);
+              if (why.find("FASTAG_TEST") == std::string::npos && gone)
               {
                 done.push_back(std::move(d));
                 releaseSlot(e.tmp.slot);
@@ -1077,6 +1104,12 @@ namespace FASTag
       for (Entry& e : g_entries) removeEntryFiles(e);
       g_entries.clear();
       g_phase.store(IDLE);
+      g_committed.store(true);
+#ifndef _WIN32
+      // A SIGTERM that arrives now, while blocked: delivered when the block
+      // ends below, and ignored (test hook).
+      if (testHook("FASTAG_TEST_SIGNAL_AFTER_COMMIT")) raise(SIGTERM);
+#endif
       return true;
     }
 

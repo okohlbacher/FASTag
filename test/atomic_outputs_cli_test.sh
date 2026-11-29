@@ -139,6 +139,25 @@ run "$R" "$TMP/fixture.taxdb" FASTAG_TEST_FAIL_RENAME=t.tsv
 [ "$(sums "$R" | grep -v run.log)" = "$before_noqc" ] || fail "(e) a failed commit changed an earlier output (new qc)"
 no_leftovers "$R" "(e) failed commit, new output"
 
+# ---- (l) a rename that took effect but reported an error (NFS) ----
+# The earlier file comes back, as after any failed rename (decision 17: the
+# check after symlink_status must count ENOENT as "gone").
+printf 'earlier qc\n' > "$R/qc.tsv"
+before_l=$(sums "$R" | grep -v run.log)
+run "$R" "$TMP/fixture.taxdb" FASTAG_TEST_RENAME_TOOK_EFFECT=qc.tsv
+[ "$rc" = 5 ] || { cat "$R/run.log" >&2; fail "(l) a rename that took effect but failed exited $rc, not 5"; }
+[ "$(cat "$R/qc.tsv")" = "earlier qc" ] || fail "(l) the earlier qc.tsv was not put back after a rename that took effect"
+[ "$(sums "$R" | grep -v run.log)" = "$before_l" ] || fail "(l) a failed commit changed an earlier output"
+no_leftovers "$R" "(l)"
+
+# ---- (k) a SIGTERM right after the commit: the run succeeded (exit 0) ----
+if [ "$WINDOWS" = 0 ]; then
+  run "$R" "$TMP/fixture.taxdb" FASTAG_TEST_SIGNAL_AFTER_COMMIT=1
+  [ "$rc" = 0 ] || { cat "$R/run.log" >&2; fail "(k) a SIGTERM after the commit ended a committed run with $rc, not 0"; }
+  [ "$(cat "$R/qc.tsv")" != "earlier qc" ] || fail "(k) the committed qc.tsv is not the new one"
+  no_leftovers "$R" "(k)"
+fi
+
 # ---- (c) SIGTERM and SIGINT with every output staged ----
 if [ "$WINDOWS" = 0 ]; then
   set -m  # background jobs get SIGINT live (not ignored) in their own group

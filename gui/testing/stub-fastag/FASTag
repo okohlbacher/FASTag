@@ -186,6 +186,9 @@ derive() {
 if [ -n "$in" ] && [ -f "$in.stub" ]; then
   . "$in.stub"
 fi
+# STUB_TERM_COMMITS: a SIGTERM lands after the commit (decision 17): the run
+# has succeeded and ends with exit 0, as the real CLI does.
+[ -n "${STUB_TERM_COMMITS:-}" ] && trap 'exit 0' TERM
 case "${in##*/}" in *.slow.*) : "${STUB_SLEEP:=30}" ;; esac
 case "${in##*/}" in *.chatty.*) : "${STUB_CHATTY:=5000}" ;; esac
 case "${in##*/}" in *.fail.*) : "${STUB_FAIL:=2}" ;; esac

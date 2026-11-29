@@ -2077,6 +2077,27 @@ mod tests {
             (rec, std::fs::read_to_string(r.hist.join(history::FAILURE_LOG)).ok())
         }
 
+        // Decision 17: a Cancel whose SIGTERM lands after the CLI's commit
+        // finds a run that has succeeded (the CLI ignores it and exits 0):
+        // recorded as finished, not cancelled.
+        #[cfg(unix)]
+        #[test]
+        fn a_cancel_that_lands_after_the_commit_records_a_finished_run() {
+            let d = dir("cancel-committed");
+            let input = d.join("a.mzML");
+            std::fs::write(&input, "spectra").unwrap();
+            let params = format!(r#"{{"in":"{}","out":"a.tags.tsv"}}"#, input.display());
+            let r = start(&params, &[("STUB_SLEEP", "30"), ("STUB_TERM_COMMITS", "1")]).unwrap();
+            wait_for_line(&r, "progress 2/4");
+            cancel_of(&r.mgr);
+            let done = r.done.recv_timeout(Duration::from_secs(15)).expect("no done event");
+            assert_eq!(done["ok"], true, "{done}");
+            assert_eq!(done["cancelled"], false, "{done}");
+            let (rec, _) = recorded(&r);
+            assert_eq!(rec.status, history::Status::Ok);
+            let _ = std::fs::remove_dir_all(&d);
+        }
+
         #[test]
         fn a_cancelled_run_deletes_no_output_and_says_what_it_left() {
             let d = dir("cancel");
