@@ -190,9 +190,12 @@ export default function SpeciesPanel({
         }
       />
       <CzNote n={czExcluded} />
-      {!hasCalls && contributed == null && totalMs2 == null && (
+      {contributed == null && totalMs2 == null && (
         <p className="caveat" role="note" data-testid="species-no-log">
-          The run's log is not at hand, so its species evidence and the tolerance its MS2 were tagged at are not known. Read the ranking with care.
+          {daTolerance != null
+            ? 'The run\'s log is not at hand, so its species evidence is not known.'
+            : 'The run\'s log is not at hand, so its species evidence and the tolerance its MS2 were tagged at are not known.'}{' '}
+          Read the {hasCalls ? 'calls' : 'ranking'} with care.
         </p>
       )}
       <DaBanner tol={daTolerance}>

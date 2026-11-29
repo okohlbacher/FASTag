@@ -544,7 +544,7 @@ pub fn export_reads(
     let part = format!("{dest}.{}-{}.part", std::process::id(), PART.fetch_add(1, Ordering::Relaxed));
     let run = || -> Result<DenovoSummary, String> {
         let werr = |e: std::io::Error| format!("cannot write {dest}: {e}");
-        let mut w = BufWriter::with_capacity(4 << 20, File::create(&part).map_err(werr)?);
+        let mut w = BufWriter::with_capacity(4 << 20, std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(werr)?);
         progress(0, total);
         let s = convert(BufReader::with_capacity(4 << 20, src), opts, &mut w, cancel, &mut |done| progress(done, total))?;
         w.flush().map_err(werr)?;
@@ -552,6 +552,8 @@ pub fn export_reads(
         if cancel.is_cancelled() {
             return Err(browser::CANCELLED.into());
         }
+        // The rule again at the end: the page may have read dest meanwhile.
+        crate::guard::refuse(None, dest, &[])?;
         std::fs::rename(&part, dest).map_err(werr)?;
         Ok(s)
     };
@@ -604,6 +606,7 @@ pub(crate) fn start_reads(shared: &Arc<browser::Shared>, source: &str, dest: &st
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn denovo_export(
+    app: tauri::AppHandle,
     state: tauri::State<'_, BrowserCache>,
     source: String,
     dest: String,
@@ -613,7 +616,7 @@ pub async fn denovo_export(
     protect: Option<Vec<String>>,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
-    crate::browser::refuse_protected(&dest, protect.as_deref().unwrap_or(&[]))?;
+    crate::guard::refuse(Some(&app), &dest, protect.as_deref().unwrap_or(&[]))?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });

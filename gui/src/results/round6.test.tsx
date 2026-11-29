@@ -129,7 +129,8 @@ const taxon = (name: string, taxid: number, n: number, call = 'present'): Taxon 
 
 describe('round 6, 8: a tie at the top of the species call names no proteome', () => {
   const sp = (taxa: Taxon[]): SpeciesReport => ({ path: '/d/a.species.tsv', taxa })
-  const o = (taxa: Taxon[]) => buildOverview({ log: [], reports: [], species: sp(taxa), census: null, params: { species: true }, instrument: null })
+  // A run's log (F2 round 6: without one no proteome is suggested, the tolerance being unknown).
+  const o = (taxa: Taxon[]) => buildOverview({ log: ['5000 MS2 spectra, 9000 tags', 'Species: 3000 spectra contributed taxon evidence'], reports: [], species: sp(taxa), census: null, params: { species: true }, instrument: null })
 
   it('two present taxa level at the top: calls kept, no database suggested', () => {
     const tied = o([taxon('Homo', 9605, 40), taxon('Mus', 10088, 40), taxon('Bos', 9903, 5)])

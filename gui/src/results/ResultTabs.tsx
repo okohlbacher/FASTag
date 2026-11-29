@@ -396,8 +396,9 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     ...Object.values(registered).flat()
   ]
     .filter((x): x is string => typeof x === 'string' && x !== '')
-    .join('\n')
-  const readFiles = useMemo(() => [...new Set(readKey ? readKey.split('\n') : [])], [readKey])
+  // JSON, not a join: a path may hold any character, a newline too (round 6).
+  const readJson = JSON.stringify([...new Set(readKey)])
+  const readFiles = useMemo(() => JSON.parse(readJson) as string[], [readJson])
   // C1 and M12: what the run shown did not write, and a cancelled last run.
   const noDb = running ? null : noDatabaseNotice(p.overview?.workflowId, p.overview?.params)
   // Not over the Removed or Incomplete banner of a table, which says it already.

@@ -109,9 +109,9 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
   // are the page's too, so its other exports leave them alone.
   const protectNow = useProtectNow(paths)
   const register = useContext(RegisterReadFilesContext)
-  const pooledKey = paths.join('\n')
+  const pooledKey = JSON.stringify(paths)
   useEffect(() => {
-    register('residue-pool', pooledKey ? pooledKey.split('\n') : [])
+    register('residue-pool', JSON.parse(pooledKey) as string[])
     return () => register('residue-pool', [])
   }, [register, pooledKey])
   const inPool = new Set(paths.map(pathKey))

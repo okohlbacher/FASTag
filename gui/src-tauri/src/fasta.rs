@@ -594,6 +594,8 @@ pub async fn fasta_segment(
         .into_iter()
         .find(|d| d.option == database)
         .ok_or_else(|| format!("the run that wrote {tags} recorded no -{database} database it read"))?;
+    crate::guard::note_read(&tags);
+    crate::guard::note_read(&ident.path);
     let sh = cache.shared.clone();
     tauri::async_runtime::spawn_blocking(move || segment_in(&sh, &ident, &identifier, start, end, LIMITS))
         .await

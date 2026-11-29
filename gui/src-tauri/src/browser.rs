@@ -3029,6 +3029,7 @@ pub async fn results_open(
     path: String,
     on_event: tauri::ipc::Channel<BrowserEvent>,
 ) -> Result<ResultsHead, String> {
+    crate::guard::note_read(&path);
     let shared = state.0.clone();
     let emit: Emit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
@@ -3046,6 +3047,7 @@ pub async fn results_query(
     offset: usize,
     limit: usize,
 ) -> Result<ResultsPage, String> {
+    crate::guard::note_read(&path);
     let shared = state.0.clone();
     // The index build on a cold gigabyte file takes seconds: keep it off the
     // IPC thread. A query for a file being indexed waits for that build.
@@ -3062,6 +3064,7 @@ pub async fn table_query(
     offset: usize,
     limit: usize,
 ) -> Result<ResultsPage, String> {
+    crate::guard::note_read(&path);
     let side = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || side_query(&side, &path, &view, offset, limit))
         .await
@@ -3252,7 +3255,9 @@ pub(crate) fn export_to(
     let err = |e: std::io::Error| format!("cannot write {dest}: {e}");
     let rerr = |e: std::io::Error| format!("cannot read {path}: {e}");
     let write = |rw: &mut RowWriter| -> Result<usize, String> {
-        let mut w = BufWriter::with_capacity(4 << 20, File::create(&part).map_err(err)?);
+        // Created new: never through a name that already exists (a link to a
+        // protected file would be truncated).
+        let mut w = BufWriter::with_capacity(4 << 20, std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(err)?);
         let mut head = Vec::new();
         format_header(&index.columns, &pick, fmt, &mut head);
         w.write_all(&head).map_err(err)?;
@@ -3385,6 +3390,11 @@ pub(crate) fn export_to(
     drop(rw);
     match written {
         Ok(n) => {
+            // The rule again at the end: the page may have read dest meanwhile.
+            if let Err(e) = crate::guard::refuse(None, dest, &[]) {
+                std::fs::remove_file(&part).ok();
+                return Err(e);
+            }
             std::fs::rename(&part, dest).map_err(|e| format!("cannot write {dest}: {e}"))?;
             Ok(n)
         }
@@ -3485,6 +3495,7 @@ pub(crate) fn cancel_export(shared: &Shared, job_id: u64) -> bool {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn results_export(
+    app: tauri::AppHandle,
     state: tauri::State<'_, BrowserCache>,
     path: String,
     view: ViewSpec,
@@ -3494,40 +3505,11 @@ pub async fn results_export(
     protect: Option<Vec<String>>,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
-    refuse_protected(&dest, protect.as_deref().unwrap_or(&[]))?;
+    crate::guard::refuse(Some(&app), &dest, protect.as_deref().unwrap_or(&[]))?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });
     start_export(&state.0, &path, &view, &columns, &dest, format.unwrap_or_default(), emit)
-}
-
-/// An export never replaces a file the Results page reads (@p protect: the
-/// other reports, summaries and inputs of the page; review of the 1.16.5
-/// UI-test fixes, F2): by its path or as the same file on disk.
-pub(crate) fn refuse_protected(dest: &str, protect: &[String]) -> Result<(), String> {
-    match protect.iter().find(|p| crate::report::same_file(dest, p)) {
-        Some(p) => Err(format!("cannot write {dest}: it is {p}, which the Results page reads (choose another name)")),
-        None => Ok(()),
-    }
-}
-
-#[cfg(test)]
-mod refuse_protected_tests {
-    // A Tags or reads export to a file the Results page reads is refused
-    // before the job starts, by path and as the same file (F2, round 5).
-    #[test]
-    fn a_file_the_page_reads_is_never_a_destination() {
-        let d = std::env::temp_dir().join(format!("fastag-refuse-{}", std::process::id()));
-        std::fs::create_dir_all(&d).unwrap();
-        let summary = d.join("run01.census_summary.tsv");
-        std::fs::write(&summary, "section\tkey\n").unwrap();
-        let p = summary.to_str().unwrap().to_string();
-        let other = format!("{}/./run01.census_summary.tsv", d.display());
-        assert!(super::refuse_protected(&p, std::slice::from_ref(&p)).is_err());
-        assert!(super::refuse_protected(&other, std::slice::from_ref(&p)).unwrap_err().contains("which the Results page reads"));
-        assert!(super::refuse_protected(d.join("new.tsv").to_str().unwrap(), std::slice::from_ref(&p)).is_ok());
-        std::fs::remove_dir_all(&d).ok();
-    }
 }
 
 #[tauri::command]

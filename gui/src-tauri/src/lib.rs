@@ -8,6 +8,7 @@ mod events;
 mod examples;
 mod fasta;
 mod fastag;
+mod guard;
 mod feedback;
 mod feedback_capture;
 mod history;

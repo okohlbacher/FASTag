@@ -47,6 +47,7 @@ pub(crate) fn read_sdrf(path: &str) -> Result<Vec<u8>, String> {
 /// The SDRF's bytes as an ArrayBuffer (no JSON array of numbers).
 #[tauri::command]
 pub async fn sdrf_read(path: String) -> Result<tauri::ipc::Response, String> {
+    crate::guard::note_read(&path);
     tauri::async_runtime::spawn_blocking(move || read_sdrf(&path))
         .await
         .map_err(|e| e.to_string())?

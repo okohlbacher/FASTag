@@ -219,6 +219,7 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
 /// INI the CLI runs with `FASTag -ini <dest>`.
 #[tauri::command]
 pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Result<IniExport, String> {
+    crate::guard::refuse(Some(&app), &dest, &[])?;
     tauri::async_runtime::spawn_blocking(move || {
         let r = fastag::resolve_binary(&app);
         if r.source == "missing" {

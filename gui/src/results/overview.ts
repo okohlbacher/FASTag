@@ -816,6 +816,8 @@ export function buildOverview(i: OverviewInputs): Overview {
       evidence: 'default',
       note: 'species calls are unreliable at a fragment tolerance in Da'
     })
+  else if (sp.state === 'called' && sp.present.length > 0 && tiedLeaders(sp.present).length < 2 && log.speciesEvidence == null && log.ms2 == null)
+    suggestions.push({ setting: 'database', value: 'not suggested', evidence: 'default', note: 'the run\'s log is not at hand, so the tolerance its MS2 were tagged at is not known' })
   else if (callOk && sp.state === 'called' && sp.present.length > 0 && tiedLeaders(sp.present).length < 2)
     suggestions.push({
       setting: 'database',
@@ -899,6 +901,9 @@ function proteaseTile(c: ProteaseCall): Tile {
   return { ...base, value: 'not assessed', tone: 'off', note: 'the digest report was not written', action: enable('Digest report', { digest_out: 'digest.tsv' }) }
 }
 
+/// What a species tile adds when the run's log is not at hand (History).
+const NO_LOG = "The run's log is not at hand, so its species evidence and the tolerance its MS2 were tagged at are not known."
+
 /// The species tile's heading: the task is Species, the report ranks at
 /// @p rank (genus by default), and says so.
 export const speciesTileLabel = (rank = 'genus'): string => `Species (${rank} level)`
@@ -936,7 +941,7 @@ function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: 
       ...base,
       value: c.present[0].name,
       tone: 'call',
-      note: `${DECOY_CALL}${others.length ? `; also present: ${others.join(', ')}` : ''}.${experimental}${caveat}`
+      note: `${DECOY_CALL}${others.length ? `; also present: ${others.join(', ')}` : ''}.${experimental}${noLog ? ` ${NO_LOG}` : ''}${caveat}`
     }
   }
   const by = (c: { counted: 'adjusted' | 'observed' }): string => (c.counted === 'adjusted' ? 'adjusted count' : 'observed spectra')
@@ -961,7 +966,7 @@ function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: 
       ...base,
       value: c.top.name,
       tone: 'call',
-      note: `Most spectra (${fmt(c.top.observed)}): a ranking, not a detection. First of ${c.genera} taxa at ${rank} rank by ${by(c)}; q = ${c.top.q === null ? 'not available (tag orientation both)' : fmtQ(c.top.q)}.${noLog ? ` The run's log is not at hand, so its species evidence and the tolerance its MS2 were tagged at are not known.` : ''}${caveat}`
+      note: `Most spectra (${fmt(c.top.observed)}): a ranking, not a detection. First of ${c.genera} taxa at ${rank} rank by ${by(c)}; q = ${c.top.q === null ? 'not available (tag orientation both)' : fmtQ(c.top.q)}.${noLog ? ` ${NO_LOG}` : ''}${caveat}`
     }
   if (c.state === 'none') return { ...base, value: `no ${rank}`, tone: 'nocall', note: `the species report lists no ${rank}.${caveat}` }
   return { ...base, value: 'not assessed', tone: 'off', note: 'species detection was off', action: enable('Species report', { species: true, extension: '2' }) }

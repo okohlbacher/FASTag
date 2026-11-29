@@ -9,7 +9,7 @@
 // theme tokens only (triageOverview.css), so dark mode is its own.
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject } from 'react'
-import { fmt, pct } from '../digestReport'
+import { fmt, pct, sci } from '../digestReport'
 import DataTable, { type Column } from './DataTable'
 import { xTicks as niceTicks, yTicks } from './MassGapChart'
 import { useSticky } from './tableStore'
@@ -51,7 +51,15 @@ const Opt = ({ children }: { children: ReactNode }): JSX.Element => <span classN
 /// (0.01, the Triage E-value here); Tagged is any tag that passed the
 /// E-value cutoff.
 // The cutoff as the run has it: rounded only when that loses nothing.
-const taggedLabel = (thr: number): string => `Strong tag (E ≤ ${Number(fmt(thr, 6).replace(/,/g, '')) === thr ? fmt(thr, 6) : String(thr)})`
+const taggedLabel = (thr: number): string => `Strong tag (E ≤ ${cutoffText(thr)})`
+/// A cutoff as the run has it, in the wording rules' notation: plain when
+/// that loses nothing, else 2.4 × 10⁻⁷ with every digit of the mantissa.
+export function cutoffText(thr: number): string {
+  const plain = fmt(thr, 6)
+  if (!/×/.test(plain) && Number(plain.replace(/,/g, '')) === thr) return plain
+  const digits = (thr.toExponential().split('e')[0].split('.')[1] ?? '').length
+  return sci(thr, digits)
+}
 const pct1 = (v: number | null): string => (v == null ? '–' : `${(v * 100).toFixed(1)} %`)
 
 // ---- The chart ---------------------------------------------------------------
@@ -820,7 +828,6 @@ export default function TriageOverview({ tsv, params, summaryPath, summaryGen, s
   const set = useMemo(() => triageSettings(params, summary, tsv.rows.length), [params, summary, tsv])
   const st = useMemo(() => overviewStats(tsv, set), [tsv, set])
   const [open, setOpen] = useState(overviewOpen)
-  const thr = fmt(st.threshold, 4)
   const ids = st.ids
   const known = ids ? ids.identified + ids.not : 0
   return (

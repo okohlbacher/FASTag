@@ -51,6 +51,7 @@ pub(crate) fn read_report(path: &str) -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub fn report_text(path: String) -> Result<Option<String>, String> {
+    crate::guard::note_read(&path);
     read_report(&path)
 }
 
@@ -77,6 +78,7 @@ pub(crate) fn read_head(path: &str) -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub fn report_head(path: String) -> Result<Option<String>, String> {
+    crate::guard::note_read(&path);
     read_head(&path)
 }
 
@@ -146,7 +148,9 @@ pub(crate) fn same_file(a: &str, b: &str) -> bool {
 }
 
 #[tauri::command]
-pub fn summary_write(dest: String, text: String, protect: Option<Vec<String>>) -> Result<(), String> {
+pub fn summary_write(app: tauri::AppHandle, dest: String, text: String, protect: Option<Vec<String>>) -> Result<(), String> {
+    // The one rule of every save (guard.rs), then the write's own checks.
+    crate::guard::refuse(Some(&app), &dest, protect.as_deref().unwrap_or(&[]))?;
     write_summary(&dest, &text, protect.as_deref().unwrap_or(&[]))
 }
 

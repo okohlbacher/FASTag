@@ -874,10 +874,13 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
   // Cmd+E and File > Export Shown Rows… (App dispatches 'fastag-action').
   const exportRef = useRef(startExport)
   exportRef.current = startExport
+  // While the E-value order is being built the table shows file order, but
+  // the backend would write the ranked one: the table export waits (round 6).
+  const rankingShown = sort?.column === RANK_COLUMN && rank?.state === 'ranking'
   const canExport =
     !!meta &&
     !job?.running &&
-    (kind === 'table' ? matched > 0 : meta.total > 0 && readsMin != null && readsTop != null)
+    (kind === 'table' ? matched > 0 && !rankingShown : meta.total > 0 && readsMin != null && readsTop != null)
   useEffect(() => {
     const on = (e: Event): void => {
       if ((e as CustomEvent<string>).detail === 'export' && canExport) void exportRef.current()
@@ -1284,7 +1287,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
               ALPS reads (CSV){readsOk ? '' : ': needs the Residue conf. (%) column'}
             </option>
           </select>
-          <button ref={exportBtnRef} type="button" className="secondary" disabled={!canExport} onClick={startExport}>
+          <button ref={exportBtnRef} type="button" className="secondary" disabled={!canExport} title={kind === 'table' && rankingShown ? 'Export waits for the E-value order: the table shows file order until it is built' : undefined} onClick={startExport}>
             {kind === 'table' ? 'Export shown rows…' : 'Export reads…'}
           </button>
         </span>

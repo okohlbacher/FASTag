@@ -123,9 +123,10 @@ export function triageSettings(params?: Record<string, unknown> | null, summary?
     maxTags,
     maxTagsFrom,
     nLengths,
-    triageEvalue: (p ? numOf(p['census_triage_evalue']) : null) ?? DEFAULT_TRIAGE_EVALUE,
-    // Known from the parameters, or from them being known (then the CLI's default).
-    triageEvalueKnown: !!p,
+    // The summary's census_ids/triage_evalue (written with identifications),
+    // else the run's parameter, else the CLI's default (round 6).
+    triageEvalue: numOf(summaryValue(summary, 'census_ids', 'triage_evalue')) ?? (p ? numOf(p['census_triage_evalue']) : null) ?? DEFAULT_TRIAGE_EVALUE,
+    triageEvalueKnown: numOf(summaryValue(summary, 'census_ids', 'triage_evalue')) != null || !!p,
     maxEvalue: p ? numOf(p['max_evalue']) : null,
     tagLength: sumLens.length === 1 ? sumLens[0] : sumLens.length > 1 ? null : p ? numOf(p['tag_length']) : null,
     extension: p ? (numOf(p['extension']) ?? 0) : null,

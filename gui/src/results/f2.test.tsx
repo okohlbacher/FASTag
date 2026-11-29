@@ -560,3 +560,24 @@ describe('review round 5', () => {
     expect(screen.getByTestId('species-no-log').textContent).toMatch(/log is not at hand/)
   })
 })
+
+// Review round 6.
+import { cutoffText } from './TriagePanel'
+import { triageSettings } from './triageOverview'
+
+describe('review round 6', () => {
+  it('the Triage cutoff comes from the census summary when it records one, and reads exactly', () => {
+    const summary = { columns: ['section', 'key', 'value', 'n', 'description'], rows: [['census_ids', 'triage_evalue', '0.001', '-', ''], ['census', 'ms2_seen', '139', '-', '']] }
+    const s = triageSettings(null, summary, 139)
+    expect(s).toMatchObject({ triageEvalue: 0.001, triageEvalueKnown: true })
+    expect(triageSettings(null, null, 139)).toMatchObject({ triageEvalue: 0.01, triageEvalueKnown: false })
+    expect(cutoffText(0.01)).toBe('0.01')
+    expect(cutoffText(0.0100004)).toBe('1.00004 × 10⁻²')
+    expect(cutoffText(2.4e-7)).toBe('2.4 × 10⁻⁷')
+  })
+  it('the Species tab notes a missing log for a report with calls too, and does not contradict a known Da tolerance', () => {
+    installMockBridge()
+    render(<SpeciesPanel report={speciesFromTsv(CLI_CASES.v112Call.species, '/d/c.tsv')} enabled tooShort={null} contributed={null} totalMs2={null} daTolerance={0.5} />)
+    expect(screen.getByTestId('species-no-log').textContent).toBe("The run's log is not at hand, so its species evidence is not known. Read the calls with care.")
+  })
+})
