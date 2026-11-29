@@ -150,6 +150,7 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
     expect(profileLine(r('run.mzpeak', 'legacy', 80, 10, 90))).toMatch(/^Profile: 10 of 90 MS2 spectra marked as profile could not be centroided/)
     expect(profileLine(r('run.mzpeak', 'off', 0, 0, 0))).toMatch(/^Profile or centroided: not counted/)
     expect(profileLine(r('run.mzML', 'legacy', 0, 0, 0))).toMatch(/^Profile or centroided: not counted/)
+    expect(profileLine(r('run.raw', 'legacy', 0, 0, 0))).toMatch(/^Centroided: FASTag reads a Thermo \.raw file/)
     expect(profileLine([{ key: 'input', value: 'a.mzML', n: '-' }])).toBeNull()
   })
   it('no kit: what was looked at, per family', () => {
@@ -219,12 +220,11 @@ describe('B-1: the charge check and the alkylation from tags have a view', () =>
 })
 
 describe('B-3: every filtered table exports the rows shown', () => {
-  it('in the order shown, never over the file read', async () => {
+  it('in the order shown, and never over an existing file (the backend refuses, the page says so)', async () => {
     const mock = installMockBridge()
-    const writes = []
-    mock.saveFile = vi.fn(async () => '/d/out.tsv')
-    window.fastag.saveFile = mock.saveFile
-    window.fastag.writeSummary = vi.fn(async (dest, text) => void writes.push({ dest, text }))
+    // The table's own file exists (the mock serves it): never replaced.
+    mock.reportFiles = { '/d/t.tsv': 'k\tn\n' }
+    window.fastag.saveFile = vi.fn(async () => '/d/out.tsv')
     const rows = [['b', '2'], ['a', '1'], ['c', '3']]
     render(
       <DataTable
@@ -233,18 +233,18 @@ describe('B-3: every filtered table exports the rows shown', () => {
         ids={[0, 1, 2]}
         total={3}
         sort={{ column: 'n', desc: false }}
-        exportAs={{ name: '/d/t.shown.tsv', protect: ['/d/t.tsv'] }}
+        exportAs={{ name: '/d/t.shown.tsv' }}
       />
     )
     await click(screen.getByRole('button', { name: 'Export shown rows…' }))
     await flush()
-    expect(writes).toEqual([{ dest: '/d/out.tsv', text: 'Key\tN\na\t1\nb\t2\nc\t3\n' }])
+    expect(mock.summaryWrites).toEqual([{ dest: '/d/out.tsv', text: 'Key\tN\na\t1\nb\t2\nc\t3\n' }])
     expect(screen.getByText('3 rows written to /d/out.tsv, in the order shown.')).toBeDefined()
     window.fastag.saveFile = vi.fn(async () => '/d/t.tsv')
     await click(screen.getByRole('button', { name: 'Export shown rows…' }))
     await flush()
-    expect(screen.getByText(/^Not written: \/d\/t\.tsv is a file this view reads/)).toBeDefined()
-    expect(writes).toHaveLength(1)
+    expect(screen.getByText('Could not write the rows: A file with this name exists. Choose another name. (/d/t.tsv)')).toBeDefined()
+    expect(mock.summaryWrites).toHaveLength(1)
   })
 })
 
@@ -433,19 +433,6 @@ describe('review round 2', () => {
     expect(exportCell(col(true, '2.4 × 10⁻⁵'), 0)).toBe('2.4 × 10⁻⁵')
     expect(exportCell(col(false, 'A,B,C'), 0)).toBe('A,B,C')
   })
-  it('the Bins export protects every file the chart reads', async () => {
-    const mock = installMockBridge()
-    window.fastag.saveFile = vi.fn(async () => '/d/run.massgap.tsv')
-    const protects = []
-    window.fastag.writeSummary = vi.fn(async (_d, _t, p) => void protects.push(p))
-    render(<MassGapChart bins={[{ gap: 15.995, key: '15.9950', spectra: 3 }]} window={0.5} source="run.delta.tsv" sourcePath="/d/run.delta.tsv" sourcePaths={['/d/run.massgap.tsv', '/d/run.delta.tsv']} />)
-    await click(screen.getByRole('button', { name: 'Bins' }))
-    await click(screen.getByRole('button', { name: 'Export shown rows…' }))
-    await flush()
-    expect(screen.getByText(/^Not written: \/d\/run\.massgap\.tsv is a file this view reads/)).toBeDefined()
-    expect(protects).toEqual([])
-    void mock
-  })
   it('the Species tab bounds the evidence by the MS2 count when the log has no Species line', () => {
     installMockBridge()
     render(<SpeciesPanel report={speciesFromTsv(realSpecies, '/d/s.tsv')} enabled tooShort={null} contributed={null} totalMs2={139} />)
@@ -467,18 +454,6 @@ describe('review round 3', () => {
   it('a ranking reopened without its log suggests no database', () => {
     const o = buildOverview({ log: [], reports: [], species: speciesFromTsv(realSpecies, '/d/s.tsv'), census: null, params: { species: true }, instrument: null })
     expect(o.suggestions.find((s) => s.setting === 'database')).toMatchObject({ value: 'not suggested' })
-  })
-  it('the Mass-shift table export protects the sibling mass-gap report the view reads', async () => {
-    const mock = installMockBridge()
-    mock.reportFiles = { '/d/run.delta.tsv': humanDelta }
-    window.fastag.saveFile = vi.fn(async () => '/d/run.massgap.tsv')
-    window.fastag.writeSummary = vi.fn(async () => {})
-    render(<ReconView massgap={null} tables={{ delta: '/d/run.delta.tsv' }} onOpen={vi.fn()} />)
-    await flush()
-    await click(within(document.querySelector('.recon-tables')).getByRole('button', { name: 'Export shown rows…' }))
-    await flush()
-    expect(screen.getByText(/^Not written: \/d\/run\.massgap\.tsv is a file this view reads/)).toBeDefined()
-    expect(window.fastag.writeSummary).not.toHaveBeenCalled()
   })
   const base = {
     tab: 'results', setTab: vi.fn(), species: null, speciesRun: null, speciesOn: false, tooShort: null,
@@ -502,25 +477,9 @@ describe('review round 3', () => {
 })
 
 // Review round 4.
-import { ReadFilesContext } from './exportRows'
 import { sniffLongForm } from './workflowReports'
 
 describe('review round 4', () => {
-  it('an export never writes over any file the page reads, not only its own', async () => {
-    installMockBridge()
-    window.fastag.saveFile = vi.fn(async () => '/d/run.census_summary.tsv')
-    window.fastag.writeSummary = vi.fn(async () => {})
-    const rows = [['a']]
-    render(
-      <ReadFilesContext.Provider value={['/d/run.census_summary.tsv', '/d/run.recon.tsv']}>
-        <DataTable label="T" columns={[{ id: 'k', label: 'K', text: (i) => rows[i][0] }]} ids={[0]} total={1} exportAs={{ name: '/d/t.shown.tsv', protect: ['/d/t.tsv'] }} />
-      </ReadFilesContext.Provider>
-    )
-    await click(screen.getByRole('button', { name: 'Export shown rows…' }))
-    await flush()
-    expect(screen.getByText(/^Not written: \/d\/run\.census_summary\.tsv is a file this view reads/)).toBeDefined()
-    expect(window.fastag.writeSummary).not.toHaveBeenCalled()
-  })
   it('Open tags… reads a precursor charge check as a report, not as tags', () => {
     expect(sniffLongForm(checkHeader)).toBe(true)
     expect(sniffLongForm('spectrum\ttag\tevalue\n')).toBe(false)
@@ -552,42 +511,6 @@ describe('review round 5', () => {
     results: null, setResults: vi.fn(), running: false, busy: false, failure: null, setFailure: vi.fn(), copied: null, setCopied: vi.fn(),
     openResults: vi.fn(), openReport: vi.fn(), openLog: vi.fn()
   }
-  it('the Tags export sends every file the page reads to the backend', async () => {
-    const mock = installMockBridge()
-    mock.resultsColumns = ['spectrum', 'tag', 'evalue']
-    mock.resultsRows = [['controllerType=0 controllerNumber=1 scan=1', 'PEPT', '0.001']]
-    mock.nextPickOutput = '/d/run01.census_summary.tsv'
-    const seen = []
-    const orig = window.fastag.exportResults
-    window.fastag.exportResults = (...a) => {
-      seen.push(a[6])
-      return orig(...a)
-    }
-    render(
-      <ReadFilesContext.Provider value={['/d/run01.census_summary.tsv']}>
-        <ResultsTable path="/d/run01.tags.tsv" />
-      </ReadFilesContext.Provider>
-    )
-    await flush()
-    window.fastag.saveFile = vi.fn(async () => '/d/run01.census_summary.tsv')
-    await click(screen.getByRole('button', { name: 'Export shown rows…' }))
-    await flush()
-    expect(seen[0]).toEqual(expect.arrayContaining(['/d/run01.tags.tsv', '/d/run01.census_summary.tsv']))
-  })
-  it("the batch's mass-shift tables and the page's other files are protected from a report's export", async () => {
-    installMockBridge()
-    window.fastag.report = vi.fn(async () => checkHeader)
-    window.fastag.saveFile = vi.fn(async () => '/b/job2.delta.tsv')
-    window.fastag.writeSummary = vi.fn(async () => {})
-    render(<ResultTabs {...base5} tab="digest" reports={{ list: [parseReport(checkHeader, '/d/run01.check_header.tsv')], errors: [] }} batchDeltas={['/b/job2.delta.tsv']} />)
-    await flush()
-    await click(screen.getByText(/^All 139 spectra/))
-    await flush()
-    await click(screen.getAllByRole('button', { name: 'Export shown rows…' })[0])
-    await flush()
-    expect(screen.getByText(/^Not written: \/b\/job2\.delta\.tsv is a file this view reads/)).toBeDefined()
-    expect(window.fastag.writeSummary).not.toHaveBeenCalled()
-  })
   it('the Species tab says when the run log is not at hand', () => {
     installMockBridge()
     render(<SpeciesPanel report={speciesFromTsv(realSpecies, '/d/s.tsv')} enabled tooShort={null} contributed={null} totalMs2={null} />)

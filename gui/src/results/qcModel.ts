@@ -62,6 +62,8 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   if (!picked && !kept) return null
   const input = get('input')?.value ?? ''
   const mode = (get('pick_profile')?.value ?? 'legacy').trim()
+  // Thermo .raw: FASTag reads the vendor's centroids, whatever was acquired (FASTag.cpp, Thermo::open CENTROID).
+  if (/\.raw$/i.test(input.trim())) return 'Centroided: FASTag reads a Thermo .raw file as the vendor\'s centroided spectra.'
   if (!/\.mzpeak[\\/]?$/i.test(input.trim()) || mode === 'off')
     return 'Profile or centroided: not counted for this run. FASTag counts profile MS2 only on mzPeak input with Profile picking on; check the file\'s spectrum type before comparing its tag yield.'
   const profile = num((picked ?? kept)!.n) ?? 0
@@ -69,7 +71,7 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   const nPicked = num(picked?.value) ?? 0
   if (profile === 0) return 'Not marked as profile: no MS2 spectrum FASTag read was counted as profile data (empty spectra and spectra of unknown type are not counted).'
   if (nKept > 0)
-    return `Profile: ${int(nKept)} of ${int(profile)} MS2 spectra marked as profile could not be centroided and were tagged as profile data (Help, Run QC, says how that affects tag yield).`
+    return `Profile: ${int(nKept)} of ${int(profile)} MS2 spectra marked as profile could not be centroided and were left as profile data (Help, Run QC, says how that affects tag yield).`
   return `Profile, centroided before tagging: ${int(nPicked)} of ${int(profile)} MS2 spectra marked as profile were centroided by FASTag.`
 }
 

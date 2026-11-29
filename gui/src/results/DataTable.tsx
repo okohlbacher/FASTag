@@ -213,7 +213,6 @@ export default function DataTable({ label, columns, ids, total, empty, sort: ini
           <ExportShown
             spec={{
               name: exportAs.name,
-              protect: exportAs.protect,
               head: exportAs.head ?? columnsNow.current.map((c) => c.label),
               row: exportAs.row ?? ((id) => columnsNow.current.map((c) => exportCell(c, id)))
             }}

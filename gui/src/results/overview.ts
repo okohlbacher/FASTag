@@ -857,8 +857,10 @@ function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: 
     if (c.present.length === 0)
       return {
         ...base,
-        value: c.noCall > 0 ? 'no presence call' : 'none detected',
-        tone: 'nocall',
+        // The one species rule (speciesRule.ts): the call's own few_spectra no
+        // call reads as the Species tab says it, too little evidence.
+        value: c.runNoCall === 'few_spectra' ? 'too little evidence' : c.noCall > 0 ? 'no presence call' : 'none detected',
+        tone: c.runNoCall === 'few_spectra' ? 'low' : 'nocall',
         note: `${c.runNoCall ? `no call for the whole run (${c.runNoCall === 'few_spectra' ? 'too few spectra with taxon evidence' : c.runNoCall === 'low_resolution' ? 'the fragment tolerance is in Da' : c.runNoCall.replace(/_/g, ' ')})` : `no ${rank} was ${DECOY_CALL}; ${c.noCall} no call, ${c.notDetected} not detected`}. This does not establish absence.${caveat}`
       }
     // Present taxa level at the top: the calls stand, no single leader.

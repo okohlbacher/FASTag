@@ -93,17 +93,16 @@ describe('Mass shifts › By residue', () => {
         '229.1620,TMT6plex@N-term/K/T/H,135,26,48,19,17,9\n' +
         '229.1680,TMT6plex@N-term/K/S,240,58,37,24,41,17\n'
     )
-    expect(mock.summaryProtect[mock.summaryProtect.length - 1]).toEqual([DELTA])
     expect(screen.getByText(/^3 rows and 2 site columns written to/)).toBeTruthy()
   })
 
-  it('never writes over the table shown, and names a .tsv or .csv', async () => {
+  it('never writes over the table shown (nor any file that exists), and names a .tsv or .csv', async () => {
     const mock = await openMatrix()
     await click(screen.getByRole('button', { name: 'By residue' }))
     mock.nextPickOutput = DELTA
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await flush()
-    expect(screen.getByText(/is the mass-shift table shown/)).toBeTruthy()
+    expect(screen.getByText(/^Could not write the matrix: A file with this name exists\. Choose another name\./)).toBeTruthy()
     mock.nextPickOutput = '/d/m.txt'
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await flush()
@@ -201,16 +200,15 @@ describe('Mass shifts › By residue, pooled', () => {
     await click(screen.getByRole('button', { name: 'Add tables…' }))
     await waitFor(() => expect(screen.getByText('3 mass-shift tables')).toBeTruthy())
     await act(async () => void fireEvent.change(screen.getByRole('spinbutton', { name: 'Localized at least' }), { target: { value: '50' } }))
-    // A pooled table is never written over.
+    // A pooled table is never written over (it exists: never replace).
     mock.nextPickOutput = L3
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await flush()
-    expect(screen.getByText(/is a pooled mass-shift table/)).toBeTruthy()
+    expect(screen.getByText(/^Could not write the matrix: A file with this name exists\./)).toBeTruthy()
     mock.nextPickOutput = '/out/lens.by_residue.tsv'
     await click(screen.getByRole('button', { name: 'Export matrix…' }))
     await waitFor(() => expect(mock.summaryWrites).toHaveLength(2))
     expect(mock.summaryWrites.map((w) => w.dest)).toEqual(['/out/lens.by_residue.tsv', '/out/lens.by_residue.sources.tsv'])
-    expect(mock.summaryProtect[mock.summaryProtect.length - 1]).toEqual([L1, L2, L3])
     const [head, ...rows] = mock.summaryWrites[0].text.trim().split('\n').map((l) => l.split('\t'))
     expect(head.slice(0, 7)).toEqual(['delta', 'name', 'tables', 'spectra', 'localized', 'unlocalized', 'localized_pct'])
     for (const r of rows) expect(Number(r[4])).toBeGreaterThanOrEqual(50)

@@ -89,7 +89,8 @@ describe('Overview model: calls', () => {
         { rank: 'genus', taxid: 9605, name: 'Homo', observed: 9, adjusted: 9, q: 1, call: 'no_call', callReason: reason }
       ] }
     })
-    expect(tile(o, 'genus')).toMatchObject({ value: 'no presence call', tone: 'nocall' })
+    // few_spectra is the one species rule's too little evidence (as the Species tab says it).
+    expect(tile(o, 'genus')).toMatchObject(reason === 'few_spectra' ? { value: 'too little evidence', tone: 'low' } : { value: 'no presence call', tone: 'nocall' })
     expect(tile(o, 'genus').note).toContain('does not establish absence')
     expect(o.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
   })

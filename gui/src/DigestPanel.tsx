@@ -460,7 +460,7 @@ function MassGap({ report }: { report: Report }): JSX.Element {
               </button>
             )}
             <ExportShown
-              spec={{ name: exportName(report.path, 'gaps_shown'), protect: [report.path], head: ['gap_da', 'spectra'], row: (i) => [shown[i].key, String(shown[i].spectra)] }}
+              spec={{ name: exportName(report.path, 'gaps_shown'), head: ['gap_da', 'spectra'], row: (i) => [shown[i].key, String(shown[i].spectra)] }}
               ids={() => shown.map((_, i) => i)}
             />
           </div>
@@ -471,7 +471,6 @@ function MassGap({ report }: { report: Report }): JSX.Element {
           label="Export peaks…"
           spec={{
             name: exportName(report.path, 'peaks'),
-            protect: [report.path],
             head: ['gap_da', 'spectra', 'explained_by', 'alternatives', 'context'],
             row: (i) => [peaks[i].delta == null ? '' : String(peaks[i].delta), peaks[i].spectra == null ? '' : String(peaks[i].spectra), peaks[i].explainedBy, peaks[i].alternatives.join(', '), peaks[i].context]
           }}

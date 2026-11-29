@@ -122,7 +122,7 @@ function GlycoBody({ t, minFraction }: { t: Glyco; minFraction: number | null })
           </label>
         </div>
       </div>
-      <DataTable label="Glyco spectra" columns={cols} ids={rows} total={t.rows} sort={{ column: 'frac', desc: true }} empty="No spectrum matches these filters." keep={t} exportAs={{ name: exportName(t.path, 'glyco_shown'), protect: [t.path] }} />
+      <DataTable label="Glyco spectra" columns={cols} ids={rows} total={t.rows} sort={{ column: 'frac', desc: true }} empty="No spectrum matches these filters." keep={t} exportAs={{ name: exportName(t.path, 'glyco_shown') }} />
       {t.ionCounts.length > 0 && (
         <details className="raw">
           <summary>Oxonium ions among the flagged spectra ({fmt(t.ionCounts.length)} ions)</summary>

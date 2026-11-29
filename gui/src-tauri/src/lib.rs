@@ -91,8 +91,6 @@ pub fn run() {
         // second .setup() call silently dropped this one (the v1 settings
         // migration and the installed-app self-test never ran).
         .setup(|app| {
-            // The one rule of every save reads the run record (guard.rs).
-            guard::init(app.handle().clone());
             // Migrates a v1 settings file before the store first opens.
             settings::init(app.handle());
             // A run of an earlier session that the app did not see end (it

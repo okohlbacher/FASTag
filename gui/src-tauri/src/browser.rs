@@ -3029,7 +3029,6 @@ pub async fn results_open(
     path: String,
     on_event: tauri::ipc::Channel<BrowserEvent>,
 ) -> Result<ResultsHead, String> {
-    crate::guard::note_read(&path);
     let shared = state.0.clone();
     let emit: Emit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
@@ -3047,7 +3046,6 @@ pub async fn results_query(
     offset: usize,
     limit: usize,
 ) -> Result<ResultsPage, String> {
-    crate::guard::note_read(&path);
     let shared = state.0.clone();
     // The index build on a cold gigabyte file takes seconds: keep it off the
     // IPC thread. A query for a file being indexed waits for that build.
@@ -3064,7 +3062,6 @@ pub async fn table_query(
     offset: usize,
     limit: usize,
 ) -> Result<ResultsPage, String> {
-    crate::guard::note_read(&path);
     let side = state.inner().clone();
     tauri::async_runtime::spawn_blocking(move || side_query(&side, &path, &view, offset, limit))
         .await
@@ -3092,7 +3089,6 @@ pub async fn results_neighbours(
     row: Option<u32>,
     spectrum: String,
 ) -> Result<NavAnswer, String> {
-    crate::guard::note_read(&path);
     let shared = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || neighbours(&shared, &path, &view, row, &spectrum, Mode::Interactive))
         .await
@@ -3214,11 +3210,8 @@ pub(crate) fn export_to(
     cancel: &Cancel,
     progress: &dyn Fn(usize, usize),
 ) -> Result<usize, String> {
-    // Writing the view over its own source would truncate what it reads.
-    let same = crate::guard::same_file(path, dest);
-    if same {
-        return Err(format!("{dest} is the file being exported; choose another name"));
-    }
+    // Never replace (guard.rs): its own source exists, so it is refused too.
+    crate::guard::refuse_existing(dest)?;
     if cancel.is_cancelled() {
         return Err(CANCELLED.into());
     }
@@ -3245,9 +3238,9 @@ pub(crate) fn export_to(
         cells: Vec::new(),
         line: Vec::new(),
     };
-    // The one guarded write (guard.rs): the rule, a part file of this
-    // export's own beside dest (created new), the rule again at commit.
-    let (part, file) = crate::guard::begin(dest, &[])?;
+    // A new file (guard.rs): a part file of this export's own beside dest,
+    // moved into place at the end by a rename that never replaces.
+    let (part, file) = crate::guard::begin(dest)?;
     let mut file = Some(file);
     let err = |e: std::io::Error| format!("cannot write {dest}: {e}");
     let rerr = |e: std::io::Error| format!("cannot read {path}: {e}");
@@ -3479,23 +3472,16 @@ pub(crate) fn cancel_export(shared: &Shared, job_id: u64) -> bool {
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn results_export(
-    app: tauri::AppHandle,
     state: tauri::State<'_, BrowserCache>,
     path: String,
     view: ViewSpec,
     columns: Vec<String>,
     dest: String,
     format: Option<ExportFormat>,
-    protect: Option<Vec<String>>,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
-    let _ = &app;
-    // The files the page says it reads join the read registry with their
-    // identity now: the job's commit-time check keeps them (guard.rs).
-    for p in protect.as_deref().unwrap_or(&[]) {
-        crate::guard::note_read(p);
-    }
-    crate::guard::refuse(&dest, protect.as_deref().unwrap_or(&[]))?;
+    // Said before the job starts; the job's rename refuses a name taken since.
+    crate::guard::refuse_existing(&dest)?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });

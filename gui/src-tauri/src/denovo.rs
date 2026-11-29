@@ -499,7 +499,7 @@ pub fn convert(
 }
 
 fn same_file(a: &str, b: &str) -> bool {
-    crate::guard::same_file(a, b)
+    crate::report::same_file(a, b)
 }
 
 /// Refusals before a job starts: reads go to a .csv that is neither a
@@ -514,7 +514,8 @@ pub(crate) fn check_dest(source: &str, dest: &str) -> Result<(), String> {
     if Path::new(dest).is_dir() {
         return Err(format!("cannot write {dest}: it is a folder"));
     }
-    Ok(())
+    // Never replace (guard.rs).
+    crate::guard::refuse_existing(dest)
 }
 
 /// The reads of @p source to @p dest through a .part file of this export's
@@ -537,8 +538,8 @@ pub fn export_reads(
         return Err(format!("{source} is not a file"));
     }
     let total = meta.len();
-    // The one guarded write (guard.rs).
-    let (part, file) = crate::guard::begin(dest, &[])?;
+    // A new file (guard.rs): never over an existing name, not even one taken since.
+    let (part, file) = crate::guard::begin(dest)?;
     let run = || -> Result<DenovoSummary, String> {
         let werr = |e: std::io::Error| format!("cannot write {dest}: {e}");
         let mut w = BufWriter::with_capacity(4 << 20, file);
@@ -598,23 +599,15 @@ pub(crate) fn start_reads(shared: &Arc<browser::Shared>, source: &str, dest: &st
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn denovo_export(
-    app: tauri::AppHandle,
     state: tauri::State<'_, BrowserCache>,
     source: String,
     dest: String,
     format: DenovoFormat,
     top_n: u64,
     min_length: i64,
-    protect: Option<Vec<String>>,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
-    let _ = &app;
-    // The files the page says it reads join the read registry with their
-    // identity now: the job's commit-time check keeps them (guard.rs).
-    for p in protect.as_deref().unwrap_or(&[]) {
-        crate::guard::note_read(p);
-    }
-    crate::guard::refuse(&dest, protect.as_deref().unwrap_or(&[]))?;
+    check_dest(&source, &dest)?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });
@@ -801,7 +794,7 @@ mod tests {
         let src = tmp("job.tags.tsv");
         let dest = tmp("job.stitch.csv");
         std::fs::copy(format!("{DIR}/ecoli.res_conf.tags.tsv"), &src).unwrap();
-        std::fs::write(&dest, "old\n").unwrap();
+        std::fs::remove_file(&dest).ok();
         let shared = Arc::new(browser::Shared::default());
         let (emit, got) = collector();
         let opts = DenovoOptions { format: DenovoFormat::Stitch, top_n: 1, min_length: 8 };

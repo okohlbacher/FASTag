@@ -305,7 +305,6 @@ export default function SpeciesPanel({
           <ExportShown
             spec={{
               name: exportName(report.path, 'shown'),
-              protect: [report.path],
               head: ['rank', 'taxid', 'name', 'observed', 'adjusted', 'qvalue', ...(hasCalls ? ['call', 'call_reason'] : [])],
               row: (i) => {
                 const t = report.taxa[i]

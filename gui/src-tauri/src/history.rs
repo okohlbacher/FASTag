@@ -90,12 +90,6 @@ pub struct RunRecord {
     /// that file. Absent for a run that did not finish, and in older records.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_identities: Vec<crate::fasta::FileIdentity>,
-    /// The identity on disk of each file of the run (input, outputs, file
-    /// arguments) when it ended (guard.rs FileId as [device, inode], or
-    /// [volume serial, file index] on Windows): a file moved afterwards is
-    /// still refused as a save destination. Absent in older records.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub file_ids: Vec<[u64; 2]>,
 }
 
 impl RunRecord {
@@ -433,7 +427,6 @@ mod tests {
             databases: Vec::new(),
             tags_identity: None,
             open_identities: Vec::new(),
-            file_ids: Vec::new(),
         }
     }
 

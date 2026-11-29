@@ -359,7 +359,6 @@ pub async fn spectrum_peaks(
     native_id: String,
     params: Option<Map<String, Value>>,
 ) -> Result<SpectrumDump, String> {
-    crate::guard::note_read(&input);
     let r = resolve_binary(&app);
     let lru = state.lru.clone();
     tauri::async_runtime::spawn_blocking(move || dump_of(&r, &lru, &input, &native_id, params.as_ref()))

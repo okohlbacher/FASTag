@@ -43,7 +43,7 @@ function oracle(c: string) {
     tags: ((m) => (m[3] ? Number(m[3]) : Number(m[2]) - Number(/^Subsumed tags dropped: (\d+)/m.exec(log)?.[1] ?? 0)))(/^(\d+) MS2 spectra, (\d+) tags(?: -> (\d+) after filtering)?/m.exec(log)!),
     protease: call(protease, protease ?? '', 'no call'),
     label: call(lab, lab === 'label-free' ? 'none (label-free)' : (lab ?? ''), 'no call'),
-    genus: call(present ? present[2] : null, present?.[2] ?? '', genera.length ? (genera.some((r) => r[8] === 'no_call') ? 'no presence call' : 'none detected') : 'no genus', lowSpecies)
+    genus: call(present ? present[2] : null, present?.[2] ?? '', genera.length ? (genera.every((r) => r[8] === 'no_call' && r[9] === 'few_spectra') ? 'too little evidence' : genera.some((r) => r[8] === 'no_call') ? 'no presence call' : 'none detected') : 'no genus', lowSpecies)
   }
 }
 

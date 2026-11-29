@@ -51,7 +51,6 @@ pub(crate) fn read_report(path: &str) -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub fn report_text(path: String) -> Result<Option<String>, String> {
-    crate::guard::note_read(&path);
     read_report(&path)
 }
 
@@ -78,14 +77,14 @@ pub(crate) fn read_head(path: &str) -> Result<Option<String>, String> {
 
 #[tauri::command]
 pub fn report_head(path: String) -> Result<Option<String>, String> {
-    crate::guard::note_read(&path);
     read_head(&path)
 }
 
 /// Write the batch summary TSV (P2b), or a table the app exports (the
 /// residue matrix: .tsv or .csv), to @p dest, a file the user chose:
-/// to a part file of its own (`.fastag-<pid>-<nanos>.part` in its folder) first, renamed over @p dest once complete, so a failed
-/// write never leaves a truncated summary under the chosen name.
+/// as a new file (guard.rs write_new: never over an existing name; a part
+/// file of its own, moved into place when complete, so a failed write
+/// leaves nothing under the chosen name).
 ///
 /// @p protect: files the write must never replace (the corrections export
 /// passes the loaded SDRF): a @p dest that is one of them, by its path or
@@ -104,27 +103,35 @@ pub(crate) fn write_summary(dest: &str, text: &str, protect: &[String]) -> Resul
     if let Some(p) = protect.iter().find(|p| same_file(dest, p)) {
         return Err(format!("cannot write {dest}: it is {p}, which is never written (choose another name)"));
     }
-    // The one guarded write (guard.rs): the rule (files read for Results,
-    // run files, @p protect), a part file of its own, the rule again, rename.
-    crate::guard::guarded_write(dest, protect, |f| std::io::Write::write_all(f, text.as_bytes()).map_err(|e| format!("cannot write {dest}: {e}")))
+    crate::guard::write_new(dest, |f| std::io::Write::write_all(f, text.as_bytes()).map_err(|e| format!("cannot write {dest}: {e}")))
 }
 
 /// Whether @p a and @p b name the same file: the same path, or (both
 /// existing) the same file on disk, by device and inode on Unix and by the
 /// canonical path elsewhere (which resolves case and links on Windows).
 pub(crate) fn same_file(a: &str, b: &str) -> bool {
-    // One identity test for the whole app (guard.rs: device and inode, or
-    // volume serial and file index on Windows).
-    crate::guard::same_file(a, b)
+    if a == b {
+        return true;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) {
+            return x.dev() == y.dev() && x.ino() == y.ino();
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        if let (Ok(x), Ok(y)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+            return x == y;
+        }
+    }
+    false
 }
 
 #[tauri::command]
-pub async fn summary_write(app: tauri::AppHandle, dest: String, text: String, protect: Option<Vec<String>>) -> Result<(), String> {
-    let _ = &app;
-    // Off the main thread: the guard reads the run history.
-    tauri::async_runtime::spawn_blocking(move || write_summary(&dest, &text, protect.as_deref().unwrap_or(&[])))
-        .await
-        .map_err(|e| e.to_string())?
+pub fn summary_write(dest: String, text: String, protect: Option<Vec<String>>) -> Result<(), String> {
+    write_summary(&dest, &text, protect.as_deref().unwrap_or(&[]))
 }
 
 #[cfg(test)]
@@ -158,7 +165,11 @@ mod tests {
     #[test]
     fn summary_is_written_through_a_part_file() {
         let f = tmp("summary.tsv");
+        // Never replace: an existing file keeps its content.
         std::fs::write(&f, "old\n").unwrap();
+        assert!(write_summary(f.to_str().unwrap(), "x\n", &[]).unwrap_err().starts_with(crate::guard::EXISTS));
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "old\n");
+        std::fs::remove_file(&f).unwrap();
         write_summary(f.to_str().unwrap(), "file\tstatus\na.mzML\tdone\n", &[]).unwrap();
         assert_eq!(std::fs::read_to_string(&f).unwrap(), "file\tstatus\na.mzML\tdone\n");
         assert!(!std::path::Path::new(&format!("{}.part", f.display())).exists());
@@ -228,44 +239,6 @@ mod tests {
         assert!(e.starts_with(TOO_LARGE_PREFIX), "{e}");
         assert!(e.contains("the limit is 128 MB"), "{e}");
         std::fs::remove_file(&f).ok();
-    }
-
-    // A stale `<dest>.part` linked to a protected file is not written through.
-    #[cfg(unix)]
-    #[test]
-    fn summary_part_link_never_truncates_its_target() {
-        let src = tmp("source.tsv");
-        std::fs::write(&src, "spectrum\tdelta\nA\t1\n").unwrap();
-        let dest = tmp("shown.tsv");
-        let part = format!("{}.part", dest.display());
-        for hard in [true, false] {
-            std::fs::remove_file(&part).ok();
-            if hard {
-                std::fs::hard_link(&src, &part).unwrap();
-            } else {
-                std::os::unix::fs::symlink(&src, &part).unwrap();
-            }
-            let p = src.to_str().unwrap().to_string();
-            write_summary(dest.to_str().unwrap(), "x\n", std::slice::from_ref(&p)).unwrap();
-            assert_eq!(std::fs::read_to_string(&src).unwrap(), "spectrum\tdelta\nA\t1\n");
-            assert_eq!(std::fs::read_to_string(&dest).unwrap(), "x\n");
-            // The name is left as it was: nothing the export did not create is removed.
-            assert!(std::fs::symlink_metadata(&part).is_ok());
-        }
-        // A protected file named <dest>.part is neither written nor removed.
-        std::fs::remove_file(&part).ok();
-        std::fs::write(&part, "kept\n").unwrap();
-        write_summary(dest.to_str().unwrap(), "y\n", &[part.clone()]).unwrap();
-        assert_eq!(std::fs::read_to_string(&part).unwrap(), "kept\n");
-        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "y\n");
-        std::fs::remove_file(&part).ok();
-        // A name as long as the file system allows still exports.
-        let long = tmp(&format!("{}.tsv", "n".repeat(200)));
-        write_summary(long.to_str().unwrap(), "z\n", &[]).unwrap();
-        assert_eq!(std::fs::read_to_string(&long).unwrap(), "z\n");
-        std::fs::remove_file(&long).ok();
-        std::fs::remove_file(&src).ok();
-        std::fs::remove_file(&dest).ok();
     }
 
     // The corrections export (P4) never replaces the loaded SDRF: not by its

@@ -47,7 +47,6 @@ pub(crate) fn read_sdrf(path: &str) -> Result<Vec<u8>, String> {
 /// The SDRF's bytes as an ArrayBuffer (no JSON array of numbers).
 #[tauri::command]
 pub async fn sdrf_read(path: String) -> Result<tauri::ipc::Response, String> {
-    crate::guard::note_read(&path);
     tauri::async_runtime::spawn_blocking(move || read_sdrf(&path))
         .await
         .map_err(|e| e.to_string())?
@@ -95,15 +94,9 @@ pub(crate) fn find_dump(nodes: Option<&str>, names: Option<&str>, dirs: &[PathBu
 #[tauri::command]
 pub async fn taxonomy_dump(app: AppHandle, nodes: Option<String>, names: Option<String>) -> Result<Option<TaxonomyDump>, String> {
     let dirs = crate::species::taxonomy_dirs(&app);
-    let dump = tauri::async_runtime::spawn_blocking(move || find_dump(nodes.as_deref(), names.as_deref(), &dirs))
+    tauri::async_runtime::spawn_blocking(move || find_dump(nodes.as_deref(), names.as_deref(), &dirs))
         .await
-        .map_err(|e| e.to_string())??;
-    // The files actually read: given, inferred beside the given one, or found.
-    if let Some(d) = &dump {
-        crate::guard::note_read(&d.nodes_path);
-        crate::guard::note_read(&d.names_path);
-    }
-    Ok(dump)
+        .map_err(|e| e.to_string())?
 }
 
 #[cfg(test)]

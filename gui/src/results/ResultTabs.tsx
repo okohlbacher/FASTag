@@ -4,7 +4,7 @@
 // (GUI-DESIGN 3 S3), and the running state over the tabs while a single run
 // goes (S2).
 
-import { useCallback, useEffect, useMemo, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
+import { useEffect, useMemo, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import type { ResultsView, RunRecord, SpeciesReport, SpectrumSupport } from '../types'
 import ProductFiles from './ProductFiles'
 import type { LastRun } from '../run/runReducer'
@@ -23,10 +23,9 @@ import type { Evidence, Failure, Reports, Results } from '../run/useRun'
 import type { speciesReach } from '../paramLayout'
 import OverviewPanel from './OverviewPanel'
 import { daSpeciesTolerance, speciesMinSpectra, toleranceKnown, type Overview, type TileAction } from './overview'
-import ReconView, { siblingMassgap } from './ReconView'
+import ReconView from './ReconView'
 import ReportTable from './ReportTable'
 import { shownArtifact, workflowPaths, type WorkflowReports } from './workflowReports'
-import { ReadFilesContext, RegisterReadFilesContext } from './exportRows'
 import GlycoTable from './GlycoTable'
 import { TAB_LABEL, focusTab } from './tileLinks'
 import SpectrumPanel, { type SpectrumSource, type SpectrumTarget } from '../spectrum/SpectrumPanel'
@@ -272,9 +271,12 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     void window.fastag
       .historyOf(tagsShown)
       .catch(() => null)
-      .then((r) => {
+      .then(async (r) => {
         const s = r ? spectraOutput(r) : null
-        if (live) setSpectraFile(s ? { tags: tagsShown, path: s } : null)
+        // Only while this run is the file's newest writer: a later run that
+        // wrote the same spectra name made it that run's file.
+        const w = s ? await window.fastag.historyOf(s).catch(() => null) : null
+        if (live) setSpectraFile(s && r && (!w || w.id === r.id) ? { tags: tagsShown, path: s } : null)
       })
     return () => {
       live = false
@@ -295,18 +297,6 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
   // output of the run that wrote the ranking (its record), never the
   // ranking itself (a census row is no tag).
   const tagsPath = results?.path ?? (rec?.tags || null)
-  // Files a view reads beyond the page's own (registerReadFiles).
-  const [registered, setRegistered] = useState<Record<string, readonly string[]>>({})
-  const registerReadFiles = useCallback((key: string, paths: readonly string[]) => {
-    setRegistered((r) => {
-      const cur = r[key] ?? []
-      if (cur.length === paths.length && cur.every((x, i) => x === paths[i])) return r
-      const next = { ...r }
-      if (paths.length) next[key] = paths
-      else delete next[key]
-      return next
-    })
-  }, [])
   // A target of another file (a new run, another TSV) is not shown.
   const shownTarget = target && target.path === path ? target : null
   // view: the Tags table's sort and filters, whose order ◀ ▶ walk; null
@@ -403,29 +393,6 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     ? (p.activeInput ?? null)
     : (p.overview?.input ?? results?.input ?? speciesRun?.input ?? failedRun?.input ?? null)
   const artifact = shownArtifact(results?.path, wr, tables, reports.list)
-  // Every file the page reads: no export on it writes over one (review round 4).
-  // Round 5: also the tags and the spectra file the Spectrum tab reads, the
-  // batch's mass-shift tables By residue offers to pool, and what a view
-  // registers while it reads more (the tables pooled).
-  const hasMassgap = reports.list.some((r) => r.kind === 'massgap')
-  const readKey = [
-    results?.path,
-    ...workflowPaths(wr).map(([, q]) => q),
-    ...(wr.files ?? []).map((f) => f.path),
-    ...Object.values(tables),
-    ...reports.list.map((r) => r.path),
-    species?.path,
-    // The sibling mass-gap report only when Mass shifts reads it (no mass-gap report of its own).
-    tables.delta && !hasMassgap ? siblingMassgap(tables.delta) : undefined,
-    tagsPath,
-    source.input,
-    ...(p.batchDeltas ?? []),
-    ...Object.values(registered).flat()
-  ]
-    .filter((x): x is string => typeof x === 'string' && x !== '')
-  // JSON, not a join: a path may hold any character, a newline too (round 6).
-  const readJson = JSON.stringify([...new Set(readKey)])
-  const readFiles = useMemo(() => JSON.parse(readJson) as string[], [readJson])
   // C1 and M12: what the run shown did not write, and a cancelled last run.
   const noDb = running ? null : noDatabaseNotice(p.overview?.workflowId, p.overview?.params)
   // Not over the Removed or Incomplete banner of a table, which says it already.
@@ -598,8 +565,6 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
 
       {p.runningState}
 
-      <ReadFilesContext.Provider value={readFiles}>
-      <RegisterReadFilesContext.Provider value={registerReadFiles}>
       <div className="tabpanel" id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         <SpectrumLinkContext.Provider value={spectrumLink}>
         {tab === 'overview' && p.overview ? (
@@ -818,8 +783,6 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         )}
         </SpectrumLinkContext.Provider>
       </div>
-      </RegisterReadFilesContext.Provider>
-      </ReadFilesContext.Provider>
       {p.children}
       </div>
     </section>

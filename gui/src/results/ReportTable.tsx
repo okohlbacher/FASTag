@@ -17,7 +17,7 @@ import { EVALUE_TITLE, evalueText, spectrumHint } from '../ResultsTable'
 import { PARAM_BY_NAME, choiceText, humanName } from '../paramLayout'
 import ReportHeader from './ReportHeader'
 import ProductFiles from './ProductFiles'
-import { ExportShown, exportName, sameFileName, useProtectNow } from './exportRows'
+import { ExportShown, exportName } from './exportRows'
 import { evidenceText, isKitCallKey, kitCallOf, reporterChannels, unassessedKits, type ReporterChannel } from './calls'
 import { SHIFT_MIN_DA, shortlistFacts } from './overview'
 import { UnshiftedLine, listedGap } from './unshifted'
@@ -665,7 +665,7 @@ function AllValues({ groups, path }: { groups: QcGroup[]; path: string }): JSX.E
         )}
         {/* B-3: the values the filter shows, as the report has them. */}
         <ExportShown
-          spec={{ name: exportName(path, 'values_shown'), protect: [path], head: ['group', 'key', 'value', 'n', 'description'], row: (i) => [shownLines[i].g, shownLines[i].l.key, shownLines[i].l.value, shownLines[i].l.n, shownLines[i].l.desc] }}
+          spec={{ name: exportName(path, 'values_shown'), head: ['group', 'key', 'value', 'n', 'description'], row: (i) => [shownLines[i].g, shownLines[i].l.key, shownLines[i].l.value, shownLines[i].l.n, shownLines[i].l.desc] }}
           ids={() => shownLines.map((_, i) => i)}
         />
       </div>
@@ -914,8 +914,6 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
   const [saved, setSaved] = useState<{ ok: boolean; text: string } | null>(null)
   // The rows in the order the table shows them (the user's sort).
   const shownOrder = useRef<readonly number[] | null>(null)
-  // The table, its summary and every file the page reads.
-  const protectNow = useProtectNow([path, ...(summaryPath ? [summaryPath] : [])])
   async function exportShown(): Promise<void> {
     setSaved(null)
     const suffix = filter === 'candidates' ? 'triage_candidates' : filter === 'all' ? 'all' : filter
@@ -925,12 +923,8 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
     const text = [tsv.columns.join('\t'), ...order.map((i) => tsv.rows[i].map((v) => clean(v ?? '')).join('\t'))].join('\n') + '\n'
     const dest = await window.fastag.saveFile(`${stripExt(path)}.${suffix}.tsv`, ['tsv'])
     if (!dest) return
-    if (protectNow().some((p) => sameFileName(p, dest))) {
-      setSaved({ ok: false, text: `Not written: ${dest} is a file this view reads. Choose another name.` })
-      return
-    }
     try {
-      await window.fastag.writeSummary(dest, text, protectNow())
+      await window.fastag.writeSummary(dest, text)
       setSaved({ ok: true, text: `${fmtInt(order.length)} rows written to ${dest}, in the order shown.` })
     } catch (e) {
       setSaved({ ok: false, text: `Could not write the rows: ${e instanceof Error ? e.message : String(e)}` })
@@ -987,8 +981,8 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
 }
 
 /// The export of a report's shown rows in its own columns, as the file has them (B-3).
-function rawExport(tsv: Tsv, path: string, what: string): { name: string; protect: string[]; head: string[]; row(id: number): string[] } {
-  return { name: exportName(path, what), protect: [path], head: tsv.columns, row: (i) => tsv.columns.map((_, j) => tsv.rows[i][j] ?? '') }
+function rawExport(tsv: Tsv, path: string, what: string): { name: string; head: string[]; row(id: number): string[] } {
+  return { name: exportName(path, what), head: tsv.columns, row: (i) => tsv.columns.map((_, j) => tsv.rows[i][j] ?? '') }
 }
 
 /// @p shift: the gap column of a mass-shift table (Spectra per mass shift's

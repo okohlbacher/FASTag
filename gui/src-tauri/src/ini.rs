@@ -192,7 +192,7 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     let tmp = temp_ini(tmp_dir);
     std::fs::write(&tmp, ini_xml(&items)).map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
     // The CLI writes into the app's own temporary folder; the result reaches
-    // dest only through the one guarded write (guard.rs), never directly.
+    // dest only as a new file (guard.rs write_new), never directly.
     let written = temp_ini(tmp_dir);
     cmd.arg("-ini")
         .arg(&tmp)
@@ -215,7 +215,7 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     let _ = std::fs::remove_file(&written);
     let bytes = bytes?;
     let out = fix_declaration(&bytes).unwrap_or(bytes);
-    crate::guard::guarded_write(&dest.display().to_string(), &params.protect, |f| {
+    crate::guard::write_new(&dest.display().to_string(), |f| {
         std::io::Write::write_all(f, &out).map_err(|e| format!("cannot write {}: {e}", dest.display()))
     })?;
     Ok(IniExport { dest: dest.display().to_string(), items: items.len() })
@@ -226,8 +226,8 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
 #[tauri::command]
 pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Result<IniExport, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        // The rule first, for its message before any work (checked again at the write).
-        crate::guard::refuse(&dest, &params.protect)?;
+        // Never replace: said before the CLI runs (and again by the write).
+        crate::guard::refuse_existing(&dest)?;
         let r = fastag::resolve_binary(&app);
         if r.source == "missing" {
             return Err("the FASTag command-line tool is not in this app".to_string());

@@ -1,58 +1,23 @@
 // "Export shown rows…" for every filtered result table (B-3): the rows that
 // pass the table's filters, in the order shown, as TSV, or as CSV when the
-// file is named .csv. The file a table was read from is never written over
-// (the backend refuses it too: report.rs write_summary's protect list).
+// file is named .csv. Never over an existing file (owner decision: the
+// backend writes new files only, guard.rs write_new).
 
-import { createContext, useCallback, useContext, useRef, useState, type JSX } from 'react'
+import { useState, type JSX } from 'react'
 import { stripExt } from '../app/paths'
 import { delimited } from './shiftMatrix'
 
 export interface ExportSpec {
   /// The default file name (beside the table it comes from).
   name: string
-  /// The files the table was read from: never a destination.
-  protect: readonly string[]
   /// The header and the cells of a row, by row id (the file's own columns
   /// when the caller has them, else what the table shows).
   head: readonly string[]
   row(id: number): readonly string[]
 }
 
-/// Every file the Results page reads (tables, reports, summaries, the
-/// sibling mass-gap report): no export on the page writes over any of them
-/// (review round 4: an export's own sources are not enough, a view reads
-/// others beside them). ResultTabs provides it.
-export const ReadFilesContext = createContext<readonly string[]>([])
-
-/// A view that reads files of its own beyond the page's (the tables By
-/// residue pools) registers them under a key; an empty list removes them.
-export const RegisterReadFilesContext = createContext<(key: string, paths: readonly string[]) => void>(() => {})
-
-/// @p own and every file the page reads.
-export function useProtect(own: readonly string[]): string[] {
-  const page = useContext(ReadFilesContext)
-  return [...new Set([...own, ...page])]
-}
-
-/// The same, read when called (after a save dialog, when the page may have
-/// read more meanwhile).
-export function useProtectNow(own: readonly string[]): () => string[] {
-  const list = useProtect(own)
-  const ref = useRef(list)
-  ref.current = list
-  return useCallback(() => ref.current, [])
-}
-
 /// The default name of an export of @p source's rows: <stem>.<what>.tsv.
 export const exportName = (source: string, what: string): string => `${stripExt(source)}.${what}.tsv`
-
-/// One file name, for the page's own message only: exact (slashes aside),
-/// so a distinct name on a case-sensitive volume is never refused here. The
-/// backend refuses the same file by any spelling, case or link (guard.rs).
-export function sameFileName(a: string, b: string): boolean {
-  const norm = (p: string): string => p.replace(/\\/g, '/')
-  return norm(a) === norm(b)
-}
 
 /// Writes @p ids (in that order) as @p spec says to a file the user picks.
 /// Resolves with what to tell the user, or null when the dialog was
@@ -77,10 +42,9 @@ export async function exportRows(spec: ExportSpec, ids: readonly number[]): Prom
   if (!dest) return null
   const format = /\.csv$/i.test(dest) ? 'csv' : /\.tsv$/i.test(dest) ? 'tsv' : null
   if (!format) return { ok: false, text: `Not written: name the file .tsv or .csv (${dest}).` }
-  if (spec.protect.some((p) => sameFileName(p, dest))) return { ok: false, text: `Not written: ${dest} is a file this view reads. Choose another name.` }
   const text = delimited(head, body, format)
   try {
-    await window.fastag.writeSummary(dest, text, [...spec.protect])
+    await window.fastag.writeSummary(dest, text)
     return { ok: true, text: `${body.length.toLocaleString('en-US')} ${body.length === 1 ? 'row' : 'rows'} written to ${dest}, in the order shown.` }
   } catch (e) {
     return { ok: false, text: `Could not write the rows: ${e instanceof Error ? e.message : String(e)}` }
@@ -89,15 +53,7 @@ export async function exportRows(spec: ExportSpec, ids: readonly number[]): Prom
 
 /// The button and its outcome line. @p ids: the rows shown, in their order
 /// (a function, read when the button is pressed).
-export function ExportShown({ spec: own, ids, label = 'Export shown rows…' }: { spec: ExportSpec; ids: () => readonly number[]; label?: string }): JSX.Element {
-  const protectNow = useProtectNow(own.protect)
-  // The protect list as it is when the file is written (after the dialog).
-  const spec: ExportSpec = {
-    ...own,
-    get protect() {
-      return protectNow()
-    }
-  }
+export function ExportShown({ spec, ids, label = 'Export shown rows…' }: { spec: ExportSpec; ids: () => readonly number[]; label?: string }): JSX.Element {
   const [saved, setSaved] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   return (

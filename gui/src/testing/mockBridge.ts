@@ -332,6 +332,9 @@ function mockArgv(call: RunCall): string[] {
   return a
 }
 
+/// guard.rs EXISTS: what the backend says for a name that exists.
+export const EXISTS = 'A file with this name exists. Choose another name.'
+
 export function installMockBridge(): MockBridge {
   // One bridge per test: no table read under another test's files.
   forgetTables()
@@ -388,6 +391,9 @@ export function installMockBridge(): MockBridge {
   let held: ((error?: Error) => void)[] | null = null
   const heldProbes: (() => void)[] = []
 
+  // A file the mock serves exists: the backend never writes over one (guard.rs).
+  const mockExists = (p: string): boolean =>
+    Object.prototype.hasOwnProperty.call(mock.reportFiles, p) || Object.prototype.hasOwnProperty.call(mock.tagsFiles, p) || Object.prototype.hasOwnProperty.call(mock.sdrfFiles, p)
   const mock: MockBridge = {
     binaryInfo: { bin: '/mock/FASTag', source: 'env', ok: true, detail: 'FASTag 9.9.9 (mock)' },
     settings: { schemaVersion: 1, lastUsed: null, presets: {} },
@@ -636,6 +642,8 @@ export function installMockBridge(): MockBridge {
       if (!/\.(tsv|csv)$/i.test(dest)) return Promise.reject(new Error(`the summary is a .tsv or .csv file, not "${dest}"`))
       // As report.rs write_summary: never over a protected file (the SDRF).
       if (protect?.includes(dest)) return Promise.reject(new Error(`cannot write ${dest}: it is the loaded SDRF, which is never written`))
+      // As guard.rs write_new: never over a file that exists (one the mock serves).
+      if (mockExists(dest)) return Promise.reject(new Error(`${EXISTS} (${dest})`))
       mock.summaryWrites.push({ dest, text })
       return Promise.resolve()
     },
@@ -796,9 +804,8 @@ export function installMockBridge(): MockBridge {
     onMenu: on(menuListeners),
     // A job per export (browser.rs start_export): its id now, its events
     // on its own Channel after the reply.
-    exportResults: (path, view, columns, dest, format, onEvent, protect) => {
-      // As browser.rs refuse_protected: never over a file the Results page reads.
-      if (protect?.includes(dest)) return Promise.reject(new Error(`cannot write ${dest}: it is ${dest}, which the Results page reads (choose another name)`))
+    exportResults: (path, view, columns, dest, format, onEvent) => {
+      if (mockExists(dest)) return Promise.reject(new Error(`${EXISTS} (${dest})`))
       mock.exportCalls.push({ path, view, columns, dest })
       mock.exportFormats.push(format)
       const jobId = ++exportSeq
@@ -820,9 +827,8 @@ export function installMockBridge(): MockBridge {
     },
     // A reads job (denovo.rs start_reads): its id now; progress in bytes of
     // the file, then readsDone (the reads in readsWrites) or failed.
-    exportReads: (path, dest, format, topN, minLength, onEvent, protect) => {
-      // As browser.rs refuse_protected: never over a file the Results page reads.
-      if (protect?.includes(dest)) return Promise.reject(new Error(`cannot write ${dest}: it is ${dest}, which the Results page reads (choose another name)`))
+    exportReads: (path, dest, format, topN, minLength, onEvent) => {
+      if (mockExists(dest)) return Promise.reject(new Error(`${EXISTS} (${dest})`))
       mock.readsCalls.push({ path, dest, format, topN, minLength })
       const jobId = ++exportSeq
       mock.lastExportId = jobId

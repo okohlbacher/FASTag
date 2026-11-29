@@ -24,7 +24,8 @@ describe('round 12: Triage candidates go to a file for the second search', () =>
     mock.nextPickOutput = '/d/a.census_sorted.tsv'
     await click(screen.getByRole('button', { name: 'Export candidate table…' }))
     expect(mock.summaryWrites).toHaveLength(0)
-    expect(screen.getByRole('status').textContent).toMatch(/^Not written/)
+    // Never replace (guard.rs): the table exists, so the backend refuses it.
+    expect(screen.getByRole('status').textContent).toMatch(/A file with this name exists\. Choose another name\./)
     mock.nextPickOutput = '/d/a.triage_candidates.tsv'
     await click(screen.getByRole('button', { name: 'Export candidate table…' }))
     expect(mock.summaryWrites).toHaveLength(1)

@@ -5,7 +5,6 @@ import type { BrowserEvent, ResultsHead, ResultsPage, ResultsSort, ResultsView }
 import { baseName, DECIMAL } from './digestReport'
 import { HelpLink } from './help/HelpLink'
 import { READS_NAME, useExportJob, useExportJobs, type ExportJob } from './results/exportJobs'
-import { useProtect } from './results/exportRows'
 import { canExportReads, DENOVO_DEFAULTS, type DenovoFormat } from './export/denovo'
 import { dbCellsOf, dbHitText, dbHitTitle, parseDbProteins, proteinShort } from './results/dbProteins'
 
@@ -119,14 +118,14 @@ const HEAD_TITLE: Record<string, string> = {
   extended: 'The tag grew beyond its seed (Extension).',
   gapped: 'The tag spells two residues from one summed mass (a gap).',
   evalue: EVALUE_TITLE,
-  min_conf: 'The weakest step score of the tag, from 0 to 1 (1 = certain). A score of the whole tag, not the per-residue confidence.',
-  mean_conf: 'The average step score of the tag, from 0 to 1 (1 = certain). A score of the whole tag, not the per-residue confidence.',
+  min_conf: 'The weakest step score of the tag, from 0 to 1 (higher: a better mass fit and stronger peaks; not a probability, and I and L have the same mass). A score of the whole tag, not the per-residue confidence.',
+  mean_conf: 'The average step score of the tag, from 0 to 1 (higher: a better mass fit and stronger peaks; not a probability, and I and L have the same mass). A score of the whole tag, not the per-residue confidence.',
   fasta_hit: 'Whether the tag occurs in the protein database the run was given.',
   db_proteins: 'The database proteins the tag occurs in, with its position.',
   db_genes: 'The genes of those proteins.',
   db_protein_count: 'How many database proteins hold the tag.',
   proforma: 'The tag in ProForma notation: peptide notation with modifications.',
-  res_conf: 'Per-residue confidence: one value per residue, in percent (100 = certain).',
+  res_conf: 'Per-residue confidence: one value per residue, in percent (higher: better supported; not a probability, and I and L have the same mass).',
   usi: 'USI: a public link to the spectrum (Universal Spectrum Identifier).',
   series: 'Which ion series (b or y) the tag was read off, from a terminal anchor; - when not measured.',
   terminus: 'Every terminal anchor found for the tag.',
@@ -820,12 +819,6 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
       return n
     })
 
-  // Every file the Results page reads (results/exportRows.tsx): no export
-  // writes over one; read when the job starts, after the save dialog.
-  const pageFiles = useProtect([path])
-  const protectNow = useRef(pageFiles)
-  protectNow.current = pageFiles
-
   // Export what the table shows: this view's rows, in its order, in the shown
   // columns, as TSV or (a name ending in .csv) CSV. The backend writes it as
   // a job with progress and cancel; the renderer holds only a window.
@@ -834,8 +827,8 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
     const dest = await window.fastag.saveFile(`${stem}.shown.tsv`, ['tsv', 'csv'])
     if (!dest) return
     const format = dest.toLowerCase().endsWith('.csv') ? 'csv' : 'tsv'
-    // Every file the Results page reads, as it is after the dialog.
-    await exportJobs.start(path, view, shown.map((j) => columns[j]), dest, format, matched, protectNow.current)
+    // A new file only (the backend refuses an existing name).
+    await exportJobs.start(path, view, shown.map((j) => columns[j]), dest, format, matched)
   }
 
   const cancelExport = (): void => exportJobs.cancel(path)
@@ -867,7 +860,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
     const stem = path.endsWith('.tsv') ? path.slice(0, -4) : path
     const dest = await window.fastag.saveFile(`${stem}.${format}.csv`, ['csv'])
     if (!dest) return
-    await exportJobs.startReads(path, dest, { format, topN: readsTop, minLength: readsMin }, meta.total, protectNow.current)
+    await exportJobs.startReads(path, dest, { format, topN: readsTop, minLength: readsMin }, meta.total)
   }
   const startExport = (): void => void (kind === 'table' ? exportShown() : exportReads(kind))
 

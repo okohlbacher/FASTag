@@ -1,463 +1,258 @@
-//! The one rule every save and export keeps (review of the 1.16.5 UI-test
-//! fixes, F2), and the one way to write a file the user chose.
+//! Never replace (owner decision, 2026-11-29): every file the GUI exports or
+//! saves at a name the user chose is a new file. A name that exists is
+//! refused ("A file with this name exists. Choose another name."), whatever
+//! the save dialog asked. The file is written to a part file of its own
+//! beside the destination (created new, so never through an existing name
+//! or link) and moved into place by a rename that does not replace: a file
+//! that appears at the name between the check and the rename is refused too,
+//! and the part file is removed. Nothing the export did not create is ever
+//! removed or written.
 //!
-//! The rule: a destination that is the same file as one the app read for
-//! the Results page this session, or as an input, output or file argument
-//! of a run this app recorded or is running, is refused. "The same file" is
-//! its identity on disk (device and inode on Unix; volume serial number and
-//! file index on Windows), so another spelling, a symbolic or hard link, a
-//! case variant, or a file moved after it was read are all caught; a path
-//! whose identity cannot be read is compared by path (and canonical path).
-//! A destination that does not exist overwrites nothing and is allowed.
-//!
-//! The write: `guarded_write` (or `begin` and `Part::commit` for a writer
-//! that streams on a thread of its own) refuses, writes a part file of its
-//! own beside the destination (created new: never through an existing name
-//! or link, never removing a file it did not create), checks the rule again
-//! immediately before the rename, then renames it over the destination.
-//! Every writer of a user-chosen file goes through it; the lists the
-//! frontend sends are for its own messages, and are checked as well.
+//! The rename: renamex_np(RENAME_EXCL) on macOS, renameat2(RENAME_NOREPLACE)
+//! on Linux, MoveFileExW without MOVEFILE_REPLACE_EXISTING on Windows; where
+//! the call is not there or the file system does not support it, link() and
+//! unlink() of the part (link never replaces).
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Mutex, OnceLock};
 
-use tauri::AppHandle;
+/// What a refusal says.
+pub const EXISTS: &str = "A file with this name exists. Choose another name.";
 
-/// A file's identity on disk.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FileId(u64, u64);
-
-/// The identity of the file at @p path (links followed), when it can be read.
-pub fn file_id(path: &Path) -> Option<FileId> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        let m = std::fs::metadata(path).ok()?;
-        Some(FileId(m.dev(), m.ino()))
-    }
-    #[cfg(windows)]
-    {
-        use std::os::windows::io::AsRawHandle;
-        use windows_sys::Win32::Storage::FileSystem::{GetFileInformationByHandle, BY_HANDLE_FILE_INFORMATION};
-        let f = std::fs::File::open(path).ok()?;
-        // SAFETY: a valid open handle and a zeroed out-structure the call fills.
-        let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
-        let ok = unsafe { GetFileInformationByHandle(f.as_raw_handle() as _, &mut info) };
-        // FAT and exFAT give no stable index (0): no identity, the path decides.
-        if ok == 0 || (info.nFileIndexHigh == 0 && info.nFileIndexLow == 0) {
-            return None;
-        }
-        Some(FileId(info.dwVolumeSerialNumber as u64, ((info.nFileIndexHigh as u64) << 32) | info.nFileIndexLow as u64))
-    }
-    #[cfg(not(any(unix, windows)))]
-    {
-        let _ = path;
-        None
-    }
-}
-
-/// Whether @p a and @p b name the same file: the same path, the same
-/// identity on disk, or (an identity unreadable) the same canonical path.
-pub fn same_file(a: &str, b: &str) -> bool {
-    if a == b {
-        return true;
-    }
-    match (file_id(Path::new(a)), file_id(Path::new(b))) {
-        (Some(x), Some(y)) => x == y,
-        _ => matches!((std::fs::canonicalize(a), std::fs::canonicalize(b)), (Ok(x), Ok(y)) if x == y),
-    }
-}
-
-/// The app, for the run record; set once at start (lib.rs setup).
-static APP: OnceLock<AppHandle> = OnceLock::new();
-
-pub fn init(app: AppHandle) {
-    let _ = APP.set(app);
-}
-
-/// Every file a read command served this session, with its identity then
-/// (so a file moved or renamed afterwards is still known, and a file that
-/// later takes its old name is not).
-static READ: Mutex<Vec<(String, Option<FileId>)>> = Mutex::new(Vec::new());
-
-/// Record that @p path was read for the Results page. A path with no file
-/// (a probe for a sibling that is not there, a failed read) records nothing.
-pub fn note_read(path: &str) {
-    if path.trim().is_empty() || std::fs::metadata(path).is_err() {
-        return;
-    }
-    // Not while a write commits: a read noted now is either seen by that
-    // commit's check or reads the file the commit wrote.
-    let _w = COMMIT.lock().unwrap_or_else(|p| p.into_inner());
-    let id = file_id(Path::new(path));
-    let mut r = READ.lock().unwrap_or_else(|p| p.into_inner());
-    if !r.iter().any(|(p, i)| p == path && *i == id) {
-        r.push((path.to_string(), id));
-    }
-}
-
-/// Held from a commit's last check to its rename, and by note_read.
-static COMMIT: Mutex<()> = Mutex::new(());
-
-/// The runs this session started, from before their CLI starts (fastag.rs):
-/// their files are refused while they run and through the hand-over from
-/// their marker to their record, with or without a marker.
-static RUNS: Mutex<Vec<crate::history::RunRecord>> = Mutex::new(Vec::new());
-
-/// Record a run about to start.
-pub fn note_run(rec: &crate::history::RunRecord) {
-    RUNS.lock().unwrap_or_else(|p| p.into_inner()).push(rec.clone());
-}
-
-/// The identities of the files of @p rec now, for its record (history.rs file_ids).
-pub fn run_file_ids(rec: &crate::history::RunRecord) -> Vec<[u64; 2]> {
-    let mut v: Vec<[u64; 2]> = run_files(rec).iter().filter_map(|p| file_id(p)).map(|FileId(a, b)| [a, b]).collect();
-    v.sort();
-    v.dedup();
-    v
-}
-
-/// The folders of FASTag's own data the CLI reads without an argument
-/// naming the file (the taxonomy and species call tables, digest and
-/// alkylation data): nothing in them is a save destination.
-fn data_dirs(app: &AppHandle) -> Vec<PathBuf> {
-    let r = crate::fastag::resolve_binary(app);
-    let mut v = crate::species::taxonomy_dirs(app);
-    v.extend(crate::data::digest_dir(&r));
-    v.extend(crate::data::alkylation_dir(&r));
-    v.into_iter().filter_map(|d| std::fs::canonicalize(d).ok()).collect()
-}
-
-/// Whether @p dest lies in one of @p dirs (canonical paths; case as the file system stores it).
-fn inside(dest: &str, dirs: &[PathBuf]) -> Option<PathBuf> {
-    let parent = Path::new(dest).parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let p = std::fs::canonicalize(parent).ok()?;
-    dirs.iter().find(|d| p.starts_with(d)).cloned()
-}
-
-/// The identities of @p paths now (for a writer that checks them again at commit).
-fn ids_of(paths: &[String]) -> Vec<(String, Option<FileId>)> {
-    paths.iter().map(|p| (p.clone(), file_id(Path::new(p)))).collect()
-}
-
-/// Why @p dest may not be written, or Ok. @p extra: the files the page says
-/// it reads, with their identity when it was taken (checked too; the rule
-/// does not depend on them).
-fn refuse_with(dest: &str, extra: &[(String, Option<FileId>)]) -> Result<(), String> {
-    if std::fs::symlink_metadata(dest).is_err() {
-        return Ok(());
-    }
-    let dest_id = file_id(Path::new(dest));
-    // One stat per candidate: its identity (kept, or now), else its path.
-    let same = |p: &str, id: Option<FileId>| -> bool {
-        if p.is_empty() {
-            return false;
-        }
-        match (dest_id, id) {
-            (Some(x), Some(y)) => x == y,
-            _ => same_file(dest, p),
-        }
-    };
-    if let Some((p, _)) = extra.iter().find(|(p, id)| same(p, *id) || same(p, file_id(Path::new(p)))) {
-        return Err(format!("cannot write {dest}: it is {p}, which the Results page reads (choose another name)"));
-    }
-    let read = READ.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    if let Some((p, _)) = read.iter().find(|(p, id)| same(p, *id)) {
-        return Err(format!("cannot write {dest}: it is {p}, which the app has read for Results (choose another name)"));
-    }
-    let runs = RUNS.lock().unwrap_or_else(|p| p.into_inner()).clone();
-    if let Some((rec, p)) = runs.iter().find_map(|r| run_hit(dest, dest_id, r).map(|p| (r, p))) {
-        return Err(format!("cannot write {dest}: it is {}, a file of the run of {} (choose another name)", p.display(), rec.input));
-    }
-    let Some(app) = APP.get() else { return Ok(()) };
-    if let Some(d) = inside(dest, &data_dirs(app)) {
-        return Err(format!("cannot write {dest}: it is in {}, FASTag's own data (choose another folder)", d.display()));
-    }
-    if let Some(dir) = crate::history::dir(app) {
-        if let Some((rec, p)) = recorded_and_running(&dir).iter().find_map(|r| run_hit(dest, dest_id, r).map(|p| (r.clone(), p))) {
-            return Err(format!("cannot write {dest}: it is {}, a file of the run of {} (choose another name)", p.display(), rec.input));
-        }
+/// The refusal for @p dest when a file (or a link, or a folder) has that name.
+pub fn refuse_existing(dest: &str) -> Result<(), String> {
+    if std::fs::symlink_metadata(dest).is_ok() {
+        return Err(format!("{EXISTS} ({dest})"));
     }
     Ok(())
 }
 
-/// The file of run @p rec that @p dest (identity @p dest_id) is: by the
-/// identity each file had when the run ended (so a file moved since), else
-/// by its path now.
-fn run_hit(dest: &str, dest_id: Option<FileId>, rec: &crate::history::RunRecord) -> Option<PathBuf> {
-    if dest_id.is_some_and(|FileId(a, b)| rec.file_ids.contains(&[a, b])) {
-        return Some(PathBuf::from(dest));
-    }
-    run_files(rec).into_iter().find(|p| match (dest_id, file_id(p)) {
-        (Some(x), Some(y)) => x == y,
-        _ => same_file(dest, &p.display().to_string()),
-    })
-}
-
-/// Why @p dest may not be written, or Ok. @p extra: the files the page says
-/// it reads (checked too; the rule does not depend on them).
-pub fn refuse(dest: &str, extra: &[String]) -> Result<(), String> {
-    refuse_with(dest, &ids_of(extra))
-}
-
-/// Every run the app recorded (all of them) and every run still going (its
-/// marker holds its record, flattened beside host and pid: its outputs
-/// exist before its record does).
-fn recorded_and_running(dir: &Path) -> Vec<crate::history::RunRecord> {
-    let mut v = crate::history::list(dir, usize::MAX);
-    v.extend(crate::sweep::markers(dir).iter().filter_map(|m| marker_record(m)));
-    v
-}
-
-/// The run record of the marker @p m (sweep::mark_running).
-fn marker_record(m: &Path) -> Option<crate::history::RunRecord> {
-    serde_json::from_slice(&std::fs::read(m).ok()?).ok()
-}
-
-/// The files of a run: its input, its outputs, and every argument (an
-/// argument that names no file matches nothing); relative ones against its
-/// folder.
-fn run_files(rec: &crate::history::RunRecord) -> Vec<PathBuf> {
-    let cwd = rec.cwd.as_deref().map(Path::new);
-    let at = |a: &str| -> PathBuf {
-        let p = Path::new(a);
-        match (p.is_absolute(), cwd) {
-            (false, Some(c)) => c.join(p),
-            _ => p.to_path_buf(),
-        }
-    };
-    let mut v = vec![at(&rec.input)];
-    v.extend(rec.output_paths());
-    v.extend(rec.argv.iter().skip(1).filter(|a| !a.is_empty() && !a.starts_with('-')).map(|a| at(a)));
-    v
-}
-
-/// A part file being written for @p dest (begin); commit renames it over
-/// the destination, a drop without commit removes it (it is this writer's).
-pub struct Part {
-    path: PathBuf,
-    dest: String,
-    /// The page's files with their identity at begin: one moved onto the
-    /// destination while the part is written is still refused.
-    extra: Vec<(String, Option<FileId>)>,
+/// A part file being written for a new file at @p dest (begin); commit moves
+/// it into place without replacing, a drop without commit removes it.
+pub struct NewFile {
+    part: PathBuf,
+    dest: PathBuf,
     done: bool,
 }
 
-/// Refuse @p dest under the rule, then create a part file of this writer's
-/// own beside it (same folder, so the rename is atomic), never through a
-/// name that exists. Returns the part and its open file.
-pub fn begin(dest: &str, extra: &[String]) -> Result<(Part, std::fs::File), String> {
-    let extra = ids_of(extra);
-    refuse_with(dest, &extra)?;
-    if Path::new(dest).is_dir() {
-        return Err(format!("cannot write {dest}: it is a folder"));
-    }
+/// Refuse @p dest if it exists, then create a part file of this writer's own
+/// beside it (same folder, so the move is a rename). Returns it and its open file.
+pub fn begin(dest: &str) -> Result<(NewFile, std::fs::File), String> {
+    refuse_existing(dest)?;
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let dir = Path::new(dest).parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
-    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    let path = dir.join(format!(".fastag-{}-{nanos}-{}.part", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
+    let d = Path::new(dest);
+    let dir = d.parent().filter(|p| !p.as_os_str().is_empty()).unwrap_or(Path::new("."));
+    let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|t| t.as_nanos()).unwrap_or(0);
+    let part = dir.join(format!(".fastag-{}-{nanos}-{}.part", std::process::id(), SEQ.fetch_add(1, Ordering::Relaxed)));
     let f = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
-        .open(&path)
-        .map_err(|e| format!("cannot write {dest}: its temporary file {} could not be created: {e}", path.display()))?;
-    Ok((Part { path, dest: dest.to_string(), extra, done: false }, f))
+        .open(&part)
+        .map_err(|e| format!("cannot write {dest}: its temporary file {} could not be created: {e}", part.display()))?;
+    Ok((NewFile { part, dest: d.to_path_buf(), done: false }, f))
 }
 
-impl Part {
-    /// Check the rule again, immediately before the rename, and rename the
-    /// part over the destination. On a refusal or a failed rename the part
-    /// is removed and the destination left as it was.
+impl NewFile {
+    /// Move the part into place, never over a file that has the name by now.
     pub fn commit(mut self) -> Result<(), String> {
-        let _w = COMMIT.lock().unwrap_or_else(|p| p.into_inner());
-        refuse_with(&self.dest, &self.extra)?;
-        std::fs::rename(&self.path, &self.dest).map_err(|e| format!("cannot write {}: {e}", self.dest))?;
-        self.done = true;
-        Ok(())
-    }
-}
-
-impl Drop for Part {
-    fn drop(&mut self) {
-        if !self.done {
-            let _ = std::fs::remove_file(&self.path);
+        let dest = self.dest.display().to_string();
+        match rename_noreplace(&self.part, &self.dest) {
+            Ok(()) => {
+                self.done = true;
+                Ok(())
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Err(format!("{EXISTS} ({dest})")),
+            Err(e) => Err(format!("cannot write {dest}: {e}")),
         }
     }
 }
 
-/// The one way to write a file the user chose: refused under the rule, written
-/// through @p write to a part file of its own, the rule checked again, then
-/// renamed over @p dest. @p extra: the files the page says it reads.
-pub fn guarded_write(dest: &str, extra: &[String], write: impl FnOnce(&mut std::fs::File) -> Result<(), String>) -> Result<(), String> {
-    let (part, mut f) = begin(dest, extra)?;
+impl Drop for NewFile {
+    fn drop(&mut self) {
+        if !self.done {
+            let _ = std::fs::remove_file(&self.part);
+        }
+    }
+}
+
+/// The one way to write a file the user chose: a new file at @p dest, written
+/// through @p write. Published for every writer (F1's preset save included).
+pub fn write_new(dest: &str, write: impl FnOnce(&mut std::fs::File) -> Result<(), String>) -> Result<(), String> {
+    let (new, mut f) = begin(dest)?;
     write(&mut f)?;
     std::io::Write::flush(&mut f).map_err(|e| format!("cannot write {dest}: {e}"))?;
     drop(f);
-    part.commit()
+    new.commit()
+}
+
+/// Rename @p from to @p to unless @p to exists (ErrorKind::AlreadyExists).
+fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    match native_noreplace(from, to) {
+        Some(Ok(())) => Ok(()),
+        Some(Err(e)) if !unsupported(&e) => Err(e),
+        // No such call, or not on this file system: link (never replaces), then unlink.
+        _ => link_noreplace(from, to),
+    }
+}
+
+/// The fallback: a hard link at @p to (refused if it exists), then the part removed.
+fn link_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::hard_link(from, to)?;
+    let _ = std::fs::remove_file(from);
+    Ok(())
+}
+
+/// The call or the file system does not offer a rename that does not replace.
+fn unsupported(e: &std::io::Error) -> bool {
+    #[cfg(unix)]
+    {
+        matches!(e.raw_os_error(), Some(libc::EINVAL) | Some(libc::ENOSYS) | Some(libc::ENOTSUP))
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = e;
+        false
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+fn native_noreplace(from: &Path, to: &Path) -> Option<std::io::Result<()>> {
+    use std::os::unix::ffi::OsStrExt;
+    let (a, b) = (cstr(from.as_os_str().as_bytes())?, cstr(to.as_os_str().as_bytes())?);
+    // SAFETY: two NUL-terminated paths.
+    let r = unsafe { libc::renamex_np(a.as_ptr(), b.as_ptr(), libc::RENAME_EXCL) };
+    Some(if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) })
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn native_noreplace(from: &Path, to: &Path) -> Option<std::io::Result<()>> {
+    use std::os::unix::ffi::OsStrExt;
+    let (a, b) = (cstr(from.as_os_str().as_bytes())?, cstr(to.as_os_str().as_bytes())?);
+    // SAFETY: two NUL-terminated paths, relative to the working directory.
+    let r = unsafe { libc::renameat2(libc::AT_FDCWD, a.as_ptr(), libc::AT_FDCWD, b.as_ptr(), libc::RENAME_NOREPLACE) };
+    Some(if r == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) })
+}
+
+#[cfg(windows)]
+fn native_noreplace(from: &Path, to: &Path) -> Option<std::io::Result<()>> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_WRITE_THROUGH};
+    let w = |p: &Path| p.as_os_str().encode_wide().chain(std::iter::once(0)).collect::<Vec<u16>>();
+    let (a, b) = (w(from), w(to));
+    // SAFETY: two NUL-terminated wide paths; no MOVEFILE_REPLACE_EXISTING, so
+    // an existing destination fails with ERROR_ALREADY_EXISTS / ERROR_FILE_EXISTS.
+    let ok = unsafe { MoveFileExW(a.as_ptr(), b.as_ptr(), MOVEFILE_WRITE_THROUGH) };
+    Some(if ok != 0 {
+        Ok(())
+    } else {
+        let e = std::io::Error::last_os_error();
+        // 80 ERROR_FILE_EXISTS, 183 ERROR_ALREADY_EXISTS: std maps both to AlreadyExists.
+        Err(e)
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios", target_os = "linux", target_os = "android", windows)))]
+fn native_noreplace(_: &Path, _: &Path) -> Option<std::io::Result<()>> {
+    None
+}
+
+#[cfg(unix)]
+fn cstr(b: &[u8]) -> Option<std::ffi::CString> {
+    std::ffi::CString::new(b).ok()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// @p name in a folder of its own (tests run in parallel; part counts are per folder).
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("fastag-guard-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("fastag-guard-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
-        d.join(name)
+        let p = d.join(name);
+        std::fs::remove_file(&p).ok();
+        p
+    }
+
+    fn parts(dir: &Path) -> usize {
+        std::fs::read_dir(dir).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".part")).count()
     }
 
     #[test]
-    fn a_file_read_for_results_is_never_overwritten_by_any_spelling_or_after_a_move() {
-        let read = tmp("run01.census_summary.tsv");
-        std::fs::write(&read, "section\tkey\n").unwrap();
-        let p = read.display().to_string();
-        note_read(&p);
-        assert!(refuse(&p, &[]).unwrap_err().contains("which the app has read for Results"));
-        let dotted = format!("{}/./run01.census_summary.tsv", read.parent().unwrap().display());
-        assert!(refuse(&dotted, &[]).is_err());
+    fn a_new_name_is_written_and_an_existing_one_refused() {
+        let dest = tmp("new.tsv");
+        let d = dest.to_str().unwrap();
+        write_new(d, |f| std::io::Write::write_all(f, b"a\n").map_err(|e| e.to_string())).unwrap();
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "a\n");
+        // The name exists now: refused, the file as it was, no part file left.
+        let e = write_new(d, |f| std::io::Write::write_all(f, b"b\n").map_err(|e| e.to_string())).unwrap_err();
+        assert!(e.starts_with(EXISTS), "{e}");
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "a\n");
+        assert_eq!(parts(dest.parent().unwrap()), 0);
+        // A link or a folder at the name is refused the same way.
         #[cfg(unix)]
         {
             let link = tmp("link.tsv");
-            std::fs::remove_file(&link).ok();
-            std::os::unix::fs::symlink(&read, &link).unwrap();
-            assert!(refuse(link.to_str().unwrap(), &[]).is_err());
-            let hard = tmp("hard.tsv");
-            std::fs::remove_file(&hard).ok();
-            std::fs::hard_link(&read, &hard).unwrap();
-            assert!(refuse(hard.to_str().unwrap(), &[]).is_err());
+            std::os::unix::fs::symlink(&dest, &link).unwrap();
+            assert!(write_new(link.to_str().unwrap(), |_| Ok(())).unwrap_err().starts_with(EXISTS));
+            let dangling = tmp("dangling.tsv");
+            std::os::unix::fs::symlink(tmp("nowhere.tsv"), &dangling).unwrap();
+            assert!(write_new(dangling.to_str().unwrap(), |_| Ok(())).unwrap_err().starts_with(EXISTS));
         }
-        // Moved after it was read: its identity is still known.
-        let moved = tmp("archive.census_summary.tsv");
-        std::fs::rename(&read, &moved).unwrap();
-        assert!(refuse(moved.to_str().unwrap(), &[]).is_err());
-        // A new name, or another file the app did not read, is fine.
-        assert!(refuse(tmp("new.tsv").to_str().unwrap(), &[]).is_ok());
-        let other = tmp("other.tsv");
-        std::fs::write(&other, "x\n").unwrap();
-        assert!(refuse(other.to_str().unwrap(), &[]).is_ok());
-        assert!(refuse(other.to_str().unwrap(), &[other.display().to_string()]).unwrap_err().contains("the Results page reads"));
+        let dir = tmp("a-folder.tsv");
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(write_new(dir.to_str().unwrap(), |_| Ok(())).unwrap_err().starts_with(EXISTS));
     }
 
     #[test]
-    fn the_files_of_a_run_are_its_input_outputs_and_file_arguments() {
-        let input = tmp("a.mzML");
-        let fasta = tmp("db.fasta");
-        let out = tmp("a.tags.tsv");
-        for f in [&input, &fasta, &out] {
-            std::fs::write(f, "x").unwrap();
-        }
-        let rec: crate::history::RunRecord = serde_json::from_value(serde_json::json!({
-            "id": "r", "input": "a.mzML", "outputs": [out.display().to_string()], "cwd": input.parent().unwrap().display().to_string(),
-            "argv": ["FASTag", "-in", "a.mzML", "-fasta", fasta.display().to_string(), "-out", out.display().to_string(), "-tag_length", "3"],
-            "status": "ok", "exitCode": 0, "message": null, "start": 0, "end": 1, "cleanup": { "removed": [], "failed": [], "renamed": [] }
-        }))
-        .unwrap();
-        let files = run_files(&rec);
-        for f in [&input, &fasta, &out] {
-            assert!(files.contains(f), "{} in {files:?}", f.display());
-        }
-    }
-
-    #[test]
-    fn a_running_marker_gives_its_record_and_a_missing_file_is_not_noted() {
-        let dir = tmp("markers");
-        let out = tmp("live.tags.tsv");
-        let rec: crate::history::RunRecord = serde_json::from_value(serde_json::json!({
-            "id": "m", "input": "/d/a.mzML", "outputs": [out.display().to_string()], "argv": ["FASTag"],
-            "status": "failed", "exitCode": null, "message": null, "start": 7, "end": 0, "cleanup": { "removed": [], "failed": [], "renamed": [] }
-        }))
-        .unwrap();
-        let m = crate::sweep::mark_running(&dir, &rec).unwrap();
-        let got = marker_record(&m).expect("the marker's record");
-        assert_eq!(got.output_paths(), vec![out.clone()]);
-        assert!(recorded_and_running(&dir).iter().any(|r| r.id == "m"));
-        crate::sweep::clear_running(&m);
-        // A read of a path with no file notes nothing: a file that takes the name later may be written.
-        let later = tmp("later.massgap.tsv");
-        std::fs::remove_file(&later).ok();
-        note_read(later.to_str().unwrap());
-        std::fs::write(&later, "x").unwrap();
-        assert!(refuse(later.to_str().unwrap(), &[]).is_ok());
-        // A read file replaced by another at its name: the other may be written.
-        let old = tmp("replaced.tsv");
-        std::fs::write(&old, "a").unwrap();
-        note_read(old.to_str().unwrap());
-        std::fs::rename(&old, tmp("replaced.kept.tsv")).unwrap();
-        std::fs::write(&old, "b").unwrap();
-        assert!(refuse(old.to_str().unwrap(), &[]).is_ok());
-        // The page's file moved onto a destination being written: refused at commit.
-        let page = tmp("page.delta.tsv");
-        std::fs::write(&page, "p").unwrap();
-        let dest = tmp("moved-onto.tsv");
-        std::fs::remove_file(&dest).ok();
-        let (part, f) = begin(dest.to_str().unwrap(), &[page.display().to_string()]).unwrap();
+    fn a_file_created_after_the_check_is_not_replaced() {
+        let dest = tmp("race.tsv");
+        let (new, f) = begin(dest.to_str().unwrap()).unwrap();
         drop(f);
-        std::fs::rename(&page, &dest).unwrap();
-        assert!(part.commit().is_err());
-        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "p");
+        // Another program takes the name while the export writes.
+        std::fs::write(&dest, "theirs\n").unwrap();
+        let e = new.commit().unwrap_err();
+        assert!(e.starts_with(EXISTS), "{e}");
+        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "theirs\n");
+        assert_eq!(parts(dest.parent().unwrap()), 0);
     }
 
     #[test]
-    fn a_run_file_is_refused_after_a_move_and_from_the_start_of_its_run() {
-        let out = tmp("moved-run.tags.tsv");
-        std::fs::write(&out, "x").unwrap();
-        let input = tmp("live.mzML");
-        std::fs::write(&input, "x").unwrap();
-        let mut rec: crate::history::RunRecord = serde_json::from_value(serde_json::json!({
-            "id": "v", "input": input.display().to_string(), "outputs": [out.display().to_string()], "argv": ["FASTag"],
-            "status": "ok", "exitCode": 0, "message": null, "start": 9, "end": 10, "cleanup": { "removed": [], "failed": [], "renamed": [] }
-        }))
-        .unwrap();
-        rec.file_ids = run_file_ids(&rec);
-        assert_eq!(rec.file_ids.len(), 2);
-        // Moved after the run: refused at its new name by the identity the record keeps.
-        let archived = tmp("archive.tsv");
-        std::fs::rename(&out, &archived).unwrap();
-        let a = archived.display().to_string();
-        assert!(run_hit(&a, file_id(&archived), &rec).is_some());
-        // Not by path alone: an unrelated file at the old name has another identity.
-        std::fs::write(&out, "y").unwrap();
-        let o = out.display().to_string();
-        let mut plain = rec.clone();
-        plain.file_ids.clear();
-        assert!(run_hit(&a, file_id(&archived), &plain).is_none());
-        assert!(run_hit(&o, file_id(&out), &plain).is_some(), "the path the run names is still refused");
-        // A run this session started: its input refused from the start.
-        note_run(&rec);
-        assert!(refuse(&input.display().to_string(), &[]).unwrap_err().contains("a file of the run of"));
-    }
-
-    #[test]
-    fn guarded_write_commits_whole_or_not_at_all_and_never_through_a_link() {
-        let dest = tmp("shown.tsv");
-        std::fs::remove_file(&dest).ok();
-        guarded_write(dest.to_str().unwrap(), &[], |f| std::io::Write::write_all(f, b"a\n").map_err(|e| e.to_string())).unwrap();
-        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "a\n");
-        // A failing writer leaves the destination as it was and no part file.
-        let e = guarded_write(dest.to_str().unwrap(), &[], |_| Err("boom".into())).unwrap_err();
+    fn the_part_file_is_removed_on_an_error_and_never_left_behind() {
+        let dest = tmp("failed.tsv");
+        let e = write_new(dest.to_str().unwrap(), |_| Err("boom".into())).unwrap_err();
         assert_eq!(e, "boom");
-        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "a\n");
-        let parts = std::fs::read_dir(dest.parent().unwrap()).unwrap().filter_map(|e| e.ok()).filter(|e| e.file_name().to_string_lossy().ends_with(".part")).count();
-        assert_eq!(parts, 0);
-        // Refused at commit: a destination read while it was being written.
-        let (part, f) = begin(dest.to_str().unwrap(), &[]).unwrap();
-        drop(f);
-        note_read(dest.to_str().unwrap());
-        assert!(part.commit().is_err());
-        assert_eq!(std::fs::read_to_string(&dest).unwrap(), "a\n");
+        assert!(std::fs::symlink_metadata(&dest).is_err());
+        assert_eq!(parts(dest.parent().unwrap()), 0);
+        // A folder that is not there: no part, a clear message.
+        let e = write_new(tmp("no-such-dir").join("x.tsv").to_str().unwrap(), |_| Ok(())).unwrap_err();
+        assert!(e.contains("could not be created"), "{e}");
     }
 
     #[test]
-    fn file_identity_tells_one_file_by_any_name() {
-        let a = tmp("id-a.tsv");
-        std::fs::write(&a, "x").unwrap();
-        let b = tmp("id-b.tsv");
-        std::fs::remove_file(&b).ok();
-        std::fs::hard_link(&a, &b).unwrap();
-        assert!(same_file(a.to_str().unwrap(), b.to_str().unwrap()));
-        let c = tmp("id-c.tsv");
-        std::fs::write(&c, "x").unwrap();
-        assert!(!same_file(a.to_str().unwrap(), c.to_str().unwrap()));
+    fn every_platform_path_refuses_an_existing_name() {
+        // The native call of this platform (renamex_np, renameat2 or MoveFileExW).
+        let from = tmp("n-from.part");
+        let to = tmp("n-to.tsv");
+        std::fs::write(&from, "x").unwrap();
+        std::fs::write(&to, "kept").unwrap();
+        if let Some(r) = native_noreplace(&from, &to) {
+            assert_eq!(r.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        }
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "kept");
+        // The link fallback (no native call, or a file system without one).
+        assert_eq!(link_noreplace(&from, &to).unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "kept");
+        // And both move a part to a free name.
+        let free = tmp("n-free.tsv");
+        rename_noreplace(&from, &free).unwrap();
+        assert!(std::fs::symlink_metadata(&from).is_err());
+        assert_eq!(std::fs::read_to_string(&free).unwrap(), "x");
+        let from2 = tmp("n-from2.part");
+        std::fs::write(&from2, "y").unwrap();
+        let free2 = tmp("n-free2.tsv");
+        link_noreplace(&from2, &free2).unwrap();
+        assert!(std::fs::symlink_metadata(&from2).is_err());
+        assert_eq!(std::fs::read_to_string(&free2).unwrap(), "y");
     }
 }
