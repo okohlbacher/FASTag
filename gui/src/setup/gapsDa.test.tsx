@@ -9,6 +9,7 @@ import { PARAM_UI } from '../paramUi'
 import HelpView, { PAGE_OF } from '../help/HelpView'
 import { resetHelp, showHelpPage } from '../help/link'
 import { INSTRUMENTS, applyInstrument, matchesInstrument } from './presets'
+import { gapsDaCapabilityCheck } from '../inspector/checks'
 
 afterEach(() => resetHelp())
 
@@ -41,7 +42,7 @@ describe('gaps_da: Gaps at a Da tolerance', () => {
     const h = PARAM_UI['gaps_da'].help!
     expect(h.text).toMatch(/Off, the default/)
     expect(h.text).toMatch(/E-values are lower/)
-    expect(h.tip).toMatch(/1\.16\.5 and earlier/)
+    expect(h.tip).toMatch(/earlier versions/)
     for (const s of [h.text, h.tip ?? '', hintText('gaps_da', '')]) expect(s).not.toMatch(/(^|\s)-[a-z]/)
     expect(PARAM_UI['gaps'].help?.tip).toMatch(/Gaps at a Da tolerance/)
   })
@@ -63,8 +64,19 @@ describe('gaps_da: Gaps at a Da tolerance', () => {
     expect(gapped).toMatch(/Ion trap CID/)
     expect(gapped).toMatch(/param-gaps_da/)
     const presets = helpText('tags-instrument')
-    expect(presets).toMatch(/No preset changes gapped tags/)
+    expect(presets).toMatch(/No preset changes Gaps at a Da tolerance/)
     expect(presets).toMatch(/param-gaps_da/)
     expect(helpText('results-evalue')).toMatch(/Spectra tagged in Da \(ion trap\) have no gapped tags by default/)
+  })
+
+  it('warns, without holding the run, when the FASTag program has no gaps_da (older than the app)', () => {
+    expect(gapsDaCapabilityCheck({}, null)).toBeNull()
+    expect(gapsDaCapabilityCheck({}, ['gaps', 'gaps_da'])).toBeNull()
+    const c = gapsDaCapabilityCheck({}, ['gaps'])
+    expect(c?.level).toBe('warn')
+    expect(c?.detail).toMatch(/whatever the setting says/)
+    expect(c?.detail).not.toMatch(/(^|\s)-[a-z]/)
+    // No gaps at all: nothing to say.
+    expect(gapsDaCapabilityCheck({ gaps: '0' }, ['gaps'])).toBeNull()
   })
 })

@@ -674,6 +674,12 @@ pub(crate) fn build_args_for(p: &RunParams, engine_has: &dyn Fn(&str) -> bool) -
         if NOT_SETTABLE.contains(&name.as_str()) || unit_without_value(name, &p.params) {
             continue;
         }
+        // -gaps_da (1.16.6) is unknown to an older CLI (FASTAG_BIN), which aborts on it; such a CLI
+        // always tags Da spectra with gaps, i.e. as -gaps_da on, so leaving it out loses nothing that
+        // CLI could do. Help says that an older FASTag ignores the setting.
+        if name == "gaps_da" && !engine_has("gaps_da") {
+            continue;
+        }
         if t == "bool" {
             // presence-only flags: passing "false" would set them
             if value.as_bool() == Some(true) {
@@ -1616,6 +1622,19 @@ mod tests {
         let m = rp(r#"{"in":"i.mzML","out":"o.tsv"}"#);
         assert_eq!(build_args_for(&m, &|_| false), build_args(&m));
         assert_eq!(build_args_for(&m, &|_| true), vec!["-in", "i.mzML", "-out", "o.tsv", "-progress"]);
+    }
+
+    // -gaps_da is new in 1.16.6: an older CLI (FASTAG_BIN) without it is not given it (it would abort),
+    // the current one is; nothing else changes.
+    #[test]
+    fn gaps_da_is_given_only_to_a_cli_that_has_it() {
+        let p = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"gaps_da":"on","gaps":"1"}}"#);
+        let cur = build_args(&p);
+        assert_eq!(cur.iter().filter(|x| *x == "-gaps_da").count(), 1, "{cur:?}");
+        let old = build_args_for(&p, &|o| o != "gaps_da");
+        assert!(!old.contains(&"-gaps_da".to_string()), "{old:?}");
+        assert!(old.contains(&"-gaps".to_string()), "{old:?}");
+        assert_eq!(cur.len(), old.len() + 2);
     }
 
     #[test]

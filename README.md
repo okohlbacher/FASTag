@@ -106,9 +106,12 @@ the same or slightly better without them (preregistered held-out test on 1,080 C
 top-5 +0.0015, CPU -49 %). **The E-value scale changes there:** fewer candidate spellings mean every E-value of an
 ion-trap spectrum is smaller, so more ion-trap spectra pass a fixed cut such as E <= 0.01 (on CPTAC 60 % of the
 MS2 instead of 43 %), and those that pass are less often identified (59 % -> 51 % by MSFragger at 1 % FDR). The
-ranking does not change: the same number of best-scoring spectra is identified as often. Re-derive E-value
-thresholds for ion-trap data, or use `-gaps_da on` to keep the 1.16.5 scale. Orbitrap and other ppm MS2 are
-unchanged byte for byte.
+best-scoring spectra are as good as before: taking as many spectra by best E-value as passed E <= 0.01 with gaps,
+the same share is identified (individual spectra can change places, as their candidate counts change by different
+factors). Re-derive E-value thresholds for ion-trap data, or use `-gaps_da on` to keep the 1.16.5 scale. Orbitrap
+and other ppm MS2 are unchanged byte for byte. In a run that mixes ion-trap and ppm MS2, the ppm spectra keep their
+tags, but what is pooled over the run follows the ion-trap tags too: the `q_db` of `-entrapment_fasta`, the species,
+digest and label reports, the census summary and `-qc_out`.
 
 **Modifications.** `-fixed_modifications` (default `Carbamidomethyl (C)`) shifts
 a residue's mass; `-variable_modifications` adds a modified alternative, written

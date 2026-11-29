@@ -149,14 +149,14 @@ describe('shipped data before a run', () => {
     expect(files({ massgap_out: 'g.tsv' })).toEqual([])
     expect(files({ massgap_out: 'g.tsv', recon_out: 'r.tsv', recon_fasta: '/d/db.fasta' })).toEqual(['massgap_out:massgap_mods.tsv'])
     const values = { recon_out: 'r.tsv', recon_proteome: 'human' }
-    const held = preStartChecks({ input: '', values, supported: false, options: ['in', 'out', 'recon_out'], probe: null, data: FULL })
+    const held = preStartChecks({ input: '', values, supported: false, options: ['in', 'out', 'recon_out', 'gaps_da'], probe: null, data: FULL })
     expect(held.checks.map((c) => [c.id, c.level])).toEqual([['no-recon-proteome-option', 'block']])
     expect(held.checks[0].fix?.params).toEqual({ recon_proteome: '' })
     // Unknown options (not asked yet, or the probe failed): no check.
     expect(preStartChecks({ input: '', values, supported: false, options: null, probe: null, data: FULL }).checks).toEqual([])
-    expect(preStartChecks({ input: '', values, supported: false, options: ['in', 'recon_proteome'], probe: null, data: FULL }).checks).toEqual([])
+    expect(preStartChecks({ input: '', values, supported: false, options: ['in', 'recon_proteome', 'gaps_da'], probe: null, data: FULL }).checks).toEqual([])
     // Not sent (no placements): nothing to hold.
-    expect(preStartChecks({ input: '', values: { recon_proteome: 'human' }, supported: false, options: ['in'], probe: null, data: FULL }).checks).toEqual([])
+    expect(preStartChecks({ input: '', values: { recon_proteome: 'human' }, supported: false, options: ['in', 'gaps_da'], probe: null, data: FULL }).checks).toEqual([])
   })
 
   // Feedback 422372a2: -recon_proteome places the tags on a shipped proteome,

@@ -296,8 +296,8 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Gaps at a Da tolerance',
     depends: [{ on: 'gaps', note: 'only applies when tags may cross a gap' }],
     help: {
-      text: 'Whether spectra tagged with a tolerance in Da (ion-trap spectra while Tolerance by analyser is on, or every spectrum when the fragment tolerance is in Da) may have gapped tags. Off, the default, tags them without gaps; spectra tagged in ppm keep the Gaps setting. Without gaps such a spectrum has fewer candidate tags, so its E-values are lower than with FASTag 1.16.5 and earlier and more of them pass a fixed E-value cutoff.',
-      tip: 'Leave it off: at 0.5 Da almost every pair of peaks fits some pair of residues, so gaps took half the run time, and on 1,080 held-out ion-trap runs the tags agreed with the database search as often without them. On gives the tags and E-values of FASTag 1.16.5 and earlier.'
+      text: 'Whether spectra tagged with a tolerance in Da (ion-trap spectra while Tolerance by analyser is on, or every spectrum when the fragment tolerance is in Da) may have gapped tags. Off, the default, tags them without gaps; spectra tagged in ppm keep the Gaps setting. Without gaps such a spectrum has fewer candidate tags, so its E-values are lower than with earlier versions and more of them pass a fixed E-value cutoff. An older FASTag program set in place of the one the app ships always tags these spectra with gaps.',
+      tip: 'Leave it off: at 0.5 Da almost every pair of peaks fits some pair of residues, so gaps took half the run time, and on 1,080 held-out ion-trap runs the tags agreed with the database search as often without them. On gives the tags and E-values of earlier versions.'
     }
   },
   gap_penalty: {

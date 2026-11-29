@@ -110,10 +110,16 @@ TAXDB=$(abspath "$TAXDB") NODES=$(abspath "$NODES") NAMES=$(abspath "$NAMES") DI
 if [ "$FULLP" = 1 ]; then export FASTAG_FULL_PRECISION=1; else unset FASTAG_FULL_PRECISION; fi
 # auto: a baseline without -gaps_da (1.16.5 or earlier) tags MS2 at a Da tolerance with gaps, as the
 # candidate does with -gaps_da on; any other baseline is compared with the candidate's defaults.
-has_opt() { "$1" --helphelp 2>&1 | tr -d '\r' | grep -q -- "-$2 "; }
+# A binary whose --helphelp lists no options (no "-in" row) cannot be told apart: a usage error, not a guess.
 if [ "$CAND_ARGS" = auto ]; then
   CAND_ARGS=""
-  if has_opt "$CAND" gaps_da && ! has_opt "$BASE" gaps_da; then CAND_ARGS="-gaps_da on"; fi
+  HC=$("$CAND" --helphelp 2>&1 | tr -d '\r') HB=$("$BASE" --helphelp 2>&1 | tr -d '\r')
+  for h in "$HC" "$HB"; do
+    printf '%s\n' "$h" | grep -qE '^ +-in ' || { echo "baseline_identity: --helphelp lists no options; set FASTAG_IDENTITY_CANDIDATE_ARGS" >&2; exit 2; }
+  done
+  if printf '%s\n' "$HC" | grep -qE '^ +-gaps_da ' && ! printf '%s\n' "$HB" | grep -qE '^ +-gaps_da '; then
+    CAND_ARGS="-gaps_da on"
+  fi
 fi
 [ -z "$CAND_ARGS" ] || echo "baseline_identity: candidate runs with: $CAND_ARGS" >&2
 # Option names of --candidate-args (tokens starting with '-'), for masking them in spectra exports.
@@ -168,14 +174,14 @@ case_args() {
   read -r -a S <<< "$SPECIES_ARGS"
   CASE_ARGS=()
   case $c in
-    all_mzid) CASE_ARGS=("${C[@]}" -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -delta_out delta.tsv
+    all_mzid) CASE_ARGS=(${C[@]+"${C[@]}"} -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -delta_out delta.tsv
                          -digest_out digest.tsv -label_out label.tsv -massgap_out massgap.tsv
                          -glyco -glyco_out glyco.tsv -recon_id_out ids.mzid) ;;
-    idxml)    CASE_ARGS=("${C[@]}" -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -recon_id_out ids.idXML) ;;
-    mztab)    CASE_ARGS=("${C[@]}" -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -recon_id_out ids.mzTab) ;;
-    plain)    CASE_ARGS=("${C[@]}" -out tags.tsv) ;;
-    format)   CASE_ARGS=("${C[@]}" -proforma -res_conf -out tags.tsv) ;;
-    spectra_mzml) CASE_ARGS=("${C[@]}" -out tags.tsv -out_spectra spectra.mzML) ;;
+    idxml)    CASE_ARGS=(${C[@]+"${C[@]}"} -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -recon_id_out ids.idXML) ;;
+    mztab)    CASE_ARGS=(${C[@]+"${C[@]}"} -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -recon_id_out ids.mzTab) ;;
+    plain)    CASE_ARGS=(${C[@]+"${C[@]}"} -out tags.tsv) ;;
+    format)   CASE_ARGS=(${C[@]+"${C[@]}"} -proforma -res_conf -out tags.tsv) ;;
+    spectra_mzml) CASE_ARGS=(${C[@]+"${C[@]}"} -out tags.tsv -out_spectra spectra.mzML) ;;
     species)  CASE_ARGS=("${S[@]}" -species -taxdb "$TAXDB" -taxonomy_nodes "$NODES" -taxonomy_names "$NAMES"
                          -out tags.tsv -species_out species.tsv) ;;
     *) return 1 ;;

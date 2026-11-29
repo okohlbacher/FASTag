@@ -588,9 +588,9 @@ export const TAGS: HelpPage = {
             Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at the{' '}
             <L to="param-fragment_tolerance_itms">ion-trap tolerance</L> (0.5 Da by default) regardless of the preset;
             the preset sets the tolerance of all other spectra and of the placement and mass-shift reports. No preset
-            changes gapped tags: with Ion trap CID, and for every spectrum tagged in Da, tags cross no missing peak unless{' '}
-            <L to="param-gaps_da">{humanName('gaps_da')}</L> is on (Advanced › {groupOf('gaps_da')}; see{' '}
-            <L to="tags-gapped">Gapped tags</L>). See <L to="tags-tolerance">Choosing a fragment tolerance</L> and{' '}
+            changes <L to="param-gaps_da">{humanName('gaps_da')}</L> (Advanced › {groupOf('gaps_da')}), but a preset in Da
+            changes which spectra it applies to: with Ion trap CID every spectrum is tagged in Da, so by default no tag
+            crosses a missing peak (see <L to="tags-gapped">Gapped tags</L>). See <L to="tags-tolerance">Choosing a fragment tolerance</L> and{' '}
             <L to="tags-ions">Choosing ion series</L>.
           </p>
         </>
@@ -642,8 +642,11 @@ export const TAGS: HelpPage = {
             time. In a held-out test on 1,080 ion-trap runs, the tags agreed with the database search as often without
             them. With fewer candidate tags, the E-values of these spectra are lower than with FASTag 1.16.5 and earlier,
             so a fixed E-value cutoff lets more of their tags through.
-            Spectra tagged in ppm keep the Gaps setting. Turn {humanName('gaps_da')} on for the tags and E-values of
-            earlier versions.
+            Spectra tagged in ppm keep the Gaps setting, but in a run with both kinds, figures pooled over the whole run
+            (the database q-values with an entrapment database, the species, digest and label reports, the census
+            summary and Run QC) follow the ion-trap tags too. Turn {humanName('gaps_da')} on for the tags and E-values
+            of earlier versions. A FASTag program older than the app (named by <C>FASTAG_BIN</C>) has no such setting
+            and tags these spectra with gaps; the check before the run says so.
           </p>
           <p>
             Species detection leaves gapped tags out by default, and the digest report never counts them: the two

@@ -305,6 +305,25 @@ export function reconProteomeCapabilityCheck(values: Record<string, ParamValue>,
   }
 }
 
+/// Gaps at a Da tolerance (gaps_da, 1.16.6) on a FASTag program whose
+/// --helphelp does not list it (an older FASTAG_BIN): the app does not send
+/// the setting (fastag.rs build_args_for), and that program tags every
+/// spectrum it tags in Da with gapped tags, whatever the field says. Shown,
+/// never blocking: the run works, as with 1.16.5. @p options: null while
+/// unknown (no check).
+export function gapsDaCapabilityCheck(values: Record<string, ParamValue>, options: readonly string[] | null | undefined): Check | null {
+  if (!options || options.includes('gaps_da') || !isActive('gaps', values)) return null
+  return {
+    id: 'no-gaps-da-option',
+    level: 'warn',
+    title: 'This FASTag program tags spectra in Da with gapped tags',
+    detail:
+      'It is older than the app and has no Gaps at a Da tolerance setting: the spectra it tags in Da (ion-trap spectra, or every spectrum when the fragment tolerance is in Da) get gapped tags whatever the setting says, and their E-values are on the scale of earlier versions. The run is not held. Use the FASTag the app ships for tags without them.',
+    faq: 'faq-inspector',
+    source: 'the FASTag program and the settings'
+  }
+}
+
 /// ETD/ECD spectra are read as b/y ions, so their tags are unreliable:
 /// under the ion series by (the default; ax, removed, reads by too), or
 /// under auto on an input without activation metadata (MGF and mzPeak are
@@ -397,6 +416,8 @@ export function preStartChecks(o: {
   const noReconProteome = reconProteomeCapabilityCheck(values, o.options)
   if (noReconProteome) checks.push(noReconProteome)
   checks.push(...missingDataChecks(noReconProteome ? { ...values, recon_proteome: '' } : values, o.data))
+  const noGapsDa = gapsDaCapabilityCheck(values, o.options)
+  if (noGapsDa) checks.push(noGapsDa)
 
   // From the settings alone: needs no probe.
   if (values['species'] === true && unit === 'Da') {

@@ -4944,7 +4944,9 @@
    "tests": [
     "vitest:setup/gapsDa.test.tsx#is off by default in the manifest",
     "vitest:setup/gapsDa.test.tsx#the Ion trap CID preset sets 0.5 Da",
-    "vitest:setup/gapsDa.test.tsx#Help explains it where gapped tags"
+    "vitest:setup/gapsDa.test.tsx#Help explains it where gapped tags",
+    "vitest:setup/gapsDa.test.tsx#warns, without holding the run",
+    "cargo:src/fastag.rs#fn gaps_da_is_given_only_to_a_cli_that_has_it"
    ]
   },
   {

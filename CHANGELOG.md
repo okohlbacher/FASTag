@@ -16,10 +16,13 @@
   spectrum is lower, so more of them pass a fixed cut (E <= 0.01: 60 % instead of 43 % of the CPTAC MS2) and fewer
   of those are identified (59 % -> 51 %); thresholds tuned on ion-trap output of 1.16.5 or earlier need
   re-deriving, or use `-gaps_da on`. The complement-window probe keeps its gaps, so a run's measured window is
-  unchanged. Desktop app: Advanced › Tagging, advanced › Gaps at a Da tolerance (Off); Help explains it under
-  Gapped tags, the Instrument presets (Ion trap CID tags without gaps) and the E-value. The identity harness
-  (`tools/baseline_identity.sh`) runs the candidate with `-gaps_da on` only against a baseline that has no
-  `-gaps_da`.
+  unchanged. In a run that mixes ion-trap and ppm MS2 the ppm spectra keep their tags, but what is pooled over the
+  run follows the ion-trap tags (the `q_db` of `-entrapment_fasta`, species, digest and label reports, census
+  summary, `-qc_out`). Desktop app: Advanced › Tagging, advanced › Gaps at a Da tolerance (Off); Help explains it
+  under Gapped tags, the Instrument presets (Ion trap CID tags without gaps) and the E-value. A FASTag set by
+  `FASTAG_BIN` that has no `-gaps_da` is not given the option (it would abort on it) and the check before the run
+  says that it tags spectra in Da with gaps. The identity harness (`tools/baseline_identity.sh`) runs the candidate
+  with `-gaps_da on` only against a baseline that has no `-gaps_da`.
 - **Atomic outputs: a failed or cancelled run no longer touches earlier results.** Every file a run writes (the
   tag table, `-recon_out`, `-delta_out`, `-delta_spectra_out`, `-delta_counts_out`, `-recon_id_out`,
   `-out_spectra`, `-digest_out`, `-label_out`, `-massgap_out`, `-glyco_out`, `-species_out`, the census files,
