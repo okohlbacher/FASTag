@@ -423,8 +423,10 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
       ? r.ok
         ? { ...x, stale: false, incomplete: false, removed: undefined, gen: x.gen + 1 }
         : r.cleanup?.unchanged?.includes(x.path)
-          ? // The earlier table is there, complete (review round 5): read afresh.
-            { ...x, stale: false, incomplete: false, removed: undefined, gen: x.gen + 1 }
+          ? // The earlier table is there as it was (review round 5): read
+            // afresh, still incomplete if it was (round 10: a partial an
+            // earlier run left is no complete table now).
+            { ...x, stale: false, removed: undefined, gen: x.gen + 1 }
           : { ...x, incomplete: true, removed: gone(x.path) }
       : x
   const name = baseName(j.input)

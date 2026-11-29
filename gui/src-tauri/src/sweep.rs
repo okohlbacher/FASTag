@@ -310,11 +310,13 @@ fn written_by_interrupted(p: &Path, rec: &RunRecord) -> bool {
 /// written while @p rec went: a CLI killed with the app leaves them.
 fn staged_of(p: &Path, rec: &RunRecord) -> Vec<PathBuf> {
     let Some(d) = p.parent() else { return Vec::new() };
+    // `.<name>.fastag-tmp-`: the whole name or its stem (review round 10).
+    let name = p.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
     let stem = p.file_stem().and_then(|s| s.to_str()).unwrap_or_default().to_string();
     let Ok(rd) = std::fs::read_dir(if d.as_os_str().is_empty() { Path::new(".") } else { d }) else { return Vec::new() };
     rd.filter_map(|e| e.ok())
         .map(|e| e.path())
-        .filter(|c| c.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!(".{stem}.fastag-tmp-"))))
+        .filter(|c| c.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(&format!(".{name}.fastag-tmp-")) || n.starts_with(&format!(".{stem}.fastag-tmp-"))))
         .filter(|c| written_by_interrupted(c, rec))
         .collect()
 }
@@ -349,14 +351,18 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
         let interrupted = rec.status == Status::Failed && rec.message.as_deref() == Some(INTERRUPTED);
         // A partial the cleanup of a cancelled or failed run could not
         // remove (a lock at the time) is a leftover once it can be (round 4).
-        // And one it changed and left (a CLI that writes in place, round 9).
-        let failed_here: Vec<PathBuf> = outputs::resolve(&rec.cleanup.failed, cwd).into_iter().chain(outputs::resolve(&rec.cleanup.left, cwd)).collect();
+        // A cancelled or failed run's outputs are not offered (review round
+        // 10): one it changed is left as it is and marked incomplete, and
+        // one another process put there is no leftover. A partial an older
+        // version's cleanup could not remove still is; so is what an
+        // interrupted run wrote while it went (the app was killed: a CLI that
+        // writes in place may have left a partial; its staged files).
+        let failed_here: Vec<PathBuf> = outputs::resolve(&rec.cleanup.failed, cwd);
         for p in rec.output_paths() {
             let mut cands = vec![with_suffix(&p, ".part"), outputs::incomplete_name(&p)];
             if interrupted {
                 cands.extend(staged_of(&p, &rec));
             }
-            // Only the file that run left (written while it went, round 5).
             if !newer.contains(&p) && failed_here.contains(&p) && written_by_interrupted(&p, &rec) {
                 cands.push(p.clone());
             }
@@ -492,6 +498,28 @@ mod tests {
         r.start = history::now_ms() - 60_000;
         r.end = history::now_ms();
         r
+    }
+
+    // Review round 10: the CLI's staged files of an interrupted run, by
+    // either spelling of the name (whole name or stem), are offered; one
+    // older than the run is not.
+    #[test]
+    fn an_interrupted_runs_staged_files_are_offered() {
+        let d = tmp("staged");
+        let app = d.join("appdata");
+        let r = interrupted("1-1", &d);
+        history::append(&app, &r).unwrap();
+        let a = d.join(".a.tags.tsv.fastag-tmp-9-0a1b2c3d.tsv");
+        let b = d.join(".a.tags.fastag-tmp-9-0a1b2c3e.tsv");
+        let old = d.join(".a.tags.tsv.fastag-tmp-8-0a1b2c3f.tsv");
+        for f in [&a, &b, &old] {
+            std::fs::write(f, "staged").unwrap();
+        }
+        set_mtime(&old, r.start - 3_600_000);
+        let l = leftovers(&app);
+        assert!(l.contains(&a) && l.contains(&b), "{l:?}");
+        assert!(!l.contains(&old));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     fn shown(v: &[PathBuf]) -> Vec<String> {

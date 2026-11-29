@@ -211,6 +211,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   const pushLog = (...lines: string[]): void => live.current.append(lines)
   // A Run click is checking for existing outputs: a second click waits.
   const checking = useRef(false)
+  // A batch pass has started (set at once, before its first await): a
+  // single run whose checks were still going then does not start (review
+  // round 10: a History Re-run and the batch at once).
+  const batchStarted = useRef(false)
   // The command line the run in flight was given.
   const command = useRef<string[] | undefined>(undefined)
   // The last error line and the last line of each stream, stderr and
@@ -808,6 +812,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       refuseMissing(goneNow)
       return false
     }
+    if (batchStarted.current) return false
     beforeStart?.()
     view.setLogJob(null)
     hooks.onStart?.()
@@ -860,6 +865,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     }
     window.fastag.saveLast(lastOf(values))
     view.setLogJob(null)
+    batchStarted.current = true
     dispatch({ type: 'BATCH_RUNNING', on: true })
     // Snapshot the queue we're running and key status updates by input path (the
     // queue is dedup'd on input). A thrown preview/species must still release the
@@ -997,6 +1003,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     } finally {
       if (batchCancel.current) ended.cancelled = true
       dispatch({ type: 'BATCH_RUNNING', on: false, ended: ended.ran > 0 ? ended : undefined })
+      batchStarted.current = false
       batchCancel.current = false
       stopAfter.current = false
       setStopAfterShown(false)

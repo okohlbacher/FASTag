@@ -308,33 +308,45 @@ pub fn remove_temps(paths: &[PathBuf], inputs: &[PathBuf], before: &[PathBuf], s
     gone
 }
 
-/// The CLI's staged files of the run of process @p pid beside @p paths
-/// (`.<name>.fastag-tmp-<pid>-<random><ext>`, OutputGuard.cpp; a file or a
-/// folder): its own, by the process id in the name, left when it was killed
-/// before it could remove them. Removed; returns those removed.
-pub fn remove_staged(paths: &[PathBuf], pid: u32) -> Vec<String> {
-    let tag = format!(".fastag-tmp-{pid}-");
+/// The hidden staged entries beside @p paths (`.<name>.fastag-tmp-*`), as
+/// they are now: those of a run's start are never its own.
+pub fn staged_of(paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut dirs: Vec<&Path> = paths.iter().filter_map(|p| p.parent()).collect();
     dirs.sort();
     dirs.dedup();
-    let mut gone = Vec::new();
+    let mut found = Vec::new();
     for d in dirs {
         let Ok(rd) = std::fs::read_dir(if d.as_os_str().is_empty() { Path::new(".") } else { d }) else { continue };
         for e in rd.filter_map(|e| e.ok()) {
-            let n = e.file_name();
-            let Some(n) = n.to_str() else { continue };
-            if !n.starts_with('.') || !n.contains(&tag) {
-                continue;
+            if e.file_name().to_str().is_some_and(|n| n.starts_with('.') && n.contains(".fastag-tmp-")) {
+                found.push(e.path());
             }
-            let p = e.path();
-            let ok = match e.file_type() {
-                Ok(t) if t.is_dir() => std::fs::remove_dir_all(&p).is_ok(),
-                Ok(_) => std::fs::remove_file(&p).is_ok(),
-                Err(_) => false,
-            };
-            if ok {
-                gone.push(p.display().to_string());
-            }
+        }
+    }
+    found
+}
+
+/// The CLI's staged files of the run of process @p pid beside @p paths
+/// (`.<name>.fastag-tmp-<pid>-<random><ext>`, OutputGuard.cpp; a file or a
+/// folder), left when it was killed before it could remove them: its own
+/// by the process id in the name, not there at its start (@p before),
+/// written since @p since (two seconds of slack), and neither an output nor
+/// an input of the run (review round 10). Removed; returns those removed.
+pub fn remove_staged(paths: &[PathBuf], inputs: &[PathBuf], pid: u32, before: &[PathBuf], since: std::time::SystemTime) -> Vec<String> {
+    let tag = format!(".fastag-tmp-{pid}-");
+    let since = since.checked_sub(std::time::Duration::from_secs(2)).unwrap_or(since);
+    let mut gone = Vec::new();
+    for p in staged_of(paths) {
+        let own = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains(&tag));
+        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+        let fresh = m.modified().is_ok_and(|t| t >= since);
+        let declared = paths.iter().any(|o| o == &p || same_file(o, &p)) || is_input(&p, inputs);
+        if !own || !fresh || declared || before.contains(&p) {
+            continue;
+        }
+        let ok = if m.is_dir() { std::fs::remove_dir_all(&p).is_ok() } else { std::fs::remove_file(&p).is_ok() };
+        if ok {
+            gone.push(p.display().to_string());
         }
     }
     gone
@@ -354,6 +366,7 @@ pub fn incomplete_name(p: &Path) -> PathBuf {
 /// (remove_staged, remove_temps with @p temps_before). Inputs and anything
 /// that is not a regular file are never touched.
 pub fn cleanup(paths: &[PathBuf], inputs: &[PathBuf], before: &[(PathBuf, FileId)], pid: u32, temps_before: &[PathBuf], since: std::time::SystemTime) -> Cleanup {
+    // temps_before: temps_of and staged_of at the run's start.
     let mut c = Cleanup::default();
     for path in paths {
         if !is_regular_file(path) || is_input(path, inputs) {
@@ -362,7 +375,7 @@ pub fn cleanup(paths: &[PathBuf], inputs: &[PathBuf], before: &[(PathBuf, FileId
         let same = before.iter().any(|(p, id)| p == path && file_id(path).as_ref() == Some(id));
         (if same { &mut c.unchanged } else { &mut c.left }).push(path.display().to_string());
     }
-    c.removed = remove_staged(paths, pid);
+    c.removed = remove_staged(paths, inputs, pid, temps_before, since);
     c.removed.extend(remove_temps(paths, inputs, temps_before, since));
     c
 }
@@ -584,10 +597,14 @@ mod tests {
         assert_eq!(before.len(), 2);
         std::fs::remove_file(&qc).unwrap();
         std::fs::write(&qc, "partial").unwrap();
+        std::fs::write(d.join(".a.tags.fastag-tmp-77-0a1b2c3d.tsv"), "another run's").unwrap();
+        // Review round 10: one there before the run (its pid reused) stays.
+        std::fs::create_dir_all(d.join(".archive.fastag-tmp-4242-results")).unwrap();
+        let at_start = staged_of(&paths);
         std::fs::write(d.join(".a.tags.fastag-tmp-4242-0a1b2c3d.tsv"), "staged").unwrap();
         std::fs::create_dir_all(d.join(".a.d.fastag-tmp-4242-0a1b2c3e")).unwrap();
-        std::fs::write(d.join(".a.tags.fastag-tmp-77-0a1b2c3d.tsv"), "another run's").unwrap();
-        let c = cleanup(&paths, &[], &before, 4242, &[], std::time::SystemTime::now());
+        let c = cleanup(&paths, &[], &before, 4242, &at_start, std::time::SystemTime::now() - std::time::Duration::from_secs(1));
+        assert!(d.join(".archive.fastag-tmp-4242-results").exists());
         assert_eq!(c.unchanged, vec![tags.display().to_string()]);
         assert_eq!(c.left, vec![qc.display().to_string()]);
         assert_eq!(std::fs::read_to_string(&qc).unwrap(), "partial", "never deleted");

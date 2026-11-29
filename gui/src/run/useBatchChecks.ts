@@ -153,10 +153,23 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
       if (await refresh([file])) return `${file} changed on disk after its checks; it is checked again in Inputs. Run the remaining files once it is.`
       const { caps: c, values: v } = latest.current
       if (!c?.probeInput || probesRef.current[file] || typeof window.fastag.probeInput !== 'function') return null
-      const st = typeof window.fastag.pathStatus === 'function' ? await window.fastag.pathStatus([file]).catch(() => []) : []
-      const r = await window.fastag.probeInput(file, null).catch((e: unknown) => ({ ok: false, supported: true, timed_out: false, code: null, reason: e instanceof Error ? e.message : String(e), stdout: '' }))
-      if (!r.ok && r.reason && /superseded/i.test(r.reason)) return null
-      const probed: Probed = { ...(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }), stamp: st[0] ? stampOf(st[0]) : '' }
+      const stat = async (): Promise<string> => {
+        const st = typeof window.fastag.pathStatus === 'function' ? await window.fastag.pathStatus([file]).catch(() => []) : []
+        return st[0] ? stampOf(st[0]) : ''
+      }
+      const stamp = await stat()
+      // Superseded by the single-file inspector's probe: asked again (round
+      // 10: never a pass on no answer).
+      let r: Awaited<ReturnType<typeof window.fastag.probeInput>> | null = null
+      for (let n = 0; n < 5; n++) {
+        r = await window.fastag.probeInput(file, null).catch((e: unknown) => ({ ok: false, supported: true, timed_out: false, code: null, reason: e instanceof Error ? e.message : String(e), stdout: '' }))
+        if (r.ok || !r.reason || !/superseded/i.test(r.reason)) break
+        await new Promise((res) => setTimeout(res, 300))
+      }
+      if (!r || (!r.ok && r.reason && /superseded/i.test(r.reason))) return `${baseName(file)} could not be checked before its job; run the remaining files again.`
+      // Changed while it was read: not run on that answer (round 10).
+      if ((await stat()) !== stamp) return `${file} changed on disk while it was checked; it is checked again in Inputs. Run the remaining files once it is.`
+      const probed: Probed = { ...(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }), stamp }
       setProbes((m) => ({ ...m, [file]: probed }))
       const found = preStartChecks({ input: file, values: v, supported: true, options: c.options.length ? c.options : null, probe: probed.report ?? null, probeError: probed.error ?? null }).checks
       const answered = latest.current.answered

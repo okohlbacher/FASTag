@@ -858,7 +858,7 @@ pub fn start_run(
     // GUI-DESIGN 6.6).
     lifetime::die_with_parent(&mut cmd);
     let run_start = std::time::SystemTime::now();
-    let temps_before = outputs::temps_of(&paths);
+    let temps_before: Vec<PathBuf> = outputs::temps_of(&paths).into_iter().chain(outputs::staged_of(&paths)).collect();
     let (mut child, job) = lifetime::spawn_cli(cmd).map_err(|e| e.to_string())?;
     // Held by the slot (kill_run) and the coordinator until the run ends.
     let job = Arc::new(job);
