@@ -15,6 +15,10 @@ name: test-matrix
 # caches ci.yml keeps and built when missing.
 
 on:
+  # Until this file is on main (workflow_dispatch needs it there), a push to
+  # the branch that adds it runs it. Remove before merging.
+  push:
+    branches: [feat/test-spec-harness]
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
@@ -183,7 +187,7 @@ jobs:
   # the e2e suite runs in WebKit and Chromium there too.
   gui-replay:
     needs: cli
-    if: ${{ always() && (github.event_name == 'schedule' || inputs.gui) }}
+    if: ${{ always() && (github.event_name != 'workflow_dispatch' || inputs.gui) }}
     runs-on: macos-15
     timeout-minutes: 45
     defaults:
@@ -232,7 +236,7 @@ jobs:
   # Linux: the app built from this ref (debug), its CLI the real one of the
   # cli job's source, driven through WebKitWebDriver.
   gui-linux:
-    if: ${{ github.event_name == 'schedule' || inputs.gui }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.gui }}
     runs-on: ubuntu-22.04
     timeout-minutes: 75
     env:
@@ -313,7 +317,7 @@ jobs:
   # bundled CLI, driven through msedgedriver. A release, not this ref: ci.yml
   # builds a Windows installer only for tags and dry runs.
   gui-windows:
-    if: ${{ github.event_name == 'schedule' || inputs.gui }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.gui }}
     runs-on: windows-2022
     timeout-minutes: 75
     env:
