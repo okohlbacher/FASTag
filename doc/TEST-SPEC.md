@@ -1,0 +1,788 @@
+# FASTag test specification
+
+Status: 2026-11-29, FASTag 1.16.5. This is the human half of the spec. The
+machine half is [test/spec/matrix.yaml](../test/spec/matrix.yaml): every item
+below has an ID there, with the tests that cover it.
+[test/spec/coverage.py](../test/spec/coverage.py) checks each of those
+references and reports the IDs that nothing covers. `ctest -R spec_coverage_test`
+fails when this document and the matrix name different IDs.
+
+Goal: every mode, every input and every output of the CLI is tested against a
+stated oracle, on every platform FASTag ships for. The GUI must show every
+result a run writes, and every number it shows must equal the file.
+
+## 1. Scope and rules
+
+- **What is tested.** The CLI (`FASTag`) has 193 options in 30 groups
+  (`gui/src/params.generated.json`, `gui/src/paramLayout.ts` SECTIONS), 7
+  workflows and 5 auxiliary modes. The desktop app has 4 Setup steps, 10
+  Results tabs with their sub-views, History, Batch, Help and Feedback, in
+  2 themes and at several window sizes.
+- **Public data only.** Small fixtures live in the repository
+  (`test/fixtures`, see its README). Larger files are pinned by URL and sha256
+  (section 3). No private or vendor-confidential file is used.
+- **CI runs on GitHub-hosted runners only.** There are three tiers (6.6):
+  - **Pull requests.** The fast tier runs inside ctest
+    (`spec_fast_test`, about 10 s, offline).
+  - **The CLI matrix.** `.github/workflows/test-matrix.yml` runs on four
+    platforms, nightly and on dispatch.
+  - **The GUI matrix.** `.github/workflows/gui-matrix.yml` runs the real app
+    on Linux and Windows and the replay on macOS. It is a target of its own:
+    a feature-release tag vX.Y.0, a pull request labelled `gui-full-test`,
+    or a dispatch. It never runs nightly or on every pull request.
+
+  The release workflows are not changed, and neither matrix gates them.
+- **Test changes and fixes are kept apart.** A defect the new tests find is
+  not fixed on the test branch. It goes to `output/test-spec/DEFECTS.md`
+  with a repro, and the test marks it as a known defect: `xfail` in the
+  matrix, `test.fail` in Playwright, or `KNOWN_GAPS` in the oracle. The test
+  then fails as soon as the defect is fixed, so the marker is removed together
+  with the fix.
+
+## 2. Oracles
+
+Every item names what decides pass or fail:
+
+| Oracle | What it checks | Where |
+|---|---|---|
+| **byte identity** | Two runs that must agree write the same bytes, after masking timing and thread rows. Examples: the same run twice, `-threads 1` against `-threads 4`, `-write_ini` then `-ini`, the GUI's run against the CLI running the GUI's argv, the release baseline. | `same_as` in the matrix, `contracts.compare`; `baseline_identity_test`, `score_identity_test` |
+| **contract** | An output file on its own. It parses. Its header is the documented one, including the columns that the run's options add, in the CLI's order (`src/FASTagReports.cpp` `tagHeader_`). Its values are in their domains. Examples: confidences in [0,1], `res_conf` with one value per residue, a ProForma string spelling the tag (I/L as J), an E-value at or below `-max_evalue` (with the gap penalty taken off for gapped rows), at most `-max_tags` tags per spectrum, tag lengths within seed + 2 × extension, every `check_*` row `ok`. | `test/spec/contracts.py` `CONTRACTS`, `TABLES` |
+| **invariant** | A relation between outputs, or between an output and stdout. The tag count on stdout, minus the subsumed tags, equals the rows of `-out`. The census has one row per MS/MS spectrum (`ms2_total`), and its status counts equal the summary's `count_*`. The ranking is a permutation of the census with ranks 1..N. Glyco rows match the `Glyco:` line. Every placed spectrum carries a reported tag (and with `-subsume_tags off`, every placed tag). Every kept shortlist protein is in the reduced FASTA, which the engine configuration names. `-out_spectra` holds exactly the spectra with tags. Every `-> file` on stdout exists. | `contracts.INVARIANTS` |
+| **error contract** | A refusal or failure. It gives the documented exit code (README "Exit codes": 1, 2, 3, 4, 5, 6, 11, 13) and names the reason, and the fix where the CLI gives one, on stderr. A refusal before tagging leaves no output behind (`no_files`). Exit 13 (an empty shortlist) writes the tags and the shortlist but not the reduced FASTA or the configuration, and the case asserts exactly that. | `expect.exit`, `stderr`, `no_files`, `absent` |
+| **alternatives** | Builds differ in what they can read: a Thermo `.raw` needs the .NET runtime, a Bruker `.d` needs OpenTIMS. Such a case passes only if it ends in one of its documented branches (read, or the named refusal). The branch taken goes to `_branch.txt` and the results JSON. A refusal branch marked `unless_capability` is not acceptable when the runner is told that the build has that reader (`--capability thermo --capability bruker`). test-matrix.yml passes both for every bundle, because they all ship the readers, so a broken reader fails. | `expect.alternatives` |
+| **CLI = GUI** | Each workflow has a CLI reference case (`gui_ref` in the matrix). The argv the GUI starts for that workflow must give the CLI the same settings as that case. `oracle.normalizeArgv` decides this:<br>• it leaves out `-out`, `-threads`, `-progress`, `-data_paths` and options at their CLI default;<br>• a repeated option counts by its last value;<br>• an option the manifest does not know stays in, marked `?`;<br>• input files, `-in` included, are compared by their content hash on the real app, and by name in the replay, whose paths are virtual.<br>On macOS the argv comes from the shipped Rust `build_args`, built in gui-matrix.yml. Only the workflows' default settings are compared: a changed Settings value relies on `cli-consistency.test.tsx` (open gap). The live replay (macOS) checks this on the request the GUI sends. The real-app specs (Linux, Windows) check it on the argv History recorded. Both also check that the same outputs are asked for, option by option. A GUI run, re-run on the CLI from its History argv, writes byte-identical TSV, JSON and FASTA files. | `replay.spec.ts` (live), `visibility.test.mjs`, `cli-consistency.test.tsx` |
+| **visibility** | Every output of a run can be reached in Results, as a view or as a file row with Reveal and Open. A file row needs both buttons for that very path. A disclosure needs rows once it is open. A segment needs to select. The probe waits until the selected tab's panel has settled. The real-app spec also fails when the run wrote a file that no option of its argv names, so the oracle cannot miss it. | `gui/e2e-real/oracle.mjs` |
+| **number equality** | The totals the GUI shows equal the files:<br>• "Showing X of Y": Y equals the tag rows.<br>• "N rows" of the shortlist, triage, glyco, placement and mass-shift tables equals the file rows. The count is read from the selected segment's own table. The mass-shift tables list shifts of 0.5 Da or more (`results/unshifted.tsx`), and the line under each table must count the rest.<br>• The QC page shows `count_ms2` and the instrument, matched as whole tokens: 139 does not match 1,139.<br>• The species ranking has one row per file row. The top taxon (or "No single leader" on a tie) and its spectra are those of the file.<br>• The Overview shows the log's MS/MS count.<br>A file that cannot be read is a failure, not an empty comparison. | `oracle.numbers`, `compareNumbers` |
+| **metamorphic** | Relations that hold without a known answer. Tag filters commute. Raising the E-value cutoff only adds rows. An export holds what the view shows. | `pw:p3.spec.ts` |
+
+## 3. Fixtures
+
+All of them are public. The table lists the ones the spec runner uses. In-repo
+files are described in `test/fixtures/README.md`.
+
+| ID (matrix `fixtures`) | Source | Use |
+|---|---|---|
+| ecoli-mzml, ecoli-mgf | `test/fixtures/Ecoli_MS2_small.{mzML,mgf}`, 139 MS2 spectra (OpenMS example data; LTQ Orbitrap XL, ITMS MS2) | every workflow; the format equivalence check |
+| ecoli-fasta, shortlist-fasta | `test/fixtures/Ecoli_MS2_small.fasta`, `Ecoli_shortlist.fasta` | filter, placement, shortlist, background |
+| shortlist-fasta-rev | derived: every sequence reversed | entrapment database |
+| ecoli-mzml-gz, ecoli-mgf-gz, shortlist-fasta-gz | derived: gzip with mtime 0 | the compressed-input refusals |
+| ecoli-mzml-odd-name | derived: a copy named `E coli run (copy) é.mzML` | paths with spaces and non-ASCII characters |
+| ecoli-mzml-truncated, empty-mzml | derived | corrupt and empty inputs |
+| census-edge, dia-like, profile-ms2, prm-like, ddapasef-empty, sciex-mzml, sciex-mzid | `test/fixtures` | census statuses, the DIA refusal, profile MS2, PRM, a run with no MS2, SCIEX metadata and its deposited Mascot mzid |
+| bruker-d, bruker-dzip | `test/fixtures/bruker/PXD040281_SA_02_trim.d`, and a zip of it | timsTOF input |
+| mzpeak-small | OpenMS `MzPeakFile_small.mzpeak` at the commit ci.yml pins, sha256 `5af157f1…` | mzPeak input (34 MS2 spectra) |
+| thermo-raw | OpenMS `ginkgotoxin-ms-switching.raw` at the same commit, sha256 `ad87e208…` | Thermo input |
+| taxonomy index | release `taxonomy-k7-20260901`, `FASTag-taxonomy-k7.tar.gz`, sha256 `520d9322…` | Species and Characterize. test-matrix.yml downloads it beside a CLI that carries none. The spec runner does not download it: locally, set `FASTAG_TAXONOMY_DIR`, or the Species cases skip with that reason. |
+
+Downloads land in `--cache` (default `$TMPDIR/fastag-spec-cache`) and are
+checked against their sha256 on every use. A failed download is retried
+three times. A wrong checksum, a download that keeps failing, or an in-repo
+fixture that is missing fails the case; it is not skipped. Only `--offline`
+(ctest) skips the cases that need a download.
+
+## 4. The CLI
+
+### 4.1 Modes and workflows
+
+The workflows are the GUI's seven (doc/GUI-WORKFLOWS.md 1), run with the
+values the GUI sends (tasks.ts), so every CLI case of a workflow is also the
+reference for its GUI run (7.4). The auxiliary modes are `-probe_input`,
+`-dump_spectrum`, `-write_ini`/`-ini`, `-write_ctd`, `--help`/`-version` and
+`-stream`.
+
+| ID | Item |
+|---|---|
+| CLI-M-01 | Tagging (Generate tags, W1): tags table, per-residue confidence |
+| CLI-M-02 | Run QC (W2): -qc_out |
+| CLI-M-03 | Mass-shift survey (W3) on a FASTA: placements, mass-shift table, per-spectrum, accounting, mass gaps, identifications |
+| CLI-M-04 | Mass-shift survey on a shipped proteome (-recon_proteome) |
+| CLI-M-05 | Species (W4): -species ranking from the bundled index |
+| CLI-M-06 | Database reduction (W5): shortlist, reduced FASTA, Sage/Comet/MSFragger configuration |
+| CLI-M-07 | Identifiability triage (W6) without identifications: census, summary, ranking |
+| CLI-M-08 | Triage with identifications (-census_ids idXML/mzid, accept rules) |
+| CLI-M-09 | Characterize a run (W7): digest, label, alkylation, glyco, species |
+| CLI-M-10 | Database filter (-fasta, -entrapment_fasta, -fasta_proteins) |
+| CLI-M-11 | -probe_input metadata probe (JSON lines) |
+| CLI-M-12 | -dump_spectrum (JSON), peaks as the tagger sees them |
+| CLI-M-13 | -write_ini and -ini |
+| CLI-M-14 | -write_ctd |
+| CLI-M-15 | --help, --helphelp, -version; README option table |
+| CLI-M-16 | Several seed lengths (-tag_lengths) |
+| CLI-M-17 | Precursor charge check (-check_header_charge, -check_header_out) |
+| CLI-M-18 | Spectra with tags (-out_spectra mzML / mzPeak) |
+| CLI-M-19 | Subsampling (-subsample_fraction/-subsample_spectra/-subsample_seed) |
+| CLI-M-20 | Ion series c/z, a/x, hybrid (ETD, EThcD) |
+| CLI-M-21 | Isobaric reporter filters (-tmt_pseudo_filter, -tmt_reporter_filter) |
+| CLI-M-22 | Species presence call (-species_call decoy/explain) |
+| CLI-M-23 | Resident stream mode (-stream) |
+
+### 4.2 Inputs
+
+Each spectra format runs either against its contract or into its documented
+refusal. Compressed inputs are refused with a reason; FASTag reads
+uncompressed input only.
+
+| ID | Item |
+|---|---|
+| CLI-IN-01 | mzML (indexed, Thermo-converted) |
+| CLI-IN-02 | MGF |
+| CLI-IN-03 | mzPeak (pinned OpenMS archive; FASTag's own archive) |
+| CLI-IN-04 | Thermo .raw (pinned OpenMS third-party file) |
+| CLI-IN-05 | Bruker timsTOF .d |
+| CLI-IN-06 | Bruker .d.zip |
+| CLI-IN-07 | mzML.gz is refused with its reason |
+| CLI-IN-08 | MGF.gz is refused with its reason |
+| CLI-IN-09 | FASTA (filter, entrapment, placement, shortlist background) |
+| CLI-IN-10 | FASTA.gz is refused with its reason |
+| CLI-IN-11 | Shipped proteomes (human, mouse, yeast, E. coli) |
+| CLI-IN-12 | Identifications as idXML (-census_ids) |
+| CLI-IN-13 | Identifications as mzIdentML (-census_ids) |
+| CLI-IN-14 | Profile-mode MS2 (-pick_profile) |
+| CLI-IN-15 | PRM/targeted acquisitions |
+| CLI-IN-16 | Raw DIA (refused, exit 11) and pseudo-DDA |
+| CLI-IN-17 | SCIEX mzML (paramgroup-only metadata, CR index) |
+| CLI-IN-18 | Custom taxonomy (-taxdb, -taxonomy_nodes, -taxonomy_names) |
+| CLI-IN-19 | Search-engine template (-search_config_template) |
+| CLI-IN-20 | Digest models and calibration inputs (-digest_models, -digest_calibration) |
+| CLI-IN-21 | Species call parameters (-species_call_params) |
+
+### 4.3 Outputs and their contracts
+
+The contract of each output, in brackets, is defined in `contracts.py`. The
+long-form reports (digest, label, alkylation, alkylation from tags, mass gap,
+QC, census summary) share one: five columns, `run/version` equal to the CLI's
+`-version`, `run/input` equal to the input's name, and the sections the report
+must have.
+
+| ID | Item |
+|---|---|
+| CLI-OUT-01 | Tags table -out [tags] |
+| CLI-OUT-02 | res_conf column [tags] |
+| CLI-OUT-03 | proforma column [tags] |
+| CLI-OUT-04 | usi column [tags] |
+| CLI-OUT-05 | db_proteins/db_genes/db_protein_count and series/terminus columns [tags] |
+| CLI-OUT-06 | -out_spectra mzML [mzml; spectra_out_count] |
+| CLI-OUT-07 | -qc_out [longform; count_ms2 = stdout] |
+| CLI-OUT-08 | -recon_out [table recon; recon_subset_of_tags] |
+| CLI-OUT-09 | -delta_out [table delta] |
+| CLI-OUT-10 | -delta_spectra_out [table delta_spectra] |
+| CLI-OUT-11 | -delta_counts_out [keyvalue; every check_* ok] |
+| CLI-OUT-12 | -massgap_out [longform] |
+| CLI-OUT-13 | -recon_id_out mzTab [mztab] |
+| CLI-OUT-14 | -recon_id_out idXML [xml] |
+| CLI-OUT-15 | -recon_id_out mzIdentML [xml] |
+| CLI-OUT-16 | -species_out [table species] |
+| CLI-OUT-17 | -shortlist_out [table shortlist] |
+| CLI-OUT-18 | -fasta_out [fasta; shortlist_fasta] |
+| CLI-OUT-19 | -search_config_out Sage JSON [json; names the reduced FASTA] |
+| CLI-OUT-20 | -search_config_out Comet .params [params] |
+| CLI-OUT-21 | -search_config_out MSFragger .params [params] |
+| CLI-OUT-22 | -census_out [table census; rows = MS2] |
+| CLI-OUT-23 | -census_summary_out [longform; census_consistent] |
+| CLI-OUT-24 | -census_sorted_out [table census_sorted; a permutation, ranks 1..N] |
+| CLI-OUT-25 | -digest_out [longform] |
+| CLI-OUT-26 | -label_out [longform] |
+| CLI-OUT-27 | -alkylation_out [longform] |
+| CLI-OUT-28 | -alkylation_tags_out [longform] |
+| CLI-OUT-29 | -glyco / -glyco_out [table glyco; count = stdout] |
+| CLI-OUT-30 | -check_header_out [table check_header; rows = MS2] |
+| CLI-OUT-31 | -write_ini [ini; every manifest option] |
+| CLI-OUT-32 | -write_ctd [xml] |
+| CLI-OUT-33 | -probe_input JSON lines |
+| CLI-OUT-34 | -dump_spectrum JSON |
+| CLI-OUT-35 | stdout summary lines; every '-> file' exists |
+| CLI-OUT-36 | stderr progress lines (-progress, FASTAG_PROGRESS) the GUI parses |
+
+### 4.4 Parameter groups
+
+There is one item per GUI group. `coverage.py` also lists every option that no
+test sets: the spec cases, the generators and the ctest scripts are searched
+for `-<option>`. On 1.16.5 all 193 options are set by at least one test. The
+one-at-a-time family (5.5) covers the options no other test sets.
+
+| ID | Item |
+|---|---|
+| CLI-P-common | Common: fragment tolerance and unit, fixed modifications |
+| CLI-P-tagging | Tagging: tag_length, extension, max_evalue, max_tags, res_conf |
+| CLI-P-tag-columns | Tag columns and files: proforma, terminus, subsume_tags, usi_collection, out_spectra |
+| CLI-P-tagging-advanced | Tagging, advanced: tag_lengths, gaps, gap_penalty, diversity, orientation, isobaric_tolerance |
+| CLI-P-db-filter | Keep only tags found in a database: fasta, min_filter_length, entrapment_fasta |
+| CLI-P-run-qc | Run QC: qc_out |
+| CLI-P-sampling | Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_* |
+| CLI-P-placement | Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out |
+| CLI-P-placement-advanced | Placement, advanced: recon_proteome, recon_localize, recon_min_length, recon_sub_tolerance(_unit) |
+| CLI-P-mass-shift | Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out |
+| CLI-P-mass-shift-advanced | Mass-shift survey, advanced: delta_select, delta_group, delta_isobar_tolerance, delta_isotope_flank, delta_loc_*, delta_name_tolerance(_unit) |
+| CLI-P-mass-gap | Mass-gap report: massgap_* |
+| CLI-P-species | Species: species, species_out, species_rank, species_call |
+| CLI-P-species-advanced | Species, advanced: species_evidence, species_min_len, species_use_gapped, species_deconvolve, species_* |
+| CLI-P-taxonomy | Taxonomy: taxdb, taxonomy_nodes, taxonomy_names |
+| CLI-P-shortlist | Shortlist: shortlist_out, fasta_out, search_config_out, shortlist_background, shortlist_protease, search_engine |
+| CLI-P-shortlist-advanced | Shortlist, advanced: shortlist_min_spectra, top, parsimony, specificity, gapped, max_evalue, force, decoy_affix |
+| CLI-P-search-config | Search configuration: search_config_template, search_decoy_prefix, search_isotope_errors, search_missed_cleavages, search_nterm_acetyl, search_precursor_* |
+| CLI-P-identifiability | Identifiability: census, census_score, census_*_out, census_ids, census_ids_fdr, census_triage_evalue |
+| CLI-P-identifiability-advanced | Identifiability, advanced: census_ids_accept, census_ids_exact |
+| CLI-P-digest | Digest and labels: digest_*, label_out |
+| CLI-P-alkylation | Alkylation: alkylation_out, alkylation_tags_out, alkylation_proteome, alkylation_min_*, alkylation_window |
+| CLI-P-glyco | Glycopeptides: glyco, glyco_out, glyco_min_fraction |
+| CLI-P-performance | Performance: threads (byte identity at 1 and 4 threads) |
+| CLI-P-tolerance-by-analyzer | Fragment tolerance by analyzer: tolerance_by_analyzer, fragment_tolerance_itms |
+| CLI-P-peaks | Peaks: no_deisotope, max_peaks, peaks_per_window, pick_profile |
+| CLI-P-charge | Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, charge_infer_margin, isotope_error |
+| CLI-P-complement | Complement pairs: complement_* |
+| CLI-P-isobaric | Isobaric reporters: tmt_pseudo_filter, tmt_reporter_filter |
+| CLI-P-modifications | Modifications: variable_modifications |
+
+### 4.5 Errors and refusals
+
+| ID | Item |
+|---|---|
+| CLI-E-01 | Missing input: exit 1, 'could not be found', nothing written |
+| CLI-E-02 | Invalid value or choice: exit 6 and the option named |
+| CLI-E-03 | Unknown option: exit 6 |
+| CLI-E-04 | Raw DIA refused: exit 11, FASTAG_REFUSED line; -acquisition_check warn tags it |
+| CLI-E-05 | Compressed spectra refused: exit 6 with the reason |
+| CLI-E-06 | Compressed FASTA refused with the reason |
+| CLI-E-07 | Unwritable output: exit 5 |
+| CLI-E-08 | Bruker input without OpenTIMS: the documented refusal |
+| CLI-E-09 | Thermo input without the runtime: the documented refusal |
+| CLI-E-10 | Empty or truncated spectra file: a clear error, no output |
+| CLI-E-11 | A run with no MS2: an empty table or a refusal, never a crash |
+| CLI-E-12 | Identifications without q-values: exit 11 with the accept options named |
+| CLI-E-13 | Filter database the tags cannot beat: exit 6 with the fix named |
+
+### 4.6 Cross-cutting properties
+
+| ID | Item |
+|---|---|
+| CLI-X-01 | Determinism: the same run twice writes the same bytes |
+| CLI-X-02 | Thread invariance: -threads 1 and 4 byte-identical, every workflow |
+| CLI-X-03 | Format equivalence: mzML and MGF of the same spectra give the same tags at a fixed tolerance |
+| CLI-X-04 | mzPeak round trip: an archive FASTag wrote reads back |
+| CLI-X-05 | INI round trip: -write_ini then -ini gives the same outputs |
+| CLI-X-06 | CLI and GUI argv agree: build_args of each workflow's request runs the CLI with the argv the CLI case uses |
+| CLI-X-07 | Version stamp: every long-form report names the CLI's -version and the input |
+| CLI-X-08 | Every '-> file' on stdout exists |
+| CLI-X-09 | A refused or failed run leaves no output |
+| CLI-X-10 | Paths with spaces and non-ASCII characters |
+| CLI-X-11 | Byte identity against the released baseline (gate) |
+| CLI-X-12 | Windows line endings and paths (the same contracts on windows-x64) |
+| CLI-X-13 | Shipped data present in every install layout |
+| CLI-X-14 | Pairwise tagging option interactions (12 factors) |
+| CLI-X-15 | Pairwise report interactions (9 reports on/off) |
+| CLI-X-16 | Exhaustive workflow x spectra format (6 x 3) |
+| CLI-X-17 | GUI manifest equals the CLI's option list (params.generated.json vs -write_ini) |
+| CLI-X-20 | Options removed in 1.14 are accepted and change nothing (old command lines and INI files keep working) |
+| CLI-X-19 | Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap) |
+| CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
+
+### 4.7 Atomic writes (owner decision; pending)
+
+The CLI is to write its outputs atomically. The work is track F4, on branch
+`feat/cli-atomic-writes`, not yet merged. The items below are pending until
+it merges. Then they get their cases (`cli.x.atomic-fail`, `cli.x.atomic-kill`)
+and the pending references go.
+
+- **Existing outputs survive.** An output that exists before a run keeps
+  its bytes when the run fails (a refused option, a corrupt input) or is
+  killed mid-run.
+- **No temporaries remain.** After a success, a failure or a kill, the
+  output folder holds no temporary file.
+- **Final names only.** Engine configurations and reports name the final
+  output paths, never a temporary. `config_names_fasta` and the `run/input`
+  rows already check the final names.
+
+| ID | Item |
+|---|---|
+| CLI-X-21 | An existing output survives a run that fails or is killed (F4; pending) |
+| CLI-X-22 | No temporary file remains after a success, a failure or a kill (F4; pending) |
+| CLI-X-23 | Configurations and reports name the final output paths (F4; pending) |
+
+The GUI depends on the same property. A cancelled run that leaves no
+truncated output (`app.test.mjs` cancel) is GUI-S-CANCELLED. Once F4 has
+merged, the GUI's own clean-up of partial outputs on a cancel can be
+narrowed.
+
+## 5. Combinations
+
+The option space is far too large for a full product, so the generators of
+the matrix reduce it. The reduction is stated per family:
+
+| Family | Mode | Factors (levels) | Cases | Exhaustive? |
+|---|---|---|---|---|
+| 5.1 `cli.gen.wf-x-format` | full product | spectra format (mzML, MGF, mzPeak) x workflow (W1, W2, W3, W5, W6, W7) | 18 | **yes**: every workflow on every in-repo or pinned spectra format. Species (W4) is in 4.1 on mzML, since it needs the index. Thermo and Bruker are 4.2 cases, because the build decides whether they can be read. |
+| `cli.gen.threads` | full product | workflow (W1 to W7, with every report of each) x threads (1, 4). Each 4-thread case compares every file it wrote with its 1-thread case (`same_as files: "*"`, masked as `contracts.canon`). | 14 | **yes**: every workflow |
+| 5.2 `cli.gen.pw-tagging` | pairwise | tag length (3, 4, 5), extension (0, 2, 3), tolerance (20 ppm, 0.5 Da), tolerance by analyser (on, off), max tags (0, 5, 50), max E-value (20, 1, 0), deisotoping, unknown charge (assume2, infer, enumerate), orientation, subsume, complement rule (3), diversity | 17 | **pairwise**: every pair of levels of any two factors, except (max tags 0, E-value 0), which reports every candidate and runs for minutes (D-03, `cli.x.unbounded`) |
+| 5.3 `cli.gen.pw-reports` | pairwise | 9 reports, each on or off (QC, placements + mass shifts + mass gaps, census, digest + label, alkylation, glyco, header check, spectra, extra columns) | 10 | **pairwise**: each two reports occur together and apart |
+| 5.4 `cli.gen.pw-shortlist` | pairwise | engine (3), protease (trypsin, unspecific, auto), parsimony (3), specificity (2), gapped (2) | 10 | **pairwise** |
+| 5.5 `cli.gen.oat` | one at a time | each option no other test sets, at one non-default value, with the report it shapes | 12 | per option, not interactions. These cases check that the run succeeds and its reports meet their contracts, not that the option changes the result: an option the CLI ignored would pass (open gap) |
+
+Each pairwise family is generated deterministically by `specrun.pairwise`, a
+greedy all-pairs construction that honours `forbid` pairs.
+`specrun.py --list` prints the cases.
+
+## 6. Harnesses and platforms
+
+### 6.1 The spec runner (`test/spec/specrun.py`)
+
+`specrun.py` reads `matrix.yaml`, or the generated `matrix.json` where PyYAML
+is missing, expands the generators and runs FASTag in a fresh folder per case.
+For each case it checks the exit code, stdout and stderr, the contract of each
+output, the invariants, and the byte identity with the cases named in
+`same_as`. A case that needs another case's output (`{case:<id>/<file>}`) runs
+that case first.
+
+```
+python3 test/spec/specrun.py --fastag build/FASTag --tier fast        # the ctest subset
+python3 test/spec/specrun.py --fastag build/FASTag --json r.json --junit r.xml --replay-out /tmp/replay
+python3 test/spec/specrun.py --list                                    # the cases and the IDs they cover
+python3 test/spec/specrun.py --export-json                             # after editing matrix.yaml
+```
+
+Exit codes: 0 when every case run passed, 1 when a case failed or a known
+defect passed (`xpass`), 77 when no case could run. A known defect is
+`xfail: {id, match}`: only an error matching `match` is the expected
+failure. Any other error fails the case. An output that crashes a contract
+fails its own case; the run goes on. `--fastag`, `--work` and `--cache` may be
+relative paths. A case's folder keeps
+`_argv.json`, `_stdout.txt`, `_stderr.txt` and its outputs. On a failure the
+workflow uploads them.
+
+### 6.2 The real app on Linux and Windows (`gui/e2e-real/visibility.test.mjs`)
+
+The visibility specs drive the app through tauri-driver: WebKitWebDriver on
+Linux, msedgedriver matched to the WebView2 runtime on Windows. The app runs
+its real CLI:
+
+- **Linux.** The app is built in debug from the ref under test. Its CLI is
+  the portable linux-x64 CLI of the newest green ci.yml run, through
+  `FASTAG_BIN`, with the taxonomy index copied beside it. Script:
+  `e2e-real/run-linux.sh`.
+- **Windows.** The test installs the app per user with the NSIS installer
+  (`/S /CurrentUser`) and runs its bundled CLI. On a vX.Y.0 tag the installer
+  is that tag's windows.yml build. Otherwise it is the latest release (or
+  `release_tag`): ci.yml and windows.yml build a Windows installer only for
+  tags and dry runs, so a branch is tested on Windows against the release.
+  Script: `e2e-real/run-windows.ps1`. On a workstation it leaves FASTag's
+  settings and History alone, and `-Fresh`, which CI passes, empties them
+  first. It stops only the processes it started.
+
+Each workflow is run through Setup as a user runs it: the task tile,
+Continue, Choose file…, and the database typed into its field. The test then
+reads the run's History record and checks four things:
+
+1. Every output file named in the argv, and every report derived from it,
+   exists.
+2. The oracle finds each output in Results and compares the numbers.
+3. The recorded argv, run again on the CLI into another folder, writes
+   byte-identical files.
+4. A raw DIA input is blocked or refused, with its reason, and writes no
+   tags.
+
+The results go to `visibility-<platform>.json`, which coverage.py reads.
+
+### 6.3 macOS: real-output replay (`gui/e2e-real/replay.spec.ts`)
+
+WKWebView has no WebDriver, so on macOS the views are checked on the e2e build
+(Playwright, Chromium and WebKit), but against files the real CLI wrote on the
+same runner. `specrun.py --replay-out` keeps every passed case marked
+`replay:` (one per workflow, plus `cli.out.extras`) with a `replay.json`:
+workflow, argv and outputs by option. Two modes use them:
+
+- **History replay.** Each run becomes a record of the simulated backend
+  whose files are the real ones. History › Open shows it the way the app shows
+  a finished run (`useRun.showRecord`). The oracle then checks visibility and
+  numbers, in Chromium and WebKit, in dark and light, and at 960×600. It also
+  checks that every control in Results has an accessible name.
+- **Live replay.** The workflow is started in Setup (task tile, Choose file…,
+  Run) on `?fixture=slow`, a simulated CLI that never ends a run on its own.
+  The test checks that the outputs the GUI asks for, option by option, are
+  those the CLI case wrote. It then plays the real stderr and stdout lines and
+  the end of the run, and puts the real files where the run reply names them.
+  This checks the Overview's log figures as well as every view.
+
+Scope: the visibility and number checks run for every replayed run in
+Chromium and in WebKit. Three narrower checks run on one run each: both
+themes on the mass-shift run, 960×600 on the triage run, and accessible names
+on the database-reduction run. The live replay runs every workflow that has a
+`gui_ref` case (all seven). Mass-shift survey and Database reduction type the
+database into its field.
+
+The macOS job also runs the whole `gui/e2e-web` suite on macOS, which ui.yml
+runs only in a Linux container. It allows one retry, and Playwright reports a
+pass on retry as flaky. On 2026-11-29 one existing test,
+`setup.spec.ts` "the action bar wraps the plan … and toasts sit above it",
+failed on macOS Chromium: its toast did not appear within 5 s.
+
+<a id="real-window-macos"></a>
+### 6.4 The real macOS window (manual procedure)
+
+No automated test drives the real WKWebView window. Before a release, run this
+on a Mac with the Accessibility and Screen Recording grants (System
+Settings › Privacy & Security) for the terminal:
+
+1. Build or install the app, then start it with a throwaway home so the
+   owner's data stays untouched:
+   `HOME=$(mktemp -d) open -n /Applications/FASTag.app`. The webview's
+   localStorage, which holds the theme, still lives in the real
+   `~/Library/WebKit/de.openms.fastag`, so do not toggle the theme blindly.
+2. Run `python3 test/spec/specrun.py --fastag /Applications/FASTag.app/Contents/Resources/resources/fastag/bin/FASTag --tier fast --replay-out /tmp/replay`.
+   This gives the reference outputs for each workflow.
+3. Run each workflow of 7.1 in the app on `test/fixtures/Ecoli_MS2_small.mzML`
+   (Mass-shift survey and Database reduction with `Ecoli_shortlist.fasta`).
+   Then compare each Results view with the oracle's expectations
+   (`node -e "import('./gui/e2e-real/oracle.mjs').then(o => console.log(o.expectedViews({...})))"`)
+   and the numbers with the files of step 2.
+4. Help › Send Feedback saves a screenshot and `report.json`, with the
+   workflow and every form value, under the app's feedback folder: attach them.
+5. With the screen locked, menus can still be driven through AX `AXMenuBar`
+   and keys through CGEvent `postToPid`, but not native Open/Save panels.
+   Esc during a run cancels it. Helpers: `work/ui-test/lanes/A-1165/`
+   (outside the repository).
+
+The app's own self-test (`FASTAG_SELFTEST_OUT=<file>`) and the bundled CLI
+under the spec runner are the automated real-binary checks on macOS.
+
+### 6.5 Platform matrix
+
+| | macOS arm64 | Linux x64 | Linux arm64 | Windows x64 |
+|---|---|---|---|---|
+| Runner | macos-15 | ubuntu-24.04 (CLI), ubuntu-22.04 (GUI) | ubuntu-24.04-arm | windows-2022 |
+| CLI under test | ci.yml bundle `FASTag-bundle-macos-arm64` (or the release dmg) | ci.yml `FASTag-linux-x64-portable` (or the release tarball) | ci.yml `FASTag-linux-arm64-portable` (or the release tarball) | release zip |
+| CLI spec cases | full tier | full tier | full tier | full tier |
+| ctest (PRs, ci.yml/windows.yml) | `spec_fast_test`, `spec_coverage_test` | same | same | same (skips without python3) |
+| GUI (gui-matrix.yml only) | e2e suite + replay (Chromium, WebKit), argv from the Rust `build_args` | real app built from the ref, WebKitGTK, tauri-driver, real CLI | none (PLAT-LNX-04 open) | installed app (the tag's windows.yml build on a tag, else the release), WebView2, tauri-driver |
+| Real window | manual (6.4) | automated | — | automated |
+
+| ID | Item |
+|---|---|
+| PLAT-MAC-01 | macOS arm64: CLI spec suite (full) |
+| PLAT-MAC-02 | macOS arm64: Playwright e2e build (Chromium, WebKit) |
+| PLAT-MAC-03 | macOS arm64: real-output replay (outputs made on the runner) |
+| PLAT-MAC-04 | macOS arm64: the real window (manual procedure) |
+| PLAT-LNX-01 | Linux x64: CLI spec suite |
+| PLAT-LNX-02 | Linux arm64: CLI spec suite |
+| PLAT-LNX-03 | Linux x64: real app (WebKitGTK) + real CLI via tauri-driver |
+| PLAT-LNX-04 | Linux arm64: real app via tauri-driver |
+| PLAT-WIN-01 | Windows x64: CLI spec suite (release zip) |
+| PLAT-WIN-02 | Windows x64: installed app (WebView2) + bundled CLI via tauri-driver |
+| PLAT-ALL-01 | Coverage report as a CI artifact (test-matrix.yml for the CLI, gui-matrix.yml for the GUI) |
+| PLAT-ALL-02 | The GUI matrix is a target of its own: vX.Y.0 tags, PRs labelled gui-full-test, dispatch; never nightly or on every PR; locally `npm run test:gui-matrix` |
+
+### 6.6 The workflows, and when to run what
+
+| What | When | Where |
+|---|---|---|
+| fast spec tier and traceability check | ctest `spec_fast_test`, `spec_coverage_test`: in ci.yml's test jobs, which run on pull requests and pushes to main; in windows.yml's, which run on pushes to main and tags (no pull_request trigger) | ci.yml, windows.yml (unchanged jobs) |
+| CLI matrix: the full tier on four platforms, coverage report `coverage` | nightly (02:17 UTC) and `workflow_dispatch` (`cli_source`, `cli_ref`, `release_tag`, `tier`) | `test-matrix.yml` |
+| GUI matrix: real app on Linux and Windows, replay and the e2e suite on macOS, coverage report `coverage-gui` | a **feature-release tag vX.Y.0** (patch tags vX.Y.Z, Z > 0, do not run it); a pull request **labelled `gui-full-test`** (each push while the label is on); `workflow_dispatch` (`platforms`: all, macos, linux, windows) | `gui-matrix.yml` |
+| the same GUI matrix on one machine | before a feature release, after a large GUI change | `cd gui && npm run test:gui-matrix -- [--fastag <CLI>] [--app <app>] [--species]` (`gui/e2e-real/gui-matrix.mjs`): the macOS replay (needs cargo for the Rust `build_args` and a CLI with the taxonomy index); the Linux real app (rebuilt only when missing: delete `src-tauri/target/debug/fastag` after GUI changes); the Windows installed app (settings and History kept) |
+
+On a vX.Y.0 tag the GUI matrix runs beside the release workflows and gates
+none of them. It waits for that tag's ci.yml build (the Linux and macOS CLI)
+and windows.yml build (the Windows installer); `tools/fetch_test_cli.sh`
+fetches them with `CLI_SHA`. **Check a feature release against its
+gui-matrix run before the release is announced.** For a release-candidate
+branch, add the `gui-full-test` label to its pull request. For a large GUI
+change, label the pull request or dispatch the workflow.
+
+**What each GUI leg tests.**
+
+| Event | macOS and Linux | Windows |
+|---|---|---|
+| tag | the tag's own CLI build | the tag's own installer |
+| labelled pull request | the pull request's own ci.yml CLI build (waited for). The Linux app is built from the pull request. | windows.yml builds no installer for a pull request. The leg uses a green `gui_dry_run` dispatch of windows.yml on the branch when there is one. Without one it installs the latest release, so it checks the released app and does **not** test the pull request's Windows code. The job summary names the app under test. |
+| dispatch | the newest green build of `cli_ref` | the latest release, or `release_tag` |
+
+On a tag whose release workflows promoted an earlier release candidate, the
+tag's runs upload no build artifacts. The legs then wait for the release to
+be published (up to 4 h) and test its assets. GUI jobs may take up to 330
+minutes, which includes this waiting.
+
+Neither workflow builds FASTag, and neither writes a cache. The Linux leg
+builds the app (debug) from the ref. The CLI comes from
+the newest green ci.yml run, or from the commit's own run on a tag, or from a
+release. tauri-driver is restored from the caches ci.yml and windows.yml keep,
+and built when missing. A pull request without the label starts no runner
+for gui-matrix.yml: its only job is skipped.
+
+## 7. The GUI
+
+### 7.1 Workflow × Setup step
+
+There is one item per workflow (TAGS, QC, SHIFT, SPECIES, DBRED, TRIAGE,
+CHAR) and step: Task, Inputs, Settings, Outputs, then a real run (RUN) and
+its Results (RESULTS). The steps are covered by the existing e2e and Vitest
+suites. RUN and RESULTS are the new real-output tests.
+
+| ID | Item |
+|---|---|
+| GUI-W-TAGS-TASK | Generate tags: Task tile, detail, Continue |
+| GUI-W-TAGS-INPUTS | Generate tags: Inputs (one file, optional FASTA/entrapment) |
+| GUI-W-TAGS-SETTINGS | Generate tags: Settings basic fields and Advanced |
+| GUI-W-TAGS-OUTPUTS | Generate tags: products (ProForma, USI, spectra) |
+| GUI-W-TAGS-RUN | Generate tags: a real run of the real CLI from the GUI |
+| GUI-W-TAGS-RESULTS | Generate tags: every output visible, numbers equal the files |
+| GUI-W-QC-TASK | Run QC: Task |
+| GUI-W-QC-INPUTS | Run QC: Inputs |
+| GUI-W-QC-SETTINGS | Run QC: Settings (Spectra to read) |
+| GUI-W-QC-OUTPUTS | Run QC: products |
+| GUI-W-QC-RUN | Run QC: a real run |
+| GUI-W-QC-RESULTS | Run QC: every output visible, numbers equal |
+| GUI-W-SHIFT-TASK | Mass-shift survey: Task |
+| GUI-W-SHIFT-INPUTS | Mass-shift survey: Inputs (FASTA or shipped proteome, none) |
+| GUI-W-SHIFT-SETTINGS | Mass-shift survey: Settings |
+| GUI-W-SHIFT-OUTPUTS | Mass-shift survey: products and their wiring (needs recon) |
+| GUI-W-SHIFT-RUN | Mass-shift survey: a real run |
+| GUI-W-SHIFT-RESULTS | Mass-shift survey: every output visible, numbers equal |
+| GUI-W-SPECIES-TASK | Species: Task |
+| GUI-W-SPECIES-INPUTS | Species: Inputs |
+| GUI-W-SPECIES-SETTINGS | Species: Settings (rank, spectra to read) |
+| GUI-W-SPECIES-OUTPUTS | Species: products |
+| GUI-W-SPECIES-RUN | Species: a real run (needs the taxonomy index) |
+| GUI-W-SPECIES-RESULTS | Species: every output visible, numbers equal |
+| GUI-W-DBRED-TASK | Database reduction: Task |
+| GUI-W-DBRED-INPUTS | Database reduction: Inputs (FASTA required, background) |
+| GUI-W-DBRED-SETTINGS | Database reduction: Settings (engine, protease, variable mods) |
+| GUI-W-DBRED-OUTPUTS | Database reduction: products (engine extension) |
+| GUI-W-DBRED-RUN | Database reduction: a real run |
+| GUI-W-DBRED-RESULTS | Database reduction: every output visible (FASTA and config as file rows) |
+| GUI-W-TRIAGE-TASK | Triage: Task |
+| GUI-W-TRIAGE-INPUTS | Triage: Inputs (identifications optional) |
+| GUI-W-TRIAGE-SETTINGS | Triage: Settings (q-value, triage E-value) |
+| GUI-W-TRIAGE-OUTPUTS | Triage: products (census wiring) |
+| GUI-W-TRIAGE-RUN | Triage: a real run |
+| GUI-W-TRIAGE-RESULTS | Triage: every output visible, numbers equal |
+| GUI-W-CHAR-TASK | Characterize: Task |
+| GUI-W-CHAR-INPUTS | Characterize: Inputs |
+| GUI-W-CHAR-SETTINGS | Characterize: Settings |
+| GUI-W-CHAR-OUTPUTS | Characterize: products (alkylation raise) |
+| GUI-W-CHAR-RUN | Characterize: a real run |
+| GUI-W-CHAR-RESULTS | Characterize: every output visible, numbers equal |
+| GUI-W-EXTRA-RESULTS | Outputs no workflow writes by default (precursor charge check, alkylation from tags, spectra with tags) are visible |
+
+### 7.2 Results tabs and sub-views
+
+| ID | Item |
+|---|---|
+| GUI-R-OVERVIEW | Overview: tiles, Main result, Key figures, Calls, Checks, 'Asked for, but not written' |
+| GUI-R-OVERVIEW-LINKS | Overview tiles open their tab and section |
+| GUI-R-TAGS | Tags: grid, 'Showing X of Y' = file rows |
+| GUI-R-TAGS-FILTERS | Tags: filters commute, E-value monotone |
+| GUI-R-TAGS-EXPORT | Tags: export shown rows (TSV/CSV), Stitch/ALPS reads |
+| GUI-R-TAGS-DBHIT | Tags: database hit column and protein positions |
+| GUI-R-SPECTRUM | Spectrum: ladder on the dumped peaks, navigation, zoom |
+| GUI-R-SPECTRUM-ALIGN | Spectrum: alignment on the database |
+| GUI-R-QC | QC: summary tiles, sections, the file's MS/MS count and instrument shown |
+| GUI-R-SHIFT-PLACEMENTS | Mass shifts › Placements = recon rows |
+| GUI-R-SHIFT-TABLE | Mass shifts › Mass-shift table = delta rows |
+| GUI-R-SHIFT-RESIDUE | Mass shifts › By residue (matrix, pooled tables, export) |
+| GUI-R-SHIFT-IDS | Mass shifts › Identifications (mzTab); idXML/mzid as file rows |
+| GUI-R-SHIFT-GAPS | Mass shifts: mass-gap chart (view, range, UniMod marks) |
+| GUI-R-SHIFT-SPECTRA | Mass shifts: Spectra per mass shift, Mass-shift accounting |
+| GUI-R-SPECIES | Species: Taxon ranking = file rows |
+| GUI-R-SHORTLIST | Shortlist: table = file rows, files reduced FASTA and engine configuration |
+| GUI-R-TRIAGE | Triage: overview charts, filter, export, run summary |
+| GUI-R-DIGEST | Digest: Protease, Labels, Alkylation, Precursor mass gaps |
+| GUI-R-GLYCO | Glyco: table and filters |
+| GUI-R-SCANLINKS | Scan cells open the Spectrum tab (Glyco, Triage, Mass shifts) |
+| GUI-R-OPEN | Open tags… / Open report… on a file from disk (sniffers) |
+
+### 7.3 States
+
+The states are empty, running, success, partial, failure, cancelled, huge and
+withheld. Each is told apart in the DOM, and each has a fixture of the e2e
+bridge (`slow`, `batch-fail`, `dia-refusal`, `big`, `existing`,
+`interrupted`).
+
+| ID | Item |
+|---|---|
+| GUI-S-EMPTY | Empty: 'No results yet' and the empty states of every tab |
+| GUI-S-RUNNING | Running: progress, run pill, locked actions |
+| GUI-S-SUCCESS | Success: toast, tabs of the workflow, checks after the run |
+| GUI-S-PARTIAL | Partial: 'Reports may be partial', 'Asked for, but not written', batch with failures |
+| GUI-S-FAILURE | Failure: banner with FASTag's reason, log, copy command; refusal (exit 11) |
+| GUI-S-CANCELLED | Cancelled: CLI ended, partial outputs removed, History status |
+| GUI-S-HUGE | Huge table: 10M rows, at most 200 in the DOM; 1M rows first-rows time on the real backend |
+| GUI-S-WITHHELD | Withheld: Outdated, Incomplete, Removed, Outputs overwritten |
+
+### 7.4 Invariants: visibility and numbers
+
+**Every output the CLI writes for a run is visible in the GUI, as a view or
+as a file row with Reveal and Open.** `oracle.mjs` `OUTPUT_VIEWS` maps every
+output option to its place:
+
+| Output option | Place in Results |
+|---|---|
+| `out` | Tags |
+| `qc_out` | QC |
+| `recon_out` | Mass shifts › Placements |
+| `delta_out` | Mass shifts › Mass-shift table |
+| `recon_id_out` (mzTab) | Mass shifts › Identifications (mzTab) |
+| `recon_id_out` (idXML, mzid) | Mass shifts, as a file row |
+| `delta_spectra_out` | Mass shifts › Spectra per mass shift |
+| `delta_counts_out` | Mass shifts › Mass-shift accounting |
+| `massgap_out` | Digest › #dg-gap |
+| `species_out` | Species |
+| `shortlist_out` | Shortlist |
+| `fasta_out`, `search_config_out` | Shortlist, as file rows |
+| `census_out`, `census_sorted_out` | Triage |
+| `census_summary_out` | Triage › Run summary |
+| `digest_out` | Digest › #dg-digest |
+| `label_out` | Digest › #dg-label |
+| `alkylation_out` | Digest › #dg-alk |
+| `glyco_out` | Glyco |
+| `alkylation_tags_out`, `check_header_out`, `out_spectra` | anywhere, as a view or a file row |
+
+`oracle.test.mjs` fails when an output option of the manifest, or a file
+product of `setup/products.ts`, has no entry. When a run also writes the
+ranking (`census_sorted_out`), its census table (`census_out`) has no view of
+its own. The ranking shows the same rows, and the CLI cases check that it
+does (`census_consistent`). The removed options
+`label_discovery_out` and `search_shifts_out` write nothing.
+
+**Every number the GUI shows equals the file.** Section 2 lists the number
+checks. The probe (`oracle.PROBE`) is one script that both drivers run in the
+page: Playwright's `evaluate` and WebDriver's `execute/async`. So the e2e
+build, WebKitGTK and WebView2 are judged by the same code.
+
+| ID | Item |
+|---|---|
+| GUI-V-01 | Every output the CLI writes for a run is visible: a view, or a file row with Reveal/Open |
+| GUI-V-02 | The oracle knows every output option of the manifest |
+| GUI-N-01 | Tags: 'Showing X of Y' total = rows of the tags file |
+| GUI-N-02 | QC: the tiles show the file's values (`count_ms2`, instrument, whole tokens) |
+| GUI-N-03 | Tables (shortlist, triage, placements, mass-shift, glyco): 'N rows' = file rows |
+| GUI-N-04 | Species: ranking rows and top taxon = file |
+| GUI-N-05 | Overview figures = the reports (MS2 count, tags, calls) |
+| GUI-N-06 | GUI run equals the CLI run: History argv re-run on the CLI gives byte-identical outputs |
+
+### 7.5 Round trips
+
+| ID | Item |
+|---|---|
+| GUI-RT-01 | Presets: save, load, diff over the workflow |
+| GUI-RT-02 | Export INI… writes the request; the CLI runs it |
+| GUI-RT-03 | Import settings from an INI (PR #165) restores the form |
+| GUI-RT-04 | History: Re-run sends the recorded params; Settings into form |
+| GUI-RT-05 | Copy command line = the argv Run starts = History argv |
+| GUI-RT-06 | Last-used session offered at start |
+
+### 7.6 Keyboard, accessibility, themes, window sizes
+
+The app window defaults to 1200×800 with a minimum of 960×600
+(`tauri.conf.json`). The theme cycles System › Light › Dark through
+`<html data-theme>`.
+
+| ID | Item |
+|---|---|
+| GUI-K-01 | Keyboard: views (Cmd/Ctrl+1..4), parameter search (Cmd/Ctrl+K, /), Help (F1), Escape |
+| GUI-K-02 | Keyboard: tabs (arrows, Home, End), table rows, Enter opens Spectrum |
+| GUI-A11Y-01 | Roles and names: every control named, landmarks, live regions |
+| GUI-TH-01 | Light theme: every view renders |
+| GUI-TH-02 | Dark theme: every view renders, colours only change |
+| GUI-WS-01 | Minimum window 960x600: no sideways scroll, tabs reachable |
+| GUI-WS-02 | Default 1200x800 and large 1440x900+ |
+
+### 7.7 Other flows
+
+| ID | Item |
+|---|---|
+| GUI-B-01 | Batch: add files/folder, run, summary table = per-file reports |
+| GUI-B-02 | Batch with an SDRF: comparison states |
+| GUI-B-03 | Batch on the real CLI (two files, one refused) |
+| GUI-X-01 | Release build carries no mock or fixture code |
+| GUI-X-02 | Drops, native menu, close guard while busy |
+| GUI-X-03 | Pre-run checks (probe) and after-run checks |
+| GUI-X-04 | Help and documentation match the app |
+| GUI-X-05 | Feedback report |
+
+### 7.8 The owner's decisions
+
+The owner's GUI decisions of 2026-11-29 (`output/ui-test-1.16.5/DECISIONS.md`)
+are part of the spec:
+
+- **Species.** The ranking has one display rule, the 200-spectrum cutoff of
+  the CLI species call. Below it the ranking reads "too little evidence". No
+  search database is ever suggested from a ranking.
+- **Run QC.** The page gives no verdict, and it says whether the spectra are
+  profile or centroided.
+- **`fasta_proteins`** stays at 3 in the GUI.
+- **CLI output** is identical to main.
+- **Spelling.** These texts use Oxford spelling ("analyser", "colour") except
+  in option and control names, which keep their spelling.
+
+`oracle.mjs` `PENDING_DECISIONS` names the decisions that main does not
+implement yet; the integration branch of #163–#166 does. While a decision is
+pending, the decisions test in `replay.spec.ts` records what the page shows
+as an annotation instead of failing. Set the entry to false when that branch
+merges: the test and the species number check then enforce it. On
+2026-11-29 the two species rules are pending. No verdict on the QC page, and
+profile or centroided, already hold on main and are enforced.
+
+| ID | Item |
+|---|---|
+| GUI-D-01 | Species ranking display: one rule, the CLI call's 200-spectrum cutoff; below it "too little evidence" (decision 1; pending on main) |
+| GUI-D-02 | No search database suggested from a species ranking (decision 1; pending on main) |
+| GUI-D-03 | Run QC: no verdict; profile or centroided stated (decision 2) |
+| GUI-D-04 | `fasta_proteins` stays 3 in the GUI (decision 4) |
+| GUI-D-05 | CLI output identical to main (decision 5) |
+
+## 8. Traceability and the coverage report
+
+- **IDs.** Area, group and item: `CLI-M-01`, `GUI-W-QC-RESULTS`,
+  `PLAT-WIN-02`. An ID is never reused. A removed item is deleted from both
+  this document and the matrix.
+- **The matrix.** `items[].tests` maps each ID to its tests: spec cases by
+  regex, ctest names, Playwright, replay, tauri-driver, Vitest, Node and Cargo
+  files (optionally with a text the file must hold), workflow steps, and
+  manual procedures. `pending:` marks planned work and counts as uncovered.
+- **What counts as covered.** An item is **covered** when a reference
+  pins its assertion:
+  - spec cases by regex;
+  - a ctest by name;
+  - a replay or tauri-driver test by its title;
+  - a file reference with `#<text>` that the file must hold.
+
+  A whole-file reference without a text (`pw:setup.spec.ts`) says only that
+  the file exists, so it counts as **file-level**. The report lists these
+  separately, so a test suite that merely exists is not read as coverage.
+  With results, an item is verified only when no platform failed it. The
+  report gives the result per platform for the spec cases.
+- **What a result says.**
+  - **Known defect or pending decision.** A test that passed only because
+    of a known defect (a `KNOWN_GAPS` output, an `xfail` case) or a pending
+    owner decision is reported as **xfail**, not as a pass, and so is the
+    item.
+  - **Platforms.** `--expect-platforms` (test-matrix.yml lists the four)
+    makes a case reference **incomplete** unless every platform passed it.
+    Each test workflow reports its own part: the CLI items in test-matrix.yml,
+    the GUI items in gui-matrix.yml.
+  - **Option count.** The count of options set separates those a spec case
+    runs from those only named in a ctest script.
+- **The report.** `python3 test/spec/coverage.py [--results 'spec-*.json']
+  [--pw-json replay-results.json e2e-results.json] [--node-json
+  'visibility-*.json'] --md coverage.md --json coverage.json`. For every ID
+  it gives covered, manual or uncovered and, with results, pass, fail, xfail
+  or not run. It also lists the CLI options no test sets. `--check` (ctest
+  `spec_coverage_test`) fails on a broken reference, an ID in only one of the
+  document and the matrix, or a stale `matrix.json`.
+
+## 9. Known defects, open gaps, follow-ups
+
+- Defects found by these tests are in `output/test-spec/DEFECTS.md`, outside
+  the repository. They are marked in the tests as described in section 1.
+- Open gaps are the `pending:` items and the IDs the coverage report lists as
+  uncovered. They include the Linux arm64 real app (PLAT-LNX-04), a batch run
+  on the real app (GUI-B-03), the variable-modification levels (CLI-P-modifications)
+  and INI import (GUI-RT-03, which arrives with PR #165).
+- These follow-ups touch files of the open GUI PRs, so this branch does not
+  change them:
+  - **#164.** When it merges, give `check_header_out` and
+    `alkylation_tags_out` their Digest sections in `oracle.mjs`
+    `OUTPUT_VIEWS` and remove them from `KNOWN_GAPS`.
+  - **#165.** It changes `products.ts`, `tasks.ts` and the bridges. Re-run
+    `oracle.test.mjs` and the live replay after it merges, because the
+    workflow outputs are compared option by option.
+  - **e2eBridge.ts.** A `?fixture=replay` that loads a REPLAY_DIR itself would
+    replace the page-side injection of `replay.spec.ts`.
