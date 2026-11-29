@@ -31,8 +31,8 @@ export function CloseQuestion({ what, batch, batchRunning, onAnswer }: CloseQues
           <h2 id="close-ask-h">{batch ? 'A batch is running' : 'FASTag is running'}</h2>
           <p id="close-ask-p">
             {what === 'quit' ? 'Quitting' : 'Closing the window'} stops the run
-            {batchRunning ? ' and the rest of the batch' : ''}, and removes the files it has written so far; earlier results are
-            unchanged.
+            {batchRunning ? ' and the rest of the batch' : ''}; it keeps none of the files it has written so far, and earlier
+            results are unchanged.
           </p>
           <div className="row actions">
             <button
@@ -137,7 +137,7 @@ export function CancelQuestion(p: CancelQuestionProps): JSX.Element {
   const onKeyDown = useModal(box, p.onKeep)
   const name = p.input ? baseName(p.input) : 'the run'
   const where = `${p.pct != null ? `at ${p.pct} %` : 'running'} after ${duration(p.ms)}`
-  const kept = 'What it has written so far is removed; earlier results are unchanged.'
+  const kept = 'It keeps none of the files it has written so far; earlier results are unchanged.'
   return (
     <div className="modal-backdrop">
       <div ref={box} onKeyDown={onKeyDown} className="modal" role="alertdialog" aria-modal="true" aria-labelledby="cancel-ask-h" aria-describedby="cancel-ask-p">

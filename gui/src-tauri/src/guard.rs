@@ -67,6 +67,13 @@ impl NewFile {
     /// Move the part into place, never over a file that has the name by now.
     pub fn commit(mut self) -> Result<(), String> {
         let dest = self.dest.display().to_string();
+        // On the disk before it has the name: a crash after the move never
+        // leaves an empty file under it.
+        #[cfg(windows)]
+        let at = verbatim(&self.part);
+        #[cfg(not(windows))]
+        let at = self.part.clone();
+        std::fs::OpenOptions::new().write(true).open(&at).and_then(|f| f.sync_all()).map_err(|e| format!("cannot write {dest}: {e}"))?;
         match rename_noreplace(&self.part, &self.dest) {
             Ok(()) => {
                 self.done = true;

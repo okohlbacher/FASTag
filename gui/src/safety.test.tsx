@@ -300,7 +300,7 @@ describe('P0a: close guard', () => {
     await click(runButton())
     await act(async () => mock.emitCloseRequested('quit'))
     const dlg = screen.getByRole('alertdialog')
-    expect(dlg.textContent).toMatch(/Quitting stops the run, and removes the files it has written so far/)
+    expect(dlg.textContent).toMatch(/Quitting stops the run; it keeps none of the files it has written so far/)
     expect(document.activeElement?.textContent).toBe('Keep running') // the safe answer has focus
     await click(screen.getByRole('button', { name: 'Keep running' }))
     expect(screen.queryByRole('alertdialog')).toBeNull()
