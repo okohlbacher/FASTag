@@ -284,7 +284,9 @@ The cases `cli.x.atomic-*` enforce it; `atomic_outputs_cli_test` (ctest)
 covers the commit's failure, signal and rollback paths in more depth.
 
 - **Existing outputs survive.** An output that exists before a run keeps
-  its bytes when the run is refused (`cli.x.atomic-fail`, raw DIA), fails at
+  its bytes when the run is refused (`cli.x.atomic-fail`, raw DIA), fails
+  after tagging (`cli.x.atomic-fail-late`, exit 13 with no tagged spectrum for
+  `-out_spectra`: a CLI that writes in place has rewritten `-out` by then), fails at
   the commit (`cli.x.atomic-fail-commit`, a refused rename by the test hook),
   or is ended by SIGTERM or SIGKILL with every output staged
   (`cli.x.atomic-term`, `cli.x.atomic-kill`, the hold-before-commit hook;

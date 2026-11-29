@@ -332,7 +332,25 @@ class Runner:
             self.env[k] = v
         self.version = self._version()
         self.caps = set(a.capability or [])
+        # Atomic outputs (#168, CLI-X-21..23): found by trying, unless the
+        # runner was told the build has them (then a missing one fails).
+        if "atomic" not in self.caps and self._writes_atomically():
+            self.caps.add("atomic")
         self.manifest = [p["name"] for p in json.load(open(os.path.join(REPO, "gui", "src", "params.generated.json")))["params"]]
+
+    def _writes_atomically(self) -> bool:
+        """The CLI stages its outputs and renames them on success (#168): a
+        -write_ini whose rename the test hook refuses leaves no file and
+        fails (a CLI that writes in place writes it and exits 0)."""
+        d = tempfile.mkdtemp(prefix="fastag-spec-atomic-")
+        try:
+            env = dict(self.env, FASTAG_TEST_HOOKS="1", FASTAG_TEST_FAIL_RENAME="probe.ini")
+            r = subprocess.run([self.a.fastag, "-write_ini", "probe.ini"], cwd=d, capture_output=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
+            return r.returncode != 0 and not os.path.exists(os.path.join(d, "probe.ini"))
+        except Exception:  # noqa: BLE001
+            return False
+        finally:
+            shutil.rmtree(d, ignore_errors=True)
 
     def _version(self) -> str | None:
         try:
@@ -416,6 +434,9 @@ class Runner:
         plats = c.get("platforms") or ["all"]
         if "all" not in plats and self.a.platform not in plats:
             raise Skip(f"not on {self.a.platform}")
+        for cap in c.get("requires", []):
+            if cap not in self.caps:
+                raise Skip(f"this CLI has no {cap} outputs (a build before #168; --capability {cap} makes it a failure)")
         argv = [self.a.fastag]
         input_path = None
         if c.get("in"):
@@ -640,7 +661,7 @@ def main() -> int:
     ap.add_argument("--replay-out")
     ap.add_argument("--offline", action="store_true", help="no downloads: cases on remote fixtures skip")
     ap.add_argument("--env", action="append", help="KEY=VALUE for the CLI's environment")
-    ap.add_argument("--capability", action="append", help="a reader this build must have (thermo, bruker): its refusal no longer passes")
+    ap.add_argument("--capability", action="append", help="a reader or feature this build must have (thermo, bruker, taxonomy, atomic): its absence fails instead of skipping")
     ap.add_argument("--source", default="", help="where the CLI under test came from (recorded in --json)")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--export-json", action="store_true")

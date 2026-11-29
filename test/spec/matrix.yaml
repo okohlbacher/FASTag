@@ -591,8 +591,11 @@ cases:
   # Atomic writes (owner decision 12; track F4, PR #168; doc 4.7): an earlier
   # output keeps its bytes whatever ends the run, and no temporary is left.
   # The failure at the commit and the hold before it use the CLI's test hooks
-  # (FASTAG_TEST_HOOKS=1), as test/atomic_outputs_cli_test.sh does.
+  # (FASTAG_TEST_HOOKS=1), as test/atomic_outputs_cli_test.sh does. They
+  # skip for a CLI without atomic outputs (a release before #168) unless the
+  # runner is given --capability atomic (spec_fast_test is).
   - id: cli.x.atomic-ok
+    requires: [atomic]
     covers: [CLI-X-22, CLI-X-23]
     tier: fast
     in: ecoli-mzml
@@ -601,6 +604,7 @@ cases:
     outputs: {run.tags.tsv: {contract: tags}, run.search.params: {contract: params, keys: [database_name]}}
     invariants: [{check: no_temporaries}, {check: no_temp_names}, {check: config_names_fasta, config: run.search.params, fasta: run.reduced.fasta}]
   - id: cli.x.atomic-fail
+    requires: [atomic]
     covers: [CLI-X-21, CLI-X-22, CLI-X-09]
     tier: fast
     in: dia-like
@@ -608,7 +612,20 @@ cases:
     args: [-qc_out, run.qc.tsv]
     expect: {exit: 11, stderr: ['^FASTAG_REFUSED reason=raw_dia']}
     invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
+  - id: cli.x.atomic-fail-late
+    # A failure after tagging (exit 13, no tagged spectrum for -out_spectra):
+    # a CLI that writes in place has rewritten -out and removed the earlier
+    # spectra file by then.
+    requires: [atomic]
+    covers: [CLI-X-21, CLI-X-22]
+    tier: fast
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n", run.spectra.mzML: "earlier spectra\n"}
+    args: [-out_spectra, run.spectra.mzML, -max_evalue, "0.000000000001"]
+    expect: {exit: 13, stderr: ['No spectrum carried a reported tag']}
+    invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
   - id: cli.x.atomic-fail-commit
+    requires: [atomic]
     covers: [CLI-X-21, CLI-X-22]
     in: ecoli-mzml
     seed: {run.tags.tsv: "earlier tags\n", run.qc.tsv: "earlier qc\n"}
@@ -617,6 +634,7 @@ cases:
     expect: {exit: 5}
     invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
   - id: cli.x.atomic-kill
+    requires: [atomic]
     covers: [CLI-X-21]
     platforms: [macos-arm64, linux-x64, linux-arm64]
     in: ecoli-mzml
@@ -629,6 +647,7 @@ cases:
     expect: {exit: -9}
     invariants: [{check: seeds_unchanged}]
   - id: cli.x.atomic-term
+    requires: [atomic]
     covers: [CLI-X-21, CLI-X-22]
     platforms: [macos-arm64, linux-x64, linux-arm64]
     in: ecoli-mzml
@@ -963,8 +982,8 @@ items:
   - {id: CLI-X-17, title: "GUI manifest equals the CLI's option list (params.generated.json vs -write_ini)", tests: ["case:^cli\\.m\\.write-ini"]}
   - {id: CLI-X-20, title: "Options removed in 1.14 are accepted and change nothing (old command lines and INI files keep working)", tests: ["case:^cli\\.x\\.removed-options"]}
   # Atomic writes (owner decision 12; track F4, PR #168, on the integration branch).
-  - {id: CLI-X-21, title: "Atomic writes: an existing output survives a run that fails or is killed (same bytes before and after) (F4)", tests: ["case:^cli\\.x\\.atomic-(fail|fail-commit|kill|term)$", "ctest:atomic_outputs_cli_test"]}
-  - {id: CLI-X-22, title: "Atomic writes: no temporary file remains after a success, a failure or a kill (F4)", tests: ["case:^cli\\.x\\.atomic-(ok|fail|fail-commit|term)$", "ctest:atomic_outputs_cli_test"]}
+  - {id: CLI-X-21, title: "Atomic writes: an existing output survives a run that fails or is killed (same bytes before and after) (F4)", tests: ["case:^cli\\.x\\.atomic-(fail|fail-late|fail-commit|kill|term)$", "ctest:atomic_outputs_cli_test"]}
+  - {id: CLI-X-22, title: "Atomic writes: no temporary file remains after a success, a failure or a kill (F4)", tests: ["case:^cli\\.x\\.atomic-(ok|fail|fail-late|fail-commit|term)$", "ctest:atomic_outputs_cli_test"]}
   - {id: CLI-X-23, title: "Atomic writes: engine configurations and reports name the final output paths, never a temporary (F4)", tests: ["case:^cli\\.x\\.atomic-ok$", "ctest:atomic_outputs_cli_test"]}
   - {id: CLI-X-19, title: "Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap)", tests: ["case:^cli\\.x\\.unbounded"]}
   - {id: CLI-X-18, title: "Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest)", tests: ["case:^cli\\.gen\\.oat"]}

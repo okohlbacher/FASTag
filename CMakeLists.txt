@@ -961,7 +961,7 @@ if(FASTAG_BUILD_TESTS)
   # (77) without python3.
   add_test(NAME spec_fast_test
            COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$@\"" _
-                   ${CMAKE_CURRENT_SOURCE_DIR}/test/spec/specrun.py --fastag $<TARGET_FILE:FASTag> --tier fast --offline
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/spec/specrun.py --fastag $<TARGET_FILE:FASTag> --tier fast --offline --capability atomic
                    --work ${CMAKE_BINARY_DIR}/spec-fast)
   set_tests_properties(spec_fast_test PROPERTIES SKIP_RETURN_CODE 77)
   add_test(NAME spec_coverage_test

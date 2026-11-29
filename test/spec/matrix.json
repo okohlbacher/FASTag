@@ -2143,6 +2143,9 @@
   },
   {
    "id": "cli.x.atomic-ok",
+   "requires": [
+    "atomic"
+   ],
    "covers": [
     "CLI-X-22",
     "CLI-X-23"
@@ -2197,6 +2200,9 @@
   },
   {
    "id": "cli.x.atomic-fail",
+   "requires": [
+    "atomic"
+   ],
    "covers": [
     "CLI-X-21",
     "CLI-X-22",
@@ -2228,7 +2234,46 @@
    ]
   },
   {
+   "id": "cli.x.atomic-fail-late",
+   "requires": [
+    "atomic"
+   ],
+   "covers": [
+    "CLI-X-21",
+    "CLI-X-22"
+   ],
+   "tier": "fast",
+   "in": "ecoli-mzml",
+   "seed": {
+    "run.tags.tsv": "earlier tags\n",
+    "run.spectra.mzML": "earlier spectra\n"
+   },
+   "args": [
+    "-out_spectra",
+    "run.spectra.mzML",
+    "-max_evalue",
+    "0.000000000001"
+   ],
+   "expect": {
+    "exit": 13,
+    "stderr": [
+     "No spectrum carried a reported tag"
+    ]
+   },
+   "invariants": [
+    {
+     "check": "seeds_unchanged"
+    },
+    {
+     "check": "no_temporaries"
+    }
+   ]
+  },
+  {
    "id": "cli.x.atomic-fail-commit",
+   "requires": [
+    "atomic"
+   ],
    "covers": [
     "CLI-X-21",
     "CLI-X-22"
@@ -2260,6 +2305,9 @@
   },
   {
    "id": "cli.x.atomic-kill",
+   "requires": [
+    "atomic"
+   ],
    "covers": [
     "CLI-X-21"
    ],
@@ -2296,6 +2344,9 @@
   },
   {
    "id": "cli.x.atomic-term",
+   "requires": [
+    "atomic"
+   ],
    "covers": [
     "CLI-X-21",
     "CLI-X-22"
@@ -4812,7 +4863,7 @@
    "id": "CLI-X-21",
    "title": "Atomic writes: an existing output survives a run that fails or is killed (same bytes before and after) (F4)",
    "tests": [
-    "case:^cli\\.x\\.atomic-(fail|fail-commit|kill|term)$",
+    "case:^cli\\.x\\.atomic-(fail|fail-late|fail-commit|kill|term)$",
     "ctest:atomic_outputs_cli_test"
    ]
   },
@@ -4820,7 +4871,7 @@
    "id": "CLI-X-22",
    "title": "Atomic writes: no temporary file remains after a success, a failure or a kill (F4)",
    "tests": [
-    "case:^cli\\.x\\.atomic-(ok|fail|fail-commit|term)$",
+    "case:^cli\\.x\\.atomic-(ok|fail|fail-late|fail-commit|term)$",
     "ctest:atomic_outputs_cli_test"
    ]
   },
