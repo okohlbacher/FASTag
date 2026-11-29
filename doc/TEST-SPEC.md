@@ -41,11 +41,11 @@ Every item names what decides pass or fail:
 | **byte identity** | Two runs that must agree write the same bytes, after masking timing and thread rows. Examples: the same run twice, `-threads 1` against `-threads 4`, `-write_ini` then `-ini`, the GUI's run against the CLI running the GUI's argv, the release baseline. | `same_as` in the matrix, `contracts.compare`; `baseline_identity_test`, `score_identity_test` |
 | **contract** | An output file on its own. It parses. Its header is the documented one, including the columns that the run's options add, in the CLI's order (`src/FASTagReports.cpp` `tagHeader_`). Its values are in their domains. Examples: confidences in [0,1], `res_conf` with one value per residue, a ProForma string spelling the tag (I/L as J), an E-value at or below `-max_evalue` (with the gap penalty taken off for gapped rows), at most `-max_tags` tags per spectrum, tag lengths within seed + 2 × extension, every `check_*` row `ok`. | `test/spec/contracts.py` `CONTRACTS`, `TABLES` |
 | **invariant** | A relation between outputs, or between an output and stdout. The tag count on stdout, minus the subsumed tags, equals the rows of `-out`. The census has one row per MS/MS spectrum (`ms2_total`), and its status counts equal the summary's `count_*`. The ranking is a permutation of the census with ranks 1..N. Glyco rows match the `Glyco:` line. Every placed spectrum carries a reported tag (and with `-subsume_tags off`, every placed tag). Every kept shortlist protein is in the reduced FASTA, which the engine configuration names. `-out_spectra` holds exactly the spectra with tags. Every `-> file` on stdout exists. | `contracts.INVARIANTS` |
-| **error contract** | A refusal or failure. It gives the documented exit code (README "Exit codes": 1, 3, 4, 5, 6, 11, 13), names the reason on stderr, and leaves no output behind. | `expect.exit`, `stderr`, `no_files` |
-| **alternatives** | Builds differ in what they can read: a Thermo `.raw` needs the .NET runtime, a Bruker `.d` needs OpenTIMS. Such a case passes only if it ends in one of its documented branches (read, or the named refusal). The branch taken is recorded in `_branch.txt`. | `expect.alternatives` |
-| **CLI = GUI** | The argv the GUI builds for a workflow is the argv of the CLI case for that workflow: the live replay compares the outputs asked for, option by option. A GUI run, re-run on the CLI from its History argv, writes byte-identical files. | `replay.spec.ts` (live), `visibility.test.mjs`, `cli-consistency.test.tsx` |
-| **visibility** | Every output of a run can be reached in Results, as a view or as a file row with Reveal and Open. | `gui/e2e-real/oracle.mjs` |
-| **number equality** | The totals the GUI shows equal the files. These are: "Showing X of Y" equals the tag rows. "N rows" of the shortlist, triage, glyco, placement and mass-shift tables equals the file rows; the mass-shift tables count shifts of 0.5 Da or more, and the line under them gives the rest. The QC page shows `count_ms2` and the instrument. The top taxon and its spectra are those of the species file. The Overview shows the log's MS/MS count. | `oracle.numbers`, `compareNumbers` |
+| **error contract** | A refusal or failure. It gives the documented exit code (README "Exit codes": 1, 2, 3, 4, 5, 6, 11, 13) and names the reason, and the fix where the CLI gives one, on stderr. A refusal before tagging leaves no output behind (`no_files`). Exit 13 (an empty shortlist) writes the tags and the shortlist but not the reduced FASTA or the configuration, and the case asserts exactly that. | `expect.exit`, `stderr`, `no_files`, `absent` |
+| **alternatives** | Builds differ in what they can read: a Thermo `.raw` needs the .NET runtime, a Bruker `.d` needs OpenTIMS. Such a case passes only if it ends in one of its documented branches (read, or the named refusal). The branch taken goes to `_branch.txt` and the results JSON. A refusal branch marked `unless_capability` is not acceptable when the runner is told that the build has that reader (`--capability thermo --capability bruker`). test-matrix.yml passes both for every bundle, because they all ship the readers, so a broken reader fails. | `expect.alternatives` |
+| **CLI = GUI** | Each workflow has a CLI reference case (`gui_ref` in the matrix). The argv the GUI starts for that workflow must give the CLI the same settings as that case: `oracle.normalizeArgv`, which leaves out paths, `-threads`, `-progress` and options at their CLI default. The live replay (macOS) checks this on the request the GUI sends. The real-app specs (Linux, Windows) check it on the argv History recorded. Both also check that the same outputs are asked for, option by option. A GUI run, re-run on the CLI from its History argv, writes byte-identical TSV, JSON and FASTA files. | `replay.spec.ts` (live), `visibility.test.mjs`, `cli-consistency.test.tsx` |
+| **visibility** | Every output of a run can be reached in Results, as a view or as a file row with Reveal and Open. A file row needs both buttons for that very path. A disclosure needs rows once it is open. A segment needs to select. The probe waits until the selected tab's panel has settled. The real-app spec also fails when the run wrote a file that no option of its argv names, so the oracle cannot miss it. | `gui/e2e-real/oracle.mjs` |
+| **number equality** | The totals the GUI shows equal the files:<br>• "Showing X of Y": Y equals the tag rows.<br>• "N rows" of the shortlist, triage, glyco, placement and mass-shift tables equals the file rows. The count is read from the selected segment's own table. The mass-shift tables list shifts of 0.5 Da or more (`results/unshifted.tsx`), and the line under each table must count the rest.<br>• The QC page shows `count_ms2` and the instrument, matched as whole tokens: 139 does not match 1,139.<br>• The species ranking has one row per file row. The top taxon (or "No single leader" on a tie) and its spectra are those of the file.<br>• The Overview shows the log's MS/MS count.<br>A file that cannot be read is a failure, not an empty comparison. | `oracle.numbers`, `compareNumbers` |
 | **metamorphic** | Relations that hold without a known answer. Tag filters commute. Raising the E-value cutoff only adds rows. An export holds what the view shows. | `pw:p3.spec.ts` |
 
 ## 3. Fixtures
@@ -65,11 +65,13 @@ files are described in `test/fixtures/README.md`.
 | bruker-d, bruker-dzip | `test/fixtures/bruker/PXD040281_SA_02_trim.d`, and a zip of it | timsTOF input |
 | mzpeak-small | OpenMS `MzPeakFile_small.mzpeak` at the commit ci.yml pins, sha256 `5af157f1…` | mzPeak input (34 MS2 spectra) |
 | thermo-raw | OpenMS `ginkgotoxin-ms-switching.raw` at the same commit, sha256 `ad87e208…` | Thermo input |
-| taxonomy index | release `taxonomy-k7-20260901`, `FASTag-taxonomy-k7.tar.gz`, sha256 `520d9322…` | Species and Characterize, when the CLI under test carries no index |
+| taxonomy index | release `taxonomy-k7-20260901`, `FASTag-taxonomy-k7.tar.gz`, sha256 `520d9322…` | Species and Characterize. test-matrix.yml downloads it beside a CLI that carries none. The spec runner does not download it: locally, set `FASTAG_TAXONOMY_DIR`, or the Species cases skip with that reason. |
 
 Downloads land in `--cache` (default `$TMPDIR/fastag-spec-cache`) and are
-checked against their sha256 on every use. `--offline` skips the cases that
-need them.
+checked against their sha256 on every use. A failed download is retried
+three times. A wrong checksum, a download that keeps failing, or an in-repo
+fixture that is missing fails the case; it is not skipped. Only `--offline`
+(ctest) skips the cases that need a download.
 
 ## 4. The CLI
 
@@ -275,11 +277,11 @@ the matrix reduce it. The reduction is stated per family:
 | Family | Mode | Factors (levels) | Cases | Exhaustive? |
 |---|---|---|---|---|
 | 5.1 `cli.gen.wf-x-format` | full product | spectra format (mzML, MGF, mzPeak) x workflow (W1, W2, W3, W5, W6, W7) | 18 | **yes**: every workflow on every in-repo or pinned spectra format. Species (W4) is in 4.1 on mzML, since it needs the index. Thermo and Bruker are 4.2 cases, because the build decides whether they can be read. |
-| `cli.gen.threads` | full product | workflow (W1, W2, W3, W6, W7) x threads (1, 4), byte-identical | 10 | **yes** for these workflows |
-| 5.2 `cli.gen.pw-tagging` | pairwise | tag length (3, 4, 5), extension (0, 2, 3), tolerance (20 ppm, 0.5 Da), tolerance by analyzer (on, off), max tags (0, 5, 50), max E-value (20, 1, 0), deisotoping, unknown charge (assume2, infer, enumerate), orientation, subsume, complement rule (3), diversity | ~14 | **pairwise**: every pair of levels of any two factors, except (max tags 0, E-value 0), which reports every candidate and runs for minutes (D-03, `cli.x.unbounded`) |
-| 5.3 `cli.gen.pw-reports` | pairwise | 9 reports, each on or off (QC, placements + mass shifts + mass gaps, census, digest + label, alkylation, glyco, header check, spectra, extra columns) | ~8 | **pairwise**: each two reports occur together and apart |
-| 5.4 `cli.gen.pw-shortlist` | pairwise | engine (3), protease (trypsin, unspecific, auto), parsimony (3), specificity (2), gapped (2) | ~10 | **pairwise** |
-| 5.5 `cli.gen.oat` | one at a time | each option no other test sets, at one non-default value, with the report it shapes | 12 | per option, not interactions |
+| `cli.gen.threads` | full product | workflow (W1 to W7, with every report of each) x threads (1, 4). Each 4-thread case compares every file it wrote with its 1-thread case (`same_as files: "*"`, masked as `contracts.canon`). | 14 | **yes**: every workflow |
+| 5.2 `cli.gen.pw-tagging` | pairwise | tag length (3, 4, 5), extension (0, 2, 3), tolerance (20 ppm, 0.5 Da), tolerance by analyzer (on, off), max tags (0, 5, 50), max E-value (20, 1, 0), deisotoping, unknown charge (assume2, infer, enumerate), orientation, subsume, complement rule (3), diversity | 17 | **pairwise**: every pair of levels of any two factors, except (max tags 0, E-value 0), which reports every candidate and runs for minutes (D-03, `cli.x.unbounded`) |
+| 5.3 `cli.gen.pw-reports` | pairwise | 9 reports, each on or off (QC, placements + mass shifts + mass gaps, census, digest + label, alkylation, glyco, header check, spectra, extra columns) | 10 | **pairwise**: each two reports occur together and apart |
+| 5.4 `cli.gen.pw-shortlist` | pairwise | engine (3), protease (trypsin, unspecific, auto), parsimony (3), specificity (2), gapped (2) | 10 | **pairwise** |
+| 5.5 `cli.gen.oat` | one at a time | each option no other test sets, at one non-default value, with the report it shapes | 12 | per option, not interactions. These cases check that the run succeeds and its reports meet their contracts, not that the option changes the result: an option the CLI ignored would pass (open gap) |
 
 Each pairwise family is generated deterministically by `specrun.pairwise`, a
 greedy all-pairs construction that honours `forbid` pairs.
@@ -304,7 +306,11 @@ python3 test/spec/specrun.py --export-json                             # after e
 ```
 
 Exit codes: 0 when every case run passed, 1 when a case failed or a known
-defect passed (`xpass`), 77 when no case could run. A case's folder keeps
+defect passed (`xpass`), 77 when no case could run. A known defect is
+`xfail: {id, match}`: only an error matching `match` is the expected
+failure. Any other error fails the case. An output that crashes a contract
+fails its own case; the run goes on. `--fastag`, `--work` and `--cache` may be
+relative paths. A case's folder keeps
 `_argv.json`, `_stdout.txt`, `_stderr.txt` and its outputs. On a failure the
 workflow uploads them.
 
@@ -357,8 +363,18 @@ workflow, argv and outputs by option. Two modes use them:
   the end of the run, and puts the real files where the run reply names them.
   This checks the Overview's log figures as well as every view.
 
+Scope: the visibility and number checks run for every replayed run in
+Chromium and in WebKit. Three narrower checks run on one run each: both
+themes on the mass-shift run, 960×600 on the triage run, and accessible names
+on the database-reduction run. The live replay runs every workflow that has a
+`gui_ref` case (all seven). Mass-shift survey and Database reduction type the
+database into its field.
+
 The macOS job also runs the whole `gui/e2e-web` suite on macOS, which ui.yml
-runs only in a Linux container.
+runs only in a Linux container. It allows one retry, and Playwright reports a
+pass on retry as flaky. On 2026-11-29 one existing test,
+`setup.spec.ts` "the action bar wraps the plan … and toasts sit above it",
+failed on macOS Chromium: its toast did not appear within 5 s.
 
 <a id="real-window-macos"></a>
 ### 6.4 The real macOS window (manual procedure)
@@ -628,6 +644,18 @@ The app window defaults to 1200×800 with a minimum of 960×600
   regex, ctest names, Playwright, replay, tauri-driver, Vitest, Node and Cargo
   files (optionally with a text the file must hold), workflow steps, and
   manual procedures. `pending:` marks planned work and counts as uncovered.
+- **What counts as covered.** An item is **covered** when a reference
+  pins its assertion:
+  - spec cases by regex;
+  - a ctest by name;
+  - a replay or tauri-driver test by its title;
+  - a file reference with `#<text>` that the file must hold.
+
+  A whole-file reference without a text (`pw:setup.spec.ts`) says only that
+  the file exists, so it counts as **file-level**. The report lists these
+  separately, so a test suite that merely exists is not read as coverage.
+  With results, an item is verified only when no platform failed it. The
+  report gives the result per platform for the spec cases.
 - **The report.** `python3 test/spec/coverage.py [--results 'spec-*.json']
   [--pw-json replay-results.json e2e-results.json] [--node-json
   'visibility-*.json'] --md coverage.md --json coverage.json`. For every ID

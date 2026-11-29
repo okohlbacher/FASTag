@@ -80,6 +80,9 @@ cases:
     covers: [CLI-M-01, CLI-IN-01, CLI-OUT-01, CLI-OUT-02, CLI-OUT-35]
     tier: fast
     replay: export-tags
+    # The reference of the GUI's Generate tags run (CLI-X-06): the argv the
+    # GUI sends must give the CLI these settings (oracle.mjs normalizeArgv).
+    gui_ref: export-tags
     in: ecoli-mzml
     args: [-res_conf, -extension, "3"]
     outputs: {run.tags.tsv: {contract: tags, param: out}}
@@ -101,6 +104,7 @@ cases:
     covers: [CLI-M-02, CLI-OUT-07]
     tier: fast
     replay: run-qc
+    gui_ref: run-qc
     in: ecoli-mzml
     args: [-qc_out, run.qc.tsv]
     outputs:
@@ -124,23 +128,46 @@ cases:
       run.delta_counts.tsv: {contract: keyvalue, param: delta_counts_out}
       run.massgap.tsv: {contract: longform, param: massgap_out}
       run.recon.mzTab: {contract: mztab, psm: true, param: recon_id_out}
-    invariants: [{check: recon_subset_of_tags, tags: run.tags.tsv, recon: run.recon.tsv}, {check: stdout_outputs_exist}]
+    invariants:
+      - {check: recon_subset_of_tags, tags: run.tags.tsv, recon: run.recon.tsv}
+      - {check: stdout_outputs_exist}
+      - {check: delta_counts_consistent, counts: run.delta_counts.tsv, delta: run.delta.tsv, recon: run.recon.tsv}
+      - {check: ids_match_recon, ids: run.recon.mzTab, recon: run.recon.tsv}
   - id: cli.w3.placed-tags-reported
     covers: [CLI-M-03, CLI-OUT-08]
     in: ecoli-mzml
     args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -subsume_tags, "off", -extension, "3"]
     outputs: {run.recon.tsv: {contract: table, table: recon, min_rows: 1}}
     invariants: [{check: recon_subset_of_tags, tags: run.tags.tsv, recon: run.recon.tsv, strict: true}]
+  - id: cli.w3.gui
+    covers: [CLI-M-03, CLI-OUT-08, CLI-OUT-09, CLI-OUT-10, CLI-OUT-11]
+    tier: fast
+    replay: mass-shift
+    # The Mass-shift survey as the GUI runs it by default (tasks.ts): the
+    # reference of its live replay and real-app run. cli.w3.shift adds the
+    # optional products.
+    gui_ref: mass-shift
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_spectra_out, run.delta_spectra.tsv, -delta_counts_out, run.delta_counts.tsv, -extension, "3"]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.recon.tsv: {contract: table, table: recon, min_rows: 1, param: recon_out}
+      run.delta.tsv: {contract: table, table: delta, min_rows: 1, param: delta_out}
+      run.delta_spectra.tsv: {contract: table, table: delta_spectra, min_rows: 1, param: delta_spectra_out}
+      run.delta_counts.tsv: {contract: keyvalue, param: delta_counts_out}
+    invariants: [{check: delta_counts_consistent, counts: run.delta_counts.tsv, delta: run.delta.tsv, recon: run.recon.tsv}]
   - id: cli.w3.ids-idxml
     covers: [CLI-M-03, CLI-OUT-14]
     in: ecoli-mzml
     args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_id_out, run.recon.idXML, -extension, "3"]
     outputs: {run.recon.idXML: {contract: xml, root: IdXML}}
+    invariants: [{check: ids_match_recon, ids: run.recon.idXML, recon: run.recon.tsv}]
   - id: cli.w3.ids-mzid
     covers: [CLI-M-03, CLI-OUT-15]
     in: ecoli-mzml
     args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_id_out, run.recon.mzid, -extension, "3"]
     outputs: {run.recon.mzid: {contract: xml, root: MzIdentML}}
+    invariants: [{check: ids_match_recon, ids: run.recon.mzid, recon: run.recon.tsv}]
   - id: cli.w3.proteome
     covers: [CLI-M-04, CLI-IN-11]
     in: ecoli-mzml
@@ -157,6 +184,7 @@ cases:
     covers: [CLI-M-05, CLI-OUT-16]
     tier: fast
     replay: species
+    gui_ref: species
     in: ecoli-mzml
     args: [-species, -extension, "2"]
     outputs:
@@ -175,6 +203,7 @@ cases:
     covers: [CLI-M-06, CLI-OUT-17, CLI-OUT-18, CLI-OUT-19]
     tier: fast
     replay: db-reduction
+    gui_ref: db-reduction
     in: ecoli-mzml
     args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1", -shortlist_gapped, -recon_min_length, "6", -shortlist_max_evalue, "100", -recon_missed_cleavages, "2"]
     outputs:
@@ -206,6 +235,7 @@ cases:
     covers: [CLI-M-07, CLI-OUT-22, CLI-OUT-23, CLI-OUT-24]
     tier: fast
     replay: triage
+    gui_ref: triage
     in: ecoli-mzml
     args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv]
     outputs:
@@ -242,6 +272,7 @@ cases:
     covers: [CLI-M-09, CLI-OUT-25, CLI-OUT-26, CLI-OUT-27, CLI-OUT-29, CLI-OUT-16]
     tier: fast
     replay: characterize
+    gui_ref: characterize
     in: ecoli-mzml
     args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -species, -extension, "2"]
     outputs:
@@ -329,14 +360,14 @@ cases:
     tier: fast
     out: null
     args: [-probe_input, "{fixture:ecoli-mzml}"]
-    expect: {stdout: ['"record":"probe"']}
+    outputs: {_stdout.txt: {contract: jsonl, records: [probe]}}
   - id: cli.m.dump
     covers: [CLI-M-12, CLI-OUT-34]
     tier: fast
     in: ecoli-mzml
     out: null
     args: [-dump_spectrum, "controllerType=0 controllerNumber=1 scan=11461"]
-    expect: {stdout: ['"record":"spectrum"', '"native_id":"controllerType=0 controllerNumber=1 scan=11461"']}
+    outputs: {_stdout.txt: {contract: jsonl, records: [spectrum], native_id: "controllerType=0 controllerNumber=1 scan=11461"}}
   - id: cli.m.write-ini
     covers: [CLI-M-13, CLI-OUT-31, CLI-X-17]
     tier: fast
@@ -394,11 +425,13 @@ cases:
   - id: cli.in.thermo
     covers: [CLI-IN-04]
     in: thermo-raw
+    # The pinned OpenMS file is MS1-only (32 spectra, no precursor): a reader
+    # that works reads all 32 and says so; nothing is tagged.
     expect:
       alternatives:
-        - {label: read, exit: 0, stdout: ['MS2 spectra, \d+ tags'], outputs: {run.tags.tsv: {contract: tags}}}
-        - {label: refused-no-runtime (exit 3, README 'Exit codes'), exit: 3, stderr: ['Reading \.raw needs a \.NET 8']}
-        - {label: refused-no-bridge, exit: 6, stderr: ['(Thermo|\.raw|RawFileReader)']}
+        - {label: read, exit: 0, stderr: ['none of the 32 spectra of .* is an MS2 spectrum'], outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}}
+        - {label: refused-no-runtime (exit 3, README 'Exit codes'), exit: 3, stderr: ['Reading \.raw needs a \.NET 8'], unless_capability: thermo}
+        - {label: refused-no-bridge, exit: 6, stderr: ['(Thermo|\.raw|RawFileReader)'], unless_capability: thermo}
   - id: cli.in.bruker-d
     covers: [CLI-IN-05]
     tier: fast
@@ -406,14 +439,14 @@ cases:
     expect:
       alternatives:
         - {label: read, exit: 0, stdout: ['MS2 spectra, \d+ tags'], outputs: {run.tags.tsv: {contract: tags}}}
-        - {label: refused-no-opentims, exit: 6, stderr: ['built without WITH_OPENTIMS']}
+        - {label: refused-no-opentims, exit: 6, stderr: ['built without WITH_OPENTIMS'], unless_capability: bruker}
   - id: cli.in.bruker-dzip
     covers: [CLI-IN-06]
     in: bruker-dzip
     expect:
       alternatives:
         - {label: read, exit: 0, stdout: ['MS2 spectra, \d+ tags'], outputs: {run.tags.tsv: {contract: tags}}}
-        - {label: refused-no-opentims, exit: 6, stderr: ['built without WITH_OPENTIMS']}
+        - {label: refused-no-opentims, exit: 6, stderr: ['built without WITH_OPENTIMS'], unless_capability: bruker}
   - id: cli.in.mzml-gz
     covers: [CLI-IN-07, CLI-E-05, CLI-X-09]
     tier: fast
@@ -448,8 +481,7 @@ cases:
     in: prm-like
     expect:
       alternatives:
-        - {label: tagged, exit: 0, outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}}
-        - {label: refused, exit: 11, stderr: ['FASTAG_REFUSED']}
+        - {label: tagged, exit: 0, stdout: ['^120 MS2 spectra, \d+ tags'], outputs: {run.tags.tsv: {contract: tags, min_rows: 1}}}
   # --- errors and refusals (CLI-E-*)
   - id: cli.e.missing-input
     covers: [CLI-E-01, CLI-X-09]
@@ -487,7 +519,8 @@ cases:
     covers: [CLI-E-04, CLI-P-sampling]
     in: dia-like
     args: [-acquisition_check, warn]
-    outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}
+    outputs: {run.tags.tsv: {contract: tags, min_rows: 1}}
+    expect: {stderr: ['is raw DIA .*tagging it anyway as -acquisition_check warn asks']}
   - id: cli.e.unwritable
     covers: [CLI-E-07]
     tier: fast
@@ -500,6 +533,7 @@ cases:
     expect:
       alternatives:
         - {label: corrupt (OpenMS INPUT_FILE_CORRUPT), exit: 3, stderr: ['Unable to read file']}
+        - {label: not readable (OpenMS INPUT_FILE_NOT_READABLE), exit: 2}
         - {label: error, exit: 1}
     invariants: [{check: no_files}]
   - id: cli.e.empty-file
@@ -523,7 +557,8 @@ cases:
     covers: [CLI-E-12]
     in: ecoli-mzml
     args: [-census, -census_ids, "{case:cli.w3.ids-idxml/run.recon.idXML}"]
-    expect: {exit: 11, stderr: ['-census_ids: no hit carries a q-value']}
+    expect: {exit: 11, stderr: ['-census_ids: no hit carries a q-value', '-census_ids_accept threshold or all']}
+    invariants: [{check: no_files}]
   - id: cli.e.usi-bad
     covers: [CLI-E-02]
     in: ecoli-mzml
@@ -546,12 +581,16 @@ cases:
   - id: cli.x.ini-roundtrip
     covers: [CLI-X-05, CLI-M-13]
     tier: fast
+    bare: true
     out: null
-    args: [-ini, "{case:cli.m.write-ini/fastag.ini}", -in, "{fixture:ecoli-mzml}", -out, run.tags.tsv, -res_conf, -extension, "3"]
+    # The settings live in the INI only (the CLI's own -write_ini, edited as a
+    # user would): -ini alone must give the run.
+    ini: {from: "{case:cli.m.write-ini/fastag.ini}", to: run.ini, set: {in: "{fixture:ecoli-mzml}", out: run.tags.tsv, res_conf: "true", extension: "3", threads: "2"}}
+    args: [-ini, run.ini]
     same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
   - id: cli.x.unbounded
     covers: [CLI-X-19]
-    xfail: D-03
+    xfail: {id: D-03, match: 'timed out after'}
     in: ecoli-mzml
     timeout: 120
     args: [-max_tags, "0", -max_evalue, "0", -tag_length, "5", -extension, "2", -unknown_charge, enumerate]
@@ -603,21 +642,25 @@ generators:
         w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}, run.alkylation.tsv: {contract: longform}, run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}], covers: [CLI-M-09]}
   # Thread invariance, exhaustive over the workflows: -threads 1 and 4 write
   # byte-identical outputs (the 'threads' row of a report masked).
+  # The t4 case of each workflow compares every file it wrote with its t1
+  # case ({row.wf}: the level of the row), after the masking of contracts.canon.
   - id: cli.gen.threads
     mode: product
     covers: [CLI-X-02]
     tier: full
-    template: {in: ecoli-mzml}
+    template: {in: ecoli-mzml, bare: true, outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}}
     factors:
       wf:
         w1: {args: [-res_conf, -extension, "3"]}
         w2: {args: [-qc_out, run.qc.tsv]}
-        w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -extension, "3"]}
+        w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_spectra_out, run.delta_spectra.tsv, -delta_counts_out, run.delta_counts.tsv, -massgap_out, run.massgap.tsv, -extension, "3"]}
+        w4: {args: [-species, -extension, "2"], expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install"}]}}
+        w5: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]}
         w6: {args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv]}
         w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"]}
       threads:
         t1: {args: [-threads, "1"]}
-        t4: {args: [-threads, "4"]}
+        t4: {args: [-threads, "4"], same_as: {case: "cli.gen.threads.{row.wf}.t1", files: "*"}}
   # Pairwise over the tagging options a run sets most (doc 5.2): every pair
   # of levels of any two factors occurs in at least one run. Each run must
   # meet the tags contract (lengths within seed + 2 x extension, -max_tags,
@@ -714,7 +757,7 @@ generators:
         digest-background: {args: [-digest_out, run.digest.tsv, -digest_background_share, "0.2"], outputs: {run.digest.tsv: {contract: longform}}, covers: [CLI-P-digest]}
         itms-tolerance: {args: [-tolerance_by_analyzer, "on", -fragment_tolerance_itms, "0.3"], expect: {stderr: ['ion-trap MS2 (at|tagged at) 0\.3 Da']}, covers: [CLI-P-tolerance-by-analyzer]}
         decoy-affix: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -shortlist_decoy_affix, "REV_", "DECOY_", -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: table, table: shortlist}}, covers: [CLI-P-shortlist-advanced]}
-        progress: {args: [-progress], expect: {stderr: ['^FASTAG_PROGRESS done=\d+ total=\d+']}, covers: [CLI-OUT-36]}
+        progress: {args: [-progress], expect: {stderr: ['^FASTAG_PROGRESS done=139 total=139$']}, covers: [CLI-OUT-36]}
         species-advanced: {args: [-species, -species_min_len, "7", -species_min_margin, "0.1", -species_max_kmer_share, "0.5", -species_use_gapped, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install"}]}, covers: [CLI-P-species-advanced]}
         mzpeak-memory: {in: mzpeak-small, args: [-mzpeak_read_memory, "64", -fragment_tolerance, "20", -fragment_tolerance_unit, ppm], covers: [CLI-IN-03]}
 

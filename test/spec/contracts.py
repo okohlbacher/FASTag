@@ -191,7 +191,17 @@ def c_tags(path: str, ctx: Ctx, opt: dict) -> list[str]:
             v = as_float(r[col[c]])
             if v is None or not (0 <= v <= 1):
                 errs.append(f"tags: {c} {r[col[c]]!r} not in [0,1]")
-        if r[col["fasta_hit"]] not in ("-", "fwd", "rev", "both"):
+        for c in ("charge", "extended", "gapped"):
+            if not r[col[c]].lstrip("-").isdigit():
+                errs.append(f"tags: {c} {r[col[c]]!r} is not an integer")
+        for c in ("nterm_mass", "cterm_mass"):
+            if as_float(r[col[c]]) is None:
+                errs.append(f"tags: {c} {r[col[c]]!r} is not a number")
+        mn, me = as_float(r[col["min_conf"]]), as_float(r[col["mean_conf"]])
+        if mn is not None and me is not None and mn > me + 1e-3:
+            errs.append(f"tags: min_conf {mn} above mean_conf {me}")
+        # efwd/erev: a match in the entrapment database only (FASTagOptions.cpp -fasta_hit).
+        if r[col["fasta_hit"]] not in ("-", "fwd", "rev", "both", "efwd", "erev"):
             errs.append(f"tags: fasta_hit {r[col['fasta_hit']]!r}")
         if arg_value(ctx.args, "fasta") and r[col["fasta_hit"]] == "-":
             errs.append("tags: -fasta given but a row has no fasta_hit")
@@ -202,7 +212,7 @@ def c_tags(path: str, ctx: Ctx, opt: dict) -> list[str]:
         # ProForma spells I and L as J (isobaric), as FASTag reads them.
         if "proforma" in col and not gaps and re.sub("[IL]", "J", tag) not in re.sub("[IL]", "J", r[col["proforma"]]):
             errs.append(f"tags: proforma {r[col['proforma']]!r} does not hold {tag}")
-        if "usi" in col and not r[col["usi"]].startswith("mzspec:" + (arg_value(ctx.args, "usi_collection") or "") + ":"):
+        if "usi" in col and not re.match(r"^mzspec:" + re.escape(arg_value(ctx.args, "usi_collection") or "") + r":[^:]+:(scan|index|nativeId):\S+", r[col["usi"]]):
             errs.append(f"tags: usi {r[col['usi']]!r}")
         if "db_protein_count" in col and not r[col["db_protein_count"]].isdigit():
             errs.append(f"tags: db_protein_count {r[col['db_protein_count']]!r}")
@@ -288,7 +298,7 @@ def c_keyvalue(path: str, ctx: Ctx, opt: dict) -> list[str]:
     header, rows = read_tsv(path)
     if header != ["key", "value"]:
         return [f"key/value header {header}"]
-    errs = [f"{r[0]} = {r[1]}" for r in rows if r[0].startswith("check_") and r[1] != "ok"]
+    errs = [f"{r[0]} = {r[1] if len(r) > 1 else '(no value)'}" for r in rows if r[0].startswith("check_") and (len(r) < 2 or r[1] != "ok")]
     if not any(r[0].startswith("check_") for r in rows):
         errs.append("no check_* rows")
     return errs
@@ -340,6 +350,12 @@ def c_jsonl(path: str, ctx: Ctx, opt: dict) -> list[str]:
     for k in opt.get("records", []):
         if k not in kinds:
             errs.append(f"no record {k!r} (have {sorted(x for x in kinds if x)})")
+    if opt.get("native_id"):
+        # The spectrum's peaks: n m/z values, n intensities, m/z ascending.
+        ok = [r for r in records if isinstance(r, dict) and r.get("native_id") == opt["native_id"]
+              and isinstance(r.get("mz"), list) and len(r["mz"]) == r.get("n") == len(r.get("int") or []) and r["mz"] == sorted(r["mz"]) and r["n"] > 0]
+        if not ok:
+            errs.append(f"no record of {opt['native_id']!r} with n peaks (mz, int)")
     if ctx.version and records and isinstance(records[0], dict) and "version" in records[0] and records[0]["version"] != ctx.version:
         errs.append(f"record version {records[0]['version']} != {ctx.version}")
     return errs
@@ -429,7 +445,7 @@ TABLES: dict[str, dict] = {
     "census": {"columns": ["index", "spectrum", "rt", "precursor_mz", "charge_given", "charge_used", "n_peaks", "n_peaks_kept", "n_edges", "n_compl", "int_gini", "status"],
                "types": {"index": "int", "n_peaks": "int", "status": ["tagged", "placed", "no_tags", "filtered", "empty", "no_precursor", "no_signal", "bad_precursor", "too_few_peaks"]}},
     "census_sorted": {"columns": ["ident_rank", "index", "spectrum"], "types": {"ident_rank": "int", "index": "int"}},
-    "glyco": {"columns": ["spectrum", "n_oxonium", "oxonium_frac", "glyco", "ions"], "exact": True, "types": {"n_oxonium": "int", "oxonium_frac": "prob", "glyco": ["0", "1"]}},
+    "glyco": {"columns": ["spectrum", "n_oxonium", "oxonium_frac", "glyco", "ions"], "exact": True, "types": {"n_oxonium": "int", "oxonium_frac": "num", "glyco": ["0", "1"]}},
     "species": {"columns": ["rank", "taxid", "name", "observed", "adjusted", "expected", "log_pvalue", "qvalue"], "types": {"taxid": "int", "observed": "int", "adjusted": "num", "expected": "num", "qvalue": "prob"}},
     "recon": {"columns": ["spectrum", "tag", "protein", "peptide", "pos", "reversed", "nterm_match", "cterm_match", "delta_mass", "region", "delta_interp"],
               "types": {"pos": "int", "reversed": ["0", "1"], "delta_mass": "num"}},
@@ -481,24 +497,35 @@ def i_census_consistent(ctx: Ctx, p: dict) -> list[str]:
     kv = longform(ctx.path(p["summary"]))
     # One row per MS/MS spectrum seen, processed or not (ms2_total).
     total = kv.get(("census", "ms2_total"))
-    if total is None or int(total) != len(rows):
+    if total is None or not str(total).isdigit() or int(total) != len(rows):
         errs.append(f"census has {len(rows)} rows, summary ms2_total {total}")
+    sp = h.index("spectrum")
+    if len({r[sp] for r in rows}) != len(rows):
+        errs.append("census: a spectrum has more than one row")
     st = h.index("status") if "status" in h else None
     if st is not None:
         counts: dict[str, int] = {}
         for r in rows:
             counts[r[st]] = counts.get(r[st], 0) + 1
-        for status, n in counts.items():
-            key = ("census", f"count_{status}")
-            if key in kv and int(kv[key]) != n:
-                errs.append(f"summary count_{status}={kv[key]} but {n} census rows")
+        # Every status of the table has its count in the summary, and every
+        # count of the summary is the table's (a missing key is a failure).
+        keys = {k[1][6:]: v for k, v in kv.items() if k[0] == "census" and k[1].startswith("count_")}
+        for status in set(counts) | set(keys):
+            want = counts.get(status, 0)
+            got = keys.get(status)
+            if got is None:
+                errs.append(f"summary has no count_{status} ({want} census rows)")
+            elif not str(got).isdigit() or int(got) != want:
+                errs.append(f"summary count_{status}={got} but {want} census rows")
     if p.get("sorted"):
         hs, srows = read_tsv(ctx.path(p["sorted"]))
-        a = sorted(r[h.index("spectrum")] for r in rows)
-        b = sorted(r[hs.index("spectrum")] for r in srows)
+        # The ranking holds the census rows themselves (each census column the same), reordered.
+        shared = [c for c in h if c in hs]
+        a = sorted(tuple(r[h.index(c)] for c in shared) for r in rows)
+        b = sorted(tuple(r[hs.index(c)] for c in shared) for r in srows)
         if a != b:
-            errs.append("census_sorted is not a permutation of the census rows")
-        ranks = [int(r[0]) for r in srows]
+            errs.append("census_sorted is not a permutation of the census rows (same columns, same values)")
+        ranks = [int(r[0]) if r[0].isdigit() else -1 for r in srows]
         if ranks != list(range(1, len(srows) + 1)):
             errs.append("ident_rank is not 1..N in file order")
         ir = kv.get(("census_score", "ident_rows"))
@@ -538,6 +565,53 @@ def i_recon_subset_of_tags(ctx: Ctx, p: dict) -> list[str]:
     return errs
 
 
+def i_delta_counts_consistent(ctx: Ctx, p: dict) -> list[str]:
+    """-delta_counts_out against the files it counts (not only its own check_* rows):
+    rows = the mass-shift table's rows, rows_spectra_sum = its spectra column,
+    ms2_placed = the placed spectra of -recon_out, read >= tagged >= placed."""
+    _, rows = read_tsv(ctx.path(p["counts"]))
+    kv = {r[0]: r[1] for r in rows if len(r) >= 2}
+    hd, drows = read_tsv(ctx.path(p["delta"]))
+    errs = []
+    num = lambda k: int(kv[k]) if kv.get(k, "").isdigit() else None
+    if num("rows") != len(drows):
+        errs.append(f"delta_counts rows={kv.get('rows')} but the mass-shift table has {len(drows)} rows")
+    spec_sum = sum(int(r[hd.index("spectra")]) for r in drows)
+    if num("rows_spectra_sum") != spec_sum:
+        errs.append(f"delta_counts rows_spectra_sum={kv.get('rows_spectra_sum')} but the table's spectra sum to {spec_sum}")
+    if p.get("recon"):
+        hr, rrows = read_tsv(ctx.path(p["recon"]))
+        placed = len({r[0] for r in rrows})
+        if num("ms2_placed") is None or num("ms2_placed") > placed:
+            errs.append(f"delta_counts ms2_placed={kv.get('ms2_placed')} but -recon_out places {placed} spectra")
+    a, b, c = num("ms2_read"), num("ms2_tagged"), num("ms2_placed")
+    if None in (a, b, c) or not (a >= b >= c):
+        errs.append(f"delta_counts: ms2_read {a} >= ms2_tagged {b} >= ms2_placed {c} does not hold")
+    if ms2_count(ctx) is not None and a != ms2_count(ctx):
+        errs.append(f"delta_counts ms2_read={a}, stdout {ms2_count(ctx)} MS2 spectra")
+    return errs
+
+
+def i_ids_match_recon(ctx: Ctx, p: dict) -> list[str]:
+    """-recon_id_out holds identifications for the placed spectra: at least one
+    when -recon_out has rows, and no spectrum that -recon_out did not place."""
+    _, rrows = read_tsv(ctx.path(p["recon"]))
+    path = ctx.path(p["ids"])
+    text = open(path, encoding="utf-8", errors="replace").read()
+    if path.lower().endswith(".mztab"):
+        n = sum(1 for l in text.splitlines() if l.startswith("PSM\t"))
+    elif path.lower().endswith(".idxml"):
+        n = len(re.findall(r"<PeptideIdentification\b", text))
+    else:
+        n = len(re.findall(r"<SpectrumIdentificationResult\b", text))
+    placed = len({r[0] for r in rrows})
+    if rrows and n == 0:
+        return [f"{p['ids']} holds no identification, -recon_out places {placed} spectra"]
+    if n > len(rrows):
+        return [f"{p['ids']} holds {n} identifications, more than the {len(rrows)} placements"]
+    return []
+
+
 def i_shortlist_fasta(ctx: Ctx, p: dict) -> list[str]:
     """Every kept shortlist accession is in the reduced FASTA."""
     h, rows = read_tsv(ctx.path(p["shortlist"]))
@@ -549,19 +623,34 @@ def i_shortlist_fasta(ctx: Ctx, p: dict) -> list[str]:
 
 
 def i_config_names_fasta(ctx: Ctx, p: dict) -> list[str]:
-    text = open(ctx.path(p["config"]), encoding="utf-8", errors="replace").read()
+    """The engine configuration's database is the reduced FASTA: Sage's
+    database.fasta, Comet's and MSFragger's database_name (not a comment)."""
+    path = ctx.path(p["config"])
     name = os.path.basename(p["fasta"])
-    return [] if name in text else [f"{p['config']} does not name {name}"]
+    if path.endswith(".json"):
+        doc = json.load(open(path, encoding="utf-8"))
+        db = (doc.get("database") or {}).get("fasta", "")
+    else:
+        db = ""
+        for line in open(path, encoding="utf-8", errors="replace"):
+            s = line.split("#", 1)[0]
+            if re.match(r"^\s*database_name\s*=", s):
+                db = s.split("=", 1)[1].strip()
+    return [] if os.path.basename(db.replace("\\", "/")) == name else [f"{p['config']} names the database {db!r}, not {name}"]
 
 
 def i_spectra_out_count(ctx: Ctx, p: dict) -> list[str]:
     """-out_spectra holds exactly the spectra that carry a reported tag."""
     _, rows = read_tsv(ctx.path(p["tags"]))
-    n = len({r[0] for r in rows})
+    want = {r[0] for r in rows}
     text = open(ctx.path(p["mzml"]), encoding="utf-8", errors="replace").read()
     m = re.search(r'<spectrumList[^>]*count="(\d+)"', text)
     got = int(m.group(1)) if m else -1
-    return [] if got == n else [f"out_spectra has {got} spectra, the tags table names {n}"]
+    ids = set(re.findall(r'<spectrum [^>]*\bid="([^"]+)"', text))
+    errs = [] if got == len(want) else [f"out_spectra's spectrumList count is {got}, the tags table names {len(want)} spectra"]
+    if ids != want:
+        errs.append(f"out_spectra holds other spectra than the tags table: {len(ids - want)} extra, {len(want - ids)} missing")
+    return errs
 
 
 def i_stdout_outputs_exist(ctx: Ctx, p: dict) -> list[str]:
@@ -618,6 +707,8 @@ INVARIANTS = {
     "shortlist_fasta": i_shortlist_fasta,
     "config_names_fasta": i_config_names_fasta,
     "spectra_out_count": i_spectra_out_count,
+    "delta_counts_consistent": i_delta_counts_consistent,
+    "ids_match_recon": i_ids_match_recon,
     "stdout_outputs_exist": i_stdout_outputs_exist,
     "no_files": i_no_files,
     "manifest_matches_cli": i_manifest_matches_cli,

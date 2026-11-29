@@ -86,6 +86,46 @@ export function expectedViews(outputs) {
   return list
 }
 
+// ------------------------------------------------------------------ argv
+
+/// An argv as the settings it gives the CLI (CLI-X-06: the GUI's run and the
+/// CLI case of its workflow must agree): option -> value, a switch as
+/// 'true', a list joined by '|'. Left out: what legitimately differs between
+/// the two runs (-in, -out, -threads, -progress, the GUI's -data_paths) and
+/// every option at its CLI default (the GUI names some at their default,
+/// paramLayout ALWAYS_SENT). Output options count as present; input files
+/// by their file name. @p manifest is params.generated.json.
+export function normalizeArgv(argv, manifest) {
+  const spec = new Map(manifest.params.map((p) => [p.name, p]))
+  const flag = (t) => /^-[a-z_][a-z0-9_]*$/.test(t)
+  const out = {}
+  for (let i = 0; i < argv.length; i++) {
+    if (!flag(argv[i])) continue
+    const name = argv[i].slice(1)
+    const vals = []
+    while (i + 1 < argv.length && !flag(argv[i + 1])) vals.push(argv[++i])
+    const p = spec.get(name)
+    if (!p || ['in', 'out', 'threads', 'progress', 'data_paths', 'no_progress'].includes(name)) continue
+    let v
+    if (p.type === 'bool') v = vals.length ? String(vals[0]) : 'true'
+    else if (p.type === 'string-list') v = vals.join('|')
+    else if (p.type === 'output-file') v = '(written)'
+    else if (p.type === 'input-file') v = (vals[0] ?? '').replace(/^.*[\\/]/, '')
+    else v = vals[0] ?? ''
+    const d = Array.isArray(p.default) ? p.default.join('|') : String(p.default ?? '')
+    const same = p.type === 'bool' ? v === String(d === 'true') || (v === 'false' && d !== 'true') : v === d || (v !== '' && d !== '' && Number(v) === Number(d))
+    if (same && p.type !== 'output-file') continue
+    out[name] = v
+  }
+  return out
+}
+
+/// The differences between two normalized argvs, as text.
+export function argvDiff(gui, cli) {
+  const keys = [...new Set([...Object.keys(gui), ...Object.keys(cli)])].sort()
+  return keys.filter((k) => gui[k] !== cli[k]).map((k) => `-${k}: GUI ${gui[k] === undefined ? '(default)' : JSON.stringify(gui[k])}, CLI case ${cli[k] === undefined ? '(default)' : JSON.stringify(cli[k])}`)
+}
+
 // ------------------------------------------------------------------ numbers
 
 /// Header and rows of a TSV, comment lines skipped.
@@ -140,13 +180,17 @@ export function numbers(e) {
       const name = header.indexOf('name')
       const obs = header.indexOf('observed')
       if (!rows.length) return []
+      // A tie at the top reads "No single leader" (SpeciesPanel).
+      const tie = rows.length > 1 && rows[1][0] === rows[0][0] && Number(rows[1][obs]) === Number(rows[0][obs])
       return [
-        { what: 'top taxon', value: rows[0][name] },
-        { what: 'top taxon spectra', value: Number(rows[0][obs]) }
+        { what: 'top taxon', value: tie ? 'No single leader' : rows[0][name], exact: true },
+        { what: 'top taxon spectra', value: Number(rows[0][obs]) },
+        { what: 'taxa', value: rows.length }
       ]
     }
-  } catch {
-    return []
+  } catch (err) {
+    // An unreadable file is a failure of its own, not "nothing to compare".
+    return [{ what: 'readable', value: `cannot read ${e.path}: ${err.message}` }]
   }
   return []
 }
@@ -172,15 +216,19 @@ const open = async (id) => {
   const t = document.getElementById('tab-' + id)
   if (!t) return false
   if (t.getAttribute('aria-selected') !== 'true') t.click()
-  return !!(await until(() => t.getAttribute('aria-selected') === 'true' && document.getElementById('tabpanel')))
+  // The panel must be the selected tab's, and settled: the same text twice, 150 ms apart.
+  const ok = await until(() => t.getAttribute('aria-selected') === 'true' && document.getElementById('tabpanel')?.getAttribute('aria-labelledby') === 'tab-' + id)
+  if (!ok) return false
+  let last = null
+  await until(() => { const now = (document.getElementById('tabpanel') || {}).innerText || ''; const same = now === last && !/Loading|Reading/.test(now); last = now; return same }, 8000)
+  return true
 }
 const panel = () => document.getElementById('tabpanel')
 // The numbers of the tab shown.
-const read = async () => {
+const read = async (scope) => {
   const seen = {}
-  const p = panel()
+  const p = scope || panel()
   if (!p) return seen
-  await until(() => !/Loading|Reading/.test(norm(p.innerText)) || null, 3000)
   const st = p.querySelector('.rt-status')
   const m = st && /Showing ([\d,]+) of ([\d,]+)/.exec(norm(st.textContent))
   if (m) seen['tags total'] = Number(m[2].replace(/,/g, ''))
@@ -191,10 +239,13 @@ const read = async () => {
   }
   const un = [...p.querySelectorAll('.unshifted-note')].filter(visible).map((x) => /([\d,]+) (?:placements?|spectra|spectrum) with a gap/.exec(norm(x.textContent))).find(Boolean)
   if (un) seen['not listed'] = Number(un[1].replace(/,/g, ''))
-  seen.text = (p.textContent || '').slice(0, 400000)
+  // innerText: what is rendered, with breaks between blocks (textContent runs cells together).
+  seen.text = (p.innerText || '').slice(0, 400000)
   const all = [...p.querySelectorAll('summary')].map((s) => norm(s.textContent)).find((t) => /^All values \(/.test(t))
   const av = all && /All values \(([\d,]+)\)/.exec(all)
   if (av) seen['QC values'] = Number(av[1].replace(/,/g, ''))
+  const taxa = document.querySelectorAll('#tabpanel table.taxa tbody tr')
+  if (taxa.length) seen.taxa = taxa.length
   const tx = p.querySelector('section[aria-label="Taxon ranking"] .taxon')
   if (tx) seen['top taxon'] = norm(tx.textContent)
   const sub = p.querySelector('section[aria-label="Taxon ranking"] .headline .sub')
@@ -202,7 +253,11 @@ const read = async () => {
   if (sm) seen['top taxon spectra'] = Number(sm[1].replace(/,/g, ''))
   return seen
 }
-const fileRow = (root) => [...(root || document).querySelectorAll('.written-files button')].find((b) => b.title === e.path || norm(b.textContent).includes('(' + e.name + ')'))
+// A file row: its Reveal and its Open button, both for this very file (ProductFiles: title = the path).
+const fileRow = (root) => {
+  const bs = [...(root || document).querySelectorAll('.written-files button')].filter((b) => b.title === e.path && visible(b))
+  return bs.length >= 2 && bs.some((b) => /^Open /.test(b.getAttribute('aria-label') || '')) ? bs[0] : null
+}
 const out = { ok: false, where: null, why: null, seen: {}, tabs: tabs().map((t) => t.id.replace(/^tab-/, '')) }
 if (e.anywhere || e.unknown) {
   for (const t of tabs()) {
@@ -212,7 +267,8 @@ if (e.anywhere || e.unknown) {
     await sleep(150)
     const p = panel()
     if (fileRow(p)) { out.ok = true; out.where = id + ': file row'; return out }
-    const named = [...p.querySelectorAll('h2, h3, summary, [aria-label]')].find((el) => visible(el) && (norm(el.textContent).includes(e.name) || (el.getAttribute('aria-label') || '').includes(e.label)))
+    // A view of its own: a heading or section that names this file.
+    const named = [...p.querySelectorAll('h2, h3, summary')].find((el) => visible(el) && norm(el.textContent).split(/[\s()]+/).includes(e.name))
     if (named) { out.ok = true; out.where = id + ': ' + (named.getAttribute('aria-label') || norm(named.textContent)).slice(0, 80); return out }
   }
   out.why = 'no tab shows ' + e.name + ' (' + e.label + ') as a view or a file row'
@@ -225,16 +281,25 @@ if (e.segment) {
   const b = await until(() => [...p.querySelectorAll('button')].find((x) => norm(x.textContent) === e.segment && visible(x)))
   if (!b) { out.why = 'tab ' + e.tab + ' has no "' + e.segment + '" switch'; return out }
   if (b.getAttribute('aria-pressed') !== 'true') b.click()
-  await until(() => b.getAttribute('aria-pressed') === 'true')
-  await sleep(150)
+  if (!(await until(() => b.getAttribute('aria-pressed') === 'true'))) { out.why = 'the "' + e.segment + '" switch does not select'; return out }
+  await sleep(200)
   out.where = e.tab + ' > ' + e.segment
+  // The counts of this segment's table, not of another table on the tab.
+  out.seen = await read(b.closest('section') || p)
+  out.ok = true
+  return out
 } else if (e.section) {
   const s = await until(() => { const x = document.getElementById(e.section); return x && p.contains(x) && visible(x) ? x : null })
   if (!s) { out.why = 'tab ' + e.tab + ' has no #' + e.section; return out }
   out.where = e.tab + ' > #' + e.section
 } else if (e.text) {
-  const s = await until(() => norm(p.innerText).includes(e.text))
-  if (!s) { out.why = 'tab ' + e.tab + ' does not show "' + e.text + '"'; return out }
+  // A disclosure: its summary, and once open, a table with rows.
+  const sum = await until(() => [...p.querySelectorAll('summary')].find((x) => visible(x) && norm(x.textContent).startsWith(e.text)))
+  if (!sum) { out.why = 'tab ' + e.tab + ' has no "' + e.text + '" disclosure'; return out }
+  const d = sum.closest('details')
+  if (d && !d.open) sum.click()
+  const body = await until(() => d && [...d.querySelectorAll('table tbody tr, [role=row], .dt-count, dl div')].find(visible))
+  if (!body) { out.why = 'the "' + e.text + '" disclosure shows no rows'; return out }
   out.where = e.tab + ' > ' + e.text
 } else if (e.file) {
   const r = await until(() => fileRow(p))
@@ -246,12 +311,22 @@ out.ok = true
 return out
 `
 
+/// The text holds @p value as a whole token: 139 is not found in 1,139.
+const token = (text, value) => {
+  const v = String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  return new RegExp(`(^|[^\\w,.])${v}($|[^\\w,.])`).test(String(text || '').replace(/\s+/g, ' '))
+}
+
 /// Compares what PROBE saw with numbers(@p e); returns the mismatches.
 export function compareNumbers(e, seen) {
   const bad = []
-  for (const { what, value } of numbers(e)) {
+  for (const { what, value, exact } of numbers(e)) {
+    if (what === 'readable') {
+      bad.push(`${e.param}: ${value}`)
+      continue
+    }
     if (what === 'shows') {
-      if (!String(seen.text || '').includes(String(value))) bad.push(`${e.param}: the ${e.tab} tab does not show ${JSON.stringify(value)}`)
+      if (!token(seen.text, value)) bad.push(`${e.param}: the ${e.tab} tab does not show ${JSON.stringify(value)}`)
       continue
     }
     if (!(what in seen)) {
@@ -259,7 +334,7 @@ export function compareNumbers(e, seen) {
       continue
     }
     const got = seen[what]
-    const same = typeof value === 'number' ? Number(got) === value : String(got).includes(String(value))
+    const same = typeof value === 'number' ? Number(got) === value : exact ? String(got).trim() === String(value) : String(got).includes(String(value))
     if (!same) bad.push(`${e.param}: ${what} shown ${JSON.stringify(got)}, file ${JSON.stringify(value)}`)
   }
   return bad

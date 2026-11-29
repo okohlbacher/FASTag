@@ -25,13 +25,13 @@
 //   E2E_ONLY     optional regex on the test names
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, isAbsolute, join } from 'node:path'
+import { basename, dirname, isAbsolute, join, resolve } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { ELEMENT, Session, chooseTask, toStep, until } from '../e2e-tauri/wd.mjs'
-import { compareNumbers, expectedViews, KNOWN_GAPS, PROBE } from './oracle.mjs'
+import { argvDiff, compareNumbers, expectedViews, KNOWN_GAPS, normalizeArgv, PROBE } from './oracle.mjs'
 
 const APP = process.env.FASTAG_APP
 const OUT = process.env.E2E_OUT || tmpdir()
@@ -42,6 +42,19 @@ const PLATFORM = `${process.platform === 'win32' ? 'windows' : process.platform}
 const HERE = dirname(fileURLToPath(import.meta.url))
 const manifest = JSON.parse(readFileSync(join(HERE, '..', 'src', 'params.generated.json'), 'utf8'))
 const TYPE = new Map(manifest.params.map((p) => [p.name, p.type]))
+// The CLI reference case of each workflow (gui_ref in test/spec/matrix.yaml):
+// its argv is what the GUI's run must send (CLI-X-06).
+const MATRIX = JSON.parse(readFileSync(join(HERE, '..', '..', 'test', 'spec', 'matrix.json'), 'utf8'))
+const REF = Object.fromEntries(MATRIX.cases.filter((c) => c.gui_ref).map((c) => [c.gui_ref, c]))
+const refArgv = (c) => [...(MATRIX.defaults?.args ?? []), ...(c.args ?? [])].map((a) => String(a).replace(/\{fixture:([^}]+)\}/g, (_, f) => MATRIX.fixtures[f]?.path ?? f))
+/** A path as the OS names it, for comparing a recorded path with ours. */
+const canonPath = (p) => {
+  let r = resolve(p)
+  try {
+    r = realpathSync.native(r)
+  } catch {}
+  return process.platform === 'win32' ? r.toLowerCase() : r
+}
 assert.ok(APP && existsSync(APP), `FASTAG_APP (${APP}) is not a file`)
 assert.ok(MZML && existsSync(MZML), `E2E_MZML (${MZML}) is not a file`)
 
@@ -128,13 +141,21 @@ const MASK = /^(run|qc|census|census_score)\t(threads|threads_used|wall|cpu|elap
 const canon = (p) => readFileSync(p, 'utf8').split(/\r?\n/).filter((l) => !MASK.test(l))
 
 /** Run Setup's workflow @p label on a copy of the fixture and wait for its record. */
+/** Choose @p path as the spectra file in Inputs, through the button the step
+ *  shows: Choose file… on a fresh session, Change… once a file is chosen. */
+async function pickSpectra(s, path) {
+  await s.exec('const p = arguments[0]; window.fastag.pickInput = async () => p', path)
+  await toStep(s, 'Inputs')
+  const b = await until('the spectra button of Inputs', () => s.exec("return document.querySelector('#step-2 .input-card button, #step-2 .drop-zone button')"), 20000)
+  await s.click(b[ELEMENT] ?? Object.values(b)[0])
+  await until(`the input ${basename(path)}`, () => s.exec("const e = document.querySelector('#step-2 .input-card .fname'); return !!e && e.textContent === arguments[0]", basename(path)), 20000)
+}
+
 async function runWorkflow(s, label, { fasta } = {}) {
   await view(s, 'setup')
   await chooseTask(s, label)
   const input = spectraCopy(MZML)
-  await s.exec('const p = arguments[0]; window.fastag.pickInput = async () => p', input)
-  await toStep(s, 'Inputs')
-  await s.click(await s.button('Choose file…'))
+  await pickSpectra(s, input)
   if (fasta) await setField(s, 'recon_fasta', fasta)
   const before = (await history(s)).map((r) => r.id)
   await toStep(s, 'Outputs & run')
@@ -148,7 +169,7 @@ async function runWorkflow(s, label, { fasta } = {}) {
       const yes = await s.buttonNow('Overwrite and run').catch(() => null)
       if (yes) await s.click(yes)
       const h = await history(s)
-      return Array.isArray(h) ? h.find((r) => !before.includes(r.id) && r.input === input) : null
+      return Array.isArray(h) ? h.find((r) => !before.includes(r.id) && canonPath(r.input) === canonPath(input) && r.status !== 'running') : null
     },
     600000,
     500
@@ -233,31 +254,60 @@ for (const w of WORKFLOWS) {
     const { rec: run } = await runWorkflow(s, w.label, { fasta: w.fasta ? FASTA : null })
     assert.equal(run.status, 'ok', `the run ended ${run.status} (exit ${run.exitCode}): ${run.message}`)
     const outputs = outputsOf(run)
+    // Every file the record lists is one the oracle checks: none goes unseen.
+    const listed = new Set(Object.values(outputs).map(canonPath))
+    const unlisted = run.outputs.filter((p) => existsSync(p) && !listed.has(canonPath(p)))
+    // The GUI's argv equals its workflow's CLI reference case (CLI-X-06).
+    const ref = REF[w.id]
+    const diff = ref ? argvDiff(normalizeArgv(run.argv.slice(1), manifest), normalizeArgv(['-in', 'x', '-out', 'x', ...refArgv(ref)], manifest)) : [`no gui_ref case for ${w.id} in test/spec/matrix.yaml`]
     const { problems, found, known } = await checkVisible(s, outputs)
     rec.found = found
     rec.known = known
     rec.argv = run.argv
+    problems.push(...unlisted.map((p) => `the run wrote ${p}, which no output option of its argv names (the oracle cannot place it)`))
+    problems.push(...diff.map((d) => `argv differs from ${ref?.id ?? 'the CLI case'}: ${d}`))
     problems.push(...cliRerun(run, outputs))
     rec.problems = problems
     assert.deepEqual(problems, [], problems.join('\n'))
   })
 }
 
-spec('refused input: raw DIA is blocked or refused with its reason, and writes no tags', { timeout: 300000, skip: (only && !only.test('refused input')) || (!process.env.E2E_REFUSED && 'no E2E_REFUSED') }, async () => {
+spec('refused input: raw DIA is blocked or refused with its reason, and writes no tags', { timeout: 300000, skip: (only && !only.test('refused input')) || (!process.env.E2E_REFUSED && 'no E2E_REFUSED') }, async (rec) => {
   const s = await app()
   await view(s, 'setup')
   await chooseTask(s, 'Generate tags')
   const input = spectraCopy(process.env.E2E_REFUSED, 'dia01.mzML')
-  await s.exec('const p = arguments[0]; window.fastag.pickInput = async () => p', input)
-  await toStep(s, 'Inputs')
-  await s.click(await s.button('Choose file…'))
-  await s.waitText(/DIA/, 120000)
-  // Whether the check blocks Run or the CLI refuses it (exit 11), no tags appear.
-  const run = await s.exec("const b = document.querySelector('button[data-run]'); return b && !b.disabled ? b : null")
-  if (run) {
-    await toStep(s, 'Outputs & run')
-    await s.click(run[ELEMENT] ?? Object.values(run)[0])
-    await s.waitText(/refused|DIA|exit 11/i, 120000)
+  const before = (await history(s)).map((r) => r.id)
+  await pickSpectra(s, input)
+  await toStep(s, 'Outputs & run')
+  await until('the run name dia01', () => s.exec("const e = document.getElementById('out-name'); return !!e && e.value === 'dia01'"), 20000)
+  // A terminal outcome: Run blocked with the DIA reason, or a run that ended
+  // refused (exit 11) in History. Never a run that wrote tags.
+  const outcome = await until(
+    'a terminal outcome for the DIA input',
+    async () => {
+      const b = await s.exec("const b = document.querySelector('button[data-run]'); return b ? { disabled: b.disabled, el: b } : null")
+      if (b && b.disabled) {
+        const why = await s.bodyText()
+        return /DIA/.test(why) ? { kind: 'blocked' } : null
+      }
+      if (b && !b.disabled && !rec.clicked) {
+        rec.clicked = true
+        await s.click(b.el[ELEMENT] ?? Object.values(b.el)[0])
+        return null
+      }
+      const h = await history(s)
+      const r = Array.isArray(h) ? h.find((x) => !before.includes(x.id) && canonPath(x.input) === canonPath(input) && x.status !== 'running') : null
+      return r ? { kind: 'ran', rec: r } : null
+    },
+    240000,
+    500
+  )
+  rec.outcome = outcome.kind
+  if (outcome.kind === 'ran') {
+    assert.equal(outcome.rec.status, 'failed', `the DIA run ended ${outcome.rec.status}`)
+    assert.equal(outcome.rec.exitCode, 11, `the DIA run exited ${outcome.rec.exitCode}, not 11 (raw DIA refused)`)
+    await s.waitText(/DIA/, 30000)
   }
-  assert.ok(!existsSync(join(dirname(input), 'dia01.tags.tsv')), 'a refused run wrote a tags table')
+  assert.ok(!existsSync(join(dirname(input), 'dia01.tags.tsv')), 'a refused run left a tags table')
 })

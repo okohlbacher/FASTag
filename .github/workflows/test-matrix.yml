@@ -97,12 +97,13 @@ jobs:
           if [ "$src" = ci ]; then
             run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch "$CLI_REF" --status success --limit 20 --json databaseId,headSha \
                   -q '.[].databaseId' | while read -r id; do
-                    gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" -q ".artifacts[] | select(.name == \"${{ matrix.artifact }}\" and .expired == false) | .name" | grep -q . && { echo "$id"; break; }
+                    gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"${{ matrix.artifact }}\" and .expired == false) | .name" | grep -q . && { echo "$id"; break; }
                   done || true)
             if [ -n "$run" ]; then
               gh run download "$run" -R "$GITHUB_REPOSITORY" -n "${{ matrix.artifact }}" -D "$R/dl"
               tar -xzf "$R"/dl/*.tar.gz -C "$R"
-              echo "source=ci.yml run $run (${CLI_REF}), artifact ${{ matrix.artifact }}" >> "$GITHUB_OUTPUT"
+              sha=$(gh run view "$run" -R "$GITHUB_REPOSITORY" --json headSha -q .headSha)
+              echo "source=ci.yml run $run ($CLI_REF @ ${sha:0:10}), artifact ${{ matrix.artifact }}" >> "$GITHUB_OUTPUT"
             else
               echo "::warning::no green ci.yml run of $CLI_REF with ${{ matrix.artifact }}: testing the release instead"
               src=release
@@ -141,20 +142,25 @@ jobs:
           (cd "$RUNNER_TEMP/taxdb" && tar -xzf FASTag-taxonomy-k7.tar.gz)
           cp "$RUNNER_TEMP"/taxdb/share-FASTag-taxonomy/tax_k7.* "$D/"
           ls -la "$D"
+      # Every bundle ci.yml and the releases build reads Thermo .raw (its own
+      # .NET runtime) and timsTOF .d (OpenTIMS): a refusal of either fails.
       - name: Spec cases (${{ env.TIER }})
         run: |
-          set -uo pipefail
+          set +e -uo pipefail
           python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" ${{ steps.cli.outputs.env }} \
+            --capability thermo --capability bruker --source "${{ steps.cli.outputs.source }}" \
             --tier "$TIER" --platform "${{ matrix.platform }}" --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" \
             --json "spec-${{ matrix.platform }}.json" --junit "spec-${{ matrix.platform }}.xml" --replay-out "$RUNNER_TEMP/replay" \
-            | tee spec.log
-          rc=${PIPESTATUS[0]}
-          { echo "### CLI spec cases, ${{ matrix.platform }} (${{ steps.cli.outputs.source }})"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+            > spec.log 2>&1
+          rc=$?
+          cat spec.log
+          { echo "### CLI spec cases, ${{ matrix.platform }} (${{ steps.cli.outputs.source }})"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - name: Keep the failed cases' folders
         if: failure()
         run: |
           mkdir -p failed
+          [ -f "spec-${{ matrix.platform }}.json" ] || exit 0
           python - <<'EOF'
           import json, shutil, os, re
           d = json.load(open("spec-${{ matrix.platform }}.json"))
@@ -215,12 +221,15 @@ jobs:
           REPLAY_DIR: ${{ runner.temp }}/replay
           REPLAY_JSON: ${{ github.workspace }}/gui/e2e-real/replay-results.json
         run: npx playwright test -c e2e-real
+      # One retry: the macOS runners are slower than the Linux container ui.yml
+      # uses; a test that passes on its retry is reported flaky (the JSON
+      # report and the coverage report keep it), not passed.
       - name: The e2e suite on macOS (Chromium, WebKit)
         if: always()
         env:
           CI: '1'
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/gui/e2e-web/e2e-results.json
-        run: npx playwright test -c e2e-web --reporter=list,json
+        run: npx playwright test -c e2e-web --reporter=list,json --retries 1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
@@ -270,7 +279,7 @@ jobs:
           run=""
           if [ "$CLI_SOURCE" = ci ]; then
             run=$(gh run list -R "$GITHUB_REPOSITORY" --workflow ci.yml --branch "$CLI_REF" --status success --limit 20 --json databaseId -q '.[].databaseId' | while read -r id; do
-              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts" -q '.artifacts[] | select(.name == "FASTag-linux-x64-portable" and .expired == false) | .name' | grep -q . && { echo "$id"; break; }
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/artifacts?per_page=100" -q '.artifacts[] | select(.name == "FASTag-linux-x64-portable" and .expired == false) | .name' | grep -q . && { echo "$id"; break; }
             done || true)
           fi
           if [ -n "$run" ]; then

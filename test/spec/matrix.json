@@ -148,6 +148,7 @@
    ],
    "tier": "fast",
    "replay": "export-tags",
+   "gui_ref": "export-tags",
    "in": "ecoli-mzml",
    "args": [
     "-res_conf",
@@ -242,6 +243,7 @@
    ],
    "tier": "fast",
    "replay": "run-qc",
+   "gui_ref": "run-qc",
    "in": "ecoli-mzml",
    "args": [
     "-qc_out",
@@ -361,6 +363,17 @@
     },
     {
      "check": "stdout_outputs_exist"
+    },
+    {
+     "check": "delta_counts_consistent",
+     "counts": "run.delta_counts.tsv",
+     "delta": "run.delta.tsv",
+     "recon": "run.recon.tsv"
+    },
+    {
+     "check": "ids_match_recon",
+     "ids": "run.recon.mzTab",
+     "recon": "run.recon.tsv"
     }
    ]
   },
@@ -398,6 +411,70 @@
    ]
   },
   {
+   "id": "cli.w3.gui",
+   "covers": [
+    "CLI-M-03",
+    "CLI-OUT-08",
+    "CLI-OUT-09",
+    "CLI-OUT-10",
+    "CLI-OUT-11"
+   ],
+   "tier": "fast",
+   "replay": "mass-shift",
+   "gui_ref": "mass-shift",
+   "in": "ecoli-mzml",
+   "args": [
+    "-recon_fasta",
+    "{fixture:shortlist-fasta}",
+    "-recon_out",
+    "run.recon.tsv",
+    "-delta_out",
+    "run.delta.tsv",
+    "-delta_spectra_out",
+    "run.delta_spectra.tsv",
+    "-delta_counts_out",
+    "run.delta_counts.tsv",
+    "-extension",
+    "3"
+   ],
+   "outputs": {
+    "run.tags.tsv": {
+     "contract": "tags",
+     "param": "out"
+    },
+    "run.recon.tsv": {
+     "contract": "table",
+     "table": "recon",
+     "min_rows": 1,
+     "param": "recon_out"
+    },
+    "run.delta.tsv": {
+     "contract": "table",
+     "table": "delta",
+     "min_rows": 1,
+     "param": "delta_out"
+    },
+    "run.delta_spectra.tsv": {
+     "contract": "table",
+     "table": "delta_spectra",
+     "min_rows": 1,
+     "param": "delta_spectra_out"
+    },
+    "run.delta_counts.tsv": {
+     "contract": "keyvalue",
+     "param": "delta_counts_out"
+    }
+   },
+   "invariants": [
+    {
+     "check": "delta_counts_consistent",
+     "counts": "run.delta_counts.tsv",
+     "delta": "run.delta.tsv",
+     "recon": "run.recon.tsv"
+    }
+   ]
+  },
+  {
    "id": "cli.w3.ids-idxml",
    "covers": [
     "CLI-M-03",
@@ -419,7 +496,14 @@
      "contract": "xml",
      "root": "IdXML"
     }
-   }
+   },
+   "invariants": [
+    {
+     "check": "ids_match_recon",
+     "ids": "run.recon.idXML",
+     "recon": "run.recon.tsv"
+    }
+   ]
   },
   {
    "id": "cli.w3.ids-mzid",
@@ -443,7 +527,14 @@
      "contract": "xml",
      "root": "MzIdentML"
     }
-   }
+   },
+   "invariants": [
+    {
+     "check": "ids_match_recon",
+     "ids": "run.recon.mzid",
+     "recon": "run.recon.tsv"
+    }
+   ]
   },
   {
    "id": "cli.w3.proteome",
@@ -509,6 +600,7 @@
    ],
    "tier": "fast",
    "replay": "species",
+   "gui_ref": "species",
    "in": "ecoli-mzml",
    "args": [
     "-species",
@@ -575,6 +667,7 @@
    ],
    "tier": "fast",
    "replay": "db-reduction",
+   "gui_ref": "db-reduction",
    "in": "ecoli-mzml",
    "args": [
     "-recon_fasta",
@@ -765,6 +858,7 @@
    ],
    "tier": "fast",
    "replay": "triage",
+   "gui_ref": "triage",
    "in": "ecoli-mzml",
    "args": [
     "-census",
@@ -914,6 +1008,7 @@
    ],
    "tier": "fast",
    "replay": "characterize",
+   "gui_ref": "characterize",
    "in": "ecoli-mzml",
    "args": [
     "-digest_out",
@@ -1255,10 +1350,13 @@
     "-probe_input",
     "{fixture:ecoli-mzml}"
    ],
-   "expect": {
-    "stdout": [
-     "\"record\":\"probe\""
-    ]
+   "outputs": {
+    "_stdout.txt": {
+     "contract": "jsonl",
+     "records": [
+      "probe"
+     ]
+    }
    }
   },
   {
@@ -1274,11 +1372,14 @@
     "-dump_spectrum",
     "controllerType=0 controllerNumber=1 scan=11461"
    ],
-   "expect": {
-    "stdout": [
-     "\"record\":\"spectrum\"",
-     "\"native_id\":\"controllerType=0 controllerNumber=1 scan=11461\""
-    ]
+   "outputs": {
+    "_stdout.txt": {
+     "contract": "jsonl",
+     "records": [
+      "spectrum"
+     ],
+     "native_id": "controllerType=0 controllerNumber=1 scan=11461"
+    }
    }
   },
   {
@@ -1476,12 +1577,13 @@
      {
       "label": "read",
       "exit": 0,
-      "stdout": [
-       "MS2 spectra, \\d+ tags"
+      "stderr": [
+       "none of the 32 spectra of .* is an MS2 spectrum"
       ],
       "outputs": {
        "run.tags.tsv": {
-        "contract": "tags"
+        "contract": "tags",
+        "min_rows": 0
        }
       }
      },
@@ -1491,14 +1593,16 @@
       "exit": 3,
       "stderr": [
        "Reading \\.raw needs a \\.NET 8"
-      ]
+      ],
+      "unless_capability": "thermo"
      },
      {
       "label": "refused-no-bridge",
       "exit": 6,
       "stderr": [
        "(Thermo|\\.raw|RawFileReader)"
-      ]
+      ],
+      "unless_capability": "thermo"
      }
     ]
    }
@@ -1529,7 +1633,8 @@
       "exit": 6,
       "stderr": [
        "built without WITH_OPENTIMS"
-      ]
+      ],
+      "unless_capability": "bruker"
      }
     ]
    }
@@ -1559,7 +1664,8 @@
       "exit": 6,
       "stderr": [
        "built without WITH_OPENTIMS"
-      ]
+      ],
+      "unless_capability": "bruker"
      }
     ]
    }
@@ -1672,19 +1778,15 @@
      {
       "label": "tagged",
       "exit": 0,
+      "stdout": [
+       "^120 MS2 spectra, \\d+ tags"
+      ],
       "outputs": {
        "run.tags.tsv": {
         "contract": "tags",
-        "min_rows": 0
+        "min_rows": 1
        }
       }
-     },
-     {
-      "label": "refused",
-      "exit": 11,
-      "stderr": [
-       "FASTAG_REFUSED"
-      ]
      }
     ]
    }
@@ -1806,8 +1908,13 @@
    "outputs": {
     "run.tags.tsv": {
      "contract": "tags",
-     "min_rows": 0
+     "min_rows": 1
     }
+   },
+   "expect": {
+    "stderr": [
+     "is raw DIA .*tagging it anyway as -acquisition_check warn asks"
+    ]
    }
   },
   {
@@ -1839,6 +1946,10 @@
       "stderr": [
        "Unable to read file"
       ]
+     },
+     {
+      "label": "not readable (OpenMS INPUT_FILE_NOT_READABLE)",
+      "exit": 2
      },
      {
       "label": "error",
@@ -1923,9 +2034,15 @@
    "expect": {
     "exit": 11,
     "stderr": [
-     "-census_ids: no hit carries a q-value"
+     "-census_ids: no hit carries a q-value",
+     "-census_ids_accept threshold or all"
     ]
-   }
+   },
+   "invariants": [
+    {
+     "check": "no_files"
+    }
+   ]
   },
   {
    "id": "cli.e.usi-bad",
@@ -1997,17 +2114,22 @@
     "CLI-M-13"
    ],
    "tier": "fast",
+   "bare": true,
    "out": null,
+   "ini": {
+    "from": "{case:cli.m.write-ini/fastag.ini}",
+    "to": "run.ini",
+    "set": {
+     "in": "{fixture:ecoli-mzml}",
+     "out": "run.tags.tsv",
+     "res_conf": "true",
+     "extension": "3",
+     "threads": "2"
+    }
+   },
    "args": [
     "-ini",
-    "{case:cli.m.write-ini/fastag.ini}",
-    "-in",
-    "{fixture:ecoli-mzml}",
-    "-out",
-    "run.tags.tsv",
-    "-res_conf",
-    "-extension",
-    "3"
+    "run.ini"
    ],
    "same_as": {
     "case": "cli.w1.tags",
@@ -2021,7 +2143,10 @@
    "covers": [
     "CLI-X-19"
    ],
-   "xfail": "D-03",
+   "xfail": {
+    "id": "D-03",
+    "match": "timed out after"
+   },
    "in": "ecoli-mzml",
    "timeout": 120,
    "args": [
@@ -2346,7 +2471,14 @@
    ],
    "tier": "full",
    "template": {
-    "in": "ecoli-mzml"
+    "in": "ecoli-mzml",
+    "bare": true,
+    "outputs": {
+     "run.tags.tsv": {
+      "contract": "tags",
+      "min_rows": 0
+     }
+    }
    },
    "factors": {
     "wf": {
@@ -2371,8 +2503,49 @@
        "run.recon.tsv",
        "-delta_out",
        "run.delta.tsv",
+       "-delta_spectra_out",
+       "run.delta_spectra.tsv",
+       "-delta_counts_out",
+       "run.delta_counts.tsv",
+       "-massgap_out",
+       "run.massgap.tsv",
        "-extension",
        "3"
+      ]
+     },
+     "w4": {
+      "args": [
+       "-species",
+       "-extension",
+       "2"
+      ],
+      "expect": {
+       "skip_if": [
+        {
+         "stderr": "-species: no taxdb",
+         "reason": "no taxonomy index in this install"
+        }
+       ]
+      }
+     },
+     "w5": {
+      "args": [
+       "-recon_fasta",
+       "{fixture:shortlist-fasta}",
+       "-shortlist_background",
+       "{fixture:ecoli-fasta}",
+       "-shortlist_out",
+       "run.shortlist.tsv",
+       "-fasta_out",
+       "run.reduced.fasta",
+       "-search_config_out",
+       "run.search.json",
+       "-tag_length",
+       "4",
+       "-extension",
+       "6",
+       "-shortlist_min_spectra",
+       "1"
       ]
      },
      "w6": {
@@ -2408,7 +2581,11 @@
       "args": [
        "-threads",
        "4"
-      ]
+      ],
+      "same_as": {
+       "case": "cli.gen.threads.{row.wf}.t1",
+       "files": "*"
+      }
      }
     }
    }
@@ -3218,7 +3395,7 @@
       ],
       "expect": {
        "stderr": [
-        "^FASTAG_PROGRESS done=\\d+ total=\\d+"
+        "^FASTAG_PROGRESS done=139 total=139$"
        ]
       },
       "covers": [

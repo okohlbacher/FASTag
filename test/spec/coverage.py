@@ -84,17 +84,28 @@ class Resolver:
             f = os.path.join(REPO, "gui", "e2e-real", "replay.spec.ts")
             src = read(f)
             titles = re.findall(r"test\((?:'|`|\")(.+?)(?:'|`|\")", src)
-            return kind, "ok" if any(val in t for t in titles) or (val in src and "test(" in src) else "broken", [val]
+            # The per-run titles start with a workflow of WORKFLOWS, or 'extra outputs'.
+            wf = re.search(r"const WORKFLOWS = \[([^\]]*)\]", src)
+            names = re.findall(r"'([^']+)'", wf.group(1)) if wf else []
+            if "'extra outputs'" in src:
+                names.append("extra outputs")
+            return kind, "ok" if any(val in t for t in titles) or val in names else "broken", [val]
         f = os.path.join(base[kind], path)
         src = read(f)
         if not src:
             return kind, "broken", [path]
         if text and text not in src:
             return kind, "broken", [f"{path}#{text}"]
+        # A whole file without a text it must hold says only that the file
+        # exists, not that it asserts the item: counted apart (file-level).
+        if not text and kind in ("pw", "wd", "vitest", "node", "cargo"):
+            return kind, "file", [val]
         return kind, "ok", [val]
 
 
 def option_report(cases: list[dict]) -> tuple[list[str], dict[str, list[str]]]:
+    """'spec': a spec case sets the option (its argv runs); 'ctest': only a
+    ctest script names it (text, which may be a comment or a default)."""
     """The manifest options no test sets, and where each is set."""
     man = [p["name"] for p in json.load(open(os.path.join(REPO, "gui", "src", "params.generated.json")))["params"]]
     where: dict[str, list[str]] = {n: [] for n in man}
@@ -216,6 +227,12 @@ def main() -> int:
             if kind == "case" and matched:
                 sts = [s for cid in matched for _, s in results.get(cid, [])]
                 ref["cases"] = len(matched)
+                plats = {}
+                for cid in matched:
+                    for plat, st in results.get(cid, []):
+                        plats.setdefault(plat, set()).add(st)
+                if plats:
+                    ref["platforms"] = {pl: ("fail" if {"fail", "xpass"} & v else "pass" if "pass" in v else "xfail" if "xfail" in v else "skip") for pl, v in sorted(plats.items())}
                 if sts:
                     ref["result"] = "fail" if any(s in ("fail", "xpass") for s in sts) else ("pass" if any(s == "pass" for s in sts) else ("xfail" if any(s == "xfail" for s in sts) else "skip"))
             if kind == "pw" and pw:
@@ -236,8 +253,9 @@ def main() -> int:
                 problems.append(f"{it['id']}: broken reference {r}")
             refs.append(ref)
         auto = [x for x in refs if x["state"] == "ok"]
+        weak = [x for x in refs if x["state"] == "file"]
         manual = [x for x in refs if x["state"] == "manual"]
-        status = "covered" if auto else ("manual" if manual else "uncovered")
+        status = "covered" if auto else ("file-level" if weak else ("manual" if manual else "uncovered"))
         ran = [x["result"] for x in refs if "result" in x]
         verdict = "fail" if "fail" in ran else ("pass" if "pass" in ran else ("xfail" if "xfail" in ran else ("skip" if ran else "not-run")))
         rows.append({"id": it["id"], "title": it.get("title", ""), "status": status, "run": verdict, "refs": refs,
@@ -248,11 +266,11 @@ def main() -> int:
     summary: dict[str, dict[str, int]] = {}
     for r in rows:
         g = r["id"].split("-")[0]
-        s = summary.setdefault(g, {"items": 0, "covered": 0, "manual": 0, "uncovered": 0, "pass": 0, "fail": 0, "not-run": 0})
+        s = summary.setdefault(g, {"items": 0, "covered": 0, "file-level": 0, "manual": 0, "uncovered": 0, "pass": 0, "fail": 0, "not-run": 0})
         s["items"] += 1
         s[r["status"]] += 1
         s[r["run"] if r["run"] in ("pass", "fail") else "not-run"] += 1
-    total = {k: sum(v[k] for v in summary.values()) for k in ("items", "covered", "manual", "uncovered", "pass", "fail", "not-run")}
+    total = {k: sum(v[k] for v in summary.values()) for k in ("items", "covered", "file-level", "manual", "uncovered", "pass", "fail", "not-run")}
 
     out = {"summary": summary, "total": total, "items": rows, "options_unset": missing_opts,
            "options_set": sum(1 for n, w in where.items() if w), "options_total": len(where), "problems": problems,
@@ -262,14 +280,17 @@ def main() -> int:
             json.dump(out, f, indent=1)
     md = []
     md.append("# FASTag test coverage\n")
-    md.append(f"{total['items']} spec items: {total['covered']} covered by automated tests, {total['manual']} by a manual procedure only, "
-              f"{total['uncovered']} uncovered. {len(cases)} spec-driven CLI cases.")
+    md.append(f"{total['items']} spec items: {total['covered']} covered by an automated test that targets them, "
+              f"{total['file-level']} only by a whole-file reference (the file exists; no text pins the assertion), "
+              f"{total['manual']} by a manual procedure only, {total['uncovered']} uncovered. {len(cases)} spec-driven CLI cases.")
     if any(r["run"] != "not-run" for r in rows):
         md.append(f"With the results given: {total['pass']} items verified by a passing run, {total['fail']} with a failing run, {total['not-run']} not run here.\n")
-    md.append("| area | items | covered | manual | uncovered | verified (pass) | failing |\n|---|---|---|---|---|---|---|")
+    md.append("| area | items | covered | file-level only | manual | uncovered | verified (pass) | failing |\n|---|---|---|---|---|---|---|---|")
     for g, s in summary.items():
-        md.append(f"| {g} | {s['items']} | {s['covered']} | {s['manual']} | {s['uncovered']} | {s['pass']} | {s['fail']} |")
-    md.append(f"\nCLI options set by at least one test: {out['options_set']} of {out['options_total']}.")
+        md.append(f"| {g} | {s['items']} | {s['covered']} | {s['file-level']} | {s['manual']} | {s['uncovered']} | {s['pass']} | {s['fail']} |")
+    by_spec = sum(1 for w in where.values() if "spec" in w)
+    md.append(f"\nCLI options set by at least one test: {out['options_set']} of {out['options_total']} "
+              f"({by_spec} by a spec case that runs; the rest only named in a ctest script).")
     if missing_opts:
         md.append(f"Not set by any test ({len(missing_opts)}): " + ", ".join(f"`{n}`" for n in missing_opts))
     unc = [r for r in rows if r["status"] != "covered"]
@@ -285,14 +306,26 @@ def main() -> int:
     if problems:
         md.append("\n## Spec problems\n")
         md += [f"- {p}" for p in problems]
-    md.append("\n## All items\n\n| ID | status | run | tests |\n|---|---|---|---|")
+    md.append("\n## All items\n\n| ID | status | run | tests (result; per platform) |\n|---|---|---|---|")
     for r in rows:
-        md.append(f"| {r['id']} | {r['status']} | {r['run']} | " + "<br>".join(f"`{x['ref']}`" + (f" ({x['result']})" if 'result' in x else "") + (" **broken**" if x['state'] == 'broken' else "") for x in r["refs"]) + " |")
+        cell = []
+        for x in r["refs"]:
+            t = f"`{x['ref']}`"
+            if "result" in x:
+                t += f" ({x['result']})"
+            if x.get("platforms"):
+                t += " " + ", ".join(f"{p}: {v}" for p, v in x["platforms"].items())
+            if x["state"] == "broken":
+                t += " **broken**"
+            if x["state"] == "file":
+                t += " (file-level)"
+            cell.append(t)
+        md.append(f"| {r['id']} | {r['status']} | {r['run']} | " + "<br>".join(cell) + " |")
     text = "\n".join(md) + "\n"
     if a.md:
         with open(a.md, "w", encoding="utf-8") as f:
             f.write(text)
-    print(f"{total['items']} items: {total['covered']} covered, {total['manual']} manual, {total['uncovered']} uncovered; "
+    print(f"{total['items']} items: {total['covered']} covered, {total['file-level']} file-level only, {total['manual']} manual, {total['uncovered']} uncovered; "
           f"options set {out['options_set']}/{out['options_total']}; {len(problems)} problems")
     for p in problems[:30]:
         print("  problem:", p)

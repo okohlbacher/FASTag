@@ -17,7 +17,7 @@
 import { test, expect, type Page } from '@playwright/test'
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
-import { compareNumbers, expectedViews, KNOWN_GAPS, PROBE } from './oracle.mjs'
+import { argvDiff, compareNumbers, expectedViews, KNOWN_GAPS, normalizeArgv, PROBE } from './oracle.mjs'
 import { parseSpecies } from '../src/results/species'
 import { fileURLToPath } from 'node:url'
 
@@ -33,6 +33,7 @@ interface Replay {
   argv: string[]
   outputs: Record<string, string>
   version: string
+  gui_ref?: string | null
 }
 
 /// The run's parameters as the GUI records them (useRun: the request's
@@ -160,6 +161,9 @@ test.describe('real-output replay', () => {
   test('replay set: a real run of every workflow (export-tags, run-qc, mass-shift, species, db-reduction, triage, characterize)', () => {
     const have = new Set(runs.map((id) => (JSON.parse(readFileSync(join(DIR, id, 'replay.json'), 'utf8')) as Replay).workflow))
     const missing = WORKFLOWS.filter((w) => !have.has(w))
+    if (!runs.some((id) => id.includes('extras'))) missing.push('the extra outputs (cli.out.extras)')
+    const refs = new Set(runs.map((id) => (JSON.parse(readFileSync(join(DIR, id, 'replay.json'), 'utf8')) as Replay).gui_ref).filter(Boolean))
+    for (const w of WORKFLOWS) if (!refs.has(w)) missing.push(`the GUI reference run (gui_ref) of ${w}`)
     expect(missing, `no replay of ${missing.join(', ')} under ${DIR} (did their CLI cases fail or skip?)`).toEqual([])
   })
 
@@ -179,13 +183,12 @@ test.describe('real-output replay', () => {
   }
 
   // Known defect D-02 (output/test-spec/DEFECTS.md): a run opened from History
-  // has no log, and the Overview then says "MS2 spectra: not in the log (no
-  // summary line)" and "this run's log has no acquisition check line" for a
-  // run that printed both. test.fail: it passes while the defect stands and
-  // fails once it is fixed, so the marker goes with the fix.
-  test('Overview of a real run opened from History: its figures from the files', async ({ page }) => {
-    test.fail(true, 'D-02: the Overview of a run opened from History reads its figures from an empty log')
-    const id = runs.find((r) => r.includes('w7')) ?? runs[0]
+  // has no log, so its Overview says "MS2 spectra: not in the log (no summary
+  // line)" for a run that printed one. The test asserts the defect's own
+  // symptom, so anything else that breaks (History > Open, the Overview)
+  // fails it, and so does the fix: then assert the MS/MS count instead.
+  test('Overview of a real run opened from History: its figures from the files (known defect D-02)', async ({ page }, info) => {
+    const id = runs.find((r) => r.includes('w7.characterize')) ?? runs[0]
     test.skip(!id, 'no replay')
     await load(page, id)
     const ov = page.locator('#tab-overview')
@@ -193,12 +196,11 @@ test.describe('real-output replay', () => {
     await ov.click()
     const panel = page.locator('#tabpanel')
     await expect(panel.getByRole('heading', { level: 2 })).toContainText('Overview')
-    // The MS2 count of the CLI's stdout is the one the Overview shows.
-    const stdout = readFileSync(join(DIR, id, '_stdout.txt'), 'utf8')
-    const ms2 = /^(\d+) MS2 spectra/m.exec(stdout)?.[1]
     await expect(panel).not.toContainText('Asked for, but not written')
-    await expect(panel).not.toContainText('not in the log', { timeout: 3000 })
-    if (ms2) await expect(panel).toContainText(Number(ms2).toLocaleString('en-US'), { timeout: 3000 })
+    // The figures that come from the reports are there (the species call).
+    await expect(panel).toContainText('Top genus')
+    info.annotations.push({ type: 'known defect', description: 'D-02: the log figures of a reopened run read "not in the log"' })
+    await expect(panel, 'D-02 is fixed? Then check the MS/MS count of the log here and drop the marker').toContainText('MS2 spectra–not in the log (no summary line)')
   })
 
   test('theme: every view of a real run renders in dark and light', async ({ page }) => {
@@ -255,10 +257,14 @@ test.describe('real-output replay', () => {
 const TASK_LABEL: Record<string, string> = {
   'export-tags': 'Generate tags',
   'run-qc': 'Run QC',
+  'mass-shift': 'Mass-shift survey',
   species: 'Species',
+  'db-reduction': 'Database reduction',
   triage: 'Identifiability triage',
   characterize: 'Characterize a run'
 }
+// Workflows that read a protein database: typed into its field (#p-recon_fasta).
+const NEEDS_FASTA = new Set(['mass-shift', 'db-reduction'])
 
 /// The outputs a run request writes, as fastag.rs resolves them (the same
 /// rules as testing/mockBridge.ts mockOutputs): relative names beside the
@@ -281,8 +287,9 @@ test.describe('live replay: a run started in Setup plays the real CLI log and fi
   test.skip(!DIR, 'REPLAY_DIR names the --replay-out folder of test/spec/specrun.py')
   for (const id of runs) {
     const man = JSON.parse(readFileSync(join(DIR, id, 'replay.json'), 'utf8')) as Replay
+    if (!man.gui_ref) continue
     const label = TASK_LABEL[man.workflow]
-    if (!label || id.includes('extras') || id.includes('no-species')) continue
+    if (!label) throw new Error(`no Setup task for the workflow ${man.workflow} of ${id}`)
     test(`live ${man.workflow}: Setup asks for the outputs the CLI case writes; Overview and every view show the files (${id})`, async ({ page }, info) => {
       // fixture=slow: the simulated CLI never ends a run on its own; this
       // test sends the real log and the end.
@@ -292,6 +299,10 @@ test.describe('live replay: a run started in Setup plays the real CLI log and fi
       await tile.click()
       await page.getByRole('button', { name: `Continue with ${label} ›` }).click()
       await page.getByRole('button', { name: 'Choose file…' }).click()
+      if (NEEDS_FASTA.has(man.workflow)) {
+        const db = man.argv[man.argv.indexOf('-recon_fasta') + 1]
+        await page.locator('#p-recon_fasta').fill(`/data/${db.replace(/^.*[\\/]/, '')}`)
+      }
       await page.locator('nav[aria-label="Setup steps"] button[data-step-btn="4"]').click()
       await expect(page.locator('#out-name')).toHaveValue('run01')
       await page.locator('button[data-run]').click()
@@ -305,6 +316,18 @@ test.describe('live replay: a run started in Setup plays the real CLI log and fi
       const want = Object.keys(man.outputs).sort()
       const asked = Object.keys(gui).sort()
       expect(asked, `GUI ${man.workflow} asks for ${asked.join(', ')}; the CLI case writes ${want.join(', ')}`).toEqual(want)
+      // And with the same settings (CLI-X-06): the argv the run starts (the
+      // request as build_args spells it) against the CLI case's argv.
+      const guiArgv = ['-in', call.in, '-out', call.out]
+      for (const [n, v] of Object.entries(call.params)) {
+        if (v === true) guiArgv.push(`-${n}`)
+        else if (Array.isArray(v)) {
+          const items = v.map(String).filter((x) => x.trim() !== '')
+          if (items.length) guiArgv.push(`-${n}`, ...items)
+        } else if ((typeof v === 'string' && v.trim() !== '') || typeof v === 'number') guiArgv.push(`-${n}`, String(v).trim())
+      }
+      const diff = argvDiff(normalizeArgv(guiArgv, manifest), normalizeArgv(man.argv, manifest))
+      expect(diff, `the GUI's ${man.workflow} run and ${id} differ:\n${diff.join('\n')}`).toEqual([])
       // The real files where the GUI's run reply names them.
       const reports: Record<string, string> = {}
       const tables: Record<string, { columns: string[]; rows: string[][] }> = {}
@@ -344,7 +367,11 @@ test.describe('live replay: a run started in Setup plays the real CLI log and fi
       const problems: string[] = []
       for (const e of expectedViews(Object.fromEntries(Object.entries(gui).map(([k]) => [k, join(DIR, id, man.outputs[k])])))) {
         const r = await probe(page, e, gui[e.param])
-        if ((KNOWN_GAPS as Record<string, string>)[e.param]) continue
+        const gap = (KNOWN_GAPS as Record<string, string>)[e.param]
+        if (gap) {
+          if (r.ok) problems.push(`${e.param} is visible now (${r.where}): remove it from KNOWN_GAPS (${gap})`)
+          continue
+        }
         if (!r.ok) problems.push(`${e.param} not visible: ${r.why}`)
         else problems.push(...compareNumbers(e, r.seen))
       }

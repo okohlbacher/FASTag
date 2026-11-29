@@ -131,11 +131,24 @@ def pairwise(factors: list[tuple[str, list[str]]], forbid: list[list[str]] | Non
     return rows
 
 
+def subst_row(v, row: dict):
+    """{row.<factor>} in any string of a generated case: that factor's level."""
+    if isinstance(v, str):
+        return re.sub(r"\{row\.(\w+)\}", lambda m: row[m.group(1)], v)
+    if isinstance(v, list):
+        return [subst_row(x, row) for x in v]
+    if isinstance(v, dict):
+        return {k: subst_row(x, row) for k, x in v.items()}
+    return v
+
+
 def expand(matrix: dict) -> list[dict]:
     """The cases of the matrix with its generators expanded."""
     defaults = matrix.get("defaults", {})
     # bare: the case's own arguments only (a mode such as -version refuses others).
     cases = [merge({k: v for k, v in defaults.items() if not (c.get("bare") and k == "args")}, c) for c in matrix.get("cases", [])]
+    # A generator whose template is bare starts from the defaults without their args.
+    bare_defaults = {k: v for k, v in defaults.items() if k != "args"}
     for g in matrix.get("generators", []):
         factors = [(f, list(lv.keys())) for f, lv in g["factors"].items()]
         if g["mode"] == "pairwise":
@@ -145,9 +158,10 @@ def expand(matrix: dict) -> list[dict]:
         else:
             raise SystemExit(f"generator {g['id']}: mode {g['mode']}")
         for row in rows:
-            c = merge(defaults, g.get("template", {}))
+            c = merge(bare_defaults if g.get("template", {}).get("bare") else defaults, g.get("template", {}))
             for f, lvl in row.items():
                 c = merge(c, g["factors"][f][lvl] or {})
+            c = subst_row(c, row)
             c["id"] = g["id"] + "." + ".".join(row[f] for f, _ in factors)
             c["covers"] = list(dict.fromkeys(g.get("covers", []) + c.get("covers", [])))
             c["tier"] = c.get("tier", g.get("tier", "full"))
@@ -172,6 +186,12 @@ def sha256(path: str) -> str:
     return h.hexdigest()
 
 
+class FixtureError(Exception):
+    """A fixture that is wrong (missing in the repository, a checksum that
+    does not match): the case fails. Only an unreachable download in
+    --offline mode makes it skip."""
+
+
 class Fixtures:
     def __init__(self, spec: dict, cache: str, offline: bool):
         self.spec = spec
@@ -190,6 +210,8 @@ class Fixtures:
             raise SystemExit(f"unknown fixture {fid}")
         try:
             path = self._make(fid, f)
+        except FixtureError:
+            raise
         except Exception as e:  # noqa: BLE001
             self.missing[fid] = str(e)
             return None
@@ -200,7 +222,7 @@ class Fixtures:
         if "path" in f:
             p = os.path.join(REPO, f["path"])
             if not os.path.exists(p):
-                raise FileNotFoundError(p)
+                raise FixtureError(f"fixture {fid}: {f['path']} is not in the repository")
             return p
         os.makedirs(self.cache, exist_ok=True)
         name = f.get("name") or fid
@@ -210,13 +232,22 @@ class Fixtures:
                 if self.offline:
                     raise RuntimeError("offline: not downloaded")
                 tmp = out + ".part"
-                req = urllib.request.Request(f["url"], headers={"User-Agent": "fastag-spec-tests"})
-                with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as w:
-                    shutil.copyfileobj(r, w)
+                last = None
+                for attempt in range(3):
+                    try:
+                        req = urllib.request.Request(f["url"], headers={"User-Agent": "fastag-spec-tests"})
+                        with urllib.request.urlopen(req, timeout=120) as r, open(tmp, "wb") as w:
+                            shutil.copyfileobj(r, w)
+                        break
+                    except Exception as e:  # noqa: BLE001
+                        last = e
+                        time.sleep(5 * (attempt + 1))
+                else:
+                    raise FixtureError(f"fixture {fid}: download failed 3 times: {last}")
                 got = sha256(tmp)
                 if got != f["sha256"]:
                     os.remove(tmp)
-                    raise RuntimeError(f"sha256 {got} != pinned {f['sha256']}")
+                    raise FixtureError(f"fixture {fid}: sha256 {got} != pinned {f['sha256']}")
                 os.replace(tmp, out)
             return out
         d = f["derive"]
@@ -294,6 +325,7 @@ class Runner:
             k, v = kv.split("=", 1)
             self.env[k] = v
         self.version = self._version()
+        self.caps = set(a.capability or [])
         self.manifest = [p["name"] for p in json.load(open(os.path.join(REPO, "gui", "src", "params.generated.json")))["params"]]
 
     def _version(self) -> str | None:
@@ -308,7 +340,10 @@ class Runner:
         def rep(m: re.Match) -> str:
             kind, val = m.group(1), m.group(2)
             if kind == "fixture":
-                p = self.fix.get(val)
+                try:
+                    p = self.fix.get(val)
+                except FixtureError as e:
+                    raise CaseError(str(e))
                 if p is None:
                     raise Skip(f"fixture {val}: {self.fix.missing.get(val)}")
                 return p
@@ -335,16 +370,33 @@ class Runner:
         os.makedirs(cdir)
         res = {"id": c["id"], "covers": c.get("covers", []), "dir": cdir, "tier": c.get("tier", "full")}
         try:
-            errs, argv = self._run(c, cdir)
+            try:
+                errs, argv = self._run(c, cdir)
+            except CaseError as e:
+                errs, argv = [str(e)], []
+            except Skip:
+                raise
+            except Exception as e:  # noqa: BLE001  a broken output must fail its case, not the run
+                errs, argv = [f"harness error: {type(e).__name__}: {e}"], []
             res["argv"] = argv
             res["status"] = "fail" if errs else "pass"
             res["errors"] = errs
+            b = os.path.join(cdir, "_branch.txt")
+            if os.path.exists(b):
+                res["branch"] = open(b).read()
             # A known defect (output/test-spec/DEFECTS.md): its failure is
             # expected and reported as xfail; a pass (xpass) says the defect
             # may be fixed and the marker should go.
             if c.get("xfail"):
-                res["xfail"] = c["xfail"]
-                res["status"] = "xfail" if errs else "xpass"
+                xf = c["xfail"] if isinstance(c["xfail"], dict) else {"id": c["xfail"], "match": ""}
+                res["xfail"] = xf["id"]
+                # Only the failure the defect describes is expected; any other is a failure.
+                if not errs:
+                    res["status"] = "xpass"
+                elif all(re.search(xf.get("match", ""), e) for e in errs):
+                    res["status"] = "xfail"
+                else:
+                    res["status"] = "fail"
         except Skip as s:
             res["status"] = "skip"
             res["reason"] = str(s)
@@ -365,6 +417,17 @@ class Runner:
         out = c.get("out", "run.tags.tsv")
         if out and c.get("in"):
             argv += ["-out", out]
+        if c.get("ini"):
+            ini = c["ini"]
+            text = open(self.subst(ini["from"], cdir), encoding="utf-8").read()
+            for k, v in ini.get("set", {}).items():
+                v = self.subst(str(v), cdir)
+                pat = re.compile(r'(<ITEM name="' + re.escape(k) + r'" value=")[^"]*(")')
+                if not pat.search(text):
+                    raise CaseError(f"ini: no ITEM {k} in {ini['from']}")
+                text = pat.sub(lambda m: m.group(1) + su.escape(v, {chr(34): "&quot;"}) + m.group(2), text, count=1)
+            with open(os.path.join(cdir, ini["to"]), "w", encoding="utf-8") as f:
+                f.write(text)
         argv += [self.subst(str(x), cdir) for x in c.get("args", [])]
         timeout = c.get("timeout", 600)
         stdin = subprocess.DEVNULL
@@ -387,6 +450,9 @@ class Runner:
         if alts:
             notes = []
             for alt in alts:
+                if alt.get("unless_capability") in self.caps:
+                    notes.append(f"[{alt.get('label', '?')}] not acceptable: this build has {alt['unless_capability']}")
+                    continue
                 e = self._expect(alt, r, ctx, c)
                 if not e:
                     if alt.get("label"):
@@ -447,7 +513,16 @@ class Runner:
             if other["status"] != "pass":
                 errs.append(f"same_as {same['case']}: that case is {other['status']}")
             else:
-                for mine, theirs in same["files"].items():
+                files = same["files"]
+                if files == "*":
+                    names = sorted(f for f in os.listdir(other["dir"]) if not f.startswith("_"))
+                    files = {n: n for n in names}
+                    if not names:
+                        errs.append(f"same_as {same['case']}: that case wrote no files")
+                for mine, theirs in files.items():
+                    if not os.path.exists(ctx.path(mine)):
+                        errs.append(f"same_as: {mine} missing here, {same['case']} wrote it")
+                        continue
                     errs += C.compare(ctx.path(mine), os.path.join(other["dir"], theirs), drop_first_column=same.get("drop_first_column", False))
         return errs
 
@@ -473,12 +548,17 @@ class Runner:
             "version": self.version,
             "platform": self.a.platform,
             "covers": c.get("covers", []),
+            "gui_ref": c.get("gui_ref"),
         }
         with open(os.path.join(dest, "replay.json"), "w", encoding="utf-8") as f:
             json.dump(man, f, indent=1)
 
 
 class Skip(Exception):
+    pass
+
+
+class CaseError(Exception):
     pass
 
 
@@ -510,6 +590,8 @@ def main() -> int:
     ap.add_argument("--replay-out")
     ap.add_argument("--offline", action="store_true", help="no downloads: cases on remote fixtures skip")
     ap.add_argument("--env", action="append", help="KEY=VALUE for the CLI's environment")
+    ap.add_argument("--capability", action="append", help="a reader this build must have (thermo, bruker): its refusal no longer passes")
+    ap.add_argument("--source", default="", help="where the CLI under test came from (recorded in --json)")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--export-json", action="store_true")
     ap.add_argument("--check-json", action="store_true")
@@ -541,6 +623,11 @@ def main() -> int:
         return 0
     if not a.fastag:
         ap.error("--fastag is required")
+    # Absolute: each case runs in its own folder.
+    a.fastag = os.path.abspath(a.fastag)
+    a.cache = os.path.abspath(a.cache)
+    if a.work:
+        a.work = os.path.abspath(a.work)
     if not os.path.exists(a.fastag):
         print(f"SKIP: no CLI at {a.fastag}", file=sys.stderr)
         return 77
@@ -553,7 +640,7 @@ def main() -> int:
     for c in sel:
         r = run.run_case(c)
         mark = {"pass": "ok  ", "fail": "FAIL", "skip": "skip", "xfail": "xfail", "xpass": "XPASS"}[r["status"]]
-        detail = "; ".join(r.get("errors", [])[:3]) if r["status"] in ("fail", "xfail") else r.get("reason", "")
+        detail = "; ".join(r.get("errors", [])[:3]) if r["status"] in ("fail", "xfail") else r.get("reason", "") or (f"[{r['branch']}]" if r.get("branch") else "")
         if r["status"] in ("xfail", "xpass"):
             detail = f"[{r['xfail']}] " + detail
         print(f"{mark} {c['id']} ({r.get('seconds', 0):.2f}s){'  ' + detail if detail else ''}", flush=True)
@@ -566,7 +653,7 @@ def main() -> int:
           f"{n['xfail']} known defects (xfail), {n['xpass']} xpass of {len(results)} cases in {time.time() - t0:.1f} s (work: {run.work})")
     if a.json:
         with open(a.json, "w", encoding="utf-8") as f:
-            json.dump({"tool": "specrun", "fastag": a.fastag, "version": run.version, "platform": a.platform, "tier": a.tier,
+            json.dump({"tool": "specrun", "fastag": a.fastag, "version": run.version, "platform": a.platform, "tier": a.tier, "source": a.source, "capabilities": sorted(run.caps),
                        "finished": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "counts": n,
                        "cases": [{k: v for k, v in r.items() if k != "dir"} for r in results]}, f, indent=1)
     if a.junit:
