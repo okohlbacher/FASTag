@@ -40,9 +40,10 @@ test('while a History Re-run goes, Setup shows what that run uses, not the form 
   const busy = page.locator('.view-setup .setup-busy')
   await expect(busy).toContainText('FASTag is running: the form shows what the run uses.')
   const writing = busy.locator('section.block').filter({ hasText: 'Writing' }).locator('code')
-  const changed = busy.locator('section.block').filter({ hasText: 'Changed from defaults' }).locator('code')
+  const changed = busy.locator('section.block').filter({ hasText: 'Changed from defaults' }).locator('li')
   await expect(writing).toHaveText(['run01.tags.tsv'])
-  await expect(changed).toContainText(['-tag_length 5'])
+  // The form's words, not the flag (M6 of the 1.16.5 UI test).
+  await expect(changed).toContainText(['Seed length: 5'])
   await pill(page).getByRole('button', { name: 'Cancel' }).click()
 })
 

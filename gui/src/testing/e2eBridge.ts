@@ -435,6 +435,9 @@ export function installE2EBridge(): Origin | undefined {
     mock.cliOptions = { options: [...mock.cliOptions.options, 'probe_input'], ok: true, detail: 'e2e fixture' }
     mock.probeOutputs['/data/run01.mzML'] =
       fixture === 'dia-probe' ? diaRawProbe : fixture === 'orbitrap-probe' ? orbitrapProbe : iontrapProbe
+    // The other files of the fixture's batch read as Orbitrap runs: a probe
+    // of a file without output is a file the CLI cannot read (a block).
+    for (const f of ['/data/run02.mzML', '/data/run03.mzML']) mock.probeOutputs[f] = orbitrapProbe
   }
   if (query.get('hold') === 'probes') mock.holdProbes = true
   if (fixture === 'iontrap') {

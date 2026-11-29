@@ -11,7 +11,7 @@ interface RunCall {
 const runCalls = (page: Page): Promise<RunCall[]> => mockState<RunCall[]>(page, 'runCalls')
 const setMock = (page: Page, key: string, value: unknown): Promise<void> =>
   page.evaluate(([k, v]) => void ((window as unknown as { __fastagE2E: { mock: Record<string, unknown> } }).__fastagE2E.mock[k as string] = v), [key, value] as [string, unknown])
-const runButton = (page: Page) => page.locator('.view-setup .runbar').getByRole('button', { name: /^Run$/ })
+const runButton = (page: Page) => page.locator('.view-setup .runbar').getByRole('button', { name: /^Run( \(tags only\))?$/ })
 async function clickRun(page: Page): Promise<RunCall> {
   const before = (await runCalls(page)).length
   await runButton(page).click()
@@ -230,7 +230,7 @@ test('survey-1: every edited Settings field is marked changed with the default i
   for (const [id, value] of [['tag_length', '5'], ['extension', '2'], ['max_evalue', '1'], ['max_tags', '10']] as const) {
     await page.locator(`#p-${id}`).fill(value)
     const field = page.locator('#step-3 .settings > .field', { has: page.locator(`#p-${id}`) })
-    await expect(field, id).toContainText(/^Changed \(FASTag default: .+\)$/)
+    await expect(field, id).toContainText(/Changed \(FASTag default: .+\)/)
   }
 })
 

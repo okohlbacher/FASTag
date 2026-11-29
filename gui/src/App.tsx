@@ -806,7 +806,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       runSuffix={runSuffix}
       batchHeld={busy ? null : batchChecks.heldWhy}
       batchInstrument={
-        jobs.length > 0 && !busy
+        jobs.length > 0 && !busy && run.remaining > 0
           ? {
               text: (() => {
                 const p = shownInstrument(values, session.instrument)
@@ -820,7 +820,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
             }
           : null
       }
-      plan={<PlanFooter session={session} run={run} />}
+      plan={<PlanFooter session={session} run={run} importable={!!nav} />}
     />
   )
   // The one Go to Inputs / Go to Settings of a refusal, for both bars.
