@@ -1421,9 +1421,10 @@ shared-spectrum weight, best E-value and accession; decoys (by accession
 affix) are listed but never kept or written, and FASTag adds no decoys of its
 own: the configuration lets the engine generate them. Placement windows are
 tryptic, so the run's tag ends are checked first: a confidently non-tryptic
-protease call (the PXD040407 chymotrypsin run calls `unspecific`) writes the
-shortlist with the call in its header but no FASTA and no configuration, and
-exits with `ILLEGAL_PARAMETERS` unless `-shortlist_force` (a run asking for
+protease call (the PXD040407 chymotrypsin run calls `unspecific`) exits with
+`ILLEGAL_PARAMETERS` and, as every failed run since 1.16.6, writes nothing (up
+to 1.16.5 the shortlist with the call in its header, but no FASTA and no
+configuration), unless `-shortlist_force` (a run asking for
 `-shortlist_out` alone withholds nothing: WARN, exit 0). Experimental in 1.13
 (`auto` passed its held-out test, see Held-out acceptance; a named rule and
 `unspecific` have none): `-shortlist_protease auto` (or a protease name, or `unspecific`) places the
@@ -1863,8 +1864,9 @@ So is a file with identifications
 exactly; a scan number is used only when it is unique among the references
 and the spectra read. A file naming another run warns, one naming several
 runs is refused, and when more than 1% of the references match no spectrum
-FASTag warns, above 50% it writes no census (exit code
-INCOMPATIBLE_INPUT_DATA; the other outputs are complete). Under subsampling
+FASTag warns, above 50% the run fails (exit code
+INCOMPATIBLE_INPUT_DATA) and, as every failed run since 1.16.6, writes nothing
+(up to 1.16.5 the other outputs were complete). Under subsampling
 that count is not known and is left empty. The summary adds section
 `census_ids`: the file name, the thresholds, `run_check`, `id_no_ref`, the reference
 counts (`refs`, `refs_exact`, `refs_scan`, `refs_ambiguous`,

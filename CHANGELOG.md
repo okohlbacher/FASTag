@@ -20,8 +20,10 @@
   Contents are byte-identical to 1.16.5. A rename gives the name a new file: its permission bits are copied (also
   onto the temporary file at once), its owner and other hard links are not kept; a device or FIFO (`/dev/null`)
   is written directly; an output in a folder that takes no new file (read-only) is refused with exit 5 instead
-  of being written in place. A SIGKILL (the desktop app's Cancel) cannot be caught: it leaves the hidden
-  temporary files, and changes an earlier output only when it lands inside the final renames. `-stream` writes
+  of being written in place. The desktop app's Cancel and "Cancel run and quit" send SIGTERM first on macOS and
+  Linux (the run rolls back) and kill only after 10 s. A SIGKILL (and the Cancel on Windows) cannot be caught:
+  it leaves the hidden temporary files, and changes an earlier output only when it lands inside the final
+  renames. Another hard link to an output keeps the old content. `-stream` writes
   to stdout only and is unchanged; `-log` is appended to as before. The temporary names cannot collide with
   inputs, so the `<out>.qtmp` and `.part.part` collision checks are gone.
 

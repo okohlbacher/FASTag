@@ -1461,11 +1461,17 @@ pub fn kill_run(run: &CurrentRun, cancel: bool) -> bool {
     true
 }
 
-/// Kill the in-flight run, if any (window closed, app quitting).
+/// Kill the in-flight run, if any (window closed, app quitting). A run whose
+/// cancel is already under way (Cancel, "Cancel run and quit") is left to
+/// it: SIGTERM first, the kill after the grace (review round 3: a second
+/// window close during the quit's wait killed it inside its rollback).
 pub fn kill_current(app: &AppHandle) {
     let st = app.state::<RunManager>();
     let cur = st.current.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(run) = cur.as_ref() {
+        if cfg!(unix) && run.cancelled.load(Ordering::SeqCst) {
+            return;
+        }
         kill_run(run, false);
     }
 }
