@@ -1516,6 +1516,7 @@ namespace FASTag
       {
         double v = done + m2;
         if (!p.tol_ppm && p.frag_tol > 0) v /= p.frag_tol * p.frag_tol;
+        if (!std::isfinite(v)) return 0.0;   // the sums overflowed (m/z near DBL_MAX): no bound
         const double r = std::sqrt(std::max(0.0, v * (1.0 - 1e-8))) - slack;
         return r > 0 ? std::max(0.0, r * r - 1e-12) : 0.0;
       }
@@ -1570,12 +1571,13 @@ namespace FASTag
       bool use_compl = false, midp = false;
       double p_hi = 0;                ///< prune when the bound's p-value product is >= p_hi
       /// MzSpread::lower()'s slack: each deviation in tolerance units carries
-      /// rounding of up to about k ulps of its m/z over its tolerance, k the
+      /// rounding of up to about k ulps of the m/z over its tolerance, k the
       /// path's peaks, in the walk's Welford sums and in the scorer's own
       /// centring alike; over k deviations that moves the root of either sum
       /// by at most about k^1.5 such units. Negligible at real tolerances
-      /// (< 1e-8 at 20 ppm or 0.5 Da), it switches the spread bound off where
-      /// the tolerance nears an ulp of the m/z (ppm far below 1e-6).
+      /// (~1e-7 tolerance units at 20 ppm, ~1e-9 at 0.5 Da), it switches the
+      /// spread bound off where the tolerance nears an ulp of the m/z (ppm
+      /// far below 1e-6, Da near 1e-9), and on an overflowed sum.
       double slack = 0;
       size_t stride = 0;
       std::vector<double> pc;         ///< [(k - L) * stride + c]: pC at c complemented peaks; < 0 unknown
@@ -1609,8 +1611,21 @@ namespace FASTag
         }
         p_hi = std::exp(-0.5 * lo) * (1.0 + 1e-9);
         const double k_max = L + 2.0 + 2.0 * ext;
-        const double ratio = p.frag_tol > 0 ? (p.tol_ppm ? 1e6 / p.frag_tol : s.spec.back().getMZ() / p.frag_tol)
-                                             : std::numeric_limits<double>::infinity();
+        // The ulps of m/z per tolerance unit. In Da the largest |m/z| over the
+        // tolerance; in ppm 1e6 / frag_tol at each peak, times the spectrum's
+        // |m/z| span for a path's back-projections and centre drawn from peaks
+        // other than the one it is measured at, plus |m/z| itself for a peak
+        // at m/z <= 0, which the scorer weighs at 1 (tolerance 1 Da).
+        double mz_max = 0, mz_min = std::numeric_limits<double>::infinity();
+        for (const auto& pk : s.spec)
+        {
+          const double a = std::fabs(pk.getMZ());
+          mz_max = std::max(mz_max, a);
+          mz_min = std::min(mz_min, a);
+        }
+        const double ratio = !(p.frag_tol > 0) || !(mz_min > 0) ? std::numeric_limits<double>::infinity()
+                           : p.tol_ppm ? 1e6 / p.frag_tol * (mz_max / mz_min) + mz_max
+                                       : mz_max / p.frag_tol;
         slack = 8.0 * k_max * std::sqrt(k_max) * std::numeric_limits<double>::epsilon() * ratio;
         if (!std::isfinite(slack)) slack = std::numeric_limits<double>::infinity();
         stride = static_cast<size_t>(L + 2 + 2 * ext);

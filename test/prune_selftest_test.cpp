@@ -9,7 +9,8 @@
 //   round 1 of #158, kimi and codex);
 // - the two Da cases codex gave (a seed and an extended tag at 1e-9 Da);
 // - 0.5 Da and 20 ppm with gaps and extension, the real settings;
-// - a gap penalty of +inf (library only), where the cut is a NaN comparison.
+// - a gap penalty of +inf (library only), where the cut is a NaN comparison;
+// - fragments at negative m/z and near 2^563 (review round 2, codex and kimi).
 #include "FASTagger.h"
 
 #include <OpenMS/CHEMISTRY/Residue.h>
@@ -147,6 +148,27 @@ int main()
       const FASTag::Tables te(q);
       tag("codex extension", spectrum({600, 600 + G - 300 * u, 600 + (G + P) - 298 * u}), 800, 2, q, te);
     }
+  }
+
+  // Review round 2: fragments at negative m/z (the slack once turned
+  // negative there, codex and kimi), and at m/z near 2^563 (the walk's sums
+  // overflowed while the scorer's statistic stayed finite, codex).
+  {
+    const double G = mass('G');
+    for (const double cut : {0.01, 0.001, 1.0})
+    {
+      FASTag::Param q;
+      q.tag_length = 1; q.max_gaps = 0; q.tol_ppm = false; q.frag_tol = 1e-9; q.max_tag_count = 0; q.max_evalue = cut;
+      const FASTag::Tables t(q);
+      tag("negative m/z (-660)", spectrum({-660, -660 + G}), 800, 2, q, t);
+      tag("negative m/z (-10000)", spectrum({-10000, -10000 + G}), 800, 2, q, t);
+    }
+    const double T = std::ldexp(1.0, 563), u = std::ldexp(1.0, 511);
+    FASTag::Param q;
+    q.tag_length = 3; q.max_gaps = 0; q.tol_ppm = false; q.frag_tol = 1.9 * u; q.max_tag_count = 0; q.max_evalue = 0.9;
+    q.mods = {{'G', 4 * u - G, "Gx", false}};
+    const FASTag::Tables t(q);
+    tag("m/z near 2^563", spectrum({T + 2 * u, T + 5 * u, T + 8 * u, T + 12 * u}), 2 * T, 2, q, t);
   }
 
   // Real settings, gaps and extension on, noise peaks.

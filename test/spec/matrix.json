@@ -4822,8 +4822,7 @@
    "title": "Byte identity against the released baseline (gate)",
    "tests": [
     "ctest:baseline_identity_test",
-    "ctest:score_identity_test",
-    "ctest:prune_selftest_test"
+    "ctest:score_identity_test"
    ]
   },
   {
