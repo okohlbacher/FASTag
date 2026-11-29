@@ -13,7 +13,7 @@ result a run writes, and every number it shows must equal the file.
 
 ## 1. Scope and rules
 
-- **What is tested.** The CLI (`FASTag`) has 193 options in 30 groups
+- **What is tested.** The CLI (`FASTag`) has 194 options in 30 groups
   (`gui/src/params.generated.json`, `gui/src/paramLayout.ts` SECTIONS), 7
   workflows and 5 auxiliary modes. The desktop app has 4 Setup steps, 10
   Results tabs with their sub-views, History, Batch, Help and Feedback, in
@@ -197,7 +197,7 @@ must have.
 
 There is one item per GUI group. `coverage.py` also lists every option that no
 test sets: the spec cases, the generators and the ctest scripts are searched
-for `-<option>`. On 1.16.5 all 193 options are set by at least one test. The
+for `-<option>`. On 1.16.6 all 194 options are set by at least one test. The
 one-at-a-time family (5.5) covers the options no other test sets.
 
 | ID | Item |
@@ -205,7 +205,8 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-P-common | Common: fragment tolerance and unit, fixed modifications |
 | CLI-P-tagging | Tagging: tag_length, extension, max_evalue, max_tags, res_conf |
 | CLI-P-tag-columns | Tag columns and files: proforma, terminus, subsume_tags, usi_collection, out_spectra |
-| CLI-P-tagging-advanced | Tagging, advanced: tag_lengths, gaps, gap_penalty, diversity, orientation, isobaric_tolerance |
+| CLI-P-tagging-advanced | Tagging, advanced: tag_lengths, gaps, gaps_da, gap_penalty, diversity, orientation, isobaric_tolerance |
+| CLI-P-gaps-da | gaps_da (1.16.6, PREREG-gaps-da): MS2 tagged at a Da tolerance (by analyser or a Da run) get no gap edges by default, the same output as `-gaps 0`; ppm MS2 are byte-identical whatever its value; `-gaps_da on` keeps the gapped tags of 1.16.5 |
 | CLI-P-db-filter | Keep only tags found in a database: fasta, min_filter_length, entrapment_fasta |
 | CLI-P-run-qc | Run QC: qc_out |
 | CLI-P-sampling | Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_* |
@@ -529,6 +530,7 @@ suites. RUN and RESULTS are the new real-output tests.
 | GUI-W-TAGS-TASK | Generate tags: Task tile, detail, Continue |
 | GUI-W-TAGS-INPUTS | Generate tags: Inputs (one file, optional FASTA/entrapment) |
 | GUI-W-TAGS-SETTINGS | Generate tags: Settings basic fields and Advanced |
+| GUI-W-TAGS-GAPS-DA | Settings › Tagging, advanced › Gaps at a Da tolerance: Off by default and not sent at its default; the Ion trap CID preset leaves it alone; Help (Gapped tags, Instrument presets, E-value) says what the default does to ion-trap tags and E-values |
 | GUI-W-TAGS-OUTPUTS | Generate tags: products (ProForma, USI, spectra) |
 | GUI-W-TAGS-RUN | Generate tags: a real run of the real CLI from the GUI |
 | GUI-W-TAGS-RESULTS | Generate tags: every output visible, numbers equal the files |

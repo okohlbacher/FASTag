@@ -4434,10 +4434,19 @@
   },
   {
    "id": "CLI-P-tagging-advanced",
-   "title": "Tagging, advanced: tag_lengths, gaps, gap_penalty, diversity, orientation, isobaric_tolerance",
+   "title": "Tagging, advanced: tag_lengths, gaps, gaps_da, gap_penalty, diversity, orientation, isobaric_tolerance",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging",
-    "case:^cli\\.m\\.multilength"
+    "case:^cli\\.m\\.multilength",
+    "ctest:gaps_da_cli_test"
+   ]
+  },
+  {
+   "id": "CLI-P-gaps-da",
+   "title": "gaps_da: MS2 at a Da tolerance without gap edges by default (= -gaps 0), ppm MS2 unchanged, on = 1.16.5 tagging",
+   "tests": [
+    "ctest:gaps_da_cli_test",
+    "ctest:score_identity_test"
    ]
   },
   {
@@ -4927,6 +4936,15 @@
     "pw:wizard.spec.ts#Generate tags: no FASTA field in Inputs; the Filter database",
     "vitest:setup/wizard.app.test.tsx#Generate tags asks for no FASTA; the Filter database is one",
     "vitest:setup/inputs.test.ts#offers per task what the step-2 table says"
+   ]
+  },
+  {
+   "id": "GUI-W-TAGS-GAPS-DA",
+   "title": "Settings \u203a Tagging, advanced \u203a Gaps at a Da tolerance: Off by default, not sent at its default, the Ion trap CID preset leaves it alone, Help explains it",
+   "tests": [
+    "vitest:setup/gapsDa.test.tsx#is off by default in the manifest",
+    "vitest:setup/gapsDa.test.tsx#the Ion trap CID preset sets 0.5 Da",
+    "vitest:setup/gapsDa.test.tsx#Help explains it where gapped tags"
    ]
   },
   {

@@ -513,7 +513,7 @@ export const BRIEF_HINT: Record<string, string> = {
   diversity: 'Prefers tags from other peaks over near-copies of a kept tag.',
   isobaric_tolerance: 'Lets a residue stand for a pair of the same mass (N for GG).',
   gaps: 'Lets a tag cross one missing peak.',
-  gaps_da: 'Gaps also for ion-trap spectra tagged in Da.',
+  gaps_da: 'Off by default: spectra tagged in Da (ion trap) get no gapped tags.',
   gap_penalty: 'Ranks a gapped tag below an ungapped one of the same E-value.',
   fixed_modifications: 'Modifications every residue of that kind carries.',
   ion_series: 'The ions the spectra are read as: b/y, c/z, or by activation.',
