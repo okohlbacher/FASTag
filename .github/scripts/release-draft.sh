@@ -59,11 +59,11 @@ while :; do
   [ "$rc" = 1 ] || exit 1
   if [ "$MODE" = create ]; then
     [ "${RELEASE_DRAFT_ONLY:-0}" != 1 ] || { echo "::error::$TAG: no draft to write to (promote_to and release_tag need an existing draft)" >&2; exit 1; }
-    gh api -X POST "repos/$REPO/releases" -f tag_name="$TAG" -f name="$TAG" -F draft=true \
-      -f body="Automated binary upload; the release notes follow from CHANGELOG.md (job release-notes)." > /dev/null
-    rels=$(list)
-    rc=0; id=$(check "$rels") || rc=$?
-    [ "$rc" = 0 ] || { [ "$rc" = 1 ] && echo "::error::no release of $TAG after creating one" >&2; exit 1; }
+    # The POST's own id: GitHub can list a fresh API draft under a placeholder
+    # tag (untagged-...) for minutes (v1.16.5), so the list would miss it.
+    id=$(gh api -X POST "repos/$REPO/releases" -f tag_name="$TAG" -f name="$TAG" -F draft=true \
+      -f body="Automated binary upload; the release notes follow from CHANGELOG.md (job release-notes)." --jq .id)
+    [[ "$id" =~ ^[0-9]+$ ]] || { echo "::error::creating the draft of $TAG returned no id" >&2; exit 1; }
     echo "$id"; exit 0
   fi
   [ "$(date +%s)" -lt "$end" ] || { echo "::error::no release of $TAG after ${WAIT} s (ci.yml's job version creates it)" >&2; exit 1; }

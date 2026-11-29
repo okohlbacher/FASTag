@@ -56,6 +56,27 @@
   to stdout only and is unchanged; `-log` is appended to as before. The temporary names cannot collide with
   inputs, so the `<out>.qtmp` and `.part.part` collision checks are gone.
 
+- **Thermo .raw: less time before and after the tagging loop.** Every output is byte-identical (tags, census, census
+  summary, `-qc_out`), at any `-threads`. (1) The probes decide from the scan header what they can: the ion-trap
+  probe of `-tolerance_by_analyzer` (and the `-complement_tolerance_unit auto` draw) reads the peaks only of a
+  candidate whose header passes (MS2, a precursor, the analyser of its filter string), no longer decoding every
+  candidate with its parent MS1; the candidates, the probe spectra and the acquisition check's 4000 MS2 headers are
+  read in parallel. The tolerance probe is no longer read when its warning cannot be given (`-tolerance_by_analyzer
+  on`, input not MGF; for mzML as for .raw, while mzPeak, read in one pass, still keeps its probe copies). (2)
+  `-qc_out`: the second reader that reads the scans as acquired for the resolution opens on a thread of its own
+  while the probes and the loop run (with more than one thread), and the sampled scans are read and measured in
+  parallel. (3) The .NET runtime that hosts Thermo's reader runs with tiered PGO off and, with more than one thread,
+  the server GC with at most 4 heaps (`DOTNET_TieredPGO=0`, `DOTNET_gcServer=1`, `DOTNET_GCHeapCount`,
+  `DOTNET_GCNoAffinitize=1`; a value the user sets, also under its legacy name `COMPlus_…`, wins). Measured on three
+  Pandey (PXD000561, Orbitrap Elite) and three CPTAC (PXD001945, LTQ Orbitrap Velos, ion-trap MS2) runs with
+  `-census -qc_out`, wall time per run at 32 threads: 2.95 to 1.74 s (Pandey) and 4.33 to 3.36 s (CPTAC); at 8
+  threads 3.52 to 2.27 s and 10.30 to 9.25 s; at 1 thread within 4%. Peak memory grows by 0.3-0.6 GB at 8 and 32
+  threads (the server GC). `FASTAG_TIMING=1` also prints `FASTAG_TIMING_STEPS`, the named steps before and after the
+  loop. On a damaged file a run now fails only on a read its outputs need: a scan whose peaks cannot be decoded no
+  longer fails the run when only a probe would have read them (an MS1 scan among the probe candidates, a scan of the
+  tolerance probe that is no longer read, the parent MS1 of a `-qc_out` resolution sample, which is measured on its
+  own peaks); with several unreadable scans the error reported can be another one.
+
 ## 1.16.5 (2026-11-28)
 
 - **Faster tag scoring, same output.** The tagger scores a gapped path's spellings from one set of peak terms

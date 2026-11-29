@@ -949,19 +949,34 @@ namespace FASTag::RunQC
     return RunQC::profileSamples(facts_, PROFILE_SAMPLES, include_centroid);
   }
 
-  void Collector::profile(std::size_t index, const MSSpectrum& s)
+  Collector::ProfileMeasure Collector::measureProfile(std::size_t index, const MSSpectrum& s) const
   {
-    if (index >= facts_.size() || !facts_[index].valid) return;
+    ProfileMeasure m;
+    if (index >= facts_.size() || !facts_[index].valid) return m;
+    m.valid = true;
+    if (facts_[index].type != 2
+        && PeakTypeEstimator::estimateType(s.begin(), s.end()) != SpectrumSettings::SpectrumType::PROFILE)
+    {
+      m.centroid = true;
+      return m;
+    }
+    m.points = measureResolution(s);
+    return m;
+  }
+
+  void Collector::addProfile(std::size_t index, const ProfileMeasure& m)
+  {
+    if (!m.valid || index >= facts_.size()) return;
     const ScanFacts& f = facts_[index];
     const std::pair<int, int> key{static_cast<int>(f.analyzer), f.ms_level};
-    if (f.type != 2 && PeakTypeEstimator::estimateType(s.begin(), s.end()) != SpectrumSettings::SpectrumType::PROFILE)
+    if (m.centroid)
     {
       ++sampled_centroid_[key];
       return;
     }
     ++measured_spectra_[key];
     auto& bands = measured_[key];
-    for (const ResolutionPoint& p : measureResolution(s)) bands[bandOf(p.mz)].push_back(p.resolution);
+    for (const ResolutionPoint& p : m.points) bands[bandOf(p.mz)].push_back(p.resolution);
   }
 
   std::vector<Digest::Row> Collector::rows(bool subsampled) const

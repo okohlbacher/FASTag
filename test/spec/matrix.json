@@ -4753,7 +4753,10 @@
    "title": "Thread invariance: -threads 1 and 4 byte-identical, every workflow",
    "tests": [
     "case:^cli\\.gen\\.threads",
-    "ctest:threads_test"
+    "ctest:threads_test",
+    "workflow:ci.yml#ci-thermo-q2.qc.tsv",
+    "workflow:windows.yml#ci-thermo-q2.qc.tsv",
+    "ctest:thermo_cli_test"
    ]
   },
   {

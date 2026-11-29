@@ -692,6 +692,18 @@ jobs:
             || { cat /tmp/ci-thermo.log; echo "::error::the build cannot read a Thermo .raw"; exit 1; }
           grep -E "Thermo .raw input: [1-9][0-9]* scans indexed" /tmp/ci-thermo.log \
             || { cat /tmp/ci-thermo.log; echo "::error::no scans read from the Thermo .raw"; exit 1; }
+          # -qc_out on the .raw: with 2 threads the PROFILE reader opens beside
+          # the loop and the resolution samples are measured in parallel; the
+          # report must equal the one thread's (CLI-X-02).
+          for t in 1 2; do
+            ./fastag/build/FASTag.exe -in ci-data/thermo-smoke.raw -out /tmp/ci-thermo-q$t.tsv -qc_out /tmp/ci-thermo-q$t.qc.tsv -threads $t > /tmp/ci-thermo-q$t.log 2>&1 \
+              || { cat /tmp/ci-thermo-q$t.log; echo "::error::-qc_out on a Thermo .raw failed at -threads $t"; exit 1; }
+          done
+          # A measured band row (m/z band, a number), not the n/a of a failed open.
+          grep -Eq $'^qc\tresolution_measured_FTMS_ms1_mz[^\t]*\t[0-9]' /tmp/ci-thermo-q2.qc.tsv \
+            || { cat /tmp/ci-thermo-q2.qc.tsv; echo "::error::-qc_out measured no resolution on the Thermo .raw"; exit 1; }
+          cmp /tmp/ci-thermo-q1.qc.tsv /tmp/ci-thermo-q2.qc.tsv \
+            || { diff /tmp/ci-thermo-q1.qc.tsv /tmp/ci-thermo-q2.qc.tsv | head -20; echo "::error::-qc_out on a Thermo .raw differs between 1 and 2 threads"; exit 1; }
 
       - name: Smoke-test the binary
         shell: bash

@@ -33,7 +33,8 @@ namespace FASTag::Acquisition
 {
   namespace
   {
-    /// collectMs2Meta() over the fast reader, read in parallel (1.12.2).
+    /// collectMs2Meta() read in parallel by a team of @p team threads,
+    /// thread t reading head i as @p read(t, i) (1.12.2; Thermo .raw 1.16.5).
     ///
     /// The result is collectMs2Meta()'s, element for element: the same
     /// spectra in the same order, the same stop. Heads are read in rounds of
@@ -43,40 +44,12 @@ namespace FASTag::Acquisition
     /// thread through its own reader, and the round is then taken in index
     /// order exactly as the serial loop takes it. A read that throws is
     /// rethrown when the serial loop would have reached it, and not at all
-    /// otherwise. Only the fields fromSpectrum() reads are parsed
-    /// (IndexedMzMLReader::PROBE_FIELDS). One thread, or a per-thread reader
-    /// that cannot open the file, gives the serial loop.
-    std::vector<Ms2Meta> collectFastMs2Meta(FASTag::IndexedMzMLReader& reader, std::size_t n_total,
-                                            const ProbeLimits& limits, bool run_provenance)
+    /// otherwise.
+    template <typename Read>
+    std::vector<Ms2Meta> collectRounds(std::size_t heads, const ProbeLimits& limits, bool run_provenance, int team,
+                                       Read&& read)
     {
-      constexpr unsigned FIELDS = FASTag::IndexedMzMLReader::PROBE_FIELDS;
-      const std::size_t heads = std::min(n_total, limits.max_spectra);
-      int threads = 1;
-#ifdef _OPENMP
-      threads = std::max(1, omp_get_max_threads());
-#endif
-      std::vector<std::unique_ptr<FASTag::IndexedMzMLReader>> copies;
-      if (threads > 1 && heads > 1)
-      {
-        for (int t = 1; t < threads; ++t)
-        {
-          auto c = std::make_unique<FASTag::IndexedMzMLReader>(reader);
-          if (!c->ok())
-          {
-            copies.clear();
-            break;
-          }
-          copies.push_back(std::move(c));
-        }
-      }
       std::vector<Ms2Meta> out;
-      if (copies.empty())
-      {
-        for (std::size_t i = 0; i < heads && out.size() < limits.max_ms2; ++i)
-          if (auto m = fromSpectrum(reader.getSpectrumMetadata(i, FIELDS), run_provenance)) out.push_back(*m);
-        return out;
-      }
-      const int team = static_cast<int>(copies.size()) + 1;
       const std::size_t min_round = static_cast<std::size_t>(team) * 16;
       std::vector<std::optional<Ms2Meta>> got;
       std::vector<std::exception_ptr> failed;
@@ -93,11 +66,9 @@ namespace FASTag::Acquisition
 #ifdef _OPENMP
           tid = omp_get_thread_num();
 #endif
-          FASTag::IndexedMzMLReader& r = tid == 0 ? reader : *copies[static_cast<std::size_t>(tid - 1)];
           try
           {
-            got[static_cast<std::size_t>(k)] =
-                fromSpectrum(r.getSpectrumMetadata(i + static_cast<std::size_t>(k), FIELDS), run_provenance);
+            got[static_cast<std::size_t>(k)] = fromSpectrum(read(tid, i + static_cast<std::size_t>(k)), run_provenance);
           }
           catch (...)
           {
@@ -112,6 +83,80 @@ namespace FASTag::Acquisition
         i += round;
       }
       return out;
+    }
+
+    int ompThreads()
+    {
+      int threads = 1;
+#ifdef _OPENMP
+      threads = std::max(1, omp_get_max_threads());
+#endif
+      return threads;
+    }
+
+    /// collectMs2Meta() over the fast reader, read in parallel (collectRounds()).
+    /// Only the fields fromSpectrum() reads are parsed
+    /// (IndexedMzMLReader::PROBE_FIELDS). One thread, or a per-thread reader
+    /// that cannot open the file, gives the serial loop.
+    std::vector<Ms2Meta> collectFastMs2Meta(FASTag::IndexedMzMLReader& reader, std::size_t n_total,
+                                            const ProbeLimits& limits, bool run_provenance)
+    {
+      constexpr unsigned FIELDS = FASTag::IndexedMzMLReader::PROBE_FIELDS;
+      const std::size_t heads = std::min(n_total, limits.max_spectra);
+      const int threads = ompThreads();
+      std::vector<std::unique_ptr<FASTag::IndexedMzMLReader>> copies;
+      if (threads > 1 && heads > 1)
+      {
+        for (int t = 1; t < threads; ++t)
+        {
+          auto c = std::make_unique<FASTag::IndexedMzMLReader>(reader);
+          if (!c->ok())
+          {
+            copies.clear();
+            break;
+          }
+          copies.push_back(std::move(c));
+        }
+      }
+      if (copies.empty())
+      {
+        std::vector<Ms2Meta> out;
+        for (std::size_t i = 0; i < heads && out.size() < limits.max_ms2; ++i)
+          if (auto m = fromSpectrum(reader.getSpectrumMetadata(i, FIELDS), run_provenance)) out.push_back(*m);
+        return out;
+      }
+      return collectRounds(heads, limits, run_provenance, static_cast<int>(copies.size()) + 1,
+                           [&](int tid, std::size_t i) {
+                             FASTag::IndexedMzMLReader& r = tid == 0 ? reader : *copies[static_cast<std::size_t>(tid - 1)];
+                             return r.getSpectrumMetadata(i, FIELDS);
+                           });
+    }
+
+    /// collectMs2Meta() over a Thermo .raw reader (Thermo::ms2Metadata(): the
+    /// scan header of each MS2, no peaks), read in parallel (collectRounds()),
+    /// each thread through its own clone, made on its first read.
+    std::vector<Ms2Meta> collectRaMs2Meta(IMSExperimentRandomAccess& ra, std::size_t n_total, const ProbeLimits& limits,
+                                          bool run_provenance)
+    {
+      const std::size_t heads = std::min(n_total, limits.max_spectra);
+      const auto head = [&](IMSExperimentRandomAccess& r, std::size_t i) {
+        return i < r.getNrSpectra() ? FASTag::Thermo::ms2Metadata(r, i) : MSSpectrum();
+      };
+      const int team = ompThreads();
+      if (team < 2 || heads < 2)
+      {
+        std::vector<Ms2Meta> out;
+        for (std::size_t i = 0; i < heads && out.size() < limits.max_ms2; ++i)
+          if (auto m = fromSpectrum(head(ra, i), run_provenance)) out.push_back(*m);
+        return out;
+      }
+      std::vector<std::unique_ptr<IMSExperimentRandomAccess>> clones(static_cast<std::size_t>(team));
+      return collectRounds(heads, limits, run_provenance, team, [&](int tid, std::size_t i) {
+        if (tid == 0) return head(ra, i);
+        std::unique_ptr<IMSExperimentRandomAccess>& c = clones[static_cast<std::size_t>(tid)];
+        if (!c) c = ra.clone();
+        return head(*c, i);
+      });
     }
   }
 
@@ -161,7 +206,8 @@ namespace FASTag::Acquisition
         else
           head = [](Size) { return MSSpectrum(); };
         r.ms2 = src.fastmz && !src.mgf ? collectFastMs2Meta(*src.fastmz, src.n_total, lim, provenance)
-                                       : collectMs2Meta(src.n_total, head, lim, provenance);
+                : src.ra && !src.mgf    ? collectRaMs2Meta(*src.ra, src.n_total, lim, provenance)
+                                        : collectMs2Meta(src.n_total, head, lim, provenance);
       }
     }
     catch (const Exception::BaseException& e)
