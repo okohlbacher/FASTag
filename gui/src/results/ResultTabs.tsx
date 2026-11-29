@@ -153,7 +153,7 @@ export function cancelledNotice(last: LastRun | null | undefined, shownInput: st
   // Never "it wrote nothing": cleanup may also rename or leave a file.
   const removed =
     last.cleaned > 0
-      ? `it wrote no complete output, and ${last.cleaned === 1 ? 'its partial file was' : `${last.cleaned} partial files were`} removed`
+      ? `it wrote no complete output, and ${last.cleaned === 1 ? 'its temporary file was' : `${last.cleaned} temporary files were`} removed`
       : 'it wrote no complete output'
   const earlier = shownInput ? ` The results shown are from an earlier run of ${baseName(shownInput)}.` : ''
   return `Cancelled: the run of ${baseName(last.input)} was stopped${last.earlier ? '' : ` after ${clock(last.ms)}`} (${stamp(last.at)}); ${removed}.${earlier}`

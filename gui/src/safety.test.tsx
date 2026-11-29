@@ -152,7 +152,7 @@ describe('P0a: partial outputs after a cancel or failure', () => {
     expect(screen.queryByRole('button', { name: 'Open it anyway' })).toBeNull()
     expect(logText(c)).toContain('Removed the partial output /d/a.tags.tsv')
     expect(logText(c)).toContain('Removed the partial output /d/a.digest.tsv')
-    expect(c.querySelector('[role="status"].sr-only')?.textContent).toBe('Cancelled a.mzML, partial outputs removed.')
+    expect(c.querySelector('[role="status"].sr-only')?.textContent).toBe('Cancelled a.mzML, its temporary files removed.')
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
@@ -182,7 +182,7 @@ describe('P0a: partial outputs after a cancel or failure', () => {
     await act(async () =>
       mock.emitDone({ ok: false, code: null, cancelled: true, runId: 1, cleanup: { removed: ['/d/a.tags.tsv'], renamed: [], failed: [] } })
     )
-    expect(c.querySelector('li.job.cancelled')?.textContent).toContain('Cancelled by you, partial outputs removed')
+    expect(c.querySelector('li.job.cancelled')?.textContent).toContain('Cancelled by you, its temporary files removed')
   })
 })
 

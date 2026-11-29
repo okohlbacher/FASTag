@@ -169,7 +169,7 @@ describe('runReducer: DONE', () => {
     const s = apply(shown, start('job-1'), reply('job-1'), done('job-1', { ok: false, code: 1, cleanup }, 5000, { reason: 'exit code 1: Error' }))
     expect(job(s, 'job-1')).toMatchObject({ status: 'failed', reason: 'exit code 1: Error' })
     expect(s.results).toMatchObject({ stale: true, incomplete: true, removed: 'removed', gen: 1 })
-    expect(s.announce).toBe('a.mzML failed, partial outputs removed.')
+    expect(s.announce).toBe('a.mzML failed, its temporary files removed.')
   })
 
   // Review rounds 10 and 11: a stopped run that left the table unchanged

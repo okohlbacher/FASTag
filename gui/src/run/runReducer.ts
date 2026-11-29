@@ -83,7 +83,7 @@ export interface LastRun {
   out?: string
   // A run of this session that was cancelled (M12 of the 1.16.5 UI test):
   // how far it had got when Cancel was pressed, and what the backend did
-  // with its files: its own partial outputs removed, the earlier results it
+  // with its files: its own temporary files removed, the earlier results it
   // did not touch unchanged (the CLI writes to a temporary file and renames
   // it once finished).
   // For the Results view's "cancelled" notice.
@@ -442,8 +442,8 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
     status === 'ok'
       ? `Finished ${name}${a.tags != null ? `: ${a.tags.toLocaleString('en-US')} tags` : ''}.`
       : status === 'cancelled'
-        ? `Cancelled ${name}${cleaned ? ', partial outputs removed' : ''}.`
-        : `${name} failed${cleaned ? ', partial outputs removed' : ''}.`
+        ? `Cancelled ${name}${cleaned ? ', its temporary files removed' : ''}.`
+        : `${name} failed${cleaned ? ', its temporary files removed' : ''}.`
   return { ...next, results, announce }
 }
 

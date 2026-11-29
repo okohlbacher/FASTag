@@ -104,7 +104,7 @@ test('a cancelled run is marked incomplete in History and never opens as if comp
   await expect(running.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
   await page.getByRole('group', { name: 'Run status' }).getByRole('button', { name: 'Cancel' }).click()
   await page.getByRole('alertdialog').getByRole('button', { name: 'Stop now' }).click()
-  await expect(page.locator('#run-status')).toContainText('partial outputs removed')
+  await expect(page.locator('#run-status')).toContainText('its temporary files removed')
   await goTo(page, 'History')
   const row = historyRow(page, 'run01.mzML')
   await expect(row).toContainText('Cancelled')

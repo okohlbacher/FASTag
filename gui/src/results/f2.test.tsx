@@ -113,7 +113,7 @@ describe('C1 and M12: notices on the Results page', () => {
     expect(clock(723_000)).toBe('12:03')
     expect(stamp(at)).toBe('2010-02-22 16:21')
     expect(cancelledNotice({ input: '/d/run01.mzML', ok: false, cancelled: true, at, ms: 723_000, cleaned: 2 }, null)).toBe(
-      'Cancelled: the run of run01.mzML was stopped after 12:03 (2010-02-22 16:21); it wrote no complete output, and 2 partial files were removed.'
+      'Cancelled: the run of run01.mzML was stopped after 12:03 (2010-02-22 16:21); it wrote no complete output, and 2 temporary files were removed.'
     )
     expect(cancelledNotice({ input: '/d/run01.mzML', ok: false, cancelled: true, at, ms: 1000, cleaned: 0, earlier: true }, '/d/run00.mzML')).toMatch(
       /^Cancelled: the run of run01\.mzML was stopped \(2010-02-22 16:21\); it wrote no complete output\. The results shown are from an earlier run of run00\.mzML\.$/
@@ -360,7 +360,7 @@ describe('A-5 and A-6: a cancelled or failed run on the Results page', () => {
   it('cancelled: the notice, and the empty state says so', () => {
     installMockBridge()
     render(<ResultTabs {...base} failure={null} lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: true, at: Date.now(), ms: 4000, cleaned: 1 }} />)
-    expect(screen.getByTestId('cancelled-notice').textContent).toMatch(/^Cancelled\. The run of run01\.mzML was stopped after 0:04.*its partial file was removed/)
+    expect(screen.getByTestId('cancelled-notice').textContent).toMatch(/^Cancelled\. The run of run01\.mzML was stopped after 0:04.*its temporary file was removed/)
     expect(screen.getByText('No results: the last run was cancelled')).toBeDefined()
   })
   it('failed: the workflow and the input of its run record stay on the page', async () => {
