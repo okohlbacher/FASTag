@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.6 (2026-11-29)
 
 - **Ion-trap MS2 without gaps by default (`-gaps_da`, new; default off).** MS2 tagged at a Da fragment tolerance
   (ion-trap MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`) are tagged without gap
