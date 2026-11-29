@@ -244,7 +244,8 @@ describe('the overwrite answer of a batch (integration review, round 1)', () => 
     const ask = await waitFor(() => screen.getByRole('alertdialog'))
     await click(within(ask).getByRole('button', { name: 'Overwrite and run' }))
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
-    expect(mock.runCalls[0]).toMatchObject({ in: '/d/a.mzML', overwrite: true })
+    // The backend is told which files the answer covers (it refuses others).
+    expect(mock.runCalls[0]).toMatchObject({ in: '/d/a.mzML', overwrite: true, approved: ['/d/a.tags.tsv'] })
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
     expect(mock.runCalls[1].in).toBe('/d/b.mzML')

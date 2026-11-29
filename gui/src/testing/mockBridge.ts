@@ -69,6 +69,8 @@ export interface RunCall {
   params: Record<string, unknown>
   // Set (true) only when the user confirmed overwriting existing outputs.
   overwrite?: boolean
+  // The existing outputs the question named (fastag.rs RunParams.approved).
+  approved?: string[]
   // The inputs of the other jobs of a batch (fastag.rs RunParams.protect).
   protect?: string[]
 }

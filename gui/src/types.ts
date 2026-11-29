@@ -460,7 +460,9 @@ export interface FastagApi extends FeedbackApi {
   // The outputs a run of these params would write, and which exist already.
   outputsCheck: (params: Record<string, unknown>) => Promise<OutputsCheck>
   // params.overwrite: the user confirmed overwriting the existing outputs;
-  // without it the backend refuses a run whose outputs exist. The run's
+  // without it the backend refuses a run whose outputs exist. With
+  // params.approved (the files the question named), it refuses one that
+  // exists and is not among them. The run's
   // events go to onEvent (its own Channel), and may come before the reply.
   run: (params: Record<string, unknown>, onEvent: (e: RunEvent) => void) => Promise<RunStarted>
   // The recorded runs, newest first; the newest run that wrote a path.

@@ -518,7 +518,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     outFile: string,
     overrides?: Record<string, ParamValue>,
     overwrite = false,
-    call?: Record<string, unknown>
+    call?: Record<string, unknown>,
+    approved?: string[]
   ): Promise<RunResult & { outputs?: ResolvedOutputs; ms: number; params: Record<string, unknown>; log: LogStore }> {
     return new Promise((settle) => {
       const id = newJobId()
@@ -561,7 +562,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       notes.current = []
       cancelled.current = false
       const sent = call ?? withWorkflow(runParams(inFile, outFile, overrides))
-      const params = overwrite ? { ...sent, overwrite: true } : sent
+      // The backend replaces only the files the question named (approved).
+      const params = overwrite ? { ...sent, overwrite: true, ...(approved ? { approved } : {}) } : sent
       dispatch({ type: 'RUN_START', id, input: inFile, out: outFile, params, at, log, speciesOn: speciesOf(params) })
       const job = runJob(window.fastag, params, id, onChange)
       currentJob.current = job
@@ -833,7 +835,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     view.setLogJob(null)
     hooks.onStart?.()
     cancelAt.current = null
-    const r = await runOne(inFile, outFile, undefined, overwrite, call)
+    const r = await runOne(inFile, outFile, undefined, overwrite, call, existing)
     const wasCancelled = isCancelled(r)
     // Set by cancelRun while the run went (TypeScript sees only the reset above).
     const at = cancelAt.current as { pct: number | null; ms: number } | null
@@ -978,7 +980,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         // The answer covers only the files that were in the question: a job
         // none of whose outputs existed is started without it, so one that
         // appears before the CLI starts is refused by the backend.
-        const r = await runOne(job.input, job.out, undefined, overwrite && mine.length > 0, calls[i])
+        const r = await runOne(job.input, job.out, undefined, overwrite && mine.length > 0, calls[i], mine)
         const status: BatchJob['status'] = r.ok ? 'done' : isCancelled(r) ? 'cancelled' : 'failed'
         ended.ran++
         if (status === 'failed') ended.failed++

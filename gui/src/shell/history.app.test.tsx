@@ -256,7 +256,7 @@ describe('History', () => {
     expect(ask.textContent).toContain('/d/a.tags.tsv')
     expect(mock.runCalls).toHaveLength(0)
     await click(within(ask).getByRole('button', { name: 'Overwrite and run' }))
-    expect(mock.runCalls).toEqual([{ in: '/d/a.mzML', out: '/d/a.tags.tsv', params, overwrite: true }])
+    expect(mock.runCalls).toEqual([{ in: '/d/a.mzML', out: '/d/a.tags.tsv', params, overwrite: true, approved: ['/d/a.tags.tsv'] }])
     expect(screen.getByRole('navigation', { name: 'Views' }).querySelector('[aria-current="page"]')?.getAttribute('data-view')).toBe('results')
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
     await flush()
