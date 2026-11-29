@@ -180,9 +180,9 @@ passed its held-out test on large metaproteome databases (searched with Sage). W
 tryptic shortlist and the Search-engine configuration on, Settings shows FASTag's own recipe value, E-value 10, which is not validated: it
 passed its second held-out test and failed the third. When no protein reaches the minimum and no background proteins are given, the
 reduced FASTA would be empty: neither it nor the configuration is written, and the run counts as
-failed. With the protease set to Trypsin, a run whose tag ends show a protease that does not cut
-like trypsin, Lys-C or Arg-C (an Asp-N digest, for example) and that asks for the reduced FASTA or
-the configuration fails too: FASTag writes neither the
+failed. When the tag ends clearly show a protease that does not fit the one set (Lys-C and Arg-C fit
+Trypsin; an inconclusive call refuses nothing), a run that asks for the reduced FASTA or the
+configuration fails too: FASTag writes neither the
 reduced FASTA nor the configuration, the log says the shortlist does not describe this run, and
 the run counts as failed. Set the protease to the one used, or to Auto;
 **Write for non-tryptic runs** (Advanced) writes them anyway.
@@ -230,7 +230,7 @@ loads them into Setup again or re-runs them. **Export INI…** writes the parame
 INI file for the command line (`FASTag -ini file.ini`); **Import INI…** reads one back into the
 form (with Undo; an INI that names a spectra file or outputs brings those paths too).
 
-No export or save replaces an existing file: choosing the name of a file that exists gives "A file
+Every export and save needs a new file name: choosing the name of a file that exists gives "A file
 with this name exists. Choose another name."
 
 ## 7. Getting help

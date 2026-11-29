@@ -160,7 +160,9 @@ gui/
     src/fastag.rs      resolve/probe the binary, run it (its events to the job's Channel), cancel
     src/events.rs      RunEvent (Log/Progress/Phase/Done) and the batching: one Log{lines} per 75 ms or 500 lines
     src/progress.rs    phase labels from the CLI's output (tests/fixtures/stderr) and the ETA from a weighted rate
-    src/outputs.rs     the files a run writes (from its argv); removes them when it is cancelled or fails
+    src/outputs.rs     the files a run writes (from its argv); after a run that did not finish, removes what it
+                       wrote at them (a file the run did not touch stays: the CLI writes to a temporary
+                       file and renames it once finished) and its .part/.qtmp temporary files
     src/lifetime.rs    process lifetime: the one spawner thread every CLI child starts from, PDEATHSIG
                        (Linux), the per-run watchdog (Unix), the per-run kill-on-close job (Windows)
     src/sweep.rs       the marker (with a heartbeat) of a running run; at startup, interrupted runs
@@ -603,7 +605,7 @@ File, Run, View and Help menus.
 |---|---|
 | Cmd+O / Cmd+Shift+O | Open spectra / open a tags TSV |
 | Cmd+Enter | Run (or run the batch) |
-| Cmd+. or Esc | Cancel the run, after asking (Esc not in a text field) |
+| Cmd+. or Esc | Cancel the run (asks first) |
 | Cmd+E | Export the shown rows (or the reads, with Stitch or ALPS chosen) |
 | ↑ ↓, Page Up/Down, Home/End | Move the active row of the Tags table |
 | Cmd+C / Cmd+Shift+C | Copy the active row / its USI |
@@ -717,8 +719,8 @@ the CLI in the app's own resources (CI does against the installed `.deb`
 and, for the probe, the unpacked tarball before a tag). In real mode the
 cancel spec runs the E. coli fixture's spectra repeated 500 times
 (`e2e-tauri/mzml.mjs`, `E2E_CANCEL_COPIES`) on one thread, clicks Cancel once
-the partial output exists, and asserts the run was cancelled, the partial file
-removed and no CLI process left. `E2E_ONLY` picks specs by name. Results go to
+the partial output exists, answers the question with Stop now, and asserts the
+run was cancelled, the partial file removed and no CLI process left. `E2E_ONLY` picks specs by name. Results go to
 `e2e-tauri/results/`.
 
 Setup (P2a): `setup/setupScreen.app.test.tsx` renders the window as it starts

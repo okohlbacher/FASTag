@@ -418,7 +418,7 @@ export const FAQ: FaqEntry[] = [
     group: 'Files',
     question: 'The entrapment database is refused (exit code 13)',
     symptoms: <>The reason says the entrapment database shares its sequence space with the target database.</>,
-    causes: [<>Every tag that could match the <L to="gloss-entrapment">entrapment database</L> could also match the sequence database, so no chance rate can be estimated. FASTag on the command line can leave partial outputs at this point, but the desktop app treats exit code 13 as a failed run and removes that run&apos;s output files.</>],
+    causes: [<>Every tag that could match the <L to="gloss-entrapment">entrapment database</L> could also match the sequence database, so no chance rate can be estimated. The desktop app treats exit code 13 as a failed run: it writes none of its output files, and an earlier file at an output path stays as it was.</>],
     fixes: [<>Choose a more distant organism for the entrapment database, for example archaea for a human sample.</>]
   },
   {

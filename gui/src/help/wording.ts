@@ -28,7 +28,7 @@ export function wordingRules(optionNames: readonly string[]): WordingRule[] {
       // A dash right after a space, an opening bracket or quote, or at the
       // start, then a letter: any option (-max_evalue, tar's -xzf), not the
       // hyphen of "N-term" or "Lys-C", nor "−0.98" or a list's "- ".
-      re: new RegExp(`(?:^|[\\s(\\[“"'‘\`])--?(?:${names.join('|')})(?![\\w-])|(?:^|[\\s(\\[“"'‘\`])--?[A-Za-z][A-Za-z0-9_]*\\b`),
+      re: new RegExp(`(?:^|[\\s(\\[{<“"'‘\`])--?(?:${names.join('|')})(?![\\w-])|(?:^|[\\s(\\[{<“"'‘\`])--?[A-Za-z][A-Za-z0-9_]*\\b`),
       codeOk: true
     },
     { id: 'unimod', fix: 'Unimod', re: /UniMod/ },
@@ -52,6 +52,15 @@ export interface WordingHit {
   rule: string
   text: string
 }
+
+/// Programs whose argument arrays are command lines, not text.
+const PROGRAMS = /^(?:FASTag(?:\.exe)?|DIAspeXtract(?:\.exe)?|buildtaxdb|msconvert|ThermoRawFileParser|comet|tar|cmake)$/
+
+/// Calls that start a program: their array arguments are command lines.
+const SPAWN_CALLS = new Set(['spawn', 'execFile', 'exec', 'Command', 'sidecar', 'runCli'])
+
+/// Names of a variable or key that holds a command's arguments.
+const ARGV_NAME = /^(?:argv|args|arguments|cmd|command|commandLine)$|(?:Args|Argv)$/
 
 /// Object keys whose value a screen shows (a menu item's or a chart's
 /// label): a single word there is text too.
@@ -103,7 +112,7 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
   // attr: inside a prop that is not text: its JSX is shown, its strings
   // (offset="20%", a class name) are not.
   // argv: inside an array literal, where a bare option is a command's argument.
-  type Ctx = { code: boolean; skip: boolean; ui: boolean; attr?: boolean; argv?: boolean }
+  type Ctx = { code: boolean; skip: boolean; ui: boolean; attr?: boolean; argv?: boolean; argvName?: boolean }
   const push = (pos: number, text: string, code: boolean): void => {
     const t = text.replace(/\s+/g, ' ').trim()
     if (t !== '') out.push({ line: lineAt(pos), text: t, code })
@@ -112,8 +121,7 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
   // elsewhere only prose is.
   // A bare option name ('-max_evalue') is text unless it is an argument of a
   // command (an array element): kept in a constant, it may be shown.
-  // Not a CSS custom property ('--actionbar-h').
-  const bareOption = (s: string, ctx: Ctx): boolean => !ctx.argv && /^--?[A-Za-z][A-Za-z0-9_-]*$/.test(s) && !/^--[a-z0-9]+(?:-[a-z0-9]+)+$/.test(s)
+  const bareOption = (s: string, ctx: Ctx): boolean => !ctx.argv && /^--?[A-Za-z][A-Za-z0-9_-]*$/.test(s)
   const isText = (s: string, ctx: Ctx): boolean => !ctx.skip && !ctx.attr && (ctx.ui ? /[A-Za-z%]/.test(s) : prose(s) || bareOption(s, ctx))
   // The children of an element or fragment: a number shown just before
   // "%" ({pct}% or {pct}{'%'}) reads as "0%".
@@ -199,12 +207,13 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         return
       }
       case 'ArrayExpression': {
-        // A command line: a program name first, then its arguments
-        // (['DIAspeXtract', '-in', x]). Any other array may be shown.
+        // A command line: a known program first (['DIAspeXtract', '-in',
+        // x], also as a path), or an array named as arguments (argv, args,
+        // cmd) or passed to a call. Any other array may be shown.
         const els = (node.elements as (Node | null)[]) ?? []
         const first = els[0]
-        const cmd = !!first && first.type === 'Literal' && typeof first.value === 'string' && /^[A-Za-z][\w.+-]*$/.test(first.value) && els.slice(1).some((e) => !!e && e.type === 'Literal' && /^--?[A-Za-z]/.test(String(e.value)))
-        walk(node.elements, { ...ctx, argv: cmd })
+        const prog = !!first && first.type === 'Literal' && typeof first.value === 'string' && PROGRAMS.test(String(first.value).split(/[\\/]/).pop() ?? '')
+        walk(node.elements, { ...ctx, argv: prog || !!ctx.argvName })
         return
       }
       case 'ConditionalExpression':
@@ -213,12 +222,18 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         walk(node.test, { ...ctx, ui: false })
         walk([node.consequent, node.alternate, node.left, node.right].filter((x) => x && x !== node.test), ctx)
         return
+      case 'VariableDeclarator': {
+        const id = node.id as Node
+        const nm = id?.type === 'Identifier' ? String(id.name) : ''
+        walk(node.init, ARGV_NAME.test(nm) ? { ...ctx, argvName: true } : { ...ctx, argvName: false })
+        return
+      }
       case 'CallExpression':
       case 'NewExpression': {
         const callee = node.callee as Node
         const nm = callee.type === 'Identifier' ? String(callee.name) : callee.type === 'MemberExpression' ? String((callee.property as Node).name ?? '') : ''
         walk(callee, ctx)
-        walk(node.arguments, NOT_TEXT_CALLS.has(nm) ? { ...ctx, skip: true } : ctx)
+        walk(node.arguments, NOT_TEXT_CALLS.has(nm) ? { ...ctx, skip: true } : SPAWN_CALLS.has(nm) ? { ...ctx, argvName: true } : ctx)
         return
       }
       case 'BinaryExpression':
@@ -238,7 +253,7 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
             (x.type === 'ConditionalExpression' && lit(x.consequent as Node) && lit(x.alternate as Node)) ||
             (x.type === 'LogicalExpression' && lit(x.right as Node)))
         if (STYLE_KEYS.test(kn) && lit(val)) return
-        walk(node.value, LABEL_KEYS.has(kn) ? { ...ctx, ui: true, attr: false } : ctx)
+        walk(node.value, LABEL_KEYS.has(kn) ? { ...ctx, ui: true, attr: false } : ARGV_NAME.test(kn) ? { ...ctx, argvName: true } : ctx)
         return
       }
       case 'SwitchCase':

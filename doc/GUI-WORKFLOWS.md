@@ -157,7 +157,7 @@ other option is under Advanced. *Generated* from `tasks.ts` (`about`,
 |---|---|---|---|---|---|
 | W1 | Generate tags | – | – | Filter database (`fasta`), Entrapment database (`entrapment_fasta`) | Seed length (`tag_length`), Extension (`extension`), E-value cutoff (`max_evalue`), Tags per spectrum (`max_tags`), Per-residue confidence (`res_conf`) |
 | W2 | Run QC | – | – | – | Spectra to read (`subsample_fraction`) |
-| W3 | Mass-shift survey | Shipped proteome (`recon_proteome`) | – | Protein database (`recon_fasta`), Filter database (`fasta`) | Extension (`extension`), Missed cleavages (`recon_missed_cleavages`) |
+| W3 | Mass-shift survey | Shipped proteome (`recon_proteome`) | Protein database, one choice: your FASTA, a shipped proteome or none (tags only) | Protein database (`recon_fasta`), Filter database (`fasta`) | Extension (`extension`), Missed cleavages (`recon_missed_cleavages`) |
 | W4 | Species | – | – | Species reference index (`taxdb`) | Report rank (`species_rank`), Spectra to read (`subsample_fraction`) |
 | W5 | Database reduction | Search engine (`search_engine`), Comet template (`search_config_template`), Protease (`shortlist_protease`) | Protein database (`recon_fasta`) | Background proteins (`shortlist_background`) | Variable modifications (`variable_modifications`) |
 | W6 | Identifiability triage | – | – | Identifications (`census_ids`) | ID q-value (`census_ids_fdr`), Triage E-value (`census_triage_evalue`) |
@@ -309,7 +309,8 @@ Rules:
     **All values** with a filter; older `qc_version` reports get the same
     page, the kit from their compatible kits and the channels from
     `reporter_observed_*`), **Triage**
-    (census_sorted with an identified/unidentified filter), and **Shortlist**
+    (census_sorted, else the census table sorted by its identifiability
+    score when it has one, with an identified/unidentified filter), and **Shortlist**
     (ranked proteins, "Show in Finder" (Show in Explorer, Show in folder) for the reduced FASTA and engine config).
   - Triage opens with an **Overview** of every row (collapsible; the filter
     does not change it): tiles for MS2 spectra, processed, the strong-tag

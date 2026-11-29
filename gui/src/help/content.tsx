@@ -217,8 +217,9 @@ export const START: HelpPage = {
             <li>
               Each file is checked, as a single file is, and the checks show in Inputs under the list of files. A check
               that blocks the run names what to fix; a red flag waits until you fix it or choose{' '}
-              <strong>Run anyway</strong> beside it, for the files it names. Wait until every file is checked: a file still
-              being checked when you click Run is only checked to exist when its turn comes, so its red flags are not shown.
+              <strong>Run anyway</strong> beside it, for the files it names. Wait until every file is checked: a file whose
+              first check is still running when you click Run is only checked to exist when its turn comes, so its red flags
+              are not shown.
             </li>
             <li>
               Each file keeps its own log: <strong>Log</strong> beside a file in the list shows it, and Show full log
@@ -251,7 +252,7 @@ export const START: HelpPage = {
             earlier outputs or loads their settings. Switch views with Cmd+1–4 on macOS or Ctrl+1–4 elsewhere.
           </p>
           <p>
-            No export or save replaces an existing file: choosing the name of a file that exists gives &quot;A file
+            Every export and save needs a new file name: choosing the name of a file that exists gives &quot;A file
             with this name exists. Choose another name.&quot;
           </p>
           <p>
@@ -280,7 +281,7 @@ export const START: HelpPage = {
             all spectra, with per-residue confidence, see <L to="results-export">read export settings</L>), Characterize
             a run, Species, Mass-shift survey, Database reduction, Run QC and Identifiability triage. Selecting a tile
             explains it; <strong>Continue</strong> chooses it. The task decides what Inputs asks for: a protein FASTA
-            only for Mass-shift survey and Database reduction; optional inputs are one click away under{' '}
+            for Database reduction, and for Mass-shift survey a choice of your FASTA, a shipped proteome or none; optional inputs are one click away under{' '}
             <strong>Add optional input</strong>. Settings shows the few settings the task needs; every other option is
             under Advanced, the task&apos;s own groups first. Outputs &amp; run lists the task&apos;s files as
             checkboxes, named after the run, and the command line behind <strong>Command line</strong>. <strong>Batch</strong> in Inputs runs the same
@@ -305,7 +306,7 @@ export const START: HelpPage = {
           <p>
             <strong>Export INI…</strong> writes the parameters a run would use as an INI file;{' '}
             <code>FASTag -ini file.ini</code> runs FASTag on the command line with the same parameters. Like every
-            export, it never replaces an existing file.{' '}
+            export, it needs a new file name.{' '}
             <strong>Import INI…</strong>, beside it, reads such a file into the form: FASTag&apos;s defaults plus the
             file&apos;s values, the task kept, with <strong>Undo</strong>. An INI that names a spectra file or outputs
             brings those paths too: check Inputs and Outputs &amp; run afterwards. A note lists the names the app does
@@ -743,8 +744,8 @@ export const RESULTS: HelpPage = {
           leave. Click a column header to sort, drag its edge to resize, and use <strong>Columns…</strong> to hide
           columns. <strong>Export shown rows…</strong> writes the rows that pass the filters, in the table&apos;s
           order and in the shown columns, to a new file: TSV, or CSV when the name ends in .csv. A large export shows
-          its progress and can be cancelled; nothing is written under the name until it is complete, and an export
-          never replaces an existing file.{' '}
+          its progress and can be cancelled; nothing is written under the name until it is complete, and the name
+          must be a new one.{' '}
           <strong>Open tags…</strong> shows a tags file from an earlier run.
         </p>
       )

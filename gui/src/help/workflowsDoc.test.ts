@@ -122,7 +122,7 @@ export function presetList(): string {
 export function settingsTable(): string {
   const rows = ['| W | Workflow | Inputs › About these spectra (besides Instrument, Fixed modifications) | Required inputs | Optional inputs | Settings (step 3) |', '|---|---|---|---|---|---|']
   const list = (xs?: string[]): string => (xs && xs.length ? xs.map((n) => `${humanName(n)} (${code(n)})`).join(', ') : '–')
-  for (const t of [...TASKS].sort((a, b) => W[a.id].localeCompare(W[b.id]))) rows.push(`| ${W[t.id]} | ${t.label} | ${list(t.about)} | ${list(t.required)} | ${list(t.optionalInputs)} | ${list(t.basic)} |`)
+  for (const t of [...TASKS].sort((a, b) => W[a.id].localeCompare(W[b.id]))) rows.push(`| ${W[t.id]} | ${t.label} | ${list(t.about)} | ${t.dbOptional ? 'Protein database, one choice: your FASTA, a shipped proteome or none (tags only)' : list(t.required)} | ${list(t.optionalInputs)} | ${list(t.basic)} |`)
   return rows.join('\n')
 }
 

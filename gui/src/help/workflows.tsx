@@ -54,7 +54,7 @@ export const WORKFLOWS: HelpPage = {
             <li>In Setup, choose the task, then switch Inputs (step 2) to <strong>Batch</strong> and add files or a folder. Every workflow can run as a batch; <strong>Characterize a run</strong> is the usual survey. An SDRF file is optional.</li>
             <li>Use <strong>Add files…</strong> (in Inputs; <strong>Add…</strong> in the Batch view) to select files or <strong>Add folder…</strong> for the spectra files directly inside a folder. Check the common settings in Setup; each file runs in turn with those settings.</li>
             <li>Use <strong>Change…</strong> beside Output folder (Inputs) or <strong>Choose output folder…</strong> (Batch view) if results should go elsewhere, for example when the inputs are read-only. <strong>Beside inputs</strong> restores the usual location. Changing the folder affects pending or retried jobs; completed jobs keep their existing output paths.</li>
-            <li>Each file is checked, and the checks show in Inputs under the list of files: fix what a blocking check names, and fix a red flag or choose <strong>Run anyway</strong> beside it. Wait until every file is checked: a file still being checked when the batch starts is only checked to exist when its turn comes, so its red flags are not shown. <strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. <strong>Stop…</strong>, in the run status at the top right, offers <strong>Stop after this file</strong> or <strong>Stop now</strong>; neither removes the results of completed jobs.</li>
+            <li>Each file is checked, and the checks show in Inputs under the list of files: fix what a blocking check names, and fix a red flag or choose <strong>Run anyway</strong> beside it. Wait until every file is checked: a file whose first check is still running when the batch starts is only checked to exist when its turn comes, so its red flags are not shown. A file that changes on disk is checked again. <strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. <strong>Stop…</strong>, in the run status at the top right, asks while a file is running: <strong>Stop after this file</strong>, <strong>Stop now</strong> or <strong>Keep running</strong> (after Stop after this file, <strong>Run the whole batch</strong> takes it back); none removes the results of completed jobs.</li>
             <li>After processing stops, click a completed file to open its results. Each file&apos;s <strong>Log</strong> shows its own messages.</li>
           </ol>
           <p>
@@ -104,8 +104,7 @@ export const WORKFLOWS: HelpPage = {
           </p>
           <p>
             <strong>Export SDRF corrections TSV…</strong> writes proposed differences with their evidence for a
-            curator to review, under a new name: like every export it never replaces an existing file, so the original
-            SDRF stays unchanged. <strong>Close SDRF</strong> removes it from the comparison;
+            curator to review, under a new file name, as every export needs; the original SDRF stays unchanged. <strong>Close SDRF</strong> removes it from the comparison;
             it does not delete the file.
           </p>
         </>
@@ -167,8 +166,11 @@ export const WORKFLOWS: HelpPage = {
             validated. For context, README.md (Run QC, Tag yield) reports the tag yield of profile and centroided
             conversions of the same runs (PXD000561 and PXD000865): 0.7–10 % from profile MS2, 25–78 % from centroided
             MS2. Profile MS2 in an mzML are tagged as read and give far fewer tags; for mzPeak input with profile picking
-            on, the report counts the profile spectra it centroided; mzML spectra are tagged as read, so for mzML input
-            it counts none either way. These are two data sets, not a normal range.
+            on, the report counts the profile MS2 centroided before tagging; for mzML input, whose spectra are tagged as
+            read, that count says &quot;not counted for this run&quot;. A Thermo .raw run is read as vendor centroids: FASTag
+            tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid
+            mode. The reference values describe what was tagged (profile or centroided peaks), not how the scans were
+            acquired. These are two data sets, not a normal range.
           </p>
           <p>
             <strong>Spectra to read</strong> below 1 reads a random share of the spectra; the counts then describe
@@ -205,8 +207,8 @@ export const WORKFLOWS: HelpPage = {
             by default to every tryptic shortlist run, with any engine; the app also sets it for other
             proteases, where it has no held-out test. With a protease other than trypsin only exact
             placements count; gapped placements are ignored. With MSFragger and trypsin, Count gapped placements stays
-            on: FASTag cannot be told to leave them out. With the protease set to Trypsin, a run whose tag ends show
-            another protease (one that does not cut like trypsin, Lys-C or Arg-C) and that asks for the reduced FASTA
+            on: FASTag cannot be told to leave them out. When the tag ends clearly show a protease that does not fit the one
+            set (Lys-C and Arg-C fit Trypsin; an inconclusive call refuses nothing), a run that asks for the reduced FASTA
             or the configuration fails, unless <strong>Write for non-tryptic runs</strong> (Advanced) is on: FASTag
             writes neither, the log says why, and the run counts as failed. A run that asks for the shortlist alone
             gets it, with the protease call in its header. Set the

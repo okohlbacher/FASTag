@@ -24,6 +24,11 @@ describe('help pop-ups say one thing once (M11)', () => {
     expect(pop.querySelector('.help-pop-cli')).toBeNull()
     expect(pop.textContent).not.toContain(spec.description.slice(0, 30))
     expect(pop.textContent).toContain('More in Help')
+    // The (?), which keeps the focus, is described by the pop-up's texts.
+    const q = document.querySelector(`[data-param-help="${name}"]`)!
+    const ids = (q.getAttribute('aria-describedby') ?? '').split(' ')
+    expect(ids.length).toBeGreaterThanOrEqual(2)
+    for (const i of ids) expect(document.getElementById(i), i).not.toBeNull()
   })
 
   it('every setting: text and tip together keep at most three sentences', () => {

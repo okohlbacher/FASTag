@@ -190,6 +190,9 @@ export default function HelpPopover({ name, label, description, deflt, more, tip
         aria-label={`About ${label}`}
         aria-expanded={open}
         aria-controls={open ? id : undefined}
+        // Focus stays on the (?) when it opens: its description is the
+        // pop-up's text, tip and facts, so a screen reader reads them there.
+        aria-describedby={open ? `${id}-text${shown.tip ? ` ${id}-tip` : ''} ${id}-facts` : undefined}
         data-param-help={name}
         onClick={() => {
           // WebKit does not focus a clicked button: focused here, so Escape
