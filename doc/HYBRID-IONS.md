@@ -18,7 +18,7 @@ read as hybrid.
 
 ## The option
 
-`-ion_series_hybrid <by|both>` (advanced, hidden in the GUI), read only under `-ion_series auto`:
+`-ion_series_hybrid <by|both>` (advanced; in the GUI the Orbitrap EThcD preset, or Advanced › Charge and ions while Ion series is auto), read only under `-ion_series auto`:
 
 - `by` (default): `auto` as in 1.12. Hybrid spectra are read as b/y, with the `Hybrid activation:` warning.
 - `both`: every hybrid spectrum of an mzML or Thermo .raw input is tagged twice, once as b/y and once as c/z•.

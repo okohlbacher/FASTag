@@ -44,9 +44,14 @@ function where(name: string): string {
     const ts = TASKS.filter((t) => t.required?.includes(k) || t.openInputs?.includes(k))
     if (ts.length) parts.push(`Inputs, stands in for ${humanName(k)} (${ws(ts)})`)
   }
-  const opt = TASKS.filter((t) => t.optionalInputs?.includes(name))
-  const about = TASKS.filter((t) => t.about?.includes(name))
+  // The Mass-shift survey's database is one required choice (your FASTA, a
+  // shipped proteome or none), not an optional input or an About field.
+  const DB_CHOICE = ['recon_fasta', 'recon_proteome']
+  const choice = TASKS.filter((t) => t.dbOptional && DB_CHOICE.includes(name))
+  const opt = TASKS.filter((t) => t.optionalInputs?.includes(name) && !choice.includes(t))
+  const about = TASKS.filter((t) => t.about?.includes(name) && !choice.includes(t))
   if (req.length) parts.push(`Inputs, required (${ws(req)})`)
+  if (choice.length) parts.push(`Inputs, the Protein database choice (${ws(choice)})`)
   if (opt.length) parts.push(`Inputs, optional (${ws(opt)})`)
   if (about.length) parts.push(`Inputs › About these spectra (${ws(about)})`)
   const basic = TASKS.filter((t) => t.basic.includes(name))
@@ -122,7 +127,10 @@ export function presetList(): string {
 export function settingsTable(): string {
   const rows = ['| W | Workflow | Inputs › About these spectra (besides Instrument, Fixed modifications) | Required inputs | Optional inputs | Settings (step 3) |', '|---|---|---|---|---|---|']
   const list = (xs?: string[]): string => (xs && xs.length ? xs.map((n) => `${humanName(n)} (${code(n)})`).join(', ') : '–')
-  for (const t of [...TASKS].sort((a, b) => W[a.id].localeCompare(W[b.id]))) rows.push(`| ${W[t.id]} | ${t.label} | ${list(t.about)} | ${t.dbOptional ? 'Protein database, one choice: your FASTA, a shipped proteome or none (tags only)' : list(t.required)} | ${list(t.optionalInputs)} | ${list(t.basic)} |`)
+  for (const t of [...TASKS].sort((a, b) => W[a.id].localeCompare(W[b.id]))) {
+    const db = (xs?: string[]): string[] | undefined => (t.dbOptional ? xs?.filter((n) => n !== 'recon_fasta' && n !== 'recon_proteome') : xs)
+    rows.push(`| ${W[t.id]} | ${t.label} | ${list(db(t.about))} | ${t.dbOptional ? 'Protein database, one choice: your FASTA (`recon_fasta`), a shipped proteome (`recon_proteome`) or none (tags only)' : list(t.required)} | ${list(db(t.optionalInputs))} | ${list(t.basic)} |`)
+  }
   return rows.join('\n')
 }
 

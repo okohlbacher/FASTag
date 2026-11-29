@@ -42,6 +42,17 @@ describe('help pop-ups say one thing once (M11)', () => {
     }
   })
 
+  it('the (?) of a setting with a tip is described by its text, tip and facts', () => {
+    render(<HelpPopover name="extension" label="Extension" description="d" deflt="0" more="Grows a tag." tip="Raise it for longer tags." />)
+    const pop = open('Extension')
+    const q = screen.getByRole('button', { name: 'About Extension' })
+    const described = (q.getAttribute('aria-describedby') ?? '').split(' ').map((i) => document.getElementById(i)?.textContent ?? '').join(' ')
+    expect(described).toContain('Grows a tag.')
+    expect(described).toContain('Raise it for longer tags.')
+    expect(described).toContain('Command line:')
+    expect(pop).toBeTruthy()
+  })
+
   it('a long text is cut at a sentence, and the rest is in Help', () => {
     const more = 'One. Two. Three. Four. Five.'
     render(<HelpPopover name="fragment_tolerance" label="Instrument" description="A preset sets four options at once. Orbitrap 20 ppm." deflt="" more={more} />)

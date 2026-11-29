@@ -57,7 +57,7 @@ export interface WordingHit {
 const PROGRAMS = /^(?:FASTag(?:\.exe)?|DIAspeXtract(?:\.exe)?|buildtaxdb|msconvert|ThermoRawFileParser|comet|tar|cmake)$/
 
 /// Calls that start a program: their array arguments are command lines.
-const SPAWN_CALLS = new Set(['spawn', 'execFile', 'exec', 'Command', 'sidecar', 'runCli'])
+const SPAWN_CALLS = new Set(['spawn', 'spawnSync', 'execFile', 'execFileSync', 'exec', 'execSync', 'Command', 'sidecar', 'runCli'])
 
 /// Names of a variable or key that holds a command's arguments.
 const ARGV_NAME = /^(?:argv|args|arguments|cmd|command|commandLine)$|(?:Args|Argv)$/
@@ -107,6 +107,19 @@ function classOf(n: Node): string {
 export function uiStrings(source: string, file = 'x.tsx'): { line: number; text: string; code: boolean }[] {
   const lang = file.endsWith('.tsx') ? 'tsx' : 'ts'
   const ast = parseAst(source, { lang }) as unknown as Node
+  // Names a JSX expression reads ({args[0]}, {opts}): an array kept under
+  // such a name is shown, so it is never a command line.
+  const shownNames = new Set<string>()
+  const collect = (n: unknown, inJsx: boolean): void => {
+    if (Array.isArray(n)) return n.forEach((c) => collect(c, inJsx))
+    if (!n || typeof n !== 'object') return
+    const node = n as Node
+    if (typeof node.type !== 'string') return
+    const here = inJsx || node.type === 'JSXExpressionContainer'
+    if (here && node.type === 'Identifier') shownNames.add(String(node.name))
+    for (const [k, v] of Object.entries(node)) if (k !== 'type' && v && typeof v === 'object') collect(v, here)
+  }
+  collect(ast, false)
   const lineAt = (pos: number): number => source.slice(0, pos).split('\n').length
   const out: { line: number; text: string; code: boolean }[] = []
   // attr: inside a prop that is not text: its JSX is shown, its strings
@@ -213,7 +226,7 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         const els = (node.elements as (Node | null)[]) ?? []
         const first = els[0]
         const prog = !!first && first.type === 'Literal' && typeof first.value === 'string' && PROGRAMS.test(String(first.value).split(/[\\/]/).pop() ?? '')
-        walk(node.elements, { ...ctx, argv: prog || !!ctx.argvName })
+        walk(node.elements, { ...ctx, argv: !ctx.ui && (prog || !!ctx.argvName) })
         return
       }
       case 'ConditionalExpression':
@@ -225,6 +238,11 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
       case 'VariableDeclarator': {
         const id = node.id as Node
         const nm = id?.type === 'Identifier' ? String(id.name) : ''
+        // Shown in JSX: text, whatever the name or the first element says.
+        if (shownNames.has(nm)) {
+          walk(node.init, { ...ctx, argvName: false, ui: true })
+          return
+        }
         walk(node.init, ARGV_NAME.test(nm) ? { ...ctx, argvName: true } : { ...ctx, argvName: false })
         return
       }

@@ -131,7 +131,7 @@ threshold (3x the spectrum's median peak), out of the spectra that can show it.
 **Mass-shift survey** measures mass shifts against a protein database. In Inputs, **Protein
 database** is one required choice: **Your FASTA**, **A shipped proteome** (human, mouse, yeast or
 E. coli) or **None: tags only, no mass shifts**; a Filter database can stand in for your FASTA
-(None is then not offered). When a species
+(choose **Your FASTA** to use it; None is then not offered). When a species
 report of the same file is open, the line under the choice says what it found: with too little
 evidence, or on ion-trap spectra, it suggests nothing; it names a taxon ranked first as a ranking;
 and it suggests a shipped proteome only when the species call found the organism present. With None the run
@@ -181,9 +181,10 @@ tryptic shortlist and the Search-engine configuration on, Settings shows FASTag'
 passed its second held-out test and failed the third. When no protein reaches the minimum and no background proteins are given, the
 reduced FASTA would be empty: neither it nor the configuration is written, and the run counts as
 failed. When the tag ends clearly show a protease that does not fit the one set (Lys-C and Arg-C fit
-Trypsin; an inconclusive call refuses nothing), a run that asks for the reduced FASTA or the
+Trypsin; an inconclusive call, an unspecific protease or a cleavage specificity of none refuses
+nothing), a run that asks for the reduced FASTA or the
 configuration fails too: FASTag writes neither the
-reduced FASTA nor the configuration, the log says the shortlist does not describe this run, and
+reduced FASTA nor the configuration, the log says why, and
 the run counts as failed. Set the protease to the one used, or to Auto;
 **Write for non-tryptic runs** (Advanced) writes them anyway.
 

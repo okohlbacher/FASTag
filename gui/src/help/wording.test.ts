@@ -97,6 +97,13 @@ describe('wording lint', () => {
     expect(rules("const c = ['/usr/local/bin/FASTag', '-ini', x]")).toEqual([])
     expect(rules("const a = <p>{'Use {-max_evalue}.'}</p>")).toEqual(['flag'])
     expect(rules("box.style.setProperty('--actionbar-h', '1px')")).toEqual([])
+    // Review N6: an array shown in JSX is text, whatever its name or first element.
+    expect(rules("const args = ['--help']; const hint = <p>{args[0]}</p>")).toEqual(['flag'])
+    expect(rules("const args = ['--threads']; const hint = <p>{args}</p>")).toEqual(['flag'])
+    expect(rules("const cmd = ['FASTag', '--help']; const hint = <p>{cmd.join(' ')}</p>")).toEqual(['flag'])
+    expect(rules("const hint = <p>{['FASTag', '--help'].join(' ')}</p>")).toEqual(['flag'])
+    expect(rules("const r = spawnSync('git', ['rev-parse', '--is-inside-work-tree'])")).toEqual([])
+    expect(rules("const r = execFileSync('git', ['rev-parse', '--is-inside-work-tree'])")).toEqual([])
     expect(rules('const a = <p>Use `--threads` here</p>')).toEqual(['flag'])
     expect(rules('const actions = { right: <button title="Use --help">Help</button> }')).toEqual(['flag'])
     expect(rules('const a = <BarChart rule={{ at: 1, label: `seen: ${s * 100}%` }} legend={[{ label: `seen threshold (${s}% of the MS2)` }]} />')).toEqual(['percent', 'percent'])

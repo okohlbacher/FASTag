@@ -157,7 +157,7 @@ other option is under Advanced. *Generated* from `tasks.ts` (`about`,
 |---|---|---|---|---|---|
 | W1 | Generate tags | – | – | Filter database (`fasta`), Entrapment database (`entrapment_fasta`) | Seed length (`tag_length`), Extension (`extension`), E-value cutoff (`max_evalue`), Tags per spectrum (`max_tags`), Per-residue confidence (`res_conf`) |
 | W2 | Run QC | – | – | – | Spectra to read (`subsample_fraction`) |
-| W3 | Mass-shift survey | Shipped proteome (`recon_proteome`) | Protein database, one choice: your FASTA, a shipped proteome or none (tags only) | Protein database (`recon_fasta`), Filter database (`fasta`) | Extension (`extension`), Missed cleavages (`recon_missed_cleavages`) |
+| W3 | Mass-shift survey | – | Protein database, one choice: your FASTA (`recon_fasta`), a shipped proteome (`recon_proteome`) or none (tags only) | Filter database (`fasta`) | Extension (`extension`), Missed cleavages (`recon_missed_cleavages`) |
 | W4 | Species | – | – | Species reference index (`taxdb`) | Report rank (`species_rank`), Spectra to read (`subsample_fraction`) |
 | W5 | Database reduction | Search engine (`search_engine`), Comet template (`search_config_template`), Protease (`shortlist_protease`) | Protein database (`recon_fasta`) | Background proteins (`shortlist_background`) | Variable modifications (`variable_modifications`) |
 | W6 | Identifiability triage | – | – | Identifications (`census_ids`) | ID q-value (`census_ids_fdr`), Triage E-value (`census_triage_evalue`) |
@@ -383,11 +383,11 @@ under "Other analyses" there.
 | Sampling and checks (global) | `check_header_charge` | Charge check mode | set by “Precursor charge check”; Advanced (all) |  |
 | Sampling and checks (global) | `check_header_margin` | Charge check margin | Advanced (all); needs Charge check mode set to warn or both |  |
 | Sampling and checks (global) | `check_header_out` | Charge check report | output “Precursor charge check”; Advanced (all); needs Charge check mode set to warn or both |  |
-| Placement on the database (W3) | `recon_fasta` | Protein database | Inputs, required (W5); Inputs, optional (W3); Advanced (W1, W2, W4, W6, W7); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report |  |
+| Placement on the database (W3) | `recon_fasta` | Protein database | Inputs, required (W5); Inputs, the Protein database choice (W3); Advanced (W1, W2, W4, W6, W7); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report |  |
 | Placement on the database (W3) | `recon_missed_cleavages` | Missed cleavages | Settings (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report | W5 2 |
 | Placement on the database (W3) | `recon_out` | Tag placements | output “Tag placements” (W3); Advanced (W1, W2, W4, W5, W6, W7) | W3 recon.tsv |
 | Placement on the database (W3) | `recon_id_out` | Placements as identifications | output “Placements as identifications” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
-| Placement, advanced (W3) | `recon_proteome` | Shipped proteome | Inputs › About these spectra (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
+| Placement, advanced (W3) | `recon_proteome` | Shipped proteome | Inputs, the Protein database choice (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_localize` | Localize mass gaps | Advanced (all); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_min_length` | Shortest tag placed | Advanced (all); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report | W5 6 |
 | Placement, advanced (W3) | `recon_sub_tolerance` | Substitution tolerance | Advanced (all); needs Tag placements |  |

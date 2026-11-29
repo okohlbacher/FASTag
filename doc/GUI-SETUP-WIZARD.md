@@ -29,7 +29,7 @@ sketches below where they differ.
    Setup / Results / Batch / History as underline tabs. Right, in this
    order: the run-status pill ("Idle", or the job's file, phase, % and
    ETA with an outlined **Cancel**, the run's one Cancel on every view;
-   Esc or ⌘. cancel too), a quiet
+   Esc outside a text field or ⌘. cancel too, after asking), a quiet
    "FASTag ready" (a red chip only when FASTag cannot start), **Search
    settings… ⌘K** (works from every view and switches to Setup), **Help**
    (icon, F1), **Feedback** (icon, ⌘⇧F) and the **Theme** (icon, "Theme:

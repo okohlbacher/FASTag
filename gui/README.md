@@ -605,7 +605,7 @@ File, Run, View and Help menus.
 |---|---|
 | Cmd+O / Cmd+Shift+O | Open spectra / open a tags TSV |
 | Cmd+Enter | Run (or run the batch) |
-| Cmd+. or Esc | Cancel the run (asks first) |
+| Cmd+. or Esc | Cancel the run (asks first; Esc not in a text field) |
 | Cmd+E | Export the shown rows (or the reads, with Stitch or ALPS chosen) |
 | ↑ ↓, Page Up/Down, Home/End | Move the active row of the Tags table |
 | Cmd+C / Cmd+Shift+C | Copy the active row / its USI |
@@ -719,8 +719,8 @@ the CLI in the app's own resources (CI does against the installed `.deb`
 and, for the probe, the unpacked tarball before a tag). In real mode the
 cancel spec runs the E. coli fixture's spectra repeated 500 times
 (`e2e-tauri/mzml.mjs`, `E2E_CANCEL_COPIES`) on one thread, clicks Cancel once
-the partial output exists, answers the question with Stop now, and asserts the
-run was cancelled, the partial file removed and no CLI process left. `E2E_ONLY` picks specs by name. Results go to
+the run is under way, answers the question with Stop now, and asserts the run
+was cancelled, no output left at its paths and no CLI process left. `E2E_ONLY` picks specs by name. Results go to
 `e2e-tauri/results/`.
 
 Setup (P2a): `setup/setupScreen.app.test.tsx` renders the window as it starts
