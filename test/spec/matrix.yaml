@@ -836,7 +836,7 @@ generators:
 # Every spec item of doc/TEST-SPEC.md, with the tests that cover it.
 items:
   # ---- CLI modes (doc 4.1)
-  - {id: CLI-M-01, title: "Tagging (Generate tags, W1): tags table, per-residue confidence", tests: ["case:^cli\\.w1\\.", "ctest:fastag_test", "ctest:baseline_identity_test", "ctest:score_identity_test"]}
+  - {id: CLI-M-01, title: "Tagging (Generate tags, W1): tags table, per-residue confidence", tests: ["case:^cli\\.w1\\.", "ctest:fastag_test", "ctest:baseline_identity_test", "ctest:score_identity_test", "ctest:prune_selftest_test"]}
   - {id: CLI-M-02, title: "Run QC (W2): -qc_out", tests: ["case:^cli\\.w2\\.", "ctest:run_qc_cli_test", "ctest:run_qc_test"]}
   - {id: CLI-M-03, title: "Mass-shift survey (W3) on a FASTA: placements, mass-shift table, per-spectrum, accounting, mass gaps, identifications", tests: ["case:^cli\\.w3\\.(shift|ids|localize)", "ctest:recon_ids_test", "ctest:delta_sites_cli_test", "ctest:shift_survey_test"]}
   - {id: CLI-M-04, title: "Mass-shift survey on a shipped proteome (-recon_proteome)", tests: ["case:^cli\\.w3\\.proteome", "ctest:recon_proteome_cli_test"]}
@@ -975,7 +975,7 @@ items:
   - {id: CLI-X-08, title: "Every '-> file' on stdout exists", tests: ["case:^cli\\.gen\\.pw-reports", "case:^cli\\.w[1-7]\\."]}
   - {id: CLI-X-09, title: "A refused or failed run leaves no output", tests: ["case:^cli\\.e\\.", "case:^cli\\.in\\..*-gz"]}
   - {id: CLI-X-10, title: "Paths with spaces and non-ASCII characters", tests: ["case:^cli\\.in\\.odd-name"]}
-  - {id: CLI-X-11, title: "Byte identity against the released baseline (gate)", tests: ["ctest:baseline_identity_test", "ctest:score_identity_test"]}
+  - {id: CLI-X-11, title: "Byte identity against the released baseline (gate)", tests: ["ctest:baseline_identity_test", "ctest:score_identity_test", "ctest:prune_selftest_test"]}
   - {id: CLI-X-12, title: "Windows line endings and paths (the same contracts on windows-x64)", tests: ["workflow:test-matrix.yml#windows-x64"]}
   - {id: CLI-X-13, title: "Shipped data present in every install layout", tests: ["ctest:shipped_data_test"]}
   - {id: CLI-X-14, title: "Pairwise tagging option interactions (12 factors)", tests: ["case:^cli\\.gen\\.pw-tagging"]}
