@@ -639,8 +639,8 @@ export const TAGS: HelpPage = {
             {humanName('tolerance_by_analyzer')} is on, or every spectrum when the fragment tolerance is in Da, as with the
             Ion trap CID preset (<L to="param-gaps_da">{humanName('gaps_da')}</L>, off; Advanced › {groupOf('gaps_da')}).
             At 0.5 Da almost every pair of peaks 114 to 372 Da apart fits some pair of residues, so gaps took half the run
-            time. In a held-out test on 1,080 ion-trap runs, the tags agreed with the database search as often without
-            them. With fewer candidate tags, the E-values of these spectra are lower than with FASTag 1.16.5 and earlier,
+            time. In a held-out test on 1,080 ion-trap runs, the tags agreed with the database search as often or
+            slightly more often without them. With fewer candidate tags, the E-values of these spectra are lower than with FASTag 1.16.5 and earlier,
             so a fixed E-value cutoff lets more of their tags through.
             Spectra tagged in ppm keep the Gaps setting, but in a run with both kinds, figures pooled over the whole run
             (the database q-values with an entrapment database, the species, digest and label reports, the census

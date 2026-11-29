@@ -29,6 +29,16 @@
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
+# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
+# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
+# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
+has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
+GDA=(); BASE_GDA_OK=1
+if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
+  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
+fi
+nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
+  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
 BUILDTAXDB="$2"
 MGF="$3"      # test/fixtures/Ecoli_MS2_small.mgf
 DB="$4"       # test/fixtures/Ecoli_MS2_small.fasta
@@ -127,7 +137,8 @@ for x in recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv; do
 done
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   mkdir -p "$TMP/base"
-  "$FASTAG_BASELINE_BIN" -in "$TMP/noz.mgf" -out "$TMP/base/t.tsv" "${COMMON[@]}" -recon_out "$TMP/base/t.recon.tsv" \
+  BCOMMON=(); while IFS= read -r a; do BCOMMON+=("$a"); done < <(nogda "${COMMON[@]}")
+  "$FASTAG_BASELINE_BIN" -in "$TMP/noz.mgf" -out "$TMP/base/t.tsv" "${BCOMMON[@]}" -recon_out "$TMP/base/t.recon.tsv" \
     -delta_out "$TMP/base/t.delta.tsv" -digest_out "$TMP/base/t.digest.tsv" -label_out "$TMP/base/t.label.tsv" \
     -massgap_out "$TMP/base/t.massgap.tsv" -threads 2 > "$TMP/base/log" 2>&1 \
     || { cat "$TMP/base/log" >&2; fail "the baseline binary failed"; }

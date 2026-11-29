@@ -12,8 +12,8 @@
   unchanged at equal count (0.5932 -> 0.5933), the identification AUC of the best E-value fell by 0.0008, and CPU
   per run fell by 49 % (21.2 -> 10.9 s at 8 threads); on 35 ion-trap runs of five other projects (Sage truth) CPU
   fell by 68 % at the same agreement; 30 Orbitrap runs, 10 FTMS runs and the FTMS spectra of 16 mixed runs were
-  byte-identical. **E-value scale at a Da tolerance:** with fewer candidate spellings every E-value of an ion-trap
-  spectrum is lower, so more of them pass a fixed cut (E <= 0.01: 60 % instead of 43 % of the CPTAC MS2) and fewer
+  byte-identical. **E-value scale at a Da tolerance:** with fewer candidate spellings the E-values of an ion-trap
+  spectrum are lower, so more of them pass a fixed cut (E <= 0.01: 60 % instead of 43 % of the CPTAC MS2) and fewer
   of those are identified (59 % -> 51 %); thresholds tuned on ion-trap output of 1.16.5 or earlier need
   re-deriving, or use `-gaps_da on`. The complement-window probe keeps its gaps, so a run's measured window is
   unchanged. In a run that mixes ion-trap and ppm MS2 the ppm spectra keep their tags, but what is pooled over the

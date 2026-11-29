@@ -27,6 +27,16 @@
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
+# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
+# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
+# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
+has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
+GDA=(); BASE_GDA_OK=1
+if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
+  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
+fi
+nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
+  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
 FIX="$2"     # test/fixtures
 DATA="$3"    # data/digest
 SRC=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -56,7 +66,8 @@ ARGS+=(-shortlist_defaults plain)  # 1.15.4: these checks pin the pre-recipe def
 run() {
   local d=$1 bin=$2; shift 2
   mkdir -p "$d"
-  ( cd "$d" && "$bin" "${ARGS[@]}" "$@" > run.log 2>&1 ) || { cat "$d/run.log" >&2; fail "$(basename "$d"): exit non-zero"; }
+  local extra=(); [ "$bin" = "$BIN" ] && extra=(${GDA[@]+"${GDA[@]}"})
+  ( cd "$d" && "$bin" "${ARGS[@]}" "$@" ${extra[@]+"${extra[@]}"} > run.log 2>&1 ) || { cat "$d/run.log" >&2; fail "$(basename "$d"): exit non-zero"; }
 }
 # col TSV NAME: column NAME of the shortlist, data rows only (no '#' lines)
 rows() { tr -d '\r' < "$1" | grep -v '^#' | tail -n +2; }

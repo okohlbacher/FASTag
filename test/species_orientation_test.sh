@@ -19,6 +19,16 @@
 # Exits 77 (ctest SKIP) when the binary cannot start or python3 is missing.
 set -u
 BIN="$1"
+# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
+# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
+# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
+has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
+GDA=(); BASE_GDA_OK=1
+if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
+  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
+fi
+nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
+  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
 BUILDTAXDB="$2"
 IN="$3"       # test/fixtures/Ecoli_MS2_small.mzML
 DB="$4"       # test/fixtures/Ecoli_MS2_small.fasta
@@ -105,7 +115,8 @@ grep -v "^FASTAG_\|took\|time" "$TMP/absent.log" > "$TMP/absent.logx"
 grep -v "^FASTAG_\|took\|time" "$TMP/fwd.log" > "$TMP/fwd.logx"
 ! grep -q "Species orientation" "$TMP/fwd.log" || fail "forward logs the orientation line"
 if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
-  "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${COMMON[@]}" -species "${TAX[@]}" -threads 2 > "$TMP/base.log" 2>&1 \
+  BCOMMON=(); while IFS= read -r a; do BCOMMON+=("$a"); done < <(nogda "${COMMON[@]}")
+  "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${BCOMMON[@]}" -species "${TAX[@]}" -threads 2 > "$TMP/base.log" 2>&1 \
     || { cat "$TMP/base.log" >&2; fail "baseline run"; }
   cmp -s "$TMP/base.species.tsv" "$TMP/fwd.species.tsv" || fail "species report differs from $FASTAG_BASELINE_BIN"
   cmp -s "$TMP/base.tsv" "$TMP/fwd.tsv" || fail "tags differ from $FASTAG_BASELINE_BIN"

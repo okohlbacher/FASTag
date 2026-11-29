@@ -309,10 +309,15 @@ export function reconProteomeCapabilityCheck(values: Record<string, ParamValue>,
 /// --helphelp does not list it (an older FASTAG_BIN): the app does not send
 /// the setting (fastag.rs build_args_for), and that program tags every
 /// spectrum it tags in Da with gapped tags, whatever the field says. Shown,
-/// never blocking: the run works, as with 1.16.5. @p options: null while
-/// unknown (no check).
+/// never blocking: the run works, as with 1.16.5. Only when it matters: the
+/// field is not On (which that program does anyway) and some spectra can be
+/// tagged in Da (a Da fragment tolerance, or Tolerance by analyser on).
+/// @p options: null while unknown (no check).
 export function gapsDaCapabilityCheck(values: Record<string, ParamValue>, options: readonly string[] | null | undefined): Check | null {
-  if (!options || options.includes('gaps_da') || !isActive('gaps', values)) return null
+  if (!options || !options.includes('in') || options.includes('gaps_da') || !isActive('gaps', values)) return null
+  const pick = (n: string): string => String(values[n] ?? '').trim() || String(PARAM_BY_NAME.get(n)?.default ?? '')
+  if (pick('gaps_da') === 'on') return null
+  if (pick('fragment_tolerance_unit') !== 'Da' && pick('tolerance_by_analyzer') === 'off') return null
   return {
     id: 'no-gaps-da-option',
     level: 'warn',

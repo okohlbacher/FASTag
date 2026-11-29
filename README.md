@@ -103,13 +103,14 @@ MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`)
 1.16.6 (`-gaps_da off`; `-gaps_da on` restores them): at 0.5 Da almost every peak pair 114-372 Da apart matches
 some residue pair, so the gapped spellings took half the run time while tag agreement with database search was
 the same or slightly better without them (preregistered held-out test on 1,080 CPTAC ion-trap runs: top-1 +0.0008,
-top-5 +0.0015, CPU -49 %). **The E-value scale changes there:** fewer candidate spellings mean every E-value of an
-ion-trap spectrum is smaller, so more ion-trap spectra pass a fixed cut such as E <= 0.01 (on CPTAC 60 % of the
+top-5 +0.0015, CPU -49 %). **The E-value scale changes there:** fewer candidate spellings make the E-values of an
+ion-trap spectrum smaller, so more ion-trap spectra pass a fixed cut such as E <= 0.01 (on CPTAC 60 % of the
 MS2 instead of 43 %), and those that pass are less often identified (59 % -> 51 % by MSFragger at 1 % FDR). The
 best-scoring spectra are as good as before: taking as many spectra by best E-value as passed E <= 0.01 with gaps,
 the same share is identified (individual spectra can change places, as their candidate counts change by different
 factors). Re-derive E-value thresholds for ion-trap data, or use `-gaps_da on` to keep the 1.16.5 scale. Orbitrap
-and other ppm MS2 are unchanged byte for byte. In a run that mixes ion-trap and ppm MS2, the ppm spectra keep their
+and other ppm MS2 are unchanged byte for byte (tags and reports; an `-out_spectra` mzML lists a `-gaps_da` that
+was given among its parameters). In a run that mixes ion-trap and ppm MS2, the ppm spectra keep their
 tags, but what is pooled over the run follows the ion-trap tags too: the `q_db` of `-entrapment_fasta`, the species,
 digest and label reports, the census summary and `-qc_out`.
 

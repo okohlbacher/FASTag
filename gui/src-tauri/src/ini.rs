@@ -264,6 +264,9 @@ pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Resu
         }
         fastag::cli_env(&mut cmd);
         lifetime::die_with_parent(&mut cmd);
+        // An older CLI (FASTAG_BIN) is not given what it would abort on (fastag::omitted_for_cli).
+        let mut params = params;
+        params.params = fastag::params_for_cli(&params.params, &|o| crate::inspect::cli_has(&r, o));
         export_with(cmd, &params, Path::new(&dest), &std::env::temp_dir())
     })
     .await

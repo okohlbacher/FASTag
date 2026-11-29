@@ -182,7 +182,7 @@ case_args() {
     plain)    CASE_ARGS=(${C[@]+"${C[@]}"} -out tags.tsv) ;;
     format)   CASE_ARGS=(${C[@]+"${C[@]}"} -proforma -res_conf -out tags.tsv) ;;
     spectra_mzml) CASE_ARGS=(${C[@]+"${C[@]}"} -out tags.tsv -out_spectra spectra.mzML) ;;
-    species)  CASE_ARGS=("${S[@]}" -species -taxdb "$TAXDB" -taxonomy_nodes "$NODES" -taxonomy_names "$NAMES"
+    species)  CASE_ARGS=(${S[@]+"${S[@]}"} -species -taxdb "$TAXDB" -taxonomy_nodes "$NODES" -taxonomy_names "$NAMES"
                          -out tags.tsv -species_out species.tsv) ;;
     *) return 1 ;;
   esac

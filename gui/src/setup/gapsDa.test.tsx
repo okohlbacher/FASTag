@@ -71,12 +71,18 @@ describe('gaps_da: Gaps at a Da tolerance', () => {
 
   it('warns, without holding the run, when the FASTag program has no gaps_da (older than the app)', () => {
     expect(gapsDaCapabilityCheck({}, null)).toBeNull()
-    expect(gapsDaCapabilityCheck({}, ['gaps', 'gaps_da'])).toBeNull()
-    const c = gapsDaCapabilityCheck({}, ['gaps'])
+    expect(gapsDaCapabilityCheck({}, ['in', 'gaps', 'gaps_da'])).toBeNull()
+    // A list without "in" is no option list (the probe failed): no claim.
+    expect(gapsDaCapabilityCheck({}, ['gaps'])).toBeNull()
+    // What that program does anyway: On, or every spectrum in ppm.
+    expect(gapsDaCapabilityCheck({ gaps_da: 'on' }, ['in', 'gaps'])).toBeNull()
+    expect(gapsDaCapabilityCheck({ fragment_tolerance_unit: 'ppm', tolerance_by_analyzer: 'off' }, ['in', 'gaps'])).toBeNull()
+    expect(gapsDaCapabilityCheck({ fragment_tolerance_unit: 'Da', tolerance_by_analyzer: 'off' }, ['in', 'gaps'])?.id).toBe('no-gaps-da-option')
+    const c = gapsDaCapabilityCheck({}, ['in', 'gaps'])
     expect(c?.level).toBe('warn')
     expect(c?.detail).toMatch(/whatever the setting says/)
     expect(c?.detail).not.toMatch(/(^|\s)-[a-z]/)
     // No gaps at all: nothing to say.
-    expect(gapsDaCapabilityCheck({ gaps: '0' }, ['gaps'])).toBeNull()
+    expect(gapsDaCapabilityCheck({ gaps: '0' }, ['in', 'gaps'])).toBeNull()
   })
 })
