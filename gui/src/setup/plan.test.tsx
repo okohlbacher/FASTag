@@ -192,6 +192,6 @@ describe('proteomeHint below the species evidence cutoff', () => {
   it('names no organism, with the count and the cutoff', () => {
     const sp = { path: '/d/a.species.tsv', taxa: [{ rank: 'genus', taxid: 9605, name: 'Homo', observed: 9, adjusted: 9, q: 0 }] }
     expect(proteomeHint(sp, '', { spectra: 47, min: 200 })).toMatch(/^Species detection found too little evidence in this file \(47 spectra, fewer than 200\) to name the organism\./)
-    expect(proteomeHint(sp, '', { spectra: 500, min: 200 })).toMatch(/choose Human\.$/)
+    expect(proteomeHint(sp, '', { spectra: 500, min: 200 })).toMatch(/a ranking is no detection/)
   })
 })

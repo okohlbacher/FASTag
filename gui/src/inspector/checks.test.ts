@@ -255,7 +255,8 @@ describe('preStartChecks (from the probe)', () => {
     // 1.16.5 UI test): a block, since the run would stop the same way.
     const failed = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'exit code 5' })
     expect(failed.notChecked).toBeNull()
-    expect(failed.checks.map((c) => `${c.level}:${c.id}`)).toEqual(['block:unreadable-input'])
+    // A red flag with Run anyway (the issue review), not a block.
+    expect(failed.checks.map((c) => `${c.level}:${c.id}`)).toEqual(['flag:unreadable-input'])
     const timedOut = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'timed out' })
     expect(timedOut.notChecked).toMatch(/probe failed \(timed out\)/)
   })

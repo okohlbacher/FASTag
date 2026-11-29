@@ -232,10 +232,30 @@ pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Resu
         }
         fastag::cli_env(&mut cmd);
         lifetime::die_with_parent(&mut cmd);
+        refuse_recorded(&app, Path::new(&dest))?;
         export_with(cmd, &params, Path::new(&dest), &std::env::temp_dir())
     })
     .await
     .unwrap_or_else(|e| Err(format!("export failed: {e}")))
+}
+
+/// A settings file is never written over a file of a run this app recorded
+/// (its input or an output, any spelling of it: report::same_file).
+// ponytail: F2's guard::refuse (#164) is the one rule for every save; call it
+// here instead once #164 is merged (it also covers the files Results reads).
+fn refuse_recorded(app: &AppHandle, dest: &Path) -> Result<(), String> {
+    if std::fs::symlink_metadata(dest).is_err() {
+        return Ok(());
+    }
+    let d = dest.to_string_lossy();
+    let Some(dir) = crate::history::dir(app) else { return Ok(()) };
+    for rec in crate::history::list(&dir, 1000) {
+        let files = std::iter::once(PathBuf::from(&rec.input)).chain(rec.output_paths());
+        if let Some(p) = files.into_iter().find(|p| crate::report::same_file(&d, &p.to_string_lossy())) {
+            return Err(format!("cannot write {}: it is {}, a file of the run of {} (choose another name)", dest.display(), p.display(), rec.input));
+        }
+    }
+    Ok(())
 }
 
 /// The largest settings file Import reads or a preset export writes: an INI
@@ -385,6 +405,7 @@ pub async fn settings_file_save(app: AppHandle, name: String, text: String) -> R
         // round 2: a changed name could replace another file unasked); a
         // name without .json is refused.
         let path = chosen.into_path().map_err(|e| e.to_string())?;
+        refuse_recorded(&app, &path)?;
         write_settings_file(&path, &text)?;
         Ok(Some(path.display().to_string()))
     })

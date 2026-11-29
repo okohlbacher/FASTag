@@ -180,7 +180,7 @@ export interface Cleanup {
   // backend sets them aside while a run goes; absent when none).
   restored?: string[]
   // Earlier files that could not be put back (their path still holds a
-  // partial output): where they are kept, <name>.previous.
+  // partial output): where they are kept, .fastag-earlier-<run>/<name>.
   kept?: string[]
 }
 
@@ -363,6 +363,9 @@ export interface PathStatus {
   path: string
   exists: boolean
   kind: 'file' | 'dir' | null
+  // Its size and mtime (ms), when it exists (drop.rs PathStatus).
+  size?: number
+  mtime?: number
 }
 
 export interface FastagApi extends FeedbackApi {

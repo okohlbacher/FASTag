@@ -9,7 +9,7 @@ import { viewOfAction, type Action, type View } from './setup/shortcuts'
 import { useKeys } from './shell/useKeys'
 import { useSession } from './setup/useSession'
 import SetupForm, { ownerOf } from './setup/SetupForm'
-import { useRun } from './run/useRun'
+import { besideInput, useRun } from './run/useRun'
 import RunBar, { NavBar, Preflight, type ActionNav } from './run/RunBar'
 import PageHeader from './shell/PageHeader'
 import EmptyState from './shell/EmptyState'
@@ -87,8 +87,9 @@ const TAB_HELP: Record<Tab, string> = {
   glyco: 'files-glyco'
 }
 
-function stepTwoPaths(task: import('./setup/tasks').Task | null, values: Record<string, ParamValue>): string[] {
-  return [...inputParams(task, values)].map((n) => String(values[n] ?? '').trim()).filter(Boolean)
+/// Relative ones beside @p input, as the CLI reads them (review round 5).
+function stepTwoPaths(task: import('./setup/tasks').Task | null, values: Record<string, ParamValue>, input = ''): string[] {
+  return [...inputParams(task, values)].map((n) => String(values[n] ?? '').trim()).filter(Boolean).map((p) => besideInput(p, input))
 }
 /// The step whose control a refusal names first, for @p task: 2 for an input
 /// or about field step 2 shows for the task with @p values (or a file not
@@ -193,9 +194,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     .join('\n')
   // And every file the batch's settings read (a model table, a database,
   // a FASTA as the alkylation proteome: review round 4).
+  // A relative one beside each job's input, as the CLI reads it (round 5).
   const readFiles = Object.entries(values)
     .filter(([k, v]) => typeof v === 'string' && v.trim() && (PARAM_BY_NAME.get(k)?.type === 'input-file' || (k === 'alkylation_proteome' && /[\\/.]/.test(v))))
-    .map(([, v]) => String(v).trim())
+    .flatMap(([, v]) => [String(v).trim(), ...jobs.map((j) => besideInput(String(v), j.input))])
     .join('\n')
   const writeProtect = useMemo(
     () => [...(sdrfPath ? [sdrfPath] : []), ...(jobFiles ? jobFiles.split('\n') : []), ...(readFiles ? readFiles.split('\n') : [])],
@@ -532,7 +534,13 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // holds Run as a missing FASTA does.
   // A batch's files too (review round 3: with a CLI without the probe they
   // were never checked).
-  const pathStatus = usePathStatusPending([...(batchMode || !input ? [] : [input]), ...(batchMode ? toCheckList : []), ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values)])
+  // The jobs the next pass runs (round 5: a failed file Retry failed would
+  // run is checked when it starts, never holding the others).
+  const pathStatus = usePathStatusPending([
+    ...(batchMode || !input ? [] : [input]),
+    ...(batchMode ? remainingFiles : []),
+    ...stepTwoPaths(session.task ? (taskById(session.task) ?? null) : null, values, batchMode ? (remainingFiles[0] ?? '') : input)
+  ])
   const notFound = pathStatus.missing
   // An answer still on its way (a refresh on focus) holds Run too.
   const pathsPending = pathStatus.pending

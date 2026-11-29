@@ -53,15 +53,17 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
       ]
     })
     expect(proteomeHint(null, '')).toBe(PROTEOME_HELP)
-    expect(proteomeHint(sp(9606, 'Homo sapiens'), '')).toBe('Species detection names Homo sapiens first in this file: choose Human.')
-    expect(proteomeHint(sp(9606, 'Homo sapiens'), 'human')).toBe('Species detection names Homo sapiens first in this file.')
-    expect(proteomeHint(sp(83333, 'Escherichia coli K-12'), '')).toMatch(/: choose E\. coli\.$/)
-    expect(proteomeHint(sp(9913, 'Bos taurus'), '')).toBe(
-      'Species detection names Bos taurus first in this file; no shipped proteome fits: give its FASTA as Protein database.'
+    expect(proteomeHint(sp(9606, 'Homo sapiens', 'present'), '')).toBe('Species detection calls Homo sapiens present in this file: choose Human.')
+    expect(proteomeHint(sp(9606, 'Homo sapiens', 'present'), 'human')).toBe('Species detection calls Homo sapiens present in this file.')
+    expect(proteomeHint(sp(83333, 'Escherichia coli K-12', 'present'), '')).toMatch(/: choose E\. coli\.$/)
+    expect(proteomeHint(sp(9913, 'Bos taurus', 'present'), '')).toBe(
+      'Species detection calls Bos taurus present in this file; no shipped proteome fits: give its FASTA as Protein database.'
     )
+    // A ranking (no call) suggests nothing (C2).
+    expect(proteomeHint(sp(9606, 'Homo sapiens'), '')).toMatch(/a ranking is no detection, so no shipped proteome is suggested\.$/)
     // A species the call says is not there is passed over for its genus
     // (database-3: a genus report names the organism too).
-    expect(topSpecies(sp(9606, 'Homo sapiens', 'not_detected'))).toEqual({ name: 'Homo', proteome: 'human' })
+    expect(topSpecies(sp(9606, 'Homo sapiens', 'not_detected'))).toMatchObject({ name: 'Homo', proteome: 'human' })
   })
 
   it('Run waits for the database choice; None runs the tags only, says so, and Human puts the shift reports in the run', async () => {

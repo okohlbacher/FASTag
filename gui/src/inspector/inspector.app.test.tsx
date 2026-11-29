@@ -342,15 +342,17 @@ describe('inspector before a run', () => {
 
   // A-4 of the 1.16.5 UI test: a file the probe cannot read is one a run
   // cannot read either: Run waits, as for a FASTA that is not found.
-  it('a file the probe cannot read blocks Run, with the reason', async () => {
+  it('a file the probe cannot read holds Run as a red flag, with the reason and Run anyway', async () => {
     const mock = installMockBridge()
     withProbe(mock, iontrapProbe, '/elsewhere.mzML')
     await renderApp(mock)
     await pickSingle(mock, IN)
     await flush()
     const li = document.querySelector<HTMLElement>('li.check[data-check="unreadable-input"]')!
-    expect(li.textContent).toMatch(/FASTag cannot read this file.*exit code 5: Error: cannot read/)
+    expect(li.textContent).toMatch(/FASTag could not read this file.*exit code 5: Error: cannot read/)
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    await click(within(li).getByRole('button', { name: 'Run anyway' }))
+    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('a probe that times out says so and holds nothing', async () => {

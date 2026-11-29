@@ -18,7 +18,8 @@ import PageHeader from '../shell/PageHeader'
 import type { ActionNav } from '../run/RunBar'
 import type { Session } from './useSession'
 import type { RunState } from '../run/useRun'
-import { proteomeHint, topSpecies } from './proteomeHint'
+import { proteomeHint, suggestedProteome } from './proteomeHint'
+import { speciesLowEvidence, speciesMinSpectra } from '../app/speciesEvidence'
 import './setup-f1.css'
 import { checkMods } from './modNames'
 import type { SdrfState } from '../sdrf/useSdrf'
@@ -1101,18 +1102,23 @@ export default function SetupForm({
   const filterStandsIn = hasValue(values, 'fasta')
   const speciesHere = !batch && run.speciesRun?.input === input ? run.species : null
   // The evidence of that species run, against the CLI's cutoff (C2).
+  // The shared species display rule (owner decision 1): the CLI's cutoff.
+  const low = speciesLowEvidence(run.evidence.contributed, run.shown?.params, run.evidence.ms2)
   const speciesEvidence = {
-    spectra: run.evidence.contributed,
-    min: Number(String(run.shown?.params?.['species_call_min_units'] ?? '').trim() || PARAM_BY_NAME.get('species_call_min_units')?.default || 200)
+    spectra: low ? low.spectra : run.evidence.contributed ?? (run.evidence.ms2 != null ? run.evidence.ms2 : null),
+    min: speciesMinSpectra(run.shown?.params),
+    // Tagged at a Da tolerance (the preset, or ion-trap MS2 the CLI tagged
+    // at Da, its log line): species calls are unreliable there.
+    ionTrap:
+      String(run.shown?.params?.['fragment_tolerance_unit'] ?? '') === 'Da' || (run.shown?.log ?? []).some((l) => /^Tolerance by analy[sz]er: [1-9]\d* ion-trap MS2 tagged at/.test(l))
   }
   const pickDb = (c: DbChoice): void => {
     setDbPick(c)
     session.setDbNone(c === 'none')
     session.setDbFilterOk(c === 'fasta')
-    // The species run's organism only when its evidence reaches the cutoff
-    // (the hint's rule, review round 4).
-    const lowEvidence = speciesEvidence.spectra != null && speciesEvidence.spectra < speciesEvidence.min
-    session.setValues((v) => withDbChoice(v, c, (lowEvidence ? null : topSpecies(speciesHere)?.proteome) ?? 'human'))
+    // Only a proteome the hint would suggest (a present call with enough
+    // evidence, no ion-trap caveat), never one from a ranking (C2).
+    session.setValues((v) => withDbChoice(v, c, suggestedProteome(speciesHere, speciesEvidence) ?? 'human'))
   }
   // A FASTA given (typed, browsed, a History run) wins over a shipped
   // proteome in the CLI: the proteome is cleared, so the choice shows one.

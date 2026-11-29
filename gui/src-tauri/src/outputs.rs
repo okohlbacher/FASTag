@@ -5,7 +5,8 @@
 // cluster user's command line would. A file already at an output path is
 // confirmed before the run (existing, and RunParams.overwrite), never after.
 // A confirmed earlier file is not overwritten while the run goes: it is set
-// aside as <name>.previous (set_aside) and goes only once the run has ended
+// aside in a folder of the run's beside it, .fastag-earlier-<run>/<name>
+// (set_aside) and goes only once the run has ended
 // with exit 0 and written its own file there (settle). When a run does not
 // finish (cancelled, failed), every file at its output paths, which can then
 // only be the run's own, is deleted, or renamed to <name>.incomplete if it
@@ -259,25 +260,33 @@ impl Cleanup {
     }
 }
 
-/// The suffix of an earlier file set aside while a run goes.
-pub const PREVIOUS: &str = ".previous";
+/// The folder, beside the outputs, that holds the earlier files one run sets
+/// aside: .fastag-earlier-<start>-<pid>[-N] (one per run and folder; the
+/// ISSUES-REVIEW decision), with its JOURNAL.
+pub const EARLIER_PREFIX: &str = ".fastag-earlier-";
+/// The journal in that folder, written before any file moves: which file
+/// went where, and the GUI that moved them. A marker beside the outputs, so
+/// the earlier files go back even when the app's data folder cannot be
+/// written (owner decision 9): the next run there puts back each one whose
+/// path is free (recover_journals).
+pub const JOURNAL: &str = "journal.json";
 
-/// <path>.previous, or the first of <path>.previous-2, -3, ... that is free
-/// on disk and is none of @p reserved (the run's other outputs and inputs):
-/// a file kept from an earlier interrupted run is never overwritten, and the
-/// backup never sits at a path the run writes or its cleanup removes.
-pub fn previous_name(p: &Path, reserved: &[PathBuf]) -> PathBuf {
-    let with = |suffix: String| {
-        let mut s = p.as_os_str().to_owned();
-        s.push(suffix);
-        PathBuf::from(s)
-    };
-    let keys: Vec<String> = reserved.iter().map(|r| path_key(r)).collect();
-    let free = |c: &PathBuf| std::fs::symlink_metadata(c).is_err() && !keys.contains(&path_key(c));
-    std::iter::once(with(PREVIOUS.to_string()))
-        .chain((2..).map(|n| with(format!("{PREVIOUS}-{n}"))))
-        .find(free)
-        .expect("a free name")
+#[derive(Debug, Serialize, Deserialize)]
+struct Journal {
+    #[serde(default)]
+    host: Option<String>,
+    #[serde(default)]
+    pid: Option<u32>,
+    aside: Vec<[String; 2]>,
+}
+
+/// The free folder for the earlier files of run @p tag in @p dir: none of
+/// its files may be one of @p reserved (the run's other outputs and inputs).
+fn earlier_dir(dir: &Path, tag: &str, names: &[&std::ffi::OsStr], reserved: &[String]) -> PathBuf {
+    std::iter::once(dir.join(format!("{EARLIER_PREFIX}{tag}")))
+        .chain((2..).map(|n| dir.join(format!("{EARLIER_PREFIX}{tag}-{n}"))))
+        .find(|f| std::fs::symlink_metadata(f).is_err() && !names.iter().any(|n| reserved.contains(&path_key(&f.join(n)))))
+        .expect("a free folder")
 }
 
 /// An earlier file a run was confirmed to overwrite, set aside at @p kept
@@ -289,26 +298,116 @@ pub struct SetAside {
 }
 
 /// Set @p existing (the confirmed earlier files at the run's output paths)
-/// aside, each renamed to its previous_name in its own folder (one volume,
-/// so a rename, never a copy). A rename that fails puts back those already
-/// moved and refuses the run: it would otherwise overwrite the file in place.
-/// @p reserved: every path the run writes or reads (no backup goes there).
+/// aside, each moved into the run's folder of earlier files beside it (one
+/// volume, so a rename, never a copy). A move that fails puts back those
+/// already moved and refuses the run: it would otherwise overwrite the file
+/// in place. @p reserved: every path the run writes or reads.
 #[cfg(test)]
 pub fn set_aside(existing: &[PathBuf], reserved: &[PathBuf]) -> Result<Vec<SetAside>, String> {
     apply_aside(&plan_aside(existing, reserved), |a, b| std::fs::rename(a, b))
 }
 
-/// Where each of @p existing goes (no file is moved yet): recorded in the
-/// run's marker before the moves, so a kill between two moves still finds
-/// each backup (review round 2).
+/// Where each of @p existing goes (no file is moved yet): one folder per run
+/// and output folder (earlier_dir), noted in its journal and in the run's
+/// marker before the moves, so a kill between two moves still finds each
+/// backup (review round 2).
 pub fn plan_aside(existing: &[PathBuf], reserved: &[PathBuf]) -> Vec<SetAside> {
-    let mut plan: Vec<SetAside> = Vec::new();
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let tag = format!(
+        "{}-{}-{}",
+        crate::history::now_ms(),
+        std::process::id(),
+        SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+    );
+    let keys: Vec<String> = reserved.iter().map(|r| path_key(r)).collect();
+    let mut dirs: Vec<(PathBuf, PathBuf)> = Vec::new();
+    let mut plan = Vec::new();
     for orig in existing {
-        let mut taken: Vec<PathBuf> = reserved.to_vec();
-        taken.extend(plan.iter().map(|a| a.kept.clone()));
-        plan.push(SetAside { orig: orig.clone(), kept: previous_name(orig, &taken) });
+        let parent = orig.parent().map(Path::to_path_buf).unwrap_or_default();
+        let Some(name) = orig.file_name() else { continue };
+        let folder = match dirs.iter().find(|(d, _)| *d == parent) {
+            Some((_, f)) => f.clone(),
+            None => {
+                let names: Vec<&std::ffi::OsStr> = existing.iter().filter(|e| e.parent() == Some(parent.as_path())).filter_map(|e| e.file_name()).collect();
+                let f = earlier_dir(&parent, &tag, &names, &keys);
+                dirs.push((parent.clone(), f.clone()));
+                f
+            }
+        };
+        plan.push(SetAside { orig: orig.clone(), kept: folder.join(name) });
     }
     plan
+}
+
+/// The folders of earlier files of @p plan, each with its journal written
+/// (temp file and rename), before any file moves.
+fn write_journals(plan: &[SetAside]) -> std::io::Result<()> {
+    let mut folders: Vec<&Path> = plan.iter().filter_map(|a| a.kept.parent()).collect();
+    folders.sort();
+    folders.dedup();
+    for f in folders {
+        std::fs::create_dir(f)?;
+        let j = Journal {
+            host: crate::sweep::host_name(),
+            pid: Some(std::process::id()),
+            aside: plan.iter().filter(|a| a.kept.parent() == Some(f)).map(|a| [a.orig.display().to_string(), a.kept.display().to_string()]).collect(),
+        };
+        let tmp = f.join(format!("{JOURNAL}.tmp"));
+        std::fs::write(&tmp, serde_json::to_vec(&j).map_err(std::io::Error::other)?)?;
+        std::fs::rename(&tmp, f.join(JOURNAL))?;
+    }
+    Ok(())
+}
+
+/// The folder of earlier files that held @p kept goes, with its journal,
+/// once no earlier file is left in it.
+pub fn tidy_earlier(kept: &Path) {
+    let Some(f) = kept.parent() else { return };
+    if !f.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.starts_with(EARLIER_PREFIX)) {
+        return;
+    }
+    let only_journal = std::fs::read_dir(f).is_ok_and(|rd| rd.filter_map(|e| e.ok()).all(|e| e.file_name() == JOURNAL));
+    if only_journal {
+        let _ = std::fs::remove_file(f.join(JOURNAL));
+        let _ = std::fs::remove_dir(f);
+    }
+}
+
+/// Before a run writes in the folders of @p paths: the earlier files a run
+/// that did not end there (a killed app, a data folder that could not be
+/// written) set aside go back where nothing is now, from the journals
+/// beside them. Not those of a GUI that may still run (another machine, a
+/// process that is alive, other than this one: start_run holds the only
+/// run of this process).
+pub fn recover_journals(paths: &[PathBuf]) {
+    let host = crate::sweep::host_name();
+    let me = std::process::id();
+    let mut dirs: Vec<&Path> = paths.iter().filter_map(|p| p.parent()).collect();
+    dirs.sort();
+    dirs.dedup();
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(d) else { continue };
+        for e in rd.filter_map(|e| e.ok()) {
+            let f = e.path();
+            if !e.file_name().to_str().is_some_and(|n| n.starts_with(EARLIER_PREFIX)) {
+                continue;
+            }
+            let Some(j) = std::fs::read(f.join(JOURNAL)).ok().and_then(|t| serde_json::from_slice::<Journal>(&t).ok()) else { continue };
+            let other_host = matches!((&j.host, &host), (Some(a), Some(b)) if !a.eq_ignore_ascii_case(b));
+            let live = j.pid.is_some_and(|p| p != me && crate::sweep::pid_alive(p));
+            if other_host || live {
+                continue;
+            }
+            for [orig, kept] in &j.aside {
+                let (orig, kept) = (Path::new(orig), Path::new(kept));
+                // Only a file inside this folder, back to the folder it came from.
+                if kept.parent() == Some(f.as_path()) && orig.parent() == Some(d) && is_regular_file(kept) && std::fs::symlink_metadata(orig).is_err() {
+                    let _ = std::fs::rename(kept, orig);
+                }
+            }
+            tidy_earlier(&f.join(JOURNAL));
+        }
+    }
 }
 
 #[cfg(test)]
@@ -319,6 +418,12 @@ pub fn set_aside_with(existing: &[PathBuf], reserved: &[PathBuf], rename: impl F
 /// Move each earlier file of @p plan aside; a move that fails puts back the
 /// ones done and refuses the run.
 pub fn apply_aside(plan: &[SetAside], rename: impl Fn(&Path, &Path) -> std::io::Result<()>) -> Result<Vec<SetAside>, String> {
+    if let Err(e) = write_journals(plan) {
+        for a in plan {
+            tidy_earlier(&a.kept);
+        }
+        return Err(format!("cannot record the earlier files beside the outputs before they are set aside ({e}); nothing was run"));
+    }
     let mut done: Vec<SetAside> = Vec::new();
     for a in plan {
         let (orig, kept) = (a.orig.clone(), a.kept.clone());
@@ -328,6 +433,9 @@ pub fn apply_aside(plan: &[SetAside], rename: impl Fn(&Path, &Path) -> std::io::
                 if rename(&a.kept, &a.orig).is_err() {
                     stranded.push(a.kept.display().to_string());
                 }
+            }
+            for a in plan {
+                tidy_earlier(&a.kept);
             }
             let also = if stranded.is_empty() { String::new() } else { format!("; earlier files are kept as {}", stranded.join(", ")) };
             return Err(format!("{} could not be set aside before it is replaced ({e}); nothing was run{also}", orig.display()));
@@ -365,6 +473,7 @@ pub fn settle_back(aside: &[SetAside], ok: bool, c: &mut Cleanup) -> Vec<PathBuf
             // Also after a finished run that wrote nothing there: the file
             // is the earlier run's, not this one's (History, review round 2).
             c.restored.push(a.orig.display().to_string());
+            tidy_earlier(&a.kept);
         } else {
             c.kept.push(a.kept.display().to_string());
         }
@@ -372,10 +481,28 @@ pub fn settle_back(aside: &[SetAside], ok: bool, c: &mut Cleanup) -> Vec<PathBuf
     replaced
 }
 
+/// The temporary files the CLI writes beside an output (`<out>.part`, the
+/// q-value pass's `<out>.qtmp`): those of a run that did not finish (newer
+/// than its start @p since) go, as its outputs do (review round 5).
+pub fn remove_temps(paths: &[PathBuf], inputs: &[PathBuf], since: std::time::SystemTime) {
+    for p in paths {
+        for suffix in [".part", ".qtmp"] {
+            let mut s = p.as_os_str().to_owned();
+            s.push(suffix);
+            let t = PathBuf::from(s);
+            let fresh = std::fs::metadata(&t).ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()).is_some_and(|m| m >= since);
+            if fresh && !is_input(&t, inputs) {
+                let _ = std::fs::remove_file(&t);
+            }
+        }
+    }
+}
+
 /// Remove the backups @p replaced of files a finished run replaced.
 pub fn drop_replaced(replaced: &[PathBuf]) {
     for k in replaced {
         let _ = std::fs::remove_file(k);
+        tidy_earlier(k);
     }
 }
 
@@ -694,6 +821,17 @@ mod tests {
     // M12 of the 1.16.5 UI test: a cancelled or failed run removes only its
     // own partial output and puts each earlier file back; a finished one
     // replaces an earlier file it rewrote and keeps one it did not write.
+    fn earlier_dirs(d: &Path) -> Vec<PathBuf> {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(d)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .filter(|e| e.file_name().to_str().is_some_and(|n| n.starts_with(EARLIER_PREFIX)))
+            .map(|e| e.path())
+            .collect();
+        v.sort();
+        v
+    }
+
     #[test]
     fn an_earlier_file_is_set_aside_and_put_back_after_a_cancel() {
         let d = tmp("aside-cancel");
@@ -706,7 +844,11 @@ mod tests {
         let paths = vec![tags.clone(), qc.clone(), d.join("a.digest.tsv")];
         let existing = existing(&paths, std::slice::from_ref(&input));
         let aside = set_aside(&existing, &paths).unwrap();
-        assert_eq!(aside.iter().map(|a| a.kept.clone()).collect::<Vec<_>>(), vec![d.join("a.tags.tsv.previous"), d.join("a.qc.tsv.previous")]);
+        // One folder of the run's beside the outputs, with its journal.
+        let folder = aside[0].kept.parent().unwrap().to_path_buf();
+        assert!(folder.file_name().unwrap().to_str().unwrap().starts_with(EARLIER_PREFIX));
+        assert_eq!(aside.iter().map(|a| a.kept.clone()).collect::<Vec<_>>(), vec![folder.join("a.tags.tsv"), folder.join("a.qc.tsv")]);
+        assert!(folder.join(JOURNAL).is_file());
         assert!(!tags.exists() && !qc.exists(), "the paths are free for the run");
         // The run writes a partial table and a new report, then is cancelled.
         std::fs::write(&tags, "partial").unwrap();
@@ -718,7 +860,7 @@ mod tests {
         assert!(c.kept.is_empty());
         assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier tags\n");
         assert_eq!(std::fs::read_to_string(&qc).unwrap(), "earlier qc\n");
-        assert!(!d.join("a.digest.tsv").exists() && !d.join("a.tags.tsv.previous").exists());
+        assert!(!d.join("a.digest.tsv").exists() && earlier_dirs(&d).is_empty(), "the folder goes with its journal");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -738,7 +880,7 @@ mod tests {
         assert!(c.removed.is_empty() && c.kept.is_empty());
         assert_eq!(std::fs::read_to_string(&tags).unwrap(), "new tags");
         assert_eq!(std::fs::read_to_string(&qc).unwrap(), "earlier qc", "not written by the run: as before");
-        assert!(!d.join("a.tags.tsv.previous").exists() && !d.join("a.qc.tsv.previous").exists());
+        assert!(earlier_dirs(&d).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -747,13 +889,12 @@ mod tests {
         let d = tmp("aside-names");
         let tags = d.join("a.tags.tsv");
         std::fs::write(&tags, "earlier").unwrap();
-        std::fs::write(d.join("a.tags.tsv.previous"), "kept from a crash").unwrap();
-        assert_eq!(previous_name(&tags, &[]), d.join("a.tags.tsv.previous-2"));
-        // Round 2: nor one spelled another way (a `..`, another case).
-        std::fs::create_dir_all(d.join("x")).unwrap();
-        assert_eq!(previous_name(&tags, &[d.join("x").join("..").join("A.TAGS.TSV.previous-2")]), d.join("a.tags.tsv.previous-3"));
-        // Codex review 1: never a path the run writes (a custom output named so).
-        assert_eq!(previous_name(&tags, &[d.join("a.tags.tsv.previous-2")]), d.join("a.tags.tsv.previous-3"));
+        // A folder that is taken (or holds a path the run writes, any
+        // spelling: review rounds 1 and 2) is never used.
+        std::fs::create_dir_all(d.join(".fastag-earlier-t")).unwrap();
+        std::fs::write(d.join(".fastag-earlier-t").join("a.tags.tsv"), "kept from a crash").unwrap();
+        let reserved = vec![path_key(&d.join(".FASTAG-EARLIER-T-2").join("A.TAGS.TSV"))];
+        assert_eq!(earlier_dir(&d, "t", &[std::ffi::OsStr::new("a.tags.tsv")], &reserved), d.join(".fastag-earlier-t-3"));
         let qc = d.join("a.qc.tsv");
         std::fs::write(&qc, "qc").unwrap();
         // The second rename fails: the first is put back and the run refused.
@@ -768,15 +909,57 @@ mod tests {
         });
         assert!(r.unwrap_err().contains("could not be set aside"));
         assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier");
-        assert_eq!(std::fs::read_to_string(d.join("a.tags.tsv.previous")).unwrap(), "kept from a crash");
+        assert_eq!(std::fs::read_to_string(d.join(".fastag-earlier-t").join("a.tags.tsv")).unwrap(), "kept from a crash");
         assert!(qc.exists());
+        assert_eq!(earlier_dirs(&d), vec![d.join(".fastag-earlier-t")], "the refused run's folder goes");
         // A path the cleanup could not free keeps the earlier file aside, said so.
         let aside = set_aside(std::slice::from_ref(&tags), &[]).unwrap();
         std::fs::write(&tags, "partial the cleanup failed on").unwrap();
         let mut c = Cleanup::default();
         settle(&aside, false, &mut c);
-        assert_eq!(c.kept, vec![d.join("a.tags.tsv.previous-2").display().to_string()]);
+        assert_eq!(c.kept, vec![aside[0].kept.display().to_string()]);
         assert!(c.restored.is_empty());
+        assert!(aside[0].kept.parent().unwrap().join(JOURNAL).is_file(), "the journal stays with the kept file");
+        // The next run there, once the path is free, puts it back from the
+        // journal (owner decision 9: no marker in the app's data folder).
+        std::fs::remove_file(&tags).unwrap();
+        recover_journals(std::slice::from_ref(&tags));
+        assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier");
+        assert_eq!(earlier_dirs(&d), vec![d.join(".fastag-earlier-t")]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // A journal of a GUI that still runs is left alone; one naming a file
+    // outside its folder moves nothing.
+    #[cfg(unix)]
+    #[test]
+    fn a_journal_puts_back_only_its_own_files_of_an_ended_gui() {
+        let d = tmp("journal");
+        let tags = d.join("a.tags.tsv");
+        let f = d.join(".fastag-earlier-1-1");
+        std::fs::create_dir_all(&f).unwrap();
+        std::fs::write(f.join("a.tags.tsv"), "earlier").unwrap();
+        std::fs::write(d.join("elsewhere"), "not the journal's").unwrap();
+        let j = |pid: u32| {
+            serde_json::to_vec(&Journal {
+                host: crate::sweep::host_name(),
+                pid: Some(pid),
+                aside: vec![
+                    [tags.display().to_string(), f.join("a.tags.tsv").display().to_string()],
+                    [d.join("b").display().to_string(), d.join("elsewhere").display().to_string()],
+                ],
+            })
+            .unwrap()
+        };
+        // The parent of this test: a process that runs.
+        std::fs::write(f.join(JOURNAL), j(std::os::unix::process::parent_id())).unwrap();
+        recover_journals(std::slice::from_ref(&tags));
+        assert!(!tags.exists(), "a live GUI's backup stays");
+        std::fs::write(f.join(JOURNAL), j(u32::MAX - 1)).unwrap();
+        recover_journals(std::slice::from_ref(&tags));
+        assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier");
+        assert!(!d.join("b").exists() && d.join("elsewhere").exists());
+        assert!(earlier_dirs(&d).is_empty());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -795,6 +978,23 @@ mod tests {
         assert_eq!(c.removed.len(), 1);
         assert!(!d.join("results").join("a.tags.tsv").exists());
         assert!(std::fs::symlink_metadata(&link).is_ok(), "the link stays");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // Review round 5: the run's own temporary files go after a cancel; an
+    // older one (an earlier crash's, a leftover to offer) stays.
+    #[test]
+    fn a_cancelled_runs_temporary_files_go() {
+        let d = tmp("temps");
+        let out = d.join("a.qc.tsv");
+        std::fs::write(d.join("a.qc.tsv.part"), "old").unwrap();
+        let f = std::fs::OpenOptions::new().write(true).open(d.join("a.qc.tsv.part")).unwrap();
+        f.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000)).unwrap();
+        let since = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+        std::fs::write(d.join("a.qc.tsv.qtmp"), "run's").unwrap();
+        remove_temps(std::slice::from_ref(&out), &[], since);
+        assert!(!d.join("a.qc.tsv.qtmp").exists());
+        assert!(d.join("a.qc.tsv.part").exists(), "an older .part is a leftover, not this run's");
         let _ = std::fs::remove_dir_all(&d);
     }
 

@@ -291,6 +291,9 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // After replaceValues, which forgets None: the form's own choice again.
     setDbNoneRaw(!!undoSnapshot.dbNone)
     setDbFilterOk(!!undoSnapshot.dbFilterOk)
+    // The task step 1 shows is the form's again (review round 5).
+    const t = taskOf(undoSnapshot.origin)
+    if (t) setTile(t.id)
     setUndoSnapshot(null)
     setCarried(null)
     setImportNote(null)

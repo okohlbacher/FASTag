@@ -68,14 +68,16 @@ describe('checks before a batch', () => {
     expect(mock.runCalls).toHaveLength(1)
   })
 
-  it('a file still being read holds Run', async () => {
+  // The issue review: a file still being read holds nothing (each is checked
+  // on disk when its job starts).
+  it('a file still being read does not hold Run', async () => {
     const mock = installMockBridge()
     withProbes(mock, { '/d/a.mzML': iontrapProbe })
     mock.holdProbes = true
     await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML'])
-    expect(within(section()).getByText(/Checking the files with FASTag: 0 of 1 read/)).toBeDefined()
-    expect(queueRun().disabled).toBe(true)
+    await waitFor(() => expect(within(section()).getByText(/Checking the files with FASTag: 0 of 1 read/)).toBeDefined())
+    await waitFor(() => expect(queueRun().disabled).toBe(false))
   })
 
   it('a CLI without the probe says the files are not checked and holds nothing', async () => {
@@ -89,14 +91,17 @@ describe('checks before a batch', () => {
 
 // Review round 1 of the F1 fixes.
 describe('checks before a batch: review round 1', () => {
-  it('a file the CLI cannot read (probe exit 1 to 6, with its reason) blocks the batch', async () => {
+  it('a file the CLI cannot read (probe exit 1 to 6, with its reason) holds the batch as a red flag', async () => {
     const mock = installMockBridge()
     withProbes(mock, { '/d/a.mzML': orbitrapProbe })
     await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML', '/d/gone.mzML'])
     const li = await waitFor(() => section().querySelector<HTMLElement>('li.check[data-check="unreadable-input"]')!)
-    expect(li.textContent).toMatch(/FASTag cannot read this file \(gone\.mzML\)/)
+    expect(li.textContent).toMatch(/FASTag could not read this file \(gone\.mzML\)/)
     expect(queueRun().disabled).toBe(true)
+    // A red flag: Run anyway releases it (the issue review).
+    await click(within(li).getByRole('button', { name: 'Run anyway' }))
+    expect(queueRun().disabled).toBe(false)
   })
 
   it('Run anyway holds only for the files it named: a file added later with the same flag asks again', async () => {
@@ -119,13 +124,16 @@ describe('checks before a batch: review round 1', () => {
     await renderApp(mock)
     await addBatch(mock, ['/d/a.mzML'])
     await waitFor(() => expect(within(section()).getByText(/1 file checked/)).toBeDefined())
-    // Replaced by an ion-trap file meanwhile; while it is read again Run waits (round 2).
-    mock.probeOutputs['/d/a.mzML'] = iontrapProbe
-    mock.holdProbes = true
+    // Replaced by an ion-trap file meanwhile (its mtime changed): read again;
+    // an unchanged file is not (the issue review).
+    const before = mock.probeCalls.length
     await act(async () => void window.dispatchEvent(new Event('focus')))
-    await waitFor(() => expect(queueRun().disabled).toBe(true))
-    mock.holdProbes = false
-    await act(async () => mock.releaseProbes())
+    await act(async () => new Promise((r) => setTimeout(r, 50)))
+    expect(mock.probeCalls.length).toBe(before)
+    mock.probeOutputs['/d/a.mzML'] = iontrapProbe
+    const status = mock.pathStatus
+    mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => ({ ...x, size: 1, mtime: 2 })))
+    await act(async () => void window.dispatchEvent(new Event('focus')))
     await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')).not.toBeNull())
   })
 })
@@ -159,8 +167,10 @@ describe('checks before a batch: review round 4', () => {
     await act(async () => mock.emitDone({ ok: false, code: 3, runId: 1 }))
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 2 }))
-    // a.mzML failed; it is now an ion-trap file: Retry failed waits for its check.
+    // a.mzML failed; it is now an ion-trap file (changed on disk): Retry failed waits for its check.
     mock.probeOutputs['/d/a.mzML'] = iontrapProbe
+    const status = mock.pathStatus
+    mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => (x.path === '/d/a.mzML' ? { ...x, size: 1, mtime: 2 } : x)))
     await act(async () => void window.dispatchEvent(new Event('focus')))
     showStep(2)
     const retry = await waitFor(() => screen.getByRole('button', { name: 'Retry failed' }) as HTMLButtonElement)

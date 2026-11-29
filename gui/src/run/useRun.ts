@@ -73,6 +73,14 @@ export interface RunInputs {
   originValues?: Record<string, ParamValue>
 }
 
+/// @p p as the CLI reads it for the input @p inFile (fastag.rs file_arg): a
+/// relative path beside the input.
+export function besideInput(p: string, inFile: string): string {
+  const v = p.trim()
+  const abs = v.startsWith('/') || v.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(v)
+  return abs || !inFile ? v : `${dirName(inFile)}${v}`
+}
+
 // The shipped proteomes -alkylation_proteome names (outputs.rs PROTEOME_NAMES):
 // any other value is the path of a FASTA the run reads.
 const PROTEOME_NAMES = ['auto', 'human', 'mouse', 'yeast', 'ecoli']
@@ -206,8 +214,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   const lastError = useRef<StreamLines>(noLines())
   // The tag count of the CLI's summary line, for the announcement.
   const lastTags = useRef<number | null>(null)
-  // lastTags came from "Tags written" (it wins over the summary line).
-  const tagsWritten = useRef(false)
+  // The CLI's summary line of the run in flight, and the subsumed tags it
+  // dropped after it (lastTags is made from them).
+  const summaryLine = useRef<{ tags: number | null; after: number | null; subsumed: number } | null>(null)
   // The last log line: FASTag's own refusals name no error, exception or fatal.
   const lastLine = useRef<StreamLines>(noLines())
   // Inside the --help dump OpenMS prints after a ConversionError.
@@ -326,15 +335,16 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     if (ms2) dispatch({ type: 'EVIDENCE', evidence: { ms2: Number(ms2[1]) } })
     const cz = CZ_EXCLUDED.exec(line)
     if (cz) dispatch({ type: 'EVIDENCE', evidence: { czExcluded: Number(cz[1]) } })
-    const t = ms2?.[3] ?? ms2?.[2]
-    if (t && !tagsWritten.current) lastTags.current = Number(t)
-    // The rows the tags table holds (A-1 of the 1.16.5 UI test, F2): the
-    // CLI's "Tags written: N" after subsumption, where it prints one.
-    const w = /^Tags written: (\d+)/.exec(line)
-    if (w) {
-      lastTags.current = Number(w[1])
-      tagsWritten.current = true
+    // The rows the tags table holds (A-1, with F2's rule and no CLI line of
+    // its own): with a filter database the count after filtering, else the
+    // summary's less the subsumed tags the CLI dropped.
+    if (ms2) {
+      summaryLine.current = { tags: ms2[2] ? Number(ms2[2]) : null, after: ms2[3] ? Number(ms2[3]) : null, subsumed: 0 }
     }
+    const sub = /^Subsumed tags dropped: (\d+)/.exec(line)
+    if (sub && summaryLine.current) summaryLine.current.subsumed = Number(sub[1])
+    const sm = summaryLine.current
+    if (sm && (sm.after != null || sm.tags != null)) lastTags.current = sm.after ?? (sm.tags ?? 0) - sm.subsumed
   }
 
   async function addBatchFiles(): Promise<void> {
@@ -443,15 +453,13 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // As the backend resolves them (fastag.rs file_arg): a relative path
     // against the input's folder; a FASTA given as the alkylation proteome
     // too (review round 4).
-    const abs = (p: string): boolean => p.startsWith('/') || p.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(p)
     for (const c of calls) {
       const inFile = typeof c['in'] === 'string' ? c['in'] : ''
       if (inFile) reads.add(inFile)
-      const dir = inFile ? dirName(inFile) : ''
       for (const [k, v] of Object.entries((c['params'] ?? {}) as Record<string, unknown>)) {
         if (typeof v !== 'string' || !v.trim()) continue
         const file = PARAM_BY_NAME.get(k)?.type === 'input-file' || (k === 'alkylation_proteome' && !PROTEOME_NAMES.includes(v.trim().toLowerCase()))
-        if (file) reads.add(abs(v.trim()) || !dir ? v.trim() : `${dir}${v.trim()}`)
+        if (file) reads.add(besideInput(v, inFile))
       }
     }
     if (!reads.size || typeof window.fastag.pathStatus !== 'function') return []
@@ -532,7 +540,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         dispatch({ type: 'EVENT', id, action: a })
       }
       lastTags.current = null
-      tagsWritten.current = false
+      summaryLine.current = null
       // The Overview and the Digest reports of the run before go.
       setTab((t) => (t === 'digest' || t === 'overview' ? 'results' : t))
       command.current = undefined
@@ -749,12 +757,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // and the files it reads must be where they were (rounds 1 and 2).
     if (jobs.some((j) => j.input === inFile))
       throw new Error(`Not started: ${baseName(inFile)} is queued in the batch. Run the batch, or remove the file from the queue first.`)
-    const sentParams = (call.params ?? {}) as Record<string, unknown>
-    const reads = [inFile, ...Object.entries(sentParams).filter(([k, v]) => PARAM_BY_NAME.get(k)?.type === 'input-file' && typeof v === 'string' && v.trim()).map(([, v]) => String(v))]
-    const st = await Promise.resolve()
-      .then(() => window.fastag.pathStatus(reads))
-      .catch(() => null)
-    const gone = (st ?? []).filter((x) => !x.exists).map((x) => x.path)
+    // Resolved as the CLI reads them (review round 5: a relative database).
+    const gone = await missingReads([call])
     if (gone.length)
       throw new Error(`Not started: ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not there (moved or deleted?). Move ${gone.length === 1 ? 'it' : 'them'} back, or choose ${gone.length === 1 ? 'it' : 'them'} again in Setup.`)
     return single(inFile, outFile, call)

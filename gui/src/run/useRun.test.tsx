@@ -53,6 +53,23 @@ describe('useRun', () => {
     expect(result.current.lastRun?.ok).toBe(true)
   })
 
+  // ISSUES-REVIEW 2026-11-29: the count is the rows the table has: the
+  // tags after filtering when the CLI says so, else the tags less the
+  // subsumed ones dropped (no "Tags written" line).
+  it.each([
+    [['42 MS2 spectra, 7 tags', 'Subsumed tags dropped: 2'], 5],
+    [['42 MS2 spectra, 7 tags -> 6 after filtering', 'Subsumed tags dropped: 2'], 6]
+  ])('the finished count is the rows written: %j', async (lines, n) => {
+    const mock = installMockBridge()
+    const { result } = hook(mock)
+    await act(async () => void result.current.run())
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    for (const l of lines) await act(async () => mock.emitLog(l))
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+    await waitFor(() => expect(result.current.running).toBe(false))
+    expect(result.current.announce).toBe(`Finished a.mzML: ${n} tags.`)
+  })
+
   it('Cancel is sent once per run, and the run ends cancelled, not failed', async () => {
     const mock = installMockBridge()
     const { result } = hook(mock)

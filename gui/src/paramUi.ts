@@ -322,7 +322,9 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Tagging',
     label: 'E-value cutoff',
     help: {
-      text: 'Tags with an E-value above this are not written; for a gapped tag the value before the gap penalty counts, so its printed E-value can be up to this times the gap penalty. 0 turns the cutoff off.',
+      // M5 of the 1.16.5 UI test: what an E-value is first, as F3's glossary
+      // and the README say it (a score that ranks tags, no calibrated count).
+      text: "The E-value is FASTag's score for a tag: lower is better, and it ranks tags; it is not a calibrated count of chance tags and not an error rate. Tags with an E-value above this cutoff are not written (for a gapped tag the value before the gap penalty counts). 0 turns the cutoff off.",
       tip: '20 is the default. Lower it, for example to 1, to keep only the stronger tags.'
     }
   },

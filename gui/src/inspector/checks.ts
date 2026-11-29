@@ -447,13 +447,14 @@ export function preStartChecks(o: {
   if (!o.supported) notChecked = NOT_CHECKED_NO_PROBE
   else if (o.probeError && UNREADABLE.test(o.probeError)) {
     // The probe reads the file as a run does and exits as a run would (1 to
-    // 6: not found, not readable, not a spectra file): the run would stop
-    // with the same error, so Run waits (A-4 of the 1.16.5 UI test).
+    // 6: not found, not readable, not a spectra file): a red flag, so Run
+    // waits for the fix or Run anyway (A-4 of the 1.16.5 UI test; the issue
+    // review: a probe failure the run would not hit must not stop it).
     checks.push({
       id: 'unreadable-input',
-      level: 'block',
-      title: 'FASTag cannot read this file',
-      detail: `Reading the file before the run failed (${o.probeError}); a run would stop with the same error. Check that the file exists, can be read and is a complete spectra file, then choose Check again.`,
+      level: 'flag',
+      title: 'FASTag could not read this file',
+      detail: `Reading the file before the run failed (${o.probeError}); a run would most likely stop with the same error. Check that the file exists, can be read and is a complete spectra file, then choose Check again, or Run anyway.`,
       faq: 'faq-inspector',
       source: 'the probe'
     })

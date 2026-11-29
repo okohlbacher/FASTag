@@ -173,6 +173,12 @@ pub struct PathStatus {
     pub exists: bool,
     /// "file", "dir", or None when it does not exist.
     pub kind: Option<&'static str>,
+    /// Its size and mtime (ms since the epoch), so the renderer tells a file
+    /// changed on disk from one that is not (batch checks, round 5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mtime: Option<u64>,
 }
 
 /// Whether each of @p paths exists (Setup's step 2 says "Not found" for an
@@ -184,7 +190,13 @@ pub(crate) fn path_status_cmd(paths: Vec<String>) -> Vec<PathStatus> {
         .map(|path| {
             let m = if path.trim().is_empty() { None } else { std::fs::metadata(&path).ok() };
             let kind = m.as_ref().map(|m| if m.is_dir() { "dir" } else { "file" });
-            PathStatus { exists: kind.is_some(), kind, path }
+            let size = m.as_ref().map(|m| m.len());
+            let mtime = m
+                .as_ref()
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+                .map(|d| d.as_millis() as u64);
+            PathStatus { exists: kind.is_some(), kind, path, size, mtime }
         })
         .collect()
 }

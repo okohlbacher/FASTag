@@ -421,7 +421,10 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
     x?.stale && marked && x.path === marked
       ? r.ok
         ? { ...x, stale: false, incomplete: false, removed: undefined, gen: x.gen + 1 }
-        : { ...x, incomplete: true, removed: gone(x.path) }
+        : r.cleanup?.restored?.includes(x.path)
+          ? // The earlier table is back, complete (review round 5): read afresh.
+            { ...x, stale: false, incomplete: false, removed: undefined, gen: x.gen + 1 }
+          : { ...x, incomplete: true, removed: gone(x.path) }
       : x
   const name = baseName(j.input)
   const cleaned = r.cleanup?.removed.length ?? 0

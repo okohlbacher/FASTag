@@ -33,26 +33,49 @@ export const PROTEOME_HELP = "The organism's shipped proteome, when you have no 
 /// taxon at rank species (the CLI's order), unless the call says it is not
 /// there; a report at rank genus (the Species workflow's default) gives its
 /// first genus. null when the report has neither.
-export function topSpecies(sp: SpeciesReport | null): { name: string; proteome: string | null } | null {
+export function topSpecies(sp: SpeciesReport | null): { name: string; proteome: string | null; present: boolean } | null {
   const live = (sp?.taxa ?? []).filter((t) => t.call !== 'not_detected')
   const top = live.find((t) => t.rank === 'species')
-  if (top) return { name: top.name, proteome: SHIPPED_TAXA[top.taxid] ?? null }
+  if (top) return { name: top.name, proteome: SHIPPED_TAXA[top.taxid] ?? null, present: top.call === 'present' }
   const genus = live.find((t) => t.rank === 'genus')
-  return genus ? { name: genus.name, proteome: SHIPPED_GENERA[genus.taxid] ?? null } : null
+  return genus ? { name: genus.name, proteome: SHIPPED_GENERA[genus.taxid] ?? null, present: genus.call === 'present' } : null
+}
+
+/// What the species run says about itself, beside its report: the spectra
+/// with taxon evidence (its Species line; null when not known here, a run
+/// opened from History), the CLI's evidence cutoff
+/// (-species_call_min_units), and whether its MS2 were tagged at a Da
+/// tolerance (ion trap), where species calls are unreliable.
+export interface SpeciesContext {
+  spectra: number | null
+  min: number
+  ionTrap?: boolean
+}
+
+/// The proteome Setup may suggest from @p sp (C2 of the 1.16.5 UI test,
+/// with F2's rule): only a taxon the CLI's decoy call names present, with
+/// enough evidence and no ion-trap caveat; never a ranking.
+export function suggestedProteome(sp: SpeciesReport | null, ctx?: SpeciesContext): string | null {
+  const top = topSpecies(sp)
+  if (!top?.proteome || !top.present) return null
+  if (ctx && (ctx.ionTrap || ctx.spectra == null || ctx.spectra < ctx.min)) return null
+  return top.proteome
 }
 
 /// The line under Shipped proteome: @p sp is a species report of the file
-/// in Inputs (null when there is none), @p chosen the proteome chosen now.
-/// @p evidence: the spectra with taxon evidence (the run's Species line)
-/// and the CLI's species evidence cutoff (-species_call_min_units): below
-/// it, Results holds the ranking back, and so does this hint (C2 of the
-/// 1.16.5 UI test, with F2).
-export function proteomeHint(sp: SpeciesReport | null, chosen: string, evidence?: { spectra: number | null; min: number }): string {
+/// in Inputs (null when there is none), @p chosen the proteome chosen now,
+/// @p ctx what the run says about itself (SpeciesContext). A ranking
+/// names its first taxon and suggests nothing; a present call suggests its
+/// proteome (C2 of the 1.16.5 UI test).
+export function proteomeHint(sp: SpeciesReport | null, chosen: string, ctx?: SpeciesContext): string {
   const top = topSpecies(sp)
   if (!top) return PROTEOME_HELP
-  if (evidence && evidence.spectra != null && evidence.spectra < evidence.min)
-    return `Species detection found too little evidence in this file (${evidence.spectra.toLocaleString('en-US')} spectra, fewer than ${evidence.min.toLocaleString('en-US')}) to name the organism. ${PROTEOME_HELP}`
-  const said = `Species detection names ${top.name} first in this file`
+  if (ctx?.ionTrap) return `Species calls are unreliable on ion-trap spectra at Da tolerances: no shipped proteome is suggested. ${PROTEOME_HELP}`
+  if (ctx && ctx.spectra != null && ctx.spectra < ctx.min)
+    return `Species detection found too little evidence in this file (${ctx.spectra.toLocaleString('en-US')} spectra, fewer than ${ctx.min.toLocaleString('en-US')}) to name the organism. ${PROTEOME_HELP}`
+  if (!top.present) return `Species detection ranks ${top.name} first in this file; a ranking is no detection, so no shipped proteome is suggested.`
+  const said = `Species detection calls ${top.name} present in this file`
+  if (ctx && ctx.spectra == null) return `${said}; its evidence is not known here, so no shipped proteome is suggested.`
   if (!top.proteome) return `${said}; no shipped proteome fits: give its FASTA as Protein database.`
   if (chosen === top.proteome) return `${said}.`
   return `${said}: choose ${choiceText('recon_proteome', top.proteome)}.`

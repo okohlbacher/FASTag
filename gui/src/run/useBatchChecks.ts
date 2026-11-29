@@ -18,8 +18,9 @@ import { baseName } from '../digestReport'
 interface Probed {
   report?: ProbeReport
   error?: string
-  // The focus generation it was read in (stale once the window was left).
-  gen: number
+  // The file's size and mtime when it was read: a file changed on disk is
+  // read again, one that is not is not (round 5).
+  stamp: string
 }
 
 /// One check of the batch: the check as the first file it holds gives it,
@@ -76,6 +77,9 @@ export function filesText(files: string[]): string {
 
 /// As useInspector whyFailed: the exit code first, so a file the CLI cannot
 /// read reads as one (checks.ts unreadable-input).
+/// A file's size and mtime as one key (a file changed on disk differs).
+const stampOf = (x: { exists: boolean; size?: number; mtime?: number }): string => (x.exists ? `${x.size ?? '?'}:${x.mtime ?? '?'}` : 'gone')
+
 const whyFailed = (r: { supported: boolean; timed_out: boolean; code: number | null; reason: string | null }): string =>
   !r.supported ? (r.reason ?? 'not supported') : r.timed_out ? (r.reason ?? 'timed out') : `exit code ${r.code ?? '?'}${r.reason ? `: ${r.reason}` : ''}`
 
@@ -91,14 +95,34 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
   const [answered, setAnswered] = useState<Map<string, readonly string[]>>(() => new Map())
   const busy = useRef<object | null>(null)
   const [retry, setRetry] = useState(0)
-  // The files are read again when the window gets the focus back (a file
-  // replaced, repaired or moved meanwhile), and a file that left the queue
-  // is forgotten.
-  // Stale results stay shown (and hold or release Run) while each file is
-  // read again, one at a time.
-  const [gen, setGen] = useState(0)
+  // When the window gets the focus back, each file's size and mtime are
+  // asked (cheap) and only a file that changed is read again (the issue
+  // review: no re-probe of 50 RAW files per Cmd-Tab); a file that left the
+  // queue is forgotten.
+  const inputsRef = useRef(inputs)
+  inputsRef.current = inputs
   useEffect(() => {
-    const onFocus = (): void => setGen((g) => g + 1)
+    const onFocus = (): void => {
+      const all = inputsRef.current
+      if (!all.length || typeof window.fastag.pathStatus !== 'function') return
+      void Promise.resolve()
+        .then(() => window.fastag.pathStatus([...all]))
+        .then((st) =>
+          setProbes((m) => {
+            let changed = false
+            const n = { ...m }
+            for (const x of st) {
+              const p = n[x.path]
+              if (p && p.stamp !== stampOf(x)) {
+                delete n[x.path]
+                changed = true
+              }
+            }
+            return changed ? n : m
+          })
+        )
+        .catch(() => {})
+    }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [])
@@ -123,7 +147,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
   }, [binOk, active, caps])
 
   // One probe at a time, the queue's order: the next once one has ended.
-  const next = inputs.find((p) => !(p in probes)) ?? inputs.find((p) => probes[p].gen !== gen)
+  const next = inputs.find((p) => !(p in probes))
   // busy: the token of the probe in flight. A probe of an effect run that
   // was cleaned up still holds it until it ends (one probe at a time, review
   // round 2), then asks for the next.
@@ -132,18 +156,23 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     const token = {}
     busy.current = token
     let live = true
-    const at = gen
     const release = (): void => {
       if (busy.current !== token) return
       busy.current = null
       if (!live) setRetry((n) => n + 1)
     }
-    const done = (p: Omit<Probed, 'gen'>): void => {
+    let stamp = ''
+    const done = (p: Omit<Probed, 'stamp'>): void => {
       release()
-      if (live) setProbes((m) => ({ ...m, [next]: { ...p, gen: at } }))
+      if (live) setProbes((m) => ({ ...m, [next]: { ...p, stamp } }))
     }
-    window.fastag
-      .probeInput(next, null)
+    Promise.resolve()
+      .then(() => (typeof window.fastag.pathStatus === 'function' ? window.fastag.pathStatus([next]) : []))
+      .then((st) => {
+        stamp = st[0] ? stampOf(st[0]) : ''
+      })
+      .catch(() => {})
+      .then(() => window.fastag.probeInput(next, null))
       .then((r) => {
         // Superseded by the single-file inspector's probe (one generation
         // per kind, inspect.rs): asked again shortly, never kept.
@@ -158,7 +187,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     return () => {
       live = false
     }
-  }, [active, caps?.probeInput, next, retry, gen])
+  }, [active, caps?.probeInput, next, retry])
 
   const checks = useMemo(() => {
     // The settings' own checks, once (they name no file), also with a CLI
@@ -183,7 +212,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
 
   // A file read before the window was left counts as not read yet: Run
   // waits until it is read again (review round 2), its earlier checks shown.
-  const probed = inputs.filter((p) => p in probes && probes[p].gen === gen).length
+  const probed = inputs.filter((p) => p in probes).length
   const isAnswered = (c: BatchCheck): boolean => {
     const a = answered.get(c.check.id)
     return !!a && c.files.every((f) => a.includes(f))
@@ -194,11 +223,18 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     if (!active) return null
     if (caps === null && binOk) return 'Run waits for the checks of the batch files.'
     const mine = files.filter((p) => inputs.includes(p))
-    const read = mine.filter((p) => p in probes && probes[p].gen === gen).length
-    if (caps?.probeInput && read < mine.length) return `Checking the batch files with FASTag (${read} of ${mine.length})… Run waits for the checks.`
+    // Files still being read hold nothing (the issue review): each is
+    // checked on disk when its job starts, and a check that comes in holds
+    // the pass from then on.
     const hits = checks.filter((c) => c.files.length === 0 || c.files.some((f) => mine.includes(f)))
     if (hits.some((c) => c.check.level === 'block')) return 'Run waits: a check of the batch files blocks the run; fix the files or settings it names in Inputs.'
-    if (hits.some((c) => c.check.level === 'flag' && !isAnswered(c)))
+    // Answered for the files of this pass (round 5: a flag answered for A
+    // holds no Retry of A because B raised it too).
+    const answeredHere = (c: BatchCheck): boolean => {
+      const a = answered.get(c.check.id)
+      return !!a && c.files.filter((f) => mine.includes(f)).every((f) => a.includes(f))
+    }
+    if (hits.some((c) => c.check.level === 'flag' && !answeredHere(c)))
       return 'Run waits for the checks of the batch files: fix them, or choose Run anyway beside each red flag in Inputs.'
     return null
   }

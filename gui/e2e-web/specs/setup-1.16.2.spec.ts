@@ -138,7 +138,7 @@ test('database-3: after a Species run at rank genus, the Shipped proteome line n
   await goTo(page, 'Setup')
   await chooseTask(page, 'Mass-shift survey')
   await toStep(page, 'Inputs')
-  await expect(page.locator('#h-recon_proteome')).toContainText(/Species detection names Homo first in this file: choose Human\./)
+  await expect(page.locator('#h-recon_proteome')).toContainText(/Species detection (ranks Homo first in this file; a ranking is no detection|calls Homo present in this file: choose Human)/)
 })
 
 test('database-6: Database reduction sends the whole shortlist recipe, and its texts name it', async ({ page }) => {
