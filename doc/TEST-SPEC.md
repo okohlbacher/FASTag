@@ -611,7 +611,7 @@ bridge (`slow`, `batch-fail`, `dia-refusal`, `big`, `existing`,
 | GUI-S-SUCCESS | Success: toast, tabs of the workflow, checks after the run |
 | GUI-S-PARTIAL | Partial: 'Reports may be partial', 'Asked for, but not written', batch with failures |
 | GUI-S-FAILURE | Failure: banner with FASTag's reason, log, copy command; refusal (exit 11) |
-| GUI-S-CANCELLED | Cancelled: CLI ended, partial outputs removed, History status |
+| GUI-S-CANCELLED | Cancelled: SIGTERM first, CLI ended, earlier outputs unchanged, only its temporary files removed, History status |
 | GUI-S-HUGE | Huge table: 10M rows, at most 200 in the DOM; 1M rows first-rows time on the real backend |
 | GUI-S-WITHHELD | Withheld: Outdated, Incomplete, Removed, Outputs overwritten |
 
@@ -795,7 +795,8 @@ the page shows the input probe's spectrum type instead.
   `alkylation_tags_out` have their Digest sections in `OUTPUT_VIEWS`,
   `KNOWN_GAPS` is empty (D-01 fixed by #164), the reopened run's Overview
   reads its kept log lines (D-02 fixed by #165), the atomic-write items are
-  enforced (#168), and `PENDING_DECISIONS` is all false.
+  enforced (#168), and `PENDING_DECISIONS` is false but for
+  `qcProfileCentroid` (mzML, owner).
 - Follow-ups:
   - **#165.** Re-run `oracle.test.mjs` and the live replay after any change
     to `products.ts`, `tasks.ts` or the bridges, because the workflow

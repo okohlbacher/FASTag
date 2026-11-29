@@ -213,8 +213,8 @@ test.describe('real-output replay', () => {
     const panel = page.locator('#tabpanel')
     await expect(panel.getByRole('heading', { level: 2 })).toContainText('Overview')
     await expect(panel).not.toContainText('Asked for, but not written')
-    // The figures that come from the reports are there (the species call).
-    await expect(panel).toContainText('Top genus')
+    // The figures that come from the reports are there (the species tile).
+    await expect(panel).toContainText('Species (genus level)')
     // And those of the log the record kept (D-02): the MS2 count of its summary line.
     const ms2 = /^(\d+) MS2 spectra, \d+ tags/m.exec(readFileSync(join(DIR, id!, '_stdout.txt'), 'utf8'))
     expect(ms2, 'the run printed no summary line').not.toBeNull()
@@ -247,10 +247,13 @@ test.describe('real-output replay', () => {
     await load(page, sp!)
     await page.locator('#tab-overview').click()
     const ov = await page.locator('#tabpanel').innerText()
+    // No suggestion block at all holds too (Characterize shows none). With
+    // one, the database row's value (overview.ts: "<organism> proteome" only
+    // from the decoy call, else "not suggested"), not words in its note:
+    // the fixture's species evidence is below the 200-spectrum cutoff.
     const settings = ov.split(/Suggested search settings/)[1]
-    // No suggestion block at all also holds; with one, no database line may come from the ranking.
-    const db = settings ? /^Database\b[^\n]*\n?[^\n]*/m.exec(settings)?.[0] ?? '' : ''
-    decision(info, 'noDatabaseFromRanking', !/(species )?ranking|top genus/i.test(db), `the suggested search settings name a database from the ranking: "${db.replace(/\s+/g, ' ')}"`)
+    const row = settings == null ? null : (/^database\b[^\n]*/im.exec(settings)?.[0] ?? '')
+    decision(info, 'noDatabaseFromRanking', row == null || /^database\s+not suggested\b/i.test(row), `the suggested database is "${(row ?? '').replace(/\s+/g, ' ')}"`)
   })
   test('decision 2: Run QC gives no verdict and says whether the spectra are profile or centroided', async ({ page }, info) => {
     const qc = runs.find((r) => r.includes('w2.qc'))

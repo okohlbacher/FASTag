@@ -47,7 +47,9 @@ export const OUTPUT_VIEWS = {
   alkylation_tags_out: { tab: 'digest', section: 'dg-alkt', label: 'Alkylation from tags' },
   check_header_out: { tab: 'digest', section: 'dg-charge', label: 'Precursor charge check' },
   // A file row under the Tags table (PR #164, D-01): reachable anywhere.
-  out_spectra: { anywhere: true, label: 'Spectra with tags' }
+  // Reveal only: the app opens no mzML or mzPeak with another app
+  // (reveal.rs may_open).
+  out_spectra: { anywhere: true, revealOnly: true, label: 'Spectra with tags' }
 }
 
 /// Outputs the GUI is known not to show yet (output/test-spec/DEFECTS.md):
@@ -294,7 +296,7 @@ const fileRow = (root) => {
     const bs = [...row.querySelectorAll('button')].filter((b) => b.title === e.path && visible(b) && !b.disabled)
     const open = bs.find((b) => /^Open .* with the default app$/.test(b.getAttribute('aria-label') || ''))
     const reveal = bs.find((b) => b !== open && norm(b.textContent).endsWith('(' + e.name + ')'))
-    if (open && reveal) return reveal
+    if (reveal && (open || e.revealOnly)) return reveal
   }
   return null
 }
@@ -363,7 +365,7 @@ return out
 /// The text holds @p value as a whole token: 139 is not found in 1,139.
 const token = (text, value) => {
   const v = String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  return new RegExp(`(^|[^\\w,.])${v}($|[^\\w,.])`).test(String(text || '').replace(/\s+/g, ' '))
+  return new RegExp(`(^|[^\\w,.])${v}($|[^\\w,.])`, 'i').test(String(text || '').replace(/\s+/g, ' '))
 }
 
 /// Compares what PROBE saw with numbers(@p e); returns the mismatches.

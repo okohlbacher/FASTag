@@ -780,6 +780,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
           <div className="tablewrap">
             {/* The Open buttons are the page header's: none here twice. */}
             <EmptyState title={cancelled ? 'No results: the last run was cancelled' : failedRun ? 'No results: the last run failed' : 'No results yet'}>
+              {failedRun && 'A failed run writes no output files, and earlier files stay as they were; its log says why (Show full log). '}
               Run FASTag in Setup, or open tags or a report of an earlier run with the buttons above.
             </EmptyState>
           </div>

@@ -396,6 +396,7 @@ export const FAQ: FaqEntry[] = [
     symptoms: <>The run fails with exit code 5 ("Cannot open output file", "Failed writing") or 6 ("name the same file").</>,
     causes: [
       <>The folder cannot be written to, or the disk is full (exit code 5).</>,
+      <>The folder takes no new file (read-only) although the output file in it could be written: FASTag writes every output under a temporary name and renames it, never in place, so it refuses the output (exit code 5).</>,
       <>Two outputs name the same file, or an output names the input file (exit code 6).</>
     ],
     fixes: [<>Choose another folder or file name under Output, or free disk space.</>]
@@ -410,7 +411,7 @@ export const FAQ: FaqEntry[] = [
       <>With "Spectra with tags" set, no spectrum had a tag to write, for example because no tag matched the sequence database.</>
     ],
     fixes: [
-      <>The desktop app treats exit code 13 as a failed run: it writes none of its output files, and an earlier file at an output path stays as it was. Clear the “Spectra with tags” output and run again to inspect the tags and reports. An absence of matching spectra does not show that the protein is absent. See <L to="faq-no-tags">Few or no tags</L>.</>
+      <>Exit code 13 is a failed run: FASTag writes none of its output files, not even the tags table, and an earlier file at an output path stays as it was; the log says why. Clear the “Spectra with tags” output and run again to inspect the tags and reports. An absence of matching spectra does not show that the protein is absent. See <L to="faq-no-tags">Few or no tags</L>.</>
     ]
   },
   {
@@ -418,7 +419,7 @@ export const FAQ: FaqEntry[] = [
     group: 'Files',
     question: 'The entrapment database is refused (exit code 13)',
     symptoms: <>The reason says the entrapment database shares its sequence space with the target database.</>,
-    causes: [<>Every tag that could match the <L to="gloss-entrapment">entrapment database</L> could also match the sequence database, so no chance rate can be estimated. The desktop app treats exit code 13 as a failed run: it writes none of its output files, and an earlier file at an output path stays as it was.</>],
+    causes: [<>Every tag that could match the <L to="gloss-entrapment">entrapment database</L> could also match the sequence database, so no chance rate can be estimated. Exit code 13 is a failed run: FASTag writes none of its output files, not even the tags table, and an earlier file at an output path stays as it was; the log says why.</>],
     fixes: [<>Choose a more distant organism for the entrapment database, for example archaea for a human sample.</>]
   },
   {
@@ -431,7 +432,7 @@ export const FAQ: FaqEntry[] = [
       <>Often the run was not digested with trypsin: with the <L to="param-shortlist_protease">Protease</L> set to trypsin and <L to="param-shortlist_force">Write for non-tryptic runs</L> on, the tryptic placement finds almost nothing in, for example, an Asp-N digest.</>
     ],
     fixes: [
-      <>Search the full database instead. If the protease is not trypsin, set the Protease (Inputs › About these spectra) to it or to auto. The desktop app treats exit code 13 as a failed run: it writes none of its output files, and an earlier file at an output path stays as it was.</>
+      <>Search the full database instead. If the protease is not trypsin, set the Protease (Inputs › About these spectra) to it or to auto. Exit code 13 is a failed run: FASTag writes none of its output files, not even the tags table, and an earlier file at an output path stays as it was; the log says why.</>
     ]
   },
 

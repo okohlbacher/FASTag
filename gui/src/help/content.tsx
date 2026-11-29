@@ -151,7 +151,10 @@ export const START: HelpPage = {
             notice or Help that is open closes first. Earlier results stay as they are until a run succeeds: FASTag
             writes each output under a temporary name beside it and gives it its real name only when the run
             finishes, so a cancelled or failed run leaves the files at its output paths unchanged and no half-written
-            table is later read as a result. The app deletes nothing at an output path; it removes only the run&apos;s
+            table is later read as a result. A run that fails writes nothing at all, whatever its exit code (13
+            included), not even the tags table; its log says why. An output in a folder that takes no new file (a
+            read-only folder) is refused with exit code 5, never written in place, and another hard link to an earlier
+            output keeps the old content. The app deletes nothing at an output path; it removes only the run&apos;s
             own temporary files. If an output file already exists, the app asks before the run whether to
             replace it. Closing the window or quitting while a run is in progress asks first: Cancel run and quit,
             or Keep running. More in{' '}

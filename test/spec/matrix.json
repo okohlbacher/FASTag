@@ -5474,7 +5474,7 @@
   },
   {
    "id": "GUI-S-CANCELLED",
-   "title": "Cancelled: CLI ended, partial outputs removed, History status",
+   "title": "Cancelled: SIGTERM first, CLI ended, earlier outputs unchanged, only its temporary files removed, History status",
    "tests": [
     "wd:e2e-tauri/app.test.mjs#cancel",
     "pw:safety.spec.ts",

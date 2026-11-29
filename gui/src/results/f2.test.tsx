@@ -377,6 +377,8 @@ describe('A-5 and A-6: a cancelled or failed run on the Results page', () => {
     await flush()
     expect(document.querySelector('.run-workflow')?.textContent).toBe('Characterize a run')
     expect(screen.getByText('No results: the last run failed')).toBeDefined()
+    // Owner decision 14: a failed run writes nothing; the log says why.
+    expect(document.body.textContent).toMatch(/A failed run writes no output files, and earlier files stay as they were; its log says why/)
     void mock
   })
   it('failed, adversarial: a later refusal, an old record, or another report on the page takes no workflow from it', async () => {

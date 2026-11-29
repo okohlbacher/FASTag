@@ -1005,13 +1005,17 @@ a signal arrives meanwhile, the outputs already renamed are put back, and
 FASTag exits with 5 (or ends by the signal). This covers every file option,
 the census files, `-write_ini` and the tool descriptions; a file that names
 another output names its final path (`-search_config_out` names `-fasta_out`).
-Limits: a rename gives the name a new file, so its permission bits are kept but
-not its owner or other hard links; a device or FIFO (`/dev/null`) is written
+The log explains a failure. Limits: a rename gives the name a new file, so its
+permission bits are kept but not its owner, and another hard link to the earlier
+file keeps the old content; a device or FIFO (`/dev/null`) is written
 directly; in a folder that takes no new file (read-only, with a writable
 output in it) the output cannot be written and the run fails with 5;
 `-stream` writes stdout and is not affected; `-log` is appended to as it goes
-(a log of a failed run is kept on purpose). A kill that cannot be caught
-(SIGKILL, `TerminateProcess`; the desktop app's Cancel) leaves the hidden
+(a log of a failed run is kept on purpose). The desktop app's Cancel and
+"Cancel run and quit" send SIGTERM first on macOS and Linux, so the run rolls
+back as above, and kill it only when it has not ended after 10 s. A kill that
+cannot be caught (SIGKILL, `TerminateProcess`; the desktop app's Cancel on
+Windows) leaves the hidden
 temporary files but no changed earlier output, unless it lands inside the
 final renames (milliseconds), when some outputs may be new and the backups of
 the others remain. The temporary files can be removed once no FASTag process

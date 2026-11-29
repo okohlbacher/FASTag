@@ -198,7 +198,8 @@ for example when the inputs are read-only. **Run N files** starts the queue; the
 lists the files with their state and log, and **Retry failed** runs the failed ones again.
 **Stop…**, in the run status at the top right, offers **Stop after this file**, **Stop now** or
 **Keep running** while a file is running; completed files keep their results. A cancelled or failed run never
-touches earlier results: FASTag gives an output its real name only when the run succeeds. Identifications cannot be given in Batch mode, since one file of identifications cannot
+touches earlier results: FASTag gives an output its real name only when the run succeeds. A failed run (any exit
+code but 0, 13 included) writes nothing, not even the tags table; its log says why. Identifications cannot be given in Batch mode, since one file of identifications cannot
 belong to every input.
 
 The **Summary** in the Batch view compares the files: one row per file, with the task's key
