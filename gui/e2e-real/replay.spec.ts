@@ -60,6 +60,14 @@ function tsv(text: string): { columns: string[]; rows: string[][] } {
   return { columns: (lines.shift() ?? '').split('\t'), rows: lines.map((l) => l.split('\t')) }
 }
 
+/// The lines of a run's log its History record keeps (history.rs
+/// summary_of_log): no per-spectrum warning, no empty line, the first and the
+/// last 200 of more than 400.
+function keptLines(log: string): string[] {
+  const kept = log.split(/\r?\n/).filter((l) => !l.startsWith('Warning: spectrum ') && l.trim() !== '')
+  return kept.length <= 400 ? kept : [...kept.slice(0, 200), ...kept.slice(-200)]
+}
+
 /// Load replay @p id into the simulated backend as one finished run.
 async function load(page: Page, id: string): Promise<{ man: Replay; dir: string; outputs: Record<string, string> }> {
   const man = JSON.parse(readFileSync(join(DIR, id, 'replay.json'), 'utf8')) as Replay
@@ -94,7 +102,10 @@ async function load(page: Page, id: string): Promise<{ man: Replay; dir: string;
     cleanup: { removed: [], renamed: [], failed: [] },
     params,
     tags: ntags ? Number(ntags[1]) : tags.rows.length,
-    workflow: man.workflow
+    workflow: man.workflow,
+    // The log lines the record keeps for its Overview (history.rs
+    // summary_of_log, D-02): no per-spectrum warnings, at most 400.
+    summary: keptLines(stdout)
   }
   await page.goto('/?fixture=default')
   await page.waitForFunction(() => !!window.__fastagE2E)
@@ -192,7 +203,7 @@ test.describe('real-output replay', () => {
   // line)" for a run that printed one. The test asserts the defect's own
   // symptom, so anything else that breaks (History > Open, the Overview)
   // fails it, and so does the fix: then assert the MS/MS count instead.
-  test('Overview of a real run opened from History: its figures from the files (known defect D-02)', async ({ page }, info) => {
+  test('Overview of a real run opened from History: its figures from the files and its kept log (D-02, fixed by PR #165)', async ({ page }) => {
     const id = runs.find((r) => r.includes('w7.characterize')) ?? runs[0]
     test.skip(!id, 'no replay')
     await load(page, id)
@@ -204,8 +215,11 @@ test.describe('real-output replay', () => {
     await expect(panel).not.toContainText('Asked for, but not written')
     // The figures that come from the reports are there (the species call).
     await expect(panel).toContainText('Top genus')
-    info.annotations.push({ type: 'known defect', description: 'D-02: the log figures of a reopened run read "not in the log"' })
-    await expect(panel, 'D-02 is fixed? Then check the MS/MS count of the log here and drop the marker').toContainText('MS2 spectra–not in the log (no summary line)')
+    // And those of the log the record kept (D-02): the MS2 count of its summary line.
+    const ms2 = /^(\d+) MS2 spectra, \d+ tags/m.exec(readFileSync(join(DIR, id!, '_stdout.txt'), 'utf8'))
+    expect(ms2, 'the run printed no summary line').not.toBeNull()
+    await expect(panel).not.toContainText('not in the log (no summary line)')
+    await expect(panel).toContainText(Number(ms2![1]).toLocaleString('en-US'))
   })
 
   // The owner's decisions (output/ui-test-1.16.5/DECISIONS.md), one test each:

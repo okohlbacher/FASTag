@@ -43,35 +43,31 @@ export const OUTPUT_VIEWS = {
   label_out: { tab: 'digest', section: 'dg-label', label: 'Label report' },
   alkylation_out: { tab: 'digest', section: 'dg-alk', label: 'Alkylation report' },
   glyco_out: { tab: 'glyco', label: 'Glycopeptide report', count: 'table' },
-  // No view of their own (yet): the invariant still asks for each to be
-  // reachable, as a view or as a file row anywhere in Results (GUI-V-01).
-  alkylation_tags_out: { anywhere: true, label: 'Alkylation from tags' },
-  check_header_out: { anywhere: true, label: 'Precursor charge check' },
+  // Digest sections of their own since PR #164 (B-1 of the 1.16.5 UI test).
+  alkylation_tags_out: { tab: 'digest', section: 'dg-alkt', label: 'Alkylation from tags' },
+  check_header_out: { tab: 'digest', section: 'dg-charge', label: 'Precursor charge check' },
+  // A file row under the Tags table (PR #164, D-01): reachable anywhere.
   out_spectra: { anywhere: true, label: 'Spectra with tags' }
 }
 
 /// Outputs the GUI is known not to show yet (output/test-spec/DEFECTS.md):
 /// the specs report them as known defects instead of failing, and fail when
 /// one becomes visible, so the entry is removed with the fix.
-export const KNOWN_GAPS = {
-  // PR #164 (B-1 of the 1.16.5 UI test) shows these two on the Digest tab:
-  // after it merges, give them their section in OUTPUT_VIEWS and drop them here.
-  check_header_out: 'D-01 (PR #164)',
-  alkylation_tags_out: 'D-01 (PR #164)',
-  out_spectra: 'D-01'
-}
+export const KNOWN_GAPS = {}
+// D-01 (-out_spectra, -check_header_out, -alkylation_tags_out) is fixed by
+// PR #164 on the integration branch of the 1.16.5 GUI fixes.
 
 /// The owner's GUI decisions (output/ui-test-1.16.5/DECISIONS.md, 2026-11-29)
-/// that main does not implement yet; the integration branch of PRs #163-#166
-/// does. While one is pending, replay.spec.ts records what the page shows
-/// instead of failing; set it false when that branch is merged.
+/// that a tree does not implement yet. While one is pending, replay.spec.ts
+/// records what the page shows instead of failing. All are implemented since
+/// the integration branch of PRs #163-#169, so every one is checked strictly.
 ///   speciesDisplay: below SPECIES_DISPLAY_MIN spectra the ranking shows
 ///     "too little evidence" (decision 1; the GUI's 1,000 cutoff goes)
 ///   noDatabaseFromRanking: no search database is suggested from a ranking (1)
 ///   qcProfileCentroid: the QC page says whether the spectra are profile or
 ///     centroided (2; holds on main, checked strictly)
 /// Decision 2's "no verdict" holds on main too and is checked strictly.
-export const PENDING_DECISIONS = { speciesDisplay: true, noDatabaseFromRanking: true, qcProfileCentroid: false }
+export const PENDING_DECISIONS = { speciesDisplay: false, noDatabaseFromRanking: false, qcProfileCentroid: false }
 /// The CLI species call's cutoff, the one display rule of decision 1.
 export const SPECIES_DISPLAY_MIN = 200
 

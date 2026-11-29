@@ -29,6 +29,7 @@ import os
 import platform as _platform
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -438,8 +439,16 @@ class Runner:
         argv += [self.subst(str(x), cdir) for x in c.get("args", [])]
         timeout = c.get("timeout", 600)
         stdin = subprocess.DEVNULL
+        # Earlier outputs (CLI-X-21): files the case folder holds before the run.
+        for rel, text in (c.get("seed") or {}).items():
+            with open(os.path.join(cdir, rel), "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+        env = dict(self.env, **{k: str(v) for k, v in (c.get("env") or {}).items()}) if c.get("env") else self.env
         try:
-            r = subprocess.run(argv, cwd=cdir, capture_output=True, text=True, timeout=timeout, env=self.env, stdin=stdin, encoding="utf-8", errors="replace")
+            if c.get("kill"):
+                r = self._run_killed(c["kill"], argv, cdir, env, timeout)
+            else:
+                r = subprocess.run(argv, cwd=cdir, capture_output=True, text=True, timeout=timeout, env=env, stdin=stdin, encoding="utf-8", errors="replace")
         except subprocess.TimeoutExpired:
             return [f"timed out after {timeout} s"], argv
         with open(os.path.join(cdir, "_stdout.txt"), "w", encoding="utf-8") as f:
@@ -472,6 +481,33 @@ class Runner:
                 notes.append(f"[{alt.get('label', '?')}] " + "; ".join(e[:3]))
             return ["no alternative held: " + " | ".join(notes)], argv
         return self._expect(exp, r, ctx, c), argv
+
+    def _run_killed(self, kill: dict, argv: list[str], cdir: str, env: dict, timeout: float) -> subprocess.CompletedProcess:
+        """Start the CLI, wait until its output matches kill.when (a regex;
+        e.g. the hold-before-commit test hook's line), then send kill.signal
+        (TERM or KILL) and wait for it to end (CLI-X-21, CLI-X-22)."""
+        out_p, err_p = os.path.join(cdir, "_stdout.txt"), os.path.join(cdir, "_stderr.txt")
+        with open(out_p, "w", encoding="utf-8") as fo, open(err_p, "w", encoding="utf-8") as fe:
+            proc = subprocess.Popen(argv, cwd=cdir, stdout=fo, stderr=fe, env=env, stdin=subprocess.DEVNULL)
+            t0, seen = time.time(), False
+            while proc.poll() is None and time.time() - t0 < timeout:
+                text = open(out_p, encoding="utf-8", errors="replace").read() + open(err_p, encoding="utf-8", errors="replace").read()
+                if re.search(kill["when"], text, re.M):
+                    seen = True
+                    break
+                time.sleep(0.05)
+            if proc.poll() is None:
+                proc.send_signal(getattr(signal, "SIG" + kill.get("signal", "TERM")) if seen else signal.SIGKILL)
+            try:
+                proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait()
+        stdout = open(out_p, encoding="utf-8", errors="replace").read()
+        stderr = open(err_p, encoding="utf-8", errors="replace").read()
+        if not seen:
+            stderr += f"\nspecrun: the run never printed /{kill['when']}/ (ended or timed out first)\n"
+        return subprocess.CompletedProcess(argv, proc.returncode if seen else 999, stdout, stderr)
 
     def _expect(self, exp: dict, r: subprocess.CompletedProcess, ctx: C.Ctx, c: dict) -> list[str]:
         errs: list[str] = []

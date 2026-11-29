@@ -2142,6 +2142,199 @@
    }
   },
   {
+   "id": "cli.x.atomic-ok",
+   "covers": [
+    "CLI-X-22",
+    "CLI-X-23"
+   ],
+   "tier": "fast",
+   "in": "ecoli-mzml",
+   "seed": {
+    "run.tags.tsv": "earlier tags\n"
+   },
+   "args": [
+    "-recon_fasta",
+    "{fixture:shortlist-fasta}",
+    "-shortlist_out",
+    "run.shortlist.tsv",
+    "-fasta_out",
+    "run.reduced.fasta",
+    "-search_config_out",
+    "run.search.params",
+    "-search_engine",
+    "comet",
+    "-tag_length",
+    "4",
+    "-extension",
+    "6",
+    "-shortlist_min_spectra",
+    "1"
+   ],
+   "outputs": {
+    "run.tags.tsv": {
+     "contract": "tags"
+    },
+    "run.search.params": {
+     "contract": "params",
+     "keys": [
+      "database_name"
+     ]
+    }
+   },
+   "invariants": [
+    {
+     "check": "no_temporaries"
+    },
+    {
+     "check": "no_temp_names"
+    },
+    {
+     "check": "config_names_fasta",
+     "config": "run.search.params",
+     "fasta": "run.reduced.fasta"
+    }
+   ]
+  },
+  {
+   "id": "cli.x.atomic-fail",
+   "covers": [
+    "CLI-X-21",
+    "CLI-X-22",
+    "CLI-X-09"
+   ],
+   "tier": "fast",
+   "in": "dia-like",
+   "seed": {
+    "run.tags.tsv": "earlier tags\n",
+    "run.qc.tsv": "earlier qc\n"
+   },
+   "args": [
+    "-qc_out",
+    "run.qc.tsv"
+   ],
+   "expect": {
+    "exit": 11,
+    "stderr": [
+     "^FASTAG_REFUSED reason=raw_dia"
+    ]
+   },
+   "invariants": [
+    {
+     "check": "seeds_unchanged"
+    },
+    {
+     "check": "no_temporaries"
+    }
+   ]
+  },
+  {
+   "id": "cli.x.atomic-fail-commit",
+   "covers": [
+    "CLI-X-21",
+    "CLI-X-22"
+   ],
+   "in": "ecoli-mzml",
+   "seed": {
+    "run.tags.tsv": "earlier tags\n",
+    "run.qc.tsv": "earlier qc\n"
+   },
+   "env": {
+    "FASTAG_TEST_HOOKS": "1",
+    "FASTAG_TEST_FAIL_RENAME": "run.tags.tsv"
+   },
+   "args": [
+    "-qc_out",
+    "run.qc.tsv"
+   ],
+   "expect": {
+    "exit": 5
+   },
+   "invariants": [
+    {
+     "check": "seeds_unchanged"
+    },
+    {
+     "check": "no_temporaries"
+    }
+   ]
+  },
+  {
+   "id": "cli.x.atomic-kill",
+   "covers": [
+    "CLI-X-21"
+   ],
+   "platforms": [
+    "macos-arm64",
+    "linux-x64",
+    "linux-arm64"
+   ],
+   "in": "ecoli-mzml",
+   "seed": {
+    "run.tags.tsv": "earlier tags\n",
+    "run.qc.tsv": "earlier qc\n"
+   },
+   "env": {
+    "FASTAG_TEST_HOOKS": "1",
+    "FASTAG_TEST_HOLD_BEFORE_COMMIT": "300"
+   },
+   "kill": {
+    "when": "^FASTAG_TEST hold_before_commit",
+    "signal": "KILL"
+   },
+   "args": [
+    "-qc_out",
+    "run.qc.tsv"
+   ],
+   "expect": {
+    "exit": -9
+   },
+   "invariants": [
+    {
+     "check": "seeds_unchanged"
+    }
+   ]
+  },
+  {
+   "id": "cli.x.atomic-term",
+   "covers": [
+    "CLI-X-21",
+    "CLI-X-22"
+   ],
+   "platforms": [
+    "macos-arm64",
+    "linux-x64",
+    "linux-arm64"
+   ],
+   "in": "ecoli-mzml",
+   "seed": {
+    "run.tags.tsv": "earlier tags\n",
+    "run.qc.tsv": "earlier qc\n"
+   },
+   "env": {
+    "FASTAG_TEST_HOOKS": "1",
+    "FASTAG_TEST_HOLD_BEFORE_COMMIT": "300"
+   },
+   "kill": {
+    "when": "^FASTAG_TEST hold_before_commit",
+    "signal": "TERM"
+   },
+   "args": [
+    "-qc_out",
+    "run.qc.tsv"
+   ],
+   "expect": {
+    "exit": -15
+   },
+   "invariants": [
+    {
+     "check": "seeds_unchanged"
+    },
+    {
+     "check": "no_temporaries"
+    }
+   ]
+  },
+  {
    "id": "cli.x.unbounded",
    "covers": [
     "CLI-X-19"
@@ -4619,21 +4812,24 @@
    "id": "CLI-X-21",
    "title": "Atomic writes: an existing output survives a run that fails or is killed (same bytes before and after) (F4)",
    "tests": [
-    "pending:F4 feat/cli-atomic-writes: cases cli.x.atomic-fail (write run.tags.tsv, run again with a refused option / a corrupt input: the file keeps its bytes) and cli.x.atomic-kill (kill the CLI mid-run on a repeated fixture: the earlier outputs keep their bytes)"
+    "case:^cli\\.x\\.atomic-(fail|fail-commit|kill|term)$",
+    "ctest:atomic_outputs_cli_test"
    ]
   },
   {
    "id": "CLI-X-22",
    "title": "Atomic writes: no temporary file remains after a success, a failure or a kill (F4)",
    "tests": [
-    "pending:F4 feat/cli-atomic-writes: the same cases assert that the case folder holds only the declared outputs (no *.tmp, *.part or hidden temporaries)"
+    "case:^cli\\.x\\.atomic-(ok|fail|fail-commit|term)$",
+    "ctest:atomic_outputs_cli_test"
    ]
   },
   {
    "id": "CLI-X-23",
    "title": "Atomic writes: engine configurations and reports name the final output paths, never a temporary (F4)",
    "tests": [
-    "pending:F4 feat/cli-atomic-writes: config_names_fasta and the long-form run/input rows already check the final names; add a check that no output names a temporary path"
+    "case:^cli\\.x\\.atomic-ok$",
+    "ctest:atomic_outputs_cli_test"
    ]
   },
   {
@@ -4761,9 +4957,9 @@
    "id": "GUI-W-SHIFT-INPUTS",
    "title": "Mass-shift survey: Inputs (FASTA or shipped proteome, none)",
    "tests": [
-    "pw:wizard.spec.ts#Mass-shift survey: the FASTA is optional, a wrong extension",
+    "pw:wizard.spec.ts#Mass-shift survey: the FASTA is one of three database choices, a wrong extension warns",
     "pw:setup.spec.ts#Mass-shift survey: without a database only the tags run",
-    "vitest:setup/massShiftNoDb.app.test.tsx#Run is not blocked; the shift reports say they need"
+    "vitest:setup/massShiftNoDb.app.test.tsx#Run waits for the database choice; None runs the tags only"
    ]
   },
   {
@@ -4945,7 +5141,7 @@
    "title": "Characterize: Task",
    "tests": [
     "pw:workflow-tabs.spec.ts#the tabs of its run, in its order",
-    "vitest:setup/wizard.app.test.tsx#tiles are buttons in lists under their group; arrows move"
+    "vitest:setup/wizard.app.test.tsx#tiles are radios in lists under their group; arrows move"
    ]
   },
   {
@@ -5110,8 +5306,8 @@
    "id": "GUI-R-SHIFT-GAPS",
    "title": "Mass shifts: mass-gap chart (view, range, UniMod marks)",
    "tests": [
-    "pw:p4c.spec.ts#the mass-gap chart: thin sticks, UniMod marks, legend",
-    "vitest:results/viewers.test.tsx#the three ranges: the modification window (default)",
+    "pw:p4c.spec.ts#the mass-gap chart: thin sticks, Unimod marks, legend",
+    "vitest:results/viewers.test.tsx#the three ranges: every gap",
     "vitest:results/viewers.test.tsx#draws one thin stick per gap peak in range"
    ]
   },
@@ -5268,6 +5464,22 @@
    ]
   },
   {
+   "id": "GUI-V-03",
+   "title": "Precursor charge check (-check_header_out) is a Digest section of its own (PR #164, B-1; was D-01)",
+   "tests": [
+    "replay:every output",
+    "vitest:results/f2.test.tsx#B-1"
+   ]
+  },
+  {
+   "id": "GUI-V-04",
+   "title": "Alkylation from tags (-alkylation_tags_out) is a Digest section of its own (PR #164, B-1; was D-01)",
+   "tests": [
+    "replay:every output",
+    "vitest:results/f2.test.tsx#B-1"
+   ]
+  },
+  {
    "id": "GUI-N-01",
    "title": "Tags: 'Showing X of Y' total = rows of the tags file",
    "tests": [
@@ -5334,7 +5546,11 @@
    "id": "GUI-RT-03",
    "title": "Import settings from an INI (PR #165) restores the form",
    "tests": [
-    "pending:INI import arrives with PR #165 (setup/iniImport.test.ts, setup/importSettings.app.test.tsx); point the references there after it merges"
+    "vitest:setup/iniImport.test.ts",
+    "vitest:setup/importSettings.app.test.tsx",
+    "cargo:src/ini.rs#settings_files_are_read_and_written_only_as_settings",
+    "cargo:src/drop.rs#a_dropped_ini_or_preset_file_is_a_settings_import",
+    "pw:f1-setup-run.spec.ts#B-2"
    ]
   },
   {
@@ -5426,16 +5642,19 @@
   },
   {
    "id": "GUI-D-01",
-   "title": "Species ranking display: one rule, the CLI call's 200-spectrum cutoff on the spectra that contributed evidence; below it the ranking reads 'too little evidence' (decision 1; pending on main)",
+   "title": "Species ranking display: one rule, the CLI call's 200-spectrum cutoff on the spectra that contributed evidence; below it the ranking reads 'too little evidence' (decision 1)",
    "tests": [
-    "replay:decision 1a"
+    "replay:decision 1a",
+    "vitest:results/overview.test.ts#owner decision 1",
+    "vitest:setup/proteomeHint.test.ts"
    ]
   },
   {
    "id": "GUI-D-02",
-   "title": "No search database is suggested from a species ranking (decision 1; pending on main)",
+   "title": "No search database is suggested from a species ranking (decision 1)",
    "tests": [
-    "replay:decision 1b"
+    "replay:decision 1b",
+    "vitest:results/overview.test.ts#a database only from the decoy species call, never from a ranking"
    ]
   },
   {

@@ -588,6 +588,56 @@ cases:
     ini: {from: "{case:cli.m.write-ini/fastag.ini}", to: run.ini, set: {in: "{fixture:ecoli-mzml}", out: run.tags.tsv, res_conf: "true", extension: "3", threads: "2"}}
     args: [-ini, run.ini]
     same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
+  # Atomic writes (owner decision 12; track F4, PR #168; doc 4.7): an earlier
+  # output keeps its bytes whatever ends the run, and no temporary is left.
+  # The failure at the commit and the hold before it use the CLI's test hooks
+  # (FASTAG_TEST_HOOKS=1), as test/atomic_outputs_cli_test.sh does.
+  - id: cli.x.atomic-ok
+    covers: [CLI-X-22, CLI-X-23]
+    tier: fast
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n"}
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+    outputs: {run.tags.tsv: {contract: tags}, run.search.params: {contract: params, keys: [database_name]}}
+    invariants: [{check: no_temporaries}, {check: no_temp_names}, {check: config_names_fasta, config: run.search.params, fasta: run.reduced.fasta}]
+  - id: cli.x.atomic-fail
+    covers: [CLI-X-21, CLI-X-22, CLI-X-09]
+    tier: fast
+    in: dia-like
+    seed: {run.tags.tsv: "earlier tags\n", run.qc.tsv: "earlier qc\n"}
+    args: [-qc_out, run.qc.tsv]
+    expect: {exit: 11, stderr: ['^FASTAG_REFUSED reason=raw_dia']}
+    invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
+  - id: cli.x.atomic-fail-commit
+    covers: [CLI-X-21, CLI-X-22]
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n", run.qc.tsv: "earlier qc\n"}
+    env: {FASTAG_TEST_HOOKS: "1", FASTAG_TEST_FAIL_RENAME: run.tags.tsv}
+    args: [-qc_out, run.qc.tsv]
+    expect: {exit: 5}
+    invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
+  - id: cli.x.atomic-kill
+    covers: [CLI-X-21]
+    platforms: [macos-arm64, linux-x64, linux-arm64]
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n", run.qc.tsv: "earlier qc\n"}
+    env: {FASTAG_TEST_HOOKS: "1", FASTAG_TEST_HOLD_BEFORE_COMMIT: "300"}
+    kill: {when: '^FASTAG_TEST hold_before_commit', signal: KILL}
+    args: [-qc_out, run.qc.tsv]
+    # SIGKILL leaves the hidden temporaries (FIX-F4.md residual; the GUI
+    # removes a killed child's by its pid): only the earlier files are checked.
+    expect: {exit: -9}
+    invariants: [{check: seeds_unchanged}]
+  - id: cli.x.atomic-term
+    covers: [CLI-X-21, CLI-X-22]
+    platforms: [macos-arm64, linux-x64, linux-arm64]
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n", run.qc.tsv: "earlier qc\n"}
+    env: {FASTAG_TEST_HOOKS: "1", FASTAG_TEST_HOLD_BEFORE_COMMIT: "300"}
+    kill: {when: '^FASTAG_TEST hold_before_commit', signal: TERM}
+    args: [-qc_out, run.qc.tsv]
+    expect: {exit: -15}
+    invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
   - id: cli.x.unbounded
     covers: [CLI-X-19]
     xfail: {id: D-03, match: '^timed out after 120 s$'}
@@ -912,10 +962,10 @@ items:
   - {id: CLI-X-16, title: "Exhaustive workflow x spectra format (6 x 3)", tests: ["case:^cli\\.gen\\.wf-x-format"]}
   - {id: CLI-X-17, title: "GUI manifest equals the CLI's option list (params.generated.json vs -write_ini)", tests: ["case:^cli\\.m\\.write-ini"]}
   - {id: CLI-X-20, title: "Options removed in 1.14 are accepted and change nothing (old command lines and INI files keep working)", tests: ["case:^cli\\.x\\.removed-options"]}
-  # Atomic writes (owner decision; track F4, branch feat/cli-atomic-writes, not merged): pending until F4 merges.
-  - {id: CLI-X-21, title: "Atomic writes: an existing output survives a run that fails or is killed (same bytes before and after) (F4)", tests: ["pending:F4 feat/cli-atomic-writes: cases cli.x.atomic-fail (write run.tags.tsv, run again with a refused option / a corrupt input: the file keeps its bytes) and cli.x.atomic-kill (kill the CLI mid-run on a repeated fixture: the earlier outputs keep their bytes)"]}
-  - {id: CLI-X-22, title: "Atomic writes: no temporary file remains after a success, a failure or a kill (F4)", tests: ["pending:F4 feat/cli-atomic-writes: the same cases assert that the case folder holds only the declared outputs (no *.tmp, *.part or hidden temporaries)"]}
-  - {id: CLI-X-23, title: "Atomic writes: engine configurations and reports name the final output paths, never a temporary (F4)", tests: ["pending:F4 feat/cli-atomic-writes: config_names_fasta and the long-form run/input rows already check the final names; add a check that no output names a temporary path"]}
+  # Atomic writes (owner decision 12; track F4, PR #168, on the integration branch).
+  - {id: CLI-X-21, title: "Atomic writes: an existing output survives a run that fails or is killed (same bytes before and after) (F4)", tests: ["case:^cli\\.x\\.atomic-(fail|fail-commit|kill|term)$", "ctest:atomic_outputs_cli_test"]}
+  - {id: CLI-X-22, title: "Atomic writes: no temporary file remains after a success, a failure or a kill (F4)", tests: ["case:^cli\\.x\\.atomic-(ok|fail|fail-commit|term)$", "ctest:atomic_outputs_cli_test"]}
+  - {id: CLI-X-23, title: "Atomic writes: engine configurations and reports name the final output paths, never a temporary (F4)", tests: ["case:^cli\\.x\\.atomic-ok$", "ctest:atomic_outputs_cli_test"]}
   - {id: CLI-X-19, title: "Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap)", tests: ["case:^cli\\.x\\.unbounded"]}
   - {id: CLI-X-18, title: "Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest)", tests: ["case:^cli\\.gen\\.oat"]}
 
@@ -933,7 +983,7 @@ items:
   - {id: GUI-W-QC-RUN, title: "Run QC: a real run", tests: ["wd:e2e-real/visibility.test.mjs#run-qc"]}
   - {id: GUI-W-QC-RESULTS, title: "Run QC: every output visible, numbers equal", tests: ["replay:run-qc", "wd:e2e-real/visibility.test.mjs#run-qc", "pw:qc-tiles.spec.ts"]}
   - {id: GUI-W-SHIFT-TASK, title: "Mass-shift survey: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
-  - {id: GUI-W-SHIFT-INPUTS, title: "Mass-shift survey: Inputs (FASTA or shipped proteome, none)", tests: ["pw:wizard.spec.ts#Mass-shift survey: the FASTA is optional, a wrong extension", "pw:setup.spec.ts#Mass-shift survey: without a database only the tags run", "vitest:setup/massShiftNoDb.app.test.tsx#Run is not blocked; the shift reports say they need"]}
+  - {id: GUI-W-SHIFT-INPUTS, title: "Mass-shift survey: Inputs (FASTA or shipped proteome, none)", tests: ["pw:wizard.spec.ts#Mass-shift survey: the FASTA is one of three database choices, a wrong extension warns", "pw:setup.spec.ts#Mass-shift survey: without a database only the tags run", "vitest:setup/massShiftNoDb.app.test.tsx#Run waits for the database choice; None runs the tags only"]}
   - {id: GUI-W-SHIFT-SETTINGS, title: "Mass-shift survey: Settings", tests: ["pending:no test checks the Mass-shift survey Settings fields database, extension or missed cleavages; the tests only save a preset or Export INI from that step"]}
   - {id: GUI-W-SHIFT-OUTPUTS, title: "Mass-shift survey: products and their wiring (needs recon)", tests: ["pw:setup.spec.ts#the placements stay while the mass-shift table needs them", "vitest:setup/plan.test.tsx#checking the mass-shift table also checks the placements", "vitest:setup/massShiftNoDb.app.test.tsx#sends the tags run only, with the shift reports off"]}
   - {id: GUI-W-SHIFT-RUN, title: "Mass-shift survey: a real run", tests: ["wd:e2e-real/visibility.test.mjs#mass-shift"]}
@@ -956,7 +1006,7 @@ items:
   - {id: GUI-W-TRIAGE-OUTPUTS, title: "Triage: products (census wiring)", tests: ["pw:setup-1.16.2.spec.ts#database-5: unchecking the ranking takes -census_score out", "vitest:setup/products.test.ts#the ranking takes census_score back; the table keeps census", "vitest:setup/round2.app.test.tsx#the ranked spectra need the identifiability table"]}
   - {id: GUI-W-TRIAGE-RUN, title: "Triage: a real run", tests: ["wd:e2e-real/visibility.test.mjs#triage"]}
   - {id: GUI-W-TRIAGE-RESULTS, title: "Triage: every output visible, numbers equal", tests: ["replay:triage", "wd:e2e-real/visibility.test.mjs#triage", "pw:triage-overview.spec.ts"]}
-  - {id: GUI-W-CHAR-TASK, title: "Characterize: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "vitest:setup/wizard.app.test.tsx#tiles are buttons in lists under their group; arrows move"]}
+  - {id: GUI-W-CHAR-TASK, title: "Characterize: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "vitest:setup/wizard.app.test.tsx#tiles are radios in lists under their group; arrows move"]}
   - {id: GUI-W-CHAR-INPUTS, title: "Characterize: Inputs", tests: ["pw:wizard.spec.ts#Characterize: Tag placements turned on under Advanced make", "vitest:setup/wizard.app.test.tsx#Characterize with Tag placements turned on under Advanced", "pw:wizard.spec.ts#the Instrument select and the one-entry Fixed modifications"]}
   - {id: GUI-W-CHAR-SETTINGS, title: "Characterize: Settings", tests: ["pw:setup.spec.ts#the workflow row counts what differs, and Reset takes it"]}
   - {id: GUI-W-CHAR-OUTPUTS, title: "Characterize: products (alkylation raise)", tests: ["vitest:setup/plan.test.tsx#the alkylation report raises Extension to 3 on a shipped", "vitest:results/round6.test.tsx#raises to 3 alone; not with placements, a hand-off output", "vitest:results/round10.test.tsx#before and after the tick, with a link to the field"]}
@@ -977,7 +1027,7 @@ items:
   - {id: GUI-R-SHIFT-TABLE, title: "Mass shifts › Mass-shift table = delta rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
   - {id: GUI-R-SHIFT-RESIDUE, title: "Mass shifts › By residue (matrix, pooled tables, export)", tests: ["pw:residue-matrix.spec.ts#By residue: the rows and totals of the survey, most spectra", "pw:residue-matrix.spec.ts#writes the rows and columns shown, in the order shown", "pw:residue-matrix-pool.spec.ts#Pooled: four lens tables, rows and sums as the files pool"]}
   - {id: GUI-R-SHIFT-IDS, title: "Mass shifts › Identifications (mzTab); idXML/mzid as file rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
-  - {id: GUI-R-SHIFT-GAPS, title: "Mass shifts: mass-gap chart (view, range, UniMod marks)", tests: ["pw:p4c.spec.ts#the mass-gap chart: thin sticks, UniMod marks, legend", "vitest:results/viewers.test.tsx#the three ranges: the modification window (default)", "vitest:results/viewers.test.tsx#draws one thin stick per gap peak in range"]}
+  - {id: GUI-R-SHIFT-GAPS, title: "Mass shifts: mass-gap chart (view, range, UniMod marks)", tests: ["pw:p4c.spec.ts#the mass-gap chart: thin sticks, Unimod marks, legend", "vitest:results/viewers.test.tsx#the three ranges: every gap", "vitest:results/viewers.test.tsx#draws one thin stick per gap peak in range"]}
   - {id: GUI-R-SHIFT-SPECTRA, title: "Mass shifts: Spectra per mass shift, Mass-shift accounting", tests: ["replay:mass-shift"]}
   - {id: GUI-R-SPECIES, title: "Species: Taxon ranking = file rows", tests: ["replay:species", "wd:e2e-tauri/windows.test.mjs#characterize"]}
   - {id: GUI-R-SHORTLIST, title: "Shortlist: table = file rows, files reduced FASTA and engine configuration", tests: ["replay:db-reduction"]}
@@ -998,6 +1048,8 @@ items:
   # ---- GUI: invariants (doc 7.4)
   - {id: GUI-V-01, title: "Every output the CLI writes for a run is visible: a view, or a file row with Reveal/Open", tests: ["replay:every output", "wd:e2e-real/visibility.test.mjs#every output"]}
   - {id: GUI-V-02, title: "The oracle knows every output option of the manifest", tests: ["node:e2e-real/oracle.test.mjs#every output-file option of the manifest has a view"]}
+  - {id: GUI-V-03, title: "Precursor charge check (-check_header_out) is a Digest section of its own (PR #164, B-1; was D-01)", tests: ["replay:every output", "vitest:results/f2.test.tsx#B-1"]}
+  - {id: GUI-V-04, title: "Alkylation from tags (-alkylation_tags_out) is a Digest section of its own (PR #164, B-1; was D-01)", tests: ["replay:every output", "vitest:results/f2.test.tsx#B-1"]}
   - {id: GUI-N-01, title: "Tags: 'Showing X of Y' total = rows of the tags file", tests: ["replay:numbers", "wd:e2e-real/visibility.test.mjs#numbers"]}
   - {id: GUI-N-02, title: "QC: the tiles show the file's values (count_ms2, instrument, whole tokens)", tests: ["replay:numbers", "pw:qc-tiles.spec.ts"]}
   - {id: GUI-N-03, title: "Tables (shortlist, triage, placements, mass-shift, glyco): 'N rows' = file rows", tests: ["replay:numbers", "pw:workflow-counts.spec.ts"]}
@@ -1007,7 +1059,7 @@ items:
   # ---- GUI: round trips (doc 7.5)
   - {id: GUI-RT-01, title: "Presets: save, load, diff over the workflow", tests: ["pw:setup.spec.ts#a preset saves its diff over the workflow and no paths", "vitest:setup/presetDiff.test.ts#a preset stores only the diff over its base, no input paths", "vitest:setup/presetDiff.test.ts#applying a preset gives its base plus its diff"]}
   - {id: GUI-RT-02, title: "Export INI… writes the request; the CLI runs it", tests: ["pw:setup.spec.ts", "vitest:setup/setupScreen.app.test.tsx#Export INI"]}
-  - {id: GUI-RT-03, title: "Import settings from an INI (PR #165) restores the form", tests: ["pending:INI import arrives with PR #165 (setup/iniImport.test.ts, setup/importSettings.app.test.tsx); point the references there after it merges"]}
+  - {id: GUI-RT-03, title: "Import settings from an INI (PR #165) restores the form", tests: ["vitest:setup/iniImport.test.ts", "vitest:setup/importSettings.app.test.tsx", "cargo:src/ini.rs#settings_files_are_read_and_written_only_as_settings", "cargo:src/drop.rs#a_dropped_ini_or_preset_file_is_a_settings_import", "pw:f1-setup-run.spec.ts#B-2"]}
   - {id: GUI-RT-04, title: "History: Re-run sends the recorded params; Settings into form", tests: ["vitest:shell/history.app.test.tsx#Re-run starts the recorded run with its own parameters", "pw:history.spec.ts#Re-run records the same command line", "pw:history.spec.ts#Settings into form puts a recorded run back into Setup"]}
   - {id: GUI-RT-05, title: "Copy command line = the argv Run starts = History argv", tests: ["pw:history.spec.ts#Copy command in History equals the argv the run was started", "vitest:setup/wizard.app.test.tsx#the command preview of step 4 is the command line Run starts", "vitest:setup/setupScreen.app.test.tsx#Copy command copies the command line the run is given"]}
   - {id: GUI-RT-06, title: "Last-used session offered at start", tests: ["pw:safety.spec.ts#last-used is an offer: a fresh start runs with defaults", "vitest:safety.test.tsx#a fresh start runs with the defaults; the chip names"]}
@@ -1020,8 +1072,8 @@ items:
   - {id: GUI-WS-01, title: "Minimum window 960x600: no sideways scroll, tabs reachable", tests: ["pw:layout.spec.ts", "pw:themes.spec.ts", "replay:window"]}
   - {id: GUI-WS-02, title: "Default 1200x800 and large 1440x900+", tests: ["pw:setup.spec.ts#Setup in light and dark, no page scroll", "pw:shell.spec.ts#every view in light and dark, no page scroll", "pw:residue-matrix.spec.ts#the Mass shifts tab takes the window width, every site"]}
   # ---- GUI: the owner's decisions (doc 7.8, output/ui-test-1.16.5/DECISIONS.md)
-  - {id: GUI-D-01, title: "Species ranking display: one rule, the CLI call's 200-spectrum cutoff on the spectra that contributed evidence; below it the ranking reads 'too little evidence' (decision 1; pending on main)", tests: ["replay:decision 1a"]}
-  - {id: GUI-D-02, title: "No search database is suggested from a species ranking (decision 1; pending on main)", tests: ["replay:decision 1b"]}
+  - {id: GUI-D-01, title: "Species ranking display: one rule, the CLI call's 200-spectrum cutoff on the spectra that contributed evidence; below it the ranking reads 'too little evidence' (decision 1)", tests: ["replay:decision 1a", "vitest:results/overview.test.ts#owner decision 1", "vitest:setup/proteomeHint.test.ts"]}
+  - {id: GUI-D-02, title: "No search database is suggested from a species ranking (decision 1)", tests: ["replay:decision 1b", "vitest:results/overview.test.ts#a database only from the decoy species call, never from a ranking"]}
   - {id: GUI-D-03, title: "Run QC gives no verdict, and says whether the spectra are profile or centroided (decision 2)", tests: ["replay:decision 2"]}
   - {id: GUI-D-04, title: "fasta_proteins stays 3 in the GUI: a Generate tags run with a Filter database sends -fasta_proteins 3 (decision 4)", tests: ["pending:a gui_ref case of Generate tags with a Filter database (-fasta, -fasta_proteins 3) and its live replay and real-app run; the mock test pw:dbhit.spec.ts does not assert the argv"]}
   - {id: GUI-D-05, title: "CLI output identical to main (no 'Tags written' line; decision 5)", tests: ["ctest:baseline_identity_test", "case:^cli\\.x\\.determinism"]}

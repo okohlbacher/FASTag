@@ -276,32 +276,39 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-X-19 | Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap) |
 | CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
 
-### 4.7 Atomic writes (owner decision; pending)
+### 4.7 Atomic writes (owner decision 12)
 
-The CLI is to write its outputs atomically. The work is track F4, on branch
-`feat/cli-atomic-writes`, not yet merged. The items below are pending until
-it merges. Then they get their cases (`cli.x.atomic-fail`, `cli.x.atomic-kill`)
-and the pending references go.
+The CLI writes every output under a temporary name beside it and renames it
+into place only when the run succeeds (track F4, PR #168, `src/OutputGuard.h`).
+The cases `cli.x.atomic-*` enforce it; `atomic_outputs_cli_test` (ctest)
+covers the commit's failure, signal and rollback paths in more depth.
 
 - **Existing outputs survive.** An output that exists before a run keeps
-  its bytes when the run fails (a refused option, a corrupt input) or is
-  killed mid-run.
-- **No temporaries remain.** After a success, a failure or a kill, the
-  output folder holds no temporary file.
+  its bytes when the run is refused (`cli.x.atomic-fail`, raw DIA), fails at
+  the commit (`cli.x.atomic-fail-commit`, a refused rename by the test hook),
+  or is ended by SIGTERM or SIGKILL with every output staged
+  (`cli.x.atomic-term`, `cli.x.atomic-kill`, the hold-before-commit hook;
+  not on Windows).
+- **No temporaries remain.** After a success, a refusal, a failed commit or a
+  SIGTERM, no temporary (`.fastag-tmp-`, `.fastag-bak-`, `.part`) is left. A
+  SIGKILL leaves the hidden temporaries by design; the GUI removes those of a
+  child it killed by the process id in their names.
 - **Final names only.** Engine configurations and reports name the final
-  output paths, never a temporary. `config_names_fasta` and the `run/input`
-  rows already check the final names.
+  output paths, never a temporary (`no_temp_names` and `config_names_fasta`
+  in `cli.x.atomic-ok`).
+
+Cases that need the hooks set `FASTAG_TEST_HOOKS=1`; a build ignores the hook
+variables without it.
 
 | ID | Item |
 |---|---|
-| CLI-X-21 | An existing output survives a run that fails or is killed (F4; pending) |
-| CLI-X-22 | No temporary file remains after a success, a failure or a kill (F4; pending) |
-| CLI-X-23 | Configurations and reports name the final output paths (F4; pending) |
+| CLI-X-21 | An existing output survives a run that fails or is killed (F4) |
+| CLI-X-22 | No temporary file remains after a success, a failure or a SIGTERM (F4) |
+| CLI-X-23 | Configurations and reports name the final output paths (F4) |
 
-The GUI depends on the same property. A cancelled run that leaves no
-truncated output (`app.test.mjs` cancel) is GUI-S-CANCELLED. Once F4 has
-merged, the GUI's own clean-up of partial outputs on a cancel can be
-narrowed.
+The GUI depends on the same property. A cancelled run deletes nothing at an
+output path and removes only the child's own temporaries (GUI-S-CANCELLED,
+`app.test.mjs` cancel).
 
 ## 5. Combinations
 
@@ -650,6 +657,8 @@ build, WebKitGTK and WebView2 are judged by the same code.
 |---|---|
 | GUI-V-01 | Every output the CLI writes for a run is visible: a view, or a file row with Reveal/Open |
 | GUI-V-02 | The oracle knows every output option of the manifest |
+| GUI-V-03 | Precursor charge check (`-check_header_out`) has its own Digest section (PR #164) |
+| GUI-V-04 | Alkylation from tags (`-alkylation_tags_out`) has its own Digest section (PR #164) |
 | GUI-N-01 | Tags: 'Showing X of Y' total = rows of the tags file |
 | GUI-N-02 | QC: the tiles show the file's values (`count_ms2`, instrument, whole tokens) |
 | GUI-N-03 | Tables (shortlist, triage, placements, mass-shift, glyco): 'N rows' = file rows |
@@ -712,18 +721,18 @@ are part of the spec:
 - **Spelling.** These texts use Oxford spelling ("analyser", "colour") except
   in option and control names, which keep their spelling.
 
-`oracle.mjs` `PENDING_DECISIONS` names the decisions that main does not
-implement yet; the integration branch of #163–#166 does. While a decision is
-pending, the decisions test in `replay.spec.ts` records what the page shows
-as an annotation instead of failing. Set the entry to false when that branch
-merges: the test and the species number check then enforce it. On
-2026-11-29 the two species rules are pending. No verdict on the QC page, and
-profile or centroided, already hold on main and are enforced.
+`oracle.mjs` `PENDING_DECISIONS` names the decisions a tree does not
+implement yet. While a decision is pending, the decisions test in
+`replay.spec.ts` records what the page shows as an annotation instead of
+failing. Since the integration branch of #163–#169 every decision is
+implemented, so all entries are false and every decision is enforced: the
+decisions tests, the species number check, and the unit tests of the one
+species rule (`results/speciesRule.ts`, imported by Results and Setup).
 
 | ID | Item |
 |---|---|
-| GUI-D-01 | Species ranking display: one rule, the CLI call's 200-spectrum cutoff; below it "too little evidence" (decision 1; pending on main) |
-| GUI-D-02 | No search database suggested from a species ranking (decision 1; pending on main) |
+| GUI-D-01 | Species ranking display: one rule, the CLI call's 200-spectrum cutoff; below it "too little evidence" (decision 1) |
+| GUI-D-02 | No search database suggested from a species ranking (decision 1) |
 | GUI-D-03 | Run QC: no verdict; profile or centroided stated (decision 2) |
 | GUI-D-04 | `fasta_proteins` stays 3 in the GUI (decision 4) |
 | GUI-D-05 | CLI output identical to main (decision 5) |
@@ -774,15 +783,16 @@ profile or centroided, already hold on main and are enforced.
   the repository. They are marked in the tests as described in section 1.
 - Open gaps are the `pending:` items and the IDs the coverage report lists as
   uncovered. They include the Linux arm64 real app (PLAT-LNX-04), a batch run
-  on the real app (GUI-B-03), the variable-modification levels (CLI-P-modifications)
-  and INI import (GUI-RT-03, which arrives with PR #165).
-- These follow-ups touch files of the open GUI PRs, so this branch does not
-  change them:
-  - **#164.** When it merges, give `check_header_out` and
-    `alkylation_tags_out` their Digest sections in `oracle.mjs`
-    `OUTPUT_VIEWS` and remove them from `KNOWN_GAPS`.
-  - **#165.** It changes `products.ts`, `tasks.ts` and the bridges. Re-run
-    `oracle.test.mjs` and the live replay after it merges, because the
-    workflow outputs are compared option by option.
+  on the real app (GUI-B-03) and the variable-modification levels
+  (CLI-P-modifications). INI import (GUI-RT-03) points at PR #165's tests.
+- Done on the integration branch of #163–#169: `check_header_out` and
+  `alkylation_tags_out` have their Digest sections in `OUTPUT_VIEWS`,
+  `KNOWN_GAPS` is empty (D-01 fixed by #164), the reopened run's Overview
+  reads its kept log lines (D-02 fixed by #165), the atomic-write items are
+  enforced (#168), and `PENDING_DECISIONS` is all false.
+- Follow-ups:
+  - **#165.** Re-run `oracle.test.mjs` and the live replay after any change
+    to `products.ts`, `tasks.ts` or the bridges, because the workflow
+    outputs are compared option by option.
   - **e2eBridge.ts.** A `?fixture=replay` that loads a REPLAY_DIR itself would
     replace the page-side injection of `replay.spec.ts`.

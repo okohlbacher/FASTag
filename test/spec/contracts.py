@@ -736,6 +736,46 @@ def i_longform_value(ctx: Ctx, p: dict) -> list[str]:
     return []
 
 
+def i_seeds_unchanged(ctx: Ctx, p: dict) -> list[str]:
+    """CLI-X-21: every earlier output the case put there (seed) keeps its bytes."""
+    errs = []
+    for rel, text in (ctx.case.get("seed") or {}).items():
+        path = ctx.path(rel)
+        if not os.path.exists(path):
+            errs.append(f"the earlier {rel} is gone")
+        elif open(path, "rb").read() != text.encode("utf-8"):
+            errs.append(f"the earlier {rel} changed")
+    return errs
+
+
+TEMP_NAME = re.compile(r"\.fastag-(tmp|bak)-|\.part$|\.qtmp$|\.incomplete$")
+
+
+def i_no_temporaries(ctx: Ctx, p: dict) -> list[str]:
+    """CLI-X-22: no temporary file or folder is left anywhere in the case folder."""
+    left = []
+    for root, dirs, files in os.walk(ctx.workdir):
+        for n in dirs + files:
+            if TEMP_NAME.search(n):
+                left.append(os.path.relpath(os.path.join(root, n), ctx.workdir))
+    return [f"temporary files left: {sorted(left)[:10]}"] if left else []
+
+
+def i_no_temp_names(ctx: Ctx, p: dict) -> list[str]:
+    """CLI-X-23: no output (configurations and reports included) names a
+    temporary path; every path it names is a final one."""
+    errs = []
+    for root, _dirs, files in os.walk(ctx.workdir):
+        for n in files:
+            if n.startswith("_"):
+                continue
+            path = os.path.join(root, n)
+            with open(path, "rb") as f:
+                if b"fastag-tmp-" in f.read():
+                    errs.append(f"{os.path.relpath(path, ctx.workdir)} names a temporary file")
+    return errs
+
+
 INVARIANTS = {
     "tags_rows_match_stdout": i_tags_rows_match_stdout,
     "rows_equal_ms2": i_rows_equal_ms2,
@@ -749,6 +789,9 @@ INVARIANTS = {
     "ids_match_recon": i_ids_match_recon,
     "stdout_outputs_exist": i_stdout_outputs_exist,
     "no_files": i_no_files,
+    "seeds_unchanged": i_seeds_unchanged,
+    "no_temporaries": i_no_temporaries,
+    "no_temp_names": i_no_temp_names,
     "manifest_matches_cli": i_manifest_matches_cli,
     "longform_value": i_longform_value,
 }
