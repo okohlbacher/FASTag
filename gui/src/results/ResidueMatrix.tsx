@@ -138,7 +138,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
       id: 'delta',
       label: 'Gap (Da)',
       num: true,
-      title: pooled ? 'The mass shift: the gap of the pooled row with the most spectra, as -delta_out prints it' : 'The mass shift, as -delta_out prints it',
+      title: pooled ? 'The mass shift: the gap of the pooled row with the most spectra, as the mass-shift table prints it' : 'The mass shift, as the mass-shift table prints it',
       text: (i) => rowAt(i).key,
       key: (i) => rowAt(i).delta,
       cellTitle: (i) => {
@@ -152,8 +152,8 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
       id: 'name',
       label: 'Best name',
       title: pooled
-        ? "The best name the most of the row's spectra carry, over the pooled rows (each row's: an isotope error, else the first common modification of its UniMod match, else its first UniMod name, else the first PSI-MOD name); without its mass error"
-        : 'An isotope error (k × 1.00336 Da, also added to a common modification), else the first common modification of the UniMod match, else its first UniMod name, else the first PSI-MOD name; without its mass error',
+        ? "The best name the most of the row's spectra carry, over the pooled rows (each row's: an isotope error, else the first common modification of its Unimod match, else its first Unimod name, else the first PSI-MOD name); without its mass error"
+        : 'An isotope error (k × 1.00336 Da, also added to a common modification), else the first common modification of the Unimod match, else its first Unimod name, else the first PSI-MOD name; without its mass error',
       text: (i) => rowAt(i).name,
       cellTitle: (i) => rowAt(i).names || undefined,
       raw: (i) => rowAt(i).name
@@ -181,7 +181,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
       title: "Localized spectra as a share of the row's spectra",
       text: (i) => {
         const p = localizedPct(rowAt(i))
-        return p == null ? '' : `${p}%`
+        return p == null ? '' : `${p} %`
       },
       key: (i) => localizedPct(rowAt(i)) ?? NaN,
       raw: (i) => String(localizedPct(rowAt(i)) ?? '')
@@ -212,6 +212,11 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
 
   async function exportMatrix(): Promise<void> {
     setSaved(null)
+    // The rows and cells as shown now, before the save dialog (review round 3, F2).
+    const rows = order.current && order.current.length === ids.length ? order.current.slice() : Array.from(ids)
+    const head = cols.map((c) => c.id)
+    const body = rows.map((i) => cols.map((c) => c.raw(i)))
+    const nSites = sites.length
     const dest = await window.fastag.saveFile(`${stripExt(t.path)}${pooled ? '.pooled' : ''}.by_residue.tsv`, ['tsv', 'csv'])
     if (!dest) return
     const format = /\.csv$/i.test(dest) ? 'csv' : /\.tsv$/i.test(dest) ? 'tsv' : null
@@ -221,21 +226,20 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
     }
     // A pooled matrix names its tables in a sidecar beside it: <name>.sources.tsv (or .csv).
     const side = pooled ? `${stripExt(dest)}.sources.${format}` : null
-    for (const out of side ? [dest, side] : [dest]) {
-      if (inPool.has(pathKey(out))) {
-        setSaved({ ok: false, text: `Not written: ${out} is ${pathKey(out) === pathKey(t.path) ? 'the mass-shift table shown' : 'a pooled mass-shift table'}. Choose another name.` })
+    // Never replace: both names checked free before either is written (a
+    // sidecar name taken later, or a dangling link the check cannot see, is
+    // said below: the matrix stays, with what went wrong).
+    if (side) {
+      const taken = (await window.fastag.pathStatus([dest, side]).catch(() => [])).find((x) => x.exists)
+      if (taken) {
+        setSaved({ ok: false, text: `Could not write the matrix: A file with this name exists. Choose another name. (${taken.path})` })
         return
       }
     }
-    const rows = order.current && order.current.length === ids.length ? order.current : Array.from(ids)
-    const text = delimited(
-      cols.map((c) => c.id),
-      rows.map((i) => cols.map((c) => c.raw(i))),
-      format
-    )
+    const text = delimited(head, body, format)
     try {
-      await window.fastag.writeSummary(dest, text, paths)
-      const written = `${plural(rows.length, 'row')} and ${en(sites.length)} site ${sites.length === 1 ? 'column' : 'columns'} written to ${dest}, in the order shown`
+      await window.fastag.writeSummary(dest, text)
+      const written = `${plural(rows.length, 'row')} and ${en(nSites)} site ${nSites === 1 ? 'column' : 'columns'} written to ${dest}, in the order shown`
       if (side && pool && tol) {
         const groups = [pool.own, ...pool.tables.map((x) => x.group)]
         const sources = delimited(
@@ -243,7 +247,12 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
           m!.parts.map((p, k) => [p.path, String(p.rows), String(p.spectra), String(p.unshiftedRows), String(p.unshiftedSpectra), groups[k] == null ? '-' : String(groups[k])]),
           format
         )
-        await window.fastag.writeSummary(side, sources, paths)
+        try {
+          await window.fastag.writeSummary(side, sources)
+        } catch (e) {
+          setSaved({ ok: false, text: `${written}, but its list of pooled tables could not be written to ${side}: ${e instanceof Error ? e.message : String(e)}` })
+          return
+        }
         setSaved({ ok: true, text: `${written}; the ${plural(paths.length, 'table')} pooled (rows within ${tol.tolerance} Da merged) listed in ${side}.` })
       } else setSaved({ ok: true, text: `${written}.` })
     } catch (e) {
@@ -259,7 +268,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
           <span className="pool-files" tabIndex={0} title={paths.join('\n')}>
             {plural(paths.length, 'mass-shift table')}
           </span>{' '}
-          (hover for the files); rows of different tables within {tol.tolerance} Da of each other are one row ({tol.recorded ? 'the -delta_group of their runs' : 'the -delta_group default: the tables do not record their own'}), their counts summed.
+          (hover for the files); rows of different tables within {tol.tolerance} Da of each other are one row ({tol.recorded ? 'the Row width of their runs' : 'the default Row width: the tables do not record their own'}), their counts summed.
         </p>
       )}
       <p className="caveat">
@@ -313,7 +322,7 @@ export default function ResidueMatrix({ t, batch = [], onPooled }: ResidueMatrix
       <p className="report-sum" aria-live="polite">
         {ids.length === 0
           ? 'No mass shift has that many localized spectra.'
-          : `${en(ids.length)} mass ${ids.length === 1 ? 'shift' : 'shifts'} with ${en(spectra)} spectra: ${en(loc)} localized (${spectra > 0 ? Math.round((100 * loc) / spectra) : 0}%), ${en(unloc)} unlocalized.`}
+          : `${en(ids.length)} mass ${ids.length === 1 ? 'shift' : 'shifts'} with ${en(spectra)} spectra: ${en(loc)} localized (${spectra > 0 ? Math.round((100 * loc) / spectra) : 0} %), ${en(unloc)} unlocalized.`}
       </p>
       {m.mismatched.length > 0 && (
         <p className="warn" role="status">

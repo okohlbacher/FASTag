@@ -1,0 +1,164 @@
+#!/usr/bin/env bash
+# Fetch the FASTag build that test-matrix.yml and gui-matrix.yml test
+# (doc/TEST-SPEC.md 6.5). Nothing is built here.
+#
+#   tools/fetch_test_cli.sh <linux-x64|linux-arm64|macos-arm64|windows-x64|windows-gui> <dest>
+#
+# CLI_SOURCE  ci (default): the newest green ci.yml run of CLI_REF (default
+#             main) that still has the platform's artifact (the portable
+#             Linux tarballs, the macOS bundle);
+#             release: the release RELEASE_TAG (default: the latest).
+# CLI_SHA     a commit, for example a release tag's or a pull request's head.
+#             The ci.yml run of that commit is used, after waiting for it to
+#             finish (a tag's release build runs alongside). windows-gui uses
+#             its windows.yml run. A tag whose run promoted an earlier release
+#             candidate uploads no build artifacts: then the release itself is
+#             used, once it is published (RELEASE_WAIT minutes, default 240).
+# CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
+#             also on main, whose push run builds no installer).
+# TAXDB_TAG / TAXDB_SHA256  the taxonomy index copied beside a CLI that
+#             carries none (Species, Characterize).
+#
+# Windows has no runnable CLI outside a release (ci.yml keeps only the bare
+# exe), so windows-x64 is always a release zip. windows-gui fetches the NSIS
+# installer: of the commit's windows.yml run with CLI_SHA (a tag), of a
+# green windows.yml run of CLI_REF that has one (a gui_dry_run dispatch on
+# the branch), else of the release.
+#
+# Prints bin=, dir=, env=, source= (and installer= for windows-gui), and
+# appends them to $GITHUB_OUTPUT when set. Needs gh with a token
+# (GH_TOKEN); REPO defaults to $GITHUB_REPOSITORY, else okohlbacher/FASTag.
+set -euo pipefail
+PLAT=${1:?platform}
+DEST=${2:?destination folder}
+mkdir -p "$DEST"
+DEST=$(cd "$DEST" && pwd)
+REPO=${REPO:-${GITHUB_REPOSITORY:-okohlbacher/FASTag}}
+SRC=${CLI_SOURCE:-ci}
+REF=${CLI_REF:-main}
+mkdir -p "$DEST"
+out() {
+  echo "$1"
+  if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "$1" >> "$GITHUB_OUTPUT"; fi
+}
+
+case "$PLAT" in
+  linux-x64) ART=FASTag-linux-x64-portable ASSET=linux-x64.tar.gz WF=ci.yml ;;
+  linux-arm64) ART=FASTag-linux-arm64-portable ASSET=linux-arm64.tar.gz WF=ci.yml ;;
+  macos-arm64) ART=FASTag-bundle-macos-arm64 ASSET=macos-arm64.dmg WF=ci.yml ;;
+  windows-x64) ART='' ASSET=windows-x64.zip WF=windows.yml ;;
+  windows-gui) ART=FASTag-gui-windows-x64-installer ASSET=gui-windows-x64-setup.exe WF=windows.yml ;;
+  *) echo "fetch_test_cli.sh: unknown platform $PLAT" >&2; exit 2 ;;
+esac
+
+# The run of WF that has artifact ART: of commit CLI_SHA (waited for), or the
+# newest green one of REF.
+find_run() {
+  local id
+  if [ -n "${CLI_SHA:-}" ]; then
+    for _ in $(seq 1 60); do
+      id=$(gh run list -R "$REPO" --workflow "$WF" --commit "$CLI_SHA" ${CLI_RUN_BRANCH:+--branch "$CLI_RUN_BRANCH"} --limit 5 --json databaseId,event \
+           -q '[.[] | select(.event == "push" or .event == "pull_request")][0].databaseId // empty' || true)
+      [ -n "$id" ] && break
+      sleep 30
+    done
+    [ -n "$id" ] || { echo "no $WF run of $CLI_SHA" >&2; return 1; }
+    echo "waiting for $WF run $id of ${CLI_SHA:0:10}" >&2
+    gh run watch "$id" -R "$REPO" --interval 60 --exit-status >/dev/null || { echo "$WF run $id of ${CLI_SHA:0:10} failed" >&2; return 1; }
+    echo "$id"
+    return 0
+  fi
+  gh run list -R "$REPO" --workflow "$WF" --branch "$REF" --status success --limit 20 --json databaseId -q '.[].databaseId' | while read -r id; do
+    if gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" | grep -q .; then
+      echo "$id"
+      break
+    fi
+  done
+}
+
+unpack() {
+  case "$1" in
+    *.zip) (cd "$DEST" && 7z x -y "$1" >/dev/null) ;;
+    *.tar.gz) tar -xzf "$1" -C "$DEST" ;;
+    *.dmg)
+      # A disk image with a licence: attach it non-interactively at a mount
+      # point of our own (ci.yml's form: yes on stdin, no pipe for pipefail
+      # to trip on), and detach it whatever the copy does.
+      local m="$DEST/mnt" rc=0
+      mkdir -p "$m"
+      hdiutil attach -nobrowse -readonly -noautoopen -mountpoint "$m" "$1" < <(yes) >/dev/null
+      cp -R "$m/FASTag" "$DEST/" || rc=$?
+      hdiutil detach "$m" >/dev/null || hdiutil detach -force "$m" >/dev/null || true
+      return $rc ;;
+    *.exe) ;;
+  esac
+}
+
+got=""
+if [ "$SRC" = ci ] && [ -n "$ART" ]; then
+  run=$(find_run || true)
+  if [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -q .; then
+    # A promoted release candidate: the tag's run built nothing. Use the
+    # release once it is published.
+    echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
+    for _ in $(seq 1 $(( ${RELEASE_WAIT:-240} * 2 ))); do
+      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -qx false; then break; fi
+      sleep 30
+    done
+    RELEASE_TAG=$CLI_RUN_BRANCH
+    run=""
+    unset CLI_SHA
+  fi
+  if [ -n "$run" ]; then
+    gh run download "$run" -R "$REPO" -n "$ART" -D "$DEST/dl"
+    sha=$(gh run view "$run" -R "$REPO" --json headSha -q .headSha)
+    for f in "$DEST"/dl/*; do unpack "$f"; done
+    got="$WF run $run (${CLI_SHA:+commit }${CLI_SHA:-$REF} @ ${sha:0:10}), artifact $ART"
+  elif [ -n "${CLI_SHA:-}" ]; then
+    echo "::error::the $WF build of ${CLI_SHA} is not available" >&2
+    exit 1
+  else
+    echo "::warning::no green $WF run of $REF with $ART: testing the release instead" >&2
+  fi
+fi
+if [ -z "$got" ]; then
+  tag=${RELEASE_TAG:-}
+  [ -n "$tag" ] || tag=$(gh release view -R "$REPO" --json tagName -q .tagName)
+  gh release download "$tag" -R "$REPO" -p "FASTag-${tag#v}-$ASSET" -D "$DEST/dl"
+  for f in "$DEST"/dl/*; do unpack "$f"; done
+  got="release $tag"
+fi
+out "source=$got"
+
+if [ "$PLAT" = windows-gui ]; then
+  inst=""
+  for f in "$DEST"/dl/*setup*.exe; do [ -e "$f" ] && { inst=$f; break; }; done
+  [ -n "$inst" ] || { echo "::error::no installer in $DEST/dl" >&2; ls -la "$DEST/dl" >&2; exit 1; }
+  # For PowerShell: a Windows path, not Git Bash's /d/a/...
+  if command -v cygpath >/dev/null; then inst=$(cygpath -w "$inst"); fi
+  out "installer=$inst"
+  exit 0
+fi
+
+case "$PLAT" in
+  windows-*)
+    bin=$(cygpath -m "$DEST/FASTag/FASTag.core.exe")
+    out "env=--env OPENMS_DATA_PATH=$(cygpath -m "$DEST/FASTag/share-OpenMS") --env OPENBLAS_NUM_THREADS=1" ;;
+  *)
+    bin="$DEST/FASTag/FASTag"
+    out "env=" ;;
+esac
+[ -e "$bin" ] || { ls -la "$DEST" "$DEST/FASTag" >&2 || true; echo "::error::no CLI at $bin" >&2; exit 1; }
+out "bin=$bin"
+out "dir=$DEST/FASTag"
+
+# The taxonomy index beside the CLI, where it finds it (share-FASTag-taxonomy).
+D="$DEST/FASTag/share-FASTag-taxonomy"
+if ! ls "$D"/tax_k7.* >/dev/null 2>&1 && [ -n "${TAXDB_TAG:-}" ]; then
+  gh release download "$TAXDB_TAG" -R "$REPO" -p 'FASTag-taxonomy-k7.tar.gz' -D "$DEST/taxdb"
+  have=$( (sha256sum 2>/dev/null || shasum -a 256) < "$DEST/taxdb/FASTag-taxonomy-k7.tar.gz" | cut -d' ' -f1)
+  [ "$have" = "${TAXDB_SHA256:-}" ] || { echo "::error::taxonomy sha256 $have" >&2; exit 1; }
+  (cd "$DEST/taxdb" && tar -xzf FASTag-taxonomy-k7.tar.gz)
+  mkdir -p "$D"
+  cp "$DEST"/taxdb/share-FASTag-taxonomy/tax_k7.* "$D/"
+fi

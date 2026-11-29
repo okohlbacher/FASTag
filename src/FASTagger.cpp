@@ -27,6 +27,7 @@
 #include <tuple>
 #include <random>
 #include <utility>
+#include <stdexcept>
 
 using namespace OpenMS;
 
@@ -239,6 +240,8 @@ namespace FASTag
       return false;
     }
 
+    inline double safeLog(double v) { return std::log(std::max(v, 1e-300)); }
+
     /// Combine independent-ish p-values by Fisher's method.
     ///
     /// The three subscores are computed from the same peaks and are therefore not
@@ -253,15 +256,19 @@ namespace FASTag
     /// slower on x86-64). It differs by at most 4.4e-16 relative, below the
     /// printed precision. exp(-t) underflows only for a p-value product below
     /// ~1e-323, far under what the subscores' floors allow.
-    double fisher(double p1, double p2, double p3, int k)
+    /// fisher()'s tail from x = -2 * (sum of the floored logs).
+    double fisherTail(double x, int k)
     {
-      auto safe = [](double v) { return std::log(std::max(v, 1e-300)); };
-      const double x = -2.0 * (safe(p1) + safe(p2) + (k == 3 ? safe(p3) : 0.0));
       if (x <= 0) return 1.0;
       const double t = x / 2;
       double term = std::exp(-t), sum = term;
       for (int i = 1; i < k; ++i) { term /= i; term *= t; sum += term; }
       return std::min(sum, 1.0);
+    }
+
+    double fisher(double p1, double p2, double p3, int k)
+    {
+      return fisherTail(-2.0 * (safeLog(p1) + safeLog(p2) + (k == 3 ? safeLog(p3) : 0.0)), k);
     }
   }
 
@@ -313,6 +320,58 @@ namespace FASTag
       }
       std::sort(v.begin(), v.end());
     }
+
+    // The lookup index and the log table of the m/z-fidelity null. The table
+    // holds std::log as evaluated here, at construction; scoring takes the
+    // same log at the point of use. The two agree under the default
+    // round-to-nearest mode, which FASTag never changes; a library caller that
+    // tags under another rounding mode than it built Tables under may see the
+    // last bit of an E-value differ.
+    constexpr size_t MZ_BUCKETS = 4096;
+    mz_index_.resize(mz_null_.size());
+    mz_logp_.resize(mz_null_.size());
+    for (size_t ki = 0; ki < mz_null_.size(); ++ki)
+    {
+      const auto& v = mz_null_[ki];
+      MzIndex& ix = mz_index_[ki];
+      ix.lo = v.front();
+      const double w = (v.back() - v.front()) / MZ_BUCKETS;
+      ix.inv_w = w > 0 ? 1.0 / w : 0.0;
+      ix.edge.resize(MZ_BUCKETS + 1);
+      ix.start.resize(MZ_BUCKETS + 1);
+      ix.edge[0] = v.front();
+      for (size_t b = 1; b < MZ_BUCKETS; ++b) ix.edge[b] = std::max(ix.edge[b - 1], v.front() + static_cast<double>(b) * w);
+      ix.edge[MZ_BUCKETS] = std::numeric_limits<double>::infinity();
+      for (size_t b = 0; b <= MZ_BUCKETS; ++b)
+        ix.start[b] = static_cast<uint32_t>(std::lower_bound(v.begin(), v.end(), ix.edge[b]) - v.begin());
+      auto& lp = mz_logp_[ki];
+      lp.resize(v.size() + 1);
+      for (size_t r = 0; r <= v.size(); ++r)
+        lp[r] = std::log(std::max(std::max(1.0 / v.size(), static_cast<double>(r) / v.size()), 1e-300));
+    }
+  }
+
+  size_t Tables::mzRank(size_t ki, double sse) const
+  {
+    const auto& v = mz_null_[ki];
+    const MzIndex& ix = mz_index_[ki];
+    // edge[b] <= sse < edge[b + 1]: samples before start[b] are below sse,
+    // samples from start[b + 1] on are above it, so std::upper_bound over the
+    // bucket alone gives its position in the whole table.
+    if (!(sse >= ix.edge[0])) return 0;   // below the smallest sample
+    const size_t B = ix.edge.size() - 1;
+    const double f = (sse - ix.lo) * ix.inv_w;
+    size_t b = f < static_cast<double>(B) ? static_cast<size_t>(f) : B - 1;
+    while (b > 0 && sse < ix.edge[b]) --b;
+    while (sse >= ix.edge[b + 1]) ++b;
+    return static_cast<size_t>(std::upper_bound(v.begin() + ix.start[b], v.begin() + ix.start[b + 1], sse) - v.begin());
+  }
+
+  double Tables::mzFidelityLogP(int tag_peaks, double sse) const
+  {
+    const int k = std::min(std::max(tag_peaks, k_min_), k_max_);
+    if (!std::isfinite(sse)) return std::log(std::max(1.0, 1e-300));
+    return mz_logp_[static_cast<size_t>(k - k_min_)][mzRank(static_cast<size_t>(k - k_min_), sse)];
   }
 
   double Tables::intensityP(int tag_peaks, int npeaks, int ranksum) const
@@ -333,7 +392,7 @@ namespace FASTag
     if (!std::isfinite(sse)) return 1.0;   // a non-finite SSE is not evidence
     // upper_bound, not lower_bound: the claim is P(SSE <= observed), and
     // lower_bound counts only the samples strictly below it.
-    const size_t r = static_cast<size_t>(std::upper_bound(v.begin(), v.end(), sse) - v.begin());
+    const size_t r = mzRank(static_cast<size_t>(k - k_min_), sse);
     return std::max(1.0 / v.size(), static_cast<double>(r) / v.size());
   }
 
@@ -760,15 +819,106 @@ namespace FASTag
       return g;
     }
 
-    Tag scorePath(const Prepared& s, const Param& p, const Tables& tab,
-                  const std::vector<uint32_t>& peaks, const std::vector<Step>& path,
-                  int charge)
+    /// The score terms that depend on a path's PEAKS only, not on the masses
+    /// its steps are read as: the intensity and complement p-values, each
+    /// edge's intensity fit, and the census facts. Every spelling of a gapped
+    /// path (emit()) shares them, so they are computed once per path; the
+    /// arithmetic is scorePath's own, in its order, so the doubles are equal.
+    struct PathTerms
+    {
+      double p_intensity = 1, p_complement = 1;
+      double log_intensity = 0, log_complement = 0;   ///< safeLog() of the two
+      bool   use_compl = false;
+      std::vector<double> int_fit;   ///< per edge, peaks[i] -> peaks[i + 1]
+      double low_mz = 0, high_mz = 0;
+      float  peak_tic = 0;
+    };
+
+    /// complementPValue() for one spectrum: a handful of distinct arguments
+    /// (N and K are fixed per spectrum and charge, n is the peak count, obs
+    /// at most n), each evaluated by Boost once instead of once per path.
+    /// The cached value is the function's own result, so scores are unchanged.
+    struct ComplementCache
+    {
+      struct Entry { unsigned N, K, n, obs; bool midp; double v; };
+      std::vector<Entry> e;
+      void clear() { e.clear(); }
+      double get(unsigned N, unsigned K, unsigned n, unsigned obs, bool midp)
+      {
+        for (const Entry& x : e)
+          if (x.N == N && x.K == K && x.n == n && x.obs == obs && x.midp == midp) return x.v;
+        const double v = complementPValue(N, K, n, obs, midp);
+        e.push_back({N, K, n, obs, midp, v});
+        return v;
+      }
+    };
+    ComplementCache& complementCache()
+    {
+      static thread_local ComplementCache c;
+      return c;
+    }
+
+    void pathTerms(const Prepared& s, const Tables& tab, const std::vector<uint32_t>& peaks, int charge,
+                   PathTerms& pt)
+    {
+      const int k = static_cast<int>(peaks.size());
+      int ranksum = 0, n_compl = 0;
+      for (int i = 0; i < k; ++i)
+      {
+        ranksum += s.rank[peaks[static_cast<size_t>(i)]];
+        if (s.has_compl[peaks[static_cast<size_t>(i)]] & (1u << (charge - 1))) ++n_compl;
+      }
+      pt.p_intensity = tab.intensityP(k, static_cast<int>(s.spec.size()), ranksum);
+
+      const double npk = static_cast<double>(std::max<size_t>(1, s.spec.size()));
+      pt.int_fit.resize(k > 0 ? static_cast<size_t>(k - 1) : 0u);
+      for (int i = 0; i + 1 < k; ++i)
+      {
+        const double worse_rank = std::max(s.rank[peaks[static_cast<size_t>(i)]],
+                                           s.rank[peaks[static_cast<size_t>(i) + 1]]);
+        pt.int_fit[static_cast<size_t>(i)] = std::max(0.0, 1.0 - worse_rank / npk);
+      }
+
+      // Probability of seeing at least this many complemented peaks among k drawn
+      // from the spectrum. Dropped when the spectrum has no complements at all.
+      const size_t zi = static_cast<size_t>(charge);
+      const int compl_pop = zi < s.n_with_compl.size() ? s.n_with_compl[zi] : 0;
+      pt.use_compl = compl_pop > 0;
+      pt.p_complement = 1;
+      // Mid-p (on) scores counts 0 and 1, 0 included; the plain tail leaves
+      // 0 at 1 and scores 2 or more in either mode.
+      const bool midp = complementMidpApplies(tab.complement().midp, static_cast<unsigned>(n_compl));
+      if (pt.use_compl && (n_compl > 0 || midp))
+        pt.p_complement = complementCache().get(static_cast<unsigned>(s.spec.size()),
+                                                static_cast<unsigned>(compl_pop),
+                                                static_cast<unsigned>(k),
+                                                static_cast<unsigned>(n_compl), midp);
+
+      pt.log_intensity = safeLog(pt.p_intensity);
+      pt.log_complement = safeLog(pt.p_complement);
+
+      // Census facts, not serialised: the highest path peak and the summed
+      // intensity of the path peaks (ScanRanker's BestTagTIC).
+      pt.low_mz = s.spec[peaks.front()].getMZ();
+      pt.high_mz = pt.low_mz;
+      pt.peak_tic = 0;
+      for (const uint32_t pk : peaks)
+      {
+        pt.high_mz = std::max(pt.high_mz, s.spec[pk].getMZ());
+        pt.peak_tic += s.spec[pk].getIntensity();
+      }
+    }
+
+    /// The m/z-fidelity statistic of one reading of a path (what
+    /// Tables::mzFidelityP looks up), with the fitted first-peak position (avg)
+    /// and the summed step m/z (cum) the flanks use.
+    double mzStatistic(const Prepared& s, const Param& p, const Tables& tab,
+                      const std::vector<uint32_t>& peaks, const std::vector<Step>& path,
+                      int charge, double& avg, double& cum)
     {
       const Alphabet& A = tab.alphabet();
       const int k = static_cast<int>(peaks.size());
-      Tag t;
-      t.charge = charge;
-
+      double stat = 0;
       // Back-project every peak onto an estimate of the first peak's position.
       // The spread of those estimates is the m/z-fidelity statistic.
       //
@@ -779,14 +929,14 @@ namespace FASTag
       // just spells more residues with them.
       static thread_local std::vector<double> est;
       est.assign(static_cast<size_t>(k), 0.0);
-      double cum = 0;
+      cum = 0;
       est[0] = s.spec[peaks[0]].getMZ();
       for (int i = 0; i < k - 1; ++i)
       {
         cum += stepMass(A, path[static_cast<size_t>(i)]) / charge;
         est[static_cast<size_t>(i) + 1] = s.spec[peaks[static_cast<size_t>(i) + 1]].getMZ() - cum;
       }
-      const double avg = std::accumulate(est.begin(), est.end(), 0.0) / k;
+      avg = std::accumulate(est.begin(), est.end(), 0.0) / k;
       // Express each deviation in tolerance units, so the null is scale-free and
       // one table serves every m/z and both tolerance modes. In ppm the
       // tolerance is each PEAK's own: a back-projected estimate carries the
@@ -804,22 +954,46 @@ namespace FASTag
           const double d = (est[static_cast<size_t>(i)] - avg) / (ti > 0 ? ti : 1.0);
           sse += d * d;
         }
-        t.p_mzfidelity = tab.mzFidelityP(k, sse);
+        stat = sse;
       }
       else
       {
         for (double e : est) { const double d = e - avg; sse += d * d; }
         const double tol = tolAt(p, avg);
-        t.p_mzfidelity = tab.mzFidelityP(k, tol > 0 ? sse / (tol * tol) : sse);
+        stat = tol > 0 ? sse / (tol * tol) : sse;
       }
+      return stat;
+    }
 
-      int ranksum = 0, n_compl = 0;
-      for (int i = 0; i < k; ++i)
-      {
-        ranksum += s.rank[peaks[static_cast<size_t>(i)]];
-        if (s.has_compl[peaks[static_cast<size_t>(i)]] & (1u << (charge - 1))) ++n_compl;
-      }
-      t.p_intensity = tab.intensityP(k, static_cast<int>(s.spec.size()), ranksum);
+    /// The unmultiplied E-value of one reading: scoreSpelling()'s, computed
+    /// alone (the same calls on the same doubles).
+    double spellingEvalue(const Prepared& s, const Param& p, const Tables& tab,
+                          const std::vector<uint32_t>& peaks, const std::vector<Step>& path,
+                          int charge, const PathTerms& pt)
+    {
+      // fisher() on the same floored logs: those of the path terms are taken
+      // once per path, that of the m/z-fidelity p-value comes from its table.
+      double avg = 0, cum = 0;
+      const double stat = mzStatistic(s, p, tab, peaks, path, charge, avg, cum);
+      const int k = static_cast<int>(peaks.size());
+      return fisherTail(-2.0 * (pt.log_intensity + tab.mzFidelityLogP(k, stat) + (pt.use_compl ? pt.log_complement : 0.0)),
+                        pt.use_compl ? 3 : 2);
+    }
+
+    /// Score one reading of a path whose peak terms are already in pt.
+    Tag scoreSpelling(const Prepared& s, const Param& p, const Tables& tab,
+                      const std::vector<uint32_t>& peaks, const std::vector<Step>& path,
+                      int charge, const PathTerms& pt)
+    {
+      const Alphabet& A = tab.alphabet();
+      const int k = static_cast<int>(peaks.size());
+      Tag t;
+      t.charge = charge;
+
+      double avg = 0, cum = 0;
+      t.p_mzfidelity = tab.mzFidelityP(k, mzStatistic(s, p, tab, peaks, path, charge, avg, cum));
+
+      t.p_intensity = pt.p_intensity;
 
       // Per-edge confidence: how well each residue is actually supported.
       //
@@ -833,7 +1007,6 @@ namespace FASTag
       //               marked weak even if its mass fits.
       // min over edges is the residue most likely wrong; mean is the overall.
       {
-        const double npk = static_cast<double>(std::max<size_t>(1, s.spec.size()));
         double conf_sum = 0.0, conf_min = 1.0;
         if (p.per_residue_conf) t.res_conf.reserve(static_cast<size_t>(k) + 1);
         for (int i = 0; i + 1 < k; ++i)
@@ -843,10 +1016,7 @@ namespace FASTag
           const double expect = stepMass(A, path[static_cast<size_t>(i)]);
           const double etol = tolAt(p, s.spec[peaks[static_cast<size_t>(i) + 1]].getMZ()) * charge;
           const double mz_fit = etol > 0 ? std::max(0.0, 1.0 - std::fabs(gap - expect) / etol) : 0.0;
-          const double worse_rank = std::max(s.rank[peaks[static_cast<size_t>(i)]],
-                                             s.rank[peaks[static_cast<size_t>(i) + 1]]);
-          const double int_fit = std::max(0.0, 1.0 - worse_rank / npk);
-          const double c = mz_fit * int_fit;
+          const double c = mz_fit * pt.int_fit[static_cast<size_t>(i)];
           conf_sum += c;
           conf_min = std::min(conf_min, c);
           if (p.per_residue_conf)
@@ -861,21 +1031,8 @@ namespace FASTag
         t.mean_conf = n_edge > 0 ? static_cast<float>(conf_sum / n_edge) : 1.0f;
       }
 
-      // Probability of seeing at least this many complemented peaks among k drawn
-      // from the spectrum. Dropped when the spectrum has no complements at all.
-      const size_t zi = static_cast<size_t>(charge);
-      const int compl_pop = zi < s.n_with_compl.size() ? s.n_with_compl[zi] : 0;
-      const bool use_compl = compl_pop > 0;
-      // Mid-p (on) scores counts 0 and 1, 0 included; the plain tail leaves
-      // 0 at 1 and scores 2 or more in either mode.
-      const bool midp = complementMidpApplies(tab.complement().midp, static_cast<unsigned>(n_compl));
-      if (use_compl && (n_compl > 0 || midp))
-        t.p_complement = complementPValue(static_cast<unsigned>(s.spec.size()),
-                                          static_cast<unsigned>(compl_pop),
-                                          static_cast<unsigned>(k),
-                                          static_cast<unsigned>(n_compl), midp);
-
-      t.evalue = fisher(t.p_intensity, t.p_mzfidelity, t.p_complement, use_compl ? 3 : 2);
+      t.p_complement = pt.p_complement;
+      t.evalue = fisher(t.p_intensity, t.p_mzfidelity, t.p_complement, pt.use_compl ? 3 : 2);
 
       // Flanking masses from the FITTED positions, not the raw ones: they are the
       // only consumer of the fit, and they are what a downstream search matches on.
@@ -915,15 +1072,9 @@ namespace FASTag
         std::reverse(t.res_conf.begin(), t.res_conf.end());
         assert(t.res_conf.size() == t.n_res);
       }
-      t.low_mz = s.spec[peaks.front()].getMZ();
-      // Census facts, not serialised: the highest path peak and the summed
-      // intensity of the path peaks (ScanRanker's BestTagTIC).
-      t.high_mz = t.low_mz;
-      for (const uint32_t pk : peaks)
-      {
-        t.high_mz = std::max(t.high_mz, s.spec[pk].getMZ());
-        t.peak_tic += s.spec[pk].getIntensity();
-      }
+      t.low_mz = pt.low_mz;
+      t.high_mz = pt.high_mz;
+      t.peak_tic = pt.peak_tic;
       return t;
     }
 
@@ -995,10 +1146,27 @@ namespace FASTag
     /// and the path peaks a reported tag carries (Tag::path_mz). The indices
     /// live in one flat per-thread buffer (PathPeaks), [off, off + n): a
     /// vector per candidate would be a heap allocation per candidate.
+    /// Offsets into the per-spectrum path buffers are 40 bits wide: one
+    /// spectrum can hold more than 2^32 path entries (no caps, long seeds, a
+    /// dense spectrum), and packing offset and length into one word keeps a
+    /// candidate as small as with 32-bit offsets. checkedOffset() refuses a
+    /// buffer beyond 2^40 entries (terabytes) instead of wrapping.
+    constexpr unsigned OFF_BITS = 40, LEN_BITS = 24;
+    /// Tag-buffer capacity a pass with an E-value cutoff keeps between spectra
+    /// (its survivors rarely need more); a larger one, left by a pass without a
+    /// cutoff, is released.
+    constexpr size_t SCORED_KEEP = size_t(1) << 16;
+    inline uint64_t checkedOffset(size_t off)
+    {
+      if (static_cast<uint64_t>(off) >> OFF_BITS)
+        throw std::length_error("FASTag: one spectrum's candidate paths exceed 2^40 buffer entries");
+      return static_cast<uint64_t>(off);
+    }
     struct ScoredTag
     {
       Tag tag;
-      uint32_t off = 0, n = 0;
+      uint64_t off : OFF_BITS;   ///< pathPeaks() range [off, off + n)
+      uint64_t n : LEN_BITS;
     };
     /// The flat buffer of ScoredTag's peak indices, reused across spectra.
     std::vector<uint32_t>& pathPeaks()
@@ -1007,7 +1175,29 @@ namespace FASTag
       return buf;
     }
 
-    /// Push one scored path as one or more tags.
+    /// A candidate tag before its Tag is built: the E-value (unmultiplied
+    /// until tagPrepared applies n_seeds), its peaks in pathPeaks() and its
+    /// steps in pathSteps(). Most candidates miss the reporting cutoff once
+    /// n_seeds is known (at a Da tolerance nearly all of them: the gap
+    /// spellings multiply it), so only the survivors are turned into Tags, by
+    /// scoreSpelling() on the same peaks and steps -- the same doubles.
+    struct Cand
+    {
+      double evalue = 1;
+      uint64_t off : OFF_BITS;     ///< pathPeaks() range [off, off + n)
+      uint64_t n : LEN_BITS;
+      uint64_t soff : OFF_BITS;    ///< pathSteps() range [soff, soff + sn)
+      uint64_t sn : LEN_BITS;
+      uint8_t charge = 1;          ///< fragment charge, at most 8 (Prepared::n_frag_charges)
+      bool gapped = false, extended = false;
+    };
+    std::vector<Step>& pathSteps()
+    {
+      static thread_local std::vector<Step> buf;
+      return buf;
+    }
+
+    /// Push one scored path as one or more candidate tags.
     ///
     /// A gap edge asserts a two-residue SUM, not a split, so every composition
     /// within tolerance of the observed difference -- in both orders -- is an
@@ -1018,16 +1208,49 @@ namespace FASTag
     ///
     /// n_seeds counts emitted TAGS, not paths, so the E-value's multiple-testing
     /// factor stays honest when one path spells several.
-    void emit(std::vector<ScoredTag>& out, size_t& n_seeds, Tag t, const Prepared& s,
-              const Param& p, const Tables& tab, const std::vector<uint32_t>& peaks,
-              const std::vector<Step>& path, int charge)
+    ///
+    /// Cost: the spellings differ only in the gap's pair mass, so the terms that
+    /// depend on the peaks alone (PathTerms) are computed once per path, a
+    /// composition's two orders share one E-value (Step::swap only changes the
+    /// spelling), and no Tag is built here (Cand) -- except without an E-value
+    /// cutoff (direct, max_evalue 0): every candidate is then reported-eligible,
+    /// so it becomes a Tag right away, as before, and no Cand is kept.
+    void emit(std::vector<Cand>& out, std::vector<ScoredTag>* direct, size_t& n_seeds, bool extended,
+              bool gapped, const Prepared& s, const Param& p, const Tables& tab,
+              const std::vector<uint32_t>& peaks, const std::vector<Step>& path, int charge)
     {
       // Every spelling of the path shares its peaks: stored once.
       std::vector<uint32_t>& flat = pathPeaks();
-      const uint32_t off = static_cast<uint32_t>(flat.size());
-      const uint32_t n = static_cast<uint32_t>(peaks.size());
+      const uint64_t off = checkedOffset(flat.size());
+      const uint64_t n = peaks.size();   // a path is at most MAX_FILTER_LEN peaks, far below 2^24
       flat.insert(flat.end(), peaks.begin(), peaks.end());
-      if (!t.gapped) { ++n_seeds; out.push_back({std::move(t), off, n}); return; }
+      std::vector<Step>& steps = pathSteps();
+      const auto push = [&](double e, const std::vector<Step>& st) {
+        Cand c;
+        c.evalue = e;
+        c.off = off; c.n = n;
+        c.soff = checkedOffset(steps.size());
+        c.sn = st.size();
+        steps.insert(steps.end(), st.begin(), st.end());
+        c.charge = static_cast<uint8_t>(charge);
+        c.gapped = gapped;
+        c.extended = extended;
+        ++n_seeds;
+        out.push_back(c);
+      };
+      const auto pushTag = [&](Tag&& t) {
+        t.extended = extended;
+        ++n_seeds;
+        direct->push_back(ScoredTag{std::move(t), off, n});
+      };
+      static thread_local PathTerms pt;
+      pathTerms(s, tab, peaks, charge, pt);
+      if (!gapped)
+      {
+        if (direct) pushTag(scoreSpelling(s, p, tab, peaks, path, charge, pt));
+        else push(spellingEvalue(s, p, tab, peaks, path, charge, pt), path);
+        return;
+      }
 
       size_t gi = 0;   // the gap step; peaks has one entry more than path
       while (!path[gi].gap) ++gi;
@@ -1061,17 +1284,35 @@ namespace FASTag
         // with only the wrong spelling of a correct composition.
         if (emitted + orders > MAX_GAP_SPELLINGS) break;
         alt[gi].pair = static_cast<uint16_t>(it - P.begin());
-        for (int o = 0; o < orders; ++o)
+        alt[gi].swap = false;
+        if (direct)
         {
-          alt[gi].swap = (o == 1);
-          Tag v = scorePath(s, p, tab, peaks, alt, charge);
-          v.extended = t.extended;
-          ++n_seeds;
-          out.push_back({std::move(v), off, n});
-          ++emitted;
+          Tag v = scoreSpelling(s, p, tab, peaks, alt, charge, pt);
+          if (orders == 2)
+          {
+            Tag w = v;
+            alt[gi].swap = true;
+            w.seq = spell(tab.alphabet(), alt);
+            pushTag(std::move(v));
+            pushTag(std::move(w));
+          }
+          else pushTag(std::move(v));
         }
+        else
+        {
+          const double e = spellingEvalue(s, p, tab, peaks, alt, charge, pt);
+          push(e, alt);
+          if (orders == 2) { alt[gi].swap = true; push(e, alt); }
+        }
+        emitted += orders;
       }
-      if (emitted == 0) { ++n_seeds; out.push_back({std::move(t), off, n}); }
+      // Unreachable while the gap edge and this window agree (buildGraph
+      // matched a pair inside it); kept as the original fallback.
+      if (emitted == 0)
+      {
+        if (direct) pushTag(scoreSpelling(s, p, tab, peaks, path, charge, pt));
+        else push(spellingEvalue(s, p, tab, peaks, path, charge, pt), path);
+      }
     }
 
     /// Fewest peaks that can carry a tag of p.tag_length residues. A gap
@@ -1102,10 +1343,28 @@ namespace FASTag
     // and spectra: thread_local, since each OMP thread tags its own spectra, so
     // clear() keeps their capacity instead of allocating per spectrum -- and,
     // for the DFS stack, per start peak.
+    static thread_local std::vector<Cand> cands;
     static thread_local std::vector<ScoredTag> scored;
+    cands.clear();
     scored.clear();
     pathPeaks().clear();
+    pathSteps().clear();
+    complementCache().clear();
     size_t n_seeds = 0;
+    // No E-value cutoff: every candidate can be reported, so emit() builds the
+    // Tags directly (the pre-1.16.5 representation, no second scoring).
+    const bool direct = !(p.max_evalue > 0);
+    // A thread may run passes of both kinds (a no-cutoff main pass beside a
+    // probe or the alkylation shadow pass with a cutoff). Each keeps only its
+    // own buffers' capacity, so a thread never holds both representations at
+    // their peak: the direct pass drops the candidate buffers, a cutoff pass
+    // drops a Tag buffer grown far beyond what its survivors need.
+    if (direct)
+    {
+      if (cands.capacity()) std::vector<Cand>().swap(cands);
+      if (pathSteps().capacity()) std::vector<Step>().swap(pathSteps());
+    }
+    else if (scored.capacity() > SCORED_KEEP) std::vector<ScoredTag>().swap(scored);
     const Alphabet& A = tables.alphabet();
 
     for (int z = 1; z <= s.n_frag_charges; ++z)
@@ -1148,9 +1407,10 @@ namespace FASTag
                    + extendPath(s, p, A, g, ext_peaks, ext_path, z, false);
             // Rescore at the realised length: a seed's statistic does not
             // describe an extended tag, and the per-length nulls are already built.
-            Tag t = scorePath(s, p, tables, ext_peaks, ext_path, z);
-            t.extended = grew > 0;
-            emit(scored, n_seeds, std::move(t), s, p, tables, ext_peaks, ext_path, z);
+            // Extension walks ordinary edges only, so gap_used says whether the
+            // extended path is gapped.
+            emit(cands, direct ? &scored : nullptr, n_seeds, grew > 0, gap_used, s, p, tables, ext_peaks,
+                 ext_path, z);
             pop_step(); dfs_stack.pop_back();
             continue;
           }
@@ -1205,14 +1465,47 @@ namespace FASTag
     // a spectrum. A tag carries at most one gap (the DFS sets gap_used and
     // extension does not cross gaps), so the penalty applies once.
     const double gap_penalty = std::max(1.0, p.gap_penalty);
-    for (ScoredTag& cand : scored)
+    //
+    // Only candidates the selection below can report become Tags: under the
+    // raw cutoff (it skips the rest) and not past its early exit (sorted by E,
+    // the first tag past max_evalue * gap_penalty ends it, so no later one is
+    // reported). Both tests are the selection's own expressions on the same
+    // doubles. Survivors keep their candidate order, and a stable sort of a
+    // subset keeps the relative order the subset has in the stable sort of the
+    // whole, so the output is that of scoring and sorting every candidate.
+    static thread_local PathTerms pt;
+    static thread_local std::vector<uint32_t> mat_peaks;
+    static thread_local std::vector<Step> mat_path;
+    const std::vector<uint32_t>& flat_peaks = pathPeaks();
+    const std::vector<Step>& flat_steps = pathSteps();
+    if (direct)
+      for (ScoredTag& cand : scored)
+      {
+        cand.tag.evalue *= static_cast<double>(std::max<size_t>(n_seeds, 1));
+        if (multiplicity != 1.0) cand.tag.evalue *= multiplicity;
+        if (cand.tag.gapped) cand.tag.evalue *= gap_penalty;
+      }
+    for (Cand& c : cands)
     {
-      cand.tag.evalue *= static_cast<double>(std::max<size_t>(n_seeds, 1));
+      c.evalue *= static_cast<double>(std::max<size_t>(n_seeds, 1));
       // 1.12 #6: H precursor hypotheses tagged for this spectrum (Bonferroni),
       // before the cut and the cap below. 1 (the default) is skipped, so the
       // 1.11 doubles are untouched.
-      if (multiplicity != 1.0) cand.tag.evalue *= multiplicity;
-      if (cand.tag.gapped) cand.tag.evalue *= gap_penalty;
+      if (multiplicity != 1.0) c.evalue *= multiplicity;
+      if (c.gapped) c.evalue *= gap_penalty;
+      if (p.max_evalue > 0)
+      {
+        if (c.evalue > p.max_evalue * gap_penalty) continue;
+        const double raw = c.gapped ? c.evalue / gap_penalty : c.evalue;
+        if (raw > p.max_evalue) continue;
+      }
+      mat_peaks.assign(flat_peaks.begin() + c.off, flat_peaks.begin() + c.off + c.n);
+      mat_path.assign(flat_steps.begin() + c.soff, flat_steps.begin() + c.soff + c.sn);
+      pathTerms(s, tables, mat_peaks, c.charge, pt);
+      Tag t = scoreSpelling(s, p, tables, mat_peaks, mat_path, c.charge, pt);
+      t.extended = c.extended;
+      t.evalue = c.evalue;
+      scored.push_back(ScoredTag{std::move(t), c.off, c.n});
     }
 
     // stable_sort, not sort: the comparator is not total (it ignores charge and
@@ -1251,7 +1544,7 @@ namespace FASTag
       if (a.tag.charge != b.tag.charge) return false;
       if (a.n < 4 || b.n < 4) return false;
       // peaks ascend: every graph edge, and so every path, runs to higher m/z.
-      const uint32_t* pa = flat.data() + a.off;
+      const uint32_t* pa = flat.data() + a.off;   // size_t offsets (ScoredTag)
       const uint32_t* pb = flat.data() + b.off;
       size_t i = 0, j = 0, shared = 0;
       while (i < a.n && j < b.n)

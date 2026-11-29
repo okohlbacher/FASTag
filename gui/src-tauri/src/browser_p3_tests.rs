@@ -616,7 +616,7 @@ fn a_failed_export_job_says_why_and_keeps_the_source() {
     let (emit, got) = export_collector();
     let id = start_export(&shared, &p, &ViewSpec::default(), &["tag".into()], &p, ExportFormat::Tsv, emit.clone()).unwrap();
     match wait_end(&got, id) {
-        ExportEvent::Failed { message, .. } => assert!(message.contains("choose another name"), "{message}"),
+        ExportEvent::Failed { message, .. } => assert!(message.contains("Choose another name"), "{message}"),
         e => panic!("{e:?}"),
     }
     assert_eq!(std::fs::read_to_string(&p).unwrap().lines().count(), 11);
@@ -779,7 +779,7 @@ fn leftover_parts(dest: &str) -> Vec<String> {
         .unwrap()
         .filter_map(|e| e.ok())
         .map(|e| e.file_name().to_string_lossy().into_owned())
-        .filter(|f| f.starts_with(&format!("{name}.")) && f.ends_with(".part"))
+        .filter(|f| f.starts_with(&format!(".{name}.")) && f.ends_with(".part"))
         .collect()
 }
 
@@ -809,6 +809,8 @@ fn a_second_export_to_a_running_exports_name_is_refused() {
     let worker = finish_rank_after(&shared, &snap, 10);
     assert!(matches!(wait_end(&got, first), ExportEvent::Done { rows: 400, .. }));
     worker.join().unwrap();
+    // Never replace: the name is free again once the file is gone.
+    std::fs::remove_file(&dest).unwrap();
     let next = start_export(&shared, &p, &ViewSpec::default(), &["tag".into()], &dest, ExportFormat::Tsv, emit).unwrap();
     assert!(matches!(wait_end(&got, next), ExportEvent::Done { rows: 400, .. }));
     assert!(leftover_parts(&dest).is_empty());
@@ -943,6 +945,7 @@ fn the_best_tag_export_of_the_fixture_has_one_row_per_spectrum() {
     let columns: Vec<String> = head.iter().map(|c| c.to_string()).collect();
     for sort in [None, by("evalue", false), by("tag", true)] {
         let s = ViewSpec { per_spectrum: Some(1), sort, ..Default::default() };
+        std::fs::remove_file(&dest).ok();
         let n = export_to(&shared, ECOLI, &s, &columns, &dest, ExportFormat::Tsv, &Cancel::default(), &|_, _| {}).unwrap();
         let out = std::fs::read_to_string(&dest).unwrap();
         let rows: Vec<Vec<&str>> = out.lines().skip(1).map(|l| l.split('\t').collect()).collect();
@@ -1049,6 +1052,7 @@ fn broad_views_are_bits_over_their_order_and_read_back_exactly() {
             for row in (0..n).step_by(37) {
                 assert_eq!(position(&shared, &p, &s, row).unwrap(), want.iter().position(|&r| r == row), "{s:?} row {row}");
             }
+            std::fs::remove_file(&dest).ok();
             export_to(&shared, &p, &s, &all, &dest, ExportFormat::Tsv, &Cancel::default(), &|_, _| {}).unwrap();
             let src = std::fs::read_to_string(&p).unwrap();
             let lines: Vec<&str> = src.lines().skip(1).collect();

@@ -7,7 +7,7 @@ import { alkylationCall, parseReport } from '../digestReport'
 import ALKYLATION_TAGS from '../fixtures/alkylation-tags.tsv?raw'
 import { CLI_CASES, logLines, type CliCase } from '../testing/cliFixtures'
 import { speciesFromTsv } from '../testing/speciesTsv'
-import { addNote, alkylationReason, buildOverview, MIN_TAGGED, type Overview, type Tile } from './overview'
+import { addNote, alkylationReason, buildOverview, type Overview, type Tile } from './overview'
 
 function overviewOf(c: CliCase, extra: { instrument?: string | null } = {}): Overview {
   const reports = [parseReport(c.digest, `/d/${c.name}.digest.tsv`), parseReport(c.label, `/d/${c.name}.label.tsv`)]
@@ -36,7 +36,7 @@ describe('Overview model: key figures', () => {
   it('counts from the CLI summary line and the digest filter, each with its cutoff', () => {
     const o = overviewOf(CLI_CASES.v112)
     expect(tile(o, 'spectra').value).toBe('2,738')
-    expect(tile(o, 'spectra').note).toMatch(/subsampled: 3,251 of 32,513 input spectra/)
+    expect(tile(o, 'spectra').note).toMatch(/a sample of 3,251 of 32,513 input spectra/)
     expect(tile(o, 'tags').value).toBe('128,821')
     expect(tile(o, 'filtered').value).toBe('38,300')
     expect(tile(o, 'filtered').note).toMatch(/E-value ≤ 1/)
@@ -46,7 +46,7 @@ describe('Overview model: key figures', () => {
 
   it('spectra with tags come from the census; without one the tile says so', () => {
     const called = overviewOf(CLI_CASES.v112Call)
-    expect(tile(called, 'tagged').value).toBe('2,723 (99.45%)')
+    expect(tile(called, 'tagged').value).toBe('2,723 (99.45 %)')
     expect(tile(called, 'tagged').note).toMatch(/identifiability/)
     const plain = overviewOf(CLI_CASES.v112)
     expect(tile(plain, 'tagged').value).toBe('not counted')
@@ -66,19 +66,20 @@ describe('Overview model: calls', () => {
   it('protease from the digest call', () => {
     const o = overviewOf(CLI_CASES.v112)
     expect(tile(o, 'protease')).toMatchObject({ value: 'Trypsin', tone: 'call' })
-    expect(tile(o, 'protease').note).toMatch(/4,257 C-terminal tag ends.*margin 1\.08.*Lys-C/)
+    expect(tile(o, 'protease').note).toMatch(/^Trypsin fits the 4,257 C-terminal tag ends best; Lys-C is next$/)
+    expect(tile(o, 'protease').detail).toMatch(/lead of 1\.08 log-likelihood per tag end over Lys-C/)
   })
 
   it('top genus from the ranking, labelled as a ranking, not a presence call', () => {
     const o = overviewOf(CLI_CASES.v112)
     expect(tile(o, 'genus').value).toBe('Homo')
-    expect(tile(o, 'genus').note).toMatch(/q = <1e-300; ranked first of 50 taxa at genus rank.*not a presence call/)
+    expect(tile(o, 'genus').note).toMatch(/a ranking, not a detection\. First of 50 taxa at genus rank.*q = < 10⁻³⁰⁰/)
   })
 
   it('top genus from -species_call when present, with the other present genera', () => {
     const o = overviewOf(CLI_CASES.v112Call)
     expect(tile(o, 'genus').value).toBe('Homo')
-    expect(tile(o, 'genus').note).toMatch(/present by the CLI species call.*also present: Macaca, Sus, Equus/)
+    expect(tile(o, 'genus').note).toMatch(/^called present \(tested against decoy tags\).*also present: Macaca, Sus, Equus/)
   })
 
   it.each(['few_spectra', 'low_resolution', 'homology'])('does not turn a %s no-call into biological absence', (reason) => {
@@ -88,9 +89,10 @@ describe('Overview model: calls', () => {
         { rank: 'genus', taxid: 9605, name: 'Homo', observed: 9, adjusted: 9, q: 1, call: 'no_call', callReason: reason }
       ] }
     })
-    expect(tile(o, 'genus')).toMatchObject({ value: 'no presence call', tone: 'nocall' })
+    // few_spectra is the one species rule's too little evidence (as the Species tab says it).
+    expect(tile(o, 'genus')).toMatchObject(reason === 'few_spectra' ? { value: 'too little evidence', tone: 'low' } : { value: 'no presence call', tone: 'nocall' })
     expect(tile(o, 'genus').note).toContain('does not establish absence')
-    expect(o.suggestions.find((s) => s.setting === 'database')).toBeUndefined()
+    expect(o.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
   })
 
   // Round 5, 9: an exact tie at the top of the ranking is no single leader
@@ -106,7 +108,7 @@ describe('Overview model: calls', () => {
     })
     expect(tile(o, 'genus')).toMatchObject({ value: 'No single leader', tone: 'nocall' })
     expect(tile(o, 'genus').note).toMatch(/Escherichia, Salmonella/)
-    expect(o.suggestions.find((s) => s.setting === 'database')).toBeUndefined()
+    expect(o.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
   })
 
   it('describes not_detected taxa as undetected rather than absent', () => {
@@ -183,55 +185,37 @@ describe('Overview model: calls', () => {
     log: `${c.log}\nCensus: ${read} MS2 spectra read, ${tagged} with a reported tag (0 placed), ${read - tagged} no_tags`
   })
 
-  it('with fewer than 1,000 tagged spectra the CLI calls read "too little evidence", the CLI result in the note', () => {
-    expect(MIN_TAGGED).toBe(1000)
+  it('owner decision 1: no 1,000-spectrum cutoff: the calls are FASTag\'s, whatever the census counts', () => {
     const o = overviewOf(withCensus(CLI_CASES.v112, 2738, 400)) // 2,738 MS2 spectra, 400 tagged
-    expect(o.lowEvidence).toBe(true)
-    expect(o.cutoffApplied).toBe(true)
-    for (const id of ['protease', 'genus', 'label']) {
-      expect(tile(o, id).value, id).toBe('too little evidence')
-      expect(tile(o, id).note, id).toMatch(/^400 tagged spectra, fewer than 1,000; CLI: /)
-    }
-    expect(tile(o, 'protease').note).toMatch(/CLI: Trypsin \(digest call over 4,257/)
-    expect(tile(o, 'genus').note).toMatch(/CLI: Homo/)
-    expect(line(o, 'enzyme').evidence).toBe('default')
-    expect(o.suggestions.find((x) => x.setting === 'database')).toBeUndefined()
+    expect(tile(o, 'protease').value).toBe('Trypsin')
+    expect(tile(o, 'protease').tone).toBe('call')
+    for (const id of ['protease', 'label']) expect(tile(o, id).note, id).not.toMatch(/fewer than 1,000|too little evidence/)
+    expect(line(o, 'enzyme')).toMatchObject({ value: 'Trypsin', evidence: 'call' })
+    expect(o.checks.map((c) => c.text).join(' ')).not.toMatch(/[Ee]vidence cutoff/)
   })
 
   it('a CLI no call is never overridden: the Da run keeps its low_resolution reason', () => {
     const o = overviewOf(withCensus(CLI_CASES.v112Da, 686, 600))
-    expect(o.lowEvidence).toBe(true)
     for (const id of ['protease', 'label']) {
       expect(tile(o, id).value, id).toBe('no call')
-      expect(tile(o, id).note, id).toMatch(/no call at a fragment tolerance in Da \(see above\); also 600 tagged spectra, fewer than 1,000\.?$/)
+      expect(tile(o, id).note, id).toBe('no call at a fragment tolerance in Da (see above)')
     }
     // Round 6, 26: the shared cause is said once, above the tiles.
     expect(o.warning).toMatch(/^The fragment tolerance is 0\.5 Da: FASTag makes no protease or label call at a tolerance in Da, and species calls are unreliable/)
-    // The genus is a ranking the CLI made: held back.
-    expect(tile(o, 'genus').value).toBe('too little evidence')
-    expect(tile(o, 'genus').note).toMatch(/CLI: Gallus/)
+    // The genus is a ranking over 136 spectra with taxon evidence, below
+    // the species call's 200 (C2, the one species rule): held back.
+    expect(tile(o, 'genus')).toMatchObject({ value: 'too little evidence (136 spectra)', tone: 'low' })
+    expect(tile(o, 'genus').note).toMatch(/^136 of 686 MS2 spectra gave taxon evidence, fewer than the 200 a species call needs\. First in the ranking: Gallus/)
+    expect(o.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'not suggested', note: 'too little species evidence (136 spectra, fewer than 200)' })
   })
 
-  it('without a census the cutoff is not applied, and the Overview says so', () => {
-    for (const c of [CLI_CASES.v112Da, CLI_CASES.v112]) {
-      const o = overviewOf(c)
-      expect(o.lowEvidence, c.name).toBe(false)
-      expect(o.cutoffApplied, c.name).toBe(false)
-      expect(o.checks, c.name).toContainEqual({ tone: 'muted', gates: true, text: expect.stringMatching(/^Evidence cutoff not applied: this run did not count tagged spectra/) })
-      // Said once, by the check line: not repeated in every call tile.
-      for (const id of ['protease', 'genus', 'label']) expect(tile(o, id).note, `${c.name} ${id}`).not.toMatch(/[Ee]vidence cutoff/)
-    }
-    // 686 MS2 spectra: the Da run's calls are what the CLI wrote.
-    const da = overviewOf(CLI_CASES.v112Da)
-    expect(tile(da, 'protease')).toMatchObject({ value: 'no call', tone: 'nocall' })
-    expect(tile(da, 'protease').note).toBe('no call at a fragment tolerance in Da (see above)')
-    expect(da.warning).toMatch(/no protease or label call at a tolerance in Da/)
-    expect(tile(da, 'genus').value).toBe('Gallus')
-    // With a census of at least 1,000 tagged spectra it is applied, and passes.
+  it('a database only from the decoy species call, never from a ranking', () => {
+    // A ranking with enough evidence: still no database.
+    const ranked = overviewOf(CLI_CASES.v112)
+    expect(ranked.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'not suggested', note: 'a ranking is not a detection: no search database is suggested from it' })
+    // The decoy call names four present genera (PXD003531): no single organism, no database.
     const called = overviewOf(CLI_CASES.v112Call)
-    expect(called.cutoffApplied).toBe(true)
-    expect(called.lowEvidence).toBe(false)
-    expect(called.checks.map((c) => c.text).join(' ')).not.toMatch(/Evidence cutoff not applied/)
+    expect(called.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'not suggested', note: expect.stringMatching(/^several taxa were called present \(Homo, .*\): no single organism to search$/) })
   })
 })
 
@@ -337,14 +321,14 @@ describe('Overview model: suggested settings', () => {
 describe('Overview card text: tiny numbers and punctuation', () => {
   it('a tiny q-value reads as the Species tab writes it', async () => {
     const { fmt, fmtQ } = await import('../digestReport')
-    expect(fmtQ(3.16e-119)).toBe('3.2e-119')
+    expect(fmtQ(3.16e-119)).toBe('3.2 × 10⁻¹¹⁹')
     expect(fmtQ(0.0123)).toBe('0.012')
-    expect(fmtQ(0)).toBe('<1e-300')
+    expect(fmtQ(0)).toBe('< 10⁻³⁰⁰')
     expect(fmtQ(null)).toBe('uncalibrated')
     // fmt never spells a tiny value as a long fixed-point decimal either.
-    expect(fmt(3.16e-119)).toBe('3.16e-119')
+    expect(fmt(3.16e-119)).toBe('3.16 × 10⁻¹¹⁹')
     expect(fmt(0.000123)).toBe('0.000123')
-    expect(fmt(3.16e-119).length).toBeLessThan(12)
+    expect(fmt(3.16e-119).length).toBeLessThan(16)
   })
 
   it('the Top genus card of a ranking with q = 3.16e-119', () => {
@@ -356,7 +340,7 @@ describe('Overview card text: tiny numbers and punctuation', () => {
     const o = buildOverview({ log: logLines(c), reports, species, census: null, params: c.params, instrument: null })
     const note = tile(o, 'genus').note
     // Not deconvolved (adjusted = observed): by observed spectra, as the Species tab says (round 9, 11).
-    expect(note).toMatch(/^q = 3\.2e-119; ranked first of 50 taxa at genus rank by observed spectra, not a presence call\.$/)
+    expect(note).toMatch(/^Most spectra \(1,244\): a ranking, not a detection\. First of 50 taxa at genus rank by observed spectra; q = 3\.2 × 10⁻¹¹⁹\.$/)
     expect(note).not.toMatch(/0\.0{6,}/)
   })
 
@@ -422,7 +406,7 @@ describe('Overview model: the alkylation report', () => {
     expect(t.action).toBeUndefined()
     const c = tile(of(tagReport('call', '-', 'alkylation_call\treagent\tMethylthio\t6\t-\nalkylation_call\tmass\t45.987721\t-\t-\nalkylation_call\tshare\t0.75\t8\t-')), 'alkylation')
     expect(c).toMatchObject({ value: 'Methylthio', tone: 'call' })
-    expect(c.note).toMatch(/75% of 8 spectra whose tags read a cysteine, no database; experimental/)
+    expect(c.note).toMatch(/75 % of 8 spectra whose tags read a cysteine, no database; experimental/)
     const u = tile(of(tagReport('no_call', 'unresolved_forms')), 'alkylation')
     expect(u.note).toMatch(/cannot tell two cysteine forms apart/)
   })
@@ -439,7 +423,7 @@ describe('Overview model: the alkylation report', () => {
     expect(r.kind).toBe('alkylation')
     const t = tile(of(text), 'alkylation')
     expect(t).toMatchObject({ value: 'Candidate: Carbamidomethyl', tone: 'nocall' })
-    expect(t.note).toMatch(/^needs a protein database to confirm \(90% of 40 tag votes\); run again with a FASTA \(Protein database\) or a shipped proteome/)
+    expect(t.note).toMatch(/^needs a protein database to confirm \(90 % of 40 tag votes\); run again with a FASTA \(Protein database\) or a shipped proteome/)
     expect(alkylationReason('alias_needs_database')).toMatch(/needs a protein database/)
   })
 
@@ -453,7 +437,7 @@ describe('Overview model: the alkylation report', () => {
     ).replace('alkylation_call\tstatus\tcall\t8\t-', 'alkylation_call\tstatus\tcall\t20\t-')
     const c = tile(of(text), 'alkylation')
     expect(c).toMatchObject({ value: 'Carbamidomethyl', tone: 'call' })
-    expect(c.note).toMatch(/^75% of 24 tag votes \(20 for a form, 4 conflicted\), no database; experimental$/)
+    expect(c.note).toMatch(/^75 % of 24 tag votes \(20 for a form, 4 conflicted\), no database; experimental$/)
     expect(c.note).not.toMatch(/of 20/)
   })
 
@@ -471,7 +455,7 @@ describe('Overview model: the alkylation report', () => {
     expect(alkylationCall(parseReport(text, '/d/a.alkylation.tsv')).abstained).toBe(11)
     const c = tile(of(text), 'alkylation')
     expect(c).toMatchObject({ value: 'Methylthio', tone: 'call' })
-    expect(c.note).toMatch(/^75\.36% of 69 tag votes \(57 for a form, 1 conflicted, 11 abstained\), no database; experimental$/)
+    expect(c.note).toMatch(/^75\.36 % of 69 tag votes \(57 for a form, 1 conflicted, 11 abstained\), no database; experimental$/)
     // Format 3 has no abstentions: the same rows read as 12 conflicts.
     const f3 = text.replace('alk_run\tformat\t4\t-\t-', 'alk_run\tformat\t3\t-\t-')
     expect(alkylationCall(parseReport(f3, '/d/a.alkylation.tsv')).abstained).toBe(0)

@@ -7,7 +7,7 @@
 // told by its content.
 
 import type { ResolvedOutputs } from '../types'
-import { baseName } from '../digestReport'
+import { CHARGE_CHECK_COLUMNS, baseName } from '../digestReport'
 import type { TablePaths } from './tables'
 
 export interface WorkflowReports {
@@ -117,7 +117,9 @@ export function sniffSpecies(text: string): boolean {
 /// alkylation): section, key and value, and none of the workflow reports.
 export function sniffLongForm(text: string): boolean {
   const head = headerOf(text)
-  return ['section', 'key', 'value'].every((c) => head.includes(c))
+  // The precursor charge check is a wide table the Digest tab reads too (B-1):
+  // picked with Open tags… it is no tags table.
+  return ['section', 'key', 'value'].every((c) => head.includes(c)) || CHARGE_CHECK_COLUMNS.every((c) => head.includes(c))
 }
 
 /// The tab a workflow report opens in.

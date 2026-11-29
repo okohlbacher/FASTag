@@ -24,6 +24,9 @@ import ProductFiles, { type ProductFile } from './ProductFiles'
 import ResidueMatrix from './ResidueMatrix'
 import { UnshiftedLine, listedGap } from './unshifted'
 import { bestShiftName } from './shiftName'
+import { nearestMark } from './unimod'
+import { EVALUE_TITLE, evalueText } from '../ResultsTable'
+import { exportName } from './exportRows'
 import './viewers.css'
 
 /// Below this many placed spectra the gap distribution supports no
@@ -298,8 +301,8 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
         </div>
       )}
       <dl className="headline stats">
-        <div className="stat" title="Spectra placed on the database; the gap of an unmodified one is near 0 Da">
-          <dt>Placed spectra</dt>
+        <div className="stat" title="Spectra placed on a database peptide, each counted once at its best placement (as the mass-gap report, else the mass-shift table, counts them); the gap of an unmodified one is near 0 Da">
+          <dt>Placed spectra (best placement)</dt>
           <dd>{fmt(placed)}</dd>
         </div>
         {bins.length > 0 && (
@@ -312,12 +315,12 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
         )}
         {recon.table && (
           <>
-            <div className="stat">
+            <div className="stat" title="Tags placed on a database peptide, one row each in the Placements table: a spectrum can have several">
               <dt>Placements</dt>
               <dd>{fmt(recon.table.rows)}</dd>
             </div>
-            <div className="stat">
-              <dt>Spectra with a placement</dt>
+            <div className="stat" title="Spectra with at least one placement, counted from the rows of the Placements table; the placed spectra (best placement) are counted once each from the reports instead">
+              <dt>Spectra with any placement</dt>
               <dd>{fmt(recon.table.spectra.length)}</dd>
             </div>
           </>
@@ -325,8 +328,8 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
         {bins.length > 0 && (
           // As the Overview counts shifts: 0.5 Da or more away from 0 (the
           // bin near 0 is the unmodified one).
-          <div className="stat" title={`Bins at least ${SHIFT_MIN_DA} Da from 0; the bin near 0 Da (unmodified) is not counted`}>
-            <dt>Gap peaks (≥ {SHIFT_MIN_DA} Da)</dt>
+          <div className="stat" title={`Distinct mass shifts (rows of the mass-shift table) at least ${SHIFT_MIN_DA} Da from 0; the bin near 0 Da (unmodified) is not counted`}>
+            <dt>Mass shifts (≥ {SHIFT_MIN_DA} Da)</dt>
             <dd>{fmt(bins.filter((b) => Math.abs(b.gap) >= SHIFT_MIN_DA).length)}</dd>
           </div>
         )}
@@ -346,11 +349,11 @@ export default function ReconView({ massgap, tables, gen = {}, notice, action, e
           The gap chart is hidden while By residue pools {pooled} mass-shift tables: it shows the opened run only. This table only brings it back.
         </p>
       ) : bins.length > 0 ? (
-        <MassGapChart bins={bins} peaks={peaks} window={win} windowAssumed={winAssumed} source={baseName(tables.delta ?? massgap?.path ?? '')} />
+        <MassGapChart key={`${tables.delta ?? massgap?.path ?? ''}#${bins.length}#${peaks.length}`} bins={bins} peaks={peaks} window={win} windowAssumed={winAssumed} source={baseName(tables.delta ?? massgap?.path ?? '')} sourcePath={tables.delta ?? massgap?.path} />
       ) : (
         !loading && <p className="muted">No gap rows to draw.</p>
       )}
-      <ReconTables recon={recon.table} delta={delta.table} ids={ids.table} loading={loading} batch={batchDeltas} onPooled={setPooled} />
+      <ReconTables recon={recon.table} delta={delta.table} ids={ids.table} loading={loading} batch={batchDeltas} onPooled={setPooled} window={win} />
     </div>
   )
 }
@@ -363,10 +366,12 @@ interface ReconTablesProps {
   batch?: readonly string[]
   /// The tables By residue shows pooled (0 when it is not shown or not pooled).
   onPooled?(n: number): void
+  /// The gap window (Da): the nearest Unimod delta of a mass shift within it.
+  window?: number
 }
 
-function ReconTables({ recon, delta, ids, loading, batch, onPooled }: ReconTablesProps): JSX.Element | null {
-  // The survey's answer first: the mass-shift table with sites and UniMod
+function ReconTables({ recon, delta, ids, loading, batch, onPooled, window }: ReconTablesProps): JSX.Element | null {
+  // The survey's answer first: the mass-shift table with sites and Unimod
   // names, and the same by residue (a table with a residues column, 1.15.2
   // on); the placements behind it are the detail.
   const avail = (['delta', 'residues', 'recon', 'reconIds'] as Dataset[]).filter((d) =>
@@ -387,7 +392,7 @@ function ReconTables({ recon, delta, ids, loading, batch, onPooled }: ReconTable
         </div>
       )}
       {ds === 'recon' && recon && <PlacementTable t={recon} />}
-      {ds === 'delta' && delta && <DeltaPeaks t={delta} />}
+      {ds === 'delta' && delta && <DeltaPeaks t={delta} window={window ?? ASSUMED_WINDOW} />}
       {ds === 'residues' && delta && <ResidueMatrix t={delta} batch={batch} onPooled={onPooled} />}
       {ds === 'reconIds' && ids && <IdTable t={ids} />}
     </section>
@@ -396,7 +401,7 @@ function ReconTables({ recon, delta, ids, loading, batch, onPooled }: ReconTable
 
 const INTERP_CHOICES: { v: string; label: string }[] = [
   { v: '*', label: 'any' },
-  { v: '?', label: '? (no interpretation)' },
+  { v: '?', label: 'unexplained (no interpretation)' },
   { v: 'sub:', label: 'sub: (substitution)' },
   { v: 'mod:', label: 'mod: (modification)' }
 ]
@@ -434,7 +439,7 @@ function PlacementTable({ t }: { t: ReconTable }): JSX.Element {
     },
     { id: 'delta', label: 'Δ mass (Da)', num: true, text: (i) => signed(t.delta[i]), key: (i) => t.delta[i] },
     { id: 'region', label: 'Region', mono: true, text: (i) => t.region[i] },
-    { id: 'interp', label: 'Interpretation', mono: true, text: (i) => t.interp[i] },
+    { id: 'interp', label: 'Interpretation', title: 'What the gap could be: sub: a substitution, mod: a modification; unexplained: no interpretation', mono: true, text: (i) => interpText(t.interp[i]) },
     ...(t.loc
       ? [
           { id: 'site', label: 'Site', mono: true, text: (i: number) => t.loc!.site[i] },
@@ -476,6 +481,7 @@ function PlacementTable({ t }: { t: ReconTable }): JSX.Element {
         total={listed}
         empty={listed === 0 ? `No placement with a shift: every gap is under ${SHIFT_MIN_DA} Da.` : 'No placement matches these filters.'}
         keep={t}
+        exportAs={{ name: exportName(t.path, 'placements_shown') }}
       />
       <UnshiftedLine n={unshifted} one="placement" many="placements" />
     </>
@@ -505,13 +511,16 @@ const DELTA_EXTRA: { id: string; label: string; title: string; num?: true }[] = 
   { id: 'residues', label: 'Sites', title: 'Site:count pairs of the localized spectra, most frequent first' },
   { id: 'unlocalized', label: 'Unlocalized', title: 'Spectra with a shift and no site-determining evidence', num: true },
   { id: 'ambiguous', label: 'Ambiguous', title: 'Unlocalized spectra with some site evidence, below the localization margin', num: true },
-  { id: 'unimod', label: 'UniMod match', title: 'UniMod entries within the naming tolerance on a site of the row' },
+  { id: 'unimod', label: 'Unimod match', title: 'Unimod entries within the naming tolerance on a site of the row' },
   { id: 'isotope_error', label: 'Isotope error', title: 'A precursor isotope error, when the shift is one' },
   { id: 'isobars', label: 'Isobars', title: 'Exact isobars of the best name: mass cannot choose among them' },
   { id: 'class', label: 'Observation class', title: 'The observation classes of the row, most frequent first' }
 ]
 
-function DeltaPeaks({ t }: { t: DeltaTable }): JSX.Element {
+/// An interpretation as the tables show it: the CLI's "?" (none) in words.
+export const interpText = (s: string): string => (s.trim() === '?' ? 'unexplained' : s)
+
+function DeltaPeaks({ t, window }: { t: DeltaTable; window: number }): JSX.Element {
   const [minSpectra, setMinSpectra] = useSticky(t, 'minSpectra', '')
   const min = minSpectra.trim() !== '' && Number.isFinite(Number(minSpectra)) ? Number(minSpectra) : 0
   // The rows with a shift: a gap under SHIFT_MIN_DA is the unshifted
@@ -541,14 +550,30 @@ function DeltaPeaks({ t }: { t: DeltaTable }): JSX.Element {
           {
             id: 'best_name',
             label: 'Best name',
-            title: 'An isotope error, else the first common modification of the UniMod match, else its first entry, else the first PSI-MOD name; without the mass error',
+            title: 'An isotope error, else the first common modification of the Unimod match, else its first entry, else the first PSI-MOD name; without the mass error',
             mono: true,
             text: (i: number) => names[i]
           }
         ]
       : []),
     { id: 'spectra', label: 'Spectra', num: true, text: (i) => fmt(t.spectra[i]), key: (i) => t.spectra[i] },
-    { id: 'interps', label: 'Top interpretations', mono: true, text: (i) => t.interps[i].map((x) => `${x.name} ${x.n}`).join(', ') },
+    {
+      id: 'interps',
+      label: 'Top interpretations',
+      title: 'What the placements of this shift could be, with how many spectra each: sub: a substitution, mod: a modification; unexplained: no interpretation',
+      mono: true,
+      text: (i) => t.interps[i].map((x) => (x.name.trim() === '?' ? `unexplained (${x.n})` : `${x.name} ${x.n}`)).join(', ')
+    },
+    {
+      id: 'nearest',
+      label: 'Nearest Unimod mass',
+      title: `The nearest of the common Unimod deltas the chart marks, within the gap window (±${fmt(window, 3)} Da): a hypothesis, not an assignment`,
+      mono: true,
+      text: (i) => {
+        const m = Number.isNaN(t.delta[i]) ? null : nearestMark(t.delta[i], window)
+        return m ? `${m.name} (${m.mass > 0 ? '+' : '−'}${Math.abs(m.mass).toFixed(3)})` : ''
+      }
+    },
     // The survey columns (1.15.2 on): localization, residues, UniMod names
     // and ambiguity, shown when the file has them.
     ...DELTA_EXTRA.filter((c) => t.extra[c.id]).map((c): Column => {
@@ -581,7 +606,14 @@ function DeltaPeaks({ t }: { t: DeltaTable }): JSX.Element {
         empty={shifted.length === 0 ? `No mass shift: every row has a gap under ${SHIFT_MIN_DA} Da.` : 'No mass shift has that many spectra: lower Spectra at least.'}
         sort={{ column: 'spectra', desc: true }}
         keep={t}
+        exportAs={{ name: exportName(t.path, 'shifts_shown') }}
       />
+      {/* What Spectra at least hides: said, with the way back (C-M9: no default filter). */}
+      {shifted.length > rows.length && (
+        <p className="hint" data-testid="shifts-hidden">
+          {fmt(shifted.length - rows.length)} {shifted.length - rows.length === 1 ? 'mass shift' : 'mass shifts'} with fewer than {fmt(min)} spectra not listed (nor exported): set Spectra at least to 1 to list them.
+        </p>
+      )}
       <UnshiftedLine n={unshifted} />
     </>
   )
@@ -603,7 +635,7 @@ function IdTable({ t }: { t: ReconIdTable }): JSX.Element {
     { id: 'spectrum', label: 'Spectrum', mono: true, text: (i) => t.spectrum[i], spectrum: (i) => t.spectrum[i] },
     { id: 'sequence', label: 'Peptide', mono: true, text: (i) => t.sequence[i] },
     { id: 'accession', label: 'Protein', text: (i) => t.accession[i] },
-    { id: 'score', label: 'E-value', num: true, text: (i) => (Number.isNaN(t.score[i]) ? '' : t.score[i].toExponential(2)), key: (i) => t.score[i] },
+    { id: 'score', label: 'E-value', num: true, title: EVALUE_TITLE, text: (i) => (Number.isNaN(t.score[i]) ? '' : evalueText(String(t.score[i]))), key: (i) => t.score[i] },
     { id: 'charge', label: 'z', num: true, text: (i) => String(t.charge[i]), key: (i) => t.charge[i] },
     { id: 'mz', label: 'm/z', num: true, text: (i) => (Number.isNaN(t.expMz[i]) ? '' : t.expMz[i].toFixed(4)), key: (i) => t.expMz[i] },
     { id: 'delta', label: 'Δ mass (Da)', num: true, text: (i) => signed(t.delta[i]), key: (i) => t.delta[i] },
@@ -619,7 +651,7 @@ function IdTable({ t }: { t: ReconIdTable }): JSX.Element {
           <input type="search" value={text} placeholder="peptide, protein or spectrum" onChange={(e) => setText(e.target.value)} />
         </label>
       </div>
-      <DataTable label="Identifications" columns={cols} ids={rows} total={t.rows} sort={{ column: 'score', desc: false }} keep={t} />
+      <DataTable label="Identifications" columns={cols} ids={rows} total={t.rows} sort={{ column: 'score', desc: false }} keep={t} exportAs={{ name: exportName(t.path, 'identifications_shown') }} />
     </>
   )
 }

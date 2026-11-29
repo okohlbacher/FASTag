@@ -37,7 +37,7 @@ describe('Setup: the task chooser', () => {
     // Step 1 is the only question: the tiles, grouped, no run bar yet.
     expect([...document.querySelectorAll<HTMLElement>('button.task-tile')].map((b) => b.dataset.task))
       .toEqual(['export-tags', 'characterize', 'species', 'mass-shift', 'db-reduction', 'run-qc', 'triage'])
-    expect(tile('Generate tags').getAttribute('aria-pressed')).toBe('true')
+    expect(tile('Generate tags').getAttribute('aria-checked')).toBe('true')
     expect(screen.queryByRole('region', { name: 'Plan' })).toBeNull()
     // Action 1: Continue. Action 2: the input. Action 3: Run (a design change from 2).
     await click(screen.getByRole('button', { name: 'Continue with Generate tags ›' }))
@@ -173,7 +173,7 @@ describe('Setup: the task chooser', () => {
     await renderColdApp(mock)
     expect(document.querySelector('button.task-tile[data-task="open-results"]')).toBeNull()
     mock.nextPickResults = '/d/old.tags.tsv'
-    await click(screen.getByRole('button', { name: 'Open earlier results…' }))
+    await click(screen.getByRole('button', { name: 'Open results…' }))
     expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Tags')
     await waitFor(() => expect(mock.resultsOpenCalls).toEqual(['/d/old.tags.tsv']))
   })
@@ -181,10 +181,10 @@ describe('Setup: the task chooser', () => {
   it('each tile asks its question; the selected one fills the detail panel without choosing it', async () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
-    expect(within(tile('Run QC')).getByText('Is this run usable, and how was it measured?')).toBeDefined()
-    expect(within(tile('Mass-shift survey')).getByText('FASTA or shipped proteome')).toBeDefined()
+    expect(within(tile('Run QC')).getByText('How did this run tag, and how does it compare with reference values?')).toBeDefined()
+    expect(within(tile('Mass-shift survey')).getByText('FASTA, shipped proteome or none')).toBeDefined()
     expect(within(tile('Database reduction')).getByText('needs FASTA')).toBeDefined()
-    expect(within(tile('Characterize a run')).getByText('Start here').getAttribute('title')).toBe('Recommended to start')
+    expect(within(tile('Generate tags')).getByText('Start here').getAttribute('title')).toBe('A short first run: tags from every spectrum, no FASTA needed.')
     expect(document.getElementById('not-search-engine')!.textContent).toMatch(/It is not a search engine/)
     await click(tile('Run QC'))
     const detail = screen.getByRole('region', { name: /Run QC/ })
@@ -205,7 +205,7 @@ describe('Setup: the task chooser', () => {
     await click(screen.getByRole('button', { name: 'Close Help' }))
     await waitFor(() => expect(screen.queryByRole('complementary', { name: 'Help' })).toBeNull())
     // Selecting is not choosing: the form is still Generate tags', nothing to undo.
-    expect(tile('Run QC').getAttribute('aria-pressed')).toBe('true')
+    expect(tile('Run QC').getAttribute('aria-checked')).toBe('true')
     expect(document.querySelector('nav[aria-label="Setup steps"] button[data-step-btn="2"]')!.getAttribute('aria-disabled')).toBe('true')
     await click(screen.getByRole('button', { name: 'Continue with Run QC ›' }))
     expect(isCurrent('Run QC')).toBe(true)
@@ -452,7 +452,7 @@ describe('Setup: the plan footer', () => {
     expect(mock.pickFileCalls[mock.pickFileCalls.length - 1]).toEqual({ kind: 'save', formats: ['ini'] })
     await waitFor(() => expect(mock.exportIniCalls).toHaveLength(1))
     expect(mock.exportIniCalls[0].dest).toBe('/d/run01.ini')
-    expect(await within(footer()).findByRole('status')).toHaveProperty('textContent', 'INI written: run01.ini. The command line runs it with FASTag -ini run01.ini')
+    expect(await within(footer()).findByRole('status')).toHaveProperty('textContent', 'INI written: run01.ini, with the settings of this run.')
     await click(runButton())
     expect(mock.exportIniCalls[0].params).toEqual(mock.runCalls[0])
   })

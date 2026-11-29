@@ -123,6 +123,9 @@ test('Pooled: Export matrix… writes the matrix shown and the sources beside it
   await page.getByRole('spinbutton', { name: 'Localized at least' }).fill('20')
   await page.evaluate(() => {
     ;(window as unknown as { __fastagE2E: { mock: { nextPickOutput: string } } }).__fastagE2E.mock.nextPickOutput = '/data/lens.by_residue.csv'
+    // Never replace: the matrix and its sidecar are checked free first (the mock's pathStatus says every path exists).
+    const f = (window as unknown as { fastag: { pathStatus: (p: string[]) => Promise<unknown[]> } }).fastag
+    f.pathStatus = async (paths) => paths.map((path) => ({ path, exists: !/by_residue/.test(path), kind: /by_residue/.test(path) ? null : 'file' }))
   })
   await page.getByRole('button', { name: 'Export matrix…' }).click()
   await expect(page.getByText(/listed in \/data\/lens\.by_residue\.sources\.csv\./)).toBeVisible()

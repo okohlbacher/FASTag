@@ -174,7 +174,7 @@ refused() {  # DIR NAME WANT_RC MESSAGE
   rc=$?
   [ "$rc" = "$3" ] || { cat "$TMP/log" >&2; fail "$1 $2: exit $rc, want $3"; }
   grep -q -- "$4" "$TMP/log" || { cat "$TMP/log" >&2; fail "$1 $2: no message '$4'"; }
-  { [ ! -e "$TMP/r.alk.tsv" ] && [ ! -e "$TMP/r.alk.tsv.part" ]; } || fail "$1 $2: -alkylation_out written"
+  { [ ! -e "$TMP/r.alk.tsv" ] && ! ls -A "$TMP" | grep -q '^\.r\.alk\.tsv\.fastag-'; } || fail "$1 $2: -alkylation_out written"
   [ "$(tr -d '\r' < "$TMP/r.tsv")" = sentinel ] || fail "$1 $2: -out written"
 }
 mkdir -p "$TMP/trunc" "$TMP/badman" "$TMP/missing"

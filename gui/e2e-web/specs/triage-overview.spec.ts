@@ -28,7 +28,7 @@ for (const fixture of ['gate', 'workflows']) {
         await runTriage(page, fixture)
         const ov = page.getByRole('region', { name: 'Identifiability overview' })
         await expect(ov.locator('figure.tri-chart')).toHaveCount(3)
-        await expect(ov.getByRole('region', { name: /^Strong tag/ })).toBeVisible()
+        await expect(ov.getByRole('region', { name: /^Tagged \(E ≤/ })).toBeVisible()
         // Above the ranked table.
         const table = page.getByRole('grid', { name: 'Spectra ranked by identifiability' })
         const [a, b] = [await ov.boundingBox(), await table.boundingBox()]

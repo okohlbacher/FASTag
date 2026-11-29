@@ -45,7 +45,7 @@ async function readOne(path: string): Promise<PoolTable | { why: string }> {
     const [text, group] = await Promise.all([window.fastag.report(path), recordedGroup(path)])
     if (text == null) return { why: 'not found' }
     const t = parseTable(text, path)
-    if (t.kind !== 'delta') return { why: `a ${t.kind} table, not a mass-shift table (-delta_out)` }
+    if (t.kind !== 'delta') return { why: `a ${t.kind} table, not a mass-shift table` }
     const source = sourceOf(t)
     if (!source) return { why: 'no residues column (FASTag 1.15.1 or earlier)' }
     return { source, group }

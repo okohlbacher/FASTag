@@ -58,7 +58,8 @@ export interface Task {
   time: 'short' | 'longer'
   timeNote: string
   group: TaskGroup
-  /// The "Start here" chip on its tile (title: "Recommended to start").
+  /// The "Start here" chip on its tile (title: TaskStep START_WHY): the
+  /// landing task, so the chip, the preselected tile and Help agree.
   recommended?: true
   /// One gray line under each basic field, for this workflow.
   help: Record<string, string>
@@ -98,6 +99,8 @@ export const TASKS: readonly Task[] = [
     time: 'short',
     timeNote: 'tagging only',
     group: 'tags',
+    // The task step 1 selects, and the first run of Help and the manual (M7).
+    recommended: true,
     blurb: 'Sequence tags from every spectrum, with per-residue confidence, for de novo assembly and export.',
     products: 'tags table',
     // Extension 3 (round 11): a seed of 3 can grow to 9 residues, so the
@@ -118,14 +121,14 @@ export const TASKS: readonly Task[] = [
   {
     id: 'run-qc',
     label: 'Run QC',
-    question: 'Is this run usable, and how was it measured?',
-    gets: 'A QC report: spectra counts and resolution per analyzer, charges, labels, tag yield and the instrument.',
+    question: 'How did this run tag, and how does it compare with reference values?',
+    gets: 'A QC report: spectra counts and resolution per analyser, charges, labels, tag yield and the instrument.',
     use: 'Checking a run before analysis, or comparing the runs of a batch.',
     notFor: 'What the sample contains: use Characterize a run.',
     time: 'short',
     timeNote: 'tagging only',
     group: 'quality',
-    blurb: 'QC of one run: MS/MS counts and resolution by analyzer, charges, isobaric kit, tag yield and instrument.',
+    blurb: 'QC of one run: MS/MS counts and resolution by analyser, charges, isobaric kit, tag yield and instrument.',
     products: 'QC report',
     values: { ...ALL, qc_out: 'qc.tsv' },
     // The DIA check is a safety switch, not a QC setting: under Advanced.
@@ -146,7 +149,7 @@ export const TASKS: readonly Task[] = [
     time: 'longer',
     timeNote: 'places every tag on the protein database',
     group: 'sample',
-    blurb: 'Blind modification search: mass shifts between tags and a protein database (your FASTA or a shipped proteome), with sites and UniMod names, and the mass shifts by residue.',
+    blurb: 'Blind modification search: mass shifts between tags and a protein database (your FASTA or a shipped proteome), with sites and Unimod names, and the mass shifts by residue.',
     products: 'shift table',
     values: {
       ...ALL,
@@ -249,7 +252,7 @@ export const TASKS: readonly Task[] = [
     },
     outputs: ['out', 'shortlist_out', 'fasta_out', 'search_config_out'],
     settingsNote:
-      'The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2 missed cleavages) passed its held-out test with Sage on large metaproteome databases (96% of the full-search peptides kept with 20-33% of the proteins); the recipe default of the CLI, E-value 10, passed one held-out test with MSFragger and failed the next. Neither has a held-out test with Comet or another protease. Its values are under Advanced: Tagging (tag length, extension), Shortlist, advanced (spectra per protein, E-value, gapped), Placement, advanced (shortest tag) and Placement on the database (missed cleavages).',
+      'The shortlist recipe this workflow sets (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 100, shortest placed tag 6, 2 missed cleavages) passed its held-out test with Sage on large metaproteome databases (96 % of the full-search peptides kept with 20–33 % of the proteins); FASTag’s own recipe default, E-value 10, passed one held-out test with MSFragger and failed the next. Neither has a held-out test with Comet or another protease. Its values are under Advanced: Tagging (tag length, extension), Shortlist, advanced (spectra per protein, E-value, gapped), Placement, advanced (shortest tag) and Placement on the database (missed cleavages).',
     docs: { to: 'workflow-db-reduction', label: 'Database reduction' }
   },
   {
@@ -280,11 +283,10 @@ export const TASKS: readonly Task[] = [
     question: 'What was done to this sample before it was measured?',
     gets: 'The protease, labels, alkylation, glycopeptides and species, from all spectra.',
     use: 'An unknown or legacy data set, before choosing search settings.',
-    notFor: 'A final call on very few spectra: the calls then say \'too little evidence\'.',
+    notFor: 'Naming the species from very few spectra: the species ranking then says \'too little evidence\'.',
     time: 'short',
     timeNote: 'tagging plus the survey reports',
     group: 'sample',
-    recommended: true,
     blurb: 'Protease, labels, alkylation, glycopeptides and species, from all spectra.',
     products: '5 reports',
     // All spectra and the alkylation report by default (user decision,

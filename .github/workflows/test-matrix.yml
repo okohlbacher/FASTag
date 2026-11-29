@@ -1,0 +1,156 @@
+name: test-matrix
+
+# The spec-driven CLI matrix (doc/TEST-SPEC.md 6): the CLI cases of
+# test/spec/matrix.yaml on macOS arm64, Linux x64/arm64 and Windows x64, and
+# the coverage report of the spec IDs. Nightly and on demand. The GUI matrix
+# (the real app on Linux and Windows, the replay on macOS) is a workflow of
+# its own, gui-matrix.yml, for feature releases and large GUI changes.
+#
+# Pull requests run the fast tier inside ctest (spec_fast_test) and nothing
+# here, so PR CI time is unchanged. The CLI is not built: it comes from the
+# newest green ci.yml run (the portable Linux tarballs and the macOS bundle,
+# for main or for the ref given) or from a release (Windows always: ci.yml
+# keeps no runnable Windows bundle outside a release); tools/fetch_test_cli.sh.
+# No cache is written.
+
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+    inputs:
+      cli_source:
+        description: 'CLI under test: ci (newest green ci.yml run of cli_ref) or release'
+        type: choice
+        options: [ci, release]
+        default: ci
+      cli_ref:
+        description: 'Branch whose green ci.yml run provides the CLI (cli_source ci)'
+        default: main
+      release_tag:
+        description: 'Release for cli_source release and the Windows CLI (empty: latest)'
+        default: ''
+      tier:
+        description: 'Spec tier: fast or full'
+        type: choice
+        options: [full, fast]
+        default: full
+
+concurrency:
+  group: test-matrix-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  actions: read
+
+env:
+  TIER: ${{ inputs.tier || 'full' }}
+  CLI_SOURCE: ${{ inputs.cli_source || 'ci' }}
+  CLI_REF: ${{ inputs.cli_ref || 'main' }}
+  RELEASE_TAG: ${{ inputs.release_tag }}
+  # The taxonomy index for -species (the CLI artifacts of ci.yml carry none):
+  # the data release ci.yml and windows.yml pin.
+  TAXDB_TAG: taxonomy-k7-20260901
+  TAXDB_SHA256: 520d93229df807e45b0e6fdf4d8d20c7aad95b73952749cb041c3e54de474a4b
+
+jobs:
+  cli:
+    name: cli (${{ matrix.platform }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { platform: linux-x64, runner: ubuntu-24.04 }
+          - { platform: linux-arm64, runner: ubuntu-24.04-arm }
+          - { platform: macos-arm64, runner: macos-15 }
+          - { platform: windows-x64, runner: windows-2022 }
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: The CLI under test (and the taxonomy index beside it)
+        id: cli
+        run: bash tools/fetch_test_cli.sh "${{ matrix.platform }}" "$RUNNER_TEMP/cli"
+      # Every bundle ci.yml and the releases build reads Thermo .raw (its own
+      # .NET runtime) and timsTOF .d (OpenTIMS): a refusal of either fails.
+      - name: Spec cases (${{ env.TIER }})
+        run: |
+          set +e -uo pipefail
+          python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" ${{ steps.cli.outputs.env }} \
+            --capability thermo --capability bruker --capability taxonomy $(s="${{ steps.cli.outputs.source }}"; [ "${s#release}" = "$s" ] && echo --capability atomic) --source "${{ steps.cli.outputs.source }}" \
+            --tier "$TIER" --platform "${{ matrix.platform }}" --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" \
+            --json "spec-${{ matrix.platform }}.json" --junit "spec-${{ matrix.platform }}.xml" \
+            > spec.log 2>&1
+          rc=$?
+          cat spec.log
+          { echo "### CLI spec cases, ${{ matrix.platform }} (${{ steps.cli.outputs.source }})"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - name: Keep the failed cases' folders
+        if: failure()
+        run: |
+          mkdir -p failed
+          [ -f "spec-${{ matrix.platform }}.json" ] || exit 0
+          python - <<'EOF'
+          import json, shutil, os, re
+          d = json.load(open("spec-${{ matrix.platform }}.json"))
+          for c in d["cases"]:
+              if c["status"] in ("fail", "xpass"):
+                  src = os.path.join(os.environ["RUNNER_TEMP"], "spec-work", re.sub(r"[^A-Za-z0-9._-]", "_", c["id"]))
+                  if os.path.isdir(src):
+                      shutil.copytree(src, os.path.join("failed", os.path.basename(src)), ignore=shutil.ignore_patterns("*.mzML", "*.mzpeak", "*.raw"))
+          EOF
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: spec-${{ matrix.platform }}
+          path: |
+            spec-${{ matrix.platform }}.json
+            spec-${{ matrix.platform }}.xml
+            failed
+          if-no-files-found: warn
+          retention-days: 30
+
+  coverage:
+    needs: [cli]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install pyyaml==6.0.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          path: results
+      - name: Coverage report
+        run: |
+          set -uo pipefail
+          # The GUI items show as not run here: gui-matrix.yml reports them.
+          python test/spec/coverage.py --results 'results/spec-*/spec-*.json' \
+            --expect-platforms linux-x64,linux-arm64,macos-arm64,windows-x64 \
+            --md coverage.md --json coverage.json --check
+          rc=$?
+          cat coverage.md | sed -n '1,80p' >> "$GITHUB_STEP_SUMMARY"
+          exit $rc
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: always()
+        with:
+          name: coverage
+          path: |
+            coverage.md
+            coverage.json
+          retention-days: 30

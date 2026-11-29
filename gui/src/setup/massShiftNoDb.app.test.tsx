@@ -1,7 +1,9 @@
 // Feedback 422372a2: "Why is a protein database required for this step?"
 // Mass-shift survey runs without a FASTA: the shift reports, which need a
-// protein database, are off and say so instead of blocking Run; the shipped
-// proteomes are a database choice in Inputs, with the species report's hint.
+// protein database, are off and say so; the shipped proteomes are a database
+// choice in Inputs, with the species report's hint. Since the 1.16.5 UI test
+// (C1) the database is one required choice of three (your FASTA, a shipped
+// proteome, None): Run waits for it, and None runs as "Run (tags only)".
 
 import { act, fireEvent, screen, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
@@ -16,6 +18,7 @@ import type { SpeciesReport } from '../types'
 const field = (n: string): HTMLInputElement | null => document.getElementById(`p-${n}`) as HTMLInputElement | null
 const change = (el: Element, value: string): Promise<void> => act(async () => void fireEvent.change(el, { target: { value } }))
 const SHIFT = ['recon_out', 'delta_out', 'delta_spectra_out', 'delta_counts_out']
+const radio = (v: string): HTMLInputElement => document.querySelector<HTMLInputElement>(`input[name="db-choice"][value="${v}"]`)!
 
 describe('Mass-shift survey without a protein database (feedback 422372a2)', () => {
   it('sends the tags run only, with the shift reports off; a shipped proteome turns them back on', () => {
@@ -50,24 +53,35 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
       ]
     })
     expect(proteomeHint(null, '')).toBe(PROTEOME_HELP)
-    expect(proteomeHint(sp(9606, 'Homo sapiens'), '')).toBe('Species detection names Homo sapiens first in this file: choose Human.')
-    expect(proteomeHint(sp(9606, 'Homo sapiens'), 'human')).toBe('Species detection names Homo sapiens first in this file.')
-    expect(proteomeHint(sp(83333, 'Escherichia coli K-12'), '')).toMatch(/: choose E\. coli\.$/)
-    expect(proteomeHint(sp(9913, 'Bos taurus'), '')).toBe(
-      'Species detection names Bos taurus first in this file; no shipped proteome fits: give its FASTA as Protein database.'
+    expect(proteomeHint(sp(9606, 'Homo sapiens', 'present'), '')).toBe('Species detection calls Homo sapiens present in this file: choose Human.')
+    expect(proteomeHint(sp(9606, 'Homo sapiens', 'present'), 'human')).toBe('Species detection calls Homo sapiens present in this file.')
+    expect(proteomeHint(sp(83333, 'Escherichia coli K-12', 'present'), '')).toMatch(/: choose E\. coli\.$/)
+    expect(proteomeHint(sp(9913, 'Bos taurus', 'present'), '')).toBe(
+      'Species detection calls Bos taurus present in this file; no shipped proteome fits: give its FASTA as Protein database.'
     )
+    // A ranking (no call) suggests nothing (C2).
+    expect(proteomeHint(sp(9606, 'Homo sapiens'), '')).toMatch(/a ranking is no detection, so no shipped proteome is suggested\.$/)
     // A species the call says is not there is passed over for its genus
     // (database-3: a genus report names the organism too).
-    expect(topSpecies(sp(9606, 'Homo sapiens', 'not_detected'))).toEqual({ name: 'Homo', proteome: 'human' })
+    expect(topSpecies(sp(9606, 'Homo sapiens', 'not_detected'))).toMatchObject({ name: 'Homo', proteome: 'human' })
   })
 
-  it('Run is not blocked; the shift reports say they need a protein database; Human puts them in the run', async () => {
+  it('Run waits for the database choice; None runs the tags only, says so, and Human puts the shift reports in the run', async () => {
     const mock = installMockBridge()
     await renderColdApp(mock)
     await chooseTask('Mass-shift survey')
     await pickSingle(mock, '/d/run01.mzML')
+    expect(document.querySelector('.still-missing')!.textContent).toBe('Still missing: protein database (or None)')
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(document.querySelector('.preflight')!.textContent).toMatch(/your FASTA, a shipped proteome, or None \(tags only\)/)
+    showStep(4)
+    expect(screen.getByText(/No protein database chosen yet/)).toBeDefined()
+    showStep(2)
+    await click(radio('none'))
+    expect(radio('none').checked).toBe(true)
     expect(document.querySelector('.still-missing')).toBeNull()
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    expect(runButton().textContent).toBe('Run (tags only)')
     showStep(4)
     for (const n of SHIFT) {
       const box = document.getElementById(`out-${n}`) as HTMLInputElement
@@ -75,7 +89,9 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
       expect(box.disabled, n).toBe(true)
       expect(document.getElementById(`out-${n}-d`)!.textContent, n).toBe('needs a protein database')
     }
-    expect(screen.getByText(/No protein database: only the tags table is written\./)).toBeDefined()
+    const note = document.querySelector('.db-none-note')!
+    expect(note.classList.contains('warn')).toBe(true)
+    expect(note.textContent).toMatch(/No protein database: this run writes the tags table only, with no mass shifts\./)
     expect(document.querySelector('.plan-line')!.textContent).toMatch(/tags table only · 4 reports off: no protein database ·/)
     await click(runButton())
     const sent = mock.runCalls[0].params
@@ -84,6 +100,8 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
 
     showStep(2)
     await change(field('recon_proteome')!, 'human')
+    expect(radio('shipped').checked).toBe(true)
+    expect(runButton().textContent).toBe('Run')
     showStep(4)
     for (const n of SHIFT) expect((document.getElementById(`out-${n}`) as HTMLInputElement).checked, n).toBe(true)
     expect(screen.queryByText(/No protein database/)).toBeNull()
@@ -114,7 +132,8 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     expect(document.querySelector('li.check[data-check="no-shipped-data-massgap_out"]')).not.toBeNull()
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
     showStep(2)
-    await change(field('recon_proteome')!, '')
+    await click(radio('none'))
+    expect(field('recon_proteome')!.value).toBe('')
     // No database: the run is the tags alone, the report is not sent.
     expect(document.querySelector('li.check[data-check="no-shipped-data-massgap_out"]')).toBeNull()
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
@@ -130,14 +149,110 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await renderColdApp(mock)
     await chooseTask('Mass-shift survey')
     await pickSingle(mock, '/d/run01.mzML')
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
     showStep(2)
+    await click(radio('none'))
+    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
     await change(field('recon_proteome')!, 'human')
     const li = document.querySelector<HTMLElement>('li.check[data-check="no-recon-proteome-option"]')
     expect(li).not.toBeNull()
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
     await click(within(li!).getByRole('button', { name: 'Use no shipped proteome' }))
     expect(document.querySelector('li.check[data-check="no-recon-proteome-option"]')).toBeNull()
+    // No proteome and no None: the choice is open again until it is made.
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    await click(radio('none'))
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('the three choices: Your FASTA keeps the field and clears the proteome; a shipped proteome clears the FASTA; History brings None back', async () => {
+    const mock = installMockBridge()
+    await renderColdApp(mock)
+    await chooseTask('Mass-shift survey')
+    await pickSingle(mock, '/d/run01.mzML')
+    showStep(2)
+    const legend = document.querySelector('fieldset.db-choice legend')!
+    expect(legend.textContent).toMatch(/Protein database\s*required/)
+    expect([...(field('recon_proteome') as unknown as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Choose…', 'Human', 'Mouse', 'Yeast', 'E. coli'])
+    await click(radio('shipped'))
+    expect(field('recon_proteome')!.value).toBe('human')
+    await click(radio('fasta'))
+    expect(field('recon_proteome')!.value).toBe('')
+    expect(radio('fasta').checked).toBe(true)
+    // A FASTA is still to be given: Run waits.
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    await change(field('recon_fasta')!, '/d/h.fasta')
+    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    await change(field('recon_proteome')!, 'yeast')
+    expect(field('recon_fasta')!.value).toBe('')
+    expect(radio('shipped').checked).toBe(true)
+    await click(radio('none'))
+    expect(radio('none').checked).toBe(true)
+    expect(field('recon_proteome')!.value).toBe('')
+    // A Filter database stands in for the Protein database: None is not offered then.
+    await click(screen.getByRole('combobox', { name: 'Add optional input' }))
+    await change(screen.getByRole('combobox', { name: 'Add optional input' }), 'fasta')
+    await change(field('fasta')!, '/d/filter.fasta')
+    // Review round 3: the Filter database is no choice made here; Your FASTA
+    // confirms it stands in.
+    expect(radio('none').disabled).toBe(true)
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    await click(radio('fasta'))
+    expect(radio('fasta').checked).toBe(true)
+    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+  })
+
+  it('None belongs to the form it was chosen in: another workflow and back asks again', async () => {
+    const mock = installMockBridge()
+    await renderColdApp(mock)
+    await chooseTask('Mass-shift survey')
+    await pickSingle(mock, '/d/run01.mzML')
+    showStep(2)
+    await click(radio('none'))
+    await click(runButton())
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    const sent = mock.runCalls[0]
+    // Another workflow replaces the form; its None goes with it.
+    await chooseTask('Run QC')
+    await chooseTask('Mass-shift survey')
+    expect(radio('none').checked).toBe(false)
+    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
+    expect(sent.params['recon_out'] ?? '').toBe('')
+  })
+
+  // Review round 1: Undo brings the choice back with the form, and a radio
+  // picked without its file belongs to its form only.
+  it('Undo brings None back; Your FASTA picked without a file does not outlive the form', async () => {
+    const mock = installMockBridge()
+    await renderColdApp(mock)
+    await chooseTask('Mass-shift survey')
+    await pickSingle(mock, '/d/run01.mzML')
+    showStep(3)
+    await change(field('extension')!, '5')
+    showStep(2)
+    await click(radio('none'))
+    await chooseTask('Run QC')
+    showStep(2)
+    await click(screen.getByRole('button', { name: 'Undo' }))
+    showStep(2)
+    expect(radio('none').checked).toBe(true)
+    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
+    await click(radio('fasta'))
+    expect(radio('fasta').checked).toBe(true)
+    // Focus stays on the radio group for the arrow keys.
+    expect(document.activeElement?.id).not.toBe('p-recon_fasta')
+    await chooseTask('Run QC')
+    await chooseTask('Mass-shift survey')
+    expect(radio('fasta').checked).toBe(false)
+  })
+
+  it('None is not offered while a Filter database is set (it would be placed on)', async () => {
+    const mock = installMockBridge()
+    await renderColdApp(mock)
+    await chooseTask('Mass-shift survey')
+    await pickSingle(mock, '/d/run01.mzML')
+    await change(field('recon_fasta')!, '/d/h.fasta')
+    await change(screen.getByRole('combobox', { name: 'Add optional input' }), 'fasta')
+    await change(field('fasta')!, '/d/filter.fasta')
+    expect(radio('none').disabled).toBe(true)
   })
 })

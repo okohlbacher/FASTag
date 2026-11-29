@@ -86,6 +86,12 @@ grep -q 'Chymotrypsin fits the tag ends best' "$TMP/def/run.log" || fail "defaul
 [ "$(go deff "${CH[@]}" "${NEW[@]}" -shortlist_force)" = 13 ] || { cat "$TMP/deff/run.log" >&2; fail "default -shortlist_force: not exit 13"; }
 [ ! -e "$TMP/deff/red.fasta" ] && [ ! -e "$TMP/deff/sage.json" ] || fail "default -shortlist_force: an empty -fasta_out or its configuration written"
 grep -q 'the reduced database would be empty' "$TMP/deff/run.log" || fail "default -shortlist_force: no ERROR for the empty reduced database"
+# 1.16.6: the failed run keeps none of its outputs; the same run without the
+# hand-off outputs (exit 0) gives the shortlist and tables checked below.
+[ ! -e "$TMP/deff/sl.tsv" ] && [ ! -e "$TMP/deff/t.tsv" ] || fail "default -shortlist_force: the failed run kept outputs"
+mv "$TMP/deff" "$TMP/deff-failed"
+[ "$(go deff "${CH[@]}" -out t.tsv -recon_out r.tsv -shortlist_out sl.tsv -shortlist_force)" = 0 ] \
+  || { cat "$TMP/deff/run.log" >&2; fail "default -shortlist_force, shortlist only: exit non-zero"; }
 n=$(rows "$TMP/deff/sl.tsv" | awk -F'\t' '$2 ~ /^CHYMO_/ && $11 == 1' | wc -l | tr -d ' ')
 [ "$n" = 0 ] || fail "default -shortlist_force: $n CHYMO proteins kept on tryptic windows"
 grep -q '^# placement:' "$TMP/deff/sl.tsv" && fail "default: a placement header line (the 1.12 header changed)"
@@ -138,12 +144,12 @@ grep -q 'give -search_config_template with one' "$TMP/anc/run.log" || fail "Asp-
 [ "$(go an "${CH[@]}" "${NEW[@]}" -shortlist_protease asp-n)" != 0 ] || fail "asp-n on a chymotryptic run was not refused"
 grep -q 'but the tag ends call Chymotrypsin' "$TMP/an/run.log" || fail "asp-n: the ERROR does not name the call"
 [ ! -e "$TMP/an/red.fasta" ] && [ ! -e "$TMP/an/sage.json" ] || fail "asp-n: hand-off outputs written although refused"
-grep -q '^# placement: Asp-N, full specificity.*; -fasta_out or -search_config_out withheld$' "$TMP/an/sl.tsv" \
-  || fail "asp-n: the TSV does not say what was withheld"
-# only -fasta_out asked: the header names only it
+# 1.16.6: a refused (failed) run keeps none of its outputs, so the shortlist
+# header that names what was withheld never reaches the disk.
+[ ! -e "$TMP/an/sl.tsv" ] && [ ! -e "$TMP/an/t.tsv" ] || fail "asp-n: the refused run kept outputs"
 [ "$(go anq "${CH[@]}" -out t.tsv -shortlist_out sl.tsv -fasta_out red.fasta -shortlist_protease asp-n)" != 0 ] \
   || fail "asp-n with -fasta_out alone was not refused"
-grep -q '; -fasta_out withheld$' "$TMP/anq/sl.tsv" || fail "asp-n: the header does not name exactly -fasta_out"
+[ ! -e "$TMP/anq/sl.tsv" ] || fail "asp-n with -fasta_out alone: the refused run kept its shortlist"
 [ "$(go anf "${CH[@]}" "${NEW[@]}" -shortlist_protease asp-n -shortlist_force "${BG[@]}")" = 0 ] || fail "asp-n -shortlist_force: exit non-zero"
 grep -q '"cleave_at": "D"' "$TMP/anf/sage.json" && grep -q '"c_terminal": false' "$TMP/anf/sage.json" \
   || fail "asp-n forced: Sage is not Asp-N"
@@ -245,8 +251,13 @@ AN=(-in "$TMP/aspn.mgf" -recon_fasta "$DB0" -tag_length 5 -fragment_tolerance 20
 AN+=(-shortlist_defaults plain)
 rc=$(go anod "${AN[@]}" -out t.tsv -shortlist_out sl.tsv -fasta_out red.fasta -search_config_out comet.params \
        -search_engine comet -shortlist_protease auto)
-grep -q '^# placement: Asp-N' "$TMP/anod/sl.tsv" \
-  || { grep '^#' "$TMP/anod/sl.tsv" >&2; fail "Asp-N MGF: auto did not call Asp-N (the case does not test the default table)"; }
+# 1.16.6: the refused run keeps no output; its call, from the same run without
+# the hand-off outputs.
+[ ! -e "$TMP/anod/sl.tsv" ] || fail "auto/Comet default: the refused run kept its shortlist"
+[ "$(go anodsl "${AN[@]}" -out t.tsv -shortlist_out sl.tsv -search_engine comet -shortlist_protease auto)" = 0 ] \
+  || { cat "$TMP/anodsl/run.log" >&2; fail "Asp-N MGF, shortlist only: exit non-zero"; }
+grep -q '^# placement: Asp-N' "$TMP/anodsl/sl.tsv" \
+  || { grep '^#' "$TMP/anodsl/sl.tsv" >&2; fail "Asp-N MGF: auto did not call Asp-N (the case does not test the default table)"; }
 [ "$rc" = 6 ] || { cat "$TMP/anod/run.log" >&2; fail "auto/Comet without a template on an Asp-N call: exit $rc, want 6"; }
 grep -q "shortlist_protease auto with Comet: Comet's default enzyme table has no entry for Asp-N" "$TMP/anod/run.log" \
   || fail "auto/Comet default: no WARN before the run"

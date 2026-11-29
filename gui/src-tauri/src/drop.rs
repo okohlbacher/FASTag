@@ -12,6 +12,7 @@
 //   species / qc / shortlist / census* / alkylation / delta_spectra /
 //   delta_counts / check_header TSVs -> their result tab
 //   *.sdrf.tsv                   -> Batch
+//   *.ini, *.fastag-preset.json  -> Setup (Import settings: the form)
 //
 // A folder adds the spectra directly inside it (not its subfolders), as a
 // batch. Anything else is listed as ignored, so the renderer can say so.
@@ -35,6 +36,8 @@ pub enum Kind {
     Taxdb,
     Tags,
     Sdrf,
+    /// A settings file: a TOPP INI or a preset file (Import settings…).
+    Settings,
     /// A report TSV of the tab named by the string (digest, label, ...).
     Report(&'static str),
     Other,
@@ -66,6 +69,8 @@ pub fn classify(p: &Path) -> Kind {
         "mzml" | "mzpeak" | "mgf" | "raw" => return Kind::Spectra,
         "fasta" | "fa" | "faa" => return Kind::Fasta,
         "taxdb" => return Kind::Taxdb,
+        "ini" => return Kind::Settings,
+        "json" if name.ends_with(".fastag-preset.json") => return Kind::Settings,
         // -recon_id_out (P4c): the Mass shifts tab reads the mzTab form and
         // lists an idXML or mzIdentML one as a file to reveal or open.
         "mztab" | "idxml" | "mzid" => return Kind::Report("recon_ids"),
@@ -75,6 +80,11 @@ pub fn classify(p: &Path) -> Kind {
     let stem = &name[..name.len() - ".tsv".len()];
     if stem.ends_with(".sdrf") || stem.ends_with("_sdrf") || stem == "sdrf" {
         return Kind::Sdrf;
+    }
+    // The tag-based alkylation report (run01.alkylation_tags.tsv) is a
+    // report, not a tags table (F2's finding; the Digest tab reads it).
+    if stem.ends_with(".alkylation_tags") || stem.ends_with("_alkylation_tags") {
+        return Kind::Report("alkylation");
     }
     if stem.ends_with(".tags") || stem.ends_with("_tags") {
         return Kind::Tags;
@@ -111,6 +121,8 @@ pub struct DropRoute {
     pub results: Option<String>,
     pub reports: Vec<ReportDrop>,
     pub sdrf: Option<String>,
+    /// A settings file to import into the form (an INI or a preset file).
+    pub settings: Option<String>,
     /// Paths of no kind the app opens (and folders without spectra).
     pub ignored: Vec<String>,
 }
@@ -161,6 +173,12 @@ pub struct PathStatus {
     pub exists: bool,
     /// "file", "dir", or None when it does not exist.
     pub kind: Option<&'static str>,
+    /// Its size and mtime (ms since the epoch), so the renderer tells a file
+    /// changed on disk from one that is not (batch checks, round 5).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mtime: Option<u64>,
 }
 
 /// Whether each of @p paths exists (Setup's step 2 says "Not found" for an
@@ -172,7 +190,20 @@ pub(crate) fn path_status_cmd(paths: Vec<String>) -> Vec<PathStatus> {
         .map(|path| {
             let m = if path.trim().is_empty() { None } else { std::fs::metadata(&path).ok() };
             let kind = m.as_ref().map(|m| if m.is_dir() { "dir" } else { "file" });
-            PathStatus { exists: kind.is_some(), kind, path }
+            let ms = |m: &std::fs::Metadata| m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| d.as_millis() as u64);
+            let (mut size, mut mtime) = (m.as_ref().map(|m| m.len()), m.as_ref().and_then(ms));
+            // A folder input (a Bruker .d): its files' sizes and newest mtime,
+            // one level down, so a changed analysis.tdf is a change (review
+            // round 6); the folder's own entry changes only when one is added.
+            if m.as_ref().is_some_and(|m| m.is_dir()) && path.to_ascii_lowercase().trim_end_matches(['/', '\\']).ends_with(".d") {
+                if let Ok(rd) = std::fs::read_dir(&path) {
+                    for e in rd.filter_map(|e| e.ok()).filter_map(|e| e.metadata().ok()) {
+                        size = size.map(|s| s.wrapping_add(e.len()));
+                        mtime = mtime.max(ms(&e));
+                    }
+                }
+            }
+            PathStatus { exists: kind.is_some(), kind, path, size, mtime }
         })
         .collect()
 }
@@ -215,6 +246,7 @@ pub fn route(paths: &[PathBuf]) -> DropRoute {
             Kind::Taxdb => one(&mut r.taxdb, &mut r.ignored, p),
             Kind::Tags => one(&mut r.results, &mut r.ignored, p),
             Kind::Sdrf => one(&mut r.sdrf, &mut r.ignored, p),
+            Kind::Settings => one(&mut r.settings, &mut r.ignored, p),
             Kind::Report(kind) => {
                 if r.reports.iter().any(|x| x.kind == kind) {
                     r.ignored.push(text(p));
@@ -466,6 +498,23 @@ mod tests {
         assert_eq!(v["batch"], false);
         assert_eq!(v["reports"][0]["kind"], "digest");
         assert_eq!(v["fasta"], serde_json::Value::Null);
+        assert_eq!(v["settings"], serde_json::Value::Null);
         assert!(v["ignored"].as_array().unwrap().is_empty());
+    }
+
+    // B-2 of the 1.16.5 UI test: a dropped INI or preset file goes to the
+    // form (Import settings), one per drop; a plain .json is not one.
+    #[test]
+    fn a_dropped_ini_or_preset_file_is_a_settings_import() {
+        assert_eq!(classify(Path::new("/d/run01.ini")), Kind::Settings);
+        assert_eq!(classify(Path::new("/d/RUN01.INI")), Kind::Settings);
+        assert_eq!(classify(Path::new("/d/lab.fastag-preset.json")), Kind::Settings);
+        assert_eq!(classify(Path::new("/d/other.json")), Kind::Other);
+        assert_eq!(classify(Path::new("/d/run01.alkylation_tags.tsv")), Kind::Report("alkylation"));
+        assert_eq!(classify(Path::new("/d/run01.tags.tsv")), Kind::Tags);
+        let r = route(&pb(&["/d/a.ini", "/d/b.ini", "/d/a.mzML"]));
+        assert_eq!(r.settings.as_deref(), Some("/d/a.ini"));
+        assert_eq!(r.ignored, vec!["/d/b.ini".to_string()]);
+        assert_eq!(r.spectra, vec!["/d/a.mzML".to_string()]);
     }
 }

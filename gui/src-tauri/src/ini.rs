@@ -189,29 +189,59 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     if let Some(path) = files.into_iter().find(|path| crate::report::same_file(&dest_text, path)) {
         return Err(format!("cannot export INI to {}: it is a run input or output ({path}); choose another name", dest.display()));
     }
-    let tmp = temp_ini(tmp_dir);
-    std::fs::write(&tmp, ini_xml(&items)).map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
+    // Never replace: refused before the CLI runs (and again by the write).
+    crate::guard::refuse_existing(&dest_text)?;
+    // Both staging files in a folder of this export's own, created new (a
+    // name that exists, a link included, fails it): nothing outside it is
+    // written through a staging name. Removed with what it holds at the end.
+    let work = temp_ini(tmp_dir).with_extension("d");
+    // Private (0700 on Unix): no one else can put a file in it.
+    let mut dir = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+    dir.create(&work).map_err(|e| format!("cannot create the temporary folder {}: {e}", work.display()))?;
+    struct Work(PathBuf);
+    impl Drop for Work {
+        fn drop(&mut self) {
+            for f in ["request.ini", "written.ini"] {
+                let _ = std::fs::remove_file(self.0.join(f));
+            }
+            let _ = std::fs::remove_dir(&self.0);
+        }
+    }
+    let work = Work(work);
+    let tmp = work.0.join("request.ini");
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&tmp)
+        .map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
+    std::io::Write::write_all(&mut f, ini_xml(&items).as_bytes()).map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
+    drop(f);
+    // The CLI writes into that folder; the result reaches dest only as a new
+    // file (guard.rs write_new), never directly.
+    let written = work.0.join("written.ini");
     cmd.arg("-ini")
         .arg(&tmp)
         .arg("-write_ini")
-        .arg(dest)
+        .arg(&written)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Started by the spawner thread like every CLI child (lifetime.rs); on
     // Windows in a job of its own, which is closed once it has ended.
     let out = lifetime::spawn_cli(cmd).and_then(|(c, _job)| c.wait_with_output());
-    let _ = std::fs::remove_file(&tmp);
     let out = out.map_err(|e| format!("cannot start FASTag: {e}"))?;
     if !out.status.success() {
         let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
         let why = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no message").trim().to_string();
         return Err(format!("FASTag could not write the INI ({why})"));
     }
-    let bytes = std::fs::read(dest).map_err(|e| format!("FASTag wrote no INI at {}: {e}", dest.display()))?;
-    if let Some(fixed) = fix_declaration(&bytes) {
-        std::fs::write(dest, fixed).map_err(|e| format!("cannot write {}: {e}", dest.display()))?;
-    }
+    let bytes = std::fs::read(&written).map_err(|e| format!("FASTag wrote no INI at {}: {e}", written.display()))?;
+    let out = fix_declaration(&bytes).unwrap_or(bytes);
+    crate::guard::write_new(&dest.display().to_string(), |f| {
+        std::io::Write::write_all(f, &out).map_err(|e| format!("cannot write {}: {e}", dest.display()))
+    })?;
     Ok(IniExport { dest: dest.display().to_string(), items: items.len() })
 }
 
@@ -220,6 +250,8 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
 #[tauri::command]
 pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Result<IniExport, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // Never replace: said before the CLI runs (and again by the write).
+        crate::guard::refuse_existing(&dest)?;
         let r = fastag::resolve_binary(&app);
         if r.source == "missing" {
             return Err("the FASTag command-line tool is not in this app".to_string());
@@ -233,6 +265,149 @@ pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Resu
         fastag::cli_env(&mut cmd);
         lifetime::die_with_parent(&mut cmd);
         export_with(cmd, &params, Path::new(&dest), &std::env::temp_dir())
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("export failed: {e}")))
+}
+
+/// The largest settings file Import reads or a preset export writes: an INI
+/// of every FASTag parameter is about 60 kB.
+const SETTINGS_FILE_MAX: u64 = 2 * 1024 * 1024;
+
+/// The extensions of a settings file: a TOPP INI (-write_ini, Export INI…)
+/// and a preset file (Export preset…).
+fn settings_kind(p: &Path) -> Option<&'static str> {
+    match p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        Some("ini") | Some("xml") => Some("ini"),
+        Some("json") => Some("preset"),
+        _ => None,
+    }
+}
+
+/// The text of the settings file @p path (Import settings…, a dropped .ini):
+/// only a regular .ini, .xml or .json file, read to at most
+/// SETTINGS_FILE_MAX through the one open handle. The CLI writes UTF-8
+/// under an ISO-8859-1 declaration (fix_declaration): bytes that are not
+/// UTF-8 are read as Latin-1, as the declaration says.
+pub fn read_settings_file(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    if settings_kind(path).is_none() {
+        return Err(format!("{} is not a settings file (.ini or a preset .json)", path.display()));
+    }
+    let f = std::fs::File::open(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let m = f.metadata().map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if !m.is_file() {
+        return Err(format!("{} is not a file", path.display()));
+    }
+    let mut bytes = Vec::new();
+    f.take(SETTINGS_FILE_MAX + 1).read_to_end(&mut bytes).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if bytes.len() as u64 > SETTINGS_FILE_MAX {
+        return Err(format!("{} is too large for a settings file", path.display()));
+    }
+    Ok(match String::from_utf8(bytes) {
+        Ok(s) => s,
+        Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
+    })
+}
+
+/// @p text is a preset file as Export preset… writes it.
+fn is_preset_text(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.get("fastagPreset") == Some(&serde_json::json!(1)) && v.get("preset").is_some_and(|p| p.is_object()))
+}
+
+/// Write the preset file @p text to @p path (the path the save dialog
+/// confirmed, a .json name): only as a new file (guard::write_new: a name
+/// that exists, a folder or a link included, is refused), whole or not at
+/// all.
+pub fn write_settings_file(path: &Path, text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if !name.to_ascii_lowercase().ends_with(".json") {
+        return Err(format!("{} is not a preset file (.json)", path.display()));
+    }
+    if !path.is_absolute() {
+        return Err(format!("{} is not an absolute path", path.display()));
+    }
+    if text.len() as u64 > SETTINGS_FILE_MAX || !is_preset_text(text) {
+        return Err("not a FASTag preset".into());
+    }
+    // Never replace (owner decision 13): the one no-replace write of every
+    // user-chosen file (guard.rs), whole or not at all.
+    let dest = path.display().to_string();
+    crate::guard::refuse_existing(&dest)?;
+    crate::guard::write_new(&dest, |f| f.write_all(text.as_bytes()).and_then(|_| f.sync_all()).map_err(|e| format!("cannot write {}: {e}", path.display())))
+}
+
+/// The settings files the renderer may read by path: those dropped on the
+/// window (drop.rs: the OS named them). A picked one is read where it is
+/// picked (settings_file_open), so no other path is readable.
+#[derive(Default)]
+pub struct SettingsGrants(pub std::sync::Mutex<Vec<PathBuf>>);
+
+/// A settings file the user picked: its path and text.
+#[derive(serde::Serialize)]
+pub struct SettingsFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// Import settings…: the open dialog for an INI or a preset file, and its
+/// text (None: no file was picked).
+#[tauri::command]
+pub async fn settings_file_open(app: AppHandle) -> Result<Option<SettingsFile>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(picked) = app.dialog().file().add_filter("FASTag settings (INI, preset)", &["ini", "xml", "json"]).blocking_pick_file() else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+        let text = read_settings_file(&path)?;
+        Ok(Some(SettingsFile { path: path.display().to_string(), text }))
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("import failed: {e}")))
+}
+
+/// A dropped settings file's text: only a path drop.rs routed as one.
+#[tauri::command]
+pub fn settings_file_read(grants: tauri::State<'_, SettingsGrants>, path: String) -> Result<String, String> {
+    let p = PathBuf::from(&path);
+    // A grant is used once (review round 2): the file read is the one dropped.
+    let granted = grants
+        .0
+        .lock()
+        .map(|mut g| match g.iter().position(|x| x == &p) {
+            Some(i) => {
+                g.remove(i);
+                true
+            }
+            None => false,
+        })
+        .unwrap_or(false);
+    if !granted {
+        return Err(format!("{path} was not dropped on the window"));
+    }
+    read_settings_file(&p)
+}
+
+/// Export preset…: the save dialog (named @p name), and the preset file
+/// @p text written there. None: no file was chosen.
+#[tauri::command]
+pub async fn settings_file_save(app: AppHandle, name: String, text: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if !is_preset_text(&text) {
+        return Err("not a FASTag preset".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(chosen) = app.dialog().file().add_filter("FASTag preset", &["json"]).set_file_name(name).blocking_save_file() else {
+            return Ok(None);
+        };
+        // Written where the dialog confirmed it, never renamed after (review
+        // round 2: a changed name could replace another file unasked); a
+        // name without .json is refused.
+        let path = chosen.into_path().map_err(|e| e.to_string())?;
+        write_settings_file(&path, &text)?;
+        Ok(Some(path.display().to_string()))
     })
     .await
     .unwrap_or_else(|e| Err(format!("export failed: {e}")))
@@ -375,9 +550,57 @@ mod tests {
     }
 
     #[test]
+    fn settings_files_are_read_and_written_only_as_settings() {
+        let d = std::env::temp_dir().join(format!("fastag-settings-file-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let ini = d.join("run01.ini");
+        std::fs::write(&ini, b"<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><ITEM value=\"Caf\xE9\"/>").unwrap();
+        assert!(read_settings_file(&ini).unwrap().contains("Caf\u{e9}"), "Latin-1 bytes read as such");
+        std::fs::write(&ini, "<ITEM value=\"Café\"/>").unwrap();
+        assert!(read_settings_file(&ini).unwrap().contains("Café"));
+        // Not a settings file, a folder, too large: refused.
+        let tsv = d.join("run01.tags.tsv");
+        std::fs::write(&tsv, "x").unwrap();
+        assert!(read_settings_file(&tsv).unwrap_err().contains("not a settings file"));
+        std::fs::create_dir_all(d.join("dir.ini")).unwrap();
+        assert!(read_settings_file(&d.join("dir.ini")).is_err());
+        let big = d.join("big.json");
+        std::fs::write(&big, vec![b' '; (SETTINGS_FILE_MAX + 1) as usize]).unwrap();
+        assert!(read_settings_file(&big).unwrap_err().contains("too large"));
+        // A preset file: its ending, and preset text only (review round 1).
+        let preset = "{\"fastagPreset\":1,\"name\":\"Lab\",\"preset\":{\"v\":2,\"base\":\"defaults\",\"diff\":{}}}";
+        let p = d.join("lab.fastag-preset.json");
+        write_settings_file(&p, preset).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), preset);
+        // Over an existing file: refused (owner decision), it is unchanged
+        // and no temporary file is left.
+        std::fs::write(&p, "mine").unwrap();
+        assert!(write_settings_file(&p, preset).unwrap_err().starts_with(crate::guard::EXISTS));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), "mine");
+        assert_eq!(std::fs::read_dir(&d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".part")).count(), 0);
+        // A .json name the save dialog confirmed is written as it is.
+        write_settings_file(&d.join("other.json"), preset).unwrap();
+        assert!(write_settings_file(&d.join("x.ini"), preset).unwrap_err().contains("not a preset file"));
+        assert!(write_settings_file(&d.join("y.fastag-preset.json"), "{\"other\": true}").unwrap_err().contains("not a FASTag preset"));
+        std::fs::create_dir_all(d.join("folder.fastag-preset.json")).unwrap();
+        assert!(write_settings_file(&d.join("folder.fastag-preset.json"), preset).unwrap_err().starts_with(crate::guard::EXISTS));
+        assert!(write_settings_file(Path::new("rel.fastag-preset.json"), preset).unwrap_err().contains("not an absolute path"));
+        assert_eq!(std::fs::read_to_string(&tsv).unwrap(), "x");
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
     fn a_relative_destination_is_refused() {
         let e = export_with(Command::new("true"), &rp(r#"{"in":"","out":""}"#), Path::new("x.ini"), &std::env::temp_dir());
         assert!(e.unwrap_err().contains("not an absolute path"));
+        // Owner decision: never over an existing file.
+        let taken = std::env::temp_dir().join(format!("fastag-ini-taken-{}.ini", std::process::id()));
+        std::fs::write(&taken, "mine").unwrap();
+        let e = export_with(Command::new("fastag-export-must-not-start"), &rp(r#"{"in":"","out":""}"#), &taken, &std::env::temp_dir());
+        assert!(e.unwrap_err().starts_with(crate::guard::EXISTS));
+        assert_eq!(std::fs::read_to_string(&taken).unwrap(), "mine");
+        let _ = std::fs::remove_file(&taken);
     }
 
     #[test]

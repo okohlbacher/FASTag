@@ -251,8 +251,14 @@ describe('preStartChecks (from the probe)', () => {
     expect(pre(newerProbe).notChecked).toMatch(/format 2, newer/)
     expect(pre(truncatedProbe).notChecked).toMatch(/incomplete/)
     expect(pre(truncatedProbe).checks).toEqual([])
+    // A probe that exits as a run on an unreadable file would (A-4 of the
+    // 1.16.5 UI test): a block, since the run would stop the same way.
     const failed = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'exit code 5' })
-    expect(failed.notChecked).toMatch(/probe failed \(exit code 5\)/)
+    expect(failed.notChecked).toBeNull()
+    // A red flag with Run anyway (the issue review), not a block.
+    expect(failed.checks.map((c) => `${c.level}:${c.id}`)).toEqual(['flag:unreadable-input'])
+    const timedOut = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'timed out' })
+    expect(timedOut.notChecked).toMatch(/probe failed \(timed out\)/)
   })
 
   it('pseudoPath follows FASTag: the extension is cut only inside the file name', () => {

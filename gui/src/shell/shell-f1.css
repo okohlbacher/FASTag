@@ -1,0 +1,4 @@
+/* History fixes of the 1.16.5 UI test (track F1, m5). */
+table.history-table .hist-task { display: block; font-size: var(--text-xs); overflow: hidden; text-overflow: ellipsis; }
+table.history-table tr.hist-batch th { background: var(--muted, transparent); font-weight: 600; font-size: var(--text-xs); white-space: normal; }
+table.history-table tr.in-batch td:first-child { padding-left: var(--space-4); }

@@ -1,0 +1,10 @@
+-threads 0: using 8 of 16 logical cores.
+Modifications: Carbamidomethyl (C, fixed)
+Acquisition check: DDA (no repeating window scheme (periodicity 0.12 over 26 repeat gaps, cycle 51, 113 distinct precursor m/z, 0% uncharged, 139 MS2 probed))
+Tolerance by analyzer: ion-trap MS2 at 0.5 Da, complement window 0.179418 Da (measured; probe 139 ion-trap MS2, 51 confident tags, 87 pairs); other MS2 at 20 ppm. The probe draw found 139 ion-trap MS2.
+taxonomy index: <share>/FASTag/taxonomy/tax_k7.ftz unpacked in the cache, <cache>/de.openms.fastag/taxdb/tax_k7-34427bba2c3ba3240805d4e5266443fcdc4708e0131eb96ea4dfbb4dda771a4f.taxdb
+Species: 64 spectra contributed taxon evidence; top genus calls -> run01.tags.species.tsv
+139 MS2 spectra, 6632 tags
+Subsumed tags dropped: 457
+Tolerance by analyzer: 139 ion-trap MS2 tagged at 0.5 Da, 0 other MS2 at 20 ppm
+FASTag took 0.73 s (wall), 0.43 s (CPU), 0.08 s (system), 0.35 s (user); Peak Memory Usage: 590 MB.

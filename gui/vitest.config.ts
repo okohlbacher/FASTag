@@ -15,6 +15,6 @@ export default defineConfig({
     globals: true,
     // The Playwright specs run under Playwright and the tauri-driver specs
     // under node --test (e2e-tauri/run.sh), not vitest.
-    exclude: ['**/node_modules/**', 'e2e-web/**', 'e2e-tauri/**']
+    exclude: ['**/node_modules/**', 'e2e-web/**', 'e2e-tauri/**', 'e2e-real/**']
   }
 })

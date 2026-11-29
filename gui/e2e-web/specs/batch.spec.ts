@@ -5,7 +5,7 @@ test('a three-file batch where run02 fails: its banner opens run02 own log after
   await toStep(page, 'Inputs')
   await page.getByRole('radio', { name: 'Batch' }).check()
   await page.getByRole('button', { name: 'Add files…' }).click()
-  await page.getByRole('button', { name: 'Run 3 remaining files' }).click()
+  await page.getByRole('button', { name: 'Run 3 files' }).click()
   const alert = page.getByRole('alert')
   await expect(alert).toContainText('1 of 3 batch jobs failed')
   await expect(page.getByText('2/3 done')).toBeVisible()
