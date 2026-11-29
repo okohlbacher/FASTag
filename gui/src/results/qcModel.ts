@@ -63,7 +63,7 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   const input = get('input')?.value ?? ''
   const mode = (get('pick_profile')?.value ?? 'legacy').trim()
   // Thermo .raw: FASTag reads the vendor's centroids, whatever was acquired (FASTag.cpp, Thermo::open CENTROID).
-  if (/\.raw$/i.test(input.trim())) return 'Centroided: FASTag reads a Thermo .raw file as the vendor\'s centroided spectra.'
+  if (/\.raw$/i.test(input.trim())) return 'Read as vendor centroids: FASTag tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid mode.'
   if (!/\.mzpeak[\\/]?$/i.test(input.trim()) || mode === 'off')
     return 'Profile or centroided: not counted for this run. FASTag counts profile MS2 only on mzPeak input with Profile picking on; check the file\'s spectrum type before comparing its tag yield.'
   const profile = num((picked ?? kept)!.n) ?? 0

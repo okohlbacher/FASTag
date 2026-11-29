@@ -150,7 +150,7 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
     expect(profileLine(r('run.mzpeak', 'legacy', 80, 10, 90))).toMatch(/^Profile: 10 of 90 MS2 spectra marked as profile could not be centroided/)
     expect(profileLine(r('run.mzpeak', 'off', 0, 0, 0))).toMatch(/^Profile or centroided: not counted/)
     expect(profileLine(r('run.mzML', 'legacy', 0, 0, 0))).toMatch(/^Profile or centroided: not counted/)
-    expect(profileLine(r('run.raw', 'legacy', 0, 0, 0))).toMatch(/^Centroided: FASTag reads a Thermo \.raw file/)
+    expect(profileLine(r('run.raw', 'legacy', 0, 0, 0))).toBe('Read as vendor centroids: FASTag tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid mode.')
     expect(profileLine([{ key: 'input', value: 'a.mzML', n: '-' }])).toBeNull()
   })
   it('no kit: what was looked at, per family', () => {
