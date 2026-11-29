@@ -189,10 +189,11 @@ test('drops go where their type belongs', async ({ page }) => {
 test('a view switch that hides the focused control moves focus into the view shown', async ({ page }) => {
   await openApp(page, 'default', 'defaults')
   // Where focus is: the view it sits in, or BODY. The app moves focus in an
-  // effect after the commit that switched the view. After a key, React runs
-  // it in that commit; after a drop (an update from outside a React event)
-  // in a later task, so the drop's check polls: one read right after the
-  // heading showed could still see the body (#159, WebKit).
+  // effect after the commit that switched the view. After Cmd+1/2 (a key
+  // event) React runs it in that commit, and after Run the table's later
+  // commits come after it; after a drop (an update from outside a React
+  // event) it runs in a later task, so the drop's check polls: one read right
+  // after the heading showed could still see the body (#159, WebKit).
   const focusIn = (): Promise<string> =>
     page.evaluate(() => {
       const a = document.activeElement as HTMLElement | null
