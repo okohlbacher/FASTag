@@ -2,7 +2,8 @@ import { useMemo, useState, type JSX, type ReactNode } from 'react'
 import type { SpeciesReport, Taxon } from './types'
 import { baseName, fmt, fmtQ } from './digestReport'
 import { IconFlag, IconWarning } from './icons'
-import { DA_SPECIES_CAVEAT, DECOY_CALL, SPECIES_MIN_SPECTRA, speciesLowEvidence } from './results/overview'
+import { DA_SPECIES_CAVEAT, DECOY_CALL } from './results/overview'
+import { SPECIES_MIN_SPECTRA, speciesLowEvidence } from './results/speciesRule'
 import { ExportShown, exportName } from './results/exportRows'
 import { EValue } from './ResultsTable'
 import ReportHeader from './results/ReportHeader'
@@ -169,8 +170,10 @@ export default function SpeciesPanel({
   // small run q is the better guide (README, Species).
   const qs = report.taxa.filter((t) => t.q != null)
   const bestQ = qs.length ? qs.reduce((a, b) => (b.q! < a.q! ? b : a)) : null
-  // Only a single lowest q: a tie singles out no taxon.
-  const lowestQ = bestQ && bestQ !== top && top.q != null && bestQ.q! < top.q && qs.filter((t) => t.q === bestQ.q).length === 1 ? bestQ : null
+  // Only a single lowest q: a tie singles out no taxon. Never under a caveat
+  // (too little evidence, a tolerance in Da, no log): a mark would read as a pick.
+  const caveat = low || da || (contributed == null && totalMs2 == null)
+  const lowestQ = !caveat && bestQ && bestQ !== top && top.q != null && bestQ.q! < top.q && qs.filter((t) => t.q === bestQ.q).length === 1 ? bestQ : null
   return (
     <div className="species">
       <ReportHeader

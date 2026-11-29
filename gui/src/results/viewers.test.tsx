@@ -278,10 +278,7 @@ describe('ReconView', () => {
     expect(screen.queryByRole('status')).toBeNull() // 475 >= LOW_PLACED: no warning
     expect(screen.getByRole('group', { name: /^Mass-gap chart/ })).toBeTruthy()
     // Round 11: the mass-shift table leads; the placements are one click away.
-    // The 3 rows under 0.5 Da (141 spectra, awk) are not listed: 270 rows,
-    // 24 of them with 2 spectra or more (the default, M9).
-    expect(screen.getByRole('grid', { name: 'Mass-shift table' }).getAttribute('aria-rowcount')).toBe('25')
-    fireEvent.change(screen.getByRole('spinbutton', { name: 'Spectra at least' }), { target: { value: '' } })
+    // The 3 rows under 0.5 Da (141 spectra, awk) are not listed: 270 rows.
     expect(screen.getByRole('grid', { name: 'Mass-shift table' }).getAttribute('aria-rowcount')).toBe('271')
     expect(screen.getByText('141 spectra with a gap under 0.5 Da (no shift) not listed.')).toBeTruthy()
     await click(screen.getByRole('button', { name: 'Placements' }))

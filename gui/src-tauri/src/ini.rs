@@ -191,10 +191,13 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     }
     let tmp = temp_ini(tmp_dir);
     std::fs::write(&tmp, ini_xml(&items)).map_err(|e| format!("cannot write the temporary INI {}: {e}", tmp.display()))?;
+    // The CLI writes into the app's own temporary folder; the result reaches
+    // dest only through the one guarded write (guard.rs), never directly.
+    let written = temp_ini(tmp_dir);
     cmd.arg("-ini")
         .arg(&tmp)
         .arg("-write_ini")
-        .arg(dest)
+        .arg(&written)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -208,10 +211,13 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
         let why = text.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("no message").trim().to_string();
         return Err(format!("FASTag could not write the INI ({why})"));
     }
-    let bytes = std::fs::read(dest).map_err(|e| format!("FASTag wrote no INI at {}: {e}", dest.display()))?;
-    if let Some(fixed) = fix_declaration(&bytes) {
-        std::fs::write(dest, fixed).map_err(|e| format!("cannot write {}: {e}", dest.display()))?;
-    }
+    let bytes = std::fs::read(&written).map_err(|e| format!("FASTag wrote no INI at {}: {e}", written.display()));
+    let _ = std::fs::remove_file(&written);
+    let bytes = bytes?;
+    let out = fix_declaration(&bytes).unwrap_or(bytes);
+    crate::guard::guarded_write(&dest.display().to_string(), &params.protect, |f| {
+        std::io::Write::write_all(f, &out).map_err(|e| format!("cannot write {}: {e}", dest.display()))
+    })?;
     Ok(IniExport { dest: dest.display().to_string(), items: items.len() })
 }
 
@@ -219,7 +225,6 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
 /// INI the CLI runs with `FASTag -ini <dest>`.
 #[tauri::command]
 pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Result<IniExport, String> {
-    crate::guard::refuse(Some(&app), &dest, &[])?;
     tauri::async_runtime::spawn_blocking(move || {
         let r = fastag::resolve_binary(&app);
         if r.source == "missing" {

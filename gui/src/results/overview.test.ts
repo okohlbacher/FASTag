@@ -7,7 +7,7 @@ import { alkylationCall, parseReport } from '../digestReport'
 import ALKYLATION_TAGS from '../fixtures/alkylation-tags.tsv?raw'
 import { CLI_CASES, logLines, type CliCase } from '../testing/cliFixtures'
 import { speciesFromTsv } from '../testing/speciesTsv'
-import { addNote, alkylationReason, buildOverview, MIN_TAGGED, type Overview, type Tile } from './overview'
+import { addNote, alkylationReason, buildOverview, type Overview, type Tile } from './overview'
 
 function overviewOf(c: CliCase, extra: { instrument?: string | null } = {}): Overview {
   const reports = [parseReport(c.digest, `/d/${c.name}.digest.tsv`), parseReport(c.label, `/d/${c.name}.label.tsv`)]
@@ -91,7 +91,7 @@ describe('Overview model: calls', () => {
     })
     expect(tile(o, 'genus')).toMatchObject({ value: 'no presence call', tone: 'nocall' })
     expect(tile(o, 'genus').note).toContain('does not establish absence')
-    expect(o.suggestions.find((s) => s.setting === 'database')).toBeUndefined()
+    expect(o.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
   })
 
   // Round 5, 9: an exact tie at the top of the ranking is no single leader
@@ -107,7 +107,7 @@ describe('Overview model: calls', () => {
     })
     expect(tile(o, 'genus')).toMatchObject({ value: 'No single leader', tone: 'nocall' })
     expect(tile(o, 'genus').note).toMatch(/Escherichia, Salmonella/)
-    expect(o.suggestions.find((s) => s.setting === 'database')).toBeUndefined()
+    expect(o.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
   })
 
   it('describes not_detected taxa as undetected rather than absent', () => {
@@ -184,58 +184,37 @@ describe('Overview model: calls', () => {
     log: `${c.log}\nCensus: ${read} MS2 spectra read, ${tagged} with a reported tag (0 placed), ${read - tagged} no_tags`
   })
 
-  it('with fewer than 1,000 tagged spectra the calls read "too little evidence", FASTag\'s result in the note', () => {
-    expect(MIN_TAGGED).toBe(1000)
+  it('owner decision 1: no 1,000-spectrum cutoff: the calls are FASTag\'s, whatever the census counts', () => {
     const o = overviewOf(withCensus(CLI_CASES.v112, 2738, 400)) // 2,738 MS2 spectra, 400 tagged
-    expect(o.lowEvidence).toBe(true)
-    expect(o.cutoffApplied).toBe(true)
-    for (const id of ['protease', 'genus', 'label']) {
-      expect(tile(o, id).value, id).toBe('too little evidence')
-      expect(tile(o, id).note, id).toMatch(/^400 tagged spectra, fewer than 1,000; FASTag's result: /)
-    }
-    expect(tile(o, 'protease').note).toMatch(/FASTag's result: Trypsin fits the 4,257 C-terminal tag ends best/)
-    expect(tile(o, 'genus').note).toMatch(/FASTag's result: Homo/)
-    expect(line(o, 'enzyme').evidence).toBe('default')
-    expect(o.suggestions.find((x) => x.setting === 'database')).toBeUndefined()
+    expect(tile(o, 'protease').value).toBe('Trypsin')
+    expect(tile(o, 'protease').tone).toBe('call')
+    for (const id of ['protease', 'label']) expect(tile(o, id).note, id).not.toMatch(/fewer than 1,000|too little evidence/)
+    expect(line(o, 'enzyme')).toMatchObject({ value: 'Trypsin', evidence: 'call' })
+    expect(o.checks.map((c) => c.text).join(' ')).not.toMatch(/[Ee]vidence cutoff/)
   })
 
   it('a CLI no call is never overridden: the Da run keeps its low_resolution reason', () => {
     const o = overviewOf(withCensus(CLI_CASES.v112Da, 686, 600))
-    expect(o.lowEvidence).toBe(true)
     for (const id of ['protease', 'label']) {
       expect(tile(o, id).value, id).toBe('no call')
-      expect(tile(o, id).note, id).toMatch(/no call at a fragment tolerance in Da \(see above\); also 600 tagged spectra, fewer than 1,000\.?$/)
+      expect(tile(o, id).note, id).toBe('no call at a fragment tolerance in Da (see above)')
     }
     // Round 6, 26: the shared cause is said once, above the tiles.
     expect(o.warning).toMatch(/^The fragment tolerance is 0\.5 Da: FASTag makes no protease or label call at a tolerance in Da, and species calls are unreliable/)
     // The genus is a ranking over 136 spectra with taxon evidence, below
-    // the species call's 200 (C2): held back, the ranking in the note.
+    // the species call's 200 (C2, the one species rule): held back.
     expect(tile(o, 'genus')).toMatchObject({ value: 'too little evidence (136 spectra)', tone: 'low' })
     expect(tile(o, 'genus').note).toMatch(/^136 of 686 MS2 spectra gave taxon evidence, fewer than the 200 a species call needs\. First in the ranking: Gallus/)
+    expect(o.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'not suggested', note: 'too little species evidence (136 spectra, fewer than 200)' })
   })
 
-  it('without a census the cutoff is not applied, and the Overview says so', () => {
-    for (const c of [CLI_CASES.v112Da, CLI_CASES.v112]) {
-      const o = overviewOf(c)
-      expect(o.lowEvidence, c.name).toBe(false)
-      expect(o.cutoffApplied, c.name).toBe(false)
-      expect(o.checks, c.name).toContainEqual({ tone: 'muted', gates: true, text: expect.stringMatching(/^Evidence cutoff not applied: this run did not count its tagged spectra/) })
-      // Said once, by the check line: not repeated in every call tile.
-      for (const id of ['protease', 'genus', 'label']) expect(tile(o, id).note, `${c.name} ${id}`).not.toMatch(/[Ee]vidence cutoff/)
-    }
-    // 686 MS2 spectra: the Da run's calls are what the CLI wrote.
-    const da = overviewOf(CLI_CASES.v112Da)
-    expect(tile(da, 'protease')).toMatchObject({ value: 'no call', tone: 'nocall' })
-    expect(tile(da, 'protease').note).toBe('no call at a fragment tolerance in Da (see above)')
-    expect(da.warning).toMatch(/no protease or label call at a tolerance in Da/)
-    // C2: the species ranking has its own cutoff, the species call's (136 < 200).
-    expect(tile(da, 'genus').value).toBe('too little evidence (136 spectra)')
-    expect(da.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'not suggested', note: 'too little species evidence (136 spectra, fewer than 200)' })
-    // With a census of at least 1,000 tagged spectra it is applied, and passes.
+  it('a database only from the decoy species call, never from a ranking', () => {
+    // A ranking with enough evidence: still no database.
+    const ranked = overviewOf(CLI_CASES.v112)
+    expect(ranked.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'not suggested', note: 'a ranking is not a detection: no search database is suggested from it' })
+    // The decoy call's present taxon: its proteome.
     const called = overviewOf(CLI_CASES.v112Call)
-    expect(called.cutoffApplied).toBe(true)
-    expect(called.lowEvidence).toBe(false)
-    expect(called.checks.map((c) => c.text).join(' ')).not.toMatch(/Evidence cutoff not applied/)
+    expect(called.suggestions.find((x) => x.setting === 'database')).toMatchObject({ value: 'Homo proteome', evidence: 'call' })
   })
 })
 

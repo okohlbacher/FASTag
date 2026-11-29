@@ -96,9 +96,9 @@ describe('a species report at another rank', () => {
     expect(tile(o, 'genus')).toMatchObject({ label: 'Species (family level)', value: 'Enterobacteriaceae', tone: 'call' })
   })
 
-  it('names the evidence cutoff only beside a call it gates', () => {
+  it('owner decision 1: no evidence-cutoff line at all (the GUI\'s 1,000 cutoff is gone)', () => {
     const o = buildOverview({ ...base, species: family, params: { species: true } })
-    expect(o.checks.find((c) => c.gates)).toBeDefined()
+    expect(o.checks.find((c) => c.gates)).toBeUndefined()
     // The panel filters it by the shown calls: none for a QC run.
     expect(shownTiles(o, { qc_out: 'q' }).calls).toHaveLength(0)
   })

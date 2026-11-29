@@ -39,7 +39,7 @@ use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{BufRead, BufReader, BufWriter, ErrorKind, Write};
 use std::path::Path;
-use std::sync::atomic::{AtomicU64, Ordering};
+
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -499,10 +499,7 @@ pub fn convert(
 }
 
 fn same_file(a: &str, b: &str) -> bool {
-    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-        (Ok(x), Ok(y)) => x == y,
-        _ => a == b,
-    }
+    crate::guard::same_file(a, b)
 }
 
 /// Refusals before a job starts: reads go to a .csv that is neither a
@@ -540,11 +537,11 @@ pub fn export_reads(
         return Err(format!("{source} is not a file"));
     }
     let total = meta.len();
-    static PART: AtomicU64 = AtomicU64::new(0);
-    let part = format!("{dest}.{}-{}.part", std::process::id(), PART.fetch_add(1, Ordering::Relaxed));
+    // The one guarded write (guard.rs).
+    let (part, file) = crate::guard::begin(dest, &[])?;
     let run = || -> Result<DenovoSummary, String> {
         let werr = |e: std::io::Error| format!("cannot write {dest}: {e}");
-        let mut w = BufWriter::with_capacity(4 << 20, std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(werr)?);
+        let mut w = BufWriter::with_capacity(4 << 20, file);
         progress(0, total);
         let s = convert(BufReader::with_capacity(4 << 20, src), opts, &mut w, cancel, &mut |done| progress(done, total))?;
         w.flush().map_err(werr)?;
@@ -552,16 +549,11 @@ pub fn export_reads(
         if cancel.is_cancelled() {
             return Err(browser::CANCELLED.into());
         }
-        // The rule again at the end: the page may have read dest meanwhile.
-        crate::guard::refuse(None, dest, &[])?;
-        std::fs::rename(&part, dest).map_err(werr)?;
         Ok(s)
     };
-    let r = run();
-    if r.is_err() {
-        std::fs::remove_file(&part).ok();
-    }
-    r
+    let s = run()?;
+    part.commit()?;
+    Ok(s)
 }
 
 /// Start a reads export job on a thread of its own; its events go to
@@ -616,7 +608,8 @@ pub async fn denovo_export(
     protect: Option<Vec<String>>,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
-    crate::guard::refuse(Some(&app), &dest, protect.as_deref().unwrap_or(&[]))?;
+    let _ = &app;
+    crate::guard::refuse(&dest, protect.as_deref().unwrap_or(&[]))?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });

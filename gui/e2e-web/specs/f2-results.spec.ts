@@ -70,6 +70,9 @@ test('B-3, M9: the Mass-shift table exports the rows shown, by keyboard, in the 
   await goTo(page, 'Results')
   await page.getByRole('button', { name: 'Open report…' }).click()
   const grid = page.getByRole('grid', { name: 'Mass-shift table' })
+  // C-M9: every shift listed by default; the filter says what it hides.
+  await expect(grid).toHaveAttribute('aria-rowcount', '271')
+  await page.getByRole('spinbutton', { name: 'Spectra at least' }).fill('2')
   await expect(grid).toHaveAttribute('aria-rowcount', '25')
   await expect(page.getByTestId('shifts-hidden')).toContainText('246 mass shifts with fewer than 2 spectra not listed')
   await expect(grid).not.toContainText(/\? \d/)

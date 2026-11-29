@@ -15,9 +15,10 @@ import { cancelledNotice, noDatabaseNotice, clock, stamp } from './ResultTabs'
 import SpeciesPanel from '../SpeciesPanel'
 import DigestPanel, { plainSentence } from '../DigestPanel'
 import DataTable from './DataTable'
-import ReconView, { interpText, MIN_SPECTRA_SHOWN } from './ReconView'
+import ReconView, { interpText } from './ReconView'
+import { initialRange } from './MassGapChart'
 import ReportTable, { qcSummary } from './ReportTable'
-import { QC_HOW_TO_READ, TAG_YIELD_SHORT, qcTiles } from './qcModel'
+import { QC_HOW_TO_READ, profileLine, qcTiles } from './qcModel'
 import ResultsTable, { columnLabel, columnTitle, EVALUE_TITLE } from '../ResultsTable'
 import { workflowReportsOf } from './workflowReports'
 import { REPORT_PARAMS } from '../app/paths'
@@ -59,21 +60,33 @@ describe('C2: a weak species ranking is no result', () => {
     expect(called.caveats.join(' ')).not.toMatch(/prose-auto|ported|CLI/)
   })
 
-  it('the Species tab says too little evidence, sorts by q and marks the lowest q', async () => {
+  it('the Species tab says too little evidence, sorts by q, and marks no lowest q under a caveat', async () => {
     installMockBridge()
     const report = speciesFromTsv(speciesTsv, '/d/run01.tags.species.tsv')
     render(<SpeciesPanel report={report} enabled tooShort={null} contributed={47} totalMs2={139} />)
     expect(screen.getByTestId('species-low-evidence').textContent).toMatch(/Too little evidence \(47 spectra\)\..*fewer than the 200/)
     expect(screen.getByText('Most spectra: a ranking, not a detection')).toBeDefined()
-    const lowest = document.querySelector('.chip.lowest-q')
-    expect(lowest).not.toBeNull()
-    expect(lowest.closest('tr').querySelector('td').textContent).toBe('Serratia')
+    expect(document.querySelector('.chip.lowest-q')).toBeNull()
+    expect(document.body.textContent).not.toMatch(/Lowest q-value/)
     // Sorted by q: the lowest first.
     await click(screen.getByRole('button', { name: /^q-value/ }))
     const firstRow = screen.getAllByRole('row')[1]
     expect(firstRow.querySelector('td').textContent).toBe('Serratia')
     expect(screen.getByRole('columnheader', { name: /q-value/ }).getAttribute('aria-sort')).toBe('ascending')
     expect(screen.getByRole('columnheader', { name: /q-value/ }).getAttribute('title')).toMatch(/corrected for testing many taxa/)
+  })
+
+  it('the lowest q is marked only without a caveat: not in Da, not without the log', () => {
+    installMockBridge()
+    const report = speciesFromTsv(speciesTsv, '/d/run01.tags.species.tsv')
+    const { unmount } = render(<SpeciesPanel report={report} enabled tooShort={null} contributed={500} totalMs2={1000} />)
+    expect(document.querySelector('.chip.lowest-q')?.closest('tr')?.querySelector('td')?.textContent).toBe('Serratia')
+    unmount()
+    const da = render(<SpeciesPanel report={report} enabled tooShort={null} contributed={500} totalMs2={1000} daTolerance={0.5} />)
+    expect(document.querySelector('.chip.lowest-q')).toBeNull()
+    da.unmount()
+    render(<SpeciesPanel report={report} enabled tooShort={null} contributed={null} totalMs2={null} />)
+    expect(document.querySelector('.chip.lowest-q')).toBeNull()
   })
 
   it('no low-evidence banner at or above the cutoff', () => {
@@ -115,11 +128,25 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
       const [sec, key, value, n, desc] = l.split('\t')
       return { sec, key, value, n, desc }
     })
-  it('the Tagged tile carries the documented reference values with their source', () => {
+  it('the Strong-tag tile names no reference range; it says whether the report counted profile MS2', () => {
     const t = qcTiles(rows, qcSummary(rows)).find((x) => x.label === 'Strong tag (E ≤ 0.01)')
-    expect(t.sub).toBe(TAG_YIELD_SHORT)
-    expect(t.sub).toMatch(/^Documented: 25–78 % centroided, 0\.7–10 % profile/)
-    expect(t.title).toMatch(/PXD000561 and PXD000865/)
+    expect(`${t.sub} ${t.title}`).not.toMatch(/25–78|0\.7–10|PXD000561|Documented/)
+    // An mzML run: the CLI counts profile MS2 only on mzPeak input.
+    expect(t.sub).toMatch(/^Profile or centroided: not counted for this run\./)
+  })
+  it('profile or centroided, as the QC report counts it', () => {
+    const r = (input: string, mode: string, picked: number, kept: number, n: number) => [
+      { key: 'input', value: input, n: '-' },
+      { key: 'pick_profile', value: mode, n: '-' },
+      { key: 'profile_ms2_picked', value: String(picked), n: String(n) },
+      { key: 'profile_ms2_kept', value: String(kept), n: String(n) }
+    ]
+    expect(profileLine(r('run.mzpeak', 'legacy', 0, 0, 0))).toBe('Centroided: no MS2 spectrum in the file is marked as profile.')
+    expect(profileLine(r('run.mzpeak', 'legacy', 90, 0, 90))).toMatch(/^Profile, centroided before tagging: 90 of 90 /)
+    expect(profileLine(r('run.mzpeak', 'legacy', 80, 10, 90))).toMatch(/^Profile: 10 of 90 profile MS2 spectra could not be centroided/)
+    expect(profileLine(r('run.mzpeak', 'off', 0, 0, 0))).toMatch(/^Profile or centroided: not counted/)
+    expect(profileLine(r('run.mzML', 'legacy', 0, 0, 0))).toMatch(/^Profile or centroided: not counted/)
+    expect(profileLine([{ key: 'input', value: 'a.mzML', n: '-' }])).toBeNull()
   })
   it('no kit: what was looked at, per family', () => {
     const kit = qcSummary(rows).find((x) => x.label === 'Isobaric kit')
@@ -134,16 +161,15 @@ describe('M3 and M8: the QC page reads with context, and the reporter chart says
     expect(screen.getByTestId('qc-how-to-read').textContent).toBe(QC_HOW_TO_READ)
     expect(QC_HOW_TO_READ).toMatch(/not a verdict/)
     const rep = screen.getByRole('region', { name: 'Reporter ions' })
-    expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? MS2 whose scan range covers the reporter region')
-    expect(rep.textContent).toMatch(/region covered in 47\.5 % of 139 MS2/)
+    expect(rep.querySelector('figcaption').textContent).toBe('Could reporter ions be checked? Assessable: MS2 from a high-resolution analyser whose scan range covers the reporter region')
+    expect(rep.textContent).toMatch(/assessable for TMT reporters: 66 of 139 MS2 \(scan starts above the reporters 73\)/)
   })
 })
 
 describe('M9: mass shifts read in words', () => {
-  it('"?" is unexplained, the nearest Unimod delta is named, and single-spectrum shifts wait for a click', async () => {
+  it('"?" is unexplained, the nearest Unimod delta is named, every shift is listed, and a filter says what it hides', async () => {
     expect(interpText('?')).toBe('unexplained')
     expect(interpText('mod:Oxidation')).toBe('mod:Oxidation')
-    expect(MIN_SPECTRA_SHOWN).toBe('2')
     const mock = installMockBridge()
     mock.reportFiles = { '/d/run.delta.tsv': humanDelta }
     render(<ReconView massgap={null} tables={{ delta: '/d/run.delta.tsv' }} onOpen={vi.fn()} />)
@@ -151,6 +177,10 @@ describe('M9: mass shifts read in words', () => {
     const grid = screen.getByRole('grid', { name: 'Mass-shift table' })
     expect(within(grid).getByRole('button', { name: /^Nearest Unimod mass/ })).toBeDefined()
     expect(grid.textContent).not.toMatch(/\? \d/)
+    // C-M9: no default filter, so no shift is hidden.
+    expect(grid.getAttribute('aria-rowcount')).toBe('271')
+    expect(screen.queryByTestId('shifts-hidden')).toBeNull()
+    fireEvent.change(screen.getByRole('spinbutton', { name: 'Spectra at least' }), { target: { value: '2' } })
     expect(screen.getByText(/^24 of 270 rows/)).toBeDefined()
     expect(screen.getByTestId('shifts-hidden').textContent).toBe('246 mass shifts with fewer than 2 spectra not listed (nor exported): set Spectra at least to 1 to list them.')
     expect(screen.getByText('Placed spectra (best placement)')).toBeDefined()
@@ -282,8 +312,7 @@ describe('A-1: the tag count is the rows of the tags table', () => {
     expect(tile(realRun(), 'tags')).toMatchObject({ value: '6,175' })
     expect(tile(realRun(), 'tags').note).toMatch(/457 near-copies of longer tags left out/)
   })
-  it('the CLI\'s own Tags written line wins; with the filter its count; a later summary resets', () => {
-    expect(parseLog(['139 MS2 spectra, 6632 tags', 'Subsumed tags dropped: 457', 'Tags written: 6170']).written).toBe(6170)
+  it('with the filter its count; a later summary resets', () => {
     expect(parseLog(['139 MS2 spectra, 2028 tags -> 5 after filtering', 'Subsumed tags dropped: 2']).written).toBe(5)
     expect(parseLog(['9 MS2 spectra, 90 tags', 'Subsumed tags dropped: 10', '9 MS2 spectra, 80 tags']).written).toBe(80)
     expect(parseLog(['no summary']).written).toBeNull()
@@ -579,5 +608,16 @@ describe('review round 6', () => {
     installMockBridge()
     render(<SpeciesPanel report={speciesFromTsv(CLI_CASES.v112Call.species, '/d/c.tsv')} enabled tooShort={null} contributed={null} totalMs2={null} daTolerance={0.5} />)
     expect(screen.getByTestId('species-no-log').textContent).toBe("The run's log is not at hand, so its species evidence is not known. Read the calls with care.")
+  })
+})
+
+describe('C-M9: the gap chart opens where the shifts are', () => {
+  const bin = (gap: number, spectra = 1) => ({ gap, spectra })
+  it('every gap when the modification window would hide all shifts or a report peak', () => {
+    // The E. coli example (1.16.5): its only shift is −798.3375 Da, one spectrum.
+    expect(initialRange([bin(-798.3375), bin(-0.013), bin(0.008, 2)], [], 0.04)).toBe('all')
+    expect(initialRange([bin(15.995, 3), bin(-798.3)], [], 0.04)).toBe('mods')
+    expect(initialRange([bin(15.995, 3)], [{ index: 1, delta: 980.1, spectra: 4, explainedBy: '', alternatives: [], context: '' }], 0.04)).toBe('all')
+    expect(initialRange([bin(0.01)], [], 0.04)).toBe('mods')
   })
 })

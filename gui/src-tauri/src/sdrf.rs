@@ -94,6 +94,9 @@ pub(crate) fn find_dump(nodes: Option<&str>, names: Option<&str>, dirs: &[PathBu
 
 #[tauri::command]
 pub async fn taxonomy_dump(app: AppHandle, nodes: Option<String>, names: Option<String>) -> Result<Option<TaxonomyDump>, String> {
+    for p in [&nodes, &names].into_iter().flatten() {
+        crate::guard::note_read(p);
+    }
     let dirs = crate::species::taxonomy_dirs(&app);
     tauri::async_runtime::spawn_blocking(move || find_dump(nodes.as_deref(), names.as_deref(), &dirs))
         .await

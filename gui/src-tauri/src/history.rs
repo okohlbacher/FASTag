@@ -130,28 +130,24 @@ pub fn argv_as_run(bin: &Path, args: &[String], appdir: Option<&Path>) -> Vec<St
     std::iter::once(first).chain(args.iter().cloned()).collect()
 }
 
-/// The tags a run wrote (the rows of its -out), from @p log: the
-/// "Tags written: 6175" line after the last summary line (the CLI from the
-/// 1.16.5 UI test fix on), else that summary line: "139 MS2 spectra, 2028
-/// tags" (2028) or "... 2028 tags -> 5 after filtering" (5, the rows in -out),
-/// less the "Subsumed tags dropped: 457" that follows an unfiltered one
-/// (A-1: the summary counts the tags before subsumption).
+/// The tags a run wrote (the rows of its -out), from @p log's last summary
+/// line: "... 2028 tags -> 5 after filtering" gives 5 (the rows written:
+/// the filter's count already leaves the subsumed rows out), else "139 MS2
+/// spectra, 6632 tags" less the "Subsumed tags dropped: 457" that follows it
+/// (6175; A-1: the summary counts the tags before subsumption). The same
+/// rule as the frontend's parseLog(...).written (results/calls.ts).
 pub fn tags_of_log(log: &[String]) -> Option<u64> {
     let at = log.iter().rposition(|l| summary_of(l).is_some())?;
     let (tags, filtered) = summary_of(&log[at])?;
-    let mut written = None;
     let mut subsumed = 0u64;
     for l in &log[at + 1..] {
-        let l = l.trim();
-        if let Some(n) = l.strip_prefix("Tags written: ").and_then(|v| v.trim().parse().ok()) {
-            written = Some(n);
-        } else if let Some(n) = l.strip_prefix("Subsumed tags dropped: ").and_then(|v| v.trim().parse::<u64>().ok()) {
+        if let Some(n) = l.trim().strip_prefix("Subsumed tags dropped: ").and_then(|v| v.trim().parse::<u64>().ok()) {
             subsumed = n;
         }
     }
-    written.or(match filtered {
-        Some(f) => Some(f),
-        None => Some(tags.saturating_sub(subsumed)),
+    Some(match filtered {
+        Some(f) => f,
+        None => tags.saturating_sub(subsumed),
     })
 }
 
@@ -621,7 +617,6 @@ mod tests {
         assert_eq!(tags_of_log(&log(&["MS2 spectra, 3 tags", "x MS2 spectra, 3 tags"])), None);
         // A-1: the subsumed rows are not in -out; the CLI's own count wins.
         assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 6632 tags", "Subsumed tags dropped: 457"])), Some(6175));
-        assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 6632 tags", "Subsumed tags dropped: 457", "Tags written: 6175"])), Some(6175));
         assert_eq!(tags_of_log(&log(&["139 MS2 spectra, 2028 tags -> 5 after filtering", "Subsumed tags dropped: 2"])), Some(5));
         // A summary of an earlier run in the log: only the last one's lines count.
         assert_eq!(tags_of_log(&log(&["9 MS2 spectra, 90 tags", "Subsumed tags dropped: 10", "9 MS2 spectra, 80 tags"])), Some(80));

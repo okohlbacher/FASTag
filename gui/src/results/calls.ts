@@ -24,9 +24,11 @@ export interface LogFacts {
   afterFilter: number | null
   /// "Subsumed tags dropped: 457" (1.15.5 on, -subsume_tags on).
   subsumed: number | null
-  /// A-1: the rows the tags table holds: "Tags written: 6175" (from the
-  /// F2 CLI on), else the summary's count less the subsumed rows (the
-  /// filter's count already leaves them out). null without a summary line.
+  /// A-1: the rows the tags table holds, from the last summary line: the
+  /// filter's count when there is one (it leaves the subsumed rows out),
+  /// else the summary's count less the subsumed rows. null without a summary
+  /// line. The same rule as history.rs tags_of_log (Rust). F1: the run's
+  /// completion count reads this field.
   written: number | null
   /// A-7, FASTag 1.15.5 on: "Tolerance by analyzer: 139 ion-trap MS2 tagged
   /// at 0.5 Da, 0 other MS2 at 20 ppm".
@@ -92,7 +94,6 @@ export function parseLog(lines: readonly string[]): LogFacts {
       f.subsumed = null
       f.written = null
     } else if ((m = /^Subsumed tags dropped: (\d+)/.exec(l))) f.subsumed = n(m[1])
-    else if ((m = /^Tags written: (\d+)/.exec(l))) f.written = n(m[1])
     else if ((m = /^Tolerance by analyzer: (\d+) ion-trap MS2 tagged at ([\d.]+) Da, (\d+) other MS2/.exec(l)))
       f.itmsTagged = { itms: n(m[1]), tol: Number(m[2]), other: n(m[3]) }
     else if ((m = /^Subsampling: tagging (\d+) of (\d+) input spectra/.exec(l))) f.subsample = { tagged: n(m[1]), of: n(m[2]) }
@@ -108,9 +109,9 @@ export function parseLog(lines: readonly string[]): LogFacts {
     else if ((m = /^Ion series: (\d+) electron-activated MS2 spectra were tagged as b\/y/.exec(l))) f.autoNoColumn = n(m[1])
     else if ((m = /^Collisional activation: (\d+) of (\d+) MS2 spectra/.exec(l))) f.collisionalCz = { collisional: n(m[1]), of: n(m[2]) }
   }
-  // The count of a log without the Tags written line: with the filter its
-  // count (the rows written), else the summary's less the subsumed rows.
-  if (f.written == null && f.tags != null) f.written = f.afterFilter ?? f.tags - (f.subsumed ?? 0)
+  // The rows written: the filter's count (subsumed rows already left out),
+  // else the summary's count less the subsumed rows.
+  if (f.tags != null) f.written = f.afterFilter ?? f.tags - (f.subsumed ?? 0)
   return f
 }
 

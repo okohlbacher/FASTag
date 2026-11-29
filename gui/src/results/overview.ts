@@ -4,11 +4,10 @@
 // call, a default, a preset or the run itself); a value that was not measured
 // says so. A tile whose report the run did not write offers to turn it on.
 //
-// The only thresholds here are display rules of the design, never calls: a
-// call over fewer than MIN_TAGGED tagged spectra reads "too little evidence"
-// (the CLI's own result stays in the note). Tagged spectra are counted by the
-// census only; without one the cutoff is not applied and the Overview says
-// so (the MS2 spectra processed are an upper bound, not a stand-in). A CLI
+// The only threshold here is the one species rule (speciesRule.ts, owner
+// decision 1): a ranking over fewer spectra with taxon evidence than the
+// CLI species call's cutoff reads "too little evidence", and no database is
+// suggested from a ranking. A CLI
 // no call is never overridden. The acquisition and tolerance checks repeat
 // what the CLI wrote or was given. Pure, for vitest.
 
@@ -17,10 +16,11 @@ import type { ParamValue } from '../ParamField'
 import type { SpeciesReport } from '../types'
 import { electronReadAsBy, noActivationMeta } from '../inspector/checks'
 import { alkylationExtension, alkylationTagOnly, alkylationShipped, alkylationShort, alkylationTarget } from '../setup/products'
-import { PARAM_BY_NAME, longestSeed } from '../paramLayout'
+import { longestSeed } from '../paramLayout'
+import { noOrganismReason, speciesLowEvidence, suggestedOrganism } from './speciesRule'
 import { bestShiftName } from './shiftName'
 import { kitCallOf, unassessedKits } from './calls'
-import { TAG_YIELD_CONTEXT, noKitNote, shortTime } from './qcModel'
+import { noKitNote, profileLine, shortTime } from './qcModel'
 import {
   alkylationCall,
   censusFacts,
@@ -36,36 +36,9 @@ import {
   type SpeciesCall
 } from './calls'
 
-/// Calls over fewer tagged spectra than this read "too little evidence".
-export const MIN_TAGGED = 1000
-
-/// The species evidence cutoff the CLI already has: fewer spectra with taxon
-/// evidence than -species_call_min_units (default 200) make its decoy
-/// presence call a run-level no call (few_spectra). A ranking below it is
-/// shown as too little evidence too, and suggests no database.
-export const SPECIES_MIN_SPECTRA = Number(PARAM_BY_NAME.get('species_call_min_units')?.default ?? 200)
-
-/// The species evidence cutoff of a run sent @p params: its
-/// species_call_min_units, else the CLI's default.
-export function speciesMinSpectra(params: Record<string, unknown> | null | undefined): number {
-  const v = Number(String(params?.['species_call_min_units'] ?? '').trim() || NaN)
-  return Number.isFinite(v) && v >= 0 ? v : SPECIES_MIN_SPECTRA
-}
-
-/// A ranking over too little evidence (speciesMinSpectra): the spectra with
-/// taxon evidence (the log's Species line) and the cutoff; null when the
-/// evidence reaches it. Without that line, @p ms2 (the MS2 spectra tagged,
-/// an upper bound on those with taxon evidence) decides when it is below
-/// the cutoff (atMost: the count is that bound); else nothing is known.
-export function speciesLowEvidence(
-  evidence: number | null | undefined,
-  params: Record<string, unknown> | null | undefined,
-  ms2?: number | null
-): { spectra: number; min: number; atMost?: true } | null {
-  const min = speciesMinSpectra(params)
-  if (evidence != null) return evidence < min ? { spectra: evidence, min } : null
-  return ms2 != null && ms2 < min ? { spectra: ms2, min, atMost: true } : null
-}
+// The species rule lives in speciesRule.ts (shared with Setup); re-exported
+// for the callers that import it from here.
+export { SPECIES_MIN_SPECTRA, speciesLowEvidence, speciesMinSpectra } from './speciesRule'
 
 /// Below this many placed spectra the gap distribution supports no
 /// conclusion (provisional: the CLI's own gap peaks need 20 spectra, and a
@@ -118,10 +91,6 @@ export interface Overview {
   checks: Check[]
   suggestions: Suggestion[]
   caveats: string[]
-  lowEvidence: boolean
-  /// Whether the evidence cutoff could be applied: only with a census count
-  /// of tagged spectra.
-  cutoffApplied: boolean
   /// The suggested settings as plain text for Copy.
   copyText: string
   /// At least one suggested setting comes from a measured call or ranking:
@@ -134,7 +103,7 @@ export interface Overview {
   /// error, a failed write): why a report asked for was not written.
   outputNotes: string[]
   /// A-7: the Da tolerance ion-trap MS2 of a species run were tagged at
-  /// (Tolerance by analyzer): the Species tab shows the caveat too.
+  /// (Tolerance by analyser): the Species tab shows the caveat too.
   itmsDa?: number
 }
 
@@ -187,18 +156,19 @@ export function keyValues(text: string | null | undefined): Map<string, string> 
 
 /// The rows of a key/value report with their descriptions, by key (the
 /// first of a key wins, as in keyValues).
-function keyRows(text: string | null | undefined): Map<string, { key: string; value: string; desc: string }> {
-  const m = new Map<string, { key: string; value: string; desc: string }>()
+function keyRows(text: string | null | undefined): Map<string, { key: string; value: string; n: string; desc: string }> {
+  const m = new Map<string, { key: string; value: string; n: string; desc: string }>()
   if (!text) return m
   const lines = text.split(/\r?\n/).filter((l) => l !== '' && !l.startsWith('#'))
   const head = (lines[0] ?? '').split('\t')
   const k = head.indexOf('key')
   const v = head.indexOf('value')
   const d = head.indexOf('description')
+  const nn = head.indexOf('n')
   if (k < 0 || v < 0) return m
   for (const l of lines.slice(1)) {
     const f = l.split('\t')
-    if (f[k] !== undefined && !m.has(f[k])) m.set(f[k], { key: f[k], value: f[v] ?? '', desc: d >= 0 ? (f[d] ?? '') : '' })
+    if (f[k] !== undefined && !m.has(f[k])) m.set(f[k], { key: f[k], value: f[v] ?? '', n: nn >= 0 ? (f[nn] ?? '') : '', desc: d >= 0 ? (f[d] ?? '') : '' })
   }
   return m
 }
@@ -218,6 +188,8 @@ export function qcFacts(text: string | null | undefined): {
   /// The isobaric kit as the QC page's tile says it (qcSummary), null: the
   /// report has no reporter rows.
   kit: { text: string; called: boolean; note: string } | null
+  /// Profile or centroided MS2 (qcModel profileLine), when the report says.
+  profile: string | null
   /// Redundant MS2 (in spectrum clusters), and with the same best tag.
   redundancy: { share: number; tagShare: number | null; clusters: string | null; largest: string | null } | null
 } | null {
@@ -244,6 +216,7 @@ export function qcFacts(text: string | null | undefined): {
     tagged: numOf(kv.get('ms2_tagged_e001')),
     topCharge: top ? { z: top.z, share: top.share } : null,
     kit: qcKit(text),
+    profile: profileLine([...keyRows(text).values()].map((r) => ({ key: r.key, value: r.value, n: r.n }))),
     redundancy: ((): { share: number; tagShare: number | null; clusters: string | null; largest: string | null } | null => {
       const r = numOf(kv.get('redundancy_share'))
       return r == null ? null : { share: r, tagShare: numOf(kv.get('redundancy_tag_share')), clusters: kv.get('redundancy_clusters') ?? null, largest: kv.get('redundancy_largest') ?? null }
@@ -405,14 +378,9 @@ export function buildOverview(i: OverviewInputs): Overview {
   const qc = qcFacts(i.qc)
   const instrument = facts.instrument ?? qc?.instrument ?? null
 
-  // The evidence the calls rest on: tagged spectra, as the census
-  // counted them. Without a census the cutoff is not applied: the MS2
-  // spectra processed are an upper bound on the tagged ones.
+  // The tagged spectra, as the census counted them (a figure; the calls
+  // are FASTag's own: owner decision 1 removed the GUI's 1,000 cutoff).
   const tagged = census?.tagged ?? log.census?.tagged ?? null
-  const cutoffApplied = tagged != null
-  const lowEvidence = tagged != null && tagged < MIN_TAGGED
-  const fewer = `${fmt(tagged)} tagged spectra, fewer than ${fmt(MIN_TAGGED)}`
-  const NOT_APPLIED = `evidence cutoff (${fmt(MIN_TAGGED)} tagged spectra) not applied: tagged spectra not counted`
 
   // ---- key figures
   const figures: Tile[] = [
@@ -484,7 +452,7 @@ export function buildOverview(i: OverviewInputs): Overview {
       // To one decimal, as the QC view's summary strip writes it.
       value: qc.tagYield != null ? `${(qc.tagYield * 100).toFixed(1)} %${qc.tagged != null ? ` (${fmt(qc.tagged)})` : ''}` : '–',
       tone: qc.tagYield != null ? 'figure' : 'off',
-      note: `MS2 spectra whose best tag has E ≤ 0.01 (QC report). ${TAG_YIELD_CONTEXT} Not a quality call.`
+      note: `MS2 spectra whose best tag has E ≤ 0.01 (QC report).${qc.profile ? ` ${qc.profile}` : ''} Not a quality call.`
     })
     figures.push({
       id: 'qc-charge',
@@ -607,7 +575,7 @@ export function buildOverview(i: OverviewInputs): Overview {
         lowRes.push(what)
       }
   }
-  // A-7: ion-trap MS2 tagged at a Da tolerance (Tolerance by analyzer, the
+  // A-7: ion-trap MS2 tagged at a Da tolerance (Tolerance by analyser, the
   // default), whatever the run's own fragment tolerance: the same caveat,
   // with the counts the log gives.
   const itms = log.itmsTagged && log.itmsTagged.itms > 0 ? log.itmsTagged : null
@@ -626,16 +594,6 @@ export function buildOverview(i: OverviewInputs): Overview {
           .filter(Boolean)
           .join(', and ')}.`
       : undefined
-  for (const t of calls) {
-    if (t.id === 'alkylation') continue
-    // Only a call the CLI made is held back; its no call stands, with its
-    // reason (a run-level rule such as low_resolution is not a count).
-    if (lowEvidence && t.tone === 'call')
-      Object.assign(t, { value: 'too little evidence', tone: 'low', note: `${fewer}; FASTag's result: ${t.note.startsWith(t.value) ? t.note.replace(/\.$/, '') : `${t.value} (${t.note.replace(/\.$/, '')})`}` })
-    else if (lowEvidence && t.tone === 'nocall') t.note = addNote(t.note, `also ${fewer}`)
-    // The cutoff not applied is said once, by the check line below, not
-    // in every call tile.
-  }
 
   // ---- checks
   const checks: Check[] = []
@@ -645,12 +603,6 @@ export function buildOverview(i: OverviewInputs): Overview {
     checks.push({
       tone: 'flag',
       text: `${placed === 0 ? 'No spectrum is placed' : `Only ${fmt(placed)} spectra are placed`} on the database: too few for any conclusion about modifications or alkylation (the Mass shifts tab asks for ${LOW_PLACED} placed spectra).`
-    })
-  if (!cutoffApplied)
-    checks.push({
-      tone: 'muted',
-      gates: true,
-      text: `Evidence cutoff not applied: this run did not count its tagged spectra, so calls on fewer than ${fmt(MIN_TAGGED)} are shown too.`
     })
   if (log.acquisition)
     checks.push({
@@ -708,7 +660,6 @@ export function buildOverview(i: OverviewInputs): Overview {
     })
 
   // ---- suggested settings
-  const callOk = !lowEvidence
   // The cysteine modification among the fixed modifications the run was
   // sent, when it is not the default Carbamidomethyl: null when its list has
   // no cysteine modification; undefined when it ran with Carbamidomethyl
@@ -717,12 +668,12 @@ export function buildOverview(i: OverviewInputs): Overview {
   const sentC = Array.isArray(sentFixed) ? (sentFixed.map(String).find((m) => /\([^)]*\bC\b[^)]*\)\s*$/.test(m)) ?? null) : undefined
   const runFixedC: string | null | undefined = sentC !== undefined && sentC !== null && /^Carbamidomethyl\b/.test(sentC) ? undefined : sentC
   const suggestions: Suggestion[] = [
-    protease.state === 'call' && callOk
+    protease.state === 'call'
       ? {
           setting: 'enzyme',
           value: protease.enzyme,
           evidence: 'call',
-          note: `from the digest call${protease.margin != null && protease.runnerUp ? ` (margin ${fmt(protease.margin, 2)} over ${protease.runnerUp})` : ''}${cutoffApplied ? '' : `; ${NOT_APPLIED}`}`
+          note: `from the digest call${protease.margin != null && protease.runnerUp ? ` (margin ${fmt(protease.margin, 2)} over ${protease.runnerUp})` : ''}`
         }
       : {
           setting: 'enzyme',
@@ -731,15 +682,15 @@ export function buildOverview(i: OverviewInputs): Overview {
           note:
             protease.state === 'absent'
               ? 'default; digest report not written'
-              : `default; no digest call (${protease.state === 'no_call' ? protease.reason : 'too little evidence'})`
+              : `default; no digest call (${protease.state === 'no_call' ? protease.reason : 'not called'})`
         },
     { setting: 'missed cleavages', value: '2', evidence: 'default', note: 'default, not measured' },
-    alkCall?.status === 'call' && alkCall.reagent && callOk
+    alkCall?.status === 'call' && alkCall.reagent
       ? {
           setting: 'fixed C',
           value: alkCall.reagent === 'none' ? 'None (cysteines not alkylated)' : `${alkCall.reagent} (C${alkCall.mass != null ? `, +${fmt(alkCall.mass, 3)}` : ''})`,
           evidence: 'call',
-          note: `from the alkylation call (not validated)${cutoffApplied ? '' : `; ${NOT_APPLIED}`}`
+          note: 'from the alkylation call (not validated)'
         }
       : runFixedC !== undefined
         ? {
@@ -765,8 +716,8 @@ export function buildOverview(i: OverviewInputs): Overview {
             ? 'default, alkylation not assessed (mass-gap report not written)'
             : 'default, alkylation not assessed (alkylation report not written)'
     },
-    lab.state === 'call' && callOk && !(lab.weak && lab.label === 'label-free')
-      ? { setting: 'label', value: labelMods(lab.label), evidence: 'call', note: `from the label call (${lab.label})${cutoffApplied ? '' : `; ${NOT_APPLIED}`}` }
+    lab.state === 'call' && !(lab.weak && lab.label === 'label-free')
+      ? { setting: 'label', value: labelMods(lab.label), evidence: 'call', note: `from the label call (${lab.label})` }
       : {
           setting: 'label',
           value: 'none',
@@ -778,7 +729,7 @@ export function buildOverview(i: OverviewInputs): Overview {
                 ? 'default; the label report makes no label call'
                 : lab.state === 'call' && lab.weak
                 ? `default; label-free from ${fmt(lab.ends)} C-terminal tag ends only (no label rule fired)`
-                : `default; no label call (${lab.state === 'no_call' ? lab.reason : 'too little evidence'})`
+                : `default; no label call (${lab.state === 'no_call' ? lab.reason : 'not called'})`
         },
     {
       setting: 'variable M+15.995',
@@ -801,47 +752,17 @@ export function buildOverview(i: OverviewInputs): Overview {
   // be arbitrary (the Species tab says No single leader).
   // At a tolerance in Da no proteome is suggested: the Species tab says not
   // to read the top taxon as the sample's organism.
-  const spSuggest = (sp.state === 'called' && sp.present.length > 0 && tiedLeaders(sp.present).length < 2) || (sp.state === 'ranked' && sp.tied.length < 2)
-  if (spLow)
-    suggestions.push({
-      setting: 'database',
-      value: 'not suggested',
-      evidence: 'default',
-      note: `too little species evidence (${spLow.atMost ? 'at most ' : ''}${fmt(spLow.spectra)} spectra, fewer than ${fmt(spLow.min)})`
-    })
-  else if (callOk && daSpecies && spSuggest)
-    suggestions.push({
-      setting: 'database',
-      value: 'not suggested',
-      evidence: 'default',
-      note: 'species calls are unreliable at a fragment tolerance in Da'
-    })
-  else if (sp.state === 'called' && sp.present.length > 0 && tiedLeaders(sp.present).length < 2 && log.speciesEvidence == null && log.ms2 == null)
-    suggestions.push({ setting: 'database', value: 'not suggested', evidence: 'default', note: 'the run\'s log is not at hand, so the tolerance its MS2 were tagged at is not known' })
-  else if (callOk && sp.state === 'called' && sp.present.length > 0 && tiedLeaders(sp.present).length < 2)
-    suggestions.push({
-      setting: 'database',
-      value: `${sp.present[0].name} proteome`,
-      evidence: 'call',
-      note: `from the species call (tested against decoy tags; not validated)${cutoffApplied ? '' : `; ${NOT_APPLIED}`}`
-    })
-  // A ranking whose evidence the log does not tell (a run reopened from
-  // History has no log): no database from it, since the cutoff cannot be
-  // checked (review round 3).
-  else if (sp.state === 'ranked' && sp.tied.length < 2 && log.speciesEvidence == null && log.ms2 == null)
-    suggestions.push({
-      setting: 'database',
-      value: 'not suggested',
-      evidence: 'default',
-      note: 'the species evidence of this run is not known (its log is not at hand)'
-    })
-  else if (callOk && sp.state === 'ranked' && sp.tied.length < 2)
-    suggestions.push({
-      setting: 'database',
-      value: `${sp.top.name} proteome`,
-      evidence: 'ranking',
-      note: `first in the species ranking: a ranking, not a detection${cutoffApplied ? '' : `; ${NOT_APPLIED}`}`
-    })
+  // Owner decision 1 (speciesRule.ts): an organism only from the decoy
+  // call, never from a ranking; said why not whenever species ran.
+  if (i.species && sp.state !== 'none') {
+    const facts = { report: i.species, rank, evidence: log.speciesEvidence, ms2: log.ms2, params: i.params, da: daSpecies }
+    const organism = suggestedOrganism(facts)
+    suggestions.push(
+      organism
+        ? { setting: 'database', value: `${organism} proteome`, evidence: 'call', note: 'from the species call (tested against decoy tags; not validated)' }
+        : { setting: 'database', value: 'not suggested', evidence: 'default', note: noOrganismReason(facts) }
+    )
+  }
 
   const caveats = [
     'Not validated: these are what FASTag reports, not checked search settings.',
@@ -854,7 +775,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   ].join('\n')
   const measured = suggestions.some((x) => x.evidence === 'call' || x.evidence === 'ranking')
   const outputNotes = i.log.map((l) => l.trim()).filter((l) => /^-[a-z_]+_out\b/.test(l) || /^Failed writing /.test(l))
-  return { figures, calls, checks, suggestions, caveats, lowEvidence, cutoffApplied, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: itms.tol } : {}) }
+  return { figures, calls, checks, suggestions, caveats, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: itms.tol } : {}) }
 }
 
 /// @p note with @p more after it: "a; more", or, when the note ends a
@@ -1213,7 +1134,7 @@ export function leadTiles(tiles: { figures: Tile[]; calls: Tile[] }, workflowId?
 // stays the short token the tests and exports match on).
 const SETTING_WORDS: Record<string, string> = {
   enzyme: 'Enzyme',
-  'missed cleavages': 'Missed cleavages',
+  'missed cleavages': 'Missed cleavages (search)',
   'fixed C': 'Fixed cysteine modification',
   label: 'Label',
   'variable M+15.995': 'Variable modification (M +15.995)',

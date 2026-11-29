@@ -77,9 +77,7 @@ test('Mass shifts: figures equal the oracles of the PXD014764 recon run', async 
   // Enough placed spectra: no warning.
   await expect(page.locator('.recon-view .banner.warn')).toHaveCount(0)
   // The mass-shift table leads; the placements are one click away.
-  // Rows with a gap under 0.5 Da are not listed; by default (M9) only the
-  // shifts with 2 spectra or more, all once the filter is cleared.
-  await page.getByRole('spinbutton', { name: 'Spectra at least' }).fill('')
+  // Rows with a gap under 0.5 Da are not listed.
   await expect(page.getByRole('grid', { name: 'Mass-shift table' })).toHaveAttribute('aria-rowcount', String(o.shiftRows + 1))
   await page.getByRole('button', { name: 'Placements', exact: true }).click()
   const grid = page.getByRole('grid', { name: 'Placements' })
@@ -218,10 +216,7 @@ test('Open report… opens a delta table in Mass shifts', async ({ page }) => {
   await goTo(page, 'Results')
   await page.getByRole('button', { name: 'Open report…' }).click()
   await expect(page.getByRole('tab', { name: 'Mass shifts' })).toHaveAttribute('aria-selected', 'true')
-  // 273 rows, 3 of them under 0.5 Da (141 spectra): not listed, and said so;
-  // 24 of the 270 with 2 spectra or more by default (M9), all with the filter cleared.
-  await expect(page.getByRole('grid', { name: 'Mass-shift table' })).toHaveAttribute('aria-rowcount', '25')
-  await page.getByRole('spinbutton', { name: 'Spectra at least' }).fill('')
+  // 273 rows, 3 of them under 0.5 Da (141 spectra): not listed, and said so.
   await expect(page.getByRole('grid', { name: 'Mass-shift table' })).toHaveAttribute('aria-rowcount', '271')
   await expect(page.getByText('141 spectra with a gap under 0.5 Da (no shift) not listed.')).toBeVisible()
   await expect(page.locator('.mg-stick')).not.toHaveCount(0)

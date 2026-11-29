@@ -137,7 +137,7 @@ describe('round 6, 8: a tie at the top of the species call names no proteome', (
     const t = tied.calls.find((c) => c.id === 'genus')!
     expect(t.value).toBe('No single leader')
     expect(t.note).toMatch(/tied at the top: Homo, Mus; also present: Bos/)
-    expect(tied.suggestions.find((s) => s.setting === 'database')).toBeUndefined()
+    expect(tied.suggestions.find((s) => s.setting === 'database')?.value).toBe('not suggested')
   })
 
   it('one leader: its proteome is suggested', () => {

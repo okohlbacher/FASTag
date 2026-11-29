@@ -3092,6 +3092,7 @@ pub async fn results_neighbours(
     row: Option<u32>,
     spectrum: String,
 ) -> Result<NavAnswer, String> {
+    crate::guard::note_read(&path);
     let shared = state.0.clone();
     tauri::async_runtime::spawn_blocking(move || neighbours(&shared, &path, &view, row, &spectrum, Mode::Interactive))
         .await
@@ -3214,10 +3215,7 @@ pub(crate) fn export_to(
     progress: &dyn Fn(usize, usize),
 ) -> Result<usize, String> {
     // Writing the view over its own source would truncate what it reads.
-    let same = match (std::fs::canonicalize(path), std::fs::canonicalize(dest)) {
-        (Ok(a), Ok(b)) => a == b,
-        _ => path == dest,
-    };
+    let same = crate::guard::same_file(path, dest);
     if same {
         return Err(format!("{dest} is the file being exported; choose another name"));
     }
@@ -3247,17 +3245,14 @@ pub(crate) fn export_to(
         cells: Vec::new(),
         line: Vec::new(),
     };
-    // A name of this export's own: two exports to one name never share a
-    // temporary file (start_export refuses the second while the first
-    // runs; this keeps even a direct call from writing into another's).
-    static PART: AtomicU64 = AtomicU64::new(0);
-    let part = format!("{dest}.{}-{}.part", std::process::id(), PART.fetch_add(1, Ordering::Relaxed));
+    // The one guarded write (guard.rs): the rule, a part file of this
+    // export's own beside dest (created new), the rule again at commit.
+    let (part, file) = crate::guard::begin(dest, &[])?;
+    let mut file = Some(file);
     let err = |e: std::io::Error| format!("cannot write {dest}: {e}");
     let rerr = |e: std::io::Error| format!("cannot read {path}: {e}");
-    let write = |rw: &mut RowWriter| -> Result<usize, String> {
-        // Created new: never through a name that already exists (a link to a
-        // protected file would be truncated).
-        let mut w = BufWriter::with_capacity(4 << 20, std::fs::OpenOptions::new().write(true).create_new(true).open(&part).map_err(err)?);
+    let mut write = |rw: &mut RowWriter| -> Result<usize, String> {
+        let mut w = BufWriter::with_capacity(4 << 20, file.take().ok_or_else(|| format!("cannot write {dest}: written twice"))?);
         let mut head = Vec::new();
         format_header(&index.columns, &pick, fmt, &mut head);
         w.write_all(&head).map_err(err)?;
@@ -3388,21 +3383,10 @@ pub(crate) fn export_to(
     };
     let written = write(&mut rw);
     drop(rw);
-    match written {
-        Ok(n) => {
-            // The rule again at the end: the page may have read dest meanwhile.
-            if let Err(e) = crate::guard::refuse(None, dest, &[]) {
-                std::fs::remove_file(&part).ok();
-                return Err(e);
-            }
-            std::fs::rename(&part, dest).map_err(|e| format!("cannot write {dest}: {e}"))?;
-            Ok(n)
-        }
-        Err(e) => {
-            std::fs::remove_file(&part).ok();
-            Err(e)
-        }
-    }
+    // A failed write drops the part (removed); a whole one is committed.
+    let n = written?;
+    part.commit()?;
+    Ok(n)
 }
 
 /// export_to as v1.11's synchronous TSV export (the tests).
@@ -3505,7 +3489,8 @@ pub async fn results_export(
     protect: Option<Vec<String>>,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
-    crate::guard::refuse(Some(&app), &dest, protect.as_deref().unwrap_or(&[]))?;
+    let _ = &app;
+    crate::guard::refuse(&dest, protect.as_deref().unwrap_or(&[]))?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });

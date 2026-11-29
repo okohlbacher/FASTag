@@ -104,53 +104,23 @@ pub(crate) fn write_summary(dest: &str, text: &str, protect: &[String]) -> Resul
     if let Some(p) = protect.iter().find(|p| same_file(dest, p)) {
         return Err(format!("cannot write {dest}: it is {p}, which is never written (choose another name)"));
     }
-    // A part file of its own, created new (never through an existing name,
-    // a link to a protected file or another writer's part file), and no
-    // existing file is removed (review of the 1.16.5 UI-test fixes, F2).
-    let nonce = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
-    // Short and in dest's folder (one file system, so the rename is atomic),
-    // whatever the length of dest's own name.
-    let dir = std::path::Path::new(dest).parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(std::path::Path::new("."));
-    let part = dir.join(format!(".fastag-{}-{nonce}.part", std::process::id())).display().to_string();
-    let created = std::fs::OpenOptions::new().write(true).create_new(true).open(&part);
-    let mut f = created.map_err(|e| format!("cannot write {dest}: its temporary file {part} could not be created: {e}"))?;
-    let done = std::io::Write::write_all(&mut f, text.as_bytes()).and_then(|_| {
-        drop(f);
-        std::fs::rename(&part, dest)
-    });
-    done.map_err(|e| {
-        std::fs::remove_file(&part).ok();
-        format!("cannot write {dest}: {e}")
-    })
+    // The one guarded write (guard.rs): the rule (files read for Results,
+    // run files, @p protect), a part file of its own, the rule again, rename.
+    crate::guard::guarded_write(dest, protect, |f| std::io::Write::write_all(f, text.as_bytes()).map_err(|e| format!("cannot write {dest}: {e}")))
 }
 
 /// Whether @p a and @p b name the same file: the same path, or (both
 /// existing) the same file on disk, by device and inode on Unix and by the
 /// canonical path elsewhere (which resolves case and links on Windows).
 pub(crate) fn same_file(a: &str, b: &str) -> bool {
-    if a == b {
-        return true;
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-        if let (Ok(x), Ok(y)) = (std::fs::metadata(a), std::fs::metadata(b)) {
-            return x.dev() == y.dev() && x.ino() == y.ino();
-        }
-    }
-    #[cfg(not(unix))]
-    {
-        if let (Ok(x), Ok(y)) = (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
-            return x == y;
-        }
-    }
-    false
+    // One identity test for the whole app (guard.rs: device and inode, or
+    // volume serial and file index on Windows).
+    crate::guard::same_file(a, b)
 }
 
 #[tauri::command]
 pub fn summary_write(app: tauri::AppHandle, dest: String, text: String, protect: Option<Vec<String>>) -> Result<(), String> {
-    // The one rule of every save (guard.rs), then the write's own checks.
-    crate::guard::refuse(Some(&app), &dest, protect.as_deref().unwrap_or(&[]))?;
+    let _ = &app;
     write_summary(&dest, &text, protect.as_deref().unwrap_or(&[]))
 }
 

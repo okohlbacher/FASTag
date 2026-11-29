@@ -116,7 +116,7 @@ test('FASTag 1.11 output: no label call and no acquisition check, never filled i
   await expect(page.getByRole('list', { name: 'Checks', exact: true })).toContainText('Acquisition not checked')
 })
 
-test('a Da run without a census: the CLI no calls with their reason, the cutoff not applied, Da and ETD flagged', async ({ page }) => {
+test('a Da run without a census: the CLI no calls with their reason, no GUI cutoff, Da and ETD flagged', async ({ page }) => {
   const o = oracle('v112-pxd010783-da')
   // Oracle: fewer than 1,000 MS2 spectra, no Census line, and the CLI's own
   // no call with its reason in the digest and label reports.
@@ -139,7 +139,8 @@ test('a Da run without a census: the CLI no calls with their reason, the cutoff 
   // The Overview's own checks: the Inspector's "Checks after the run" (#24)
   // is a second list beside it, so the name is matched exactly.
   const checks = page.getByRole('list', { name: 'Checks', exact: true })
-  await expect(checks).toContainText('Evidence cutoff not applied: this run did not count its tagged spectra')
+  // Owner decision 1: no GUI evidence cutoff, so no check about one.
+  await expect(checks).not.toContainText('Evidence cutoff')
   await expect(page.getByRole('list', { name: 'Warning', exact: true })).toContainText('species calls are unreliable on ion-trap/Da data')
   await expect(checks).toContainText('electron-activated')
   // The instrument as the meta rows name it, no ion-trap inference.

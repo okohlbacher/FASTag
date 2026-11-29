@@ -525,12 +525,8 @@ const DELTA_EXTRA: { id: string; label: string; title: string; num?: true }[] = 
 /// An interpretation as the tables show it: the CLI's "?" (none) in words.
 export const interpText = (s: string): string => (s.trim() === '?' ? 'unexplained' : s)
 
-/// The mass-shift table's default "Spectra at least": a shift seen in one
-/// spectrum only is listed on request (M9); the count says how many are hidden.
-export const MIN_SPECTRA_SHOWN = '2'
-
 function DeltaPeaks({ t, window, protect }: { t: DeltaTable; window: number; protect: readonly string[] }): JSX.Element {
-  const [minSpectra, setMinSpectra] = useSticky(t, 'minSpectra', MIN_SPECTRA_SHOWN)
+  const [minSpectra, setMinSpectra] = useSticky(t, 'minSpectra', '')
   const min = minSpectra.trim() !== '' && Number.isFinite(Number(minSpectra)) ? Number(minSpectra) : 0
   // The rows with a shift: a gap under SHIFT_MIN_DA is the unshifted
   // placement (the file keeps it: it is the share the Overview counts).
@@ -617,7 +613,7 @@ function DeltaPeaks({ t, window, protect }: { t: DeltaTable; window: number; pro
         keep={t}
         exportAs={{ name: exportName(t.path, 'shifts_shown'), protect: [...new Set([t.path, ...protect])] }}
       />
-      {/* M9: the default hides single-spectrum shifts; said, with the way back. */}
+      {/* What Spectra at least hides: said, with the way back (C-M9: no default filter). */}
       {shifted.length > rows.length && (
         <p className="hint" data-testid="shifts-hidden">
           {fmt(shifted.length - rows.length)} {shifted.length - rows.length === 1 ? 'mass shift' : 'mass shifts'} with fewer than {fmt(min)} spectra not listed (nor exported): set Spectra at least to 1 to list them.

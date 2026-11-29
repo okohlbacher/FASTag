@@ -6576,10 +6576,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (filtering) OPENMS_LOG_INFO << " -> " << n_reported << " after filtering";
   OPENMS_LOG_INFO << std::endl;
   if (subsume_on) OPENMS_LOG_INFO << "Subsumed tags dropped: " << n_subsumed << std::endl;
-  // 1.16.5 UI test A-1: the summary line above counts the tags before the
-  // database filter and before subsumption (gate.sh digests it, so it stays);
-  // this line gives the rows -out holds, which the GUI shows. Log text only.
-  if (subsume_on) OPENMS_LOG_INFO << "Tags written: " << n_reported << std::endl;
   // 1.15.5 change B: stderr only (stdout's summary line is read by gates).
   if (itms_on_)
     std::cerr << "Tolerance by analyzer: " << n_ms2_itms.load() << " ion-trap MS2 tagged at " << itms_tol

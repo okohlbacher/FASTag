@@ -42,24 +42,34 @@ export const pctText = (share: number, d = 1): string => `${(share * 100).toFixe
 
 // ---- how to read it (M3) ----------------------------------------------------------
 
-/// The only reference values FASTag documents for the QC figures (README,
-/// "Run QC report", Tag yield): two public runs converted twice. No range is
-/// validated as a quality call, so the page shows context, never a verdict.
-export const TAG_YIELD_REFERENCE = {
-  centroided: '25–78 %',
-  profile: '0.7–10 %',
-  source: 'PXD000561 and PXD000865, FASTag documentation'
-} as const
-
-/// One line under the Tagged tile: the documented values, with their source.
-export const TAG_YIELD_CONTEXT = `For reference: ${TAG_YIELD_REFERENCE.centroided} on centroided spectra, ${TAG_YIELD_REFERENCE.profile} on profile spectra of the same runs (${TAG_YIELD_REFERENCE.source}).`
-
-/// The same, short enough for the tile (its tooltip has the source).
-export const TAG_YIELD_SHORT = `Documented: ${TAG_YIELD_REFERENCE.centroided} centroided, ${TAG_YIELD_REFERENCE.profile} profile (2 public runs)`
-
-/// What the page is and is not: said once over its tiles.
+/// What the page is and is not (owner decision 2: no verdict, context
+/// only; the documented reference values, with their source, are in Help).
 export const QC_HOW_TO_READ =
-  'How to read this: these are measurements of the run, not a verdict. None of them has been validated as a quality call, so the page names no good or poor range. Tag yield depends most on the spectra being centroided.'
+  'How to read this: these are measurements of the run, not a verdict. None of them has been validated as a quality call, so the page names no good or poor range; Help gives the reference values FASTag documents, with their source. Tag yield depends most on whether the spectra are centroided.'
+
+/// Whether this run's MS2 were profile or centroided, from the QC report's
+/// run rows (profile_ms2_picked, profile_ms2_kept: n = the profile MS2). The
+/// CLI counts profile MS2 only where it centroids them: mzPeak input under
+/// -pick_profile legacy (Centroid.h). For any other input, or with picking
+/// off, the report does not say, and neither does the line. Null for a
+/// report without those rows.
+export function profileLine(rows: readonly { key: string; value: string; n: string }[]): string | null {
+  const get = (k: string): { value: string; n: string } | undefined => rows.find((r) => r.key === k)
+  const picked = get('profile_ms2_picked')
+  const kept = get('profile_ms2_kept')
+  if (!picked && !kept) return null
+  const input = get('input')?.value ?? ''
+  const mode = (get('pick_profile')?.value ?? 'legacy').trim()
+  if (!/\.mzpeak[\\/]?$/i.test(input.trim()) || mode === 'off')
+    return 'Profile or centroided: not counted for this run. FASTag counts profile MS2 only on mzPeak input with Profile picking on; check the file\'s spectrum type before comparing its tag yield.'
+  const profile = num((picked ?? kept)!.n) ?? 0
+  const nKept = num(kept?.value) ?? 0
+  const nPicked = num(picked?.value) ?? 0
+  if (profile === 0) return 'Centroided: no MS2 spectrum in the file is marked as profile.'
+  if (nKept > 0)
+    return `Profile: ${int(nKept)} of ${int(profile)} profile MS2 spectra could not be centroided and were tagged as profile data, which gives far fewer tags.`
+  return `Profile, centroided before tagging: ${int(nPicked)} of ${int(profile)} profile MS2 spectra were centroided by FASTag.`
+}
 
 // ---- tiles ---------------------------------------------------------------------
 
@@ -99,8 +109,8 @@ export function qcTiles(rows: Row[], summary: SummaryItem[]): Tile[] {
     } else if (s.label === 'Strong tag (E ≤ 0.01)') {
       const y = num(get('tag_yield')?.value)
       if (y != null) t.meter = Math.max(0, Math.min(1, y))
-      t.sub = TAG_YIELD_SHORT
-      t.title = [s.title, 'Strong tag: MS2 spectra whose best tag has an E-value of 0.01 or less.', TAG_YIELD_CONTEXT].filter(Boolean).join(' ')
+      t.sub = profileLine(rows) ?? undefined
+      t.title = [s.title, 'Strong tag: MS2 spectra whose best tag has an E-value of 0.01 or less.'].filter(Boolean).join(' ')
     } else if (s.label === 'Instrument') {
       const serial = get('instrument_serial_number')?.value
       const start = get('start_timestamp')?.value
