@@ -447,6 +447,15 @@ if(FASTAG_BUILD_TESTS)
   # path on Windows.
   target_link_libraries(complement_test PRIVATE Boost::headers)
 
+  # 1.16.6: exact pruning of the seed walk. FASTagger.cpp compiled again with
+  # FASTAG_PRUNE_SELFTEST: every spectrum is also tagged unpruned and the two
+  # tag lists must agree (the object's symbols take precedence over the
+  # archive's FASTagger member, which is never pulled).
+  add_executable(prune_selftest_test test/prune_selftest_test.cpp src/FASTagger.cpp)
+  target_compile_definitions(prune_selftest_test PRIVATE FASTAG_PRUNE_SELFTEST)
+  target_link_libraries(prune_selftest_test PRIVATE fastag_core Boost::headers)
+  add_test(NAME prune_selftest_test COMMAND prune_selftest_test)
+
   # 1.16: the mass-shift survey (-delta_out site and name columns).
   add_executable(shift_survey_test test/shift_survey_test.cpp)
   target_link_libraries(shift_survey_test PRIVATE fastag_core)

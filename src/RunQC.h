@@ -566,12 +566,30 @@ namespace FASTag::RunQC
     void finish();
     /// @brief The spectra to measure resolution on (after finish()); see the free function.
     std::vector<std::size_t> profileSamples(bool include_centroid = false) const;
+    /// One sampled spectrum's resolution measurement (measureProfile()), not yet counted.
+    struct ProfileMeasure
+    {
+      bool valid = false;     ///< the index names a spectrum read (else nothing is counted)
+      bool centroid = false;  ///< sampled, but its peaks are centroided: counted as such, not measured
+      std::vector<ResolutionPoint> points;
+    };
     /**
-      @brief Measures resolution on spectrum @p index, read with its peaks before any centroiding.
+      @brief Measures resolution on spectrum @p index, read with its peaks before any
+      centroiding, without counting it: const, so several threads may measure at once;
+      addProfile() counts the results, in sample order.
+      @param[in] index Its input index.
+      @param[in] s The spectrum (only its peaks are read).
+      @return The measurement.
+    */
+    ProfileMeasure measureProfile(std::size_t index, const OpenMS::MSSpectrum& s) const;
+    /// @brief Counts measurement @p m of spectrum @p index (from measureProfile()).
+    void addProfile(std::size_t index, const ProfileMeasure& m);
+    /**
+      @brief Measures resolution on spectrum @p index and counts it: addProfile(measureProfile()).
       @param[in] index Its input index.
       @param[in] s The spectrum.
     */
-    void profile(std::size_t index, const OpenMS::MSSpectrum& s);
+    void profile(std::size_t index, const OpenMS::MSSpectrum& s) { addProfile(index, measureProfile(index, s)); }
     /**
       @brief The run metadata (see runInfoOf()).
       @param[in] info The fields.

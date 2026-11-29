@@ -685,7 +685,7 @@ namespace
       s.setRT(10.0 + k);
       run.push_back(s);
     }
-    const auto rows = [&](std::size_t threads, bool reverse) {
+    const auto rows = [&](std::size_t threads, bool reverse, bool split = false) {
       Q::Collector c(run.size(), Q::InstrumentMap{}, threads, 0.02, false);
       for (std::size_t n = 0; n < run.size(); ++n)
       {
@@ -694,13 +694,24 @@ namespace
         if (run[i].getMSLevel() == 2) c.ms2(i % threads, i, run[i], i % 5 ? 1e-4 : 1.0, "AEFV");
       }
       c.finish();
-      for (const std::size_t i : c.profileSamples()) c.profile(i, run[i]);
+      const std::vector<std::size_t> samples = c.profileSamples();
+      if (!split)
+        for (const std::size_t i : samples) c.profile(i, run[i]);
+      else
+      {
+        // As the Thermo path does it: measured in any order (here the
+        // reverse), counted in sample order.
+        std::vector<Q::Collector::ProfileMeasure> m(samples.size());
+        for (std::size_t k = samples.size(); k-- > 0;) m[k] = c.measureProfile(samples[k], run[samples[k]]);
+        for (std::size_t k = 0; k < samples.size(); ++k) c.addProfile(samples[k], m[k]);
+      }
       std::string out;
       for (const auto& r : c.rows(false)) out += r.key + "\t" + r.value + "\t" + r.n + "\n";
       return out;
     };
     const std::string one = rows(1, false), two = rows(2, true);
     CHECK(one == two, "thread and order independent rows");
+    CHECK(one == rows(2, true, true), "measureProfile + addProfile in sample order = profile");
     CHECK(one.find("count_ms1\t10\t") != std::string::npos && one.find("count_ms2_FTMS\t30\t") != std::string::npos,
           "counts");
     CHECK(one.find("resolution_source_FTMS_ms1\tmeasured") != std::string::npos, "MS1 resolution measured");

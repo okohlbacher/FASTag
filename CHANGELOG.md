@@ -23,6 +23,31 @@
   `FASTAG_BIN` that has no `-gaps_da` is not given the option (it would abort on it) and the check before the run
   says that it tags spectra in Da with gaps. The identity harness (`tools/baseline_identity.sh`) runs the candidate
   with `-gaps_da on` only against a baseline that has no `-gaps_da`.
+- **Faster tagging loop, same output.** The seed walk is pruned exactly. The seed count that multiplies every
+  E-value is now counted first, from the spectrum's graphs, without walking or scoring; the walk then skips a
+  partial path when no completion can be reported: none exists, or even its best case misses the E-value cutoff
+  (the least intensity rank sum the walk can still reach, the most complemented peaks, the least m/z spread its
+  peaks already have). Pruned paths are exactly those the cutoff would drop, so the seed count, every E-value
+  and every row are unchanged; on the ion-trap CPTAC runs 94 % of the seeds are no longer scored. Without a
+  cutoff (`-max_evalue 0`) the walk is unpruned, as before. Gap edges are found with a moving window start
+  instead of a search per peak pair, and a candidate's tag is built only when the selection reaches it (most
+  never are), with `-subsume_tags` keeping its scratch in two flat buffers: 36 % fewer allocations per CPTAC
+  run. Against 1.16.5 (with the serial reader phases), five interleaved runs each: on a CPTAC RAW file
+  (PXD001945, ion trap, 0.5 Da) CPU -43 % at one thread and -38 % at 8 (19.7 s -> 11.2 s, 22.1 s -> 13.6 s;
+  wall -45 % and -32 %), on a Pandey RAW file (PXD000561, Orbitrap, 20 ppm) unchanged (7.45 s at one thread,
+  10.3 -> 10.4 s at 8; its loop is a small share of the run); peak memory the same. Against the scoring build
+  before it, on 3 + 3 such files: CPTAC CPU -40 % at 32 threads, `-tag_lengths 3 4 5` -79 % (wall 19.9 s ->
+  5.7 s at 8 threads), peak memory -15 % at 64 threads. Outputs are byte-identical at full precision
+  (`FASTAG_FULL_PRECISION=1`): tags, census, census summary and QC on six RAW files at 1 and 8 threads and on
+  one CPTAC and one Pandey file under 16 option sets (`-extension` 2 and 6 with `-diversity -res_conf`,
+  `-tag_lengths 3 4 5`, `-max_evalue 0`, 0.01 and 1000, `-isotope_error 0 1`, `-gaps 0`, `-gap_penalty 1`, Da
+  and ppm tolerances, `-complement_rule both -complement_midp`, `-ion_series cz`, `-diversity -max_tags 0`),
+  every `tools/baseline_identity.sh` case on the E. coli fixtures, and `test/score_identity_test.sh`. The
+  bounds carry rounding margins sized from the spectrum's m/z and tolerances, so even tolerances near the
+  resolution of a double (1e-9 ppm or Da) prune nothing reportable. The new `prune_selftest_test` builds the
+  tagger with `FASTAG_PRUNE_SELFTEST`, which also tags every spectrum unpruned, checks the seed count against
+  the walk and compares the two tag lists field by field, on about 50,000 synthetic spectra from tolerances
+  near a double's resolution to 0.5 Da and 20 ppm.
 - **Atomic outputs: a failed or cancelled run no longer touches earlier results.** Every file a run writes (the
   tag table, `-recon_out`, `-delta_out`, `-delta_spectra_out`, `-delta_counts_out`, `-recon_id_out`,
   `-out_spectra`, `-digest_out`, `-label_out`, `-massgap_out`, `-glyco_out`, `-species_out`, the census files,
@@ -56,6 +81,27 @@
   "earlier results are unchanged". `-stream` writes
   to stdout only and is unchanged; `-log` is appended to as before. The temporary names cannot collide with
   inputs, so the `<out>.qtmp` and `.part.part` collision checks are gone.
+
+- **Thermo .raw: less time before and after the tagging loop.** Every output is byte-identical (tags, census, census
+  summary, `-qc_out`), at any `-threads`. (1) The probes decide from the scan header what they can: the ion-trap
+  probe of `-tolerance_by_analyzer` (and the `-complement_tolerance_unit auto` draw) reads the peaks only of a
+  candidate whose header passes (MS2, a precursor, the analyser of its filter string), no longer decoding every
+  candidate with its parent MS1; the candidates, the probe spectra and the acquisition check's 4000 MS2 headers are
+  read in parallel. The tolerance probe is no longer read when its warning cannot be given (`-tolerance_by_analyzer
+  on`, input not MGF; for mzML as for .raw, while mzPeak, read in one pass, still keeps its probe copies). (2)
+  `-qc_out`: the second reader that reads the scans as acquired for the resolution opens on a thread of its own
+  while the probes and the loop run (with more than one thread), and the sampled scans are read and measured in
+  parallel. (3) The .NET runtime that hosts Thermo's reader runs with tiered PGO off and, with more than one thread,
+  the server GC with at most 4 heaps (`DOTNET_TieredPGO=0`, `DOTNET_gcServer=1`, `DOTNET_GCHeapCount`,
+  `DOTNET_GCNoAffinitize=1`; a value the user sets, also under its legacy name `COMPlus_…`, wins). Measured on three
+  Pandey (PXD000561, Orbitrap Elite) and three CPTAC (PXD001945, LTQ Orbitrap Velos, ion-trap MS2) runs with
+  `-census -qc_out`, wall time per run at 32 threads: 2.95 to 1.74 s (Pandey) and 4.33 to 3.36 s (CPTAC); at 8
+  threads 3.52 to 2.27 s and 10.30 to 9.25 s; at 1 thread within 4%. Peak memory grows by 0.3-0.6 GB at 8 and 32
+  threads (the server GC). `FASTAG_TIMING=1` also prints `FASTAG_TIMING_STEPS`, the named steps before and after the
+  loop. On a damaged file a run now fails only on a read its outputs need: a scan whose peaks cannot be decoded no
+  longer fails the run when only a probe would have read them (an MS1 scan among the probe candidates, a scan of the
+  tolerance probe that is no longer read, the parent MS1 of a `-qc_out` resolution sample, which is measured on its
+  own peaks); with several unreadable scans the error reported can be another one.
 
 ## 1.16.5 (2026-11-28)
 

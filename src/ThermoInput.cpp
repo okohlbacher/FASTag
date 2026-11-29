@@ -16,12 +16,79 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdio>
 #include <cstdlib>
+#include <mutex>
+#include <string>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
 
 using namespace OpenMS;
 
 namespace FASTag::Thermo
 {
+#ifdef WITH_THERMO_RAW
+  namespace
+  {
+    bool isSet(const char* name)
+    {
+      const char* v = std::getenv(name);
+      return v != nullptr && *v != '\0';
+    }
+
+    /// A runtime setting @p name ("DOTNET_x") the user set, as DOTNET_x or
+    /// under its legacy name COMPlus_x (the runtime reads both).
+    bool userSet(const std::string& name)
+    {
+      return isSet(name.c_str()) || isSet(("COMPlus_" + name.substr(7)).c_str());
+    }
+
+    void setUnlessSet(const char* name, const std::string& value)
+    {
+      if (userSet(name)) return;
+      // Overwrite: an empty value counts as not set (as for the runtime).
+#ifdef _WIN32
+      _putenv_s(name, value.c_str());
+#else
+      ::setenv(name, value.c_str(), 1);
+#endif
+    }
+  }
+#endif
+
+  void tuneRuntime()
+  {
+#ifdef WITH_THERMO_RAW
+    static std::once_flag once;
+    std::call_once(once, [] {
+      int threads = 1;
+#ifdef _OPENMP
+      threads = std::max(1, omp_get_max_threads());
+#endif
+      // Tiered PGO instruments the reader's hot methods with counters all
+      // threads share; off, less time goes to the JIT and those counters.
+      // (Tiered compilation stays on: off, it measured no faster.)
+      setUnlessSet("DOTNET_TieredPGO", "0");
+      // The server GC collects on several threads and pauses the reading
+      // threads less often than the workstation GC, whose allocation lock
+      // the reading threads contend for. Its default is a heap per logical
+      // core, which costs memory for nothing here: at most 4 heaps, never
+      // more than the threads the run may use, and its GC threads not
+      // pinned to cores. With one thread the workstation GC stays.
+      if (threads > 1 && !userSet("DOTNET_gcServer"))
+      {
+        setUnlessSet("DOTNET_gcServer", "1");
+        char hex[16];
+        std::snprintf(hex, sizeof hex, "%x", std::min(4, threads));  // the runtime reads it as hex
+        setUnlessSet("DOTNET_GCHeapCount", hex);
+        setUnlessSet("DOTNET_GCNoAffinitize", "1");
+      }
+    });
+#endif
+  }
+
   bool supported()
   {
 #ifdef WITH_THERMO_RAW
@@ -48,6 +115,7 @@ namespace FASTag::Thermo
   std::unique_ptr<IMSExperimentRandomAccess> open(const std::string& path, Representation rep)
   {
 #ifdef WITH_THERMO_RAW
+    tuneRuntime();  // before the first open starts the runtime
     OnDiscThermoRawExperiment::Options o;
     // Set explicitly: the reader's default is the acquired representation.
     o.centroid = rep == Representation::CENTROID;

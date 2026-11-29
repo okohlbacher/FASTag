@@ -836,7 +836,7 @@ generators:
 # Every spec item of doc/TEST-SPEC.md, with the tests that cover it.
 items:
   # ---- CLI modes (doc 4.1)
-  - {id: CLI-M-01, title: "Tagging (Generate tags, W1): tags table, per-residue confidence", tests: ["case:^cli\\.w1\\.", "ctest:fastag_test", "ctest:baseline_identity_test", "ctest:score_identity_test"]}
+  - {id: CLI-M-01, title: "Tagging (Generate tags, W1): tags table, per-residue confidence", tests: ["case:^cli\\.w1\\.", "ctest:fastag_test", "ctest:baseline_identity_test", "ctest:score_identity_test", "ctest:prune_selftest_test"]}
   - {id: CLI-M-02, title: "Run QC (W2): -qc_out", tests: ["case:^cli\\.w2\\.", "ctest:run_qc_cli_test", "ctest:run_qc_test"]}
   - {id: CLI-M-03, title: "Mass-shift survey (W3) on a FASTA: placements, mass-shift table, per-spectrum, accounting, mass gaps, identifications", tests: ["case:^cli\\.w3\\.(shift|ids|localize)", "ctest:recon_ids_test", "ctest:delta_sites_cli_test", "ctest:shift_survey_test"]}
   - {id: CLI-M-04, title: "Mass-shift survey on a shipped proteome (-recon_proteome)", tests: ["case:^cli\\.w3\\.proteome", "ctest:recon_proteome_cli_test"]}
@@ -967,7 +967,7 @@ items:
   - {id: CLI-E-13, title: "Filter database the tags cannot beat: exit 6 with the fix named", tests: ["case:^cli\\.e\\.filter-too-short"]}
   # ---- cross-cutting (doc 4.6)
   - {id: CLI-X-01, title: "Determinism: the same run twice writes the same bytes", tests: ["case:^cli\\.x\\.determinism", "case:^cli\\.m\\.subsample-repeat"]}
-  - {id: CLI-X-02, title: "Thread invariance: -threads 1 and 4 byte-identical, every workflow", tests: ["case:^cli\\.gen\\.threads", "ctest:threads_test"]}
+  - {id: CLI-X-02, title: "Thread invariance: -threads 1 and 4 byte-identical, every workflow", tests: ["case:^cli\\.gen\\.threads", "ctest:threads_test", "workflow:ci.yml#ci-thermo-q2.qc.tsv", "workflow:windows.yml#ci-thermo-q2.qc.tsv", "ctest:thermo_cli_test"]}
   - {id: CLI-X-03, title: "Format equivalence: mzML and MGF of the same spectra give the same tags at a fixed tolerance", tests: ["case:^cli\\.in\\.(mzml|mgf)-fixed-tol"]}
   - {id: CLI-X-04, title: "mzPeak round trip: an archive FASTag wrote reads back", tests: ["case:^cli\\.in\\.mzpeak-own", "ctest:mzpeak_roundtrip", "ctest:mzpeak_validate"]}
   - {id: CLI-X-05, title: "INI round trip: -write_ini then -ini gives the same outputs", tests: ["case:^cli\\.x\\.ini-roundtrip"]}
