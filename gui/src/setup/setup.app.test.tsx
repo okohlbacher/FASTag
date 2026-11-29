@@ -5,7 +5,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { addBatch, click, openGroup, pickSingle, renderApp, runButton, startBatch, showStep } from '../testing/render'
+import { addBatch, click, openGroup, pickSingle, renderApp, runButton, startBatch, showStep, stopBatchNow } from '../testing/render'
 import { applyLastUsed, formValue } from '../testing/lastUsed'
 
 const emitDone = (mock: MockBridge, runId: number | undefined, ok: boolean): Promise<void> =>
@@ -24,7 +24,9 @@ describe('redesign: setup and run bar', () => {
     const controls = container.querySelector('.controls')!
     expect(controls.textContent).toContain('locked while FASTag runs')
     expect(controls.textContent).toContain('a.tags.tsv')
-    expect(controls.textContent).toContain('-tag_length 7')
+    expect(controls.textContent).toContain('Seed length: 7')
+    // M6 of the 1.16.5 UI test: the form's words, no command-line flag.
+    expect(controls.textContent).not.toContain('-tag_length')
     expect(container.querySelector('#p-tag_length')).toBeNull() // no editable field mid-run
     await emitDone(mock, 1, true)
     expect(container.querySelector('#p-tag_length')).not.toBeNull()
@@ -43,7 +45,7 @@ describe('redesign: setup and run bar', () => {
     })
     expect(group.textContent).toMatch(/1 changed/)
     expect(adv.textContent).toContain('Advanced (1 changed)')
-    expect(document.getElementById('h-gaps-c')!.textContent).toMatch(/^Default 1 · changed$/)
+    expect(document.getElementById('h-gaps-c')!.textContent).toMatch(/^Changed \(FASTag default: 1\)$/)
     // The tolerance is the Instrument's Custom: a value and its unit, one control.
     await act(async () => {
       fireEvent.change(document.getElementById('instrument')!, { target: { value: 'custom' } })
@@ -94,7 +96,7 @@ describe('redesign: setup and run bar', () => {
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
     await emitDone(mock, 2, true)
     await waitFor(() => expect(mock.runCalls).toHaveLength(3))
-    await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopBatchNow()
     await act(async () => mock.emitDone({ ok: false, code: null, cancelled: true, runId: 3 }))
     expect(container.querySelector('li.job.cancelled')?.textContent).toContain('Cancelled by you')
     expect((await screen.findByRole('alert')).textContent).toMatch(/^1 of 3 batch jobs failed/)

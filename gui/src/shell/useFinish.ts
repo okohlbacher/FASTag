@@ -66,6 +66,16 @@ export function useFinish({ lastRun, batchEnd, view, toast, ended }: FinishInput
       return
     }
     const { ran, failed } = batchEnd
+    // Stopped after a file, as asked: said so, with what is left (round 2).
+    if (batchEnd.stopped) {
+      const left = batchEnd.left ?? 0
+      finished(
+        `Batch stopped after ${ran} ${ran === 1 ? 'file' : 'files'}`,
+        `${left} ${left === 1 ? 'file is' : 'files are'} left in the queue${failed ? `; ${failed} failed` : ''}.`,
+        'batch'
+      )
+      return
+    }
     finished(
       failed ? `Batch done, ${failed} of ${ran} failed` : 'Batch finished',
       `${ran - failed} of ${ran} ${ran === 1 ? 'file' : 'files'} finished.`,

@@ -73,9 +73,10 @@ test('a cancelled run says its partial outputs were removed', async ({ page }) =
   await page.getByRole('button', { name: 'Choose file…' }).click()
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await page.getByRole('group', { name: 'Run status' }).getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.locator('#run-status')).toContainText('partial outputs removed')
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Stop now' }).click()
+  await expect(page.locator('#run-status')).toContainText('its temporary files removed')
   await page.getByRole('button', { name: /^Log/ }).first().click()
-  await expect(page.locator('pre.log')).toContainText('Removed the partial output /data/run01.tags.tsv')
+  await expect(page.locator('pre.log')).toContainText('Removed its temporary file /data/run01.tags.tsv')
 })
 
 test('an existing output is confirmed before the run; a cancelled run of an earlier session reads as cancelled', async ({ page }) => {

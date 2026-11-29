@@ -4,9 +4,13 @@
 // The argv is not changed: the CLI writes its outputs in place, exactly as a
 // cluster user's command line would. A file already at an output path is
 // confirmed before the run (existing, and RunParams.overwrite), never after.
-// When a run does not finish, every file at its output paths is deleted, or
-// renamed to <name>.incomplete if it cannot be deleted, so no truncated file,
-// and no report of an earlier run, is later read as this run's result.
+// The CLI writes each output to a temporary file beside it and renames it
+// once finished (owner decision "CLI temp+rename", track F4), so whatever is
+// at an output path after a run is either the file that was there before or
+// one the CLI completed. The GUI never deletes at an output path: after a run
+// that did not finish it removes only that run's own temporary files and
+// says which outputs are unchanged and which it changed (left as they are,
+// marked incomplete in Results and History).
 
 use std::path::{Path, PathBuf};
 
@@ -227,14 +231,125 @@ pub struct Cleanup {
     pub renamed: Vec<String>,
     /// Neither deleted nor renamed: still at its path, possibly truncated.
     pub failed: Vec<String>,
+    /// Earlier files at the output paths the run did not touch (the CLI
+    /// writes each output to a temporary file and renames it once finished:
+    /// a stopped run leaves them as they were). Absent from the wire and the
+    /// record when there are none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unchanged: Vec<String>,
+    /// Output paths the run changed although it did not finish (a CLI that
+    /// writes in place, 1.16.5 and earlier): left as they are, possibly
+    /// incomplete; offered as leftovers (sweep.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<String>,
 }
 
-// Only the Unix tests use it (cleanup_never_touches_a_device).
-#[cfg(all(test, unix))]
+// The tests' check that a cleanup did nothing.
+#[cfg(test)]
 impl Cleanup {
     pub fn is_empty(&self) -> bool {
-        self.removed.is_empty() && self.renamed.is_empty() && self.failed.is_empty()
+        self.removed.is_empty() && self.renamed.is_empty() && self.failed.is_empty() && self.unchanged.is_empty() && self.left.is_empty()
     }
+}
+
+/// A file as it is on disk: size, mtime and (Unix) device and inode. Equal
+/// before and after a run: the run did not write it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FileId(u64, Option<std::time::SystemTime>, u64, u64);
+
+fn file_id(p: &Path) -> Option<FileId> {
+    let m = std::fs::metadata(p).ok().filter(|m| m.is_file())?;
+    #[cfg(unix)]
+    let (dev, ino) = {
+        use std::os::unix::fs::MetadataExt;
+        (m.dev(), m.ino())
+    };
+    #[cfg(not(unix))]
+    let (dev, ino) = (0, 0);
+    Some(FileId(m.len(), m.modified().ok(), dev, ino))
+}
+
+/// The earlier files at @p paths when a run starts, as they are.
+pub fn identities(paths: &[PathBuf]) -> Vec<(PathBuf, FileId)> {
+    paths.iter().filter_map(|p| Some((p.clone(), file_id(p)?))).collect()
+}
+
+/// The temporary files the CLI writes beside @p paths (`<out>.part`, the
+/// q-value pass's `<out>.qtmp`) that are there now.
+pub fn temps_of(paths: &[PathBuf]) -> Vec<PathBuf> {
+    paths
+        .iter()
+        .flat_map(|p| {
+            [".part", ".qtmp"].map(|suffix| {
+                let mut s = p.as_os_str().to_owned();
+                s.push(suffix);
+                PathBuf::from(s)
+            })
+        })
+        .filter(|t| std::fs::symlink_metadata(t).is_ok())
+        .collect()
+}
+
+/// Those temporary files of a run that did not finish go, as its outputs
+/// do (review round 5): not one that was there before it (@p before,
+/// temps_of at its start), nor one older than its start @p since (less
+/// two seconds for coarse file times), nor an output of the run or an
+/// input.
+pub fn remove_temps(paths: &[PathBuf], inputs: &[PathBuf], before: &[PathBuf], since: std::time::SystemTime) -> Vec<String> {
+    let since = since.checked_sub(std::time::Duration::from_secs(2)).unwrap_or(since);
+    let mut gone = Vec::new();
+    for t in temps_of(paths) {
+        let fresh = std::fs::symlink_metadata(&t).ok().filter(|m| m.is_file()).and_then(|m| m.modified().ok()).is_some_and(|m| m >= since);
+        let output = paths.iter().any(|p| p == &t || same_file(p, &t));
+        if fresh && !output && !before.contains(&t) && !is_input(&t, inputs) && std::fs::remove_file(&t).is_ok() {
+            gone.push(t.display().to_string());
+        }
+    }
+    gone
+}
+
+/// The hidden staged entries beside @p paths (`.<name>.fastag-tmp-*`), as
+/// they are now: those of a run's start are never its own.
+pub fn staged_of(paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut dirs: Vec<&Path> = paths.iter().filter_map(|p| p.parent()).collect();
+    dirs.sort();
+    dirs.dedup();
+    let mut found = Vec::new();
+    for d in dirs {
+        let Ok(rd) = std::fs::read_dir(if d.as_os_str().is_empty() { Path::new(".") } else { d }) else { continue };
+        for e in rd.filter_map(|e| e.ok()) {
+            if e.file_name().to_str().is_some_and(|n| n.starts_with('.') && n.contains(".fastag-tmp-")) {
+                found.push(e.path());
+            }
+        }
+    }
+    found
+}
+
+/// The CLI's staged files of the run of process @p pid beside @p paths
+/// (`.<name>.fastag-tmp-<pid>-<random><ext>`, OutputGuard.cpp; a file or a
+/// folder), left when it was killed before it could remove them: its own
+/// by the process id in the name, not there at its start (@p before),
+/// written since @p since (two seconds of slack), and neither an output nor
+/// an input of the run (review round 10). Removed; returns those removed.
+pub fn remove_staged(paths: &[PathBuf], inputs: &[PathBuf], pid: u32, before: &[PathBuf], since: std::time::SystemTime) -> Vec<String> {
+    let tag = format!(".fastag-tmp-{pid}-");
+    let since = since.checked_sub(std::time::Duration::from_secs(2)).unwrap_or(since);
+    let mut gone = Vec::new();
+    for p in staged_of(paths) {
+        let own = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| n.contains(&tag));
+        let Ok(m) = std::fs::symlink_metadata(&p) else { continue };
+        let fresh = m.modified().is_ok_and(|t| t >= since);
+        let declared = paths.iter().any(|o| o == &p || same_file(o, &p)) || is_input(&p, inputs);
+        if !own || !fresh || declared || before.contains(&p) {
+            continue;
+        }
+        let ok = if m.is_dir() { std::fs::remove_dir_all(&p).is_ok() } else { std::fs::remove_file(&p).is_ok() };
+        if ok {
+            gone.push(p.display().to_string());
+        }
+    }
+    gone
 }
 
 /// <path>.incomplete
@@ -244,42 +359,24 @@ pub fn incomplete_name(p: &Path) -> PathBuf {
     PathBuf::from(s)
 }
 
-/// Remove what a run that did not finish leaves at its output paths: every
-/// regular file at one of @p paths. A file that was there before the run was
-/// confirmed for overwriting before it started (start_run refuses otherwise),
-/// so it is this run's output too: after a cancel or failure no file, of this
-/// run or an earlier one, is left at a resolved output path, and no report of
-/// an earlier run sits next to this run's missing table. Every file of
-/// @p inputs (the spectra, the databases, the identification file, ...) and
-/// anything that is not a regular file (/dev/null, a folder) are never
-/// touched.
-pub fn cleanup(paths: &[PathBuf], inputs: &[PathBuf]) -> Cleanup {
-    cleanup_with(paths, inputs, |p| std::fs::remove_file(p), |a, b| std::fs::rename(a, b))
-}
-
-pub fn cleanup_with(
-    paths: &[PathBuf],
-    inputs: &[PathBuf],
-    remove: impl Fn(&Path) -> std::io::Result<()>,
-    rename: impl Fn(&Path, &Path) -> std::io::Result<()>,
-) -> Cleanup {
+/// What a run that did not finish (@p pid, started at @p since) left: each
+/// regular file at one of @p paths is said unchanged (the file there when it
+/// started, as @p before recorded it) or left (changed: kept as it is,
+/// possibly incomplete); never deleted. The run's own temporary files go
+/// (remove_staged, remove_temps with @p temps_before). Inputs and anything
+/// that is not a regular file are never touched.
+pub fn cleanup(paths: &[PathBuf], inputs: &[PathBuf], before: &[(PathBuf, FileId)], pid: u32, temps_before: &[PathBuf], since: std::time::SystemTime) -> Cleanup {
+    // temps_before: temps_of and staged_of at the run's start.
     let mut c = Cleanup::default();
     for path in paths {
         if !is_regular_file(path) || is_input(path, inputs) {
             continue;
         }
-        let shown = path.display().to_string();
-        if remove(path).is_ok() {
-            c.removed.push(shown);
-            continue;
-        }
-        let to = incomplete_name(path);
-        if rename(path, &to).is_ok() {
-            c.renamed.push(to.display().to_string());
-        } else {
-            c.failed.push(shown);
-        }
+        let same = before.iter().any(|(p, id)| p == path && file_id(path).as_ref() == Some(id));
+        (if same { &mut c.unchanged } else { &mut c.left }).push(path.display().to_string());
     }
+    c.removed = remove_staged(paths, inputs, pid, temps_before, since);
+    c.removed.extend(remove_temps(paths, inputs, temps_before, since));
     c
 }
 
@@ -369,7 +466,7 @@ mod tests {
     }
 
     #[test]
-    fn every_workflow_output_is_confirmed_and_cleaned_up() {
+    fn every_workflow_output_is_confirmed_and_kept_by_a_stopped_run() {
         for (wf, argv, files) in workflow_argv() {
             assert_eq!(resolved_outputs(&argv), v(&files), "{wf}");
             let d = tmp(&format!("wf-{wf}"));
@@ -381,10 +478,12 @@ mod tests {
             let paths = resolve(&resolved_outputs(&argv), Some(&d));
             // Overwrite confirmation: every earlier file is asked about.
             assert_eq!(existing(&paths, std::slice::from_ref(&input)).len(), files.len(), "{wf}: existing");
-            // Cancel or failure: none is left behind.
-            let c = cleanup(&paths, std::slice::from_ref(&input));
-            assert_eq!(c.removed.len(), files.len(), "{wf}: cleanup");
-            assert!(files.iter().all(|f| !d.join(f).exists()), "{wf}: a file was left");
+            // Cancel or failure before the CLI touched them: every earlier
+            // file is unchanged and stays (track F4).
+            let before = identities(&paths);
+            let c = cleanup(&paths, std::slice::from_ref(&input), &before, 1, &[], std::time::SystemTime::now());
+            assert_eq!(c.unchanged.len(), files.len(), "{wf}: cleanup");
+            assert!(files.iter().all(|f| d.join(f).exists()), "{wf}: a file was removed");
             assert!(input.exists());
             let _ = std::fs::remove_dir_all(&d);
         }
@@ -409,36 +508,6 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    // Replaces cleanup_removes_new_and_rewritten_files_but_keeps_untouched_ones:
-    // a file that was there before the run was confirmed for overwriting, so
-    // it goes too, whether the run rewrote it, truncated it or never got to it
-    // (no earlier report is left next to this run's missing table).
-    #[test]
-    fn cleanup_removes_every_file_at_an_output_path_but_never_the_input() {
-        let d = tmp("all");
-        let new = d.join("new.tsv");
-        let rewritten = d.join("rewritten.tsv");
-        let untouched = d.join("untouched.tsv");
-        let never = d.join("never.tsv");
-        let input = d.join("a.mzML");
-        std::fs::write(&rewritten, "old complete table\n").unwrap();
-        std::fs::write(&untouched, "an earlier result\n").unwrap();
-        std::fs::write(&input, "spectra").unwrap();
-        let paths = vec![new.clone(), rewritten.clone(), untouched.clone(), never.clone(), input.clone()];
-        // The run: writes new, truncates rewritten, has not reached untouched.
-        std::fs::write(&new, "spectrum\ttag\n").unwrap();
-        std::fs::write(&rewritten, "x").unwrap();
-        let c = cleanup(&paths, std::slice::from_ref(&input));
-        assert_eq!(
-            c.removed,
-            vec![new.display().to_string(), rewritten.display().to_string(), untouched.display().to_string()]
-        );
-        assert!(c.renamed.is_empty() && c.failed.is_empty());
-        assert!(!new.exists() && !rewritten.exists() && !untouched.exists() && !never.exists());
-        assert!(input.exists(), "the input is never touched");
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
     // A database reduction run with the reduced FASTA of an earlier run as its
     // database: fasta_out names the database. The run is refused before it
     // starts, and a cleanup never removes any input, not only the spectra.
@@ -459,8 +528,8 @@ mod tests {
         assert_eq!(clashes(&paths, &inputs), vec![d.join("./run01.reduced.fasta")]);
         assert!(clash_reason(&clashes(&paths, &inputs)).contains("also an input"));
         assert!(existing(&paths, &inputs).is_empty(), "an input is not offered for overwriting");
-        let c = cleanup(&paths, &inputs);
-        assert!(c.removed.is_empty() && db.exists() && spectra.exists());
+        let c = cleanup(&paths, &inputs, &[], 1, &[], std::time::SystemTime::now());
+        assert!(c.left.is_empty() && db.exists() && spectra.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -482,8 +551,8 @@ mod tests {
         let paths = resolve(&resolved_outputs(&argv), Some(&d));
         assert_eq!(clashes(&paths, &inputs), vec![d.join("./my.reduced.fasta")]);
         assert!(existing(&paths, &inputs).is_empty());
-        let c = cleanup(&paths, &inputs);
-        assert!(c.removed.is_empty());
+        let c = cleanup(&paths, &inputs, &[], 1, &[], std::time::SystemTime::now());
+        assert!(c.left.is_empty());
         assert_eq!(std::fs::read(&db).unwrap(), bytes, "the proteome keeps its bytes");
         // A shipped proteome's name is not a file.
         for name in PROTEOME_NAMES {
@@ -508,24 +577,66 @@ mod tests {
         assert!(clashes(&paths, &alone).is_empty(), "alone, the run sees an existing output");
         let inputs = run_inputs("s.mzML", &argv, &protect, Some(&d));
         assert_eq!(clashes(&paths, &inputs).len(), 1);
-        assert!(cleanup(&paths, &inputs).removed.is_empty() && job2.exists());
+        assert!(cleanup(&paths, &inputs, &[], 1, &[], std::time::SystemTime::now()).left.is_empty() && job2.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    // M12 of the 1.16.5 UI test, with the CLI's temp+rename (track F4): a
+    // stopped run deletes nothing at an output path. An earlier file it did
+    // not touch is said unchanged; one changed (a CLI that writes in place)
+    // is left, possibly incomplete; its own staged files go (review round 9).
     #[test]
-    fn cleanup_renames_what_it_cannot_delete() {
-        let d = tmp("rename");
-        let out = d.join("a.tags.tsv");
-        let paths = vec![out.clone()];
-        std::fs::write(&out, "partial").unwrap();
-        let denied = |_: &Path| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied));
-        let c = cleanup_with(&paths, &[PathBuf::from("/nonexistent/in.mzML")], denied, |a, b| std::fs::rename(a, b));
-        assert_eq!(c.renamed, vec![format!("{}.incomplete", out.display())]);
-        assert!(!out.exists() && d.join("a.tags.tsv.incomplete").exists());
-        // Neither works: reported, not hidden.
-        std::fs::write(&out, "partial").unwrap();
-        let c = cleanup_with(&paths, &[PathBuf::from("/x")], denied, |_, _| Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)));
-        assert_eq!(c.failed, vec![out.display().to_string()]);
+    fn a_stopped_run_deletes_no_output_and_removes_its_staged_files() {
+        let d = tmp("untouched");
+        let tags = d.join("a.tags.tsv");
+        let qc = d.join("a.qc.tsv");
+        std::fs::write(&tags, "earlier tags\n").unwrap();
+        std::fs::write(&qc, "earlier qc\n").unwrap();
+        let paths = vec![tags.clone(), qc.clone(), d.join("a.digest.tsv")];
+        let before = identities(&paths);
+        assert_eq!(before.len(), 2);
+        std::fs::remove_file(&qc).unwrap();
+        std::fs::write(&qc, "partial").unwrap();
+        std::fs::write(d.join(".a.tags.fastag-tmp-77-0a1b2c3d.tsv"), "another run's").unwrap();
+        // Review round 10: one there before the run (its pid reused) stays.
+        std::fs::create_dir_all(d.join(".archive.fastag-tmp-4242-results")).unwrap();
+        let at_start = staged_of(&paths);
+        std::fs::write(d.join(".a.tags.fastag-tmp-4242-0a1b2c3d.tsv"), "staged").unwrap();
+        std::fs::create_dir_all(d.join(".a.d.fastag-tmp-4242-0a1b2c3e")).unwrap();
+        let c = cleanup(&paths, &[], &before, 4242, &at_start, std::time::SystemTime::now() - std::time::Duration::from_secs(1));
+        assert!(d.join(".archive.fastag-tmp-4242-results").exists());
+        assert_eq!(c.unchanged, vec![tags.display().to_string()]);
+        assert_eq!(c.left, vec![qc.display().to_string()]);
+        assert_eq!(std::fs::read_to_string(&qc).unwrap(), "partial", "never deleted");
+        assert_eq!(c.removed.len(), 2);
+        assert!(!d.join(".a.tags.fastag-tmp-4242-0a1b2c3d.tsv").exists() && !d.join(".a.d.fastag-tmp-4242-0a1b2c3e").exists());
+        assert!(d.join(".a.tags.fastag-tmp-77-0a1b2c3d.tsv").exists(), "another process's");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // Review round 5: the run's own temporary files go after a cancel; an
+    // older one (an earlier crash's, a leftover to offer) stays.
+    #[test]
+    fn a_cancelled_runs_temporary_files_go() {
+        let d = tmp("temps");
+        let out = d.join("a.qc.tsv");
+        std::fs::write(d.join("a.qc.tsv.part"), "old").unwrap();
+        let f = std::fs::OpenOptions::new().write(true).open(d.join("a.qc.tsv.part")).unwrap();
+        f.set_modified(std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1000)).unwrap();
+        let since = std::time::SystemTime::now() - std::time::Duration::from_secs(5);
+        std::fs::write(d.join("a.qc.tsv.qtmp"), "run's").unwrap();
+        // One that was there when the run started is not the run's.
+        std::fs::write(d.join("a.tags.tsv.qtmp"), "someone else's").unwrap();
+        let before = temps_of(&[d.join("a.tags.tsv")]);
+        remove_temps(&[out.clone(), d.join("a.tags.tsv")], &[], &before, since);
+        assert!(d.join("a.tags.tsv.qtmp").exists());
+        assert!(!d.join("a.qc.tsv.qtmp").exists());
+        // Review round 7: an output of the run named like a temporary file
+        // of another is never removed.
+        std::fs::write(d.join("a.qc.tsv.qtmp"), "an earlier complete output").unwrap();
+        remove_temps(&[out.clone(), d.join("a.qc.tsv.qtmp")], &[], &[], since);
+        assert!(d.join("a.qc.tsv.qtmp").exists());
+        assert!(d.join("a.qc.tsv.part").exists(), "an older .part is a leftover, not this run's");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -534,7 +645,7 @@ mod tests {
     fn cleanup_never_touches_a_device() {
         let paths = resolve(&["/dev/null".to_string()], None);
         assert!(existing(&paths, &[PathBuf::from("/x")]).is_empty());
-        assert!(cleanup(&paths, &[PathBuf::from("/x")]).is_empty());
+        assert!(cleanup(&paths, &[PathBuf::from("/x")], &[], 1, &[], std::time::SystemTime::now()).is_empty());
         assert!(Path::new("/dev/null").exists());
     }
 

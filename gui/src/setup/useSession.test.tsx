@@ -87,13 +87,13 @@ describe('useSession', () => {
     expect(result.current.preset).toBe('')
   })
 
-  it('names the changed parameters as the command line spells them, and blocks what the CLI refuses', () => {
+  it('names the changed parameters in the words of the form, and blocks what the CLI refuses', () => {
     installMockBridge()
     const { result } = renderHook(() => useSession())
     expect(result.current.changedParams).toEqual([])
     expect(result.current.blocked).toBe(false)
     act(() => result.current.setValue('tag_length', '5'))
-    expect(result.current.changedParams).toEqual(['-tag_length 5'])
+    expect(result.current.changedParams).toEqual(['Seed length: 5'])
     act(() => result.current.setValue('tag_length', '0'))
     expect(result.current.blocked).toBe(true)
     expect(Object.keys(result.current.invalid)).toEqual(['tag_length'])

@@ -48,7 +48,7 @@ for f in Carbamidomethyl Nethylmaleimide unmodified; do
   run -in "$TMP/$f.mzML" -out "$TMP/$f.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/$f.alkt.tsv"
   same "$TMP/$f.base.tsv" "$TMP/$f.tsv" "-alkylation_tags_out changed the tag TSV ($f)"
   [ -s "$TMP/$f.alkt.tsv" ] || fail "no report for $f"
-  [ ! -e "$TMP/$f.alkt.tsv.part" ] || fail "a .part file was left for $f"
+  ! ls -A "$TMP" | grep -q "^\.$f\.alkt\.tsv\.fastag-" || fail "a temporary file was left for $f"
   grep -q "Alkylation (tags, no database)" "$TMP/log" || fail "no log line for $f"
 done
 [ "$(cand "$TMP/Carbamidomethyl.alkt.tsv" alkylation_tags_call)" = candidate:Carbamidomethyl ] \

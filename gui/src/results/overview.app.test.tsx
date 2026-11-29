@@ -9,7 +9,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { click, goTo, renderApp, renderCharacterizeApp, runButton, fileButton } from '../testing/render'
+import { stopNow, click, goTo, renderApp, renderCharacterizeApp, runButton, fileButton } from '../testing/render'
 import { CLI_CASES, logLines, type CliCase } from '../testing/cliFixtures'
 import { applyLastUsed } from '../testing/lastUsed'
 import { speciesFromTsv } from '../testing/speciesTsv'
@@ -53,7 +53,7 @@ describe('Overview in the app', () => {
     expect(shownView()).toBe('results')
     await waitFor(() => expect(selectedTab()).toBe('Overview'))
     expect(within(tile('Protease')).getByText('Trypsin')).toBeDefined()
-    expect(within(tile('Top genus')).getByText('Homo')).toBeDefined()
+    expect(within(tile('Species (genus level)')).getByText('Homo')).toBeDefined()
     expect(within(tile('MS2 spectra')).getByText('2,738')).toBeDefined()
   })
 
@@ -88,7 +88,7 @@ describe('Overview in the app', () => {
       mock.emitProgress({ done: 50, total: 200, ratePerSec: 100, etaSec: 2 })
     })
     const running = screen.getByRole('region', { name: 'Running' })
-    expect(running.textContent).toMatch(/run01\.mzML — Tagging spectra 25%/)
+    expect(running.textContent).toMatch(/run01\.mzML — Tagging spectra 25 %/)
     expect(within(running).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('50')
     // Outside Setup one progress element: the pane's, not a second in the pill.
     expect(screen.getAllByRole('progressbar')).toHaveLength(1)
@@ -166,6 +166,7 @@ describe('Overview in the app', () => {
     const cancel = within(screen.getByRole('group', { name: 'Run status' })).getByRole('button', { name: 'Cancel' })
     cancel.focus()
     await click(cancel)
+    await stopNow()
     await act(async () => {
       mock.emitDone({ ok: false, code: null, cancelled: true, runId: mock.lastRunId })
     })

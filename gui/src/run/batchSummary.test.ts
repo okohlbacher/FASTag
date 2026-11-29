@@ -85,13 +85,12 @@ describe('a job row, from the reports the CLI wrote', () => {
     expect(c.cells.genus).toMatchObject({ text: 'no genus', call: null })
   })
 
-  it('a call over fewer than 1,000 tagged spectra is "too little evidence" and not counted', () => {
+  it('owner decision 1 (2026-11-29): no 1,000-spectrum cutoff: the CLI\'s call counts, whatever the census', () => {
     // PXD040407 (chymotrypsin, a tenth of the spectra): the CLI calls the
-    // label, but the census counts 916 tagged spectra.
+    // label; the census counts 916 tagged spectra, which no longer holds it back.
     expect(cell(BATCH_CASES.pxd040407.label, 'label_call', 'status')).toBe('call')
     const c = jobCells(dataOf(BATCH_CASES.pxd040407))
-    expect(c.cells.label).toMatchObject({ text: 'too little evidence', call: null })
-    expect(c.cells.label.note).toContain('916 tagged spectra')
+    expect(c.cells.label).toMatchObject({ text: 'none (label-free)', call: 'label-free' })
     expect(c.cells.protease).toMatchObject({ text: 'no call', call: null })
   })
 
@@ -131,8 +130,9 @@ describe('the summary of a batch', () => {
 
   it('flags a call that differs from the majority, and never a no call', () => {
     // Labels called: label-free (PXD003531, its mzPeak copy, PXD006096
-    // pseudo-DDA), TMT (PXD004541), SILAC (PXD014764): label-free is 3 of 5.
-    expect(s.majority.label).toMatchObject({ value: 'label-free', calls: 5, count: 3, why: 'majority' })
+    // pseudo-DDA, PXD040407), TMT (PXD004541), SILAC (PXD014764): label-free
+    // is 4 of 6 (owner decision 1: PXD040407's call is no longer held back).
+    expect(s.majority.label).toMatchObject({ value: 'label-free', calls: 6, count: 4, why: 'majority' })
     const differs = s.rows.filter((r) => r.differs.label).map((r) => r.file)
     expect(differs).toEqual(['run02.mzML', 'run03.mzML'])
     // The protease: Trypsin wherever the CLI made a call.
@@ -252,8 +252,8 @@ describe('the key columns of a Run QC batch', () => {
     expect(columnsFor('run-qc')).toEqual(['ms2', 'yield', 'charge', 'analyzer', 'instrument', 'kit'])
     const c = qcCells(text)
     expect(c.ms2.text).toBe('139')
-    expect(c.yield.text).toBe('18.7%')
-    expect(c.charge.text).toBe('70% / 24% / 6%')
+    expect(c.yield.text).toBe('18.7 %')
+    expect(c.charge.text).toBe('70 % / 24 % / 6 %')
     expect(c.analyzer.text).toBe('FTMS')
     expect(c.kit).toMatchObject({ text: 'none', call: 'none' })
     expect(qcCells(null).ms2.text).toBe('not written')

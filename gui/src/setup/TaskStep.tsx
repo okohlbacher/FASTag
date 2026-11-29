@@ -16,11 +16,15 @@ import { HelpLink } from '../help/HelpLink'
 import { TaskIcon } from '../icons'
 import { INPUTS, inputLabel, missingInputs } from './inputs'
 
+/// Why the recommended tile is where to start (M7): the task Step 1
+/// selects, Help's "A first run" and the manual's walk-through.
+export const START_WHY = 'A short first run: tags from every spectrum, no FASTA needed.'
+
 /// The badge of a tile: "needs FASTA" when a required input is a FASTA,
 /// "IDs optional" when identifications are an optional input; "FASTA or
 /// shipped proteome" when its database reports take either (dbOptional).
 export function taskBadge(t: Task): string | null {
-  if (t.dbOptional) return 'FASTA or shipped proteome'
+  if (t.dbOptional) return 'FASTA, shipped proteome or none'
   if ((t.required ?? []).some((n) => (PARAM_BY_NAME.get(n)?.formats ?? []).includes('fasta'))) return 'needs FASTA'
   if ((t.optionalInputs ?? []).includes('census_ids')) return 'IDs optional'
   return null
@@ -32,6 +36,8 @@ export function youNeed(t: Task | null): string {
   const opt = (t?.optionalInputs ?? [])
     .filter((n) => !INPUTS[n]?.after)
     .map((n) => (t?.dbOptional && n === 'recon_fasta' ? 'protein database (your FASTA or a shipped proteome)' : inputLabel(n).replace(/^Your /, 'your ').toLowerCase()))
+  // Mass-shift survey: the database is one choice to make, None included (review round 2).
+  if (t?.dbOptional) return `spectra + a protein database choice: your FASTA, a shipped proteome, or none (the tags only)${opt.filter((x) => !x.startsWith('protein database')).length ? `; optional: ${opt.filter((x) => !x.startsWith('protein database')).join(', ')}` : ''}`
   return ['spectra', ...req].join(' + ') + (opt.length ? `; optional: ${opt.join(', ')}` : '')
 }
 
@@ -43,12 +49,18 @@ function leaveStep1(session: Session): void {
 }
 
 /// The preset menu: load a preset of yours or FASTag's defaults, delete the
-/// one the form started from; with @p withSave (step 3) also Save as preset.
+/// one the form started from; with @p withSave (step 3) also Save as preset;
+/// import an INI or a preset file, export the preset the form started from.
 export function PresetMenu({ session, withSave = false }: { session: Session; withSave?: boolean }): JSX.Element {
   // Loaded from step 1: on to Inputs when one is missing (step 3 stays).
   const load = async (name: string): Promise<void> => {
     await session.applyPreset(name)
     if (session.step === 1) leaveStep1(session)
+  }
+  // Import settings… (B-2): an INI or a preset file, into the form.
+  const importSettings = async (): Promise<void> => {
+    await session.importFile()
+    if (session.step === 1) session.setStep(3)
   }
   return (
     <label className="preset-pick">
@@ -63,6 +75,8 @@ export function PresetMenu({ session, withSave = false }: { session: Session; wi
           if (v === '__save') session.setSavingName(session.preset || '')
           else if (v === '__delete') void session.removePreset()
           else if (v === '__defaults') void load('')
+          else if (v === '__import') void importSettings()
+          else if (v === '__export') void session.exportPreset()
           else if (v) void load(v)
         }}
       >
@@ -78,6 +92,8 @@ export function PresetMenu({ session, withSave = false }: { session: Session; wi
           </optgroup>
         )}
         <option value="__defaults">Load FASTag defaults</option>
+        <option value="__import">Import settings (INI or preset file)…</option>
+        {session.preset && <option value="__export">Export preset {session.preset}…</option>}
         {session.preset && <option value="__delete">Delete preset {session.preset}</option>}
       </select>
     </label>
@@ -142,7 +158,7 @@ export function OriginRow({ session }: { session: Session }): JSX.Element {
 }
 
 /// The start row, the page actions of step 1: Continue last run, Presets
-/// and Open earlier results….
+/// and Open results….
 export function StartRow({ session, onOpenResults }: { session: Session; onOpenResults(): void }): JSX.Element {
   const { lastUsed, lastUsedDiff } = session
   const lastTask = session.lastWorkflow ? taskById(session.lastWorkflow) : undefined
@@ -163,7 +179,7 @@ export function StartRow({ session, onOpenResults }: { session: Session; onOpenR
       )}
       <PresetMenu session={session} />
       <button type="button" onClick={onOpenResults}>
-        Open earlier results…
+        Open results…
       </button>
     </div>
   )
@@ -178,19 +194,25 @@ export interface TaskStepProps {
 export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.Element {
   const selected = taskById(session.tile) ?? TASKS[0]
   const grid = useRef<HTMLDivElement>(null)
-  // Arrows move focus across all tiles (a plain focus group): focus selects.
+  // The tiles are one radio group (M2): a single Tab stop, the selected
+  // tile; the arrow keys move the selection (and focus) across all tiles,
+  // Tab moves on to the detail and Continue. Selecting changes nothing in
+  // the form: Continue, or Enter on a tile, confirms it.
   const onKey = (e: KeyboardEvent<HTMLButtonElement>, id: TaskId): void => {
     if (e.key === 'Enter') {
       e.preventDefault()
       onContinue(id)
       return
     }
-    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
-    if (!d) return
-    e.preventDefault()
     const tiles = [...(grid.current?.querySelectorAll<HTMLButtonElement>('button.task-tile') ?? [])]
     const i = tiles.indexOf(e.currentTarget)
-    tiles[(i + d + tiles.length) % tiles.length]?.focus()
+    const d = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
+    const to = d ? tiles[(i + d + tiles.length) % tiles.length] : e.key === 'Home' ? tiles[0] : e.key === 'End' ? tiles[tiles.length - 1] : undefined
+    if (!to) return
+    e.preventDefault()
+    const next = to.dataset.task as TaskId | undefined
+    if (next) session.setTile(next)
+    to.focus()
   }
   const current = session.taskConfirmed ? session.task : null
   return (
@@ -201,7 +223,10 @@ export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.El
         </p>
       )}
       <div className="task-pick">
-        <div className="task-grid" ref={grid}>
+        <div className="task-grid" ref={grid} role="radiogroup" aria-label="Task" aria-describedby="task-keys">
+          <span id="task-keys" className="sr-only">
+            Arrow keys choose a task; Enter continues with it.
+          </span>
           {TASK_GROUPS.map((g) => (
             <section key={g.id} className="task-group" aria-labelledby={`tg-${g.id}`}>
               <h3 id={`tg-${g.id}`}>{g.title}</h3>
@@ -215,12 +240,13 @@ export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.El
                         type="button"
                         className={`task-tile${on ? ' selected' : ''}${current === t.id ? ' current' : ''}`}
                         data-task={t.id}
-                        aria-pressed={on}
+                        role="radio"
+                        aria-checked={on}
+                        tabIndex={on ? 0 : -1}
                         aria-current={current === t.id ? 'true' : undefined}
                         aria-describedby={`tile-${t.id}-q`}
                         aria-controls="task-detail"
                         onClick={() => session.setTile(t.id)}
-                        onFocus={() => session.setTile(t.id)}
                         onKeyDown={(e) => onKey(e, t.id)}
                       >
                         <TaskIcon id={t.id} />
@@ -229,7 +255,7 @@ export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.El
                           <span className="task-tile-head">
                             <span className="task-tile-label">{t.label}</span>
                             {t.recommended && (
-                              <span className="chip accent" title="Recommended to start">
+                              <span className="chip accent" title={START_WHY}>
                                 Start here
                               </span>
                             )}
@@ -262,6 +288,7 @@ export default function TaskStep({ session, onContinue }: TaskStepProps): JSX.El
               {selected.time === 'short' ? 'Short' : 'Longer'}: {selected.timeNote}
             </dd>
           </dl>
+          {selected.recommended && <p className="hint start-why">Start here: {START_WHY.charAt(0).toLowerCase() + START_WHY.slice(1)}</p>}
           {/* When to use it and what it is not for: in Help. */}
           <HelpLink to={`task-${selected.id}`}>More about this task</HelpLink>
         </section>

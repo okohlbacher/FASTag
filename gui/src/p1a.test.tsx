@@ -7,7 +7,7 @@ import { act, screen, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import App from './App'
 import { installMockBridge, mockOutputs, OUTPUT_KEYS, RUN_STARTED_FIXTURE, type RunCall } from './testing/mockBridge'
-import { click, pickSingle, renderApp, showStep } from './testing/render'
+import { stopNow, click, pickSingle, renderApp, showStep } from './testing/render'
 import type { ResolvedOutputs } from './types'
 
 const runButton = (): HTMLElement => screen.getByRole('button', { name: /^Run( on .+)?$/ })
@@ -96,6 +96,7 @@ describe('the run bar', () => {
     await click(runButton())
     await act(async () => mock.emitPhase('Reading spectra'))
     await click(screen.getByRole('button', { name: 'Cancel' }))
+    await stopNow()
     expect(mock.cancelCalls).toBe(1)
     // Windows: TerminateProcess leaves exit code 1, the flag lost the race.
     await act(async () => mock.emitDone({ ok: false, code: 1, cancelled: false, runId: mock.lastRunId }))

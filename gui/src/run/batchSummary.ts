@@ -63,9 +63,9 @@ export const COLUMN_LABEL: Record<SummaryColumn, string> = {
   label: 'Label',
   alkylation: 'Alkylation',
   ms2: 'MS2 spectra',
-  yield: 'Tagged (E ≤ 0.01)',
+  yield: 'Strong tag (E ≤ 0.01)',
   charge: 'Charges 2+ / 3+ / 4+',
-  analyzer: 'Analyzer, resolution',
+  analyzer: 'Analyser, resolution',
   instrument: 'Instrument',
   kit: 'Isobaric kit',
   spectra: 'MS2 spectra',
@@ -141,6 +141,8 @@ export type SentReport =
   | 'label_out'
   | 'massgap_out'
   | 'alkylation_out'
+  | 'alkylation_tags_out'
+  | 'check_header_out'
   | 'qc_out'
   | 'species_out'
   | 'delta_out'
@@ -173,7 +175,7 @@ export function qcCells(text: string | null | undefined): Record<(typeof QC_COLU
   const y = num(get('tag_yield'))
   const share = (z: number): string => {
     const v = num(get(`precursor_charge_${z}_share`))
-    return v == null ? '–' : `${Math.round(v * 100)}%`
+    return v == null ? '–' : `${Math.round(v * 100)} %`
   }
   // The analyzers that took MS2 spectra, each with its resolution.
   const analyzers = [...rows.keys()].filter((k) => /^count_ms2_./.test(k) && (num(rows.get(k)) ?? 0) > 0).map((k) => k.slice('count_ms2_'.length))
@@ -199,9 +201,9 @@ export function qcCells(text: string | null | undefined): Record<(typeof QC_COLU
         : { text: kit, call: kit, note: 'isobaric kits whose reporters are present' }
   return {
     ms2: ms2 == null ? none('MS2 count') : { text: ms2.toLocaleString('en-US'), call: null, note: 'MS2 spectra read' },
-    yield: y == null ? none('tag yield') : { text: `${(y * 100).toFixed(1)}%`, call: null, note: 'share of MS2 spectra with a tag of E-value ≤ 0.01' },
+    yield: y == null ? none('tag yield') : { text: `${(y * 100).toFixed(1)} %`, call: null, note: 'share of MS2 spectra with a tag of E-value ≤ 0.01' },
     charge: { text: [2, 3, 4].map(share).join(' / '), call: null, note: 'shares of the precursor charges 2, 3 and 4' },
-    analyzer: analyzers.length ? { text: analyzers.map((a) => `${a}${res(a)}`).join(', '), call: null, note: 'the analyzers of the MS2 spectra, with the resolution stated or measured' } : none('analyzer counts'),
+    analyzer: analyzers.length ? { text: analyzers.map((a) => `${a}${res(a)}`).join(', '), call: null, note: 'the analysers of the MS2 spectra, with the resolution stated or measured' } : none('analyser counts'),
     instrument: instrument && instrument !== 'n/a' ? { text: instrument, call: instrument, note: 'the instrument model the file names' } : none('instrument model'),
     kit: kitCell
   }
@@ -217,8 +219,9 @@ export function workflowCells(d: JobData): Record<(typeof WORKFLOW_COLUMNS)[numb
   const off = (what: string): Cell => ({ text: 'not written', call: null, note: `the job wrote no ${what}` })
   const spectra: Cell = log.ms2 == null ? { text: '–', call: null, note: 'the log has no summary line' } : { text: fmtN(log.ms2), call: null, note: 'MS2 spectra processed by the tagger' }
   const tagRate: Cell =
-    log.ms2 && log.tags != null
-      ? { text: (log.tags / log.ms2).toFixed(1), call: null, note: `${fmtN(log.tags)} tags over ${fmtN(log.ms2)} MS2 spectra` }
+    // A-1 (F2): the rows of the tags table, as the Overview and History count them.
+    log.ms2 && log.written != null
+      ? { text: (log.written / log.ms2).toFixed(1), call: null, note: `${fmtN(log.written)} tags over ${fmtN(log.ms2)} MS2 spectra` }
       : { text: '–', call: null, note: 'the log has no tag count' }
   const dc = keyValues(d.deltaCounts)
   const placedN = dc.get('ms2_placed')
@@ -246,7 +249,7 @@ export function workflowCells(d: JobData): Record<(typeof WORKFLOW_COLUMNS)[numb
   const censusTagged: Cell = !d.census
     ? off('identifiability summary')
     : cf
-      ? { text: `${fmtN(cf.tagged)} of ${fmtN(cf.read)}${cf.taggedShare != null ? ` (${(cf.taggedShare * 100).toFixed(1)}%)` : ''}`, call: null, note: 'MS2 spectra with a reported tag (identifiability summary); a batch uses no identifications' }
+      ? { text: `${fmtN(cf.tagged)} of ${fmtN(cf.read)}${cf.taggedShare != null ? ` (${(cf.taggedShare * 100).toFixed(1)} %)` : ''}`, call: null, note: 'MS2 spectra with a reported tag (identifiability summary); a batch uses no identifications' }
       : { text: 'not in the report', call: null, note: 'the summary has no census counts' }
   const tf = d.triage ? triageFacts(d.triage) : null
   const identScore: Cell = !d.triage
@@ -257,7 +260,7 @@ export function workflowCells(d: JobData): Record<(typeof WORKFLOW_COLUMNS)[numb
   const g = log.glyco
   const glycoOn = d.params['glyco'] === true || (typeof d.params['glyco_out'] === 'string' && d.params['glyco_out'] !== '')
   const glyco: Cell = g
-    ? { text: `${fmtN(g.flagged)} of ${fmtN(g.of)}${g.of ? ` (${((g.flagged / g.of) * 100).toFixed(1)}%)` : ''}`, call: null, note: 'MS2 spectra with oxonium ions; evidence, not an identification' }
+    ? { text: `${fmtN(g.flagged)} of ${fmtN(g.of)}${g.of ? ` (${((g.flagged / g.of) * 100).toFixed(1)} %)` : ''}`, call: null, note: 'MS2 spectra with oxonium ions; evidence, not an identification' }
     : glycoOn
       ? { text: '–', call: null, note: 'the log has no glyco line' }
       : off('glycopeptide report')
@@ -334,13 +337,15 @@ export function jobCells(d: JobData): { tags: number | null; cells: Record<Summa
   const w = workflowCells(d)
   // The alkylation report's call when one was written (it counts for the
   // majority); else the mass-gap counts, which are no call.
-  const alkReport = kind('alkylation')
+  // The full report, else the one read off the tags alone (F2, B-1).
+  const alkReport = kind('alkylation') ?? kind('alkylationTags')
+  const alkKey: SentReport = alkReport?.kind === 'alkylationTags' || (!alkReport && !d.unread?.alkylation_out && d.unread?.alkylation_tags_out) ? 'alkylation_tags_out' : 'alkylation_out'
   const alk = alkReport ? alkylationReportCall(alkReport) : null
-  const alkylation: Cell = alkReport || d.unread?.alkylation_out
-    ? or('alkylation_out', { text: a.value, call: alk?.status === 'call' && a.tone === 'call' ? (alk.reagent ?? null) : null, note: a.note })
+  const alkylation: Cell = alkReport || d.unread?.alkylation_out || d.unread?.alkylation_tags_out
+    ? or(alkKey, { text: a.value, call: alk?.status === 'call' && a.tone === 'call' ? (alk.reagent ?? null) : null, note: a.note })
     : or('massgap_out', { text: a.value, call: null, note: a.note })
   return {
-    tags: parseLog(d.log).tags,
+    tags: parseLog(d.log).written,
     cells: {
       ...qc,
       ...w,
@@ -410,7 +415,7 @@ export function buildSummary(jobs: readonly BatchJob[], data: ReadonlyMap<string
   // Alkylation is off by default: its column only when a job asked for the
   // alkylation or mass-gap report (the Overview shows its tile alike).
   const sent = (d: JobData, k: string): boolean => typeof d.params[k] === 'string' && d.params[k] !== ''
-  const alkAsked = [...data.values()].some((d) => sent(d, 'alkylation_out') || sent(d, 'massgap_out'))
+  const alkAsked = [...data.values()].some((d) => sent(d, 'alkylation_out') || sent(d, 'alkylation_tags_out') || sent(d, 'massgap_out'))
   const columns = alkAsked ? all : all.filter((c) => c !== 'alkylation')
   const base = jobs.map((j) => {
     const done = j.status === 'done'
@@ -429,7 +434,9 @@ export function buildSummary(jobs: readonly BatchJob[], data: ReadonlyMap<string
       status: j.status,
       statusText: jobWords(j),
       ms: j.ms ?? null,
-      tags: c ? c.tags : j.status === 'done' ? (j.tags ?? null) : null,
+      // The job's own count (the rows written: after filtering, less the
+      // subsumed ones), before the log's summary line (review round 7).
+      tags: j.status === 'done' ? (j.tags ?? c?.tags ?? null) : c ? c.tags : null,
       cells: c
         ? c.cells
         : done

@@ -63,7 +63,7 @@ cmp -s "$TMP/off/tags.tsv" "$TMP/on/tags.tsv" || fail "(a) the tag TSV differs w
 tags.tsv" ] || fail "(a) a run without -census wrote $(ls "$TMP/off" | tr '\n' ' ')"
 C="$TMP/on/tags.census.tsv"; S="$TMP/on/tags.census_summary.tsv"
 [ -s "$C" ] && [ -s "$S" ] || fail "(a) -census did not write tags.census.tsv and tags.census_summary.tsv"
-ls "$TMP/on" | grep -q '\.part$' && fail "(a) a .part file was left behind"
+ls -A "$TMP/on" | grep -q '\.part$\|fastag-tmp\|fastag-bak' && fail "(a) a temporary file was left behind"
 
 for mode in fasta recon_fasta; do
   d="$TMP/r_$mode"; mkdir -p "$d/off" "$d/on"

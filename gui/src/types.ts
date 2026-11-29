@@ -8,6 +8,10 @@ export interface BinaryInfo {
   ok: boolean
   version?: string
   detail: string
+  // The CLI writes its outputs under temporary names and renames them only
+  // when a run succeeds (fastag.rs atomic_outputs: the bundled CLI, or 1.16.6
+  // and later). False: an older CLI (FASTAG_BIN) that writes in place.
+  atomicOutputs?: boolean
 }
 
 // The options the CLI's --helphelp lists (inspect.rs Capabilities): every
@@ -176,6 +180,13 @@ export interface Cleanup {
   renamed: string[]
   // Neither: still at its path, possibly truncated.
   failed: string[]
+  // Earlier files at the output paths the run did not touch (the CLI
+  // writes to a temporary file and renames it once finished): as they were.
+  // Absent when none.
+  unchanged?: string[]
+  // Output paths the run changed although it did not finish (a CLI that
+  // writes in place): left as they are, possibly incomplete.
+  left?: string[]
 }
 
 // The outputs a run would write (as `run` resolves them) and those that
@@ -210,6 +221,11 @@ export interface RunRecord {
   // The Setup workflow it was started from (setup/tasks.ts TaskId); absent
   // in records before 1.15.4.
   workflow?: string | null
+  // The batch pass the run was a job of (history.rs RunRecord.batch).
+  batch?: string | null
+  // The log lines its Overview reads (history.rs RunRecord.summary, D-02);
+  // absent in older records.
+  summary?: string[]
 }
 
 // The reply of `run` (fastag.rs RunStarted). The run's events come on the
@@ -334,6 +350,8 @@ export interface DropRoute {
   results: string | null
   reports: { kind: string; path: string }[]
   sdrf: string | null
+  // A settings file to import (an .ini, a .fastag-preset.json).
+  settings?: string | null
   ignored: string[]
 }
 
@@ -353,6 +371,9 @@ export interface PathStatus {
   path: string
   exists: boolean
   kind: 'file' | 'dir' | null
+  // Its size and mtime (ms), when it exists (drop.rs PathStatus).
+  size?: number
+  mtime?: number
 }
 
 export interface FastagApi extends FeedbackApi {
@@ -431,10 +452,21 @@ export interface FastagApi extends FeedbackApi {
   // Export INI (ini.rs): the request a run would be given, through
   // `FASTag -ini <tmp> -write_ini <dest>`. Rejects with the CLI's reason.
   exportIni: (params: Record<string, unknown>, dest: string) => Promise<IniExport>
+  // Import settings… (ini.rs): the open dialog and the text of the INI or
+  // preset file picked there (.ini, .xml, .json, at most 2 MB); null when
+  // none was picked. Rejects with the reason.
+  settingsFileOpen: () => Promise<{ path: string; text: string } | null>
+  // The text of a settings file dropped on the window (only those).
+  settingsFileRead: (path: string) => Promise<string>
+  // Export preset…: the save dialog, and the preset file written there
+  // (its path; null when none was chosen).
+  settingsFileSave: (name: string, text: string) => Promise<string | null>
   // The outputs a run of these params would write, and which exist already.
   outputsCheck: (params: Record<string, unknown>) => Promise<OutputsCheck>
   // params.overwrite: the user confirmed overwriting the existing outputs;
-  // without it the backend refuses a run whose outputs exist. The run's
+  // without it the backend refuses a run whose outputs exist. With
+  // params.approved (the files the question named), it refuses one that
+  // exists and is not among them. The run's
   // events go to onEvent (its own Channel), and may come before the reply.
   run: (params: Record<string, unknown>, onEvent: (e: RunEvent) => void) => Promise<RunStarted>
   // The recorded runs, newest first; the newest run that wrote a path.

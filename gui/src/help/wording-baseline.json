@@ -1,0 +1,11 @@
+{
+  "inspector/checks.ts\tflag": [
+    "Use an installed FASTag (cmake --install puts it in <prefix>/share/FASTag/digest), or set FASTAG_DIGEST_DIR to a folder that holds it (data/digest in the FASTag sources) and start FASTag again."
+  ],
+  "paramUi.ts\tflag": [
+    "For Comet only: your comet.params (comet -p writes one). The written settings are merged into it, giving a complete file; without it FASTag writes a fragment of the managed keys to merge by hand."
+  ],
+  "setup/tasks.ts\tflag": [
+    "Your comet.params (from comet -p); without it a fragment to merge by hand."
+  ]
+}

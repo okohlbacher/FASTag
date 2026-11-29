@@ -6,7 +6,7 @@
 // React state, so a Log batch re-renders only the drawer.
 
 import { LAST_WORKFLOW, runValues, taskById } from '../setup/tasks'
-import { useCallback, useEffect, useMemo, useReducer, useRef, type Dispatch, type SetStateAction } from 'react'
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { LogLine, ResolvedOutputs, RunRecord, RunResult, SpeciesReport } from '../types'
 import { recordOutputs } from '../shell/HistoryView'
 import { newJobId, runJob, type Job as RunJob, type JobAction } from '../runJob'
@@ -14,13 +14,14 @@ import { conflicts, inertBecause, isChanged, PARAM_BY_NAME, RENDERED, sentValues
 import { cliText } from '../app/format'
 import type { ParamValue } from '../ParamField'
 import { baseName, value, type Report } from '../digestReport'
-import { perJobOutputs, REPORT_PARAMS } from '../app/paths'
+import { dirName, perJobOutputs, REPORT_PARAMS } from '../app/paths'
 import { cleanupLines, failText } from '../app/format'
 import type { Tab, ViewStore } from '../app/viewStore'
 import { loadReports, sameRun, sameRunFiles, sameRunIn, sniffPath, type RunOf, type SameRun } from '../results/reports'
 import { TAB_OF, sniffLongForm, sniffSpecies, sniffTags, sniffWorkflow, workflowFiles, workflowPaths, workflowReportsOf, type WorkflowKind, type WorkflowReports } from '../results/workflowReports'
 import { sniffTable } from '../results/tables'
 import { productLabel } from '../setup/products'
+import { settingText } from '../setup/plan'
 import { tablePaths, type TableGen, type TableKind, type TablePaths } from '../results/tables'
 import { sharedOutputs, type BatchJob } from './batch'
 import { buildSummary } from './batchSummary'
@@ -71,6 +72,21 @@ export interface RunInputs {
   // the CLI default there and here is not named (paramLayout sentValues).
   originValues?: Record<string, ParamValue>
 }
+
+/// @p p as the CLI reads it for the input @p inFile (fastag.rs file_arg): a
+/// relative path beside the input.
+export function besideInput(p: string, inFile: string): string {
+  const v = p.trim()
+  // A leading backslash is a root only on Windows (review round 8): on Unix
+  // it is a character of the name.
+  const win = /^[A-Za-z]:[\\/]|^\\\\/.test(inFile)
+  const abs = v.startsWith('/') || (win && v.startsWith('\\')) || /^[A-Za-z]:[\\/]/.test(v)
+  return abs || !inFile ? v : `${dirName(inFile)}${v}`
+}
+
+// The shipped proteomes -alkylation_proteome names (outputs.rs PROTEOME_NAMES):
+// any other value is the path of a FASTA the run reads.
+const PROTEOME_NAMES = ['auto', 'human', 'mouse', 'yeast', 'ecoli']
 
 // The outputs of a run whose reply never came (or was refused): none.
 const noOutputs: ResolvedOutputs = { out: null }
@@ -134,6 +150,10 @@ export interface RunHooks {
   landing?(workflow: string | null, params?: Record<string, unknown>): Tab | null
   // The workflow a run is started from (its tab order and Overview).
   workflow?(): string | null
+  // Why a batch file may not run now (useBatchChecks.beforeJob: changed on
+  // disk since its checks, or its own checks hold it), or null: the pass
+  // stops before it (review rounds 8 and 9).
+  beforeJob?(input: string): Promise<string | null>
 }
 
 // The workflow a run was sent with: a Re-run's is its record's, not the
@@ -191,6 +211,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   const pushLog = (...lines: string[]): void => live.current.append(lines)
   // A Run click is checking for existing outputs: a second click waits.
   const checking = useRef(false)
+  // A batch pass has started (set at once, before its first await): a
+  // single run whose checks were still going then does not start (review
+  // round 10: a History Re-run and the batch at once).
+  const batchStarted = useRef(false)
   // The command line the run in flight was given.
   const command = useRef<string[] | undefined>(undefined)
   // The last error line and the last line of each stream, stderr and
@@ -201,6 +225,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   const lastError = useRef<StreamLines>(noLines())
   // The tag count of the CLI's summary line, for the announcement.
   const lastTags = useRef<number | null>(null)
+  // The CLI's summary line of the run in flight, and the subsumed tags it
+  // dropped after it (lastTags is made from them).
+  const summaryLine = useRef<{ tags: number | null; after: number | null; subsumed: number } | null>(null)
   // The last log line: FASTag's own refusals name no error, exception or fatal.
   const lastLine = useRef<StreamLines>(noLines())
   // Inside the --help dump OpenMS prints after a ConversionError.
@@ -214,6 +241,13 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   const currentJob = useRef<ReturnType<typeof runJob> | null>(null)
   // Cancel pressed during a batch: stop the QUEUE, not just the current job.
   const batchCancel = useRef(false)
+  // Stop after this file (M12 of the 1.16.5 UI test): the job in flight
+  // finishes, then the pass ends; the jobs not run stay queued. A ref for
+  // the loop, state for the pill and the question.
+  const stopAfter = useRef(false)
+  const [stopAfterShown, setStopAfterShown] = useState(false)
+  // How far the run had got when Cancel was pressed (LastRun.cancel).
+  const cancelAt = useRef<{ pct: number | null; ms: number } | null>(null)
   // Cancel pressed during the current run: its failure is the user's doing.
   const cancelled = useRef(false)
   // The results last asked for (a run, a batch job selected, a file
@@ -312,8 +346,16 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     if (ms2) dispatch({ type: 'EVIDENCE', evidence: { ms2: Number(ms2[1]) } })
     const cz = CZ_EXCLUDED.exec(line)
     if (cz) dispatch({ type: 'EVIDENCE', evidence: { czExcluded: Number(cz[1]) } })
-    const t = ms2?.[3] ?? ms2?.[2]
-    if (t) lastTags.current = Number(t)
+    // The rows the tags table holds (A-1, with F2's rule and no CLI line of
+    // its own): with a filter database the count after filtering, else the
+    // summary's less the subsumed tags the CLI dropped.
+    if (ms2) {
+      summaryLine.current = { tags: ms2[2] ? Number(ms2[2]) : null, after: ms2[3] ? Number(ms2[3]) : null, subsumed: 0 }
+    }
+    const sub = /^Subsumed tags dropped: (\d+)/.exec(line)
+    if (sub && summaryLine.current) summaryLine.current.subsumed = Number(sub[1])
+    const sm = summaryLine.current
+    if (sm && (sm.after != null || sm.tags != null)) lastTags.current = sm.after ?? (sm.tags ?? 0) - sm.subsumed
   }
 
   async function addBatchFiles(): Promise<void> {
@@ -413,6 +455,40 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       }
     })
   }
+  // The files @p calls read (each spectra input, each input-file option)
+  // that are not on disk, asked at the moment a run starts (review round 3):
+  // a file moved while a question was open, or while an earlier batch job
+  // ran, never starts a run.
+  async function missingReads(calls: Record<string, unknown>[]): Promise<string[]> {
+    const reads = new Set<string>()
+    // As the backend resolves them (fastag.rs file_arg): a relative path
+    // against the input's folder; a FASTA given as the alkylation proteome
+    // too (review round 4).
+    for (const c of calls) {
+      const inFile = typeof c['in'] === 'string' ? c['in'] : ''
+      if (inFile) reads.add(inFile)
+      for (const [k, v] of Object.entries((c['params'] ?? {}) as Record<string, unknown>)) {
+        if (typeof v !== 'string' || !v.trim()) continue
+        const file = PARAM_BY_NAME.get(k)?.type === 'input-file' || (k === 'alkylation_proteome' && !PROTEOME_NAMES.includes(v.trim().toLowerCase()))
+        if (file) reads.add(besideInput(v, inFile))
+      }
+    }
+    if (!reads.size || typeof window.fastag.pathStatus !== 'function') return []
+    const st = await Promise.resolve()
+      .then(() => window.fastag.pathStatus([...reads]))
+      .catch(() => null)
+    return (st ?? []).filter((x) => !x.exists).map((x) => x.path)
+  }
+  const refuseMissing = (gone: string[], batch = false): void => {
+    if (!batch) hooks.onStart?.()
+    dispatch({
+      type: 'FAILURE',
+      failure: {
+        title: batch ? 'Not started: a file this batch reads is not found' : 'Not started: a file this run reads is not found',
+        reasons: gone.map((p) => ({ text: `${p} is not there (moved or deleted?). Choose it again in Inputs, or move it back.` }))
+      }
+    })
+  }
   // While the overwrite question is open, no other run starts: a second
   // Run (a shortcut, the menu) would ask again over the pending question.
   const asking = useRef(false)
@@ -442,7 +518,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     outFile: string,
     overrides?: Record<string, ParamValue>,
     overwrite = false,
-    call?: Record<string, unknown>
+    call?: Record<string, unknown>,
+    approved?: string[]
   ): Promise<RunResult & { outputs?: ResolvedOutputs; ms: number; params: Record<string, unknown>; log: LogStore }> {
     return new Promise((settle) => {
       const id = newJobId()
@@ -475,6 +552,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         dispatch({ type: 'EVENT', id, action: a })
       }
       lastTags.current = null
+      summaryLine.current = null
       // The Overview and the Digest reports of the run before go.
       setTab((t) => (t === 'digest' || t === 'overview' ? 'results' : t))
       command.current = undefined
@@ -484,7 +562,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       notes.current = []
       cancelled.current = false
       const sent = call ?? withWorkflow(runParams(inFile, outFile, overrides))
-      const params = overwrite ? { ...sent, overwrite: true } : sent
+      // The backend replaces only the files the question named (approved).
+      const params = overwrite ? { ...sent, overwrite: true, ...(approved ? { approved } : {}) } : sent
       dispatch({ type: 'RUN_START', id, input: inFile, out: outFile, params, at, log, speciesOn: speciesOf(params) })
       const job = runJob(window.fastag, params, id, onChange)
       currentJob.current = job
@@ -686,6 +765,15 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     const inFile = typeof call.in === 'string' ? call.in : ''
     const outFile = typeof call.out === 'string' ? call.out : ''
     if (!inFile || !outFile) return false
+    // Not started, said where Re-run was chosen (History's note): a file
+    // queued in the batch is the batch's (review round 2), and its spectra
+    // and the files it reads must be where they were (rounds 1 and 2).
+    if (jobs.some((j) => j.input === inFile))
+      throw new Error(`Not started: ${baseName(inFile)} is queued in the batch. Run the batch, or remove the file from the queue first.`)
+    // Resolved as the CLI reads them (review round 5: a relative database).
+    const gone = await missingReads([call])
+    if (gone.length)
+      throw new Error(`Not started: ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not there (moved or deleted?). Move ${gone.length === 1 ? 'it' : 'them'} back, or choose ${gone.length === 1 ? 'it' : 'them'} again in Setup.`)
     return single(inFile, outFile, call)
   }
 
@@ -713,21 +801,65 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     }
     const overwrite = existing.length > 0
     if (overwrite && !(await askOverwrite(existing))) return false
+    // Held until the run has started (review round 4): a second Run while
+    // the files are looked up again waits, as during the outputs check.
+    checking.current = true
+    let goneNow: string[]
+    let appeared: string[] = []
+    try {
+      goneNow = await missingReads([call])
+      // An output that appeared while the question was open was not in it:
+      // never replaced on that answer (as for a batch job, round 11).
+      if (overwrite) appeared = (await existingOutputs([call])).existing.filter((p) => !existing.includes(p))
+    } finally {
+      checking.current = false
+    }
+    if (goneNow.length) {
+      refuseMissing(goneNow)
+      return false
+    }
+    if (appeared.length) {
+      hooks.onStart?.()
+      dispatch({
+        type: 'FAILURE',
+        failure: {
+          title: 'Not started: an output appeared while you were asked',
+          reasons: [{ text: `${appeared.join(', ')} ${appeared.length === 1 ? 'was' : 'were'} not there when you were asked about replacing files. Run again to be asked about ${appeared.length === 1 ? 'it' : 'them'}.` }]
+        }
+      })
+      return false
+    }
+    // Nor while another run is live (round 11: a delayed Re-run).
+    if (batchStarted.current || currentJob.current) return false
     beforeStart?.()
     view.setLogJob(null)
     hooks.onStart?.()
-    const r = await runOne(inFile, outFile, undefined, overwrite, call)
+    cancelAt.current = null
+    const r = await runOne(inFile, outFile, undefined, overwrite, call, existing)
+    const wasCancelled = isCancelled(r)
+    // Set by cancelRun while the run went (TypeScript sees only the reset above).
+    const at = cancelAt.current as { pct: number | null; ms: number } | null
     dispatch({
       type: 'LAST_RUN',
       lastRun: {
         input: inFile,
         ok: r.ok,
-        cancelled: isCancelled(r),
+        cancelled: wasCancelled,
         at: Date.now(),
         ms: r.ms,
         ...(changed ? { changed } : {}),
         cleaned: r.cleanup?.removed.length ?? 0,
-        out: r.outputs?.out ?? undefined
+        out: r.outputs?.out ?? undefined,
+        ...(wasCancelled
+          ? {
+              cancel: {
+                pct: at?.pct ?? null,
+                ms: at?.ms ?? r.ms,
+                removed: r.cleanup?.removed ?? [],
+                unchanged: r.cleanup?.unchanged ?? []
+              }
+            }
+          : {})
       }
     })
     if (r.ok) await showResults(inFile, r.outputs ?? noOutputs, r).catch(logResultsError)
@@ -736,16 +868,22 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   }
 
   async function runBatch(only?: BatchJob['status']): Promise<void> {
-    if (jobs.length === 0 || batchRunning || running || blocked || asking.current) return
+    // Nor while a single run's start is being checked (review round 9: a
+    // Re-run and the batch at once).
+    if (jobs.length === 0 || batchRunning || running || blocked || asking.current || checking.current) return
     // Checked again over the queue itself: the form's checks may not have
     // seen a file just added (the CLI would refuse each mzPeak job, rc 6).
-    const refusedNow = conflicts(toRun(values), { inputs: jobs.map((j) => j.input) })
+    // Over the files this pass runs (review round 4: a finished job is not
+    // refused again).
+    const passInputs = jobs.filter((j) => (only ? j.status === only : j.status !== 'done' && j.status !== 'failed')).map((j) => j.input)
+    const refusedNow = conflicts(toRun(values), { inputs: passInputs })
     if (refusedNow.length) {
-      dispatch({ type: 'FAILURE', failure: { title: 'Not started: the CLI would refuse these settings', reasons: refusedNow.map((c) => ({ text: c.note })) } })
+      dispatch({ type: 'FAILURE', failure: { title: 'Not started: FASTag would refuse these settings', reasons: refusedNow.map((c) => ({ text: c.note })) } })
       return
     }
     window.fastag.saveLast(lastOf(values))
     view.setLogJob(null)
+    batchStarted.current = true
     dispatch({ type: 'BATCH_RUNNING', on: true })
     // Snapshot the queue we're running and key status updates by input path (the
     // queue is dedup'd on input). A thrown preview/species must still release the
@@ -762,13 +900,17 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // What this pass ran, for the finish notice (useFinish.ts).
     const ended: BatchEnd = { ran: 0, failed: 0, cancelled: false }
     batchCancel.current = false
+    stopAfter.current = false
+    setStopAfterShown(false)
     try {
       // Every input of the queue is protected in every job (fastag.rs
       // RunParams.protect): job 1's output must not be the file job 2 reads
       // (s.mzML writing s.spectra.mzML, queued too). The backend compares
       // canonical paths, refuses such a run and never cleans one up.
       const protect = [...new Set(jobs.map((j) => j.input))]
-      const calls = queue.map((j) => withWorkflow({ ...runParams(j.input, j.out, perJobOutputs(values, j.out)), protect }))
+      // One id per pass: History groups its jobs (m5 of the 1.16.5 UI test).
+      const pass = `${Date.now()}`
+      const calls = queue.map((j) => withWorkflow({ ...runParams(j.input, j.out, perJobOutputs(values, j.out)), protect, batch: pass }))
       // One question for the whole batch, before its first job.
       const check = await existingOutputs(calls)
       if (check.clashes.length) {
@@ -792,12 +934,53 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       const existing = check.existing
       const overwrite = existing.length > 0
       if (overwrite && !(await askOverwrite(existing))) return
+      const goneNow = await missingReads(calls)
+      if (goneNow.length) {
+        refuseMissing(goneNow, true)
+        return
+      }
       for (let i = 0; i < queue.length; i++) {
         if (batchCancel.current) break
+        if (stopAfter.current) {
+          ended.stopped = true
+          break
+        }
         const job = queue[i]
         // RUN_START marks the job running and DONE records how it ended
         // (status, reason, time, outputs and its own log) in the queue.
-        const r = await runOne(job.input, job.out, undefined, overwrite, calls[i])
+        // Gone since the pass started (an earlier job ran meanwhile): the
+        // pass stops before it, said so (review round 3).
+        const goneJob = await missingReads([calls[i]])
+        if (goneJob.length) {
+          refuseMissing(goneJob, true)
+          break
+        }
+        // Stopped while that was asked (Cancel between two jobs).
+        if (batchCancel.current) break
+        // Checked again before it runs (replaced while the question was open
+        // or an earlier job ran, or never read yet): not run on old or no
+        // checks (review rounds 8 and 9).
+        // An output that has appeared since the question was not in it: never
+        // replaced on that answer (review round 11).
+        // (A check that fails reads as none existing: the job then starts
+        // without the answer below, so the backend refuses what exists.)
+        const mine = (await existingOutputs([calls[i]])).existing
+        const appeared = mine.filter((p) => !existing.includes(p))
+        const held =
+          appeared.length > 0
+            ? `${appeared.join(', ')} ${appeared.length === 1 ? 'was' : 'were'} not there when you were asked about replacing files; run the remaining files to be asked again.`
+            : await (hooks.beforeJob?.(job.input) ?? Promise.resolve(null))
+        if (held) {
+          dispatch({ type: 'FAILURE', failure: { title: `Stopped before ${baseName(job.input)}`, reasons: [{ text: held }] } })
+          ended.stopped = true
+          ended.left = queue.length - i
+          break
+        }
+        if (batchCancel.current) break
+        // The answer covers only the files that were in the question: a job
+        // none of whose outputs existed is started without it, so one that
+        // appears before the CLI starts is refused by the backend.
+        const r = await runOne(job.input, job.out, undefined, overwrite && mine.length > 0, calls[i], mine)
         const status: BatchJob['status'] = r.ok ? 'done' : isCancelled(r) ? 'cancelled' : 'failed'
         ended.ran++
         if (status === 'failed') ended.failed++
@@ -817,6 +1000,13 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
           failedCommand = failedCommand ?? command.current
         }
         if (batchCancel.current) break
+        // Stopped after this file: its results are shown as the last job's.
+        if (stopAfter.current && i < queue.length - 1) {
+          ended.stopped = true
+          ended.left = queue.length - 1 - i
+          if (r.ok) await showResults(job.input, r.outputs ?? noOutputs, r).catch(logResultsError)
+          break
+        }
         if (r.ok && i === queue.length - 1)
           // preview the last
           await showResults(job.input, r.outputs ?? noOutputs, r).catch(logResultsError)
@@ -843,7 +1033,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     } finally {
       if (batchCancel.current) ended.cancelled = true
       dispatch({ type: 'BATCH_RUNNING', on: false, ended: ended.ran > 0 ? ended : undefined })
+      batchStarted.current = false
       batchCancel.current = false
+      stopAfter.current = false
+      setStopAfterShown(false)
     }
   }
 
@@ -947,7 +1140,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         reportsReplaced.push({ path: p, by: w.input, end: w.end })
       }
     }
-    await showResults(shown.input, outputs, { params: call, log: createLogStore() }).catch(logResultsError)
+    // Its log as the record keeps it (D-02): the Overview's MS2, glyco and
+    // acquisition lines of a run reopened from History.
+    await showResults(shown.input, outputs, { params: call, log: createLogStore(shown.summary ?? []) }).catch(logResultsError)
     if (shown !== r || reportsReplaced.length || reportsTouched.length)
       dispatch({
         type: 'RESULTS',
@@ -1125,8 +1320,26 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     if (latest(t)) setTab('digest')
   }
 
+  // Stop the batch after the file in flight (@p on), or take that back.
+  function stopAfterCurrent(on: boolean): void {
+    if (!batchRunning) return
+    stopAfter.current = on
+    setStopAfterShown(on)
+  }
+
   function cancelRun(): void {
+    // Between two batch jobs nothing runs to kill: the queue stops before
+    // the next one (review round 3).
+    if (!running && batchRunning) {
+      batchCancel.current = true
+      return
+    }
     if (!running || cancelling) return
+    const pr = active?.progress
+    cancelAt.current = {
+      pct: pr && pr.done !== null && pr.total ? Math.round((pr.done / pr.total) * 100) : null,
+      ms: active?.startedAt ? Date.now() - active.startedAt : 0
+    }
     cancelled.current = true
     currentJob.current?.dispatch({ type: 'CANCEL_REQUESTED' })
     dispatch({ type: 'CANCEL_REQUESTED' })
@@ -1243,6 +1456,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     runBatch,
     cancelRun,
     cancelForQuit,
+    stopAfterCurrent,
+    // Stop after this file was asked for the batch pass in flight.
+    stopAfter: stopAfterShown,
     showJob,
     showRecord,
     openResults,
@@ -1298,6 +1514,6 @@ export function callView(
       if (typeof v === 'string' && v && !inertBecause(n, sent)) files.push(v)
     }
   }
-  const changedParams = RENDERED.filter((n) => n in sent && !inertBecause(n, sent) && isChanged(n, sent[n])).map((n) => cliText(n, sent[n]))
+  const changedParams = RENDERED.filter((n) => n in sent && !inertBecause(n, sent) && isChanged(n, sent[n])).map((n) => settingText(n, sent[n]))
   return { input, out, writingFiles: [...new Set(files.filter(Boolean).map(baseName))], changedParams }
 }

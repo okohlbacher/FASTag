@@ -1,0 +1,1123 @@
+# FASTag test matrix (doc/TEST-SPEC.md). Machine-readable half of the spec:
+#
+#   platforms   where tests run (GitHub-hosted runners only)
+#   fixtures    public inputs: in-repo files, files derived from them, or a
+#               pinned URL with its sha256
+#   defaults    merged into every case
+#   cases       spec-driven CLI cases (test/spec/specrun.py runs them)
+#   generators  pairwise or full-product case families over option levels
+#   items       the spec items (IDs of doc/TEST-SPEC.md) and the tests that
+#               cover each; test/spec/coverage.py checks every reference and
+#               reports the IDs no test covers
+#
+# Test references in items[].tests:
+#   case:<regex>        spec cases whose id matches (specrun.py)
+#   ctest:<name>        a ctest registered in CMakeLists.txt
+#   pw:<file>[#<text>]  Playwright spec gui/e2e-web/specs/<file> (text: in the file)
+#   replay:<text>       gui/e2e-real/replay.spec.ts, the test whose title holds <text>
+#   wd:<file>[#<text>]  tauri-driver spec under gui/ (e2e-tauri/... or e2e-real/...)
+#   vitest:<path>[#<text>]  a Vitest file under gui/src
+#   cargo:<path>[#<text>]   a Rust file under gui/src-tauri with the test
+#   node:<path>[#<text>]    a node --test file under gui/
+#   workflow:<file>[#<text>] a GitHub workflow step (.github/workflows/<file>)
+#   manual:<anchor>     a manual procedure in doc/TEST-SPEC.md (counted apart)
+#   pending:<what>      planned, not automated yet (counts as uncovered)
+#
+# After editing: python3 test/spec/specrun.py --export-json (matrix.json is
+# what ctest reads where PyYAML is missing; test/spec/coverage.py --check
+# fails when it is stale).
+
+version: 1
+
+platforms:
+  macos-arm64: {runner: macos-15, cli: ci bundle FASTag-bundle-macos-arm64 (or the release dmg), gui: e2e build (Playwright Chromium + WebKit) and real-output replay}
+  linux-x64: {runner: ubuntu-24.04 (CLI), ubuntu-22.04 (GUI), cli: ci artifact FASTag-linux-x64-portable (or the release tarball), gui: debug app + tauri-driver + WebKitWebDriver, real CLI}
+  linux-arm64: {runner: ubuntu-24.04-arm, cli: ci artifact FASTag-linux-arm64-portable (or the release tarball), gui: none (Playwright e2e only)}
+  windows-x64: {runner: windows-2022, cli: release zip FASTag-<v>-windows-x64.zip, gui: installed release app + tauri-driver + msedgedriver}
+
+fixtures:
+  ecoli-mzml: {path: test/fixtures/Ecoli_MS2_small.mzML, note: "139 MS2 of an E. coli digest, LTQ Orbitrap XL, ITMS MS2 (OpenMS example data)"}
+  ecoli-mgf: {path: test/fixtures/Ecoli_MS2_small.mgf, note: "the same spectra as MGF (no analyzer)"}
+  ecoli-fasta: {path: test/fixtures/Ecoli_MS2_small.fasta}
+  shortlist-fasta: {path: test/fixtures/Ecoli_shortlist.fasta, note: "small E. coli + human FASTA for placements and the shortlist"}
+  census-edge: {path: test/fixtures/census_edge.mzML, note: "spectra that end in every census status"}
+  dia-like: {path: test/fixtures/dia_like.mzML, note: "synthetic raw DIA (refused, exit 11)"}
+  profile-ms2: {path: test/fixtures/profile_ms2_small.mzML, note: "profile-mode MS2"}
+  sciex-mzml: {path: test/fixtures/sciex_paramgroup.mzML, note: "SCIEX mzML, params only in referenceableParamGroups, CR index"}
+  sciex-mzid: {path: test/fixtures/sciex_mascot.mzid, note: "the deposited Mascot mzid of the same run (PXD079630, no q-values)"}
+  ddapasef-empty: {path: test/fixtures/ddapasef_empty.mzML}
+  prm-like: {path: test/fixtures/prm_like.mzML}
+  bruker-d: {path: test/fixtures/bruker/PXD040281_SA_02_trim.d, note: "trimmed timsTOF run (PXD040281)"}
+  comet-template: {path: test/fixtures/comet_template.params}
+  msfragger-template: {path: test/fixtures/msfragger_4.4.1_closed.params}
+  bruker-dzip: {derive: zip, from: bruker-d, name: PXD040281_SA_02_trim.d.zip}
+  shortlist-fasta-rev: {derive: reverse-fasta, from: shortlist-fasta, name: Ecoli_shortlist.reversed.fasta}
+  ecoli-mzml-gz: {derive: gzip, from: ecoli-mzml, name: Ecoli_MS2_small.mzML.gz}
+  ecoli-mgf-gz: {derive: gzip, from: ecoli-mgf, name: Ecoli_MS2_small.mgf.gz}
+  shortlist-fasta-gz: {derive: gzip, from: shortlist-fasta, name: Ecoli_shortlist.fasta.gz}
+  ecoli-mzml-odd-name: {derive: copy, from: ecoli-mzml, name: "E coli run (copy) é.mzML"}
+  ecoli-mzml-truncated: {derive: truncate, from: ecoli-mzml, bytes: 200000, name: Ecoli_truncated.mzML}
+  empty-mzml: {derive: empty, name: empty.mzML}
+  mzpeak-small:
+    url: https://raw.githubusercontent.com/OpenMS/OpenMS/70cebcd14442cecd6bcd9794fb6786d3342cacc6/src/tests/class_tests/openms/data/MzPeakFile_small.mzpeak
+    sha256: 5af157f1744d13502dbc8f7103ad0d01c4ba5ecc528087756aa09ed75d4b4087
+    name: MzPeakFile_small.mzpeak
+    note: "OpenMS test archive, 34 MS2 (the ci.yml smoke file)"
+  thermo-raw:
+    url: https://raw.githubusercontent.com/OpenMS/OpenMS/70cebcd14442cecd6bcd9794fb6786d3342cacc6/src/tests/topp/THIRDPARTY/ginkgotoxin-ms-switching.raw
+    sha256: ad87e20816a6383fa38f4991b3df012d8a05e92c1e67d8e9e1ef0b6a979330f2
+    name: ginkgotoxin-ms-switching.raw
+    note: "OpenMS third-party test file (the windows.yml smoke .raw)"
+
+defaults:
+  tier: full
+  args: [-threads, "2"]
+
+# ------------------------------------------------------------------ cases
+cases:
+  # --- modes and workflows (W1..W7: doc/GUI-WORKFLOWS.md 1, the GUI's values)
+  - id: cli.w1.tags
+    covers: [CLI-M-01, CLI-IN-01, CLI-OUT-01, CLI-OUT-02, CLI-OUT-35]
+    tier: fast
+    replay: export-tags
+    # The reference of the GUI's Generate tags run (CLI-X-06): the argv the
+    # GUI sends must give the CLI these settings (oracle.mjs normalizeArgv).
+    gui_ref: export-tags
+    in: ecoli-mzml
+    args: [-res_conf, -extension, "3"]
+    outputs: {run.tags.tsv: {contract: tags, param: out}}
+    invariants: [{check: tags_rows_match_stdout, file: run.tags.tsv}, {check: stdout_outputs_exist}]
+    expect: {stdout: ['^139 MS2 spectra, \d+ tags$']}
+  - id: cli.w1.columns
+    covers: [CLI-M-01, CLI-M-10, CLI-OUT-03, CLI-OUT-04, CLI-OUT-05, CLI-IN-09]
+    tier: fast
+    in: ecoli-mzml
+    args: [-res_conf, -proforma, -usi_collection, USI000000, -terminus, -fasta, "{fixture:shortlist-fasta}", -fasta_proteins, "3", -extension, "3"]
+    outputs: {run.tags.tsv: {contract: tags, param: out}}
+    invariants: [{check: tags_rows_match_stdout, file: run.tags.tsv}]
+  - id: cli.w1.entrapment
+    covers: [CLI-M-10, CLI-IN-09]
+    in: ecoli-mzml
+    args: [-fasta, "{fixture:shortlist-fasta}", -entrapment_fasta, "{fixture:shortlist-fasta-rev}", -extension, "3"]
+    outputs: {run.tags.tsv: {contract: tags}}
+  - id: cli.w2.qc
+    covers: [CLI-M-02, CLI-OUT-07]
+    tier: fast
+    replay: run-qc
+    gui_ref: run-qc
+    in: ecoli-mzml
+    args: [-qc_out, run.qc.tsv]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.qc.tsv: {contract: longform, param: qc_out, sections: [run, qc], keys: [qc/qc_version, qc/count_ms2, qc/instrument_model]}
+    invariants:
+      - {check: longform_value, file: run.qc.tsv, key: qc/count_ms2, equals_ms2: true}
+      - {check: longform_value, file: run.qc.tsv, key: qc/instrument_model, equals: LTQ Orbitrap XL}
+      - {check: stdout_outputs_exist}
+  - id: cli.w3.shift
+    covers: [CLI-M-03, CLI-OUT-08, CLI-OUT-09, CLI-OUT-10, CLI-OUT-11, CLI-OUT-12, CLI-OUT-13]
+    tier: fast
+    replay: mass-shift
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_spectra_out, run.delta_spectra.tsv, -delta_counts_out, run.delta_counts.tsv, -massgap_out, run.massgap.tsv, -recon_id_out, run.recon.mzTab, -extension, "3"]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.recon.tsv: {contract: table, table: recon, min_rows: 1, param: recon_out}
+      run.delta.tsv: {contract: table, table: delta, min_rows: 1, param: delta_out}
+      run.delta_spectra.tsv: {contract: table, table: delta_spectra, min_rows: 1, param: delta_spectra_out}
+      run.delta_counts.tsv: {contract: keyvalue, param: delta_counts_out}
+      run.massgap.tsv: {contract: longform, param: massgap_out}
+      run.recon.mzTab: {contract: mztab, psm: true, param: recon_id_out}
+    invariants:
+      - {check: recon_subset_of_tags, tags: run.tags.tsv, recon: run.recon.tsv}
+      - {check: stdout_outputs_exist}
+      - {check: delta_counts_consistent, counts: run.delta_counts.tsv, delta: run.delta.tsv, recon: run.recon.tsv}
+      - {check: ids_match_recon, ids: run.recon.mzTab, recon: run.recon.tsv}
+  - id: cli.w3.placed-tags-reported
+    covers: [CLI-M-03, CLI-OUT-08]
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -subsume_tags, "off", -extension, "3"]
+    outputs: {run.recon.tsv: {contract: table, table: recon, min_rows: 1}}
+    invariants: [{check: recon_subset_of_tags, tags: run.tags.tsv, recon: run.recon.tsv, strict: true}]
+  - id: cli.w3.gui
+    covers: [CLI-M-03, CLI-OUT-08, CLI-OUT-09, CLI-OUT-10, CLI-OUT-11]
+    tier: fast
+    replay: mass-shift
+    # The Mass-shift survey as the GUI runs it by default (tasks.ts): the
+    # reference of its live replay and real-app run. cli.w3.shift adds the
+    # optional products.
+    gui_ref: mass-shift
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_spectra_out, run.delta_spectra.tsv, -delta_counts_out, run.delta_counts.tsv, -extension, "3"]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.recon.tsv: {contract: table, table: recon, min_rows: 1, param: recon_out}
+      run.delta.tsv: {contract: table, table: delta, min_rows: 1, param: delta_out}
+      run.delta_spectra.tsv: {contract: table, table: delta_spectra, min_rows: 1, param: delta_spectra_out}
+      run.delta_counts.tsv: {contract: keyvalue, param: delta_counts_out}
+    invariants: [{check: delta_counts_consistent, counts: run.delta_counts.tsv, delta: run.delta.tsv, recon: run.recon.tsv}]
+  - id: cli.w3.ids-idxml
+    covers: [CLI-M-03, CLI-OUT-14]
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_id_out, run.recon.idXML, -extension, "3"]
+    outputs: {run.recon.idXML: {contract: xml, root: IdXML}}
+    invariants: [{check: ids_match_recon, ids: run.recon.idXML, recon: run.recon.tsv}]
+  - id: cli.w3.ids-mzid
+    covers: [CLI-M-03, CLI-OUT-15]
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_id_out, run.recon.mzid, -extension, "3"]
+    outputs: {run.recon.mzid: {contract: xml, root: MzIdentML}}
+    invariants: [{check: ids_match_recon, ids: run.recon.mzid, recon: run.recon.tsv}]
+  - id: cli.w3.proteome
+    covers: [CLI-M-04, CLI-IN-11]
+    in: ecoli-mzml
+    args: [-recon_proteome, ecoli, -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -extension, "3"]
+    outputs:
+      run.recon.tsv: {contract: table, table: recon, min_rows: 1}
+      run.delta.tsv: {contract: table, table: delta}
+  - id: cli.w3.localize
+    covers: [CLI-M-03, CLI-P-placement-advanced]
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_localize, -delta_out, run.delta.tsv, -delta_loc_model, count, -extension, "3"]
+    outputs: {run.recon.tsv: {contract: table, table: recon}}
+  - id: cli.w4.species
+    covers: [CLI-M-05, CLI-OUT-16]
+    tier: fast
+    replay: species
+    gui_ref: species
+    in: ecoli-mzml
+    args: [-species, -extension, "2"]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.tags.species.tsv: {contract: table, table: species, min_rows: 1, param: species_out}
+    expect:
+      skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index (tax_k7) in this install: set FASTAG_TAXONOMY_DIR", capability: taxonomy}]
+  - id: cli.w4.species-call
+    covers: [CLI-M-22, CLI-OUT-16]
+    in: ecoli-mzml
+    args: [-species, -species_call, decoy, -extension, "2"]
+    outputs: {run.tags.species.tsv: {contract: table, table: species}}
+    expect:
+      skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]
+  - id: cli.w5.sage
+    covers: [CLI-M-06, CLI-OUT-17, CLI-OUT-18, CLI-OUT-19]
+    tier: fast
+    replay: db-reduction
+    gui_ref: db-reduction
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1", -shortlist_gapped, -recon_min_length, "6", -shortlist_max_evalue, "100", -recon_missed_cleavages, "2"]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.shortlist.tsv: {contract: table, table: shortlist, min_rows: 1, param: shortlist_out}
+      run.reduced.fasta: {contract: fasta, param: fasta_out}
+      run.search.json: {contract: json, keys: [database, precursor_tol, fragment_tol], param: search_config_out}
+    invariants:
+      - {check: shortlist_fasta, shortlist: run.shortlist.tsv, fasta: run.reduced.fasta}
+      - {check: config_names_fasta, config: run.search.json, fasta: run.reduced.fasta}
+  - id: cli.w5.comet
+    covers: [CLI-M-06, CLI-OUT-20]
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+    outputs: {run.search.params: {contract: params, keys: [database_name]}}
+    invariants: [{check: config_names_fasta, config: run.search.params, fasta: run.reduced.fasta}]
+  - id: cli.w5.msfragger
+    covers: [CLI-M-06, CLI-OUT-21]
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, msfragger, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+    outputs: {run.search.params: {contract: params, keys: [database_name]}}
+    invariants: [{check: config_names_fasta, config: run.search.params, fasta: run.reduced.fasta}]
+  - id: cli.w5.template
+    covers: [CLI-M-06, CLI-IN-19]
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -search_config_template, "{fixture:comet-template}", -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+    outputs: {run.search.params: {contract: params, keys: [database_name]}}
+  - id: cli.w6.triage
+    covers: [CLI-M-07, CLI-OUT-22, CLI-OUT-23, CLI-OUT-24]
+    tier: fast
+    replay: triage
+    gui_ref: triage
+    in: ecoli-mzml
+    args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.tags.census.tsv: {contract: table, table: census, min_rows: 1, param: census_out}
+      run.tags.census_summary.tsv: {contract: longform, sections: [census, census_score], param: census_summary_out}
+      run.census_sorted.tsv: {contract: table, table: census_sorted, min_rows: 1, param: census_sorted_out}
+    invariants:
+      - {check: rows_equal_ms2, file: run.tags.census.tsv}
+      - {check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv, sorted: run.census_sorted.tsv}
+  - id: cli.w6.statuses
+    covers: [CLI-M-07, CLI-OUT-22]
+    in: census-edge
+    args: [-census]
+    outputs: {run.tags.census.tsv: {contract: table, table: census}}
+    invariants: [{check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv}]
+  - id: cli.w6.ids-own-idxml
+    covers: [CLI-M-08, CLI-IN-12]
+    in: ecoli-mzml
+    args: [-census, -census_ids, "{case:cli.w3.ids-idxml/run.recon.idXML}", -census_ids_accept, all]
+    outputs: {run.tags.census.tsv: {contract: table, table: census}}
+    expect: {stdout: ['^Census ids: \d+ identified, \d+ not, \d+ unknown']}
+  - id: cli.w6.ids-own-mzid
+    covers: [CLI-M-08, CLI-IN-13]
+    in: ecoli-mzml
+    args: [-census, -census_ids, "{case:cli.w3.ids-mzid/run.recon.mzid}", -census_ids_accept, all]
+    expect: {stdout: ['^Census ids: \d+ identified']}
+  - id: cli.w6.ids-sciex-mzid
+    covers: [CLI-M-08, CLI-IN-13, CLI-IN-17]
+    in: sciex-mzml
+    args: [-census, -census_ids, "{fixture:sciex-mzid}", -census_ids_accept, threshold]
+    expect: {stdout: ['^Census ids: 1 identified, 11 not, 0 unknown']}
+  - id: cli.w7.characterize
+    covers: [CLI-M-09, CLI-OUT-25, CLI-OUT-26, CLI-OUT-27, CLI-OUT-29, CLI-OUT-16]
+    tier: fast
+    replay: characterize
+    gui_ref: characterize
+    in: ecoli-mzml
+    args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -species, -extension, "2"]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.digest.tsv: {contract: longform, param: digest_out}
+      run.label.tsv: {contract: longform, param: label_out}
+      run.alkylation.tsv: {contract: longform, param: alkylation_out}
+      run.tags.glyco.tsv: {contract: table, table: glyco, param: glyco_out}
+      run.tags.species.tsv: {contract: table, table: species, param: species_out}
+    invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}, {check: rows_equal_ms2, file: run.tags.glyco.tsv}, {check: stdout_outputs_exist}]
+    expect:
+      skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]
+  - id: cli.w7.no-species
+    covers: [CLI-M-09, CLI-OUT-25, CLI-OUT-26, CLI-OUT-27, CLI-OUT-29]
+    tier: fast
+    replay: characterize
+    in: ecoli-mzml
+    args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.digest.tsv: {contract: longform, param: digest_out}
+      run.label.tsv: {contract: longform, param: label_out}
+      run.alkylation.tsv: {contract: longform, param: alkylation_out}
+      run.tags.glyco.tsv: {contract: table, table: glyco, param: glyco_out}
+    invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}]
+  # --- the outputs no workflow writes by default (the GUI offers them)
+  - id: cli.out.extras
+    covers: [CLI-OUT-06, CLI-OUT-28, CLI-OUT-30, CLI-M-17, CLI-M-18]
+    tier: fast
+    replay: export-tags
+    in: ecoli-mzml
+    args: [-check_header_charge, warn, -check_header_out, run.check_header.tsv, -alkylation_tags_out, run.alkylation_tags.tsv, -out_spectra, run.spectra.mzML]
+    outputs:
+      run.tags.tsv: {contract: tags, param: out}
+      run.check_header.tsv: {contract: table, table: check_header, param: check_header_out}
+      run.alkylation_tags.tsv: {contract: longform, param: alkylation_tags_out}
+      run.spectra.mzML: {contract: mzml, param: out_spectra}
+    invariants:
+      - {check: rows_equal_ms2, file: run.check_header.tsv}
+      - {check: spectra_out_count, tags: run.tags.tsv, mzml: run.spectra.mzML}
+  - id: cli.out.spectra-mzpeak
+    covers: [CLI-M-18, CLI-IN-03]
+    in: ecoli-mzml
+    args: [-out_spectra, run.spectra.mzpeak]
+    outputs: {run.spectra.mzpeak: {contract: nonempty}}
+  - id: cli.in.mzpeak-own
+    covers: [CLI-IN-03, CLI-X-04]
+    in: "{case:cli.out.spectra-mzpeak/run.spectra.mzpeak}"
+    out: back.tags.tsv
+    args: [-tolerance_by_analyzer, "off", -fragment_tolerance, "0.5", -fragment_tolerance_unit, Da]
+    outputs: {back.tags.tsv: {contract: tags}}
+  - id: cli.m.multilength
+    covers: [CLI-M-16]
+    in: ecoli-mzml
+    args: [-tag_lengths, "3", "4", -extension, "2"]
+    outputs: {run.tags.tsv: {contract: tags}}
+  - id: cli.m.subsample
+    covers: [CLI-M-19]
+    in: ecoli-mzml
+    args: [-subsample_fraction, "0.5", -subsample_seed, "7", -qc_out, run.qc.tsv]
+    outputs: {run.qc.tsv: {contract: longform}}
+    invariants: [{check: longform_value, file: run.qc.tsv, key: qc/subsampled, equals: "1"}]
+  - id: cli.m.subsample-repeat
+    covers: [CLI-M-19, CLI-X-01]
+    in: ecoli-mzml
+    args: [-subsample_fraction, "0.5", -subsample_seed, "7", -qc_out, run.qc.tsv]
+    same_as: {case: cli.m.subsample, files: {run.tags.tsv: run.tags.tsv, run.qc.tsv: run.qc.tsv}}
+  - id: cli.m.ion-series-auto
+    covers: [CLI-M-20]
+    in: ecoli-mzml
+    args: [-ion_series, auto, -ion_series_hybrid, both]
+    outputs: {run.tags.tsv: {contract: tags}}
+  - id: cli.m.tmt-filters
+    covers: [CLI-M-21]
+    in: ecoli-mzml
+    args: [-tmt_pseudo_filter, auto, -tmt_reporter_filter]
+    outputs: {run.tags.tsv: {contract: tags}}
+  - id: cli.m.profile
+    covers: [CLI-IN-14]
+    in: profile-ms2
+    args: [-pick_profile, auto]
+    outputs: {run.tags.tsv: {contract: tags}}
+  - id: cli.m.probe
+    covers: [CLI-M-11, CLI-OUT-33]
+    tier: fast
+    out: null
+    args: [-probe_input, "{fixture:ecoli-mzml}"]
+    outputs: {_stdout.txt: {contract: jsonl, records: [probe]}}
+  - id: cli.m.dump
+    covers: [CLI-M-12, CLI-OUT-34]
+    tier: fast
+    in: ecoli-mzml
+    out: null
+    args: [-dump_spectrum, "controllerType=0 controllerNumber=1 scan=11461"]
+    outputs: {_stdout.txt: {contract: jsonl, records: [spectrum], native_id: "controllerType=0 controllerNumber=1 scan=11461"}}
+  - id: cli.m.write-ini
+    covers: [CLI-M-13, CLI-OUT-31, CLI-X-17]
+    tier: fast
+    out: null
+    args: [-write_ini, fastag.ini]
+    outputs: {fastag.ini: {contract: ini}}
+    invariants: [{check: manifest_matches_cli, ini: fastag.ini}]
+  - id: cli.m.write-ctd
+    covers: [CLI-M-14, CLI-OUT-32]
+    out: null
+    args: [-write_ctd, "."]
+    outputs: {FASTag.ctd: {contract: xml, root: tool}}
+  - id: cli.m.version
+    covers: [CLI-M-15]
+    tier: fast
+    bare: true
+    out: null
+    args: [-version]
+    expect: {stdout: ['^FASTag \d+\.\d+\.\d+']}
+  - id: cli.m.boilerplate
+    covers: [CLI-M-15]
+    in: ecoli-mzml
+    args: [-log, run.log, -debug, "1", -force, -test]
+    outputs: {run.tags.tsv: {contract: tags}}
+  - id: cli.m.help
+    covers: [CLI-M-15]
+    tier: fast
+    out: null
+    args: [--helphelp]
+    expect: {stderr: ['-tag_length', '-census_sorted_out']}
+  # --- input formats (CLI-IN-*), each against its contract or its refusal
+  - id: cli.in.mgf
+    covers: [CLI-IN-02]
+    tier: fast
+    in: ecoli-mgf
+    outputs: {run.tags.tsv: {contract: tags}}
+    invariants: [{check: tags_rows_match_stdout, file: run.tags.tsv}]
+  - id: cli.in.mgf-fixed-tol
+    covers: [CLI-IN-02, CLI-X-03]
+    in: ecoli-mgf
+    args: [-tolerance_by_analyzer, "off", -fragment_tolerance, "0.5", -fragment_tolerance_unit, Da]
+    outputs: {run.tags.tsv: {contract: tags}}
+  - id: cli.in.mzml-fixed-tol
+    covers: [CLI-IN-01, CLI-X-03]
+    in: ecoli-mzml
+    args: [-tolerance_by_analyzer, "off", -fragment_tolerance, "0.5", -fragment_tolerance_unit, Da]
+    same_as: {case: cli.in.mgf-fixed-tol, files: {run.tags.tsv: run.tags.tsv}, drop_first_column: true}
+  - id: cli.in.mzpeak
+    covers: [CLI-IN-03]
+    tier: fast
+    in: mzpeak-small
+    args: [-fragment_tolerance, "20", -fragment_tolerance_unit, ppm]
+    outputs: {run.tags.tsv: {contract: tags}}
+    expect: {stdout: ['^34 MS2 spectra, \d+ tags$']}
+  - id: cli.in.thermo
+    covers: [CLI-IN-04]
+    in: thermo-raw
+    # The pinned OpenMS file is MS1-only (32 spectra, no precursor): a reader
+    # that works reads all 32 and says so; nothing is tagged.
+    expect:
+      alternatives:
+        - {label: read, exit: 0, stderr: ['none of the 32 spectra of .* is an MS2 spectrum'], outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}}
+        - {label: refused-no-runtime (exit 3, README 'Exit codes'), exit: 3, stderr: ['Reading \.raw needs a \.NET 8'], unless_capability: thermo}
+        - {label: refused-no-bridge, exit: 6, stderr: ['(Thermo|\.raw|RawFileReader)'], unless_capability: thermo}
+  - id: cli.in.bruker-d
+    covers: [CLI-IN-05]
+    tier: fast
+    in: bruker-d
+    expect:
+      alternatives:
+        - {label: read, exit: 0, stdout: ['MS2 spectra, \d+ tags'], outputs: {run.tags.tsv: {contract: tags}}}
+        - {label: refused-no-opentims, exit: 6, stderr: ['built without WITH_OPENTIMS'], unless_capability: bruker}
+  - id: cli.in.bruker-dzip
+    covers: [CLI-IN-06]
+    in: bruker-dzip
+    expect:
+      alternatives:
+        - {label: read, exit: 0, stdout: ['MS2 spectra, \d+ tags'], outputs: {run.tags.tsv: {contract: tags}}}
+        - {label: refused-no-opentims, exit: 6, stderr: ['built without WITH_OPENTIMS'], unless_capability: bruker}
+  - id: cli.in.mzml-gz
+    covers: [CLI-IN-07, CLI-E-05, CLI-X-09]
+    tier: fast
+    in: ecoli-mzml-gz
+    expect: {exit: 6, stderr: ['gzip-compressed; FASTag reads uncompressed input only']}
+    invariants: [{check: no_files}]
+  - id: cli.in.mgf-gz
+    covers: [CLI-IN-08, CLI-E-05]
+    in: ecoli-mgf-gz
+    expect: {exit: 6, stderr: ['gzip-compressed']}
+    invariants: [{check: no_files}]
+  - id: cli.in.fasta-gz
+    covers: [CLI-IN-10, CLI-E-06]
+    in: ecoli-mzml
+    args: [-recon_fasta, "{fixture:shortlist-fasta-gz}", -recon_out, run.recon.tsv]
+    expect: {exit: 6, stderr: ['compressed, but the reader for format .fasta. cannot decompress it']}
+    invariants: [{check: no_files}]
+  - id: cli.in.sciex
+    covers: [CLI-IN-17]
+    in: sciex-mzml
+    outputs: {run.tags.tsv: {contract: tags}}
+  - id: cli.in.odd-name
+    covers: [CLI-X-10]
+    in: ecoli-mzml-odd-name
+    out: "out dir é.tags.tsv"
+    args: [-qc_out, "out dir é.qc.tsv"]
+    outputs:
+      "out dir é.tags.tsv": {contract: tags}
+      "out dir é.qc.tsv": {contract: longform}
+  - id: cli.in.prm
+    covers: [CLI-IN-15]
+    in: prm-like
+    expect:
+      alternatives:
+        - {label: tagged, exit: 0, stdout: ['^120 MS2 spectra, \d+ tags'], outputs: {run.tags.tsv: {contract: tags, min_rows: 1}}}
+  # --- errors and refusals (CLI-E-*)
+  - id: cli.e.missing-input
+    covers: [CLI-E-01, CLI-X-09]
+    tier: fast
+    in: does-not-exist.mzML
+    expect: {exit: 1, stderr: ['could not be found']}
+    invariants: [{check: no_files}]
+  - id: cli.e.bad-value
+    covers: [CLI-E-02]
+    tier: fast
+    in: ecoli-mzml
+    args: [-tag_length, "0"]
+    expect: {exit: 6, stderr: ["Invalid integer parameter value '0' for parameter 'tag_length'"]}
+    invariants: [{check: no_files}]
+  - id: cli.e.bad-choice
+    covers: [CLI-E-02]
+    in: ecoli-mzml
+    args: [-ion_series, xy]
+    expect: {exit: 6}
+    invariants: [{check: no_files}]
+  - id: cli.e.unknown-option
+    covers: [CLI-E-03]
+    tier: fast
+    in: ecoli-mzml
+    args: [-no_such_option, "3"]
+    expect: {exit: 6}
+    invariants: [{check: no_files}]
+  - id: cli.e.dia
+    covers: [CLI-E-04, CLI-IN-16, CLI-X-09]
+    tier: fast
+    in: dia-like
+    expect: {exit: 11, stderr: ['^FASTAG_REFUSED reason=raw_dia']}
+    invariants: [{check: no_files}]
+  - id: cli.e.dia-warn
+    covers: [CLI-E-04, CLI-P-sampling]
+    in: dia-like
+    args: [-acquisition_check, warn]
+    outputs: {run.tags.tsv: {contract: tags, min_rows: 1}}
+    expect: {stderr: ['is raw DIA .*tagging it anyway as -acquisition_check warn asks']}
+  - id: cli.e.unwritable
+    covers: [CLI-E-07]
+    tier: fast
+    in: ecoli-mzml
+    out: no/such/dir/run.tags.tsv
+    expect: {exit: 5, stderr: ['could not be created']}
+  - id: cli.e.truncated
+    covers: [CLI-E-10]
+    in: ecoli-mzml-truncated
+    expect:
+      alternatives:
+        - {label: corrupt (OpenMS INPUT_FILE_CORRUPT), exit: 3, stderr: ['Unable to read file']}
+        - {label: not readable (OpenMS INPUT_FILE_NOT_READABLE), exit: 2}
+        - {label: error, exit: 1}
+    invariants: [{check: no_files}]
+  - id: cli.e.empty-file
+    covers: [CLI-E-10]
+    tier: fast
+    in: empty-mzml
+    expect:
+      alternatives:
+        - {label: empty (OpenMS INPUT_FILE_EMPTY), exit: 4, stderr: ['File empty']}
+        - {label: error-1, exit: 1}
+    invariants: [{check: no_files}]
+  - id: cli.e.no-ms2
+    covers: [CLI-E-11]
+    in: ddapasef-empty
+    expect:
+      alternatives:
+        - {label: empty-table, exit: 0, outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}}
+        - {label: refused, exit: 11}
+        - {label: error, exit: 1}
+  - id: cli.e.ids-no-qvalue
+    covers: [CLI-E-12]
+    in: ecoli-mzml
+    args: [-census, -census_ids, "{case:cli.w3.ids-idxml/run.recon.idXML}"]
+    expect: {exit: 11, stderr: ['-census_ids: no hit carries a q-value', '-census_ids_accept threshold or all']}
+    invariants: [{check: no_files}]
+  - id: cli.e.usi-bad
+    covers: [CLI-E-02]
+    in: ecoli-mzml
+    args: [-usi_collection, PXD1]
+    expect: {exit: 6, stderr: ['is not a USI collection identifier']}
+    invariants: [{check: no_files}]
+  - id: cli.e.filter-too-short
+    covers: [CLI-E-13]
+    in: ecoli-mzml
+    args: [-fasta, "{fixture:shortlist-fasta}"]
+    expect: {exit: 6, stderr: ['No reportable tag can reach the minimum filter length']}
+    invariants: [{check: no_files}]
+  # --- cross-cutting invariants (CLI-X-*)
+  - id: cli.x.determinism
+    covers: [CLI-X-01]
+    tier: fast
+    in: ecoli-mzml
+    args: [-res_conf, -extension, "3"]
+    same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
+  - id: cli.x.ini-roundtrip
+    covers: [CLI-X-05, CLI-M-13]
+    tier: fast
+    bare: true
+    out: null
+    # The settings live in the INI only (the CLI's own -write_ini, edited as a
+    # user would): -ini alone must give the run.
+    ini: {from: "{case:cli.m.write-ini/fastag.ini}", to: run.ini, set: {in: "{fixture:ecoli-mzml}", out: run.tags.tsv, res_conf: "true", extension: "3", threads: "2"}}
+    args: [-ini, run.ini]
+    same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
+  # Atomic writes (owner decision 12; track F4, PR #168; doc 4.7): an earlier
+  # output keeps its bytes whatever ends the run, and no temporary is left.
+  # The failure at the commit and the hold before it use the CLI's test hooks
+  # (FASTAG_TEST_HOOKS=1), as test/atomic_outputs_cli_test.sh does. They
+  # skip for a CLI without atomic outputs (a release before #168) unless the
+  # runner is given --capability atomic (spec_fast_test is).
+  - id: cli.x.atomic-ok
+    requires: [atomic]
+    covers: [CLI-X-22, CLI-X-23]
+    tier: fast
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n"}
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+    outputs: {run.tags.tsv: {contract: tags}, run.search.params: {contract: params, keys: [database_name]}}
+    invariants: [{check: no_temporaries}, {check: no_temp_names}, {check: config_names_fasta, config: run.search.params, fasta: run.reduced.fasta}]
+  - id: cli.x.atomic-fail
+    requires: [atomic]
+    covers: [CLI-X-21, CLI-X-22, CLI-X-09]
+    tier: fast
+    in: dia-like
+    seed: {run.tags.tsv: "earlier tags\n", run.qc.tsv: "earlier qc\n"}
+    args: [-qc_out, run.qc.tsv]
+    expect: {exit: 11, stderr: ['^FASTAG_REFUSED reason=raw_dia']}
+    invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
+  - id: cli.x.atomic-fail-late
+    # A failure after tagging (exit 13, no tagged spectrum for -out_spectra):
+    # a CLI that writes in place has rewritten -out and removed the earlier
+    # spectra file by then.
+    requires: [atomic]
+    covers: [CLI-X-21, CLI-X-22]
+    tier: fast
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n", run.spectra.mzML: "earlier spectra\n"}
+    args: [-out_spectra, run.spectra.mzML, -max_evalue, "0.000000000001"]
+    expect: {exit: 13, stderr: ['No spectrum carried a reported tag']}
+    invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
+  - id: cli.x.atomic-fail-commit
+    requires: [atomic]
+    covers: [CLI-X-21, CLI-X-22]
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n", run.qc.tsv: "earlier qc\n"}
+    env: {FASTAG_TEST_HOOKS: "1", FASTAG_TEST_FAIL_RENAME: run.tags.tsv}
+    args: [-qc_out, run.qc.tsv]
+    expect: {exit: 5}
+    invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
+  - id: cli.x.atomic-kill
+    requires: [atomic]
+    covers: [CLI-X-21]
+    platforms: [macos-arm64, linux-x64, linux-arm64]
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n", run.qc.tsv: "earlier qc\n"}
+    env: {FASTAG_TEST_HOOKS: "1", FASTAG_TEST_HOLD_BEFORE_COMMIT: "300"}
+    kill: {when: '^FASTAG_TEST hold_before_commit', signal: KILL}
+    args: [-qc_out, run.qc.tsv]
+    # SIGKILL leaves the hidden temporaries (FIX-F4.md residual; the GUI
+    # removes a killed child's by its pid): only the earlier files are checked.
+    expect: {exit: -9}
+    invariants: [{check: seeds_unchanged}]
+  - id: cli.x.atomic-term
+    requires: [atomic]
+    covers: [CLI-X-21, CLI-X-22]
+    platforms: [macos-arm64, linux-x64, linux-arm64]
+    in: ecoli-mzml
+    seed: {run.tags.tsv: "earlier tags\n", run.qc.tsv: "earlier qc\n"}
+    env: {FASTAG_TEST_HOOKS: "1", FASTAG_TEST_HOLD_BEFORE_COMMIT: "300"}
+    kill: {when: '^FASTAG_TEST hold_before_commit', signal: TERM}
+    args: [-qc_out, run.qc.tsv]
+    expect: {exit: -15}
+    invariants: [{check: seeds_unchanged}, {check: no_temporaries}]
+  - id: cli.x.unbounded
+    covers: [CLI-X-19]
+    xfail: {id: D-03, match: '^timed out after 120 s$'}
+    in: ecoli-mzml
+    timeout: 120
+    args: [-max_tags, "0", -max_evalue, "0", -tag_length, "5", -extension, "2", -unknown_charge, enumerate]
+    outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}
+  - id: cli.x.removed-options
+    covers: [CLI-X-20]
+    tier: fast
+    in: ecoli-mzml
+    args: [-res_conf, -extension, "3", -label_discovery_out, ld.tsv, -search_shifts_out, ss.tsv, -shift_expand_sites, -shift_site_min_count, "3", -shift_site_min_ions, "1", -shift_site_min_share, "0.5", -label_discovery_depth, "2", -label_discovery_max_flank, "2", -label_discovery_min_share, "0.1", -label_discovery_min_spectra, "2", -label_discovery_unimod_top, "2", -label_discovery_window_c, "2", -label_discovery_window_n, "2"]
+    expect: {absent: [ld.tsv, ss.tsv]}
+    same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
+  - id: cli.x.version-stamp
+    covers: [CLI-X-07]
+    tier: fast
+    in: ecoli-mzml
+    args: [-qc_out, run.qc.tsv, -digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -census]
+    outputs:
+      run.qc.tsv: {contract: longform}
+      run.digest.tsv: {contract: longform}
+      run.label.tsv: {contract: longform}
+      run.alkylation.tsv: {contract: longform}
+      run.tags.census_summary.tsv: {contract: longform}
+
+# ------------------------------------------------------------------ generators
+generators:
+  # Every workflow on every in-repo spectra format and on the pinned mzPeak
+  # file: the exhaustive part of the input x workflow matrix (doc 5.1).
+  - id: cli.gen.wf-x-format
+    mode: product
+    covers: [CLI-X-16]
+    tier: full
+    factors:
+      fmt:
+        mzml: {in: ecoli-mzml, covers: [CLI-IN-01]}
+        mgf: {in: ecoli-mgf, covers: [CLI-IN-02]}
+        mzpeak: {in: mzpeak-small, covers: [CLI-IN-03]}
+      wf:
+        w1: {args: [-res_conf, -extension, "3"], outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}, covers: [CLI-M-01]}
+        w2: {args: [-qc_out, run.qc.tsv], outputs: {run.qc.tsv: {contract: longform}}, covers: [CLI-M-02]}
+        w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_counts_out, run.delta_counts.tsv, -extension, "3"], outputs: {run.recon.tsv: {contract: table, table: recon}, run.delta.tsv: {contract: table, table: delta}, run.delta_counts.tsv: {contract: keyvalue}}, covers: [CLI-M-03]}
+        w5:
+          args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+          covers: [CLI-M-06]
+          expect:
+            alternatives:
+              - {label: written, exit: 0, outputs: {run.shortlist.tsv: {contract: table, table: shortlist}, run.reduced.fasta: {contract: fasta}}}
+              - {label: empty-shortlist, exit: 13, stderr: ['the reduced database would be empty. Not writing -fasta_out and -search_config_out'], absent: [run.tags.tsv, run.shortlist.tsv, run.reduced.fasta, run.search.json]}
+              # A CLI without atomic outputs (a release before #168) still writes the tags and the shortlist.
+              - {label: empty-shortlist (writes in place), unless_capability: atomic, exit: 13, stderr: ['the reduced database would be empty. Not writing -fasta_out and -search_config_out'], absent: [run.reduced.fasta, run.search.json]}
+        w6: {args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv], outputs: {run.tags.census.tsv: {contract: table, table: census}, run.census_sorted.tsv: {contract: table, table: census_sorted}}, invariants: [{check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv, sorted: run.census_sorted.tsv}], covers: [CLI-M-07]}
+        w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}, run.alkylation.tsv: {contract: longform}, run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}], covers: [CLI-M-09]}
+  # Thread invariance, exhaustive over the workflows: -threads 1 and 4 write
+  # byte-identical outputs (the 'threads' row of a report masked).
+  # The t4 case of each workflow compares every file it wrote with its t1
+  # case ({row.wf}: the level of the row), after the masking of contracts.canon.
+  - id: cli.gen.threads
+    mode: product
+    covers: [CLI-X-02]
+    tier: full
+    template: {in: ecoli-mzml, bare: true, outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}}
+    factors:
+      wf:
+        w1: {args: [-res_conf, -extension, "3"]}
+        w2: {args: [-qc_out, run.qc.tsv], outputs: {run.qc.tsv: {contract: longform}}}
+        w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_spectra_out, run.delta_spectra.tsv, -delta_counts_out, run.delta_counts.tsv, -massgap_out, run.massgap.tsv, -extension, "3"], outputs: {run.recon.tsv: {contract: nonempty}, run.delta.tsv: {contract: nonempty}, run.delta_spectra.tsv: {contract: nonempty}, run.delta_counts.tsv: {contract: keyvalue}, run.massgap.tsv: {contract: longform}}}
+        w4: {args: [-species, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}}
+        w5: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: nonempty}, run.reduced.fasta: {contract: fasta}, run.search.json: {contract: json}}}
+        w6: {args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv], outputs: {run.tags.census.tsv: {contract: nonempty}, run.tags.census_summary.tsv: {contract: longform}, run.census_sorted.tsv: {contract: nonempty}}}
+        w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}, run.alkylation.tsv: {contract: longform}, run.tags.glyco.tsv: {contract: nonempty}}}
+      threads:
+        t1: {args: [-threads, "1"]}
+        t4: {args: [-threads, "4"], same_as: {case: "cli.gen.threads.{row.wf}.t1", files: "*"}}
+  # Pairwise over the tagging options a run sets most (doc 5.2): every pair
+  # of levels of any two factors occurs in at least one run. Each run must
+  # meet the tags contract (lengths within seed + 2 x extension, -max_tags,
+  # -max_evalue) and its row count must be the one on stdout.
+  - id: cli.gen.pw-tagging
+    mode: pairwise
+    # No E-value cutoff and no cap together report every candidate: 0.9 M rows
+    # in 31 s at seed 3 + 2, and no end in 10 min at seed 5 + 2 with
+    # -unknown_charge enumerate (output/test-spec/DEFECTS.md D-03). Run apart
+    # in cli.x.unbounded, with a time limit.
+    forbid: [["cap=all", "ev=ev0"]]
+    covers: [CLI-X-14, CLI-P-tagging, CLI-P-tagging-advanced, CLI-P-common, CLI-P-peaks, CLI-P-charge, CLI-P-complement, CLI-P-tolerance-by-analyzer]
+    tier: full
+    template:
+      in: ecoli-mzml
+      outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}
+      invariants: [{check: tags_rows_match_stdout, file: run.tags.tsv}]
+    factors:
+      len: {l3: {args: [-tag_length, "3"]}, l4: {args: [-tag_length, "4"]}, l5: {args: [-tag_length, "5"]}}
+      ext: {e0: {args: [-extension, "0"]}, e2: {args: [-extension, "2"]}, e3: {args: [-extension, "3"]}}
+      tol: {ppm20: {args: [-fragment_tolerance, "20", -fragment_tolerance_unit, ppm]}, da05: {args: [-fragment_tolerance, "0.5", -fragment_tolerance_unit, Da]}}
+      tba: {tbaon: {args: [-tolerance_by_analyzer, "on"]}, tbaoff: {args: [-tolerance_by_analyzer, "off"]}}
+      cap: {all: {args: [-max_tags, "0"]}, top5: {args: [-max_tags, "5"]}, top50: {}}
+      ev: {ev20: {}, ev1: {args: [-max_evalue, "1"]}, ev0: {args: [-max_evalue, "0"]}}
+      deiso: {deiso: {}, nodeiso: {args: [-no_deisotope]}}
+      uc: {assume2: {args: [-unknown_charge, assume2]}, infer: {args: [-unknown_charge, infer]}, enum: {args: [-unknown_charge, enumerate]}}
+      orient: {both: {args: [-orientation, both]}, fwd: {args: [-orientation, forward]}}
+      subs: {subon: {args: [-subsume_tags, "on"]}, suboff: {args: [-subsume_tags, "off"]}}
+      compl: {same: {args: [-complement_rule, same_charge]}, prec: {args: [-complement_rule, precursor]}, both: {args: [-complement_rule, both]}}
+      div: {plain: {}, diverse: {args: [-diversity]}}
+  # Pairwise over the reports a run can add (doc 5.3): each report on or off,
+  # so every two reports occur together and apart. The tags table and each
+  # report written must meet their contracts, whatever else is on.
+  - id: cli.gen.pw-reports
+    mode: pairwise
+    covers: [CLI-X-15]
+    tier: full
+    template:
+      in: ecoli-mzml
+      args: [-extension, "3"]
+      outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}
+      invariants: [{check: stdout_outputs_exist}]
+    factors:
+      qc: {"off": {}, "on": {args: [-qc_out, run.qc.tsv], outputs: {run.qc.tsv: {contract: longform}}}}
+      recon: {"off": {}, "on": {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -massgap_out, run.massgap.tsv], outputs: {run.recon.tsv: {contract: table, table: recon}, run.delta.tsv: {contract: table, table: delta}, run.massgap.tsv: {contract: longform}}}}
+      census: {"off": {}, "on": {args: [-census], outputs: {run.tags.census.tsv: {contract: table, table: census}}, invariants: [{check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv}]}}
+      digest: {"off": {}, "on": {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}}}}
+      alk: {"off": {}, "on": {args: [-alkylation_out, run.alkylation.tsv], outputs: {run.alkylation.tsv: {contract: longform}}}}
+      glyco: {"off": {}, "on": {args: [-glyco], outputs: {run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}]}}
+      header: {"off": {}, "on": {args: [-check_header_charge, warn, -check_header_out, run.check_header.tsv], outputs: {run.check_header.tsv: {contract: table, table: check_header}}}}
+      spectra: {"off": {}, "on": {args: [-out_spectra, run.spectra.mzML], outputs: {run.spectra.mzML: {contract: mzml}}, invariants: [{check: spectra_out_count, tags: run.tags.tsv, mzml: run.spectra.mzML}]}}
+      cols: {"off": {}, "on": {args: [-res_conf, -proforma]}}
+  # Database reduction: engine x protease x parsimony, pairwise (doc 5.4).
+  - id: cli.gen.pw-shortlist
+    mode: pairwise
+    covers: [CLI-P-shortlist, CLI-P-shortlist-advanced, CLI-P-search-config]
+    tier: full
+    template:
+      in: ecoli-mzml
+      # A background protein keeps the reduced FASTA from being empty (exit
+      # 13 otherwise, cli.gen.wf-x-format.*.w5), so every combination writes.
+      args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+      outputs: {run.shortlist.tsv: {contract: table, table: shortlist, min_rows: 0}, run.reduced.fasta: {contract: fasta}}
+      invariants: [{check: shortlist_fasta, shortlist: run.shortlist.tsv, fasta: run.reduced.fasta}]
+    factors:
+      engine:
+        sage: {args: [-search_config_out, run.search.json, -search_engine, sage], outputs: {run.search.json: {contract: json}}}
+        comet: {args: [-search_config_out, run.search.params, -search_engine, comet], outputs: {run.search.params: {contract: params, keys: [database_name]}}}
+        msfragger: {args: [-search_config_out, run.search.params, -search_engine, msfragger], outputs: {run.search.params: {contract: params, keys: [database_name]}}}
+      protease: {trypsin: {args: [-shortlist_protease, trypsin, -shortlist_force]}, unspecific: {args: [-shortlist_protease, unspecific]}, auto: {args: [-shortlist_protease, auto]}}
+      parsimony: {none: {args: [-shortlist_parsimony, none]}, greedy: {args: [-shortlist_parsimony, greedy]}, subset: {args: [-shortlist_parsimony, subset]}}
+      spec: {full: {args: [-shortlist_specificity, full]}, semi: {args: [-shortlist_specificity, semi]}}
+      gapped: {exact: {}, gapped: {args: [-shortlist_gapped]}}
+
+  # One option at a time: every option no other case or ctest sets (coverage.py
+  # --md lists them) at a non-default value, with the report it shapes. Each
+  # run must exit 0 and meet the contracts (doc 5.5).
+  - id: cli.gen.oat
+    mode: product
+    covers: [CLI-X-18]
+    tier: full
+    template:
+      in: ecoli-mzml
+      args: [-extension, "3"]
+      outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}
+    factors:
+      opt:
+        massgap-window: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -massgap_out, run.massgap.tsv, -massgap_window, "0.05", -massgap_window_da, "0.3"], outputs: {run.massgap.tsv: {contract: longform}}, covers: [CLI-P-mass-gap]}
+        massgap-peaks: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -massgap_out, run.massgap.tsv, -massgap_min_bin, "1", -massgap_min_share, "0.001", -massgap_min_spectra, "1", -massgap_top, "10", -massgap_max_mods, "2"], outputs: {run.massgap.tsv: {contract: longform}}, covers: [CLI-P-mass-gap]}
+        massgap-silac: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -massgap_out, run.massgap.tsv, -massgap_silac_min, "1", -massgap_silac_share, "0.01"], outputs: {run.massgap.tsv: {contract: longform}}, covers: [CLI-P-mass-gap]}
+        recon-sub: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_sub_tolerance, "0.02", -recon_sub_tolerance_unit, Da], outputs: {run.recon.tsv: {contract: table, table: recon}}, covers: [CLI-P-placement-advanced]}
+        delta-isobar: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_isobar_tolerance, "0.01"], outputs: {run.delta.tsv: {contract: table, table: delta}}, covers: [CLI-P-mass-shift-advanced]}
+        glyco-min: {args: [-glyco, -glyco_min_fraction, "0.01"], outputs: {run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}], covers: [CLI-P-glyco]}
+        digest-background: {args: [-digest_out, run.digest.tsv, -digest_background_share, "0.2"], outputs: {run.digest.tsv: {contract: longform}}, covers: [CLI-P-digest]}
+        itms-tolerance: {args: [-tolerance_by_analyzer, "on", -fragment_tolerance_itms, "0.3"], expect: {stderr: ['ion-trap MS2 (at|tagged at) 0\.3 Da']}, covers: [CLI-P-tolerance-by-analyzer]}
+        decoy-affix: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -shortlist_decoy_affix, "REV_", "DECOY_", -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: table, table: shortlist}}, covers: [CLI-P-shortlist-advanced]}
+        progress: {args: [-progress], expect: {stderr: ['^FASTAG_PROGRESS done=139 total=139$']}, covers: [CLI-OUT-36]}
+        species-advanced: {args: [-species, -species_min_len, "7", -species_min_margin, "0.1", -species_max_kmer_share, "0.5", -species_use_gapped, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}, covers: [CLI-P-species-advanced]}
+        mzpeak-memory: {in: mzpeak-small, args: [-mzpeak_read_memory, "64", -fragment_tolerance, "20", -fragment_tolerance_unit, ppm], covers: [CLI-IN-03]}
+
+# ------------------------------------------------------------------ items
+# Every spec item of doc/TEST-SPEC.md, with the tests that cover it.
+items:
+  # ---- CLI modes (doc 4.1)
+  - {id: CLI-M-01, title: "Tagging (Generate tags, W1): tags table, per-residue confidence", tests: ["case:^cli\\.w1\\.", "ctest:fastag_test", "ctest:baseline_identity_test", "ctest:score_identity_test"]}
+  - {id: CLI-M-02, title: "Run QC (W2): -qc_out", tests: ["case:^cli\\.w2\\.", "ctest:run_qc_cli_test", "ctest:run_qc_test"]}
+  - {id: CLI-M-03, title: "Mass-shift survey (W3) on a FASTA: placements, mass-shift table, per-spectrum, accounting, mass gaps, identifications", tests: ["case:^cli\\.w3\\.(shift|ids|localize)", "ctest:recon_ids_test", "ctest:delta_sites_cli_test", "ctest:shift_survey_test"]}
+  - {id: CLI-M-04, title: "Mass-shift survey on a shipped proteome (-recon_proteome)", tests: ["case:^cli\\.w3\\.proteome", "ctest:recon_proteome_cli_test"]}
+  - {id: CLI-M-05, title: "Species (W4): -species ranking from the bundled index", tests: ["case:^cli\\.w4\\.species$", "ctest:species_orientation_cli_test", "ctest:packed_taxdb_cli_test"]}
+  - {id: CLI-M-06, title: "Database reduction (W5): shortlist, reduced FASTA, Sage/Comet/MSFragger configuration", tests: ["case:^cli\\.w5\\.", "case:^cli\\.gen\\.pw-shortlist", "ctest:shortlist_cli_test", "ctest:msfragger_cli_test", "ctest:search_engine_smoke_test"]}
+  - {id: CLI-M-07, title: "Identifiability triage (W6) without identifications: census, summary, ranking", tests: ["case:^cli\\.w6\\.(triage|statuses)", "ctest:census_cli_test", "ctest:census_score_cli_test"]}
+  - {id: CLI-M-08, title: "Triage with identifications (-census_ids idXML/mzid, accept rules)", tests: ["case:^cli\\.w6\\.ids", "ctest:census_ids_cli_test"]}
+  - {id: CLI-M-09, title: "Characterize a run (W7): digest, label, alkylation, glyco, species", tests: ["case:^cli\\.w7\\.", "ctest:digest_cli_test", "ctest:alkylation_tags_cli_test"]}
+  - {id: CLI-M-10, title: "Database filter (-fasta, -entrapment_fasta, -fasta_proteins)", tests: ["case:^cli\\.w1\\.(columns|entrapment)", "ctest:fasta_proteins_cli_test"]}
+  - {id: CLI-M-11, title: "-probe_input metadata probe (JSON lines)", tests: ["case:^cli\\.m\\.probe", "ctest:gui_cli_test"]}
+  - {id: CLI-M-12, title: "-dump_spectrum (JSON), peaks as the tagger sees them", tests: ["case:^cli\\.m\\.dump", "ctest:gui_cli_test"]}
+  - {id: CLI-M-13, title: "-write_ini and -ini", tests: ["case:^cli\\.m\\.write-ini", "case:^cli\\.x\\.ini-roundtrip"]}
+  - {id: CLI-M-14, title: "-write_ctd", tests: ["case:^cli\\.m\\.write-ctd", "ctest:write_ctd_test"]}
+  - {id: CLI-M-15, title: "--help, --helphelp, -version; README option table", tests: ["case:^cli\\.m\\.help", "ctest:readme_options_test", "ctest:baseline_iface_added_test"]}
+  - {id: CLI-M-16, title: "Several seed lengths (-tag_lengths)", tests: ["case:^cli\\.m\\.multilength", "ctest:multilength_test"]}
+  - {id: CLI-M-17, title: "Precursor charge check (-check_header_charge, -check_header_out)", tests: ["case:^cli\\.out\\.extras", "ctest:header_charge_cli_test"]}
+  - {id: CLI-M-18, title: "Spectra with tags (-out_spectra mzML / mzPeak)", tests: ["case:^cli\\.out\\.(extras|spectra-mzpeak)", "ctest:out_spectra_params_test", "ctest:mzpeak_roundtrip"]}
+  - {id: CLI-M-19, title: "Subsampling (-subsample_fraction/-subsample_spectra/-subsample_seed)", tests: ["case:^cli\\.m\\.subsample"]}
+  - {id: CLI-M-20, title: "Ion series c/z, a/x, hybrid (ETD, EThcD)", tests: ["case:^cli\\.m\\.ion-series", "ctest:ion_series_cli_test", "ctest:hybrid_cli_test"]}
+  - {id: CLI-M-21, title: "Isobaric reporter filters (-tmt_pseudo_filter, -tmt_reporter_filter)", tests: ["case:^cli\\.m\\.tmt-filters", "ctest:tmt_pseudo_test"]}
+  - {id: CLI-M-22, title: "Species presence call (-species_call decoy/explain)", tests: ["case:^cli\\.w4\\.species-call", "ctest:species_call_cli_test"]}
+  - {id: CLI-M-23, title: "Resident stream mode (-stream)", tests: ["ctest:stream_test"]}
+  # ---- inputs (doc 4.2)
+  - {id: CLI-IN-01, title: "mzML (indexed, Thermo-converted)", tests: ["case:^cli\\.w1\\.tags$", "case:^cli\\.gen\\.wf-x-format\\.mzml", "ctest:indexed_mzml_test"]}
+  - {id: CLI-IN-02, title: "MGF", tests: ["case:^cli\\.in\\.mgf", "case:^cli\\.gen\\.wf-x-format\\.mgf", "ctest:mgf_cli_test", "ctest:mgf_reader_test"]}
+  - {id: CLI-IN-03, title: "mzPeak (pinned OpenMS archive; FASTag's own archive)", tests: ["case:^cli\\.in\\.mzpeak", "case:^cli\\.gen\\.wf-x-format\\.mzpeak", "ctest:mzpeak_stream_test", "ctest:mzpeak_e2e"]}
+  - {id: CLI-IN-04, title: "Thermo .raw (pinned OpenMS third-party file)", tests: ["case:^cli\\.in\\.thermo", "ctest:thermo_cli_test", "workflow:windows.yml#thermo-smoke.raw"]}
+  - {id: CLI-IN-05, title: "Bruker timsTOF .d", tests: ["case:^cli\\.in\\.bruker-d$", "ctest:bruker_cli_test"]}
+  - {id: CLI-IN-06, title: "Bruker .d.zip", tests: ["case:^cli\\.in\\.bruker-dzip", "ctest:bruker_cli_test"]}
+  - {id: CLI-IN-07, title: "mzML.gz is refused with its reason", tests: ["case:^cli\\.in\\.mzml-gz"]}
+  - {id: CLI-IN-08, title: "MGF.gz is refused with its reason", tests: ["case:^cli\\.in\\.mgf-gz"]}
+  - {id: CLI-IN-09, title: "FASTA (filter, entrapment, placement, shortlist background)", tests: ["case:^cli\\.w1\\.(columns|entrapment)", "case:^cli\\.w3\\.shift", "case:^cli\\.w5\\."]}
+  - {id: CLI-IN-10, title: "FASTA.gz is refused with its reason", tests: ["case:^cli\\.in\\.fasta-gz"]}
+  - {id: CLI-IN-11, title: "Shipped proteomes (human, mouse, yeast, E. coli)", tests: ["case:^cli\\.w3\\.proteome", "ctest:proteomes_cli_test", "ctest:recon_proteome_cli_test"]}
+  - {id: CLI-IN-12, title: "Identifications as idXML (-census_ids)", tests: ["case:^cli\\.w6\\.ids-own-idxml", "ctest:census_ids_cli_test"]}
+  - {id: CLI-IN-13, title: "Identifications as mzIdentML (-census_ids)", tests: ["case:^cli\\.w6\\.ids-(own-mzid|sciex)"]}
+  - {id: CLI-IN-14, title: "Profile-mode MS2 (-pick_profile)", tests: ["case:^cli\\.m\\.profile", "ctest:profile_cli_test"]}
+  - {id: CLI-IN-15, title: "PRM/targeted acquisitions", tests: ["case:^cli\\.in\\.prm", "ctest:acquisition_cli_test"]}
+  - {id: CLI-IN-16, title: "Raw DIA (refused, exit 11) and pseudo-DDA", tests: ["case:^cli\\.e\\.dia", "ctest:acquisition_cli_test", "ctest:acquisition_test"]}
+  - {id: CLI-IN-17, title: "SCIEX mzML (paramgroup-only metadata, CR index)", tests: ["case:^cli\\.in\\.sciex", "case:^cli\\.w6\\.ids-sciex", "ctest:sciex_cli_test"]}
+  - {id: CLI-IN-18, title: "Custom taxonomy (-taxdb, -taxonomy_nodes, -taxonomy_names)", tests: ["ctest:species_dump_cli_test", "ctest:packed_taxdb_cli_test"]}
+  - {id: CLI-IN-19, title: "Search-engine template (-search_config_template)", tests: ["case:^cli\\.w5\\.template", "ctest:msfragger_cli_test"]}
+  - {id: CLI-IN-20, title: "Digest models and calibration inputs (-digest_models, -digest_calibration)", tests: ["ctest:digest_quality_cli_test", "ctest:digest_cli_test"]}
+  - {id: CLI-IN-21, title: "Species call parameters (-species_call_params)", tests: ["ctest:species_call_cli_test"]}
+  # ---- outputs (doc 4.3); the contract named in brackets
+  - {id: CLI-OUT-01, title: "Tags table -out [tags]", tests: ["case:^cli\\.w1\\.tags$", "case:^cli\\.gen\\.pw-tagging"]}
+  - {id: CLI-OUT-02, title: "res_conf column [tags]", tests: ["case:^cli\\.w1\\."]}
+  - {id: CLI-OUT-03, title: "proforma column [tags]", tests: ["case:^cli\\.w1\\.columns"]}
+  - {id: CLI-OUT-04, title: "usi column [tags]", tests: ["case:^cli\\.w1\\.columns"]}
+  - {id: CLI-OUT-05, title: "db_proteins/db_genes/db_protein_count and series/terminus columns [tags]", tests: ["case:^cli\\.w1\\.columns", "ctest:fasta_proteins_cli_test"]}
+  - {id: CLI-OUT-06, title: "-out_spectra mzML [mzml; spectra_out_count]", tests: ["case:^cli\\.out\\.extras"]}
+  - {id: CLI-OUT-07, title: "-qc_out [longform; count_ms2 = stdout]", tests: ["case:^cli\\.w2\\.qc"]}
+  - {id: CLI-OUT-08, title: "-recon_out [table recon; recon_subset_of_tags]", tests: ["case:^cli\\.w3\\.shift"]}
+  - {id: CLI-OUT-09, title: "-delta_out [table delta]", tests: ["case:^cli\\.w3\\.shift"]}
+  - {id: CLI-OUT-10, title: "-delta_spectra_out [table delta_spectra]", tests: ["case:^cli\\.w3\\.shift"]}
+  - {id: CLI-OUT-11, title: "-delta_counts_out [keyvalue; every check_* ok]", tests: ["case:^cli\\.w3\\.shift"]}
+  - {id: CLI-OUT-12, title: "-massgap_out [longform]", tests: ["case:^cli\\.w3\\.shift"]}
+  - {id: CLI-OUT-13, title: "-recon_id_out mzTab [mztab]", tests: ["case:^cli\\.w3\\.shift"]}
+  - {id: CLI-OUT-14, title: "-recon_id_out idXML [xml]", tests: ["case:^cli\\.w3\\.ids-idxml", "ctest:recon_ids_test"]}
+  - {id: CLI-OUT-15, title: "-recon_id_out mzIdentML [xml]", tests: ["case:^cli\\.w3\\.ids-mzid", "ctest:recon_ids_test"]}
+  - {id: CLI-OUT-16, title: "-species_out [table species]", tests: ["case:^cli\\.w4\\.", "case:^cli\\.w7\\.characterize"]}
+  - {id: CLI-OUT-17, title: "-shortlist_out [table shortlist]", tests: ["case:^cli\\.w5\\."]}
+  - {id: CLI-OUT-18, title: "-fasta_out [fasta; shortlist_fasta]", tests: ["case:^cli\\.w5\\.sage"]}
+  - {id: CLI-OUT-19, title: "-search_config_out Sage JSON [json; names the reduced FASTA]", tests: ["case:^cli\\.w5\\.sage"]}
+  - {id: CLI-OUT-20, title: "-search_config_out Comet .params [params]", tests: ["case:^cli\\.w5\\.(comet|template)"]}
+  - {id: CLI-OUT-21, title: "-search_config_out MSFragger .params [params]", tests: ["case:^cli\\.w5\\.msfragger", "ctest:msfragger_cli_test"]}
+  - {id: CLI-OUT-22, title: "-census_out [table census; rows = MS2]", tests: ["case:^cli\\.w6\\."]}
+  - {id: CLI-OUT-23, title: "-census_summary_out [longform; census_consistent]", tests: ["case:^cli\\.w6\\.triage"]}
+  - {id: CLI-OUT-24, title: "-census_sorted_out [table census_sorted; a permutation, ranks 1..N]", tests: ["case:^cli\\.w6\\.triage"]}
+  - {id: CLI-OUT-25, title: "-digest_out [longform]", tests: ["case:^cli\\.w7\\."]}
+  - {id: CLI-OUT-26, title: "-label_out [longform]", tests: ["case:^cli\\.w7\\."]}
+  - {id: CLI-OUT-27, title: "-alkylation_out [longform]", tests: ["case:^cli\\.w7\\."]}
+  - {id: CLI-OUT-28, title: "-alkylation_tags_out [longform]", tests: ["case:^cli\\.out\\.extras", "ctest:alkylation_tags_cli_test"]}
+  - {id: CLI-OUT-29, title: "-glyco / -glyco_out [table glyco; count = stdout]", tests: ["case:^cli\\.w7\\."]}
+  - {id: CLI-OUT-30, title: "-check_header_out [table check_header; rows = MS2]", tests: ["case:^cli\\.out\\.extras"]}
+  - {id: CLI-OUT-31, title: "-write_ini [ini; every manifest option]", tests: ["case:^cli\\.m\\.write-ini"]}
+  - {id: CLI-OUT-32, title: "-write_ctd [xml]", tests: ["case:^cli\\.m\\.write-ctd"]}
+  - {id: CLI-OUT-33, title: "-probe_input JSON lines", tests: ["case:^cli\\.m\\.probe", "ctest:gui_cli_test"]}
+  - {id: CLI-OUT-34, title: "-dump_spectrum JSON", tests: ["case:^cli\\.m\\.dump", "ctest:gui_cli_test"]}
+  - {id: CLI-OUT-35, title: "stdout summary lines; every '-> file' exists", tests: ["case:^cli\\.w[1-7]\\."]}
+  - {id: CLI-OUT-36, title: "stderr progress lines (-progress, FASTAG_PROGRESS) the GUI parses", tests: ["vitest:adversarial/cli-consistency.test.tsx", "cargo:src/progress.rs#fn "]}
+  # ---- parameter groups (doc 4.4): one item per GUI group (gui/src/paramLayout.ts SECTIONS);
+  # coverage.py also lists every option no test sets at a non-default value.
+  - {id: CLI-P-common, title: "Common: fragment tolerance and unit, fixed modifications", tests: ["case:^cli\\.gen\\.pw-tagging"]}
+  - {id: CLI-P-tagging, title: "Tagging: tag_length, extension, max_evalue, max_tags, res_conf", tests: ["case:^cli\\.gen\\.pw-tagging"]}
+  - {id: CLI-P-tag-columns, title: "Tag columns and files: proforma, terminus, subsume_tags, usi_collection, out_spectra", tests: ["case:^cli\\.w1\\.columns", "ctest:subsume_cli_test"]}
+  - {id: CLI-P-tagging-advanced, title: "Tagging, advanced: tag_lengths, gaps, gap_penalty, diversity, orientation, isobaric_tolerance", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.multilength"]}
+  - {id: CLI-P-db-filter, title: "Keep only tags found in a database: fasta, min_filter_length, entrapment_fasta", tests: ["case:^cli\\.w1\\.(columns|entrapment)", "case:^cli\\.e\\.filter-too-short"]}
+  - {id: CLI-P-run-qc, title: "Run QC: qc_out", tests: ["case:^cli\\.w2\\."]}
+  - {id: CLI-P-sampling, title: "Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_*", tests: ["case:^cli\\.m\\.subsample", "case:^cli\\.e\\.dia", "case:^cli\\.out\\.extras"]}
+  - {id: CLI-P-placement, title: "Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out", tests: ["case:^cli\\.w3\\."]}
+  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_proteome, recon_localize, recon_min_length, recon_sub_tolerance(_unit)", tests: ["case:^cli\\.w3\\.(proteome|localize)"]}
+  - {id: CLI-P-mass-shift, title: "Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
+  - {id: CLI-P-mass-shift-advanced, title: "Mass-shift survey, advanced: delta_select, delta_group, delta_isobar_tolerance, delta_isotope_flank, delta_loc_*, delta_name_tolerance(_unit)", tests: ["case:^cli\\.w3\\.localize", "ctest:delta_sites_cli_test"]}
+  - {id: CLI-P-mass-gap, title: "Mass-gap report: massgap_*", tests: ["case:^cli\\.w3\\.shift", "case:^cli\\.gen\\.oat\\.massgap"]}
+  - {id: CLI-P-species, title: "Species: species, species_out, species_rank, species_call", tests: ["case:^cli\\.w4\\."]}
+  - {id: CLI-P-species-advanced, title: "Species, advanced: species_evidence, species_min_len, species_use_gapped, species_deconvolve, species_*", tests: ["ctest:species_orientation_cli_test", "ctest:species_call_cli_test"]}
+  - {id: CLI-P-taxonomy, title: "Taxonomy: taxdb, taxonomy_nodes, taxonomy_names", tests: ["ctest:species_dump_cli_test"]}
+  - {id: CLI-P-shortlist, title: "Shortlist: shortlist_out, fasta_out, search_config_out, shortlist_background, shortlist_protease, search_engine", tests: ["case:^cli\\.gen\\.pw-shortlist", "case:^cli\\.w5\\."]}
+  - {id: CLI-P-shortlist-advanced, title: "Shortlist, advanced: shortlist_min_spectra, top, parsimony, specificity, gapped, max_evalue, force, decoy_affix", tests: ["case:^cli\\.gen\\.pw-shortlist", "ctest:shortlist_cli_test"]}
+  - {id: CLI-P-search-config, title: "Search configuration: search_config_template, search_decoy_prefix, search_isotope_errors, search_missed_cleavages, search_nterm_acetyl, search_precursor_*", tests: ["case:^cli\\.w5\\.template", "ctest:search_engine_smoke_test"]}
+  - {id: CLI-P-identifiability, title: "Identifiability: census, census_score, census_*_out, census_ids, census_ids_fdr, census_triage_evalue", tests: ["case:^cli\\.w6\\."]}
+  - {id: CLI-P-identifiability-advanced, title: "Identifiability, advanced: census_ids_accept, census_ids_exact", tests: ["case:^cli\\.w6\\.ids", "ctest:census_ids_cli_test"]}
+  - {id: CLI-P-digest, title: "Digest and labels: digest_*, label_out", tests: ["case:^cli\\.w7\\.", "ctest:digest_quality_cli_test", "ctest:nontryptic_cli_test"]}
+  - {id: CLI-P-alkylation, title: "Alkylation: alkylation_out, alkylation_tags_out, alkylation_proteome, alkylation_min_*, alkylation_window", tests: ["case:^cli\\.w7\\.", "ctest:alkylation_tags_cli_test"]}
+  - {id: CLI-P-glyco, title: "Glycopeptides: glyco, glyco_out, glyco_min_fraction", tests: ["case:^cli\\.w7\\."]}
+  - {id: CLI-P-performance, title: "Performance: threads (byte identity at 1 and 4 threads)", tests: ["case:^cli\\.gen\\.threads", "ctest:threads_test"]}
+  - {id: CLI-P-tolerance-by-analyzer, title: "Fragment tolerance by analyzer: tolerance_by_analyzer, fragment_tolerance_itms", tests: ["case:^cli\\.gen\\.pw-tagging", "ctest:tolerance_by_analyzer_cli_test", "ctest:mzpeak_tolerance_by_analyzer"]}
+  - {id: CLI-P-peaks, title: "Peaks: no_deisotope, max_peaks, peaks_per_window, pick_profile", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.profile", "ctest:deisotoper_test"]}
+  - {id: CLI-P-charge, title: "Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, charge_infer_margin, isotope_error", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.ion-series", "ctest:charge_cli_test_calls"]}
+  - {id: CLI-P-complement, title: "Complement pairs: complement_*", tests: ["case:^cli\\.gen\\.pw-tagging", "ctest:complement_cli_test", "ctest:complement_tol_cli_test"]}
+  - {id: CLI-P-isobaric, title: "Isobaric reporters: tmt_pseudo_filter, tmt_reporter_filter", tests: ["case:^cli\\.m\\.tmt-filters"]}
+  - {id: CLI-P-modifications, title: "Modifications: variable_modifications", tests: ["pending:variable_modifications levels (Oxidation (M), Phospho (STY)) on the E. coli fixture"]}
+  # ---- errors (doc 4.5)
+  - {id: CLI-E-01, title: "Missing input: exit 1, 'could not be found', nothing written", tests: ["case:^cli\\.e\\.missing-input"]}
+  - {id: CLI-E-02, title: "Invalid value or choice: exit 6 and the option named", tests: ["case:^cli\\.e\\.(bad-|usi-bad)", "ctest:cli_guards_test"]}
+  - {id: CLI-E-03, title: "Unknown option: exit 6", tests: ["case:^cli\\.e\\.unknown-option"]}
+  - {id: CLI-E-04, title: "Raw DIA refused: exit 11, FASTAG_REFUSED line; -acquisition_check warn tags it", tests: ["case:^cli\\.e\\.dia"]}
+  - {id: CLI-E-05, title: "Compressed spectra refused: exit 6 with the reason", tests: ["case:^cli\\.in\\.(mzml|mgf)-gz"]}
+  - {id: CLI-E-06, title: "Compressed FASTA refused with the reason", tests: ["case:^cli\\.in\\.fasta-gz"]}
+  - {id: CLI-E-07, title: "Unwritable output: exit 5", tests: ["case:^cli\\.e\\.unwritable", "ctest:output_guard_test"]}
+  - {id: CLI-E-08, title: "Bruker input without OpenTIMS: the documented refusal", tests: ["case:^cli\\.in\\.bruker", "ctest:bruker_cli_test"]}
+  - {id: CLI-E-09, title: "Thermo input without the runtime: the documented refusal", tests: ["case:^cli\\.in\\.thermo", "ctest:thermo_cli_test"]}
+  - {id: CLI-E-10, title: "Empty or truncated spectra file: a clear error, no output", tests: ["case:^cli\\.e\\.(empty-file|truncated)"]}
+  - {id: CLI-E-11, title: "A run with no MS2: an empty table or a refusal, never a crash", tests: ["case:^cli\\.e\\.no-ms2"]}
+  - {id: CLI-E-12, title: "Identifications without q-values: exit 11 with the accept options named", tests: ["case:^cli\\.e\\.ids-no-qvalue"]}
+  - {id: CLI-E-13, title: "Filter database the tags cannot beat: exit 6 with the fix named", tests: ["case:^cli\\.e\\.filter-too-short"]}
+  # ---- cross-cutting (doc 4.6)
+  - {id: CLI-X-01, title: "Determinism: the same run twice writes the same bytes", tests: ["case:^cli\\.x\\.determinism", "case:^cli\\.m\\.subsample-repeat"]}
+  - {id: CLI-X-02, title: "Thread invariance: -threads 1 and 4 byte-identical, every workflow", tests: ["case:^cli\\.gen\\.threads", "ctest:threads_test"]}
+  - {id: CLI-X-03, title: "Format equivalence: mzML and MGF of the same spectra give the same tags at a fixed tolerance", tests: ["case:^cli\\.in\\.(mzml|mgf)-fixed-tol"]}
+  - {id: CLI-X-04, title: "mzPeak round trip: an archive FASTag wrote reads back", tests: ["case:^cli\\.in\\.mzpeak-own", "ctest:mzpeak_roundtrip", "ctest:mzpeak_validate"]}
+  - {id: CLI-X-05, title: "INI round trip: -write_ini then -ini gives the same outputs", tests: ["case:^cli\\.x\\.ini-roundtrip"]}
+  - {id: CLI-X-06, title: "CLI and GUI argv agree: build_args of each workflow's request runs the CLI with the argv the CLI case uses", tests: ["vitest:adversarial/cli-consistency.test.tsx", "wd:e2e-real/visibility.test.mjs#GUI run equals the CLI run"]}
+  - {id: CLI-X-07, title: "Version stamp: every long-form report names the CLI's -version and the input", tests: ["case:^cli\\.x\\.version-stamp"]}
+  - {id: CLI-X-08, title: "Every '-> file' on stdout exists", tests: ["case:^cli\\.gen\\.pw-reports", "case:^cli\\.w[1-7]\\."]}
+  - {id: CLI-X-09, title: "A refused or failed run leaves no output", tests: ["case:^cli\\.e\\.", "case:^cli\\.in\\..*-gz"]}
+  - {id: CLI-X-10, title: "Paths with spaces and non-ASCII characters", tests: ["case:^cli\\.in\\.odd-name"]}
+  - {id: CLI-X-11, title: "Byte identity against the released baseline (gate)", tests: ["ctest:baseline_identity_test", "ctest:score_identity_test"]}
+  - {id: CLI-X-12, title: "Windows line endings and paths (the same contracts on windows-x64)", tests: ["workflow:test-matrix.yml#windows-x64"]}
+  - {id: CLI-X-13, title: "Shipped data present in every install layout", tests: ["ctest:shipped_data_test"]}
+  - {id: CLI-X-14, title: "Pairwise tagging option interactions (12 factors)", tests: ["case:^cli\\.gen\\.pw-tagging"]}
+  - {id: CLI-X-15, title: "Pairwise report interactions (9 reports on/off)", tests: ["case:^cli\\.gen\\.pw-reports"]}
+  - {id: CLI-X-16, title: "Exhaustive workflow x spectra format (6 x 3)", tests: ["case:^cli\\.gen\\.wf-x-format"]}
+  - {id: CLI-X-17, title: "GUI manifest equals the CLI's option list (params.generated.json vs -write_ini)", tests: ["case:^cli\\.m\\.write-ini"]}
+  - {id: CLI-X-20, title: "Options removed in 1.14 are accepted and change nothing (old command lines and INI files keep working)", tests: ["case:^cli\\.x\\.removed-options"]}
+  # Atomic writes (owner decision 12; track F4, PR #168, on the integration branch).
+  - {id: CLI-X-21, title: "Atomic writes: an existing output survives a run that fails or is killed (same bytes before and after) (F4)", tests: ["case:^cli\\.x\\.atomic-(fail|fail-late|fail-commit|kill|term)$", "ctest:atomic_outputs_cli_test"]}
+  - {id: CLI-X-22, title: "Atomic writes: no temporary file remains after a success, a failure or a kill (F4)", tests: ["case:^cli\\.x\\.atomic-(ok|fail|fail-late|fail-commit|term)$", "ctest:atomic_outputs_cli_test"]}
+  - {id: CLI-X-23, title: "Atomic writes: engine configurations and reports name the final output paths, never a temporary (F4)", tests: ["case:^cli\\.x\\.atomic-ok$", "ctest:atomic_outputs_cli_test"]}
+  - {id: CLI-X-19, title: "Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap)", tests: ["case:^cli\\.x\\.unbounded"]}
+  - {id: CLI-X-18, title: "Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest)", tests: ["case:^cli\\.gen\\.oat"]}
+
+  # ---- GUI: workflow x Setup step (doc 7.1)
+  - {id: GUI-W-TAGS-TASK, title: "Generate tags: Task tile, detail, Continue", tests: ["pw:wizard.spec.ts", "pw:setup.spec.ts", "wd:e2e-tauri/app.test.mjs#cold start"]}
+  - {id: GUI-W-TAGS-INPUTS, title: "Generate tags: Inputs (one file, optional FASTA/entrapment)", tests: ["pw:wizard.spec.ts#Generate tags: no FASTA field in Inputs; the Filter database", "vitest:setup/wizard.app.test.tsx#Generate tags asks for no FASTA; the Filter database is one", "vitest:setup/inputs.test.ts#offers per task what the step-2 table says"]}
+  - {id: GUI-W-TAGS-SETTINGS, title: "Generate tags: Settings basic fields and Advanced", tests: ["pw:setup-1.16.2.spec.ts#survey-1: every edited Settings field is marked changed", "pw:setup-1.16.2.spec.ts#tags-2: a report switched on by its flag is counted", "vitest:setup/setupScreen.app.test.tsx#four steps, Advanced collapsed with 0 changed"]}
+  - {id: GUI-W-TAGS-OUTPUTS, title: "Generate tags: products (ProForma, USI, spectra)", tests: ["vitest:setup/round2.app.test.tsx#USI column writes the column at once, with the placeholder", "vitest:adversarial/cli-consistency.test.tsx#out_spectra = the input is refused before the start"]}
+  - {id: GUI-W-TAGS-RUN, title: "Generate tags: a real run of the real CLI from the GUI", tests: ["wd:e2e-real/visibility.test.mjs#export-tags", "wd:e2e-tauri/app.test.mjs#run: Choose file", "wd:e2e-tauri/windows.test.mjs#export tags"]}
+  - {id: GUI-W-TAGS-RESULTS, title: "Generate tags: every output visible, numbers equal the files", tests: ["replay:export-tags", "wd:e2e-real/visibility.test.mjs#export-tags"]}
+  - {id: GUI-W-QC-TASK, title: "Run QC: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "vitest:setup/setupScreen.app.test.tsx#each tile asks its question; the selected one fills"]}
+  - {id: GUI-W-QC-INPUTS, title: "Run QC: Inputs", tests: ["vitest:setup/inputs.test.ts#offers per task what the step-2 table says", "vitest:setup/wizard.app.test.tsx#a database set under Advanced (%s, %s) leaves Inputs clean"]}
+  - {id: GUI-W-QC-SETTINGS, title: "Run QC: Settings (Spectra to read)", tests: ["pending:no test opens Run QC Settings or checks its Spectra to read field; only the generic ParamField count test and a History Settings into form value check exist"]}
+  - {id: GUI-W-QC-OUTPUTS, title: "Run QC: products", tests: ["vitest:setup/plan.test.tsx#names the workflow, the file or batch, the reports", "vitest:review/round13.test.tsx#Sage note from the queued inputs", "pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
+  - {id: GUI-W-QC-RUN, title: "Run QC: a real run", tests: ["wd:e2e-real/visibility.test.mjs#run-qc"]}
+  - {id: GUI-W-QC-RESULTS, title: "Run QC: every output visible, numbers equal", tests: ["replay:run-qc", "wd:e2e-real/visibility.test.mjs#run-qc", "pw:qc-tiles.spec.ts"]}
+  - {id: GUI-W-SHIFT-TASK, title: "Mass-shift survey: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
+  - {id: GUI-W-SHIFT-INPUTS, title: "Mass-shift survey: Inputs (FASTA or shipped proteome, none)", tests: ["pw:wizard.spec.ts#Mass-shift survey: the FASTA is one of three database choices, a wrong extension warns", "pw:setup.spec.ts#Mass-shift survey: without a database only the tags run", "vitest:setup/massShiftNoDb.app.test.tsx#Run waits for the database choice; None runs the tags only"]}
+  - {id: GUI-W-SHIFT-SETTINGS, title: "Mass-shift survey: Settings", tests: ["pending:no test checks the Mass-shift survey Settings fields database, extension or missed cleavages; the tests only save a preset or Export INI from that step"]}
+  - {id: GUI-W-SHIFT-OUTPUTS, title: "Mass-shift survey: products and their wiring (needs recon)", tests: ["pw:setup.spec.ts#the placements stay while the mass-shift table needs them", "vitest:setup/plan.test.tsx#checking the mass-shift table also checks the placements", "vitest:setup/massShiftNoDb.app.test.tsx#sends the tags run only, with the shift reports off"]}
+  - {id: GUI-W-SHIFT-RUN, title: "Mass-shift survey: a real run", tests: ["wd:e2e-real/visibility.test.mjs#mass-shift"]}
+  - {id: GUI-W-SHIFT-RESULTS, title: "Mass-shift survey: every output visible, numbers equal", tests: ["replay:mass-shift", "wd:e2e-real/visibility.test.mjs#mass-shift", "pw:p4c.spec.ts"]}
+  - {id: GUI-W-SPECIES-TASK, title: "Species: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "pw:setup.spec.ts#arrowing through the tiles by keyboard browses them"]}
+  - {id: GUI-W-SPECIES-INPUTS, title: "Species: Inputs", tests: ["pw:wizard.spec.ts#Species: no FASTA; Add optional input offers the taxonomy", "vitest:setup/wizard.app.test.tsx#Species offers only the taxonomy, as one set of three files"]}
+  - {id: GUI-W-SPECIES-SETTINGS, title: "Species: Settings (rank, spectra to read)", tests: ["pending:only the species_rank choice list is checked; nothing renders the Species workflow's rank or Spectra to read fields in Settings"]}
+  - {id: GUI-W-SPECIES-OUTPUTS, title: "Species: products", tests: ["vitest:setup/plan.test.tsx#a report behind a switch is the switch, and is named beside", "pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
+  - {id: GUI-W-SPECIES-RUN, title: "Species: a real run (needs the taxonomy index)", tests: ["wd:e2e-real/visibility.test.mjs#species", "wd:e2e-tauri/windows.test.mjs#characterize"]}
+  - {id: GUI-W-SPECIES-RESULTS, title: "Species: every output visible, numbers equal", tests: ["replay:species", "wd:e2e-real/visibility.test.mjs#species"]}
+  - {id: GUI-W-DBRED-TASK, title: "Database reduction: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
+  - {id: GUI-W-DBRED-INPUTS, title: "Database reduction: Inputs (FASTA required, background)", tests: ["vitest:setup/inputs.test.ts#needs a FASTA only for Database reduction", "vitest:setup/inputs.test.ts#offers per task what the step-2 table says"]}
+  - {id: GUI-W-DBRED-SETTINGS, title: "Database reduction: Settings (engine, protease, variable mods)", tests: ["vitest:review/round11.test.tsx#Protease beside the instrument (About these spectra)", "pw:setup-1.16.2.spec.ts#database-6: Database reduction sends the whole shortlist", "pw:setup-1.16.2.spec.ts#database-7: the Comet note names Inputs, where the template"]}
+  - {id: GUI-W-DBRED-OUTPUTS, title: "Database reduction: products (engine extension)", tests: ["vitest:setup/round2.app.test.tsx#names the engine configuration by its engine: .json for Sage", "pw:setup-1.16.2.spec.ts#database-8: a Comet preset names its configuration .params", "vitest:review/round14.test.tsx#database reduction keeps .fasta and .json"]}
+  - {id: GUI-W-DBRED-RUN, title: "Database reduction: a real run", tests: ["wd:e2e-real/visibility.test.mjs#db-reduction"]}
+  - {id: GUI-W-DBRED-RESULTS, title: "Database reduction: every output visible (FASTA and config as file rows)", tests: ["replay:db-reduction", "wd:e2e-real/visibility.test.mjs#db-reduction"]}
+  - {id: GUI-W-TRIAGE-TASK, title: "Triage: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
+  - {id: GUI-W-TRIAGE-INPUTS, title: "Triage: Inputs (identifications optional)", tests: ["vitest:setup/setupScreen.app.test.tsx#Triage hides the ID q-value and Triage E-value until", "vitest:setup/inputs.test.ts#an input with no control for the task is listed"]}
+  - {id: GUI-W-TRIAGE-SETTINGS, title: "Triage: Settings (q-value, triage E-value)", tests: ["vitest:setup/setupScreen.app.test.tsx#Triage hides the ID q-value and Triage E-value until"]}
+  - {id: GUI-W-TRIAGE-OUTPUTS, title: "Triage: products (census wiring)", tests: ["pw:setup-1.16.2.spec.ts#database-5: unchecking the ranking takes -census_score out", "vitest:setup/products.test.ts#the ranking takes census_score back; the table keeps census", "vitest:setup/round2.app.test.tsx#the ranked spectra need the identifiability table"]}
+  - {id: GUI-W-TRIAGE-RUN, title: "Triage: a real run", tests: ["wd:e2e-real/visibility.test.mjs#triage"]}
+  - {id: GUI-W-TRIAGE-RESULTS, title: "Triage: every output visible, numbers equal", tests: ["replay:triage", "wd:e2e-real/visibility.test.mjs#triage", "pw:triage-overview.spec.ts"]}
+  - {id: GUI-W-CHAR-TASK, title: "Characterize: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "vitest:setup/wizard.app.test.tsx#tiles are radios in lists under their group; arrows move"]}
+  - {id: GUI-W-CHAR-INPUTS, title: "Characterize: Inputs", tests: ["pw:wizard.spec.ts#Characterize: Tag placements turned on under Advanced make", "vitest:setup/wizard.app.test.tsx#Characterize with Tag placements turned on under Advanced", "pw:wizard.spec.ts#the Instrument select and the one-entry Fixed modifications"]}
+  - {id: GUI-W-CHAR-SETTINGS, title: "Characterize: Settings", tests: ["pw:setup.spec.ts#the workflow row counts what differs, and Reset takes it"]}
+  - {id: GUI-W-CHAR-OUTPUTS, title: "Characterize: products (alkylation raise)", tests: ["vitest:setup/plan.test.tsx#the alkylation report raises Extension to 3 on a shipped", "vitest:results/round6.test.tsx#raises to 3 alone; not with placements, a hand-off output", "vitest:results/round10.test.tsx#before and after the tick, with a link to the field"]}
+  - {id: GUI-W-CHAR-RUN, title: "Characterize: a real run", tests: ["wd:e2e-real/visibility.test.mjs#characterize", "wd:e2e-tauri/windows.test.mjs#characterize"]}
+  - {id: GUI-W-CHAR-RESULTS, title: "Characterize: every output visible, numbers equal", tests: ["replay:characterize", "wd:e2e-real/visibility.test.mjs#characterize"]}
+  - {id: GUI-W-EXTRA-RESULTS, title: "Outputs no workflow writes by default (precursor charge check, alkylation from tags, spectra with tags) are visible", tests: ["replay:extra outputs"]}
+  # ---- GUI: Results tabs and sub-views (doc 7.2)
+  - {id: GUI-R-OVERVIEW, title: "Overview: tiles, Main result, Key figures, Calls, Checks, 'Asked for, but not written'", tests: ["pw:overview.spec.ts", "pw:workflow-counts.spec.ts", "replay:Overview"]}
+  - {id: GUI-R-OVERVIEW-LINKS, title: "Overview tiles open their tab and section", tests: ["pw:tile-links.spec.ts#a click on the Protease card opens Digest with focus", "pw:tile-links.spec.ts#the keyboard: Enter on the Label link opens Digest at Labels", "pw:qc-tiles.spec.ts#a click on a QC tile opens the QC tab"]}
+  - {id: GUI-R-TAGS, title: "Tags: grid, 'Showing X of Y' = file rows", tests: ["replay:export-tags", "wd:e2e-tauri/app.test.mjs#run: Choose file"]}
+  - {id: GUI-R-TAGS-FILTERS, title: "Tags: filters commute, E-value monotone", tests: ["pw:p3.spec.ts#filters commute: the order they are set in changes neither", "pw:p3.spec.ts#a tighter E-value cutoff never adds rows"]}
+  - {id: GUI-R-TAGS-EXPORT, title: "Tags: export shown rows (TSV/CSV), Stitch/ALPS reads", tests: ["pw:p3.spec.ts#an export equals the view: its rows, its order, the shown", "pw:p3b.spec.ts#Stitch and ALPS reads equal what tools/tags_to_denovo.py"]}
+  - {id: GUI-R-TAGS-DBHIT, title: "Tags: database hit column and protein positions", tests: ["pw:dbhit.spec.ts#the Tags table names the protein", "vitest:spectrum/dbAlignment.test.tsx#the Database hit cell names the protein, its gene and the", "vitest:results/dbProteins.test.ts#has the three columns after fasta_hit, and every row names"]}
+  - {id: GUI-R-SPECTRUM, title: "Spectrum: ladder on the dumped peaks, navigation, zoom", tests: ["pw:p4a.spec.ts", "wd:e2e-tauri/app.test.mjs#spectrum"]}
+  - {id: GUI-R-SPECTRUM-ALIGN, title: "Spectrum: alignment on the database", tests: ["pw:dbhit.spec.ts#the Spectrum tab aligns the tags on it", "vitest:spectrum/dbAlignment.test.tsx#aligns the tags that hit one protein uniquely on its", "vitest:spectrum/alignment.test.ts#scan 11539: forward and reversed tags on one protein"]}
+  - {id: GUI-R-QC, title: "QC: summary tiles, sections, the file's MS/MS count and instrument shown", tests: ["replay:run-qc", "pw:qc-tiles.spec.ts", "vitest:results/qcPage.test.tsx"]}
+  - {id: GUI-R-SHIFT-PLACEMENTS, title: "Mass shifts › Placements = recon rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
+  - {id: GUI-R-SHIFT-TABLE, title: "Mass shifts › Mass-shift table = delta rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
+  - {id: GUI-R-SHIFT-RESIDUE, title: "Mass shifts › By residue (matrix, pooled tables, export)", tests: ["pw:residue-matrix.spec.ts#By residue: the rows and totals of the survey, most spectra", "pw:residue-matrix.spec.ts#writes the rows and columns shown, in the order shown", "pw:residue-matrix-pool.spec.ts#Pooled: four lens tables, rows and sums as the files pool"]}
+  - {id: GUI-R-SHIFT-IDS, title: "Mass shifts › Identifications (mzTab); idXML/mzid as file rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
+  - {id: GUI-R-SHIFT-GAPS, title: "Mass shifts: mass-gap chart (view, range, UniMod marks)", tests: ["pw:p4c.spec.ts#the mass-gap chart: thin sticks, Unimod marks, legend", "vitest:results/viewers.test.tsx#the three ranges: every gap", "vitest:results/viewers.test.tsx#draws one thin stick per gap peak in range"]}
+  - {id: GUI-R-SHIFT-SPECTRA, title: "Mass shifts: Spectra per mass shift, Mass-shift accounting", tests: ["replay:mass-shift"]}
+  - {id: GUI-R-SPECIES, title: "Species: Taxon ranking = file rows", tests: ["replay:species", "wd:e2e-tauri/windows.test.mjs#characterize"]}
+  - {id: GUI-R-SHORTLIST, title: "Shortlist: table = file rows, files reduced FASTA and engine configuration", tests: ["replay:db-reduction"]}
+  - {id: GUI-R-TRIAGE, title: "Triage: overview charts, filter, export, run summary", tests: ["replay:triage", "pw:triage-overview.spec.ts"]}
+  - {id: GUI-R-DIGEST, title: "Digest: Protease, Labels, Alkylation, Precursor mass gaps", tests: ["replay:characterize", "vitest:results/digest.app.test.tsx", "vitest:results/alkylationPanel.test.tsx"]}
+  - {id: GUI-R-GLYCO, title: "Glyco: table and filters", tests: ["replay:characterize", "pw:p4c.spec.ts"]}
+  - {id: GUI-R-SCANLINKS, title: "Scan cells open the Spectrum tab (Glyco, Triage, Mass shifts)", tests: ["pw:scan-links.spec.ts#Glyco: a click on the scan opens it in Spectrum", "pw:scan-links.spec.ts#Mass shifts placements: a click on the scan opens it", "vitest:results/scanLinks.test.tsx#Triage: the scan icon opens the row, as Enter does"]}
+  - {id: GUI-R-OPEN, title: "Open tags… / Open report… on a file from disk (sniffers)", tests: ["vitest:results/workflowOpen.app.test.tsx#Open report… on a cold start shows", "pw:p4c.spec.ts#opens a delta table in Mass shifts", "vitest:results/workflowOpen.app.test.tsx#opening B's tags after a QC run on A closes"]}
+  # ---- GUI: states (doc 7.3)
+  - {id: GUI-S-EMPTY, title: "Empty: 'No results yet' and the empty states of every tab", tests: ["pw:smoke.spec.ts#the e2e build starts on its fixture bridge with nothing run", "vitest:results/ResultTabs.test.tsx#the header offers both opens, locked while busy", "vitest:results/round10Minor.test.tsx#says the caveat of a tolerance in Da on an empty report too"]}
+  - {id: GUI-S-RUNNING, title: "Running: progress, run pill, locked actions", tests: ["pw:safety.spec.ts", "vitest:results/RunningPanel.test.tsx", "wd:e2e-tauri/app.test.mjs#cancel"]}
+  - {id: GUI-S-SUCCESS, title: "Success: toast, tabs of the workflow, checks after the run", tests: ["pw:workflow-tabs.spec.ts", "replay:export-tags"]}
+  - {id: GUI-S-PARTIAL, title: "Partial: 'Reports may be partial', 'Asked for, but not written', batch with failures", tests: ["vitest:results/round9.test.tsx#a QC report whose run failed shows", "vitest:results/workflowOpen.app.test.tsx#a requested report the run did not write gets no tab", "pw:batch.spec.ts#a three-file batch where run02 fails"]}
+  - {id: GUI-S-FAILURE, title: "Failure: banner with FASTag's reason, log, copy command; refusal (exit 11)", tests: ["pw:inspector.spec.ts", "pw:p1a.spec.ts", "wd:e2e-tauri/windows.test.mjs#refusal", "wd:e2e-real/visibility.test.mjs#refused input"]}
+  - {id: GUI-S-CANCELLED, title: "Cancelled: SIGTERM first, CLI ended, earlier outputs unchanged, only its temporary files removed, History status", tests: ["wd:e2e-tauri/app.test.mjs#cancel", "pw:safety.spec.ts", "vitest:run/RunBar.test.tsx#Cancel"]}
+  - {id: GUI-S-HUGE, title: "Huge table: 10M rows, at most 200 in the DOM; 1M rows first-rows time on the real backend", tests: ["pw:layout.spec.ts", "vitest:safety.test.tsx", "wd:e2e-tauri/app.test.mjs#1M-row"]}
+  - {id: GUI-S-WITHHELD, title: "Withheld: Outdated, Incomplete, Removed, Outputs overwritten", tests: ["vitest:adversarial/lifecycle.test.tsx#after a cancel or failure it stays withheld as incomplete", "vitest:safety.test.tsx#a cancelled run whose outputs the backend removed says so", "vitest:run/round6.app.test.tsx#opens the run that wrote the files last, and says so"]}
+  # ---- GUI: invariants (doc 7.4)
+  - {id: GUI-V-01, title: "Every output the CLI writes for a run is visible: a view, or a file row with Reveal/Open", tests: ["replay:every output", "wd:e2e-real/visibility.test.mjs#every output"]}
+  - {id: GUI-V-02, title: "The oracle knows every output option of the manifest", tests: ["node:e2e-real/oracle.test.mjs#every output-file option of the manifest has a view"]}
+  - {id: GUI-V-03, title: "Precursor charge check (-check_header_out) is a Digest section of its own (PR #164, B-1; was D-01)", tests: ["replay:every output", "vitest:results/f2.test.tsx#B-1"]}
+  - {id: GUI-V-04, title: "Alkylation from tags (-alkylation_tags_out) is a Digest section of its own (PR #164, B-1; was D-01)", tests: ["replay:every output", "vitest:results/f2.test.tsx#B-1"]}
+  - {id: GUI-N-01, title: "Tags: 'Showing X of Y' total = rows of the tags file", tests: ["replay:numbers", "wd:e2e-real/visibility.test.mjs#numbers"]}
+  - {id: GUI-N-02, title: "QC: the tiles show the file's values (count_ms2, instrument, whole tokens)", tests: ["replay:numbers", "pw:qc-tiles.spec.ts"]}
+  - {id: GUI-N-03, title: "Tables (shortlist, triage, placements, mass-shift, glyco): 'N rows' = file rows", tests: ["replay:numbers", "pw:workflow-counts.spec.ts"]}
+  - {id: GUI-N-04, title: "Species: ranking rows and top taxon = file", tests: ["replay:numbers"]}
+  - {id: GUI-N-05, title: "Overview figures = the reports (MS2 count, tags, calls)", tests: ["replay:Overview", "pw:overview.spec.ts"]}
+  - {id: GUI-N-06, title: "GUI run equals the CLI run: History argv re-run on the CLI gives byte-identical outputs", tests: ["wd:e2e-real/visibility.test.mjs#GUI run equals the CLI run"]}
+  # ---- GUI: round trips (doc 7.5)
+  - {id: GUI-RT-01, title: "Presets: save, load, diff over the workflow", tests: ["pw:setup.spec.ts#a preset saves its diff over the workflow and no paths", "vitest:setup/presetDiff.test.ts#a preset stores only the diff over its base, no input paths", "vitest:setup/presetDiff.test.ts#applying a preset gives its base plus its diff"]}
+  - {id: GUI-RT-02, title: "Export INI… writes the request; the CLI runs it", tests: ["pw:setup.spec.ts", "vitest:setup/setupScreen.app.test.tsx#Export INI"]}
+  - {id: GUI-RT-03, title: "Import settings from an INI (PR #165) restores the form", tests: ["vitest:setup/iniImport.test.ts", "vitest:setup/importSettings.app.test.tsx", "cargo:src/ini.rs#settings_files_are_read_and_written_only_as_settings", "cargo:src/drop.rs#a_dropped_ini_or_preset_file_is_a_settings_import", "pw:f1-setup-run.spec.ts#B-2"]}
+  - {id: GUI-RT-04, title: "History: Re-run sends the recorded params; Settings into form", tests: ["vitest:shell/history.app.test.tsx#Re-run starts the recorded run with its own parameters", "pw:history.spec.ts#Re-run records the same command line", "pw:history.spec.ts#Settings into form puts a recorded run back into Setup"]}
+  - {id: GUI-RT-05, title: "Copy command line = the argv Run starts = History argv", tests: ["pw:history.spec.ts#Copy command in History equals the argv the run was started", "vitest:setup/wizard.app.test.tsx#the command preview of step 4 is the command line Run starts", "vitest:setup/setupScreen.app.test.tsx#Copy command copies the command line the run is given"]}
+  - {id: GUI-RT-06, title: "Last-used session offered at start", tests: ["pw:safety.spec.ts#last-used is an offer: a fresh start runs with defaults", "vitest:safety.test.tsx#a fresh start runs with the defaults; the chip names"]}
+  # ---- GUI: keyboard, accessibility, themes, sizes (doc 7.6)
+  - {id: GUI-K-01, title: "Keyboard: views (Cmd/Ctrl+1..4), parameter search (Cmd/Ctrl+K, /), Help (F1), Escape", tests: ["pw:shell.spec.ts", "pw:parameter-search.spec.ts", "pw:help-navigation.spec.ts", "wd:e2e-tauri/app.test.mjs#help: keyboard"]}
+  - {id: GUI-K-02, title: "Keyboard: tabs (arrows, Home, End), table rows, Enter opens Spectrum", tests: ["vitest:results/ResultTabs.test.tsx#wraps with the arrows; Home and End go to the first and last", "pw:p3b.spec.ts#the active row moves by keyboard: arrows, PageDown/PageUp", "pw:p4a.spec.ts#Enter on a row opens its spectrum"]}
+  - {id: GUI-A11Y-01, title: "Roles and names: every control named, landmarks, live regions", tests: ["vitest:adversarial/a11y-ux.test.tsx", "replay:accessible names"]}
+  - {id: GUI-TH-01, title: "Light theme: every view renders", tests: ["pw:themes.spec.ts", "replay:theme"]}
+  - {id: GUI-TH-02, title: "Dark theme: every view renders, colours only change", tests: ["pw:themes.spec.ts", "replay:theme"]}
+  - {id: GUI-WS-01, title: "Minimum window 960x600: no sideways scroll, tabs reachable", tests: ["pw:layout.spec.ts", "pw:themes.spec.ts", "replay:window"]}
+  - {id: GUI-WS-02, title: "Default 1200x800 and large 1440x900+", tests: ["pw:setup.spec.ts#Setup in light and dark, no page scroll", "pw:shell.spec.ts#every view in light and dark, no page scroll", "pw:residue-matrix.spec.ts#the Mass shifts tab takes the window width, every site"]}
+  # ---- GUI: the owner's decisions (doc 7.8, output/ui-test-1.16.5/DECISIONS.md)
+  - {id: GUI-D-01, title: "Species ranking display: one rule, the CLI call's 200-spectrum cutoff on the spectra that contributed evidence; below it the ranking reads 'too little evidence' (decision 1)", tests: ["replay:decision 1a", "vitest:results/overview.test.ts#owner decision 1", "vitest:setup/proteomeHint.test.ts"]}
+  - {id: GUI-D-02, title: "No search database is suggested from a species ranking (decision 1)", tests: ["replay:decision 1b", "vitest:results/overview.test.ts#a database only from the decoy species call, never from a ranking"]}
+  - {id: GUI-D-03, title: "Run QC gives no verdict, and says whether the spectra are profile or centroided (decision 2)", tests: ["replay:decision 2"]}
+  - {id: GUI-D-04, title: "fasta_proteins stays 3 in the GUI: a Generate tags run with a Filter database sends -fasta_proteins 3 (decision 4)", tests: ["pending:a gui_ref case of Generate tags with a Filter database (-fasta, -fasta_proteins 3) and its live replay and real-app run; the mock test pw:dbhit.spec.ts does not assert the argv"]}
+  - {id: GUI-D-05, title: "CLI output identical to main (no 'Tags written' line; decision 5)", tests: ["ctest:baseline_identity_test", "case:^cli\\.x\\.determinism"]}
+  # ---- GUI: other flows (doc 7.7)
+  - {id: GUI-B-01, title: "Batch: add files/folder, run, summary table = per-file reports", tests: ["pw:batch-summary.spec.ts#Batch summary: one row per job, the CLI calls and the", "pw:wizard.spec.ts#a batch: after Continue, Batch, Add folder", "pw:setup.spec.ts#Batch is an input mode: Add files/folder"]}
+  - {id: GUI-B-02, title: "Batch with an SDRF: comparison states", tests: ["pw:sdrf.spec.ts#Batch SDRF: each job against its SDRF rows, field by field", "pw:sdrf.spec.ts#Batch SDRF: the corrections TSV equals the golden file"]}
+  - {id: GUI-B-03, title: "Batch on the real CLI (two files, one refused)", tests: ["pending:wd batch spec on the real app"]}
+  - {id: GUI-X-01, title: "Release build carries no mock or fixture code", tests: ["workflow:ui.yml#check:dist"]}
+  - {id: GUI-X-02, title: "Drops, native menu, close guard while busy", tests: ["pw:shell.spec.ts#drops go where their type belongs", "pw:shell.spec.ts#the top bar, the keyboard and the View menu switch", "pw:safety.spec.ts#the close guard asks, and Keep running keeps it"]}
+  - {id: GUI-X-03, title: "Pre-run checks (probe) and after-run checks", tests: ["pw:inspector.spec.ts#ion-trap probe: the Da red flag before the run", "pw:inspector.spec.ts#after it the ion-trap red flag and the re-run at 0.5 Da", "pw:inspector.spec.ts#a probe in flight holds Run"]}
+  - {id: GUI-X-04, title: "Help and documentation match the app", tests: ["pw:docs.spec.ts#the controls the documents name for a first run are in the", "pw:docs.spec.ts#name no control of the 1.15 window", "pw:help-navigation.spec.ts#the app bar Help opens the page of the screen shown"]}
+  - {id: GUI-X-05, title: "Feedback report", tests: ["pw:feedback.spec.ts#feedback: mark up, redact, save locally, preview equals the", "pw:feedback.spec.ts#a non-modal panel over the Spectrum tab, movable and"]}
+
+  # ---- platforms (doc 6)
+  - {id: PLAT-MAC-01, title: "macOS arm64: CLI spec suite (full)", tests: ["workflow:test-matrix.yml#macos-arm64"]}
+  - {id: PLAT-MAC-02, title: "macOS arm64: Playwright e2e build (Chromium, WebKit)", tests: ["workflow:gui-matrix.yml#gui-replay"]}
+  - {id: PLAT-MAC-03, title: "macOS arm64: real-output replay (outputs made on the runner)", tests: ["workflow:gui-matrix.yml#gui-replay"]}
+  - {id: PLAT-MAC-04, title: "macOS arm64: the real window (manual procedure)", tests: ["manual:real-window-macos"]}
+  - {id: PLAT-LNX-01, title: "Linux x64: CLI spec suite", tests: ["workflow:test-matrix.yml#linux-x64"]}
+  - {id: PLAT-LNX-02, title: "Linux arm64: CLI spec suite", tests: ["workflow:test-matrix.yml#linux-arm64"]}
+  - {id: PLAT-LNX-03, title: "Linux x64: real app (WebKitGTK) + real CLI via tauri-driver", tests: ["workflow:gui-matrix.yml#gui-linux"]}
+  - {id: PLAT-LNX-04, title: "Linux arm64: real app via tauri-driver", tests: ["pending:arm64 debug app build (ubuntu-22.04-arm) for tauri-driver"]}
+  - {id: PLAT-WIN-01, title: "Windows x64: CLI spec suite (release zip)", tests: ["workflow:test-matrix.yml#windows-x64"]}
+  - {id: PLAT-WIN-02, title: "Windows x64: installed app (WebView2) + bundled CLI via tauri-driver", tests: ["workflow:gui-matrix.yml#gui-windows"]}
+  - {id: PLAT-ALL-01, title: "Coverage report as a CI artifact (test-matrix.yml for the CLI, gui-matrix.yml for the GUI)", tests: ["workflow:test-matrix.yml#coverage", "workflow:gui-matrix.yml#coverage-gui"]}
+  - {id: PLAT-ALL-02, title: "The GUI matrix is a target of its own: feature-release tags vX.Y.0, PRs labelled gui-full-test, dispatch (one platform or all); never nightly or on every PR; locally npm run test:gui-matrix", tests: ["workflow:gui-matrix.yml#gui-full-test", "workflow:gui-matrix.yml#v[0-9]+", "node:e2e-real/gui-matrix.mjs#process.platform === 'darwin'"]}

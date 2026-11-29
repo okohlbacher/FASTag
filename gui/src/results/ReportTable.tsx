@@ -12,16 +12,16 @@ import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import DataTable, { type Column } from './DataTable'
 import { baseName } from '../digestReport'
 import { stripExt } from '../app/paths'
-import { pathKey } from '../run/batch'
-import { evalueText, spectrumHint } from '../ResultsTable'
+import { EVALUE_TITLE, evalueText, spectrumHint } from '../ResultsTable'
 import { PARAM_BY_NAME, choiceText, humanName } from '../paramLayout'
 import ReportHeader from './ReportHeader'
 import ProductFiles from './ProductFiles'
+import { ExportShown, exportName } from './exportRows'
 import { evidenceText, isKitCallKey, kitCallOf, reporterChannels, unassessedKits, type ReporterChannel } from './calls'
 import { SHIFT_MIN_DA, shortlistFacts } from './overview'
 import { UnshiftedLine, listedGap } from './unshifted'
 import TriageOverview, { NO_IDS } from './TriagePanel'
-import { OBSERVED_SHARE, TILE_KEYS, assessability, caveats, chargeBars, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass } from './qcModel'
+import { OBSERVED_SHARE, QC_HOW_TO_READ, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass } from './qcModel'
 import { BarChart, ResolutionChart, StackChart } from './QcCharts'
 import { QC_SECTION, QC_TILE_SECTION, focusHeading } from './tileLinks'
 import { IconChevron } from '../icons'
@@ -80,6 +80,8 @@ function useReport(path: string, gen = 0): { tsv: Tsv | null; error: string | nu
 /// tooltip, m/z to 4 decimals, RT in minutes).
 interface Format {
   label?: string
+  /// What the column holds: its header tooltip (M5, B m1).
+  head?: string
   text?(v: string): string
   title?(v: string): string | undefined
   num?: boolean
@@ -94,6 +96,10 @@ const REASON_WORDS: Record<string, string> = {
   decoy: 'a decoy entry'
 }
 
+/// The census status in words (tagged: a tag passed the E-value cutoff, as
+/// the glossary's Tagged spectrum).
+export const statusText = (v: string): string => v.replace(/_/g, ' ')
+
 /// The identified column (census_ids): 1 identified, 0 not, empty unknown
 /// (the CLI could not tell).
 export type IdState = 'identified' | 'not' | 'unknown'
@@ -105,42 +111,43 @@ export function idState(v: string | undefined): IdState {
 }
 
 const FORMATS: Record<string, Format> = {
-  spectrum: { label: 'Spectrum', text: (v) => spectrumHint(v) || v, title: (v) => v },
-  precursor_mz: { label: 'Precursor m/z', text: (v) => (isNum(v) ? Number(v).toFixed(4) : v), num: true },
-  rt: { label: 'RT (min)', text: (v) => (isNum(v) ? (Number(v) / 60).toFixed(2) : v), num: true },
-  ident_rank: { label: 'Rank' },
-  ident_score: { label: 'Identifiability', text: (v) => (isNum(v) ? Number(v).toFixed(3) : v) },
-  best_evalue: { label: 'Best E-value', text: evalueText, num: true },
-  pre_best_evalue: { label: 'Best E-value before filtering', text: evalueText, num: true },
-  evalue: { label: 'E-value', text: evalueText, num: true },
-  best_len: { label: 'Best tag length' },
+  spectrum: { label: 'Spectrum', head: 'The spectrum: its scan number (the full native ID in the cell tooltip).', text: (v) => spectrumHint(v) || v, title: (v) => v },
+  precursor_mz: { label: 'Precursor m/z', head: 'The m/z of the precursor ion the spectrum was recorded from.', text: (v) => (isNum(v) ? Number(v).toFixed(4) : v), num: true },
+  rt: { label: 'RT (min)', head: 'Retention time, in minutes.', text: (v) => (isNum(v) ? (Number(v) / 60).toFixed(2) : v), num: true },
+  ident_rank: { label: 'Rank', head: 'The spectrum\'s place in the ranking by identifiability (1 = most identifiable).' },
+  ident_score: { label: 'Identifiability', head: 'How identifiable the spectrum looks from its tags, 0 to 1 (higher is better); an experimental ranking, not a quality call.', text: (v) => (isNum(v) ? Number(v).toFixed(3) : v) },
+  best_evalue: { label: 'Best E-value', head: `The E-value of the spectrum's best tag. ${EVALUE_TITLE}`, text: evalueText, num: true },
+  pre_best_evalue: { label: 'Best E-value before filtering', head: `The best tag's E-value before the database filter removed tags. ${EVALUE_TITLE}`, text: evalueText, num: true },
+  evalue: { label: 'E-value', head: EVALUE_TITLE, text: evalueText, num: true },
+  best_len: { label: 'Best tag length', head: 'Residues in the best tag (lowest E-value).' },
   // database-10: in words, as MANUAL 3 names them.
-  max_len: { label: 'Longest tag' },
-  res_cover: { label: 'Residues covered' },
-  pre_best_len: { label: 'Best tag length before filtering' },
-  best_min_conf: { label: 'Lowest residue confidence' },
-  best_mean_conf: { label: 'Mean residue confidence' },
-  pre_best_mean_conf: { label: 'Mean residue confidence before filtering' },
-  best_tic: { label: 'Tag intensity' },
-  tag_cover: { label: 'Tag coverage (m/z)' },
-  pre_tag_cover: { label: 'Tag coverage before filtering' },
-  charge_given: { label: 'Charge given' },
-  charge_used: { label: 'Charge' },
-  index: { label: 'Index' },
-  n_peaks: { label: 'Peaks' },
-  n_peaks_kept: { label: 'Peaks kept' },
-  n_edges: { label: 'Residue steps' },
-  n_compl: { label: 'Complement pairs' },
-  int_gini: { label: 'Intensity spread (Gini)' },
+  max_len: { label: 'Longest tag', head: 'Residues in the longest reported tag.' },
+  res_cover: { label: 'Residues covered', head: 'Residues of the peptide the reported tags cover together; comparable with the peptide length.' },
+  pre_best_len: { label: 'Best tag length before filtering', head: 'Residues in the best tag before the database filter.' },
+  best_min_conf: { label: 'Lowest residue confidence', head: 'The weakest step score of the best tag, from 0 to 1.' },
+  best_mean_conf: { label: 'Mean residue confidence', head: 'The average step score of the best tag, from 0 to 1.' },
+  pre_best_mean_conf: { label: 'Mean residue confidence before filtering', head: 'The average step score of the best tag before the database filter, from 0 to 1.' },
+  best_tic: { label: 'Tag intensity', head: 'The summed intensity of the best tag\'s peaks.' },
+  tag_cover: { label: 'Tag coverage (m/z)', head: 'The m/z range covered by the reported tags together.' },
+  pre_tag_cover: { label: 'Tag coverage before filtering', head: 'The m/z range covered by the tags before the database filter.' },
+  charge_given: { label: 'Charge given', head: 'The precursor charge the file states (0 = none).' },
+  charge_used: { label: 'Precursor charge', head: 'The precursor charge FASTag used (2 when the file states none).' },
+  index: { label: 'Index', head: 'The spectrum\'s position in the input.' },
+  n_peaks: { label: 'Peaks', head: 'Peaks in the spectrum (positive intensity).' },
+  n_peaks_kept: { label: 'Peaks kept', head: 'Peaks left after the precursor cut, deisotoping and the peak budget.' },
+  n_edges: { label: 'Residue steps', head: 'Pairs of peaks one residue mass apart, over all fragment charges.' },
+  n_compl: { label: 'Complement pairs', head: 'Kept peaks whose complement (precursor minus the peak) is there too.' },
+  int_gini: { label: 'Intensity spread (Gini)', head: 'How unevenly the intensity is spread over the peaks, 0 (even) to 1.' },
   // Census 4: summed intensity and Xrea (Na & Paek 2006) of the peaks as read.
-  tic: { label: 'Total ion current', text: (v) => (isNum(v) ? Number(v).toPrecision(4) : v), num: true },
-  xrea: { label: 'Xrea' },
-  n_found: { label: 'Tags found' },
-  n_reported: { label: 'Tags reported' },
+  tic: { label: 'Total ion current', head: 'Total ion current: the summed intensity of the spectrum\'s peaks (positive, finite), as read, before any processing.', text: (v) => (isNum(v) ? Number(v).toPrecision(4) : v), num: true },
+  xrea: { label: 'Xrea', head: 'Xrea (Na and Paek, 2006): how unevenly the intensity is spread over the peaks, 0 to below 1; high when a few strong peaks of similar height stand over many weak ones, 0 for equal intensities.' },
+  n_found: { label: 'Tags found', head: 'Tags found in the spectrum before the database filter.' },
+  n_reported: { label: 'Tags reported', head: 'Tags written to the tags table for the spectrum.' },
   // The CLI's tag status (tagged, no tags, ...), not the identification.
-  status: { label: 'Tag status', text: (v) => v.replace(/_/g, ' ') },
+  status: { label: 'Tag status', head: 'tagged: a tag at or below the E-value cutoff; placed: placed on the database; no tags, too few peaks, filtered and others: why there is none.', text: (v) => statusText(v) },
   identified: {
     label: 'Identified',
+    head: 'Whether the identifications given name this spectrum: yes, no, or unknown.',
     text: (v) => {
       const s = idState(v)
       return s === 'identified' ? 'yes' : s === 'not' ? 'no' : 'unknown'
@@ -148,11 +155,76 @@ const FORMATS: Record<string, Format> = {
     num: false
   },
   // -census_ids: an unidentified spectrum with a tag at or below the triage E-value.
-  triage: { label: 'Triage candidate', text: (v) => (v === '1' ? 'yes' : v === '0' ? 'no' : ''), num: false },
-  accession: { label: 'Accession' },
-  kept: { label: 'Kept', text: (v) => (v === '1' ? '✓' : v === '0' ? '–' : v), num: false },
-  reason: { label: 'Reason', text: (v) => REASON_WORDS[v] ?? v.replace(/_/g, ' ') },
-  nsaf: { label: 'NSAF', text: (v) => (isNum(v) ? Number(v).toPrecision(3) : v) }
+  triage: { label: 'Triage candidate', head: 'Not identified, with a tag at or below the Triage E-value: for a second search.', text: (v) => (v === '1' ? 'yes' : v === '0' ? 'no' : ''), num: false },
+  accession: { label: 'Accession', head: 'The protein\'s database identifier.' },
+  kept: { label: 'Kept', head: 'Whether the protein is kept on the shortlist.', text: (v) => (v === '1' ? '✓' : v === '0' ? '–' : v), num: false },
+  reason: { label: 'Reason', head: 'Why the protein is kept or not.', text: (v) => REASON_WORDS[v] ?? v.replace(/_/g, ' ') },
+  nsaf: { label: 'NSAF', head: 'Normalized spectral abundance factor: spectra per protein length, normalized over the shortlist.', text: (v) => (isNum(v) ? Number(v).toPrecision(3) : v) }
+}
+
+/// B m7: the columns of the survey's per-spectrum table (-delta_spectra_out,
+/// README) and of the accounting, in words: their header tooltips, and a
+/// label where the plain words of the column name mislead.
+const AUTO_HEAD: Record<string, string> = {
+  delta: 'The mass shift (Da): precursor mass minus peptide mass.',
+  row: 'The row of the mass-shift table this spectrum counts in (- for none).',
+  interp: 'What the shift could be: sub: a substitution, mod: a modification; ? or unexplained: none.',
+  peptide: 'The database peptide the tag is placed on.',
+  site: 'The residue of the best-scoring site.',
+  site_pos: 'The position of that site in the peptide (1-based).',
+  localized: 'The site class when the shift is localized; - when it is not, or exact.',
+  loc_evidence: 'Site-determining ions or peaks for the localization.',
+  delta_full: 'The mass shift (Da), unrounded.',
+  tag: 'The tag that was placed.',
+  protein: 'The database protein.',
+  pos: 'Where the tag starts in the peptide (1-based).',
+  orientation: 'forward: read as a y ion series; reversed: read as b ions.',
+  gap_side: 'The side of the tag the mass gap is on: N, C, or - when exact.',
+  flank: 'precursor: the flank is the precursor less a fragment (where an isotope or charge error lands); fragment: a fragment mass.',
+  region: 'The residues (1-based) the shift may sit on.',
+  charge: 'The precursor charge used.',
+  charge_source: 'Where the charge comes from: given by the file, inferred, or assumed 2+.',
+  precursor_isotope: 'The precursor isotope offset of the tagged hypothesis.',
+  loc_class: 'How the site was decided: fragment, sequence, ambiguous, unlocalized, or -.',
+  loc_score: 'The score of the best site.',
+  loc_ties: 'Other sites with the same score.',
+  loc_excluded: 'Loss satellites not counted for the localization.',
+  null_class: 'The site class on shifted peaks (the false-localization null), when that check was on.',
+  null_evidence: 'The site evidence on shifted peaks (the false-localization null).',
+  obs_class: 'The observation class of the spectrum (see Help, Mass-shift survey).',
+  obs_detail: 'The detail of that class.',
+  n_placements: 'Placements of the selected tag on the database.',
+  n_exact: 'Of them, placements without a mass shift.',
+  n_gapped: 'Of them, placements with a mass shift.',
+  n_peptides: 'Distinct peptides among them (I and L counted as one).',
+  tag_support: 'Other placed tags of the spectrum that agree: same peptide, shift within 0.05 Da.',
+  tags_placed: 'Tags of the spectrum placed on the database.',
+  placements: 'Every placement: protein|peptide|position|forward or reversed|shift.',
+  res_cover_exact: '1 when every tag was placed exactly (Residues covered is then exact); 0 when it is a lower bound.',
+  key: 'What is counted.',
+  value: 'The count or value.',
+  n: 'What the value is out of.',
+  description: 'The row in words.'
+}
+const AUTO_LABEL: Record<string, string> = {
+  interp: 'Interpretation',
+  pos: 'Tag start',
+  loc_evidence: 'Site evidence',
+  delta_full: 'Shift (unrounded)',
+  obs_class: 'Observation class',
+  obs_detail: 'Observation detail',
+  n_exact: 'Exact placements',
+  n_gapped: 'Shifted placements',
+  n_placements: 'Placements',
+  n_peptides: 'Peptides',
+  null_class: 'Null site class',
+  null_evidence: 'Null site evidence',
+  loc_class: 'Site class',
+  loc_score: 'Site score',
+  loc_ties: 'Site ties',
+  loc_excluded: 'Satellites left out',
+  res_cover_exact: 'Residues covered exactly',
+  delta: 'Shift (Da)'
 }
 
 /// The columns of a table, numbers right-aligned and sorted as numbers.
@@ -163,10 +235,11 @@ function columnsOf(tsv: Tsv): Column[] {
     const raw = (i: number): string => tsv.rows[i][j] ?? ''
     return {
       id: c,
-      label: f.label ?? headText(c),
+      label: f.label ?? AUTO_LABEL[c] ?? headText(c),
+      title: f.head ?? AUTO_HEAD[c],
       num,
       mono: c === 'accession',
-      text: f.text ? (i: number) => f.text!(raw(i)) : raw,
+      text: f.text ? (i: number) => f.text!(raw(i)) : c === 'interp' ? (i: number) => (raw(i).trim() === '?' ? 'unexplained' : raw(i)) : raw,
       // A blank cell is no value: it sorts last, not as 0 (Number('')).
       key: num ? (i: number) => (raw(i).trim() === '' ? NaN : Number(raw(i))) : undefined,
       cellTitle: f.title ? (i: number) => f.title!(raw(i)) : undefined,
@@ -239,7 +312,7 @@ export function qcKeyText(key: string): string {
   m = /^count_ms(\d)_(.+)$/.exec(key)
   if (m) return `MS${m[1]} spectra, ${m[2]}`
   m = /^analyzer_source_(.+)$/.exec(key)
-  if (m) return `Analyzer class from ${m[1] === 'none' ? 'nothing (unknown)' : m[1] === 'run' ? 'the run default' : `the ${m[1]}`}`
+  if (m) return `Analyser class from ${m[1] === 'none' ? 'nothing (unknown)' : m[1] === 'run' ? 'the run default' : `the ${m[1]}`}`
   m = /^activation_(.+)$/.exec(key)
   if (m) return `Activation: ${m[1]}`
   m = /^charge_(.+)$/.exec(key)
@@ -263,7 +336,7 @@ export interface QcLine {
   empty: boolean
 }
 
-const pct = (v: string): string => (isNum(v) ? `${(Number(v) * 100).toFixed(1)}%` : v)
+const pct = (v: string): string => (isNum(v) ? `${(Number(v) * 100).toFixed(1)} %` : v)
 
 export function qcLines(rows: QcRow[]): QcLine[] {
   const byKey = new Map(rows.map((r) => [r.key, r]))
@@ -299,8 +372,8 @@ export function qcSummary(rows: QcRow[]): { label: string; value: string; title?
   const tagged = get('ms2_tagged_e001')
   if (yieldRow && isNum(yieldRow.value))
     out.push({
-      label: 'Tagged (E ≤ 0.01)',
-      value: `${(Number(yieldRow.value) * 100).toFixed(1)}%${tagged && isNum(tagged.value) ? ` (${fmtInt(Number(tagged.value))})` : ''}`,
+      label: 'Strong tag (E ≤ 0.01)',
+      value: `${(Number(yieldRow.value) * 100).toFixed(1)} %${tagged && isNum(tagged.value) ? ` (${fmtInt(Number(tagged.value))})` : ''}`,
       title: yieldRow.desc
     })
   for (const [k, label] of [
@@ -332,7 +405,9 @@ export function qcSummary(rows: QcRow[]): { label: string; value: string; title?
     out.push(
       why
         ? { label: 'Isobaric kit', value: 'Not assessable', title: `No kit could be assessed${why.length ? `: ${why.join('; ')}` : ''}.` }
-        : { label: 'Isobaric kit', value: kits.value === 'none' ? 'none found' : kits.value.replace(/,/g, ', '), title: kits.desc }
+        : kits.value === 'none'
+          ? { label: 'Isobaric kit', value: 'None seen', title: noKitNote(rows) ?? kits.desc }
+          : { label: 'Isobaric kit', value: kits.value.replace(/,/g, ', '), title: kits.desc }
     )
   return out
 }
@@ -341,7 +416,7 @@ export function qcSummary(rows: QcRow[]): { label: string; value: string; title?
 /// in the table. The yield's count goes with the yield.
 const SUMMARY_KEYS: Record<string, string[]> = {
   'MS2 spectra': ['count_ms2'],
-  'Tagged (E ≤ 0.01)': ['tag_yield', 'ms2_tagged_e001'],
+  'Strong tag (E ≤ 0.01)': ['tag_yield', 'ms2_tagged_e001'],
   Instrument: ['instrument_model'],
   Serial: ['instrument_serial_number'],
   Started: ['start_timestamp'],
@@ -351,7 +426,7 @@ export const summaryKeys = (summary: { label: string }[]): Set<string> => new Se
 
 /// The QC page: headline tiles, small charts of the distributions, and every
 /// other row behind one "All values" disclosure (qcModel.ts, QcCharts.tsx).
-function QcView({ tsv }: { tsv: Tsv }): JSX.Element {
+function QcView({ tsv, path }: { tsv: Tsv; path: string }): JSX.Element {
   const rows = useMemo(() => qcRows(tsv), [tsv])
   const summary = useMemo(() => qcSummary(rows), [rows])
   const model = useMemo(() => {
@@ -390,6 +465,11 @@ function QcView({ tsv }: { tsv: Tsv }): JSX.Element {
   }
   return (
     <div className="qc-view">
+      {model.tiles.length > 0 && (
+        <p className="hint qc-read" data-testid="qc-how-to-read">
+          {QC_HOW_TO_READ}
+        </p>
+      )}
       {model.tiles.length > 0 && (
         <dl className="qc-strip qc-tiles" aria-label="QC summary">
           {model.tiles.map((x) => {
@@ -495,11 +575,14 @@ function QcView({ tsv }: { tsv: Tsv }): JSX.Element {
           <div className="qc-pair">
             {model.assess.length > 0 && !assessAll && (
               <StackChart
-                caption="MS2 that can show reporter ions"
+                caption="Could reporter ions be checked? Assessable: MS2 with peaks, not read in an ion trap, whose scan (without a scan range, its lowest peak) starts at least 0.5 Da below the reporter region"
                 rowName="Family"
                 stacks={model.assess}
                 relative
-                end={(s) => `${pctText((s.segments.find((g) => g.id === 'assessable')?.value ?? 0) / s.total)} of ${fmtInt(s.total)}`}
+                // C-M8: the CLI's rule (RunQC assessReporters): peaks, the scan
+                // starting below the family's reporters, not an ion trap. The
+                // other parts of the bar say why the rest are not assessable.
+                end={(s) => `${fmtInt(s.segments.find((g) => g.id === 'assessable')?.value ?? 0)} of ${fmtInt(s.total)} assessable`}
                 summary={model.assess.map((s) => `${s.label}: ${s.segments.map((g) => `${g.label} ${fmtInt(g.value)}`).join(', ')}`).join('; ')}
               />
             )}
@@ -508,11 +591,11 @@ function QcView({ tsv }: { tsv: Tsv }): JSX.Element {
                 caption="Share of the assessable MS2 with each reporter channel"
                 bars={model.channels.channels.map((c) => ({ id: c.label, label: c.label, value: c.seen ?? c.share ?? 0, share: c.share, n: c.assessable, muted: c.observed === false || (c.observed == null && (c.share ?? 0) < OBSERVED_SHARE) }))}
                 xTitle="channel"
-                rule={{ at: OBSERVED_SHARE, label: `seen: ${OBSERVED_SHARE * 100}%` }}
+                rule={{ at: OBSERVED_SHARE, label: `seen: ${OBSERVED_SHARE * 100} %` }}
                 legend={[
                   { tone: 'peaks', label: 'seen' },
                   { tone: 'muted', label: 'not seen' },
-                  { tone: 'muted', shape: 'rule', label: `seen threshold (${OBSERVED_SHARE * 100}% of the MS2)` }
+                  { tone: 'muted', shape: 'rule', label: `seen threshold (${OBSERVED_SHARE * 100} % of the MS2)` }
                 ]}
                 tableLabel="Reporter channels"
                 tip={(b) => {
@@ -532,14 +615,14 @@ function QcView({ tsv }: { tsv: Tsv }): JSX.Element {
               >
                 <p className="footnote">
                   Seen: the reporter ion within 20 ppm at 3× the median peak or more.
-                  {model.channels.partial && ' Older report: shares only, no per-channel counts; only the channels seen in 20% of the MS2 or more are listed.'}
+                  {model.channels.partial && ' Older report: shares only, no per-channel counts; only the channels seen in 20 % of the MS2 or more are listed.'}
                 </p>
               </BarChart>
             )}
           </div>
         </section>
       )}
-      <AllValues groups={model.groups} />
+      <AllValues groups={model.groups} path={path} />
     </div>
   )
 }
@@ -560,7 +643,7 @@ function ResolutionNotes({ classes }: { classes: ResClass[] }): JSX.Element {
 
 /// Every row the page does not say on a tile or as the kit call (its
 /// channel counts are the channel chart's Table view), grouped, with a filter.
-function AllValues({ groups }: { groups: QcGroup[] }): JSX.Element | null {
+function AllValues({ groups, path }: { groups: QcGroup[]; path: string }): JSX.Element | null {
   const [all, setAll] = useState(false)
   const [filter, setFilter] = useState('')
   const total = groups.reduce((n, g) => n + g.lines.length, 0)
@@ -568,6 +651,7 @@ function AllValues({ groups }: { groups: QcGroup[] }): JSX.Element | null {
   const hidden = groups.reduce((n, g) => n + g.lines.filter((l) => l.empty).length, 0)
   const f = filter.trim().toLowerCase()
   const match = (l: QcLine): boolean => f === '' || `${l.label} ${l.key} ${l.value}`.toLowerCase().includes(f)
+  const shownLines = groups.flatMap((g) => g.lines.filter((l) => (all || !l.empty) && match(l)).map((l) => ({ g: g.name, l })))
   return (
     <details className="qc-all">
       <summary className="section-label">All values ({fmtInt(total)})</summary>
@@ -578,6 +662,11 @@ function AllValues({ groups }: { groups: QcGroup[] }): JSX.Element | null {
             <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show {hidden} empty {hidden === 1 ? 'row' : 'rows'}
           </label>
         )}
+        {/* B-3: the values the filter shows, as the report has them. */}
+        <ExportShown
+          spec={{ name: exportName(path, 'values_shown'), head: ['group', 'key', 'value', 'n', 'description'], row: (i) => [shownLines[i].g, shownLines[i].l.key, shownLines[i].l.value, shownLines[i].l.n, shownLines[i].l.desc] }}
+          ids={() => shownLines.map((_, i) => i)}
+        />
       </div>
       {groups.map((g) => {
         const lines = g.lines.filter((l) => (all || !l.empty) && match(l))
@@ -649,7 +738,7 @@ function ReporterChannels({ channels }: { channels: ReporterChannel[] }): JSX.El
               <td className="num mono">{c.mz == null ? '–' : c.mz.toFixed(4)}</td>
               <td className="num mono">{c.seen == null ? '–' : fmtInt(c.seen)}</td>
               <td className="num mono">{fmtInt(c.assessable)}</td>
-              <td className="num mono">{c.share == null ? '–' : `${(c.share * 100).toFixed(1)}%`}</td>
+              <td className="num mono">{c.share == null ? '–' : `${(c.share * 100).toFixed(1)} %`}</td>
             </tr>
           ))}
         </tbody>
@@ -738,7 +827,7 @@ function ShortlistNotes({ notes }: { notes: string[] }): JSX.Element | null {
   )
 }
 
-function ShortlistView({ tsv, files }: { tsv: Tsv; files: { label: string; path: string }[] }): JSX.Element {
+function ShortlistView({ tsv, files, path }: { tsv: Tsv; files: { label: string; path: string }[]; path: string }): JSX.Element {
   const columns = useMemo(() => columnsOf(tsv), [tsv])
   const kept = tsv.columns.indexOf('kept')
   const reason = tsv.columns.indexOf('reason')
@@ -761,7 +850,7 @@ function ShortlistView({ tsv, files }: { tsv: Tsv; files: { label: string; path:
       </p>
       <ShortlistNotes notes={tsv.notes} />
       <ProductFiles files={files} label="Shortlist files" />
-      <DataTable label="Protein shortlist" columns={columns} ids={ids} total={tsv.rows.length} keep={tsv} />
+      <DataTable label="Protein shortlist" columns={columns} ids={ids} total={tsv.rows.length} keep={tsv} exportAs={rawExport(tsv, path, 'shortlist_shown')} />
     </>
   )
 }
@@ -827,17 +916,14 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
   async function exportShown(): Promise<void> {
     setSaved(null)
     const suffix = filter === 'candidates' ? 'triage_candidates' : filter === 'all' ? 'all' : filter
-    const dest = await window.fastag.saveFile(`${stripExt(path)}.${suffix}.tsv`, ['tsv'])
-    if (!dest) return
-    if (pathKey(dest) === pathKey(path)) {
-      setSaved({ ok: false, text: `Not written: ${dest} is the table shown. Choose another name.` })
-      return
-    }
+    // The rows as shown now, before the save dialog (review round 3).
     const clean = (v: string): string => v.replace(/[\t\r\n]+/g, ' ')
     const order = shownOrder.current && shownOrder.current.length === ids.length ? shownOrder.current : Array.from(ids)
     const text = [tsv.columns.join('\t'), ...order.map((i) => tsv.rows[i].map((v) => clean(v ?? '')).join('\t'))].join('\n') + '\n'
+    const dest = await window.fastag.saveFile(`${stripExt(path)}.${suffix}.tsv`, ['tsv'])
+    if (!dest) return
     try {
-      await window.fastag.writeSummary(dest, text, [path])
+      await window.fastag.writeSummary(dest, text)
       setSaved({ ok: true, text: `${fmtInt(order.length)} rows written to ${dest}, in the order shown.` })
     } catch (e) {
       setSaved({ ok: false, text: `Could not write the rows: ${e instanceof Error ? e.message : String(e)}` })
@@ -851,7 +937,7 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
       <p className="report-sum">
         {fmtInt(tsv.rows.length)} MS2 spectra{scored ? ', ranked by how identifiable they are' : ' in file order (no identifiability score)'}
         {trc >= 0 && <>; {fmtInt(count('candidates'))} triage candidates</>}
-        {counts.length > 0 && <>; tag status: {counts.map(([k, n]) => `${fmtInt(n)} ${k.replace(/_/g, ' ')}`).join(', ')}</>}.
+        {counts.length > 0 && <>; tag status: {counts.map(([k, n]) => `${fmtInt(n)} ${statusText(k)}`).join(', ')}</>}.
       </p>
       <div className="row tight" role="group" aria-label="Show">
         {FILTERS.map((f) => (
@@ -893,9 +979,14 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
   )
 }
 
+/// The export of a report's shown rows in its own columns, as the file has them (B-3).
+function rawExport(tsv: Tsv, path: string, what: string): { name: string; head: string[]; row(id: number): string[] } {
+  return { name: exportName(path, what), head: tsv.columns, row: (i) => tsv.columns.map((_, j) => tsv.rows[i][j] ?? '') }
+}
+
 /// @p shift: the gap column of a mass-shift table (Spectra per mass shift's
 /// delta): its rows under SHIFT_MIN_DA are not listed, and counted under it.
-function GenericView({ tsv, label, shift }: { tsv: Tsv; label: string; shift?: string }): JSX.Element {
+function GenericView({ tsv, label, shift, path }: { tsv: Tsv; label: string; shift?: string; path: string }): JSX.Element {
   const columns = useMemo(() => columnsOf(tsv), [tsv])
   const at = shift ? tsv.columns.indexOf(shift) : -1
   const ids = useMemo(() => {
@@ -904,7 +995,7 @@ function GenericView({ tsv, label, shift }: { tsv: Tsv; label: string; shift?: s
   }, [tsv, at])
   return (
     <>
-      <DataTable label={label} columns={columns} ids={ids} total={ids.length} keep={tsv} empty={at >= 0 && ids.length === 0 ? `No row with a shift: every gap is under ${SHIFT_MIN_DA} Da.` : undefined} />
+      <DataTable label={label} columns={columns} ids={ids} total={ids.length} keep={tsv} empty={at >= 0 && ids.length === 0 ? `No row with a shift: every gap is under ${SHIFT_MIN_DA} Da.` : undefined} exportAs={rawExport(tsv, path, 'shown')} />
       {at >= 0 && <UnshiftedLine n={tsv.rows.length - ids.length} />}
     </>
   )
@@ -959,13 +1050,13 @@ export default function ReportTable({ kind, title: given, path, gen, files = [],
       ) : !tsv ? (
         <p className="muted">Reading…</p>
       ) : kind === 'qc' ? (
-        <QcView tsv={tsv} />
+        <QcView tsv={tsv} path={path} />
       ) : kind === 'shortlist' ? (
-        <ShortlistView tsv={tsv} files={files} />
+        <ShortlistView tsv={tsv} files={files} path={path} />
       ) : kind === 'triage' ? (
         <TriageView tsv={tsv} path={path} openSpectrum={openSpectrum} params={params} summaryPath={summaryPath} summaryGen={summaryGen} />
       ) : (
-        <GenericView tsv={tsv} label={baseName(path)} shift={shift} />
+        <GenericView tsv={tsv} label={baseName(path)} shift={shift} path={path} />
       )}
     </div>
   )

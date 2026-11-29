@@ -22,7 +22,7 @@
 //   E2E_OUT      a folder for tauri-driver-<mode>.json, the recorded gates
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, createWriteStream } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { once } from 'node:events'
@@ -243,21 +243,33 @@ test('cancel: a Cancel mid-run ends the CLI and leaves no truncated output', { t
       await until(`the input probe to end (${CLI_PATTERN})`, () => !cliAlive(), 120000, 100)
       await runOn(s, input)
       const cancel = await s.button('Cancel', 60000)
-      // The CLI has opened -out (FASTag.cpp opens it before the first
-      // spectrum): the cleanup then has something to remove.
-      await until(`the partial ${basename(out)}`, () => existsSync(out), 60000)
+      // The run is under way: the app shows the CLI's progress past the
+      // first spectrum (FASTAG_PROGRESS done >= 1, the Run progress bar).
+      // Not a file: with atomic outputs (#168) the CLI writes under a
+      // temporary name and puts nothing at -out before the run succeeds, so
+      // where its files are says nothing reliable about the run.
+      const underWay = () =>
+        s.exec(`return [...document.querySelectorAll('[role=progressbar][aria-label="Run progress"]')].some((e) => Number(e.getAttribute('aria-valuenow')) >= 1)`)
+      await until('the run progress past its first spectrum', underWay, 120000, 100)
       assert.ok(cliAlive(), 'the CLI is not running when Cancel is clicked')
       const t0 = Date.now()
       await s.click(cancel)
+      // Cancel always asks (Stop now / Keep running).
+      await s.click(await s.button('Stop now', 10000))
       const end = await until('the run to end', async () => {
         const l = await lastRun(s)
-        if (/^Cancelled/m.test(l) || /partial outputs removed/.test(l)) return 'cancelled'
+        if (/^Cancelled/m.test(l)) return 'cancelled'
         if (/Showing [\d,]+ of/.test(await s.bodyText())) return 'finished'
         return null
       }, 60000)
       assert.equal(end, 'cancelled', `the run finished before the Cancel took effect${MODE === 'real' ? ': raise E2E_CANCEL_COPIES' : ''}`)
-      assert.match(await lastRun(s), /partial outputs removed/)
-      assert.ok(!existsSync(out), `${out} survived the cancel`)
+      // Nothing at an output path is deleted (the CLI writes to a temporary
+      // file and renames it once finished; one that writes in place leaves
+      // its partial table, marked incomplete); no staged file stays.
+      assert.ok(!readdirSync(dirname(out)).some((n) => n.includes('.fastag-tmp-')), 'a staged file survived the cancel')
+      // The real CLI renames -out into place only when the run succeeds: a
+      // cancelled run leaves nothing at the fresh -out (the stub writes in place).
+      if (MODE === 'real') assert.ok(!existsSync(out), `a cancelled run left ${basename(out)} at its final path`)
       await until(`no ${CLI_PATTERN} process`, () => !cliAlive(), 5000, 100)
       gates.cancel = { end, cliGoneMs: Date.now() - t0 }
     } finally {

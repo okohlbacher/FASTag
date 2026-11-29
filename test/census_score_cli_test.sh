@@ -135,7 +135,7 @@ refused() {  # name variant pattern before_output
   grep -q -- "$3" "$d/log" || { cat "$d/log" >&2; fail "(g) $2: no message '$3'"; }
   [ ! -e "$d/tags.census.tsv" ] || fail "(g) $2: a census was written"
   if [ "$4" = before ]; then [ ! -e "$d/tags.tsv" ] || fail "(g) $2: output written before the refusal"
-  else cmp -s "$TMP/plain/tags.tsv" "$d/tags.tsv" || fail "(g) $2: the other outputs are not complete"; fi
+  else [ ! -e "$d/tags.tsv" ] || fail "(g) $2: a refused run kept its outputs (1.16.6: a failed run keeps none)"; fi
 }
 refused wr wrongrun "names the run 'other_run'" before
 refused nt notd "no target/decoy annotation" before

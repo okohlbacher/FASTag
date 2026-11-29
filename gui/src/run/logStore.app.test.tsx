@@ -37,6 +37,9 @@ describe('a Log batch re-renders only the log drawer', () => {
     await click(runButton())
     await click(c.querySelector('.logdrawer .drawer-toggle')!)
     expect((c.querySelector('pre.log') as HTMLElement).hidden).toBe(false)
+    // The spectra file's check on disk (debounced 200 ms) has answered: its
+    // render is the form's, not the log's.
+    await act(async () => new Promise((r) => setTimeout(r, 400)))
     const before = { ...renders }
     const lines = Array.from({ length: 500 }, (_, i): [string, boolean] => [`Warning: spectrum ${i} has no charge`, true])
     await act(async () => mock.emitEvent(mock.lastRunId, { kind: 'log', lines }))
