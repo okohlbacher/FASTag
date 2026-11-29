@@ -266,6 +266,9 @@ test('the action bar wraps the plan above Back, Run and Next with Help open at 1
   })
   const toast = page.getByRole('status', { name: 'Run finished' })
   await expect(toast).toBeVisible()
+  // The notices follow the shown view's bar once a frame (Notices.tsx
+  // useAboveActionbar): measure after the frame the switch to Setup asked for.
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))))
   const t = (await toast.boundingBox())!
   const b2 = (await bar.boundingBox())!
   expect(t.y + t.height).toBeLessThanOrEqual(b2.y + 0.5)
