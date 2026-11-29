@@ -145,7 +145,7 @@ if [ "$WINDOWS" = 0 ]; then
   run "$R" "$TMP/fixture.taxdb" FASTAG_UNUSED=1  # qc.tsv back
   before=$(sums "$R" | grep -v run.log)
   for sig in TERM INT; do
-    ( cd "$R" && exec env FASTAG_TEST_HOLD_BEFORE_COMMIT=60 "$BIN" -in "$IN" "${OUTS[@]}" -taxdb "$TMP/fixture.taxdb" \
+    ( cd "$R" && exec env FASTAG_TEST_HOLD_BEFORE_COMMIT=300 "$BIN" -in "$IN" "${OUTS[@]}" -taxdb "$TMP/fixture.taxdb" \
         "${TOL[@]}" > "$TMP/sig-$sig.log" 2>&1 ) &
     pid=$!
     for _ in $(seq 1 600); do grep -q "FASTAG_TEST hold_before_commit" "$TMP/sig-$sig.log" 2>/dev/null && break; sleep 0.1; done
@@ -171,6 +171,20 @@ printf 'old\n' > "$TMP/ini/FASTag.ctd"
 "$BIN" -write_ctd "$TMP/ini" > "$TMP/ini/log" 2>&1 || { cat "$TMP/ini/log" >&2; fail "(f) -write_ctd"; }
 grep -q '<tool ' "$TMP/ini/FASTag.ctd" || fail "(f) -write_ctd did not replace FASTag.ctd"
 no_leftovers "$TMP/ini" "(f)"
+
+# ---- (j) mzPeak -out_spectra: through a temporary folder, never to a device ----
+mkdir -p "$TMP/mp"
+( cd "$TMP/mp" && "$BIN" -in "$IN" -out t.tsv -out_spectra s.mzpeak "${TOL[@]}" > run.log 2>&1 ) \
+  || { cat "$TMP/mp/run.log" >&2; fail "(j) mzPeak run"; }
+[ -s "$TMP/mp/s.mzpeak" ] || fail "(j) no mzPeak archive"
+no_leftovers "$TMP/mp" "(j) mzPeak"
+if [ "$WINDOWS" = 0 ]; then
+  ln -s /dev/null "$TMP/mp/null.mzpeak"
+  ( cd "$TMP/mp" && "$BIN" -in "$IN" -out t2.tsv -out_spectra null.mzpeak "${TOL[@]}" > run2.log 2>&1 ); rc=$?
+  [ "$rc" = 5 ] && [ -L "$TMP/mp/null.mzpeak" ] && [ ! -e "$TMP/mp/t2.tsv" ] \
+    || { cat "$TMP/mp/run2.log" >&2; fail "(j) mzPeak onto a device link: rc $rc, or the link was replaced"; }
+  no_leftovers "$TMP/mp" "(j) mzPeak onto a device"
+fi
 
 # ---- (f2) --help with -write_ini: nothing written, the INI untouched ----
 printf 'keep\n' > "$TMP/ini/k.ini"
@@ -233,6 +247,13 @@ if [ "$WINDOWS" = 0 ]; then
     [ ! -e "$TMP/rw/t.tsv" ] && [ ! -e "$TMP/rw/t2.tsv" ] || fail "(i) a refused run committed -out"
     chmod 755 "$TMP/ro"
     no_leftovers "$TMP/ro" "(i) OpenMS writers"; no_leftovers "$TMP/rw" "(i) OpenMS writers"
+    # an unused description option that cannot be staged does not fail the
+    # run (TOPPBase writes the INI and ignores -write_ctd), and leaves nothing
+    chmod 555 "$TMP/ro"
+    "$BIN" -write_ini "$TMP/rw/ok.ini" -write_ctd "$TMP/ro" > "$TMP/ro5.log" 2>&1; rc=$?
+    chmod 755 "$TMP/ro"
+    [ "$rc" = 0 ] && grep -q '<PARAMETERS' "$TMP/rw/ok.ini" || { cat "$TMP/ro5.log" >&2; fail "(i) -write_ini with an unstageable -write_ctd: rc $rc"; }
+    no_leftovers "$TMP/ro" "(i) unused -write_ctd"; no_leftovers "$TMP/rw" "(i) unused -write_ctd"
   fi
 fi
 

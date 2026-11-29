@@ -6850,12 +6850,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                          << std::endl;
         return INCOMPATIBLE_INPUT_DATA;
       }
-      const std::string spectra_dest = FASTag::Outputs::stage(out_spectra);
-      if (spectra_dest.empty())
+      // MzPeakFile::store builds the archive as <file>.tmp-<unique> and
+      // renames it: in a temporary folder of its own, so that a signal or a
+      // failure leaves at most that hidden folder (removed with the run's
+      // temporaries) and the rename lands inside it. An archive cannot go to
+      // a device or another non-regular file.
+      const std::filesystem::path sp(out_spectra);
+      const std::string sp_dir = sp.parent_path().empty() ? std::string(".") : sp.parent_path().string();
+      const std::string sp_folder = FASTag::Outputs::stageInFolder(sp_dir, sp.filename().string());
+      if (sp_folder == sp_dir)
       {
-        OPENMS_LOG_ERROR << "Failed writing " << out_spectra << "." << std::endl;
+        OPENMS_LOG_ERROR << "Failed writing " << out_spectra << ": an mzPeak -out_spectra must be a regular file in "
+                         << "an existing folder." << std::endl;
         return CANNOT_WRITE_OUTPUT_FILE;
       }
+      const std::string spectra_dest = (std::filesystem::path(sp_folder) / sp.filename()).string();
       try
       {
         MzPeakFile().store(spectra_dest, out_map);
@@ -7108,7 +7117,8 @@ int main(int argc, const char** argv)
     if (has_value) ++i;
     if (opt == "-write_ini")
     {
-      if (v.empty())
+      // "" fails TOPPBase's own check; "-" is stdout to OpenMS's INI writer.
+      if (v.empty() || v == "-")
       {
         if (has_value) rewritten.push_back(args[i]);
         continue;
@@ -7116,15 +7126,14 @@ int main(int argc, const char** argv)
       const std::filesystem::path p(v);
       const std::string dir = p.parent_path().empty() ? std::string(".") : p.parent_path().string();
       const std::string folder = FASTag::Outputs::stageInFolder(dir, p.filename().string());
-      if (folder.empty()) return TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
       staged_args.push_back(folder == dir ? v : (std::filesystem::path(folder) / p.filename()).string());
     }
     else
     {
+      // A folder that cannot be staged is given as a path that does not
+      // exist (stageInFolder): TOPPBase fails only if it uses the option.
       const std::string d = v.empty() ? std::string(".") : v;
-      const std::string folder = FASTag::Outputs::stageInFolder(d, std::string("FASTag") + ext);
-      if (folder.empty()) return TOPPBase::CANNOT_WRITE_OUTPUT_FILE;
-      staged_args.push_back(folder == d && !has_value ? d : folder);
+      staged_args.push_back(FASTag::Outputs::stageInFolder(d, std::string("FASTag") + ext));
     }
     rewritten.push_back(staged_args.back().c_str());
   }

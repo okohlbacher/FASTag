@@ -316,7 +316,7 @@ namespace FASTag
       while (rc != 0 && errno == EINTR);
       const int err = errno;
       ::close(fd);
-      if (rc != 0 && err == EIO)
+      if (rc != 0 && err != EINVAL && err != ENOTSUP && err != EROFS && err != EBADF)
       {
         why = std::strerror(err);
         return false;
@@ -350,7 +350,7 @@ namespace FASTag
     // under the mutex (never taken in a handler) and published by its atomic
     // state. A file that finds no free slot, or whose path is too long, is
     // still written; it is just not removed on a signal.
-    constexpr int SLOTS = 128;
+    constexpr int SLOTS = 256;
     constexpr std::size_t PATH_BUFFER_MAX = 4096;
     enum SlotKind : int { FREE = 0, FILE_SLOT = 1, FOLDER_SLOT = 2 };
     struct Slot
@@ -464,21 +464,26 @@ namespace FASTag
     }
 
     // A new temporary file beside @p target, registered for the handlers.
-    // Registered before it is created, so a handler that runs in between
-    // removes it if it was created.
     bool newTemp(const fs::path& target, const fs::path& named, Temp& out, std::string& why)
     {
       for (int attempt = 0; attempt < 8; ++attempt)
       {
         Temp t;
         t.path = tempBeside(target, "tmp", named);
-        t.slot = registerSlot(t.path, FILE_SLOT);
+        // Registered once created (a handler never unlinks a name that was
+        // someone else's); a temporary file without a slot is not made.
         if (createExclusive(t.path, target, why))
         {
-          out = t;
-          return true;
+          t.slot = registerSlot(t.path, FILE_SLOT);
+          if (t.slot >= 0)
+          {
+            out = t;
+            return true;
+          }
+          removeQuiet(t.path);
+          why = "too many temporary files";
+          return false;
         }
-        releaseSlot(t.slot);
         std::error_code e;
         if (!fs::exists(fs::symlink_status(t.path, e))) break;  // not a name clash: give up
       }
@@ -512,6 +517,7 @@ namespace FASTag
         return Staged::DIRECT;
       }
       std::call_once(g_install_once, installHandlers);
+      g_entries.reserve(g_entries.size() + 1);  // the push_back below cannot throw
       Entry e;
       e.key = key;
       e.target = target;
@@ -584,15 +590,18 @@ namespace FASTag
     // SIGKILL).
     void settleForSignal(bool may_wait) noexcept
     {
+      // Told first, before anything is read: a commit that has not yet made
+      // its last check rolls back.
+      g_interrupt.store(true);
       int ph = g_phase.load();
       if (ph == OPEN)
       {
         int expect = OPEN;
         ph = g_phase.compare_exchange_strong(expect, ABORTED) ? int(ABORTED) : expect;
       }
+      ph = g_phase.load();
       if (ph == COMMITTING)
       {
-        g_interrupt.store(true);
         for (int ms = 0; may_wait && ms < 60000 && g_phase.load() == COMMITTING; ++ms)
         {
 #ifdef _WIN32
@@ -609,7 +618,7 @@ namespace FASTag
     }
 
 #ifndef _WIN32
-    constexpr int HANDLED[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGPIPE, SIGABRT};
+    constexpr int HANDLED[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGPIPE, SIGXFSZ, SIGXCPU, SIGUSR1, SIGUSR2, SIGABRT};
     constexpr int N_HANDLED = sizeof HANDLED / sizeof HANDLED[0];
     struct sigaction g_old[N_HANDLED];
     struct sigaction g_ours;
@@ -658,6 +667,11 @@ namespace FASTag
         if (sigaction(HANDLED[k], nullptr, &old) != 0) continue;
         // Ignored by whoever started us (nohup, a background job): stay ignored.
         if (!(old.sa_flags & SA_SIGINFO) && old.sa_handler == SIG_IGN) continue;
+        // SIGPIPE and the signals after it only where they would end the
+        // process: one a library handles (a profiler's SIGUSR2) is not an end.
+        const bool fatal_only = HANDLED[k] == SIGPIPE || HANDLED[k] == SIGXFSZ || HANDLED[k] == SIGXCPU
+                                || HANDLED[k] == SIGUSR1 || HANDLED[k] == SIGUSR2;
+        if (fatal_only && ((old.sa_flags & SA_SIGINFO) || old.sa_handler != SIG_DFL)) continue;
         g_old[k] = old;
         g_have_old[k].store(true);
         sigaction(HANDLED[k], &g_ours, nullptr);
@@ -839,6 +853,7 @@ namespace FASTag
       };
       std::vector<Done> done;
       std::string failure;
+      bool failed = false;  // set without allocating; failure is the text when it could be made
       try
       {
         std::vector<size_t> order;
@@ -936,6 +951,9 @@ namespace FASTag
             if (dir.empty()) dir = ".";
             if (std::find(dirs.begin(), dirs.end(), dir) == dirs.end()) dirs.push_back(dir);
           }
+#ifndef _WIN32
+          if (testHook("FASTAG_TEST_SIGNAL_AT_SYNC")) raise(SIGTERM);  // pending: blocked here
+#endif
           for (const fs::path& d : dirs)
           {
             std::string why;
@@ -948,16 +966,13 @@ namespace FASTag
         }
         if (failure.empty() && signalPending()) failure = "Interrupted by a signal while renaming the outputs";
       }
-      catch (const std::exception& ex)
-      {
-        if (failure.empty()) failure = std::string("Cannot rename the outputs: ") + ex.what();
-      }
       catch (...)
       {
-        if (failure.empty()) failure = "Cannot rename the outputs";
+        failed = true;
       }
+      failed = failed || !failure.empty();
 
-      if (!failure.empty())
+      if (failed)
       {
         // Back to the earlier files, newest rename first.
         std::string stranded;
@@ -988,9 +1003,16 @@ namespace FASTag
         for (Entry& e : g_entries) removeEntryFiles(e);
         g_entries.clear();
         g_phase.store(IDLE);
-        err = failure + (stranded.empty()
+        try
+        {
+          if (failure.empty()) failure = "Cannot rename the outputs (out of memory?)";
+          err = failure + (stranded.empty()
                              ? std::string(". No output of this run was kept; the earlier files are back in place.")
                              : ". The commit was rolled back except" + stranded + ".");
+        }
+        catch (...)
+        {
+        }
         return false;
       }
       // 4. Committed: the backups go. A signal from here on ends a run whose
@@ -1021,6 +1043,14 @@ namespace FASTag
     std::string stageInFolder(const std::string& dir, const std::string& name)
     {
       if (!active() || dir.empty()) return dir;
+      // When nothing can be staged: a folder that does not exist (and never
+      // will: a unique name inside a hidden one), so the writer fails if it
+      // is used and nothing is written in place; an unused option still
+      // lets the run go on (-write_ini outranks -write_ctd in TOPPBase).
+      const auto unusable = [&] {
+        return (fs::path(dir) / (".fastag-no-temporary-folder-" + std::to_string(processId()) + "-" + randomTag()) /
+                "unavailable").string();
+      };
       std::lock_guard<std::mutex> lock(g_mu);
       std::call_once(g_install_once, installHandlers);
       Entry e;
@@ -1031,38 +1061,51 @@ namespace FASTag
 #ifndef _WIN32
       // A file the writer could not replace in place (0444) is not replaced
       // by a rename either.
-      if (::access(e.target.c_str(), F_OK) == 0 && ::access(e.target.c_str(), W_OK) != 0)
-      {
-        std::cerr << "Error: " << e.key << " is not writable." << std::endl;
-        return std::string();
-      }
+      if (::access(e.target.c_str(), F_OK) == 0 && ::access(e.target.c_str(), W_OK) != 0) return unusable();
 #endif
       const fs::path in = e.target.parent_path().empty() ? fs::path(".") : e.target.parent_path();
       for (int attempt = 0; attempt < 8 && e.folder.path.empty(); ++attempt)
       {
         Temp f;
         f.path = in / (".fastag-tmp-" + std::to_string(processId()) + "-" + randomTag());
-        f.slot = registerSlot(f.path, FOLDER_SLOT);
         std::error_code ec;
-        if (fs::create_directory(f.path, ec) && !ec) e.folder = f;
-        else
+        if (fs::create_directory(f.path, ec) && !ec)
         {
-          releaseSlot(f.slot);
-          if (!fs::exists(fs::symlink_status(f.path, ec))) break;
+          f.slot = registerSlot(f.path, FOLDER_SLOT);
+          if (f.slot < 0)
+          {
+            fs::remove(f.path, ec);
+            break;
+          }
+          e.folder = f;
         }
+        else if (!fs::exists(fs::symlink_status(f.path, ec)))
+          break;
       }
       if (e.folder.path.empty())
       {
         std::error_code ec;
         if (!fs::is_directory(in, ec)) return dir;  // the writer's own error: nothing there to keep
-        std::cerr << "Error: cannot create a temporary folder in '" << in.string() << "': " << e.key
-                  << " is not written." << std::endl;
-        return std::string();
+        return unusable();
       }
       e.tmp.path = e.folder.path / name;
       e.tmp.slot = registerSlot(e.tmp.path, FILE_SLOT);
+      if (e.tmp.slot < 0)
+      {
+        removeTemp(e.folder, true);
+        return unusable();
+      }
       const std::string out = e.folder.path.string();
-      g_entries.push_back(std::move(e));
+      try
+      {
+        g_entries.push_back(std::move(e));
+      }
+      catch (...)
+      {
+        removeTemp(e.tmp);
+        removeTemp(e.folder, true);
+        throw;
+      }
       return out;
     }
 

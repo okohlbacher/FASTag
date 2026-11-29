@@ -498,19 +498,18 @@ int main(int argc, char** argv)
     chmod(ro.c_str(), 0755);
     check(slurp(ro / "t.tsv") == "old\n", "the file in the read-only folder is untouched");
   }
-  for (const char* sig_name : {"TERM"})
+  for (const char* hook : {"FASTAG_TEST_SIGNAL_AT_RENAME", "FASTAG_TEST_SIGNAL_AT_SYNC"})
   {
     // A signal pending during the commit (FASTAG_TEST_SIGNAL_AT_RENAME
     // raises SIGTERM on the committing thread, where it is blocked, before
     // the second rename): the commit rolls back, then the signal ends the
     // process. The earlier files are as they were.
-    (void)sig_name;
     reset();
     const pid_t pid = fork();
     if (pid == 0)
     {
       setenv("FASTAG_TEST_HOOKS", "1", 1);
-      setenv("FASTAG_TEST_SIGNAL_AT_RENAME", "b.tsv", 1);
+      setenv(hook, "b.tsv", 1);  // at the second rename, or once every rename is done
       Outputs::start();
       put(Outputs::stage(A), "new a\n");
       put(Outputs::stage(B), "new b\n");
@@ -522,7 +521,7 @@ int main(int argc, char** argv)
     int status = 0;
     waitpid(pid, &status, 0);
     check(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM,
-          "a signal during the commit ends the process (status " + std::to_string(status) + ")");
+          std::string(hook) + ": a signal during the commit ends the process (status " + std::to_string(status) + ")");
     check(slurp(A) == "old a\n" && slurp(B) == "old b\n" && !fs::exists(C),
           "a signal during the commit leaves the earlier files");
     check(leftovers(tdir).empty(), "no temporary or backup file after a signal in the commit: " + joined(leftovers(tdir)));

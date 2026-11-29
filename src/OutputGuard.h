@@ -11,7 +11,8 @@
 // onto its name only when the whole run has succeeded: main() calls
 // Outputs::start() before the tool runs, Outputs::commit() after exit code 0
 // and Outputs::discard() after any other. A failed run (any non-zero exit
-// code), an exception, or SIGINT, SIGTERM, SIGHUP, SIGQUIT or SIGABRT (on
+// code), an exception, or SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGPIPE,
+// SIGXFSZ, SIGXCPU, SIGUSR1, SIGUSR2 or SIGABRT (on
 // Windows a console Ctrl-C, Ctrl-Break or close) removes the temporary files
 // and leaves every file that was there before untouched. The commit:
 //   1. flushes every temporary file to the disk (fsync; FlushFileBuffers);
@@ -200,10 +201,11 @@ namespace FASTag
       @param[in] name The file name it writes there.
       @return A new temporary folder beside the target to give the writer
         instead; @p dir when the transaction is not open, the target is a
-        device or its folder does not exist (the writer's own error); "" when
-        no temporary folder can be made in an existing folder, or the target
-        exists and is not writable (an error is printed; refuse the run). A
-        file the writer did not write is not committed.
+        device or its folder does not exist (the writer's own error); a path
+        inside a folder that does not exist when no temporary folder can be
+        made, or the target exists and is not writable (the writer fails if
+        it is used, nothing is written in place). A file the writer did not
+        write is not committed.
     */
     std::string stageInFolder(const std::string& dir, const std::string& name);
 
