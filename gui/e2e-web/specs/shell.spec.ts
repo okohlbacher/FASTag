@@ -188,7 +188,11 @@ test('drops go where their type belongs', async ({ page }) => {
 
 test('a view switch that hides the focused control moves focus into the view shown', async ({ page }) => {
   await openApp(page, 'default', 'defaults')
-  // Where focus is: the view it sits in, or BODY.
+  // Where focus is: the view it sits in, or BODY. The app moves focus in an
+  // effect after the commit that switched the view. After a key, React runs
+  // it in that commit; after a drop (an update from outside a React event)
+  // in a later task, so the drop's check polls: one read right after the
+  // heading showed could still see the body (#159, WebKit).
   const focusIn = (): Promise<string> =>
     page.evaluate(() => {
       const a = document.activeElement as HTMLElement | null
@@ -212,7 +216,7 @@ test('a view switch that hides the focused control moves focus into the view sho
   expect(await focusIn()).toBe('results')
   await e2e(page, 'drop', { spectra: ['/data/run01.mzML', '/data/run02.mzML'], batch: true })
   await expect(page.getByText(/2 files in the batch/)).toBeVisible()
-  expect(await focusIn()).toBe('setup')
+  await expect.poll(focusIn).toBe('setup')
 })
 
 /** Wait until no element of the page scrolls any more (a smooth scrollIntoView has ended). */
