@@ -69,6 +69,8 @@ export function parseIni(xml: string): IniParse {
     }
   }
   if (instance) walk(instance, '')
+  // A tool section without parameters: no settings to take (review round 1).
+  if (!entries.length) return { ...none, tool, version, error: 'no parameters in the file' }
   return { tool, version, entries, error: null }
 }
 
@@ -99,9 +101,13 @@ const APP_SET = new Set(['progress', 'no_progress', 'log', 'debug', 'version', '
 
 /// The form's value of @p e for parameter @p name. A number the CLI writes
 /// in its own notation (8.0e-03) reads as the form writes it (0.008).
-function formValue(name: string, e: IniEntry): ParamValue {
+function formValue(name: string, e: IniEntry): ParamValue | null {
   const spec = PARAM_BY_NAME.get(name)!
-  if (spec.type === 'bool') return String(e.value).trim().toLowerCase() === 'true'
+  if (spec.type === 'bool') {
+    // Only what TOPP writes: true or false (review round 1: "ture" is no false).
+    const b = Array.isArray(e.value) ? '' : e.value.trim().toLowerCase()
+    return b === 'true' ? true : b === 'false' || b === '' ? false : null
+  }
   if (spec.type === 'string-list') return Array.isArray(e.value) ? e.value : String(e.value) === '' ? [] : [String(e.value)]
   const v = Array.isArray(e.value) ? e.value.join(' ') : String(e.value)
   if (spec.type === 'double' && /e/i.test(v) && Number.isFinite(Number(v))) return String(Number(v))
@@ -138,6 +144,10 @@ export function iniToValues(p: IniParse, defaults: Record<string, ParamValue>): 
     }
     const v = formValue(e.name, e)
     if (APP_SET.has(e.name)) continue
+    if (v === null) {
+      r.invalid.push({ name: e.name, value: String(e.value), why: 'not true or false' })
+      continue
+    }
     if (!rendered.has(e.name)) {
       if (!sameSetting(e.name, v, values[e.name]) && !sameSetting(e.name, v, WRITTEN.get(e.name))) r.notInForm.push(e.name)
       continue
@@ -194,11 +204,20 @@ export function parsePresetFile(text: string): { name: string; preset: StoredPre
   if (!o || typeof o !== 'object' || o.fastagPreset !== 1 || typeof o.name !== 'string' || !o.name.trim()) return { error: 'not a FASTag preset file' }
   const p = normalizePreset(o.preset)
   if (!p) return { error: 'the preset in the file cannot be read' }
-  const dropped: string[] = []
+  // Each value as the file has it, of the parameter's own type (review
+  // round 1: a list given as a string, a number as a switch, an object).
+  const given = ((o.preset as unknown as { diff?: Record<string, unknown> }).diff ?? {}) as Record<string, unknown>
+  const typed = (k: string, v: unknown): boolean => {
+    const t = PARAM_BY_NAME.get(k)?.type
+    if (t === 'bool') return typeof v === 'boolean'
+    if (t === 'string-list') return Array.isArray(v) && v.every((x) => typeof x === 'string')
+    return typeof v === 'string' || typeof v === 'number'
+  }
+  const dropped: string[] = Object.keys(given).filter((k) => !(k in p.diff))
   const diff: Record<string, ParamValue> = {}
   for (const [k, v] of Object.entries(p.diff)) {
     const spec = PARAM_BY_NAME.get(k)
-    if (!spec || !RENDERED.includes(k) || invalidBecause(spec, v)) {
+    if (!spec || !RENDERED.includes(k) || !typed(k, given[k]) || invalidBecause(spec, v)) {
       dropped.push(k)
       continue
     }

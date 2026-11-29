@@ -57,6 +57,8 @@ import BatchChecks from './run/BatchChecks'
 const LANDING_TAB: Partial<Record<TaskId, Tab>> = { 'run-qc': 'qc', 'mass-shift': 'recon', 'db-reduction': 'shortlist', triage: 'triage', characterize: 'overview' }
 // A .zip the picker let through that is not a timsTOF .d.zip.
 const notSpectraZip = (p: string): boolean => /\.zip$/i.test(p) && !/\.d\.zip$/i.test(p)
+// The checks of the settings and the install alone (inspector/checks.ts).
+const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|no-recon-proteome-option|legacy-auto-human|auto-reading-unknown|da-species|cz-species)/
 // The FASTA formats the recon_fasta field takes.
 const FASTA_FORMATS = ['fasta', 'fa', 'faa']
 
@@ -132,7 +134,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const [closeAsk, setCloseAsk] = useState<'close' | 'quit' | null>(null)
   // Cancel asks first for a run that has gone a while, and for a batch
   // (stop after this file, or now): M12 of the 1.16.5 UI test.
-  const [cancelAsk, setCancelAsk] = useState(false)
+  // The input of the job it was asked for: a batch that moves on to the
+  // next file closes it, so Stop now never stops a file it did not name.
+  const [cancelAsk, setCancelAskFor] = useState<string | null>(null)
+  const setCancelAsk = (on: boolean): void => setCancelAskFor(on ? (run.activeInput ?? '') : null)
   // Parameter search (Cmd+K, "/"): the dialog is open.
   const [searchOpen, setSearchOpen] = useState(false)
   const searchBtnRef = useRef<HTMLButtonElement>(null)
@@ -182,7 +187,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // single input is; they hold the batch's Run as they hold a single run.
   const toCheck = jobs.filter((j) => j.status !== 'done').map((j) => j.input).join('\n')
   const toCheckList = useMemo(() => (toCheck ? toCheck.split('\n') : []), [toCheck])
-  const batchChecks = useBatchChecks({ inputs: toCheckList, values: runForm, binOk: !!bin?.ok, active: (session.mode === 'batch' || jobs.length > 0) && !batchRunning })
+  // The settings' and the install's own checks (taxonomy index, shipped
+  // data, engine options) hold a batch as they hold a single run.
+  const settingsChecks = useMemo(() => inspector.pre.checks.filter((c) => SETTINGS_CHECK.test(c.id)), [inspector.pre.checks])
+  const batchChecks = useBatchChecks({ inputs: toCheckList, values: runForm, binOk: !!bin?.ok, active: (session.mode === 'batch' || jobs.length > 0) && !batchRunning, settings: settingsChecks })
   // Re-run with this fix (an instrument preset, its parameters) once the
   // form holds its values.
   const [rerunWith, setRerunWith] = useState<CheckFix | null>(null)
@@ -382,7 +390,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // when no question or dialog is open. The Feedback panel is not modal:
   // Esc inside it is its own (FeedbackDialog), outside it is the app's.
   const escape = (): boolean => {
-    if (closeAsk || cancelAsk || run.overwriteAsk || aboutOpen || searchOpen) return false
+    if (closeAsk || cancelAsk !== null || run.overwriteAsk || aboutOpen || searchOpen) return false
     if (dropNote) {
       dismissNote()
       return true
@@ -405,8 +413,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   }
   // The run ended while the question was open: nothing left to ask.
   useEffect(() => {
-    if (!running && cancelAsk) setCancelAsk(false)
-  }, [running, cancelAsk])
+    if (cancelAsk !== null && (!running || (run.activeInput ?? '') !== cancelAsk)) setCancelAsk(false)
+  }, [running, cancelAsk, run.activeInput])
   const escRef = useRef(escape)
   escRef.current = escape
 
@@ -452,8 +460,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // An Overview tile's action: the option on in the form, and the run again
   // with it. An output named by its file (digest.tsv) goes beside -out.
   async function overviewAction(a: TileAction): Promise<void> {
-    // Not over a value the CLI would refuse: Run is disabled for it too.
-    if (busy || blocked) return
+    // Not over a value the CLI would refuse, a file not found or a check
+    // that holds Run: Run is disabled for them too (review round 1).
+    if (busy || blocked || notFound.length > 0 || inspector.held) return
     let set: Record<string, ParamValue>
     if (a.kind === 'add-fasta') {
       const p = await window.fastag.pickFile(FASTA_FORMATS)
@@ -653,7 +662,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     // here past its inert background; only a view change goes through (Run
     // would ask the overwrite question again over the pending one). The
     // Feedback panel is not modal: the app behind it keeps its shortcuts.
-    if (!v && (closeAsk || cancelAsk || run.overwriteAsk || aboutOpen)) return
+    if (!v && (closeAsk || cancelAsk !== null || run.overwriteAsk || aboutOpen)) return
     // The parameter search closes for any other action.
     if (searchOpen && a !== 'search-params') setSearchOpen(false)
     if (v) {
@@ -682,7 +691,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           session.setTaskConfirmed(true)
           setRunOnConfirm(true)
         } else if (jobs.length > 0) {
-          if (!batchRunning && !running && bin?.ok && !blocked && !batchChecks.held && run.remaining > 0) void run.runBatch()
+          if (!batchRunning && !running && bin?.ok && !blocked && !batchChecks.held && notFound.length === 0 && run.remaining > 0) void run.runBatch()
         } else if (canRun) void run.run()
         break
       case 'cancel':
@@ -904,7 +913,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           }}
         />
       )}
-      {cancelAsk && running && (
+      {cancelAsk !== null && running && (run.activeInput ?? '') === cancelAsk && (
         <CancelQuestion
           input={activeInput}
           pct={run.progress && run.progress.total > 0 ? Math.round((run.progress.done / run.progress.total) * 100) : null}

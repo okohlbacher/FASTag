@@ -253,66 +253,139 @@ fn settings_kind(p: &Path) -> Option<&'static str> {
 }
 
 /// The text of the settings file @p path (Import settings…, a dropped .ini):
-/// only a regular .ini, .xml or .json file of at most SETTINGS_FILE_MAX. The
-/// CLI writes UTF-8 under an ISO-8859-1 declaration (fix_declaration): bytes
-/// that are not UTF-8 are read as Latin-1, as the declaration says.
+/// only a regular .ini, .xml or .json file, read to at most
+/// SETTINGS_FILE_MAX through the one open handle. The CLI writes UTF-8
+/// under an ISO-8859-1 declaration (fix_declaration): bytes that are not
+/// UTF-8 are read as Latin-1, as the declaration says.
 pub fn read_settings_file(path: &Path) -> Result<String, String> {
+    use std::io::Read;
     if settings_kind(path).is_none() {
         return Err(format!("{} is not a settings file (.ini or a preset .json)", path.display()));
     }
-    let m = std::fs::metadata(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let f = std::fs::File::open(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    let m = f.metadata().map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     if !m.is_file() {
         return Err(format!("{} is not a file", path.display()));
     }
-    if m.len() > SETTINGS_FILE_MAX {
-        return Err(format!("{} is too large for a settings file ({} bytes)", path.display(), m.len()));
+    let mut bytes = Vec::new();
+    f.take(SETTINGS_FILE_MAX + 1).read_to_end(&mut bytes).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    if bytes.len() as u64 > SETTINGS_FILE_MAX {
+        return Err(format!("{} is too large for a settings file", path.display()));
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
     Ok(match String::from_utf8(bytes) {
         Ok(s) => s,
         Err(e) => e.into_bytes().iter().map(|&b| b as char).collect(),
     })
 }
 
-/// Write the preset file @p text to @p path (Export preset…): a .json file
-/// only, never over a folder or another kind of file, through a temporary
-/// file and a rename so a failed write leaves no half file.
+/// The ending of a preset file (Export preset…; drop.rs routes it).
+pub const PRESET_SUFFIX: &str = ".fastag-preset.json";
+
+/// @p text is a preset file as Export preset… writes it.
+fn is_preset_text(text: &str) -> bool {
+    serde_json::from_str::<serde_json::Value>(text).is_ok_and(|v| v.get("fastagPreset") == Some(&serde_json::json!(1)) && v.get("preset").is_some_and(|p| p.is_object()))
+}
+
+/// Write the preset file @p text to @p path (the path the save dialog gave,
+/// ending in PRESET_SUFFIX): never over a folder or another kind of file,
+/// through a temporary file of a fresh name created anew (never one that is
+/// there, never through a link) and a rename, so a failed write leaves no
+/// half file. The rename replaces an existing preset file on every platform.
 pub fn write_settings_file(path: &Path, text: &str) -> Result<(), String> {
-    if settings_kind(path) != Some("preset") {
-        return Err(format!("{} is not a preset file (.json)", path.display()));
+    use std::io::Write;
+    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    if !name.to_ascii_lowercase().ends_with(PRESET_SUFFIX) {
+        return Err(format!("{} is not a preset file ({PRESET_SUFFIX})", path.display()));
     }
     if !path.is_absolute() {
         return Err(format!("{} is not an absolute path", path.display()));
     }
-    if text.len() as u64 > SETTINGS_FILE_MAX {
-        return Err("the preset is too large to write".into());
+    if text.len() as u64 > SETTINGS_FILE_MAX || !is_preset_text(text) {
+        return Err("not a FASTag preset".into());
     }
     if let Ok(m) = std::fs::symlink_metadata(path) {
         if !m.is_file() {
             return Err(format!("{} is not a file", path.display()));
         }
     }
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, text).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
-    std::fs::rename(&tmp, path).map_err(|e| {
+    let dir = path.parent().ok_or_else(|| format!("{} has no folder", path.display()))?;
+    let tmp = temp_ini(dir).with_extension("json.tmp");
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+    let wrote = f.write_all(text.as_bytes()).and_then(|_| f.sync_all());
+    drop(f);
+    if let Err(e) = wrote.and_then(|_| std::fs::rename(&tmp, path)) {
         let _ = std::fs::remove_file(&tmp);
-        format!("cannot write {}: {e}", path.display())
+        return Err(format!("cannot write {}: {e}", path.display()));
+    }
+    Ok(())
+}
+
+/// The settings files the renderer may read by path: those dropped on the
+/// window (drop.rs: the OS named them). A picked one is read where it is
+/// picked (settings_file_open), so no other path is readable.
+#[derive(Default)]
+pub struct SettingsGrants(pub std::sync::Mutex<Vec<PathBuf>>);
+
+/// A settings file the user picked: its path and text.
+#[derive(serde::Serialize)]
+pub struct SettingsFile {
+    pub path: String,
+    pub text: String,
+}
+
+/// Import settings…: the open dialog for an INI or a preset file, and its
+/// text (None: no file was picked).
+#[tauri::command]
+pub async fn settings_file_open(app: AppHandle) -> Result<Option<SettingsFile>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(picked) = app.dialog().file().add_filter("FASTag settings (INI, preset)", &["ini", "xml", "json"]).blocking_pick_file() else {
+            return Ok(None);
+        };
+        let path = picked.into_path().map_err(|e| e.to_string())?;
+        let text = read_settings_file(&path)?;
+        Ok(Some(SettingsFile { path: path.display().to_string(), text }))
     })
+    .await
+    .unwrap_or_else(|e| Err(format!("import failed: {e}")))
 }
 
-/// Import settings…: the text of an INI or a preset file the user chose or
-/// dropped; the renderer reads it into the form.
+/// A dropped settings file's text: only a path drop.rs routed as one.
 #[tauri::command]
-pub fn settings_file_read(path: String) -> Result<String, String> {
-    read_settings_file(Path::new(&path))
+pub fn settings_file_read(grants: tauri::State<'_, SettingsGrants>, path: String) -> Result<String, String> {
+    let p = PathBuf::from(&path);
+    let granted = grants.0.lock().map(|g| g.iter().any(|x| x == &p)).unwrap_or(false);
+    if !granted {
+        return Err(format!("{path} was not dropped on the window"));
+    }
+    read_settings_file(&p)
 }
 
-/// Export preset…: a preset as a file to share.
+/// Export preset…: the save dialog (named @p name), and the preset file
+/// @p text written there. None: no file was chosen.
 #[tauri::command]
-pub fn settings_file_write(path: String, text: String) -> Result<(), String> {
-    write_settings_file(Path::new(&path), &text)
+pub async fn settings_file_save(app: AppHandle, name: String, text: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    if !is_preset_text(&text) {
+        return Err("not a FASTag preset".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(chosen) = app.dialog().file().add_filter("FASTag preset", &["json"]).set_file_name(name).blocking_save_file() else {
+            return Ok(None);
+        };
+        let mut path = chosen.into_path().map_err(|e| e.to_string())?;
+        // The dialog may drop the double extension: the file stays a preset file.
+        let lower = path.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_lowercase();
+        if !lower.ends_with(PRESET_SUFFIX) {
+            let full = path.display().to_string();
+            let base = if lower.ends_with(".json") { full[..full.len() - ".json".len()].to_string() } else { full };
+            path = PathBuf::from(format!("{base}{PRESET_SUFFIX}"));
+        }
+        write_settings_file(&path, &text)?;
+        Ok(Some(path.display().to_string()))
+    })
+    .await
+    .unwrap_or_else(|e| Err(format!("export failed: {e}")))
 }
 
 /// The items of a TOPP INI by name, for the round-trip tests: every ITEM's
@@ -466,20 +539,24 @@ mod tests {
         std::fs::write(&tsv, "x").unwrap();
         assert!(read_settings_file(&tsv).unwrap_err().contains("not a settings file"));
         std::fs::create_dir_all(d.join("dir.ini")).unwrap();
-        assert!(read_settings_file(&d.join("dir.ini")).unwrap_err().contains("not a file"));
+        assert!(read_settings_file(&d.join("dir.ini")).is_err());
         let big = d.join("big.json");
         std::fs::write(&big, vec![b' '; (SETTINGS_FILE_MAX + 1) as usize]).unwrap();
         assert!(read_settings_file(&big).unwrap_err().contains("too large"));
-        // A preset is written as .json only, never over a folder.
+        // A preset file: its ending, and preset text only (review round 1).
+        let preset = "{\"fastagPreset\":1,\"name\":\"Lab\",\"preset\":{\"v\":2,\"base\":\"defaults\",\"diff\":{}}}";
         let p = d.join("lab.fastag-preset.json");
-        write_settings_file(&p, "{\"fastagPreset\":1}").unwrap();
-        assert_eq!(std::fs::read_to_string(&p).unwrap(), "{\"fastagPreset\":1}");
-        assert!(!d.join("lab.fastag-preset.json.tmp").exists());
-        assert!(write_settings_file(&d.join("x.ini"), "{}").unwrap_err().contains("not a preset file"));
-        assert!(write_settings_file(&tsv, "{}").unwrap_err().contains("not a preset file"));
-        std::fs::create_dir_all(d.join("folder.json")).unwrap();
-        assert!(write_settings_file(&d.join("folder.json"), "{}").unwrap_err().contains("not a file"));
-        assert!(write_settings_file(Path::new("rel.json"), "{}").unwrap_err().contains("not an absolute path"));
+        write_settings_file(&p, preset).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), preset);
+        // Over an existing preset file: replaced, no temporary file left.
+        write_settings_file(&p, preset).unwrap();
+        assert_eq!(std::fs::read_dir(&d).unwrap().filter(|e| e.as_ref().unwrap().file_name().to_string_lossy().ends_with(".tmp")).count(), 0);
+        assert!(write_settings_file(&d.join("other.json"), preset).unwrap_err().contains("not a preset file"));
+        assert!(write_settings_file(&d.join("x.ini"), preset).unwrap_err().contains("not a preset file"));
+        assert!(write_settings_file(&d.join("y.fastag-preset.json"), "{\"other\": true}").unwrap_err().contains("not a FASTag preset"));
+        std::fs::create_dir_all(d.join("folder.fastag-preset.json")).unwrap();
+        assert!(write_settings_file(&d.join("folder.fastag-preset.json"), preset).unwrap_err().contains("not a file"));
+        assert!(write_settings_file(Path::new("rel.fastag-preset.json"), preset).unwrap_err().contains("not an absolute path"));
         assert_eq!(std::fs::read_to_string(&tsv).unwrap(), "x");
         std::fs::remove_dir_all(d).unwrap();
     }

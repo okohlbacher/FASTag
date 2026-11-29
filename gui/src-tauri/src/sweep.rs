@@ -32,7 +32,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 
 use crate::history::{self, RunRecord, Status};
 use crate::outputs::{self, Cleanup};
@@ -82,6 +82,21 @@ pub fn mark_running(dir: &Path, rec: &RunRecord) -> std::io::Result<PathBuf> {
         }
     });
     Ok(path)
+}
+
+/// The earlier files @p aside a run has set aside, noted in its marker
+/// @p marker (temp file and rename): the next start puts back exactly those
+/// when the app is killed while the run goes (1.16.5 UI test M12).
+pub fn note_aside(marker: &Path, aside: &[outputs::SetAside]) {
+    let Ok(text) = std::fs::read(marker) else { return };
+    let Ok(mut m) = serde_json::from_slice::<Marker>(&text) else { return };
+    m.rec.aside = aside.iter().map(|a| [a.orig.display().to_string(), a.kept.display().to_string()]).collect();
+    let mut tmp = marker.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let Ok(bytes) = serde_json::to_vec(&m) else { return };
+    if std::fs::write(&tmp, bytes).is_ok() {
+        let _ = std::fs::rename(&tmp, marker);
+    }
 }
 
 /// The mtime of @p p in ms since the epoch.
@@ -244,11 +259,13 @@ fn recover_one(dir: &Path, marker: &Path, host: Option<&str>, me: u32, alive: &d
     }
     let _ = std::fs::remove_file(marker);
     let mut rec = m?.rec;
-    // The earlier files the run had set aside (outputs::set_aside) go back
-    // where the run left no file of its own; under a partial output they stay
-    // set aside until that is removed (sweep) or kept.
-    for p in rec.output_paths() {
-        put_back(&p);
+    // The earlier files the run had set aside (outputs::set_aside, noted in
+    // the marker) go back where the run left no file of its own; under a
+    // partial output they stay set aside until that is removed (sweep). A
+    // file put back is complete: never offered as a leftover.
+    let back: Vec<String> = rec.aside.iter().filter(|[orig, kept]| put_back(Path::new(orig), Path::new(kept))).map(|[orig, _]| orig.clone()).collect();
+    if !back.is_empty() {
+        let _ = add_kept(dir, &back);
     }
     rec.status = Status::Failed;
     rec.exit_code = None;
@@ -344,24 +361,52 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
     found
 }
 
-/// The earlier file an interrupted run set aside at @p p (<p>.previous) goes
-/// back to @p p when nothing is there. True when it did.
-fn put_back(p: &Path) -> bool {
-    let prev = with_suffix(p, outputs::PREVIOUS);
-    is_regular_file(&prev) && std::fs::symlink_metadata(p).is_err() && std::fs::rename(&prev, p).is_ok()
+/// The earlier file @p kept an interrupted run set aside goes back to @p p
+/// when nothing is there. True when it did.
+fn put_back(p: &Path, kept: &Path) -> bool {
+    is_regular_file(kept) && std::fs::symlink_metadata(p).is_err() && std::fs::rename(kept, p).is_ok()
+}
+
+/// Add @p paths to the leftovers kept (never offered again).
+fn add_kept(dir: &Path, paths: &[String]) -> std::io::Result<()> {
+    let mut all = kept(dir);
+    for p in paths {
+        if !all.contains(p) {
+            all.push(p.clone());
+        }
+    }
+    std::fs::create_dir_all(dir)?;
+    let tmp = dir.join(format!("{KEPT_FILE}.tmp"));
+    std::fs::write(&tmp, serde_json::to_vec(&all).map_err(std::io::Error::other)?)?;
+    std::fs::rename(&tmp, dir.join(KEPT_FILE))
+}
+
+/// The backup an interrupted run of @p dir's history noted for output @p p.
+fn aside_of(dir: &Path, p: &Path) -> Option<PathBuf> {
+    history::list(dir, RUNS_SEARCHED)
+        .into_iter()
+        .filter(|r| r.status == Status::Failed && r.message.as_deref() == Some(INTERRUPTED))
+        .find_map(|r| r.aside.iter().find(|[orig, _]| Path::new(orig) == p).map(|[_, kept]| PathBuf::from(kept)))
 }
 
 /// Remove those of @p paths that leftovers() lists; anything else is left
-/// alone and reported as failed. An earlier file set aside under a removed
-/// partial output goes back to its path (restored).
-pub fn sweep(dir: &Path, paths: &[String]) -> Cleanup {
+/// alone and reported as failed. An earlier file an interrupted run set aside
+/// under a removed partial output goes back to its path (restored), unless
+/// @p live: a run of this app goes, or another GUI has a marker here, and the
+/// backup may be that run's.
+pub fn sweep(dir: &Path, paths: &[String], live: bool) -> Cleanup {
     let allowed: HashSet<PathBuf> = leftovers(dir).into_iter().collect();
+    let live = live || !markers(dir).is_empty();
     let mut c = Cleanup::default();
     for p in paths {
         if allowed.contains(Path::new(p)) && std::fs::remove_file(p).is_ok() {
             c.removed.push(p.clone());
-            if put_back(Path::new(p)) {
-                c.restored.push(p.clone());
+            if !live {
+                if let Some(kept) = aside_of(dir, Path::new(p)) {
+                    if put_back(Path::new(p), &kept) {
+                        c.restored.push(p.clone());
+                    }
+                }
             }
         } else {
             c.failed.push(p.clone());
@@ -395,7 +440,14 @@ pub fn leftovers_list(app: AppHandle) -> Vec<String> {
 #[tauri::command]
 pub fn leftovers_sweep(app: AppHandle, paths: Vec<String>) -> Cleanup {
     match history::dir(&app) {
-        Some(d) => sweep(&d, &paths),
+        Some(d) => {
+            let live = app.state::<crate::fastag::RunManager>().is_busy();
+            let c = sweep(&d, &paths, live);
+            if !c.restored.is_empty() {
+                let _ = add_kept(&d, &c.restored);
+            }
+            c
+        }
         None => Cleanup { failed: paths, ..Cleanup::default() },
     }
 }
@@ -439,6 +491,7 @@ mod tests {
             tags_identity: None,
             open_identities: Vec::new(),
         batch: None,
+        aside: Vec::new(),
         }
     }
 
@@ -508,23 +561,39 @@ mod tests {
         let app = d.join("appdata");
         let tags = d.join("a.tags.tsv");
         let digest = d.join("a.digest.tsv");
-        std::fs::write(d.join("a.tags.tsv.previous"), "earlier tags").unwrap();
+        std::fs::write(d.join("a.tags.tsv.previous-2"), "earlier tags").unwrap();
         std::fs::write(d.join("a.digest.tsv.previous"), "earlier digest").unwrap();
+        // An unrelated .previous the run did not set aside stays where it is.
+        std::fs::write(d.join("a.tags.tsv.previous"), "someone else's").unwrap();
         // The run had written its partial table, not yet the digest.
         let r = interrupted("1-1", &d);
         let m = mark_running(&app, &r).unwrap();
+        note_aside(
+            &m,
+            &[
+                outputs::SetAside { orig: tags.clone(), kept: d.join("a.tags.tsv.previous-2") },
+                outputs::SetAside { orig: digest.clone(), kept: d.join("a.digest.tsv.previous") },
+            ],
+        );
         std::fs::write(&tags, "partial").unwrap();
         set_mtime(&m, r.end);
         assert_eq!(recover(&app).len(), 1);
         assert_eq!(std::fs::read_to_string(&digest).unwrap(), "earlier digest");
+        // Put back: complete, never offered as a leftover (codex review 2).
+        assert!(!leftovers(&app).contains(&digest));
         assert_eq!(std::fs::read_to_string(&tags).unwrap(), "partial", "the partial table is the user's to remove");
-        assert!(d.join("a.tags.tsv.previous").exists());
         assert!(leftovers(&app).contains(&tags));
-        let c = sweep(&app, &[tags.display().to_string()]);
+        // Another run going (or a marker of another GUI): nothing is put back.
+        let c = sweep(&app, &[tags.display().to_string()], true);
         assert_eq!(c.removed, vec![tags.display().to_string()]);
+        assert!(c.restored.is_empty());
+        assert!(d.join("a.tags.tsv.previous-2").exists());
+        std::fs::write(&tags, "partial again").unwrap();
+        set_mtime(&tags, r.end);
+        let c = sweep(&app, &[tags.display().to_string()], false);
         assert_eq!(c.restored, vec![tags.display().to_string()]);
         assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier tags");
-        assert!(!d.join("a.tags.tsv.previous").exists());
+        assert_eq!(std::fs::read_to_string(d.join("a.tags.tsv.previous")).unwrap(), "someone else's");
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -582,7 +651,7 @@ mod tests {
         set_mtime(&newer, now - 300_000 + AFTER_HEARTBEAT_MS + 1000);
         set_mtime(&partial, now - 400_000);
         assert_eq!(shown(&leftovers(&app)), shown(std::slice::from_ref(&partial)));
-        assert_eq!(sweep(&app, &[older.display().to_string(), newer.display().to_string()]).removed.len(), 0);
+        assert_eq!(sweep(&app, &[older.display().to_string(), newer.display().to_string()], false).removed.len(), 0);
         assert!(older.exists() && newer.exists());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -708,7 +777,7 @@ mod tests {
         history::append(&app, &i).unwrap();
         std::fs::write(d.join("a.mzML"), "spectra").unwrap();
         assert!(leftovers(&app).is_empty());
-        assert!(sweep(&app, &[d.join("a.mzML").display().to_string()]).removed.is_empty());
+        assert!(sweep(&app, &[d.join("a.mzML").display().to_string()], false).removed.is_empty());
         assert!(d.join("a.mzML").exists());
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -731,14 +800,14 @@ mod tests {
         std::fs::write(&table, "a later table").unwrap();
         assert_eq!(shown(&leftovers(&app)), shown(&[inc.clone(), part.clone()]));
         // A crafted request for a file that is no leftover is refused.
-        let c = sweep(&app, &[inc.display().to_string(), other.display().to_string()]);
+        let c = sweep(&app, &[inc.display().to_string(), other.display().to_string()], false);
         assert_eq!(c.removed, vec![inc.display().to_string()]);
         assert_eq!(c.failed, vec![other.display().to_string()]);
         assert!(!inc.exists() && other.exists());
         // Kept: not offered again, and not removable by a later sweep.
         keep(&app, &[part.display().to_string(), other.display().to_string()]).unwrap();
         assert!(leftovers(&app).is_empty());
-        assert_eq!(sweep(&app, &[part.display().to_string()]).failed.len(), 1);
+        assert_eq!(sweep(&app, &[part.display().to_string()], false).failed.len(), 1);
         assert!(part.exists());
         assert_eq!(kept(&app), vec![part.display().to_string()]);
         let _ = std::fs::remove_dir_all(&d);

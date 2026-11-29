@@ -180,7 +180,8 @@ export interface MockBridge extends FastagApi {
   commandLineCalls: RunCall[]
   exportIniCalls: { params: RunCall; dest: string }[]
   exportIniError: string | null
-  // Settings files Import reads (path -> text) and the preset files written.
+  // Settings files Import reads (path -> text) and the preset files written;
+  // the dialogs answer nextPickInput (open) and nextPickOutput (save).
   settingsFiles: Record<string, string>
   settingsWrites: { path: string; text: string }[]
   // The command line of a run request, binary first, as commandLine()
@@ -466,11 +467,19 @@ export function installMockBridge(): MockBridge {
     settingsWrites: [],
     settingsFileRead: (path) =>
       path in mock.settingsFiles ? Promise.resolve(mock.settingsFiles[path]) : Promise.reject(new Error(`cannot read ${path}: no such file`)),
-    settingsFileWrite: (path, text) => {
-      if (!/\.json$/i.test(path)) return Promise.reject(new Error(`${path} is not a preset file (.json)`))
-      mock.settingsWrites.push({ path, text })
-      mock.settingsFiles[path] = text
-      return Promise.resolve()
+    settingsFileOpen: () => {
+      mock.pickFileCalls.push({ kind: 'open', formats: ['ini', 'xml', 'json'] })
+      const p = mock.nextPickInput
+      if (!p) return Promise.resolve(null)
+      return p in mock.settingsFiles ? Promise.resolve({ path: p, text: mock.settingsFiles[p] }) : Promise.reject(new Error(`cannot read ${p}: no such file`))
+    },
+    settingsFileSave: (_name, text) => {
+      mock.pickFileCalls.push({ kind: 'save', formats: ['json'] })
+      const p = mock.nextPickOutput
+      if (!p) return Promise.resolve(null)
+      mock.settingsWrites.push({ path: p, text })
+      mock.settingsFiles[p] = text
+      return Promise.resolve(p)
     },
     commandOf: (call) => [mock.binaryInfo.bin, ...mockArgv(call)],
     // Every path exists but one whose name says it is missing.

@@ -119,8 +119,9 @@ const api: FastagApi = {
   commandLine: (params: Record<string, unknown>) => invoke<string[]>('command_line', { params }),
   pathStatus: (paths: string[]) => invoke<PathStatus[]>('path_status', { paths }),
   exportIni: (params: Record<string, unknown>, dest: string) => invoke<IniExport>('export_ini', { params, dest }),
+  settingsFileOpen: () => invoke<{ path: string; text: string } | null>('settings_file_open'),
   settingsFileRead: (path: string) => invoke<string>('settings_file_read', { path }),
-  settingsFileWrite: (path: string, text: string) => invoke<void>('settings_file_write', { path, text }),
+  settingsFileSave: (name: string, text: string) => invoke<string | null>('settings_file_save', { name, text }),
   // Each run gets a Channel of its own (GUI-DESIGN 6.2): its events cannot
   // reach another job, and they may arrive before this reply does.
   run: (params: Record<string, unknown>, onEvent: (e: RunEvent) => void) => {

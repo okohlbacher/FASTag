@@ -441,11 +441,15 @@ export interface FastagApi extends FeedbackApi {
   // Export INI (ini.rs): the request a run would be given, through
   // `FASTag -ini <tmp> -write_ini <dest>`. Rejects with the CLI's reason.
   exportIni: (params: Record<string, unknown>, dest: string) => Promise<IniExport>
-  // Import settings… (ini.rs): the text of an INI or a preset file (.ini,
-  // .xml, .json, at most 2 MB). Rejects with the reason.
+  // Import settings… (ini.rs): the open dialog and the text of the INI or
+  // preset file picked there (.ini, .xml, .json, at most 2 MB); null when
+  // none was picked. Rejects with the reason.
+  settingsFileOpen: () => Promise<{ path: string; text: string } | null>
+  // The text of a settings file dropped on the window (only those).
   settingsFileRead: (path: string) => Promise<string>
-  // Export preset…: a preset file (.json only).
-  settingsFileWrite: (path: string, text: string) => Promise<void>
+  // Export preset…: the save dialog, and the preset file written there
+  // (its path; null when none was chosen).
+  settingsFileSave: (name: string, text: string) => Promise<string | null>
   // The outputs a run of these params would write, and which exist already.
   outputsCheck: (params: Record<string, unknown>) => Promise<OutputsCheck>
   // params.overwrite: the user confirmed overwriting the existing outputs;

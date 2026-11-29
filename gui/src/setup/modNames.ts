@@ -36,8 +36,11 @@ export function checkMods(items: readonly string[]): { line: string; suggestion:
       out.push({ line, suggestion: same })
       continue
     }
+    // The name alone: its usual site. A site given is kept (review round 1:
+    // "Phospho (H)" is never offered as "Phospho (S)").
+    const site = /\(([^)]*)\)\s*$/.exec(line)?.[1]
     const name = norm(line.replace(/\s*\(.*\)\s*$/, ''))
-    const first = KNOWN_MODS.find((k) => norm(k.replace(/\s*\(.*\)$/, '')) === name)
+    const first = site ? undefined : KNOWN_MODS.find((k) => norm(k.replace(/\s*\(.*\)$/, '')) === name)
     out.push({ line, suggestion: first ?? null })
   }
   return out

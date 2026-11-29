@@ -1090,15 +1090,20 @@ export default function SetupForm({
   // Mass-shift survey (tasks.ts dbOptional): the protein database is one
   // required choice of three (C1 of the 1.16.5 UI test), each with its
   // control beside it; Run waits until one is made (useSession refused).
-  const [dbPick, setDbPick] = useState<DbChoice | null>(null)
+  // The radio picked before its value is given (Your FASTA, no file yet):
+  // it belongs to the form it was picked in (formGen), never to the next.
+  const [dbPickAt, setDbPickAt] = useState<{ gen: number; pick: DbChoice | null }>({ gen: -1, pick: null })
+  const dbPick = dbPickAt.gen === session.formGen ? dbPickAt.pick : null
+  const setDbPick = (pick: DbChoice | null): void => setDbPickAt({ gen: session.formGen, pick })
   const dbShown: DbChoice | null = session.dbChoice ?? (dbPick === 'fasta' ? 'fasta' : null)
-  const filterStandsIn = hasValue(values, 'fasta') && !hasValue(values, 'recon_fasta')
+  // A Filter database is the placement database whenever no Protein
+  // database is given (the CLI's rule): None cannot hold while it is set.
+  const filterStandsIn = hasValue(values, 'fasta')
   const speciesHere = !batch && run.speciesRun?.input === input ? run.species : null
   const pickDb = (c: DbChoice): void => {
     setDbPick(c)
     session.setDbNone(c === 'none')
     session.setValues((v) => withDbChoice(v, c, topSpecies(speciesHere)?.proteome ?? 'human'))
-    if (c === 'fasta') setTimeout(() => document.getElementById('p-recon_fasta')?.focus())
   }
   // A FASTA given (typed, browsed, a History run) wins over a shipped
   // proteome in the CLI: the proteome is cleared, so the choice shows one.
@@ -1168,7 +1173,7 @@ export default function SetupForm({
               None: tags only, no mass shifts
             </label>
           </span>
-          <p className="help brief">{filterStandsIn ? 'Your Filter database stands in: the shifts are measured against it.' : 'The tags table only; no shift reports.'}</p>
+          <p className="help brief">{filterStandsIn ? 'Not with a Filter database: the shifts are measured against it. Remove it to run the tags only.' : 'The tags table only; no shift reports.'}</p>
         </div>
       </div>
       {tried && dbShown === null && (
@@ -1637,8 +1642,10 @@ export default function SetupForm({
             <p className="sr-only" role="status">
               {said}
             </p>
+            {/* Always in the page, so a report that appears is announced. */}
+            <div role="status" aria-label="Import settings" className="import-live">
             {session.importNote && (
-              <section className={`import-note${session.importNote.error || session.importNote.notTaken.length ? ' with-issues' : ''}`} role="status" aria-label="Import settings">
+              <section className={`import-note${session.importNote.error || session.importNote.notTaken.length ? ' with-issues' : ''}`}>
                 {session.importNote.error ? (
                   <p className="warn">
                     <IconError />
@@ -1668,6 +1675,7 @@ export default function SetupForm({
                 </div>
               </section>
             )}
+            </div>
             {/* The menu's Reveal output refused: say so, not swallow it. */}
             {revealErr && (
               <p className="warn" role="alert">

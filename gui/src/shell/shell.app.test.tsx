@@ -232,13 +232,13 @@ describe('shell: views', () => {
     await key({ key: '2', ctrlKey: true })
     expect(current()).toBe('results')
     expect(inShown()).toBe(true)
-    // A drop of two spectra files moves to Batch.
+    // A drop of two spectra files moves to Setup, where the batch is set up (M1).
     ;(c.querySelector('.view[data-view="results"]') as HTMLElement).querySelector<HTMLElement>('button, [tabindex]')?.focus()
     await act(async () => mock.emitDrop({ spectra: ['/d/x.mzML', '/d/y.mzML'], batch: true }))
     await flush()
-    expect(shown(c)).toEqual(['batch'])
+    expect(shown(c)).toEqual(['setup'])
     expect(inShown()).toBe(true)
-    expect((document.activeElement as HTMLElement).closest('.view')?.getAttribute('data-view')).toBe('batch')
+    expect((document.activeElement as HTMLElement).closest('.view')?.getAttribute('data-view')).toBe('setup')
   })
 
   it('opening a results file lands on Results', async () => {
@@ -388,12 +388,14 @@ describe('shell: drop routing', () => {
     expect(await formValue('taxdb')).toBe('/d/t.taxdb')
   })
 
-  it('two spectra files go to the batch queue', async () => {
+  it('two spectra files go to the batch queue, set up in Setup', async () => {
     const mock = installMockBridge()
     const c = await renderApp(mock)
     await act(async () => mock.emitDrop({ spectra: ['/d/a.mzML', '/d/b.mzML'], batch: true }))
     await flush()
-    expect(shown(c)).toEqual(['batch'])
+    expect(shown(c)).toEqual(['setup'])
+    expect(screen.getByText(/2 files in the batch/)).toBeDefined()
+    await click(screen.getByRole('button', { name: 'Open the batch' }))
     expect(screen.getByRole('heading', { name: /Batch · 2 files/ })).toBeDefined()
   })
 

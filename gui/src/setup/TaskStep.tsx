@@ -46,9 +46,6 @@ function leaveStep1(session: Session): void {
   if (missingInputs(null, session.values, { input: session.input, jobs: 0, mode: batch ? 'batch' : 'one' }).length) session.setStep(2)
 }
 
-/// The file formats Import settings… opens: a TOPP INI and a preset file.
-export const SETTINGS_FORMATS = ['ini', 'xml', 'json']
-
 /// The preset menu: load a preset of yours or FASTag's defaults, delete the
 /// one the form started from; with @p withSave (step 3) also Save as preset;
 /// import an INI or a preset file, export the preset the form started from.
@@ -60,9 +57,7 @@ export function PresetMenu({ session, withSave = false }: { session: Session; wi
   }
   // Import settings… (B-2): an INI or a preset file, into the form.
   const importSettings = async (): Promise<void> => {
-    const p = await window.fastag.pickFile(SETTINGS_FORMATS)
-    if (!p) return
-    await session.importFile(p)
+    await session.importFile()
     if (session.step === 1) session.setStep(3)
   }
   return (

@@ -59,6 +59,8 @@ interface Snapshot {
   // The spectra and tags output, when the replacement changed them (an
   // imported INI that names its spectra).
   files?: { input: string; out: string }
+  // Mass-shift survey's None (tags only), as the form had it.
+  dbNone?: boolean
 }
 
 /// What the last Import settings… did (B-2 of the 1.16.5 UI test): the
@@ -255,7 +257,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // so in step 2's status line.
   function replaceForm(o: Origin, ov: Record<string, ParamValue>, v: Record<string, ParamValue> = ov, always = false, common = true): void {
     const snap = always || diffNames(originValues, values).length > 0
-    if (snap) setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current) })
+    if (snap) setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), dbNone })
     setPresetError(null)
     const c = carryInputs(values, v, taskOf(o) ?? null, originValues, common)
     // Said when something was kept, dropped or replaced, or when Undo can
@@ -279,6 +281,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       setInput(undoSnapshot.files.input)
       setOut(undoSnapshot.files.out)
     }
+    // After replaceValues, which forgets None: the form's own choice again.
+    setDbNoneRaw(!!undoSnapshot.dbNone)
     setUndoSnapshot(null)
     setCarried(null)
     setImportNote(null)
@@ -310,7 +314,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setValues((v) => ({ ...v, ...Object.fromEntries(setOf(name).map((n) => [n, initialValues()[n]])) }))
   }
 
-  async function applyPreset(name: string): Promise<void> {
+  /// @p always: keep an Undo even over a form without edits (an import).
+  async function applyPreset(name: string, always = false): Promise<void> {
     if (!name) {
       setTaskConfirmed(true)
       return chooseDefaults()
@@ -330,7 +335,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // (database-8: a Comet preset writes .params, as choosing Comet does).
     let pv = presetValues(p, '')
     if ('search_engine' in p.diff && !('search_config_out' in p.diff)) pv = renameSearchConfig(pv, p.diff['search_engine'])
-    replaceForm({ kind: 'preset', name, base: p.base }, fillRecipe(pv, new Set(Object.keys(p.diff))))
+    const pf = fillRecipe(pv, new Set(Object.keys(p.diff)))
+    replaceForm({ kind: 'preset', name, base: p.base }, pf, pf, always)
     setTaskConfirmed(true)
     const t = taskOf({ kind: 'preset', name, base: p.base })
     if (t) setTile(t.id)
@@ -343,15 +349,24 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // the workflow the form is in, and can be undone; a preset file is saved
   // as a preset (renamed when the name is taken) and loaded.
   const [importNote, setImportNote] = useState<ImportNote | null>(null)
-  async function importFile(path: string): Promise<void> {
-    const file = baseName(path)
+  /// @p dropped: a settings file dropped on the window; none: the open
+  /// dialog (the backend reads only what is picked or dropped, ini.rs).
+  async function importFile(dropped?: string): Promise<void> {
+    let path = dropped ?? ''
     let text: string
     try {
-      text = await window.fastag.settingsFileRead(path)
+      if (dropped) text = await window.fastag.settingsFileRead(dropped)
+      else {
+        const f = await window.fastag.settingsFileOpen()
+        if (!f) return
+        path = f.path
+        text = f.text
+      }
     } catch (e) {
-      setImportNote({ file, taken: '', notTaken: [], error: e instanceof Error ? e.message : String(e) })
+      setImportNote({ file: baseName(path) || 'the file', taken: '', notTaken: [], error: e instanceof Error ? e.message : String(e) })
       return
     }
+    const file = baseName(path)
     if (/\.json$/i.test(path)) {
       const p = parsePresetFile(text)
       if ('error' in p) {
@@ -367,7 +382,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
         setImportNote({ file, taken: '', notTaken: [], error: `the preset “${name}” could not be saved: the settings file cannot be written` })
         return
       }
-      await applyPreset(name)
+      await applyPreset(name, true)
       setImportNote({
         file,
         taken: `${file}: saved as the preset “${name}” and loaded.`,
@@ -382,12 +397,16 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     }
     const imp = iniToValues(parsed, initialValues())
     const rep = importReport(file, imp)
-    setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), files: { input, out } })
+    setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), files: { input, out }, dbNone })
     setPresetError(null)
     let tagsOut = out
     if (imp.input) {
       tagsOut = imp.out || defaultOut(imp.input)
       setInput(imp.input)
+      setOut(tagsOut)
+    } else if (imp.out) {
+      // An INI that names its tags output only: that output.
+      tagsOut = imp.out
       setOut(tagsOut)
     }
     replaceValues(tagsOut ? { ...imp.values, ...rebaseOutputs(imp.values, tagsOut) } : imp.values)
@@ -404,13 +423,12 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     const st = await window.fastag.loadSettings()
     const p = normalizePreset(st.presets[name])
     if (!p) return
-    const dest = await window.fastag.saveFile(`${name.replace(/[\\/:*?"<>|]/g, '_')}.fastag-preset.json`, ['json'])
-    if (!dest) return
     try {
-      await window.fastag.settingsFileWrite(dest, presetFileText(name, p))
+      const dest = await window.fastag.settingsFileSave(`${name.replace(/[\\/:*?"<>|]/g, '_')}.fastag-preset.json`, presetFileText(name, p))
+      if (!dest) return
       setImportNote({ file: baseName(dest), taken: `The preset “${name}” is written to ${dest}. Import settings… on another computer loads it.`, notTaken: [] })
     } catch (e) {
-      setImportNote({ file: baseName(dest), taken: '', notTaken: [], error: `the preset could not be written: ${e instanceof Error ? e.message : String(e)}` })
+      setImportNote({ file: name, taken: '', notTaken: [], error: `the preset could not be written: ${e instanceof Error ? e.message : String(e)}` })
     }
   }
 

@@ -29,7 +29,7 @@ export default function BatchChecks({ state, onFix }: { state: State; onFix(fix:
           {state.checks.map(({ check, files }) => (
             <CheckItem
               key={check.id}
-              check={{ ...check, title: `${check.title} (${files.length === state.of && state.of > 1 ? `all ${state.of} files` : filesText(files)})` }}
+              check={{ ...check, title: files.length === 0 ? check.title : `${check.title} (${files.length === state.of && state.of > 1 ? `all ${state.of} files` : filesText(files)})` }}
               answered={state.isAnswered(check.id)}
               onRunAnyway={() => state.runAnyway(check.id)}
               onUndoRunAnyway={() => state.undoRunAnyway(check.id)}

@@ -39,7 +39,7 @@ describe('Import settings', () => {
     showStep(3)
     await click(within(note()).getByRole('button', { name: 'Undo the import' }))
     expect(field('tag_length').value).toBe('3')
-    expect(screen.queryByRole('status', { name: 'Import settings' })).toBeNull()
+    expect(note().textContent).toBe('')
   })
 
   it('a file that is no INI is not imported, and says why', async () => {

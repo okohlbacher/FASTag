@@ -18,6 +18,8 @@ import { baseName } from '../digestReport'
 interface Probed {
   report?: ProbeReport
   error?: string
+  // The focus generation it was read in (stale once the window was left).
+  gen: number
 }
 
 /// One check of the batch: the check as the first file it holds gives it,
@@ -69,12 +71,41 @@ export function filesText(files: string[]): string {
   return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
 }
 
-export function useBatchChecks(o: { inputs: readonly string[]; values: Record<string, ParamValue>; binOk: boolean; active: boolean }): BatchChecks {
+/// As useInspector whyFailed: the exit code first, so a file the CLI cannot
+/// read reads as one (checks.ts unreadable-input).
+const whyFailed = (r: { supported: boolean; timed_out: boolean; code: number | null; reason: string | null }): string =>
+  !r.supported ? (r.reason ?? 'not supported') : r.timed_out ? (r.reason ?? 'timed out') : `exit code ${r.code ?? '?'}${r.reason ? `: ${r.reason}` : ''}`
+
+/// @p settings: the single-file inspector's checks of the settings and the
+/// install (taxonomy index, shipped data, engine options), which hold a
+/// batch as they hold a single run.
+export function useBatchChecks(o: { inputs: readonly string[]; values: Record<string, ParamValue>; binOk: boolean; active: boolean; settings?: readonly Check[] }): BatchChecks {
   const { inputs, values, binOk, active } = o
   const [caps, setCaps] = useState<CliCapabilities | null>(null)
   const [probes, setProbes] = useState<Record<string, Probed>>({})
-  const [answered, setAnswered] = useState<Set<string>>(() => new Set())
+  // Run anyway, by check id, for the files it named when it was chosen: a
+  // file added later with the same flag asks again (review round 1).
+  const [answered, setAnswered] = useState<Map<string, readonly string[]>>(() => new Map())
   const busy = useRef(false)
+  const [retry, setRetry] = useState(0)
+  // The files are read again when the window gets the focus back (a file
+  // replaced, repaired or moved meanwhile), and a file that left the queue
+  // is forgotten.
+  // Stale results stay shown (and hold or release Run) while each file is
+  // read again, one at a time.
+  const [gen, setGen] = useState(0)
+  useEffect(() => {
+    const onFocus = (): void => setGen((g) => g + 1)
+    window.addEventListener('focus', onFocus)
+    return () => window.removeEventListener('focus', onFocus)
+  }, [])
+  const inputsKey = inputs.join('\n')
+  useEffect(() => {
+    setProbes((m) => {
+      const keep = Object.fromEntries(Object.entries(m).filter(([k]) => inputs.includes(k)))
+      return Object.keys(keep).length === Object.keys(m).length ? m : keep
+    })
+  }, [inputsKey])
 
   useEffect(() => {
     if (!binOk || !active || caps) return
@@ -89,24 +120,34 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
   }, [binOk, active, caps])
 
   // One probe at a time, the queue's order: the next once one has ended.
-  const next = inputs.find((p) => !(p in probes))
+  const next = inputs.find((p) => !(p in probes)) ?? inputs.find((p) => probes[p].gen !== gen)
   useEffect(() => {
     if (!active || !caps?.probeInput || !next || busy.current) return
     busy.current = true
     let live = true
-    const done = (p: Probed): void => {
+    const at = gen
+    const done = (p: Omit<Probed, 'gen'>): void => {
       busy.current = false
-      if (live) setProbes((m) => ({ ...m, [next]: p }))
+      if (live) setProbes((m) => ({ ...m, [next]: { ...p, gen: at } }))
     }
     window.fastag
       .probeInput(next, null)
-      .then((r) => done(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: r.reason ?? `exit code ${r.code ?? '?'}` }))
+      .then((r) => {
+        // Superseded by the single-file inspector's probe (one generation
+        // per kind, inspect.rs): asked again shortly, never kept.
+        if (!r.ok && r.reason && /superseded/i.test(r.reason)) {
+          busy.current = false
+          if (live) setTimeout(() => live && setRetry((n) => n + 1), 300)
+          return
+        }
+        done(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) })
+      })
       .catch((e: unknown) => done({ error: e instanceof Error ? e.message : String(e) }))
     return () => {
       live = false
       busy.current = false
     }
-  }, [active, caps?.probeInput, next])
+  }, [active, caps?.probeInput, next, retry, gen])
 
   const checks = useMemo(() => {
     if (!caps?.probeInput) return []
@@ -123,13 +164,19 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
           probeError: probes[p].error ?? null
         }).checks
       }))
-    return mergeChecks(perFile)
-  }, [inputs, probes, values, caps])
+    // The settings' own checks, once (they name no file).
+    const own = (o.settings ?? []).filter((c) => c.level !== 'info').map((c) => ({ check: c, files: [] as string[] }))
+    return [...own.filter((x) => x.check.level === 'block'), ...mergeChecks(perFile), ...own.filter((x) => x.check.level !== 'block')]
+  }, [inputs, probes, values, caps, o.settings])
 
   const probed = inputs.filter((p) => p in probes).length
   const pending = !!caps?.probeInput && probed < inputs.length
   const blocks = checks.filter((c) => c.check.level === 'block')
-  const open = checks.filter((c) => c.check.level === 'flag' && !answered.has(c.check.id))
+  const isAnswered = (c: BatchCheck): boolean => {
+    const a = answered.get(c.check.id)
+    return !!a && c.files.every((f) => a.includes(f))
+  }
+  const open = checks.filter((c) => c.check.level === 'flag' && !isAnswered(c))
   const heldWhy = !active
     ? null
     : caps === null && binOk
@@ -148,11 +195,14 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     unsupported: caps !== null && !caps.probeInput,
     held: heldWhy !== null,
     heldWhy,
-    isAnswered: (id) => answered.has(id),
-    runAnyway: (id) => setAnswered((s) => new Set(s).add(id)),
+    isAnswered: (id) => {
+      const c = checks.find((x) => x.check.id === id)
+      return !!c && isAnswered(c)
+    },
+    runAnyway: (id) => setAnswered((s) => new Map(s).set(id, checks.find((x) => x.check.id === id)?.files ?? [])),
     undoRunAnyway: (id) =>
       setAnswered((s) => {
-        const n = new Set(s)
+        const n = new Map(s)
         n.delete(id)
         return n
       })

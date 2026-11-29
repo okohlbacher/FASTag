@@ -49,13 +49,15 @@ describe('Import INI', () => {
     x = item(x, 'tmt_pseudo_filter', 'sometimes')
     x = item(x, 'progress', 'true')
     x = item(x, 'dump_spectrum', 'scan=1')
+    x = item(x, 'res_conf', 'ture')
     x = x.replace('<ITEM name="gaps"', '<ITEM name="label_discovery_min" value="3" type="int" /><ITEM name="gaps"')
     const r = iniToValues(parseIni(x), initialValues())
     expect(r.values['tag_length']).toBe(initialValues()['tag_length'])
-    expect(r.invalid.map((i) => i.name)).toEqual(['tag_length', 'extension', 'tmt_pseudo_filter'])
+    expect(r.invalid.map((i) => i.name).sort()).toEqual(['extension', 'res_conf', 'tag_length', 'tmt_pseudo_filter'])
     expect(r.unknown).toEqual(['label_discovery_min'])
     // -progress is the app's own on every run: no line; -dump_spectrum is not a form setting.
     expect(r.notInForm).toEqual(['dump_spectrum'])
+    r.invalid = r.invalid.filter((i) => i.name !== 'res_conf')
     const rep = importReport('x.ini', r)
     expect(rep.notTaken).toEqual([
       'Not taken, unknown to this FASTag: label_discovery_min.',
@@ -92,6 +94,7 @@ describe('Import INI', () => {
     expect(parseIni('not xml at all <').error).toBe('not a well-formed XML file')
     expect(parseIni('<?xml version="1.0"?><root/>').error).toBe('not a TOPP parameter file (no PARAMETERS element)')
     expect(parseIni('<PARAMETERS></PARAMETERS>').error).toBe('no tool section in the file')
+    expect(parseIni('<PARAMETERS><NODE name="FASTag"/></PARAMETERS>').error).toBe('no parameters in the file')
   })
 })
 
@@ -103,6 +106,11 @@ describe('preset files', () => {
     const odd = JSON.parse(text)
     odd.preset.diff = { ...odd.preset.diff, no_such: '1', extension: '99' }
     expect(parsePresetFile(JSON.stringify(odd))).toMatchObject({ dropped: ['no_such', 'extension'] })
+    // Of the wrong type: dropped and said, never coerced (review round 1).
+    odd.preset.diff = { extension: true, fixed_modifications: 'Phospho (S)', res_conf: 1, other: { a: 1 } }
+    const bad = parsePresetFile(JSON.stringify(odd)) as { dropped: string[]; preset: { diff: object } }
+    expect(bad.dropped.sort()).toEqual(['extension', 'fixed_modifications', 'other', 'res_conf'])
+    expect(bad.preset.diff).toEqual({})
     expect(parsePresetFile('{"x":1}')).toEqual({ error: 'not a FASTag preset file' })
     expect(parsePresetFile('nope')).toEqual({ error: 'not a preset file (not JSON)' })
   })

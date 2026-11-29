@@ -407,8 +407,15 @@ function done(s: RunState, a: Extract<RunAction, { type: 'DONE' }>): RunState {
   // what the run wrote: the table has nothing left to open, not even
   // "anyway".
   const marked = j.resolvedOutputs?.out
+  // An earlier file the backend put back at @p p is there (review round 1).
   const gone = (p: string): 'removed' | 'renamed' | undefined =>
-    r.cleanup?.removed.includes(p) ? 'removed' : r.cleanup?.renamed.includes(`${p}.incomplete`) ? 'renamed' : undefined
+    r.cleanup?.restored?.includes(p)
+      ? undefined
+      : r.cleanup?.removed.includes(p)
+        ? 'removed'
+        : r.cleanup?.renamed.includes(`${p}.incomplete`)
+          ? 'renamed'
+          : undefined
   const x = next.results
   const results =
     x?.stale && marked && x.path === marked

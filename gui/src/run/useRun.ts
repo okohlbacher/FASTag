@@ -694,6 +694,16 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     const inFile = typeof call.in === 'string' ? call.in : ''
     const outFile = typeof call.out === 'string' ? call.out : ''
     if (!inFile || !outFile) return false
+    // Its spectra are where they were (review round 1): else not started,
+    // as a missing input holds Run in Setup.
+    const st = await Promise.resolve()
+      .then(() => window.fastag.pathStatus([inFile]))
+      .catch(() => null)
+    if (st && st[0] && !st[0].exists) {
+      hooks.onStart?.()
+      dispatch({ type: 'FAILURE', failure: { title: 'Not started: the spectra file of this run is not found', reasons: [{ text: `${inFile} is not there (moved or deleted?). Choose it again in Setup, or move it back.` }] } })
+      return false
+    }
     return single(inFile, outFile, call)
   }
 

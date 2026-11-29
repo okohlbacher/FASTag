@@ -4,10 +4,10 @@
 // a single run: a red flag until fixed or answered with Run anyway. Adding
 // the files from Setup stays in Setup.
 
-import { screen, waitFor, within } from '@testing-library/react'
+import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
-import { addBatch, click, renderApp } from '../testing/render'
+import { addBatch, click, renderApp, showStep } from '../testing/render'
 import { filesText, mergeChecks } from './useBatchChecks'
 import type { Check } from '../inspector/checks'
 import iontrapProbe from '../fixtures/probe/iontrap.probe.jsonl?raw'
@@ -84,5 +84,44 @@ describe('checks before a batch', () => {
     await addBatch(plain, ['/d/a.mzML', '/d/b.mzML'])
     await waitFor(() => expect(within(section()).getByText(/^Not checked before the run/)).toBeDefined())
     expect(queueRun().disabled).toBe(false)
+  })
+})
+
+// Review round 1 of the F1 fixes.
+describe('checks before a batch: review round 1', () => {
+  it('a file the CLI cannot read (probe exit 1 to 6, with its reason) blocks the batch', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': orbitrapProbe })
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/gone.mzML'])
+    const li = await waitFor(() => section().querySelector<HTMLElement>('li.check[data-check="unreadable-input"]')!)
+    expect(li.textContent).toMatch(/FASTag cannot read this file \(gone\.mzML\)/)
+    expect(queueRun().disabled).toBe(true)
+  })
+
+  it('Run anyway holds only for the files it named: a file added later with the same flag asks again', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': iontrapProbe, '/d/b.mzML': iontrapProbe })
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML'])
+    const flag = await waitFor(() => section().querySelector<HTMLElement>('li.check[data-check="iontrap-ppm"]')!)
+    await click(within(flag).getByRole('button', { name: 'Run anyway' }))
+    expect(queueRun().disabled).toBe(false)
+    await addBatch(mock, ['/d/b.mzML'])
+    showStep(2)
+    await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')!.textContent).toMatch(/all 2 files/))
+    expect(screen.getByRole('button', { name: /^Run \d+ files?$/ }).hasAttribute('disabled')).toBe(true)
+  })
+
+  it('the files are read again when the window gets the focus back', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': orbitrapProbe })
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML'])
+    await waitFor(() => expect(within(section()).getByText(/1 file checked/)).toBeDefined())
+    // Replaced by an ion-trap file meanwhile.
+    mock.probeOutputs['/d/a.mzML'] = iontrapProbe
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')).not.toBeNull())
   })
 })

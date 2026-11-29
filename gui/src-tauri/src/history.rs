@@ -76,6 +76,11 @@ pub struct RunRecord {
     /// before 1.16.6.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub batch: Option<String>,
+    /// The earlier files the run set aside (outputs::set_aside), [path,
+    /// backup]: written into the run's marker once they are moved, so the
+    /// next start puts back exactly those (sweep.rs).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aside: Vec<[String; 2]>,
     /// The databases the run read (-fasta, -entrapment_fasta), each as it
     /// was when the run started (fasta.rs identity_of): the only files the
     /// Spectrum tab's alignment of this run reads. Absent in records before
@@ -308,7 +313,12 @@ fn newest_of(text: &str, path: &Path) -> Option<RunRecord> {
     text.lines()
         .rev()
         .filter_map(|l| serde_json::from_str::<RunRecord>(l).ok())
-        .find(|r| r.output_paths().iter().any(|p| p == path || canon(p) == want))
+        // A run that put the earlier file back at @p path (a cancel or a
+        // failure, outputs::settle) did not leave its own there.
+        .find(|r| {
+            r.output_paths().iter().any(|p| p == path || canon(p) == want)
+                && !r.cleanup.restored.iter().any(|x| Path::new(x) == path || canon(Path::new(x)) == want)
+        })
 }
 
 /// The app's data folder, where the record, the run markers, the failure log
@@ -414,8 +424,24 @@ mod tests {
             databases: Vec::new(),
             tags_identity: None,
             open_identities: Vec::new(),
-        batch: None,
+            batch: None,
+            aside: Vec::new(),
         }
+    }
+
+    // Codex review round 1: a cancelled rerun that put the earlier table back
+    // is not that table's run; the run that wrote it is.
+    #[test]
+    fn a_run_that_put_the_earlier_file_back_is_not_its_record() {
+        let d = tmp("restored");
+        append(&d, &rec("1-1", "/d/a.tags.tsv", Status::Ok)).unwrap();
+        let mut c = rec("2-2", "/d/a.tags.tsv", Status::Cancelled);
+        c.cleanup.restored = vec!["/d/a.tags.tsv".into()];
+        append(&d, &c).unwrap();
+        assert_eq!(of_output(&d, Path::new("/d/a.tags.tsv")).unwrap().id, "1-1");
+        // Its other output it did not put back is still its own.
+        assert_eq!(of_output(&d, Path::new("/d/a.digest.tsv")).unwrap().id, "2-2");
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]

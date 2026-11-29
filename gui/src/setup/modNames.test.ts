@@ -13,5 +13,7 @@ describe('fixed modification names', () => {
     expect(checkMods(['Carbamidomethyl'])).toEqual([{ line: 'Carbamidomethyl', suggestion: 'Carbamidomethyl (C)' }])
     expect(checkMods(['tmt6plex(k)'])).toEqual([{ line: 'tmt6plex(k)', suggestion: 'TMT6plex (K)' }])
     expect(checkMods(['Iodoacetamide'])).toEqual([{ line: 'Iodoacetamide', suggestion: null }])
+    // A site given is kept: never another residue (review round 1).
+    expect(checkMods(['Phospho (H)'])).toEqual([{ line: 'Phospho (H)', suggestion: null }])
   })
 })

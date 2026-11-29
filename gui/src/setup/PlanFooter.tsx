@@ -13,7 +13,6 @@ import { shellLine } from '../app/format'
 import { baseName } from '../digestReport'
 import { stripExt } from '../app/paths'
 import { presetText, shownInstrument } from './presets'
-import { SETTINGS_FORMATS } from './TaskStep'
 
 /// What the run assumes about the sample (doc/GUI-SETUP-WIZARD.md 2.3): the
 /// instrument preset and the fixed modifications, visible from every step.
@@ -119,11 +118,8 @@ export default function PlanFooter({ session, run, importable = true }: { sessio
         <button
           type="button"
           className="secondary small"
-          onClick={async () => {
-            const p = await window.fastag.pickFile(SETTINGS_FORMATS)
-            if (p) await session.importFile(p)
-          }}
-          title="Read the settings of an INI file (the command line's -write_ini, or Export INI…) or a preset file into the form"
+          onClick={() => void session.importFile()}
+          title="Read the settings of an INI file (from the FASTag command line, or Export INI…) or a preset file into the form"
         >
           Import INI…
         </button>

@@ -65,7 +65,9 @@ export function planDrop(r: DropRoute, ctx: { busy: boolean; queued?: boolean })
   }
   if (r.spectra.length && (r.batch || r.spectra.length > 1 || ctx.queued)) {
     plan.batch = r.spectra
-    land('batch')
+    // Setup, where the instrument and the batch's checks are (M1); the
+    // Batch view is one click away.
+    land('setup')
   } else if (r.spectra.length === 1) {
     plan.input = r.spectra[0]
     land('setup')

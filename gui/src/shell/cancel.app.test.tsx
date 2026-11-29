@@ -101,3 +101,20 @@ describe('Cancel asks first for a long run and for a batch', () => {
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
   })
 })
+
+describe('Cancel: review round 1', () => {
+  it('a question asked for one batch file closes when the batch moves on to the next', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await startBatch()
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    await click(pillStop())
+    expect(screen.getByRole('alertdialog', { name: 'Stop the batch?' }).textContent).toContain('a.mzML')
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(2))
+    // b.mzML runs now: Stop now must not stop it unasked.
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(mock.cancelCalls).toBe(0)
+  })
+})

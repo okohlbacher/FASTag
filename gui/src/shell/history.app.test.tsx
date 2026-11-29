@@ -599,3 +599,17 @@ describe('History: tasks and batches', () => {
     expect(rows[0].textContent).toContain('Failed (raw DIA, not tagged; exit 11)')
   })
 })
+
+// Review round 1: a Re-run whose spectra file is gone is not started.
+describe('History: Re-run of a moved input', () => {
+  it('says the spectra file is not found and starts nothing', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    mock.history = [rec('1', '/d/missing-a.mzML', 'ok', { params: { tag_length: '5' } })]
+    const [row] = await history()
+    await click((await action(row, 'Re-run'))!)
+    await flush()
+    expect(mock.runCalls).toHaveLength(0)
+    expect((await screen.findByRole('alert')).textContent).toMatch(/Not started: the spectra file of this run is not found/)
+  })
+})
