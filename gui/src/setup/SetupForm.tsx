@@ -20,6 +20,7 @@ import type { Session } from './useSession'
 import type { RunState } from '../run/useRun'
 import { proteomeHint, suggestedProteome } from './proteomeHint'
 import { speciesLowEvidence, speciesMinSpectra } from '../results/speciesRule'
+import { daSpeciesTolerance, toleranceKnown } from '../results/overview'
 import './setup-f1.css'
 import { checkMods } from './modNames'
 import type { SdrfState } from '../sdrf/useSdrf'
@@ -1112,10 +1113,12 @@ export default function SetupForm({
     min: speciesMinSpectra(run.shown?.params),
     // Tagged at a Da tolerance (the preset, or ion-trap MS2 the CLI tagged
     // at Da, its log line): species calls are unreliable there.
+    // Results' own tests (results/overview.ts), from the run's reports and parameters.
     ionTrap:
-      String(run.shown?.params?.['fragment_tolerance_unit'] ?? '') === 'Da' || (run.shown?.log ?? []).some((l) => /^Tolerance by analy[sz]er: [1-9]\d* ion-trap MS2 tagged at/.test(l)),
-    // Without the run's parameters a tolerance in Da cannot be ruled out.
-    tolKnown: run.shown?.params != null
+      daSpeciesTolerance(run.shown?.reports ?? [], run.shown?.params) != null ||
+      (run.shown?.log ?? []).some((l) => /^Tolerance by analy[sz]er: [1-9]\d* ion-trap MS2 tagged at/.test(l)),
+    // Not known: a tolerance in Da cannot be ruled out.
+    tolKnown: toleranceKnown(run.shown?.reports ?? [], run.shown?.params)
   }
   const pickDb = (c: DbChoice): void => {
     setDbPick(c)

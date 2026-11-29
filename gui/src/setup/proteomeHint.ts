@@ -107,9 +107,10 @@ export function proteomeHint(sp: SpeciesReport | null, chosen: string, ctx?: Spe
   if (!top.present) return `Species detection ranks ${top.name} first in this file; a ranking is no detection, so no shipped proteome is suggested.`
   const said = `Species detection calls ${top.name} present in this file`
   if (ctx && ctx.spectra == null) return `${said}; its evidence is not known here, so no shipped proteome is suggested.`
+  // The shared rule first (several taxa present, tolerance not known): then
+  // no organism at all, not even a FASTA of one.
+  if (ctx && suggestedOrganism(factsOf(sp, topRank(sp), ctx)) !== top.name) return `${said}; no shipped proteome is suggested: ${noOrganismReason(factsOf(sp, topRank(sp), ctx))}.`
   if (!top.proteome) return `${said}; no shipped proteome fits: give its FASTA as Protein database.`
-  // The shared rule's other reasons (several taxa present, tolerance not known).
-  if (ctx && !suggestedProteome(sp, ctx)) return `${said}; no shipped proteome is suggested: ${noOrganismReason(factsOf(sp, topRank(sp), ctx))}.`
   if (chosen === top.proteome) return `${said}.`
   return `${said}: choose ${choiceText('recon_proteome', top.proteome)}.`
 }

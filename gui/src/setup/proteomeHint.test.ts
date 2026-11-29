@@ -51,3 +51,21 @@ describe('proteomeHint at rank genus (database-3)', () => {
     expect(proteomeHint(report(), '', { spectra: 150, atMost: true, min: 200 })).toMatch(/\(at most 150 spectra, fewer than 200\)/)
   })
 })
+
+// Owner decision 1: Setup suggests only what results/speciesRule.ts suggests.
+describe('proteomeHint follows the one species rule (integration)', () => {
+  const ok = { spectra: 500, min: 200 }
+  it('two taxa called present: no organism, not even the FASTA of the first', () => {
+    const two = report(genus(9913, 'Bos', 'present'), genus(9605, 'Homo', 'present'))
+    expect(suggestedProteome(two, ok)).toBeNull()
+    const line = proteomeHint(two, '', ok)
+    expect(line).not.toMatch(/give its FASTA/)
+    expect(line).toMatch(/no shipped proteome is suggested: several taxa/)
+  })
+  it('a tolerance not known: nothing suggested, and said why', () => {
+    const one = report(genus(9605, 'Homo', 'present'))
+    expect(suggestedProteome(one, { ...ok, tolKnown: false })).toBeNull()
+    expect(proteomeHint(one, '', { ...ok, tolKnown: false })).toMatch(/fragment tolerance of the run is not known/)
+    expect(suggestedProteome(one, ok)).toBe('human')
+  })
+})
