@@ -98,6 +98,10 @@ namespace FASTag
     std::vector<Res>  res;    ///< base residues first (mass-sorted), variables after
     std::vector<Pair> pairs;  ///< two-residue sums over the BASE residues only
     uint8_t           n_base = 0;
+    /// pairs ascend by mass. The isobaric reordering below can leave a
+    /// last-bit inversion, where std::lower_bound's position is the library's
+    /// own; buildGraph() then searches as before instead of moving a cursor.
+    bool              pairs_sorted = true;
 
     explicit Alphabet(const std::vector<ModSpec>& mods)
     {
@@ -145,6 +149,8 @@ namespace FASTag
         });
         first = last;
       }
+      pairs_sorted = std::is_sorted(pairs.begin(), pairs.end(),
+                                    [](const Pair& x, const Pair& y) { return x.mass < y.mass; });
 
       // Variable mods: one appended entry per (mod, matching base residue),
       // carrying base_mass + delta and the mod name for inline annotation.
@@ -820,6 +826,7 @@ namespace FASTag
           // The window start, std::lower_bound(P, d - tol) for each j: d - tol
           // grows with j, so a cursor moved to that same position replaces
           // the search (moved back as well, should rounding ever lower it).
+          // Only on a mass-sorted P, where the two are one position.
           auto lo = P.begin();
           for (size_t j = i + 1; j < n; ++j)
           {
@@ -828,8 +835,13 @@ namespace FASTag
             if (d + tol < p_lo) continue;
             if (d - tol > p_hi) break;
             const double v = d - tol;
-            while (lo != P.begin() && !((lo - 1)->mass < v)) --lo;
-            while (lo != P.end() && lo->mass < v) ++lo;
+            if (A.pairs_sorted)
+            {
+              while (lo != P.begin() && !((lo - 1)->mass < v)) --lo;
+              while (lo != P.end() && lo->mass < v) ++lo;
+            }
+            else
+              lo = std::lower_bound(P.begin(), P.end(), v, [](const Alphabet::Pair& x, double u) { return x.mass < u; });
             int best = -1; double best_err = tol;
             for (auto it = lo; it != P.end() && it->mass <= d + tol; ++it)
             {
@@ -1390,6 +1402,9 @@ namespace FASTag
     /// and the most complemented peaks among the completion's own peaks
     /// (v excluded). Every edge runs to a higher peak index, so one sweep
     /// from the top peak down fills it.
+    inline size_t satAdd(size_t a, size_t b) { return a > SIZE_MAX - b ? SIZE_MAX : a + b; }
+    inline size_t satMul(size_t a, size_t b) { return b != 0 && a > SIZE_MAX / b ? SIZE_MAX : a * b; }
+
     struct Reach
     {
       size_t w = 0;                     ///< entries per peak: tag_length + 1
@@ -1422,8 +1437,10 @@ namespace FASTag
         cnt_a.assign(n * w, 0); rs_a.assign(n * w, INT32_MAX); cc_a.assign(n * w, 0);
         cnt_b.assign(gaps ? n * w : 0, 0); rs_b.assign(gaps ? n * w : 0, INT32_MAX); cc_b.assign(gaps ? n * w : 0, 0);
         const unsigned bit = 1u << (charge - 1);
+        // Counts saturate rather than wrap: a wrapped 0 would read as no
+        // completion (only where the walk could never finish anyway).
         const auto take = [](size_t c, int32_t rs, int32_t cc, size_t& tc, int32_t& trs, int32_t& tcc) {
-          tc += c; trs = std::min(trs, rs); tcc = std::max(tcc, cc);
+          tc = satAdd(tc, c); trs = std::min(trs, rs); tcc = std::max(tcc, cc);
         };
         for (size_t v = n; v-- > 0;)
         {
@@ -1447,7 +1464,7 @@ namespace FASTag
                 const size_t to = g.gdst[e];
                 const size_t q = to * w + r - 2;
                 if (!cnt_a[q]) continue;
-                take(cnt_a[q] * spell[e], s.rank[to] + rs_a[q], ((s.has_compl[to] & bit) ? 1 : 0) + cc_a[q], cb, rb, xb);
+                take(satMul(cnt_a[q], spell[e]), s.rank[to] + rs_a[q], ((s.has_compl[to] & bit) ? 1 : 0) + cc_a[q], cb, rb, xb);
               }
             cnt_a[b + r] = ca; rs_a[b + r] = ra; cc_a[b + r] = xa;
             if (gaps) { cnt_b[b + r] = cb; rs_b[b + r] = rb; cc_b[b + r] = xb; }
@@ -1459,7 +1476,7 @@ namespace FASTag
       size_t seeds() const
       {
         size_t t = 0;
-        for (size_t i = w - 1; i < cnt_a.size(); i += w) t += cnt_a[i] + (cnt_b.empty() ? 0 : cnt_b[i]);
+        for (size_t i = w - 1; i < cnt_a.size(); i += w) t = satAdd(satAdd(t, cnt_a[i]), cnt_b.empty() ? 0 : cnt_b[i]);
         return t;
       }
     };
@@ -1491,13 +1508,16 @@ namespace FASTag
         w = nw;
       }
       void restart(double x, double wt) { done += m2; w = 0; mean = 0; m2 = 0; add(x, wt); }
-      /// The bound in mzStatistic()'s units, rounded down by a relative 1e-8
-      /// (the scored statistic carries rounding of its own).
-      double lower(const Param& p) const
+      /// The bound in mzStatistic()'s units, rounded down: by a relative 1e-8
+      /// and by @p slack on its square root (Bound::slack, the rounding of the
+      /// back-projections in tolerance units; the scored statistic carries
+      /// rounding of its own).
+      double lower(const Param& p, double slack) const
       {
         double v = done + m2;
         if (!p.tol_ppm && p.frag_tol > 0) v /= p.frag_tol * p.frag_tol;
-        return std::max(0.0, v * (1.0 - 1e-8) - 1e-12);
+        const double r = std::sqrt(std::max(0.0, v * (1.0 - 1e-8))) - slack;
+        return r > 0 ? std::max(0.0, r * r - 1e-12) : 0.0;
       }
     };
 
@@ -1549,6 +1569,14 @@ namespace FASTag
       int L = 0, ext = 0, N = 0, K = 0;
       bool use_compl = false, midp = false;
       double p_hi = 0;                ///< prune when the bound's p-value product is >= p_hi
+      /// MzSpread::lower()'s slack: each deviation in tolerance units carries
+      /// rounding of up to about k ulps of its m/z over its tolerance, k the
+      /// path's peaks, in the walk's Welford sums and in the scorer's own
+      /// centring alike; over k deviations that moves the root of either sum
+      /// by at most about k^1.5 such units. Negligible at real tolerances
+      /// (< 1e-8 at 20 ppm or 0.5 Da), it switches the spread bound off where
+      /// the tolerance nears an ulp of the m/z (ppm far below 1e-6).
+      double slack = 0;
       size_t stride = 0;
       std::vector<double> pc;         ///< [(k - L) * stride + c]: pC at c complemented peaks; < 0 unknown
       const Tables* tab = nullptr;
@@ -1580,6 +1608,11 @@ namespace FASTag
           (fisherTail(mid, dof) > target ? lo : hi) = mid;
         }
         p_hi = std::exp(-0.5 * lo) * (1.0 + 1e-9);
+        const double k_max = L + 2.0 + 2.0 * ext;
+        const double ratio = p.frag_tol > 0 ? (p.tol_ppm ? 1e6 / p.frag_tol : s.spec.back().getMZ() / p.frag_tol)
+                                             : std::numeric_limits<double>::infinity();
+        slack = 8.0 * k_max * std::sqrt(k_max) * std::numeric_limits<double>::epsilon() * ratio;
+        if (!std::isfinite(slack)) slack = std::numeric_limits<double>::infinity();
         stride = static_cast<size_t>(L + 2 + 2 * ext);
         pc.assign(static_cast<size_t>(2 + 2 * ext) * stride, -1.0);
         on = true;
@@ -1614,7 +1647,7 @@ namespace FASTag
                 const MzSpread& m)
       {
         const size_t i = static_cast<size_t>(v) * R.w + static_cast<size_t>(r);
-        const double sse = on ? m.lower(p) : 0.0;
+        const double sse = on ? m.lower(p, slack) : 0.0;
         const auto cls = [&](size_t cnt, int32_t mr, int32_t mc, int k0) {
           if (cnt == 0) return false;
           if (!on) return true;
@@ -1678,7 +1711,9 @@ namespace FASTag
     // Without a cutoff only dead ends could be skipped, which saves less than
     // the count costs: then the walk enumerates everything and emit() counts,
     // as before (unpruned, the count is still taken, to check it).
-    const bool pruning = prune && p.max_evalue > 0;
+    // A gap penalty of +inf (library only; the CLI takes finite values) makes
+    // the selection's raw E-value inf / inf: no cut, so no pruning either.
+    const bool pruning = prune && p.max_evalue > 0 && std::isfinite(p.gap_penalty);
     static thread_local std::vector<Reach> reach;
     static thread_local Bound bound;
     if (reach.size() < static_cast<size_t>(s.n_frag_charges)) reach.resize(static_cast<size_t>(s.n_frag_charges));
@@ -1688,7 +1723,7 @@ namespace FASTag
       {
         Reach& R = reach[static_cast<size_t>(z) - 1];
         R.build(s, p, A, graphs[static_cast<size_t>(z) - 1], z);
-        n_seeds += R.seeds();
+        n_seeds = satAdd(n_seeds, R.seeds());
       }
 
     for (int z = 1; z <= s.n_frag_charges; ++z)
@@ -1773,7 +1808,7 @@ namespace FASTag
               int32_t rs = 0, cc = 0;
               for (const uint32_t v : ext_peaks) { rs += s.rank[v]; cc += compl_at(v); }
               const int k = static_cast<int>(ext_peaks.size());
-              keep = !bound.pruned(k, rs, cc, mzSpreadOf(s, p, A, ext_peaks, ext_path, z).lower(p));
+              keep = !bound.pruned(k, rs, cc, mzSpreadOf(s, p, A, ext_peaks, ext_path, z).lower(p, bound.slack));
             }
             // Rescore at the realised length: a seed's statistic does not
             // describe an extended tag, and the per-length nulls are already built.
