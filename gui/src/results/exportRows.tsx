@@ -3,7 +3,7 @@
 // file is named .csv. The file a table was read from is never written over
 // (the backend refuses it too: report.rs write_summary's protect list).
 
-import { createContext, useContext, useState, type JSX } from 'react'
+import { createContext, useCallback, useContext, useRef, useState, type JSX } from 'react'
 import { stripExt } from '../app/paths'
 import { delimited } from './shiftMatrix'
 
@@ -24,10 +24,23 @@ export interface ExportSpec {
 /// others beside them). ResultTabs provides it.
 export const ReadFilesContext = createContext<readonly string[]>([])
 
+/// A view that reads files of its own beyond the page's (the tables By
+/// residue pools) registers them under a key; an empty list removes them.
+export const RegisterReadFilesContext = createContext<(key: string, paths: readonly string[]) => void>(() => {})
+
 /// @p own and every file the page reads.
 export function useProtect(own: readonly string[]): string[] {
   const page = useContext(ReadFilesContext)
   return [...new Set([...own, ...page])]
+}
+
+/// The same, read when called (after a save dialog, when the page may have
+/// read more meanwhile).
+export function useProtectNow(own: readonly string[]): () => string[] {
+  const list = useProtect(own)
+  const ref = useRef(list)
+  ref.current = list
+  return useCallback(() => ref.current, [])
 }
 
 /// The default name of an export of @p source's rows: <stem>.<what>.tsv.
@@ -36,7 +49,7 @@ export const exportName = (source: string, what: string): string => `${stripExt(
 /// One file name, compared as the file system compares it: case-blind on
 /// macOS and Windows (their default volumes), exact elsewhere. The backend
 /// refuses the same file by any spelling (report.rs same_file) besides.
-function sameName(a: string, b: string): boolean {
+export function sameFileName(a: string, b: string): boolean {
   const os = typeof navigator === 'undefined' ? '' : navigator.platform || navigator.userAgent
   const norm = (p: string): string => p.replace(/\\/g, '/')
   return /Mac|Win/.test(os) ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b)
@@ -65,7 +78,7 @@ export async function exportRows(spec: ExportSpec, ids: readonly number[]): Prom
   if (!dest) return null
   const format = /\.csv$/i.test(dest) ? 'csv' : /\.tsv$/i.test(dest) ? 'tsv' : null
   if (!format) return { ok: false, text: `Not written: name the file .tsv or .csv (${dest}).` }
-  if (spec.protect.some((p) => sameName(p, dest))) return { ok: false, text: `Not written: ${dest} is a file this view reads. Choose another name.` }
+  if (spec.protect.some((p) => sameFileName(p, dest))) return { ok: false, text: `Not written: ${dest} is a file this view reads. Choose another name.` }
   const text = delimited(head, body, format)
   try {
     await window.fastag.writeSummary(dest, text, [...spec.protect])
@@ -78,8 +91,14 @@ export async function exportRows(spec: ExportSpec, ids: readonly number[]): Prom
 /// The button and its outcome line. @p ids: the rows shown, in their order
 /// (a function, read when the button is pressed).
 export function ExportShown({ spec: own, ids, label = 'Export shown rows…' }: { spec: ExportSpec; ids: () => readonly number[]; label?: string }): JSX.Element {
-  const protect = useProtect(own.protect)
-  const spec = { ...own, protect }
+  const protectNow = useProtectNow(own.protect)
+  // The protect list as it is when the file is written (after the dialog).
+  const spec: ExportSpec = {
+    ...own,
+    get protect() {
+      return protectNow()
+    }
+  }
   const [saved, setSaved] = useState<{ ok: boolean; text: string } | null>(null)
   const [busy, setBusy] = useState(false)
   return (

@@ -796,7 +796,9 @@ export function installMockBridge(): MockBridge {
     onMenu: on(menuListeners),
     // A job per export (browser.rs start_export): its id now, its events
     // on its own Channel after the reply.
-    exportResults: (path, view, columns, dest, format, onEvent) => {
+    exportResults: (path, view, columns, dest, format, onEvent, protect) => {
+      // As browser.rs refuse_protected: never over a file the Results page reads.
+      if (protect?.includes(dest)) return Promise.reject(new Error(`cannot write ${dest}: it is ${dest}, which the Results page reads (choose another name)`))
       mock.exportCalls.push({ path, view, columns, dest })
       mock.exportFormats.push(format)
       const jobId = ++exportSeq
@@ -818,7 +820,9 @@ export function installMockBridge(): MockBridge {
     },
     // A reads job (denovo.rs start_reads): its id now; progress in bytes of
     // the file, then readsDone (the reads in readsWrites) or failed.
-    exportReads: (path, dest, format, topN, minLength, onEvent) => {
+    exportReads: (path, dest, format, topN, minLength, onEvent, protect) => {
+      // As browser.rs refuse_protected: never over a file the Results page reads.
+      if (protect?.includes(dest)) return Promise.reject(new Error(`cannot write ${dest}: it is ${dest}, which the Results page reads (choose another name)`))
       mock.readsCalls.push({ path, dest, format, topN, minLength })
       const jobId = ++exportSeq
       mock.lastExportId = jobId

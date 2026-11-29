@@ -481,7 +481,9 @@ export interface FastagApi extends FeedbackApi {
     columns: string[],
     dest: string,
     format: ExportFormat,
-    onEvent: (e: ExportEvent) => void
+    onEvent: (e: ExportEvent) => void,
+    // Files the Results page reads: never the destination (F2, review round 5).
+    protect?: string[]
   ) => Promise<number>
   // Stop an export job; false when it is not running (any more).
   cancelExport: (jobId: number) => Promise<boolean>
@@ -497,7 +499,8 @@ export interface FastagApi extends FeedbackApi {
     format: 'stitch' | 'alps',
     topN: number,
     minLength: number,
-    onEvent: (e: ExportEvent) => void
+    onEvent: (e: ExportEvent) => void,
+    protect?: string[]
   ) => Promise<number>
   // Close guard: the window was closed ('close') or the app asked to quit
   // ('quit') while a run or batch is active; the backend prevented it and

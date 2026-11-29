@@ -509,3 +509,54 @@ describe('review round 4', () => {
     expect(document.querySelector('.run-workflow')).toBeNull()
   })
 })
+
+// Review round 5.
+describe('review round 5', () => {
+  const base5 = {
+    setTab: vi.fn(), species: null, speciesRun: null, speciesOn: false, tooShort: null,
+    evidence: { contributed: null, ms2: null, czExcluded: null }, batchMiss: null,
+    results: null, setResults: vi.fn(), running: false, busy: false, failure: null, setFailure: vi.fn(), copied: null, setCopied: vi.fn(),
+    openResults: vi.fn(), openReport: vi.fn(), openLog: vi.fn()
+  }
+  it('the Tags export sends every file the page reads to the backend', async () => {
+    const mock = installMockBridge()
+    mock.resultsColumns = ['spectrum', 'tag', 'evalue']
+    mock.resultsRows = [['controllerType=0 controllerNumber=1 scan=1', 'PEPT', '0.001']]
+    mock.nextPickOutput = '/d/run01.census_summary.tsv'
+    const seen = []
+    const orig = window.fastag.exportResults
+    window.fastag.exportResults = (...a) => {
+      seen.push(a[6])
+      return orig(...a)
+    }
+    render(
+      <ReadFilesContext.Provider value={['/d/run01.census_summary.tsv']}>
+        <ResultsTable path="/d/run01.tags.tsv" />
+      </ReadFilesContext.Provider>
+    )
+    await flush()
+    window.fastag.saveFile = vi.fn(async () => '/d/run01.census_summary.tsv')
+    await click(screen.getByRole('button', { name: 'Export shown rows…' }))
+    await flush()
+    expect(seen[0]).toEqual(expect.arrayContaining(['/d/run01.tags.tsv', '/d/run01.census_summary.tsv']))
+  })
+  it("the batch's mass-shift tables and the page's other files are protected from a report's export", async () => {
+    installMockBridge()
+    window.fastag.report = vi.fn(async () => checkHeader)
+    window.fastag.saveFile = vi.fn(async () => '/b/job2.delta.tsv')
+    window.fastag.writeSummary = vi.fn(async () => {})
+    render(<ResultTabs {...base5} tab="digest" reports={{ list: [parseReport(checkHeader, '/d/run01.check_header.tsv')], errors: [] }} batchDeltas={['/b/job2.delta.tsv']} />)
+    await flush()
+    await click(screen.getByText(/^All 139 spectra/))
+    await flush()
+    await click(screen.getAllByRole('button', { name: 'Export shown rows…' })[0])
+    await flush()
+    expect(screen.getByText(/^Not written: \/b\/job2\.delta\.tsv is a file this view reads/)).toBeDefined()
+    expect(window.fastag.writeSummary).not.toHaveBeenCalled()
+  })
+  it('the Species tab says when the run log is not at hand', () => {
+    installMockBridge()
+    render(<SpeciesPanel report={speciesFromTsv(realSpecies, '/d/s.tsv')} enabled tooShort={null} contributed={null} totalMs2={null} />)
+    expect(screen.getByTestId('species-no-log').textContent).toMatch(/log is not at hand/)
+  })
+})

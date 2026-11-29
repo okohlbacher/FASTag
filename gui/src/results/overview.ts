@@ -588,7 +588,8 @@ export function buildOverview(i: OverviewInputs): Overview {
   // ---- calls
   const calls: Tile[] = [
     proteaseTile(protease),
-    genusTile(sp, rank, spLow, log.ms2),
+    // Round 5: a run reopened without its log (History) says what is not known.
+    genusTile(sp, rank, spLow, log.ms2, log.speciesEvidence == null && log.ms2 == null),
     labelTile(lab),
     alkCall ? alkylationReportTile(alkCall, i.params) : alkylationTile(alk, fasta, i.params, log.reconMinLength)
   ]
@@ -905,7 +906,7 @@ export const speciesTileLabel = (rank = 'genus'): string => `Species (${rank} le
 /// What the decoy presence call is, in words (the Species tab says the same).
 export const DECOY_CALL = 'called present (tested against decoy tags)'
 
-function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: number; atMost?: true } | null = null, ms2: number | null = null): Tile {
+function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: number; atMost?: true } | null = null, ms2: number | null = null, noLog = false): Tile {
   const base = { id: 'genus', label: speciesTileLabel(rank) }
   // The Da caveat is the check line's (said once), not the tile's.
   const caveat = ''
@@ -960,7 +961,7 @@ function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: 
       ...base,
       value: c.top.name,
       tone: 'call',
-      note: `Most spectra (${fmt(c.top.observed)}): a ranking, not a detection. First of ${c.genera} taxa at ${rank} rank by ${by(c)}; q = ${c.top.q === null ? 'not available (tag orientation both)' : fmtQ(c.top.q)}.${caveat}`
+      note: `Most spectra (${fmt(c.top.observed)}): a ranking, not a detection. First of ${c.genera} taxa at ${rank} rank by ${by(c)}; q = ${c.top.q === null ? 'not available (tag orientation both)' : fmtQ(c.top.q)}.${noLog ? ` The run's log is not at hand, so its species evidence and the tolerance its MS2 were tagged at are not known.` : ''}${caveat}`
     }
   if (c.state === 'none') return { ...base, value: `no ${rank}`, tone: 'nocall', note: `the species report lists no ${rank}.${caveat}` }
   return { ...base, value: 'not assessed', tone: 'off', note: 'species detection was off', action: enable('Species report', { species: true, extension: '2' }) }

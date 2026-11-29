@@ -5,6 +5,7 @@ import type { BrowserEvent, ResultsHead, ResultsPage, ResultsSort, ResultsView }
 import { baseName, DECIMAL } from './digestReport'
 import { HelpLink } from './help/HelpLink'
 import { READS_NAME, useExportJob, useExportJobs, type ExportJob } from './results/exportJobs'
+import { useProtect } from './results/exportRows'
 import { canExportReads, DENOVO_DEFAULTS, type DenovoFormat } from './export/denovo'
 import { dbCellsOf, dbHitText, dbHitTitle, parseDbProteins, proteinShort } from './results/dbProteins'
 
@@ -819,6 +820,12 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
       return n
     })
 
+  // Every file the Results page reads (results/exportRows.tsx): no export
+  // writes over one; read when the job starts, after the save dialog.
+  const pageFiles = useProtect([path])
+  const protectNow = useRef(pageFiles)
+  protectNow.current = pageFiles
+
   // Export what the table shows: this view's rows, in its order, in the shown
   // columns, as TSV or (a name ending in .csv) CSV. The backend writes it as
   // a job with progress and cancel; the renderer holds only a window.
@@ -827,7 +834,8 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
     const dest = await window.fastag.saveFile(`${stem}.shown.tsv`, ['tsv', 'csv'])
     if (!dest) return
     const format = dest.toLowerCase().endsWith('.csv') ? 'csv' : 'tsv'
-    await exportJobs.start(path, view, shown.map((j) => columns[j]), dest, format, matched)
+    // Every file the Results page reads, as it is after the dialog.
+    await exportJobs.start(path, view, shown.map((j) => columns[j]), dest, format, matched, protectNow.current)
   }
 
   const cancelExport = (): void => exportJobs.cancel(path)
@@ -859,7 +867,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
     const stem = path.endsWith('.tsv') ? path.slice(0, -4) : path
     const dest = await window.fastag.saveFile(`${stem}.${format}.csv`, ['csv'])
     if (!dest) return
-    await exportJobs.startReads(path, dest, { format, topN: readsTop, minLength: readsMin }, meta.total)
+    await exportJobs.startReads(path, dest, { format, topN: readsTop, minLength: readsMin }, meta.total, protectNow.current)
   }
   const startExport = (): void => void (kind === 'table' ? exportShown() : exportReads(kind))
 

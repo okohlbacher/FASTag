@@ -39,10 +39,10 @@ export interface ExportJob {
 export interface ExportJobs {
   get(path: string): ExportJob | null
   subscribe(listener: () => void): () => void
-  start(path: string, view: ResultsView, columns: string[], dest: string, format: ExportFormat, total: number): Promise<void>
+  start(path: string, view: ResultsView, columns: string[], dest: string, format: ExportFormat, total: number, protect?: string[]): Promise<void>
   // A Stitch/ALPS reads job of the file (@p tags: its row count). One job
   // per file at a time, table or reads; cancel stops either.
-  startReads(path: string, dest: string, opts: ReadsOptions, tags: number): Promise<void>
+  startReads(path: string, dest: string, opts: ReadsOptions, tags: number, protect?: string[]): Promise<void>
   cancel(path: string): void
 }
 
@@ -112,14 +112,14 @@ export function createExportJobs(): ExportJobs {
         listeners.delete(l)
       }
     },
-    start(path, view, columns, dest, format, total) {
+    start(path, view, columns, dest, format, total, protect) {
       return run(path, { kind: 'table', unit: 'rows', dest, total }, (onEvent) =>
-        window.fastag.exportResults(path, view, columns, dest, format, onEvent)
+        window.fastag.exportResults(path, view, columns, dest, format, onEvent, protect)
       )
     },
-    startReads(path, dest, opts, tags) {
+    startReads(path, dest, opts, tags, protect) {
       return run(path, { kind: opts.format, unit: 'bytes', tags, dest, total: 0 }, (onEvent) =>
-        window.fastag.exportReads(path, dest, opts.format, opts.topN, opts.minLength, onEvent)
+        window.fastag.exportReads(path, dest, opts.format, opts.topN, opts.minLength, onEvent, protect)
       )
     },
     cancel(path) {

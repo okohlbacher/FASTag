@@ -4,7 +4,7 @@
 // (GUI-DESIGN 3 S3), and the running state over the tabs while a single run
 // goes (S2).
 
-import { useEffect, useMemo, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
+import { useCallback, useEffect, useMemo, useState, type Dispatch, type JSX, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react'
 import type { ResultsView, RunRecord, SpeciesReport, SpectrumSupport } from '../types'
 import type { LastRun } from '../run/runReducer'
 import ResultsTable from '../ResultsTable'
@@ -25,7 +25,7 @@ import { daSpeciesTolerance, speciesMinSpectra, type Overview, type TileAction }
 import ReconView, { siblingMassgap } from './ReconView'
 import ReportTable from './ReportTable'
 import { shownArtifact, workflowPaths, type WorkflowReports } from './workflowReports'
-import { ReadFilesContext } from './exportRows'
+import { ReadFilesContext, RegisterReadFilesContext } from './exportRows'
 import GlycoTable from './GlycoTable'
 import { TAB_LABEL, focusTab } from './tileLinks'
 import SpectrumPanel, { type SpectrumSource, type SpectrumTarget } from '../spectrum/SpectrumPanel'
@@ -268,6 +268,18 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
   // output of the run that wrote the ranking (its record), never the
   // ranking itself (a census row is no tag).
   const tagsPath = results?.path ?? (rec?.tags || null)
+  // Files a view reads beyond the page's own (registerReadFiles).
+  const [registered, setRegistered] = useState<Record<string, readonly string[]>>({})
+  const registerReadFiles = useCallback((key: string, paths: readonly string[]) => {
+    setRegistered((r) => {
+      const cur = r[key] ?? []
+      if (cur.length === paths.length && cur.every((x, i) => x === paths[i])) return r
+      const next = { ...r }
+      if (paths.length) next[key] = paths
+      else delete next[key]
+      return next
+    })
+  }, [])
   // A target of another file (a new run, another TSV) is not shown.
   const shownTarget = target && target.path === path ? target : null
   // view: the Tags table's sort and filters, whose order ◀ ▶ walk; null
@@ -346,9 +358,10 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
       .historyList(1)
       .then((h) => {
         const r = h[0]
-        // The record of this run: it ended with it and began no earlier than it
-        // (an earlier failure of the same input began before; review round 4).
-        const ours = r && r.status === 'failed' && r.input === lastFailed.input && Math.abs(r.end - lastFailed.at) < FAILED_RUN_SLACK_MS && r.start >= lastFailed.at - lastFailed.ms - 1000
+        // The record of this run: it ended with it, began no earlier than it
+        // and ended after it began (an earlier failure of the same input ran
+        // before it; review rounds 4, 5).
+        const ours = r && r.status === 'failed' && r.input === lastFailed.input && Math.abs(r.end - lastFailed.at) < FAILED_RUN_SLACK_MS && r.start >= lastFailed.at - lastFailed.ms - 1000 && r.end >= lastFailed.at - lastFailed.ms - 250
         if (live) setFailedRun(ours ? { input: r.input, workflow: r.workflow ? (taskById(r.workflow)?.label ?? null) : null } : null)
       })
       .catch(() => {})
@@ -364,18 +377,27 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
     : (p.overview?.input ?? results?.input ?? speciesRun?.input ?? failedRun?.input ?? null)
   const artifact = shownArtifact(results?.path, wr, tables, reports.list)
   // Every file the page reads: no export on it writes over one (review round 4).
-  const readFiles = useMemo(() => {
-    const all = [
-      results?.path,
-      ...workflowPaths(wr).map(([, q]) => q),
-      ...(wr.files ?? []).map((f) => f.path),
-      ...Object.values(tables),
-      ...reports.list.map((r) => r.path),
-      species?.path,
-      tables.delta ? siblingMassgap(tables.delta) : undefined
-    ]
-    return [...new Set(all.filter((x): x is string => typeof x === 'string' && x !== ''))]
-  }, [results?.path, wr, tables, reports.list, species?.path])
+  // Round 5: also the tags and the spectra file the Spectrum tab reads, the
+  // batch's mass-shift tables By residue offers to pool, and what a view
+  // registers while it reads more (the tables pooled).
+  const hasMassgap = reports.list.some((r) => r.kind === 'massgap')
+  const readKey = [
+    results?.path,
+    ...workflowPaths(wr).map(([, q]) => q),
+    ...(wr.files ?? []).map((f) => f.path),
+    ...Object.values(tables),
+    ...reports.list.map((r) => r.path),
+    species?.path,
+    // The sibling mass-gap report only when Mass shifts reads it (no mass-gap report of its own).
+    tables.delta && !hasMassgap ? siblingMassgap(tables.delta) : undefined,
+    tagsPath,
+    source.input,
+    ...(p.batchDeltas ?? []),
+    ...Object.values(registered).flat()
+  ]
+    .filter((x): x is string => typeof x === 'string' && x !== '')
+    .join('\n')
+  const readFiles = useMemo(() => [...new Set(readKey ? readKey.split('\n') : [])], [readKey])
   // C1 and M12: what the run shown did not write, and a cancelled last run.
   const noDb = running ? null : noDatabaseNotice(p.overview?.workflowId, p.overview?.params)
   // Not over the Removed or Incomplete banner of a table, which says it already.
@@ -549,6 +571,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
       {p.runningState}
 
       <ReadFilesContext.Provider value={readFiles}>
+      <RegisterReadFilesContext.Provider value={registerReadFiles}>
       <div className="tabpanel" id="tabpanel" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         <SpectrumLinkContext.Provider value={spectrumLink}>
         {tab === 'overview' && p.overview ? (
@@ -760,6 +783,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
         )}
         </SpectrumLinkContext.Provider>
       </div>
+      </RegisterReadFilesContext.Provider>
       </ReadFilesContext.Provider>
       {p.children}
       </div>

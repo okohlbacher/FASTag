@@ -157,17 +157,18 @@ const api: FastagApi = {
     columns: string[],
     dest: string,
     format: ExportFormat,
-    onEvent: (e: ExportEvent) => void
+    onEvent: (e: ExportEvent) => void,
+    protect?: string[]
   ) => {
     const ch = new Channel<ExportEvent>()
     ch.onmessage = onEvent
-    return invoke<number>('results_export', { path, view, columns, dest, format, onEvent: ch })
+    return invoke<number>('results_export', { path, view, columns, dest, format, protect: protect ?? null, onEvent: ch })
   },
   cancelExport: (jobId: number) => invoke<boolean>('results_cancel', { jobId }),
-  exportReads: (path, dest, format, topN, minLength, onEvent) => {
+  exportReads: (path, dest, format, topN, minLength, onEvent, protect) => {
     const ch = new Channel<ExportEvent>()
     ch.onmessage = onEvent
-    return invoke<number>('denovo_export', { source: path, dest, format, topN, minLength, onEvent: ch })
+    return invoke<number>('denovo_export', { source: path, dest, format, topN, minLength, protect: protect ?? null, onEvent: ch })
   },
   // Read as text like every report (report.rs: size-capped, lossy UTF-8)
   // and parsed here (results/species.ts, P4). null: missing, unreadable or

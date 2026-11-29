@@ -17,7 +17,7 @@ import { EVALUE_TITLE, evalueText, spectrumHint } from '../ResultsTable'
 import { PARAM_BY_NAME, choiceText, humanName } from '../paramLayout'
 import ReportHeader from './ReportHeader'
 import ProductFiles from './ProductFiles'
-import { ExportShown, exportName, useProtect } from './exportRows'
+import { ExportShown, exportName, sameFileName, useProtectNow } from './exportRows'
 import { evidenceText, isKitCallKey, kitCallOf, reporterChannels, unassessedKits, type ReporterChannel } from './calls'
 import { SHIFT_MIN_DA, shortlistFacts } from './overview'
 import { UnshiftedLine, listedGap } from './unshifted'
@@ -912,7 +912,7 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
   // The rows in the order the table shows them (the user's sort).
   const shownOrder = useRef<readonly number[] | null>(null)
   // The table, its summary and every file the page reads.
-  const protect = useProtect([path, ...(summaryPath ? [summaryPath] : [])])
+  const protectNow = useProtectNow([path, ...(summaryPath ? [summaryPath] : [])])
   async function exportShown(): Promise<void> {
     setSaved(null)
     const suffix = filter === 'candidates' ? 'triage_candidates' : filter === 'all' ? 'all' : filter
@@ -922,12 +922,12 @@ function TriageView({ tsv, path, openSpectrum, params, summaryPath, summaryGen }
     const text = [tsv.columns.join('\t'), ...order.map((i) => tsv.rows[i].map((v) => clean(v ?? '')).join('\t'))].join('\n') + '\n'
     const dest = await window.fastag.saveFile(`${stripExt(path)}.${suffix}.tsv`, ['tsv'])
     if (!dest) return
-    if (protect.some((p) => pathKey(p) === pathKey(dest))) {
+    if (protectNow().some((p) => sameFileName(p, dest))) {
       setSaved({ ok: false, text: `Not written: ${dest} is a file this view reads. Choose another name.` })
       return
     }
     try {
-      await window.fastag.writeSummary(dest, text, protect)
+      await window.fastag.writeSummary(dest, text, protectNow())
       setSaved({ ok: true, text: `${fmtInt(order.length)} rows written to ${dest}, in the order shown.` })
     } catch (e) {
       setSaved({ ok: false, text: `Could not write the rows: ${e instanceof Error ? e.message : String(e)}` })

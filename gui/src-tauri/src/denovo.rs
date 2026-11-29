@@ -610,8 +610,10 @@ pub async fn denovo_export(
     format: DenovoFormat,
     top_n: u64,
     min_length: i64,
+    protect: Option<Vec<String>>,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
+    crate::browser::refuse_protected(&dest, protect.as_deref().unwrap_or(&[]))?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });

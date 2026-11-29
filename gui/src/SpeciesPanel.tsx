@@ -190,6 +190,11 @@ export default function SpeciesPanel({
         }
       />
       <CzNote n={czExcluded} />
+      {!hasCalls && contributed == null && totalMs2 == null && (
+        <p className="caveat" role="note" data-testid="species-no-log">
+          The run's log is not at hand, so its species evidence and the tolerance its MS2 were tagged at are not known. Read the ranking with care.
+        </p>
+      )}
       <DaBanner tol={daTolerance}>
         The ranking is shown, but do not read the top taxon as the sample&apos;s organism.
       </DaBanner>

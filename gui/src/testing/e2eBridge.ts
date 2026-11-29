@@ -618,7 +618,9 @@ export function installE2EBridge(): Origin | undefined {
     }
     mock.resultsPosition = (_path, view, row) => Promise.resolve(ids(view).indexOf(row))
     // A job: progress, then the file, as browser.rs start_export.
-    mock.exportResults = (path, view, columns, dest, format, onEvent) => {
+    mock.exportResults = (path, view, columns, dest, format, onEvent, protect) => {
+      // As browser.rs refuse_protected: never over a file the Results page reads.
+      if (protect?.includes(dest)) return Promise.reject(new Error(`cannot write ${dest}: it is ${dest}, which the Results page reads (choose another name)`))
       mock.exportCalls.push({ path, view, columns, dest })
       mock.exportFormats.push(format)
       const jobId = ++mock.lastExportId

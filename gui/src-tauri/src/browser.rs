@@ -3491,12 +3491,43 @@ pub async fn results_export(
     columns: Vec<String>,
     dest: String,
     format: Option<ExportFormat>,
+    protect: Option<Vec<String>>,
     on_event: tauri::ipc::Channel<ExportEvent>,
 ) -> Result<u64, String> {
+    refuse_protected(&dest, protect.as_deref().unwrap_or(&[]))?;
     let emit: ExportEmit = Arc::new(move |ev| {
         let _ = on_event.send(ev);
     });
     start_export(&state.0, &path, &view, &columns, &dest, format.unwrap_or_default(), emit)
+}
+
+/// An export never replaces a file the Results page reads (@p protect: the
+/// other reports, summaries and inputs of the page; review of the 1.16.5
+/// UI-test fixes, F2): by its path or as the same file on disk.
+pub(crate) fn refuse_protected(dest: &str, protect: &[String]) -> Result<(), String> {
+    match protect.iter().find(|p| crate::report::same_file(dest, p)) {
+        Some(p) => Err(format!("cannot write {dest}: it is {p}, which the Results page reads (choose another name)")),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod refuse_protected_tests {
+    // A Tags or reads export to a file the Results page reads is refused
+    // before the job starts, by path and as the same file (F2, round 5).
+    #[test]
+    fn a_file_the_page_reads_is_never_a_destination() {
+        let d = std::env::temp_dir().join(format!("fastag-refuse-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let summary = d.join("run01.census_summary.tsv");
+        std::fs::write(&summary, "section\tkey\n").unwrap();
+        let p = summary.to_str().unwrap().to_string();
+        let other = format!("{}/./run01.census_summary.tsv", d.display());
+        assert!(super::refuse_protected(&p, std::slice::from_ref(&p)).is_err());
+        assert!(super::refuse_protected(&other, std::slice::from_ref(&p)).unwrap_err().contains("which the Results page reads"));
+        assert!(super::refuse_protected(d.join("new.tsv").to_str().unwrap(), std::slice::from_ref(&p)).is_ok());
+        std::fs::remove_dir_all(&d).ok();
+    }
 }
 
 #[tauri::command]
