@@ -173,18 +173,31 @@ grep -q '<tool ' "$TMP/ini/FASTag.ctd" || fail "(f) -write_ctd did not replace F
 no_leftovers "$TMP/ini" "(f)"
 
 # ---- (j) mzPeak -out_spectra: through a temporary folder, never to a device ----
+# (only with an OpenMS built with mzPeak: its --help names the format)
+MZPEAK=0; "$BIN" --help 2>&1 | grep -qi mzpeak && MZPEAK=1
 mkdir -p "$TMP/mp"
-( cd "$TMP/mp" && "$BIN" -in "$IN" -out t.tsv -out_spectra s.mzpeak "${TOL[@]}" > run.log 2>&1 ) \
-  || { cat "$TMP/mp/run.log" >&2; fail "(j) mzPeak run"; }
-[ -s "$TMP/mp/s.mzpeak" ] || fail "(j) no mzPeak archive"
-no_leftovers "$TMP/mp" "(j) mzPeak"
-if [ "$WINDOWS" = 0 ]; then
+if [ "$MZPEAK" = 1 ]; then
+  ( cd "$TMP/mp" && "$BIN" -in "$IN" -out t.tsv -out_spectra s.mzpeak "${TOL[@]}" > run.log 2>&1 ) \
+    || { cat "$TMP/mp/run.log" >&2; fail "(j) mzPeak run"; }
+  [ -s "$TMP/mp/s.mzpeak" ] || fail "(j) no mzPeak archive"
+  no_leftovers "$TMP/mp" "(j) mzPeak"
+fi
+if [ "$MZPEAK" = 1 ] && [ "$WINDOWS" = 0 ]; then
   ln -s /dev/null "$TMP/mp/null.mzpeak"
   ( cd "$TMP/mp" && "$BIN" -in "$IN" -out t2.tsv -out_spectra null.mzpeak "${TOL[@]}" > run2.log 2>&1 ); rc=$?
   [ "$rc" = 5 ] && [ -L "$TMP/mp/null.mzpeak" ] && [ ! -e "$TMP/mp/t2.tsv" ] \
     || { cat "$TMP/mp/run2.log" >&2; fail "(j) mzPeak onto a device link: rc $rc, or the link was replaced"; }
   no_leftovers "$TMP/mp" "(j) mzPeak onto a device"
 fi
+
+# FASTAG_SPECIES_DUMP naming -out_spectra: the second writer is refused, the
+# earlier file untouched.
+mkdir -p "$TMP/dc"; printf 'old\n' > "$TMP/dc/s.mzML"
+( cd "$TMP/dc" && FASTAG_SPECIES_DUMP="$TMP/dc/s.mzML" "$BIN" -in "$IN" -out t.tsv -out_spectra "$TMP/dc/s.mzML" -species \
+    -taxdb "$TMP/fixture.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp" -tag_length 7 \
+    "${TOL[@]}" > run.log 2>&1 ); rc=$?
+[ "$rc" = 5 ] && grep -q "is written twice" "$TMP/dc/run.log" && [ "$(cat "$TMP/dc/s.mzML")" = old ] || { cat "$TMP/dc/run.log" >&2; fail "(j2) a dump on -out_spectra: rc $rc or the file was touched"; }
+no_leftovers "$TMP/dc" "(j2)"
 
 # ---- (f2) --help with -write_ini: nothing written, the INI untouched ----
 printf 'keep\n' > "$TMP/ini/k.ini"
