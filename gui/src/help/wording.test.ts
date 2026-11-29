@@ -57,6 +57,9 @@ describe('wording lint', () => {
     expect(rules("const a = <span>{pct}{'%'}</span>")).toEqual(['percent'])
     expect(rules("const label = '1E-3'")).toEqual(['e-notation'])
     expect(rules('const a = <stop offset="20%" />')).toEqual([])
+    expect(rules('const a = <i style={x} width={`${w}%`} />')).toEqual([])
+    expect(rules("const a = <>{pct}{' '}{'%'}</>")).toEqual([])
+    expect(rules('const a = <BarChart rule={{ at: 1, label: `seen: ${s * 100}%` }} legend={[{ label: `seen threshold (${s}% of the MS2)` }]} />')).toEqual(['percent', 'percent'])
   })
 
   it('flags each rule and leaves its look-alikes alone', () => {

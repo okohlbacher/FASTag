@@ -184,7 +184,8 @@ export const WORKFLOWS: HelpPage = {
             The workflow sets the shortlist recipe of doc/SHORTLIST.md (tag length 4, extension 6, at least 1 spectrum per
             shortlisted protein, gapped placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages) as its default recipe.
             With MSFragger, trypsin and the Search-engine configuration on, Advanced › {groupOf('shortlist_max_evalue')} shows
-            E-value 10 instead, FASTag&apos;s own recipe value, unless you entered another.
+            E-value 10 instead (while the shortlist or the reduced FASTA is written, which the field needs), FASTag&apos;s own
+            recipe value, unless you entered another.
             With E-value 100 it passed its held-out test on large metaproteome databases (PXD045390, Sage: 96 % of the
             full-search peptides kept with 20–33 % of the proteins). FASTag&apos;s own recipe default, E-value 10, is <strong>not validated</strong>: with
             MSFragger and the tryptic shortlist it passed its second held-out test and failed the third (8 new runs:
@@ -239,7 +240,7 @@ export const WORKFLOWS: HelpPage = {
             <L to="gloss-census">identifiability table</L>. Besides figures of the best tag (its E-value, length
             and confidence) it gives{' '}
             <strong>Longest tag</strong> (the longest reported tag), <strong>Residues covered</strong> (how many
-            residues of the peptide the tags cover together; a lower bound when the cover is marked approximate),
+            residues of the peptide the tags cover together; on a current table a lower bound when marked approximate),
             the <L to="gloss-tic">Total ion current</L> (the summed peak intensity, as read) and{' '}
             <L to="gloss-xrea">Xrea</L> (how unevenly that intensity is spread over the peaks: 0 when all peaks are
             equally intense, higher when a few peaks stand out). A table written by an older FASTag has neither
@@ -273,7 +274,7 @@ export const WORKFLOWS: HelpPage = {
           </p>
           <p>
             <strong>Placed spectra</strong> counts the spectra placed on the database, unmodified ones (gap near
-            0 Da) included; <strong>Shifted</strong> counts those with a gap of 0.5 Da or more.{' '}
+            0 Da) included; <strong>Shifted</strong> counts those with a gap of 0.5 Da or more in size.{' '}
             <strong>Placements</strong> counts table rows; one spectrum can have several placements.{' '}
             <strong>Spectra with a placement</strong> counts the distinct spectra in that table. The view warns
             below 100 placed spectra: too few for a conclusion about modifications. If none were placed, check the

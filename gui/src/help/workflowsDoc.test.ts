@@ -169,8 +169,8 @@ describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
     const all = table.split('\n').find((l) => l.startsWith('| all run workflows |')) ?? ''
     const threads = new Set(TASKS.map((t) => String(t.values.threads)))
     expect([...threads]).toEqual(['0'])
-    expect([...all.split(' (')[0].matchAll(/`([a-z_]+) ([^`]+)`/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['threads 0'])
-    expect(all).toMatch(/`progress true`/)
+    const stated = all.split('|')[2]?.replace(/\([^)]*\)/g, '') ?? ''
+    expect([...stated.matchAll(/`([a-z_]+) ([^`]+)`/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['threads 0', 'progress true'])
   })
 
   it('a duplicated generated block is refused', () => {

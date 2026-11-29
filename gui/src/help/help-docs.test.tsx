@@ -140,6 +140,11 @@ describe('settings groups in Help', () => {
 // 1.16.5 UI test, B-4: the packed taxonomy index. Each fact is pinned to the
 // sentence of CHANGELOG.md or README.md it restates.
 describe('the packed taxonomy index (1.16.5)', () => {
+  it('the missing decoy settings file leads to the taxonomy entry, a failed write does not', async () => {
+    const { faqForMessage } = await import('./faq')
+    expect(faqForMessage("-species_call decoy: no shipped species_call.tsv in '/x/taxonomy'")).toBe('faq-species-reference')
+    expect(faqForMessage('Cannot open output file /read-only/species_call.tsv for writing.')).toBe('faq-cannot-write')
+  })
   const entry = (id: string): string => {
     const faq = FAQ_BY_ID.get(id)!
     return textOf([faq.symptoms, ...faq.causes, ...faq.fixes]).replace(/\s+/g, ' ')

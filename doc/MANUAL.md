@@ -32,11 +32,12 @@ Setup goes through four steps: **Task**, **Inputs**, **Settings** and **Outputs 
    them and warns that they are tagged at 0.5 Da while the reports use the 20 ppm default.
 3. The **Instrument** preset under **About these spectra** sets the fragment tolerance. MS2
    spectra that the file marks as ion-trap (in the Thermo filter string, `ITMS`, or in the
-   spectrum's instrument configuration) are tagged at 0.5 Da regardless of the preset (Advanced ›
-   Fragment tolerance by analyzer › **Tolerance by analyzer**, on by default). The preset's tolerance applies to all
+   spectrum's instrument configuration) are tagged at the ion-trap tolerance (0.5 Da by default)
+   regardless of the preset while Advanced › Fragment tolerance by analyzer › **Tolerance by
+   analyzer** is on (the default; turned off, the preset applies to every spectrum). The preset's tolerance applies to all
    other spectra and to the placement and mass-shift reports, so it must match the analyser that
    measured the MS2: about 20 ppm for Orbitrap, Astral or TOF MS2, 0.5 Da for ion-trap MS2. This
-   file's spectra are marked `ITMS`, so its tags are read at 0.5 Da regardless of the preset; choose
+   file's spectra are marked `ITMS`, so at the defaults its tags are read at 0.5 Da whatever the preset; choose
    **Ion trap CID 0.5 Da**, which also clears the warning and gives the reports of the other
    tasks a Da tolerance.
 4. **Settings** keeps the task's values (tag length 3, extension 3).

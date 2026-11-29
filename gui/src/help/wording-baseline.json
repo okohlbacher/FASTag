@@ -98,6 +98,8 @@
   "results/ReportTable.tsx\tpercent": [
     "0%",
     "0%0",
+    "seen: 0%",
+    "seen threshold (0% of the MS2)",
     "Older report: shares only, no per-channel counts; only the channels seen in 20% of the MS2 or more are listed.",
     "0%"
   ],

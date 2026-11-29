@@ -112,7 +112,10 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
       ((k.type === 'JSXText' && /^%/.test(String(k.value))) ||
         (k.type === 'JSXExpressionContainer' && (k.expression as Node)?.type === 'Literal' && /^%/.test(String((k.expression as Node).value))))
     kids.forEach((k, i) => {
-      if (pct(k) && kids[i - 1]?.type === 'JSXExpressionContainer' && !pct(kids[i - 1]) && !ctx.skip) {
+      const prev = kids[i - 1]
+      // The number is an expression, not a literal such as {' '}.
+      const number = prev?.type === 'JSXExpressionContainer' && (prev.expression as Node)?.type !== 'Literal' && (prev.expression as Node)?.type !== 'JSXEmptyExpression'
+      if (pct(k) && number && !ctx.skip) {
         const v = k.type === 'JSXText' ? String(k.value) : String((k.expression as Node).value)
         push(k.start, `0${v}`, ctx.code)
       } else walk(k, ctx)
@@ -148,7 +151,12 @@ export function uiStrings(source: string, file = 'x.tsx'): { line: number; text:
         const nm = String((node.name as Node).name ?? '')
         // Another prop is not text, but JSX passed through it is shown.
         if (!UI_ATTRS.has(nm)) {
-          walk(node.value, { ...ctx, ui: false, attr: true })
+          // Its own value (offset="20%", width={`${w}%`}) is not text; objects,
+          // arrays and JSX passed through it are checked (a chart's labels).
+          const v = node.value as Node | null
+          const e = v?.type === 'JSXExpressionContainer' ? (v.expression as Node) : v
+          if (!e || e.type === 'Literal' || e.type === 'TemplateLiteral') return
+          walk(e, { ...ctx, ui: false, attr: false })
           return
         }
         const v = node.value as Node | null
