@@ -709,6 +709,16 @@ message; convert it with
   in OpenMS's `share/OpenMS/openms_thermo_bridge/managed`, or where
   `OPENMS_THERMO_MANAGED_DIR` points. A missing runtime ends the run before any
   output is opened, with a hint.
+- **Runtime settings (1.16.6).** FASTag starts the runtime with tiered PGO off
+  (`DOTNET_TieredPGO=0`) and, with more than one thread, the server GC with at
+  most 4 heaps whose threads are not pinned to cores (`DOTNET_gcServer=1`,
+  `DOTNET_GCHeapCount`, `DOTNET_GCNoAffinitize=1`). With the header-first
+  probes and the `-qc_out` profile reader opened beside the loop, the steps
+  before and after the tagging loop took about 1 s less per run at 32 threads
+  (PXD000561 and PXD001945 runs, CHANGELOG 1.16.6); the server GC adds
+  0.3–0.6 GB of peak memory at 8 and 32 threads. A value you set yourself, as
+  `DOTNET_…` or `COMPlus_…`, wins; `DOTNET_gcServer=0` keeps the workstation
+  GC. They change how fast the reader runs, never what it reads.
 - **Reading.** The scan headers are indexed once (about 1 s for 30,000 scans);
   each tagging thread then decodes the scans it is given through its own
   handle, like the indexed mzML path. Memory stays per thread, plus the .NET
