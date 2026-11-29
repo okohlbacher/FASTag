@@ -139,7 +139,8 @@ fn link_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
 fn unsupported(e: &std::io::Error) -> bool {
     #[cfg(unix)]
     {
-        matches!(e.raw_os_error(), Some(libc::EINVAL) | Some(libc::ENOSYS) | Some(libc::ENOTSUP) | Some(libc::EOPNOTSUPP))
+        // EOPNOTSUPP is ENOTSUP on Linux, its own value on macOS.
+        e.raw_os_error().is_some_and(|c| [libc::EINVAL, libc::ENOSYS, libc::ENOTSUP, libc::EOPNOTSUPP].contains(&c))
     }
     #[cfg(not(unix))]
     {
@@ -257,7 +258,8 @@ mod tests {
     #[test]
     fn a_long_multibyte_name_still_gets_a_part_file() {
         // 60 four-byte characters: a valid name of 244 bytes; its part name stays under 255.
-        let dest = tmp(&format!("{}.tsv", "\u{20BB7}".repeat(60)));
+        let dest = tmp("long").with_file_name(format!("{}.tsv", "\u{20BB7}".repeat(60)));
+        std::fs::remove_file(&dest).ok();
         write_new(dest.to_str().unwrap(), |f| std::io::Write::write_all(f, b"x").map_err(|e| e.to_string())).unwrap();
         assert_eq!(std::fs::read_to_string(&dest).unwrap(), "x");
     }
