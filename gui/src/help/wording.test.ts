@@ -77,7 +77,11 @@ describe('wording lint', () => {
     expect(rules('const a = <button title="--help">Continue</button>')).toEqual(['flag'])
     // An argv element ('-in', '-out' of a copyable command) is code, not text.
     expect(rules("const argv = ['DIAspeXtract', '-in', x]")).toEqual([])
-    expect(rules("const opt = '-max_evalue'")).toEqual(['flag'])
+    // A bare option is code (an argv element) outside text; shown, it is text.
+    expect(rules("const argv = ['FASTag', '-max_evalue', '20']")).toEqual([])
+    expect(rules("const a = <p>{'--threads'}</p>")).toEqual(['flag'])
+    expect(rules('const a = <p>Use `--threads` here</p>')).toEqual(['flag'])
+    expect(rules('const actions = { right: <button title="Use --help">Help</button> }')).toEqual(['flag'])
     expect(rules('const a = <BarChart rule={{ at: 1, label: `seen: ${s * 100}%` }} legend={[{ label: `seen threshold (${s}% of the MS2)` }]} />')).toEqual(['percent', 'percent'])
   })
 

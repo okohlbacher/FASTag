@@ -132,7 +132,8 @@ threshold (3x the spectrum's median peak), out of the spectra that can show it.
 database** is one required choice: **Your FASTA**, **A shipped proteome** (human, mouse, yeast or
 E. coli) or **None: tags only, no mass shifts**; a Filter database can stand in for your FASTA
 (None is then not offered). When a species
-report of the same file is open, the line under the choice names its organism. With None the run
+report of the same file is open, the line under the choice names an organism only when the
+species call found it present, never from a ranking. With None the run
 writes the tags table only: the shift reports (placements, mass-shift table, spectra per shift,
 accounting, mass-gap report) are off, Outputs & run says why, and Run reads **Run (tags only)**. The shipped proteomes place
 tags from 8 residues (human, mouse) or 7 (yeast, E. coli); the workflow's Extension 3 reaches 9.
@@ -179,7 +180,8 @@ tryptic shortlist and the Search-engine configuration on, Settings shows FASTag'
 passed its second held-out test and failed the third. When no protein reaches the minimum and no background proteins are given, the
 reduced FASTA would be empty: neither it nor the configuration is written, and the run counts as
 failed. With the protease set to Trypsin, a run whose tag ends show a protease that does not cut
-like trypsin, Lys-C or Arg-C (an Asp-N digest, for example) fails too: FASTag writes neither the
+like trypsin, Lys-C or Arg-C (an Asp-N digest, for example) and that asks for the reduced FASTA or
+the configuration fails too: FASTag writes neither the
 reduced FASTA nor the configuration, the log says the shortlist does not describe this run, and
 the app removes the run's outputs. Set the protease to the one used, or to Auto;
 **Write for non-tryptic runs** (Advanced) writes them anyway.

@@ -26,7 +26,7 @@ export const WORKFLOWS: HelpPage = {
             <li><strong>MS2 spectra</strong> counts spectra processed by the tagger. <strong>With any tag</strong> counts spectra with any reported tag, when the run recorded that count.</li>
             <li><strong>Tags</strong> is the tag count from FASTag&apos;s final log summary; one spectrum can contribute several tags.</li>
             <li><strong>No call</strong> means the report did not support a classification; read its reason. <strong>Not assessed</strong> means the necessary analysis or report is missing. <strong>Not checked</strong> means the relevant check was unavailable. None establishes absence.</li>
-            <li><strong>Too little evidence</strong> replaces the species ranking when fewer spectra carry taxon evidence than the species call needs (200 by default) (see <L to="species-limits">Limits of the ranking</L>). The protease, label and alkylation calls use FASTag&apos;s own minimums and say no call with the reason.</li>
+            <li><strong>Too little evidence</strong> replaces the top taxon on the Overview when fewer spectra carry taxon evidence than the species call needs (200 by default); the Species tab keeps the ranking, for reference, under that warning (see <L to="species-limits">Limits of the ranking</L>). The protease, label and alkylation calls use FASTag&apos;s own minimums and say no call with the reason.</li>
           </ul>
           <p>
             <strong>Suggested search settings</strong> labels the source of every value: <em>call</em>,{' '}
@@ -54,7 +54,7 @@ export const WORKFLOWS: HelpPage = {
             <li>In Setup, choose the task, then switch Inputs (step 2) to <strong>Batch</strong> and add files or a folder. Every workflow can run as a batch; <strong>Characterize a run</strong> is the usual survey. An SDRF file is optional.</li>
             <li>Use <strong>Add files…</strong> (in Inputs; <strong>Add…</strong> in the Batch view) to select files or <strong>Add folder…</strong> for the spectra files directly inside a folder. Check the common settings in Setup; each file runs in turn with those settings.</li>
             <li>Use <strong>Change…</strong> beside Output folder (Inputs) or <strong>Choose output folder…</strong> (Batch view) if results should go elsewhere, for example when the inputs are read-only. <strong>Beside inputs</strong> restores the usual location. Changing the folder affects pending or retried jobs; completed jobs keep their existing output paths.</li>
-            <li>Each file is checked, and the checks show in Inputs under the list of files: fix what a blocking check names, and fix a red flag or choose <strong>Run anyway</strong> beside it. A file still being checked when the batch starts is checked when its turn comes. <strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. <strong>Stop…</strong>, in the run status at the top right, offers <strong>Stop after this file</strong> or <strong>Stop now</strong>; neither removes the results of completed jobs.</li>
+            <li>Each file is checked, and the checks show in Inputs under the list of files: fix what a blocking check names, and fix a red flag or choose <strong>Run anyway</strong> beside it. Wait until every file is checked: a file still being checked when the batch starts is only checked to exist when its turn comes, so its red flags are not shown. <strong>Run N files</strong> in the action bar of Setup (filled on Outputs) or <strong>Run N remaining files</strong> in the Batch view continues the queue. <strong>Retry failed</strong> retries failed jobs; once only failed files are left, it takes Run&apos;s place. <strong>Stop…</strong>, in the run status at the top right, offers <strong>Stop after this file</strong> or <strong>Stop now</strong>; neither removes the results of completed jobs.</li>
             <li>After processing stops, click a completed file to open its results. Each file&apos;s <strong>Log</strong> shows its own messages.</li>
           </ol>
           <p>
@@ -206,8 +206,9 @@ export const WORKFLOWS: HelpPage = {
             proteases, where it has no held-out test. With a protease other than trypsin only exact
             placements count; gapped placements are ignored. With MSFragger and trypsin, Count gapped placements stays
             on: FASTag cannot be told to leave them out. With the protease set to Trypsin, a run whose tag ends show
-            another protease (one that does not cut like trypsin, Lys-C or Arg-C) fails: FASTag writes neither the
-            reduced FASTA nor the configuration, the log says why, and the app removes the run&apos;s outputs. Set the
+            another protease (one that does not cut like trypsin, Lys-C or Arg-C) and that asks for the reduced FASTA
+            or the configuration fails: FASTag writes neither, the log says why, and the app removes the run&apos;s
+            outputs. A run that asks for the shortlist alone gets it, with the protease call in its header. Set the
             protease to the one used, or to Auto. Change the rest under Advanced. Add the host proteome and
             contaminants as <strong>Background proteins</strong>, so they are always searched. Details: doc/SHORTLIST.md
             in the FASTag sources.
@@ -285,9 +286,10 @@ export const WORKFLOWS: HelpPage = {
             <strong>A shipped proteome</strong> (human, mouse, yeast or E. coli) or <strong>None: tags only, no mass
             shifts</strong>; a Filter database can stand in for your FASTA (None is then not offered: remove the Filter
             database to run the tags only). Every shift report needs a database, the mass-gap report too:
-            its gaps are those of the placements. With None the run writes the tags table only, Run reads{' '}
-            <strong>Run (tags only)</strong>, and Outputs says that the shift reports need a protein database. A species report of the same file
-            names the organism under the proteome choice.
+            its gaps are those of the placements. With None the run writes no shift report (the tags table, and any other report you chose), Run reads{' '}
+            <strong>Run (tags only)</strong>, and Outputs says that the shift reports need a protein database. When a
+            species report of the same file is open, the line under the proteome choice names an organism only when the
+            species call found it present; a ranking is never used to suggest a proteome.
           </p>
           <p>
             <strong>Placed spectra</strong> counts the spectra placed on the database, those with a gap under 0.5 Da

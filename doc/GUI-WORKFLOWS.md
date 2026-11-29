@@ -80,7 +80,7 @@ The table below numbers the workflows W1 to W7, as the rest of this spec does.
   **Decision:** batch is an input mode, as in FragPipe and MaxQuant. A
   separate W8 duplicated W2 and W7 and gave a single-file `-out` in a batch.
 - **Open results.** Open earlier results from the header (Results > Open…,
-  File > Open) and from "Open earlier results…" in the page header of every
+  File > Open) and from "Open results…" in the page header of every
   Setup step. It is not a card.
   **Decision:** it is navigation, not a run.
 - **Task IDs.** New IDs: `run-qc`, `mass-shift`, `species`, `db-reduction`,
@@ -310,7 +310,7 @@ Rules:
     page, the kit from their compatible kits and the channels from
     `reporter_observed_*`), **Triage**
     (census_sorted with an identified/unidentified filter), and **Shortlist**
-    (ranked proteins, "Reveal reduced FASTA / engine config").
+    (ranked proteins, "Show in Finder" (Show in Explorer, Show in folder) for the reduced FASTA and engine config).
   - Triage opens with an **Overview** of every row (collapsible; the filter
     does not change it): tiles for MS2 spectra, processed, the strong-tag
     share (best E-value at or below the Triage E-value; the headline),
@@ -564,7 +564,7 @@ every results tab.
 
 1. Step 1 shows exactly 7 workflow tiles in the order of section 1, each
    with a blurb of at most 1 line and its products. "Open results" is not a
-   tile; Open earlier results… is in the page header.
+   tile; Open results… is in the page header.
 2. Setup shows the four steps in this order: Task, Inputs, Settings,
    Outputs & run, with Advanced in Settings (doc/GUI-SETUP-WIZARD.md). The
    action bar holds the plan line, Copy command line, Export INI…, Back,

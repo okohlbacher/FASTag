@@ -16,7 +16,7 @@ Kept, unchanged in function: every CLI option stays reachable (Advanced and
 the parameter search), presets, last-used, Undo, batch runs, open earlier
 results, keyboard access, light and dark mode, the command preview (plan
 line, Copy command line, Export INI…), the run bar's refusals and fixes,
-the input checks (inspector), the History "Settings into form" path.
+the input checks (inspector), the History "Use these settings" path.
 
 ## 1a. Screen regions (UI refresh, feat/ui-refresh, 2026-11-24)
 
@@ -263,7 +263,7 @@ format names; the blurb stays for the plan line, History and the Overview):
 | Species | Which organisms does my sample contain? | only the species, ranked at a rank you choose (Characterize a run includes this) | contamination checks, mixed or unknown samples | ion-trap data: the calls are unreliable at the wide tolerances it needs | short: tagging plus a lookup in the bundled index |
 | Mass-shift survey | Which modifications does my sample carry, without guessing them first? | the mass shifts between tags and your proteins, with sites and modification names | unexpected or unknown modifications | confirmed identifications: shifts and placements are candidates without FDR control | longer: places every tag on the FASTA |
 | Database reduction | Can my search use a smaller database? | files to run your own Sage, Comet or MSFragger search with: a protein shortlist, a reduced FASTA and its settings | large or multi-species databases before a search | a final result: it may drop proteins your full search would find; compare with a full search before relying on it | longer: places every tag on the FASTA |
-| Run QC | Is this run usable, and how was it measured? | a QC report: spectra counts and resolution per analyser, charges, labels, tag yield, instrument | checking a run before analysis, comparing runs in a batch | sample content: use Characterize a run | short: tagging only |
+| Run QC | How was this run measured, and what did it give? | a QC report: spectra counts and resolution per analyser, charges, labels, tag yield, instrument | checking a run before analysis, comparing runs in a batch | sample content: use Characterize a run | short: tagging only |
 | Identifiability triage | Which spectra could be identified but were not? | every spectrum ranked by how identifiable it is, and marked when your search found it | finding missed identifications after a search | Batch mode with identifications: one ID file cannot belong to every input | short: tagging plus one row per spectrum |
 
 Rules for the tile text: plain language, no CLI flag; the texts derive from
@@ -296,7 +296,7 @@ sibling button in the detail card, never inside a tile.
 - ⌘O (`open-spectra`) and a dropped spectra file replace the file and keep the
   current step when a task is confirmed. On an unconfirmed launch they confirm
   the selected tile and open step 2, with Run enabled.
-- History "Settings into form" (`takeRun`) confirms the run's task and opens
+- History "Use these settings" (`takeRun`) confirms the run's task and opens
   step 2 when an input is missing or not found, else step 4.
 - The Overview's "Add … and run again" (`rerunWith`, `overviewAction`) keep
   their behaviour: apply the fix, then run when `canRun`. Only when the run is
@@ -321,10 +321,10 @@ Order:
      "used only in Batch mode").
 2. **Required inputs**, each a file field with Browse…, a help line ("A
    protein FASTA of your organism, e.g. its UniProt reference proteome") and
-   the "required" chip: Protein database for Database reduction only.
-   Mass-shift survey shows the Protein database open but optional, with a
-   shipped proteome under About these spectra as the alternative; without
-   either its shift reports are off and the run writes the tags only. When the Filter database (`fasta`) stands in for it (the
+   the "required" chip: Protein database for Database reduction; for
+   Mass-shift survey the Protein database is one required choice (Your FASTA,
+   A shipped proteome, or None: tags only, no mass shifts; 2026-11-29); with
+   None its shift reports are off and the run writes the tags only. When the Filter database (`fasta`) stands in for it (the
    CLI rule "give -recon_fasta (or -fasta)"), the field reads "Using your
    Filter database: x.fasta" with **Choose another**, never "not set".
    What is required follows the products that are on, not only the task: a
@@ -359,7 +359,7 @@ and SECTIONS blurbs):
 | Task | Required | Optional |
 |---|---|---|
 | Generate tags | | Filter database (`fasta`); Entrapment database (`entrapment_fasta`), offered once a Filter database is set |
-| Mass-shift survey | | Protein database (`recon_fasta`, shown open; or a shipped proteome, `recon_proteome`); Filter database (`fasta`; its menu entry says it also stands in for the Protein database); Entrapment database, offered once a Filter database is set |
+| Mass-shift survey | | Protein database, one required choice: your FASTA (`recon_fasta`), a shipped proteome (`recon_proteome`) or none (tags only); Filter database (`fasta`; its menu entry says it also stands in for the Protein database); Entrapment database, offered once a Filter database is set |
 | Species | | Your taxonomy (`taxdb` + `taxonomy_nodes` + `taxonomy_names`, one entry) |
 | Characterize a run | | Your taxonomy (one entry, as above) |
 | Database reduction | Protein database (`recon_fasta`, or `fasta`) | Filter database (`fasta`, as for Mass-shift survey); Entrapment database after it; Background proteins (`shortlist_background`) |
@@ -516,7 +516,7 @@ for the task. For another task the same option is under Advanced as today.
 
 `taskOf(DEFAULTS)` is undefined; the wizard treats it as the pseudo-task
 "defaults" (`task = null` in inputs.ts). Paths there: Load FASTag defaults, a
-preset saved over the defaults, History "Settings into form" of a record
+preset saved over the defaults, History "Use these settings" of a record
 without a workflow, `?start=defaults` (e2e fixtures) and `fromDefaults()` in
 app.test.mjs. Stepper label "Task: FASTag defaults (no workflow)"; no
 required inputs; step 2 `shown` = every step-2 input with a value, `addable`
@@ -564,7 +564,7 @@ Nothing is dropped. Every control of the audit (section 0):
 | SDRF file (optional) | 1 Input (Batch) | Step 2, Batch mode |
 | Help on input files (?) | 1 Input head | The app bar's Help on step 2 |
 | Search settings… ⌘K | 3 Settings head | App bar (every view) |
-| Protein database (required) | 3 Settings | Step 2: required for Database reduction, optional and shown open for Mass-shift survey |
+| Protein database (required) | 3 Settings | Step 2: required for Database reduction; for Mass-shift survey a required choice that includes None (tags only) |
 | Background proteins, Identifications | 3 Settings | Step 2, Add optional input |
 | Instrument, Fixed modifications | 3 Settings | Step 2, About these spectra |
 | Search engine, Comet template, Protease (Database reduction) | 3 Settings | Step 2, About these spectra |
