@@ -1616,7 +1616,8 @@ namespace FASTag
         // The scale of the rounding, from the tolerance t_i mzStatistic()
         // measures each peak in (Da: frag_tol; ppm: tolAt, or 1 where that is
         // <= 0): the back-projections and centres round by ulps of the
-        // largest |m/z|, read in the smallest t (max|m/z| / t_min), and a
+        // largest |m/z| (a back-projection lies within k tolerances of a
+        // peak), read in the smallest t, and a
         // Welford update multiplies a rounded residual by its peak's weight
         // while the deviation it pairs with may be measured in a t up to
         // t_max / t_min wider (one ppm span more). Da: a span of 1.
@@ -1629,7 +1630,7 @@ namespace FASTag
           t_max = std::max(t_max, t);
         }
         const double ratio = !(p.frag_tol > 0) || !(t_min > 0) ? std::numeric_limits<double>::infinity()
-                           : (mz_max / t_min) * (t_max / t_min);
+                           : ((mz_max + k_max * t_max) / t_min) * (t_max / t_min);
         slack = 8.0 * k_max * std::sqrt(k_max) * std::numeric_limits<double>::epsilon() * ratio;
         if (!std::isfinite(slack)) slack = std::numeric_limits<double>::infinity();
         stride = static_cast<size_t>(L + 2 + 2 * ext);
