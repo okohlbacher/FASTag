@@ -147,3 +147,24 @@ describe('Batch summary export: review round 3 (F2 rule)', () => {
     expect(mock.summaryWrites).toEqual([])
   })
 })
+
+describe('checks before a batch: review round 4', () => {
+  it('Retry failed is held by the checks of the failed files; Run remaining files by the others', async () => {
+    const mock = installMockBridge()
+    withProbes(mock, { '/d/a.mzML': orbitrapProbe, '/d/b.mzML': orbitrapProbe })
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await waitFor(() => expect(queueRun().disabled).toBe(false))
+    await click(queueRun())
+    await act(async () => mock.emitDone({ ok: false, code: 3, runId: 1 }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(2))
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 2 }))
+    // a.mzML failed; it is now an ion-trap file: Retry failed waits for its check.
+    mock.probeOutputs['/d/a.mzML'] = iontrapProbe
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    showStep(2)
+    const retry = await waitFor(() => screen.getByRole('button', { name: 'Retry failed' }) as HTMLButtonElement)
+    await waitFor(() => expect(section().querySelector('li.check[data-check="iontrap-ppm"]')).not.toBeNull())
+    expect(retry.disabled).toBe(true)
+  })
+})

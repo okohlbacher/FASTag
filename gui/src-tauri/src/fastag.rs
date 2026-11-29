@@ -1304,7 +1304,9 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     // earlier result: it is removed or kept first (Setup's notice; round 3).
     if let Some(left) = &left_now {
         let resolved_paths = outputs::resolve(&outputs, cwd.as_deref());
-        if let Some(p) = resolved_paths.iter().find(|p| left.iter().any(|l| l == *p)) {
+        // Any spelling of the same file (review round 4).
+        let same = |a: &Path, b: &Path| a == b || matches!((a.canonicalize(), b.canonicalize()), (Ok(x), Ok(y)) if x == y);
+        if let Some(p) = resolved_paths.iter().find(|p| left.iter().any(|l| same(l, p))) {
             if let Some(m) = &marker {
                 sweep::clear_running(m);
             }
@@ -1342,9 +1344,13 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
                 d.retain(|r| r.start != start || r.tags.is_some());
             }
             // Its own marker only: a refusal because another run is live
-            // must not take that run's marker.
+            // must not take that run's marker. Kept while it names an
+            // earlier file a failed rollback left aside (round 4): the next
+            // start puts it back.
             if let Some(m) = &marker {
-                sweep::clear_running(m);
+                if !sweep::marker_needed(m) {
+                    sweep::clear_running(m);
+                }
             }
             refused(e)
         }

@@ -1109,7 +1109,10 @@ export default function SetupForm({
     setDbPick(c)
     session.setDbNone(c === 'none')
     session.setDbFilterOk(c === 'fasta')
-    session.setValues((v) => withDbChoice(v, c, topSpecies(speciesHere)?.proteome ?? 'human'))
+    // The species run's organism only when its evidence reaches the cutoff
+    // (the hint's rule, review round 4).
+    const lowEvidence = speciesEvidence.spectra != null && speciesEvidence.spectra < speciesEvidence.min
+    session.setValues((v) => withDbChoice(v, c, (lowEvidence ? null : topSpecies(speciesHere)?.proteome) ?? 'human'))
   }
   // A FASTA given (typed, browsed, a History run) wins over a shipped
   // proteome in the CLI: the proteome is cleared, so the choice shows one.

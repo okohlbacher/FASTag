@@ -43,6 +43,9 @@ export interface BatchChecks {
   held: boolean
   /// Why, in one sentence (the run bar's note), or null.
   heldWhy: string | null
+  /// Why a pass over @p files alone waits (Run remaining files, Retry
+  /// failed: review round 4), or null.
+  heldFor(files: readonly string[]): string | null
   isAnswered(id: string): boolean
   runAnyway(id: string): void
   undoRunAnyway(id: string): void
@@ -181,24 +184,25 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
   // A file read before the window was left counts as not read yet: Run
   // waits until it is read again (review round 2), its earlier checks shown.
   const probed = inputs.filter((p) => p in probes && probes[p].gen === gen).length
-  const pending = !!caps?.probeInput && probed < inputs.length
-  const blocks = checks.filter((c) => c.check.level === 'block')
   const isAnswered = (c: BatchCheck): boolean => {
     const a = answered.get(c.check.id)
     return !!a && c.files.every((f) => a.includes(f))
   }
-  const open = checks.filter((c) => c.check.level === 'flag' && !isAnswered(c))
-  const heldWhy = !active
-    ? null
-    : caps === null && binOk
-      ? 'Run waits for the checks of the batch files.'
-      : pending
-        ? `Checking the batch files with FASTag (${probed} of ${inputs.length})… Run waits for the checks.`
-        : blocks.length
-          ? 'Run waits: a check of the batch files blocks the run; fix the files or settings it names in Inputs.'
-          : open.length
-            ? 'Run waits for the checks of the batch files: fix them, or choose Run anyway beside each red flag in Inputs.'
-            : null
+  // A check holds a pass when it names a file of that pass, or no file at
+  // all (the settings' own).
+  const heldFor = (files: readonly string[]): string | null => {
+    if (!active) return null
+    if (caps === null && binOk) return 'Run waits for the checks of the batch files.'
+    const mine = files.filter((p) => inputs.includes(p))
+    const read = mine.filter((p) => p in probes && probes[p].gen === gen).length
+    if (caps?.probeInput && read < mine.length) return `Checking the batch files with FASTag (${read} of ${mine.length})… Run waits for the checks.`
+    const hits = checks.filter((c) => c.files.length === 0 || c.files.some((f) => mine.includes(f)))
+    if (hits.some((c) => c.check.level === 'block')) return 'Run waits: a check of the batch files blocks the run; fix the files or settings it names in Inputs.'
+    if (hits.some((c) => c.check.level === 'flag' && !isAnswered(c)))
+      return 'Run waits for the checks of the batch files: fix them, or choose Run anyway beside each red flag in Inputs.'
+    return null
+  }
+  const heldWhy = heldFor(inputs)
   return {
     checks,
     probed,
@@ -206,6 +210,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     unsupported: caps !== null && !caps.probeInput,
     held: heldWhy !== null,
     heldWhy,
+    heldFor,
     isAnswered: (id) => {
       const c = checks.find((x) => x.check.id === id)
       return !!c && isAnswered(c)

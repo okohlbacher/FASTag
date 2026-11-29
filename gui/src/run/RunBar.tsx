@@ -205,6 +205,8 @@ export interface RunBarProps {
   /// for a Mass-shift survey with None as its database (C1).
   runSuffix?: string  /// The batch's Run waits for the checks of its files (M1): why, or null.
   batchHeld?: string | null
+  /// Retry failed waits for the checks of the failed files (round 4).
+  retryHeld?: string | null
   /// The instrument preset a batch runs at, beside its Run, and the way to
   /// change it (Setup › Inputs).
   batchInstrument?: { text: string; change(): void } | null
@@ -242,13 +244,13 @@ export default function RunBar(p: RunBarProps): JSX.Element {
   const runButtons =
     jobs > 0 ? (
       retryOnly ? (
-        <button className={runClass} onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked || !!p.batchHeld} aria-describedby={p.batchHeld ? 'batch-held' : undefined}>
+        <button className={runClass} onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked || !!p.retryHeld} aria-describedby={p.retryHeld ? 'batch-held' : undefined}>
           Retry failed
         </button>
       ) : (
         <>
           {!busy && p.failedJobs > 0 && (
-            <button className="secondary" onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked || !!p.batchHeld}>
+            <button className="secondary" onClick={() => p.onRunBatch('failed')} disabled={!p.binOk || blocked || !!p.retryHeld}>
               Retry failed
             </button>
           )}
@@ -332,10 +334,10 @@ export default function RunBar(p: RunBarProps): JSX.Element {
       {!busy && !blocked && !nav.status && single && !p.input && <p className="hint">Choose an input file to run.</p>}
       {!busy && !blocked && !nav.status && jobs === 0 && p.batchMode && <p className="hint">Add files or a folder to run.</p>}
       {!busy && single && !!p.input && !p.out && <p className="warn" id="run-output-required">Choose a run name in Outputs before running.</p>}
-      {!busy && jobs > 0 && !!p.batchHeld && (
+      {!busy && jobs > 0 && !!(remaining > 0 ? p.batchHeld : p.retryHeld) && (
         <p className="warn" id="batch-held">
           <IconError />
-          <span>{p.batchHeld}</span>
+          <span>{remaining > 0 ? p.batchHeld : p.retryHeld}</span>
           {p.onReviewChecks && (
             <>
               {' '}

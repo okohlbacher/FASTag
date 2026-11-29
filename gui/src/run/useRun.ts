@@ -14,7 +14,7 @@ import { conflicts, inertBecause, isChanged, PARAM_BY_NAME, RENDERED, sentValues
 import { cliText } from '../app/format'
 import type { ParamValue } from '../ParamField'
 import { baseName, value, type Report } from '../digestReport'
-import { perJobOutputs, REPORT_PARAMS } from '../app/paths'
+import { dirName, perJobOutputs, REPORT_PARAMS } from '../app/paths'
 import { cleanupLines, failText } from '../app/format'
 import type { Tab, ViewStore } from '../app/viewStore'
 import { loadReports, sameRun, sameRunFiles, sameRunIn, sniffPath, type RunOf, type SameRun } from '../results/reports'
@@ -72,6 +72,10 @@ export interface RunInputs {
   // the CLI default there and here is not named (paramLayout sentValues).
   originValues?: Record<string, ParamValue>
 }
+
+// The shipped proteomes -alkylation_proteome names (outputs.rs PROTEOME_NAMES):
+// any other value is the path of a FASTA the run reads.
+const PROTEOME_NAMES = ['auto', 'human', 'mouse', 'yeast', 'ecoli']
 
 // The outputs of a run whose reply never came (or was refused): none.
 const noOutputs: ResolvedOutputs = { out: null }
@@ -436,10 +440,19 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // ran, never starts a run.
   async function missingReads(calls: Record<string, unknown>[]): Promise<string[]> {
     const reads = new Set<string>()
+    // As the backend resolves them (fastag.rs file_arg): a relative path
+    // against the input's folder; a FASTA given as the alkylation proteome
+    // too (review round 4).
+    const abs = (p: string): boolean => p.startsWith('/') || p.startsWith('\\') || /^[A-Za-z]:[\\/]/.test(p)
     for (const c of calls) {
-      if (typeof c['in'] === 'string' && c['in']) reads.add(c['in'])
-      for (const [k, v] of Object.entries((c['params'] ?? {}) as Record<string, unknown>))
-        if (PARAM_BY_NAME.get(k)?.type === 'input-file' && typeof v === 'string' && v.trim()) reads.add(v)
+      const inFile = typeof c['in'] === 'string' ? c['in'] : ''
+      if (inFile) reads.add(inFile)
+      const dir = inFile ? dirName(inFile) : ''
+      for (const [k, v] of Object.entries((c['params'] ?? {}) as Record<string, unknown>)) {
+        if (typeof v !== 'string' || !v.trim()) continue
+        const file = PARAM_BY_NAME.get(k)?.type === 'input-file' || (k === 'alkylation_proteome' && !PROTEOME_NAMES.includes(v.trim().toLowerCase()))
+        if (file) reads.add(abs(v.trim()) || !dir ? v.trim() : `${dir}${v.trim()}`)
+      }
     }
     if (!reads.size || typeof window.fastag.pathStatus !== 'function') return []
     const st = await Promise.resolve()
@@ -771,7 +784,15 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     }
     const overwrite = existing.length > 0
     if (overwrite && !(await askOverwrite(existing))) return false
-    const goneNow = await missingReads([call])
+    // Held until the run has started (review round 4): a second Run while
+    // the files are looked up again waits, as during the outputs check.
+    checking.current = true
+    let goneNow: string[]
+    try {
+      goneNow = await missingReads([call])
+    } finally {
+      checking.current = false
+    }
     if (goneNow.length) {
       refuseMissing(goneNow)
       return false
@@ -817,7 +838,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     if (jobs.length === 0 || batchRunning || running || blocked || asking.current) return
     // Checked again over the queue itself: the form's checks may not have
     // seen a file just added (the CLI would refuse each mzPeak job, rc 6).
-    const refusedNow = conflicts(toRun(values), { inputs: jobs.map((j) => j.input) })
+    // Over the files this pass runs (review round 4: a finished job is not
+    // refused again).
+    const passInputs = jobs.filter((j) => (only ? j.status === only : j.status !== 'done' && j.status !== 'failed')).map((j) => j.input)
+    const refusedNow = conflicts(toRun(values), { inputs: passInputs })
     if (refusedNow.length) {
       dispatch({ type: 'FAILURE', failure: { title: 'Not started: FASTag would refuse these settings', reasons: refusedNow.map((c) => ({ text: c.note })) } })
       return

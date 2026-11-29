@@ -409,6 +409,12 @@ pub fn cleanup_with(
         if !is_regular_file(path) || is_input(path, inputs) {
             continue;
         }
+        // A link the run wrote through (dangling before it, so not set
+        // aside): the run's file is its target, which goes; the link stays
+        // as it was (review round 4).
+        let link = std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink());
+        let target = if link { path.canonicalize().ok().filter(|t| !is_input(t, inputs)) } else { None };
+        let path = &target.unwrap_or_else(|| path.clone());
         let shown = path.display().to_string();
         if remove(path).is_ok() {
             c.removed.push(shown);
@@ -771,6 +777,24 @@ mod tests {
         settle(&aside, false, &mut c);
         assert_eq!(c.kept, vec![d.join("a.tags.tsv.previous-2").display().to_string()]);
         assert!(c.restored.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // Review round 4: a dangling link the run wrote through: its target goes,
+    // the link stays.
+    #[cfg(unix)]
+    #[test]
+    fn cleanup_removes_the_target_of_a_link_the_run_wrote_through() {
+        let d = tmp("link");
+        std::fs::create_dir_all(d.join("results")).unwrap();
+        let link = d.join("a.tags.tsv");
+        std::os::unix::fs::symlink(d.join("results").join("a.tags.tsv"), &link).unwrap();
+        assert!(existing(std::slice::from_ref(&link), &[]).is_empty(), "dangling: nothing to set aside");
+        std::fs::write(&link, "partial").unwrap();
+        let c = cleanup(std::slice::from_ref(&link), &[]);
+        assert_eq!(c.removed.len(), 1);
+        assert!(!d.join("results").join("a.tags.tsv").exists());
+        assert!(std::fs::symlink_metadata(&link).is_ok(), "the link stays");
         let _ = std::fs::remove_dir_all(&d);
     }
 

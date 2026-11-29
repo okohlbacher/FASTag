@@ -59,8 +59,10 @@ interface Snapshot {
   // The spectra and tags output, when the replacement changed them (an
   // imported INI that names its spectra).
   files?: { input: string; out: string }
-  // Mass-shift survey's None (tags only), as the form had it.
+  // Mass-shift survey's None (tags only), as the form had it, and its Your
+  // FASTA over a Filter database (review round 4).
   dbNone?: boolean
+  dbFilterOk?: boolean
 }
 
 /// What the last Import settings… did (B-2 of the 1.16.5 UI test): the
@@ -260,7 +262,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // so in step 2's status line.
   function replaceForm(o: Origin, ov: Record<string, ParamValue>, v: Record<string, ParamValue> = ov, always = false, common = true): void {
     const snap = always || diffNames(originValues, values).length > 0
-    if (snap) setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), dbNone })
+    if (snap) setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), dbNone, dbFilterOk })
     setPresetError(null)
     // An import's report and its Undo belong to the form it replaced (round 2).
     setImportNote(null)
@@ -288,6 +290,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     }
     // After replaceValues, which forgets None: the form's own choice again.
     setDbNoneRaw(!!undoSnapshot.dbNone)
+    setDbFilterOk(!!undoSnapshot.dbFilterOk)
     setUndoSnapshot(null)
     setCarried(null)
     setImportNote(null)
@@ -403,7 +406,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     }
     const imp = iniToValues(parsed, initialValues())
     const rep = importReport(file, imp)
-    setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), files: { input, out }, dbNone })
+    setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), files: { input, out }, dbNone, dbFilterOk })
     setPresetError(null)
     let tagsOut = out
     if (imp.input) {
@@ -534,7 +537,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // FASTag's defaults and stays unlabelled. Returns the Undo, which puts
   // the form, its origin and base back as they were.
   function takeRun(runInput: string, runOut: string, params: Record<string, unknown>, workflow?: string | null): () => void {
-    const before = { input, out, values, origin, originValues, edited: new Set(edited.current), dbNone }
+    const before = { input, out, values, origin, originValues, edited: new Set(edited.current), dbNone, dbFilterOk }
     const task = workflow ? taskById(workflow) : undefined
     const o: Origin = task ? { kind: 'builtin', id: task.id } : DEFAULTS
     const ov = startValues(baseOf(o), runOut)
@@ -576,6 +579,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       setFormGen((g) => g + 1)
       // The form's own None again (review round 2).
       setDbNoneRaw(before.dbNone)
+      setDbFilterOk(before.dbFilterOk)
       edited.current = before.edited
     }
   }

@@ -4,7 +4,7 @@
 // and Cmd+. take the same path, and Esc in the question keeps running. The
 // log says which earlier files the backend put back.
 
-import { act, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
 import { addBatch, click, key, logText, pickSingle, renderApp, runButton, startBatch } from '../testing/render'
@@ -164,5 +164,40 @@ describe('Run start: review round 3', () => {
     await act(async () => release())
     await waitFor(() => expect(screen.getByRole('button', { name: 'Run 1 remaining file' })).toBeDefined())
     expect(mock.runCalls).toHaveLength(1)
+  })
+})
+
+describe('Run start: review round 4', () => {
+  it('a relative database path is checked beside the spectra, as the CLI reads it', async () => {
+    const mock = installMockBridge()
+    const asked: string[][] = []
+    const status = mock.pathStatus
+    mock.pathStatus = (paths) => {
+      asked.push(paths)
+      return status(paths)
+    }
+    await renderApp(mock)
+    await pickSingle(mock, '/data/a.mzML')
+    // A relative Filter database, as an imported INI may give it.
+    const add = screen.getByRole('combobox', { name: 'Add optional input' })
+    await act(async () => void fireEvent.change(add, { target: { value: 'fasta' } }))
+    await act(async () => void fireEvent.change(document.getElementById('p-fasta')!, { target: { value: 'db.fasta' } }))
+    await click(runButton())
+    await waitFor(() => expect(asked.some((a) => a.includes('/data/db.fasta'))).toBe(true))
+  })
+
+  it('a stray Esc between two batch jobs does nothing', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await startBatch()
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    const status = mock.pathStatus
+    let release: () => void = () => {}
+    mock.pathStatus = (paths) => new Promise((res) => { release = () => void status(paths).then(res) })
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await key({ key: 'Escape' })
+    await act(async () => release())
+    await waitFor(() => expect(mock.runCalls).toHaveLength(2))
   })
 })

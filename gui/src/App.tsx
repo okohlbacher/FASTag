@@ -39,7 +39,7 @@ import { LANDING, runValues, taskById, type Origin, type TaskId } from './setup/
 import PlanFooter from './setup/PlanFooter'
 import { INPUTS, aboutParams, inputParams, taskInputs, type Step } from './setup/inputs'
 import { usePathStatusPending } from './setup/usePathStatus'
-import { SECTION_OF } from './paramLayout'
+import { PARAM_BY_NAME, SECTION_OF } from './paramLayout'
 import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
 import RunningPanel from './results/RunningPanel'
@@ -172,7 +172,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   })
   const { running, batchRunning, busy, jobs } = run
   // The queued inputs reach the session's checks (mzPeak refusals per file).
-  const queued = jobs.map((j) => j.input).join('\n')
+  // Not the done ones: a finished mzPeak job no longer refuses the rest (round 4).
+  const queued = jobs.filter((j) => j.status !== 'done').map((j) => j.input).join('\n')
   const { setBatchInputs } = session
   useEffect(() => setBatchInputs(queued ? queued.split('\n') : []), [queued, setBatchInputs])
   // The Batch view's SDRF (P4): compared with the jobs as they finish.
@@ -190,7 +191,16 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const jobFiles = jobs
     .flatMap((j) => [j.input, j.out, ...Object.values((j.outputs ?? {}) as Record<string, unknown>).filter((x): x is string => typeof x === 'string' && x !== '')])
     .join('\n')
-  const writeProtect = useMemo(() => [...(sdrfPath ? [sdrfPath] : []), ...(jobFiles ? jobFiles.split('\n') : [])], [sdrfPath, jobFiles])
+  // And every file the batch's settings read (a model table, a database,
+  // a FASTA as the alkylation proteome: review round 4).
+  const readFiles = Object.entries(values)
+    .filter(([k, v]) => typeof v === 'string' && v.trim() && (PARAM_BY_NAME.get(k)?.type === 'input-file' || (k === 'alkylation_proteome' && /[\\/.]/.test(v))))
+    .map(([, v]) => String(v).trim())
+    .join('\n')
+  const writeProtect = useMemo(
+    () => [...(sdrfPath ? [sdrfPath] : []), ...(jobFiles ? jobFiles.split('\n') : []), ...(readFiles ? readFiles.split('\n') : [])],
+    [sdrfPath, jobFiles, readFiles]
+  )
   // The checks before a run (GUI-DESIGN 3 S1, P2b): from the CLI's metadata
   // probe when it has one, and the form.
   // The values the run is sent (tasks.ts runValues, as useRun's toRun):
@@ -200,14 +210,19 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok })
   // The checks before a batch (M1): each file not run yet, probed as a
   // single input is; they hold the batch's Run as they hold a single run.
-  // The jobs the next pass runs: not the failed ones, which Retry failed
-  // runs (review round 3; a failed file no longer holds the others).
-  const toCheck = jobs.filter((j) => j.status !== 'done' && j.status !== 'failed').map((j) => j.input).join('\n')
+  // Every job not done is checked; each pass is held only by the checks of
+  // its own files (review rounds 3 and 4): Run remaining files by the jobs
+  // not run, Retry failed by the failed ones.
+  const toCheck = jobs.filter((j) => j.status !== 'done').map((j) => j.input).join('\n')
   const toCheckList = useMemo(() => (toCheck ? toCheck.split('\n') : []), [toCheck])
+  const remainingFiles = jobs.filter((j) => j.status !== 'done' && j.status !== 'failed').map((j) => j.input)
+  const failedFiles = jobs.filter((j) => j.status === 'failed').map((j) => j.input)
   // The settings' and the install's own checks (taxonomy index, shipped
   // data, engine options) hold a batch as they hold a single run.
   const settingsChecks = useMemo(() => inspector.pre.checks.filter((c) => SETTINGS_CHECK.test(c.id)), [inspector.pre.checks])
   const batchChecks = useBatchChecks({ inputs: toCheckList, values: runForm, binOk: !!bin?.ok, active: (session.mode === 'batch' || jobs.length > 0) && !batchRunning, settings: settingsChecks })
+  const remainingHeld = batchChecks.heldFor(remainingFiles)
+  const retryHeld = batchChecks.heldFor(failedFiles)
   // Re-run with this fix (an instrument preset, its parameters) once the
   // form holds its values.
   const [rerunWith, setRerunWith] = useState<CheckFix | null>(null)
@@ -424,9 +439,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // The pill's Cancel and Run > Cancel Run (Cmd+.): at once for a single
   // run under a minute, else the question; Esc (@p ask) always asks.
   function requestCancel(ask = false): void {
-    // Between two batch jobs: the queue stops before the next (round 3).
+    // Between two batch jobs: the pill and Cmd+. stop the queue before the
+    // next (round 3); a stray Esc there does nothing (round 4).
     if (!running && batchRunning) {
-      run.cancelRun()
+      if (!ask) run.cancelRun()
       return
     }
     if (!running || run.cancelling) return
@@ -723,7 +739,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           session.setTaskConfirmed(true)
           setRunOnConfirm(true)
         } else if (jobs.length > 0) {
-          if (!batchRunning && !running && bin?.ok && !blocked && !batchChecks.held && notFound.length === 0 && !pathsPending && run.remaining > 0) void run.runBatch()
+          if (!batchRunning && !running && bin?.ok && !blocked && !remainingHeld && notFound.length === 0 && !pathsPending && run.remaining > 0) void run.runBatch()
         } else if (canRun) void run.run()
         break
       case 'cancel':
@@ -845,7 +861,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       onRun={run.run}
       onRunBatch={(only) => run.runBatch(only)}
       runSuffix={runSuffix}
-      batchHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : batchChecks.heldWhy}
+      batchHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : remainingHeld}
+      retryHeld={busy ? null : pathsPending ? 'Checking the files on disk…' : retryHeld}
       batchInstrument={
         jobs.length > 0 && !busy && run.remaining > 0
           ? {
@@ -884,10 +901,12 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // the slot Run has elsewhere; filled on Outputs, the wizard's last step
   // (doc/GUI-SETUP-WIZARD.md 2.3). After a failed batch with nothing left,
   // Retry failed takes the slot.
-  const queueDisabled = batchRunning || running || !bin?.ok || !!blocked || notFound.length > 0 || pathsPending || batchChecks.held
+  const queueBase = batchRunning || running || !bin?.ok || !!blocked || notFound.length > 0 || pathsPending
+  const queueDisabled = queueBase || !!remainingHeld
+  const retryDisabled = queueBase || !!retryHeld
   // Why the queue's Run is disabled, said beside it (as in the run bar).
   const queueBlocked = !busy && (Object.keys(session.invalid).length > 0 || refused.length > 0)
-  const queueHeld = !busy && !queueBlocked && jobs.length > 0 ? batchChecks.heldWhy : null
+  const queueHeld = !busy && !queueBlocked && jobs.length > 0 ? (run.remaining > 0 ? remainingHeld : retryHeld) : null
   const queuePreflight = queueBlocked ? (
     <Preflight id="queue-preflight" invalid={session.invalid} refused={refused} fixes={session.fixes} onFix={session.applyFix} goTo={goTo} />
   ) : queueHeld ? (
@@ -918,8 +937,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
         <button
           type="button"
           className={cls}
-          disabled={queueDisabled}
-          aria-describedby={queueBlocked ? 'queue-preflight' : undefined}
+          disabled={retryDisabled}
+          aria-describedby={queueBlocked || queueHeld ? 'queue-preflight' : undefined}
           onClick={() => {
             void run.runBatch('failed')
             setView('batch')

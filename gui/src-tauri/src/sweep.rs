@@ -97,6 +97,15 @@ pub fn note_aside(marker: &Path, aside: &[outputs::SetAside]) -> std::io::Result
     std::fs::rename(&tmp, marker)
 }
 
+/// The marker @p marker still names an earlier file set aside that is not
+/// back at its path (a failed rollback, review round 4): it stays, so the
+/// next start puts the file back.
+pub fn marker_needed(marker: &Path) -> bool {
+    let Ok(text) = std::fs::read(marker) else { return false };
+    let Ok(m) = serde_json::from_slice::<Marker>(&text) else { return false };
+    m.rec.aside.iter().any(|[orig, kept]| is_regular_file(Path::new(kept)) && std::fs::symlink_metadata(orig).is_err())
+}
+
 /// The mtime of @p p in ms since the epoch.
 fn mtime_ms(p: &Path) -> Option<u64> {
     let t = std::fs::metadata(p).and_then(|m| m.modified()).ok()?;
@@ -283,6 +292,12 @@ fn recover_one(dir: &Path, marker: &Path, host: Option<&str>, me: u32, alive: &d
     }
     let _ = std::fs::remove_file(marker);
     let mut rec = m?.rec;
+    // A run already recorded as it ended (its marker could not be removed,
+    // a lock on Windows): no interrupted record over the real one, and its
+    // outputs are no leftovers (review round 4).
+    if history::list(dir, RUNS_SEARCHED).iter().any(|r| r.start == rec.start && r.input == rec.input && r.message.as_deref() != Some(INTERRUPTED)) {
+        return None;
+    }
     // The earlier files the run had set aside (outputs::set_aside, noted in
     // the marker) go back where the run left no file of its own; under a
     // partial output they stay set aside until that is removed (sweep). A
@@ -377,8 +392,14 @@ pub fn leftovers(dir: &Path) -> Vec<PathBuf> {
         let cwd = rec.cwd.as_deref().map(Path::new);
         let input = outputs::resolve(std::slice::from_ref(&rec.input), cwd).pop().unwrap_or_default();
         let interrupted = rec.status == Status::Failed && rec.message.as_deref() == Some(INTERRUPTED);
+        // A partial the cleanup of a cancelled or failed run could not
+        // remove (a lock at the time) is a leftover once it can be (round 4).
+        let failed_here: Vec<PathBuf> = outputs::resolve(&rec.cleanup.failed, cwd);
         for p in rec.output_paths() {
             let mut cands = vec![with_suffix(&p, ".part"), outputs::incomplete_name(&p)];
+            if !newer.contains(&p) && failed_here.contains(&p) {
+                cands.push(p.clone());
+            }
             let put_back_here = rec.cleanup.restored.iter().any(|x| Path::new(x) == p);
             if interrupted && !newer.contains(&p) && !put_back_here && written_by_interrupted(&p, &rec) {
                 cands.push(p.clone());
@@ -463,9 +484,12 @@ pub fn sweep(dir: &Path, paths: &[String], live: bool) -> Cleanup {
 pub fn keep(dir: &Path, paths: &[String]) -> std::io::Result<()> {
     let allowed: HashSet<PathBuf> = leftovers(dir).into_iter().collect();
     let mut all = kept(dir);
+    // Kept as the file it is now (path and mtime, review round 4): a later
+    // partial at the same path is offered again.
     for p in paths {
-        if allowed.contains(Path::new(p)) && !all.contains(p) {
-            all.push(p.clone());
+        let Some(k) = kept_key(Path::new(p)) else { continue };
+        if allowed.contains(Path::new(p)) && !all.contains(&k) {
+            all.push(k);
         }
     }
     std::fs::create_dir_all(dir)?;
@@ -658,6 +682,39 @@ mod tests {
         assert_eq!(recover_with(&app, host_name().as_deref(), 0, &|_| false).len(), 2);
         assert_eq!(std::fs::read_to_string(&tags).unwrap(), "earlier tags");
         assert!(!leftovers(&app).contains(&tags));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    // Review round 4: a marker left by a run that was recorded (its removal
+    // failed) adds no interrupted record and offers nothing; a partial a
+    // cancelled run's cleanup could not remove is offered, and a kept file
+    // is kept as the file it is.
+    #[test]
+    fn recorded_runs_markers_and_failed_cleanups() {
+        let d = tmp("round4");
+        let app = d.join("appdata");
+        let tags = d.join("a.tags.tsv");
+        let mut ok = rec("1000-7", &d, Status::Ok);
+        ok.exit_code = Some(0);
+        history::append(&app, &ok).unwrap();
+        std::fs::write(&tags, "complete").unwrap();
+        let m = mark_running(&app, &ok).unwrap();
+        set_mtime(&m, 1000);
+        assert!(recover(&app).is_empty());
+        assert!(markers(&app).is_empty());
+        assert!(!leftovers(&app).contains(&tags));
+        assert_eq!(history::list(&app, 10).len(), 1);
+        // A cancelled run whose cleanup could not remove its partial.
+        let mut c = rec("2000-8", &d, Status::Cancelled);
+        c.cleanup.failed = vec![tags.display().to_string()];
+        history::append(&app, &c).unwrap();
+        assert!(leftovers(&app).contains(&tags));
+        keep(&app, &[tags.display().to_string()]).unwrap();
+        assert!(!leftovers(&app).contains(&tags));
+        // Another file at the path later: offered again.
+        std::fs::write(&tags, "partial again").unwrap();
+        set_mtime(&tags, 5_000_000);
+        assert!(leftovers(&app).contains(&tags));
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -873,7 +930,8 @@ mod tests {
         assert!(leftovers(&app).is_empty());
         assert_eq!(sweep(&app, &[part.display().to_string()], false).failed.len(), 1);
         assert!(part.exists());
-        assert_eq!(kept(&app), vec![part.display().to_string()]);
+        // Kept as the file it is (path and mtime, review round 4).
+        assert_eq!(kept(&app), vec![kept_key(&part).unwrap()]);
         let _ = std::fs::remove_dir_all(&d);
     }
 }
