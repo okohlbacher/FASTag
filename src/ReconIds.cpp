@@ -112,8 +112,10 @@ namespace FASTag
   }
 
   void storeReconIds(const std::string& path, const std::string& spectra, const std::string& version,
-                     ProteinIdentification::SearchParameters params, PeptideIdentificationList& ids)
+                     ProteinIdentification::SearchParameters params, PeptideIdentificationList& ids,
+                     const std::string& write_path)
   {
+    const std::string& dest = write_path.empty() ? path : write_path;
     ProteinIdentification run;
     run.setIdentifier(RUN_ID);
     run.setSearchEngine("FASTag");
@@ -148,7 +150,7 @@ namespace FASTag
       not_fdr.fromCellString("[,,FDR_controlled,false]");
       md.custom[md.custom.size() + 1] = not_fdr;
       mztab.setMetaData(md);
-      MzTabFile().store(path, mztab);
+      MzTabFile().store(dest, mztab);
       return;
     }
     if (type == FileTypes::MZIDENTML)
@@ -168,6 +170,6 @@ namespace FASTag
       for (PeptideIdentification& id : ids)
         for (PeptideHit& h : id.getHits()) h.setPeptideEvidences(evidences[h.getSequence().toString()]);
     }
-    FileHandler().storeIdentifications(path, runs, ids, {FileTypes::IDXML, FileTypes::MZIDENTML});
+    FileHandler().storeIdentifications(dest, runs, ids, {FileTypes::IDXML, FileTypes::MZIDENTML});
   }
 }

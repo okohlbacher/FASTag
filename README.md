@@ -956,36 +956,68 @@ half.
 The OpenMS framework returns its own codes before FASTag starts, for example 1
 for an input file that does not exist.
 
+Outputs are renamed onto their names only on exit code 0 (see Output). Since
+1.16.6 every other exit code keeps none of the run's files and leaves the
+earlier ones as they were, including the runs below that used to keep the
+files they wrote (13, 11 after the run, 6 for a refused hand-off) or to remove
+a stale `-out_spectra`, `-fasta_out` or `-search_config_out`.
+
 Code 11 from `-census_ids` (see Census) has two paths. Before any output, when the
 file cannot be read, when no hit in the identification file carries a q-value, when identifications with hits
 have no `spectrum_reference`, or when the file names more than one run. After the
 run, when more than 50 % of the file's spectrum references match no spectrum
-read: every other output is complete, and neither census file is written.
+read (up to 1.16.5 every other output was kept).
 
-Code 13 covers four runs that fail although files were written:
+Code 13 covers four runs that fail after the spectra were read:
 
 - `-fasta_out` when the reduced FASTA would hold no protein (no protein
   reaches `-shortlist_min_spectra` and there is no `-shortlist_background`).
-  Neither it nor `-search_config_out` is written, files an earlier run left
-  there are removed, and every other output is complete (1.14; before, an empty
-  FASTA and exit code 0).
-- `-out_spectra` when no spectrum carried a reported tag. The tag TSV and every
-  report are complete; the spectra file is not written, and a stale one from an
-  earlier run is removed.
+  Neither it nor `-search_config_out` is written (1.14; before, an empty
+  FASTA and exit code 0); 1.14 to 1.16.5 also removed the files an earlier run
+  left there and kept the other outputs.
+- `-out_spectra` when no spectrum carried a reported tag. The spectra file is
+  not written (up to 1.16.5 the tag TSV and the reports were kept and a stale
+  spectra file removed).
 - An input with spectra but no MS2 spectrum FASTag can tag, although some of
   them are MS2 (without peaks or a precursor) or carry a precursor: the run's
   MS/MS was not read (before 1.16 every SCIEX MS Data Converter mzML read as
-  MS1 this way, with exit code 0). Every output is written and holds no tags;
-  the error names the counts. A run with no MS2 level and no precursor at all
+  MS1 this way, with exit code 0). The error names the counts (up to 1.16.5
+  the outputs, without tags, were kept). A run with no MS2 level and no precursor at all
   is MS1-only: FASTag warns and exits with 0.
-- `-entrapment_fasta` whose key space lies entirely inside the target's. The
-  files written while the spectra are read (the tag TSV, `-recon_out`,
-  `-glyco_out`) are kept, the tag TSV without a `q_db` column; the outputs
-  written after it (`-delta_out`, `-recon_id_out`, `-digest_out`, `-label_out`,
-  `-massgap_out`, `-out_spectra`) are not. Choose a more distant entrapment
-  proteome (see q_db).
+- `-entrapment_fasta` whose key space lies entirely inside the target's (up
+  to 1.16.5 the tag TSV, `-recon_out` and `-glyco_out` were kept, the tag TSV
+  without a `q_db` column). Choose a more distant entrapment proteome (see
+  q_db).
 
 ## Output
+
+**How outputs are written (1.16.6).** A run writes every output to a hidden
+temporary file in the output's folder, `.<name>.fastag-tmp-<pid>-<random><ext>`,
+and renames it onto its name only when the whole run has succeeded (exit code
+0). Until then the files an earlier run left at those names are not touched,
+so a run that fails (any non-zero exit code), is interrupted (Ctrl-C, SIGTERM,
+SIGHUP; on Windows Ctrl-C, Ctrl-Break or closing the console) or crashes
+leaves the earlier results as they were and removes its temporary files. At
+the end the files are flushed to the disk and renamed in a fixed order, the
+tag table (`-out`) last; each earlier file is kept as a hard-link backup
+(`.<name>.fastag-bak-…`) until every rename has succeeded. When one fails, or
+a signal arrives meanwhile, the outputs already renamed are put back, and
+FASTag exits with 5 (or ends by the signal). This covers every file option,
+the census files, `-write_ini` and the tool descriptions; a file that names
+another output names its final path (`-search_config_out` names `-fasta_out`).
+Limits: a rename gives the name a new file, so its permission bits are kept but
+not its owner or other hard links; a device or FIFO (`/dev/null`) is written
+directly; in a folder that takes no new file (read-only, with a writable
+output in it) the output cannot be written and the run fails with 5;
+`-stream` writes stdout and is not affected; `-log` is appended to as it goes
+(a log of a failed run is kept on purpose). A kill that cannot be caught
+(SIGKILL, `TerminateProcess`; the desktop app's Cancel) leaves the hidden
+temporary files but no changed earlier output, unless it lands inside the
+final renames (milliseconds), when some outputs may be new and the backups of
+the others remain. The temporary files can be removed once no FASTag process
+with that pid runs. On Windows, a temporary file still open when Ctrl-C
+arrives cannot be deleted (Windows deletes no open file) and is left the same
+way.
 
 **Experimental TMT6/10 artifact filtering.** `-tmt_pseudo_filter auto` probes up
 to 1,024 MS2 spectra drawn deterministically across an mzML or MGF input. It
@@ -1789,8 +1821,9 @@ neither; 2 had no
 `no_charge`, and p10/p50/p90 of the best E-value (tagged and placed spectra),
 of `n_peaks_kept` and of `int_gini`. Subsampling draws from the input spectra
 of all MS levels, so `-subsample_spectra 1000` on a run with MS1 scans reads
-fewer than 1000 MS2 spectra. Both files are written as `.part` files and
-renamed when the run finishes; `-census` cannot be combined with `-stream`.
+fewer than 1000 MS2 spectra. Both files are written to temporary files and
+renamed when the run finishes, like every output (see Output); `-census` cannot
+be combined with `-stream`.
 
 `-census_ids <idXML|mzid>` joins the identifications of the same run to the
 census. The table gains two columns: `identified` (1, 0, or empty when the

@@ -75,8 +75,10 @@ namespace FASTag
     @param[in] params the search settings
     @param[in,out] ids the identifications to write; for mzIdentML their hits'
                    evidences are replaced by the per-sequence union
+    @param[in] write_path the file the data go to when it is not @p path (the
+                   run's temporary file for it, same extension); "" = @p path
   */
   void storeReconIds(const std::string& path, const std::string& spectra, const std::string& version,
                      OpenMS::ProteinIdentification::SearchParameters params,
-                     OpenMS::PeptideIdentificationList& ids);
+                     OpenMS::PeptideIdentificationList& ids, const std::string& write_path = std::string());
 }

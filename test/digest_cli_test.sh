@@ -451,7 +451,7 @@ for prot in human mouse yeast ecoli zebrafish; do
     *) grep -q "no shipped $prot proteome found" "$TMP/log" || fail "no 'no shipped $prot proteome' message for $prot"
        grep -q -- "Give -alkylation_proteome <fasta> or -recon_fasta" "$TMP/log" || fail "no advice for $prot" ;;
   esac
-  { [ ! -e "$TMP/noprot/alk.tsv" ] && [ ! -e "$TMP/noprot/alk.tsv.part" ]; } \
+  { [ ! -e "$TMP/noprot/alk.tsv" ] && ! ls -A "$TMP/noprot" | grep -q 'fastag-tmp'; } \
     || fail "$prot: -alkylation_out written although the run was refused"
   [ "$(tr -d '\r' < "$TMP/noprot/tags.tsv")" = sentinel ] || fail "$prot: -out written although the run was refused"
 done
@@ -486,6 +486,6 @@ grep -q -- "-stream cannot be combined with -alkylation_out" "$TMP/log" || fail 
 grep -q -- "-alkylation_min_spectra is only read for -alkylation_out" "$TMP/log" || fail "no warning for -alkylation_min_spectra"
 run "${COMMON[@]}" -out "$TMP/a7.tsv" -recon_fasta "$DB" -alkylation_out "$TMP/alk7.tsv" -alkylation_proteome human
 grep -q -- "-alkylation_proteome is ignored" "$TMP/log" || fail "no warning for -alkylation_proteome with -recon_fasta"
-[ ! -e "$TMP/alk7.tsv.part" ] || fail "a .part file is left behind"
+! ls -A "$TMP" | grep -q '^\.alk7\.tsv\.fastag-' || fail "a temporary file is left behind"
 
 echo "digest_cli_test: all checks passed"
