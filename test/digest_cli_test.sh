@@ -42,7 +42,8 @@ val() { tr -d '\r' < "$1" | awk -F'\t' -v s="$2" -v k="$3" '$1 == s && $2 == k {
 
 # The fixture's MS2 is ion trap: at 20 ppm almost no tag passes E <= 1.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
-COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off)
+# -gaps_da on: the references below were made with gaps at a Da tolerance (the default until 1.16.5).
+COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -gaps_da on)
 
 # ---- existing outputs unchanged, report structure
 run "${COMMON[@]}" -out "$TMP/base.tsv"

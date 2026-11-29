@@ -657,6 +657,21 @@ pub(crate) fn build_args(p: &RunParams) -> Vec<String> {
     build_args_for(p, &|_| true)
 }
 
+/// A form option the GUI leaves out for the CLI whose options @p engine_has
+/// answers: -gaps_da (1.16.6) for a CLI whose --helphelp lists its options
+/// ("in") but not it, an older FASTAG_BIN that would abort on it and always
+/// tags Da spectra with gaps, as -gaps_da on does. A CLI whose options are
+/// unknown (a failed probe) is given it, so an explicit On is never lost
+/// silently. The pre-start check (checks.ts no-gaps-da-option) says so.
+pub(crate) fn omitted_for_cli(name: &str, engine_has: &dyn Fn(&str) -> bool) -> bool {
+    name == "gaps_da" && engine_has("in") && !engine_has("gaps_da")
+}
+
+/// @p params without the options omitted_for_cli leaves out for @p engine_has.
+pub(crate) fn params_for_cli(params: &Map<String, Value>, engine_has: &dyn Fn(&str) -> bool) -> Map<String, Value> {
+    params.iter().filter(|(k, _)| !omitted_for_cli(k, engine_has)).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
 /// build_args for the CLI whose options @p engine_has answers (the resolved
 /// binary's --helphelp, inspect::cli_has): an option the GUI adds on its own
 /// (-fasta_proteins) is given only to a CLI that has it.
@@ -672,6 +687,9 @@ pub(crate) fn build_args_for(p: &RunParams, engine_has: &dyn Fn(&str) -> bool) -
         let Some(pt) = types.get(name) else { continue };
         let t = pt.ty.as_str();
         if NOT_SETTABLE.contains(&name.as_str()) || unit_without_value(name, &p.params) {
+            continue;
+        }
+        if omitted_for_cli(name, engine_has) {
             continue;
         }
         if t == "bool" {
@@ -1616,6 +1634,25 @@ mod tests {
         let m = rp(r#"{"in":"i.mzML","out":"o.tsv"}"#);
         assert_eq!(build_args_for(&m, &|_| false), build_args(&m));
         assert_eq!(build_args_for(&m, &|_| true), vec!["-in", "i.mzML", "-out", "o.tsv", "-progress"]);
+    }
+
+    // -gaps_da is new in 1.16.6: an older CLI (FASTAG_BIN) without it is not given it (it would abort),
+    // the current one is; nothing else changes.
+    #[test]
+    fn gaps_da_is_given_only_to_a_cli_that_has_it() {
+        let p = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"gaps_da":"on","gaps":"1"}}"#);
+        let cur = build_args(&p);
+        assert_eq!(cur.iter().filter(|x| *x == "-gaps_da").count(), 1, "{cur:?}");
+        let old = build_args_for(&p, &|o| o != "gaps_da");
+        assert!(!old.contains(&"-gaps_da".to_string()), "{old:?}");
+        assert!(old.contains(&"-gaps".to_string()), "{old:?}");
+        assert_eq!(cur.len(), old.len() + 2);
+        // Options unknown (the probe failed): given, so an explicit On is not dropped silently.
+        assert_eq!(build_args_for(&p, &|_| false).iter().filter(|x| *x == "-gaps_da").count(), 1);
+        let m = p.params.clone();
+        assert!(!params_for_cli(&m, &|o| o != "gaps_da").contains_key("gaps_da"));
+        assert!(params_for_cli(&m, &|_| false).contains_key("gaps_da"));
+        assert!(params_for_cli(&m, &|_| true).contains_key("gaps_da"));
     }
 
     #[test]

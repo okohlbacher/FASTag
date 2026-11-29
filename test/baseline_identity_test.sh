@@ -78,6 +78,9 @@ else
   echo "NOTE: buildtaxdb not compared (no baseline buildtaxdb at $BASE_BT; set FASTAG_BASELINE_BUILDTAXDB)" >&2
 fi
 
+# A baseline without -gaps_da (1.16.5 or earlier) is compared with the candidate at -gaps_da on, its behaviour:
+# tools/baseline_identity.sh's default (FASTAG_IDENTITY_CANDIDATE_ARGS=auto). Off at Da changes tags by design
+# (PREREG-gaps-da).
 H="$SRC/tools/baseline_identity.sh"
 export FASTAG_PYTHON="$PY"
 rc=0

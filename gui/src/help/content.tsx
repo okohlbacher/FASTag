@@ -587,7 +587,10 @@ export const TAGS: HelpPage = {
             While <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default,
             Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at the{' '}
             <L to="param-fragment_tolerance_itms">ion-trap tolerance</L> (0.5 Da by default) regardless of the preset;
-            the preset sets the tolerance of all other spectra and of the placement and mass-shift reports. See <L to="tags-tolerance">Choosing a fragment tolerance</L> and{' '}
+            the preset sets the tolerance of all other spectra and of the placement and mass-shift reports. No preset
+            changes <L to="param-gaps_da">{humanName('gaps_da')}</L> (Advanced › {groupOf('gaps_da')}), but a preset in Da
+            changes which spectra it applies to: with Ion trap CID every spectrum is tagged in Da, so by default no tag
+            crosses a missing peak (see <L to="tags-gapped">Gapped tags</L>). See <L to="tags-tolerance">Choosing a fragment tolerance</L> and{' '}
             <L to="tags-ions">Choosing ion series</L>.
           </p>
         </>
@@ -619,8 +622,8 @@ export const TAGS: HelpPage = {
             In the example above, suppose the peak at 389.240 is missing. The step from 260.197 to 460.277 is 200.080,
             the mass of A + E (71.037 + 129.043). FASTag cannot tell the order of the two, so it writes both spellings as
             separate tags, <strong>AEL</strong> and <strong>EAL</strong>, each with Gapped = 1. A wide tolerance can fit
-            other pairs too: at 0.3 Da, V + T (200.116) would also be spelled out. At most eight spellings are written for one
-            gap.
+            other pairs too: at 0.3 Da, with gaps at a Da tolerance on, V + T (200.116) would also be spelled out. At most
+            eight spellings are written for one gap.
           </p>
           <p>
             Gaps help because a tag can continue past a fragment that was not measured. But a gapped tag claims a split
@@ -630,6 +633,22 @@ export const TAGS: HelpPage = {
             <L to="results-evalue">E-value</L> were 100 times worse (<L to="param-gap_penalty">gap penalty</L>), and
             the E-value printed for it includes that factor. Gaps are on by default; set{' '}
             <L to="param-gaps">gaps</L> to 0 to turn them off.
+          </p>
+          <p>
+            Spectra tagged with a tolerance in Da have no gapped tags by default: the ion-trap spectra while{' '}
+            {humanName('tolerance_by_analyzer')} is on, or every spectrum when the fragment tolerance is in Da, as with the
+            Ion trap CID preset (<L to="param-gaps_da">{humanName('gaps_da')}</L>, off; Advanced › {groupOf('gaps_da')}).
+            At 0.5 Da almost every pair of peaks 114 to 372 Da apart fits some pair of residues, so gaps took half the run
+            time. In a held-out test on 1,080 ion-trap runs, the tags agreed with the database search as often or
+            slightly more often without them. With fewer candidate tags, the E-values of these spectra are lower than with FASTag 1.16.5 and earlier,
+            so a fixed E-value cutoff lets more of their tags through.
+            Spectra tagged in ppm keep the Gaps setting, but in a run with both kinds, figures pooled over the whole run
+            (the database q-values with an entrapment database, the species, digest and label reports, the census
+            summary and Run QC) follow the ion-trap tags too. Turn {humanName('gaps_da')} on for the tags and E-values
+            of earlier versions. A FASTag program older than the app (named by <C>FASTAG_BIN</C>) has no such setting
+            and tags these spectra with gaps; the check before the run says so. A run from History that was made with
+            FASTag 1.16.5 or earlier recorded no value here, so running it again tags its ion-trap spectra without gaps;
+            turn the setting on to repeat it as it was.
           </p>
           <p>
             Species detection leaves gapped tags out by default, and the digest report never counts them: the two
@@ -786,6 +805,11 @@ export const RESULTS: HelpPage = {
             <L to="param-max_evalue">E-value cutoff</L>). A gapped tag&apos;s printed E-value includes the penalty, so
             it can be above 20, up to 2,000 with the defaults; divide it by the gap penalty (100 by default) to compare
             it with the cutoff. A Max. E-value filter of 20 in the Tags tab therefore hides some gapped tags.
+          </p>
+          <p>
+            Spectra tagged in Da (ion trap) have no gapped tags by default, and so fewer candidate tags: their E-values
+            are lower than with FASTag 1.16.5 and earlier, and a cutoff chosen on older results lets more of their tags
+            through (<L to="tags-gapped">Gapped tags</L>).
           </p>
           <p>
             Example: in one spectrum an ungapped tag scores 0.002 and a gapped tag is printed as 0.1. Its own score was
@@ -1541,7 +1565,7 @@ export const GLOSSARY: GlossEntry[] = [
   { id: 'gloss-entrapment', term: 'Entrapment database', text: <>Proteins of organisms the sample cannot contain. Matches to them show how often tags match by chance. <L to="results-nofdr">q_db</L>.</> },
   { id: 'gloss-fasta', term: 'FASTA', text: <>A text file of sequences, each with a header beginning with &gt;. FASTag uses protein FASTA files to filter tags or place them in candidate peptides. A match to a short sequence alone does not identify a protein. <L to="results-fasta">Matching a sequence database</L>.</> },
   { id: 'gloss-flanking', term: 'Flanking mass', text: <>The mass of the peptide beyond one end of a tag (N-term mass, C-term mass). <L to="tags-tag">Sequence tag</L>.</> },
-  { id: 'gloss-gapped', term: 'Gapped tag (gaps)', text: <>A tag that crosses one missing peak by spelling two residues from their summed mass. <L to="tags-gapped">Gapped tags</L>.</> },
+  { id: 'gloss-gapped', term: 'Gapped tag (gaps)', text: <>A tag that crosses one missing peak by spelling two residues from their summed mass. Spectra tagged in Da (ion trap) have none by default. <L to="tags-gapped">Gapped tags</L>.</> },
   { id: 'gloss-isobaric', term: 'Isobaric', text: <>Of the same mass: I and L, or N and the pair GG. <L to="tags-direction">I and L</L>.</> },
   { id: 'gloss-label', term: 'Isobaric label (TMT, TMTpro, iTRAQ)', text: <>A chemical tag of known mass on each peptide&apos;s N-terminus and K, used to compare samples in one run. <L to="digest-labels">Labels</L>.</> },
   { id: 'gloss-kmer', term: 'k-mer', text: <>A piece of k consecutive residues; the species reference uses k = 7. <L to="species-howto">Species detection</L>.</> },

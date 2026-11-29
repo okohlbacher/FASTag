@@ -36,6 +36,9 @@ for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY="$c"; break;
 "$BIN" --help >/dev/null 2>&1 || skip "binary cannot initialize"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-score-identity.XXXXXX") || exit 1
 [ "${FASTAG_BASELINE_KEEP:-0}" = 1 ] && echo "work directory kept: $TMP" || trap 'rm -rf "$TMP"' EXIT
+# A baseline without -gaps_da (1.16.5 or earlier) is compared with the candidate at -gaps_da on, its behaviour:
+# tools/baseline_identity.sh's default (FASTAG_IDENTITY_CANDIDATE_ARGS=auto). Off at Da changes tags by design
+# (PREREG-gaps-da).
 H="$SRC/tools/baseline_identity.sh"
 export FASTAG_PYTHON="$PY"
 MZ="$FIX/Ecoli_MS2_small.mzML"

@@ -19,6 +19,16 @@
 # Exits 77 (ctest SKIP) when the binary cannot start or python3 is missing.
 set -u
 BIN="$1"
+# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
+# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
+# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
+has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
+GDA=(); BASE_GDA_OK=1
+if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
+  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
+fi
+nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
+  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
 BUILDTAXDB="$2"
 IN="$3"       # test/fixtures/Ecoli_MS2_small.mzML
 DB="$4"       # test/fixtures/Ecoli_MS2_small.fasta
@@ -81,7 +91,7 @@ TAX=(-taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names
 # -subsume_tags off: the species evidence counts every row, and the recount
 # reads them off -out, so -out must hold every row.
 COMMON=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm
-        -max_evalue 0 -max_tags 200 -subsume_tags off)
+        -max_evalue 0 -max_tags 200 -subsume_tags off -gaps_da on)   # -gaps_da on: the ITMS fixture is tagged at 0.5 Da; references made with gaps
 export FASTAG_TAXONOMY_DIR="$TAXDIR"
 export FASTAG_FULL_PRECISION=1
 
@@ -105,7 +115,8 @@ grep -v "^FASTAG_\|took\|time" "$TMP/absent.log" > "$TMP/absent.logx"
 grep -v "^FASTAG_\|took\|time" "$TMP/fwd.log" > "$TMP/fwd.logx"
 ! grep -q "Species orientation" "$TMP/fwd.log" || fail "forward logs the orientation line"
 if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
-  "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${COMMON[@]}" -species "${TAX[@]}" -threads 2 > "$TMP/base.log" 2>&1 \
+  BCOMMON=(); while IFS= read -r a; do BCOMMON+=("$a"); done < <(nogda "${COMMON[@]}")
+  "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${BCOMMON[@]}" -species "${TAX[@]}" -threads 2 > "$TMP/base.log" 2>&1 \
     || { cat "$TMP/base.log" >&2; fail "baseline run"; }
   cmp -s "$TMP/base.species.tsv" "$TMP/fwd.species.tsv" || fail "species report differs from $FASTAG_BASELINE_BIN"
   cmp -s "$TMP/base.tsv" "$TMP/fwd.tsv" || fail "tags differ from $FASTAG_BASELINE_BIN"
@@ -182,7 +193,9 @@ done
 # At the default -max_evalue and -max_tags the genera absent from the sample
 # gain at most 2 spectra from the reversed readings, and the both count is
 # at most forward + that predicted gain.
-LIGHT=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm -subsume_tags off)
+# -gaps_da on: the bound of 2 was set with gaps at the fixture's 0.5 Da (ITMS); with -gaps_da off (the default
+# since gaps-da) more ungapped tags pass the cutoff and genus 1279 gains 3.
+LIGHT=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm -subsume_tags off -gaps_da on)
 run light "${LIGHT[@]}" -species "${TAX[@]}" -threads 2 || { cat "$TMP/light.log" >&2; fail "default-cutoff run"; }
 run light_both "${LIGHT[@]}" -species "${TAX[@]}" -species_orientation both -threads 2 \
   || { cat "$TMP/light_both.log" >&2; fail "default-cutoff both run"; }

@@ -109,6 +109,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // One gap only. Each additional gap multiplies the branching and asserts
   // another unobserved split, and a two-gap tag would be mostly inference.
   setMaxInt_("gaps", 1);
+  registerStringOption_("gaps_da", "<on|off>", FASTag::Cli::GAPS_DA,
+                        "Gaps (-gaps) also for MS2 tagged at a Da fragment tolerance (ion trap, "
+                        "-fragment_tolerance_unit Da or -tolerance_by_analyzer). off tags them without "
+                        "gaps, which lowers their E-values (fewer candidates): more pass a fixed cutoff; "
+                        "ppm spectra keep -gaps. on is the tagging of 1.16.5 and earlier", false);
+  setValidStrings_("gaps_da", ListUtils::create<std::string>("on,off"));
   registerStringOption_("tmt_pseudo_filter", "off|auto|on", "off",
                         "Experimental TMT6/10 G/A pseudo-residue filter before the tag cap; auto probes "
                         "N-terminal and lysine mass signatures, on asserts TMT6/10 labeling", false);

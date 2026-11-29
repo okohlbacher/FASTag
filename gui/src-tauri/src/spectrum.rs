@@ -270,7 +270,9 @@ pub fn dump_of(
     native_id: &str,
     params: Option<&Map<String, Value>>,
 ) -> Result<SpectrumDump, String> {
-    let args = dump_args(input, native_id, params)?;
+    // An older CLI (FASTAG_BIN) is not given what it would abort on (fastag::omitted_for_cli).
+    let params = params.map(|m| crate::fastag::params_for_cli(m, &|o| crate::inspect::cli_has(r, o)));
+    let args = dump_args(input, native_id, params.as_ref())?;
     let meta = match std::fs::metadata(input) {
         Ok(m) if m.is_file() => m,
         Ok(_) => return Err(format!("{input} is not a file")),

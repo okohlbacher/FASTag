@@ -87,6 +87,12 @@ namespace FASTag
     int    tag_length     = 3;      ///< seed length in residues
     int    max_extension  = 0;      ///< residues appended per terminus; 0 = off
     int    max_gaps       = 0;      ///< gap edges allowed per tag; 0 = off, 1 = max
+    /// Gap edges also for spectra tagged at a Da fragment tolerance (tol_ppm
+    /// false). Off tags them as with max_gaps 0: at ion-trap tolerances a gap
+    /// window holds many pair compositions, the spellings multiply the
+    /// candidates, and the measured tag quality does not depend on them
+    /// (gaps-da, PXD001945). A ppm tolerance ignores it. effectiveGaps().
+    bool   gaps_da        = true;   ///< the library default keeps the tagging of 1.16.5 and earlier; the CLI's is off
     /// Collapse isotope clusters (charges 1-3) to their monoisotopic peak
     /// before selecting peaks, and move multiply-charged fragments onto the
     /// singly-charged scale.
@@ -158,6 +164,10 @@ namespace FASTag
     /// tool; the default it passes is a single fixed Carbamidomethyl (C).
     std::vector<ModSpec> mods;
   };
+
+  /// Gap edges per tag for a spectrum tagged with @p p: max_gaps, or 0 at a Da
+  /// tolerance under gaps_da off.
+  inline int effectiveGaps(const Param& p) { return (!p.tol_ppm && !p.gaps_da) ? 0 : p.max_gaps; }
 
   /**
     @brief One sequence tag of one spectrum.

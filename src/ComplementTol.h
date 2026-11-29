@@ -134,6 +134,9 @@ namespace FASTag::ComplTol
     q.mods = p.mods;
     q.complement_tol_mode = ComplementTolMode::DA;
     q.complement_tol = window;
+    // The probe keeps its gap edges at a Da tolerance whatever -gaps_da says,
+    // so the window a run gives does not depend on it (as for -gaps).
+    q.gaps_da = true;
     return q;
   }
 

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- **Ion-trap MS2 without gaps by default (`-gaps_da`, new; default off).** MS2 tagged at a Da fragment tolerance
+  (ion-trap MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`) are tagged without gap
+  edges, as `-gaps 0` would; MS2 at a ppm tolerance keep `-gaps`, byte for byte. `-gaps_da on` restores the tagging
+  of 1.16.5 and earlier. At 0.5 Da almost every peak pair 114-372 Da apart is a gap edge and its spellings took
+  half the CPU of an ion-trap run. Preregistered held-out test (bench harness PREREG-gaps-da, frozen before the
+  held-out runs; development on 18 of 90 CPTAC patients): on 1,080 PXD001945 ion-trap runs (69 patients) top-1 and
+  top-5 agreement with MSFragger PSMs rose by 0.0008 and 0.0015, P(identified) among the best-scoring spectra was
+  unchanged at equal count (0.5932 -> 0.5933), the identification AUC of the best E-value fell by 0.0008, and CPU
+  per run fell by 49 % (21.2 -> 10.9 s at 8 threads); on 35 ion-trap runs of five other projects (Sage truth) CPU
+  fell by 68 % at the same agreement; 30 Orbitrap runs, 10 FTMS runs and the FTMS spectra of 16 mixed runs were
+  byte-identical. **E-value scale at a Da tolerance:** with fewer candidate spellings the E-values of an ion-trap
+  spectrum are lower, so more of them pass a fixed cut (E <= 0.01: 60 % instead of 43 % of the CPTAC MS2) and fewer
+  of those are identified (59 % -> 51 %); thresholds tuned on ion-trap output of 1.16.5 or earlier need
+  re-deriving, or use `-gaps_da on`. The complement-window probe keeps its gaps, so a run's measured window is
+  unchanged. In a run that mixes ion-trap and ppm MS2 the ppm spectra keep their tags, but what is pooled over the
+  run follows the ion-trap tags (the `q_db` of `-entrapment_fasta`, species, digest and label reports, census
+  summary, `-qc_out`). Desktop app: Advanced › Tagging, advanced › Gaps at a Da tolerance (Off); Help explains it
+  under Gapped tags, the Instrument presets (Ion trap CID tags without gaps) and the E-value. A FASTag set by
+  `FASTAG_BIN` that has no `-gaps_da` is not given the option (it would abort on it) and the check before the run
+  says that it tags spectra in Da with gaps. The identity harness (`tools/baseline_identity.sh`) runs the candidate
+  with `-gaps_da on` only against a baseline that has no `-gaps_da`.
 - **Faster tagging loop, same output.** The seed walk is pruned exactly. The seed count that multiplies every
   E-value is now counted first, from the spectrum's graphs, without walking or scoring; the walk then skips a
   partial path when no completion can be reported: none exists, or even its best case misses the E-value cutoff

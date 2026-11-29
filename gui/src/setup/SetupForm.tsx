@@ -1228,7 +1228,7 @@ export default function SetupForm({
               description=""
               covered
               deflt=""
-              more="While Tolerance by analyser is on (the default), ion-trap MS2 that the file marks as such are tagged at 0.5 Da whatever the preset; the placement and mass-shift reports use the preset's tolerance. A preset sets the fragment tolerance and how the MS/MS spectra are read. Choose the analyser that measured the fragments: Orbitrap, TOF or Astral 20 ppm, timsTOF 30 ppm, ion trap 0.5 Da; Custom shows the tolerance and its unit."
+              more="While Tolerance by analyser is on (the default), ion-trap MS2 that the file marks as such are tagged at 0.5 Da whatever the preset; the placement and mass-shift reports use the preset's tolerance. A preset sets the fragment tolerance and how the MS/MS spectra are read. Choose the analyser that measured the fragments: Orbitrap, TOF or Astral 20 ppm, timsTOF 30 ppm, ion trap 0.5 Da; Custom shows the tolerance and its unit. Spectra tagged in Da have no gapped tags unless Gaps at a Da tolerance is on (Advanced › Tagging, advanced)."
               flags={['fragment_tolerance', 'fragment_tolerance_unit', 'ion_series', 'ion_series_hybrid'].map((n) => ({
                 name: n,
                 deflt: PARAM_BY_NAME.get(n) ? defaultText(PARAM_BY_NAME.get(n)!) : ''

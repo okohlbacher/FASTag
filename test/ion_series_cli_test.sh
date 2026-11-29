@@ -39,6 +39,16 @@
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
+# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
+# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
+# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
+has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
+GDA=(); BASE_GDA_OK=1
+if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
+  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
+fi
+nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
+  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
 SRC="$2"   # Ecoli_MS2_small.mzML
 MGF="$3"   # Ecoli_MS2_small.mgf
 DB="${4:-}"          # Ecoli_MS2_small.fasta (phase B recon and species checks)
@@ -198,7 +208,9 @@ grep -q 'ion_series' "$TMP/by_etd_all.tsv" && fail "by writes an ion_series colu
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   "$FASTAG_BASELINE_BIN" -in "$TMP/etd_all.mzML" -out "$TMP/v111_etd.tsv" -threads 2 -fragment_tolerance 0.3 \
     -fragment_tolerance_unit Da > /dev/null 2>&1 || fail "baseline binary failed on etd_all"
-  cmp -s "$TMP/v111_etd.tsv" "$TMP/by_etd_all.tsv" || fail "etd_all under -ion_series by differs from $FASTAG_BASELINE_BIN"
+  cmpto=by_etd_all
+  if [ ${#GDA[@]} -gt 0 ]; then runb by_etd_all_gda "$TMP/etd_all.mzML" 2 -ion_series by "${GDA[@]}"; cmpto=by_etd_all_gda; fi
+  cmp -s "$TMP/v111_etd.tsv" "$TMP/$cmpto.tsv" || fail "etd_all under -ion_series by differs from $FASTAG_BASELINE_BIN"
 elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
   fail "FASTAG_BASELINE_REQUIRED=1 but FASTAG_BASELINE_BIN is not set"
 fi

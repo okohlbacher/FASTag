@@ -286,7 +286,18 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Tagging, advanced',
     help: {
       text: 'With 1, a tag may cross one missing peak: two peaks whose distance is the mass of two residues are joined, and both residue orders are written as separate tags. 0 turns this off.',
-      tip: 'Leave it at 1; it lets a tag continue past a fragment that was not measured.'
+      tip: 'Leave it at 1; it lets a tag continue past a fragment that was not measured. Spectra tagged in Da get gapped tags only while Gaps at a Da tolerance is on.'
+    }
+  },
+  gaps_da: {
+    // 1.16.6 (PREREG-gaps-da held-out PASS): off by default. Not in ALWAYS_SENT,
+    // so a run names it only when it is on.
+    section: 'Tagging, advanced',
+    label: 'Gaps at a Da tolerance',
+    depends: [{ on: 'gaps', note: 'only applies when tags may cross a gap' }],
+    help: {
+      text: 'Whether spectra tagged with a tolerance in Da (ion-trap spectra while Tolerance by analyser is on, or every spectrum when the fragment tolerance is in Da) may have gapped tags. Off, the default, tags them without gaps; spectra tagged in ppm keep the Gaps setting. Without gaps such a spectrum has fewer candidate tags, so its E-values are lower than with earlier versions and more of them pass a fixed E-value cutoff. An older FASTag program set in place of the one the app ships always tags these spectra with gaps.',
+      tip: 'Leave it off: at 0.5 Da almost every pair of peaks fits some pair of residues, so gaps took half the run time, and on 1,080 held-out ion-trap runs the tags agreed with the database search as often or slightly more often without them. On gives the tags and E-values of earlier versions.'
     }
   },
   gap_penalty: {
