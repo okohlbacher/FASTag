@@ -140,8 +140,8 @@ namespace FASTag
 
       With the transaction open: a new, empty temporary file beside the
       output (beside a symlink's target), created exclusively and registered
-      for commit(). Calling it again for the same @p path returns the same
-      file. Without the transaction, and for a device or other non-regular
+      for commit(). A second call for the same @p path fails ("", an error
+      printed): one output, one writer. Without the transaction, and for a device or other non-regular
       file, or when no temporary file can be created there (see the file
       comment): @p path itself.
 

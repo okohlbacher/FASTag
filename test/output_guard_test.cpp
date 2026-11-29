@@ -329,7 +329,7 @@ int main(int argc, char** argv)
     check(Outputs::active(), "start() opens the transaction");
     const std::string wa = Outputs::stage(A), wb = Outputs::stage(B), wc = Outputs::stage(C, /*last=*/true);
     check(wa != A && wb != B && wc != C, "staged outputs write temporary files");
-    check(Outputs::stage(A) == wa, "staging twice returns the same file");
+    check(Outputs::stage(A).empty(), "staging one output twice is refused");
     check(Outputs::current(A) == wa && Outputs::current(dir + "/none") == dir + "/none", "current()");
     put(wa, "new a\n");
     put(wb, "new b\n");
@@ -464,9 +464,9 @@ int main(int argc, char** argv)
     reset();
     Outputs::start();
     const std::string dotfile = (tdir / ".mzid").string(), packed = (tdir / "x.mzML.GZ").string();
-    check(fs::path(Outputs::stage(dotfile)).filename().string().size() > 5
-              && Outputs::stage(dotfile).substr(Outputs::stage(dotfile).size() - 5) == ".mzid",
-          "a dot file keeps its suffix: " + Outputs::stage(dotfile));
+    const std::string ds = Outputs::stage(dotfile);
+    check(fs::path(ds).filename().string().size() > 5 && ds.substr(ds.size() - 5) == ".mzid",
+          "a dot file keeps its suffix: " + ds);
     const std::string ps = Outputs::stage(packed);
     check(ps.size() > 8 && ps.substr(ps.size() - 8) == ".mzML.GZ", "a compression suffix keeps two parts: " + ps);
 #ifndef _WIN32

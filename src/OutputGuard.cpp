@@ -189,7 +189,12 @@ namespace FASTag
       fs::path n(".");
       n += fs::path(name);
       n += std::string(".fastag-") + kind + "-" + std::to_string(processId()) + "-" + randomTag();
-      if (!named.empty()) n += fs::path(formatSuffix(named));
+      // A suffix too long to be a format (a dotted name): none.
+      if (!named.empty())
+      {
+        const fs::path::string_type sfx = formatSuffix(named);
+        if (sfx.size() <= 40) n += fs::path(sfx);
+      }
       return target.parent_path() / n;
     }
 
@@ -310,7 +315,14 @@ namespace FASTag
     {
 #ifndef _WIN32
       const int fd = ::open(dir.empty() ? "." : dir.c_str(), O_RDONLY | O_CLOEXEC);
-      if (fd < 0) return true;
+      if (fd < 0)
+      {
+        // A folder this user may write but not read (0333) cannot be
+        // synced: best effort, as before 1.16.6. Any other error fails.
+        if (errno == EACCES || errno == EPERM) return true;
+        why = std::strerror(errno);
+        return false;
+      }
       int rc;
       do rc = ::fsync(fd);
       while (rc != 0 && errno == EINTR);
@@ -505,10 +517,12 @@ namespace FASTag
       out.clear();
       if (key.empty()) return Staged::FAILED;
       std::lock_guard<std::mutex> lock(g_mu);
-      if (Entry* e = find(key))
+      // A second writer for one output (the collision guard covers the
+      // options; this is for anything else, FASTAG_SPECIES_DUMP): refused.
+      if (find(key))
       {
-        out = e->tmp.path.string();
-        return Staged::STAGED;
+        std::cerr << "Error: " << key << " is written twice in this run." << std::endl;
+        return Staged::FAILED;
       }
       const fs::path target = resolveTarget(fs::path(key));
       if (writesDirect(fs::path(key)) || writesDirect(target))
@@ -618,7 +632,8 @@ namespace FASTag
     }
 
 #ifndef _WIN32
-    constexpr int HANDLED[] = {SIGINT, SIGTERM, SIGHUP, SIGQUIT, SIGPIPE, SIGXFSZ, SIGXCPU, SIGUSR1, SIGUSR2, SIGABRT};
+    constexpr int HANDLED[] = {SIGINT,  SIGTERM, SIGHUP,  SIGQUIT,   SIGPIPE, SIGXFSZ, SIGXCPU,
+                               SIGUSR1, SIGUSR2, SIGALRM, SIGVTALRM, SIGPROF, SIGABRT};
     constexpr int N_HANDLED = sizeof HANDLED / sizeof HANDLED[0];
     struct sigaction g_old[N_HANDLED];
     struct sigaction g_ours;
@@ -669,8 +684,9 @@ namespace FASTag
         if (!(old.sa_flags & SA_SIGINFO) && old.sa_handler == SIG_IGN) continue;
         // SIGPIPE and the signals after it only where they would end the
         // process: one a library handles (a profiler's SIGUSR2) is not an end.
-        const bool fatal_only = HANDLED[k] == SIGPIPE || HANDLED[k] == SIGXFSZ || HANDLED[k] == SIGXCPU
-                                || HANDLED[k] == SIGUSR1 || HANDLED[k] == SIGUSR2;
+        const int sg = HANDLED[k];
+        const bool fatal_only = sg == SIGPIPE || sg == SIGXFSZ || sg == SIGXCPU || sg == SIGUSR1 || sg == SIGUSR2
+                                || sg == SIGALRM || sg == SIGVTALRM || sg == SIGPROF;
         if (fatal_only && ((old.sa_flags & SA_SIGINFO) || old.sa_handler != SIG_DFL)) continue;
         g_old[k] = old;
         g_have_old[k].store(true);
@@ -700,9 +716,12 @@ namespace FASTag
     };
     bool signalPending()
     {
+      // Pending first, then the flag: a signal taken by another thread
+      // between the two has set the flag by the time it is read.
       sigset_t p;
+      const bool got = sigpending(&p) == 0;
       if (g_interrupt.load()) return true;
-      if (sigpending(&p) != 0) return false;
+      if (!got) return false;
       for (int k = 0; k < N_HANDLED; ++k)
         if (HANDLED[k] != SIGABRT && g_have_old[k].load() && sigismember(&p, HANDLED[k]) == 1) return true;
       return false;
@@ -784,11 +803,13 @@ namespace FASTag
       std::lock_guard<std::mutex> lock(g_mu);
       Entry* e = find(path);
       if (!e || !e->folder.path.empty()) return std::string();
+      e->extra.reserve(e->extra.size() + 1);  // the push_back below cannot throw
       Temp t;
       std::string why;
       if (!newTemp(e->target, fs::path(e->key), t, why)) return std::string();
-      e->extra.push_back(t);
-      return t.path.string();
+      std::string out = t.path.string();
+      e->extra.push_back(std::move(t));
+      return out;
     }
 
     bool adopt(const std::string& path, const std::string& tmp)
@@ -799,10 +820,10 @@ namespace FASTag
       for (auto it = e->extra.begin(); it != e->extra.end(); ++it)
         if (it->path.string() == tmp)
         {
-          Temp now = *it;
+          Temp now = std::move(*it);
           e->extra.erase(it);
           removeTemp(e->tmp);
-          e->tmp = now;
+          e->tmp = std::move(now);
           return true;
         }
       return false;
@@ -852,6 +873,7 @@ namespace FASTag
         fs::path bak;  ///< the earlier file, or empty when there was none
       };
       std::vector<Done> done;
+      std::vector<size_t> stuck;  // rollback steps that failed (indexes from the newest)
       std::string failure;
       bool failed = false;  // set without allocating; failure is the text when it could be made
       try
@@ -859,6 +881,7 @@ namespace FASTag
         std::vector<size_t> order;
         order.reserve(g_entries.size());
         done.reserve(g_entries.size());
+        stuck.reserve(g_entries.size());
         for (size_t i = 0; i < g_entries.size(); ++i)
           if (!g_entries[i].last) order.push_back(i);
         for (size_t i = 0; i < g_entries.size(); ++i)
@@ -932,8 +955,9 @@ namespace FASTag
               why = "failure injected by FASTAG_TEST_FAIL_RENAME";
             if (!why.empty() || !replaceFile(e.tmp.path, e.target, why))
             {
-              failure = "Cannot rename " + e.tmp.path.string() + " to " + e.target.string() + ": " + why;
               if (!d.bak.empty()) removeQuiet(d.bak);
+              failed = true;
+              failure = "Cannot rename " + e.tmp.path.string() + " to " + e.target.string() + ": " + why;
               break;
             }
             done.push_back(std::move(d));  // capacity reserved: a move, no allocation
@@ -974,31 +998,35 @@ namespace FASTag
 
       if (failed)
       {
-        // Back to the earlier files, newest rename first.
-        std::string stranded;
+        // Back to the earlier files, newest rename first. Nothing here
+        // allocates: the entries that could not be put back are noted in
+        // stuck (reserved up front) and described afterwards.
         for (auto it = done.rbegin(); it != done.rend(); ++it)
         {
           const Entry& e = g_entries[it->i];
-          try
+          bool ok;
+#ifdef _WIN32
+          if (!it->bak.empty()) ok = MoveFileExW(it->bak.c_str(), e.target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != 0;
+          else ok = DeleteFileW(e.target.c_str()) != 0 || GetLastError() == ERROR_FILE_NOT_FOUND;
+#else
+          if (!it->bak.empty()) ok = ::rename(it->bak.c_str(), e.target.c_str()) == 0;
+          else ok = ::unlink(e.target.c_str()) == 0 || errno == ENOENT;
+#endif
+          if (!ok && stuck.size() < stuck.capacity()) stuck.push_back(static_cast<size_t>(it - done.rbegin()));
+        }
+        std::string stranded;
+        try
+        {
+          for (size_t k : stuck)
           {
-            std::string why;
-            if (!it->bak.empty())
-            {
-              if (!replaceFile(it->bak, e.target, why))
-                stranded += "; the earlier " + e.key + " could not be put back and is kept as " + it->bak.string() +
-                            " (" + why + ")";
-            }
-            else
-            {
-              std::error_code ec;
-              fs::remove(e.target, ec);
-              if (ec) stranded += "; this run's " + e.key + " could not be removed again (" + ec.message() + ")";
-            }
+            const Done& d = done[done.size() - 1 - k];
+            const Entry& e = g_entries[d.i];
+            stranded += d.bak.empty() ? "; this run's " + e.key + " could not be removed again"
+                                      : "; the earlier " + e.key + " could not be put back and is kept as " + d.bak.string();
           }
-          catch (...)
-          {
-            stranded += "; " + e.key + " could not be put back";
-          }
+        }
+        catch (...)
+        {
         }
         for (Entry& e : g_entries) removeEntryFiles(e);
         g_entries.clear();
@@ -1055,9 +1083,10 @@ namespace FASTag
       std::call_once(g_install_once, installHandlers);
       Entry e;
       e.key = (fs::path(dir) / name).string();
-      if (find(e.key)) return find(e.key)->folder.path.string();
+      if (const Entry* had = find(e.key))
+        return had->folder.path.empty() ? unusable() : had->folder.path.string();  // a plain output already
       e.target = resolveTarget(fs::path(dir) / name);
-      if (writesDirect(e.target)) return dir;
+      if (writesDirect(fs::path(dir) / name) || writesDirect(e.target)) return dir;
 #ifndef _WIN32
       // A file the writer could not replace in place (0444) is not replaced
       // by a rename either.

@@ -7135,6 +7135,10 @@ int main(int argc, const char** argv)
       const std::string d = v.empty() ? std::string(".") : v;
       staged_args.push_back(FASTag::Outputs::stageInFolder(d, std::string("FASTag") + ext));
     }
+    // A rewritten path TOPPBase would read as an option (a relative link
+    // target "-archive/…") is spelled "./-archive/…".
+    if (staged_args.back().size() > 1 && staged_args.back()[0] == '-' && staged_args.back() != v)
+      staged_args.back() = "./" + staged_args.back();
     rewritten.push_back(staged_args.back().c_str());
   }
   args = rewritten;
