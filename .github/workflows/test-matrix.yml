@@ -87,7 +87,7 @@ jobs:
         run: |
           set +e -uo pipefail
           python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" ${{ steps.cli.outputs.env }} \
-            --capability thermo --capability bruker --capability taxonomy --source "${{ steps.cli.outputs.source }}" \
+            --capability thermo --capability bruker --capability taxonomy $(s="${{ steps.cli.outputs.source }}"; [ "${s#release}" = "$s" ] && echo --capability atomic) --source "${{ steps.cli.outputs.source }}" \
             --tier "$TIER" --platform "${{ matrix.platform }}" --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" \
             --json "spec-${{ matrix.platform }}.json" --junit "spec-${{ matrix.platform }}.xml" \
             > spec.log 2>&1

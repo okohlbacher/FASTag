@@ -121,7 +121,7 @@ jobs:
       - name: Real outputs of every workflow (the fast spec tier, with replay)
         run: |
           python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" --tier fast \
-            --capability thermo --capability bruker --capability taxonomy --source "${{ steps.cli.outputs.source }}" \
+            --capability thermo --capability bruker --capability taxonomy $(s="${{ steps.cli.outputs.source }}"; [ "${s#release}" = "$s" ] && echo --capability atomic) --source "${{ steps.cli.outputs.source }}" \
             --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" --replay-out "$RUNNER_TEMP/replay" \
             --json spec-gui-macos.json
       - working-directory: gui

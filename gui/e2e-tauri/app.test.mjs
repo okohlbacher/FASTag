@@ -267,6 +267,9 @@ test('cancel: a Cancel mid-run ends the CLI and leaves no truncated output', { t
       // file and renames it once finished; one that writes in place leaves
       // its partial table, marked incomplete); no staged file stays.
       assert.ok(!readdirSync(dirname(out)).some((n) => n.includes('.fastag-tmp-')), 'a staged file survived the cancel')
+      // The real CLI renames -out into place only when the run succeeds: a
+      // cancelled run leaves nothing at the fresh -out (the stub writes in place).
+      if (MODE === 'real') assert.ok(!existsSync(out), `a cancelled run left ${basename(out)} at its final path`)
       await until(`no ${CLI_PATTERN} process`, () => !cliAlive(), 5000, 100)
       gates.cancel = { end, cliGoneMs: Date.now() - t0 }
     } finally {

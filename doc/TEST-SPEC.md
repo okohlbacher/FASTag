@@ -726,10 +726,14 @@ are part of the spec:
 `oracle.mjs` `PENDING_DECISIONS` names the decisions a tree does not
 implement yet. While a decision is pending, the decisions test in
 `replay.spec.ts` records what the page shows as an annotation instead of
-failing. Since the integration branch of #163–#169 every decision is
-implemented, so all entries are false and every decision is enforced: the
-decisions tests, the species number check, and the unit tests of the one
-species rule (`results/speciesRule.ts`, imported by Results and Setup).
+failing. Since the integration branch of #163–#169 the species decisions
+are enforced (the decisions tests, the species number check, and the unit
+tests of the one species rule, `results/speciesRule.ts`, imported by Results
+and Setup), and so is "no verdict". One entry stays pending:
+`qcProfileCentroid` for mzML input, where the CLI counts no profile MS2 (it
+does so only for mzPeak with Profile picking) and the QC page therefore says
+"Profile or centroided: not counted for this run"; the owner decides whether
+the page shows the input probe's spectrum type instead.
 
 | ID | Item |
 |---|---|

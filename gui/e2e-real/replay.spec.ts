@@ -258,10 +258,16 @@ test.describe('real-output replay', () => {
     await load(page, qc!)
     await page.locator('#tab-qc').click()
     const text = await page.locator('#tabpanel').innerText()
-    const verdict = /\b(verdict|run (passes|fails|passed|failed)|(good|poor|bad|acceptable|unusable|excellent) (run|quality)|quality: (good|poor|bad|excellent))\b/i.exec(text)
-    decision(info, 'qcNoVerdict', !verdict, `the QC page gives a verdict: "${verdict?.[0]}"`)
-    // The fixture's MS2 are centroided (qc run/profile_ms2_picked 0): the page says so, not "profile".
-    decision(info, 'qcProfileCentroid', /\bcentroid(ed)?\b/i.test(text) && !/\bspectra are profile\b/i.test(text), 'the QC page says the spectra are centroided')
+    // An affirmative verdict, not the page's own "not a verdict" line.
+    const verdict = /\b(verdict:|run (passes|fails|passed|failed)|(good|poor|bad|acceptable|unusable|excellent) (run|quality)|quality: (good|poor|bad|excellent))/i.exec(text)
+    decision(info, 'qcNoVerdict', !verdict && /not a verdict/i.test(text), verdict ? `the QC page gives a verdict: "${verdict[0]}"` : 'the QC page lacks its "How to read this … not a verdict" line')
+    // The spectrum-type statement itself (results/qcModel.ts), not the words
+    // in the how-to-read line. The fixture is centroided mzML, for which the
+    // CLI counts no profile MS2 (only mzPeak with Profile picking): the page
+    // says "not counted for this run" (pending owner decision, see oracle.mjs).
+    const kind = /(Centroided|Profile, centroided before tagging|Profile: [\d,]+|Not marked as profile|Profile or centroided: not counted for this run)/.exec(text)?.[0] ?? null
+    expect(kind, 'the QC page makes no profile-or-centroided statement').not.toBeNull()
+    decision(info, 'qcProfileCentroid', kind === 'Centroided' || kind === 'Not marked as profile', `the QC page says "${kind}" for centroided spectra`)
   })
 
   test('theme: every view of a real run renders in dark and light', async ({ page }) => {

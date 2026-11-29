@@ -346,7 +346,9 @@ class Runner:
         try:
             env = dict(self.env, FASTAG_TEST_HOOKS="1", FASTAG_TEST_FAIL_RENAME="probe.ini")
             r = subprocess.run([self.a.fastag, "-write_ini", "probe.ini"], cwd=d, capture_output=True, timeout=120, env=env, stdin=subprocess.DEVNULL)
-            return r.returncode != 0 and not os.path.exists(os.path.join(d, "probe.ini"))
+            # The injected failure itself, not any failure (a broken wrapper).
+            said = b"FASTAG_TEST_FAIL_RENAME" in (r.stdout + r.stderr)
+            return r.returncode != 0 and said and not os.path.exists(os.path.join(d, "probe.ini"))
         except Exception:  # noqa: BLE001
             return False
         finally:
@@ -509,7 +511,10 @@ class Runner:
         (TERM or KILL) and wait for it to end (CLI-X-21, CLI-X-22)."""
         out_p, err_p = os.path.join(cdir, "_stdout.txt"), os.path.join(cdir, "_stderr.txt")
         with open(out_p, "w", encoding="utf-8") as fo, open(err_p, "w", encoding="utf-8") as fe:
-            proc = subprocess.Popen(argv, cwd=cdir, stdout=fo, stderr=fe, env=env, stdin=subprocess.DEVNULL)
+            # A group of its own: the signal reaches a CLI behind a wrapper
+            # that does not exec it, as the GUI's Cancel signals the group.
+            proc = subprocess.Popen(argv, cwd=cdir, stdout=fo, stderr=fe, env=env, stdin=subprocess.DEVNULL, start_new_session=True)
+            group = lambda sig: os.killpg(proc.pid, sig)  # noqa: E731
             t0, seen = time.time(), False
             while proc.poll() is None and time.time() - t0 < timeout:
                 text = open(out_p, encoding="utf-8", errors="replace").read() + open(err_p, encoding="utf-8", errors="replace").read()
@@ -518,12 +523,17 @@ class Runner:
                     break
                 time.sleep(0.05)
             if proc.poll() is None:
-                proc.send_signal(getattr(signal, "SIG" + kill.get("signal", "TERM")) if seen else signal.SIGKILL)
+                group(getattr(signal, "SIG" + kill.get("signal", "TERM")) if seen else signal.SIGKILL)
             try:
                 proc.wait(timeout=60)
             except subprocess.TimeoutExpired:
-                proc.kill()
+                group(signal.SIGKILL)
                 proc.wait()
+            # Nothing of the run may outlive it (it could still commit).
+            try:
+                group(signal.SIGKILL)
+            except ProcessLookupError:
+                pass
         stdout = open(out_p, encoding="utf-8", errors="replace").read()
         stderr = open(err_p, encoding="utf-8", errors="replace").read()
         if not seen:
