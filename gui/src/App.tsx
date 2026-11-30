@@ -660,8 +660,16 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const [paramOnConfirm, setParamOnConfirm] = useState<{ hit: ParamHit; tile: TaskId } | null>(null)
   useEffect(() => {
     if (!paramOnConfirm || !session.taskConfirmed || session.task !== paramOnConfirm.tile) return
+    const { hit } = paramOnConfirm
     setParamOnConfirm(null)
-    goToParam(paramOnConfirm.hit)
+    // Out of the effect, and committed at once (flushSync), as the keydown
+    // handler's updates are: the input opened, the step or the Custom
+    // instrument shown before goToParam's timer looks for the control. An
+    // update made in an effect renders in a task of React's own, which a
+    // browser may run after that timer (WebKit did, #159).
+    // No cleanup: clearing the hit re-runs this effect, whose cleanup would
+    // cancel the timer before it fired.
+    setTimeout(() => flushSync(() => goToParamRef.current(hit)))
   }, [paramOnConfirm, session.taskConfirmed, session.task])
   function chooseParam(hit: ParamHit): void {
     setSearchOpen(false)
@@ -673,6 +681,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     }
     goToParam(hit)
   }
+  // The latest render's goToParam (its values and session), for the timer above.
+  const goToParamRef = useRef(goToParam)
+  goToParamRef.current = goToParam
   function goToParam(hit: ParamHit): void {
     // An optional input of step 2 not opened yet: opened first.
     const primary = INPUTS[hit.name]?.partOf ?? hit.name

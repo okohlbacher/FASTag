@@ -1129,7 +1129,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                     ? `${confPct(c)} % (${c.trim()} in the file)`
                     : c
             return (
-              <div className={`rt-cell${numeric.has(name) ? ' n' : ''}${SEQ_COLUMNS.has(name) ? ' seq' : ''}`} role="gridcell" key={j} title={hitTitle} aria-label={hitTitle}>
+              <div className={`rt-cell${numeric.has(name) ? ' n' : ''}${SEQ_COLUMNS.has(name) ? ' seq' : ''}`} role="gridcell" key={j} title={hitTitle} aria-label={hitTitle} data-raw={CONF_PCT.has(name) ? c : undefined}>
                 {name === 'evalue' ? (
                   <EValue text={c} />
                 ) : name === 'fasta_hit' ? (

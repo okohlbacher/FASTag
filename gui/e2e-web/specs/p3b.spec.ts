@@ -49,9 +49,10 @@ async function openTags(page: Page): Promise<void> {
 const copied = (page: Page): Promise<string[]> => page.evaluate(() => (window as unknown as { __copied: string[] }).__copied)
 const active = (page: Page) => page.locator('.rt-rows .rt-row[aria-selected="true"]')
 const activeIndex = async (page: Page): Promise<number> => Number(await active(page).getAttribute('aria-rowindex')) - 2
-/// The raw cells of the active row.
+/// The raw cells (a cell shown in other units, Min./Mean conf. in %, keeps
+/// the file's value in data-raw) of the active row.
 const activeCells = (page: Page): Promise<string[]> =>
-  active(page).evaluate((r) => Array.from(r.querySelectorAll('[role="gridcell"]')).map((c) => c.getAttribute('aria-label') ?? ''))
+  active(page).evaluate((r) => Array.from(r.querySelectorAll('[role="gridcell"]')).map((c) => c.getAttribute('data-raw') ?? c.getAttribute('aria-label') ?? ''))
 
 /// The view's rows in the order the table shows them (E-value ascending).
 function viewRows(page: Page): Promise<string[][]> {

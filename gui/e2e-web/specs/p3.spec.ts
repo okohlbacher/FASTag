@@ -60,10 +60,11 @@ async function setBox(page: Page, label: string, value: string): Promise<void> {
   await box.press('Enter')
 }
 
-/// The raw cells of the rows in the DOM, top to bottom.
+/// The raw cells (a cell shown in other units, Min./Mean conf. in %, keeps
+/// the file's value in data-raw) of the rows in the DOM, top to bottom.
 const domRows = (page: Page): Promise<string[][]> =>
   page.$$eval('.rt-rows .rt-row', (rows) =>
-    rows.map((r) => Array.from(r.querySelectorAll('[role="gridcell"]')).map((c) => c.getAttribute('aria-label') ?? ''))
+    rows.map((r) => Array.from(r.querySelectorAll('[role="gridcell"]')).map((c) => c.getAttribute('data-raw') ?? c.getAttribute('aria-label') ?? ''))
   )
 
 test('a tighter E-value cutoff never adds rows, with and without the best tag per spectrum', async ({ page }) => {
