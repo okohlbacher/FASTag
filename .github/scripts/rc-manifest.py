@@ -12,7 +12,9 @@ v* tag build of the same git tree then attaches exactly those files instead
 of building them again (.github/scripts/release-candidate.sh finds the run;
 this script checks every byte).
 
-  rc-manifest.py part --job J --artifact A [--group G] --out F NAME=PATH...
+  rc-manifest.py part --job J --artifact A [--group G] [--runner E] --out F NAME=PATH...
+        (E: the environment of the runner that built the files, runner.environment:
+        github-hosted or self-hosted; default $RUNNER_ENVIRONMENT. Required.)
   rc-manifest.py merge --out M [--meta K=V]... [--require NAME]... [--exact] PART...
         (--exact: the files are exactly the required ones, nothing more)
   rc-manifest.py verify M --tree T --version V --run-id R --workflow-id W [--meta K=V]...
@@ -29,6 +31,12 @@ this script checks every byte).
         as expected, nothing else (the ids of other assets go to F, one per
         line, for the caller to remove from the draft)
 Exit 0 on success; any mismatch prints the reason and exits 1.
+
+Only GitHub-hosted builds can become a release candidate: every part records
+the runner environment of the job that built its files, merge refuses any file
+not built on a GitHub-hosted runner, and verify refuses a manifest that does
+not say so for every file. A self-hosted runner (the mac-studio fallback,
+doc/CI.md) builds for CI only; its files are never promoted to a release.
 """
 import argparse
 import hashlib
@@ -38,6 +46,7 @@ import shutil
 import sys
 
 SCHEMA = 1
+HOSTED = "github-hosted"
 
 
 def sha256(path):
@@ -69,6 +78,9 @@ def files_of(m, group):
 
 
 def cmd_part(a):
+    runner = a.runner or os.environ.get("RUNNER_ENVIRONMENT", "")
+    if not runner:
+        die("which runner built these files? give --runner (runner.environment)")
     files = []
     for spec in a.files:
         if "=" not in spec:
@@ -77,7 +89,7 @@ def cmd_part(a):
         if not os.path.isfile(path):
             die("%s: no file %s" % (name, path))
         files.append({"name": name, "artifact": a.artifact, "path": os.path.basename(path),
-                      "group": a.group or a.job, "job": a.job,
+                      "group": a.group or a.job, "job": a.job, "runner": runner,
                       "size": os.path.getsize(path), "sha256": sha256(path)})
     with open(a.out, "w") as f:
         json.dump({"job": a.job, "files": files}, f, indent=1)
@@ -103,6 +115,9 @@ def cmd_merge(a):
         for x in part["files"]:
             if x["name"] in names:
                 die("%s is in two parts" % x["name"])
+            if x.get("runner") != HOSTED:
+                die("%s was built on a %s runner, not a GitHub-hosted one: a release candidate takes "
+                    "only GitHub-hosted builds" % (x["name"], x.get("runner") or "unrecorded"))
             names.add(x["name"])
             files.append(x)
     missing = [n for n in a.require or [] if n not in names]
@@ -113,6 +128,7 @@ def cmd_merge(a):
         die("the candidate has files outside the release set: " + ", ".join(extra))
     m = {"schema": SCHEMA}
     m.update(meta_pairs(a.meta))
+    m["runner"] = HOSTED
     for k in ("tree", "version", "run_id", "workflow_id"):
         if not m.get(k):
             die("--meta %s=... is required" % k)
@@ -129,6 +145,8 @@ def cmd_verify(a):
     for k, v in want.items():
         if str(m.get(k, "")) != v:
             die("%s is %r in the manifest, expected %r" % (k, m.get(k), v))
+    if m.get("runner") != HOSTED:
+        die("the manifest's runner is %r, not %s: only GitHub-hosted builds are promoted" % (m.get("runner"), HOSTED))
     if not m["files"]:
         die("the manifest lists no file")
     for x in m["files"]:
@@ -137,6 +155,8 @@ def cmd_verify(a):
                 die("an entry lacks %s: %r" % (k, x))
         if a.version not in x["name"]:
             die("%s does not carry version %s" % (x["name"], a.version))
+        if x.get("runner") != HOSTED:
+            die("%s was built on a %s runner: only GitHub-hosted builds are promoted" % (x["name"], x.get("runner") or "unrecorded"))
     print("manifest of run %s: tree, version, workflow and %d files as expected" % (m["run_id"], len(m["files"])))
 
 
@@ -234,7 +254,8 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
     p = sp.add_parser("part"); p.add_argument("--job", required=True); p.add_argument("--artifact", required=True)
-    p.add_argument("--group"); p.add_argument("--out", required=True); p.add_argument("files", nargs="+")
+    p.add_argument("--group"); p.add_argument("--runner"); p.add_argument("--out", required=True)
+    p.add_argument("files", nargs="+")
     p = sp.add_parser("merge"); p.add_argument("--out", required=True); p.add_argument("--meta", action="append")
     p.add_argument("--require", action="append"); p.add_argument("--exact", action="store_true")
     p.add_argument("parts", nargs="*")
