@@ -402,6 +402,32 @@ export const FAQ: FaqEntry[] = [
     fixes: [<>Choose another folder or file name under Output, or free disk space.</>]
   },
   {
+    id: 'faq-export-partial',
+    group: 'Files',
+    question: 'An export to a USB stick or network drive left an incomplete file',
+    symptoms: (
+      <>
+        After the app quit or crashed during an export or save, the file you named is there but shorter than it
+        should be, and a new export under that name gives &quot;A file with this name exists. Choose another name.&quot;
+      </>
+    ),
+    causes: [
+      <>
+        Every export and save is a new file: the app writes it under a temporary name beside the one you chose and
+        gives it that name only when it is complete, by a move that never replaces a file. Some drives cannot do
+        that move: exFAT (common on USB sticks and SD cards) and many network or other mounted (FUSE) drives. There
+        the app creates the file under your name, refusing it if a file appeared there first, and copies the
+        content into it. While that copy runs the file is incomplete; if the app stops during it (a crash, a power
+        cut), the incomplete file stays. Cancel does not stop this last copy once it has begun. An existing file is
+        never replaced or changed, on any drive.
+      </>
+    ],
+    fixes: [
+      <>Delete the incomplete file, or choose another name, and export again.</>,
+      <>Export to an internal disk (or an APFS, ext4 or NTFS drive) and copy the file to the stick afterwards.</>
+    ]
+  },
+  {
     id: 'faq-out-spectra-none',
     group: 'Files',
     question: 'The spectra file was not written (exit code 13)',

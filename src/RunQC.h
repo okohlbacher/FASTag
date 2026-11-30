@@ -50,6 +50,7 @@
 
 #include <OpenMS/KERNEL/MSSpectrum.h>
 #include <OpenMS/METADATA/ExperimentalSettings.h>
+#include <OpenMS/METADATA/Instrument.h>
 #include <OpenMS/METADATA/MassAnalyzer.h>
 
 #include <array>
@@ -188,6 +189,28 @@ namespace FASTag::RunQC
     @return Its facts, valid.
   */
   ScanFacts factsOf(const OpenMS::MSSpectrum& s, const InstrumentMap& map);
+  /**
+    @brief Whether @p s is an ion-trap spectrum: factsOf(s, map).analyzer is ITMS.
+
+    The one test -tolerance_by_analyzer tags with and -dump_spectrum (the
+    Spectrum view) prepares with (#182), so both give an MS2 the same
+    tolerance.
+
+    @param[in] s The spectrum (its filter string and acquisition meta values).
+    @param[in] map The run's analyser map (Probe::analyzerMap()).
+    @return true when the class is ITMS.
+  */
+  bool isIonTrap(const OpenMS::MSSpectrum& s, const InstrumentMap& map);
+  /**
+    @brief The class of an instrument's last analyser, the one MS2 is read out in.
+
+    The analyser with the highest order wins (the later one on a tie); an
+    unset type counts and gives UNKNOWN.
+
+    @param[in] ins The run's instrument, as its reader gives it.
+    @return The class; UNKNOWN when the instrument names no analyser.
+  */
+  Analyzer lastAnalyzerOf(const OpenMS::Instrument& ins);
 
   // ---- resolution ----------------------------------------------------------
 

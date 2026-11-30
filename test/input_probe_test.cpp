@@ -110,6 +110,27 @@ namespace
     check(h.analyzer_of.count("IC1") && h.analyzer_of.at("IC1") == "orbitrap", "IC1 orbitrap");
     check(h.analyzer_of.count("IC2") && h.analyzer_of.at("IC2") == "ion trap", "IC2 ion trap");
     check(h.default_config == "IC1", "default configuration: " + h.default_config);
+    // #182: analyzerMap, the one map tagging and -dump_spectrum class spectra by.
+    {
+      namespace Q = FASTag::RunQC;
+      const std::filesystem::path f = std::filesystem::temp_directory_path() / "fastag_input_probe_imap.mzML";
+      std::ofstream(f) << two << "<spectrumList count=\"0\"></spectrumList></run></mzML>";
+      OpenMS::Instrument ins;
+      OpenMS::MassAnalyzer trap;
+      trap.setType(OpenMS::MassAnalyzer::AnalyzerType::LIT);
+      ins.setMassAnalyzers({trap});
+      const Q::InstrumentMap m = P::analyzerMap(f.string(), nullptr);
+      check(m.by_config.size() == 2 && m.by_config.at("IC1") == Q::Analyzer::FTMS && m.by_config.at("IC2") == Q::Analyzer::ITMS,
+            "analyzerMap: the configurations of the mzML's head");
+      check(m.default_config == "IC1" && m.run_default == Q::Analyzer::UNKNOWN, "analyzerMap: default configuration, no run instrument");
+      const Q::InstrumentMap r = P::analyzerMap("", &ins);
+      check(r.by_config.empty() && r.default_config.empty() && r.run_default == Q::Analyzer::ITMS,
+            "analyzerMap: the run instrument alone (mzPeak, vendor input)");
+      OpenMS::MSSpectrum s;
+      s.setMSLevel(2);
+      check(Q::isIonTrap(s, r) && !Q::isIonTrap(s, m), "isIonTrap: run default vs. default configuration");
+      std::filesystem::remove(f);
+    }
     // OpenMS writes property cvParams into <analyzer> before its type; a
     // quadrupole before the TOF of a QqTOF is not the MS2 analyser.
     const std::string openms = R"(<instrumentConfiguration id="ic_0"><componentList count="3">

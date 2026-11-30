@@ -170,6 +170,8 @@ gui/
                        a legacy .incomplete, the CLI's staged files) written while they went, never a
                        file at an output path
     src/close_guard.rs asks before a window close or Cmd+Q kills an active run
+    src/guard.rs       never replace (owner decision 13): every export and save is a new file, written
+                       to a part file and moved in by a no-replace rename (see "Exports on exFAT and FUSE")
     src/settings.rs    named presets (diffs) + last-used in a tauri-plugin-store file (settings.json
                        in the app config dir); migrates the v1 file once (kept as settings.v1.json.bak)
     src/ini.rs         Export INI: the run's argv as a temporary INI, merged by `FASTag -ini <tmp> -write_ini <out>`
@@ -237,6 +239,28 @@ missing, with the folders searched and the fix.
 `npm run dev` opened in a browser (http://localhost:1420) shows the React part
 without the backend: a mock bridge stands in, and "open a report" loads the
 fixture reports. A production build does not contain it.
+
+### Exports on exFAT and FUSE (#174)
+
+Exports and saves never replace a file (`src-tauri/src/guard.rs`, owner decision 13). The part file
+moves into place with a rename that does not replace: `renamex_np(RENAME_EXCL)` on macOS,
+`renameat2(RENAME_NOREPLACE)` on Linux, `MoveFileExW` without `MOVEFILE_REPLACE_EXISTING` on Windows,
+else `link()` + `unlink()`. A volume with neither (exFAT, many FUSE mounts: USB sticks, SD cards,
+network drives) gets the last resort, `copy_noreplace`: check-then-create. The destination is created
+with `O_EXCL` (a file that appears first wins and is never touched) and the part is copied into it.
+The trade-off, kept on purpose (decided in #174):
+
+- An existing file is never replaced or written, on any volume.
+- While the copy runs, the chosen name holds an incomplete file. If the app dies mid-copy it stays
+  there, and an export under that name is refused until the user removes it. Help says so
+  (FAQ `faq-export-partial`, linked from *Find your way around*).
+- Cancel export does not interrupt this copy: `browser.rs` and `denovo.rs` commit after their own
+  cancel checks.
+- On a copy or sync failure the cleanup unlinks the destination it created. In theory another
+  process could have renamed a file over that name in between; nothing guards that window.
+
+A cancellable copy behind a "partial" marker name was considered and not done: the copy is the last
+step of an export, short next to the export itself, and only on volumes that lack both calls.
 
 ## Build
 

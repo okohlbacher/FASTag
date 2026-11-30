@@ -257,7 +257,9 @@ export const START: HelpPage = {
           </p>
           <p>
             Every export and save needs a new file name: choosing the name of a file that exists gives &quot;A file
-            with this name exists. Choose another name.&quot;
+            with this name exists. Choose another name.&quot; An existing file is never replaced. On a USB stick
+            formatted exFAT or a network drive, a crash during an export can leave an incomplete file under the new
+            name: <L to="faq-export-partial">An export to a USB stick or network drive left an incomplete file</L>.
           </p>
           <p>
             <strong>Help</strong> (the ? in the app bar, or F1) opens the page for the screen you are on. Use{' '}
@@ -646,8 +648,9 @@ export const TAGS: HelpPage = {
             (the database q-values with an entrapment database, the species, digest and label reports, the census
             summary and Run QC) follow the ion-trap tags too. Turn {humanName('gaps_da')} on for the tags and E-values
             of earlier versions. A FASTag program older than the app (named by <C>FASTAG_BIN</C>) has no such setting
-            and tags these spectra with gaps; the check before the run says so. A run from History that was made with
-            FASTag 1.16.5 or earlier recorded no value here, so running it again tags its ion-trap spectra without gaps;
+            and tags these spectra with gaps; the check before the run says so, and a Re-run from History asks about it
+            first. History records such a run with the setting On, as it tagged. A run from History that was made with
+            the app 1.16.5 or earlier recorded no value here, so running it again tags its ion-trap spectra without gaps;
             turn the setting on to repeat it as it was.
           </p>
           <p>

@@ -14,6 +14,22 @@
   "Cancel run and quit" waits for that end, and a second close or quit meanwhile no longer ends the app (and with
   it the run) before it; closing the window during a Cancel no longer cuts the grace short on Windows. A kill after
   those limits can still leave a mix, as SIGKILL can elsewhere. Output is unchanged.
+- **Spectrum view and `-dump_spectrum`: a spectrum's analyser classed as the run classes it (#182).** Under
+  `-tolerance_by_analyzer on` (the default) the dump now builds its analyser map with the same function as tagging
+  and `-qc_out` (`Probe::analyzerMap`, `RunQC::isIonTrap`). It reads a scan's `instrumentConfigurationRef` from an
+  indexed mzML, and an mzPeak archive's or fully loaded mzML's run instrument. Before, an MS2 marked ion trap only
+  by its scan's configuration (or Orbitrap by it, under an ion-trap run default) was dumped at the other tolerance,
+  so the Spectrum view could show peaks the tags were not made from. Tagging output is unchanged.
+- **Desktop app: History Re-run checks what the FASTag program can take (#182).** History records the parameters
+  as the FASTag program ran them: one without Gaps at a Da tolerance (before 1.16.6) is recorded as On, which is
+  how it tags. A Re-run goes through the checks Setup raises before Run: a shipped proteome that program lacks
+  does not start, and the Gaps at a Da tolerance warning is asked about first.
+- **Desktop app: exports on exFAT and network drives documented (#174).** Where a drive has no rename that never
+  replaces (exFAT, many FUSE mounts), an export is created under its new name and copied into; a crash during that
+  copy can leave an incomplete file under the name. An existing file is never replaced. Help (FAQ) and
+  gui/README say so.
+- **Tests: p4c.spec.ts no longer races WebKit's focus scroll (#159).** The table is focused without the browser's
+  own scroll into view, which WebKit can apply after the test has read the page position.
 
 ## 1.16.7 (2026-11-30)
 

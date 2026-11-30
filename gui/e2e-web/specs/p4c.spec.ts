@@ -318,8 +318,15 @@ test('opening Mass shifts or Glyco, or filtering, does not scroll the page; the 
   await expect(page.locator('.dt-count').first()).toHaveText(/^3,889 rows/)
   expect(await top(outer)).toBe(0)
   // In the table: Page Down moves the row and its box, not the page around it.
-  await grid.focus()
+  // #159: focused without the browser's own reveal. focus() scrolls the page
+  // to show the whole table (759 px here, to the end of .tablewrap): Chromium
+  // within focus(), WebKit some milliseconds later. On a slow WebKit runner
+  // that reveal landed after `before` was read and was blamed on Page Down
+  // (ui.yml 46380848529: 0, then 759 before the first key reached the table).
+  await grid.evaluate((e: HTMLElement) => e.focus({ preventScroll: true }))
+  await expect(grid).toBeFocused()
   const before = await top(outer)
+  expect(before).toBe(0)
   const wrap = page.locator('.recon-tables .dt-wrap')
   await page.keyboard.press('PageDown')
   await page.keyboard.press('PageDown')

@@ -722,6 +722,26 @@ pub(crate) fn params_for_cli(params: &Map<String, Value>, engine_has: &dyn Fn(&s
     params.iter().filter(|(k, _)| !omitted_for_cli(k, engine_has)).map(|(k, v)| (k.clone(), v.clone())).collect()
 }
 
+/// The options omitted_for_cli may leave out, each with the value a CLI
+/// without it runs as: an older FASTAG_BIN without -gaps_da tags Da spectra
+/// with gaps, as -gaps_da on does.
+const AS_RUN_WITHOUT: &[(&str, &str)] = &[("gaps_da", "on")];
+
+/// @p params as the CLI whose options @p engine_has answers runs them, for
+/// History (#182): params_for_cli, and an option that CLI lacks at the value
+/// it runs as instead (AS_RUN_WITHOUT), given or not. A Re-run then sends
+/// what the recorded run did, never a form value that CLI was not given;
+/// on a CLI that lacks the option it is left out again (build_args_for).
+pub(crate) fn params_as_run(params: &Map<String, Value>, engine_has: &dyn Fn(&str) -> bool) -> Map<String, Value> {
+    let mut out = params_for_cli(params, engine_has);
+    for (name, value) in AS_RUN_WITHOUT {
+        if omitted_for_cli(name, engine_has) {
+            out.insert((*name).to_string(), Value::String((*value).to_string()));
+        }
+    }
+    out
+}
+
 /// build_args for the CLI whose options @p engine_has answers (the resolved
 /// binary's --helphelp, inspect::cli_has): an option the GUI adds on its own
 /// (-fasta_proteins) is given only to a CLI that has it.
@@ -1345,7 +1365,8 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     let left_now: Option<Vec<PathBuf>> = history_dir.as_deref().map(sweep::leftovers);
     // When the run has ended: record it (history.rs).
     let (rec_input, rec_outputs, rec_cwd, rec_argv) = (params.input.clone(), outputs.clone(), cwd.clone(), command.clone());
-    let rec_params = params.params.clone();
+    // What the CLI was given (#182), not the form's values: a Re-run sends that again.
+    let rec_params = params_as_run(&params.params, &|o| inspect::cli_has(r, o));
     let rec_workflow = params.workflow.clone();
     let rec_batch = params.batch.clone();
     let rec_databases = dbs.clone();
@@ -1747,6 +1768,29 @@ mod tests {
         assert!(!params_for_cli(&m, &|o| o != "gaps_da").contains_key("gaps_da"));
         assert!(params_for_cli(&m, &|_| false).contains_key("gaps_da"));
         assert!(params_for_cli(&m, &|_| true).contains_key("gaps_da"));
+    }
+
+    // #182: History records what the CLI was given. A CLI without -gaps_da
+    // tags Da spectra with gaps, so its runs are recorded as -gaps_da on,
+    // given or not; a CLI with it (or one whose options are unknown) keeps
+    // the values as sent.
+    #[test]
+    fn history_records_gaps_da_as_the_cli_ran_it() {
+        let old = |o: &str| o != "gaps_da";
+        let off = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"gaps_da":"off","gaps":"1"}}"#).params;
+        assert_eq!(params_as_run(&off, &old)["gaps_da"], "on");
+        assert_eq!(params_as_run(&off, &old)["gaps"], "1");
+        let unset = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"gaps":"1"}}"#).params;
+        assert_eq!(params_as_run(&unset, &old)["gaps_da"], "on");
+        assert_eq!(params_as_run(&off, &|_| true), off);
+        assert_eq!(params_as_run(&unset, &|_| true), unset);
+        assert_eq!(params_as_run(&off, &|_| false), off);
+        // A Re-run of that record: an old CLI is still not given it, a new one gets -gaps_da on.
+        let rerun = RunParams { params: params_as_run(&off, &old), ..rp(r#"{"in":"i.mzML","out":"o.tsv","params":{}}"#) };
+        assert!(!build_args_for(&rerun, &old).contains(&"-gaps_da".to_string()));
+        let new_args = build_args_for(&rerun, &|_| true);
+        let i = new_args.iter().position(|a| a == "-gaps_da").expect("-gaps_da");
+        assert_eq!(new_args[i + 1], "on");
     }
 
     #[test]
@@ -3221,8 +3265,12 @@ mod tests {
                 assert!(Path::new(o).exists(), "{o}");
             }
             assert!(!rec.argv.iter().any(|a| a.contains("appdata")), "{:?}", rec.argv);
-            let sent_params = serde_json::from_str::<Value>(&sent).unwrap()["params"].as_object().cloned();
-            assert_eq!(rec.params, sent_params);
+            // The parameters as the CLI ran them (#182, params_as_run): the
+            // stub lists its options but not -gaps_da, so, like a CLI before
+            // 1.16.6, its run is recorded as -gaps_da on.
+            let mut sent_params = serde_json::from_str::<Value>(&sent).unwrap()["params"].as_object().cloned().unwrap();
+            sent_params.insert("gaps_da".into(), Value::String("on".into()));
+            assert_eq!(rec.params, Some(sent_params));
             // The stub's summary line: "4 MS2 spectra, 1 tags".
             assert_eq!(rec.tags, Some(1));
             let _ = std::fs::remove_dir_all(&d);

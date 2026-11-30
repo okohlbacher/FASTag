@@ -386,7 +386,7 @@ namespace FASTag
     public:
       struct Stop {};
       ById(const std::string& id, Centroid::Policy picking) : id_(id), picking_(picking) {}
-      void setExperimentalSettings(const ExperimentalSettings&) override {}
+      void setExperimentalSettings(const ExperimentalSettings& exp) override { settings = exp; }
       void setExpectedSize(Size, Size) override {}
       void consumeSpectrum(SpectrumType& s) override
       {
@@ -400,6 +400,7 @@ namespace FASTag
       }
       void consumeChromatogram(ChromatogramType&) override {}
       MSSpectrum found;
+      ExperimentalSettings settings;
       std::size_t index = 0;
       int pick_result = 0;
       bool hit = false;
@@ -442,7 +443,7 @@ namespace FASTag
 
   bool readMzPeakSpectrumById(const std::string& path, int threads, const std::string& native_id,
                               Centroid::Policy picking, MSSpectrum& out, std::size_t& index,
-                              int& pick_result)
+                              int& pick_result, ExperimentalSettings* settings)
   {
     ById consumer(native_id, picking);
 #ifdef _OPENMP
@@ -470,6 +471,7 @@ namespace FASTag
     out = std::move(consumer.found);
     index = consumer.index;
     pick_result = consumer.pick_result;
+    if (settings) *settings = std::move(consumer.settings);
     return true;
   }
 }
