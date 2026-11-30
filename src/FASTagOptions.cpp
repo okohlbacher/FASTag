@@ -162,6 +162,11 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "effective peak budget with the spectrum's m/z range, so "
                      "dense spectra are not starved and sparse ones not padded", false);
   setMinInt_("peaks_per_window", 0);
+  registerIntOption_("peaks_per_window_da", "<n>", FASTag::Cli::PEAKS_PER_WINDOW_DA,
+                     "-peaks_per_window for MS2 tagged at a Da fragment tolerance (ion trap, "
+                     "-fragment_tolerance_unit Da or -tolerance_by_analyzer); -1 = -peaks_per_window, "
+                     "0 = the strongest -max_peaks overall. ppm spectra keep -peaks_per_window", false);
+  setMinInt_("peaks_per_window_da", -1);
   registerIntOption_("max_tags", "<n>", FASTag::Cli::MAX_TAGS, "Tags reported per spectrum; 0 = unlimited", false);
   setMinInt_("max_tags", 0);
 

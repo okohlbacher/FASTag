@@ -596,7 +596,10 @@ namespace FASTag
       // order is sorted by (intensity desc, m/z desc), so walking it in order and
       // admitting a peak when its window still has room selects exactly the
       // strongest per window while keeping the existing total order for ranks.
-      if (p.peaks_per_window > 0)
+      // At a Da tolerance -peaks_per_window_da may set its own quota
+      // (effectivePeaksPerWindow).
+      const int per_window = effectivePeaksPerWindow(p);
+      if (per_window > 0)
       {
         std::map<long, int> used;
         static thread_local std::vector<uint32_t> keep;
@@ -606,7 +609,7 @@ namespace FASTag
         {
           const long w = static_cast<long>(work[i].getMZ() / PEAK_WINDOW_MZ);
           int& n = used[w];
-          if (n >= p.peaks_per_window) continue;
+          if (n >= per_window) continue;
           ++n;
           keep.push_back(i);
           if (keep.size() >= cap) break;   // cap remains a hard ceiling

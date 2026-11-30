@@ -210,7 +210,18 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Peaks',
     help: {
       text: 'Keep this many of the strongest peaks in every 100 Da window, instead of the strongest peaks of the whole spectrum. A wide spectrum then keeps more peaks than a narrow one. 0 turns it off.',
-      tip: '10 is the default. Set 0 to keep simply the strongest "Peaks kept" peaks.'
+      tip: '10 is the default. Set 0 to keep simply the strongest "Peaks kept" peaks. Spectra tagged in Da can have their own number (Peaks per 100 Da at a Da tolerance).'
+    }
+  },
+  peaks_per_window_da: {
+    // Not in ALWAYS_SENT: -1 (the default, shown empty) is never sent, so a
+    // run without a value here tags as before.
+    section: 'Peaks',
+    label: 'Peaks per 100 Da at a Da tolerance',
+    unset: { value: '-1', placeholder: 'as Peaks per 100 Da' },
+    help: {
+      text: 'Peaks per 100 Da for the spectra tagged with a tolerance in Da (ion-trap spectra while Tolerance by analyser is on, or every spectrum when the fragment tolerance is in Da). Empty, the default, uses Peaks per 100 Da for them too; spectra tagged in ppm always use Peaks per 100 Da. 0 keeps the strongest "Peaks kept" peaks of the whole spectrum. Fewer peaks make these spectra faster to tag and can cost some tags. An older FASTag program set in place of the one the app ships has no such setting and uses Peaks per 100 Da.',
+      tip: 'Leave it empty unless you have measured a smaller number on your own ion-trap data.'
     }
   },
   subsample_spectra: {

@@ -8,7 +8,8 @@
 #   - Orbitrap only: on and off give byte-identical tags (the guard of the held-out test, H3).
 #   - ion trap only: on gives the tags of a manual 0.5 Da + complement auto run (same probe, same window).
 #   - mixed: both classes counted; the Orbitrap spectra keep the tags they get with the option off; -gaps_da
-#     changes only the ion-trap spectra (off = -gaps 0 there, on = gapped rows), never the Orbitrap ones.
+#     changes only the ion-trap spectra (off = -gaps 0 there, on = gapped rows), never the Orbitrap ones;
+#     so does -peaks_per_window_da (its ion-trap tags = those of -peaks_per_window at that value).
 #   - change A: 0.5 Da without complement options measures the window (log), 0.5 Da with
 #     -complement_tolerance_unit Da does not.
 set -uo pipefail
@@ -76,6 +77,13 @@ sel "$TMP/mx_on.tsv" | awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit !g }
 cmp -s <(selnot "$TMP/mx_on.tsv") <(selnot "$TMP/mx_g0.tsv") || fail "mixed run: ion-trap spectra under -gaps_da off differ from -gaps 0"
 selnot "$TMP/mx_on.tsv" | awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit g }' || fail "mixed run: a gapped ion-trap row under -gaps_da off"
 selnot "$TMP/mx_gon.tsv" | awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit !g }' || fail "mixed run: no gapped ion-trap row under -gaps_da on"
+# -peaks_per_window_da within the mixed run: the Orbitrap spectra keep their tags; the ion-trap spectra get
+# those of -peaks_per_window 6 (which acts on both classes) and differ from the default's.
+run mx_p6 "$TMP/mixed.mzML" -peaks_per_window_da 6
+run mx_g6 "$TMP/mixed.mzML" -peaks_per_window 6
+cmp -s <(sel "$TMP/mx_on.tsv") <(sel "$TMP/mx_p6.tsv") || fail "mixed run: -peaks_per_window_da changed the FTMS spectra's tags"
+cmp -s <(selnot "$TMP/mx_p6.tsv") <(selnot "$TMP/mx_g6.tsv") || fail "mixed run: ion-trap spectra under -peaks_per_window_da 6 differ from -peaks_per_window 6"
+cmp -s <(selnot "$TMP/mx_on.tsv") <(selnot "$TMP/mx_p6.tsv") && fail "mixed run: -peaks_per_window_da 6 left the ion-trap tags unchanged"
 
 # Change A.
 run a_auto "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -tolerance_by_analyzer off

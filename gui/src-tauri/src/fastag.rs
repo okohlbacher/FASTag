@@ -658,13 +658,14 @@ pub(crate) fn build_args(p: &RunParams) -> Vec<String> {
 }
 
 /// A form option the GUI leaves out for the CLI whose options @p engine_has
-/// answers: -gaps_da (1.16.6) for a CLI whose --helphelp lists its options
-/// ("in") but not it, an older FASTAG_BIN that would abort on it and always
-/// tags Da spectra with gaps, as -gaps_da on does. A CLI whose options are
-/// unknown (a failed probe) is given it, so an explicit On is never lost
-/// silently. The pre-start check (checks.ts no-gaps-da-option) says so.
+/// answers: -gaps_da (1.16.6) or -peaks_per_window_da (1.16.7) for a CLI
+/// whose --helphelp lists its options ("in") but not it, an older FASTAG_BIN
+/// that would abort on it. Such a CLI tags Da spectra with gaps, as -gaps_da
+/// on does, and with -peaks_per_window. A CLI whose options are unknown (a
+/// failed probe) is given it, so an explicit value is never lost silently.
+/// The pre-start checks (checks.ts no-gaps-da-option, no-ppw-da-option) say so.
 pub(crate) fn omitted_for_cli(name: &str, engine_has: &dyn Fn(&str) -> bool) -> bool {
-    name == "gaps_da" && engine_has("in") && !engine_has("gaps_da")
+    matches!(name, "gaps_da" | "peaks_per_window_da") && engine_has("in") && !engine_has(name)
 }
 
 /// @p params without the options omitted_for_cli leaves out for @p engine_has.
@@ -1653,6 +1654,27 @@ mod tests {
         assert!(!params_for_cli(&m, &|o| o != "gaps_da").contains_key("gaps_da"));
         assert!(params_for_cli(&m, &|_| false).contains_key("gaps_da"));
         assert!(params_for_cli(&m, &|_| true).contains_key("gaps_da"));
+    }
+
+    // -peaks_per_window_da is new in 1.16.7: likewise given only to a CLI that has it.
+    #[test]
+    fn peaks_per_window_da_is_given_only_to_a_cli_that_has_it() {
+        let p = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"peaks_per_window_da":"9","peaks_per_window":"10"}}"#);
+        let cur = build_args(&p);
+        let i = cur.iter().position(|x| x == "-peaks_per_window_da").expect("given");
+        assert_eq!(cur[i + 1], "9", "{cur:?}");
+        let old = build_args_for(&p, &|o| o != "peaks_per_window_da");
+        assert!(!old.contains(&"-peaks_per_window_da".to_string()), "{old:?}");
+        assert!(old.contains(&"-peaks_per_window".to_string()), "{old:?}");
+        assert_eq!(cur.len(), old.len() + 2);
+        assert_eq!(build_args_for(&p, &|_| false).iter().filter(|x| *x == "-peaks_per_window_da").count(), 1);
+        // A CLI with -peaks_per_window_da but without -gaps_da loses only -gaps_da.
+        let q = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"peaks_per_window_da":"9","gaps_da":"on"}}"#);
+        let mid = build_args_for(&q, &|o| o != "gaps_da");
+        assert!(mid.contains(&"-peaks_per_window_da".to_string()) && !mid.contains(&"-gaps_da".to_string()), "{mid:?}");
+        let m = p.params.clone();
+        assert!(!params_for_cli(&m, &|o| o != "peaks_per_window_da").contains_key("peaks_per_window_da"));
+        assert!(params_for_cli(&m, &|_| true).contains_key("peaks_per_window_da"));
     }
 
     #[test]

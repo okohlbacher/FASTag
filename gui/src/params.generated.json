@@ -1101,6 +1101,15 @@
       "min": 0
     },
     {
+      "name": "peaks_per_window_da",
+      "type": "int",
+      "default": "-1",
+      "description": "-peaks_per_window for MS2 tagged at a Da fragment tolerance (ion trap, -fragment_tolerance_unit Da or -tolerance_by_analyzer); -1 = -peaks_per_window, 0 = the strongest -max_peaks overall. ppm spectra keep -peaks_per_window",
+      "required": false,
+      "toppAdvanced": false,
+      "min": -1
+    },
+    {
       "name": "pick_profile",
       "type": "string",
       "default": "legacy",

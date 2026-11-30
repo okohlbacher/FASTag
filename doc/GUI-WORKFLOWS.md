@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 194 parameters: 157 in the form, in 30 groups (the Advanced headings), and 37 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 195 parameters: 158 in the form, in 30 groups (the Advanced headings), and 37 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -336,7 +336,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 194)
+## 4. Parameter-to-workflow mapping (all 195)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -492,6 +492,7 @@ under "Other analyses" there.
 | Peaks (global) | `no_deisotope` | Skip deisotoping | Advanced (all) |  |
 | Peaks (global) | `max_peaks` | Peaks kept | Advanced (all) |  |
 | Peaks (global) | `peaks_per_window` | Peaks per 100 Da | Advanced (all) |  |
+| Peaks (global) | `peaks_per_window_da` | Peaks per 100 Da at a Da tolerance | Advanced (all) |  |
 | Peaks (global) | `pick_profile` | Centroid profile spectra | Advanced (all) |  |
 | Charge and ions (global) | `ion_series` | Ion series | Instrument preset, Inputs › About these spectra (all); Advanced (all) |  |
 | Charge and ions (global) | `ion_series_hybrid` | Hybrid spectra (EThcD) | Instrument preset, Inputs › About these spectra (all); Advanced (all); needs Ion series set to auto |  |

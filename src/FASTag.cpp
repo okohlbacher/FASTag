@@ -766,6 +766,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   p.gaps_da = getStringOption_("gaps_da") == "on";
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");
+  p.peaks_per_window_da = getIntOption_("peaks_per_window_da");
   p.frag_tol = getDoubleOption_("fragment_tolerance");
   p.tol_ppm = getStringOption_("fragment_tolerance_unit") == "ppm";
   p.max_peak_count = static_cast<size_t>(getIntOption_("max_peaks"));

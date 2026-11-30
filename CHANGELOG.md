@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **`-peaks_per_window_da` (new; default -1, no change).** `-peaks_per_window` for MS2 tagged at a Da fragment
+  tolerance (ion-trap MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`); -1 uses
+  `-peaks_per_window`, so a run that does not name it is byte-identical to 1.16.6, and ppm MS2 never use it. 0
+  selects the strongest `-max_peaks` overall at Da. The complement-window probe keeps its own peak budget, so a run's
+  measured window does not change. Opt-in, for the preregistered held-out test of 9 peaks per window at Da (bench
+  harness PREREG-peakbudget-da). Desktop app: Advanced › Peaks › Peaks per 100 Da at a Da tolerance (empty = as
+  Peaks per 100 Da). A FASTag set by `FASTAG_BIN` that has no `-peaks_per_window_da` is not given it, and the check
+  before the run says so when a value is set.
+
 ## 1.16.6 (2026-11-29)
 
 - **Ion-trap MS2 without gaps by default (`-gaps_da`, new; default off).** MS2 tagged at a Da fragment tolerance

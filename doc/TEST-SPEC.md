@@ -13,7 +13,7 @@ result a run writes, and every number it shows must equal the file.
 
 ## 1. Scope and rules
 
-- **What is tested.** The CLI (`FASTag`) has 194 options in 30 groups
+- **What is tested.** The CLI (`FASTag`) has 195 options in 30 groups
   (`gui/src/params.generated.json`, `gui/src/paramLayout.ts` SECTIONS), 7
   workflows and 5 auxiliary modes. The desktop app has 4 Setup steps, 10
   Results tabs with their sub-views, History, Batch, Help and Feedback, in
@@ -197,7 +197,7 @@ must have.
 
 There is one item per GUI group. `coverage.py` also lists every option that no
 test sets: the spec cases, the generators and the ctest scripts are searched
-for `-<option>`. On 1.16.6 all 194 options are set by at least one test. The
+for `-<option>`. With 1.16.7 all 195 options are set by at least one test. The
 one-at-a-time family (5.5) covers the options no other test sets.
 
 | ID | Item |
@@ -228,7 +228,8 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-P-glyco | Glycopeptides: glyco, glyco_out, glyco_min_fraction |
 | CLI-P-performance | Performance: threads (byte identity at 1 and 4 threads) |
 | CLI-P-tolerance-by-analyzer | Fragment tolerance by analyzer: tolerance_by_analyzer, fragment_tolerance_itms |
-| CLI-P-peaks | Peaks: no_deisotope, max_peaks, peaks_per_window, pick_profile |
+| CLI-P-peaks | Peaks: no_deisotope, max_peaks, peaks_per_window, peaks_per_window_da, pick_profile |
+| CLI-P-ppw-da | peaks_per_window_da (1.16.7, opt-in): -1 (the default) uses `-peaks_per_window`, byte-identical to 1.16.6; a value acts on MS2 tagged at a Da tolerance only (by analyser, a Da run, the ion-trap spectra of a mixed run) and equals `-peaks_per_window` at that value there; ppm MS2 and the measured complement window are unchanged |
 | CLI-P-charge | Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, charge_infer_margin, isotope_error |
 | CLI-P-complement | Complement pairs: complement_* |
 | CLI-P-isobaric | Isobaric reporters: tmt_pseudo_filter, tmt_reporter_filter |
@@ -531,6 +532,7 @@ suites. RUN and RESULTS are the new real-output tests.
 | GUI-W-TAGS-INPUTS | Generate tags: Inputs (one file, optional FASTA/entrapment) |
 | GUI-W-TAGS-SETTINGS | Generate tags: Settings basic fields and Advanced |
 | GUI-W-TAGS-GAPS-DA | Settings › Tagging, advanced › Gaps at a Da tolerance: Off by default and not sent at its default; the Ion trap CID preset leaves it alone; Help (Gapped tags, Instrument presets, E-value) says what the default does to ion-trap tags and E-values |
+| GUI-W-PEAKS-PPW-DA | Settings › Advanced › Peaks › Peaks per 100 Da at a Da tolerance: empty (-1, as Peaks per 100 Da) by default and not sent then; no preset sets it; a FASTag program without it is not given it and the check before the run warns when a value is set |
 | GUI-W-TAGS-OUTPUTS | Generate tags: products (ProForma, USI, spectra) |
 | GUI-W-TAGS-RUN | Generate tags: a real run of the real CLI from the GUI |
 | GUI-W-TAGS-RESULTS | Generate tags: every output visible, numbers equal the files |

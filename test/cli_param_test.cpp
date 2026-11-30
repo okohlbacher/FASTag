@@ -41,6 +41,20 @@ int main(int argc, char** argv)
   check(p.max_gaps == 1, "gaps 1 (the library default is 0)");
   check(p.deisotope, "deisotoping on (the library default is off)");
   check(p.peaks_per_window == 10, "peaks_per_window 10");
+  check(p.peaks_per_window_da == -1 && lib.peaks_per_window_da == -1, "peaks_per_window_da -1 (as peaks_per_window)");
+  {
+    // At a Da tolerance a set peaks_per_window_da wins; ppm and -1 keep peaks_per_window.
+    FASTag::Param q = p;
+    check(FASTag::effectivePeaksPerWindow(q) == 10, "ppm, -1: peaks_per_window");
+    q.tol_ppm = false;
+    check(FASTag::effectivePeaksPerWindow(q) == 10, "Da, -1: peaks_per_window");
+    q.peaks_per_window_da = 9;
+    check(FASTag::effectivePeaksPerWindow(q) == 9, "Da, 9: 9");
+    q.peaks_per_window_da = 0;
+    check(FASTag::effectivePeaksPerWindow(q) == 0, "Da, 0: windowing off");
+    q.tol_ppm = true;
+    check(FASTag::effectivePeaksPerWindow(q) == 10, "ppm, 0: peaks_per_window");
+  }
   check(p.frag_tol == 20.0 && p.tol_ppm, "fragment tolerance 20 ppm");
   check(p.max_peak_count == 400, "max_peaks 400");
   check(p.max_tag_count == 50, "max_tags 50");

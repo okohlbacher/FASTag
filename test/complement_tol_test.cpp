@@ -108,6 +108,7 @@ int main()
     p.max_gaps = 0;
     p.max_extension = 2;
     p.peaks_per_window = 0;
+    p.peaks_per_window_da = 6;
     p.max_peak_count = 150;
     p.max_evalue = 1;
     p.gap_penalty = 10;
@@ -120,8 +121,8 @@ int main()
           "probeParam dropped a measurement setting of the run");
     CHECK(q.tag_length == CT::AUTO_PROBE_LENGTH && CT::AUTO_PROBE_LENGTH == 3, "probe seed length %d", q.tag_length);
     CHECK(q.deisotope == d.deisotope && q.max_gaps == d.max_gaps && q.max_extension == d.max_extension
-            && q.peaks_per_window == d.peaks_per_window && q.max_peak_count == d.max_peak_count
-            && q.max_evalue == d.max_evalue && q.gap_penalty == d.gap_penalty && q.diversity == d.diversity
+            && q.peaks_per_window == d.peaks_per_window && q.peaks_per_window_da == d.peaks_per_window_da
+            && q.max_peak_count == d.max_peak_count && q.max_evalue == d.max_evalue && q.gap_penalty == d.gap_penalty && q.diversity == d.diversity
             && q.max_tag_count == d.max_tag_count,
           "probeParam kept a search or preprocessing setting of the run");
     // A run at the defaults with the same measurement settings probes alike.

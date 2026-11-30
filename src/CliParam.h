@@ -35,6 +35,7 @@ namespace FASTag::Cli
   inline constexpr const char* GAPS_DA = "off";  ///< -gaps_da (off since PREREG-gaps-da passed)
   inline constexpr bool DEISOTOPE = true;  ///< -no_deisotope is a flag, off
   inline constexpr int PEAKS_PER_WINDOW = 10;                ///< -peaks_per_window
+  inline constexpr int PEAKS_PER_WINDOW_DA = -1;  ///< -peaks_per_window_da; -1 = as -peaks_per_window
   inline constexpr double FRAGMENT_TOLERANCE = 20.0;        ///< -fragment_tolerance
   inline constexpr const char* FRAGMENT_TOLERANCE_UNIT = "ppm";  ///< -fragment_tolerance_unit
   inline constexpr int MAX_PEAKS = 400;                     ///< -max_peaks
@@ -105,6 +106,7 @@ namespace FASTag::Cli
     p.gaps_da = std::string_view(GAPS_DA) == "on";
     p.deisotope = DEISOTOPE;
     p.peaks_per_window = PEAKS_PER_WINDOW;
+    p.peaks_per_window_da = PEAKS_PER_WINDOW_DA;
     p.frag_tol = FRAGMENT_TOLERANCE;
     p.tol_ppm = std::string_view(FRAGMENT_TOLERANCE_UNIT) == "ppm";
     p.max_peak_count = static_cast<size_t>(MAX_PEAKS);

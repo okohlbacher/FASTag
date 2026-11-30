@@ -123,6 +123,10 @@ namespace FASTag
     /// overall instead. Windowed selection makes the effective budget scale with
     /// the spectrum's own m/z range rather than being a constant.
     int    peaks_per_window = 0;
+    /// peaks_per_window for spectra tagged at a Da fragment tolerance (tol_ppm
+    /// false); -1 (the default) uses peaks_per_window. A ppm tolerance ignores
+    /// it. effectivePeaksPerWindow().
+    int    peaks_per_window_da = -1;
     int    max_tag_count  = 50;     ///< 0 = unlimited
     double max_evalue     = 20.0;   ///< 0 = no cutoff
     /// Diversify which tags occupy the max_tag_count slots on chimeric
@@ -168,6 +172,14 @@ namespace FASTag
   /// Gap edges per tag for a spectrum tagged with @p p: max_gaps, or 0 at a Da
   /// tolerance under gaps_da off.
   inline int effectiveGaps(const Param& p) { return (!p.tol_ppm && !p.gaps_da) ? 0 : p.max_gaps; }
+
+  /// Peaks kept per 100 Da window for a spectrum tagged with @p p:
+  /// peaks_per_window_da at a Da tolerance when it is set (0 or more),
+  /// peaks_per_window otherwise.
+  inline int effectivePeaksPerWindow(const Param& p)
+  {
+    return (!p.tol_ppm && p.peaks_per_window_da >= 0) ? p.peaks_per_window_da : p.peaks_per_window;
+  }
 
   /**
     @brief One sequence tag of one spectrum.

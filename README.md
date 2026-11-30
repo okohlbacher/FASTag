@@ -807,6 +807,7 @@ vendored.
 | `-fragment_tolerance_itms <Da>` | 0.5 | Fragment tolerance of ion-trap MS2 spectra under `-tolerance_by_analyzer on` |
 | `-max_peaks <n>` | 400 | Peaks kept per spectrum, at most 1024; 0 means 1024, not unlimited. Higher values use more memory. Also caps `-peaks_per_window` |
 | `-peaks_per_window <n>` | 10 | Keep this many peaks per 100 Da window instead of the strongest `-max_peaks` overall; 0 disables |
+| `-peaks_per_window_da <n>` | -1 | `-peaks_per_window` for MS2 tagged at a Da fragment tolerance (ion trap, `-fragment_tolerance_unit Da` or `-tolerance_by_analyzer`); -1 (the default) uses `-peaks_per_window`, 0 the strongest `-max_peaks` overall. ppm MS2 and the complement-window probe are not affected |
 | `-max_tags <n>` | 50 | Tags reported per spectrum; 0 = unlimited |
 | `-max_evalue <value>` | 20 | E-value cutoff; 0 disables |
 | `-gap_penalty <value>` | 100 | Rank gapped tags as if their E-value were this many times worse. Never removes a tag at the `-max_evalue` cutoff (applied to the unpenalised value), but under `-max_tags` it decides which tags fill the capped slots, and the printed `evalue` of a gapped row includes it. 1 disables |

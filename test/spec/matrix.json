@@ -4615,11 +4615,21 @@
   },
   {
    "id": "CLI-P-peaks",
-   "title": "Peaks: no_deisotope, max_peaks, peaks_per_window, pick_profile",
+   "title": "Peaks: no_deisotope, max_peaks, peaks_per_window, peaks_per_window_da, pick_profile",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging",
     "case:^cli\\.m\\.profile",
-    "ctest:deisotoper_test"
+    "ctest:deisotoper_test",
+    "ctest:ppw_da_cli_test"
+   ]
+  },
+  {
+   "id": "CLI-P-ppw-da",
+   "title": "peaks_per_window_da: -1 (default) = -peaks_per_window (identical to 1.16.6); a value acts on MS2 at a Da tolerance only, ppm MS2 and the complement window unchanged",
+   "tests": [
+    "ctest:ppw_da_cli_test",
+    "ctest:tolerance_by_analyzer_cli_test",
+    "ctest:baseline_identity_test"
    ]
   },
   {
@@ -4951,6 +4961,16 @@
     "vitest:setup/gapsDa.test.tsx#Help explains it where gapped tags",
     "vitest:setup/gapsDa.test.tsx#warns, without holding the run",
     "cargo:src/fastag.rs#fn gaps_da_is_given_only_to_a_cli_that_has_it"
+   ]
+  },
+  {
+   "id": "GUI-W-PEAKS-PPW-DA",
+   "title": "Settings \u203a Advanced \u203a Peaks \u203a Peaks per 100 Da at a Da tolerance: empty (-1) by default and not sent then, no preset sets it, an older FASTag is not given it and the check warns",
+   "tests": [
+    "vitest:setup/ppwDa.test.tsx#is -1 (as Peaks per 100 Da) by default",
+    "vitest:setup/ppwDa.test.tsx#no instrument preset sets it",
+    "vitest:setup/ppwDa.test.tsx#warns, without holding the run",
+    "cargo:src/fastag.rs#fn peaks_per_window_da_is_given_only_to_a_cli_that_has_it"
    ]
   },
   {

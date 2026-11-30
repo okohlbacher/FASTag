@@ -305,6 +305,29 @@ export function reconProteomeCapabilityCheck(values: Record<string, ParamValue>,
   }
 }
 
+/// Peaks per 100 Da at a Da tolerance (peaks_per_window_da, 1.16.7) on a
+/// FASTag program whose --helphelp does not list it (an older FASTAG_BIN):
+/// the app does not send it (fastag.rs build_args_for), and that program
+/// keeps Peaks per 100 Da for every spectrum. Shown, never blocking, and only
+/// when it matters: a value is set (not empty, not -1) and some spectra can be
+/// tagged in Da. @p options: null while unknown (no check).
+export function ppwDaCapabilityCheck(values: Record<string, ParamValue>, options: readonly string[] | null | undefined): Check | null {
+  if (!options || !options.includes('in') || options.includes('peaks_per_window_da')) return null
+  const pick = (n: string): string => String(values[n] ?? '').trim() || String(PARAM_BY_NAME.get(n)?.default ?? '')
+  const v = pick('peaks_per_window_da')
+  if (v === '' || v === '-1') return null
+  if (pick('fragment_tolerance_unit') !== 'Da' && pick('tolerance_by_analyzer') === 'off') return null
+  return {
+    id: 'no-ppw-da-option',
+    level: 'warn',
+    title: 'This FASTag program uses Peaks per 100 Da for spectra in Da too',
+    detail:
+      'It is older than the app and has no Peaks per 100 Da at a Da tolerance setting: the spectra it tags in Da (ion-trap spectra, or every spectrum when the fragment tolerance is in Da) keep Peaks per 100 Da whatever this setting says. The run is not held. Use the FASTag the app ships for a number of their own.',
+    faq: 'faq-inspector',
+    source: 'the FASTag program and the settings'
+  }
+}
+
 /// Gaps at a Da tolerance (gaps_da, 1.16.6) on a FASTag program whose
 /// --helphelp does not list it (an older FASTAG_BIN): the app does not send
 /// the setting (fastag.rs build_args_for), and that program tags every
@@ -423,6 +446,8 @@ export function preStartChecks(o: {
   checks.push(...missingDataChecks(noReconProteome ? { ...values, recon_proteome: '' } : values, o.data))
   const noGapsDa = gapsDaCapabilityCheck(values, o.options)
   if (noGapsDa) checks.push(noGapsDa)
+  const noPpwDa = ppwDaCapabilityCheck(values, o.options)
+  if (noPpwDa) checks.push(noPpwDa)
 
   // From the settings alone: needs no probe.
   if (values['species'] === true && unit === 'Da') {
