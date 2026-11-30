@@ -61,17 +61,17 @@ export const KNOWN_GAPS = {}
 
 /// The owner's GUI decisions (output/ui-test-1.16.5/DECISIONS.md, 2026-11-29)
 /// that a tree does not implement yet. While one is pending, replay.spec.ts
-/// records what the page shows instead of failing. Since the integration
-/// branch of PRs #163-#169 only qcProfileCentroid (for mzML) is pending.
+/// records what the page shows instead of failing. None is pending since
+/// #172 (1.16.7): the QC page says the input check's spectrum types.
 ///   speciesDisplay: below SPECIES_DISPLAY_MIN spectra the ranking shows
 ///     "too little evidence" (decision 1; the GUI's 1,000 cutoff goes)
 ///   noDatabaseFromRanking: no search database is suggested from a ranking (1)
 ///   qcProfileCentroid: the QC page says whether the spectra are profile or
-///     centroided (2). Pending for mzML: the CLI counts profile MS2 only on
-///     mzPeak with Profile picking, so the page says "not counted for this
-///     run" (owner: show the input probe's spectrum type, or accept)
+///     centroided (2). For mzML the CLI counts profile MS2 only on mzPeak
+///     with Profile picking; the page says it from the snapshot of the input
+///     check the run was started with (#172, owner decision 18)
 /// Decision 2's "no verdict" holds on main too and is checked strictly.
-export const PENDING_DECISIONS = { speciesDisplay: false, noDatabaseFromRanking: false, qcProfileCentroid: true }
+export const PENDING_DECISIONS = { speciesDisplay: false, noDatabaseFromRanking: false, qcProfileCentroid: false }
 /// The CLI species call's cutoff, the one display rule of decision 1.
 export const SPECIES_DISPLAY_MIN = 200
 

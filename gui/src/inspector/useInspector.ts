@@ -8,7 +8,7 @@
 // its fasta record; it waits until the field has stopped changing and names
 // a FASTA file, and its failure only leaves the FASTA unchecked.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ParamValue } from '../ParamField'
 import { PARAM_BY_NAME } from '../paramLayout'
 import { capabilitiesOf, NO_CAPABILITIES, type CliCapabilities } from './capabilities'
@@ -43,6 +43,9 @@ export interface Inspector {
   // proteome (DataStatus.autoDbFree false). False while unknown, and for an
   // engine that does not say (no -data_paths).
   legacyAuto: boolean
+  // The probe of @p path when it is the form's input and answered (the
+  // snapshot a run keeps, #172); null otherwise.
+  reportOf(path: string): ProbeReport | null
 }
 
 /// How long the FASTA field must stay unchanged before it is probed.
@@ -132,20 +135,31 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     }
   }, [binOk])
 
-  // The spectra file: once per input (and per "Check again").
+  // The spectra file: once per input (and per "Check again"). While a probe
+  // of it is on its way (a file chosen again, Check again) its earlier
+  // answer is no snapshot for a run (inFlight, reportOf; #172).
+  const inFlight = useRef<string | null>(null)
+  // The answers at once, with inFlight: a run that starts before React
+  // renders a fresh answer reads that answer, not the earlier one (review).
+  const probesNow = useRef(probes)
+  probesNow.current = probes
   useEffect(() => {
     if (!input || !caps?.probeInput) return
     let live = true
+    inFlight.current = input
+    const settle = (p: Probed): void => {
+      if (!live) return
+      probesNow.current = { ...probesNow.current, [input]: p }
+      if (inFlight.current === input) inFlight.current = null
+      setProbes((m) => ({ ...m, [input]: p }))
+    }
     window.fastag
       .probeInput(input, null)
-      .then((r) => {
-        if (!live) return
-        const p: Probed = r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }
-        setProbes((m) => ({ ...m, [input]: p }))
-      })
-      .catch((e: unknown) => live && setProbes((m) => ({ ...m, [input]: { error: e instanceof Error ? e.message : String(e) } })))
+      .then((r) => settle(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }))
+      .catch((e: unknown) => settle({ error: e instanceof Error ? e.message : String(e) }))
     return () => {
       live = false
+      if (inFlight.current === input) inFlight.current = null
     }
     // generation: Check again.
   }, [input, caps?.probeInput, generation])
@@ -203,6 +217,11 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     caps,
     pre,
     legacyAuto: data?.autoDbFree === false,
+    reportOf: (path) => {
+      if (!path || path !== input || inFlight.current === path) return null
+      const r = probesNow.current[path]?.report
+      return r && r.status === 'ok' ? r : null
+    },
     blocks,
     unanswered,
     checking,

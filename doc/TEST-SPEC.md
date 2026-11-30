@@ -472,7 +472,10 @@ workflow, argv and outputs by option. Two modes use them:
 
 - **History replay.** Each run becomes a record of the simulated backend
   whose files are the real ones. History › Open shows it the way the app shows
-  a finished run (`useRun.showRecord`). The oracle then checks visibility and
+  a finished run (`useRun.showRecord`). The record carries the snapshot of
+  the input check the app keeps when a run starts (`inputCheck`, #172, owner
+  decision 18), built from the real CLI's `-probe_input` of the run's input
+  (kept as `_probe.jsonl`). The oracle then checks visibility and
   numbers, in Chromium and WebKit, in dark and light, and at 960×600. It also
   checks that every control in Results has an accessible name.
 - **Live replay.** The workflow is started in Setup (task tile, Choose file…,
@@ -802,11 +805,12 @@ implement yet. While a decision is pending, the decisions test in
 failing. Since the integration branch of #163–#169 the species decisions
 are enforced (the decisions tests, the species number check, and the unit
 tests of the one species rule, `results/speciesRule.ts`, imported by Results
-and Setup), and so is "no verdict". One entry stays pending:
-`qcProfileCentroid` for mzML input, where the CLI counts no profile MS2 (it
-does so only for mzPeak with Profile picking) and the QC page therefore says
-"Profile or centroided: not counted for this run"; the owner decides whether
-the page shows the input probe's spectrum type instead.
+and Setup), and so is "no verdict". Since #172 (1.16.7) none is pending:
+for mzML and MGF input, where the CLI counts no profile MS2 (it does so only
+for mzPeak with Profile picking), the QC page and the Overview's QC note say
+the spectrum types of the input check the run was started with, a snapshot
+its record keeps ("Centroided (input check at run start)"; owner decision 18),
+and "not counted for this run" for a run without one.
 
 | ID | Item |
 |---|---|
@@ -869,7 +873,7 @@ the page shows the input probe's spectrum type instead.
   `KNOWN_GAPS` is empty (D-01 fixed by #164), the reopened run's Overview
   reads its kept log lines (D-02 fixed by #165), the atomic-write items are
   enforced (#168), and `PENDING_DECISIONS` is false but for
-  `qcProfileCentroid` (mzML, owner).
+  `qcProfileCentroid` (mzML), which #172 (1.16.7) made false too.
 - Follow-ups:
   - **#165.** Re-run `oracle.test.mjs` and the live replay after any change
     to `products.ts`, `tasks.ts` or the bridges, because the workflow

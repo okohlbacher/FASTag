@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { flushSync } from 'react-dom'
-import type { BinaryInfo } from './types'
+import type { BinaryInfo, InputCheck } from './types'
 import { inertDependency, masters, type Conflict } from './paramLayout'
 import HelpView from './help/HelpView'
 import { closeHelp, openHelp, useHelp } from './help/link'
@@ -45,6 +45,7 @@ import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
 import RunningPanel from './results/RunningPanel'
 import { buildOverview, type TileAction } from './results/overview'
+import { inputCheckOf, typesOfCheck } from './results/qcModel'
 import { reconExtend, reconRerun } from './results/ReconView'
 import { useInspector } from './inspector/useInspector'
 import { AfterRunPanel, PreStartPanel, focusHeldCheck } from './inspector/InspectorPanel'
@@ -174,8 +175,12 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   taskRef.current = session.task
   // useBatchChecks' beforeJob, for the batch loop's check before each job.
   const beforeJob = useRef<(input: string) => Promise<string | null>>(async () => null)
+  // The input check's answer on an input as a run starts (#172, owner
+  // decision 18): the form's own probe, else the batch checks' (set below).
+  const inputCheck = useRef<(input: string, batch: boolean) => InputCheck | null>(() => null)
   const run = useRun(session, viewStore, {
     beforeJob: (i) => beforeJob.current(i),
+    inputCheck: (i, b) => inputCheck.current(i, b),
     onStart: () => setView('results'),
     // A Mass-shift survey without a database wrote the tags only: no Mass shifts tab to land on.
     landing: (wf, params) => (wf === 'mass-shift' && params && !params['recon_out'] ? null : wf ? (LANDING_TAB[wf as TaskId] ?? null) : null),
@@ -220,6 +225,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // holds a run on a file it would not read (Codex finding 5).
   const runForm = useMemo(() => runValues(taskById(session.task ?? ''), values), [session.task, values])
   const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok })
+  // Run QC and the Overview say profile or centroided from the snapshot of
+  // the input check the run was started with (#172, owner decision 18):
+  // the run's record, reply or batch job keeps it; none, "not counted".
+  const shownCheck = run.shown?.inputCheck ?? null
+  const shownSpectrumTypes = useMemo(() => typesOfCheck(shownCheck, run.shown?.input ?? ''), [shownCheck, run.shown?.input])
   // The checks before a batch (M1): each file not run yet, probed as a
   // single input is; they hold the batch's Run as they hold a single run.
   // Every job not done is checked; each pass is held only by the checks of
@@ -233,6 +243,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // data, engine options) hold a batch as they hold a single run.
   const settingsChecks = useMemo(() => inspector.pre.checks.filter((c) => SETTINGS_CHECK.test(c.id)), [inspector.pre.checks])
   const batchChecks = useBatchChecks({ inputs: toCheckList, values: runForm, binOk: !!bin?.ok, active: (session.mode === 'batch' || jobs.length > 0) && !batchRunning, settings: settingsChecks })
+  // A batch job keeps its batch check's answer (read again when the file
+  // changed), a single run the form's own (review: never the other's).
+  inputCheck.current = (i, b) => inputCheckOf(i, b ? batchChecks.reportOf(i) : inspector.reportOf(i))
   const remainingHeld = batchChecks.heldFor(remainingFiles)
   const retryHeld = batchChecks.heldFor(failedFiles)
   // A batch starts once its files are as they were checked: a file changed
@@ -395,6 +408,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // On a launch with no task confirmed yet, a file (picked, dropped, the
   // example) confirms the selected tile and opens Inputs.
   function setInputPath(p: string): void {
+    // The same file chosen again (it may have been replaced): checked again,
+    // so a run keeps the answer on the file as it is now (#172 review).
+    if (p === input) inspector.recheck()
     if (!session.taskConfirmed) {
       session.chooseTask(session.tile)
       session.setTaskConfirmed(true)
@@ -523,7 +539,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
               params: shown.params,
               input: shown.input,
               instrument: presetLabel,
-              ...(shown.texts ?? {})
+              ...(shown.texts ?? {}),
+              spectrumTypes: shownSpectrumTypes
             }),
             input: shown.input,
             params: shown.params,
@@ -536,7 +553,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
             locked: shown.input !== input || jobs.length > 0 || !run.shownRerunnable
           }
         : null,
-    [shown, presetLabel, input, jobs.length, run.reports.missing, run.shownRerunnable]
+    [shown, presetLabel, input, jobs.length, run.reports.missing, run.shownRerunnable, shownSpectrumTypes]
   )
 
   // An Overview tile's action: the option on in the form, and the run again
@@ -641,14 +658,60 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
 
   // A parameter chosen in the search: open its section, focus its field (or,
   // while the field is inert, the switch it waits for).
+  // A hit on a fresh launch confirms the selected tile: the user is about
+  // to set something for it. The hit is then handled in the render that
+  // holds that task's form (#170): the inputs it offers and its values,
+  // not those of the task shown before (Identifications of Identifiability
+  // triage chosen over a confirmed Generate tags were never opened).
+  const [paramOnConfirm, setParamOnConfirm] = useState<{ hit: ParamHit; tile: TaskId } | null>(null)
+  // Each hit chosen counts: a deferred one yields to a newer one.
+  const paramSeq = useRef(0)
+  // The form's task now, for a deferred hit's timer.
+  const taskNow = useRef(session.task)
+  taskNow.current = session.task
+  useEffect(() => {
+    if (!paramOnConfirm || !session.taskConfirmed) return
+    // Another task came first (Undo, a History take-over): the hit is
+    // dropped, not kept for a later return to its tile.
+    if (session.task !== paramOnConfirm.tile) {
+      setParamOnConfirm(null)
+      return
+    }
+    const { hit } = paramOnConfirm
+    setParamOnConfirm(null)
+    const seq = paramSeq.current
+    // Out of the effect, and committed at once (flushSync), as the keydown
+    // handler's updates are: the input opened, the step or the Custom
+    // instrument shown before goToParam's timer looks for the control. An
+    // update made in an effect renders in a task of React's own, which a
+    // browser may run after that timer (WebKit did, #159).
+    // No cleanup: clearing the hit re-runs this effect, whose cleanup would
+    // cancel the timer before it fired.
+    // Not after a newer search hit (paramSeq).
+    // Not after a newer search hit (paramSeq), nor on another task's form.
+    const tile = paramOnConfirm.tile
+    setTimeout(() => {
+      if (paramSeq.current === seq && taskNow.current === tile) flushSync(() => goToParamRef.current(hit))
+    })
+  }, [paramOnConfirm, session.taskConfirmed, session.task])
   function chooseParam(hit: ParamHit): void {
+    paramSeq.current++
     setSearchOpen(false)
-    // A hit on a fresh launch confirms the selected tile: the user is
-    // about to set something for it.
-    if (!session.taskConfirmed) {
+    // On step 1 a tile selected and not confirmed yet (a cold launch, or
+    // another tile chosen over the confirmed task) is confirmed as Continue
+    // would (the form it replaces has its Undo): the hit is about it.
+    if (!session.taskConfirmed || (viewRef.current === 'setup' && session.step === 1 && session.tile !== session.task)) {
       session.chooseTask(session.tile)
       session.setTaskConfirmed(true)
+      setParamOnConfirm({ hit, tile: session.tile })
+      return
     }
+    goToParam(hit)
+  }
+  // The latest render's goToParam (its values and session), for the timer above.
+  const goToParamRef = useRef(goToParam)
+  goToParamRef.current = goToParam
+  function goToParam(hit: ParamHit): void {
     // An optional input of step 2 not opened yet: opened first.
     const primary = INPUTS[hit.name]?.partOf ?? hit.name
     const owner = session.task ? (taskById(session.task) ?? null) : null
@@ -658,6 +721,17 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     // Identifications): that input, opened, on Inputs.
     const waitsFor = inertDependency(hit.name, values)
     const inputMaster = waitsFor ? masters(waitsFor).find((n) => n in INPUTS) : undefined
+    // In Batch mode an input of one file only (Identifications) is not
+    // offered: Settings says so (SetupForm's wait note), the search goes there.
+    if (inputMaster && batchMode && INPUTS[inputMaster]?.oneFileOnly) {
+      session.setStep(3)
+      setTimeout(() => {
+        const el = document.querySelector<HTMLElement>('#step-3 .settings-wait')
+        el?.scrollIntoView?.({ block: 'center' })
+        el?.focus()
+      })
+      return
+    }
     if (inputMaster) {
       if (addable.includes(inputMaster)) session.revealInput(inputMaster)
       session.setStep(2)
@@ -1194,6 +1268,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                 openLog={openLog}
                 showFailure={jobs.length === 0}
                 overview={overview}
+                spectrumTypes={shownSpectrumTypes}
                 onOverviewAction={(a) => void overviewAction(a)}
                 spectrumSupport={spectrumSupport}
                 spectrumRun={spectrumRun}

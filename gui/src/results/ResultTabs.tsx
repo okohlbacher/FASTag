@@ -32,6 +32,7 @@ import SpectrumPanel, { type SpectrumSource, type SpectrumTarget } from '../spec
 import { SPECTRUM_NEEDS } from '../spectrum/support'
 import { NO_SPECTRA_FILE, SpectrumLinkContext, type SpectrumLink } from './spectrumLink'
 import { taskById } from '../setup/tasks'
+import type { SpectrumTypes } from './qcModel'
 
 // The order of every tab, after those a workflow puts first.
 // The Spectrum tab last: it opens from a table, as after a run (B m8).
@@ -65,6 +66,9 @@ export function tabsOf(has: Partial<Record<Tab, boolean>>, workflow?: string | n
 export type { WorkflowReports }
 
 export interface ResultTabsProps {
+  /// The spectrum types the input check found in the shown run's input
+  /// (Run QC, #172); null: not probed.
+  spectrumTypes?: SpectrumTypes | null
   // The CLI writes in place (older than 1.16.6, decision 17): no promise
   // that a failed run left earlier files as they were.
   inPlace?: boolean
@@ -601,6 +605,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
               path={wr[tab]!}
               gen={reports.workflowGen?.[tab]}
               files={tab === 'shortlist' ? wr.files : undefined}
+              spectrumTypes={tab === 'qc' ? (p.spectrumTypes ?? null) : undefined}
               openSpectrum={tab === 'triage' && spectrumOn ? (sp) => openSpectrum(sp, null) : undefined}
               params={tab === 'triage' ? (p.overview?.params ?? p.spectrumRun?.params ?? rec?.params ?? null) : undefined}
               summaryPath={tab === 'triage' ? wr.censusSummary : undefined}

@@ -87,7 +87,7 @@ export function CheckItem(p: {
   )
 }
 
-/// "Instrument: LTQ Orbitrap XL (detected from the probe): Ion trap CID 0.5 Da".
+/// "Instrument: LTQ Orbitrap XL · Ion trap CID 0.5 Da suggested (from the input check)".
 function DetectedLine(p: { detected: Detected; chosen: string; onUse?(id: string): void }): JSX.Element | null {
   const { detected } = p
   const preset = INSTRUMENTS.find((x) => x.id === detected.preset)
@@ -99,7 +99,7 @@ function DetectedLine(p: { detected: Detected; chosen: string; onUse?(id: string
         {preset ? (
           <>
             {' '}
-            · <strong>{presetText(preset)}</strong> <span className="chip">detected</span>
+            · <strong>{presetText(preset)}</strong> <span className="chip">suggested</span>
           </>
         ) : (
           detected.family === 'hybrid-ion-trap' && ' · its MS2 may be read in the ion trap or in the high-resolution analyser; the metadata do not say which'

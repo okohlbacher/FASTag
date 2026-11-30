@@ -37,7 +37,7 @@ export interface Product {
 export const PRODUCTS: readonly Product[] = [
   { param: 'out', label: 'Tags table', what: 'Every tag with its spectrum, masses and E-value.' },
   { param: 'proforma', label: 'ProForma column', what: 'Each tag as a ProForma 2.0 string, in the tags table.', column: true },
-  { param: 'usi_collection', label: 'USI column', what: 'Each spectrum as a Universal Spectrum Identifier; needs the PRIDE accession.', column: true },
+  { param: 'usi_collection', label: 'USI column', what: 'Each spectrum as a Universal Spectrum Identifier, with the data set\'s accession (a placeholder until it has one).', column: true },
   { param: 'out_spectra', label: 'Spectra with tags', what: 'The spectra that carry a reported tag, as mzML.' },
   { param: 'qc_out', label: 'QC report', what: 'MS/MS counts, resolution, charges, labels, tag yield and instrument.' },
   { param: 'recon_out', label: 'Tag placements', what: 'Each tag placed on the database, with the mass left at each end.', db: true },

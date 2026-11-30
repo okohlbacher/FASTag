@@ -226,6 +226,25 @@ export interface RunRecord {
   // The log lines its Overview reads (history.rs RunRecord.summary, D-02);
   // absent in older records.
   summary?: string[]
+  // The input check's answer on its input as the run started (#172, owner
+  // decision 18); absent in older records and when the check gave none.
+  inputCheck?: InputCheck | null
+}
+
+// The input check's (-probe_input) count of the MS2 spectrum types of a
+// run's input, as the app had it when the run started (history.rs
+// InputCheck): the snapshot Run QC shows.
+export interface InputCheck {
+  // The input it is about (the run's -in).
+  input: string
+  // The probe's file_format (mzML, MGF, mzPeak).
+  format?: string | null
+  // The MS2 spectra it read, and how many were centroided, profile, or of
+  // no stated type.
+  probed: number
+  centroid: number
+  profile: number
+  unknown: number
 }
 
 // The reply of `run` (fastag.rs RunStarted). The run's events come on the
@@ -239,6 +258,8 @@ export interface RunStarted {
   outputs?: ResolvedOutputs | null
   // The command line, binary first, for the failure banner's Copy command.
   command?: string[] | null
+  // The input check's snapshot the run's record keeps (RunRecord.inputCheck).
+  inputCheck?: InputCheck | null
 }
 
 // One log line as the CLI wrote it: its text, and true when on stderr.

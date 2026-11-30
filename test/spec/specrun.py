@@ -633,6 +633,17 @@ class Runner:
         }
         with open(os.path.join(dest, "replay.json"), "w", encoding="utf-8") as f:
             json.dump(man, f, indent=1)
+        # The input check the GUI runs on every input (-probe_input), for the
+        # replay's Run QC spectrum types (#172). A CLI without it writes none.
+        if "-in" in res["argv"]:
+            try:
+                r = subprocess.run([self.a.fastag, "-probe_input", res["argv"][res["argv"].index("-in") + 1]], cwd=res["dir"], capture_output=True, text=True,
+                                   timeout=120, env=self.env, stdin=subprocess.DEVNULL, encoding="utf-8", errors="replace")
+                if r.returncode == 0 and '"record":"end"' in r.stdout:
+                    with open(os.path.join(dest, "_probe.jsonl"), "w", encoding="utf-8") as f:
+                        f.write(r.stdout)
+            except (OSError, subprocess.TimeoutExpired):
+                pass
 
 
 class Skip(Exception):

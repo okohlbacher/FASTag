@@ -37,8 +37,7 @@ import type {
   TaxdbInfo,
   TaxonomyStatus,
   DataStatus,
-  TaxonomyDump
-} from '../types'
+  TaxonomyDump, InputCheck } from '../types'
 import runStartedFixture from './fixtures/run-started.json'
 import manifest from '../params.generated.json'
 import { tagsToDenovo } from '../export/denovo'
@@ -73,6 +72,8 @@ export interface RunCall {
   approved?: string[]
   // The inputs of the other jobs of a batch (fastag.rs RunParams.protect).
   protect?: string[]
+  // The input check's snapshot (fastag.rs RunParams.input_check).
+  inputCheck?: InputCheck
 }
 
 export interface ResultsQueryCall {
@@ -373,7 +374,8 @@ export function installMockBridge(): MockBridge {
       cleanup: r.cleanup ?? { removed: [], renamed: [], failed: [] },
       params: run.call.params,
       tags: null,
-      ...(typeof (run.call as { workflow?: unknown }).workflow === 'string' ? { workflow: (run.call as { workflow?: string }).workflow } : {})
+      ...(typeof (run.call as { workflow?: unknown }).workflow === 'string' ? { workflow: (run.call as { workflow?: string }).workflow } : {}),
+      ...(run.started.inputCheck ? { inputCheck: run.started.inputCheck } : {})
     })
   }
   const closeListeners: ((what: 'close' | 'quit') => void)[] = []
@@ -971,7 +973,9 @@ export function installMockBridge(): MockBridge {
         started: true,
         out: outputs.out,
         outputs,
-        command: [mock.binaryInfo.bin, '-in', call.in, '-out', outputs.out ?? '']
+        command: [mock.binaryInfo.bin, '-in', call.in, '-out', outputs.out ?? ''],
+        // As fastag.rs: kept only when it is about this run's input.
+        ...(call.inputCheck && call.inputCheck.input === call.in ? { inputCheck: call.inputCheck } : {})
       }
       runs.set(mock.lastRunId, { call, started, start: Date.now() })
       if (held) return new Promise<RunStarted>((resolve, reject) => held!.push((e) => (e ? reject(e) : resolve(started))))

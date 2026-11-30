@@ -9,6 +9,7 @@ import { EValue } from './ResultsTable'
 import ReportHeader from './results/ReportHeader'
 import { HelpLink } from './help/HelpLink'
 import { rankedBy, tiedLeaders } from './results/calls'
+import { commonName } from './results/commonNames'
 
 // Genera that turn up in almost any LC-MS/MS run regardless of the sample:
 // porcine trypsin, bovine serum, keratin from handling. Flagged so a user does
@@ -250,6 +251,7 @@ export default function SpeciesPanel({
           <span className="card-label">Most spectra: a ranking, not a detection</span>
           <div className="call">
             <span className={`taxon${da || low ? ' muted' : ''}`} title={da ? 'Unreliable at a fragment tolerance in Da' : low ? 'Too little evidence for a result' : undefined}>{tied.length > 1 ? 'No single leader' : <TaxonName t={top} />}</span>
+            {tied.length <= 1 && <Common t={top} />}
             {top.rank && <span className="rank">{top.rank} level</span>}
           </div>
           {tied.length > 1 && (
@@ -266,7 +268,8 @@ export default function SpeciesPanel({
             <span title={top.q === null ? Q_NA_TITLE : Q_TITLE}>q <QValue q={top.q} /></span>
             {next && (
               <>
-                {' '}· next: <TaxonName t={next} /> at {relOf(next)} % of its evidence
+                {' '}· next: <TaxonName t={next} />
+                <Common t={next} /> at {relOf(next)} % of its evidence
               </>
             )}
           </div>
@@ -361,6 +364,7 @@ export default function SpeciesPanel({
                     >
                       <TaxonName t={t} />
                     </button>
+                    <Common t={t} />
                     {flag && (
                       <span className="chip warn contam" title={`Common contaminant: ${flag}`}>
                         <IconFlag />
@@ -425,6 +429,11 @@ const Q_TITLE =
 /// Genus and species names are italic, as taxonomy writes them.
 function TaxonName({ t }: { t: Taxon }): JSX.Element {
   return t.rank === 'genus' || t.rank === 'species' ? <em>{t.name}</em> : <>{t.name}</>
+}
+/// The common name after a taxon (results/commonNames.ts), when it has one.
+function Common({ t }: { t: Taxon }): JSX.Element | null {
+  const c = commonName(t.name)
+  return c ? <span className="common muted"> ({c})</span> : null
 }
 
 /// A q-value as the other tables write small values: 2.4 × 10⁻⁵ below

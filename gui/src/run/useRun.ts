@@ -7,7 +7,7 @@
 
 import { LAST_WORKFLOW, runValues, taskById } from '../setup/tasks'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dispatch, type SetStateAction } from 'react'
-import type { LogLine, ResolvedOutputs, RunRecord, RunResult, SpeciesReport } from '../types'
+import type { LogLine, ResolvedOutputs, RunRecord, RunResult, SpeciesReport, InputCheck } from '../types'
 import { recordOutputs } from '../shell/HistoryView'
 import { newJobId, runJob, type Job as RunJob, type JobAction } from '../runJob'
 import { conflicts, inertBecause, isChanged, PARAM_BY_NAME, RENDERED, sentValues } from '../paramLayout'
@@ -154,6 +154,9 @@ export interface RunHooks {
   // disk since its checks, or its own checks hold it), or null: the pass
   // stops before it (review rounds 8 and 9).
   beforeJob?(input: string): Promise<string | null>
+  // The input check's answer on @p input as a run of it starts (#172, owner
+  // decision 18), or null: the run's record keeps it as Run QC's snapshot.
+  inputCheck?(input: string, batch: boolean): InputCheck | null
 }
 
 // The workflow a run was sent with: a Re-run's is its record's, not the
@@ -520,7 +523,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     overwrite = false,
     call?: Record<string, unknown>,
     approved?: string[]
-  ): Promise<RunResult & { outputs?: ResolvedOutputs; ms: number; params: Record<string, unknown>; log: LogStore }> {
+  ): Promise<RunResult & { outputs?: ResolvedOutputs; ms: number; params: Record<string, unknown>; log: LogStore; inputCheck: InputCheck | null }> {
     return new Promise((settle) => {
       const id = newJobId()
       const log = createLogStore()
@@ -528,6 +531,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       const at = Date.now()
       // The run's Done has come (so a failed reply is not "could not start").
       let gotDone = false
+      // The input check's snapshot the backend kept for the run (its reply).
+      let inputCheck: InputCheck | null = null
       const onChange = (job: RunJob, a: JobAction): void => {
         if (a.type === 'EVENT' && a.event.kind === 'log') {
           // Into the log store only: no React state changes, so only the
@@ -537,6 +542,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
           return
         }
         if (a.type === 'REPLY') {
+          inputCheck = a.reply.inputCheck ?? null
           command.current = job.command
           if (!a.reply.started) log.reset([`FASTag could not start: ${a.reply.reason ?? 'no reason given'}`])
         } else if (a.type === 'REJECTED') {
@@ -561,7 +567,11 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       inHelp.current = false
       notes.current = []
       cancelled.current = false
-      const sent = call ?? withWorkflow(runParams(inFile, outFile, overrides))
+      // With the input check's answer on the input now (a batch job's too,
+      // taken as its job starts): none when the check has not answered.
+      const base = call ?? withWorkflow(runParams(inFile, outFile, overrides))
+      const check = hooks.inputCheck?.(inFile, typeof base['batch'] === 'string') ?? null
+      const sent = check ? { ...base, inputCheck: check } : base
       // The backend replaces only the files the question named (approved).
       const params = overwrite ? { ...sent, overwrite: true, ...(approved ? { approved } : {}) } : sent
       dispatch({ type: 'RUN_START', id, input: inFile, out: outFile, params, at, log, speciesOn: speciesOf(params) })
@@ -581,7 +591,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
           notes: notes.current.slice()
         })
         if (currentJob.current?.job().id === id) currentJob.current = null
-        settle({ ...r, outputs: j.outputs, ms: Date.now() - at, params, log })
+        settle({ ...r, outputs: j.outputs, ms: Date.now() - at, params, log, inputCheck })
       })
     })
   }
@@ -590,7 +600,11 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // (ResolvedOutputs): the renderer never derives an output path itself.
   //
   // @p ran: what the run was sent and its log, for the Overview.
-  async function showResults(inFile: string, outputs: ResolvedOutputs, ran?: { params: Record<string, unknown>; log: LogStore }): Promise<void> {
+  async function showResults(
+    inFile: string,
+    outputs: ResolvedOutputs,
+    ran?: { params: Record<string, unknown>; log: LogStore; inputCheck?: InputCheck | null }
+  ): Promise<void> {
     const outFile = outputs.out
     if (!outFile) {
       // Done without outputs: the reply that names them never came.
@@ -694,7 +708,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       const sentParams = (ran.params['params'] ?? {}) as Record<string, unknown>
       dispatch({
         type: 'SHOWN',
-        shown: { input: inFile, params: sentParams, log: ran.log.get(), reports: rep.reports, species, out: outFile, workflow: runWorkflow ?? undefined, census, texts }
+        shown: { input: inFile, params: sentParams, log: ran.log.get(), reports: rep.reports, species, out: outFile, workflow: runWorkflow ?? undefined, census, texts, inputCheck: ran.inputCheck ?? null }
       })
       const landing = hooks.landing?.(runWorkflow, sentParams)
       if (landing) {
@@ -1096,8 +1110,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   function showJob(j: BatchJob): void {
     if (!j.outputs) return
     setTab('results')
-    const params = state.jobs.find((x) => x.batch && x.input === j.input)?.params
-    showResults(j.input, j.outputs, params && j.log ? { params, log: j.log } : undefined).catch(logResultsError)
+    const sj = state.jobs.find((x) => x.batch && x.input === j.input)
+    const params = sj?.params
+    showResults(j.input, j.outputs, params && j.log ? { params, log: j.log, inputCheck: sj?.inputCheck ?? null } : undefined).catch(logResultsError)
   }
 
   // A recorded run opened from History (use case 8): its tags, the reports
@@ -1142,7 +1157,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     }
     // Its log as the record keeps it (D-02): the Overview's MS2, glyco and
     // acquisition lines of a run reopened from History.
-    await showResults(shown.input, outputs, { params: call, log: createLogStore(shown.summary ?? []) }).catch(logResultsError)
+    await showResults(shown.input, outputs, { params: call, log: createLogStore(shown.summary ?? []), inputCheck: shown.inputCheck ?? null }).catch(logResultsError)
     if (shown !== r || reportsReplaced.length || reportsTouched.length)
       dispatch({
         type: 'RESULTS',
