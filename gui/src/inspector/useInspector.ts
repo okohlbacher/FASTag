@@ -31,6 +31,9 @@ export type ProbeState = 'none' | 'pending' | 'ok' | 'failed' | 'changed'
 /// other (.raw, .d) is not probed for the run shown.
 export const probeable = (path: string): boolean => /\.(mzml|mzpeak|mgf)[\\/]?$/i.test(path.trim())
 const SUPERSEDED = /superseded by a newer probe/
+/// A probe cut by another one is asked again this often, this much later.
+export const PROBE_RETRIES = 3
+const PROBE_RETRY_MS = 400
 
 export interface Inspector {
   caps: CliCapabilities | null
@@ -54,9 +57,9 @@ export interface Inspector {
   // proteome (DataStatus.autoDbFree false). False while unknown, and for an
   // engine that does not say (no -data_paths).
   legacyAuto: boolean
-  // The probe of @p path (the form's input or the run shown), null while
-  // it is not known or the probe failed.
-  probeOf(path: string): ProbeReport | null
+  // The probe of the run shown (its input), null while it is not known, the
+  // probe failed or the file changed since the run.
+  shownReport: ProbeReport | null
   // Where the probe of the run shown stands (pending while it waits for the
   // form's own probe, which the backend would otherwise cancel).
   shownProbe: ProbeState
@@ -155,38 +158,63 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     }
   }, [binOk])
 
-  // The spectra file: once per input (and per "Check again").
+  // The spectra file: once per input (and per "Check again"). The backend
+  // runs one spectra probe at a time and kills the older (inspect.rs
+  // PROBE_GEN); one cut by another caller (the run shown, a batch check)
+  // while it was still wanted is asked again, at most PROBE_RETRIES times.
+  const [formInFlight, setFormInFlight] = useState('')
+  // Retries are counted per input and Check again (a new one starts at 0
+  // without re-running the probe).
+  const formKey = `${input}\u0000${generation}`
+  const [formRetry, setFormRetry] = useState<{ key: string; n: number }>({ key: '', n: 0 })
+  const formRetries = formRetry.key === formKey ? formRetry.n : 0
   useEffect(() => {
     if (!input || !caps?.probeInput) return
     let live = true
+    setFormInFlight(input)
+    const settle = (p: Probed): void => {
+      if (!live) return
+      setProbes((m) => ({ ...m, [input]: p }))
+      setFormInFlight((f) => (f === input ? '' : f))
+    }
     window.fastag
       .probeInput(input, null)
       .then((r) => {
         if (!live) return
-        const p: Probed = r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }
-        setProbes((m) => ({ ...m, [input]: p }))
+        if (!r.ok && SUPERSEDED.test(r.reason ?? '') && formRetries < PROBE_RETRIES) {
+          setTimeout(() => live && setFormRetry({ key: formKey, n: formRetries + 1 }), PROBE_RETRY_MS)
+          return
+        }
+        settle(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) })
       })
-      .catch((e: unknown) => live && setProbes((m) => ({ ...m, [input]: { error: e instanceof Error ? e.message : String(e) } })))
+      .catch((e: unknown) => settle({ error: e instanceof Error ? e.message : String(e) }))
     return () => {
       live = false
+      setFormInFlight((f) => (f === input ? '' : f))
     }
     // generation: Check again.
-  }, [input, caps?.probeInput, generation])
+  }, [input, caps?.probeInput, generation, formRetries])
 
-  // The input of the run shown, once per path, when it is not the form's
-  // (a run reopened from History, a batch file). A file that is gone reads
-  // as a failed probe: its spectrum types stay unknown.
-  // The backend runs one spectra probe at a time and kills the older one
-  // (inspect.rs PROBE_GEN): this one waits until the form's input has its
-  // answer, and one that the form's probe superseded is asked again.
-  const shownProbed = !!shown && shown in probes
-  const formPending = !!input && !!caps?.probeInput && !(input in probes)
-  const [shownRetry, setShownRetry] = useState(0)
+  // The input of the run shown (a run reopened from History, a batch job,
+  // the last run), in a cache of its own keyed by path and the run's start:
+  // a probe answers what the file holds now, so when the file was modified
+  // after the run started it is not probed (changed). The form's probe
+  // stands in only for the run just made of the form's input in this
+  // session (no start known). It waits while the form's own probe is on
+  // its way, and one that was cut is asked again (bounded, delayed: the
+  // batch checks retry too).
+  const shownKey = shown ? `${shown}\u0000${shownSince ?? ''}` : ''
+  const useForm = !!shown && shown === input && shownSince == null
+  const [shownProbes, setShownProbes] = useState<Record<string, Probed>>({})
+  const [shownRetry, setShownRetry] = useState<{ key: string; n: number }>({ key: '', n: 0 })
+  const shownProbed = !!shownKey && shownKey in shownProbes
+  const formBusy = !!formInFlight || (!!input && !!caps?.probeInput && !(input in probes))
+  const retries = shownRetry.key === shownKey ? shownRetry.n : 0
   useEffect(() => {
-    if (!shown || shown === input || shownProbed || !caps?.probeInput || formPending) return
+    if (!shownKey || useForm || shownProbed || !caps?.probeInput || formBusy) return
     let live = true
     const settle = (p: Probed): void => {
-      if (live) setProbes((m) => ({ ...m, [shown]: p }))
+      if (live) setShownProbes((m) => ({ ...m, [shownKey]: p }))
     }
     void (async () => {
       if (shownSince != null && typeof window.fastag.pathStatus === 'function') {
@@ -198,7 +226,10 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
       try {
         const r = await window.fastag.probeInput(shown, null)
         if (!live) return
-        if (!r.ok && SUPERSEDED.test(r.reason ?? '')) return setShownRetry((n) => n + 1)
+        if (!r.ok && SUPERSEDED.test(r.reason ?? '') && retries < PROBE_RETRIES) {
+          setTimeout(() => live && setShownRetry({ key: shownKey, n: retries + 1 }), PROBE_RETRY_MS)
+          return
+        }
         settle(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) })
       } catch (e: unknown) {
         settle({ error: e instanceof Error ? e.message : String(e) })
@@ -207,7 +238,8 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     return () => {
       live = false
     }
-  }, [shown, input, shownProbed, caps?.probeInput, formPending, shownSince, shownRetry])
+  }, [shownKey, useForm, shownProbed, caps?.probeInput, formBusy, retries])
+  const shownEntry: Probed | undefined = !shown ? undefined : useForm ? probes[input] : shownProbes[shownKey]
 
   // The FASTA: debounced, and only a path that names a FASTA file.
   const fk = fastaKey(input, fasta)
@@ -262,19 +294,16 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     caps,
     pre,
     legacyAuto: data?.autoDbFree === false,
-    probeOf: (path) => {
-      const r = path ? probes[path]?.report : undefined
-      return r && r.status === 'ok' ? r : null
-    },
+    shownReport: shownEntry?.report?.status === 'ok' ? shownEntry.report : null,
     shownProbe: !shown
       ? 'none'
-      : !(shown in probes)
-        ? caps?.probeInput
+      : !shownEntry
+        ? caps?.probeInput !== false && (caps === null ? binOk : caps.probeInput)
           ? 'pending'
           : 'none'
-        : probes[shown].changed
+        : shownEntry.changed
           ? 'changed'
-          : probes[shown].report?.status === 'ok'
+          : shownEntry.report?.status === 'ok'
             ? 'ok'
             : 'failed',
     blocks,

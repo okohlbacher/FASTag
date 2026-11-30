@@ -122,6 +122,7 @@ describe('#175 C-m7: the QC tooltips in the page notation', () => {
     // A file name keeps its characters; a timestamp keeps its fraction.
     expect(prose('The spectra were read from Run<=5%20-2026-11-30T13:00:00Z.mzML.')).toBe('The spectra were read from Run<=5%20-2026-11-30T13:00:00Z.mzML.')
     expect(prose('Started 2026-11-30T13:00:00.124Z.')).toBe('Started 2026-11-30 13:00:00.124 UTC.')
+    expect(prose('The spectra were read from sample 20%.mzML.')).toBe('The spectra were read from sample 20%.mzML.')
     const rows = velosQc
       .split('\n')
       .slice(1)

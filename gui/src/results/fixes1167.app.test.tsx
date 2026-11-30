@@ -9,7 +9,7 @@ import type { RunRecord } from '../types'
 import { click, flush, goTo, pickSingle, renderColdApp, runButton, chooseTask } from '../testing/render'
 import qcTsv from '../fixtures/cli-1.15/ecoli_ms2_small_0.3da.qc.tsv?raw'
 import ecoliProbe from '../fixtures/probe/ecoli_ms2_small.probe.jsonl?raw'
-import { probeTypeLine, profileLine, spectrumTypesOf } from './qcModel'
+import { probeTypeLine, profileLine, reportCountsProfile, spectrumTypesOf } from './qcModel'
 
 const CENTROIDED = 'Centroided (from the input check): all 139 MS2 spectra it read are centroided.'
 const strip = (): string => document.querySelector('.qc-strip')?.textContent ?? ''
@@ -126,6 +126,49 @@ describe('#172: profile or centroided from the input check', () => {
     await openHistoryRun()
     await waitFor(() => expect(strip()).toContain('Its input file was modified after the run started'))
     expect(mock.probeCalls.map((c) => c.input)).not.toContain('/old/a.mzML')
+  })
+
+  it('a History run of the form\'s own input, modified since the run: not the form\'s probe, "modified"', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+    withProbe(mock)
+    mock.probeOutputs['/old/a.mzML'] = ecoliProbe
+    mock.history = [rec('/old/a.mzML')]
+    const status = mock.pathStatus
+    mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => ({ ...x, mtime: 5_000 })))
+    await renderColdApp(mock)
+    await chooseTask('Run QC')
+    // The same path in Setup, probed now (the file as it is today).
+    await pickSingle(mock, '/old/a.mzML')
+    await waitFor(() => expect(mock.probeCalls.map((c) => c.input)).toEqual(['/old/a.mzML']))
+    await openHistoryRun()
+    await waitFor(() => expect(strip()).toContain('Its input file was modified after the run started'))
+    expect(strip()).not.toContain(CENTROIDED)
+  })
+
+  it("the form's probe, cut by another one, is asked again; Setup is not left unchecked", async () => {
+    const mock = installMockBridge()
+    withProbe(mock)
+    mock.probeOutputs['/d/new.mzML'] = ecoliProbe
+    const probe = mock.probeInput
+    let cut = 1
+    mock.probeInput = (input, fasta) =>
+      cut-- > 0
+        ? (mock.probeCalls.push({ input, fasta }), Promise.resolve({ supported: true, ok: false, code: null, timed_out: false, stdout: '', reason: 'superseded by a newer probe' }))
+        : probe(input, fasta)
+    await renderColdApp(mock)
+    await chooseTask('Run QC')
+    await pickSingle(mock, '/d/new.mzML')
+    await waitFor(() => expect(mock.probeCalls.map((c) => c.input)).toEqual(['/d/new.mzML', '/d/new.mzML']), { timeout: 3000 })
+    await flush()
+    expect(document.body.textContent).not.toMatch(/Not checked before the run/)
+  })
+
+  it('an mzPeak run whose report counts profile MS2 is not probed', () => {
+    const mz = ['section\tkey\tvalue\tn\tdescription', 'run\tinput\trun.mzpeak\t-\t-', 'run\tpick_profile\tlegacy\t-\t-', 'run\tprofile_ms2_picked\t0\t0\t-'].join('\n')
+    expect(reportCountsProfile(mz)).toBe(true)
+    expect(reportCountsProfile(mz.replace('legacy', 'off'))).toBe(false)
+    expect(reportCountsProfile(qcTsv)).toBe(false)
   })
 
   it("the shown run's probe waits for the form's own (the backend runs one at a time and cancels the older)", async () => {

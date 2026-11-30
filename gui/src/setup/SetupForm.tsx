@@ -552,7 +552,7 @@ export default function SetupForm({
           <>
             <input
               className="usi-acc"
-              aria-label="PRIDE accession for the USI column"
+              aria-label="Data set accession for the USI column"
               aria-describedby="usi-h"
               value={String(values['usi_collection'] ?? '')}
               onChange={(e) => setValue('usi_collection', e.target.value)}
@@ -565,7 +565,7 @@ export default function SetupForm({
               }}
             />
             <span id="usi-h" className="product-note">
-              {String(values['usi_collection']).trim() === USI_PLACEHOLDER ? 'the placeholder until the data set has a PXD accession' : 'the data set accession'}
+              {String(values['usi_collection']).trim() === USI_PLACEHOLDER ? 'the placeholder until the data set has an accession (PXD…, MSV…)' : 'the data set accession'}
             </span>
           </>
         )}
@@ -1407,11 +1407,11 @@ export default function SetupForm({
   const batchOnly = batch ? waitedInputs.filter((m) => INPUTS[m]?.oneFileOnly) : []
   const waitNote =
     waitingBasic.length > 0 && batchOnly.length > 0 ? (
-      <p className="hint settings-wait" role="note">
+      <p className="hint settings-wait" role="note" tabIndex={-1}>
         {andList(waitingBasic.map(humanName))} {waitingBasic.length === 1 ? 'waits' : 'wait'} for {andList(batchOnly.map(inputName))}. {INPUTS[batchOnly[0]]?.oneFileOnly}
       </p>
     ) : waitingBasic.length > 0 && waitedInputs.length > 0 ? (
-      <p className="hint settings-wait" role="note">
+      <p className="hint settings-wait" role="note" tabIndex={-1}>
         {andList(waitingBasic.map(humanName))} {waitingBasic.length === 1 ? 'waits' : 'wait'} for {andList(waitedInputs.map(inputName))} in Inputs:{' '}
         {waitingBasic.length === 1 ? 'it shows' : 'they show'} here once {waitedInputs.length === 1 ? 'it is' : 'they are'} added.{' '}
         {waitedInputs.map((m) => (

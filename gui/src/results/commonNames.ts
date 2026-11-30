@@ -20,7 +20,7 @@ const COMMON: Readonly<Record<string, string>> = {
   Felis: 'cats',
   Macaca: 'macaques',
   Gallus: 'junglefowl and chickens',
-  Danio: 'zebrafish',
+  Danio: 'danios, zebrafish among them',
   Xenopus: 'clawed frogs',
   Drosophila: 'fruit flies',
   Saccharomyces: 'budding yeasts',

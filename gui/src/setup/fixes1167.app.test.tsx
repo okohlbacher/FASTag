@@ -40,4 +40,15 @@ describe('#170: the parameter search on a cold launch works on the tile it confi
     await waitFor(() => expect(document.activeElement?.id).toBe('p-census_ids'))
     expect(shownStep()).toBe('2')
   })
+
+  it('a confirmed task with another tile selected on step 1: the hit confirms that tile (kimi, round 2)', async () => {
+    const mock = installMockBridge()
+    await renderColdApp(mock)
+    await click(screen.getByRole('button', { name: 'Continue with Generate tags ›' }))
+    await click(document.querySelector<HTMLElement>('nav[aria-label="Setup steps"] button[data-step-btn="1"]')!)
+    await click(tile('Identifiability triage'))
+    await search('census_ids')
+    await waitFor(() => expect(document.activeElement?.id).toBe('p-census_ids'))
+    expect(tile('Identifiability triage').getAttribute('aria-current')).toBe('true')
+  })
 })

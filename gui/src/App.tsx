@@ -45,7 +45,7 @@ import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
 import RunningPanel from './results/RunningPanel'
 import { buildOverview, type TileAction } from './results/overview'
-import { spectrumTypesOf, type SpectrumEvidence } from './results/qcModel'
+import { reportCountsProfile, spectrumTypesOf, type SpectrumEvidence } from './results/qcModel'
 import { reconExtend, reconRerun } from './results/ReconView'
 import { useInspector } from './inspector/useInspector'
 import { AfterRunPanel, PreStartPanel, focusHeldCheck } from './inspector/InspectorPanel'
@@ -222,9 +222,11 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const runForm = useMemo(() => runValues(taskById(session.task ?? ''), values), [session.task, values])
   // The input of the run shown is probed too when it has a QC report: Run QC
   // and the Overview say its spectrum types from the input check (#172).
-  const shownQcInput = run.shown?.texts?.qc ? run.shown.input : ''
+  // Not when the report counts them itself (mzPeak with picking on): no
+  // probe for nothing.
+  const shownQcInput = run.shown?.texts?.qc && !reportCountsProfile(run.shown.texts.qc) ? run.shown.input : ''
   const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok, shown: shownQcInput, shownSince: run.shown?.start })
-  const shownReport = inspector.probeOf(shownQcInput)
+  const shownReport = inspector.shownReport
   const shownSpectra = shownReport?.spectra
   const shownFormat = shownReport?.fileFormat ?? null
   const shownState = inspector.shownProbe
@@ -663,6 +665,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const [paramOnConfirm, setParamOnConfirm] = useState<{ hit: ParamHit; tile: TaskId } | null>(null)
   // Each hit chosen counts: a deferred one yields to a newer one.
   const paramSeq = useRef(0)
+  // The form's task now, for a deferred hit's timer.
+  const taskNow = useRef(session.task)
+  taskNow.current = session.task
   useEffect(() => {
     if (!paramOnConfirm || !session.taskConfirmed) return
     // Another task came first (Undo, a History take-over): the hit is
@@ -682,14 +687,19 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     // No cleanup: clearing the hit re-runs this effect, whose cleanup would
     // cancel the timer before it fired.
     // Not after a newer search hit (paramSeq).
+    // Not after a newer search hit (paramSeq), nor on another task's form.
+    const tile = paramOnConfirm.tile
     setTimeout(() => {
-      if (paramSeq.current === seq) flushSync(() => goToParamRef.current(hit))
+      if (paramSeq.current === seq && taskNow.current === tile) flushSync(() => goToParamRef.current(hit))
     })
   }, [paramOnConfirm, session.taskConfirmed, session.task])
   function chooseParam(hit: ParamHit): void {
     paramSeq.current++
     setSearchOpen(false)
-    if (!session.taskConfirmed) {
+    // On step 1 a tile selected and not confirmed yet (a cold launch, or
+    // another tile chosen over the confirmed task) is confirmed as Continue
+    // would (the form it replaces has its Undo): the hit is about it.
+    if (!session.taskConfirmed || (viewRef.current === 'setup' && session.step === 1 && session.tile !== session.task)) {
       session.chooseTask(session.tile)
       session.setTaskConfirmed(true)
       setParamOnConfirm({ hit, tile: session.tile })
@@ -710,6 +720,17 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     // Identifications): that input, opened, on Inputs.
     const waitsFor = inertDependency(hit.name, values)
     const inputMaster = waitsFor ? masters(waitsFor).find((n) => n in INPUTS) : undefined
+    // In Batch mode an input of one file only (Identifications) is not
+    // offered: Settings says so (SetupForm's wait note), the search goes there.
+    if (inputMaster && batchMode && INPUTS[inputMaster]?.oneFileOnly) {
+      session.setStep(3)
+      setTimeout(() => {
+        const el = document.querySelector<HTMLElement>('#step-3 .settings-wait')
+        el?.scrollIntoView?.({ block: 'center' })
+        el?.focus()
+      })
+      return
+    }
     if (inputMaster) {
       if (addable.includes(inputMaster)) session.revealInput(inputMaster)
       session.setStep(2)

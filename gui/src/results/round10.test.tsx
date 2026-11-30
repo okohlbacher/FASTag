@@ -118,7 +118,7 @@ describe('round 10, 8: the needs sentence names what its buttons turn on', () =>
 })
 
 describe('round 10, 9: each confidence column names its scale', () => {
-  it('percent for the residues, 0–1 for the steps', () => {
+  it('percent for the residues and, since C-M5 (1.16.7), for the steps', () => {
     expect(columnLabel('res_conf')).toBe('Residue conf. (%)')
     expect(columnLabel('min_conf')).toBe('Min. conf. (%)')
     expect(columnLabel('mean_conf')).toBe('Mean conf. (%)')

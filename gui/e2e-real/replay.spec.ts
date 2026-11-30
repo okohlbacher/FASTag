@@ -265,6 +265,9 @@ test.describe('real-output replay', () => {
     test.skip(!qc, 'no QC replay')
     await load(page, qc!)
     await page.locator('#tab-qc').click()
+    // Read once the report and the input check have answered.
+    await expect(page.locator('#tabpanel .qc-strip')).toBeVisible()
+    await expect(page.locator('#tabpanel')).not.toContainText(/Reading…|checking the input file/)
     const text = await page.locator('#tabpanel').innerText()
     // An affirmative verdict, not the page's own "not a verdict" line.
     const verdict = /\b(verdict:|run (passes|fails|passed|failed)|(good|poor|bad|acceptable|unusable|excellent) (run|quality)|quality: (good|poor|bad|excellent))/i.exec(text)

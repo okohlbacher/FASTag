@@ -590,6 +590,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // (ResolvedOutputs): the renderer never derives an output path itself.
   //
   // @p ran: what the run was sent and its log, for the Overview.
+  // When a run started, from its reply (its duration back from now).
+  const startOf = (r: { ms?: number }): number => Date.now() - Math.max(0, r.ms ?? 0)
   async function showResults(inFile: string, outputs: ResolvedOutputs, ran?: { params: Record<string, unknown>; log: LogStore; start?: number }): Promise<void> {
     const outFile = outputs.out
     if (!outFile) {
@@ -862,7 +864,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
           : {})
       }
     })
-    if (r.ok) await showResults(inFile, r.outputs ?? noOutputs, r).catch(logResultsError)
+    // Its start (the reply's duration back from now): Run QC does not
+    // describe an input modified after it (#172).
+    if (r.ok) await showResults(inFile, r.outputs ?? noOutputs, { ...r, start: startOf(r) }).catch(logResultsError)
     else if (!isCancelled(r)) failed(r, baseName(inFile))
     return true
   }
@@ -1004,12 +1008,12 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         if (stopAfter.current && i < queue.length - 1) {
           ended.stopped = true
           ended.left = queue.length - 1 - i
-          if (r.ok) await showResults(job.input, r.outputs ?? noOutputs, r).catch(logResultsError)
+          if (r.ok) await showResults(job.input, r.outputs ?? noOutputs, { ...r, start: startOf(r) }).catch(logResultsError)
           break
         }
         if (r.ok && i === queue.length - 1)
           // preview the last
-          await showResults(job.input, r.outputs ?? noOutputs, r).catch(logResultsError)
+          await showResults(job.input, r.outputs ?? noOutputs, { ...r, start: startOf(r) }).catch(logResultsError)
       }
       // The pane must not keep an older table as if it were this batch's:
       // name the job without tags, and a done one to select instead.
@@ -1096,8 +1100,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   function showJob(j: BatchJob): void {
     if (!j.outputs) return
     setTab('results')
-    const params = state.jobs.find((x) => x.batch && x.input === j.input)?.params
-    showResults(j.input, j.outputs, params && j.log ? { params, log: j.log } : undefined).catch(logResultsError)
+    const sj = state.jobs.find((x) => x.batch && x.input === j.input)
+    const params = sj?.params
+    showResults(j.input, j.outputs, params && j.log ? { params, log: j.log, ...(sj?.startedAt != null ? { start: sj.startedAt } : {}) } : undefined).catch(logResultsError)
   }
 
   // A recorded run opened from History (use case 8): its tags, the reports

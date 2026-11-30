@@ -1236,7 +1236,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
           >
             {(rowPos != null || meta != null) && (
               <>
-                <button type="button" className="secondary" style={unchosen} title="Copy the active row's shown cells, tab-separated (⌘C)" onClick={copyRow}>
+                <button type="button" className="secondary" style={unchosen} title="Copy the active row's shown columns, tab-separated, with the file's values (⌘C)" onClick={copyRow}>
                   Copy row
                 </button>
                 <button

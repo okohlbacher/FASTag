@@ -76,7 +76,7 @@ describe('products', () => {
     const usi = document.getElementById('out-usi_collection') as HTMLInputElement
     await click(usi)
     expect(usi.checked).toBe(true)
-    expect((screen.getByRole('textbox', { name: 'PRIDE accession for the USI column' }) as HTMLInputElement).value).toBe('USI000000')
+    expect((screen.getByRole('textbox', { name: 'Data set accession for the USI column' }) as HTMLInputElement).value).toBe('USI000000')
     await click(runButton())
     expect(mock.runCalls[0].params?.['usi_collection']).toBe('USI000000')
   })

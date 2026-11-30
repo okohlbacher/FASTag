@@ -96,6 +96,24 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   return `Profile, centroided before tagging: ${int(nPicked)} of ${int(profile)} MS2 spectra marked as profile were centroided by FASTag.`
 }
 
+/// The QC report's text says itself whether the MS2 were profile (profileLine
+/// uses its counts, not the input check): a Thermo .raw input, or counted
+/// profile rows on mzPeak with picking on or with n > 0.
+export function reportCountsProfile(text: string): boolean {
+  const rows = text
+    .split(/\r?\n/)
+    .map((l) => l.split('\t'))
+    .filter((c) => c.length >= 3)
+    .map((c) => ({ key: c[1], value: c[2], n: c[3] ?? '' }))
+  const get = (k: string) => rows.find((r) => r.key === k)
+  const input = (get('input')?.value ?? '').trim()
+  if (/\.raw$/i.test(input)) return true
+  const counted = get('profile_ms2_picked') ?? get('profile_ms2_kept')
+  if (!counted) return false
+  const picks = /\.mzpeak[\\/]?$/i.test(input) && (get('pick_profile')?.value ?? 'legacy').trim() !== 'off'
+  return picks || (num(counted.n) ?? 0) > 0
+}
+
 /// The spectrum types of the MS2 spectra the input check read (the probe's
 /// spectra record: ms2_probed, ms2_centroid, ms2_profile, ms2_type_unknown),
 /// and the input's format (the probe record's file_format).
@@ -172,7 +190,7 @@ export const prose = (t: string): string =>
     .replace(/ <= /g, ' ≤ ')
     .replace(/ >= /g, ' ≥ ')
     // A share ("20%"), not "%20" or "5%v/v".
-    .replace(/(\d)%(?=$|[\s.,;:)])/g, '$1 %')
+    .replace(/(\d)%(?=$|[\s,;:)]|\.(?:\s|$))/g, '$1 %')
     // A whole ISO timestamp as a word: its fraction kept, Z said as UTC.
     .replace(/(^|[\s(])(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?(Z)?(?=$|[\s.,;)])/g, (_m, pre: string, d: string, h: string, f?: string, z?: string) => `${pre}${d} ${h}${f ?? ''}${z ? ' UTC' : ''}`)
 
