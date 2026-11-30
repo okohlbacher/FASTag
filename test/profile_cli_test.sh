@@ -177,6 +177,7 @@ if "$BIN" -in "$SMALL" -out "$TMP/mk.tsv" -out_spectra "$TMP/prof.mzpeak" -threa
   fi
 else
   grep -qi 'no mzPeak support' "$TMP/mk.log" || { cat "$TMP/mk.log" >&2; fail "writing the profile archive failed"; }
+  [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ] && fail "FASTAG_BASELINE_REQUIRED=1 but the mzPeak baseline comparison cannot run (no mzPeak support in this build)"
   echo "profile_cli_test: mzPeak part skipped (no mzPeak support in this build)"
 fi
 

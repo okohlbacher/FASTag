@@ -59,7 +59,8 @@
 #   ADDED*    interface file = baseline + whole new options     pass
 #   PREFIX*   the baseline file is a byte prefix of the candidate's and the
 #             rest is rows a 1.12 item appends (the item adds its own check,
-#             e.g. #3a label_call rows in label.tsv); or (auto, delta.tsv,
+#             e.g. #3a label_call rows in label.tsv; in auto mode only for a
+#             baseline older than 1.12, before label_call); or (auto, delta.tsv,
 #             a baseline older than 1.16.0) the baseline's columns are the
 #             candidate's first ones, line for line (1.15.2 appended the
 #             survey columns)                                  pass
@@ -272,7 +273,8 @@ run_case() { # case threads
                          done ;; esac
     fi
     if cmp -s "$d/c/$f.canon" "$d/b/$f.canon"; then rec "$c" "$t" "$f" SAME
-    elif [ "$f" = label.tsv ] && n=$(label_prefix "$d/b/$f.canon" "$d/c/$f.canon"); then
+    elif [ "$f" = label.tsv ] && { [ "$CAND_ARGS" != auto ] || bc_pre112; } \
+         && n=$(label_prefix "$d/b/$f.canon" "$d/c/$f.canon"); then
       rec "$c" "$t" "$f" "PREFIX (the baseline's rows, then $n label_call rows)"
     elif [ "$f" = delta.tsv ] && [ "$CAND_ARGS" = auto ] && bc_legacy && n=$(bc_columns "$d/b/$f.canon" "$d/c/$f.canon"); then
       rec "$c" "$t" "$f" "PREFIX (columns: the baseline's ${n% *} are the candidate's first of ${n#* }, 1.15.2 appended the rest)"
@@ -288,4 +290,6 @@ for c in $CASES; do
   for t in $THREADS; do run_case "$c" "$t"; done
 done
 echo "baseline_identity: $LABEL: $((nsame + nadded + nprefix)) comparisons passed ($nsame SAME, $nadded ADDED, $nprefix PREFIX), $nfail different (report $REPORT)"
+# Nothing compared (an empty --threads or --cases) proves nothing.
+[ $((nsame + nadded + nprefix + nfail)) -gt 0 ] || { echo "baseline_identity: $LABEL: no comparison ran" >&2; exit 1; }
 [ $nfail = 0 ]

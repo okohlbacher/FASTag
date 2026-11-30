@@ -145,12 +145,19 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   for x in tsv recon.tsv digest.tsv massgap.tsv; do
     as111 "$TMP/base/t.$x" | cmp -s "$TMP/as111.$x" - || fail "t.$x at defaults differs from $FASTAG_BASELINE_BIN"
   done
-  cut -f1-3 "$TMP/base/t.delta.tsv" | cmp -s "$TMP/delta3" - \
-    || fail "t.delta.tsv's first three columns at defaults differ from $FASTAG_BASELINE_BIN"
-
-  n=$(wc -l < "$TMP/base/t.label.tsv")
-  head -n "$n" "$TMP/as111.label.tsv" | cmp -s - <(as111 "$TMP/base/t.label.tsv") \
-    || fail "the 1.11 label rows are not a prefix of t.label.tsv"
+  if bc_legacy; then
+    # Older than 1.16.0: -delta_out had fewer columns (1.15.2 appended them), -label_out no label_call rows
+    # before 1.12; their 1.11 parts are compared, as with the stored digests.
+    cut -f1-3 "$TMP/base/t.delta.tsv" | cmp -s "$TMP/delta3" - \
+      || fail "t.delta.tsv's first three columns at defaults differ from $FASTAG_BASELINE_BIN"
+    n=$(wc -l < "$TMP/base/t.label.tsv")
+    head -n "$n" "$TMP/as111.label.tsv" | cmp -s - <(as111 "$TMP/base/t.label.tsv") \
+      || fail "the 1.11 label rows are not a prefix of t.label.tsv"
+  else
+    for x in delta.tsv label.tsv; do
+      as111 "$TMP/base/t.$x" | cmp -s "$TMP/as111.$x" - || fail "t.$x at defaults differs from $FASTAG_BASELINE_BIN"
+    done
+  fi
   echo "charge_cli_test: defaults equal $FASTAG_BASELINE_BIN"
 elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
   fail "FASTAG_BASELINE_REQUIRED=1 but FASTAG_BASELINE_BIN is not set"

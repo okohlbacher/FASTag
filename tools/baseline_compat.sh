@@ -40,6 +40,9 @@
 #                       line of CAND cut to BASE's columns (an appended-columns report; line-end CRs ignored);
 #                       prints "<base columns> <cand columns>". Callers use it only when bc_legacy holds.
 #   bc_lacked_re        the options of BC_LACK as an ERE alternation (for masking -out_spectra provenance)
+#   bc_pre112           0 when the baseline predates 1.12.0 (lacks -complement_tolerance_unit): no label_call rows
+# Arguments pass one word per line: a word with a newline, or a trailing empty word, does not survive (no test
+# compares such an argument). -ini is refused against a baseline that lacks a table option.
 BC_TABLE='complement_tolerance_unit Da always
 shortlist_defaults plain shortlist
 tolerance_by_analyzer off always
@@ -109,6 +112,8 @@ bc_at_da() {  # ARGS give -fragment_tolerance_unit Da (the last one counts)
 
 bc_lacks() { local r; for r in ${BC_LACK[@]+"${BC_LACK[@]}"}; do [ "${r%% *}" = "$1" ] && return 0; done; return 1; }
 
+bc_pre112() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" complement_tolerance_unit; }
+
 bc_legacy() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" subsume_tags; }
 
 bc_base() {
@@ -116,6 +121,10 @@ bc_base() {
   while [ $# -gt 0 ]; do
     a=$1; shift
     case $a in
+      -ini)
+        # An INI can set what the table restores; it is not read, so it cannot be compared against such a baseline.
+        [ ${#BC_LACK[@]} = 0 ] || { echo "baseline_compat: -ini cannot be compared against a baseline that lacks options of the table" >&2; return 1; }
+        ;;
       -[A-Za-z-]*)
         if bc_lacks "${a#-}"; then
           for r in "${BC_LACK[@]}"; do [ "${r%% *}" = "${a#-}" ] && v=${r#* } && v=${v%% *}; done

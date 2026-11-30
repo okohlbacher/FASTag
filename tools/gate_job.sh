@@ -51,6 +51,12 @@ echo "2. ${b:-baseline_identity_gate.sh gave no verdict} (log $OUT/baseline.log)
 GATE_JOB_TESTS='^(baseline_identity_test|recon_ids_test|shortlist_cli_test|charge_cli_test_(defaults|calls|threads|species)|species_call_cli_test|species_orientation_cli_test|ion_series_cli_test|complement_cli_test|profile_cli_test)$'
 GATE_JOB_NTESTS=12  # every name above, the charge test in its four parts: fewer means a stale or partial build
 if [ -n "${GATE_JOB_BUILD:-}" ]; then
+  # ctest runs the FASTag of GATE_JOB_BUILD: it must be the candidate's binary (a wrapper may exec it).
+  if [ ! "$CAND" -ef "$GATE_JOB_BUILD/FASTag" ] && ! cmp -s "$CAND" "$GATE_JOB_BUILD/FASTag" \
+     && ! grep -qF "$GATE_JOB_BUILD/FASTag" "$CAND" 2>/dev/null; then
+    echo "3. ctest FAILED: GATE_JOB_BUILD's FASTag ($GATE_JOB_BUILD/FASTag) is not the candidate ($CAND)"
+    res="$res FAIL:ctest-build"
+  fi
   FASTAG_BASELINE_REQUIRED=1 ctest --test-dir "$GATE_JOB_BUILD" -R "$GATE_JOB_TESTS" \
     --output-on-failure > "$OUT/ctest.log" 2>&1
   if [ $? = 0 ] && grep -q "100% tests passed, 0 tests failed out of $GATE_JOB_NTESTS\$" "$OUT/ctest.log" \
