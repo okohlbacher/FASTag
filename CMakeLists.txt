@@ -456,6 +456,29 @@ if(FASTAG_BUILD_TESTS)
   target_link_libraries(prune_selftest_test PRIVATE fastag_core Boost::headers)
   add_test(NAME prune_selftest_test COMMAND prune_selftest_test)
 
+  # 1.16.7 (#183): the .NET runtime settings of Thermo's reader -- the server
+  # GC only from SERVER_GC_MIN_THREADS threads on (src/ThermoInput.h). One run
+  # per thread count: tuneRuntime() acts once per process.
+  add_executable(thermo_runtime_test test/thermo_runtime_test.cpp)
+  target_link_libraries(thermo_runtime_test PRIVATE fastag_core)
+  if(OpenMP_CXX_FOUND)
+    target_link_libraries(thermo_runtime_test PRIVATE OpenMP::OpenMP_CXX)
+  endif()
+  add_test(NAME thermo_runtime_test COMMAND thermo_runtime_test)
+  add_test(NAME thermo_runtime_test_t8 COMMAND thermo_runtime_test 8)
+  add_test(NAME thermo_runtime_test_t16 COMMAND thermo_runtime_test 16)
+  # The user's settings: a positive heap count asks for the server GC below
+  # the threshold too (also under its legacy name; 0 does not); gcServer
+  # decides either way.
+  add_test(NAME thermo_runtime_test_heapcount COMMAND thermo_runtime_test 8 heapcount)
+  add_test(NAME thermo_runtime_test_legacy_heapcount COMMAND thermo_runtime_test 8 legacy-heapcount)
+  add_test(NAME thermo_runtime_test_ws COMMAND thermo_runtime_test 16 ws)
+  add_test(NAME thermo_runtime_test_server COMMAND thermo_runtime_test 8 server)
+  add_test(NAME thermo_runtime_test_server16 COMMAND thermo_runtime_test 16 server)
+  add_test(NAME thermo_runtime_test_heapcount16 COMMAND thermo_runtime_test 16 heapcount)
+  add_test(NAME thermo_runtime_test_heapcount0 COMMAND thermo_runtime_test 8 heapcount0)
+  add_test(NAME thermo_runtime_test_ws_heapcount COMMAND thermo_runtime_test 8 ws-heapcount)
+
   # 1.16: the mass-shift survey (-delta_out site and name columns).
   add_executable(shift_survey_test test/shift_survey_test.cpp)
   target_link_libraries(shift_survey_test PRIVATE fastag_core)

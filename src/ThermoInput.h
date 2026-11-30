@@ -128,13 +128,47 @@ namespace FASTag::Thermo
   /**
     @brief Runtime settings for the reader, as environment variables the .NET
     runtime reads when it starts; each only when the user has not set it
-    (as DOTNET_x or under its legacy name COMPlus_x). open() calls it first, once per process (the runtime starts with the first
-    open, and reads them then): DOTNET_TieredPGO=0, and, when OpenMP allows
-    more than one thread, the server GC (DOTNET_gcServer=1) with
-    min(4, threads) heaps (DOTNET_GCHeapCount) whose GC threads are not pinned
-    to cores (DOTNET_GCNoAffinitize=1) -- unless DOTNET_gcServer (or
-    COMPlus_gcServer) is set, which leaves the GC to the user. They change how fast the reader runs, never
-    what it reads. A no-op in a build without Thermo support.
+    (as DOTNET_x or under its legacy name COMPlus_x). open() calls it first,
+    once per process (the runtime starts with the first open, and reads them
+    then): DOTNET_TieredPGO=0, and, when OpenMP allows at least
+    SERVER_GC_MIN_THREADS threads, the server GC (DOTNET_gcServer=1) with
+    serverGcHeaps(threads) = 4 heaps (DOTNET_GCHeapCount) whose GC threads are not
+    pinned to cores (DOTNET_GCNoAffinitize=1) -- unless DOTNET_gcServer (or
+    COMPlus_gcServer) is set, which leaves the GC to the user. A heap count
+    the user set (DOTNET_GCHeapCount, else COMPlus_GCHeapCount; a positive
+    one, positiveHexCount()) asks, with more than one thread, for the server
+    GC with that count at any thread count, as in 1.16.6. They change how fast the reader runs, never what it reads.
+    A no-op in a build without Thermo support.
   */
   void tuneRuntime();
+
+  /**
+    @brief Whether @p value is a GC heap count the .NET runtime honours: a
+    positive hexadecimal number of at most 8 digits, with an optional 0x
+    prefix (the runtime reads DOTNET_GCHeapCount as hex). 0, an empty or a
+    malformed value is not one: the runtime then takes a heap per core.
+    Defined in every build, Thermo support or not.
+  */
+  bool positiveHexCount(const char* value);
+
+  /**
+    @brief The fewest threads at which tuneRuntime() starts the server GC
+    (1.16.7, #183). Below, the workstation GC stays, as in 1.16.5. On one
+    PXD001945 and one PXD000561 .raw (-census -qc_out), against the server GC
+    with 4 heaps: at 4 and 8 threads the workstation GC peaked 0.33-0.58 GB
+    lower and took 2-13 % less CPU, at 3-16 % more wall time; at 16 threads
+    the server GC took 3-9 % less wall time for 0.28-0.54 GB more; at 32
+    threads it took 6-20 % less wall time and 12-22 % less CPU.
+  */
+  constexpr int SERVER_GC_MIN_THREADS = 16;
+
+  /**
+    @brief The number of server GC heaps tuneRuntime() asks for at @p threads
+    OpenMP threads: 4 from SERVER_GC_MIN_THREADS on, else 0 (the workstation
+    GC). Defined in every build, Thermo support or not.
+  */
+  constexpr int serverGcHeaps(int threads)
+  {
+    return threads >= SERVER_GC_MIN_THREADS ? 4 : 0;
+  }
 }
