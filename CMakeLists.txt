@@ -615,16 +615,19 @@ if(FASTAG_BUILD_TESTS)
 
   # Integration: -recon_id_out in mzid, idXML and mzTab holds what -recon_out
   # holds; .mzid is empty (0 bytes) without placements; with
-  # FASTAG_BASELINE_BIN all of it equals the 1.11.0 binary's.
+  # FASTAG_BASELINE_BIN all of it equals the baseline's (the pinned 1.16.6
+  # release on the node gate; an older one through tools/baseline_compat.sh).
   add_test(NAME recon_ids_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/recon_ids_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta)
   set_tests_properties(recon_ids_test PROPERTIES SKIP_RETURN_CODE 77)
 
-  # Baseline identity: every legacy output of this build equals the 1.11.0
-  # binary's (78390cd) on the fixtures, after date/version masking. Needs
-  # FASTAG_BASELINE_BIN (on node data: the 1.11.0 install); SKIPs without it.
+  # Baseline identity: every legacy output of this build equals the baseline
+  # binary's on the fixtures, after date/version masking. Needs
+  # FASTAG_BASELINE_BIN (on the node gate: the pinned 1.16.6 release; any
+  # release from 1.11.0 at the legacy defaults, tools/baseline_compat.sh, #178);
+  # SKIPs without it.
   # buildtaxdb is compared too when FASTAG_BASELINE_BUILDTAXDB is set. With
   # FASTAG_BASELINE_REQUIRED=1 nothing may skip. Byte-identical branches are
   # gated by tools/gate_job.sh (gate.sh, tools/baseline_identity_gate.sh on the
@@ -981,6 +984,11 @@ if(FASTAG_BUILD_TESTS)
            COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$@\"" _
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/spec/coverage.py --check)
   set_tests_properties(spec_coverage_test PROPERTIES SKIP_RETURN_CODE 77)
+  # CLI-X-25: every shell test that sorts or compares lines sets LC_ALL=C
+  # itself (mgf_cli_test failed under en_US.UTF-8 on node kim; CI's C.UTF-8
+  # collates in byte order and cannot show it).
+  add_test(NAME shell_locale_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/shell_locale_test.sh ${CMAKE_CURRENT_SOURCE_DIR})
   # Every option FASTagOptions.cpp registers has a row in README's
   # command-line table, and no row names an unregistered one. Skips (77)
   # without python3 (FASTAG_PYTHON names another).

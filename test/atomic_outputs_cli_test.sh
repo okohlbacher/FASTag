@@ -28,6 +28,7 @@
 # The test hooks are live only with FASTAG_TEST_HOOKS=1.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 BUILDTAXDB="$2"
 IN="$3"       # test/fixtures/Ecoli_MS2_small.mzML

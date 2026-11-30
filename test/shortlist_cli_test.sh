@@ -9,7 +9,8 @@
 #      background duplicate of a protein the shortlist left out is written once;
 #   c. every shared output (-out, -recon_out, -delta_out, -massgap_out,
 #      -recon_id_out as idXML and mzid) is identical with and without the new
-#      options; with FASTAG_BASELINE_BIN also identical to the 1.11.0 binary;
+#      options; with FASTAG_BASELINE_BIN also identical to that release
+#      (an older one at the legacy defaults, tools/baseline_compat.sh);
 #   d. the options at their defaults equal no options;
 #   e. -threads 1, 4 and 8 give the same shortlist, FASTA and configuration;
 #   f. without -recon_out the shortlist is written and no placement TSV;
@@ -27,16 +28,10 @@
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
-# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
-# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
-# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
-has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
-GDA=(); BASE_GDA_OK=1
-if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
-  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
-fi
-nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
-  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
+# A baseline (FASTAG_BASELINE_BIN) that predates a default change (#178): tools/baseline_compat.sh gives this
+# build's compared runs the legacy values (bc_extra) and strips them from the baseline's arguments (bc_base).
+. "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/tools/baseline_compat.sh"
+export LC_ALL=C LANG=C  # sort, comm and join in the C order whatever the caller's locale
 FIX="$2"     # test/fixtures
 DATA="$3"    # data/digest
 SRC=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -66,12 +61,21 @@ ARGS+=(-shortlist_defaults plain)  # 1.15.4: these checks pin the pre-recipe def
 run() {
   local d=$1 bin=$2; shift 2
   mkdir -p "$d"
-  local extra=(); [ "$bin" = "$BIN" ] && extra=(${GDA[@]+"${GDA[@]}"})
-  ( cd "$d" && "$bin" "${ARGS[@]}" "$@" ${extra[@]+"${extra[@]}"} > run.log 2>&1 ) || { cat "$d/run.log" >&2; fail "$(basename "$d"): exit non-zero"; }
+  local args=("${ARGS[@]}" "$@")
+  if [ "$bin" = "$BIN" ]; then args+=(${BC_EXTRA[@]+"${BC_EXTRA[@]}"})
+  else bc_base_into args "${args[@]}" || fail "the baseline cannot take: ${ARGS[*]} $*"; fi
+  ( cd "$d" && "$bin" "${args[@]}" > run.log 2>&1 ) || { cat "$d/run.log" >&2; fail "$(basename "$d"): exit non-zero"; }
 }
 # col TSV NAME: column NAME of the shortlist, data rows only (no '#' lines)
 rows() { tr -d '\r' < "$1" | grep -v '^#' | tail -n +2; }
 SHARED=(-out t.tsv -recon_out r.tsv -delta_out d.tsv -massgap_out m.tsv)
+BC_EXTRA=()
+if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
+  [ -x "$FASTAG_BASELINE_BIN" ] || fail "FASTAG_BASELINE_BIN=$FASTAG_BASELINE_BIN is not executable"
+  bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
+  bc_extra_into BC_EXTRA "${ARGS[@]}" "${SHARED[@]}"
+  [ -z "$BC_NOTE" ] || echo "shortlist_cli_test: $BC_NOTE; this build runs with ${BC_EXTRA[*]-}"
+fi
 NEW=(-shortlist_out sl.tsv -fasta_out red.fasta -search_config_out sage.json)
 
 # ---- a/b: ranking, decoys, the reduced FASTA
@@ -145,7 +149,11 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   run "$TMP/base" "$FASTAG_BASELINE_BIN" "${SHARED[@]}" -recon_id_out ids.idXML -threads 2
   run "$TMP/basez" "$FASTAG_BASELINE_BIN" "${SHARED[@]}" -recon_id_out ids.mzid -threads 2
   for f in t.tsv r.tsv d.tsv m.tsv ids.idXML; do
-    [ "$(canon "$TMP/base/$f" "$BV")" = "$(canon "$TMP/b/$f" "$VERSION")" ] || fail "$f differs from the baseline binary"
+    canon "$TMP/base/$f" "$BV" > "$TMP/base.canon"; canon "$TMP/b/$f" "$VERSION" > "$TMP/cand.canon"
+    cmp -s "$TMP/base.canon" "$TMP/cand.canon" && continue
+    # -delta_out appended columns in 1.15.2: against a baseline older than 1.16.0 its columns are compared.
+    [ "$f" = d.tsv ] && bc_legacy && bc_columns "$TMP/base.canon" "$TMP/cand.canon" > /dev/null && continue
+    fail "$f differs from the baseline binary"
   done
   [ "$(canon "$TMP/basez/ids.mzid" "$BV")" = "$(canon "$TMP/bz/ids.mzid" "$VERSION")" ] || fail "mzid differs from the baseline binary"
 elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then

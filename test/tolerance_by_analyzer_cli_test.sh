@@ -12,6 +12,7 @@
 #   - change A: 0.5 Da without complement options measures the window (log), 0.5 Da with
 #     -complement_tolerance_unit Da does not.
 set -uo pipefail
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"; IN="$2"
 TMP=$(mktemp -d); trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }

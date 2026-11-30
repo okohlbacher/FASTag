@@ -25,6 +25,7 @@
 # -delta_isotope_flank any) leaving the sample columns unchanged.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 IN="$2"     # test/fixtures/Ecoli_MS2_small.mzML
 DB="$3"     # test/fixtures/Ecoli_MS2_small.fasta

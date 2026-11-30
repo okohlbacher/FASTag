@@ -29,6 +29,7 @@
 # and the expected status of every census_edge spectrum.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 HELPER="$2"   # census_test
 IN="$3"       # Ecoli_MS2_small.mzML

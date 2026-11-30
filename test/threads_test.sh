@@ -7,6 +7,7 @@
 # phase B) on a synthetic ETD run.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 IN="$2"
 DB="$3"

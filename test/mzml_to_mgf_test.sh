@@ -20,6 +20,7 @@
 # Exits 77 (ctest SKIP) without a Python that has pyteomics; part d is
 # skipped when the binary cannot start.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 CONV="$2"
 FIX="$3"   # test/fixtures
