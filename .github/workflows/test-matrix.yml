@@ -107,8 +107,21 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.12'
+      - name: Python 3.12 of the self-hosted runner (setup-python cannot install on it)
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        # setup-python on macOS always installs into /Users/runner/hostedtoolcache
+        # with sudo; the studio runner carries a Python 3.12 instead (STUDIO_PYTHON
+        # in its .env, doc/CI.md).
+        run: |
+          set -euo pipefail
+          [ -x "${STUDIO_PYTHON:-}" ] || { echo "::error::STUDIO_PYTHON is not set to a Python 3.12 on this runner (doc/CI.md)"; exit 1; }
+          "$STUDIO_PYTHON" -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
+          echo "python-path=$STUDIO_PYTHON" >> "$GITHUB_OUTPUT"
+          dirname "$STUDIO_PYTHON" >> "$GITHUB_PATH"
       - name: The CLI under test (and the taxonomy index beside it)
         id: cli
         run: bash tools/fetch_test_cli.sh "${{ matrix.platform }}" "$RUNNER_TEMP/cli"

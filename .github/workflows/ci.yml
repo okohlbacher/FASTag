@@ -780,15 +780,30 @@ jobs:
       - &s15
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: validator-python
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.12'
-          cache: ${{ runner.environment == 'github-hosted' && 'pip' || '' }}
+          cache: pip
           cache-dependency-path: test/mzpeak-validator-requirements.txt
+      - &s15s
+        id: validator-python-sh
+        name: Python 3.12 of the self-hosted runner (setup-python cannot install on it)
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        # setup-python on macOS always installs into /Users/runner/hostedtoolcache
+        # with sudo; the studio runner carries a Python 3.12 instead (STUDIO_PYTHON
+        # in its .env, doc/CI.md).
+        run: |
+          set -euo pipefail
+          [ -x "${STUDIO_PYTHON:-}" ] || { echo "::error::STUDIO_PYTHON is not set to a Python 3.12 on this runner (doc/CI.md)"; exit 1; }
+          "$STUDIO_PYTHON" -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
+          echo "python-path=$STUDIO_PYTHON" >> "$GITHUB_OUTPUT"
+          dirname "$STUDIO_PYTHON" >> "$GITHUB_PATH"
       - &s16
         name: Install mzPeakValidator
         shell: bash
         env:
-          PY: ${{ steps.validator-python.outputs.python-path }}
+          PY: ${{ steps.validator-python.outputs.python-path || steps.validator-python-sh.outputs.python-path }}
         run: |
           if [ "${TESTS_REUSED:-}" = true ]; then echo "tests reused from an identical tree: nothing to build here"; exit 0; fi
           set -euo pipefail
@@ -2247,6 +2262,7 @@ jobs:
       - *s13
       - *s14
       - *s15
+      - *s15s
       - *s16
       - *s17
       - *s18
@@ -2324,6 +2340,7 @@ jobs:
       - *s13
       - *s14
       - *s15
+      - *s15s
       - *s16
       - name: Test
         if: steps.test-reuse.outputs.reuse != 'true'

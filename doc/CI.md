@@ -160,8 +160,10 @@ second line.
   are absolute, `/Users/oliver/gh-runners/FASTag.noindex/...`):
   - `HOME=<runner>/home`, so tools write their dotfiles and caches there
     and not in the real `~`;
-  - `AGENT_TOOLSDIRECTORY=<runner>/_work/_tool`: without it setup-python on
-    macOS looks in `/Users/runner/hostedtoolcache`;
+  - `STUDIO_PYTHON=<runner>/_work/_tool/Python/3.12.14/arm64/bin/python`:
+    setup-python on macOS always installs into `/Users/runner/hostedtoolcache`
+    with `sudo installer`, so on a self-hosted runner the workflows skip it
+    and put this Python 3.12 on PATH instead;
   - the two hooks (`ACTIONS_RUNNER_HOOK_JOB_STARTED` and
     `ACTIONS_RUNNER_HOOK_JOB_COMPLETED`, deployed to `hooks/`);
   - `HOMEBREW_NO_AUTO_UPDATE`, `HOMEBREW_NO_INSTALL_UPGRADE` and
@@ -187,11 +189,9 @@ second line.
 - **Toolchains** (user-level, no sudo):
   - rustup with stable Rust in the job HOME;
   - Homebrew `dylibbundler`;
-  - Python 3.12 seeded into `_work/_tool/Python/<version>/arm64` (with
-    `arm64.complete`). setup-python's macOS package runs `sudo installer`,
-    so the seed is a relocatable python-build-standalone from `uv python
-    install 3.12`, with a pristine copy in `pristine/` that the
-    job-completed hook restores.
+  - Python 3.12 in `_work/_tool/Python/<version>/arm64` (`STUDIO_PYTHON`), a
+    relocatable python-build-standalone from `uv python install 3.12`, with
+    a pristine copy in `pristine/` that the job-completed hook restores.
 
   The jobs fetch the rest themselves:
   - micromamba and the conda environment (`.github/env/openms.yml`);
