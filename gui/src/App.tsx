@@ -408,6 +408,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // On a launch with no task confirmed yet, a file (picked, dropped, the
   // example) confirms the selected tile and opens Inputs.
   function setInputPath(p: string): void {
+    // The same file chosen again (it may have been replaced): checked again,
+    // so a run keeps the answer on the file as it is now (#172 review).
+    if (p === input) inspector.recheck()
     if (!session.taskConfirmed) {
       session.chooseTask(session.tile)
       session.setTaskConfirmed(true)

@@ -185,4 +185,22 @@ describe('#172: profile or centroided from the input check at run start (owner d
     expect(of('/d/a.mzML')).toMatchObject({ input: '/d/a.mzML', profile: 0 })
     expect(of('/d/b.mzML')).toMatchObject({ input: '/d/b.mzML', profile: 10 })
   })
+
+  it('the same file chosen again is checked again: the run keeps the answer on the file as it is now', async () => {
+    const mock = installMockBridge()
+    withProbe(mock)
+    mock.probeOutputs['/d/a.mzML'] = ecoliProbe
+    await renderColdApp(mock)
+    await chooseTask('Run QC')
+    await pickSingle(mock, '/d/a.mzML')
+    await waitFor(() => expect(mock.probeCalls.map((c) => c.input)).toEqual(['/d/a.mzML']))
+    // Replaced at the same path with a partly profile conversion, then chosen again.
+    mock.probeOutputs['/d/a.mzML'] = ecoliProbe.replace('"ms2_centroid":139,"ms2_profile":0', '"ms2_centroid":129,"ms2_profile":10')
+    await pickSingle(mock, '/d/a.mzML')
+    await waitFor(() => expect(mock.probeCalls.map((c) => c.input)).toEqual(['/d/a.mzML', '/d/a.mzML']))
+    await waitFor(() => expect((runButton() as HTMLButtonElement).disabled).toBe(false))
+    await click(runButton())
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    expect((mock.runCalls[0] as unknown as { inputCheck?: { profile: number } }).inputCheck?.profile).toBe(10)
+  })
 })
