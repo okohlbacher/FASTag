@@ -190,10 +190,9 @@ pub struct RunStarted {
     // The command line, binary first: the failure banner offers it to copy,
     // so a refused run can be reproduced in a terminal.
     pub command: Option<Vec<String>>,
-    // The spectra input as the run starts on it (fasta.rs identity_token),
-    // as its record keeps it: Run QC of this run compares it (#172).
+    // The input check's answer the run's record keeps (RunRecord.input_check).
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub input_identity: Option<String>,
+    pub input_check: Option<history::InputCheck>,
 }
 
 #[derive(Deserialize)]
@@ -223,6 +222,11 @@ pub struct RunParams {
     // one of them, and its cleanup never removes one (outputs::run_inputs).
     #[serde(default)]
     pub(crate) protect: Vec<String>,
+    // The input check's answer on the input as the run starts (#172, owner
+    // decision 18): recorded only (RunRecord.input_check), never part of the
+    // argv. One about another file than -in is not kept.
+    #[serde(default, rename = "inputCheck")]
+    pub(crate) input_check: Option<history::InputCheck>,
 }
 
 pub struct Resolved {
@@ -1114,7 +1118,7 @@ pub fn record_of(
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
-        input_identity: None,
+        input_check: None,
         batch: None,
     }
 }
@@ -1142,7 +1146,7 @@ pub fn marker_of(files: &RunFiles<'_>, argv: &[String], start: u64) -> history::
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
-        input_identity: None,
+        input_check: None,
         batch: None,
     }
 }
@@ -1245,7 +1249,7 @@ pub async fn command_line(app: AppHandle, params: RunParams) -> Vec<String> {
 }
 
 fn refused(reason: String) -> RunStarted {
-    RunStarted { started: false, reason: Some(reason), out: None, outputs: None, command: None, input_identity: None }
+    RunStarted { started: false, reason: Some(reason), out: None, outputs: None, command: None, input_check: None }
 }
 
 /// Run @p params with the binary @p r, its events to @p sink: the whole of
@@ -1276,24 +1280,14 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     // the CLI starts: the only files the Spectrum tab's alignment of this
     // run's tags reads, while each is still that file (fasta.rs).
     let dbs = crate::fasta::identities_of(&args, cwd.as_deref());
-    // The spectra input as the run starts on it (#172), a relative one
-    // against the run's folder.
-    let input_identity = {
-        let p = PathBuf::from(&params.input);
-        let p = match (&cwd, p.is_relative()) {
-            (Some(d), true) => d.join(&p),
-            _ => p,
-        };
-        // A file whose identity cannot be read now (a share's hiccup) is
-        // marked, not left as an older record without one (#172).
-        crate::fasta::identity_token(&p).or_else(|| p.is_file().then(|| crate::fasta::UNAVAILABLE.to_string()))
-    };
+    // The input check's snapshot, only for this run's own input.
+    let input_check = params.input_check.clone().filter(|c| c.input == params.input);
     // Before the CLI starts: if the app is killed while it runs, the next
     // start finds this run's marker and offers what it left (sweep.rs).
     let marker = history_dir.as_deref().and_then(|d| {
         let mut m = marker_of(&files0, &command, start);
         m.databases = dbs.clone();
-        m.input_identity = input_identity.clone();
+        m.input_check = input_check.clone();
         // An interrupted run keeps its task and batch in History (review round 1).
         m.workflow = params.workflow.clone();
         m.batch = params.batch.clone();
@@ -1310,14 +1304,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     let rec_workflow = params.workflow.clone();
     let rec_batch = params.batch.clone();
     let rec_databases = dbs.clone();
-    let rec_input_identity = input_identity.clone();
-    let rec_input_path = {
-        let p = PathBuf::from(&params.input);
-        match (&cwd, p.is_relative()) {
-            (Some(d), true) => d.join(&p),
-            _ => p,
-        }
-    };
+    let rec_input_check = input_check.clone();
     let run_marker = marker.clone();
     // The outputs whose identity the run commits when it ends with exit 0:
     // its tags table (fasta.rs, the alignment) and the files Open may open
@@ -1366,12 +1353,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             rec.databases = rec_databases;
             rec.tags_identity = tags_identity;
             rec.open_identities = open_identities;
-            // The input as the run ended: one that changed while the run
-            // read it is no file Run QC may describe (#172).
-            rec.input_identity = match (&rec_input_identity, crate::fasta::identity_token(&rec_input_path)) {
-                (Some(a), Some(b)) if *a != b => Some(crate::fasta::CHANGED_DURING_RUN.to_string()),
-                _ => rec_input_identity,
-            };
+            rec.input_check = rec_input_check;
             record_run(&d, &rec, &end.log);
         }
     });
@@ -1411,7 +1393,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
                 out: resolved.out.clone(),
                 outputs: Some(resolved),
                 command: Some(command),
-                input_identity,
+                input_check,
             }
         }
         Err(e) => {
@@ -2656,7 +2638,7 @@ mod tests {
                 databases: Vec::new(),
                 tags_identity: None,
                 open_identities: Vec::new(),
-                input_identity: None,
+                input_check: None,
                 batch: None,
             };
             history::append(&app, &rec).unwrap();
@@ -2810,18 +2792,35 @@ mod tests {
             history::list(&d.join("appdata"), 1).pop().expect("the run was not recorded")
         }
 
-        // #172: the record and the reply keep the spectra input as the run
-        // started on it, the token Run QC compares with the file now.
+        // #172 (owner decision 18): the record, the marker and the reply keep
+        // the input check's snapshot the run was started with; one about
+        // another file is not kept; without one there is none.
         #[test]
-        fn the_record_and_the_reply_keep_the_input_identity_the_run_started_on() {
-            let d = dir("hist-input-identity");
+        fn the_record_and_the_reply_keep_the_input_check_snapshot_of_this_input() {
+            for (what, input, kept) in [("this input", "$IN", true), ("another file", "/elsewhere/b.mzML", false)] {
+                let d = dir(&format!("hist-input-check-{}", kept));
+                let check = format!(r#"{{"input":"{input}","format":"mzML","probed":139,"centroid":139,"profile":0,"unknown":0}}"#);
+                let params = format!(r#"{{"in":"$IN","out":"a.tags.tsv","params":{{}},"inputCheck":{check}}}"#);
+                let (_mgr, started, wire) = launch_stub(&d, &params, "");
+                assert!(started.started, "{:?}", started.reason);
+                let rec = record_after(&d, &wire);
+                let want = kept.then(|| history::InputCheck {
+                    input: d.join("a.mzML").display().to_string(),
+                    format: Some("mzML".into()),
+                    probed: 139,
+                    centroid: 139,
+                    profile: 0,
+                    unknown: 0,
+                });
+                assert_eq!(started.input_check, want, "{what}: the reply");
+                assert_eq!(rec.input_check, want, "{what}: the record");
+                let _ = std::fs::remove_dir_all(&d);
+            }
+            let d = dir("hist-input-check-none");
             let (_mgr, started, wire) = launch_stub(&d, r#"{"in":"$IN","out":"a.tags.tsv","params":{}}"#, "");
-            assert!(started.started, "{:?}", started.reason);
-            let now = crate::fasta::identity_token(&d.join("a.mzML"));
-            assert!(now.is_some());
-            assert_eq!(started.input_identity, now);
-            let rec = record_after(&d, &wire);
-            assert_eq!(rec.input_identity, now);
+            assert!(started.started);
+            assert_eq!(started.input_check, None);
+            assert_eq!(record_after(&d, &wire).input_check, None);
             let _ = std::fs::remove_dir_all(&d);
         }
 
@@ -3196,7 +3195,7 @@ mod tests {
                 ..Default::default()
             }),
             command: Some(["/bin/FASTag", "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress"].map(String::from).to_vec()),
-            input_identity: None,
+            input_check: None,
         };
         let json = serde_json::to_value(&started).unwrap();
         assert_eq!(

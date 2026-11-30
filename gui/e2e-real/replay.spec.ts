@@ -88,6 +88,17 @@ async function load(page: Page, id: string): Promise<{ man: Replay; dir: string;
   const stdout = readFileSync(join(DIR, id, '_stdout.txt'), 'utf8')
   const ntags = /^\d+ MS2 spectra, (\d+) tags/m.exec(stdout)
   const params = paramsOf(man.argv)
+  // The snapshot of the input check the app records as a run starts (#172,
+  // owner decision 18), from the real CLI's -probe_input of the run's input
+  // (specrun.py _probe.jsonl); none when there is no probe output.
+  const probePath = join(DIR, id, '_probe.jsonl')
+  const probeLines = existsSync(probePath) ? readFileSync(probePath, 'utf8').split('\n').filter((l) => l.trim().startsWith('{')).map((l) => JSON.parse(l)) : []
+  const sp = probeLines.find((o) => o.record === 'spectra')
+  const fileFormat = probeLines.find((o) => o.record === 'probe')?.file_format
+  const inputCheck =
+    sp && sp.ms2_probed > 0
+      ? { input: `/replay-in/${man.input}`, ...(fileFormat ? { format: fileFormat } : {}), probed: sp.ms2_probed, centroid: sp.ms2_centroid, profile: sp.ms2_profile, unknown: sp.ms2_type_unknown ?? 0 }
+      : null
   const record = {
     id: `replay-${id}`,
     input: `/replay-in/${man.input}`,
@@ -105,16 +116,13 @@ async function load(page: Page, id: string): Promise<{ man: Replay; dir: string;
     workflow: man.workflow,
     // The log lines the record keeps for its Overview (history.rs
     // summary_of_log, D-02): no per-spectrum warnings, at most 400.
-    summary: keptLines(stdout)
+    summary: keptLines(stdout),
+    ...(inputCheck ? { inputCheck } : {})
   }
-  // The input check of the run's input as the real CLI wrote it (specrun.py
-  // _probe.jsonl), for Run QC's spectrum types (#172); none: not probed.
-  const probePath = join(DIR, id, '_probe.jsonl')
-  const probeText = existsSync(probePath) ? readFileSync(probePath, 'utf8') : null
-  await page.goto('/?fixture=replay')
+  await page.goto('/?fixture=default')
   await page.waitForFunction(() => !!window.__fastagE2E)
   await page.evaluate(
-    ({ record, reports, tables, species, tags, tagsText, tagsPath, probeText }) => {
+    ({ record, reports, tables, species, tags, tagsText, tagsPath }) => {
       const m = window.__fastagE2E!.mock as unknown as Record<string, any>
       m.history = [record]
       Object.assign(m.reportFiles, reports)
@@ -123,9 +131,8 @@ async function load(page: Page, id: string): Promise<{ man: Replay; dir: string;
       m.resultsColumns = tags.columns
       m.resultsRows = tags.rows
       m.tagsFiles[tagsPath] = tagsText
-      if (probeText != null) m.probeOutputs[record.input] = probeText
     },
-    { record, reports, tables, species, tags, tagsText, tagsPath: `${cwd}/${tagsRel}`, probeText }
+    { record, reports, tables, species, tags, tagsText, tagsPath: `${cwd}/${tagsRel}` }
   )
   // History > Open, as a user opens a finished run.
   await page.locator('nav[aria-label="Views"] button[data-view="history"]').click()
@@ -267,7 +274,7 @@ test.describe('real-output replay', () => {
     await page.locator('#tab-qc').click()
     // Read once the report and the input check have answered.
     await expect(page.locator('#tabpanel .qc-strip')).toBeVisible()
-    await expect(page.locator('#tabpanel')).not.toContainText(/Reading…|checking the input file/)
+    await expect(page.locator('#tabpanel')).not.toContainText(/Reading…/)
     const text = await page.locator('#tabpanel').innerText()
     // An affirmative verdict, not the page's own "not a verdict" line.
     const verdict = /\b(verdict:|run (passes|fails|passed|failed)|(good|poor|bad|acceptable|unusable|excellent) (run|quality)|quality: (good|poor|bad|excellent))/i.exec(text)
@@ -275,13 +282,14 @@ test.describe('real-output replay', () => {
     // The spectrum-type statement itself (results/qcModel.ts), not the words
     // in the how-to-read line. The fixture is centroided mzML, for which the
     // CLI counts no profile MS2 (only mzPeak with Profile picking): the page
-    // says it from the input check (#172), "Centroided (from the input check)".
+    // says it from the snapshot of the input check at run start (#172,
+    // owner decision 18), "Centroided (input check at run start)".
     const kind =
-      /(Centroided|Profile and centroided|Profile \(from the input check\)|Profile or centroided: none of the|Read as centroided|Profile, centroided before tagging|Profile: [\d,]+|Not marked as profile|Profile or centroided: not counted for this run)/.exec(text)?.[0] ?? null
+      /(Centroided|Profile and centroided|Profile \(input check at run start\)|Profile or centroided: none of the|Read as centroided|Profile, centroided before tagging|Profile: [\d,]+|Not marked as profile|Profile or centroided: not counted for this run)/.exec(text)?.[0] ?? null
     expect(kind, 'the QC page makes no profile-or-centroided statement').not.toBeNull()
     // The fixture is centroided mzML with its real probe (_probe.jsonl): the
-    // page must say it from the input check, not fall back to "not counted".
-    decision(info, 'qcProfileCentroid', kind === 'Centroided' && /Centroided \(from the input check\)/.test(text), `the QC page says "${kind}" for centroided spectra`)
+    // page must say it from the record's snapshot, not fall back to "not counted".
+    decision(info, 'qcProfileCentroid', kind === 'Centroided' && /Centroided \(input check at run start\)/.test(text), `the QC page says "${kind}" for centroided spectra`)
   })
 
   test('theme: every view of a real run renders in dark and light', async ({ page }) => {

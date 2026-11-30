@@ -168,14 +168,13 @@ export const WORKFLOWS: HelpPage = {
             conversions of the same runs (PXD000561 and PXD000865): 0.7–10 % from profile MS2, 25–78 % from centroided
             MS2. Profile MS2 in an mzML are tagged as read and give far fewer tags; for mzPeak input with profile picking
             on, the report counts the profile MS2 centroided before tagging. For mzML input, whose spectra are tagged as
-            read, the report does not count them: the page says what the input check found in the first MS2 spectra
-            of the file (&quot;Centroided (from the input check)&quot;, &quot;Profile …&quot;). MGF does not say whether its
-            spectra are profile or centroided; FASTag reads them as centroided, and the page says so. The page says
-            &quot;not counted for this run&quot;, with the reason, when the input could not be checked: its file is gone, cannot
-            be read, or is no longer the file the run read (the run keeps the file&apos;s identity, so a copy moved over it
-            counts as another file even when it is older; checked again whenever the run is shown or the window gets
-            the focus back), or a saved QC report is opened on its own. Tooltips name the settings as Settings does
-            (Centroid profile spectra: Legacy), not by FASTag&apos;s option names. A Thermo .raw run is read as vendor centroids: FASTag
+            read, the report does not count them: the page shows what the input check found in the first MS2 spectra of
+            the file when the run started, which the run keeps with its record (&quot;Centroided (input check at run
+            start)&quot;, &quot;Profile …&quot;). MGF does not say whether its spectra are profile or centroided; FASTag reads them
+            as centroided, and the page says so. A run without that snapshot (one recorded by an older version, one
+            whose input check had not answered when it started, or a saved QC report opened on its own) says &quot;not
+            counted for this run&quot;. Tooltips name the settings as Settings does (Centroid profile spectra: Legacy), not
+            by FASTag&apos;s option names. A Thermo .raw run is read as vendor centroids: FASTag
             tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid
             mode. The reference values describe what was tagged (profile or centroided peaks), not how the scans were
             acquired. These are two data sets, not a normal range.

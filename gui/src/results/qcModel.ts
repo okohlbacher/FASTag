@@ -9,6 +9,8 @@
 
 import { evidenceText, kitCallOf, reporterChannels, type ReporterChannel } from './calls'
 import { PARAM_BY_NAME, choiceText, humanName } from '../paramLayout'
+import type { ProbeReport } from '../inspector/probe'
+import type { InputCheck } from '../types'
 
 export interface Row {
   sec: string
@@ -58,12 +60,11 @@ export const QC_HOW_TO_READ =
 /// not say, and neither does the line. Null for a report without those rows.
 ///
 /// Where the report does not say (mzML, MGF, mzPeak with picking off), the
-/// input check says (#172, owner decision 2): @p probe is the spectrum
-/// types of the MS2 the probe read (spectrumTypesOf); 'pending' while that
-/// probe has not answered; 'changed' when the input was modified after the
-/// run started (a probe now would describe another file); null when the
-/// run's input was not probed (a History run whose file is gone).
-export function profileLine(rows: readonly { key: string; value: string; n: string }[], probe: SpectrumEvidence = null): string | null {
+/// input check says (#172, owner decision 18): @p probe is the snapshot of
+/// its answer the run was started with (typesOfCheck); null when the run has
+/// none (an older record, or the check had not answered), and then the line
+/// says "not counted for this run".
+export function profileLine(rows: readonly { key: string; value: string; n: string }[], probe: SpectrumTypes | null = null): string | null {
   const get = (k: string): { value: string; n: string } | undefined => rows.find((r) => r.key === k)
   const picked = get('profile_ms2_picked')
   const kept = get('profile_ms2_kept')
@@ -80,14 +81,8 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   // centroided mzML).
   const counted = !!(picked || kept) && (picks || (num((picked ?? kept)!.n) ?? 0) > 0)
   if (!counted) {
-    if (probe === 'pending') return 'Profile or centroided: checking the input file…'
-    const said = probe && typeof probe === 'object' ? probeTypeLine(probe, picks) : null
+    const said = probe ? probeTypeLine(probe, picks) : null
     if (said) return said
-    if (probe === 'changed')
-      return 'Profile or centroided: not counted for this run. Its input file is no longer the one the run read (replaced or modified since), so the input check would describe another file.'
-    if (probe === 'gone') return 'Profile or centroided: not counted for this run. Its input file is no longer there to check.'
-    if (probe === 'unchecked')
-      return 'Profile or centroided: not counted for this run. Its input file could not be read to check that it is still the one the run read.'
     if (!picked && !kept) return null
     return 'Profile or centroided: not counted for this run. FASTag counts profile MS2 only on mzPeak input with Profile picking on; check the file\'s spectrum type before comparing its tag yield.'
   }
@@ -98,24 +93,6 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   if (nKept > 0)
     return `Profile: ${int(nKept)} of ${int(profile)} MS2 spectra marked as profile could not be centroided and were left as profile data (Help, Run QC, says how that affects tag yield).`
   return `Profile, centroided before tagging: ${int(nPicked)} of ${int(profile)} MS2 spectra marked as profile were centroided by FASTag.`
-}
-
-/// The QC report's text says itself whether the MS2 were profile (profileLine
-/// uses its counts, not the input check): a Thermo .raw input, or counted
-/// profile rows on mzPeak with picking on or with n > 0.
-export function reportCountsProfile(text: string): boolean {
-  const rows = text
-    .split(/\r?\n/)
-    .map((l) => l.split('\t'))
-    .filter((c) => c.length >= 3)
-    .map((c) => ({ key: c[1], value: c[2], n: c[3] ?? '' }))
-  const get = (k: string) => rows.find((r) => r.key === k)
-  const input = (get('input')?.value ?? '').trim()
-  if (/\.raw$/i.test(input)) return true
-  const counted = get('profile_ms2_picked') ?? get('profile_ms2_kept')
-  if (!counted) return false
-  const picks = /\.mzpeak[\\/]?$/i.test(input) && (get('pick_profile')?.value ?? 'legacy').trim() !== 'off'
-  return picks || (num(counted.n) ?? 0) > 0
 }
 
 /// The spectrum types of the MS2 spectra the input check read (the probe's
@@ -130,8 +107,6 @@ export interface SpectrumTypes {
   /// as centroid because it tags them as read (InputProbe.cpp).
   format?: string
 }
-/// What Run QC knows of the spectrum types beyond its report (profileLine).
-export type SpectrumEvidence = SpectrumTypes | 'pending' | 'changed' | 'gone' | 'unchecked' | null
 /// From the probe's spectra record; null when it read no MS2 or does not say.
 export function spectrumTypesOf(
   sp: { probed: number | null; centroid: number | null; profile: number | null; typeUnknown: number | null } | null | undefined,
@@ -145,6 +120,17 @@ export function spectrumTypesOf(
     unknown: sp.typeUnknown ?? Math.max(0, sp.probed - sp.centroid - sp.profile),
     ...(format ? { format: format.toLowerCase() } : {})
   }
+}
+/// The snapshot a run keeps (#172, owner decision 18): the input check's
+/// answer on @p input from its probe @p r, or null when it has none.
+export function inputCheckOf(input: string, r: ProbeReport | null | undefined): InputCheck | null {
+  const t = spectrumTypesOf(r?.spectra, r?.fileFormat)
+  return t ? { input, ...(r?.fileFormat ? { format: r.fileFormat } : {}), probed: t.probed, centroid: t.centroid, profile: t.profile, unknown: t.unknown } : null
+}
+/// The spectrum types of a run's snapshot, when it is about @p input.
+export function typesOfCheck(c: InputCheck | null | undefined, input: string): SpectrumTypes | null {
+  if (!c || c.input !== input || !(c.probed > 0)) return null
+  return { probed: c.probed, centroid: c.centroid, profile: c.profile, unknown: c.unknown, ...(c.format ? { format: c.format.toLowerCase() } : {}) }
 }
 /// The line of the input check's spectrum types: what the probed spectra
 /// are marked as, no verdict (owner decision 2). @p picks: FASTag
@@ -160,12 +146,12 @@ export function probeTypeLine(t: SpectrumTypes, picks = false): string | null {
   const rest = unknown > 0 ? ` ${int(unknown)} ${unknown === 1 ? 'does' : 'do'} not say which.` : ''
   if (profile === 0 && centroid === 0)
     return `Profile or centroided: none of the ${int(probed)} MS2 ${probed === 1 ? 'spectrum' : 'spectra'} the input check read says which.`
-  if (profile === 0) return `Centroided (from the input check): ${of(centroid)} ${centroid === 1 ? 'is' : 'are'} centroided.${rest}`
+  if (profile === 0) return `Centroided (input check at run start): ${of(centroid)} ${centroid === 1 ? 'is' : 'are'} centroided.${rest}`
   const asIs = picks
     ? 'FASTag centroids profile MS2 of mzPeak input before tagging.'
     : 'FASTag tags profile spectra of this input as they are, which gives fewer tags than centroided spectra.'
-  if (centroid === 0) return `Profile (from the input check): ${of(profile)} ${profile === 1 ? 'is' : 'are'} profile data.${rest} ${asIs}`
-  return `Profile and centroided (from the input check): of the ${int(probed)} MS2 spectra it read, ${int(profile)} ${profile === 1 ? 'is' : 'are'} profile data and ${int(centroid)} centroided.${rest} ${asIs}`
+  if (centroid === 0) return `Profile (input check at run start): ${of(profile)} ${profile === 1 ? 'is' : 'are'} profile data.${rest} ${asIs}`
+  return `Profile and centroided (input check at run start): of the ${int(probed)} MS2 spectra it read, ${int(profile)} ${profile === 1 ? 'is' : 'are'} profile data and ${int(centroid)} centroided.${rest} ${asIs}`
 }
 
 // ---- tiles ---------------------------------------------------------------------
@@ -244,7 +230,7 @@ export const shortTime = (t: string): string => {
 /** The headline tiles: qcSummary's entries, the serial number and start time
  *  folded under the instrument, plus redundancy. @p summary is
  *  qcSummary(rows); the values of its entries are kept as they are. */
-export function qcTiles(rows: Row[], summary: SummaryItem[], probe: SpectrumEvidence = null): Tile[] {
+export function qcTiles(rows: Row[], summary: SummaryItem[], probe: SpectrumTypes | null = null): Tile[] {
   const get = (k: string): Row | undefined => rows.find((r) => r.key === k)
   const has = (label: string): boolean => summary.some((s) => s.label === label)
   const out: Tile[] = []

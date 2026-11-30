@@ -20,7 +20,7 @@ import { longestSeed } from '../paramLayout'
 import { noOrganismReason, speciesLowEvidence, suggestedOrganism } from './speciesRule'
 import { bestShiftName } from './shiftName'
 import { kitCallOf, unassessedKits } from './calls'
-import { noKitNote, profileLine, shortTime, type SpectrumEvidence } from './qcModel'
+import { noKitNote, profileLine, shortTime, type SpectrumTypes } from './qcModel'
 import {
   alkylationCall,
   censusFacts,
@@ -140,7 +140,7 @@ export interface OverviewInputs {
   triage?: string | null
   /// The spectrum types the input check (probe) found in the run's input,
   /// for the QC note where the QC report does not say (#172).
-  spectrumTypes?: SpectrumEvidence
+  spectrumTypes?: SpectrumTypes | null
 }
 
 /// The value column of a key/value report (QC: section key value n ...;
@@ -182,7 +182,7 @@ function keyRows(text: string | null | undefined): Map<string, { key: string; va
 const numOf = (s: string | undefined): number | null => (s !== undefined && s.trim() !== '' && Number.isFinite(Number(s)) ? Number(s) : null)
 
 /// What a QC report says: instrument, tag yield, the most frequent charge.
-export function qcFacts(text: string | null | undefined, probe: SpectrumEvidence = null): {
+export function qcFacts(text: string | null | undefined, probe: SpectrumTypes | null = null): {
   instrument: string | null
   serial: string | null
   started: string | null

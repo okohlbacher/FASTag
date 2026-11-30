@@ -31,6 +31,9 @@ export interface BatchCheck {
 }
 
 export interface BatchChecks {
+  /// The probe of a batch file that answered (the snapshot its job keeps,
+  /// #172); null while it is being read or when it failed.
+  reportOf(path: string): ProbeReport | null
   /// The checks that need an answer or a fix (block, flag) and the warnings,
   /// most severe first, each once with the files it holds.
   checks: BatchCheck[]
@@ -330,6 +333,12 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
   }
   const heldWhy = heldFor(inputs)
   return {
+    // The probe of a batch file that answered (the snapshot its job keeps,
+    // #172); null while it is being read or when it failed.
+    reportOf: (path) => {
+      const r = probes[path]?.report
+      return r && r.status === 'ok' ? r : null
+    },
     checks,
     probed,
     of: inputs.length,

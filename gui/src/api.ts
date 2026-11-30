@@ -34,8 +34,7 @@ import type {
   TaxdbInfo,
   TaxonomyStatus,
   TaxonomyDump,
-  DataStatus,
-  InputIdentity
+  DataStatus
 } from './types'
 import { parseSpecies } from './results/species'
 import { frame, unframe } from './feedback/frame'
@@ -119,7 +118,6 @@ const api: FastagApi = {
   outputsCheck: (params: Record<string, unknown>) => invoke<OutputsCheck>('outputs_check', { params }),
   commandLine: (params: Record<string, unknown>) => invoke<string[]>('command_line', { params }),
   pathStatus: (paths: string[]) => invoke<PathStatus[]>('path_status', { paths }),
-  inputIdentity: (path: string) => invoke<InputIdentity>('input_identity', { path }),
   exportIni: (params: Record<string, unknown>, dest: string) => invoke<IniExport>('export_ini', { params, dest }),
   settingsFileOpen: () => invoke<{ path: string; text: string } | null>('settings_file_open'),
   settingsFileRead: (path: string) => invoke<string>('settings_file_read', { path }),

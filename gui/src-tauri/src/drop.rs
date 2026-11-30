@@ -195,12 +195,7 @@ pub(crate) fn path_status_cmd(paths: Vec<String>) -> Vec<PathStatus> {
             // A folder input (a Bruker .d): its files' sizes and newest mtime,
             // one level down, so a changed analysis.tdf is a change (review
             // round 6); the folder's own entry changes only when one is added.
-            if m.as_ref().is_some_and(|m| m.is_dir()) && {
-                let p = path.to_ascii_lowercase();
-                let p = p.trim_end_matches(['/', '\\']);
-                // An unpacked mzPeak too (#172: Run QC's fallback for a folder input).
-                p.ends_with(".d") || p.ends_with(".mzpeak")
-            } {
+            if m.as_ref().is_some_and(|m| m.is_dir()) && path.to_ascii_lowercase().trim_end_matches(['/', '\\']).ends_with(".d") {
                 if let Ok(rd) = std::fs::read_dir(&path) {
                     for e in rd.filter_map(|e| e.ok()).filter_map(|e| e.metadata().ok()) {
                         size = size.map(|s| s.wrapping_add(e.len()));
@@ -216,28 +211,6 @@ pub(crate) fn path_status_cmd(paths: Vec<String>) -> Vec<PathStatus> {
 #[tauri::command]
 pub fn path_status(paths: Vec<String>) -> Vec<PathStatus> {
     path_status_cmd(paths)
-}
-
-/// The identity of the spectra file at @p path now (fasta.rs identity_token):
-/// Run QC compares it with the one the run's record holds before it says
-/// what the input check finds (#172). No token: missing (nothing at the
-/// path), else unreadable or not a regular file.
-pub fn input_identity_of(path: &str) -> crate::fasta::InputIdentity {
-    if path.trim().is_empty() {
-        return crate::fasta::InputIdentity { token: None, missing: true };
-    }
-    let p = Path::new(path);
-    let token = crate::fasta::identity_token(p);
-    let missing = token.is_none() && matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
-    crate::fasta::InputIdentity { token, missing }
-}
-
-/// Off the main thread: a stalled share must not freeze the window.
-#[tauri::command]
-pub async fn input_identity(path: String) -> crate::fasta::InputIdentity {
-    tauri::async_runtime::spawn_blocking(move || input_identity_of(&path))
-        .await
-        .unwrap_or(crate::fasta::InputIdentity { token: None, missing: false })
 }
 
 /// Sort the dropped @p paths by kind. The first file of a kind that takes
@@ -499,65 +472,6 @@ mod tests {
         assert_eq!(routes[0].spectra, vec!["/d/a.mzML", "/d/b.mzML"]);
         assert!(routes[0].batch);
         assert_eq!(routes[0].fasta.as_deref(), Some("/d/h.fasta"));
-    }
-
-    // #172: a copy moved over the input, its mtime older than the run's
-    // start, is another file to the identity (its file number differs), so
-    // Run QC does not describe it as the run's input.
-    #[test]
-    fn an_older_copy_moved_over_the_input_has_another_identity() {
-        let dir = std::env::temp_dir().join(format!("fastag-input-identity-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let input = dir.join("run.mzML");
-        std::fs::write(&input, "<mzML>profile!</mzML>").unwrap();
-        let tok = |p: &Path| input_identity_of(&text(p));
-        let at_start = tok(&input).token;
-        assert!(at_start.is_some());
-        // The same file, untouched: the same identity.
-        assert_eq!(tok(&input).token, at_start);
-        let mtime = std::fs::metadata(&input).unwrap().modified().unwrap();
-        // A copy of the same size and the same mtime (as cp -p or a sync tool
-        // leaves it, or an older one): only its file number tells it apart.
-        let copy = dir.join("copy.mzML");
-        std::fs::write(&copy, "<mzML>profile!</mzML>").unwrap();
-        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(mtime).unwrap();
-        std::fs::rename(&copy, &input).unwrap();
-        let after = tok(&input).token;
-        assert!(after.is_some());
-        assert_ne!(after, at_start, "the moved-over copy reads as the run's input");
-        // The same file rewritten in place, same size, its mtime restored:
-        // the hashed head tells it apart.
-        let before = tok(&input).token;
-        std::fs::write(&input, "<mzML>centroid</mzML>").unwrap();
-        std::fs::File::options().write(true).open(&input).unwrap().set_modified(mtime).unwrap();
-        assert_ne!(tok(&input).token, before, "a same-size rewrite with its mtime restored");
-        // Gone: missing; a folder, an empty path: no token.
-        std::fs::remove_file(&input).unwrap();
-        assert_eq!(tok(&input), crate::fasta::InputIdentity { token: None, missing: true });
-        assert_eq!(tok(&dir), crate::fasta::InputIdentity { token: None, missing: false });
-        assert!(input_identity_of("").missing);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    // #172: an unpacked mzPeak folder counts its files, as a Bruker .d does:
-    // a member rewritten in place is a change of the folder input.
-    #[test]
-    fn an_mzpeak_folder_reports_its_newest_member() {
-        let dir = std::env::temp_dir().join(format!("fastag-mzpeak-status-{}", std::process::id()));
-        let pk = dir.join("run.mzpeak");
-        std::fs::create_dir_all(&pk).unwrap();
-        let member = pk.join("spectra_metadata.parquet");
-        std::fs::write(&member, "x").unwrap();
-        let folder_mtime = |p: &Path| path_status_cmd(vec![text(p)])[0].mtime.unwrap();
-        let own = folder_mtime(&pk);
-        // A member rewritten in place (its mtime an hour on, so no clock
-        // granularity decides): the folder's own mtime does not move, the
-        // folder input's does.
-        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
-        std::fs::File::options().write(true).open(&member).unwrap().set_modified(later).unwrap();
-        let ms = later.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
-        assert_eq!(folder_mtime(&pk), ms, "a member rewritten in place (folder's own: {own})");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

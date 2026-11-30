@@ -101,11 +101,30 @@ pub struct RunRecord {
     /// that file. Absent for a run that did not finish, and in older records.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_identities: Vec<crate::fasta::FileIdentity>,
-    /// The spectra input as the run started on it (fasta.rs identity_token):
-    /// Run QC says what the input check finds only while the file is still
-    /// that one (#172). Absent in older records and for a folder input.
+    /// The input check's answer on the spectrum types of the input, as the
+    /// app had it when the run started (#172, owner decision 18): Run QC
+    /// shows this snapshot. Absent in older records and when the check gave
+    /// no answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub input_identity: Option<String>,
+    pub input_check: Option<InputCheck>,
+}
+
+/// The input check's (-probe_input) count of the MS2 spectrum types of a
+/// run's input, as the app had it when the run started.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InputCheck {
+    /// The input it is about (the run's -in).
+    pub input: String,
+    /// The probe's file_format (mzML, MGF, mzPeak).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    /// The MS2 spectra it read, and how many were centroided, profile, or
+    /// of no stated type.
+    pub probed: u64,
+    pub centroid: u64,
+    pub profile: u64,
+    pub unknown: u64,
 }
 
 impl RunRecord {
@@ -463,7 +482,7 @@ mod tests {
             databases: Vec::new(),
             tags_identity: None,
             open_identities: Vec::new(),
-            input_identity: None,
+            input_check: None,
             batch: None,
         }
     }

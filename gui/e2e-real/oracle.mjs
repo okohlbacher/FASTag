@@ -68,7 +68,8 @@ export const KNOWN_GAPS = {}
 ///   noDatabaseFromRanking: no search database is suggested from a ranking (1)
 ///   qcProfileCentroid: the QC page says whether the spectra are profile or
 ///     centroided (2). For mzML the CLI counts profile MS2 only on mzPeak
-///     with Profile picking; the page says it from the input check (#172)
+///     with Profile picking; the page says it from the snapshot of the input
+///     check the run was started with (#172, owner decision 18)
 /// Decision 2's "no verdict" holds on main too and is checked strictly.
 export const PENDING_DECISIONS = { speciesDisplay: false, noDatabaseFromRanking: false, qcProfileCentroid: false }
 /// The CLI species call's cutoff, the one display rule of decision 1.

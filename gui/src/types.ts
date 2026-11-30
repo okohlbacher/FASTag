@@ -226,17 +226,25 @@ export interface RunRecord {
   // The log lines its Overview reads (history.rs RunRecord.summary, D-02);
   // absent in older records.
   summary?: string[]
-  // The spectra input as the run started on it (fasta.rs identity_token, an
-  // opaque token): Run QC compares it with inputIdentity now (#172). Absent
-  // in older records and for a folder input.
-  inputIdentity?: string | null
+  // The input check's answer on its input as the run started (#172, owner
+  // decision 18); absent in older records and when the check gave none.
+  inputCheck?: InputCheck | null
 }
 
-// What input_identity says of a path (fasta.rs InputIdentity).
-export interface InputIdentity {
-  token: string | null
-  // Nothing is at the path (as opposed to a file that cannot be read).
-  missing: boolean
+// The input check's (-probe_input) count of the MS2 spectrum types of a
+// run's input, as the app had it when the run started (history.rs
+// InputCheck): the snapshot Run QC shows.
+export interface InputCheck {
+  // The input it is about (the run's -in).
+  input: string
+  // The probe's file_format (mzML, MGF, mzPeak).
+  format?: string | null
+  // The MS2 spectra it read, and how many were centroided, profile, or of
+  // no stated type.
+  probed: number
+  centroid: number
+  profile: number
+  unknown: number
 }
 
 // The reply of `run` (fastag.rs RunStarted). The run's events come on the
@@ -250,8 +258,8 @@ export interface RunStarted {
   outputs?: ResolvedOutputs | null
   // The command line, binary first, for the failure banner's Copy command.
   command?: string[] | null
-  // The spectra input as the run starts on it (RunRecord.inputIdentity).
-  inputIdentity?: string | null
+  // The input check's snapshot the run's record keeps (RunRecord.inputCheck).
+  inputCheck?: InputCheck | null
 }
 
 // One log line as the CLI wrote it: its text, and true when on stderr.
@@ -462,9 +470,6 @@ export interface FastagApi extends FeedbackApi {
   commandLine: (params: Record<string, unknown>) => Promise<string[]>
   // Whether each path exists, and what it is (Setup step 2's "Not found").
   pathStatus: (paths: string[]) => Promise<PathStatus[]>
-  // The identity token of the spectra file at a path now (drop.rs
-  // input_identity); no token: missing (nothing there) or unreadable.
-  inputIdentity: (path: string) => Promise<InputIdentity>
   // Export INI (ini.rs): the request a run would be given, through
   // `FASTag -ini <tmp> -write_ini <dest>`. Rejects with the CLI's reason.
   exportIni: (params: Record<string, unknown>, dest: string) => Promise<IniExport>

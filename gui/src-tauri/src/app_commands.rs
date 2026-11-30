@@ -41,7 +41,6 @@ pub const APP_COMMANDS: &[&str] = &[
     "denovo_export",
     "folder_spectra_list",
     "path_status",
-    "input_identity",
     "taxdb_info",
     "taxonomy_status",
     "data_status",

@@ -472,9 +472,10 @@ workflow, argv and outputs by option. Two modes use them:
 
 - **History replay.** Each run becomes a record of the simulated backend
   whose files are the real ones. History › Open shows it the way the app shows
-  a finished run (`useRun.showRecord`). The run's input check, as the real CLI
-  wrote it (`-probe_input`, kept as `_probe.jsonl`), is the probe output of
-  `?fixture=replay`, so Run QC can say the spectrum types (#172). The oracle then checks visibility and
+  a finished run (`useRun.showRecord`). The record carries the snapshot of
+  the input check the app keeps when a run starts (`inputCheck`, #172, owner
+  decision 18), built from the real CLI's `-probe_input` of the run's input
+  (kept as `_probe.jsonl`). The oracle then checks visibility and
   numbers, in Chromium and WebKit, in dark and light, and at 960×600. It also
   checks that every control in Results has an accessible name.
 - **Live replay.** The workflow is started in Setup (task tile, Choose file…,
@@ -807,9 +808,9 @@ tests of the one species rule, `results/speciesRule.ts`, imported by Results
 and Setup), and so is "no verdict". Since #172 (1.16.7) none is pending:
 for mzML and MGF input, where the CLI counts no profile MS2 (it does so only
 for mzPeak with Profile picking), the QC page and the Overview's QC note say
-the spectrum types the input check found ("Centroided (from the input
-check)"), and "not counted for this run" only for a run whose input could not
-be probed.
+the spectrum types of the input check the run was started with, a snapshot
+its record keeps ("Centroided (input check at run start)"; owner decision 18),
+and "not counted for this run" for a run without one.
 
 | ID | Item |
 |---|---|
@@ -877,6 +878,5 @@ be probed.
   - **#165.** Re-run `oracle.test.mjs` and the live replay after any change
     to `products.ts`, `tasks.ts` or the bridges, because the workflow
     outputs are compared option by option.
-  - **e2eBridge.ts.** `?fixture=replay` (1.16.7) only adds `-probe_input`; one
-    that loads a REPLAY_DIR itself would replace the page-side injection of
-    `replay.spec.ts`.
+  - **e2eBridge.ts.** A `?fixture=replay` that loads a REPLAY_DIR itself would
+    replace the page-side injection of `replay.spec.ts`.

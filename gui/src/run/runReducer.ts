@@ -13,7 +13,7 @@
 // are not reducer state: they go to its LogStore (logStore.ts), so a Log
 // batch re-renders only the drawer.
 
-import type { ResolvedOutputs, RunResult, SpeciesReport } from '../types'
+import type { ResolvedOutputs, RunResult, SpeciesReport, InputCheck } from '../types'
 import type { JobAction } from '../runJob'
 import { baseName, type Report } from '../digestReport'
 import { addJobs, renameJobs, type BatchJob } from './batch'
@@ -156,8 +156,8 @@ export interface Job {
   params?: Record<string, unknown>
   // Every output, as the backend resolved it (the RunStarted reply).
   resolvedOutputs?: ResolvedOutputs
-  // The spectra input as the run started on it (RunStarted.inputIdentity).
-  inputIdentity?: string | null
+  // The input check's snapshot the run was started with (RunStarted.inputCheck).
+  inputCheck?: InputCheck | null
   // The argv, binary first, as the backend ran it.
   command?: string[]
   // Its log (a ring buffer of MAX_LOG lines); none before it first ran.
@@ -214,12 +214,9 @@ export interface Shown {
   /// mass-shift accounting and table), when the run wrote them; config: the
   /// engine configuration was written.
   texts?: { qc?: string | null; shortlist?: string | null; deltaCounts?: string | null; delta?: string | null; triage?: string | null; config?: boolean; reducedFasta?: boolean }
-  /// When the run started (ms), for a run reopened from History: an input
-  /// modified since is not described by a probe of it now (#172).
-  start?: number
-  /// The spectra input as the run started on it (RunRecord.inputIdentity):
-  /// Run QC compares it with the file now (#172).
-  inputIdentity?: string | null
+  /// The input check's answer on its input as the run started (#172, owner
+  /// decision 18): what Run QC says of profile or centroided.
+  inputCheck?: InputCheck | null
 }
 
 export interface RunState {
@@ -357,7 +354,7 @@ function event(s: RunState, id: string, a: JobAction): RunState {
       if (j.replied) return s
       const r = a.reply
       const outputs = r.outputs ?? undefined
-      const next = withJob(s, id, (x) => ({ ...x, replied: true, resolvedOutputs: outputs, command: r.command ?? undefined, inputIdentity: r.inputIdentity ?? null }))
+      const next = withJob(s, id, (x) => ({ ...x, replied: true, resolvedOutputs: outputs, command: r.command ?? undefined, inputCheck: r.inputCheck ?? null }))
       // The run may replace -out: until it ends, a table of that path may
       // not be what the file will hold. A run already over replaces nothing.
       const o = outputs?.out

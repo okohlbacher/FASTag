@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type JSX } from 'react'
 import { flushSync } from 'react-dom'
-import type { BinaryInfo } from './types'
+import type { BinaryInfo, InputCheck } from './types'
 import { inertDependency, masters, type Conflict } from './paramLayout'
 import HelpView from './help/HelpView'
 import { closeHelp, openHelp, useHelp } from './help/link'
@@ -45,7 +45,7 @@ import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
 import RunningPanel from './results/RunningPanel'
 import { buildOverview, type TileAction } from './results/overview'
-import { reportCountsProfile, spectrumTypesOf, type SpectrumEvidence } from './results/qcModel'
+import { inputCheckOf, typesOfCheck } from './results/qcModel'
 import { reconExtend, reconRerun } from './results/ReconView'
 import { useInspector } from './inspector/useInspector'
 import { AfterRunPanel, PreStartPanel, focusHeldCheck } from './inspector/InspectorPanel'
@@ -130,8 +130,6 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // The view shown (Cmd+1..4, the top bar, the View menu).
   const [view, setView] = useState<View>('setup')
   const viewRef = useRef(view)
-  // The runs shown so far (shownNonce below).
-  const shownCount = useRef(0)
   viewRef.current = view
   const [theme, setTheme] = useTheme()
   const [aboutOpen, setAboutOpen] = useState(false)
@@ -177,8 +175,12 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   taskRef.current = session.task
   // useBatchChecks' beforeJob, for the batch loop's check before each job.
   const beforeJob = useRef<(input: string) => Promise<string | null>>(async () => null)
+  // The input check's answer on an input as a run starts (#172, owner
+  // decision 18): the form's own probe, else the batch checks' (set below).
+  const inputCheck = useRef<(input: string) => InputCheck | null>(() => null)
   const run = useRun(session, viewStore, {
     beforeJob: (i) => beforeJob.current(i),
+    inputCheck: (i) => inputCheck.current(i),
     onStart: () => setView('results'),
     // A Mass-shift survey without a database wrote the tags only: no Mass shifts tab to land on.
     landing: (wf, params) => (wf === 'mass-shift' && params && !params['recon_out'] ? null : wf ? (LANDING_TAB[wf as TaskId] ?? null) : null),
@@ -222,27 +224,12 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // Mass-shift survey's shift reports off without a database, so no check
   // holds a run on a file it would not read (Codex finding 5).
   const runForm = useMemo(() => runValues(taskById(session.task ?? ''), values), [session.task, values])
-  // The input of the run shown is probed too when it has a QC report: Run QC
-  // and the Overview say its spectrum types from the input check (#172).
-  // Not when the report counts them itself (mzPeak with picking on): no
-  // probe for nothing.
-  const shownQcInput = run.shown?.texts?.qc && !reportCountsProfile(run.shown.texts.qc) ? run.shown.input : ''
-  // A count of the runs shown (the same run reopened too), so its input is
-  // checked again each time (#172).
-  const shownNonce = useMemo(() => {
-    shownCount.current += 1
-    return shownCount.current
-  }, [run.shown])
-  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok, shown: shownQcInput, shownSince: run.shown?.start, shownIdentity: run.shown?.inputIdentity, shownNonce })
-  const shownReport = inspector.shownReport
-  const shownSpectra = shownReport?.spectra
-  const shownFormat = shownReport?.fileFormat ?? null
-  const shownState = inspector.shownProbe
-  // Kept by value: a new object each render would rebuild the Overview.
-  const shownSpectrumTypes = useMemo<SpectrumEvidence>(
-    () => (shownState === 'pending' || shownState === 'changed' || shownState === 'gone' || shownState === 'unchecked' ? shownState : spectrumTypesOf(shownSpectra, shownFormat)),
-    [shownState, shownFormat, shownSpectra?.probed, shownSpectra?.centroid, shownSpectra?.profile, shownSpectra?.typeUnknown]
-  )
+  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok })
+  // Run QC and the Overview say profile or centroided from the snapshot of
+  // the input check the run was started with (#172, owner decision 18):
+  // the run's record, reply or batch job keeps it; none, "not counted".
+  const shownCheck = run.shown?.inputCheck ?? null
+  const shownSpectrumTypes = useMemo(() => typesOfCheck(shownCheck, run.shown?.input ?? ''), [shownCheck, run.shown?.input])
   // The checks before a batch (M1): each file not run yet, probed as a
   // single input is; they hold the batch's Run as they hold a single run.
   // Every job not done is checked; each pass is held only by the checks of
@@ -256,6 +243,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // data, engine options) hold a batch as they hold a single run.
   const settingsChecks = useMemo(() => inspector.pre.checks.filter((c) => SETTINGS_CHECK.test(c.id)), [inspector.pre.checks])
   const batchChecks = useBatchChecks({ inputs: toCheckList, values: runForm, binOk: !!bin?.ok, active: (session.mode === 'batch' || jobs.length > 0) && !batchRunning, settings: settingsChecks })
+  inputCheck.current = (i) => inputCheckOf(i, inspector.reportOf(i) ?? batchChecks.reportOf(i))
   const remainingHeld = batchChecks.heldFor(remainingFiles)
   const retryHeld = batchChecks.heldFor(failedFiles)
   // A batch starts once its files are as they were checked: a file changed

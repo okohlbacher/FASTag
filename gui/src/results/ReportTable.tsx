@@ -21,7 +21,7 @@ import { evidenceText, isKitCallKey, kitCallOf, reporterChannels, unassessedKits
 import { SHIFT_MIN_DA, shortlistFacts } from './overview'
 import { UnshiftedLine, listedGap } from './unshifted'
 import TriageOverview, { NO_IDS } from './TriagePanel'
-import { OBSERVED_SHARE, QC_HOW_TO_READ, prose, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumEvidence } from './qcModel'
+import { OBSERVED_SHARE, QC_HOW_TO_READ, prose, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumTypes } from './qcModel'
 import { BarChart, ResolutionChart, StackChart } from './QcCharts'
 import { QC_SECTION, QC_TILE_SECTION, focusHeading } from './tileLinks'
 import { IconChevron } from '../icons'
@@ -426,7 +426,7 @@ export const summaryKeys = (summary: { label: string }[]): Set<string> => new Se
 
 /// The QC page: headline tiles, small charts of the distributions, and every
 /// other row behind one "All values" disclosure (qcModel.ts, QcCharts.tsx).
-function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; spectrumTypes?: SpectrumEvidence }): JSX.Element {
+function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; spectrumTypes?: SpectrumTypes | null }): JSX.Element {
   const rows = useMemo(() => qcRows(tsv), [tsv])
   const summary = useMemo(() => qcSummary(rows), [rows])
   const model = useMemo(() => {
@@ -1023,7 +1023,7 @@ export interface ReportTableProps {
   shift?: string
   /// Run QC: the spectrum types the input check found in the run's input,
   /// said where the report does not (#172).
-  spectrumTypes?: SpectrumEvidence
+  spectrumTypes?: SpectrumTypes | null
 }
 
 const REPORT_TITLE: Partial<Record<ReportKind, string>> = {
