@@ -118,6 +118,8 @@ mkdir -p "$TMP/b/empty"; echo "OLD RESULTS" > "$TMP/b/empty/ids.mzid"
 run "$BASE" "$TMP/b/empty" ids.mzid -recon_fasta "$TMP/none.fasta"
 n=0
 for d in mzid idXML mzTab empty; do
+  [ "$(cd "$TMP/c/$d" && ls | grep -vx run.log)" = "$(cd "$TMP/b/$d" && ls | grep -vx run.log)" ] \
+    || fail "$d: this build and the baseline wrote different files"
   for f in "$TMP/b/$d"/*; do
     g=$(basename "$f"); [ "$g" = run.log ] && continue
     [ -f "$TMP/c/$d/$g" ] || fail "$d: the baseline wrote $g, this build did not"

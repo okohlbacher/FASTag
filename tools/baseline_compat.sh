@@ -117,7 +117,7 @@ bc_pre112() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" complement_to
 bc_legacy() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" subsume_tags; }
 
 bc_base() {
-  local a r v
+  local a r v o
   while [ $# -gt 0 ]; do
     a=$1; shift
     case $a in
@@ -126,12 +126,13 @@ bc_base() {
         [ ${#BC_LACK[@]} = 0 ] || { echo "baseline_compat: -ini cannot be compared against a baseline that lacks options of the table" >&2; return 1; }
         ;;
       -[A-Za-z-]*)
-        if bc_lacks "${a#-}"; then
-          for r in "${BC_LACK[@]}"; do [ "${r%% *}" = "${a#-}" ] && v=${r#* } && v=${v%% *}; done
+        o=${a#-}; o=${o#-}  # -name and --name (OpenMS takes both)
+        if bc_lacks "$o"; then
+          for r in "${BC_LACK[@]}"; do [ "${r%% *}" = "$o" ] && v=${r#* } && v=${v%% *}; done
           [ "${1-}" = "$v" ] || { echo "baseline_compat: $a ${1-} cannot be compared: the baseline lacks $a (legacy $v)" >&2; return 1; }
           shift; continue
         fi
-        [ -z "$BC_BASE_HELP" ] || bc_lists "$BC_BASE_HELP" "${a#-}" \
+        [ -z "$BC_BASE_HELP" ] || bc_lists "$BC_BASE_HELP" "$o" \
           || { echo "baseline_compat: the baseline does not know $a; this comparison cannot run against it" >&2; return 1; } ;;
     esac
     printf '%s\n' "$a"

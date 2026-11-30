@@ -59,7 +59,8 @@ if [ -n "${GATE_JOB_BUILD:-}" ]; then
   fi
   FASTAG_BASELINE_REQUIRED=1 ctest --test-dir "$GATE_JOB_BUILD" -R "$GATE_JOB_TESTS" \
     --output-on-failure > "$OUT/ctest.log" 2>&1
-  if [ $? = 0 ] && grep -q "100% tests passed, 0 tests failed out of $GATE_JOB_NTESTS\$" "$OUT/ctest.log" \
+  # CMake 3.x prints "100% tests passed, 0 tests failed out of N", 4.x "100% tests passed out of N".
+  if [ $? = 0 ] && grep -Eq "^100% tests passed(, 0 tests failed)? out of $GATE_JOB_NTESTS\$" "$OUT/ctest.log" \
      && ! grep -q 'Skipped' "$OUT/ctest.log"; then res="$res ok:ctest"; echo "3. ctest of the baseline tests: passed (log $OUT/ctest.log)"
   else res="$res FAIL:ctest"; echo "3. ctest of the baseline tests: FAILED (log $OUT/ctest.log)"; fi
 else
