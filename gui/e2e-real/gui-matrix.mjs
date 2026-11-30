@@ -6,7 +6,8 @@
 //
 //   macOS    the CLI's real outputs of every workflow (test/spec/specrun.py
 //            --tier fast --replay-out), the replay of them on the e2e build
-//            (Chromium, WebKit), then the whole e2e-web suite (--skip-e2e
+//            (Chromium; WebKit only with E2E_WEBKIT=1 on a Mac, see
+//            e2e-web/playwright.config.ts), then the whole e2e-web suite (--skip-e2e
 //            leaves it out). --fastag: the CLI (default: FASTag on PATH).
 //   Linux    the visibility specs on the debug app (built here when missing)
 //            with --fastag as FASTAG_BIN; needs tauri-driver and
