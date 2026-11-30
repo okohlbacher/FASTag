@@ -1668,7 +1668,7 @@ jobs:
         run: |
           set -euo pipefail
           PY=$(command -v python3 || command -v python)
-          "$PY" fastag/.github/scripts/rc-manifest.py part --job windows-x64 --group windows-x64 \
+          "$PY" fastag/.github/scripts/rc-manifest.py part --job windows-x64 --runner "${{ runner.environment }}" --group windows-x64 \
             --artifact FASTag-gui-windows-x64-installer --out rc-part-windows.json \
             "FASTag-${ASSET_VERSION}-windows-x64.zip=ship/FASTag-${ASSET_VERSION}-windows-x64.zip" \
             "FASTag-${ASSET_VERSION}-gui-windows-x64-setup.exe=ship/FASTag-${ASSET_VERSION}-gui-windows-x64-setup.exe"
@@ -2087,7 +2087,7 @@ jobs:
           find ship -type f -exec basename {} \; | tools/release_assets.sh check "$V"
           bash tools/check_no_appledouble.sh ship/*.zip
           bash .github/scripts/release-upload.sh "$ID" "ship/FASTag-$V-gui-windows-x64-setup.exe" "ship/FASTag-$V-windows-x64.zip"
-          python3 .github/scripts/rc-manifest.py part --job release-assets --group windows-x64 --artifact release \
+          python3 .github/scripts/rc-manifest.py part --job release-assets --runner "${{ runner.environment }}" --group windows-x64 --artifact release \
             --out rel-part-windows.json "FASTag-$V-gui-windows-x64-setup.exe=ship/FASTag-$V-gui-windows-x64-setup.exe" \
             "FASTag-$V-windows-x64.zip=ship/FASTag-$V-windows-x64.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

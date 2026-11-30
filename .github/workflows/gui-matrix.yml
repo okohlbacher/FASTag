@@ -41,6 +41,15 @@ on:
       release_tag:
         description: 'Release of the Windows app (and of the CLI for cli_source release); empty: latest'
         default: ''
+      # The FALLBACK when GitHub has no macOS runner for us (doc/CI.md,
+      # tools/macos-fallback.sh): the macOS job runs on the owner's
+      # self-hosted Mac Studio. Only a workflow_dispatch can choose it; the
+      # runner itself admits nothing but the owner's dispatch with studio.
+      macos_runner:
+        description: 'macOS job on: github (GitHub-hosted) or studio (the self-hosted fallback)'
+        type: choice
+        options: [github, studio]
+        default: github
 
 concurrency:
   # A one-platform dispatch does not cancel a tag's full run.
@@ -65,6 +74,23 @@ env:
   GH_TOKEN: ${{ github.token }}
 
 jobs:
+  # The inputs of a dispatch, as the artifact dispatch-inputs, for
+  # tools/macos-fallback.sh (re-dispatching a run whose macOS job found no
+  # runner, with the same inputs).
+  dispatch-inputs:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: mkdir -p d && printf '%s\n' "$INPUTS" > d/inputs.json && cat d/inputs.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dispatch-inputs
+          path: d/inputs.json
+          retention-days: 30
+
   # Whether this event runs the matrix, and on which platforms.
   plan:
     # A pull request without the label starts no runner at all.
@@ -99,10 +125,17 @@ jobs:
   # macOS: no WebDriver for WKWebView, so the views are checked on the e2e
   # build against outputs the CLI wrote on this runner (replay), and the e2e
   # suite runs in WebKit and Chromium too.
+  #
+  # On the self-hosted studio runner only on a workflow_dispatch with
+  # macos_runner=studio (the fallback, doc/CI.md); a tag or a labelled pull
+  # request never runs there. No step names a secret. There Playwright runs
+  # with 2 workers: WebKit's window captures go through WindowServer, which a
+  # long parallel run once exhausted on a Mac (the owner's laptop, 2026-11-30).
   gui-replay:
+    name: gui-replay${{ github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && ' (studio)' || '' }}
     needs: plan
     if: needs.plan.outputs.macos == 'true'
-    runs-on: macos-15
+    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || 'macos-15' }}
     # Room to wait for a tag's or a pull request's own build first.
     timeout-minutes: 330
     steps:
@@ -144,7 +177,7 @@ jobs:
           CI: '1'
           REPLAY_DIR: ${{ runner.temp }}/replay
           REPLAY_JSON: ${{ github.workspace }}/gui/e2e-real/replay-results.json
-        run: npx playwright test -c e2e-real
+        run: npx playwright test -c e2e-real ${{ runner.environment == 'self-hosted' && '--workers 2' || '' }}
       # One retry, reported flaky; a budget of its own (e2e-web's 10-minute
       # CI limit is sized for the Linux container ui.yml uses).
       - name: The e2e suite on macOS (Chromium, WebKit)
@@ -153,7 +186,7 @@ jobs:
         env:
           CI: '1'
           PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ github.workspace }}/gui/e2e-web/e2e-results.json
-        run: npx playwright test -c e2e-web --reporter=list,json --retries 1 --global-timeout 2400000
+        run: npx playwright test -c e2e-web --reporter=list,json --retries 1 --global-timeout 2400000 ${{ runner.environment == 'self-hosted' && '--workers 2' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:

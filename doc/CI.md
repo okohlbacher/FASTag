@@ -1,0 +1,193 @@
+# CI: the macOS fallback runner (mac-studio)
+
+FASTag's CI runs on GitHub-hosted runners. When GitHub has no macOS runner
+for us (jobs sit queued for hours, or a runner label is retired), the macOS
+jobs can run on the owner's Mac Studio instead: a self-hosted runner named
+`mac-studio` with the labels `self-hosted, macOS, ARM64, studio`. It is a
+fallback for CI checks only. Releases, release candidates, signing and
+notarization always stay on GitHub-hosted runners.
+
+GitHub Actions has no automatic fallback between runners. You choose it per
+run, by hand or from a watch.
+
+## When and how
+
+Use it when a run's macOS jobs have waited 20 minutes or more without a
+runner, or were cancelled or failed before a single step ran:
+
+```bash
+tools/macos-fallback.sh <run-id>            # checks the run, re-dispatches, prints the new run's URL
+tools/macos-fallback.sh -n <run-id>         # only says what it would dispatch
+tools/macos-fallback.sh --cancel <run-id>   # also cancels the stuck original
+```
+
+The tool reads the run (ci.yml, test-matrix.yml or gui-matrix.yml) and
+finds its GitHub-hosted macOS jobs. If one of them got no runner, it
+dispatches the same workflow on the same branch with `macos_runner=studio`.
+A dispatched run keeps its other inputs, which the run kept as its
+`dispatch-inputs` artifact. Add or change inputs with `-f key=value`. Use
+`--force` to dispatch when nothing is stuck, and `--min-queued M` to change
+the 20 minutes. It refuses:
+
+- forks' code (a pull request from a fork);
+- tags;
+- users other than the owner;
+- ci.yml release inputs (`gui_dry_run`, `gui_full_payload`, `tap_dry_run`,
+  `promote_to`, `force_rebuild`, `pair`).
+
+A pull request's run tested the merge with main. The dispatch tests the
+branch as it is now, and the tool says so when the two differ.
+
+By hand, without the tool:
+
+```bash
+gh workflow run ci.yml --ref <branch> -f macos_runner=studio
+gh workflow run gui-matrix.yml --ref <branch> -f platforms=macos -f macos_runner=studio
+gh workflow run test-matrix.yml --ref <branch> -f macos_runner=studio
+```
+
+To trigger it from a watch, run the tool when a run's macOS jobs are still
+queued. For example, with the job-watch MCP tool or a loop:
+
+```bash
+until tools/macos-fallback.sh <run-id>; do [ $? = 3 ] || break; sleep 300; done
+```
+
+Exit status 3 means nothing is stuck yet. In that loop, a run whose macOS
+jobs then get a runner and finish keeps it waiting until you stop it.
+
+## What runs on the Studio
+
+| Workflow | On the Studio with `macos_runner=studio` | Still GitHub-hosted |
+|---|---|---|
+| ci.yml | `macos-arm64 build (studio)`: build-macos's steps up to and including the portable bundle and its checks; `macos-arm64 (studio)`: ctest | Linux and Windows jobs, every signing, app, release and promotion job |
+| test-matrix.yml | `cli (macos-arm64) (studio)` | the other platforms, coverage |
+| gui-matrix.yml | `gui-replay (studio)`, with Playwright limited to 2 workers | Linux, Windows, coverage |
+
+A studio build is unsigned and only a CI result. A tag never promotes it,
+and a tag's test reuse never counts it.
+
+## Why fork code and secrets never reach it
+
+1. **Workflows.** A job targets the Studio's labels only when
+   `github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio'`.
+   Pull requests, pushes, tags and schedules always get GitHub-hosted macOS.
+   ci.yml's `version` job also refuses a studio dispatch in these cases:
+   - when someone other than the repository owner starts or re-runs it;
+   - on a ref that isn't a branch;
+   - together with any release input.
+2. **The runner itself.** Its job-started hook
+   (`tools/studio-runner/job-started.sh`) fails every job before its first
+   step unless all of these hold:
+   - the event is `workflow_dispatch` in okohlbacher/FASTag;
+   - okohlbacher started it, triggered it and sent it;
+   - the workflow is ci.yml, test-matrix.yml or gui-matrix.yml, on a branch;
+   - the payload carries `macos_runner=studio`.
+
+   The workflow YAML that a branch or a fork carries doesn't matter. A fork
+   PR that rewrites `runs-on` to the Studio's labels is refused there
+   without running a single step.
+3. **Secrets.** A runner receives the secrets that its job names. The jobs
+   that can reach the Studio name none. build-macos holds the signing and
+   notarization steps and always runs on GitHub-hosted legs (`macos_legs`).
+   build-macos-studio reuses only the anchored steps that name no secret.
+4. **Promotion.** These checks refuse self-hosted builds:
+   - `rc-manifest.py` records each part's runner (`--runner`), and merge and
+     verify refuse any file that wasn't built on a GitHub-hosted runner;
+   - `release-candidate.sh` skips any run with a job on a self-hosted runner
+     (from the API, in all attempts);
+   - `tested-tree.sh` ignores jobs on self-hosted runners;
+   - `RC_CANDIDATE` and the `release candidate` job are off on a studio
+     dispatch.
+5. **Caches.** A self-hosted job writes no GitHub cache: the micromamba
+   environment, the pip cache and the OpenMS install are saved only from
+   GitHub-hosted runners. A tag build therefore can't restore anything that
+   the Studio wrote.
+
+`.github/scripts/tests/studio_runner_test.sh` holds the workflow files to
+points 1 to 4 on every pull request. Examples of what it catches: a secret
+added to a shared step that a studio job uses, a new self-hosted label, or a
+`pull_request_target` trigger.
+
+What remains: jobs run as the Studio's user `oliver`, the same account that
+runs Hermes, Ollama and the Orca server. The gate is therefore the only
+thing that keeps other people's code off that machine. Keep the repository
+setting **Settings > Actions > Fork pull request workflows** at "Require
+approval for all external contributors" as a second line. Only the owner
+should dispatch on a branch whose code the owner hasn't read.
+
+## The runner on the Studio
+
+- **Location.** `~/gh-runners/FASTag` on the Studio (`ssh oliver@100.94.67.26`;
+  see the mac-studio skill). It sits beside the other repositories' runners
+  in `~/gh-runners/`.
+- **Version.** actions/runner osx-arm64, with automatic updates on, so that
+  an idle fallback doesn't fall below GitHub's minimum version.
+- **Service.** LaunchAgent
+  `~/Library/LaunchAgents/actions.runner.okohlbacher-FASTag.mac-studio.plist`,
+  from `tools/studio-runner/actions.runner.plist.template`. It runs as
+  `oliver` with `ProcessType Background` (as `taskpolicy -b`: efficiency
+  cores, throttled I/O), `Nice 10` and low-priority I/O. Every job inherits
+  these settings, so Hermes, Ollama and the Orca server keep priority. One
+  runner runs one job at a time.
+- **Job environment** (`.env`):
+  - `HOME=~/gh-runners/FASTag/home`, so jobs never touch the real `~`;
+  - the two hooks (`ACTIONS_RUNNER_HOOK_JOB_STARTED` and
+    `ACTIONS_RUNNER_HOOK_JOB_COMPLETED`, deployed to `hooks/`);
+  - `HOMEBREW_NO_AUTO_UPDATE`, `HOMEBREW_NO_INSTALL_UPGRADE` and
+    `HOMEBREW_NO_INSTALL_CLEANUP`;
+  - `LANG=en_US.UTF-8`.
+
+  `.path`: `shims:home/.cargo/bin:~/gh-runners/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
+- **Shims.** `shims/brew` (`tools/studio-runner/brew`) confirms preinstalled
+  formulae and refuses any change to the owner's Homebrew; Ollama is a
+  Homebrew formula there. `shims/dylibbundler` and `shims/zstd` link to
+  Homebrew.
+- **Hooks.**
+  - Job-started: the gate above, then it empties the workspace and resets the
+    job HOME's micromamba environments and shell init files.
+  - Job-completed: removes the workspace and the micromamba environment,
+    resets the seeded Python, and trims the download caches when the job
+    HOME passes 25 GB.
+  - Log: `_diag/hooks.log`.
+- **Toolchains** (user-level, no sudo):
+  - rustup with stable Rust in the job HOME;
+  - Homebrew `dylibbundler`;
+  - Python 3.12 seeded into `_work/_tool/Python/<version>/arm64` (with
+    `arm64.complete`). setup-python's macOS package runs `sudo installer`,
+    so the seed is a relocatable python-build-standalone from `uv python
+    install 3.12`, with a pristine copy in `pristine/` that the
+    job-completed hook restores.
+
+  The jobs fetch the rest themselves:
+  - micromamba and the conda environment (`.github/env/openms.yml`);
+  - .NET (dotnet-install into `RUNNER_TEMP`, pinned in ci.yml);
+  - Node (setup-node);
+  - Playwright's browsers (into the job HOME's cache).
+
+  No job needs Xcode.app: Command Line Tools are enough.
+
+Commands on the Studio (`cd ~/gh-runners/FASTag`):
+
+```bash
+./svc.sh status                      # running?
+./svc.sh stop                        # stop taking jobs (the runner shows offline)
+./svc.sh start
+tail -20 _diag/hooks.log             # accepted / DENIED jobs, disk after each job
+```
+
+To unregister it for good, get a removal token on the laptop (never store a
+PAT on the Studio):
+
+```bash
+gh api -X POST repos/okohlbacher/FASTag/actions/runners/remove-token --jq .token
+# on the Studio:
+cd ~/gh-runners/FASTag && ./svc.sh stop && ./svc.sh uninstall && ./config.sh remove --token <token>
+```
+
+Then move `~/gh-runners/FASTag` to the Trash. To register it again, take a
+registration token (`.../runners/registration-token`), run
+`ACTIONS_RUNNER_INPUT_TOKEN=<token> ./config.sh --unattended --url https://github.com/okohlbacher/FASTag --name mac-studio --labels studio --work _work`,
+and write back `.env` and `.path`, because config.sh rewrites them. Then run
+`GITHUB_ACTIONS_RUNNER_SERVICE_TEMPLATE=$PWD/actions.runner.plist.template ./svc.sh install`
+and `./svc.sh start`.

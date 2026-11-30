@@ -34,9 +34,20 @@ on:
         type: choice
         options: [full, fast]
         default: full
+      # The FALLBACK when GitHub has no macOS runner for us (doc/CI.md,
+      # tools/macos-fallback.sh): the macOS job runs on the owner's
+      # self-hosted Mac Studio. Only a workflow_dispatch can choose it; the
+      # runner itself admits nothing but the owner's dispatch with studio.
+      macos_runner:
+        description: 'macOS job on: github (GitHub-hosted) or studio (the self-hosted fallback)'
+        type: choice
+        options: [github, studio]
+        default: github
 
 concurrency:
-  group: test-matrix-${{ github.ref }}
+  # A studio dispatch (the fallback) has a group of its own: it must not wait
+  # behind the run whose macOS job found no runner (cancel-in-progress is off).
+  group: test-matrix-${{ github.ref }}${{ github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && '-studio' || '' }}
   cancel-in-progress: false
 
 permissions:
@@ -54,9 +65,29 @@ env:
   TAXDB_SHA256: 520d93229df807e45b0e6fdf4d8d20c7aad95b73952749cb041c3e54de474a4b
 
 jobs:
+  # The inputs of a dispatch, as the artifact dispatch-inputs, for
+  # tools/macos-fallback.sh (re-dispatching a run whose macOS job found no
+  # runner, with the same inputs).
+  dispatch-inputs:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          INPUTS: ${{ toJSON(inputs) }}
+        run: mkdir -p d && printf '%s\n' "$INPUTS" > d/inputs.json && cat d/inputs.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dispatch-inputs
+          path: d/inputs.json
+          retention-days: 30
+
+  # macos-arm64 runs on the self-hosted studio runner only on a
+  # workflow_dispatch with macos_runner=studio; a schedule never does. No
+  # step names a secret.
   cli:
-    name: cli (${{ matrix.platform }})
-    runs-on: ${{ matrix.runner }}
+    name: cli (${{ matrix.platform }})${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && ' (studio)' || '' }}
+    runs-on: ${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || matrix.runner }}
     timeout-minutes: 60
     strategy:
       fail-fast: false
