@@ -23,6 +23,7 @@
 #     ignored-option warning for -check_header_out without the check.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 MGF="$2"      # test/fixtures/Ecoli_MS2_small.mgf
 DB="$3"       # test/fixtures/Ecoli_MS2_small.fasta

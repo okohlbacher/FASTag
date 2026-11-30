@@ -18,7 +18,7 @@
 #
 # Phase B (-ion_series by|cz|auto), PLAN-data-types E9 CLI tests:
 #   - -ion_series by (explicit) equals the option absent (and, with
-#     FASTAG_BASELINE_BIN, FASTag 1.11.0) on every fixture; etd_all under by
+#     FASTAG_BASELINE_BIN, a release; tools/baseline_compat.sh) on every fixture; etd_all under by
 #     keeps the WARN naming ETD (above);
 #   - auto on etd_all writes the ion_series column, every row cz, one INFO
 #     line on stderr, and the census best_ion_series column;
@@ -39,16 +39,10 @@
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
-# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
-# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
-# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
-has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
-GDA=(); BASE_GDA_OK=1
-if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
-  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
-fi
-nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
-  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
+# A baseline (FASTAG_BASELINE_BIN) that predates a default change (#178): tools/baseline_compat.sh gives this
+# build's compared runs the legacy values (bc_extra) and strips them from the baseline's arguments (bc_base).
+. "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/tools/baseline_compat.sh"
+export LC_ALL=C LANG=C  # sort, comm and join in the C order whatever the caller's locale
 SRC="$2"   # Ecoli_MS2_small.mzML
 MGF="$3"   # Ecoli_MS2_small.mgf
 DB="${4:-}"          # Ecoli_MS2_small.fasta (phase B recon and species checks)
@@ -206,10 +200,17 @@ done
 grep -q 'Ion series' "$TMP/by_etd_all.err" && fail "by prints the phase B INFO line"
 grep -q 'ion_series' "$TMP/by_etd_all.tsv" && fail "by writes an ion_series column"
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
-  "$FASTAG_BASELINE_BIN" -in "$TMP/etd_all.mzML" -out "$TMP/v111_etd.tsv" -threads 2 -fragment_tolerance 0.3 \
-    -fragment_tolerance_unit Da > /dev/null 2>&1 || fail "baseline binary failed on etd_all"
+  # runb's options without -ion_series by (by = absent, above), for both binaries; an older baseline lacks
+  # options whose legacy values this build's run then adds (tools/baseline_compat.sh).
+  [ -x "$FASTAG_BASELINE_BIN" ] || fail "FASTAG_BASELINE_BIN=$FASTAG_BASELINE_BIN is not executable"
+  bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
+  BY=(-in "$TMP/etd_all.mzML" -out "$TMP/v111_etd.tsv" -threads 2 -fragment_tolerance 0.3 -fragment_tolerance_unit Da
+      -complement_tolerance_unit Da -tolerance_by_analyzer off)
+  bc_base_into BARGS "${BY[@]}" || fail "the baseline cannot take runb's options"
+  "$FASTAG_BASELINE_BIN" "${BARGS[@]}" > /dev/null 2>&1 || fail "baseline binary failed on etd_all"
   cmpto=by_etd_all
-  if [ ${#GDA[@]} -gt 0 ]; then runb by_etd_all_gda "$TMP/etd_all.mzML" 2 -ion_series by "${GDA[@]}"; cmpto=by_etd_all_gda; fi
+  bc_extra_into BC_EXTRA "${BY[@]}"
+  if [ ${#BC_EXTRA[@]} -gt 0 ]; then runb by_etd_all_bc "$TMP/etd_all.mzML" 2 -ion_series by "${BC_EXTRA[@]}"; cmpto=by_etd_all_bc; fi
   cmp -s "$TMP/v111_etd.tsv" "$TMP/$cmpto.tsv" || fail "etd_all under -ion_series by differs from $FASTAG_BASELINE_BIN"
 elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
   fail "FASTAG_BASELINE_REQUIRED=1 but FASTAG_BASELINE_BIN is not set"

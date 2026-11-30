@@ -7,10 +7,18 @@
 #
 # Runs, and requires, all of:
 #   1. gate.sh against GATE_REFS (default refs-1.10.0): "GATE PASS";
-#   2. tools/baseline_identity_gate.sh against the 1.11.0 binary (78390cd),
-#      including buildtaxdb: "BASELINE IDENTITY PASS";
-#   3. with GATE_JOB_BUILD=<build dir>: ctest baseline_identity_test and
-#      recon_ids_test with FASTAG_BASELINE_REQUIRED=1, so the fixture
+#   2. tools/baseline_identity_gate.sh against the pinned release, 1.16.6
+#      (the linux-x64 release bundle, and a buildtaxdb built from the v1.16.6
+#      tree; #178), including buildtaxdb: "BASELINE IDENTITY PASS". The pin
+#      moves to the newest release when a release changes outputs or option
+#      descriptions by design. An older baseline (1.11.0 is still on /ceph)
+#      runs through tools/baseline_compat.sh, which restores the defaults
+#      that changed since; its interface case is not compared;
+#   3. with GATE_JOB_BUILD=<build dir>: ctest of every test that compares
+#      with FASTAG_BASELINE_BIN (baseline_identity_test, recon_ids_test,
+#      shortlist_cli_test, the charge_cli_test parts, species_call_cli_test,
+#      species_orientation_cli_test, ion_series_cli_test, complement_cli_test,
+#      profile_cli_test) with FASTAG_BASELINE_REQUIRED=1, so the fixture
 #      comparison cannot skip (run it in the build environment).
 #
 # Environment: GATE (default /ceph/ibmi/abi/oliver/fastag-gate), GATE_REFS,
@@ -18,13 +26,14 @@
 # (defaults as in tools/baseline_identity_gate.sh), GATE_JOB_BUILD, and what
 # gate.sh and baseline_identity_gate.sh read.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 CAND=${1:?candidate FASTag}
 OUT=${2:?outdir}
 GATE=${GATE:-/ceph/ibmi/abi/oliver/fastag-gate}
 export GATE_REFS=${GATE_REFS:-$GATE/refs-1.10.0}
-export FASTAG_BASELINE_BIN=${FASTAG_BASELINE_BIN:-/ceph/ibmi/abi/oliver/opt/fastag-1.11.0/FASTag/FASTag}
-export FASTAG_BASELINE_BUILDTAXDB=${FASTAG_BASELINE_BUILDTAXDB:-/ceph/ibmi/abi/oliver/opt/fastag-1.11.0-tools/buildtaxdb}
+export FASTAG_BASELINE_BIN=${FASTAG_BASELINE_BIN:-/ceph/ibmi/abi/oliver/opt/fastag-1.16.6/FASTag/FASTag}
+export FASTAG_BASELINE_BUILDTAXDB=${FASTAG_BASELINE_BUILDTAXDB:-/ceph/ibmi/abi/oliver/opt/fastag-1.16.6-tools/buildtaxdb}
 export FASTAG_DIGEST_DIR=${FASTAG_DIGEST_DIR:-$HERE/../data/digest}
 mkdir -p "$OUT" || exit 2
 OUT=$(CDPATH= cd -- "$OUT" && pwd)
@@ -39,11 +48,12 @@ bash "$HERE/baseline_identity_gate.sh" "$CAND" "$OUT/baseline" > "$OUT/baseline.
 b=$(grep -E '^BASELINE IDENTITY (PASS|FAIL)' "$OUT/baseline.log" | tail -1)
 case $b in "BASELINE IDENTITY PASS"*) res="$res ok:baseline" ;; *) res="$res FAIL:baseline" ;; esac
 echo "2. ${b:-baseline_identity_gate.sh gave no verdict} (log $OUT/baseline.log)"
+GATE_JOB_TESTS='^(baseline_identity_test|recon_ids_test|shortlist_cli_test|charge_cli_test_.*|species_call_cli_test|species_orientation_cli_test|ion_series_cli_test|complement_cli_test|profile_cli_test)$'
 if [ -n "${GATE_JOB_BUILD:-}" ]; then
-  FASTAG_BASELINE_REQUIRED=1 ctest --test-dir "$GATE_JOB_BUILD" -R '^(baseline_identity_test|recon_ids_test)$' \
+  FASTAG_BASELINE_REQUIRED=1 ctest --test-dir "$GATE_JOB_BUILD" -R "$GATE_JOB_TESTS" \
     --output-on-failure > "$OUT/ctest.log" 2>&1
-  if [ $? = 0 ] && grep -q '100% tests passed' "$OUT/ctest.log" && ! grep -q 'Skipped' "$OUT/ctest.log"; then res="$res ok:ctest"; echo "3. ctest baseline_identity_test, recon_ids_test: passed (log $OUT/ctest.log)"
-  else res="$res FAIL:ctest"; echo "3. ctest baseline_identity_test, recon_ids_test: FAILED (log $OUT/ctest.log)"; fi
+  if [ $? = 0 ] && grep -q '100% tests passed' "$OUT/ctest.log" && ! grep -q 'Skipped' "$OUT/ctest.log"; then res="$res ok:ctest"; echo "3. ctest of the baseline tests: passed (log $OUT/ctest.log)"
+  else res="$res FAIL:ctest"; echo "3. ctest of the baseline tests: FAILED (log $OUT/ctest.log)"; fi
 else
   echo "3. ctest not run here (GATE_JOB_BUILD unset): run it with FASTAG_BASELINE_REQUIRED=1"
 fi

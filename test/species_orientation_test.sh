@@ -3,7 +3,8 @@
 # the fixture against the toy taxonomy index of species_call_test.sh.
 #
 #   * forward (the default) is byte-identical to the option absent, and with
-#     FASTAG_BASELINE_BIN to the 1.11.0 binary;
+#     FASTAG_BASELINE_BIN to the baseline release (at the legacy defaults of
+#     tools/baseline_compat.sh when it is older);
 #   * both writes log_pvalue and qvalue (the analytic, forward-background
 #     columns 7 and 8) as NA and warns, also with -species_call decoy;
 #   * exact counts: tools/species_orientation_recount.py (Python, not the C++
@@ -19,16 +20,10 @@
 # Exits 77 (ctest SKIP) when the binary cannot start or python3 is missing.
 set -u
 BIN="$1"
-# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
-# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
-# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
-has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
-GDA=(); BASE_GDA_OK=1
-if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
-  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
-fi
-nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
-  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
+# A baseline (FASTAG_BASELINE_BIN) that predates a default change (#178): tools/baseline_compat.sh gives this
+# build's compared runs the legacy values (bc_extra) and strips them from the baseline's arguments (bc_base).
+. "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/tools/baseline_compat.sh"
+export LC_ALL=C LANG=C  # sort, comm and join in the C order whatever the caller's locale
 BUILDTAXDB="$2"
 IN="$3"       # test/fixtures/Ecoli_MS2_small.mzML
 DB="$4"       # test/fixtures/Ecoli_MS2_small.fasta
@@ -115,11 +110,21 @@ grep -v "^FASTAG_\|took\|time" "$TMP/absent.log" > "$TMP/absent.logx"
 grep -v "^FASTAG_\|took\|time" "$TMP/fwd.log" > "$TMP/fwd.logx"
 ! grep -q "Species orientation" "$TMP/fwd.log" || fail "forward logs the orientation line"
 if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
-  BCOMMON=(); while IFS= read -r a; do BCOMMON+=("$a"); done < <(nogda "${COMMON[@]}")
-  "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${BCOMMON[@]}" -species "${TAX[@]}" -threads 2 > "$TMP/base.log" 2>&1 \
+  bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
+  bc_base_into BCOMMON "${COMMON[@]}" -species "${TAX[@]}" -threads 2 || fail "the baseline cannot take COMMON"
+  "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${BCOMMON[@]}" > "$TMP/base.log" 2>&1 \
     || { cat "$TMP/base.log" >&2; fail "baseline run"; }
-  cmp -s "$TMP/base.species.tsv" "$TMP/fwd.species.tsv" || fail "species report differs from $FASTAG_BASELINE_BIN"
-  cmp -s "$TMP/base.tsv" "$TMP/fwd.tsv" || fail "tags differ from $FASTAG_BASELINE_BIN"
+  # forward equals the option absent (above); against an older baseline it runs at the legacy values.
+  cmpto=fwd
+  bc_extra_into BC_EXTRA "${COMMON[@]}"
+  if [ ${#BC_EXTRA[@]} -gt 0 ]; then
+    echo "species_orientation_test: $BC_NOTE; forward runs with ${BC_EXTRA[*]}"
+    run fwd_bc "${COMMON[@]}" -species "${TAX[@]}" -species_orientation forward -threads 2 "${BC_EXTRA[@]}" \
+      || { cat "$TMP/fwd_bc.log" >&2; fail "-species_orientation forward at the legacy values"; }
+    cmpto=fwd_bc
+  fi
+  cmp -s "$TMP/base.species.tsv" "$TMP/$cmpto.species.tsv" || fail "species report differs from $FASTAG_BASELINE_BIN"
+  cmp -s "$TMP/base.tsv" "$TMP/$cmpto.tsv" || fail "tags differ from $FASTAG_BASELINE_BIN"
   echo "species_orientation_test: forward equals $FASTAG_BASELINE_BIN"
 fi
 

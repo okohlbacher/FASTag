@@ -2,7 +2,8 @@
 # The 1.12 E2 complement options against the real binary:
 #   - every option at its default equals the option absent (tags, and the
 #     -out_spectra mzML byte for byte: the shim keeps the 1.11 parameter list)
-#   - with FASTAG_BASELINE_BIN, the option absent equals FASTag 1.11.0
+#   - with FASTAG_BASELINE_BIN, the option absent equals that release (at
+#     -tolerance_by_analyzer off; tools/baseline_compat.sh for an older one)
 #   - -complement_tolerance_unit fragment alone runs at k = 0.5, and
 #     -complement_tolerance (Da) does not reach the fragment unit
 #   - each option away from its default reaches the tags (a 3+ precursor
@@ -16,6 +17,10 @@
 set -u
 BIN="$1"
 IN="$2"
+# A baseline (FASTAG_BASELINE_BIN) that predates a default change (#178): tools/baseline_compat.sh gives this
+# build's compared runs the legacy values (bc_extra) and strips them from the baseline's arguments (bc_base).
+. "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/tools/baseline_compat.sh"
+export LC_ALL=C LANG=C  # sort, comm and join in the C order whatever the caller's locale
 
 if ! "$BIN" --help >/dev/null 2>&1; then
   echo "SKIP: binary cannot initialize (OpenMS share data unreachable?)" >&2
@@ -49,9 +54,17 @@ cmp -s <(mzml_masked "$TMP/a/s.mzML") <(mzml_masked "$TMP/e/s.mzML") \
 grep -q 'parameter: complement' "$TMP/a/s.mzML" && fail "a default complement option is listed in -out_spectra"
 
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
-  "$FASTAG_BASELINE_BIN" -in "$IN" -out "$TMP/base.tsv" -threads 2 >"$TMP/base.log" 2>&1 \
+  # run()'s options (-tolerance_by_analyzer off) for both; an older baseline lacks options whose legacy values
+  # this build's compared run then adds (tools/baseline_compat.sh).
+  [ -x "$FASTAG_BASELINE_BIN" ] || fail "FASTAG_BASELINE_BIN=$FASTAG_BASELINE_BIN is not executable"
+  bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
+  bc_base_into BARGS -in "$IN" -out "$TMP/base.tsv" -threads 2 -tolerance_by_analyzer off || fail "the baseline cannot take run()'s options"
+  "$FASTAG_BASELINE_BIN" "${BARGS[@]}" >"$TMP/base.log" 2>&1 \
     || { cat "$TMP/base.log" >&2; fail "the baseline binary failed"; }
-  cmp -s "$TMP/absent.tsv" "$TMP/base.tsv" || fail "tags at defaults differ from $FASTAG_BASELINE_BIN"
+  cmpto=absent
+  bc_extra_into BC_EXTRA -tolerance_by_analyzer off
+  if [ ${#BC_EXTRA[@]} -gt 0 ]; then run absent_bc "${BC_EXTRA[@]}"; cmpto=absent_bc; fi
+  cmp -s "$TMP/$cmpto.tsv" "$TMP/base.tsv" || fail "tags at defaults differ from $FASTAG_BASELINE_BIN"
   echo "complement_cli_test: defaults equal the baseline binary"
 elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
   fail "FASTAG_BASELINE_REQUIRED=1 but FASTAG_BASELINE_BIN is not set"

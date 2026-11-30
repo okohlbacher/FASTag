@@ -12,6 +12,7 @@
 # zip, dia-PASEF and run-name checks need python3 (standard library); without
 # it they are skipped (exit 77 when nothing else ran).
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 FIX="$2/bruker/PXD040281_SA_02_trim.d"
 [ -d "$FIX" ] || { echo "SKIP: no fixture $FIX" >&2; exit 77; }

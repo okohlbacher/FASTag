@@ -8,6 +8,7 @@
 # refusals (-stream, a collision with -out) and the shared-option warning.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 GEN="$2"   # alkylation_tags_test (--write-mzml)
 FIXTURE="$3"

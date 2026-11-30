@@ -7,25 +7,20 @@
 #      same number of hits;
 #   b. the three runs write the same -recon_out and tags, byte for byte;
 #   c. no placements give an empty (0-byte) mzid that replaces an earlier one;
-#   d. with FASTAG_BASELINE_BIN (the 1.11.0 binary, 78390cd), every file of a
+#   d. with FASTAG_BASELINE_BIN (a release: 1.16.6 on the node gate; an older
+#      one at the legacy defaults, tools/baseline_compat.sh), every file of a
 #      and c equals the baseline's after date/version masking
 #      (tools/baseline_canon.py). Without it, d is reported as skipped.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
-# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
-# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
-# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
-has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
-GDA=(); BASE_GDA_OK=1
-if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
-  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
-fi
-nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
-  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
+# A baseline that predates a default change (#178, tools/baseline_compat.sh): this build's runs get the legacy
+# value of every such option (BC_EXTRA), the baseline's arguments lose them.
+SRC=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+. "$SRC/tools/baseline_compat.sh"
+export LC_ALL=C LANG=C  # sort and comm in the C order whatever the caller's locale
 IN="$2"
 DB="$3"  # proteins that tags from $IN place in
-SRC=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 
 if ! "$BIN" --help >/dev/null 2>&1; then
   echo "SKIP: binary cannot initialize (OpenMS share data unreachable?)" >&2
@@ -37,12 +32,20 @@ trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ARGS=(-in "$IN" -out t.tsv -recon_out r.tsv
       -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 2)
+BC_EXTRA=()
+if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
+  bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
+  bc_extra_into BC_EXTRA "${ARGS[@]}" -recon_id_out x.mzid -fasta "$DB"
+  [ -z "$BC_NOTE" ] || echo "recon_ids_test: $BC_NOTE; this build runs with ${BC_EXTRA[*]-}"
+fi
 # run BIN DIR ID_FILE EXTRA...: one run in DIR with relative output names
 run() {
   local bin=$1 d=$2 ids=$3; shift 3
   mkdir -p "$d"
-  local extra=(); [ "$bin" = "$BIN" ] && extra=(${GDA[@]+"${GDA[@]}"})
-  ( cd "$d" && "$bin" "${ARGS[@]}" -recon_id_out "$ids" "$@" ${extra[@]+"${extra[@]}"} > run.log 2>&1 ) \
+  local args=("${ARGS[@]}" -recon_id_out "$ids" "$@")
+  if [ "$bin" = "$BIN" ]; then args+=(${BC_EXTRA[@]+"${BC_EXTRA[@]}"})
+  else bc_base_into args "${args[@]}" || fail "the baseline cannot take: ${ARGS[*]} $*"; fi
+  ( cd "$d" && "$bin" "${args[@]}" > run.log 2>&1 ) \
     || fail "$(basename "$d") run exited non-zero ($(tail -1 "$d/run.log"))"
 }
 # col FILE NAME PREFIX: the index of column NAME in the header line starting with PREFIX
@@ -104,7 +107,7 @@ PY=""
 for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY="$c"; break; }; done
 if [ -z "$BASE" ] || [ -z "$PY" ] || ! "$BASE" --help >/dev/null 2>&1; then
   [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ] && fail "FASTAG_BASELINE_REQUIRED=1 but no usable FASTAG_BASELINE_BIN or python3"
-  echo "PASS (baseline comparison skipped: set FASTAG_BASELINE_BIN to the 1.11.0 binary)"
+  echo "PASS (baseline comparison skipped: set FASTAG_BASELINE_BIN to a release binary)"
   exit 0
 fi
 ver() { "$1" --help 2>&1 | tr -d '\r' | sed -n 's/^Version: \([^ ]*\).*/\1/p' | head -1; }

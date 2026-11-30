@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **Tests: the node gate compares with 1.16.6, and older baselines work again (#178).** The tests that compare with
+  `FASTAG_BASELINE_BIN` failed on main against the 1.11.0 binary. That binary lacks options the tests pass, and
+  defaults have changed by design since 1.11.0 (ion-trap tolerance and the measured complement window in 1.15.5,
+  subsumed tags in 1.16.0, gaps at Da off in 1.16.6). `tools/gate_job.sh` now pins the 1.16.6 release (bundle and
+  `buildtaxdb` on `/ceph`). `tools/baseline_compat.sh` lists the default changes since 1.11.0: against a baseline
+  without such an option, the candidate's compared runs get its legacy value, and the baseline's arguments lose it.
+  A baseline older than 1.16.0 is not compared on the interface or `-glyco_out`, and on `-delta_out` only in its
+  own columns. `score_identity_test`'s gapped-cutoff probe runs at `-gaps_da on` when the score baseline has the
+  option. The gate job's ctest step runs all of these tests. FASTag's outputs are unchanged.
+- **Tests: shell tests set the C locale.** `mgf_cli_test` failed under `en_US.UTF-8` (`sort` and `comm` disagreed on
+  node kim). Every shell test that sorts or compares lines now exports `LC_ALL=C`, and the new `shell_locale_test`
+  keeps it that way.
+
 ## 1.16.6 (2026-11-29)
 
 - **Ion-trap MS2 without gaps by default (`-gaps_da`, new; default off).** MS2 tagged at a Da fragment tolerance

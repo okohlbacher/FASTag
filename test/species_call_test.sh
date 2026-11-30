@@ -3,7 +3,8 @@
 # toy taxonomy index built at test time with fixed seeds.
 #
 #   * -species_call none (the default) is byte-identical to the option absent,
-#     and with FASTAG_BASELINE_BIN to the 1.11.0 binary;
+#     and with FASTAG_BASELINE_BIN to the baseline release (at the legacy
+#     defaults of tools/baseline_compat.sh when it is older);
 #   * decoy appends 7 columns: the first 8 are unchanged, every line has 15
 #     fields, the tags are unchanged, the output is the same at 1, 3 and 8
 #     threads;
@@ -30,6 +31,10 @@
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
+# A baseline (FASTAG_BASELINE_BIN) that predates a default change (#178): tools/baseline_compat.sh gives this
+# build's compared runs the legacy values (bc_extra) and strips them from the baseline's arguments (bc_base).
+. "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/tools/baseline_compat.sh"
+export LC_ALL=C LANG=C  # sort, comm and join in the C order whatever the caller's locale
 BUILDTAXDB="$2"
 IN="$3"       # test/fixtures/Ecoli_MS2_small.mzML
 DB="$4"       # test/fixtures/Ecoli_MS2_small.fasta
@@ -109,10 +114,22 @@ run subsoff "${COMMON[@]}" -species "${TAX[@]}" -threads 2 -subsume_tags off \
   || fail "-subsume_tags drops no row at -tag_length 7 -extension 1 (the species check is vacuous)"
 cmp -s "$TMP/absent.species.tsv" "$TMP/subsoff.species.tsv" || fail "-subsume_tags changed the species report"
 if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
-  "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${COMMON[@]}" -species "${TAX[@]}" -threads 2 > "$TMP/base.log" 2>&1 \
+  # The baseline makes the absent run (= none, above); against an older baseline this build makes it again at
+  # the legacy values (tools/baseline_compat.sh: -subsume_tags off, -tolerance_by_analyzer off, ...).
+  bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
+  bc_base_into BARGS "${COMMON[@]}" -species "${TAX[@]}" -threads 2 || fail "the baseline cannot take COMMON"
+  "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${BARGS[@]}" > "$TMP/base.log" 2>&1 \
     || { cat "$TMP/base.log" >&2; fail "baseline run"; }
-  cmp -s "$TMP/base.species.tsv" "$TMP/none.species.tsv" || fail "species report differs from $FASTAG_BASELINE_BIN"
-  cmp -s "$TMP/base.tsv" "$TMP/subsoff.tsv" || fail "tags differ from $FASTAG_BASELINE_BIN (-subsume_tags off)"
+  cmpto=absent
+  bc_extra_into BC_EXTRA "${COMMON[@]}"
+  if [ ${#BC_EXTRA[@]} -gt 0 ]; then
+    echo "species_call_test: $BC_NOTE; the compared run adds ${BC_EXTRA[*]}"
+    run absent_bc "${COMMON[@]}" -species "${TAX[@]}" -threads 2 "${BC_EXTRA[@]}" \
+      || { cat "$TMP/absent_bc.log" >&2; fail "the run at the legacy values"; }
+    cmpto=absent_bc
+  fi
+  cmp -s "$TMP/base.species.tsv" "$TMP/$cmpto.species.tsv" || fail "species report differs from $FASTAG_BASELINE_BIN"
+  cmp -s "$TMP/base.tsv" "$TMP/$cmpto.tsv" || fail "tags differ from $FASTAG_BASELINE_BIN"
   echo "species_call_test: -species_call none equals $FASTAG_BASELINE_BIN"
 fi
 

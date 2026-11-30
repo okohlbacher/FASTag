@@ -1,0 +1,140 @@
+# Sourced (bash 3.2 and later), never run: what a test or tools/baseline_identity.sh gives a candidate FASTag and
+# a baseline FASTag (FASTAG_BASELINE_BIN) so that both make the same run (#178).
+#
+# A baseline release can predate an option whose default changed what a run writes. A binary without the
+# option behaves as the candidate does at the option's legacy value, so:
+#   - the candidate's compared runs get the legacy value of every such option they do not give themselves;
+#   - the baseline's arguments lose such an option, which the test may give only at its legacy value;
+#   - any other option the baseline does not list cannot be compared: an error, not a silent drop.
+#
+# The default changes since 1.11.0, checked on node kim (2026-11-30) against the 1.11.0, 1.16.0 and 1.16.6
+# releases:
+#   option                       legacy value   release   applies when
+#   -complement_tolerance_unit   Da             1.12.0    always (1.11 had the fixed 0.02 Da window only)
+#   -shortlist_defaults          plain          1.15.4    a shortlist output is asked for (otherwise it changes nothing)
+#   -tolerance_by_analyzer       off            1.15.5    always
+#   -subsume_tags                off            1.16.0    always
+#   -gaps_da                     on             1.16.6    always
+# plus 1.15.5 change A: under -fragment_tolerance_unit Da with no complement option the window is measured
+# (auto); a baseline with -complement_tolerance_unit but without -tolerance_by_analyzer (1.12.0 to 1.15.4) used
+# the fixed 0.02 Da window, which "-complement_tolerance_unit Da" restores. On Ecoli_MS2_small.mzML at
+# -tag_length 4 -extension 1 -fragment_tolerance 0.3 Da the 1.16.6 candidate at these legacy values writes
+# 1.11.0's tags byte for byte; without any one of them it does not.
+# Changes no option restores (the files are compared as the tests say): -delta_out appended columns from
+# 1.15.2 on (compare the baseline's columns: bc_columns), and -glyco_out counts HexNAc fragment ions only with
+# HexNAc 204.087 from 1.16.0 on (not comparable against an older baseline).
+#
+#   bc_init CAND BASE   reads both --helphelp; sets BC_LACK (the rows above whose option CAND lists and BASE does
+#                       not, as "option value applies"), BC_NOTE (a one-line summary). Returns 2 when either
+#                       binary lists no options (a wrapper that cut its help: no guess).
+#   bc_extra ARGS...    the options (one word per line) the candidate's run with ARGS must add
+#   bc_base ARGS...     ARGS (one word per line) for the baseline; returns 1, with the reason on stderr, when
+#                       ARGS give an option the baseline cannot take
+#   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
+#   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
+#                       the same into the array NAME; bc_base_into returns 1 when bc_base does
+#   bc_legacy           0 (true) when the baseline predates 1.16.0 (lacks -subsume_tags): option descriptions
+#                       of 1.15.x changed since by design, so its --help/CTD/INI are not compared, and neither
+#                       is -glyco_out
+#   bc_columns BASE CAND  0 when BASE has fewer tab-separated columns than CAND and every line of BASE is the
+#                       line of CAND cut to BASE's columns (an appended-columns report; CR ignored); prints
+#                       "<base columns> <cand columns>"
+BC_TABLE='complement_tolerance_unit Da always
+shortlist_defaults plain shortlist
+tolerance_by_analyzer off always
+subsume_tags off always
+gaps_da on always'
+BC_LACK=() BC_NOTE="" BC_BASE_HELP=""
+
+bc_lists() { printf '%s\n' "$1" | grep -qE -- "^ +-$2 "; }
+
+bc_init() {
+  local hc hb opt val when
+  BC_LACK=() BC_NOTE=""
+  hc=$("$1" --helphelp 2>&1 | tr -d '\r') hb=$("$2" --helphelp 2>&1 | tr -d '\r')
+  bc_lists "$hc" in && bc_lists "$hb" in || { echo "baseline_compat: --helphelp lists no options" >&2; return 2; }
+  BC_BASE_HELP=$hb
+  while read -r opt val when; do
+    [ -n "$opt" ] || continue
+    bc_lists "$hc" "$opt" && ! bc_lists "$hb" "$opt" && BC_LACK+=("$opt $val $when")
+  done <<EOF
+$BC_TABLE
+EOF
+  local r
+  if [ ${#BC_LACK[@]} -gt 0 ]; then
+    BC_NOTE="the baseline lacks"
+    for r in "${BC_LACK[@]}"; do set -- $r; BC_NOTE="$BC_NOTE -$1 (legacy $2)"; done
+  fi
+  return 0
+}
+
+bc_gives() {  # bc_gives OPT ARGS...: ARGS give -OPT
+  local o=$1 a; shift
+  for a in "$@"; do [ "$a" = "-$o" ] && return 0; done
+  return 1
+}
+
+bc_extra() {
+  local r opt val when
+  for r in ${BC_LACK[@]+"${BC_LACK[@]}"}; do
+    set -f; set -- $r "$@"; set +f
+    opt=$1 val=$2 when=$3; shift 3
+    bc_gives "$opt" "$@" && continue
+    if [ "$when" = shortlist ]; then
+      bc_gives shortlist_out "$@" || bc_gives fasta_out "$@" || bc_gives search_config_out "$@" || continue
+    fi
+    printf '%s\n' "-$opt" "$val"
+  done
+  # 1.15.5 change A (above): a baseline with -complement_tolerance_unit and without -tolerance_by_analyzer.
+  if bc_lacks tolerance_by_analyzer && ! bc_lacks complement_tolerance_unit && ! bc_gives complement_tolerance_unit "$@" \
+     && ! bc_gives complement_tolerance "$@" && ! bc_gives complement_tol_factor "$@"; then
+    printf '%s\n' -complement_tolerance_unit Da
+  fi
+}
+
+bc_lacks() { local r; for r in ${BC_LACK[@]+"${BC_LACK[@]}"}; do [ "${r%% *}" = "$1" ] && return 0; done; return 1; }
+
+bc_legacy() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" subsume_tags; }
+
+bc_base() {
+  local a r v
+  while [ $# -gt 0 ]; do
+    a=$1; shift
+    case $a in
+      -[a-z]*)
+        if bc_lacks "${a#-}"; then
+          for r in "${BC_LACK[@]}"; do [ "${r%% *}" = "${a#-}" ] && v=${r#* } && v=${v%% *}; done
+          [ "${1-}" = "$v" ] || { echo "baseline_compat: $a ${1-} cannot be compared: the baseline lacks $a (legacy $v)" >&2; return 1; }
+          shift; continue
+        fi
+        [ -z "$BC_BASE_HELP" ] || bc_lists "$BC_BASE_HELP" "${a#-}" \
+          || { echo "baseline_compat: the baseline does not know $a; this comparison cannot run against it" >&2; return 1; } ;;
+    esac
+    printf '%s\n' "$a"
+  done
+}
+
+bc_read() {
+  local __bc_l
+  eval "$1=()"
+  while IFS= read -r __bc_l; do eval "$1+=(\"\$__bc_l\")"; done
+}
+
+bc_into_() {  # NAME TEXT: TEXT's lines into the array NAME; an empty TEXT is an empty array
+  eval "$1=()"
+  [ -n "$2" ] || return 0
+  bc_read "$1" <<EOF
+$2
+EOF
+}
+bc_extra_into() { local __bc_n=$1 __bc_o; shift; __bc_o=$(bc_extra "$@"); bc_into_ "$__bc_n" "$__bc_o"; }
+bc_base_into() { local __bc_n=$1 __bc_o; shift; __bc_o=$(bc_base "$@") || return 1; bc_into_ "$__bc_n" "$__bc_o"; }
+
+bc_columns() {
+  local nb nc
+  nb=$(head -1 "$1" | tr -d '\r' | awk -F'\t' '{ print NF }') nc=$(head -1 "$2" | tr -d '\r' | awk -F'\t' '{ print NF }')
+  [ -n "$nb" ] && [ -n "$nc" ] && [ "$nb" -lt "$nc" ] || return 1
+  [ "$(wc -l < "$1")" = "$(wc -l < "$2")" ] || return 1
+  tr -d '\r' < "$2" | cut -f1-"$nb" | cmp -s - <(tr -d '\r' < "$1") || return 1
+  echo "$nb $nc"
+}

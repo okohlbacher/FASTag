@@ -5,7 +5,7 @@
 #   - the options at their defaults equal the options absent (tags, recon,
 #     delta, digest, label, massgap and the -out_spectra mzML), and the
 #     option-absent run equals a stored FASTag 1.11.0 digest of every output
-#     (with FASTAG_BASELINE_BIN also the binary itself); no new column, no
+#     (with FASTAG_BASELINE_BIN also that release's run, tools/baseline_compat.sh); no new column, no
 #     default listed in the -out_spectra provenance;
 #   - -unknown_charge infer calls the original charge on >= 80% of the
 #     spectra (census charge_used), adds the four hypothesis columns, and
@@ -29,16 +29,10 @@
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
-# -gaps_da (1.16.6): a baseline without it (1.16.5 or earlier, FASTAG_BASELINE_BIN) tags MS2 at a Da tolerance
-# with gaps, as this build does with -gaps_da on. Against such a baseline this build's compared runs get GDA
-# (-gaps_da on), and the baseline's arguments lose a -gaps_da (nogda).
-has_gda() { [ -n "$1" ] && "$1" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da '; }
-GDA=(); BASE_GDA_OK=1
-if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ] && ! has_gda "$FASTAG_BASELINE_BIN"; then
-  BASE_GDA_OK=0; has_gda "$BIN" && GDA=(-gaps_da on)
-fi
-nogda() { local skip=0 a; for a in "$@"; do if [ $skip = 1 ]; then skip=0; continue; fi
-  if [ $BASE_GDA_OK = 0 ] && [ "$a" = -gaps_da ]; then skip=1; continue; fi; printf '%s\n' "$a"; done; }
+# A baseline (FASTAG_BASELINE_BIN) that predates a default change (#178): tools/baseline_compat.sh gives this
+# build's compared runs the legacy values (bc_extra) and strips them from the baseline's arguments (bc_base).
+. "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/tools/baseline_compat.sh"
+export LC_ALL=C LANG=C  # sort, comm and join in the C order whatever the caller's locale
 BUILDTAXDB="$2"
 MGF="$3"      # test/fixtures/Ecoli_MS2_small.mgf
 DB="$4"       # test/fixtures/Ecoli_MS2_small.fasta
@@ -137,7 +131,13 @@ for x in recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv; do
 done
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   mkdir -p "$TMP/base"
-  BCOMMON=(); while IFS= read -r a; do BCOMMON+=("$a"); done < <(nogda "${COMMON[@]}")
+  # The baseline makes full()'s run: COMMON and -subsume_tags off, without the options it lacks (their legacy
+  # values are what COMMON gives); COMMON pins every changed default, so this build needs nothing added.
+  [ -x "$FASTAG_BASELINE_BIN" ] || fail "FASTAG_BASELINE_BIN=$FASTAG_BASELINE_BIN is not executable"
+  bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
+  bc_extra_into BC_EXTRA "${COMMON[@]}" -subsume_tags off
+  [ ${#BC_EXTRA[@]} = 0 ] || fail "COMMON does not pin a changed default against this baseline: ${BC_EXTRA[*]}"
+  bc_base_into BCOMMON "${COMMON[@]}" -subsume_tags off || fail "the baseline cannot take COMMON"
   "$FASTAG_BASELINE_BIN" -in "$TMP/noz.mgf" -out "$TMP/base/t.tsv" "${BCOMMON[@]}" -recon_out "$TMP/base/t.recon.tsv" \
     -delta_out "$TMP/base/t.delta.tsv" -digest_out "$TMP/base/t.digest.tsv" -label_out "$TMP/base/t.label.tsv" \
     -massgap_out "$TMP/base/t.massgap.tsv" -threads 2 > "$TMP/base/log" 2>&1 \
