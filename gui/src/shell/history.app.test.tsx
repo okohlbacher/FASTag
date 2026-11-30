@@ -706,6 +706,32 @@ describe('History: Re-run on a FASTag program that lacks an option (#182)', () =
     )
   })
 
+  it('a run on that program is recorded with Gaps at a Da tolerance On, as it tagged, and its Re-run asks nothing', async () => {
+    const mock = installMockBridge()
+    mock.cliOptions = { options: older, ok: true, detail: 'older' }
+    mock.recordRuns = true
+    await renderApp(mock)
+    mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { tag_length: '5', gaps_da: 'on' } })]
+    let [row] = await history()
+    await click((await action(row, 'Re-run'))!)
+    await flush()
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(mock.runCalls).toHaveLength(1)
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+    await flush()
+    expect(mock.history[0].params).toEqual({ tag_length: '5', gaps_da: 'on' })
+    // Recorded from an older record without the value: On too.
+    mock.history = [rec('2', '/d/b.mzML', 'ok', { params: { tag_length: '5' } })]
+    ;[row] = await history()
+    await click((await action(row, 'Re-run'))!)
+    await flush()
+    await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Run anyway' }))
+    await flush()
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+    await flush()
+    expect(mock.history[0].params).toEqual({ tag_length: '5', gaps_da: 'on' })
+  })
+
   it('with a FASTag program that has the options, or whose options are unknown: no question', async () => {
     for (const cli of [{ options: [...older, 'gaps_da'], ok: true, detail: 'current' }, { options: [], ok: false, detail: 'probe failed' }]) {
       const mock = installMockBridge()
