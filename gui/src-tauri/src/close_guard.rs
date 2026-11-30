@@ -15,7 +15,7 @@ use std::sync::atomic::Ordering;
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::fastag::{cancel_current, RunManager, QUIT_WAIT};
+use crate::fastag::{cancel_current, RunManager};
 
 /// The event the renderer listens to; its payload says what was requested.
 pub const ASK_EVENT: &str = "fastag:close-requested";
@@ -67,8 +67,9 @@ pub fn set_ui_busy(state: State<'_, RunManager>, busy: bool) {
 
 /// The answer to ASK_EVENT. quit=false ("Keep running") changes nothing.
 /// quit=true ("Cancel run and quit") cancels the run as Cancel does (SIGTERM
-/// first, so the CLI rolls back; recorded as cancelled), waits for its end
-/// and cleanup, then exits the app.
+/// first, on Windows the run's stop event (#173), so the CLI rolls back;
+/// recorded as cancelled), waits for its end and cleanup (at most QUIT_WAIT,
+/// past Cancel's grace), then exits the app.
 #[tauri::command]
 pub fn close_answer(app: AppHandle, quit: bool) {
     if !quit {
@@ -83,7 +84,7 @@ pub fn close_answer(app: AppHandle, quit: bool) {
     std::thread::spawn(move || {
         // The coordinator releases the slot only after the cleanup; a child
         // that ignores the kill must not keep the app open for ever.
-        let _ = app.state::<RunManager>().wait_idle(QUIT_WAIT);
+        let _ = app.state::<RunManager>().wait_cancel_end();
         app.exit(0);
     });
 }
@@ -109,6 +110,7 @@ mod tests {
             cancelled: Arc::new(AtomicBool::new(false)),
             reaped: Arc::new(AtomicBool::new(false)),
             job: Arc::default(),
+            stop: Arc::default(),
         });
         mgr
     }

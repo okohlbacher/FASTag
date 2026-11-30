@@ -38,6 +38,25 @@
 // commit itself (a few renames, milliseconds), some outputs may be new and
 // the backups of the others remain.
 //
+// The stop request (Windows, 1.16.8, #173). Windows has no SIGTERM another
+// process can send, and the app starts the CLI without a console, so a
+// console Ctrl-Break cannot reach it either. The app names an event in
+// FASTAG_STOP_EVENT instead (a manual-reset named event, `Local\...`): main()
+// calls Outputs::watchStopRequest(), whose thread sets the app's event
+// `<name>-listening` (if it exists: the app ends a CLI that does not listen,
+// an older one, at once) and waits. Once the event is set it sets
+// `<name>-stopping` (the app then waits longer for a commit in progress) and:
+//   - before the commit: does what the SIGTERM handler does (the run is
+//     aborted, its temporary files removed) and ends the process at once
+//     with exit code 143 (128 + SIGTERM, as a POSIX shell reports a run
+//     ended by SIGTERM) and "Stopped on request";
+//   - during the commit: tells it to roll back and leaves the end to it: it
+//     puts every renamed output back (or, past its last check, finishes)
+//     and main() returns 143 with its message (or 0). The process is never
+//     ended inside the commit by the watcher;
+//   - after the commit: nothing; the run ends with exit code 0.
+// Elsewhere watchStopRequest() does nothing: the app sends SIGTERM.
+//
 // What a staged output does with an existing target:
 //   - a regular file is replaced by the rename; its permission bits are
 //     copied, its owner and hard links are not kept (the name gets a new
@@ -225,6 +244,21 @@ namespace FASTag
 
     /// @brief Removes every temporary file still registered. Async-signal-safe; for the signal handlers and tests.
     void removeTemporaries() noexcept;
+
+    /// The exit code of a run ended by a stop request (128 + SIGTERM).
+    constexpr int STOP_EXIT_CODE = 143;
+
+    /**
+      @brief Watches the stop request the app names in FASTAG_STOP_EVENT (Windows; see the file comment).
+
+      Call once, after start(). Does nothing elsewhere, without the variable,
+      or (with a warning) when the event cannot be opened.
+    */
+    void watchStopRequest();
+
+    /// @brief Whether a stop request was seen (Windows; always false elsewhere).
+    /// @return True once the watcher has seen the event set.
+    bool stopRequested();
   }
 
   /**

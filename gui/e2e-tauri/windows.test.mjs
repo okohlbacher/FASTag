@@ -12,13 +12,16 @@
 //   E2E_MZML      the public E. coli fixture (test/fixtures/Ecoli_MS2_small.mzML)
 //   E2E_MGF       the same spectra as MGF (test/fixtures/Ecoli_MS2_small.mgf)
 //   E2E_OUT       results: windows-e2e.json and screens\*.png
+//   E2E_CANCEL_COPIES  how many times the cancel spec repeats E2E_MZML's
+//                spectra, so the run is still going at the Cancel (500)
 import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { spawnSync } from 'node:child_process'
 import { ELEMENT, Session, chooseTask, toStep, until } from './wd.mjs'
+import { repeatMzML } from './mzml.mjs'
 
 const APP = process.env.FASTAG_APP
 const OUT = process.env.E2E_OUT || tmpdir()
@@ -273,6 +276,68 @@ test('characterize: species, digest, label reports and the Overview', { timeout:
       }, 30000, 200)
       record.steps.characterize[`tab:${want}`] = text.slice(0, 300)
       await shot(s, `07-report-${want.replace(/[^A-Za-z0-9]+/g, '_')}`)
+    }
+  }))
+
+/** Open Advanced and its Performance group and set -threads to @p n (app.test.mjs). */
+async function setThreads(s, n) {
+  await toStep(s, 'Settings')
+  await s.exec(`const adv = document.querySelector('details.advanced > summary.disclosure')
+    if (adv && adv.getAttribute('aria-expanded') !== 'true') adv.click()`)
+  await s.exec(`for (const b of document.querySelectorAll('summary.disclosure')) {
+      if ((b.querySelector('.sec-title') || {}).textContent === 'Performance' && b.getAttribute('aria-expanded') !== 'true') b.click()
+    }`)
+  await until('the threads field', () => s.exec("return !!document.getElementById('p-threads')"), 10000)
+  await s.exec(`const i = document.getElementById('p-threads');
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, arguments[0]);
+    i.dispatchEvent(new Event('input', { bubbles: true }))`, String(n))
+  await until(`threads = ${n}`, () => s.exec("return document.getElementById('p-threads').value === arguments[0]", String(n)), 5000)
+}
+
+// #173: on Windows Cancel sets the run's stop event, the CLI's SIGTERM there:
+// the CLI removes its temporary files and ends itself (exit 143, "Stopped on
+// request" in its log) well within the 10 s grace, before the app would end
+// its job; the earlier tags table the run was to replace is unchanged.
+// Before 1.16.8 the app ended the job at once (exit 1, no message).
+test('cancel: the CLI stops on request and leaves the earlier tags table', { timeout: 600000 }, () =>
+  withApp(async (s) => {
+    await task(s, 'Generate tags')
+    const d = mkdtempSync(join(tmpdir(), 'fastag-wd-'))
+    const input = join(d, 'cancel.mzML')
+    try {
+      record.steps.cancelSpectra = await repeatMzML(process.env.E2E_MZML, input, Number(process.env.E2E_CANCEL_COPIES || 500))
+      const out = tagsOf(input)
+      writeFileSync(out, 'earlier tags\n')
+      await chooseInput(s, input)
+      await setThreads(s, 1)
+      // The input check (-probe_input) is a CLI process of its own.
+      await until('the input check to end', () => running(CLI) === 0, 180000, 300)
+      await runOn(s, input)
+      await s.click(await s.button('Overwrite and run', 20000))
+      const cancel = await s.button('Cancel', 60000)
+      await until('the run progress past its first spectrum', () =>
+        s.exec(`return [...document.querySelectorAll('[role=progressbar][aria-label="Run progress"]')].some((e) => Number(e.getAttribute('aria-valuenow')) >= 1)`), 180000, 200)
+      assert.ok(running(CLI) > 0, 'the CLI is not running when Cancel is clicked')
+      const t0 = Date.now()
+      await s.click(cancel)
+      await s.click(await s.button('Stop now', 10000))
+      await until('the CLI to end', () => running(CLI) === 0, 30000, 100)
+      const ms = Date.now() - t0
+      await until('the run to be cancelled', async () => /^Cancelled/m.test(await s.exec("const e = document.getElementById('run-status'); return e ? e.textContent : ''")), 30000)
+      await shot(s, '09-cancelled')
+      const hist = join(process.env.LOCALAPPDATA, 'de.openms.fastag')
+      const rec = JSON.parse(readFileSync(join(hist, 'history.jsonl'), 'utf8').trim().split(/\r?\n/).pop())
+      const log = readFileSync(join(hist, 'last-failure.log'), 'utf8')
+      const left = readdirSync(d).filter((n) => /\.fastag-(tmp|bak)-/.test(n))
+      record.steps.cancel = { ms, status: rec.status, exitCode: rec.exitCode, left, log: log.split(/\r?\n/).slice(-5) }
+      assert.equal(rec.status, 'cancelled', JSON.stringify(rec))
+      assert.equal(rec.exitCode, 143, `the CLI did not end itself on the stop request: ${JSON.stringify(rec)}`)
+      assert.match(log, /Stopped on request/)
+      assert.ok(ms < 10000, `the CLI ended after ${ms} ms, by the kill after the grace`)
+      assert.equal(readFileSync(out, 'utf8'), 'earlier tags\n', 'the cancelled run changed the earlier tags table')
+      assert.deepEqual(left, [], 'temporary or backup files left')
+    } finally {
+      rmSync(d, { recursive: true, force: true })
     }
   }))
 

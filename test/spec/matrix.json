@@ -4935,6 +4935,13 @@
    ]
   },
   {
+   "id": "CLI-X-26",
+   "title": "Atomic writes: a stop request before, during or after the commit ends the run with 143 and the earlier outputs, or with 0 and all new, never a mix; Windows: the stop event (#173)",
+   "tests": [
+    "ctest:stop_request_cli_test"
+   ]
+  },
+  {
    "id": "CLI-X-19",
    "title": "Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap)",
    "tests": [
@@ -5536,9 +5543,10 @@
   },
   {
    "id": "GUI-S-CANCELLED",
-   "title": "Cancelled: SIGTERM first, CLI ended, earlier outputs unchanged, only its temporary files removed, History status",
+   "title": "Cancelled: SIGTERM first (Windows: the run's stop event, #173; ended at once when the CLI does not listen), CLI ended, earlier outputs unchanged, only its temporary files removed, History status; on Windows windows.test.mjs cancel (exit 143, Stopped on request, the earlier tags table unchanged)",
    "tests": [
     "wd:e2e-tauri/app.test.mjs#cancel",
+    "wd:e2e-tauri/windows.test.mjs#cancel: the CLI stops on request",
     "pw:safety.spec.ts",
     "vitest:run/RunBar.test.tsx#Cancel"
    ]
