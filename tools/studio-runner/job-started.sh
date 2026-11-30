@@ -71,5 +71,13 @@ rm -rf "$H/micromamba/envs" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" 
 # another runner's job (only these exact FASTag names).
 rm -rf /tmp/ci-bruker.tsv /tmp/ci-bruker.log /tmp/ci-thermo.tsv /tmp/ci-thermo.log /tmp/ci-thermo-q1.* /tmp/ci-thermo-q2.* \
        /tmp/smoke-mzpeak.tsv /tmp/portability-check.tsv /tmp/mzpeak-check.tsv /tmp/bundle-mzpeak 2>/dev/null
+# Login shells (`bash -el`, the conda steps) start from macOS's path_helper,
+# which puts /usr/bin first: python3 would be the Command Line Tools' 3.9,
+# too old for tools/*.py. GitHub's images give a current python3 there; this
+# runner gives its Python 3.12 (STUDIO_PYTHON). setup-micromamba appends its
+# activation block after this line.
+if [ -x "${STUDIO_PYTHON:-}" ]; then
+  printf 'PATH="%s:$PATH"; export PATH\n' "$(dirname "$STUDIO_PYTHON")" > "$H/.bash_profile"
+fi
 log "clean slate: workspace and job HOME reset"
 exit 0

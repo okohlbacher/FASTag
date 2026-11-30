@@ -182,7 +182,10 @@ second line.
   - Job-started: the gate above, then it empties the workspace and resets the
     job HOME's micromamba environments and shell init files. The workspace
     is the fixed path `_work/FASTag/FASTag`, never `GITHUB_WORKSPACE`, which
-    a step can rewrite. The gate uses `/usr/bin/jq`, which ships with
+    a step can rewrite. It writes the job HOME's `.bash_profile` with
+    `STUDIO_PYTHON`'s directory first on PATH: login shells start from
+    path_helper, which would give the Command Line Tools' Python 3.9 as
+    `python3`. The gate uses `/usr/bin/jq`, which ships with
     macOS 15 and later; without it every job is denied.
   - Job-completed: removes the workspace and the micromamba environment,
     resets the seeded Python, and trims the download caches when the job
