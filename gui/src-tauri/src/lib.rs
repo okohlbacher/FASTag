@@ -264,9 +264,14 @@ pub fn run() {
             // Quit, logout): without the kill the CLI outlived the app and
             // died of SIGPIPE later, leaving truncated outputs. Waiting for
             // the coordinator lets it remove them first.
+            // A Cancel under way ("Cancel run and quit", then a second
+            // close or quit) is left to finish: the exit ends the run's job
+            // (Windows) or its watchdog kills it, which inside the CLI's
+            // rollback could leave old and new outputs mixed.
             RunEvent::Exit => {
                 fastag::kill_current(app);
-                let _ = app.state::<RunManager>().wait_idle(Duration::from_secs(3));
+                let st = app.state::<RunManager>();
+                let _ = if st.cancel_under_way() { st.wait_cancel_end() } else { st.wait_idle(Duration::from_secs(3)) };
             }
             _ => {}
         });

@@ -42,17 +42,20 @@
 // process can send, and the app starts the CLI without a console, so a
 // console Ctrl-Break cannot reach it either. The app names an event in
 // FASTAG_STOP_EVENT instead (a manual-reset named event, `Local\...`): main()
-// calls Outputs::watchStopRequest(), whose thread waits on it and, once it is
-// set, does what the SIGTERM handler does elsewhere: before the commit the
-// run is aborted and its temporary files removed; during the commit the
-// commit rolls back (or, past its last check, finishes) first; a run whose
-// commit has succeeded is left to end with exit code 0. Otherwise the
-// process ends at once with exit code 143 (128 + SIGTERM, as a run ended by
-// SIGTERM reports in a POSIX shell). Once it waits, the thread sets the event
-// `<name>-listening`, if it exists: the app waits for a listening CLI (a
-// grace of 10 s, then the job is terminated) and terminates one that does
-// not listen (an older CLI) at once. Elsewhere watchStopRequest() does
-// nothing: the app sends SIGTERM.
+// calls Outputs::watchStopRequest(), whose thread sets the app's event
+// `<name>-listening` (if it exists: the app ends a CLI that does not listen,
+// an older one, at once) and waits. Once the event is set it sets
+// `<name>-stopping` (the app then waits longer for a commit in progress) and:
+//   - before the commit: does what the SIGTERM handler does (the run is
+//     aborted, its temporary files removed) and ends the process at once
+//     with exit code 143 (128 + SIGTERM, as a POSIX shell reports a run
+//     ended by SIGTERM) and "Stopped on request";
+//   - during the commit: tells it to roll back and leaves the end to it: it
+//     puts every renamed output back (or, past its last check, finishes)
+//     and main() returns 143 with its message (or 0). The process is never
+//     ended inside the commit by the watcher;
+//   - after the commit: nothing; the run ends with exit code 0.
+// Elsewhere watchStopRequest() does nothing: the app sends SIGTERM.
 //
 // What a staged output does with an existing target:
 //   - a regular file is replaced by the rename; its permission bits are

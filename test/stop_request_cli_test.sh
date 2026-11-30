@@ -15,7 +15,8 @@
 # Windows only:
 #   (d) a request made before the CLI starts watching (the event already set
 #       when it opens it): exit 143, nothing written; and the CLI tells the
-#       app it listens (the event <name>-listening is set)
+#       app it listens and that it is stopping (<name>-listening and
+#       <name>-stopping are set)
 #   (e) an event name that cannot be opened: a warning, the run goes on (0)
 # The test hooks are live only with FASTAG_TEST_HOOKS=1.
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -140,15 +141,16 @@ if [ "$WINDOWS" = 1 ]; then
 $ErrorActionPreference = 'Stop'
 $stop = New-Object System.Threading.EventWaitHandle($true, [System.Threading.EventResetMode]::ManualReset, $env:FT_EVENT)
 $listening = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, "$($env:FT_EVENT)-listening")
+$stopping = New-Object System.Threading.EventWaitHandle($false, [System.Threading.EventResetMode]::ManualReset, "$($env:FT_EVENT)-stopping")
 $env:FASTAG_STOP_EVENT = $env:FT_EVENT
 $p = Start-Process -FilePath $env:FT_BIN -ArgumentList @('-in', "`"$env:FT_IN`"", '-out', 't.tsv', '-qc_out', 'qc.tsv') `
   -WorkingDirectory $env:FT_DIR -NoNewWindow -Wait -PassThru -RedirectStandardError (Join-Path $env:FT_DIR 'run.log')
-"exit=$($p.ExitCode) listening=$($listening.WaitOne(0))"
-$stop.Dispose(); $listening.Dispose()
+"exit=$($p.ExitCode) listening=$($listening.WaitOne(0)) stopping=$($stopping.WaitOne(0))"
+$stop.Dispose(); $listening.Dispose(); $stopping.Dispose()
 PS
   out=$(FT_EVENT="Local\\fastag-stop-test-$$-$RANDOM" FT_BIN="$(cygpath -w "$BIN")" FT_IN="$(cygpath -w "$IN")" \
-        FT_DIR="$(cygpath -w "$F")" powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$TMP/early.ps1")" | tr -d '\r')
-  [ "$out" = "exit=143 listening=True" ] || { cat "$F/run.log" >&2; fail "(d) a request made before the run: '$out'"; }
+        FT_DIR="$(cygpath -w "$F")" powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$(cygpath -w "$TMP/early.ps1")" | tr -d '\r' | grep '^exit=')
+  [ "$out" = "exit=143 listening=True stopping=True" ] || { cat "$F/run.log" >&2; fail "(d) a request made before the run: '$out'"; }
   [ "$(ls -A "$F")" = run.log ] || fail "(d) a run stopped before it began left files: $(ls -A "$F" | tr '\n' ' ')"
 
   # ---- (e) an event that cannot be opened: the run goes on ----

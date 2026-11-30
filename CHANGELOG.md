@@ -7,11 +7,13 @@
   outputs back. On Windows the app ended the run's processes at once, so a Cancel that landed inside those renames
   could leave some outputs new and others old. The app now sets a stop event of the run's own (named in
   `FASTAG_STOP_EVENT`), on which FASTag does what it does on SIGTERM: before its renames it stops and removes its
-  temporary files, during them it rolls back (or finishes), and a run whose renames have all succeeded ends as
-  finished (exit 0). Otherwise it ends with exit code 143 and "Stopped on request" in the log. The app ends the run
-  only when it has not ended after 10 s, and at once a FASTag that does not watch the event (older than 1.16.8).
-  "Cancel run and quit" waits for that end on Windows too (up to 15 s, as elsewhere), and closing the window meanwhile no
-  longer cuts the grace short on Windows. Output is unchanged.
+  temporary files and ends with exit code 143 ("Stopped on request" in the log), during them it puts the earlier
+  files back and ends with 143 (or, past its last check, finishes), and a run whose renames have all succeeded ends
+  as finished (exit 0). The app ends the run only when it has not ended after 10 s, or 60 s once FASTag has said it
+  is stopping (a rollback on a slow share), and at once a FASTag that does not watch the event (older than 1.16.8).
+  "Cancel run and quit" waits for that end, and a second close or quit meanwhile no longer ends the app (and with
+  it the run) before it; closing the window during a Cancel no longer cuts the grace short on Windows. A kill after
+  those limits can still leave a mix, as SIGKILL can elsewhere. Output is unchanged.
 
 ## 1.16.7 (2026-11-30)
 

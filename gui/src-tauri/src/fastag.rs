@@ -110,6 +110,34 @@ impl RunManager {
         self.ui_busy.load(Ordering::SeqCst) || self.current.lock().map(|c| c.is_some()).unwrap_or(true)
     }
 
+    /// A Cancel of the current run is under way (Cancel, "Cancel run and quit").
+    pub fn cancel_under_way(&self) -> bool {
+        self.current.lock().map(|c| c.as_ref().is_some_and(|r| r.cancelled.load(Ordering::SeqCst))).unwrap_or(false)
+    }
+
+    /// Wait for the end of a cancelled run ("Cancel run and quit", or the
+    /// app's exit during a Cancel): until no child is left, at most
+    /// QUIT_WAIT, or, while the CLI says it is stopping (Windows: it may be
+    /// rolling back a commit), CANCEL_SETTLE + 5 s, so the app's exit, which
+    /// ends the run's job, never cuts the CLI's rollback short. True when idle.
+    pub fn wait_cancel_end(&self) -> bool {
+        let t0 = std::time::Instant::now();
+        loop {
+            let (idle, stopping) = match self.current.lock() {
+                Ok(c) => (c.is_none(), c.as_ref().is_some_and(|r| r.stopping())),
+                Err(_) => (false, false),
+            };
+            if idle {
+                return true;
+            }
+            let limit = if stopping { CANCEL_SETTLE + std::time::Duration::from_secs(5) } else { QUIT_WAIT };
+            if t0.elapsed() >= limit {
+                return false;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+    }
+
     /// Wait until no child is left (the coordinator has cleaned up and
     /// released the slot), at most @p timeout. True when idle.
     pub fn wait_idle(&self, timeout: std::time::Duration) -> bool {
@@ -123,6 +151,16 @@ impl RunManager {
             }
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
+    }
+}
+
+impl CurrentRun {
+    /// Windows: the CLI has seen the stop request and is stopping (#173).
+    pub fn stopping(&self) -> bool {
+        #[cfg(windows)]
+        return self.stop.as_ref().as_ref().is_some_and(|s| s.stopping());
+        #[cfg(not(windows))]
+        false
     }
 }
 
@@ -1495,6 +1533,12 @@ fn kill_tree(pid: u32, job: &lifetime::RunJob) -> bool {
 /// system may take longer).
 pub const CANCEL_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// Windows: how long Cancel waits in all once the CLI has said it is
+/// stopping (#173): it is rolling back (or finishing) a commit, which a slow
+/// share can stretch past the grace; ending it inside could leave old and
+/// new outputs mixed.
+pub const CANCEL_SETTLE: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// Kill a run's child and everything it started. Returns false when there was
 /// nothing left to kill (already cancelled once, or the CLI has ended and
 /// nothing of its group is left).
@@ -1520,11 +1564,13 @@ pub fn kill_run(run: &CurrentRun, cancel: bool) -> bool {
         return true;
     }
     // Windows: the stop event first, the CLI's SIGTERM there (#173); the job
-    // is ended only after CANCEL_GRACE. A CLI that does not listen for it
-    // (an older one, or one not yet started) is ended at once: before it
-    // listens it has staged no output.
+    // is ended only after CANCEL_GRACE (CANCEL_SETTLE once the CLI says it
+    // is stopping). A CLI that does not listen for it (an older one, or one
+    // whose watcher has not started yet) is ended at once: it cannot be in
+    // its commit, which comes long after the watcher starts, so at most
+    // hidden temporaries are left, which the cleanup removes by pid.
     #[cfg(windows)]
-    if cancel && cancel_windows(run, pid, CANCEL_GRACE) {
+    if cancel && cancel_windows(run, pid, CANCEL_GRACE, CANCEL_SETTLE) {
         return true;
     }
     // The child leads its own group (new_process_group): signal the group,
@@ -1542,10 +1588,9 @@ pub fn kill_run(run: &CurrentRun, cancel: bool) -> bool {
 /// the CLI has not ended within @p grace. False when the CLI does not listen
 /// (or the run has no event): the caller ends it at once.
 #[cfg(windows)]
-fn cancel_windows(run: &CurrentRun, pid: u32, grace: std::time::Duration) -> bool {
-    let Some(stop) = run.stop.as_ref().as_ref() else { return false };
+fn cancel_windows(run: &CurrentRun, pid: u32, grace: std::time::Duration, settle: std::time::Duration) -> bool {
     let job = run.job.clone();
-    lifetime::stop_then_kill(stop, run.child.clone(), run.reaped.clone(), grace, move |child| {
+    lifetime::stop_then_kill(run.stop.clone(), run.child.clone(), run.reaped.clone(), grace, settle, move |child| {
         kill_tree(pid, &job);
         let _ = child.kill();
     })
@@ -1583,7 +1628,9 @@ pub fn cancel_current(app: &AppHandle) {
 /// How long "Cancel run and quit" waits for the run's end and cleanup
 /// before the app exits: past Cancel's grace, so the CLI's own answer to the
 /// stop (its rollback and exit) comes first, and the kill after the grace
-/// before the app's exit closes the run's job (Windows).
+/// before the app's exit closes the run's job (Windows). On Windows, while
+/// the CLI says it is stopping, past CANCEL_SETTLE instead
+/// (RunManager::wait_cancel_end).
 pub const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(CANCEL_GRACE.as_secs() + 5);
 
 #[tauri::command]
@@ -1986,6 +2033,39 @@ mod tests {
         assert!(QUIT_WAIT > CANCEL_GRACE);
     }
 
+    // The quit's wait ends when the slot is released (the run has ended and
+    // been cleaned up), not at a fixed time.
+    #[test]
+    fn the_quit_waits_until_the_cancelled_run_is_gone() {
+        let mut cmd = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
+        if cfg!(windows) {
+            cmd.args(["/C", "exit 0"]);
+        } else {
+            cmd.args(["-c", "exit 0"]);
+        }
+        let mgr = Arc::new(RunManager::default());
+        *mgr.current.lock().unwrap() = Some(CurrentRun {
+            child: Arc::new(Mutex::new(cmd.stdin(Stdio::null()).spawn().unwrap())),
+            cancelled: Arc::new(AtomicBool::new(true)),
+            reaped: Arc::new(AtomicBool::new(false)),
+            job: Arc::default(),
+            stop: Arc::default(),
+        });
+        assert!(mgr.cancel_under_way());
+        let m = mgr.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(800));
+            if let Some(r) = m.current.lock().unwrap().take() {
+                let _ = r.child.lock().unwrap().wait();
+            }
+        });
+        let t0 = std::time::Instant::now();
+        assert!(mgr.wait_cancel_end());
+        assert!(t0.elapsed() >= std::time::Duration::from_millis(700));
+        assert!(t0.elapsed() < QUIT_WAIT);
+        assert!(!mgr.cancel_under_way());
+    }
+
     // A window closed while a Cancel is under way leaves that Cancel to its
     // grace, on every platform (on Windows it killed the run inside it).
     #[test]
@@ -2030,8 +2110,10 @@ mod tests {
         const MARK: &str = "FASTAG_STOP_MARK";
 
         /// The stand-in CLI. listen: says it listens, waits for the stop,
-        /// takes 1 s (a rollback), writes "stopped" to MARK, exits 143.
-        /// ignore: says it listens and never stops. deaf: does not listen.
+        /// says it is stopping, takes 1 s (a rollback), writes "stopped" to
+        /// MARK, exits 143. slow: the same with a 2 s rollback. ignore: says
+        /// it listens and never stops. stuck: says it is stopping and never
+        /// ends. deaf: does not listen.
         #[test]
         #[ignore = "a helper process of the tests below, not a test"]
         fn stop_helper() {
@@ -2051,14 +2133,21 @@ mod tests {
                 assert!(!stop.is_null(), "cannot open the stop event");
                 let listening = OpenEventW(EVENT_MODIFY_STATE, 0, wide(&format!("{name}-listening")).as_ptr());
                 assert!(!listening.is_null(), "cannot open the listening event");
+                let stopping = OpenEventW(EVENT_MODIFY_STATE, 0, wide(&format!("{name}-stopping")).as_ptr());
+                assert!(!stopping.is_null(), "cannot open the stopping event");
                 SetEvent(listening);
                 if mode == "ignore" {
                     std::thread::sleep(Duration::from_secs(60));
                     return;
                 }
                 WaitForSingleObject(stop, INFINITE);
+                SetEvent(stopping);
             }
-            std::thread::sleep(Duration::from_secs(1));
+            if mode == "stuck" {
+                std::thread::sleep(Duration::from_secs(60));
+                return;
+            }
+            std::thread::sleep(Duration::from_secs(if mode == "slow" { 2 } else { 1 }));
             std::fs::write(std::env::var(MARK).unwrap(), "stopped").unwrap();
             std::process::exit(143);
         }
@@ -2136,12 +2225,40 @@ mod tests {
             let m = mark("ignore");
             let run = run_of("ignore", &m);
             let t0 = Instant::now();
-            assert!(cancel_windows(&run, run.child.lock().unwrap().id(), Duration::from_millis(600)));
+            assert!(cancel_windows(&run, run.child.lock().unwrap().id(), Duration::from_millis(600), Duration::from_secs(5)));
             assert!(ended(&run, Duration::from_millis(400)).is_none(), "ended before the grace");
             let st = ended(&run, Duration::from_secs(10)).expect("never ended after the grace");
             assert!(t0.elapsed() >= Duration::from_millis(600));
             assert_ne!(st.code(), Some(143));
             assert!(!m.exists());
+        }
+
+        // A CLI that has said it is stopping (it rolls back a commit) is
+        // given the settle time, not just the grace: ending it inside its
+        // rollback could leave old and new outputs mixed.
+        #[test]
+        fn a_stopping_cli_gets_the_settle_time_past_the_grace() {
+            let m = mark("slow");
+            let run = run_of("slow", &m);
+            let t0 = Instant::now();
+            assert!(cancel_windows(&run, run.child.lock().unwrap().id(), Duration::from_millis(500), Duration::from_secs(20)));
+            let st = ended(&run, Duration::from_secs(20)).expect("never ended");
+            assert!(t0.elapsed() >= Duration::from_millis(1900), "ended before its rollback");
+            assert_eq!(st.code(), Some(143), "a stopping CLI was killed after the grace");
+            assert_eq!(std::fs::read_to_string(&m).unwrap(), "stopped");
+            let _ = std::fs::remove_file(&m);
+        }
+
+        // ...but not for ever: one stuck in its stop is ended after the settle time.
+        #[test]
+        fn a_stuck_stopping_cli_is_ended_after_the_settle_time() {
+            let m = mark("stuck");
+            let run = run_of("stuck", &m);
+            let t0 = Instant::now();
+            assert!(cancel_windows(&run, run.child.lock().unwrap().id(), Duration::from_millis(300), Duration::from_millis(1500)));
+            assert!(ended(&run, Duration::from_millis(1200)).is_none(), "ended before the settle time");
+            ended(&run, Duration::from_secs(10)).expect("never ended after the settle time");
+            assert!(t0.elapsed() >= Duration::from_millis(1500));
         }
 
         #[test]
@@ -2185,7 +2302,8 @@ mod tests {
             }
             let t0 = Instant::now();
             assert!(mgr.current.lock().unwrap().as_ref().is_some_and(|r| kill_run(r, true)));
-            assert!(mgr.wait_idle(QUIT_WAIT), "the run did not end within the quit's wait");
+            assert!(mgr.cancel_under_way());
+            assert!(mgr.wait_cancel_end(), "the run did not end within the quit's wait");
             assert!(t0.elapsed() >= Duration::from_millis(900), "the quit did not wait for the CLI's answer");
             assert!(t0.elapsed() < CANCEL_GRACE, "the run ended only by the kill after the grace");
             assert_eq!(std::fs::read_to_string(&m).unwrap(), "stopped");

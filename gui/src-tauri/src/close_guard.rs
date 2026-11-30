@@ -15,7 +15,7 @@ use std::sync::atomic::Ordering;
 
 use tauri::{AppHandle, Emitter, Manager, State};
 
-use crate::fastag::{cancel_current, RunManager, QUIT_WAIT};
+use crate::fastag::{cancel_current, RunManager};
 
 /// The event the renderer listens to; its payload says what was requested.
 pub const ASK_EVENT: &str = "fastag:close-requested";
@@ -84,7 +84,7 @@ pub fn close_answer(app: AppHandle, quit: bool) {
     std::thread::spawn(move || {
         // The coordinator releases the slot only after the cleanup; a child
         // that ignores the kill must not keep the app open for ever.
-        let _ = app.state::<RunManager>().wait_idle(QUIT_WAIT);
+        let _ = app.state::<RunManager>().wait_cancel_end();
         app.exit(0);
     });
 }
