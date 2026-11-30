@@ -863,7 +863,7 @@ items:
   - {id: CLI-IN-01, title: "mzML (indexed, Thermo-converted)", tests: ["case:^cli\\.w1\\.tags$", "case:^cli\\.gen\\.wf-x-format\\.mzml", "ctest:indexed_mzml_test"]}
   - {id: CLI-IN-02, title: "MGF", tests: ["case:^cli\\.in\\.mgf", "case:^cli\\.gen\\.wf-x-format\\.mgf", "ctest:mgf_cli_test", "ctest:mgf_reader_test"]}
   - {id: CLI-IN-03, title: "mzPeak (pinned OpenMS archive; FASTag's own archive)", tests: ["case:^cli\\.in\\.mzpeak", "case:^cli\\.gen\\.wf-x-format\\.mzpeak", "ctest:mzpeak_stream_test", "ctest:mzpeak_e2e"]}
-  - {id: CLI-IN-04, title: "Thermo .raw (pinned OpenMS third-party file)", tests: ["case:^cli\\.in\\.thermo", "ctest:thermo_cli_test", "workflow:windows.yml#thermo-smoke.raw"]}
+  - {id: CLI-IN-04, title: "Thermo .raw (pinned OpenMS third-party file)", tests: ["case:^cli\\.in\\.thermo", "ctest:thermo_cli_test", "ctest:thermo_runtime_test", "workflow:windows.yml#thermo-smoke.raw"]}
   - {id: CLI-IN-05, title: "Bruker timsTOF .d", tests: ["case:^cli\\.in\\.bruker-d$", "ctest:bruker_cli_test"]}
   - {id: CLI-IN-06, title: "Bruker .d.zip", tests: ["case:^cli\\.in\\.bruker-dzip", "ctest:bruker_cli_test"]}
   - {id: CLI-IN-07, title: "mzML.gz is refused with its reason", tests: ["case:^cli\\.in\\.mzml-gz"]}

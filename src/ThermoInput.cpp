@@ -45,6 +45,16 @@ namespace FASTag::Thermo
       return isSet(name.c_str()) || isSet(("COMPlus_" + name.substr(7)).c_str());
     }
 
+    /// The user's heap count asks for the server GC: DOTNET_GCHeapCount, or
+    /// else COMPlus_GCHeapCount (the runtime's order), is a count it honours.
+    /// 0 or a malformed value would give a heap per core instead.
+    bool heapCountAsked()
+    {
+      for (const char* name : {"DOTNET_GCHeapCount", "COMPlus_GCHeapCount"})
+        if (isSet(name)) return positiveHexCount(std::getenv(name));
+      return false;
+    }
+
     void setUnlessSet(const char* name, const std::string& value)
     {
       if (userSet(name)) return;
@@ -74,19 +84,41 @@ namespace FASTag::Thermo
       // The server GC collects on several threads and pauses the reading
       // threads less often than the workstation GC, whose allocation lock
       // the reading threads contend for. Its default is a heap per logical
-      // core, which costs memory for nothing here: at most 4 heaps, never
-      // more than the threads the run may use, and its GC threads not
-      // pinned to cores. With one thread the workstation GC stays.
-      if (threads > 1 && !userSet("DOTNET_gcServer"))
+      // core, which costs memory for nothing here: at most 4 heaps, and its
+      // GC threads not pinned to cores. It pays only from
+      // SERVER_GC_MIN_THREADS threads on (ThermoInput.h): with fewer, the
+      // workstation GC stays, which used less memory and CPU per run there.
+      // A heap count the user set asks for the server GC (the runtime reads
+      // it only there), as in 1.16.6 at any thread count above one -- a
+      // positive one: 0 or a malformed value would mean a heap per core.
+      const int heaps = serverGcHeaps(threads);
+      const bool heaps_asked = threads > 1 && heapCountAsked();
+      if ((heaps > 0 || heaps_asked) && !userSet("DOTNET_gcServer"))
       {
         setUnlessSet("DOTNET_gcServer", "1");
         char hex[16];
-        std::snprintf(hex, sizeof hex, "%x", std::min(4, threads));  // the runtime reads it as hex
-        setUnlessSet("DOTNET_GCHeapCount", hex);
+        std::snprintf(hex, sizeof hex, "%x", heaps > 0 ? heaps : 4);  // the runtime reads it as hex
+        setUnlessSet("DOTNET_GCHeapCount", hex);   // never replaces the user's
         setUnlessSet("DOTNET_GCNoAffinitize", "1");
       }
     });
 #endif
+  }
+
+  bool positiveHexCount(const char* value)
+  {
+    if (value == nullptr) return false;
+    const char* p = value;
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
+    if (*p == '\0') return false;
+    bool nonzero = false;
+    std::size_t digits = 0;
+    for (; *p != '\0'; ++p, ++digits)
+    {
+      if (!std::isxdigit(static_cast<unsigned char>(*p))) return false;
+      if (*p != '0') nonzero = true;
+    }
+    return nonzero && digits <= 8;  // a 32-bit count at most
   }
 
   bool supported()
