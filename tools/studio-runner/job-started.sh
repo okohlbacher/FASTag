@@ -9,7 +9,8 @@
 # 1. GATE. Only a workflow_dispatch of okohlbacher/FASTag, started (and, for a
 #    re-run, re-started) by okohlbacher, on a branch, of ci.yml, test-matrix.yml
 #    or gui-matrix.yml, with the input macos_runner=studio, may run here.
-#    A pull request (fork or not), a push, a tag, a schedule or anything else
+#    Never on main (its run's caches and artifacts are what tags and nightly
+#    tests read). A pull request (fork or not), a push, a tag, a schedule or anything else
 #    that names this runner's labels is refused. The workflows only ever send
 #    such dispatches here; this is the runner's own check, independent of
 #    whatever YAML a branch or a fork carries.
@@ -39,12 +40,16 @@ P=${GITHUB_EVENT_PATH:-}
 [ "$ACTOR" = okohlbacher ] || deny "actor '$ACTOR'"
 [ "$TRIG" = okohlbacher ] || deny "triggering actor '$TRIG'"
 case "$WF" in
+  # Never the default branch: a run on main writes artifacts and caches in
+  # main's scope, which nightly tests and tag builds read.
+  *@refs/heads/main) deny "workflow '$WF': not on main (dispatch on a branch at main's head)" ;;
   okohlbacher/FASTag/.github/workflows/ci.yml@refs/heads/*) ;;
   okohlbacher/FASTag/.github/workflows/test-matrix.yml@refs/heads/*) ;;
   okohlbacher/FASTag/.github/workflows/gui-matrix.yml@refs/heads/*) ;;
   *) deny "workflow '$WF' (ci.yml, test-matrix.yml or gui-matrix.yml on a branch)" ;;
 esac
 [ -n "$P" ] && [ -r "$P" ] || deny "no event payload"
+# /usr/bin/jq ships with macOS 15 and later; without it every job is denied.
 IN=$(/usr/bin/jq -r '.inputs.macos_runner // ""' "$P" 2>/dev/null) || IN=
 SENDER=$(/usr/bin/jq -r '.sender.login // ""' "$P" 2>/dev/null) || SENDER=
 PREPO=$(/usr/bin/jq -r '.repository.full_name // ""' "$P" 2>/dev/null) || PREPO=
@@ -54,10 +59,11 @@ PREPO=$(/usr/bin/jq -r '.repository.full_name // ""' "$P" 2>/dev/null) || PREPO=
 log "accepted: $WF (actor $ACTOR, attempt ${GITHUB_RUN_ATTEMPT:-?})"
 
 # --- clean slate ---------------------------------------------------------
-WS=${GITHUB_WORKSPACE:-}
-case "$WS" in
-  "$R/_work/"?*) find "$WS" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null ;;
-esac
+# The workspace of okohlbacher/FASTag is always <runner>/_work/FASTag/FASTag.
+# A fixed path, never GITHUB_WORKSPACE: a step can rewrite that variable
+# (GITHUB_ENV) before the job-completed hook reads it.
+WS="$R/_work/FASTag/FASTag"
+[ -d "$WS" ] && find "$WS" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
 H="$R/home"
 rm -rf "$H/micromamba/envs" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.zshrc" "$H/.profile" \
        "$H/.condarc" "$H/.mambarc" 2>/dev/null

@@ -278,8 +278,8 @@ jobs:
           echo "### Release files carry version $v (FASTag-$v-<variant>.<ext>)" >> "$GITHUB_STEP_SUMMARY"
 
       # Where the macOS jobs run. GitHub-hosted, except on a workflow_dispatch
-      # with macos_runner=studio (the fallback, doc/CI.md): then only the CI
-      # checks run there -- build-macos-studio (the build without any signing
+      # with macos_runner=studio on a branch other than main (the fallback,
+      # doc/CI.md): then only the CI checks run there -- build-macos-studio (the build without any signing
       # step or secret) and test-macos. The studio is refused for anyone but
       # the repository owner, on anything but a branch, and with any input
       # that would sign, notarize, make a release candidate or touch a
@@ -312,7 +312,11 @@ jobs:
           if [ "$EVENT" = workflow_dispatch ] && [ "$WANT" = studio ]; then
             no() { echo "::error title=macos_runner=studio refused::$1"; exit 1; }
             [ "$ACTOR" = "$OWNER" ] && [ "$TRIGGERING" = "$OWNER" ] || no "only $OWNER may run jobs on the studio runner (actor $ACTOR, triggered by $TRIGGERING)"
-            case "$GITHUB_REF" in refs/heads/*) ;; *) no "the studio runner builds branches only, not $GITHUB_REF" ;; esac
+            case "$GITHUB_REF" in
+              refs/heads/main) no "not on main: its caches and artifacts are what tags and nightly tests read; dispatch on a branch at main's head" ;;
+              refs/heads/*) ;;
+              *) no "the studio runner builds branches only, not $GITHUB_REF" ;;
+            esac
             [ "$DRY" != true ] && [ "$FULL" != true ] || no "gui_dry_run/gui_full_payload sign, notarize and make release candidates: GitHub-hosted only"
             [ "$TAP" != true ] && [ "$FORCE" != true ] && [ -z "$PROMOTE_TO" ] && [ -z "$PAIR" ] \
               || no "tap_dry_run, promote_to, force_rebuild and pair are release paths: GitHub-hosted only"

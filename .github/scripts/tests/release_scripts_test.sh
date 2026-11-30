@@ -91,7 +91,7 @@ M="$W/m"; mkdir -p "$M/a/A1" "$M/a/A2"
 echo deb > "$M/a/A1/x.deb"; echo tgz > "$M/a/A1/x.tar.gz"; echo img > "$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg"
 "$PY" "$S/rc-manifest.py" part --job gui-linux --artifact A1 --group linux-x64 --runner github-hosted --out "$M/p1.json" \
   fastag-gui_1.2.3_amd64.deb="$M/a/A1/x.deb" FASTag-1.2.3-gui-linux-x64.tar.gz="$M/a/A1/x.tar.gz" > /dev/null \
-  && RUNNER_ENVIRONMENT=github-hosted "$PY" "$S/rc-manifest.py" part --job macos-app --artifact A2 --group macos --out "$M/p2.json" \
+  && "$PY" "$S/rc-manifest.py" part --job macos-app --artifact A2 --group macos --runner github-hosted --out "$M/p2.json" \
      FASTag-1.2.3-gui-macos-arm64.dmg="$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg" > /dev/null \
   && ok "rc-manifest: parts" || bad "rc-manifest: parts"
 "$PY" "$S/rc-manifest.py" merge --out "$M/m.json" --meta tree=t1 --meta version=1.2.3 --meta run_id=801 --meta workflow_id=7 --meta run_attempt=1 \
@@ -113,10 +113,10 @@ X=$("$S/../../tools/release_assets.sh" expected 1.2.3 all)
 "$S/../../tools/release_assets.sh" expected 1.2.3 all | "$S/../../tools/release_assets.sh" check 1.2.3 > /dev/null \
   && ok "R1: every expected name passes the name check" || bad "R1: expected names fail the name check"
 # S1: only GitHub-hosted builds become a candidate (the studio fallback builds for CI only).
-env -u RUNNER_ENVIRONMENT "$PY" "$S/rc-manifest.py" part --job j --artifact A2 --out "$M/p0.json" \
+RUNNER_ENVIRONMENT=github-hosted "$PY" "$S/rc-manifest.py" part --job j --artifact A2 --out "$M/p0.json" \
   FASTag-1.2.3-gui-macos-arm64.dmg="$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg" > /dev/null 2>&1 \
-  && bad "S1: rc-manifest: a part without its runner is refused" || ok "S1: rc-manifest: a part without its runner is refused"
-grep -q '"runner": "github-hosted"' "$M/p2.json" && ok "S1: rc-manifest: part records the runner (RUNNER_ENVIRONMENT)" \
+  && bad "S1: rc-manifest: a part without --runner is refused (no env fallback)" || ok "S1: rc-manifest: a part without --runner is refused (no env fallback)"
+grep -q '"runner": "github-hosted"' "$M/p2.json" && ok "S1: rc-manifest: part records the runner" \
   || bad "S1: rc-manifest: part records the runner" "$M/p2.json"
 "$PY" "$S/rc-manifest.py" part --job macos-app --artifact A2 --group macos --runner self-hosted --out "$M/p2s.json" \
   FASTag-1.2.3-gui-macos-arm64.dmg="$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg" > /dev/null \

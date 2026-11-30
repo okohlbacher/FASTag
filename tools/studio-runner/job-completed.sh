@@ -11,10 +11,11 @@ set -u
 R=$(cd "$(dirname "$0")/.." && pwd -P)   # the runner root: this script is <runner>/hooks/job-completed.sh
 LOG="$R/_diag/hooks.log"
 mkdir -p "$R/_diag"
-WS=${GITHUB_WORKSPACE:-}
-case "$WS" in
-  "$R/_work/"?*) find "$WS" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null ;;
-esac
+# The workspace of okohlbacher/FASTag is always <runner>/_work/FASTag/FASTag.
+# A fixed path, never GITHUB_WORKSPACE: a step can rewrite that variable
+# (GITHUB_ENV) before the job-completed hook reads it.
+WS="$R/_work/FASTag/FASTag"
+[ -d "$WS" ] && find "$WS" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
 H="$R/home"
 rm -rf "$H/micromamba/envs" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.zshrc" "$H/.profile" \
        "$H/.condarc" "$H/.mambarc" 2>/dev/null

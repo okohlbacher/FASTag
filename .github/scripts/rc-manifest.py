@@ -14,7 +14,7 @@ this script checks every byte).
 
   rc-manifest.py part --job J --artifact A [--group G] [--runner E] --out F NAME=PATH...
         (E: the environment of the runner that built the files, runner.environment:
-        github-hosted or self-hosted; default $RUNNER_ENVIRONMENT. Required.)
+        github-hosted or self-hosted. Required.)
   rc-manifest.py merge --out M [--meta K=V]... [--require NAME]... [--exact] PART...
         (--exact: the files are exactly the required ones, nothing more)
   rc-manifest.py verify M --tree T --version V --run-id R --workflow-id W [--meta K=V]...
@@ -78,7 +78,7 @@ def files_of(m, group):
 
 
 def cmd_part(a):
-    runner = a.runner or os.environ.get("RUNNER_ENVIRONMENT", "")
+    runner = a.runner  # runner.environment, set by the runner itself; no env fallback (a step can shadow env)
     if not runner:
         die("which runner built these files? give --runner (runner.environment)")
     files = []

@@ -9,9 +9,10 @@
 # between runners; this is the manual (or watch-triggered) one.
 #
 # Only ci.yml, test-matrix.yml and gui-matrix.yml (the workflows with a
-# macos_runner input), only runs of this repository's own branches (never a
-# fork's pull request, never a tag), only for the repository owner (the
-# runner refuses anyone else). A dispatch's other inputs come from its
+# macos_runner input), only runs of this repository's own branches other
+# than main (never a fork's pull request, never a tag; for main, push a
+# branch at its head first), only for the repository owner (the runner
+# refuses anyone else). A dispatch's other inputs come from its
 # dispatch-inputs artifact; a push, pull_request or schedule run is
 # re-dispatched with the defaults. The dispatch tests the branch as it is
 # NOW: a pull_request run tested the merge with main, a moved branch tested
@@ -23,14 +24,14 @@
 #                    sooner was most likely superseded by a newer push); one
 #                    that failed without a runner or a step (an unknown
 #                    label) counts at once
-#   --cancel         cancel the original run first (it may sit queued for up
-#                    to a day otherwise; ci.yml dispatches never block each
-#                    other, but the original keeps its jobs queued)
+#   --cancel         cancel the original run once the new one exists (it may
+#                    sit queued for up to a day otherwise)
 #   --force          dispatch even when no macOS job is stuck
 #   -f key=value     override (or add) an input of the new dispatch
 #   -n, --dry-run    print what would be dispatched, dispatch nothing
 #
-# Exit 0: dispatched (or would, with -n); 3: nothing to fall back for; 1: refused.
+# Exit 0: dispatched (or would, with -n); 3: nothing stuck yet (the run goes
+# on); 4: the run finished with nothing to fall back for; 1: refused.
 # Env: REPO (default okohlbacher/FASTag). Needs gh (authenticated) and jq.
 set -euo pipefail
 REPO=${REPO:-okohlbacher/FASTag}
@@ -68,6 +69,7 @@ case "$WF" in ci.yml|test-matrix.yml|gui-matrix.yml) ;; *) die "$WF has no macos
 ME=$(gh api user --jq .login) || die "gh is not signed in"
 OWNER=${REPO%%/*}
 [ "$ME" = "$OWNER" ] || die "only $OWNER can use the studio runner (gh is signed in as $ME)"
+[ "$BRANCH" != main ] || die "not on main (its caches and artifacts are what tags and nightly tests read): git push origin $SHA:refs/heads/studio/main, then dispatch that branch (doc/CI.md)"
 gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha > /dev/null 2>&1 \
   || die "'$BRANCH' is not a branch of $REPO (a tag, or deleted): tags and releases stay GitHub-hosted"
 NOW_SHA=$(gh api "repos/$REPO/git/ref/heads/$BRANCH" --jq .object.sha)
@@ -80,7 +82,7 @@ NMAC=$(jq length <<< "$MAC")
 [ "$NMAC" -gt 0 ] || { echo "run $RUN has no GitHub-hosted macOS job (already on the studio, or none planned yet)"; [ "$FORCE" = 1 ] || exit 3; }
 NOWS=$(date -u +%s)
 STUCK=$(jq --argjson now "$NOWS" --argjson minq "$MINQ" '[.[] | select(
-    ((.status == "queued" or .status == "waiting" or .status == "pending" or .status == "requested")
+    (.status == "queued"
       and (($now - ((.created_at // .started_at) | fromdateiso8601)) >= $minq * 60))
     or (.status == "completed" and ((.steps // []) | length) == 0 and ((.runner_name // "") == "")
         and (.conclusion == "failure"
@@ -90,7 +92,10 @@ STUCK=$(jq --argjson now "$NOWS" --argjson minq "$MINQ" '[.[] | select(
 jq -r '.[] | "  macOS job " + .name + ": " + .status + "/" + (.conclusion // "-") + ", runner " + ((.runner_name // "") | if . == "" then "none" else . end) + ", " + (((.steps // []) | length) | tostring) + " steps"' <<< "$MAC"
 if [ "$(jq length <<< "$STUCK")" -eq 0 ]; then
   echo "no macOS job without a runner (queued under $MINQ min counts as waiting)"
-  [ "$FORCE" = 1 ] || exit 3
+  if [ "$FORCE" != 1 ]; then
+    [ "$STATUS" = completed ] && { echo "run $RUN is finished: nothing to fall back for"; exit 4; }
+    exit 3
+  fi
   echo "--force: dispatching anyway"
 fi
 
@@ -120,9 +125,6 @@ fi
 echo "dispatch: $WF on $BRANCH with $IN"
 [ "$DRY" = 0 ] || { echo "(dry run: nothing dispatched)"; exit 0; }
 
-if [ "$CANCEL" = 1 ] && [ "$STATUS" != completed ]; then
-  gh run cancel "$RUN" -R "$REPO" > /dev/null && echo "cancelled run $RUN"
-fi
 SINCE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 OUT=$(gh workflow run "$WF" -R "$REPO" --ref "$BRANCH" --json <<< "$IN" 2>&1) || die "dispatch failed: $OUT"
 NEW=$(grep -oE 'https://github\.com/[^ ]+/actions/runs/[0-9]+' <<< "$OUT" | head -1 || true)
@@ -133,5 +135,9 @@ if [ -z "$NEW" ]; then  # older gh: find the run
     [ -n "$NEW" ] && break; sleep 5
   done
 fi
-[ -n "$NEW" ] || die "dispatched, but the new run did not show up yet: gh run list -R $REPO --workflow $WF --branch $BRANCH"
+[ -n "$NEW" ] || die "dispatched, but the new run did not show up yet (original left as it is): gh run list -R $REPO --workflow $WF --branch $BRANCH"
+# Only now, with the replacement running, the original.
+if [ "$CANCEL" = 1 ] && [ "$STATUS" != completed ]; then
+  gh run cancel "$RUN" -R "$REPO" > /dev/null && echo "cancelled run $RUN" >&2
+fi
 echo "$NEW"

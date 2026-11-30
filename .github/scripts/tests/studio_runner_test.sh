@@ -48,6 +48,8 @@ hook_wfs = set(re.findall(r"okohlbacher/FASTag/\.github/workflows/([\w.-]+)@refs
 check(hook_wfs == STUDIO, "the runner's hook admits exactly %s (has %s)" % (sorted(STUDIO), sorted(hook_wfs)))
 check('[ "$EV" = workflow_dispatch ]' in hook and '[ "$IN" = studio ]' in hook,
       "the hook admits only workflow_dispatch with macos_runner=studio")
+check(hook.index("*@refs/heads/main) deny") < hook.index("ci.yml@refs/heads/*)"), "the hook refuses main before admitting a branch")
+check("GITHUB_WORKSPACE" not in re.sub(r"#.*", "", hook), "the hook never takes a path from GITHUB_WORKSPACE")
 
 for name in sorted(os.listdir(wfdir)):
     if not name.endswith((".yml", ".yaml")):
@@ -65,6 +67,8 @@ for name in sorted(os.listdir(wfdir)):
     else:
         check(mr is None, "%s: no macos_runner input" % name)
     for jid, job in (wf.get("jobs") or {}).items():
+        if name in STUDIO:
+            check("uses" not in job, "%s/%s: not a reusable-workflow job (the hook's workflow check sees only the caller)" % (name, jid))
         text = json.dumps(job)
         ro = json.dumps(job.get("runs-on", ""))
         matrix = json.dumps((job.get("strategy") or {}).get("matrix", ""))
@@ -91,7 +95,7 @@ v = {s.get("id"): s for s in jobs["version"]["steps"]}
 mrun = v["mrunner"]["run"]
 check('[ "$EVENT" = workflow_dispatch ] && [ "$WANT" = studio ]' in mrun and "r=github" in mrun,
       "ci.yml: the studio is chosen only for a workflow_dispatch with macos_runner=studio")
-for x in ('"$ACTOR" = "$OWNER"', '"$TRIGGERING" = "$OWNER"', "refs/heads/*", '"$DRY" != true', '"$FULL" != true',
+for x in ('"$ACTOR" = "$OWNER"', '"$TRIGGERING" = "$OWNER"', "refs/heads/main) no", "refs/heads/*", '"$DRY" != true', '"$FULL" != true',
           '"$TAP" != true', '"$FORCE" != true', '-z "$PROMOTE_TO"', '-z "$PAIR"'):
     check(x in mrun, "ci.yml: a studio dispatch is refused unless %s" % x)
 check("steps.mrunner.outputs.macos_runner" in json.dumps(v["legs"].get("env", {})) and

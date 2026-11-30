@@ -31,6 +31,10 @@ the 20 minutes. It refuses:
 
 - forks' code (a pull request from a fork);
 - tags;
+- `main`: a run there writes artifacts and caches in main's scope, which
+  nightly tests and tag builds read. Push a branch at main's head
+  (`git push origin <sha>:refs/heads/studio/main`) and dispatch that
+  branch instead;
 - users other than the owner;
 - ci.yml release inputs (`gui_dry_run`, `gui_full_payload`, `tap_dry_run`,
   `promote_to`, `force_rebuild`, `pair`).
@@ -53,8 +57,8 @@ queued. For example, with the job-watch MCP tool or a loop:
 until tools/macos-fallback.sh <run-id>; do [ $? = 3 ] || break; sleep 300; done
 ```
 
-Exit status 3 means nothing is stuck yet. In that loop, a run whose macOS
-jobs then get a runner and finish keeps it waiting until you stop it.
+Exit status 3 means nothing is stuck yet. Exit status 4 means the run has
+finished with nothing to fall back for, and the loop ends there.
 
 ## What runs on the Studio
 
@@ -74,14 +78,15 @@ and a tag's test reuse never counts it.
    Pull requests, pushes, tags and schedules always get GitHub-hosted macOS.
    ci.yml's `version` job also refuses a studio dispatch in these cases:
    - when someone other than the repository owner starts or re-runs it;
-   - on a ref that isn't a branch;
+   - on a ref that isn't a branch, or on `main`;
    - together with any release input.
 2. **The runner itself.** Its job-started hook
    (`tools/studio-runner/job-started.sh`) fails every job before its first
    step unless all of these hold:
    - the event is `workflow_dispatch` in okohlbacher/FASTag;
    - okohlbacher started it, triggered it and sent it;
-   - the workflow is ci.yml, test-matrix.yml or gui-matrix.yml, on a branch;
+   - the workflow is ci.yml, test-matrix.yml or gui-matrix.yml, on a branch
+     other than `main`;
    - the payload carries `macos_runner=studio`.
 
    The workflow YAML that a branch or a fork carries doesn't matter. A fork
@@ -109,12 +114,31 @@ points 1 to 4 on every pull request. Examples of what it catches: a secret
 added to a shared step that a studio job uses, a new self-hosted label, or a
 `pull_request_target` trigger.
 
-What remains: jobs run as the Studio's user `oliver`, the same account that
-runs Hermes, Ollama and the Orca server. The gate is therefore the only
-thing that keeps other people's code off that machine. Keep the repository
-setting **Settings > Actions > Fork pull request workflows** at "Require
-approval for all external contributors" as a second line. Only the owner
-should dispatch on a branch whose code the owner hasn't read.
+What remains, all of it after a job has been admitted:
+
+- **One user.** Jobs run as the Studio's user `oliver`, the same account that
+  runs Hermes, Ollama and the Orca server. The redirected HOME doesn't stop
+  absolute paths, so an admitted job can read `~/.hermes/.env` and `~/.ssh`.
+  It can also rewrite the gate itself (`hooks/`, `.env`), the cached
+  actions and the toolchains, which persist between jobs. The only things
+  that make this safe are the gate and "only the owner dispatches code the
+  owner has read". A compromised dependency in an admitted job breaks it.
+- **The remedy** needs sudo: a dedicated runner user with no access to
+  oliver's files (see the setup log, output/ci-studio-runner/SETUP.md).
+- **Cache writes.** Any job can write GitHub caches with its runtime token,
+  in the scope of its own ref. A studio run is never on main, so whatever
+  it writes stays in its branch's scope, where tags and main never read.
+- **Downloads before the gate.** The runner downloads and extracts the
+  job's actions before the gate runs, but executes none of them. A refused
+  job therefore costs a download and runs nothing.
+- **Artifacts.** A studio run's bundle can become "the newest green ci.yml
+  run" that a test-matrix or gui-matrix dispatch of that branch tests
+  (tools/fetch_test_cli.sh). That run is test-only. Tags and pull requests
+  use their own commit's push or pull_request run.
+
+Keep the repository setting **Settings > Actions > Fork pull request
+workflows** at "Require approval for all external contributors" as a
+second line.
 
 ## The runner on the Studio
 
@@ -132,22 +156,30 @@ should dispatch on a branch whose code the owner hasn't read.
   cores, throttled I/O), `Nice 10` and low-priority I/O. Every job inherits
   these settings, so Hermes, Ollama and the Orca server keep priority. One
   runner runs one job at a time.
-- **Job environment** (`.env`):
-  - `HOME=~/gh-runners/FASTag.noindex/home`, so jobs never touch the real `~`;
+- **Job environment** (`.env`; the runner reads it literally, so the paths
+  are absolute, `/Users/oliver/gh-runners/FASTag.noindex/...`):
+  - `HOME=<runner>/home`, so tools write their dotfiles and caches there
+    and not in the real `~`;
+  - `AGENT_TOOLSDIRECTORY=<runner>/_work/_tool`: without it setup-python on
+    macOS looks in `/Users/runner/hostedtoolcache`;
   - the two hooks (`ACTIONS_RUNNER_HOOK_JOB_STARTED` and
     `ACTIONS_RUNNER_HOOK_JOB_COMPLETED`, deployed to `hooks/`);
   - `HOMEBREW_NO_AUTO_UPDATE`, `HOMEBREW_NO_INSTALL_UPGRADE` and
     `HOMEBREW_NO_INSTALL_CLEANUP`;
   - `LANG=en_US.UTF-8`.
 
-  `.path`: `shims:home/.cargo/bin:~/gh-runners/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
+  `.path`, absolute as well:
+  `<runner>/shims:<runner>/home/.cargo/bin:/Users/oliver/gh-runners/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
 - **Shims.** `shims/brew` (`tools/studio-runner/brew`) confirms preinstalled
   formulae and refuses any change to the owner's Homebrew; Ollama is a
   Homebrew formula there. `shims/dylibbundler` and `shims/zstd` link to
   Homebrew.
 - **Hooks.**
   - Job-started: the gate above, then it empties the workspace and resets the
-    job HOME's micromamba environments and shell init files.
+    job HOME's micromamba environments and shell init files. The workspace
+    is the fixed path `_work/FASTag/FASTag`, never `GITHUB_WORKSPACE`, which
+    a step can rewrite. The gate uses `/usr/bin/jq`, which ships with
+    macOS 15 and later; without it every job is denied.
   - Job-completed: removes the workspace and the micromamba environment,
     resets the seeded Python, and trims the download caches when the job
     HOME passes 25 GB.
