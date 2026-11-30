@@ -79,7 +79,10 @@ JOBS=$(gh api --paginate "repos/$REPO/actions/runs/$RUN/jobs?per_page=100" --jq 
   || die "cannot read the jobs of run $RUN"
 MAC=$(jq '[.[] | select(any(.labels[]?; test("^macos-"; "i")))]' <<< "$JOBS")
 NMAC=$(jq length <<< "$MAC")
-[ "$NMAC" -gt 0 ] || { echo "run $RUN has no GitHub-hosted macOS job (already on the studio, or none planned yet)"; [ "$FORCE" = 1 ] || exit 3; }
+if [ "$NMAC" -eq 0 ]; then
+  echo "run $RUN has no GitHub-hosted macOS job (already on the studio, or none planned yet)"
+  if [ "$FORCE" != 1 ]; then [ "$STATUS" = completed ] && exit 4; exit 3; fi
+fi
 NOWS=$(date -u +%s)
 STUCK=$(jq --argjson now "$NOWS" --argjson minq "$MINQ" '[.[] | select(
     (.status == "queued"

@@ -64,7 +64,7 @@ finished with nothing to fall back for, and the loop ends there.
 
 | Workflow | On the Studio with `macos_runner=studio` | Still GitHub-hosted |
 |---|---|---|
-| ci.yml | `macos-arm64 build (studio)`: build-macos's steps up to and including the portable bundle and its checks; `macos-arm64 (studio)`: ctest | Linux and Windows jobs, every signing, app, release and promotion job |
+| ci.yml | `macos-arm64 build (studio)` (job build-macos-studio): build-macos's steps up to and including the portable bundle and its checks; `macos-arm64 (studio)` (job test-macos-studio): ctest | Linux and Windows jobs, every signing, app, release and promotion job |
 | test-matrix.yml | `cli (macos-arm64) (studio)` | the other platforms, coverage |
 | gui-matrix.yml | `gui-replay (studio)`, with Playwright limited to 2 workers | Linux, Windows, coverage |
 
@@ -125,9 +125,11 @@ What remains, all of it after a job has been admitted:
   owner has read". A compromised dependency in an admitted job breaks it.
 - **The remedy** needs sudo: a dedicated runner user with no access to
   oliver's files (see the setup log, output/ci-studio-runner/SETUP.md).
-- **Cache writes.** Any job can write GitHub caches with its runtime token,
-  in the scope of its own ref. A studio run is never on main, so whatever
-  it writes stays in its branch's scope, where tags and main never read.
+- **Cache writes.** Every job that can run on the Studio has
+  `cache-mode: read`. GitHub then gives it a read-only cache token, so even
+  its own code can't save a cache that a later GitHub-hosted run of the
+  same branch (a release candidate) would restore. A studio run is also
+  never on main.
 - **Downloads before the gate.** The runner downloads and extracts the
   job's actions before the gate runs, but executes none of them. A refused
   job therefore costs a download and runs nothing.

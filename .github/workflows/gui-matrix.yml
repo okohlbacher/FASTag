@@ -138,6 +138,9 @@ jobs:
     runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || 'macos-15' }}
     # Room to wait for a tag's or a pull request's own build first.
     timeout-minutes: 330
+    # Read-only cache token: the job saves no cache, and on the studio it
+    # could not plant one.
+    cache-mode: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

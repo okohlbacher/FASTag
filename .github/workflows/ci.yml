@@ -231,7 +231,7 @@ jobs:
       linux_arm64_leg: ${{ steps.legs.outputs.linux_arm64_leg }}
       # build-macos: always GitHub-hosted (its steps hold the signing secrets).
       macos_legs: ${{ steps.legs.outputs.macos_legs }}
-      # test-macos and build-macos-studio: the studio runner on a studio
+      # test-macos-studio and build-macos-studio: the studio runner on a studio
       # dispatch, else the same as macos_legs.
       macos_test_legs: ${{ steps.legs.outputs.macos_test_legs }}
       # github, or studio (a workflow_dispatch with macos_runner=studio that
@@ -2228,6 +2228,11 @@ jobs:
   # version accepted (owner, branch, no release input).
   build-macos-studio:
     name: ${{ matrix.name }} build (studio)
+    # Read-only cache token (scoped by GitHub): a studio job restores caches
+    # but can never save one, not even with its own code, so a later
+    # GitHub-hosted run of the same branch (a release candidate) restores
+    # nothing a self-hosted job wrote.
+    cache-mode: read
     if: github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && needs.version.outputs.macos_runner == 'studio' && needs.version.outputs.promote != 'true' && needs.version.outputs.code != 'false'
     runs-on: ${{ matrix.runner }}
     needs: [version]
@@ -2390,18 +2395,39 @@ jobs:
           path: validator-reports
           if-no-files-found: warn
 
-  # On a studio dispatch, on the self-hosted runner (matrix from
-  # macos_test_legs) and named "<leg> (studio)": a tag's test reuse
-  # (tested-tree.sh) looks for the leg's own name on a GitHub-hosted runner
-  # and so never takes it. Its steps name no secret.
   test-macos:
-    name: ${{ matrix.name }}${{ needs.version.outputs.macos_runner == 'studio' && ' (studio)' || '' }}
-    if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
+    name: ${{ matrix.name }}
+    if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false' && needs.version.outputs.macos_runner != 'studio'
     runs-on: ${{ matrix.runner }}
     needs: [version]
     permissions:
       contents: read
       actions: read
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.version.outputs.macos_legs) }}
+    steps: *test-steps
+
+  # The studio fallback's ctest (doc/CI.md): test-macos's steps on the
+  # self-hosted runner, only on an accepted studio dispatch, named
+  # "<leg> (studio)" -- a tag's test reuse (tested-tree.sh) looks for the
+  # leg's own name on a GitHub-hosted runner and never takes it. Its steps
+  # name no secret.
+  test-macos-studio:
+    name: ${{ matrix.name }} (studio)
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && needs.version.outputs.macos_runner == 'studio' && needs.version.outputs.promote != 'true' && needs.version.outputs.code != 'false'
+    runs-on: ${{ matrix.runner }}
+    needs: [version]
+    permissions:
+      contents: read
+      actions: read
+    # Read-only cache token (scoped by GitHub): a studio job restores caches
+    # but can never save one, not even with its own code, so a later
+    # GitHub-hosted run of the same branch (a release candidate) restores
+    # nothing a self-hosted job wrote.
+    cache-mode: read
     timeout-minutes: 330
     strategy:
       fail-fast: false

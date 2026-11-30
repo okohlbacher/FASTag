@@ -89,6 +89,9 @@ jobs:
     name: cli (${{ matrix.platform }})${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && ' (studio)' || '' }}
     runs-on: ${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || matrix.runner }}
     timeout-minutes: 60
+    # Read-only cache token: no leg saves a cache (none needs to), so a
+    # studio leg can never plant one either.
+    cache-mode: read
     strategy:
       fail-fast: false
       matrix:

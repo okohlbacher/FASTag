@@ -77,6 +77,7 @@ for name in sorted(os.listdir(wfdir)):
         if reaches:
             check(name in STUDIO, "%s/%s: can reach the studio, in a studio workflow" % (name, jid))
             check(not secret, "%s/%s: can reach the studio and names no secret" % (name, jid))
+            check(job.get("cache-mode") in ("read", "none"), "%s/%s: can reach the studio and has a read-only cache token (cache-mode)" % (name, jid))
             if "studio" in ro:
                 check(bool(DISPATCH_STUDIO.search(ro)), "%s/%s: runs-on picks the studio only on a dispatch with studio" % (name, jid))
         else:
@@ -103,6 +104,11 @@ check("steps.mrunner.outputs.macos_runner" in json.dumps(v["legs"].get("env", {}
 check("macos_legs" in json.dumps(jobs["build-macos"]["strategy"]) and "macos_test_legs" not in json.dumps(jobs["build-macos"]),
       "ci.yml: build-macos (signing) always runs on the GitHub-hosted legs")
 check("needs.version.outputs.macos_runner != 'studio'" in jobs["build-macos"]["if"], "ci.yml: build-macos skips on a studio dispatch")
+check("needs.version.outputs.macos_runner != 'studio'" in jobs["test-macos"]["if"] and "macos_legs" in json.dumps(jobs["test-macos"]["strategy"])
+      and "macos_test_legs" not in json.dumps(jobs["test-macos"]), "ci.yml: test-macos (cache writer) always GitHub-hosted, skipped on a studio dispatch")
+tms = jobs["test-macos-studio"]
+check(bool(DISPATCH_STUDIO.search(tms["if"])) and "needs.version.outputs.macos_runner == 'studio'" in tms["if"],
+      "ci.yml: test-macos-studio runs only on an accepted studio dispatch")
 bms = jobs["build-macos-studio"]
 check(bool(DISPATCH_STUDIO.search(bms["if"])) and "needs.version.outputs.macos_runner == 'studio'" in bms["if"],
       "ci.yml: build-macos-studio runs only on an accepted studio dispatch")
