@@ -64,7 +64,7 @@ pub struct RunRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<Map<String, Value>>,
     /// The tags the run wrote, from the CLI's summary line (tags_of_log);
-    /// None when it printed none (a run that did not finish, an older CLI).
+    /// None when it printed none (a run that did not finish).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<u64>,
     /// The log lines the run's Overview reads (D-02 of the test spec: a run
