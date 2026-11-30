@@ -1,7 +1,8 @@
 // Common English names of the organisms a species ranking names most often
 // (C-m2 of the 1.16.5 UI test). The shipped taxonomy (names.dmp) holds the
 // scientific names only, so the GUI keeps this short list, keyed by the
-// scientific name as the report writes it. A name not listed shows none:
+// scientific name as the report writes it. A genus is named for the whole
+// genus ("wolves, dogs and jackals"), never for one species in it. A name not listed shows none:
 // the ranking is never said in other words than the taxonomy's.
 
 const COMMON: Readonly<Record<string, string>> = {
@@ -9,16 +10,16 @@ const COMMON: Readonly<Record<string, string>> = {
   Homo: 'humans',
   Mus: 'mice',
   Rattus: 'rats',
-  Bos: 'cattle',
+  Bos: 'cattle and their wild relatives',
   Sus: 'pigs',
   Ovis: 'sheep',
-  Capra: 'goats',
-  Equus: 'horses',
+  Capra: 'goats and ibexes',
+  Equus: 'horses, asses and zebras',
   Oryctolagus: 'rabbits',
-  Canis: 'dogs',
+  Canis: 'wolves, dogs and jackals',
   Felis: 'cats',
   Macaca: 'macaques',
-  Gallus: 'chickens',
+  Gallus: 'junglefowl and chickens',
   Danio: 'zebrafish',
   Xenopus: 'clawed frogs',
   Drosophila: 'fruit flies',

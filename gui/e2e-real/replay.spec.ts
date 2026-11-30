@@ -274,9 +274,11 @@ test.describe('real-output replay', () => {
     // CLI counts no profile MS2 (only mzPeak with Profile picking): the page
     // says it from the input check (#172), "Centroided (from the input check)".
     const kind =
-      /(Centroided|Profile and centroided|Profile \(from the input check\)|Profile or centroided: the file does not say|Profile, centroided before tagging|Profile: [\d,]+|Not marked as profile|Profile or centroided: not counted for this run)/.exec(text)?.[0] ?? null
+      /(Centroided|Profile and centroided|Profile \(from the input check\)|Profile or centroided: none of the|Read as centroided|Profile, centroided before tagging|Profile: [\d,]+|Not marked as profile|Profile or centroided: not counted for this run)/.exec(text)?.[0] ?? null
     expect(kind, 'the QC page makes no profile-or-centroided statement').not.toBeNull()
-    decision(info, 'qcProfileCentroid', kind === 'Centroided' || kind === 'Not marked as profile', `the QC page says "${kind}" for centroided spectra`)
+    // The fixture is centroided mzML with its real probe (_probe.jsonl): the
+    // page must say it from the input check, not fall back to "not counted".
+    decision(info, 'qcProfileCentroid', kind === 'Centroided' && /Centroided \(from the input check\)/.test(text), `the QC page says "${kind}" for centroided spectra`)
   })
 
   test('theme: every view of a real run renders in dark and light', async ({ page }) => {

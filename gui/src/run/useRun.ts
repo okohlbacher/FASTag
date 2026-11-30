@@ -590,7 +590,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // (ResolvedOutputs): the renderer never derives an output path itself.
   //
   // @p ran: what the run was sent and its log, for the Overview.
-  async function showResults(inFile: string, outputs: ResolvedOutputs, ran?: { params: Record<string, unknown>; log: LogStore }): Promise<void> {
+  async function showResults(inFile: string, outputs: ResolvedOutputs, ran?: { params: Record<string, unknown>; log: LogStore; start?: number }): Promise<void> {
     const outFile = outputs.out
     if (!outFile) {
       // Done without outputs: the reply that names them never came.
@@ -694,7 +694,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       const sentParams = (ran.params['params'] ?? {}) as Record<string, unknown>
       dispatch({
         type: 'SHOWN',
-        shown: { input: inFile, params: sentParams, log: ran.log.get(), reports: rep.reports, species, out: outFile, workflow: runWorkflow ?? undefined, census, texts }
+        shown: { input: inFile, params: sentParams, log: ran.log.get(), reports: rep.reports, species, out: outFile, workflow: runWorkflow ?? undefined, census, texts, ...(ran.start != null ? { start: ran.start } : {}) }
       })
       const landing = hooks.landing?.(runWorkflow, sentParams)
       if (landing) {
@@ -1142,7 +1142,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     }
     // Its log as the record keeps it (D-02): the Overview's MS2, glyco and
     // acquisition lines of a run reopened from History.
-    await showResults(shown.input, outputs, { params: call, log: createLogStore(shown.summary ?? []) }).catch(logResultsError)
+    await showResults(shown.input, outputs, { params: call, log: createLogStore(shown.summary ?? []), start: shown.start }).catch(logResultsError)
     if (shown !== r || reportsReplaced.length || reportsTouched.length)
       dispatch({
         type: 'RESULTS',

@@ -45,7 +45,7 @@ import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
 import RunningPanel from './results/RunningPanel'
 import { buildOverview, type TileAction } from './results/overview'
-import { spectrumTypesOf } from './results/qcModel'
+import { spectrumTypesOf, type SpectrumEvidence } from './results/qcModel'
 import { reconExtend, reconRerun } from './results/ReconView'
 import { useInspector } from './inspector/useInspector'
 import { AfterRunPanel, PreStartPanel, focusHeldCheck } from './inspector/InspectorPanel'
@@ -223,12 +223,15 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // The input of the run shown is probed too when it has a QC report: Run QC
   // and the Overview say its spectrum types from the input check (#172).
   const shownQcInput = run.shown?.texts?.qc ? run.shown.input : ''
-  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok, shown: shownQcInput })
-  const shownSpectra = inspector.probeOf(shownQcInput)?.spectra
+  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok, shown: shownQcInput, shownSince: run.shown?.start })
+  const shownReport = inspector.probeOf(shownQcInput)
+  const shownSpectra = shownReport?.spectra
+  const shownFormat = shownReport?.fileFormat ?? null
+  const shownState = inspector.shownProbe
   // Kept by value: a new object each render would rebuild the Overview.
-  const shownSpectrumTypes = useMemo(
-    () => spectrumTypesOf(shownSpectra),
-    [shownSpectra?.probed, shownSpectra?.centroid, shownSpectra?.profile, shownSpectra?.typeUnknown]
+  const shownSpectrumTypes = useMemo<SpectrumEvidence>(
+    () => (shownState === 'pending' || shownState === 'changed' ? shownState : spectrumTypesOf(shownSpectra, shownFormat)),
+    [shownState, shownFormat, shownSpectra?.probed, shownSpectra?.centroid, shownSpectra?.profile, shownSpectra?.typeUnknown]
   )
   // The checks before a batch (M1): each file not run yet, probed as a
   // single input is; they hold the batch's Run as they hold a single run.
@@ -658,10 +661,19 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // not those of the task shown before (Identifications of Identifiability
   // triage chosen over a confirmed Generate tags were never opened).
   const [paramOnConfirm, setParamOnConfirm] = useState<{ hit: ParamHit; tile: TaskId } | null>(null)
+  // Each hit chosen counts: a deferred one yields to a newer one.
+  const paramSeq = useRef(0)
   useEffect(() => {
-    if (!paramOnConfirm || !session.taskConfirmed || session.task !== paramOnConfirm.tile) return
+    if (!paramOnConfirm || !session.taskConfirmed) return
+    // Another task came first (Undo, a History take-over): the hit is
+    // dropped, not kept for a later return to its tile.
+    if (session.task !== paramOnConfirm.tile) {
+      setParamOnConfirm(null)
+      return
+    }
     const { hit } = paramOnConfirm
     setParamOnConfirm(null)
+    const seq = paramSeq.current
     // Out of the effect, and committed at once (flushSync), as the keydown
     // handler's updates are: the input opened, the step or the Custom
     // instrument shown before goToParam's timer looks for the control. An
@@ -669,9 +681,13 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     // browser may run after that timer (WebKit did, #159).
     // No cleanup: clearing the hit re-runs this effect, whose cleanup would
     // cancel the timer before it fired.
-    setTimeout(() => flushSync(() => goToParamRef.current(hit)))
+    // Not after a newer search hit (paramSeq).
+    setTimeout(() => {
+      if (paramSeq.current === seq) flushSync(() => goToParamRef.current(hit))
+    })
   }, [paramOnConfirm, session.taskConfirmed, session.task])
   function chooseParam(hit: ParamHit): void {
+    paramSeq.current++
     setSearchOpen(false)
     if (!session.taskConfirmed) {
       session.chooseTask(session.tile)

@@ -44,7 +44,7 @@ describe('the headline tiles', () => {
     expect(ms2).toMatchObject({ value: '6,103', sub: 'of 7,534 spectra read' })
     expect(tagged).toMatchObject({ value: '48.9 % (2,982)', meter: 0.4886 })
     expect(inst).toMatchObject({ value: 'LTQ Orbitrap Velos', sub: 'serial Slot 144 · started 2010-06-15 19:01' })
-    expect(inst.title).toContain('Started 2010-06-15 19:01:07.')
+    expect(inst.title).toContain('Started 2010-06-15 19:01:07 UTC.')
     expect(kit).toMatchObject({ value: 'TMT 6-plex', low: false })
     expect(red).toMatchObject({ value: '10.4 %', sub: 'same best tag: 0.9 %' })
     expect(red.title).toMatch(/286 clusters, the largest of 4 spectra.*28 clusters, the largest of 2/)

@@ -486,10 +486,10 @@ export function preStartChecks(o: {
       source: 'the input check'
     })
     return { checks, detected: null, notChecked: null, pending: false }
-  } else if (o.probeError) notChecked = `Not checked before the run: the probe failed (${o.probeError}).`
+  } else if (o.probeError) notChecked = `Not checked before the run: the input check failed (${o.probeError}).`
   else if (probe && probe.status === 'newer')
-    notChecked = `Not checked before the run: the probe writes format ${probe.format}, newer than this app reads (${PROBE_FORMAT}).`
-  else if (probe && probe.status !== 'ok') notChecked = 'Not checked before the run: the probe output is incomplete.'
+    notChecked = `Not checked before the run: the input check writes format ${probe.format}, newer than this app reads (${PROBE_FORMAT}).`
+  else if (probe && probe.status !== 'ok') notChecked = 'Not checked before the run: the output of the input check is incomplete.'
   if (notChecked || !probe || probe.status !== 'ok') return { checks, detected: null, notChecked, pending: !notChecked }
 
   const sp = probe.spectra
@@ -498,7 +498,7 @@ export function preStartChecks(o: {
       id: 'no-ms2',
       level: 'block',
       title: 'No MS2 spectra',
-      detail: `The probe found ${sp.ms1 ?? 0} MS1 and no MS2 spectra. FASTag tags MS2 spectra only, so this run would write no tags.`,
+      detail: `The input check found ${sp.ms1 ?? 0} MS1 and no MS2 spectra. FASTag tags MS2 spectra only, so this run would write no tags.`,
       faq: 'faq-no-ms2',
       source: 'the input check'
     })
@@ -523,7 +523,7 @@ export function preStartChecks(o: {
       id: 'raw-dia',
       level: 'info',
       title: 'Raw DIA: not checked by the run',
-      detail: `The probe calls it ${acq.mode} (${acq.why}). DIA input is set to Off, so the run does not check the acquisition and tags the isolation windows as precursors.`,
+      detail: `The input check calls it ${acq.mode} (${acq.why}). DIA input is set to Off, so the run does not check the acquisition and tags the isolation windows as precursors.`,
       faq: 'faq-raw-dia',
       source: 'the input check and the settings'
     })
@@ -580,7 +580,7 @@ export function preStartChecks(o: {
       id: 'iontrap-ppm',
       level: 'flag',
       title: `Ion-trap MS2 with a ${tolOf(values)} ppm tolerance`,
-      detail: `The probe says the MS2 of ${instrumentText(facts) ?? 'this instrument'} are read in the ion trap${
+      detail: `The input check says the MS2 of ${instrumentText(facts) ?? 'this instrument'} are read in the ion trap${
         facts.ms2FilterItms ? ` (the filter strings of ${facts.ms2FilterItms} probed MS2 say ITMS)` : ''
       }. A ppm tolerance finds almost no tags on ion-trap spectra; ${presetText(IONTRAP)} is the preset for them.`,
       faq: 'faq-tolerance-warning',

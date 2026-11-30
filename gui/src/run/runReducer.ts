@@ -212,6 +212,9 @@ export interface Shown {
   /// mass-shift accounting and table), when the run wrote them; config: the
   /// engine configuration was written.
   texts?: { qc?: string | null; shortlist?: string | null; deltaCounts?: string | null; delta?: string | null; triage?: string | null; config?: boolean; reducedFasta?: boolean }
+  /// When the run started (ms), for a run reopened from History: an input
+  /// modified since is not described by a probe of it now (#172).
+  start?: number
 }
 
 export interface RunState {

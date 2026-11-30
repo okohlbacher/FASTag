@@ -258,7 +258,7 @@ describe('preStartChecks (from the probe)', () => {
     // A red flag with Run anyway (the issue review), not a block.
     expect(failed.checks.map((c) => `${c.level}:${c.id}`)).toEqual(['flag:unreadable-input'])
     const timedOut = preStartChecks({ input: '/d/a.mzML', values: ppm, supported: true, probe: null, probeError: 'timed out' })
-    expect(timedOut.notChecked).toMatch(/probe failed \(timed out\)/)
+    expect(timedOut.notChecked).toMatch(/input check failed \(timed out\)/)
   })
 
   it('pseudoPath follows FASTag: the extension is cut only inside the file name', () => {

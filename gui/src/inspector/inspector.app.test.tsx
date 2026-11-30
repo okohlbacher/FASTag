@@ -363,7 +363,7 @@ describe('inspector before a run', () => {
     await renderApp(mock)
     await pickSingle(mock, IN)
     await flush()
-    notChecked(/Not checked before the run: the probe failed \(timed out after 30 s\)/)
+    notChecked(/Not checked before the run: the input check failed \(timed out after 30 s\)/)
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
   })
 })

@@ -41,5 +41,5 @@ test('#175 C-m14: the ProForma and USI columns say what they hold on Outputs & r
   await chooseTask(page, 'Generate tags')
   await toStep(page, 'Outputs & run')
   await expect(page.locator('#out-proforma-d')).toHaveText('Each tag as a ProForma 2.0 string, in the tags table.')
-  await expect(page.locator('#out-usi_collection-d')).toHaveText('Each spectrum as a Universal Spectrum Identifier; needs the PRIDE accession.')
+  await expect(page.locator('#out-usi_collection-d')).toHaveText("Each spectrum as a Universal Spectrum Identifier, with the data set's accession (a placeholder until it has one).")
 })

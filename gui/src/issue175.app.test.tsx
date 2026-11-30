@@ -42,6 +42,9 @@ describe('#175 B-3: the Digest tab exports its rows', () => {
     const lines = mock.summaryWrites[0].text.trim().split('\n')
     expect(lines[0]).toBe('section\tkey\tvalue\tn\tdescription')
     expect(lines).toHaveLength(shown + 1)
+    // The rows the filter shows, in their order: section, key and value as the table has them.
+    const dom = [...digest.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent))
+    expect(lines.slice(1).map((l) => l.split('\t').slice(0, 3))).toEqual(dom)
   })
 })
 
@@ -92,6 +95,8 @@ describe('#175 C-m2: common names beside the scientific ones', () => {
   it('Homo (humans) in the headline and the table; a taxon not listed has none', () => {
     expect(commonName('Homo')).toBe('humans')
     expect(commonName('Escherichia')).toBeNull()
+    // A genus is named for the whole genus, not one species in it.
+    expect(commonName('Canis')).toBe('wolves, dogs and jackals')
     const report = {
       path: '/x.species.tsv',
       empty: false,
@@ -113,7 +118,10 @@ describe('#175 C-m2: common names beside the scientific ones', () => {
 
 describe('#175 C-m7: the QC tooltips in the page notation', () => {
   it('≤ for <=, a space before %, a timestamp without T', () => {
-    expect(prose('a tag at E <= 0.01, in at least 20% of them; started 2010-02-22T16:21:17Z.')).toBe('a tag at E ≤ 0.01, in at least 20 % of them; started 2010-02-22 16:21:17.')
+    expect(prose('a tag at E <= 0.01, in at least 20% of them; started 2010-02-22T16:21:17Z.')).toBe('a tag at E ≤ 0.01, in at least 20 % of them; started 2010-02-22 16:21:17 UTC.')
+    // A file name keeps its characters; a timestamp keeps its fraction.
+    expect(prose('The spectra were read from Run<=5%20-2026-11-30T13:00:00Z.mzML.')).toBe('The spectra were read from Run<=5%20-2026-11-30T13:00:00Z.mzML.')
+    expect(prose('Started 2026-11-30T13:00:00.124Z.')).toBe('Started 2026-11-30 13:00:00.124 UTC.')
     const rows = velosQc
       .split('\n')
       .slice(1)
@@ -124,7 +132,7 @@ describe('#175 C-m7: the QC tooltips in the page notation', () => {
       })
     const titles = qcTiles(rows, qcSummary(rows)).map((t) => t.title ?? '').join(' ')
     expect(titles).not.toMatch(/<=|\d%|\dT\d/)
-    expect(titles).toContain('Started 2010-06-15 19:01:07.')
+    expect(titles).toContain('Started 2010-06-15 19:01:07 UTC.')
   })
 })
 
@@ -142,6 +150,6 @@ describe('#175 C-m14: the ProForma and USI columns say what they hold, in view',
     await chooseTask('Generate tags')
     await act(async () => showStep(4))
     expect(document.getElementById('out-proforma-d')!.textContent).toBe('Each tag as a ProForma 2.0 string, in the tags table.')
-    expect(document.getElementById('out-usi_collection-d')!.textContent).toBe('Each spectrum as a Universal Spectrum Identifier; needs the PRIDE accession.')
+    expect(document.getElementById('out-usi_collection-d')!.textContent).toBe("Each spectrum as a Universal Spectrum Identifier, with the data set's accession (a placeholder until it has one).")
   })
 })

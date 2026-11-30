@@ -19,7 +19,18 @@ import type { DataStatus, TaxonomyStatus } from '../types'
 interface Probed {
   report?: ProbeReport
   error?: string
+  // The run shown: its input was modified after the run started, so a probe
+  // now would not describe what the run read (it is not probed).
+  changed?: true
 }
+
+/// What the inspector knows of the probe of a path.
+export type ProbeState = 'none' | 'pending' | 'ok' | 'failed' | 'changed'
+
+/// A path the CLI's probe reads (InputProbe.cpp: .mzML, .mzpeak, .mgf); any
+/// other (.raw, .d) is not probed for the run shown.
+export const probeable = (path: string): boolean => /\.(mzml|mzpeak|mgf)[\\/]?$/i.test(path.trim())
+const SUPERSEDED = /superseded by a newer probe/
 
 export interface Inspector {
   caps: CliCapabilities | null
@@ -46,6 +57,9 @@ export interface Inspector {
   // The probe of @p path (the form's input or the run shown), null while
   // it is not known or the probe failed.
   probeOf(path: string): ProbeReport | null
+  // Where the probe of the run shown stands (pending while it waits for the
+  // form's own probe, which the backend would otherwise cancel).
+  shownProbe: ProbeState
 }
 
 /// How long the FASTA field must stay unchanged before it is probed.
@@ -70,10 +84,13 @@ const whyFailed = (r: { supported: boolean; ok: boolean; timed_out: boolean; cod
 const fastaKey = (input: string, fasta: string): string => `${input}\u0000${fasta}`
 
 /// @p shown: the input of the run whose results are shown, probed too when
-/// it is not the form's (the Run QC page says its spectrum types, #172).
-export function useInspector(o: { input: string; values: Record<string, ParamValue>; binOk: boolean; shown?: string }): Inspector {
+/// it is not the form's (the Run QC page says its spectrum types, #172);
+/// @p shownSince: when that run started (ms), so a file modified since is
+/// not described by a probe of what it holds now.
+export function useInspector(o: { input: string; values: Record<string, ParamValue>; binOk: boolean; shown?: string; shownSince?: number }): Inspector {
   const { input, values, binOk } = o
-  const shown = o.shown ?? ''
+  const shown = o.shown && probeable(o.shown) ? o.shown : ''
+  const shownSince = o.shownSince
   const fasta = typeof values['fasta'] === 'string' ? values['fasta'].trim() : ''
   const [caps, setCaps] = useState<CliCapabilities | null>(null)
   // input -> its probe.
@@ -159,22 +176,38 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
   // The input of the run shown, once per path, when it is not the form's
   // (a run reopened from History, a batch file). A file that is gone reads
   // as a failed probe: its spectrum types stay unknown.
+  // The backend runs one spectra probe at a time and kills the older one
+  // (inspect.rs PROBE_GEN): this one waits until the form's input has its
+  // answer, and one that the form's probe superseded is asked again.
   const shownProbed = !!shown && shown in probes
+  const formPending = !!input && !!caps?.probeInput && !(input in probes)
+  const [shownRetry, setShownRetry] = useState(0)
   useEffect(() => {
-    if (!shown || shown === input || shownProbed || !caps?.probeInput) return
+    if (!shown || shown === input || shownProbed || !caps?.probeInput || formPending) return
     let live = true
-    window.fastag
-      .probeInput(shown, null)
-      .then((r) => {
+    const settle = (p: Probed): void => {
+      if (live) setProbes((m) => ({ ...m, [shown]: p }))
+    }
+    void (async () => {
+      if (shownSince != null && typeof window.fastag.pathStatus === 'function') {
+        const st = await window.fastag.pathStatus([shown]).catch(() => null)
         if (!live) return
-        const p: Probed = r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }
-        setProbes((m) => ({ ...m, [shown]: p }))
-      })
-      .catch((e: unknown) => live && setProbes((m) => ({ ...m, [shown]: { error: e instanceof Error ? e.message : String(e) } })))
+        const mtime = st?.[0]?.mtime
+        if (mtime != null && mtime > shownSince) return settle({ changed: true })
+      }
+      try {
+        const r = await window.fastag.probeInput(shown, null)
+        if (!live) return
+        if (!r.ok && SUPERSEDED.test(r.reason ?? '')) return setShownRetry((n) => n + 1)
+        settle(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) })
+      } catch (e: unknown) {
+        settle({ error: e instanceof Error ? e.message : String(e) })
+      }
+    })()
     return () => {
       live = false
     }
-  }, [shown, input, shownProbed, caps?.probeInput])
+  }, [shown, input, shownProbed, caps?.probeInput, formPending, shownSince, shownRetry])
 
   // The FASTA: debounced, and only a path that names a FASTA file.
   const fk = fastaKey(input, fasta)
@@ -233,6 +266,17 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
       const r = path ? probes[path]?.report : undefined
       return r && r.status === 'ok' ? r : null
     },
+    shownProbe: !shown
+      ? 'none'
+      : !(shown in probes)
+        ? caps?.probeInput
+          ? 'pending'
+          : 'none'
+        : probes[shown].changed
+          ? 'changed'
+          : probes[shown].report?.status === 'ok'
+            ? 'ok'
+            : 'failed',
     blocks,
     unanswered,
     checking,

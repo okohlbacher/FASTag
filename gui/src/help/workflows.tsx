@@ -167,10 +167,12 @@ export const WORKFLOWS: HelpPage = {
             validated. For context, README.md (Run QC, Tag yield) reports the tag yield of profile and centroided
             conversions of the same runs (PXD000561 and PXD000865): 0.7–10 % from profile MS2, 25–78 % from centroided
             MS2. Profile MS2 in an mzML are tagged as read and give far fewer tags; for mzPeak input with profile picking
-            on, the report counts the profile MS2 centroided before tagging. For mzML and MGF input, whose spectra are
-            tagged as read, the report does not count them: the page says what the input check found (&quot;Centroided
-            (from the input check)&quot;, &quot;Profile …&quot;), and &quot;not counted for this run&quot; only when the input
-            could not be checked (a run opened from History whose file is gone). A Thermo .raw run is read as vendor centroids: FASTag
+            on, the report counts the profile MS2 centroided before tagging. For mzML input, whose spectra are tagged as
+            read, the report does not count them: the page says what the input check found in the first MS2 spectra
+            of the file (&quot;Centroided (from the input check)&quot;, &quot;Profile …&quot;). MGF does not say whether its
+            spectra are profile or centroided; FASTag reads them as centroided, and the page says so. The page says
+            &quot;not counted for this run&quot; when the input could not be checked: a run opened from History whose file is
+            gone or was modified after the run, or a saved QC report opened on its own. A Thermo .raw run is read as vendor centroids: FASTag
             tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid
             mode. The reference values describe what was tagged (profile or centroided peaks), not how the scans were
             acquired. These are two data sets, not a normal range.

@@ -58,22 +58,33 @@ export const QC_HOW_TO_READ =
 ///
 /// Where the report does not say (mzML, MGF, mzPeak with picking off), the
 /// input check says (#172, owner decision 2): @p probe is the spectrum
-/// types of the MS2 the probe read (spectrumTypesOf), null when the run's
-/// input was not probed (a run reopened from History whose file is gone).
-export function profileLine(rows: readonly { key: string; value: string; n: string }[], probe: SpectrumTypes | null = null): string | null {
+/// types of the MS2 the probe read (spectrumTypesOf); 'pending' while that
+/// probe has not answered; 'changed' when the input was modified after the
+/// run started (a probe now would describe another file); null when the
+/// run's input was not probed (a History run whose file is gone).
+export function profileLine(rows: readonly { key: string; value: string; n: string }[], probe: SpectrumEvidence = null): string | null {
   const get = (k: string): { value: string; n: string } | undefined => rows.find((r) => r.key === k)
   const picked = get('profile_ms2_picked')
   const kept = get('profile_ms2_kept')
   const input = get('input')?.value ?? ''
-  // Thermo .raw: FASTag reads the vendor's centroids, whatever was acquired (FASTag.cpp, Thermo::open CENTROID).
-  if ((picked || kept || probe) && /\.raw$/i.test(input.trim()))
+  // Thermo .raw: FASTag reads the vendor's centroids, whatever was acquired
+  // (FASTag.cpp, Thermo::open CENTROID); an older report without the
+  // profile rows says the input too.
+  if (/\.raw$/i.test(input.trim()))
     return 'Read as vendor centroids: FASTag tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid mode.'
   const mode = (get('pick_profile')?.value ?? 'legacy').trim()
   const picks = /\.mzpeak[\\/]?$/i.test(input.trim()) && mode !== 'off'
-  if (!(picks && (picked || kept))) {
-    const said = probe ? probeTypeLine(probe, picks) : null
+  // The report's own count wins where FASTag centroids, and wherever it
+  // counted profile MS2 at all (an older report: -pick_profile auto also
+  // centroided mzML).
+  const counted = !!(picked || kept) && (picks || (num((picked ?? kept)!.n) ?? 0) > 0)
+  if (!counted) {
+    if (probe === 'pending') return 'Profile or centroided: checking the input file…'
+    const said = probe && probe !== 'changed' ? probeTypeLine(probe, picks) : null
     if (said) return said
-    if (!picked && !kept) return null
+    if (!picked && !kept && probe !== 'changed') return null
+    if (probe === 'changed')
+      return 'Profile or centroided: not counted for this run. Its input file was modified after the run started, so the input check would describe another file.'
     return 'Profile or centroided: not counted for this run. FASTag counts profile MS2 only on mzPeak input with Profile picking on; check the file\'s spectrum type before comparing its tag yield.'
   }
   const profile = num((picked ?? kept)!.n) ?? 0
@@ -86,27 +97,47 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
 }
 
 /// The spectrum types of the MS2 spectra the input check read (the probe's
-/// spectra record: ms2_probed, ms2_centroid, ms2_profile, ms2_type_unknown).
+/// spectra record: ms2_probed, ms2_centroid, ms2_profile, ms2_type_unknown),
+/// and the input's format (the probe record's file_format).
 export interface SpectrumTypes {
   probed: number
   centroid: number
   profile: number
   unknown: number
+  /// 'mgf': the format declares no spectrum type; the CLI counts every MS2
+  /// as centroid because it tags them as read (InputProbe.cpp).
+  format?: string
 }
+/// What Run QC knows of the spectrum types beyond its report (profileLine).
+export type SpectrumEvidence = SpectrumTypes | 'pending' | 'changed' | null
 /// From the probe's spectra record; null when it read no MS2 or does not say.
-export function spectrumTypesOf(sp: { probed: number | null; centroid: number | null; profile: number | null; typeUnknown: number | null } | null | undefined): SpectrumTypes | null {
+export function spectrumTypesOf(
+  sp: { probed: number | null; centroid: number | null; profile: number | null; typeUnknown: number | null } | null | undefined,
+  format?: string | null
+): SpectrumTypes | null {
   if (!sp || !sp.probed || sp.probed <= 0 || sp.centroid == null || sp.profile == null) return null
-  return { probed: sp.probed, centroid: sp.centroid, profile: sp.profile, unknown: sp.typeUnknown ?? Math.max(0, sp.probed - sp.centroid - sp.profile) }
+  return {
+    probed: sp.probed,
+    centroid: sp.centroid,
+    profile: sp.profile,
+    unknown: sp.typeUnknown ?? Math.max(0, sp.probed - sp.centroid - sp.profile),
+    ...(format ? { format: format.toLowerCase() } : {})
+  }
 }
-/// The line of the input check's spectrum types: what the file marks, no
-/// verdict (owner decision 2). @p picks: FASTag centroids the profile MS2
-/// itself (mzPeak input with Profile picking on).
+/// The line of the input check's spectrum types: what the probed spectra
+/// are marked as, no verdict (owner decision 2). @p picks: FASTag
+/// centroids the profile MS2 itself (mzPeak input with Profile picking on).
+/// The check reads the first spectra of the file (4,000 MS2 at most): the
+/// line says so ("the N MS2 spectra it read").
 export function probeTypeLine(t: SpectrumTypes, picks = false): string | null {
   const { probed, centroid, profile, unknown } = t
   if (probed <= 0) return null
+  if (t.format === 'mgf')
+    return 'Read as centroided: MGF does not say whether its spectra are profile or centroided, and FASTag tags its peaks as they are, as centroids.'
   const of = (n: number): string => (n === probed ? (probed === 1 ? 'the one MS2 spectrum it read' : `all ${int(probed)} MS2 spectra it read`) : `${int(n)} of the ${int(probed)} MS2 spectra it read`)
   const rest = unknown > 0 ? ` ${int(unknown)} ${unknown === 1 ? 'does' : 'do'} not say which.` : ''
-  if (profile === 0 && centroid === 0) return `Profile or centroided: the file does not say (the input check read ${int(probed)} MS2 ${probed === 1 ? 'spectrum' : 'spectra'}; none is marked as either).`
+  if (profile === 0 && centroid === 0)
+    return `Profile or centroided: none of the ${int(probed)} MS2 ${probed === 1 ? 'spectrum' : 'spectra'} the input check read says which.`
   if (profile === 0) return `Centroided (from the input check): ${of(centroid)} ${centroid === 1 ? 'is' : 'are'} centroided.${rest}`
   const asIs = picks
     ? 'FASTag centroids profile MS2 of mzPeak input before tagging.'
@@ -137,10 +168,13 @@ export interface Tile {
 /// text is not changed (CLI output stays identical).
 export const prose = (t: string): string =>
   t
-    .replace(/<=/g, '≤')
-    .replace(/>=/g, '≥')
-    .replace(/(\d)%/g, '$1 %')
-    .replace(/\b(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?Z?\b/g, '$1 $2')
+    // Only as an operator between spaces ("E <= 0.01"), never inside a name.
+    .replace(/ <= /g, ' ≤ ')
+    .replace(/ >= /g, ' ≥ ')
+    // A share ("20%"), not "%20" or "5%v/v".
+    .replace(/(\d)%(?=$|[\s.,;:)])/g, '$1 %')
+    // A whole ISO timestamp as a word: its fraction kept, Z said as UTC.
+    .replace(/(^|[\s(])(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?(Z)?(?=$|[\s.,;)])/g, (_m, pre: string, d: string, h: string, f?: string, z?: string) => `${pre}${d} ${h}${f ?? ''}${z ? ' UTC' : ''}`)
 
 /// "2010-06-15T19:01:07Z" as "2010-06-15 19:01".
 export const shortTime = (t: string): string => {
@@ -151,7 +185,7 @@ export const shortTime = (t: string): string => {
 /** The headline tiles: qcSummary's entries, the serial number and start time
  *  folded under the instrument, plus redundancy. @p summary is
  *  qcSummary(rows); the values of its entries are kept as they are. */
-export function qcTiles(rows: Row[], summary: SummaryItem[], probe: SpectrumTypes | null = null): Tile[] {
+export function qcTiles(rows: Row[], summary: SummaryItem[], probe: SpectrumEvidence = null): Tile[] {
   const get = (k: string): Row | undefined => rows.find((r) => r.key === k)
   const has = (label: string): boolean => summary.some((s) => s.label === label)
   const out: Tile[] = []
