@@ -1,5 +1,37 @@
 # Changelog
 
+## 1.16.8 (2026-11-30)
+
+- **Desktop app on Windows: Cancel and "Cancel run and quit" let the run roll back (#173).** On macOS and Linux
+  Cancel sends SIGTERM first, so FASTag removes its temporary files and, inside its final renames, puts the earlier
+  outputs back. On Windows the app ended the run's processes at once, so a Cancel that landed inside those renames
+  could leave some outputs new and others old. The app now sets a stop event of the run's own (named in
+  `FASTAG_STOP_EVENT`), on which FASTag does what it does on SIGTERM: before its renames it stops and removes its
+  temporary files and ends with exit code 143 ("Stopped on request" in the log), during them it puts the earlier
+  files back and ends with 143 (or, past its commit's last check, finishes), and a run whose commit has completed
+  ends as finished (exit 0). The app ends the run only when it has not ended after 10 s, or 60 s once FASTag has said it
+  is stopping (a rollback on a slow share), and at once a FASTag that does not watch the event (older than 1.16.8).
+  "Cancel run and quit" waits for that end, and a second close or quit meanwhile no longer ends the app (and with
+  it the run) before it; closing the window during a Cancel no longer cuts the grace short on Windows. A kill after
+  those limits can still leave a mix (or record a finished run as cancelled), as SIGKILL can elsewhere. Output is
+  unchanged.
+- **Spectrum view and `-dump_spectrum`: a spectrum's analyser classed as the run classes it (#182).** Under
+  `-tolerance_by_analyzer on` (the default) the dump now builds its analyser map with the same function as tagging
+  and `-qc_out` (`Probe::analyzerMap`, `RunQC::isIonTrap`). It reads a scan's `instrumentConfigurationRef` from an
+  indexed mzML, and an mzPeak archive's or fully loaded mzML's run instrument. Before, an MS2 marked ion trap only
+  by its scan's configuration (or Orbitrap by it, under an ion-trap run default) was dumped at the other tolerance,
+  so the Spectrum view could show peaks the tags were not made from. Tagging output is unchanged.
+- **Desktop app: History Re-run checks what the FASTag program can take (#182).** History records the parameters
+  as the FASTag program ran them: one without Gaps at a Da tolerance (before 1.16.6) is recorded as On, which is
+  how it tags. A Re-run goes through the checks Setup raises before Run: a shipped proteome that program lacks
+  does not start, and the Gaps at a Da tolerance warning is asked about first.
+- **Desktop app: exports on exFAT and network drives documented (#174).** Where a drive has no rename that never
+  replaces (exFAT, many FUSE mounts), an export is created under its new name and copied into; a crash during that
+  copy can leave an incomplete file under the name. An existing file is never replaced. Help (FAQ) and
+  gui/README say so.
+- **Tests: p4c.spec.ts no longer races WebKit's focus scroll (#159).** The table is focused without the browser's
+  own scroll into view, which WebKit can apply after the test has read the page position.
+
 ## 1.16.7 (2026-11-30)
 
 - **Desktop app: fixes from the 1.16.5 UI retest (#170, #172, #175).**

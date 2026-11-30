@@ -1785,8 +1785,9 @@ jobs:
           # gui_cli_test and shipped_data_test: the shipped data in every
           # layout and the build tree's copy staging (they skip without Python).
           # The four parts of charge_cli_test (#6), which skip on a binary that
-          # cannot start.
-          for t in mzpeak_roundtrip mzpeak_validate mzpeak_stream_test indexed_mzml_test mimalloc_redirect_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species; do
+          # cannot start. stop_request_cli_test: the app's Cancel on Windows
+          # (#173, the stop event).
+          for t in mzpeak_roundtrip mzpeak_validate mzpeak_stream_test indexed_mzml_test mimalloc_redirect_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species stop_request_cli_test; do
             grep -E "Test +#[0-9]+: $t " ctest.log | grep -q 'Passed' \
               || { echo "::error::$t did not pass (skipped, not run or missing)"; grep -E "$t" ctest.log || true; exit 1; }
           done

@@ -2591,42 +2591,26 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   t_step = step_("open", t_step);
   // The analyzer of each spectrum (RunQC::factsOf): -qc_out counts MS2 per
   // analyzer and, 1.15.5, -tolerance_by_analyzer picks each MS2 spectrum's
-  // tolerance from it. Built from the run's header once.
+  // tolerance from it. Built from the run's header once, by the function
+  // -dump_spectrum builds its map with (Probe::analyzerMap, #182).
   FASTag::RunQC::InstrumentMap run_imap;
   if (by_analyzer || !getStringOption_("qc_out").empty())
   {
-    namespace QC = FASTag::RunQC;
-    // The class of an instrument's last analyser (the one MS2 is read out in).
-    const auto last_analyzer = [](const Instrument& ins) {
-      QC::Analyzer a = QC::Analyzer::UNKNOWN;
-      Int order = std::numeric_limits<Int>::min();
-      for (const MassAnalyzer& m : ins.getMassAnalyzers())
-        if (m.getOrder() >= order)
-        {
-          order = m.getOrder();
-          a = QC::analyzerFromType(m.getType());
-        }
-      return a;
-    };
-    if (mzs) run_imap.run_default = last_analyzer(mzs->settings().getInstrument());
+    const Instrument* run_instrument = nullptr;
+    std::shared_ptr<const ExperimentalSettings> vra_settings;
+    if (mzs) run_instrument = &mzs->settings().getInstrument();
     else if (vra)  // Thermo .raw: the reader's run settings (no mzML header to read)
     {
-      if (auto rs = vra->getExperimentalSettings()) run_imap.run_default = last_analyzer(rs->getInstrument());
+      if ((vra_settings = vra->getExperimentalSettings())) run_instrument = &vra_settings->getInstrument();
     }
-    else if (bruker_in) run_imap.run_default = last_analyzer(exp.getInstrument());
-    else if (!mgf_in)
-    {
-      const FASTag::Probe::MzmlHeader h = FASTag::Probe::readMzmlHeader(in);
-      for (const auto& [id, name] : h.analyzer_of) run_imap.by_config[id] = QC::analyzerFromName(name);
-      run_imap.default_config = h.default_config;
-      if (!fastmz && !streaming) run_imap.run_default = last_analyzer(exp.getInstrument());
-    }
+    else if (bruker_in) run_instrument = &exp.getInstrument();
+    else if (!mgf_in && !fastmz && !streaming) run_instrument = &exp.getInstrument();
+    const bool mzml_head = !mzs && !vra && !bruker_in && !mgf_in;
+    run_imap = FASTag::Probe::analyzerMap(mzml_head ? in : std::string(), run_instrument);
   }
   // Is MS2 spectrum @p s ion trap? (filter string, then the scan's or the
-  // run's instrument configuration; RunQC::factsOf)
-  const auto is_itms = [&run_imap](const MSSpectrum& s) {
-    return FASTag::RunQC::factsOf(s, run_imap).analyzer == FASTag::RunQC::Analyzer::ITMS;
-  };
+  // run's instrument configuration; RunQC::isIonTrap, as -dump_spectrum)
+  const auto is_itms = [&run_imap](const MSSpectrum& s) { return FASTag::RunQC::isIonTrap(s, run_imap); };
 
   t_step = step_("run_header", t_step);
   // ---- 1.12 E: acquisition check (#7) ------------------------------------
@@ -7290,6 +7274,9 @@ int main(int argc, const char** argv)
   // description, a temporary folder holding FASTag<ext>) here, and renamed
   // with the others.
   FASTag::Outputs::start();
+  // Windows: the app's Cancel names an event to set instead of a SIGTERM
+  // (#173); nothing elsewhere.
+  FASTag::Outputs::watchStopRequest();
   std::vector<std::string> staged_args;  // owns the rewritten values
   staged_args.reserve(args.size());
   // Each is a file in a temporary folder of its own, so that one TOPPBase
@@ -7417,6 +7404,10 @@ int main(int argc, const char** argv)
   if (help && rc == TOPPBase::EXECUTION_OK && FASTag::Thermo::supported())
     std::cerr << "This build reads Thermo .raw files with Thermo's RawFileReader:\n  "
               << FASTag::Thermo::copyrightNotice() << "\n";
+  // Windows: a run stopped on request ends as one ended by SIGTERM does
+  // elsewhere (the watcher ends the process with this code too; whichever
+  // comes first). A run that committed before the request succeeded.
+  if (rc != TOPPBase::EXECUTION_OK && FASTag::Outputs::stopRequested()) return FASTag::Outputs::STOP_EXIT_CODE;
   if (help && rc == TOPPBase::EXECUTION_OK)
   {
     std::cerr << "Note: in FASTag, -threads defaults to 0 = half the logical cores (at least 1);\n"

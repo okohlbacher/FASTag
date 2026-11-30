@@ -177,7 +177,11 @@ export interface Job {
 }
 
 export interface OverwriteAsk {
+  // The outputs the run would replace (none: only the warnings are asked about).
   files: string[]
+  // A History Re-run's capability warnings (checks.ts capabilityChecks,
+  // #182): what Setup shows before Run, asked before the run starts.
+  warnings?: { title: string; detail: string }[]
   answer: (yes: boolean) => void
 }
 

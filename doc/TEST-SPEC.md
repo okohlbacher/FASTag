@@ -367,6 +367,15 @@ covers the commit's failure, signal and rollback paths in more depth.
   SIGTERM, no temporary (`.fastag-tmp-`, `.fastag-bak-`, `.part`) is left. A
   SIGKILL leaves the hidden temporaries by design; the GUI removes those of a
   child it killed by the process id in their names.
+- **The stop request (#173).** A stop before the commit (every output staged),
+  during it (after several renames, `FASTAG_TEST_STOP_AT_RENAME`) and right
+  after it (`FASTAG_TEST_STOP_AFTER_COMMIT`) ends the run with 143, the
+  earlier outputs unchanged, or (after the commit) with 0, every output new;
+  never a mix, nothing left (`stop_request_cli_test`). The stop is SIGTERM on
+  macOS and Linux and the event `FASTAG_STOP_EVENT` names on Windows, where
+  the test also sets it before the CLI watches (143, nothing written) and
+  gives a name that cannot be opened (a warning, the run goes on). Required on
+  Windows (windows.yml).
 - **Final names only.** Engine configurations and reports name the final
   output paths, never a temporary (`no_temp_names` and `config_names_fasta`
   in `cli.x.atomic-ok`).
@@ -379,6 +388,7 @@ variables without it.
 | CLI-X-21 | An existing output survives a run that fails or is killed (F4) |
 | CLI-X-22 | No temporary file remains after a success, a failure or a SIGTERM (F4) |
 | CLI-X-23 | Configurations and reports name the final output paths (F4) |
+| CLI-X-26 | A stop request before, during or after the commit: 143 with the earlier outputs, or 0 with all new; Windows: the stop event (#173) |
 
 The GUI depends on the same property. A cancelled run deletes nothing at an
 output path and removes only the child's own temporaries (GUI-S-CANCELLED,
@@ -687,7 +697,7 @@ bridge (`slow`, `batch-fail`, `dia-refusal`, `big`, `existing`,
 | GUI-S-SUCCESS | Success: toast, tabs of the workflow, checks after the run |
 | GUI-S-PARTIAL | Partial: 'Reports may be partial', 'Asked for, but not written', batch with failures |
 | GUI-S-FAILURE | Failure: banner with FASTag's reason, log, copy command; refusal (exit 11) |
-| GUI-S-CANCELLED | Cancelled: SIGTERM first, CLI ended, earlier outputs unchanged, only its temporary files removed, History status |
+| GUI-S-CANCELLED | Cancelled: SIGTERM first (Windows: the run's stop event, #173; ended at once when the CLI does not listen), CLI ended, earlier outputs unchanged, only its temporary files removed, History status; on Windows `windows.test.mjs` cancel (exit 143, "Stopped on request", the earlier tags table unchanged) |
 | GUI-S-HUGE | Huge table: 10M rows, at most 200 in the DOM; 1M rows first-rows time on the real backend |
 | GUI-S-WITHHELD | Withheld: Outdated, Incomplete, Removed, Outputs overwritten |
 

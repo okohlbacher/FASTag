@@ -65,6 +65,7 @@ export function OverwriteQuestion({ ask, onAnswer, inPlace }: { ask: OverwriteAs
   // Escape does not run: the safe answer.
   const box = useRef<HTMLDivElement>(null)
   const onKeyDown = useModal(box, () => onAnswer(false))
+  const warnings = ask.warnings ?? []
   return (
       // Outputs that already exist: asked before the run, never after.
       <div className="modal-backdrop">
@@ -75,12 +76,25 @@ export function OverwriteQuestion({ ask, onAnswer, inPlace }: { ask: OverwriteAs
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="overwrite-ask-h"
-          aria-describedby="overwrite-ask-p"
+          aria-describedby={ask.files.length === 0 ? 'overwrite-ask-w' : warnings.length ? 'overwrite-ask-w overwrite-ask-p' : 'overwrite-ask-p'}
         >
           <h2 id="overwrite-ask-h">
-            {ask.files.length === 1 ? 'An output already exists' : `${ask.files.length} outputs already exist`}
+            {ask.files.length === 0
+              ? (warnings[0]?.title ?? 'Start the run?')
+              : ask.files.length === 1 ? 'An output already exists' : `${ask.files.length} outputs already exist`}
           </h2>
-          {inPlace ? (
+          {/* A History Re-run's capability warnings (#182), as Setup shows them before Run. */}
+          {warnings.length > 0 && (
+            <div id="overwrite-ask-w" className="overwrite-warnings">
+              {warnings.map((w, i) => (
+                <p key={w.title} className="warn">
+                  {ask.files.length > 0 || i > 0 ? <strong>{w.title}. </strong> : null}
+                  {w.detail}
+                </p>
+              ))}
+            </div>
+          )}
+          {ask.files.length === 0 ? null : inPlace ? (
             <p id="overwrite-ask-p">
               The run writes over {ask.files.length === 1 ? 'this file' : 'these files'} as it goes. {IN_PLACE_NOTE}
             </p>
@@ -91,14 +105,14 @@ export function OverwriteQuestion({ ask, onAnswer, inPlace }: { ask: OverwriteAs
               {ask.files.length === 1 ? 'it stays' : 'they stay'} as {ask.files.length === 1 ? 'it was' : 'they were'}.
             </p>
           )}
-          <ul className="overwrite-list">
+          {ask.files.length > 0 && <ul className="overwrite-list">
             {ask.files.slice(0, 12).map((f) => (
               <li key={f}>
                 <code>{f}</code>
               </li>
             ))}
             {ask.files.length > 12 && <li>and {ask.files.length - 12} more</li>}
-          </ul>
+          </ul>}
           <div className="row actions">
             <button
               className="danger"
@@ -106,7 +120,7 @@ export function OverwriteQuestion({ ask, onAnswer, inPlace }: { ask: OverwriteAs
                 onAnswer(true)
               }}
             >
-              Overwrite and run
+              {ask.files.length > 0 ? 'Overwrite and run' : 'Run anyway'}
             </button>
             <button
               className="secondary"

@@ -285,6 +285,29 @@ namespace
     CHECK(f.analyzer == Q::Analyzer::FTMS && f.source == Q::Source::RUN, "the default configuration");
     f = Q::factsOf(s, Q::InstrumentMap{});
     CHECK(f.analyzer == Q::Analyzer::UNKNOWN && f.source == Q::Source::NONE, "nothing names an analyser");
+    // #182: isIonTrap is factsOf's class; the run instrument's last analyser is the run default.
+    {
+      Q::InstrumentMap it;
+      Instrument ins;
+      MassAnalyzer quad, trap;
+      quad.setType(MassAnalyzer::AnalyzerType::QUADRUPOLE);
+      quad.setOrder(1);
+      trap.setType(MassAnalyzer::AnalyzerType::LIT);
+      trap.setOrder(2);
+      ins.setMassAnalyzers({trap, quad});
+      CHECK(Q::lastAnalyzerOf(ins) == Q::Analyzer::ITMS, "the highest order is the last analyser");
+      CHECK(Q::lastAnalyzerOf(Instrument()) == Q::Analyzer::UNKNOWN, "no analyser");
+      it.run_default = Q::lastAnalyzerOf(ins);
+      CHECK(Q::isIonTrap(s, it), "the run default classes a spectrum nothing else names");
+      CHECK(!Q::isIonTrap(s, map), "the default configuration wins over the run default");
+      MSSpectrum ref = s;
+      Acquisition a2;
+      a2.setMetaValue("instrument_configuration_ref", "IC2");
+      ref.getAcquisitionInfo().push_back(a2);
+      CHECK(Q::isIonTrap(ref, map), "the scan's configuration wins over the default configuration");
+      ref.setMetaValue("filter string", "FTMS + p NSI d Full ms2 500.00@hcd30.00 [100.00-2000.00]");
+      CHECK(!Q::isIonTrap(ref, map) && !Q::isIonTrap(ref, it), "the filter string wins");
+    }
     s.setMetaValue("mass resolving power", "60000");
     CHECK(Q::factsOf(s, map).stated_resolution == 60000.0f, "stated resolution from a string meta value");
     s.setMetaValue("mass resolving power", 30000);

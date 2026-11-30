@@ -273,6 +273,19 @@ namespace FASTag::Probe
     return parseMzmlHeader(buf);
   }
 
+  RunQC::InstrumentMap analyzerMap(const std::string& mzml, const Instrument* run_instrument)
+  {
+    RunQC::InstrumentMap map;
+    if (!mzml.empty())
+    {
+      const MzmlHeader h = readMzmlHeader(mzml);
+      for (const auto& [id, name] : h.analyzer_of) map.by_config[id] = RunQC::analyzerFromName(name);
+      map.default_config = h.default_config;
+    }
+    if (run_instrument) map.run_default = RunQC::lastAnalyzerOf(*run_instrument);
+    return map;
+  }
+
   std::string scanConfigRef(std::string_view xml)
   {
     const std::size_t cut = std::min(xml.size(), xml.find("<binaryDataArrayList"));
@@ -795,13 +808,19 @@ namespace FASTag::Probe
     MSSpectrum spec;
     std::size_t index = 0;
     int pick_result = 0;
+    // -tolerance_by_analyzer: the analyser map the run classes this spectrum
+    // with (analyzerMap, built from the same reader the run uses).
+    const bool by_analyzer = opt.itms_tol > 0;
+    RunQC::InstrumentMap imap;
     try
     {
       if (kind == Kind::MZPEAK)
       {
+        ExperimentalSettings settings;
         out.found = readMzPeakSpectrumById(in, opt.mzpeak_threads, id,
                                            FC::policyFor(opt.pick_mode, FC::Input::MZPEAK),
-                                           spec, index, pick_result);
+                                           spec, index, pick_result, &settings);
+        if (out.found && by_analyzer) imap = analyzerMap("", &settings.getInstrument());
       }
       else
       {
@@ -830,8 +849,13 @@ namespace FASTag::Probe
           mz.open(in);
           n = mz.n;
           std::shared_ptr<PeakMap> od_meta = mz.ondisc_ok ? mz.ondisc->getMetaData() : nullptr;
+          // The scan's instrumentConfigurationRef too, as the run reads it
+          // under -tolerance_by_analyzer (#182).
           read = [&](std::size_t i) -> MSSpectrum {
-            if (mz.fast) return mz.fast->getSpectrum(i);
+            if (mz.fast)
+              return mz.fast->getSpectrum(i, by_analyzer ? FASTag::IndexedMzMLReader::ALL_FIELDS |
+                                                               FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS
+                                                         : FASTag::IndexedMzMLReader::ALL_FIELDS);
             if (mz.ondisc_ok) return mz.ondisc->getSpectrum(i);
             return mz.exp[i];
           };
@@ -859,6 +883,10 @@ namespace FASTag::Probe
           PeakPickerHiRes picker;
           pick_result = FC::apply(spec, picker,
                                   FC::policyFor(opt.pick_mode, kind == Kind::MGF ? FC::Input::MGF : FC::Input::MZML));
+          // As the run: an mzML's head, and the run instrument of a fully
+          // loaded mzML only (the indexed and on-disc readers give none).
+          if (by_analyzer && kind == Kind::MZML)
+            imap = analyzerMap(in, !mz.fast && !mz.ondisc_ok ? &mz.exp.getInstrument() : nullptr);
         }
       }
     }
@@ -900,19 +928,11 @@ namespace FASTag::Probe
     if (spec.getMSLevel() == 2 && sr != IS::Series::BY) p.ion_pair = IS::ionPair(sr);
     const bool two_pass = spec.getMSLevel() == 2 && IS::hybridTwoPass(opt.ion_mode, act, run_column, opt.hybrid_both);
     // -tolerance_by_analyzer: an ion-trap MS2 at -fragment_tolerance_itms, as
-    // the run classes it (RunQC::factsOf: filter string, then the mzML's
-    // instrument configurations).
-    // ponytail: mzPeak/MGF use the filter string only, no run-default analyzer.
-    if (opt.itms_tol > 0 && spec.getMSLevel() == 2)
+    // the run classes it (RunQC::isIonTrap: the filter string, then the
+    // scan's or the run's instrument configuration, then the run instrument).
+    if (by_analyzer && spec.getMSLevel() == 2)
     {
-      RunQC::InstrumentMap imap;
-      if (kind == Kind::MZML)
-      {
-        const MzmlHeader h = readMzmlHeader(in);
-        for (const auto& [cid, name] : h.analyzer_of) imap.by_config[cid] = RunQC::analyzerFromName(name);
-        imap.default_config = h.default_config;
-      }
-      if (RunQC::factsOf(spec, imap).analyzer == RunQC::Analyzer::ITMS)
+      if (RunQC::isIonTrap(spec, imap))
       {
         p.frag_tol = opt.itms_tol;
         p.tol_ppm = false;

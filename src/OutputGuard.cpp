@@ -412,6 +412,10 @@ namespace FASTag
     // later one) is ignored, so the run ends with exit 0 as a success, never
     // as interrupted with all its outputs new (decision 17).
     std::atomic<bool> g_committed{false};
+    // Set once commit() has begun to rename (its phase COMMITTING): from then
+    // on the commit, not the Windows stop watcher, ends the run (it rolls
+    // back or finishes; main() returns 143 or 0).
+    std::atomic<bool> g_commit_started{false};
     static_assert(std::atomic<bool>::is_always_lock_free, "the signal handlers need a lock-free flag");
 
     struct Temp
@@ -801,7 +805,89 @@ namespace FASTag
     {
     };
     bool signalPending() { return g_interrupt.load(); }
+
+    // The stop request (OutputGuard.h): the event FASTAG_STOP_EVENT names,
+    // and what its watcher has seen.
+    HANDLE g_stop_event = nullptr;
+    // The app's `<name>-listening` and `<name>-stopping` events (null when
+    // the app made none): set once the watcher runs, and once it has seen
+    // the request (the app then gives a commit in progress longer).
+    HANDLE g_stop_listening = nullptr;
+    HANDLE g_stop_stopping = nullptr;
+    std::atomic<bool> g_stop_requested{false};
+    // Set when the watcher left the run to the commit (in progress, or done).
+    std::atomic<bool> g_stop_left_to_commit{false};
+
+    // The watcher thread. Outside a commit: as the SIGTERM handler, then the
+    // end of the process. A commit in progress (or done) is told to roll
+    // back and left to end the run itself: it puts the earlier files back
+    // (or, past its last check, finishes) and main() returns 143 (or 0),
+    // with its own message, also when a rollback step fails; the watcher
+    // never ends the process in the middle of it (no time limit: the app's
+    // kill is the backstop).
+    DWORD WINAPI watchStop(LPVOID)
+    {
+      if (WaitForSingleObject(g_stop_event, INFINITE) != WAIT_OBJECT_0) return 0;
+      g_stop_requested.store(true);
+      if (g_stop_stopping) SetEvent(g_stop_stopping);
+      // Told first, before the phase is read: a commit that has not made
+      // its last check rolls back.
+      g_interrupt.store(true);
+      int ph = OPEN;
+      g_phase.compare_exchange_strong(ph, ABORTED);  // ph: the phase before
+      if (ph == COMMITTING || g_commit_started.load() || g_committed.load())
+      {
+        g_stop_left_to_commit.store(true);
+        return 0;
+      }
+      // OPEN (now ABORTED), ABORTED or IDLE (a run that failed): nothing of
+      // this run was renamed onto an output. Unlike a signal handler this
+      // thread may wait for the slot registry: no slot is re-registered (its
+      // path rewritten) while its file is being removed.
+      {
+        std::lock_guard<std::mutex> slots(g_slots_mu);
+        Outputs::removeTemporaries();
+      }
+      static const char msg[] = "Stopped on request: no output of this run was kept; the earlier files are unchanged.\r\n";
+      DWORD n = 0;
+      WriteFile(GetStdHandle(STD_ERROR_HANDLE), msg, static_cast<DWORD>(sizeof msg - 1), &n, nullptr);
+      // As SIGTERM's default action: no atexit handlers, no static
+      // destructors, nothing of the run's thread runs on.
+      TerminateProcess(GetCurrentProcess(), Outputs::STOP_EXIT_CODE);
+      return 0;
+    }
 #endif
+
+    // Test hooks FASTAG_TEST_STOP_AT_RENAME and FASTAG_TEST_STOP_AFTER_COMMIT:
+    // the stop request the app sends. Elsewhere a SIGTERM (pending: the
+    // commit blocks it); on Windows the event set, then waited for until the
+    // watcher has left the run to the commit, at most 10 s.
+    void requestStopForTest(bool after_commit)
+    {
+#ifndef _WIN32
+      (void)after_commit;
+      raise(SIGTERM);
+#else
+      if (!g_stop_event || !SetEvent(g_stop_event))
+      {
+        std::cerr << "FASTAG_TEST no stop event to set (FASTAG_STOP_EVENT)" << std::endl;
+        return;
+      }
+      for (int ms = 0; ms < 10000 && !g_stop_left_to_commit.load(); ++ms) Sleep(1);
+      if (after_commit && g_stop_left_to_commit.load())
+        std::cerr << "FASTAG_TEST stop_after_commit left the committed run" << std::endl;
+#endif
+    }
+
+    // Why the commit rolled back when a signal (or, on Windows, the stop
+    // request) arrived during it.
+    const char* interruptedText()
+    {
+#ifdef _WIN32
+      if (g_stop_requested.load()) return "Interrupted by a stop request while renaming the outputs";
+#endif
+      return "Interrupted by a signal while renaming the outputs";
+    }
   }
 
   // ---- Outputs ---------------------------------------------------------------
@@ -813,6 +899,7 @@ namespace FASTag
       std::lock_guard<std::mutex> lock(g_mu);
       g_interrupt.store(false);
       g_committed.store(false);
+      g_commit_started.store(false);
       g_phase.store(OPEN);
     }
 
@@ -896,6 +983,7 @@ namespace FASTag
         g_entries.clear();
         return false;
       }
+      g_commit_started.store(true);
       // Whatever happens below, the phase leaves COMMITTING.
       struct PhaseEnd
       {
@@ -947,6 +1035,7 @@ namespace FASTag
         const char* fail_at = testHook("FASTAG_TEST_FAIL_RENAME");
         const char* signal_at = testHook("FASTAG_TEST_SIGNAL_AT_RENAME");
         const char* took_at = testHook("FASTAG_TEST_RENAME_TOOK_EFFECT");
+        const char* stop_at = testHook("FASTAG_TEST_STOP_AT_RENAME");
         if (failure.empty())
           for (size_t i : order)
           {
@@ -955,9 +1044,10 @@ namespace FASTag
 #ifndef _WIN32
             if (signal_at && e.target.filename() == fs::path(signal_at)) raise(SIGTERM);  // pending: blocked here
 #endif
+            if (stop_at && e.target.filename() == fs::path(stop_at)) requestStopForTest(false);
             if (signalPending())
             {
-              failure = "Interrupted by a signal while renaming the outputs";
+              failure = interruptedText();
               break;
             }
             std::error_code ec;
@@ -1067,7 +1157,7 @@ namespace FASTag
             }
           }
         }
-        if (failure.empty() && signalPending()) failure = "Interrupted by a signal while renaming the outputs";
+        if (failure.empty() && signalPending()) failure = interruptedText();
       }
       catch (...)
       {
@@ -1142,6 +1232,8 @@ namespace FASTag
       // ends below, and ignored (test hook).
       if (testHook("FASTAG_TEST_SIGNAL_AFTER_COMMIT")) raise(SIGTERM);
 #endif
+      // A stop request now (test hook): ignored as that SIGTERM is.
+      if (testHook("FASTAG_TEST_STOP_AFTER_COMMIT")) requestStopForTest(true);
       return true;
     }
 
@@ -1262,6 +1354,69 @@ namespace FASTag
           else RemoveDirectoryW(s.path);
 #endif
         }
+    }
+
+    void watchStopRequest()
+    {
+#ifdef _WIN32
+      if (g_stop_event) return;
+      wchar_t name[512];
+      const DWORD len = GetEnvironmentVariableW(L"FASTAG_STOP_EVENT", name, 512);
+      if (len == 0) return;
+      if (len >= 512)
+      {
+        std::cerr << "Warning: cannot watch the stop request (FASTAG_STOP_EVENT is too long): a Cancel ends this run at once."
+                  << std::endl;
+        return;
+      }
+      // Opened, or created when the app has not (a test that sets it from
+      // outside); manual reset, so a request made before this stays set.
+      HANDLE ev = CreateEventExW(nullptr, name, CREATE_EVENT_MANUAL_RESET, SYNCHRONIZE | EVENT_MODIFY_STATE);
+      if (!ev)
+      {
+        std::cerr << "Warning: cannot watch the stop request (FASTAG_STOP_EVENT, Windows error " << GetLastError()
+                  << "): a Cancel ends this run at once." << std::endl;
+        return;
+      }
+      g_stop_event = ev;
+      // The app's, when it made them (not in a test that sets the event
+      // from outside). Kept open for the life of the process.
+      g_stop_listening = OpenEventW(EVENT_MODIFY_STATE, FALSE, (std::wstring(name) + L"-listening").c_str());
+      g_stop_stopping = OpenEventW(EVENT_MODIFY_STATE, FALSE, (std::wstring(name) + L"-stopping").c_str());
+      // The watcher exists (suspended) before -listening is said, and
+      // -listening is said before this run can stage or commit anything: the
+      // app ends a CLI that has not said it at once (as an older one), which
+      // must never land inside a commit, and waits for one that has, which
+      // needs a watcher to act on the request.
+      HANDLE t = CreateThread(nullptr, 64 * 1024, watchStop, nullptr, CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION,
+                              nullptr);
+      if (!t)
+      {
+        std::cerr << "Warning: cannot watch the stop request (Windows error " << GetLastError()
+                  << "): a Cancel ends this run at once." << std::endl;
+        return;
+      }
+      if (g_stop_listening) SetEvent(g_stop_listening);
+      if (ResumeThread(t) == static_cast<DWORD>(-1))
+      {
+        // Cannot happen to a thread of our own; should it, say so and stop
+        // claiming to listen (the app then ends the run at once).
+        if (g_stop_listening) ResetEvent(g_stop_listening);
+        std::cerr << "Warning: cannot watch the stop request (Windows error " << GetLastError()
+                  << "): a Cancel ends this run at once." << std::endl;
+      }
+      CloseHandle(t);
+#endif
+    }
+
+    bool stopRequested()
+    {
+#ifdef _WIN32
+      // Also a request the watcher has not woken up for yet.
+      return g_stop_requested.load() || (g_stop_event && WaitForSingleObject(g_stop_event, 0) == WAIT_OBJECT_0);
+#else
+      return false;
+#endif
     }
   }
 

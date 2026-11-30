@@ -29,6 +29,7 @@
 #include "Acquisition.h"
 #include "Centroid.h"
 #include "FASTagger.h"
+#include "RunQC.h"
 
 #include <OpenMS/KERNEL/MSSpectrum.h>
 
@@ -179,6 +180,21 @@ namespace FASTag::Probe
     @return the parsed head; empty when the file cannot be opened
   */
   MzmlHeader readMzmlHeader(const std::string& path);
+  /**
+    @brief The analyser map a run classes its spectra with (RunQC::factsOf).
+
+    The one map -tolerance_by_analyzer, -qc_out and -dump_spectrum build
+    (#182): the instrument configurations and the default configuration of
+    an mzML's head, and the class of the run instrument's last analyser
+    (RunQC::lastAnalyzerOf) for a spectrum no configuration names.
+
+    @param[in] mzml an mzML input whose head to read; "" for other input
+    @param[in] run_instrument the run's instrument as its reader gives it
+      (mzPeak, vendor input, a fully loaded mzML); nullptr when the reader
+      gives none (an indexed or on-disc mzML, MGF)
+    @return the map
+  */
+  RunQC::InstrumentMap analyzerMap(const std::string& mzml, const OpenMS::Instrument* run_instrument);
   /**
     @brief The instrumentConfigurationRef of the first <scan> in a spectrum's XML.
     @param[in] spectrum_xml the XML of one spectrum element
