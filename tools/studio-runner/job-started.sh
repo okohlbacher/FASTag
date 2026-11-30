@@ -15,8 +15,9 @@
 #    such dispatches here; this is the runner's own check, independent of
 #    whatever YAML a branch or a fork carries.
 # 2. CLEAN SLATE. The job's workspace is emptied and the job HOME loses what
-#    the previous job may have left (micromamba envs, shell init blocks; the
-#    package cache micromamba/pkgs stays: downloads only).
+#    the previous job may have left (the whole micromamba root: an env linked
+#    from a kept package cache once ran clang from pkgs/, where its @rpath
+#    libraries are not; shell init blocks).
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd -P)   # the runner root: this script is <runner>/hooks/job-started.sh
 LOG="$R/_diag/hooks.log"
@@ -65,7 +66,7 @@ log "accepted: $WF (actor $ACTOR, attempt ${GITHUB_RUN_ATTEMPT:-?})"
 WS="$R/_work/FASTag/FASTag"
 [ -d "$WS" ] && find "$WS" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
 H="$R/home"
-rm -rf "$H/micromamba/envs" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.zshrc" "$H/.profile" \
+rm -rf "$H/micromamba" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.zshrc" "$H/.profile" \
        "$H/.condarc" "$H/.mambarc" 2>/dev/null
 # The ci.yml steps write a few fixed names under /tmp; never the files of
 # another runner's job (only these exact FASTag names).

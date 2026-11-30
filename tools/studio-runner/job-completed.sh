@@ -17,7 +17,7 @@ mkdir -p "$R/_diag"
 WS="$R/_work/FASTag/FASTag"
 [ -d "$WS" ] && find "$WS" -mindepth 1 -maxdepth 1 -exec rm -rf {} + 2>/dev/null
 H="$R/home"
-rm -rf "$H/micromamba/envs" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.zshrc" "$H/.profile" \
+rm -rf "$H/micromamba" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.zshrc" "$H/.profile" \
        "$H/.condarc" "$H/.mambarc" 2>/dev/null
 rm -rf /tmp/ci-bruker.tsv /tmp/ci-bruker.log /tmp/ci-thermo.tsv /tmp/ci-thermo.log /tmp/ci-thermo-q1.* /tmp/ci-thermo-q2.* \
        /tmp/smoke-mzpeak.tsv /tmp/portability-check.tsv /tmp/mzpeak-check.tsv /tmp/bundle-mzpeak 2>/dev/null
@@ -33,7 +33,7 @@ done
 # Toolchains (.rustup, .cargo/bin, Playwright's browsers) are kept.
 kb=$(du -sk "$H" 2>/dev/null | cut -f1)
 if [ "${kb:-0}" -gt 26214400 ]; then
-  rm -rf "$H/micromamba/pkgs" "$H/.npm/_cacache" "$H/Library/Caches/pip" "$H/.cache/pip" "$H/.cargo/registry/cache" "$H/.cargo/git/db" 2>/dev/null
+  rm -rf "$H/.npm/_cacache" "$H/Library/Caches/pip" "$H/.cache/pip" "$H/.cargo/registry/cache" "$H/.cargo/git/db" 2>/dev/null
   trimmed=" (caches trimmed)"
 fi
 printf '%s job-completed run=%s job=%s home=%sMB%s free=%s\n' "$(date -u +%FT%TZ)" "${GITHUB_RUN_ID:-?}" "${GITHUB_JOB:-?}" \
