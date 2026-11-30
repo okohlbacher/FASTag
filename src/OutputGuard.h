@@ -42,9 +42,9 @@
 // process can send, and the app starts the CLI without a console, so a
 // console Ctrl-Break cannot reach it either. The app names an event in
 // FASTAG_STOP_EVENT instead (a manual-reset named event, `Local\...`): main()
-// calls Outputs::watchStopRequest(), whose thread sets the app's event
+// calls Outputs::watchStopRequest(), which sets the app's event
 // `<name>-listening` (if it exists: the app ends a CLI that does not listen,
-// an older one, at once) and waits. Once the event is set it sets
+// an older one, at once) before it returns, and starts a thread that waits. Once the event is set it sets
 // `<name>-stopping` (the app then waits longer for a commit in progress) and:
 //   - before the commit: does what the SIGTERM handler does (the run is
 //     aborted, its temporary files removed) and ends the process at once

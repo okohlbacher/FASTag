@@ -827,7 +827,6 @@ namespace FASTag
     // kill is the backstop).
     DWORD WINAPI watchStop(LPVOID)
     {
-      if (g_stop_listening) SetEvent(g_stop_listening);
       if (WaitForSingleObject(g_stop_event, INFINITE) != WAIT_OBJECT_0) return 0;
       g_stop_requested.store(true);
       if (g_stop_stopping) SetEvent(g_stop_stopping);
@@ -842,8 +841,13 @@ namespace FASTag
         return 0;
       }
       // OPEN (now ABORTED), ABORTED or IDLE (a run that failed): nothing of
-      // this run was renamed onto an output.
-      Outputs::removeTemporaries();
+      // this run was renamed onto an output. Unlike a signal handler this
+      // thread may wait for the slot registry: no slot is re-registered (its
+      // path rewritten) while its file is being removed.
+      {
+        std::lock_guard<std::mutex> slots(g_slots_mu);
+        Outputs::removeTemporaries();
+      }
       static const char msg[] = "Stopped on request: no output of this run was kept; the earlier files are unchanged.\r\n";
       DWORD n = 0;
       WriteFile(GetStdHandle(STD_ERROR_HANDLE), msg, static_cast<DWORD>(sizeof msg - 1), &n, nullptr);
@@ -1379,9 +1383,14 @@ namespace FASTag
       // from outside). Kept open for the life of the process.
       g_stop_listening = OpenEventW(EVENT_MODIFY_STATE, FALSE, (std::wstring(name) + L"-listening").c_str());
       g_stop_stopping = OpenEventW(EVENT_MODIFY_STATE, FALSE, (std::wstring(name) + L"-stopping").c_str());
+      // Said before the watcher runs, so it is said before this run can stage
+      // or commit anything: the app ends a CLI that has not said it (at
+      // once, as an older one), and that must never land inside a commit.
+      if (g_stop_listening) SetEvent(g_stop_listening);
       HANDLE t = CreateThread(nullptr, 64 * 1024, watchStop, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
       if (!t)
       {
+        if (g_stop_listening) ResetEvent(g_stop_listening);
         std::cerr << "Warning: cannot watch the stop request (Windows error " << GetLastError()
                   << "): a Cancel ends this run at once." << std::endl;
         return;
