@@ -372,7 +372,13 @@ export function installMockBridge(): MockBridge {
       start: run.start,
       end: Date.now(),
       cleanup: r.cleanup ?? { removed: [], renamed: [], failed: [] },
-      params: run.call.params,
+      // As fastag.rs params_as_run (#182): a CLI that lists its options but
+      // not -gaps_da tags Da spectra with gaps, recorded as On.
+      params: (() => {
+        const o = mock.cliOptions
+        const p = run.call.params
+        return p && o.ok && o.options.includes('in') && !o.options.includes('gaps_da') ? { ...p, gaps_da: 'on' } : p
+      })(),
       tags: null,
       ...(typeof (run.call as { workflow?: unknown }).workflow === 'string' ? { workflow: (run.call as { workflow?: string }).workflow } : {}),
       ...(run.started.inputCheck ? { inputCheck: run.started.inputCheck } : {})

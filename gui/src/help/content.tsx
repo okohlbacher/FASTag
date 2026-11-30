@@ -649,9 +649,10 @@ export const TAGS: HelpPage = {
             summary and Run QC) follow the ion-trap tags too. Turn {humanName('gaps_da')} on for the tags and E-values
             of earlier versions. A FASTag program older than the app (named by <C>FASTAG_BIN</C>) has no such setting
             and tags these spectra with gaps; the check before the run says so, and a Re-run from History asks about it
-            first. History records such a run with the setting On, as it tagged. A run from History that was made with
-            the app 1.16.5 or earlier recorded no value here, so running it again tags its ion-trap spectra without gaps;
-            turn the setting on to repeat it as it was.
+            first. History records such a run with the setting On, as it tagged. Records written before that (by the
+            app 1.16.7 or earlier) keep the form&apos;s value: one made with the app 1.16.5 or earlier, or with an
+            older FASTag program, has no value or Off here although its ion-trap spectra got gapped tags. Running it
+            again with the FASTag the app ships tags them without gaps; turn the setting on to repeat it as it was.
           </p>
           <p>
             Species detection leaves gapped tags out by default, and the digest report never counts them: the two
