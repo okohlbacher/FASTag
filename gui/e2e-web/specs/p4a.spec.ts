@@ -3,7 +3,7 @@
 // semantics and, for each spectrum, the real -dump_spectrum output of the
 // G1 CLI for those tags (src/fixtures/cli/v112-ecoli-dump); the run record
 // of the file names its input. `spectrum-1.11` is the same with a CLI that
-// has no -dump_spectrum.
+// cannot dump spectra (it cannot run, or is of another version).
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
