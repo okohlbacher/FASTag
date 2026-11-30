@@ -641,14 +641,28 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
 
   // A parameter chosen in the search: open its section, focus its field (or,
   // while the field is inert, the switch it waits for).
+  // A hit on a fresh launch confirms the selected tile: the user is about
+  // to set something for it. The hit is then handled in the render that
+  // holds that task's form (#170): the inputs it offers and its values,
+  // not those of the task shown before (Identifications of Identifiability
+  // triage chosen over a confirmed Generate tags were never opened).
+  const [paramOnConfirm, setParamOnConfirm] = useState<{ hit: ParamHit; tile: TaskId } | null>(null)
+  useEffect(() => {
+    if (!paramOnConfirm || !session.taskConfirmed || session.task !== paramOnConfirm.tile) return
+    setParamOnConfirm(null)
+    goToParam(paramOnConfirm.hit)
+  }, [paramOnConfirm, session.taskConfirmed, session.task])
   function chooseParam(hit: ParamHit): void {
     setSearchOpen(false)
-    // A hit on a fresh launch confirms the selected tile: the user is
-    // about to set something for it.
     if (!session.taskConfirmed) {
       session.chooseTask(session.tile)
       session.setTaskConfirmed(true)
+      setParamOnConfirm({ hit, tile: session.tile })
+      return
     }
+    goToParam(hit)
+  }
+  function goToParam(hit: ParamHit): void {
     // An optional input of step 2 not opened yet: opened first.
     const primary = INPUTS[hit.name]?.partOf ?? hit.name
     const owner = session.task ? (taskById(session.task) ?? null) : null
