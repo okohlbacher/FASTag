@@ -789,10 +789,12 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     const gone = await missingReads([call])
     if (gone.length)
       throw new Error(`Not started: ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not there (moved or deleted?). Move ${gone.length === 1 ? 'it' : 'them'} back, or choose ${gone.length === 1 ? 'it' : 'them'} again in Setup.`)
-    // What the FASTag program the app runs now can take (#182): the checks
-    // Setup raises before Run, on the recorded values. The backend leaves
-    // out what that program lacks (fastag.rs build_args_for) for a Re-run
-    // as for any run; a block does not start, a warning is asked about.
+    // What the FASTag program the app runs now can take (#182): Setup's
+    // capability checks (checks.ts capabilityChecks) on the recorded values;
+    // a block does not start, a warning is asked about. The backend leaves
+    // out -gaps_da for a program without it (fastag.rs omitted_for_cli) for a
+    // Re-run as for any run. Setup's other checks (settings, input check)
+    // passed or were answered when the recorded run started.
     const caps = await window.fastag.cliCapabilities().catch(() => null)
     const options = caps?.ok && caps.options.length ? caps.options : null
     const found = capabilityChecks((call.params ?? {}) as Record<string, ParamValue>, options)
