@@ -6,7 +6,8 @@
   `FASTAG_BASELINE_BIN` failed on main against the 1.11.0 binary. That binary lacks options the tests pass, and
   defaults have changed by design since 1.11.0 (ion-trap tolerance and the measured complement window in 1.15.5,
   subsumed tags in 1.16.0, gaps at Da off in 1.16.6). `tools/gate_job.sh` now pins the 1.16.6 release (bundle and
-  `buildtaxdb` on `/ceph`). `tools/baseline_compat.sh` lists the default changes since 1.11.0: against a baseline
+  `buildtaxdb` on `/ceph`), and its `gate.sh` step compares with `refs-1.16.6`, digests of that bundle.
+  `tools/baseline_compat.sh` lists the default changes since 1.11.0: against a baseline
   without such an option, the candidate's compared runs get its legacy value, and the baseline's arguments lose it.
   A baseline older than 1.16.0 is not compared on the interface or `-glyco_out`, and on `-delta_out` only in its
   own columns. `score_identity_test`'s gapped-cutoff probe runs at `-gaps_da on` when the score baseline has the

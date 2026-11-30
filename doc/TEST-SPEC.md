@@ -339,7 +339,10 @@ That is a further reason to pin 1.16.6. The fixture tests above pass against
 | `profile_cli_test` | Comparison unchanged (it passes against 1.11.0 and 1.16.6). With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails it |
 | `score_identity_test` (`FASTAG_SCORE_BASELINE_BIN`) | The gapped-cutoff probe and its cases run at `-gaps_da on` when the score baseline has the option. Against 1.16.6 the probe found no gapped row at the Da default |
 
-With `GATE_JOB_BUILD` set, `tools/gate_job.sh` step 3 runs every test in this
+Step 1 (`gate.sh`) compares with `refs-1.16.6`, the digests of the same 1.16.6
+bundle, written on node data with `gate.sh --refs` (pyarrow 25.0.1). The
+1.10.0 refs differed in 5 of 9 cases on 1.16.x, because defaults changed by
+design. With `GATE_JOB_BUILD` set, `tools/gate_job.sh` step 3 runs every test in this
 table that reads `FASTAG_BASELINE_BIN`: all but `score_identity_test`, with
 the charge test in its four parts. Before, it ran only `baseline_identity_test`
 and `recon_ids_test`. The tests run with `FASTAG_BASELINE_REQUIRED=1`, and the
