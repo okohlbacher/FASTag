@@ -1,7 +1,23 @@
 # Changelog
 
-## Unreleased
+## 1.16.7 (2026-11-30)
 
+- **Desktop app: fixes from the 1.16.5 UI retest (#170, #172, #175).**
+  - **Parameter search on a fresh start (#170):** the search uses the form of the task tile it confirms.
+  - **Run QC on mzML and MGF (#172):** shows whether the MS2 spectra were centroided or profile, from the input check
+    recorded when the run started ("Centroided (input check at run start): …"). Runs without that record, such as
+    those from older versions, say "not counted for this run".
+  - **Retest findings (#175):**
+    - Export shown rows on the Digest tab.
+    - A hint and "Add Identifications" on the empty Identifiability triage Settings card.
+    - Min./Mean conf. in percent; exports and Copy row keep the file's 0–1 values.
+    - "input check" instead of "probe" in the check texts.
+    - Common names for about 40 organisms.
+    - ≤, "20 %" and plain timestamps in the QC tooltips.
+    - The ProForma and USI columns described on screen.
+  - **QC tooltips:** no command-line option names; the Settings labels are shown instead.
+- **Tests: local Playwright runs on a Mac are Chromium only, 2 workers and 30 minutes (#184).** WebKit runs in CI;
+  `E2E_WEBKIT=1` opts in locally. CI is unchanged.
 - **Thermo .raw: peak memory back near the 1.16.5 level below 16 threads (#183).** 1.16.6 started the .NET runtime
   that hosts Thermo's reader with the server GC (min(4, threads) heaps) at any `-threads` above 1, which raised the
   peak memory of a .raw run by 0.3-0.6 GB (about 1.7x per run in the batch runs at 4 and 8 threads per run). The
