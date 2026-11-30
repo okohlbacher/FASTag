@@ -329,6 +329,17 @@ export function gapsDaCapabilityCheck(values: Record<string, ParamValue>, option
   }
 }
 
+/// The checks of what the FASTag program the app runs can take (its
+/// --helphelp, @p options; null while unknown: none), on the values a run is
+/// sent: the shipped proteome it would refuse (block) and Gaps at a Da
+/// tolerance it is not given (warn). The pre-start checks raise both for a
+/// run from Setup; a History Re-run, which starts without Setup, raises
+/// them through this (#182): a block does not start it, a warning is asked
+/// about before it starts.
+export function capabilityChecks(values: Record<string, ParamValue>, options: readonly string[] | null | undefined): Check[] {
+  return [reconProteomeCapabilityCheck(values, options), gapsDaCapabilityCheck(values, options)].filter((c): c is Check => c !== null)
+}
+
 /// ETD/ECD spectra are read as b/y ions, so their tags are unreliable:
 /// under the ion series by (the default; ax, removed, reads by too), or
 /// under auto on an input without activation metadata (MGF and mzPeak are
