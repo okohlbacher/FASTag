@@ -1044,9 +1044,14 @@ output in it) the output cannot be written and the run fails with 5;
 `-stream` writes stdout and is not affected; `-log` is appended to as it goes
 (a log of a failed run is kept on purpose). The desktop app's Cancel and
 "Cancel run and quit" send SIGTERM first on macOS and Linux, so the run rolls
-back as above, and kill it only when it has not ended after 10 s. A kill that
-cannot be caught (SIGKILL, `TerminateProcess`; the desktop app's Cancel on
-Windows) leaves the hidden
+back as above, and kill it only when it has not ended after 10 s. On Windows
+(1.16.8), where no SIGTERM can be sent, the app sets a stop event of the run's
+own instead (named in `FASTAG_STOP_EVENT`), on which FASTag does what it does
+on SIGTERM and ends with exit code 143 ("Stopped on request" in the log); a
+run whose renames have all succeeded ends with 0. The app ends it only when it
+has not ended after 10 s, and at once a FASTag older than 1.16.8, which does
+not watch the event. A kill that
+cannot be caught (SIGKILL, `TerminateProcess`) leaves the hidden
 temporary files but no changed earlier output, unless it lands inside the
 final renames (milliseconds), when some outputs may be new and the backups of
 the others remain. The temporary files can be removed once no FASTag process

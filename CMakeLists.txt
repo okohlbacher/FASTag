@@ -581,6 +581,19 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/taxonomy)
   set_tests_properties(atomic_outputs_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
+  # The app's Cancel (#173): a stop request before, during and after the
+  # commit ends the run as SIGTERM does (Windows: the FASTAG_STOP_EVENT
+  # event; elsewhere SIGTERM): earlier outputs untouched or all new, never a
+  # mix, nothing left behind.
+  add_test(NAME stop_request_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/stop_request_cli_test.sh $<TARGET_FILE:FASTag>
+                   $<TARGET_FILE:buildtaxdb>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/digest
+                   ${CMAKE_CURRENT_SOURCE_DIR}/data/taxonomy)
+  set_tests_properties(stop_request_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+
   # Integration: every output (tags, recon, delta, digest, label, massgap,
   # glyco, idXML) byte-identical at 1, 3 and 8 threads on the mzML path.
   add_test(NAME threads_test

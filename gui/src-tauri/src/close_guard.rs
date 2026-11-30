@@ -67,8 +67,9 @@ pub fn set_ui_busy(state: State<'_, RunManager>, busy: bool) {
 
 /// The answer to ASK_EVENT. quit=false ("Keep running") changes nothing.
 /// quit=true ("Cancel run and quit") cancels the run as Cancel does (SIGTERM
-/// first, so the CLI rolls back; recorded as cancelled), waits for its end
-/// and cleanup, then exits the app.
+/// first, on Windows the run's stop event (#173), so the CLI rolls back;
+/// recorded as cancelled), waits for its end and cleanup (at most QUIT_WAIT,
+/// past Cancel's grace), then exits the app.
 #[tauri::command]
 pub fn close_answer(app: AppHandle, quit: bool) {
     if !quit {
@@ -109,6 +110,7 @@ mod tests {
             cancelled: Arc::new(AtomicBool::new(false)),
             reaped: Arc::new(AtomicBool::new(false)),
             job: Arc::default(),
+            stop: Arc::default(),
         });
         mgr
     }

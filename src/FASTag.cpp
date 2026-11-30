@@ -7290,6 +7290,9 @@ int main(int argc, const char** argv)
   // description, a temporary folder holding FASTag<ext>) here, and renamed
   // with the others.
   FASTag::Outputs::start();
+  // Windows: the app's Cancel names an event to set instead of a SIGTERM
+  // (#173); nothing elsewhere.
+  FASTag::Outputs::watchStopRequest();
   std::vector<std::string> staged_args;  // owns the rewritten values
   staged_args.reserve(args.size());
   // Each is a file in a temporary folder of its own, so that one TOPPBase
@@ -7417,6 +7420,10 @@ int main(int argc, const char** argv)
   if (help && rc == TOPPBase::EXECUTION_OK && FASTag::Thermo::supported())
     std::cerr << "This build reads Thermo .raw files with Thermo's RawFileReader:\n  "
               << FASTag::Thermo::copyrightNotice() << "\n";
+  // Windows: a run stopped on request ends as one ended by SIGTERM does
+  // elsewhere (the watcher ends the process with this code too; whichever
+  // comes first). A run that committed before the request succeeded.
+  if (rc != TOPPBase::EXECUTION_OK && FASTag::Outputs::stopRequested()) return FASTag::Outputs::STOP_EXIT_CODE;
   if (help && rc == TOPPBase::EXECUTION_OK)
   {
     std::cerr << "Note: in FASTag, -threads defaults to 0 = half the logical cores (at least 1);\n"

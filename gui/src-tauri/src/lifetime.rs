@@ -30,6 +30,10 @@
 //   the system closes it and kills the run's whole tree. The GUI itself is
 //   in no job of ours, so a browser or editor it opens (the opener plugin,
 //   ShellExecute) is not tied to the GUI's life.
+// - StopEvent (Windows, #173): Cancel's SIGTERM there. The run's own named
+//   event, which the CLI watches (FASTAG_STOP_EVENT) and acts on as on
+//   SIGTERM; stop_then_kill ends the job only after the grace, and at once
+//   when the CLI has not said it listens.
 //
 // std, libc and windows-sys only: no Tauri, so the Linux-only parts can be
 // tested on their own.
@@ -263,6 +267,177 @@ pub fn exited(pid: u32) -> bool {
         let who = info.si_pid;
         who != 0
     }
+}
+
+/// The variable that names a run's stop event (Windows, #173): the CLI's
+/// SIGTERM there (src/OutputGuard.h, Outputs::watchStopRequest).
+pub const STOP_EVENT_ENV: &str = "FASTAG_STOP_EVENT";
+
+/// Windows: the stop request of one run (#173). Windows has no SIGTERM, and
+/// the CLI runs without a console (CREATE_NO_WINDOW), so no Ctrl-Break
+/// reaches it either. Two named manual-reset events of this run's own: the
+/// GUI sets `<name>` on Cancel, and the CLI acts on it as it does on SIGTERM
+/// elsewhere (before its commit: aborts and removes its temporary files;
+/// during it: rolls back, or finishes; after it: exit 0); the CLI sets
+/// `<name>-listening` once it watches, so a CLI that never does (an older
+/// one) is ended at once rather than after the grace.
+#[cfg(windows)]
+pub struct StopEvent {
+    stop: windows_sys::Win32::Foundation::HANDLE,
+    listening: windows_sys::Win32::Foundation::HANDLE,
+    name: String,
+}
+
+// SAFETY: event handles are kernel handles, usable from any thread.
+#[cfg(windows)]
+unsafe impl Send for StopEvent {}
+#[cfg(windows)]
+unsafe impl Sync for StopEvent {}
+
+#[cfg(windows)]
+impl StopEvent {
+    /// Two new events under a name no other object has (one that exists,
+    /// perhaps made by another program, is never shared: another name is
+    /// tried).
+    pub fn new() -> io::Result<StopEvent> {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+        use windows_sys::Win32::System::Threading::CreateEventW;
+        static SEQ: AtomicU64 = AtomicU64::new(0);
+        let create = |name: &str| -> io::Result<Option<windows_sys::Win32::Foundation::HANDLE>> {
+            let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
+            // SAFETY: a valid NUL-terminated name; default security (this user).
+            unsafe {
+                let h = CreateEventW(std::ptr::null(), 1, 0, wide.as_ptr());
+                if h.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                if GetLastError() == ERROR_ALREADY_EXISTS {
+                    CloseHandle(h);
+                    return Ok(None);
+                }
+                Ok(Some(h))
+            }
+        };
+        for _ in 0..8 {
+            let nanos = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            let name = format!(
+                "Local\\FASTag-stop-{}-{}-{:x}",
+                std::process::id(),
+                SEQ.fetch_add(1, Ordering::SeqCst),
+                nanos
+            );
+            let Some(stop) = create(&name)? else { continue };
+            match create(&format!("{name}-listening")) {
+                Ok(Some(listening)) => return Ok(StopEvent { stop, listening, name }),
+                other => {
+                    // SAFETY: ours, closed once.
+                    unsafe { CloseHandle(stop) };
+                    other?;
+                }
+            }
+        }
+        Err(io::Error::other("no unused name for the run's stop event"))
+    }
+
+    /// The name the CLI is given (STOP_EVENT_ENV).
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    /// Whether the CLI has said it watches the stop event.
+    pub fn listening(&self) -> bool {
+        use windows_sys::Win32::Foundation::WAIT_OBJECT_0;
+        use windows_sys::Win32::System::Threading::WaitForSingleObject;
+        // SAFETY: the handle is ours and open until drop().
+        unsafe { WaitForSingleObject(self.listening, 0) == WAIT_OBJECT_0 }
+    }
+
+    /// Ask the CLI to stop. True when the event was set.
+    pub fn request(&self) -> bool {
+        // SAFETY: the handle is ours and open until drop().
+        unsafe { windows_sys::Win32::System::Threading::SetEvent(self.stop) != 0 }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for StopEvent {
+    fn drop(&mut self) {
+        // SAFETY: the handles are ours and closed once.
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.stop);
+            windows_sys::Win32::Foundation::CloseHandle(self.listening);
+        }
+    }
+}
+
+/// A run's stop request: on Windows its StopEvent (None when none could be
+/// made: Cancel then ends the run at once, as before #173). Nothing
+/// elsewhere (SIGTERM).
+#[cfg(windows)]
+pub type RunStop = Option<StopEvent>;
+#[cfg(not(windows))]
+pub type RunStop = ();
+
+/// Windows: give @p cmd the run's stop event (#173), and return it to keep
+/// with the run. Without one, any STOP_EVENT_ENV inherited from the GUI's
+/// own environment is removed: it would name an event the GUI never sets.
+#[cfg(windows)]
+pub fn with_stop_event(cmd: &mut Command) -> RunStop {
+    match StopEvent::new() {
+        Ok(s) => {
+            cmd.env(STOP_EVENT_ENV, s.name());
+            Some(s)
+        }
+        Err(_) => {
+            cmd.env_remove(STOP_EVENT_ENV);
+            None
+        }
+    }
+}
+#[cfg(not(windows))]
+pub fn with_stop_event(cmd: &mut Command) -> RunStop {
+    cmd.env_remove(STOP_EVENT_ENV);
+}
+
+/// Cancel's stop on Windows (#173), as term_group_then_kill is elsewhere:
+/// when the CLI listens, the stop event @p stop is set, and only if the
+/// child is not reaped within @p grace is @p kill called (under the @p child
+/// lock; the wait runs on a thread of its own). False, and nothing done,
+/// when the CLI does not listen or the event cannot be set: the caller kills
+/// at once.
+#[cfg(windows)]
+pub fn stop_then_kill(
+    stop: &StopEvent,
+    child: std::sync::Arc<std::sync::Mutex<Child>>,
+    reaped: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    grace: std::time::Duration,
+    kill: impl FnOnce(&mut Child) + Send + 'static,
+) -> bool {
+    use std::sync::atomic::Ordering;
+    if !stop.listening() || !stop.request() {
+        return false;
+    }
+    std::thread::spawn(move || {
+        let end = std::time::Instant::now() + grace;
+        while std::time::Instant::now() < end {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            if reaped.load(Ordering::SeqCst) {
+                return;
+            }
+        }
+        let Ok(mut guard) = child.lock() else { return };
+        if reaped.load(Ordering::SeqCst) {
+            return;
+        }
+        // Not reaped by the coordinator, but perhaps exited: kill() on an
+        // exited child is harmless, the job is the run's own.
+        kill(&mut guard);
+    });
+    true
 }
 
 /// What keeps a run's processes tied to the GUI on Windows: the run's job

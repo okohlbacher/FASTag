@@ -139,6 +139,10 @@ pub struct CurrentRun {
     // What ties the run's processes to the GUI on Windows (its kill-on-close
     // job, lifetime::spawn_cli); kill_tree ends the job. Nothing elsewhere.
     pub job: Arc<lifetime::RunJob>,
+    // Windows: the run's stop event, which Cancel sets before it ends the
+    // job (#173; lifetime::StopEvent). Nothing elsewhere (SIGTERM).
+    #[cfg_attr(not(windows), allow(dead_code))]
+    pub stop: Arc<lifetime::RunStop>,
 }
 
 #[derive(Serialize)]
@@ -921,6 +925,8 @@ pub fn start_run(
     lifetime::die_with_parent(&mut cmd);
     let run_start = std::time::SystemTime::now();
     let temps_before: Vec<PathBuf> = outputs::temps_of(&paths).into_iter().chain(outputs::staged_of(&paths)).collect();
+    // Windows: the event Cancel sets, so the CLI can roll back (#173).
+    let stop = Arc::new(lifetime::with_stop_event(&mut cmd));
     let (mut child, job) = lifetime::spawn_cli(cmd).map_err(|e| e.to_string())?;
     // Held by the slot (kill_run) and the coordinator until the run ends.
     let job = Arc::new(job);
@@ -938,6 +944,7 @@ pub fn start_run(
         cancelled: cancelled.clone(),
         reaped: reaped.clone(),
         job: job.clone(),
+        stop,
     });
 
     let batcher = Arc::new(Batcher::start(sink, FLUSH_INTERVAL));
@@ -1482,10 +1489,10 @@ fn kill_tree(pid: u32, job: &lifetime::RunJob) -> bool {
     }
 }
 
-/// How long Cancel waits after SIGTERM before it kills the run (Unix): the
-/// CLI ends at once on SIGTERM, and inside its final renames rolls them back
-/// first (milliseconds; a stalled file system may take longer).
-#[cfg(unix)]
+/// How long Cancel waits after SIGTERM (Unix) or the stop event (Windows,
+/// #173) before it kills the run: the CLI ends at once on either, and inside
+/// its final renames rolls them back first (milliseconds; a stalled file
+/// system may take longer).
 pub const CANCEL_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Kill a run's child and everything it started. Returns false when there was
@@ -1512,6 +1519,14 @@ pub fn kill_run(run: &CurrentRun, cancel: bool) -> bool {
         lifetime::term_group_then_kill(pid, run.child.clone(), run.reaped.clone(), CANCEL_GRACE);
         return true;
     }
+    // Windows: the stop event first, the CLI's SIGTERM there (#173); the job
+    // is ended only after CANCEL_GRACE. A CLI that does not listen for it
+    // (an older one, or one not yet started) is ended at once: before it
+    // listens it has staged no output.
+    #[cfg(windows)]
+    if cancel && cancel_windows(run, pid, CANCEL_GRACE) {
+        return true;
+    }
     // The child leads its own group (new_process_group): signal the group,
     // and again until the child is reaped, for a process the group was
     // forking at the first kill (lifetime.rs).
@@ -1523,15 +1538,32 @@ pub fn kill_run(run: &CurrentRun, cancel: bool) -> bool {
     true
 }
 
+/// Windows Cancel (#173): set the run's stop event and end its job only if
+/// the CLI has not ended within @p grace. False when the CLI does not listen
+/// (or the run has no event): the caller ends it at once.
+#[cfg(windows)]
+fn cancel_windows(run: &CurrentRun, pid: u32, grace: std::time::Duration) -> bool {
+    let Some(stop) = run.stop.as_ref().as_ref() else { return false };
+    let job = run.job.clone();
+    lifetime::stop_then_kill(stop, run.child.clone(), run.reaped.clone(), grace, move |child| {
+        kill_tree(pid, &job);
+        let _ = child.kill();
+    })
+}
+
 /// Kill the in-flight run, if any (window closed, app quitting). A run whose
 /// cancel is already under way (Cancel, "Cancel run and quit") is left to
-/// it: SIGTERM first, the kill after the grace (review round 3: a second
-/// window close during the quit's wait killed it inside its rollback).
+/// it: SIGTERM or the stop event first, the kill after the grace (review
+/// round 3: a second window close during the quit's wait killed it inside
+/// its rollback).
 pub fn kill_current(app: &AppHandle) {
-    let st = app.state::<RunManager>();
+    kill_current_of(&app.state::<RunManager>());
+}
+
+fn kill_current_of(st: &RunManager) {
     let cur = st.current.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(run) = cur.as_ref() {
-        if cfg!(unix) && run.cancelled.load(Ordering::SeqCst) {
+        if run.cancelled.load(Ordering::SeqCst) {
             return;
         }
         kill_run(run, false);
@@ -1549,11 +1581,10 @@ pub fn cancel_current(app: &AppHandle) {
 }
 
 /// How long "Cancel run and quit" waits for the run's end and cleanup
-/// before the app exits: past Cancel's grace, so its kill has come.
-#[cfg(unix)]
+/// before the app exits: past Cancel's grace, so the CLI's own answer to the
+/// stop (its rollback and exit) comes first, and the kill after the grace
+/// before the app's exit closes the run's job (Windows).
 pub const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(CANCEL_GRACE.as_secs() + 5);
-#[cfg(not(unix))]
-pub const QUIT_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[tauri::command]
 pub fn cancel(state: State<'_, RunManager>) -> Value {
@@ -1865,6 +1896,7 @@ mod tests {
             cancelled: Arc::new(AtomicBool::new(false)),
             reaped: Arc::new(AtomicBool::new(false)),
             job: Arc::default(),
+            stop: Arc::default(),
         };
         std::thread::sleep(std::time::Duration::from_millis(200)); // the trap is set
         let t0 = std::time::Instant::now();
@@ -1920,6 +1952,7 @@ mod tests {
             cancelled: Arc::new(AtomicBool::new(false)),
             reaped: Arc::new(AtomicBool::new(false)),
             job: Arc::default(),
+            stop: Arc::default(),
         };
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -1943,6 +1976,224 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(20));
         }
         assert!(!kill_run(&run, false), "a reaped child whose group is gone is never signalled");
+    }
+
+    // "Cancel run and quit" waits past Cancel's grace: the CLI's own answer
+    // (its rollback and exit) and the kill after the grace both come before
+    // the app exits (on Windows that exit ends the run's job).
+    #[test]
+    fn quit_waits_past_the_cancel_grace() {
+        assert!(QUIT_WAIT > CANCEL_GRACE);
+    }
+
+    // A window closed while a Cancel is under way leaves that Cancel to its
+    // grace, on every platform (on Windows it killed the run inside it).
+    #[test]
+    fn a_close_during_a_cancel_leaves_the_run_to_its_grace() {
+        let mut cmd = if cfg!(windows) { Command::new("cmd") } else { Command::new("sh") };
+        if cfg!(windows) {
+            cmd.args(["/C", "ping -n 30 127.0.0.1 >NUL"]);
+        } else {
+            cmd.args(["-c", "sleep 30"]);
+        }
+        cmd.stdin(Stdio::null()).stdout(Stdio::null());
+        new_process_group(&mut cmd);
+        let mgr = RunManager::default();
+        let child = Arc::new(Mutex::new(cmd.spawn().unwrap()));
+        *mgr.current.lock().unwrap() = Some(CurrentRun {
+            child: child.clone(),
+            cancelled: Arc::new(AtomicBool::new(true)),
+            reaped: Arc::new(AtomicBool::new(false)),
+            job: Arc::default(),
+            stop: Arc::default(),
+        });
+        kill_current_of(&mgr);
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        let alive = child.lock().unwrap().try_wait().unwrap().is_none();
+        let run = mgr.current.lock().unwrap().take().unwrap();
+        run.cancelled.store(false, Ordering::SeqCst);
+        kill_run(&run, false);
+        let _ = child.lock().unwrap().wait();
+        run.reaped.store(true, Ordering::SeqCst);
+        assert!(alive, "a close during a Cancel killed the run");
+    }
+
+    // Windows Cancel (#173): the stop event, the CLI's SIGTERM there. The
+    // "CLI" is this test binary run again (stop_helper) in the run's job,
+    // with the run's stop event, as start_run starts the real one.
+    #[cfg(windows)]
+    mod windows_stop {
+        use super::super::*;
+        use std::time::{Duration, Instant};
+
+        const MODE: &str = "FASTAG_STOP_HELPER";
+        const MARK: &str = "FASTAG_STOP_MARK";
+
+        /// The stand-in CLI. listen: says it listens, waits for the stop,
+        /// takes 1 s (a rollback), writes "stopped" to MARK, exits 143.
+        /// ignore: says it listens and never stops. deaf: does not listen.
+        #[test]
+        #[ignore = "a helper process of the tests below, not a test"]
+        fn stop_helper() {
+            use windows_sys::Win32::System::Threading::{
+                OpenEventW, SetEvent, WaitForSingleObject, EVENT_MODIFY_STATE, INFINITE, SYNCHRONIZATION_SYNCHRONIZE,
+            };
+            let Ok(mode) = std::env::var(MODE) else { return };
+            if mode == "deaf" {
+                std::thread::sleep(Duration::from_secs(60));
+                return;
+            }
+            let name = std::env::var(lifetime::STOP_EVENT_ENV).expect("no stop event");
+            let wide = |s: &str| s.encode_utf16().chain(std::iter::once(0)).collect::<Vec<u16>>();
+            // SAFETY: valid NUL-terminated names; the handles live until exit.
+            unsafe {
+                let stop = OpenEventW(SYNCHRONIZATION_SYNCHRONIZE, 0, wide(&name).as_ptr());
+                assert!(!stop.is_null(), "cannot open the stop event");
+                let listening = OpenEventW(EVENT_MODIFY_STATE, 0, wide(&format!("{name}-listening")).as_ptr());
+                assert!(!listening.is_null(), "cannot open the listening event");
+                SetEvent(listening);
+                if mode == "ignore" {
+                    std::thread::sleep(Duration::from_secs(60));
+                    return;
+                }
+                WaitForSingleObject(stop, INFINITE);
+            }
+            std::thread::sleep(Duration::from_secs(1));
+            std::fs::write(std::env::var(MARK).unwrap(), "stopped").unwrap();
+            std::process::exit(143);
+        }
+
+        fn helper(mode: &str, mark: &Path) -> Command {
+            let mut cmd = Command::new(std::env::current_exe().unwrap());
+            cmd.args(["fastag::tests::windows_stop::stop_helper", "--exact", "--ignored", "--nocapture", "--test-threads=1"])
+                .env(MODE, mode)
+                .env(MARK, mark)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            cmd
+        }
+
+        fn mark(name: &str) -> PathBuf {
+            let p = std::env::temp_dir().join(format!("fastag-stop-{}-{name}", std::process::id()));
+            let _ = std::fs::remove_file(&p);
+            p
+        }
+
+        /// The helper started as start_run starts the CLI, as a CurrentRun.
+        fn run_of(mode: &str, mark: &Path) -> CurrentRun {
+            let mut cmd = helper(mode, mark);
+            let stop = lifetime::with_stop_event(&mut cmd);
+            assert!(stop.is_some(), "no stop event");
+            let (child, job) = lifetime::spawn_cli(cmd).unwrap();
+            let run = CurrentRun {
+                child: Arc::new(Mutex::new(child)),
+                cancelled: Arc::new(AtomicBool::new(false)),
+                reaped: Arc::new(AtomicBool::new(false)),
+                job: Arc::new(job),
+                stop: Arc::new(stop),
+            };
+            if mode != "deaf" {
+                let t = Instant::now();
+                while !run.stop.as_ref().as_ref().unwrap().listening() {
+                    assert!(t.elapsed() < Duration::from_secs(20), "the helper never listened");
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+            }
+            run
+        }
+
+        /// Wait (at most @p limit) until the child of @p run has exited; mark it reaped.
+        fn ended(run: &CurrentRun, limit: Duration) -> Option<std::process::ExitStatus> {
+            let t = Instant::now();
+            while t.elapsed() < limit {
+                if let Some(st) = run.child.lock().unwrap().try_wait().unwrap() {
+                    run.reaped.store(true, Ordering::SeqCst);
+                    return Some(st);
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            None
+        }
+
+        #[test]
+        fn cancel_sets_the_stop_event_and_lets_the_cli_end_itself() {
+            let m = mark("listen");
+            let run = run_of("listen", &m);
+            let t0 = Instant::now();
+            assert!(kill_run(&run, true));
+            assert!(!kill_run(&run, true), "a second Cancel does nothing");
+            let st = ended(&run, Duration::from_secs(30)).expect("never ended");
+            assert!(t0.elapsed() < CANCEL_GRACE, "the CLI was ended by the kill after the grace");
+            assert!(t0.elapsed() >= Duration::from_millis(900), "the CLI was killed before its rollback");
+            assert_eq!(st.code(), Some(143));
+            assert_eq!(std::fs::read_to_string(&m).unwrap(), "stopped");
+            let _ = std::fs::remove_file(&m);
+        }
+
+        #[test]
+        fn a_listening_cli_that_does_not_stop_is_ended_after_the_grace() {
+            let m = mark("ignore");
+            let run = run_of("ignore", &m);
+            let t0 = Instant::now();
+            assert!(cancel_windows(&run, run.child.lock().unwrap().id(), Duration::from_millis(600)));
+            assert!(ended(&run, Duration::from_millis(400)).is_none(), "ended before the grace");
+            let st = ended(&run, Duration::from_secs(10)).expect("never ended after the grace");
+            assert!(t0.elapsed() >= Duration::from_millis(600));
+            assert_ne!(st.code(), Some(143));
+            assert!(!m.exists());
+        }
+
+        #[test]
+        fn a_cli_that_does_not_listen_is_ended_at_once() {
+            let m = mark("deaf");
+            let run = run_of("deaf", &m);
+            assert!(!run.stop.as_ref().as_ref().unwrap().listening());
+            let t0 = Instant::now();
+            assert!(kill_run(&run, true));
+            ended(&run, Duration::from_secs(5)).expect("never ended");
+            assert!(t0.elapsed() < Duration::from_secs(3), "a CLI that does not listen waited for the grace");
+        }
+
+        // "Cancel run and quit" (close_answer): Cancel, then wait for an
+        // idle RunManager at most QUIT_WAIT, then exit. The wait ends when
+        // the CLI has answered the stop (its 1 s rollback) and the run's
+        // coordinator has recorded it, well within the grace.
+        #[test]
+        fn cancel_and_quit_waits_for_the_cli_to_answer_the_stop() {
+            let m = mark("quit");
+            let mgr = RunManager::default();
+            let (dtx, done) = std::sync::mpsc::channel::<Value>();
+            let dtx = Mutex::new(dtx);
+            let sink: Sink = Arc::new(move |e| {
+                if let RunEvent::Done(r) = e {
+                    let _ = dtx.lock().unwrap().send(serde_json::to_value(r).unwrap());
+                }
+            });
+            let input = m.with_extension("mzML");
+            let files = RunFiles { input: input.to_str().unwrap(), outputs: &[], cwd: None, overwrite: false, approved: &[], protect: &[] };
+            start_run(&mgr, helper("listen", &m), files, sink, Box::new(|_| {})).unwrap();
+            let t = Instant::now();
+            loop {
+                let cur = mgr.current.lock().unwrap();
+                if cur.as_ref().unwrap().stop.as_ref().as_ref().unwrap().listening() {
+                    break;
+                }
+                drop(cur);
+                assert!(t.elapsed() < Duration::from_secs(20), "the helper never listened");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            let t0 = Instant::now();
+            assert!(mgr.current.lock().unwrap().as_ref().is_some_and(|r| kill_run(r, true)));
+            assert!(mgr.wait_idle(QUIT_WAIT), "the run did not end within the quit's wait");
+            assert!(t0.elapsed() >= Duration::from_millis(900), "the quit did not wait for the CLI's answer");
+            assert!(t0.elapsed() < CANCEL_GRACE, "the run ended only by the kill after the grace");
+            assert_eq!(std::fs::read_to_string(&m).unwrap(), "stopped");
+            let d = done.recv_timeout(Duration::from_secs(5)).expect("no done event");
+            assert_eq!(d["cancelled"], true, "{d}");
+            assert_eq!(d["code"], 143, "{d}");
+            let _ = std::fs::remove_file(&m);
+        }
     }
 
     #[test]

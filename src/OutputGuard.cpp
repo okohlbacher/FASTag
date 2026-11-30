@@ -801,7 +801,81 @@ namespace FASTag
     {
     };
     bool signalPending() { return g_interrupt.load(); }
+
+    // The stop request (OutputGuard.h): the event FASTAG_STOP_EVENT names,
+    // and what its watcher has seen.
+    HANDLE g_stop_event = nullptr;
+    // The app's `<name>-listening` event, set by the watcher once it runs.
+    HANDLE g_stop_listening = nullptr;
+    std::atomic<bool> g_stop_requested{false};
+    // Set when the watcher found the run committed and let it end (exit 0).
+    std::atomic<bool> g_stop_left_committed{false};
+
+    // The watcher thread: as the SIGTERM handler, then the end of the process.
+    DWORD WINAPI watchStop(LPVOID)
+    {
+      // Tell the app that this run listens: it waits for it on a Cancel.
+      if (g_stop_listening)
+      {
+        SetEvent(g_stop_listening);
+        CloseHandle(g_stop_listening);
+        g_stop_listening = nullptr;
+      }
+      if (WaitForSingleObject(g_stop_event, INFINITE) != WAIT_OBJECT_0) return 0;
+      g_stop_requested.store(true);
+      if (!g_committed.load()) settleForSignal(true);
+      // Committed (before the request, or by the commit it waited for): the
+      // run has succeeded and ends with exit 0 on its own.
+      if (g_committed.load())
+      {
+        g_stop_left_committed.store(true);
+        return 0;
+      }
+      static const char msg[] = "Stopped on request: no output of this run was kept; the earlier files are unchanged.\r\n";
+      DWORD n = 0;
+      WriteFile(GetStdHandle(STD_ERROR_HANDLE), msg, static_cast<DWORD>(sizeof msg - 1), &n, nullptr);
+      // As SIGTERM's default action: no atexit handlers, no static
+      // destructors, nothing of the run's thread runs on.
+      TerminateProcess(GetCurrentProcess(), Outputs::STOP_EXIT_CODE);
+      return 0;
+    }
 #endif
+
+    // Test hooks FASTAG_TEST_STOP_AT_RENAME and FASTAG_TEST_STOP_AFTER_COMMIT:
+    // the stop request the app sends. Elsewhere a SIGTERM (pending: the
+    // commit blocks it); on Windows the event set, then waited for until the
+    // watcher has acted on it (the commit sees the interrupt; after the
+    // commit, the watcher has let the run go on), at most 10 s.
+    void requestStopForTest(bool after_commit)
+    {
+#ifndef _WIN32
+      (void)after_commit;
+      raise(SIGTERM);
+#else
+      if (!g_stop_event || !SetEvent(g_stop_event))
+      {
+        std::cerr << "FASTAG_TEST no stop event to set (FASTAG_STOP_EVENT)" << std::endl;
+        return;
+      }
+      for (int ms = 0; ms < 10000; ++ms)
+      {
+        if (after_commit ? g_stop_left_committed.load() : g_interrupt.load()) break;
+        Sleep(1);
+      }
+      if (after_commit && g_stop_left_committed.load())
+        std::cerr << "FASTAG_TEST stop_after_commit left the committed run" << std::endl;
+#endif
+    }
+
+    // Why the commit rolled back when a signal (or, on Windows, the stop
+    // request) arrived during it.
+    const char* interruptedText()
+    {
+#ifdef _WIN32
+      if (g_stop_requested.load()) return "Interrupted by a stop request while renaming the outputs";
+#endif
+      return "Interrupted by a signal while renaming the outputs";
+    }
   }
 
   // ---- Outputs ---------------------------------------------------------------
@@ -947,6 +1021,7 @@ namespace FASTag
         const char* fail_at = testHook("FASTAG_TEST_FAIL_RENAME");
         const char* signal_at = testHook("FASTAG_TEST_SIGNAL_AT_RENAME");
         const char* took_at = testHook("FASTAG_TEST_RENAME_TOOK_EFFECT");
+        const char* stop_at = testHook("FASTAG_TEST_STOP_AT_RENAME");
         if (failure.empty())
           for (size_t i : order)
           {
@@ -955,9 +1030,10 @@ namespace FASTag
 #ifndef _WIN32
             if (signal_at && e.target.filename() == fs::path(signal_at)) raise(SIGTERM);  // pending: blocked here
 #endif
+            if (stop_at && e.target.filename() == fs::path(stop_at)) requestStopForTest(false);
             if (signalPending())
             {
-              failure = "Interrupted by a signal while renaming the outputs";
+              failure = interruptedText();
               break;
             }
             std::error_code ec;
@@ -1067,7 +1143,7 @@ namespace FASTag
             }
           }
         }
-        if (failure.empty() && signalPending()) failure = "Interrupted by a signal while renaming the outputs";
+        if (failure.empty() && signalPending()) failure = interruptedText();
       }
       catch (...)
       {
@@ -1142,6 +1218,8 @@ namespace FASTag
       // ends below, and ignored (test hook).
       if (testHook("FASTAG_TEST_SIGNAL_AFTER_COMMIT")) raise(SIGTERM);
 #endif
+      // A stop request now (test hook): ignored as that SIGTERM is.
+      if (testHook("FASTAG_TEST_STOP_AFTER_COMMIT")) requestStopForTest(true);
       return true;
     }
 
@@ -1262,6 +1340,54 @@ namespace FASTag
           else RemoveDirectoryW(s.path);
 #endif
         }
+    }
+
+    void watchStopRequest()
+    {
+#ifdef _WIN32
+      if (g_stop_event) return;
+      wchar_t name[512];
+      const DWORD len = GetEnvironmentVariableW(L"FASTAG_STOP_EVENT", name, 512);
+      if (len == 0) return;
+      if (len >= 512)
+      {
+        std::cerr << "Warning: cannot watch the stop request (FASTAG_STOP_EVENT is too long): a Cancel ends this run at once."
+                  << std::endl;
+        return;
+      }
+      // Opened, or created when the app has not (a test that sets it from
+      // outside); manual reset, so a request made before this stays set.
+      HANDLE ev = CreateEventExW(nullptr, name, CREATE_EVENT_MANUAL_RESET, SYNCHRONIZE | EVENT_MODIFY_STATE);
+      if (!ev)
+      {
+        std::cerr << "Warning: cannot watch the stop request (FASTAG_STOP_EVENT, Windows error " << GetLastError()
+                  << "): a Cancel ends this run at once." << std::endl;
+        return;
+      }
+      g_stop_event = ev;
+      // The app's, when it made one (not in a test that sets the event from outside).
+      const std::wstring listening = std::wstring(name) + L"-listening";
+      g_stop_listening = OpenEventW(EVENT_MODIFY_STATE, FALSE, listening.c_str());
+      HANDLE t = CreateThread(nullptr, 64 * 1024, watchStop, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+      if (!t)
+      {
+        std::cerr << "Warning: cannot watch the stop request (Windows error " << GetLastError()
+                  << "): a Cancel ends this run at once." << std::endl;
+        if (g_stop_listening) CloseHandle(g_stop_listening);
+        g_stop_listening = nullptr;
+        return;
+      }
+      CloseHandle(t);
+#endif
+    }
+
+    bool stopRequested()
+    {
+#ifdef _WIN32
+      return g_stop_requested.load();
+#else
+      return false;
+#endif
     }
   }
 
