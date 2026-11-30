@@ -45,6 +45,16 @@ namespace FASTag::Thermo
       return isSet(name.c_str()) || isSet(("COMPlus_" + name.substr(7)).c_str());
     }
 
+    /// The user's heap count asks for the server GC: DOTNET_GCHeapCount, or
+    /// else COMPlus_GCHeapCount (the runtime's order), is a count it honours.
+    /// 0 or a malformed value would give a heap per core instead.
+    bool heapCountAsked()
+    {
+      for (const char* name : {"DOTNET_GCHeapCount", "COMPlus_GCHeapCount"})
+        if (isSet(name)) return positiveHexCount(std::getenv(name));
+      return false;
+    }
+
     void setUnlessSet(const char* name, const std::string& value)
     {
       if (userSet(name)) return;
@@ -79,9 +89,10 @@ namespace FASTag::Thermo
       // SERVER_GC_MIN_THREADS threads on (ThermoInput.h): with fewer, the
       // workstation GC stays, which used less memory and CPU per run there.
       // A heap count the user set asks for the server GC (the runtime reads
-      // it only there), as in 1.16.6 at any thread count above one.
+      // it only there), as in 1.16.6 at any thread count above one -- a
+      // positive one: 0 or a malformed value would mean a heap per core.
       const int heaps = serverGcHeaps(threads);
-      const bool heaps_asked = threads > 1 && userSet("DOTNET_GCHeapCount");
+      const bool heaps_asked = threads > 1 && heapCountAsked();
       if ((heaps > 0 || heaps_asked) && !userSet("DOTNET_gcServer"))
       {
         setUnlessSet("DOTNET_gcServer", "1");
@@ -92,6 +103,22 @@ namespace FASTag::Thermo
       }
     });
 #endif
+  }
+
+  bool positiveHexCount(const char* value)
+  {
+    if (value == nullptr) return false;
+    const char* p = value;
+    if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) p += 2;
+    if (*p == '\0') return false;
+    bool nonzero = false;
+    std::size_t digits = 0;
+    for (; *p != '\0'; ++p, ++digits)
+    {
+      if (!std::isxdigit(static_cast<unsigned char>(*p))) return false;
+      if (*p != '0') nonzero = true;
+    }
+    return nonzero && digits <= 8;  // a 32-bit count at most
   }
 
   bool supported()

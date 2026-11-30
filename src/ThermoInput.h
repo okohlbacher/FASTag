@@ -135,12 +135,21 @@ namespace FASTag::Thermo
     serverGcHeaps(threads) = 4 heaps (DOTNET_GCHeapCount) whose GC threads are not
     pinned to cores (DOTNET_GCNoAffinitize=1) -- unless DOTNET_gcServer (or
     COMPlus_gcServer) is set, which leaves the GC to the user. A heap count
-    the user set (DOTNET_GCHeapCount or COMPlus_GCHeapCount) with more than
-    one thread asks for the server GC with that count at any thread count,
-    as in 1.16.6. They change how fast the reader runs, never what it reads.
+    the user set (DOTNET_GCHeapCount, else COMPlus_GCHeapCount; a positive
+    one, positiveHexCount()) asks, with more than one thread, for the server
+    GC with that count at any thread count, as in 1.16.6. They change how fast the reader runs, never what it reads.
     A no-op in a build without Thermo support.
   */
   void tuneRuntime();
+
+  /**
+    @brief Whether @p value is a GC heap count the .NET runtime honours: a
+    positive hexadecimal number of at most 8 digits, with an optional 0x
+    prefix (the runtime reads DOTNET_GCHeapCount as hex). 0, an empty or a
+    malformed value is not one: the runtime then takes a heap per core.
+    Defined in every build, Thermo support or not.
+  */
+  bool positiveHexCount(const char* value);
 
   /**
     @brief The fewest threads at which tuneRuntime() starts the server GC
