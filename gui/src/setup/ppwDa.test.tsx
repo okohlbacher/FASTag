@@ -4,7 +4,7 @@
 // only when set, and a FASTag program without it gets a warning (test spec
 // GUI-W-PEAKS-PPW-DA).
 import { describe, expect, it } from 'vitest'
-import { ALWAYS_SENT, PARAM_BY_NAME, RENDERED, SECTIONS, humanName, hintText } from '../paramLayout'
+import { ALWAYS_SENT, PARAM_BY_NAME, RENDERED, SECTIONS, humanName, hintText, sentValues } from '../paramLayout'
 import { PARAM_UI } from '../paramUi'
 import { INSTRUMENTS, applyInstrument } from './presets'
 import { ppwDaCapabilityCheck } from '../inspector/checks'
@@ -20,6 +20,13 @@ describe('peaks_per_window_da: Peaks per 100 Da at a Da tolerance', () => {
     expect(humanName('peaks_per_window_da')).toBe('Peaks per 100 Da at a Da tolerance')
     expect(ALWAYS_SENT.has('peaks_per_window_da')).toBe(false)
     expect(PARAM_UI['peaks_per_window_da'].unset).toEqual({ value: '-1', placeholder: 'as Peaks per 100 Da' })
+  })
+
+  it('a run sends it only when a number other than -1 is set', () => {
+    for (const v of ['-1', '', ' -1 ', '-1.0']) expect('peaks_per_window_da' in sentValues({ peaks_per_window_da: v })).toBe(false)
+    expect('peaks_per_window_da' in sentValues({})).toBe(false)
+    expect(sentValues({ peaks_per_window_da: '9' })['peaks_per_window_da']).toBe('9')
+    expect(sentValues({ peaks_per_window_da: '0' })['peaks_per_window_da']).toBe('0')
   })
 
   it('says what empty and a number do, without flags, in plain help', () => {
