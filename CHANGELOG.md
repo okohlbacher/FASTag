@@ -8,7 +8,9 @@
   selects the strongest `-max_peaks` overall at Da. The complement-window probe keeps its own peak budget, so a run's
   measured window does not change. Like `-gaps_da` it follows the tolerance a spectrum is tagged at: the shadow pass
   of `-alkylation_tags_out` tags at `-fragment_tolerance`, so with a ppm `-fragment_tolerance` it keeps
-  `-peaks_per_window` for ion-trap spectra too. Opt-in, for the preregistered held-out test of 9 peaks per window at Da (bench
+  `-peaks_per_window` for ion-trap spectra too. In a run that mixes ion-trap and ppm MS2 the ppm spectra keep their
+  tags, but what is pooled over the run follows the ion-trap tags (the `q_db` of `-entrapment_fasta`, `-census_score`,
+  species, digest and label reports, census summary, `-qc_out`), as with `-gaps_da`. Opt-in, for the preregistered held-out test of 9 peaks per window at Da (bench
   harness PREREG-peakbudget-da). Desktop app: Advanced › Peaks › Peaks per 100 Da at a Da tolerance (empty = as
   Peaks per 100 Da). A FASTag set by `FASTAG_BIN` that has no `-peaks_per_window_da` is not given it, and the check
   before the run says so when a value is set.

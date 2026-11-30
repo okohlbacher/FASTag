@@ -50,6 +50,7 @@ describe('peaks_per_window_da: Peaks per 100 Da at a Da tolerance', () => {
     expect(ppwDaCapabilityCheck({}, opts)).toBeNull()
     expect(ppwDaCapabilityCheck({ peaks_per_window_da: '-1' }, opts)).toBeNull()
     expect(ppwDaCapabilityCheck({ peaks_per_window_da: '' }, opts)).toBeNull()
+    expect(ppwDaCapabilityCheck({ peaks_per_window_da: '-01' }, opts)).toBeNull()
     // Every spectrum in ppm: nothing is tagged in Da.
     expect(ppwDaCapabilityCheck({ peaks_per_window_da: '9', fragment_tolerance_unit: 'ppm', tolerance_by_analyzer: 'off' }, opts)).toBeNull()
     expect(ppwDaCapabilityCheck({ peaks_per_window_da: '9', fragment_tolerance_unit: 'Da', tolerance_by_analyzer: 'off' }, opts)?.id).toBe('no-ppw-da-option')

@@ -315,7 +315,7 @@ export function ppwDaCapabilityCheck(values: Record<string, ParamValue>, options
   if (!options || !options.includes('in') || options.includes('peaks_per_window_da')) return null
   const pick = (n: string): string => String(values[n] ?? '').trim() || String(PARAM_BY_NAME.get(n)?.default ?? '')
   const v = pick('peaks_per_window_da')
-  if (v === '' || v === '-1') return null
+  if (v === '' || Number(v) === -1) return null
   if (pick('fragment_tolerance_unit') !== 'Da' && pick('tolerance_by_analyzer') === 'off') return null
   return {
     id: 'no-ppw-da-option',

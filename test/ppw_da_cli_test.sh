@@ -68,10 +68,10 @@ for mode in mgf lengths cz; do
   esac
   [ -f "$I" ] || fail "$mode: input $I missing"
   IN0=$IN; IN=$I
-  run ${mode}_def "${DA[@]}" "${X[@]}"
-  run ${mode}_m1 "${DA[@]}" "${X[@]}" -peaks_per_window_da -1
-  run ${mode}_6 "${DA[@]}" "${X[@]}" -peaks_per_window_da 6
-  run ${mode}_g6 "${DA[@]}" "${X[@]}" -peaks_per_window 6
+  run ${mode}_def "${DA[@]}" ${X[@]+"${X[@]}"}
+  run ${mode}_m1 "${DA[@]}" ${X[@]+"${X[@]}"} -peaks_per_window_da -1
+  run ${mode}_6 "${DA[@]}" ${X[@]+"${X[@]}"} -peaks_per_window_da 6
+  run ${mode}_g6 "${DA[@]}" ${X[@]+"${X[@]}"} -peaks_per_window 6
   IN=$IN0
   same ${mode}_def ${mode}_m1 "$mode, default vs -1"
   same ${mode}_6 ${mode}_g6 "$mode, 6 vs -peaks_per_window 6"
