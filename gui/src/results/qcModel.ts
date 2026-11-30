@@ -204,7 +204,8 @@ export const prose = (t: string): string =>
 /// "… under -<option> <value>." reads "<Settings label>: <choice>." (the
 /// label says what it is about); profile picking adds what it does, which
 /// the CLI's sentence misstates for mzML. Elsewhere an option is rewritten
-/// only after the CLI's own connecting words ("below -complement_tolerance"),
+/// only after the CLI's own connecting words ("below -complement_tolerance")
+/// or an opening bracket ("(-complement_tolerance_unit auto)"),
 /// and a value is taken only when it is one of the option's choices, so a
 /// file name with a "-word" in it stays as it is.
 export function withoutFlags(t: string): string {
@@ -224,7 +225,7 @@ export function withoutFlags(t: string): string {
     return `${said}.`
   }
   return t.replace(
-    /(^|\b(?:under|below|above|is|with|of|by) )-([a-z][a-z0-9_]*)(?: ([A-Za-z0-9_.+]+?))?(?=$|[\s,;:)]|\.(?:\s|$))/gi,
+    /(^|\(|\b(?:under|below|above|is|with|of|by|and) )-([a-z][a-z0-9_]*)(?: ([A-Za-z0-9_.+]+?))?(?=$|[\s,;:)]|\.(?:\s|$))/gi,
     (m: string, pre: string, name: string, val?: string) => {
       if (!known(name)) return m
       const label = humanName(name)

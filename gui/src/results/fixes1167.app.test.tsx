@@ -209,6 +209,32 @@ describe('#172: profile or centroided from the input check', () => {
     expect(mock.probeCalls.filter((c) => c.input === '/old/a.mzML')).toHaveLength(1)
   })
 
+  it('identity: a run whose input identity could not be read as it started: not counted, never the mtime fallback', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+    withProbe(mock)
+    mock.probeOutputs['/old/a.mzML'] = ecoliProbe
+    mock.history = [recWith('unavailable')]
+    await renderColdApp(mock)
+    await openHistoryRun()
+    await waitFor(() => expect(strip()).toContain('Its input file could not be read to check'))
+    expect(mock.probeCalls.map((c) => c.input)).not.toContain('/old/a.mzML')
+  })
+
+  it('identity: reopening the same run checks its input again (no focus change)', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+    withProbe(mock)
+    mock.probeOutputs['/old/a.mzML'] = ecoliProbe
+    mock.history = [recWith('id:/old/a.mzML')]
+    await renderColdApp(mock)
+    await openHistoryRun()
+    await waitFor(() => expect(strip()).toContain(CENTROIDED))
+    mock.inputIdentities['/old/a.mzML'] = 'id:replaced'
+    await openHistoryRun()
+    await waitFor(() => expect(strip()).toContain('Its input file is no longer the one the run read'))
+  })
+
   it('identity: a file replaced while the input check read it: its answer is dropped', async () => {
     const mock = installMockBridge()
     mock.reportFiles['/d/a.qc.tsv'] = qcTsv

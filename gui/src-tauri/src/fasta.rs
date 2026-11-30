@@ -309,6 +309,11 @@ pub struct InputIdentity {
 /// it matches no file.
 pub const CHANGED_DURING_RUN: &str = "changed-during-run";
 
+/// The token a record holds when the input is a file whose identity could
+/// not be read as the run started: Run QC checks nothing against it (it says
+/// the input could not be checked), never falling back to the mtime.
+pub const UNAVAILABLE: &str = "unavailable";
+
 /// The file at @p path itself, not canonicalized: opened once without
 /// following a final symlink (open_file), its identity from that handle and
 /// @p path as given. None: missing, a symlink, not a regular file.

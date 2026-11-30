@@ -19,6 +19,7 @@ import digestTsv from './fixtures/digest.tsv?raw'
 import labelTsv from './fixtures/label.tsv?raw'
 import iontrapProbe from './fixtures/probe/iontrap.probe.jsonl?raw'
 import velosQc from './fixtures/cli-dev/pxd000001-qc/run.qc.tsv?raw'
+import ecoliQc from './fixtures/cli-dev/ecoli-run-qc/run01.qc.tsv?raw'
 
 describe('#175 B-3: the Digest tab exports its rows', () => {
   it('each report section has a filter and Export shown rows…, which writes the rows shown', async () => {
@@ -140,6 +141,12 @@ describe('#175 C-m7: the QC tooltips in the page notation', () => {
     // No option names in any QC tooltip (the wording rule): the tiles' and
     // every All values row's sentence.
     for (const r of rows) expect(prose(r.desc), r.key).not.toMatch(/(^|[\s(])-[a-z][a-z_]+/)
+    // Both real QC fixtures, the auto-complement one too (round 2 of the follow-up).
+    for (const line of ecoliQc.split('\n').slice(1).filter((l) => l.trim())) {
+      const desc = line.split('\t')[4] ?? ''
+      expect(prose(desc), line.split('\t')[1]).not.toMatch(/(^|[\s(])-[a-z][a-z_]+/)
+    }
+    expect(prose('The complement window in force was 0.17 Da (-complement_tolerance_unit auto).')).not.toContain('-complement_tolerance_unit')
     // A whole "… under -option value." sentence: the Settings label and choice.
     expect(prose('Profile MS2 was centroided under -pick_profile legacy.')).toBe(
       'Centroid profile spectra: Legacy (FASTag centroids the profile MS2 of mzPeak input; mzML and MGF are tagged as read).'

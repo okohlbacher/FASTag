@@ -130,6 +130,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // The view shown (Cmd+1..4, the top bar, the View menu).
   const [view, setView] = useState<View>('setup')
   const viewRef = useRef(view)
+  // The runs shown so far (shownNonce below).
+  const shownCount = useRef(0)
   viewRef.current = view
   const [theme, setTheme] = useTheme()
   const [aboutOpen, setAboutOpen] = useState(false)
@@ -225,7 +227,13 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // Not when the report counts them itself (mzPeak with picking on): no
   // probe for nothing.
   const shownQcInput = run.shown?.texts?.qc && !reportCountsProfile(run.shown.texts.qc) ? run.shown.input : ''
-  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok, shown: shownQcInput, shownSince: run.shown?.start, shownIdentity: run.shown?.inputIdentity })
+  // A count of the runs shown (the same run reopened too), so its input is
+  // checked again each time (#172).
+  const shownNonce = useMemo(() => {
+    shownCount.current += 1
+    return shownCount.current
+  }, [run.shown])
+  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok, shown: shownQcInput, shownSince: run.shown?.start, shownIdentity: run.shown?.inputIdentity, shownNonce })
   const shownReport = inspector.shownReport
   const shownSpectra = shownReport?.spectra
   const shownFormat = shownReport?.fileFormat ?? null

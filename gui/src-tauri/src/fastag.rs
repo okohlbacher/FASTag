@@ -1284,7 +1284,9 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             (Some(d), true) => d.join(&p),
             _ => p,
         };
-        crate::fasta::identity_token(&p)
+        // A file whose identity cannot be read now (a share's hiccup) is
+        // marked, not left as an older record without one (#172).
+        crate::fasta::identity_token(&p).or_else(|| p.is_file().then(|| crate::fasta::UNAVAILABLE.to_string()))
     };
     // Before the CLI starts: if the app is killed while it runs, the next
     // start finds this run's marker and offers what it left (sweep.rs).

@@ -195,7 +195,12 @@ pub(crate) fn path_status_cmd(paths: Vec<String>) -> Vec<PathStatus> {
             // A folder input (a Bruker .d): its files' sizes and newest mtime,
             // one level down, so a changed analysis.tdf is a change (review
             // round 6); the folder's own entry changes only when one is added.
-            if m.as_ref().is_some_and(|m| m.is_dir()) && path.to_ascii_lowercase().trim_end_matches(['/', '\\']).ends_with(".d") {
+            if m.as_ref().is_some_and(|m| m.is_dir()) && {
+                let p = path.to_ascii_lowercase();
+                let p = p.trim_end_matches(['/', '\\']);
+                // An unpacked mzPeak too (#172: Run QC's fallback for a folder input).
+                p.ends_with(".d") || p.ends_with(".mzpeak")
+            } {
                 if let Ok(rd) = std::fs::read_dir(&path) {
                     for e in rd.filter_map(|e| e.ok()).filter_map(|e| e.metadata().ok()) {
                         size = size.map(|s| s.wrapping_add(e.len()));
@@ -531,6 +536,27 @@ mod tests {
         assert_eq!(tok(&input), crate::fasta::InputIdentity { token: None, missing: true });
         assert_eq!(tok(&dir), crate::fasta::InputIdentity { token: None, missing: false });
         assert!(input_identity_of("").missing);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // #172: an unpacked mzPeak folder counts its files, as a Bruker .d does:
+    // a member rewritten in place is a change of the folder input.
+    #[test]
+    fn an_mzpeak_folder_reports_its_newest_member() {
+        let dir = std::env::temp_dir().join(format!("fastag-mzpeak-status-{}", std::process::id()));
+        let pk = dir.join("run.mzpeak");
+        std::fs::create_dir_all(&pk).unwrap();
+        let member = pk.join("spectra_metadata.parquet");
+        std::fs::write(&member, "x").unwrap();
+        let folder_mtime = |p: &Path| path_status_cmd(vec![text(p)])[0].mtime.unwrap();
+        let own = folder_mtime(&pk);
+        // A member rewritten in place (its mtime an hour on, so no clock
+        // granularity decides): the folder's own mtime does not move, the
+        // folder input's does.
+        let later = std::time::SystemTime::now() + std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&member).unwrap().set_modified(later).unwrap();
+        let ms = later.duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        assert_eq!(folder_mtime(&pk), ms, "a member rewritten in place (folder's own: {own})");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

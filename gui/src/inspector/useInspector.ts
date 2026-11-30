@@ -106,6 +106,8 @@ export function useInspector(o: {
   shown?: string
   shownSince?: number
   shownIdentity?: string | null
+  /// Changes each time a run is shown (the same one again too): a re-check.
+  shownNonce?: number
 }): Inspector {
   const { input, values, binOk } = o
   const shown = o.shown && probeable(o.shown) ? o.shown : ''
@@ -233,7 +235,7 @@ export function useInspector(o: {
   const [shownVisit, setShownVisit] = useState(0)
   useEffect(() => {
     if (shownKey) setShownVisit((v) => v + 1)
-  }, [shownKey, focusCount])
+  }, [shownKey, focusCount, o.shownNonce])
   const shownCached = shownKey ? shownProbes[shownKey] : undefined
   const shownFresh = !!shownCached && shownCached.visit === shownVisit
   const formBusy = !!formInFlight || (!!input && !!caps?.probeInput && !(input in probes))
@@ -252,7 +254,8 @@ export function useInspector(o: {
     // taken as it is.
     const still = async (): Promise<'same' | 'changed' | 'gone' | 'unchecked'> => {
       if (shownIdentity != null) {
-        if (typeof window.fastag.inputIdentity !== 'function') return 'unchecked'
+        // The run could not read it as it started (fasta.rs UNAVAILABLE).
+        if (shownIdentity === 'unavailable' || typeof window.fastag.inputIdentity !== 'function') return 'unchecked'
         const now = await window.fastag.inputIdentity(shown).catch(() => undefined)
         if (!now) return 'unchecked'
         if (now.token == null) return now.missing ? 'gone' : 'unchecked'
