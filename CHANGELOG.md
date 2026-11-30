@@ -13,7 +13,8 @@
   is stopping (a rollback on a slow share), and at once a FASTag that does not watch the event (older than 1.16.8).
   "Cancel run and quit" waits for that end, and a second close or quit meanwhile no longer ends the app (and with
   it the run) before it; closing the window during a Cancel no longer cuts the grace short on Windows. A kill after
-  those limits can still leave a mix, as SIGKILL can elsewhere. Output is unchanged.
+  those limits can still leave a mix (or record a finished run as cancelled), as SIGKILL can elsewhere. Output is
+  unchanged.
 - **Spectrum view and `-dump_spectrum`: a spectrum's analyser classed as the run classes it (#182).** Under
   `-tolerance_by_analyzer on` (the default) the dump now builds its analyser map with the same function as tagging
   and `-qc_out` (`Probe::analyzerMap`, `RunQC::isIonTrap`). It reads a scan's `instrumentConfigurationRef` from an

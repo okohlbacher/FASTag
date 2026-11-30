@@ -1050,7 +1050,8 @@ own instead (named in `FASTAG_STOP_EVENT`), on which FASTag does what it does
 on SIGTERM: before its renames it stops at once with exit code 143 ("Stopped
 on request" in the log); during them it puts the earlier files back and ends
 with 143 (or, past its commit's last check, finishes); a run whose commit has
-completed ends with 0. The app ends it only when it has not ended after 10 s,
+completed ends with 0 (unless its teardown outlasts the app's limits below,
+when the app's kill records it as cancelled). The app ends it only when it has not ended after 10 s,
 or 60 s once FASTag has said it is stopping (a rollback on a slow share), and
 at once a FASTag that does not watch the event (older than 1.16.8). A kill that
 cannot be caught (SIGKILL, `TerminateProcess`) leaves the hidden
