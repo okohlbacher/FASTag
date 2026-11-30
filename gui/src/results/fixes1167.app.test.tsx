@@ -203,4 +203,31 @@ describe('#172: profile or centroided from the input check at run start (owner d
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
     expect((mock.runCalls[0] as unknown as { inputCheck?: { profile: number } }).inputCheck?.profile).toBe(10)
   })
+
+  it('a re-check that answers just before Run goes ahead: the run keeps that answer, not the earlier one', async () => {
+    const mock = installMockBridge()
+    withProbe(mock)
+    mock.probeOutputs['/d/a.mzML'] = ecoliProbe
+    mock.probeOutputs['/d/b.mzML'] = ecoliProbe
+    await renderColdApp(mock)
+    await chooseTask('Run QC')
+    await pickSingle(mock, '/d/a.mzML')
+    await pickSingle(mock, '/d/b.mzML')
+    mock.probeOutputs['/d/a.mzML'] = ecoliProbe.replace('"ms2_centroid":139,"ms2_profile":0', '"ms2_centroid":129,"ms2_profile":10')
+    mock.holdProbes = true
+    await pickSingle(mock, '/d/a.mzML')
+    // Run's output check is held, and answers in the same step as the probe.
+    const check = mock.outputsCheck
+    let go: () => void = () => {}
+    mock.outputsCheck = (params) => new Promise((res) => (go = () => void check(params).then(res)))
+    await click(runButton())
+    await act(async () => {
+      mock.releaseProbes()
+      go()
+    })
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    const sent = (mock.runCalls[0] as unknown as { inputCheck?: { profile: number } }).inputCheck
+    // Either the fresh answer or none: never the earlier, centroided one.
+    expect(sent === undefined || sent.profile === 10).toBe(true)
+  })
 })

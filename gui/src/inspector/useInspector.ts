@@ -139,12 +139,17 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
   // of it is on its way (a file chosen again, Check again) its earlier
   // answer is no snapshot for a run (inFlight, reportOf; #172).
   const inFlight = useRef<string | null>(null)
+  // The answers at once, with inFlight: a run that starts before React
+  // renders a fresh answer reads that answer, not the earlier one (review).
+  const probesNow = useRef(probes)
+  probesNow.current = probes
   useEffect(() => {
     if (!input || !caps?.probeInput) return
     let live = true
     inFlight.current = input
     const settle = (p: Probed): void => {
       if (!live) return
+      probesNow.current = { ...probesNow.current, [input]: p }
       if (inFlight.current === input) inFlight.current = null
       setProbes((m) => ({ ...m, [input]: p }))
     }
@@ -214,7 +219,7 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     legacyAuto: data?.autoDbFree === false,
     reportOf: (path) => {
       if (!path || path !== input || inFlight.current === path) return null
-      const r = probes[path]?.report
+      const r = probesNow.current[path]?.report
       return r && r.status === 'ok' ? r : null
     },
     blocks,
