@@ -20,7 +20,7 @@ import { longestSeed } from '../paramLayout'
 import { noOrganismReason, speciesLowEvidence, suggestedOrganism } from './speciesRule'
 import { bestShiftName } from './shiftName'
 import { kitCallOf, unassessedKits } from './calls'
-import { noKitNote, profileLine, shortTime } from './qcModel'
+import { noKitNote, profileLine, shortTime, type SpectrumTypes } from './qcModel'
 import {
   alkylationCall,
   censusFacts,
@@ -138,6 +138,9 @@ export interface OverviewInputs {
   reducedFasta?: boolean
   /// The identifiability table (-census_sorted_out): its ranking.
   triage?: string | null
+  /// The spectrum types the input check (probe) found in the run's input,
+  /// for the QC note where the QC report does not say (#172).
+  spectrumTypes?: SpectrumTypes | null
 }
 
 /// The value column of a key/value report (QC: section key value n ...;
@@ -179,7 +182,7 @@ function keyRows(text: string | null | undefined): Map<string, { key: string; va
 const numOf = (s: string | undefined): number | null => (s !== undefined && s.trim() !== '' && Number.isFinite(Number(s)) ? Number(s) : null)
 
 /// What a QC report says: instrument, tag yield, the most frequent charge.
-export function qcFacts(text: string | null | undefined): {
+export function qcFacts(text: string | null | undefined, probe: SpectrumTypes | null = null): {
   instrument: string | null
   serial: string | null
   started: string | null
@@ -219,7 +222,7 @@ export function qcFacts(text: string | null | undefined): {
     tagged: numOf(kv.get('ms2_tagged_e001')),
     topCharge: top ? { z: top.z, share: top.share } : null,
     kit: qcKit(text),
-    profile: profileLine([...keyRows(text).values()].map((r) => ({ key: r.key, value: r.value, n: r.n }))),
+    profile: profileLine([...keyRows(text).values()].map((r) => ({ key: r.key, value: r.value, n: r.n })), probe),
     redundancy: ((): { share: number; tagShare: number | null; clusters: string | null; largest: string | null } | null => {
       const r = numOf(kv.get('redundancy_share'))
       return r == null ? null : { share: r, tagShare: numOf(kv.get('redundancy_tag_share')), clusters: kv.get('redundancy_clusters') ?? null, largest: kv.get('redundancy_largest') ?? null }
@@ -382,7 +385,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   // result (C2).
   // The same for a decoy call that named no taxon (the Species tab's rule).
   const spLow = sp.state === 'ranked' || (sp.state === 'called' && sp.present.length === 0) ? speciesLowEvidence(log.speciesEvidence, i.params, log.ms2) : null
-  const qc = qcFacts(i.qc)
+  const qc = qcFacts(i.qc, i.spectrumTypes ?? null)
   const instrument = facts.instrument ?? qc?.instrument ?? null
 
   // The tagged spectra, as the census counted them (a figure; the calls

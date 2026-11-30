@@ -107,10 +107,14 @@ async function load(page: Page, id: string): Promise<{ man: Replay; dir: string;
     // summary_of_log, D-02): no per-spectrum warnings, at most 400.
     summary: keptLines(stdout)
   }
-  await page.goto('/?fixture=default')
+  // The input check of the run's input as the real CLI wrote it (specrun.py
+  // _probe.jsonl), for Run QC's spectrum types (#172); none: not probed.
+  const probePath = join(DIR, id, '_probe.jsonl')
+  const probeText = existsSync(probePath) ? readFileSync(probePath, 'utf8') : null
+  await page.goto('/?fixture=replay')
   await page.waitForFunction(() => !!window.__fastagE2E)
   await page.evaluate(
-    ({ record, reports, tables, species, tags, tagsText, tagsPath }) => {
+    ({ record, reports, tables, species, tags, tagsText, tagsPath, probeText }) => {
       const m = window.__fastagE2E!.mock as unknown as Record<string, any>
       m.history = [record]
       Object.assign(m.reportFiles, reports)
@@ -119,8 +123,9 @@ async function load(page: Page, id: string): Promise<{ man: Replay; dir: string;
       m.resultsColumns = tags.columns
       m.resultsRows = tags.rows
       m.tagsFiles[tagsPath] = tagsText
+      if (probeText != null) m.probeOutputs[record.input] = probeText
     },
-    { record, reports, tables, species, tags, tagsText, tagsPath: `${cwd}/${tagsRel}` }
+    { record, reports, tables, species, tags, tagsText, tagsPath: `${cwd}/${tagsRel}`, probeText }
   )
   // History > Open, as a user opens a finished run.
   await page.locator('nav[aria-label="Views"] button[data-view="history"]').click()
@@ -267,8 +272,9 @@ test.describe('real-output replay', () => {
     // The spectrum-type statement itself (results/qcModel.ts), not the words
     // in the how-to-read line. The fixture is centroided mzML, for which the
     // CLI counts no profile MS2 (only mzPeak with Profile picking): the page
-    // says "not counted for this run" (pending owner decision, see oracle.mjs).
-    const kind = /(Centroided|Profile, centroided before tagging|Profile: [\d,]+|Not marked as profile|Profile or centroided: not counted for this run)/.exec(text)?.[0] ?? null
+    // says it from the input check (#172), "Centroided (from the input check)".
+    const kind =
+      /(Centroided|Profile and centroided|Profile \(from the input check\)|Profile or centroided: the file does not say|Profile, centroided before tagging|Profile: [\d,]+|Not marked as profile|Profile or centroided: not counted for this run)/.exec(text)?.[0] ?? null
     expect(kind, 'the QC page makes no profile-or-centroided statement').not.toBeNull()
     decision(info, 'qcProfileCentroid', kind === 'Centroided' || kind === 'Not marked as profile', `the QC page says "${kind}" for centroided spectra`)
   })

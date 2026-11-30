@@ -5750,7 +5750,8 @@
    "id": "GUI-D-03",
    "title": "Run QC gives no verdict, and says whether the spectra are profile or centroided (decision 2)",
    "tests": [
-    "replay:decision 2"
+    "replay:decision 2",
+    "vitest:results/fixes1167.app.test.tsx#a Run QC run on mzML: the QC page and the Overview say"
    ]
   },
   {

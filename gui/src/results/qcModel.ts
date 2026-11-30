@@ -55,17 +55,27 @@ export const QC_HOW_TO_READ =
 /// counted. So zero says none of those was marked profile, not that the file
 /// is centroided. For any other input, or with picking off, the report does
 /// not say, and neither does the line. Null for a report without those rows.
-export function profileLine(rows: readonly { key: string; value: string; n: string }[]): string | null {
+///
+/// Where the report does not say (mzML, MGF, mzPeak with picking off), the
+/// input check says (#172, owner decision 2): @p probe is the spectrum
+/// types of the MS2 the probe read (spectrumTypesOf), null when the run's
+/// input was not probed (a run reopened from History whose file is gone).
+export function profileLine(rows: readonly { key: string; value: string; n: string }[], probe: SpectrumTypes | null = null): string | null {
   const get = (k: string): { value: string; n: string } | undefined => rows.find((r) => r.key === k)
   const picked = get('profile_ms2_picked')
   const kept = get('profile_ms2_kept')
-  if (!picked && !kept) return null
   const input = get('input')?.value ?? ''
-  const mode = (get('pick_profile')?.value ?? 'legacy').trim()
   // Thermo .raw: FASTag reads the vendor's centroids, whatever was acquired (FASTag.cpp, Thermo::open CENTROID).
-  if (/\.raw$/i.test(input.trim())) return 'Read as vendor centroids: FASTag tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid mode.'
-  if (!/\.mzpeak[\\/]?$/i.test(input.trim()) || mode === 'off')
+  if ((picked || kept || probe) && /\.raw$/i.test(input.trim()))
+    return 'Read as vendor centroids: FASTag tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid mode.'
+  const mode = (get('pick_profile')?.value ?? 'legacy').trim()
+  const picks = /\.mzpeak[\\/]?$/i.test(input.trim()) && mode !== 'off'
+  if (!(picks && (picked || kept))) {
+    const said = probe ? probeTypeLine(probe, picks) : null
+    if (said) return said
+    if (!picked && !kept) return null
     return 'Profile or centroided: not counted for this run. FASTag counts profile MS2 only on mzPeak input with Profile picking on; check the file\'s spectrum type before comparing its tag yield.'
+  }
   const profile = num((picked ?? kept)!.n) ?? 0
   const nKept = num(kept?.value) ?? 0
   const nPicked = num(picked?.value) ?? 0
@@ -73,6 +83,36 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   if (nKept > 0)
     return `Profile: ${int(nKept)} of ${int(profile)} MS2 spectra marked as profile could not be centroided and were left as profile data (Help, Run QC, says how that affects tag yield).`
   return `Profile, centroided before tagging: ${int(nPicked)} of ${int(profile)} MS2 spectra marked as profile were centroided by FASTag.`
+}
+
+/// The spectrum types of the MS2 spectra the input check read (the probe's
+/// spectra record: ms2_probed, ms2_centroid, ms2_profile, ms2_type_unknown).
+export interface SpectrumTypes {
+  probed: number
+  centroid: number
+  profile: number
+  unknown: number
+}
+/// From the probe's spectra record; null when it read no MS2 or does not say.
+export function spectrumTypesOf(sp: { probed: number | null; centroid: number | null; profile: number | null; typeUnknown: number | null } | null | undefined): SpectrumTypes | null {
+  if (!sp || !sp.probed || sp.probed <= 0 || sp.centroid == null || sp.profile == null) return null
+  return { probed: sp.probed, centroid: sp.centroid, profile: sp.profile, unknown: sp.typeUnknown ?? Math.max(0, sp.probed - sp.centroid - sp.profile) }
+}
+/// The line of the input check's spectrum types: what the file marks, no
+/// verdict (owner decision 2). @p picks: FASTag centroids the profile MS2
+/// itself (mzPeak input with Profile picking on).
+export function probeTypeLine(t: SpectrumTypes, picks = false): string | null {
+  const { probed, centroid, profile, unknown } = t
+  if (probed <= 0) return null
+  const of = (n: number): string => (n === probed ? (probed === 1 ? 'the one MS2 spectrum it read' : `all ${int(probed)} MS2 spectra it read`) : `${int(n)} of the ${int(probed)} MS2 spectra it read`)
+  const rest = unknown > 0 ? ` ${int(unknown)} ${unknown === 1 ? 'does' : 'do'} not say which.` : ''
+  if (profile === 0 && centroid === 0) return `Profile or centroided: the file does not say (the input check read ${int(probed)} MS2 ${probed === 1 ? 'spectrum' : 'spectra'}; none is marked as either).`
+  if (profile === 0) return `Centroided (from the input check): ${of(centroid)} ${centroid === 1 ? 'is' : 'are'} centroided.${rest}`
+  const asIs = picks
+    ? 'FASTag centroids profile MS2 of mzPeak input before tagging.'
+    : 'FASTag tags profile spectra of this input as they are, which gives fewer tags than centroided spectra.'
+  if (centroid === 0) return `Profile (from the input check): ${of(profile)} ${profile === 1 ? 'is' : 'are'} profile data.${rest} ${asIs}`
+  return `Profile and centroided (from the input check): of the ${int(probed)} MS2 spectra it read, ${int(profile)} ${profile === 1 ? 'is' : 'are'} profile data and ${int(centroid)} centroided.${rest} ${asIs}`
 }
 
 // ---- tiles ---------------------------------------------------------------------
@@ -100,7 +140,7 @@ export const shortTime = (t: string): string => {
 /** The headline tiles: qcSummary's entries, the serial number and start time
  *  folded under the instrument, plus redundancy. @p summary is
  *  qcSummary(rows); the values of its entries are kept as they are. */
-export function qcTiles(rows: Row[], summary: SummaryItem[]): Tile[] {
+export function qcTiles(rows: Row[], summary: SummaryItem[], probe: SpectrumTypes | null = null): Tile[] {
   const get = (k: string): Row | undefined => rows.find((r) => r.key === k)
   const has = (label: string): boolean => summary.some((s) => s.label === label)
   const out: Tile[] = []
@@ -113,7 +153,7 @@ export function qcTiles(rows: Row[], summary: SummaryItem[]): Tile[] {
     } else if (s.label === 'Strong tag (E ≤ 0.01)') {
       const y = num(get('tag_yield')?.value)
       if (y != null) t.meter = Math.max(0, Math.min(1, y))
-      t.sub = profileLine(rows) ?? undefined
+      t.sub = profileLine(rows, probe) ?? undefined
       t.title = [s.title, 'Strong tag: MS2 spectra whose best tag has an E-value of 0.01 or less.'].filter(Boolean).join(' ')
     } else if (s.label === 'Instrument') {
       const serial = get('instrument_serial_number')?.value

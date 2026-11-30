@@ -45,6 +45,7 @@ import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
 import RunningPanel from './results/RunningPanel'
 import { buildOverview, type TileAction } from './results/overview'
+import { spectrumTypesOf } from './results/qcModel'
 import { reconExtend, reconRerun } from './results/ReconView'
 import { useInspector } from './inspector/useInspector'
 import { AfterRunPanel, PreStartPanel, focusHeldCheck } from './inspector/InspectorPanel'
@@ -219,7 +220,16 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // Mass-shift survey's shift reports off without a database, so no check
   // holds a run on a file it would not read (Codex finding 5).
   const runForm = useMemo(() => runValues(taskById(session.task ?? ''), values), [session.task, values])
-  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok })
+  // The input of the run shown is probed too when it has a QC report: Run QC
+  // and the Overview say its spectrum types from the input check (#172).
+  const shownQcInput = run.shown?.texts?.qc ? run.shown.input : ''
+  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok, shown: shownQcInput })
+  const shownSpectra = inspector.probeOf(shownQcInput)?.spectra
+  // Kept by value: a new object each render would rebuild the Overview.
+  const shownSpectrumTypes = useMemo(
+    () => spectrumTypesOf(shownSpectra),
+    [shownSpectra?.probed, shownSpectra?.centroid, shownSpectra?.profile, shownSpectra?.typeUnknown]
+  )
   // The checks before a batch (M1): each file not run yet, probed as a
   // single input is; they hold the batch's Run as they hold a single run.
   // Every job not done is checked; each pass is held only by the checks of
@@ -523,7 +533,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
               params: shown.params,
               input: shown.input,
               instrument: presetLabel,
-              ...(shown.texts ?? {})
+              ...(shown.texts ?? {}),
+              spectrumTypes: shownSpectrumTypes
             }),
             input: shown.input,
             params: shown.params,
@@ -536,7 +547,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
             locked: shown.input !== input || jobs.length > 0 || !run.shownRerunnable
           }
         : null,
-    [shown, presetLabel, input, jobs.length, run.reports.missing, run.shownRerunnable]
+    [shown, presetLabel, input, jobs.length, run.reports.missing, run.shownRerunnable, shownSpectrumTypes]
   )
 
   // An Overview tile's action: the option on in the form, and the run again
@@ -1208,6 +1219,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                 openLog={openLog}
                 showFailure={jobs.length === 0}
                 overview={overview}
+                spectrumTypes={shownSpectrumTypes}
                 onOverviewAction={(a) => void overviewAction(a)}
                 spectrumSupport={spectrumSupport}
                 spectrumRun={spectrumRun}

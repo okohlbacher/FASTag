@@ -70,6 +70,8 @@
 //   orbitrap-probe  P2b: the CLI has -probe_input, and run01.mzML probes
 //               as the Orbitrap HCD gate input (its index stale, as FASTag
 //               1.12 reports it; src/fixtures/probe/orbitrap)
+//   replay      the real-output replay (e2e-real/replay.spec.ts): the CLI
+//               has -probe_input; the spec sets each run's probe output
 //   iontrap     P2b: a CLI without the probe; a run of run01.mzML prints
 //               the real FASTag 1.12 log of the ion-trap gate input at
 //               20 ppm and writes its digest and label reports
@@ -439,6 +441,8 @@ export function installE2EBridge(): Origin | undefined {
     // of a file without output is a file the CLI cannot read (a block).
     for (const f of ['/data/run02.mzML', '/data/run03.mzML']) mock.probeOutputs[f] = orbitrapProbe
   }
+  // The replay: probe outputs the real CLI wrote (test/spec/specrun.py _probe.jsonl).
+  if (fixture === 'replay') mock.cliOptions = { options: [...mock.cliOptions.options, 'probe_input'], ok: true, detail: 'e2e fixture' }
   if (query.get('hold') === 'probes') mock.holdProbes = true
   if (fixture === 'iontrap') {
     mock.reportFiles = { '/data/run01.digest.tsv': it20Digest, '/data/run01.label.tsv': it20Label }

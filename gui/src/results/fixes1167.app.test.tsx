@@ -1,0 +1,94 @@
+// GUI fixes for 1.16.7: the Results side. #172: Run QC says whether the
+// spectra are profile or centroided from the input check where the QC
+// report does not count them (mzML, MGF; owner decision 2, no verdict).
+
+import { act, screen, waitFor, within } from '@testing-library/react'
+import { describe, expect, it } from 'vitest'
+import { installMockBridge } from '../testing/mockBridge'
+import type { RunRecord } from '../types'
+import { click, goTo, pickSingle, renderColdApp, runButton, chooseTask } from '../testing/render'
+import qcTsv from '../fixtures/cli-1.15/ecoli_ms2_small_0.3da.qc.tsv?raw'
+import ecoliProbe from '../fixtures/probe/ecoli_ms2_small.probe.jsonl?raw'
+import { probeTypeLine, profileLine, spectrumTypesOf } from './qcModel'
+
+const CENTROIDED = 'Centroided (from the input check): all 139 MS2 spectra it read are centroided.'
+const strip = (): string => document.querySelector('.qc-strip')?.textContent ?? ''
+const withProbe = (mock: ReturnType<typeof installMockBridge>): void => {
+  mock.cliOptions = { options: [...mock.cliOptions.options, 'probe_input'], ok: true, detail: '' }
+}
+const openTab = async (name: string): Promise<void> => click(screen.getByRole('tab', { name }))
+
+describe('#172: profile or centroided from the input check', () => {
+  it('the line says what the probed MS2 are marked, with no verdict', () => {
+    const t = (probed: number, centroid: number, profile: number, unknown = probed - centroid - profile) => ({ probed, centroid, profile, unknown })
+    expect(probeTypeLine(t(139, 139, 0))).toBe(CENTROIDED)
+    expect(probeTypeLine(t(139, 0, 139))).toBe(
+      'Profile (from the input check): all 139 MS2 spectra it read are profile data. FASTag tags profile spectra of this input as they are, which gives fewer tags than centroided spectra.'
+    )
+    expect(probeTypeLine(t(100, 60, 40))).toMatch(/^Profile and centroided \(from the input check\): of the 100 MS2 spectra it read, 40 are profile data and 60 centroided\./)
+    expect(probeTypeLine(t(100, 90, 0))).toBe('Centroided (from the input check): 90 of the 100 MS2 spectra it read are centroided. 10 do not say which.')
+    expect(probeTypeLine(t(50, 0, 0))).toBe('Profile or centroided: the file does not say (the input check read 50 MS2 spectra; none is marked as either).')
+    // mzPeak with Profile picking on: FASTag centroids them itself.
+    expect(probeTypeLine(t(10, 0, 10), true)).toMatch(/FASTag centroids profile MS2 of mzPeak input before tagging\.$/)
+    expect(spectrumTypesOf({ ms1: 0, ms2: 0, probed: 0, centroid: 0, profile: 0, typeUnknown: 0 } as never)).toBeNull()
+    expect(spectrumTypesOf(null)).toBeNull()
+  })
+  it('the report wins where it counts (mzPeak with picking on, Thermo .raw); the probe where it does not', () => {
+    const r = (input: string, mode: string) => [
+      { key: 'input', value: input, n: '-' },
+      { key: 'pick_profile', value: mode, n: '-' },
+      { key: 'profile_ms2_picked', value: '0', n: '0' },
+      { key: 'profile_ms2_kept', value: '0', n: '0' }
+    ]
+    const probe = { probed: 139, centroid: 139, profile: 0, unknown: 0 }
+    expect(profileLine(r('run.mzML', 'legacy'), probe)).toBe(CENTROIDED)
+    expect(profileLine(r('run.mzpeak', 'off'), probe)).toBe(CENTROIDED)
+    expect(profileLine(r('run.mzpeak', 'legacy'), probe)).toMatch(/^Not marked as profile/)
+    expect(profileLine(r('run.raw', 'legacy'), probe)).toMatch(/^Read as vendor centroids/)
+    // No probe (a run reopened from History whose file is gone): not counted.
+    expect(profileLine(r('run.mzML', 'legacy'), null)).toMatch(/^Profile or centroided: not counted for this run\./)
+  })
+
+  it('a Run QC run on mzML: the QC page and the Overview say "Centroided (from the input check)"', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+    withProbe(mock)
+    mock.probeOutputs['/d/a.mzML'] = ecoliProbe
+    await renderColdApp(mock)
+    await chooseTask('Run QC')
+    await pickSingle(mock, '/d/a.mzML')
+    await click(runButton())
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+    await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toContain('QC'))
+    await openTab('QC')
+    await waitFor(() => expect(strip()).toContain(CENTROIDED))
+    expect(strip()).not.toMatch(/not counted for this run/)
+    await openTab('Overview')
+    await waitFor(() => expect(document.getElementById('tabpanel')!.textContent).toContain(CENTROIDED))
+  })
+
+  const rec = (input: string): RunRecord => ({
+    id: 'Q', input, outputs: ['/d/a.tags.tsv', '/d/a.qc.tsv'], cwd: '/d', argv: ['FASTag', '-in', input, '-out', '/d/a.tags.tsv', '-qc_out', '/d/a.qc.tsv'], status: 'ok', exitCode: 0,
+    message: null, start: 1_000, end: 2_000, cleanup: { removed: [], renamed: [], failed: [] }, params: { qc_out: '/d/a.qc.tsv' }, workflow: 'run-qc'
+  })
+  for (const [what, probed, expected] of [
+    ['a run reopened from History is probed: its input is still there', true, CENTROIDED],
+    ['a run reopened from History whose input cannot be probed: not counted', false, 'Profile or centroided: not counted for this run.']
+  ] as const) {
+    it(what, async () => {
+      const mock = installMockBridge()
+      mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+      withProbe(mock)
+      if (probed) mock.probeOutputs['/old/a.mzML'] = ecoliProbe
+      mock.history = [rec('/old/a.mzML')]
+      await renderColdApp(mock)
+      await goTo('history')
+      const table = await screen.findByRole('table', { name: 'Run history' })
+      await click(within(table).getByRole('button', { name: 'Open', exact: true } as never))
+      await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toContain('QC'))
+      await openTab('QC')
+      await waitFor(() => expect(strip()).toContain(expected))
+      if (probed) expect(mock.probeCalls.map((c) => c.input)).toContain('/old/a.mzML')
+    })
+  }
+})

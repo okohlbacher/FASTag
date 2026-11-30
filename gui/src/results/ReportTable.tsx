@@ -21,7 +21,7 @@ import { evidenceText, isKitCallKey, kitCallOf, reporterChannels, unassessedKits
 import { SHIFT_MIN_DA, shortlistFacts } from './overview'
 import { UnshiftedLine, listedGap } from './unshifted'
 import TriageOverview, { NO_IDS } from './TriagePanel'
-import { OBSERVED_SHARE, QC_HOW_TO_READ, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass } from './qcModel'
+import { OBSERVED_SHARE, QC_HOW_TO_READ, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumTypes } from './qcModel'
 import { BarChart, ResolutionChart, StackChart } from './QcCharts'
 import { QC_SECTION, QC_TILE_SECTION, focusHeading } from './tileLinks'
 import { IconChevron } from '../icons'
@@ -426,7 +426,7 @@ export const summaryKeys = (summary: { label: string }[]): Set<string> => new Se
 
 /// The QC page: headline tiles, small charts of the distributions, and every
 /// other row behind one "All values" disclosure (qcModel.ts, QcCharts.tsx).
-function QcView({ tsv, path }: { tsv: Tsv; path: string }): JSX.Element {
+function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; spectrumTypes?: SpectrumTypes | null }): JSX.Element {
   const rows = useMemo(() => qcRows(tsv), [tsv])
   const summary = useMemo(() => qcSummary(rows), [rows])
   const model = useMemo(() => {
@@ -437,7 +437,7 @@ function QcView({ tsv, path }: { tsv: Tsv; path: string }): JSX.Element {
     const v3 = rows.some((r) => r.key === 'reporter_kit')
     const said = (k: string): boolean => strip.has(k) || (v3 && (isKitCallKey(k) || k === 'reporter_compatible_kits'))
     return {
-      tiles: qcTiles(rows, summary),
+      tiles: qcTiles(rows, summary, spectrumTypes),
       levels: msLevels(rows),
       caveats: caveats(rows),
       charge: chargeBars(rows),
@@ -447,7 +447,7 @@ function QcView({ tsv, path }: { tsv: Tsv; path: string }): JSX.Element {
       kit: kitLine(rows, summary),
       groups: valueGroups(rows, qcLines(rows), said)
     }
-  }, [rows, summary])
+  }, [rows, summary, spectrumTypes])
   const run = (k: string): string | undefined => rows.find((r) => r.key === k)?.value
   // A kit call (qc_version 3) is said also without assessability or channel rows.
   const reporters = model.assess.length > 0 || model.channels.channels.length > 0 || rows.some((r) => r.key === 'reporter_kit')
@@ -1021,6 +1021,9 @@ export interface ReportTableProps {
   /// A generic report that is a mass-shift table: its gap column. Rows with
   /// a gap under 0.5 Da are not listed (unshifted.tsx).
   shift?: string
+  /// Run QC: the spectrum types the input check found in the run's input,
+  /// said where the report does not (#172).
+  spectrumTypes?: SpectrumTypes | null
 }
 
 const REPORT_TITLE: Partial<Record<ReportKind, string>> = {
@@ -1034,7 +1037,7 @@ const REPORT_HELP: Partial<Record<ReportKind, { to: string; label: string }>> = 
   triage: { to: 'workflow-triage', label: 'How to read the ranking' }
 }
 
-export default function ReportTable({ kind, title: given, path, gen, files = [], openSpectrum, params, summaryPath, summaryGen, shift }: ReportTableProps): JSX.Element {
+export default function ReportTable({ kind, title: given, path, gen, files = [], openSpectrum, params, summaryPath, summaryGen, shift, spectrumTypes }: ReportTableProps): JSX.Element {
   const { tsv, error } = useReport(path, gen)
   // A census without a score is no ranking (TriageView says the same).
   const census = kind === 'triage' && !!tsv && !tsv.columns.includes('ident_score')
@@ -1050,7 +1053,7 @@ export default function ReportTable({ kind, title: given, path, gen, files = [],
       ) : !tsv ? (
         <p className="muted">Reading…</p>
       ) : kind === 'qc' ? (
-        <QcView tsv={tsv} path={path} />
+        <QcView tsv={tsv} path={path} spectrumTypes={spectrumTypes} />
       ) : kind === 'shortlist' ? (
         <ShortlistView tsv={tsv} files={files} path={path} />
       ) : kind === 'triage' ? (

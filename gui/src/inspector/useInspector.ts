@@ -43,6 +43,9 @@ export interface Inspector {
   // proteome (DataStatus.autoDbFree false). False while unknown, and for an
   // engine that does not say (no -data_paths).
   legacyAuto: boolean
+  // The probe of @p path (the form's input or the run shown), null while
+  // it is not known or the probe failed.
+  probeOf(path: string): ProbeReport | null
 }
 
 /// How long the FASTA field must stay unchanged before it is probed.
@@ -66,8 +69,11 @@ const whyFailed = (r: { supported: boolean; ok: boolean; timed_out: boolean; cod
 
 const fastaKey = (input: string, fasta: string): string => `${input}\u0000${fasta}`
 
-export function useInspector(o: { input: string; values: Record<string, ParamValue>; binOk: boolean }): Inspector {
+/// @p shown: the input of the run whose results are shown, probed too when
+/// it is not the form's (the Run QC page says its spectrum types, #172).
+export function useInspector(o: { input: string; values: Record<string, ParamValue>; binOk: boolean; shown?: string }): Inspector {
   const { input, values, binOk } = o
+  const shown = o.shown ?? ''
   const fasta = typeof values['fasta'] === 'string' ? values['fasta'].trim() : ''
   const [caps, setCaps] = useState<CliCapabilities | null>(null)
   // input -> its probe.
@@ -150,6 +156,26 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     // generation: Check again.
   }, [input, caps?.probeInput, generation])
 
+  // The input of the run shown, once per path, when it is not the form's
+  // (a run reopened from History, a batch file). A file that is gone reads
+  // as a failed probe: its spectrum types stay unknown.
+  const shownProbed = !!shown && shown in probes
+  useEffect(() => {
+    if (!shown || shown === input || shownProbed || !caps?.probeInput) return
+    let live = true
+    window.fastag
+      .probeInput(shown, null)
+      .then((r) => {
+        if (!live) return
+        const p: Probed = r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }
+        setProbes((m) => ({ ...m, [shown]: p }))
+      })
+      .catch((e: unknown) => live && setProbes((m) => ({ ...m, [shown]: { error: e instanceof Error ? e.message : String(e) } })))
+    return () => {
+      live = false
+    }
+  }, [shown, input, shownProbed, caps?.probeInput])
+
   // The FASTA: debounced, and only a path that names a FASTA file.
   const fk = fastaKey(input, fasta)
   const wantFasta = !!input && !!caps?.probeInput && caps?.options.includes('fasta') === true && probeableFasta(fasta)
@@ -203,6 +229,10 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     caps,
     pre,
     legacyAuto: data?.autoDbFree === false,
+    probeOf: (path) => {
+      const r = path ? probes[path]?.report : undefined
+      return r && r.status === 'ok' ? r : null
+    },
     blocks,
     unanswered,
     checking,
