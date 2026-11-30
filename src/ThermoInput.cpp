@@ -74,14 +74,16 @@ namespace FASTag::Thermo
       // The server GC collects on several threads and pauses the reading
       // threads less often than the workstation GC, whose allocation lock
       // the reading threads contend for. Its default is a heap per logical
-      // core, which costs memory for nothing here: at most 4 heaps, never
-      // more than the threads the run may use, and its GC threads not
-      // pinned to cores. With one thread the workstation GC stays.
-      if (threads > 1 && !userSet("DOTNET_gcServer"))
+      // core, which costs memory for nothing here: at most 4 heaps, and its
+      // GC threads not pinned to cores. It pays only from
+      // SERVER_GC_MIN_THREADS threads on (ThermoInput.h): with fewer, the
+      // workstation GC stays, which used less memory and CPU per run there.
+      const int heaps = serverGcHeaps(threads);
+      if (heaps > 0 && !userSet("DOTNET_gcServer"))
       {
         setUnlessSet("DOTNET_gcServer", "1");
         char hex[16];
-        std::snprintf(hex, sizeof hex, "%x", std::min(4, threads));  // the runtime reads it as hex
+        std::snprintf(hex, sizeof hex, "%x", heaps);  // the runtime reads it as hex
         setUnlessSet("DOTNET_GCHeapCount", hex);
         setUnlessSet("DOTNET_GCNoAffinitize", "1");
       }

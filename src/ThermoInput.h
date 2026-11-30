@@ -128,13 +128,34 @@ namespace FASTag::Thermo
   /**
     @brief Runtime settings for the reader, as environment variables the .NET
     runtime reads when it starts; each only when the user has not set it
-    (as DOTNET_x or under its legacy name COMPlus_x). open() calls it first, once per process (the runtime starts with the first
-    open, and reads them then): DOTNET_TieredPGO=0, and, when OpenMP allows
-    more than one thread, the server GC (DOTNET_gcServer=1) with
-    min(4, threads) heaps (DOTNET_GCHeapCount) whose GC threads are not pinned
-    to cores (DOTNET_GCNoAffinitize=1) -- unless DOTNET_gcServer (or
-    COMPlus_gcServer) is set, which leaves the GC to the user. They change how fast the reader runs, never
-    what it reads. A no-op in a build without Thermo support.
+    (as DOTNET_x or under its legacy name COMPlus_x). open() calls it first,
+    once per process (the runtime starts with the first open, and reads them
+    then): DOTNET_TieredPGO=0, and, when OpenMP allows at least
+    SERVER_GC_MIN_THREADS threads, the server GC (DOTNET_gcServer=1) with
+    serverGcHeaps(threads) = 4 heaps (DOTNET_GCHeapCount) whose GC threads are not
+    pinned to cores (DOTNET_GCNoAffinitize=1) -- unless DOTNET_gcServer (or
+    COMPlus_gcServer) is set, which leaves the GC to the user. They change how
+    fast the reader runs, never what it reads. A no-op in a build without
+    Thermo support.
   */
   void tuneRuntime();
+
+  /**
+    @brief The fewest threads at which tuneRuntime() starts the server GC
+    (1.16.7, #183). Below, the workstation GC stays: at 4 and 8 threads it
+    took about 0.4-0.6 GB less peak memory and 5-15 % less CPU per run than
+    the server GC with 4 heaps, at a wall time 2 % shorter to 9 % longer; at
+    32 threads the server GC took 7-25 % less wall time and 14-28 % less CPU.
+  */
+  constexpr int SERVER_GC_MIN_THREADS = 16;
+
+  /**
+    @brief The number of server GC heaps tuneRuntime() asks for at @p threads
+    OpenMP threads: 4 from SERVER_GC_MIN_THREADS on, else 0 (the workstation
+    GC). Defined in every build, Thermo support or not.
+  */
+  constexpr int serverGcHeaps(int threads)
+  {
+    return threads >= SERVER_GC_MIN_THREADS ? 4 : 0;
+  }
 }

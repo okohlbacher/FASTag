@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Thermo .raw: peak memory back to the 1.16.5 level below 16 threads (#183).** 1.16.6 started the .NET runtime
+  that hosts Thermo's reader with the server GC (4 heaps) at any `-threads` above 1, which raised the peak memory
+  of a run by 0.3-0.6 GB (about 1.7x per run in the batch runs on a 224-core node at 4 and 8 threads). The server
+  GC now starts only from 16 threads on; with fewer, the workstation GC stays, as in 1.16.5. Output is unchanged.
+  Measured on one PXD001945 (CPTAC, LTQ Orbitrap Velos) and one PXD000561 (Pandey, Orbitrap Elite) run with
+  `-census -qc_out`, 3 runs each (CPU = user + system, per run): at 4 and 8 threads peak memory falls from
+  1.55-1.66 to 1.06-1.25 GB, CPU by 10-15 %, and wall time changes by -2 to +9 %; at 32 threads the server GC
+  still takes 7-25 % less wall time and 12-22 % less CPU, so it stays there. `DOTNET_gcServer` (or
+  `COMPlus_gcServer`) set by the user still decides. A bisect over the merges of 1.16.6 found no other change in
+  peak memory: as mzML the same runs peak at 0.18-0.21 GB in 1.16.5 and 1.16.6 alike.
 - **Tests: the node gate compares with 1.16.6, and older baselines work again (#178).** The tests that compare with
   `FASTAG_BASELINE_BIN` failed on main against the 1.11.0 binary. That binary lacks options the tests pass, and
   defaults have changed by design since 1.11.0 (ion-trap tolerance and the measured complement window in 1.15.5,

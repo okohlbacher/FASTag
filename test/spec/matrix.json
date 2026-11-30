@@ -4011,6 +4011,7 @@
    "tests": [
     "case:^cli\\.in\\.thermo",
     "ctest:thermo_cli_test",
+    "ctest:thermo_runtime_test",
     "workflow:windows.yml#thermo-smoke.raw"
    ]
   },
