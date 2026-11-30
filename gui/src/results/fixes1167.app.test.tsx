@@ -7,7 +7,7 @@ import { act, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
 import type { RunRecord } from '../types'
-import { click, goTo, pickSingle, renderColdApp, runButton, chooseTask } from '../testing/render'
+import { addBatch, click, goTo, pickSingle, renderApp, renderColdApp, runButton, chooseTask } from '../testing/render'
 import qcTsv from '../fixtures/cli-1.15/ecoli_ms2_small_0.3da.qc.tsv?raw'
 import ecoliProbe from '../fixtures/probe/ecoli_ms2_small.probe.jsonl?raw'
 import { inputCheckOf, probeTypeLine, profileLine, spectrumTypesOf, typesOfCheck } from './qcModel'
@@ -140,5 +140,49 @@ describe('#172: profile or centroided from the input check at run start (owner d
     await waitFor(() => expect(screen.getAllByRole('tab').map((t) => t.textContent)).toContain('QC'))
     await openTab('QC')
     await waitFor(() => expect(strip()).toContain('Profile or centroided: not counted for this run.'))
+  })
+
+  it('the check of a file chosen again is still on its way at Run: no snapshot (not its earlier answer)', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+    withProbe(mock)
+    mock.probeOutputs['/d/a.mzML'] = ecoliProbe
+    mock.probeOutputs['/d/b.mzML'] = ecoliProbe
+    await renderColdApp(mock)
+    await chooseTask('Run QC')
+    await pickSingle(mock, '/d/a.mzML')
+    await pickSingle(mock, '/d/b.mzML')
+    // a.mzML again (replaced meanwhile, say): its new check does not answer yet.
+    mock.holdProbes = true
+    await pickSingle(mock, '/d/a.mzML')
+    await waitFor(() => expect(mock.probeCalls.filter((c) => c.input === '/d/a.mzML')).toHaveLength(2))
+    // Run is not held by the earlier answer's checks; the run keeps no snapshot.
+    await click(runButton())
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    expect((mock.runCalls[0] as unknown as { inputCheck?: unknown }).inputCheck).toBeUndefined()
+  })
+
+  it("a batch job keeps its own batch check's answer, never the form's", async () => {
+    const mock = installMockBridge()
+    withProbe(mock)
+    mock.probeOutputs['/d/a.mzML'] = ecoliProbe
+    mock.probeOutputs['/d/b.mzML'] = ecoliProbe
+    await renderApp(mock)
+    // The form checks b.mzML first: centroided.
+    await pickSingle(mock, '/d/b.mzML')
+    await waitFor(() => expect(mock.probeCalls.map((c) => c.input)).toContain('/d/b.mzML'))
+    // Replaced; the batch reads it again: 10 of 139 profile.
+    mock.probeOutputs['/d/b.mzML'] = ecoliProbe.replace('"ms2_centroid":139,"ms2_profile":0', '"ms2_centroid":129,"ms2_profile":10')
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
+    await waitFor(() => expect(screen.getByText(/2 files checked\./)).toBeDefined())
+    await click(screen.getByRole('button', { name: /^Run 2 files$/ }))
+    // Each job as it starts (the mock ends each when told).
+    for (const n of [1, 2]) {
+      await waitFor(() => expect(mock.runCalls.length).toBe(n))
+      if (n === 1) await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+    }
+    const of = (input: string) => (mock.runCalls.find((c) => c.in === input) as unknown as { inputCheck?: { input: string; profile: number } }).inputCheck
+    expect(of('/d/a.mzML')).toMatchObject({ input: '/d/a.mzML', profile: 0 })
+    expect(of('/d/b.mzML')).toMatchObject({ input: '/d/b.mzML', profile: 10 })
   })
 })

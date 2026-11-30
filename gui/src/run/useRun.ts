@@ -156,7 +156,7 @@ export interface RunHooks {
   beforeJob?(input: string): Promise<string | null>
   // The input check's answer on @p input as a run of it starts (#172, owner
   // decision 18), or null: the run's record keeps it as Run QC's snapshot.
-  inputCheck?(input: string): InputCheck | null
+  inputCheck?(input: string, batch: boolean): InputCheck | null
 }
 
 // The workflow a run was sent with: a Re-run's is its record's, not the
@@ -569,8 +569,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       cancelled.current = false
       // With the input check's answer on the input now (a batch job's too,
       // taken as its job starts): none when the check has not answered.
-      const check = hooks.inputCheck?.(inFile) ?? null
       const base = call ?? withWorkflow(runParams(inFile, outFile, overrides))
+      const check = hooks.inputCheck?.(inFile, typeof base['batch'] === 'string') ?? null
       const sent = check ? { ...base, inputCheck: check } : base
       // The backend replaces only the files the question named (approved).
       const params = overwrite ? { ...sent, overwrite: true, ...(approved ? { approved } : {}) } : sent

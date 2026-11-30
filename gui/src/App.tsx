@@ -177,10 +177,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const beforeJob = useRef<(input: string) => Promise<string | null>>(async () => null)
   // The input check's answer on an input as a run starts (#172, owner
   // decision 18): the form's own probe, else the batch checks' (set below).
-  const inputCheck = useRef<(input: string) => InputCheck | null>(() => null)
+  const inputCheck = useRef<(input: string, batch: boolean) => InputCheck | null>(() => null)
   const run = useRun(session, viewStore, {
     beforeJob: (i) => beforeJob.current(i),
-    inputCheck: (i) => inputCheck.current(i),
+    inputCheck: (i, b) => inputCheck.current(i, b),
     onStart: () => setView('results'),
     // A Mass-shift survey without a database wrote the tags only: no Mass shifts tab to land on.
     landing: (wf, params) => (wf === 'mass-shift' && params && !params['recon_out'] ? null : wf ? (LANDING_TAB[wf as TaskId] ?? null) : null),
@@ -243,7 +243,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // data, engine options) hold a batch as they hold a single run.
   const settingsChecks = useMemo(() => inspector.pre.checks.filter((c) => SETTINGS_CHECK.test(c.id)), [inspector.pre.checks])
   const batchChecks = useBatchChecks({ inputs: toCheckList, values: runForm, binOk: !!bin?.ok, active: (session.mode === 'batch' || jobs.length > 0) && !batchRunning, settings: settingsChecks })
-  inputCheck.current = (i) => inputCheckOf(i, inspector.reportOf(i) ?? batchChecks.reportOf(i))
+  // A batch job keeps its batch check's answer (read again when the file
+  // changed), a single run the form's own (review: never the other's).
+  inputCheck.current = (i, b) => inputCheckOf(i, b ? batchChecks.reportOf(i) : inspector.reportOf(i))
   const remainingHeld = batchChecks.heldFor(remainingFiles)
   const retryHeld = batchChecks.heldFor(failedFiles)
   // A batch starts once its files are as they were checked: a file changed

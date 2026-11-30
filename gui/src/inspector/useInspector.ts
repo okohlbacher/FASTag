@@ -8,7 +8,7 @@
 // its fasta record; it waits until the field has stopped changing and names
 // a FASTA file, and its failure only leaves the FASTA unchecked.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ParamValue } from '../ParamField'
 import { PARAM_BY_NAME } from '../paramLayout'
 import { capabilitiesOf, NO_CAPABILITIES, type CliCapabilities } from './capabilities'
@@ -135,20 +135,26 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     }
   }, [binOk])
 
-  // The spectra file: once per input (and per "Check again").
+  // The spectra file: once per input (and per "Check again"). While a probe
+  // of it is on its way (a file chosen again, Check again) its earlier
+  // answer is no snapshot for a run (inFlight, reportOf; #172).
+  const inFlight = useRef<string | null>(null)
   useEffect(() => {
     if (!input || !caps?.probeInput) return
     let live = true
+    inFlight.current = input
+    const settle = (p: Probed): void => {
+      if (!live) return
+      if (inFlight.current === input) inFlight.current = null
+      setProbes((m) => ({ ...m, [input]: p }))
+    }
     window.fastag
       .probeInput(input, null)
-      .then((r) => {
-        if (!live) return
-        const p: Probed = r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }
-        setProbes((m) => ({ ...m, [input]: p }))
-      })
-      .catch((e: unknown) => live && setProbes((m) => ({ ...m, [input]: { error: e instanceof Error ? e.message : String(e) } })))
+      .then((r) => settle(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }))
+      .catch((e: unknown) => settle({ error: e instanceof Error ? e.message : String(e) }))
     return () => {
       live = false
+      if (inFlight.current === input) inFlight.current = null
     }
     // generation: Check again.
   }, [input, caps?.probeInput, generation])
@@ -207,7 +213,8 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     pre,
     legacyAuto: data?.autoDbFree === false,
     reportOf: (path) => {
-      const r = path && path === input ? probes[path]?.report : undefined
+      if (!path || path !== input || inFlight.current === path) return null
+      const r = probes[path]?.report
       return r && r.status === 'ok' ? r : null
     },
     blocks,

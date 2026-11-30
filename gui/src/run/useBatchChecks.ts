@@ -173,6 +173,9 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
       // Changed while it was read: not run on that answer (round 10).
       if ((await stat()) !== stamp) return `${file} changed on disk while it was checked; it is checked again in Inputs. Run the remaining files once it is.`
       const probed: Probed = { ...(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }), stamp }
+      // At once too: its job starts before React renders this answer, and
+      // the job keeps it as its snapshot (reportOf; #172).
+      probesRef.current = { ...probesRef.current, [file]: probed }
       setProbes((m) => ({ ...m, [file]: probed }))
       const found = preStartChecks({ input: file, values: v, supported: true, options: c.options.length ? c.options : null, probe: probed.report ?? null, probeError: probed.error ?? null }).checks
       const answered = latest.current.answered
@@ -336,7 +339,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
     // The probe of a batch file that answered (the snapshot its job keeps,
     // #172); null while it is being read or when it failed.
     reportOf: (path) => {
-      const r = probes[path]?.report
+      const r = probesRef.current[path]?.report
       return r && r.status === 'ok' ? r : null
     },
     checks,
