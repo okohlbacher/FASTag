@@ -727,15 +727,17 @@ message; convert it with
   PGO off (`DOTNET_TieredPGO=0`) and, from 16 threads on, the server GC with
   4 heaps whose threads are not pinned to cores (`DOTNET_gcServer=1`,
   `DOTNET_GCHeapCount=4`, `DOTNET_GCNoAffinitize=1`). With fewer threads the
-  workstation GC stays (1.16.7): at 4 and 8 threads the server GC took
-  0.3–0.5 GB more peak memory and 10–15 % more CPU per run for a wall time
-  between 2 % longer and 9 % shorter; at 32 threads it took 7–25 % less wall
-  time and 12–22 % less CPU (one PXD000561 and one PXD001945 run, CHANGELOG
-  1.16.7). A value you set yourself, as `DOTNET_…` or `COMPlus_…`, wins:
-  `DOTNET_gcServer=0` keeps the workstation GC, and `DOTNET_gcServer=1` gives
-  the server GC at any thread count, with the runtime's heap count (a heap per
-  core) unless `DOTNET_GCHeapCount` is set too. They change how fast the
-  reader runs, never what it reads.
+  workstation GC stays (1.16.7, as in 1.16.5). On one PXD001945 and one
+  PXD000561 run (CHANGELOG 1.16.7), the workstation GC at 4 and 8 threads
+  peaked 0.33–0.58 GB lower than the server GC and took 2–13 % less CPU, at
+  3–16 % more wall time; at 32 threads the server GC took 6–20 % less wall
+  time and 12–22 % less CPU. A value you set yourself, as `DOTNET_…` or
+  `COMPlus_…`, wins: `DOTNET_gcServer=0` keeps the workstation GC at any
+  thread count, and `DOTNET_gcServer=1` gives the server GC at any thread
+  count, with the runtime's heap count (a heap per core) unless
+  `DOTNET_GCHeapCount` is set too. `DOTNET_GCHeapCount` alone, with more than
+  one thread, gives the server GC with that many heaps at any thread count
+  (as in 1.16.6). They change how fast the reader runs, never what it reads.
 - **Reading.** The scan headers are indexed once (about 1 s for 30,000 scans);
   each tagging thread then decodes the scans it is given through its own
   handle, like the indexed mzML path. Memory stays per thread, plus the .NET

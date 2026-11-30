@@ -2,13 +2,22 @@
 // 1.16.7, #183): the server GC only from SERVER_GC_MIN_THREADS threads on.
 //
 //   thermo_runtime_test          serverGcHeaps() at the thresholds
-//   thermo_runtime_test <n>      tuneRuntime() at n OpenMP threads, then the
-//                                environment it leaves: server GC with 4
-//                                heaps from the threshold on (a build with
-//                                Thermo support and OpenMP), else none set
+//   thermo_runtime_test <n> [mode]
+//                                tuneRuntime() at n OpenMP threads, then the
+//                                environment it leaves (a build with Thermo
+//                                support and OpenMP; without, nothing is set).
+//                                mode, the user's setting beforehand:
+//     (none)                     nothing: the server GC with 4 heaps from the
+//                                threshold on, else nothing set
+//     heapcount                  DOTNET_GCHeapCount=2: the server GC with the
+//                                user's 2 heaps at any n > 1
+//     legacy-heapcount           COMPlus_GCHeapCount=2: the same, the count
+//                                left to the legacy name
+//     ws                         COMPlus_gcServer=0: nothing set, at any n
+//     server                     DOTNET_gcServer=1: nothing else set, at any n
 //
-// tuneRuntime() runs once per process, so each thread count is its own run
-// (CMakeLists.txt adds one test per count).
+// tuneRuntime() runs once per process, so each case is its own run
+// (CMakeLists.txt adds one test per case).
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
@@ -36,6 +45,15 @@ namespace
     return v ? v : "";
   }
 
+  void set(const char* name, const char* value)
+  {
+#ifdef _WIN32
+    _putenv_s(name, value);
+#else
+    ::setenv(name, value, 1);
+#endif
+  }
+
   // Empty counts as not set, for tuneRuntime() as for the runtime.
   void clear(const char* name)
   {
@@ -61,32 +79,48 @@ int main(int argc, char** argv)
   if (argc > 1)
   {
     const int n = std::atoi(argv[1]);
+    const std::string mode = argc > 2 ? argv[2] : "";
     for (const char* v : {"DOTNET_gcServer", "COMPlus_gcServer", "DOTNET_GCHeapCount", "COMPlus_GCHeapCount",
-                          "DOTNET_GCNoAffinitize", "COMPlus_GCNoAffinitize"})
+                          "DOTNET_GCNoAffinitize", "COMPlus_GCNoAffinitize", "DOTNET_TieredPGO", "COMPlus_TieredPGO"})
       clear(v);
-    bool applies = T::supported();
+    if (mode == "heapcount") set("DOTNET_GCHeapCount", "2");
+    else if (mode == "legacy-heapcount") set("COMPlus_GCHeapCount", "2");
+    else if (mode == "ws") set("COMPlus_gcServer", "0");
+    else if (mode == "server") set("DOTNET_gcServer", "1");
+    else if (!mode.empty()) { std::cerr << "unknown mode " << mode << "\n"; return 2; }
+    int threads = n;  // what tuneRuntime() sees
 #ifdef _OPENMP
     omp_set_num_threads(n);
 #else
-    applies = false;  // one thread: never the server GC
+    threads = 1;  // no OpenMP: one thread
 #endif
     T::tuneRuntime();
-    if (applies && n >= T::SERVER_GC_MIN_THREADS)
+    const std::string at = " at " + std::to_string(n) + " threads" + (mode.empty() ? "" : " (" + mode + ")");
+    const auto expect = [&](const char* name, const std::string& want) {
+      check(env(name) == want, std::string(name) + " '" + env(name) + "', expected '" + want + "'" + at);
+    };
+    const bool heap_mode = mode == "heapcount" || mode == "legacy-heapcount";
+    // The user's own settings stay as they were, in every build.
+    expect("COMPlus_gcServer", mode == "ws" ? "0" : "");
+    expect("COMPlus_GCHeapCount", mode == "legacy-heapcount" ? "2" : "");
+    if (!T::supported())
     {
-      check(env("DOTNET_gcServer") == "1", "server GC at " + std::to_string(n) + " threads");
-      check(env("DOTNET_GCHeapCount") == "4", "4 heaps at " + std::to_string(n) + " threads, got '" +
-                                                  env("DOTNET_GCHeapCount") + "'");
-      check(env("DOTNET_GCNoAffinitize") == "1", "GC threads not pinned at " + std::to_string(n) + " threads");
+      // No Thermo support: tuneRuntime() is a no-op.
+      expect("DOTNET_gcServer", mode == "server" ? "1" : "");
+      expect("DOTNET_GCHeapCount", mode == "heapcount" ? "2" : "");
+      expect("DOTNET_GCNoAffinitize", "");
+      expect("DOTNET_TieredPGO", "");
     }
     else
     {
-      check(env("DOTNET_gcServer").empty() && env("DOTNET_GCHeapCount").empty() &&
-                env("DOTNET_GCNoAffinitize").empty(),
-            "workstation GC (nothing set) at " + std::to_string(n) + " threads");
+      expect("DOTNET_TieredPGO", "0");
+      // Whether FASTag starts the server GC itself.
+      const bool fastag_server = mode != "ws" && mode != "server" &&
+                                 (threads >= T::SERVER_GC_MIN_THREADS || (heap_mode && threads > 1));
+      expect("DOTNET_gcServer", mode == "server" || fastag_server ? "1" : "");
+      expect("DOTNET_GCHeapCount", mode == "heapcount" ? "2" : (fastag_server && !heap_mode ? "4" : ""));
+      expect("DOTNET_GCNoAffinitize", fastag_server ? "1" : "");
     }
-    // Tiered PGO off at any thread count (a value the user set wins).
-    if (T::supported())
-      check(!env("DOTNET_TieredPGO").empty() || !env("COMPlus_TieredPGO").empty(), "DOTNET_TieredPGO set");
   }
 
   if (failures == 0) std::cout << "thermo_runtime_test: all checks passed\n";

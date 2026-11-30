@@ -3,15 +3,20 @@
 ## Unreleased
 
 - **Thermo .raw: peak memory back to the 1.16.5 level below 16 threads (#183).** 1.16.6 started the .NET runtime
-  that hosts Thermo's reader with the server GC (4 heaps) at any `-threads` above 1, which raised the peak memory
-  of a run by 0.3-0.6 GB (about 1.7x per run in the batch runs on a 224-core node at 4 and 8 threads). The server
-  GC now starts only from 16 threads on; with fewer, the workstation GC stays, as in 1.16.5. Output is unchanged.
-  Measured on one PXD001945 (CPTAC, LTQ Orbitrap Velos) and one PXD000561 (Pandey, Orbitrap Elite) run with
-  `-census -qc_out`, 3 runs each (CPU = user + system, per run): at 4 and 8 threads peak memory falls from
-  1.55-1.66 to 1.06-1.25 GB, CPU by 10-15 %, and wall time changes by -2 to +9 %; at 32 threads the server GC
-  still takes 7-25 % less wall time and 12-22 % less CPU, so it stays there. `DOTNET_gcServer` (or
-  `COMPlus_gcServer`) set by the user still decides. A bisect over the merges of 1.16.6 found no other change in
-  peak memory: as mzML the same runs peak at 0.18-0.21 GB in 1.16.5 and 1.16.6 alike.
+  that hosts Thermo's reader with the server GC (min(4, threads) heaps) at any `-threads` above 1, which raised the
+  peak memory of a .raw run by 0.3-0.6 GB (about 1.7x per run in the batch runs at 4 and 8 threads per run). The
+  server GC now starts only from 16 threads on; with fewer, the workstation GC stays, as in 1.16.5. Output is
+  byte-identical. Measured on one PXD001945 (CPTAC, LTQ Orbitrap Velos, ion-trap MS2) and one PXD000561 (Pandey,
+  Orbitrap Elite) .raw with `-census -qc_out`, medians of 3 runs, 1.16.6 -> now: at 4 threads peak memory 1.63 ->
+  1.06 GB (CPTAC) and 1.61 -> 1.20 GB (Pandey), CPU (user + system) 10.2 -> 9.4 s and 9.8 -> 8.5 s, wall time
+  2.74 -> 2.83 s and 2.51 -> 2.85 s; at 8 threads 1.62 -> 1.06 GB and 1.60 -> 1.27 GB, CPU 11.0 -> 10.5 s and
+  10.1 -> 9.9 s, wall 2.05 -> 2.15 s and 2.02 -> 2.34 s (1.16.5: 1.07-1.20 GB). In a batch that fills the cores the
+  lower CPU per run wins; a single run at 4-8 threads takes 3-16 % longer. At 16 threads the server GC took 3-9 % less
+  wall time for 0.28-0.54 GB more, at 32 threads 6-20 % less wall time and 12-22 % less CPU, so it stays there.
+  `DOTNET_gcServer` (or `COMPlus_gcServer`) set by the user still decides, and `DOTNET_GCHeapCount` (or
+  `COMPlus_GCHeapCount`) set alone still gives the server GC with that many heaps, as in 1.16.6. A bisect over the
+  merges of 1.16.6 found no other change in peak memory: as mzML the same runs peak at 0.19-0.21 GB in 1.16.5 and
+  1.16.6 alike.
 - **Tests: the node gate compares with 1.16.6, and older baselines work again (#178).** The tests that compare with
   `FASTAG_BASELINE_BIN` failed on main against the 1.11.0 binary. That binary lacks options the tests pass, and
   defaults have changed by design since 1.11.0 (ion-trap tolerance and the measured complement window in 1.15.5,

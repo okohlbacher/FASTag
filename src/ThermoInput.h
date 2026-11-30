@@ -134,18 +134,22 @@ namespace FASTag::Thermo
     SERVER_GC_MIN_THREADS threads, the server GC (DOTNET_gcServer=1) with
     serverGcHeaps(threads) = 4 heaps (DOTNET_GCHeapCount) whose GC threads are not
     pinned to cores (DOTNET_GCNoAffinitize=1) -- unless DOTNET_gcServer (or
-    COMPlus_gcServer) is set, which leaves the GC to the user. They change how
-    fast the reader runs, never what it reads. A no-op in a build without
-    Thermo support.
+    COMPlus_gcServer) is set, which leaves the GC to the user. A heap count
+    the user set (DOTNET_GCHeapCount or COMPlus_GCHeapCount) with more than
+    one thread asks for the server GC with that count at any thread count,
+    as in 1.16.6. They change how fast the reader runs, never what it reads.
+    A no-op in a build without Thermo support.
   */
   void tuneRuntime();
 
   /**
     @brief The fewest threads at which tuneRuntime() starts the server GC
-    (1.16.7, #183). Below, the workstation GC stays: at 4 and 8 threads it
-    took about 0.4-0.6 GB less peak memory and 5-15 % less CPU per run than
-    the server GC with 4 heaps, at a wall time 2 % shorter to 9 % longer; at
-    32 threads the server GC took 7-25 % less wall time and 14-28 % less CPU.
+    (1.16.7, #183). Below, the workstation GC stays, as in 1.16.5. On one
+    PXD001945 and one PXD000561 .raw (-census -qc_out), against the server GC
+    with 4 heaps: at 4 and 8 threads the workstation GC peaked 0.33-0.58 GB
+    lower and took 2-13 % less CPU, at 3-16 % more wall time; at 16 threads
+    the server GC took 3-9 % less wall time for 0.28-0.54 GB more; at 32
+    threads it took 6-20 % less wall time and 12-22 % less CPU.
   */
   constexpr int SERVER_GC_MIN_THREADS = 16;
 

@@ -78,13 +78,16 @@ namespace FASTag::Thermo
       // GC threads not pinned to cores. It pays only from
       // SERVER_GC_MIN_THREADS threads on (ThermoInput.h): with fewer, the
       // workstation GC stays, which used less memory and CPU per run there.
+      // A heap count the user set asks for the server GC (the runtime reads
+      // it only there), as in 1.16.6 at any thread count above one.
       const int heaps = serverGcHeaps(threads);
-      if (heaps > 0 && !userSet("DOTNET_gcServer"))
+      const bool heaps_asked = threads > 1 && userSet("DOTNET_GCHeapCount");
+      if ((heaps > 0 || heaps_asked) && !userSet("DOTNET_gcServer"))
       {
         setUnlessSet("DOTNET_gcServer", "1");
         char hex[16];
-        std::snprintf(hex, sizeof hex, "%x", heaps);  // the runtime reads it as hex
-        setUnlessSet("DOTNET_GCHeapCount", hex);
+        std::snprintf(hex, sizeof hex, "%x", heaps > 0 ? heaps : 4);  // the runtime reads it as hex
+        setUnlessSet("DOTNET_GCHeapCount", hex);   // never replaces the user's
         setUnlessSet("DOTNET_GCNoAffinitize", "1");
       }
     });
