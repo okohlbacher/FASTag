@@ -1,6 +1,6 @@
-// Whether the CLI can dump spectra (P4): asked once per CLI through the
-// backend's --helphelp probe (spectrum.rs spectrum_support). The CLI is the
-// app's own version (decision 19), which has -dump_spectrum; when it cannot
+// Whether the CLI can dump spectra (P4): asked once per CLI (spectrum.rs
+// spectrum_support, the version gate). The CLI of the app's own version
+// (decision 19) has -dump_spectrum; when it cannot
 // run, or is of another version, the Spectrum tab is hidden and the Tags
 // table's row action says SPECTRUM_NEEDS (GUI-DESIGN S5).
 

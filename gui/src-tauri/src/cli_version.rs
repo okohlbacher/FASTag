@@ -10,8 +10,10 @@
 // The version is read from `FASTag --version` ("FASTag 1.16.9 (OpenMS
 // 3.5.0)"), and from a TOPP "Version:" banner when the program does not
 // know --version, so an old program is still named by its version. The
-// answer is kept per binary (path, size and mtime): a binary replaced under
-// the same name, or another FASTAG_BIN, is asked again.
+// answer is kept per binary (key_of: path, size, mtime, and the file's
+// identity: device, inode and ctime on Unix, creation time and a hash of
+// its bytes on Windows): a binary replaced under the same name, or another
+// FASTAG_BIN, is asked again.
 //
 // What "the same version" means (same_version): the two strings are equal
 // once SemVer build metadata ("+...") is dropped. The x.y.z core must be
@@ -81,9 +83,32 @@ fn key_of(r: &Resolved) -> Key {
         use std::os::unix::fs::MetadataExt;
         (m.dev(), m.ino(), m.ctime(), m.ctime_nsec())
     });
+    // Windows keeps a file's creation time when it is written over, and a
+    // copy can keep its mtime: the content itself is hashed (a few ms for
+    // the CLI's executable).
     #[cfg(not(unix))]
-    let id = m.as_ref().and_then(|m| m.created().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| (0, 0, d.as_secs() as i64, i64::from(d.subsec_nanos())));
+    let id = m.as_ref().and_then(|m| m.created().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| {
+        (content_hash(&r.bin).unwrap_or(0), 0, d.as_secs() as i64, i64::from(d.subsec_nanos()))
+    });
     (r.bin.clone(), m.as_ref().map(|m| m.len()), m.and_then(|m| m.modified().ok()), id)
+}
+
+/// A hash of the bytes of @p p (std's SipHash; no cryptographic claim:
+/// it tells a replaced file from the one asked before).
+#[cfg_attr(unix, allow(dead_code))]
+fn content_hash(p: &std::path::Path) -> Option<u64> {
+    use std::hash::Hasher;
+    use std::io::Read;
+    let mut f = std::fs::File::open(p).ok()?;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    let mut buf = vec![0u8; 1 << 16];
+    loop {
+        let n = f.read(&mut buf).ok()?;
+        if n == 0 {
+            return Some(h.finish());
+        }
+        h.write(&buf[..n]);
+    }
 }
 
 /// `@p r --version`, once per binary (see CACHE).

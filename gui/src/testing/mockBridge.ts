@@ -166,8 +166,9 @@ export interface MockBridge extends FastagApi {
   // there, as in an installed FASTag); dataStatusCalls: how often it was asked.
   dataStatusResult: DataStatus
   dataStatusCalls: number
-  // The CLI's --helphelp options. The default is a CLI without
-  // -probe_input, as every released FASTag is.
+  // The CLI's --helphelp options. The default leaves out -probe_input, so a
+  // test turns the input check on by adding it (the shipped CLI lists it;
+  // one that cannot answer lists nothing).
   cliOptions: CliOptions
   // input path -> the probe's stdout (the CLI has -probe_input only when
   // cliOptions lists it); a path without one fails as the CLI does (exit 5).

@@ -356,6 +356,11 @@ pub async fn probe_input(app: AppHandle, input: String, fasta: Option<String>) -
                 reason: Some("superseded by a newer probe".into()),
             };
         }
+        // A program the app does not run (decision 19), or one that did not
+        // answer: its reason, not a generic "no -probe_input".
+        if let Err(why) = crate::cli_version::gate(&r) {
+            return ProbeRun { supported: false, ok: false, code: None, timed_out: false, stdout: String::new(), reason: Some(why) };
+        }
         probe_with(&r, &caps.options, &input, fasta.as_deref(), PROBE_TIMEOUT, &superseded)
     })
     .await

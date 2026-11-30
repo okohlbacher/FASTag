@@ -914,6 +914,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // Each failed job with its reason: the next job clears the log.
     const failures: Failure['reasons'] = []
     let failedCommand: string[] | undefined
+    // The job a program of another version was refused for (decision 19).
+    let versionStop: { input: string; text: string } | null = null
     // The last job of this batch that wrote its tags, and the last one run.
     let lastDone: string | undefined
     let lastRunJob: { input: string; ok: boolean } | undefined
@@ -1006,7 +1008,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         // 19): the backend refused it, and every later job would be refused
         // the same way, so the pass stops here with that one reason.
         if (!r.ok && r.code == null && VERSION_REFUSAL.test(r.message ?? '')) {
-          dispatch({ type: 'FAILURE', failure: { title: `Stopped before ${baseName(job.input)}`, reasons: [{ text: r.message ?? '' }] } })
+          // It never started: queued again, so Run remaining runs it.
+          dispatch({ type: 'BATCH_REQUEUE', input: job.input })
+          versionStop = { input: job.input, text: r.message ?? '' }
           ended.stopped = true
           ended.left = queue.length - i
           break
@@ -1049,8 +1053,19 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         dispatch({ type: 'BATCH_MISS', miss: { input: failedInputs[0] ?? lastRunJob.input, done } })
         setTab('results')
       }
+      // Stopped by a program of another version: that reason first, with any
+      // job of this pass that failed before it.
+      if (versionStop)
+        dispatch({
+          type: 'FAILURE',
+          failure: {
+            title: `Stopped before ${baseName(versionStop.input)}`,
+            reasons: [{ text: versionStop.text }, ...failures],
+            ...(failures.length ? { command: failedCommand, logOf: failures[0].input } : {})
+          }
+        })
       // A job that failed before the user cancelled the rest still failed.
-      if (failures.length > 0)
+      else if (failures.length > 0)
         dispatch({
           type: 'FAILURE',
           failure: {

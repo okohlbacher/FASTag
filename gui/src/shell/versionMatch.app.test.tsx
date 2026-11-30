@@ -153,6 +153,32 @@ describe('a program of another version is refused with one message', () => {
     expect(alert.textContent).toContain('Stopped before b.mzML')
     expect(alert.textContent).toContain(mismatch('1.16.6'))
     expect(alert.textContent).not.toMatch(/batch jobs failed/)
+    // b.mzML never started: it is queued again with c.mzML, and the next pass runs both.
+    await startBatch()
+    await waitFor(() => expect(mock.runCalls).toHaveLength(3))
+    expect(mock.runCalls[2].in).toBe('/d/b.mzML')
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(4))
+    expect(mock.runCalls[3].in).toBe('/d/c.mzML')
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+  })
+
+  it('a version refusal after a failed job: the banner keeps the version reason first, and the failed job with it', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML', '/d/c.mzML'])
+    await startBatch()
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    mock.failNextRun = mismatch('1.16.6')
+    await act(async () => mock.emitDone({ ok: false, code: 3, runId: 1 }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(2))
+    await flush()
+    expect(mock.runCalls).toHaveLength(2)
+    showView('batch')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Stopped before b.mzML')
+    expect(alert.textContent).toContain(mismatch('1.16.6'))
+    expect(alert.textContent).toContain('a.mzML')
   })
 
   it('focus while a probe is out: one probe at a time, and the newest answer wins', async () => {

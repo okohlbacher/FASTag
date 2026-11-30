@@ -1,9 +1,9 @@
 // The Spectrum tab's two backend commands (GUI-DESIGN S5 and 6.7, P4):
 //
-// - spectrum_support: whether the CLI has -dump_spectrum, read from the
-//   options its `--helphelp` lists. The CLI is the app's own version
-//   (decision 19, cli_version.rs), so it has; a CLI of another version is
-//   not asked, and the tab stays hidden, as when the CLI cannot start.
+// - spectrum_support: whether the CLI can dump spectra: the CLI of the app's
+//   own version has -dump_spectrum (decision 19, cli_version.rs: no option
+//   list is read). One of another version, or one that cannot run, is not
+//   asked, and the tab stays hidden.
 // - spectrum_peaks: `FASTag <the run's argv> -dump_spectrum <nativeId>`, the
 //   peaks FASTag tagged in one spectrum, under the run's own options. The
 //   JSON lines go to the renderer as text; src/spectrum/dump.ts is their one
@@ -39,9 +39,9 @@ pub const LRU_CAPACITY: usize = 64;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct SpectrumSupport {
-    /// --helphelp lists -dump_spectrum.
+    /// The CLI can dump spectra: it is the app's own version (decision 19).
     pub supported: bool,
-    /// --helphelp ran and listed options; false: the CLI could not be asked.
+    /// The CLI was asked (its version read); false: it could not be asked.
     pub probed: bool,
     pub detail: String,
 }
@@ -277,14 +277,17 @@ pub fn dump_of(
     // The environment the CLI is given is part of what it answers.
     let env = format!("{:?}\u{0}{:?}", r.data, taxonomy_dir(r));
     let key = format!("{}\u{0}{}\u{0}{:?}\u{0}{}\u{0}{}", bin_key(&r.bin), meta.len(), mtime, env, args.join("\u{0}"));
+    // Only the CLI of the app's own version (decision 19), also for a dump
+    // already kept: the binary may have been replaced since.
+    if r.source != "missing" {
+        crate::cli_version::gate(r)?;
+    }
     if let Some(hit) = lru.lock().map_err(|_| "the dump cache is poisoned")?.get(&key) {
         return Ok(SpectrumDump { cached: true, ..(*hit).clone() });
     }
     if r.source == "missing" {
         return Err("no FASTag binary".into());
     }
-    // Only the CLI of the app's own version (decision 19).
-    crate::cli_version::gate(r)?;
     let mut cmd = command(r);
     cmd.args(&args);
     let b = run_bounded(cmd, DUMP_TIMEOUT, DUMP_MAX_BYTES).map_err(|e| format!("cannot execute {}: {e}", r.bin.display()))?;
@@ -312,32 +315,21 @@ pub fn dump_of(
 pub struct SpectrumCache {
     // An Arc: the blocking task of a dump outlives the State borrow.
     lru: Arc<Mutex<Lru<Arc<SpectrumDump>>>>,
-    support: Mutex<Option<(String, SpectrumSupport)>>,
 }
 
 impl Default for SpectrumCache {
     fn default() -> Self {
-        SpectrumCache { lru: Arc::new(Mutex::new(Lru::new(LRU_CAPACITY))), support: Mutex::new(None) }
+        SpectrumCache { lru: Arc::new(Mutex::new(Lru::new(LRU_CAPACITY))) }
     }
 }
 
 // async + spawn_blocking: the version read and a dump start the CLI, and a sync
 // command would block the main thread meanwhile.
 #[tauri::command]
-pub async fn spectrum_support(app: AppHandle, state: tauri::State<'_, SpectrumCache>) -> Result<SpectrumSupport, String> {
+pub async fn spectrum_support(app: AppHandle) -> Result<SpectrumSupport, String> {
+    // No cache of its own: the version read is cached per binary (cli_version.rs).
     let r = resolve_binary(&app);
-    let key = bin_key(&r.bin);
-    if let Some((k, s)) = state.support.lock().map_err(|_| "the support cache is poisoned")?.as_ref() {
-        if *k == key {
-            return Ok(s.clone());
-        }
-    }
-    let s = tauri::async_runtime::spawn_blocking(move || support_of(&r)).await.map_err(|e| e.to_string())?;
-    // A CLI that could not be asked is asked again next time.
-    if s.probed {
-        *state.support.lock().map_err(|_| "the support cache is poisoned")? = Some((key, s.clone()));
-    }
-    Ok(s)
+    tauri::async_runtime::spawn_blocking(move || support_of(&r)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
