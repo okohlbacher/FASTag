@@ -171,7 +171,8 @@ export interface MockBridge extends FastagApi {
   // cliOptions lists it); a path without one fails as the CLI does (exit 5).
   probeOutputs: Record<string, string>
   // path -> its identity token now (drop.rs input_identity); unset: "id:<path>"
-  // for a path that exists (not /missing/), null for one that does not.
+  // for a path that exists (not /missing/); null: missing; "unreadable":
+  // there but its identity cannot be read.
   inputIdentities: Record<string, string | null>
   probeCalls: { input: string; fasta?: string | null }[]
   // Held probes answer only when releaseProbes() is called.
@@ -495,7 +496,10 @@ export function installMockBridge(): MockBridge {
     },
     commandOf: (call) => [mock.binaryInfo.bin, ...mockArgv(call)],
     // Every path exists but one whose name says it is missing.
-    inputIdentity: (path) => Promise.resolve(path in mock.inputIdentities ? mock.inputIdentities[path] : /missing/i.test(path) ? null : `id:${path}`),
+    inputIdentity: (path) => {
+      const t = path in mock.inputIdentities ? mock.inputIdentities[path] : /missing/i.test(path) ? null : `id:${path}`
+      return Promise.resolve(t === 'unreadable' ? { token: null, missing: false } : { token: t, missing: t == null })
+    },
     pathStatus: (paths) => Promise.resolve(paths.map((path) => ({ path, exists: !/missing/i.test(path), kind: /missing/i.test(path) ? null : ('file' as const) }))),
     commandLine: (params) => {
       const call = params as unknown as RunCall

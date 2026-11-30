@@ -232,6 +232,13 @@ export interface RunRecord {
   inputIdentity?: string | null
 }
 
+// What input_identity says of a path (fasta.rs InputIdentity).
+export interface InputIdentity {
+  token: string | null
+  // Nothing is at the path (as opposed to a file that cannot be read).
+  missing: boolean
+}
+
 // The reply of `run` (fastag.rs RunStarted). The run's events come on the
 // job's own Channel (RunEvent), never as global events.
 export interface RunStarted {
@@ -456,8 +463,8 @@ export interface FastagApi extends FeedbackApi {
   // Whether each path exists, and what it is (Setup step 2's "Not found").
   pathStatus: (paths: string[]) => Promise<PathStatus[]>
   // The identity token of the spectra file at a path now (drop.rs
-  // input_identity); null: gone or not a regular file.
-  inputIdentity: (path: string) => Promise<string | null>
+  // input_identity); no token: missing (nothing there) or unreadable.
+  inputIdentity: (path: string) => Promise<InputIdentity>
   // Export INI (ini.rs): the request a run would be given, through
   // `FASTag -ini <tmp> -write_ini <dest>`. Rejects with the CLI's reason.
   exportIni: (params: Record<string, unknown>, dest: string) => Promise<IniExport>

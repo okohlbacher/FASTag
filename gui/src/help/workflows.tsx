@@ -171,10 +171,11 @@ export const WORKFLOWS: HelpPage = {
             read, the report does not count them: the page says what the input check found in the first MS2 spectra
             of the file (&quot;Centroided (from the input check)&quot;, &quot;Profile …&quot;). MGF does not say whether its
             spectra are profile or centroided; FASTag reads them as centroided, and the page says so. The page says
-            &quot;not counted for this run&quot;, with the reason, when the input could not be checked: its file is gone, or is
-            no longer the file the run read (the run keeps the file&apos;s identity, so a copy moved over it counts as
-            another file even when it is older), or a saved QC report is opened on its own. Tooltips name the settings
-            as Settings does (Centroid profile spectra: Legacy), not by FASTag&apos;s option names. A Thermo .raw run is read as vendor centroids: FASTag
+            &quot;not counted for this run&quot;, with the reason, when the input could not be checked: its file is gone, cannot
+            be read, or is no longer the file the run read (the run keeps the file&apos;s identity, so a copy moved over it
+            counts as another file even when it is older; checked again whenever the run is shown or the window gets
+            the focus back), or a saved QC report is opened on its own. Tooltips name the settings as Settings does
+            (Centroid profile spectra: Legacy), not by FASTag&apos;s option names. A Thermo .raw run is read as vendor centroids: FASTag
             tags the centroided peaks the Thermo reader gives, whether the scans were acquired in profile or centroid
             mode. The reference values describe what was tagged (profile or centroided peaks), not how the scans were
             acquired. These are two data sets, not a normal range.

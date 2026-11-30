@@ -140,11 +140,19 @@ describe('#175 C-m7: the QC tooltips in the page notation', () => {
     // No option names in any QC tooltip (the wording rule): the tiles' and
     // every All values row's sentence.
     for (const r of rows) expect(prose(r.desc), r.key).not.toMatch(/(^|[\s(])-[a-z][a-z_]+/)
-    expect(prose('Profile MS2 was centroided under -pick_profile legacy.')).toBe('Profile MS2 was centroided under Centroid profile spectra: Legacy.')
-    expect(prose('Profile MS2 was centroided under -pick_profile off.')).toBe('Centroid profile spectra was off: FASTag did not centroid profile MS2.')
-    expect(prose('MS2 spectra were read under -ion_series by.')).toBe('MS2 spectra were read under Ion series: b/y ions.')
+    // A whole "… under -option value." sentence: the Settings label and choice.
+    expect(prose('Profile MS2 was centroided under -pick_profile legacy.')).toBe(
+      'Centroid profile spectra: Legacy (FASTag centroids the profile MS2 of mzPeak input; mzML and MGF are tagged as read).'
+    )
+    expect(prose('Profile MS2 was centroided under -pick_profile off.')).toBe('Centroid profile spectra: Off (FASTag did not centroid profile MS2).')
+    expect(prose('MS2 spectra were read under -ion_series by.')).toBe('Ion series: b/y ions.')
+    expect(prose('Precursors without a charge were tagged under -unknown_charge assume2.')).toBe('Precursors without a charge: Assume 2+.')
+    // After the CLI's connecting words, inside a sentence; no value taken that is no choice.
     expect(prose('The measured window was below -complement_tolerance, the lower bound.')).toBe('The measured window was below Complement tolerance, the lower bound.')
-    // Not an option of the app: left as it is.
+    expect(prose('Below -complement_tolerance for this run.')).toBe('Below Complement tolerance for this run.')
+    // A file name with an option-like word, and what is no option of the app: as they are.
+    expect(prose('The spectra were read from /tmp/my -pick_profile off.mzML.')).toBe('The spectra were read from /tmp/my -pick_profile off.mzML.')
+    expect(prose('The spectra were read from /data/Study -in sample.mzML.')).toBe('The spectra were read from /data/Study -in sample.mzML.')
     expect(prose('pH -1.5 and a -not_an_option')).toBe('pH -1.5 and a -not_an_option')
     const titles = qcTiles(rows, qcSummary(rows)).map((t) => t.title ?? '').join(' ')
     expect(titles).not.toMatch(/<=|\d%|\dT\d/)

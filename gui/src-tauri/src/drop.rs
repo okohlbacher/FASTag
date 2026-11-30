@@ -215,13 +215,24 @@ pub fn path_status(paths: Vec<String>) -> Vec<PathStatus> {
 
 /// The identity of the spectra file at @p path now (fasta.rs identity_token):
 /// Run QC compares it with the one the run's record holds before it says
-/// what the input check finds (#172). None: gone, or not a regular file.
-#[tauri::command]
-pub fn input_identity(path: String) -> Option<String> {
+/// what the input check finds (#172). No token: missing (nothing at the
+/// path), else unreadable or not a regular file.
+pub fn input_identity_of(path: &str) -> crate::fasta::InputIdentity {
     if path.trim().is_empty() {
-        return None;
+        return crate::fasta::InputIdentity { token: None, missing: true };
     }
-    crate::fasta::identity_token(Path::new(&path))
+    let p = Path::new(path);
+    let token = crate::fasta::identity_token(p);
+    let missing = token.is_none() && matches!(std::fs::symlink_metadata(p), Err(e) if e.kind() == std::io::ErrorKind::NotFound);
+    crate::fasta::InputIdentity { token, missing }
+}
+
+/// Off the main thread: a stalled share must not freeze the window.
+#[tauri::command]
+pub async fn input_identity(path: String) -> crate::fasta::InputIdentity {
+    tauri::async_runtime::spawn_blocking(move || input_identity_of(&path))
+        .await
+        .unwrap_or(crate::fasta::InputIdentity { token: None, missing: false })
 }
 
 /// Sort the dropped @p paths by kind. The first file of a kind that takes
@@ -494,24 +505,32 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let input = dir.join("run.mzML");
         std::fs::write(&input, "<mzML>profile!</mzML>").unwrap();
-        let at_start = input_identity(text(&input));
+        let tok = |p: &Path| input_identity_of(&text(p));
+        let at_start = tok(&input).token;
         assert!(at_start.is_some());
         // The same file, untouched: the same identity.
-        assert_eq!(input_identity(text(&input)), at_start);
-        // A copy of the same size, made earlier (its mtime an hour back).
+        assert_eq!(tok(&input).token, at_start);
+        let mtime = std::fs::metadata(&input).unwrap().modified().unwrap();
+        // A copy of the same size and the same mtime (as cp -p or a sync tool
+        // leaves it, or an older one): only its file number tells it apart.
         let copy = dir.join("copy.mzML");
-        std::fs::write(&copy, "<mzML>centroid</mzML>").unwrap();
-        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
-        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(hour_ago).unwrap();
+        std::fs::write(&copy, "<mzML>profile!</mzML>").unwrap();
+        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(mtime).unwrap();
         std::fs::rename(&copy, &input).unwrap();
-        let after = input_identity(text(&input));
+        let after = tok(&input).token;
         assert!(after.is_some());
         assert_ne!(after, at_start, "the moved-over copy reads as the run's input");
-        // Gone, a folder, an empty path: no identity.
+        // The same file rewritten in place, same size, its mtime restored:
+        // the hashed head tells it apart.
+        let before = tok(&input).token;
+        std::fs::write(&input, "<mzML>centroid</mzML>").unwrap();
+        std::fs::File::options().write(true).open(&input).unwrap().set_modified(mtime).unwrap();
+        assert_ne!(tok(&input).token, before, "a same-size rewrite with its mtime restored");
+        // Gone: missing; a folder, an empty path: no token.
         std::fs::remove_file(&input).unwrap();
-        assert_eq!(input_identity(text(&input)), None);
-        assert_eq!(input_identity(text(&dir)), None);
-        assert_eq!(input_identity(String::new()), None);
+        assert_eq!(tok(&input), crate::fasta::InputIdentity { token: None, missing: true });
+        assert_eq!(tok(&dir), crate::fasta::InputIdentity { token: None, missing: false });
+        assert!(input_identity_of("").missing);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

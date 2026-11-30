@@ -25,10 +25,13 @@ interface Probed {
   changed?: true
   // The run shown: its input is no longer there.
   gone?: true
+  // The run shown: the identity of its input could not be read, so nothing
+  // says it is the file the run read.
+  unchecked?: true
 }
 
 /// What the inspector knows of the probe of a path.
-export type ProbeState = 'none' | 'pending' | 'ok' | 'failed' | 'changed' | 'gone'
+export type ProbeState = 'none' | 'pending' | 'ok' | 'failed' | 'changed' | 'gone' | 'unchecked'
 
 /// A path the CLI's probe reads (InputProbe.cpp: .mzML, .mzpeak, .mgf); any
 /// other (.raw, .d) is not probed for the run shown.
@@ -219,24 +222,41 @@ export function useInspector(o: {
   // batch checks retry too).
   const shownKey = shown ? `${shown}\u0000${shownSince ?? ''}\u0000${shownIdentity ?? ''}` : ''
   const useForm = !!shown && shown === input && shownSince == null && shownIdentity == null
-  const [shownProbes, setShownProbes] = useState<Record<string, Probed>>({})
+  // visit: when it was last checked; known: the probe's answer for the
+  // recorded identity, kept while the file is another one (a restored file
+  // needs no second probe).
+  const [shownProbes, setShownProbes] = useState<Record<string, Probed & { visit?: number; known?: ProbeReport }>>({})
   const [shownRetry, setShownRetry] = useState<{ key: string; n: number }>({ key: '', n: 0 })
-  const shownProbed = !!shownKey && shownKey in shownProbes
+  // Each time the run is shown again, and when the window gets the focus
+  // back, the file is checked again (a cached answer may be about a file
+  // replaced since, or a restored one may count again).
+  const [shownVisit, setShownVisit] = useState(0)
+  useEffect(() => {
+    if (shownKey) setShownVisit((v) => v + 1)
+  }, [shownKey, focusCount])
+  const shownCached = shownKey ? shownProbes[shownKey] : undefined
+  const shownFresh = !!shownCached && shownCached.visit === shownVisit
   const formBusy = !!formInFlight || (!!input && !!caps?.probeInput && !(input in probes))
   const retries = shownRetry.key === shownKey ? shownRetry.n : 0
   useEffect(() => {
-    if (!shownKey || useForm || shownProbed || !caps?.probeInput || formBusy) return
+    if (!shownKey || useForm || shownFresh || !caps?.probeInput || formBusy) return
     let live = true
+    const visit = shownVisit
+    const known = shownCached?.report ?? shownCached?.known
     const settle = (p: Probed): void => {
-      if (live) setShownProbes((m) => ({ ...m, [shownKey]: p }))
+      if (live) setShownProbes((m) => ({ ...m, [shownKey]: { ...p, visit, known: p.report ?? known } }))
     }
     // Is the file at the path still the one the run read? By its identity
-    // when the record has one; else (older records) by its mtime against
-    // the run's start; else it is taken as it is.
-    const still = async (): Promise<'same' | 'changed' | 'gone'> => {
-      if (shownIdentity != null && typeof window.fastag.inputIdentity === 'function') {
+    // when the record has one; a failed check is no evidence (unchecked).
+    // Else (older records) by its mtime against the run's start; else it is
+    // taken as it is.
+    const still = async (): Promise<'same' | 'changed' | 'gone' | 'unchecked'> => {
+      if (shownIdentity != null) {
+        if (typeof window.fastag.inputIdentity !== 'function') return 'unchecked'
         const now = await window.fastag.inputIdentity(shown).catch(() => undefined)
-        if (now !== undefined) return now == null ? 'gone' : now === shownIdentity ? 'same' : 'changed'
+        if (!now) return 'unchecked'
+        if (now.token == null) return now.missing ? 'gone' : 'unchecked'
+        return now.token === shownIdentity ? 'same' : 'changed'
       }
       if (shownSince != null && typeof window.fastag.pathStatus === 'function') {
         const st = await window.fastag.pathStatus([shown]).catch(() => null)
@@ -245,10 +265,13 @@ export function useInspector(o: {
       }
       return 'same'
     }
+    const notSame = (v: 'changed' | 'gone' | 'unchecked'): Probed => (v === 'gone' ? { gone: true } : v === 'changed' ? { changed: true } : { unchecked: true })
     void (async () => {
       const before = await still()
       if (!live) return
-      if (before !== 'same') return settle(before === 'gone' ? { gone: true } : { changed: true })
+      if (before !== 'same') return settle(notSame(before))
+      // The same file as when it was last probed: that answer stands.
+      if (known) return settle({ report: known })
       try {
         const r = await window.fastag.probeInput(shown, null)
         if (!live) return
@@ -259,7 +282,7 @@ export function useInspector(o: {
         // Replaced while it was read: its answer is not the run's input.
         const after = r.supported && r.ok ? await still() : 'same'
         if (!live) return
-        if (after !== 'same') return settle(after === 'gone' ? { gone: true } : { changed: true })
+        if (after !== 'same') return settle(notSame(after))
         settle(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) })
       } catch (e: unknown) {
         settle({ error: e instanceof Error ? e.message : String(e) })
@@ -268,7 +291,8 @@ export function useInspector(o: {
     return () => {
       live = false
     }
-  }, [shownKey, useForm, shownProbed, caps?.probeInput, formBusy, retries])
+    // shownCached: read for its report only (shownFresh decides a re-run).
+  }, [shownKey, useForm, shownFresh, shownVisit, caps?.probeInput, formBusy, retries])
   const shownEntry: Probed | undefined = !shown ? undefined : useForm ? probes[input] : shownProbes[shownKey]
 
   // The FASTA: debounced, and only a path that names a FASTA file.
@@ -335,6 +359,8 @@ export function useInspector(o: {
           ? 'changed'
           : shownEntry.gone
             ? 'gone'
+            : shownEntry.unchecked
+              ? 'unchecked'
             : shownEntry.report?.status === 'ok'
             ? 'ok'
             : 'failed',

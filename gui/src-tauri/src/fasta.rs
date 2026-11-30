@@ -258,14 +258,56 @@ pub fn identity_of_file(path: &Path) -> Option<FileIdentity> {
     Some(FileIdentity { path: canon.to_string_lossy().into_owned(), dev, ino, len: m.len(), mtime_ns: mtime_ns(&m) })
 }
 
-/// The identity of the regular file at @p path (identity_of_file) as one
-/// opaque token, "<dev>:<ino>:<len>:<mtime_ns>": exact in the renderer,
-/// whose numbers would round 64-bit file numbers and nanoseconds. A file
-/// moved over the path has another file number even when its mtime is
-/// older. None: missing or not a regular file (a Bruker .d folder).
+/// How much of the head and of the tail of a spectra file its identity token
+/// hashes (identity_token).
+const TOKEN_SAMPLE: u64 = 1 << 20;
+
+/// The identity of the regular file at @p path as one opaque token,
+/// "<dev>:<ino>:<len>:<mtime_ns>:<sha256 of its first and last MiB>",
+/// exact in the renderer, whose numbers would round 64-bit file numbers and
+/// nanoseconds. A file moved over the path has another file number even when
+/// its mtime is older; the hashed head and tail tell apart a same-size
+/// rewrite whose mtime was restored, a coarse-mtime (FAT) filesystem and one
+/// without file numbers (dev and ino 0). All from one handle. None: missing,
+/// unreadable, or not a regular file (a Bruker .d folder).
 pub fn identity_token(path: &Path) -> Option<String> {
-    identity_of_file(path).map(|i| format!("{}:{}:{}:{}", i.dev, i.ino, i.len, i.mtime_ns))
+    use sha2::Digest;
+    let canon = std::fs::canonicalize(path).ok()?;
+    let mut f = open_file(&canon).ok()?;
+    let m = f.metadata().ok()?;
+    if !m.file_type().is_file() {
+        return None;
+    }
+    let (dev, ino) = file_id(&f, &m);
+    let len = m.len();
+    let mut h = sha2::Sha256::new();
+    let mut buf = vec![0u8; TOKEN_SAMPLE.min(len) as usize];
+    f.read_exact(&mut buf).ok()?;
+    h.update(&buf);
+    if len > TOKEN_SAMPLE {
+        let tail = TOKEN_SAMPLE.min(len - TOKEN_SAMPLE);
+        f.seek(SeekFrom::Start(len - tail)).ok()?;
+        let mut t = vec![0u8; tail as usize];
+        f.read_exact(&mut t).ok()?;
+        h.update(&t);
+    }
+    let digest = h.finalize();
+    let hex: String = digest.iter().take(16).map(|b| format!("{b:02x}")).collect();
+    Some(format!("{dev}:{ino}:{len}:{}:{hex}", mtime_ns(&m)))
 }
+
+/// What input_identity says of a path: its token, or why there is none.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct InputIdentity {
+    pub token: Option<String>,
+    /// Nothing is at the path (as opposed to a file that cannot be read).
+    pub missing: bool,
+}
+
+/// The token a record holds when its input changed while the run read it:
+/// it matches no file.
+pub const CHANGED_DURING_RUN: &str = "changed-during-run";
 
 /// The file at @p path itself, not canonicalized: opened once without
 /// following a final symlink (open_file), its identity from that handle and

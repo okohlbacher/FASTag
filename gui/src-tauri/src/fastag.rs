@@ -1309,6 +1309,13 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     let rec_batch = params.batch.clone();
     let rec_databases = dbs.clone();
     let rec_input_identity = input_identity.clone();
+    let rec_input_path = {
+        let p = PathBuf::from(&params.input);
+        match (&cwd, p.is_relative()) {
+            (Some(d), true) => d.join(&p),
+            _ => p,
+        }
+    };
     let run_marker = marker.clone();
     // The outputs whose identity the run commits when it ends with exit 0:
     // its tags table (fasta.rs, the alignment) and the files Open may open
@@ -1357,7 +1364,12 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             rec.databases = rec_databases;
             rec.tags_identity = tags_identity;
             rec.open_identities = open_identities;
-            rec.input_identity = rec_input_identity;
+            // The input as the run ended: one that changed while the run
+            // read it is no file Run QC may describe (#172).
+            rec.input_identity = match (&rec_input_identity, crate::fasta::identity_token(&rec_input_path)) {
+                (Some(a), Some(b)) if *a != b => Some(crate::fasta::CHANGED_DURING_RUN.to_string()),
+                _ => rec_input_identity,
+            };
             record_run(&d, &rec, &end.log);
         }
     });

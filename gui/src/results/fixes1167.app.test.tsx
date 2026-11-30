@@ -172,6 +172,43 @@ describe('#172: profile or centroided from the input check', () => {
     })
   }
 
+  for (const [what, setup] of [
+    ['the identity check fails', (m: ReturnType<typeof installMockBridge>) => (m.inputIdentity = () => Promise.reject(new Error('io')))],
+    ['the file is there but cannot be read', (m: ReturnType<typeof installMockBridge>) => (m.inputIdentities['/old/a.mzML'] = 'unreadable')]
+  ] as const) {
+    it(`identity: ${what}: no evidence, not counted, and why (not the mtime fallback)`, async () => {
+      const mock = installMockBridge()
+      mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+      withProbe(mock)
+      mock.probeOutputs['/old/a.mzML'] = ecoliProbe
+      mock.history = [recWith('id:/old/a.mzML')]
+      setup(mock)
+      await renderColdApp(mock)
+      await openHistoryRun()
+      await waitFor(() => expect(strip()).toContain('Its input file could not be read to check that it is still the one the run read.'))
+      expect(mock.probeCalls.map((c) => c.input)).not.toContain('/old/a.mzML')
+    })
+  }
+
+  it('identity: checked again when the window gets the focus back (a replaced file, then the original restored)', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+    withProbe(mock)
+    mock.probeOutputs['/old/a.mzML'] = ecoliProbe
+    mock.history = [recWith('id:/old/a.mzML')]
+    await renderColdApp(mock)
+    await openHistoryRun()
+    await waitFor(() => expect(strip()).toContain(CENTROIDED))
+    mock.inputIdentities['/old/a.mzML'] = 'id:replaced'
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(strip()).toContain('Its input file is no longer the one the run read'))
+    mock.inputIdentities['/old/a.mzML'] = 'id:/old/a.mzML'
+    await act(async () => void window.dispatchEvent(new Event('focus')))
+    await waitFor(() => expect(strip()).toContain(CENTROIDED))
+    // The same file as before: its answer stands, no second probe.
+    expect(mock.probeCalls.filter((c) => c.input === '/old/a.mzML')).toHaveLength(1)
+  })
+
   it('identity: a file replaced while the input check read it: its answer is dropped', async () => {
     const mock = installMockBridge()
     mock.reportFiles['/d/a.qc.tsv'] = qcTsv

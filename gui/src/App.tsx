@@ -232,7 +232,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const shownState = inspector.shownProbe
   // Kept by value: a new object each render would rebuild the Overview.
   const shownSpectrumTypes = useMemo<SpectrumEvidence>(
-    () => (shownState === 'pending' || shownState === 'changed' || shownState === 'gone' ? shownState : spectrumTypesOf(shownSpectra, shownFormat)),
+    () => (shownState === 'pending' || shownState === 'changed' || shownState === 'gone' || shownState === 'unchecked' ? shownState : spectrumTypesOf(shownSpectra, shownFormat)),
     [shownState, shownFormat, shownSpectra?.probed, shownSpectra?.centroid, shownSpectra?.profile, shownSpectra?.typeUnknown]
   )
   // The checks before a batch (M1): each file not run yet, probed as a
