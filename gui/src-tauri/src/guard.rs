@@ -119,9 +119,9 @@ fn rename_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
 /// The last resort on a volume with neither a no-replace rename nor hard
 /// links (exFAT on macOS, FUSE): @p to created new (O_EXCL: a file that
 /// appears first wins and is never touched), the part copied into it, the
-/// part removed. ponytail: a crash mid-copy leaves a partial file at the new
-/// name (never an older file's loss); a no-replace rename on such volumes
-/// would avoid the copy.
+/// part removed. The documented trade-off (#174; gui/README "Exports on exFAT
+/// and FUSE", Help faq-export-partial): a crash mid-copy leaves a partial file
+/// at the new name, never an older file's loss, and Cancel does not stop it.
 fn copy_noreplace(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(to)?;
     let done = std::fs::File::open(from).and_then(|mut i| std::io::copy(&mut i, &mut out)).and_then(|_| out.sync_all());
