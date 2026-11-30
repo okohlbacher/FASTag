@@ -139,7 +139,8 @@ export const columnTitle = (c: string): string | undefined => HEAD_TITLE[c]
 export const CONF_PCT = new Set(['min_conf', 'mean_conf'])
 export function confPct(c: string): string {
   const t = c.trim()
-  if (t === '' || !Number.isFinite(Number(t))) return c
+  // A decimal number only (not 0x1, Infinity): any other text as it is.
+  if (!/^-?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(t)) return c
   return (Number(t) * 100).toFixed(1)
 }
 

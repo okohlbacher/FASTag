@@ -1413,10 +1413,10 @@ export default function SetupForm({
     ) : waitingBasic.length > 0 && waitedInputs.length > 0 ? (
       <p className="hint settings-wait" role="note" tabIndex={-1}>
         {andList(waitingBasic.map(humanName))} {waitingBasic.length === 1 ? 'waits' : 'wait'} for {andList(waitedInputs.map(inputName))} in Inputs:{' '}
-        {waitingBasic.length === 1 ? 'it shows' : 'they show'} here once {waitedInputs.length === 1 ? 'it is' : 'they are'} added.{' '}
+        {waitingBasic.length === 1 ? 'it shows' : 'they show'} here once {waitedInputs.length === 1 ? 'it has its file' : 'they have their files'}.{' '}
         {waitedInputs.map((m) => (
           <button key={m} type="button" className="link small" onClick={() => addWaited(m)}>
-            Add {inputName(m)}
+            {ti.addable.includes(m) ? `Add ${inputName(m)}` : `Go to ${inputName(m)}`}
           </button>
         ))}
       </p>

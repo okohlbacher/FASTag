@@ -1372,7 +1372,7 @@ export const SPECIES: HelpPage = {
           The ranking names each taxon by its scientific name, as the taxonomy the run used has it (the one shipped
           with FASTag holds scientific names only). For about 40 organisms that proteomics samples often come from,
           the tab adds the common English name in brackets, for example Homo (humans) or Saccharomyces cerevisiae
-          (baker&apos;s yeast); a genus is named for the whole genus, as Canis (wolves, dogs and jackals). Other taxa
+          (baker&apos;s yeast); a genus is named for the whole genus, as Canis (wolves, dogs, coyotes and jackals). Other taxa
           have no common name here.
         </p>
       )

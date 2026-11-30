@@ -157,7 +157,7 @@ function RawRows({ report }: { report: Report }): JSX.Element {
       <div className="qc-all-bar">
         <input type="search" aria-label={`Filter the rows of ${baseName(report.path)}`} placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
         <ExportShown
-          spec={{ name: exportName(report.path, 'rows_shown'), head: ['section', 'key', 'value', 'n', 'description'], row: (i) => [rows[i].section, rows[i].key, rows[i].value, rows[i].n == null ? '' : String(rows[i].n), rows[i].description] }}
+          spec={{ name: exportName(report.path, 'rows_shown'), head: ['section', 'key', 'value', 'n', 'description'], row: (i) => [rows[i].section, rows[i].key, rows[i].value, rows[i].n == null ? '-' : String(rows[i].n), rows[i].description] }}
           ids={() => rows.map((_, i) => i)}
         />
       </div>
@@ -298,7 +298,7 @@ function Digest({ report }: { report: Report }): JSX.Element {
           ]}
         />
       </div>
-      <RawRows report={report} />
+      <RawRows key={report.path} report={report} />
     </section>
   )
 }
@@ -399,7 +399,7 @@ function Label({ report }: { report: Report }): JSX.Element {
         </table>
       )}
       <Sentences rows={[...section(report, 'nlabel').filter((x) => x.key.endsWith('.share')), ...heavy.filter((x) => x.key === 'gate')]} />
-      <RawRows report={report} />
+      <RawRows key={report.path} report={report} />
     </section>
   )
 }
@@ -529,7 +529,7 @@ function MassGap({ report }: { report: Report }): JSX.Element {
           </span>
         </div>
       )}
-      <RawRows report={report} />
+      <RawRows key={report.path} report={report} />
     </section>
   )
 }
@@ -691,7 +691,7 @@ function Alkylation({ report, title = 'Alkylation' }: { report: Report; title?: 
             ? `${tagTested(c.format)} The placement call is not validated and the combination is a rule of this version.`
             : PLACEMENT_UNTESTED}
       </p>
-      <RawRows report={report} />
+      <RawRows key={report.path} report={report} />
     </section>
   )
 }

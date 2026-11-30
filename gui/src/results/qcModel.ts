@@ -192,7 +192,7 @@ export const prose = (t: string): string =>
     // A share ("20%"), not "%20" or "5%v/v".
     .replace(/(\d)%(?=$|[\s,;:)]|\.(?:\s|$))/g, '$1 %')
     // A whole ISO timestamp as a word: its fraction kept, Z said as UTC.
-    .replace(/(^|[\s(])(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?(Z)?(?=$|[\s.,;)])/g, (_m, pre: string, d: string, h: string, f?: string, z?: string) => `${pre}${d} ${h}${f ?? ''}${z ? ' UTC' : ''}`)
+    .replace(/(^|[\s(])(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?(Z)?(?=$|[\s,;)]|\.(?:\s|$))/g, (_m, pre: string, d: string, h: string, f?: string, z?: string) => `${pre}${d} ${h}${f ?? ''}${z ? ' UTC' : ''}`)
 
 /// "2010-06-15T19:01:07Z" as "2010-06-15 19:01".
 export const shortTime = (t: string): string => {

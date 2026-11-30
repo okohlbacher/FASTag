@@ -45,6 +45,9 @@ describe('#175 B-3: the Digest tab exports its rows', () => {
     // The rows the filter shows, in their order: section, key and value as the table has them.
     const dom = [...digest.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].slice(0, 3).map((td) => td.textContent))
     expect(lines.slice(1).map((l) => l.split('\t').slice(0, 3))).toEqual(dom)
+    // n as the file writes it: "-" where the table shows "–".
+    const ns = [...digest.querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td')[3].textContent!.replace('–', '-'))
+    expect(lines.slice(1).map((l) => l.split('\t')[3])).toEqual(ns)
   })
 })
 
@@ -56,7 +59,7 @@ describe('#175 B-5 D4: the Identifiability triage Settings card says what its fi
     await act(async () => showStep(3))
     const card = document.querySelector<HTMLElement>('#step-3 .settings')!
     const note = card.querySelector<HTMLElement>('.settings-wait')
-    expect(note?.textContent).toMatch(/^ID q-value and Triage E-value wait for Identifications in Inputs: they show here once it is added\./)
+    expect(note?.textContent).toMatch(/^ID q-value and Triage E-value wait for Identifications in Inputs: they show here once it has its file\./)
     await click(within(note!).getByRole('button', { name: 'Add Identifications' }))
     await flush()
     expect(document.activeElement?.id).toBe('p-census_ids')
@@ -69,6 +72,8 @@ describe('#175 C-M5: the confidence columns of the Tags table on one scale', () 
     expect(confPct('0.636')).toBe('63.6')
     expect(confPct('1')).toBe('100.0')
     expect(confPct('-')).toBe('-')
+    expect(confPct('0x1')).toBe('0x1')
+    expect(confPct('.5')).toBe('50.0')
     expect(columnTitle('min_conf')).toMatch(/in percent, on the scale of Residue conf\. \(%\); the file holds it from 0 to 1/)
   })
 })
@@ -96,7 +101,7 @@ describe('#175 C-m2: common names beside the scientific ones', () => {
     expect(commonName('Homo')).toBe('humans')
     expect(commonName('Escherichia')).toBeNull()
     // A genus is named for the whole genus, not one species in it.
-    expect(commonName('Canis')).toBe('wolves, dogs and jackals')
+    expect(commonName('Canis')).toBe('wolves, dogs, coyotes and jackals')
     const report = {
       path: '/x.species.tsv',
       empty: false,
@@ -123,6 +128,7 @@ describe('#175 C-m7: the QC tooltips in the page notation', () => {
     expect(prose('The spectra were read from Run<=5%20-2026-11-30T13:00:00Z.mzML.')).toBe('The spectra were read from Run<=5%20-2026-11-30T13:00:00Z.mzML.')
     expect(prose('Started 2026-11-30T13:00:00.124Z.')).toBe('Started 2026-11-30 13:00:00.124 UTC.')
     expect(prose('The spectra were read from sample 20%.mzML.')).toBe('The spectra were read from sample 20%.mzML.')
+    expect(prose('The spectra were read from 2026-11-30T13:00:00Z.mzML.')).toBe('The spectra were read from 2026-11-30T13:00:00Z.mzML.')
     const rows = velosQc
       .split('\n')
       .slice(1)
