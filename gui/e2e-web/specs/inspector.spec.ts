@@ -13,7 +13,7 @@ test('ion-trap probe: the Da red flag before the run, fixed in one click (focus 
   await page.getByRole('button', { name: 'Choose file…' }).click()
   const flag = checkNamed(page, /^Red flag: Ion-trap MS2 with a 20 ppm tolerance/)
   await expect(flag).toBeVisible()
-  await expect(flag).toContainText('From the probe.')
+  await expect(flag).toContainText('From the input check.')
   await expect(page.getByText(/Instrument: LTQ Orbitrap XL/)).toBeVisible()
   const run = page.getByRole('button', { name: 'Run', exact: true })
   await expect(run).toBeDisabled()

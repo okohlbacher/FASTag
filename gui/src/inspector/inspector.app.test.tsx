@@ -129,7 +129,7 @@ describe('inspector before a run', () => {
     await flush()
     expect(mock.probeCalls).toEqual([{ input: IN, fasta: null }])
     const flag = checkItem(/^Red flag: Ion-trap MS2 with a 20 ppm tolerance/)
-    expect(flag.textContent).toContain('From the probe.')
+    expect(flag.textContent).toContain('From the input check.')
     expect(screen.getByText(/Instrument: LTQ Orbitrap XL/)).toBeDefined()
     expect(within(checksBefore()).getAllByRole('listitem')).toHaveLength(3)
     expect(summary()).toBe('Checks before the run: 1 red flag, 2 warnings.')

@@ -131,6 +131,17 @@ export interface Tile {
   warn?: boolean
 }
 
+/// A sentence of the CLI's report (its description column) as the page's
+/// tooltips say it (C-m7 of the 1.16.5 UI test): "≤" and "≥" for "<=" and
+/// ">=", a space before "%", a timestamp without its "T". The report's own
+/// text is not changed (CLI output stays identical).
+export const prose = (t: string): string =>
+  t
+    .replace(/<=/g, '≤')
+    .replace(/>=/g, '≥')
+    .replace(/(\d)%/g, '$1 %')
+    .replace(/\b(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}(?::\d{2})?)(?:\.\d+)?Z?\b/g, '$1 $2')
+
 /// "2010-06-15T19:01:07Z" as "2010-06-15 19:01".
 export const shortTime = (t: string): string => {
   const m = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})/.exec(t)
@@ -162,6 +173,7 @@ export function qcTiles(rows: Row[], summary: SummaryItem[], probe: SpectrumType
       t.title = [s.title, serial && `Serial number ${serial}.`, start && `Started ${start}.`].filter(Boolean).join(' ')
     } else if ((s.label === 'Serial' || s.label === 'Started') && has('Instrument')) continue
     else if (s.label === 'Isobaric kit') t.low = s.value === 'Not assessable' || s.value.startsWith('Ambiguous')
+    if (t.title) t.title = prose(t.title)
     out.push(t)
   }
   const red = num(get('redundancy_share')?.value)

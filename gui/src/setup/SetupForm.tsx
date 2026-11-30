@@ -8,6 +8,7 @@
 // While a run is in flight, a locked summary of what it uses.
 
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import { BRIEF_HINT, SECTIONS, SECTION_OF, PARAM_BY_NAME, type Dependency, type Section, UNIT_PARAMS, choiceText, defaultText, uiOf, dependsOf, forcedValue, humanName, inertDependency, masterSet, masters, recipeNote, unknownParams, unitOf, unplacedParams } from '../paramLayout'
 import ParamField, { type ParamValue } from '../ParamField'
 import { disclosure } from '../disclosure'
@@ -533,7 +534,9 @@ export default function SetupForm({
           </span>
         )}
         <span id={`${id}-d`} className="product-note">
-          {why}
+          {/* A column has no file to show: what it holds, in view, not only in
+              the label's tooltip (C-m14 of the 1.16.5 UI test). */}
+          {why ?? (p.column ? p.what : null)}
         </span>
         {p.param === 'alkylation_out' && on && !!alkylationShort(values) && (
           <button type="button" className="link small" onClick={raiseExtension}>
@@ -1375,6 +1378,50 @@ export default function SetupForm({
     </>
   )
 
+  // Basic fields that wait for an input of step 2 (ID q-value and Triage
+  // E-value wait for Identifications): not shown, so Settings says what
+  // they wait for, with the way to add it (B-5 D4 of the 1.16.5 UI test,
+  // doc/GUI-WORKFLOWS.md W6), never an empty card.
+  const waitingBasic = task.basic.filter(waitsOnShownFile)
+  const waitedInputs = [
+    ...new Set(
+      waitingBasic.flatMap((n) => {
+        const d = inertDependency(n, values)
+        return d ? masters(d).filter((m) => shownHere.has(m)) : []
+      })
+    )
+  ]
+  const inputName = (m: string): string => INPUTS[m]?.label ?? productLabel(m) ?? humanName(m)
+  const andList = (xs: string[]): string => (xs.length < 2 ? (xs[0] ?? '') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`)
+  const addWaited = (m: string): void => {
+    flushSync(() => {
+      if (ti.addable.includes(m)) session.revealInput(m)
+      session.setStep(2)
+    })
+    const el = document.getElementById(`p-${m}`)
+    el?.scrollIntoView?.({ block: 'center' })
+    el?.focus()
+  }
+  // In Batch mode an input of one file only (Identifications) cannot be
+  // added: said so, with no button.
+  const batchOnly = batch ? waitedInputs.filter((m) => INPUTS[m]?.oneFileOnly) : []
+  const waitNote =
+    waitingBasic.length > 0 && batchOnly.length > 0 ? (
+      <p className="hint settings-wait" role="note">
+        {andList(waitingBasic.map(humanName))} {waitingBasic.length === 1 ? 'waits' : 'wait'} for {andList(batchOnly.map(inputName))}. {INPUTS[batchOnly[0]]?.oneFileOnly}
+      </p>
+    ) : waitingBasic.length > 0 && waitedInputs.length > 0 ? (
+      <p className="hint settings-wait" role="note">
+        {andList(waitingBasic.map(humanName))} {waitingBasic.length === 1 ? 'waits' : 'wait'} for {andList(waitedInputs.map(inputName))} in Inputs:{' '}
+        {waitingBasic.length === 1 ? 'it shows' : 'they show'} here once {waitedInputs.length === 1 ? 'it is' : 'they are'} added.{' '}
+        {waitedInputs.map((m) => (
+          <button key={m} type="button" className="link small" onClick={() => addWaited(m)}>
+            Add {inputName(m)}
+          </button>
+        ))}
+      </p>
+    ) : null
+
   const settingsStep = body(
     3,
     <>
@@ -1386,6 +1433,7 @@ export default function SetupForm({
       )}
       <div className="settings">
         {task.basic.filter((n) => !waitsOnShownFile(n)).map((n) => field(n, { brief: ruleBrief(task.help[n]) }))}
+        {waitNote}
         {task.settingsNote && (
           <p className="hint settings-note" role="note">
             {task.settingsNote}

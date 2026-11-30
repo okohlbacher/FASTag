@@ -305,7 +305,7 @@ export const TASKS: readonly Task[] = [
     basic: ['subsample_fraction'],
     optionalInputs: ['taxdb'],
     help: {
-      subsample_fraction: 'All spectra; on a share too few cysteines may vote.'
+      subsample_fraction: 'All spectra, so that enough cysteines vote.'
     },
     outputs: ['out', 'digest_out', 'label_out', 'alkylation_out', 'glyco_out', 'species_out'],
     productNotes: {

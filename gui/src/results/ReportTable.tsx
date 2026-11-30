@@ -21,7 +21,7 @@ import { evidenceText, isKitCallKey, kitCallOf, reporterChannels, unassessedKits
 import { SHIFT_MIN_DA, shortlistFacts } from './overview'
 import { UnshiftedLine, listedGap } from './unshifted'
 import TriageOverview, { NO_IDS } from './TriagePanel'
-import { OBSERVED_SHARE, QC_HOW_TO_READ, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumTypes } from './qcModel'
+import { OBSERVED_SHARE, QC_HOW_TO_READ, prose, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumTypes } from './qcModel'
 import { BarChart, ResolutionChart, StackChart } from './QcCharts'
 import { QC_SECTION, QC_TILE_SECTION, focusHeading } from './tileLinks'
 import { IconChevron } from '../icons'
@@ -682,7 +682,7 @@ function AllValues({ groups, path }: { groups: QcGroup[]; path: string }): JSX.E
                 <tbody>
                   {lines.map((l, i) => (
                     // The row's sentence is its tooltip, not a column.
-                    <tr key={`${l.key}-${i}`} title={l.desc || undefined}>
+                    <tr key={`${l.key}-${i}`} title={l.desc ? prose(l.desc) : undefined}>
                       <th scope="row">{l.label}</th>
                       <td className="mono">{l.value}</td>
                       <td className="muted">{l.n && l.n !== '-' && l.n !== n ? `of ${isNum(l.n) ? fmtInt(Number(l.n)) : l.n}` : ''}</td>

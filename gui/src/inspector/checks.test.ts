@@ -43,7 +43,7 @@ describe('preStartChecks (from the probe)', () => {
   it('ion-trap MS2 at 20 ppm: a red flag whose fix is the 0.5 Da preset, and ion trap is detected', () => {
     const r = pre(iontrapProbe)
     expect(r.notChecked).toBeNull()
-    expect(r.detected).toMatchObject({ family: 'ion-trap', preset: 'iontrap-cid', text: 'LTQ Orbitrap XL', source: 'the probe' })
+    expect(r.detected).toMatchObject({ family: 'ion-trap', preset: 'iontrap-cid', text: 'LTQ Orbitrap XL', source: 'the input check' })
     const flag = r.checks.find((c) => c.id === 'iontrap-ppm')!
     expect(flag.level).toBe('flag')
     expect(flag.fix).toEqual({ label: 'Use Ion trap CID 0.5 Da', instrument: 'iontrap-cid' })
@@ -76,7 +76,7 @@ describe('preStartChecks (from the probe)', () => {
     const hybrid = iontrapProbe.replace('"electron":2000,"hybrid":0', '"electron":0,"hybrid":2000')
     const auto = pre(hybrid, { ...da, ion_series: 'auto' }).checks.find((c) => c.id === 'electron')!
     expect(auto.title).toBe('Hybrid activation')
-    expect(auto.detail).toMatch(/Hybrid ion series by reads the hybrid spectra as b\/y ions only/)
+    expect(auto.detail).toMatch(/With Ion series “auto” and Hybrid ion series “by”, FASTag reads the hybrid spectra as b\/y ions only/)
     expect(auto.detail).toMatch(/EThcD preset/)
     expect(auto.fix).toEqual({ label: 'Read ETD as c/z, EThcD as both (Ion series auto, Hybrid both)', params: { ion_series: 'auto', ion_series_hybrid: 'both' } })
     expect(ids(pre(hybrid, { ...da, ...auto.fix!.params } as Record<string, string>).checks)).toEqual(['warn:stale-index'])
@@ -350,7 +350,7 @@ describe('Ecoli_MS2_small.mzML: the checks before and after the run agree', () =
   it('before the run: no preset is detected, and 20 ppm is questioned, not recommended', () => {
     const r = pre(ecoliProbe)
     expect(r.notChecked).toBeNull()
-    expect(r.detected).toMatchObject({ family: 'hybrid-ion-trap', preset: null, text: 'LTQ Orbitrap XL', source: 'the probe' })
+    expect(r.detected).toMatchObject({ family: 'hybrid-ion-trap', preset: null, text: 'LTQ Orbitrap XL', source: 'the input check' })
     expect(ids(r.checks)).toEqual(['warn:hybrid-ppm'])
     const w = r.checks[0]
     expect(w.detail).toContain('do not say which')

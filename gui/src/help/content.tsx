@@ -747,7 +747,7 @@ export const RESULTS: HelpPage = {
             <tr><td>Extended</td><td>1 when the tag grew beyond its seed (<L to="tags-seed">extension</L>).</td></tr>
             <tr><td>Gapped</td><td>1 when the tag crosses a missing peak (<L to="tags-gapped">gapped tag</L>).</td></tr>
             <tr><td>E-value</td><td>The score; lower is better (<L to="results-evalue">E-value</L>).</td></tr>
-            <tr><td>Min. conf., Mean conf.</td><td>The weakest and the average observed-step score, 0 to 1 (<L to="results-conf">residue confidence</L>).</td></tr>
+            <tr><td>Min. conf., Mean conf.</td><td>The weakest and the average observed-step score, 0 to 1 in the file; the Tags table shows them in percent, the scale of Residue conf. (%) (<L to="results-conf">residue confidence</L>).</td></tr>
             <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database, a run of this app lists up to 3 proteins per tag (it asks FASTag for 3; a table written on the command line can name more, and all of them are shown). The cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists the ones the table names. The columns Proteins (position) and Gene hold the proteins the table names, Proteins (n) counts every protein that holds the tag in the orientation the Database hit column reports; they can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags provided it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
             <tr><td>Database q-value</td><td>q_db, only with an <G to="gloss-entrapment">entrapment database</G> (<L to="results-nofdr">see below</L>).</td></tr>
             <tr><td>ProForma, Residue conf., USI</td><td>Optional columns: <L to="param-proforma">ProForma</L> and <L to="param-usi_collection">USI</L> are checked in Outputs &amp; run of Generate tags; <L to="param-res_conf">Per-residue confidence</L> is set in Settings, under Tagging.</td></tr>
@@ -835,7 +835,9 @@ export const RESULTS: HelpPage = {
             within a tag, but are not probabilities that a residue is correct.
           </p>
           <p>
-            With <L to="param-res_conf">per-residue confidence</L>, the scores are also written on a 0–100 scale.
+            With <L to="param-res_conf">per-residue confidence</L>, the scores are also written on a 0–100 scale. The
+            Tags table shows Min. conf. and Mean conf. on that scale too, in percent (63.6 for 0.636 in the file), so
+            the three columns read alike; exports keep the file's values.
             The two residues across a missing peak share one score: there is no independent evidence for their
             order. That step counts once in Mean conf., even though its score appears twice in the residue list.
           </p>
@@ -1359,6 +1361,18 @@ export const SPECIES: HelpPage = {
           (porcine trypsin), Bos (bovine serum, BSA), Homo (keratin from handling), and rabbit, chicken, sheep and horse
           (Oryctolagus, Gallus, Ovis, Equus; reagents and antibodies). The mark is a hint: such a genus can also
           collect counts shared with a close relative. Confirm a suspected contaminant with a database search.
+        </p>
+      )
+    },
+    {
+      id: 'species-common-names',
+      title: 'Common names',
+      body: (
+        <p>
+          The ranking names each taxon by its scientific name, as the NCBI taxonomy shipped with FASTag has it (it
+          holds scientific names only). For about 40 organisms that proteomics samples often come from, the tab adds
+          the common English name in brackets, for example Homo (humans) or Saccharomyces cerevisiae (baker&apos;s
+          yeast). Other taxa have no common name here.
         </p>
       )
     },

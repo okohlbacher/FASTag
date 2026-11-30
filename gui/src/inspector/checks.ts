@@ -465,7 +465,7 @@ export function preStartChecks(o: {
           ? `All ${a.of.toLocaleString('en-US')} MS2 spectra probed were activated by ETD or ECD. Ion series auto reads them as c/z ions, and the species report counts b/y tags only: it will be empty. Run species detection on a collisionally activated run instead.`
           : `${cz.toLocaleString('en-US')} of ${a.of.toLocaleString('en-US')} MS2 spectra probed were activated by ETD or ECD. Ion series auto reads them as c/z ions, and the species report counts b/y tags only, so it rests on the other ${pct(a.of - cz, a.of)}.`,
         faq: 'faq-inspector',
-        source: 'the probe and the settings'
+        source: 'the input check and the settings'
       })
     }
   }
@@ -483,7 +483,7 @@ export function preStartChecks(o: {
       title: 'FASTag could not read this file',
       detail: `Reading the file before the run failed (${o.probeError}); a run would most likely stop with the same error. Check that the file exists, can be read and is a complete spectra file, then choose Check again, or Run anyway.`,
       faq: 'faq-inspector',
-      source: 'the probe'
+      source: 'the input check'
     })
     return { checks, detected: null, notChecked: null, pending: false }
   } else if (o.probeError) notChecked = `Not checked before the run: the probe failed (${o.probeError}).`
@@ -500,7 +500,7 @@ export function preStartChecks(o: {
       title: 'No MS2 spectra',
       detail: `The probe found ${sp.ms1 ?? 0} MS1 and no MS2 spectra. FASTag tags MS2 spectra only, so this run would write no tags.`,
       faq: 'faq-no-ms2',
-      source: 'the probe'
+      source: 'the input check'
     })
   }
   const acq = probe.acquisition
@@ -515,7 +515,7 @@ export function preStartChecks(o: {
       title: 'Raw DIA: tagged with a warning',
       detail: `The acquisition check calls it ${acq.mode} (${acq.why}). DIA input is set to Warn, so FASTag tags it anyway, but its MS2 "precursors" are isolation windows that mix several peptides: the tags get wrong flanks and complements. Generate pseudo-DDA spectra with DIAspeXtract first (diaTracer also works for .d).`,
       faq: 'faq-raw-dia',
-      source: 'the probe and the settings',
+      source: 'the input check and the settings',
       command: diaspextract(probe.input ?? o.input)
     })
   } else if (acq?.refuse && policy === 'off') {
@@ -525,7 +525,7 @@ export function preStartChecks(o: {
       title: 'Raw DIA: not checked by the run',
       detail: `The probe calls it ${acq.mode} (${acq.why}). DIA input is set to Off, so the run does not check the acquisition and tags the isolation windows as precursors.`,
       faq: 'faq-raw-dia',
-      source: 'the probe and the settings'
+      source: 'the input check and the settings'
     })
   } else if (acq?.refuse) {
     checks.push({
@@ -534,7 +534,7 @@ export function preStartChecks(o: {
       title: 'Raw DIA: FASTag will not tag this file',
       detail: `The acquisition check calls it ${acq.mode} (${acq.why}). Its MS2 "precursors" are isolation windows that mix several peptides. Generate pseudo-DDA spectra with DIAspeXtract first (diaTracer also works for .d), then run FASTag on that file.`,
       faq: 'faq-raw-dia',
-      source: 'the probe',
+      source: 'the input check',
       command: diaspextract(probe.input ?? o.input)
     })
   } else if (acq?.warn && policy !== 'off') {
@@ -544,14 +544,14 @@ export function preStartChecks(o: {
       title: `Acquisition: ${acq.mode}`,
       detail: `${acq.why}. If this is raw DIA, its tags have wrong flanks and complements; generate pseudo-DDA spectra with DIAspeXtract first.`,
       faq: 'faq-raw-dia',
-      source: 'the probe'
+      source: 'the input check'
     })
   }
 
   const facts: Partial<ProbeInstrument> = probe.instrument ?? {}
   const family = familyOf(facts)
   const preset = presetFor(family)
-  const detected: Detected = { family, text: instrumentText(facts), preset, source: 'the probe' }
+  const detected: Detected = { family, text: instrumentText(facts), preset, source: 'the input check' }
   // The MS2's filter strings say ITMS and -tolerance_by_analyzer is on (the
   // CLI default): the run tags those spectra at -fragment_tolerance_itms
   // whatever the fragment tolerance (RunQC::factsOf reads the same filter
@@ -572,7 +572,7 @@ export function preStartChecks(o: {
       title: `Ion-trap MS2 with a ${tolOf(values)} ppm tolerance: tagged at ${itmsTol} Da`,
       detail: `The filter strings of ${facts.ms2FilterItms} probed MS2 of ${instrumentText(facts) ?? 'this instrument'} say ITMS (read in the ion trap). Tolerance by analyser is on, so FASTag tags them at ${itmsTol} Da; the placement and mass-shift reports use the ${tolOf(values)} ppm fragment tolerance. ${presetText(IONTRAP)} is the preset for them.`,
       faq: 'faq-tolerance-warning',
-      source: 'the probe',
+      source: 'the input check',
       fix: { label: `Use ${presetText(IONTRAP)}`, instrument: IONTRAP.id }
     })
   } else if (family === 'ion-trap' && unit === 'ppm') {
@@ -584,7 +584,7 @@ export function preStartChecks(o: {
         facts.ms2FilterItms ? ` (the filter strings of ${facts.ms2FilterItms} probed MS2 say ITMS)` : ''
       }. A ppm tolerance finds almost no tags on ion-trap spectra; ${presetText(IONTRAP)} is the preset for them.`,
       faq: 'faq-tolerance-warning',
-      source: 'the probe',
+      source: 'the input check',
       fix: { label: `Use ${presetText(IONTRAP)}`, instrument: IONTRAP.id }
     })
   } else if (family === 'hybrid-ion-trap' && unit === 'ppm') {
@@ -601,7 +601,7 @@ export function preStartChecks(o: {
         runDefault ? ` (the run's only instrument configuration names the ${facts.ms2Analyzer}, but no MS2 spectrum references it)` : ''
       }. If they are ion-trap MS2, a ${tolOf(values)} ppm tolerance finds almost no tags; ${presetText(IONTRAP)} is the preset for them. The run checks the peak spacing and says so after it.`,
       faq: 'faq-tolerance-warning',
-      source: 'the probe',
+      source: 'the input check',
       fix: { label: `Use ${presetText(IONTRAP)}`, instrument: IONTRAP.id }
     })
   }
@@ -619,7 +619,7 @@ export function preStartChecks(o: {
           : 'FASTag does not centroid profile mzML: centroid them first (e.g. msconvert with the vendor peakPicking filter), or convert the run to mzPeak, which FASTag centroids on read.'
       }`,
       faq: 'faq-no-tags',
-      source: 'the probe'
+      source: 'the input check'
     })
   }
   // A warning, not a red flag (a deviation from GUI-DESIGN S1, which lists
@@ -637,7 +637,7 @@ export function preStartChecks(o: {
           ? 'The file was changed after it was indexed, or it is damaged. FASTag finds the spectra by reading the whole file once more; if a spectrum cannot be read, the run stops with an error. Re-indexing an intact file (for example with OpenMS FileConverter) skips that pass.'
           : 'FASTag finds the spectra by reading the whole file once more, which takes a little longer. Indexing the file (for example with OpenMS FileConverter) skips that pass.',
       faq: 'faq-stale-index',
-      source: 'the probe'
+      source: 'the input check'
     })
   }
   // Electron (ETD, ECD) and hybrid (EThcD, ETciD) spectra are judged
@@ -651,16 +651,16 @@ export function preStartChecks(o: {
     const how =
       series === 'auto'
         ? noActivationMeta(o.input)
-          ? 'This file carries no activation per spectrum, so Ion series auto reads them as b/y ions'
-          : 'Ion series auto with Hybrid ion series by reads the hybrid spectra as b/y ions only'
-        : 'Ion series by reads them as b/y ions'
+          ? 'This file carries no activation per spectrum, so Ion series “auto” reads them as b/y ions'
+          : 'With Ion series “auto” and Hybrid ion series “by”, FASTag reads the hybrid spectra as b/y ions only'
+        : 'With Ion series “by”, FASTag reads them as b/y ions'
     checks.push({
       id: 'electron',
       level: 'warn',
       title: wrong.electron ? 'Electron activation' : 'Hybrid activation',
       detail: `${n.toLocaleString('en-US')} of ${act.of.toLocaleString('en-US')} MS2 spectra probed were activated by ${what}. ${how}, and their tags are unreliable. ${etdAdvice(o.input, wrong.hybrid)}`,
       faq: 'faq-inspector',
-      source: 'the probe',
+      source: 'the input check',
       fix: etdFix(o.input, wrong.hybrid)
     })
   }
@@ -672,7 +672,7 @@ export function preStartChecks(o: {
       title: 'The FASTA has no decoys',
       detail: `${(fa.proteins ?? 0).toLocaleString('en-US')} proteins and no decoy entries. A search with these settings needs a target-decoy database, or an engine that adds the decoys.`,
       faq: 'faq-inspector',
-      source: 'the probe'
+      source: 'the input check'
     })
   }
   return { checks, detected, notChecked: null, pending: false }

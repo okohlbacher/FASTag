@@ -83,10 +83,11 @@ const LABEL: Record<string, string> = {
   extended: 'Extended',
   gapped: 'Gapped',
   evalue: 'E-value',
-  // Two scales, each named in its header: the step scores 0–1, the
-  // per-residue confidence (-res_conf) in percent.
-  min_conf: 'Min. conf. (0–1)',
-  mean_conf: 'Mean conf. (0–1)',
+  // One scale (C-M5 of the 1.16.5 UI test): the step scores, which the
+  // file holds from 0 to 1, shown in percent as the per-residue confidence
+  // (-res_conf) is written (confPct).
+  min_conf: 'Min. conf. (%)',
+  mean_conf: 'Mean conf. (%)',
   fasta_hit: 'Database hit',
   // -fasta_proteins (the GUI asks for 3 with every filter database): the
   // Database hit cell names the first protein; these hold them all.
@@ -118,8 +119,8 @@ const HEAD_TITLE: Record<string, string> = {
   extended: 'The tag grew beyond its seed (Extension).',
   gapped: 'The tag spells two residues from one summed mass (a gap).',
   evalue: EVALUE_TITLE,
-  min_conf: 'The weakest step score of the tag, from 0 to 1 (higher: a better mass fit and stronger peaks; not a probability, and I and L have the same mass). A score of the whole tag, not the per-residue confidence.',
-  mean_conf: 'The average step score of the tag, from 0 to 1 (higher: a better mass fit and stronger peaks; not a probability, and I and L have the same mass). A score of the whole tag, not the per-residue confidence.',
+  min_conf: 'The weakest step score of the tag, in percent, on the scale of Residue conf. (%); the file holds it from 0 to 1 (higher: a better mass fit and stronger peaks; not a probability, and I and L have the same mass). A score of the whole tag.',
+  mean_conf: 'The average step score of the tag, in percent, on the scale of Residue conf. (%); the file holds it from 0 to 1 (higher: a better mass fit and stronger peaks; not a probability, and I and L have the same mass). A score of the whole tag.',
   fasta_hit: 'Whether the tag occurs in the protein database the run was given.',
   db_proteins: 'The database proteins the tag occurs in, with its position.',
   db_genes: 'The genes of those proteins.',
@@ -132,6 +133,15 @@ const HEAD_TITLE: Record<string, string> = {
   q_db: 'The estimated false-match rate of the database filter at this E-value, calibrated on the entrapment database.'
 }
 export const columnTitle = (c: string): string | undefined => HEAD_TITLE[c]
+
+/// The step scores (min_conf, mean_conf: 0 to 1 in the file) in percent,
+/// one decimal, as the table shows them; any other text as it is.
+export const CONF_PCT = new Set(['min_conf', 'mean_conf'])
+export function confPct(c: string): string {
+  const t = c.trim()
+  if (t === '' || !Number.isFinite(Number(t))) return c
+  return (Number(t) * 100).toFixed(1)
+}
 
 // Not shown until ticked under Columns: the tag says its length, the two
 // confidence columns sum up the per-residue ones.
@@ -1110,7 +1120,14 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
             const c = row[j] ?? ''
             const name = columns[j] ?? ''
             // tags-10: with a CLI without -dump_spectrum the scan is plain text and its tooltip says why.
-            const hitTitle = name === 'fasta_hit' ? dbHitTitle(c, dbCellsOf(columns, row)) : name === 'spectrum' && spectrum?.state === 'no' && c !== '' ? `${c}\n${SPECTRUM_NEEDS}.` : c
+            const hitTitle =
+              name === 'fasta_hit'
+                ? dbHitTitle(c, dbCellsOf(columns, row))
+                : name === 'spectrum' && spectrum?.state === 'no' && c !== ''
+                  ? `${c}\n${SPECTRUM_NEEDS}.`
+                  : CONF_PCT.has(name) && confPct(c) !== c
+                    ? `${confPct(c)} % (${c.trim()} in the file)`
+                    : c
             return (
               <div className={`rt-cell${numeric.has(name) ? ' n' : ''}${SEQ_COLUMNS.has(name) ? ' seq' : ''}`} role="gridcell" key={j} title={hitTitle} aria-label={hitTitle}>
                 {name === 'evalue' ? (
@@ -1142,6 +1159,8 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
                     )}
                     {fitMiddle(spectrumHint(c) || c, width(name) - (specIcon ? SPEC_ICON_W : 0))}
                   </>
+                ) : CONF_PCT.has(name) ? (
+                  fitMiddle(confPct(c), width(name), charW(name))
                 ) : (
                   fitMiddle(c, width(name), charW(name))
                 )}

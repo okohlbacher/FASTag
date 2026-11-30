@@ -64,7 +64,7 @@ describe('ResultsTable', () => {
     render(<ResultsTable path="/d/x.tags.tsv" />)
     await screen.findByText('Showing 1 of 1')
     expect(mock.resultsQueryCalls.map((c) => c.view.sort)).toEqual([{ column: 'evalue', desc: false }])
-    expect(screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-label'))).toEqual(['Spectrum', 'Tag', 'E-value', 'Min. conf. (0–1)', 'Mean conf. (0–1)'])
+    expect(screen.getAllByRole('columnheader').map((h) => h.getAttribute('aria-label'))).toEqual(['Spectrum', 'Tag', 'E-value', 'Min. conf. (%)', 'Mean conf. (%)'])
   })
 
   it('fits the default tags columns in about 840 px, and words the hits as the filter does', async () => {

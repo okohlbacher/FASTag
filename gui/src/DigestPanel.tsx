@@ -142,12 +142,25 @@ function Stat({ label, children, big = false }: { label: string; children: React
   )
 }
 
+/// Every row of a Digest-tab report, with a filter and Export shown rows…
+/// (B-3 of the 1.16.5 UI test: the digest, label, alkylation and mass-gap
+/// sections export as every other result table does).
 function RawRows({ report }: { report: Report }): JSX.Element {
+  const [filter, setFilter] = useState('')
+  const q = filter.trim().toLowerCase()
+  const rows = q ? report.rows.filter((r) => [r.section, r.key, r.value, r.n ?? '', r.description].some((c) => String(c).toLowerCase().includes(q))) : report.rows
   return (
     <details className="raw">
       <summary>
         All {fmt(report.rows.length)} report rows of <span className="mono">{report.path}</span>
       </summary>
+      <div className="qc-all-bar">
+        <input type="search" aria-label={`Filter the rows of ${baseName(report.path)}`} placeholder="Filter" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <ExportShown
+          spec={{ name: exportName(report.path, 'rows_shown'), head: ['section', 'key', 'value', 'n', 'description'], row: (i) => [rows[i].section, rows[i].key, rows[i].value, rows[i].n == null ? '' : String(rows[i].n), rows[i].description] }}
+          ids={() => rows.map((_, i) => i)}
+        />
+      </div>
       {/* Focusable: it scrolls, and nothing in it takes focus. */}
       <div className="tablewrap" tabIndex={0} role="region" aria-label="Report rows">
         <table>
@@ -161,7 +174,7 @@ function RawRows({ report }: { report: Report }): JSX.Element {
             </tr>
           </thead>
           <tbody>
-            {report.rows.map((r, i) => (
+            {rows.map((r, i) => (
               <tr key={i}>
                 <td>{r.section}</td>
                 <td className="mono">{r.key}</td>

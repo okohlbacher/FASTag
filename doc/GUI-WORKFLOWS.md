@@ -171,7 +171,8 @@ other option is under Advanced. *Generated* from `tasks.ts` (`about`,
 - W6: ID q-value (`census_ids_fdr`) and Triage E-value
   (`census_triage_evalue`) act only on identifications: until
   Identifications (`census_ids`) are added in Inputs, Settings says that
-  they wait for them.
+  they wait for them, with **Add Identifications** (it opens the input on
+  Inputs). In Batch mode it says that Batch mode does not take them.
 - W4: Spectra to read is a share, 0 = all (the default). W7 reads all
   spectra; a share reads faster, but too few cysteines may vote for an
   alkylation call.
