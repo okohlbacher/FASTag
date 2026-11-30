@@ -42,9 +42,10 @@ import {
 
 export { appendLog } from './logStore'
 
-/// The backend's refusal of a FASTag program of another version
-/// (cli_version.rs refusal, decision 19).
-const VERSION_REFUSAL = /It runs only with the program of its own version\./
+/// The backend's refusal of a FASTag program of another version, or of one
+/// that cannot run (cli_version.rs refusal and gate, decision 19): every
+/// later job of a batch would be refused the same way.
+const VERSION_REFUSAL = /It runs only with the program of its own version\.|^The FASTag program \(.*\) cannot run: /
 export type { BatchEnd, Evidence, Failure, LastRun, Reports, Results, Shown } from './runReducer'
 
 // TOPPBase prints this epilogue on stdout at every exit, after a refusal on

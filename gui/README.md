@@ -234,7 +234,8 @@ program of version 1.16.9."): the probe reports it (`BinaryInfo.versionMismatch`
 the title-bar chip and the message above Run), and `launch` (Run, a batch job,
 a History Re-run), the option listing behind the input check and
 `-data_paths`, the Spectrum tab and Export INI refuse to start it. The answer
-is kept per binary (path, size, mtime) and asked again when it changes; the
+is kept per binary (path, size, mtime, and device, inode and ctime on Unix
+or creation time and a hash of the bytes on Windows) and asked again when it changes; the
 window probes again whenever it gets the focus. There are no code paths for
 older CLIs: no option is left out for one, and no dialog qualifies its
 promises for one.
