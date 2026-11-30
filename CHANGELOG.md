@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.8 (unreleased)
 
 - **Desktop app on Windows: Cancel and "Cancel run and quit" let the run roll back (#173).** On macOS and Linux
   Cancel sends SIGTERM first, so FASTag removes its temporary files and, inside its final renames, puts the earlier
