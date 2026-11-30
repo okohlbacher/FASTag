@@ -265,10 +265,12 @@ namespace FASTag
     @param[out] out the spectrum
     @param[out] index its index in the run
     @param[out] pick_result Centroid::apply()'s result for it
+    @param[out] settings when not nullptr, the run's settings (its instrument:
+      the run default of -tolerance_by_analyzer, #182)
     @return false when no spectrum has that ID
     @throw OpenMS::Exception::BaseException the reader's error
   */
   bool readMzPeakSpectrumById(const std::string& path, int threads, const std::string& native_id,
                               Centroid::Policy picking, OpenMS::MSSpectrum& out, std::size_t& index,
-                              int& pick_result);
+                              int& pick_result, OpenMS::ExperimentalSettings* settings = nullptr);
 }

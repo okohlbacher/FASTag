@@ -248,6 +248,24 @@ namespace FASTag::RunQC
     return f;
   }
 
+  bool isIonTrap(const MSSpectrum& s, const InstrumentMap& map)
+  {
+    return factsOf(s, map).analyzer == Analyzer::ITMS;
+  }
+
+  Analyzer lastAnalyzerOf(const Instrument& ins)
+  {
+    Analyzer a = Analyzer::UNKNOWN;
+    Int order = std::numeric_limits<Int>::min();
+    for (const MassAnalyzer& m : ins.getMassAnalyzers())
+      if (m.getOrder() >= order)
+      {
+        order = m.getOrder();
+        a = analyzerFromType(m.getType());
+      }
+    return a;
+  }
+
   // ---- resolution ----------------------------------------------------------
 
   std::vector<ResolutionPoint> measureResolution(const MSSpectrum& profile, const ResolutionRules& rules)

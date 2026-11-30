@@ -61,6 +61,31 @@ ck "mzML run tags 139 ion-trap MS2" "$(itms "$OUT/m.log")" "139"
 run p -in "$OUT/all.mzpeak" -out "$OUT/p.tsv" -threads 4
 ck "mzPeak run exits 0" "$?" "0"
 ck "mzPeak run logs its probe pass" "$(grep -c '^Tolerance by analyzer: mzPeak probe pass' "$OUT/p.log")" "1"
+
+# D (#182). -dump_spectrum classes an archive's spectrum as the run tags it, the run's instrument included: an
+# archive written from a copy without filter strings whose only configuration names an ion trap. The run
+# classes its MS2 by the run instrument alone (all 139 ion trap, or none when the archive keeps no analyzer);
+# the dump of a spectrum must give it the same tolerance.
+grep -v '<userParam name="filter string"' "$MZ" \
+  | sed 's/accession="MS:1000484" name="orbitrap"/accession="MS:1000264" name="ion trap"/' > "$OUT/itnf.mzML"
+run dw -in "$OUT/itnf.mzML" -out "$OUT/dw.tsv" -out_spectra "$OUT/itnf.mzpeak" \
+    -tag_length 2 -fragment_tolerance 1 -fragment_tolerance_unit Da -max_evalue 0 -tolerance_by_analyzer off -threads 4
+ck "run-default archive write exits 0" "$?" "0"
+run dr -in "$OUT/itnf.mzpeak" -out "$OUT/dr.tsv" -threads 4
+ck "run-default archive run exits 0" "$?" "0"
+ND=$(itms "$OUT/dr.log")
+case "$ND" in
+  139) DWANT='"tolerance":0.5,"tolerance_unit":"Da"' ;;
+  0) DWANT='"tolerance":20,"tolerance_unit":"ppm"'; echo "  note: the archive keeps no run instrument; dump checked at ppm" ;;
+  *) DWANT="(run classed $ND of 139)" ;;
+esac
+for DID in "controllerType=0 controllerNumber=1 scan=11461" \
+           "$(grep -o '<spectrum id="[^"]*"' "$MZ" | sed -n '70p' | sed 's/.*id="//; s/"$//')"; do
+  ck "dump of '$DID' at the run's tolerance" \
+     "$("$BIN" -in "$OUT/itnf.mzpeak" -dump_spectrum "$DID" 2>"$OUT/dd.err" | grep -o '"tolerance":[^,]*,"tolerance_unit":"[^"]*"')" \
+     "$DWANT"
+done
+
 N=$(itms "$OUT/p.log")
 if [ "$N" = "0" ]; then
   # No analyzer in the archive (OpenMS without #10955): exactly the tags of -tolerance_by_analyzer off.
