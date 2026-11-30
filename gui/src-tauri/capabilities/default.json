@@ -43,6 +43,7 @@
     "allow-denovo-export",
     "allow-folder-spectra-list",
     "allow-path-status",
+    "allow-input-identity",
     "allow-taxdb-info",
     "allow-taxonomy-status",
     "allow-data-status",

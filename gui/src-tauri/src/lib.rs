@@ -183,6 +183,7 @@ pub fn run() {
             denovo::denovo_export,
             drop::folder_spectra_list,
             drop::path_status,
+            drop::input_identity,
             species::taxdb_info,
             species::taxonomy_status,
             data::data_status,

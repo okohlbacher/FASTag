@@ -19,13 +19,16 @@ import type { DataStatus, TaxonomyStatus } from '../types'
 interface Probed {
   report?: ProbeReport
   error?: string
-  // The run shown: its input was modified after the run started, so a probe
-  // now would not describe what the run read (it is not probed).
+  // The run shown: its input is not the file the run read (another identity,
+  // or modified after the run started), so a probe now would not describe
+  // it (it is not probed, or its answer is dropped).
   changed?: true
+  // The run shown: its input is no longer there.
+  gone?: true
 }
 
 /// What the inspector knows of the probe of a path.
-export type ProbeState = 'none' | 'pending' | 'ok' | 'failed' | 'changed'
+export type ProbeState = 'none' | 'pending' | 'ok' | 'failed' | 'changed' | 'gone'
 
 /// A path the CLI's probe reads (InputProbe.cpp: .mzML, .mzpeak, .mgf); any
 /// other (.raw, .d) is not probed for the run shown.
@@ -89,11 +92,22 @@ const fastaKey = (input: string, fasta: string): string => `${input}\u0000${fast
 /// @p shown: the input of the run whose results are shown, probed too when
 /// it is not the form's (the Run QC page says its spectrum types, #172);
 /// @p shownSince: when that run started (ms), so a file modified since is
-/// not described by a probe of what it holds now.
-export function useInspector(o: { input: string; values: Record<string, ParamValue>; binOk: boolean; shown?: string; shownSince?: number }): Inspector {
+/// not described by a probe of what it holds now; @p shownIdentity: the
+/// input as the run started on it (RunRecord.inputIdentity), which the file
+/// must still be (a copy moved over the path is another file, whatever its
+/// mtime). Without one (older records) the mtime decides.
+export function useInspector(o: {
+  input: string
+  values: Record<string, ParamValue>
+  binOk: boolean
+  shown?: string
+  shownSince?: number
+  shownIdentity?: string | null
+}): Inspector {
   const { input, values, binOk } = o
   const shown = o.shown && probeable(o.shown) ? o.shown : ''
   const shownSince = o.shownSince
+  const shownIdentity = o.shownIdentity ?? null
   const fasta = typeof values['fasta'] === 'string' ? values['fasta'].trim() : ''
   const [caps, setCaps] = useState<CliCapabilities | null>(null)
   // input -> its probe.
@@ -203,8 +217,8 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
   // session (no start known). It waits while the form's own probe is on
   // its way, and one that was cut is asked again (bounded, delayed: the
   // batch checks retry too).
-  const shownKey = shown ? `${shown}\u0000${shownSince ?? ''}` : ''
-  const useForm = !!shown && shown === input && shownSince == null
+  const shownKey = shown ? `${shown}\u0000${shownSince ?? ''}\u0000${shownIdentity ?? ''}` : ''
+  const useForm = !!shown && shown === input && shownSince == null && shownIdentity == null
   const [shownProbes, setShownProbes] = useState<Record<string, Probed>>({})
   const [shownRetry, setShownRetry] = useState<{ key: string; n: number }>({ key: '', n: 0 })
   const shownProbed = !!shownKey && shownKey in shownProbes
@@ -216,13 +230,25 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     const settle = (p: Probed): void => {
       if (live) setShownProbes((m) => ({ ...m, [shownKey]: p }))
     }
-    void (async () => {
+    // Is the file at the path still the one the run read? By its identity
+    // when the record has one; else (older records) by its mtime against
+    // the run's start; else it is taken as it is.
+    const still = async (): Promise<'same' | 'changed' | 'gone'> => {
+      if (shownIdentity != null && typeof window.fastag.inputIdentity === 'function') {
+        const now = await window.fastag.inputIdentity(shown).catch(() => undefined)
+        if (now !== undefined) return now == null ? 'gone' : now === shownIdentity ? 'same' : 'changed'
+      }
       if (shownSince != null && typeof window.fastag.pathStatus === 'function') {
         const st = await window.fastag.pathStatus([shown]).catch(() => null)
-        if (!live) return
         const mtime = st?.[0]?.mtime
-        if (mtime != null && mtime > shownSince) return settle({ changed: true })
+        if (mtime != null && mtime > shownSince) return 'changed'
       }
+      return 'same'
+    }
+    void (async () => {
+      const before = await still()
+      if (!live) return
+      if (before !== 'same') return settle(before === 'gone' ? { gone: true } : { changed: true })
       try {
         const r = await window.fastag.probeInput(shown, null)
         if (!live) return
@@ -230,6 +256,10 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
           setTimeout(() => live && setShownRetry({ key: shownKey, n: retries + 1 }), PROBE_RETRY_MS)
           return
         }
+        // Replaced while it was read: its answer is not the run's input.
+        const after = r.supported && r.ok ? await still() : 'same'
+        if (!live) return
+        if (after !== 'same') return settle(after === 'gone' ? { gone: true } : { changed: true })
         settle(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) })
       } catch (e: unknown) {
         settle({ error: e instanceof Error ? e.message : String(e) })
@@ -303,7 +333,9 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
           : 'none'
         : shownEntry.changed
           ? 'changed'
-          : shownEntry.report?.status === 'ok'
+          : shownEntry.gone
+            ? 'gone'
+            : shownEntry.report?.status === 'ok'
             ? 'ok'
             : 'failed',
     blocks,

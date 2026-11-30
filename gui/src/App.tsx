@@ -225,14 +225,14 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // Not when the report counts them itself (mzPeak with picking on): no
   // probe for nothing.
   const shownQcInput = run.shown?.texts?.qc && !reportCountsProfile(run.shown.texts.qc) ? run.shown.input : ''
-  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok, shown: shownQcInput, shownSince: run.shown?.start })
+  const inspector = useInspector({ input, values: runForm, binOk: !!bin?.ok, shown: shownQcInput, shownSince: run.shown?.start, shownIdentity: run.shown?.inputIdentity })
   const shownReport = inspector.shownReport
   const shownSpectra = shownReport?.spectra
   const shownFormat = shownReport?.fileFormat ?? null
   const shownState = inspector.shownProbe
   // Kept by value: a new object each render would rebuild the Overview.
   const shownSpectrumTypes = useMemo<SpectrumEvidence>(
-    () => (shownState === 'pending' || shownState === 'changed' ? shownState : spectrumTypesOf(shownSpectra, shownFormat)),
+    () => (shownState === 'pending' || shownState === 'changed' || shownState === 'gone' ? shownState : spectrumTypesOf(shownSpectra, shownFormat)),
     [shownState, shownFormat, shownSpectra?.probed, shownSpectra?.centroid, shownSpectra?.profile, shownSpectra?.typeUnknown]
   )
   // The checks before a batch (M1): each file not run yet, probed as a

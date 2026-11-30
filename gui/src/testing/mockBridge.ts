@@ -170,6 +170,9 @@ export interface MockBridge extends FastagApi {
   // input path -> the probe's stdout (the CLI has -probe_input only when
   // cliOptions lists it); a path without one fails as the CLI does (exit 5).
   probeOutputs: Record<string, string>
+  // path -> its identity token now (drop.rs input_identity); unset: "id:<path>"
+  // for a path that exists (not /missing/), null for one that does not.
+  inputIdentities: Record<string, string | null>
   probeCalls: { input: string; fasta?: string | null }[]
   // Held probes answer only when releaseProbes() is called.
   holdProbes: boolean
@@ -460,6 +463,7 @@ export function installMockBridge(): MockBridge {
     dataStatusCalls: 0,
     cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_proteome', 'gaps_da'], ok: true, detail: '7 options' },
     probeOutputs: {},
+    inputIdentities: {},
     probeCalls: [],
     holdProbes: false,
     releaseProbes: () => {
@@ -491,6 +495,7 @@ export function installMockBridge(): MockBridge {
     },
     commandOf: (call) => [mock.binaryInfo.bin, ...mockArgv(call)],
     // Every path exists but one whose name says it is missing.
+    inputIdentity: (path) => Promise.resolve(path in mock.inputIdentities ? mock.inputIdentities[path] : /missing/i.test(path) ? null : `id:${path}`),
     pathStatus: (paths) => Promise.resolve(paths.map((path) => ({ path, exists: !/missing/i.test(path), kind: /missing/i.test(path) ? null : ('file' as const) }))),
     commandLine: (params) => {
       const call = params as unknown as RunCall
@@ -971,7 +976,8 @@ export function installMockBridge(): MockBridge {
         started: true,
         out: outputs.out,
         outputs,
-        command: [mock.binaryInfo.bin, '-in', call.in, '-out', outputs.out ?? '']
+        command: [mock.binaryInfo.bin, '-in', call.in, '-out', outputs.out ?? ''],
+        inputIdentity: call.in in mock.inputIdentities ? mock.inputIdentities[call.in] : `id:${call.in}`
       }
       runs.set(mock.lastRunId, { call, started, start: Date.now() })
       if (held) return new Promise<RunStarted>((resolve, reject) => held!.push((e) => (e ? reject(e) : resolve(started))))

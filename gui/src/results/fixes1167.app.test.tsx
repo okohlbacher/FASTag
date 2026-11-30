@@ -60,7 +60,7 @@ describe('#172: profile or centroided from the input check', () => {
     expect(profileLine(r('run.mzML', 'legacy'), null)).toMatch(/^Profile or centroided: not counted for this run\./)
     // The probe still on its way; the input modified after the run.
     expect(profileLine(r('run.mzML', 'legacy'), 'pending')).toBe('Profile or centroided: checking the input file…')
-    expect(profileLine(r('run.mzML', 'legacy'), 'changed')).toMatch(/^Profile or centroided: not counted for this run\. Its input file was modified after the run started/)
+    expect(profileLine(r('run.mzML', 'legacy'), 'changed')).toMatch(/^Profile or centroided: not counted for this run\. Its input file is no longer the one the run read/)
     // An older report that counted profile MS2 on mzML (-pick_profile auto, 1.13) keeps its count.
     const old = [
       { key: 'input', value: 'run.mzML', n: '-' },
@@ -124,7 +124,7 @@ describe('#172: profile or centroided from the input check', () => {
     mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => ({ ...x, mtime: 5_000 })))
     await renderColdApp(mock)
     await openHistoryRun()
-    await waitFor(() => expect(strip()).toContain('Its input file was modified after the run started'))
+    await waitFor(() => expect(strip()).toContain('Its input file is no longer the one the run read'))
     expect(mock.probeCalls.map((c) => c.input)).not.toContain('/old/a.mzML')
   })
 
@@ -142,7 +142,51 @@ describe('#172: profile or centroided from the input check', () => {
     await pickSingle(mock, '/old/a.mzML')
     await waitFor(() => expect(mock.probeCalls.map((c) => c.input)).toEqual(['/old/a.mzML']))
     await openHistoryRun()
-    await waitFor(() => expect(strip()).toContain('Its input file was modified after the run started'))
+    await waitFor(() => expect(strip()).toContain('Its input file is no longer the one the run read'))
+    expect(strip()).not.toContain(CENTROIDED)
+  })
+
+  // The record's input identity (history.rs RunRecord.inputIdentity, taken
+  // as the run started) decides, not the mtime: a copy moved over the path
+  // keeps its own older mtime but is another file.
+  const recWith = (identity: string): RunRecord => ({ ...rec('/old/a.mzML'), inputIdentity: identity })
+  for (const [what, now, expected, probed] of [
+    ['the input is still the file the run read: the input check answers', 'id:/old/a.mzML', CENTROIDED, true],
+    ['an older copy moved over the input (another file, an mtime before the run): not counted, and why', 'id:older-copy', 'Its input file is no longer the one the run read', false],
+    ['the input is gone: not counted, and why', null, 'Its input file is no longer there to check.', false]
+  ] as const) {
+    it(`identity: ${what}`, async () => {
+      const mock = installMockBridge()
+      mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+      withProbe(mock)
+      mock.probeOutputs['/old/a.mzML'] = ecoliProbe
+      mock.history = [recWith('id:/old/a.mzML')]
+      mock.inputIdentities['/old/a.mzML'] = now
+      // An mtime before the run's start: the mtime alone would let it through.
+      const status = mock.pathStatus
+      mock.pathStatus = (paths) => status(paths).then((st) => st.map((x) => ({ ...x, mtime: 500 })))
+      await renderColdApp(mock)
+      await openHistoryRun()
+      await waitFor(() => expect(strip()).toContain(expected))
+      expect(mock.probeCalls.map((c) => c.input).includes('/old/a.mzML')).toBe(probed)
+    })
+  }
+
+  it('identity: a file replaced while the input check read it: its answer is dropped', async () => {
+    const mock = installMockBridge()
+    mock.reportFiles['/d/a.qc.tsv'] = qcTsv
+    withProbe(mock)
+    mock.probeOutputs['/old/a.mzML'] = ecoliProbe
+    mock.history = [recWith('id:/old/a.mzML')]
+    const probe = mock.probeInput
+    mock.probeInput = (input, fasta) => {
+      // Moved over while the probe reads it.
+      if (input === '/old/a.mzML') mock.inputIdentities[input] = 'id:moved-in'
+      return probe(input, fasta)
+    }
+    await renderColdApp(mock)
+    await openHistoryRun()
+    await waitFor(() => expect(strip()).toContain('Its input file is no longer the one the run read'))
     expect(strip()).not.toContain(CENTROIDED)
   })
 

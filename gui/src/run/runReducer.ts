@@ -156,6 +156,8 @@ export interface Job {
   params?: Record<string, unknown>
   // Every output, as the backend resolved it (the RunStarted reply).
   resolvedOutputs?: ResolvedOutputs
+  // The spectra input as the run started on it (RunStarted.inputIdentity).
+  inputIdentity?: string | null
   // The argv, binary first, as the backend ran it.
   command?: string[]
   // Its log (a ring buffer of MAX_LOG lines); none before it first ran.
@@ -215,6 +217,9 @@ export interface Shown {
   /// When the run started (ms), for a run reopened from History: an input
   /// modified since is not described by a probe of it now (#172).
   start?: number
+  /// The spectra input as the run started on it (RunRecord.inputIdentity):
+  /// Run QC compares it with the file now (#172).
+  inputIdentity?: string | null
 }
 
 export interface RunState {
@@ -352,7 +357,7 @@ function event(s: RunState, id: string, a: JobAction): RunState {
       if (j.replied) return s
       const r = a.reply
       const outputs = r.outputs ?? undefined
-      const next = withJob(s, id, (x) => ({ ...x, replied: true, resolvedOutputs: outputs, command: r.command ?? undefined }))
+      const next = withJob(s, id, (x) => ({ ...x, replied: true, resolvedOutputs: outputs, command: r.command ?? undefined, inputIdentity: r.inputIdentity ?? null }))
       // The run may replace -out: until it ends, a table of that path may
       // not be what the file will hold. A run already over replaces nothing.
       const o = outputs?.out

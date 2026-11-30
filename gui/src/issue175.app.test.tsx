@@ -137,6 +137,15 @@ describe('#175 C-m7: the QC tooltips in the page notation', () => {
         const [sec, key, value, n, desc] = l.split('\t')
         return { sec, key, value, n, desc }
       })
+    // No option names in any QC tooltip (the wording rule): the tiles' and
+    // every All values row's sentence.
+    for (const r of rows) expect(prose(r.desc), r.key).not.toMatch(/(^|[\s(])-[a-z][a-z_]+/)
+    expect(prose('Profile MS2 was centroided under -pick_profile legacy.')).toBe('Profile MS2 was centroided under Centroid profile spectra: Legacy.')
+    expect(prose('Profile MS2 was centroided under -pick_profile off.')).toBe('Centroid profile spectra was off: FASTag did not centroid profile MS2.')
+    expect(prose('MS2 spectra were read under -ion_series by.')).toBe('MS2 spectra were read under Ion series: b/y ions.')
+    expect(prose('The measured window was below -complement_tolerance, the lower bound.')).toBe('The measured window was below Complement tolerance, the lower bound.')
+    // Not an option of the app: left as it is.
+    expect(prose('pH -1.5 and a -not_an_option')).toBe('pH -1.5 and a -not_an_option')
     const titles = qcTiles(rows, qcSummary(rows)).map((t) => t.title ?? '').join(' ')
     expect(titles).not.toMatch(/<=|\d%|\dT\d/)
     expect(titles).toContain('Started 2010-06-15 19:01:07 UTC.')

@@ -258,6 +258,15 @@ pub fn identity_of_file(path: &Path) -> Option<FileIdentity> {
     Some(FileIdentity { path: canon.to_string_lossy().into_owned(), dev, ino, len: m.len(), mtime_ns: mtime_ns(&m) })
 }
 
+/// The identity of the regular file at @p path (identity_of_file) as one
+/// opaque token, "<dev>:<ino>:<len>:<mtime_ns>": exact in the renderer,
+/// whose numbers would round 64-bit file numbers and nanoseconds. A file
+/// moved over the path has another file number even when its mtime is
+/// older. None: missing or not a regular file (a Bruker .d folder).
+pub fn identity_token(path: &Path) -> Option<String> {
+    identity_of_file(path).map(|i| format!("{}:{}:{}:{}", i.dev, i.ino, i.len, i.mtime_ns))
+}
+
 /// The file at @p path itself, not canonicalized: opened once without
 /// following a final symlink (open_file), its identity from that handle and
 /// @p path as given. None: missing, a symlink, not a regular file.

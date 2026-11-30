@@ -478,6 +478,7 @@ mod tests {
             databases: Vec::new(),
             tags_identity: None,
             open_identities: Vec::new(),
+            input_identity: None,
         batch: None,
         }
     }

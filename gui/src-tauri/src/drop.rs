@@ -213,6 +213,17 @@ pub fn path_status(paths: Vec<String>) -> Vec<PathStatus> {
     path_status_cmd(paths)
 }
 
+/// The identity of the spectra file at @p path now (fasta.rs identity_token):
+/// Run QC compares it with the one the run's record holds before it says
+/// what the input check finds (#172). None: gone, or not a regular file.
+#[tauri::command]
+pub fn input_identity(path: String) -> Option<String> {
+    if path.trim().is_empty() {
+        return None;
+    }
+    crate::fasta::identity_token(Path::new(&path))
+}
+
 /// Sort the dropped @p paths by kind. The first file of a kind that takes
 /// one file (FASTA, taxonomy, tags, SDRF) wins; the others are ignored.
 pub fn route(paths: &[PathBuf]) -> DropRoute {
@@ -472,6 +483,36 @@ mod tests {
         assert_eq!(routes[0].spectra, vec!["/d/a.mzML", "/d/b.mzML"]);
         assert!(routes[0].batch);
         assert_eq!(routes[0].fasta.as_deref(), Some("/d/h.fasta"));
+    }
+
+    // #172: a copy moved over the input, its mtime older than the run's
+    // start, is another file to the identity (its file number differs), so
+    // Run QC does not describe it as the run's input.
+    #[test]
+    fn an_older_copy_moved_over_the_input_has_another_identity() {
+        let dir = std::env::temp_dir().join(format!("fastag-input-identity-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let input = dir.join("run.mzML");
+        std::fs::write(&input, "<mzML>profile!</mzML>").unwrap();
+        let at_start = input_identity(text(&input));
+        assert!(at_start.is_some());
+        // The same file, untouched: the same identity.
+        assert_eq!(input_identity(text(&input)), at_start);
+        // A copy of the same size, made earlier (its mtime an hour back).
+        let copy = dir.join("copy.mzML");
+        std::fs::write(&copy, "<mzML>centroid</mzML>").unwrap();
+        let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(&copy).unwrap().set_modified(hour_ago).unwrap();
+        std::fs::rename(&copy, &input).unwrap();
+        let after = input_identity(text(&input));
+        assert!(after.is_some());
+        assert_ne!(after, at_start, "the moved-over copy reads as the run's input");
+        // Gone, a folder, an empty path: no identity.
+        std::fs::remove_file(&input).unwrap();
+        assert_eq!(input_identity(text(&input)), None);
+        assert_eq!(input_identity(text(&dir)), None);
+        assert_eq!(input_identity(String::new()), None);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

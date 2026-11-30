@@ -101,6 +101,11 @@ pub struct RunRecord {
     /// that file. Absent for a run that did not finish, and in older records.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub open_identities: Vec<crate::fasta::FileIdentity>,
+    /// The spectra input as the run started on it (fasta.rs identity_token):
+    /// Run QC says what the input check finds only while the file is still
+    /// that one (#172). Absent in older records and for a folder input.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub input_identity: Option<String>,
 }
 
 impl RunRecord {
@@ -458,6 +463,7 @@ mod tests {
             databases: Vec::new(),
             tags_identity: None,
             open_identities: Vec::new(),
+            input_identity: None,
             batch: None,
         }
     }

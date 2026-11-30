@@ -8,6 +8,7 @@
 // compatible-kits fallback and the channels come from reporter_observed_*.
 
 import { evidenceText, kitCallOf, reporterChannels, type ReporterChannel } from './calls'
+import { PARAM_BY_NAME, choiceText, humanName } from '../paramLayout'
 
 export interface Row {
   sec: string
@@ -80,11 +81,12 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
   const counted = !!(picked || kept) && (picks || (num((picked ?? kept)!.n) ?? 0) > 0)
   if (!counted) {
     if (probe === 'pending') return 'Profile or centroided: checking the input file…'
-    const said = probe && probe !== 'changed' ? probeTypeLine(probe, picks) : null
+    const said = probe && probe !== 'changed' && probe !== 'gone' ? probeTypeLine(probe, picks) : null
     if (said) return said
-    if (!picked && !kept && probe !== 'changed') return null
     if (probe === 'changed')
-      return 'Profile or centroided: not counted for this run. Its input file was modified after the run started, so the input check would describe another file.'
+      return 'Profile or centroided: not counted for this run. Its input file is no longer the one the run read (replaced or modified since), so the input check would describe another file.'
+    if (probe === 'gone') return 'Profile or centroided: not counted for this run. Its input file is no longer there to check.'
+    if (!picked && !kept) return null
     return 'Profile or centroided: not counted for this run. FASTag counts profile MS2 only on mzPeak input with Profile picking on; check the file\'s spectrum type before comparing its tag yield.'
   }
   const profile = num((picked ?? kept)!.n) ?? 0
@@ -127,7 +129,7 @@ export interface SpectrumTypes {
   format?: string
 }
 /// What Run QC knows of the spectrum types beyond its report (profileLine).
-export type SpectrumEvidence = SpectrumTypes | 'pending' | 'changed' | null
+export type SpectrumEvidence = SpectrumTypes | 'pending' | 'changed' | 'gone' | null
 /// From the probe's spectra record; null when it read no MS2 or does not say.
 export function spectrumTypesOf(
   sp: { probed: number | null; centroid: number | null; profile: number | null; typeUnknown: number | null } | null | undefined,
@@ -181,18 +183,38 @@ export interface Tile {
 }
 
 /// A sentence of the CLI's report (its description column) as the page's
-/// tooltips say it (C-m7 of the 1.16.5 UI test): "≤" and "≥" for "<=" and
-/// ">=", a space before "%", a timestamp without its "T". The report's own
-/// text is not changed (CLI output stays identical).
+/// tooltips say it (C-m7 of the 1.16.5 UI test): its CLI options as Settings
+/// names them (withoutFlags), "≤" and "≥" for "<=" and ">=", a space before
+/// "%", a timestamp without its "T". The report's own text is not changed
+/// (CLI output stays identical; exports keep it).
 export const prose = (t: string): string =>
-  t
+  withoutFlags(t)
     // Only as an operator between spaces ("E <= 0.01"), never inside a name.
     .replace(/ <= /g, ' ≤ ')
     .replace(/ >= /g, ' ≥ ')
-    // A share ("20%"), not "%20" or "5%v/v".
+    // A share ("20%"), not "%20", "5%v/v" or "20%.mzML".
     .replace(/(\d)%(?=$|[\s,;:)]|\.(?:\s|$))/g, '$1 %')
     // A whole ISO timestamp as a word: its fraction kept, Z said as UTC.
     .replace(/(^|[\s(])(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?(Z)?(?=$|[\s,;)]|\.(?:\s|$))/g, (_m, pre: string, d: string, h: string, f?: string, z?: string) => `${pre}${d} ${h}${f ?? ''}${z ? ' UTC' : ''}`)
+
+/// The CLI options a report sentence names, as Settings names them (the
+/// wording rule: no option names in the app's text): "-pick_profile legacy"
+/// reads "Centroid profile spectra: Legacy", "-complement_tolerance" reads
+/// "Complement tolerance". Only the app's own options are rewritten; a word
+/// that merely starts with "-" stays. The sentence of a run with picking
+/// off, which the CLI words as if it centroided, is said as it is.
+export function withoutFlags(t: string): string {
+  return t
+    .replace(/Profile MS2 was centroided under -pick_profile off\./g, `${humanName('pick_profile')} was off: FASTag did not centroid profile MS2.`)
+    .replace(/(^|[\s(])-([a-z][a-z0-9_]*)(?: ([A-Za-z0-9][A-Za-z0-9_.+]*?))?(?=$|[\s,;:)]|\.(?:\s|$))/g, (m: string, pre: string, name: string, val?: string) => {
+      const spec = PARAM_BY_NAME.get(name)
+      if (!spec) return m
+      const label = humanName(name)
+      if (!val) return `${pre}${label}`
+      if (spec.type === 'bool' || PARAM_BY_NAME.has(val)) return `${pre}${label} ${val}`
+      return `${pre}${label}: ${choiceText(name, val)}`
+    })
+}
 
 /// "2010-06-15T19:01:07Z" as "2010-06-15 19:01".
 export const shortTime = (t: string): string => {

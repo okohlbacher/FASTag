@@ -226,6 +226,10 @@ export interface RunRecord {
   // The log lines its Overview reads (history.rs RunRecord.summary, D-02);
   // absent in older records.
   summary?: string[]
+  // The spectra input as the run started on it (fasta.rs identity_token, an
+  // opaque token): Run QC compares it with inputIdentity now (#172). Absent
+  // in older records and for a folder input.
+  inputIdentity?: string | null
 }
 
 // The reply of `run` (fastag.rs RunStarted). The run's events come on the
@@ -239,6 +243,8 @@ export interface RunStarted {
   outputs?: ResolvedOutputs | null
   // The command line, binary first, for the failure banner's Copy command.
   command?: string[] | null
+  // The spectra input as the run starts on it (RunRecord.inputIdentity).
+  inputIdentity?: string | null
 }
 
 // One log line as the CLI wrote it: its text, and true when on stderr.
@@ -449,6 +455,9 @@ export interface FastagApi extends FeedbackApi {
   commandLine: (params: Record<string, unknown>) => Promise<string[]>
   // Whether each path exists, and what it is (Setup step 2's "Not found").
   pathStatus: (paths: string[]) => Promise<PathStatus[]>
+  // The identity token of the spectra file at a path now (drop.rs
+  // input_identity); null: gone or not a regular file.
+  inputIdentity: (path: string) => Promise<string | null>
   // Export INI (ini.rs): the request a run would be given, through
   // `FASTag -ini <tmp> -write_ini <dest>`. Rejects with the CLI's reason.
   exportIni: (params: Record<string, unknown>, dest: string) => Promise<IniExport>

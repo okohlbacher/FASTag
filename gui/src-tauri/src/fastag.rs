@@ -190,6 +190,10 @@ pub struct RunStarted {
     // The command line, binary first: the failure banner offers it to copy,
     // so a refused run can be reproduced in a terminal.
     pub command: Option<Vec<String>>,
+    // The spectra input as the run starts on it (fasta.rs identity_token),
+    // as its record keeps it: Run QC of this run compares it (#172).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub input_identity: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -1110,6 +1114,7 @@ pub fn record_of(
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
+        input_identity: None,
         batch: None,
     }
 }
@@ -1137,6 +1142,7 @@ pub fn marker_of(files: &RunFiles<'_>, argv: &[String], start: u64) -> history::
         databases: Vec::new(),
         tags_identity: None,
         open_identities: Vec::new(),
+        input_identity: None,
         batch: None,
     }
 }
@@ -1239,7 +1245,7 @@ pub async fn command_line(app: AppHandle, params: RunParams) -> Vec<String> {
 }
 
 fn refused(reason: String) -> RunStarted {
-    RunStarted { started: false, reason: Some(reason), out: None, outputs: None, command: None }
+    RunStarted { started: false, reason: Some(reason), out: None, outputs: None, command: None, input_identity: None }
 }
 
 /// Run @p params with the binary @p r, its events to @p sink: the whole of
@@ -1270,11 +1276,22 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     // the CLI starts: the only files the Spectrum tab's alignment of this
     // run's tags reads, while each is still that file (fasta.rs).
     let dbs = crate::fasta::identities_of(&args, cwd.as_deref());
+    // The spectra input as the run starts on it (#172), a relative one
+    // against the run's folder.
+    let input_identity = {
+        let p = PathBuf::from(&params.input);
+        let p = match (&cwd, p.is_relative()) {
+            (Some(d), true) => d.join(&p),
+            _ => p,
+        };
+        crate::fasta::identity_token(&p)
+    };
     // Before the CLI starts: if the app is killed while it runs, the next
     // start finds this run's marker and offers what it left (sweep.rs).
     let marker = history_dir.as_deref().and_then(|d| {
         let mut m = marker_of(&files0, &command, start);
         m.databases = dbs.clone();
+        m.input_identity = input_identity.clone();
         // An interrupted run keeps its task and batch in History (review round 1).
         m.workflow = params.workflow.clone();
         m.batch = params.batch.clone();
@@ -1291,6 +1308,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     let rec_workflow = params.workflow.clone();
     let rec_batch = params.batch.clone();
     let rec_databases = dbs.clone();
+    let rec_input_identity = input_identity.clone();
     let run_marker = marker.clone();
     // The outputs whose identity the run commits when it ends with exit 0:
     // its tags table (fasta.rs, the alignment) and the files Open may open
@@ -1339,6 +1357,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
             rec.databases = rec_databases;
             rec.tags_identity = tags_identity;
             rec.open_identities = open_identities;
+            rec.input_identity = rec_input_identity;
             record_run(&d, &rec, &end.log);
         }
     });
@@ -1378,6 +1397,7 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
                 out: resolved.out.clone(),
                 outputs: Some(resolved),
                 command: Some(command),
+                input_identity,
             }
         }
         Err(e) => {
@@ -2622,6 +2642,7 @@ mod tests {
                 databases: Vec::new(),
                 tags_identity: None,
                 open_identities: Vec::new(),
+                input_identity: None,
                 batch: None,
             };
             history::append(&app, &rec).unwrap();
@@ -2773,6 +2794,21 @@ mod tests {
         fn record_after(d: &Path, wire: &Wire) -> history::RunRecord {
             until_done(wire, Duration::from_secs(10));
             history::list(&d.join("appdata"), 1).pop().expect("the run was not recorded")
+        }
+
+        // #172: the record and the reply keep the spectra input as the run
+        // started on it, the token Run QC compares with the file now.
+        #[test]
+        fn the_record_and_the_reply_keep_the_input_identity_the_run_started_on() {
+            let d = dir("hist-input-identity");
+            let (_mgr, started, wire) = launch_stub(&d, r#"{"in":"$IN","out":"a.tags.tsv","params":{}}"#, "");
+            assert!(started.started, "{:?}", started.reason);
+            let now = crate::fasta::identity_token(&d.join("a.mzML"));
+            assert!(now.is_some());
+            assert_eq!(started.input_identity, now);
+            let rec = record_after(&d, &wire);
+            assert_eq!(rec.input_identity, now);
+            let _ = std::fs::remove_dir_all(&d);
         }
 
         // P2a PR h: History's Copy command is the run's own command line.
@@ -3146,6 +3182,7 @@ mod tests {
                 ..Default::default()
             }),
             command: Some(["/bin/FASTag", "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress"].map(String::from).to_vec()),
+            input_identity: None,
         };
         let json = serde_json::to_value(&started).unwrap();
         assert_eq!(
