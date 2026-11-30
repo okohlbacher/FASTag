@@ -43,6 +43,7 @@
 #       folders looked in, and alkylation_auto none
 # Exits 77 (ctest SKIP) when the binary cannot start or Python 3 is missing.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 FIX="$2"        # test/fixtures
 DIGEST="$3"     # data/digest

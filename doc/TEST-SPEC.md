@@ -1,6 +1,6 @@
 # FASTag test specification
 
-Status: 2026-11-29, FASTag 1.16.5. This is the human half of the spec. The
+Status: 2026-11-30, FASTag 1.16.6. This is the human half of the spec. The
 machine half is [test/spec/matrix.yaml](../test/spec/matrix.yaml): every item
 below has an ID there, with the tests that cover it.
 [test/spec/coverage.py](../test/spec/coverage.py) checks each of those
@@ -276,6 +276,77 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-X-20 | Options removed in 1.14 are accepted and change nothing (old command lines and INI files keep working) |
 | CLI-X-19 | Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap) |
 | CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
+| CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.16.6) and, at the legacy defaults, against 1.11.0 (#178) |
+| CLI-X-25 | Shell tests do not depend on the caller's locale: each one that sorts or compares lines sets the C locale |
+
+#### Comparisons with a baseline release (#178)
+
+`FASTAG_BASELINE_BIN` names a released FASTag. The node gate
+(`tools/gate_job.sh`, `tools/baseline_identity_gate.sh`) pins **1.16.6**: the
+linux-x64 release bundle in `/ceph/ibmi/abi/oliver/opt/fastag-1.16.6`
+(sha256 of the asset as on GitHub) and a `buildtaxdb` built from the v1.16.6
+tree in `fastag-1.16.6-tools` (the bundles ship none). Until 1.16.6 the pin
+was 1.11.0. On main, six of the tests below failed against it
+(`baseline_identity_test`, `recon_ids_test`, `shortlist_cli_test`,
+`charge_cli_test_defaults`, `species_call_cli_test`,
+`species_orientation_cli_test`), for two reasons.
+First, the tests pass options that 1.11.0 does not have
+(`-complement_tolerance_unit`, `-shortlist_defaults`, `-tolerance_by_analyzer`,
+`-subsume_tags`, `-gaps_da`). Second, defaults have changed by design since
+1.11.0: the ion-trap tolerance and the measured complement window in 1.15.5,
+subsumed tags in 1.16.0, and gaps at Da off in 1.16.6. The mzid ids were not
+volatile. The ids that differed are content hashes, and they differed because
+the tags did. Against 1.16.6, four tests failed on main
+(`charge_cli_test_defaults`, `species_call_cli_test`, `ion_series_cli_test`,
+`complement_cli_test`), because they gave the baseline other arguments than
+the candidate. `score_identity_test` failed too, with 1.16.6 as its score
+baseline.
+
+A newer pin tests today's default paths; 1.11.0 tested only the legacy ones.
+The pin moves to the newest release when a release changes outputs or option
+descriptions by design. An older baseline still works:
+`tools/baseline_compat.sh` lists each default change since 1.11.0. Against a
+baseline without the option, the candidate's compared runs get the legacy
+value, and the baseline's arguments lose the option. A test may give such an
+option only at its legacy value, and an option the baseline does not know at
+all is an error, not a silent drop. On the fixture, the candidate at the
+legacy values writes 1.11.0's tags byte for byte, and without any one of them
+it does not. The 1.15.5 measured complement window applies only to a run at
+`-fragment_tolerance_unit Da`, and only there does a 1.12 to 1.15.4 baseline
+get `-complement_tolerance_unit Da` added. An `-ini` is not read. Two changes
+have no option to undo them, and the rules for them apply only to a baseline
+older than 1.16.0 (one without `-subsume_tags`). `-delta_out` appended columns
+in 1.15.2, so only the baseline's columns are compared (PREFIX). `-glyco_out`
+counts the HexNAc fragment ions only with HexNAc 204.087 since 1.16.0, so it is
+not compared (INFO). Against 1.16.6 the helper adds and removes nothing, and
+every file is compared in full. On the gate's PXD inputs
+(`tools/baseline_identity_gate.sh`), 1.11.0 at the legacy values writes the
+same tags in every case. Its placement interpretations differ by design,
+though: for example, it writes `?` where the candidate reads `sub:A->Q`, which
+shows in `recon.tsv`, `delta.tsv`, `massgap.tsv` and the identification files.
+That is a further reason to pin 1.16.6. The fixture tests above pass against
+1.11.0.
+
+| Test | Decision |
+|---|---|
+| `baseline_identity_test`, `tools/baseline_identity.sh` | Pinned 1.16.6. The harness's `auto` candidate arguments come from `baseline_compat.sh`, per case. Against a baseline older than 1.16.0, three items are limited. The interface case (`--help`, `--helphelp`, CTD, INI) is reported as INFO and not compared, because 1.15.x changed option descriptions by design (for example `-in` in 1.15.2 and the complement window in 1.15.5). `glyco.tsv` is INFO too. For `delta.tsv`, the baseline's columns are compared. The `label_call` PREFIX rule applies only to a baseline older than 1.12. A run in which nothing was compared fails. `-ini` cannot be compared against a baseline that lacks a table option |
+| `recon_ids_test` | Pinned 1.16.6, with legacy values for an older baseline. No masking added: the mzid ids that differed against 1.11.0 (`OpenMS_…`, `SIL_…`) are content hashes, and they are equal once both binaries make the same run |
+| `shortlist_cli_test` | Restricted to the options the baseline has. `-shortlist_defaults plain`, which pins the pre-recipe defaults, is dropped for a baseline without it, because that baseline behaves as plain. Against a baseline older than 1.16.0, `d.tsv` (`-delta_out`) is compared in the baseline's columns |
+| `charge_cli_test_defaults` | The baseline now makes the candidate's run: `COMMON` and `-subsume_tags off`, filtered. The stored 1.11.0 sha256 digests stay as the legacy anchor. The test fails if `COMMON` stops pinning a changed default. Against 1.16.0 or later, `delta.tsv` and `label.tsv` are compared in full; against an older baseline, only their 1.11 parts are |
+| `species_orientation_cli_test`, `species_call_cli_test` | Same arguments for both binaries, filtered. Against an older baseline, the candidate's forward (absent) run is repeated at the legacy values and compared. With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails the test, as in the others |
+| `ion_series_cli_test` | `runb`'s own options (without `-ion_series by`, which equals the option absent) go to both binaries. The old baseline call used the defaults, which differ from `runb`'s on 1.16.6 |
+| `complement_cli_test` | The baseline gets `run()`'s `-tolerance_by_analyzer off` (dropped for a baseline without it). The old call used the baseline's defaults |
+| `profile_cli_test` | Comparison unchanged (it passes against 1.11.0 and 1.16.6). With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails it |
+| `score_identity_test` (`FASTAG_SCORE_BASELINE_BIN`) | The gapped-cutoff probe and its cases run at `-gaps_da on` when the score baseline has the option. Against 1.16.6 the probe found no gapped row at the Da default |
+
+Step 1 (`gate.sh`) compares with `refs-1.16.6`, the digests of the same 1.16.6
+bundle, written on node data with `gate.sh --refs` (pyarrow 25.0.1). The
+1.10.0 refs differed in 5 of 9 cases on 1.16.x, because defaults changed by
+design. With `GATE_JOB_BUILD` set, `tools/gate_job.sh` step 3 runs every test in this
+table that reads `FASTAG_BASELINE_BIN`: all but `score_identity_test`, with
+the charge test in its four parts. Before, it ran only `baseline_identity_test`
+and `recon_ids_test`. The tests run with `FASTAG_BASELINE_REQUIRED=1`, and the
+step passes only when all 12 run and pass and none skips.
 
 ### 4.7 Atomic writes (owner decision 12)
 

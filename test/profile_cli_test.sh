@@ -24,6 +24,7 @@
 # Usage: profile_cli_test.sh <FASTag> <fixtures dir>
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 FIX="$2"
 ECOLI="$FIX/Ecoli_MS2_small.mzML"
@@ -72,6 +73,8 @@ got=$(sha "$TMP/absent.tsv")
 if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
   "$FASTAG_BASELINE_BIN" -in "$SMALL" -out "$TMP/base.tsv" -threads 2 > "$TMP/base.log" 2>&1 || fail "baseline binary failed"
   cmp -s "$TMP/base.tsv" "$TMP/absent.tsv" || fail "legacy tags differ from FASTAG_BASELINE_BIN's"
+elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
+  fail "FASTAG_BASELINE_REQUIRED=1 but FASTAG_BASELINE_BIN is not set or not executable"
 fi
 grep -q 'centroided' "$TMP/absent.log" && fail "legacy on mzML logs a centroiding line"
 
@@ -174,6 +177,7 @@ if "$BIN" -in "$SMALL" -out "$TMP/mk.tsv" -out_spectra "$TMP/prof.mzpeak" -threa
   fi
 else
   grep -qi 'no mzPeak support' "$TMP/mk.log" || { cat "$TMP/mk.log" >&2; fail "writing the profile archive failed"; }
+  [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ] && fail "FASTAG_BASELINE_REQUIRED=1 but the mzPeak baseline comparison cannot run (no mzPeak support in this build)"
   echo "profile_cli_test: mzPeak part skipped (no mzPeak support in this build)"
 fi
 

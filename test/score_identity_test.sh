@@ -36,13 +36,16 @@ for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY="$c"; break;
 "$BIN" --help >/dev/null 2>&1 || skip "binary cannot initialize"
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-score-identity.XXXXXX") || exit 1
 [ "${FASTAG_BASELINE_KEEP:-0}" = 1 ] && echo "work directory kept: $TMP" || trap 'rm -rf "$TMP"' EXIT
-# A baseline without -gaps_da (1.16.5 or earlier) is compared with the candidate at -gaps_da on, its behaviour:
-# tools/baseline_identity.sh's default (FASTAG_IDENTITY_CANDIDATE_ARGS=auto). Off at Da changes tags by design
-# (PREREG-gaps-da).
+# A baseline that predates a default change is compared with the candidate at the legacy values
+# (tools/baseline_compat.sh; tools/baseline_identity.sh's default FASTAG_IDENTITY_CANDIDATE_ARGS=auto).
 H="$SRC/tools/baseline_identity.sh"
 export FASTAG_PYTHON="$PY"
 MZ="$FIX/Ecoli_MS2_small.mzML"
 DA="-fragment_tolerance 0.5 -fragment_tolerance_unit Da"
+# The gap-penalty and cutoff cases need gapped rows at Da: a baseline with -gaps_da (1.16.6 or later, off by
+# default) runs them, like the candidate, at -gaps_da on; an older one has gaps at Da anyway (#178).
+GAPS=""
+"$BASE" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da ' && GAPS="-gaps_da on"
 rc=0
 LABELS=""
 fail_now() { echo "FAIL: $*" >&2; rc=1; }
@@ -57,7 +60,7 @@ HIRES="$FIX/compltol_hires.mgf"            # high-resolution MS2 without analyze
 run da-census      "$ITMS"  plain "$DA -census -qc_out qc.tsv"
 run itms-census    "$ITMS"  plain "-census -qc_out qc.tsv"
 run ppm-census     "$HIRES" plain "-census -qc_out qc.tsv"
-run da-nocut       "$ITMS"  plain "$DA -max_evalue 0 -max_tags 0 -gap_penalty 7"
+run da-nocut       "$ITMS"  plain "$DA $GAPS -max_evalue 0 -max_tags 0 -gap_penalty 7"
 run itms-nocut     "$ITMS"  plain "-max_evalue 0 -max_tags 0"
 run ppm-nocut      "$HIRES" plain "-max_evalue 0 -max_tags 0 -gap_penalty 7"
 run itms-hyp       "$ITMS"  plain "-tag_lengths 3 4 -isotope_error 0 1 -check_header_charge both -complement_rule both -complement_midp -census -qc_out qc.tsv"
@@ -80,7 +83,7 @@ if [ -n "${FASTAG_SCORE_ORBITRAP_IN:-}" ]; then
 fi
 # The raw cutoff at, one ulp below and one ulp above the raw E of a gapped row.
 mkdir -p "$TMP/probe"
-FASTAG_FULL_PRECISION=1 "$BASE" -in "$MZ" -out "$TMP/probe/t.tsv" $DA -gap_penalty 7 -max_tags 0 -no_progress \
+FASTAG_FULL_PRECISION=1 "$BASE" -in "$MZ" -out "$TMP/probe/t.tsv" $DA $GAPS -gap_penalty 7 -max_tags 0 -no_progress \
   > "$TMP/probe/log" 2>&1 || { echo "FAIL: cutoff probe" >&2; exit 1; }
 CUTS=$("$PY" - "$TMP/probe/t.tsv" <<'PYEOF'
 import csv, math, sys
@@ -94,7 +97,7 @@ PYEOF
 ) || { echo "FAIL: no gapped row in the cutoff probe" >&2; exit 1; }
 i=0
 for c in $CUTS; do
-  i=$((i + 1)); run "da-cut$i" "$MZ" plain "$DA -gap_penalty 7 -max_evalue $c -max_tags 0"
+  i=$((i + 1)); run "da-cut$i" "$MZ" plain "$DA $GAPS -gap_penalty 7 -max_evalue $c -max_tags 0"
 done
 [ "$i" = 3 ] || fail_now "expected 3 cutoff cases, got $i"
 # mzPeak input, written by this build from the fixture: the export must work.

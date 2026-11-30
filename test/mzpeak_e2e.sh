@@ -18,6 +18,7 @@
 #
 # Exits 77 (ctest SKIP) when they are not set, so a normal build is unaffected.
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 
 if [ -z "${FASTAG_E2E_MZML:-}" ] || [ -z "${FASTAG_E2E_MZPEAK:-}" ]; then

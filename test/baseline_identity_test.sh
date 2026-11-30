@@ -8,9 +8,11 @@
 # buildtaxdb writes equals the baseline buildtaxdb's. Not covered here: the
 # -out_spectra mzPeak export (gate.sh's member digests cover it).
 #
-# The baseline is the 1.11.0 release binary (78390cd), given as
-# FASTAG_BASELINE_BIN; on node data it is
-# /ceph/ibmi/abi/oliver/opt/fastag-1.11.0/FASTag/FASTag.
+# The baseline is a release binary, given as FASTAG_BASELINE_BIN. The node gate
+# pins 1.16.6 (/ceph/ibmi/abi/oliver/opt/fastag-1.16.6/FASTag/FASTag, #178).
+# An older release (1.11.0, 78390cd, in /ceph/ibmi/abi/oliver/opt/fastag-1.11.0)
+# is compared at the legacy values of the defaults that changed since
+# (tools/baseline_compat.sh); its --help/CTD/INI are not compared before 1.16.0.
 # Exits 77 (ctest SKIP) without FASTAG_BASELINE_BIN, without python3, or when
 # the binary cannot start, unless FASTAG_BASELINE_REQUIRED=1 (the gate job),
 # which turns each of those into a failure.
@@ -28,7 +30,7 @@ skip() {
   echo "SKIP: $*" >&2; exit 77
 }
 BASE=${FASTAG_BASELINE_BIN:-}
-[ -n "$BASE" ] || skip "FASTAG_BASELINE_BIN is not set (the 1.11.0 binary to compare against)"
+[ -n "$BASE" ] || skip "FASTAG_BASELINE_BIN is not set (the release binary to compare against, 1.16.6 on the gate)"
 [ -x "$BASE" ] || skip "FASTAG_BASELINE_BIN=$BASE is not executable"
 PY=""
 for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY="$c"; break; }; done
@@ -78,9 +80,8 @@ else
   echo "NOTE: buildtaxdb not compared (no baseline buildtaxdb at $BASE_BT; set FASTAG_BASELINE_BUILDTAXDB)" >&2
 fi
 
-# A baseline without -gaps_da (1.16.5 or earlier) is compared with the candidate at -gaps_da on, its behaviour:
-# tools/baseline_identity.sh's default (FASTAG_IDENTITY_CANDIDATE_ARGS=auto). Off at Da changes tags by design
-# (PREREG-gaps-da).
+# A baseline that predates a default change is compared with the candidate at the legacy values
+# (tools/baseline_compat.sh; tools/baseline_identity.sh's default FASTAG_IDENTITY_CANDIDATE_ARGS=auto).
 H="$SRC/tools/baseline_identity.sh"
 export FASTAG_PYTHON="$PY"
 rc=0

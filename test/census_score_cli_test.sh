@@ -14,6 +14,7 @@
 #       exact summary rows; a wrong-run file is refused before any output; scan-only references, foreign
 #       references (below the default 50% refusal) and hits without target/decoy annotation are refused
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 HELPER="$2"   # census_ids_test (fixture writer)
 IN="$3"       # Ecoli_MS2_small.mzML
