@@ -151,8 +151,8 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   for f in t.tsv r.tsv d.tsv m.tsv ids.idXML; do
     canon "$TMP/base/$f" "$BV" > "$TMP/base.canon"; canon "$TMP/b/$f" "$VERSION" > "$TMP/cand.canon"
     cmp -s "$TMP/base.canon" "$TMP/cand.canon" && continue
-    # -delta_out appended columns in 1.15.2: against an older baseline its columns are compared.
-    [ "$f" = d.tsv ] && bc_columns "$TMP/base.canon" "$TMP/cand.canon" > /dev/null && continue
+    # -delta_out appended columns in 1.15.2: against a baseline older than 1.16.0 its columns are compared.
+    [ "$f" = d.tsv ] && bc_legacy && bc_columns "$TMP/base.canon" "$TMP/cand.canon" > /dev/null && continue
     fail "$f differs from the baseline binary"
   done
   [ "$(canon "$TMP/basez/ids.mzid" "$BV")" = "$(canon "$TMP/bz/ids.mzid" "$VERSION")" ] || fail "mzid differs from the baseline binary"

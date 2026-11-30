@@ -4849,8 +4849,7 @@
     "ctest:species_call_cli_test",
     "ctest:ion_series_cli_test",
     "ctest:complement_cli_test",
-    "ctest:profile_cli_test",
-    "ctest:score_identity_test"
+    "ctest:profile_cli_test"
    ]
   },
   {

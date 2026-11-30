@@ -10,7 +10,9 @@
   without such an option, the candidate's compared runs get its legacy value, and the baseline's arguments lose it.
   A baseline older than 1.16.0 is not compared on the interface or `-glyco_out`, and on `-delta_out` only in its
   own columns. `score_identity_test`'s gapped-cutoff probe runs at `-gaps_da on` when the score baseline has the
-  option. The gate job's ctest step runs all of these tests. FASTag's outputs are unchanged.
+  option. The gate job's ctest step runs all 12 of these tests and requires all of them. With
+  `FASTAG_BASELINE_REQUIRED=1`, the species and profile tests now fail without a baseline. FASTag's outputs are
+  unchanged.
 - **Tests: shell tests set the C locale.** `mgf_cli_test` failed under `en_US.UTF-8` (`sort` and `comm` disagreed on
   node kim). Every shell test that sorts or compares lines now exports `LC_ALL=C`, and the new `shell_locale_test`
   keeps it that way.

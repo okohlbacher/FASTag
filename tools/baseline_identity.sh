@@ -59,9 +59,10 @@
 #   ADDED*    interface file = baseline + whole new options     pass
 #   PREFIX*   the baseline file is a byte prefix of the candidate's and the
 #             rest is rows a 1.12 item appends (the item adds its own check,
-#             e.g. #3a label_call rows in label.tsv); or (auto, delta.tsv)
-#             the baseline's columns are the candidate's first ones, line
-#             for line (1.15.2 appended the survey columns)    pass
+#             e.g. #3a label_call rows in label.tsv); or (auto, delta.tsv,
+#             a baseline older than 1.16.0) the baseline's columns are the
+#             candidate's first ones, line for line (1.15.2 appended the
+#             survey columns)                                  pass
 #   INFO*     informational (log lines)                         not a comparison
 #   anything else (DIFF, MISSING, EMPTY, ERROR)                 fail
 # Counting rule: every row that is not INFO* is one comparison; the PASS lines
@@ -233,7 +234,9 @@ run_case() { # case threads
   if [ "$CAND_ARGS" = auto ]; then
     bc_extra_into extra "${CASE_ARGS[@]}"
     bc_base_into bargs "${CASE_ARGS[@]}" || { rec "$c" "$t" case "ERROR (the baseline cannot take this case's options)"; return; }
+    # The spectra export lists every option given: mask those the candidate added and those the baseline lost.
     for a in ${extra[@]+"${extra[@]}"}; do case $a in -[a-z]*) re="${re:+$re|}${a#-}" ;; esac; done
+    a=$(bc_lacked_re); [ -z "$a" ] || re="${re:+$re|}$a"
   else
     [ -z "$CAND_ARGS" ] || read -r -a extra <<< "$CAND_ARGS"
     bargs=("${CASE_ARGS[@]}")
@@ -271,7 +274,7 @@ run_case() { # case threads
     if cmp -s "$d/c/$f.canon" "$d/b/$f.canon"; then rec "$c" "$t" "$f" SAME
     elif [ "$f" = label.tsv ] && n=$(label_prefix "$d/b/$f.canon" "$d/c/$f.canon"); then
       rec "$c" "$t" "$f" "PREFIX (the baseline's rows, then $n label_call rows)"
-    elif [ "$f" = delta.tsv ] && [ "$CAND_ARGS" = auto ] && n=$(bc_columns "$d/b/$f.canon" "$d/c/$f.canon"); then
+    elif [ "$f" = delta.tsv ] && [ "$CAND_ARGS" = auto ] && bc_legacy && n=$(bc_columns "$d/b/$f.canon" "$d/c/$f.canon"); then
       rec "$c" "$t" "$f" "PREFIX (columns: the baseline's ${n% *} are the candidate's first of ${n#* }, 1.15.2 appended the rest)"
     elif [ "$f" = glyco.tsv ] && [ "$CAND_ARGS" = auto ] && bc_legacy; then
       rec "$c" "$t" "$f" "INFO (not compared: baseline $BV predates 1.16.0's HexNAc rule for -glyco_out)"

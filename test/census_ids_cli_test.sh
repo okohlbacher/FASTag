@@ -21,6 +21,7 @@
 # Columns are found by name in the header: identified and triage are the
 # last two, after the N columns of the census (N from the plain census).
 set -u
+export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
 BIN="$1"
 HELPER="$2"   # census_ids_test
 IN="$3"       # Ecoli_MS2_small.mzML

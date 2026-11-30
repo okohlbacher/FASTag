@@ -37,8 +37,9 @@
 #                       of 1.15.x changed since by design, so its --help/CTD/INI are not compared, and neither
 #                       is -glyco_out
 #   bc_columns BASE CAND  0 when BASE has fewer tab-separated columns than CAND and every line of BASE is the
-#                       line of CAND cut to BASE's columns (an appended-columns report; CR ignored); prints
-#                       "<base columns> <cand columns>"
+#                       line of CAND cut to BASE's columns (an appended-columns report; line-end CRs ignored);
+#                       prints "<base columns> <cand columns>". Callers use it only when bc_legacy holds.
+#   bc_lacked_re        the options of BC_LACK as an ERE alternation (for masking -out_spectra provenance)
 BC_TABLE='complement_tolerance_unit Da always
 shortlist_defaults plain shortlist
 tolerance_by_analyzer off always
@@ -46,7 +47,12 @@ subsume_tags off always
 gaps_da on always'
 BC_LACK=() BC_NOTE="" BC_BASE_HELP=""
 
-bc_lists() { printf '%s\n' "$1" | grep -qE -- "^ +-$2 "; }
+# bc_lists HELP NAME: HELP has the option row of -NAME (NAME taken literally; a name that is not [a-z][a-z0-9_]*
+# is never listed).
+bc_lists() {
+  case $2 in ''|[!a-z]*|*[!a-z0-9_]*) return 1 ;; esac
+  printf '%s\n' "$1" | grep -qE -- "^ +-$2 "
+}
 
 bc_init() {
   local hc hb opt val when
@@ -85,11 +91,20 @@ bc_extra() {
     fi
     printf '%s\n' "-$opt" "$val"
   done
-  # 1.15.5 change A (above): a baseline with -complement_tolerance_unit and without -tolerance_by_analyzer.
-  if bc_lacks tolerance_by_analyzer && ! bc_lacks complement_tolerance_unit && ! bc_gives complement_tolerance_unit "$@" \
+  # 1.15.5 change A (above): a baseline with -complement_tolerance_unit and without -tolerance_by_analyzer, a run
+  # at -fragment_tolerance_unit Da (the only one the measured window applies to; -tolerance_by_analyzer is off
+  # for such a baseline, so no ion-trap spectrum moves to Da by itself). An -ini is not read.
+  if bc_lacks tolerance_by_analyzer && ! bc_lacks complement_tolerance_unit && bc_at_da "$@" \
+     && ! bc_gives complement_tolerance_unit "$@" \
      && ! bc_gives complement_tolerance "$@" && ! bc_gives complement_tol_factor "$@"; then
     printf '%s\n' -complement_tolerance_unit Da
   fi
+}
+
+bc_at_da() {  # ARGS give -fragment_tolerance_unit Da (the last one counts)
+  local a u="" next=0
+  for a in "$@"; do [ $next = 1 ] && u=$a; next=0; [ "$a" = -fragment_tolerance_unit ] && next=1; done
+  [ "$u" = Da ]
 }
 
 bc_lacks() { local r; for r in ${BC_LACK[@]+"${BC_LACK[@]}"}; do [ "${r%% *}" = "$1" ] && return 0; done; return 1; }
@@ -101,7 +116,7 @@ bc_base() {
   while [ $# -gt 0 ]; do
     a=$1; shift
     case $a in
-      -[a-z]*)
+      -[A-Za-z-]*)
         if bc_lacks "${a#-}"; then
           for r in "${BC_LACK[@]}"; do [ "${r%% *}" = "${a#-}" ] && v=${r#* } && v=${v%% *}; done
           [ "${1-}" = "$v" ] || { echo "baseline_compat: $a ${1-} cannot be compared: the baseline lacks $a (legacy $v)" >&2; return 1; }
@@ -132,9 +147,11 @@ bc_base_into() { local __bc_n=$1 __bc_o; shift; __bc_o=$(bc_base "$@") || return
 
 bc_columns() {
   local nb nc
-  nb=$(head -1 "$1" | tr -d '\r' | awk -F'\t' '{ print NF }') nc=$(head -1 "$2" | tr -d '\r' | awk -F'\t' '{ print NF }')
+  nb=$(head -1 "$1" | sed 's/\r$//' | awk -F'\t' '{ print NF }') nc=$(head -1 "$2" | sed 's/\r$//' | awk -F'\t' '{ print NF }')
   [ -n "$nb" ] && [ -n "$nc" ] && [ "$nb" -lt "$nc" ] || return 1
   [ "$(wc -l < "$1")" = "$(wc -l < "$2")" ] || return 1
-  tr -d '\r' < "$2" | cut -f1-"$nb" | cmp -s - <(tr -d '\r' < "$1") || return 1
+  sed 's/\r$//' "$2" | cut -f1-"$nb" | cmp -s - <(sed 's/\r$//' "$1") || return 1
   echo "$nb $nc"
 }
+
+bc_lacked_re() { local r o=""; for r in ${BC_LACK[@]+"${BC_LACK[@]}"}; do o="${o:+$o|}${r%% *}"; done; printf '%s' "$o"; }

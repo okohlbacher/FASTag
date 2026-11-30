@@ -126,6 +126,8 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
   cmp -s "$TMP/base.species.tsv" "$TMP/$cmpto.species.tsv" || fail "species report differs from $FASTAG_BASELINE_BIN"
   cmp -s "$TMP/base.tsv" "$TMP/$cmpto.tsv" || fail "tags differ from $FASTAG_BASELINE_BIN"
   echo "species_orientation_test: forward equals $FASTAG_BASELINE_BIN"
+elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
+  fail "FASTAG_BASELINE_REQUIRED=1 but FASTAG_BASELINE_BIN is not set or not executable"
 fi
 
 # ---- both without decoy: log_pvalue/qvalue NA, warning, threads ---------------------------

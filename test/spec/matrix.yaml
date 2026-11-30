@@ -979,7 +979,7 @@ items:
   - {id: CLI-X-11, title: "Byte identity against the released baseline (gate)", tests: ["ctest:baseline_identity_test", "ctest:score_identity_test"]}
   # #178: the gate pins 1.16.6; tools/baseline_compat.sh keeps 1.11.0 usable at the legacy defaults. Per-test
   # decisions: doc/TEST-SPEC.md 4.6 "Comparisons with a baseline release".
-  - {id: CLI-X-24, title: "The tests that compare with a baseline release pass against the pinned one (1.16.6) and, at the legacy defaults, against 1.11.0 (#178)", tests: ["ctest:baseline_identity_test", "ctest:recon_ids_test", "ctest:shortlist_cli_test", "ctest:charge_cli_test_defaults", "ctest:species_orientation_cli_test", "ctest:species_call_cli_test", "ctest:ion_series_cli_test", "ctest:complement_cli_test", "ctest:profile_cli_test", "ctest:score_identity_test"]}
+  - {id: CLI-X-24, title: "The tests that compare with a baseline release pass against the pinned one (1.16.6) and, at the legacy defaults, against 1.11.0 (#178)", tests: ["ctest:baseline_identity_test", "ctest:recon_ids_test", "ctest:shortlist_cli_test", "ctest:charge_cli_test_defaults", "ctest:species_orientation_cli_test", "ctest:species_call_cli_test", "ctest:ion_series_cli_test", "ctest:complement_cli_test", "ctest:profile_cli_test"]}
   - {id: CLI-X-25, title: "Shell tests do not depend on the caller's locale: each one that sorts or compares lines sets the C locale", tests: ["ctest:shell_locale_test", "ctest:mgf_cli_test"]}
   - {id: CLI-X-12, title: "Windows line endings and paths (the same contracts on windows-x64)", tests: ["workflow:test-matrix.yml#windows-x64"]}
   - {id: CLI-X-13, title: "Shipped data present in every install layout", tests: ["ctest:shipped_data_test"]}

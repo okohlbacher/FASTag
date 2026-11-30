@@ -48,11 +48,13 @@ bash "$HERE/baseline_identity_gate.sh" "$CAND" "$OUT/baseline" > "$OUT/baseline.
 b=$(grep -E '^BASELINE IDENTITY (PASS|FAIL)' "$OUT/baseline.log" | tail -1)
 case $b in "BASELINE IDENTITY PASS"*) res="$res ok:baseline" ;; *) res="$res FAIL:baseline" ;; esac
 echo "2. ${b:-baseline_identity_gate.sh gave no verdict} (log $OUT/baseline.log)"
-GATE_JOB_TESTS='^(baseline_identity_test|recon_ids_test|shortlist_cli_test|charge_cli_test_.*|species_call_cli_test|species_orientation_cli_test|ion_series_cli_test|complement_cli_test|profile_cli_test)$'
+GATE_JOB_TESTS='^(baseline_identity_test|recon_ids_test|shortlist_cli_test|charge_cli_test_(defaults|calls|threads|species)|species_call_cli_test|species_orientation_cli_test|ion_series_cli_test|complement_cli_test|profile_cli_test)$'
+GATE_JOB_NTESTS=12  # every name above, the charge test in its four parts: fewer means a stale or partial build
 if [ -n "${GATE_JOB_BUILD:-}" ]; then
   FASTAG_BASELINE_REQUIRED=1 ctest --test-dir "$GATE_JOB_BUILD" -R "$GATE_JOB_TESTS" \
     --output-on-failure > "$OUT/ctest.log" 2>&1
-  if [ $? = 0 ] && grep -q '100% tests passed' "$OUT/ctest.log" && ! grep -q 'Skipped' "$OUT/ctest.log"; then res="$res ok:ctest"; echo "3. ctest of the baseline tests: passed (log $OUT/ctest.log)"
+  if [ $? = 0 ] && grep -q "100% tests passed, 0 tests failed out of $GATE_JOB_NTESTS\$" "$OUT/ctest.log" \
+     && ! grep -q 'Skipped' "$OUT/ctest.log"; then res="$res ok:ctest"; echo "3. ctest of the baseline tests: passed (log $OUT/ctest.log)"
   else res="$res FAIL:ctest"; echo "3. ctest of the baseline tests: FAILED (log $OUT/ctest.log)"; fi
 else
   echo "3. ctest not run here (GATE_JOB_BUILD unset): run it with FASTAG_BASELINE_REQUIRED=1"
