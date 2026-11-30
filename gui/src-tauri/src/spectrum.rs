@@ -1,9 +1,9 @@
 // The Spectrum tab's two backend commands (GUI-DESIGN S5 and 6.7, P4):
 //
 // - spectrum_support: whether the CLI has -dump_spectrum, read from the
-//   options its `--helphelp` lists (never from the version string: the 1.12
-//   builds still say 1.11.0). Without it the renderer hides the tab and the
-//   Tags table's row action says "Spectrum view needs FASTag 1.12 or later".
+//   options its `--helphelp` lists. The CLI is the app's own version
+//   (decision 19, cli_version.rs), so it has; a CLI of another version is
+//   not asked, and the tab stays hidden, as when the CLI cannot start.
 // - spectrum_peaks: `FASTag <the run's argv> -dump_spectrum <nativeId>`, the
 //   peaks FASTag tagged in one spectrum, under the run's own options. The
 //   JSON lines go to the renderer as text; src/spectrum/dump.ts is their one
@@ -234,6 +234,9 @@ pub fn support_of(r: &Resolved) -> SpectrumSupport {
     if r.source == "missing" {
         return SpectrumSupport { supported: false, probed: false, detail: "no FASTag binary".into() };
     }
+    if let Err(why) = crate::cli_version::gate(r) {
+        return SpectrumSupport { supported: false, probed: false, detail: why };
+    }
     let mut cmd = command(r);
     cmd.arg("--helphelp");
     match run_bounded(cmd, HELP_TIMEOUT, 4 << 20) {
@@ -270,9 +273,7 @@ pub fn dump_of(
     native_id: &str,
     params: Option<&Map<String, Value>>,
 ) -> Result<SpectrumDump, String> {
-    // An older CLI (FASTAG_BIN) is not given what it would abort on (fastag::omitted_for_cli).
-    let params = params.map(|m| crate::fastag::params_for_cli(m, &|o| crate::inspect::cli_has(r, o)));
-    let args = dump_args(input, native_id, params.as_ref())?;
+    let args = dump_args(input, native_id, params)?;
     let meta = match std::fs::metadata(input) {
         Ok(m) if m.is_file() => m,
         Ok(_) => return Err(format!("{input} is not a file")),
@@ -298,6 +299,8 @@ pub fn dump_of(
     if r.source == "missing" {
         return Err("no FASTag binary".into());
     }
+    // Only the CLI of the app's own version (decision 19).
+    crate::cli_version::gate(r)?;
     let mut cmd = command(r);
     cmd.args(&args);
     let b = run_bounded(cmd, DUMP_TIMEOUT, DUMP_MAX_BYTES).map_err(|e| format!("cannot execute {}: {e}", r.bin.display()))?;
@@ -468,11 +471,12 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_stub_cli_has_dump_spectrum_and_the_1_11_stub_has_not() {
+    fn the_stub_cli_has_dump_spectrum_and_the_1_11_stub_is_not_asked() {
         let s = support_of(&resolved(STUB));
         assert!(s.probed && s.supported, "{s:?}");
+        // Another version (decision 19): refused before its options are read.
         let old = support_of(&resolved(STUB_111));
-        assert!(old.probed && !old.supported, "{old:?}");
+        assert!(!old.probed && !old.supported && old.detail.contains("is 1.11.0"), "{old:?}");
         let gone = support_of(&Resolved { source: "missing", ..resolved("/nonexistent/FASTag") });
         assert!(!gone.probed && !gone.supported);
     }
@@ -505,14 +509,11 @@ mod tests {
         assert!(moved.missing && !moved.ok);
         // ... and is cached: the input does not have it.
         assert!(dump_of(&r, &lru, input, "scan=does-not-exist", None).unwrap().cached);
-        // The 1.11 CLI refuses the option: exit 6 too, but no answer about
-        // the spectrum, so it is asked again (Try again can pass).
+        // A CLI of another version (decision 19) is not started: the
+        // refusal names both versions, and nothing is cached.
         let old_lru = Mutex::new(Lru::new(4));
-        let old = dump_of(&resolved(STUB_111), &old_lru, input, SCAN, None).unwrap();
-        assert!(!old.ok && old.code == Some(6), "{old:?}");
-        assert!(!old.reason.as_deref().unwrap_or("").starts_with("-dump_spectrum: no spectrum of"), "{old:?}");
-        let again = dump_of(&resolved(STUB_111), &old_lru, input, SCAN, None).unwrap();
-        assert!(!again.cached && again.code == Some(6), "{again:?}");
+        let old = dump_of(&resolved(STUB_111), &old_lru, input, SCAN, None).unwrap_err();
+        assert!(old.contains("the FASTag program it found is 1.11.0"), "{old}");
         assert_eq!(old_lru.lock().unwrap().len(), 0);
         std::fs::remove_dir_all(&dir).ok();
     }

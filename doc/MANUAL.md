@@ -246,4 +246,10 @@ the full entry.
 ![Help panel](images/manual-09-help.png)
 
 **History** keeps every run with its exact command line, so a result can be reopened or re-run.
+
+The app runs only the FASTag command-line program of exactly its own version, the one that comes
+with it. If the title bar says the FASTag program does not match the app, Run, batches and History
+re-runs are held, and the message above Run names both versions and how to fix it (Help, FAQ: "The
+title bar says the FASTag program does not match the app").
+
 Questions and bugs: [GitHub issues](https://github.com/okohlbacher/FASTag/issues).

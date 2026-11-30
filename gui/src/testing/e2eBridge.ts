@@ -53,8 +53,9 @@
 //               the tags on /data/ecoli.fasta (the run's -fasta, served by
 //               fastaSegment), and the run's QC report is the qc_version 3
 //               one of PXD000001 (original TMT 6-plex, 127C/129C; its reporter channels)
-//   spectrum-1.11  the same with a CLI without -dump_spectrum (FASTag 1.11):
-//               no Spectrum tab, and the row action says so
+//   spectrum-1.11  the same with a CLI that cannot dump spectra (the
+//               backend's answer for a CLI that cannot run or is of another
+//               version): no Spectrum tab, and the row action says so
 //   gate-batch  P2b Batch summary: Add folder… on /data lists eight spectra
 //               files, one per job of a real batch (src/fixtures/cli/batch,
 //               testing/batchFixtures.ts): each prints that job's log and
@@ -349,12 +350,12 @@ export function installE2EBridge(): Origin | undefined {
   const fixture = query.get('fixture') ?? 'default'
   const mock = installMockBridge()
   mock.recordRuns = true
-  // The CLI of the manifest (params.generated.json, FASTag 1.15.3): its
-  // version and every option it lists, so no screen gates on an older CLI.
+  // The CLI of the app's own version (decision 19: the app runs no other)
+  // and every option of the manifest (params.generated.json).
   // -probe_input is left out: the probe fixtures add it with their output.
-  // gate-1.11 plays FASTag 1.11.0.
+  // gate-1.11 plays the tables FASTag 1.11.0 wrote, with the 1.11 option list.
   const old = fixture === 'gate-1.11'
-  mock.binaryInfo = { bin: '/e2e/FASTag', source: 'env', ok: true, version: old ? '1.11.0' : pkg.version, detail: 'e2e fixture: no CLI', atomicOutputs: !old }
+  mock.binaryInfo = { bin: '/e2e/FASTag', source: 'env', ok: true, version: pkg.version, detail: 'e2e fixture: no CLI', appVersion: pkg.version, versionMismatch: false }
   if (!old) {
     const options = (manifest.params as { name: string }[]).map((p) => p.name).filter((n) => n !== 'probe_input')
     mock.cliOptions = { options, ok: true, detail: `${options.length} options` }
@@ -554,7 +555,7 @@ export function installE2EBridge(): Origin | undefined {
     const has = fixture !== 'spectrum-1.11'
     mock.spectrumSupportResult = has
       ? { supported: true, probed: true, detail: 'the CLI has -dump_spectrum' }
-      : { supported: false, probed: true, detail: 'the CLI has no -dump_spectrum' }
+      : { supported: false, probed: false, detail: 'the CLI cannot run' }
     // dbhit ran at 0.3 Da: the peaks as dumped at that tolerance.
     for (const d of splitDumps(fixture === 'dbhit' ? ecoliDumpsDa : ecoliDumps)) {
       const id = (JSON.parse(d.slice(0, d.indexOf('\n'))) as { native_id: string }).native_id

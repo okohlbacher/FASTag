@@ -1,8 +1,8 @@
 // P4 PR a (GUI-DESIGN 3 S5, 10 P4): the Spectrum tab, opened from a row of
 // the Tags table, with FASTag's processed peaks from -dump_spectrum (the
 // real dumps of the E. coli fixture, src/fixtures/cli/v112-ecoli-dump) and
-// the tag's ladder on them; hidden with a CLI that has no -dump_spectrum,
-// whose row action then says "Spectrum view needs FASTag 1.12 or later".
+// the tag's ladder on them; hidden with a CLI that cannot dump spectra,
+// whose row action then says "Spectrum view needs a working FASTag program".
 // Against the mock bridge, the whole App.
 
 // @ts-ignore -- node built-in; the app's tsconfig has no node types
@@ -638,19 +638,19 @@ describe('P4a: ◀ ▶ when the Tags table order is pending, failed or leaves th
     }))
 })
 
-describe('P4a: a CLI without -dump_spectrum (FASTag 1.11)', () => {
-  it('hides the Spectrum tab, and the row action says the view needs FASTag 1.12', async () => {
+describe('P4a: a CLI that cannot dump spectra', () => {
+  it('hides the Spectrum tab, and the row action says the view needs a working FASTag program', async () => {
     const mock = bridge(false)
     await openTags(mock)
     expect(tabNames()).not.toContain('Spectrum')
-    const action = screen.getByRole('button', { name: 'Spectrum view needs FASTag 1.12 or later' })
+    const action = screen.getByRole('button', { name: 'Spectrum view needs a working FASTag program' })
     expect((action as HTMLButtonElement).disabled).toBe(true)
     await click(firstRow())
     await act(async () => {
       fireEvent.keyDown(table(), { key: 'Enter' })
     })
     expect(screen.getByRole('tab', { name: 'Tags' }).getAttribute('aria-selected')).toBe('true')
-    expect(screen.getByText('Spectrum view needs FASTag 1.12 or later.')).toBeTruthy()
+    expect(screen.getByText('Spectrum view needs a working FASTag program.')).toBeTruthy()
     expect(mock.spectrumCalls).toHaveLength(0)
   })
 })

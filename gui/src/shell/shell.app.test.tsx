@@ -360,7 +360,7 @@ describe('shell: Help panel', () => {
 
   it('the FAQ menu opens Troubleshooting; About shows the version', async () => {
     const mock = installMockBridge()
-    mock.binaryInfo = { ...mock.binaryInfo, version: '1.11.1' }
+    mock.binaryInfo = { ...mock.binaryInfo, version: '1.16.9-test', appVersion: '1.16.9-test' }
     await renderApp(mock)
     await act(async () => mock.emitMenu('faq'))
     await flush()
@@ -369,7 +369,7 @@ describe('shell: Help panel', () => {
     await act(async () => closeHelp())
     await act(async () => mock.emitMenu('about'))
     const about = screen.getByRole('dialog', { name: 'About FASTag' })
-    expect(about.textContent).toMatch(/1\.11\.1/)
+    expect(about.textContent).toMatch(/1\.16\.9-test/)
     expect(about.textContent).toMatch(/OpenMS/)
     await click(within(about).getByRole('button', { name: 'Close' }))
     expect(screen.queryByRole('dialog', { name: 'About FASTag' })).toBeNull()

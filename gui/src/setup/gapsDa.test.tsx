@@ -9,7 +9,7 @@ import { PARAM_UI } from '../paramUi'
 import HelpView, { PAGE_OF } from '../help/HelpView'
 import { resetHelp, showHelpPage } from '../help/link'
 import { INSTRUMENTS, applyInstrument, matchesInstrument } from './presets'
-import { gapsDaCapabilityCheck } from '../inspector/checks'
+import { preStartChecks } from '../inspector/checks'
 
 afterEach(() => resetHelp())
 
@@ -69,20 +69,13 @@ describe('gaps_da: Gaps at a Da tolerance', () => {
     expect(helpText('results-evalue')).toMatch(/Spectra tagged in Da \(ion trap\) have no gapped tags by default/)
   })
 
-  it('warns, without holding the run, when the FASTag program has no gaps_da (older than the app)', () => {
-    expect(gapsDaCapabilityCheck({}, null)).toBeNull()
-    expect(gapsDaCapabilityCheck({}, ['in', 'gaps', 'gaps_da'])).toBeNull()
-    // A list without "in" is no option list (the probe failed): no claim.
-    expect(gapsDaCapabilityCheck({}, ['gaps'])).toBeNull()
-    // What that program does anyway: On, or every spectrum in ppm.
-    expect(gapsDaCapabilityCheck({ gaps_da: 'on' }, ['in', 'gaps'])).toBeNull()
-    expect(gapsDaCapabilityCheck({ fragment_tolerance_unit: 'ppm', tolerance_by_analyzer: 'off' }, ['in', 'gaps'])).toBeNull()
-    expect(gapsDaCapabilityCheck({ fragment_tolerance_unit: 'Da', tolerance_by_analyzer: 'off' }, ['in', 'gaps'])?.id).toBe('no-gaps-da-option')
-    const c = gapsDaCapabilityCheck({}, ['in', 'gaps'])
-    expect(c?.level).toBe('warn')
-    expect(c?.detail).toMatch(/whatever the setting says/)
-    expect(c?.detail).not.toMatch(/(^|\s)-[a-z]/)
-    // No gaps at all: nothing to say.
-    expect(gapsDaCapabilityCheck({ gaps: '0' }, ['in', 'gaps'])).toBeNull()
+  // Decision 19: the program is the app's own version, so it has the
+  // setting; no check warns about a program without it.
+  it('no check speaks of a FASTag program without the setting', () => {
+    const cases: Record<string, string>[] = [{}, { fragment_tolerance_unit: 'Da', tolerance_by_analyzer: 'off' }, { gaps_da: 'off' }]
+    for (const values of cases) {
+      const ids = preStartChecks({ input: '', values, supported: false, probe: null }).checks.map((c) => c.id)
+      expect(ids).not.toContain('no-gaps-da-option')
+    }
   })
 })

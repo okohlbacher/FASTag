@@ -256,6 +256,8 @@ pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Resu
         if r.source == "missing" {
             return Err("the FASTag command-line tool is not in this app".to_string());
         }
+        // Only the CLI of the app's own version (decision 19).
+        crate::cli_version::gate(&r)?;
         // Started like the probe: a short child that ends on its own.
         let mut cmd = Command::new(&r.bin);
         fastag::no_console_window(&mut cmd);
@@ -264,9 +266,6 @@ pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Resu
         }
         fastag::cli_env(&mut cmd);
         lifetime::die_with_parent(&mut cmd);
-        // An older CLI (FASTAG_BIN) is not given what it would abort on (fastag::omitted_for_cli).
-        let mut params = params;
-        params.params = fastag::params_for_cli(&params.params, &|o| crate::inspect::cli_has(&r, o));
         export_with(cmd, &params, Path::new(&dest), &std::env::temp_dir())
     })
     .await

@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **Desktop app: runs only the FASTag program of its own version (owner decision 19).** At start-up, and again
+  whenever its window gets the focus, the app reads `FASTag --version` and requires exactly its own version: the
+  same x.y.z and the same pre-release suffix when there is one (build metadata after `+` does not count), so a
+  local build of the app and the CLI of one commit match. A program of another version (for example through
+  `FASTAG_BIN`), or one that does not say its version, holds Run, batches, History Re-run and every check that
+  starts the program; the title bar and the message above Run name both versions and the fix ("This app is
+  FASTag 1.16.9; the FASTag program it found is 1.16.6 (FASTAG_BIN=…). … set FASTAG_BIN to a FASTag program of
+  version 1.16.9."). The backend refuses such a program too, whatever asks it to start one. Help has a FAQ entry.
+- **Desktop app: the code paths for older FASTag programs are removed.** With the version fixed, the app no
+  longer leaves out options an older program lacks (Gaps at a Da tolerance, the proteins per database hit),
+  records a run's settings as such a program ran them, or warns or holds a run for what it lacks (Gaps at a Da
+  tolerance, shipped proteomes for the placements, how it reads Alkylation proteome auto). The Cancel, close and
+  overwrite questions, Help and the failed-run text on Results no longer qualify their promise that earlier
+  results stay unchanged for a program older than 1.16.6. A History Re-run sends the recorded settings as they
+  are. History records and result tables written by earlier versions are read as before. Output is unchanged.
+
 ## 1.16.8 (2026-11-30)
 
 - **Desktop app on Windows: Cancel and "Cancel run and quit" let the run roll back (#173).** On macOS and Linux

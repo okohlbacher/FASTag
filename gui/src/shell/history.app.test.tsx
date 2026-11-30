@@ -5,7 +5,9 @@
 // record keeps, which is the command the run reply offered (fastag.rs
 // the_history_argv_is_the_command_line_the_run_was_started_with).
 
-import { act, cleanup, screen, within } from '@testing-library/react'
+import { act, cleanup, render, screen, within } from '@testing-library/react'
+import App from '../App'
+import { DEFAULTS } from '../setup/tasks'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { installMockBridge, type MockBridge } from '../testing/mockBridge'
 import { addBatch, click, flush, goTo, pickSingle, renderApp, runButton } from '../testing/render'
@@ -641,109 +643,37 @@ describe('History: Re-run of a file queued in the batch (review round 2)', () =>
   })
 })
 
-// #182: a Re-run goes through the checks Setup raises before Run on what the
-// FASTag program the app runs now can take (checks.ts capabilityChecks).
-describe('History: Re-run on a FASTag program that lacks an option (#182)', () => {
-  const older = ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_proteome']
-
-  it('without Gaps at a Da tolerance: Setup\'s warning is asked about first; Don\'t run starts nothing, Run anyway starts it', async () => {
+// Decision 19: the program is the app's own version, so a Re-run sends the
+// recorded values as they are, with no question about options a program
+// might lack (#182's capability checks are gone); a program of another
+// version starts nothing, and History says why.
+describe('History: Re-run and the version of the FASTag program (decision 19)', () => {
+  it('sends the recorded values, with no question, whatever the option list says', async () => {
     const mock = installMockBridge()
-    mock.cliOptions = { options: older, ok: true, detail: 'older' }
+    mock.cliOptions = { options: ['in', 'out', 'fasta'], ok: true, detail: 'a short list' }
     await renderApp(mock)
-    const params = { tag_length: '5', gaps_da: 'off' }
+    const params = { tag_length: '5', gaps_da: 'off', recon_out: 'r.tsv', recon_proteome: 'human' }
     mock.history = [rec('1', '/d/a.mzML', 'ok', { params })]
-    let [row] = await history()
+    const [row] = await history()
     await click((await action(row, 'Re-run'))!)
-    await flush()
-    let ask = screen.getByRole('alertdialog')
-    expect(within(ask).getByRole('heading').textContent).toBe('This FASTag program tags spectra in Da with gapped tags')
-    expect(ask.textContent).toMatch(/older than the app and has no Gaps at a Da tolerance setting/)
-    expect(mock.runCalls).toHaveLength(0)
-    await click(within(ask).getByRole('button', { name: "Don't run" }))
     await flush()
     expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(mock.runCalls).toHaveLength(0)
-    ;[row] = await history()
-    await click((await action(row, 'Re-run'))!)
-    await flush()
-    ask = screen.getByRole('alertdialog')
-    await click(within(ask).getByRole('button', { name: 'Run anyway' }))
-    await flush()
-    // The recorded values go to the backend, which leaves out what this CLI lacks (fastag.rs build_args_for).
     expect(mock.runCalls.map((c) => [c.in, c.out, c.params])).toEqual([['/d/a.mzML', '/d/a.tags.tsv', params]])
   })
 
-  it('with an output to replace: one question, the warning above the files', async () => {
+  it('with a program of another version: not started, and History names both versions', async () => {
     const mock = installMockBridge()
-    mock.cliOptions = { options: older, ok: true, detail: 'older' }
-    mock.existingOutputs = ['/d/a.tags.tsv']
-    await renderApp(mock)
+    const app = mock.binaryInfo.appVersion
+    const message = `This app is FASTag ${app}; the FASTag program it found is 1.16.6 (FASTAG_BIN=/opt/FASTag). It runs only with the program of its own version. Use the program that came with the app (remove FASTAG_BIN), or set FASTAG_BIN to a FASTag program of version ${app}.`
+    mock.binaryInfo = { ...mock.binaryInfo, ok: false, version: '1.16.6', detail: message, versionMismatch: true }
+    render(<App start={DEFAULTS} />)
+    await screen.findByTestId('version-mismatch')
     mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { tag_length: '5' } })]
     const [row] = await history()
     await click((await action(row, 'Re-run'))!)
     await flush()
-    const ask = screen.getByRole('alertdialog')
-    expect(within(ask).getByRole('heading').textContent).toBe('An output already exists')
-    expect(ask.textContent).toMatch(/This FASTag program tags spectra in Da with gapped tags\./)
-    expect(ask.textContent).toContain('/d/a.tags.tsv')
-    await click(within(ask).getByRole('button', { name: 'Overwrite and run' }))
-    await flush()
-    expect(mock.runCalls).toHaveLength(1)
-  })
-
-  it('without shipped proteomes: not started, and History says why', async () => {
-    const mock = installMockBridge()
-    mock.cliOptions = { options: older.filter((o) => o !== 'recon_proteome').concat('gaps_da'), ok: true, detail: 'older' }
-    await renderApp(mock)
-    mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { recon_out: 'r.tsv', recon_proteome: 'human', tag_length: '5' } })]
-    const [row] = await history()
-    await click((await action(row, 'Re-run'))!)
-    await flush()
     expect(screen.queryByRole('alertdialog')).toBeNull()
     expect(mock.runCalls).toHaveLength(0)
-    expect(screen.getByRole('status', { name: 'History' }).textContent).toMatch(
-      /^Not started: This FASTag program has no shipped proteomes for the placements\./
-    )
-  })
-
-  it('a run on that program is recorded with Gaps at a Da tolerance On, as it tagged, and its Re-run asks nothing', async () => {
-    const mock = installMockBridge()
-    mock.cliOptions = { options: older, ok: true, detail: 'older' }
-    mock.recordRuns = true
-    await renderApp(mock)
-    mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { tag_length: '5', gaps_da: 'on' } })]
-    let [row] = await history()
-    await click((await action(row, 'Re-run'))!)
-    await flush()
-    expect(screen.queryByRole('alertdialog')).toBeNull()
-    expect(mock.runCalls).toHaveLength(1)
-    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
-    await flush()
-    expect(mock.history[0].params).toEqual({ tag_length: '5', gaps_da: 'on' })
-    // Recorded from an older record without the value: On too.
-    mock.history = [rec('2', '/d/b.mzML', 'ok', { params: { tag_length: '5' } })]
-    ;[row] = await history()
-    await click((await action(row, 'Re-run'))!)
-    await flush()
-    await click(within(screen.getByRole('alertdialog')).getByRole('button', { name: 'Run anyway' }))
-    await flush()
-    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
-    await flush()
-    expect(mock.history[0].params).toEqual({ tag_length: '5', gaps_da: 'on' })
-  })
-
-  it('with a FASTag program that has the options, or whose options are unknown: no question', async () => {
-    for (const cli of [{ options: [...older, 'gaps_da'], ok: true, detail: 'current' }, { options: [], ok: false, detail: 'probe failed' }]) {
-      const mock = installMockBridge()
-      mock.cliOptions = cli
-      await renderApp(mock)
-      mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { tag_length: '5' } })]
-      const [row] = await history()
-      await click((await action(row, 'Re-run'))!)
-      await flush()
-      expect(screen.queryByRole('alertdialog')).toBeNull()
-      expect(mock.runCalls).toHaveLength(1)
-      cleanup()
-    }
+    expect(screen.getByRole('status', { name: 'History' }).textContent).toContain(`Not started: ${message}`)
   })
 })

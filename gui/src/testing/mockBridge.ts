@@ -44,6 +44,7 @@ import { tagsToDenovo } from '../export/denovo'
 import { forgetTables } from '../results/tableStore'
 import { publicExport } from '../feedback/publicExport'
 import { issueUrl } from '../feedback/issueUrl'
+import pkg from '../../package.json'
 import type { FeedbackPlatform, FeedbackReport, Include, NativeCapture, ReportStatus, RunInfo } from '../feedback/types'
 
 /// A UUID v4 for the mock's reports (the backend makes them in feedback.rs).
@@ -372,13 +373,8 @@ export function installMockBridge(): MockBridge {
       start: run.start,
       end: Date.now(),
       cleanup: r.cleanup ?? { removed: [], renamed: [], failed: [] },
-      // As fastag.rs params_as_run (#182): a CLI that lists its options but
-      // not -gaps_da tags Da spectra with gaps, recorded as On.
-      params: (() => {
-        const o = mock.cliOptions
-        const p = run.call.params
-        return p && o.ok && o.options.includes('in') && !o.options.includes('gaps_da') ? { ...p, gaps_da: 'on' } : p
-      })(),
+      // As fastag.rs launch: the params the run was sent.
+      params: run.call.params,
       tags: null,
       ...(typeof (run.call as { workflow?: unknown }).workflow === 'string' ? { workflow: (run.call as { workflow?: string }).workflow } : {}),
       ...(run.started.inputCheck ? { inputCheck: run.started.inputCheck } : {})
@@ -409,7 +405,8 @@ export function installMockBridge(): MockBridge {
   const mockExists = (p: string): boolean =>
     Object.prototype.hasOwnProperty.call(mock.reportFiles, p) || Object.prototype.hasOwnProperty.call(mock.tagsFiles, p) || Object.prototype.hasOwnProperty.call(mock.sdrfFiles, p)
   const mock: MockBridge = {
-    binaryInfo: { bin: '/mock/FASTag', source: 'env', ok: true, detail: 'FASTag 9.9.9 (mock)', atomicOutputs: true },
+    // The CLI of the app's own version (decision 19), as the backend requires.
+    binaryInfo: { bin: '/mock/FASTag', source: 'env', ok: true, version: pkg.version, detail: `FASTag ${pkg.version} (mock)`, appVersion: pkg.version, versionMismatch: false },
     settings: { schemaVersion: 1, lastUsed: null, presets: {} },
     settingsWritable: true,
     nextPickInput: null,
@@ -462,8 +459,7 @@ export function installMockBridge(): MockBridge {
       alkylationDir: '/app/share/FASTag/alkylation',
       proteomes: ['human', 'mouse', 'yeast', 'ecoli'],
       searched: ['/app/share/FASTag/digest', '/app/bin/share-FASTag-digest', '/app/bin/digest'],
-      fromEnv: false,
-      autoDbFree: true
+      fromEnv: false
     },
     dataStatusCalls: 0,
     cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_proteome', 'gaps_da'], ok: true, detail: '7 options' },

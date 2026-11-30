@@ -1,12 +1,13 @@
 // Whether the CLI can dump spectra (P4): asked once per CLI through the
-// backend's --helphelp probe (spectrum.rs spectrum_support), never read off
-// the version string. Without -dump_spectrum the Spectrum tab is hidden and
-// the Tags table's row action says SPECTRUM_NEEDS (GUI-DESIGN S5).
+// backend's --helphelp probe (spectrum.rs spectrum_support). The CLI is the
+// app's own version (decision 19), which has -dump_spectrum; when it cannot
+// run, or is of another version, the Spectrum tab is hidden and the Tags
+// table's row action says SPECTRUM_NEEDS (GUI-DESIGN S5).
 
 import { useEffect, useState } from 'react'
 import type { BinaryInfo, SpectrumSupport } from '../types'
 
-export const SPECTRUM_NEEDS = 'Spectrum view needs FASTag 1.12 or later'
+export const SPECTRUM_NEEDS = 'Spectrum view needs a working FASTag program'
 
 /** The answer for the CLI @p bin describes; null while asking (or before
  *  the CLI is known). A CLI that cannot run cannot dump either. */

@@ -12,8 +12,7 @@ const BARE: DataStatus = {
   alkylationDir: null,
   proteomes: [],
   searched: ['/b/share/FASTag/digest', '/b/bin/share-FASTag-digest', '/b/bin/digest'],
-  fromEnv: false,
-  autoDbFree: true
+  fromEnv: false
 }
 const FULL: DataStatus = {
   digestDir: '/app/share/FASTag/digest',
@@ -21,8 +20,7 @@ const FULL: DataStatus = {
   alkylationDir: '/app/share/FASTag/alkylation',
   proteomes: ['human', 'mouse', 'yeast', 'ecoli'],
   searched: ['/app/share/FASTag/digest'],
-  fromEnv: false,
-  autoDbFree: true
+  fromEnv: false
 }
 const files = (v: Record<string, string | boolean>): string[] => shippedDataNeeds(v).map((n) => `${n.option}:${n.file}`)
 
@@ -91,72 +89,27 @@ describe('shipped data before a run', () => {
     expect(missingDataChecks({ ...values, alkylation_proteome: 'yeast' }, noYeast)[0].detail).toContain('It is not in /app/share/FASTag/alkylation.')
   })
 
-  // Codex n5: an engine from before 1.16 (no -data_paths: autoDbFree false)
-  // reads Alkylation proteome auto as the shipped human proteome, which the
-  // check skipped: it stopped with exit 6 without the file, or placed the
-  // tags on human proteins although the app showed the call from the tags.
-  it('an older engine reads auto as the human proteome', () => {
+  // Decision 19: the engine is the app's own version, which reads
+  // Alkylation proteome auto database-free: no need, no check, no notice
+  // about an older engine reading it as the human proteome.
+  it('Alkylation proteome auto needs no shipped proteome', () => {
     const values = { alkylation_out: 'a.tsv', alkylation_proteome: 'auto' }
-    const legacy = { ...BARE, autoDbFree: false }
-    expect(shippedDataNeeds(values, legacy)).toEqual([{ option: 'alkylation_out', file: 'human.fasta.gz', proteome: 'human' }])
-    expect(shippedDataNeeds({ alkylation_out: 'a.tsv' }, legacy).map((n) => n.file)).toEqual(['human.fasta.gz'])
-    const cs = missingDataChecks(values, legacy)
-    expect(cs.map((c) => c.id)).toEqual(['no-shipped-data-alkylation_out'])
-    expect(cs[0].title).toBe('The alkylation report needs the shipped human proteome (human.fasta.gz)')
-    expect(cs[0].detail).toContain('older than the app')
-    // The current engine: no need, no check.
-    expect(shippedDataNeeds(values, BARE)).toEqual([])
+    expect(shippedDataNeeds(values)).toEqual([])
+    expect(shippedDataNeeds({ alkylation_out: 'a.tsv' })).toEqual([])
     expect(missingDataChecks(values, BARE)).toEqual([])
-    // With human there, the run goes but says it uses the human proteome.
-    const withHuman = { ...legacy, alkylationDir: '/b/alkylation', proteomes: ['human'] }
-    const flag = missingDataChecks(values, withHuman)
-    expect(flag.map((c) => [c.id, c.level])).toEqual([['legacy-auto-human', 'flag']])
-    expect(flag[0].detail).toContain('shipped human proteome')
-    expect(missingDataChecks(values, { ...FULL, autoDbFree: false }).map((c) => c.id)).toEqual(['legacy-auto-human'])
-    // A protein database or a named proteome: as before, whatever the engine.
-    expect(missingDataChecks({ ...values, recon_fasta: '/d/db.fasta' }, legacy)).toEqual([])
-    expect(missingDataChecks({ ...values, alkylation_proteome: 'yeast' }, withHuman).map((c) => c.id)).toEqual(['no-shipped-data-alkylation_out'])
+    const pre = preStartChecks({ input: '', values, supported: false, probe: null, data: BARE })
+    expect(pre.checks).toEqual([])
+    // A named proteome, or a database: as before.
+    expect(missingDataChecks({ ...values, alkylation_proteome: 'yeast' }, BARE).map((c) => c.id)).toEqual(['no-shipped-data-alkylation_out'])
+    expect(missingDataChecks({ ...values, recon_fasta: '/d/db.fasta' }, BARE)).toEqual([])
   })
 
-  // Codex New 5: an engine without -data_paths (FASTAG_BIN naming the CLI of
-  // 0dfac519, which reads auto database-free) does not say how it reads
-  // auto: unknown, never taken as human. With no human proteome the run is
-  // not blocked; a warning says the reading is not known.
-  it('an engine that does not say how it reads auto (0dfac519) is not held for the human proteome', () => {
-    const values = { alkylation_out: 'a.tsv', alkylation_proteome: 'auto' }
-    const unknown: DataStatus = { ...BARE, autoDbFree: null }
-    expect(shippedDataNeeds(values, unknown)).toEqual([])
-    const cs = missingDataChecks(values, unknown)
-    expect(cs.map((c) => [c.id, c.level])).toEqual([['auto-reading-unknown', 'warn']])
-    expect(cs[0].detail).toContain('cannot report where its data is')
-    // In the checks before a run: nothing blocks, nothing waits.
-    const pre = preStartChecks({ input: '', values, supported: false, probe: null, data: unknown })
-    expect(pre.checks.filter((c) => c.level === 'block' || c.level === 'flag')).toEqual([])
-    // With the human proteome there, still only the warning (no "will use
-    // the human proteome" flag: the engine may well read none).
-    expect(missingDataChecks(values, { ...unknown, alkylationDir: '/b/alkylation', proteomes: ['human'] }).map((c) => c.id)).toEqual(['auto-reading-unknown'])
-    // A named proteome, a database or the placements: as for any engine.
-    expect(missingDataChecks({ ...values, alkylation_proteome: 'yeast' }, unknown).map((c) => c.id)).toEqual(['no-shipped-data-alkylation_out'])
-    expect(missingDataChecks({ ...values, recon_fasta: '/d/db.fasta' }, unknown)).toEqual([])
-    // The engine that says so (true): no warning.
-    expect(missingDataChecks(values, BARE)).toEqual([])
-  })
-
-  // Codex finding 5: the checks read what the run sends. A mass-gap report
-  // without placements is not sent (inert), so it needs no file; an engine
-  // without -recon_proteome is held before a shipped proteome is sent.
-  it('an inert mass-gap report needs nothing; -recon_proteome needs the engine to know it', () => {
+  it('an inert mass-gap report needs nothing; a shipped proteome with its data holds nothing', () => {
     expect(files({ massgap_out: 'g.tsv' })).toEqual([])
     expect(files({ massgap_out: 'g.tsv', recon_out: 'r.tsv', recon_fasta: '/d/db.fasta' })).toEqual(['massgap_out:massgap_mods.tsv'])
     const values = { recon_out: 'r.tsv', recon_proteome: 'human' }
-    const held = preStartChecks({ input: '', values, supported: false, options: ['in', 'out', 'recon_out', 'gaps_da'], probe: null, data: FULL })
-    expect(held.checks.map((c) => [c.id, c.level])).toEqual([['no-recon-proteome-option', 'block']])
-    expect(held.checks[0].fix?.params).toEqual({ recon_proteome: '' })
-    // Unknown options (not asked yet, or the probe failed): no check.
-    expect(preStartChecks({ input: '', values, supported: false, options: null, probe: null, data: FULL }).checks).toEqual([])
-    expect(preStartChecks({ input: '', values, supported: false, options: ['in', 'recon_proteome', 'gaps_da'], probe: null, data: FULL }).checks).toEqual([])
-    // Not sent (no placements): nothing to hold.
-    expect(preStartChecks({ input: '', values: { recon_proteome: 'human' }, supported: false, options: ['in', 'gaps_da'], probe: null, data: FULL }).checks).toEqual([])
+    expect(preStartChecks({ input: '', values, supported: false, probe: null, data: FULL }).checks).toEqual([])
+    expect(preStartChecks({ input: '', values: { recon_proteome: 'human' }, supported: false, probe: null, data: FULL }).checks).toEqual([])
   })
 
   // Feedback 422372a2: -recon_proteome places the tags on a shipped proteome,
@@ -177,8 +130,6 @@ describe('shipped data before a run', () => {
     expect(cs[0].fix?.params).toEqual({ recon_proteome: '' })
     expect(missingDataChecks({ ...values, ...cs[0].fix!.params }, BARE)).toEqual([])
     expect(missingDataChecks(values, FULL)).toEqual([])
-    // An older engine: the legacy auto-as-human flag is the alkylation report's only.
-    expect(missingDataChecks({ ...values, recon_proteome: 'human' }, { ...FULL, autoDbFree: false })).toEqual([])
   })
 
   it('Database reduction is blocked without a fix button', () => {

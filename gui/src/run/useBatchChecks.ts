@@ -177,7 +177,7 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
       // the job keeps it as its snapshot (reportOf; #172).
       probesRef.current = { ...probesRef.current, [file]: probed }
       setProbes((m) => ({ ...m, [file]: probed }))
-      const found = preStartChecks({ input: file, values: v, supported: true, options: c.options.length ? c.options : null, probe: probed.report ?? null, probeError: probed.error ?? null }).checks
+      const found = preStartChecks({ input: file, values: v, supported: true, probe: probed.report ?? null, probeError: probed.error ?? null }).checks
       const answered = latest.current.answered
       const hit = found.find((x) => x.level === 'block') ?? found.find((x) => x.level === 'flag' && !(answered.get(x.id) ?? []).includes(file))
       return hit ? `${baseName(file)}: ${hit.title} Fix it in Inputs, or choose Run anyway there, then run the remaining files.` : null
@@ -296,7 +296,6 @@ export function useBatchChecks(o: { inputs: readonly string[]; values: Record<st
           input: p,
           values,
           supported: true,
-          options: caps.options.length ? caps.options : null,
           probe: probes[p].report ?? null,
           probeError: probes[p].error ?? null
         }).checks

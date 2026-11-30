@@ -27,8 +27,7 @@ describe('shipped data before a run', () => {
       alkylationDir: null,
       proteomes: [],
       searched: ['/b/share/FASTag/digest', '/b/bin/share-FASTag-digest', '/b/bin/digest'],
-      fromEnv: false,
-      autoDbFree: true
+      fromEnv: false
     }
     await renderCharacterizeApp(mock)
     await pickSingle(mock, IN)

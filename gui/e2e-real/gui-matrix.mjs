@@ -24,7 +24,7 @@
 // so FASTag's settings and History are kept (the runs are added to it).
 // macOS also needs cargo (the Rust build_args) unless --js-argv.
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -73,6 +73,12 @@ if (process.platform === 'darwin') {
 } else if (process.platform === 'linux') {
   const fastag = opt('--fastag') ?? process.env.FASTAG_BIN ?? which('FASTag')
   if (!fastag) throw new Error('no CLI: pass --fastag <FASTag>')
+  // The app runs only the CLI of its own version (decision 19): say so here
+  // rather than through every spec.
+  const want = JSON.parse(readFileSync(join(GUI, 'package.json'), 'utf8')).version
+  const said = spawnSync(fastag, ['--version'], { encoding: 'utf8' }).stdout ?? ''
+  const got = /^FASTag (\S+)/m.exec(said)?.[1]
+  if (got?.split('+')[0] !== want) throw new Error(`the CLI ${fastag} is FASTag ${got ?? '(no version)'}; the app is ${want}: pass --fastag with the CLI of the app's version`)
   const app = opt('--app') ?? join(GUI, 'src-tauri/target/debug/fastag')
   if (!existsSync(app)) rc ||= run('npx', ['tauri', 'build', '--debug', '--no-bundle'])
   // Species and Characterize only with --species (the CLI has the index).

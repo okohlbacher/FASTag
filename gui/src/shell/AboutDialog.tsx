@@ -27,11 +27,11 @@ export default function AboutDialog({ bin, onClose, onFeedbackReports }: { bin: 
       >
         <h2 id="about-h">About FASTag</h2>
         <p>
-          FASTag {bin?.version ?? ''}: de novo sequence tags from MS2 spectra, with species, digest and label calls.
+          FASTag {bin?.appVersion ?? bin?.version ?? ''}: de novo sequence tags from MS2 spectra, with species, digest and label calls.
         </p>
         <p className="muted">
           An OpenMS TOPP tool. MIT licence. By Oliver Kohlbacher and contributors.
-          {bin && !bin.ok ? ` The FASTag command-line tool cannot start: ${bin.detail}.` : ''}
+          {bin && !bin.ok ? (bin.versionMismatch ? ` ${bin.detail}` : ` The FASTag command-line tool cannot start: ${bin.detail}.`) : ''}
         </p>
         <p className="openms">
           Built on

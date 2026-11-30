@@ -248,9 +248,15 @@ export default function TopBar(p: TopBarProps): JSX.Element {
         ))}
       </nav>
       <span className="spacer" />
-      {bin && !bin.ok && (
+      {bin && !bin.ok && !bin.versionMismatch && (
         <span className="chip bad" title={`${bin.detail} · ${bin.bin}`}>
           {`FASTag cannot start: ${bin.detail.replace(/^cannot (run|execute): /, '')}`}
+        </span>
+      )}
+      {/* Decision 19: the app runs only the FASTag program of its own version. */}
+      {bin && !bin.ok && bin.versionMismatch && (
+        <span className="chip bad" title={bin.detail} data-testid="version-mismatch">
+          {`FASTag ${bin.version ?? 'of unknown version'} does not match the app (${bin.appVersion})`}
         </span>
       )}
       <ProgressPill {...p.pill} />

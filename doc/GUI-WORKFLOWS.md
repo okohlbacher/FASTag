@@ -593,7 +593,7 @@ every results tab.
    There is no single-file Output stem or "Or choose one file…".
 10. No screen text names a CLI option as an instruction ("-census", "FASTag
     1.12") outside the (?) popovers and the command line preview. No screen
-    shows "needs FASTag 1.12 or later" with the e2e bridge.
+    shows "Spectrum view needs a working FASTag program" with the e2e bridge.
 11. Results show only tabs for reports that exist. Mass shifts, QC, Triage
     and Shortlist appear after W3, W2, W6 and W5 runs. Missing reports show
     a padded empty state with an action button.

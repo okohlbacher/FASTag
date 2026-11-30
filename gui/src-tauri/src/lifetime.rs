@@ -280,8 +280,9 @@ pub const STOP_EVENT_ENV: &str = "FASTAG_STOP_EVENT";
 /// GUI sets `<name>` on Cancel, and the CLI acts on it as it does on SIGTERM
 /// elsewhere (before its commit: aborts and removes its temporary files;
 /// during it: rolls back, or finishes; after it: exit 0). The CLI sets
-/// `<name>-listening` once it watches, so a CLI that never does (an older
-/// one) is ended at once rather than after the grace, and `<name>-stopping`
+/// `<name>-listening` once it watches, so a CLI that does not watch yet (it
+/// is still loading, long before any commit) or never will (a hung one) is
+/// ended at once rather than after the grace, and `<name>-stopping`
 /// once it has seen the request, so a commit it is rolling back (or
 /// finishing) gets CANCEL_SETTLE rather than the grace.
 #[cfg(windows)]

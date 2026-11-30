@@ -698,6 +698,7 @@ bridge (`slow`, `batch-fail`, `dia-refusal`, `big`, `existing`,
 | GUI-S-PARTIAL | Partial: 'Reports may be partial', 'Asked for, but not written', batch with failures |
 | GUI-S-FAILURE | Failure: banner with FASTag's reason, log, copy command; refusal (exit 11) |
 | GUI-S-CANCELLED | Cancelled: SIGTERM first (Windows: the run's stop event, #173; ended at once when the CLI does not listen), CLI ended, earlier outputs unchanged, only its temporary files removed, History status; on Windows `windows.test.mjs` cancel (exit 143, "Stopped on request", the earlier tags table unchanged) |
+| GUI-S-VERSION | Another CLI version (decision 19): the app runs only the FASTag program of exactly its own version (x.y.z and any suffix equal, build metadata ignored); another one, or one that does not say its version, is refused with one message naming both versions and the fix; Run, the batch, a History Re-run, the input check, the Spectrum tab and Export INI start nothing |
 | GUI-S-HUGE | Huge table: 10M rows, at most 200 in the DOM; 1M rows first-rows time on the real backend |
 | GUI-S-WITHHELD | Withheld: Outdated, Incomplete, Removed, Outputs overwritten |
 

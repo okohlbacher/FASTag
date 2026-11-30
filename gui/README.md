@@ -219,6 +219,26 @@ Windows, which the Windows CLI zip does not contain: it ships `FASTag.bat` and
 at a local build with `FASTAG_BIN=/path/to/FASTag npm run tauri dev`, or drop a
 symlink at `src-tauri/resources/fastag/bin/FASTag`.
 
+**The CLI must be the app's own version (owner decision 19).** `cli_version.rs`
+reads `FASTag --version` (or, from a program without it, the `Version:` line
+of its usage) and compares it with the app's version (`Cargo.toml`): equal
+once SemVer build metadata (`+...`) is dropped, so the x.y.z core and any
+pre-release suffix must match (`1.16.9` and `1.16.9-dev` do not). Every
+version string of one commit is the same (CMakeLists.txt, Cargo.toml,
+tauri.conf.json, package.json; the test `versions_of_app_and_cli_sources_agree`
+holds them to it), so a dev build of the app and the CLI of the same commit
+always match. Another version, or one that prints none, is refused with one
+message naming both versions and the fix ("This app is FASTag 1.16.9; the
+FASTag program it found is 1.16.6 (FASTAG_BIN=…). … set FASTAG_BIN to a FASTag
+program of version 1.16.9."): the probe reports it (`BinaryInfo.versionMismatch`,
+the title-bar chip and the message above Run), and `launch` (Run, a batch job,
+a History Re-run), the option listing behind the input check and
+`-data_paths`, the Spectrum tab and Export INI refuse to start it. The answer
+is kept per binary (path, size, mtime) and asked again when it changes; the
+window probes again whenever it gets the focus. There are no code paths for
+older CLIs: no option is left out for one, and no dialog qualifies its
+promises for one.
+
 The bundled CLI gets its data folders explicitly (`src-tauri/src/data.rs`
 `data_env`): `FASTAG_TAXONOMY_DIR`, `FASTAG_DIGEST_DIR` and
 `FASTAG_ALKYLATION_DIR`, each the user's own when it names a folder, else
@@ -534,11 +554,10 @@ tolerance: those the file does not mark as ion-trap, or all of them with
 reason=raw_dia`) shows that reason and the DIAspeXtract command instead of a
 generic failure.
 
-Optional CLI features are detected through `--helphelp`, never through the
-version string. No FASTag has `-probe_input` yet (1.12 has the probe only
-inside a run, src/AcquisitionProbe): with such a CLI the inspector says "Not
-checked before the run" and guesses nothing; the checks after the run work
-with any CLI that writes the digest report.
+The input check runs `-probe_input` when `--helphelp` lists it (the CLI of the
+app's version does; one that cannot answer lists nothing): without it the
+inspector says "Not checked before the run" and guesses nothing; the checks
+after the run work on any digest report.
 
 **Probe contract** (format 1; the parser is `src/inspector/probe.ts`, the
 fixtures are `src/fixtures/probe/`):

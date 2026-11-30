@@ -120,6 +120,33 @@ export const FAQ: FaqEntry[] = [
     fixes: [<>Install the app again from the release page. The label turns into "FASTag ready" when the program can be run.</>]
   },
   {
+    id: 'faq-version-mismatch',
+    group: 'Running',
+    question: 'The title bar says the FASTag program does not match the app',
+    symptoms: (
+      <>
+        A red label such as &quot;FASTag 1.16.6 does not match the app (1.16.9)&quot;, Run is grey, and the message above Run says
+        &quot;This app is FASTag …; the FASTag program it found is …&quot;. A Re-run from History is not started either.
+      </>
+    ),
+    causes: [
+      <>
+        The app runs only with the FASTag program of exactly its own version: the same three numbers, and the same suffix when there
+        is one (1.16.9 and 1.16.9-dev do not match). Results, Help and the questions before a run describe that program; another
+        version could read settings differently or lack some, so the app does not start it, also not for the checks before a run.
+      </>,
+      <>
+        <C>FASTAG_BIN</C>, a setting for developers, names a FASTag program of another version (the message shows its path), or the
+        program in the app was replaced. A program that does not say its version is refused too.
+      </>
+    ],
+    fixes: [
+      <>Use the program that came with the app: remove <C>FASTAG_BIN</C> and start the app again.</>,
+      <>Or set <C>FASTAG_BIN</C> to a FASTag program of the app&apos;s version (About FASTag names it), and start the app again.</>,
+      <>If the program in the app itself does not match, install the app again from the release page. The label turns into &quot;FASTag ready&quot; once the versions match; the app asks again whenever its window gets the focus.</>
+    ]
+  },
+  {
     id: 'faq-run-disabled',
     group: 'Running',
     question: 'The Run button is grey',
@@ -128,6 +155,7 @@ export const FAQ: FaqEntry[] = [
       <>No input file is chosen yet.</>,
       <>The tags output path is empty. Choose where to save the tags TSV under Spectra › Output.</>,
       <>The title bar says "FASTag cannot start": the program bundled with the app is unavailable.</>,
+      <>The title bar says the FASTag program does not match the app: the app runs only with the program of its own version.</>,
       <>Checks before the run are still running, a check blocks the run, or a red flag has not been answered.</>,
       <>A value is marked red: FASTag would refuse it. The reason is written under the field and above the Run button.</>,
       <>Two settings do not go together, for example species detection with tags that are too short. The reason is written above the Run button.</>,
@@ -136,7 +164,7 @@ export const FAQ: FaqEntry[] = [
     ],
     fixes: [
       <>Fix what the message above the Run button names. For an input check, wait for it to finish, then read its suggested fix. Run anyway sits in Inputs, beside the red flag (from Settings or Outputs, <strong>Review input checks</strong> in the bar's message goes there); choose it only once you understand the flag; a blocking check cannot be overridden. See <L to="faq-inspector">What the checks mean</L>.</>,
-      <>If FASTag cannot start, see <L to="faq-will-not-start">Restoring the bundled program</L>. Loading FASTag defaults changes parameters only; it cannot fix missing files or an unavailable program.</>
+      <>If FASTag cannot start, see <L to="faq-will-not-start">Restoring the bundled program</L>; if its version does not match, see <L to="faq-version-mismatch">The FASTag program does not match the app</L>. Loading FASTag defaults changes parameters only; it cannot fix missing files or an unavailable program.</>
     ]
   },
   {
@@ -177,13 +205,7 @@ export const FAQ: FaqEntry[] = [
         Or set <C>FASTAG_DIGEST_DIR</C> to a folder that holds the file (data/digest in the FASTag sources), and for the alkylation report{' '}
         <C>FASTAG_ALKYLATION_DIR</C> (data/alkylation). Then start FASTag again.
       </>,
-      <>Or run without the report that needs it. The alkylation report needs no proteome at its default (auto): its call is read from the tags.</>,
-      <>
-        A FASTag program older than the app (named by <C>FASTAG_BIN</C>) may read auto as the shipped human proteome. One that says so asks for human.fasta.gz before
-        the run, or says the report will use the human proteome; one without the <C>data_paths</C> option does not say how it reads auto, so the check only warns and does not
-        hold the run. Use the FASTag the app ships, or name the proteome of your sample. A program without the <C>recon_proteome</C> option is held before a shipped proteome is
-        sent to it (Use no shipped proteome).
-      </>
+      <>Or run without the report that needs it. The alkylation report needs no proteome at its default (auto): its call is read from the tags.</>
     ]
   },
   {
@@ -543,6 +565,7 @@ export const CLASSES: [RegExp, string][] = [
   [/entrapment database shares/i, 'faq-entrapment'],
   [/reduced database would be empty/, 'faq-empty-database'],
   [/Cannot open output file|Failed writing|Cannot write|disk full|name the same file|is the input file/i, 'faq-cannot-write'],
+  [/runs only with the program of its own version|does not match the app/, 'faq-version-mismatch'],
   [/could not start|cannot start|cannot (run|execute)/i, 'faq-will-not-start'],
   [/^Input '|is neither|BEGIN IONS|File not found|not readable|does not exist|compressed|mzPeak support|cannot be (read|opened|decoded)/i, 'faq-input']
 ]

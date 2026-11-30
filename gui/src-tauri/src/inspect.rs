@@ -1,8 +1,8 @@
 // The inspector's two backend commands (GUI-DESIGN 3 S1 and 6.7, P2b):
 //
-// - cli_capabilities: the options the CLI's `--helphelp` lists. The GUI
-//   detects every optional CLI feature by them (the metadata probe, the
-//   1.12 acquisition check), never by the version string.
+// - cli_capabilities: the options the CLI's `--helphelp` lists (the
+//   metadata probe, the acquisition check). Only the CLI of the app's own
+//   version is asked (decision 19, cli_version.rs); another one lists none.
 // - probe_input: `FASTag -probe_input <file>`, the metadata probe whose JSON
 //   lines the renderer parses (src/inspector/probe.ts has the contract). It
 //   runs only when --helphelp lists -probe_input; with a CLI that lacks the
@@ -114,6 +114,8 @@ fn command(r: &Resolved) -> Command {
 
 struct Bounded {
     code: Option<i32>,
+    // How the child ended (None: killed at the timeout or on cancel).
+    status: Option<std::process::ExitStatus>,
     timed_out: bool,
     // @p cancel said stop before the child ended: it was killed.
     cancelled: bool,
@@ -178,11 +180,33 @@ fn run_bounded(mut cmd: Command, timeout: Duration, max: usize, cancel: &dyn Fn(
     };
     Ok(Bounded {
         code: status.and_then(|s| s.code()),
+        status,
         timed_out,
         cancelled,
         stdout: String::from_utf8_lossy(&stdout).into_owned(),
         stderr: String::from_utf8_lossy(&stderr).into_owned(),
     })
+}
+
+/// What `FASTag --version` printed (cli_version.rs reads the version).
+pub(crate) struct VersionRun {
+    pub stdout: String,
+    pub stderr: String,
+    pub timed_out: bool,
+    // Why it did not succeed, in words (fastag::exit_message); None on exit 0.
+    pub failure: Option<String>,
+}
+
+/// `@p r --version`, with the environment a run gets, at most HELP_TIMEOUT.
+pub(crate) fn run_version(r: &Resolved) -> std::io::Result<VersionRun> {
+    let mut cmd = command(r);
+    cmd.arg("--version");
+    let b = run_bounded(cmd, HELP_TIMEOUT, 64 * 1024, &|| false)?;
+    let failure = match b.status {
+        Some(s) => crate::fastag::exit_message(&s),
+        None => Some("no answer".into()),
+    };
+    Ok(VersionRun { stdout: b.stdout, stderr: b.stderr, timed_out: b.timed_out, failure })
 }
 
 /// The capabilities of the binary @p r resolves to.
@@ -256,6 +280,10 @@ pub fn probe_with(
 static CAPS: Mutex<Option<(PathBuf, Option<SystemTime>, Capabilities)>> = Mutex::new(None);
 
 pub(crate) fn cached_capabilities(r: &Resolved) -> Capabilities {
+    // Only the CLI of the app's own version is asked (decision 19).
+    if let Err(why) = crate::cli_version::gate(r) {
+        return Capabilities { options: vec![], ok: false, detail: why };
+    }
     let mtime = std::fs::metadata(&r.bin).and_then(|m| m.modified()).ok();
     if let Ok(g) = CAPS.lock() {
         if let Some((p, t, c)) = g.as_ref() {

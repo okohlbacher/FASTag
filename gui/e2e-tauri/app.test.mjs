@@ -126,7 +126,12 @@ test('probe: the app finds its CLI and reads its version', { timeout: 120000 }, 
       'const done = arguments[arguments.length - 1]; window.fastag.probe().then(done, (e) => done({ error: String(e) }))'
     )
     assert.equal(info.ok, true, JSON.stringify(info))
-    if (MODE === 'stub') assert.equal(info.version, '0.0.0-stub')
+    // Decision 19: the CLI is the app's own version (the stub says the
+    // version of gui/package.json, as the app's build does).
+    const appVersion = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), '..', 'package.json'), 'utf8')).version
+    assert.equal(info.appVersion, appVersion, JSON.stringify(info))
+    assert.equal(info.versionMismatch, false, JSON.stringify(info))
+    if (MODE === 'stub') assert.equal(info.version, appVersion)
     else assert.equal(info.version, process.env.E2E_VERSION)
     const prefix = process.env.E2E_BIN_PREFIX
     if (prefix) {

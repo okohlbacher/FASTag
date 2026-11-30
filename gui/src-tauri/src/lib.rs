@@ -1,5 +1,6 @@
 #[doc(hidden)]
 pub mod browser;
+mod cli_version;
 mod close_guard;
 mod data;
 pub mod denovo;
