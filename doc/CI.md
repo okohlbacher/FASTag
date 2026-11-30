@@ -118,9 +118,11 @@ should dispatch on a branch whose code the owner hasn't read.
 
 ## The runner on the Studio
 
-- **Location.** `~/gh-runners/FASTag` on the Studio (`ssh oliver@100.94.67.26`;
+- **Location.** `~/gh-runners/FASTag.noindex` on the Studio (`ssh oliver@100.94.67.26`;
   see the mac-studio skill). It sits beside the other repositories' runners
-  in `~/gh-runners/`.
+  in `~/gh-runners/`. The `.noindex` suffix keeps Spotlight out: without it,
+  the first job's conda unpack set `mds_stores` to about 330% CPU at normal
+  priority.
 - **Version.** actions/runner osx-arm64, with automatic updates on, so that
   an idle fallback doesn't fall below GitHub's minimum version.
 - **Service.** LaunchAgent
@@ -131,7 +133,7 @@ should dispatch on a branch whose code the owner hasn't read.
   these settings, so Hermes, Ollama and the Orca server keep priority. One
   runner runs one job at a time.
 - **Job environment** (`.env`):
-  - `HOME=~/gh-runners/FASTag/home`, so jobs never touch the real `~`;
+  - `HOME=~/gh-runners/FASTag.noindex/home`, so jobs never touch the real `~`;
   - the two hooks (`ACTIONS_RUNNER_HOOK_JOB_STARTED` and
     `ACTIONS_RUNNER_HOOK_JOB_COMPLETED`, deployed to `hooks/`);
   - `HOMEBREW_NO_AUTO_UPDATE`, `HOMEBREW_NO_INSTALL_UPGRADE` and
@@ -167,7 +169,7 @@ should dispatch on a branch whose code the owner hasn't read.
 
   No job needs Xcode.app: Command Line Tools are enough.
 
-Commands on the Studio (`cd ~/gh-runners/FASTag`):
+Commands on the Studio (`cd ~/gh-runners/FASTag.noindex`):
 
 ```bash
 ./svc.sh status                      # running?
@@ -182,10 +184,10 @@ PAT on the Studio):
 ```bash
 gh api -X POST repos/okohlbacher/FASTag/actions/runners/remove-token --jq .token
 # on the Studio:
-cd ~/gh-runners/FASTag && ./svc.sh stop && ./svc.sh uninstall && ./config.sh remove --token <token>
+cd ~/gh-runners/FASTag.noindex && ./svc.sh stop && ./svc.sh uninstall && ./config.sh remove --token <token>
 ```
 
-Then move `~/gh-runners/FASTag` to the Trash. To register it again, take a
+Then move `~/gh-runners/FASTag.noindex` to the Trash. To register it again, take a
 registration token (`.../runners/registration-token`), run
 `ACTIONS_RUNNER_INPUT_TOKEN=<token> ./config.sh --unattended --url https://github.com/okohlbacher/FASTag --name mac-studio --labels studio --work _work`,
 and write back `.env` and `.path`, because config.sh rewrites them. Then run
