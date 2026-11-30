@@ -27,11 +27,8 @@ use serde_json::{Map, Value};
 use tauri::AppHandle;
 
 use crate::fastag::{build_args, no_console_window, cli_env, resolve_binary, taxonomy_dir, Resolved, RunParams, PARAM_TYPES};
-use crate::inspect::parse_options;
 use crate::lifetime;
 
-/// --helphelp loads the library closure: seconds on a cold cache.
-const HELP_TIMEOUT: Duration = Duration::from_secs(60);
 /// One spectrum; an mzML without an index is scanned for it, so a large
 /// file on a network share may take a while.
 pub const DUMP_TIMEOUT: Duration = Duration::from_secs(180);
@@ -229,29 +226,16 @@ fn bin_key(bin: &Path) -> String {
     format!("{}\u{0}{:?}\u{0}{:?}", bin.display(), m.map(|m| m.len()), mtime)
 }
 
-/// Whether the binary @p r resolves to has -dump_spectrum.
+/// Whether the binary @p r resolves to can dump spectra: the CLI of the
+/// app's own version has -dump_spectrum (decision 19: no option list is
+/// read for it), any other, or one that cannot run, is not asked.
 pub fn support_of(r: &Resolved) -> SpectrumSupport {
     if r.source == "missing" {
         return SpectrumSupport { supported: false, probed: false, detail: "no FASTag binary".into() };
     }
-    if let Err(why) = crate::cli_version::gate(r) {
-        return SpectrumSupport { supported: false, probed: false, detail: why };
-    }
-    let mut cmd = command(r);
-    cmd.arg("--helphelp");
-    match run_bounded(cmd, HELP_TIMEOUT, 4 << 20) {
-        Ok(b) => {
-            // TOPP prints its help to stderr.
-            let options = parse_options(&format!("{}\n{}", b.stdout, b.stderr));
-            if options.is_empty() {
-                let why = if b.timed_out { "timed out".to_string() } else { format!("exit {:?}", b.code) };
-                return SpectrumSupport { supported: false, probed: false, detail: format!("--helphelp listed no options ({why})") };
-            }
-            let supported = options.iter().any(|o| o == "dump_spectrum");
-            let detail = if supported { "the CLI has -dump_spectrum" } else { "the CLI has no -dump_spectrum" };
-            SpectrumSupport { supported, probed: true, detail: detail.into() }
-        }
-        Err(e) => SpectrumSupport { supported: false, probed: false, detail: format!("cannot execute: {e}") },
+    match crate::cli_version::gate(r) {
+        Ok(()) => SpectrumSupport { supported: true, probed: true, detail: "the CLI of the app's version".into() },
+        Err(why) => SpectrumSupport { supported: false, probed: false, detail: why },
     }
 }
 
@@ -337,7 +321,7 @@ impl Default for SpectrumCache {
     }
 }
 
-// async + spawn_blocking: --helphelp and a dump start the CLI, and a sync
+// async + spawn_blocking: the version read and a dump start the CLI, and a sync
 // command would block the main thread meanwhile.
 #[tauri::command]
 pub async fn spectrum_support(app: AppHandle, state: tauri::State<'_, SpectrumCache>) -> Result<SpectrumSupport, String> {
@@ -398,6 +382,7 @@ mod tests {
 
     #[test]
     fn helphelp_of_the_g1_cli_lists_dump_spectrum_and_1_11_does_not() {
+        use crate::inspect::parse_options;
         let g1 = parse_options(&fixture("helphelp.txt"));
         assert!(g1.iter().any(|o| o == "dump_spectrum"), "{g1:?}");
         assert!(g1.iter().any(|o| o == "probe_input"));

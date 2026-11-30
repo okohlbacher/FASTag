@@ -7,12 +7,12 @@
 // that earlier results stay unchanged (decision 17's notices for older
 // programs are gone).
 
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import App from '../App'
 import { DEFAULTS } from '../setup/tasks'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
-import { addBatch, click, flush, key, pickSingle, renderApp, runButton } from '../testing/render'
+import { addBatch, click, flush, key, pickSingle, renderApp, runButton, showView, startBatch } from '../testing/render'
 import { CancelQuestion, CloseQuestion, OverwriteQuestion } from './Questions'
 import HelpView from '../help/HelpView'
 import { act } from 'react'
@@ -133,5 +133,48 @@ describe('a program of another version is refused with one message', () => {
     expect(within(about).getByText(new RegExp(`^FASTag ${APP.replace(/\./g, '\\.')}:`))).toBeDefined()
     expect(about.textContent).toContain(mismatch('1.16.6'))
     expect(about.textContent).not.toMatch(/cannot start/)
+  })
+
+  it('a program replaced by another version during a batch: the pass stops at the refusal, the rest stays queued', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    await addBatch(mock, ['/d/a.mzML', '/d/b.mzML', '/d/c.mzML'])
+    await startBatch()
+    await waitFor(() => expect(mock.runCalls).toHaveLength(1))
+    // The backend refuses the next job: the program is now 1.16.6.
+    mock.failNextRun = mismatch('1.16.6')
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
+    await waitFor(() => expect(mock.runCalls).toHaveLength(2))
+    await flush()
+    // c.mzML is not started, and the one reason is the version.
+    expect(mock.runCalls).toHaveLength(2)
+    showView('batch')
+    const alert = await screen.findByRole('alert')
+    expect(alert.textContent).toContain('Stopped before b.mzML')
+    expect(alert.textContent).toContain(mismatch('1.16.6'))
+    expect(alert.textContent).not.toMatch(/batch jobs failed/)
+  })
+
+  it('focus while a probe is out: one probe at a time, and the newest answer wins', async () => {
+    const mock = installMockBridge()
+    await renderApp(mock)
+    let calls = 0
+    const answers: ((b: typeof mock.binaryInfo) => void)[] = []
+    window.fastag.probe = () => {
+      calls++
+      return new Promise((res) => answers.push(res))
+    }
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    await act(async () => window.dispatchEvent(new Event('focus')))
+    expect(calls).toBe(1)
+    // The first answer (a mismatch, now stale) is not taken; one more probe is asked.
+    await act(async () => answers[0]({ ...mock.binaryInfo, ok: false, version: '1.16.6', detail: mismatch('1.16.6'), versionMismatch: true }))
+    await flush()
+    expect(calls).toBe(2)
+    expect(screen.queryByTestId('version-mismatch')).toBeNull()
+    await act(async () => answers[1]({ ...mock.binaryInfo, ok: false, version: '1.17.0', detail: mismatch('1.17.0'), versionMismatch: true }))
+    await flush()
+    expect(screen.getByTestId('version-mismatch').textContent).toContain('1.17.0')
   })
 })

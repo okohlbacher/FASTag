@@ -41,6 +41,10 @@ import {
 } from './runReducer'
 
 export { appendLog } from './logStore'
+
+/// The backend's refusal of a FASTag program of another version
+/// (cli_version.rs refusal, decision 19).
+const VERSION_REFUSAL = /It runs only with the program of its own version\./
 export type { BatchEnd, Evidence, Failure, LastRun, Reports, Results, Shown } from './runReducer'
 
 // TOPPBase prints this epilogue on stdout at every exit, after a refusal on
@@ -998,6 +1002,15 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         // none of whose outputs existed is started without it, so one that
         // appears before the CLI starts is refused by the backend.
         const r = await runOne(job.input, job.out, undefined, overwrite && mine.length > 0, calls[i], mine)
+        // The FASTag program was replaced by one of another version (decision
+        // 19): the backend refused it, and every later job would be refused
+        // the same way, so the pass stops here with that one reason.
+        if (!r.ok && r.code == null && VERSION_REFUSAL.test(r.message ?? '')) {
+          dispatch({ type: 'FAILURE', failure: { title: `Stopped before ${baseName(job.input)}`, reasons: [{ text: r.message ?? '' }] } })
+          ended.stopped = true
+          ended.left = queue.length - i
+          break
+        }
         const status: BatchJob['status'] = r.ok ? 'done' : isCancelled(r) ? 'cancelled' : 'failed'
         ended.ran++
         if (status === 'failed') ended.failed++

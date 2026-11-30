@@ -39,8 +39,9 @@ export interface Failure {
 // the same path is re-run: the backend cache invalidates on (len, mtime),
 // and the frontend view/scroll state must reset with it. input names the
 // run that wrote it (none for an opened file). stale: a run that writes
-// this path is in flight. The CLI writes <out> in place, so a run that fails
-// or is cancelled can leave it truncated or removed (incomplete).
+// this path is in flight. A run that fails or is cancelled leaves the
+// earlier file as it was (the CLI renames its outputs into place only on
+// success), but the table shown may no longer be the file's (incomplete).
 export interface Results {
   path: string
   gen: number

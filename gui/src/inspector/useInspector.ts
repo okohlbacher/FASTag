@@ -194,7 +194,7 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
       values,
       // Not known yet: the probe is pending, never "not checked".
       supported: caps ? caps.probeInput : true,
-     
+
       // The FASTA record comes from its own probe only.
       probe: report ? { ...report, fasta: fastaRecord ?? undefined } : null,
       probeError: probed?.error ?? null,

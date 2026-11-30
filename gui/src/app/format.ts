@@ -44,4 +44,3 @@ export const sameValue = (a: unknown, b: unknown): boolean => JSON.stringify(a) 
 export function failText(r: RunResult): string {
   return r.message ?? (r.code == null ? 'stopped before it finished' : `exit code ${r.code}`)
 }
-

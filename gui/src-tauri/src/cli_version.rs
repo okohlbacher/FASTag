@@ -38,23 +38,23 @@ pub fn same_version(a: &str, b: &str) -> bool {
     !a.is_empty() && a == b
 }
 
-/// The version a CLI printed: the word after "FASTag" on the first line of
-/// `--version` that has one, else the TOPP banner's "Version: X" (an older
-/// program that does not know --version prints its usage). Only a token
-/// that starts with a digit counts.
-pub fn parse_cli_version(text: &str) -> Option<String> {
+/// The version a CLI printed: "FASTag <version> (OpenMS <version>)", the
+/// first line of `--version` on stdout (@p stdout), else, from a program
+/// that does not know --version and prints its usage, the line that starts
+/// with the TOPP banner's "Version: X" (in @p stdout or @p stderr). Only a
+/// token that starts with a digit counts, and only those two line shapes.
+pub fn parse_cli_version(stdout: &str, stderr: &str) -> Option<String> {
     let digit = |t: &str| t.chars().next().is_some_and(|c| c.is_ascii_digit());
-    for line in text.lines() {
-        let mut words = line.split_whitespace();
-        if words.next() == Some("FASTag") {
-            if let Some(v) = words.next().filter(|v| digit(v)) {
-                return Some(v.trim_end_matches(',').to_string());
-            }
+    if let Some(first) = stdout.lines().map(str::trim).find(|l| !l.is_empty()) {
+        let w: Vec<&str> = first.split_whitespace().collect();
+        if w.len() >= 2 && w[0] == "FASTag" && digit(w[1]) && (w.len() == 2 || w[2].starts_with("(OpenMS")) {
+            return Some(w[1].to_string());
         }
     }
-    let idx = text.find("Version:")?;
-    let tok: String = text[idx + "Version:".len()..].trim_start().chars().take_while(|c| !c.is_whitespace() && *c != ',').collect();
-    digit(&tok).then_some(tok)
+    stdout.lines().chain(stderr.lines()).find_map(|l| {
+        let tok: String = l.trim_start().strip_prefix("Version:")?.trim_start().chars().take_while(|c| !c.is_whitespace() && *c != ',').collect();
+        digit(&tok).then_some(tok)
+    })
 }
 
 /// What asking the CLI for its version gave.
@@ -67,14 +67,23 @@ pub struct VersionRead {
     pub failure: Option<String>,
 }
 
-// Per binary: (path, size, mtime) and the answer. Only a version that was
+// Per binary: path, size, mtime and (Unix) the file's device, inode and
+// status-change time, which no copy that keeps the mtime (cp -p, rsync -a,
+// touch -r) keeps; on Windows its creation time. Only a version that was
 // read is kept; a failure is asked again next time.
-type Key = (PathBuf, Option<u64>, Option<SystemTime>);
+type Key = (PathBuf, Option<u64>, Option<SystemTime>, Option<(u64, u64, i64, i64)>);
 static CACHE: Mutex<Option<(Key, VersionRead)>> = Mutex::new(None);
 
 fn key_of(r: &Resolved) -> Key {
     let m = std::fs::metadata(&r.bin).ok();
-    (r.bin.clone(), m.as_ref().map(|m| m.len()), m.and_then(|m| m.modified().ok()))
+    #[cfg(unix)]
+    let id = m.as_ref().map(|m| {
+        use std::os::unix::fs::MetadataExt;
+        (m.dev(), m.ino(), m.ctime(), m.ctime_nsec())
+    });
+    #[cfg(not(unix))]
+    let id = m.as_ref().and_then(|m| m.created().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map(|d| (0, 0, d.as_secs() as i64, i64::from(d.subsec_nanos())));
+    (r.bin.clone(), m.as_ref().map(|m| m.len()), m.and_then(|m| m.modified().ok()), id)
 }
 
 /// `@p r --version`, once per binary (see CACHE).
@@ -102,7 +111,7 @@ fn read_uncached(r: &Resolved) -> VersionRead {
     }
     match crate::inspect::run_version(r) {
         Ok(b) => {
-            let version = parse_cli_version(&format!("{}\n{}", b.stdout, b.stderr));
+            let version = parse_cli_version(&b.stdout, &b.stderr);
             if version.is_some() {
                 return VersionRead { version, failure: None };
             }
@@ -204,17 +213,22 @@ mod tests {
 
     #[test]
     fn the_version_is_read_from_version_or_from_the_banner() {
-        assert_eq!(parse_cli_version("FASTag 1.16.9 (OpenMS 3.5.0)\n").as_deref(), Some("1.16.9"));
+        assert_eq!(parse_cli_version("FASTag 1.16.9 (OpenMS 3.5.0)\n", "").as_deref(), Some("1.16.9"));
         assert_eq!(
-            parse_cli_version("FASTag 1.16.9 (OpenMS 3.5.0)\nThermo .raw input: Copyright 2025 Thermo Fisher\n").as_deref(),
+            parse_cli_version("FASTag 1.16.9 (OpenMS 3.5.0)\nThermo .raw input: Copyright 2025 Thermo Fisher\n", "OpenBLAS warning\n").as_deref(),
             Some("1.16.9")
         );
-        assert_eq!(parse_cli_version("FASTag 1.16.9-dev (OpenMS 3.6.0-pre)").as_deref(), Some("1.16.9-dev"));
+        assert_eq!(parse_cli_version("FASTag 1.16.9-dev (OpenMS 3.6.0-pre)", "").as_deref(), Some("1.16.9-dev"));
         // An older program without --version prints its usage with the banner.
-        assert_eq!(parse_cli_version("FASTag -- tagger\nVersion: 1.11.0 Jul 23 2026, 10:00:00\n").as_deref(), Some("1.11.0"));
-        assert_eq!(parse_cli_version("FASTag -- stub for the GUI tests\n"), None);
-        assert_eq!(parse_cli_version(""), None);
-        assert_eq!(parse_cli_version("dyld: Library not loaded"), None);
+        assert_eq!(parse_cli_version("", "FASTag -- tagger\nVersion: 1.11.0 Jul 23 2026, 10:00:00\n").as_deref(), Some("1.11.0"));
+        assert_eq!(parse_cli_version("FASTag -- stub for the GUI tests\n", ""), None);
+        assert_eq!(parse_cli_version("", ""), None);
+        assert_eq!(parse_cli_version("dyld: Library not loaded", ""), None);
+        // Only the first line, in the CLI's shape: a wrapper's own line does not count.
+        assert_eq!(parse_cli_version("FASTag 1.16.9 starting\nFASTag 1.15.0 (OpenMS 3.5.0)\n", ""), None);
+        assert_eq!(parse_cli_version("wrapper\nFASTag 1.16.9 (OpenMS 3.5.0)\n", ""), None);
+        // "Version:" counts only at the start of a line.
+        assert_eq!(parse_cli_version("", "the Version: 1.16.9 of something\n"), None);
     }
 
     #[test]
@@ -271,6 +285,18 @@ mod tests {
         let crash = script("crash", "echo 'dyld: Library not loaded' >&2; kill -ABRT $$");
         let e = gate(&crash).unwrap_err();
         assert!(e.contains("cannot run") && e.contains("SIGABRT") && e.contains("dyld"), "{e}");
+        // A copy that keeps size and mtime (cp -p) over a matching program
+        // is asked again: the cached match does not carry over.
+        let swap = script("swap", &format!("echo 'FASTag {APP_VERSION} (OpenMS 3.5.0)'"));
+        assert_eq!(gate(&swap), Ok(()));
+        let old_body = format!("#!/bin/sh\necho 'FASTag {:width$} (OpenMS 3.5.0)'\n", "1.0.0", width = APP_VERSION.len());
+        assert_eq!(old_body.len() as u64, std::fs::metadata(&swap.bin).unwrap().len());
+        let mtime = std::fs::metadata(&swap.bin).unwrap().modified().unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        std::fs::write(&swap.bin, old_body).unwrap();
+        std::fs::File::options().write(true).open(&swap.bin).unwrap().set_modified(mtime).unwrap();
+        assert_eq!(std::fs::metadata(&swap.bin).unwrap().modified().unwrap(), mtime);
+        assert!(gate(&swap).unwrap_err().contains("the FASTag program it found is 1.0.0"));
         // The stub the app-level tests run reports the app's version.
         let stub = at("env", concat!(env!("CARGO_MANIFEST_DIR"), "/../testing/stub-fastag/FASTag"));
         assert_eq!(gate(&stub), Ok(()));

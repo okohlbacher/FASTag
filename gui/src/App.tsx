@@ -303,15 +303,31 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // At start-up, and again whenever the window gets the focus: a program
   // replaced under the same name (FASTAG_BIN rebuilt, an update) is asked
   // again (the backend asks only a binary it has not seen), and Run follows.
+  // One probe at a time, and only the newest answer is taken: a focus
+  // while one is out asks again once it is back.
   useEffect(() => {
     let alive = true
+    let inFlight = false
+    let again = false
     const ask = (): void => {
+      if (inFlight) {
+        again = true
+        return
+      }
+      inFlight = true
       window.fastag
         .probe()
         .then((b) => {
-          if (alive) setBin((old) => (old && JSON.stringify(old) === JSON.stringify(b) ? old : b))
+          if (alive && !again) setBin((old) => (old && JSON.stringify(old) === JSON.stringify(b) ? old : b))
         })
         .catch(() => {})
+        .finally(() => {
+          inFlight = false
+          if (alive && again) {
+            again = false
+            ask()
+          }
+        })
     }
     ask()
     window.addEventListener('focus', ask)

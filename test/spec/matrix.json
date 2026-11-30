@@ -5566,6 +5566,9 @@
     "vitest:shell/versionMatch.app.test.tsx#is refused with one message",
     "vitest:shell/versionMatch.app.test.tsx#asked again when the window gets the focus",
     "vitest:shell/history.app.test.tsx#with a program of another version",
+    "vitest:shell/versionMatch.app.test.tsx#during a batch: the pass stops at the refusal",
+    "vitest:shell/versionMatch.app.test.tsx#the newest answer wins",
+    "cargo:src/ini.rs#fn export_ini_refuses_a_cli_of_another_version",
     "wd:e2e-tauri/app.test.mjs#probe"
    ]
   },

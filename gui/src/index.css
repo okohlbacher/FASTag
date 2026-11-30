@@ -1219,8 +1219,6 @@ button.help-page-btn {
 button.help-page-btn:hover:not(:disabled) { background: var(--panel); border: none; }
 button.help-page-btn[aria-current='page'] { background: var(--primary-soft); color: var(--primary-text); font-weight: 600; }
 .help-main { overflow: auto; min-height: 0; padding: var(--space-5) var(--space-6) 48px; }
-/* An older FASTag (decision 17): the notice stays at the top of the scrolling
-   Help, and a jump to a section lands below it. */
 .help-page { max-width: 760px; display: flex; flex-direction: column; gap: var(--space-5); line-height: 1.55; }
 .help-page h2 { font-size: var(--text-xl); font-weight: 600; }
 .help-page .lead { margin: calc(-1 * var(--space-4)) 0 0; color: var(--muted-foreground); }
