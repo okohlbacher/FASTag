@@ -1383,17 +1383,27 @@ namespace FASTag
       // from outside). Kept open for the life of the process.
       g_stop_listening = OpenEventW(EVENT_MODIFY_STATE, FALSE, (std::wstring(name) + L"-listening").c_str());
       g_stop_stopping = OpenEventW(EVENT_MODIFY_STATE, FALSE, (std::wstring(name) + L"-stopping").c_str());
-      // Said before the watcher runs, so it is said before this run can stage
-      // or commit anything: the app ends a CLI that has not said it (at
-      // once, as an older one), and that must never land inside a commit.
-      if (g_stop_listening) SetEvent(g_stop_listening);
-      HANDLE t = CreateThread(nullptr, 64 * 1024, watchStop, nullptr, STACK_SIZE_PARAM_IS_A_RESERVATION, nullptr);
+      // The watcher exists (suspended) before -listening is said, and
+      // -listening is said before this run can stage or commit anything: the
+      // app ends a CLI that has not said it at once (as an older one), which
+      // must never land inside a commit, and waits for one that has, which
+      // needs a watcher to act on the request.
+      HANDLE t = CreateThread(nullptr, 64 * 1024, watchStop, nullptr, CREATE_SUSPENDED | STACK_SIZE_PARAM_IS_A_RESERVATION,
+                              nullptr);
       if (!t)
       {
-        if (g_stop_listening) ResetEvent(g_stop_listening);
         std::cerr << "Warning: cannot watch the stop request (Windows error " << GetLastError()
                   << "): a Cancel ends this run at once." << std::endl;
         return;
+      }
+      if (g_stop_listening) SetEvent(g_stop_listening);
+      if (ResumeThread(t) == static_cast<DWORD>(-1))
+      {
+        // Cannot happen to a thread of our own; should it, say so and stop
+        // claiming to listen (the app then ends the run at once).
+        if (g_stop_listening) ResetEvent(g_stop_listening);
+        std::cerr << "Warning: cannot watch the stop request (Windows error " << GetLastError()
+                  << "): a Cancel ends this run at once." << std::endl;
       }
       CloseHandle(t);
 #endif

@@ -305,13 +305,16 @@ impl StopEvent {
     /// tried).
     pub fn new() -> io::Result<StopEvent> {
         use std::sync::atomic::{AtomicU64, Ordering};
-        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, SetLastError, ERROR_ALREADY_EXISTS};
         use windows_sys::Win32::System::Threading::CreateEventW;
         static SEQ: AtomicU64 = AtomicU64::new(0);
         let create = |name: &str| -> io::Result<Option<windows_sys::Win32::Foundation::HANDLE>> {
             let wide: Vec<u16> = name.encode_utf16().chain(std::iter::once(0)).collect();
             // SAFETY: a valid NUL-terminated name; default security (this user).
             unsafe {
+                // CreateEventW sets ERROR_ALREADY_EXISTS for an existing name and
+                // leaves the code alone otherwise: start from none.
+                SetLastError(0);
                 let h = CreateEventW(std::ptr::null(), 1, 0, wide.as_ptr());
                 if h.is_null() {
                     return Err(io::Error::last_os_error());
