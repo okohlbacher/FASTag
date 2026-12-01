@@ -9,6 +9,8 @@
 # passed: tests, packaging, smoke and installed-app checks), and whose
 # release-candidate-manifest artifact names this tree, this version, that
 # run, its latest attempt and this workflow (rc-manifest.py verify), and
+# none of whose jobs, in any attempt, ran on a self-hosted runner (the
+# mac-studio fallback builds for CI only; doc/CI.md), and
 # whose every payload artifact still exists, unexpired (a candidate whose
 # files expired is skipped, so the tag builds instead of failing). Newest
 # first; the first that passes every check wins.
@@ -67,6 +69,17 @@ while read -r id attempt branch sha; do
     || { echo "Promotion: could not read the jobs of run $id attempt $attempt; skipping it"; continue; }
   if [ "${ok:-0}" -lt 1 ]; then
     echo "Promotion: run $id ($branch) has the tree but no successful release candidate job"
+    continue
+  fi
+  # Every job of every attempt ran on a GitHub-hosted runner: a self-hosted
+  # job (labels: self-hosted) anywhere in the run disqualifies it. The
+  # manifest says the same per file (rc-manifest.py); this asks the API, not
+  # the run's own record. An API error skips the run.
+  hosted=$(api --paginate "repos/$REPO/actions/runs/$id/jobs?filter=all&per_page=100" --jq '
+    .jobs[] | select((.labels // []) | any(. == "self-hosted")) | .name') \
+    || { echo "Promotion: could not read the runners of run $id; skipping it"; continue; }
+  if [ -n "$hosted" ]; then
+    echo "Promotion: run $id ran jobs on a self-hosted runner ($(tr '\n' ',' <<< "$hosted" | sed 's/,$//')); never a candidate"
     continue
   fi
   rm -rf "$DIR"; mkdir -p "$DIR"

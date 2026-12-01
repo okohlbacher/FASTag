@@ -1,0 +1,20 @@
+#!/bin/bash
+# brew shim for the FASTag runner (first on the runner's PATH). Jobs must not
+# change the owner's Homebrew (Ollama is a Homebrew formula on this Mac).
+# `brew install X` succeeds only when X is already installed; anything else is
+# refused. Install a missing tool by hand: /opt/homebrew/bin/brew install X.
+if [ "${1:-}" = install ] && [ $# -ge 2 ]; then
+  shift
+  for f in "$@"; do
+    case "$f" in -*) continue ;; esac
+    /opt/homebrew/bin/brew list --formula "$f" >/dev/null 2>&1 \
+      || { echo "::error::brew install $f: not installed on mac-studio, and jobs may not install Homebrew packages (ask the owner)"; exit 1; }
+    echo "brew shim: $f is already installed ($(/opt/homebrew/bin/brew list --versions "$f"))"
+  done
+  exit 0
+fi
+case "${1:-}" in
+  --version|list|--prefix|config|info) exec /opt/homebrew/bin/brew "$@" ;;
+esac
+echo "::error::brew $*: refused on mac-studio (the runner's brew only confirms preinstalled formulae)" >&2
+exit 1

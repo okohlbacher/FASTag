@@ -75,6 +75,18 @@ on:
         description: 'With promote_to: the pair id shared by the ci.yml and windows.yml dispatches (letters, digits, . _ -)'
         type: string
         default: ''
+      # The FALLBACK when GitHub has no macOS runner for us (doc/CI.md,
+      # tools/macos-fallback.sh): studio runs the macOS build and test jobs on
+      # the owner's self-hosted Mac Studio (labels self-hosted, macOS, ARM64,
+      # studio). CI checks only: unsigned, never a release candidate, never a
+      # tag's test reuse; refused together with any release input above, and
+      # for anyone but the repository owner. Pull requests, pushes, tags and
+      # every other event always run on GitHub-hosted macOS.
+      macos_runner:
+        description: 'macOS jobs on: github (GitHub-hosted) or studio (the self-hosted fallback; CI checks only)'
+        type: choice
+        options: [github, studio]
+        default: github
 
 # cancel-in-progress is ON, after turning it off caused something worse.
 #
@@ -177,7 +189,8 @@ env:
   # part), and job "release candidate", which runs only when every gate
   # passed, writes the manifest. A v* tag of the same git tree attaches
   # those files instead of building them again (job version, promote).
-  RC_CANDIDATE: ${{ inputs.gui_dry_run && inputs.gui_full_payload && 'true' || 'false' }}
+  # Never on a studio dispatch (the version job refuses that combination too).
+  RC_CANDIDATE: ${{ inputs.gui_dry_run && inputs.gui_full_payload && inputs.macos_runner != 'studio' && 'true' || 'false' }}
 
 jobs:
   # ------------------------------------------------------ release version
@@ -216,7 +229,14 @@ jobs:
       linux_legs: ${{ steps.legs.outputs.linux_legs }}
       linux_x64_leg: ${{ steps.legs.outputs.linux_x64_leg }}
       linux_arm64_leg: ${{ steps.legs.outputs.linux_arm64_leg }}
+      # build-macos: always GitHub-hosted (its steps hold the signing secrets).
       macos_legs: ${{ steps.legs.outputs.macos_legs }}
+      # test-macos-studio and build-macos-studio: the studio runner on a studio
+      # dispatch, else the same as macos_legs.
+      macos_test_legs: ${{ steps.legs.outputs.macos_test_legs }}
+      # github, or studio (a workflow_dispatch with macos_runner=studio that
+      # passed step mrunner's checks)
+      macos_runner: ${{ steps.mrunner.outputs.macos_runner }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -257,9 +277,67 @@ jobs:
           echo "version=$v" >> "$GITHUB_OUTPUT"
           echo "### Release files carry version $v (FASTag-$v-<variant>.<ext>)" >> "$GITHUB_STEP_SUMMARY"
 
+      # Where the macOS jobs run. GitHub-hosted, except on a workflow_dispatch
+      # with macos_runner=studio on a branch other than main (the fallback,
+      # doc/CI.md): then only the CI checks run there -- build-macos-studio (the build without any signing
+      # step or secret) and test-macos. The studio is refused for anyone but
+      # the repository owner, on anything but a branch, and with any input
+      # that would sign, notarize, make a release candidate or touch a
+      # release. (The runner refuses every other job itself: its job-started
+      # hook admits only the owner's workflow_dispatch with macos_runner=studio.)
+      # The inputs of a dispatch are kept as the artifact dispatch-inputs,
+      # for tools/macos-fallback.sh.
+      - name: macOS runner (GitHub-hosted, or the studio fallback)
+        id: mrunner
+        env:
+          EVENT: ${{ github.event_name }}
+          WANT: ${{ inputs.macos_runner }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+          INPUTS: ${{ toJSON(inputs) }}
+          DRY: ${{ inputs.gui_dry_run }}
+          FULL: ${{ inputs.gui_full_payload }}
+          TAP: ${{ inputs.tap_dry_run }}
+          FORCE: ${{ inputs.force_rebuild }}
+          PROMOTE_TO: ${{ inputs.promote_to }}
+          PAIR: ${{ inputs.pair }}
+        run: |
+          set -euo pipefail
+          r=github
+          if [ "$EVENT" = workflow_dispatch ]; then
+            mkdir -p "$RUNNER_TEMP/dispatch-inputs"
+            printf '%s\n' "$INPUTS" > "$RUNNER_TEMP/dispatch-inputs/inputs.json"
+          fi
+          if [ "$EVENT" = workflow_dispatch ] && [ "$WANT" = studio ]; then
+            no() { echo "::error title=macos_runner=studio refused::$1"; exit 1; }
+            [ "$ACTOR" = "$OWNER" ] && [ "$TRIGGERING" = "$OWNER" ] || no "only $OWNER may run jobs on the studio runner (actor $ACTOR, triggered by $TRIGGERING)"
+            case "$GITHUB_REF" in
+              refs/heads/main) no "not on main: its caches and artifacts are what tags and nightly tests read; dispatch on a branch at main's head" ;;
+              refs/heads/*) ;;
+              *) no "the studio runner builds branches only, not $GITHUB_REF" ;;
+            esac
+            [ "$DRY" != true ] && [ "$FULL" != true ] || no "gui_dry_run/gui_full_payload sign, notarize and make release candidates: GitHub-hosted only"
+            [ "$TAP" != true ] && [ "$FORCE" != true ] && [ -z "$PROMOTE_TO" ] && [ -z "$PAIR" ] \
+              || no "tap_dry_run, promote_to, force_rebuild and pair are release paths: GitHub-hosted only"
+            r=studio
+            echo "### macOS jobs on the self-hosted studio runner (fallback; CI checks only, unsigned, never a release candidate)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          echo "macos_runner=$r" >> "$GITHUB_OUTPUT"
+          echo "macOS runner: $r"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: dispatch-inputs
+          path: ${{ runner.temp }}/dispatch-inputs/inputs.json
+          retention-days: 30
+          if-no-files-found: error
+
       # The build matrix (job `build`). JSON here rather than YAML there,
       # because a YAML matrix cannot drop an `include` entry by event.
       - id: legs
+        env:
+          MACOS_RUNNER: ${{ steps.mrunner.outputs.macos_runner }}
         run: |
           set -euo pipefail
           # linux-x64 / linux-arm64: gcc 14 against a glibc 2.28 sysroot.
@@ -293,6 +371,13 @@ jobs:
             echo "linux_x64_leg=$(jq -c 'map(select(.name == "linux-x64"))' <<<"$legs")"
             echo "linux_arm64_leg=$(jq -c 'map(select(.name == "linux-arm64"))' <<<"$legs")"
             echo "macos_legs=$(jq -c 'map(select(.name | startswith("macos")))' <<<"$legs")"
+            # The studio fallback: the self-hosted runner's labels instead of
+            # macos-15, for test-macos and build-macos-studio only.
+            if [ "$MACOS_RUNNER" = studio ]; then
+              echo "macos_test_legs=$(jq -c 'map(select(.name | startswith("macos")) | .runner = ["self-hosted", "macOS", "ARM64", "studio"])' <<<"$legs")"
+            else
+              echo "macos_test_legs=$(jq -c 'map(select(.name | startswith("macos")))' <<<"$legs")"
+            fi
           } >> "$GITHUB_OUTPUT"
           echo "build legs: $(jq -r 'map(.name) | join(", ")' <<<"$legs")" | tee -a "$GITHUB_STEP_SUMMARY"
 
@@ -410,7 +495,10 @@ jobs:
           environment-file: .github/env/openms.yml
           create-args: ${{ matrix.compilers }} ${{ matrix.extra }}
           init-shell: bash
-          cache-environment: true
+          # No GitHub cache written from a self-hosted runner (the studio
+          # fallback): what it saved under these keys, a GitHub-hosted tag
+          # build would restore.
+          cache-environment: ${{ runner.environment == 'github-hosted' }}
 
       # The OpenMS cache key: the pin, platform, toolchain, conda environment,
       # deployment target, .NET SDK and the build recipe itself (the sha256 of
@@ -552,7 +640,7 @@ jobs:
       # main's scope, which every branch reads; a branch does not duplicate it).
       - &s07
         name: Save OpenMS
-        if: steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-pin.outputs.ok != 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        if: runner.environment == 'github-hosted' && steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-pin.outputs.ok != 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: openms-install
@@ -692,15 +780,30 @@ jobs:
       - &s15
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         id: validator-python
+        if: runner.environment == 'github-hosted'
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: test/mzpeak-validator-requirements.txt
+      - &s15s
+        id: validator-python-sh
+        name: Python 3.12 of the self-hosted runner (setup-python cannot install on it)
+        if: runner.environment != 'github-hosted'
+        shell: bash
+        # setup-python on macOS always installs into /Users/runner/hostedtoolcache
+        # with sudo; the studio runner carries a Python 3.12 instead (STUDIO_PYTHON
+        # in its .env, doc/CI.md).
+        run: |
+          set -euo pipefail
+          [ -x "${STUDIO_PYTHON:-}" ] || { echo "::error::STUDIO_PYTHON is not set to a Python 3.12 on this runner (doc/CI.md)"; exit 1; }
+          "$STUDIO_PYTHON" -c 'import sys; assert sys.version_info[:2] == (3, 12), sys.version'
+          echo "python-path=$STUDIO_PYTHON" >> "$GITHUB_OUTPUT"
+          dirname "$STUDIO_PYTHON" >> "$GITHUB_PATH"
       - &s16
         name: Install mzPeakValidator
         shell: bash
         env:
-          PY: ${{ steps.validator-python.outputs.python-path }}
+          PY: ${{ steps.validator-python.outputs.python-path || steps.validator-python-sh.outputs.python-path }}
         run: |
           if [ "${TESTS_REUSED:-}" = true ]; then echo "tests reused from an identical tree: nothing to build here"; exit 0; fi
           set -euo pipefail
@@ -723,7 +826,8 @@ jobs:
 
       # Not part of Test, so a tag build that reuses an earlier test run still
       # reads both vendor formats with the binary it built.
-      - name: Read the vendor test files with the built binary
+      - &s17
+        name: Read the vendor test files with the built binary
         shell: bash -el {0}
         run: |
           set -o pipefail
@@ -752,7 +856,8 @@ jobs:
       # A real mzPeak read. The count is asserted exactly: 34 MS2 in that
       # archive, and a reader that dropped spectra or precursors would report
       # fewer.
-      - name: Smoke-test the binary on a real mzPeak archive
+      - &s18
+        name: Smoke-test the binary on a real mzPeak archive
         shell: bash -el {0}
         run: |
           set -euo pipefail
@@ -762,7 +867,8 @@ jobs:
           echo "$OUT" | grep -E "MS2 spectra" || { echo "$OUT"; exit 1; }
           echo "$OUT" | grep -q "34 MS2 spectra" || { echo "::error::expected 34 MS2 spectra from small.mzpeak"; exit 1; }
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - &s19
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: FASTag-${{ matrix.name }}
           path: build/FASTag
@@ -921,11 +1027,13 @@ jobs:
           chmod +x dist/FASTag/FASTag dist/FASTag/FASTag.bin
           du -sh dist/FASTag
 
-      - name: Install dylibbundler (macOS)
+      - &m01
+        name: Install dylibbundler (macOS)
         if: runner.os == 'macOS'
         run: brew install dylibbundler
 
-      - name: Bundle runtime dependencies for portability (macOS)
+      - &m02
+        name: Bundle runtime dependencies for portability (macOS)
         if: runner.os == 'macOS'
         shell: bash -el {0}
         run: |
@@ -1047,7 +1155,8 @@ jobs:
       # Mach-Os that are about to be shipped, because everything that sets it
       # can fail silently: a toolchain that ignores the variable, a runner
       # image upgrade, a cached dylib built before the floor was chosen.
-      - name: Assert the macOS deployment target (macOS)
+      - &m03
+        name: Assert the macOS deployment target (macOS)
         if: runner.os == 'macOS'
         shell: bash
         run: |
@@ -1088,12 +1197,14 @@ jobs:
       # CLI can be compared with the released one on a Mac without a tag build
       # (tools/baseline_identity.sh). tar keeps the dylib symlinks and the exec
       # bits that a plain artifact upload would drop. Unsigned on a dispatch.
-      - name: Pack the bundle as an artifact (macOS)
+      - &m04
+        name: Pack the bundle as an artifact (macOS)
         if: runner.os == 'macOS'
         shell: bash
         run: tar -C dist -czf FASTag-bundle-${{ matrix.name }}.tar.gz FASTag
 
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - &m05
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: runner.os == 'macOS'
         with:
           name: FASTag-bundle-${{ matrix.name }}
@@ -1108,7 +1219,8 @@ jobs:
       # needs no test fixture: reaching OpenMS's own "file not found" error
       # proves every library AND the shared data directory resolved
       # correctly, since both are needed before that check ever runs.
-      - name: Verify the bundle is portable (regression guard)
+      - &s20
+        name: Verify the bundle is portable (regression guard)
         shell: bash
         run: |
           set -e
@@ -1271,7 +1383,8 @@ jobs:
       # says must fail a cheap main push rather than a release. The one
       # accepted gap (run references MzPeakFile does not write) is named in
       # test/mzpeak_validate.sh.
-      - name: Validate every mzPeak archive this job wrote
+      - &s21
+        name: Validate every mzPeak archive this job wrote
         shell: bash
         run: |
           set -euo pipefail
@@ -1286,7 +1399,8 @@ jobs:
       # The reports, pass or fail: a red validator run is only useful with
       # the findings attached, and `always()` is what makes a failed step's
       # output reach the artifact.
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+      - &s22
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: always()
         with:
           name: mzpeak-validator-${{ matrix.name }}
@@ -1525,7 +1639,7 @@ jobs:
         if: env.RC_CANDIDATE == 'true' && runner.os == 'Linux'
         shell: bash
         run: |
-          python3 .github/scripts/rc-manifest.py part --job "${{ matrix.name }}" --group "${{ matrix.name }}" \
+          python3 .github/scripts/rc-manifest.py part --job "${{ matrix.name }}" --runner "${{ runner.environment }}" --group "${{ matrix.name }}" \
             --artifact "FASTag-${{ matrix.name }}-portable" --out "rc-part-${{ matrix.name }}.json" \
             "FASTag-${ASSET_VERSION}-${{ matrix.name }}.tar.gz=FASTag-${{ matrix.name }}-portable.tar.gz"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -2016,10 +2130,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 .github/scripts/rc-manifest.py part --job "${{ matrix.name }}" --group "${{ matrix.name }}" \
+          python3 .github/scripts/rc-manifest.py part --job "${{ matrix.name }}" --runner "${{ runner.environment }}" --group "${{ matrix.name }}" \
             --artifact "FASTag-gui-${{ matrix.name }}-dmg" --out "rc-part-${{ matrix.name }}-gui.json" \
             "FASTag-${ASSET_VERSION}-gui-${{ matrix.name }}.dmg=FASTag-${ASSET_VERSION}-gui-${{ matrix.name }}.dmg"
-          python3 .github/scripts/rc-manifest.py part --job "${{ matrix.name }}" --group "${{ matrix.name }}" \
+          python3 .github/scripts/rc-manifest.py part --job "${{ matrix.name }}" --runner "${{ runner.environment }}" --group "${{ matrix.name }}" \
             --artifact "FASTag-${{ matrix.name }}-cli-dmg" --out "rc-part-${{ matrix.name }}-cli.json" \
             "FASTag-${ASSET_VERSION}-${{ matrix.name }}.dmg=FASTag-${ASSET_VERSION}-${{ matrix.name }}.dmg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -2087,7 +2201,7 @@ jobs:
   # Linux GUI jobs do not wait for them (release-complete still needs both).
   build-macos:
     name: ${{ matrix.name }} build
-    if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
+    if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false' && needs.version.outputs.macos_runner != 'studio'
     runs-on: ${{ matrix.runner }}
     needs: [version]
     outputs:
@@ -2103,6 +2217,69 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.version.outputs.macos_legs) }}
     steps: *build-steps
+
+  # The studio fallback's macOS build (doc/CI.md): build-macos's steps up to
+  # and including the portable bundle and its checks, on the self-hosted
+  # runner, and nothing after them. No step here names a secret (the
+  # signing, notarization, app and release-candidate steps of build-steps
+  # are left out, so no secret is ever sent to that runner), and no cache is
+  # written (runner.environment in the shared steps). Runs instead of
+  # build-macos only on a workflow_dispatch with macos_runner=studio that job
+  # version accepted (owner, branch, no release input).
+  build-macos-studio:
+    name: ${{ matrix.name }} build (studio)
+    # Read-only cache token (scoped by GitHub): a studio job restores caches
+    # but can never save one, not even with its own code, so a later
+    # GitHub-hosted run of the same branch (a release candidate) restores
+    # nothing a self-hosted job wrote.
+    cache-mode: read
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && needs.version.outputs.macos_runner == 'studio' && needs.version.outputs.promote != 'true' && needs.version.outputs.code != 'false'
+    runs-on: ${{ matrix.runner }}
+    needs: [version]
+    env:
+      ASSET_VERSION: ${{ needs.version.outputs.version }}
+      FASTAG_BUILD_TARGET: FASTag
+    permissions:
+      contents: read
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.version.outputs.macos_test_legs) }}
+    steps:
+      - *s01
+      - *s02
+      - *s03k
+      - *s03
+      - *s03c
+      - *s03b
+      - *s04
+      - *s05
+      - *s06
+      - *s08
+      - *s08i
+      - *s08u
+      - *s07
+      - *s09
+      - *s10
+      - *s11
+      - *s12
+      - *s13
+      - *s14
+      - *s15
+      - *s15s
+      - *s16
+      - *s17
+      - *s18
+      - *s19
+      - *m01
+      - *m02
+      - *m03
+      - *m04
+      - *m05
+      - *s20
+      - *s21
+      - *s22
 
   # ---------------------------------------------------------------- tests
   # ctest, in jobs of their own that start with the build jobs below rather
@@ -2168,6 +2345,7 @@ jobs:
       - *s13
       - *s14
       - *s15
+      - *s15s
       - *s16
       - name: Test
         if: steps.test-reuse.outputs.reuse != 'true'
@@ -2219,7 +2397,7 @@ jobs:
 
   test-macos:
     name: ${{ matrix.name }}
-    if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false'
+    if: (needs.version.outputs.promote != 'true') && needs.version.outputs.code != 'false' && needs.version.outputs.macos_runner != 'studio'
     runs-on: ${{ matrix.runner }}
     needs: [version]
     permissions:
@@ -2230,6 +2408,31 @@ jobs:
       fail-fast: false
       matrix:
         include: ${{ fromJSON(needs.version.outputs.macos_legs) }}
+    steps: *test-steps
+
+  # The studio fallback's ctest (doc/CI.md): test-macos's steps on the
+  # self-hosted runner, only on an accepted studio dispatch, named
+  # "<leg> (studio)" -- a tag's test reuse (tested-tree.sh) looks for the
+  # leg's own name on a GitHub-hosted runner and never takes it. Its steps
+  # name no secret.
+  test-macos-studio:
+    name: ${{ matrix.name }} (studio)
+    if: github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && needs.version.outputs.macos_runner == 'studio' && needs.version.outputs.promote != 'true' && needs.version.outputs.code != 'false'
+    runs-on: ${{ matrix.runner }}
+    needs: [version]
+    permissions:
+      contents: read
+      actions: read
+    # Read-only cache token (scoped by GitHub): a studio job restores caches
+    # but can never save one, not even with its own code, so a later
+    # GitHub-hosted run of the same branch (a release candidate) restores
+    # nothing a self-hosted job wrote.
+    cache-mode: read
+    timeout-minutes: 330
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.version.outputs.macos_test_legs) }}
     steps: *test-steps
 
   # ----------------------------------------------------------- GUI checks
@@ -2265,10 +2468,12 @@ jobs:
       # reuse on a tag, the release-candidate lookup and manifest, the one
       # draft per tag, notarization by submission ID. Seconds; they decide
       # what a release attaches, so they run on every PR.
+      # And the studio fallback's policy over the workflow files (doc/CI.md).
       - name: Release scripts (stub tests)
         run: |
           bash .github/scripts/tests/release_scripts_test.sh
           bash .github/scripts/tests/notarize_test.sh
+          bash .github/scripts/tests/studio_runner_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |
@@ -2774,7 +2979,7 @@ jobs:
           DEB: ${{ steps.assets.outputs.deb }}
           TGZ: ${{ steps.assets.outputs.tarball }}
         run: |
-          python3 .github/scripts/rc-manifest.py part --job "gui-linux-$GUI_ARCH" --group "linux-$GUI_ARCH-gui" \
+          python3 .github/scripts/rc-manifest.py part --job "gui-linux-$GUI_ARCH" --runner "${{ runner.environment }}" --group "linux-$GUI_ARCH-gui" \
             --artifact "FASTag-gui-linux-$GUI_ARCH-deb" --out "rc-part-gui-linux-$GUI_ARCH.json" "$DEB=$DEB" "$TGZ=$TGZ"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: env.RC_CANDIDATE == 'true'
@@ -2958,7 +3163,7 @@ jobs:
         env:
           APPIMAGE: ${{ steps.name.outputs.appimage_file }}
         run: |
-          python3 .github/scripts/rc-manifest.py part --job "gui-linux-$GUI_ARCH-appimage" --group "linux-$GUI_ARCH-appimage" \
+          python3 .github/scripts/rc-manifest.py part --job "gui-linux-$GUI_ARCH-appimage" --runner "${{ runner.environment }}" --group "linux-$GUI_ARCH-appimage" \
             --artifact "FASTag-gui-linux-$GUI_ARCH-appimage" --out "rc-part-gui-linux-$GUI_ARCH-appimage.json" "$APPIMAGE=$APPIMAGE"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: env.RC_CANDIDATE == 'true'
@@ -3331,7 +3536,7 @@ jobs:
           find up -type f ! -name '*.AppImage' -exec bash tools/check_no_appledouble.sh {} +
           bash .github/scripts/release-upload.sh "$ID" up/*
           names=(); for f in up/*; do names+=("$(basename "$f")=$f"); done
-          python3 .github/scripts/rc-manifest.py part --job gui-linux-release --group linux-x64 --artifact release \
+          python3 .github/scripts/rc-manifest.py part --job gui-linux-release --runner "${{ runner.environment }}" --group linux-x64 --artifact release \
             --out rel-part-linux-x64.json "${names[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -3402,7 +3607,7 @@ jobs:
           find up -type f ! -name '*.AppImage' -exec bash tools/check_no_appledouble.sh {} +
           bash .github/scripts/release-upload.sh "$ID" up/*
           names=(); for f in up/*; do names+=("$(basename "$f")=$f"); done
-          python3 .github/scripts/rc-manifest.py part --job gui-linux-arm64-release --group linux-arm64 --artifact release \
+          python3 .github/scripts/rc-manifest.py part --job gui-linux-arm64-release --runner "${{ runner.environment }}" --group linux-arm64 --artifact release \
             --out rel-part-linux-arm64.json "${names[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -3451,7 +3656,7 @@ jobs:
           diff <(ls up | LC_ALL=C sort) <(tools/release_assets.sh expected "$V" unix | grep -E -- '-macos-arm64\.dmg$')
           bash .github/scripts/release-upload.sh "$ID" up/*
           names=(); for f in up/*; do names+=("$(basename "$f")=$f"); done
-          python3 .github/scripts/rc-manifest.py part --job macos-release --group macos-arm64 --artifact release \
+          python3 .github/scripts/rc-manifest.py part --job macos-release --runner "${{ runner.environment }}" --group macos-arm64 --artifact release \
             --out rel-part-macos.json "${names[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -3589,7 +3794,7 @@ jobs:
           N="FASTag-${V}-taxonomy-k7"
           if [ "$RC_CANDIDATE" = true ]; then
             # A release candidate keeps the four files as an artifact.
-            python3 .github/scripts/rc-manifest.py part --job taxonomy-asset --group taxonomy \
+            python3 .github/scripts/rc-manifest.py part --job taxonomy-asset --runner "${{ runner.environment }}" --group taxonomy \
               --artifact FASTag-taxonomy-asset --out rc-part-taxonomy.json \
               "$N.tar.gz=$N.tar.gz" "$N.tar.gz.sha256=$N.tar.gz.sha256" "$N.tar.xz=$N.tar.xz" "$N.tar.xz.sha256=$N.tar.xz.sha256"
             exit 0
@@ -3598,7 +3803,7 @@ jobs:
           # release-complete.
           bash .github/scripts/release-upload.sh "${{ needs.version.outputs.release_id }}" \
             "$N.tar.gz" "$N.tar.gz.sha256" "$N.tar.xz" "$N.tar.xz.sha256"
-          python3 .github/scripts/rc-manifest.py part --job taxonomy-asset --group taxonomy --artifact release \
+          python3 .github/scripts/rc-manifest.py part --job taxonomy-asset --runner "${{ runner.environment }}" --group taxonomy --artifact release \
             --out rel-part-taxonomy.json \
             "$N.tar.gz=$N.tar.gz" "$N.tar.gz.sha256=$N.tar.gz.sha256" "$N.tar.xz=$N.tar.xz" "$N.tar.xz.sha256=$N.tar.xz.sha256"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -3826,9 +4031,11 @@ jobs:
   # against the OpenMS and compiler its tests ran with (openms-identity.sh).
   # A v* tag of the same tree promotes exactly these files (job version,
   # promote-assets).
+  # Never from a studio dispatch (job version refuses that combination, and
+  # rc-manifest.py and release-candidate.sh refuse self-hosted builds).
   release-candidate:
     name: release candidate
-    if: ${{ !cancelled() && inputs.gui_dry_run && inputs.gui_full_payload }}
+    if: ${{ !cancelled() && inputs.gui_dry_run && inputs.gui_full_payload && inputs.macos_runner != 'studio' }}
     needs: [version, test, test-macos, build-linux-x64, build-linux-arm64, build-macos, gui-linux, gui-linux-arm64,
             gui-linux-smoke-deb, gui-linux-arm64-smoke-deb, gui-linux-appimage, gui-linux-arm64-appimage,
             gui-linux-smoke-appimage, gui-linux-arm64-smoke-appimage, gui-cli-consistency, taxonomy-asset, release-notes,
