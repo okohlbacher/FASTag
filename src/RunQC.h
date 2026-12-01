@@ -657,8 +657,9 @@ namespace FASTag::RunQC
     };
     /**
       @brief Collects what the mzQC run QC needs beyond the TSV (src/MzQC.h, phase 2):
-      per MS2 its peak count, TIC and signal-to-noise (ms2Extras()), and the
-      native id of every spectrum that states an injection time (nativeIds()).
+      per MS2 its peak count, TIC and signal-to-noise (ms2Extras()), the native
+      id of every spectrum (nativeIds(): the injection and half-TIC tables) and
+      the distinct selected-ion m/z (selectedIonKeys()).
       Off by default; the TSV does not read them. Call before the first scan().
       @param[in] on Collect them.
     */
@@ -679,7 +680,7 @@ namespace FASTag::RunQC
     void setProfileUnavailable(const std::string& why) { profile_unavailable_ = why; }
 
     // ---- ion current (qc_version 4) ----
-    /// What the report reads of one spectrum's peaks (MS1 and MS2).
+    /// What the report reads of one spectrum's peaks (any level).
     struct PeakStats
     {
       bool read = false;   ///< peaks() saw it
@@ -705,10 +706,11 @@ namespace FASTag::RunQC
     /// The run's ion current, from peakStats() and the scan times (rows(), the mzQC file).
     struct IonCurrent
     {
-      /// Why no MS1 value ("" = there are): subsampled, mzpeak_input, bruker_input, spectra_unreadable,
-      /// no_ms1 (the run has none), no_ms1_peaks.
+      /// Why no MS1 value ("" = there are): subsampled, mzpeak_input, bruker_input, spectra_unreadable
+      /// (an MS1 whose peaks could not be read), no_ms1 (the run has none).
       std::string ms1_why;
-      std::string all_why;  ///< the same for the values over every spectrum (no_ms1 is not a reason here)
+      /// The same for the values over every spectrum: also spectra_unreadable for an unread MSn; no_ms1 is not a reason.
+      std::string all_why;
       std::string ms2_why;  ///< the same for the MS2 values (subsampled only)
       std::uint64_t n_ms1 = 0, n_ms2 = 0;  ///< spectra with peaks and a time, per level
       std::uint64_t n_half_ms1 = 0, n_half_ms2 = 0;  ///< spectra with a half-TIC, per level

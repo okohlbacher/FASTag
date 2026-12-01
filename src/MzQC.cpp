@@ -71,7 +71,7 @@ namespace FASTag::MzQC
     constexpr Term MZPEAK{"MS:1003610", "mzPeak format", "Proteomics Standards Initiatve mzPeak file format."};
     constexpr Term THERMO_RAW{"MS:1000563", "Thermo RAW format", "Thermo Scientific RAW file format."};
     constexpr Term BRUKER_TDF{"MS:1002817", "Bruker TDF format", "Bruker TDF raw file format."};
-    // Ion current from MS1 and MS2 peaks (qc_version 4; PSI-MS CV 4.2.18, verbatim).
+    // Ion current from the peaks of every spectrum (qc_version 4; PSI-MS CV 4.2.18, verbatim).
     constexpr Term TIC_AREA_MS1{"MS:4000029", "area under TIC in MS1",
         "The area under the total ion current chromatogram (MS:1000235) of all MS1 spectra."};
     constexpr Term TIC_AREA{"MS:4000155", "area under TIC",
@@ -519,7 +519,7 @@ namespace FASTag::MzQC
         w.close('}');
         w.close('}');
       }
-      // Ion current (qc_version 4): the TSV's values, from the peaks of every MS1 and MS2 (RunQC::Collector::ionCurrent()).
+      // Ion current (qc_version 4): the TSV's values, from the peaks of every spectrum (RunQC::Collector::ionCurrent()).
       if (run.ion)
       {
         const RunQC::Collector::IonCurrent& ic = *run.ion;

@@ -1951,7 +1951,7 @@ It reads the spectra the tagging pass reads anyway, the peaks of every MS1
 scan for the ion current (since `qc_version` 4), and at most 32 profile
 spectra per analyser class and MS level for the measured resolution. The MS1
 peaks are what costs: the tagging pass itself skips them, so a run with
-`-qc_out` reads them again. On this Mac (M-series, 6 threads, other jobs
+`-qc_out` reads them again (the half-TIC of each MS2 adds a little more). On this Mac (M-series, 6 threads, other jobs
 running) a run with `-qc_out` took about +2 % longer than with qc_version 3 on
 a Q Exactive mzML of centroided MS1 (PXD003531, 3.7 s) and about +75 % on an
 Orbitrap Velos mzML whose 1431 MS1 are profile (PXD000001, 0.84 to 1.49 s;
@@ -2102,8 +2102,9 @@ changes; 4 added the ion current rows at the end.
   it cannot be given: subsampled (it would be the sample's), an mzPeak input
   (it keeps no MS1 peaks) or a Bruker `.d` (read for its MS2 frames only):
   the MS1 and every-spectrum rows, a spectrum whose peaks could not be read
-  (the every-spectrum rows are then `n/a` rather than partial), a run without
-  MS1 (the MS1 rows only), fewer than two spectra with a time.
+  (the every-spectrum rows are then `n/a` rather than partial, and for an MS1
+  the MS1 rows too), a run without MS1 (the MS1 rows only), fewer than two
+  spectra with a time.
 
 None of these is a quality call, and none has been validated as one: the
 resolution measurement was tested on synthetic profiles of known width, the
@@ -2176,7 +2177,7 @@ then also holds:
 | MS:4000107 MS2 frequency in equal parts of subsequent RT (Hz) | MS2 per second in each of four equal parts of the run's time span (the term's name; its definition's "retention time quantiles" read as those parts) |
 | MS:4000185 MS2 quantile RT fraction | the time from the first MS2 to the quartile MS2 and on to the last, each over the run duration |
 | MS:4000212 MS2 total ion current (table: MS:1000285, UO:0000010) | TIC and time of every MS2 |
-| MS:4000030 area under TIC in MS2; MS:4000029 in MS1; MS:4000155 area under TIC (MS1 and MS2) | the TSV's `tic_area_ms2`, `tic_area_ms1`, `tic_area` |
+| MS:4000030 area under TIC in MS2; MS:4000029 in MS1; MS:4000155 area under TIC (every level) | the TSV's `tic_area_ms2`, `tic_area_ms1`, `tic_area` |
 | MS:4000156 area under TIC RT quantiles | the area of the TIC curve of every spectrum (linear between spectra) in each of the four equal parts of the run's span |
 | MS:4000202 base peak intensity maximum (intensity unit) | the TSV's `base_peak_intensity_max` |
 | MS:4000203 base peak intensity maxima per time ranges (table: MS:1000505, UO:0000010 start, NCIT:C25330 duration) | the highest base peak in each of those four parts that has a spectrum |

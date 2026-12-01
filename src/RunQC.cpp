@@ -1058,7 +1058,7 @@ namespace FASTag::RunQC
     std::vector<std::pair<double, double>> pts[3];  // (rt, tic): MS1, MS2, every level; input order
     std::vector<std::pair<double, double>> bp;      // (rt, bpi) of every level with a time
     std::vector<double> half1, half2;
-    std::uint64_t ms1_total = 0, ms1_read = 0, others_unread = 0;
+    std::uint64_t ms1_total = 0, ms1_unread = 0, msn_unread = 0;
     double t_first = std::numeric_limits<double>::infinity(), t_last = -t_first;
     std::uint64_t n_timed = 0;
     for (std::size_t i = 0; i < facts_.size(); ++i)
@@ -1076,11 +1076,12 @@ namespace FASTag::RunQC
       const PeakStats& p = peak_stats_[i];
       if (!p.read)
       {
-        if (f.ms_level != 2) ++others_unread;  // an MS1 or MSn whose peaks could not be read
+        if (f.ms_level == 1) ++ms1_unread;       // an MS1 whose peaks could not be read
+        else if (f.ms_level != 2) ++msn_unread;  // an MSn (or level not given) whose peaks could not be read
         continue;
       }
-      if (f.ms_level == 1) ++ms1_read;
-      if (std::isfinite(p.half_tic) && f.ms_level <= 2) (f.ms_level == 1 ? half1 : half2).push_back(p.half_tic);
+      if (std::isfinite(p.half_tic) && f.ms_level == 1) half1.push_back(p.half_tic);
+      if (std::isfinite(p.half_tic) && f.ms_level == 2) half2.push_back(p.half_tic);
       if (std::isfinite(p.bpi))
       {
         ++ic.n_bpi;
@@ -1099,9 +1100,12 @@ namespace FASTag::RunQC
     // Why a value is not given: for the MS1 rows (ms1_why), for the rows over every spectrum (all_why).
     if (subsampled) ic.ms1_why = ic.all_why = ic.ms2_why = "subsampled";
     else if (!ms1_peaks_unavailable_.empty()) ic.ms1_why = ic.all_why = ms1_peaks_unavailable_;
-    else if (others_unread > 0) ic.ms1_why = ic.all_why = "spectra_unreadable";
-    else if (ms1_total == 0) ic.ms1_why = "no_ms1";
-    else if (ms1_read == 0) ic.ms1_why = ic.all_why = "no_ms1_peaks";
+    else if (ms1_unread > 0) ic.ms1_why = ic.all_why = "spectra_unreadable";
+    else
+    {
+      if (msn_unread > 0) ic.all_why = "spectra_unreadable";  // the MS1 rows stand
+      if (ms1_total == 0) ic.ms1_why = "no_ms1";
+    }
     if (!ic.ms2_why.empty() || !ic.all_why.empty()) ic.bpi_max = std::numeric_limits<double>::quiet_NaN();
     if (!ic.ms2_why.empty()) return ic;
     const auto area = [](std::vector<std::pair<double, double>> v) {
@@ -1550,19 +1554,19 @@ namespace FASTag::RunQC
           {"mzpeak_input", "an mzPeak input keeps no MS1 peaks"},
           {"bruker_input", "a Bruker .d is read for its MS2 frames only"},
           {"spectra_unreadable", "the peaks of some MS1 or MSn spectra could not be read"},
-          {"no_ms1", "the run has no MS1 spectra"},
-          {"no_ms1_peaks", "no MS1 peaks could be read"}};
+          {"no_ms1", "the run has no MS1 spectra"}};
       const auto why = [&](const std::string& w) { return WHY.count(w) ? WHY.at(w) : w; };
+      static const std::string FEW = "fewer than two spectra with peaks and a time";
       const auto val = [&](const char* key, double v, const std::string& w, std::uint64_t n, const std::string& what,
                            const std::string& absent) {
         if (!w.empty())
           r.push_back({sec, key, "n/a", "-", what + " is not given: " + why(w) + "."});
         else if (!std::isfinite(v))
-          r.push_back({sec, key, "n/a", num(n), what + " is not given: " + absent + "."});
+          r.push_back({sec, key, "n/a", num(n), what + " is not given: " + (n >= 2 && absent == FEW ? std::string("not a finite number") : absent) + "."});
         else
           r.push_back({sec, key, num(v), num(n), what + "."});
       };
-      const std::string few = "fewer than two spectra with peaks and a time";
+      const std::string& few = FEW;
       val("tic_area_ms1", ic.area_ms1, ic.ms1_why, ic.n_ms1,
           "The area under the MS1 total ion current against time (trapezoids; intensity x s)", few);
       val("tic_area_ms2", ic.area_ms2, ic.ms2_why, ic.n_ms2,

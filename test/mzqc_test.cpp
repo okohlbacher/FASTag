@@ -623,6 +623,42 @@ namespace
       const Q::Collector::IonCurrent u = e.ionCurrent(false);
       CHECK(u.all_why == "spectra_unreadable" && std::isnan(u.area) && std::isnan(u.bpi_max) && std::isnan(u.area_ms1),
             "an unread MS1: %s", u.all_why.c_str());
+      // An unread MS3 leaves the MS1 rows; a spectrum without a level is no MS2.
+      Q::Collector g(4, Q::InstrumentMap{}, 1, 0.02, false);
+      const std::vector<MSSpectrum> r3 = {spec(1, 0, {10}), spec(1, 10, {20}), spec(3, 15, {1}), spec(0, 20, {10})};
+      for (std::size_t i = 0; i < r3.size(); ++i)
+      {
+        g.scan(0, i, r3[i]);
+        if (i != 2) g.peaks(i, r3[i]);
+      }
+      g.finish();
+      const Q::Collector::IonCurrent w3 = g.ionCurrent(false);
+      CHECK(w3.all_why == "spectra_unreadable" && w3.ms1_why.empty() && w3.area_ms1 == 150 && std::isnan(w3.area) &&
+                std::isnan(w3.half_tic_median_ms2) && w3.n_half_ms2 == 0,
+            "an unread MS3: MS1 rows stand (%g), no MS2 half-TIC from level 0", w3.area_ms1);
+    }
+    // The mzQC file: the ion-current metrics are written with the TSV's values (Run::ion, Run::peak_stats).
+    {
+      M::Run r;
+      r.path = "/d/ion.mzML";
+      r.rows = c.rows(false);
+      r.facts = &c.facts();
+      r.ms2 = &c.ms2Extras();
+      std::vector<std::string> ids;
+      for (std::size_t i = 0; i < run.size(); ++i) ids.push_back("scan=" + std::to_string(i));
+      r.native_ids = &ids;
+      r.ion = &ic;
+      r.peak_stats = &c.peakStats();
+      std::string err;
+      const std::string doc = M::document({r}, "1.2.3", "2026-12-01T00:00:00Z", err);
+      CHECK(err.empty() && balancedJson(doc), "ion-current document: %s", err.c_str());
+      for (const char* part : {"\"accession\": \"MS:4000029\"", "\"accession\": \"MS:4000030\"",
+                               "\"accession\": \"MS:4000155\"", "\"accession\": \"MS:4000156\"",
+                               "\"accession\": \"MS:4000202\"", "\"accession\": \"MS:4000203\"",
+                               "\"accession\": \"MS:4000068\"", "\"value\": [275, 775, 825, 325]",
+                               "\"MS:1000505\": [50, 10, 200, 100]", "\"NCIT:C25330\": [5, 5, 5, 5]",
+                               "\"MS:1000767\": [\"scan=0\", \"scan=1\", \"scan=2\", \"scan=3\", \"scan=4\", \"scan=5\"]"})
+        CHECK(has(doc, part), "ion-current mzQC: %s", part);
     }
     // An mzPeak input keeps no MS1 peaks: every MS1-dependent value is n/a, the MS2 ones stay.
     c.setMs1PeaksUnavailable("mzpeak_input");
