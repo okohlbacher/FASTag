@@ -995,8 +995,9 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "Write a run QC report (section, key, value, n, description): spectra per MS level and "
                       "analyzer class (ITMS/FTMS/TOF), resolution stated by the file or measured as m/z / FWHM on "
                       "profile spectra, precursor charge histogram, isobaric reporter kits (TMT, iTRAQ: present, "
-                      "absent, not assessable), tag yield (E <= 0.01) and MS2 redundancy", false);
-  setValidFormats_("qc_out", ListUtils::create<std::string>("tsv"));
+                      "absent, not assessable), tag yield (E <= 0.01) and MS2 redundancy. A name ending in "
+                      ".mzQC writes the metrics with a PSI-MS term as mzQC 1.0.0 instead", false);
+  setValidFormats_("qc_out", ListUtils::create<std::string>("tsv,mzqc"));
   // 1.16 item 4: a one-to-one label join (src/CensusIds.h, exact mode).
   registerFlag_("census_ids_exact",
                 "Join -census_ids one-to-one: native ids only (no scan-number fallback); refuse the file when "

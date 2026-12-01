@@ -99,7 +99,7 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 # Bruker timsTOF input through OpenMS's BrukerTimsFile (WITH_OPENTIMS).
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
 # ---- 1.16 QC: core sources ----
-set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp)
+set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
 set(FASTAG_CORE_SOURCES_TERM src/Terminus.cpp)
 add_library(fastag_core STATIC ${FASTAG_CORE_SOURCES}
@@ -517,6 +517,22 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mgf)
   set_tests_properties(run_qc_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # -qc_out <name>.mzQC (src/MzQC.h): the writer on hand-made rows; the CLI
+  # test runs every spectrum fixture (and, with CI's ci-data, the Thermo .raw
+  # and the mzPeak archive) with both names, and validates each mzQC file with
+  # the pinned pymzqc through uv (FASTAG_UV), reading every value back against
+  # the TSV. It skips (77) after its own checks when uv is not there; CI
+  # installs uv and requires it to pass.
+  add_executable(mzqc_test test/mzqc_test.cpp)
+  target_link_libraries(mzqc_test PRIVATE fastag_core)
+  add_test(NAME mzqc_test COMMAND mzqc_test)
+  add_test(NAME mzqc_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc_check.py
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc-validator-requirements.txt
+                   ${CMAKE_CURRENT_SOURCE_DIR}/ci-data)
+  set_tests_properties(mzqc_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.12 P4: the shared run report section (src/RunMeta.h) is frozen here.
   add_executable(runmeta_test test/runmeta_test.cpp)
