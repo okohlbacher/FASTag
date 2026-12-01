@@ -13,15 +13,20 @@ For each file:
     median, mean and 3+/2+ ratio of the charge histogram, instrument model and serial number
     (absent when n/a); the input's name, file URI and format; FASTag as analysisSoftware.
 Run it with the pinned environment of test/mzqc-validator-requirements.txt (uv run --no-project
---with-requirements ...). It needs the network: the schema and the CV are fetched from GitHub.
+--with-requirements ...). It needs the network: the schema and the CV are fetched from GitHub (the CV
+once, with retries, and checked against its pinned sha256).
 Exit 0 when every file passes, 1 otherwise.
 """
+import atexit
 import functools
+import hashlib
 import json
 import os
 import sys
+import tempfile
 import time
 import urllib.parse
+import urllib.request
 
 import mzqc.SemanticCheck as sem_mod
 from mzqc.MZQCFile import JsonSerialisable
@@ -33,8 +38,38 @@ PSI_MS_URI = "https://github.com/HUPO-PSI/psi-ms-CV/releases/download/v4.2.18/ps
 FORMATS = {".mzml": "MS:1000584", ".mgf": "MS:1001062", ".mzpeak": "MS:1003610", ".raw": "MS:1000563",
            ".d": "MS:1002817", ".zip": "MS:1002817"}
 
-# Every file names the same CV: load it once (the check itself is pymzqc's, unchanged).
-sem_mod.Ontology = functools.lru_cache(maxsize=None)(sem_mod.Ontology)
+# Every file names the same CV. It is downloaded once (with retries and a long timeout; pymzqc's own load has
+# neither), checked against the pinned sha256 and handed to pymzqc's check from the local copy. The check
+# itself is pymzqc's, unchanged; a CV that cannot be loaded is still reported by it.
+CV_SHA256 = {PSI_MS_URI: "dc44e4de316d35f1ad62d018b921647c08ba9c36b5aae8cb970d733cd174a221"}
+_Ontology = sem_mod.Ontology
+
+
+@functools.lru_cache(maxsize=None)
+def _cached_ontology(uri, import_depth=0):
+    if uri not in CV_SHA256:
+        return _Ontology(uri, import_depth=import_depth)
+    for attempt in range(5):
+        try:
+            with urllib.request.urlopen(uri, timeout=60) as r:
+                data = r.read()
+            break
+        except Exception as e:  # network
+            if attempt == 4:
+                raise
+            print(f"mzqc_check: downloading {uri} failed ({e}); retrying", file=sys.stderr)
+            time.sleep(5)
+    got = hashlib.sha256(data).hexdigest()
+    if got != CV_SHA256[uri]:
+        raise ValueError(f"{uri} has sha256 {got}, not the pinned {CV_SHA256[uri]}")
+    fd, path = tempfile.mkstemp(suffix=".obo")
+    atexit.register(os.remove, path)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    return _Ontology(path, import_depth=import_depth)
+
+
+sem_mod.Ontology = lambda uri, import_depth=0: _cached_ontology(uri, import_depth)
 
 
 def syntax_checker():
@@ -136,10 +171,15 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
         bad(f"inputFile name {f.name} != {base}")
     u = urllib.parse.urlparse(f.location)
     loc = urllib.parse.unquote(u.path)
-    if len(loc) > 2 and loc[0] == "/" and loc[2] == ":":  # file:///C:/...
+    if u.netloc:  # file://server/share/... (UNC)
+        loc = "//" + u.netloc + loc
+    elif len(loc) > 2 and loc[0] == "/" and loc[2] == ":":  # file:///C:/...
         loc = loc[1:]
-    if u.scheme != "file" or os.path.normcase(os.path.normpath(loc)) != os.path.normcase(os.path.abspath(in_path)):
-        bad(f"location {f.location} is not the file URI of {os.path.abspath(in_path)}")
+    # MzQC::absolutePath: the folder resolved, the file name as given.
+    a = os.path.abspath(in_path)
+    want = os.path.join(os.path.realpath(os.path.dirname(a)), os.path.basename(a))
+    if u.scheme != "file" or os.path.normcase(os.path.normpath(loc)) != os.path.normcase(os.path.normpath(want)):
+        bad(f"location {f.location} is not the file URI of {want}")
     ext = os.path.splitext(base)[1].lower()
     if f.fileFormat.accession != FORMATS.get(ext):
         bad(f"fileFormat {f.fileFormat.accession} for {base}")
@@ -151,8 +191,17 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
                 bad(f"{acc} {props[acc]!r}, but the TSV says n/a")
         elif props.get(acc) != want:
             bad(f"{acc} {props.get(acc)!r} != TSV {key} {want!r}")
-    if ext != ".mzml" and ({"MS:1000127", "MS:1000128"} & props.keys()):
-        bad("a representation stated for a non-mzML input")
+    extra = props.keys() - {"MS:1000031", "MS:1000529", "MS:1000127", "MS:1000128"}
+    if extra:
+        bad(f"unexpected fileProperties {sorted(extra)}")
+    rep = {"MS:1000127", "MS:1000128"} & props.keys()
+    if rep and (ext != ".mzml" or qc.get("subsampled") == "1" or len(rep) > 1):
+        bad(f"representation {sorted(rep)} stated for a non-mzML, subsampled or mixed input")
+    elif rep:
+        # Stated only when every spectrum states it: then the mzML names the other one nowhere.
+        other = ({"MS:1000127", "MS:1000128"} - rep).pop()
+        if f'accession="{other}"' in open(in_path, encoding="utf-8", errors="replace").read():
+            bad(f"{rep.pop()} stated, but the mzML has {other} spectra")
     sw = md.analysisSoftware
     if len(sw) != 1 or sw[0].accession != "MS:1003399" or sw[0].value != "FASTag" or \
             sw[0].uri != "https://github.com/okohlbacher/FASTag" or not sw[0].version:
@@ -169,9 +218,13 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
         if "MS:4000059" in m or "MS:4000060" in m:
             bad("spectrum counts written for a subsampled run")
     else:
+        units = {q.accession: q.unit for q in rq.qualityMetrics}
         for acc, key in (("MS:4000059", "count_ms1"), ("MS:4000060", "count_ms2")):
             if m.get(acc) != int(qc[key]) or not isinstance(m.get(acc), int):
                 bad(f"{acc} {m.get(acc)!r} != TSV {key} {qc[key]}")
+            unit = units.get(acc)
+            if getattr(unit, "accession", None) != "UO:0000189" or getattr(unit, "name", None) != "count unit":
+                bad(f"{acc} unit {unit!r} is not UO:0000189 count unit")
     ms2, counts, kz, kf, unknown, median, mean, ratio = expected_charges(qc)
     if ms2 == 0:
         for acc in ("MS:4000063", "MS:4000064", "MS:4000175", "MS:4000173", "MS:4000169"):
@@ -204,6 +257,9 @@ def main():
         print(__doc__, file=sys.stderr)
         return 2
     runs = [line.rstrip("\r\n").split("\t") for line in open(sys.argv[1], encoding="utf-8") if line.strip()]
+    if not runs:
+        print("mzqc_check: the manifest names no file", file=sys.stderr)
+        return 1
     syn = syntax_checker()
     errs = []
     for mzqc_path, tsv_path, in_path in runs:

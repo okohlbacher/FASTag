@@ -31,9 +31,9 @@
 // left out (no MS2: no charge metric; no 2+: no ratio).
 //
 // metadata: one runQuality per input; label = the input name without its
-// spectrum extension; inputFiles = name (the base name; made unique by its
-// parent folders when two inputs share one), location (a file URI of the
-// absolute path), fileFormat (the reader's format term) and fileProperties:
+// spectrum extension (the name when that is not unique); inputFiles = name
+// (the base name; made unique by its parent folders when two inputs share
+// one), location (a file URI of the absolute path), fileFormat (the reader's format term) and fileProperties:
 // instrument model MS:1000031 and serial number MS:1000529 when the input
 // states them (TSV instrument_model / instrument_serial_number not n/a),
 // centroid MS:1000127 or profile MS:1000128 when every spectrum read of an
@@ -84,7 +84,8 @@ namespace FASTag::MzQC
 
     POSIX "/a b/x.mzML" -> "file:///a%20b/x.mzML". Windows (@p windows: a
     backslash is a separator) "C:\d\x.mzML" -> "file:///C:/d/x.mzML" and the
-    UNC path "\\server\share\x.mzML" -> "file://server/share/x.mzML". Every
+    UNC path "\\server\share\x.mzML" -> "file://server/share/x.mzML"; the
+    long-path prefixes \\?\ and \\?\UNC\ are dropped first. Every
     byte but the unreserved characters (RFC 3986: letters, digits, - . _ ~)
     and the separators is percent-encoded, UTF-8 byte by byte.
 
@@ -93,7 +94,16 @@ namespace FASTag::MzQC
     @return The URI.
   */
   std::string fileUri(std::string_view path, bool windows);
-  /// @brief fileUri() of @p path made absolute, read the platform's way.
+  /**
+    @brief @p path made absolute, '/' separated: its folder as the file system
+    resolves it (symlinks followed, so "link/../x" is not collapsed
+    lexically), its file name as given (a symlinked input keeps its name); a
+    trailing separator (a Bruker .d folder) is dropped.
+    @param[in] path A path (relative to the working folder or absolute).
+    @return The absolute path.
+  */
+  std::string absolutePath(const std::string& path);
+  /// @brief fileUri() of absolutePath(@p path), read the platform's way.
   /// @param[in] path A path (relative to the working folder or absolute).
   /// @return The URI.
   std::string fileUriOf(const std::string& path);
@@ -184,8 +194,10 @@ namespace FASTag::MzQC
     @param[in] runs One per input.
     @param[in] version FASTag's version (analysisSoftware).
     @param[in] creation_date The creation date (creationDate()).
-    @param[out] error Why nothing can be written ("" on success): a run
-                without one metric (an mzQC runQuality needs one).
+    @param[out] error Why nothing can be written ("" on success): no run, or
+                a run without one metric (an mzQC runQuality needs one).
+                Text that is not valid UTF-8 (a POSIX file name) has its bad
+                bytes replaced by U+FFFD.
     @return The JSON text, ending in a newline; "" on error.
   */
   std::string document(const std::vector<Run>& runs, const std::string& version, const std::string& creation_date,

@@ -22,9 +22,13 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
+#ifndef _WIN32
+#include <unistd.h>
+#endif
 
 namespace M = FASTag::MzQC;
 using FASTag::Digest::Row;
@@ -131,6 +135,11 @@ namespace
           M::fileUri("\\\\server\\share\\dir\\run.d", true).c_str());
     CHECK(M::fileUri("//server/share/run.mgf", true) == "file://server/share/run.mgf", "%s",
           M::fileUri("//server/share/run.mgf", true).c_str());
+    // The Win32 long-path prefixes name the same file.
+    CHECK(M::fileUri("\\\\?\\C:\\long\\run.mzML", true) == "file:///C:/long/run.mzML", "%s",
+          M::fileUri("\\\\?\\C:\\long\\run.mzML", true).c_str());
+    CHECK(M::fileUri("\\\\?\\UNC\\server\\share\\run.raw", true) == "file://server/share/run.raw", "%s",
+          M::fileUri("\\\\?\\UNC\\server\\share\\run.raw", true).c_str());
     const std::string rel = M::fileUriOf("relative.mzML");
     CHECK(rel.rfind("file:///", 0) == 0 && rel.size() > 20 && rel.substr(rel.size() - 14) == "/relative.mzML",
           "fileUriOf(relative) %s", rel.c_str());
@@ -156,6 +165,29 @@ namespace
     CHECK(M::labelOf("x.d") == "x", "label d");
     CHECK(M::labelOf("a.b") == "a.b", "label other");
     CHECK(M::labelOf(".mzML") == ".mzML", "label of the extension alone");
+  }
+
+  void testAbsolutePath()
+  {
+#ifndef _WIN32
+    namespace fs = std::filesystem;
+    std::error_code ec;
+    const fs::path root = fs::weakly_canonical(fs::temp_directory_path()) / ("fastag-mzqc-test-" + std::to_string(::getpid()));
+    fs::create_directories(root / "a" / "sub", ec);
+    fs::create_directory_symlink(root / "a" / "sub", root / "link", ec);
+    if (ec)
+    {
+      std::printf("note: no symlink test (%s)\n", ec.message().c_str());
+      return;
+    }
+    // link/.. is a/, not root/: the folder is resolved, not collapsed lexically.
+    const std::string p = M::absolutePath((root / "link" / ".." / "run.mzML").string());
+    CHECK(p == (root / "a" / "run.mzML").generic_string(), "symlink/..: %s", p.c_str());
+    // A trailing separator (a .d folder) is dropped; the name is kept.
+    const std::string d = M::absolutePath((root / "a" / "run.d").string() + "/");
+    CHECK(d == (root / "a" / "run.d").generic_string(), ".d/: %s", d.c_str());
+    fs::remove_all(root, ec);
+#endif
   }
 
   void testCharges()
@@ -301,12 +333,41 @@ namespace
     }
   }
 
+  void testEdges()
+  {
+    std::string err;
+    CHECK(M::document({}, "1.2.3", "2026-12-01T00:00:00Z", err).empty() && !err.empty(), "no run is refused");
+    // x.mzML and x.mgf: distinct names, so distinct labels; the same path twice: labels made unique.
+    M::Run a;
+    a.path = "/d/x.mzML";
+    a.rows = qcRows(1, 2, {{2, 2}}, "n/a", "n/a", false);
+    M::Run b = a;
+    b.path = "/d/x.mgf";
+    b.format = M::Format::MGF;
+    std::string doc = M::document({a, b}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(has(doc, "\"label\": \"x.mzML\"") && has(doc, "\"label\": \"x.mgf\""), "labels by name when the stems clash");
+    doc = M::document({a, a}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(has(doc, "\"label\": \"x.mzML\"") && has(doc, "\"label\": \"x.mzML (2)\""), "the same input twice: unique labels");
+    // A POSIX file name that is not UTF-8: replaced, the URI keeps the bytes.
+    a.path = "/d/r\xFFun\xC3.mzML";
+    doc = M::document({a}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(has(doc, "\"name\": \"r\xEF\xBF\xBDun\xEF\xBF\xBD.mzML\"") && has(doc, "file:///d/r%FFun%C3.mzML"),
+          "invalid UTF-8 replaced in names, kept in the URI");
+    a.rows = qcRows(1, 2, {{2, 2}}, "Q\xC3\xA9xactive \xF0\x9F\x94\xAC", "n/a", false);  // valid UTF-8 stays
+    doc = M::document({a}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(has(doc, "Q\xC3\xA9xactive \xF0\x9F\x94\xAC"), "valid UTF-8 kept");
+  }
+
   void testDate()
   {
     setEnv("SOURCE_DATE_EPOCH", "0");
     CHECK(M::creationDate() == "1970-01-01T00:00:00Z", "epoch 0: %s", M::creationDate().c_str());
     setEnv("SOURCE_DATE_EPOCH", "1764547200");
     CHECK(M::creationDate() == "2025-12-01T00:00:00Z", "epoch: %s", M::creationDate().c_str());
+    setEnv("SOURCE_DATE_EPOCH", "253402300799");
+    CHECK(M::creationDate() == "9999-12-31T23:59:59Z", "last date: %s", M::creationDate().c_str());
+    setEnv("SOURCE_DATE_EPOCH", "9223372036854775807");  // past 9999: ignored, now
+    CHECK(M::creationDate().size() == 20 && M::creationDate() < "9999", "huge epoch: %s", M::creationDate().c_str());
     setEnv("SOURCE_DATE_EPOCH", "junk");
     const std::string now = M::creationDate();
     CHECK(now.size() == 20 && now[10] == 'T' && now.back() == 'Z' && now >= "2026", "now: %s", now.c_str());
@@ -319,9 +380,11 @@ int main()
   testName();
   testUri();
   testNames();
+  testAbsolutePath();
   testCharges();
   testRepresentation();
   testDocument();
+  testEdges();
   testDate();
   if (failures)
   {

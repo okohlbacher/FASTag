@@ -145,6 +145,40 @@ namespace FASTag::MzQC
       return ec == std::errc() && p == e;
     }
 
+    /// @p s with every byte that is not part of a valid UTF-8 sequence replaced by U+FFFD
+    /// (a file name on POSIX may be any bytes; JSON text must be UTF-8).
+    std::string validUtf8(std::string_view s)
+    {
+      std::string o;
+      o.reserve(s.size());
+      for (std::size_t i = 0; i < s.size();)
+      {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        std::size_t n = c < 0x80 ? 1 : (c >> 5) == 0x6 ? 2 : (c >> 4) == 0xE ? 3 : (c >> 3) == 0x1E ? 4 : 0;
+        bool ok = n > 0 && i + n <= s.size();
+        for (std::size_t k = 1; ok && k < n; ++k) ok = (static_cast<unsigned char>(s[i + k]) >> 6) == 0x2;
+        if (ok && n > 1)
+        {
+          // No overlong forms, no surrogates, nothing above U+10FFFF.
+          std::uint32_t cp = c & (0xFF >> (n + 1));
+          for (std::size_t k = 1; k < n; ++k) cp = (cp << 6) | (static_cast<unsigned char>(s[i + k]) & 0x3F);
+          static constexpr std::uint32_t MIN[] = {0, 0, 0x80, 0x800, 0x10000};
+          ok = cp >= MIN[n] && cp <= 0x10FFFF && (cp < 0xD800 || cp > 0xDFFF);
+        }
+        if (ok)
+        {
+          o.append(s.substr(i, n));
+          i += n;
+        }
+        else
+        {
+          o += "\xEF\xBF\xBD";
+          ++i;
+        }
+      }
+      return o;
+    }
+
     /// The JSON text, two spaces per level.
     class Writer
     {
@@ -177,7 +211,7 @@ namespace FASTag::MzQC
       void str(const char* k, std::string_view v)
       {
         key(k);
-        out += Json::jsonString(v);
+        out += Json::jsonString(validUtf8(v));
       }
       void raw(const char* k, std::string_view v)
       {
@@ -243,7 +277,17 @@ namespace FASTag::MzQC
   std::string fileUri(std::string_view path, bool windows)
   {
     std::string p(path);
-    if (windows) std::replace(p.begin(), p.end(), '\\', '/');
+    if (windows)
+    {
+      std::replace(p.begin(), p.end(), '\\', '/');
+      // The Win32 long-path and device prefixes name the same file: \\?\C:\x, \\?\UNC\server\share\x.
+      for (const char* pre : {"//?/", "//./"})
+        if (p.compare(0, 4, pre) == 0)
+        {
+          p = endsWithNoCase(p.substr(0, 8), "/unc/") && p.size() > 8 ? "//" + p.substr(8) : p.substr(4);
+          break;
+        }
+    }
     if (windows && p.size() >= 2 && p[0] == '/' && p[1] == '/')
     {
       // UNC: //server/share/... -> file://server/share/...
@@ -256,18 +300,39 @@ namespace FASTag::MzQC
     return (p.empty() || p[0] != '/' ? "file:///" : "file://") + encodePath(p);
   }
 
-  std::string fileUriOf(const std::string& path)
+  std::string absolutePath(const std::string& path)
   {
     namespace fs = std::filesystem;
+    std::string s = path;
+#ifdef _WIN32
+    while (s.size() > 1 && (s.back() == '/' || s.back() == '\\') && s[s.size() - 2] != ':') s.pop_back();
+#else
+    while (s.size() > 1 && s.back() == '/') s.pop_back();
+#endif
     std::error_code ec;
-    fs::path a = fs::absolute(fs::path(path), ec);
-    if (ec) a = fs::path(path);
+    fs::path a = fs::absolute(fs::path(s), ec);
+    if (ec) a = fs::path(s);
+    const fs::path file = a.filename();
+    if (file.empty() || file == "." || file == "..")
+    {
+      const fs::path w = fs::weakly_canonical(a, ec);
+      return (ec ? a.lexically_normal() : w).generic_string();
+    }
+    // The folder as the file system resolves it (a symlink followed by .. is
+    // not collapsed lexically); the file keeps the name it was given.
+    fs::path dir = fs::weakly_canonical(a.parent_path(), ec);
+    if (ec || dir.empty()) dir = a.parent_path().lexically_normal();
+    return (dir / file).generic_string();
+  }
+
+  std::string fileUriOf(const std::string& path)
+  {
 #ifdef _WIN32
     constexpr bool windows = true;
 #else
     constexpr bool windows = false;
 #endif
-    return fileUri(a.lexically_normal().generic_string(), windows);
+    return fileUri(absolutePath(path), windows);
   }
 
   std::vector<std::string> inputNames(const std::vector<std::string>& paths)
@@ -396,15 +461,17 @@ namespace FASTag::MzQC
     {
       long long v = 0;
       const char* e = sde + std::char_traits<char>::length(sde);
-      if (const auto [p, ec] = std::from_chars(sde, e, v); ec == std::errc() && p == e && v >= 0)
+      // Up to 9999-12-31T23:59:59Z, the last date RFC 3339 can spell.
+      if (const auto [p, ec] = std::from_chars(sde, e, v); ec == std::errc() && p == e && v >= 0 && v <= 253402300799LL)
         t = static_cast<std::time_t>(v);
     }
     std::tm tm{};
 #ifdef _WIN32
-    gmtime_s(&tm, &t);
+    const bool ok = gmtime_s(&tm, &t) == 0;
 #else
-    gmtime_r(&t, &tm);
+    const bool ok = gmtime_r(&t, &tm) != nullptr;
 #endif
+    if (!ok) return "1970-01-01T00:00:00Z";
     char b[32];
     std::strftime(b, sizeof b, "%Y-%m-%dT%H:%M:%SZ", &tm);
     return b;
@@ -415,14 +482,27 @@ namespace FASTag::MzQC
   {
     error.clear();
     std::vector<std::string> generic;
-    for (const Run& r : runs)
+    if (runs.empty())
     {
-      std::error_code ec;
-      std::filesystem::path a = std::filesystem::absolute(std::filesystem::path(r.path), ec);
-      if (ec) a = std::filesystem::path(r.path);
-      generic.push_back(a.lexically_normal().generic_string());
+      error = "no run to write";
+      return {};
     }
+    for (const Run& r : runs) generic.push_back(absolutePath(r.path));
     const std::vector<std::string> names = inputNames(generic);
+    // Labels must be unique (pymzqc checks): the name without its extension,
+    // else the name, else the name with " (k)".
+    std::vector<std::string> labels;
+    {
+      std::map<std::string, std::size_t> stems;
+      for (const std::string& n : names) ++stems[labelOf(n)];
+      std::map<std::string, std::size_t> used;
+      for (const std::string& n : names)
+      {
+        std::string l = stems[labelOf(n)] > 1 ? n : labelOf(n);
+        if (used[l]++ > 0) l += " (" + std::to_string(used[l]) + ")";
+        labels.push_back(l);
+      }
+    }
 
     Writer w;
     w.open('{');
@@ -465,7 +545,7 @@ namespace FASTag::MzQC
                 (subsampled ? "subsampled, so no spectrum counts, and no MS2 read" : "no spectrum counts") + ")";
         return {};
       }
-      const std::string label = labelOf(names[i]);
+      const std::string& label = labels[i];
       if (subsampled)
       {
         const std::string* read = qcValue(rows, "spectra_read");
