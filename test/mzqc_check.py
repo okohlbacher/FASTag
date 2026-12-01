@@ -372,7 +372,9 @@ def expected_phase2(spectra, subsampled):
     if not subsampled and tic:
         e["MS:4000212"] = {"MS:1000285": [t for _, t in tic], "UO:0000010": [r for r, _ in tic]}
     if not subsampled:
-        e.update(expected_ion(spectra, t0, dur, len(rts)))
+        ion, tsv = expected_ion(spectra, t0, dur, len(rts))
+        e.update(ion)
+        e["_tsv"] = tsv
     inj = [s for s in spectra if s["it"] is not None]
     if not subsampled and inj:
         e["MS:4000105"] = {"MS:1000767": [s["id"] for s in inj], "MS:1000927": [s["it"] for s in inj],
@@ -405,10 +407,10 @@ def peak_stats(pk):
 
 
 def expected_ion(spectra, t0, dur, n_timed):
-    """The ion-current metrics (qc_version 4) of a run that was not subsampled."""
+    """The ion-current metrics (qc_version 4) of a run that was not subsampled, and the TSV medians."""
     timed = lambda s: s["rt"] is not None and math.isfinite(s["rt"]) and s["rt"] >= 0
     e = {}
-    st = [(s, peak_stats(s["peaks"])) for s in spectra if s["level"] in (1, 2)]
+    st = [(s, peak_stats(s["peaks"])) for s in spectra]  # every level: the reader here reads them all
 
     def area(pts):
         pts = sorted(pts, key=lambda x: x[0])  # stable
@@ -417,20 +419,27 @@ def expected_ion(spectra, t0, dur, n_timed):
             a += (pts[k][0] - pts[k - 1][0]) * (pts[k][1] + pts[k - 1][1]) / 2
         return a
 
+    def med(v):
+        v = sorted(v)
+        h = len(v) // 2
+        return v[h] if len(v) % 2 else (v[h - 1] + v[h]) / 2
+
     p1 = [(s["rt"], t[0]) for s, t in st if s["level"] == 1 and timed(s)]
     p2 = [(s["rt"], t[0]) for s, t in st if s["level"] == 2 and timed(s)]
     pa = [(s["rt"], t[0]) for s, t in st if timed(s)]
+    h1 = [t[2] for s, t in st if s["level"] == 1 and t[2] is not None]
+    h2 = [t[2] for s, t in st if s["level"] == 2 and t[2] is not None]
+    tsv = {"half_tic_median_ms1": med(h1) if h1 else None, "half_tic_median_ms2": med(h2) if h2 else None}
     if len(p2) >= 2:
         e["MS:4000030"] = area(p2)
-    if any(s["level"] == 1 for s in spectra) and not p1:
-        return e  # no MS1 peaks: nothing that needs them
     if len(p1) >= 2:
         e["MS:4000029"] = area(p1)
     if len(pa) >= 2:
         e["MS:4000155"] = area(pa)
+    bpis = [t[1] for s, t in st if t[1] is not None]  # with or without a time
+    if bpis:
+        e["MS:4000202"] = max(bpis)
     bp = [(s["rt"], t[1]) for s, t in st if timed(s) and t[1] is not None]
-    if bp:
-        e["MS:4000202"] = max(b for _, b in bp)
     q = dur / 4 if n_timed >= 2 else 0.0
     if q > 0 and "MS:4000155" in e:
         v = sorted(pa, key=lambda x: x[0])
@@ -446,7 +455,7 @@ def expected_ion(spectra, t0, dur, n_timed):
                     ylo, yhi = ya + (yb - ya) * (lo - ta) / (tb - ta), ya + (yb - ya) * (hi - ta) / (tb - ta)
                     quarters[j] += (hi - lo) * (ylo + yhi) / 2
         e["MS:4000156"] = quarters
-    if q > 0 and "MS:4000202" in e:
+    if q > 0 and bp:
         mx = [None] * 4
         for t, b in bp:
             j = min(3, int((t - t0) / q))
@@ -457,7 +466,7 @@ def expected_ion(spectra, t0, dur, n_timed):
     half = [(s["id"], t[2]) for s, t in st if t[2] is not None]
     if half:
         e["MS:4000068"] = {"UO:0000191": [h for _, h in half], "MS:1000767": [i for i, _ in half]}
-    return e
+    return e, tsv
 
 
 def close(a, b, rel=1e-12):
@@ -475,7 +484,7 @@ def close(a, b, rel=1e-12):
     return a == b
 
 
-def check_phase2(m, units, in_path, subsampled, bad):
+def check_phase2(m, units, in_path, subsampled, bad, qc=None):
     got = {a: v for a, v in m.items() if a in PHASE2_UNITS}
     for a in got:
         want = PHASE2_UNITS[a]
@@ -504,6 +513,15 @@ def check_phase2(m, units, in_path, subsampled, bad):
             elif a in pops and not all(any(close(x, y) for y in pops[a]) for x in v):
                 bad(f"{a} {v} has a value the input does not hold (subsampled)")
         return
+    # The TSV's half-TIC medians (qc_version 4) against the same independent reading.
+    tsv = want.pop("_tsv", {})
+    if qc and qc.get("qc_version") == "4":
+        for key, v in tsv.items():
+            tv = qc.get(key)
+            if v is None and tv != "n/a":
+                bad(f"TSV {key} {tv}, but the input gives no value")
+            elif v is not None and (tv in (None, "n/a") or not close(float(tv), v)):
+                bad(f"TSV {key} {tv} != {v} (independent reading)")
     for a in sorted(set(want) | set(got)):
         if a not in got:
             bad(f"{a} missing (expected {str(want[a])[:80]})")
@@ -646,7 +664,7 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
             unit = units.get(acc)
             if getattr(unit, "accession", None) != "UO:0000189" or getattr(unit, "name", None) != "count unit":
                 bad(f"{acc} unit {unit!r} is not UO:0000189 count unit")
-    check_phase2(m, {q.accession: q.unit for q in rq.qualityMetrics}, in_path, qc.get("subsampled") == "1", bad)
+    check_phase2(m, {q.accession: q.unit for q in rq.qualityMetrics}, in_path, qc.get("subsampled") == "1", bad, qc)
     # qc_version 4: the ion-current values are the TSV's, exactly; a TSV n/a means the metric is left out.
     if qc.get("qc_version") == "4":
         for acc, key in ION_TSV.items():

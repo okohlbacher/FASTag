@@ -1981,8 +1981,9 @@ changes; 4 added the ion current rows at the end.
   `unknown`. The class comes from the Thermo filter string, else from the
   instrument configuration the scan references, else from the run's default
   configuration (`analyzer_source_filter/config/run/none` count which). Only
-  metadata is read: MS1 scans are counted although the fast mzML reader never
-  decodes their peaks. `sps_ms3` counts MS3 scans with several precursors.
+  metadata is read: MS1 scans are counted although the tagging pass never
+  decodes their peaks (the ion current below reads them). `sps_ms3` counts
+  MS3 scans with several precursors.
   MGF carries no analyser (class `unknown`).
 - **Resolution**, per class and MS level. `resolution_stated_<class>_ms<L>`
   is the median value the file states (mass resolving power MS:1000800 or
@@ -2086,20 +2087,23 @@ changes; 4 added the ion current rows at the end.
   spectra are clustered in RT chunks of 300 (`redundancy_components_split`),
   which bounds time (O(300^3) per chunk) and memory (about 0.5 KB per MS2).
 
-- **Ion current** (qc_version 4), from the peaks of every MS1 and MS2 read (a
-  Thermo `.raw`: the vendor's centroids): a spectrum's TIC is its summed
-  finite intensity, its base peak the highest. `tic_area_ms1`,
-  `tic_area_ms2` and `tic_area` (MS1 and MS2 as one chromatogram, the way an
+- **Ion current** (qc_version 4), from the peaks of every spectrum read (MS1,
+  MS2 and MSn; a Thermo `.raw`: the vendor's centroids): a spectrum's TIC is
+  its summed finite intensity, its base peak the highest. `tic_area_ms1`,
+  `tic_area_ms2` and `tic_area` (every level as one chromatogram, the way an
   instrument's TIC trace shows them) are the areas under the TIC against time
   (trapezoids, intensity x s; n = spectra with a time);
-  `base_peak_intensity_max` is the highest base peak; `half_tic_median_ms1`
+  `base_peak_intensity_max` is the highest base peak of every spectrum (with or
+  without a time); `half_tic_median_ms1`
   and `_ms2` are the median half-TIC per level (the fewest peaks, most
   intense first, holding half the TIC, over all the spectrum's peaks; small
   when a few peaks dominate, larger for spread-out signal; the mzQC file
   lists it per spectrum, MS:4000068). Each is `n/a` with the reason in its description when
   it cannot be given: subsampled (it would be the sample's), an mzPeak input
-  (it keeps no MS1 peaks: the MS1 and combined rows), fewer than two
-  spectra with a time.
+  (it keeps no MS1 peaks) or a Bruker `.d` (read for its MS2 frames only):
+  the MS1 and every-spectrum rows, a spectrum whose peaks could not be read
+  (the every-spectrum rows are then `n/a` rather than partial), a run without
+  MS1 (the MS1 rows only), fewer than two spectra with a time.
 
 None of these is a quality call, and none has been validated as one: the
 resolution measurement was tested on synthetic profiles of known width, the
@@ -2153,12 +2157,12 @@ FASTag writes in its tests passes pymzqc 1.0.3's syntax check against the
 mzQC schema v1.0.0 and its semantic check, and each value read back equals
 the TSV's (`test/mzqc_cli_test.sh`).
 
-**ID-free metrics from the spectra read** (only in the mzQC file; the TSV
-does not change). With a `.mzQC` name FASTag also keeps, for every spectrum
-the tagging pass reads, its precursor intensity and isolation window, its
-ion injection time, and for every MS2 the number of peaks, their summed
-intensity (TIC) and a signal-to-noise ratio; a TSV name reads exactly what it
-read before. The file then also holds:
+**ID-free metrics from the spectra read** (only in the mzQC file). With a
+`.mzQC` name FASTag also keeps, for every spectrum the tagging pass reads, its
+precursor intensity and isolation window, its ion injection time, and for
+every MS2 the number of peaks, their summed intensity (TIC) and a
+signal-to-noise ratio; a TSV name does not read the injection times. The file
+then also holds:
 
 | mzQC metric | Value |
 |---|---|
@@ -2173,10 +2177,10 @@ read before. The file then also holds:
 | MS:4000185 MS2 quantile RT fraction | the time from the first MS2 to the quartile MS2 and on to the last, each over the run duration |
 | MS:4000212 MS2 total ion current (table: MS:1000285, UO:0000010) | TIC and time of every MS2 |
 | MS:4000030 area under TIC in MS2; MS:4000029 in MS1; MS:4000155 area under TIC (MS1 and MS2) | the TSV's `tic_area_ms2`, `tic_area_ms1`, `tic_area` |
-| MS:4000156 area under TIC RT quantiles | the area of the MS1+MS2 TIC curve (linear between spectra) in each of the four equal parts of the run's span |
+| MS:4000156 area under TIC RT quantiles | the area of the TIC curve of every spectrum (linear between spectra) in each of the four equal parts of the run's span |
 | MS:4000202 base peak intensity maximum (intensity unit) | the TSV's `base_peak_intensity_max` |
 | MS:4000203 base peak intensity maxima per time ranges (table: MS:1000505, UO:0000010 start, NCIT:C25330 duration) | the highest base peak in each of those four parts that has a spectrum |
-| MS:4000068 spectra half-TIC (table: UO:0000191 fraction, MS:1000767 native id) | every MS1 and MS2 with a TIC > 0 |
+| MS:4000068 spectra half-TIC (table: UO:0000191 fraction, MS:1000767 native id) | every spectrum with a TIC > 0 |
 | MS:4000105 ion injection parameters (table: MS:1000767 native id, MS:1000927 ms, MS:1000511 MS level) | every spectrum whose (first) scan states an injection time |
 | MS:4000131-4000135 MS1, MS:4000136-4000140 MS2 ion collection time quartiles, mean, sigma, outliers (ms) | mzML MS:1000927 (also through a param group; a value in seconds is converted), the Thermo trailer's "Ion Injection Time (ms)" |
 | MS:4000192 MS1 median cycle time (s) | median time between consecutive MS1 scans |

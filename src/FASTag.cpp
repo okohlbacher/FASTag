@@ -5142,11 +5142,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         qc->scan(tid, static_cast<size_t>(i), spec);
         if (spec.getMSLevel() == 2) qc->ms2(tid, static_cast<size_t>(i), spec, result.qc_best_e, result.qc_best_tag);
-        else if (spec.getMSLevel() == 1 && !mzs)
+        else if (!mzs)
         {
-          // qc_version 4: the MS1 peaks for the ion current. The fast mzML
-          // reader and the Thermo reader give an MS1 without peaks here, so
-          // it is read again with them; the tagging pass itself is unchanged.
+          // qc_version 4: the MS1 (and MSn) peaks for the ion current. The
+          // fast mzML reader and the Thermo reader give them without peaks
+          // here, so they are read again with them; the tagging pass itself is
+          // unchanged.
           try
           {
             if (spec.empty() && freader) qc->peaks(static_cast<size_t>(i), freader->getSpectrumAnyLevel(static_cast<Size>(i)));
@@ -5155,7 +5156,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           }
           catch (const Exception::BaseException&)
           {
-            // An unreadable MS1 counts as not read: the ion current covers the others.
+            // Not read: the every-spectrum ion current is then n/a (spectra_unreadable), not silently partial.
           }
         }
       }
@@ -5776,6 +5777,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       qc->setProfileUnavailable("mzpeak_input");
       qc->setMs1PeaksUnavailable("mzpeak_input");
     }
+    else if (bruker_in) qc->setMs1PeaksUnavailable("bruker_input");  // its reader loads the MS2 frames only
     else
     {
       // Thermo .raw: the tagging loop read vendor-centroided scans; the

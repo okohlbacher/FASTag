@@ -10,7 +10,8 @@
 //               other, unknown), from the Thermo filter string, else the
 //               instrument configuration the scan references, else the run's
 //               default configuration. Metadata only: MS1 is counted although
-//               the fast mzML reader never decodes its peaks.
+//               the tagging pass never decodes its peaks (the ion current
+//               reads them again, qc_version 4).
 //   resolution  per analyser class and MS level: the value the file states
 //               (mass resolving power, MS:1000800, or mass resolution,
 //               MS:1000011, as OpenMS's readers give them), and the value
@@ -691,12 +692,12 @@ namespace FASTag::RunQC
     };
     /**
       @brief Records the peaks of spectrum @p index: its TIC, base peak and half-TIC.
-      ms2() calls it for every MS2; the CLI calls it for every MS1 with its peaks.
+      ms2() calls it for every MS2; the CLI calls it for every MS1 and MSn (n > 2) with its peaks.
       @param[in] index Its input index.
       @param[in] s The spectrum (any order of peaks).
     */
     void peaks(std::size_t index, const OpenMS::MSSpectrum& s);
-    /// @brief Why the MS1 peaks were not read (e.g. "mzpeak_input"): every MS1-dependent row is n/a.
+    /// @brief Why the MS1 peaks were not read ("mzpeak_input", "bruker_input"): every MS1 and every-spectrum value is n/a.
     void setMs1PeaksUnavailable(const std::string& why) { ms1_peaks_unavailable_ = why; }
     /// @brief Per input index (after finish()).
     const std::vector<PeakStats>& peakStats() const { return peak_stats_; }
@@ -704,17 +705,22 @@ namespace FASTag::RunQC
     /// The run's ion current, from peakStats() and the scan times (rows(), the mzQC file).
     struct IonCurrent
     {
-      std::string ms1_why;  ///< why no MS1-dependent value ("" = there are): subsampled, mzpeak_input, no_ms1_peaks
-      std::string ms2_why;  ///< the same for the MS2 values
+      /// Why no MS1 value ("" = there are): subsampled, mzpeak_input, bruker_input, spectra_unreadable,
+      /// no_ms1 (the run has none), no_ms1_peaks.
+      std::string ms1_why;
+      std::string all_why;  ///< the same for the values over every spectrum (no_ms1 is not a reason here)
+      std::string ms2_why;  ///< the same for the MS2 values (subsampled only)
       std::uint64_t n_ms1 = 0, n_ms2 = 0;  ///< spectra with peaks and a time, per level
       std::uint64_t n_half_ms1 = 0, n_half_ms2 = 0;  ///< spectra with a half-TIC, per level
+      std::uint64_t n_all = 0;   ///< spectra of any level with peaks and a time
+      std::uint64_t n_bpi = 0;   ///< spectra with a base peak (with or without a time)
       double area_ms1 = std::numeric_limits<double>::quiet_NaN();  ///< trapezoids over MS1 TIC against time (s)
       double area_ms2 = std::numeric_limits<double>::quiet_NaN();
-      double area = std::numeric_limits<double>::quiet_NaN();      ///< MS1 and MS2 together
+      double area = std::numeric_limits<double>::quiet_NaN();      ///< every spectrum (MS1, MS2, MSn) together
       double t0 = 0, duration = 0;  ///< first scan time and span of every spectrum read with a time
-      /// The area of the MS1+MS2 TIC curve (linear between spectra) in each quarter of [t0, t0 + duration].
+      /// The area of the TIC curve of every spectrum (linear between spectra) in each quarter of [t0, t0 + duration].
       std::vector<double> area_quarters;
-      double bpi_max = std::numeric_limits<double>::quiet_NaN();   ///< over MS1 and MS2
+      double bpi_max = std::numeric_limits<double>::quiet_NaN();   ///< over every spectrum read, with or without a time
       std::vector<double> bpi_quarter_start, bpi_quarter_max;        ///< per quarter with a spectrum
       double half_tic_median_ms1 = std::numeric_limits<double>::quiet_NaN();
       double half_tic_median_ms2 = std::numeric_limits<double>::quiet_NaN();

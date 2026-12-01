@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Run QC: the ion current (qc_version 4).** With `-qc_out` FASTag now also reads the peaks of every MS1 scan
-  and reports, at the end of the TSV, `tic_area_ms1`, `tic_area_ms2`, `tic_area` (MS1 and MS2 together),
+  and reports, at the end of the TSV, `tic_area_ms1`, `tic_area_ms2`, `tic_area` (every spectrum together),
   `base_peak_intensity_max` and the median half-TIC per level (`half_tic_median_ms1/_ms2`); the mzQC file adds
   the matching PSI-MS terms MS:4000029, 4000030, 4000155, 4000156 (area per run quarter), 4000202, 4000203 (base
   peak maxima per run quarter) and 4000068 (half-TIC of every spectrum). `qc_version` is 4; the earlier rows are

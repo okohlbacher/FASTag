@@ -600,6 +600,30 @@ namespace
     const auto srows = c.rows(true);
     CHECK(srows[srows.size() - 4].value == "n/a" && srows[srows.size() - 4].description.find("subsampled") != std::string::npos,
           "subsampled: n/a");
+    // kimi #203 r1: MS3 counts for every-spectrum values; an untimed spectrum counts for the base peak
+    // maximum; an MS1 whose peaks were not read makes the every-spectrum values n/a, not partial.
+    {
+      Q::Collector d(4, Q::InstrumentMap{}, 1, 0.02, false);
+      const std::vector<MSSpectrum> r2 = {spec(1, 0, {10}), spec(2, 10, {20}), spec(3, 20, {1000}), spec(1, -1, {5000})};
+      for (std::size_t i = 0; i < r2.size(); ++i)
+      {
+        d.scan(0, i, r2[i]);
+        if (r2[i].getMSLevel() == 2) d.ms2(0, i, r2[i], 1.0, "");
+        else d.peaks(i, r2[i]);
+      }
+      d.finish();
+      const Q::Collector::IonCurrent v = d.ionCurrent(false);
+      CHECK(v.area == 10 * (10 + 20) / 2.0 + 10 * (20 + 1000) / 2.0 && v.bpi_max == 5000 && v.all_why.empty(),
+            "MSn and untimed spectra: area %g, base peak %g", v.area, v.bpi_max);
+      Q::Collector e(2, Q::InstrumentMap{}, 1, 0.02, false);
+      e.scan(0, 0, spec(1, 0, {10}));  // its peaks are never recorded: as an unreadable MS1
+      e.scan(0, 1, spec(2, 10, {20}));
+      e.ms2(0, 1, spec(2, 10, {20}), 1.0, "");
+      e.finish();
+      const Q::Collector::IonCurrent u = e.ionCurrent(false);
+      CHECK(u.all_why == "spectra_unreadable" && std::isnan(u.area) && std::isnan(u.bpi_max) && std::isnan(u.area_ms1),
+            "an unread MS1: %s", u.all_why.c_str());
+    }
     // An mzPeak input keeps no MS1 peaks: every MS1-dependent value is n/a, the MS2 ones stay.
     c.setMs1PeaksUnavailable("mzpeak_input");
     const Q::Collector::IonCurrent mz = c.ionCurrent(false);

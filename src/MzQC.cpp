@@ -540,16 +540,15 @@ namespace FASTag::MzQC
           w.close('}');
           w.close('}');
         }
-        // Per spectrum (MS1 and MS2 whose TIC is > 0), with its native id, when the MS1 values are given.
-        if (ic.ms1_why.empty() && ic.ms2_why.empty() && run.peak_stats && run.native_ids)
+        // Per spectrum (every level, TIC > 0), with its native id, when every spectrum's peaks were read.
+        if (ic.all_why.empty() && ic.ms2_why.empty() && run.peak_stats && run.native_ids)
         {
           std::string ids = "[", frac = "[";
           bool any = false;
           for (std::size_t i = 0; i < facts.size() && i < run.peak_stats->size(); ++i)
           {
             const auto& p = (*run.peak_stats)[i];
-            if (!facts[i].valid || (facts[i].ms_level != 1 && facts[i].ms_level != 2) || !p.read ||
-                !std::isfinite(p.half_tic))
+            if (!facts[i].valid || !p.read || !std::isfinite(p.half_tic))
               continue;
             if (any)
             {
@@ -1101,13 +1100,14 @@ namespace FASTag::MzQC
               "stated (>= 0). Run duration: the last minus the first scan time. MS2 frequency: the MS2 per second "
               "in each of four equal parts of that span (\"equal parts of subsequent RT\"); MS2 quantile RT "
               "fraction: the time from the first MS2 to the nearest-rank quartile MS2 and on to the last, each "
-              "over the run duration. Ion current, from the peaks of every MS1 and MS2 as read (a Thermo .raw: "
+              "over the run duration. Ion current, from the peaks of every spectrum as read (a Thermo .raw: "
               "the vendor's centroids): a spectrum's TIC is its summed finite intensity, its base peak the highest; "
-              "the areas under the TIC (MS1, MS2, both) are trapezoids over time; the retention time quantiles of "
+              "the areas under the TIC (MS1, MS2, every level as one chromatogram) are trapezoids over time; the "
+              "base peak maximum covers every spectrum, with or without a time; the retention time quantiles of "
               "MS:4000156 and the time ranges of MS:4000203 are the four equal parts of the run's span (the area of "
               "the TIC curve, linear between spectra, inside each; the highest base peak of the spectra in each); "
               "half-TIC: the fewest peaks, most intense first, whose intensities reach half the TIC, over all the "
-              "spectrum's peaks, for every MS1 and MS2 with a TIC > 0. Ion injection time (ms) as "
+              "spectrum's peaks, for every spectrum with a TIC > 0. Ion injection time (ms) as "
               "the input states it for the first scan of each spectrum (mzML MS:1000927, the Thermo trailer); "
               "MS1 cycle time: the median time between consecutive MS1 scans.";
     w.close(']');

@@ -178,8 +178,8 @@ label_prefix() {
 
 # qc_v4 BASE CAND: a -qc_out report of qc_version 3 (BASE) and 4 (CAND):
 # BASE with its qc_version row raised to 4 is a byte prefix of CAND, and
-# every further line of CAND is one of the ion-current rows qc_version 4
-# appends (src/RunQC.h); prints the number of them.
+# the further lines of CAND are the ion-current rows qc_version 4 appends
+# (src/RunQC.h), five fields each, in that order; prints their number.
 QC4_KEYS="tic_area_ms1 tic_area_ms2 tic_area base_peak_intensity_max half_tic_median_ms1 half_tic_median_ms2"
 qc_v4() {
   local up="$1.v4" nb
@@ -189,8 +189,8 @@ qc_v4() {
   nb=$(wc -c < "$up" | tr -d ' ')
   head -c "$nb" "$2" | cmp -s - "$up" || return 1
   tail -c +"$((nb + 1))" "$2" | awk -F'\t' -v keys="$QC4_KEYS" '
-    BEGIN { n = split(keys, k, " "); for (i = 1; i <= n; ++i) ok[k[i]] = 1 }
-    { sub(/\r$/, ""); if ($1 != "qc" || !($2 in ok) || seen[$2]++) bad = 1 }
+    BEGIN { n = split(keys, k, " ") }
+    { sub(/\r$/, ""); if (NF != 5 || $1 != "qc" || $2 != k[NR]) bad = 1 }
     END { if (bad || NR != n) exit 1; print NR }'
 }
 
