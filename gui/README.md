@@ -324,9 +324,11 @@ sent (not the form's), so its command line is the recorded one. It is
 checked as Setup's Run is, on the files and the install as they are now
 (owner decision 20, `inspector/preRun.ts`, the same checks the inspector
 runs): a check that blocks starts nothing and History says why, with Open
-its settings in Setup; red flags, warnings (D-03 too) and the outputs it
-would replace are asked again in one question, never answered from the run
-it repeats. Delete record asks first and keeps its
+its settings in Setup; red flags, D-03 and the outputs it would replace
+are asked again in one question (other warnings are listed in it, never
+asked alone), never answered from the run it repeats. A check superseded
+by a newer one is asked again; an input that changes, or a FASTag program
+replaced, while the question is open starts nothing. Delete record asks first and keeps its
 files; the record of a run that did not finish is kept while it alone marks
 a file that run left behind as incomplete. Run moves to
 Results; the first file of a batch moves to Batch. The progress pill in the

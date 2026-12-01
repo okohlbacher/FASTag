@@ -247,7 +247,7 @@ the full entry.
 
 **History** keeps every run with its exact command line, so a result can be reopened or re-run.
 Re-run checks the run again as it is now: the checks of Setup's Run run on the recorded settings and
-on the files as they are today, and what Setup would ask (a red flag, no E-value cutoff and no tag
+on the files as they are today, and what Setup waits for (a red flag, no E-value cutoff and no tag
 limit, outputs to overwrite) is asked again. A check that blocks starts nothing; History says why and
 offers **Open its settings in Setup**, where the check shows its fix.
 

@@ -5733,6 +5733,10 @@
     "vitest:shell/rerunChecks.app.test.tsx#a check that blocks (raw DIA)",
     "vitest:shell/rerunChecks.app.test.tsx#settings FASTag would refuse",
     "vitest:shell/rerunChecks.app.test.tsx#a batch of two files, one of them bad now",
+    "vitest:shell/rerunChecks.app.test.tsx#a warning alone",
+    "vitest:shell/rerunChecks.app.test.tsx#superseded by a newer one is asked again",
+    "vitest:shell/rerunChecks.app.test.tsx#the input changes on disk while the question is open",
+    "vitest:shell/rerunChecks.app.test.tsx#replaced by another version while the question is open",
     "pw:rerun-checks.spec.ts#asks the red flag again",
     "pw:rerun-checks.spec.ts#whose input is gone is not started",
     "pw:rerun-checks.spec.ts#(D-03) asks before it starts"

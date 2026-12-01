@@ -143,7 +143,7 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
     if (!wantFasta) return
     let live = true
     const t = setTimeout(() => {
-      void probeFasta(input, fasta).then((rec) => live && setFastas((m) => ({ ...m, [fk]: rec })))
+      void probeFasta(input, fasta).then((rec) => live && setFastas((m) => ({ ...m, [fk]: rec ?? null })))
     }, FASTA_PROBE_DELAY_MS)
     return () => {
       live = false

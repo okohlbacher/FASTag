@@ -14,7 +14,7 @@ import { preStartChecks, shippedDataNeeds, type Level, type PreStart } from './c
 import { parseProbe, type ProbeFasta, type ProbeReport } from './probe'
 import { NO_TAG_LIMITS_TITLE, NO_TAG_LIMITS_WHY, noTagLimits } from '../setup/plan'
 import { initialValues } from '../setup/useSession'
-import { runValues, taskById } from '../setup/tasks'
+import { baseName } from '../digestReport'
 import type { DataStatus, TaxonomyStatus } from '../types'
 
 /// The input check of one spectra file: its report, or why it failed.
@@ -30,24 +30,56 @@ const whyFailed = (r: { supported: boolean; ok: boolean; timed_out: boolean; cod
       ? (r.reason ?? 'timed out')
       : `exit code ${r.code ?? '?'}${r.reason ? `: ${r.reason}` : ''}`
 
-/// The input check of @p input (-probe_input), never rejecting.
-export function probeSpectra(input: string): Promise<Probed> {
-  return window.fastag
-    .probeInput(input, null)
-    .then((r): Probed => (r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }))
-    .catch((e: unknown): Probed => ({ error: e instanceof Error ? e.message : String(e) }))
+type ProbeRun = Awaited<ReturnType<typeof window.fastag.probeInput>>
+const SUPERSEDED = /superseded/i
+/// The backend runs one input check of each kind at a time: a newer one (a
+/// file chosen in Setup, a batch file's check) supersedes an older one.
+const superseded = (r: ProbeRun): boolean => !r.ok && SUPERSEDED.test(r.reason ?? '')
+
+/// One input check, never rejecting. @p retry: a check superseded by a
+/// newer one is asked again (up to 5 times, as a batch job's check is), so
+/// a Re-run never runs on no answer; Setup's own probe is not (its newer
+/// probe is the answer it waits for).
+async function probeRun(input: string, fasta: string | null, retry: boolean): Promise<ProbeRun> {
+  let r: ProbeRun | null = null
+  for (let n = 0; n < (retry ? 5 : 1); n++) {
+    if (n > 0) await new Promise((res) => setTimeout(res, 300))
+    r = await window.fastag
+      .probeInput(input, fasta)
+      .catch((e: unknown): ProbeRun => ({ supported: true, ok: false, code: null, timed_out: false, stdout: '', reason: e instanceof Error ? e.message : String(e) }))
+    if (!superseded(r)) break
+  }
+  return r!
+}
+
+/// The input check of @p input (-probe_input), never rejecting. With
+/// @p retry, a check still superseded after its retries says so in
+/// `superseded`.
+export async function probeSpectra(input: string, retry = false): Promise<Probed & { superseded?: boolean }> {
+  const r = await probeRun(input, null, retry)
+  if (superseded(r)) return { error: whyFailed(r), superseded: true }
+  return r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }
 }
 
 /// The FASTA record of the input check of @p input with @p fasta; null when
-/// the check gave none (its failure only leaves the FASTA unchecked).
-export function probeFasta(input: string, fasta: string): Promise<ProbeFasta | null> {
-  return window.fastag
-    .probeInput(input, fasta)
-    .then((r) => {
-      const rep = r.supported && r.ok ? parseProbe(r.stdout) : null
-      return rep?.status === 'ok' ? (rep.fasta ?? null) : null
-    })
-    .catch(() => null)
+/// the check gave none (its failure only leaves the FASTA unchecked);
+/// undefined when, with @p retry, it was still superseded.
+export async function probeFasta(input: string, fasta: string, retry = false): Promise<ProbeFasta | null | undefined> {
+  const r = await probeRun(input, fasta, retry)
+  if (superseded(r)) return retry ? undefined : null
+  const rep = r.supported && r.ok ? parseProbe(r.stdout) : null
+  return rep?.status === 'ok' ? (rep.fasta ?? null) : null
+}
+
+/// What a file on disk is now (size and modification time), to tell that
+/// it changed between its check and its run; '' when not known.
+export async function stampOf(path: string): Promise<string> {
+  if (typeof window.fastag.pathStatus !== 'function') return ''
+  const st = await Promise.resolve()
+    .then(() => window.fastag.pathStatus([path]))
+    .catch(() => [])
+  const x = st[0]
+  return x ? (x.exists ? `${x.size ?? '?'}:${x.mtime ?? '?'}` : 'gone') : ''
 }
 
 const FASTA_FORMATS = PARAM_BY_NAME.get('fasta')?.formats ?? ['fasta', 'fa', 'faa']
@@ -130,10 +162,16 @@ export interface PreRunVerdict {
   // Why it may not start, one sentence each (block checks and the settings
   // the CLI refuses).
   blocks: string[]
-  // Red flags and warnings, asked before it starts (Run anyway or Don't run).
+  // What Setup holds Run for until it is answered: red flags, and D-03,
+  // which decision 20 names. Asked before it starts (Run anyway or Don't run).
   asks: RunAsk[]
+  // The other warnings: Setup shows them and never asks, so they are shown
+  // in the run question only when it is asked anyway.
+  notes: RunAsk[]
   // The input check's report on the input (the run's snapshot, decision 18).
   report: ProbeReport | null
+  // The input's size and time when it was checked (stampOf).
+  stamp: string
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
@@ -145,10 +183,12 @@ const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 export async function preRunChecks(call: Record<string, unknown>): Promise<PreRunVerdict> {
   const input = text(call['in'])
   const params = (call['params'] ?? {}) as Record<string, unknown>
-  const task = typeof call['workflow'] === 'string' ? taskById(call['workflow']) : undefined
-  // As the run sends them (tasks.ts runValues), with a recipe field it was
-  // not sent at the recipe's value (fillRecipe), as Setup's Use these settings reads them.
-  const values = runValues(task, fillRecipe(valuesOfParams(params), new Set(Object.keys(params))))
+  // As the run sends them: the recorded params are what it was sent
+  // (sentValues of tasks.ts runValues), so they are checked as they are,
+  // never run through runValues again (that would hide a database report a
+  // record still sends); a recipe field it was not sent at the recipe's
+  // value (fillRecipe), as Setup's Use these settings reads them.
+  const values = fillRecipe(valuesOfParams(params), new Set(Object.keys(params)))
   const taxdb = text(values['taxdb'])
   const fasta = text(values['fasta'])
   const [taxdbK, caps, taxonomy, data] = await Promise.all([
@@ -172,17 +212,24 @@ export async function preRunChecks(call: Record<string, unknown>): Promise<PreRu
       : Promise.resolve(undefined)
   ])
   const refused = settingsRefusals(values, { taxdbK, input })
-  const probed = caps.probeInput && input ? await probeSpectra(input) : undefined
-  const fastaRecord = probed?.report && wantsFasta(caps, fasta) ? await probeFasta(input, fasta) : undefined
+  const stamp = input ? await stampOf(input) : ''
+  // Superseded by a newer check (Setup's, a batch file's) even after its
+  // retries: no verdict, so no run.
+  const notChecked = (): never => {
+    throw new NotStarted(`Not started: the input check of ${baseName(input)} was interrupted by another check. Re-run it again.`, false)
+  }
+  const probed = caps.probeInput && input ? await probeSpectra(input, true) : undefined
+  if (probed?.superseded) notChecked()
+  const fastaRecord = probed?.report && wantsFasta(caps, fasta) ? await probeFasta(input, fasta, true) : undefined
+  if (probed?.report && wantsFasta(caps, fasta) && fastaRecord === undefined) notChecked()
   const pre = inputChecks({ input, values, caps, probed, fasta: fastaRecord, taxonomy, data })
   const blocks = [...refused, ...pre.checks.filter((c) => c.level === 'block').map((c) => `${c.title}.`)]
-  const asks: RunAsk[] = pre.checks
-    .filter((c): c is typeof c & { level: 'flag' | 'warn' } => c.level === 'flag' || c.level === 'warn')
-    .map((c) => ({ level: c.level, title: c.title, detail: c.detail }))
+  const of = (level: 'flag' | 'warn'): RunAsk[] => pre.checks.filter((c) => c.level === level).map((c) => ({ level, title: c.title, detail: c.detail }))
+  const asks = of('flag')
   // D-03: no E-value cutoff and no tag limit, which Setup shows above Run.
   if (noTagLimits(values)) asks.push({ level: 'warn', title: NO_TAG_LIMITS_TITLE, detail: NO_TAG_LIMITS_WHY })
   const report = probed?.report && probed.report.status === 'ok' ? probed.report : null
-  return { blocks, asks, report }
+  return { blocks, asks, notes: of('warn'), report, stamp }
 }
 
 /// A run that was not started, with its reason in one line. @p inSetup: the

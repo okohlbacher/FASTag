@@ -269,7 +269,7 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
     items.push({ label: 'Copy command', title: shellLine(r.argv), onSelect: () => copy(r) })
     if (r.params && out) {
       items.push({ label: 'Use these settings', disabled: busy, onSelect: () => settings(r, out) })
-      items.push({ label: 'Re-run', disabled: busy || note?.kind === 'checking', onSelect: () => rerun(r, out) })
+      items.push({ label: 'Re-run', disabled: busy, onSelect: () => rerun(r, out) })
     }
     items.push({ label: 'Delete record', action: 'delete', separatorBefore: true, onSelect: () => setConfirming(r.id) })
     return items

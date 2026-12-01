@@ -82,9 +82,7 @@ export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnsw
         >
           <h2 id="overwrite-ask-h">
             {files === 0
-              ? asks.length === 1
-                ? asks[0].title
-                : 'Checks before this run'
+              ? 'Checks before this run'
               : files === 1
                 ? 'An output already exists'
                 : `${files} outputs already exist`}
@@ -93,8 +91,8 @@ export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnsw
             <div id="overwrite-ask-w" className="overwrite-checks">
               <p>The checks of Setup, on this run&apos;s files and settings as they are now:</p>
               <ul>
-                {asks.map((a) => (
-                  <li key={`${a.level} ${a.title}`} className={a.level === 'flag' ? 'warn' : undefined}>
+                {asks.map((a, i) => (
+                  <li key={`${i} ${a.title}`} className={a.level === 'flag' ? 'warn' : undefined}>
                     <strong>
                       {a.level === 'flag' ? 'Red flag' : 'Warning'}: {a.title}.
                     </strong>{' '}

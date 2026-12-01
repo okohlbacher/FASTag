@@ -9,8 +9,9 @@
   (a database the placements or the shortlist need, and the other combinations Setup holds Run for), the
   taxonomy index and the shipped data, D-03 (no E-value cutoff and no tag limit), and the version of the FASTag
   program (decision 19). A check that blocks starts nothing: History says why in one line and offers **Open its
-  settings in Setup**. Red flags, warnings and existing outputs are asked again in one question; no answer given
-  for the original run is reused. The Re-run keeps the input check it was checked with as its Run QC snapshot
+  settings in Setup**. Red flags, D-03 and existing outputs are asked again in one question (other warnings are listed in it, as
+  Setup shows them); no answer given for the original run is reused. An input that changes, or a FASTag program
+  that is replaced, while the question is open starts nothing. The Re-run keeps the input check it was checked with as its Run QC snapshot
   (decision 18). It applies to every History row, a batch job's included. Output is unchanged.
 - **Desktop app: runs only the FASTag program of its own version (owner decision 19).** At start-up, and again
   whenever its window gets the focus, the app reads `FASTag --version` and requires exactly its own version: the
