@@ -14,7 +14,7 @@
 #   (g) pymzqc (pinned, test/mzqc-validator-requirements.txt, through uv):
 #       every file passes the v1.0.0 schema and the semantic check, and every
 #       value read back equals the TSV's (test/mzqc_check.py); a tampered
-#       copy (term name, count, fraction) fails it
+#       copy (term name, count, fraction, representation) fails it
 # Exits 77 (ctest SKIP) when the binary cannot start, or after (a)-(f) passed
 # when uv is not there (FASTAG_UV names it) or cannot install the validator.
 set -u
@@ -132,14 +132,25 @@ if ! "$UV" run -q --no-project --with-requirements "$REQS" python -I -c 'import 
 fi
 "$UV" run -q --no-project --with-requirements "$REQS" python -I "$CHECK" "$TMP/manifest.tsv" \
   || fail "(g) pymzqc validation or the read-back against the TSV"
-# ...and the check is not vacuous: a wrong term name, a wrong count and a
-# wrong charge fraction each fail it.
+# ...and the check is not vacuous: a wrong term name, a wrong count, a
+# wrong charge fraction and a wrong representation each fail it.
 E="$TMP/runs/Ecoli_MS2_small.mzML"
 sed 's/"number of MS2 spectra"/"number of MS2 spectrum"/' "$E/mzqc/run.mzQC" > "$TMP/bad1.mzQC"
 awk '/"MS:4000060"/ { f = 1 } f && /"value":/ { sub(/"value": [0-9]+/, "\"value\": 1"); f = 0 } { print }' \
   "$E/mzqc/run.mzQC" > "$TMP/bad2.mzQC"
 sed 's/"UO:0000191": \[0, /"UO:0000191": [0.5, /' "$E/mzqc/run.mzQC" > "$TMP/bad3.mzQC"
-for k in 1 2 3; do
+# The fixture's spectra are centroid: a file claiming profile (term and definition swapped) must fail.
+"$UV" run -q --no-project python -I - "$E/mzqc/run.mzQC" "$TMP/bad4.mzQC" <<'PY' || fail "(g) cannot write tampered copy 4"
+import json, sys
+d = json.load(open(sys.argv[1]))
+for p in d["mzQC"]["runQualities"][0]["metadata"]["inputFiles"][0]["fileProperties"]:
+    if p["accession"] == "MS:1000127":
+        p.update(accession="MS:1000128", name="profile spectrum", description="A spectrum representation in which "
+                 "ion signal for each peak is recorded as a distribution of intensity values across the coordinate "
+                 "range (e.g. m/z; wavelength; drift time).")
+json.dump(d, open(sys.argv[2], "w"), indent=2)
+PY
+for k in 1 2 3 4; do
   cmp -s "$TMP/bad$k.mzQC" "$E/mzqc/run.mzQC" && fail "(g) tampered copy $k equals the original"
   printf '%s\t%s\t%s\n' "$TMP/bad$k.mzQC" "$E/tsv/run.qc.tsv" "$ECOLI" > "$TMP/bad$k.tsv"
   "$UV" run -q --no-project --with-requirements "$REQS" python -I "$CHECK" "$TMP/bad$k.tsv" > "$TMP/bad$k.log" 2>&1 \

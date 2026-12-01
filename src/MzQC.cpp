@@ -488,20 +488,42 @@ namespace FASTag::MzQC
       return {};
     }
     for (const Run& r : runs) generic.push_back(absolutePath(r.path));
-    const std::vector<std::string> names = inputNames(generic);
-    // Labels must be unique (pymzqc checks): the name without its extension,
-    // else the name, else the name with " (k)".
-    std::vector<std::string> labels;
+    // Names and labels as written (valid UTF-8), unique among the runs (pymzqc
+    // checks both): two inputs whose names differ only in bytes that are not
+    // UTF-8 must not collapse into one. A taken value gets " (k)", the lowest
+    // k not taken by any value, given or made.
+    const auto uniquify = [](std::vector<std::string> v, const std::vector<std::string>& owner) {
+      std::set<std::string> taken(v.begin(), v.end());
+      std::map<std::string, std::string> first;  // value -> the owner that keeps it
+      for (std::size_t i = 0; i < v.size(); ++i)
+      {
+        const auto [it, fresh] = first.emplace(v[i], owner[i]);
+        if (fresh || it->second == owner[i]) continue;
+        for (std::size_t k = 2;; ++k)
+          if (std::string c = v[i] + " (" + std::to_string(k) + ")"; !taken.count(c))
+          {
+            v[i] = c;
+            taken.insert(c);
+            first.emplace(c, owner[i]);
+            break;
+          }
+      }
+      return v;
+    };
+    std::vector<std::string> names = inputNames(generic);
+    for (std::string& n : names) n = validUtf8(n);
+    names = uniquify(names, generic);  // one name per location; the same path twice keeps its name
+    // Labels: the name without its extension, the name when stems clash.
+    std::vector<std::string> labels, run_id;
     {
       std::map<std::string, std::size_t> stems;
       for (const std::string& n : names) ++stems[labelOf(n)];
-      std::map<std::string, std::size_t> used;
-      for (const std::string& n : names)
+      for (std::size_t i = 0; i < names.size(); ++i)
       {
-        std::string l = stems[labelOf(n)] > 1 ? n : labelOf(n);
-        if (used[l]++ > 0) l += " (" + std::to_string(used[l]) + ")";
-        labels.push_back(l);
+        labels.push_back(stems[labelOf(names[i])] > 1 ? names[i] : labelOf(names[i]));
+        run_id.push_back(std::to_string(i));  // every run its own label
       }
+      labels = uniquify(labels, run_id);
     }
 
     Writer w;

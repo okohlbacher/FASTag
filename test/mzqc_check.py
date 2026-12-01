@@ -94,6 +94,28 @@ def read_tsv(path):
     return qc
 
 
+def spectrum_representations(path):
+    """The representation terms (MS:1000127/128) each <spectrum> of an mzML states, with its param groups."""
+    import xml.etree.ElementTree as ET
+    REP = {"MS:1000127", "MS:1000128"}
+    local = lambda tag: tag.rsplit("}", 1)[-1]
+    groups, states = {}, []
+    for _, el in ET.iterparse(path, events=("end",)):
+        t = local(el.tag)
+        if t == "referenceableParamGroup":
+            groups[el.get("id")] = {c.get("accession") for c in el if local(c.tag) == "cvParam"} & REP
+        elif t == "spectrum":
+            st = set()
+            for c in el:
+                if local(c.tag) == "cvParam" and c.get("accession") in REP:
+                    st.add(c.get("accession"))
+                elif local(c.tag) == "referenceableParamGroupRef":
+                    st |= groups.get(c.get("ref"), set())
+            states.append(st)
+            el.clear()
+    return len(states), states
+
+
 def expected_charges(qc):
     ms2 = int(qc["count_ms2"])
     counts = {}
@@ -172,12 +194,12 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
     u = urllib.parse.urlparse(f.location)
     loc = urllib.parse.unquote(u.path)
     if u.netloc:  # file://server/share/... (UNC)
-        loc = "//" + u.netloc + loc
+        loc = "//" + urllib.parse.unquote(u.netloc) + loc
     elif len(loc) > 2 and loc[0] == "/" and loc[2] == ":":  # file:///C:/...
         loc = loc[1:]
     # MzQC::absolutePath: the folder resolved, the file name as given.
-    a = os.path.abspath(in_path)
-    want = os.path.join(os.path.realpath(os.path.dirname(a)), os.path.basename(a))
+    p = in_path.rstrip("/\\") or in_path
+    want = os.path.join(os.path.realpath(os.path.dirname(p) or "."), os.path.basename(p))
     if u.scheme != "file" or os.path.normcase(os.path.normpath(loc)) != os.path.normcase(os.path.normpath(want)):
         bad(f"location {f.location} is not the file URI of {want}")
     ext = os.path.splitext(base)[1].lower()
@@ -198,10 +220,11 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
     if rep and (ext != ".mzml" or qc.get("subsampled") == "1" or len(rep) > 1):
         bad(f"representation {sorted(rep)} stated for a non-mzML, subsampled or mixed input")
     elif rep:
-        # Stated only when every spectrum states it: then the mzML names the other one nowhere.
-        other = ({"MS:1000127", "MS:1000128"} - rep).pop()
-        if f'accession="{other}"' in open(in_path, encoding="utf-8", errors="replace").read():
-            bad(f"{rep.pop()} stated, but the mzML has {other} spectra")
+        # Stated only when every spectrum states it (directly or through a referenced param group).
+        acc = rep.pop()
+        n, states = spectrum_representations(in_path)
+        if n == 0 or any(r != {acc} for r in states):
+            bad(f"{acc} stated, but not every one of the mzML's {n} spectra states only it")
     sw = md.analysisSoftware
     if len(sw) != 1 or sw[0].accession != "MS:1003399" or sw[0].value != "FASTag" or \
             sw[0].uri != "https://github.com/okohlbacher/FASTag" or not sw[0].version:

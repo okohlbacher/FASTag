@@ -348,6 +348,21 @@ namespace
     CHECK(has(doc, "\"label\": \"x.mzML\"") && has(doc, "\"label\": \"x.mgf\""), "labels by name when the stems clash");
     doc = M::document({a, a}, "1.2.3", "2026-12-01T00:00:00Z", err);
     CHECK(has(doc, "\"label\": \"x.mzML\"") && has(doc, "\"label\": \"x.mzML (2)\""), "the same input twice: unique labels");
+    // A made label must not take a given one: x.mzML twice and "x.mzML (2).raw".
+    M::Run c = a;
+    c.path = "/d/x.mzML (2).raw";
+    c.format = M::Format::THERMO_RAW;
+    doc = M::document({a, a, c}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(count(doc, "\"label\": \"x.mzML (2)\"") == 1 && has(doc, "\"label\": \"x.mzML (3)\""),
+          "a made label skips a given one");
+    // Two names that differ only in bytes that are not UTF-8 stay two names and two labels.
+    M::Run f1 = a, f2 = a;
+    f1.path = "/d/a\xFF.mzML";
+    f2.path = "/d/a\xFE.mzML";
+    doc = M::document({f1, f2}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(has(doc, "\"name\": \"a\xEF\xBF\xBD.mzML\"") && has(doc, "\"name\": \"a\xEF\xBF\xBD.mzML (2)\"") &&
+              count(doc, "\"label\": \"a\xEF\xBF\xBD\"") == 1,
+          "sanitized names stay unique");
     // A POSIX file name that is not UTF-8: replaced, the URI keeps the bytes.
     a.path = "/d/r\xFFun\xC3.mzML";
     doc = M::document({a}, "1.2.3", "2026-12-01T00:00:00Z", err);
