@@ -31,10 +31,11 @@ const whyFailed = (r: { supported: boolean; ok: boolean; timed_out: boolean; cod
       : `exit code ${r.code ?? '?'}${r.reason ? `: ${r.reason}` : ''}`
 
 type ProbeRun = Awaited<ReturnType<typeof window.fastag.probeInput>>
-const SUPERSEDED = /superseded/i
 /// The backend runs one input check of each kind at a time: a newer one (a
-/// file chosen in Setup, a batch file's check) supersedes an older one.
-const superseded = (r: ProbeRun): boolean => !r.ok && SUPERSEDED.test(r.reason ?? '')
+/// file chosen in Setup, a batch file's check) supersedes an older one, and
+/// says so in these exact words (inspect.rs probe_input); a file whose name
+/// says "superseded" is not mistaken for it (review round 2).
+const superseded = (r: ProbeRun): boolean => !r.ok && r.code == null && (r.reason ?? '').trim() === 'superseded by a newer probe'
 
 /// One input check, never rejecting. @p retry: a check superseded by a
 /// newer one is asked again (up to 5 times, as a batch job's check is), so
@@ -71,15 +72,16 @@ export async function probeFasta(input: string, fasta: string, retry = false): P
   return rep?.status === 'ok' ? (rep.fasta ?? null) : null
 }
 
-/// What a file on disk is now (size and modification time), to tell that
-/// it changed between its check and its run; '' when not known.
-export async function stampOf(path: string): Promise<string> {
-  if (typeof window.fastag.pathStatus !== 'function') return ''
+/// What files on disk are now (size and modification time), by path, to
+/// tell that one changed between its check and its run; '' when not known.
+export async function stampsOf(paths: string[]): Promise<Record<string, string>> {
+  const out: Record<string, string> = Object.fromEntries(paths.map((p) => [p, '']))
+  if (!paths.length || typeof window.fastag.pathStatus !== 'function') return out
   const st = await Promise.resolve()
-    .then(() => window.fastag.pathStatus([path]))
+    .then(() => window.fastag.pathStatus(paths))
     .catch(() => [])
-  const x = st[0]
-  return x ? (x.exists ? `${x.size ?? '?'}:${x.mtime ?? '?'}` : 'gone') : ''
+  for (const x of st) out[x.path] = x.exists ? `${x.size ?? '?'}:${x.mtime ?? '?'}` : 'gone'
+  return out
 }
 
 const FASTA_FORMATS = PARAM_BY_NAME.get('fasta')?.formats ?? ['fasta', 'fa', 'faa']
@@ -170,8 +172,6 @@ export interface PreRunVerdict {
   notes: RunAsk[]
   // The input check's report on the input (the run's snapshot, decision 18).
   report: ProbeReport | null
-  // The input's size and time when it was checked (stampOf).
-  stamp: string
 }
 
 const text = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
@@ -212,7 +212,6 @@ export async function preRunChecks(call: Record<string, unknown>): Promise<PreRu
       : Promise.resolve(undefined)
   ])
   const refused = settingsRefusals(values, { taxdbK, input })
-  const stamp = input ? await stampOf(input) : ''
   // Superseded by a newer check (Setup's, a batch file's) even after its
   // retries: no verdict, so no run.
   const notChecked = (): never => {
@@ -229,7 +228,7 @@ export async function preRunChecks(call: Record<string, unknown>): Promise<PreRu
   // D-03: no E-value cutoff and no tag limit, which Setup shows above Run.
   if (noTagLimits(values)) asks.push({ level: 'warn', title: NO_TAG_LIMITS_TITLE, detail: NO_TAG_LIMITS_WHY })
   const report = probed?.report && probed.report.status === 'ok' ? probed.report : null
-  return { blocks, asks, notes: of('warn'), report, stamp }
+  return { blocks, asks, notes: of('warn'), report }
 }
 
 /// A run that was not started, with its reason in one line. @p inSetup: the

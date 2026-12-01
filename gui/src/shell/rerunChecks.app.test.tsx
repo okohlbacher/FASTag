@@ -370,4 +370,61 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     await goTo('history')
     expect(note().querySelector('.warn')?.textContent).toBe('Not started: a.mzML is queued in the batch. Run the batch, or remove the file from the queue first.')
   })
+
+  // Review round 2 (kimi 2, vibe 2): an output that appears while a
+  // question of red flags only is open is never written over unasked.
+  it('an output that appears while a red-flag question is open: not started, said in History', async () => {
+    const mock = installMockBridge()
+    withProbe(mock, A, iontrapProbe)
+    mock.history = [rec('1', A)]
+    await renderApp(mock)
+    await rerun(A)
+    mock.existingOutputs = ['/d/a.tags.tsv']
+    await click(within(question()!).getByRole('button', { name: 'Run anyway' }))
+    await flush()
+    expect(mock.runCalls).toHaveLength(0)
+    expect(note().querySelector('.warn')?.textContent).toMatch(/^Not started: \/d\/a\.tags\.tsv was not there when you were asked/)
+  })
+
+  // Review round 2 (kimi 3): a version check that cannot be asked is no pass.
+  it('a FASTag program that cannot be asked just before it starts: not started', async () => {
+    const mock = installMockBridge()
+    mock.existingOutputs = ['/d/a.tags.tsv']
+    mock.history = [rec('1', A)]
+    await renderApp(mock)
+    await rerun(A)
+    vi.spyOn(window.fastag, 'probe').mockRejectedValue(new Error('the program did not answer'))
+    await click(within(question()!).getByRole('button', { name: 'Overwrite and run' }))
+    await flush()
+    expect(mock.runCalls).toHaveLength(0)
+    expect(note().querySelector('.warn')?.textContent).toBe('Not started: FASTag cannot start: the program did not answer')
+  })
+
+  // Review round 2 (kimi 5): every file the run reads, not only its spectra.
+  it('a FASTA that changes while the question is open: not started', async () => {
+    const mock = installMockBridge()
+    mock.existingOutputs = ['/d/a.tags.tsv']
+    mock.history = [rec('1', A, { params: { fasta: '/d/db.fasta' } })]
+    let mtime = 1
+    const real = window.fastag.pathStatus
+    vi.spyOn(window.fastag, 'pathStatus').mockImplementation(async (ps) => (await real(ps)).map((x) => ({ ...x, size: 10, mtime: x.path === '/d/db.fasta' ? mtime : 1 })))
+    await renderApp(mock)
+    await rerun(A)
+    mtime = 2
+    await click(within(question()!).getByRole('button', { name: 'Overwrite and run' }))
+    await flush()
+    expect(mock.runCalls).toHaveLength(0)
+    expect(note().querySelector('.warn')?.textContent).toBe('Not started: db.fasta changed on disk after it was checked. Re-run it again to check it as it is now.')
+  })
+
+  // Review round 2 (kimi 9): only the backend's own words mean superseded.
+  it('an unreadable file whose name says "superseded" is a red flag, not an interrupted check', async () => {
+    const mock = installMockBridge()
+    const S = '/d/superseded.mzML'
+    mock.cliOptions = { ...mock.cliOptions, options: [...mock.cliOptions.options, 'probe_input'] }
+    mock.history = [rec('1', S)]
+    await renderApp(mock)
+    await rerun(S)
+    expect(question()!.textContent).toMatch(/Red flag: FASTag could not read this file/)
+  })
 })

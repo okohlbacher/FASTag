@@ -28,7 +28,7 @@ import { buildSummary } from './batchSummary'
 import { useBatchData } from './useBatchSummary'
 import { createLogStore, type LogStore } from './logStore'
 import { NOTE_LINE, refusalOf } from '../inspector/checks'
-import { NotStarted, preRunChecks, stampOf, type RunAsk } from '../inspector/preRun'
+import { NotStarted, preRunChecks, stampsOf, type RunAsk } from '../inspector/preRun'
 import { inputCheckOf } from '../results/qcModel'
 import {
   activeJob,
@@ -476,6 +476,15 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // a file moved while a question was open, or while an earlier batch job
   // ran, never starts a run.
   async function missingReads(calls: Record<string, unknown>[]): Promise<string[]> {
+    const reads = readsOf(calls)
+    if (!reads.length || typeof window.fastag.pathStatus !== 'function') return []
+    const st = await Promise.resolve()
+      .then(() => window.fastag.pathStatus(reads))
+      .catch(() => null)
+    return (st ?? []).filter((x) => !x.exists).map((x) => x.path)
+  }
+  // Every file @p calls read, as the backend resolves them.
+  function readsOf(calls: Record<string, unknown>[]): string[] {
     const reads = new Set<string>()
     // As the backend resolves them (fastag.rs file_arg): a relative path
     // against the input's folder; a FASTA given as the alkylation proteome
@@ -489,11 +498,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         if (file) reads.add(besideInput(v, inFile))
       }
     }
-    if (!reads.size || typeof window.fastag.pathStatus !== 'function') return []
-    const st = await Promise.resolve()
-      .then(() => window.fastag.pathStatus([...reads]))
-      .catch(() => null)
-    return (st ?? []).filter((x) => !x.exists).map((x) => x.path)
+    return [...reads]
   }
   const refuseMissing = (gone: string[], batch = false): void => {
     if (!batch) hooks.onStart?.()
@@ -802,52 +807,63 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     if (running || batchRunning || checking.current || asking.current)
       throw new NotStarted('Not started: another run is starting, running or being checked. Re-run it once that is done.', false)
     // Held from the first await: a Run, a batch or another Re-run waits.
+    // rerunChecking stays on through the question, until it starts or not.
     checking.current = true
     setRerunChecking(true)
-    let call: Record<string, unknown>
-    let inFile: string
-    let outFile: string
-    let verdict: Awaited<ReturnType<typeof preRunChecks>>
     try {
-      call = await window.fastag.historyRerun(id)
-      inFile = typeof call.in === 'string' ? call.in : ''
-      outFile = typeof call.out === 'string' ? call.out : ''
-      if (!inFile || !outFile) throw new NotStarted('Not started: this record names no input or no tags file.', false)
-      // A file queued in the batch is the batch's (review round 2).
-      if (queued(inFile)) throw queuedRefusal(inFile)
-      // Its spectra and the files it reads, resolved as the CLI reads them
-      // (review rounds 1, 2 and 5).
-      const gone = await missingReads([call])
-      if (gone.length) throw notThere(gone)
-      verdict = await preRunChecks(call)
+      let call: Record<string, unknown>
+      let inFile: string
+      let outFile: string
+      let verdict: Awaited<ReturnType<typeof preRunChecks>>
+      let stamps: Record<string, string>
+      try {
+        call = await window.fastag.historyRerun(id)
+        inFile = typeof call.in === 'string' ? call.in : ''
+        outFile = typeof call.out === 'string' ? call.out : ''
+        if (!inFile || !outFile) throw new NotStarted('Not started: this record names no input or no tags file.', false)
+        // A file queued in the batch is the batch's (review round 2).
+        if (queued(inFile)) throw queuedRefusal(inFile)
+        // Its spectra and the files it reads, resolved as the CLI reads them
+        // (review rounds 1, 2 and 5).
+        const gone = await missingReads([call])
+        if (gone.length) throw notThere(gone)
+        // Every file it reads as it is checked (the spectra, a FASTA, a
+        // model table): one that changes before it starts was not checked.
+        stamps = await stampsOf(readsOf([call]))
+        verdict = await preRunChecks(call)
+      } finally {
+        checking.current = false
+      }
+      if (verdict.blocks.length) {
+        const more = verdict.blocks.length - 1
+        throw new NotStarted(`Not started: ${verdict.blocks[0]}${more ? ` (and ${more} more ${more === 1 ? 'check' : 'checks'})` : ''}`, true)
+      }
+      const v = verdict
+      return await single(inFile, outFile, call, undefined, undefined, {
+        asks: v.asks,
+        notes: v.notes,
+        snapshot: inputCheckOf(inFile, v.report),
+        // Just before it starts, after any question: the FASTag program of
+        // the app's own version (decision 19; it may have been replaced),
+        // every file it reads as it was checked, and, after the last await,
+        // not queued in the batch meanwhile.
+        beforeLaunch: async () => {
+          const bin = await Promise.resolve()
+            .then(() => window.fastag.probe())
+            .catch((e: unknown) => ({ ok: false, versionMismatch: false, detail: e instanceof Error ? e.message : String(e) }))
+          if (!bin.ok) return new NotStarted(bin.versionMismatch ? `Not started: ${bin.detail}` : `Not started: FASTag cannot start: ${bin.detail}`, false)
+          const now = await stampsOf(Object.keys(stamps))
+          const changed = Object.keys(stamps).filter((p) => now[p] !== stamps[p])
+          if (changed.length)
+            return new NotStarted(`Not started: ${changed.map(baseName).join(', ')} changed on disk after ${changed.length === 1 ? 'it was' : 'they were'} checked. Re-run it again to check it as it is now.`, false)
+          if (queued(inFile)) return queuedRefusal(inFile)
+          return null
+        },
+        onLaunch: () => setRerunChecking(false)
+      })
     } finally {
-      checking.current = false
       setRerunChecking(false)
     }
-    if (verdict.blocks.length) {
-      const more = verdict.blocks.length - 1
-      throw new NotStarted(`Not started: ${verdict.blocks[0]}${more ? ` (and ${more} more ${more === 1 ? 'check' : 'checks'})` : ''}`, true)
-    }
-    const v = verdict
-    return single(inFile, outFile, call, undefined, undefined, {
-      asks: v.asks,
-      notes: v.notes,
-      snapshot: inputCheckOf(inFile, v.report),
-      // Just before it starts, after any question: the input as it was
-      // checked, and the FASTag program of the app's own version (decision
-      // 19; asked again, it may have been replaced meanwhile).
-      beforeLaunch: async () => {
-        // Queued in the batch while it was checked or asked.
-        if (queued(inFile)) return queuedRefusal(inFile)
-        if ((await stampOf(inFile)) !== v.stamp)
-          return new NotStarted(`Not started: ${baseName(inFile)} changed on disk after it was checked. Re-run it again to check it as it is now.`, false)
-        const bin = await Promise.resolve()
-          .then(() => window.fastag.probe())
-          .catch(() => null)
-        if (bin && !bin.ok) return new NotStarted(bin.versionMismatch ? `Not started: ${bin.detail}` : `Not started: FASTag cannot start: ${bin.detail}`, false)
-        return null
-      }
-    })
   }
   const queued = (inFile: string): boolean => jobsNow.current.some((j) => j.input === inFile)
   const queuedRefusal = (inFile: string): NotStarted =>
@@ -869,7 +885,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     call: Record<string, unknown>,
     beforeStart?: () => void,
     changed?: string[],
-    re?: { asks: RunAsk[]; notes: RunAsk[]; snapshot: InputCheck | null; beforeLaunch(): Promise<NotStarted | null> }
+    re?: { asks: RunAsk[]; notes: RunAsk[]; snapshot: InputCheck | null; beforeLaunch(): Promise<NotStarted | null>; onLaunch(): void }
   ): Promise<boolean> {
     if (checking.current || asking.current) {
       if (re) throw new NotStarted('Not started: another run is starting or being checked. Re-run it once that is done.', false)
@@ -905,8 +921,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     try {
       goneNow = await missingReads([call])
       // An output that appeared while the question was open was not in it:
-      // never replaced on that answer (as for a batch job, round 11).
-      if (overwrite) appeared = (await existingOutputs([call])).existing.filter((p) => !existing.includes(p))
+      // never replaced on that answer (as for a batch job, round 11). A
+      // Re-run looks even when none existed (review round 2: a question of
+      // red flags only).
+      if (overwrite || re) appeared = (await existingOutputs([call])).existing.filter((p) => !existing.includes(p))
       if (re && !goneNow.length && !appeared.length) late = await re.beforeLaunch()
     } finally {
       checking.current = false
@@ -936,6 +954,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       return false
     }
     beforeStart?.()
+    re?.onLaunch()
     view.setLogJob(null)
     hooks.onStart?.()
     cancelAt.current = null

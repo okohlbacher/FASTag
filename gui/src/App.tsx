@@ -591,7 +591,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   async function overviewAction(a: TileAction): Promise<void> {
     // Not over a value the CLI would refuse, a file not found or a check
     // that holds Run: Run is disabled for them too (review round 1).
-    if (busy || blocked || notFound.length > 0 || pathsPending || inspector.held) return
+    if (busy || run.rerunChecking || blocked || notFound.length > 0 || pathsPending || inspector.held) return
     let set: Record<string, ParamValue>
     if (a.kind === 'add-fasta') {
       const p = await window.fastag.pickFile(FASTA_FORMATS)
@@ -1495,6 +1495,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
               active={view === 'history'}
               version={historyVersion}
               busy={busy || run.rerunChecking}
+              checking={run.rerunChecking}
               onOpenResults={openResults}
               onOpen={(r, out) => void run.showRecord(r, out).then(() => setView('results'))}
               onSettings={session.takeRun}

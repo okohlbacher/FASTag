@@ -5734,6 +5734,8 @@
     "vitest:shell/rerunChecks.app.test.tsx#settings FASTag would refuse",
     "vitest:shell/rerunChecks.app.test.tsx#a batch of two files, one of them bad now",
     "vitest:shell/rerunChecks.app.test.tsx#a warning alone",
+    "vitest:shell/rerunChecks.app.test.tsx#an output that appears while a red-flag question is open",
+    "vitest:shell/rerunChecks.app.test.tsx#a FASTA that changes while the question is open",
     "vitest:shell/rerunChecks.app.test.tsx#superseded by a newer one is asked again",
     "vitest:shell/rerunChecks.app.test.tsx#the input changes on disk while the question is open",
     "vitest:shell/rerunChecks.app.test.tsx#replaced by another version while the question is open",

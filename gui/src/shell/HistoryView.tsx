@@ -121,6 +121,8 @@ export interface HistoryViewProps {
   // Bumped when a run ends.
   version: number
   busy: boolean
+  // A Re-run is being checked or asked about (useRun rerunChecking).
+  checking?: boolean
   onOpenResults(): void
   // Open a recorded run in Results: its tags, its reports and its
   // workflow's views (@p out: its tags file).
@@ -327,7 +329,7 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
             </button>
           </>
         )}
-        {note?.kind === 'checking' && <>Checking {baseName(note.input)} before the re-run…</>}
+        {note?.kind === 'checking' && p.checking && <>Checking {baseName(note.input)} before the re-run…</>}
         {copied && (
           <span className="history-copied">
             {note && ' '}
