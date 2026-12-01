@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.9 (2026-12-01)
 
 - **Desktop app: a History Re-run repeats Setup's checks (owner decision 20).** Before, a Re-run replayed the
   recorded run with only its files looked up. Now it goes through the checks of Setup's Run, on the recorded
@@ -29,6 +29,10 @@
   results stay unchanged for a program older than 1.16.6. A History Re-run sends the recorded settings as they
   are. History records and result tables written by earlier versions are read as before. Output is unchanged.
 
+- **CI: a Mac Studio as a fallback macOS runner (#191).** When GitHub has no macOS runner, `tools/macos-fallback.sh` re-dispatches a run's
+  macOS build and test jobs to a self-hosted runner (owner dispatch only, never for pull requests, pushes or tags). Signing,
+  notarization and release candidates stay on GitHub-hosted runners; the candidate manifest refuses anything else. `doc/CI.md`.
+- **CI: SignPath signing action 3.0 → 3.2 (#194).**
 ## 1.16.8 (2026-11-30)
 
 - **Desktop app on Windows: Cancel and "Cancel run and quit" let the run roll back (#173).** On macOS and Linux
