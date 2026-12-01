@@ -99,7 +99,9 @@ grep -q "Tolerance by analyzer: $((139 - n_ft)) ion-trap MS2 tagged at 0.5 Da, $
 dump_unit() { "$BIN" -in "$1" -dump_spectrum "$2" 2> "$TMP/dump.err" | grep -o '"tolerance":[^,]*,"tolerance_unit":"[^"]*"' \
                 || { cat "$TMP/dump.err" >&2; fail "-dump_spectrum '$2' of $1"; }; }
 while IFS= read -r id; do
-  if printf '%s\n' "$ftms_ids" | grep -qxF -- "$id"; then plain=1; else plain=0; fi
+  # A here-string, not printf | grep -q: under pipefail grep -q's early exit
+  # made printf die of SIGPIPE, which read as "no match" (flaky on macOS).
+  if grep -qxF -- "$id" <<< "$ftms_ids"; then plain=1; else plain=0; fi
   got_mx=$(dump_unit "$TMP/mixed.mzML" "$id"); got_fl=$(dump_unit "$TMP/flip.mzML" "$id")
   if [ $plain = 1 ]; then want_mx='"tolerance":20,"tolerance_unit":"ppm"'; want_fl='"tolerance":0.5,"tolerance_unit":"Da"'
   else want_mx='"tolerance":0.5,"tolerance_unit":"Da"'; want_fl='"tolerance":20,"tolerance_unit":"ppm"'; fi
@@ -107,7 +109,7 @@ while IFS= read -r id; do
   [ "$got_fl" = "$want_fl" ] || fail "flipped copy: -dump_spectrum '$id' gives $got_fl, the run tags it at $want_fl"
 done <<< "$all_ids"
 # Off: every MS2 at the run's tolerance.
-[ "$("$BIN" -in "$TMP/mixed.mzML" -dump_spectrum "$(printf '%s\n' "$all_ids" | head -1)" -tolerance_by_analyzer off \
+[ "$("$BIN" -in "$TMP/mixed.mzML" -dump_spectrum "${all_ids%%$'\n'*}" -tolerance_by_analyzer off \
      | grep -o '"tolerance_unit":"[^"]*"')" = '"tolerance_unit":"ppm"' ] || fail "-dump_spectrum with the option off"
 
 # Change A.
