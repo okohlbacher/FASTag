@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- **Run QC as mzQC 1.0.0 (`-qc_out <name>.mzQC`).** A `-qc_out` name ending in `.mzQC` (any case) writes the run QC
+  as an mzQC 1.0.0 file (HUPO-PSI) instead of the TSV, for QC pipelines that read mzQC. It holds the metrics that
+  have a PSI-MS term (CV 4.2.18), with the TSV's values: the MS1 and MS2 spectrum counts (MS:4000059/60, left out
+  when subsampled), the precursor charge fractions of the MS2 (MS:4000063, the row of 6 holding every higher
+  charge, and MS:4000064 for charge 0), and the median, mean and 3+/2+ ratio of the charges (MS:4000175/173/169);
+  the input's name, file URI and format, instrument model and serial number where stated, and centroid or
+  profile when every spectrum of an mzML says so. Tag yield, redundancy, analyser classes, resolution and the
+  kit call have no term yet and stay in the TSV. The file is staged and renamed like every output;
+  `SOURCE_DATE_EPOCH` sets its `creationDate`. Every test file passes pymzqc 1.0.3 (schema v1.0.0 and the
+  semantic check), and every value read back equals the TSV's. Any other name writes the TSV as before, byte
+  for byte; every other output is unchanged. The desktop app offers `.mzQC` in the Run QC report's save dialog
+  (from the CLI's format list), but its Results views read only the TSV.
+
 ## 1.16.10 (2026-12-01)
 
 - **Desktop app: a History Re-run repeats Setup's checks (owner decision 20).** Before, a Re-run replayed the

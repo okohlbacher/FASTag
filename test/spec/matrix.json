@@ -4413,6 +4413,14 @@
    ]
   },
   {
+   "id": "CLI-OUT-37",
+   "title": "-qc_out <name>.mzQC [mzQC 1.0.0: pymzqc schema v1.0.0 and semantic check; every value = the TSV's]",
+   "tests": [
+    "ctest:mzqc_cli_test",
+    "ctest:mzqc_test"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [
