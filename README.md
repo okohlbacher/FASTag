@@ -905,7 +905,7 @@ vendored.
 | `-census_ids_fdr <f>` | 0.01 | With `-census_ids`: the q-value a target hit needs to identify its spectrum (advanced) |
 | `-census_ids_accept <qvalue\|threshold\|all>` | qvalue | With `-census_ids`: which hits identify their spectrum: a target hit with a q-value at most `-census_ids_fdr`, a target hit the file marks as passing its own threshold (mzid `passThreshold`; Mascot's homology or identity threshold), or every target hit. `threshold` and `all` estimate no FDR; the summary row `ids_accept` names the rule (advanced; see Census) |
 | `-census_triage_evalue <f>` | 0.01 | With `-census_ids`: the best E-value at or below which an unidentified tagged or placed spectrum is a triage candidate (advanced) |
-| `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report) |
+| `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC) |
 | `-census_ids_exact` | off | 1.15.2, with `-census_ids`: a one-to-one join (native ids only, no scan fallback; refused when any reference names no MS2 spectrum of `-in`, a spectrum has two identifications, a hit has no target/decoy annotation, or the file names no run or another run). Adds `ids_exact`, `unidentified_with_psm`, `unidentified_no_psm` to the summary (advanced; see Census) |
 | `-census_score` | off | 1.15.2, with `-census`: the columns `pre_best_evalue`, `pre_best_len`, `pre_best_mean_conf`, `pre_tag_cover` (the best tag before any database filter) and `ident_score`, a frozen ranking of how likely a standard database search identifies each MS2 spectrum; every status is scored (see Census, doc/CENSUS-IDENT.md). Experimental, not validated on held-out data |
 | `-census_sorted_out <file>` | none | With `-census_score`: the census rows ordered by `ident_score`, highest first (ties in input order), with a leading `ident_rank` column |
@@ -1945,7 +1945,8 @@ names both paths (`Census: ... -> <census_out>, summary ->
 
 `-qc_out <file>` writes a key/value report on the run in the five-column
 format of the census summary (section, key, value, n, description): the `run`
-rows, then section `qc`. Every other output is the same with or without it.
+rows, then section `qc` (a name ending in `.mzQC` writes mzQC instead; see
+Run QC as mzQC). Every other output is the same with or without it.
 It reads the spectra the tagging pass reads anyway, plus at most 32 profile
 spectra per analyser class and MS level for the measured resolution, so it
 adds little to a run. With `-subsample_*` every count covers the spectra read
@@ -2079,6 +2080,53 @@ None of these is a quality call, and none has been validated as one: the
 resolution measurement was tested on synthetic profiles of known width, the
 counts against ThermoRawFileParser's metadata on 8 Orbitrap runs, and
 redundancy purity on identified spectra is still open.
+
+### Run QC as mzQC
+
+When the `-qc_out` name ends in `.mzQC` (in any case: `run.mzQC`,
+`run.MZQC`), FASTag writes the run QC as an
+[mzQC 1.0.0](https://github.com/HUPO-PSI/mzQC) file instead of the TSV, for
+QC pipelines that read mzQC (pymzqc, rmzqc, PTXQC, QCloud). Any other name
+writes the TSV above, unchanged. Every other output is the same either way,
+and the file is written like every other output: to a temporary file,
+renamed when the run succeeds, nothing kept when it fails.
+
+The file holds one `runQuality` for the input. Its values are the TSV's,
+taken from the same rows; only metrics with a PSI-MS QC term are written
+(PSI-MS CV 4.2.18, the only vocabulary listed: its release holds the UO
+units used):
+
+| mzQC metric | From the TSV |
+|---|---|
+| MS:4000059 number of MS1 spectra (UO:0000189 count unit) | `count_ms1` |
+| MS:4000060 number of MS2 spectra (UO:0000189) | `count_ms2` |
+| MS:4000063 MS2 known precursor charges fractions: table of MS:1000041 charge state and UO:0000191 fraction | `precursor_charge_<z>` / `count_ms2`, rows 1 to the highest charge seen, at most 6; the row of 6 holds 6 and every higher charge (the CV: the highest row is that charge or higher) |
+| MS:4000064 MS2 unknown and likely precursor charges fractions: the same table, charge 0 | `precursor_charge_0` / `count_ms2` |
+| MS:4000175 median, MS:4000173 mean MS2 precursor charge in all spectra | over the MS2 with a charge |
+| MS:4000169 ratio of 3+ over 2+ of all MS2 known precursor charges | `precursor_charge_3` / `precursor_charge_2` |
+
+Tag yield, MS2 redundancy, the counts per analyser class, the resolution and
+the isobaric kit call have no PSI-MS term yet; they stay in the TSV (terms
+for tag yield and MS2 redundancy are to be requested). No custom accessions
+are written. A metric whose denominator is 0 is left out (no MS2: no charge
+metric; no 2+: no ratio). With `-subsample_*` the spectrum counts are left
+out (they would be the sample's, not the run's) and the file's `description`
+says the charge metrics cover the spectra read; a subsampled run with no
+MS2 read has nothing to write and fails (exit 5).
+
+The `metadata` names FASTag (MS:1003399 quality control software, value
+FASTag, with its version and https://github.com/okohlbacher/FASTag) and the
+input: its base name, a `file:` URI of its absolute path, its format (mzML
+MS:1000584, MGF MS:1001062, mzPeak MS:1003610, Thermo RAW MS:1000563, Bruker
+TDF MS:1002817) and, where the input states them, the instrument model
+MS:1000031 and serial number MS:1000529 (MGF states neither), and
+centroid MS:1000127 or profile MS:1000128 when every spectrum of an mzML
+states the same one (never for MGF or vendor files, whose readers choose the
+representation). `creationDate` is the time of writing in UTC, or
+`SOURCE_DATE_EPOCH` when that is set, for reproducible files. Every file
+FASTag writes in its tests passes pymzqc 1.0.3's syntax check against the
+mzQC schema v1.0.0 and its semantic check, and each value read back equals
+the TSV's (`test/mzqc_cli_test.sh`).
 
 ## Tag diversity
 

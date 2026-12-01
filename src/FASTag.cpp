@@ -5847,7 +5847,39 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     for (FD::Row& r : qc->rows(subsampling)) rows.push_back(std::move(r));
     t_step = step_("qc_rows", t_step);
     FASTag::PartFile qc_part(qc_out);
-    if (!qc_part.begin() || !FD::writeReport(qc_part.writePath(), rows) || !qc_part.commit())
+    if (FASTag::MzQC::isMzQCPath(qc_out))
+    {
+      // -qc_out <name>.mzQC: the same rows as mzQC 1.0.0 (src/MzQC.h), staged
+      // like every output (written to a temporary file, renamed on success).
+      namespace MQ = FASTag::MzQC;
+      MQ::Run run;
+      run.path = in;
+      run.format = bruker_in ? MQ::Format::BRUKER_TDF
+                   : thermo_in ? MQ::Format::THERMO_RAW
+                   : mzpeak_in ? MQ::Format::MZPEAK
+                   : mgf_in    ? MQ::Format::MGF
+                               : MQ::Format::MZML;
+      // The representation every spectrum states, from a full read of an mzML only.
+      if (run.format == MQ::Format::MZML && !subsampling) run.representation = MQ::representationOf(qc->facts());
+      run.rows = rows;
+      std::string why;
+      const std::string doc = MQ::document({run}, FASTAG_VERSION, MQ::creationDate(), why);
+      if (doc.empty())
+      {
+        OPENMS_LOG_ERROR << "Cannot write " << qc_out << " as mzQC: " << why
+                         << "; write the TSV report instead (-qc_out <name>.tsv)." << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
+      std::ofstream qos;
+      if (!qc_part.open(qos, std::ios::out | std::ios::binary) || !(qos << doc) || (qos.close(), qos.fail()) ||
+          !qc_part.commit())
+      {
+        OPENMS_LOG_ERROR << "Failed writing " << qc_out
+                         << (qc_part.error().empty() ? std::string() : ": " + qc_part.error()) << std::endl;
+        return CANNOT_WRITE_OUTPUT_FILE;
+      }
+    }
+    else if (!qc_part.begin() || !FD::writeReport(qc_part.writePath(), rows) || !qc_part.commit())
     {
       OPENMS_LOG_ERROR << "Failed writing " << qc_out
                        << (qc_part.error().empty() ? std::string() : ": " + qc_part.error()) << std::endl;

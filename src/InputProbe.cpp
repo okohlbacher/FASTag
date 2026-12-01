@@ -43,50 +43,6 @@ namespace FASTag::Probe
 {
   // ---- JSON ---------------------------------------------------------------
 
-  std::string jsonString(std::string_view s)
-  {
-    std::string o;
-    o.reserve(s.size() + 2);
-    o += '"';
-    for (const char ch : s)
-    {
-      const unsigned char c = static_cast<unsigned char>(ch);
-      switch (c)
-      {
-        case '"': o += "\\\""; break;
-        case '\\': o += "\\\\"; break;
-        case '\n': o += "\\n"; break;
-        case '\r': o += "\\r"; break;
-        case '\t': o += "\\t"; break;
-        default:
-          if (c < 0x20 || c == 0x7f)
-          {
-            char u[8];
-            std::snprintf(u, sizeof u, "\\u%04x", c);
-            o += u;
-          }
-          else o += ch;
-      }
-    }
-    o += '"';
-    return o;
-  }
-
-  void appendJsonNumber(std::string& buf, double v)
-  {
-    if (!std::isfinite(v)) { buf += "null"; return; }
-    if (v == 0) { buf += '0'; return; }  // also -0, which JSON spells 0 here
-    appendShortest(buf, v);
-  }
-
-  void appendJsonNumber(std::string& buf, float v)
-  {
-    if (!std::isfinite(v)) { buf += "null"; return; }
-    if (v == 0) { buf += '0'; return; }
-    char num[32];
-    buf.append(num, std::to_chars(num, num + sizeof num, v).ptr);
-  }
-
   JsonObject::JsonObject(const char* record)
   {
     buf_ = "{\"record\":";
