@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **mzQC: ID-free metrics from the spectra read (phase 2a/2b).** With a `-qc_out <name>.mzQC` name the file also
+  holds the MS2 peak density, precursor intensity and signal-to-noise distributions (quartiles, mean, sigma, Tukey
+  outliers), empty MS2, run duration, distinct precursor m/z, isolation window width, MS2 frequency and quantile RT
+  fraction per run quarter, the MS2 TIC table and its area, ion injection times (per-scan table and MS1/MS2
+  distributions, from mzML MS:1000927 or the Thermo trailer) and the MS1 cycle time: 36 more PSI-MS terms
+  (MS:4000030, 4000062, 4000067, 4000100, 4000105, 4000107, 4000112-4000120, 4000126-4000140, 4000160, 4000185,
+  4000192, 4000212, 4000224, 4000225). The definitions (nearest-rank quantiles, sample sigma, Tukey fences, the
+  median as noise estimate) are in the file's description. A TSV name reads and writes exactly as before; the
+  `.mzQC` run takes the same time (PXD000001, 0.48 s). Metrics from MS1 peaks are not written: reading the MS1
+  peaks would add 4-46 % on mzML and about 19 % on a Thermo `.raw`. The test reads every mzML and MGF fixture
+  independently and requires the same values; all pass pymzqc 1.0.3.
+
 - **Run QC as mzQC 1.0.0 (`-qc_out <name>.mzQC`).** A `-qc_out` name ending in `.mzQC` (any case) writes the run QC
   as an mzQC 1.0.0 file (HUPO-PSI) instead of the TSV, for QC pipelines that read mzQC. It holds the metrics that
   have a PSI-MS term (CV 4.2.18), with the TSV's values: the MS1 and MS2 spectrum counts (MS:4000059/60, left out

@@ -193,6 +193,7 @@ must have.
 | CLI-OUT-35 | stdout summary lines; every '-> file' exists |
 | CLI-OUT-36 | stderr progress lines (-progress, FASTAG_PROGRESS) the GUI parses |
 | CLI-OUT-37 | -qc_out <name>.mzQC [mzQC 1.0.0: pymzqc schema v1.0.0 and semantic check; every value = the TSV's] |
+| CLI-OUT-38 | -qc_out <name>.mzQC ID-free metrics (peak density, precursor intensity, S/N, injection time, TIC, RT) [values = an independent reading of every mzML/MGF fixture] |
 
 ### 4.4 Parameter groups
 
