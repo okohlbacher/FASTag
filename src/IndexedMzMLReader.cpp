@@ -5,6 +5,7 @@
 
 #include "IndexedMzMLReader.h"
 #include "MzMLDirectDecoder.h"
+#include "RunQC.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/FORMAT/HANDLERS/MzMLSpectrumDecoder.h>
@@ -111,6 +112,7 @@ namespace FASTag
     constexpr std::string_view RESOLVING_POWER = "accession=\"MS:1000800\"";
     constexpr std::string_view MASS_RESOLUTION = "accession=\"MS:1000011\"";
     constexpr std::string_view ACTIVATION_ENERGY = "accession=\"MS:1000509\"";
+    constexpr std::string_view INJECTION_TIME = "accession=\"MS:1000927\"";
     constexpr std::string_view ARRAYS = "<binaryDataArrayList";
     constexpr std::string_view VALUE = "value";
     constexpr std::string_view UNIT = "unitAccession";
@@ -1323,6 +1325,33 @@ namespace FASTag
       }
     }
 
+    // The mzQC run QC (phase 2): the first scan's ion injection time
+    // (MS:1000927, ms; a value stated in seconds, UO:0000010, or minutes,
+    // UO:0000031, is converted; a self-closing first scan states none),
+    // as the spectrum meta value "MS:1000927", the key OpenMS's MzMLHandler
+    // keeps the scan term under.
+    if (fields & STEP0_MZQC)
+    {
+      std::size_t sc = has_scans ? find_before(xml, "<scan", slb + 9, sle) : std::string_view::npos;
+      while (sc != std::string_view::npos && !(sc + 5 < n && (is_name_end(xml[sc + 5]) || xml[sc + 5] == '/')))
+        sc = find_before(xml, "<scan", sc + 5, sle);
+      if (sc != std::string_view::npos)
+      {
+        const std::size_t gt = find_or(xml, ">", sc, sle);
+        const bool self_closing = gt < sle && gt > sc && xml[gt - 1] == '/';
+        const std::size_t sce =
+            self_closing ? gt : std::min(find_or(xml, "<scanWindowList", sc, sle), find_or(xml, "</scan>", sc, sle));
+        double v = 0;
+        if (to_number(cvg(xml, INJECTION_TIME, sc, sce), v) && std::isfinite(v) && v > 0)
+        {
+          const std::string_view unit = cvg(xml, INJECTION_TIME, sc, sce, UNIT);
+          if (unit == "UO:0000010") v *= 1000.0;
+          else if (unit == "UO:0000031") v *= 60000.0;
+          spec.setMetaValue("MS:1000927", v);
+        }
+      }
+    }
+
     // Precursors: one OpenMS Precursor per SELECTED ION, matching the mzPeak
     // reader, so a window with several ions keeps all of them.
     if (plb == std::string_view::npos) return spec;
@@ -1445,7 +1474,11 @@ namespace FASTag
             prec.setMetaValue(TARGET_IDX, DataValue(window_mz));
           }
         }
-        else if (target > 0) prec.setMZ(target);
+        else if (target > 0)
+        {
+          prec.setMZ(target);
+          if (fields & STEP0_MZQC) prec.setMetaValue(SELECTED_ION_ABSENT, 1);
+        }
         if (to_number(cvg(xml, CHARGE_STATE, s, s_end), charge)) prec.setCharge(charge);
         if (to_number(cvg(xml, PEAK_INTENSITY, s, s_end), intensity))
           prec.setIntensity(static_cast<float>(intensity));
@@ -1478,6 +1511,7 @@ namespace FASTag
       {
         Precursor prec;
         prec.setMZ(target);
+        if (fields & STEP0_MZQC) prec.setMetaValue(SELECTED_ION_ABSENT, 1);
         if (lower > 0) prec.setIsolationWindowLowerOffset(lower);
         if (upper > 0) prec.setIsolationWindowUpperOffset(upper);
         set_activation(prec);

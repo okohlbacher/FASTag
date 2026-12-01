@@ -23,6 +23,15 @@
 //   MS:4000173  mean MS2 precursor charge in all spectra   (MS2 with a charge)
 //   MS:4000169  ratio of 3+ over 2+ of all MS2 known precursor charges
 //
+// Phase 2 (Run::facts set; the CLI sets it for every mzQC file): ID-free
+// metrics from the spectra the tagging pass reads, which the TSV does not
+// hold: empty MS2, run duration, distinct precursor m/z, isolation width,
+// the MS2 peak density, precursor intensity, signal-to-noise and injection
+// time distributions, MS2 frequency and quantile RT fraction, the MS2 TIC
+// table and its area, the injection table and the MS1 cycle time (see
+// phase2() in MzQC.cpp and README "Run QC as mzQC"; the statistics are
+// Stats::, stated in the file's description).
+//
 // Tag yield, MS2 redundancy, the counts per analyser class, the resolution
 // and the isobaric kit call have no term yet and stay in the TSV. The counts
 // MS:4000059/60 are the run's: with subsampling (the TSV's subsampled = 1)
@@ -57,6 +66,7 @@
 
 #include <cstdint>
 #include <map>
+#include <utility>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -158,7 +168,36 @@ namespace FASTag::MzQC
     Format format = Format::MZML;
     Representation representation = Representation::UNKNOWN;  ///< stated only for MZML
     std::vector<Digest::Row> rows;  ///< the TSV rows (the qc section is read)
+    // Phase 2 (null: none of its metrics): the collector's per-spectrum data,
+    // by input index (RunQC::Collector::facts(), ms2Extras(), nativeIds()).
+    const std::vector<RunQC::ScanFacts>* facts = nullptr;
+    const std::vector<RunQC::Collector::Ms2Extra>* ms2 = nullptr;
+    const std::vector<std::string>* native_ids = nullptr;
+    /// MS:4000225 (RunQC::Collector::selectedIonKeys()); null: left out.
+    const std::vector<long long>* selected_ion_keys = nullptr;
   };
+
+  /// The statistics of the phase-2 distribution metrics (stated in the file's description).
+  namespace Stats
+  {
+    /// @brief Q1, Q2, Q3 by nearest rank: the sorted value at rank ceil(k n / 4), k = 1..3 (always a value of @p v).
+    /// @param[in] v The values (any order); empty gives {}.
+    /// @return The three quartiles.
+    std::vector<double> quartiles(std::vector<double> v);
+    /// @brief The median: the middle value, or the mean of the two middle values; NaN when empty.
+    double median(std::vector<double> v);
+    /// @brief The mean; NaN when empty.
+    double mean(const std::vector<double>& v);
+    /// @brief The sample standard deviation (n - 1); NaN with fewer than 2 values.
+    double sigma(const std::vector<double>& v);
+    /**
+      @brief Tukey's outliers: the values below Q1 - 1.5 IQR and above Q3 + 1.5 IQR
+      (quartiles() of @p v), each list ascending, ties kept.
+      @param[in] v The values.
+      @return {low, high}.
+    */
+    std::pair<std::vector<double>, std::vector<double>> outliers(std::vector<double> v);
+  }
 
   /// The charge metrics of one run.
   struct Charges

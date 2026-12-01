@@ -23,7 +23,8 @@ BIN="$1"
 FIX="$2"      # test/fixtures
 CHECK="$3"    # test/mzqc_check.py
 REQS="$4"     # test/mzqc-validator-requirements.txt
-EXTRA="${5:-}"  # ci-data (CI only): thermo-smoke.raw, small.mzpeak
+HELPER="$5"   # run_qc_test (writes the synthetic run with MS1 and MS2)
+EXTRA="${6:-}"  # ci-data (CI only): thermo-smoke.raw, small.mzpeak
 
 if ! "$BIN" --help >/dev/null 2>&1; then
   echo "SKIP: binary cannot initialize (OpenMS share data unreachable?)" >&2
@@ -73,6 +74,13 @@ t.tsv" ] || fail "(a) $b: the mzQC run wrote $(ls -A "$d/mzqc" | tr '\n' ' ')"
   grep -q "\"creationDate\": \"$DATE\"" "$d/mzqc/run.mzQC" || fail "(b) $b: creationDate is not SOURCE_DATE_EPOCH's"
   [ "$(grep -c '"metadata": {' "$d/mzqc/run.mzQC")" = 1 ] || fail "(b) $b: not one runQuality"
   grep -Eq '"accession": "(QC|FASTAG):' "$d/mzqc/run.mzQC" && fail "(b) $b: a QC: or custom accession"
+  # The Thermo trailer states every scan's injection time (CI's .raw, 32 MS1 and no MS2): the table and the
+  # MS1 distribution must be there.
+  if [ "$b" = thermo-smoke.raw ]; then
+    for acc in MS:4000105 MS:4000131; do
+      grep -q "\"$acc\"" "$d/mzqc/run.mzQC" || fail "(b) $b: no $acc (injection time from the Thermo trailer)"
+    done
+  fi
   printf '%s\t%s\t%s\n' "$d/mzqc/run.mzQC" "$d/tsv/run.qc.tsv" "$in" >> "$TMP/manifest.tsv"
   n_runs=$((n_runs + 1))
 done
@@ -130,10 +138,32 @@ if ! "$UV" run -q --no-project --with-requirements "$REQS" python -I -c 'import 
   echo "SKIP: (g) uv could not install the pinned pymzqc (offline?); (a)-(f) passed" >&2
   exit 77
 fi
+# Injection times and precursor intensities, which no fixture states: the
+# fixture (MS2 only) and the synthetic run (MS1 and MS2) with MS:1000927 in
+# every scan (some in seconds) and MS:1000042 in every selected ion. The same
+# run either way (a); the metrics are checked by the independent reading.
+"$HELPER" --write-mzml "$TMP/synthetic.mzML" > /dev/null 2>&1 || fail "(g) cannot write the synthetic run"
+for src in "$ECOLI" "$TMP/synthetic.mzML"; do
+  b=inj_$(basename "$src"); d="$TMP/runs/$b"; mkdir -p "$d/tsv" "$d/mzqc"
+  "$UV" run -q --no-project --with-requirements "$REQS" python -I "$CHECK" --add-injection "$src" "$TMP/$b" \
+    || fail "(g) cannot write $b"
+  ( cd "$d/tsv" && "$BIN" -in "$TMP/$b" -out t.tsv "${TOL[@]}" -qc_out run.qc.tsv > ../tsv.log 2>&1 ) \
+    || { cat "$d/tsv.log" >&2; fail "(g) $b with a TSV name"; }
+  ( cd "$d/mzqc" && "$BIN" -in "$TMP/$b" -out t.tsv "${TOL[@]}" -qc_out run.mzQC > ../mzqc.log 2>&1 ) \
+    || { cat "$d/mzqc.log" >&2; fail "(g) $b with an mzQC name"; }
+  cmp -s "$d/tsv/t.tsv" "$d/mzqc/t.tsv" || fail "(g) $b: the tag table differs with -qc_out .mzQC"
+  for acc in MS:4000105 MS:4000136 MS:4000116; do
+    grep -q "\"$acc\"" "$d/mzqc/run.mzQC" || fail "(g) $b: no $acc"
+  done
+  printf '%s\t%s\t%s\n' "$d/mzqc/run.mzQC" "$d/tsv/run.qc.tsv" "$TMP/$b" >> "$TMP/manifest.tsv"
+done
+grep -q '"MS:4000131"' "$TMP/runs/inj_synthetic.mzML/mzqc/run.mzQC" || fail "(g) the synthetic run has no MS1 injection time"
+grep -q '"MS:4000192"' "$TMP/runs/inj_synthetic.mzML/mzqc/run.mzQC" || fail "(g) the synthetic run has no MS1 cycle time"
 "$UV" run -q --no-project --with-requirements "$REQS" python -I "$CHECK" "$TMP/manifest.tsv" \
-  || fail "(g) pymzqc validation or the read-back against the TSV"
+  || fail "(g) pymzqc validation or the read-back against the TSV and the input"
 # ...and the check is not vacuous: a wrong term name, a wrong count, a
-# wrong charge fraction and a wrong representation each fail it.
+# wrong charge fraction, a wrong representation and a phase-2 value off by
+# 0.001 each fail it.
 E="$TMP/runs/Ecoli_MS2_small.mzML"
 sed 's/"number of MS2 spectra"/"number of MS2 spectrum"/' "$E/mzqc/run.mzQC" > "$TMP/bad1.mzQC"
 awk '/"MS:4000060"/ { f = 1 } f && /"value":/ { sub(/"value": [0-9]+/, "\"value\": 1"); f = 0 } { print }' \
@@ -150,7 +180,16 @@ for p in d["mzQC"]["runQualities"][0]["metadata"]["inputFiles"][0]["fileProperti
                  "range (e.g. m/z; wavelength; drift time).")
 json.dump(d, open(sys.argv[2], "w"), indent=2)
 PY
-for k in 1 2 3 4; do
+# A phase-2 value off by a little (MS2 peak density mean + 0.001) must fail the independent reading.
+"$UV" run -q --no-project python -I - "$E/mzqc/run.mzQC" "$TMP/bad5.mzQC" <<'PY' || fail "(g) cannot write tampered copy 5"
+import json, sys
+d = json.load(open(sys.argv[1]))
+for m in d["mzQC"]["runQualities"][0]["qualityMetrics"]:
+    if m["accession"] == "MS:4000112":
+        m["value"] += 0.001
+json.dump(d, open(sys.argv[2], "w"), indent=2)
+PY
+for k in 1 2 3 4 5; do
   cmp -s "$TMP/bad$k.mzQC" "$E/mzqc/run.mzQC" && fail "(g) tampered copy $k equals the original"
   printf '%s\t%s\t%s\n' "$TMP/bad$k.mzQC" "$E/tsv/run.qc.tsv" "$ECOLI" > "$TMP/bad$k.tsv"
   "$UV" run -q --no-project --with-requirements "$REQS" python -I "$CHECK" "$TMP/bad$k.tsv" > "$TMP/bad$k.log" 2>&1 \

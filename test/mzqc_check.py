@@ -21,6 +21,7 @@ import atexit
 import functools
 import hashlib
 import json
+import math
 import os
 import sys
 import tempfile
@@ -114,6 +115,322 @@ def spectrum_representations(path):
             states.append(st)
             el.clear()
     return len(states), states
+
+
+# ---- phase 2: an independent reading of the input (mzML, MGF) and the metrics FASTag must write ----------
+
+PHASE2_UNITS = {  # accession -> unit accession the CV states (None: no unit)
+    "MS:4000100": "UO:0000189", "MS:4000067": "UO:0000010", "MS:4000225": "UO:0000189", "MS:4000224": "MS:1000040",
+    "MS:4000062": "UO:0000189", "MS:4000112": None, "MS:4000113": None, "MS:4000114": None, "MS:4000115": None,
+    "MS:4000116": "MS:1000043", "MS:4000117": "MS:1000043", "MS:4000118": "MS:1000043", "MS:4000119": "MS:1000043",
+    "MS:4000120": "MS:1000043", "MS:4000160": None, "MS:4000126": None, "MS:4000127": None, "MS:4000128": None,
+    "MS:4000129": None, "MS:4000130": None, "MS:4000107": "UO:0000106", "MS:4000185": "UO:0000191",
+    "MS:4000212": None, "MS:4000030": None, "MS:4000105": None, "MS:4000131": "UO:0000028",
+    "MS:4000132": "UO:0000028", "MS:4000133": "UO:0000028", "MS:4000134": "UO:0000028", "MS:4000135": "UO:0000028",
+    "MS:4000136": "UO:0000028", "MS:4000137": "UO:0000028", "MS:4000138": "UO:0000028", "MS:4000139": "UO:0000028",
+    "MS:4000140": "UO:0000028", "MS:4000192": "UO:0000010"}
+# Left out of a subsampled run: run-wide counts, times, rates and per-scan tables.
+PHASE2_RUNWIDE = {"MS:4000100", "MS:4000067", "MS:4000225", "MS:4000107", "MS:4000185", "MS:4000212", "MS:4000030",
+                  "MS:4000105", "MS:4000192"}
+
+
+def f32(x):
+    import numpy as np
+    return float(np.float32(x))
+
+
+def read_mzml(path):
+    """Every spectrum of an mzML as FASTag's readers give it: level, rt (s), first precursor's m/z, intensity and
+    isolation width, injection time (ms), native id and the peak intensities (float32)."""
+    import base64
+    import zlib
+    import xml.etree.ElementTree as ET
+    import numpy as np
+    local = lambda t: t.rsplit("}", 1)[-1]
+    groups, out = {}, []
+
+    def params(el):
+        ps = []
+        for c in el:
+            if local(c.tag) == "cvParam":
+                ps.append(c)
+            elif local(c.tag) == "referenceableParamGroupRef":
+                ps.extend(groups.get(c.get("ref"), []))
+        return ps
+
+    def find(ps, acc):
+        for c in ps:
+            if c.get("accession") == acc:
+                return c
+        return None
+
+    for _, el in ET.iterparse(path, events=("end",)):
+        t = local(el.tag)
+        if t == "referenceableParamGroup":
+            groups[el.get("id")] = [c for c in el if local(c.tag) == "cvParam"]
+        if t != "spectrum":
+            continue
+        ps = params(el)
+        lv = find(ps, "MS:1000511")
+        sp = {"level": int(lv.get("value")) if lv is not None else 0, "id": el.get("id"), "rt": None, "mz": 0.0,
+              "pint": None, "width": None, "it": None, "peaks": [], "sel": []}
+        scan = next((s for sl in el if local(sl.tag) == "scanList" for s in sl if local(s.tag) == "scan"), None)
+        if scan is not None:
+            sps = params(scan)
+            st = find(sps, "MS:1000016")
+            if st is not None:
+                sp["rt"] = float(st.get("value")) * (60.0 if st.get("unitName") == "minute" or
+                                                     st.get("unitAccession") == "UO:0000031" else 1.0)
+            it = find(sps, "MS:1000927")
+            if it is not None and float(it.get("value")) > 0:
+                v = float(it.get("value"))
+                u = it.get("unitAccession")
+                sp["it"] = f32(v * 1000.0 if u == "UO:0000010" else v * 60000.0 if u == "UO:0000031" else v)
+        # Every stated selected-ion m/z of every precursor (MS:4000225).
+        for pl in el:
+            if local(pl.tag) == "precursorList":
+                for pr in pl:
+                    for c in pr:
+                        if local(c.tag) == "selectedIonList":
+                            for ion in c:
+                                mzp = find(params(ion), "MS:1000744")
+                                if mzp is not None and math.isfinite(float(mzp.get("value"))) \
+                                        and float(mzp.get("value")) > 0:
+                                    sp["sel"].append(float(mzp.get("value")))
+        # The first selected ion of any precursor, as FASTag's readers give one precursor per selected ion.
+        prec = next((p for pl in el if local(pl.tag) == "precursorList" for p in pl if local(p.tag) == "precursor"
+                     and any(local(c.tag) == "selectedIonList" and any(local(i.tag) == "selectedIon" for i in c)
+                             for c in p)), None)
+        if prec is not None:
+            target = 0.0
+            for c in prec:
+                if local(c.tag) == "isolationWindow":
+                    ips = params(c)
+                    lo, up = find(ips, "MS:1000828"), find(ips, "MS:1000829")
+                    lo = float(lo.get("value")) if lo is not None else 0.0
+                    up = float(up.get("value")) if up is not None else 0.0
+                    w = (lo if lo > 0 else 0.0) + (up if up > 0 else 0.0)
+                    if w > 0:
+                        sp["width"] = f32(w)
+                    tg = find(ips, "MS:1000827")
+                    target = float(tg.get("value")) if tg is not None else 0.0
+                if local(c.tag) == "selectedIonList":
+                    ion = next((i for i in c if local(i.tag) == "selectedIon"), None)
+                    if ion is not None:
+                        ips = params(ion)
+                        mz, pi = find(ips, "MS:1000744"), find(ips, "MS:1000042")
+                        sp["mz"] = float(mz.get("value")) if mz is not None else 0.0
+                        if pi is not None and float(pi.get("value")) > 0:
+                            sp["pint"] = f32(float(pi.get("value")))
+            if sp["mz"] == 0.0:
+                sp["mz"] = target
+        for bl in el:
+            if local(bl.tag) != "binaryDataArrayList":
+                continue
+            for arr in bl:
+                aps = params(arr)
+                if find(aps, "MS:1000515") is None:
+                    continue
+                raw = base64.b64decode((next((b for b in arr if local(b.tag) == "binary"), None).text or "").strip())
+                if find(aps, "MS:1000574") is not None and raw:
+                    raw = zlib.decompress(raw)
+                dt = np.float64 if find(aps, "MS:1000523") is not None else np.float32
+                sp["peaks"] = [float(x) for x in np.frombuffer(raw, dtype=dt).astype(np.float32)]
+        out.append(sp)
+        el.clear()
+    return out
+
+
+def read_mgf(path):
+    out, sp = [], None
+    for line in open(path, encoding="utf-8", errors="replace"):
+        line = line.strip()
+        if line == "BEGIN IONS":
+            sp = {"level": 2, "id": "", "rt": None, "mz": 0.0, "pint": None, "width": None, "it": None, "peaks": [],
+                  "sel": []}
+        elif line == "END IONS":
+            out.append(sp)
+            sp = None
+        elif sp is not None and "=" in line and not line[0].isdigit():
+            k, v = line.split("=", 1)
+            if k == "PEPMASS":
+                f = v.split()
+                sp["mz"] = float(f[0])
+                if sp["mz"] > 0:
+                    sp["sel"].append(sp["mz"])
+                if len(f) > 1 and float(f[1]) > 0:
+                    sp["pint"] = f32(float(f[1]))
+            elif k == "RTINSECONDS":
+                sp["rt"] = float(v)
+        elif sp is not None and line:
+            f = line.split()
+            if len(f) >= 2:
+                sp["peaks"].append(f32(float(f[1])))
+    return out
+
+
+def expected_phase2(spectra, subsampled):
+    """The phase-2 metrics, computed as src/MzQC.cpp documents them, from an independent reading."""
+    import numpy as np
+
+    def quart(v):
+        v = sorted(v)
+        return [v[max((k * len(v) + 3) // 4, 1) - 1] for k in (1, 2, 3)]
+
+    def med(v):
+        v = sorted(v)
+        h = len(v) // 2
+        return v[h] if len(v) % 2 else (v[h - 1] + v[h]) / 2
+
+    def mean(v):
+        s = 0.0
+        for x in v:
+            s += x
+        return s / len(v)
+
+    def sigma(v):
+        m = mean(v)
+        s = 0.0
+        for x in v:
+            s += (x - m) * (x - m)
+        return math.sqrt(s / (len(v) - 1))
+
+    def outl(v):
+        q = quart(v)
+        iqr = q[2] - q[0]
+        lo, hi = q[0] - 1.5 * iqr, q[2] + 1.5 * iqr
+        v = sorted(v)
+        return [x for x in v if x < lo], [x for x in v if x > hi]
+
+    e = {}
+
+    def dist(v, acc_q, acc_mean, acc_sigma, acc_lo, acc_hi):
+        if not v:
+            return
+        e[acc_q] = quart(v)
+        e[acc_mean] = mean(v)
+        if len(v) >= 2:
+            e[acc_sigma] = sigma(v)
+        e[acc_lo], e[acc_hi] = outl(v)
+
+    timed_s = lambda s: s["rt"] is not None and math.isfinite(s["rt"]) and s["rt"] >= 0
+    rts = [s["rt"] for s in spectra if timed_s(s)]
+    t0, t1 = (min(rts), max(rts)) if rts else (0.0, 0.0)
+    dur = t1 - t0
+    ms2 = [s for s in spectra if s["level"] == 2]
+    ms1 = [s for s in spectra if s["level"] == 1]
+    peaks, sn, tic, empty = [], [], [], 0
+    for s in ms2:
+        pk = s["peaks"]
+        peaks.append(float(len(pk)))
+        if all(x == 0 for x in pk):  # NaN != 0: not empty
+            empty += 1
+        t = 0.0
+        for x in pk:
+            if math.isfinite(x):
+                t += x
+        if timed_s(s):
+            tic.append((s["rt"], t))
+        pos = [x for x in pk if x > 0]
+        if pos:
+            sn.append(max(pos) / med(pos))
+    timed = not subsampled and len(rts) >= 2 and dur > 0
+    if not subsampled and ms2:
+        e["MS:4000100"] = empty
+        e["MS:4000225"] = len({math.floor(x * 100.0 + 0.5) for s in ms2 for x in s["sel"]})
+    if not subsampled and len(rts) >= 2:
+        e["MS:4000067"] = dur
+    widths = [s["width"] for s in ms2 if s["width"] is not None]
+    if widths:
+        e["MS:4000224"] = med(widths)
+    dist(peaks, "MS:4000062", "MS:4000112", "MS:4000113", "MS:4000114", "MS:4000115")
+    pint = [s["pint"] for s in ms2 if s["pint"] is not None]
+    dist(pint, "MS:4000116", "MS:4000117", "MS:4000118", "MS:4000119", "MS:4000120")
+    if pint:
+        e["MS:4000160"] = [min(pint), max(pint)]
+    dist(sn, "MS:4000126", "MS:4000127", "MS:4000128", "MS:4000129", "MS:4000130")
+    if timed and any(timed_s(s) for s in ms2):
+        n = [0.0] * 4
+        for s in ms2:
+            if timed_s(s):
+                n[min(3, int((s["rt"] - t0) / (dur / 4)))] += 1
+        e["MS:4000107"] = [x / (dur / 4) for x in n]
+        r = sorted(s["rt"] for s in ms2 if timed_s(s))
+        prev, fr = r[0], []
+        for k in (1, 2, 3, 4):
+            b = r[(k * len(r) + 3) // 4 - 1]
+            fr.append((b - prev) / dur)
+            prev = b
+        e["MS:4000185"] = fr
+    if not subsampled and tic:
+        e["MS:4000212"] = {"MS:1000285": [t for _, t in tic], "UO:0000010": [r for r, _ in tic]}
+        st = sorted(tic, key=lambda x: x[0])
+        e["MS:4000030"] = sum((st[k][0] - st[k - 1][0]) * (st[k][1] + st[k - 1][1]) / 2 for k in range(1, len(st)))
+    inj = [s for s in spectra if s["it"] is not None]
+    if not subsampled and inj:
+        e["MS:4000105"] = {"MS:1000767": [s["id"] for s in inj], "MS:1000927": [s["it"] for s in inj],
+                           "MS:1000511": [s["level"] for s in inj]}
+    dist([s["it"] for s in ms1 if s["it"] is not None], "MS:4000131", "MS:4000132", "MS:4000133", "MS:4000134",
+         "MS:4000135")
+    dist([s["it"] for s in ms2 if s["it"] is not None], "MS:4000136", "MS:4000137", "MS:4000138", "MS:4000139",
+         "MS:4000140")
+    m1 = [s["rt"] for s in ms1 if timed_s(s)]
+    if not subsampled and len(m1) >= 2:
+        e["MS:4000192"] = med([m1[k] - m1[k - 1] for k in range(1, len(m1))])
+    return e
+
+
+def close(a, b, rel=1e-12):
+    """Equal values: strings and integers exactly, numbers to @p rel, lists and tables element by element."""
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(close(a[k], b[k], rel) for k in a)
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(close(x, y, rel) for x, y in zip(a, b))
+    if isinstance(a, str) or isinstance(b, str):
+        return a == b
+    if isinstance(a, int) and isinstance(b, int):
+        return a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b or abs(a - b) <= rel * max(abs(a), abs(b))
+    return a == b
+
+
+def check_phase2(m, units, in_path, subsampled, bad):
+    got = {a: v for a, v in m.items() if a in PHASE2_UNITS}
+    for a in got:
+        want = PHASE2_UNITS[a]
+        u = units.get(a)
+        if getattr(u, "accession", None) != want and not (want is None and not u):
+            bad(f"{a} unit {getattr(u, 'accession', u)!r}, the CV states {want}")
+        if subsampled and a in PHASE2_RUNWIDE:
+            bad(f"{a} written for a subsampled run")
+    ext = os.path.splitext(in_path)[1].lower()
+    if ext not in (".mzml", ".mgf"):
+        return  # no independent reader (vendor files, mzPeak): units and the subsampling rule only
+    spectra = read_mzml(in_path) if ext == ".mzml" else read_mgf(in_path)
+    want = expected_phase2(spectra, subsampled)
+    if subsampled:
+        # Which spectra were read is FASTag's draw: every nearest-rank quartile and range value must still be a
+        # value of the whole input's population, and no distribution may appear that the input cannot give.
+        full = expected_phase2(spectra, False)
+        pops = {"MS:4000062": [float(len(s["peaks"])) for s in spectra if s["level"] == 2],
+                "MS:4000116": [s["pint"] for s in spectra if s["level"] == 2 and s["pint"] is not None],
+                "MS:4000131": [s["it"] for s in spectra if s["level"] == 1 and s["it"] is not None],
+                "MS:4000136": [s["it"] for s in spectra if s["level"] == 2 and s["it"] is not None]}
+        pops["MS:4000160"] = pops["MS:4000116"]
+        for a, v in got.items():
+            if a not in full:
+                bad(f"{a} written for a subsampled run, but the whole input does not give it")
+            elif a in pops and not all(any(close(x, y) for y in pops[a]) for x in v):
+                bad(f"{a} {v} has a value the input does not hold (subsampled)")
+        return
+    for a in sorted(set(want) | set(got)):
+        if a not in got:
+            bad(f"{a} missing (expected {str(want[a])[:80]})")
+        elif a not in want:
+            bad(f"{a} written ({str(got[a])[:80]}), but the input does not give it")
+        elif not close(got[a], want[a]):
+            bad(f"{a} {str(got[a])[:120]} != {str(want[a])[:120]} (independent reading)")
 
 
 def expected_charges(qc):
@@ -234,7 +551,8 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
     m = {q.accession: q.value for q in rq.qualityMetrics}
     if len(m) != len(rq.qualityMetrics):
         bad("a metric twice")
-    allowed = {"MS:4000059", "MS:4000060", "MS:4000063", "MS:4000064", "MS:4000175", "MS:4000173", "MS:4000169"}
+    allowed = {"MS:4000059", "MS:4000060", "MS:4000063", "MS:4000064", "MS:4000175", "MS:4000173",
+               "MS:4000169"} | PHASE2_UNITS.keys()
     if not m.keys() <= allowed:
         bad(f"unexpected metrics {sorted(m.keys() - allowed)}")
     if qc.get("subsampled") == "1":
@@ -248,6 +566,7 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
             unit = units.get(acc)
             if getattr(unit, "accession", None) != "UO:0000189" or getattr(unit, "name", None) != "count unit":
                 bad(f"{acc} unit {unit!r} is not UO:0000189 count unit")
+    check_phase2(m, {q.accession: q.unit for q in rq.qualityMetrics}, in_path, qc.get("subsampled") == "1", bad)
     ms2, counts, kz, kf, unknown, median, mean, ratio = expected_charges(qc)
     if ms2 == 0:
         for acc in ("MS:4000063", "MS:4000064", "MS:4000175", "MS:4000173", "MS:4000169"):
@@ -275,7 +594,60 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
             bad(f"{acc} {m.get(acc)!r} != {want!r} (from the TSV's charge histogram)")
 
 
+def add_injection(src, dst):
+    """Write @p src (mzML) as a plain mzML whose every scan states an ion injection time (MS:1000927; every fifth
+    one in seconds, UO:0000010, the rest in ms) and whose every selected ion states a peak intensity (MS:1000042)
+    when it has none: the test input for the injection-time and precursor-intensity metrics."""
+    import re
+    text = open(src, encoding="utf-8").read()
+    body = text[text.find("<mzML"):text.rfind("</mzML>") + len("</mzML>")]  # no indexedmzML wrapper
+    k = [0]
+
+    def scan(m):
+        k[0] += 1
+        ms = 5 + (k[0] % 17) * 1.25 + (7.5 if k[0] % 3 == 0 else 0.0)
+        if k[0] % 4 == 0:  # through a referenceable param group (33.25 ms)
+            p = '<referenceableParamGroupRef ref="fastag_it"/>'
+        elif k[0] % 7 == 0:
+            p = (f'<cvParam cvRef="MS" accession="MS:1000927" name="ion injection time" value="{ms / 60000.0!r}" '
+                 f'unitCvRef="UO" unitAccession="UO:0000031" unitName="minute"/>')
+        elif k[0] % 5 == 0:
+            p = (f'<cvParam cvRef="MS" accession="MS:1000927" name="ion injection time" value="{ms / 1000.0!r}" '
+                 f'unitCvRef="UO" unitAccession="UO:0000010" unitName="second"/>')
+        else:
+            p = (f'<cvParam cvRef="MS" accession="MS:1000927" name="ion injection time" value="{ms!r}" '
+                 f'unitCvRef="UO" unitAccession="UO:0000028" unitName="millisecond"/>')
+        attrs = m.group(1) or ""
+        return f"<scan{attrs}>{p}</scan>" if m.group(2) else f"<scan{attrs}>{p}"
+
+    body = re.sub(r"<scan((?:\s[^>]*?)?)(/?)>", scan, body)
+    group = ('<referenceableParamGroup id="fastag_it"><cvParam cvRef="MS" accession="MS:1000927" '
+             'name="ion injection time" value="33.25" unitCvRef="UO" unitAccession="UO:0000028" '
+             'unitName="millisecond"/></referenceableParamGroup>')
+    if "<referenceableParamGroupList" in body:
+        body = re.sub(r"(<referenceableParamGroupList[^>]*>)", lambda m: m.group(1) + group, body, count=1)
+    else:
+        body = body.replace("</fileDescription>", "</fileDescription><referenceableParamGroupList count=\"1\">" +
+                            group + "</referenceableParamGroupList>", 1)
+    n = [0]
+
+    def ion(m):
+        if "MS:1000042" in m.group(0):
+            return m.group(0)
+        n[0] += 1
+        return m.group(0).replace("<selectedIon>", '<selectedIon><cvParam cvRef="MS" accession="MS:1000042" '
+                                  f'name="peak intensity" value="{1000.0 * n[0] + (n[0] % 7) * 37.5!r}"/>', 1)
+
+    body = re.sub(r"<selectedIon>.*?</selectedIon>", ion, body, flags=re.S)
+    with open(dst, "w", encoding="utf-8") as f:
+        f.write('<?xml version="1.0" encoding="utf-8"?>\n' + body + "\n")
+    print(f"mzqc_check: {dst}: {k[0]} scans with an injection time, {n[0]} precursor intensities added")
+
+
 def main():
+    if len(sys.argv) == 4 and sys.argv[1] == "--add-injection":
+        add_injection(sys.argv[2], sys.argv[3])
+        return 0
     if len(sys.argv) != 2:
         print(__doc__, file=sys.stderr)
         return 2

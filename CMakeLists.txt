@@ -531,6 +531,7 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc_check.py
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc-validator-requirements.txt
+                   $<TARGET_FILE:run_qc_test>
                    ${CMAKE_CURRENT_SOURCE_DIR}/ci-data)
   set_tests_properties(mzqc_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 

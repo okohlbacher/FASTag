@@ -4421,6 +4421,14 @@
    ]
   },
   {
+   "id": "CLI-OUT-38",
+   "title": "-qc_out <name>.mzQC ID-free metrics (peak density, precursor intensity, S/N, injection time, TIC, RT) [values = an independent reading of every mzML/MGF fixture]",
+   "tests": [
+    "ctest:mzqc_cli_test",
+    "ctest:mzqc_test"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [

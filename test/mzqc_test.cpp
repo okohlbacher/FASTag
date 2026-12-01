@@ -19,10 +19,14 @@
 // SPDX-License-Identifier: MIT
 #include "MzQC.h"
 
+#include <OpenMS/KERNEL/MSSpectrum.h>
+#include <OpenMS/METADATA/Acquisition.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -373,6 +377,173 @@ namespace
     CHECK(has(doc, "Q\xC3\xA9xactive \xF0\x9F\x94\xAC"), "valid UTF-8 kept");
   }
 
+  void testStats()
+  {
+    namespace S = M::Stats;
+    // Nearest rank: ceil(k n / 4) of 1..8 -> ranks 2, 4, 6.
+    CHECK(S::quartiles({8, 1, 7, 2, 6, 3, 5, 4}) == (std::vector<double>{2, 4, 6}), "quartiles of 1..8");
+    CHECK(S::quartiles({5}) == (std::vector<double>{5, 5, 5}), "quartiles of one value");
+    CHECK(S::quartiles({1, 2, 3}) == (std::vector<double>{1, 2, 3}), "quartiles of 1..3");
+    CHECK(S::quartiles({}).empty(), "quartiles of none");
+    CHECK(S::median({3, 1, 2}) == 2 && S::median({4, 1, 3, 2}) == 2.5 && std::isnan(S::median({})), "median");
+    CHECK(S::mean({1, 2, 3, 4}) == 2.5 && std::isnan(S::mean({})), "mean");
+    CHECK(std::abs(S::sigma({2, 4, 4, 4, 5, 5, 7, 9}) - std::sqrt(32.0 / 7)) < 1e-12, "sample sigma");
+    CHECK(std::isnan(S::sigma({1})), "sigma of one value");
+    // 1..8 plus 100 and -50: Q1 2? n = 10 -> ranks 3, 5, 8 of sorted {-50,1..8,100}: 2, 4, 7; IQR 5; fences -5.5, 14.5.
+    const auto [lo, hi] = S::outliers({1, 2, 3, 4, 5, 6, 7, 8, 100, -50, 100});
+    CHECK(lo == (std::vector<double>{-50}) && hi == (std::vector<double>{100, 100}), "Tukey outliers, ties kept (%zu, %zu)",
+          lo.size(), hi.size());
+  }
+
+  void testPhase2()
+  {
+    namespace Q = FASTag::RunQC;
+    // MS1 at 0, 10, 20 s (injection 50, 60, 70 ms); MS2 at 2..8 and 12..18 s.
+    std::vector<Q::ScanFacts> facts;
+    std::vector<Q::Collector::Ms2Extra> extra;
+    std::vector<std::string> ids;
+    for (int c = 0; c < 3; ++c)
+    {
+      Q::ScanFacts f;
+      f.valid = true;
+      f.ms_level = 1;
+      f.rt = 10.0 * c;
+      f.injection_time = 50.0f + 10.0f * c;
+      facts.push_back(f);
+      extra.push_back({});
+      ids.push_back("scan=" + std::to_string(facts.size()));
+      if (c == 2) break;
+      for (int k = 1; k <= 4; ++k)
+      {
+        Q::ScanFacts g;
+        g.valid = true;
+        g.ms_level = 2;
+        g.rt = 10.0 * c + 2 * k;
+        g.precursor_mz = 400.004 + (k == 2 ? 0.0 : k);  // 401.004, 400.004, 403.004, 404.004: 4 distinct in both cycles
+        g.precursor_intensity = 1000.0f * k;
+        g.isolation_width = k == 4 ? 4.0f : 2.0f;
+        g.injection_time = 20.0f;
+        facts.push_back(g);
+        Q::Collector::Ms2Extra e;
+        e.read = true;
+        e.n_peaks = c == 0 && k == 1 ? 0 : 10u * k;
+        e.tic = e.n_peaks == 0 ? 0.0 : 100.0 * k;
+        e.empty = e.n_peaks == 0;
+        e.sn = e.n_peaks == 0 ? std::numeric_limits<double>::quiet_NaN() : 2.0 * k;
+        extra.push_back(e);
+        ids.push_back("scan=" + std::to_string(facts.size()));
+      }
+    }
+    M::Run r;
+    r.path = "/d/run.mzML";
+    r.rows = qcRows(3, 8, {{2, 8}}, "n/a", "n/a", false);
+    r.facts = &facts;
+    r.ms2 = &extra;
+    r.native_ids = &ids;
+    const std::vector<long long> keys = {40000, 40100, 40300, 40400};  // as Collector::selectedIonKeys() gives them
+    r.selected_ion_keys = &keys;
+    std::string err;
+    const std::string doc = M::document({r}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(err.empty() && balancedJson(doc), "phase-2 document: %s", err.c_str());
+    const auto metric = [&](const std::string& acc) {
+      const std::size_t p = doc.find("\"accession\": \"" + acc + "\"");
+      if (p == std::string::npos) return std::string();
+      const std::size_t v = doc.find("\"value\": ", p);
+      return doc.substr(v + 9, doc.find('\n', v) - v - 9);
+    };
+    CHECK(metric("MS:4000100") == "1,", "empty MS2: %s", metric("MS:4000100").c_str());
+    CHECK(metric("MS:4000067") == "20,", "run duration: %s", metric("MS:4000067").c_str());
+    CHECK(metric("MS:4000225") == "4,", "distinct precursor m/z: %s", metric("MS:4000225").c_str());
+    CHECK(metric("MS:4000224") == "2,", "median isolation width: %s", metric("MS:4000224").c_str());
+    CHECK(metric("MS:4000062") == "[10, 20, 30],", "density quartiles: %s", metric("MS:4000062").c_str());
+    CHECK(metric("MS:4000116") == "[1000, 2000, 3000],", "precursor intensity quartiles: %s", metric("MS:4000116").c_str());
+    CHECK(metric("MS:4000160") == "[1000, 4000]", "precursor intensity range: %s", metric("MS:4000160").c_str());
+    // 20 s in quarters of 5 s, two MS2 each: 0.4 Hz.
+    CHECK(metric("MS:4000107") == "[0.4, 0.4, 0.4, 0.4],", "MS2 frequency: %s", metric("MS:4000107").c_str());
+    // First MS2 at 2 s; the MS2 at ranks 2, 4, 6, 8 of 8 (4, 8, 14, 18 s); each step over 20 s.
+    CHECK(metric("MS:4000185") == "[0.1, 0.2, 0.3, 0.2],", "MS2 quantile RT fraction: %s", metric("MS:4000185").c_str());
+    CHECK(metric("MS:4000192") == "10,", "MS1 cycle time: %s", metric("MS:4000192").c_str());
+    CHECK(metric("MS:4000131") == "[50, 60, 70],", "MS1 injection quartiles: %s", metric("MS:4000131").c_str());
+    CHECK(metric("MS:4000136") == "[20, 20, 20],", "MS2 injection quartiles: %s", metric("MS:4000136").c_str());
+    CHECK(has(doc, "\"MS:1000767\": [\"scan=1\"") && has(doc, "\"MS:1000511\": [1, 2, 2, 2, 2, 1"), "injection table");
+    CHECK(has(doc, "\"MS:1000285\": [0, 200, 300, 400, 100, 200, 300, 400]"), "MS2 TIC table");
+    CHECK(has(doc, "\"accession\": \"MS:4000030\""), "area under the MS2 TIC");
+    CHECK(has(doc, "Tukey") && has(doc, "nearest rank"), "the description defines the statistics");
+    // Units as the CV states them.
+    const auto unit = [&](const std::string& acc) {
+      const std::size_t p = doc.find("\"accession\": \"" + acc + "\"");
+      const std::size_t e = doc.find("\n          }", p);
+      const std::size_t u = doc.find("\"unit\"", p);
+      return u < e ? doc.substr(doc.find("\"accession\"", u) + 14, 10) : std::string("none");
+    };
+    CHECK(unit("MS:4000062") == "UO:0000189" && unit("MS:4000112") == "none" && unit("MS:4000116") == "MS:1000043" &&
+              unit("MS:4000160") == "none" && unit("MS:4000107") == "UO:0000106" && unit("MS:4000224") == "MS:1000040" &&
+              unit("MS:4000136") == "UO:0000028",
+          "units: %s %s %s %s %s %s %s", unit("MS:4000062").c_str(), unit("MS:4000112").c_str(), unit("MS:4000116").c_str(),
+          unit("MS:4000160").c_str(), unit("MS:4000107").c_str(), unit("MS:4000224").c_str(), unit("MS:4000136").c_str());
+    // Subsampled: distributions kept, run-wide metrics left out.
+    r.rows = qcRows(3, 8, {{2, 8}}, "n/a", "n/a", true);
+    const std::string sdoc = M::document({r}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    for (const char* acc : {"MS:4000100", "MS:4000067", "MS:4000225", "MS:4000107", "MS:4000185", "MS:4000212",
+                            "MS:4000030", "MS:4000105", "MS:4000192"})
+      CHECK(!has(sdoc, std::string("\"") + acc + "\""), "subsampled: %s left out", acc);
+    CHECK(has(sdoc, "\"MS:4000062\"") && has(sdoc, "\"MS:4000131\"") && has(sdoc, "per-scan tables are left out"),
+          "subsampled: distributions kept");
+    // Subsampled with no MS2 read: the MS1 injection times are still a metric, so the file is written.
+    std::vector<Q::ScanFacts> ms1_only(facts.begin(), facts.begin() + 1);
+    r.facts = &ms1_only;
+    r.rows = qcRows(1, 0, {}, "n/a", "n/a", true);
+    const std::string odoc = M::document({r}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(err.empty() && has(odoc, "\"MS:4000131\""), "subsampled, MS1 only: written (%s)", err.c_str());
+  }
+
+  void testCollectorExtras()
+  {
+    using namespace OpenMS;
+    namespace Q = FASTag::RunQC;
+    Q::Collector c(4, Q::InstrumentMap{}, 2, 0.02, false);
+    c.setExtras(true);
+    const auto ms2 = [](double rt, std::vector<double> mzs, std::vector<float> intensities, bool absent_first) {
+      MSSpectrum s;
+      s.setMSLevel(2);
+      s.setRT(rt);
+      for (std::size_t k = 0; k < mzs.size(); ++k)
+      {
+        Precursor p;
+        p.setMZ(mzs[k]);
+        if (k == 0 && absent_first) p.setMetaValue(FASTag::SELECTED_ION_ABSENT, 1);
+        s.getPrecursors().push_back(p);
+      }
+      for (std::size_t k = 0; k < intensities.size(); ++k) s.push_back(Peak1D(100.0 + k, intensities[k]));
+      return s;
+    };
+    // Two selected ions (500.004, 600.0), one target standing in (700), one m/z 0; intensities 0 / NaN / normal.
+    const MSSpectrum a = ms2(1, {500.004, 600.0}, {0, 0}, false);
+    const MSSpectrum b = ms2(2, {700.0}, {0, std::numeric_limits<float>::quiet_NaN()}, true);
+    const MSSpectrum d = ms2(3, {0.0, 500.0049}, {1, 3, 2}, false);
+    MSSpectrum m1;
+    m1.setMSLevel(1);
+    m1.setRT(0.5);
+    Acquisition acq;
+    acq.setMetaValue("ion injection time", 12.5);
+    m1.getAcquisitionInfo().push_back(acq);
+    m1.setNativeID("scan=0");
+    c.scan(0, 0, m1);
+    c.scan(1, 1, a);
+    c.ms2(1, 1, a, 1.0, "");
+    c.scan(0, 2, b);
+    c.ms2(0, 2, b, 1.0, "");
+    c.scan(1, 3, d);
+    c.ms2(1, 3, d, 1.0, "");
+    c.finish();
+    CHECK(c.selectedIonKeys() == (std::vector<long long>{50000, 60000}), "selected ion keys: %zu", c.selectedIonKeys().size());
+    const auto& e = c.ms2Extras();
+    CHECK(e[1].read && e[1].empty && e[1].tic == 0 && std::isnan(e[1].sn), "all-zero MS2 is empty");
+    CHECK(e[2].read && !e[2].empty && e[2].tic == 0 && e[2].n_peaks == 2, "a NaN intensity: not empty, not summed");
+    CHECK(!e[3].empty && e[3].tic == 6 && e[3].sn == 1.5 && e[3].n_peaks == 3, "S/N 3 / median 2");
+    CHECK(c.facts()[0].injection_time == 12.5f && c.nativeIds()[0] == "scan=0", "Thermo-style injection time and native id");
+  }
+
   void testDate()
   {
     setEnv("SOURCE_DATE_EPOCH", "0");
@@ -400,6 +571,9 @@ int main()
   testRepresentation();
   testDocument();
   testEdges();
+  testStats();
+  testPhase2();
+  testCollectorExtras();
   testDate();
   if (failures)
   {

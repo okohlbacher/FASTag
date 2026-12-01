@@ -3509,13 +3509,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // spectrum read; resolution from a sample of profile spectra afterwards.
   const std::string qc_out = getStringOption_("qc_out");
   const bool qc_on = !qc_out.empty();
-  const unsigned qc_fields = qc_on || by_analyzer ? FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS : 0u;
+  // -qc_out <name>.mzQC (phase 2): also the injection time of every scan and
+  // the peak counts, TIC and S/N of every MS2 (src/MzQC.h); a TSV name reads
+  // exactly what it read before.
+  const bool qc_mzqc = qc_on && FASTag::MzQC::isMzQCPath(qc_out);
+  const unsigned qc_fields = (qc_on || by_analyzer ? FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS : 0u) |
+                             (qc_mzqc ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
   std::unique_ptr<FASTag::RunQC::Collector> qc;
   if (qc_on)
   {
     namespace QC = FASTag::RunQC;
     qc = std::make_unique<QC::Collector>(n_total, QC::InstrumentMap(run_imap), static_cast<size_t>(read_threads),
                                          p.frag_tol, p.tol_ppm);
+    qc->setExtras(qc_mzqc);
   }
 
   const std::string proforma_fixed =
@@ -5121,6 +5127,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (!freader && !mreader && FASTag::needsSelectedIonTarget(loaded_here ? loaded : exp[static_cast<Size>(i)]))
       {
         if (!loaded_here) { loaded = exp[static_cast<Size>(i)]; loaded_here = true; }
+        // mzQC (MS:4000225 counts stated selected-ion m/z only): mark the precursors the target stands in for.
+        if (qc_mzqc)
+          for (Precursor& pc : loaded.getPrecursors())
+            if (!(std::isfinite(pc.getMZ()) && pc.getMZ() > 0)) pc.setMetaValue(FASTag::SELECTED_ION_ABSENT, 1);
         FASTag::useSelectedIonTarget(loaded);
         ++per_thread[tid].mz0_target;
       }
@@ -5847,7 +5857,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     for (FD::Row& r : qc->rows(subsampling)) rows.push_back(std::move(r));
     t_step = step_("qc_rows", t_step);
     FASTag::PartFile qc_part(qc_out);
-    if (FASTag::MzQC::isMzQCPath(qc_out))
+    if (qc_mzqc)
     {
       // -qc_out <name>.mzQC: the same rows as mzQC 1.0.0 (src/MzQC.h), staged
       // like every output (written to a temporary file, renamed on success).
@@ -5862,6 +5872,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // The representation every spectrum states, from a full read of an mzML only.
       if (run.format == MQ::Format::MZML && !subsampling) run.representation = MQ::representationOf(qc->facts());
       run.rows = rows;
+      run.facts = &qc->facts();
+      run.ms2 = &qc->ms2Extras();
+      run.native_ids = &qc->nativeIds();
+      run.selected_ion_keys = &qc->selectedIonKeys();
       std::string why;
       const std::string doc = MQ::document({run}, FASTAG_VERSION, MQ::creationDate(), why);
       if (doc.empty())

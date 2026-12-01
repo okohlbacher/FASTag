@@ -919,6 +919,7 @@ items:
   - {id: CLI-OUT-35, title: "stdout summary lines; every '-> file' exists", tests: ["case:^cli\\.w[1-7]\\."]}
   - {id: CLI-OUT-36, title: "stderr progress lines (-progress, FASTAG_PROGRESS) the GUI parses", tests: ["vitest:adversarial/cli-consistency.test.tsx", "cargo:src/progress.rs#fn "]}
   - {id: CLI-OUT-37, title: "-qc_out <name>.mzQC [mzQC 1.0.0: pymzqc schema v1.0.0 and semantic check; every value = the TSV's]", tests: ["ctest:mzqc_cli_test", "ctest:mzqc_test"]}
+  - {id: CLI-OUT-38, title: "-qc_out <name>.mzQC ID-free metrics (peak density, precursor intensity, S/N, injection time, TIC, RT) [values = an independent reading of every mzML/MGF fixture]", tests: ["ctest:mzqc_cli_test", "ctest:mzqc_test"]}
   # ---- parameter groups (doc 4.4): one item per GUI group (gui/src/paramLayout.ts SECTIONS);
   # coverage.py also lists every option no test sets at a non-default value.
   - {id: CLI-P-common, title: "Common: fragment tolerance and unit, fixed modifications", tests: ["case:^cli\\.gen\\.pw-tagging"]}
