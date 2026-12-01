@@ -2112,7 +2112,7 @@ are written. A metric whose denominator is 0 is left out (no MS2: no charge
 metric; no 2+: no ratio). With `-subsample_*` the spectrum counts are left
 out (they would be the sample's, not the run's) and the file's `description`
 says the charge metrics cover the spectra read; a subsampled run with no
-MS2 read has nothing to write and fails (exit 5).
+MS2 read and no MS1 injection time has nothing to write and fails (exit 5).
 
 The `metadata` names FASTag (MS:1003399 quality control software, value
 FASTag, with its version and https://github.com/okohlbacher/FASTag) and the
@@ -2162,7 +2162,12 @@ precursor intensity: MGF and the fixtures rarely state them; a Bruker `.d`
 states no injection time). With `-subsample_*` the run-wide counts, times,
 rates and per-scan tables (MS:4000100, 4000067, 4000225, 4000107, 4000185,
 4000212, 4000030, 4000105, 4000192) are left out and the distributions cover
-the spectra read. Metrics from MS1 peaks (half-TIC MS:4000068, TIC areas
+the spectra read. Known limits: a precursor intensity of 0 counts as not
+stated (OpenMS's readers cannot tell the two apart); only the first scan of a
+multi-scan spectrum gives an injection time; on OpenMS's mzML reader (used
+with `-out_spectra`) a selected ion without an m/z takes the isolation
+target and counts for MS:4000225, and only the first selected ion of each
+precursor is read. Metrics from MS1 peaks (half-TIC MS:4000068, TIC areas
 MS:4000029, 4000155, 4000156, base peak maxima MS:4000202, 4000203) are not
 written: the fast mzML reader and the Thermo reader skip MS1 peaks, and
 reading them cost 4-46 % more run time on mzML (measured: PXD003531 QE,

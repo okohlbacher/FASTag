@@ -926,7 +926,7 @@ namespace FASTag::RunQC
     if (std::isfinite(facts_[index].injection_time)) native_ids_[index] = s.getNativeID();
     if (facts_[index].ms_level == 2 && tid < threads_.size())
       for (const Precursor& p : s.getPrecursors())
-        if (std::isfinite(p.getMZ()) && p.getMZ() > 0 && !p.metaValueExists(SELECTED_ION_ABSENT))
+        if (std::isfinite(p.getMZ()) && p.getMZ() > 0 && p.getMZ() < 1e12 && !p.metaValueExists(SELECTED_ION_ABSENT))
           threads_[tid].selected_keys.push_back(static_cast<long long>(std::floor(p.getMZ() * 100.0 + 0.5)));
   }
 

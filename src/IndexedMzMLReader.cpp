@@ -1326,7 +1326,8 @@ namespace FASTag
     }
 
     // The mzQC run QC (phase 2): the first scan's ion injection time
-    // (MS:1000927, ms; a value stated in seconds, UO:0000010, is converted),
+    // (MS:1000927, ms; a value stated in seconds, UO:0000010, or minutes,
+    // UO:0000031, is converted; a self-closing first scan states none),
     // as the spectrum meta value "MS:1000927", the key OpenMS's MzMLHandler
     // keeps the scan term under.
     if (fields & STEP0_MZQC)
@@ -1336,11 +1337,16 @@ namespace FASTag
         sc = find_before(xml, "<scan", sc + 5, sle);
       if (sc != std::string_view::npos)
       {
-        const std::size_t sce = std::min(find_or(xml, "<scanWindowList", sc, sle), find_or(xml, "</scan>", sc, sle));
+        const std::size_t gt = find_or(xml, ">", sc, sle);
+        const bool self_closing = gt < sle && gt > sc && xml[gt - 1] == '/';
+        const std::size_t sce =
+            self_closing ? gt : std::min(find_or(xml, "<scanWindowList", sc, sle), find_or(xml, "</scan>", sc, sle));
         double v = 0;
         if (to_number(cvg(xml, INJECTION_TIME, sc, sce), v) && std::isfinite(v) && v > 0)
         {
-          if (cvg(xml, INJECTION_TIME, sc, sce, UNIT) == "UO:0000010") v *= 1000.0;
+          const std::string_view unit = cvg(xml, INJECTION_TIME, sc, sce, UNIT);
+          if (unit == "UO:0000010") v *= 1000.0;
+          else if (unit == "UO:0000031") v *= 60000.0;
           spec.setMetaValue("MS:1000927", v);
         }
       }

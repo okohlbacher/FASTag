@@ -489,6 +489,12 @@ namespace
       CHECK(!has(sdoc, std::string("\"") + acc + "\""), "subsampled: %s left out", acc);
     CHECK(has(sdoc, "\"MS:4000062\"") && has(sdoc, "\"MS:4000131\"") && has(sdoc, "per-scan tables are left out"),
           "subsampled: distributions kept");
+    // Subsampled with no MS2 read: the MS1 injection times are still a metric, so the file is written.
+    std::vector<Q::ScanFacts> ms1_only(facts.begin(), facts.begin() + 1);
+    r.facts = &ms1_only;
+    r.rows = qcRows(1, 0, {}, "n/a", "n/a", true);
+    const std::string odoc = M::document({r}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(err.empty() && has(odoc, "\"MS:4000131\""), "subsampled, MS1 only: written (%s)", err.c_str());
   }
 
   void testCollectorExtras()

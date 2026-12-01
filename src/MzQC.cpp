@@ -454,7 +454,7 @@ namespace FASTag::MzQC
         }
       }
       const double duration = t_last - t_first;
-      const bool timed = !subsampled && n_timed >= 2 && duration > 0;
+      const bool timed = !subsampled && n_timed >= 2 && duration / 4 > 0;  // a quarter of the span is > 0
 
       if (!subsampled && ms2_read > 0) single(w, EMPTY_MS2, static_cast<double>(empty), &COUNT_UNIT, true);
       if (!subsampled && n_timed >= 2) single(w, RUN_DURATION, duration, &SECOND_UNIT);
@@ -900,7 +900,11 @@ namespace FASTag::MzQC
       const Charges ch = chargesOf(counts, have_ms2 ? ms2 : 0);
       const bool counts_out = !subsampled && have_ms1 && have_ms2;
       const bool charges_out = have_ms2 && ms2 > 0;
-      if (!counts_out && !charges_out)
+      // A subsampled run without MS2 still has its MS1 injection times (phase 2).
+      const bool ms1_injection = run.facts && std::any_of(run.facts->begin(), run.facts->end(), [](const auto& f) {
+        return f.valid && f.ms_level == 1 && std::isfinite(f.injection_time);
+      });
+      if (!counts_out && !charges_out && !ms1_injection)
       {
         error = "the run QC of " + names[i] + " has no metric with a PSI-MS term (" +
                 (subsampled ? "subsampled, so no spectrum counts, and no MS2 read" : "no spectrum counts") + ")";

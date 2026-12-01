@@ -74,9 +74,10 @@ t.tsv" ] || fail "(a) $b: the mzQC run wrote $(ls -A "$d/mzqc" | tr '\n' ' ')"
   grep -q "\"creationDate\": \"$DATE\"" "$d/mzqc/run.mzQC" || fail "(b) $b: creationDate is not SOURCE_DATE_EPOCH's"
   [ "$(grep -c '"metadata": {' "$d/mzqc/run.mzQC")" = 1 ] || fail "(b) $b: not one runQuality"
   grep -Eq '"accession": "(QC|FASTAG):' "$d/mzqc/run.mzQC" && fail "(b) $b: a QC: or custom accession"
-  # The Thermo trailer states every scan's injection time (CI's .raw): the table and distributions must be there.
+  # The Thermo trailer states every scan's injection time (CI's .raw, 32 MS1 and no MS2): the table and the
+  # MS1 distribution must be there.
   if [ "$b" = thermo-smoke.raw ]; then
-    for acc in MS:4000105 MS:4000131 MS:4000136; do
+    for acc in MS:4000105 MS:4000131; do
       grep -q "\"$acc\"" "$d/mzqc/run.mzQC" || fail "(b) $b: no $acc (injection time from the Thermo trailer)"
     done
   fi

@@ -184,7 +184,8 @@ def read_mzml(path):
             it = find(sps, "MS:1000927")
             if it is not None and float(it.get("value")) > 0:
                 v = float(it.get("value"))
-                sp["it"] = f32(v * 1000.0 if it.get("unitAccession") == "UO:0000010" else v)
+                u = it.get("unitAccession")
+                sp["it"] = f32(v * 1000.0 if u == "UO:0000010" else v * 60000.0 if u == "UO:0000031" else v)
         # Every stated selected-ion m/z of every precursor (MS:4000225).
         for pl in el:
             if local(pl.tag) == "precursorList":
@@ -379,7 +380,7 @@ def expected_phase2(spectra, subsampled):
     return e
 
 
-def close(a, b, rel=1e-9):
+def close(a, b, rel=1e-12):
     """Equal values: strings and integers exactly, numbers to @p rel, lists and tables element by element."""
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(close(a[k], b[k], rel) for k in a)
@@ -404,10 +405,25 @@ def check_phase2(m, units, in_path, subsampled, bad):
         if subsampled and a in PHASE2_RUNWIDE:
             bad(f"{a} written for a subsampled run")
     ext = os.path.splitext(in_path)[1].lower()
-    if ext not in (".mzml", ".mgf") or subsampled:
-        return  # no independent reader (or not the sample read): units and the subsampling rule only
+    if ext not in (".mzml", ".mgf"):
+        return  # no independent reader (vendor files, mzPeak): units and the subsampling rule only
     spectra = read_mzml(in_path) if ext == ".mzml" else read_mgf(in_path)
     want = expected_phase2(spectra, subsampled)
+    if subsampled:
+        # Which spectra were read is FASTag's draw: every nearest-rank quartile and range value must still be a
+        # value of the whole input's population, and no distribution may appear that the input cannot give.
+        full = expected_phase2(spectra, False)
+        pops = {"MS:4000062": [float(len(s["peaks"])) for s in spectra if s["level"] == 2],
+                "MS:4000116": [s["pint"] for s in spectra if s["level"] == 2 and s["pint"] is not None],
+                "MS:4000131": [s["it"] for s in spectra if s["level"] == 1 and s["it"] is not None],
+                "MS:4000136": [s["it"] for s in spectra if s["level"] == 2 and s["it"] is not None]}
+        pops["MS:4000160"] = pops["MS:4000116"]
+        for a, v in got.items():
+            if a not in full:
+                bad(f"{a} written for a subsampled run, but the whole input does not give it")
+            elif a in pops and not all(any(close(x, y) for y in pops[a]) for x in v):
+                bad(f"{a} {v} has a value the input does not hold (subsampled)")
+        return
     for a in sorted(set(want) | set(got)):
         if a not in got:
             bad(f"{a} missing (expected {str(want[a])[:80]})")
@@ -592,6 +608,9 @@ def add_injection(src, dst):
         ms = 5 + (k[0] % 17) * 1.25 + (7.5 if k[0] % 3 == 0 else 0.0)
         if k[0] % 4 == 0:  # through a referenceable param group (33.25 ms)
             p = '<referenceableParamGroupRef ref="fastag_it"/>'
+        elif k[0] % 7 == 0:
+            p = (f'<cvParam cvRef="MS" accession="MS:1000927" name="ion injection time" value="{ms / 60000.0!r}" '
+                 f'unitCvRef="UO" unitAccession="UO:0000031" unitName="minute"/>')
         elif k[0] % 5 == 0:
             p = (f'<cvParam cvRef="MS" accession="MS:1000927" name="ion injection time" value="{ms / 1000.0!r}" '
                  f'unitCvRef="UO" unitAccession="UO:0000010" unitName="second"/>')
