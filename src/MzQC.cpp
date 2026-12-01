@@ -418,43 +418,48 @@ namespace FASTag::MzQC
       };
       double t_first = std::numeric_limits<double>::infinity(), t_last = -t_first;
       std::vector<double> ms2_rt, peaks, sn, pint, width, it1, it2, ms1_rt;
-      std::uint64_t empty = 0, ms2_read = 0;
-      std::set<long long> distinct;
-      std::vector<std::pair<double, double>> tic;  // (rt, tic) per MS2 read, input order
+      std::uint64_t empty = 0, ms2_read = 0, n_ms2 = 0, n_timed = 0;
+      std::vector<std::pair<double, double>> tic;  // (rt, tic) per MS2 read with a time, input order
       for (std::size_t i = 0; i < facts.size(); ++i)
       {
         const RunQC::ScanFacts& f = facts[i];
         if (!f.valid) continue;
-        t_first = std::min(t_first, f.rt);
-        t_last = std::max(t_last, f.rt);
+        // A time that is negative (OpenMS's "none", e.g. an MGF without RTINSECONDS) or not finite is not known.
+        const bool has_rt = std::isfinite(f.rt) && f.rt >= 0;
+        if (has_rt)
+        {
+          ++n_timed;
+          t_first = std::min(t_first, f.rt);
+          t_last = std::max(t_last, f.rt);
+        }
         if (f.ms_level == 1)
         {
-          ms1_rt.push_back(f.rt);
+          if (has_rt) ms1_rt.push_back(f.rt);
           if (std::isfinite(f.injection_time)) it1.push_back(f.injection_time);
           continue;
         }
         if (f.ms_level != 2) continue;
-        ms2_rt.push_back(f.rt);
+        ++n_ms2;
+        if (has_rt) ms2_rt.push_back(f.rt);
         if (std::isfinite(f.injection_time)) it2.push_back(f.injection_time);
         if (std::isfinite(f.precursor_intensity)) pint.push_back(f.precursor_intensity);
         if (std::isfinite(f.isolation_width)) width.push_back(f.isolation_width);
-        if (f.precursor_mz > 0) distinct.insert(static_cast<long long>(std::floor(f.precursor_mz * 100.0 + 0.5)));
         if (const auto* e = ex(i))
         {
           ++ms2_read;
-          if (e->tic == 0) ++empty;
+          if (e->empty) ++empty;
           peaks.push_back(e->n_peaks);
           if (std::isfinite(e->sn)) sn.push_back(e->sn);
-          tic.emplace_back(f.rt, e->tic);
+          if (has_rt) tic.emplace_back(f.rt, e->tic);
         }
       }
       const double duration = t_last - t_first;
-      const bool timed = !subsampled && std::isfinite(duration) && duration > 0;
+      const bool timed = !subsampled && n_timed >= 2 && duration > 0;
 
       if (!subsampled && ms2_read > 0) single(w, EMPTY_MS2, static_cast<double>(empty), &COUNT_UNIT, true);
-      if (timed) single(w, RUN_DURATION, duration, &SECOND_UNIT);
-      if (!subsampled && !ms2_rt.empty())
-        single(w, DISTINCT_PREC, static_cast<double>(distinct.size()), &COUNT_UNIT, true);
+      if (!subsampled && n_timed >= 2) single(w, RUN_DURATION, duration, &SECOND_UNIT);
+      if (!subsampled && n_ms2 > 0 && run.selected_ion_keys)
+        single(w, DISTINCT_PREC, static_cast<double>(run.selected_ion_keys->size()), &COUNT_UNIT, true);
       if (!width.empty()) single(w, ISO_WIDTH, Stats::median(width), &MZ_UNIT);
       // The units as the CV states them: MS:4000062 has the count unit, MS:4000112-115 none.
       distribution(w, peaks, DENSITY_Q, DENSITY_MEAN, DENSITY_SIGMA, DENSITY_LOW, DENSITY_HIGH, nullptr, &COUNT_UNIT, true);
@@ -1021,16 +1026,18 @@ namespace FASTag::MzQC
       desc += " Quantiles are by nearest rank (Q_k = the sorted value at rank ceil(k n / 4)); sigma is the sample "
               "standard deviation (n - 1); outliers are the values below Q1 - 1.5 IQR or above Q3 + 1.5 IQR "
               "(Tukey), ascending. MS2 peak density is the number of peaks of each MS2 as read, its TIC their "
-              "summed intensity, empty MS2 those whose intensities sum to 0. MS2 signal-to-noise: per MS2 with "
-              "a peak of intensity > 0, its highest intensity divided by the median of its intensities > 0 (the "
-              "median as noise estimator). Precursor intensities > 0 and isolation window widths (lower + upper "
-              "offset) > 0 as the input states them. Distinct precursor m/z: selected ion m/z rounded to 2 "
-              "decimals, as the CV term defines it. Run duration: the last minus the first scan time read. MS2 "
-              "frequency: the MS2 per second in each quarter of that span; MS2 quantile RT fraction: the time "
-              "from the first MS2 to the nearest-rank quartile MS2 and on to the last, each over the run "
-              "duration. Area under the MS2 TIC: trapezoids over time. Ion injection time (ms) as the input "
-              "states it per scan (mzML MS:1000927, the Thermo trailer); MS1 cycle time: the median time between "
-              "consecutive MS1 scans.";
+              "summed finite intensity, empty MS2 those whose every intensity is 0. MS2 signal-to-noise: per MS2 "
+              "with a peak of intensity > 0, its highest intensity divided by the median of its intensities > 0 "
+              "(the median as noise estimator). Precursor intensity > 0 and isolation window width (lower + upper "
+              "offset) > 0 of each MS2's first precursor, as the input states them. Distinct precursor m/z: every "
+              "stated selected ion m/z of the MS2 (not an isolation target standing in for a missing one), "
+              "rounded half up to 2 decimals as a binary double, as the CV term defines it. Scan times: those "
+              "stated (>= 0). Run duration: the last minus the first scan time. MS2 frequency: the MS2 per second "
+              "in each of four equal parts of that span (\"equal parts of subsequent RT\"); MS2 quantile RT "
+              "fraction: the time from the first MS2 to the nearest-rank quartile MS2 and on to the last, each "
+              "over the run duration. Area under the MS2 TIC: trapezoids over time. Ion injection time (ms) as "
+              "the input states it for the first scan of each spectrum (mzML MS:1000927, the Thermo trailer); "
+              "MS1 cycle time: the median time between consecutive MS1 scans.";
     w.close(']');
     w.str("description", desc);
     w.key("controlledVocabularies");

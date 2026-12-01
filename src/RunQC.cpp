@@ -918,11 +918,16 @@ namespace FASTag::RunQC
     reporters_.seen.assign(table_.mz.size(), 0);
   }
 
-  void Collector::scan(std::size_t, std::size_t index, const MSSpectrum& s)
+  void Collector::scan(std::size_t tid, std::size_t index, const MSSpectrum& s)
   {
     if (index >= facts_.size()) return;
     facts_[index] = factsOf(s, map_);
-    if (extras_ && std::isfinite(facts_[index].injection_time)) native_ids_[index] = s.getNativeID();
+    if (!extras_) return;
+    if (std::isfinite(facts_[index].injection_time)) native_ids_[index] = s.getNativeID();
+    if (facts_[index].ms_level == 2 && tid < threads_.size())
+      for (const Precursor& p : s.getPrecursors())
+        if (std::isfinite(p.getMZ()) && p.getMZ() > 0 && !p.metaValueExists(SELECTED_ION_ABSENT))
+          threads_[tid].selected_keys.push_back(static_cast<long long>(std::floor(p.getMZ() * 100.0 + 0.5)));
   }
 
   void Collector::setExtras(bool on)
@@ -948,7 +953,8 @@ namespace FASTag::RunQC
       pos.reserve(s.size());
       for (const auto& p : s)
       {
-        if (!std::isfinite(p.getIntensity())) continue;  // a NaN or infinite intensity counts as a peak only
+        if (p.getIntensity() != 0) e.empty = false;  // NaN and infinity are not 0
+        if (!std::isfinite(p.getIntensity())) continue;  // nor are they summed
         e.tic += p.getIntensity();
         if (p.getIntensity() > 0) pos.push_back(p.getIntensity());
       }
@@ -1006,10 +1012,13 @@ namespace FASTag::RunQC
       ms2_read_ += t.ms2_read;
       ms2_tagged_ += t.ms2_tagged;
       for (auto& r : t.records) records_.push_back(std::move(r));
+      selected_keys_.insert(selected_keys_.end(), t.selected_keys.begin(), t.selected_keys.end());
       t = Thread{};
     }
     std::sort(records_.begin(), records_.end(),
               [](const RedundancyRecord& a, const RedundancyRecord& b) { return a.index < b.index; });
+    std::sort(selected_keys_.begin(), selected_keys_.end());
+    selected_keys_.erase(std::unique(selected_keys_.begin(), selected_keys_.end()), selected_keys_.end());
   }
 
   std::vector<std::size_t> Collector::profileSamples(bool include_centroid) const

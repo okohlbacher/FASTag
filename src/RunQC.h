@@ -64,6 +64,14 @@
 #include <utility>
 #include <vector>
 
+namespace FASTag
+{
+  /// Precursor meta value set for the mzQC run QC (IndexedMzMLReader::STEP0_MZQC,
+  /// and the CLI for OpenMS's readers): the precursor's m/z is the isolation
+  /// target standing in for a missing or invalid selected-ion m/z (MS:1000744).
+  inline constexpr const char* SELECTED_ION_ABSENT = "FASTag:selected ion m/z absent";
+}
+
 namespace FASTag::RunQC
 {
   /// Version of the qc section; bumped when a key, its meaning or its order changes.
@@ -189,7 +197,7 @@ namespace FASTag::RunQC
     "mass resolving power", else "mass resolution" (positive, finite).
     Injection time (ms): the meta value "MS:1000927" (OpenMS's mzML reader
     keeps the scan term under its accession; IndexedMzMLReader with
-    STEP0_INJECTION_TIME) or "ion injection time" (the Thermo reader), of
+    STEP0_MZQC) or "ion injection time" (the Thermo reader), of
     the spectrum or of its first acquisition (positive, finite).
 
     @param[in] s The spectrum (peaks are not read).
@@ -581,7 +589,7 @@ namespace FASTag::RunQC
       @param[in] tol_ppm Whether @p frag_tol is in ppm.
     */
     Collector(std::size_t n_total, InstrumentMap map, std::size_t threads, double frag_tol, bool tol_ppm);
-    /// @brief Records the metadata of spectrum @p index.
+    /// @brief Records the metadata of spectrum @p index (thread @p tid).
     void scan(std::size_t tid, std::size_t index, const OpenMS::MSSpectrum& s);
     /**
       @brief Records an MS2 spectrum: reporters, tag yield, redundancy.
@@ -636,6 +644,7 @@ namespace FASTag::RunQC
     struct Ms2Extra
     {
       bool read = false;            ///< ms2() saw it
+      bool empty = true;            ///< no peak, or every intensity 0 (MS:4000100); a NaN or infinite one is not 0
       std::uint32_t n_peaks = 0;    ///< peaks as read
       double tic = 0;               ///< summed finite intensity of the peaks as read
       /// signal-to-noise: the highest intensity over the median of the
@@ -654,6 +663,12 @@ namespace FASTag::RunQC
     const std::vector<Ms2Extra>& ms2Extras() const { return ms2_extra_; }
     /// @brief Per input index, the native id of a spectrum with an injection time; "" otherwise (setExtras(true)).
     const std::vector<std::string>& nativeIds() const { return native_ids_; }
+    /**
+      @brief The distinct selected-ion m/z of the MS2 read (MS:4000225; setExtras(true), after finish()):
+      every precursor's m/z (> 0, finite) that is not marked SELECTED_ION_ABSENT, rounded to 2
+      decimals (floor(m/z * 100 + 0.5)), ascending.
+    */
+    const std::vector<long long>& selectedIonKeys() const { return selected_keys_; }
     /// @brief The label-mass evidence for the kit call (labelEvidence()); none = reporters only.
     void setLabelEvidence(const LabelEvidence& ev) { label_ev_ = ev; }
     /// @brief The reason resolution was not measured for every class (e.g. mzPeak input); "" = measured.
@@ -678,6 +693,7 @@ namespace FASTag::RunQC
       ReporterTally reporters;
       std::uint64_t ms2_read = 0, ms2_tagged = 0;
       std::vector<RedundancyRecord> records;
+      std::vector<long long> selected_keys;  ///< extras_: rounded selected-ion m/z, unsorted
     };
     InstrumentMap map_;
     double frag_tol_;
@@ -698,5 +714,6 @@ namespace FASTag::RunQC
     bool extras_ = false;
     std::vector<Ms2Extra> ms2_extra_;      ///< by input index (extras_)
     std::vector<std::string> native_ids_;  ///< by input index (extras_)
+    std::vector<long long> selected_keys_; ///< extras_: distinct, ascending (finish())
   };
 }

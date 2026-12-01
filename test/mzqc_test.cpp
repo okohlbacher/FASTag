@@ -19,6 +19,9 @@
 // SPDX-License-Identifier: MIT
 #include "MzQC.h"
 
+#include <OpenMS/KERNEL/MSSpectrum.h>
+#include <OpenMS/METADATA/Acquisition.h>
+
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -425,6 +428,7 @@ namespace
         e.read = true;
         e.n_peaks = c == 0 && k == 1 ? 0 : 10u * k;
         e.tic = e.n_peaks == 0 ? 0.0 : 100.0 * k;
+        e.empty = e.n_peaks == 0;
         e.sn = e.n_peaks == 0 ? std::numeric_limits<double>::quiet_NaN() : 2.0 * k;
         extra.push_back(e);
         ids.push_back("scan=" + std::to_string(facts.size()));
@@ -436,6 +440,8 @@ namespace
     r.facts = &facts;
     r.ms2 = &extra;
     r.native_ids = &ids;
+    const std::vector<long long> keys = {40000, 40100, 40300, 40400};  // as Collector::selectedIonKeys() gives them
+    r.selected_ion_keys = &keys;
     std::string err;
     const std::string doc = M::document({r}, "1.2.3", "2026-12-01T00:00:00Z", err);
     CHECK(err.empty() && balancedJson(doc), "phase-2 document: %s", err.c_str());
@@ -485,6 +491,53 @@ namespace
           "subsampled: distributions kept");
   }
 
+  void testCollectorExtras()
+  {
+    using namespace OpenMS;
+    namespace Q = FASTag::RunQC;
+    Q::Collector c(4, Q::InstrumentMap{}, 2, 0.02, false);
+    c.setExtras(true);
+    const auto ms2 = [](double rt, std::vector<double> mzs, std::vector<float> intensities, bool absent_first) {
+      MSSpectrum s;
+      s.setMSLevel(2);
+      s.setRT(rt);
+      for (std::size_t k = 0; k < mzs.size(); ++k)
+      {
+        Precursor p;
+        p.setMZ(mzs[k]);
+        if (k == 0 && absent_first) p.setMetaValue(FASTag::SELECTED_ION_ABSENT, 1);
+        s.getPrecursors().push_back(p);
+      }
+      for (std::size_t k = 0; k < intensities.size(); ++k) s.push_back(Peak1D(100.0 + k, intensities[k]));
+      return s;
+    };
+    // Two selected ions (500.004, 600.0), one target standing in (700), one m/z 0; intensities 0 / NaN / normal.
+    const MSSpectrum a = ms2(1, {500.004, 600.0}, {0, 0}, false);
+    const MSSpectrum b = ms2(2, {700.0}, {0, std::numeric_limits<float>::quiet_NaN()}, true);
+    const MSSpectrum d = ms2(3, {0.0, 500.0049}, {1, 3, 2}, false);
+    MSSpectrum m1;
+    m1.setMSLevel(1);
+    m1.setRT(0.5);
+    Acquisition acq;
+    acq.setMetaValue("ion injection time", 12.5);
+    m1.getAcquisitionInfo().push_back(acq);
+    m1.setNativeID("scan=0");
+    c.scan(0, 0, m1);
+    c.scan(1, 1, a);
+    c.ms2(1, 1, a, 1.0, "");
+    c.scan(0, 2, b);
+    c.ms2(0, 2, b, 1.0, "");
+    c.scan(1, 3, d);
+    c.ms2(1, 3, d, 1.0, "");
+    c.finish();
+    CHECK(c.selectedIonKeys() == (std::vector<long long>{50000, 60000}), "selected ion keys: %zu", c.selectedIonKeys().size());
+    const auto& e = c.ms2Extras();
+    CHECK(e[1].read && e[1].empty && e[1].tic == 0 && std::isnan(e[1].sn), "all-zero MS2 is empty");
+    CHECK(e[2].read && !e[2].empty && e[2].tic == 0 && e[2].n_peaks == 2, "a NaN intensity: not empty, not summed");
+    CHECK(!e[3].empty && e[3].tic == 6 && e[3].sn == 1.5 && e[3].n_peaks == 3, "S/N 3 / median 2");
+    CHECK(c.facts()[0].injection_time == 12.5f && c.nativeIds()[0] == "scan=0", "Thermo-style injection time and native id");
+  }
+
   void testDate()
   {
     setEnv("SOURCE_DATE_EPOCH", "0");
@@ -514,6 +567,7 @@ int main()
   testEdges();
   testStats();
   testPhase2();
+  testCollectorExtras();
   testDate();
   if (failures)
   {

@@ -5,6 +5,7 @@
 
 #include "IndexedMzMLReader.h"
 #include "MzMLDirectDecoder.h"
+#include "RunQC.h"
 
 #include <OpenMS/CONCEPT/Exception.h>
 #include <OpenMS/FORMAT/HANDLERS/MzMLSpectrumDecoder.h>
@@ -1328,7 +1329,7 @@ namespace FASTag
     // (MS:1000927, ms; a value stated in seconds, UO:0000010, is converted),
     // as the spectrum meta value "MS:1000927", the key OpenMS's MzMLHandler
     // keeps the scan term under.
-    if (fields & STEP0_INJECTION_TIME)
+    if (fields & STEP0_MZQC)
     {
       std::size_t sc = has_scans ? find_before(xml, "<scan", slb + 9, sle) : std::string_view::npos;
       while (sc != std::string_view::npos && !(sc + 5 < n && (is_name_end(xml[sc + 5]) || xml[sc + 5] == '/')))
@@ -1337,9 +1338,9 @@ namespace FASTag
       {
         const std::size_t sce = std::min(find_or(xml, "<scanWindowList", sc, sle), find_or(xml, "</scan>", sc, sle));
         double v = 0;
-        if (to_number(cv_value(xml, INJECTION_TIME, sc, sce), v) && std::isfinite(v) && v > 0)
+        if (to_number(cvg(xml, INJECTION_TIME, sc, sce), v) && std::isfinite(v) && v > 0)
         {
-          if (cv_value(xml, INJECTION_TIME, sc, sce, UNIT) == "UO:0000010") v *= 1000.0;
+          if (cvg(xml, INJECTION_TIME, sc, sce, UNIT) == "UO:0000010") v *= 1000.0;
           spec.setMetaValue("MS:1000927", v);
         }
       }
@@ -1467,7 +1468,11 @@ namespace FASTag
             prec.setMetaValue(TARGET_IDX, DataValue(window_mz));
           }
         }
-        else if (target > 0) prec.setMZ(target);
+        else if (target > 0)
+        {
+          prec.setMZ(target);
+          if (fields & STEP0_MZQC) prec.setMetaValue(SELECTED_ION_ABSENT, 1);
+        }
         if (to_number(cvg(xml, CHARGE_STATE, s, s_end), charge)) prec.setCharge(charge);
         if (to_number(cvg(xml, PEAK_INTENSITY, s, s_end), intensity))
           prec.setIntensity(static_cast<float>(intensity));
@@ -1500,6 +1505,7 @@ namespace FASTag
       {
         Precursor prec;
         prec.setMZ(target);
+        if (fields & STEP0_MZQC) prec.setMetaValue(SELECTED_ION_ABSENT, 1);
         if (lower > 0) prec.setIsolationWindowLowerOffset(lower);
         if (upper > 0) prec.setIsolationWindowUpperOffset(upper);
         set_activation(prec);

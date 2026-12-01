@@ -2137,19 +2137,19 @@ read before. The file then also holds:
 
 | mzQC metric | Value |
 |---|---|
-| MS:4000100 number of empty MS2 scans (count) | MS2 whose peak intensities sum to 0 |
-| MS:4000067 MS run duration (s) | last minus first scan time read |
-| MS:4000225 number of distinct precursor m/z values (count) | selected ion m/z of the MS2 rounded to 2 decimals (the tolerance the CV term fixes) |
-| MS:4000224 MS2 precursor isolation window median width (m/z) | lower + upper isolation offset |
+| MS:4000100 number of empty MS2 scans (count) | MS2 without a peak or with every intensity 0 |
+| MS:4000067 MS run duration (s) | last minus first scan time read (times the input states) |
+| MS:4000225 number of distinct precursor m/z values (count) | every selected ion m/z (MS:1000744) the MS2 state, rounded to 2 decimals (the tolerance the CV term fixes); an isolation target that stands in for a missing one does not count |
+| MS:4000224 MS2 precursor isolation window median width (m/z) | lower + upper isolation offset of each MS2's first precursor |
 | MS:4000062 MS2 density quantiles (count); MS:4000112-4000115 mean, sigma, low and high outliers | peaks per MS2 as read |
-| MS:4000116 MS2 precursor intensity distribution (intensity unit); MS:4000117-4000120 mean, sigma, outliers; MS:4000160 range | precursor intensity > 0 as the input states it (mzML MS:1000042, MGF `PEPMASS`) |
+| MS:4000116 MS2 precursor intensity distribution (intensity unit); MS:4000117-4000120 mean, sigma, outliers; MS:4000160 range | first precursor's intensity > 0 as the input states it (mzML MS:1000042, MGF `PEPMASS`) |
 | MS:4000126 MS2 signal-to-noise ratio quantiles; MS:4000127-4000130 mean, sigma, outliers | per MS2: its highest intensity over the median of its intensities > 0 (the median is the noise estimate) |
-| MS:4000107 MS2 frequency in equal parts of subsequent RT (Hz) | MS2 per second in each quarter of the run's time span |
+| MS:4000107 MS2 frequency in equal parts of subsequent RT (Hz) | MS2 per second in each of four equal parts of the run's time span (the term's name; its definition's "retention time quantiles" read as those parts) |
 | MS:4000185 MS2 quantile RT fraction | the time from the first MS2 to the quartile MS2 and on to the last, each over the run duration |
 | MS:4000212 MS2 total ion current (table: MS:1000285, UO:0000010) | TIC and time of every MS2 |
 | MS:4000030 area under TIC in MS2 | trapezoids over the MS2 TIC against time |
-| MS:4000105 ion injection parameters (table: MS:1000767 native id, MS:1000927 ms, MS:1000511 MS level) | every scan that states an injection time |
-| MS:4000131-4000135 MS1, MS:4000136-4000140 MS2 ion collection time quartiles, mean, sigma, outliers (ms) | mzML MS:1000927 (a value in seconds is converted), the Thermo trailer's "Ion Injection Time (ms)" |
+| MS:4000105 ion injection parameters (table: MS:1000767 native id, MS:1000927 ms, MS:1000511 MS level) | every spectrum whose (first) scan states an injection time |
+| MS:4000131-4000135 MS1, MS:4000136-4000140 MS2 ion collection time quartiles, mean, sigma, outliers (ms) | mzML MS:1000927 (also through a param group; a value in seconds is converted), the Thermo trailer's "Ion Injection Time (ms)" |
 | MS:4000192 MS1 median cycle time (s) | median time between consecutive MS1 scans |
 
 Quantiles are by nearest rank (Q_k is the sorted value at rank ceil(k n /
@@ -2165,9 +2165,14 @@ rates and per-scan tables (MS:4000100, 4000067, 4000225, 4000107, 4000185,
 the spectra read. Metrics from MS1 peaks (half-TIC MS:4000068, TIC areas
 MS:4000029, 4000155, 4000156, base peak maxima MS:4000202, 4000203) are not
 written: the fast mzML reader and the Thermo reader skip MS1 peaks, and
-reading them cost 4-46 % more run time on mzML and about 19 % on a Thermo
-`.raw`. The test reads every mzML and MGF fixture independently in Python and
-requires the same values.
+reading them cost 4-46 % more run time on mzML (measured: PXD003531 QE,
+PXD000001 with profile MS1) and about 19 % on the PXD000001 Thermo `.raw`
+(estimated from the release's `-check_header_charge`, which reads the MS1
+peaks; on the mzML that estimate gave 53 % against the measured 46 %). The
+test reads every mzML and MGF fixture independently in Python (cvParams,
+param groups, binary arrays) and requires the same values; that checks
+FASTag's reading and arithmetic against the definitions above, not the
+definitions themselves.
 
 ## Tag diversity
 

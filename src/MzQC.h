@@ -173,6 +173,8 @@ namespace FASTag::MzQC
     const std::vector<RunQC::ScanFacts>* facts = nullptr;
     const std::vector<RunQC::Collector::Ms2Extra>* ms2 = nullptr;
     const std::vector<std::string>* native_ids = nullptr;
+    /// MS:4000225 (RunQC::Collector::selectedIonKeys()); null: left out.
+    const std::vector<long long>* selected_ion_keys = nullptr;
   };
 
   /// The statistics of the phase-2 distribution metrics (stated in the file's description).

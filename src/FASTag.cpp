@@ -3514,7 +3514,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // exactly what it read before.
   const bool qc_mzqc = qc_on && FASTag::MzQC::isMzQCPath(qc_out);
   const unsigned qc_fields = (qc_on || by_analyzer ? FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS : 0u) |
-                             (qc_mzqc ? FASTag::IndexedMzMLReader::STEP0_INJECTION_TIME : 0u);
+                             (qc_mzqc ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
   std::unique_ptr<FASTag::RunQC::Collector> qc;
   if (qc_on)
   {
@@ -5127,6 +5127,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (!freader && !mreader && FASTag::needsSelectedIonTarget(loaded_here ? loaded : exp[static_cast<Size>(i)]))
       {
         if (!loaded_here) { loaded = exp[static_cast<Size>(i)]; loaded_here = true; }
+        // mzQC (MS:4000225 counts stated selected-ion m/z only): mark the precursors the target stands in for.
+        if (qc_mzqc)
+          for (Precursor& pc : loaded.getPrecursors())
+            if (!(std::isfinite(pc.getMZ()) && pc.getMZ() > 0)) pc.setMetaValue(FASTag::SELECTED_ION_ABSENT, 1);
         FASTag::useSelectedIonTarget(loaded);
         ++per_thread[tid].mz0_target;
       }
@@ -5871,6 +5875,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       run.facts = &qc->facts();
       run.ms2 = &qc->ms2Extras();
       run.native_ids = &qc->nativeIds();
+      run.selected_ion_keys = &qc->selectedIonKeys();
       std::string why;
       const std::string doc = MQ::document({run}, FASTAG_VERSION, MQ::creationDate(), why);
       if (doc.empty())
