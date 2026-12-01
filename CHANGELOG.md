@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Run QC: the ion current (qc_version 4).** With `-qc_out` FASTag now also reads the peaks of every MS1 scan
+  and reports, at the end of the TSV, `tic_area_ms1`, `tic_area_ms2`, `tic_area` (MS1 and MS2 together),
+  `base_peak_intensity_max` and the median half-TIC per level (`half_tic_median_ms1/_ms2`); the mzQC file adds
+  the matching PSI-MS terms MS:4000029, 4000030, 4000155, 4000156 (area per run quarter), 4000202, 4000203 (base
+  peak maxima per run quarter) and 4000068 (half-TIC of every spectrum). `qc_version` is 4; the earlier rows are
+  unchanged. Cost: the tagging pass skips MS1 peaks, so a `-qc_out` run reads them again: about +2 % on a Q
+  Exactive mzML with centroided MS1 (PXD003531), about +75 % on an mzML with profile MS1 (PXD000001; 6 threads,
+  other jobs running), about +19 % on a Thermo `.raw` (estimated). Runs without `-qc_out` read and write exactly
+  as before. An mzPeak input keeps no MS1 peaks: its MS1 and combined values are `n/a`.
+
 - **mzQC: ID-free metrics from the spectra read (phase 2a/2b).** With a `-qc_out <name>.mzQC` name the file also
   holds the MS2 peak density, precursor intensity and signal-to-noise distributions (quartiles, mean, sigma, Tukey
   outliers), empty MS2, run duration, distinct precursor m/z, isolation window width, MS2 frequency and quantile RT
@@ -10,8 +20,8 @@
   (MS:4000030, 4000062, 4000067, 4000100, 4000105, 4000107, 4000112-4000120, 4000126-4000140, 4000160, 4000185,
   4000192, 4000212, 4000224, 4000225). The definitions (nearest-rank quantiles, sample sigma, Tukey fences, the
   median as noise estimate) are in the file's description. A TSV name reads and writes exactly as before; the
-  `.mzQC` run takes the same time (PXD000001, 0.48 s). Metrics from MS1 peaks are not written: reading the MS1
-  peaks would add 4-46 % on mzML and about 19 % on a Thermo `.raw`. The test reads every mzML and MGF fixture
+  `.mzQC` run takes the same time (PXD000001, 0.48 s). The metrics from MS1 peaks came with qc_version 4 (the
+  entry above). The test reads every mzML and MGF fixture
   independently and requires the same values; all pass pymzqc 1.0.3.
 
 - **Run QC as mzQC 1.0.0 (`-qc_out <name>.mzQC`).** A `-qc_out` name ending in `.mzQC` (any case) writes the run QC

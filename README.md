@@ -1947,11 +1947,21 @@ names both paths (`Census: ... -> <census_out>, summary ->
 format of the census summary (section, key, value, n, description): the `run`
 rows, then section `qc` (a name ending in `.mzQC` writes mzQC instead; see
 Run QC as mzQC). Every other output is the same with or without it.
-It reads the spectra the tagging pass reads anyway, plus at most 32 profile
-spectra per analyser class and MS level for the measured resolution, so it
-adds little to a run. With `-subsample_*` every count covers the spectra read
-(`spectra_read`, `subsampled`). It cannot be combined with `-stream`.
-`qc_version` (now 3) changes when a key, its meaning or its order changes.
+It reads the spectra the tagging pass reads anyway, the peaks of every MS1
+scan for the ion current (since `qc_version` 4), and at most 32 profile
+spectra per analyser class and MS level for the measured resolution. The MS1
+peaks are what costs: the tagging pass itself skips them, so a run with
+`-qc_out` reads them again. On this Mac (M-series, 6 threads, other jobs
+running) a run with `-qc_out` took about +2 % longer than with qc_version 3 on
+a Q Exactive mzML of centroided MS1 (PXD003531, 3.7 s) and about +75 % on an
+Orbitrap Velos mzML whose 1431 MS1 are profile (PXD000001, 0.84 to 1.49 s;
+with one thread 1.8 to 4.7 s); reading the MS1 peaks of the PXD000001 Thermo
+`.raw` (vendor centroids) added about 19 % (estimated through the release's
+`-check_header_charge`, which reads them too). A run without `-qc_out` reads
+and writes exactly what it did before. With `-subsample_*` every count covers
+the spectra read (`spectra_read`, `subsampled`). It cannot be combined with
+`-stream`. `qc_version` (now 4) changes when a key, its meaning or its order
+changes; 4 added the ion current rows at the end.
 
 - **Instrument and acquisition**, from the input's run metadata, for
   large-scale QC across runs. `instrument_model`: the PSI-MS model name
@@ -2076,6 +2086,21 @@ adds little to a run. With `-subsample_*` every count covers the spectra read
   spectra are clustered in RT chunks of 300 (`redundancy_components_split`),
   which bounds time (O(300^3) per chunk) and memory (about 0.5 KB per MS2).
 
+- **Ion current** (qc_version 4), from the peaks of every MS1 and MS2 read (a
+  Thermo `.raw`: the vendor's centroids): a spectrum's TIC is its summed
+  finite intensity, its base peak the highest. `tic_area_ms1`,
+  `tic_area_ms2` and `tic_area` (MS1 and MS2 as one chromatogram, the way an
+  instrument's TIC trace shows them) are the areas under the TIC against time
+  (trapezoids, intensity x s; n = spectra with a time);
+  `base_peak_intensity_max` is the highest base peak; `half_tic_median_ms1`
+  and `_ms2` are the median half-TIC per level (the fewest peaks, most
+  intense first, holding half the TIC, over all the spectrum's peaks; small
+  when a few peaks dominate, larger for spread-out signal; the mzQC file
+  lists it per spectrum, MS:4000068). Each is `n/a` with the reason in its description when
+  it cannot be given: subsampled (it would be the sample's), an mzPeak input
+  (it keeps no MS1 peaks: the MS1 and combined rows), fewer than two
+  spectra with a time.
+
 None of these is a quality call, and none has been validated as one: the
 resolution measurement was tested on synthetic profiles of known width, the
 counts against ThermoRawFileParser's metadata on 8 Orbitrap runs, and
@@ -2147,7 +2172,11 @@ read before. The file then also holds:
 | MS:4000107 MS2 frequency in equal parts of subsequent RT (Hz) | MS2 per second in each of four equal parts of the run's time span (the term's name; its definition's "retention time quantiles" read as those parts) |
 | MS:4000185 MS2 quantile RT fraction | the time from the first MS2 to the quartile MS2 and on to the last, each over the run duration |
 | MS:4000212 MS2 total ion current (table: MS:1000285, UO:0000010) | TIC and time of every MS2 |
-| MS:4000030 area under TIC in MS2 | trapezoids over the MS2 TIC against time |
+| MS:4000030 area under TIC in MS2; MS:4000029 in MS1; MS:4000155 area under TIC (MS1 and MS2) | the TSV's `tic_area_ms2`, `tic_area_ms1`, `tic_area` |
+| MS:4000156 area under TIC RT quantiles | the area of the MS1+MS2 TIC curve (linear between spectra) in each of the four equal parts of the run's span |
+| MS:4000202 base peak intensity maximum (intensity unit) | the TSV's `base_peak_intensity_max` |
+| MS:4000203 base peak intensity maxima per time ranges (table: MS:1000505, UO:0000010 start, NCIT:C25330 duration) | the highest base peak in each of those four parts that has a spectrum |
+| MS:4000068 spectra half-TIC (table: UO:0000191 fraction, MS:1000767 native id) | every MS1 and MS2 with a TIC > 0 |
 | MS:4000105 ion injection parameters (table: MS:1000767 native id, MS:1000927 ms, MS:1000511 MS level) | every spectrum whose (first) scan states an injection time |
 | MS:4000131-4000135 MS1, MS:4000136-4000140 MS2 ion collection time quartiles, mean, sigma, outliers (ms) | mzML MS:1000927 (also through a param group; a value in seconds is converted), the Thermo trailer's "Ion Injection Time (ms)" |
 | MS:4000192 MS1 median cycle time (s) | median time between consecutive MS1 scans |
@@ -2161,19 +2190,15 @@ threshold"). A metric without data is left out (no injection time, no
 precursor intensity: MGF and the fixtures rarely state them; a Bruker `.d`
 states no injection time). With `-subsample_*` the run-wide counts, times,
 rates and per-scan tables (MS:4000100, 4000067, 4000225, 4000107, 4000185,
-4000212, 4000030, 4000105, 4000192) are left out and the distributions cover
+4000212, 4000030, 4000105, 4000192 and the ion current, MS:4000029, 4000155,
+4000156, 4000202, 4000203, 4000068) are left out and the distributions cover
 the spectra read. Known limits: a precursor intensity of 0 counts as not
 stated (OpenMS's readers cannot tell the two apart); only the first scan of a
 multi-scan spectrum gives an injection time; on OpenMS's mzML reader (used
 with `-out_spectra`) a selected ion without an m/z takes the isolation
 target and counts for MS:4000225, and only the first selected ion of each
-precursor is read. Metrics from MS1 peaks (half-TIC MS:4000068, TIC areas
-MS:4000029, 4000155, 4000156, base peak maxima MS:4000202, 4000203) are not
-written: the fast mzML reader and the Thermo reader skip MS1 peaks, and
-reading them cost 4-46 % more run time on mzML (measured: PXD003531 QE,
-PXD000001 with profile MS1) and about 19 % on the PXD000001 Thermo `.raw`
-(estimated from the release's `-check_header_charge`, which reads the MS1
-peaks; on the mzML that estimate gave 53 % against the measured 46 %). The
+precursor is read. The ion-current metrics equal the TSV's rows (see Run QC
+report; their run-time cost is stated there). The
 test reads every mzML and MGF fixture independently in Python (cvParams,
 param groups, binary arrays) and requires the same values; that checks
 FASTag's reading and arithmetic against the definitions above, not the
