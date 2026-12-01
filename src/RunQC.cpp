@@ -43,7 +43,7 @@ namespace FASTag::RunQC
     }
 
     /// A positive, finite number from a meta value of any type; NaN otherwise.
-    double positiveMeta(const MSSpectrum& s, const char* name)
+    double positiveMeta(const MetaInfoInterface& s, const char* name)
     {
       if (!s.metaValueExists(name)) return std::numeric_limits<double>::quiet_NaN();
       const DataValue& v = s.getMetaValue(name);
@@ -211,6 +211,22 @@ namespace FASTag::RunQC
     double r = positiveMeta(s, "mass resolving power");
     if (std::isnan(r)) r = positiveMeta(s, "mass resolution");
     if (std::isfinite(r)) f.stated_resolution = static_cast<float>(r);
+    if (!pcs.empty())
+    {
+      const Precursor& p = pcs.front();
+      if (std::isfinite(p.getIntensity()) && p.getIntensity() > 0) f.precursor_intensity = p.getIntensity();
+      const double w = p.getIsolationWindowLowerOffset() + p.getIsolationWindowUpperOffset();
+      if (std::isfinite(w) && w > 0) f.isolation_width = static_cast<float>(w);
+    }
+    {
+      double it = std::numeric_limits<double>::quiet_NaN();
+      for (const char* key : {"MS:1000927", "ion injection time"})
+      {
+        if (std::isnan(it)) it = positiveMeta(s, key);
+        if (std::isnan(it) && !s.getAcquisitionInfo().empty()) it = positiveMeta(*s.getAcquisitionInfo().begin(), key);
+      }
+      if (std::isfinite(it)) f.injection_time = static_cast<float>(it);
+    }
 
     if (s.metaValueExists("filter string"))
     {
@@ -904,7 +920,16 @@ namespace FASTag::RunQC
 
   void Collector::scan(std::size_t, std::size_t index, const MSSpectrum& s)
   {
-    if (index < facts_.size()) facts_[index] = factsOf(s, map_);
+    if (index >= facts_.size()) return;
+    facts_[index] = factsOf(s, map_);
+    if (extras_ && std::isfinite(facts_[index].injection_time)) native_ids_[index] = s.getNativeID();
+  }
+
+  void Collector::setExtras(bool on)
+  {
+    extras_ = on;
+    ms2_extra_.assign(on ? facts_.size() : 0, Ms2Extra{});
+    native_ids_.assign(on ? facts_.size() : 0, std::string{});
   }
 
   void Collector::ms2(std::size_t tid, std::size_t index, const MSSpectrum& s, double best_evalue,
@@ -913,6 +938,31 @@ namespace FASTag::RunQC
     if (index >= facts_.size()) return;
     Thread& t = threads_[tid];
     const ScanFacts& f = facts_[index];
+    if (extras_)
+    {
+      // mzQC phase 2: peak count, TIC and S/N of the MS2 as read.
+      Ms2Extra& e = ms2_extra_[index];
+      e.read = true;
+      e.n_peaks = static_cast<std::uint32_t>(std::min<std::size_t>(s.size(), 0xFFFFFFFFu));
+      std::vector<float> pos;
+      pos.reserve(s.size());
+      for (const auto& p : s)
+      {
+        if (!std::isfinite(p.getIntensity())) continue;  // a NaN or infinite intensity counts as a peak only
+        e.tic += p.getIntensity();
+        if (p.getIntensity() > 0) pos.push_back(p.getIntensity());
+      }
+      if (!pos.empty())
+      {
+        const float top = *std::max_element(pos.begin(), pos.end());
+        const std::size_t h = pos.size() / 2;
+        std::nth_element(pos.begin(), pos.begin() + static_cast<std::ptrdiff_t>(h), pos.end());
+        double med = pos[h];
+        if (pos.size() % 2 == 0)
+          med = (static_cast<double>(*std::max_element(pos.begin(), pos.begin() + static_cast<std::ptrdiff_t>(h))) + med) / 2;
+        e.sn = static_cast<double>(top) / med;
+      }
+    }
     ++t.ms2_read;
     const bool tagged = best_evalue <= TAG_EVALUE;
     if (tagged) ++t.ms2_tagged;

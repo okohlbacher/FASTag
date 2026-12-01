@@ -111,6 +111,7 @@ namespace FASTag
     constexpr std::string_view RESOLVING_POWER = "accession=\"MS:1000800\"";
     constexpr std::string_view MASS_RESOLUTION = "accession=\"MS:1000011\"";
     constexpr std::string_view ACTIVATION_ENERGY = "accession=\"MS:1000509\"";
+    constexpr std::string_view INJECTION_TIME = "accession=\"MS:1000927\"";
     constexpr std::string_view ARRAYS = "<binaryDataArrayList";
     constexpr std::string_view VALUE = "value";
     constexpr std::string_view UNIT = "unitAccession";
@@ -1320,6 +1321,27 @@ namespace FASTag
         if ((sc != std::string_view::npos && to_number(cv_value(xml, needle, sc, sce), v))
             || to_number(cv_value(xml, needle, 0, se), v))
           if (std::isfinite(v) && v > 0) spec.setMetaValue(name, v);
+      }
+    }
+
+    // The mzQC run QC (phase 2): the first scan's ion injection time
+    // (MS:1000927, ms; a value stated in seconds, UO:0000010, is converted),
+    // as the spectrum meta value "MS:1000927", the key OpenMS's MzMLHandler
+    // keeps the scan term under.
+    if (fields & STEP0_INJECTION_TIME)
+    {
+      std::size_t sc = has_scans ? find_before(xml, "<scan", slb + 9, sle) : std::string_view::npos;
+      while (sc != std::string_view::npos && !(sc + 5 < n && (is_name_end(xml[sc + 5]) || xml[sc + 5] == '/')))
+        sc = find_before(xml, "<scan", sc + 5, sle);
+      if (sc != std::string_view::npos)
+      {
+        const std::size_t sce = std::min(find_or(xml, "<scanWindowList", sc, sle), find_or(xml, "</scan>", sc, sle));
+        double v = 0;
+        if (to_number(cv_value(xml, INJECTION_TIME, sc, sce), v) && std::isfinite(v) && v > 0)
+        {
+          if (cv_value(xml, INJECTION_TIME, sc, sce, UNIT) == "UO:0000010") v *= 1000.0;
+          spec.setMetaValue("MS:1000927", v);
+        }
       }
     }
 

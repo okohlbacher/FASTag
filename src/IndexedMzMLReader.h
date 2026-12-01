@@ -198,6 +198,9 @@ namespace FASTag
       /// (MS:1000800) or mass resolution (MS:1000011) of the scan or the
       /// spectrum as the meta values "mass resolving power" / "mass resolution".
       STEP0_SCAN_EXTRAS = 1u << 6,
+      /// The mzQC run QC (phase 2), not part of ALL_FIELDS: the first scan's
+      /// ion injection time (MS:1000927, in ms) as the meta value "MS:1000927".
+      STEP0_INJECTION_TIME = 1u << 7,
       /// What the tagging loop reads: the type (-pick_profile), activation
       /// and filter string (IonSeries::activationClass, -digest_out) and the
       /// possible charges (precursor hypotheses, the no-charge warning).
