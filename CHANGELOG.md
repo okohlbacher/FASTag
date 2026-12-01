@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.16.9 (2026-12-01)
 
 - **Desktop app: runs only the FASTag program of its own version (owner decision 19).** At start-up, and again
   whenever its window gets the focus, the app reads `FASTag --version` and requires exactly its own version: the
@@ -18,6 +18,10 @@
   results stay unchanged for a program older than 1.16.6. A History Re-run sends the recorded settings as they
   are. History records and result tables written by earlier versions are read as before. Output is unchanged.
 
+- **CI: a Mac Studio as a fallback macOS runner (#191).** When GitHub has no macOS runner, `tools/macos-fallback.sh` re-dispatches a run's
+  macOS build and test jobs to a self-hosted runner (owner dispatch only, never for pull requests, pushes or tags). Signing,
+  notarization and release candidates stay on GitHub-hosted runners; the candidate manifest refuses anything else. `doc/CI.md`.
+- **CI: SignPath signing action 3.0 → 3.2 (#194).**
 ## 1.16.8 (2026-11-30)
 
 - **Desktop app on Windows: Cancel and "Cancel run and quit" let the run roll back (#173).** On macOS and Linux

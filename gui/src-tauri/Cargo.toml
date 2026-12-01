@@ -1,6 +1,6 @@
 [package]
 name = "fastag"
-version = "1.16.8"
+version = "1.16.9"
 description = "FASTag desktop GUI"
 authors = ["Oliver Kohlbacher and contributors"]
 license = "MIT"
