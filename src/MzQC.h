@@ -175,6 +175,10 @@ namespace FASTag::MzQC
     const std::vector<std::string>* native_ids = nullptr;
     /// MS:4000225 (RunQC::Collector::selectedIonKeys()); null: left out.
     const std::vector<long long>* selected_ion_keys = nullptr;
+    /// qc_version 4: the ion current (Collector::ionCurrent(), the TSV's values) and the per-spectrum
+    /// peak statistics (Collector::peakStats(), for the half-TIC table); null: left out.
+    const RunQC::Collector::IonCurrent* ion = nullptr;
+    const std::vector<RunQC::Collector::PeakStats>* peak_stats = nullptr;
   };
 
   /// The statistics of the phase-2 distribution metrics (stated in the file's description).
