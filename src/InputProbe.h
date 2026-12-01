@@ -29,6 +29,7 @@
 #include "Acquisition.h"
 #include "Centroid.h"
 #include "FASTagger.h"
+#include "Json.h"
 #include "RunQC.h"
 
 #include <OpenMS/KERNEL/MSSpectrum.h>
@@ -46,34 +47,9 @@ namespace FASTag::Probe
 
   // ---- JSON ---------------------------------------------------------------
 
-  /**
-    @brief Encodes @p s as a JSON string literal.
-
-    Quotes, backslash and control bytes are escaped; other bytes are copied as
-    they are (FASTag's readers hand over text that is valid UTF-8 or sanitised).
-
-    @param[in] s the text to encode
-    @return the quoted, escaped JSON string
-  */
-  std::string jsonString(std::string_view s);
-  /**
-    @brief Appends @p v to @p buf as a JSON number in shortest round-trip form.
-
-    Appends null when @p v is not finite, and 0 for both +0 and -0.
-
-    @param[in,out] buf the buffer appended to
-    @param[in] v the value
-  */
-  void appendJsonNumber(std::string& buf, double v);
-  /**
-    @brief Appends @p v to @p buf as a JSON number in shortest round-trip form (float precision).
-
-    Appends null when @p v is not finite, and 0 for both +0 and -0.
-
-    @param[in,out] buf the buffer appended to
-    @param[in] v the value
-  */
-  void appendJsonNumber(std::string& buf, float v);
+  // The string and number encoders, shared with the mzQC writer (src/Json.h).
+  using Json::appendJsonNumber;
+  using Json::jsonString;
 
   /**
     @brief One JSON object, fields in insertion order.
