@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.16.9 (2026-12-01)
+## 1.16.10 (2026-12-01)
 
 - **Desktop app: a History Re-run repeats Setup's checks (owner decision 20).** Before, a Re-run replayed the
   recorded run with only its files looked up. Now it goes through the checks of Setup's Run, on the recorded
@@ -13,6 +13,12 @@
   Setup shows them); no answer given for the original run is reused. An input that changes, or a FASTag program
   that is replaced, while the question is open starts nothing. The Re-run keeps the input check it was checked with as its Run QC snapshot
   (decision 18). It applies to every History row, a batch job's included. Output is unchanged.
+- **Tests: no early-exit pipes under `pipefail` (#197).** `grep -q` closing a pipe early let the writer die of SIGPIPE,
+  which read as "no match" and made `tolerance_by_analyzer_cli_test` flaky on macOS. The checks now use here-strings or
+  `grep -c`. Output is unchanged.
+
+## 1.16.9 (2026-12-01)
+
 - **Desktop app: runs only the FASTag program of its own version (owner decision 19).** At start-up, and again
   whenever its window gets the focus, the app reads `FASTag --version` and requires exactly its own version: the
   same x.y.z and the same pre-release suffix when there is one (build metadata after `+` does not count), so a
