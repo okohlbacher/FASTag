@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.17.0 (2026-12-01)
 
 - **Run QC: the ion current (qc_version 4).** With `-qc_out` FASTag now also reads the peaks of every MS1 scan
   and reports, at the end of the TSV, `tic_area_ms1`, `tic_area_ms2`, `tic_area` (every spectrum together),
