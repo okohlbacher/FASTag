@@ -31,6 +31,7 @@ import { settingText } from './plan'
 import { importReport, iniToValues, parseIni, parsePresetFile, presetFileText } from './iniImport'
 import { defaultOut } from '../app/paths'
 import { LANDING_TASK } from './tasks'
+import { valuesOfParams } from '../inspector/preRun'
 
 // Initial form state IS the tool's own defaults, straight from the manifest.
 export function initialValues(): Record<string, ParamValue> {
@@ -545,13 +546,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     const task = workflow ? taskById(workflow) : undefined
     const o: Origin = task ? { kind: 'builtin', id: task.id } : DEFAULTS
     const ov = startValues(baseOf(o), runOut)
-    const v: Record<string, ParamValue> = initialValues()
-    for (const [name, x] of Object.entries(params)) {
-      if (!RENDERED.includes(name)) continue
-      if (typeof x === 'string' || typeof x === 'boolean') v[name] = x
-      else if (typeof x === 'number') v[name] = String(x)
-      else if (Array.isArray(x) && x.every((i) => typeof i === 'string')) v[name] = x as string[]
-    }
+    const v = valuesOfParams(params)
     // A workflow whose database reports wait for a database (Mass-shift
     // survey, dbOptional) ran them off when it had none: they come back
     // waiting, as the workflow starts (database-1), so choosing a database

@@ -28,6 +28,8 @@ import { buildSummary } from './batchSummary'
 import { useBatchData } from './useBatchSummary'
 import { createLogStore, type LogStore } from './logStore'
 import { NOTE_LINE, refusalOf } from '../inspector/checks'
+import { NotStarted, preRunChecks, type RunAsk } from '../inspector/preRun'
+import { inputCheckOf } from '../results/qcModel'
 import {
   activeJob,
   createRunState,
@@ -500,13 +502,16 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // While the overwrite question is open, no other run starts: a second
   // Run (a shortcut, the menu) would ask again over the pending question.
   const asking = useRef(false)
-  const askOverwrite = (files: string[]): Promise<boolean> => {
+  // @p asks: a History Re-run's red flags and warnings (decision 20), asked
+  // in the same question, with or without files to replace.
+  const askOverwrite = (files: string[], asks: RunAsk[] = []): Promise<boolean> => {
     asking.current = true
     return new Promise<boolean>((answer) =>
       dispatch({
         type: 'ASK',
         ask: {
           files,
+          ...(asks.length ? { asks } : {}),
           answer: (yes) => {
             asking.current = false
             answer(yes)
@@ -574,8 +579,9 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       cancelled.current = false
       // With the input check's answer on the input now (a batch job's too,
       // taken as its job starts): none when the check has not answered.
+      // A Re-run brings the input check it was checked with (decision 20).
       const base = call ?? withWorkflow(runParams(inFile, outFile, overrides))
-      const check = hooks.inputCheck?.(inFile, typeof base['batch'] === 'string') ?? null
+      const check = (base['inputCheck'] as InputCheck | undefined) ?? hooks.inputCheck?.(inFile, typeof base['batch'] === 'string') ?? null
       const sent = check ? { ...base, inputCheck: check } : base
       // The backend replaces only the files the question named (approved).
       const params = overwrite ? { ...sent, overwrite: true, ...(approved ? { approved } : {}) } : sent
@@ -776,8 +782,12 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
 
   // A History Re-run (GUI-DESIGN 3 S9, 6.5): the recorded run of @p id
   // again, with the parameters it was sent (history_rerun), not the form's,
-  // so its command line is the recorded one. Like Run: the overwrite
-  // question, then Results. False when it did not start.
+  // so its command line is the recorded one. It is checked as Setup checks
+  // Run (owner decision 20), on its files and the install as they are now:
+  // a check that blocks starts nothing and History says why (NotStarted);
+  // its red flags and warnings, and the outputs it would replace, are asked
+  // again in the run question. No answer of the run it repeats is reused.
+  // Then Results. False when it did not start.
   async function rerun(id: string): Promise<boolean> {
     if (running || batchRunning || checking.current || asking.current) return false
     const call = await window.fastag.historyRerun(id)
@@ -788,15 +798,27 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // queued in the batch is the batch's (review round 2), and its spectra
     // and the files it reads must be where they were (rounds 1 and 2).
     if (jobs.some((j) => j.input === inFile))
-      throw new Error(`Not started: ${baseName(inFile)} is queued in the batch. Run the batch, or remove the file from the queue first.`)
-    // Resolved as the CLI reads them (review round 5: a relative database).
-    const gone = await missingReads([call])
-    if (gone.length)
-      throw new Error(`Not started: ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not there (moved or deleted?). Move ${gone.length === 1 ? 'it' : 'them'} back, or choose ${gone.length === 1 ? 'it' : 'them'} again in Setup.`)
-    // Setup's checks (settings, input check) passed or were answered when
-    // the recorded run started. The FASTag program is the app's own version
-    // (decision 19): the backend refuses any other before it starts.
-    return single(inFile, outFile, call)
+      throw new NotStarted(`Not started: ${baseName(inFile)} is queued in the batch. Run the batch, or remove the file from the queue first.`, false)
+    // Held while it is checked: a Run or another Re-run meanwhile waits.
+    checking.current = true
+    let verdict
+    try {
+      // Resolved as the CLI reads them (review round 5: a relative database).
+      const gone = await missingReads([call])
+      if (gone.length)
+        throw new NotStarted(`Not started: ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not there (moved or deleted?). Move ${gone.length === 1 ? 'it' : 'them'} back, or choose ${gone.length === 1 ? 'it' : 'them'} again in Setup.`, true)
+      verdict = await preRunChecks(call)
+    } finally {
+      checking.current = false
+    }
+    if (verdict.blocks.length) {
+      const more = verdict.blocks.length - 1
+      throw new NotStarted(`Not started: ${verdict.blocks[0]}${more ? ` (and ${more} more ${more === 1 ? 'check' : 'checks'})` : ''}`, true)
+    }
+    // The FASTag program is the app's own version (decision 19): the
+    // backend refuses any other before it starts (App rerunIfRunnable says so first).
+    const check = inputCheckOf(inFile, verdict.report)
+    return single(inFile, outFile, check ? { ...call, inputCheck: check } : call, undefined, undefined, verdict.asks)
   }
 
   // One run of @p call (input @p inFile, tags @p outFile): Run, an
@@ -806,7 +828,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     outFile: string,
     call: Record<string, unknown>,
     beforeStart?: () => void,
-    changed?: string[]
+    changed?: string[],
+    asks: RunAsk[] = []
   ): Promise<boolean> {
     if (checking.current || asking.current) return false
     checking.current = true
@@ -822,7 +845,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       checking.current = false
     }
     const overwrite = existing.length > 0
-    if (overwrite && !(await askOverwrite(existing))) return false
+    if ((overwrite || asks.length > 0) && !(await askOverwrite(existing, asks))) return false
     // Held until the run has started (review round 4): a second Run while
     // the files are looked up again waits, as during the outputs check.
     checking.current = true

@@ -10,16 +10,13 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ParamValue } from '../ParamField'
-import { PARAM_BY_NAME } from '../paramLayout'
 import { capabilitiesOf, NO_CAPABILITIES, type CliCapabilities } from './capabilities'
-import { preStartChecks, shippedDataNeeds, type Check, type PreStart } from './checks'
-import { parseProbe, type ProbeFasta, type ProbeReport } from './probe'
+import { shippedDataNeeds, type Check, type PreStart } from './checks'
+import type { ProbeFasta, ProbeReport } from './probe'
+import { inputChecks, probeFasta, probeSpectra, wantsFasta, type Probed } from './preRun'
 import type { DataStatus, TaxonomyStatus } from '../types'
 
-interface Probed {
-  report?: ProbeReport
-  error?: string
-}
+export { probeableFasta } from './preRun'
 
 export interface Inspector {
   caps: CliCapabilities | null
@@ -46,22 +43,6 @@ export interface Inspector {
 
 /// How long the FASTA field must stay unchanged before it is probed.
 export const FASTA_PROBE_DELAY_MS = 700
-
-const FASTA_FORMATS = PARAM_BY_NAME.get('fasta')?.formats ?? ['fasta', 'fa', 'faa']
-/// An absolute path that names a FASTA file by its extension (the manifest's
-/// formats of -fasta), so a half-typed path is not probed.
-export function probeableFasta(f: string): boolean {
-  if (!(f.startsWith('/') || /^[A-Za-z]:[\\/]/.test(f) || f.startsWith('\\\\'))) return false
-  const ext = /\.([A-Za-z0-9]+)(?:\.gz)?$/.exec(f)?.[1]?.toLowerCase()
-  return !!ext && FASTA_FORMATS.includes(ext)
-}
-
-const whyFailed = (r: { supported: boolean; ok: boolean; timed_out: boolean; code: number | null; reason: string | null }): string =>
-  !r.supported
-    ? (r.reason ?? 'not supported')
-    : r.timed_out
-      ? (r.reason ?? 'timed out')
-      : `exit code ${r.code ?? '?'}${r.reason ? `: ${r.reason}` : ''}`
 
 const fastaKey = (input: string, fasta: string): string => `${input}\u0000${fasta}`
 
@@ -147,10 +128,7 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
       if (inFlight.current === input) inFlight.current = null
       setProbes((m) => ({ ...m, [input]: p }))
     }
-    window.fastag
-      .probeInput(input, null)
-      .then((r) => settle(r.supported && r.ok ? { report: parseProbe(r.stdout) } : { error: whyFailed(r) }))
-      .catch((e: unknown) => settle({ error: e instanceof Error ? e.message : String(e) }))
+    void probeSpectra(input).then(settle)
     return () => {
       live = false
       if (inFlight.current === input) inFlight.current = null
@@ -160,19 +138,12 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
 
   // The FASTA: debounced, and only a path that names a FASTA file.
   const fk = fastaKey(input, fasta)
-  const wantFasta = !!input && !!caps?.probeInput && caps?.options.includes('fasta') === true && probeableFasta(fasta)
+  const wantFasta = !!input && wantsFasta(caps, fasta)
   useEffect(() => {
     if (!wantFasta) return
     let live = true
     const t = setTimeout(() => {
-      window.fastag
-        .probeInput(input, fasta)
-        .then((r) => {
-          if (!live) return
-          const rep = r.supported && r.ok ? parseProbe(r.stdout) : null
-          setFastas((m) => ({ ...m, [fk]: rep?.status === 'ok' ? (rep.fasta ?? null) : null }))
-        })
-        .catch(() => live && setFastas((m) => ({ ...m, [fk]: null })))
+      void probeFasta(input, fasta).then((rec) => live && setFastas((m) => ({ ...m, [fk]: rec })))
     }, FASTA_PROBE_DELAY_MS)
     return () => {
       live = false
@@ -182,26 +153,11 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
 
   const probed = probes[input]
   const fastaRecord = wantFasta ? fastas[fk] : undefined
-  const pre = useMemo<PreStart>(() => {
-    if (!input) {
-      // No file: only the checks of the settings.
-      const s = preStartChecks({ input, values, supported: false, probe: null, taxonomy, data })
-      return { ...s, notChecked: null }
-    }
-    const report = probed?.report
-    return preStartChecks({
-      input,
-      values,
-      // Not known yet: the probe is pending, never "not checked".
-      supported: caps ? caps.probeInput : true,
-
-      // The FASTA record comes from its own probe only.
-      probe: report ? { ...report, fasta: fastaRecord ?? undefined } : null,
-      probeError: probed?.error ?? null,
-      taxonomy,
-      data
-    })
-  }, [input, values, caps, probed, fastaRecord, taxonomy, data])
+  // The same checks a History Re-run runs (preRun.ts, decision 20).
+  const pre = useMemo<PreStart>(
+    () => inputChecks({ input, values, caps, probed, fasta: fastaRecord, taxonomy, data }),
+    [input, values, caps, probed, fastaRecord, taxonomy, data]
+  )
 
   const isAnswered = useCallback((id: string) => answered.has(`${input} ${id}`), [answered, input])
   const blocks = pre.checks.filter((c) => c.level === 'block')

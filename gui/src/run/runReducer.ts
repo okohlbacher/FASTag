@@ -19,6 +19,7 @@ import { baseName, type Report } from '../digestReport'
 import { addJobs, renameJobs, type BatchJob } from './batch'
 import { refusalOf } from '../inspector/checks'
 import type { Refusal } from '../inspector/checks'
+import type { RunAsk } from '../inspector/preRun'
 import { createLogStore, type LogStore } from './logStore'
 import type { TableGen, TablePaths } from '../results/tables'
 import type { WorkflowKind, WorkflowReports } from '../results/workflowReports'
@@ -178,8 +179,11 @@ export interface Job {
 }
 
 export interface OverwriteAsk {
-  // The outputs the run would replace.
+  // The outputs the run would replace (none: only the checks are asked about).
   files: string[]
+  // A History Re-run's red flags and warnings (owner decision 20): the
+  // checks Setup shows before Run, on the files as they are now.
+  asks?: RunAsk[]
   answer: (yes: boolean) => void
 }
 

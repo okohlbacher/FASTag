@@ -765,6 +765,7 @@ build, WebKitGTK and WebView2 are judged by the same code.
 | GUI-RT-04 | History: Re-run sends the recorded params; Settings into form |
 | GUI-RT-05 | Copy command line = the argv Run starts = History argv |
 | GUI-RT-06 | Last-used session offered at start |
+| GUI-RT-07 | History Re-run repeats Setup's checks on the files as they are now (decision 20): unchanged inputs start; a missing input, a block of the input check or settings FASTag refuses start nothing and History says why with Open its settings in Setup; red flags (ion trap), D-03 and outputs to overwrite are asked again, never answered from the original run; a batch job's row is checked on its own file |
 
 ### 7.6 Keyboard, accessibility, themes, window sizes
 

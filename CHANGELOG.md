@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Desktop app: a History Re-run repeats Setup's checks (owner decision 20).** Before, a Re-run replayed the
+  recorded run with only its files looked up. Now it goes through the checks of Setup's Run, on the recorded
+  settings and on the files and the install as they are now: the input is there and readable, the input check
+  runs again (ion-trap and analyser red flags, the raw DIA refusal, the FASTA), settings FASTag would refuse
+  (a database the placements or the shortlist need, and the other combinations Setup holds Run for), the
+  taxonomy index and the shipped data, D-03 (no E-value cutoff and no tag limit), and the version of the FASTag
+  program (decision 19). A check that blocks starts nothing: History says why in one line and offers **Open its
+  settings in Setup**. Red flags, warnings and existing outputs are asked again in one question; no answer given
+  for the original run is reused. The Re-run keeps the input check it was checked with as its Run QC snapshot
+  (decision 18). It applies to every History row, a batch job's included. Output is unchanged.
 - **Desktop app: runs only the FASTag program of its own version (owner decision 19).** At start-up, and again
   whenever its window gets the focus, the app reads `FASTag --version` and requires exactly its own version: the
   same x.y.z and the same pre-release suffix when there is one (build metadata after `+` does not count), so a

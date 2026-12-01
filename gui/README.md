@@ -320,8 +320,13 @@ record). Copy command
 copies the command line exactly as the run was started, with the outputs at
 their final paths; a cancelled or failed run is marked incomplete and does
 not open. Re-run starts the recorded run again with the parameters it was
-sent (not the form's), so its command line is the recorded one; it asks
-before overwriting like any run. Delete record asks first and keeps its
+sent (not the form's), so its command line is the recorded one. It is
+checked as Setup's Run is, on the files and the install as they are now
+(owner decision 20, `inspector/preRun.ts`, the same checks the inspector
+runs): a check that blocks starts nothing and History says why, with Open
+its settings in Setup; red flags, warnings (D-03 too) and the outputs it
+would replace are asked again in one question, never answered from the run
+it repeats. Delete record asks first and keeps its
 files; the record of a run that did not finish is kept while it alone marks
 a file that run left behind as incomplete. Run moves to
 Results; the first file of a batch moves to Batch. The progress pill in the

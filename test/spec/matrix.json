@@ -5722,6 +5722,23 @@
    ]
   },
   {
+   "id": "GUI-RT-07",
+   "title": "History Re-run repeats Setup's checks on the files as they are now (decision 20): blocks start nothing, History says why; red flags, D-03 and overwrites are asked again",
+   "tests": [
+    "vitest:shell/rerunChecks.app.test.tsx#unchanged inputs",
+    "vitest:shell/rerunChecks.app.test.tsx#an input that is gone",
+    "vitest:shell/rerunChecks.app.test.tsx#an input that now reads as ion trap",
+    "vitest:shell/rerunChecks.app.test.tsx#outputs that exist: the overwrite question is asked",
+    "vitest:shell/rerunChecks.app.test.tsx#D-03",
+    "vitest:shell/rerunChecks.app.test.tsx#a check that blocks (raw DIA)",
+    "vitest:shell/rerunChecks.app.test.tsx#settings FASTag would refuse",
+    "vitest:shell/rerunChecks.app.test.tsx#a batch of two files, one of them bad now",
+    "pw:rerun-checks.spec.ts#asks the red flag again",
+    "pw:rerun-checks.spec.ts#whose input is gone is not started",
+    "pw:rerun-checks.spec.ts#(D-03) asks before it starts"
+   ]
+  },
+  {
    "id": "GUI-K-01",
    "title": "Keyboard: views (Cmd/Ctrl+1..4), parameter search (Cmd/Ctrl+K, /), Help (F1), Escape",
    "tests": [

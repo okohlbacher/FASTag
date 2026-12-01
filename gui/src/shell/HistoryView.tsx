@@ -23,6 +23,7 @@ import './shell-f1.css'
 import PageHeader from './PageHeader'
 import EmptyState from './EmptyState'
 import RowMenu, { type RowMenuItem } from './RowMenu'
+import { NotStarted } from '../inspector/preRun'
 
 /// Why a run failed, in the Batch view's words (m5): FASTag's refusal of
 /// raw DIA input exits 11 (inspector/checks.ts refusalOf).
@@ -104,7 +105,9 @@ export function recordOutputs(r: RunRecord, out: string): ResolvedOutputs {
 type Note =
   | { kind: 'settings'; input: string; undo: () => void }
   | { kind: 'deleted'; input: string }
-  | { kind: 'error'; text: string }
+  | { kind: 'error'; text: string; setup?: { r: RunRecord; out: string } }
+  // A Re-run is being checked (decision 20: the checks of Setup's Run).
+  | { kind: 'checking'; id: string; input: string }
 
 // What Copy command said: copied, or refused by the clipboard.
 interface Copied {
@@ -127,7 +130,8 @@ export interface HistoryViewProps {
   // @p workflow: the run's own (RunRecord.workflow), null for a record
   // made before workflows were recorded.
   onSettings(input: string, out: string, params: Record<string, unknown>, workflow?: string | null): () => void
-  // Start the recorded run @p id again (useRun.rerun).
+  // Start the recorded run @p id again (useRun.rerun), checked as Setup's
+  // Run is (decision 20). Rejects with why it did not start (NotStarted).
   onRerun(id: string): Promise<unknown>
   onGoSetup(): void
 }
@@ -245,6 +249,18 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
     setNote({ kind: 'settings', input: r.input, undo })
   }
 
+  // Re-run, checked first (decision 20): while the checks read the files
+  // the note says so; a check that blocks is said in one line, with the
+  // run's settings to open in Setup when Setup shows how to fix it.
+  function rerun(r: RunRecord, out: string): void {
+    setNote({ kind: 'checking', id: r.id, input: r.input })
+    p.onRerun(r.id).then(
+      () => setNoteOnly((n) => (n?.kind === 'checking' && n.id === r.id ? null : n)),
+      (e: unknown) =>
+        setNote({ kind: 'error', text: e instanceof Error ? e.message : String(e), ...(e instanceof NotStarted && e.inSetup ? { setup: { r, out } } : {}) })
+    )
+  }
+
   // What More lists for @p r (RowMenu), in this order; Delete record last,
   // apart.
   function rowItems(r: RunRecord, out: string | null, finished: boolean): RowMenuItem[] {
@@ -253,7 +269,7 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
     items.push({ label: 'Copy command', title: shellLine(r.argv), onSelect: () => copy(r) })
     if (r.params && out) {
       items.push({ label: 'Use these settings', disabled: busy, onSelect: () => settings(r, out) })
-      items.push({ label: 'Re-run', disabled: busy, onSelect: () => void p.onRerun(r.id).catch(fail) })
+      items.push({ label: 'Re-run', disabled: busy || note?.kind === 'checking', onSelect: () => rerun(r, out) })
     }
     items.push({ label: 'Delete record', action: 'delete', separatorBefore: true, onSelect: () => setConfirming(r.id) })
     return items
@@ -295,6 +311,23 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
         )}
         {note?.kind === 'deleted' && <>The record of {baseName(note.input)} was deleted; its files were kept.</>}
         {note?.kind === 'error' && <span className="warn">{note.text}</span>}
+        {note?.kind === 'error' && note.setup && (
+          <>
+            {' '}
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                const { r, out } = note.setup!
+                settings(r, out)
+                p.onGoSetup()
+              }}
+            >
+              Open its settings in Setup
+            </button>
+          </>
+        )}
+        {note?.kind === 'checking' && <>Checking {baseName(note.input)} before the re-run…</>}
         {copied && (
           <span className="history-copied">
             {note && ' '}
