@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <limits>
 #include <map>
 #include <string>
 #include <vector>
@@ -373,6 +374,117 @@ namespace
     CHECK(has(doc, "Q\xC3\xA9xactive \xF0\x9F\x94\xAC"), "valid UTF-8 kept");
   }
 
+  void testStats()
+  {
+    namespace S = M::Stats;
+    // Nearest rank: ceil(k n / 4) of 1..8 -> ranks 2, 4, 6.
+    CHECK(S::quartiles({8, 1, 7, 2, 6, 3, 5, 4}) == (std::vector<double>{2, 4, 6}), "quartiles of 1..8");
+    CHECK(S::quartiles({5}) == (std::vector<double>{5, 5, 5}), "quartiles of one value");
+    CHECK(S::quartiles({1, 2, 3}) == (std::vector<double>{1, 2, 3}), "quartiles of 1..3");
+    CHECK(S::quartiles({}).empty(), "quartiles of none");
+    CHECK(S::median({3, 1, 2}) == 2 && S::median({4, 1, 3, 2}) == 2.5 && std::isnan(S::median({})), "median");
+    CHECK(S::mean({1, 2, 3, 4}) == 2.5 && std::isnan(S::mean({})), "mean");
+    CHECK(std::abs(S::sigma({2, 4, 4, 4, 5, 5, 7, 9}) - std::sqrt(32.0 / 7)) < 1e-12, "sample sigma");
+    CHECK(std::isnan(S::sigma({1})), "sigma of one value");
+    // 1..8 plus 100 and -50: Q1 2? n = 10 -> ranks 3, 5, 8 of sorted {-50,1..8,100}: 2, 4, 7; IQR 5; fences -5.5, 14.5.
+    const auto [lo, hi] = S::outliers({1, 2, 3, 4, 5, 6, 7, 8, 100, -50, 100});
+    CHECK(lo == (std::vector<double>{-50}) && hi == (std::vector<double>{100, 100}), "Tukey outliers, ties kept (%zu, %zu)",
+          lo.size(), hi.size());
+  }
+
+  void testPhase2()
+  {
+    namespace Q = FASTag::RunQC;
+    // MS1 at 0, 10, 20 s (injection 50, 60, 70 ms); MS2 at 2..8 and 12..18 s.
+    std::vector<Q::ScanFacts> facts;
+    std::vector<Q::Collector::Ms2Extra> extra;
+    std::vector<std::string> ids;
+    for (int c = 0; c < 3; ++c)
+    {
+      Q::ScanFacts f;
+      f.valid = true;
+      f.ms_level = 1;
+      f.rt = 10.0 * c;
+      f.injection_time = 50.0f + 10.0f * c;
+      facts.push_back(f);
+      extra.push_back({});
+      ids.push_back("scan=" + std::to_string(facts.size()));
+      if (c == 2) break;
+      for (int k = 1; k <= 4; ++k)
+      {
+        Q::ScanFacts g;
+        g.valid = true;
+        g.ms_level = 2;
+        g.rt = 10.0 * c + 2 * k;
+        g.precursor_mz = 400.004 + (k == 2 ? 0.0 : k);  // 401.004, 400.004, 403.004, 404.004: 4 distinct in both cycles
+        g.precursor_intensity = 1000.0f * k;
+        g.isolation_width = k == 4 ? 4.0f : 2.0f;
+        g.injection_time = 20.0f;
+        facts.push_back(g);
+        Q::Collector::Ms2Extra e;
+        e.read = true;
+        e.n_peaks = c == 0 && k == 1 ? 0 : 10u * k;
+        e.tic = e.n_peaks == 0 ? 0.0 : 100.0 * k;
+        e.sn = e.n_peaks == 0 ? std::numeric_limits<double>::quiet_NaN() : 2.0 * k;
+        extra.push_back(e);
+        ids.push_back("scan=" + std::to_string(facts.size()));
+      }
+    }
+    M::Run r;
+    r.path = "/d/run.mzML";
+    r.rows = qcRows(3, 8, {{2, 8}}, "n/a", "n/a", false);
+    r.facts = &facts;
+    r.ms2 = &extra;
+    r.native_ids = &ids;
+    std::string err;
+    const std::string doc = M::document({r}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    CHECK(err.empty() && balancedJson(doc), "phase-2 document: %s", err.c_str());
+    const auto metric = [&](const std::string& acc) {
+      const std::size_t p = doc.find("\"accession\": \"" + acc + "\"");
+      if (p == std::string::npos) return std::string();
+      const std::size_t v = doc.find("\"value\": ", p);
+      return doc.substr(v + 9, doc.find('\n', v) - v - 9);
+    };
+    CHECK(metric("MS:4000100") == "1,", "empty MS2: %s", metric("MS:4000100").c_str());
+    CHECK(metric("MS:4000067") == "20,", "run duration: %s", metric("MS:4000067").c_str());
+    CHECK(metric("MS:4000225") == "4,", "distinct precursor m/z: %s", metric("MS:4000225").c_str());
+    CHECK(metric("MS:4000224") == "2,", "median isolation width: %s", metric("MS:4000224").c_str());
+    CHECK(metric("MS:4000062") == "[10, 20, 30],", "density quartiles: %s", metric("MS:4000062").c_str());
+    CHECK(metric("MS:4000116") == "[1000, 2000, 3000],", "precursor intensity quartiles: %s", metric("MS:4000116").c_str());
+    CHECK(metric("MS:4000160") == "[1000, 4000]", "precursor intensity range: %s", metric("MS:4000160").c_str());
+    // 20 s in quarters of 5 s, two MS2 each: 0.4 Hz.
+    CHECK(metric("MS:4000107") == "[0.4, 0.4, 0.4, 0.4],", "MS2 frequency: %s", metric("MS:4000107").c_str());
+    // First MS2 at 2 s; the MS2 at ranks 2, 4, 6, 8 of 8 (4, 8, 14, 18 s); each step over 20 s.
+    CHECK(metric("MS:4000185") == "[0.1, 0.2, 0.3, 0.2],", "MS2 quantile RT fraction: %s", metric("MS:4000185").c_str());
+    CHECK(metric("MS:4000192") == "10,", "MS1 cycle time: %s", metric("MS:4000192").c_str());
+    CHECK(metric("MS:4000131") == "[50, 60, 70],", "MS1 injection quartiles: %s", metric("MS:4000131").c_str());
+    CHECK(metric("MS:4000136") == "[20, 20, 20],", "MS2 injection quartiles: %s", metric("MS:4000136").c_str());
+    CHECK(has(doc, "\"MS:1000767\": [\"scan=1\"") && has(doc, "\"MS:1000511\": [1, 2, 2, 2, 2, 1"), "injection table");
+    CHECK(has(doc, "\"MS:1000285\": [0, 200, 300, 400, 100, 200, 300, 400]"), "MS2 TIC table");
+    CHECK(has(doc, "\"accession\": \"MS:4000030\""), "area under the MS2 TIC");
+    CHECK(has(doc, "Tukey") && has(doc, "nearest rank"), "the description defines the statistics");
+    // Units as the CV states them.
+    const auto unit = [&](const std::string& acc) {
+      const std::size_t p = doc.find("\"accession\": \"" + acc + "\"");
+      const std::size_t e = doc.find("\n          }", p);
+      const std::size_t u = doc.find("\"unit\"", p);
+      return u < e ? doc.substr(doc.find("\"accession\"", u) + 14, 10) : std::string("none");
+    };
+    CHECK(unit("MS:4000062") == "UO:0000189" && unit("MS:4000112") == "none" && unit("MS:4000116") == "MS:1000043" &&
+              unit("MS:4000160") == "none" && unit("MS:4000107") == "UO:0000106" && unit("MS:4000224") == "MS:1000040" &&
+              unit("MS:4000136") == "UO:0000028",
+          "units: %s %s %s %s %s %s %s", unit("MS:4000062").c_str(), unit("MS:4000112").c_str(), unit("MS:4000116").c_str(),
+          unit("MS:4000160").c_str(), unit("MS:4000107").c_str(), unit("MS:4000224").c_str(), unit("MS:4000136").c_str());
+    // Subsampled: distributions kept, run-wide metrics left out.
+    r.rows = qcRows(3, 8, {{2, 8}}, "n/a", "n/a", true);
+    const std::string sdoc = M::document({r}, "1.2.3", "2026-12-01T00:00:00Z", err);
+    for (const char* acc : {"MS:4000100", "MS:4000067", "MS:4000225", "MS:4000107", "MS:4000185", "MS:4000212",
+                            "MS:4000030", "MS:4000105", "MS:4000192"})
+      CHECK(!has(sdoc, std::string("\"") + acc + "\""), "subsampled: %s left out", acc);
+    CHECK(has(sdoc, "\"MS:4000062\"") && has(sdoc, "\"MS:4000131\"") && has(sdoc, "per-scan tables are left out"),
+          "subsampled: distributions kept");
+  }
+
   void testDate()
   {
     setEnv("SOURCE_DATE_EPOCH", "0");
@@ -400,6 +512,8 @@ int main()
   testRepresentation();
   testDocument();
   testEdges();
+  testStats();
+  testPhase2();
   testDate();
   if (failures)
   {
