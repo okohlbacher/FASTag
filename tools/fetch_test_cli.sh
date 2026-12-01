@@ -69,7 +69,7 @@ find_run() {
     return 0
   fi
   gh run list -R "$REPO" --workflow "$WF" --branch "$REF" --status success --limit 20 --json databaseId -q '.[].databaseId' | while read -r id; do
-    if gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" | grep -q .; then
+    if gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" | grep -c . | grep -qv '^0$'; then
       echo "$id"
       break
     fi
@@ -97,12 +97,12 @@ unpack() {
 got=""
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   run=$(find_run || true)
-  if [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -q .; then
+  if [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -c . | grep -qv '^0$'; then
     # A promoted release candidate: the tag's run built nothing. Use the
     # release once it is published.
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
     for _ in $(seq 1 $(( ${RELEASE_WAIT:-240} * 2 ))); do
-      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -qx false; then break; fi
+      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -cx false | grep -qv '^0$'; then break; fi
       sleep 30
     done
     RELEASE_TAG=$CLI_RUN_BRANCH
