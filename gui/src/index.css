@@ -848,6 +848,9 @@ button.offer { border-style: dashed; }
 .modal h2 { margin: 0 0 var(--space-2); font-size: var(--text-lg); }
 .modal p { margin: 0 0 var(--space-4); }
 .modal .overwrite-list { margin: 0 0 var(--space-4); padding-left: var(--space-4); max-height: 200px; overflow: auto; overflow-wrap: anywhere; }
+/* A History Re-run's checks (decision 20), asked in the same question. */
+.modal .overwrite-checks ul { margin: 0 0 var(--space-4); padding-left: var(--space-4); max-height: 240px; overflow: auto; overflow-wrap: anywhere; }
+.modal .overwrite-checks li + li { margin-top: var(--space-2); }
 
 /* ---- Results column --------------------------------------------------------- */
 /* min-width:0 lets the results column shrink below its content: without it an

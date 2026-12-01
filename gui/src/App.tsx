@@ -48,6 +48,7 @@ import { buildOverview, type TileAction } from './results/overview'
 import { inputCheckOf, typesOfCheck } from './results/qcModel'
 import { reconExtend, reconRerun } from './results/ReconView'
 import { useInspector } from './inspector/useInspector'
+import { NotStarted } from './inspector/preRun'
 import { AfterRunPanel, PreStartPanel, focusHeldCheck } from './inspector/InspectorPanel'
 import { NOT_CHECKED_NO_PROBE, postRunChecks, type CheckFix } from './inspector/checks'
 import { INSTRUMENTS, matchesInstrument, presetText, shownInstrument } from './setup/presets'
@@ -264,7 +265,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       .then((changed) => {
         const l = latest.current
         const held = only === 'failed' ? l.retryHeld : l.remainingHeld
-        return changed || held || l.run.busy ? undefined : l.run.runBatch(only)
+        return changed || held || l.run.busy || l.run.rerunChecking ? undefined : l.run.runBatch(only)
       })
       .finally(() => {
         batchStarting.current = false
@@ -590,7 +591,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   async function overviewAction(a: TileAction): Promise<void> {
     // Not over a value the CLI would refuse, a file not found or a check
     // that holds Run: Run is disabled for them too (review round 1).
-    if (busy || blocked || notFound.length > 0 || pathsPending || inspector.held) return
+    if (busy || run.rerunChecking || blocked || notFound.length > 0 || pathsPending || inspector.held) return
     let set: Record<string, ParamValue>
     if (a.kind === 'add-fasta') {
       const p = await window.fastag.pickFile(FASTA_FORMATS)
@@ -627,7 +628,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const notFound = pathStatus.missing
   // An answer still on its way (a refresh on focus) holds Run too.
   const pathsPending = pathStatus.pending
-  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !batchMode && !blocked && !inspector.held && notFound.length === 0 && !pathsPending
+  const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !run.rerunChecking && !batchMode && !blocked && !inspector.held && notFound.length === 0 && !pathsPending
   // A file not found is refused in the run bar too, with its field's step.
   // A FASTag program of another version (decision 19) too, with the
   // message that names both versions and the fix.
@@ -665,8 +666,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // A History Re-run starts the program too: not with one that cannot
   // start or is of another version (decision 19); History says why.
   const rerunIfRunnable = (id: string): Promise<boolean> => {
-    if (!bin) return Promise.reject(new Error('Not started: the FASTag program has not answered yet. Try again in a moment.'))
-    if (!bin.ok) return Promise.reject(new Error(bin.versionMismatch ? `Not started: ${bin.detail}` : `Not started: FASTag cannot start: ${bin.detail}`))
+    if (!bin) return Promise.reject(new NotStarted('Not started: the FASTag program has not answered yet. Try again in a moment.', false))
+    if (!bin.ok) return Promise.reject(new NotStarted(bin.versionMismatch ? `Not started: ${bin.detail}` : `Not started: FASTag cannot start: ${bin.detail}`, false))
     return run.rerun(id)
   }
   const canRerun = !busy && jobs.length === 0 && !!bin?.ok && !!afterInput && afterInput === input && run.lastRun?.input === input && run.shownRerunnable
@@ -1066,7 +1067,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // the slot Run has elsewhere; filled on Outputs, the wizard's last step
   // (doc/GUI-SETUP-WIZARD.md 2.3). After a failed batch with nothing left,
   // Retry failed takes the slot.
-  const queueBase = batchRunning || running || !bin?.ok || !!blocked || notFound.length > 0 || pathsPending
+  const queueBase = batchRunning || running || run.rerunChecking || !bin?.ok || !!blocked || notFound.length > 0 || pathsPending
   const queueDisabled = queueBase || !!remainingHeld
   const retryDisabled = queueBase || !!retryHeld
   // Why the queue's Run is disabled, said beside it (as in the run bar).
@@ -1493,7 +1494,8 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
             <HistoryView
               active={view === 'history'}
               version={historyVersion}
-              busy={busy}
+              busy={busy || run.rerunChecking}
+              checking={run.rerunChecking}
               onOpenResults={openResults}
               onOpen={(r, out) => void run.showRecord(r, out).then(() => setView('results'))}
               onSettings={session.takeRun}

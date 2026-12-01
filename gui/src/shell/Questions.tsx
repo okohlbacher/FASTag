@@ -58,11 +58,16 @@ export function CloseQuestion({ what, batch, batchRunning, onAnswer }: CloseQues
   )
 }
 
-/// Outputs that already exist: asked before the run, never after.
+/// Outputs that already exist: asked before the run, never after. A History
+/// Re-run's red flags and warnings (owner decision 20) are asked in the same
+/// question, with or without files to replace.
 export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnswer(overwrite: boolean): void }): JSX.Element {
   // Escape does not run: the safe answer.
   const box = useRef<HTMLDivElement>(null)
   const onKeyDown = useModal(box, () => onAnswer(false))
+  const asks = ask.asks ?? []
+  const files = ask.files.length
+  const describedBy = [...(asks.length ? ['overwrite-ask-w'] : []), ...(files ? ['overwrite-ask-p'] : [])].join(' ')
   return (
       // Outputs that already exist: asked before the run, never after.
       <div className="modal-backdrop">
@@ -73,22 +78,47 @@ export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnsw
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="overwrite-ask-h"
-          aria-describedby="overwrite-ask-p"
+          aria-describedby={describedBy}
         >
-          <h2 id="overwrite-ask-h">{ask.files.length === 1 ? 'An output already exists' : `${ask.files.length} outputs already exist`}</h2>
+          <h2 id="overwrite-ask-h">
+            {files === 0
+              ? 'Checks before this run'
+              : files === 1
+                ? 'An output already exists'
+                : `${files} outputs already exist`}
+          </h2>
+          {asks.length > 0 && (
+            <div id="overwrite-ask-w" className="overwrite-checks">
+              <p>The checks of Setup, on this run&apos;s files and settings as they are now:</p>
+              <ul>
+                {asks.map((a, i) => (
+                  <li key={`${i} ${a.title}`} className={a.level === 'flag' ? 'warn' : undefined}>
+                    <strong>
+                      {a.level === 'flag' ? 'Red flag' : 'Warning'}: {a.title}.
+                    </strong>{' '}
+                    {a.detail}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {files > 0 && (
           <p id="overwrite-ask-p">
             The run replaces {ask.files.length === 1 ? 'this file' : 'these files'} once it has finished. Until then{' '}
             {ask.files.length === 1 ? 'it is' : 'they are'} kept; if the run is cancelled or fails,{' '}
             {ask.files.length === 1 ? 'it stays' : 'they stay'} as {ask.files.length === 1 ? 'it was' : 'they were'}.
           </p>
-          <ul className="overwrite-list">
-            {ask.files.slice(0, 12).map((f) => (
-              <li key={f}>
-                <code>{f}</code>
-              </li>
-            ))}
-            {ask.files.length > 12 && <li>and {ask.files.length - 12} more</li>}
-          </ul>
+          )}
+          {files > 0 && (
+            <ul className="overwrite-list">
+              {ask.files.slice(0, 12).map((f) => (
+                <li key={f}>
+                  <code>{f}</code>
+                </li>
+              ))}
+              {ask.files.length > 12 && <li>and {ask.files.length - 12} more</li>}
+            </ul>
+          )}
           <div className="row actions">
             <button
               className="danger"
@@ -96,7 +126,7 @@ export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnsw
                 onAnswer(true)
               }}
             >
-              Overwrite and run
+              {files > 0 ? 'Overwrite and run' : 'Run anyway'}
             </button>
             <button
               className="secondary"
