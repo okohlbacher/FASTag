@@ -2347,6 +2347,29 @@ jobs:
       - *s15
       - *s15s
       - *s16
+      # uv for ctest's mzqc_cli_test (the run QC as mzQC): the test installs
+      # the pinned pymzqc (test/mzqc-validator-requirements.txt) through it
+      # and validates every mzQC file it writes. uv itself is pinned and comes
+      # from the validator's Python, like mzPeakValidator.
+      - name: Install uv (mzqc_cli_test)
+        if: steps.test-reuse.outputs.reuse != 'true'
+        shell: bash
+        env:
+          PY: ${{ steps.validator-python.outputs.python-path || steps.validator-python-sh.outputs.python-path }}
+        run: |
+          set -euo pipefail
+          PY="${PY//\\//}"
+          for attempt in 1 2 3; do
+            "$PY" -m pip install -q --only-binary=:all: uv==0.13.7 && break
+            [ "$attempt" -lt 3 ] || { echo "::error::pip could not install uv after 3 attempts"; exit 1; }
+            echo "pip install failed (attempt $attempt); retrying in 15 s"; sleep 15
+          done
+          D=$(dirname "$PY")
+          if [ -x "$D/uv" ]; then U="$D/uv"
+          elif [ -x "$D/Scripts/uv.exe" ]; then U="$D/Scripts/uv.exe"
+          else echo "::error::uv not found next to $PY"; ls "$D" "$D/Scripts" 2>/dev/null; exit 1; fi
+          "$U" --version
+          echo "FASTAG_UV=$U" >> "$GITHUB_ENV"
       - name: Test
         if: steps.test-reuse.outputs.reuse != 'true'
         shell: bash -el {0}
@@ -2376,7 +2399,7 @@ jobs:
           # layout and the build tree's staging (they skip without Python).
           # The four parts of charge_cli_test (#6), which skip on a binary that
           # cannot start.
-          for t in mzpeak_roundtrip mzpeak_validate mzpeak_stream_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species; do
+          for t in mzpeak_roundtrip mzpeak_validate mzpeak_stream_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species mzqc_test mzqc_cli_test; do
             grep -E "Test +#[0-9]+: $t " ctest.log | grep -q 'Passed' \
               || { echo "::error::$t did not pass (skipped, not run or missing)"; grep -E "$t" ctest.log || true; exit 1; }
           done
