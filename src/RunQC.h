@@ -78,7 +78,10 @@ namespace FASTag::RunQC
   /// 2: instrument_model, instrument_serial_number, start_timestamp.
   /// 3: reporter_kit, reporter_kit_candidates, reporter_family_evidence,
   ///    reporter_label_delta and the reporter_channel_<label> counts.
-  inline constexpr int QC_VERSION = 3;
+  /// 4: the ion current rows at the end: tic_area_ms1, tic_area_ms2,
+  ///    tic_area, base_peak_intensity_max, half_tic_median_ms1 and
+  ///    half_tic_median_ms2 (the MS1 peaks are read for them).
+  inline constexpr int QC_VERSION = 4;
 
   // ---- run metadata ---------------------------------------------------------
 
@@ -661,7 +664,7 @@ namespace FASTag::RunQC
     void setExtras(bool on);
     /// @brief Per input index (setExtras(true)); empty otherwise.
     const std::vector<Ms2Extra>& ms2Extras() const { return ms2_extra_; }
-    /// @brief Per input index, the native id of a spectrum with an injection time; "" otherwise (setExtras(true)).
+    /// @brief Per input index, the native id of every spectrum read; "" otherwise (setExtras(true)).
     const std::vector<std::string>& nativeIds() const { return native_ids_; }
     /**
       @brief The distinct selected-ion m/z of the MS2 read (MS:4000225; setExtras(true), after finish()):
@@ -673,6 +676,51 @@ namespace FASTag::RunQC
     void setLabelEvidence(const LabelEvidence& ev) { label_ev_ = ev; }
     /// @brief The reason resolution was not measured for every class (e.g. mzPeak input); "" = measured.
     void setProfileUnavailable(const std::string& why) { profile_unavailable_ = why; }
+
+    // ---- ion current (qc_version 4) ----
+    /// What the report reads of one spectrum's peaks (MS1 and MS2).
+    struct PeakStats
+    {
+      bool read = false;   ///< peaks() saw it
+      std::uint32_t n_peaks = 0;
+      double tic = 0;      ///< summed finite intensity
+      double bpi = std::numeric_limits<double>::quiet_NaN();  ///< highest finite intensity; NaN without one
+      /// half-TIC: the fewest peaks, most intense first, whose intensities reach half the TIC, over all
+      /// peaks; NaN when the TIC is not > 0
+      double half_tic = std::numeric_limits<double>::quiet_NaN();
+    };
+    /**
+      @brief Records the peaks of spectrum @p index: its TIC, base peak and half-TIC.
+      ms2() calls it for every MS2; the CLI calls it for every MS1 with its peaks.
+      @param[in] index Its input index.
+      @param[in] s The spectrum (any order of peaks).
+    */
+    void peaks(std::size_t index, const OpenMS::MSSpectrum& s);
+    /// @brief Why the MS1 peaks were not read (e.g. "mzpeak_input"): every MS1-dependent row is n/a.
+    void setMs1PeaksUnavailable(const std::string& why) { ms1_peaks_unavailable_ = why; }
+    /// @brief Per input index (after finish()).
+    const std::vector<PeakStats>& peakStats() const { return peak_stats_; }
+
+    /// The run's ion current, from peakStats() and the scan times (rows(), the mzQC file).
+    struct IonCurrent
+    {
+      std::string ms1_why;  ///< why no MS1-dependent value ("" = there are): subsampled, mzpeak_input, no_ms1_peaks
+      std::string ms2_why;  ///< the same for the MS2 values
+      std::uint64_t n_ms1 = 0, n_ms2 = 0;  ///< spectra with peaks and a time, per level
+      std::uint64_t n_half_ms1 = 0, n_half_ms2 = 0;  ///< spectra with a half-TIC, per level
+      double area_ms1 = std::numeric_limits<double>::quiet_NaN();  ///< trapezoids over MS1 TIC against time (s)
+      double area_ms2 = std::numeric_limits<double>::quiet_NaN();
+      double area = std::numeric_limits<double>::quiet_NaN();      ///< MS1 and MS2 together
+      double t0 = 0, duration = 0;  ///< first scan time and span of every spectrum read with a time
+      /// The area of the MS1+MS2 TIC curve (linear between spectra) in each quarter of [t0, t0 + duration].
+      std::vector<double> area_quarters;
+      double bpi_max = std::numeric_limits<double>::quiet_NaN();   ///< over MS1 and MS2
+      std::vector<double> bpi_quarter_start, bpi_quarter_max;        ///< per quarter with a spectrum
+      double half_tic_median_ms1 = std::numeric_limits<double>::quiet_NaN();
+      double half_tic_median_ms2 = std::numeric_limits<double>::quiet_NaN();
+    };
+    /// @brief The ion current (after finish()). @param[in] subsampled Whether the spectra were subsampled.
+    IonCurrent ionCurrent(bool subsampled) const;
     /**
       @brief The qc section.
       @param[in] subsampled Whether only a sample of the spectra was read.
@@ -715,5 +763,7 @@ namespace FASTag::RunQC
     std::vector<Ms2Extra> ms2_extra_;      ///< by input index (extras_)
     std::vector<std::string> native_ids_;  ///< by input index (extras_)
     std::vector<long long> selected_keys_; ///< extras_: distinct, ascending (finish())
+    std::vector<PeakStats> peak_stats_;    ///< by input index
+    std::string ms1_peaks_unavailable_;
   };
 }
