@@ -71,6 +71,21 @@ namespace FASTag::MzQC
     constexpr Term MZPEAK{"MS:1003610", "mzPeak format", "Proteomics Standards Initiatve mzPeak file format."};
     constexpr Term THERMO_RAW{"MS:1000563", "Thermo RAW format", "Thermo Scientific RAW file format."};
     constexpr Term BRUKER_TDF{"MS:1002817", "Bruker TDF format", "Bruker TDF raw file format."};
+    // Ion current from the peaks of every spectrum (qc_version 4; PSI-MS CV 4.2.18, verbatim).
+    constexpr Term TIC_AREA_MS1{"MS:4000029", "area under TIC in MS1",
+        "The area under the total ion current chromatogram (MS:1000235) of all MS1 spectra."};
+    constexpr Term TIC_AREA{"MS:4000155", "area under TIC",
+        "The area under the total ion chromatogram."};
+    constexpr Term TIC_AREA_Q{"MS:4000156", "area under TIC RT quantiles",
+        "The area under the total ion chromatogram of the retention time quantiles. Number of quantiles are given by the n-tuple."};
+    constexpr Term BPI_MAX{"MS:4000202", "base peak intensity maximum",
+        "The maximum base peak intensity (MS:1000505) of all spectra in a single run."};
+    constexpr Term BPI_RANGES{"MS:4000203", "base peak intensity maxima per time ranges",
+        "The maximum base peak intensity (MS:1000505) of all spectra in a single run in the given retention time ranges. The time windows are specified by the 2nd column defining the start time in seconds and the 3rd column defining the duration in seconds. To define a range from a starting time until the run's end, -1 may be used for the duration with 0 for the start."};
+    constexpr Term HALF_TIC{"MS:4000068", "spectra half-TIC",
+        "The minimal proportion of peaks needed to account for at least 50% of the total ion current in each individual spectrum considered, recorded in a mandatory fraction column. Either USI or native spectrum identifier columns must be present as well."};
+    constexpr Term BPI_COLUMN{"MS:1000505", "base peak intensity", nullptr};  // a column key only
+    constexpr Term DURATION_COLUMN{"NCIT:C25330", "Duration", nullptr};  // a column key only
     // Phase 2 (PSI-MS CV 4.2.18, verbatim; MS:4000107's double space included).
     constexpr Term EMPTY_MS2{"MS:4000100", "number of empty MS2 scans",
         "Number of MS2 scans where the scans' peaks intensity sums to 0 (i.e. no peaks or only 0-intensity peaks)."};
@@ -503,12 +518,58 @@ namespace FASTag::MzQC
         w.raw(SECOND_UNIT.accession, numberList(rt));
         w.close('}');
         w.close('}');
-        // Trapezoids over the MS2 TIC against time (sorted by time, ties in input order).
-        std::stable_sort(tic.begin(), tic.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-        double area = 0;
-        for (std::size_t k = 1; k < tic.size(); ++k)
-          area += (tic[k].first - tic[k - 1].first) * (tic[k].second + tic[k - 1].second) / 2;
-        single(w, MS2_TIC_AREA, area);
+      }
+      // Ion current (qc_version 4): the TSV's values, from the peaks of every spectrum (RunQC::Collector::ionCurrent()).
+      if (run.ion)
+      {
+        const RunQC::Collector::IonCurrent& ic = *run.ion;
+        if (std::isfinite(ic.area_ms1)) single(w, TIC_AREA_MS1, ic.area_ms1);
+        if (std::isfinite(ic.area_ms2)) single(w, MS2_TIC_AREA, ic.area_ms2);
+        if (std::isfinite(ic.area)) single(w, TIC_AREA, ic.area);
+        if (std::isfinite(ic.area) && ic.area_quarters.size() == 4) tuple(w, TIC_AREA_Q, ic.area_quarters);
+        if (std::isfinite(ic.bpi_max)) single(w, BPI_MAX, ic.bpi_max, &INTENSITY_UNIT);
+        if (std::isfinite(ic.bpi_max) && !ic.bpi_quarter_max.empty())
+        {
+          metricOpen(w, BPI_RANGES);
+          w.key("value");
+          w.open('{');
+          w.raw(BPI_COLUMN.accession, numberList(ic.bpi_quarter_max));
+          w.raw(SECOND_UNIT.accession, numberList(ic.bpi_quarter_start));
+          w.raw(DURATION_COLUMN.accession,
+                numberList(std::vector<double>(ic.bpi_quarter_max.size(), ic.duration / 4)));
+          w.close('}');
+          w.close('}');
+        }
+        // Per spectrum (every level, TIC > 0), with its native id, when every spectrum's peaks were read.
+        if (ic.all_why.empty() && ic.ms2_why.empty() && run.peak_stats && run.native_ids)
+        {
+          std::string ids = "[", frac = "[";
+          bool any = false;
+          for (std::size_t i = 0; i < facts.size() && i < run.peak_stats->size(); ++i)
+          {
+            const auto& p = (*run.peak_stats)[i];
+            if (!facts[i].valid || !p.read || !std::isfinite(p.half_tic))
+              continue;
+            if (any)
+            {
+              ids += ", ";
+              frac += ", ";
+            }
+            any = true;
+            ids += Json::jsonString(validUtf8(i < run.native_ids->size() ? (*run.native_ids)[i] : std::string()));
+            Json::appendJsonNumber(frac, p.half_tic);
+          }
+          if (any)
+          {
+            metricOpen(w, HALF_TIC);
+            w.key("value");
+            w.open('{');
+            w.raw(FRACTION_UNIT.accession, frac + "]");
+            w.raw(NATIVE_ID_COLUMN.accession, ids + "]");
+            w.close('}');
+            w.close('}');
+          }
+        }
       }
       // Ion injection time (2b).
       if (!subsampled && run.native_ids)
@@ -1039,7 +1100,14 @@ namespace FASTag::MzQC
               "stated (>= 0). Run duration: the last minus the first scan time. MS2 frequency: the MS2 per second "
               "in each of four equal parts of that span (\"equal parts of subsequent RT\"); MS2 quantile RT "
               "fraction: the time from the first MS2 to the nearest-rank quartile MS2 and on to the last, each "
-              "over the run duration. Area under the MS2 TIC: trapezoids over time. Ion injection time (ms) as "
+              "over the run duration. Ion current, from the peaks of every spectrum as read (a Thermo .raw: "
+              "the vendor's centroids): a spectrum's TIC is its summed finite intensity, its base peak the highest; "
+              "the areas under the TIC (MS1, MS2, every level as one chromatogram) are trapezoids over time; the "
+              "base peak maximum covers every spectrum, with or without a time; the retention time quantiles of "
+              "MS:4000156 and the time ranges of MS:4000203 are the four equal parts of the run's span (the area of "
+              "the TIC curve, linear between spectra, inside each; the highest base peak of the spectra in each); "
+              "half-TIC: the fewest peaks, most intense first, whose intensities reach half the TIC, over all the "
+              "spectrum's peaks, for every spectrum with a TIC > 0. Ion injection time (ms) as "
               "the input states it for the first scan of each spectrum (mzML MS:1000927, the Thermo trailer); "
               "MS1 cycle time: the median time between consecutive MS1 scans.";
     w.close(']');

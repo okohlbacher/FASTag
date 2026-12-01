@@ -24,6 +24,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <functional>
 #include <memory>
 #include <numeric>
 #include <stdexcept>
@@ -912,7 +913,8 @@ namespace FASTag::RunQC
   }
 
   Collector::Collector(std::size_t n_total, InstrumentMap map, std::size_t threads, double frag_tol, bool tol_ppm)
-    : map_(std::move(map)), frag_tol_(frag_tol), tol_ppm_(tol_ppm), facts_(n_total), threads_(std::max<std::size_t>(1, threads))
+    : map_(std::move(map)), frag_tol_(frag_tol), tol_ppm_(tol_ppm), facts_(n_total), threads_(std::max<std::size_t>(1, threads)),
+      peak_stats_(n_total)
   {
     for (Thread& t : threads_) t.reporters.seen.assign(table_.mz.size(), 0);
     reporters_.seen.assign(table_.mz.size(), 0);
@@ -923,7 +925,7 @@ namespace FASTag::RunQC
     if (index >= facts_.size()) return;
     facts_[index] = factsOf(s, map_);
     if (!extras_) return;
-    if (std::isfinite(facts_[index].injection_time)) native_ids_[index] = s.getNativeID();
+    native_ids_[index] = s.getNativeID();  // the injection and half-TIC tables
     if (facts_[index].ms_level == 2 && tid < threads_.size())
       for (const Precursor& p : s.getPrecursors())
         if (std::isfinite(p.getMZ()) && p.getMZ() > 0 && p.getMZ() < 1e12 && !p.metaValueExists(SELECTED_ION_ABSENT))
@@ -943,6 +945,7 @@ namespace FASTag::RunQC
     if (index >= facts_.size()) return;
     Thread& t = threads_[tid];
     const ScanFacts& f = facts_[index];
+    peaks(index, s);
     if (extras_)
     {
       // mzQC phase 2: peak count, TIC and S/N of the MS2 as read.
@@ -1002,6 +1005,166 @@ namespace FASTag::RunQC
     if (tagged) r.tag = best_tag;
     r.fp = fingerprint(s, r.mz, r.charge, table_, frag_tol_, tol_ppm_, RedundancyRules{}.top_peaks);
     t.records.push_back(std::move(r));
+  }
+
+  void Collector::peaks(std::size_t index, const MSSpectrum& s)
+  {
+    if (index >= peak_stats_.size()) return;
+    PeakStats& p = peak_stats_[index];
+    p = PeakStats{};
+    p.read = true;
+    p.n_peaks = static_cast<std::uint32_t>(std::min<std::size_t>(s.size(), 0xFFFFFFFFu));
+    std::vector<float> fin;
+    fin.reserve(s.size());
+    for (const auto& q : s)
+    {
+      const float x = q.getIntensity();
+      if (!std::isfinite(x)) continue;
+      fin.push_back(x);
+      p.tic += x;
+      if (!(x <= p.bpi)) p.bpi = x;  // also the first (NaN)
+    }
+    if (p.tic > 0)
+    {
+      // The fewest peaks, most intense first, whose sum reaches half the TIC: the k of a sort, found by
+      // selection in O(n) (a profile MS1 has tens of thousands of points). Each step splits the range at
+      // its middle; if the larger half already reaches what is still needed, the answer lies inside it,
+      // else all of it and the middle element are taken and the rest is searched.
+      double need = p.tic / 2;
+      std::size_t k = 0;
+      auto first = fin.begin(), last = fin.end();
+      while (first != last && need > 0)
+      {
+        const auto mid = first + (last - first) / 2;
+        std::nth_element(first, mid, last, std::greater<float>());
+        double top = 0;
+        for (auto it = first; it != mid; ++it) top += *it;
+        if (top >= need)
+        {
+          last = mid;
+          continue;
+        }
+        need -= top + *mid;
+        k += static_cast<std::size_t>(mid - first) + 1;
+        first = mid + 1;
+      }
+      p.half_tic = static_cast<double>(k) / static_cast<double>(p.n_peaks);
+    }
+  }
+
+  Collector::IonCurrent Collector::ionCurrent(bool subsampled) const
+  {
+    IonCurrent ic;
+    std::vector<std::pair<double, double>> pts[3];  // (rt, tic): MS1, MS2, every level; input order
+    std::vector<std::pair<double, double>> bp;      // (rt, bpi) of every level with a time
+    std::vector<double> half1, half2;
+    std::uint64_t ms1_total = 0, ms1_unread = 0, msn_unread = 0;
+    double t_first = std::numeric_limits<double>::infinity(), t_last = -t_first;
+    std::uint64_t n_timed = 0;
+    for (std::size_t i = 0; i < facts_.size(); ++i)
+    {
+      const ScanFacts& f = facts_[i];
+      if (!f.valid) continue;
+      const bool has_rt = std::isfinite(f.rt) && f.rt >= 0;
+      if (has_rt)
+      {
+        ++n_timed;
+        t_first = std::min(t_first, f.rt);
+        t_last = std::max(t_last, f.rt);
+      }
+      if (f.ms_level == 1) ++ms1_total;
+      const PeakStats& p = peak_stats_[i];
+      if (!p.read)
+      {
+        if (f.ms_level == 1) ++ms1_unread;       // an MS1 whose peaks could not be read
+        else if (f.ms_level != 2) ++msn_unread;  // an MSn (or level not given) whose peaks could not be read
+        continue;
+      }
+      if (std::isfinite(p.half_tic) && f.ms_level == 1) half1.push_back(p.half_tic);
+      if (std::isfinite(p.half_tic) && f.ms_level == 2) half2.push_back(p.half_tic);
+      if (std::isfinite(p.bpi))
+      {
+        ++ic.n_bpi;
+        if (!(p.bpi <= ic.bpi_max)) ic.bpi_max = p.bpi;  // with or without a time
+      }
+      if (!has_rt) continue;
+      if (f.ms_level == 1 || f.ms_level == 2) pts[f.ms_level - 1].emplace_back(f.rt, p.tic);
+      pts[2].emplace_back(f.rt, p.tic);
+      if (std::isfinite(p.bpi)) bp.emplace_back(f.rt, p.bpi);
+    }
+    ic.n_ms1 = pts[0].size();
+    ic.n_ms2 = pts[1].size();
+    ic.n_half_ms1 = half1.size();
+    ic.n_half_ms2 = half2.size();
+    ic.n_all = pts[2].size();
+    // Why a value is not given: for the MS1 rows (ms1_why), for the rows over every spectrum (all_why).
+    if (subsampled) ic.ms1_why = ic.all_why = ic.ms2_why = "subsampled";
+    else if (!ms1_peaks_unavailable_.empty()) ic.ms1_why = ic.all_why = ms1_peaks_unavailable_;
+    else if (ms1_unread > 0) ic.ms1_why = ic.all_why = "spectra_unreadable";
+    else
+    {
+      if (msn_unread > 0) ic.all_why = "spectra_unreadable";  // the MS1 rows stand
+      if (ms1_total == 0) ic.ms1_why = "no_ms1";
+    }
+    if (!ic.ms2_why.empty() || !ic.all_why.empty()) ic.bpi_max = std::numeric_limits<double>::quiet_NaN();
+    if (!ic.ms2_why.empty()) return ic;
+    const auto area = [](std::vector<std::pair<double, double>> v) {
+      std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+      double s = 0;
+      for (std::size_t k = 1; k < v.size(); ++k) s += (v[k].first - v[k - 1].first) * (v[k].second + v[k - 1].second) / 2;
+      return s;
+    };
+    const auto median = [](std::vector<double> v) {
+      std::sort(v.begin(), v.end());
+      const std::size_t h = v.size() / 2;
+      return v.size() % 2 ? v[h] : (v[h - 1] + v[h]) / 2;
+    };
+    if (pts[1].size() >= 2) ic.area_ms2 = area(pts[1]);
+    if (!half2.empty()) ic.half_tic_median_ms2 = median(half2);
+    if (ic.ms1_why.empty())
+    {
+      if (pts[0].size() >= 2) ic.area_ms1 = area(pts[0]);
+      if (!half1.empty()) ic.half_tic_median_ms1 = median(half1);
+    }
+    if (!ic.all_why.empty()) return ic;
+    if (pts[2].size() >= 2) ic.area = area(pts[2]);
+    // Quarters of the run's time span: the area of the TIC curve (linear between spectra) inside each, and
+    // the highest base peak of the spectra in each (the last quarter holds the end).
+    ic.t0 = t_first;
+    ic.duration = n_timed >= 2 ? t_last - t_first : 0;
+    const double q = ic.duration / 4;
+    if (q > 0 && std::isfinite(q))
+    {
+      std::vector<std::pair<double, double>> v = pts[2];
+      std::stable_sort(v.begin(), v.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+      ic.area_quarters.assign(4, 0.0);
+      for (std::size_t k = 1; k < v.size(); ++k)
+      {
+        const auto [ta, ya] = v[k - 1];
+        const auto [tb, yb] = v[k];
+        if (!(tb > ta)) continue;
+        for (std::size_t j = 0; j < 4; ++j)
+        {
+          const double lo = std::max(ta, t_first + j * q), hi = std::min(tb, j == 3 ? t_last : t_first + (j + 1) * q);
+          if (!(hi > lo)) continue;
+          const double y_lo = ya + (yb - ya) * (lo - ta) / (tb - ta), y_hi = ya + (yb - ya) * (hi - ta) / (tb - ta);
+          ic.area_quarters[j] += (hi - lo) * (y_lo + y_hi) / 2;
+        }
+      }
+      std::vector<double> mx(4, std::numeric_limits<double>::quiet_NaN());
+      for (const auto& [t, b] : bp)
+      {
+        const std::size_t j = std::min<std::size_t>(3, static_cast<std::size_t>((t - t_first) / q));
+        if (!(b <= mx[j])) mx[j] = b;
+      }
+      for (std::size_t j = 0; j < 4; ++j)
+        if (std::isfinite(mx[j]))
+        {
+          ic.bpi_quarter_start.push_back(t_first + j * q);
+          ic.bpi_quarter_max.push_back(mx[j]);
+        }
+    }
+    return ic;
   }
 
   void Collector::finish()
@@ -1381,6 +1544,44 @@ namespace FASTag::RunQC
       r.push_back({sec, p + "components_split", num(cr.components_split), "-",
                    "Linked groups larger than " + num(static_cast<std::uint64_t>(rules.max_component)) +
                        " spectra, clustered in RT chunks of that size (bounds time and memory)."});
+    }
+
+    // ---- ion current (qc_version 4): from the peaks of every spectrum read ----
+    {
+      const IonCurrent ic = ionCurrent(subsampled);
+      static const std::map<std::string, std::string> WHY = {
+          {"subsampled", "the spectra were subsampled, so it would be the sample's"},
+          {"mzpeak_input", "an mzPeak input keeps no MS1 peaks"},
+          {"bruker_input", "a Bruker .d is read for its MS2 frames only"},
+          {"spectra_unreadable", "the peaks of some MS1 or MSn spectra could not be read"},
+          {"no_ms1", "the run has no MS1 spectra"}};
+      const auto why = [&](const std::string& w) { return WHY.count(w) ? WHY.at(w) : w; };
+      static const std::string FEW = "fewer than two spectra with peaks and a time";
+      const auto val = [&](const char* key, double v, const std::string& w, std::uint64_t n, const std::string& what,
+                           const std::string& absent) {
+        if (!w.empty())
+          r.push_back({sec, key, "n/a", "-", what + " is not given: " + why(w) + "."});
+        else if (!std::isfinite(v))
+          r.push_back({sec, key, "n/a", num(n), what + " is not given: " + (n >= 2 && absent == FEW ? std::string("not a finite number") : absent) + "."});
+        else
+          r.push_back({sec, key, num(v), num(n), what + "."});
+      };
+      const std::string& few = FEW;
+      val("tic_area_ms1", ic.area_ms1, ic.ms1_why, ic.n_ms1,
+          "The area under the MS1 total ion current against time (trapezoids; intensity x s)", few);
+      val("tic_area_ms2", ic.area_ms2, ic.ms2_why, ic.n_ms2,
+          "The area under the MS2 total ion current against time (trapezoids; intensity x s)", few);
+      val("tic_area", ic.area, ic.all_why, ic.n_all,
+          "The area under the total ion current of every spectrum (MS1, MS2, MSn as one chromatogram) against "
+          "time (trapezoids)", few);
+      val("base_peak_intensity_max", ic.bpi_max, ic.all_why, ic.n_bpi,
+          "The highest base peak intensity of every spectrum read", "no spectrum with a peak");
+      val("half_tic_median_ms1", ic.half_tic_median_ms1, ic.ms1_why, ic.n_half_ms1,
+          "The median half-TIC of the MS1 spectra (the fewest peaks, most intense first, holding half the TIC, "
+          "over all peaks)", "no MS1 with a total ion current > 0");
+      val("half_tic_median_ms2", ic.half_tic_median_ms2, ic.ms2_why, ic.n_half_ms2,
+          "The median half-TIC of the MS2 spectra (the fewest peaks, most intense first, holding half the TIC, "
+          "over all peaks)", "no MS2 with a total ion current > 0");
     }
     return r;
   }

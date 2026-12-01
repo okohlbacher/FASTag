@@ -740,7 +740,7 @@ namespace
     CHECK(one.find("resolution_source_FTMS_ms1\tmeasured") != std::string::npos, "MS1 resolution measured");
     CHECK(one.find("resolution_measured_FTMS_ms2\tn/a") != std::string::npos, "MS2 centroids: n/a");
     CHECK(one.find("ms2_tagged_e001\t24\t30") != std::string::npos, "tag yield count");
-    CHECK(one.find("qc_version\t3\t-\ninstrument_model\tn/a\t-\ninstrument_serial_number\tn/a\t-\n"
+    CHECK(one.find("qc_version\t4\t-\ninstrument_model\tn/a\t-\ninstrument_serial_number\tn/a\t-\n"
                    "start_timestamp\tn/a\t-\nspectra_input\t") != std::string::npos,
           "run metadata rows follow qc_version, n/a when not set");
     if (failures) std::printf("%s", one.c_str());

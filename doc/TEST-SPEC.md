@@ -194,6 +194,7 @@ must have.
 | CLI-OUT-36 | stderr progress lines (-progress, FASTAG_PROGRESS) the GUI parses |
 | CLI-OUT-37 | -qc_out <name>.mzQC [mzQC 1.0.0: pymzqc schema v1.0.0 and semantic check; every value = the TSV's] |
 | CLI-OUT-38 | -qc_out <name>.mzQC ID-free metrics (peak density, precursor intensity, S/N, injection time, TIC, RT) [values = an independent reading of every mzML/MGF fixture] |
+| CLI-OUT-39 | -qc_out ion current (qc_version 4: TIC areas, base peak, half-TIC; mzQC MS:4000029/30/155/156/202/203/068) [values = an independent reading; runs without -qc_out unchanged] |
 
 ### 4.4 Parameter groups
 

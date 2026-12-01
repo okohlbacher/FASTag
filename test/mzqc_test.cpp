@@ -467,7 +467,7 @@ namespace
     CHECK(metric("MS:4000136") == "[20, 20, 20],", "MS2 injection quartiles: %s", metric("MS:4000136").c_str());
     CHECK(has(doc, "\"MS:1000767\": [\"scan=1\"") && has(doc, "\"MS:1000511\": [1, 2, 2, 2, 2, 1"), "injection table");
     CHECK(has(doc, "\"MS:1000285\": [0, 200, 300, 400, 100, 200, 300, 400]"), "MS2 TIC table");
-    CHECK(has(doc, "\"accession\": \"MS:4000030\""), "area under the MS2 TIC");
+    CHECK(!has(doc, "\"accession\": \"MS:4000030\""), "the MS2 TIC area comes from Run::ion (testIonCurrent)");
     CHECK(has(doc, "Tukey") && has(doc, "nearest rank"), "the description defines the statistics");
     // Units as the CV states them.
     const auto unit = [&](const std::string& acc) {
@@ -544,6 +544,128 @@ namespace
     CHECK(c.facts()[0].injection_time == 12.5f && c.nativeIds()[0] == "scan=0", "Thermo-style injection time and native id");
   }
 
+  void testIonCurrent()
+  {
+    using namespace OpenMS;
+    namespace Q = FASTag::RunQC;
+    // MS1 at 0, 10, 20 s (TIC 100, 300, 100); MS2 at 5 and 15 s (TIC 10, 30); one MS2 without a time.
+    Q::Collector c(6, Q::InstrumentMap{}, 1, 0.02, false);
+    const auto spec = [](int level, double rt, std::vector<float> in) {
+      MSSpectrum s;
+      s.setMSLevel(level);
+      s.setRT(rt);
+      if (level == 2)
+      {
+        Precursor p;
+        p.setMZ(500);
+        s.getPrecursors().push_back(p);
+      }
+      for (std::size_t k = 0; k < in.size(); ++k) s.push_back(Peak1D(100.0 + k, in[k]));
+      return s;
+    };
+    const std::vector<MSSpectrum> run = {spec(1, 0, {50, 30, 20}), spec(2, 5, {10}), spec(1, 10, {200, 50, 50}),
+                                         spec(2, 15, {10, 10, 10}), spec(1, 20, {100, 0}), spec(2, -1, {7})};
+    for (std::size_t i = 0; i < run.size(); ++i)
+    {
+      c.scan(0, i, run[i]);
+      if (run[i].getMSLevel() == 2) c.ms2(0, i, run[i], 1.0, "");
+      else c.peaks(i, run[i]);
+    }
+    c.finish();
+    const auto& ps = c.peakStats();
+    // Half-TIC: 50 of 100 -> 1 peak of 3; 200 of 300 -> 1 of 3; 10 of 30 -> 2 of 3 (10 + 10 >= 15); 100 -> 1 of 2.
+    CHECK(ps[0].half_tic == 1.0 / 3 && ps[2].half_tic == 1.0 / 3 && ps[3].half_tic == 2.0 / 3 && ps[4].half_tic == 0.5,
+          "half-TIC %g %g %g %g", ps[0].half_tic, ps[2].half_tic, ps[3].half_tic, ps[4].half_tic);
+    CHECK(ps[2].bpi == 200 && ps[4].tic == 100, "base peak and TIC");
+    const Q::Collector::IonCurrent ic = c.ionCurrent(false);
+    CHECK(ic.area_ms1 == 4000, "MS1 area %g (10 * (100 + 300) / 2 * 2)", ic.area_ms1);
+    CHECK(ic.area_ms2 == 200, "MS2 area %g (10 * (10 + 30) / 2)", ic.area_ms2);
+    // Both: 0:100, 5:10, 10:300, 15:30, 20:100 -> 5 * (110 + 310 + 330 + 130) / 2 = 2200.
+    CHECK(ic.area == 2200, "area of both %g", ic.area);
+    CHECK(ic.area_quarters.size() == 4 && ic.area_quarters[0] + ic.area_quarters[1] + ic.area_quarters[2] + ic.area_quarters[3] == 2200 &&
+              ic.area_quarters == (std::vector<double>{275, 775, 825, 325}),
+          "quarters %g %g", ic.area_quarters.empty() ? -1.0 : ic.area_quarters[0], ic.area_quarters.size() > 1 ? ic.area_quarters[1] : -1.0);
+    // 0 s: 50; 5 s: 10; 10 s: 200; 15 s: 10 and 20 s: 100 (the end belongs to the last quarter).
+    CHECK(ic.bpi_max == 200 && ic.bpi_quarter_max == (std::vector<double>{50, 10, 200, 100}) &&
+              ic.bpi_quarter_start == (std::vector<double>{0, 5, 10, 15}),
+          "base peak per quarter");
+    // MS2 half-TIC 1, 2/3 and 1 (the MS2 without a time counts here): median 1.
+    CHECK(ic.half_tic_median_ms1 == 1.0 / 3 && ic.half_tic_median_ms2 == 1, "half-TIC medians %g %g",
+          ic.half_tic_median_ms1, ic.half_tic_median_ms2);
+    // The TSV rows (qc_version 4) at the end of the report.
+    const auto rows = c.rows(false);
+    CHECK(rows.size() >= 6 && rows[rows.size() - 6].key == "tic_area_ms1" && rows[rows.size() - 6].value == "4000" &&
+              rows[rows.size() - 1].key == "half_tic_median_ms2" && rows[0].value == "4",
+          "qc_version 4 rows");
+    const auto srows = c.rows(true);
+    CHECK(srows[srows.size() - 4].value == "n/a" && srows[srows.size() - 4].description.find("subsampled") != std::string::npos,
+          "subsampled: n/a");
+    // kimi #203 r1: MS3 counts for every-spectrum values; an untimed spectrum counts for the base peak
+    // maximum; an MS1 whose peaks were not read makes the every-spectrum values n/a, not partial.
+    {
+      Q::Collector d(4, Q::InstrumentMap{}, 1, 0.02, false);
+      const std::vector<MSSpectrum> r2 = {spec(1, 0, {10}), spec(2, 10, {20}), spec(3, 20, {1000}), spec(1, -1, {5000})};
+      for (std::size_t i = 0; i < r2.size(); ++i)
+      {
+        d.scan(0, i, r2[i]);
+        if (r2[i].getMSLevel() == 2) d.ms2(0, i, r2[i], 1.0, "");
+        else d.peaks(i, r2[i]);
+      }
+      d.finish();
+      const Q::Collector::IonCurrent v = d.ionCurrent(false);
+      CHECK(v.area == 10 * (10 + 20) / 2.0 + 10 * (20 + 1000) / 2.0 && v.bpi_max == 5000 && v.all_why.empty(),
+            "MSn and untimed spectra: area %g, base peak %g", v.area, v.bpi_max);
+      Q::Collector e(2, Q::InstrumentMap{}, 1, 0.02, false);
+      e.scan(0, 0, spec(1, 0, {10}));  // its peaks are never recorded: as an unreadable MS1
+      e.scan(0, 1, spec(2, 10, {20}));
+      e.ms2(0, 1, spec(2, 10, {20}), 1.0, "");
+      e.finish();
+      const Q::Collector::IonCurrent u = e.ionCurrent(false);
+      CHECK(u.all_why == "spectra_unreadable" && std::isnan(u.area) && std::isnan(u.bpi_max) && std::isnan(u.area_ms1),
+            "an unread MS1: %s", u.all_why.c_str());
+      // An unread MS3 leaves the MS1 rows; a spectrum without a level is no MS2.
+      Q::Collector g(4, Q::InstrumentMap{}, 1, 0.02, false);
+      const std::vector<MSSpectrum> r3 = {spec(1, 0, {10}), spec(1, 10, {20}), spec(3, 15, {1}), spec(0, 20, {10})};
+      for (std::size_t i = 0; i < r3.size(); ++i)
+      {
+        g.scan(0, i, r3[i]);
+        if (i != 2) g.peaks(i, r3[i]);
+      }
+      g.finish();
+      const Q::Collector::IonCurrent w3 = g.ionCurrent(false);
+      CHECK(w3.all_why == "spectra_unreadable" && w3.ms1_why.empty() && w3.area_ms1 == 150 && std::isnan(w3.area) &&
+                std::isnan(w3.half_tic_median_ms2) && w3.n_half_ms2 == 0,
+            "an unread MS3: MS1 rows stand (%g), no MS2 half-TIC from level 0", w3.area_ms1);
+    }
+    // The mzQC file: the ion-current metrics are written with the TSV's values (Run::ion, Run::peak_stats).
+    {
+      M::Run r;
+      r.path = "/d/ion.mzML";
+      r.rows = c.rows(false);
+      r.facts = &c.facts();
+      r.ms2 = &c.ms2Extras();
+      std::vector<std::string> ids;
+      for (std::size_t i = 0; i < run.size(); ++i) ids.push_back("scan=" + std::to_string(i));
+      r.native_ids = &ids;
+      r.ion = &ic;
+      r.peak_stats = &c.peakStats();
+      std::string err;
+      const std::string doc = M::document({r}, "1.2.3", "2026-12-01T00:00:00Z", err);
+      CHECK(err.empty() && balancedJson(doc), "ion-current document: %s", err.c_str());
+      for (const char* part : {"\"accession\": \"MS:4000029\"", "\"accession\": \"MS:4000030\"",
+                               "\"accession\": \"MS:4000155\"", "\"accession\": \"MS:4000156\"",
+                               "\"accession\": \"MS:4000202\"", "\"accession\": \"MS:4000203\"",
+                               "\"accession\": \"MS:4000068\"", "\"value\": [275, 775, 825, 325]",
+                               "\"MS:1000505\": [50, 10, 200, 100]", "\"NCIT:C25330\": [5, 5, 5, 5]",
+                               "\"MS:1000767\": [\"scan=0\", \"scan=1\", \"scan=2\", \"scan=3\", \"scan=4\", \"scan=5\"]"})
+        CHECK(has(doc, part), "ion-current mzQC: %s", part);
+    }
+    // An mzPeak input keeps no MS1 peaks: every MS1-dependent value is n/a, the MS2 ones stay.
+    c.setMs1PeaksUnavailable("mzpeak_input");
+    const Q::Collector::IonCurrent mz = c.ionCurrent(false);
+    CHECK(std::isnan(mz.area_ms1) && std::isnan(mz.area) && std::isnan(mz.bpi_max) && mz.area_ms2 == 200, "mzPeak input");
+  }
+
   void testDate()
   {
     setEnv("SOURCE_DATE_EPOCH", "0");
@@ -574,6 +696,7 @@ int main()
   testStats();
   testPhase2();
   testCollectorExtras();
+  testIonCurrent();
   testDate();
   if (failures)
   {

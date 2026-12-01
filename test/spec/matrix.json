@@ -4429,6 +4429,15 @@
    ]
   },
   {
+   "id": "CLI-OUT-39",
+   "title": "-qc_out ion current (qc_version 4: TIC areas, base peak, half-TIC; mzQC MS:4000029/30/155/156/202/203/068) [values = an independent reading; runs without -qc_out unchanged]",
+   "tests": [
+    "ctest:mzqc_cli_test",
+    "ctest:mzqc_test",
+    "ctest:run_qc_cli_test"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [

@@ -5142,6 +5142,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         qc->scan(tid, static_cast<size_t>(i), spec);
         if (spec.getMSLevel() == 2) qc->ms2(tid, static_cast<size_t>(i), spec, result.qc_best_e, result.qc_best_tag);
+        else if (!mzs)
+        {
+          // qc_version 4: the MS1 (and MSn) peaks for the ion current. The
+          // fast mzML reader and the Thermo reader give them without peaks
+          // here, so they are read again with them; the tagging pass itself is
+          // unchanged.
+          try
+          {
+            if (spec.empty() && freader) qc->peaks(static_cast<size_t>(i), freader->getSpectrumAnyLevel(static_cast<Size>(i)));
+            else if (spec.empty() && vreader) qc->peaks(static_cast<size_t>(i), vreader->getSpectrum(static_cast<Size>(i)));
+            else qc->peaks(static_cast<size_t>(i), spec);
+          }
+          catch (const Exception::BaseException&)
+          {
+            // Not read: the every-spectrum ion current is then n/a (spectra_unreadable), not silently partial.
+          }
+        }
       }
       record(blk, idx, std::move(result), spec);
       tick();
@@ -5755,7 +5772,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     const auto qa = std::chrono::steady_clock::now();
     qc->finish();
     t_step = step_("qc_finish", t_step);
-    if (mzs) qc->setProfileUnavailable("mzpeak_input");
+    if (mzs)
+    {
+      qc->setProfileUnavailable("mzpeak_input");
+      qc->setMs1PeaksUnavailable("mzpeak_input");
+    }
+    else if (bruker_in) qc->setMs1PeaksUnavailable("bruker_input");  // its reader loads the MS2 frames only
     else
     {
       // Thermo .raw: the tagging loop read vendor-centroided scans; the
@@ -5876,6 +5898,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       run.ms2 = &qc->ms2Extras();
       run.native_ids = &qc->nativeIds();
       run.selected_ion_keys = &qc->selectedIonKeys();
+      const FASTag::RunQC::Collector::IonCurrent qc_ion = qc->ionCurrent(subsampling);
+      run.ion = &qc_ion;
+      run.peak_stats = &qc->peakStats();
       std::string why;
       const std::string doc = MQ::document({run}, FASTAG_VERSION, MQ::creationDate(), why);
       if (doc.empty())
