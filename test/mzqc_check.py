@@ -126,12 +126,18 @@ PHASE2_UNITS = {  # accession -> unit accession the CV states (None: no unit)
     "MS:4000120": "MS:1000043", "MS:4000160": None, "MS:4000126": None, "MS:4000127": None, "MS:4000128": None,
     "MS:4000129": None, "MS:4000130": None, "MS:4000107": "UO:0000106", "MS:4000185": "UO:0000191",
     "MS:4000212": None, "MS:4000030": None, "MS:4000105": None, "MS:4000131": "UO:0000028",
+    "MS:4000029": None, "MS:4000155": None, "MS:4000156": None, "MS:4000202": "MS:1000043", "MS:4000203": None,
+    "MS:4000068": None,
     "MS:4000132": "UO:0000028", "MS:4000133": "UO:0000028", "MS:4000134": "UO:0000028", "MS:4000135": "UO:0000028",
     "MS:4000136": "UO:0000028", "MS:4000137": "UO:0000028", "MS:4000138": "UO:0000028", "MS:4000139": "UO:0000028",
     "MS:4000140": "UO:0000028", "MS:4000192": "UO:0000010"}
 # Left out of a subsampled run: run-wide counts, times, rates and per-scan tables.
 PHASE2_RUNWIDE = {"MS:4000100", "MS:4000067", "MS:4000225", "MS:4000107", "MS:4000185", "MS:4000212", "MS:4000030",
-                  "MS:4000105", "MS:4000192"}
+                  "MS:4000105", "MS:4000192", "MS:4000029", "MS:4000155", "MS:4000156", "MS:4000202", "MS:4000203",
+                  "MS:4000068"}
+# qc_version 4: the TSV rows the mzQC ion-current metrics equal.
+ION_TSV = {"MS:4000029": "tic_area_ms1", "MS:4000030": "tic_area_ms2", "MS:4000155": "tic_area",
+           "MS:4000202": "base_peak_intensity_max"}
 
 
 def f32(x):
@@ -249,6 +255,7 @@ def read_mgf(path):
             sp = {"level": 2, "id": "", "rt": None, "mz": 0.0, "pint": None, "width": None, "it": None, "peaks": [],
                   "sel": []}
         elif line == "END IONS":
+            sp["id"] = f"index={len(out)}"  # MgfReader's native id (multiple peak list nativeID format)
             out.append(sp)
             sp = None
         elif sp is not None and "=" in line and not line[0].isdigit():
@@ -364,8 +371,8 @@ def expected_phase2(spectra, subsampled):
         e["MS:4000185"] = fr
     if not subsampled and tic:
         e["MS:4000212"] = {"MS:1000285": [t for _, t in tic], "UO:0000010": [r for r, _ in tic]}
-        st = sorted(tic, key=lambda x: x[0])
-        e["MS:4000030"] = sum((st[k][0] - st[k - 1][0]) * (st[k][1] + st[k - 1][1]) / 2 for k in range(1, len(st)))
+    if not subsampled:
+        e.update(expected_ion(spectra, t0, dur, len(rts)))
     inj = [s for s in spectra if s["it"] is not None]
     if not subsampled and inj:
         e["MS:4000105"] = {"MS:1000767": [s["id"] for s in inj], "MS:1000927": [s["it"] for s in inj],
@@ -377,6 +384,79 @@ def expected_phase2(spectra, subsampled):
     m1 = [s["rt"] for s in ms1 if timed_s(s)]
     if not subsampled and len(m1) >= 2:
         e["MS:4000192"] = med([m1[k] - m1[k - 1] for k in range(1, len(m1))])
+    return e
+
+
+def peak_stats(pk):
+    """(tic, base peak, half-TIC) of a peak list (float32 intensities) as RunQC::Collector::peaks() defines them."""
+    fin = [x for x in pk if math.isfinite(x)]
+    tic = 0.0
+    for x in fin:
+        tic += x
+    bpi = max(fin) if fin else None
+    half = None
+    if tic > 0:
+        srt, acc, k = sorted(fin, reverse=True), 0.0, 0
+        while k < len(srt) and acc < tic / 2:
+            acc += srt[k]
+            k += 1
+        half = k / len(pk)
+    return tic, bpi, half
+
+
+def expected_ion(spectra, t0, dur, n_timed):
+    """The ion-current metrics (qc_version 4) of a run that was not subsampled."""
+    timed = lambda s: s["rt"] is not None and math.isfinite(s["rt"]) and s["rt"] >= 0
+    e = {}
+    st = [(s, peak_stats(s["peaks"])) for s in spectra if s["level"] in (1, 2)]
+
+    def area(pts):
+        pts = sorted(pts, key=lambda x: x[0])  # stable
+        a = 0.0
+        for k in range(1, len(pts)):
+            a += (pts[k][0] - pts[k - 1][0]) * (pts[k][1] + pts[k - 1][1]) / 2
+        return a
+
+    p1 = [(s["rt"], t[0]) for s, t in st if s["level"] == 1 and timed(s)]
+    p2 = [(s["rt"], t[0]) for s, t in st if s["level"] == 2 and timed(s)]
+    pa = [(s["rt"], t[0]) for s, t in st if timed(s)]
+    if len(p2) >= 2:
+        e["MS:4000030"] = area(p2)
+    if any(s["level"] == 1 for s in spectra) and not p1:
+        return e  # no MS1 peaks: nothing that needs them
+    if len(p1) >= 2:
+        e["MS:4000029"] = area(p1)
+    if len(pa) >= 2:
+        e["MS:4000155"] = area(pa)
+    bp = [(s["rt"], t[1]) for s, t in st if timed(s) and t[1] is not None]
+    if bp:
+        e["MS:4000202"] = max(b for _, b in bp)
+    q = dur / 4 if n_timed >= 2 else 0.0
+    if q > 0 and "MS:4000155" in e:
+        v = sorted(pa, key=lambda x: x[0])
+        t_last = t0 + dur
+        quarters = [0.0] * 4
+        for k in range(1, len(v)):
+            (ta, ya), (tb, yb) = v[k - 1], v[k]
+            if not tb > ta:
+                continue
+            for j in range(4):
+                lo, hi = max(ta, t0 + j * q), min(tb, t_last if j == 3 else t0 + (j + 1) * q)
+                if hi > lo:
+                    ylo, yhi = ya + (yb - ya) * (lo - ta) / (tb - ta), ya + (yb - ya) * (hi - ta) / (tb - ta)
+                    quarters[j] += (hi - lo) * (ylo + yhi) / 2
+        e["MS:4000156"] = quarters
+    if q > 0 and "MS:4000202" in e:
+        mx = [None] * 4
+        for t, b in bp:
+            j = min(3, int((t - t0) / q))
+            mx[j] = b if mx[j] is None else max(mx[j], b)
+        rows = [(t0 + j * q, mx[j]) for j in range(4) if mx[j] is not None]
+        e["MS:4000203"] = {"MS:1000505": [b for _, b in rows], "UO:0000010": [t for t, _ in rows],
+                           "NCIT:C25330": [q] * len(rows)}
+    half = [(s["id"], t[2]) for s, t in st if t[2] is not None]
+    if half:
+        e["MS:4000068"] = {"UO:0000191": [h for _, h in half], "MS:1000767": [i for i, _ in half]}
     return e
 
 
@@ -567,6 +647,17 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
             if getattr(unit, "accession", None) != "UO:0000189" or getattr(unit, "name", None) != "count unit":
                 bad(f"{acc} unit {unit!r} is not UO:0000189 count unit")
     check_phase2(m, {q.accession: q.unit for q in rq.qualityMetrics}, in_path, qc.get("subsampled") == "1", bad)
+    # qc_version 4: the ion-current values are the TSV's, exactly; a TSV n/a means the metric is left out.
+    if qc.get("qc_version") == "4":
+        for acc, key in ION_TSV.items():
+            tv = qc.get(key)
+            if tv is None:
+                bad(f"the TSV has no {key} (qc_version 4)")
+            elif tv == "n/a":
+                if acc in m:
+                    bad(f"{acc} {m[acc]!r} written, but the TSV's {key} is n/a")
+            elif acc not in m or float(tv) != m[acc]:
+                bad(f"{acc} {m.get(acc)!r} != TSV {key} {tv}")
     ms2, counts, kz, kf, unknown, median, mean, ratio = expected_charges(qc)
     if ms2 == 0:
         for acc in ("MS:4000063", "MS:4000064", "MS:4000175", "MS:4000173", "MS:4000169"):
