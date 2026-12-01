@@ -1,6 +1,6 @@
 // What the CLI the app runs can do, read from the options its `--helphelp`
-// lists (inspect.rs cli_capabilities), never from its version string: an
-// integration build still says 1.11.0, and a later release may drop a flag.
+// lists (inspect.rs cli_capabilities). The CLI is the app's own version
+// (decision 19); one that cannot answer lists nothing.
 
 export interface CliCapabilities {
   // The option names --helphelp lists, without the dash.

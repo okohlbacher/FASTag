@@ -39,8 +39,9 @@ export interface Failure {
 // the same path is re-run: the backend cache invalidates on (len, mtime),
 // and the frontend view/scroll state must reset with it. input names the
 // run that wrote it (none for an opened file). stale: a run that writes
-// this path is in flight. The CLI writes <out> in place, so a run that fails
-// or is cancelled can leave it truncated or removed (incomplete).
+// this path is in flight. A run that fails or is cancelled leaves the
+// earlier file as it was (the CLI renames its outputs into place only on
+// success), but the table shown may no longer be the file's (incomplete).
 export interface Results {
   path: string
   gen: number
@@ -177,11 +178,8 @@ export interface Job {
 }
 
 export interface OverwriteAsk {
-  // The outputs the run would replace (none: only the warnings are asked about).
+  // The outputs the run would replace.
   files: string[]
-  // A History Re-run's capability warnings (checks.ts capabilityChecks,
-  // #182): what Setup shows before Run, asked before the run starts.
-  warnings?: { title: string; detail: string }[]
   answer: (yes: boolean) => void
 }
 
@@ -280,6 +278,9 @@ export type RunAction =
   | { type: 'CANCEL_REQUESTED' }
   | { type: 'BATCH_ADD'; files: string[] }
   | { type: 'BATCH_REMOVE'; inputs: string[] }
+  // A batch job the backend refused to start (decision 19: a FASTag program
+  // of another version): queued again, so the next pass runs it.
+  | { type: 'BATCH_REQUEUE'; input: string }
   | { type: 'BATCH_OUT_DIR'; dir: string | null }
   // ended: when a pass ends, what it ran (none: it ran nothing).
   | { type: 'BATCH_RUNNING'; on: boolean; ended?: BatchEnd }
@@ -520,6 +521,15 @@ function batchAdd(s: RunState, files: string[]): RunState {
   return { ...s, jobs: [...queue, ...add, ...s.jobs.filter((j) => !j.batch)], batchMode: true }
 }
 
+function withJobOf(s: RunState, input: string): RunState {
+  const i = s.jobs.findIndex((j) => j.batch && j.input === input && j.status !== 'running')
+  if (i < 0) return s
+  const j = s.jobs[i]
+  const jobs = s.jobs.slice()
+  jobs[i] = { id: queuedId(j.input), input: j.input, out: j.out, batch: true, log: null, progress: noProgress, status: 'queued', replied: false, cancelRequested: false }
+  return { ...s, jobs }
+}
+
 function batchRemove(s: RunState, inputs: string[]): RunState {
   const drop = new Set(inputs)
   const jobs = s.jobs.filter((j) => !(j.batch && drop.has(j.input) && j.status !== 'running'))
@@ -552,6 +562,8 @@ export function runReducer(s: RunState, a: RunAction): RunState {
       return batchAdd(s, a.files)
     case 'BATCH_REMOVE':
       return batchRemove(s, a.inputs)
+    case 'BATCH_REQUEUE':
+      return withJobOf(s, a.input)
     case 'BATCH_OUT_DIR':
       return batchOutDir(s, a.dir)
     case 'BATCH_RUNNING':

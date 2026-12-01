@@ -69,9 +69,6 @@ export interface ResultTabsProps {
   /// The spectrum types the input check found in the shown run's input
   /// (Run QC, #172); null: not probed.
   spectrumTypes?: SpectrumTypes | null
-  // The CLI writes in place (older than 1.16.6, decision 17): no promise
-  // that a failed run left earlier files as they were.
-  inPlace?: boolean
   tab: Tab
   setTab(t: Tab): void
   /// Set to the tab actually shown (the store's tab may be one that is gone):
@@ -788,10 +785,7 @@ export default function ResultTabs(p: ResultTabsProps): JSX.Element {
           <div className="tablewrap">
             {/* The Open buttons are the page header's: none here twice. */}
             <EmptyState title={cancelled ? 'No results: the last run was cancelled' : failedRun ? 'No results: the last run failed' : 'No results yet'}>
-              {failedRun &&
-                (p.inPlace
-                  ? 'This FASTag is older than 1.16.6, or does not say its version: a failed run may have left incomplete files, also where earlier results were; its log says why (Show full log). '
-                  : 'A failed run writes no output files, and earlier files stay as they were; its log says why (Show full log). ')}
+              {failedRun && 'A failed run writes no output files, and earlier files stay as they were; its log says why (Show full log). '}
               Run FASTag in Setup, or open tags or a report of an earlier run with the buttons above.
             </EmptyState>
           </div>

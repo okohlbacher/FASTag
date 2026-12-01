@@ -29,7 +29,10 @@
 #                   group of its own (one that inherited the pipes from a
 #                   parallel spawn, which a group kill does not reach)
 #   STUB_INI_FAIL=<rc>  with -write_ini: fail with this code, writing nothing
-#   --help          print a version banner, as the probe expects
+#   --version       print "FASTag <version> (OpenMS stub)", as the CLI does:
+#                   the app's own version (gui/package.json; the app runs
+#                   only the CLI of its version, decision 19), or STUB_VERSION
+#   --help          print a version banner
 #   --helphelp      print a few options as TOPP does (inspect.rs reads the
 #                   option names); -probe_input only with STUB_PROBE_INPUT=1,
 #                   since no released FASTag has it yet
@@ -47,6 +50,7 @@
 #                   the E. coli fixture) and exit, or exit 6 with the CLI's
 #                   message when it has none; writes no file
 #   -fasta_proteins <n>  listed by --helphelp, as the current CLI has it
+#   STUB_VERSION=<v>  the version --version and the banners print
 #   STUB_CLI=1.11   answer as FASTag 1.11.0, which has neither -dump_spectrum
 #                   nor -fasta_proteins: --helphelp prints the real 1.11.0
 #                   listing to stderr, and both are refused as unknown options
@@ -61,18 +65,34 @@
 # is STUB_FAIL=2. A variable that is set (or set in <in>.stub) wins.
 set -u
 
-if [ "${1:-}" = "--help" ]; then
-  echo "FASTag -- stub for the GUI tests"
-  echo "Version: 0.0.0-stub"
+here=$(cd "$(dirname "$0")" && pwd)
+dumpdir="$here/../../src/fixtures/cli/v112-ecoli-dump"
+# The app's version: the first "version" of gui/package.json.
+version=${STUB_VERSION:-$(sed -n 's/^  "version": "\([^"]*\)".*/\1/p' "$here/../../package.json" | head -n 1)}
+if [ "${STUB_CLI:-}" = "1.11" ]; then version=1.11.0; fi
+
+if [ "${1:-}" = "--version" ]; then
+  # FASTag 1.11 has no --version: TOPP refuses it and prints its banner.
+  if [ "${STUB_CLI:-}" = "1.11" ]; then
+    echo "FASTag -- stub for the GUI tests" >&2
+    echo "Version: $version" >&2
+    echo "Unknown option(s) '[--version]' given. Aborting!" >&2
+    exit 6
+  fi
+  echo "FASTag $version (OpenMS stub)"
   exit 0
 fi
 
-here=$(cd "$(dirname "$0")" && pwd)
-dumpdir="$here/../../src/fixtures/cli/v112-ecoli-dump"
+if [ "${1:-}" = "--help" ]; then
+  echo "FASTag -- stub for the GUI tests"
+  echo "Version: $version"
+  exit 0
+fi
+
 if [ "${1:-}" = "--helphelp" ]; then
   if [ "${STUB_CLI:-}" = "1.11" ]; then cat "$dumpdir/helphelp-1.11.0.txt" >&2; exit 0; fi
   echo "FASTag -- stub for the GUI tests"
-  echo "Version: 0.0.0-stub"
+  echo "Version: $version"
   echo ""
   echo "Options (mandatory options marked with '*'):"
   echo "  -in <file>*                      Input spectra"

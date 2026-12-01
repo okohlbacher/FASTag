@@ -1,9 +1,9 @@
 // The Spectrum tab's two backend commands (GUI-DESIGN S5 and 6.7, P4):
 //
-// - spectrum_support: whether the CLI has -dump_spectrum, read from the
-//   options its `--helphelp` lists (never from the version string: the 1.12
-//   builds still say 1.11.0). Without it the renderer hides the tab and the
-//   Tags table's row action says "Spectrum view needs FASTag 1.12 or later".
+// - spectrum_support: whether the CLI can dump spectra: the CLI of the app's
+//   own version has -dump_spectrum (decision 19, cli_version.rs: no option
+//   list is read). One of another version, or one that cannot run, is not
+//   asked, and the tab stays hidden.
 // - spectrum_peaks: `FASTag <the run's argv> -dump_spectrum <nativeId>`, the
 //   peaks FASTag tagged in one spectrum, under the run's own options. The
 //   JSON lines go to the renderer as text; src/spectrum/dump.ts is their one
@@ -27,11 +27,8 @@ use serde_json::{Map, Value};
 use tauri::AppHandle;
 
 use crate::fastag::{build_args, no_console_window, cli_env, resolve_binary, taxonomy_dir, Resolved, RunParams, PARAM_TYPES};
-use crate::inspect::parse_options;
 use crate::lifetime;
 
-/// --helphelp loads the library closure: seconds on a cold cache.
-const HELP_TIMEOUT: Duration = Duration::from_secs(60);
 /// One spectrum; an mzML without an index is scanned for it, so a large
 /// file on a network share may take a while.
 pub const DUMP_TIMEOUT: Duration = Duration::from_secs(180);
@@ -42,9 +39,9 @@ pub const LRU_CAPACITY: usize = 64;
 
 #[derive(Serialize, Clone, Debug, PartialEq)]
 pub struct SpectrumSupport {
-    /// --helphelp lists -dump_spectrum.
+    /// The CLI can dump spectra: it is the app's own version (decision 19).
     pub supported: bool,
-    /// --helphelp ran and listed options; false: the CLI could not be asked.
+    /// The CLI was asked (its version read); false: it could not be asked.
     pub probed: bool,
     pub detail: String,
 }
@@ -229,26 +226,16 @@ fn bin_key(bin: &Path) -> String {
     format!("{}\u{0}{:?}\u{0}{:?}", bin.display(), m.map(|m| m.len()), mtime)
 }
 
-/// Whether the binary @p r resolves to has -dump_spectrum.
+/// Whether the binary @p r resolves to can dump spectra: the CLI of the
+/// app's own version has -dump_spectrum (decision 19: no option list is
+/// read for it), any other, or one that cannot run, is not asked.
 pub fn support_of(r: &Resolved) -> SpectrumSupport {
     if r.source == "missing" {
         return SpectrumSupport { supported: false, probed: false, detail: "no FASTag binary".into() };
     }
-    let mut cmd = command(r);
-    cmd.arg("--helphelp");
-    match run_bounded(cmd, HELP_TIMEOUT, 4 << 20) {
-        Ok(b) => {
-            // TOPP prints its help to stderr.
-            let options = parse_options(&format!("{}\n{}", b.stdout, b.stderr));
-            if options.is_empty() {
-                let why = if b.timed_out { "timed out".to_string() } else { format!("exit {:?}", b.code) };
-                return SpectrumSupport { supported: false, probed: false, detail: format!("--helphelp listed no options ({why})") };
-            }
-            let supported = options.iter().any(|o| o == "dump_spectrum");
-            let detail = if supported { "the CLI has -dump_spectrum" } else { "the CLI has no -dump_spectrum" };
-            SpectrumSupport { supported, probed: true, detail: detail.into() }
-        }
-        Err(e) => SpectrumSupport { supported: false, probed: false, detail: format!("cannot execute: {e}") },
+    match crate::cli_version::gate(r) {
+        Ok(()) => SpectrumSupport { supported: true, probed: true, detail: "the CLI of the app's version".into() },
+        Err(why) => SpectrumSupport { supported: false, probed: false, detail: why },
     }
 }
 
@@ -270,9 +257,7 @@ pub fn dump_of(
     native_id: &str,
     params: Option<&Map<String, Value>>,
 ) -> Result<SpectrumDump, String> {
-    // An older CLI (FASTAG_BIN) is not given what it would abort on (fastag::omitted_for_cli).
-    let params = params.map(|m| crate::fastag::params_for_cli(m, &|o| crate::inspect::cli_has(r, o)));
-    let args = dump_args(input, native_id, params.as_ref())?;
+    let args = dump_args(input, native_id, params)?;
     let meta = match std::fs::metadata(input) {
         Ok(m) if m.is_file() => m,
         Ok(_) => return Err(format!("{input} is not a file")),
@@ -292,6 +277,11 @@ pub fn dump_of(
     // The environment the CLI is given is part of what it answers.
     let env = format!("{:?}\u{0}{:?}", r.data, taxonomy_dir(r));
     let key = format!("{}\u{0}{}\u{0}{:?}\u{0}{}\u{0}{}", bin_key(&r.bin), meta.len(), mtime, env, args.join("\u{0}"));
+    // Only the CLI of the app's own version (decision 19), also for a dump
+    // already kept: the binary may have been replaced since.
+    if r.source != "missing" {
+        crate::cli_version::gate(r)?;
+    }
     if let Some(hit) = lru.lock().map_err(|_| "the dump cache is poisoned")?.get(&key) {
         return Ok(SpectrumDump { cached: true, ..(*hit).clone() });
     }
@@ -325,32 +315,21 @@ pub fn dump_of(
 pub struct SpectrumCache {
     // An Arc: the blocking task of a dump outlives the State borrow.
     lru: Arc<Mutex<Lru<Arc<SpectrumDump>>>>,
-    support: Mutex<Option<(String, SpectrumSupport)>>,
 }
 
 impl Default for SpectrumCache {
     fn default() -> Self {
-        SpectrumCache { lru: Arc::new(Mutex::new(Lru::new(LRU_CAPACITY))), support: Mutex::new(None) }
+        SpectrumCache { lru: Arc::new(Mutex::new(Lru::new(LRU_CAPACITY))) }
     }
 }
 
-// async + spawn_blocking: --helphelp and a dump start the CLI, and a sync
+// async + spawn_blocking: the version read and a dump start the CLI, and a sync
 // command would block the main thread meanwhile.
 #[tauri::command]
-pub async fn spectrum_support(app: AppHandle, state: tauri::State<'_, SpectrumCache>) -> Result<SpectrumSupport, String> {
+pub async fn spectrum_support(app: AppHandle) -> Result<SpectrumSupport, String> {
+    // No cache of its own: the version read is cached per binary (cli_version.rs).
     let r = resolve_binary(&app);
-    let key = bin_key(&r.bin);
-    if let Some((k, s)) = state.support.lock().map_err(|_| "the support cache is poisoned")?.as_ref() {
-        if *k == key {
-            return Ok(s.clone());
-        }
-    }
-    let s = tauri::async_runtime::spawn_blocking(move || support_of(&r)).await.map_err(|e| e.to_string())?;
-    // A CLI that could not be asked is asked again next time.
-    if s.probed {
-        *state.support.lock().map_err(|_| "the support cache is poisoned")? = Some((key, s.clone()));
-    }
-    Ok(s)
+    tauri::async_runtime::spawn_blocking(move || support_of(&r)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -395,6 +374,7 @@ mod tests {
 
     #[test]
     fn helphelp_of_the_g1_cli_lists_dump_spectrum_and_1_11_does_not() {
+        use crate::inspect::parse_options;
         let g1 = parse_options(&fixture("helphelp.txt"));
         assert!(g1.iter().any(|o| o == "dump_spectrum"), "{g1:?}");
         assert!(g1.iter().any(|o| o == "probe_input"));
@@ -468,11 +448,12 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn the_stub_cli_has_dump_spectrum_and_the_1_11_stub_has_not() {
+    fn the_stub_cli_has_dump_spectrum_and_the_1_11_stub_is_not_asked() {
         let s = support_of(&resolved(STUB));
         assert!(s.probed && s.supported, "{s:?}");
+        // Another version (decision 19): refused before its options are read.
         let old = support_of(&resolved(STUB_111));
-        assert!(old.probed && !old.supported, "{old:?}");
+        assert!(!old.probed && !old.supported && old.detail.contains("is 1.11.0"), "{old:?}");
         let gone = support_of(&Resolved { source: "missing", ..resolved("/nonexistent/FASTag") });
         assert!(!gone.probed && !gone.supported);
     }
@@ -505,14 +486,11 @@ mod tests {
         assert!(moved.missing && !moved.ok);
         // ... and is cached: the input does not have it.
         assert!(dump_of(&r, &lru, input, "scan=does-not-exist", None).unwrap().cached);
-        // The 1.11 CLI refuses the option: exit 6 too, but no answer about
-        // the spectrum, so it is asked again (Try again can pass).
+        // A CLI of another version (decision 19) is not started: the
+        // refusal names both versions, and nothing is cached.
         let old_lru = Mutex::new(Lru::new(4));
-        let old = dump_of(&resolved(STUB_111), &old_lru, input, SCAN, None).unwrap();
-        assert!(!old.ok && old.code == Some(6), "{old:?}");
-        assert!(!old.reason.as_deref().unwrap_or("").starts_with("-dump_spectrum: no spectrum of"), "{old:?}");
-        let again = dump_of(&resolved(STUB_111), &old_lru, input, SCAN, None).unwrap();
-        assert!(!again.cached && again.code == Some(6), "{again:?}");
+        let old = dump_of(&resolved(STUB_111), &old_lru, input, SCAN, None).unwrap_err();
+        assert!(old.contains("the FASTag program it found is 1.11.0"), "{old}");
         assert_eq!(old_lru.lock().unwrap().len(), 0);
         std::fs::remove_dir_all(&dir).ok();
     }

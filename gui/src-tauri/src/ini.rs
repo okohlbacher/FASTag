@@ -249,28 +249,30 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
 /// INI the CLI runs with `FASTag -ini <dest>`.
 #[tauri::command]
 pub async fn export_ini(app: AppHandle, params: RunParams, dest: String) -> Result<IniExport, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        // Never replace: said before the CLI runs (and again by the write).
-        crate::guard::refuse_existing(&dest)?;
-        let r = fastag::resolve_binary(&app);
-        if r.source == "missing" {
-            return Err("the FASTag command-line tool is not in this app".to_string());
-        }
-        // Started like the probe: a short child that ends on its own.
-        let mut cmd = Command::new(&r.bin);
-        fastag::no_console_window(&mut cmd);
-        if let Some(d) = &r.data {
-            cmd.env("OPENMS_DATA_PATH", d);
-        }
-        fastag::cli_env(&mut cmd);
-        lifetime::die_with_parent(&mut cmd);
-        // An older CLI (FASTAG_BIN) is not given what it would abort on (fastag::omitted_for_cli).
-        let mut params = params;
-        params.params = fastag::params_for_cli(&params.params, &|o| crate::inspect::cli_has(&r, o));
-        export_with(cmd, &params, Path::new(&dest), &std::env::temp_dir())
-    })
-    .await
-    .unwrap_or_else(|e| Err(format!("export failed: {e}")))
+    tauri::async_runtime::spawn_blocking(move || export_by(&fastag::resolve_binary(&app), &params, &dest))
+        .await
+        .unwrap_or_else(|e| Err(format!("export failed: {e}")))
+}
+
+/// Export INI with the binary @p r: the whole of `export_ini` but the
+/// AppHandle, so the tests drive it against the stub CLI.
+fn export_by(r: &fastag::Resolved, params: &RunParams, dest: &str) -> Result<IniExport, String> {
+    // Never replace: said before the CLI runs (and again by the write).
+    crate::guard::refuse_existing(dest)?;
+    if r.source == "missing" {
+        return Err("the FASTag command-line tool is not in this app".to_string());
+    }
+    // Only the CLI of the app's own version (decision 19).
+    crate::cli_version::gate(r)?;
+    // Started like the probe: a short child that ends on its own.
+    let mut cmd = Command::new(&r.bin);
+    fastag::no_console_window(&mut cmd);
+    if let Some(d) = &r.data {
+        cmd.env("OPENMS_DATA_PATH", d);
+    }
+    fastag::cli_env(&mut cmd);
+    lifetime::die_with_parent(&mut cmd);
+    export_with(cmd, params, Path::new(dest), &std::env::temp_dir())
 }
 
 /// The largest settings file Import reads or a preset export writes: an INI
@@ -669,6 +671,24 @@ mod tests {
             let out = Command::new("sh").arg("-c").arg("command -v FASTag").output().ok()?;
             let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
             (!p.is_empty() && out.status.success()).then(|| PathBuf::from(p))
+        }
+
+        // Decision 19: Export INI starts no CLI of another version; the
+        // one of the app's version writes it.
+        #[test]
+        fn export_ini_refuses_a_cli_of_another_version() {
+            let d = dir("version");
+            let p: RunParams = serde_json::from_str(r#"{"in":"/d/a.mzML","out":"/d/a.tags.tsv","params":{"tag_length":"5"}}"#).unwrap();
+            let at = |bin: &str| fastag::Resolved { bin: PathBuf::from(bin), data: None, taxonomy: None, source: "env" };
+            let old = concat!(env!("CARGO_MANIFEST_DIR"), "/../testing/stub-fastag-1.11/FASTag");
+            let dest = d.join("old.ini");
+            let e = export_by(&at(old), &p, dest.to_str().unwrap()).unwrap_err();
+            assert!(e.contains("the FASTag program it found is 1.11.0"), "{e}");
+            assert!(!dest.exists());
+            let dest = d.join("same.ini");
+            export_by(&at(STUB), &p, dest.to_str().unwrap()).expect("the stub of the app's version writes it");
+            assert!(dest.exists());
+            let _ = std::fs::remove_dir_all(&d);
         }
 
         fn stub() -> Command {

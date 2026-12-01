@@ -91,13 +91,13 @@ test.describe('tags-1: a double-click on a Tags row opens that row', () => {
   })
 })
 
-test('tags-10: with a CLI without -dump_spectrum the scan of a Tags row is plain text that says why', async ({ page }) => {
+test('tags-10: with a CLI that cannot dump spectra the scan of a Tags row is plain text that says why', async ({ page }) => {
   await openApp(page, 'spectrum-1.11')
   await goTo(page, 'Results')
   await page.getByRole('button', { name: 'Open tags…' }).click()
   await expect(page.locator('.rt-status')).toContainText('Showing 2,028 of 2,028')
   await expect(page.locator('.rt-rows .rt-row button.rt-spec')).toHaveCount(0)
-  await expect(page.locator('.rt-rows .rt-row').first().locator('[role=gridcell]').first()).toHaveAttribute('title', /Spectrum view needs FASTag 1\.12 or later/)
+  await expect(page.locator('.rt-rows .rt-row').first().locator('[role=gridcell]').first()).toHaveAttribute('title', /Spectrum view needs a working FASTag program/)
 })
 
 test('shell-5: the notice on a table a failed run left reads as a sentence', async ({ page }) => {

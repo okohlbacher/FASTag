@@ -60,7 +60,7 @@ const LANDING_TAB: Partial<Record<TaskId, Tab>> = { 'run-qc': 'qc', 'mass-shift'
 // A .zip the picker let through that is not a timsTOF .d.zip.
 const notSpectraZip = (p: string): boolean => /\.zip$/i.test(p) && !/\.d\.zip$/i.test(p)
 // The checks of the settings and the install alone (inspector/checks.ts).
-const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|no-recon-proteome-option|legacy-auto-human|auto-reading-unknown|da-species|cz-species)/
+const SETTINGS_CHECK = /^(no-taxdb|no-shipped-data|da-species|cz-species)/
 // Focus @p el, and again on the next frame when the closing search dialog
 // gave focus back to the page (its own focus restore can land after ours).
 function focusStays(el: HTMLElement): void {
@@ -120,13 +120,9 @@ function stepOfParam(name: string, task: import('./setup/tasks').Task | null, va
 /// @p start: where the session's values come from; the app lands on the
 /// built-in task "Generate tags".
 export default function App({ start }: { start?: Origin } = {}): JSX.Element {
+  // The FASTag program the app runs: ok only when it runs and is the app's
+  // own version (decision 19; fastag.rs probe, cli_version.rs).
   const [bin, setBin] = useState<BinaryInfo | null>(null)
-  // The CLI writes in place (older than 1.16.6, decision 17): the dialogs and
-  // Help make no promise that earlier results stay unchanged. The questions
-  // also make none while the probe has not answered yet (a History Re-run
-  // can ask before it has); Help and Results only for a CLI known to be older.
-  const inPlace = !!bin?.ok && bin.atomicOutputs === false
-  const askInPlace = bin === null || inPlace
   // The view shown (Cmd+1..4, the top bar, the View menu).
   const [view, setView] = useState<View>('setup')
   const viewRef = useRef(view)
@@ -304,8 +300,41 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // F1, ?, Esc, the Cmd/Ctrl shortcuts and the native menus (shell/useKeys.ts).
   useKeys(help.open, (a) => actRef.current(a), () => escRef.current(), () => topicRef.current())
 
+  // At start-up, and again whenever the window gets the focus: a program
+  // replaced under the same name (FASTAG_BIN rebuilt, an update) is asked
+  // again (the backend asks only a binary it has not seen), and Run follows.
+  // One probe at a time, and only the newest answer is taken: a focus
+  // while one is out asks again once it is back.
   useEffect(() => {
-    window.fastag.probe().then(setBin)
+    let alive = true
+    let inFlight = false
+    let again = false
+    const ask = (): void => {
+      if (inFlight) {
+        again = true
+        return
+      }
+      inFlight = true
+      window.fastag
+        .probe()
+        .then((b) => {
+          if (alive && !again) setBin((old) => (old && JSON.stringify(old) === JSON.stringify(b) ? old : b))
+        })
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false
+          if (alive && again) {
+            again = false
+            ask()
+          }
+        })
+    }
+    ask()
+    window.addEventListener('focus', ask)
+    return () => {
+      alive = false
+      window.removeEventListener('focus', ask)
+    }
   }, [])
   // P4: the Spectrum tab needs a CLI with -dump_spectrum.
   const spectrumSupport = useSpectrumSupport(bin)
@@ -600,9 +629,16 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const pathsPending = pathStatus.pending
   const canRun = !!bin?.ok && !!input && !!out && !running && !batchRunning && !batchMode && !blocked && !inspector.held && notFound.length === 0 && !pathsPending
   // A file not found is refused in the run bar too, with its field's step.
+  // A FASTag program of another version (decision 19) too, with the
+  // message that names both versions and the fix.
+  const versionNote = bin && !bin.ok && bin.versionMismatch ? bin.detail : null
   const refused = useMemo(
-    () => [...session.refused, ...notFound.map((p) => ({ params: ['in_file'], note: `Not found: ${p}. Choose it again in Inputs.` }))],
-    [session.refused, notFound]
+    () => [
+      ...(versionNote ? [{ params: [], note: versionNote }] : []),
+      ...session.refused,
+      ...notFound.map((p) => ({ params: ['in_file'], note: `Not found: ${p}. Choose it again in Inputs.` }))
+    ],
+    [versionNote, session.refused, notFound]
   )
 
   // The checks after a run, from its reports and FASTag's log lines.
@@ -626,6 +662,13 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
     !running && afterFlags > 0 && run.announce.startsWith('Finished ')
       ? `${run.announce} ${afterFlags} ${afterFlags === 1 ? 'red flag' : 'red flags'} after the run: see Checks after the run.`
       : run.announce
+  // A History Re-run starts the program too: not with one that cannot
+  // start or is of another version (decision 19); History says why.
+  const rerunIfRunnable = (id: string): Promise<boolean> => {
+    if (!bin) return Promise.reject(new Error('Not started: the FASTag program has not answered yet. Try again in a moment.'))
+    if (!bin.ok) return Promise.reject(new Error(bin.versionMismatch ? `Not started: ${bin.detail}` : `Not started: FASTag cannot start: ${bin.detail}`))
+    return run.rerun(id)
+  }
   const canRerun = !busy && jobs.length === 0 && !!bin?.ok && !!afterInput && afterInput === input && run.lastRun?.input === input && run.shownRerunnable
   useEffect(() => {
     if (!rerunWith) return
@@ -1004,6 +1047,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   )
   // The one Go to Inputs / Go to Settings of a refusal, for both bars.
   function goTo(c: Conflict): { label: string; go(): void } | null {
+    if (c.params.length === 0) return null
     const st = stepOfParam(c.params[0], session.task ? (taskById(session.task) ?? null) : null, values)
     return st
       ? {
@@ -1076,7 +1120,6 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       {closeAsk && (
         <CloseQuestion
           what={closeAsk}
-          inPlace={askInPlace}
           batch={busy && jobs.length > 0}
           batchRunning={batchRunning}
           onAnswer={(quit) => {
@@ -1089,7 +1132,6 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       {cancelAsk !== null && !closeAsk && running && (run.activeInput ?? '') === cancelAsk && (
         <CancelQuestion
           input={activeInput}
-          inPlace={askInPlace}
           pct={run.progress && run.progress.total > 0 ? Math.round((run.progress.done / run.progress.total) * 100) : null}
           ms={Date.now() - run.startedAt}
           batch={batchAt}
@@ -1108,7 +1150,6 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       {overwriteAsk && (
         <OverwriteQuestion
           ask={overwriteAsk}
-          inPlace={askInPlace}
           onAnswer={(yes) => {
             run.setOverwriteAsk(null)
             overwriteAsk.answer(yes)
@@ -1219,7 +1260,6 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                     }}
                   />
                 }
-                legacyAuto={inspector.legacyAuto}
                 inspector={
                   <PreStartPanel
                     checks={inspector.pre.checks}
@@ -1243,7 +1283,6 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
           <section className="view view-results" data-view="results" hidden={view !== 'results'} tabIndex={-1} aria-label="Results">
             <ExportJobsContext.Provider value={exportJobs}>
               <ResultTabs
-                inPlace={inPlace}
                 tab={tab}
                 setTab={viewStore.setTab}
                 shownTab={shownTabRef}
@@ -1458,14 +1497,14 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
               onOpenResults={openResults}
               onOpen={(r, out) => void run.showRecord(r, out).then(() => setView('results'))}
               onSettings={session.takeRun}
-              onRerun={run.rerun}
+              onRerun={rerunIfRunnable}
               onGoSetup={() => setView('setup')}
             />
           </section>
         </div>
         {help.open && (
           <aside id="help-panel" className="help-panel" aria-label="Help">
-            <HelpView inPlace={inPlace} />
+            <HelpView />
           </aside>
         )}
       </div>

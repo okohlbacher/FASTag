@@ -208,6 +208,8 @@ describe('help: troubleshooting', () => {
       ['The entrapment database shares its entire key space', 'faq-entrapment'],
       ['Reduced FASTA: no protein has 2 qualifying spectra and there is no -shortlist_background, so the reduced database would be empty. Not writing -fasta_out', 'faq-empty-database'],
       ['FASTag could not start: no such file', 'faq-will-not-start'],
+      ['This app is FASTag 1.16.9; the FASTag program it found is 1.16.6 (FASTAG_BIN=/x/FASTag). It runs only with the program of its own version. Use the program that came with the app (remove FASTAG_BIN), or set FASTAG_BIN to a FASTag program of version 1.16.9.', 'faq-version-mismatch'],
+      ['The FASTag program (FASTAG_BIN=/x/FASTag) cannot run: killed by signal 6 (SIGABRT).', 'faq-will-not-start'],
       ['FASTAG_REFUSED reason=raw_dia windows=33 median_width=25', 'faq-raw-dia'],
       ["'/d/run.mzML' is raw DIA: 33 isolation windows. Each MS2 mixes several peptides", 'faq-raw-dia'],
       ['stopped before it finished', 'faq-run-failed']

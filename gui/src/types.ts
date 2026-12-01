@@ -5,13 +5,16 @@ export interface BinaryInfo {
   bin: string
   // 'missing': a release build with no bundled CLI (no dev or PATH fallback).
   source: 'env' | 'bundled' | 'path' | 'missing'
+  // It runs and is the app's own version (decision 19).
   ok: boolean
-  version?: string
+  // The version it printed (--version); null when it printed none.
+  version?: string | null
   detail: string
-  // The CLI writes its outputs under temporary names and renames them only
-  // when a run succeeds (fastag.rs atomic_outputs: the bundled CLI, or 1.16.6
-  // and later). False: an older CLI (FASTAG_BIN) that writes in place.
-  atomicOutputs?: boolean
+  // The app's own version (cli_version.rs APP_VERSION).
+  appVersion: string
+  // It runs, but its version is another than the app's or cannot be read:
+  // ok is false, and detail names both versions and the fix.
+  versionMismatch: boolean
 }
 
 // The options the CLI's --helphelp lists (inspect.rs Capabilities): every
@@ -339,11 +342,6 @@ export interface DataStatus {
   searched: string[]
   // The digest folder comes from FASTAG_DIGEST_DIR.
   fromEnv: boolean
-  // -alkylation_proteome auto reads no database: true when the engine lists
-  // -data_paths and says so, false when it reports another reading (the
-  // shipped human proteome), null when it has no -data_paths and so does not
-  // say (the CLI of 0dfac519 reads auto database-free, older ones human).
-  autoDbFree: boolean | null
 }
 
 export interface Settings {

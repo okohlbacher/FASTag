@@ -183,9 +183,6 @@ export interface SetupFormProps {
   // Why the input was not checked before the run, when that is no problem
   // to act on (no -probe_input): behind a (?) by the Instrument brief.
   notCheckedNote?: string | null
-  // The engine reads Alkylation proteome auto as the shipped human proteome
-  // (from before 1.16; Inspector.legacyAuto).
-  legacyAuto?: boolean
   // The checks of the batch's files (run/BatchChecks.tsx, M1).
   batchChecks?: JSX.Element | null
 }
@@ -205,7 +202,6 @@ export default function SetupForm({
   detectedInstrument,
   notFound = [],
   notCheckedNote = null,
-  legacyAuto = false,
   batchChecks = null
 }: SetupFormProps): JSX.Element {
   const { input, out, values, setValue, openGroups, setOpenGroups, writingFiles, changedParams } = session
@@ -422,10 +418,7 @@ export default function SetupForm({
   }
   // feedback 202dbcf4: without a database the report needs no length; its
   // votes need a C inside a tag, so longer tags give more.
-  // An engine from before 1.16 places such a run on the human proteome.
-  const tagOnlyNote = (): JSX.Element => legacyAuto ? (
-    <>This FASTag program is older than the app: with Proteome auto it places the tags on the shipped human proteome, not the call from the tags alone.</>
-  ) : (
+  const tagOnlyNote = (): JSX.Element => (
     <>
       No database needed: the call is read off the tags; a longer{' '}
       <button type="button" className="link small" onClick={goToExtension}>

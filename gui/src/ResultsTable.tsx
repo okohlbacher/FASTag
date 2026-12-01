@@ -1120,7 +1120,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
           shown.map((j) => {
             const c = row[j] ?? ''
             const name = columns[j] ?? ''
-            // tags-10: with a CLI without -dump_spectrum the scan is plain text and its tooltip says why.
+            // tags-10: with a CLI that cannot dump spectra the scan is plain text and its tooltip says why.
             const hitTitle =
               name === 'fasta_hit'
                 ? dbHitTitle(c, dbCellsOf(columns, row))
@@ -1220,7 +1220,7 @@ export default function ResultsTable({ path, source, rerunResConf, spectrum, tit
         </span>
         {/* The active row's actions, only once a row is chosen: a calm
             toolbar by default. Left of the spacer, so they push nothing.
-            A CLI without -dump_spectrum still says so with no row. */}
+            A CLI that cannot dump spectra still says so with no row. */}
         {/* tags-1: the group keeps its place while no row is chosen (hidden,
             out of the tab order and the accessibility tree), so choosing a
             row never re-wraps the bar and moves the rows under the pointer. */}

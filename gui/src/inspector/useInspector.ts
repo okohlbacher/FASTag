@@ -39,10 +39,6 @@ export interface Inspector {
   undoRunAnyway(id: string): void
   // Probe the input again (it may have changed on disk).
   recheck(): void
-  // The engine says it reads Alkylation proteome auto as the shipped human
-  // proteome (DataStatus.autoDbFree false). False while unknown, and for an
-  // engine that does not say (no -data_paths).
-  legacyAuto: boolean
   // The probe of @p path when it is the form's input and answered (the
   // snapshot a run keeps, #172); null otherwise.
   reportOf(path: string): ProbeReport | null
@@ -107,9 +103,7 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
   // The shipped digest data and proteomes: whenever an output that needs
   // them is on, at the same moments as the taxonomy.
   const [data, setData] = useState<DataStatus | undefined>(undefined)
-  // As an engine from before 1.16 would need it (auto read as human): the
-  // status says which engine it is, so it is asked for whenever it may matter.
-  const needsData = shippedDataNeeds(values, { autoDbFree: false }).length > 0
+  const needsData = shippedDataNeeds(values).length > 0
   useEffect(() => {
     if (!binOk || !needsData) return
     let live = true
@@ -191,7 +185,7 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
   const pre = useMemo<PreStart>(() => {
     if (!input) {
       // No file: only the checks of the settings.
-      const s = preStartChecks({ input, values, supported: false, options: caps?.options.length ? caps.options : null, probe: null, taxonomy, data })
+      const s = preStartChecks({ input, values, supported: false, probe: null, taxonomy, data })
       return { ...s, notChecked: null }
     }
     const report = probed?.report
@@ -200,7 +194,7 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
       values,
       // Not known yet: the probe is pending, never "not checked".
       supported: caps ? caps.probeInput : true,
-      options: caps?.options.length ? caps.options : null,
+
       // The FASTA record comes from its own probe only.
       probe: report ? { ...report, fasta: fastaRecord ?? undefined } : null,
       probeError: probed?.error ?? null,
@@ -216,7 +210,6 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
   return {
     caps,
     pre,
-    legacyAuto: data?.autoDbFree === false,
     reportOf: (path) => {
       if (!path || path !== input || inFlight.current === path) return null
       const r = probesNow.current[path]?.report

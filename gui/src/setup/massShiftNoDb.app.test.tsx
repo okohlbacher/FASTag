@@ -143,25 +143,18 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
   })
 
-  it('an engine whose --helphelp lacks -recon_proteome holds the shipped-proteome run, with the fix', async () => {
+  // Decision 19: the program is the app's own version and knows
+  // -recon_proteome; no check holds a shipped proteome for a program
+  // without it, whatever its option list says.
+  it('no check holds the shipped-proteome run for a program without the option', async () => {
     const mock = installMockBridge()
     mock.cliOptions = { ...mock.cliOptions, options: mock.cliOptions.options.filter((o) => o !== 'recon_proteome') }
     await renderColdApp(mock)
     await chooseTask('Mass-shift survey')
     await pickSingle(mock, '/d/run01.mzML')
     showStep(2)
-    await click(radio('none'))
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
     await change(field('recon_proteome')!, 'human')
-    const li = document.querySelector<HTMLElement>('li.check[data-check="no-recon-proteome-option"]')
-    expect(li).not.toBeNull()
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
-    await click(within(li!).getByRole('button', { name: 'Use no shipped proteome' }))
     expect(document.querySelector('li.check[data-check="no-recon-proteome-option"]')).toBeNull()
-    // No proteome and no None: the choice is open again until it is made.
-    expect((runButton() as HTMLButtonElement).disabled).toBe(true)
-    await click(radio('none'))
-    expect((runButton() as HTMLButtonElement).disabled).toBe(false)
   })
 
   it('the three choices: Your FASTA keeps the field and clears the proteome; a shipped proteome clears the FASTA; History brings None back', async () => {

@@ -381,23 +381,6 @@ describe('A-5 and A-6: a cancelled or failed run on the Results page', () => {
     expect(document.body.textContent).toMatch(/A failed run writes no output files, and earlier files stay as they were; its log says why/)
     void mock
   })
-  it('failed with a FASTag older than 1.16.6 (decision 17): no promise about earlier files', async () => {
-    installMockBridge()
-    const end = Date.now()
-    window.fastag.historyList = vi.fn(async () => [{ id: 'r1', input: '/d/run01.mzML', status: 'failed', workflow: 'characterize', start: end - 1000, end, argv: [], outputs: [], params: {}, cleanup: { removed: [] } }])
-    render(
-      <ResultTabs
-        {...base}
-        inPlace
-        failure={{ title: 'FASTag failed', reasons: [{ text: 'exit 13' }] }}
-        lastRun={{ input: '/d/run01.mzML', ok: false, cancelled: false, at: Date.now(), ms: 1000, cleaned: 0 }}
-      />
-    )
-    await flush()
-    expect(screen.getByText('No results: the last run failed')).toBeDefined()
-    expect(document.body.textContent).not.toMatch(/earlier files stay as they were/)
-    expect(document.body.textContent).toMatch(/older than 1\.16\.6, or does not say its version: a failed run may have left incomplete files/)
-  })
   it('failed, adversarial: a later refusal, an old record, or another report on the page takes no workflow from it', async () => {
     installMockBridge()
     const end = Date.now()

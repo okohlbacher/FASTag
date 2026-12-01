@@ -59,13 +59,12 @@ pub struct RunRecord {
     /// What happened to the outputs of a run that did not finish.
     pub cleanup: Cleanup,
     /// The parameters the run was sent (the renderer's `params`, before
-    /// build_args), as the CLI ran them (fastag::params_as_run, #182: an
-    /// option that CLI lacks at the value it runs as instead), for Settings
-    /// into form and Re-run. Absent in records of 1.13.
+    /// build_args), for Settings into form and Re-run. Absent in records of
+    /// 1.13.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub params: Option<Map<String, Value>>,
     /// The tags the run wrote, from the CLI's summary line (tags_of_log);
-    /// None when it printed none (a run that did not finish, an older CLI).
+    /// None when it printed none (a run that did not finish).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<u64>,
     /// The log lines the run's Overview reads (D-02 of the test spec: a run

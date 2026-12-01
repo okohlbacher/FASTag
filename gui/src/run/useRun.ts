@@ -27,7 +27,7 @@ import { sharedOutputs, type BatchJob } from './batch'
 import { buildSummary } from './batchSummary'
 import { useBatchData } from './useBatchSummary'
 import { createLogStore, type LogStore } from './logStore'
-import { capabilityChecks, NOTE_LINE, refusalOf, type Check } from '../inspector/checks'
+import { NOTE_LINE, refusalOf } from '../inspector/checks'
 import {
   activeJob,
   createRunState,
@@ -41,6 +41,11 @@ import {
 } from './runReducer'
 
 export { appendLog } from './logStore'
+
+/// The backend's refusal of a FASTag program of another version, or of one
+/// that cannot run (cli_version.rs refusal and gate, decision 19): every
+/// later job of a batch would be refused the same way.
+const VERSION_REFUSAL = /It runs only with the program of its own version\.|^The FASTag program \(.*\) cannot run: /
 export type { BatchEnd, Evidence, Failure, LastRun, Reports, Results, Shown } from './runReducer'
 
 // TOPPBase prints this epilogue on stdout at every exit, after a refusal on
@@ -495,14 +500,13 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // While the overwrite question is open, no other run starts: a second
   // Run (a shortcut, the menu) would ask again over the pending question.
   const asking = useRef(false)
-  const askOverwrite = (files: string[], warnings?: Check[]): Promise<boolean> => {
+  const askOverwrite = (files: string[]): Promise<boolean> => {
     asking.current = true
     return new Promise<boolean>((answer) =>
       dispatch({
         type: 'ASK',
         ask: {
           files,
-          ...(warnings?.length ? { warnings: warnings.map((w) => ({ title: w.title, detail: w.detail })) } : {}),
           answer: (yes) => {
             asking.current = false
             answer(yes)
@@ -789,18 +793,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     const gone = await missingReads([call])
     if (gone.length)
       throw new Error(`Not started: ${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} not there (moved or deleted?). Move ${gone.length === 1 ? 'it' : 'them'} back, or choose ${gone.length === 1 ? 'it' : 'them'} again in Setup.`)
-    // What the FASTag program the app runs now can take (#182): Setup's
-    // capability checks (checks.ts capabilityChecks) on the recorded values;
-    // a block does not start, a warning is asked about. The backend leaves
-    // out -gaps_da for a program without it (fastag.rs omitted_for_cli) for a
-    // Re-run as for any run. Setup's other checks (settings, input check)
-    // passed or were answered when the recorded run started.
-    const caps = await window.fastag.cliCapabilities().catch(() => null)
-    const options = caps?.ok && caps.options.length ? caps.options : null
-    const found = capabilityChecks((call.params ?? {}) as Record<string, ParamValue>, options)
-    const block = found.find((c) => c.level === 'block')
-    if (block) throw new Error(`Not started: ${block.title}. ${block.detail}`)
-    return single(inFile, outFile, call, undefined, undefined, found.filter((c) => c.level !== 'info'))
+    // Setup's checks (settings, input check) passed or were answered when
+    // the recorded run started. The FASTag program is the app's own version
+    // (decision 19): the backend refuses any other before it starts.
+    return single(inFile, outFile, call)
   }
 
   // One run of @p call (input @p inFile, tags @p outFile): Run, an
@@ -810,8 +806,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     outFile: string,
     call: Record<string, unknown>,
     beforeStart?: () => void,
-    changed?: string[],
-    warnings: Check[] = []
+    changed?: string[]
   ): Promise<boolean> {
     if (checking.current || asking.current) return false
     checking.current = true
@@ -827,7 +822,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       checking.current = false
     }
     const overwrite = existing.length > 0
-    if ((overwrite || warnings.length > 0) && !(await askOverwrite(existing, warnings))) return false
+    if (overwrite && !(await askOverwrite(existing))) return false
     // Held until the run has started (review round 4): a second Run while
     // the files are looked up again waits, as during the outputs check.
     checking.current = true
@@ -920,6 +915,8 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     // Each failed job with its reason: the next job clears the log.
     const failures: Failure['reasons'] = []
     let failedCommand: string[] | undefined
+    // The job a program of another version was refused for (decision 19).
+    let versionStop: { input: string; text: string } | null = null
     // The last job of this batch that wrote its tags, and the last one run.
     let lastDone: string | undefined
     let lastRunJob: { input: string; ok: boolean } | undefined
@@ -1008,6 +1005,17 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         // none of whose outputs existed is started without it, so one that
         // appears before the CLI starts is refused by the backend.
         const r = await runOne(job.input, job.out, undefined, overwrite && mine.length > 0, calls[i], mine)
+        // The FASTag program was replaced by one of another version (decision
+        // 19): the backend refused it, and every later job would be refused
+        // the same way, so the pass stops here with that one reason.
+        if (!r.ok && r.code == null && VERSION_REFUSAL.test(r.message ?? '')) {
+          // It never started: queued again, so Run remaining runs it.
+          dispatch({ type: 'BATCH_REQUEUE', input: job.input })
+          versionStop = { input: job.input, text: r.message ?? '' }
+          ended.stopped = true
+          ended.left = queue.length - i
+          break
+        }
         const status: BatchJob['status'] = r.ok ? 'done' : isCancelled(r) ? 'cancelled' : 'failed'
         ended.ran++
         if (status === 'failed') ended.failed++
@@ -1046,8 +1054,19 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
         dispatch({ type: 'BATCH_MISS', miss: { input: failedInputs[0] ?? lastRunJob.input, done } })
         setTab('results')
       }
+      // Stopped by a program of another version: that reason first, with any
+      // job of this pass that failed before it.
+      if (versionStop)
+        dispatch({
+          type: 'FAILURE',
+          failure: {
+            title: `Stopped before ${baseName(versionStop.input)}`,
+            reasons: [{ text: versionStop.text }, ...failures],
+            ...(failures.length ? { command: failedCommand, logOf: failures[0].input } : {})
+          }
+        })
       // A job that failed before the user cancelled the rest still failed.
-      if (failures.length > 0)
+      else if (failures.length > 0)
         dispatch({
           type: 'FAILURE',
           failure: {

@@ -20,7 +20,7 @@ use tauri::{AppHandle, Manager, State};
 
 use crate::events::{Batcher, RunEvent, RunResult, Sink, FLUSH_INTERVAL};
 use crate::reveal::ResolvedOutputs;
-use crate::{history, inspect, lifetime, outputs, sweep};
+use crate::{history, lifetime, outputs, sweep};
 
 // name -> declared type, straight from the tool's own -write_ini. This is the
 // allowlist build_args() validates against. Embedded at compile time from the
@@ -188,30 +188,17 @@ pub struct CurrentRun {
 pub struct BinaryInfo {
     bin: String,
     source: String,
+    /// The CLI runs and is of the app's own version (decision 19).
     ok: bool,
+    /// The version the CLI printed (`--version`), if any.
     version: Option<String>,
     detail: String,
-    /// The CLI writes its outputs under temporary names and renames them only
-    /// when the run succeeds (atomic_outputs): the dialogs may promise that
-    /// earlier results stay unchanged. False for an older CLI (FASTAG_BIN).
-    atomic_outputs: bool,
-}
-
-/// The first FASTag that writes its outputs atomically (#168, decision 12).
-pub const ATOMIC_OUTPUTS_SINCE: (u32, u32, u32) = (1, 16, 6);
-
-/// Whether the CLI of @p source and @p version writes its outputs atomically.
-/// The bundled CLI is built from the app's own sources, so it does (also in a
-/// build whose version has not been raised yet); any other one by its version
-/// (an exception to "options, never versions": atomic writes add no option).
-pub fn atomic_outputs(source: &str, version: Option<&str>) -> bool {
-    if source == "bundled" {
-        return true;
-    }
-    let Some(v) = version else { return false };
-    let mut parts = v.split(|c: char| !c.is_ascii_digit()).filter(|s| !s.is_empty()).map(|s| s.parse::<u32>().unwrap_or(0));
-    let got = (parts.next().unwrap_or(0), parts.next().unwrap_or(0), parts.next().unwrap_or(0));
-    got >= ATOMIC_OUTPUTS_SINCE
+    /// The app's own version (cli_version::APP_VERSION).
+    app_version: String,
+    /// The CLI runs, but its version is another than the app's or cannot be
+    /// read: ok is false and detail is the message naming both versions and
+    /// the fix (cli_version::refusal).
+    version_mismatch: bool,
 }
 
 #[derive(Serialize)]
@@ -361,19 +348,6 @@ pub fn resolve_binary(app: &AppHandle) -> Resolved {
     Resolved { bin: expected.unwrap_or_else(|| PathBuf::from(EXE)), data: None, taxonomy: None, source: "missing" }
 }
 
-// TOPP --help prints "... Version: X.Y.Z ...". Capture the version token as
-// proof the binary actually runs and links its libraries on this machine.
-fn parse_version(text: &str) -> Option<String> {
-    let idx = text.find("Version:")?;
-    let rest = text[idx + "Version:".len()..].trim_start();
-    let tok: String = rest.chars().take_while(|c| !c.is_whitespace() && *c != ',').collect();
-    if tok.chars().next().is_some_and(|c| c.is_ascii_digit()) {
-        Some(tok)
-    } else {
-        None
-    }
-}
-
 /// The CLI is a console program and the release GUI has no console
 /// (windows_subsystem = "windows"), so Windows gave every child a console
 /// window of its own -- one flashing at launch for the probe, one open for
@@ -458,7 +432,8 @@ pub async fn probe(app: AppHandle) -> BinaryInfo {
             ok: false,
             version: None,
             detail: format!("probe failed: {e}"),
-            atomic_outputs: false,
+            app_version: crate::cli_version::APP_VERSION.into(),
+            version_mismatch: false,
         })
 }
 
@@ -480,8 +455,15 @@ pub(crate) fn self_test(app: &AppHandle, out: &std::path::Path) -> i32 {
 }
 
 fn probe_blocking(app: &AppHandle) -> BinaryInfo {
-    let r = resolve_binary(app);
+    probe_of(&resolve_binary(app))
+}
+
+/// The start-up probe of the binary @p r: `--version` (cli_version::read),
+/// which proves it runs and links its libraries on this machine, and its
+/// version against the app's (decision 19).
+pub(crate) fn probe_of(r: &Resolved) -> BinaryInfo {
     let bin_s = r.bin.display().to_string();
+    let app_version = crate::cli_version::APP_VERSION.to_string();
     if r.source == "missing" {
         return BinaryInfo {
             detail: format!(
@@ -491,75 +473,45 @@ fn probe_blocking(app: &AppHandle) -> BinaryInfo {
             source: r.source.into(),
             ok: false,
             version: None,
-            atomic_outputs: false,
+            app_version,
+            version_mismatch: false,
         };
     }
-    let mut cmd = Command::new(&r.bin);
-    cmd.arg("--help").stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
-    no_console_window(&mut cmd);
-    if let Some(d) = &r.data {
-        cmd.env("OPENMS_DATA_PATH", d);
-    }
-    cli_env(&mut cmd);
-    // Started by the spawner thread like every CLI child (lifetime.rs): this
-    // blocking-pool thread may exit as soon as it is idle.
-    lifetime::die_with_parent(&mut cmd);
-    // On Windows in a job of its own, which is closed once it has ended.
-    match lifetime::spawn_cli(cmd).and_then(|(c, _job)| c.wait_with_output()) {
-        Ok(out) => {
-            let text = format!(
-                "{}\n{}",
-                String::from_utf8_lossy(&out.stdout),
-                String::from_utf8_lossy(&out.stderr)
-            );
-            let (ok, version, detail) = probe_verdict(out.status.success(), exit_message(&out.status), &text, r.source);
-            let atomic_outputs = atomic_outputs(r.source, version.as_deref());
-            BinaryInfo { bin: bin_s, source: r.source.into(), ok, version, detail, atomic_outputs }
-        }
-        Err(e) => BinaryInfo {
-            bin: bin_s,
-            source: r.source.into(),
-            ok: false,
-            version: None,
-            detail: format!("cannot execute: {e}"),
-            atomic_outputs: false,
-        },
-    }
+    let read = crate::cli_version::read(r);
+    let (ok, detail, version_mismatch) = probe_verdict(r, &read);
+    BinaryInfo { bin: bin_s, source: r.source.into(), ok, version: read.version, detail, app_version, version_mismatch }
 }
 
-/// A binary works if --help succeeds or at least prints its version banner.
-/// One that aborts while loading (dyld/DLL failure, exit 134) prints neither
-/// and is not ok, because a run with it could not start.
-fn probe_verdict(success: bool, failure: Option<String>, text: &str, source: &str) -> (bool, Option<String>, String) {
+/// (ok, detail, version_mismatch) of the probe of @p r that gave @p read:
+/// ok only for the app's own version; a program that could not be started,
+/// or ended without printing a version (a dyld/DLL failure, exit 134),
+/// cannot run.
+fn probe_verdict(r: &Resolved, read: &crate::cli_version::VersionRead) -> (bool, String, bool) {
     // Where the binary came from, in words.
-    let source = match source {
+    let source = match r.source {
         "bundled" => "bundled with the app",
         "env" => "from FASTAG_BIN",
         "path" => "found on PATH",
         other => other,
     };
-    let version = parse_version(text);
-    if let Some(v) = &version {
-        return (true, version.clone(), format!("FASTag {v} ({source})"));
+    if let Some(m) = crate::cli_version::refusal(r, read) {
+        return (false, m, true);
     }
-    if success {
-        return (true, None, format!("runs, version unknown ({source})"));
+    match (&read.version, &read.failure) {
+        (Some(v), _) => (true, format!("FASTag {v} ({source})"), false),
+        (None, Some(why)) => {
+            let why = if why.starts_with("cannot execute: ") { why.clone() } else { format!("cannot run: {why}") };
+            (false, format!("{why} ({source})"), false)
+        }
+        // refusal() covers a program that ran and printed no version.
+        (None, None) => (false, format!("cannot run ({source})"), true),
     }
-    let why = failure.unwrap_or_else(|| "failed".into());
-    let last = text.lines().map(str::trim).rfind(|l| !l.is_empty()).unwrap_or("");
-    let last: String = last.chars().take(200).collect();
-    let detail = if last.is_empty() {
-        format!("cannot run: {why} ({source})")
-    } else {
-        format!("cannot run: {why}: {last} ({source})")
-    };
-    (false, None, detail)
 }
 
 /// Why a child that did not succeed ended, in words: a Unix signal by name
 /// (a SIGSEGV or an OOM kill otherwise read "stopped before it finished"), a
 /// Windows crash status by name, or the exit code.
-fn exit_message(status: &ExitStatus) -> Option<String> {
+pub(crate) fn exit_message(status: &ExitStatus) -> Option<String> {
     if status.success() {
         return None;
     }
@@ -702,50 +654,9 @@ fn unit_without_value(name: &str, params: &Map<String, Value>) -> bool {
 
 // Build the argv from typed params. Only names the tool declares are emitted,
 // arrays only for list-typed options, and each value is its own argv element.
-// For the current CLI (the manifest's): build_args_for with every option.
+// The CLI is the app's own version (decision 19, cli_version.rs), so every
+// option of the manifest is one it takes: nothing is left out for it.
 pub(crate) fn build_args(p: &RunParams) -> Vec<String> {
-    build_args_for(p, &|_| true)
-}
-
-/// A form option the GUI leaves out for the CLI whose options @p engine_has
-/// answers: -gaps_da (1.16.6) for a CLI whose --helphelp lists its options
-/// ("in") but not it, an older FASTAG_BIN that would abort on it and always
-/// tags Da spectra with gaps, as -gaps_da on does. A CLI whose options are
-/// unknown (a failed probe) is given it, so an explicit On is never lost
-/// silently. The pre-start check (checks.ts no-gaps-da-option) says so.
-pub(crate) fn omitted_for_cli(name: &str, engine_has: &dyn Fn(&str) -> bool) -> bool {
-    name == "gaps_da" && engine_has("in") && !engine_has("gaps_da")
-}
-
-/// @p params without the options omitted_for_cli leaves out for @p engine_has.
-pub(crate) fn params_for_cli(params: &Map<String, Value>, engine_has: &dyn Fn(&str) -> bool) -> Map<String, Value> {
-    params.iter().filter(|(k, _)| !omitted_for_cli(k, engine_has)).map(|(k, v)| (k.clone(), v.clone())).collect()
-}
-
-/// The options omitted_for_cli may leave out, each with the value a CLI
-/// without it runs as: an older FASTAG_BIN without -gaps_da tags Da spectra
-/// with gaps, as -gaps_da on does.
-const AS_RUN_WITHOUT: &[(&str, &str)] = &[("gaps_da", "on")];
-
-/// @p params as the CLI whose options @p engine_has answers runs them, for
-/// History (#182): params_for_cli, and an option that CLI lacks at the value
-/// it runs as instead (AS_RUN_WITHOUT), given or not. A Re-run then sends
-/// what the recorded run did, never a form value that CLI was not given;
-/// on a CLI that lacks the option it is left out again (build_args_for).
-pub(crate) fn params_as_run(params: &Map<String, Value>, engine_has: &dyn Fn(&str) -> bool) -> Map<String, Value> {
-    let mut out = params_for_cli(params, engine_has);
-    for (name, value) in AS_RUN_WITHOUT {
-        if omitted_for_cli(name, engine_has) {
-            out.insert((*name).to_string(), Value::String((*value).to_string()));
-        }
-    }
-    out
-}
-
-/// build_args for the CLI whose options @p engine_has answers (the resolved
-/// binary's --helphelp, inspect::cli_has): an option the GUI adds on its own
-/// (-fasta_proteins) is given only to a CLI that has it.
-pub(crate) fn build_args_for(p: &RunParams, engine_has: &dyn Fn(&str) -> bool) -> Vec<String> {
     let types = &*PARAM_TYPES;
 
     let base = base_dir(&p.input);
@@ -757,9 +668,6 @@ pub(crate) fn build_args_for(p: &RunParams, engine_has: &dyn Fn(&str) -> bool) -
         let Some(pt) = types.get(name) else { continue };
         let t = pt.ty.as_str();
         if NOT_SETTABLE.contains(&name.as_str()) || unit_without_value(name, &p.params) {
-            continue;
-        }
-        if omitted_for_cli(name, engine_has) {
             continue;
         }
         if t == "bool" {
@@ -815,10 +723,8 @@ pub(crate) fn build_args_for(p: &RunParams, engine_has: &dyn Fn(&str) -> bool) -
 
     // With a filter database the tables name the proteins of each hit
     // (db_proteins, db_genes, db_protein_count): the GUI asks for up to
-    // FASTA_PROTEINS of them unless the user gave a value. The resolved
-    // binary's --helphelp gates the flag: an older CLI (FASTAG_BIN) aborts on
-    // an unknown option, and its tables then simply have no db_proteins.
-    if wants_fasta_proteins(&p.params, types) && engine_has("fasta_proteins") {
+    // FASTA_PROTEINS of them unless the user gave a value.
+    if wants_fasta_proteins(&p.params, types) {
         args.push("-fasta_proteins".into());
         args.push(FASTA_PROTEINS.to_string());
     }
@@ -831,7 +737,7 @@ pub(crate) fn build_args_for(p: &RunParams, engine_has: &dyn Fn(&str) -> bool) -
 /// The proteins a GUI run lists per database hit (-fasta_proteins).
 pub(crate) const FASTA_PROTEINS: u32 = 3;
 
-/// A run with a non-empty -fasta, an engine that knows -fasta_proteins, and
+/// A run with a non-empty -fasta, a manifest that has -fasta_proteins, and
 /// no value of the user's for it.
 fn wants_fasta_proteins(params: &Map<String, Value>, types: &HashMap<String, ParamType>) -> bool {
     let set = |name: &str| params.get(name).and_then(value_to_scalar).is_some_and(|s| !s.trim().is_empty());
@@ -1253,14 +1159,8 @@ struct Plan {
     resolved: ResolvedOutputs,
 }
 
-/// The argv of a run of @p params with the binary @p r: build_args gated on
-/// the options its --helphelp lists (cached per binary).
-fn args_for(r: &Resolved, params: &RunParams) -> Vec<String> {
-    build_args_for(params, &|o| inspect::cli_has(r, o))
-}
-
-fn plan(r: &Resolved, params: &RunParams) -> Plan {
-    plan_of(args_for(r, params), params)
+fn plan(params: &RunParams) -> Plan {
+    plan_of(build_args(params), params)
 }
 
 fn plan_of(args: Vec<String>, params: &RunParams) -> Plan {
@@ -1276,8 +1176,7 @@ fn plan_of(args: Vec<String>, params: &RunParams) -> Plan {
 /// resolved exactly as `run` resolves them (build_args, the input's folder).
 #[tauri::command]
 pub fn outputs_check(params: RunParams) -> OutputsCheck {
-    // -fasta_proteins adds no output: no --helphelp needed to list them.
-    let pl = plan_of(build_args(&params), &params);
+    let pl = plan(&params);
     let paths = outputs::resolve(&pl.outputs, pl.cwd.as_deref());
     let inputs = outputs::run_inputs(&params.input, &pl.args, &params.protect, pl.cwd.as_deref());
     let show = |v: &[PathBuf]| v.iter().map(|p| p.display().to_string()).collect();
@@ -1294,7 +1193,7 @@ pub fn outputs_check(params: RunParams) -> OutputsCheck {
 /// run, with no binary path that is gone once the app quits
 /// (history::argv_as_run).
 pub(crate) fn command_of(r: &Resolved, params: &RunParams) -> Vec<String> {
-    argv_of(r, &args_for(r, params))
+    argv_of(r, &build_args(params))
 }
 
 fn argv_of(r: &Resolved, args: &[String]) -> Vec<String> {
@@ -1304,8 +1203,6 @@ fn argv_of(r: &Resolved, args: &[String]) -> Vec<String> {
 
 /// The command line a run of @p params is (command_of), for the Setup
 /// footer's Copy command: the same argv `run` would start.
-/// Off the main thread: with a FASTA, the first call per binary runs its
-/// --helphelp (inspect::cli_has).
 #[tauri::command]
 pub async fn command_line(app: AppHandle, params: RunParams) -> Vec<String> {
     tauri::async_runtime::spawn_blocking(move || command_of(&resolve_binary(&app), &params))
@@ -1324,7 +1221,12 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     if mgr.current.lock().map(|c| c.is_some()).unwrap_or(true) {
         return refused("a run is already in progress".into());
     }
-    let Plan { args, cwd, outputs, resolved } = plan(r, &params);
+    // Only the CLI of the app's own version runs (decision 19): Run, a
+    // batch job and a History Re-run all start here.
+    if let Err(why) = crate::cli_version::gate(r) {
+        return refused(why);
+    }
+    let Plan { args, cwd, outputs, resolved } = plan(&params);
     let command = argv_of(r, &args);
     let mut cmd = Command::new(&r.bin);
     // stdin is null: the CLI never reads it, and an inherited one could block.
@@ -1365,8 +1267,8 @@ pub fn launch(mgr: &RunManager, r: &Resolved, params: RunParams, sink: Sink, his
     let left_now: Option<Vec<PathBuf>> = history_dir.as_deref().map(sweep::leftovers);
     // When the run has ended: record it (history.rs).
     let (rec_input, rec_outputs, rec_cwd, rec_argv) = (params.input.clone(), outputs.clone(), cwd.clone(), command.clone());
-    // What the CLI was given (#182), not the form's values: a Re-run sends that again.
-    let rec_params = params_as_run(&params.params, &|o| inspect::cli_has(r, o));
+    // What the CLI was given: a Re-run sends that again.
+    let rec_params = params.params.clone();
     let rec_workflow = params.workflow.clone();
     let rec_batch = params.batch.clone();
     let rec_databases = dbs.clone();
@@ -1586,8 +1488,8 @@ pub fn kill_run(run: &CurrentRun, cancel: bool) -> bool {
     }
     // Windows: the stop event first, the CLI's SIGTERM there (#173); the job
     // is ended only after CANCEL_GRACE (CANCEL_SETTLE once the CLI says it
-    // is stopping). A CLI that does not listen for it (an older one, or one
-    // whose watcher has not started yet) is ended at once: it cannot be in
+    // is stopping). A CLI that does not listen for it (its watcher has not
+    // started yet, or it hangs before it) is ended at once: it cannot be in
     // its commit, which comes long after the watcher starts, so at most
     // hidden temporaries are left, which the cleanup removes by pid.
     #[cfg(windows)]
@@ -1724,7 +1626,7 @@ mod tests {
             assert_eq!(at.len(), 1, "{a:?}");
             assert_eq!(a[at[0] + 1], want);
         }
-        // An engine without the option never receives it.
+        // A manifest without the option never asks for it.
         let mut old = PARAM_TYPES.clone();
         old.remove("fasta_proteins");
         let mut m = Map::new();
@@ -1733,64 +1635,16 @@ mod tests {
         assert!(wants_fasta_proteins(&m, &PARAM_TYPES));
     }
 
-    // -fasta_proteins is the GUI's own addition: a CLI that does not list it
-    // (an older FASTAG_BIN) is not given it; one that does keeps today's argv.
+    // Decision 19: no option is left out for an older CLI. -gaps_da reaches
+    // the CLI as the form has it.
     #[test]
-    fn fasta_proteins_is_given_only_to_a_cli_that_has_it() {
-        let p = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"fasta":"/db/e.fasta"}}"#);
-        let without = build_args_for(&p, &|_| false);
-        assert!(!without.contains(&"-fasta_proteins".to_string()), "{without:?}");
-        assert_eq!(without, vec!["-in", "i.mzML", "-out", "o.tsv", "-fasta", "/db/e.fasta", "-progress"]);
-        assert_eq!(build_args_for(&p, &|_| true), build_args(&p));
-        assert!(build_args(&p).contains(&"-fasta_proteins".to_string()));
-        // Only that option is gated: the user's -fasta reaches every CLI.
-        let only = build_args_for(&p, &|o| o != "fasta_proteins");
-        assert_eq!(only, without);
-        let m = rp(r#"{"in":"i.mzML","out":"o.tsv"}"#);
-        assert_eq!(build_args_for(&m, &|_| false), build_args(&m));
-        assert_eq!(build_args_for(&m, &|_| true), vec!["-in", "i.mzML", "-out", "o.tsv", "-progress"]);
-    }
-
-    // -gaps_da is new in 1.16.6: an older CLI (FASTAG_BIN) without it is not given it (it would abort),
-    // the current one is; nothing else changes.
-    #[test]
-    fn gaps_da_is_given_only_to_a_cli_that_has_it() {
-        let p = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"gaps_da":"on","gaps":"1"}}"#);
-        let cur = build_args(&p);
-        assert_eq!(cur.iter().filter(|x| *x == "-gaps_da").count(), 1, "{cur:?}");
-        let old = build_args_for(&p, &|o| o != "gaps_da");
-        assert!(!old.contains(&"-gaps_da".to_string()), "{old:?}");
-        assert!(old.contains(&"-gaps".to_string()), "{old:?}");
-        assert_eq!(cur.len(), old.len() + 2);
-        // Options unknown (the probe failed): given, so an explicit On is not dropped silently.
-        assert_eq!(build_args_for(&p, &|_| false).iter().filter(|x| *x == "-gaps_da").count(), 1);
-        let m = p.params.clone();
-        assert!(!params_for_cli(&m, &|o| o != "gaps_da").contains_key("gaps_da"));
-        assert!(params_for_cli(&m, &|_| false).contains_key("gaps_da"));
-        assert!(params_for_cli(&m, &|_| true).contains_key("gaps_da"));
-    }
-
-    // #182: History records what the CLI was given. A CLI without -gaps_da
-    // tags Da spectra with gaps, so its runs are recorded as -gaps_da on,
-    // given or not; a CLI with it (or one whose options are unknown) keeps
-    // the values as sent.
-    #[test]
-    fn history_records_gaps_da_as_the_cli_ran_it() {
-        let old = |o: &str| o != "gaps_da";
-        let off = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"gaps_da":"off","gaps":"1"}}"#).params;
-        assert_eq!(params_as_run(&off, &old)["gaps_da"], "on");
-        assert_eq!(params_as_run(&off, &old)["gaps"], "1");
-        let unset = rp(r#"{"in":"i.mzML","out":"o.tsv","params":{"gaps":"1"}}"#).params;
-        assert_eq!(params_as_run(&unset, &old)["gaps_da"], "on");
-        assert_eq!(params_as_run(&off, &|_| true), off);
-        assert_eq!(params_as_run(&unset, &|_| true), unset);
-        assert_eq!(params_as_run(&off, &|_| false), off);
-        // A Re-run of that record: an old CLI is still not given it, a new one gets -gaps_da on.
-        let rerun = RunParams { params: params_as_run(&off, &old), ..rp(r#"{"in":"i.mzML","out":"o.tsv","params":{}}"#) };
-        assert!(!build_args_for(&rerun, &old).contains(&"-gaps_da".to_string()));
-        let new_args = build_args_for(&rerun, &|_| true);
-        let i = new_args.iter().position(|a| a == "-gaps_da").expect("-gaps_da");
-        assert_eq!(new_args[i + 1], "on");
+    fn gaps_da_is_always_given() {
+        for v in ["on", "off"] {
+            let a = build_args(&rp(&format!(r#"{{"in":"i.mzML","out":"o.tsv","params":{{"gaps_da":"{v}","gaps":"1"}}}}"#)));
+            let i = a.iter().position(|x| x == "-gaps_da").expect("-gaps_da");
+            assert_eq!(a[i + 1], v);
+            assert_eq!(a.iter().filter(|x| *x == "-gaps_da").count(), 1, "{a:?}");
+        }
     }
 
     #[test]
@@ -1923,16 +1777,28 @@ mod tests {
     }
 
     #[test]
-    fn probe_verdict_needs_success_or_a_version() {
-        // A binary aborting in dyld (exit 134, no banner) was "ok".
-        let (ok, v, d) = probe_verdict(false, Some("killed by signal 6 (SIGABRT)".into()), "dyld: Library not loaded: @rpath/libOpenMS.dylib\n", "bundled");
-        assert!(!ok);
-        assert_eq!(v, None);
-        assert!(d.contains("SIGABRT") && d.contains("libOpenMS"), "{d}");
-        assert!(probe_verdict(true, None, "no banner", "env").0);
-        let (ok, v, _) = probe_verdict(false, Some("exit code 1".into()), "Version: 1.9.0 Jan", "path");
-        assert!(ok);
-        assert_eq!(v.as_deref(), Some("1.9.0"));
+    fn probe_verdict_needs_the_apps_own_version() {
+        use crate::cli_version::{VersionRead, APP_VERSION};
+        let bundled = Resolved { bin: PathBuf::from("/App/FASTag"), data: None, taxonomy: None, source: "bundled" };
+        let env = Resolved { bin: PathBuf::from("/x/FASTag"), data: None, taxonomy: None, source: "env" };
+        // A binary aborting in dyld (exit 134, no version) cannot run.
+        let crashed = VersionRead { version: None, failure: Some("killed by signal 6 (SIGABRT): dyld: Library not loaded: @rpath/libOpenMS.dylib".into()) };
+        let (ok, d, mismatch) = probe_verdict(&bundled, &crashed);
+        assert!(!ok && !mismatch);
+        assert!(d.starts_with("cannot run: killed by signal 6") && d.contains("libOpenMS") && d.ends_with("(bundled with the app)"), "{d}");
+        let gone = VersionRead { version: None, failure: Some("cannot execute: No such file".into()) };
+        assert_eq!(probe_verdict(&env, &gone).1, "cannot execute: No such file (from FASTAG_BIN)");
+        // The app's own version: ready.
+        let same = VersionRead { version: Some(APP_VERSION.into()), failure: None };
+        assert_eq!(probe_verdict(&env, &same), (true, format!("FASTag {APP_VERSION} (from FASTAG_BIN)"), false));
+        // Another version, or none printed: refused with the message.
+        let older = VersionRead { version: Some("1.16.6".into()), failure: None };
+        let (ok, d, mismatch) = probe_verdict(&env, &older);
+        assert!(!ok && mismatch);
+        assert!(d.starts_with(&format!("This app is FASTag {APP_VERSION}; the FASTag program it found is 1.16.6 (FASTAG_BIN=/x/FASTag).")), "{d}");
+        let silent = VersionRead { version: None, failure: None };
+        let (ok, d, mismatch) = probe_verdict(&env, &silent);
+        assert!(!ok && mismatch && d.contains("does not say which version it is"), "{d}");
     }
 
     #[test]
@@ -1954,20 +1820,6 @@ mod tests {
         assert_eq!(exit_message(&st).as_deref(), Some("exit code 5"));
         let st = Command::new("sh").args(["-c", "exit 0"]).status().unwrap();
         assert_eq!(exit_message(&st), None);
-    }
-
-    #[test]
-    fn atomic_outputs_by_source_and_version() {
-        // The bundled CLI is the app's own build, whatever its version says.
-        assert!(atomic_outputs("bundled", Some("1.16.5")));
-        assert!(atomic_outputs("bundled", None));
-        // Any other one from 1.16.6 on.
-        assert!(!atomic_outputs("env", Some("1.16.5")));
-        assert!(!atomic_outputs("path", Some("1.9.0")));
-        assert!(!atomic_outputs("env", None));
-        assert!(atomic_outputs("env", Some("1.16.6")));
-        assert!(atomic_outputs("path", Some("1.17.0")));
-        assert!(atomic_outputs("env", Some("2.0.0-rc1")));
     }
 
     #[cfg(unix)]
@@ -3109,27 +2961,27 @@ mod tests {
             v.iter().filter(|x| *x == flag).count()
         }
 
-        // An older CLI as FASTAG_BIN (1.11, whose --helphelp has -fasta but no
-        // -fasta_proteins and which aborts on it): neither Copy command nor the
-        // run gives it the flag, and the run succeeds.
+        // Decision 19: a CLI of another version (FASTAG_BIN; the stub
+        // answering as 1.11.0) is refused before anything starts: the reply
+        // names both versions, nothing is written, nothing is recorded, and
+        // it is not asked for its options either.
         #[test]
-        fn an_older_cli_is_not_given_fasta_proteins() {
-            let d = dir("fp-old");
+        fn a_cli_of_another_version_is_refused() {
+            let d = dir("other-version");
             let req = r#"{"in":"$IN","out":"a.tags.tsv","params":{"fasta":"/db/e.fasta"}}"#;
             let r = Resolved { bin: PathBuf::from(STUB_111), data: None, taxonomy: None, source: "env" };
-            assert!(inspect::cached_capabilities(&r).options.iter().any(|o| o == "fasta"));
-            assert!(!inspect::cli_has(&r, "fasta_proteins"));
-            let (mgr, started, wire) = launch_bin(&d, Path::new(STUB_111), req, "");
-            assert!(started.started, "{:?}", started.reason);
-            let p: RunParams = serde_json::from_str(&req.replace("$IN", &d.join("a.mzML").display().to_string())).unwrap();
-            let copied = command_of(&r, &p);
-            assert_eq!(count(&copied, "-fasta_proteins"), 0, "{copied:?}");
-            assert!(copied.contains(&"-fasta".to_string()));
-            assert_eq!(started.command.as_ref(), Some(&copied));
-            let v = until_done(&wire, Duration::from_secs(10));
-            assert_eq!(v.last().unwrap().1["ok"], true, "{:?}", v.last().unwrap().1);
-            assert!(mgr.wait_idle(Duration::from_secs(5)));
-            assert_eq!(history::list(&d.join("appdata"), 1).pop().expect("recorded").argv, copied);
+            let caps = crate::inspect::cached_capabilities(&r);
+            assert!(!caps.ok && caps.options.is_empty() && caps.detail.contains("is 1.11.0"), "{caps:?}");
+            let (mgr, started, _wire) = launch_bin(&d, Path::new(STUB_111), req, "");
+            assert!(!started.started);
+            let why = started.reason.unwrap();
+            assert!(
+                why.starts_with(&format!("This app is FASTag {}; the FASTag program it found is 1.11.0 (FASTAG_BIN=", crate::cli_version::APP_VERSION)),
+                "{why}"
+            );
+            assert!(!mgr.is_busy());
+            assert!(!d.join("a.tags.tsv").exists());
+            assert!(history::list(&d.join("appdata"), 1).is_empty());
             let _ = std::fs::remove_dir_all(&d);
         }
 
@@ -3140,7 +2992,7 @@ mod tests {
             let d = dir("fp-new");
             let req = r#"{"in":"$IN","out":"a.tags.tsv","params":{"fasta":"/db/e.fasta"}}"#;
             let r = Resolved { bin: PathBuf::from(STUB), data: None, taxonomy: None, source: "env" };
-            assert!(inspect::cli_has(&r, "fasta_proteins"));
+            assert!(crate::inspect::cli_has(&r, "fasta_proteins"));
             let (mgr, started, wire) = launch_stub(&d, req, "");
             assert!(started.started, "{:?}", started.reason);
             let p: RunParams = serde_json::from_str(&req.replace("$IN", &d.join("a.mzML").display().to_string())).unwrap();
@@ -3265,11 +3117,8 @@ mod tests {
                 assert!(Path::new(o).exists(), "{o}");
             }
             assert!(!rec.argv.iter().any(|a| a.contains("appdata")), "{:?}", rec.argv);
-            // The parameters as the CLI ran them (#182, params_as_run): the
-            // stub lists its options but not -gaps_da, so, like a CLI before
-            // 1.16.6, its run is recorded as -gaps_da on.
-            let mut sent_params = serde_json::from_str::<Value>(&sent).unwrap()["params"].as_object().cloned().unwrap();
-            sent_params.insert("gaps_da".into(), Value::String("on".into()));
+            // The parameters as the CLI was given them (a Re-run sends them again).
+            let sent_params = serde_json::from_str::<Value>(&sent).unwrap()["params"].as_object().cloned().unwrap();
             assert_eq!(rec.params, Some(sent_params));
             // The stub's summary line: "4 MS2 spectra, 1 tags".
             assert_eq!(rec.tags, Some(1));
@@ -3399,7 +3248,12 @@ mod tests {
             let bin_dir = d.join("AppTranslocation/0A1B/d/FASTag.app/Contents/Resources/fastag");
             std::fs::create_dir_all(&bin_dir).unwrap();
             let bin = bin_dir.join("FASTag");
-            std::fs::copy(STUB, &bin).unwrap();
+            // The stub itself, through a wrapper (it reads the app's version beside its own folder).
+            std::fs::write(&bin, format!("#!/bin/sh\nexec '{STUB}' \"$@\"\n")).unwrap();
+            {
+                use std::os::unix::fs::PermissionsExt;
+                std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+            }
             let (_mgr, started, wire) = launch_bin(&d, &bin, r#"{"in":"$IN","out":"a.tags.tsv"}"#, "");
             assert!(started.started, "{:?}", started.reason);
             let rec = record_after(&d, &wire);
@@ -3643,14 +3497,5 @@ mod tests {
             serde_json::to_value(refused("busy".into())).unwrap(),
             serde_json::json!({"started": false, "reason": "busy", "out": null, "outputs": null, "command": null})
         );
-    }
-
-    #[test]
-    fn version_parses_from_help_banner() {
-        assert_eq!(
-            parse_version("FASTag -- blah\nVersion: 3.6.0-pre-HEAD-2026-04-24 Jul 23 2026"),
-            Some("3.6.0-pre-HEAD-2026-04-24".to_string())
-        );
-        assert_eq!(parse_version("no banner here"), None);
     }
 }

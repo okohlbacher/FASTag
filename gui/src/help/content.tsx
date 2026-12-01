@@ -647,13 +647,9 @@ export const TAGS: HelpPage = {
             Spectra tagged in ppm keep the Gaps setting, but in a run with both kinds, figures pooled over the whole run
             (the database q-values with an entrapment database, the species, digest and label reports, the census
             summary and Run QC) follow the ion-trap tags too. Turn {humanName('gaps_da')} on for the tags and E-values
-            of earlier versions. A FASTag program older than the app (named by <C>FASTAG_BIN</C>) has no such setting
-            and tags these spectra with gaps; the check before the run says so, and so does a Re-run from History of a
-            record with the setting Off. History records a run on such a program with the setting On, as it tagged, so
-            its Re-run repeats it. Records written by the app 1.16.7 or earlier keep the form&apos;s value: one made
-            with the app 1.16.5 or earlier, or with an older FASTag program, can have no value or Off here although its
-            ion-trap spectra got gapped tags. Running it again with the FASTag the app ships tags them without gaps;
-            turn the setting on to repeat it as it was.
+            of earlier versions. A History record written by the app 1.16.8 or earlier can have no value or Off here
+            although its ion-trap spectra got gapped tags (a run of the app 1.16.5 or earlier, or one that ran an older
+            FASTag program). Running it again tags them without gaps; turn the setting on to repeat it as it was.
           </p>
           <p>
             Species detection leaves gapped tags out by default, and the digest report never counts them: the two
@@ -993,8 +989,8 @@ export const RESULTS: HelpPage = {
             20 ppm, on a second data set as well.
           </p>
           <p>
-            The tab needs FASTag 1.12 or later; with an older one it is not there, and the row action says
-            &quot;Spectrum view needs FASTag 1.12 or later&quot;. A table that no run of this app wrote asks for its input
+            The tab needs the FASTag program of the app&apos;s own version; when it cannot run, or is of another
+            version, the tab is not there, and the row action says &quot;Spectrum view needs a working FASTag program&quot;. A table that no run of this app wrote asks for its input
             (Locate input…) and is shown at FASTag&apos;s default settings, as it says. No other reader is used:
             peaks read another way are not the peaks FASTag tagged.
           </p>

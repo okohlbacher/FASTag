@@ -3,7 +3,7 @@
 // semantics and, for each spectrum, the real -dump_spectrum output of the
 // G1 CLI for those tags (src/fixtures/cli/v112-ecoli-dump); the run record
 // of the file names its input. `spectrum-1.11` is the same with a CLI that
-// has no -dump_spectrum.
+// cannot dump spectra (it cannot run, or is of another version).
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
@@ -132,16 +132,16 @@ test('five spectra in a row: every tag of each on its peaks, walking ◀ or ▶'
   }
 })
 
-test('with FASTag 1.11 (no -dump_spectrum): no Spectrum tab, and the row action says it needs 1.12', async ({ page }) => {
+test('a CLI that cannot dump spectra: no Spectrum tab, and the row action says it needs a working FASTag program', async ({ page }) => {
   await openTags(page, 'spectrum-1.11')
   await expect(page.getByRole('tab', { name: 'Tags' })).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Spectrum' })).toHaveCount(0)
-  const action = page.getByRole('button', { name: 'Spectrum view needs FASTag 1.12 or later' })
+  const action = page.getByRole('button', { name: 'Spectrum view needs a working FASTag program' })
   await expect(action).toBeVisible()
   await expect(action).toBeDisabled()
   await firstRow(page).click()
   await page.keyboard.press('Enter')
-  await expect(page.getByText('Spectrum view needs FASTag 1.12 or later.')).toBeVisible()
+  await expect(page.getByText('Spectrum view needs a working FASTag program.')).toBeVisible()
   await expect(page.getByRole('tab', { name: 'Tags' })).toHaveAttribute('aria-selected', 'true')
   expect(await mockState<unknown[]>(page, 'spectrumCalls')).toEqual([])
 })

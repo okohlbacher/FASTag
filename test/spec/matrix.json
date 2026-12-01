@@ -4980,8 +4980,8 @@
     "vitest:setup/gapsDa.test.tsx#is off by default in the manifest",
     "vitest:setup/gapsDa.test.tsx#the Ion trap CID preset sets 0.5 Da",
     "vitest:setup/gapsDa.test.tsx#Help explains it where gapped tags",
-    "vitest:setup/gapsDa.test.tsx#warns, without holding the run",
-    "cargo:src/fastag.rs#fn gaps_da_is_given_only_to_a_cli_that_has_it"
+    "vitest:setup/gapsDa.test.tsx#no check speaks of a FASTag program without the setting",
+    "cargo:src/fastag.rs#fn gaps_da_is_always_given"
    ]
   },
   {
@@ -5549,6 +5549,27 @@
     "wd:e2e-tauri/windows.test.mjs#cancel: the CLI stops on request",
     "pw:safety.spec.ts",
     "vitest:run/RunBar.test.tsx#Cancel"
+   ]
+  },
+  {
+   "id": "GUI-S-VERSION",
+   "title": "Another CLI version (decision 19): the app runs only the FASTag program of exactly its own version (x.y.z and any suffix equal, build metadata ignored); another one, or one that does not say its version, is refused with one message naming both versions and the fix; Run, the batch, a History Re-run, the input check, the Spectrum tab and Export INI start nothing",
+   "tests": [
+    "cargo:src/cli_version.rs#fn same_version_compares_core_and_suffix_but_not_build_metadata",
+    "cargo:src/cli_version.rs#fn a_mismatch_names_both_versions_and_the_fix",
+    "cargo:src/cli_version.rs#fn an_unreadable_version_is_refused",
+    "cargo:src/cli_version.rs#fn gate_asks_the_program_and_refuses_another_version",
+    "cargo:src/cli_version.rs#fn versions_of_app_and_cli_sources_agree",
+    "cargo:src/fastag.rs#fn a_cli_of_another_version_is_refused",
+    "cargo:src/fastag.rs#fn probe_verdict_needs_the_apps_own_version",
+    "cargo:src/spectrum.rs#fn the_stub_cli_has_dump_spectrum_and_the_1_11_stub_is_not_asked",
+    "vitest:shell/versionMatch.app.test.tsx#is refused with one message",
+    "vitest:shell/versionMatch.app.test.tsx#asked again when the window gets the focus",
+    "vitest:shell/history.app.test.tsx#with a program of another version",
+    "vitest:shell/versionMatch.app.test.tsx#during a batch: the pass stops at the refusal",
+    "vitest:shell/versionMatch.app.test.tsx#the newest answer wins",
+    "cargo:src/ini.rs#fn export_ini_refuses_a_cli_of_another_version",
+    "wd:e2e-tauri/app.test.mjs#probe"
    ]
   },
   {

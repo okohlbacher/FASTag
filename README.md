@@ -1053,7 +1053,8 @@ with 143 (or, past its commit's last check, finishes); a run whose commit has
 completed ends with 0 (unless its teardown outlasts the app's limits below,
 when the app's kill records it as cancelled). The app ends it only when it has not ended after 10 s,
 or 60 s once FASTag has said it is stopping (a rollback on a slow share), and
-at once a FASTag that does not watch the event (older than 1.16.8). A kill that
+at once a FASTag that does not watch the event yet (it is still loading, long
+before any commit). The app runs only the FASTag of its own version. A kill that
 cannot be caught (SIGKILL, `TerminateProcess`) leaves the hidden
 temporary files but no changed earlier output, unless it lands inside the
 final renames (milliseconds), when some outputs may be new and the backups of

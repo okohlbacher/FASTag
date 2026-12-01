@@ -7,7 +7,7 @@ import { useRef, type JSX } from 'react'
 import { useModal } from './useModal'
 import type { OverwriteAsk } from '../run/runReducer'
 import { baseName } from '../digestReport'
-import { duration, IN_PLACE_NOTE } from '../app/format'
+import { duration } from '../app/format'
 
 export interface CloseQuestionProps {
   // What was asked: closing the window or quitting.
@@ -17,12 +17,10 @@ export interface CloseQuestionProps {
   batchRunning: boolean
   // true: cancel the run and quit; false: keep running.
   onAnswer(quit: boolean): void
-  // The CLI writes in place (older than 1.16.6): no promise about earlier results.
-  inPlace?: boolean
 }
 
 /// The backend's close guard: closing or quitting would kill the run.
-export function CloseQuestion({ what, batch, batchRunning, onAnswer, inPlace }: CloseQuestionProps): JSX.Element {
+export function CloseQuestion({ what, batch, batchRunning, onAnswer }: CloseQuestionProps): JSX.Element {
   // Escape keeps running: the safe answer.
   const box = useRef<HTMLDivElement>(null)
   const onKeyDown = useModal(box, () => onAnswer(false))
@@ -34,7 +32,7 @@ export function CloseQuestion({ what, batch, batchRunning, onAnswer, inPlace }: 
           <p id="close-ask-p">
             {what === 'quit' ? 'Quitting' : 'Closing the window'} stops the run
             {batchRunning ? ' and the rest of the batch' : ''}
-            {inPlace ? `. ${IN_PLACE_NOTE}` : '; it keeps none of the files it has written so far, and earlier results are unchanged.'}
+            ; it keeps none of the files it has written so far, and earlier results are unchanged.
           </p>
           <div className="row actions">
             <button
@@ -61,11 +59,10 @@ export function CloseQuestion({ what, batch, batchRunning, onAnswer, inPlace }: 
 }
 
 /// Outputs that already exist: asked before the run, never after.
-export function OverwriteQuestion({ ask, onAnswer, inPlace }: { ask: OverwriteAsk; onAnswer(overwrite: boolean): void; inPlace?: boolean }): JSX.Element {
+export function OverwriteQuestion({ ask, onAnswer }: { ask: OverwriteAsk; onAnswer(overwrite: boolean): void }): JSX.Element {
   // Escape does not run: the safe answer.
   const box = useRef<HTMLDivElement>(null)
   const onKeyDown = useModal(box, () => onAnswer(false))
-  const warnings = ask.warnings ?? []
   return (
       // Outputs that already exist: asked before the run, never after.
       <div className="modal-backdrop">
@@ -76,43 +73,22 @@ export function OverwriteQuestion({ ask, onAnswer, inPlace }: { ask: OverwriteAs
           role="alertdialog"
           aria-modal="true"
           aria-labelledby="overwrite-ask-h"
-          aria-describedby={ask.files.length === 0 ? 'overwrite-ask-w' : warnings.length ? 'overwrite-ask-w overwrite-ask-p' : 'overwrite-ask-p'}
+          aria-describedby="overwrite-ask-p"
         >
-          <h2 id="overwrite-ask-h">
-            {ask.files.length === 0
-              ? (warnings[0]?.title ?? 'Start the run?')
-              : ask.files.length === 1 ? 'An output already exists' : `${ask.files.length} outputs already exist`}
-          </h2>
-          {/* A History Re-run's capability warnings (#182), as Setup shows them before Run. */}
-          {warnings.length > 0 && (
-            <div id="overwrite-ask-w" className="overwrite-warnings">
-              {warnings.map((w, i) => (
-                <p key={w.title} className="warn">
-                  {ask.files.length > 0 || i > 0 ? <strong>{w.title}. </strong> : null}
-                  {w.detail}
-                </p>
-              ))}
-            </div>
-          )}
-          {ask.files.length === 0 ? null : inPlace ? (
-            <p id="overwrite-ask-p">
-              The run writes over {ask.files.length === 1 ? 'this file' : 'these files'} as it goes. {IN_PLACE_NOTE}
-            </p>
-          ) : (
-            <p id="overwrite-ask-p">
-              The run replaces {ask.files.length === 1 ? 'this file' : 'these files'} once it has finished. Until then{' '}
-              {ask.files.length === 1 ? 'it is' : 'they are'} kept; if the run is cancelled or fails,{' '}
-              {ask.files.length === 1 ? 'it stays' : 'they stay'} as {ask.files.length === 1 ? 'it was' : 'they were'}.
-            </p>
-          )}
-          {ask.files.length > 0 && <ul className="overwrite-list">
+          <h2 id="overwrite-ask-h">{ask.files.length === 1 ? 'An output already exists' : `${ask.files.length} outputs already exist`}</h2>
+          <p id="overwrite-ask-p">
+            The run replaces {ask.files.length === 1 ? 'this file' : 'these files'} once it has finished. Until then{' '}
+            {ask.files.length === 1 ? 'it is' : 'they are'} kept; if the run is cancelled or fails,{' '}
+            {ask.files.length === 1 ? 'it stays' : 'they stay'} as {ask.files.length === 1 ? 'it was' : 'they were'}.
+          </p>
+          <ul className="overwrite-list">
             {ask.files.slice(0, 12).map((f) => (
               <li key={f}>
                 <code>{f}</code>
               </li>
             ))}
             {ask.files.length > 12 && <li>and {ask.files.length - 12} more</li>}
-          </ul>}
+          </ul>
           <div className="row actions">
             <button
               className="danger"
@@ -120,7 +96,7 @@ export function OverwriteQuestion({ ask, onAnswer, inPlace }: { ask: OverwriteAs
                 onAnswer(true)
               }}
             >
-              {ask.files.length > 0 ? 'Overwrite and run' : 'Run anyway'}
+              Overwrite and run
             </button>
             <button
               className="secondary"
@@ -150,8 +126,6 @@ export interface CancelQuestionProps {
   onStopNow(): void
   onStopAfter(on: boolean): void
   onKeep(): void
-  // The CLI writes in place (older than 1.16.6): no promise about earlier results.
-  inPlace?: boolean
 }
 
 /// Cancel, always asked first (stop after this file in a batch, or now).
@@ -161,7 +135,7 @@ export function CancelQuestion(p: CancelQuestionProps): JSX.Element {
   const onKeyDown = useModal(box, p.onKeep)
   const name = p.input ? baseName(p.input) : 'the run'
   const where = `${p.pct != null ? `at ${p.pct} %` : 'running'} after ${duration(p.ms)}`
-  const kept = p.inPlace ? IN_PLACE_NOTE : 'It keeps none of the files it has written so far; earlier results are unchanged.'
+  const kept = 'It keeps none of the files it has written so far; earlier results are unchanged.'
   return (
     <div className="modal-backdrop">
       <div ref={box} onKeyDown={onKeyDown} className="modal" role="alertdialog" aria-modal="true" aria-labelledby="cancel-ask-h" aria-describedby="cancel-ask-p">

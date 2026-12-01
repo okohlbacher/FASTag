@@ -303,7 +303,7 @@ describe('run/batch orchestration', () => {
 
   it('gates Run on a runnable binary', async () => {
     const mock = installMockBridge()
-    mock.binaryInfo = { bin: '/mock/FASTag', source: 'env', ok: false, detail: 'missing' }
+    mock.binaryInfo = { ...mock.binaryInfo, ok: false, version: null, detail: 'missing' }
     const { container } = render(<App />)
     await screen.findByText(/FASTag cannot start/)
     await act(async () => {})

@@ -260,14 +260,6 @@ pub struct DataStatus {
     searched: Vec<String>,
     /// The digest folder comes from FASTAG_DIGEST_DIR.
     from_env: bool,
-    /// -alkylation_proteome auto reads no database without -recon_fasta or
-    /// -fasta: Some(true) when the engine says so (-data_paths
-    /// alkylation_auto none), Some(false) when it reports another reading.
-    /// None (unknown) for an engine without -data_paths: one from before
-    /// 1.16 reads auto as the shipped human proteome, but the CLI of
-    /// 0dfac519 already reads it database-free without the flag, so the
-    /// absence of the probe tells neither.
-    auto_db_free: Option<bool>,
 }
 
 /// What `-data_paths` prints (FASTag.cpp dataPathsJson_).
@@ -281,8 +273,6 @@ struct EnginePaths {
     alkylation_dir: Option<String>,
     #[serde(default)]
     proteomes: Vec<String>,
-    #[serde(default)]
-    alkylation_auto: Option<String>,
 }
 
 /// The DataStatus of the JSON line @p line of `-data_paths`: the folders the
@@ -298,7 +288,6 @@ fn data_status_of_engine(line: &str) -> Option<DataStatus> {
         proteomes: e.proteomes.into_iter().filter(|p| PROTEOMES.contains(&p.as_str())).collect(),
         searched: e.digest_searched,
         from_env: e.digest_from_env,
-        auto_db_free: Some(e.alkylation_auto.as_deref() == Some("none")),
     })
 }
 
@@ -403,7 +392,6 @@ fn data_status_of(digest_env: Option<&str>, alkylation_env: Option<&str>, bin: &
         alkylation_dir: alk.as_deref().map(shown),
         searched,
         from_env: digest_env.is_some(),
-        auto_db_free: None,
     }
 }
 
@@ -414,21 +402,16 @@ fn child_env(var: &str, set: Option<PathBuf>) -> Option<String> {
 }
 
 /// Where a run of @p r finds FASTag's shipped data: what the engine itself
-/// reports (-data_paths, with the environment its runs get), else, for an
-/// engine without the flag, resolved as the CLI does (data_status_of) from
-/// the resolved absolute binary and that environment, with how it reads
-/// auto unknown (auto_db_free None).
+/// reports (-data_paths, with the environment its runs get), else, when it
+/// did not answer, resolved as the CLI does (data_status_of) from the
+/// resolved absolute binary and that environment.
 pub(crate) fn data_status_for(r: &Resolved) -> DataStatus {
     if let Some(s) = crate::inspect::data_paths_of(r).and_then(|l| data_status_of_engine(&l)) {
         return s;
     }
     let digest = child_env("FASTAG_DIGEST_DIR", digest_dir(r));
     let alkylation = child_env("FASTAG_ALKYLATION_DIR", alkylation_dir(r));
-    let mut s = data_status_of(digest.as_deref(), alkylation.as_deref(), &r.bin);
-    // It has the flag, but its answer was lost: still the 1.16 meaning.
-    // Without the flag it is not known (None).
-    s.auto_db_free = crate::inspect::cli_has(r, "data_paths").then_some(true);
-    s
+    data_status_of(digest.as_deref(), alkylation.as_deref(), &r.bin)
 }
 
 /// Where a run finds FASTag's shipped data (data_status_for).
@@ -742,7 +725,8 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
         let script = format!(
-            "#!/bin/sh\nif [ \"$1\" = --helphelp ]; then\ncat <<'EOF'\nFASTag -- stub\nVersion: 0.0.0-stub\n\nOptions:\n  -in <file>                       Input\n{helphelp}EOF\nexit 0\nfi\nif [ \"$1\" = -data_paths ]; then\ncat <<'EOF'\n{json}\nEOF\nexit 0\nfi\nexit 1\n"
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then\necho 'FASTag {version} (OpenMS stub)'\nexit 0\nfi\nif [ \"$1\" = --helphelp ]; then\ncat <<'EOF'\nFASTag -- stub\nVersion: {version}\n\nOptions:\n  -in <file>                       Input\n{helphelp}EOF\nexit 0\nfi\nif [ \"$1\" = -data_paths ]; then\ncat <<'EOF'\n{json}\nEOF\nexit 0\nfi\nexit 1\n",
+            version = crate::cli_version::APP_VERSION
         );
         std::fs::write(p, script).unwrap();
         std::fs::set_permissions(p, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -800,13 +784,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    // Codex n5 (2, 3): an engine that lists -data_paths reports its own
-    // folders and that auto reads no database; for one without it how auto
-    // reads is not known (auto_db_free None): the CLI of 0dfac519 has no
-    // -data_paths yet reads auto database-free, an older one reads human.
+    // Codex n5 (2): an engine that lists -data_paths reports its own
+    // folders; when it does not answer, the app resolves them as the CLI does.
     #[cfg(unix)]
     #[test]
-    fn the_engine_reports_its_data_and_an_older_one_reads_auto_as_human() {
+    fn the_engine_reports_its_data_else_the_app_resolves_it() {
         if ["FASTAG_DIGEST_DIR", "FASTAG_ALKYLATION_DIR"].iter().any(|v| std::env::var_os(v).is_some()) {
             eprintln!("skipped: a FASTAG_*_DIR is set in this environment");
             return;
@@ -825,23 +807,17 @@ mod tests {
         stub_at(&bin, "  -data_paths                      Print the data folders\n", &json);
         let r = crate::fastag::env_override(&bin.display().to_string()).unwrap();
         let s = data_status_for(&r);
-        assert_eq!(s.auto_db_free, Some(true));
         assert_eq!(s.digest_dir.as_deref(), Some(d.display().to_string().as_str()));
         assert!(s.files.digest_models && s.files.massgap_mods && !s.files.calibration);
         assert_eq!(s.alkylation_dir.as_deref(), Some(a.display().to_string().as_str()));
         assert_eq!(s.proteomes, vec!["yeast".to_string()]);
         assert_eq!(s.searched, vec![d.display().to_string()]);
-        // The same data beside an older engine (0dfac519: no -data_paths):
-        // its own lookup, and how it reads auto is unknown, not "human".
+        // An engine that does not answer -data_paths: the app's own lookup.
         let (old_root, old_bin) = tree("engine-old");
         stub_at(&old_bin, "", &json);
         let r = crate::fastag::env_override(&old_bin.display().to_string()).unwrap();
         let s = data_status_for(&r);
-        assert_eq!(s.auto_db_free, None);
-        assert!(serde_json::to_string(&s).unwrap().contains(r#""autoDbFree":null"#));
-        // An engine that reports another reading of auto: Some(false).
-        let other = json.replace(r#""alkylation_auto":"none""#, r#""alkylation_auto":"human""#);
-        assert_eq!(data_status_of_engine(&other).unwrap().auto_db_free, Some(false));
+        assert!(!serde_json::to_string(&s).unwrap().contains("autoDbFree"));
         assert_ne!(s.digest_dir.as_deref(), Some(d.display().to_string().as_str()));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&old_root);
