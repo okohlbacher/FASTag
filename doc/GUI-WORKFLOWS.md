@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 194 parameters: 157 in the form, in 30 groups (the Advanced headings), and 37 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 195 parameters: 158 in the form, in 30 groups (the Advanced headings), and 37 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -337,7 +337,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 194)
+## 4. Parameter-to-workflow mapping (all 195)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -465,6 +465,7 @@ under "Other analyses" there.
 | Identifiability (W6) | `census_triage_evalue` | Triage E-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifications |  |
 | Identifiability, advanced (W6) | `census_ids_accept` | Accept hits | Advanced (all); needs Identifiability table and Identifications |  |
 | Identifiability, advanced (W6) | `census_ids_exact` | Exact spectrum match | Advanced (all); needs Identifiability table and Identifications |  |
+| Identifiability, advanced (W6) | `census_mirror_check` | Mirror-read check | Advanced (all); needs Identifiability table and Filter database |  |
 | Digest and labels (W7) | `digest_out` | Digest report | output “Digest report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 digest.tsv |
 | Digest and labels (W7) | `label_out` | Label report | output “Label report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 label.tsv |
 | Digest and labels (W7) | `digest_models` | Protease models file | Advanced (all); needs Digest report |  |

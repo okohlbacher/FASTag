@@ -909,6 +909,7 @@ vendored.
 | `-census_ids_exact` | off | 1.15.2, with `-census_ids`: a one-to-one join (native ids only, no scan fallback; refused when any reference names no MS2 spectrum of `-in`, a spectrum has two identifications, a hit has no target/decoy annotation, or the file names no run or another run). Adds `ids_exact`, `unidentified_with_psm`, `unidentified_no_psm` to the summary (advanced; see Census) |
 | `-census_score` | off | 1.15.2, with `-census`: the columns `pre_best_evalue`, `pre_best_len`, `pre_best_mean_conf`, `pre_tag_cover` (the best tag before any database filter) and `ident_score`, a frozen ranking of how likely a standard database search identifies each MS2 spectrum; every status is scored (see Census, doc/CENSUS-IDENT.md). Experimental, not validated on held-out data |
 | `-census_sorted_out <file>` | none | With `-census_score`: the census rows ordered by `ident_score`, highest first (ties in input order), with a leading `ident_rank` column |
+| `-census_mirror_check` | off | With `-census` and `-fasta`: fold a spectrum whose database-oriented tags place the same residues as mirror images (a near-palindromic stretch read as y and as b), so `res_cover` is a lower bound (`res_cover_exact` 0); the summary counts them (`mirror_folded`). Experimental, not validated on held-out data (see Census) |
 | `-stream` | off | Resident single-spectrum mode: spectrum blocks on stdin, TSV rows + `#end` sentinels on stdout (see Streaming) |
 | `-progress` | off | Emit `FASTAG_PROGRESS done=<n> total=<n>` on stderr for a progress bar |
 | `-species` | off | Infer taxa from the tags (see Species detection) |
@@ -1844,6 +1845,17 @@ one residue when the midpoint of one lies inside the other; a residue counts
 once. Unlike `tag_cover`, which adds m/z over fragment charges and series,
 `res_cover` is in residues and can be compared with the peptide length.
 `res_cover` is at least `max_len`, and `max_len` is at least `best_len`.
+A database orientation can be wrong on a near-palindromic stretch: in
+PXD000001 scan 5647 (AALESTLAAITESLK) the b read of residues 1-10 matches in
+reverse and is placed right, while a read of the same b peaks with two middle
+peaks taken from elsewhere spells AALESTLAA, matches forward and is placed as a
+y read at the mirror image, so `res_cover` is 16 for 15 residues.
+`-census_mirror_check` (off by default, experimental) folds a spectrum, as
+above, when two tags with a database orientation share at least two residues
+once one of them is mirrored, and more than they share as placed (residue ends
+within twice the fragment tolerance); `res_cover_exact` is then 0, `res_cover`
+is the smaller of the folded and the placed count (the switch never raises it),
+and the census summary counts these spectra (`mirror_folded`).
 
 `status` is the first that applies: `empty` (no peaks), `no_precursor`,
 `no_signal` (no positive intensity), `bad_precursor` (m/z not finite or <= 0),
