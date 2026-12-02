@@ -634,7 +634,8 @@ namespace FASTag::Census
     tag's residues straddle others differently once folded), so the result
     is the smaller of the two counts and the switch never raises res_cover.
 
-    @param[in,out] spans Residue intervals, the tags at their exact placement; folded in place.
+    @param[in,out] spans Residue intervals, the tags at their exact placement, in the order the
+      blocks index them (not sorted: resCoverLowerBound sorts); folded in place.
     @param[in] blocks Each tag's span block.
     @param[in] max_len The longest reported tag (residues).
     @return min(resCoverLowerBound(placed), resCoverLowerBound(folded)).
