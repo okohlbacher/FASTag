@@ -47,6 +47,13 @@
 //     (development sweep: 0.08 Da decoys gave label-free ratios of 1.3-3.5,
 //     +-1.00335 Da 0.8-1.2 on timsTOF). A decoy partner on a real heavy form's
 //     M+1 fails rule (e), so labelled runs do not inflate the decoys.
+//   - The y1 ion as a third check: when a pair was found from the heavy
+//     form's MS2, that spectrum shows the heavy y1 (K+8 155.127, R+10
+//     185.127, ...), not the light one. Where at least y1_min such spectra show
+//     exactly one of the two, at least y1_confirm_min must show the heavy one.
+//     (Development: a label-free lens run, PXD045734, has R-ending pairs 10.008
+//     Da apart, a chemical variant: their heavy-form MS2 show the light R y1
+//     in 97 %, the heavy one in 6 %, as any MS2.)
 //   - Tag ends as a second, independent check: a SILAC pair of one labelled
 //     residue sits on a peptide ending in that residue. Where at least
 //     ends_min paired spectra have tag ends of one residue, at least
@@ -104,6 +111,21 @@ namespace FASTag::SilacPairs
     END_R = 2,  ///< ... in R or Arg6 (Arg10 is left out: its end mass is A+L as well)
   };
 
+  /// The y1 ions of K, Lys4, Lys8, R, Arg6, Arg10 (singly charged).
+  const std::array<double, 6>& y1Masses();
+  /**
+    @brief Which y1 ions an MS2 spectrum shows: bit i for y1Masses()[i] when a
+    peak within @p ppm carries at least @p min_rel of the base peak.
+
+    @param[in] mz Peak m/z, ascending.
+    @param[in] in Intensities.
+    @param[in] n Peaks.
+    @param[in] ppm Tolerance.
+    @param[in] min_rel Relative intensity.
+    @return The flags (bits 0..5).
+  */
+  std::uint8_t y1Flags(const double* mz, const float* in, std::size_t n, double ppm = 20.0, double min_rel = 0.05);
+
   /// One MS2 precursor.
   struct Query
   {
@@ -112,6 +134,7 @@ namespace FASTag::SilacPairs
     double rt = 0;         ///< retention time of the MS2 (s)
     double im = -1;        ///< 1/K0 of the precursor (V s/cm2); < 0 when there is none
     std::uint8_t ends = 0; ///< EndFlags
+    std::uint8_t y1 = 0;   ///< y1Flags() of the MS2
   };
 
   /// The constants. Development values (PXD067551, PXD045734); not fitted on held-out data.
@@ -135,6 +158,8 @@ namespace FASTag::SilacPairs
     double rate_min = 0.01;          ///< (pairs - decoys) / features
     std::size_t ends_min = 20;       ///< paired spectra with tag ends of one residue before the ends are checked
     double ends_agree_min = 0.7;     ///< ... then this share must end in the label's residue (K or R)
+    std::size_t y1_min = 10;         ///< heavy-form MS2 of pairs with one y1 (heavy or light) before y1 is checked
+    double y1_confirm_min = 0.5;     ///< ... then this share must show the heavy y1
     double ends_share_min = 0.8;     ///< heavy-only by tag ends: format-2 share
     double ends_ci_low_min = 0.5;    ///< ... and its Wilson lower bound
     bool keep_candidates = false;    ///< development: keep every candidate shift's measures (dump())
@@ -181,6 +206,7 @@ namespace FASTag::SilacPairs
     int z = 0;
     double rt = 0, im = -1;
     std::uint8_t ends = 0;
+    std::uint8_t y1 = 0;
     std::size_t scans = 0;    ///< MS1 scans in its window
     std::vector<Match> matches;
     std::vector<Candidate> candidates;  ///< Settings::keep_candidates only
@@ -280,6 +306,8 @@ namespace FASTag::SilacPairs
     double heavy_fraction = -1;     ///< sum heavy / sum (heavy + light) over the pairs; < 0 without pairs
     std::size_t ends_agree = 0, ends_other = 0;  ///< paired spectra with tag ends of the label's residue only / of the other only
     std::string ends_check;         ///< pass, fail (share below Settings::ends_agree_min), few (below Settings::ends_min)
+    std::size_t y1_confirm = 0, y1_contradict = 0;  ///< heavy-form MS2 of pairs showing the heavy y1 only / the light y1 only
+    std::string y1_check;           ///< pass, fail (confirm share below Settings::y1_confirm_min), few (below Settings::y1_min)
     std::string call;               ///< present, not_detected, not_assessable
     std::string basis;              ///< ms1_pairs, tag_ends (heavy only), or "-"
     std::string reason;             ///< not_assessable: no_ms1, few_features, pro_conversion (Arg6 next to Arg10); else ""

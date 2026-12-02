@@ -88,6 +88,31 @@ namespace FASTag::SilacPairs
     return l;
   }
 
+  const std::array<double, 6>& y1Masses()
+  {
+    // y1 = residue + H2O + proton
+    static const std::array<double, 6> m = [] {
+      const double h2o = 18.0105646863, p = OpenMS::Constants::PROTON_MASS_U, K = 128.09496, R = 156.10111;
+      return std::array<double, 6>{K + h2o + p, K + 4.025107 + h2o + p, K + 8.014199 + h2o + p,
+                                   R + h2o + p, R + 6.020129 + h2o + p, R + 10.008269 + h2o + p};
+    }();
+    return m;
+  }
+
+  std::uint8_t y1Flags(const double* mz, const float* in, std::size_t n, double ppm, double min_rel)
+  {
+    if (n == 0) return 0;
+    const float base = *std::max_element(in, in + n);
+    std::uint8_t f = 0;
+    for (std::size_t i = 0; i < 6; ++i)
+    {
+      const double c = y1Masses()[i], tol = c * ppm * 1e-6;
+      for (const double* p = std::lower_bound(mz, mz + n, c - tol); p != mz + n && *p <= c + tol; ++p)
+        if (in[p - mz] >= min_rel * base) { f |= static_cast<std::uint8_t>(1u << i); break; }
+    }
+    return f;
+  }
+
   std::array<Shift, NUM_SHIFTS> shifts(double decoy_offset)
   {
     std::array<Shift, NUM_SHIFTS> out{};
@@ -122,6 +147,7 @@ namespace FASTag::SilacPairs
     e.rt = q.rt;
     e.im = q.im;
     e.ends = q.ends;
+    e.y1 = q.y1;
     e.scans = a.scans;
     e.mono = q.mz;
     if (q.z < std::max(1, s.z_min) || a.scans == 0) return e;
@@ -207,7 +233,7 @@ namespace FASTag::SilacPairs
         for (int k2 = 1; k2 < NUM_SHIFTS && match; ++k2)
         {
           const Shift& s2 = sh[static_cast<std::size_t>(k2)];
-          if (k2 == k || s2.sign != sf.sign || std::fabs(s2.da - sf.da) > s.crosstalk_da) continue;
+          if (k2 == k || s2.sign != sf.sign || s2.kind != sf.kind || std::fabs(s2.da - sf.da) > s.crosstalk_da) continue;
           if (Y(k2, r) > Q0) match = false;
         }
       }
@@ -445,6 +471,24 @@ namespace FASTag::SilacPairs
         }
       L.decoys = decoy_sum / 2.0;
       L.decoys_n2 = decoy_sum2 / 2.0;
+      // y1 of the heavy-form MS2 (every such MS2, not de-duplicated).
+      {
+        // bit of the light and heavy y1 of label l: K 0, Lys4 1, Lys8 2, R 3, Arg6 4, Arg10 5
+        static const int heavy_bit[NUM_LABELS] = {1, 4, 2, 5}, light_bit[NUM_LABELS] = {0, 3, 0, 3};
+        const std::uint8_t hb = static_cast<std::uint8_t>(1u << heavy_bit[l]), lb = static_cast<std::uint8_t>(1u << light_bit[l]);
+        for (const Evaluated& e : ev)
+          for (const Match& m : e.matches)
+          {
+            const Shift& sf = sh[static_cast<std::size_t>(m.shift)];
+            if (sf.label != l || sf.n != 1 || sf.kind != 0 || sf.sign > 0) continue;
+            const bool h = (e.y1 & hb) != 0, lt = (e.y1 & lb) != 0;
+            if (h && !lt) ++L.y1_confirm;
+            else if (lt && !h) ++L.y1_contradict;
+          }
+        const std::size_t yn = L.y1_confirm + L.y1_contradict;
+        L.y1_check = yn < s.y1_min ? "few"
+                   : static_cast<double>(L.y1_confirm) >= s.y1_confirm_min * static_cast<double>(yn) ? "pass" : "fail";
+      }
       if (c.features > 0)
       {
         L.rate = std::max(0.0, (static_cast<double>(L.pairs) - L.decoys) / static_cast<double>(c.features));
@@ -462,7 +506,7 @@ namespace FASTag::SilacPairs
         L.basis = "-";
       }
       else if (L.pairs >= s.pairs_min && static_cast<double>(L.pairs) >= s.decoy_ratio * L.decoys && L.rate >= s.rate_min &&
-               L.ends_check != "fail")
+               L.ends_check != "fail" && L.y1_check != "fail")
       {
         L.call = "present";
         L.basis = "ms1_pairs";
@@ -579,6 +623,14 @@ namespace FASTag::SilacPairs
           : L.ends_check == "fail" ? "Fewer than " + g(s.ends_agree_min) + " of the paired spectra with tag ends end in " + std::string(1, lab.residue) +
                                          ": the pairs are not " + L.name + " (a SILAC pair of one labelled residue ends in it)."
                                    : "Not checked.");
+      add("ms1pair", L.name + ".y1_confirm", u(L.y1_confirm), u(L.y1_confirm + L.y1_contradict),
+          u(L.y1_confirm) + " MS2 of the heavy form of a pair show the heavy y1 and not the light one; " + u(L.y1_contradict) +
+              " show the light y1 and not the heavy one.");
+      add("ms1pair", L.name + ".y1_check", L.y1_check.empty() ? "-" : L.y1_check, u(L.y1_confirm + L.y1_contradict),
+          L.y1_check == "few"    ? "Fewer than " + u(s.y1_min) + " heavy-form MS2 show one of the two y1 ions: not checked."
+          : L.y1_check == "pass" ? "At least " + g(s.y1_confirm_min) + " of them show the heavy y1."
+          : L.y1_check == "fail" ? "Fewer than " + g(s.y1_confirm_min) + " of them show the heavy y1: the heavy forms are not " + L.name + "-labelled."
+                                 : "Not checked.");
       std::string d;
       if (L.call == "present" && L.basis == "ms1_pairs")
         d = L.name + " is present: " + u(L.pairs) + " pairs (at least " + u(s.pairs_min) + "), at least " + g(s.decoy_ratio) +
@@ -587,7 +639,8 @@ namespace FASTag::SilacPairs
         d = L.name + " is present by its tag ends alone (share at least " + g(s.ends_share_min) +
             ", format 2): a heavy-only run has no light partners.";
       else if (L.call == "not_detected")
-        d = L.ends_check == "fail" ? L.name + " is not detected: the paired spectra's tag ends are not mostly " + std::string(1, lab.residue) + "."
+        d = L.y1_check == "fail"     ? L.name + " is not detected: the heavy forms' MS2 do not show the heavy y1."
+          : L.ends_check == "fail" ? L.name + " is not detected: the paired spectra's tag ends are not mostly " + std::string(1, lab.residue) + "."
                                    : L.name + " is not detected: the pairs do not reach the minimum count, decoy ratio or excess rate.";
       else if (L.reason == "pro_conversion")
         d = L.name + " is not assessable: Arg10 is present, and its conversion to heavy proline (+6.0138 Da) gives pairs that MS1 cannot tell from Arg6.";
@@ -624,22 +677,22 @@ namespace FASTag::SilacPairs
     std::ofstream o(path);
     if (!o) return false;
     const auto sh = shifts(s.decoy_offset);
-    o << "rt\tmono\tz\tim\tends\tscans\tfeature\tlabel\tn\tsign\tkind\tcos\tcorr\tboth\ttail\tpre_heavy\tpre_light\theavy\tlight\tmatch\tpeak\n";
+    o << "rt\tmono\tz\tim\tends\ty1\tscans\tfeature\tlabel\tn\tsign\tkind\tcos\tcorr\tboth\ttail\tpre_heavy\tpre_light\theavy\tlight\tmatch\tpeak\n";
     char b[512];
     for (const Evaluated& e : ev)
     {
       if (e.candidates.empty())
       {
-        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%zu\t%d\t-\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\n", e.rt, e.mono,
-                      e.z, e.im, static_cast<unsigned>(e.ends), e.scans, e.feature ? 1 : 0);
+        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%u\t%zu\t%d\t-\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\n", e.rt, e.mono,
+                      e.z, e.im, static_cast<unsigned>(e.ends), static_cast<unsigned>(e.y1), e.scans, e.feature ? 1 : 0);
         o << b;
         continue;
       }
       for (const Candidate& c : e.candidates)
       {
         const Shift& sf = sh[static_cast<std::size_t>(c.shift)];
-        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%zu\t%d\t%s\t%d\t%d\t%d\t%.4f\t%.4f\t%u\t%.4g\t%.4g\t%.4g\t%.6g\t%.6g\t%d\t%.4g\n",
-                      e.rt, e.mono, e.z, e.im, static_cast<unsigned>(e.ends), e.scans, e.feature ? 1 : 0,
+        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%u\t%zu\t%d\t%s\t%d\t%d\t%d\t%.4f\t%.4f\t%u\t%.4g\t%.4g\t%.4g\t%.6g\t%.6g\t%d\t%.4g\n",
+                      e.rt, e.mono, e.z, e.im, static_cast<unsigned>(e.ends), static_cast<unsigned>(e.y1), e.scans, e.feature ? 1 : 0,
                       labels()[static_cast<std::size_t>(sf.label)].name, sf.n, sf.sign, sf.kind, c.cos, c.corr, c.both,
                       c.tail, c.pre_heavy, c.pre_light, c.heavy, c.light, c.match ? 1 : 0, c.peak);
         o << b;

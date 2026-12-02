@@ -123,7 +123,7 @@ tail -n +"$((n2 + 1))" "$TMP/l3.tsv" | tr -d '\r' > "$TMP/l3.new"
 awk -F'\t' 'NF != 5 || $5 == "" { bad = 1 } END { exit bad }' "$TMP/l3.new" || fail "format 3: a row without five fields"
 [ "$(head -1 "$TMP/l3.new" | cut -f1-3)" = "$(printf 'ms1pair\tformat\t3')" ] || fail "format 3: the first new row is not ms1pair format 3"
 for L in Lys4 Arg6 Lys8 Arg10; do
-  for k in pairs pairs_n2 decoys_n2 heavy_precursor decoys rate ci_low ci_high heavy_fraction ends_agree ends_check call basis reason; do
+  for k in pairs pairs_n2 decoys_n2 heavy_precursor decoys rate ci_low ci_high heavy_fraction ends_agree ends_check y1_confirm y1_check call basis reason; do
     [ -n "$(val "$TMP/l3.tsv" ms1pair "$L.$k")" ] || fail "format 3: no ms1pair $L.$k"
   done
 done

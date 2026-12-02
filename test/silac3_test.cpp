@@ -13,8 +13,9 @@
 //   6. on ion-mobility MS1 a partner at another 1/K0 is no partner;
 //   7. a partner at a decoy shift counts as a decoy pair only;
 //   8. 1+ precursors are not looked up;
-//   9. the call: pairs, decoy ratio, excess rate, few features, no MS1, and
-//      heavy-only by tag ends for an unaliased label only.
+//   9. the call: pairs, decoy ratio, excess rate, few features, no MS1,
+//      tag-end and y1 checks, and heavy-only by tag ends for an unaliased
+//      label only.
 // Synthetic evidence pins the rules; it does not choose a default.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
@@ -310,6 +311,47 @@ int main()
       e2.labels[2].share = 0.7;
       const SP::Call c2 = SP::summarise(mk(1000, 0, 0, 2), sc, &e2);
       check(c2.labels[2].call == "not_detected", "tag-end share 0.7 is not heavy only");
+    }
+    // y1 of the heavy form's MS2: Arg10 pairs whose heavy MS2 show the light R y1 are not Arg10.
+    {
+      const auto sh = SP::shifts(sc.decoy_offset);
+      int heavy_side = 0;
+      for (int k = 1; k < SP::NUM_SHIFTS; ++k)
+        if (sh[static_cast<std::size_t>(k)].label == 3 && sh[static_cast<std::size_t>(k)].n == 1 &&
+            sh[static_cast<std::size_t>(k)].sign == -1 && sh[static_cast<std::size_t>(k)].kind == 0)
+          heavy_side = k;
+      auto run_y1 = [&](std::uint8_t y1) {
+        std::vector<SP::Evaluated> ev;
+        for (int i = 0; i < 1000; ++i)
+        {
+          SP::Evaluated e;
+          e.feature = true;
+          e.z = 2;
+          e.mono = 400.0 + i;
+          e.rt = 100;
+          e.y1 = y1;
+          if (i < 60) e.matches.push_back({heavy_side, e.mono - 5.0, 1.0, 1.0});
+          ev.push_back(e);
+        }
+        return SP::summarise(ev, sc, nullptr);
+      };
+      const SP::Call bad = run_y1(1u << 3);  // light R y1 only
+      check(bad.labels[3].y1_contradict == 60 && bad.labels[3].y1_check == "fail" && bad.labels[3].call == "not_detected",
+            "heavy-form MS2 with the light R y1: Arg10 not detected");
+      const SP::Call good = run_y1(1u << 5);  // R+10 y1 only
+      check(good.labels[3].y1_confirm == 60 && good.labels[3].y1_check == "pass" && good.labels[3].call == "present",
+            "heavy-form MS2 with the R+10 y1: Arg10 present");
+      const SP::Call none = run_y1(0);
+      check(none.labels[3].y1_check == "few" && none.labels[3].call == "present", "no y1 at all: not checked");
+    }
+    // y1Flags: a peak at the K+8 y1 above 5 % of the base peak, R y1 below it.
+    {
+      const auto& y = SP::y1Masses();
+      check(std::fabs(y[3] - 175.11895) < 1e-3 && std::fabs(y[5] - 185.1272) < 1e-3, "y1 of R and R+10");
+      const std::vector<double> mz{y[2] + 0.001, y[3], 500.0};
+      const std::vector<float> in{100.f, 40.f, 1000.f};
+      const std::uint8_t f = SP::y1Flags(mz.data(), in.data(), mz.size());
+      check(f == (1u << 2), "y1Flags: K+8 at 10 % (6 ppm off) yes, R at 4 % no");
     }
     {
       const SP::Call c = SP::noMs1("mgf_input");

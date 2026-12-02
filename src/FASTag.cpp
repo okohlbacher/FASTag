@@ -5187,6 +5187,24 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
             else if (pc.getDriftTime() > 0 && pc.getDriftTimeUnit() == DriftTimeUnit::VSSC)
               sq.im = pc.getDriftTime();
             sq.ends = result.s3_ends;
+            {
+              // y1 ions of the MS2 as read (centroided input; profile MS2 are tagged after picking, which this does not repeat)
+              std::vector<double> ym(spec.size());
+              std::vector<float> yi(spec.size());
+              for (size_t k = 0; k < spec.size(); ++k) { ym[k] = spec[k].getMZ(); yi[k] = spec[k].getIntensity(); }
+              if (!std::is_sorted(ym.begin(), ym.end()))
+              {
+                std::vector<size_t> o(ym.size());
+                for (size_t k = 0; k < o.size(); ++k) o[k] = k;
+                std::sort(o.begin(), o.end(), [&](size_t a, size_t b) { return ym[a] < ym[b]; });
+                std::vector<double> m2(o.size());
+                std::vector<float> i2(o.size());
+                for (size_t k = 0; k < o.size(); ++k) { m2[k] = ym[o[k]]; i2[k] = yi[o[k]]; }
+                ym.swap(m2);
+                yi.swap(i2);
+              }
+              sq.y1 = FASTag::SilacPairs::y1Flags(ym.data(), yi.data(), ym.size());
+            }
             q3.s3q.push_back(sq);
           }
           else ++q3.s3_no_charge;
@@ -5380,6 +5398,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         else if (k == "rate_min") st.rate_min = v;
         else if (k == "ends_min") st.ends_min = static_cast<std::size_t>(v);
         else if (k == "ends_agree_min") st.ends_agree_min = v;
+        else if (k == "y1_min") st.y1_min = static_cast<std::size_t>(v);
+        else if (k == "y1_confirm_min") st.y1_confirm_min = v;
         else OPENMS_LOG_WARN << "FASTAG_SILAC3_SET: unknown key " << k << std::endl;
       }
     }
