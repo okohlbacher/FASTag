@@ -470,6 +470,21 @@ jobs:
         shell: bash -el {0}
         run: bash fastag/.github/scripts/build-openms-windows.sh
 
+      # A job that built OpenMS reads like one that restored it: without the
+      # sources. libOpenMS on Windows looks for its shared data first at the
+      # compiled-in source tree (openms-src/share/OpenMS, which exists only in
+      # the job that built it, never on a user's machine) and only then beside
+      # the executable or at OPENMS_DATA_PATH. That tree has no Thermo bridge
+      # managed files (only the install's share/OpenMS has them), so a cold
+      # build could not read a .raw (8024a93964, 2026-12-02: "Managed bridge
+      # runtime files are missing") while a cached install could. Not part of
+      # the cache key: the install is the same.
+      - &w09r
+        name: Drop the OpenMS sources after the build
+        if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
+        shell: bash
+        run: rm -rf openms-src
+
       - &w10
         name: Verify the OpenMS install
         shell: bash
@@ -1717,6 +1732,7 @@ jobs:
       - *w07
       - *w08
       - *w09
+      - *w09r
       - *w10
       - *w10i
       - *w10u
