@@ -555,7 +555,7 @@ namespace FASTag::SilacPairs
       // At least one decoy pair in the ratio: with none, pairs >= 3 x 0 would say nothing.
       else if (L.pairs >= s.pairs_min && static_cast<double>(L.pairs) >= s.decoy_ratio * std::max(1.0, L.decoys) &&
                L.rate >= s.rate_min &&
-               L.ends_check != "fail" && L.y1_check != "fail")
+               L.y1_check != "fail")
       {
         L.call = "present";
         L.basis = "ms1_pairs";
@@ -564,7 +564,7 @@ namespace FASTag::SilacPairs
       {
         L.call = "not_detected";
         L.basis = "-";
-        if (ends && L.ends_check != "fail" && L.y1_check != "fail")
+        if (ends && L.y1_check != "fail")
         {
           const Digest::Silac2Label& E = ends->labels[static_cast<std::size_t>(l)];
           if (E.alias.empty() && E.call == "present" && E.share >= s.ends_share_min && E.ci[0] >= s.ends_ci_low_min)
@@ -672,7 +672,7 @@ namespace FASTag::SilacPairs
           L.ends_check == "few"    ? "Fewer than " + u(s.ends_min) + " paired spectra have tag ends of one residue: not checked."
           : L.ends_check == "pass" ? "At least " + g(s.ends_agree_min) + " of the paired spectra with tag ends end in " + std::string(1, lab.residue) + "."
           : L.ends_check == "fail" ? "Fewer than " + g(s.ends_agree_min) + " of the paired spectra with tag ends end in " + std::string(1, lab.residue) +
-                                         ": the pairs are not " + L.name + " (a SILAC pair of one labelled residue ends in it)."
+                                         " (reported only; not part of the call)."
                                    : "Not checked.");
       add("ms1pair", L.name + ".shift_median", L.shift_median > 0 ? num(L.shift_median) : "-", u(L.pairs),
           L.shift_median > 0 ? "The pairs' measured mass difference has a median of " + g(L.shift_median, 7) + " Da (" + L.name + ": " +
@@ -695,7 +695,6 @@ namespace FASTag::SilacPairs
             ", format 2): a heavy-only run has no light partners.";
       else if (L.call == "not_detected")
         d = L.y1_check == "fail"     ? L.name + " is not detected: the heavy forms' MS2 do not show the heavy y1."
-          : L.ends_check == "fail" ? L.name + " is not detected: the paired spectra's tag ends are not mostly " + std::string(1, lab.residue) + "."
                                    : L.name + " is not detected: the pairs do not reach the minimum count, decoy ratio or excess rate.";
       else if (L.reason == "pro_conversion")
         d = L.name + " is not assessable: Arg10 is present or the pairs' median mass difference is nearer heavy proline (6.0138 Da, made from Arg10) than Arg6.";

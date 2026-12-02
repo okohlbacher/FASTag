@@ -285,28 +285,32 @@ int main()
       check(c.labels[3].call == "present", "Arg10: 60 pairs, 10 decoys, rate 0.05: present");
     }
     {
-      const SP::Call c = SP::summarise(mk(1000, 60, 40, 3), sc, nullptr);  // decoys = 20
-      check(c.labels[3].call == "present", "decoy ratio exactly 3: present");
-      const SP::Call c2 = SP::summarise(mk(1000, 60, 42, 3), sc, nullptr);  // decoys = 21
-      check(c2.labels[3].call == "not_detected", "decoy ratio below 3: not detected");
+      const SP::Call c = SP::summarise(mk(1000, 60, 60, 3), sc, nullptr);  // decoys = 30
+      check(c.labels[3].call == "present", "decoy ratio exactly 2: present");
+      const SP::Call c2 = SP::summarise(mk(1000, 60, 62, 3), sc, nullptr);  // decoys = 31
+      check(c2.labels[3].call == "not_detected", "decoy ratio below 2: not detected");
     }
     // Tag ends: Arg10 pairs whose spectra end mostly in K are not Arg10.
     {
       const SP::Call c = SP::summarise(mk(1000, 60, 0, 3, 30, 30), sc, nullptr);
-      check(c.labels[3].ends_check == "fail" && c.labels[3].call == "not_detected", "Arg10 pairs ending half in K: not detected");
+      check(c.labels[3].ends_check == "fail" && c.labels[3].call == "present", "Arg10 pairs ending half in K: ends_check fail, reported only");
       const SP::Call c2 = SP::summarise(mk(1000, 60, 0, 3, 5, 30), sc, nullptr);
       check(c2.labels[3].ends_check == "pass" && c2.labels[3].call == "present", "Arg10 pairs ending 30/35 in R: present");
       const SP::Call c3 = SP::summarise(mk(1000, 60, 0, 3, 10, 5), sc, nullptr);
       check(c3.labels[3].ends_check == "few" && c3.labels[3].call == "present", "15 ends: not checked, present");
     }
     {
-      const SP::Call c = SP::summarise(mk(5000, 30, 0, 3), sc, nullptr);  // rate 0.006
-      check(c.labels[3].call == "not_detected", "rate below 0.01: not detected");
+      const SP::Call c = SP::summarise(mk(10000, 40, 0, 3), sc, nullptr);  // rate 0.004
+      check(c.labels[3].call == "not_detected", "rate below 0.005: not detected");
     }
     {
       // no decoy at all: the ratio counts one (20 pairs >= 3 x 1)
       const SP::Call c0 = SP::summarise(mk(1000, 20, 0, 3), sc, nullptr);
       check(c0.labels[3].call == "present", "20 pairs, 0 decoys: present (ratio against one decoy)");
+      SP::Settings s3 = sc;
+      s3.decoy_ratio = 25;
+      const SP::Call c1 = SP::summarise(mk(1000, 20, 0, 3), s3, nullptr);
+      check(c1.labels[3].call == "not_detected", "ratio 25 against at least one decoy: 20 pairs not enough");
     }
     {
       const SP::Call c = SP::summarise(mk(1000, 19, 0, 3), sc, nullptr);

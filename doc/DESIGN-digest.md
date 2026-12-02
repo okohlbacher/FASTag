@@ -453,8 +453,10 @@ interval of pairs / features, `heavy_fraction` (Σ heavy / Σ (heavy + light) ov
 `shift_median` (median measured mass difference: monoisotopic centroids within ±25 ppm, × z), `pairs_n2` and
 `decoys_n2` (reported only), and three checks:
 
-- `ends_check`: a pair of one labelled residue sits on a peptide ending in that residue. With ≥ 20 paired
-  spectra whose counted tags end in K or R only (y or b route; Arg10 ends left out), ≥ 0.7 must be the label's.
+- `ends_check` (reported only, not part of the call): a pair of one labelled residue sits on a peptide ending in
+  that residue; `pass` when ≥ 0.7 of ≥ 20 paired spectra whose counted tags end in K or R only (y or b route;
+  Arg10 ends left out) are the label's. It was part of the call until the Orbitrap development check (below):
+  true Arg6 and Arg10 pairs had 0.43-0.45 R ends there.
 - `y1_check`: the MS2 of the heavy form of a pair shows the heavy y1 (K+4 151.138, K+8 155.127, R+6 181.139,
   R+10 185.127), not the light one (147.113, 175.119). With ≥ 10 such MS2 showing exactly one of the two (peak
   ≥ 5 % of the base peak within 20 ppm), ≥ 0.5 must show the heavy one.
@@ -462,23 +464,31 @@ interval of pairs / features, `heavy_fraction` (Σ heavy / Σ (heavy + light) ov
   from Arg6), so an Arg10 culture shows Arg6-like pairs. Arg6 is `not_assessable pro_conversion` when Arg10 is
   present or its `shift_median` is nearer 6.0138 than 6.0201.
 
-A label is `present` (basis `ms1_pairs`) with ≥ 20 pairs, pairs ≥ 3 × decoys (decoys counted as at least 1), rate ≥
-0.01 and no failed check;
+A label is `present` (basis `ms1_pairs`) with ≥ 20 pairs, pairs ≥ 2 × decoys (decoys counted as at least 1), rate ≥
+0.005 and no failed y1 check;
 `not_assessable few_features` below 200 features. A heavy-only run has no light partner: an unaliased label
 (not Arg10) whose format-2 tag-end call is `present` with share ≥ 0.8 and Wilson lower bound ≥ 0.5 is `present`
-(basis `tag_ends`), unless its y1 or tag-end check failed. Section `silac3`: `status` (`call`, `no_call`), `silac` (the present labels joined by `+`, or
+(basis `tag_ends`), unless its y1 check failed. Section `silac3`: `status` (`call`, `no_call`), `silac` (the present labels joined by `+`, or
 `none`), `reason` (`no_ms1`, `few_features`).
 
 **Development evidence (in-sample; these runs chose the rules and constants above).** Branch builds on kim
 (project folder `output/wave-2026-12-02/silac3/`). PXD067551 (timsTOF Pro 2, 24 runs): the 6 Lys8+Arg10 mixes
 call `Lys8+Arg10` (pair/decoy ratios Lys8 4.5-5.0, Arg10 5.1-7.0; median measured shifts 8.0138 and 10.0083 Da),
-the 3 Lys8-only runs `Lys8` (3.9-4.2), the 12 unlabelled runs `none` (every ratio ≤ 1.68); the 3 Arg10-only runs
-(fully heavy, little light left) `none`: Arg10 1.5-2.8, Arg6 `pro_conversion` (measured 6.0144). PXD045734
+the 3 Lys8-only runs `Lys8` (3.6-4.0), the 12 unlabelled runs `none` (every ratio ≤ 1.68); of the 3 Arg10-only
+runs (fully heavy, little light left) one is called `Arg10` (2.8) and two `none` (1.5, 1.8); their Arg6-like pairs
+are heavy proline (measured 6.0144, `pro_conversion`). PXD045734
 (Q Exactive, label-free human lens, 177 runs): `none` on all 177. Without the y1 check 22 of them called Arg10:
 the lens has R-ending peptide pairs 10.008 Da apart (a chemical variant; ratios up to 4.3) whose heavy-form MS2
 show the light R y1 in 97 % and the R+10 y1 in 6 %, as any MS2 there. timsTOF MS2 show neither y1 (the low-m/z
-end is missing on this data), so there the y1 check is `few` and the call rests on MS1 alone. Not tested: Lys4
-and Arg6 labels, Orbitrap SILAC runs, pulse designs with low heavy shares. A preregistered held-out test on fresh
+end is missing on this data), so there the y1 check is `few` and the call rests on MS1 alone. Orbitrap SILAC
+development check (one run of a PXD spent by the format-2 test, chosen by rule: the first Orbitrap T1 mixed run with
+Arg10 present in name order, PXD046238 LM05805, a pulsed triplex; truth Arg6 0.05, Lys8 0.29, Arg10 0.48): with
+the first constants (pairs ≥ 3 × decoys, rate ≥ 0.01, tag-end check in the call) only Lys8 was called. Arg10 had
+981 pairs against 390 decoys (2.5; heavy fraction 0.90: little light left in a pulse), rate 0.0067 (88,014 features:
+a deep run dilutes the rate), and the tag-end check failed for Arg6 and Arg10 (0.45, 0.43) while their y1 checks
+passed (30/57, 70/101). Hence the decoy ratio 2, rate 0.005 and the tag-end check out of the call; on the 201 runs
+above this changes one call (an Arg10-only run, now `Arg10`). Not tested: Lys4, Orbitrap label-free SILAC
+controls beyond the lens set. A preregistered held-out test on fresh
 PXDs decides whether any of this becomes a default.
 
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)

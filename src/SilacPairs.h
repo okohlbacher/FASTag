@@ -59,11 +59,13 @@
 //     whose median lies nearer 6.0138 (heavy proline, 13C5 15N1, from Arg10)
 //     than 6.0201 is not_assessable pro_conversion, as is Arg6 next to a
 //     present Arg10.
-//   - Tag ends as a second, independent check: a SILAC pair of one labelled
-//     residue sits on a peptide ending in that residue. Where at least
-//     ends_min paired spectra have tag ends of one residue, at least
-//     ends_agree_min of them must be the label's (K for Lys4/Lys8, R for
-//     Arg6/Arg10); random pairs split about evenly.
+//   - Tag ends (reported, not part of the call): a SILAC pair of one labelled
+//     residue sits on a peptide ending in that residue; ends_check says
+//     whether at least ends_agree_min of the paired spectra with tag ends of
+//     one residue end in the label's. Dropped from the call after the Orbitrap
+//     development check (PXD046238 LM05805, a used v2 run): true Arg6 and
+//     Arg10 pairs had 0.43-0.45 R ends there (heavy MS2 with R+10 ends do not
+//     vote, R+10 being A+L as well; other tags of a spectrum vote too).
 //
 // Not validated on held-out data. The call constants (Settings) were set on
 // development data (PXD067551, PXD045734); a preregistered test decides
@@ -160,10 +162,10 @@ namespace FASTag::SilacPairs
     double centroid_ppm = 25.0;   ///< window of the measured positions (centroids) of the monoisotopic peaks
     std::size_t features_min = 200;  ///< features before any label is assessed
     std::size_t pairs_min = 20;      ///< pairs before a label can be present
-    double decoy_ratio = 3.0;        ///< pairs >= this x decoy pairs
-    double rate_min = 0.01;          ///< (pairs - decoys) / features
-    std::size_t ends_min = 20;       ///< paired spectra with tag ends of one residue before the ends are checked
-    double ends_agree_min = 0.7;     ///< ... then this share must end in the label's residue (K or R)
+    double decoy_ratio = 2.0;        ///< pairs >= this x decoy pairs (3.0 until the Orbitrap development check)
+    double rate_min = 0.005;         ///< (pairs - decoys) / features (0.01 until the Orbitrap development check: deep runs dilute the rate)
+    std::size_t ends_min = 20;       ///< paired spectra with tag ends of one residue before ends_check says pass or fail
+    double ends_agree_min = 0.7;     ///< ... the share that must end in the label's residue; reported only, not part of the call
     std::size_t y1_min = 10;         ///< heavy-form MS2 of pairs with one y1 (heavy or light) before y1 is checked
     double y1_confirm_min = 0.5;     ///< ... then this share must show the heavy y1
     double ends_share_min = 0.8;     ///< heavy-only by tag ends: format-2 share
