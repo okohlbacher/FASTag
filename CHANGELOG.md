@@ -36,6 +36,8 @@
   (v1, the estimator under the preregistered test). On development data (Pandey held out by tissue, MSFragger) v2
   flags the three runs v1 overestimated most (two near-empty acquisitions, one truncated run) and 6 others; on the
   remaining runs it matches v1 (median error 22.5 %, Spearman 0.66). No RT term: development data did not support one.
+  In the GUI a withheld number reads n/a, "outside the <class> development range (...): the number is withheld"
+  (no verdict, decision 2), with the near-empty MS2 and the number outside the range on the Run QC page.
 
 - **PSM estimate (opt-in, `-qc_psm_estimate`, not validated).** With `-qc_out`, seven rows at the end of the qc
   section (`psm_estimate_class`, `psm_estimate`, `_low`, `_high`, `_fraction`, `_calibration`, `_validated`)

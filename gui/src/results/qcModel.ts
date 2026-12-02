@@ -416,6 +416,23 @@ export const PSM_KEYS = {
   validated: 'psm_estimate_validated',
   calibration: 'psm_estimate_calibration'
 } as const
+/// The five rows only the PSM estimate v2 writes, after the seven above.
+export const PSM_V2_KEYS = {
+  model: 'psm_estimate_model',
+  sparse: 'psm_estimate_sparse_ms2',
+  qc: 'psm_estimate_qc',
+  reasons: 'psm_estimate_qc_reasons',
+  unflagged: 'psm_estimate_unflagged'
+} as const
+
+/// v2 withholds the number of a run far outside its class's development range (value qc_failure; the
+/// description "QC failure (<names>): <values against limits>, far outside the <class> development range; ...").
+/// Said without a verdict (owner decision 2: the limits are not validated): where the run lies, and that the
+/// number is withheld.
+export function psmWithheld(desc: string): string {
+  const m = /^QC failure \([^)]*\): (.+?), far outside the (\S+) development range/i.exec(desc)
+  return m ? prose(`Outside the ${m[2]} development range (${m[1]}): the number is withheld`) : 'Outside the development range of its class: the number is withheld'
+}
 
 /// Why the run has no PSM estimate: the report's sentence "No PSM estimate: <reason>.".
 export function psmReason(desc: string): string {
@@ -431,6 +448,17 @@ export function psmRows(rows: readonly { key: string; value: string; desc: strin
   const p = get(PSM_KEYS.count)
   if (!p) return null
   const v = num(p.value)
+  const sparse = get(PSM_V2_KEYS.sparse)
+  const sparseRow: Measure[] = sparse && num(sparse.value) != null ? [{ key: PSM_V2_KEYS.sparse, label: 'Near-empty MS2 (fewer than 15 peaks)', value: int(num(sparse.value)!), reason: null, title: prose(sparse.desc) }] : []
+  if (p.value === 'qc_failure') {
+    const why = psmWithheld(p.desc)
+    const un = num(get(PSM_V2_KEYS.unflagged)?.value)
+    return [
+      { key: PSM_KEYS.count, label: 'PSM estimate', value: 'n/a', reason: why, title: why },
+      ...(un != null ? [{ key: PSM_V2_KEYS.unflagged, label: 'Estimate outside the range', value: int(un), reason: null, title: 'The v2 estimate of this run, computed although the run lies outside the development range of its class.' }] : []),
+      ...sparseRow
+    ]
+  }
   if (v == null) {
     return [{ key: PSM_KEYS.count, label: 'PSM estimate', value: 'n/a', reason: psmReason(p.desc), title: prose(p.desc) }]
   }
@@ -446,11 +474,11 @@ export function psmRows(rows: readonly { key: string; value: string; desc: strin
   if (cls && cls !== 'n/a') out.push({ key: PSM_KEYS.cls, label: 'Calibration class', value: cls, reason: null, title: prose(get(PSM_KEYS.cls)!.desc) })
   if (cal && cal !== 'n/a' && val !== undefined)
     out.push({ key: PSM_KEYS.calibration, label: 'Calibration', value: `${cal}, ${val === '1' ? 'validated' : 'a development calibration, not validated'}`, reason: null, title: prose(get(PSM_KEYS.validated)!.desc) })
-  return out
+  return [...out, ...sparseRow]
 }
 
 /// The rows the tiles say (besides qcSummary's own, summaryKeys).
-export const TILE_KEYS = ['instrument_serial_number', 'start_timestamp', 'redundancy_share', 'redundancy_tag_share', ...ION_KEYS, ...RUN_KEYS, ...Object.values(PSM_KEYS)]
+export const TILE_KEYS = ['instrument_serial_number', 'start_timestamp', 'redundancy_share', 'redundancy_tag_share', ...ION_KEYS, ...RUN_KEYS, ...Object.values(PSM_KEYS), ...Object.values(PSM_V2_KEYS)]
 // The run-level rows are said by the page's Run section (RUN_KEYS), kept out of All values below.
 
 /** The ion-current rows the report has (qc_version 4), in the page's order;

@@ -20,6 +20,7 @@ import {
   PSM_KEYS,
   psmReason,
   psmRows,
+  psmWithheld,
   runLevelRows,
   prose,
   sci,
@@ -281,7 +282,9 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
       const cls = real(get(PSM_KEYS.cls)?.value)
       const cal = real(get(PSM_KEYS.calibration)?.value)
       const validated = get(PSM_KEYS.validated)?.value
-      const why = v == null ? psmReason(p.desc) : null
+      // v2's withheld number (value qc_failure): where the run lies, without a verdict (owner decision 2).
+      const withheld = p.value === 'qc_failure'
+      const why = v == null ? (withheld ? psmWithheld(p.desc) : psmReason(p.desc)) : null
       // Provenance, not a verdict: the calibration is a development one until a class passes its preregistered test.
       const calibration = validated === '1' ? 'validated calibration' : validated === '0' ? 'development calibration' : null
       const sub = v != null ? [lo != null && hi != null ? `90 % interval ${int(lo)} to ${int(hi)}` : null, calibration].filter(Boolean).join(' · ') : ''
@@ -293,7 +296,7 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
         ...(sub ? { sub } : {}),
         ...(why ? { na: why, sub: why } : {}),
         title: [
-          prose(p.desc),
+          withheld ? why : prose(p.desc),
           cls && `Calibration class ${cls}${cal ? `, version ${cal}` : ''}.`,
           'An estimate of the peptide-spectrum matches a search would give, from the tagged and untagged MS2 counts. It is opt-in, and not an identification.'
         ]
