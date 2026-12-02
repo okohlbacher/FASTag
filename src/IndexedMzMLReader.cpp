@@ -911,6 +911,33 @@ namespace FASTag
   /****************************************************************************/
   MSSpectrum IndexedMzMLReader::getSpectrum(Size i, unsigned fields) { return read_(i, /*want_peaks=*/true, fields); }
 
+  void IndexedMzMLReader::getIntensities(Size i, std::vector<float>& out)
+  {
+    out.clear();
+    if (impl_->ok && impl_->direct_on && i + 1 < impl_->offsets->size())
+    {
+      std::uint64_t begin = (*impl_->offsets)[i];
+      const std::uint64_t end = (*impl_->offsets)[i + 1];
+      if (end > begin)
+      {
+        const std::uint64_t len = end - begin;
+        if (impl_->raw.reserve(static_cast<std::size_t>(len), 0) &&
+            impl_->in.read(begin, impl_->raw.data.get(), static_cast<std::size_t>(len)))
+        {
+          // The element starts at its tag (an index offset may point at the whitespace before it).
+          std::size_t lead = 0;
+          while (lead < len && is_space(impl_->raw.data[lead])) ++lead;
+          const std::string_view element(impl_->raw.data.get() + lead, static_cast<std::size_t>(len - lead));
+          if (impl_->direct.intensities(element, out)) return;
+        }
+      }
+    }
+    // Declined, or the bytes could not be read: the full read, with its errors.
+    const MSSpectrum s = getSpectrumAnyLevel(i);
+    out.resize(s.size());
+    for (std::size_t k = 0; k < s.size(); ++k) out[k] = s[k].getIntensity();
+  }
+
   MSSpectrum IndexedMzMLReader::getSpectrumAnyLevel(Size i)
   {
     return read_(i, /*want_peaks=*/true, ALL_FIELDS, /*any_level=*/true);

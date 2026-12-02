@@ -3510,19 +3510,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // spectrum read; resolution from a sample of profile spectra afterwards.
   const std::string qc_out = getStringOption_("qc_out");
   const bool qc_on = !qc_out.empty();
-  // -qc_out <name>.mzQC (phase 2): also the injection time of every scan and
-  // the peak counts, TIC and S/N of every MS2 (src/MzQC.h); a TSV name reads
-  // exactly what it read before.
+  // -qc_out (phase 2; a TSV name too since qc_version 5, 1.18): also the
+  // injection time of every scan and the peak counts, TIC and S/N of every MS2
+  // (src/MzQC.h; the TSV's run-level rows).
   const bool qc_mzqc = qc_on && FASTag::MzQC::isMzQCPath(qc_out);
   const unsigned qc_fields = (qc_on || by_analyzer ? FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS : 0u) |
-                             (qc_mzqc ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
+                             (qc_on ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
   std::unique_ptr<FASTag::RunQC::Collector> qc;
+  // 1.18: the mzQC text, for embedding in an -out_spectra mzPeak archive of this run.
+  std::string qc_mzqc_doc;
   if (qc_on)
   {
     namespace QC = FASTag::RunQC;
     qc = std::make_unique<QC::Collector>(n_total, QC::InstrumentMap(run_imap), static_cast<size_t>(read_threads),
                                          p.frag_tol, p.tol_ppm);
-    qc->setExtras(qc_mzqc);
+    qc->setExtras(true);
     // -qc_psm_estimate (opt-in): the two-bin estimate of identified MS2 from the
     // shipped calibration (digest folder: psm_calibration.tsv), TSV rows only.
     if (getFlag_("qc_psm_estimate"))
@@ -3674,6 +3676,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     std::map<int, std::pair<size_t, size_t>> len;  ///< length -> (seen, matched)
     size_t ms2 = 0, tags = 0, reported = 0, subsumed = 0;
+    std::vector<float> qc_intensities;  ///< -qc_out: an MS1's intensities, reused (1.18)
     size_t untaggable_msn = 0;  ///< spectra not tagged although MS2 or with a precursor
     size_t no_charge = 0;  ///< MS2 whose precursor carries no charge (tagged as 2+)
     size_t multi_charge = 0;  ///< ... of them, those listing several possible charges
@@ -5162,7 +5165,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           // unchanged.
           try
           {
-            if (spec.empty() && freader) qc->peaks(static_cast<size_t>(i), freader->getSpectrumAnyLevel(static_cast<Size>(i)));
+            if (spec.empty() && freader)
+            {
+              // 1.18: the intensities alone (the m/z array is not decoded), bit for bit as before.
+              std::vector<float>& buf = per_thread[tid].qc_intensities;
+              freader->getIntensities(static_cast<Size>(i), buf);
+              qc->peaks(static_cast<size_t>(i), buf);
+            }
             else if (spec.empty() && vreader) qc->peaks(static_cast<size_t>(i), vreader->getSpectrum(static_cast<Size>(i)));
             else qc->peaks(static_cast<size_t>(i), spec);
           }
@@ -5915,6 +5924,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       run.peak_stats = &qc->peakStats();
       std::string why;
       const std::string doc = MQ::document({run}, FASTAG_VERSION, MQ::creationDate(), why);
+      qc_mzqc_doc = doc;
       if (doc.empty())
       {
         OPENMS_LOG_ERROR << "Cannot write " << qc_out << " as mzQC: " << why
@@ -7136,6 +7146,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         OPENMS_LOG_ERROR << "Failed writing " << out_spectra << ": " << e.what() << std::endl;
         return CANNOT_WRITE_OUTPUT_FILE;
+      }
+      // 1.18: the run's mzQC (-qc_out <name>.mzQC) as the member run.mzQC of
+      // the archive just written (still staged; src/MzPeakEmbed.h).
+      if (!qc_mzqc_doc.empty())
+      {
+        if (!FASTag::MzPeakEmbed::available())
+          OPENMS_LOG_WARN << "-out_spectra: this build cannot embed the mzQC in " << out_spectra
+                          << " (no ZIP library); the archive holds the spectra only." << std::endl;
+        else if (const std::string why = FASTag::MzPeakEmbed::addMember(spectra_dest, "run.mzQC", qc_mzqc_doc,
+                                                                        "MS:1003160", "mzQC format");
+                 !why.empty())
+        {
+          OPENMS_LOG_ERROR << "Failed embedding the mzQC in " << out_spectra << ": " << why << std::endl;
+          return CANNOT_WRITE_OUTPUT_FILE;
+        }
+        else
+          OPENMS_LOG_INFO << "Embedded the mzQC as run.mzQC in " << out_spectra << std::endl;
       }
       OPENMS_LOG_INFO << "Wrote " << out_map.size() << " spectra to " << out_spectra << std::endl;
     }
