@@ -35,8 +35,10 @@ describe('the Overview of Run QC', () => {
     expect(t).toMatchObject({ value: 'Orbitrap Exploris 480' })
     expect(t.sub).toMatch(/serial MA10001.*started 2024-01-02/)
     expect(qcFacts(QC_WITH_INSTRUMENT)!.instrument).toBe('Orbitrap Exploris 480')
-    // The row says it: it is not a figure as well.
-    expect(o.figures.some((f) => f.id === 'instrument')).toBe(false)
+    // The row says it: it is not a figure as well where the row is shown.
+    expect(shownTiles(o, { qc_out: '/d/a.qc.tsv' }).figures.some((f) => f.id === 'instrument')).toBe(false)
+    // Where the row is not shown (the run did not ask for the QC report), the instrument figure is.
+    expect(shownTiles(o, { digest_out: 'd', label_out: 'l' }).figures.some((f) => f.id === 'instrument')).toBe(true)
   })
 
   it('shows its tag yield and charge mix in the Run QC row, and no suggested settings of defaults alone', () => {

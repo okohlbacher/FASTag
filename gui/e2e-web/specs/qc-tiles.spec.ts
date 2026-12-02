@@ -59,8 +59,13 @@ test('a click on a tile opens the QC tab at its section, with focus on the headi
   }
 })
 
-test('the keyboard: Tab reaches each tile\'s link, Enter opens QC', async ({ page }) => {
+test('the keyboard: Tab goes from the link of one tile to the next, Enter opens QC', async ({ page }) => {
   await runQc(page)
+  await tile(page, 'Strong tag (E ≤ 0.01)').getByRole('button').focus()
+  await page.keyboard.press('Tab')
+  await expect(tile(page, 'Precursor charge').getByRole('button')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(tile(page, 'Instrument').getByRole('button')).toBeFocused()
   const link = tile(page, 'Isobaric kit').getByRole('button', { name: 'Isobaric kit: open the QC tab' })
   await link.focus()
   await expect(link).toBeFocused()
@@ -74,7 +79,9 @@ test('a value the report does not give says why, in the tile and its tooltip', a
   const t = tile(page, 'Ion current')
   await expect(t.locator('.tile-value')).toHaveText('n/a')
   await expect(t.locator('.tile-note')).toHaveText('not in this report')
-  await expect(t).toHaveAttribute('title', /no ion current rows/)
+  await expect(t.locator('.tile-value')).toHaveAttribute('title', /no ion current rows/)
+  // Not on the whole tile: a screen reader would read it as the tile's description.
+  await expect(t).not.toHaveAttribute('title', /.*/)
 })
 
 test('no tile is coloured as good or poor, and the text is legible in both themes at 1024 x 700', async ({ page }) => {
@@ -88,32 +95,28 @@ test('no tile is coloured as good or poor, and the text is legible in both theme
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
     const colours = await r.locator('.tile-value:not(.muted)').evaluateAll((els) => els.map((e) => getComputedStyle(e).color))
     expect(new Set(colours).size, `${scheme}: one value colour for every tile`).toBe(1)
-    // WCAG contrast of the value, the label and the note against the card.
-    const ratios = await r.locator('.tile').first().evaluate((card) => {
+    // WCAG contrast of every tile's value, label and note against its card (the muted n/a values included).
+    const worst = await r.locator('.tile').evaluateAll((cards) => {
       const lum = (c: string): number => {
         const m = /rgba?\(([^)]+)\)/.exec(c)![1].split(/[ ,/]+/).map(Number)
         const [rr, gg, bb] = m.slice(0, 3).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
         return 0.2126 * rr + 0.7152 * gg + 0.0722 * bb
       }
-      const bg = lum(getComputedStyle(card).backgroundColor)
-      const ratio = (sel: string): number => {
-        const f = lum(getComputedStyle(card.querySelector(sel)!).color)
-        return (Math.max(f, bg) + 0.05) / (Math.min(f, bg) + 0.05)
+      const out: Record<string, number> = {}
+      for (const card of cards) {
+        const bg = lum(getComputedStyle(card).backgroundColor)
+        for (const sel of ['.tile-value', '.tile-label', '.tile-note', '.tile-badge']) {
+          const el = card.querySelector(sel)
+          if (!el) continue
+          const f = lum(getComputedStyle(el).color)
+          const ratio = (Math.max(f, bg) + 0.05) / (Math.min(f, bg) + 0.05)
+          out[sel] = Math.min(out[sel] ?? Infinity, ratio)
+        }
       }
-      return { value: ratio('.tile-value'), label: ratio('.tile-label'), note: ratio('.tile-note') }
+      return out
     })
-    for (const [what, v] of Object.entries(ratios)) expect(v, `${scheme} ${what}`).toBeGreaterThanOrEqual(4.5)
-    const na = await r.locator('.tile-value.muted').first().evaluate((el) => {
-      const lum = (c: string): number => {
-        const m = /rgba?\(([^)]+)\)/.exec(c)![1].split(/[ ,/]+/).map(Number)
-        const [rr, gg, bb] = m.slice(0, 3).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
-        return 0.2126 * rr + 0.7152 * gg + 0.0722 * bb
-      }
-      const f = lum(getComputedStyle(el).color)
-      const b = lum(getComputedStyle(el.closest('.tile')!).backgroundColor)
-      return (Math.max(f, b) + 0.05) / (Math.min(f, b) + 0.05)
-    })
-    expect(na, `${scheme} n/a value`).toBeGreaterThanOrEqual(4.5)
+    expect(Object.keys(worst).length).toBeGreaterThanOrEqual(3)
+    for (const [what, v] of Object.entries(worst)) expect(v, `${scheme} ${what}`).toBeGreaterThanOrEqual(4.5)
   }
 })
 
@@ -125,7 +128,9 @@ test('the PSM estimate is a tile only when the report has its rows, labelled as 
   await expect(t.locator('.tile-value')).toHaveText('52')
   await expect(t.locator('.tile-badge')).toHaveText('estimate, opt-in')
   await expect(t.locator('.tile-note')).toHaveText('90 % interval 6 to 424 · development calibration')
-  await expect(t).toHaveAttribute('title', /not an identification/)
+  await expect(t.locator('.tile-value')).toHaveAttribute('title', /not an identification/)
   await t.getByRole('button', { name: 'PSM estimate: open the QC tab' }).press('Enter')
-  await expect(page.locator('#qc-sec-summary')).toBeFocused()
+  await expect(page.locator('#qc-sec-psm')).toBeFocused()
+  // The section holds the value the tile says.
+  await expect(page.getByRole('region', { name: 'PSM estimate' })).toContainText('52')
 })

@@ -3,7 +3,7 @@
 // and its tooltip, the PSM estimate is labelled, and no tile is coloured as
 // good or poor (owner decision 2). The QC page has the sections they open.
 
-import { render, screen, within } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
 import { click } from '../testing/render'
@@ -64,9 +64,11 @@ describe('the Run QC row', () => {
     const v = within(t).getByText('n/a')
     expect(v.className).toMatch(/muted/)
     expect(within(t).getByText('not in this report')).toBeDefined()
-    expect(t.getAttribute('title')).toMatch(/no ion current rows/)
+    // The tooltip is on the value and the line, not on the whole tile (a screen reader would read it as the tile's description).
+    expect(t.getAttribute('title')).toBeNull()
+    expect(within(t).getByText('n/a').getAttribute('title')).toMatch(/no ion current rows/)
     expect(within(tile('Spectrum type')).getByText('the report does not count it for this input')).toBeDefined()
-    expect(tile('Spectrum type').getAttribute('title')).toMatch(/not counted for this run/)
+    expect(within(tile('Spectrum type')).getByText('Not counted').getAttribute('title')).toMatch(/not counted for this run/)
   })
 
   it('the PSM estimate is a tile only with its rows, with its interval and its label', () => {
@@ -80,11 +82,29 @@ describe('the Run QC row', () => {
     expect(within(t).getByText('90 % interval 1,800 to 2,500 · development calibration')).toBeDefined()
   })
 
+  it('the PSM tile opens a section of the QC page that holds the same values', async () => {
+    const onOpen = vi.fn()
+    panel(V4 + PSM, ['overview', 'qc'], onOpen)
+    await click(within(tile('PSM estimate')).getByRole('button', { name: 'PSM estimate: open the QC tab' }))
+    expect(onOpen).toHaveBeenLastCalledWith({ tab: 'qc', sections: [QC_SECTION.psm] })
+    const mock = installMockBridge()
+    mock.reportFiles['/d/run.qc.tsv'] = V4 + PSM
+    cleanup()
+    render(<ReportTable kind="qc" path="/d/run.qc.tsv" />)
+    await screen.findByLabelText('QC summary')
+    expect(document.getElementById(QC_SECTION.psm)?.textContent).toMatch(/PSM estimate/)
+    const sec = screen.getByRole('region', { name: 'PSM estimate' })
+    expect(within(sec).getByText('2,100')).toBeDefined()
+    expect(within(sec).getByText('1,800 to 2,500')).toBeDefined()
+    expect(within(sec).getByText('FTMS')).toBeDefined()
+  })
+
   it('has no verdict: no flagged, warning or call state on any tile', () => {
     panel(V4 + PSM)
     for (const li of within(row()).getAllByRole('region')) {
       expect(li.className).not.toMatch(/tone-(low|call|nocall)|warn|flag/)
       expect(li.textContent).not.toMatch(/\b(good|poor|bad|pass|fail)\b/i)
+      for (const e of li.querySelectorAll('[title]')) expect(e.getAttribute('title')).not.toMatch(/\b(good|poor|bad|pass|fail)\b/i)
     }
   })
 

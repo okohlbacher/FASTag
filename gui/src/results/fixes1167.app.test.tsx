@@ -99,7 +99,7 @@ describe('#172: profile or centroided from the input check at run start (owner d
     await openTab('Overview')
     // The Overview's Spectrum type tile says it, the sentence is its tooltip.
     await waitFor(() => expect(screen.getByRole('region', { name: 'Spectrum type' }).textContent).toMatch(/Centroided.*input check at run start: 139 MS2 spectra read/))
-    expect(screen.getByRole('region', { name: 'Spectrum type' }).getAttribute('title')).toContain(CENTROIDED)
+    expect(within(screen.getByRole('region', { name: 'Spectrum type' })).getByText('Centroided').getAttribute('title')).toContain(CENTROIDED)
     // Its record keeps it too.
     expect(mock.history[0].inputCheck?.centroid).toBe(139)
   })

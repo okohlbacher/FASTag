@@ -132,7 +132,7 @@ function QcTileView({ t, to, onOpen }: { t: RunQcTile; to: TileTarget | null; on
   }
   return (
     <li>
-      <section className={`tile tone-figure tile-qc${t.na ? ' na' : ''}`} data-link={open ? '' : undefined} data-tile={t.id} aria-label={t.label} title={t.title} onClick={open ? onClick : undefined}>
+      <section className={`tile tone-figure tile-qc${t.na ? ' na' : ''}`} data-link={open ? '' : undefined} data-tile={t.id} aria-label={t.label} onClick={open ? onClick : undefined}>
         <h3 className="tile-label">
           {open && to ? (
             <button type="button" className="tile-open" onClick={open} aria-label={`${t.label}: open the ${TAB_LABEL[to.tab]} tab`}>
@@ -143,9 +143,15 @@ function QcTileView({ t, to, onOpen }: { t: RunQcTile; to: TileTarget | null; on
             t.label
           )}
         </h3>
-        <p className={`tile-value${t.na ? ' muted' : ''}`}>{t.value}</p>
+        <p className={`tile-value${t.na ? ' muted' : ''}`} title={t.title}>
+          {t.value}
+        </p>
         {t.badge && <p className="tile-badge">{t.badge}</p>}
-        {t.sub && <p className="tile-note">{t.sub}</p>}
+        {t.sub && (
+          <p className="tile-note" title={t.title}>
+            {t.sub}
+          </p>
+        )}
       </section>
     </li>
   )
@@ -158,9 +164,10 @@ export default function OverviewPanel({ overview: o, input, busy, onAction, acti
     setCopied(null)
     return () => { revision.current++ }
   }, [input, o.copyText])
-  const shown = params ? shownTiles(o, params) : { figures: o.figures, calls: o.calls }
-  const tiles = leadTiles(shown, workflowId)
   const qcRow = shownRunQc(o, params)
+  // Without params every tile is shown, but the instrument is in the Run QC row.
+  const shown = params ? shownTiles(o, params) : { figures: o.figures.filter((t) => t.id !== 'instrument' || qcRow.length === 0), calls: o.calls }
+  const tiles = leadTiles(shown, workflowId)
   // Run QC's own result comes first; elsewhere the row follows the run's figures.
   const qcFirst = workflowId === 'run-qc'
   const qcTarget = (t: RunQcTile): TileTarget | null => (tabs.includes('qc') ? { tab: 'qc', sections: [t.section] } : null)

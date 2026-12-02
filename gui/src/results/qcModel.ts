@@ -74,7 +74,7 @@ export function profileLine(rows: readonly { key: string; value: string; n: stri
 /// report's own), 'centroided-by-fastag' (profile MS2 FASTag centroided),
 /// 'not-marked' (no MS2 marked as profile), 'unsaid' (no spectrum says), and
 /// 'uncounted' (the run counted none). Null: the report has no profile rows.
-export type ProfileKind = 'vendor' | 'centroided' | 'profile' | 'mixed' | 'centroided-by-fastag' | 'not-marked' | 'unsaid' | 'uncounted'
+export type ProfileKind = 'vendor' | 'assumed-centroided' | 'centroided' | 'profile' | 'mixed' | 'centroided-by-fastag' | 'partly-centroided' | 'not-marked' | 'unsaid' | 'uncounted'
 export function profileState(rows: readonly { key: string; value: string; n: string }[], probe: SpectrumTypes | null = null): { kind: ProfileKind; line: string; from: 'report' | 'input check' | 'input' } | null {
   const get = (k: string): { value: string; n: string } | undefined => rows.find((r) => r.key === k)
   const picked = get('profile_ms2_picked')
@@ -97,7 +97,7 @@ export function profileState(rows: readonly { key: string; value: string; n: str
   const counted = !!(picked || kept) && (picks || (num((picked ?? kept)!.n) ?? 0) > 0)
   if (!counted) {
     const said = probe ? probeTypeLine(probe, picks) : null
-    if (said && probe) return { kind: probeKind(probe), line: said, from: 'input check' }
+    if (said && probe) return { kind: probeKind(probe), line: said, from: probe.format === 'mgf' ? 'input' : 'input check' }
     if (!picked && !kept) return null
     return {
       kind: 'uncounted',
@@ -116,7 +116,8 @@ export function profileState(rows: readonly { key: string; value: string; n: str
     }
   if (nKept > 0)
     return {
-      kind: 'profile',
+      // Some of the profile MS2 were centroided, the rest left as profile.
+      kind: nPicked > 0 ? 'partly-centroided' : 'profile',
       from: 'report',
       line: `Profile: ${int(nKept)} of ${int(profile)} MS2 spectra marked as profile could not be centroided and were left as profile data (Help, Run QC, says how that affects tag yield).`
     }
@@ -125,7 +126,8 @@ export function profileState(rows: readonly { key: string; value: string; n: str
 
 /// The kind of the input check's counts (probeTypeLine says them in words).
 function probeKind(t: SpectrumTypes): ProfileKind {
-  if (t.format === 'mgf') return 'centroided'
+  // MGF states no spectrum type: FASTag reads it as centroided, which is not a finding.
+  if (t.format === 'mgf') return 'assumed-centroided'
   if (t.profile === 0 && t.centroid === 0) return 'unsaid'
   if (t.profile === 0) return 'centroided'
   return t.centroid === 0 ? 'profile' : 'mixed'
@@ -316,7 +318,8 @@ const SUPERSCRIPT: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹',
 /// below a million, with thousands separators.
 export function sci(v: number): string {
   if (!Number.isFinite(v)) return String(v)
-  if (Math.abs(v) < 1e6) return Math.abs(v) >= 100 ? int(v) : String(Number(v.toPrecision(3)))
+  // A value near zero would print as "1e-7": it takes the same form as a large one.
+  if (Math.abs(Math.round(v)) < 1e6 && (v === 0 || Math.abs(v) >= 1e-3)) return Math.abs(v) >= 100 ? int(v) : String(Number(v.toPrecision(3)))
   let exp = Math.floor(Math.log10(Math.abs(v)))
   let mant = Number((v / 10 ** exp).toPrecision(3))
   if (Math.abs(mant) >= 10) {
@@ -331,7 +334,7 @@ export function sci(v: number): string {
 /// sentence start; null when the description says none.
 export function naReason(desc: string): string | null {
   const m = /\bnot (?:given|known|measured|available)[^:]*:\s*(.+?)\.?\s*$/i.exec(desc)
-  return m ? m[1].charAt(0).toUpperCase() + m[1].slice(1) : null
+  return m ? prose(m[1].charAt(0).toUpperCase() + m[1].slice(1)) : null
 }
 
 /// One ion-current value of the report (qc_version 4), or the reason it has none.
@@ -355,8 +358,56 @@ const ION: { key: string; label: string; text: (v: number) => string }[] = [
 ]
 /// The keys of the ion-current rows.
 export const ION_KEYS = ION.map((i) => i.key)
+
+// ---- PSM estimate (opt-in) -------------------------------------------------------
+
+/// The keys of the opt-in PSM estimate (FASTag's PSM estimate option, the
+/// qc rows psm_estimate*, FASTag RunQC.cpp; qc_version stays 4). The tile and
+/// the page's section appear only when the psm_estimate row is there.
+export const PSM_KEYS = {
+  count: 'psm_estimate',
+  low: 'psm_estimate_low',
+  high: 'psm_estimate_high',
+  cls: 'psm_estimate_class',
+  fraction: 'psm_estimate_fraction',
+  validated: 'psm_estimate_validated',
+  calibration: 'psm_estimate_calibration'
+} as const
+
+/// Why the run has no PSM estimate: the report's sentence "No PSM estimate: <reason>.".
+export function psmReason(desc: string): string {
+  const raw = /^No PSM estimate: (.+?)\.?\s*$/i.exec(desc)?.[1]
+  return raw ? prose(raw.charAt(0).toUpperCase() + raw.slice(1)) : (naReason(desc) ?? 'The report does not say why')
+}
+
+/// The PSM estimate as label and value pairs (the Overview tile says the
+/// first two), or null when the report has none. The estimate has no value
+/// when the run cannot make one: its rows then read n/a with the reason.
+export function psmRows(rows: readonly { key: string; value: string; desc: string }[]): Measure[] | null {
+  const get = (k: string): { value: string; desc: string } | undefined => rows.find((r) => r.key === k)
+  const p = get(PSM_KEYS.count)
+  if (!p) return null
+  const v = num(p.value)
+  if (v == null) {
+    return [{ key: PSM_KEYS.count, label: 'PSM estimate', value: 'n/a', reason: psmReason(p.desc), title: prose(p.desc) }]
+  }
+  const lo = num(get(PSM_KEYS.low)?.value)
+  const hi = num(get(PSM_KEYS.high)?.value)
+  const frac = num(get(PSM_KEYS.fraction)?.value)
+  const cls = get(PSM_KEYS.cls)?.value
+  const cal = get(PSM_KEYS.calibration)?.value
+  const val = get(PSM_KEYS.validated)?.value
+  const out: Measure[] = [{ key: PSM_KEYS.count, label: 'PSM estimate', value: int(v), reason: null, title: prose(p.desc) }]
+  if (lo != null && hi != null) out.push({ key: PSM_KEYS.low, label: '90 % interval', value: `${int(lo)} to ${int(hi)}`, reason: null, title: prose(get(PSM_KEYS.low)!.desc) })
+  if (frac != null) out.push({ key: PSM_KEYS.fraction, label: 'Share of the MS2 read', value: pctText(frac), reason: null, title: prose(get(PSM_KEYS.fraction)!.desc) })
+  if (cls && cls !== 'n/a') out.push({ key: PSM_KEYS.cls, label: 'Calibration class', value: cls, reason: null, title: prose(get(PSM_KEYS.cls)!.desc) })
+  if (cal && cal !== 'n/a' && val !== undefined)
+    out.push({ key: PSM_KEYS.calibration, label: 'Calibration', value: `${cal}, ${val === '1' ? 'validated' : 'a development calibration, not validated'}`, reason: null, title: prose(get(PSM_KEYS.validated)!.desc) })
+  return out
+}
+
 /// The rows the tiles say (besides qcSummary's own, summaryKeys).
-export const TILE_KEYS = ['instrument_serial_number', 'start_timestamp', 'redundancy_share', 'redundancy_tag_share', ...ION_KEYS]
+export const TILE_KEYS = ['instrument_serial_number', 'start_timestamp', 'redundancy_share', 'redundancy_tag_share', ...ION_KEYS, ...Object.values(PSM_KEYS)]
 
 /** The ion-current rows the report has (qc_version 4), in the page's order;
  *  empty for a report without them. A row with no value says why. */

@@ -17,6 +17,9 @@ import {
   naReason,
   pctText,
   profileState,
+  PSM_KEYS,
+  psmReason,
+  psmRows,
   prose,
   sci,
   shortTime,
@@ -25,6 +28,8 @@ import {
 } from './qcModel'
 import { keyRows, qcKit } from './qcReport'
 import { QC_SECTION } from './tileLinks'
+
+export { PSM_KEYS }
 
 export interface RunQcTile {
   id: string
@@ -46,24 +51,14 @@ export interface RunQcTile {
 const num = (v: string | undefined): number | null => (v != null && v.trim() !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
 const real = (s: string | undefined): string | null => (s && s.trim() !== '' && s !== '-' && s !== 'n/a' && s !== 'unknown' ? s : null)
 
-/// The keys of the opt-in PSM estimate (FASTag's PSM estimate option, the
-/// qc rows psm_estimate*, FASTag RunQC.cpp; qc_version stays 4). The tile is
-/// shown only when the psm_estimate row is there.
-export const PSM_KEYS = {
-  count: 'psm_estimate',
-  low: 'psm_estimate_low',
-  high: 'psm_estimate_high',
-  cls: 'psm_estimate_class',
-  validated: 'psm_estimate_validated',
-  calibration: 'psm_estimate_calibration'
-} as const
-
 const SPECTRUM_TYPE_VALUE: Record<ProfileKind, string> = {
   vendor: 'Vendor centroids',
   centroided: 'Centroided',
   profile: 'Profile',
   mixed: 'Profile and centroided',
+  'assumed-centroided': 'Read as centroided',
   'centroided-by-fastag': 'Centroided by FASTag',
+  'partly-centroided': 'Partly centroided by FASTag',
   'not-marked': 'Not marked as profile',
   unsaid: 'Not stated',
   uncounted: 'Not counted'
@@ -81,7 +76,7 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
   const get = (k: string): { value: string; n: string; desc: string } | undefined => rows.get(k)
   const list = [...rows.values()]
   const fmt = real(get('qc_version')?.value)
-  const missing = (what: string): string => `This report${fmt ? ` (format ${fmt})` : ''} has no ${what} rows: it was written by a FASTag with an older or newer report format.`
+  const missing = (what: string): string => `This report${fmt ? ` (format ${fmt})` : ''} has no ${what} rows: it may be incomplete, or written with another report format.`
   /// The line a tile shows for a missing value (the full reason is its tooltip).
   const NOT_IN = 'not in this report'
   const out: RunQcTile[] = []
@@ -101,7 +96,7 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
       value: share != null ? pctText(share) : 'n/a',
       ...(sub ? { sub } : {}),
       ...(why ? { na: why, sub: y ? why : NOT_IN } : {}),
-      title: `${y ? prose(y.desc) : ''} ${meaning}`.trim(),
+      title: `${y ? prose(y.desc) : (why ?? '')} ${meaning}`.trim(),
       section: QC_SECTION.spectra
     })
   }
@@ -110,7 +105,8 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
   {
     const bars = chargeBars(list.map((r) => ({ sec: 'qc', ...r })))
     const known = bars.filter((b) => b.id !== '?')
-    const word = (b: { label: string; share: number | null; value: number }): string => `${b.label}+ ${b.share != null ? pctText(b.share) : int(b.value)}`
+    // The folded bar's label already ends in "+" ("6+").
+    const word = (b: { label: string; share: number | null; value: number }): string => `${b.label.endsWith('+') ? b.label : `${b.label}+`} ${b.share != null ? pctText(b.share) : int(b.value)}`
     const top = [...known].sort((a, b) => (b.share ?? b.value / 1e12) - (a.share ?? a.value / 1e12)).slice(0, 2)
     const unknown = bars.find((b) => b.id === '?')
     const n = known[0]?.n ?? null
@@ -193,6 +189,12 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
   {
     const r = get('redundancy_share')
     const share = num(r?.value)
+    if (r && share == null) {
+      // The row is there with no value (no MS2 with peaks and a precursor to cluster): n/a, with its reason.
+      const none = num(get('redundancy_ms2')?.value) === 0
+      const why = none ? 'No MS2 spectrum had peaks and a precursor to cluster.' : (naReason(r.desc) ?? 'The report gives no value.')
+      out.push({ id: 'rq-redundancy', label: 'Redundancy', value: 'n/a', sub: why.replace(/\.$/, '').replace(/^N/, 'n'), na: why, title: `${prose(r.desc)} ${why}`, section: QC_SECTION.summary })
+    }
     if (r && share != null) {
       const tag = num(get('redundancy_tag_share')?.value)
       const v = (k: string): string => get(k)?.value ?? '?'
@@ -217,8 +219,7 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
       const cls = real(get(PSM_KEYS.cls)?.value)
       const cal = real(get(PSM_KEYS.calibration)?.value)
       const validated = get(PSM_KEYS.validated)?.value
-      const raw = /^No PSM estimate: (.+?)\.?\s*$/i.exec(p.desc)?.[1]
-      const why = v == null ? (raw ? raw.charAt(0).toUpperCase() + raw.slice(1) : (naReason(p.desc) ?? 'The report does not say why.')) : null
+      const why = v == null ? psmReason(p.desc) : null
       // Provenance, not a verdict: the calibration is a development one until a class passes its preregistered test.
       const calibration = validated === '1' ? 'validated calibration' : validated === '0' ? 'development calibration' : null
       const sub = v != null ? [lo != null && hi != null ? `90 % interval ${int(lo)} to ${int(hi)}` : null, calibration].filter(Boolean).join(' · ') : ''
@@ -236,7 +237,7 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
         ]
           .filter(Boolean)
           .join(' '),
-        section: QC_SECTION.summary
+        section: QC_SECTION.psm
       })
     }
   }

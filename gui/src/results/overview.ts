@@ -724,8 +724,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   ].join('\n')
   const measured = suggestions.some((x) => x.evidence === 'call' || x.evidence === 'ranking')
   const outputNotes = i.log.map((l) => l.trim()).filter((l) => /^-[a-z_]+_out\b/.test(l) || /^Failed writing /.test(l))
-  // The Run QC row names the instrument, so it is not a figure as well.
-  return { runQc, figures: runQc.length ? figures.filter((t) => t.id !== 'instrument') : figures, calls, checks, suggestions, caveats, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: { tol: itms.tol, itms: itms.itms, of: itms.itms + itms.other } } : {}), ...(noLogText ? { noLog: true as const } : {}) }
+  return { runQc, figures, calls, checks, suggestions, caveats, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: { tol: itms.tol, itms: itms.itms, of: itms.itms + itms.other } } : {}), ...(noLogText ? { noLog: true as const } : {}) }
 }
 
 /// @p note with @p more after it: "a; more", or, when the note ends a
@@ -1044,7 +1043,8 @@ export function shownTiles(o: Overview, params: Record<string, unknown>): { figu
   const want: Record<string, boolean> = {
     spectra: true,
     tags: true,
-    instrument: on('digest_out') || on('label_out') || on('massgap_out') || on('qc_out'),
+    // The Run QC row names the instrument where it is shown: not a figure as well.
+    instrument: on('digest_out') || on('label_out') || on('massgap_out') || (on('qc_out') && o.runQc.length === 0),
     shortlist: on('shortlist_out'),
     placed: on('delta_counts_out'),
     topshift: on('delta_out'),

@@ -32,6 +32,12 @@ describe('runQcTiles on a real report (PXD000001, format 3)', () => {
     expect(tile(ts, 'rq-tagged')).toMatchObject({ label: 'Strong tag (E ≤ 0.01)', value: '48.9 %', sub: '2,982 of 6,103 MS2 spectra', section: QC_SECTION.spectra })
     expect(tile(ts, 'rq-tagged').title).toMatch(/not a quality call/)
   })
+  it('a folded 6+ bar is "6+", not "6++"', () => {
+    const ts = runQcTiles(tsv([['precursor_charge_2', '80', '100', 'x'], ['precursor_charge_6', '3', '100', 'x'], ['precursor_charge_8', '2', '100', 'x'], ['precursor_charge_3', '5', '100', 'x']]))
+    expect(tile(ts, 'rq-charge').value).toBe('2+ 80.0 % · 3+ 5.0 %')
+    const only = runQcTiles(tsv([['precursor_charge_6', '3', '100', 'x'], ['precursor_charge_8', '2', '100', 'x'], ['precursor_charge_2', '1', '100', 'x']]))
+    expect(tile(only, 'rq-charge').value).toBe('6+ 5.0 % · 2+ 1.0 %')
+  })
   it('says the two most frequent charges', () => {
     const c = tile(ts, 'rq-charge')
     expect(c.value).toBe('2+ 61.4 % · 3+ 32.0 %')
@@ -74,6 +80,11 @@ describe('the ion current (format 4)', () => {
     expect(sci(1748255104)).toBe('1.75 × 10⁹')
     expect(sci(999999999)).toBe('1.00 × 10⁹')
     expect(sci(12345)).toBe('12,345')
+    expect(sci(999999.5)).toBe('1.00 × 10⁶')
+    // No "e" notation near zero either.
+    expect(sci(0.0000001)).toBe('1.00 × 10⁻⁷')
+    expect(sci(0.0042)).toBe('0.0042')
+    expect(sci(0)).toBe('0')
     expect(sci(0.5)).toBe('0.5')
     expect(naReason('X is not given: an mzPeak input keeps no MS1 peaks.')).toBe('An mzPeak input keeps no MS1 peaks')
     expect(naReason('X is 5.')).toBeNull()
@@ -81,6 +92,14 @@ describe('the ion current (format 4)', () => {
 })
 
 describe('values the report does not give', () => {
+  it('a redundancy row with no value is an n/a tile with its reason, not a missing tile', () => {
+    const ts = runQcTiles(tsv([['redundancy_ms2', '0', '0', 'x'], ['redundancy_share', 'n/a', '0', 'The share of those MS2 in clusters.']]))
+    expect(tile(ts, 'rq-redundancy')).toMatchObject({ value: 'n/a', na: 'No MS2 spectrum had peaks and a precursor to cluster.', sub: 'no MS2 spectrum had peaks and a precursor to cluster' })
+  })
+  it('a reason goes through the report-sentence wording rules (no flags, a space before %)', () => {
+    const ts = runQcTiles(tsv([['instrument_model', 'n/a', '-', 'The instrument model is not known: the file said 5% under -fragment_tolerance 20.']]))
+    expect(tile(ts, 'rq-instrument').na).not.toMatch(/-fragment_tolerance|\d%/)
+  })
   it('an instrument it does not name says why', () => {
     const t = tile(runQcTiles(tsv([['instrument_model', 'n/a', '-', 'The instrument model is not known: the input does not state it.']])), 'rq-instrument')
     expect(t).toMatchObject({ value: 'Not stated', na: 'The input does not state it', sub: 'the input does not name it' })
@@ -93,11 +112,15 @@ describe('values the report does not give', () => {
     const ts = runQcTiles(tsv([['count_ms2', '10', '10', 'x']]))
     expect(tile(ts, 'rq-tagged')).toMatchObject({ value: 'n/a' })
     expect(tile(ts, 'rq-tagged').na).toMatch(/no tag yield rows/)
+    expect(tile(ts, 'rq-tagged').title).toMatch(/no tag yield rows/)
     expect(tile(ts, 'rq-charge').na).toMatch(/no precursor charge rows/)
   })
   it('charges all unknown: no MS2 states its charge', () => {
     const ts = runQcTiles(tsv([['precursor_charge_0', '10', '10', 'x']]))
     expect(tile(ts, 'rq-charge')).toMatchObject({ value: 'n/a', na: 'No MS2 spectrum states its precursor charge.' })
+  })
+  it('says an incomplete report may be the cause, not a CLI version', () => {
+    expect(tile(runQcTiles(tsv([['qc_version', '4', '-', 'v']])), 'rq-ion').na).toBe('This report (format 4) has no ion current rows: it may be incomplete, or written with another report format.')
   })
   it('a missing file or an empty text gives no tiles', () => {
     expect(runQcTiles(null)).toEqual([])
@@ -129,6 +152,16 @@ describe('profile or centroided', () => {
   it('the report\'s own count of profile MS2 wins', () => {
     const t = run([['input', 'a.mzpeak', '-', 'x'], ['profile_ms2_picked', '90', '100', 'x'], ['profile_ms2_kept', '0', '100', 'x']])
     expect(t).toMatchObject({ value: 'Centroided by FASTag', sub: 'from the QC report' })
+  })
+  it('profile MS2 FASTag centroided in part: partly centroided, not "Profile"', () => {
+    const t = run([['input', 'a.mzpeak', '-', 'x'], ['profile_ms2_picked', '90', '100', 'x'], ['profile_ms2_kept', '10', '100', 'x']])
+    expect(t.value).toBe('Partly centroided by FASTag')
+    expect(run([['input', 'a.mzpeak', '-', 'x'], ['profile_ms2_picked', '0', '100', 'x'], ['profile_ms2_kept', '10', '100', 'x']]).value).toBe('Profile')
+  })
+  it('MGF: read as centroided, said as the format\'s assumption and not as a finding', () => {
+    const t = run([['input', 'a.mgf', '-', 'x']], { probed: 10, centroid: 10, profile: 0, unknown: 0, format: 'mgf' })
+    expect(t).toMatchObject({ value: 'Read as centroided', sub: 'from the input format' })
+    expect(t.title).toMatch(/MGF does not say/)
   })
   it('an input check that says nothing is "Not stated"', () => {
     const t = run([['input', 'a.mzML', '-', 'x']], { probed: 5, centroid: 0, profile: 0, unknown: 5 })
@@ -171,7 +204,9 @@ describe('the PSM estimate (opt-in)', () => {
 describe('no verdict (owner decision 2)', () => {
   it('no tile says good, poor, pass, fail, low or high of itself', () => {
     const ts = runQcTiles(tsv([['tag_yield', '0.01', '10', 'x'], ...IONS]))
-    for (const t of ts) expect(`${t.value} ${t.sub ?? ''}`).not.toMatch(/\b(good|poor|bad|pass|fail|low|high|ok)\b/i)
-    expect(Object.keys(ts[0])).not.toContain('tone')
+    for (const t of ts) expect(`${t.value} ${t.sub ?? ''} ${t.title}`).not.toMatch(/\b(good|poor|bad|pass|fail|low|high|ok)\b/i)
+    // The PSM tile and its tooltip too.
+    const psm = runQcTiles(tsv([['psm_estimate', '5', '10', 'Estimated identified MS2. Development calibration, not validated: a planning figure, not a count of identifications.']]))
+    for (const t of psm) expect(`${t.value} ${t.sub ?? ''}`).not.toMatch(/\b(good|poor|bad|pass|fail|low|high|ok)\b/i)
   })
 })
