@@ -966,6 +966,22 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "(the form stays a candidate that needs a database); 0.5 is the value tried on development data",
                         false, true);
   setMinFloat_("alkylation_alias_budget", 0.0);
+  // Wave 2026-12-02 phase 2: two more opt-in rules of the database-free call.
+  registerStringOption_("alkylation_resolved_alias", "<on|off>", "off",
+                        "Experimental, development result only: a C-form vote whose edge a pair alias also reads "
+                        "(N + N, M + P for Nethylmaleimide) counts when the form's immonium ion is in the spectrum and "
+                        "the pair's internal a-ion, which the tolerance resolves from it, is not; off, the pair's own "
+                        "immonium ions must be seeable and absent, which a scan from 100 m/z cannot show for N or P",
+                        false, true);
+  setValidStrings_("alkylation_resolved_alias", ListUtils::create<std::string>("on,off"));
+  registerDoubleOption_("alkylation_immonium_gate", "<rho>", 0.0,
+                        "Experimental, development result only: a database-free reagent call needs at least <rho> of "
+                        "the form's readings whose spectrum could hold its C immonium ion to hold it (judged from 20 "
+                        "such readings; with fewer, e.g. timsTOF or scans above the ion, the call is left as it is); "
+                        "else no_call immonium_absent. 0 = off",
+                        false, true);
+  setMinFloat_("alkylation_immonium_gate", 0.0);
+  setMaxFloat_("alkylation_immonium_gate", 1.0);
   // ---- 1.12 F: options ----
   // #11 phase A: the per-spectrum census. Opt-in; every other output is
   // the same with or without it (src/Census.h).

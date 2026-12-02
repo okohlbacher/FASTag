@@ -436,7 +436,7 @@ namespace FASTag::AlkylationTags
   std::vector<double> aliasIons(const Alias& a, const std::vector<Alkylation::Form>& cands);
 
   bool immoniumConfirms(int k, const Alias& a, const std::vector<Alkylation::Form>& cands, const SpectrumPeaks& sp,
-                        const Param& p);
+                        const Param& p, bool resolved_pair = false);
 
   /**
     @brief Whether no spectrum can tell the C form of alias @p a from the alias reading (an exact alias at the run's tolerance).
@@ -512,6 +512,11 @@ namespace FASTag::AlkylationTags
     /// Per candidate, whether every alias of it that needs a database is a pair with an unmodified C
     /// (C + G for Carbamidomethyl, A + C for Propionamide at 20 ppm): the alias budget can bound it (Budget).
     std::array<bool, NUM_CANDIDATES> budgetable{};
+    /// -alkylation_resolved_alias (opt-in): a pair alias whose internal a-ion is resolved from the form's
+    /// immonium ion (not aliasNeedsDatabase(), e.g. N + N for Nethylmaleimide at 20 ppm) is told apart by the
+    /// form's immonium ion with the pair's internal a-ion absent; the pair's own immonium ions need not be
+    /// seeable (immoniumConfirms()).
+    bool resolved_pair = false;
   };
 
   /**
@@ -738,6 +743,46 @@ namespace FASTag::AlkylationTags
   */
   Alkylation::Call callBudget(const Tally& t, const Alkylation::Settings& s, const VoteContext& ctx, const Budget& b);
 
+  /// @brief Seeable readings a form needs before the immonium gate judges it.
+  inline constexpr std::uint64_t IMMONIUM_GATE_MIN_SEEN = 20;
+  /// @brief The no-call reason of a reagent call the immonium gate vetoes.
+  inline constexpr const char* IMMONIUM_ABSENT = "immonium_absent";
+
+  /**
+    @brief The run-level immonium gate (-alkylation_immonium_gate, opt-in, development result only).
+
+    A reagent call of form f needs, among f's readings (votes, abstentions,
+    alias rejections) whose spectrum could hold f's C immonium ion
+    (Tally::imm_seen), a share of at least rho that holds it
+    (Tally::imm_hit): a reagent that is there carries its immonium ion in
+    most of its spectra (about 0.7 on development data), chance and alias
+    readings rarely (0 to 0.26). With fewer than IMMONIUM_GATE_MIN_SEEN
+    seeable readings (timsTOF, scans that start above the ion) the gate is
+    not assessable and leaves the call as it is. Calls of none and no calls
+    are left as they are.
+  */
+  struct Gate
+  {
+    bool on = false;            ///< rho > 0
+    double rho = 0.0;           ///< -alkylation_immonium_gate
+    int form = -1;              ///< candidate of the reagent call judged; -1: none judged
+    std::uint64_t seen = 0;     ///< Tally::imm_seen of that form
+    std::uint64_t hit = 0;      ///< Tally::imm_hit of that form
+    std::string verdict = "-";  ///< pass, veto, not_assessable, no_reagent_call
+  };
+
+  /**
+    @brief Applies the immonium gate to a call.
+    @param[in] c the call (callBudget())
+    @param[in] t the run's raw tally (imm_seen / imm_hit)
+    @param[in] cands the candidate forms
+    @param[in] rho the minimum immonium share; 0 = off (the call is returned unchanged)
+    @param[out] g what the gate did; may be null
+    @return the call, no_call immonium_absent when vetoed
+  */
+  Alkylation::Call immoniumGate(const Alkylation::Call& c, const Tally& t, const std::vector<Alkylation::Form>& cands,
+                                double rho, Gate* g = nullptr);
+
   /**
     @brief The alkt_run, alkt_form and alkylation_tags_call rows of -alkylation_tags_out.
     @param[in] t the run's tally
@@ -750,5 +795,6 @@ namespace FASTag::AlkylationTags
   */
   std::vector<Digest::Row> rows(const Tally& t, const Alkylation::Call& c, const Alkylation::Settings& s,
                                 const std::vector<Alkylation::Form>& cands, const ReportInfo& info,
-                                const Budget* budget = nullptr);
+                                const Budget* budget = nullptr, const Gate* gate = nullptr,
+                                bool resolved_pair = false);
 }

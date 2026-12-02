@@ -206,6 +206,20 @@ same "$TMP/Carbamidomethyl.tsv" "$TMP/b5.tsv" "-alkylation_alias_budget changed 
   -alkylation_alias_budget 0.5 >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "-alkylation_alias_budget, -threads 4"; }
 alk "$TMP/b5.alkt.tsv" > "$TMP/b5.alk"; alk "$TMP/b54.alkt.tsv" > "$TMP/b54.alk"
 same "$TMP/b5.alk" "$TMP/b54.alk" "the budgeted report differs between 2 and 4 threads"
+# phase 2: -alkylation_resolved_alias and -alkylation_immonium_gate (opt-in); off they change nothing
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/g0.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/g0.alkt.tsv" \
+  -alkylation_resolved_alias off -alkylation_immonium_gate 0
+alk "$TMP/g0.alkt.tsv" > "$TMP/g0.alk"
+same "$TMP/cam.alk" "$TMP/g0.alk" "-alkylation_resolved_alias off / -alkylation_immonium_gate 0 changed the report"
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/g5.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/g5.alkt.tsv" \
+  -alkylation_alias_budget 0.5 -alkylation_resolved_alias on -alkylation_immonium_gate 0.3
+same "$TMP/Carbamidomethyl.tsv" "$TMP/g5.tsv" "phase-2 options changed the tag TSV"
+[ "$(call "$TMP/g5.alkt.tsv")" = Carbamidomethyl ] || fail "CAM spectra (with their immonium ion), gate 0.3: $(call "$TMP/g5.alkt.tsv")"
+[ "$(val "$TMP/g5.alkt.tsv" alkt_form immonium_gate.verdict)" = pass ] || fail "gate verdict '$(val "$TMP/g5.alkt.tsv" alkt_form immonium_gate.verdict)'"
+[ "$(val "$TMP/g5.alkt.tsv" alkt_form resolved_alias)" = on ] || fail "no resolved_alias row"
+run -in "$TMP/Nethylmaleimide.mzML" -out "$TMP/gn.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/gn.alkt.tsv" \
+  -alkylation_resolved_alias on -alkylation_immonium_gate 0.3
+[ "$(call "$TMP/gn.alkt.tsv")" = Nethylmaleimide ] || fail "NEM spectra, phase-2 options: $(call "$TMP/gn.alkt.tsv")"
 run -in "$TMP/unmodified.mzML" -out "$TMP/bu.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/bu.alkt.tsv" -alkylation_alias_budget 0.5
 [ "$(call "$TMP/bu.alkt.tsv")" = none ] || fail "unmodified spectra, alias budget 0.5: $(call "$TMP/bu.alkt.tsv")"
 run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/ba.tsv" "${COMMON[@]}" -alkylation_out "$TMP/ba.alk.tsv" -alkylation_alias_budget 0.5

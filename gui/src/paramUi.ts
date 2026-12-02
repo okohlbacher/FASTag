@@ -965,6 +965,19 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Lets the alkylation call from the tags name Carbamidomethyl or Propionamide without a database: their readings above a budget, set by the unmodified-cysteine votes, count. Development result only, no held-out test.'
     }
   },
+  alkylation_resolved_alias: {
+    // Wave 2026-12-02 phase 2: command-line research options of the database-free alkylation call.
+    hidden: 'experimental command-line option of the database-free alkylation call (development result only)',
+    help: {
+      text: 'Lets a Nethylmaleimide vote count when the spectrum holds the NEM immonium ion and not the internal ion of the residue pair that could read the same edge. Development result only.'
+    }
+  },
+  alkylation_immonium_gate: {
+    hidden: 'experimental command-line option of the database-free alkylation call (development result only)',
+    help: {
+      text: 'A reagent call from the tags needs this share of its spectra, among those that could show it, to show the immonium ion of the reagent. Development result only.'
+    }
+  },
   alkylation_min_share: {
     section: 'Alkylation',
     depends: [ALKYLATION_OFF],

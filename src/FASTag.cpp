@@ -506,7 +506,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // rejected every placement and -census_ids_fdr nan left every spectrum
   // unidentified, both with exit 0. Refused here, before any output opens.
   for (const char* o : {"charge_infer_margin", "check_header_margin", "shortlist_max_evalue", "search_precursor_tolerance",
-                        "species_pi0", "digest_min_confidence", "alkylation_min_share", "alkylation_alias_budget",
+                        "species_pi0", "digest_min_confidence", "alkylation_min_share", "alkylation_alias_budget", "alkylation_immonium_gate",
                         "alkylation_window", "census_ids_fdr", "census_triage_evalue"})
   {
     if (!std::isfinite(getDoubleOption_(o)))
@@ -1625,6 +1625,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
          alkylation_on || alkylation_tags_on},
         {"alkylation_window", "-alkylation_out with a database (-recon_fasta, -fasta or -alkylation_proteome)", alk_place},
         {"alkylation_alias_budget", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
+         alkylation_on || alkylation_tags_on},
+        {"alkylation_resolved_alias", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
+         alkylation_on || alkylation_tags_on},
+        {"alkylation_immonium_gate", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
          alkylation_on || alkylation_tags_on},
         // ---- 1.12 F: ignored-option warnings ----
         {"census_out", "-census", getFlag_("census")},
@@ -3264,6 +3268,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     alkt_alpha = FASTag::AlkylationTags::alphabet(alkt_params.front().mods);
     alkt_ctx = FASTag::AlkylationTags::voteContext(alkt_params.front(), alkt_cands, &alkt_alpha);
+    alkt_ctx.resolved_pair = getStringOption_("alkylation_resolved_alias") == "on";
     alkt_tables.reserve(alkt_params.size());
     for (const FASTag::Param& lp : alkt_params) alkt_tables.emplace_back(lp);
   }
@@ -6795,7 +6800,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // the guard (callBudget).
     const FASTag::AlkylationTags::Budget alk_budget =
         FASTag::AlkylationTags::aliasBudget(tt, alkt_ctx, getDoubleOption_("alkylation_alias_budget"));
-    const FASTag::Alkylation::Call tag_call = FASTag::AlkylationTags::callBudget(tt, alk_settings, alkt_ctx, alk_budget);
+    FASTag::AlkylationTags::Gate alk_gate;
+    const FASTag::Alkylation::Call tag_call = FASTag::AlkylationTags::immoniumGate(
+        FASTag::AlkylationTags::callBudget(tt, alk_settings, alkt_ctx, alk_budget), tt, alkt_cands,
+        getDoubleOption_("alkylation_immonium_gate"), &alk_gate);
     const FASTag::Alkylation::Call call = FASTag::Alkylation::combineCalls(tag_call, alk_place ? &alk_call : nullptr);
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
     if (alk_place)
@@ -6817,7 +6825,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     else
       for (FD::Row& r : FASTag::Alkylation::tagOnlyRunRows(alk_settings)) rows.push_back(std::move(r));
     for (FD::Row& r : FASTag::AlkylationTags::rows(tt, tag_call, alk_settings, alkt_cands, alkt_info,
-                                                   alk_budget.on ? &alk_budget : nullptr))
+                                                   alk_budget.on ? &alk_budget : nullptr, alk_gate.on ? &alk_gate : nullptr,
+                                                   alkt_ctx.resolved_pair))
       rows.push_back(std::move(r));
     for (FD::Row& r : FASTag::Alkylation::callRows("alkylation_call", call, alk_settings, alk_forms,
                                                    call.source == "placement" ? "binned spectra" : "votes", true))
@@ -6849,9 +6858,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     as.min_share = getDoubleOption_("alkylation_min_share");
     const FASTag::AlkylationTags::Budget at_budget =
         FASTag::AlkylationTags::aliasBudget(at, alkt_ctx, getDoubleOption_("alkylation_alias_budget"));
-    const FASTag::Alkylation::Call call = FASTag::AlkylationTags::callBudget(at, as, alkt_ctx, at_budget);
+    FASTag::AlkylationTags::Gate at_gate;
+    const FASTag::Alkylation::Call call = FASTag::AlkylationTags::immoniumGate(
+        FASTag::AlkylationTags::callBudget(at, as, alkt_ctx, at_budget), at, alkt_cands,
+        getDoubleOption_("alkylation_immonium_gate"), &at_gate);
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
-    for (FD::Row& r : FASTag::AlkylationTags::rows(at, call, as, alkt_cands, alkt_info, at_budget.on ? &at_budget : nullptr))
+    for (FD::Row& r : FASTag::AlkylationTags::rows(at, call, as, alkt_cands, alkt_info, at_budget.on ? &at_budget : nullptr,
+                                                   at_gate.on ? &at_gate : nullptr, alkt_ctx.resolved_pair))
       rows.push_back(std::move(r));
     FASTag::PartFile part(alkylation_tags_out);
     if (!part.begin() || !FD::writeReport(part.writePath(), rows) || !part.commit())

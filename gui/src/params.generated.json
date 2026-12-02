@@ -32,6 +32,16 @@
       "min": 0
     },
     {
+      "name": "alkylation_immonium_gate",
+      "type": "double",
+      "default": "0.0",
+      "description": "Experimental, development result only: a database-free reagent call needs at least <rho> of the form's readings whose spectrum could hold its C immonium ion to hold it (judged from 20 such readings; with fewer, e.g. timsTOF or scans above the ion, the call is left as it is); else no_call immonium_absent. 0 = off",
+      "required": false,
+      "toppAdvanced": true,
+      "min": 0,
+      "max": 1
+    },
+    {
       "name": "alkylation_min_share",
       "type": "double",
       "default": "0.6",
@@ -68,6 +78,18 @@
       "description": "Database that -alkylation_out places single-Cys peptides on, to refine the tag call. auto: -recon_fasta or -fasta when given, else none (tags only). A FASTA file (.gz allowed), or human, mouse, yeast, ecoli for the shipped UniProt reference proteomes (reviewed entries; share/FASTag/alkylation, release in its proteomes.tsv). Tags place on those from 8 residues (human, mouse) or 7 (yeast, ecoli): give -tag_length 8 or 7",
       "required": false,
       "toppAdvanced": true
+    },
+    {
+      "name": "alkylation_resolved_alias",
+      "type": "string",
+      "default": "off",
+      "description": "Experimental, development result only: a C-form vote whose edge a pair alias also reads (N + N, M + P for Nethylmaleimide) counts when the form's immonium ion is in the spectrum and the pair's internal a-ion, which the tolerance resolves from it, is not; off, the pair's own immonium ions must be seeable and absent, which a scan from 100 m/z cannot show for N or P",
+      "required": false,
+      "toppAdvanced": true,
+      "choices": [
+        "on",
+        "off"
+      ]
     },
     {
       "name": "alkylation_tags_out",

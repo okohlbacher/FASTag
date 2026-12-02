@@ -395,6 +395,9 @@ namespace FASTag::Alkylation
                     "), but an alias of C[" + name + "] reads the same in every spectrum (alkt_form needs_database." + name +
                     "), so the tags alone cannot confirm it; a placement call on a protein database (-fasta, -recon_fasta "
                     "or -alkylation_proteome) that calls it too does."
+          : c.reason == "immonium_absent"
+              ? "No alkylation is called: the tags favour " + name + ", but too few of its spectra hold its C immonium "
+                "ion (alkt_form immonium_gate.verdict, -alkylation_immonium_gate)."
           : c.reason == "few_cys_spectra"
               ? "No alkylation is called: " + u(c.binned) + " " + unit + " are fewer than " + u(s.min_spectra) + "."
               : "No alkylation is called: the leading class " + name + " has " + u(c.top) + " of " + u(c.voted) + " " + unit +

@@ -356,7 +356,7 @@ namespace FASTag::AlkylationTags
   }
 
   bool immoniumConfirms(int k, const Alias& a, const std::vector<Alkylation::Form>& cands, const SpectrumPeaks& sp,
-                        const Param& p)
+                        const Param& p, bool resolved_pair)
   {
     if (k < 0 || static_cast<std::size_t>(k) >= cands.size()) return false;
     const OpenMS::MSSpectrum* s = sp.raw ? sp.raw : sp.peaks;
@@ -381,6 +381,18 @@ namespace FASTag::AlkylationTags
         if (std::fabs(og + shift - mz) <= tol + tolAt(p, og + shift)) return false;  // that reading's own ion
     }
     if (!inRange(*s, mz, tol) || peakNear(*s, mz, tol) < 0) return false;
+    // -alkylation_resolved_alias (opt-in): when the pair's internal a-ion is
+    // resolved from the form's immonium ion (N + N: 201.098 against the NEM
+    // immonium 201.069 at 20 ppm), the form's immonium ion is itself the ion
+    // the alias reading lacks; the vote counts unless the internal a-ion is
+    // there too. Without this rule a pair whose own immonium ions lie below
+    // the scan window (N 87.055, P 70.065 from a 100 m/z scan) always abstains.
+    if (resolved_pair && a.kind == Alias::Kind::PAIR && !aliasNeedsDatabase(a, cands, p))
+    {
+      const double ion = immoniumOf(a.mass);
+      const double ti = tolAt(p, ion);
+      return !(acquired(*s, ion, ti) && peakNear(*s, ion, ti) >= 0);
+    }
     // Codex6 review n1: the form's immonium ion does not tell an exact pair
     // alias apart. The internal a-type ion of the pair (X + Y - CO + H+) has
     // the pair's mass less CO, which is the form's C mass less CO: for
@@ -586,6 +598,46 @@ namespace FASTag::AlkylationTags
     return aliasGuard(callTags(budgetTally(t, b), s, ctx), guarded);
   }
 
+  Alkylation::Call immoniumGate(const Alkylation::Call& c, const Tally& t, const std::vector<Alkylation::Form>& cands,
+                                double rho, Gate* g)
+  {
+    Gate local;
+    Gate& out = g ? *g : local;
+    out = Gate{};
+    out.rho = rho;
+    out.on = rho > 0.0;
+    if (!out.on) return c;
+    if (!c.called || c.cls == Alkylation::NONE)
+    {
+      out.verdict = "no_reagent_call";
+      return c;
+    }
+    for (int k = 0; k < NUM_CANDIDATES && static_cast<std::size_t>(k) < cands.size(); ++k)
+      if (k != UNMODIFIED && cands[static_cast<std::size_t>(k)].cls == c.cls) out.form = k;
+    if (out.form < 0)
+    {
+      out.verdict = "no_reagent_call";
+      return c;
+    }
+    out.seen = t.imm_seen[static_cast<std::size_t>(out.form)];
+    out.hit = t.imm_hit[static_cast<std::size_t>(out.form)];
+    if (out.seen < IMMONIUM_GATE_MIN_SEEN)
+    {
+      out.verdict = "not_assessable";
+      return c;
+    }
+    if (static_cast<double>(out.hit) < rho * static_cast<double>(out.seen))
+    {
+      out.verdict = "veto";
+      Alkylation::Call v = c;
+      v.called = false;
+      v.reason = IMMONIUM_ABSENT;
+      return v;
+    }
+    out.verdict = "pass";
+    return c;
+  }
+
   std::array<std::uint32_t, NUM_CANDIDATES> formsInTag(const std::string& seq, const std::vector<Alkylation::Form>& cands)
   {
     std::array<std::uint32_t, NUM_CANDIDATES> n{};
@@ -703,7 +755,7 @@ namespace FASTag::AlkylationTags
           if (aliasExplains(lo, hi, z, a, sp, ctx.tol) != AliasCheck::NOT_EXPLAINED) out.alias = true;
           // Release-gate review n1: no trace of the alias is no evidence for
           // the form; its immonium ion is.
-          else if (!immoniumConfirms(f, a, ctx.cands, sp, ctx.tol)) out.unconfirmed = true;
+          else if (!immoniumConfirms(f, a, ctx.cands, sp, ctx.tol, ctx.resolved_pair)) out.unconfirmed = true;
         }
       }
       return out;
@@ -867,7 +919,8 @@ namespace FASTag::AlkylationTags
   }
 
   std::vector<Digest::Row> rows(const Tally& t_raw, const Alkylation::Call& c, const Alkylation::Settings& s,
-                                const std::vector<Alkylation::Form>& cands, const ReportInfo& info, const Budget* budget)
+                                const std::vector<Alkylation::Form>& cands, const ReportInfo& info, const Budget* budget,
+                                const Gate* gate, bool resolved_pair)
   {
     // With the alias budget on, every count row (form votes, spectra,
     // alias_unconfirmed) is that of the budgeted tally the call was made on,
@@ -1041,18 +1094,6 @@ namespace FASTag::AlkylationTags
       for (int k = 0; k < NUM_CANDIDATES; ++k)
       {
         const auto i = static_cast<std::size_t>(k);
-        const auto& f = cands[i];
-        const bool any = t.imm_seen[i] > 0;
-        add("alkt_form", "immonium." + f.name,
-            any ? num(std::round(1000.0 * static_cast<double>(t.imm_hit[i]) / static_cast<double>(t.imm_seen[i])) / 1000.0) : "-",
-            u(t.imm_seen[i]),
-            any ? u(t.imm_hit[i]) + " of the " + u(t.imm_seen[i]) + " " + f.name + " readings whose spectrum could hold the C[" +
-                      f.name + "] immonium ion (" + num(immoniumMz(f)) + " m/z) hold it (diagnostic, not used by the call)."
-                : "No " + f.name + " reading has a spectrum that could hold its immonium ion (" + num(immoniumMz(f)) + " m/z).");
-      }
-      for (int k = 0; k < NUM_CANDIDATES; ++k)
-      {
-        const auto i = static_cast<std::size_t>(k);
         if (!b.applies[i]) continue;
         const auto& f = cands[i];
         add("alkt_form", "budget." + f.name, num(std::round(b.budget[i] * 1000.0) / 1000.0), u(b.readings[i]),
@@ -1061,6 +1102,43 @@ namespace FASTag::AlkylationTags
         add("alkt_form", "counted." + f.name, u(b.counted[i]), u(b.readings[i]),
             u(b.counted[i]) + " " + f.name + " readings are above the alias budget and count as votes in the call.");
       }
+    }
+
+    // -alkylation_resolved_alias, -alkylation_immonium_gate (opt-in, wave 2026-12-02 phase 2)
+    if (resolved_pair)
+      add("alkt_form", "resolved_alias", "on", "-",
+          "Resolved-alias rule on (-alkylation_resolved_alias, development result only): a pair alias whose internal "
+          "a-ion is resolved from the form's immonium ion (no needs_database entry) is told apart by the form's "
+          "immonium ion with that internal a-ion absent; the pair's own immonium ions need not be seeable.");
+    if ((budget && budget->on) || (gate && gate->on))
+    {
+      for (int k = 0; k < NUM_CANDIDATES; ++k)
+      {
+        const auto i = static_cast<std::size_t>(k);
+        const auto& f = cands[i];
+        const bool any = t.imm_seen[i] > 0;
+        add("alkt_form", "immonium." + f.name,
+            any ? num(std::round(1000.0 * static_cast<double>(t.imm_hit[i]) / static_cast<double>(t.imm_seen[i])) / 1000.0) : "-",
+            u(t.imm_seen[i]),
+            any ? u(t.imm_hit[i]) + " of the " + u(t.imm_seen[i]) + " " + f.name + " readings whose spectrum could hold the C[" +
+                      f.name + "] immonium ion (" + num(immoniumMz(f)) + " m/z) hold it (read by the immonium gate for the called form)."
+                : "No " + f.name + " reading has a spectrum that could hold its immonium ion (" + num(immoniumMz(f)) + " m/z).");
+      }
+    }
+    if (gate && gate->on)
+    {
+      const Gate& g = *gate;
+      add("alkt_form", "immonium_gate", num(g.rho), "-",
+          "Immonium gate on (-alkylation_immonium_gate " + num(g.rho) + ", development result only): a reagent call "
+          "needs at least " + num(g.rho) + " of the form's readings whose spectrum could hold its immonium ion to hold "
+          "it, judged from " + u(IMMONIUM_GATE_MIN_SEEN) + " such readings; with fewer the gate is not assessable.");
+      const std::string gf = g.form >= 0 ? cands[static_cast<std::size_t>(g.form)].name : std::string("-");
+      add("alkt_form", "immonium_gate.verdict", g.verdict, u(g.seen),
+          g.verdict == "pass" ? gf + ": " + u(g.hit) + " of " + u(g.seen) + " seeable readings hold its immonium ion; the call stands."
+          : g.verdict == "veto" ? gf + ": only " + u(g.hit) + " of " + u(g.seen) + " seeable readings hold its immonium ion; no call (immonium_absent)."
+          : g.verdict == "not_assessable" ? gf + ": " + u(g.seen) + " seeable readings, fewer than " + u(IMMONIUM_GATE_MIN_SEEN) +
+                                                "; the gate leaves the call as it is."
+                                          : std::string("No reagent is called; the gate does not apply."));
     }
 
     // ---- alkylation_tags_call
@@ -1093,6 +1171,9 @@ namespace FASTag::AlkylationTags
               ? "No alkylation is called: the votes favour " + name + " (" + u(c.top) + " of " + u(c.voted) +
                     " votes), but an alias of C[" + name + "] reads the same in every spectrum (alkt_form needs_database." +
                     name + "); a protein database (-fasta, -recon_fasta or -alkylation_proteome) can confirm it."
+          : c.reason == IMMONIUM_ABSENT
+              ? "No alkylation is called: the votes favour " + name + " (" + u(c.top) + " of " + u(c.voted) +
+                    " votes), but too few of its spectra hold its immonium ion (alkt_form immonium_gate.verdict)."
           : c.reason == "few_cys_spectra"
               ? "No alkylation is called: " + u(c.binned) + " votes are fewer than " + u(s.min_spectra) + "."
               : "No alkylation is called: the leading class " + name + " has " + u(c.top) + " of " + u(c.voted) +

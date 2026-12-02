@@ -56,7 +56,7 @@ describe('map: param overlay vs CLI manifest', () => {
     // 1.16 adds fasta_proteins, hidden: the GUI sets it to 3 whenever a filter database is given.
     // 1.16 adds data_paths, hidden: the app's check before a run asks the engine with it.
     // Wave 2026-12-02 adds alkylation_alias_budget, hidden: a CLI-only research option.
-    expect(HIDDEN_PARAMS.length).toBe(38)
+    expect(HIDDEN_PARAMS.length).toBe(40)
     for (const n of ['resolved_out', 'tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join'])
       expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(n)
     for (const n of ['terminus', 'subsume_tags']) expect(RENDERED).toContain(n)
@@ -64,12 +64,12 @@ describe('map: param overlay vs CLI manifest', () => {
     for (const n of ['tolerance_by_analyzer', 'fragment_tolerance_itms']) expect(RENDERED).toContain(n)
     for (const n of ['qc_out', 'census_score', 'census_sorted_out', 'delta_spectra_out', 'census_ids_accept', 'search_missed_cleavages', 'tmt_pseudo_filter', 'digest_quality', 'alkylation_tags_out', 'ion_series_hybrid', 'complement_probe', 'shortlist_protease', 'check_header_out'])
       expect(RENDERED).toContain(n)
-    for (const n of ['shortlist_exact_only', 'species_reagents', 'ion_series_photo', 'label_call_min_tags', 'progress', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths', 'alkylation_alias_budget']) expect(HIDDEN_PARAMS).toContain(n)
+    for (const n of ['shortlist_exact_only', 'species_reagents', 'ion_series_photo', 'label_call_min_tags', 'progress', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths', 'alkylation_alias_budget', 'alkylation_resolved_alias', 'alkylation_immonium_gate']) expect(HIDDEN_PARAMS).toContain(n)
     for (const n of manifest.params.map((p) => p.name).filter((n) => n.startsWith('label_discovery_'))) expect(HIDDEN_PARAMS).toContain(n)
     expect(RENDERED).toContain('acquisition_check')
     expect(PARAM_BY_NAME.get('acquisition_check')?.choices).toEqual(['refuse', 'warn', 'off'])
     expect(RENDERED).toContain('recon_proteome')
-    expect(manifest.params.length).toBe(197) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget
+    expect(manifest.params.length).toBe(199) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget, alkylation_resolved_alias, alkylation_immonium_gate
   })
   it('renders or hides every parameter of the manifest once (mzpeak_read_memory hidden)', () => {
     // In addition to the pinned counts above: every manifest parameter is
