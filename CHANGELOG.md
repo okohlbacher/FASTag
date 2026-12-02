@@ -3,7 +3,7 @@
 ## Unreleased
 
 - **Built against OpenMS develop with the mzQC reader.** OpenMS moves from develop `70cebcd144` (2026-11-02) to
-  develop `db4a504491` (2026-12-02) plus `MzQCFile::load` (OpenMS/OpenMS#11039, commit `24a64afafc`; the pin moves
+  develop `db4a504491` (2026-12-02) plus `MzQCFile::load` (OpenMS/OpenMS#11039, commit `8024a93964`; the pin moves
   to its merge commit once merged). Tags, reports and every other output on mzML, MGF, Thermo `.raw` and Bruker
   `.d` input are byte-identical to a build of the same sources against `70cebcd144`. Two OpenMS fixes reach
   outputs: an mzPeak archive written with `-out_spectra` now keeps each spectrum's filter string (OpenMS/OpenMS#10955),

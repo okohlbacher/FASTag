@@ -1139,7 +1139,7 @@ if(FASTAG_BUILD_TESTS)
   # -tolerance_by_analyzer on with mzPeak input: an archive of the whole
   # fixture tags exactly as the mzML (ion-trap probe and window included).
   # SKIPs when the archive carries no analyzer (OpenMS without the mzPeak
-  # filter string, OpenMS/OpenMS#10955, i.e. before FASTag's pin 24a64afafc),
+  # filter string, OpenMS/OpenMS#10955, i.e. before FASTag's pin 8024a93964),
   # after checking on == off there.
   add_test(NAME mzpeak_tolerance_by_analyzer
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/mzpeak_tolerance_by_analyzer.sh $<TARGET_FILE:FASTag>
