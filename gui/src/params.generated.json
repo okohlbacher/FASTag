@@ -692,6 +692,18 @@
       ]
     },
     {
+      "name": "gap_groups",
+      "type": "string",
+      "default": "off",
+      "description": "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); on keeps both (up to 10 spellings). Matters only for wide gap windows (-gaps_da on, or ppm at high m/z and fragment charge 2+)",
+      "required": false,
+      "toppAdvanced": true,
+      "choices": [
+        "on",
+        "off"
+      ]
+    },
+    {
       "name": "gap_penalty",
       "type": "double",
       "default": "100.0",
