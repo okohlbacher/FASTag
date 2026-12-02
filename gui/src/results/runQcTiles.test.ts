@@ -104,7 +104,7 @@ const RUN5: [string, string, string, string][] = [
 describe('the run-level tiles (qc_version 5)', () => {
   const ts = runQcTiles(tsv([['tag_yield', '0.5', '10', 'x'], ...RUN5]))
   it('says duration with the MS2 rate and cycle time, injection times, peaks per MS2', () => {
-    expect(tile(ts, 'rq-duration')).toMatchObject({ value: '1 h 19 min', sub: 'MS2 rate 1.53 per s · MS1 every 6.6 s', section: QC_SECTION.run })
+    expect(tile(ts, 'rq-duration')).toMatchObject({ value: '1 h 19 min', sub: 'MS2 rate 1.53 per s · MS1 cycle 6.6 s (median)', section: QC_SECTION.run })
     expect(tile(ts, 'rq-injection')).toMatchObject({ value: 'MS1 12.5 ms · MS2 54 ms' })
     expect(tile(ts, 'rq-peaks')).toMatchObject({ value: '25 (median)', sub: '3 empty MS2 spectra' })
   })
@@ -120,11 +120,27 @@ describe('the run-level tiles (qc_version 5)', () => {
     expect(tile(t2, 'rq-injection')).toMatchObject({ value: 'n/a', na: 'No MS1 states an injection time' })
     expect(tile(t2, 'rq-peaks').sub).toBeUndefined()
   })
+  it('one injection time n/a: the reason is on the tile, the other value stays', () => {
+    const t = tile(runQcTiles(tsv(RUN5.map((r) => (r[0] === 'injection_time_median_ms1' ? [r[0], 'n/a', '0', 'The median ion injection time is not given: no MS1 states an injection time.'] as [string, string, string, string] : r)))), 'rq-injection')
+    expect(t).toMatchObject({ value: 'MS1 n/a · MS2 54 ms', sub: 'MS1: no MS1 states an injection time' })
+    expect(t.na).toBeUndefined()
+  })
+  it('a small value keeps its digits, the rate says what it is, the tooltips carry the definitions, "1 empty MS2 spectrum"', () => {
+    const ts = runQcTiles(tsv(RUN5.map((r) => (r[0] === 'ms2_rate' ? [r[0], '0.0049', r[2], r[3]] as [string, string, string, string] : r[0] === 'empty_ms2' ? [r[0], '1', r[2], r[3]] as [string, string, string, string] : r))))
+    expect(tile(ts, 'rq-duration').sub).toBe('MS2 rate 0.0049 per s · MS1 cycle 6.6 s (median)')
+    expect(tile(ts, 'rq-duration').title).toMatch(/Run duration: 1 h 19 min\. The run duration\./)
+    expect(tile(ts, 'rq-peaks').sub).toBe('1 empty MS2 spectrum')
+  })
   it('durations', () => {
     expect(durationText(78.6000007)).toBe('78.6 s')
     expect(durationText(725)).toBe('12 min 5 s')
     expect(durationText(7199)).toBe('2 h 0 min')
     expect(durationText(3600)).toBe('1 h 0 min')
+    expect(durationText(3599.7)).toBe('1 h 0 min')
+    expect(durationText(179.7)).toBe('3 min 0 s')
+    expect(durationText(119.96)).toBe('2 min 0 s')
+    expect(durationText(-1.5)).toBe('-1.5 s')
+    expect(runQcTiles(tsv([['ms2_rate', '0.0049', '1', 'r']])).find((t) => t.id === 'rq-duration')).toBeUndefined()
   })
   it('no verdict', () => {
     for (const t of ts) expect(`${t.value} ${t.sub ?? ''} ${t.title}`).not.toMatch(/\b(good|poor|bad|pass|fail|low|high)\b/i)

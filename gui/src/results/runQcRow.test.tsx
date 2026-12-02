@@ -14,7 +14,7 @@ import { PSM_KEYS } from './runQcTiles'
 import { QC_SECTION } from './tileLinks'
 import pxd from '../fixtures/cli-dev/pxd000001-qc/run.qc.tsv?raw'
 
-const V4 = pxd.replace('qc\tqc_version\t3', 'qc\tqc_version\t4') +
+const V4 = pxd.replace('qc\tqc_version\t3', 'qc\tqc_version\t5') +
   'qc\ttic_area\t4568737535807.213\t7534\tThe area under the TIC.\n' +
   'qc\tbase_peak_intensity_max\t1748255104\t7534\tThe highest base peak intensity.\n' +
   'qc\thalf_tic_median_ms2\t0.0568\t6103\tThe median half-TIC of the MS2 spectra.\n'

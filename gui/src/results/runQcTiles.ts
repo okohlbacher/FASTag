@@ -66,6 +66,13 @@ const SPECTRUM_TYPE_VALUE: Record<ProfileKind, string> = {
 }
 const SPECTRUM_TYPE_FROM = { report: 'from the QC report', 'input check': 'input check at run start', input: 'from the input format' } as const
 
+/// The tooltip of a run-level tile: each value with the report's own definition, or why it has none.
+const runTitle = (ms: ({ label: string; value: string; reason: string | null; title: string } | undefined)[]): string =>
+  ms
+    .filter((x): x is NonNullable<typeof x> => !!x)
+    .map((x) => `${x.label}: ${x.reason ? `n/a (${x.reason})` : x.value}. ${x.title}`)
+    .join(' ')
+
 /// The Run QC tiles of the QC report @p text; empty when there is none.
 /// @p probe: the input check's snapshot of the run (Run QC says profile or
 /// centroided from it where the report does not). @p instrument: an
@@ -183,19 +190,19 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
   {
     const run = runLevelRows(list)
     const m = (k: string): (typeof run)[number] | undefined => run.find((x) => x.key === k)
-    const val = (k: string): string => m(k)?.value ?? 'n/a'
+    const val = (k: string): string => m(k)?.value ?? 'not in this report'
     const dur = m('run_duration')
     if (dur) {
       const rate = m('ms2_rate')
       const cyc = m('cycle_time_median_ms1')
-      const sub = dur.reason ? dur.reason : [rate && !rate.reason ? `MS2 rate ${rate.value}` : null, cyc && !cyc.reason ? `MS1 every ${cyc.value}` : null].filter(Boolean).join(' · ')
+      const sub = dur.reason ? dur.reason : [rate && !rate.reason ? `MS2 rate ${rate.value}` : null, cyc && !cyc.reason ? `MS1 cycle ${cyc.value} (median)` : null].filter(Boolean).join(' · ')
       out.push({
         id: 'rq-duration',
         label: 'Run duration',
         value: dur.value,
         ...(sub ? { sub } : {}),
         ...(dur.reason ? { na: dur.reason } : {}),
-        title: [dur, rate, cyc].filter(Boolean).map((x) => `${x!.label}: ${x!.reason ? `n/a (${x!.reason})` : x!.value}.`).join(' '),
+        title: runTitle([dur, rate, cyc]),
         section: QC_SECTION.run
       })
     }
@@ -203,27 +210,31 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
     const i2 = m('injection_time_median_ms2')
     if (i1 || i2) {
       const both = (!i1 || i1.reason) && (!i2 || i2.reason)
+      // All n/a: the reason is the tile's. Only one: its reason is on the line, the other value stays.
+      const gone = [i1, i2].find((x) => x?.reason)
       const why = both ? ((i2 ?? i1)!.reason ?? null) : null
+      const partial = !both && gone ? `${gone.label.startsWith('MS1') ? 'MS1' : 'MS2'}: ${gone.reason!.charAt(0).toLowerCase()}${gone.reason!.slice(1)}` : null
       out.push({
         id: 'rq-injection',
         label: 'Injection time (median)',
         value: both ? 'n/a' : `MS1 ${val('injection_time_median_ms1')} · MS2 ${val('injection_time_median_ms2')}`,
         ...(why ? { na: why, sub: why } : {}),
-        title: [i1, i2].filter(Boolean).map((x) => `${x!.label}: ${x!.reason ? `n/a (${x!.reason})` : x!.value}.`).join(' '),
+        ...(partial ? { sub: partial } : {}),
+        title: runTitle([i1, i2]),
         section: QC_SECTION.run
       })
     }
     const pk = m('peak_density_median_ms2')
     if (pk) {
       const empty = m('empty_ms2')
-      const sub = pk.reason ? pk.reason : empty && !empty.reason ? `${empty.value} empty MS2 spectra` : undefined
+      const sub = pk.reason ? pk.reason : empty && !empty.reason ? `${empty.value} empty MS2 ${empty.value === '1' ? 'spectrum' : 'spectra'}` : undefined
       out.push({
         id: 'rq-peaks',
         label: 'Peaks per MS2',
         value: pk.reason ? 'n/a' : `${pk.value} (median)`,
         ...(sub ? { sub } : {}),
         ...(pk.reason ? { na: pk.reason } : {}),
-        title: [pk, empty].filter(Boolean).map((x) => `${x!.label}: ${x!.reason ? `n/a (${x!.reason})` : x!.value}.`).join(' '),
+        title: runTitle([pk, empty]),
         section: QC_SECTION.run
       })
     }

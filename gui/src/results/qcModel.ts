@@ -361,15 +361,21 @@ export const ION_KEYS = ION.map((i) => i.key)
 
 // ---- run-level rows (qc_version 5) -----------------------------------------------
 
-/// Seconds as "78.6 s", "12 min 5 s" or "1 h 18 min".
+/// Seconds as "78.6 s", "12 min 5 s" or "1 h 18 min" (rounded once, so
+/// 3599.7 s is "1 h 0 min", never "59 min 60 s"); a negative or absurd value
+/// is shown as a number of seconds.
 export function durationText(s: number): string {
-  if (!Number.isFinite(s) || s < 0) return String(s)
-  if (s < 120) return `${Number(s.toFixed(1))} s`
-  if (s < 3600) return `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`
-  const m = Math.round((s % 3600) / 60)
-  return m === 60 ? `${Math.floor(s / 3600) + 1} h 0 min` : `${Math.floor(s / 3600)} h ${m} min`
+  if (!Number.isFinite(s) || s < 0 || s > 1e9) return `${fixed(s, 2)} s`
+  if (s < 120) return Number(s.toFixed(1)) >= 120 ? '2 min 0 s' : `${Number(s.toFixed(1))} s`
+  if (s < 3600) {
+    const t = Math.round(s)
+    return t >= 3600 ? '1 h 0 min' : `${Math.floor(t / 60)} min ${t % 60} s`
+  }
+  const m = Math.round(s / 60)
+  return `${Math.floor(m / 60)} h ${m % 60} min`
 }
-const fixed = (v: number, d = 1): string => v.toLocaleString('en-US', { maximumFractionDigits: d })
+/// A number with its first digits kept: "0.0049", not "0".
+const fixed = (v: number, d = 1): string => (Number.isFinite(v) && v !== 0 && Math.abs(v) < 1 ? String(Number(v.toPrecision(2))) : v.toLocaleString('en-US', { maximumFractionDigits: d }))
 const RUN: { key: string; label: string; text: (v: number) => string }[] = [
   { key: 'run_duration', label: 'Run duration', text: durationText },
   { key: 'ms2_rate', label: 'MS2 rate', text: (v) => `${fixed(v, v < 10 ? 2 : 1)} per s` },
