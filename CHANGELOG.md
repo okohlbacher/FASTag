@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.17.0 (2026-12-02)
 
 - **mzQC on Windows.** The `creationDate` is computed without `gmtime_s`, which on Windows stops at the year 3000
   (a `SOURCE_DATE_EPOCH` up to 9999-12-31 now gives that date, not 1970). File URIs from Windows paths were already
