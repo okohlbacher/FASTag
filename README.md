@@ -1853,8 +1853,9 @@ y read at the mirror image, so `res_cover` is 16 for 15 residues.
 `-census_mirror_check` (off by default, experimental) folds a spectrum, as
 above, when two tags with a database orientation share at least two residues
 once one of them is mirrored, and more than they share as placed (residue ends
-within twice the fragment tolerance); `res_cover_exact` is then 0 and the
-census summary counts these spectra (`mirror_folded`).
+within twice the fragment tolerance); `res_cover_exact` is then 0, `res_cover`
+is the smaller of the folded and the placed count (the switch never raises it),
+and the census summary counts these spectra (`mirror_folded`).
 
 `status` is the first that applies: `empty` (no peaks), `no_precursor`,
 `no_signal` (no positive intensity), `bad_precursor` (m/z not finite or <= 0),

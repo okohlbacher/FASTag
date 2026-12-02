@@ -1633,7 +1633,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"census_triage_evalue", "-census_ids", getFlag_("census") && !getStringOption_("census_ids").empty()},
         {"census_ids_exact", "-census_ids", getFlag_("census") && !getStringOption_("census_ids").empty()},
         {"census_score", "-census", getFlag_("census")},
-        {"census_mirror_check", "-census", getFlag_("census")},
+        {"census_mirror_check", "-census with -fasta", getFlag_("census") && !getStringOption_("fasta").empty()},
         {"census_sorted_out", "-census_score", getFlag_("census") && getFlag_("census_score")},
     };
     for (const IgnoredOption& r : ignored)
@@ -2707,7 +2707,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   FASTag::Census::runColumns().score = census_score_on;
   // -census_mirror_check (opt-in): fold a spectrum whose database-oriented
   // tags place the same residues as mirror images (Census::mirrorConflict).
-  const bool census_mirror_on = getFlag_("census") && getFlag_("census_mirror_check");
+  // Without -fasta no tag has a database orientation: the switch is not read
+  // (the ignored-option warning says so) and adds no summary row.
+  const bool census_mirror_on = getFlag_("census") && getFlag_("census_mirror_check") && !getStringOption_("fasta").empty();
 
   // Subsampling selection. The mask is exact for every input -- it is built
   // over the spectrum indices up front. The count over ALL input spectra,
@@ -4704,17 +4706,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // tag is the other lower bound.
         // -census_mirror_check: two database orientations that place the
         // same residues as mirror images cannot both be right; the spectrum
-        // is folded as if an orientation were unresolved.
+        // is folded as if an orientation were unresolved, and res_cover is
+        // never above its count as placed (Census::mirrorFoldedCover).
         if (census_mirror_on && !cres_folded && FASTag::Census::mirrorConflict(cres, cres_blk))
         {
-          cres_folded = true;
-          cres_exact = false;
+          crow.res_cover = FASTag::Census::mirrorFoldedCover(cres, cres_blk, cmax_len);
           crow.mirror_folded = true;
+          cres_exact = false;
         }
-        if (cres_folded)
-          for (const FASTag::Census::SpanBlock& b : cres_blk)
-            FASTag::Census::foldResidueSpans(cres, b.first, b.last, b.axis);
-        crow.res_cover = FASTag::Census::resCoverLowerBound(cres, cmax_len);
+        else
+        {
+          if (cres_folded)
+            for (const FASTag::Census::SpanBlock& b : cres_blk)
+              FASTag::Census::foldResidueSpans(cres, b.first, b.last, b.axis);
+          crow.res_cover = FASTag::Census::resCoverLowerBound(cres, cmax_len);
+        }
         crow.res_cover_exact = cres_exact;
       }
       const size_t pre = FASTag::Census::bestTag(cpre);

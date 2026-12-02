@@ -240,6 +240,17 @@ paste "$r/census.tsv" "$d/census.tsv" | awk -F'\t' 'NR > 1 && ($22 != $47 || $23
 mf=$(summary "$d/summary.tsv" mirror_folded)
 case $mf in ''|*[!0-9]*) fail "-census_mirror_check: summary mirror_folded is '$mf'" ;; esac
 [ "$(summary "$r/summary.tsv" mirror_folded)" = MISSING ] || fail "the summary has mirror_folded without the switch"
+# The fixture has spectra the check folds (11 at these settings, 1d0ee3f0) and
+# at least one census row it changes: the switch is exercised, not a no-op.
+[ "$mf" -gt 0 ] || fail "-census_mirror_check folded no spectrum of the fixture; the block proves nothing"
+cmp -s "$r/census.tsv" "$d/census.tsv" && fail "-census_mirror_check changed no census row of the fixture"
+# Without -fasta the switch is not read: a warning, and the census as without it.
+run "$d/log2" -in "$IN" -out "$d/nofasta.tsv" -census -census_mirror_check ${ARGS[@]+"${ARGS[@]}"}
+grep -q -- "-census_mirror_check is only read for -census with -fasta" "$d/log2" \
+  || fail "no warning for -census_mirror_check without -fasta"
+cmp -s "$TMP/on/tags.census.tsv" "$d/nofasta.census.tsv" || fail "-census_mirror_check without -fasta changed the census"
+cmp -s "$TMP/on/tags.census_summary.tsv" "$d/nofasta.census_summary.tsv" \
+  || fail "-census_mirror_check without -fasta changed the census summary"
 awk -F'\t' '!($1 == "census" && $2 == "mirror_folded")' "$d/summary.tsv" | cmp -s - "$r/summary.tsv" \
   || fail "-census_mirror_check changed a summary row other than mirror_folded"
 

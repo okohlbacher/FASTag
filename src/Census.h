@@ -569,9 +569,12 @@ namespace FASTag::Census
     @brief How far two reads of one residue boundary may lie apart (SpanBlock::tol).
 
     A boundary is the difference of two fragment masses, each off by up to
-    the fragment tolerance, and a mirrored one also carries the precursor
-    mass: twice the fragment tolerance at the precursor mass, for a Da
-    tolerance times the fragment charge.
+    the fragment tolerance: twice the fragment tolerance (at the precursor
+    mass for ppm; for Da times the fragment charge). The precursor error
+    cancels in the mirrored comparison (the axis and nterm_mass move together).
+    Two reads of one boundary can lie up to twice this apart; the tighter
+    bound only misses conflicts (the spectrum then stays as without the
+    switch). On PXD000001 (20 ppm) twice the tolerance changed nothing.
 
     @param[in] frag_tol Fragment tolerance.
     @param[in] ppm Whether @p frag_tol is in ppm.
@@ -624,6 +627,29 @@ namespace FASTag::Census
   }
 
   /**
+    @brief res_cover of a spectrum folded by -census_mirror_check: never above the count as placed.
+
+    Folds every block (foldResidueSpans) and counts; residueCover's midpoint
+    rule can count a folded list higher than the placed one (a mis-placed
+    tag's residues straddle others differently once folded), so the result
+    is the smaller of the two counts and the switch never raises res_cover.
+
+    @param[in,out] spans Residue intervals, the tags at their exact placement; folded in place.
+    @param[in] blocks Each tag's span block.
+    @param[in] max_len The longest reported tag (residues).
+    @return min(resCoverLowerBound(placed), resCoverLowerBound(folded)).
+  */
+  inline std::size_t mirrorFoldedCover(std::vector<std::pair<double, double>>& spans,
+                                       const std::vector<SpanBlock>& blocks, std::size_t max_len)
+  {
+    static thread_local std::vector<std::pair<double, double>> placed;
+    placed = spans;
+    const std::size_t as_placed = resCoverLowerBound(placed, max_len);
+    for (const SpanBlock& b : blocks) foldResidueSpans(spans, b.first, b.last, b.axis);
+    return std::min(as_placed, resCoverLowerBound(spans, max_len));
+  }
+
+  /**
     @brief Whether two database-oriented tags of a spectrum place the same residues as mirror images.
 
     A -fasta match gives a tag its orientation (addResidueSpans): forward a y
@@ -640,7 +666,10 @@ namespace FASTag::Census
     tolerances) and more than it shares as placed: one of
     the two orientations is then wrong, and which one is not known. A b and a
     y read of the same residues, both placed right, share their residues as
-    placed and do not conflict.
+    placed and do not conflict. Known limit: a peptide that is itself a mass
+    mirror over the stretch (LTDMMDVP: DMMD, and LT = VP + H2O) makes two right
+    reads that overlap by one residue conflict; the fold then under-counts
+    (a lower bound, as documented).
 
     @param[in] spans Residue intervals, the known tags at their exact placement.
     @param[in] blocks Each tag's span block.

@@ -824,6 +824,46 @@ int main(int argc, char** argv)
       const auto b2 = blocks(all2, {{at(1, 2), true}, {mirrored(1, 2), true}}, axis);
       CHECK(C::mirrorConflict(all2, b2), "two mirrored residues are not a mirror conflict");
     }
+    {
+      // Review r1 (kimi): folding can raise residueCover (5 placed, 6 folded);
+      // mirrorFoldedCover never goes above the count as placed.
+      const double ax = 1235.55458;
+      Spans all = {{863.41122, 920.43268}, {750.32716, 863.41122}, {564.24785, 750.32716}, {427.18894, 564.24785},
+                   {485.22742, 671.30673}, {671.30673, 808.36564}, {808.36564, 911.37483}, {911.37483, 1039.43341}};
+      std::vector<C::SpanBlock> b(2);
+      b[0].first = 0; b[0].last = 4; b[1].first = 4; b[1].last = 8;
+      for (auto& k : b) { k.axis = ax; k.known = true; k.tol = 0.05; }
+      CHECK(C::mirrorConflict(all, b), "the review's increase case is not a mirror conflict");
+      Spans placed = all;
+      const std::size_t before = C::resCoverLowerBound(placed, 4);
+      Spans folded = all;
+      for (const auto& k : b) C::foldResidueSpans(folded, k.first, k.last, k.axis);
+      const std::size_t raw = C::resCoverLowerBound(folded, 4);
+      const std::size_t got = C::mirrorFoldedCover(all, b, 4);
+      CHECK(raw > before, "the review's case no longer raises the folded count (%zu -> %zu): pick another", before, raw);
+      CHECK(got == before, "mirrorFoldedCover %zu, placed %zu, folded %zu", got, before, raw);
+    }
+    {
+      // Known limit (review r1, kimi): LTDMMDVP is a mass mirror (DMMD, LT =
+      // VP + H2O): TDMM (y, residues 2-5) and the b read MDVP (residues 5-8),
+      // both right, conflict; the fold under-counts but stays <= as placed.
+      const std::map<char, double> mm = {{'L', 113.08406}, {'T', 101.04768}, {'D', 115.02694}, {'M', 131.04049},
+                                         {'V', 99.06841},  {'P', 97.05276}};
+      const std::string q = "LTDMMDVP";
+      std::vector<double> Q(1, 0.0);
+      for (char c : q) Q.push_back(Q.back() + mm.at(c));
+      const double ax = Q.back() + 18.010565;
+      Spans all;
+      for (std::size_t r = 2; r <= 5; ++r) all.emplace_back(Q[r - 1], Q[r]);
+      for (std::size_t r = 5; r <= 8; ++r) all.emplace_back(Q[r - 1], Q[r]);
+      std::vector<C::SpanBlock> b(2);
+      b[0].first = 0; b[0].last = 4; b[1].first = 4; b[1].last = 8;
+      for (auto& k : b) { k.axis = ax; k.known = true; k.tol = 0.05; }
+      CHECK(C::mirrorConflict(all, b), "the LTDMMDVP known limit changed: update the doc in Census.h");
+      Spans placed = all;
+      const std::size_t before = C::resCoverLowerBound(placed, 4);
+      CHECK(before == 7 && C::mirrorFoldedCover(all, b, 4) <= before, "LTDMMDVP: placed %zu", before);
+    }
     C::Tally t;
     C::Row r;
     r.status = C::Status::PLACED;
