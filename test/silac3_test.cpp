@@ -244,6 +244,57 @@ int main()
     check(c.labels[2].pairs == 0 && std::fabs(c.labels[2].decoys - 0.5) < 1e-9, "decoys are the mean of the two decoy shifts");
   }
 
+  // 10. Format 4: a precursor without a charge is looked up at 2..5; the MS1 envelope picks the charge.
+  {
+    SP::Settings s4 = s;
+    s4.infer_charge = true;
+    for (int zt : {2, 3, 4})
+    {
+      const double M = 2100.95;
+      SP::Query q = query(M, zt, 100);
+      q.z = 0;  // stated: none
+      const auto ev = find({{M, zt, 100, 1e7}, {M + LYS8, zt, 100, 1e7}}, {q}, s4);
+      int chosen = 0, n_feat = 0;
+      for (const auto& e : ev)
+        if (e.feature)
+        {
+          ++n_feat;
+          chosen = e.z;
+          check(e.inferred, "the chosen candidate is marked inferred");
+          check(has(matches(e, s4), "Lys8 1 + 0"), "the Lys8 partner is found at the inferred charge " + std::to_string(zt));
+        }
+      check(n_feat == 1 && chosen == zt, "one candidate kept, at the true charge " + std::to_string(zt) + " (got " + std::to_string(chosen) + ")");
+      SP::Settings s1 = s4;
+      s1.features_min = 1;
+      const SP::Call c = SP::summarise(ev, s1, nullptr);
+      check(c.inferred == 1 && c.features == 1, "one inferred feature");
+    }
+    // without format 4 a chargeless precursor is not looked up
+    SP::Query q = query(2100.95, 3, 100);
+    q.z = 0;
+    SP::Finder f({q}, s);
+    check(f.chargeless() == 0 && f.lowCharge() == 1, "format 3: z = 0 is left out");
+  }
+
+  // 11. Format 4: an Arg6-window partner at heavy proline's 6.0138 Da is pro6, at 6.0201 Da Arg6.
+  {
+    SP::Settings s4 = s;
+    s4.split_pro = true;
+    s4.features_min = 1;
+    s4.pairs_min = 1;
+    s4.decoy_ratio = 1;
+    s4.rate_min = 0;
+    const double M = 1700.85, PRO6 = 6.013809;
+    const auto evp = find({{M, 2, 100, 1e7}, {M + PRO6, 2, 100, 1e7}}, {query(M, 2, 100)}, s4);
+    const auto eva = find({{M, 2, 100, 1e7}, {M + ARG6, 2, 100, 1e7}}, {query(M, 2, 100)}, s4);
+    check(has(matches(evp[0], s4), "Arg6 1 + 0") && has(matches(eva[0], s4), "Arg6 1 + 0"), "both are Arg6-window matches");
+    const SP::Call cp = SP::summarise(evp, s4, nullptr), ca = SP::summarise(eva, s4, nullptr);
+    check(cp.labels[1].pro6 == 1 && cp.labels[1].pairs == 0, "6.0138 Da: pro6, not an Arg6 pair");
+    check(ca.labels[1].pro6 == 0 && ca.labels[1].pairs == 1, "6.0201 Da: an Arg6 pair");
+    const SP::Call c3 = SP::summarise(evp, [&] { SP::Settings x = s4; x.split_pro = false; return x; }(), nullptr);
+    check(c3.labels[1].pairs == 1, "format 3 counts it as Arg6");
+  }
+
   // 8. 1+ precursors are not looked up.
   {
     const double M = 900.4;

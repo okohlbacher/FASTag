@@ -919,13 +919,14 @@
       "name": "label_format",
       "type": "string",
       "default": "1",
-      "description": "Format of -label_out: '1' (1.16) or '2', which appends the y1-anchored and reversed-b routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L) and a call per SILAC label (Lys4, Arg6, Lys8, Arg10) with a Wilson 95% interval; '3' appends to that SILAC pairs of MS1 isotope envelopes at the MS2 precursors (n x the label mass / charge, co-eluting, same shape and ion mobility) with decoy shifts and a call per label. Experimental, not validated on held-out data",
+      "description": "Format of -label_out: '1' (1.16) or '2', which appends the y1-anchored and reversed-b routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L) and a call per SILAC label (Lys4, Arg6, Lys8, Arg10) with a Wilson 95% interval; '3' appends to that SILAC pairs of MS1 isotope envelopes at the MS2 precursors (n x the label mass / charge, co-eluting, same shape and ion mobility) with decoy shifts and a call per label; '4' as '3' with the charge of a precursor that states none inferred from its MS1 envelope and Arg6 pairs that look like heavy proline made from Arg10 counted apart. Experimental, not validated on held-out data",
       "required": false,
       "toppAdvanced": true,
       "choices": [
         "1",
         "2",
-        "3"
+        "3",
+        "4"
       ]
     },
     {

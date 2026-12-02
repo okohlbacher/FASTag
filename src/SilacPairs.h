@@ -142,6 +142,10 @@ namespace FASTag::SilacPairs
     double im = -1;        ///< 1/K0 of the precursor (V s/cm2); < 0 when there is none
     std::uint8_t ends = 0; ///< EndFlags
     std::uint8_t y1 = 0;   ///< y1Flags() of the MS2
+    // format 4: a precursor without a charge (z = 0) is looked up at every charge 2..z_infer_max; the candidates
+    // share a group, and the MS1 envelope decides (Finder::finish()).
+    std::uint32_t group = 0;   ///< > 0: one of the charge candidates of one MS2
+    bool inferred = false;     ///< the charge is a candidate, not stated
   };
 
   /// The constants. Development values (PXD067551, PXD045734); not fitted on held-out data.
@@ -171,6 +175,12 @@ namespace FASTag::SilacPairs
     double ends_share_min = 0.8;     ///< heavy-only by tag ends: format-2 share
     double ends_ci_low_min = 0.5;    ///< ... and its Wilson lower bound
     bool keep_candidates = false;    ///< development: keep every candidate shift's measures (dump())
+    // ---- format 4 (silac4, development) ----
+    bool infer_charge = false;       ///< look up precursors without a charge at each charge 2..z_infer_max
+    int z_infer_max = 5;
+    double half_max = 0.25;          ///< a candidate charge z fails when the half-spacing position (C/(2z)) carries
+                                     ///< >= this x the larger of its first two isotope peaks (the true charge is 2z or more)
+    bool split_pro = false;          ///< Arg6: pairs that look like heavy proline made from Arg10 are counted apart (pro6)
   };
 
   /// One shift (index 1..NUM_SHIFTS-1; 0 is the precursor's own envelope).
@@ -216,6 +226,9 @@ namespace FASTag::SilacPairs
     double rt = 0, im = -1;
     std::uint8_t ends = 0;
     std::uint8_t y1 = 0;
+    std::uint32_t group = 0;  ///< Query::group
+    bool inferred = false;    ///< the charge was inferred (and chosen) from the MS1 envelope
+    double pmax = 0, half = 0;  ///< larger of the first two isotope sums; sum at the half-spacing position
     std::size_t scans = 0;    ///< MS1 scans in its window
     std::vector<Match> matches;
     std::vector<Candidate> candidates;  ///< Settings::keep_candidates only
@@ -232,6 +245,8 @@ namespace FASTag::SilacPairs
     std::array<std::array<std::uint32_t, NUM_ISO>, NUM_SHIFTS> both{};
     /// The precursor's own envelope per scan, in scan order.
     std::vector<std::array<float, NUM_ISO>> x;
+    /// Charge candidates (Query::inferred): sum at the stated m/z + C/(2z).
+    double half = 0;
     /// [shift][iso]: intensity and intensity x m/z within centroid_ppm (the measured position).
     std::array<std::array<double, NUM_ISO>, NUM_SHIFTS> wy{}, wmz{};
   };
@@ -288,6 +303,8 @@ namespace FASTag::SilacPairs
     std::size_t ms1Im() const { return ms1_im_; }
     /// Queries left out for a charge below Settings::z_min.
     std::size_t lowCharge() const { return low_charge_; }
+    /// Format 4: MS2 precursors without a charge that were looked up at candidate charges.
+    std::size_t chargeless() const { return chargeless_; }
     /// Queries left out without a finite retention time or m/z.
     std::size_t badRt() const { return bad_rt_; }
     /// The evaluations, in the queries' retention-time order (after finish()).
@@ -302,7 +319,7 @@ namespace FASTag::SilacPairs
     std::size_t next_ = 0;
     std::vector<std::unique_ptr<Open>> open_;
     std::vector<Evaluated> done_;
-    std::size_t ms1_ = 0, ms1_im_ = 0, low_charge_ = 0, bad_rt_ = 0;
+    std::size_t ms1_ = 0, ms1_im_ = 0, low_charge_ = 0, bad_rt_ = 0, chargeless_ = 0;
   };
 
   /// One label of the format-3 call.
@@ -321,6 +338,7 @@ namespace FASTag::SilacPairs
     std::string ends_check;         ///< pass, fail (share below Settings::ends_agree_min), few (below Settings::ends_min)
     std::size_t y1_confirm = 0, y1_contradict = 0;  ///< heavy-form MS2 of pairs showing the heavy y1 only / the light y1 only
     std::string y1_check;           ///< pass, fail (confirm share below Settings::y1_confirm_min), few (below Settings::y1_min)
+    std::size_t pro6 = 0;           ///< format 4, Arg6: de-duplicated pairs set apart as heavy proline (Settings::split_pro)
     double shift_median = -1;       ///< median measured mass difference of the pairs (Da); < 0 without pairs
     std::string call;               ///< present, not_detected, not_assessable
     std::string basis;              ///< ms1_pairs, tag_ends (heavy only), or "-"
@@ -333,6 +351,8 @@ namespace FASTag::SilacPairs
     std::size_t queries = 0;        ///< MS2 precursors with a charge
     std::size_t no_charge = 0;      ///< MS2 precursors without one (not queried)
     std::size_t low_charge = 0;     ///< MS2 precursors below Settings::z_min (not queried)
+    std::size_t inferred = 0;       ///< format 4: features whose charge was inferred from the MS1 envelope
+    int format = 3;                 ///< 3 or 4 (rows: format row, run section silac3 or silac4)
     std::size_t ms1 = 0, ms1_im = 0;
     std::size_t features = 0;       ///< de-duplicated precursor envelopes found
     std::string ms1_source;         ///< where MS1 came from, or why there is none
@@ -351,6 +371,9 @@ namespace FASTag::SilacPairs
     @return The call (queries, no_charge, ms1 and ms1_source are left for the caller).
   */
   Call summarise(const std::vector<Evaluated>& ev, const Settings& s, const Digest::Silac2Call* ends);
+
+  /// Format 4: an Arg6 match that looks like heavy proline made from Arg10 (measured shift, Arg10 chain, R+10 y1).
+  bool proLike(const Evaluated& e, const Match& m, const Shift& sf, const std::array<Shift, NUM_SHIFTS>& sh);
 
   /// The call when there is no MS1 to read (@p source says why).
   Call noMs1(const std::string& source);

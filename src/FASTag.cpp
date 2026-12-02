@@ -1551,9 +1551,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     // 1.17 silac2 (format 2) and silac3 (format 3: format 2 plus MS1 precursor pairs)
     const std::string lf = getStringOption_("label_format");
-    digest_settings.label_format = lf == "3" ? 3 : lf == "2" ? 2 : 1;
+    digest_settings.label_format = lf == "4" ? 4 : lf == "3" ? 3 : lf == "2" ? 2 : 1;
   }
-  const bool silac3_on = label_on && digest_settings.label_format == 3;
+  const bool silac3_on = label_on && digest_settings.label_format >= 3;  // formats 3 and 4 (MS1 pairs)
+  const bool silac4_on = label_on && digest_settings.label_format == 4;
   digest_settings.low_resolution = !p.tol_ppm;
   FD::ModelTable protease_models;
   const std::string digest_models = getStringOption_("digest_models");
@@ -5251,7 +5252,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         else if (spec.getMSLevel() == 2 && !spec.getPrecursors().empty())
         {
           const Precursor& pc = spec.getPrecursors().front();
-          if (pc.getCharge() > 0 && std::isfinite(pc.getMZ()) && pc.getMZ() > 0)
+          // format 4 also looks up a precursor without a charge (its charge is inferred from MS1)
+          if ((pc.getCharge() > 0 || (silac4_on && pc.getCharge() == 0)) && std::isfinite(pc.getMZ()) && pc.getMZ() > 0)
           {
             FASTag::SilacPairs::Query sq;
             sq.mz = pc.getMZ();
@@ -5450,9 +5452,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // time order past the MS2 precursors. Bruker runs stream their MS1 frames
   // in a read of their own (the loop loaded MS2 only). Only -label_out reads it.
   namespace SP = FASTag::SilacPairs;
-  const SP::Settings s3_settings = [] {
+  const SP::Settings s3_settings = [silac4_on] {
     SP::Settings st;
     st.keep_candidates = std::getenv("FASTAG_SILAC3_DUMP") != nullptr;
+    st.infer_charge = st.split_pro = silac4_on;
     // Development only (not an interface): FASTAG_SILAC3_SET="key=value,..."
     // overrides the numeric constants for tuning on development data.
     if (const char* ov = std::getenv("FASTAG_SILAC3_SET"))
@@ -5511,6 +5514,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     SP::Finder finder(std::move(qs), s3_settings);
     size_t s3_unreadable = 0;
     s3_head.low_charge = finder.lowCharge() + finder.badRt();
+    s3_head.no_charge += finder.chargeless();  // format 4: looked up at candidate charges, counted as no_charge too
     s3_head.queries = n_queries - s3_head.low_charge;
     std::vector<double> f_mz;
     std::vector<float> f_in, f_im;
@@ -7069,7 +7073,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         rows.insert(rows.end(), s2.begin(), s2.end());
       }
       // ---- 1.17 silac3: -label_format 3, the format-2 rows, then the MS1 pairs ----
-      if (digest_settings.label_format == 3)
+      if (digest_settings.label_format >= 3)
       {
         const FD::Silac2Call c2 = FD::silac2Call(tc, digest_settings);
         const auto s2 = FD::silac2Rows(c2, tc, digest_settings);
@@ -7080,6 +7084,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         if (s3_ms1_read && s3_head.ms1 == 0) c3.ms1_source = s3_head.ms1_source;
         c3.queries = s3_head.queries;
         c3.no_charge = s3_head.no_charge;
+        c3.format = digest_settings.label_format;
         c3.low_charge = s3_head.low_charge;
         c3.ms1 = s3_head.ms1;
         c3.ms1_im = s3_head.ms1_im;
