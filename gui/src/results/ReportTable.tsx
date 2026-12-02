@@ -21,7 +21,7 @@ import { evidenceText, isKitCallKey, kitCallOf, reporterChannels, unassessedKits
 import { SHIFT_MIN_DA, shortlistFacts } from './overview'
 import { UnshiftedLine, listedGap } from './unshifted'
 import TriageOverview, { NO_IDS } from './TriagePanel'
-import { OBSERVED_SHARE, QC_HOW_TO_READ, prose, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, ionCurrentRows, psmRows, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumTypes } from './qcModel'
+import { OBSERVED_SHARE, QC_HOW_TO_READ, prose, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, ionCurrentRows, psmRows, runLevelRows, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumTypes } from './qcModel'
 import { BarChart, ResolutionChart, StackChart } from './QcCharts'
 import { QC_SECTION, QC_TILE_SECTION, focusHeading } from './tileLinks'
 import { IconChevron } from '../icons'
@@ -447,6 +447,7 @@ function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; s
       kit: kitLine(rows, summary),
       ion: ionCurrentRows(rows),
       psm: psmRows(rows),
+      run: runLevelRows(rows),
       groups: valueGroups(rows, qcLines(rows), said)
     }
   }, [rows, summary, spectrumTypes])
@@ -565,6 +566,20 @@ function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; s
             </section>
           )}
         </div>
+      )}
+      {model.run.length > 0 && (
+        <section className="qc-block" aria-label="Run">
+          <h3 className="section-label" id={QC_SECTION.run}>Run</h3>
+          <dl className="qc-ion">
+            {model.run.map((m) => (
+              <div key={m.key} title={m.title}>
+                <dt>{m.label}</dt>
+                <dd className={m.reason ? 'muted' : undefined}>{m.reason ? `n/a: ${m.reason}` : m.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="qc-notes">Measured over the spectra read; a run read in part (subsampled) gives no duration, rate, cycle time or empty count.</p>
+        </section>
       )}
       {model.ion.length > 0 && (
         <section className="qc-block" aria-label="Ion current">

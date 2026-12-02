@@ -11,6 +11,15 @@ const tile = (page: Page, name: string) => row(page).getByRole('region', { name,
 /// The value of a tile of the QC page's summary strip.
 const qcValue = (page: Page, label: string) => page.locator('.qc-tiles .stat', { has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd').first()
 
+/// The run-level rows of qc_version 5, as the CLI writes them.
+const RUN_ROWS =
+  'qc\trun_duration\t4716.000000000007\t132\tThe run duration.\n' +
+  'qc\tms2_rate\t1.5267175572519072\t120\tMS2 per second.\n' +
+  'qc\tempty_ms2\t0\t120\tEmpty MS2.\n' +
+  'qc\tpeak_density_median_ms2\t25\t120\tMedian peaks.\n' +
+  'qc\tinjection_time_median_ms1\tn/a\t0\tThe median ion injection time is not given: no MS1 states an injection time.\n' +
+  'qc\tinjection_time_median_ms2\t54\t120\tMS2 injection.\n' +
+  'qc\tcycle_time_median_ms1\t6.6\t11\tMS1 cycle.\n'
 /// The rows of the opt-in PSM estimate (FASTag RunQC.cpp), as the CLI writes them.
 const PSM_ROWS =
   'qc\tpsm_estimate_class\tFTMS\t139\tThe calibration class.\n' +
@@ -20,13 +29,13 @@ const PSM_ROWS =
   'qc\tpsm_estimate_calibration\tqcval-g3-00c7eeaf\t-\tThe calibration version.\n' +
   'qc\tpsm_estimate_validated\t0\t-\tThe class has not passed the preregistered validation (yet).\n'
 
-async function runQc(page: Page, psm = false): Promise<void> {
+async function runQc(page: Page, psm = false, run = false): Promise<void> {
   await openApp(page, 'gate')
-  if (psm)
+  if (psm || run)
     await page.evaluate((rows) => {
       const m = (window as unknown as { __fastagE2E: { mock: { reportFiles: Record<string, string> } } }).__fastagE2E.mock
       m.reportFiles['/data/run01.qc.tsv'] += (m.reportFiles['/data/run01.qc.tsv'].endsWith('\n') ? '' : '\n') + rows
-    }, PSM_ROWS)
+    }, (run ? RUN_ROWS : '') + (psm ? PSM_ROWS : ''))
   await chooseTask(page, 'Run QC')
   await toStep(page, 'Inputs')
   await page.getByRole('button', { name: 'Choose file…' }).click()
@@ -133,4 +142,17 @@ test('the PSM estimate is a tile only when the report has its rows, labelled as 
   await expect(page.locator('#qc-sec-psm')).toBeFocused()
   // The section holds the value the tile says.
   await expect(page.getByRole('region', { name: 'PSM estimate' })).toContainText('52')
+})
+
+test('the run tiles (qc_version 5) show duration, injection time and peaks, and open the Run section', async ({ page }) => {
+  await runQc(page)
+  await expect(tile(page, 'Run duration')).toHaveCount(0)
+  await runQc(page, false, true)
+  await expect(tile(page, 'Run duration').locator('.tile-value')).toHaveText('1 h 19 min')
+  await expect(tile(page, 'Run duration').locator('.tile-note')).toHaveText('MS2 rate 1.53 per s · MS1 every 6.6 s')
+  await expect(tile(page, 'Injection time (median)').locator('.tile-value')).toHaveText('MS1 n/a · MS2 54 ms')
+  await expect(tile(page, 'Peaks per MS2').locator('.tile-value')).toHaveText('25 (median)')
+  await tile(page, 'Run duration').getByRole('button').press('Enter')
+  await expect(page.locator('#qc-sec-run')).toBeFocused()
+  await expect(page.getByRole('region', { name: 'Run', exact: true })).toContainText('1 h 19 min')
 })

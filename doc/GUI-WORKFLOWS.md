@@ -643,7 +643,8 @@ Changes after the second review, beyond the table edits above:
   the tiles of the reports the run asked for, plus MS2 spectra and tags;
   a run with a QC report also shows a Run QC row (share of MS2 with a strong
   tag, precursor charge mix, instrument and serial, profile or centroided, ion
-  current, kit and redundancy when the report has them, the PSM estimate only
+  current, run duration with MS2 rate and cycle time, injection times, peaks per MS2
+  (the run-level rows of qc_version 5), kit and redundancy when the report has them, the PSM estimate only
   when its rows are there, labelled "estimate, opt-in"): read from the QC TSV,
   no verdict or colour of good and poor (owner decision 2), a value the report
   does not give reads n/a with its reason, each tile opens its section of the QC

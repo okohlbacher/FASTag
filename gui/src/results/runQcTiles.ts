@@ -20,6 +20,7 @@ import {
   PSM_KEYS,
   psmReason,
   psmRows,
+  runLevelRows,
   prose,
   sci,
   shortTime,
@@ -176,6 +177,56 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
       title: ion.length ? ion.map((m) => `${m.label}: ${m.value}${m.reason ? ` (${m.reason})` : ''}`).join('; ') + '.' : (why ?? ''),
       section: QC_SECTION.ion
     })
+  }
+
+  // ---- run duration, injection time, peaks per MS2 (qc_version 5; left out of an older report)
+  {
+    const run = runLevelRows(list)
+    const m = (k: string): (typeof run)[number] | undefined => run.find((x) => x.key === k)
+    const val = (k: string): string => m(k)?.value ?? 'n/a'
+    const dur = m('run_duration')
+    if (dur) {
+      const rate = m('ms2_rate')
+      const cyc = m('cycle_time_median_ms1')
+      const sub = dur.reason ? dur.reason : [rate && !rate.reason ? `MS2 rate ${rate.value}` : null, cyc && !cyc.reason ? `MS1 every ${cyc.value}` : null].filter(Boolean).join(' · ')
+      out.push({
+        id: 'rq-duration',
+        label: 'Run duration',
+        value: dur.value,
+        ...(sub ? { sub } : {}),
+        ...(dur.reason ? { na: dur.reason } : {}),
+        title: [dur, rate, cyc].filter(Boolean).map((x) => `${x!.label}: ${x!.reason ? `n/a (${x!.reason})` : x!.value}.`).join(' '),
+        section: QC_SECTION.run
+      })
+    }
+    const i1 = m('injection_time_median_ms1')
+    const i2 = m('injection_time_median_ms2')
+    if (i1 || i2) {
+      const both = (!i1 || i1.reason) && (!i2 || i2.reason)
+      const why = both ? ((i2 ?? i1)!.reason ?? null) : null
+      out.push({
+        id: 'rq-injection',
+        label: 'Injection time (median)',
+        value: both ? 'n/a' : `MS1 ${val('injection_time_median_ms1')} · MS2 ${val('injection_time_median_ms2')}`,
+        ...(why ? { na: why, sub: why } : {}),
+        title: [i1, i2].filter(Boolean).map((x) => `${x!.label}: ${x!.reason ? `n/a (${x!.reason})` : x!.value}.`).join(' '),
+        section: QC_SECTION.run
+      })
+    }
+    const pk = m('peak_density_median_ms2')
+    if (pk) {
+      const empty = m('empty_ms2')
+      const sub = pk.reason ? pk.reason : empty && !empty.reason ? `${empty.value} empty MS2 spectra` : undefined
+      out.push({
+        id: 'rq-peaks',
+        label: 'Peaks per MS2',
+        value: pk.reason ? 'n/a' : `${pk.value} (median)`,
+        ...(sub ? { sub } : {}),
+        ...(pk.reason ? { na: pk.reason } : {}),
+        title: [pk, empty].filter(Boolean).map((x) => `${x!.label}: ${x!.reason ? `n/a (${x!.reason})` : x!.value}.`).join(' '),
+        section: QC_SECTION.run
+      })
+    }
   }
 
   // ---- isobaric kit (when the report has reporter rows)

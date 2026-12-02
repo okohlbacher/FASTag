@@ -3,7 +3,7 @@
 // only some reports have, and that no tile makes a verdict (owner decision 2).
 import { describe, expect, it } from 'vitest'
 import pxd from '../fixtures/cli-dev/pxd000001-qc/run.qc.tsv?raw'
-import { naReason, sci } from './qcModel'
+import { durationText, naReason, sci } from './qcModel'
 import { PSM_KEYS, runQcTiles, type RunQcTile } from './runQcTiles'
 import { QC_SECTION } from './tileLinks'
 
@@ -88,6 +88,46 @@ describe('the ion current (format 4)', () => {
     expect(sci(0.5)).toBe('0.5')
     expect(naReason('X is not given: an mzPeak input keeps no MS1 peaks.')).toBe('An mzPeak input keeps no MS1 peaks')
     expect(naReason('X is 5.')).toBeNull()
+  })
+})
+
+const RUN5: [string, string, string, string][] = [
+  ['qc_version', '5', '-', 'The qc section follows format 5.'],
+  ['run_duration', '4716.000000000007', '132', 'The run duration.'],
+  ['ms2_rate', '1.5267175572519072', '120', 'MS2 per second.'],
+  ['empty_ms2', '3', '120', 'Empty MS2.'],
+  ['peak_density_median_ms2', '25', '120', 'Median peaks.'],
+  ['injection_time_median_ms1', '12.5', '11', 'MS1 injection.'],
+  ['injection_time_median_ms2', '54.000001', '120', 'MS2 injection.'],
+  ['cycle_time_median_ms1', '6.600000000000005', '11', 'MS1 cycle.']
+]
+describe('the run-level tiles (qc_version 5)', () => {
+  const ts = runQcTiles(tsv([['tag_yield', '0.5', '10', 'x'], ...RUN5]))
+  it('says duration with the MS2 rate and cycle time, injection times, peaks per MS2', () => {
+    expect(tile(ts, 'rq-duration')).toMatchObject({ value: '1 h 19 min', sub: 'MS2 rate 1.53 per s · MS1 every 6.6 s', section: QC_SECTION.run })
+    expect(tile(ts, 'rq-injection')).toMatchObject({ value: 'MS1 12.5 ms · MS2 54 ms' })
+    expect(tile(ts, 'rq-peaks')).toMatchObject({ value: '25 (median)', sub: '3 empty MS2 spectra' })
+  })
+  it('is left out of an older report', () => {
+    const old = runQcTiles(tsv([['tag_yield', '0.5', '10', 'x']]))
+    expect(old.map((t) => t.id).filter((i) => /duration|injection|peaks/.test(i))).toEqual([])
+  })
+  it('a subsampled run and an input with no injection times say why', () => {
+    const why = 'The run duration is not given: the spectra were subsampled, so it would be the sample\'s.'
+    const inj = 'The median ion injection time is not given: no MS1 states an injection time.'
+    const t2 = runQcTiles(tsv([['run_duration', 'n/a', '-', why], ['ms2_rate', 'n/a', '-', why], ['injection_time_median_ms1', 'n/a', '0', inj], ['injection_time_median_ms2', 'n/a', '0', inj], ['peak_density_median_ms2', '25', '10', 'x']]))
+    expect(tile(t2, 'rq-duration')).toMatchObject({ value: 'n/a', na: "The spectra were subsampled, so it would be the sample's", sub: "The spectra were subsampled, so it would be the sample's" })
+    expect(tile(t2, 'rq-injection')).toMatchObject({ value: 'n/a', na: 'No MS1 states an injection time' })
+    expect(tile(t2, 'rq-peaks').sub).toBeUndefined()
+  })
+  it('durations', () => {
+    expect(durationText(78.6000007)).toBe('78.6 s')
+    expect(durationText(725)).toBe('12 min 5 s')
+    expect(durationText(7199)).toBe('2 h 0 min')
+    expect(durationText(3600)).toBe('1 h 0 min')
+  })
+  it('no verdict', () => {
+    for (const t of ts) expect(`${t.value} ${t.sub ?? ''} ${t.title}`).not.toMatch(/\b(good|poor|bad|pass|fail|low|high)\b/i)
   })
 })
 
