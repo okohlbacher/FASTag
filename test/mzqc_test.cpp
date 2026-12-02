@@ -22,10 +22,12 @@
 #include <OpenMS/KERNEL/MSSpectrum.h>
 #include <OpenMS/METADATA/Acquisition.h>
 
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <string>
@@ -688,6 +690,59 @@ namespace
     CHECK(std::isnan(mz.area_ms1) && std::isnan(mz.area) && std::isnan(mz.bpi_max) && mz.area_ms2 == 200, "mzPeak input");
   }
 
+  void testPsmEstimate()
+  {
+    namespace Q = FASTag::RunQC;
+    // The shipped table (FASTAG_DIGEST_DIR-independent: read from the source tree's data/digest).
+    const std::string dir = std::string(FASTAG_SOURCE_DIR) + "/data/digest/";
+    const Q::PsmCalibration cal = Q::loadPsmCalibration(dir + "psm_calibration.tsv");
+    CHECK(cal.error.empty() && cal.version == "qcval-g3-00c7eeaf" && cal.classes.size() == 3, "shipped table: %s",
+          cal.error.c_str());
+    for (const auto& k : cal.classes) CHECK(!k.validated, "%s not validated yet", k.name.c_str());
+    std::array<std::uint64_t, Q::ANALYZER_COUNT> by{};
+    const auto idx = [](Q::Analyzer a) { return static_cast<std::size_t>(a); };
+    by[idx(Q::Analyzer::FTMS)] = 1000;
+    Q::PsmEstimate e = Q::psmEstimate(by, 1000, 400, "Q Exactive", false, cal);
+    // 400 * 0.515478 + 600 * 0.207943 = 206.1912 + 124.7658
+    CHECK(e.why.empty() && e.cls == "FTMS" && std::abs(e.estimate - (400 * 0.515478 + 600 * 0.207943)) < 1e-9 &&
+              std::abs(e.low - e.estimate / 8.150925) < 1e-9 && std::abs(e.high - e.estimate * 8.150925) < 1e-9 &&
+              std::abs(e.fraction - e.estimate / 1000) < 1e-12 && !e.validated,
+          "FTMS estimate %g", e.estimate);
+    by[idx(Q::Analyzer::ITMS)] = 112;  // 1000 of 1112: under 90 %
+    e = Q::psmEstimate(by, 1112, 400, "", false, cal);
+    CHECK(e.why == "mixed_ms2_analysers", "mixed: %s", e.why.c_str());
+    by[idx(Q::Analyzer::ITMS)] = 111;  // 1000 of 1111: 90 % exactly
+    e = Q::psmEstimate(by, 1111, 400, "", false, cal);
+    CHECK(e.why.empty() && e.cls == "FTMS", "90 %% is enough: %s", e.why.c_str());
+    std::array<std::uint64_t, Q::ANALYZER_COUNT> tof{};
+    tof[idx(Q::Analyzer::TOF)] = 50;
+    CHECK(Q::psmEstimate(tof, 50, 10, "", true, cal).cls == "timsTOF", "a Bruker .d is timsTOF");
+    CHECK(Q::psmEstimate(tof, 50, 10, "timsTOF Pro 2", false, cal).cls == "timsTOF", "a timsTOF model");
+    CHECK(Q::psmEstimate(tof, 50, 10, "Orbitrap Astral", false, cal).why == "no_calibration_Astral", "Astral");
+    CHECK(Q::psmEstimate(tof, 50, 10, "TripleTOF 6600", false, cal).why == "no_calibration_TOF", "another TOF");
+    std::array<std::uint64_t, Q::ANALYZER_COUNT> unk{};
+    unk[idx(Q::Analyzer::UNKNOWN)] = 5;
+    CHECK(Q::psmEstimate(unk, 5, 1, "", false, cal).why == "unknown_analyser", "MGF: unknown analyser");
+    CHECK(Q::psmEstimate(by, 0, 0, "", false, cal).why == "no_ms2", "no MS2");
+    // Tables that are refused.
+    const std::string tmp = (std::filesystem::temp_directory_path() / "fastag-psm-cal-test.tsv").string();
+    const auto table = [&](const std::string& text) {
+      std::ofstream(tmp) << text;
+      return Q::loadPsmCalibration(tmp);
+    };
+    CHECK(!table("class\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t0.5\t0.2\t8\t0\n").error.empty(), "no version");
+    CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\nFTMS\t0.5\t0.2\t8\n").error.empty(), "no validated column");
+    CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t1.5\t0.2\t8\t0\n").error.empty(), "p > 1");
+    CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t0.5\t0.2\t0.5\t0\n").error.empty(), "factor < 1");
+    const Q::PsmCalibration ok = table("# version: v1\r\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\textra\r\nITMS\t0.5\t0.1\t2\t1\tx\r\n");
+    CHECK(ok.error.empty() && ok.version == "v1" && ok.classes.size() == 1 && ok.classes[0].validated, "CRLF, extra column: %s",
+          ok.error.c_str());
+    CHECK(!Q::loadPsmCalibration("/no/such/psm_calibration.tsv").error.empty(), "missing file");
+    std::error_code ec;
+    std::filesystem::remove(tmp, ec);
+    CHECK(Q::psmEstimate(by, 1000, 400, "", false, Q::PsmCalibration{"", {}, "x"}).why == "calibration", "unreadable table");
+  }
+
   void testDate()
   {
     setEnv("SOURCE_DATE_EPOCH", "0");
@@ -723,6 +778,7 @@ int main()
   testPhase2();
   testCollectorExtras();
   testIonCurrent();
+  testPsmEstimate();
   testDate();
   if (failures)
   {

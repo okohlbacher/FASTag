@@ -14,6 +14,9 @@
 #   (i) the kit call reads the label mass of the tag ends: with a Da
 #       tolerance no label call (low_resolution), at 10 ppm too few tags;
 #       either way reporters_only, never "no tag ends were counted"
+#   (j) -qc_psm_estimate: its rows only with the flag (every other row and the
+#       tag TSV unchanged), the two-bin value and interval from ms2_tagged_e001
+#       and the shipped ITMS calibration, n/a for MGF and a missing table
 #   (h) run metadata: the fixture's instrument model, serial number
 #       (MS:1000529) and run startTimeStamp; MGF: all three n/a
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -125,5 +128,31 @@ n_mgf=$(grep -c '^BEGIN IONS' "$MGF")
 for k in instrument_model instrument_serial_number start_timestamp; do
   [ "$(qcv "$TMP/mqc.tsv" $k)" = "n/a" ] || fail "(h) MGF $k is $(qcv "$TMP/mqc.tsv" $k), not n/a"
 done
+
+# ---- (j) -qc_psm_estimate (opt-in): the rows only with the flag, the two-bin value from ms2_tagged_e001 ----
+grep -q '^qc.psm_estimate' "$TMP/on/qc.tsv" && fail "(j) psm_estimate rows without -qc_psm_estimate"
+run "$TMP/on/psm" -in "$IN" -out "$TMP/on/psm.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/on/qcpsm.tsv" -qc_psm_estimate
+awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 !~ /^psm_estimate/ { print }' "$TMP/on/qcpsm.tsv" > "$TMP/on/qcpsm.rest"
+awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" { print }' "$TMP/on/qc.tsv" > "$TMP/on/qc.rest"
+cmp -s "$TMP/on/qc.rest" "$TMP/on/qcpsm.rest" || fail "(j) the other rows change with -qc_psm_estimate"
+cmp -s "$TMP/on/tags.tsv" "$TMP/on/psm.tsv" || fail "(j) the tag TSV changes with -qc_psm_estimate"
+[ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_class)" = ITMS ] || fail "(j) class $(qcv "$TMP/on/qcpsm.tsv" psm_estimate_class)"
+[ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_validated)" = 0 ] || fail "(j) validated"
+[ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_calibration)" = qcval-g3-00c7eeaf ] || fail "(j) calibration version"
+t=$(qcv "$TMP/on/qcpsm.tsv" ms2_tagged_e001)
+n=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "tag_yield" { print $4 }' "$TMP/on/qcpsm.tsv")
+for k in psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction; do
+  got=$(qcv "$TMP/on/qcpsm.tsv" $k)
+  awk -v k=$k -v g="$got" -v t="$t" -v n="$n" 'BEGIN { e = t * 0.498515 + (n - t) * 0.130472
+    w = k == "psm_estimate" ? e : k == "psm_estimate_low" ? e / 7.600188 : k == "psm_estimate_high" ? e * 7.600188 : e / n
+    exit !(g + 0 > 0 && (g - w) / w < 1e-9 && (w - g) / w < 1e-9) }' || fail "(j) $k = $got (tagged $t of $n)"
+done
+# MGF: the analyser class is unknown, so no estimate, and a missing table is reported, not fatal.
+run "$TMP/m2" -in "$MGF" -out "$TMP/m2.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/mqcpsm.tsv" -qc_psm_estimate
+[ "$(qcv "$TMP/mqcpsm.tsv" psm_estimate)" = n/a ] || fail "(j) MGF estimate $(qcv "$TMP/mqcpsm.tsv" psm_estimate)"
+mkdir -p "$TMP/nodigest"
+FASTAG_DIGEST_DIR="$TMP/nodigest" "$BIN" -in "$IN" -out "$TMP/nd.tsv" "${LOOSE[@]}" -qc_out "$TMP/ndqc.tsv" -qc_psm_estimate > "$TMP/nd.log" 2>&1 \
+  || { cat "$TMP/nd.log" >&2; fail "(j) a missing calibration table made the run fail"; }
+qcd "$TMP/ndqc.tsv" psm_estimate | grep -q "calibration table could not be read" || fail "(j) missing table: $(qcd "$TMP/ndqc.tsv" psm_estimate)"
 
 echo "run_qc_cli_test: all checks passed"

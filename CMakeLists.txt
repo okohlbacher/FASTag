@@ -384,6 +384,8 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_models.tsv"
               # ---- 1.12 D: chemistry v2 (#3c-#3f; opt-in, unfitted until the DEV regeneration) ----
               "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_models_v2.tsv"
               "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_calibration.tsv"
+              # 1.18: the -qc_psm_estimate calibration (development; validated per class by G5).
+              "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/psm_calibration.tsv"
         DESTINATION share/FASTag/digest)
 # ---- 1.12 D: the -alkylation_proteome proteomes (#3g), beside the digest
 # data at <bin>/../share/FASTag/alkylation (flat layout: share-FASTag-alkylation).
@@ -525,6 +527,7 @@ if(FASTAG_BUILD_TESTS)
   # installs uv and requires it to pass.
   add_executable(mzqc_test test/mzqc_test.cpp)
   target_link_libraries(mzqc_test PRIVATE fastag_core)
+  target_compile_definitions(mzqc_test PRIVATE FASTAG_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME mzqc_test COMMAND mzqc_test)
   add_test(NAME mzqc_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc_cli_test.sh $<TARGET_FILE:FASTag>

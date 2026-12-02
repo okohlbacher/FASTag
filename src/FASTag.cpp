@@ -1559,6 +1559,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"digest_tag_min", "-digest_out", digest_on},
         {"digest_background_share", "-digest_out", digest_on},
         {"digest_window", "-digest_out, -label_out or -qc_out", count_on},
+        {"qc_psm_estimate", "-qc_out", !getStringOption_("qc_out").empty()},
         {"digest_silac_min", "-label_out", label_on},
         {"glyco_out", "-glyco", glyco_flag},
         {"glyco_min_fraction", "-glyco", glyco_flag},
@@ -3522,6 +3523,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     qc = std::make_unique<QC::Collector>(n_total, QC::InstrumentMap(run_imap), static_cast<size_t>(read_threads),
                                          p.frag_tol, p.tol_ppm);
     qc->setExtras(qc_mzqc);
+    // -qc_psm_estimate (opt-in): the two-bin estimate of identified MS2 from the
+    // shipped calibration (digest folder: psm_calibration.tsv), TSV rows only.
+    if (getFlag_("qc_psm_estimate"))
+    {
+      const std::string dir = digestDir_();
+      QC::PsmCalibration cal =
+          QC::loadPsmCalibration(dir.empty() ? std::string("psm_calibration.tsv") : dir + "/psm_calibration.tsv");
+      if (!cal.error.empty())
+        OPENMS_LOG_WARN << "-qc_psm_estimate: " << cal.error << "; the estimate is reported n/a." << std::endl;
+      qc->setPsmEstimate(std::move(cal), bruker_in);
+    }
   }
 
   const std::string proforma_fixed =
