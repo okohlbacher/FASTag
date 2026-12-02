@@ -65,7 +65,7 @@ describe('the Run QC row', () => {
     expect(v.className).toMatch(/muted/)
     expect(within(t).getByText('not in this report')).toBeDefined()
     expect(t.getAttribute('title')).toMatch(/no ion current rows/)
-    expect(within(tile('Spectrum type')).getByText('not counted for this run')).toBeDefined()
+    expect(within(tile('Spectrum type')).getByText('the report does not count it for this input')).toBeDefined()
     expect(tile('Spectrum type').getAttribute('title')).toMatch(/not counted for this run/)
   })
 

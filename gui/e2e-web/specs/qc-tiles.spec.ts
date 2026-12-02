@@ -11,8 +11,22 @@ const tile = (page: Page, name: string) => row(page).getByRole('region', { name,
 /// The value of a tile of the QC page's summary strip.
 const qcValue = (page: Page, label: string) => page.locator('.qc-tiles .stat', { has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd').first()
 
-async function runQc(page: Page): Promise<void> {
+/// The rows of the opt-in PSM estimate (FASTag RunQC.cpp), as the CLI writes them.
+const PSM_ROWS =
+  'qc\tpsm_estimate_class\tFTMS\t139\tThe calibration class.\n' +
+  'qc\tpsm_estimate\t52\t139\tEstimated identified MS2. Development calibration, not validated: a planning figure, not a count of identifications.\n' +
+  'qc\tpsm_estimate_low\t6\t139\tThe lower end of the 90 % interval.\n' +
+  'qc\tpsm_estimate_high\t424\t139\tThe upper end of the 90 % interval.\n' +
+  'qc\tpsm_estimate_calibration\tqcval-g3-00c7eeaf\t-\tThe calibration version.\n' +
+  'qc\tpsm_estimate_validated\t0\t-\tThe class has not passed the preregistered validation (yet).\n'
+
+async function runQc(page: Page, psm = false): Promise<void> {
   await openApp(page, 'gate')
+  if (psm)
+    await page.evaluate((rows) => {
+      const m = (window as unknown as { __fastagE2E: { mock: { reportFiles: Record<string, string> } } }).__fastagE2E.mock
+      m.reportFiles['/data/run01.qc.tsv'] += (m.reportFiles['/data/run01.qc.tsv'].endsWith('\n') ? '' : '\n') + rows
+    }, PSM_ROWS)
   await chooseTask(page, 'Run QC')
   await toStep(page, 'Inputs')
   await page.getByRole('button', { name: 'Choose file…' }).click()
@@ -101,4 +115,17 @@ test('no tile is coloured as good or poor, and the text is legible in both theme
     })
     expect(na, `${scheme} n/a value`).toBeGreaterThanOrEqual(4.5)
   }
+})
+
+test('the PSM estimate is a tile only when the report has its rows, labelled as an estimate', async ({ page }) => {
+  await runQc(page)
+  await expect(tile(page, 'PSM estimate')).toHaveCount(0)
+  await runQc(page, true)
+  const t = tile(page, 'PSM estimate')
+  await expect(t.locator('.tile-value')).toHaveText('52')
+  await expect(t.locator('.tile-badge')).toHaveText('estimate, opt-in')
+  await expect(t.locator('.tile-note')).toHaveText('90 % interval 6 to 424 · development calibration')
+  await expect(t).toHaveAttribute('title', /not an identification/)
+  await t.getByRole('button', { name: 'PSM estimate: open the QC tab' }).press('Enter')
+  await expect(page.locator('#qc-sec-summary')).toBeFocused()
 })

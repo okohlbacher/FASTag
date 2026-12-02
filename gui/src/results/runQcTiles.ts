@@ -158,7 +158,7 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
       label: 'Spectrum type',
       value,
       ...(st && !unsaid ? { sub: st.from === 'input check' && probe ? `${SPECTRUM_TYPE_FROM[st.from]}: ${int(probe.probed)} MS2 spectra read` : SPECTRUM_TYPE_FROM[st.from] } : {}),
-      ...(why ? { na: why, sub: st?.kind === 'unsaid' ? 'the input check does not say' : 'not counted for this run' } : {}),
+      ...(why ? { na: why, sub: !st ? 'no input check answer at run start' : st.kind === 'unsaid' ? 'the input check does not say' : 'the report does not count it for this input' } : {}),
       title: `${st?.line ?? why} Tag yield depends on whether the spectra are centroided.`,
       section: QC_SECTION.summary
     })
