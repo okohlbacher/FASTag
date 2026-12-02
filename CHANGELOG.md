@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **Alkylation without a database: opt-in alias budget (`-alkylation_alias_budget <kappa>`, experimental,
+  development result only).** Carbamidomethyl (C + G) and Propionamide (A + C) have exact aliases, so since 1.13
+  the tags alone never called them and, from 100 m/z scans, almost every such vote abstained (1.17.0 calls none
+  of 74 CAM-annotated development runs CAM). An exact alias pairs a residue with an unmodified C, which votes for
+  itself; with the option, readings above kappa times the unmodified-C votes (over the background of the other
+  forms) count. kappa 0.5 on development data: 40 of 74 CAM runs and 5 of 16 acrylamide runs called right, no
+  CAM/Propionamide confusion, no call against the spectra. Off by default: every output is unchanged; on, only the
+  alkylation report changes (budget rows and a per-form immonium-ion rate). Hidden in the GUI.
+  doc/ALKYLATION-REPORT.md, last section.
+
 ## 1.17.0 (2026-12-02)
 
 - **mzQC on Windows.** The `creationDate` is computed without `gmtime_s`, which on Windows stops at the year 3000

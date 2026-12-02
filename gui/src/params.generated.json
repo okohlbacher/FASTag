@@ -26,7 +26,7 @@
       "name": "alkylation_alias_budget",
       "type": "double",
       "default": "0.0",
-      "description": "Experimental, development result only (no held-out test): let the database-free alkylation call name Carbamidomethyl or Propionamide, whose edges an unmodified C plus G or A reads exactly. Such an alias needs unmodified cysteines, which vote for themselves: readings of the form above <kappa> times the unmodified-C votes (over the background of the other forms) count. 0 = off (the form stays a candidate that needs a database); 0.5 is the value tried on development data",
+      "description": "Experimental, development result only (no held-out test): let the database-free alkylation call name Carbamidomethyl or Propionamide, whose edges an unmodified C plus G or A reads exactly. Such an alias needs unmodified cysteines, which vote for themselves: readings of the form above <kappa> times the unmodified-C votes (over the background of the other forms) count. Only aliases with an unmodified C are bounded (at ppm tolerances); a run without unmodified-C votes gets no bound. 0 = off (the form stays a candidate that needs a database); 0.5 is the value tried on development data",
       "required": false,
       "toppAdvanced": true,
       "min": 0

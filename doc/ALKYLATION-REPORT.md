@@ -882,10 +882,29 @@ share rule: 700 Carbamidomethyl and 300 Propionamide readings are a
 Carbamidomethyl call at 0.6, as 70 Methylthio and 30 Nethylmaleimide votes are
 a Methylthio call without the option.
 
-**Development result (descriptive, not held-out).** See
-output/wave-2026-12-02/alkylation-dbfree/RESULT.md of the project for the run
-tables. On the 1.13 development set (20 ppm runs), kappa 0.5: of 74
-CAM-annotated runs 40 are called CAM, 1 none (PXD040230, also none by the
-placement call on a database), 33 no call; of 10 none-annotated runs 1 is
-called none and 1 CAM (PXD062749, whose CAM readings carry the CAM immonium ion
-in 22 of 23 spectra). 1.17.0 calls none of these runs CAM.
+**Development result (descriptive, not held-out).** 20 ppm runs,
+`-tag_length 4 -extension 6 -fixed_modifications ""`, kappa 0.5, against the
+SDRF annotation (1.13 development set) or the PRIDE record (one run each of 28
+further projects that name their reagent):
+
+| truth | runs | 1.17.0 calls | with the budget: right | other call | no call |
+|---|---|---|---|---|---|
+| Carbamidomethyl (1.13 dev) | 74 | 1 (none) | 40 | 1 none (PXD040230) | 33 |
+| none (1.13 dev) | 10 | 1 (none) | 1 | 1 Carbamidomethyl (PXD062749) | 8 |
+| Propionamide (acrylamide) | 16 | 0 | 5 | 0 | 11 |
+| Nethylmaleimide | 5 | 0 | 0 | 0 | 5 |
+| none | 3 | 0 | 0 | 0 | 3 |
+| iodoacetic acid (record) | 2 | 0 | 0 | 2 Carbamidomethyl | 0 |
+| MMTS | 2 | 1 | 1 | 0 | 1 |
+
+No run was called Propionamide for Carbamidomethyl or the other way round. The
+calls that differ from the record are runs whose spectra disagree with it:
+PXD040230 has 458 unmodified-C votes and 25 CAM readings without the CAM
+immonium ion (the placement call on a database also says none); PXD062749's 23
+CAM readings carry the CAM immonium ion in 22; the two iodoacetic-acid runs
+(PXD022290, PXD024031) read CAM edges (0.984 Da from Carboxymethyl) with the CAM
+immonium ion in 0.72 and 0.69 of them and the Carboxymethyl one in none, and
+PXD022290's own search used carbamidomethyl. Acrylamide runs that get no call
+lose share to alias rejections (7 to 18 % of their readings: a chance peak at an
+A + C or S + S middle position) or vote little; the NEM runs abstain under
+format 4 (N + N: the N immonium ion), independently of this option.
