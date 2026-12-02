@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Experimental `-label_format 3`: SILAC from MS1 precursor pairs** (opt-in, not validated on held-out data).
+  Appends to `-label_out`, after the format-2 rows (unchanged), sections `ms1pair` and `silac3`: per SILAC label
+  (Lys4, Arg6, Lys8, Arg10) the pairs of co-eluting MS1 isotope envelopes one label mass apart at the MS2
+  precursors, decoys one isotope spacing away, the excess rate, heavy intensity fraction, measured mass
+  difference, tag-end and y1 checks, and a call; Arg6 next to Arg10 is `not_assessable pro_conversion`. MS1 is read
+  after the tagging loop (mzML, Thermo `.raw`; Bruker `.d` by a second read of its MS1 frames). Formats 1 and 2 and
+  every other output are unchanged. Development data only (PXD067551, PXD045734): doc/DESIGN-digest.md,
+  "Label report format 3"; it also carries the format-2 code of #136 (`-label_format 2`, failed its held-out test).
+
 ## 1.17.0 (2026-12-02)
 
 - **mzQC on Windows.** The `creationDate` is computed without `gmtime_s`, which on Windows stops at the year 3000

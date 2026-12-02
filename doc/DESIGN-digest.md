@@ -414,19 +414,70 @@ ratio within one residue. The isobaric labels stay in `label_call`. Nothing here
 the thresholds are the 1.16 constants (0.2, 50). The preregistered held-out test (project folder
 `output/silac-067551/PREREG-silac-v2.md`) decides whether format 2 or any of its rules becomes a default.
 
-**MS1 precursor pairs (not implemented, design note).** A SILAC pair is two MS1 features at the same retention
-time and ion mobility, Δm/z = n · 8.0142/z (Lys8) or n · 10.0083/z (Arg10) (4.0251/z, 6.0201/z for Lys4/Arg6),
-n the labelled residues of the peptide, with an isotope envelope of the same shape. Unlike tag ends it has no
-fragment alias (no dipeptide makes an MS1 mass difference) and it gives a mix's heavy fraction directly (summed
-heavy / (heavy + light) intensity over pairs). It needs MS1 spectra: FASTag reads MS2 only today (on Bruker
-input that means the MS1 frames of the .d file as well). A design would (a) read MS1 (mzML/mzPeak spectra of level 1; timsTOF
-frames with their mobility), (b) build features per precursor of each tagged MS2 (the precursor m/z, charge
-and RT window of the MS2 that gave a tag; this keeps the search to peptides FASTag sees), (c) look for the
-partner at ± k·Δ/z, k = 1..3, within 10 ppm, ± 0.1 min and ± 0.02 1/K0, with a matching
-isotope pattern (cosine ≥ 0.9 on the first three peaks), (d) count pairs against a decoy shift (Δ ± 0.5 Da/z)
-as the background, as `nlabel` does at +0.5 Da, and (e) report per label pairs, decoy pairs, the heavy
-intensity fraction and its interval. It would be a separate opt-in report (`-silac_pairs_out`), not part of
-`-label_out`, validated on the same preregistered held-out set before anything depends on it.
+### Label report format 3 (1.17, `-label_format 3`; experimental, off by default)
+
+Format 2 failed its preregistered held-out test (project folder `output/silac-067551/RESULT-silac-v2.md`): 21 of
+28 false labels were Arg10 through the A+L alias, and pairwise shares inflated where the light form is rare. A
+SILAC pair in MS1 has no fragment alias: two isotope envelopes of one charge that elute together (on a timsTOF at
+the same 1/K0), one label mass apart. `-label_format 3` writes the format-2 report (every row, byte for byte)
+and appends two sections. No other output changes; formats 1 and 2 are unchanged. Code: `src/SilacPairs.h`.
+
+**Reading.** The MS2 precursors (stated m/z, charge, retention time, 1/K0; charge ≥ 2, `low_charge` and
+`no_charge` are counted) are collected in the tagging loop, with the tag ends and the y1 ions of each MS2. After
+the loop the MS1 spectra are read in retention-time order: mzML and Thermo `.raw` through the loop's readers;
+Bruker `.d`/`.d.zip` by a second read of the MS1 frames alone (`BrukerTimsFile::transform`, raw detector peaks
+with their 1/K0). MGF and mzPeak input give `no_call no_ms1`. Each MS1 scan within ±18 s of a precursor adds
+the summed intensity (±10 ppm; ±0.03 V·s/cm² of the precursor's 1/K0 where the scan has ion mobility) at
+isotopes −3..2 of 49 envelopes: the precursor's own, the four labels (Lys4 4.025107, Arg6 6.020129, Lys8
+8.014199, Arg10 10.008269 Da; n = 1 and 2 labelled residues; partner above or below) and one decoy pair per
+label shift.
+
+**Per precursor** (rules a-f): the monoisotopic peak (the stated m/z or up to two isotopes lower when the averagine
+envelope says so); a feature when its first two isotopes are seen and it elutes as a peak (apex ≥ 3 × the lower of
+the window's edge means; this removes constant background ions). A partner (a) shows its first two isotopes,
+(b) has the precursor's envelope shape (cosine of the first three ≥ 0.9), (c) co-elutes (Pearson ≥ 0.6 over the
+window, both seen in ≥ 3 scans), (d) is at least 3 × the lighter form's averagine tail at that position (Arg6
+is exactly the light M+6, Lys4 4.013 vs 4.025), (e) has no unexpected peak one isotope below (≤ 0.5 × what an
+envelope one lower would put there), (f) and no other shift of the same kind within 0.06 Da has a stronger
+partner (Lys4 n = 2 is 8.0502, 0.036 Da from Lys8).
+
+**Decoys** sit one isotope spacing (1.00335 Da) below and above each label shift. Random partners crowd at
+whole-number mass differences (peptide mass defects), so decoys a fraction of a Da away undercount them: on the
+development runs a decoy offset of 0.08 Da gave label-free pair/decoy ratios of 1.3-3.5, ±1.00335 Da 0.8-1.2 on
+timsTOF. A decoy on a real heavy form's M+1 fails rule (e), so labelled runs do not inflate the decoys.
+
+**Per label** (section `ms1pair`): `pairs` (de-duplicated: the same peptide fragmented again, or both forms
+fragmented, counts once), `decoys` (mean of the two decoy shifts), `rate` = (pairs − decoys) / features, Wilson
+interval of pairs / features, `heavy_fraction` (Σ heavy / Σ (heavy + light) over the pairs), `heavy_precursor`,
+`shift_median` (median measured mass difference: monoisotopic centroids within ±25 ppm, × z), `pairs_n2` and
+`decoys_n2` (reported only), and three checks:
+
+- `ends_check`: a pair of one labelled residue sits on a peptide ending in that residue. With ≥ 20 paired
+  spectra whose counted tags end in K or R only (y or b route; Arg10 ends left out), ≥ 0.7 must be the label's.
+- `y1_check`: the MS2 of the heavy form of a pair shows the heavy y1 (K+4 151.138, K+8 155.127, R+6 181.139,
+  R+10 185.127), not the light one (147.113, 175.119). With ≥ 10 such MS2 showing exactly one of the two (peak
+  ≥ 5 % of the base peak within 20 ppm), ≥ 0.5 must show the heavy one.
+- Arg6 `pro_conversion`: heavy arginine is converted to heavy proline (¹³C₅¹⁵N₁, +6.0138 Da per Pro, 0.0063 Da
+  from Arg6), so an Arg10 culture shows Arg6-like pairs. Arg6 is `not_assessable pro_conversion` when Arg10 is
+  present or its `shift_median` is nearer 6.0138 than 6.0201.
+
+A label is `present` (basis `ms1_pairs`) with ≥ 20 pairs, pairs ≥ 3 × decoys, rate ≥ 0.01 and no failed check;
+`not_assessable few_features` below 200 features. A heavy-only run has no light partner: an unaliased label
+(not Arg10) whose format-2 tag-end call is `present` with share ≥ 0.8 and Wilson lower bound ≥ 0.5 is `present`
+(basis `tag_ends`). Section `silac3`: `status` (`call`, `no_call`), `silac` (the present labels joined by `+`, or
+`none`), `reason` (`no_ms1`, `few_features`).
+
+**Development evidence (in-sample; these runs chose the rules and constants above).** Branch builds on kim
+(project folder `output/wave-2026-12-02/silac3/`). PXD067551 (timsTOF Pro 2, 24 runs): the 6 Lys8+Arg10 mixes
+call `Lys8+Arg10` (pair/decoy ratios Lys8 4.5-5.0, Arg10 5.1-7.0; median measured shifts 8.0138 and 10.0083 Da),
+the 3 Lys8-only runs `Lys8` (3.9-4.2), the 12 unlabelled runs `none` (every ratio ≤ 1.68); the 3 Arg10-only runs
+(fully heavy, little light left) `none`: Arg10 1.5-2.8, Arg6 `pro_conversion` (measured 6.0144). PXD045734
+(Q Exactive, label-free human lens, 177 runs): `none` on all 177. Without the y1 check 22 of them called Arg10:
+the lens has R-ending peptide pairs 10.008 Da apart (a chemical variant; ratios up to 4.3) whose heavy-form MS2
+show the light R y1 in 97 % and the R+10 y1 in 6 %, as any MS2 there. timsTOF MS2 show neither y1 (the low-m/z
+end is missing on this data), so there the y1 check is `few` and the call rests on MS1 alone. Not tested: Lys4
+and Arg6 labels, Orbitrap SILAC runs, pulse designs with low heavy shares. A preregistered held-out test on fresh
+PXDs decides whether any of this becomes a default.
 
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)
 
