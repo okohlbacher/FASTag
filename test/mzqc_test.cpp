@@ -619,14 +619,34 @@ namespace
     // MS2 half-TIC 1, 2/3 and 1 (the MS2 without a time counts here): median 1.
     CHECK(ic.half_tic_median_ms1 == 1.0 / 3 && ic.half_tic_median_ms2 == 1, "half-TIC medians %g %g",
           ic.half_tic_median_ms1, ic.half_tic_median_ms2);
-    // The TSV rows (qc_version 4) at the end of the report.
+    // The TSV rows: the ion current (qc_version 4), then the run-level rows (5) at the end of the report.
     const auto rows = c.rows(false);
-    CHECK(rows.size() >= 6 && rows[rows.size() - 6].key == "tic_area_ms1" && rows[rows.size() - 6].value == "4000" &&
-              rows[rows.size() - 1].key == "half_tic_median_ms2" && rows[0].value == "4",
-          "qc_version 4 rows");
+    CHECK(rows.size() >= 13 && rows[rows.size() - 13].key == "tic_area_ms1" && rows[rows.size() - 13].value == "4000" &&
+              rows[rows.size() - 8].key == "half_tic_median_ms2" && rows[rows.size() - 7].key == "run_duration" &&
+              rows[rows.size() - 1].key == "cycle_time_median_ms1" && rows[0].value == "5",
+          "qc_version 5 rows");
     const auto srows = c.rows(true);
-    CHECK(srows[srows.size() - 4].value == "n/a" && srows[srows.size() - 4].description.find("subsampled") != std::string::npos,
+    CHECK(srows[srows.size() - 11].value == "n/a" && srows[srows.size() - 11].description.find("subsampled") != std::string::npos,
           "subsampled: n/a");
+    {
+      const auto get = [](const std::vector<Row>& rs, const std::string& k) -> const Row* {
+        for (const Row& x : rs)
+          if (x.key == k) return &x;
+        return nullptr;
+      };
+      // MS1 at 0, 10 and 20 s, MS2 at 5 and 15 s and one without a time: 20 s, 2 / 20 s, 10 s.
+      const Row* d = get(rows, "run_duration");
+      const Row* m = get(rows, "ms2_rate");
+      const Row* y = get(rows, "cycle_time_median_ms1");
+      CHECK(d && d->value == "20" && m && m->value == "0.1" && m->n == "2" && y && y->value == "10" && y->n == "2",
+            "run-level rows %s %s %s", d ? d->value.c_str() : "-", m ? m->value.c_str() : "-", y ? y->value.c_str() : "-");
+      const Row* sd = get(srows, "run_duration");
+      const Row* sy = get(srows, "cycle_time_median_ms1");
+      CHECK(sd && sd->value == "n/a" && sy && sy->value == "n/a", "subsampled: no run-level times");
+      const Row* it = get(rows, "injection_time_median_ms1");
+      CHECK(it && it->value == "n/a" && it->description.find("states an injection time") != std::string::npos,
+            "no injection time: n/a with the reason");
+    }
     // kimi #203 r1: MS3 counts for every-spectrum values; an untimed spectrum counts for the base peak
     // maximum; an MS1 whose peaks were not read makes the every-spectrum values n/a, not partial.
     {

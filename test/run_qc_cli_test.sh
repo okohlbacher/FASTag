@@ -53,7 +53,7 @@ tags.tsv" ] || fail "(a) a run without -qc_out wrote $(ls "$TMP/off" | tr '\n' '
 awk -F'\t' 'NF != 5 { bad = 1 } END { exit bad }' "$TMP/on/qc.tsv" || fail "(g) a line without five fields"
 first=$(awk -F'\t' 'NR == 2 { print $1 }' "$TMP/on/qc.tsv")
 [ "$first" = "run" ] || fail "(g) the first section is '$first', not run"
-[ "$(qcv "$TMP/on/qc.tsv" qc_version)" = "4" ] || fail "(g) qc_version"
+[ "$(qcv "$TMP/on/qc.tsv" qc_version)" = "5" ] || fail "(g) qc_version"
 
 # ---- (h) run metadata ---------------------------------------------------------------
 serial=$(grep -m1 -o 'accession="MS:1000529" name="instrument serial number" value="[^"]*"' "$IN" | sed 's/.*value="//; s/"$//')

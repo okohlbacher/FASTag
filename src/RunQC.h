@@ -82,7 +82,11 @@ namespace FASTag::RunQC
   /// 4: the ion current rows at the end: tic_area_ms1, tic_area_ms2,
   ///    tic_area, base_peak_intensity_max, half_tic_median_ms1 and
   ///    half_tic_median_ms2 (the MS1 peaks are read for them).
-  inline constexpr int QC_VERSION = 4;
+  /// 5: the run-level rows the mzQC file holds too, at the end: run_duration,
+  ///    ms2_rate, empty_ms2, peak_density_median_ms2,
+  ///    injection_time_median_ms1/_ms2 and cycle_time_median_ms1 (1.18).
+  ///    -qc_psm_estimate's rows follow them; being optional, they do not count.
+  inline constexpr int QC_VERSION = 5;
 
   // ---- run metadata ---------------------------------------------------------
 

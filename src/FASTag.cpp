@@ -3510,12 +3510,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // spectrum read; resolution from a sample of profile spectra afterwards.
   const std::string qc_out = getStringOption_("qc_out");
   const bool qc_on = !qc_out.empty();
-  // -qc_out <name>.mzQC (phase 2): also the injection time of every scan and
-  // the peak counts, TIC and S/N of every MS2 (src/MzQC.h); a TSV name reads
-  // exactly what it read before.
+  // -qc_out (phase 2; a TSV name too since qc_version 5, 1.18): also the
+  // injection time of every scan and the peak counts, TIC and S/N of every MS2
+  // (src/MzQC.h; the TSV's run-level rows).
   const bool qc_mzqc = qc_on && FASTag::MzQC::isMzQCPath(qc_out);
   const unsigned qc_fields = (qc_on || by_analyzer ? FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS : 0u) |
-                             (qc_mzqc ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
+                             (qc_on ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
   std::unique_ptr<FASTag::RunQC::Collector> qc;
   // 1.18: the mzQC text, for embedding in an -out_spectra mzPeak archive of this run.
   std::string qc_mzqc_doc;
@@ -3524,7 +3524,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     namespace QC = FASTag::RunQC;
     qc = std::make_unique<QC::Collector>(n_total, QC::InstrumentMap(run_imap), static_cast<size_t>(read_threads),
                                          p.frag_tol, p.tol_ppm);
-    qc->setExtras(qc_mzqc);
+    qc->setExtras(true);
     // -qc_psm_estimate (opt-in): the two-bin estimate of identified MS2 from the
     // shipped calibration (digest folder: psm_calibration.tsv), TSV rows only.
     if (getFlag_("qc_psm_estimate"))

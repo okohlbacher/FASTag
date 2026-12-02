@@ -1733,7 +1733,73 @@ namespace FASTag::RunQC
           "over all peaks)", "no MS2 with a total ion current > 0");
     }
 
-    // ---- PSM estimate (-qc_psm_estimate only; qc_version stays 4: these rows are optional) ----
+    // ---- run-level times and rates (qc_version 5): the scalars the mzQC file
+    // holds too (src/MzQC.cpp phase2(): MS:4000067, 4000107, 4000100, 4000192),
+    // and the medians of its distributions (MS:4000062, 4000131, 4000136) ----
+    {
+      double t_first = std::numeric_limits<double>::infinity(), t_last = -t_first;
+      std::uint64_t n_timed = 0, ms2_timed = 0, ms2_read = 0, empty = 0;
+      std::vector<double> peaks, it1, it2, ms1_rt;
+      for (std::size_t i = 0; i < facts_.size(); ++i)
+      {
+        const ScanFacts& f = facts_[i];
+        if (!f.valid) continue;
+        const bool has_rt = std::isfinite(f.rt) && f.rt >= 0;  // as phase2(): negative = none
+        if (has_rt)
+        {
+          ++n_timed;
+          t_first = std::min(t_first, f.rt);
+          t_last = std::max(t_last, f.rt);
+        }
+        if (f.ms_level == 1)
+        {
+          if (has_rt) ms1_rt.push_back(f.rt);
+          if (std::isfinite(f.injection_time)) it1.push_back(f.injection_time);
+          continue;
+        }
+        if (f.ms_level != 2) continue;
+        if (has_rt) ++ms2_timed;
+        if (std::isfinite(f.injection_time)) it2.push_back(f.injection_time);
+        if (i < ms2_extra_.size() && ms2_extra_[i].read)
+        {
+          ++ms2_read;
+          if (ms2_extra_[i].empty) ++empty;
+          peaks.push_back(ms2_extra_[i].n_peaks);
+        }
+      }
+      const double duration = t_last - t_first;
+      static const std::string SUB = "the spectra were subsampled, so it would be the sample's";
+      const auto row = [&](const char* key, bool ok, double v, std::uint64_t n, const std::string& what,
+                           const std::string& absent) {
+        if (subsampled && absent == SUB)
+          r.push_back({sec, key, "n/a", "-", what + " is not given: " + SUB + "."});
+        else if (!ok || !std::isfinite(v))
+          r.push_back({sec, key, "n/a", num(n), what + " is not given: " + absent + "."});
+        else
+          r.push_back({sec, key, num(v), num(n), what + "."});
+      };
+      row("run_duration", n_timed >= 2, duration, n_timed,
+          "The time from the first to the last spectrum read (s; MS:4000067)", subsampled ? SUB : "fewer than two spectra with a time");
+      row("ms2_rate", n_timed >= 2 && duration > 0 && ms2_timed > 0, duration > 0 ? ms2_timed / duration : 0.0,
+          ms2_timed, "The MS2 per second over the run (MS2 with a time / run_duration; Hz; the mean of MS:4000107's quarters)",
+          subsampled ? SUB : "no MS2 with a time, or no time span");
+      row("empty_ms2", ms2_read > 0, static_cast<double>(empty), ms2_read,
+          "The MS2 without a peak of intensity > 0 (MS:4000100)", subsampled ? SUB : "no MS2 read");
+      row("peak_density_median_ms2", !peaks.empty(), median(peaks), peaks.size(),
+          "The median number of peaks of the MS2 as read (MS:4000062 holds its quartiles)", "no MS2 read");
+      row("injection_time_median_ms1", !it1.empty(), median(it1), it1.size(),
+          "The median ion injection time of the MS1 (ms; MS:4000131 holds its quartiles)",
+          "no MS1 states an injection time");
+      row("injection_time_median_ms2", !it2.empty(), median(it2), it2.size(),
+          "The median ion injection time of the MS2 (ms; MS:4000136 holds its quartiles)",
+          "no MS2 states an injection time");
+      std::vector<double> gaps;
+      for (std::size_t k = 1; k < ms1_rt.size(); ++k) gaps.push_back(ms1_rt[k] - ms1_rt[k - 1]);  // input order
+      row("cycle_time_median_ms1", !gaps.empty(), median(gaps), gaps.size(),
+          "The median time between consecutive MS1 (s; MS:4000192)", subsampled ? SUB : "fewer than two MS1 with a time");
+    }
+
+    // ---- PSM estimate (-qc_psm_estimate only; these rows are optional, so qc_version does not count them) ----
     if (psm_on_)
     {
       std::array<std::uint64_t, ANALYZER_COUNT> ms2_by_class{};
