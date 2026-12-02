@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Built against OpenMS develop with the mzQC reader.** OpenMS moves from develop `70cebcd144` (2026-11-02) to
+  develop `db4a504491` (2026-12-02) plus `MzQCFile::load` (OpenMS/OpenMS#11039, commit `24a64afafc`; the pin moves
+  to its merge commit once merged). Tags, reports and every other output on mzML, MGF, Thermo `.raw` and Bruker
+  `.d` input are byte-identical to a build of the same sources against `70cebcd144`. Two OpenMS fixes reach
+  outputs: an mzPeak archive written with `-out_spectra` now keeps each spectrum's filter string (OpenMS/OpenMS#10955),
+  so FASTag reads it like the mzML it came from (an ion-trap run is tagged at `-fragment_tolerance_itms`, as
+  `-tolerance_by_analyzer` intends; archives written by 1.17 and earlier are read as before); and the mzIdentML
+  of `-recon_id_out` spells a userParam's XML type in `type` instead of `unitName` and no longer repeats the
+  spectrum identification item's rank as a 0-based `rank` userParam (OpenMS/OpenMS#10984, #10969).
+  **For downstream parsers:** read a userParam's type from `type` (not `unitName`) and the rank from the
+  SpectrumIdentificationItem's `rank` attribute; FASTag's own values are unchanged. **For mzPeak readers:** archives
+  from `-out_spectra` carry the column `filter_string` in `spectra_metadata_scans.parquet`; every other member and
+  column is as before. Both changes were accepted by the owner (2026-12-02); the cluster gate's mzPeak reference
+  digests moved with them.
 - **Reading mzQC: `-qc_merge` and `-qc_read`** (OpenMS's `MzQCFile::load`). `-qc_merge a.mzQC b.mzQC ...
   -qc_merge_out set.mzQC -qc_merge_tsv set.tsv` combines the run QC of several runs: one mzQC file with every
   runQuality as read and a setQuality with the five-number summary (min, Q1, median, Q3, max) across the runs of
