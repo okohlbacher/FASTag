@@ -115,6 +115,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "gaps, which lowers their E-values (fewer candidates): more pass a fixed cutoff; "
                         "ppm spectra keep -gaps. on is the tagging of 1.16.5 and earlier", false);
   setValidStrings_("gaps_da", ListUtils::create<std::string>("on,off"));
+  registerStringOption_("gap_groups", "<on|off>", FASTag::Cli::GAP_GROUPS,
+                        "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 "
+                        "spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); "
+                        "on keeps both (up to 10 spellings). Matters only for wide gap windows (-gaps_da on, "
+                        "or ppm at high m/z and fragment charge 2+)", false, true);
+  setValidStrings_("gap_groups", ListUtils::create<std::string>("on,off"));
   registerStringOption_("tmt_pseudo_filter", "off|auto|on", "off",
                         "Experimental TMT6/10 G/A pseudo-residue filter before the tag cap; auto probes "
                         "N-terminal and lysine mass signatures, on asserts TMT6/10 labeling", false);
@@ -1027,6 +1033,14 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "With -census_score: the census rows ordered by ident_score, highest first, with a "
                       "leading ident_rank column", false);
   setValidFormats_("census_sorted_out", ListUtils::create<std::string>("tsv"));
+  // Opt-in (wave 2026-12-02, backlog "census res_cover on near-palindromes"): src/Census.h mirrorConflict.
+  registerFlag_("census_mirror_check",
+                "Census res_cover with -fasta: when two tags of a spectrum whose orientation comes from the "
+                "database place the same residues as mirror images (a near-palindromic stretch, read as a y "
+                "ion series by one tag and as a b series by the other), fold the spectrum's tags as if an "
+                "orientation were unresolved: res_cover is then a lower bound and res_cover_exact 0. Off: "
+                "every database orientation is trusted, and such a spectrum can count residues twice",
+                true);
   // ---- 1.12 G: options ----
   // G1: the two machine interfaces of the desktop GUI (src/InputProbe.h).
   // Each prints JSON lines to stdout, writes no file and exits without

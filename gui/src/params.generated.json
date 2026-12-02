@@ -141,6 +141,14 @@
       "max": 1
     },
     {
+      "name": "census_mirror_check",
+      "type": "bool",
+      "default": "false",
+      "description": "Census res_cover with -fasta: when two tags of a spectrum whose orientation comes from the database place the same residues as mirror images (a near-palindromic stretch, read as a y ion series by one tag and as a b series by the other), fold the spectrum's tags as if an orientation were unresolved: res_cover is then a lower bound and res_cover_exact 0. Off: every database orientation is trusted, and such a spectrum can count residues twice",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
       "name": "census_out",
       "type": "output-file",
       "default": "",
@@ -698,6 +706,18 @@
       "choices": [
         "ppm",
         "Da"
+      ]
+    },
+    {
+      "name": "gap_groups",
+      "type": "string",
+      "default": "off",
+      "description": "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); on keeps both (up to 10 spellings). Matters only for wide gap windows (-gaps_da on, or ppm at high m/z and fragment charge 2+)",
+      "required": false,
+      "toppAdvanced": true,
+      "choices": [
+        "on",
+        "off"
       ]
     },
     {

@@ -300,6 +300,17 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'Leave it off: at 0.5 Da almost every pair of peaks fits some pair of residues, so gaps took half the run time, and on 1,080 held-out ion-trap runs the tags agreed with the database search as often or slightly more often without them. On gives the tags and E-values of earlier versions.'
     }
   },
+  gap_groups: {
+    // Opt-in (wave 2026-12-02): default off until a preregistered held-out test.
+    section: 'Tagging, advanced',
+    label: 'Keep equal-mass gap spellings together',
+    experimental: true,
+    depends: [{ on: 'gaps', note: 'only applies when tags may cross a gap' }],
+    help: {
+      text: 'A gap is spelled with at most 8 residue pairs. When the window holds more, off can keep one of two pairs of the same mass (AD) and drop the other (GE), although the spectrum cannot tell them apart. On keeps both, so a gap may carry up to 10 spellings.',
+      tip: 'Matters only for wide gap windows: Gaps at a Da tolerance on, or high-m/z fragments of charge 2 or more. Off gives the tags of earlier versions (experimental).'
+    }
+  },
   gap_penalty: {
     // -gaps 0 means no gapped tags exist, so nothing can be penalised.
     section: 'Tagging, advanced',
@@ -1175,6 +1186,13 @@ export const PARAM_UI: Record<string, ParamUi> = {
     depends: [CENSUS_OFF, IDS_OFF],
     help: {
       text: 'Join the identifications one to one: exact spectrum ids only, and refuse a file that does not belong to this run.'
+    }
+  },
+  census_mirror_check: {
+    section: 'Identifiability, advanced',
+    depends: [CENSUS_OFF, { on: 'fasta', note: 'the database gives the tags their orientation' }],
+    help: {
+      text: 'With a database: when two tags of a spectrum read the same residues as mirror images (a near-palindromic stretch read once as a y and once as a b series), count the residues covered as a lower bound instead of counting them twice. Experimental: off by default until tested on held-out data.'
     }
   },
   census_score: {
