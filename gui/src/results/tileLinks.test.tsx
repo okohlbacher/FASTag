@@ -13,7 +13,7 @@ import { click, renderCharacterizeApp, runButton, fileButton } from '../testing/
 import { buildOverview, type Tile } from './overview'
 import OverviewPanel from './OverviewPanel'
 import ReportTable from './ReportTable'
-import { QC_SECTION, tileTarget } from './tileLinks'
+import { QC_SECTION, focusTab, tileTarget } from './tileLinks'
 import tmtQc from '../fixtures/cli-dev/pxd000001-qc/run.qc.tsv?raw'
 
 const model = (c: CliCase) =>
@@ -36,8 +36,6 @@ describe('tileTarget', () => {
     expect(tileTarget(t('alkylation'), all)).toEqual({ tab: 'digest', sections: ['dg-alk', 'dg-gap'] })
     expect(tileTarget(t('genus'), all)).toEqual({ tab: 'species' })
     expect(tileTarget(t('glyco', 'figure'), all)).toEqual({ tab: 'glyco' })
-    expect(tileTarget(t('qc-tagged', 'figure'), all)).toEqual({ tab: 'qc' })
-    expect(tileTarget(t('qc-charge', 'figure'), all)).toEqual({ tab: 'qc', sections: [QC_SECTION.charge] })
     expect(tileTarget(t('spectra', 'figure'), all)).toEqual({ tab: 'qc', sections: [QC_SECTION.spectra] })
     for (const id of ['ident-score', 'identified', 'candidates', 'tagged']) expect(tileTarget(t(id, 'figure'), all)?.tab).toBe('triage')
     expect(tileTarget(t('topshift', 'nocall'), all)?.tab).toBe('recon')
@@ -148,5 +146,23 @@ describe('Run QC tiles as links', () => {
     expect(within(strip).getAllByRole('button')).toHaveLength(2)
     const dts = [...strip.querySelectorAll('dt')].map((d) => d.textContent)
     expect(dts).toEqual(['MS2 spectra', 'Strong tag (E ≤ 0.01)', 'Instrument', 'Isobaric kit', 'Redundancy'])
+  })
+})
+
+describe('focusTab while the report is still being read', () => {
+  it('waits for the section instead of settling for the title', async () => {
+    document.body.innerHTML = '<div id="tabpanel" role="tabpanel" aria-labelledby="tab-qc"><h2 id="title">Run QC</h2><p data-loading="">Reading…</p></div>'
+    focusTab('qc', ['qc-sec-x'])
+    await new Promise((r) => setTimeout(r, 160))
+    expect(document.activeElement?.id).not.toBe('title')
+    const p = document.getElementById('tabpanel')!
+    p.querySelector('[data-loading]')!.remove()
+    p.insertAdjacentHTML('beforeend', '<h3 id="qc-sec-x">Section</h3>')
+    await waitFor(() => expect(document.activeElement?.id).toBe('qc-sec-x'))
+  })
+  it('settles for the title once the report is there and has no such section', async () => {
+    document.body.innerHTML = '<div id="tabpanel" role="tabpanel" aria-labelledby="tab-qc"><h2 id="title">Run QC</h2><p>Read.</p></div>'
+    focusTab('qc', ['qc-sec-missing'])
+    await waitFor(() => expect(document.activeElement?.id).toBe('title'))
   })
 })
