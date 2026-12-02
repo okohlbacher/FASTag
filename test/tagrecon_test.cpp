@@ -216,19 +216,39 @@ int main()
     auto placed = [&](const Reconciliation& x) {
       return x.peptide == pep && x.pos == pos && !x.reversed && !x.nterm_match;
     };
+    // Off by default: no tied list is built, whatever the call.
+    bool not_recorded = false;
+    for (const auto& x : r.reconcile(tag, nflank, cflank, &spec, 2))
+      if (placed(x)) not_recorded = x.loc_pos == static_cast<int>(site) && x.loc_tied.empty();
+    check(not_recorded, "without setRecordTied(true) loc_tied stays empty");
+    r.setRecordTied(true);
     bool unique = false, unlocalized = false, tied = false;
+    bool unique_detail = false, unloc_detail = false, tied_detail = false;
     for (const auto& x : r.reconcile(tag, nflank, cflank, &spec, 2))
       if (placed(x))
+      {
         unique = x.loc_pos == static_cast<int>(site) && x.loc_ties == 1 &&
                  x.loc_site == 9 + site + 1;  // "MSTVWYAAR" precedes the peptide
+        // -recon_loc_detail: the one tied site is the call, and it leads its
+        // best rival (the S or A) by the ions between them.
+        unique_detail = x.loc_tied == std::vector<int>{static_cast<int>(site)} && x.loc_evidence > 0 &&
+                        x.loc_evidence < x.loc_score;
+      }
     for (const auto& x : r.reconcile(tag, nflank, cflank))
-      if (placed(x)) unlocalized = x.loc_pos < 0;
+      if (placed(x)) { unlocalized = x.loc_pos < 0; unloc_detail = x.loc_tied.empty(); }
     const MSSpectrum empty;
     for (const auto& x : r.reconcile(tag, nflank, cflank, &empty, 2))
-      if (placed(x)) tied = x.loc_pos == 0 && x.loc_score == 0 && x.loc_ties == 4;
+      if (placed(x))
+      {
+        tied = x.loc_pos == 0 && x.loc_score == 0 && x.loc_ties == 4;
+        tied_detail = x.loc_tied == std::vector<int>{0, 1, 2, 3} && x.loc_evidence == 0;
+      }
     check(unique, "an N-side +15.995 gap localizes uniquely to the M by its fragments");
     check(unlocalized, "without a spectrum nothing is localized");
     check(tied, "with no fragment evidence every region residue ties, the first reported");
+    check(unique_detail, "a unique site is the only tied site and leads its rival by > 0 ions");
+    check(unloc_detail, "without a spectrum no site is tied");
+    check(tied_detail, "with no fragment evidence all four region sites are tied, evidence 0");
 
     // A fixed N-term label (TMT6plex) is in the N-side gap but not in the
     // prefixes: on the ladder it must ride on every b ion, or the label-only b
@@ -238,9 +258,30 @@ int main()
     r.setFixedTermMods(tmt, 0.0);
     const MSSpectrum labelled = ladder(tmt, ox), label_only = ladder(tmt, 0.0);
     bool label_unique = false, label_first = false;
+    // loc_tied agrees with loc_pos and loc_ties whichever reading won.
+    auto tiedOk = [](const Reconciliation& x) {
+      return static_cast<int>(x.loc_tied.size()) == x.loc_ties && !x.loc_tied.empty() &&
+             x.loc_tied.front() == x.loc_pos && std::is_sorted(x.loc_tied.begin(), x.loc_tied.end());
+    };
+    bool label_tied_ok = false, empty_label_tied_ok = false, strict_tied_ok = false;
     for (const auto& x : r.reconcile(tag, nflank + tmt, cflank, &labelled, 2))
       if (placed(x))
+      {
         label_unique = x.loc_pos == static_cast<int>(site) && x.loc_ties == 1;
+        label_tied_ok = tiedOk(x) && x.loc_tied.front() == static_cast<int>(site);
+        // The same placement under the survey's STRICT model (localize()).
+        Reconciliation y = x;
+        y.loc_pos = -1; y.loc_score = 0; y.loc_ties = 0; y.loc_tied.clear();
+        r.localize(y, labelled, 2, nullptr, nullptr, LocModel::STRICT);
+        strict_tied_ok = tiedOk(y) && y.loc_pos == static_cast<int>(site);
+      }
+    // No fragment evidence on a labelled run: both readings score 0 everywhere,
+    // the labelled one is kept, and every region site is tied.
+    for (const auto& x : r.reconcile(tag, nflank + tmt, cflank, &empty, 2))
+      if (placed(x)) empty_label_tied_ok = tiedOk(x) && x.loc_ties == 4;
+    check(label_tied_ok, "labelled reading: loc_tied is the one M site");
+    check(strict_tied_ok, "STRICT localize(): loc_tied agrees with loc_pos and loc_ties");
+    check(empty_label_tied_ok, "labelled run without evidence: all four sites tied in loc_tied");
     for (const auto& x : r.reconcile(tag, nflank - ox + tmt, cflank, &label_only, 2))
       if (placed(x)) label_first = x.loc_pos == 0 && x.loc_ties == 1;
     check(label_unique, "a fixed N-term label + oxidation gap localizes uniquely to the M");

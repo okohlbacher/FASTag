@@ -4509,9 +4509,10 @@
   },
   {
    "id": "CLI-P-placement-advanced",
-   "title": "Placement, advanced: recon_proteome, recon_localize, recon_min_length, recon_sub_tolerance(_unit)",
+   "title": "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_min_length, recon_sub_tolerance(_unit)",
    "tests": [
-    "case:^cli\\.w3\\.(proteome|localize)"
+    "case:^cli\\.w3\\.(proteome|localize)",
+    "ctest:recon_loc_detail_cli_test"
    ]
   },
   {
