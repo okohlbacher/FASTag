@@ -4669,7 +4669,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
             // -delta_loc_null in m/z (the same peak density, no ladder).
             FASTag::Reconciliation nul = *best;
             nul.loc_pos = -1; nul.loc_score = 0; nul.loc_ties = 0; nul.loc_evidence = 0;
-            nul.loc_alternatives = 0; nul.loc_excluded = 0;
+            nul.loc_alternatives = 0; nul.loc_excluded = 0; nul.loc_site = 0; nul.loc_tied.clear();
             MSSpectrum moved = loc_peaks;
             for (auto& pk : moved) pk.setMZ(pk.getMZ() + delta_loc_null);
             recon.localize(nul, moved, hy.charge, tshift, tser, delta_loc_model);
