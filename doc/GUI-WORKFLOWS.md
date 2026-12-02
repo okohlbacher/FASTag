@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 201 parameters: 163 in the form, in 30 groups (the Advanced headings), and 38 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 202 parameters: 163 in the form, in 30 groups (the Advanced headings), and 39 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -337,7 +337,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 201)
+## 4. Parameter-to-workflow mapping (all 202)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -533,6 +533,7 @@ under "Other analyses" there.
 | not in the form | `label_discovery_unimod_top` | Label discovery unimod top | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `label_discovery_window_c` | Label discovery window c | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `label_discovery_window_n` | Label discovery window n | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_format` | Label format | hidden: experimental label report format for the command line only (not validated on held-out data) |  |
 | not in the form | `log` | Log | hidden: TOPP boilerplate |  |
 | not in the form | `mzpeak_read_memory` | Mzpeak read memory | hidden: ignored by FASTag: mzPeak is read in file order without a decode cache |  |
 | not in the form | `no_progress` | No progress | hidden: TOPP boilerplate; unrelated to the progress option |  |

@@ -24,7 +24,7 @@
 #       a pass with a table without limits; a v1 table is refused for v2
 #   (l) -qc_psm_calibration with a table tools/psm_anchor.py made from the
 #       census and a list of "identified" scans: the rates are those of the
-#       list, the estimate follows them; refusals (no join, too few spectra)
+#       list, the estimate follows them; refusals (no match, too few spectra)
 #       (skipped without python3)
 #   (h) run metadata: the fixture's instrument model, serial number
 #       (MS:1000529) and run startTimeStamp; MGF: all three n/a
@@ -269,7 +269,7 @@ if command -v "$PY" >/dev/null 2>&1; then
     --run "$TMP/on/c.census.tsv" "$TMP/anchor.decoy.tsv" -o "$TMP/anchor5.tsv" > "$TMP/anchor5.log" 2>&1 \
     && fail "(l) anchors without an identified spectrum were accepted"
   grep -q "no identified spectrum" "$TMP/anchor5.log" || fail "(l) no-id message: $(cat "$TMP/anchor5.log")"
-  # A Sage result of two files (kimi #215 r2): scan numbers of another run would join silently.
+  # A Sage result of two files (kimi #215 r2): scan numbers of another run would match silently.
   printf 'filename\tscannr\trank\tlabel\tspectrum_q\na.mzML\tscan=2\t1\t1\t0.001\nb.mzML\tscan=4\t1\t1\t0.001\n' > "$TMP/anchor.sage2.tsv"
   "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" --min-spectra 5 \
     --run "$TMP/on/c.census.tsv" "$TMP/anchor.sage2.tsv" -o "$TMP/anchor4.tsv" > "$TMP/anchor4.log" 2>&1 \

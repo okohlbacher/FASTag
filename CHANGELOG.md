@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Experimental `-label_format 3`: SILAC from MS1 precursor pairs** (opt-in; its preregistered held-out test failed recall: format 3 stays opt-in).
+  Appends to `-label_out`, after the format-2 rows (unchanged), sections `ms1pair` and `silac3`: per SILAC label
+  (Lys4, Arg6, Lys8, Arg10) the pairs of co-eluting MS1 isotope envelopes one label mass apart at the MS2
+  precursors, decoys one isotope spacing away, the excess rate, heavy intensity fraction, measured mass
+  difference, tag-end and y1 checks, and a call; Arg6 next to Arg10 is `not_assessable pro_conversion`. MS1 is read
+  after the tagging loop (mzML, Thermo `.raw`; Bruker `.d` by a second read of its MS1 frames). Formats 1 and 2 and
+  every other output are unchanged. Development data only (PXD067551, PXD045734): doc/DESIGN-digest.md,
+  "Label report format 3"; it also carries the format-2 code of #136 (`-label_format 2`, failed its held-out test).
+
 - **Run QC: faster MS1 reading.** With `-qc_out`, the spectra the tagging pass does not read (the MS1 of an mzML)
   are now decoded for their intensities alone; the m/z array is not decoded at all (so a damaged m/z stream of
   such a spectrum no longer fails a `-qc_out` run; without `-qc_out` they are not read). The values and the tags are
