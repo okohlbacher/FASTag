@@ -426,7 +426,8 @@ and appends two sections. No other output changes; formats 1 and 2 are unchanged
 `no_charge` are counted) are collected in the tagging loop, with the tag ends and the y1 ions of each MS2. After
 the loop the MS1 spectra are read in retention-time order: mzML and Thermo `.raw` through the loop's readers;
 Bruker `.d`/`.d.zip` by a second read of the MS1 frames alone (`BrukerTimsFile::transform`, raw detector peaks
-with their 1/K0). MGF and mzPeak input give `no_call no_ms1`. Each MS1 scan within ±18 s of a precursor adds
+with their 1/K0). MGF and mzPeak input give `no_call no_ms1`, as does a Bruker run whose MS1 frames cannot be read or whose
+`.d.zip` no longer fits the temporary directory (the run and its other outputs are unaffected). Each MS1 scan within ±18 s of a precursor adds
 the summed intensity (±10 ppm; ±0.03 V·s/cm² of the precursor's 1/K0 where the scan has ion mobility) at
 isotopes −3..2 of 49 envelopes: the precursor's own, the four labels (Lys4 4.025107, Arg6 6.020129, Lys8
 8.014199, Arg10 10.008269 Da; n = 1 and 2 labelled residues; partner above or below) and one decoy pair per
@@ -447,7 +448,7 @@ development runs a decoy offset of 0.08 Da gave label-free pair/decoy ratios of 
 timsTOF. A decoy on a real heavy form's M+1 fails rule (e), so labelled runs do not inflate the decoys.
 
 **Per label** (section `ms1pair`): `pairs` (de-duplicated: the same peptide fragmented again, or both forms
-fragmented, counts once), `decoys` (mean of the two decoy shifts), `rate` = (pairs − decoys) / features, Wilson
+fragmented, counts once: same charge, within 10 ppm, MS2 up to 36 s apart, same 1/K0 or none), `decoys` (mean of the two decoy shifts), `rate` = (pairs − decoys) / features, Wilson
 interval of pairs / features, `heavy_fraction` (Σ heavy / Σ (heavy + light) over the pairs), `heavy_precursor`,
 `shift_median` (median measured mass difference: monoisotopic centroids within ±25 ppm, × z), `pairs_n2` and
 `decoys_n2` (reported only), and three checks:
@@ -461,10 +462,11 @@ interval of pairs / features, `heavy_fraction` (Σ heavy / Σ (heavy + light) ov
   from Arg6), so an Arg10 culture shows Arg6-like pairs. Arg6 is `not_assessable pro_conversion` when Arg10 is
   present or its `shift_median` is nearer 6.0138 than 6.0201.
 
-A label is `present` (basis `ms1_pairs`) with ≥ 20 pairs, pairs ≥ 3 × decoys, rate ≥ 0.01 and no failed check;
+A label is `present` (basis `ms1_pairs`) with ≥ 20 pairs, pairs ≥ 3 × decoys (decoys counted as at least 1), rate ≥
+0.01 and no failed check;
 `not_assessable few_features` below 200 features. A heavy-only run has no light partner: an unaliased label
 (not Arg10) whose format-2 tag-end call is `present` with share ≥ 0.8 and Wilson lower bound ≥ 0.5 is `present`
-(basis `tag_ends`). Section `silac3`: `status` (`call`, `no_call`), `silac` (the present labels joined by `+`, or
+(basis `tag_ends`), unless its y1 or tag-end check failed. Section `silac3`: `status` (`call`, `no_call`), `silac` (the present labels joined by `+`, or
 `none`), `reason` (`no_ms1`, `few_features`).
 
 **Development evidence (in-sample; these runs chose the rules and constants above).** Branch builds on kim

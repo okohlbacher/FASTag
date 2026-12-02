@@ -5462,9 +5462,32 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     };
     if (bruker_in)
     {
-      s3_head.ms1_source = "bruker_ms1_frames";
-      FASTag::Bruker::streamMs1(in, feed);
-      s3_ms1_read = true;
+      // A second read of the run (MS1 frames only); a .d.zip is unpacked again. Its failure
+      // costs the format-3 rows their evidence (no_ms1), never the run or its other outputs.
+      // BrukerTimsFile::transform hands the spectra over one after the other (one thread).
+      std::string tmp_dir;
+      std::uintmax_t free_bytes = 0;
+      const std::string space = FASTag::Bruker::checkTempSpace(in, tmp_dir, free_bytes);
+      if (!space.empty())
+      {
+        s3_head.ms1_source = "bruker_tmp_space";
+        OPENMS_LOG_WARN << "-label_format 3: the MS1 frames are not read: " << space << std::endl;
+      }
+      else
+      {
+        try
+        {
+          FASTag::Bruker::streamMs1(in, feed);
+          s3_head.ms1_source = "bruker_ms1_frames";
+          s3_ms1_read = true;
+        }
+        catch (const std::exception& e)
+        {
+          s3_head.ms1_source = "bruker_ms1_unreadable";
+          OPENMS_LOG_WARN << "-label_format 3: the MS1 frames could not be read (" << e.what()
+                          << "); no MS1 pair evidence." << std::endl;
+        }
+      }
     }
     else if (mzs || mgf)
       s3_head.ms1_source = mzs ? "mzpeak_input" : "mgf_input";  // the loop reads no MS1 from these
@@ -5502,9 +5525,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       }
     }
     finder.finish();
-    s3_head.ms1 = finder.ms1();
-    s3_head.ms1_im = finder.ms1Im();
-    s3_ev = finder.evaluated();
+    // Without an MS1 read (MGF, mzPeak, a failed Bruker read) nothing of the finder is used: noMs1 in phase 9.
+    s3_head.ms1 = s3_ms1_read ? finder.ms1() : 0;
+    s3_head.ms1_im = s3_ms1_read ? finder.ms1Im() : 0;
+    if (s3_ms1_read) s3_ev = finder.evaluated();
     OPENMS_LOG_INFO << "SILAC MS1 pairs (-label_format 3): " << s3_head.ms1 << " MS1 spectra ("
                     << s3_head.ms1_source << "), " << s3_head.queries << " precursors, "
                     << secs(t_s3, Clock::now()) << " s" << std::endl;

@@ -321,6 +321,12 @@ namespace FASTag::SilacPairs
     close_(rt);
     while (next_ < q_.size() && q_[next_].rt - s_.rt_window <= rt)
     {
+      if (q_[next_].rt + s_.rt_window < rt)
+      {
+        // Its window passed before this scan (no MS1 in it): evaluated as it is, never opened.
+        done_.push_back(evaluate(q_[next_++], Accum{}, s_, sh_));
+        continue;
+      }
       auto o = std::make_unique<Open>();
       o->q = q_[next_++];
       for (int k = 0; k < NUM_SHIFTS; ++k)
@@ -546,7 +552,9 @@ namespace FASTag::SilacPairs
         L.reason = "few_features";
         L.basis = "-";
       }
-      else if (L.pairs >= s.pairs_min && static_cast<double>(L.pairs) >= s.decoy_ratio * L.decoys && L.rate >= s.rate_min &&
+      // At least one decoy pair in the ratio: with none, pairs >= 3 x 0 would say nothing.
+      else if (L.pairs >= s.pairs_min && static_cast<double>(L.pairs) >= s.decoy_ratio * std::max(1.0, L.decoys) &&
+               L.rate >= s.rate_min &&
                L.ends_check != "fail" && L.y1_check != "fail")
       {
         L.call = "present";
@@ -628,7 +636,7 @@ namespace FASTag::SilacPairs
         u(c.ms1_im) + " of them carry ion mobility; partners there are taken within " + g(s.im_window) +
             " V s/cm2 of the precursor's 1/K0.");
     add("ms1pair", "queries", u(c.queries), "-", u(c.queries) + " MS2 precursors with a charge were looked up in MS1.");
-    add("ms1pair", "no_charge", u(c.no_charge), "-", u(c.no_charge) + " MS2 precursors without a charge were not.");
+    add("ms1pair", "no_charge", u(c.no_charge), "-", u(c.no_charge) + " MS2 precursors without a charge or a usable m/z were not.");
     add("ms1pair", "low_charge", u(c.low_charge), "-",
         u(c.low_charge) + " MS2 precursors of a charge below " + u(static_cast<std::uint64_t>(s.z_min)) + " were not.");
     add("ms1pair", "features", u(c.features), u(c.queries),

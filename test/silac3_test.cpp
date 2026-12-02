@@ -160,6 +160,8 @@ int main()
     SP::Settings s1 = s;
     s1.features_min = 1;
     s1.pairs_min = 1;
+    s1.decoy_ratio = 1;  // one pair, no decoy: the ratio counts at least one decoy
+    s1.rate_min = 0;
     const SP::Call c = SP::summarise(ev, s1, nullptr);
     check(c.features == 2, "two distinct features (light and heavy)");
     check(c.labels[2].pairs == 1, "the pair counts once");
@@ -300,6 +302,11 @@ int main()
     {
       const SP::Call c = SP::summarise(mk(5000, 30, 0, 3), sc, nullptr);  // rate 0.006
       check(c.labels[3].call == "not_detected", "rate below 0.01: not detected");
+    }
+    {
+      // no decoy at all: the ratio counts one (20 pairs >= 3 x 1)
+      const SP::Call c0 = SP::summarise(mk(1000, 20, 0, 3), sc, nullptr);
+      check(c0.labels[3].call == "present", "20 pairs, 0 decoys: present (ratio against one decoy)");
     }
     {
       const SP::Call c = SP::summarise(mk(1000, 19, 0, 3), sc, nullptr);
