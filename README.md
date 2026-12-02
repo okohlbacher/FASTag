@@ -915,6 +915,8 @@ vendored.
 | `-qc_merge_tsv <file>` | none | With `-qc_merge`: a comparison table, one row per summarised metric, one column per run, then n, min, q1, median, q3, max |
 | `-qc_read <file>` | (none) | Print the run QC of an mzQC file of one run as the `-qc_out` TSV rows its metrics give back, and exit; needs no `-in`/`-out` (advanced; the desktop app's reader for `.mzQC` reports; see Reading mzQC) |
 | `-qc_psm_estimate` | off | With `-qc_out`: append an estimate of the identified MS2 (PSMs) with a 90 % interval, from the tag yield and a shipped calibration per analyser class (FTMS, ITMS, timsTOF); TSV only, not validated yet (see PSM estimate) |
+| `-qc_psm_estimate_v2` | off | With `-qc_out`: the PSM estimate v2 instead (implies `-qc_psm_estimate`): near-empty MS2 (< 15 peaks) get their own rate (0), and a run whose tag yield lies far below its class's development range gets `qc_failure` instead of a number; five more rows; TSV only, not validated; its level does not carry over between labs (see PSM estimate) |
+| `-qc_psm_calibration <file>` | none | With `-qc_out`: the PSM estimate from this calibration table instead of the shipped one (implies `-qc_psm_estimate`; a table with `p_sparse` gives v2), e.g. one `tools/psm_anchor.py` made from a few searched runs of the same lab and instrument (see PSM estimate) |
 | `-census_ids_exact` | off | 1.15.2, with `-census_ids`: a one-to-one join (native ids only, no scan fallback; refused when any reference names no MS2 spectrum of `-in`, a spectrum has two identifications, a hit has no target/decoy annotation, or the file names no run or another run). Adds `ids_exact`, `unidentified_with_psm`, `unidentified_no_psm` to the summary (advanced; see Census) |
 | `-census_score` | off | 1.15.2, with `-census`: the columns `pre_best_evalue`, `pre_best_len`, `pre_best_mean_conf`, `pre_tag_cover` (the best tag before any database filter) and `ident_score`, a frozen ranking of how likely a standard database search identifies each MS2 spectrum; every status is scored (see Census, doc/CENSUS-IDENT.md). Experimental, not validated on held-out data |
 | `-census_sorted_out <file>` | none | With `-census_score`: the census rows ordered by `ident_score`, highest first (ties in input order), with a leading `ident_rank` column |
@@ -2149,7 +2151,7 @@ them.
   with `-subsample_*` the run-wide ones (duration, rate, empty MS2, cycle
   time) are `n/a`, the medians cover the spectra read.
 
-- **PSM estimate** (only with `-qc_psm_estimate`; appended after the
+- **PSM estimate** (only with `-qc_psm_estimate`, `-qc_psm_estimate_v2` or `-qc_psm_calibration`; appended after the
   run-level rows; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
   identify (1 % PSM FDR), estimated from the tag yield as
   `n_tagged x P(id | tagged) + (n - n_tagged) x P(id | untagged)`, n = the
@@ -2168,6 +2170,53 @@ them.
   the reason. The interval is wide (a factor of about 8 either way): a
   planning figure, not a count of identifications. Never written to the mzQC
   file (no PSI-MS term means an estimate).
+
+- **What the PSM estimate is worth.** The preregistered held-out test of the
+  v1 estimate (`output/mzqc/RESULT-qc-validation.md` in the project notes,
+  2026-12-02) failed: on new projects it ranked runs of one analyser class
+  well (Orbitrap Spearman 0.86, ion trap 0.83; not timsTOF, 0.20) but
+  overestimated their level by 40 to 160 %, an offset per project (model,
+  serial and project explain 52-98 % of the residual variance). Within a
+  series of one lab, tag yield ranked runs with Spearman 0.90-0.95. So use
+  the number to compare runs of one lab and instrument (relative, over time),
+  not as a count for a run of another lab; for absolute numbers anchor it on
+  a few runs of your own (below). No class is marked validated.
+
+- **PSM estimate v2** (with `-qc_psm_estimate_v2`, or a `-qc_psm_calibration` table with `p_sparse`; development
+  calibration `share/FASTag/digest/psm_calibration_v2.tsv`, version
+  `psmv2-dev-20261202-r3`, not validated; `-qc_psm_estimate` alone stays
+  v1). Three bins: MS2 with fewer than 15 peaks of positive intensity
+  (near-empty; Sage and MSFragger score none of them by default, and none of
+  about 900,000 such development MS2 was identified) x `p_sparse` (0), the
+  other tagged MS2 x P(id | tagged), the other untagged MS2 x
+  P(id | untagged). Then a QC check: the tag yield of the MS2 that are not
+  near-empty below the class's `min_tag_yield` (an acquisition without
+  fragment signal) makes the run a QC failure. The shipped table sets only
+  this limit; a table may also set `min_median_peaks`, `min_ms2_time_span`
+  (last minus first MS2), `min_ms2` and `max_ms1_ms2` (count and ratio are
+  not checked when subsampled). The shipped one leaves them out: on
+  development data the peak count flagged good runs of labs with sparse
+  spectra, the time span ordinary short gradients, and MS2 count and MS1/MS2
+  did not mark failed estimates. A run beyond a limit is a QC failure: `psm_estimate`, `_low`, `_high` and
+  `_fraction` read `qc_failure` (the description names the values and
+  limits). The same seven rows as v1, then `psm_estimate_model` (`v2`),
+  `psm_estimate_sparse_ms2` (the near-empty MS2), `psm_estimate_qc` (`pass`
+  or `qc_failure`), `psm_estimate_qc_reasons` (`none`, or a comma list of
+  `low_tag_yield`, `low_peak_density`, `short_ms2_time_span`,
+  `low_ms2_count`, `high_ms1_ms2_ratio`) and `psm_estimate_unflagged` (the
+  number either way). A truncated run (acquisition stopped early) is not
+  flagged. The desktop app shows a withheld number as n/a
+  with where the run lies, not as a verdict.
+
+- **Your own calibration (anchor).** `tools/psm_anchor.py` (FASTag sources;
+  Python 3, standard library) refits the three rates on a few runs of your
+  lab that a search engine identified: their `-census` files and, per run,
+  a Sage `results.sage.tsv` or a TSV listing the identified scans.
+  `-qc_psm_calibration <table>` then uses it. On the v1 study's test runs
+  (development data for v2; leave one run out within a project, 34 runs of
+  12 projects) the anchored estimate was off by a median 18 % (the shipped
+  table: 82 % on the same runs), 90 % within x/÷ 2.8 (the table's factor);
+  the worst cases were projects whose anchor or predicted run had failed.
 
 None of these is a quality call, and none has been validated as one: the
 resolution measurement was tested on synthetic profiles of known width, the

@@ -61,7 +61,7 @@ fi
 # rows FILE: "section<TAB>key<TAB>value" of a five-column report, header and qc_source left out
 rows() { tr -d '\r' < "$1" | awk -F'\t' 'NR > 1 && $2 != "qc_source" { print $1 "\t" $2 "\t" $3 }'; }
 MZQCS=()
-n_read=0 n_refused=0
+n_read=0 n_refused=0 n_counted=0
 for in in "${INPUTS[@]}"; do
   b=$(basename "$in"); d="$TMP/runs/$b"; mkdir -p "$d"
   ( cd "$d" && "$BIN" -in "$in" -out t.tsv "${TOL[@]}" -qc_out run.qc.tsv > tsv.log 2>&1 ); rt=$?
@@ -84,12 +84,25 @@ for in in "${INPUTS[@]}"; do
     grep -qxF "$sec"$'\t'"$key"$'\t'"$val" "$d/tsv.rows" \
       || fail "(a) $b: -qc_read gives $sec $key = $val; the TSV report has '$(awk -F'\t' -v s="$sec" -v k="$key" '$1 == s && $2 == k { print $3 }' "$d/tsv.rows")'"
   done < <(rows "$d/read.tsv")
-  grep -q $'^qc\tcount_ms2\t' "$d/read.tsv" && grep -q $'^qc\tprecursor_charge_0_share\t' "$d/read.tsv" \
-    || fail "(a) $b: no count_ms2 or charge share given back"
+  # What the report holds must come back: count_ms2 whenever the writer puts the counts in the mzQC file (MzQC.cpp:
+  # not subsampled, and both count_ms1 and count_ms2 known; a vendor run can lack the MS1 count), and the charge-0
+  # share whenever the TSV gives one (the file's charge tables need MS2).
+  tv() { awk -F'\t' -v k="$1" '$1 == "qc" && $2 == k { print $3; exit }' "$d/run.qc.tsv" | tr -d '\r'; }
+  rv() { awk -F'\t' -v k="$1" '$1 == "qc" && $2 == k { print $3; exit }' "$d/read.tsv" | tr -d '\r'; }
+  want_ms2=""; [ "$(tv subsampled)" = 0 ] && [[ "$(tv count_ms1)" =~ ^[0-9]+$ ]] && [[ "$(tv count_ms2)" =~ ^[0-9]+$ ]] && want_ms2=$(tv count_ms2)
+  want_z0=$(tv precursor_charge_0_share)
+  if { [ -n "$want_ms2" ] && [ "$(rv count_ms2)" != "$want_ms2" ]; } || { [ -n "$want_z0" ] && [ "$(rv precursor_charge_0_share)" != "$want_z0" ]; }; then
+    echo "--- $b: the TSV report's count and charge rows:" >&2
+    grep -E $'^qc\t(subsampled|spectra_input|spectra_read|count_ms[0-9]|precursor_charge_)' "$d/run.qc.tsv" | cut -f2-4 >&2
+    echo "--- what -qc_read gave:" >&2; cut -f1-4 "$d/read.tsv" >&2
+    fail "(a) $b: count_ms2 '$(rv count_ms2)' (TSV '$want_ms2') or precursor_charge_0_share '$(rv precursor_charge_0_share)' (TSV '$want_z0') not given back"
+  fi
+  [ -n "$want_ms2" ] && n_counted=$((n_counted + 1))
   MZQCS+=("$d/run.mzQC")
   n_read=$((n_read + 1))
 done
 [ "$n_read" -ge 20 ] && [ $((n_read + n_refused)) = "${#INPUTS[@]}" ] || fail "(a) only $n_read of ${#INPUTS[@]} fixtures read back"
+[ "$n_counted" -ge 20 ] || fail "(a) only $n_counted runs gave their MS2 count back"
 echo "  ok   (a) $n_read runs: every row -qc_read gives back equals the TSV report's"
 # Each recovery is exercised: MS2 rate (E. coli, times stated) and, on a copy of wwa_dda_like.mzML whose scans
 # state an ion injection time (MS1 and MS2), both injection medians; each equal to the TSV's (the loop above).

@@ -186,6 +186,8 @@ QC4_KEYS="tic_area_ms1 tic_area_ms2 tic_area base_peak_intensity_max half_tic_me
 QC5_KEYS="run_duration ms2_rate empty_ms2 peak_density_median_ms2 injection_time_median_ms1 injection_time_median_ms2 cycle_time_median_ms1"
 # -qc_psm_estimate's optional rows (1.18), allowed after the version rows when the candidate wrote them.
 PSM_KEYS="psm_estimate_class psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction psm_estimate_calibration psm_estimate_validated"
+# -qc_psm_estimate_v2 (wave 2026-12-02) writes these five after them.
+PSM2_KEYS="psm_estimate_model psm_estimate_sparse_ms2 psm_estimate_qc psm_estimate_qc_reasons psm_estimate_unflagged"
 qc_up() {
   local up="$1.up" nb vb vc keys=""
   vb=$(awk -F'\t' '$1 == "qc" && $2 == "qc_version" { print $3; exit }' "$1")
@@ -201,10 +203,11 @@ qc_up() {
     { print } END { exit !v }' "$1" > "$up" || return 1
   nb=$(wc -c < "$up" | tr -d ' ')
   head -c "$nb" "$2" | cmp -s - "$up" || return 1
-  tail -c +"$((nb + 1))" "$2" | awk -F'\t' -v keys="$keys" -v psm="$PSM_KEYS" -v vb="$vb" -v vc="$vc" '
-    BEGIN { n = split(keys, k, " "); m = split(psm, p, " "); for (j = 1; j <= m; ++j) k[n + j] = p[j] }
+  tail -c +"$((nb + 1))" "$2" | awk -F'\t' -v keys="$keys" -v psm="$PSM_KEYS" -v psm2="$PSM2_KEYS" -v vb="$vb" -v vc="$vc" '
+    BEGIN { n = split(keys, k, " "); m = split(psm, p, " "); for (j = 1; j <= m; ++j) k[n + j] = p[j]
+            m2 = split(psm2, p2, " "); for (j = 1; j <= m2; ++j) k[n + m + j] = p2[j] }
     { sub(/\r$/, ""); if (NF != 5 || $1 != "qc" || $2 != k[NR]) bad = 1 }
-    END { if (bad || (NR != n && !(vc >= 5 && NR == n + m))) exit 1; print NR " " vb " " vc }'
+    END { if (bad || (NR != n && !(vc >= 5 && (NR == n + m || NR == n + m + m2)))) exit 1; print NR " " vb " " vc }'
 }
 
 # args for case $1 into CASE_ARGS

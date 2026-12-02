@@ -1619,6 +1619,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"digest_background_share", "-digest_out", digest_on},
         {"digest_window", "-digest_out, -label_out or -qc_out", count_on},
         {"qc_psm_estimate", "-qc_out", !getStringOption_("qc_out").empty()},
+        {"qc_psm_estimate_v2", "-qc_out", !getStringOption_("qc_out").empty()},
+        {"qc_psm_calibration", "-qc_out", !getStringOption_("qc_out").empty()},
         {"digest_silac_min", "-label_out", label_on},
         {"label_format", "-label_out", label_on},  // 1.17 silac2
         {"glyco_out", "-glyco", glyco_flag},
@@ -3596,14 +3598,42 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     qc->setExtras(true);
     // -qc_psm_estimate (opt-in): the two-bin estimate of identified MS2 from the
     // shipped calibration (digest folder: psm_calibration.tsv), TSV rows only.
-    if (getFlag_("qc_psm_estimate"))
+    // -qc_psm_estimate_v2 (opt-in, wins over the flag above): three bins (near-empty MS2 apart) and a QC
+    // check per class, from psm_calibration_v2.tsv; the v1 rows plus five more (src/RunQC.h).
+    // -qc_psm_calibration <file> (opt-in, implies the estimate): the user's own table, e.g. from a few
+    // searched runs of the same lab and instrument (tools/psm_anchor.py); its columns decide v1 or v2.
+    const bool psm_v2 = getFlag_("qc_psm_estimate_v2");
+    const std::string psm_user = getStringOption_("qc_psm_calibration");
+    if (psm_v2 || getFlag_("qc_psm_estimate") || !psm_user.empty())
     {
       const std::string dir = digestDir_();
+      const std::string file =
+          !psm_user.empty() ? psm_user : psm_v2 ? "psm_calibration_v2.tsv" : "psm_calibration.tsv";
       QC::PsmCalibration cal =
-          QC::loadPsmCalibration(dir.empty() ? std::string("psm_calibration.tsv") : dir + "/psm_calibration.tsv");
+          QC::loadPsmCalibration(!psm_user.empty() || dir.empty() ? file : dir + "/" + file);
+      if (cal.error.empty() && psm_v2 && cal.model != 2)
+      {
+        cal.error = file + " is not a v2 table (no p_sparse column)";
+        cal.classes.clear();
+        cal.model = 2;  // the v2 rows, n/a with the reason (kimi #215 r1)
+      }
+      // The reverse (kimi/vibe #215 r1): -qc_psm_estimate alone means v1, even from a digest folder whose
+      // psm_calibration.tsv is a v2 table. (-qc_psm_calibration lets the table decide.)
+      if (cal.error.empty() && !psm_v2 && psm_user.empty() && cal.model == 2)
+      {
+        cal.error = file + " is a v2 table (p_sparse column); -qc_psm_estimate reads a v1 table, "
+                           "-qc_psm_estimate_v2 a v2 one";
+        cal.classes.clear();
+        cal.model = 1;
+      }
       if (!cal.error.empty())
-        OPENMS_LOG_WARN << "-qc_psm_estimate: " << cal.error << "; the estimate is reported n/a." << std::endl;
-      qc->setPsmEstimate(std::move(cal), bruker_in);
+        OPENMS_LOG_WARN << (psm_v2 && !psm_user.empty() ? "-qc_psm_estimate_v2 with -qc_psm_calibration: "
+                            : !psm_user.empty()            ? "-qc_psm_calibration: "
+                            : psm_v2                       ? "-qc_psm_estimate_v2: "
+                                                           : "-qc_psm_estimate: ")
+                        << cal.error
+                        << "; the estimate is reported n/a." << std::endl;
+      qc->setPsmEstimate(std::move(cal), bruker_in, psm_user);
     }
   }
 
