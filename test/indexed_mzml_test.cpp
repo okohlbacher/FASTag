@@ -187,8 +187,10 @@ namespace
         bool ti = false, tf = false;
         try { direct.getIntensities(i, ints); } catch (const Exception::BaseException&) { ti = true; }
         try { full = openms.getSpectrumAnyLevel(i); } catch (const Exception::BaseException&) { tf = true; }
-        bool same = ti == tf;
-        if (same && !ti)
+        // The intensities alone may be read where the full read throws (a
+        // damaged m/z stream; MzMLDirectDecoder::intensities); never the reverse.
+        bool same = ti == tf || (!ti && tf);
+        if (same && !ti && !tf)
         {
           same = ints.size() == full.size();
           for (Size k = 0; same && k < full.size(); ++k)

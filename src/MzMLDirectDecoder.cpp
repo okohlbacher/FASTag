@@ -817,13 +817,11 @@ namespace FASTag
     if (only_intensities)
     {
       // The intensities alone, converted as below (to float, Peak1D's type).
-      // The other arrays are decoded and dropped: a damaged one has to get
-      // OpenMS's verdict (the full read throws), as it would without this path.
-      for (int i = 0; i < n_arrays; ++i)
-      {
-        std::size_t w = 0;
-        if (i != int_i && !impl_->values_of(arrays[static_cast<std::size_t>(i)], impl_->bytes[0], n, w)) return false;
-      }
+      // ponytail: the m/z (and any other) array is not decoded at all, which is
+      // the whole gain (PXD000001, profile MS1: -25 % run time at 1 thread). A
+      // damaged m/z stream therefore goes unnoticed here, where the full read
+      // would throw; a run without -qc_out never reads these spectra either.
+      // Decode and drop the other arrays here if OpenMS's verdict is wanted.
       std::size_t iw = 0;
       if (!impl_->values_of(in, impl_->bytes[1], n, iw)) return false;
       std::vector<float> v(n);
