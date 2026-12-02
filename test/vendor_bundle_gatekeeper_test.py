@@ -80,6 +80,10 @@ with tempfile.TemporaryDirectory() as d:
     assert r.returncode == 0, r.stdout + r.stderr
     r = run("check", *bundle_args(app), "--gatekeeper-layout")
     assert r.returncode == 1 and "is not a symlink" in r.stdout, r.stdout
+    # A dangling netcore-app symlink is a stray netcore-app too.
+    os.symlink("missing", app / "dotnet" / "netcore-app")
+    r = run("check", *bundle_args(app))
+    assert r.returncode == 1 and "netcore-app" in r.stdout, r.stdout
 
     # Any other real directory with a bundle extension, in any case.
     touch(b / "lib" / "Something.Framework" / "x.dylib")

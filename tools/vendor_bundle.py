@@ -153,7 +153,7 @@ def gatekeeper_layout(dotnet: Path) -> None:
     real = dotnet / GK_REAL
     if fx.is_symlink() or not fx.is_dir():
         die(f"{fx} is not the runtime's framework directory")
-    if real.exists():
+    if os.path.lexists(real):
         die(f"{real} exists already")
     fx.rename(real)
     fx.symlink_to(Path("..") / GK_REAL, target_is_directory=True)
@@ -171,8 +171,10 @@ def check_gatekeeper_layout(root: Path, exe: Path) -> None:
         die(f"{fx} does not resolve to the directory {real}")
     # os.walk lists a symlink to a directory among the directories but does
     # not descend into it: the one symlink above is the only allowed match.
+    def unreadable(e: OSError) -> None:
+        die(f"cannot scan {e.filename}: {e.strerror}")
     for top in {root.resolve(), exe.resolve()}:
-        for dirpath, dirnames, _ in os.walk(top):
+        for dirpath, dirnames, _ in os.walk(top, onerror=unreadable):
             for n in dirnames:
                 q = Path(dirpath) / n
                 if q.suffix.lower() in BUNDLE_EXTS and not q.is_symlink():
@@ -235,7 +237,7 @@ def check(a) -> None:
         die(f"{exe / 'dotnet' / 'LICENSE.txt'} is missing")
     if a.gatekeeper_layout:
         check_gatekeeper_layout(root, exe)
-    elif (exe / "dotnet" / GK_REAL).exists():
+    elif os.path.lexists(exe / "dotnet" / GK_REAL):
         die(f"{exe / 'dotnet' / GK_REAL} exists in a bundle checked without --gatekeeper-layout: "
             "copy the runtime with the symlink resolved and without that directory")
     print(f"{root}: Thermo reader, its licence and notices, and the .NET runtime "

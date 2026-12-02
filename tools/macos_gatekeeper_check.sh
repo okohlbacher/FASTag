@@ -42,14 +42,15 @@ rm -rf "$WORK"; mkdir -p "$WORK"
 WORK=$(cd "$WORK" && pwd -P)
 RAW=$(cd "$(dirname "$RAW")" && pwd -P)/$(basename "$RAW")
 MNT="$WORK/mnt"; mkdir -p "$MNT"
-trash_before=$(ls -1A "$HOME/.Trash" 2>/dev/null | sort || true)
+trash_list() { find "$HOME/.Trash" -mindepth 1 -maxdepth 1 -print 2>/dev/null | sed 's|.*/||' | sort || true; }
+trash_before=$(trash_list)
 
 echo "Gatekeeper: $(spctl --status 2>&1 || true)"
 env PAGER=cat hdiutil attach "$DMG" -readonly -nobrowse -noautoopen -mountpoint "$MNT" < <(yes) > /dev/null
 trap 'hdiutil detach "$MNT" -force > /dev/null 2>&1 || true' EXIT
 [ -d "$MNT/FASTag" ] || err "the image has no FASTag/ folder"
 ditto "$MNT/FASTag" "$WORK/install/FASTag"
-hdiutil detach "$MNT" -force > /dev/null 2>&1 || true
+hdiutil detach "$MNT" -force > /dev/null 2>&1 || echo "::warning::could not detach $MNT"
 trap - EXIT
 
 Q="0281;$(printf %x "$(date +%s)");FASTag CI;$(uuidgen)"
@@ -58,8 +59,43 @@ quarantine "$WORK/install"
 B="$WORK/install/FASTag"
 xattr -p com.apple.quarantine "$B/FASTag.bin" > /dev/null || err "quarantine was not set"
 
-# The control: the same files, the framework directory real again,
-# quarantined the same way.
+read_raw() {  # <bundle> <tag>: reads the .raw as a user would, 0 when scans were read
+  env -i HOME="$HOME" PATH=/usr/bin:/bin "$1/FASTag" -in "$RAW" -out "$WORK/$2.tsv" -threads 2 \
+    > "$WORK/$2.log" 2>&1 && grep -Eq "Thermo .raw input: [1-9][0-9]* scans indexed" "$WORK/$2.log"
+}
+# The install's reads get three tries: Gatekeeper looks the notarization
+# tickets up online, and a lost connection is not the failure under test.
+read_install() {  # <tag>
+  local t
+  for t in 1 2 3; do
+    read_raw "$B" "$1" && { grep -E "scans indexed" "$WORK/$1.log"; return 0; }
+    echo "read $1, try $t, failed:"; sed -n '1,60p' "$WORK/$1.log"
+    [ "$t" = 3 ] || sleep 30
+  done
+  err "the quarantined install cannot read a Thermo .raw ($1)"
+}
+runtime_in_place() {  # <when>
+  [ -d "$B/$FX/" ] || err "$FX is gone from the install $1"
+  ls "$B/$FX/"*/libhostpolicy.dylib "$B/$FX/"*/libcoreclr.dylib "$B"/dotnet/host/fxr/*/libhostfxr.dylib > /dev/null \
+    || err "the install's .NET runtime is incomplete $1"
+}
+
+# The installed bundle, twice: a refused first load used to take the runtime
+# away, and the second read is where that showed. Prompts are answered
+# asynchronously, so the Trash is compared after a pause, and before the
+# control runs (the control's folder may land there; it is meant to).
+read_install install-1
+read_install install-2
+sleep 5
+runtime_in_place "after two reads"
+new=$(comm -13 <(echo "$trash_before") <(trash_list) || true)
+if [ -n "$new" ]; then
+  echo "new in ~/.Trash: $new"
+  echo "$new" | grep -Eqi '^(Microsoft\.NETCore\.App|netcore-app)' && err "the install's .NET runtime was moved to the Trash"
+fi
+
+# The control: the same files, the framework directory real again (the
+# 1.17.0 layout), quarantined the same way.
 C="$WORK/control/FASTag"
 ditto "$B" "$C"
 if [ -L "$C/$FX" ]; then
@@ -67,32 +103,13 @@ if [ -L "$C/$FX" ]; then
   mv "$C/dotnet/netcore-app" "$C/$FX"
 fi
 quarantine "$WORK/control"
-
-read_raw() {  # <bundle> <tag>: reads the .raw as a user would, 0 when scans were read
-  env -i HOME="$HOME" PATH=/usr/bin:/bin "$1/FASTag" -in "$RAW" -out "$WORK/$2.tsv" -threads 2 \
-    > "$WORK/$2.log" 2>&1 && grep -Eq "Thermo .raw input: [1-9][0-9]* scans indexed" "$WORK/$2.log"
-}
-
-# The installed bundle, twice: a refused first load used to take the runtime
-# away, and the second read is where that showed.
-for n in 1 2; do
-  read_raw "$B" "install-$n" || { cat "$WORK/install-$n.log"; err "the quarantined install cannot read a Thermo .raw (read $n)"; }
-  grep -E "scans indexed" "$WORK/install-$n.log"
-done
-
 read_raw "$C" control && control=reads || control=refused
 grep -q "library load disallowed by system policy" "$WORK/control.log" && control_gk=yes || control_gk=no
 
-# Prompts are answered asynchronously; give a "Move to Trash" time to land.
+# And the install once more, after the control's refusal and its prompt.
 sleep 5
-[ -d "$B/$FX/" ] || err "$FX is gone from the install after the reads"
-ls "$B/$FX/"*/libhostpolicy.dylib > /dev/null 2>&1 || err "$FX has no libhostpolicy.dylib after the reads"
-trash_after=$(ls -1A "$HOME/.Trash" 2>/dev/null | sort || true)
-new=$(comm -13 <(echo "$trash_before") <(echo "$trash_after") || true)
-if [ -n "$new" ]; then
-  echo "new in ~/.Trash: $new"
-  echo "$new" | grep -qi netcore && err "a .NET runtime directory was moved to the Trash"
-fi
+read_install install-3
+runtime_in_place "after the control"
 
 if [ "$control" = refused ] && [ "$control_gk" = yes ]; then
   echo "control (1.17.0 layout, quarantined): refused by Gatekeeper, as expected; the check is meaningful here"
