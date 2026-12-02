@@ -54,7 +54,7 @@ def scan_key(s):
     """The join key of a spectrum: ("num", N) for a bare number, scan=N or (Bruker) precursor=N; ("index", N) for
     index=N (never joined to a scan number: converters count index= from 0 or 1); else ("id", the native id)."""
     s = s.strip()
-    if s.isdigit():
+    if s.isascii() and s.isdigit():
         return ("num", int(s))
     for pat, kind in ((r"precursor=(\d+)", "num"), (r"scan=(\d+)", "num"), (r"index=(\d+)", "index")):
         m = re.search(pat, s)
@@ -193,6 +193,9 @@ def main(argv=None):
                      f"{' (Sage file ' + clean(sage_file) + ')' if sage_file else ''}: MS2 {c[0] + c[2] + c[4]}, "
                      f"identified {c[6]}, tagged {c[0]} ({c[1]} identified), untagged {c[2]} ({c[3]}), "
                      f"near-empty {c[4]} ({c[5]})")
+    if total[6] == 0:
+        sys.exit("the anchor runs have no identified spectrum (all decoys, q above --fdr, or an empty list): "
+                 "a table from them would estimate 0 for every run")
     if total[0] < a.min_spectra or total[2] < a.min_spectra:
         sys.exit(f"too few spectra: {total[0]} tagged and {total[2]} untagged MS2 (need {a.min_spectra} each)")
     p_t, p_u = total[1] / total[0], total[3] / total[2]

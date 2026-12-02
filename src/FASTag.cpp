@@ -3579,9 +3579,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         cal.model = 1;
       }
       if (!cal.error.empty())
-        OPENMS_LOG_WARN << (!psm_user.empty() ? "-qc_psm_calibration: "
-                            : psm_v2          ? "-qc_psm_estimate_v2: "
-                                              : "-qc_psm_estimate: ")
+        OPENMS_LOG_WARN << (psm_v2 && !psm_user.empty() ? "-qc_psm_estimate_v2 with -qc_psm_calibration: "
+                            : !psm_user.empty()            ? "-qc_psm_calibration: "
+                            : psm_v2                       ? "-qc_psm_estimate_v2: "
+                                                           : "-qc_psm_estimate: ")
                         << cal.error
                         << "; the estimate is reported n/a." << std::endl;
       qc->setPsmEstimate(std::move(cal), bruker_in, psm_user);

@@ -263,6 +263,12 @@ if command -v "$PY" >/dev/null 2>&1; then
     --run "$TMP/on/c.census.tsv" "$TMP/anchor.ids.tsv" -o "$TMP/anchor3.tsv" > "$TMP/anchor3.log" 2>&1 \
     && fail "(l) 139 MS2 passed the default 100+100 spectra floor"
   grep -q "too few spectra" "$TMP/anchor3.log" || fail "(l) floor message: $(cat "$TMP/anchor3.log")"
+  # Only decoys identified (vibe #215 r2): no table that would estimate 0 for every run.
+  printf 'scannr\trank\tlabel\tspectrum_q\nscan=2\t1\t-1\t0.001\n' > "$TMP/anchor.decoy.tsv"
+  "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" --min-spectra 5 \
+    --run "$TMP/on/c.census.tsv" "$TMP/anchor.decoy.tsv" -o "$TMP/anchor5.tsv" > "$TMP/anchor5.log" 2>&1 \
+    && fail "(l) anchors without an identified spectrum were accepted"
+  grep -q "no identified spectrum" "$TMP/anchor5.log" || fail "(l) no-id message: $(cat "$TMP/anchor5.log")"
   # A Sage result of two files (kimi #215 r2): scan numbers of another run would join silently.
   printf 'filename\tscannr\trank\tlabel\tspectrum_q\na.mzML\tscan=2\t1\t1\t0.001\nb.mzML\tscan=4\t1\t1\t0.001\n' > "$TMP/anchor.sage2.tsv"
   "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" --min-spectra 5 \
