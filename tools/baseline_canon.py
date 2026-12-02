@@ -14,7 +14,16 @@ differs in nothing but the masked values. What is masked, by format:
                       (PEP_123..., SII_123..., ...) are replaced by a hash of the
                       element's content, references follow them, and sibling
                       elements are sorted, because the writer orders elements by
-                      those random ids (two runs of one binary differ otherwise)
+                      those random ids (two runs of one binary differ otherwise).
+                      Two spellings of OpenMS's writer are made one, so a build
+                      against OpenMS develop from 8024a93964 (FASTag's pin from
+                      1.18) compares with one against 70cebcd144 (1.17 and
+                      earlier): a userParam's XML Schema type is in "type"
+                      (OpenMS/OpenMS#10984; before, "unitName"), and the
+                      0-based "rank" userParam of a SpectrumIdentificationItem,
+                      which repeated its 1-based rank attribute, is not written
+                      (OpenMS/OpenMS#10969). Only that exact repetition is
+                      dropped: a rank userParam of another value stays.
   .idXML              the IdentificationRun date
   .mzML               the completion time and the data-processing software
                       version (exactly what gate.sh masks), plus the index
@@ -47,6 +56,27 @@ def mask_versions(text, fastag_version, openms_version):
     return text
 
 
+MZID_NS = "{http://psidev.info/psi/pi/mzIdentML/1.3}"
+
+
+def openms_writer_spellings(root):
+    """The two OpenMS mzIdentML writer changes between FASTag's OpenMS pins, as the newer writer spells them
+    (see the module docstring)."""
+    for el in root.iter(MZID_NS + "userParam"):
+        u = el.get("unitName")
+        # The type OpenMS put in unitName: no unit term beside it (a real unit names its CV and accession).
+        if u is not None and u.startswith("xsd:") and el.get("type") is None \
+                and el.get("unitAccession") is None and el.get("unitCvRef") is None:
+            items = [("type" if a == "unitName" else a, v) for a, v in el.attrib.items()]  # in place: attribute order is kept
+            el.attrib.clear()
+            el.attrib.update(items)
+    for sii in root.iter(MZID_NS + "SpectrumIdentificationItem"):
+        rank = sii.get("rank")
+        for up in list(sii.findall(MZID_NS + "userParam")):
+            if up.get("name") == "rank" and rank is not None and rank.isdigit() and up.get("value") == str(int(rank) - 1):
+                sii.remove(up)
+
+
 def canon_mzid(text):
     """mzIdentML with content-derived ids and sorted siblings (versions already masked,
     so a masked value never leaks into an id hash)."""
@@ -54,6 +84,7 @@ def canon_mzid(text):
     ET.register_namespace("xsi", "http://www.w3.org/2001/XMLSchema-instance")
     root = ET.fromstring(text.encode("utf-8", errors="surrogateescape"))
     tree = ET.ElementTree(root)
+    openms_writer_spellings(root)
     by_id = {}
     for el in root.iter():
         i = el.get("id")

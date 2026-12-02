@@ -195,6 +195,8 @@ must have.
 | CLI-OUT-37 | -qc_out <name>.mzQC [mzQC 1.0.0: pymzqc schema v1.0.0 and semantic check; every value = the TSV's] |
 | CLI-OUT-38 | -qc_out <name>.mzQC ID-free metrics (peak density, precursor intensity, S/N, injection time, TIC, RT) [values = an independent reading of every mzML/MGF fixture] |
 | CLI-OUT-39 | -qc_out ion current (qc_version 4: TIC areas, base peak, half-TIC; mzQC MS:4000029/30/155/156/202/203/068) [values = an independent reading; runs without -qc_out unchanged] |
+| CLI-OUT-40 | -qc_read <file.mzQC> [the -qc_out TSV rows its PSI-MS metrics give back = the run's TSV report, every fixture; stdout only the TSV] |
+| CLI-OUT-41 | -qc_merge -qc_merge_out/-qc_merge_tsv [every runQuality as read + a setQuality of five-number summaries; pymzqc schema and semantic check; set metrics and table = an independent computation; clashing names made unique; refusals and atomic outputs] |
 
 ### 4.4 Parameter groups
 
@@ -672,6 +674,7 @@ suites. RUN and RESULTS are the new real-output tests.
 | GUI-R-SPECTRUM | Spectrum: ladder on the dumped peaks, navigation, zoom |
 | GUI-R-SPECTRUM-ALIGN | Spectrum: alignment on the database |
 | GUI-R-QC | QC: summary tiles, sections, the file's MS/MS count and instrument shown |
+| GUI-R-QC-MZQC | QC report saved as .mzQC: read through the CLI (-qc_read); Overview tiles and the QC page show its values, missing tiles say the run wrote mzQC |
 | GUI-R-SHIFT-PLACEMENTS | Mass shifts › Placements = recon rows |
 | GUI-R-SHIFT-TABLE | Mass shifts › Mass-shift table = delta rows |
 | GUI-R-SHIFT-RESIDUE | Mass shifts › By residue (matrix, pooled tables, export) |

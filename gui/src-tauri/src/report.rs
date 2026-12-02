@@ -49,9 +49,40 @@ pub(crate) fn read_report(path: &str) -> Result<Option<String>, String> {
         .map_err(|e| format!("{path}: {e}"))
 }
 
+/// Whether @p path names an mzQC file (".mzQC" in any case, as the CLI's
+/// -qc_out tells the format by it).
+pub(crate) fn is_mzqc(path: &str) -> bool {
+    path.len() >= 5 && path.is_char_boundary(path.len() - 5) && path[path.len() - 5..].eq_ignore_ascii_case(".mzqc")
+}
+
+/// A run QC report the run wrote as mzQC (-qc_out <name>.mzQC), as the
+/// -qc_out TSV rows its metrics give back: the CLI of the app's own version
+/// reads it (`-qc_read`, inspect::qc_read_with), so the app has no mzQC parser
+/// of its own. A missing file is not an error (as for every report).
+pub(crate) fn read_mzqc_report(r: &crate::fastag::Resolved, path: &str) -> Result<Option<String>, String> {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() => {}
+        Ok(_) => return Err(format!("{path} is not a file")),
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(format!("{path}: {e}")),
+    }
+    // Only the CLI of the app's own version is asked (decision 19).
+    crate::cli_version::gate(r)?;
+    let caps = crate::inspect::cached_capabilities(r);
+    crate::inspect::qc_read_with(r, &caps.options, path, crate::inspect::QC_READ_TIMEOUT).map(Some)
+}
+
+/// A report's text (read_report); a run QC report in mzQC as the TSV the
+/// CLI reads it into (read_mzqc_report), so every view that reads the QC
+/// report (Overview tiles, Run QC page, batch summary) works for both.
 #[tauri::command]
-pub fn report_text(path: String) -> Result<Option<String>, String> {
-    read_report(&path)
+pub async fn report_text(app: tauri::AppHandle, path: String) -> Result<Option<String>, String> {
+    if !is_mzqc(&path) {
+        return read_report(&path);
+    }
+    tauri::async_runtime::spawn_blocking(move || read_mzqc_report(&crate::fastag::resolve_binary(&app), &path))
+        .await
+        .unwrap_or_else(|e| Err(format!("failed: {e}")))
 }
 
 /// The first HEAD_BYTES of @p path (lossy UTF-8; a character cut at the end
@@ -275,5 +306,54 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&out).unwrap(), "data_file\n");
         std::fs::remove_file(&out).ok();
         std::fs::remove_file(&sdrf).ok();
+    }
+
+    #[test]
+    fn mzqc_is_told_by_its_extension() {
+        assert!(is_mzqc("/d/run.mzQC") && is_mzqc("/d/RUN.MZQC") && is_mzqc("a.mzqc"));
+        assert!(!is_mzqc("/d/run.qc.tsv") && !is_mzqc("/d/run.mzQC.tsv") && !is_mzqc("mzQC") && !is_mzqc(""));
+        assert!(!is_mzqc("/d/\u{e9}.tsv"));
+    }
+
+    /// A FASTag stub of the app's version: --helphelp lists -qc_read (when @p with_flag), -qc_read prints a TSV
+    /// for a file whose first line is "ok", else fails with the CLI's kind of message.
+    #[cfg(unix)]
+    fn stub(dir: &std::path::Path, with_flag: bool) -> crate::fastag::Resolved {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let bin = dir.join("FASTag");
+        let flag = if with_flag { "  -qc_read <file>                  Print the run QC of this mzQC file\n" } else { "" };
+        let script = format!(
+            "#!/bin/sh\ncase \"$1\" in\n--version) echo 'FASTag {v} (OpenMS stub)'; exit 0;;\n--helphelp) printf 'FASTag -- stub\\nVersion: {v}\\n\\nOptions:\\n  -in <file>                       Input\\n{flag}'; exit 0;;\n-qc_read) if [ \"$(head -1 \"$2\")\" = ok ]; then printf 'section\\tkey\\tvalue\\tn\\tdescription\\nqc\\tcount_ms2\\t139\\t-\\tSpectra of MS level 2 (MS:4000060).\\n'; exit 0; fi; echo \"-qc_read: $2: not a valid mzQC 1.0 file: Invalid JSON\" >&2; echo 'FASTag took 0.00 s (wall)' >&2; exit 3;;\nesac\nexit 1\n",
+            v = crate::cli_version::APP_VERSION
+        );
+        std::fs::write(&bin, script).unwrap();
+        std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::fastag::Resolved { bin, data: None, taxonomy: None, source: "env" }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_mzqc_report_is_read_by_the_cli() {
+        let d = tmp("mzqc");
+        let r = stub(&d.join("with"), true);
+        let good = d.join("run.mzQC");
+        std::fs::write(&good, "ok\n").unwrap();
+        let t = read_mzqc_report(&r, good.to_str().unwrap()).unwrap().unwrap();
+        assert!(t.starts_with("section\tkey\tvalue\tn\tdescription\n"), "{t}");
+        assert!(t.contains("\tcount_ms2\t139\t"), "{t}");
+        // The CLI's refusal is the error, not its timing line.
+        let bad = d.join("bad.mzQC");
+        std::fs::write(&bad, "{\n").unwrap();
+        let e = read_mzqc_report(&r, bad.to_str().unwrap()).unwrap_err();
+        assert!(e.contains("not a valid mzQC 1.0 file") && !e.contains("took"), "{e}");
+        // Missing: none, as every report; a folder: an error.
+        assert_eq!(read_mzqc_report(&r, d.join("gone.mzQC").to_str().unwrap()).unwrap(), None);
+        std::fs::create_dir_all(d.join("dir.mzQC")).unwrap();
+        assert!(read_mzqc_report(&r, d.join("dir.mzQC").to_str().unwrap()).unwrap_err().contains("not a file"));
+        // A CLI without -qc_read says so.
+        let old = stub(&d.join("without"), false);
+        assert!(read_mzqc_report(&old, good.to_str().unwrap()).unwrap_err().contains("no -qc_read"));
+        let _ = std::fs::remove_dir_all(&d);
     }
 }

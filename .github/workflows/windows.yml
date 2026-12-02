@@ -103,10 +103,12 @@ concurrency:
 
 env:
   # The OpenMS this binary is built against: OpenMS/OpenMS develop
-  # (3.7.0-dev). Pinned by SHA -- a moving ref would silently change what a
-  # release contains -- and part of the cache key. Keep in lockstep with
+  # (3.7.0-dev) plus the mzQC reader (OpenMS/OpenMS#11039; see ci.yml).
+  # Pinned by SHA -- a moving ref would silently change what a release
+  # contains -- and part of the cache key. Keep both values in lockstep with
   # ci.yml.
-  OPENMS_REF: 70cebcd14442cecd6bcd9794fb6786d3342cacc6
+  OPENMS_REF: 8024a93964cf63e548227b5d34608bbdd2c60d10
+  OPENMS_PR: "11039"
   # The .NET pins of ci.yml (vendor readers, 1.15.2): the SDK builds the Thermo
   # bridge's managed half (part of the OpenMS cache key), the runtime ships in
   # the bundle. Must move in lockstep with ci.yml.
@@ -433,16 +435,22 @@ jobs:
           cd openms-src
           git remote add origin https://github.com/OpenMS/OpenMS.git
           # GitHub serves a reachable commit by SHA; if that is ever refused,
-          # fetch develop shallow and deepen until the commit is there.
+          # fetch the pull request's head (OPENMS_PR: the pin is not on develop
+          # yet), else develop shallow and deepen until the commit is there.
           if ! git fetch -q --depth 1 origin "$OPENMS_REF"; then
-            git fetch -q --depth 1 origin develop
-            for _ in 1 2 3 4 5 6 7 8; do
-              git cat-file -e "$OPENMS_REF^{commit}" 2>/dev/null && break
-              git fetch -q --deepen=500 origin develop
-            done
+            if [ -n "${OPENMS_PR:-}" ]; then
+              git fetch -q origin "+refs/pull/$OPENMS_PR/head:refs/remotes/origin/pr" || true
+            else
+              git fetch -q --depth 1 origin develop
+              for _ in 1 2 3 4 5 6 7 8; do
+                git cat-file -e "$OPENMS_REF^{commit}" 2>/dev/null && break
+                git fetch -q --deepen=500 origin develop
+              done
+            fi
           fi
           git checkout -q "$OPENMS_REF"
           test -f src/openms/include/OpenMS/FORMAT/MzPeakFile.h
+          test -f src/openms/include/OpenMS/FORMAT/MzQC.h
 
       - &w08
         name: Install the .NET SDK (OpenMS Thermo bridge)
@@ -461,6 +469,21 @@ jobs:
         if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash -el {0}
         run: bash fastag/.github/scripts/build-openms-windows.sh
+
+      # A job that built OpenMS reads like one that restored it: without the
+      # sources. libOpenMS on Windows looks for its shared data first at the
+      # compiled-in source tree (openms-src/share/OpenMS, which exists only in
+      # the job that built it, never on a user's machine) and only then beside
+      # the executable or at OPENMS_DATA_PATH. That tree has no Thermo bridge
+      # managed files (only the install's share/OpenMS has them), so a cold
+      # build could not read a .raw (8024a93964, 2026-12-02: "Managed bridge
+      # runtime files are missing") while a cached install could. Not part of
+      # the cache key: the install is the same.
+      - &w09r
+        name: Drop the OpenMS sources after the build
+        if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
+        shell: bash
+        run: rm -rf openms-src
 
       - &w10
         name: Verify the OpenMS install
@@ -1134,20 +1157,19 @@ jobs:
           # could read mzPeak and still fail every user who asks for
           # -out_spectra. Byte-identical tags, as ctest's mzpeak_roundtrip
           # demands of the unbundled binary; the archive is validated next.
-          # -tolerance_by_analyzer off: this example is ion trap by its filter
-          # strings, which the archive loses at OPENMS_REF (no OpenMS/OpenMS#10955
-          # yet), so the mzML would be tagged at 0.5 Da and the archive not.
-          # Drop the pin when OPENMS_REF includes #10955.
+          # At the default -tolerance_by_analyzer on: this example is ion trap by
+          # its filter strings, which the archive keeps since OpenMS/OpenMS#10955
+          # (in OPENMS_REF from 8024a93964), so both runs tag at 0.5 Da.
           BW=/tmp/bundle-mzpeak; rm -rf "$BW"; mkdir -p "$BW"
           MZ="$GITHUB_WORKSPACE/dist/FASTag/share-OpenMS/examples/ID/Ecoli_MS2_small.mzML"
           PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \
             -in "$MZ" -out "$BW/ml.tsv" -out_spectra "$BW/bundle.mzpeak" -threads 2 \
-            -fragment_tolerance 20 -fragment_tolerance_unit ppm -tolerance_by_analyzer off > "$BW/write.log" 2>&1 \
+            -fragment_tolerance 20 -fragment_tolerance_unit ppm > "$BW/write.log" 2>&1 \
             || { cat "$BW/write.log"; echo "::error::the shipped bundle cannot WRITE mzPeak"; exit 1; }
           grep -q "Wrote [0-9]* spectra" "$BW/write.log" || { cat "$BW/write.log"; echo "::error::the bundle wrote no spectra"; exit 1; }
           PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \
             -in "$BW/bundle.mzpeak" -out "$BW/mp.tsv" -threads 2 \
-            -fragment_tolerance 20 -fragment_tolerance_unit ppm -tolerance_by_analyzer off > "$BW/read.log" 2>&1 \
+            -fragment_tolerance 20 -fragment_tolerance_unit ppm > "$BW/read.log" 2>&1 \
             || { cat "$BW/read.log"; echo "::error::the shipped bundle cannot read the archive it just wrote"; exit 1; }
           cmp -s "$BW/ml.tsv" "$BW/mp.tsv" || { echo "::error::tags from the bundle-written archive differ from the mzML tags"; diff "$BW/ml.tsv" "$BW/mp.tsv" | head; exit 1; }
           [ "$(grep -c . "$BW/mp.tsv")" -gt 1 ] || { echo "::error::the bundle round trip produced no tags"; exit 1; }
@@ -1192,14 +1214,15 @@ jobs:
           # MIMALLOC_VERBOSE report.
           FASTAG_TIMING=1 MIMALLOC_VERBOSE=1 PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \
             -in "$MZ" -out "$BW/mi.tsv" -threads 2 \
-            -fragment_tolerance 20 -fragment_tolerance_unit ppm -tolerance_by_analyzer off > "$BW/mi.log" 2>&1 \
+            -fragment_tolerance 20 -fragment_tolerance_unit ppm > "$BW/mi.log" 2>&1 \
             || { cat "$BW/mi.log"; echo "::error::the shipped bundle failed with MIMALLOC_VERBOSE=1"; exit 1; }
           grep -E "FASTAG_ALLOC|mimalloc: malloc" "$BW/mi.log"
           if ! grep -q "FASTAG_ALLOC allocator=mimalloc version=[0-9]* redirected=1" "$BW/mi.log" \
              || ! grep -q "mimalloc: malloc is redirected" "$BW/mi.log"; then
             cat "$BW/mi.log"; echo "::error::the shipped bundle does not redirect the CRT heap to mimalloc"; exit 1
           fi
-          # Same options as the ml.tsv run above (the example is ion trap since 1.15.7).
+          # Same options as the ml.tsv run above (the example is ion trap since 1.15.7; both at the default
+          # -tolerance_by_analyzer since the pin has OpenMS/OpenMS#10955).
           cmp -s "$BW/ml.tsv" "$BW/mi.tsv" || { echo "::error::bundle tags differ between runs"; exit 1; }
           # The vendor readers through the shipped bundle, without the job's
           # DOTNET_ROOT: the bundle's own dotnet/ must serve.
@@ -1710,6 +1733,7 @@ jobs:
       - *w07
       - *w08
       - *w09
+      - *w09r
       - *w10
       - *w10i
       - *w10u

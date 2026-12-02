@@ -14,6 +14,32 @@
   fastag-cli`, then, before the first `.raw`, `xattr -dr com.apple.quarantine
   "$(brew --prefix)/Caskroom/fastag-cli/<version>/FASTag"`.
 
+- **Reading mzQC: `-qc_merge` and `-qc_read`** (OpenMS's `MzQCFile::load`). `-qc_merge a.mzQC b.mzQC ...
+  -qc_merge_out set.mzQC -qc_merge_tsv set.tsv` combines the run QC of several runs: one mzQC file with every
+  runQuality as read and a setQuality with the five-number summary (min, Q1, median, Q3, max) across the runs of
+  each single-number PSI-MS metric, and a comparison table (one row per metric, one column per run). Files that
+  are not valid mzQC, hold no run, or name the same run twice are refused with the file and the reason; clashing
+  run labels and file names are made unique by their folders (a warning per run). `-qc_read file.mzQC` prints the
+  `-qc_out` TSV rows the file's metrics give back (for a FASTag run, the TSV report's values byte for byte).
+  Runs without these options are unchanged.
+
+- **The desktop app shows Run QC reports saved as `.mzQC`.** The Overview tiles, the QC page and the batch
+  summary read such a report through the CLI (`-qc_read`); what mzQC cannot hold (tag yield, redundancy, kit call,
+  resolution) says so on its tile.
+
+- **Built against OpenMS develop with the mzQC reader.** OpenMS moves from develop `70cebcd144` (2026-11-02) to
+  develop `db4a504491` (2026-12-02) plus `MzQCFile::load` (OpenMS/OpenMS#11039, commit `8024a93964`). Tags, reports
+  and every other output on mzML, MGF, Thermo `.raw` and Bruker `.d` input are byte-identical to a build of the same
+  sources against `70cebcd144`, except for two OpenMS fixes: an mzPeak archive written with `-out_spectra` now keeps
+  each spectrum's filter string (OpenMS/OpenMS#10955), so FASTag reads it like the mzML it came from (an ion-trap
+  run is tagged at `-fragment_tolerance_itms`, as `-tolerance_by_analyzer` intends; archives written by 1.17 and
+  earlier are read as before); and the mzIdentML of `-recon_id_out` spells a userParam's XML type in `type` instead
+  of `unitName` and no longer repeats the spectrum identification item's rank as a 0-based `rank` userParam
+  (OpenMS/OpenMS#10984, #10969). **For downstream parsers:** read a userParam's type from `type` (not `unitName`)
+  and the rank from the SpectrumIdentificationItem's `rank` attribute; FASTag's own values are unchanged. **For
+  mzPeak readers:** archives from `-out_spectra` carry the column `filter_string` in
+  `spectra_metadata_scans.parquet`; every other member and column is as before.
+
 - **Run QC tiles on the Overview tab** (GUI): a row of tiles from the run's QC report (share tagged, charge mix,
   instrument, spectrum type, ion current, kit, redundancy, PSM estimate).
 
