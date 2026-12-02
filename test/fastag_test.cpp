@@ -844,6 +844,59 @@ int main()
     std::printf("18. a full gap budget cuts isobaric groups by spelling (SL over VT, DQ over NE)\n");
   }
 
+  // 18b. -gap_groups on: the budget never splits an isobaric group
+  //
+  // The cases of 18: the cut falls between SL and VT (DQ and NE). With
+  // Param::gap_groups the group whose first composition fits is admitted
+  // whole, so the gap carries 10 spellings, both members in both orders.
+  // Where the budget does not bind (0.02 Da) the switch changes nothing:
+  // the same rows, spellings and E-values.
+  {
+    struct Case { std::string pep, first, second; };
+    const auto rev = [](std::string x) { std::reverse(x.begin(), x.end()); return x; };
+    for (const Case& c : {Case{"GAVTWGR", "SL", "VT"}, Case{"GANEWGR", "DQ", "NE"}})
+    {
+      const AASequence aa = AASequence::fromString(c.pep);
+      double pmz = 0;
+      synth(c.pep, 0, 1, pmz);
+      MSSpectrum y;
+      for (size_t i = 1; i < aa.size(); ++i)
+        if (i != 4 && i != 6) y.emplace_back(aa.getSuffix(i).getMonoWeight(Residue::YIon, 1), 0.5 + 0.02 * i);
+      y.sortByPosition();
+      const double from = aa.getSuffix(3).getMonoWeight(Residue::YIon, 1);
+
+      FASTag::Param p;
+      p.frag_tol = 1.0; p.tol_ppm = false; p.complement_tol = 0.02;
+      p.tag_length = 2; p.max_gaps = 1; p.max_tag_count = 0; p.max_evalue = 0;
+      p.gap_groups = true;
+      const FASTag::Tables tab(p);
+      std::set<std::string> at_gap;
+      for (const auto& t : FASTag::tagSpectrum(y, pmz, 2, p, tab))
+        if (t.gapped && t.charge == 1 && std::fabs(t.low_mz - from) < 1e-6) at_gap.insert(t.seq);
+      std::string got;
+      for (const auto& s : at_gap) got += " " + s;
+      CHECK(at_gap.size() == 10, "%s: %zu spellings at the gap with gap_groups, want 8 + the rest of the group:%s",
+            c.pep.c_str(), at_gap.size(), got.c_str());
+      for (const std::string& g : {c.first, c.second})
+        CHECK(at_gap.count(g) && at_gap.count(rev(g)), "%s: gap_groups must keep %s (both orders):%s",
+              c.pep.c_str(), g.c_str(), got.c_str());
+
+      // Tight window: the budget never binds, the switch is a no-op.
+      FASTag::Param q = p;
+      q.frag_tol = 0.02;
+      FASTag::Param r = q;
+      r.gap_groups = false;
+      const FASTag::Tables tq(q), tr(r);
+      const auto a = FASTag::tagSpectrum(y, pmz, 2, q, tq), b = FASTag::tagSpectrum(y, pmz, 2, r, tr);
+      bool same = a.size() == b.size();
+      for (size_t i = 0; same && i < a.size(); ++i)
+        same = a[i].seq == b[i].seq && a[i].evalue == b[i].evalue && a[i].charge == b[i].charge;
+      CHECK(same, "%s: at 0.02 Da gap_groups must not change the tags (%zu vs %zu rows)",
+            c.pep.c_str(), a.size(), b.size());
+    }
+    std::printf("18b. gap_groups keeps isobaric groups whole at the budget (SL and VT, DQ and NE)\n");
+  }
+
   // 19. m/z fidelity is calibrated per peak in ppm: no m/z dependence
   //
   // Independent +-10 ppm errors on every peak, 20 ppm tolerance. The SSE used
