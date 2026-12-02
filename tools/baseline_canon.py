@@ -16,7 +16,7 @@ differs in nothing but the masked values. What is masked, by format:
                       elements are sorted, because the writer orders elements by
                       those random ids (two runs of one binary differ otherwise).
                       Two spellings of OpenMS's writer are made one, so a build
-                      against OpenMS develop from d5fbf2d903 (FASTag's pin from
+                      against OpenMS develop from 24a64afafc (FASTag's pin from
                       1.18) compares with one against 70cebcd144 (1.17 and
                       earlier): a userParam's XML Schema type is in "type"
                       (OpenMS/OpenMS#10984; before, "unitName"), and the

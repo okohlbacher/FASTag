@@ -101,7 +101,7 @@ for c in $CUTS; do
 done
 [ "$i" = 3 ] || fail_now "expected 3 cutoff cases, got $i"
 # mzPeak input: this build's export must work, and both binaries read the archive the BASELINE writes. An
-# archive written against OpenMS with OpenMS/OpenMS#10955 (FASTag's pin from d5fbf2d903) keeps the spectra's
+# archive written against OpenMS with OpenMS/OpenMS#10955 (FASTag's pin from 24a64afafc) keeps the spectra's
 # filter strings and activation, which a baseline built against an older OpenMS does not read: it would tag
 # that archive at -fragment_tolerance where this build, like the mzML run, reads ion trap. An archive of the
 # baseline's carries what both read alike.

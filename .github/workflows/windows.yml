@@ -107,7 +107,7 @@ env:
   # Pinned by SHA -- a moving ref would silently change what a release
   # contains -- and part of the cache key. Keep both values in lockstep with
   # ci.yml.
-  OPENMS_REF: d5fbf2d9037ed6811cfa6142177e2e8b4d80156a
+  OPENMS_REF: 24a64afafc5560d68c4bc2246cf4d3c185686002
   OPENMS_PR: "11039"
   # The .NET pins of ci.yml (vendor readers, 1.15.2): the SDK builds the Thermo
   # bridge's managed half (part of the OpenMS cache key), the runtime ships in
@@ -1144,7 +1144,7 @@ jobs:
           # demands of the unbundled binary; the archive is validated next.
           # At the default -tolerance_by_analyzer on: this example is ion trap by
           # its filter strings, which the archive keeps since OpenMS/OpenMS#10955
-          # (in OPENMS_REF from d5fbf2d903), so both runs tag at 0.5 Da.
+          # (in OPENMS_REF from 24a64afafc), so both runs tag at 0.5 Da.
           BW=/tmp/bundle-mzpeak; rm -rf "$BW"; mkdir -p "$BW"
           MZ="$GITHUB_WORKSPACE/dist/FASTag/share-OpenMS/examples/ID/Ecoli_MS2_small.mzML"
           PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \

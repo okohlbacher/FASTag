@@ -507,7 +507,7 @@ fi
 run_in "$TMP/mzp" "$TMP/mzp.out" "$TMP/mzp.err" -in "$IN" -out tags.tsv -out_spectra e.mzpeak -threads 2
 if [ $RC = 0 ] && [ -s "$TMP/mzp/e.mzpeak" ]; then
   # One tolerance on both sides: an archive written by an OpenMS without
-  # OpenMS/OpenMS#10955 (before FASTag's pin d5fbf2d903) has no filter strings,
+  # OpenMS/OpenMS#10955 (before FASTag's pin 24a64afafc) has no filter strings,
   # so it is not read as ion trap; off keeps the check valid for either.
   dump "$TMP/mzp/e.mzpeak" "${EIDS[3]}" "$TMP/mzp3.jsonl" -tolerance_by_analyzer off
   cmp -s <(val "$TMP/mzp3.jsonl.v" peaks) <(val "$TMP/mz3off.jsonl.v" peaks) || fail "(d) mzPeak dumps other peaks"

@@ -148,7 +148,7 @@ env:
   # the level; ci.yml and windows.yml carry the same value.
   TAXDB_FTZ_SHA256: 32f6d926ab9ea751e17c8a1baf80b17be9f27a1ff624326234378c7bf3f52aac
   # The OpenMS this binary is built against: OpenMS/OpenMS develop
-  # (3.7.0-dev) at db4a504491 (2026-12-02) plus the three commits of the mzQC
+  # (3.7.0-dev) at db4a504491 (2026-12-02) plus the four commits of the mzQC
   # reader (MzQCFile::load, OpenMS/OpenMS#11039, branch feature/mzqc-reader
   # of okohlbacher/OpenMS). Pinned by SHA -- a moving ref would silently
   # change what a release contains -- and part of the cache key. The commit
@@ -157,7 +157,7 @@ env:
   # is merged, move the pin to its merge commit on develop and clear
   # OPENMS_PR. windows.yml carries the same two values and must move in
   # lockstep.
-  OPENMS_REF: d5fbf2d9037ed6811cfa6142177e2e8b4d80156a
+  OPENMS_REF: 24a64afafc5560d68c4bc2246cf4d3c185686002
   # The OpenMS pull request OPENMS_REF is the head of ("" once the pin is a
   # develop commit): the checkout's fallback fetches that ref.
   OPENMS_PR: "11039"
@@ -1276,7 +1276,7 @@ jobs:
           # unbundled binary. The archive is validated in the next step.
           # At the default -tolerance_by_analyzer on: this example is ion trap by
           # its filter strings, which the archive keeps since OpenMS/OpenMS#10955
-          # (in OPENMS_REF from d5fbf2d903), so both runs tag at 0.5 Da.
+          # (in OPENMS_REF from 24a64afafc), so both runs tag at 0.5 Da.
           BW=/tmp/bundle-mzpeak; rm -rf "$BW"; mkdir -p "$BW"
           MZ="$GITHUB_WORKSPACE/dist/FASTag/share-OpenMS/examples/ID/Ecoli_MS2_small.mzML"
           env -i HOME="$HOME" PATH=/usr/bin:/bin "$GITHUB_WORKSPACE/dist/FASTag/FASTag" \
