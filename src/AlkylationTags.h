@@ -509,6 +509,9 @@ namespace FASTag::AlkylationTags
     double resolved_below_mz = 0.0;                ///< the smallest of them: the run's report row
     /// Per candidate, whether one of its aliases needs a database (aliasNeedsDatabase()).
     std::array<bool, NUM_CANDIDATES> needs_database{};
+    /// Per candidate, whether every alias of it that needs a database is a pair with an unmodified C
+    /// (C + G for Carbamidomethyl, A + C for Propionamide at 20 ppm): the alias budget can bound it (Budget).
+    std::array<bool, NUM_CANDIDATES> budgetable{};
   };
 
   /**
@@ -684,10 +687,17 @@ namespace FASTag::AlkylationTags
     Nethylmaleimide, Methylthio, Carboxymethyl): lambda = kappa * max(0,
     unmodified - background), budget = lambda + 3 sqrt(lambda) + 1. Of the
     form's votes and abstentions (alias_unconfirmed) only those above the
-    budget count; the rest abstain. The aliasGuard() is not applied: the
-    budget replaces it. Development data (doc/ALKYLATION-REPORT.md): in
-    unalkylated runs the Carbamidomethyl readings are at most 0.39 times
-    the unmodified-C excess (timsTOF; 0.0 to 0.05 on Orbitrap runs).
+    budget count; the rest abstain. The budget applies only to a form all of
+    whose database-needing aliases are pairs with an unmodified C
+    (VoteContext::budgetable; at 0.02 Da Nethylmaleimide's N + N and the
+    Carbamidomethyl / Carboxymethyl 13C aliases are not): for such a form it
+    replaces the aliasGuard(), every other form keeps the guard. It is a
+    bound only while a run's alias readings stay below kappa times its
+    unmodified-C excess; a run whose unmodified cysteines all hide in
+    aliases (no unmodified-C votes) gets a budget of 1. Development data
+    (doc/ALKYLATION-REPORT.md): in unalkylated runs the Carbamidomethyl
+    readings are at most 0.39 times the unmodified-C excess (timsTOF; 0.05
+    on Orbitrap runs).
   */
   struct Budget
   {
@@ -698,7 +708,7 @@ namespace FASTag::AlkylationTags
     std::array<double, NUM_CANDIDATES> budget{};          ///< per exact-alias form; 0 otherwise
     std::array<std::uint64_t, NUM_CANDIDATES> readings{};  ///< votes + abstentions of the form
     std::array<std::uint64_t, NUM_CANDIDATES> counted{};   ///< exact-alias form: readings above the budget; else its votes
-    std::array<bool, NUM_CANDIDATES> applies{};            ///< the form has an exact alias (VoteContext::needs_database)
+    std::array<bool, NUM_CANDIDATES> applies{};            ///< the budget bounds the form (VoteContext::budgetable)
   };
 
   /**
@@ -719,7 +729,7 @@ namespace FASTag::AlkylationTags
   Tally budgetTally(const Tally& t, const Budget& b);
 
   /**
-    @brief The tag-only call of a run with the alias budget: callTags() on budgetTally(), without aliasGuard().
+    @brief The tag-only call of a run with the alias budget: callTags() on budgetTally(), aliasGuard() for the forms the budget does not bound.
     @param[in] t the run's tally
     @param[in] s the call settings
     @param[in] ctx the run's vote context

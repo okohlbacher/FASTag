@@ -202,6 +202,10 @@ same "$TMP/Carbamidomethyl.tsv" "$TMP/b5.tsv" "-alkylation_alias_budget changed 
 [ -n "$(val "$TMP/b5.alkt.tsv" alkt_form counted.Carbamidomethyl)" ] || fail "no counted.Carbamidomethyl row"
 [ -n "$(val "$TMP/b5.alkt.tsv" alkt_form immonium.Carbamidomethyl)" ] || fail "no immonium.Carbamidomethyl row"
 [ -z "$(val "$TMP/Carbamidomethyl.alkt.tsv" alkt_form alias_budget)" ] || fail "an alias_budget row without the option"
+"$BIN" -threads 4 -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/b54.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/b54.alkt.tsv" \
+  -alkylation_alias_budget 0.5 >"$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "-alkylation_alias_budget, -threads 4"; }
+alk "$TMP/b5.alkt.tsv" > "$TMP/b5.alk"; alk "$TMP/b54.alkt.tsv" > "$TMP/b54.alk"
+same "$TMP/b5.alk" "$TMP/b54.alk" "the budgeted report differs between 2 and 4 threads"
 run -in "$TMP/unmodified.mzML" -out "$TMP/bu.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/bu.alkt.tsv" -alkylation_alias_budget 0.5
 [ "$(call "$TMP/bu.alkt.tsv")" = none ] || fail "unmodified spectra, alias budget 0.5: $(call "$TMP/bu.alkt.tsv")"
 run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/ba.tsv" "${COMMON[@]}" -alkylation_out "$TMP/ba.alk.tsv" -alkylation_alias_budget 0.5

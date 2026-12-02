@@ -1396,10 +1396,59 @@ int main(int argc, char** argv)
     mix.alias_unconfirmed += 400;
     const A::Call cm = AT::callBudget(mix, st, c20, AT::aliasBudget(mix, c20, 0.5));
     check(!cm.called && cm.reason == "ambiguous", "CAM 604 + Propionamide 400 readings: ambiguous (" + cm.reason + ")");
-    // per-form abstentions and rejections are counted and merged
+    // per-form abstentions, rejections and immonium counts are merged
     AT::Tally m1 = cam, m2 = cam;
+    m2.rejected_form[1] = 3;
+    m2.imm_seen[0] = 7;
+    m2.imm_hit[0] = 5;
     m1.merge(m2);
-    check(m1.abstained_form[0] == 1200 && m1.rejected_form[4] == 0, "merge sums the per-form abstentions");
+    check(m1.abstained_form[0] == 1200 && m1.rejected_form[1] == 3 && m1.rejected_form[4] == 0 && m1.imm_seen[0] == 7 &&
+              m1.imm_hit[0] == 5,
+          "merge sums the per-form abstentions, rejections and immonium counts");
+    // review r1 (kimi): the report rows are those of the budgeted tally, so the
+    // share's denominator is still form votes + conflicts + alias_unconfirmed.
+    {
+      std::uint64_t sum_forms = 0, conflict = 0, unconf = 0, voted = 0;
+      for (const auto& r : AT::rows(cam, c_on, st, cands, info, &on))
+      {
+        if (r.section == "alkt_form")
+        {
+          for (const auto& f : cands)
+            if (r.key == f.name) sum_forms += std::stoull(r.value);
+          if (r.key == "conflict") conflict = std::stoull(r.value);
+          if (r.key == "alias_unconfirmed") unconf = std::stoull(r.value);
+        }
+        if (r.section == "alkylation_tags_call" && r.key == "voted") voted = std::stoull(r.value);
+      }
+      check(voted == c_on.voted && sum_forms + conflict + unconf == voted,
+            "budget rows: form votes " + std::to_string(sum_forms) + " + conflicts " + std::to_string(conflict) +
+                " + alias_unconfirmed " + std::to_string(unconf) + " = voted " + std::to_string(voted));
+    }
+    // review r1 (kimi): at 0.02 Da Nethylmaleimide (N + N, M + P), Carbamidomethyl
+    // (also C[Carboxymethyl]-13C) and Propionamide (also S + S) have aliases that
+    // need a database and are not pairs with an unmodified C: the budget does
+    // not apply, the guard stays.
+    {
+      FASTag::Param da02;
+      da02.frag_tol = 0.02;
+      da02.tol_ppm = false;
+      const AT::VoteContext c02 = AT::voteContext(AT::shadowParam(da02, cands), cands);
+      check(c20.budgetable[0] && c20.budgetable[1] && !c20.budgetable[2] && !c20.budgetable[3] && !c20.budgetable[4] &&
+                !c20.budgetable[AT::UNMODIFIED],
+            "20 ppm: the budget can bound CAM and Propionamide only");
+      check(!c02.budgetable[0] && !c02.budgetable[1] && !c02.budgetable[2] && !c02.budgetable[4],
+            "0.02 Da: no form is bounded by the budget");
+      AT::Tally nem;
+      nem.votes[2] = 1000;
+      nem.spectra = 1000;
+      const AT::Budget nb = AT::aliasBudget(nem, c02, 0.5);
+      const A::Call cn = AT::callBudget(nem, st, c02, nb);
+      check(!cn.called && cn.reason == A::ALIAS_NEEDS_DATABASE && cn.cls == A::NETHYLMALEIMIDE,
+            "0.02 Da, budget on: NEM still needs a database (" + cn.reason + ")");
+      AT::Tally cam02 = cam;
+      const A::Call cc02 = AT::callBudget(cam02, st, c02, AT::aliasBudget(cam02, c02, 0.5));
+      check(!(cc02.called && cc02.cls == A::CARBAMIDOMETHYL), "0.02 Da, budget on: no CAM call from abstentions");
+    }
   }
 
   if (failures)

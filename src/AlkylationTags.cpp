@@ -441,7 +441,18 @@ namespace FASTag::AlkylationTags
     const double widest = p.tol_ppm ? 5000.0 * p.frag_tol * 1e-6 : p.frag_tol;
     ctx.aliases = aliasList(cands, widest, alpha);
     for (std::size_t k = 0; k < ctx.needs_database.size() && k < ctx.aliases.size(); ++k)
-      for (const Alias& a : ctx.aliases[k]) ctx.needs_database[k] = ctx.needs_database[k] || aliasNeedsDatabase(a, cands, p);
+    {
+      bool all_c_pairs = true;  // every database-needing alias is X + unmodified C
+      for (const Alias& a : ctx.aliases[k])
+      {
+        if (!aliasNeedsDatabase(a, cands, p)) continue;
+        ctx.needs_database[k] = true;
+        const bool c_pair = a.kind == Alias::Kind::PAIR &&
+                            (std::fabs(a.x - cMass()) < 1e-6 || std::fabs(a.y - cMass()) < 1e-6);
+        all_c_pairs = all_c_pairs && c_pair;
+      }
+      ctx.budgetable[k] = ctx.needs_database[k] && all_c_pairs && static_cast<int>(k) != UNMODIFIED;
+    }
     const std::vector<double> d = twinDistances(cands, alpha);
     ctx.resolved_below_mz = std::numeric_limits<double>::infinity();
     for (std::size_t k = 0; k < ctx.resolved_below.size() && k < d.size(); ++k)
@@ -517,16 +528,17 @@ namespace FASTag::AlkylationTags
       const auto i = static_cast<std::size_t>(k);
       b.readings[i] = t.votes[i] + t.abstained_form[i];
       b.counted[i] = t.votes[i];
-      b.applies[i] = k != UNMODIFIED && i < ctx.needs_database.size() && ctx.needs_database[i];
+      b.applies[i] = k != UNMODIFIED && i < ctx.budgetable.size() && ctx.budgetable[i];
     }
     if (!b.on) return b;
-    // The background: the median readings of the forms without an exact
-    // alias that are not unmodified C (chance C edges spread over all forms).
+    // The background: the median readings of the forms without an alias
+    // that needs a database, other than unmodified C (chance C edges spread
+    // over all forms).
     std::vector<std::uint64_t> bg;
     for (int k = 0; k < NUM_CANDIDATES; ++k)
     {
       const auto i = static_cast<std::size_t>(k);
-      if (k != UNMODIFIED && !b.applies[i]) bg.push_back(t.votes[i] + t.abstained_form[i] + t.rejected_form[i]);
+      if (k != UNMODIFIED && !ctx.needs_database[i]) bg.push_back(t.votes[i] + t.abstained_form[i] + t.rejected_form[i]);
     }
     std::sort(bg.begin(), bg.end());
     b.background = bg.empty() ? 0.0 : static_cast<double>(bg[(bg.size() - 1) / 2]);  // lower median
@@ -567,7 +579,11 @@ namespace FASTag::AlkylationTags
   Alkylation::Call callBudget(const Tally& t, const Alkylation::Settings& s, const VoteContext& ctx, const Budget& b)
   {
     if (!b.on) return aliasGuard(callTags(t, s, ctx), ctx);
-    return callTags(budgetTally(t, b), s, ctx);
+    // The forms the budget bounds lose the guard; the others keep it.
+    VoteContext guarded = ctx;
+    for (std::size_t k = 0; k < guarded.needs_database.size() && k < b.applies.size(); ++k)
+      guarded.needs_database[k] = ctx.needs_database[k] && !b.applies[k];
+    return aliasGuard(callTags(budgetTally(t, b), s, ctx), guarded);
   }
 
   std::array<std::uint32_t, NUM_CANDIDATES> formsInTag(const std::string& seq, const std::vector<Alkylation::Form>& cands)
@@ -850,9 +866,15 @@ namespace FASTag::AlkylationTags
     }
   }
 
-  std::vector<Digest::Row> rows(const Tally& t, const Alkylation::Call& c, const Alkylation::Settings& s,
+  std::vector<Digest::Row> rows(const Tally& t_raw, const Alkylation::Call& c, const Alkylation::Settings& s,
                                 const std::vector<Alkylation::Form>& cands, const ReportInfo& info, const Budget* budget)
   {
+    // With the alias budget on, every count row (form votes, spectra,
+    // alias_unconfirmed) is that of the budgeted tally the call was made on,
+    // so the share's denominator is still votes + conflicts + alias_unconfirmed.
+    const bool on = budget && budget->on;
+    const Tally budgeted = on ? budgetTally(t_raw, *budget) : Tally{};
+    const Tally& t = on ? budgeted : t_raw;
     using Digest::num;
     std::vector<Digest::Row> r;
     auto add = [&](const char* sec, const std::string& key, const std::string& value, const std::string& n,
@@ -925,7 +947,11 @@ namespace FASTag::AlkylationTags
       const auto& f = cands[static_cast<std::size_t>(k)];
       add("alkt_form", f.name, u(t.votes[static_cast<std::size_t>(k)]), u(binned),
           u(t.votes[static_cast<std::size_t>(k)]) + " spectra vote " + f.name + " (" + num(f.mass) + " Da on C; class " +
-              Alkylation::className(f.cls) + ").");
+              Alkylation::className(f.cls) + ")" +
+              (on && budget->applies[static_cast<std::size_t>(k)]
+                   ? std::string(", counted above the alias budget (budget." + f.name + ")")
+                   : std::string()) +
+              ".");
     }
     for (int k = 0; k < NUM_CANDIDATES; ++k)
     {
@@ -996,9 +1022,10 @@ namespace FASTag::AlkylationTags
       const Budget& b = *budget;
       add("alkt_form", "alias_budget", num(b.kappa), "-",
           "Alias budget on (-alkylation_alias_budget " + num(b.kappa) + ", development result only): an exact alias "
-          "(needs_database.<form>) pairs a residue with an unmodified C, so its readings are bounded by " + num(b.kappa) +
-          " times the unmodified-C votes above the background; only readings above that bound count, and the call "
-          "below is made on them (no alias_needs_database).");
+          "that pairs a residue with an unmodified C (budget.<form> rows) is bounded by " + num(b.kappa) +
+          " times the unmodified-C votes above the background; only readings above that bound count, the form rows, "
+          "spectra and alias_unconfirmed above are after the budget, and the call is made on them. Forms with another "
+          "alias that needs a database keep alias_needs_database.");
       add("alkt_form", "budget.background", num(b.background), "-",
           "The background is " + num(b.background) + " readings: the median votes, abstentions and alias rejections of "
           "the forms without an exact alias that are not unmodified C.");

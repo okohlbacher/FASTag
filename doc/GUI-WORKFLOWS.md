@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 194 parameters: 157 in the form, in 30 groups (the Advanced headings), and 37 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 195 parameters: 157 in the form, in 30 groups (the Advanced headings), and 38 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -337,7 +337,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 194)
+## 4. Parameter-to-workflow mapping (all 195)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -510,6 +510,7 @@ under "Other analyses" there.
 | Isobaric reporters (global) | `tmt_pseudo_filter` | TMT pseudo-tag filter | Advanced (all) |  |
 | Isobaric reporters (global) | `tmt_reporter_filter` | TMT reporter filter | Advanced (all) |  |
 | Modifications (global) | `variable_modifications` | Variable modifications | Settings (W5); Advanced (W1, W2, W3, W4, W6, W7) |  |
+| not in the form | `alkylation_alias_budget` | Alkylation alias budget | hidden: experimental command-line option of the database-free alkylation call (development result only) |  |
 | not in the form | `data_paths` | Data paths | hidden: capability check for the app; prints JSON and exits |  |
 | not in the form | `debug` | Debug | hidden: TOPP boilerplate |  |
 | not in the form | `dump_spectrum` | Dump spectrum | hidden: spectrum dump for programs; prints JSON lines and exits |  |

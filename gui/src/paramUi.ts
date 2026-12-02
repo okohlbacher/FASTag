@@ -949,7 +949,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
   alkylation_alias_budget: {
     // Wave 2026-12-02 (alkylation-dbfree): a CLI-only research option of the
     // database-free alkylation call; development result, no held-out test.
-    hidden: 'experimental CLI-only option of the database-free alkylation call (development result only)',
+    hidden: 'experimental command-line option of the database-free alkylation call (development result only)',
     help: {
       text: 'Lets the alkylation call from the tags name Carbamidomethyl or Propionamide without a database: their readings above a budget, set by the unmodified-cysteine votes, count. Development result only, no held-out test.'
     }
