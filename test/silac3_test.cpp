@@ -293,6 +293,30 @@ int main()
     check(ca.labels[1].pro6 == 0 && ca.labels[1].pairs == 1, "6.0201 Da: an Arg6 pair");
     const SP::Call c3 = SP::summarise(evp, [&] { SP::Settings x = s4; x.split_pro = false; return x; }(), nullptr);
     check(c3.labels[1].pairs == 1, "format 3 counts it as Arg6");
+    // the median guard stays in format 4: an Arg6 call whose window median is heavy-proline-like is not assessable
+    {
+      const auto sh = SP::shifts(s4.decoy_offset);
+      int a6 = 0;
+      for (int k = 1; k < SP::NUM_SHIFTS; ++k)
+        if (sh[static_cast<std::size_t>(k)].label == 1 && sh[static_cast<std::size_t>(k)].n == 1 && sh[static_cast<std::size_t>(k)].sign == 1 &&
+            sh[static_cast<std::size_t>(k)].kind == 0)
+          a6 = k;
+      std::vector<SP::Evaluated> ev;
+      for (int i = 0; i < 100; ++i)
+      {
+        SP::Evaluated e;
+        e.feature = true;
+        e.z = 2;
+        e.mono = 400.0 + i;
+        e.rt = 100;
+        // 60 pro-like (6.0140), 40 Arg6-like (6.0200): split leaves 40 Arg6 pairs, the window median is 6.0140
+        e.matches.push_back({a6, e.mono, 1.0, 1.0, i < 60 ? 6.0140 : 6.0200});
+        ev.push_back(e);
+      }
+      const SP::Call c = SP::summarise(ev, s4, nullptr);
+      check(c.labels[1].pro6 == 60 && c.labels[1].pairs == 40, "60 pro6, 40 Arg6 pairs");
+      check(c.labels[1].call == "not_assessable" && c.labels[1].reason == "pro_conversion", "median guard: Arg6 not assessable");
+    }
   }
 
   // 8. 1+ precursors are not looked up.

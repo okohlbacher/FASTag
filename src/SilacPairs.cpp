@@ -552,7 +552,7 @@ namespace FASTag::SilacPairs
         for (int kind = 0; kind < NUM_KINDS; ++kind)
         {
           std::vector<Item> items, pro_items;
-          std::vector<const Match*> ms;
+          std::vector<const Match*> ms, pro_ms;
           std::vector<std::uint8_t> ends_of;
           std::vector<int> sign_of;
           for (std::size_t i = 0; i < ev.size(); ++i)
@@ -564,6 +564,7 @@ namespace FASTag::SilacPairs
               {
                 // format 4: heavy proline made from Arg10 (+6.0138 Da), counted apart, decoys alike
                 pro_items.push_back(Item{m.light_mono, ev[i].rt, ev[i].im, ev[i].z, pro_items.size()});
+                pro_ms.push_back(&m);
                 continue;
               }
               items.push_back(Item{m.light_mono, ev[i].rt, ev[i].im, ev[i].z, items.size()});
@@ -574,7 +575,13 @@ namespace FASTag::SilacPairs
           if (kind == 0 && !pro_items.empty())
           {
             const auto prep = dedupe(pro_items, s);
-            for (std::size_t i = 0; i < prep.size(); ++i) L.pro6 += prep[i] == i ? 1 : 0;
+            for (std::size_t i = 0; i < prep.size(); ++i)
+              if (prep[i] == i)
+              {
+                ++L.pro6;
+                // shift_median stays the median of every Arg6-window pair (format 3's measure), heavy proline included
+                if (pro_ms[i]->measured > 0) measured.push_back(pro_ms[i]->measured);
+              }
           }
           const auto rep = dedupe(items, s);
           std::vector<std::uint8_t> ends_merged(items.size(), 0);
@@ -680,7 +687,9 @@ namespace FASTag::SilacPairs
       const LabelResult& a10 = c.labels[3];
       constexpr double PRO6 = 6.013809;  // 13C5 15N1 proline
       const bool nearer_pro = a6.shift_median > 0 && std::fabs(a6.shift_median - PRO6) < std::fabs(a6.shift_median - labels()[1].delta);
-      if (!s.split_pro && a6.call == "present" && a6.basis == "ms1_pairs" && (a10.call == "present" || nearer_pro))
+      // Format 3: next to a present Arg10, or the window's median nearer heavy proline. Format 4 sets heavy-proline
+      // pairs apart per pair and keeps only the median guard (on timsTOF the per-pair test leaks: PXD033811).
+      if (a6.call == "present" && a6.basis == "ms1_pairs" && ((!s.split_pro && a10.call == "present") || nearer_pro))
       {
         a6.call = "not_assessable";
         a6.basis = "-";

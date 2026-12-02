@@ -182,7 +182,8 @@ namespace FASTag::SilacPairs
                                      ///< >= this x the larger of its first two isotope peaks (the true charge is 2z or more)
     double iso1_min = 0.3, iso1_max = 3.0;  ///< ... or when its +1 isotope is outside [min, max] x the averagine
                                      ///< ratio at that charge (noise, not an isotope); of the rest the largest +1 wins
-    bool split_pro = false;          ///< Arg6: pairs that look like heavy proline made from Arg10 are counted apart (pro6)
+    bool split_pro = false;          ///< Arg6: pairs that look like heavy proline made from Arg10 are counted apart (pro6);
+                                     ///< the median guard of format 3 stays (median of all Arg6-window pairs nearer 6.0138 Da)
   };
 
   /// One shift (index 1..NUM_SHIFTS-1; 0 is the precursor's own envelope).
