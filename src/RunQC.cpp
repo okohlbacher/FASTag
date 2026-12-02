@@ -24,6 +24,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <numeric>
@@ -882,6 +883,147 @@ namespace FASTag::RunQC
     return res;
   }
 
+  // ---- PSM estimate -----------------------------------------------------------
+
+  PsmCalibration loadPsmCalibration(const std::string& path)
+  {
+    PsmCalibration c;
+    std::ifstream in(path);
+    if (!in)
+    {
+      c.error = "cannot read " + path;
+      return c;
+    }
+    const auto split = [](const std::string& line) {
+      std::vector<std::string> f;
+      std::size_t a = 0;
+      while (true)
+      {
+        const std::size_t b = line.find('\t', a);
+        f.push_back(line.substr(a, b == std::string::npos ? std::string::npos : b - a));
+        if (b == std::string::npos) break;
+        a = b + 1;
+      }
+      return f;
+    };
+    const auto number = [](const std::string& s, double& v) {
+      char* end = nullptr;
+      v = std::strtod(s.c_str(), &end);
+      return !s.empty() && end == s.c_str() + s.size() && std::isfinite(v);
+    };
+    std::map<std::string, std::size_t> col;
+    std::string line;
+    while (std::getline(in, line))
+    {
+      if (!line.empty() && line.back() == '\r') line.pop_back();
+      if (line.empty()) continue;
+      if (line[0] == '#')
+      {
+        static const std::string V = "# version:";
+        if (line.compare(0, V.size(), V) == 0)
+        {
+          c.version = line.substr(V.size());
+          c.version.erase(0, c.version.find_first_not_of(" \t"));
+        }
+        continue;
+      }
+      const std::vector<std::string> f = split(line);
+      if (col.empty())
+      {
+        for (std::size_t k = 0; k < f.size(); ++k) col[f[k]] = k;
+        for (const char* need : {"class", "p_tagged", "p_untagged", "factor", "validated"})
+          if (!col.count(need))
+          {
+            c.error = path + ": no column " + need;
+            return c;
+          }
+        continue;
+      }
+      PsmCalibrationClass k;
+      double validated = -1;
+      const auto at = [&](const char* name) -> std::string {
+        const std::size_t j = col.at(name);
+        return j < f.size() ? f[j] : std::string();
+      };
+      k.name = at("class");
+      if (k.name.empty() || !number(at("p_tagged"), k.p_tagged) || !number(at("p_untagged"), k.p_untagged) ||
+          !number(at("factor"), k.factor) || !number(at("validated"), validated) || k.p_tagged < 0 || k.p_tagged > 1 ||
+          k.p_untagged < 0 || k.p_untagged > 1 || k.factor < 1 || (validated != 0 && validated != 1))
+      {
+        c.error = path + ": a malformed row: " + line;
+        c.classes.clear();
+        return c;
+      }
+      k.validated = validated == 1;
+      c.classes.push_back(k);
+    }
+    if (c.classes.empty()) c.error = path + ": no class";
+    if (c.version.empty() && c.error.empty()) c.error = path + ": no '# version:' line";
+    if (!c.error.empty()) c.classes.clear();
+    return c;
+  }
+
+  PsmEstimate psmEstimate(const std::array<std::uint64_t, ANALYZER_COUNT>& by_class, std::uint64_t n,
+                          std::uint64_t n_tagged, const std::string& model, bool timstof, const PsmCalibration& cal)
+  {
+    PsmEstimate e;
+    if (!cal.error.empty())
+    {
+      e.why = "calibration";
+      return e;
+    }
+    if (n == 0)
+    {
+      e.why = "no_ms2";
+      return e;
+    }
+    std::size_t top = 0;
+    for (std::size_t a = 1; a < ANALYZER_COUNT; ++a)
+      if (by_class[a] > by_class[top]) top = a;
+    e.n_class = by_class[top];
+    // At least 90 % of the MS2 read in one class (10 * count >= 9 * n, exact in integers).
+    if (10 * e.n_class < 9 * n)
+    {
+      e.why = "mixed_ms2_analysers";
+      return e;
+    }
+    std::string lower = model;
+    for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    const Analyzer a = static_cast<Analyzer>(top);
+    std::string cls;
+    if (a == Analyzer::FTMS) cls = "FTMS";
+    else if (a == Analyzer::ITMS) cls = "ITMS";
+    else if (a == Analyzer::TOF && lower.find("astral") == std::string::npos &&
+             (timstof || lower.find("timstof") != std::string::npos))
+      cls = "timsTOF";
+    if (a == Analyzer::UNKNOWN)
+    {
+      e.why = "unknown_analyser";
+      return e;
+    }
+    if (cls.empty())
+    {
+      e.why = std::string("no_calibration_") +
+              (a == Analyzer::TOF && lower.find("astral") != std::string::npos ? "Astral" : analyzerName(a));
+      return e;
+    }
+    const auto it = std::find_if(cal.classes.begin(), cal.classes.end(),
+                                 [&](const PsmCalibrationClass& k) { return k.name == cls; });
+    if (it == cal.classes.end())
+    {
+      e.why = "no_calibration_" + cls;
+      return e;
+    }
+    e.cls = cls;
+    const double tagged = static_cast<double>(std::min(n_tagged, n));
+    e.estimate = tagged * it->p_tagged + (static_cast<double>(n) - tagged) * it->p_untagged;
+    e.low = e.estimate / it->factor;
+    e.high = e.estimate * it->factor;
+    e.fraction = e.estimate / static_cast<double>(n);
+    e.validated = it->validated;
+    return e;
+  }
+
   // ---- the run --------------------------------------------------------------
 
   RunInfo runInfoOf(const ExperimentalSettings& es)
@@ -1582,6 +1724,45 @@ namespace FASTag::RunQC
       val("half_tic_median_ms2", ic.half_tic_median_ms2, ic.ms2_why, ic.n_half_ms2,
           "The median half-TIC of the MS2 spectra (the fewest peaks, most intense first, holding half the TIC, "
           "over all peaks)", "no MS2 with a total ion current > 0");
+    }
+
+    // ---- PSM estimate (-qc_psm_estimate only; qc_version stays 4: these rows are optional) ----
+    if (psm_on_)
+    {
+      std::array<std::uint64_t, ANALYZER_COUNT> ms2_by_class{};
+      for (const ScanFacts& f : facts_)
+        if (f.valid && f.ms_level == 2) ++ms2_by_class[static_cast<std::size_t>(f.analyzer)];
+      const PsmEstimate e = psmEstimate(ms2_by_class, ms2_read_, ms2_tagged_, run_info_.model, psm_timstof_, psm_cal_);
+      static const std::map<std::string, std::string> WHY = {
+          {"no_ms2", "no MS2 was read"},
+          {"mixed_ms2_analysers", "no analyser class holds 90 % of the MS2"},
+          {"unknown_analyser", "the MS2 analyser class is not known (an MGF states none)"},
+          {"calibration", "the calibration table could not be read"}};
+      std::string why = WHY.count(e.why) ? WHY.at(e.why) : e.why;
+      if (e.why == "calibration") why += " (" + psm_cal_.error + ")";
+      else if (e.why.rfind("no_calibration_", 0) == 0)
+        why = "the calibration has no class " + e.why.substr(15) + " (FTMS, ITMS and timsTOF only)";
+      const std::string dev = " Development calibration, not validated: a planning figure, not a count of identifications.";
+      const bool ok = e.why.empty();
+      const std::string n = num(ms2_read_);
+      r.push_back({sec, "psm_estimate_class", ok ? e.cls : "n/a", ok ? num(e.n_class) : "-",
+                   ok ? "The calibration class of the run (the analyser class of at least 90 % of its MS2)."
+                      : "No PSM estimate: " + why + "."});
+      const auto val = [&](const char* key, double v, const std::string& what) {
+        r.push_back({sec, key, ok ? num(v) : "n/a", ok ? n : "-", ok ? what + dev : "No PSM estimate: " + why + "."});
+      };
+      val("psm_estimate", e.estimate,
+          "Estimated identified MS2 (two-bin: tagged MS2 x P(id | tagged) + untagged MS2 x P(id | untagged), "
+          "from ms2_tagged_e001 and the class's calibration).");
+      val("psm_estimate_low", e.low, "The lower end of the estimate's 90 % interval (estimate / the class's factor).");
+      val("psm_estimate_high", e.high, "The upper end of the estimate's 90 % interval (estimate x the class's factor).");
+      val("psm_estimate_fraction", e.fraction, "The estimate over the MS2 read.");
+      r.push_back({sec, "psm_estimate_calibration", psm_cal_.version.empty() ? "n/a" : psm_cal_.version, "-",
+                   "The calibration table's version (data/digest/psm_calibration.tsv)."});
+      r.push_back({sec, "psm_estimate_validated", ok ? (e.validated ? "1" : "0") : "n/a", "-",
+                   ok ? (e.validated ? "The class passed the preregistered validation."
+                                     : "The class has not passed the preregistered validation (yet).")
+                      : "No PSM estimate: " + why + "."});
     }
     return r;
   }

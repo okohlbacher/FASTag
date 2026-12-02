@@ -8,6 +8,7 @@ install) or `<bin>/share-FASTag-digest` (the flat release tarball), or wherever
 |---|---|---|
 | `digest_models.tsv` | `-digest_out` | protease models: cleavage rules over a proteome background |
 | `massgap_mods.tsv` | `-massgap_out` | the modifications combined to explain mass gaps |
+| `psm_calibration.tsv` | `-qc_psm_estimate` | identification rates of tagged and untagged MS2 per analyser class (FTMS, ITMS, timsTOF) and the 90 % interval factor, for the PSM estimate; development calibration, `validated` 0 until a class passes the preregistered test |
 
 `digest_models.tsv` has the format of `-digest_models` (columns `model`,
 `class`, `end`, `residue`, `freq`; `#` lines are its header). Each model is
