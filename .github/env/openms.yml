@@ -3,7 +3,7 @@
 # (the `compilers` matrix entries in ci.yml; MSVC on Windows). Versions are
 # pinned: the cached OpenMS install is keyed on this file's hash, and a
 # dependency that moves under a cached build breaks the link or the loader.
-# The set is the one the cluster builds of OpenMS 70cebcd144 and 24a64afafc
+# The set is the one the cluster builds of OpenMS 70cebcd144 and 8024a93964
 # (develop + the mzQC reader, OpenMS/OpenMS#11039) used.
 name: fastag
 channels:
