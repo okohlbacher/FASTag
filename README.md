@@ -798,11 +798,12 @@ vendored.
 | `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (uncompressed), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
 | `-out <file>` | — | Tag list, tab-separated |
 | `-fasta <file>` | none | Report only tags occurring in these sequences |
-| `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Needs memory proportional to the *file*, not the thread count, unlike every other path |
+| `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Needs memory proportional to the *file*, not the thread count, unlike every other path. An mzpeak archive also carries the run's mzQC (`run.mzQC`) when `-qc_out` names a `.mzQC` file |
 | `-tag_length <n>` | 3 | Seed tag length in residues; 4 by the shortlist recipe default (with `-shortlist_out`, `-fasta_out` or `-search_config_out` and a tryptic shortlist, unless given; 1.15.4) |
 | `-tag_lengths <n> ...` | none | Several seed lengths in one pass over the input, replacing `-tag_length`, e.g. `-tag_lengths 3 4 5`. Each length is tagged, scored and capped by `-max_tags` exactly as on its own, and a spectrum's rows are those runs' rows in ascending length. A tag several lengths report (same tag, charge, flanking masses and gapped flag, typically after extension) is kept only from the length that scores it best (lowest E-value; ties go to the shorter length), in every output. Masses are compared at full precision, so two different readings that merely print alike are both kept. The caps apply per length before this, so a spectrum can end up with fewer rows than they allow. `-delta_out` samples the lowest-E-value placed tag across lengths, and `-species` pools a spectrum's tags across lengths. Not combined with `-entrapment_fasta` |
 | `-extension <n>` | 0 | Max residues appended per terminus; 0 disables extension (max 12); 6 by the shortlist recipe default (with `-shortlist_out`, `-fasta_out` or `-search_config_out` and a tryptic shortlist, unless given; 1.15.4) |
 | `-gaps <n>` | 1 | Allow a tag to cross one missing peak (0 or 1) |
+| `-gap_groups <on\|off>` | off | Advanced. Keep isobaric gap spellings whole: off can keep one of two equal-mass pairs (AD) at the 8-spelling budget and drop the other (GE); on keeps both (up to 10 spellings) |
 | `-gaps_da <on\|off>` | off | Gaps also for MS2 tagged at a Da fragment tolerance (ion trap). off (the default since 1.16.6) tags them without gaps; ppm MS2 keep `-gaps`. on is the tagging of 1.16.5 and earlier |
 | `-tmt_pseudo_filter <off\|auto\|on>` | off | Experimental (1.13.2, no held-out test): reject b/y tags whose bare G or A at a tag end is a TMT6/10 label artifact (pseudo-residue), after scoring and before the `-max_tags` cap; `auto` probes the run for TMT6/10 labelling first (not with `-stream` or mzPeak input), `on` asserts TMT6/10 and skips the probe (see Output, TMT6/10 artifact filtering) |
 | `-tmt_reporter_filter` | off | Experimental (1.13.2, no held-out test): also reject b/y tags anchored on a singly charged TMT6/10 reporter ion; needs `-tmt_pseudo_filter auto` (with TMT detected) or `on` |
@@ -835,6 +836,7 @@ vendored.
 | `-recon_sub_tolerance <tol>` | 5 | Advanced: tolerance of a `sub:X->Y` reading in `delta_interp` (and so in `-delta_out`'s `top_interps`), never looser than `-fragment_tolerance`. Residue mass differences lie a few mDa apart, so at a 20 ppm fragment tolerance most unexplained gaps fitted some substitution (+2.004 read as `sub:P->V`, 11.7 mDa off). `0` = `-fragment_tolerance` (1.15) |
 | `-recon_sub_tolerance_unit <unit>` | ppm | Advanced: `ppm` (of the flank the gap is on, as the modification reading) or `Da` |
 | `-recon_localize` | off | Localize each reconciliation's mass gap to one residue of its region by the b/y fragments it shifts; appends `loc_site` (residue + 1-based protein position, the first on a tie), `loc_score` (b/y ion/charge matches) and `loc_ties` (sites sharing that score; 1 = unique) to `-recon_out`. Requires `-recon_out` |
+| `-recon_loc_detail` | off | Advanced: with `-recon_localize`, also append `loc_evidence` (`loc_score` less the best score of any other site of the region; 0 on a tie or a one-residue region) and `loc_sites` (every site sharing `loc_score`, `;`-separated, the first = `loc_site`) to `-recon_out`. The other columns are unchanged. Requires `-recon_localize` |
 | `-recon_id_out <file>` | none | The `-recon_out` placements as identifications: idXML, mzid or mzTab by extension (see Reconciliation). NOT FDR-controlled. Requires `-recon_out` |
 | `-delta_out <file>` | none | Aggregated mass-shift histogram over reconciliations (one best placement per spectrum), with the sites the spectra's fragments determine and the Unimod and PSI-MOD entries that fit them (see Mass-shift survey). Candidates, NOT identifications, NOT FDR-controlled. Requires `-recon_out` |
 | `-delta_name_tolerance <tol>` | 10 | Advanced: tolerance of the `-delta_out` `unimod` and `psimod` columns (an entry names a row when its mass is within this of the row's `delta`) |
@@ -872,6 +874,7 @@ vendored.
 | `-alkylation_proteome <name\|file>` | auto | Database `-alkylation_out` checks its tag call on, when nothing else places. `auto`: `-recon_fasta` or `-fasta` when given, else **no database** (before, `auto` meant the shipped human proteome). `human`, `mouse`, `yeast`, `ecoli` name the shipped UniProt reference proteomes (release 2026_04, reviewed entries, `share/FASTag/alkylation/<name>.fasta.gz`, CC BY 4.0), or give a FASTA file (`.gz` allowed); ignored with `-recon_fasta`. The shipped proteomes need `-tag_length 8` (human, mouse) or `-tag_length 7` (yeast, ecoli): shorter tags do not place on them, and the placement call is then `no_call` with reason `tags_too_short` (the tag call is unaffected). The report's `database_release` row names the release and the FASTA's sha256, which FASTag checks the file against (doc/ALKYLATION-REPORT.md, Shipped proteomes) |
 | `-alkylation_min_spectra <n>` / `-alkylation_min_share <f>` / `-alkylation_window <Da>` | 10 / 0.6 / 0 | Advanced: votes (or placed spectra) and share a call needs; placement bin window, read only with a database (0 = 0.02 Da on ppm runs, 0.5 Da on Da runs) |
 | `-alkylation_tags_out <file>` | none | Experimental (1.13), advanced; its held-out test passed at the margin (40 of 57 runs called, 37 right; see Validation), and unalkylated runs are rarely called: the database-free alkylation call. Every MS2 spectrum is tagged a second time with unmodified C and one alternative C edge per reagent; a spectrum votes when its best such tag (E <= 1e-4) holds a C inside the tag (use with `-extension`; measured with `-tag_length 4 -extension 6`; without extension few spectra vote), and the call uses `-alkylation_min_spectra` / `-alkylation_min_share`. Every other output is unchanged (format in doc/ALKYLATION-REPORT.md, section `-alkylation_tags_out`) |
+| `-alkylation_alias_budget <kappa>` | 0 (off) | Experimental, advanced, development result only (no held-out test): lets the database-free call name Carbamidomethyl or Propionamide, whose exact aliases (C + G, A + C) need unmodified cysteines; readings above kappa times the unmodified-C votes over the background count (0.5 tried; doc/ALKYLATION-REPORT.md) |
 | `-shortlist_out <file>` | none | Experimental (1.12): ranked protein shortlist from the tag placements on `-recon_fasta` (or `-fasta`), one row per protein with evidence (see Protein shortlist and search hand-off). A search-space reduction, NOT FDR-controlled |
 | `-fasta_out <file>` | none | Experimental: reduced FASTA of the kept proteins (never decoys), then `-shortlist_background`. When it would hold no protein, neither it nor `-search_config_out` is written and FASTag exits with code 13 (1.14; before, an empty file and exit code 0) |
 | `-shortlist_background <file>` | none | Proteins always written to `-fasta_out` (host proteome, contaminants), decoys left out; an entry identical to a database entry is written once, as that entry (kept even below the shortlist cut, reason `background`) |
@@ -906,10 +909,12 @@ vendored.
 | `-census_ids_fdr <f>` | 0.01 | With `-census_ids`: the q-value a target hit needs to identify its spectrum (advanced) |
 | `-census_ids_accept <qvalue\|threshold\|all>` | qvalue | With `-census_ids`: which hits identify their spectrum: a target hit with a q-value at most `-census_ids_fdr`, a target hit the file marks as passing its own threshold (mzid `passThreshold`; Mascot's homology or identity threshold), or every target hit. `threshold` and `all` estimate no FDR; the summary row `ids_accept` names the rule (advanced; see Census) |
 | `-census_triage_evalue <f>` | 0.01 | With `-census_ids`: the best E-value at or below which an unidentified tagged or placed spectrum is a triage candidate (advanced) |
-| `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC) |
+| `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC); with an `-out_spectra` mzPeak archive in the same run the mzQC is also embedded in it as `run.mzQC` |
+| `-qc_psm_estimate` | off | With `-qc_out`: append an estimate of the identified MS2 (PSMs) with a 90 % interval, from the tag yield and a shipped calibration per analyser class (FTMS, ITMS, timsTOF); TSV only, not validated yet (see PSM estimate) |
 | `-census_ids_exact` | off | 1.15.2, with `-census_ids`: a one-to-one join (native ids only, no scan fallback; refused when any reference names no MS2 spectrum of `-in`, a spectrum has two identifications, a hit has no target/decoy annotation, or the file names no run or another run). Adds `ids_exact`, `unidentified_with_psm`, `unidentified_no_psm` to the summary (advanced; see Census) |
 | `-census_score` | off | 1.15.2, with `-census`: the columns `pre_best_evalue`, `pre_best_len`, `pre_best_mean_conf`, `pre_tag_cover` (the best tag before any database filter) and `ident_score`, a frozen ranking of how likely a standard database search identifies each MS2 spectrum; every status is scored (see Census, doc/CENSUS-IDENT.md). Experimental, not validated on held-out data |
 | `-census_sorted_out <file>` | none | With `-census_score`: the census rows ordered by `ident_score`, highest first (ties in input order), with a leading `ident_rank` column |
+| `-census_mirror_check` | off | With `-census` and `-fasta`: fold a spectrum whose database-oriented tags place the same residues as mirror images (a near-palindromic stretch read as y and as b), so `res_cover` is a lower bound (`res_cover_exact` 0); the summary counts them (`mirror_folded`). Experimental, not validated on held-out data (see Census) |
 | `-stream` | off | Resident single-spectrum mode: spectrum blocks on stdin, TSV rows + `#end` sentinels on stdout (see Streaming) |
 | `-progress` | off | Emit `FASTAG_PROGRESS done=<n> total=<n>` on stderr for a progress bar |
 | `-species` | off | Infer taxa from the tags (see Species detection) |
@@ -1246,6 +1251,7 @@ reported tag on the database.
 | `region` | `lo-hi`, the 0-based inclusive residue range of `peptide` the gap lies in; empty when exact |
 | `delta_interp` | `mod:Name@X`, `sub:X->Y` or `?`; empty when exact. A modification is judged at the fragment tolerance in ppm of the flank the gap is on, a substitution at `-recon_sub_tolerance` (5 ppm of that flank by default) |
 | `loc_site`, `loc_score`, `loc_ties` | only with `-recon_localize`: best site (residue + 1-based protein position), its b/y ion matches, sites sharing that score; empty when not localized |
+| `loc_evidence`, `loc_sites` | only with `-recon_loc_detail`: the best site's lead over the best other site of the region in b/y ion matches (the site-determining evidence; 0 on a tie or when the region is one residue), and every site sharing `loc_score` (residue + 1-based protein position, `;`-separated, `loc_site` first); empty when not localized |
 
 **`-delta_out`**: one row per mass-gap peak, in increasing `delta`.
 
@@ -1849,6 +1855,17 @@ one residue when the midpoint of one lies inside the other; a residue counts
 once. Unlike `tag_cover`, which adds m/z over fragment charges and series,
 `res_cover` is in residues and can be compared with the peptide length.
 `res_cover` is at least `max_len`, and `max_len` is at least `best_len`.
+A database orientation can be wrong on a near-palindromic stretch: in
+PXD000001 scan 5647 (AALESTLAAITESLK) the b read of residues 1-10 matches in
+reverse and is placed right, while a read of the same b peaks with two middle
+peaks taken from elsewhere spells AALESTLAA, matches forward and is placed as a
+y read at the mirror image, so `res_cover` is 16 for 15 residues.
+`-census_mirror_check` (off by default, experimental) folds a spectrum, as
+above, when two tags with a database orientation share at least two residues
+once one of them is mirrored, and more than they share as placed (residue ends
+within twice the fragment tolerance); `res_cover_exact` is then 0, `res_cover`
+is the smaller of the folded and the placed count (the switch never raises it),
+and the census summary counts these spectra (`mirror_folded`).
 
 `status` is the first that applies: `empty` (no peaks), `no_precursor`,
 `no_signal` (no positive intensity), `bad_precursor` (m/z not finite or <= 0),
@@ -1952,21 +1969,25 @@ names both paths (`Census: ... -> <census_out>, summary ->
 format of the census summary (section, key, value, n, description): the `run`
 rows, then section `qc` (a name ending in `.mzQC` writes mzQC instead; see
 Run QC as mzQC). Every other output is the same with or without it.
-It reads the spectra the tagging pass reads anyway, the peaks of every MS1
-scan for the ion current (since `qc_version` 4), and at most 32 profile
-spectra per analyser class and MS level for the measured resolution. The MS1
-peaks are what costs: the tagging pass itself skips them, so a run with
-`-qc_out` reads them again (the half-TIC of each MS2 adds a little more). On this Mac (M-series, 6 threads, other jobs
-running) a run with `-qc_out` took about +2 % longer than with qc_version 3 on
-a Q Exactive mzML of centroided MS1 (PXD003531, 3.7 s) and about +75 % on an
-Orbitrap Velos mzML whose 1431 MS1 are profile (PXD000001, 0.84 to 1.49 s;
-with one thread 1.8 to 4.7 s); reading the MS1 peaks of the PXD000001 Thermo
-`.raw` (vendor centroids) added about 19 % (estimated through the release's
-`-check_header_charge`, which reads them too). A run without `-qc_out` reads
+It reads the spectra the tagging pass reads anyway, the intensities of every
+MS1 scan for the ion current (since `qc_version` 4; of an mzML only the
+intensity array is decoded, since 1.18, so a damaged m/z stream of such a
+spectrum no longer fails a `-qc_out` run: its intensities still count), the injection times and MS2 peak
+counts for the run-level rows (5), and at most 32 profile spectra per
+analyser class and MS level for the measured resolution. The MS1 peaks are
+what costs: the tagging pass itself skips them, so a run with `-qc_out` reads
+them again. Measured on dax (idle, threads pinned, 1.18 against 1.17.0): an
+Orbitrap Velos mzML whose 1431 MS1 are profile (PXD000001) took 1.65 s
+without `-qc_out` and 3.24 s with it at one thread (1.17.0: 4.25 s), 0.42 and
+0.83 s at six (1.17.0: 1.00 s); a Q Exactive mzML of centroided MS1
+(PXD003531) 12.9 and 15.5 s at one thread, 2.46 and 2.94 s at six; the
+PXD000001 Thermo `.raw` (vendor centroids, whole spectra) 2.46 and 3.43 s at
+one thread. A run without `-qc_out` reads
 and writes exactly what it did before. With `-subsample_*` every count covers
 the spectra read (`spectra_read`, `subsampled`). It cannot be combined with
-`-stream`. `qc_version` (now 4) changes when a key, its meaning or its order
-changes; 4 added the ion current rows at the end.
+`-stream`. `qc_version` (now 5) changes when a key, its meaning or its order
+changes; 4 added the ion current rows at the end, 5 the run-level rows after
+them.
 
 - **Instrument and acquisition**, from the input's run metadata, for
   large-scale QC across runs. `instrument_model`: the PSI-MS model name
@@ -2111,6 +2132,39 @@ changes; 4 added the ion current rows at the end.
   the MS1 rows too), a run without MS1 (the MS1 rows only), fewer than two
   spectra with a time.
 
+- **Run-level times and rates** (qc_version 5), the values the mzQC file
+  holds too: `run_duration` (first to last spectrum read, s; MS:4000067),
+  `ms2_rate` (MS2 with a time per second of `run_duration`, Hz; the mean of
+  MS:4000107's quarters), `empty_ms2` (MS2 without a peak of intensity > 0;
+  MS:4000100), `peak_density_median_ms2` (median peaks per MS2 as read),
+  `injection_time_median_ms1` and `_ms2` (ms, where the input states it:
+  mzML MS:1000927, the Thermo trailer) and `cycle_time_median_ms1` (median
+  time between consecutive MS1, s; MS:4000192). The medians are true medians
+  (the mean of the two middle values for an even count; the mzQC file's
+  quartiles are nearest-rank). `n/a` with the reason when there is no value;
+  with `-subsample_*` the run-wide ones (duration, rate, empty MS2, cycle
+  time) are `n/a`, the medians cover the spectra read.
+
+- **PSM estimate** (only with `-qc_psm_estimate`; appended after the
+  run-level rows; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
+  identify (1 % PSM FDR), estimated from the tag yield as
+  `n_tagged x P(id | tagged) + (n - n_tagged) x P(id | untagged)`, n = the
+  MS2 read and n_tagged = those with a tag at E <= 0.01 (`ms2_tagged_e001`).
+  The two rates and the 90 % interval factor come per analyser class from
+  `share/FASTag/digest/psm_calibration.tsv` (development calibration
+  `qcval-g3-00c7eeaf`, Sage 0.14.7: FTMS 0.515/0.208, interval x/÷ 8.15; ITMS
+  0.499/0.130, x/÷ 7.60; timsTOF 0.583/0.304, x/÷ 7.37). Rows:
+  `psm_estimate_class` (the class of >= 90 % of the MS2; a TOF counts as
+  timsTOF only for a Bruker `.d` or a model naming timsTOF), `psm_estimate`,
+  `psm_estimate_low`, `psm_estimate_high`, `psm_estimate_fraction` (of the
+  MS2 read), `psm_estimate_calibration` (the table's version) and
+  `psm_estimate_validated` (0 for every class until one passes the
+  preregistered held-out test). Astral, other TOF, mixed or unknown
+  analysers (MGF), a run without MS2 or an unreadable table give `n/a` with
+  the reason. The interval is wide (a factor of about 8 either way): a
+  planning figure, not a count of identifications. Never written to the mzQC
+  file (no PSI-MS term means an estimate).
+
 None of these is a quality call, and none has been validated as one: the
 resolution measurement was tested on synthetic profiles of known width, the
 counts against ThermoRawFileParser's metadata on 8 Orbitrap runs, and
@@ -2213,6 +2267,19 @@ test reads every mzML and MGF fixture independently in Python (cvParams,
 param groups, binary arrays) and requires the same values; that checks
 FASTag's reading and arithmetic against the definitions above, not the
 definitions themselves.
+
+**In an mzPeak archive.** When the same run also writes `-out_spectra
+<name>.mzpeak`, the mzQC document is added to that archive as the member
+`run.mzQC` (at the root, stored uncompressed like every member, byte for
+byte the `-qc_out` file), listed in `mzpeak_index.json` with `entity_type`
+and `data_kind` "other", its SHA-512 `checksum` and `parameters`
+[MS:1003160 mzQC format]; the index stays the last member. Readers that do
+not know "other" members read the spectra as before (FASTag tags the archive
+exactly as one without the member; mzPeakValidator reports nothing new for it). Only the
+archive this run writes is changed, before it is renamed into place; an
+input archive is never modified. With a TSV `-qc_out` name nothing is
+embedded. A build without libzip refuses the combination (exit 5) rather than
+write an archive without the member.
 
 ## Tag diversity
 

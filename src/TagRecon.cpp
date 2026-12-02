@@ -221,6 +221,8 @@ namespace FASTag
     };
     // [i] = charges matched for the ion of length i, plain (0) / shifted (1).
     std::vector<int> b0(L, 0), b1(L, 0), y0(L, 0), y1(L, 0);
+    // The region sites sharing a reading's best score (r.loc_tied).
+    std::vector<int> tied;
     // Score every region site with @p lab on every ion from the gap's
     // terminus and the rest of the gap on the site; keep the best site if it
     // beats the reading scored before.
@@ -239,17 +241,18 @@ namespace FASTag
         y0[i] = hits(y + tc); y1[i] = hits(y + tc + d);
       }
       int best = -1, pos = -1, ties = 0, second = -1;
+      tied.clear();
       for (int j = r.region_lo; j <= r.region_hi; ++j)
       {
         int score = 0;
         for (int i = 1; i < L; ++i)
           score += (j < i ? b1[i] : b0[i]) + (j >= L - i ? y1[i] : y0[i]);
-        if (score > best) { second = best; best = score; pos = j; ties = 1; }
-        else { if (score == best) ++ties; second = std::max(second, score); }
+        if (score > best) { second = best; best = score; pos = j; ties = 1; if (record_tied_) tied.assign(1, j); }
+        else { if (score == best) { ++ties; if (record_tied_) tied.push_back(j); } second = std::max(second, score); }
       }
       if (r.loc_pos < 0 || best > r.loc_score)
       {
-        r.loc_pos = pos; r.loc_score = best; r.loc_ties = ties;
+        r.loc_pos = pos; r.loc_score = best; r.loc_ties = ties; r.loc_tied.swap(tied);
         // Site-determining evidence: the best less the best rival (shared
         // ions cancel); a single-site region has no rival and no evidence.
         r.loc_alternatives = r.region_hi - r.region_lo;
@@ -322,6 +325,7 @@ namespace FASTag
           }
       }
       int best = -1, pos = -1, ties = 0, second = -1;
+      tied.clear();
       std::vector<int> peaks;
       for (int j = r.region_lo; j <= r.region_hi; ++j)
       {
@@ -337,12 +341,12 @@ namespace FASTag
           }
         std::sort(peaks.begin(), peaks.end());
         const int score = static_cast<int>(std::unique(peaks.begin(), peaks.end()) - peaks.begin());
-        if (score > best) { second = best; best = score; pos = j; ties = 1; }
-        else { if (score == best) ++ties; second = std::max(second, score); }
+        if (score > best) { second = best; best = score; pos = j; ties = 1; if (record_tied_) tied.assign(1, j); }
+        else { if (score == best) { ++ties; if (record_tied_) tied.push_back(j); } second = std::max(second, score); }
       }
       if (r.loc_pos < 0 || best > r.loc_score)
       {
-        r.loc_pos = pos; r.loc_score = best; r.loc_ties = ties;
+        r.loc_pos = pos; r.loc_score = best; r.loc_ties = ties; r.loc_tied.swap(tied);
         r.loc_alternatives = r.region_hi - r.region_lo;
         r.loc_evidence = r.loc_alternatives > 0 ? best - second : 0;
         r.loc_excluded = excluded;

@@ -236,7 +236,9 @@ describe('dependencies follow the CLI reader table', () => {
     },
     '-census': { on: [{ census: true }], off: [{}] },
     '-census_ids': { on: [ids], off: [{ census: true }] },
-    '-census_score': { on: [{ census: true, census_score: true }], off: [{ census: true }] }
+    '-census_score': { on: [{ census: true, census_score: true }], off: [{ census: true }] },
+    '-qc_out': { on: [{ qc_out: 'q.tsv' }], off: [{}] },
+    '-census with -fasta': { on: [{ census: true, fasta: '/d/db.fasta' }], off: [{ census: true }, { fasta: '/d/db.fasta' }] }
   }
   // Read under a further condition of the table's `read` column.
   const ALSO_OFF: Record<string, Record<string, unknown>[]> = {

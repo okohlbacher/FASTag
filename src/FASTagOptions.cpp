@@ -115,6 +115,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "gaps, which lowers their E-values (fewer candidates): more pass a fixed cutoff; "
                         "ppm spectra keep -gaps. on is the tagging of 1.16.5 and earlier", false);
   setValidStrings_("gaps_da", ListUtils::create<std::string>("on,off"));
+  registerStringOption_("gap_groups", "<on|off>", FASTag::Cli::GAP_GROUPS,
+                        "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 "
+                        "spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); "
+                        "on keeps both (up to 10 spellings). Matters only for wide gap windows (-gaps_da on, "
+                        "or ppm at high m/z and fragment charge 2+)", false, true);
+  setValidStrings_("gap_groups", ListUtils::create<std::string>("on,off"));
   registerStringOption_("tmt_pseudo_filter", "off|auto|on", "off",
                         "Experimental TMT6/10 G/A pseudo-residue filter before the tag cap; auto probes "
                         "N-terminal and lysine mass signatures, on asserts TMT6/10 labeling", false);
@@ -332,6 +338,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "-fragment_tolerance. Appends loc_site (residue + 1-based protein "
                 "position; the first on a tie), loc_score (b/y ion/charge matches) and "
                 "loc_ties (sites sharing that score; 1 = unique)");
+  registerFlag_("recon_loc_detail",
+                "With -recon_localize: also append loc_evidence (loc_score less the best "
+                "score of any other site of the region: 0 on a tie or a one-residue "
+                "region) and loc_sites (every site sharing loc_score, residue + 1-based "
+                "protein position, ';'-separated, the first = loc_site) to -recon_out. "
+                "Same b/y ion/charge count as loc_score", true);
   registerOutputFile_("delta_out", "<file>", "",
                       "Aggregated mass-shift histogram over the reconciliations "
                       "(requires -recon_out): delta, spectrum count, top "
@@ -959,6 +971,19 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "without it few spectra vote",
                       false, true);
   setValidFormats_("alkylation_tags_out", ListUtils::create<std::string>("tsv"));
+  // Wave 2026-12-02 (alkylation-dbfree): the run-level alias budget of the
+  // database-free call (src/AlkylationTags.h, Budget). Opt-in; 0 = off, and
+  // every output is the same as without the option.
+  registerDoubleOption_("alkylation_alias_budget", "<kappa>", 0.0,
+                        "Experimental, development result only (no held-out test): let the database-free alkylation "
+                        "call name Carbamidomethyl or Propionamide, whose edges an unmodified C plus G or A reads exactly. "
+                        "Such an alias needs unmodified cysteines, which vote for themselves: readings of the form above "
+                        "<kappa> times the unmodified-C votes (over the background of the other forms) count. Only "
+                        "aliases with an unmodified C are bounded (at ppm tolerances); a run without unmodified-C votes "
+                        "gets a budget of 1 (almost every reading counts). 0 = off "
+                        "(the form stays a candidate that needs a database); 0.5 is the value tried on development data",
+                        false, true);
+  setMinFloat_("alkylation_alias_budget", 0.0);
   // ---- 1.12 F: options ----
   // #11 phase A: the per-spectrum census. Opt-in; every other output is
   // the same with or without it (src/Census.h).
@@ -1011,6 +1036,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       ".mzQC writes the metrics with a PSI-MS term as mzQC 1.0.0 instead", false);
   setValidFormats_("qc_out", ListUtils::create<std::string>("tsv,mzqc"));
   // 1.16 item 4: a one-to-one label join (src/CensusIds.h, exact mode).
+  // 1.18: the PSM estimate (src/RunQC.h psmEstimate()), opt-in, TSV only.
+  registerFlag_("qc_psm_estimate",
+                "With -qc_out: also estimate the identified MS2 (two-bin: tagged and untagged MS2 times the "
+                "identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped "
+                "development calibration) with a 90 % interval. Not validated yet: a planning figure",
+                true);
   registerFlag_("census_ids_exact",
                 "Join -census_ids one-to-one: native ids only (no scan-number fallback); refuse the file when "
                 "any reference names no MS2 spectrum of -in, a spectrum has two identifications, a hit has no "
@@ -1026,6 +1057,14 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "With -census_score: the census rows ordered by ident_score, highest first, with a "
                       "leading ident_rank column", false);
   setValidFormats_("census_sorted_out", ListUtils::create<std::string>("tsv"));
+  // Opt-in (wave 2026-12-02, backlog "census res_cover on near-palindromes"): src/Census.h mirrorConflict.
+  registerFlag_("census_mirror_check",
+                "Census res_cover with -fasta: when two tags of a spectrum whose orientation comes from the "
+                "database place the same residues as mirror images (a near-palindromic stretch, read as a y "
+                "ion series by one tag and as a b series by the other), fold the spectrum's tags as if an "
+                "orientation were unresolved: res_cover is then a lower bound and res_cover_exact 0. Off: "
+                "every database orientation is trusted, and such a spectrum can count residues twice",
+                true);
   // ---- 1.12 G: options ----
   // G1: the two machine interfaces of the desktop GUI (src/InputProbe.h).
   // Each prints JSON lines to stdout, writes no file and exits without

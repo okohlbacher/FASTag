@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 195 parameters: 157 in the form, in 30 groups (the Advanced headings), and 38 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 200 parameters: 161 in the form, in 30 groups (the Advanced headings), and 39 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -337,7 +337,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 195)
+## 4. Parameter-to-workflow mapping (all 200)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -369,6 +369,7 @@ under "Other analyses" there.
 | Tagging, advanced (global) | `tag_lengths` | Tag lengths | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps_da` | Gaps at a Da tolerance | Advanced (all); needs Gaps |  |
+| Tagging, advanced (global) | `gap_groups` | Keep equal-mass gap spellings together | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `gap_penalty` | Gap penalty | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `diversity` | Diversity | Advanced (all) |  |
 | Tagging, advanced (global) | `orientation` | Orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
@@ -377,6 +378,7 @@ under "Other analyses" there.
 | Keep only tags found in a database (global) | `min_filter_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
+| Run QC (W2) | `qc_psm_estimate` | PSM estimate (not validated) | Advanced (all); needs QC report |  |
 | Sampling and checks (global) | `subsample_fraction` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
 | Sampling and checks (global) | `subsample_spectra` | Spectra to read, count | Spectra to read › Custom count… |  |
@@ -391,6 +393,7 @@ under "Other analyses" there.
 | Placement on the database (W3) | `recon_id_out` | Placements as identifications | output “Placements as identifications” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_proteome` | Shipped proteome | Inputs, the Protein database choice (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_localize` | Localize mass gaps | Advanced (all); needs Tag placements |  |
+| Placement, advanced (W3) | `recon_loc_detail` | Localization detail | Advanced (all); needs Tag placements and Localize mass gaps |  |
 | Placement, advanced (W3) | `recon_min_length` | Shortest tag placed | Advanced (all); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report | W5 6 |
 | Placement, advanced (W3) | `recon_sub_tolerance` | Substitution tolerance | Advanced (all); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_sub_tolerance_unit` | Substitution tolerance unit | the unit beside Substitution tolerance |  |
@@ -465,6 +468,7 @@ under "Other analyses" there.
 | Identifiability (W6) | `census_triage_evalue` | Triage E-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifications |  |
 | Identifiability, advanced (W6) | `census_ids_accept` | Accept hits | Advanced (all); needs Identifiability table and Identifications |  |
 | Identifiability, advanced (W6) | `census_ids_exact` | Exact spectrum match | Advanced (all); needs Identifiability table and Identifications |  |
+| Identifiability, advanced (W6) | `census_mirror_check` | Mirror-read check | Advanced (all); needs Identifiability table and Filter database |  |
 | Digest and labels (W7) | `digest_out` | Digest report | output “Digest report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 digest.tsv |
 | Digest and labels (W7) | `label_out` | Label report | output “Label report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 label.tsv |
 | Digest and labels (W7) | `digest_models` | Protease models file | Advanced (all); needs Digest report |  |
@@ -510,6 +514,7 @@ under "Other analyses" there.
 | Isobaric reporters (global) | `tmt_pseudo_filter` | TMT pseudo-tag filter | Advanced (all) |  |
 | Isobaric reporters (global) | `tmt_reporter_filter` | TMT reporter filter | Advanced (all) |  |
 | Modifications (global) | `variable_modifications` | Variable modifications | Settings (W5); Advanced (W1, W2, W3, W4, W6, W7) |  |
+| not in the form | `alkylation_alias_budget` | Alkylation alias budget | hidden: experimental command-line option of the database-free alkylation call (development result only) |  |
 | not in the form | `data_paths` | Data paths | hidden: capability check for the app; prints JSON and exits |  |
 | not in the form | `debug` | Debug | hidden: TOPP boilerplate |  |
 | not in the form | `dump_spectrum` | Dump spectrum | hidden: spectrum dump for programs; prints JSON lines and exits |  |
@@ -641,7 +646,14 @@ Changes after the second review, beyond the table edits above:
   first in the order of section 1; a requested report that was not written
   is named in the Overview. The Overview names the workflow and shows only
   the tiles of the reports the run asked for, plus MS2 spectra and tags;
-  actions name the report they add. Opened files are told by their content
+  a run with a QC report also shows a Run QC row (share of MS2 with a strong
+  tag, precursor charge mix, instrument and serial, profile or centroided, ion
+  current, run duration with MS2 rate and cycle time, injection times, peaks per MS2
+  (the run-level rows of qc_version 5), kit and redundancy when the report has them, the PSM estimate only
+  when its rows are there, labelled "estimate, opt-in"): read from the QC TSV,
+  no verdict or colour of good and poor (owner decision 2), a value the report
+  does not give reads n/a with its reason, each tile opens its section of the QC
+  tab (src/results/runQcTiles.ts); actions name the report they add. Opened files are told by their content
   (QC, shortlist, identifiability, survey tables) and open in their view;
   another run's tags close the reports of the run shown. The alkylation
   report is read (Digest and the Overview tile).

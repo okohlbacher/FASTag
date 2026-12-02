@@ -509,7 +509,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // rejected every placement and -census_ids_fdr nan left every spectrum
   // unidentified, both with exit 0. Refused here, before any output opens.
   for (const char* o : {"charge_infer_margin", "check_header_margin", "shortlist_max_evalue", "search_precursor_tolerance",
-                        "species_pi0", "digest_min_confidence", "alkylation_min_share",
+                        "species_pi0", "digest_min_confidence", "alkylation_min_share", "alkylation_alias_budget",
                         "alkylation_window", "census_ids_fdr", "census_triage_evalue"})
   {
     if (!std::isfinite(getDoubleOption_(o)))
@@ -631,6 +631,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"census_ids_exact", nullptr},     // 1.16 item 4
         {"census_score", nullptr},
         {"census_sorted_out", nullptr},
+        {"census_mirror_check", nullptr},
         // ---- 1.12 G: -stream refusals ----
         {"probe_input", nullptr},
         {"dump_spectrum", nullptr},
@@ -767,6 +768,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   p.max_extension = intOption_("extension");
   p.max_gaps = getIntOption_("gaps");
   p.gaps_da = getStringOption_("gaps_da") == "on";
+  p.gap_groups = getStringOption_("gap_groups") == "on";
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");
   p.frag_tol = getDoubleOption_("fragment_tolerance");
@@ -1050,6 +1052,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     OPENMS_LOG_ERROR << "-recon_localize requires -recon_out (it adds columns "
                         "to the reconciliations)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  // -recon_loc_detail (F5): the site-determining evidence and every tied
+  // site of each localized gap, two columns after loc_ties.
+  const bool recon_loc_detail = getFlag_("recon_loc_detail");
+  if (recon_loc_detail && !recon_loc)
+  {
+    OPENMS_LOG_ERROR << "-recon_loc_detail requires -recon_localize (it adds "
+                        "columns to its localization)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   const std::string recon_id_out = getStringOption_("recon_id_out");
@@ -1407,6 +1418,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (m.variable) cands.push_back({m.name, m.delta, std::string(1, m.residue)});
     recon.setModCandidates(std::move(cands));
     recon.setFixedTermMods(fixed_term_n, fixed_term_c);
+    recon.setRecordTied(recon_loc_detail);  // F5: loc_sites only when written
     recon.setSubstitutionTolerance(getDoubleOption_("recon_sub_tolerance"),
                                    getStringOption_("recon_sub_tolerance_unit") == "ppm");
     if (recon_ids_on)
@@ -1568,6 +1580,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"digest_tag_min", "-digest_out", digest_on},
         {"digest_background_share", "-digest_out", digest_on},
         {"digest_window", "-digest_out, -label_out or -qc_out", count_on},
+        {"qc_psm_estimate", "-qc_out", !getStringOption_("qc_out").empty()},
         {"digest_silac_min", "-label_out", label_on},
         {"label_format", "-label_out", label_on},  // 1.17 silac2
         {"glyco_out", "-glyco", glyco_flag},
@@ -1632,6 +1645,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"alkylation_min_share", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
          alkylation_on || alkylation_tags_on},
         {"alkylation_window", "-alkylation_out with a database (-recon_fasta, -fasta or -alkylation_proteome)", alk_place},
+        {"alkylation_alias_budget", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
+         alkylation_on || alkylation_tags_on},
         // ---- 1.12 F: ignored-option warnings ----
         {"census_out", "-census", getFlag_("census")},
         {"census_summary_out", "-census", getFlag_("census")},
@@ -1642,6 +1657,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"census_triage_evalue", "-census_ids", getFlag_("census") && !getStringOption_("census_ids").empty()},
         {"census_ids_exact", "-census_ids", getFlag_("census") && !getStringOption_("census_ids").empty()},
         {"census_score", "-census", getFlag_("census")},
+        {"census_mirror_check", "-census with -fasta", getFlag_("census") && !getStringOption_("fasta").empty()},
         {"census_sorted_out", "-census_score", getFlag_("census") && getFlag_("census_score")},
     };
     for (const IgnoredOption& r : ignored)
@@ -2713,6 +2729,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // run, ident_score).
   const bool census_score_on = getFlag_("census") && getFlag_("census_score");
   FASTag::Census::runColumns().score = census_score_on;
+  // -census_mirror_check (opt-in): fold a spectrum whose database-oriented
+  // tags place the same residues as mirror images (Census::mirrorConflict).
+  // Without -fasta no tag has a database orientation: the switch is not read
+  // (the ignored-option warning says so) and adds no summary row.
+  const bool census_mirror_on = getFlag_("census") && getFlag_("census_mirror_check") && !getStringOption_("fasta").empty();
 
   // Subsampling selection. The mask is exact for every input -- it is built
   // over the spectrum indices up front. The count over ALL input spectra,
@@ -3471,7 +3492,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     rtsv << "spectrum\ttag\tprotein\tpeptide\tpos\treversed\tnterm_match\tcterm_match"
             "\tdelta_mass\tregion\tdelta_interp"
-         << (recon_loc ? "\tloc_site\tloc_score\tloc_ties" : "") << "\n";
+         << (recon_loc ? "\tloc_site\tloc_score\tloc_ties" : "")
+         << (recon_loc_detail ? "\tloc_evidence\tloc_sites" : "") << "\n";
   }
 
 
@@ -3519,19 +3541,32 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // spectrum read; resolution from a sample of profile spectra afterwards.
   const std::string qc_out = getStringOption_("qc_out");
   const bool qc_on = !qc_out.empty();
-  // -qc_out <name>.mzQC (phase 2): also the injection time of every scan and
-  // the peak counts, TIC and S/N of every MS2 (src/MzQC.h); a TSV name reads
-  // exactly what it read before.
+  // -qc_out (phase 2; a TSV name too since qc_version 5, 1.18): also the
+  // injection time of every scan and the peak counts, TIC and S/N of every MS2
+  // (src/MzQC.h; the TSV's run-level rows).
   const bool qc_mzqc = qc_on && FASTag::MzQC::isMzQCPath(qc_out);
   const unsigned qc_fields = (qc_on || by_analyzer ? FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS : 0u) |
-                             (qc_mzqc ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
+                             (qc_on ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
   std::unique_ptr<FASTag::RunQC::Collector> qc;
+  // 1.18: the mzQC text, for embedding in an -out_spectra mzPeak archive of this run.
+  std::string qc_mzqc_doc;
   if (qc_on)
   {
     namespace QC = FASTag::RunQC;
     qc = std::make_unique<QC::Collector>(n_total, QC::InstrumentMap(run_imap), static_cast<size_t>(read_threads),
                                          p.frag_tol, p.tol_ppm);
-    qc->setExtras(qc_mzqc);
+    qc->setExtras(true);
+    // -qc_psm_estimate (opt-in): the two-bin estimate of identified MS2 from the
+    // shipped calibration (digest folder: psm_calibration.tsv), TSV rows only.
+    if (getFlag_("qc_psm_estimate"))
+    {
+      const std::string dir = digestDir_();
+      QC::PsmCalibration cal =
+          QC::loadPsmCalibration(dir.empty() ? std::string("psm_calibration.tsv") : dir + "/psm_calibration.tsv");
+      if (!cal.error.empty())
+        OPENMS_LOG_WARN << "-qc_psm_estimate: " << cal.error << "; the estimate is reported n/a." << std::endl;
+      qc->setPsmEstimate(std::move(cal), bruker_in);
+    }
   }
 
   const std::string proforma_fixed =
@@ -3672,6 +3707,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     std::map<int, std::pair<size_t, size_t>> len;  ///< length -> (seen, matched)
     size_t ms2 = 0, tags = 0, reported = 0, subsumed = 0;
+    std::vector<float> qc_intensities;  ///< -qc_out: an MS1's intensities, reused (1.18)
     size_t untaggable_msn = 0;  ///< spectra not tagged although MS2 or with a precursor
     size_t no_charge = 0;  ///< MS2 whose precursor carries no charge (tagged as 2+)
     size_t multi_charge = 0;  ///< ... of them, those listing several possible charges
@@ -4087,7 +4123,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // census 3: each tag's span block [first, last) in cres and its mirror
     // axis (tags of different hypotheses have different axes), folded at
     // the end when any orientation is unresolved.
-    static thread_local std::vector<std::tuple<std::size_t, std::size_t, double>> cres_blk;
+    static thread_local std::vector<FASTag::Census::SpanBlock> cres_blk;
     cres_blk.clear();
     size_t cmax_len = 0;
     size_t cplaced = 0;
@@ -4266,7 +4302,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         if (!FASTag::Census::addResidueSpans(cres, t.nterm_mass, t.path_mz, t.step_res, t.charge, t.n_res, t.res_mass,
                                              orient, axis))
           cres_exact = false;
-        cres_blk.emplace_back(cfirst, cres.size(), axis);
+        FASTag::Census::SpanBlock blk;
+        blk.first = cfirst;
+        blk.last = cres.size();
+        blk.axis = axis;
+        blk.known = orient != Orient::Unresolved;
+        if (census_mirror_on)
+        {
+          const FASTag::Param& tp = params_of(t.ion_series, spec_itms).front();
+          blk.tol = FASTag::Census::boundaryTolerance(tp.frag_tol, tp.tol_ppm, axis, t.charge);
+        }
+        cres_blk.push_back(blk);
       }
       if (!row_entrap) res.any_target = true;
       if (written)
@@ -4402,6 +4448,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
               if (pl.loc_pos >= 0) FASTag::appendNum(res.rbuf, pl.loc_score);
               res.rbuf += '\t';
               if (pl.loc_pos >= 0) FASTag::appendNum(res.rbuf, pl.loc_ties);
+              if (recon_loc_detail)
+              {
+                // loc_evidence: the best less the best rival (shared ions
+                // cancel); loc_sites: every site sharing loc_score.
+                res.rbuf += '\t';
+                if (pl.loc_pos >= 0) FASTag::appendNum(res.rbuf, pl.loc_evidence);
+                res.rbuf += '\t';
+                if (pl.loc_pos >= 0)
+                  for (size_t k = 0; k < pl.loc_tied.size(); ++k)
+                  {
+                    const int j = pl.loc_tied[k];
+                    if (k) res.rbuf += ';';
+                    res.rbuf += pl.peptide[static_cast<size_t>(j)];
+                    FASTag::appendNum(res.rbuf, pl.loc_site + static_cast<size_t>(j - pl.loc_pos));
+                  }
+              }
             }
             res.rbuf += '\n';
           }
@@ -4560,7 +4622,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // -delta_loc_model (COUNT: as -recon_localize does).
         FASTag::Reconciliation chosen = *best;
         chosen.loc_pos = -1; chosen.loc_score = 0; chosen.loc_ties = 0; chosen.loc_evidence = 0;
-        chosen.loc_alternatives = 0; chosen.loc_excluded = 0; chosen.loc_site = 0;
+        chosen.loc_alternatives = 0; chosen.loc_excluded = 0; chosen.loc_site = 0; chosen.loc_tied.clear();
         recon.localize(chosen, loc_peaks, hy.charge, tshift, tser, delta_loc_model);
         delta_sample.gap = chosen.region_hi >= chosen.region_lo && std::fabs(chosen.delta_mass) > 1e-6;
         delta_sample.region_gap = delta_sample.gap;
@@ -4672,7 +4734,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
             // -delta_loc_null in m/z (the same peak density, no ladder).
             FASTag::Reconciliation nul = *best;
             nul.loc_pos = -1; nul.loc_score = 0; nul.loc_ties = 0; nul.loc_evidence = 0;
-            nul.loc_alternatives = 0; nul.loc_excluded = 0;
+            nul.loc_alternatives = 0; nul.loc_excluded = 0; nul.loc_site = 0; nul.loc_tied.clear();
             MSSpectrum moved = loc_peaks;
             for (auto& pk : moved) pk.setMZ(pk.getMZ() + delta_loc_null);
             recon.localize(nul, moved, hy.charge, tshift, tser, delta_loc_model);
@@ -4717,9 +4779,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // an unresolved read of one stretch, and overlapping tags, count each
         // residue once; folding a folded span changes nothing. The longest
         // tag is the other lower bound.
-        if (cres_folded)
-          for (const auto& [a, b, ax] : cres_blk) FASTag::Census::foldResidueSpans(cres, a, b, ax);
-        crow.res_cover = FASTag::Census::resCoverLowerBound(cres, cmax_len);
+        // -census_mirror_check: two database orientations that place the
+        // same residues as mirror images cannot both be right; the spectrum
+        // is folded as if an orientation were unresolved, and res_cover is
+        // never above its count as placed (Census::mirrorFoldedCover).
+        if (census_mirror_on && !cres_folded && FASTag::Census::mirrorConflict(cres, cres_blk))
+        {
+          crow.res_cover = FASTag::Census::mirrorFoldedCover(cres, cres_blk, cmax_len);
+          crow.mirror_folded = true;
+          cres_exact = false;
+        }
+        else
+        {
+          if (cres_folded)
+            for (const FASTag::Census::SpanBlock& b : cres_blk)
+              FASTag::Census::foldResidueSpans(cres, b.first, b.last, b.axis);
+          crow.res_cover = FASTag::Census::resCoverLowerBound(cres, cmax_len);
+        }
         crow.res_cover_exact = cres_exact;
       }
       const size_t pre = FASTag::Census::bestTag(cpre);
@@ -5224,7 +5300,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           // unchanged.
           try
           {
-            if (spec.empty() && freader) qc->peaks(static_cast<size_t>(i), freader->getSpectrumAnyLevel(static_cast<Size>(i)));
+            if (spec.empty() && freader)
+            {
+              // 1.18: the intensities alone (the m/z array is not decoded), bit for bit as before.
+              std::vector<float>& buf = per_thread[tid].qc_intensities;
+              freader->getIntensities(static_cast<Size>(i), buf);
+              qc->peaks(static_cast<size_t>(i), buf);
+            }
             else if (spec.empty() && vreader) qc->peaks(static_cast<size_t>(i), vreader->getSpectrum(static_cast<Size>(i)));
             else qc->peaks(static_cast<size_t>(i), spec);
           }
@@ -5968,6 +6050,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     rows.push_back(FASTag::Census::maxTagsRow(p.max_tag_count, lengths.size()));  // census 2
     for (FD::Row& r : FASTag::Census::summaryRows(tally, static_cast<std::uint64_t>(n_total), subsampling))
       rows.push_back(std::move(r));
+    if (census_mirror_on) rows.push_back(FASTag::Census::mirrorFoldedRow(tally));
     if (census_ids_on)
       for (FD::Row& r : FASTag::CensusIds::summaryRows(census_ids_loaded, ids_counts, ids_tally, census_ids,
                                                        census_ids_run_check, census_ids_fdr,
@@ -6152,6 +6235,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       run.peak_stats = &qc->peakStats();
       std::string why;
       const std::string doc = MQ::document({run}, FASTAG_VERSION, MQ::creationDate(), why);
+      qc_mzqc_doc = doc;
       if (doc.empty())
       {
         OPENMS_LOG_ERROR << "Cannot write " << qc_out << " as mzQC: " << why
@@ -7029,9 +7113,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     const FASTag::AlkylationTags::Tally& tt = run_acc.d.alkt;
     // Codex7 review n1: the tag call never names a form with an exact alias
-    // (aliasGuard); the placements on a database can confirm it.
-    const FASTag::Alkylation::Call tag_call =
-        FASTag::AlkylationTags::aliasGuard(FASTag::AlkylationTags::callTags(tt, alk_settings, alkt_ctx), alkt_ctx);
+    // (aliasGuard); the placements on a database can confirm it. With
+    // -alkylation_alias_budget (opt-in) the run-level alias budget replaces
+    // the guard (callBudget).
+    const FASTag::AlkylationTags::Budget alk_budget =
+        FASTag::AlkylationTags::aliasBudget(tt, alkt_ctx, getDoubleOption_("alkylation_alias_budget"));
+    const FASTag::Alkylation::Call tag_call = FASTag::AlkylationTags::callBudget(tt, alk_settings, alkt_ctx, alk_budget);
     const FASTag::Alkylation::Call call = FASTag::Alkylation::combineCalls(tag_call, alk_place ? &alk_call : nullptr);
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
     if (alk_place)
@@ -7052,7 +7139,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     else
       for (FD::Row& r : FASTag::Alkylation::tagOnlyRunRows(alk_settings)) rows.push_back(std::move(r));
-    for (FD::Row& r : FASTag::AlkylationTags::rows(tt, tag_call, alk_settings, alkt_cands, alkt_info)) rows.push_back(std::move(r));
+    for (FD::Row& r : FASTag::AlkylationTags::rows(tt, tag_call, alk_settings, alkt_cands, alkt_info,
+                                                   alk_budget.on ? &alk_budget : nullptr))
+      rows.push_back(std::move(r));
     for (FD::Row& r : FASTag::Alkylation::callRows("alkylation_call", call, alk_settings, alk_forms,
                                                    call.source == "placement" ? "binned spectra" : "votes", true))
       rows.push_back(std::move(r));
@@ -7081,10 +7170,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     FASTag::Alkylation::Settings as;
     as.min_spectra = static_cast<std::uint64_t>(getIntOption_("alkylation_min_spectra"));
     as.min_share = getDoubleOption_("alkylation_min_share");
-    const FASTag::Alkylation::Call call =
-        FASTag::AlkylationTags::aliasGuard(FASTag::AlkylationTags::callTags(at, as, alkt_ctx), alkt_ctx);
+    const FASTag::AlkylationTags::Budget at_budget =
+        FASTag::AlkylationTags::aliasBudget(at, alkt_ctx, getDoubleOption_("alkylation_alias_budget"));
+    const FASTag::Alkylation::Call call = FASTag::AlkylationTags::callBudget(at, as, alkt_ctx, at_budget);
     std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
-    for (FD::Row& r : FASTag::AlkylationTags::rows(at, call, as, alkt_cands, alkt_info)) rows.push_back(std::move(r));
+    for (FD::Row& r : FASTag::AlkylationTags::rows(at, call, as, alkt_cands, alkt_info, at_budget.on ? &at_budget : nullptr))
+      rows.push_back(std::move(r));
     FASTag::PartFile part(alkylation_tags_out);
     if (!part.begin() || !FD::writeReport(part.writePath(), rows) || !part.commit())
     {
@@ -7398,6 +7489,27 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         OPENMS_LOG_ERROR << "Failed writing " << out_spectra << ": " << e.what() << std::endl;
         return CANNOT_WRITE_OUTPUT_FILE;
+      }
+      // 1.18: the run's mzQC (-qc_out <name>.mzQC) as the member run.mzQC of
+      // the archive just written (still staged; src/MzPeakEmbed.h).
+      if (!qc_mzqc_doc.empty())
+      {
+        if (!FASTag::MzPeakEmbed::available())
+        {
+          // kimi #210 r1: an archive without the requested member must not be committed as if complete.
+          OPENMS_LOG_ERROR << "Cannot embed the mzQC in " << out_spectra << ": this build has no ZIP library (libzip). "
+                           << "Write the mzQC on its own (leave out -out_spectra or name it .mzML)." << std::endl;
+          return CANNOT_WRITE_OUTPUT_FILE;
+        }
+        if (const std::string why = FASTag::MzPeakEmbed::addMember(spectra_dest, "run.mzQC", qc_mzqc_doc,
+                                                                        "MS:1003160", "mzQC format");
+                 !why.empty())
+        {
+          OPENMS_LOG_ERROR << "Failed embedding the mzQC in " << out_spectra << ": " << why << std::endl;
+          return CANNOT_WRITE_OUTPUT_FILE;
+        }
+        else
+          OPENMS_LOG_INFO << "Embedded the mzQC as run.mzQC in " << out_spectra << std::endl;
       }
       OPENMS_LOG_INFO << "Wrote " << out_map.size() << " spectra to " << out_spectra << std::endl;
     }

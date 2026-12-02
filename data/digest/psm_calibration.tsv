@@ -1,0 +1,11 @@
+# FASTag PSM estimate calibration (-qc_psm_estimate; src/RunQC.h psmEstimate()).
+# Two-bin estimate of identified MS2: n_tagged * p_tagged + (n_ms2 - n_tagged) * p_untagged, where tagged = best
+# tag at E <= 0.01 (the -qc_out tag yield's ms2_tagged_e001); stated 90 % interval [estimate / factor, estimate * factor].
+# Frozen 2026-12-02 at G3 of the preregistered study output/mzqc/PREREG-qc-validation.md (harness commit
+# 00c7eeaf, qcval/g3/calibration-qcval.tsv, sha256 a6fabcee...6679): Sage 0.14.7, 1 % PSM FDR. Development calibration:
+# 'validated' is 1 only for a class that passed the preregistered held-out test (G5); none has yet.
+# version: qcval-g3-00c7eeaf
+class	p_tagged	p_untagged	factor	validated	source
+FTMS	0.515478	0.207943	8.150925	0	PXD000561 development subsample (150 runs); interval PXD083028, PXD086642
+ITMS	0.498515	0.130472	7.600188	0	PXD001945 development subsample (150 runs); interval PXD078397, PXD082336
+timsTOF	0.582533	0.303749	7.370899	0	PXD075284, PXD077038 (6 runs, leave one PXD out)

@@ -4509,9 +4509,10 @@
   },
   {
    "id": "CLI-P-placement-advanced",
-   "title": "Placement, advanced: recon_proteome, recon_localize, recon_min_length, recon_sub_tolerance(_unit)",
+   "title": "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_min_length, recon_sub_tolerance(_unit)",
    "tests": [
-    "case:^cli\\.w3\\.(proteome|localize)"
+    "case:^cli\\.w3\\.(proteome|localize)",
+    "ctest:recon_loc_detail_cli_test"
    ]
   },
   {
@@ -5352,7 +5353,7 @@
    "tests": [
     "pw:tile-links.spec.ts#a click on the Protease card opens Digest with focus",
     "pw:tile-links.spec.ts#the keyboard: Enter on the Label link opens Digest at Labels",
-    "pw:qc-tiles.spec.ts#a click on a QC tile opens the QC tab"
+    "pw:qc-tiles.spec.ts#a click on a tile opens the QC tab"
    ]
   },
   {

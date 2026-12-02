@@ -179,6 +179,32 @@ namespace
         ++bad;
       }
       if (!threw_b && b.getMSLevel() == 2) ++ms2;
+      // 1.18: the intensities alone (direct, every level) as OpenMS decodes the whole spectrum.
+      if (why.empty())
+      {
+        std::vector<float> ints;
+        MSSpectrum full;
+        bool ti = false, tf = false;
+        try { direct.getIntensities(i, ints); } catch (const Exception::BaseException&) { ti = true; }
+        try { full = openms.getSpectrumAnyLevel(i); } catch (const Exception::BaseException&) { tf = true; }
+        // The intensities alone may be read where the full read throws (a
+        // damaged m/z stream; MzMLDirectDecoder::intensities); never the reverse.
+        bool same = ti == tf || (!ti && tf);
+        if (same && !ti && !tf)
+        {
+          same = ints.size() == full.size();
+          for (Size k = 0; same && k < full.size(); ++k)
+          {
+            const float w = full[k].getIntensity();
+            same = std::memcmp(&ints[k], &w, sizeof(float)) == 0;
+          }
+        }
+        if (!same)
+        {
+          if (bad == 0) first = "spectrum " + std::to_string(i) + ": getIntensities differs from the full read (threw " + std::to_string(ti) + "/" + std::to_string(tf) + ", " + std::to_string(ints.size()) + " vs " + std::to_string(full.size()) + " peaks)";
+          ++bad;
+        }
+      }
     }
     check(openms.directDecoded() == 0, what + ": the OpenMS-only reader decodes nothing directly");
     if (expect_direct)
@@ -731,6 +757,19 @@ int main(int argc, char** argv)
       check(dm.empty(), "getSpectrumMetadata as getSpectrum: " + dm + at);
     }
 
+    // 1.18: the intensities alone (-qc_out's ion current), bit for bit as a full read gives them, at any level.
+    {
+      std::vector<float> ints;
+      reader.getIntensities(i, ints);
+      bool same = ints.size() == want.size();
+      for (Size k = 0; same && k < want.size(); ++k)
+      {
+        const float w = want[k].getIntensity();
+        same = std::memcmp(&ints[k], &w, sizeof(float)) == 0;
+      }
+      check(same, "getIntensities as the full read (" + std::to_string(ints.size()) + " of " +
+                      std::to_string(want.size()) + " peaks)" + at);
+    }
     check(got.getMSLevel() == want.getMSLevel(), "ms level" + at);
     // Retention time to the microsecond: the reader converts from minutes.
     check(std::fabs(got.getRT() - want.getRT()) < 1e-6, "retention time" + at);

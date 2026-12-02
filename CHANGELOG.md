@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- **Experimental `-label_format 3`: SILAC from MS1 precursor pairs** (opt-in, not validated on held-out data).
+- **Experimental `-label_format 3`: SILAC from MS1 precursor pairs** (opt-in; its preregistered held-out test failed recall: format 3 stays opt-in).
   Appends to `-label_out`, after the format-2 rows (unchanged), sections `ms1pair` and `silac3`: per SILAC label
   (Lys4, Arg6, Lys8, Arg10) the pairs of co-eluting MS1 isotope envelopes one label mass apart at the MS2
   precursors, decoys one isotope spacing away, the excess rate, heavy intensity fraction, measured mass
@@ -10,6 +10,78 @@
   after the tagging loop (mzML, Thermo `.raw`; Bruker `.d` by a second read of its MS1 frames). Formats 1 and 2 and
   every other output are unchanged. Development data only (PXD067551, PXD045734): doc/DESIGN-digest.md,
   "Label report format 3"; it also carries the format-2 code of #136 (`-label_format 2`, failed its held-out test).
+
+- **Run QC: faster MS1 reading.** With `-qc_out`, the spectra the tagging pass does not read (the MS1 of an mzML)
+  are now decoded for their intensities alone; the m/z array is not decoded at all (so a damaged m/z stream of
+  such a spectrum no longer fails a `-qc_out` run; without `-qc_out` they are not read). The values and the tags are
+  identical to 1.17.0. Measured on dax (idle, threads pinned, paired with 1.17.0): PXD000001 mzML with profile MS1
+  -qc_out 4.25 -> 3.24 s at 1 thread (no -qc_out 1.65 s), 1.00 -> 0.83 s at 6 threads (0.42 s); PXD003531
+  (centroided MS1) 15.3 -> 15.5 s and 2.91 -> 2.94 s (no -qc_out 12.9 and 2.46 s; the TSV now also reads the
+  injection times and MS2 peak counts, see qc_version 5); the PXD000001 Thermo `.raw` 3.39 -> 3.43 s at 1 thread
+  (2.46 s), as before. Runs without `-qc_out` take the same time.
+
+- **Run QC qc_version 5: run-level rows in the TSV.** After the ion current rows: `run_duration`, `ms2_rate`,
+  `empty_ms2`, `peak_density_median_ms2`, `injection_time_median_ms1`/`_ms2` and `cycle_time_median_ms1`, the values
+  the mzQC file holds (MS:4000067, 4000107, 4000100, 4000192; medians of 4000062, 4000131, 4000136), for the Run QC
+  tiles. A TSV `-qc_out` now reads the injection times and MS2 peak counts as an `.mzQC` run did (about +1 % on
+  PXD003531); the earlier rows are unchanged.
+
+- **Run QC tiles on the Overview tab** (GUI): a row of tiles from the run's QC report (share tagged, charge mix,
+  instrument, spectrum type, ion current, kit, redundancy, PSM estimate).
+
+- **mzQC inside the mzPeak archive.** A run with `-out_spectra <name>.mzpeak` and `-qc_out <name>.mzQC` adds the
+  mzQC document to the archive as the member `run.mzQC` (root, stored, byte for byte the `-qc_out` file), listed
+  in `mzpeak_index.json` with `entity_type`/`data_kind` "other", its SHA-512 checksum and [MS:1003160 mzQC
+  format]; the index stays the last member. Readers that ignore "other" members read the spectra as before (FASTag
+  tags the archive exactly as one without it; mzPeakValidator reports nothing new). Only the archive this run
+  writes is changed, before its rename into place; inputs never. A TSV `-qc_out` embeds nothing.
+
+- **PSM estimate (opt-in, `-qc_psm_estimate`, not validated).** With `-qc_out`, seven rows at the end of the qc
+  section (`psm_estimate_class`, `psm_estimate`, `_low`, `_high`, `_fraction`, `_calibration`, `_validated`)
+  estimate the MS2 a search would identify from the tag yield: tagged x P(id | tagged) + untagged x P(id |
+  untagged), with a 90 % interval, per analyser class from the shipped development calibration
+  `share/FASTag/digest/psm_calibration.tsv` (FTMS, ITMS, timsTOF; Astral and others `n/a`). Every class is marked
+  not validated (the preregistered held-out test is still to come). TSV only, never in the mzQC file. Without the
+  flag the report is unchanged (the rows are optional; `qc_version` does not count them). In the GUI under Run QC, marked experimental.
+
+- **Mass-shift localization detail (`-recon_loc_detail`, opt-in).** With `-recon_localize`, `-recon_out` gains two
+  columns after `loc_ties`: `loc_evidence`, the best site's lead over the best other site of the gap's region in
+  matched b/y ions and charges (the site-determining evidence: ions every candidate puts in the same state cancel;
+  0 on a tie or when the region is one residue), and `loc_sites`, every site sharing `loc_score` (residue + 1-based
+  protein position, `;`-separated, `loc_site` first), so a tie names its candidates instead of only the first.
+  Same counting as `loc_score` (`-delta_loc_model count`). Without the option `-recon_out` is unchanged, and the
+  other columns are the same with it. The desktop app lists it under Placement, advanced and reads the wider
+  table. Development check against Sage's best isoform (PXD045734 and phospho-enriched PXD003531, not held out):
+  unique calls put an unsearched +15.995 on Sage's M in 0.945, +57.021 on its C in 0.971 and +79.966 on its
+  S/T/Y in 0.916 of spectra (0.870 where the gap holds two or more S/T/Y, against 0.427 for a random one), and
+  calls with `loc_evidence` 2 or more were right in 0.98–1.00.
+
+- **Alkylation without a database: opt-in alias budget (`-alkylation_alias_budget <kappa>`, experimental,
+  development result only).** Carbamidomethyl (C + G) and Propionamide (A + C) have exact aliases, so since 1.13
+  the tags alone never called them and, from 100 m/z scans, almost every such vote abstained (1.17.0 calls none
+  of 74 CAM-annotated development runs CAM). An exact alias pairs a residue with an unmodified C, which votes for
+  itself; with the option, readings above kappa times the unmodified-C votes (over the background of the other
+  forms) count. kappa 0.5 on development data: 40 of 74 CAM runs and 5 of 16 acrylamide runs called right, no
+  CAM/Propionamide confusion, no call against the spectra. Off by default: every output is unchanged; on, the alkylation
+  report changes (budget rows and a per-form immonium-ion rate), and an `-out_spectra` mzML records the option. Hidden in the GUI.
+  doc/ALKYLATION-REPORT.md, last section.
+
+- **Census: `-census_mirror_check` (opt-in, experimental).** With `-fasta`, two tags of one spectrum can read the
+  same residues as mirror images, one as a y and one as a b series (PXD000001 scan 5647, AALESTLAAITESLK:
+  `res_cover` 16 for 15 residues). The switch folds such a spectrum's tags, so `res_cover` is a lower bound
+  (`res_cover_exact` 0), and adds the summary row `mirror_folded`. Off, every data output is byte-identical to 1.17.0 (the option list gains the switch). It never raises
+  `res_cover`.
+  On the PXD000001 tutorial run (development data) it changed 459 of 6,103 census rows (`res_cover`,
+  `res_cover_exact` only) and cut identified spectra with `res_cover` above the peptide length from 139 to 54 of
+  2,004. A default change waits for a preregistered held-out test.
+
+- **Gap spellings: keep isobaric groups whole (`-gap_groups`, new; default off).** A gap's two residues are spelled
+  with at most 8 spellings, admitted lightest composition first. On wide gap windows (a Da tolerance with
+  `-gaps_da on`, or ppm at high m/z and fragment charge 2+) the budget could cut inside a group of equal-mass
+  compositions (AD/GE, SL/VT, DQ/NE, 13 groups) and keep one but not the other, although the spectrum cannot tell
+  them apart. `-gap_groups on` admits such a group whole once its first composition fits (up to 10 spellings at a
+  gap). Off, the default, tags exactly as 1.17.0. Advanced option; whether it becomes the default waits for a
+  preregistered held-out test.
 
 ## 1.17.0 (2026-12-02)
 

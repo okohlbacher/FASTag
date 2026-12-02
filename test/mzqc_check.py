@@ -386,6 +386,20 @@ def expected_phase2(spectra, subsampled):
     m1 = [s["rt"] for s in ms1 if timed_s(s)]
     if not subsampled and len(m1) >= 2:
         e["MS:4000192"] = med([m1[k] - m1[k - 1] for k in range(1, len(m1))])
+    if not subsampled:
+        # qc_version 5: the TSV's run-level rows, from the same reading (None = n/a).
+        it1 = [s["it"] for s in ms1 if s["it"] is not None]
+        it2 = [s["it"] for s in ms2 if s["it"] is not None]
+        m2t = sum(1 for s in ms2 if timed_s(s))
+        e["_tsv"].update({
+            "run_duration": dur if len(rts) >= 2 else None,
+            "ms2_rate": m2t / dur if len(rts) >= 2 and dur > 0 and m2t > 0 else None,
+            "empty_ms2": float(empty) if ms2 else None,
+            "peak_density_median_ms2": med(peaks) if peaks else None,
+            "injection_time_median_ms1": med(it1) if it1 else None,
+            "injection_time_median_ms2": med(it2) if it2 else None,
+            "cycle_time_median_ms1": e.get("MS:4000192"),
+        })
     return e
 
 
@@ -513,10 +527,12 @@ def check_phase2(m, units, in_path, subsampled, bad, qc=None):
             elif a in pops and not all(any(close(x, y) for y in pops[a]) for x in v):
                 bad(f"{a} {v} has a value the input does not hold (subsampled)")
         return
-    # The TSV's half-TIC medians (qc_version 4) against the same independent reading.
+    # The TSV's half-TIC medians (qc_version 4) and run-level rows (5) against the same independent reading.
     tsv = want.pop("_tsv", {})
-    if qc and qc.get("qc_version") == "4":
+    if qc and qc.get("qc_version") in ("4", "5"):
         for key, v in tsv.items():
+            if key not in ("half_tic_median_ms1", "half_tic_median_ms2") and qc.get("qc_version") == "4":
+                continue
             tv = qc.get(key)
             if v is None and tv != "n/a":
                 bad(f"TSV {key} {tv}, but the input gives no value")
@@ -666,7 +682,7 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
                 bad(f"{acc} unit {unit!r} is not UO:0000189 count unit")
     check_phase2(m, {q.accession: q.unit for q in rq.qualityMetrics}, in_path, qc.get("subsampled") == "1", bad, qc)
     # qc_version 4: the ion-current values are the TSV's, exactly; a TSV n/a means the metric is left out.
-    if qc.get("qc_version") == "4":
+    if qc.get("qc_version") in ("4", "5"):
         for acc, key in ION_TSV.items():
             tv = qc.get(key)
             if tv is None:
@@ -676,6 +692,26 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
                     bad(f"{acc} {m[acc]!r} written, but the TSV's {key} is n/a")
             elif acc not in m or float(tv) != m[acc]:
                 bad(f"{acc} {m.get(acc)!r} != TSV {key} {tv}")
+    # qc_version 5: the run-level rows the mzQC file holds as single values are the same numbers.
+    if qc.get("qc_version") == "5":
+        for acc, key in (("MS:4000067", "run_duration"), ("MS:4000100", "empty_ms2"),
+                         ("MS:4000192", "cycle_time_median_ms1")):
+            tv = qc.get(key)
+            if tv is None:
+                bad(f"the TSV has no {key} (qc_version 5)")
+            elif tv == "n/a":
+                if acc in m:
+                    bad(f"{acc} {m[acc]!r} written, but the TSV's {key} is n/a")
+            elif acc not in m or float(tv) != m[acc]:
+                bad(f"{acc} {m.get(acc)!r} != TSV {key} {tv}")
+        q = m.get("MS:4000107")
+        tv = qc.get("ms2_rate")
+        if tv is None:
+            bad("the TSV has no ms2_rate (qc_version 5)")
+        elif (q is None) != (tv == "n/a"):
+            bad(f"TSV ms2_rate {tv} but MS:4000107 {q!r}: one is given without the other")
+        elif q and not close(float(tv), sum(q) / 4, 1e-9):
+            bad(f"TSV ms2_rate {tv} != the mean of MS:4000107 {q}")
     ms2, counts, kz, kf, unknown, median, mean, ratio = expected_charges(qc)
     if ms2 == 0:
         for acc in ("MS:4000063", "MS:4000064", "MS:4000175", "MS:4000173", "MS:4000169"):

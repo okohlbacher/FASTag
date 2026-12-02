@@ -47,8 +47,14 @@ namespace FASTag
   /// ~0.02 Da a window holds at most 7 spellings, so the cap never binds; from
   /// ~0.05 Da (0.3 Da ion-trap settings, high-m/z 2+ fragments) a few windows
   /// (S+R, T+R) hold 10 and lose their heaviest compositions. It stops a wide
-  /// tolerance from turning one path into hundreds of rows.
+  /// tolerance from turning one path into hundreds of rows. Param::gap_groups
+  /// lets the last admitted isobaric group exceed it (forGapSpellingsFrom()).
   static constexpr int MAX_GAP_SPELLINGS = 8;
+
+  /// Pairs closer than this (Da) are one isobaric group (AD and GE, SL and VT,
+  /// 13 such groups over the base residues). Distinct base compositions are
+  /// >= 3.4 mDa apart, so the groups are exact.
+  static constexpr double ISOBARIC_DA = 1e-6;
 
   /// Peaks above precursor mass + proton + this (Da) are dropped.
   static constexpr double PRECURSOR_TOL = 1.5;
@@ -132,14 +138,14 @@ namespace FASTag
       // Isobaric pairs -- AD and GE, AV and GL, SL and VT, 13 such groups over
       // the base residues -- must keep one order wherever this runs: emit()
       // admits pairs in this order under MAX_GAP_SPELLINGS, so the order
-      // decides which spelling a full budget drops. Their computed masses tie
+      // decides which spelling a full budget drops (unless Param::gap_groups
+      // keeps the group whole). Their computed masses tie
       // or differ in the last bit, and which one depends on the process:
       // OpenMS's EmpiricalFormula sums its elements in Element* order, i.e. in
       // heap-address order, which Windows randomises per process. A tie then
       // falls to std::sort's unspecified order. So within each run of pairs
       // closer than ISOBARIC_DA, order by spelling instead of by those bits.
       // Distinct base compositions are >= 3.4 mDa apart, so the runs are exact.
-      constexpr double ISOBARIC_DA = 1e-6;
       for (auto first = pairs.begin(); first != pairs.end();)
       {
         auto last = first + 1;
@@ -695,16 +701,35 @@ namespace FASTag
     /// composition, in pair-mass order. A composition is admitted only if
     /// BOTH its orders fit MAX_GAP_SPELLINGS (see emit()). One loop for
     /// emit() and for the seed count (Reach), so the two cannot disagree.
+    ///
+    /// @p whole_groups (Param::gap_groups): the budget never splits an
+    /// isobaric group. Without it a full budget can admit AD and drop GE,
+    /// although the spectrum cannot tell them apart; with it a group whose
+    /// first composition is admitted is admitted whole, so the budget can be
+    /// exceeded by the rest of that one group (one composition, two
+    /// spellings, over the base residues: every group has two members).
+    /// Over budget a pair joins only if it is isobaric with the last pair the
+    /// budget admitted (the anchor), not with the one before it, so a chain
+    /// of near-equal masses cannot run on; fixed modifications can still make
+    /// larger groups, whose count Graph::gspell holds as uint16_t.
     /// @return the number of spellings admitted
     template <class F>
     int forGapSpellingsFrom(const std::vector<Alphabet::Pair>& P, std::vector<Alphabet::Pair>::const_iterator it,
-                            double d, double tol, F&& f)
+                            double d, double tol, bool whole_groups, F&& f)
     {
       int emitted = 0;
+      auto anchor = P.end();   // the last pair the budget admitted
       for (; it != P.end() && it->mass <= d + tol; ++it)
       {
         const int orders = (it->a == it->b) ? 1 : 2;
-        if (emitted + orders > MAX_GAP_SPELLINGS) break;
+        if (emitted + orders > MAX_GAP_SPELLINGS)
+        {
+          // Over budget: only the rest of the anchor's isobaric group, which
+          // the budget does not split. std::fabs: the isobaric reordering can
+          // leave a last-bit inversion (Alphabet::pairs_sorted).
+          if (!(whole_groups && anchor != P.end() && std::fabs(it->mass - anchor->mass) < ISOBARIC_DA)) break;
+        }
+        else anchor = it;
         f(it, orders);
         emitted += orders;
       }
@@ -712,11 +737,11 @@ namespace FASTag
     }
     /// forGapSpellingsFrom() from the first pair of mass >= d - tol.
     template <class F>
-    int forGapSpellings(const std::vector<Alphabet::Pair>& P, double d, double tol, F&& f)
+    int forGapSpellings(const std::vector<Alphabet::Pair>& P, double d, double tol, bool whole_groups, F&& f)
     {
       return forGapSpellingsFrom(P, std::lower_bound(P.begin(), P.end(), d - tol,
                                                      [](const Alphabet::Pair& x, double v) { return x.mass < v; }),
-                                 d, tol, std::forward<F>(f));
+                                 d, tol, whole_groups, std::forward<F>(f));
     }
 
     /// Residue-gap graph in compressed-sparse-row form, per fragment charge.
@@ -728,7 +753,7 @@ namespace FASTag
       std::vector<uint8_t>  rres;       ///< extension is O(degree) too
       std::vector<uint32_t> goff, gdst; ///< gap edges, empty unless max_gaps > 0
       std::vector<uint16_t> gpair;      ///< matched entry in Alphabet::pairs
-      std::vector<uint8_t>  gspell;     ///< spellings emit() pushes for the gap edge (Reach);
+      std::vector<uint16_t> gspell;     ///< spellings emit() pushes for the gap edge (Reach);
                                         ///< only with an E-value cutoff, else empty
     };
 
@@ -806,7 +831,7 @@ namespace FASTag
         const auto& P = A.pairs;
         const double p_lo = P.front().mass, p_hi = P.back().mass;
         // Per gap edge: (target, pair, spellings).
-        struct GapEdge { uint32_t to; uint16_t pair; uint8_t spell; };
+        struct GapEdge { uint32_t to; uint16_t pair; uint16_t spell; };  // spell: <= 2 x 190 pairs
         static thread_local std::vector<std::vector<GapEdge>> gadj;
         if (gadj.size() < n) gadj.resize(n);
         // adj[] (ordinary edges, built above) is sorted by nothing in
@@ -860,9 +885,9 @@ namespace FASTag
             {
               // emit()'s d and tol for this step, so its spelling count (the
               // seed count of the pruning, which needs a cutoff).
-              const int k = p.max_evalue > 0 ? forGapSpellingsFrom(P, lo, d, tol, [](auto, int) {}) : 0;
+              const int k = p.max_evalue > 0 ? forGapSpellingsFrom(P, lo, d, tol, p.gap_groups, [](auto, int) {}) : 0;
               gadj[i].push_back({static_cast<uint32_t>(j), static_cast<uint16_t>(best),
-                                 static_cast<uint8_t>(k == 0 ? 1 : k)});   // emit()'s fallback pushes one
+                                 static_cast<uint16_t>(k == 0 ? 1 : k)});   // emit()'s fallback pushes one
             }
           }
         }
@@ -1344,7 +1369,7 @@ namespace FASTag
       // part-way through one would emit a single arbitrary order and silently
       // drop the other, which is the one case where the caller could end up
       // with only the wrong spelling of a correct composition.
-      const int emitted = forGapSpellings(P, d, tol, [&](auto it, int orders) {
+      const int emitted = forGapSpellings(P, d, tol, p.gap_groups, [&](auto it, int orders) {
         alt[gi].pair = static_cast<uint16_t>(it - P.begin());
         alt[gi].swap = false;
         if (direct)
@@ -1431,7 +1456,7 @@ namespace FASTag
               const uint32_t j = g.gdst[e];
               const double d = (s.spec[j].getMZ() - s.spec[i].getMZ()) * charge;
               const double tol = tolAt(p, s.spec[j].getMZ()) * charge;
-              const int k = forGapSpellings(A.pairs, d, tol, [](auto, int) {});
+              const int k = forGapSpellings(A.pairs, d, tol, p.gap_groups, [](auto, int) {});
               spell[e] = static_cast<uint32_t>(k == 0 ? 1 : k);
             }
         cnt_a.assign(n * w, 0); rs_a.assign(n * w, INT32_MAX); cc_a.assign(n * w, 0);

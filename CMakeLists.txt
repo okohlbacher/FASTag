@@ -89,7 +89,7 @@ set(FASTAG_CORE_SOURCES_E src/Acquisition.cpp src/Centroid.cpp src/PrecursorHypo
 # ---- 1.12 A: core sources ----
 set(FASTAG_CORE_SOURCES_A src/Shortlist.cpp src/SearchConfig.cpp)
 # ---- 1.12 D: core sources ----
-set(FASTAG_CORE_SOURCES_D src/SpeciesLookup.cpp src/SpeciesCall.cpp src/AlkylationCall.cpp src/AlkylationTags.cpp src/Sha256.cpp)
+set(FASTAG_CORE_SOURCES_D src/SpeciesLookup.cpp src/SpeciesCall.cpp src/AlkylationCall.cpp src/AlkylationTags.cpp src/Sha256.cpp src/Sha512.cpp)
 # ---- 1.12 F: core sources ----
 set(FASTAG_CORE_SOURCES_F src/OutputGuard.cpp src/CensusIds.cpp src/CensusScore.cpp
     src/ThermoInput.cpp)  # 1.16: Thermo .raw input (WITH_THERMO_RAW)
@@ -158,7 +158,7 @@ endif()
 set(FASTAG_EXE_SOURCES_G src/InputProbe.cpp)
 add_executable(FASTag src/FASTag.cpp src/FASTagOptions.cpp src/FASTagReports.cpp src/FASTagModes.cpp src/FASTagSpecies.cpp
                src/IndexedMzMLReader.cpp src/MzMLDirectDecoder.cpp src/MgfReader.cpp src/MzPeakStream.cpp
-               src/AcquisitionProbe.cpp ${FASTAG_EXE_SOURCES_G})
+               src/AcquisitionProbe.cpp src/MzPeakEmbed.cpp ${FASTAG_EXE_SOURCES_G})
 
 # mimalloc on Windows, with redirection of the C runtime heap.
 #
@@ -236,6 +236,18 @@ if(FASTAG_MIMALLOC)
   # The licence text the Windows bundle's THIRD-PARTY-NOTICES.txt carries.
   configure_file("${mimalloc_SOURCE_DIR}/LICENSE" "${CMAKE_CURRENT_BINARY_DIR}/mimalloc-LICENSE.txt" COPYONLY)
   message(STATUS "FASTag: mimalloc 2.2.4 with CRT redirection (FASTAG_MIMALLOC=ON)")
+endif()
+
+# 1.18: the mzQC file embedded in an -out_spectra mzPeak archive (src/MzPeakEmbed.h) through libzip, the
+# library OpenMS's mzPeak writer uses (libOpenMS links it, so every bundle carries it already). After the
+# mimalloc block: mimalloc has to stay the first import of FASTag.exe (windows.yml's redirect check).
+find_package(libzip CONFIG QUIET)
+if(TARGET libzip::zip)
+  target_link_libraries(FASTag PRIVATE libzip::zip)
+  target_compile_definitions(FASTag PRIVATE FASTAG_HAVE_LIBZIP)
+  message(STATUS "libzip for embedding mzQC in mzPeak: ${libzip_DIR}")
+else()
+  message(STATUS "libzip not found: -out_spectra .mzpeak with -qc_out .mzQC is refused")
 endif()
 
 target_link_libraries(FASTag PRIVATE fastag_core OpenMS_CLI ZLIB::ZLIB)
@@ -387,6 +399,8 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_models.tsv"
               # ---- 1.12 D: chemistry v2 (#3c-#3f; opt-in, unfitted until the DEV regeneration) ----
               "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_models_v2.tsv"
               "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_calibration.tsv"
+              # 1.18: the -qc_psm_estimate calibration (development; validated per class by G5).
+              "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/psm_calibration.tsv"
         DESTINATION share/FASTag/digest)
 # ---- 1.12 D: the -alkylation_proteome proteomes (#3g), beside the digest
 # data at <bin>/../share/FASTag/alkylation (flat layout: share-FASTag-alkylation).
@@ -494,6 +508,13 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/delta_sites.mgf)
   set_tests_properties(delta_sites_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # F5: -recon_loc_detail, the evidence and tied sites of -recon_localize.
+  add_test(NAME recon_loc_detail_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/recon_loc_detail_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/delta_sites.mgf)
+  set_tests_properties(recon_loc_detail_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # Feedback 422372a2: -recon_proteome, a shipped proteome as the -recon_out database.
   add_test(NAME recon_proteome_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/recon_proteome_cli_test.sh $<TARGET_FILE:FASTag>
@@ -528,8 +549,9 @@ if(FASTAG_BUILD_TESTS)
   # the pinned pymzqc through uv (FASTAG_UV), reading every value back against
   # the TSV. It skips (77) after its own checks when uv is not there; CI
   # installs uv and requires it to pass.
-  add_executable(mzqc_test test/mzqc_test.cpp)
+  add_executable(mzqc_test test/mzqc_test.cpp src/MzPeakEmbed.cpp)
   target_link_libraries(mzqc_test PRIVATE fastag_core)
+  target_compile_definitions(mzqc_test PRIVATE FASTAG_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
   add_test(NAME mzqc_test COMMAND mzqc_test)
   add_test(NAME mzqc_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc_cli_test.sh $<TARGET_FILE:FASTag>
@@ -784,6 +806,10 @@ if(FASTAG_BUILD_TESTS)
   # gaps-da: -gaps_da off = -gaps 0 for MS2 at a Da tolerance, no effect at ppm.
   add_test(NAME gaps_da_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gaps_da_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+  # -gap_groups: off = the default; on keeps isobaric gap spellings whole at the budget.
+  add_test(NAME gap_groups_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gap_groups_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
   add_test(NAME tolerance_by_analyzer_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/tolerance_by_analyzer_cli_test.sh $<TARGET_FILE:FASTag>
@@ -1154,7 +1180,8 @@ if(FASTAG_BUILD_TESTS)
   # spectrum between the direct decoder and OpenMS's.
   set(_fastag_direct_fixtures ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
   foreach(_f diatracer_like.mzML ddapasef_empty.mzML profile_ms2_small.mzML profile_ms2_untyped.mzML
-             profile_ms2_paramgroup.mzML profile_ms2_lowres.mzML sciex_paramgroup.mzML)
+             profile_ms2_paramgroup.mzML profile_ms2_lowres.mzML sciex_paramgroup.mzML
+             wwa_dda_like.mzML)  # 1.18: MS1 with peaks, for getIntensities()
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/${_f})
       list(APPEND _fastag_direct_fixtures ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/${_f})
     endif()

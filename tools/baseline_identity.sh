@@ -43,9 +43,10 @@
 #   - the set of files written;
 #   - every file, canonicalised, with cmp (the first differing lines are shown);
 #     two changes are accepted and reported as PREFIX: a -qc_out report
-#     (qc.tsv) of qc_version 3 against 4, when the baseline's rows with the
-#     version raised are a byte prefix of the candidate's and the rest are the
-#     6 ion-current rows (qc_v4); and -label_out (label.tsv)
+#     (qc.tsv) of qc_version 3 or 4 against 4 or 5, when the baseline's rows
+#     with the version raised are a byte prefix of the candidate's and the
+#     rest are the rows the later versions append (6 ion-current rows in 4,
+#     7 run-level rows in 5; qc_up); and -label_out (label.tsv)
 #     may end in the label_call rows FASTag 1.12 appends (#3a), when the
 #     baseline's file is a byte prefix of the candidate's and every added
 #     line is a label_call row;
@@ -176,22 +177,34 @@ label_prefix() {
   tail -c +"$((nb + 1))" "$2" | awk -F'\t' '$1 != "label_call" { bad = 1 } END { if (bad || NR == 0) exit 1; print NR }'
 }
 
-# qc_v4 BASE CAND: a -qc_out report of qc_version 3 (BASE) and 4 (CAND):
-# BASE with its qc_version row raised to 4 is a byte prefix of CAND, and
-# the further lines of CAND are the ion-current rows qc_version 4 appends
-# (src/RunQC.h), five fields each, in that order; prints their number.
+# qc_up BASE CAND: a -qc_out report of an older qc_version (BASE: 3 or 4)
+# against a newer one (CAND: 4 or 5): BASE with its qc_version row raised to
+# CAND's is a byte prefix of CAND, and the further lines of CAND are the rows
+# each later version appends (src/RunQC.h), five fields each, in that order:
+# 4 the ion current, 5 the run-level times and rates. Prints their number.
 QC4_KEYS="tic_area_ms1 tic_area_ms2 tic_area base_peak_intensity_max half_tic_median_ms1 half_tic_median_ms2"
-qc_v4() {
-  local up="$1.v4" nb
-  awk -F'\t' 'BEGIN { OFS = "\t" }
-    $1 == "qc" && $2 == "qc_version" && $3 == "3" { $3 = "4"; sub(/format 3\./, "format 4.", $5); v = 1 }
+QC5_KEYS="run_duration ms2_rate empty_ms2 peak_density_median_ms2 injection_time_median_ms1 injection_time_median_ms2 cycle_time_median_ms1"
+# -qc_psm_estimate's optional rows (1.18), allowed after the version rows when the candidate wrote them.
+PSM_KEYS="psm_estimate_class psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction psm_estimate_calibration psm_estimate_validated"
+qc_up() {
+  local up="$1.up" nb vb vc keys=""
+  vb=$(awk -F'\t' '$1 == "qc" && $2 == "qc_version" { print $3; exit }' "$1")
+  vc=$(awk -F'\t' '$1 == "qc" && $2 == "qc_version" { print $3; exit }' "$2")
+  case "$vb>$vc" in
+    "3>4") keys="$QC4_KEYS" ;;
+    "3>5") keys="$QC4_KEYS $QC5_KEYS" ;;
+    "4>5") keys="$QC5_KEYS" ;;
+    *) return 1 ;;
+  esac
+  awk -F'\t' -v vb="$vb" -v vc="$vc" 'BEGIN { OFS = "\t" }
+    $1 == "qc" && $2 == "qc_version" && $3 == vb { $3 = vc; sub("format " vb "\\.", "format " vc ".", $5); v = 1 }
     { print } END { exit !v }' "$1" > "$up" || return 1
   nb=$(wc -c < "$up" | tr -d ' ')
   head -c "$nb" "$2" | cmp -s - "$up" || return 1
-  tail -c +"$((nb + 1))" "$2" | awk -F'\t' -v keys="$QC4_KEYS" '
-    BEGIN { n = split(keys, k, " ") }
+  tail -c +"$((nb + 1))" "$2" | awk -F'\t' -v keys="$keys" -v psm="$PSM_KEYS" -v vb="$vb" -v vc="$vc" '
+    BEGIN { n = split(keys, k, " "); m = split(psm, p, " "); for (j = 1; j <= m; ++j) k[n + j] = p[j] }
     { sub(/\r$/, ""); if (NF != 5 || $1 != "qc" || $2 != k[NR]) bad = 1 }
-    END { if (bad || NR != n) exit 1; print NR }'
+    END { if (bad || (NR != n && !(vc >= 5 && NR == n + m))) exit 1; print NR " " vb " " vc }'
 }
 
 # args for case $1 into CASE_ARGS
@@ -297,8 +310,9 @@ run_case() { # case threads
     elif [ "$f" = label.tsv ] && { [ "$CAND_ARGS" != auto ] || bc_pre112; } \
          && n=$(label_prefix "$d/b/$f.canon" "$d/c/$f.canon"); then
       rec "$c" "$t" "$f" "PREFIX (the baseline's rows, then $n label_call rows)"
-    elif [ "$f" = qc.tsv ] && n=$(qc_v4 "$d/b/$f.canon" "$d/c/$f.canon"); then
-      rec "$c" "$t" "$f" "PREFIX (the baseline's qc_version 3 rows as 4, then the $n ion-current rows)"
+    elif [ "$f" = qc.tsv ] && n=$(qc_up "$d/b/$f.canon" "$d/c/$f.canon"); then
+      read -r qn qb qcv <<< "$n"
+      rec "$c" "$t" "$f" "PREFIX (the baseline's qc_version $qb rows as $qcv, then the $qn rows of the later versions)"
     elif [ "$f" = delta.tsv ] && [ "$CAND_ARGS" = auto ] && bc_legacy && n=$(bc_columns "$d/b/$f.canon" "$d/c/$f.canon"); then
       rec "$c" "$t" "$f" "PREFIX (columns: the baseline's ${n% *} are the candidate's first of ${n#* }, 1.15.2 appended the rest)"
     elif [ "$f" = glyco.tsv ] && [ "$CAND_ARGS" = auto ] && bc_legacy; then
