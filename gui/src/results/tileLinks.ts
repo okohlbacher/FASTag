@@ -21,6 +21,7 @@ export const TAB_LABEL: Record<Tab, string> = {
 /// The ids of the Run QC page's section headings (ReportTable QcView).
 export const QC_SECTION = {
   summary: 'qc-sec-summary',
+  run: 'qc-sec-run',
   ion: 'qc-sec-ion',
   psm: 'qc-sec-psm',
   spectra: 'qc-sec-spectra',

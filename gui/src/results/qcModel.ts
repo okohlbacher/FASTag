@@ -359,10 +359,53 @@ const ION: { key: string; label: string; text: (v: number) => string }[] = [
 /// The keys of the ion-current rows.
 export const ION_KEYS = ION.map((i) => i.key)
 
+// ---- run-level rows (qc_version 5) -----------------------------------------------
+
+/// Seconds as "78.6 s", "12 min 5 s" or "1 h 18 min" (rounded once, so
+/// 3599.7 s is "1 h 0 min", never "59 min 60 s"); a negative or absurd value
+/// is shown as a number of seconds.
+export function durationText(s: number): string {
+  if (!Number.isFinite(s) || s < 0 || s > 1e9) return `${fixed(s, 2)} s`
+  if (s < 120) return Number(s.toFixed(1)) >= 120 ? '2 min 0 s' : `${Number(s.toFixed(1))} s`
+  if (s < 3600) {
+    const t = Math.round(s)
+    return t >= 3600 ? '1 h 0 min' : `${Math.floor(t / 60)} min ${t % 60} s`
+  }
+  const m = Math.round(s / 60)
+  return `${Math.floor(m / 60)} h ${m % 60} min`
+}
+/// A number with its first digits kept: "0.0049", not "0".
+const fixed = (v: number, d = 1): string => (Number.isFinite(v) && v !== 0 && Math.abs(v) < 1 ? String(Number(v.toPrecision(2))) : v.toLocaleString('en-US', { maximumFractionDigits: d }))
+const RUN: { key: string; label: string; text: (v: number) => string }[] = [
+  { key: 'run_duration', label: 'Run duration', text: durationText },
+  { key: 'ms2_rate', label: 'MS2 rate', text: (v) => `${fixed(v, v < 10 ? 2 : 1)} per s` },
+  { key: 'cycle_time_median_ms1', label: 'MS1 cycle time (median)', text: durationText },
+  { key: 'injection_time_median_ms1', label: 'MS1 injection time (median)', text: (v) => `${fixed(v, 2)} ms` },
+  { key: 'injection_time_median_ms2', label: 'MS2 injection time (median)', text: (v) => `${fixed(v, 2)} ms` },
+  { key: 'peak_density_median_ms2', label: 'Peaks per MS2 (median)', text: (v) => fixed(v, 1) },
+  { key: 'empty_ms2', label: 'Empty MS2 spectra', text: int }
+]
+/// The keys of the run-level rows.
+export const RUN_KEYS = RUN.map((r) => r.key)
+
+/** The run-level rows the report has (qc_version 5), in the page's order;
+ *  empty for an older report. A row with no value says why. */
+export function runLevelRows(rows: readonly { key: string; value: string; desc: string }[]): Measure[] {
+  const out: Measure[] = []
+  for (const i of RUN) {
+    const r = rows.find((x) => x.key === i.key)
+    if (!r) continue
+    const v = num(r.value)
+    out.push({ key: i.key, label: i.label, value: v == null ? 'n/a' : i.text(v), reason: v == null ? (naReason(r.desc) ?? 'The report does not say why.') : null, title: prose(r.desc) })
+  }
+  return out
+}
+
 // ---- PSM estimate (opt-in) -------------------------------------------------------
 
 /// The keys of the opt-in PSM estimate (FASTag's PSM estimate option, the
-/// qc rows psm_estimate*, FASTag RunQC.cpp; qc_version stays 4). The tile and
+/// qc rows psm_estimate*, FASTag RunQC.cpp; optional rows after the seven run-level
+/// rows of qc_version 5, which do not count them). The tile and
 /// the page's section appear only when the psm_estimate row is there.
 export const PSM_KEYS = {
   count: 'psm_estimate',
@@ -407,7 +450,8 @@ export function psmRows(rows: readonly { key: string; value: string; desc: strin
 }
 
 /// The rows the tiles say (besides qcSummary's own, summaryKeys).
-export const TILE_KEYS = ['instrument_serial_number', 'start_timestamp', 'redundancy_share', 'redundancy_tag_share', ...ION_KEYS, ...Object.values(PSM_KEYS)]
+export const TILE_KEYS = ['instrument_serial_number', 'start_timestamp', 'redundancy_share', 'redundancy_tag_share', ...ION_KEYS, ...RUN_KEYS, ...Object.values(PSM_KEYS)]
+// The run-level rows are said by the page's Run section (RUN_KEYS), kept out of All values below.
 
 /** The ion-current rows the report has (qc_version 4), in the page's order;
  *  empty for a report without them. A row with no value says why. */
@@ -686,7 +730,8 @@ const GROUPS: [string, RegExp][] = [
   ['Reporter ions', /^reporter_/],
   ['Tags', /^(ms2_tagged|tag_yield$)/],
   ['Redundancy', /^redundancy_/],
-  ['Ion current', /^(tic_area|base_peak_intensity_max|half_tic_median_)/]
+  ['Ion current', /^(tic_area|base_peak_intensity_max|half_tic_median_)/],
+  ['Run', /^(run_duration|ms2_rate|empty_ms2|peak_density_|injection_time_|cycle_time_)/]
 ]
 
 /** The rows of @p lines (qcLines) the page does not say elsewhere, in

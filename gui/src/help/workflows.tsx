@@ -165,7 +165,8 @@ export const WORKFLOWS: HelpPage = {
           <p>
             <strong>Run QC on the Overview.</strong> The Overview shows a row of Run QC tiles, the numbers to look at
             first: the share of MS2 with a strong tag, the two most frequent precursor charges, the instrument with its
-            serial number, whether the spectra are profile or centroided, the ion current, and, when the report has
+            serial number, whether the spectra are profile or centroided, the ion current, the run duration (with the MS2
+            rate and the MS1 cycle time), the median ion injection times, the peaks per MS2, and, when the report has
             them, the isobaric kit and redundancy. A tile opens its section of the QC tab (a button in its heading, or a
             click on the tile). A value the report does not give reads n/a, with the reason on the tile and in its
             tooltip. The row names no good or poor range. When the PSM estimate is switched on, its tile says

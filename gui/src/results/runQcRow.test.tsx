@@ -14,10 +14,11 @@ import { PSM_KEYS } from './runQcTiles'
 import { QC_SECTION } from './tileLinks'
 import pxd from '../fixtures/cli-dev/pxd000001-qc/run.qc.tsv?raw'
 
-const V4 = pxd.replace('qc\tqc_version\t3', 'qc\tqc_version\t4') +
+const V4 = pxd.replace('qc\tqc_version\t3', 'qc\tqc_version\t5') +
   'qc\ttic_area\t4568737535807.213\t7534\tThe area under the TIC.\n' +
   'qc\tbase_peak_intensity_max\t1748255104\t7534\tThe highest base peak intensity.\n' +
   'qc\thalf_tic_median_ms2\t0.0568\t6103\tThe median half-TIC of the MS2 spectra.\n'
+const RUN5 = 'qc\trun_duration\t4716\t132\tThe run duration.\nqc\tms2_rate\t1.5267\t120\tr\nqc\tempty_ms2\t0\t120\te\nqc\tpeak_density_median_ms2\t25\t120\tp\nqc\tinjection_time_median_ms1\t12.5\t11\ti\nqc\tinjection_time_median_ms2\t54\t120\ti\nqc\tcycle_time_median_ms1\t6.6\t11\tc\n'
 const PSM = `qc\t${PSM_KEYS.cls}\tFTMS\t6103\tThe class.\nqc\t${PSM_KEYS.count}\t2100\t6103\tThe estimated PSMs.\nqc\t${PSM_KEYS.low}\t1800\t6103\tlow\nqc\t${PSM_KEYS.high}\t2500\t6103\thigh\nqc\t${PSM_KEYS.validated}\t0\t-\tNot validated.\n`
 const model = (qc: string) => buildOverview({ log: ['6103 MS2 spectra, 100 tags'], reports: [], species: null, census: null, instrument: null, params: { qc_out: '/d/r.qc.tsv' }, qc })
 const row = (): HTMLElement => screen.getByRole('list', { name: 'Run QC' })
@@ -80,6 +81,26 @@ describe('the Run QC row', () => {
     expect(within(t).getByText('2,100')).toBeDefined()
     expect(within(t).getByText('estimate, opt-in')).toBeDefined()
     expect(within(t).getByText('90 % interval 1,800 to 2,500 · development calibration')).toBeDefined()
+  })
+
+  it('the run tiles open the Run section, which holds the same values', async () => {
+    const onOpen = vi.fn()
+    panel(V4 + RUN5, ['overview', 'qc'], onOpen)
+    expect(within(tile('Run duration')).getByText('1 h 19 min')).toBeDefined()
+    expect(within(tile('Injection time (median)')).getByText('MS1 12.5 ms · MS2 54 ms')).toBeDefined()
+    await click(within(tile('Run duration')).getByRole('button', { name: /open the QC tab/ }))
+    expect(onOpen).toHaveBeenLastCalledWith({ tab: 'qc', sections: [QC_SECTION.run] })
+    cleanup()
+    const mock = installMockBridge()
+    mock.reportFiles['/d/run.qc.tsv'] = V4 + RUN5
+    render(<ReportTable kind="qc" path="/d/run.qc.tsv" />)
+    await screen.findByLabelText('QC summary')
+    const sec = screen.getByRole('region', { name: 'Run' })
+    expect(document.getElementById(QC_SECTION.run)?.textContent).toBe('Run')
+    expect(within(sec).getByText('1 h 19 min')).toBeDefined()
+    expect(within(sec).getByText('6.6 s')).toBeDefined()
+    // Said there: not again among the values.
+    expect(screen.queryByText('Run duration', { selector: 'summary *, details dt' })).toBeNull()
   })
 
   it('the PSM tile opens a section of the QC page that holds the same values', async () => {
