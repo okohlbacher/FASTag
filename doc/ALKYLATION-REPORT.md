@@ -671,6 +671,16 @@ gives the same class on all 25, among them Nethylmaleimide for a PXD000900
 run and none for PXD040230: part of the annotation is wrong, and it is not
 known how much.
 
+*Label corrections (2026-12-02).* Later evidence settles some of these labels;
+the numbers above are kept as scored. PXD000900 is Nethylmaleimide (also the
+NEM immonium ion in 0.77 to 0.94 of its NEM readings), PXD040230 is not
+alkylated (its protocol has no alkylating step), PXD020401 is NEM blocking
+followed by iodoacetamide, and PXD062749 (annotated none) and the two
+"iodoacetic acid" projects PXD022290 and PXD024031 behave as
+Carbamidomethyl. The evidence and each PRIDE record's wording are in
+acceptance/alkylation-label-corrections.tsv; the frozen 1.13 files carry a
+correction note (acceptance/archive/acc113r/alknodb/1.13/CORRECTIONS-2026-12-02.md).
+
 Limits: of the 17 runs annotated none, 1 is called none and 15 get no call
 (an unalkylated run reads about 0.5 unmodified and 0.2 CAM, the G + C twin).
 Runs with a fragment tolerance of 0.3 Da give flat votes and no call. The 62
