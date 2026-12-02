@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **Mass-shift localization detail (`-recon_loc_detail`, opt-in).** With `-recon_localize`, `-recon_out` gains two
+  columns after `loc_ties`: `loc_evidence`, the best site's lead over the best other site of the gap's region in
+  matched b/y ions and charges (the site-determining evidence: ions every candidate puts in the same state cancel;
+  0 on a tie or when the region is one residue), and `loc_sites`, every site sharing `loc_score` (residue + 1-based
+  protein position, `;`-separated, `loc_site` first), so a tie names its candidates instead of only the first.
+  Same counting as `loc_score` (`-delta_loc_model count`). Without the option `-recon_out` is unchanged, and the
+  other columns are the same with it. The desktop app lists it under Placement, advanced and reads the wider
+  table. Development check against Sage's best isoform (PXD045734 and phospho-enriched PXD003531, not held out):
+  unique calls put an unsearched +15.995 on Sage's M in 0.945, +57.021 on its C in 0.971 and +79.966 on its
+  S/T/Y in 0.916 of spectra (0.870 where the gap holds two or more S/T/Y, against 0.427 for a random one), and
+  calls with `loc_evidence` 2 or more were right in 0.98–1.00.
+
 - **Alkylation without a database: opt-in alias budget (`-alkylation_alias_budget <kappa>`, experimental,
   development result only).** Carbamidomethyl (C + G) and Propionamide (A + C) have exact aliases, so since 1.13
   the tags alone never called them and, from 100 m/z scans, almost every such vote abstained (1.17.0 calls none

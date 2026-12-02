@@ -678,6 +678,15 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Try to pin each leftover mass to one residue, by the fragment peaks it would shift. Adds the columns loc_site, loc_score and loc_ties.'
     }
   },
+  recon_loc_detail: {
+    section: 'Placement, advanced',
+    label: 'Localization detail',
+    depends: [RECON_OFF, { on: 'recon_localize', note: 'only localized gaps have it' }],
+    help: {
+      text: 'Adds two columns to the placements: loc_evidence, how many more fragment ions the best residue explains than the next best one (0 when residues tie), and loc_sites, every residue that ties for the best.',
+      tip: 'When loc_sites names more than one residue, they tie and loc_site is only the first of them. A one-residue gap has loc_evidence 0 but its site is the only one possible.'
+    }
+  },
   delta_out: {
     section: 'Mass-shift survey',
     label: 'Mass-shift table',
