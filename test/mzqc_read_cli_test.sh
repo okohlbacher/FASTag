@@ -76,9 +76,11 @@ for in in "${INPUTS[@]}"; do
   awk -F'\t' 'NF != 5 { exit 1 }' "$d/read.tsv" || fail "(a) $b: a line of -qc_read's output has not five fields"
   grep -q $'^run\tqc_source\tmzQC\t' "$d/read.tsv" || fail "(a) $b: no qc_source row"
   rows "$d/run.qc.tsv" | sort > "$d/tsv.rows"
-  over6=$(awk -F'\t' '$2 ~ /^precursor_charge_[0-9]+$/ { z = substr($2, 18) + 0; if (z > 6 && $3 > 0) n++ } END { print n + 0 }' "$d/tsv.rows")
+  # precursor_charge_6plus (FASTag's mzQC row of 6 holds 6 and higher): the sum of the TSV's charges >= 6.
+  sum6=$(awk -F'\t' '$2 ~ /^precursor_charge_[0-9]+$/ { z = substr($2, 18) + 0; if (z >= 6) n += $3 } END { print n + 0 }' "$d/tsv.rows")
   while IFS=$'\t' read -r sec key val; do
-    if [ "$over6" -gt 0 ] && [[ "$key" == precursor_charge_6* ]]; then continue; fi
+    if [ "$key" = precursor_charge_6plus ]; then [ "$val" = "$sum6" ] || fail "(a) $b: precursor_charge_6plus $val, the TSV's charges >= 6 add up to $sum6"; continue; fi
+    if [ "$key" = precursor_charge_6plus_share ]; then continue; fi  # the share of that sum, rounded as the TSV rounds
     grep -qxF "$sec"$'\t'"$key"$'\t'"$val" "$d/tsv.rows" \
       || fail "(a) $b: -qc_read gives $sec $key = $val; the TSV report has '$(awk -F'\t' -v s="$sec" -v k="$key" '$1 == s && $2 == k { print $3 }' "$d/tsv.rows")'"
   done < <(rows "$d/read.tsv")
@@ -233,14 +235,16 @@ json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$(wp "$A")" "$(wp "$R/o
 d = json.load(open(sys.argv[1], encoding="utf-8")); ms = d["mzQC"]["runQualities"][0]["qualityMetrics"]
 for m in ms:
     if m["accession"] == "MS:4000060": m["value"] = 4
-    if m["accession"] == "MS:4000063": m["value"] = {"MS:1000041": [-2, -1, 2], "UO:0000191": [0.5, 0.25, 0.25000002]}
+    if m["accession"] == "MS:4000063": m["value"] = {"MS:1000041": [-2, -1, 2, 6], "UO:0000191": [0.5, 0.25, 0.25000002, 0.25]}
     if m["accession"] == "MS:4000064": m["value"] = {"MS:1000041": [0], "UO:0000191": [0.0]}
 json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$(wp "$A")" "$(wp "$R/neg.mzQC")" || fail "(d) cannot write the negative-charge file"
   "$BIN" -qc_read "$R/neg.mzQC" > "$R/neg.tsv" 2> "$R/neg.err" || { cat "$R/neg.err" >&2; fail "(d) -qc_read of negative charges"; }
   grep -q $'^qc\tprecursor_charge_-2\t2\t4\t' "$R/neg.tsv" && grep -q $'^qc\tprecursor_charge_-2_share\t0.5000\t' "$R/neg.tsv" \
     && grep -q $'^qc\tprecursor_charge_-1\t1\t4\t' "$R/neg.tsv" && ! grep -q $'^qc\tprecursor_charge_2\t' "$R/neg.tsv" \
-    && grep -q $'^qc\tprecursor_charge_2_share\t0.2500\t' "$R/neg.tsv" || { cat "$R/neg.tsv" >&2; fail "(d) negative or near-whole charges"; }
-  echo "  ok   (d) negative charges given back; a near-whole count is not"
+    && grep -q $'^qc\tprecursor_charge_2_share\t0.2500\t' "$R/neg.tsv" \
+    && grep -q $'^qc\tprecursor_charge_6plus\t1\t4\t' "$R/neg.tsv" && ! grep -q $'^qc\tprecursor_charge_6\t' "$R/neg.tsv" \
+    || { cat "$R/neg.tsv" >&2; fail "(d) negative, near-whole or folded charges"; }
+  echo "  ok   (d) negative charges given back; a near-whole count is not; the row of 6 is precursor_charge_6plus"
   # Another writer's file (OpenMS reads it since #11039's review): a ragged table (MS:4000063 with columns of
   # different lengths, held as OTHER) and no analysisSoftware uri. -qc_read leaves the charge rows of that table
   # out and gives the rest; -qc_merge copies the run as read (the OTHER value back as JSON) and summarises the

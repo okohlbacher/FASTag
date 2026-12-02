@@ -17,9 +17,12 @@
 //   qc    count_ms1, count_ms2  MS:4000059, MS:4000060
 //   qc    precursor_charge_<z>, _share   MS:4000063 (z >= 1) and MS:4000064 (z = 0): the
 //         fraction of the MS2; the count is fraction x count_ms2 (with MS:4000060,
-//         and only when that product is a whole number: else the share alone). FASTag's table folds every charge from 6 up into
-//         the row of 6 (MzQC::CHARGE_TOP); that row's description says so.
-//         Charges >= 1 with no spectrum are left out, as the TSV leaves them out.
+//         and only when that product is a whole number: else the share alone);
+//         negative charge states as they are. FASTag's table folds every charge
+//         from 6 up into the row of 6 (MzQC::CHARGE_TOP), which the TSV lists one
+//         by one: that row is given back as precursor_charge_6plus (and _share),
+//         a key the TSV does not have (= the sum of its precursor_charge_<z>, z >= 6).
+//         Charges with no spectrum are left out, as the TSV leaves them out.
 //   qc    tic_area_ms1, tic_area_ms2, tic_area, base_peak_intensity_max
 //         MS:4000029, MS:4000030, MS:4000155, MS:4000202
 //   qc    run_duration, empty_ms2, cycle_time_median_ms1   MS:4000067, MS:4000100, MS:4000192

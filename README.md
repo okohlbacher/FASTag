@@ -2326,7 +2326,7 @@ run's values are the TSV report's, byte for byte (checked on every test fixture)
 | `run qc_source` | `mzQC` (the report was read from an mzQC file) |
 | `instrument_model`, `instrument_serial_number` | fileProperties MS:1000031, MS:1000529 |
 | `count_ms1`, `count_ms2` | MS:4000059, MS:4000060 |
-| `precursor_charge_<z>`, `precursor_charge_<z>_share` | MS:4000063/64 fractions x `count_ms2` (shares only for a subsampled run); the row of 6 holds 6 and higher |
+| `precursor_charge_<z>`, `precursor_charge_<z>_share` | MS:4000063/64 fractions x `count_ms2` (shares only for a subsampled run, or when the product is not a whole number); FASTag's row of 6 holds 6 and higher and is given back as `precursor_charge_6plus` |
 | `tic_area_ms1`, `tic_area_ms2`, `tic_area`, `base_peak_intensity_max` | MS:4000029, 4000030, 4000155, 4000202 |
 | `run_duration`, `empty_ms2`, `cycle_time_median_ms1` | MS:4000067, 4000100, 4000192 |
 | `ms2_rate` | the MS2 of MS:4000107's quarters over MS:4000067 |

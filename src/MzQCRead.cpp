@@ -260,24 +260,27 @@ namespace FASTag::MzQCRead
       if (z != 0 && !(f > 0)) continue;  // the TSV lists the charges seen (and always 0)
       const std::string zs = std::to_string(z);
       // FASTag's table folds every charge from CHARGE_TOP up into that row (src/MzQC.h).
-      const std::string higher = z == top && z >= FASTag::MzQC::CHARGE_TOP
-                                     ? " or higher (the mzQC table's last row holds every higher charge)" : "";
+      // FASTag's row of CHARGE_TOP holds that charge and every higher one, which the TSV lists one by one: that
+      // row is given back as precursor_charge_6plus (a key of its own, never the TSV's precursor_charge_6).
+      const bool fold = z == top && z >= FASTag::MzQC::CHARGE_TOP;
+      const std::string higher = fold ? " or higher (the mzQC table's last row holds every higher charge)" : "";
+      const std::string key = "precursor_charge_" + zs + (fold ? "plus" : "");
       // The count only when the fraction gives one back exactly (FASTag writes count / count_ms2); else the share.
       const long long cs = n2 > 0 ? countOf(f * static_cast<double>(n2)) : -1;
       if (cs >= 0)
       {
         const auto c = static_cast<std::uint64_t>(cs);
-        r.add("qc", "precursor_charge_" + zs, std::to_string(c), std::to_string(n2),
+        r.add("qc", key, std::to_string(c), std::to_string(n2),
               z == 0 ? "MS2 spectra with no precursor charge given (unknown; MS:4000064)."
                      : "MS2 spectra with precursor charge " + zs + higher + " (MS:4000063).");
-        r.add("qc", "precursor_charge_" + zs + "_share", share(c, n2), std::to_string(n2),
+        r.add("qc", key + "_share", share(c, n2), std::to_string(n2),
               "The share of the MS2 spectra with precursor charge " + zs + higher + ".");
       }
       else
       {
         char buf[32];
         std::snprintf(buf, sizeof buf, "%.4f", f);
-        r.add("qc", "precursor_charge_" + zs + "_share", buf, "-",
+        r.add("qc", key + "_share", buf, "-",
               "The share of the MS2 spectra read with precursor charge " + zs + higher +
                   (n2 > 0 ? " (no count: this fraction of count_ms2 is not a whole number)."
                           : " (the run's MS2 count is not in the file)."));
@@ -336,7 +339,7 @@ namespace FASTag::MzQCRead
     std::string pathOf(const std::string& location)
     {
       std::string p = location;
-      if (p.rfind("file://", 0) == 0)
+      if (p.rfind("file://", 0) != 0) return p;  // not a file URI: compared as written
       {
         p = p.substr(7);
         if (p.size() >= 3 && p[0] == '/' && std::isalpha(static_cast<unsigned char>(p[1])) && p[2] == ':') p = p.substr(1);
@@ -611,7 +614,7 @@ namespace FASTag::MzQCRead
     if (doc.set_qualities.empty()) return o;
     for (const auto& s : doc.set_qualities.front().quality_metrics)
     {
-      o += s.accession + '\t' + oneLine(s.name) + '\t' + (s.units.empty() ? "-" : s.units.front().name);
+      o += s.accession + '\t' + oneLine(s.name) + '\t' + (s.units.empty() ? "-" : oneLine(s.units.front().name));
       std::size_t have = 0;
       for (const auto& q : doc.run_qualities)
       {
