@@ -772,6 +772,10 @@ if(FASTAG_BUILD_TESTS)
   add_test(NAME gaps_da_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gaps_da_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+  # -gap_groups: off = the default; on keeps isobaric gap spellings whole at the budget.
+  add_test(NAME gap_groups_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gap_groups_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
   add_test(NAME tolerance_by_analyzer_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/tolerance_by_analyzer_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)

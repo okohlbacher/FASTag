@@ -115,6 +115,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "gaps, which lowers their E-values (fewer candidates): more pass a fixed cutoff; "
                         "ppm spectra keep -gaps. on is the tagging of 1.16.5 and earlier", false);
   setValidStrings_("gaps_da", ListUtils::create<std::string>("on,off"));
+  registerStringOption_("gap_groups", "<on|off>", FASTag::Cli::GAP_GROUPS,
+                        "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 "
+                        "spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); "
+                        "on keeps both (up to 10 spellings). Matters only for wide gap windows (-gaps_da on, "
+                        "or ppm at high m/z and fragment charge 2+)", false, true);
+  setValidStrings_("gap_groups", ListUtils::create<std::string>("on,off"));
   registerStringOption_("tmt_pseudo_filter", "off|auto|on", "off",
                         "Experimental TMT6/10 G/A pseudo-residue filter before the tag cap; auto probes "
                         "N-terminal and lysine mass signatures, on asserts TMT6/10 labeling", false);
