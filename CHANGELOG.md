@@ -11,6 +11,11 @@
   `-tolerance_by_analyzer` intends; archives written by 1.17 and earlier are read as before); and the mzIdentML
   of `-recon_id_out` spells a userParam's XML type in `type` instead of `unitName` and no longer repeats the
   spectrum identification item's rank as a 0-based `rank` userParam (OpenMS/OpenMS#10984, #10969).
+  **For downstream parsers:** read a userParam's type from `type` (not `unitName`) and the rank from the
+  SpectrumIdentificationItem's `rank` attribute; FASTag's own values are unchanged. **For mzPeak readers:** archives
+  from `-out_spectra` carry the column `filter_string` in `spectra_metadata_scans.parquet`; every other member and
+  column is as before. Both changes were accepted by the owner (2026-12-02); the cluster gate's mzPeak reference
+  digests moved with them.
 
 - **Run QC: faster MS1 reading.** With `-qc_out`, the spectra the tagging pass does not read (the MS1 of an mzML)
   are now decoded for their intensities alone; the m/z array is not decoded at all (so a damaged m/z stream of
