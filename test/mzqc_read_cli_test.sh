@@ -100,7 +100,7 @@ if [ -n "$PY3" ]; then
 t = open(sys.argv[1], encoding="utf-8").read(); k = [0]
 def scan(m):
     k[0] += 1
-    v = 5 + (k[0] % 17) * 1.25 + (7.5 if k[0] % 3 == 0 else 0.0)
+    v = 5 + (k[0] % 17) * 1.25 + (7.5 if k[0] % 3 == 0 else 0.0) + 0.1  # not a float exactly (as real injection times)
     p = "<cvParam cvRef=\"MS\" accession=\"MS:1000927\" name=\"ion injection time\" value=\"%r\" unitCvRef=\"UO\" unitAccession=\"UO:0000028\" unitName=\"millisecond\"/>" % v
     return "<scan%s>%s</scan>" % (m.group(1) or "", p) if m.group(2) else "<scan%s>%s" % (m.group(1) or "", p)
 b = t[t.find("<mzML"):t.rfind("</mzML>") + 7]

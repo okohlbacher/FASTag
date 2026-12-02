@@ -321,7 +321,10 @@ namespace FASTag::MzQCRead
       {
         std::vector<double> v;
         for (std::size_t i = 0; i < t.size() && i < lv.size(); ++i)
-          if (countOf(lv[i]) == level && std::isfinite(t[i])) v.push_back(t[i]);
+          // FASTag reads injection times as float and writes the float's shortest form (MzQC.cpp: appendJsonNumber
+          // of a float), so the float is recovered exactly by narrowing the parsed double; the TSV takes the
+          // median of those floats widened to double. (A double another writer states keeps float precision.)
+          if (countOf(lv[i]) == level && std::isfinite(t[i])) v.push_back(static_cast<double>(static_cast<float>(t[i])));
         if (!v.empty())
           r.add("qc", level == 1 ? "injection_time_median_ms1" : "injection_time_median_ms2", shortest(median(v)),
                 std::to_string(v.size()),

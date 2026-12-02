@@ -29,7 +29,8 @@
 //   qc    ms2_rate              the MS2 of MS:4000107's four quarters (rate x quarter,
 //         a whole number) over MS:4000067; n = those MS2. Other shapes: left out.
 //   qc    injection_time_median_ms1/_ms2   the median of MS:4000105's ion injection
-//         times (MS:1000927) of that MS level (MS:1000511); n = their number
+//         times (MS:1000927) of that MS level (MS:1000511), at float precision as
+//         FASTag reads and writes them; n = their number
 // A FASTag run's values are those of its -qc_out TSV, byte for byte (the
 // counts and shares as the TSV writes them, other numbers in shortest
 // round-trip form); test/mzqc_read_cli_test.sh checks that on every fixture.
