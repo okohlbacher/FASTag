@@ -488,7 +488,13 @@ the first constants (pairs ≥ 3 × decoys, rate ≥ 0.01, tag-end check in the 
 a deep run dilutes the rate), and the tag-end check failed for Arg6 and Arg10 (0.45, 0.43) while their y1 checks
 passed (30/57, 70/101). Hence the decoy ratio 2, rate 0.005 and the tag-end check out of the call; on the 201 runs
 above this changes one call (an Arg10-only run, now `Arg10`). Not tested: Lys4, Orbitrap label-free SILAC
-controls beyond the lens set. A preregistered held-out test on fresh
+controls beyond the lens set.
+
+**Held-out test (PREREG-silac-v3, `acceptance/1.17/silac-v3/RESULT-silac-v3.md`): Orbitrap E1 FAIL, E2 PASS, E3
+PASS; timsTOF inconclusive; format 3 stays opt-in.** 109 runs of 19 fresh PXDs. Orbitrap: recall 45/66 = 0.68
+(all 21 misses not assessable: 9 Arg6 `pro_conversion` next to Arg10, 12 Lys8/Arg10 of a TMT-SPS deposit whose MS2
+precursors have no charge); false-present 0/114; labelled runs correct 0.75 against 0.33 for the 1.16 call, no false
+SILAC call on 22 light-only runs. timsTOF: 3 SILAC PXDs (fewer than 10: inconclusive by rule), 0/96 false-present. A preregistered held-out test on fresh
 PXDs decides whether any of this becomes a default.
 
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)
