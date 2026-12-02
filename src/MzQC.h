@@ -231,6 +231,8 @@ namespace FASTag::MzQC
     @return The date.
   */
   std::string creationDate();
+  /// @brief @p seconds since 1970-01-01T00:00:00Z as "YYYY-MM-DDThh:mm:ssZ" (proleptic Gregorian, any year 0-9999).
+  std::string utcDate(long long seconds);
 
   /**
     @brief The mzQC document of @p runs.

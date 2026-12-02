@@ -853,27 +853,43 @@ namespace FASTag::MzQC
     return c;
   }
 
+  std::string utcDate(long long seconds)
+  {
+    // Days since 1970-01-01 to the proleptic Gregorian date (H. Hinnant's
+    // civil_from_days), not gmtime: MSVC's gmtime_s stops at the year 3000.
+    long long days = seconds / 86400, rest = seconds % 86400;
+    if (rest < 0)
+    {
+      rest += 86400;
+      --days;
+    }
+    const long long z = days + 719468;
+    const long long era = (z >= 0 ? z : z - 146096) / 146097;
+    const long long doe = z - era * 146097;
+    const long long yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    const long long doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    const long long mp = (5 * doy + 2) / 153;
+    const long long d = doy - (153 * mp + 2) / 5 + 1;
+    const long long m = mp < 10 ? mp + 3 : mp - 9;
+    const long long y = yoe + era * 400 + (m <= 2 ? 1 : 0);
+    char b[48];
+    std::snprintf(b, sizeof b, "%04lld-%02lld-%02lldT%02lld:%02lld:%02lldZ", y, m, d, rest / 3600, rest / 60 % 60,
+                  rest % 60);
+    return b;
+  }
+
   std::string creationDate()
   {
-    std::time_t t = std::time(nullptr);
+    long long t = static_cast<long long>(std::time(nullptr));
     if (const char* sde = std::getenv("SOURCE_DATE_EPOCH"); sde && *sde)
     {
       long long v = 0;
       const char* e = sde + std::char_traits<char>::length(sde);
       // Up to 9999-12-31T23:59:59Z, the last date RFC 3339 can spell.
       if (const auto [p, ec] = std::from_chars(sde, e, v); ec == std::errc() && p == e && v >= 0 && v <= 253402300799LL)
-        t = static_cast<std::time_t>(v);
+        t = v;
     }
-    std::tm tm{};
-#ifdef _WIN32
-    const bool ok = gmtime_s(&tm, &t) == 0;
-#else
-    const bool ok = gmtime_r(&t, &tm) != nullptr;
-#endif
-    if (!ok) return "1970-01-01T00:00:00Z";
-    char b[32];
-    std::strftime(b, sizeof b, "%Y-%m-%dT%H:%M:%SZ", &tm);
-    return b;
+    return utcDate(t);
   }
 
   std::string document(const std::vector<Run>& runs, const std::string& version, const std::string& creation_date,
