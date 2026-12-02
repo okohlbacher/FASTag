@@ -798,7 +798,7 @@ vendored.
 | `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (uncompressed), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
 | `-out <file>` | — | Tag list, tab-separated |
 | `-fasta <file>` | none | Report only tags occurring in these sequences |
-| `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Needs memory proportional to the *file*, not the thread count, unlike every other path |
+| `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Needs memory proportional to the *file*, not the thread count, unlike every other path. An mzpeak archive also carries the run's mzQC (`run.mzQC`) when `-qc_out` names a `.mzQC` file |
 | `-tag_length <n>` | 3 | Seed tag length in residues; 4 by the shortlist recipe default (with `-shortlist_out`, `-fasta_out` or `-search_config_out` and a tryptic shortlist, unless given; 1.15.4) |
 | `-tag_lengths <n> ...` | none | Several seed lengths in one pass over the input, replacing `-tag_length`, e.g. `-tag_lengths 3 4 5`. Each length is tagged, scored and capped by `-max_tags` exactly as on its own, and a spectrum's rows are those runs' rows in ascending length. A tag several lengths report (same tag, charge, flanking masses and gapped flag, typically after extension) is kept only from the length that scores it best (lowest E-value; ties go to the shorter length), in every output. Masses are compared at full precision, so two different readings that merely print alike are both kept. The caps apply per length before this, so a spectrum can end up with fewer rows than they allow. `-delta_out` samples the lowest-E-value placed tag across lengths, and `-species` pools a spectrum's tags across lengths. Not combined with `-entrapment_fasta` |
 | `-extension <n>` | 0 | Max residues appended per terminus; 0 disables extension (max 12); 6 by the shortlist recipe default (with `-shortlist_out`, `-fasta_out` or `-search_config_out` and a tryptic shortlist, unless given; 1.15.4) |
@@ -905,7 +905,8 @@ vendored.
 | `-census_ids_fdr <f>` | 0.01 | With `-census_ids`: the q-value a target hit needs to identify its spectrum (advanced) |
 | `-census_ids_accept <qvalue\|threshold\|all>` | qvalue | With `-census_ids`: which hits identify their spectrum: a target hit with a q-value at most `-census_ids_fdr`, a target hit the file marks as passing its own threshold (mzid `passThreshold`; Mascot's homology or identity threshold), or every target hit. `threshold` and `all` estimate no FDR; the summary row `ids_accept` names the rule (advanced; see Census) |
 | `-census_triage_evalue <f>` | 0.01 | With `-census_ids`: the best E-value at or below which an unidentified tagged or placed spectrum is a triage candidate (advanced) |
-| `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC) |
+| `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC); with an `-out_spectra` mzPeak archive in the same run the mzQC is also embedded in it as `run.mzQC` |
+| `-qc_psm_estimate` | off | With `-qc_out`: append an estimate of the identified MS2 (PSMs) with a 90 % interval, from the tag yield and a shipped calibration per analyser class (FTMS, ITMS, timsTOF); TSV only, not validated yet (see PSM estimate) |
 | `-census_ids_exact` | off | 1.15.2, with `-census_ids`: a one-to-one join (native ids only, no scan fallback; refused when any reference names no MS2 spectrum of `-in`, a spectrum has two identifications, a hit has no target/decoy annotation, or the file names no run or another run). Adds `ids_exact`, `unidentified_with_psm`, `unidentified_no_psm` to the summary (advanced; see Census) |
 | `-census_score` | off | 1.15.2, with `-census`: the columns `pre_best_evalue`, `pre_best_len`, `pre_best_mean_conf`, `pre_tag_cover` (the best tag before any database filter) and `ident_score`, a frozen ranking of how likely a standard database search identifies each MS2 spectrum; every status is scored (see Census, doc/CENSUS-IDENT.md). Experimental, not validated on held-out data |
 | `-census_sorted_out <file>` | none | With `-census_score`: the census rows ordered by `ident_score`, highest first (ties in input order), with a leading `ident_rank` column |
@@ -1947,21 +1948,24 @@ names both paths (`Census: ... -> <census_out>, summary ->
 format of the census summary (section, key, value, n, description): the `run`
 rows, then section `qc` (a name ending in `.mzQC` writes mzQC instead; see
 Run QC as mzQC). Every other output is the same with or without it.
-It reads the spectra the tagging pass reads anyway, the peaks of every MS1
-scan for the ion current (since `qc_version` 4), and at most 32 profile
-spectra per analyser class and MS level for the measured resolution. The MS1
-peaks are what costs: the tagging pass itself skips them, so a run with
-`-qc_out` reads them again (the half-TIC of each MS2 adds a little more). On this Mac (M-series, 6 threads, other jobs
-running) a run with `-qc_out` took about +2 % longer than with qc_version 3 on
-a Q Exactive mzML of centroided MS1 (PXD003531, 3.7 s) and about +75 % on an
-Orbitrap Velos mzML whose 1431 MS1 are profile (PXD000001, 0.84 to 1.49 s;
-with one thread 1.8 to 4.7 s); reading the MS1 peaks of the PXD000001 Thermo
-`.raw` (vendor centroids) added about 19 % (estimated through the release's
-`-check_header_charge`, which reads them too). A run without `-qc_out` reads
+It reads the spectra the tagging pass reads anyway, the intensities of every
+MS1 scan for the ion current (since `qc_version` 4; of an mzML only the
+intensity array is decoded, since 1.18), the injection times and MS2 peak
+counts for the run-level rows (5), and at most 32 profile spectra per
+analyser class and MS level for the measured resolution. The MS1 peaks are
+what costs: the tagging pass itself skips them, so a run with `-qc_out` reads
+them again. Measured on dax (idle, threads pinned, 1.18 against 1.17.0): an
+Orbitrap Velos mzML whose 1431 MS1 are profile (PXD000001) took 1.65 s
+without `-qc_out` and 3.24 s with it at one thread (1.17.0: 4.25 s), 0.42 and
+0.83 s at six (1.17.0: 1.00 s); a Q Exactive mzML of centroided MS1
+(PXD003531) 12.9 and 15.5 s at one thread, 2.46 and 2.94 s at six; the
+PXD000001 Thermo `.raw` (vendor centroids, whole spectra) 2.46 and 3.43 s at
+one thread. A run without `-qc_out` reads
 and writes exactly what it did before. With `-subsample_*` every count covers
 the spectra read (`spectra_read`, `subsampled`). It cannot be combined with
-`-stream`. `qc_version` (now 4) changes when a key, its meaning or its order
-changes; 4 added the ion current rows at the end.
+`-stream`. `qc_version` (now 5) changes when a key, its meaning or its order
+changes; 4 added the ion current rows at the end, 5 the run-level rows after
+them.
 
 - **Instrument and acquisition**, from the input's run metadata, for
   large-scale QC across runs. `instrument_model`: the PSI-MS model name
@@ -2106,6 +2110,39 @@ changes; 4 added the ion current rows at the end.
   the MS1 rows too), a run without MS1 (the MS1 rows only), fewer than two
   spectra with a time.
 
+- **Run-level times and rates** (qc_version 5), the values the mzQC file
+  holds too: `run_duration` (first to last spectrum read, s; MS:4000067),
+  `ms2_rate` (MS2 with a time per second of `run_duration`, Hz; the mean of
+  MS:4000107's quarters), `empty_ms2` (MS2 without a peak of intensity > 0;
+  MS:4000100), `peak_density_median_ms2` (median peaks per MS2 as read),
+  `injection_time_median_ms1` and `_ms2` (ms, where the input states it:
+  mzML MS:1000927, the Thermo trailer) and `cycle_time_median_ms1` (median
+  time between consecutive MS1, s; MS:4000192). The medians are true medians
+  (the mean of the two middle values for an even count; the mzQC file's
+  quartiles are nearest-rank). `n/a` with the reason when there is no value;
+  with `-subsample_*` the run-wide ones (duration, rate, empty MS2, cycle
+  time) are `n/a`, the medians cover the spectra read.
+
+- **PSM estimate** (only with `-qc_psm_estimate`; appended after the
+  run-level rows; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
+  identify (1 % PSM FDR), estimated from the tag yield as
+  `n_tagged x P(id | tagged) + (n - n_tagged) x P(id | untagged)`, n = the
+  MS2 read and n_tagged = those with a tag at E <= 0.01 (`ms2_tagged_e001`).
+  The two rates and the 90 % interval factor come per analyser class from
+  `share/FASTag/digest/psm_calibration.tsv` (development calibration
+  `qcval-g3-00c7eeaf`, Sage 0.14.7: FTMS 0.515/0.208, interval x/÷ 8.15; ITMS
+  0.499/0.130, x/÷ 7.60; timsTOF 0.583/0.304, x/÷ 7.37). Rows:
+  `psm_estimate_class` (the class of >= 90 % of the MS2; a TOF counts as
+  timsTOF only for a Bruker `.d` or a model naming timsTOF), `psm_estimate`,
+  `psm_estimate_low`, `psm_estimate_high`, `psm_estimate_fraction` (of the
+  MS2 read), `psm_estimate_calibration` (the table's version) and
+  `psm_estimate_validated` (0 for every class until one passes the
+  preregistered held-out test). Astral, other TOF, mixed or unknown
+  analysers (MGF), a run without MS2 or an unreadable table give `n/a` with
+  the reason. The interval is wide (a factor of about 8 either way): a
+  planning figure, not a count of identifications. Never written to the mzQC
+  file (no PSI-MS term means an estimate).
+
 None of these is a quality call, and none has been validated as one: the
 resolution measurement was tested on synthetic profiles of known width, the
 counts against ThermoRawFileParser's metadata on 8 Orbitrap runs, and
@@ -2208,6 +2245,18 @@ test reads every mzML and MGF fixture independently in Python (cvParams,
 param groups, binary arrays) and requires the same values; that checks
 FASTag's reading and arithmetic against the definitions above, not the
 definitions themselves.
+
+**In an mzPeak archive.** When the same run also writes `-out_spectra
+<name>.mzpeak`, the mzQC document is added to that archive as the member
+`run.mzQC` (at the root, stored uncompressed like every member, byte for
+byte the `-qc_out` file), listed in `mzpeak_index.json` with `entity_type`
+and `data_kind` "other", its SHA-512 `checksum` and `parameters`
+[MS:1003160 mzQC format]; the index stays the last member. Readers that do
+not know "other" members read the spectra as before (FASTag tags the archive
+exactly as one without the member; mzPeakValidator reports nothing new for it). Only the
+archive this run writes is changed, before it is renamed into place; an
+input archive is never modified. With a TSV `-qc_out` name nothing is
+embedded.
 
 ## Tag diversity
 
