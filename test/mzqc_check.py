@@ -706,7 +706,11 @@ def check(mzqc_path, tsv_path, in_path, syn, errs):
                 bad(f"{acc} {m.get(acc)!r} != TSV {key} {tv}")
         q = m.get("MS:4000107")
         tv = qc.get("ms2_rate")
-        if q and tv not in (None, "n/a") and not close(float(tv), sum(q) / 4, 1e-9):
+        if tv is None:
+            bad("the TSV has no ms2_rate (qc_version 5)")
+        elif (q is None) != (tv == "n/a"):
+            bad(f"TSV ms2_rate {tv} but MS:4000107 {q!r}: one is given without the other")
+        elif q and not close(float(tv), sum(q) / 4, 1e-9):
             bad(f"TSV ms2_rate {tv} != the mean of MS:4000107 {q}")
     ms2, counts, kz, kf, unknown, median, mean, ratio = expected_charges(qc)
     if ms2 == 0:

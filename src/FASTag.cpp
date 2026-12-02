@@ -7152,9 +7152,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (!qc_mzqc_doc.empty())
       {
         if (!FASTag::MzPeakEmbed::available())
-          OPENMS_LOG_WARN << "-out_spectra: this build cannot embed the mzQC in " << out_spectra
-                          << " (no ZIP library); the archive holds the spectra only." << std::endl;
-        else if (const std::string why = FASTag::MzPeakEmbed::addMember(spectra_dest, "run.mzQC", qc_mzqc_doc,
+        {
+          // kimi #210 r1: an archive without the requested member must not be committed as if complete.
+          OPENMS_LOG_ERROR << "Cannot embed the mzQC in " << out_spectra << ": this build has no ZIP library (libzip). "
+                           << "Write the mzQC on its own (leave out -out_spectra or name it .mzML)." << std::endl;
+          return CANNOT_WRITE_OUTPUT_FILE;
+        }
+        if (const std::string why = FASTag::MzPeakEmbed::addMember(spectra_dest, "run.mzQC", qc_mzqc_doc,
                                                                         "MS:1003160", "mzQC format");
                  !why.empty())
         {

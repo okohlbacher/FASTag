@@ -2257,7 +2257,8 @@ not know "other" members read the spectra as before (FASTag tags the archive
 exactly as one without the member; mzPeakValidator reports nothing new for it). Only the
 archive this run writes is changed, before it is renamed into place; an
 input archive is never modified. With a TSV `-qc_out` name nothing is
-embedded.
+embedded. A build without libzip refuses the combination (exit 5) rather than
+write an archive without the member.
 
 ## Tag diversity
 

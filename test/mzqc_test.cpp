@@ -734,9 +734,19 @@ namespace
     by[idx(Q::Analyzer::ITMS)] = 112;  // 1000 of 1112: under 90 %
     e = Q::psmEstimate(by, 1112, 400, "", false, cal);
     CHECK(e.why == "mixed_ms2_analysers", "mixed: %s", e.why.c_str());
-    by[idx(Q::Analyzer::ITMS)] = 111;  // 1000 of 1111: 90 % exactly
+    by[idx(Q::Analyzer::ITMS)] = 111;  // 1000 of 1111: just over 90 %
     e = Q::psmEstimate(by, 1111, 400, "", false, cal);
-    CHECK(e.why.empty() && e.cls == "FTMS", "90 %% is enough: %s", e.why.c_str());
+    CHECK(e.why.empty() && e.cls == "FTMS", "over 90 %%: %s", e.why.c_str());
+    {
+      // kimi #210 r1: the boundary itself, 900 of 1000 is enough, 899 of 1000 is not.
+      std::array<std::uint64_t, Q::ANALYZER_COUNT> b{};
+      b[idx(Q::Analyzer::FTMS)] = 900;
+      b[idx(Q::Analyzer::ITMS)] = 100;
+      CHECK(Q::psmEstimate(b, 1000, 400, "", false, cal).cls == "FTMS", "900 of 1000 is 90 %%");
+      b[idx(Q::Analyzer::FTMS)] = 899;
+      b[idx(Q::Analyzer::ITMS)] = 101;
+      CHECK(Q::psmEstimate(b, 1000, 400, "", false, cal).why == "mixed_ms2_analysers", "899 of 1000 is not");
+    }
     std::array<std::uint64_t, Q::ANALYZER_COUNT> tof{};
     tof[idx(Q::Analyzer::TOF)] = 50;
     CHECK(Q::psmEstimate(tof, 50, 10, "", true, cal).cls == "timsTOF", "a Bruker .d is timsTOF");
@@ -757,6 +767,8 @@ namespace
     CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\nFTMS\t0.5\t0.2\t8\n").error.empty(), "no validated column");
     CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t1.5\t0.2\t8\t0\n").error.empty(), "p > 1");
     CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t0.5\t0.2\t0.5\t0\n").error.empty(), "factor < 1");
+    CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t0.5\t0.2\t8\t0\nFTMS\t0.9\t0.8\t8\t1\n")
+               .error.empty(), "a class twice (kimi #210 r1)");
     const Q::PsmCalibration ok = table("# version: v1\r\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\textra\r\nITMS\t0.5\t0.1\t2\t1\tx\r\n");
     CHECK(ok.error.empty() && ok.version == "v1" && ok.classes.size() == 1 && ok.classes[0].validated, "CRLF, extra column: %s",
           ok.error.c_str());
@@ -821,8 +833,10 @@ namespace
           err.empty(), "added: %s", err.c_str());
     CHECK(E::addToIndex("{\"files\":[],\"metadata\":{}}", entry, "run.mzQC", err) == "{\"files\":[" + entry + "],\"metadata\":{}}",
           "into an empty list");
-    // Refused: a member listed already, an index of another shape.
-    CHECK(E::addToIndex("{\"files\":[{\"name\":\"run.mzQC\"}]}", entry, "run.mzQC", err).empty() && !err.empty(), "duplicate");
+    // A nested "name" (an entry's parameter) is no member of that name (kimi #210 r1); duplicates are addMember's.
+    CHECK(!E::addToIndex("{\"files\":[{\"name\":\"s.parquet\",\"parameters\":[{\"name\":\"run.mzQC\"}]}]}", entry,
+                         "run.mzQC", err).empty() && err.empty(), "nested name");
+    // Refused: an index of another shape.
     CHECK(E::addToIndex("{ \"files\": []}", entry, "run.mzQC", err).empty() && !err.empty(), "other shape");
     CHECK(E::addToIndex("", entry, "run.mzQC", err).empty() && !err.empty(), "empty index");
   }

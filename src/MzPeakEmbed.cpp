@@ -50,11 +50,9 @@ namespace FASTag::MzPeakEmbed
       error = std::string(INDEX) + " does not start with " + std::string(FILES_OPEN);
       return {};
     }
-    if (index.find("\"name\":" + Json::jsonString(name)) != std::string_view::npos)
-    {
-      error = std::string(INDEX) + " already lists " + std::string(name);
-      return {};
-    }
+    // ponytail: no JSON parse; a member of that name is refused by addMember() (zip_name_locate), and the
+    // writer lists only members. A text search here would match nested "name" keys of other entries.
+    (void)name;
     const bool empty = index.size() > FILES_OPEN.size() && index[FILES_OPEN.size()] == ']';
     return std::string(FILES_OPEN) + std::string(entry) + (empty ? "" : ",") +
            std::string(index.substr(FILES_OPEN.size()));

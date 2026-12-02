@@ -38,8 +38,8 @@ namespace FASTag::MzPeakEmbed
 
   /**
     @brief @p index (an mzpeak_index.json text) with @p entry first in its "files" list.
-    @param[out] error Why it cannot be done ("" on success): the text does not open with {"files":[,
-                or already lists a member of that name.
+    @param[out] error Why it cannot be done ("" on success): the text does not open with {"files":[.
+                (A member of that name already in the archive is refused by addMember().)
   */
   std::string addToIndex(std::string_view index, std::string_view entry, std::string_view name, std::string& error);
 

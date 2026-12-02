@@ -955,6 +955,13 @@ namespace FASTag::RunQC
         return c;
       }
       k.validated = validated == 1;
+      for (const PsmCalibrationClass& o : c.classes)
+        if (o.name == k.name)
+        {
+          c.error = path + ": class " + k.name + " listed twice";
+          c.classes.clear();
+          return c;
+        }
       c.classes.push_back(k);
     }
     if (c.classes.empty()) c.error = path + ": no class";
