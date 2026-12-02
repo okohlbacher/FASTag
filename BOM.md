@@ -185,7 +185,10 @@ below). The bundles carry, and the FASTag process loads:
 Where they are in a bundle: the managed assemblies in
 `share-OpenMS/openms_thermo_bridge/managed/` (desktop app:
 `resources/fastag/share/OpenMS/...`), the runtime in `dotnet/` beside the
-executable (desktop app: `resources/fastag/bin/dotnet/`), Thermo's licence as
+executable (desktop app: `resources/fastag/bin/dotnet/`; in the macOS CLI bundle the
+framework's files are in `dotnet/netcore-app/`, behind the symlink
+`dotnet/shared/Microsoft.NETCore.App`, so that Gatekeeper does not take the
+folder for an app bundle: `vendor_bundle.py --gatekeeper-layout`), Thermo's licence as
 distributed (`LICENSES/ThermoRawFileReader-License.doc`) and as text
 (`LICENSES/ThermoRawFileReader-License.txt`), and the RawFileReader terms, the
 .NET and the opentims notices at the end of `THIRD-PARTY-NOTICES.txt`
