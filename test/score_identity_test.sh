@@ -100,10 +100,19 @@ for c in $CUTS; do
   i=$((i + 1)); run "da-cut$i" "$MZ" plain "$DA $GAPS -gap_penalty 7 -max_evalue $c -max_tags 0"
 done
 [ "$i" = 3 ] || fail_now "expected 3 cutoff cases, got $i"
-# mzPeak input, written by this build from the fixture: the export must work.
-if "$BIN" -in "$MZ" -out "$TMP/mzp.tsv" -out_spectra "$TMP/fixture.mzpeak" -max_evalue 0 -no_progress > "$TMP/mzp.log" 2>&1 \
-   && [ -s "$TMP/fixture.mzpeak" ]; then
-  run mzpeak-in "$TMP/fixture.mzpeak" plain "$DA -census -qc_out qc.tsv"
+# mzPeak input: this build's export must work, and both binaries read the archive the BASELINE writes. An
+# archive written against OpenMS with OpenMS/OpenMS#10955 (FASTag's pin from 8024a93964) keeps the spectra's
+# filter strings and activation, which a baseline built against an older OpenMS does not read: it would tag
+# that archive at -fragment_tolerance where this build, like the mzML run, reads ion trap. An archive of the
+# baseline's carries what both read alike.
+if "$BIN" -in "$MZ" -out "$TMP/mzp.tsv" -out_spectra "$TMP/fixture-cand.mzpeak" -max_evalue 0 -no_progress > "$TMP/mzp.log" 2>&1 \
+   && [ -s "$TMP/fixture-cand.mzpeak" ]; then
+  if "$BASE" -in "$MZ" -out "$TMP/mzpb.tsv" -out_spectra "$TMP/fixture.mzpeak" -max_evalue 0 -no_progress > "$TMP/mzpb.log" 2>&1 \
+     && [ -s "$TMP/fixture.mzpeak" ]; then
+    run mzpeak-in "$TMP/fixture.mzpeak" plain "$DA -census -qc_out qc.tsv"
+  else
+    cat "$TMP/mzpb.log" >&2; fail_now "the baseline's mzPeak export failed"
+  fi
 else
   cat "$TMP/mzp.log" >&2; fail_now "mzPeak export failed"
 fi

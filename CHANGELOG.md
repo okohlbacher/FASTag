@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- **Built against OpenMS develop with the mzQC reader.** OpenMS moves from develop `70cebcd144` (2026-11-02) to
+  develop `db4a504491` (2026-12-02) plus `MzQCFile::load` (OpenMS/OpenMS#11039, commit `8024a93964`; the pin moves
+  to its merge commit once merged). Tags, reports and every other output on mzML, MGF, Thermo `.raw` and Bruker
+  `.d` input are byte-identical to a build of the same sources against `70cebcd144`. Two OpenMS fixes reach
+  outputs: an mzPeak archive written with `-out_spectra` now keeps each spectrum's filter string (OpenMS/OpenMS#10955),
+  so FASTag reads it like the mzML it came from (an ion-trap run is tagged at `-fragment_tolerance_itms`, as
+  `-tolerance_by_analyzer` intends; archives written by 1.17 and earlier are read as before); and the mzIdentML
+  of `-recon_id_out` spells a userParam's XML type in `type` instead of `unitName` and no longer repeats the
+  spectrum identification item's rank as a 0-based `rank` userParam (OpenMS/OpenMS#10984, #10969).
+  **For downstream parsers:** read a userParam's type from `type` (not `unitName`) and the rank from the
+  SpectrumIdentificationItem's `rank` attribute; FASTag's own values are unchanged. **For mzPeak readers:** archives
+  from `-out_spectra` carry the column `filter_string` in `spectra_metadata_scans.parquet`; every other member and
+  column is as before. Both changes were accepted by the owner (2026-12-02); the cluster gate's mzPeak reference
+  digests moved with them.
+
 - **macOS command-line tool: Thermo `.raw` from a Homebrew install (fix).** The `fastag-cli` cask could not read
   `.raw` (seen on macOS 26 with 1.17.0 and 1.16.10; every release with the bundled runtime, from 1.15.2, has the same
   layout): Homebrew quarantines every installed file, and macOS took the
