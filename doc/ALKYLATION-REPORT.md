@@ -846,8 +846,10 @@ neighbours are G and 11 to 12 % are A in six UniProt proteomes.
   changes no call.
 
 0.5 is the value tried (above the largest ratio seen without alkylation, 0.39).
-Off (0, the default) every output is byte-identical to the release; on, only
-the alkylation report changes (the tag TSV and the other reports do not). With
+Off (0, the default) every output is byte-identical to the release; on, the
+alkylation report changes and, like any option not at its default, the
+parameter list an `-out_spectra` mzML records; the tag TSV and the other
+reports do not change. With
 the option on, the count rows (`alkt_form <form>`, `alkt_run spectra`,
 `alkt_form alias_unconfirmed`) are those after the budget, so the share's
 denominator is still votes + conflicts + `alias_unconfirmed`; the raw readings

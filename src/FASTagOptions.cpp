@@ -956,7 +956,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "Such an alias needs unmodified cysteines, which vote for themselves: readings of the form above "
                         "<kappa> times the unmodified-C votes (over the background of the other forms) count. Only "
                         "aliases with an unmodified C are bounded (at ppm tolerances); a run without unmodified-C votes "
-                        "gets no bound. 0 = off "
+                        "gets a budget of 1 (almost every reading counts). 0 = off "
                         "(the form stays a candidate that needs a database); 0.5 is the value tried on development data",
                         false, true);
   setMinFloat_("alkylation_alias_budget", 0.0);

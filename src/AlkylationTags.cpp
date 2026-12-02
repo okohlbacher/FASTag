@@ -1016,7 +1016,7 @@ namespace FASTag::AlkylationTags
         u(t.alias_unconfirmed) + " spectra would vote with a C edge that an alias also reads, with no trace of the alias "
                                  "and without an ion that tells the readings apart (the form's immonium, none of the alias's own immonium "
                                  "ions); they abstain, and count in the share's denominator.");
-    // -alkylation_alias_budget (opt-in): the budget rows; the form rows above stay the raw votes.
+    // -alkylation_alias_budget (opt-in): the budget rows; the count rows above are those of the budgeted tally.
     if (budget && budget->on)
     {
       const Budget& b = *budget;

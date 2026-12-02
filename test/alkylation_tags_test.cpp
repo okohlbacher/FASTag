@@ -1436,7 +1436,8 @@ int main(int argc, char** argv)
       check(c20.budgetable[0] && c20.budgetable[1] && !c20.budgetable[2] && !c20.budgetable[3] && !c20.budgetable[4] &&
                 !c20.budgetable[AT::UNMODIFIED],
             "20 ppm: the budget can bound CAM and Propionamide only");
-      check(!c02.budgetable[0] && !c02.budgetable[1] && !c02.budgetable[2] && !c02.budgetable[4],
+      check(!c02.budgetable[0] && !c02.budgetable[1] && !c02.budgetable[2] && !c02.budgetable[3] && !c02.budgetable[4] &&
+                !c02.budgetable[AT::UNMODIFIED],
             "0.02 Da: no form is bounded by the budget");
       AT::Tally nem;
       nem.votes[2] = 1000;
@@ -1445,9 +1446,15 @@ int main(int argc, char** argv)
       const A::Call cn = AT::callBudget(nem, st, c02, nb);
       check(!cn.called && cn.reason == A::ALIAS_NEEDS_DATABASE && cn.cls == A::NETHYLMALEIMIDE,
             "0.02 Da, budget on: NEM still needs a database (" + cn.reason + ")");
-      AT::Tally cam02 = cam;
-      const A::Call cc02 = AT::callBudget(cam02, st, c02, AT::aliasBudget(cam02, c02, 0.5));
-      check(!(cc02.called && cc02.cls == A::CARBAMIDOMETHYL), "0.02 Da, budget on: no CAM call from abstentions");
+      // review r2: at 0.02 Da the budgeted call is the release call, whatever the tally
+      for (const AT::Tally& tt : {cam, nem, un})
+      {
+        const A::Call on02 = AT::callBudget(tt, st, c02, AT::aliasBudget(tt, c02, 0.5));
+        const A::Call rel02 = AT::aliasGuard(AT::callTags(tt, st, c02), c02);
+        check(on02.called == rel02.called && on02.cls == rel02.cls && on02.reason == rel02.reason && on02.voted == rel02.voted &&
+                  on02.share == rel02.share,
+              "0.02 Da, budget on: the release call (" + on02.reason + " / " + rel02.reason + ")");
+      }
     }
   }
 
