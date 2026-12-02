@@ -441,7 +441,18 @@ namespace FASTag::AlkylationTags
     const double widest = p.tol_ppm ? 5000.0 * p.frag_tol * 1e-6 : p.frag_tol;
     ctx.aliases = aliasList(cands, widest, alpha);
     for (std::size_t k = 0; k < ctx.needs_database.size() && k < ctx.aliases.size(); ++k)
-      for (const Alias& a : ctx.aliases[k]) ctx.needs_database[k] = ctx.needs_database[k] || aliasNeedsDatabase(a, cands, p);
+    {
+      bool all_c_pairs = true;  // every database-needing alias is X + unmodified C
+      for (const Alias& a : ctx.aliases[k])
+      {
+        if (!aliasNeedsDatabase(a, cands, p)) continue;
+        ctx.needs_database[k] = true;
+        const bool c_pair = a.kind == Alias::Kind::PAIR &&
+                            (std::fabs(a.x - cMass()) < 1e-6 || std::fabs(a.y - cMass()) < 1e-6);
+        all_c_pairs = all_c_pairs && c_pair;
+      }
+      ctx.budgetable[k] = ctx.needs_database[k] && all_c_pairs && static_cast<int>(k) != UNMODIFIED;
+    }
     const std::vector<double> d = twinDistances(cands, alpha);
     ctx.resolved_below_mz = std::numeric_limits<double>::infinity();
     for (std::size_t k = 0; k < ctx.resolved_below.size() && k < d.size(); ++k)
@@ -505,6 +516,74 @@ namespace FASTag::AlkylationTags
         break;
       }
     return out;
+  }
+
+  Budget aliasBudget(const Tally& t, const VoteContext& ctx, double kappa)
+  {
+    Budget b;
+    b.kappa = kappa;
+    b.on = kappa > 0.0;
+    for (int k = 0; k < NUM_CANDIDATES; ++k)
+    {
+      const auto i = static_cast<std::size_t>(k);
+      b.readings[i] = t.votes[i] + t.abstained_form[i];
+      b.counted[i] = t.votes[i];
+      b.applies[i] = k != UNMODIFIED && i < ctx.budgetable.size() && ctx.budgetable[i];
+    }
+    if (!b.on) return b;
+    // The background: the median readings of the forms without an alias
+    // that needs a database, other than unmodified C (chance C edges spread
+    // over all forms).
+    std::vector<std::uint64_t> bg;
+    for (int k = 0; k < NUM_CANDIDATES; ++k)
+    {
+      const auto i = static_cast<std::size_t>(k);
+      if (k != UNMODIFIED && !ctx.needs_database[i]) bg.push_back(t.votes[i] + t.abstained_form[i] + t.rejected_form[i]);
+    }
+    std::sort(bg.begin(), bg.end());
+    b.background = bg.empty() ? 0.0 : static_cast<double>(bg[(bg.size() - 1) / 2]);  // lower median
+    const double u = static_cast<double>(t.votes[UNMODIFIED]);
+    b.unmodified_excess = u > b.background ? static_cast<std::uint64_t>(u - b.background) : 0;
+    const double lambda = kappa * static_cast<double>(b.unmodified_excess);
+    const double budget = lambda + 3.0 * std::sqrt(lambda) + 1.0;
+    for (int k = 0; k < NUM_CANDIDATES; ++k)
+    {
+      const auto i = static_cast<std::size_t>(k);
+      if (!b.applies[i]) continue;
+      b.budget[i] = budget;
+      const double over = std::floor(static_cast<double>(b.readings[i]) - budget);
+      b.counted[i] = over > 0.0 ? static_cast<std::uint64_t>(over) : 0;
+    }
+    return b;
+  }
+
+  Tally budgetTally(const Tally& t, const Budget& b)
+  {
+    if (!b.on) return t;
+    Tally o = t;
+    for (int k = 0; k < NUM_CANDIDATES; ++k)
+    {
+      const auto i = static_cast<std::size_t>(k);
+      if (!b.applies[i]) continue;
+      // Votes above the budget count (they enter spectra); the rest of the
+      // readings abstain (alias_unconfirmed, in the share's denominator).
+      const std::uint64_t abst = b.readings[i] - b.counted[i];
+      o.spectra = o.spectra - t.votes[i] + b.counted[i];
+      o.alias_unconfirmed = o.alias_unconfirmed - t.abstained_form[i] + abst;
+      o.votes[i] = b.counted[i];
+      o.abstained_form[i] = abst;
+    }
+    return o;
+  }
+
+  Alkylation::Call callBudget(const Tally& t, const Alkylation::Settings& s, const VoteContext& ctx, const Budget& b)
+  {
+    if (!b.on) return aliasGuard(callTags(t, s, ctx), ctx);
+    // The forms the budget bounds lose the guard; the others keep it.
+    VoteContext guarded = ctx;
+    for (std::size_t k = 0; k < guarded.needs_database.size() && k < b.applies.size(); ++k)
+      guarded.needs_database[k] = ctx.needs_database[k] && !b.applies[k];
+    return aliasGuard(callTags(budgetTally(t, b), s, ctx), guarded);
   }
 
   std::array<std::uint32_t, NUM_CANDIDATES> formsInTag(const std::string& seq, const std::vector<Alkylation::Form>& cands)
@@ -675,6 +754,7 @@ namespace FASTag::AlkylationTags
       if (ck.alias) v.alias = true;
       // Of two tags of one form, one without an unconfirmed alias confirms the vote.
       if (!ck.unconfirmed) v.unconfirmed = false;
+      if (kinds > 1 || form != v.read_form) v.read_form = -1;
       if (kinds > 1 || v.conflict || form != v.form || ck.alias)
       {
         v.conflict = true;
@@ -689,6 +769,17 @@ namespace FASTag::AlkylationTags
     v.unconfirmed = ck.unconfirmed;
     v.conflict = kinds > 1 || ck.alias;
     v.form = v.conflict ? -1 : form;
+    v.read_form = kinds > 1 ? -1 : form;
+    v.imm = -1;
+    // The run-level immonium rate per form (alias budget rows): is the read
+    // form's C immonium ion in the spectrum as read, where it could be seen?
+    if (ctx && sp && v.read_form >= 0)
+    {
+      const OpenMS::MSSpectrum* s = sp->raw ? sp->raw : sp->peaks;
+      const double m = immoniumMz(cands[static_cast<std::size_t>(v.read_form)]);
+      const double tol = tolAt(ctx->tol, m);
+      if (s && !s->empty() && acquired(*s, m, tol)) v.imm = peakNear(*s, m, tol) >= 0 ? 1 : 0;
+    }
   }
 
   void Tally::addSpectrum(const Vote& v)
@@ -700,16 +791,26 @@ namespace FASTag::AlkylationTags
       ++unresolved;
       return;
     }
+    if (v.read_form >= 0 && v.imm >= 0 && (!v.conflict || v.alias))
+    {
+      ++imm_seen[static_cast<std::size_t>(v.read_form)];
+      if (v.imm == 1) ++imm_hit[static_cast<std::size_t>(v.read_form)];
+    }
     if (v.unconfirmed && !v.conflict)
     {
       ++alias_unconfirmed;
+      if (v.form >= 0) ++abstained_form[static_cast<std::size_t>(v.form)];
       return;
     }
     ++spectra;
     if (v.conflict)
     {
       ++conflict;
-      if (v.alias) ++alias_rejected;
+      if (v.alias)
+      {
+        ++alias_rejected;
+        if (v.read_form >= 0) ++rejected_form[static_cast<std::size_t>(v.read_form)];
+      }
     }
     else ++votes[static_cast<std::size_t>(v.form)];
   }
@@ -728,6 +829,10 @@ namespace FASTag::AlkylationTags
     alias_unconfirmed += o.alias_unconfirmed;
     for (std::size_t k = 0; k < votes.size(); ++k) votes[k] += o.votes[k];
     for (std::size_t k = 0; k < residues.size(); ++k) residues[k] += o.residues[k];
+    for (std::size_t k = 0; k < abstained_form.size(); ++k) abstained_form[k] += o.abstained_form[k];
+    for (std::size_t k = 0; k < rejected_form.size(); ++k) rejected_form[k] += o.rejected_form[k];
+    for (std::size_t k = 0; k < imm_seen.size(); ++k) imm_seen[k] += o.imm_seen[k];
+    for (std::size_t k = 0; k < imm_hit.size(); ++k) imm_hit[k] += o.imm_hit[k];
   }
 
   Alkylation::Tally Tally::asAlkylationTally(const std::vector<Alkylation::Form>& cands) const
@@ -761,9 +866,15 @@ namespace FASTag::AlkylationTags
     }
   }
 
-  std::vector<Digest::Row> rows(const Tally& t, const Alkylation::Call& c, const Alkylation::Settings& s,
-                                const std::vector<Alkylation::Form>& cands, const ReportInfo& info)
+  std::vector<Digest::Row> rows(const Tally& t_raw, const Alkylation::Call& c, const Alkylation::Settings& s,
+                                const std::vector<Alkylation::Form>& cands, const ReportInfo& info, const Budget* budget)
   {
+    // With the alias budget on, every count row (form votes, spectra,
+    // alias_unconfirmed) is that of the budgeted tally the call was made on,
+    // so the share's denominator is still votes + conflicts + alias_unconfirmed.
+    const bool on = budget && budget->on;
+    const Tally budgeted = on ? budgetTally(t_raw, *budget) : Tally{};
+    const Tally& t = on ? budgeted : t_raw;
     using Digest::num;
     std::vector<Digest::Row> r;
     auto add = [&](const char* sec, const std::string& key, const std::string& value, const std::string& n,
@@ -836,7 +947,11 @@ namespace FASTag::AlkylationTags
       const auto& f = cands[static_cast<std::size_t>(k)];
       add("alkt_form", f.name, u(t.votes[static_cast<std::size_t>(k)]), u(binned),
           u(t.votes[static_cast<std::size_t>(k)]) + " spectra vote " + f.name + " (" + num(f.mass) + " Da on C; class " +
-              Alkylation::className(f.cls) + ").");
+              Alkylation::className(f.cls) + ")" +
+              (on && budget->applies[static_cast<std::size_t>(k)]
+                   ? std::string(", counted above the alias budget (budget." + f.name + ")")
+                   : std::string()) +
+              ".");
     }
     for (int k = 0; k < NUM_CANDIDATES; ++k)
     {
@@ -901,6 +1016,52 @@ namespace FASTag::AlkylationTags
         u(t.alias_unconfirmed) + " spectra would vote with a C edge that an alias also reads, with no trace of the alias "
                                  "and without an ion that tells the readings apart (the form's immonium, none of the alias's own immonium "
                                  "ions); they abstain, and count in the share's denominator.");
+    // -alkylation_alias_budget (opt-in): the budget rows; the count rows above are those of the budgeted tally.
+    if (budget && budget->on)
+    {
+      const Budget& b = *budget;
+      add("alkt_form", "alias_budget", num(b.kappa), "-",
+          "Alias budget on (-alkylation_alias_budget " + num(b.kappa) + ", development result only): an exact alias "
+          "that pairs a residue with an unmodified C (budget.<form> rows) is bounded by " + num(b.kappa) +
+          " times the unmodified-C votes above the background; only readings above that bound count, the form rows, "
+          "spectra and alias_unconfirmed above are after the budget, and the call is made on them. Forms with another "
+          "alias that needs a database keep alias_needs_database.");
+      add("alkt_form", "budget.background", num(b.background), "-",
+          "The background is " + num(b.background) + " readings: the median votes, abstentions and alias rejections of "
+          "the forms without an exact alias that are not unmodified C.");
+      add("alkt_form", "budget.unmodified_excess", u(b.unmodified_excess), u(t.votes[UNMODIFIED]),
+          u(b.unmodified_excess) + " unmodified-C votes are above the background.");
+      for (int k = 0; k < NUM_CANDIDATES; ++k)
+      {
+        const auto i = static_cast<std::size_t>(k);
+        const auto& f = cands[i];
+        add("alkt_form", "abstained." + f.name, u(t.abstained_form[i]), u(t.alias_unconfirmed),
+            u(t.abstained_form[i]) + " of the alias_unconfirmed spectra read " + f.name + ".");
+      }
+      for (int k = 0; k < NUM_CANDIDATES; ++k)
+      {
+        const auto i = static_cast<std::size_t>(k);
+        const auto& f = cands[i];
+        const bool any = t.imm_seen[i] > 0;
+        add("alkt_form", "immonium." + f.name,
+            any ? num(std::round(1000.0 * static_cast<double>(t.imm_hit[i]) / static_cast<double>(t.imm_seen[i])) / 1000.0) : "-",
+            u(t.imm_seen[i]),
+            any ? u(t.imm_hit[i]) + " of the " + u(t.imm_seen[i]) + " " + f.name + " readings whose spectrum could hold the C[" +
+                      f.name + "] immonium ion (" + num(immoniumMz(f)) + " m/z) hold it (diagnostic, not used by the call)."
+                : "No " + f.name + " reading has a spectrum that could hold its immonium ion (" + num(immoniumMz(f)) + " m/z).");
+      }
+      for (int k = 0; k < NUM_CANDIDATES; ++k)
+      {
+        const auto i = static_cast<std::size_t>(k);
+        if (!b.applies[i]) continue;
+        const auto& f = cands[i];
+        add("alkt_form", "budget." + f.name, num(std::round(b.budget[i] * 1000.0) / 1000.0), u(b.readings[i]),
+            "Up to " + f3(b.budget[i]) + " of the " + u(b.readings[i]) + " " + f.name +
+                " readings (votes and abstentions) can be the exact alias; they abstain.");
+        add("alkt_form", "counted." + f.name, u(b.counted[i]), u(b.readings[i]),
+            u(b.counted[i]) + " " + f.name + " readings are above the alias budget and count as votes in the call.");
+      }
+    }
 
     // ---- alkylation_tags_call
     const std::string name = c.cls >= 0 ? Alkylation::className(c.cls) : "-";
