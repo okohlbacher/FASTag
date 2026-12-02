@@ -75,6 +75,14 @@ namespace
 
   bool has(const std::string& doc, const std::string& part) { return doc.find(part) != std::string::npos; }
 
+  /// The file URI of this platform's root, without its last '/': "file://" on POSIX, "file:///C:" (the current
+  /// drive) on Windows, where "/data/x" is the path "C:\data\x". Test paths are written POSIX-style.
+  std::string rootUri()
+  {
+    const std::string r = M::fileUriOf("/");
+    return r.substr(0, r.size() - 1);
+  }
+
   std::size_t count(const std::string& doc, const std::string& part)
   {
     std::size_t n = 0;
@@ -271,8 +279,9 @@ namespace
     CHECK(!has(doc, "\"setQualities\""), "no setQualities");
     CHECK(has(doc, "\"name\": \"one/run.mzML\"") && has(doc, "\"name\": \"two/run.mzML\""), "unique names");
     CHECK(has(doc, "\"label\": \"one/run\"") && has(doc, "\"label\": \"two/run\""), "unique labels");
-    CHECK(has(doc, "\"location\": \"file:///data/one/run.mzML\"") && has(doc, "\"location\": \"file:///data/two/run.mzML\""),
-          "locations");
+    CHECK(has(doc, "\"location\": \"" + rootUri() + "/data/one/run.mzML\"") &&
+              has(doc, "\"location\": \"file:///data/two/run.mzML\""),
+          "locations: %s", doc.substr(doc.find("\"location\""), 60).c_str());
     CHECK(count(doc, "\"accession\": \"MS:1000584\"") == 2, "mzML format");
     CHECK(has(doc, "\"value\": \"Q \\\"Exactive\\\" \\\\ HF\\t\""), "model escaped");
     CHECK(has(doc, "\"value\": \"SN\\u0001\""), "serial escaped");
@@ -293,7 +302,11 @@ namespace
 
     // MGF: no metadata, no representation even when one is passed; a path to escape.
     M::Run m;
+#ifdef _WIN32
+    m.path = "/data/a \"q\" b.mgf";  // a backslash separates on Windows
+#else
     m.path = "/data/a \"q\"\\b.mgf";
+#endif
     m.format = M::Format::MGF;
     m.representation = M::Representation::CENTROID;
     m.rows = qcRows(0, 4, {{0, 4}}, "n/a", "n/a", false);
@@ -301,8 +314,14 @@ namespace
     CHECK(err.empty() && balancedJson(mdoc), "MGF document: %s", err.c_str());
     CHECK(has(mdoc, "\"accession\": \"MS:1001062\""), "MGF format");
     CHECK(!has(mdoc, "fileProperties"), "MGF: no fileProperties");
+#ifdef _WIN32
+    CHECK(has(mdoc, "\"name\": \"a \\\"q\\\" b.mgf\""), "name escaped: %s", mdoc.substr(mdoc.find("\"name\""), 40).c_str());
+    CHECK(has(mdoc, "\"location\": \"" + rootUri() + "/data/a%20%22q%22%20b.mgf\""), "location encoded: %s",
+          mdoc.substr(mdoc.find("\"location\""), 60).c_str());
+#else
     CHECK(has(mdoc, "\"name\": \"a \\\"q\\\"\\\\b.mgf\""), "name escaped: %s", mdoc.substr(mdoc.find("\"name\""), 40).c_str());
-    CHECK(has(mdoc, "\"location\": \"file:///data/a%20%22q%22%5Cb.mgf\""), "location encoded");
+    CHECK(has(mdoc, "\"location\": \"" + rootUri() + "/data/a%20%22q%22%5Cb.mgf\""), "location encoded");
+#endif
     CHECK(!has(mdoc, "MS:4000063") && has(mdoc, "MS:4000064") && !has(mdoc, "MS:4000175") && !has(mdoc, "MS:4000169"),
           "unknown charges only: MS:4000064 alone");
 
@@ -367,11 +386,14 @@ namespace
     CHECK(has(doc, "\"name\": \"a\xEF\xBF\xBD.mzML\"") && has(doc, "\"name\": \"a\xEF\xBF\xBD.mzML (2)\"") &&
               count(doc, "\"label\": \"a\xEF\xBF\xBD\"") == 1,
           "sanitized names stay unique");
-    // A POSIX file name that is not UTF-8: replaced, the URI keeps the bytes.
+#ifndef _WIN32
+    // A POSIX file name that is not UTF-8: replaced, the URI keeps the bytes. (Windows file names are UTF-16,
+    // and FASTag's UTF-8 code page turns them into valid UTF-8: no such name reaches the writer there.)
     a.path = "/d/r\xFFun\xC3.mzML";
     doc = M::document({a}, "1.2.3", "2026-12-01T00:00:00Z", err);
     CHECK(has(doc, "\"name\": \"r\xEF\xBF\xBDun\xEF\xBF\xBD.mzML\"") && has(doc, "file:///d/r%FFun%C3.mzML"),
           "invalid UTF-8 replaced in names, kept in the URI");
+#endif
     a.rows = qcRows(1, 2, {{2, 2}}, "Q\xC3\xA9xactive \xF0\x9F\x94\xAC", "n/a", false);  // valid UTF-8 stays
     doc = M::document({a}, "1.2.3", "2026-12-01T00:00:00Z", err);
     CHECK(has(doc, "Q\xC3\xA9xactive \xF0\x9F\x94\xAC"), "valid UTF-8 kept");
@@ -672,6 +694,10 @@ namespace
     CHECK(M::creationDate() == "1970-01-01T00:00:00Z", "epoch 0: %s", M::creationDate().c_str());
     setEnv("SOURCE_DATE_EPOCH", "1764547200");
     CHECK(M::creationDate() == "2025-12-01T00:00:00Z", "epoch: %s", M::creationDate().c_str());
+    // The calendar arithmetic itself (MSVC's gmtime_s stopped at the year 3000).
+    CHECK(M::utcDate(951782400) == "2000-02-29T00:00:00Z" && M::utcDate(32503680000LL) == "3000-01-01T00:00:00Z" &&
+              M::utcDate(4107542399LL) == "2100-02-28T23:59:59Z" && M::utcDate(-1) == "1969-12-31T23:59:59Z",
+          "utcDate: %s %s", M::utcDate(951782400).c_str(), M::utcDate(32503680000LL).c_str());
     setEnv("SOURCE_DATE_EPOCH", "253402300799");
     CHECK(M::creationDate() == "9999-12-31T23:59:59Z", "last date: %s", M::creationDate().c_str());
     setEnv("SOURCE_DATE_EPOCH", "9223372036854775807");  // past 9999: ignored, now

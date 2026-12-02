@@ -2,6 +2,12 @@
 
 ## 1.17.0 (2026-12-01)
 
+- **mzQC on Windows.** The `creationDate` is computed without `gmtime_s`, which on Windows stops at the year 3000
+  (a `SOURCE_DATE_EPOCH` up to 9999-12-31 now gives that date, not 1970). File URIs from Windows paths were already
+  right (`file:///C:/...`, UNC `file://server/share/...`); `mzqc_test` had assumed POSIX paths and now checks the
+  Windows spelling. The Windows CI test job installs uv and runs `mzqc_cli_test` (pymzqc validation and the
+  independent read-back) instead of skipping it.
+
 - **Run QC: the ion current (qc_version 4).** With `-qc_out` FASTag now also reads the peaks of every MS1 scan
   and reports, at the end of the TSV, `tic_area_ms1`, `tic_area_ms2`, `tic_area` (every spectrum together),
   `base_peak_intensity_max` and the median half-TIC per level (`half_tic_median_ms1/_ms2`); the mzQC file adds
