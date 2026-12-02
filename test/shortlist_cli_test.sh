@@ -49,9 +49,14 @@ trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 PY="${FASTAG_PYTHON:-python3}"
 "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 9))' 2>/dev/null || PY=""
-# canon FILE: the file with dates and random XML ids masked (tools/baseline_canon.py)
-canon() { "$PY" "$SRC/tools/baseline_canon.py" "$1" "$2"; }
+# canon FILE FASTAG_VERSION [OPENMS_VERSION]: the file with dates, versions and random XML ids masked
+# (tools/baseline_canon.py)
+canon() { "$PY" "$SRC/tools/baseline_canon.py" "$@"; }
 VERSION=$("$BIN" --help 2>&1 | sed -n 's/^Version: \([^ ]*\).*/\1/p' | head -1)
+# The OpenMS version a binary reports ("Version: 1.17.0 (OpenMS 3.7.0-...)"): a baseline built against
+# another OpenMS writes another one into the mzIdentML's AnalysisSoftware.
+oms() { "$1" --help 2>&1 | tr -d '\r' | sed -n 's/^Version: [^ ]* (OpenMS \([^)]*\)).*/\1/p' | head -1; }
+OMS=$(oms "$BIN")
 
 # The fixture's MS2 is ion trap.
 ARGS=(-in "$IN" -recon_fasta "$DB" -tag_length 4 -extension 1 -fragment_tolerance 0.5
@@ -146,16 +151,17 @@ fi
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   [ -n "$PY" ] || fail "FASTAG_BASELINE_BIN set but no Python >= 3.9 for the masked compare"
   BV=$("$FASTAG_BASELINE_BIN" --help 2>&1 | sed -n 's/^Version: \([^ ]*\).*/\1/p' | head -1)
+  BOMS=$(oms "$FASTAG_BASELINE_BIN")
   run "$TMP/base" "$FASTAG_BASELINE_BIN" "${SHARED[@]}" -recon_id_out ids.idXML -threads 2
   run "$TMP/basez" "$FASTAG_BASELINE_BIN" "${SHARED[@]}" -recon_id_out ids.mzid -threads 2
   for f in t.tsv r.tsv d.tsv m.tsv ids.idXML; do
-    canon "$TMP/base/$f" "$BV" > "$TMP/base.canon"; canon "$TMP/b/$f" "$VERSION" > "$TMP/cand.canon"
+    canon "$TMP/base/$f" "$BV" "$BOMS" > "$TMP/base.canon"; canon "$TMP/b/$f" "$VERSION" "$OMS" > "$TMP/cand.canon"
     cmp -s "$TMP/base.canon" "$TMP/cand.canon" && continue
     # -delta_out appended columns in 1.15.2: against a baseline older than 1.16.0 its columns are compared.
     [ "$f" = d.tsv ] && bc_legacy && bc_columns "$TMP/base.canon" "$TMP/cand.canon" > /dev/null && continue
     fail "$f differs from the baseline binary"
   done
-  [ "$(canon "$TMP/basez/ids.mzid" "$BV")" = "$(canon "$TMP/bz/ids.mzid" "$VERSION")" ] || fail "mzid differs from the baseline binary"
+  [ "$(canon "$TMP/basez/ids.mzid" "$BV" "$BOMS")" = "$(canon "$TMP/bz/ids.mzid" "$VERSION" "$OMS")" ] || fail "mzid differs from the baseline binary"
 elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
   fail "FASTAG_BASELINE_REQUIRED=1 but FASTAG_BASELINE_BIN is not set"
 else

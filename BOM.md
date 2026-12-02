@@ -12,7 +12,7 @@ bundles redistribute is under "Desktop app bundles" below.
 
 | Component | Version | Licence | Why | Linkage |
 |---|---|---|---|---|
-| [OpenMS](https://www.openms.de) | ≥ 3.7 (develop `70cebcd144`) | BSD-3-Clause | mzML, mzPeak and FASTA I/O, residue chemistry, physical constants, spectrum data structures, TOPP application framework (`OpenMS_CLI`) | dynamic |
+| [OpenMS](https://www.openms.de) | ≥ 3.7 (develop `db4a504491` + the mzQC reader, OpenMS/OpenMS#11039: `d5fbf2d903`) | BSD-3-Clause | mzML, mzPeak and FASTA I/O, residue chemistry, physical constants, spectrum data structures, TOPP application framework (`OpenMS_CLI`) | dynamic |
 | [Boost.Math](https://www.boost.org) | ≥ 1.81 | BSL-1.0 | chi-squared and hypergeometric distributions | header-only |
 | [zlib](https://zlib.net) | the one OpenMS links (1.3.2 in CI) | Zlib | inflating zlib-compressed mzML peak arrays in the direct decoder | dynamic |
 | [zstd](https://facebook.github.io/zstd/) | the one OpenMS links (1.5.7 in CI) | BSD-3-Clause (dual with GPL-2.0) | the packed taxonomy index (`tax_k7.ftz`, `src/TaxIndex.cpp`, `buildtaxdb --pack`) | dynamic |
