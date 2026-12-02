@@ -1180,6 +1180,13 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Join the identifications one to one: exact spectrum ids only, and refuse a file that does not belong to this run.'
     }
   },
+  census_mirror_check: {
+    section: 'Identifiability, advanced',
+    depends: [CENSUS_OFF, { on: 'fasta', note: 'the database gives the tags their orientation' }],
+    help: {
+      text: 'With a database: when two tags of a spectrum read the same residues as mirror images (a near-palindromic stretch read once as a y and once as a b series), count the residues covered as a lower bound instead of counting them twice. Experimental: off by default until tested on held-out data.'
+    }
+  },
   census_score: {
     section: 'Identifiability',
     label: 'Identifiability score',

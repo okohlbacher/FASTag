@@ -40,6 +40,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <map>
 #include <random>
 #include <string>
 #include <vector>
@@ -736,6 +737,144 @@ int main(int argc, char** argv)
           "max_tags row: %s %s '%s'", mt.section.c_str(), mt.value.c_str(), mt.description.c_str());
     CHECK(C::maxTagsRow(0, 1).value == "0", "max_tags 0");
     std::printf("8. census 2: max_len, res_cover, max_tags\n");
+  }
+
+  {
+    // 9. -census_mirror_check: two database-oriented tags placing the same
+    // residues as mirror images (PXD000001 scan 5647, AALESTLAAITESLK).
+    using Spans = std::vector<std::pair<double, double>>;
+    const std::string pep = "AALESTLAAITESLK";
+    const std::map<char, double> mono = {{'A', 71.03711}, {'L', 113.08406}, {'I', 113.08406}, {'E', 129.04259},
+                                         {'S', 87.03203},  {'T', 101.04768}, {'K', 128.09496}};
+    std::vector<double> P(1, 229.16293);  // TMT6plex on the N-terminus
+    for (char c : pep) P.push_back(P.back() + mono.at(c));
+    const double axis = P.back() + 229.16293;  // and on the K
+    // Residues i..j (1-based) where they are, and at their mirror image.
+    const auto at = [&](std::size_t i, std::size_t j) {
+      Spans s;
+      for (std::size_t r = i; r <= j; ++r) s.emplace_back(P[r - 1], P[r]);
+      return s;
+    };
+    const auto mirrored = [&](std::size_t i, std::size_t j) {
+      Spans s = at(i, j);
+      for (auto& sp : s) sp = {axis - sp.second, axis - sp.first};
+      return s;
+    };
+    const auto blocks = [&](Spans& all, const std::vector<std::pair<Spans, bool>>& tags, double ax) {
+      std::vector<C::SpanBlock> b;
+      for (const auto& [s, known] : tags)
+      {
+        C::SpanBlock k;
+        k.first = all.size();
+        all.insert(all.end(), s.begin(), s.end());
+        k.last = all.size();
+        k.axis = ax;
+        k.known = known;
+        k.tol = 0.05;
+        b.push_back(k);
+      }
+      return b;
+    };
+    {
+      // The b read of residues 1-10 (exact) and the forward read of 1-9 placed at its mirror image.
+      Spans all;
+      const auto b = blocks(all, {{at(1, 10), true}, {mirrored(1, 9), true}}, axis);
+      CHECK(C::mirrorConflict(all, b), "the scan 5647 pair is not a mirror conflict");
+      Spans cnt = all;
+      CHECK(C::resCoverLowerBound(cnt, 10) > pep.size(), "unfolded, the pair does not over-count (%zu)",
+            C::resCoverLowerBound(cnt, 10));
+      for (const auto& k : b) C::foldResidueSpans(all, k.first, k.last, k.axis);
+      const std::size_t folded = C::resCoverLowerBound(all, 10);
+      CHECK(folded >= 10 && folded <= pep.size(), "folded, the pair gives res_cover %zu", folded);
+    }
+    {
+      // A b and a y read of the same residues, both right: no conflict.
+      Spans all;
+      const auto b = blocks(all, {{at(3, 12), true}, {at(3, 12), true}, {at(1, 10), true}}, axis);
+      CHECK(!C::mirrorConflict(all, b), "a b/y pair of the same residues is a mirror conflict");
+    }
+    {
+      // An unresolved tag, or a tag of another hypothesis (axis), takes no part.
+      Spans all;
+      auto b = blocks(all, {{at(1, 10), true}, {mirrored(1, 9), false}}, axis);
+      CHECK(!C::mirrorConflict(all, b), "an unresolved tag takes part in the mirror check");
+      b[1].known = true;
+      b[1].axis = axis + 50;
+      CHECK(!C::mirrorConflict(all, b), "tags of two hypotheses take part in the mirror check");
+    }
+    {
+      // A mirror image off by more than the tolerance is another stretch
+      // (residueCover's midpoint test would still call it the same residues).
+      Spans all;
+      Spans off = mirrored(1, 9);
+      for (auto& sp : off) sp = {sp.first + 5.0, sp.second + 5.0};
+      const auto b = blocks(all, {{at(1, 10), true}, {off, true}}, axis);
+      CHECK(!C::mirrorConflict(all, b), "a mirror image 5 Da off is a mirror conflict");
+    }
+    CHECK(std::fabs(C::boundaryTolerance(20, true, 2000, 2) - 0.08) < 1e-12, "boundary tolerance at 20 ppm: %g",
+          C::boundaryTolerance(20, true, 2000, 2));
+    CHECK(std::fabs(C::boundaryTolerance(0.5, false, 2000, 2) - 2.0) < 1e-12, "boundary tolerance at 0.5 Da, 2+: %g",
+          C::boundaryTolerance(0.5, false, 2000, 2));
+    {
+      // One mirrored residue is not enough (min_res 2), two are.
+      Spans all;
+      const auto b = blocks(all, {{at(1, 1), true}, {mirrored(1, 1), true}}, axis);
+      CHECK(!C::mirrorConflict(all, b), "one mirrored residue is a mirror conflict");
+      Spans all2;
+      const auto b2 = blocks(all2, {{at(1, 2), true}, {mirrored(1, 2), true}}, axis);
+      CHECK(C::mirrorConflict(all2, b2), "two mirrored residues are not a mirror conflict");
+    }
+    {
+      // Review r1 (kimi): folding can raise residueCover (5 placed, 6 folded);
+      // mirrorFoldedCover never goes above the count as placed.
+      const double ax = 1235.55458;
+      Spans all = {{863.41122, 920.43268}, {750.32716, 863.41122}, {564.24785, 750.32716}, {427.18894, 564.24785},
+                   {485.22742, 671.30673}, {671.30673, 808.36564}, {808.36564, 911.37483}, {911.37483, 1039.43341}};
+      std::vector<C::SpanBlock> b(2);
+      b[0].first = 0; b[0].last = 4; b[1].first = 4; b[1].last = 8;
+      for (auto& k : b) { k.axis = ax; k.known = true; k.tol = 0.05; }
+      CHECK(C::mirrorConflict(all, b), "the review's increase case is not a mirror conflict");
+      Spans placed = all;
+      const std::size_t before = C::resCoverLowerBound(placed, 4);
+      Spans folded = all;
+      for (const auto& k : b) C::foldResidueSpans(folded, k.first, k.last, k.axis);
+      const std::size_t raw = C::resCoverLowerBound(folded, 4);
+      const std::size_t got = C::mirrorFoldedCover(all, b, 4);
+      CHECK(raw > before, "the review's case no longer raises the folded count (%zu -> %zu): pick another", before, raw);
+      CHECK(got == before, "mirrorFoldedCover %zu, placed %zu, folded %zu", got, before, raw);
+    }
+    {
+      // Known limit (review r1, kimi): LTDMMDVP is a mass mirror (DMMD, LT =
+      // VP + H2O): TDMM (y, residues 2-5) and the b read MDVP (residues 5-8),
+      // both right, conflict; the fold under-counts but stays <= as placed.
+      const std::map<char, double> mm = {{'L', 113.08406}, {'T', 101.04768}, {'D', 115.02694}, {'M', 131.04049},
+                                         {'V', 99.06841},  {'P', 97.05276}};
+      const std::string q = "LTDMMDVP";
+      std::vector<double> Q(1, 0.0);
+      for (char c : q) Q.push_back(Q.back() + mm.at(c));
+      const double ax = Q.back() + 18.010565;
+      Spans all;
+      for (std::size_t r = 2; r <= 5; ++r) all.emplace_back(Q[r - 1], Q[r]);
+      for (std::size_t r = 5; r <= 8; ++r) all.emplace_back(Q[r - 1], Q[r]);
+      std::vector<C::SpanBlock> b(2);
+      b[0].first = 0; b[0].last = 4; b[1].first = 4; b[1].last = 8;
+      for (auto& k : b) { k.axis = ax; k.known = true; k.tol = 0.05; }
+      CHECK(C::mirrorConflict(all, b), "the LTDMMDVP known limit changed: update the doc in Census.h");
+      Spans placed = all;
+      const std::size_t before = C::resCoverLowerBound(placed, 4);
+      CHECK(before == 7 && C::mirrorFoldedCover(all, b, 4) <= before, "LTDMMDVP: placed %zu", before);
+    }
+    C::Tally t;
+    C::Row r;
+    r.status = C::Status::PLACED;
+    r.mirror_folded = true;
+    t.add(r);
+    r.mirror_folded = false;
+    t.add(r);
+    const FASTag::Digest::Row mf = C::mirrorFoldedRow(t);
+    CHECK(mf.section == "census" && mf.key == "mirror_folded" && mf.value == "1" && mf.n == "2",
+          "mirror_folded row: %s %s %s %s", mf.section.c_str(), mf.key.c_str(), mf.value.c_str(), mf.n.c_str());
+    std::printf("9. -census_mirror_check: mirror conflicts fold the spectrum\n");
   }
 
   std::printf(failures ? "\n%d FAILURES\n" : "\nall checks passed\n", failures);
