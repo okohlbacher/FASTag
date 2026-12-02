@@ -1334,6 +1334,11 @@ kbd { font-family: var(--font-mono); font-size: var(--text-xs); color: var(--mut
 .overview .tile.tone-off .tile-value, .overview .tile.tone-nocall .tile-value { color: var(--muted-foreground); }
 .overview .tile.tone-low .tile-value { color: var(--flag-text); }
 .overview .tile .tile-value.muted { color: var(--muted-foreground); }
+/* The Run QC row: smaller cards, one line of value; "estimate, opt-in" as an outlined label, not a colour. */
+.overview ul.tiles-qc { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); gap: var(--space-2); }
+.overview .tile-qc .tile-value { font-size: 1rem; }
+.overview .tile-qc .tile-note { flex: none; }
+.overview .tile-badge { align-self: flex-start; margin: 0; padding: 0 var(--space-2); border: 1px solid var(--border); border-radius: var(--radius-md); font-size: var(--text-xs); color: var(--muted-foreground); }
 .overview .tile button { align-self: flex-start; }
 /* A tile with a detail tab is a link to it (tileLinks.ts): the label is the
    button, the whole card takes the click, a chevron says it leads on. */

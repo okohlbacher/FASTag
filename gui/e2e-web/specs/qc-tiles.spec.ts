@@ -1,10 +1,13 @@
-// Run QC tiles on the Overview (PLAN-qc-clarity step 4), after
-// tile-links.spec.ts: the QC report's values are tiles of the Overview,
-// each says what the QC page says, and a click or Enter opens the QC tab.
+// The Run QC row on the Overview (PLAN-qc-clarity step 4), after
+// tile-links.spec.ts: the QC report's values are tiles of one row, each says
+// what the QC page says, a click or Enter opens the QC tab at its section, a
+// missing value says why, and nothing is coloured as good or poor (owner
+// decision 2). Both themes at 1024 x 700.
 import type { Page } from '@playwright/test'
 import { test, expect, openApp, chooseTask, toStep } from './fixtures'
 
-const tile = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
+const row = (page: Page) => page.getByRole('list', { name: 'Run QC' })
+const tile = (page: Page, name: string) => row(page).getByRole('region', { name, exact: true })
 /// The value of a tile of the QC page's summary strip.
 const qcValue = (page: Page, label: string) => page.locator('.qc-tiles .stat', { has: page.locator('dt', { hasText: new RegExp(`^${label}$`) }) }).locator('dd').first()
 
@@ -19,29 +22,83 @@ async function runQc(page: Page): Promise<void> {
   await page.getByRole('tab', { name: 'Overview' }).click()
 }
 
-test('the QC values are Overview tiles with the values of the QC page', async ({ page }) => {
+test('the QC values are one row of tiles, with the values of the QC page', async ({ page }) => {
   await runQc(page)
+  for (const name of ['Strong tag (E ≤ 0.01)', 'Precursor charge', 'Instrument', 'Spectrum type', 'Ion current', 'Isobaric kit', 'Redundancy']) await expect(tile(page, name), name).toBeVisible()
   const want: Record<string, string> = {}
-  for (const name of ['Strong tag (E ≤ 0.01)', 'Isobaric kit', 'Redundancy']) want[name] = ((await tile(page, name).locator('.tile-value').textContent()) ?? '').trim()
-  await expect(tile(page, 'Top charge')).toBeVisible()
+  for (const name of ['Isobaric kit', 'Redundancy']) want[name] = ((await tile(page, name).locator('.tile-value').textContent()) ?? '').trim()
+  const tagged = ((await tile(page, 'Strong tag (E ≤ 0.01)').locator('.tile-value').textContent()) ?? '').trim()
   await page.getByRole('tab', { name: 'QC' }).click()
-  for (const [name, v] of Object.entries(want)) await expect(qcValue(page, name.replace(/[()]/g, '\\$&')), name).toHaveText(v)
+  for (const [name, v] of Object.entries(want)) await expect(qcValue(page, name), name).toHaveText(v)
+  // The row says the share; the page adds the count in brackets.
+  await expect(qcValue(page, 'Strong tag \\(E ≤ 0.01\\)')).toHaveText(new RegExp(`^${tagged.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`))
 })
 
-test('a click on a QC tile opens the QC tab', async ({ page }) => {
+test('a click on a tile opens the QC tab at its section, with focus on the heading', async ({ page }) => {
   await runQc(page)
-  for (const name of ['Isobaric kit', 'Redundancy', 'Top charge', 'Strong tag (E ≤ 0.01)']) {
+  for (const [name, id] of [['Precursor charge', 'qc-sec-charge'], ['Isobaric kit', 'qc-sec-reporters'], ['Strong tag (E ≤ 0.01)', 'qc-sec-spectra'], ['Instrument', 'qc-sec-summary']] as const) {
     await expect(tile(page, name).locator('.chev-icon')).toHaveCount(1)
     await tile(page, name).locator('.tile-value').click()
     await expect(page.getByRole('tab', { name: 'QC' })).toHaveAttribute('aria-selected', 'true')
-    await expect(page.locator('#tabpanel :focus')).toHaveCount(1)
+    await expect(page.locator(`#${id}`), name).toBeFocused()
     await page.getByRole('tab', { name: 'Overview' }).click()
   }
 })
 
-test('the keyboard: Enter on the Isobaric kit link opens QC', async ({ page }) => {
+test('the keyboard: Tab reaches each tile\'s link, Enter opens QC', async ({ page }) => {
   await runQc(page)
-  await tile(page, 'Isobaric kit').getByRole('button', { name: 'Isobaric kit: open the QC tab' }).press('Enter')
+  const link = tile(page, 'Isobaric kit').getByRole('button', { name: 'Isobaric kit: open the QC tab' })
+  await link.focus()
+  await expect(link).toBeFocused()
+  await page.keyboard.press('Enter')
   await expect(page.getByRole('tab', { name: 'QC' })).toHaveAttribute('aria-selected', 'true')
-  await expect(page.locator('#tabpanel :focus')).toHaveCount(1)
+  await expect(page.locator('#qc-sec-reporters')).toBeFocused()
+})
+
+test('a value the report does not give says why, in the tile and its tooltip', async ({ page }) => {
+  await runQc(page)
+  const t = tile(page, 'Ion current')
+  await expect(t.locator('.tile-value')).toHaveText('n/a')
+  await expect(t.locator('.tile-note')).toHaveText('not in this report')
+  await expect(t).toHaveAttribute('title', /no ion current rows/)
+})
+
+test('no tile is coloured as good or poor, and the text is legible in both themes at 1024 x 700', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 700 })
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    await runQc(page)
+    const r = row(page)
+    await expect(r).toBeVisible()
+    // The row fits the window: no horizontal scrolling.
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    const colours = await r.locator('.tile-value:not(.muted)').evaluateAll((els) => els.map((e) => getComputedStyle(e).color))
+    expect(new Set(colours).size, `${scheme}: one value colour for every tile`).toBe(1)
+    // WCAG contrast of the value, the label and the note against the card.
+    const ratios = await r.locator('.tile').first().evaluate((card) => {
+      const lum = (c: string): number => {
+        const m = /rgba?\(([^)]+)\)/.exec(c)![1].split(/[ ,/]+/).map(Number)
+        const [rr, gg, bb] = m.slice(0, 3).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
+        return 0.2126 * rr + 0.7152 * gg + 0.0722 * bb
+      }
+      const bg = lum(getComputedStyle(card).backgroundColor)
+      const ratio = (sel: string): number => {
+        const f = lum(getComputedStyle(card.querySelector(sel)!).color)
+        return (Math.max(f, bg) + 0.05) / (Math.min(f, bg) + 0.05)
+      }
+      return { value: ratio('.tile-value'), label: ratio('.tile-label'), note: ratio('.tile-note') }
+    })
+    for (const [what, v] of Object.entries(ratios)) expect(v, `${scheme} ${what}`).toBeGreaterThanOrEqual(4.5)
+    const na = await r.locator('.tile-value.muted').first().evaluate((el) => {
+      const lum = (c: string): number => {
+        const m = /rgba?\(([^)]+)\)/.exec(c)![1].split(/[ ,/]+/).map(Number)
+        const [rr, gg, bb] = m.slice(0, 3).map((v) => { const s = v / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 })
+        return 0.2126 * rr + 0.7152 * gg + 0.0722 * bb
+      }
+      const f = lum(getComputedStyle(el).color)
+      const b = lum(getComputedStyle(el.closest('.tile')!).backgroundColor)
+      return (Math.max(f, b) + 0.05) / (Math.min(f, b) + 0.05)
+    })
+    expect(na, `${scheme} n/a value`).toBeGreaterThanOrEqual(4.5)
+  }
 })

@@ -36,8 +36,6 @@ describe('tileTarget', () => {
     expect(tileTarget(t('alkylation'), all)).toEqual({ tab: 'digest', sections: ['dg-alk', 'dg-gap'] })
     expect(tileTarget(t('genus'), all)).toEqual({ tab: 'species' })
     expect(tileTarget(t('glyco', 'figure'), all)).toEqual({ tab: 'glyco' })
-    expect(tileTarget(t('qc-tagged', 'figure'), all)).toEqual({ tab: 'qc' })
-    expect(tileTarget(t('qc-charge', 'figure'), all)).toEqual({ tab: 'qc', sections: [QC_SECTION.charge] })
     expect(tileTarget(t('spectra', 'figure'), all)).toEqual({ tab: 'qc', sections: [QC_SECTION.spectra] })
     for (const id of ['ident-score', 'identified', 'candidates', 'tagged']) expect(tileTarget(t(id, 'figure'), all)?.tab).toBe('triage')
     expect(tileTarget(t('topshift', 'nocall'), all)?.tab).toBe('recon')

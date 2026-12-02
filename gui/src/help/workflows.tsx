@@ -163,6 +163,16 @@ export const WORKFLOWS: HelpPage = {
             seen are dimmed. Every other value of the report is under <strong>All values</strong>, with a filter.
           </p>
           <p>
+            <strong>Run QC on the Overview.</strong> The Overview shows a row of Run QC tiles, the numbers to look at
+            first: the share of MS2 with a strong tag, the two most frequent precursor charges, the instrument with its
+            serial number, whether the spectra are profile or centroided, the ion current, and, when the report has
+            them, the isobaric kit and redundancy. A tile opens its section of the QC tab (a button in its heading, or a
+            click on the tile). A value the report does not give reads n/a, with the reason on the tile and in its
+            tooltip. The row names no good or poor range. When the PSM estimate is switched on, its tile says
+            &quot;estimate, opt-in&quot; and shows the 90 % interval and whether its calibration is a development
+            one.
+          </p>
+          <p>
             <strong>No verdict.</strong> The QC tab gives no good or poor verdict: no threshold for one has been
             validated. For context, README.md (Run QC, Tag yield) reports the tag yield of profile and centroided
             conversions of the same runs (PXD000561 and PXD000865): 0.7–10 % from profile MS2, 25–78 % from centroided

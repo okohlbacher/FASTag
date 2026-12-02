@@ -7,11 +7,17 @@
 import { describe, expect, it } from 'vitest'
 import qcTsv from '../fixtures/cli-1.15/ecoli_ms2_small_0.3da.qc.tsv?raw'
 import shortlistTsv from '../fixtures/cli-1.15/ecoli_ms2_small_0.3da.shortlist.tsv?raw'
-import { buildOverview, qcFacts, reportRank, shortlistFacts, shownTiles, topShift, type Overview, type Tile } from './overview'
+import { buildOverview, qcFacts, reportRank, shortlistFacts, shownRunQc, shownTiles, topShift, type Overview, type Tile } from './overview'
 import type { SpeciesReport } from '../types'
+import type { RunQcTile } from './runQcTiles'
 
 const LOG = ['139 MS2 spectra, 2028 tags']
 const base = { log: LOG, reports: [], species: null, census: null, instrument: null }
+const rq = (o: Overview, id: string): RunQcTile => {
+  const t = o.runQc.find((x) => x.id === id)
+  if (!t) throw new Error(`no Run QC tile ${id}`)
+  return t
+}
 const tile = (o: Overview, id: string): Tile | undefined => [...o.figures, ...o.calls].find((t) => t.id === id)
 
 const QC_WITH_INSTRUMENT = qcTsv.replace(
@@ -25,17 +31,24 @@ const COUNTS = 'key\tvalue\nms2_read\t139\nms2_tagged\t100\nms2_placed\t61\nchec
 describe('the Overview of Run QC', () => {
   it('names the instrument, serial and start time from the QC report', () => {
     const o = buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: QC_WITH_INSTRUMENT })
-    expect(tile(o, 'instrument')).toMatchObject({ value: 'Orbitrap Exploris 480', tone: 'figure' })
-    expect(tile(o, 'instrument')!.note).toMatch(/QC report.*serial MA10001.*started 2024-01-02/)
+    const t = rq(o, 'rq-instrument')
+    expect(t).toMatchObject({ value: 'Orbitrap Exploris 480' })
+    expect(t.sub).toMatch(/serial MA10001.*started 2024-01-02/)
     expect(qcFacts(QC_WITH_INSTRUMENT)!.instrument).toBe('Orbitrap Exploris 480')
+    // The row says it: it is not a figure as well.
+    expect(o.figures.some((f) => f.id === 'instrument')).toBe(false)
   })
 
-  it('shows its tag yield and top charge, and no suggested settings of defaults alone', () => {
+  it('shows its tag yield and charge mix in the Run QC row, and no suggested settings of defaults alone', () => {
     const o = buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: qcTsv })
-    expect(tile(o, 'qc-tagged')!.value).toBe('18.7 % (26)')
-    expect(tile(o, 'qc-charge')!.value).toBe('2+ (69.8 %)')
+    expect(rq(o, 'rq-tagged').value).toBe('18.7 %')
+    expect(rq(o, 'rq-tagged').sub).toBe('26 of 139 MS2 spectra')
+    expect(rq(o, 'rq-charge').value).toMatch(/^2\+ 69\.8 %/)
     const shown = shownTiles(o, { qc_out: '/d/a.qc.tsv' })
-    expect(shown.figures.map((t) => t.id)).toEqual(['spectra', 'instrument', 'tags', 'qc-tagged', 'qc-charge', 'qc-kit', 'qc-redundancy'])
+    expect(shown.figures.map((t) => t.id)).toEqual(['spectra', 'tags'])
+    expect(shownRunQc(o, { qc_out: '/d/a.qc.tsv' }).map((t) => t.id)).toEqual(['rq-tagged', 'rq-charge', 'rq-instrument', 'rq-type', 'rq-ion', 'rq-kit', 'rq-redundancy'])
+    // A run that did not ask for the QC report has no row.
+    expect(shownRunQc(o, { digest_out: 'd' })).toEqual([])
     expect(o.measured).toBe(false)
     // The acquisition line is short; its reasoning is a detail.
     for (const c of o.checks) expect(c.text.length).toBeLessThan(140)
@@ -45,19 +58,23 @@ describe('the Overview of Run QC', () => {
 describe('Run QC tiles on the Overview (PLAN-qc-clarity step 4)', () => {
   it('the isobaric kit and the redundancy as the QC page says them', () => {
     const o = buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: qcTsv })
-    expect(tile(o, 'qc-kit')).toMatchObject({ label: 'Isobaric kit', value: 'None seen', tone: 'nocall' })
-    expect(tile(o, 'qc-redundancy')!.value).toMatch(/^\d+\.\d %$/)
-    expect(tile(o, 'qc-redundancy')!.note).toMatch(/QC report/)
+    expect(rq(o, 'rq-kit')).toMatchObject({ label: 'Isobaric kit', value: 'None seen' })
+    expect(rq(o, 'rq-redundancy').value).toMatch(/^\d+\.\d %$/)
   })
-  it('a kit call of qc_version 3 is a call', () => {
+  it('a kit call of qc_version 3 is the kit', () => {
     const v3 = qcTsv.replace(/\nqc\treporter_compatible_kits[^\n]*/, '\nqc\treporter_kit\ttmt6plex\t100\tThe kit.\nqc\treporter_kit_candidates\ttmt6plex\t-\tCandidates.')
-    expect(tile(buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: v3 }), 'qc-kit')).toMatchObject({ value: 'TMT 6-plex', tone: 'call' })
+    expect(rq(buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: v3 }), 'rq-kit')).toMatchObject({ value: 'TMT 6-plex' })
   })
   it('a report without reporter or redundancy rows has neither tile', () => {
     const bare = qcTsv.split('\n').filter((l) => !/\t(reporter_|redundancy_)/.test(l)).join('\n')
     const o = buildOverview({ ...base, params: { qc_out: '/d/a.qc.tsv' }, qc: bare })
-    expect(tile(o, 'qc-kit')).toBeUndefined()
-    expect(tile(o, 'qc-redundancy')).toBeUndefined()
+    expect(o.runQc.find((t) => t.id === 'rq-kit')).toBeUndefined()
+    expect(o.runQc.find((t) => t.id === 'rq-redundancy')).toBeUndefined()
+  })
+  it('a run without a QC report has no row, and keeps its instrument figure', () => {
+    const o = buildOverview({ ...base, params: { digest_out: 'd' } })
+    expect(o.runQc).toEqual([])
+    expect(o.figures.some((f) => f.id === 'instrument')).toBe(true)
   })
 })
 

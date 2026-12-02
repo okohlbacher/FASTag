@@ -8,7 +8,8 @@ import { useEffect, useRef, useState, type JSX, type MouseEvent } from 'react'
 import { baseName } from '../digestReport'
 import { IconChevron } from '../icons'
 import type { Tab } from '../app/viewStore'
-import { leadTiles, settingWords, shownTiles, type Overview, type Tile, type TileAction } from './overview'
+import { leadTiles, settingWords, shownRunQc, shownTiles, type Overview, type Tile, type TileAction } from './overview'
+import type { RunQcTile } from './runQcTiles'
 import { TAB_LABEL, tileTarget, type TileTarget } from './tileLinks'
 import { PRODUCTS } from '../setup/products'
 import { PARAM_BY_NAME, humanName } from '../paramLayout'
@@ -119,6 +120,37 @@ function TileView({ t, busy, actionable, onAction, to, onOpen }: TileProps): JSX
   )
 }
 
+/// A Run QC tile: a measurement of the run, no verdict (owner decision 2),
+/// so no tone beyond "not given", which is muted. It opens the QC tab at its
+/// section.
+function QcTileView({ t, to, onOpen }: { t: RunQcTile; to: TileTarget | null; onOpen?(to: TileTarget): void }): JSX.Element {
+  const open = to && onOpen ? () => onOpen(to) : null
+  function onClick(e: MouseEvent<HTMLElement>): void {
+    if (!open || (e.target as HTMLElement).closest('button, a, details, summary')) return
+    if (window.getSelection()?.toString()) return
+    open()
+  }
+  return (
+    <li>
+      <section className={`tile tone-figure tile-qc${t.na ? ' na' : ''}`} data-link={open ? '' : undefined} data-tile={t.id} aria-label={t.label} title={t.title} onClick={open ? onClick : undefined}>
+        <h3 className="tile-label">
+          {open && to ? (
+            <button type="button" className="tile-open" onClick={open} aria-label={`${t.label}: open the ${TAB_LABEL[to.tab]} tab`}>
+              {t.label}
+              <IconChevron size={10} />
+            </button>
+          ) : (
+            t.label
+          )}
+        </h3>
+        <p className={`tile-value${t.na ? ' muted' : ''}`}>{t.value}</p>
+        {t.badge && <p className="tile-badge">{t.badge}</p>}
+        {t.sub && <p className="tile-note">{t.sub}</p>}
+      </section>
+    </li>
+  )
+}
+
 export default function OverviewPanel({ overview: o, input, busy, onAction, actionable = true, params, workflow, workflowId, missing = [], tabs = [], onOpen }: OverviewPanelProps): JSX.Element {
   const [copied, setCopied] = useState<'yes' | 'no' | null>(null)
   const revision = useRef(0)
@@ -128,6 +160,20 @@ export default function OverviewPanel({ overview: o, input, busy, onAction, acti
   }, [input, o.copyText])
   const shown = params ? shownTiles(o, params) : { figures: o.figures, calls: o.calls }
   const tiles = leadTiles(shown, workflowId)
+  const qcRow = shownRunQc(o, params)
+  // Run QC's own result comes first; elsewhere the row follows the run's figures.
+  const qcFirst = workflowId === 'run-qc'
+  const qcTarget = (t: RunQcTile): TileTarget | null => (tabs.includes('qc') ? { tab: 'qc', sections: [t.section] } : null)
+  const qcList = qcRow.length > 0 && (
+    <>
+      <p className="tiles-head">Run QC</p>
+      <ul className="tiles tiles-qc" aria-label="Run QC">
+        {qcRow.map((t) => (
+          <QcTileView key={t.id} t={t} to={qcTarget(t)} onOpen={onOpen} />
+        ))}
+      </ul>
+    </>
+  )
   async function copy(): Promise<void> {
     const started = revision.current
     try {
@@ -175,11 +221,13 @@ export default function OverviewPanel({ overview: o, input, busy, onAction, acti
           <p className="tiles-head">Run</p>
         </>
       )}
+      {qcFirst && qcList}
       <ul className="tiles" aria-label="Key figures">
         {tiles.figures.slice(tiles.lead ?? 0).map((t) => (
           <TileView key={t.id} t={t} busy={busy} actionable={actionable} onAction={onAction} to={tileTarget(t, tabs)} onOpen={onOpen} />
         ))}
       </ul>
+      {!qcFirst && qcList}
       {tiles.calls.length > 0 && (
       <ul className="tiles" aria-label="Calls">
         {tiles.calls.map((t) => (

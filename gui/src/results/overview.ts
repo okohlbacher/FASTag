@@ -19,8 +19,9 @@ import { alkylationExtension, alkylationTagOnly, alkylationShipped, alkylationSh
 import { longestSeed } from '../paramLayout'
 import { noOrganismReason, speciesLowEvidence, suggestedOrganism } from './speciesRule'
 import { bestShiftName } from './shiftName'
-import { kitCallOf, unassessedKits } from './calls'
-import { noKitNote, profileLine, shortTime, type SpectrumTypes } from './qcModel'
+import { profileLine, shortTime, type SpectrumTypes } from './qcModel'
+import { keyRows, qcKit } from './qcReport'
+import { runQcTiles, type RunQcTile } from './runQcTiles'
 import {
   alkylationCall,
   censusFacts,
@@ -86,6 +87,8 @@ export interface Suggestion {
 }
 
 export interface Overview {
+  /// The Run QC row (runQcTiles.ts): none without a QC report.
+  runQc: RunQcTile[]
   figures: Tile[]
   calls: Tile[]
   checks: Check[]
@@ -160,25 +163,6 @@ export function keyValues(text: string | null | undefined): Map<string, string> 
   return m
 }
 
-/// The rows of a key/value report with their descriptions, by key (the
-/// first of a key wins, as in keyValues).
-function keyRows(text: string | null | undefined): Map<string, { key: string; value: string; n: string; desc: string }> {
-  const m = new Map<string, { key: string; value: string; n: string; desc: string }>()
-  if (!text) return m
-  const lines = text.split(/\r?\n/).filter((l) => l !== '' && !l.startsWith('#'))
-  const head = (lines[0] ?? '').split('\t')
-  const k = head.indexOf('key')
-  const v = head.indexOf('value')
-  const d = head.indexOf('description')
-  const nn = head.indexOf('n')
-  if (k < 0 || v < 0) return m
-  for (const l of lines.slice(1)) {
-    const f = l.split('\t')
-    if (f[k] !== undefined && !m.has(f[k])) m.set(f[k], { key: f[k], value: f[v] ?? '', n: nn >= 0 ? (f[nn] ?? '') : '', desc: d >= 0 ? (f[d] ?? '') : '' })
-  }
-  return m
-}
-
 const numOf = (s: string | undefined): number | null => (s !== undefined && s.trim() !== '' && Number.isFinite(Number(s)) ? Number(s) : null)
 
 /// What a QC report says: instrument, tag yield, the most frequent charge.
@@ -228,21 +212,6 @@ export function qcFacts(text: string | null | undefined, probe: SpectrumTypes | 
       return r == null ? null : { share: r, tagShare: numOf(kv.get('redundancy_tag_share')), clusters: kv.get('redundancy_clusters') ?? null, largest: kv.get('redundancy_largest') ?? null }
     })()
   }
-}
-
-/// The kit of a QC report in the words of the QC page's Isobaric kit tile
-/// (ReportTable qcSummary): the kit call of qc_version 3, else the list of
-/// compatible kits.
-function qcKit(text: string | null | undefined): { text: string; called: boolean; note: string } | null {
-  const rows = keyRows(text)
-  const get = (k: string): { value: string; desc: string } | undefined => rows.get(k)
-  const call = kitCallOf(get)
-  if (call) return { text: call.text, called: call.call != null && call.call !== 'none', note: call.note }
-  const kits = get('reporter_compatible_kits')
-  if (!kits) return null
-  const why = unassessedKits(kits.value, rows.values())
-  if (why) return { text: 'Not assessable', called: false, note: `No kit could be assessed${why.length ? `: ${why.join('; ')}` : ''}.` }
-  return kits.value === 'none' ? { text: 'None seen', called: false, note: noKitNote(rows.values()) ?? kits.desc } : { text: kits.value.replace(/,/g, ', '), called: true, note: kits.desc }
 }
 
 /// What a protein shortlist says: proteins kept of those with evidence.
@@ -455,42 +424,8 @@ export function buildOverview(i: OverviewInputs): Overview {
         : { id: 'glyco', label: 'Glyco', value: 'off', tone: 'off', note: 'oxonium flagging was off', action: enable('Glycopeptide report', { glyco: true }) }
   ]
   // ---- the workflows' own figures
-  if (qc) {
-    figures.push({
-      id: 'qc-tagged',
-      label: 'Strong tag (E ≤ 0.01)',
-      // To one decimal, as the QC view's summary strip writes it.
-      value: qc.tagYield != null ? `${(qc.tagYield * 100).toFixed(1)} %${qc.tagged != null ? ` (${fmt(qc.tagged)})` : ''}` : '–',
-      tone: qc.tagYield != null ? 'figure' : 'off',
-      note: `MS2 spectra whose best tag has E ≤ 0.01 (QC report).${qc.profile ? ` ${qc.profile}` : ''} Not a quality call.`
-    })
-    figures.push({
-      id: 'qc-charge',
-      label: 'Top charge',
-      value: qc.topCharge ? `${qc.topCharge.z}+${qc.topCharge.share != null ? ` (${(qc.topCharge.share * 100).toFixed(1)} %)` : ''}` : 'none given',
-      tone: qc.topCharge ? 'figure' : 'off',
-      note: qc.topCharge ? 'the most frequent precursor charge of the MS2 spectra (QC report)' : 'no MS2 spectrum states its precursor charge'
-    })
-    // The QC page's other headline values (qcModel qcTiles), each a link to it.
-    if (qc.kit)
-      figures.push({
-        id: 'qc-kit',
-        label: 'Isobaric kit',
-        value: qc.kit.text,
-        tone: qc.kit.called ? 'call' : 'nocall',
-        note: `${qc.kit.note ? `${qc.kit.note.replace(/\.$/, '')}; ` : ''}from the reporter ions of the MS2 spectra (QC report)`
-      })
-    if (qc.redundancy)
-      figures.push({
-        id: 'qc-redundancy',
-        label: 'Redundancy',
-        value: `${(qc.redundancy.share * 100).toFixed(1)} %`,
-        tone: 'figure',
-        note: `MS2 spectra in clusters of the same precursor${qc.redundancy.clusters != null ? ` (${qc.redundancy.clusters} clusters, the largest of ${qc.redundancy.largest ?? '?'})` : ''}${
-          qc.redundancy.tagShare != null ? `; same best tag: ${(qc.redundancy.tagShare * 100).toFixed(1)} %` : ''
-        } (QC report)`
-      })
-  }
+  // The QC report's values are the Run QC row (runQcTiles.ts), not figures.
+  const runQc = qc ? runQcTiles(i.qc, i.spectrumTypes ?? null, facts.instrument ?? null) : []
   const sl = shortlistFacts(i.shortlist)
   if (sl)
     figures.push({
@@ -789,7 +724,8 @@ export function buildOverview(i: OverviewInputs): Overview {
   ].join('\n')
   const measured = suggestions.some((x) => x.evidence === 'call' || x.evidence === 'ranking')
   const outputNotes = i.log.map((l) => l.trim()).filter((l) => /^-[a-z_]+_out\b/.test(l) || /^Failed writing /.test(l))
-  return { figures, calls, checks, suggestions, caveats, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: { tol: itms.tol, itms: itms.itms, of: itms.itms + itms.other } } : {}), ...(noLogText ? { noLog: true as const } : {}) }
+  // The Run QC row names the instrument, so it is not a figure as well.
+  return { runQc, figures: runQc.length ? figures.filter((t) => t.id !== 'instrument') : figures, calls, checks, suggestions, caveats, copyText, measured, outputNotes, ...(warning ? { warning } : {}), ...(itms && speciesRun ? { itmsDa: { tol: itms.tol, itms: itms.itms, of: itms.itms + itms.other } } : {}), ...(noLogText ? { noLog: true as const } : {}) }
 }
 
 /// @p note with @p more after it: "a; more", or, when the note ends a
@@ -1109,10 +1045,6 @@ export function shownTiles(o: Overview, params: Record<string, unknown>): { figu
     spectra: true,
     tags: true,
     instrument: on('digest_out') || on('label_out') || on('massgap_out') || on('qc_out'),
-    'qc-tagged': on('qc_out'),
-    'qc-charge': on('qc_out'),
-    'qc-kit': on('qc_out'),
-    'qc-redundancy': on('qc_out'),
     shortlist: on('shortlist_out'),
     placed: on('delta_counts_out'),
     topshift: on('delta_out'),
@@ -1132,10 +1064,15 @@ export function shownTiles(o: Overview, params: Record<string, unknown>): { figu
   return { figures: o.figures.filter((t) => want[t.id]), calls: o.calls.filter((t) => want[t.id]) }
 }
 
+/// The Run QC row of @p o for a run sent @p params: only when the run asked
+/// for the QC report (no row for a report nobody asked for).
+export function shownRunQc(o: Overview, params?: Record<string, unknown>): RunQcTile[] {
+  return !params || given(params['qc_out']) ? o.runQc : []
+}
+
 /// The tiles of each workflow's main result (doc/GUI-WORKFLOWS.md 1): shown
 /// first, in the grid of the counts, not on a row of their own below them.
 const LEAD_TILES: Record<string, string[]> = {
-  'run-qc': ['qc-tagged', 'instrument', 'qc-charge', 'qc-kit', 'qc-redundancy'],
   'mass-shift': ['topshift', 'placed'],
   species: ['genus'],
   'db-reduction': ['shortlist'],

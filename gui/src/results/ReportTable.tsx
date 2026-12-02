@@ -21,7 +21,7 @@ import { evidenceText, isKitCallKey, kitCallOf, reporterChannels, unassessedKits
 import { SHIFT_MIN_DA, shortlistFacts } from './overview'
 import { UnshiftedLine, listedGap } from './unshifted'
 import TriageOverview, { NO_IDS } from './TriagePanel'
-import { OBSERVED_SHARE, QC_HOW_TO_READ, prose, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumTypes } from './qcModel'
+import { OBSERVED_SHARE, QC_HOW_TO_READ, prose, noKitNote, TILE_KEYS, assessability, caveats, chargeBars, ionCurrentRows, kitLine, msLevels, pctText, qcChannels, qcTiles, resolutionClasses, valueGroups, type Group as QcGroup, type ResClass, type SpectrumTypes } from './qcModel'
 import { BarChart, ResolutionChart, StackChart } from './QcCharts'
 import { QC_SECTION, QC_TILE_SECTION, focusHeading } from './tileLinks'
 import { IconChevron } from '../icons'
@@ -445,6 +445,7 @@ function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; s
       assess: assessability(rows),
       channels: qcChannels(rows),
       kit: kitLine(rows, summary),
+      ion: ionCurrentRows(rows),
       groups: valueGroups(rows, qcLines(rows), said)
     }
   }, [rows, summary, spectrumTypes])
@@ -465,6 +466,11 @@ function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; s
   }
   return (
     <div className="qc-view">
+      {model.tiles.length > 0 && (
+        <h3 className="section-label" id={QC_SECTION.summary}>
+          Summary
+        </h3>
+      )}
       {model.tiles.length > 0 && (
         <p className="hint qc-read" data-testid="qc-how-to-read">
           {QC_HOW_TO_READ}
@@ -558,6 +564,20 @@ function QcView({ tsv, path, spectrumTypes = null }: { tsv: Tsv; path: string; s
             </section>
           )}
         </div>
+      )}
+      {model.ion.length > 0 && (
+        <section className="qc-block" aria-label="Ion current">
+          <h3 className="section-label" id={QC_SECTION.ion}>Ion current</h3>
+          <dl className="qc-ion">
+            {model.ion.map((m) => (
+              <div key={m.key} title={m.title}>
+                <dt>{m.label}</dt>
+                <dd className={m.reason ? 'muted' : undefined}>{m.reason ? `n/a: ${m.reason}` : m.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="qc-notes">Areas are trapezoids of the total ion current against time. The half-TIC is the share of a spectrum's peaks, most intense first, that holds half of its total ion current.</p>
+        </section>
       )}
       {reporters && (
         <section className="qc-block" aria-label="Reporter ions">

@@ -20,6 +20,8 @@ export const TAB_LABEL: Record<Tab, string> = {
 
 /// The ids of the Run QC page's section headings (ReportTable QcView).
 export const QC_SECTION = {
+  summary: 'qc-sec-summary',
+  ion: 'qc-sec-ion',
   spectra: 'qc-sec-spectra',
   charge: 'qc-sec-charge',
   reporters: 'qc-sec-reporters'
@@ -40,10 +42,6 @@ const TILE_TABS: Record<string, TileTarget[]> = {
   tags: [{ tab: 'results' }],
   filtered: [{ tab: 'digest', sections: ['dg-digest'] }],
   glyco: [{ tab: 'glyco' }],
-  'qc-tagged': [{ tab: 'qc' }],
-  'qc-charge': [{ tab: 'qc', sections: [QC_SECTION.charge] }],
-  'qc-kit': [{ tab: 'qc', sections: [QC_SECTION.reporters] }],
-  'qc-redundancy': [{ tab: 'qc' }],
   shortlist: [{ tab: 'shortlist' }],
   'ident-score': [{ tab: 'triage' }],
   identified: [{ tab: 'triage' }],
