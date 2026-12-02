@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- **Built against OpenMS develop with the mzQC reader.** OpenMS moves from develop `70cebcd144` (2026-11-02) to
+  develop `db4a504491` (2026-12-02) plus `MzQCFile::load` (OpenMS/OpenMS#11039, commit `24a64afafc`; the pin moves
+  to its merge commit once merged). Tags, reports and every other output on mzML, MGF, Thermo `.raw` and Bruker
+  `.d` input are byte-identical to a build of the same sources against `70cebcd144`. Two OpenMS fixes reach
+  outputs: an mzPeak archive written with `-out_spectra` now keeps each spectrum's filter string (OpenMS/OpenMS#10955),
+  so FASTag reads it like the mzML it came from (an ion-trap run is tagged at `-fragment_tolerance_itms`, as
+  `-tolerance_by_analyzer` intends; archives written by 1.17 and earlier are read as before); and the mzIdentML
+  of `-recon_id_out` spells a userParam's XML type in `type` instead of `unitName` and no longer repeats the
+  spectrum identification item's rank as a 0-based `rank` userParam (OpenMS/OpenMS#10984, #10969).
+
 - **Run QC: faster MS1 reading.** With `-qc_out`, the spectra the tagging pass does not read (the MS1 of an mzML)
   are now decoded for their intensities alone; the m/z array is not decoded at all (so a damaged m/z stream of
   such a spectrum no longer fails a `-qc_out` run; without `-qc_out` they are not read). The values and the tags are
