@@ -137,6 +137,7 @@ namespace FASTag::ComplTol
     // The probe keeps its gap edges at a Da tolerance whatever -gaps_da says,
     // so the window a run gives does not depend on it (as for -gaps).
     q.gaps_da = true;
+    // -gap_groups likewise: the probe keeps the CLI default (off).
     return q;
   }
 

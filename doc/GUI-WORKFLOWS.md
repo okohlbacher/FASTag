@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 196 parameters: 159 in the form, in 30 groups (the Advanced headings), and 37 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 197 parameters: 160 in the form, in 30 groups (the Advanced headings), and 37 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -337,7 +337,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 196)
+## 4. Parameter-to-workflow mapping (all 197)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -369,6 +369,7 @@ under "Other analyses" there.
 | Tagging, advanced (global) | `tag_lengths` | Tag lengths | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps_da` | Gaps at a Da tolerance | Advanced (all); needs Gaps |  |
+| Tagging, advanced (global) | `gap_groups` | Keep equal-mass gap spellings together | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `gap_penalty` | Gap penalty | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `diversity` | Diversity | Advanced (all) |  |
 | Tagging, advanced (global) | `orientation` | Orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |

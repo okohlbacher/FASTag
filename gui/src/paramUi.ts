@@ -300,6 +300,17 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'Leave it off: at 0.5 Da almost every pair of peaks fits some pair of residues, so gaps took half the run time, and on 1,080 held-out ion-trap runs the tags agreed with the database search as often or slightly more often without them. On gives the tags and E-values of earlier versions.'
     }
   },
+  gap_groups: {
+    // Opt-in (wave 2026-12-02): default off until a preregistered held-out test.
+    section: 'Tagging, advanced',
+    label: 'Keep equal-mass gap spellings together',
+    experimental: true,
+    depends: [{ on: 'gaps', note: 'only applies when tags may cross a gap' }],
+    help: {
+      text: 'A gap is spelled with at most 8 residue pairs. When the window holds more, off can keep one of two pairs of the same mass (AD) and drop the other (GE), although the spectrum cannot tell them apart. On keeps both, so a gap may carry up to 10 spellings.',
+      tip: 'Matters only for wide gap windows: Gaps at a Da tolerance on, or high-m/z fragments of charge 2 or more. Off gives the tags of earlier versions (experimental).'
+    }
+  },
   gap_penalty: {
     // -gaps 0 means no gapped tags exist, so nothing can be penalised.
     section: 'Tagging, advanced',

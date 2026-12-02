@@ -23,6 +23,14 @@
   `res_cover_exact` only) and cut identified spectra with `res_cover` above the peptide length from 139 to 54 of
   2,004. A default change waits for a preregistered held-out test.
 
+- **Gap spellings: keep isobaric groups whole (`-gap_groups`, new; default off).** A gap's two residues are spelled
+  with at most 8 spellings, admitted lightest composition first. On wide gap windows (a Da tolerance with
+  `-gaps_da on`, or ppm at high m/z and fragment charge 2+) the budget could cut inside a group of equal-mass
+  compositions (AD/GE, SL/VT, DQ/NE, 13 groups) and keep one but not the other, although the spectrum cannot tell
+  them apart. `-gap_groups on` admits such a group whole once its first composition fits (up to 10 spellings at a
+  gap). Off, the default, tags exactly as 1.17.0. Advanced option; whether it becomes the default waits for a
+  preregistered held-out test.
+
 ## 1.17.0 (2026-12-02)
 
 - **mzQC on Windows.** The `creationDate` is computed without `gmtime_s`, which on Windows stops at the year 3000
