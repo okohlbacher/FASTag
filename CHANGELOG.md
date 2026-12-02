@@ -36,12 +36,27 @@
   tags the archive exactly as one without it; mzPeakValidator reports nothing new). Only the archive this run
   writes is changed, before its rename into place; inputs never. A TSV `-qc_out` embeds nothing.
 
+- **PSM estimate v2 (opt-in, `-qc_psm_estimate_v2`, development calibration, not validated) and your own calibration
+  (`-qc_psm_calibration`, `tools/psm_anchor.py`).** The held-out test of the v1 estimate failed: runs of one class
+  ranked well on new projects (Orbitrap 0.86, ion trap 0.83), but their level was 40-160 % too high, a per-project
+  offset. v2 therefore does not promise counts across labs: it (a) gives near-empty MS2 (fewer than 15 peaks of
+  positive intensity) their own rate, 0 (none of about 900,000 such development MS2 was identified by Sage or
+  MSFragger); (b) withholds the number (`qc_failure`) for a run whose tag yield lies far below its class's
+  development range (an acquisition without fragment signal); and (c) can be anchored on a few
+  searched runs of the user's own lab (`tools/psm_anchor.py` writes the table, `-qc_psm_calibration` reads it;
+  development check: median error 18 % instead of 82 %). Table `share/FASTag/digest/psm_calibration_v2.tsv`
+  (`psmv2-dev-20261202-r3`, only a tag-yield QC limit). Rows: v1's seven, then `psm_estimate_model`, `_sparse_ms2`, `_qc`, `_qc_reasons`,
+  `_unflagged`. `-qc_psm_estimate` alone is unchanged (v1). On development data v2 flags the two near-empty Pandey
+  acquisitions v1 overestimated most (not the truncated third run) and none of the v1 study's 87 test and series
+  runs; elsewhere it matches v1. No RT term (not supported by the development data). In the GUI a withheld number
+  reads n/a with where the run lies (no verdict).
+
 - **PSM estimate (opt-in, `-qc_psm_estimate`, not validated).** With `-qc_out`, seven rows at the end of the qc
   section (`psm_estimate_class`, `psm_estimate`, `_low`, `_high`, `_fraction`, `_calibration`, `_validated`)
   estimate the MS2 a search would identify from the tag yield: tagged x P(id | tagged) + untagged x P(id |
   untagged), with a 90 % interval, per analyser class from the shipped development calibration
   `share/FASTag/digest/psm_calibration.tsv` (FTMS, ITMS, timsTOF; Astral and others `n/a`). Every class is marked
-  not validated (the preregistered held-out test is still to come). TSV only, never in the mzQC file. Without the
+  not validated (the preregistered held-out test failed on level; see the v2 entry above). TSV only, never in the mzQC file. Without the
   flag the report is unchanged (the rows are optional; `qc_version` does not count them). In the GUI under Run QC, marked experimental.
 
 - **Mass-shift localization detail (`-recon_loc_detail`, opt-in).** With `-recon_localize`, `-recon_out` gains two

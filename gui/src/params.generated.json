@@ -1200,10 +1200,29 @@
       ]
     },
     {
+      "name": "qc_psm_calibration",
+      "type": "input-file",
+      "default": "",
+      "description": "With -qc_out: the PSM estimate from this calibration table instead of the shipped one (implies -qc_psm_estimate; a table with p_sparse is a v2 table), e.g. one made by tools/psm_anchor.py from a few searched runs of the same lab and instrument: the shipped level does not carry over between labs. TSV only (not in an .mzQC report)",
+      "required": false,
+      "toppAdvanced": true,
+      "formats": [
+        "tsv"
+      ]
+    },
+    {
       "name": "qc_psm_estimate",
       "type": "bool",
       "default": "false",
       "description": "With -qc_out: also estimate the identified MS2 (two-bin: tagged and untagged MS2 times the identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped development calibration) with a 90 % interval. Not validated yet: a planning figure",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
+      "name": "qc_psm_estimate_v2",
+      "type": "bool",
+      "default": "false",
+      "description": "With -qc_out: the PSM estimate v2 instead (implies -qc_psm_estimate): MS2 with fewer than 15 peaks get their own identification rate (0), and a run whose tag yield (of the other MS2) lies far below its class's development range (no fragment signal) is reported as qc_failure instead of a number. Development calibration, not validated: a planning figure; the level does not carry over between labs (anchor it with -qc_psm_calibration)",
       "required": false,
       "toppAdvanced": true
     },

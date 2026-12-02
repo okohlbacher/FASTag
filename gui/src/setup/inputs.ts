@@ -66,7 +66,8 @@ export const INPUTS: Record<string, InputInfo> = {
   search_config_template: { place: 'setting' },
   digest_models: { place: 'advanced' },
   digest_calibration: { place: 'advanced' },
-  species_call_params: { place: 'advanced' }
+  species_call_params: { place: 'advanced' },
+  qc_psm_calibration: { place: 'advanced' }
 }
 
 /// The CLI's rule "give -recon_fasta (or -fasta)": the Filter database

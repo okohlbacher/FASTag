@@ -1175,6 +1175,22 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Also estimate how many MS2 a database search would identify, from the tag yield and a development calibration per analyser class (FTMS, ITMS, timsTOF), with a 90 % interval. Not validated yet: a planning figure, not a count of identifications.'
     }
   },
+  qc_psm_estimate_v2: {
+    section: 'Run QC',
+    experimental: true,
+    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
+    help: {
+      text: 'The PSM estimate v2 instead: near-empty MS2 (fewer than 15 peaks) count as unidentifiable, and for a run whose tag yield lies far below its analyser class\'s development range (no fragment signal) the number is withheld. Not validated: the level does not carry over between labs, so compare runs of one lab and instrument, or anchor it with a calibration table of your own.'
+    }
+  },
+  qc_psm_calibration: {
+    section: 'Run QC',
+    experimental: true,
+    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
+    help: {
+      text: 'A calibration table of your own for the PSM estimate, made by tools/psm_anchor.py from a few runs of the same lab and instrument that a search engine identified. It replaces the shipped calibration, whose level does not carry over between labs.'
+    }
+  },
   recon_sub_tolerance: {
     section: 'Placement, advanced',
     unit: 'recon_sub_tolerance_unit',

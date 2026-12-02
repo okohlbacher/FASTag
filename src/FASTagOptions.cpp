@@ -1042,6 +1042,21 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped "
                 "development calibration) with a 90 % interval. Not validated yet: a planning figure",
                 true);
+  // wave 2026-12-02: the PSM estimate v2 (src/RunQC.h psmEstimate(), data/digest/psm_calibration_v2.tsv).
+  registerFlag_("qc_psm_estimate_v2",
+                "With -qc_out: the PSM estimate v2 instead (implies -qc_psm_estimate): MS2 with fewer than 15 "
+                "peaks get their own identification rate (0), and a run whose tag yield (of the other MS2) lies far "
+                "below its class's development range (no fragment signal) is reported as "
+                "qc_failure instead of a number. Development calibration, not validated: a planning figure; the level "
+                "does not carry over between labs (anchor it with -qc_psm_calibration)",
+                true);
+  registerInputFile_("qc_psm_calibration", "<file>", "",
+                     "With -qc_out: the PSM estimate from this calibration table instead of the shipped one "
+                     "(implies -qc_psm_estimate; a table with p_sparse is a v2 table), e.g. one made by "
+                     "tools/psm_anchor.py from a few searched runs of the same lab and instrument: the shipped "
+                     "level does not carry over between labs. TSV only (not in an .mzQC report)",
+                     false, true);
+  setValidFormats_("qc_psm_calibration", ListUtils::create<std::string>("tsv"));
   registerFlag_("census_ids_exact",
                 "Join -census_ids one-to-one: native ids only (no scan-number fallback); refuse the file when "
                 "any reference names no MS2 spectrum of -in, a spectrum has two identifications, a hit has no "
