@@ -224,4 +224,23 @@ grep -q -- "-census_out is only read for -census" "$TMP/orph/log" || fail "no wa
 [ ! -e "$TMP/orph/c.tsv" ] || fail "-census_out without -census wrote a file"
 cmp -s "$TMP/off/tags.tsv" "$TMP/orph/tags.tsv" || fail "-census_out without -census changed the tags"
 
+# ---- -census_mirror_check (opt-in): only res_cover, res_cover_exact and the
+# summary row mirror_folded may change; a folded row has res_cover_exact 0 and
+# a res_cover no larger than before -------------------------------------------
+d="$TMP/mirror"; mkdir -p "$d"
+run "$d/log" -in "$IN" -out "$d/tags.tsv" -fasta "$DB" -recon_out "$d/recon.tsv" -tag_length 4 -census \
+  -census_out "$d/census.tsv" -census_summary_out "$d/summary.tsv" -census_mirror_check ${ARGS[@]+"${ARGS[@]}"}
+r="$TMP/r_fasta/on"
+cmp -s "$r/tags.tsv" "$d/tags.tsv" || fail "-census_mirror_check changed the tag TSV"
+cmp -s "$r/recon.tsv" "$d/recon.tsv" || fail "-census_mirror_check changed recon.tsv"
+cut -f1-21,24- "$r/census.tsv" > "$d/a"; cut -f1-21,24- "$d/census.tsv" > "$d/b"
+cmp -s "$d/a" "$d/b" || fail "-census_mirror_check changed a census column other than res_cover and res_cover_exact"
+paste "$r/census.tsv" "$d/census.tsv" | awk -F'\t' 'NR > 1 && ($22 != $47 || $23 != $48) && ($48 != "0" || $47 + 0 > $22 + 0) { exit 1 }' \
+  || fail "-census_mirror_check: a changed row is not a folded lower bound"
+mf=$(summary "$d/summary.tsv" mirror_folded)
+case $mf in ''|*[!0-9]*) fail "-census_mirror_check: summary mirror_folded is '$mf'" ;; esac
+[ "$(summary "$r/summary.tsv" mirror_folded)" = MISSING ] || fail "the summary has mirror_folded without the switch"
+awk -F'\t' '!($1 == "census" && $2 == "mirror_folded")' "$d/summary.tsv" | cmp -s - "$r/summary.tsv" \
+  || fail "-census_mirror_check changed a summary row other than mirror_folded"
+
 echo "census_cli_test: all checks passed"

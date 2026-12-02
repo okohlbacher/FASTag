@@ -555,6 +555,118 @@ namespace FASTag::Census
   }
 
   /**
+    @brief The span block of one tag in a residue-cover list (-census_mirror_check).
+  */
+  struct SpanBlock
+  {
+    std::size_t first = 0, last = 0;  ///< the tag's spans [first, last) in the list
+    double axis = 0;                  ///< the tag's mirror axis (addResidueSpans)
+    bool known = false;               ///< the orientation came from the database (Forward or Reversed)
+    double tol = 0;                   ///< how far two reads of one residue boundary may lie apart (Da)
+  };
+
+  /**
+    @brief How far two reads of one residue boundary may lie apart (SpanBlock::tol).
+
+    A boundary is the difference of two fragment masses, each off by up to
+    the fragment tolerance, and a mirrored one also carries the precursor
+    mass: twice the fragment tolerance at the precursor mass, for a Da
+    tolerance times the fragment charge.
+
+    @param[in] frag_tol Fragment tolerance.
+    @param[in] ppm Whether @p frag_tol is in ppm.
+    @param[in] axis The mirror axis (Da), about the precursor mass.
+    @param[in] charge Fragment charge of the tag.
+    @return The tolerance in Da.
+  */
+  inline double boundaryTolerance(double frag_tol, bool ppm, double axis, int charge)
+  {
+    const double z = charge > 0 ? static_cast<double>(charge) : 1.0;
+    return 2.0 * (ppm ? frag_tol * 1e-6 * std::fabs(axis) : frag_tol * z);
+  }
+
+  /**
+    @brief Residues of one span range that are residues of another.
+
+    A residue of @p a is one of @p b when both its ends lie within @p tol of
+    the ends of the residue of @p b: two reads of one residue agree to the
+    measurement error. (residueCover's midpoint test is far looser: on a long
+    tag the mirror image of a residue nearly always has its midpoint in some
+    residue of another tag.) With @p mirror, the spans of @p a are taken at
+    their mirror image about @p axis.
+
+    @param[in] spans Residue intervals.
+    @param[in] a Spans whose residues are counted.
+    @param[in] b Spans they are compared with.
+    @param[in] axis Mirror axis (Da).
+    @param[in] mirror Whether to mirror the spans of @p a first.
+    @param[in] tol How far the ends may lie apart (Da).
+    @return The number of spans of @p a that coincide with a span of @p b.
+  */
+  inline std::size_t coincidentResidues(const std::vector<std::pair<double, double>>& spans, const SpanBlock& a,
+                                        const SpanBlock& b, double axis, bool mirror, double tol)
+  {
+    std::size_t n = 0;
+    for (std::size_t i = a.first; i < a.last && i < spans.size(); ++i)
+    {
+      const double lo = mirror ? axis - spans[i].second : spans[i].first;
+      const double hi = mirror ? axis - spans[i].first : spans[i].second;
+      for (std::size_t j = b.first; j < b.last && j < spans.size(); ++j)
+      {
+        if (std::fabs(lo - spans[j].first) <= tol && std::fabs(hi - spans[j].second) <= tol)
+        {
+          ++n;
+          break;
+        }
+      }
+    }
+    return n;
+  }
+
+  /**
+    @brief Whether two database-oriented tags of a spectrum place the same residues as mirror images.
+
+    A -fasta match gives a tag its orientation (addResidueSpans): forward a y
+    read, reverse-only a b read. On a near-palindromic stretch both can be
+    wrong for one tag: AALESTLAAITESLK gives the b read AALTSELAA (a reverse
+    match, right) and, with two middle peaks taken from elsewhere, the read
+    AALESTLAA, which matches forward and is placed as a y read at the mirror
+    image of the residues it holds. res_cover then counts those residues
+    twice (16 for 15 residues).
+
+    Two tags with a database orientation and one mirror axis conflict when the
+    first, mirrored about the axis, shares at least @p min_res residues with
+    the second (coincidentResidues, within the larger of the two tags'
+    tolerances) and more than it shares as placed: one of
+    the two orientations is then wrong, and which one is not known. A b and a
+    y read of the same residues, both placed right, share their residues as
+    placed and do not conflict.
+
+    @param[in] spans Residue intervals, the known tags at their exact placement.
+    @param[in] blocks Each tag's span block.
+    @param[in] min_res Residues the mirror image must share.
+    @return True when any two known tags conflict.
+  */
+  inline bool mirrorConflict(const std::vector<std::pair<double, double>>& spans, const std::vector<SpanBlock>& blocks,
+                             std::size_t min_res = 2)
+  {
+    for (std::size_t i = 0; i < blocks.size(); ++i)
+    {
+      if (!blocks[i].known || blocks[i].last - blocks[i].first < min_res) continue;
+      for (std::size_t j = i + 1; j < blocks.size(); ++j)
+      {
+        if (!blocks[j].known || blocks[j].last - blocks[j].first < min_res || blocks[j].axis != blocks[i].axis)
+          continue;
+        const double tol = std::max(blocks[i].tol, blocks[j].tol);
+        const std::size_t mirrored = coincidentResidues(spans, blocks[i], blocks[j], blocks[i].axis, true, tol);
+        if (mirrored < min_res) continue;
+        if (mirrored > coincidentResidues(spans, blocks[i], blocks[j], blocks[i].axis, false, tol)) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
     @brief One census row.
 
     Fields that were not computed for a spectrum are written empty (see
@@ -584,6 +696,7 @@ namespace FASTag::Census
     std::size_t max_len = 0;    ///< the longest reported tag (residues; census 2)
     std::size_t res_cover = 0;  ///< residues the reported tags cover (residueCover; census 2)
     bool res_cover_exact = true;  ///< every reported tag's orientation was known and every residue placed on its own (census 3)
+    bool mirror_folded = false;   ///< -census_mirror_check folded the spectrum (mirrorConflict); counted, not a column
     /// -census_score (1.16 item 4): the best of ALL tags of the selected
     /// hypothesis, before any database filter (-fasta), and their tag_cover.
     bool has_pre = false;       ///< pre_best and pre_tag_cover are valid
@@ -759,6 +872,7 @@ namespace FASTag::Census
     std::array<std::uint64_t, STATUS_COUNT> by_status{};  ///< rows per status
     std::uint64_t ms2_seen = 0;   ///< rows written
     std::uint64_t no_charge = 0;  ///< processed spectra without a precursor charge
+    std::uint64_t mirror_folded = 0;  ///< spectra -census_mirror_check folded (Row::mirror_folded)
     std::vector<double> best_evalue;  ///< tagged and placed spectra
     std::vector<double> n_kept;       ///< processed spectra that were prepared
     std::vector<double> gini;         ///< processed spectra with a Gini
@@ -774,6 +888,7 @@ namespace FASTag::Census
       ++ms2_seen;
       if (!processed(r.status)) return;
       if (r.charge_given <= 0) ++no_charge;
+      if (r.mirror_folded) ++mirror_folded;
       if (r.prepared) n_kept.push_back(static_cast<double>(r.n_kept));
       if (r.has_gini) gini.push_back(r.gini);
       if (r.has_best && (r.status == Status::TAGGED || r.status == Status::PLACED))
@@ -789,6 +904,7 @@ namespace FASTag::Census
       for (std::size_t i = 0; i < STATUS_COUNT; ++i) by_status[i] += o.by_status[i];
       ms2_seen += o.ms2_seen;
       no_charge += o.no_charge;
+      mirror_folded += o.mirror_folded;
       best_evalue.insert(best_evalue.end(), o.best_evalue.begin(), o.best_evalue.end());
       n_kept.insert(n_kept.end(), o.n_kept.begin(), o.n_kept.end());
       gini.insert(gini.end(), o.gini.begin(), o.gini.end());
@@ -822,6 +938,21 @@ namespace FASTag::Census
     return {"run", "max_tags", v, "-",
             "At most " + v + " tags per spectrum and seed length were kept (-max_tags), so n_found and "
             "n_reported are at most " + cap + "."};
+  }
+
+  /**
+    @brief The census row `mirror_folded` of -census_summary_out (only with -census_mirror_check).
+
+    @param[in] t The run's tally.
+    @return The row.
+  */
+  inline Digest::Row mirrorFoldedRow(const Tally& t)
+  {
+    using Digest::num;
+    const std::string n = num(t.mirror_folded);
+    return {"census", "mirror_folded", n, num(t.n_processed()),
+            n + " spectra had two database-oriented tags placing the same residues as mirror images "
+                "(-census_mirror_check): their tags were folded and res_cover is the lower bound (res_cover_exact 0)."};
   }
 
   /**

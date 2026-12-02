@@ -146,7 +146,7 @@ the best tag (its E-value, length and confidence, not the tag itself), the table
 | Column in the app | In the file | What it is |
 |---|---|---|
 | **Longest tag** | `max_len` | The longest tag of the spectrum. |
-| **Residues covered** | `res_cover` | How many residues of the peptide the spectrum's tags cover together. A tag read from b ions is placed by its orientation when a Filter database match determines it; otherwise the tags are folded so that a stretch read on b and on y ions counts once, and the cover is a lower bound (`res_cover_exact` 0, marked approximate). A gapped tag makes it a lower bound too. |
+| **Residues covered** | `res_cover` | How many residues of the peptide the spectrum's tags cover together. A tag read from b ions is placed by its orientation when a Filter database match determines it; otherwise the tags are folded so that a stretch read on b and on y ions counts once, and the cover is a lower bound (`res_cover_exact` 0, marked approximate). A gapped tag makes it a lower bound too, and so does **Mirror-read check** (Identifiability, advanced; off by default) when two database-placed tags read the same residues as mirror images. |
 | **Total ion current** | `tic` | The summed intensity of the spectrum's peaks as read (those with a positive intensity), before any peak is removed; 0 for a spectrum without such a peak. |
 | **Xrea** | `xrea` | How unevenly that intensity is spread over the same peaks (Na and Paek, J Proteome Res 2006): 0 when all peaks are equally intense or there is only one, higher when a few strong peaks stand out over many weak ones, always below 1; empty for a spectrum without such peaks. |
 
