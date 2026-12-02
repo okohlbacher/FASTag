@@ -64,7 +64,9 @@ def openms_writer_spellings(root):
     (see the module docstring)."""
     for el in root.iter(MZID_NS + "userParam"):
         u = el.get("unitName")
-        if u is not None and u.startswith("xsd:") and el.get("type") is None:
+        # The type OpenMS put in unitName: no unit term beside it (a real unit names its CV and accession).
+        if u is not None and u.startswith("xsd:") and el.get("type") is None \
+                and el.get("unitAccession") is None and el.get("unitCvRef") is None:
             items = [("type" if a == "unitName" else a, v) for a, v in el.attrib.items()]  # in place: attribute order is kept
             el.attrib.clear()
             el.attrib.update(items)
