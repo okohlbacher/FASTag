@@ -1439,6 +1439,26 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Print the folders this FASTag reads its shipped data from and exit. It writes no output file; the app reads it before a run.'
     }
   },
+  qc_read: {
+    hidden: 'reader for the app; prints the run QC of an mzQC file and exits',
+    help: {
+      text: 'Print the run QC of an mzQC file as the rows of the QC report and exit. The app reads a run QC report saved as .mzQC with it.'
+    }
+  },
+  qc_merge: {
+    hidden: 'command-line mode: combines mzQC files and tags nothing',
+    help: {
+      text: 'Combine the run QC of several runs (.mzQC files) into one mzQC file with a set summary, or a comparison table. On the command line only; it tags nothing.'
+    }
+  },
+  qc_merge_out: {
+    hidden: 'output of the command-line QC merge mode',
+    help: { text: 'When combining mzQC files: the combined mzQC file (every run, and the five-number summary of each metric across the runs).' }
+  },
+  qc_merge_tsv: {
+    hidden: 'output of the command-line QC merge mode',
+    help: { text: 'When combining mzQC files: a table with one row per metric and one column per run, then the summary across the runs.' }
+  },
   probe_input: {
     hidden: 'metadata probe for programs; prints JSON lines and exits',
     help: {

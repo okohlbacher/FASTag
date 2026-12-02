@@ -16,6 +16,18 @@
   from `-out_spectra` carry the column `filter_string` in `spectra_metadata_scans.parquet`; every other member and
   column is as before. Both changes were accepted by the owner (2026-12-02); the cluster gate's mzPeak reference
   digests moved with them.
+- **Reading mzQC: `-qc_merge` and `-qc_read`** (OpenMS's `MzQCFile::load`). `-qc_merge a.mzQC b.mzQC ...
+  -qc_merge_out set.mzQC -qc_merge_tsv set.tsv` combines the run QC of several runs: one mzQC file with every
+  runQuality as read and a setQuality with the five-number summary (min, Q1, median, Q3, max) across the runs of
+  each single-number PSI-MS metric, and a comparison table (one row per metric, one column per run). Files that
+  are not valid mzQC, hold no run, or name the same run twice are refused with the file and the reason; clashing
+  run labels and file names are made unique by their folders (a warning per run). `-qc_read file.mzQC` prints the
+  `-qc_out` TSV rows the file's metrics give back (for a FASTag run, the TSV report's values byte for byte).
+  Runs without these options are unchanged.
+
+- **The desktop app shows Run QC reports saved as `.mzQC`.** The Overview tiles, the QC page and the batch
+  summary read such a report through the CLI (`-qc_read`), with no mzQC parser of the app's own; what mzQC cannot
+  hold (tag yield, redundancy, kit call, resolution) says so on its tile.
 
 - **macOS command-line tool: Thermo `.raw` from a Homebrew install (fix).** The `fastag-cli` cask could not read
   `.raw` (seen on macOS 26 with 1.17.0 and 1.16.10; every release with the bundled runtime, from 1.15.2, has the same

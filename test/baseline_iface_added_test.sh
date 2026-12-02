@@ -34,6 +34,11 @@ awk '{ print } /name="max_tags"/ { print "      <ITEM name=\"pick_profile\" valu
        print "      <ITEMLIST name=\"new_list\" type=\"string\" description=\"l\" required=\"false\" advanced=\"false\">";
        print "        <LISTITEM value=\"a\"/>"; print "      </ITEMLIST>" }' "$TMP/b.ctd" > "$TMP/c.ctd"
 expect ADDED ctd b.ctd c.ctd
+# an empty new ITEMLIST (an input-file list, -qc_merge of 1.18) whose description holds a "/"
+awk '{ print } /name="max_tags"/ { print "      <ITEMLIST name=\"qc_merge\" type=\"input-file\" description=\"write a and/or b\" required=\"false\" advanced=\"false\" supported_formats=\"*.mzqc\">";
+       print "      </ITEMLIST>" }' "$TMP/b.ctd" > "$TMP/c_slash.ctd"
+st=$("$PY" "$CHECK" ctd "$TMP/b.ctd" "$TMP/c_slash.ctd" "$TMP/b.ctd" "$TMP/c_slash.ctd") \
+  && echo "ok   ADDED c_slash.ctd: $st" || { echo "FAIL want ADDED for c_slash.ctd: $st" >&2; nfail=$((nfail + 1)); }
 # an extra LISTITEM inside the existing ITEMLIST
 awk '{ print } /Carbamidomethyl/ { print "        <LISTITEM value=\"Oxidation (M)\"/>" }' "$TMP/c.ctd" > "$TMP/c_inner.ctd"
 cp "$TMP/c.ctd" "$TMP/keep.ctd"

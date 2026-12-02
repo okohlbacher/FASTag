@@ -37,7 +37,7 @@ import sys
 CTD_NAME = re.compile(r'<ITEM(?:LIST)?\s+name="([^"]+)"')
 HELP_OPT = re.compile(r"^\s+-([A-Za-z0-9_:.]+)(?:\s|$)")
 CTD_ITEM = re.compile(r'^\s*<ITEM\s+name="([^"]+)".*/>\s*$')
-CTD_LIST_OPEN = re.compile(r'^\s*<ITEMLIST\s+name="([^"]+)"[^/]*>\s*$')
+CTD_LIST_OPEN = re.compile(r'^\s*<ITEMLIST\s+name="([^"]+)".*(?<!/)>\s*$')  # not self-closing; a description may hold "/"
 CTD_LIST_ITEM = re.compile(r"^\s*<LISTITEM\s.*/>\s*$")
 CTD_LIST_CLOSE = re.compile(r"^\s*</ITEMLIST>\s*$")
 HELP_CONT = re.compile(r"^\s{4,}\S")

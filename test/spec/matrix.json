@@ -4438,6 +4438,22 @@
    ]
   },
   {
+   "id": "CLI-OUT-40",
+   "title": "-qc_read <file.mzQC> [the -qc_out TSV rows its PSI-MS metrics give back = the run's TSV report, every fixture; stdout only the TSV]",
+   "tests": [
+    "ctest:mzqc_read_cli_test",
+    "vitest:results/qcMzqc.test.tsx"
+   ]
+  },
+  {
+   "id": "CLI-OUT-41",
+   "title": "-qc_merge -qc_merge_out/-qc_merge_tsv [every runQuality as read + a setQuality of five-number summaries; pymzqc schema and semantic check; set metrics and table = an independent computation; clashing names made unique; refusals and atomic outputs]",
+   "tests": [
+    "ctest:mzqc_read_cli_test",
+    "ctest:mzqc_test"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [
@@ -5413,6 +5429,15 @@
     "replay:run-qc",
     "pw:qc-tiles.spec.ts",
     "vitest:results/qcPage.test.tsx"
+   ]
+  },
+  {
+   "id": "GUI-R-QC-MZQC",
+   "title": "QC report saved as .mzQC: read through the CLI (-qc_read); Overview tiles and the QC page show its values, missing tiles say the run wrote mzQC",
+   "tests": [
+    "pw:qc-mzqc.spec.ts",
+    "vitest:results/qcMzqc.test.tsx",
+    "cargo:src/report.rs#fn an_mzqc_report_is_read_by_the_cli"
    ]
   },
   {

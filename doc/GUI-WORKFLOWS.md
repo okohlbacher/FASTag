@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 202 parameters: 163 in the form, in 30 groups (the Advanced headings), and 39 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 206 parameters: 163 in the form, in 30 groups (the Advanced headings), and 43 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -337,7 +337,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 202)
+## 4. Parameter-to-workflow mapping (all 206)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -541,6 +541,10 @@ under "Other analyses" there.
 | not in the form | `pick_unknown_type` | Pick unknown type | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
 | not in the form | `progress` | Progress | hidden: forced on; the GUI consumes the progress stream |  |
+| not in the form | `qc_merge` | Qc merge | hidden: command-line mode: combines mzQC files and tags nothing |  |
+| not in the form | `qc_merge_out` | Qc merge out | hidden: output of the command-line QC merge mode |  |
+| not in the form | `qc_merge_tsv` | Qc merge tsv | hidden: output of the command-line QC merge mode |  |
+| not in the form | `qc_read` | Qc read | hidden: reader for the app; prints the run QC of an mzQC file and exits |  |
 | not in the form | `search_shifts` | Search shifts | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `search_shifts_out` | Search shifts out | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `shift_expand_sites` | Shift expand sites | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |

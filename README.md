@@ -910,6 +910,10 @@ vendored.
 | `-census_ids_accept <qvalue\|threshold\|all>` | qvalue | With `-census_ids`: which hits identify their spectrum: a target hit with a q-value at most `-census_ids_fdr`, a target hit the file marks as passing its own threshold (mzid `passThreshold`; Mascot's homology or identity threshold), or every target hit. `threshold` and `all` estimate no FDR; the summary row `ids_accept` names the rule (advanced; see Census) |
 | `-census_triage_evalue <f>` | 0.01 | With `-census_ids`: the best E-value at or below which an unidentified tagged or placed spectrum is a triage candidate (advanced) |
 | `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC); with an `-out_spectra` mzPeak archive in the same run the mzQC is also embedded in it as `run.mzQC` |
+| `-qc_merge <files>` | none | Combine the run QC of several runs: read these mzQC files and write `-qc_merge_out` and/or `-qc_merge_tsv`; tags nothing, needs no `-in`/`-out`; at least two runs, each once (see Reading mzQC) |
+| `-qc_merge_out <file>` | none | With `-qc_merge`: one mzQC file with every run's runQuality and a setQuality with the five-number summary (min, Q1, median, Q3, max) of each single-number PSI-MS metric across the runs |
+| `-qc_merge_tsv <file>` | none | With `-qc_merge`: a comparison table, one row per summarised metric, one column per run, then n, min, q1, median, q3, max |
+| `-qc_read <file>` | (none) | Print the run QC of an mzQC file of one run as the `-qc_out` TSV rows its metrics give back, and exit; needs no `-in`/`-out` (advanced; the desktop app's reader for `.mzQC` reports; see Reading mzQC) |
 | `-qc_psm_estimate` | off | With `-qc_out`: append an estimate of the identified MS2 (PSMs) with a 90 % interval, from the tag yield and a shipped calibration per analyser class (FTMS, ITMS, timsTOF); TSV only, not validated yet (see PSM estimate) |
 | `-qc_psm_estimate_v2` | off | With `-qc_out`: the PSM estimate v2 instead (implies `-qc_psm_estimate`): near-empty MS2 (< 15 peaks) get their own rate (0), and a run whose tag yield lies far below its class's development range gets `qc_failure` instead of a number; five more rows; TSV only, not validated; its level does not carry over between labs (see PSM estimate) |
 | `-qc_psm_calibration <file>` | none | With `-qc_out`: the PSM estimate from this calibration table instead of the shipped one (implies `-qc_psm_estimate`; a table with `p_sparse` gives v2), e.g. one `tools/psm_anchor.py` made from a few searched runs of the same lab and instrument (see PSM estimate) |
@@ -2329,6 +2333,62 @@ archive this run writes is changed, before it is renamed into place; an
 input archive is never modified. With a TSV `-qc_out` name nothing is
 embedded. A build without libzip refuses the combination (exit 5) rather than
 write an archive without the member.
+
+### Reading mzQC: comparing runs (-qc_merge) and the app's reader (-qc_read)
+
+FASTag reads mzQC 1.0 files with OpenMS's reader (`MzQCFile::load`, OpenMS/OpenMS#11039), which checks each
+file against the mzQC 1.0.0 schema rules; a file it refuses is named with the reason. Both modes tag nothing and
+take no `-in` or `-out`.
+
+**`-qc_merge <a.mzQC> <b.mzQC> ...`** combines the run QC of several runs (FASTag's `-qc_out <name>.mzQC` files,
+or any mzQC file with runQualities):
+
+```bash
+FASTag -qc_merge runs/*.mzQC -qc_merge_out batch.mzQC -qc_merge_tsv batch.qc.tsv
+```
+
+- `-qc_merge_out`: one mzQC file with every input's runQualities as read, each naming its inputFile, and one
+  setQuality ("set of N runs") listing all their inputFiles, FASTag as analysisSoftware, and for every PSI-MS
+  (MS:) metric that is a single number in at least one run, the **five-number summary** across the runs that state
+  it: minimum, first quartile, median, third quartile and maximum as an n-tuple under the metric's own accession,
+  name, definition and unit (quartiles by linear interpolation between order statistics, R type 7, numpy's
+  default). The file's description says so. Tables, tuples, strings and terms of other vocabularies (e.g. the
+  legacy QC: terms of OpenMS QCCalculator) are not summarised. The mzQC term definitions are written per run;
+  using a run metric's term for its summary across a set is FASTag's choice (the PSI-MS CV has no set terms for
+  these metrics yet).
+- `-qc_merge_tsv`: a comparison table, one row per summarised metric (`accession`, `name`, `unit`), one column per
+  run (its label), then `n` (the runs that state it), `min`, `q1`, `median`, `q3`, `max`.
+
+Refused (exit code, nothing written): a file that is not valid mzQC 1.0 (3), a missing file (1), a file without
+runQuality (11), fewer than two runs (11), the same run twice, i.e. two runs naming the same inputFile location
+(compared percent-decoded; 11), no `-qc_merge_out` and no `-qc_merge_tsv` (6). mzQC requires labels to be unique within a file, and an
+inputFile name to stand for one location. Runs whose labels or inputFile names clash, such as `run.mzML` in two
+folders, get the shortest names their folders make distinct (`a/run.mzML`, label `a/run`), else (when that name is
+taken too) a ` [k]` suffix, and a warning lists each. A setQuality of an input is not carried over (a warning says
+so); the set is made again from all runs. Inputs that list two releases of a controlled vocabulary are refused
+(exit 11): the runs keep the term definitions of their own release, and a file names one release. The merged file passes pymzqc's schema and
+semantic checks; the set metrics and the table are recomputed independently in the tests
+(`test/mzqc_read_cli_test.sh`, `test/mzqc_set_check.py`).
+
+**`-qc_read <file.mzQC>`** prints, on stdout, the run QC of an mzQC file of one run as the rows of the `-qc_out`
+TSV that its metrics give back. The desktop app shows a run that wrote its QC as `.mzQC` through it. A FASTag
+run's values are the TSV report's, byte for byte (checked on every test fixture):
+
+| TSV rows | from |
+|---|---|
+| `run version`, `run input` | analysisSoftware FASTag's version, the inputFile name |
+| `run qc_source` | `mzQC` (the report was read from an mzQC file) |
+| `instrument_model`, `instrument_serial_number` | fileProperties MS:1000031, MS:1000529 |
+| `count_ms1`, `count_ms2` | MS:4000059, MS:4000060 |
+| `precursor_charge_<z>`, `precursor_charge_<z>_share` | MS:4000063/64 fractions x `count_ms2` (shares only for a subsampled run, or when the product is not a whole number); FASTag's row of 6 holds 6 and higher and is given back as `precursor_charge_6plus` |
+| `tic_area_ms1`, `tic_area_ms2`, `tic_area`, `base_peak_intensity_max` | MS:4000029, 4000030, 4000155, 4000202 |
+| `run_duration`, `empty_ms2`, `cycle_time_median_ms1` | MS:4000067, 4000100, 4000192 |
+| `ms2_rate` | the MS2 of MS:4000107's quarters over MS:4000067 |
+| `injection_time_median_ms1`, `_ms2` | the median of MS:4000105's injection times of that MS level |
+
+Everything without a PSI-MS term (tag yield, redundancy, the kit call, resolution, the counts per analyser
+class) is in the TSV only; `peak_density_median_ms2` and the half-TIC medians are not given back (the file
+holds the peak-count quartiles by nearest rank, and no MS level per half-TIC value).
 
 ## Tag diversity
 

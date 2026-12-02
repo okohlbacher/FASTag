@@ -6,9 +6,16 @@
 // $Authors: Oliver Kohlbacher $
 // --------------------------------------------------------------------------
 
-// TOPPFASTag: the GUI modes -probe_input and -dump_spectrum.
+// TOPPFASTag: the GUI modes -probe_input, -dump_spectrum and -qc_read, and -qc_merge.
 
 #include "FASTagTool.h"
+#include "MzQCRead.h"
+
+#include <fstream>
+
+#if FASTAG_HAS_MZQC_READER
+#include <OpenMS/FORMAT/MzQCFile.h>
+#endif
 
 using namespace OpenMS;
 
@@ -138,4 +145,132 @@ TOPPFASTag::ExitCodes TOPPFASTag::dumpSpectrumMode_(const std::string& in, const
     return CANNOT_WRITE_OUTPUT_FILE;
   }
   return EXECUTION_OK;
+}
+
+// ---- 1.18: reading mzQC (src/MzQCRead.h) ----
+
+TOPPFASTag::ExitCodes TOPPFASTag::qcReadMode_()
+{
+  namespace R = FASTag::MzQCRead;
+  const std::string file = getStringOption_("qc_read");
+  if (!R::available())
+  {
+    OPENMS_LOG_ERROR << "-qc_read: " << R::unavailableReason() << "." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+#if FASTAG_HAS_MZQC_READER
+  OpenMS::MzQC doc;
+  std::string error;
+  if (!R::load(file, doc, error))
+  {
+    OPENMS_LOG_ERROR << "-qc_read: " << error << std::endl;
+    return INPUT_FILE_CORRUPT;
+  }
+  if (doc.run_qualities.size() != 1)
+  {
+    OPENMS_LOG_ERROR << "-qc_read: " << file << " holds " << doc.run_qualities.size()
+                     << " runQualities; -qc_read reads the file of one run (-qc_merge compares several)." << std::endl;
+    return INCOMPATIBLE_INPUT_DATA;
+  }
+  if (!writeGuiStream_(R::runTsv(doc.run_qualities.front(), File::basename(file))))
+  {
+    OPENMS_LOG_ERROR << "-qc_read: cannot write to stdout." << std::endl;
+    return CANNOT_WRITE_OUTPUT_FILE;
+  }
+  return EXECUTION_OK;
+#else
+  return ILLEGAL_PARAMETERS;
+#endif
+}
+
+TOPPFASTag::ExitCodes TOPPFASTag::qcMergeMode_()
+{
+  namespace R = FASTag::MzQCRead;
+  const StringList files = getStringList_("qc_merge");
+  const std::string out = getStringOption_("qc_merge_out");
+  const std::string tsv = getStringOption_("qc_merge_tsv");
+  if (out.empty() && tsv.empty())
+  {
+    OPENMS_LOG_ERROR << "-qc_merge needs -qc_merge_out (an mzQC file) or -qc_merge_tsv (a comparison table), or both."
+                     << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  if (!R::available())
+  {
+    OPENMS_LOG_ERROR << "-qc_merge: " << R::unavailableReason() << "." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+#if FASTAG_HAS_MZQC_READER
+  {
+    // No output may be an input, or the other output, by any name.
+    FASTag::PathGuard guard;
+    for (const std::string& f : files) guard.input("qc_merge", f);
+    guard.output("qc_merge_out", out);
+    guard.output("qc_merge_tsv", tsv);
+    const std::string clash = guard.check();
+    if (!clash.empty())
+    {
+      OPENMS_LOG_ERROR << clash << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+  }
+  std::vector<R::Input> inputs;
+  for (const std::string& f : files)
+  {
+    R::Input in;
+    in.path = f;
+    std::string error;
+    if (!R::load(f, in.doc, error))
+    {
+      OPENMS_LOG_ERROR << "-qc_merge: " << error << std::endl;
+      return INPUT_FILE_CORRUPT;
+    }
+    inputs.push_back(std::move(in));
+  }
+  const R::Merged m = R::merge(inputs, FASTAG_VERSION, FASTag::MzQC::creationDate());
+  if (!m.error.empty())
+  {
+    OPENMS_LOG_ERROR << "-qc_merge: " << m.error << "." << std::endl;
+    return INCOMPATIBLE_INPUT_DATA;
+  }
+  for (const std::string& w : m.warnings) OPENMS_LOG_WARN << "-qc_merge: " << w << "." << std::endl;
+  // Both under temporary names, renamed into place when the run succeeds (FASTag::Outputs).
+  if (!out.empty())
+  {
+    const std::string staged = FASTag::Outputs::stage(out);
+    if (staged.empty())
+    {
+      OPENMS_LOG_ERROR << "-qc_merge_out: cannot write beside " << out << "." << std::endl;
+      return CANNOT_WRITE_OUTPUT_FILE;
+    }
+    try
+    {
+      OpenMS::MzQCFile().store(staged, m.doc);
+    }
+    catch (const std::exception& e)
+    {
+      OPENMS_LOG_ERROR << "-qc_merge_out: " << out << ": " << e.what() << std::endl;
+      return CANNOT_WRITE_OUTPUT_FILE;
+    }
+  }
+  if (!tsv.empty())
+  {
+    const std::string text = R::compareTsv(m.doc);
+    std::ofstream o(FASTag::Outputs::stage(tsv).c_str(), std::ios::binary);
+    o << text;
+    o.close();
+    if (!o)
+    {
+      OPENMS_LOG_ERROR << "-qc_merge_tsv: cannot write " << tsv << "." << std::endl;
+      return CANNOT_WRITE_OUTPUT_FILE;
+    }
+  }
+  std::size_t n_files = files.size();
+  OPENMS_LOG_INFO << "-qc_merge: " << m.doc.run_qualities.size() << " runs from " << n_files << " mzQC files, "
+                  << (m.doc.set_qualities.empty() ? 0 : m.doc.set_qualities.front().quality_metrics.size())
+                  << " metrics summarised." << std::endl;
+  return EXECUTION_OK;
+#else
+  return ILLEGAL_PARAMETERS;
+#endif
 }
