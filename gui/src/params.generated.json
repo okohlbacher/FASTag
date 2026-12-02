@@ -132,6 +132,14 @@
       "max": 1
     },
     {
+      "name": "census_mirror_check",
+      "type": "bool",
+      "default": "false",
+      "description": "Census res_cover with -fasta: when two tags of a spectrum whose orientation comes from the database place the same residues as mirror images (a near-palindromic stretch, read as a y ion series by one tag and as a b series by the other), fold the spectrum's tags as if an orientation were unresolved: res_cover is then a lower bound and res_cover_exact 0. Off: every database orientation is trusted, and such a spectrum can count residues twice",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
       "name": "census_out",
       "type": "output-file",
       "default": "",

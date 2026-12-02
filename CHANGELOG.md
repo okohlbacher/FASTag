@@ -35,6 +35,15 @@
   not validated (the preregistered held-out test is still to come). TSV only, never in the mzQC file. Without the
   flag the report is unchanged (the rows are optional; `qc_version` does not count them). In the GUI under Run QC, marked experimental.
 
+- **Census: `-census_mirror_check` (opt-in, experimental).** With `-fasta`, two tags of one spectrum can read the
+  same residues as mirror images, one as a y and one as a b series (PXD000001 scan 5647, AALESTLAAITESLK:
+  `res_cover` 16 for 15 residues). The switch folds such a spectrum's tags, so `res_cover` is a lower bound
+  (`res_cover_exact` 0), and adds the summary row `mirror_folded`. Off, every data output is byte-identical to 1.17.0 (the option list gains the switch). It never raises
+  `res_cover`.
+  On the PXD000001 tutorial run (development data) it changed 459 of 6,103 census rows (`res_cover`,
+  `res_cover_exact` only) and cut identified spectra with `res_cover` above the peptide length from 139 to 54 of
+  2,004. A default change waits for a preregistered held-out test.
+
 ## 1.17.0 (2026-12-02)
 
 - **mzQC on Windows.** The `creationDate` is computed without `gmtime_s`, which on Windows stops at the year 3000
