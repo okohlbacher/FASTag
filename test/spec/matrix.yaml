@@ -1046,7 +1046,7 @@ items:
   - {id: GUI-W-EXTRA-RESULTS, title: "Outputs no workflow writes by default (precursor charge check, alkylation from tags, spectra with tags) are visible", tests: ["replay:extra outputs"]}
   # ---- GUI: Results tabs and sub-views (doc 7.2)
   - {id: GUI-R-OVERVIEW, title: "Overview: tiles, Main result, Key figures, Calls, Checks, 'Asked for, but not written'", tests: ["pw:overview.spec.ts", "pw:workflow-counts.spec.ts", "replay:Overview"]}
-  - {id: GUI-R-OVERVIEW-LINKS, title: "Overview tiles open their tab and section", tests: ["pw:tile-links.spec.ts#a click on the Protease card opens Digest with focus", "pw:tile-links.spec.ts#the keyboard: Enter on the Label link opens Digest at Labels", "pw:qc-tiles.spec.ts#a click on a QC tile opens the QC tab"]}
+  - {id: GUI-R-OVERVIEW-LINKS, title: "Overview tiles open their tab and section", tests: ["pw:tile-links.spec.ts#a click on the Protease card opens Digest with focus", "pw:tile-links.spec.ts#the keyboard: Enter on the Label link opens Digest at Labels", "pw:qc-tiles.spec.ts#a click on a tile opens the QC tab"]}
   - {id: GUI-R-TAGS, title: "Tags: grid, 'Showing X of Y' = file rows", tests: ["replay:export-tags", "wd:e2e-tauri/app.test.mjs#run: Choose file"]}
   - {id: GUI-R-TAGS-FILTERS, title: "Tags: filters commute, E-value monotone", tests: ["pw:p3.spec.ts#filters commute: the order they are set in changes neither", "pw:p3.spec.ts#a tighter E-value cutoff never adds rows"]}
   - {id: GUI-R-TAGS-EXPORT, title: "Tags: export shown rows (TSV/CSV), Stitch/ALPS reads", tests: ["pw:p3.spec.ts#an export equals the view: its rows, its order, the shown", "pw:p3b.spec.ts#Stitch and ALPS reads equal what tools/tags_to_denovo.py"]}
