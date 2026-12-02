@@ -578,7 +578,20 @@ namespace FASTag
     }
   }
 
-  bool MzMLDirectDecoder::decode_(std::string_view xml, MSSpectrum& spec)
+  bool MzMLDirectDecoder::intensities(std::string_view xml, std::vector<float>& out)
+  {
+    try
+    {
+      MSSpectrum unused;
+      return decode_(xml, unused, &out);
+    }
+    catch (const std::bad_alloc&)
+    {
+      return false;
+    }
+  }
+
+  bool MzMLDirectDecoder::decode_(std::string_view xml, MSSpectrum& spec, std::vector<float>* only_intensities)
   {
     // mzML stores little-endian arrays; this decoder copies them as they are.
     if constexpr (std::endian::native != std::endian::little) return false;
@@ -801,6 +814,33 @@ namespace FASTag
     const Array& in = arrays[static_cast<std::size_t>(int_i)];
 
     const std::size_t n = static_cast<std::size_t>(length);
+    if (only_intensities)
+    {
+      // The intensities alone, converted as below (to float, Peak1D's type).
+      // The other arrays are decoded and dropped: a damaged one has to get
+      // OpenMS's verdict (the full read throws), as it would without this path.
+      for (int i = 0; i < n_arrays; ++i)
+      {
+        std::size_t w = 0;
+        if (i != int_i && !impl_->values_of(arrays[static_cast<std::size_t>(i)], impl_->bytes[0], n, w)) return false;
+      }
+      std::size_t iw = 0;
+      if (!impl_->values_of(in, impl_->bytes[1], n, iw)) return false;
+      std::vector<float> v(n);
+      const unsigned char* ip = impl_->bytes[1].data.get();
+      for (std::size_t k = 0; k < n; ++k)
+      {
+        if (iw == 8)
+        {
+          double d;
+          std::memcpy(&d, ip + k * 8, 8);
+          v[k] = static_cast<Peak1D::IntensityType>(d);
+        }
+        else std::memcpy(&v[k], ip + k * 4, 4);
+      }
+      only_intensities->swap(v);
+      return true;
+    }
     // The further arrays, in file order, as OpenMS's fillDataArrayFloat
     // builds them: named, every value cast to float. Before the peaks, so
     // their values can pass through the m/z buffer.

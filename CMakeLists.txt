@@ -1144,7 +1144,8 @@ if(FASTAG_BUILD_TESTS)
   # spectrum between the direct decoder and OpenMS's.
   set(_fastag_direct_fixtures ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
   foreach(_f diatracer_like.mzML ddapasef_empty.mzML profile_ms2_small.mzML profile_ms2_untyped.mzML
-             profile_ms2_paramgroup.mzML profile_ms2_lowres.mzML sciex_paramgroup.mzML)
+             profile_ms2_paramgroup.mzML profile_ms2_lowres.mzML sciex_paramgroup.mzML
+             wwa_dda_like.mzML)  # 1.18: MS1 with peaks, for getIntensities()
     if(EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/${_f})
       list(APPEND _fastag_direct_fixtures ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/${_f})
     endif()

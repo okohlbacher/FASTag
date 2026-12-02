@@ -3674,6 +3674,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     std::map<int, std::pair<size_t, size_t>> len;  ///< length -> (seen, matched)
     size_t ms2 = 0, tags = 0, reported = 0, subsumed = 0;
+    std::vector<float> qc_intensities;  ///< -qc_out: an MS1's intensities, reused (1.18)
     size_t untaggable_msn = 0;  ///< spectra not tagged although MS2 or with a precursor
     size_t no_charge = 0;  ///< MS2 whose precursor carries no charge (tagged as 2+)
     size_t multi_charge = 0;  ///< ... of them, those listing several possible charges
@@ -5162,7 +5163,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           // unchanged.
           try
           {
-            if (spec.empty() && freader) qc->peaks(static_cast<size_t>(i), freader->getSpectrumAnyLevel(static_cast<Size>(i)));
+            if (spec.empty() && freader)
+            {
+              // 1.18: the intensities alone (the m/z array is not decoded), bit for bit as before.
+              std::vector<float>& buf = per_thread[tid].qc_intensities;
+              freader->getIntensities(static_cast<Size>(i), buf);
+              qc->peaks(static_cast<size_t>(i), buf);
+            }
             else if (spec.empty() && vreader) qc->peaks(static_cast<size_t>(i), vreader->getSpectrum(static_cast<Size>(i)));
             else qc->peaks(static_cast<size_t>(i), spec);
           }

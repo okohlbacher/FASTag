@@ -62,6 +62,7 @@
 #include <cstddef>
 #include <memory>
 #include <string_view>
+#include <vector>
 
 namespace FASTag
 {
@@ -105,8 +106,22 @@ namespace FASTag
     */
     static bool disabledByEnvironment();
 
+    /**
+      @brief The intensities alone of one <spectrum> element, as decode() would give them (-qc_out's ion
+      current, 1.18): the same checks of the element, its arrays and encodings, but the m/z array and any
+      further array are not decoded (most of an MS1's bytes in a profile run).
+
+      Accepts exactly the elements decode() accepts, except that a damaged m/z or further array is not
+      noticed (decode() declines it, and OpenMS would refuse the spectrum).
+
+      @param[in] xml Text starting with the <spectrum> element.
+      @param[out] out The intensities, in peak order, as Peak1D stores them (float); unchanged when false.
+      @return False when the element is outside the supported subset.
+    */
+    bool intensities(std::string_view xml, std::vector<float>& out);
+
   private:
-    bool decode_(std::string_view xml, OpenMS::MSSpectrum& spec);
+    bool decode_(std::string_view xml, OpenMS::MSSpectrum& spec, std::vector<float>* only_intensities = nullptr);
     struct Impl;
     std::unique_ptr<Impl> impl_;
   };

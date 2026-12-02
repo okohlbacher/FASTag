@@ -1152,15 +1152,22 @@ namespace FASTag::RunQC
   void Collector::peaks(std::size_t index, const MSSpectrum& s)
   {
     if (index >= peak_stats_.size()) return;
+    std::vector<float> in(s.size());
+    for (std::size_t k = 0; k < s.size(); ++k) in[k] = s[k].getIntensity();
+    peaks(index, in);
+  }
+
+  void Collector::peaks(std::size_t index, const std::vector<float>& intensities)
+  {
+    if (index >= peak_stats_.size()) return;
     PeakStats& p = peak_stats_[index];
     p = PeakStats{};
     p.read = true;
-    p.n_peaks = static_cast<std::uint32_t>(std::min<std::size_t>(s.size(), 0xFFFFFFFFu));
+    p.n_peaks = static_cast<std::uint32_t>(std::min<std::size_t>(intensities.size(), 0xFFFFFFFFu));
     std::vector<float> fin;
-    fin.reserve(s.size());
-    for (const auto& q : s)
+    fin.reserve(intensities.size());
+    for (const float x : intensities)
     {
-      const float x = q.getIntensity();
       if (!std::isfinite(x)) continue;
       fin.push_back(x);
       p.tic += x;

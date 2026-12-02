@@ -765,6 +765,8 @@ namespace FASTag::RunQC
       @param[in] s The spectrum (any order of peaks).
     */
     void peaks(std::size_t index, const OpenMS::MSSpectrum& s);
+    /// @brief As peaks(index, s) from the intensities alone, in peak order (the same statistics, bit for bit).
+    void peaks(std::size_t index, const std::vector<float>& intensities);
     /// @brief Why the MS1 peaks were not read ("mzpeak_input", "bruker_input"): every MS1 and every-spectrum value is n/a.
     void setMs1PeaksUnavailable(const std::string& why) { ms1_peaks_unavailable_ = why; }
     /// @brief Per input index (after finish()).
