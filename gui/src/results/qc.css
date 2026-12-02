@@ -22,6 +22,13 @@ dl.qc-strip.qc-tiles .stat.low dd:first-of-type { color: var(--flag-text); }
 .qc-notes { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; font-size: var(--text-xs); color: var(--muted-foreground); }
 .qc-kit { margin: 0; font-size: var(--text-sm); }
 
+/* Ion current: label and value pairs, no verdict. */
+dl.qc-ion { margin: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--space-2) var(--space-4); }
+dl.qc-ion > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+dl.qc-ion dt { font-size: var(--text-xs); color: var(--muted-foreground); }
+dl.qc-ion dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+dl.qc-ion dd.muted { font-weight: 400; color: var(--muted-foreground); }
+
 /* Marks */
 .qc-t-tag { --qc-c: var(--brand-tag); }
 .qc-t-peaks { --qc-c: var(--brand-peaks); }

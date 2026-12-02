@@ -244,6 +244,17 @@ namespace FASTag
       @throw OpenMS::Exception::ParseError as getSpectrum().
     */
     OpenMS::MSSpectrum getSpectrumAnyLevel(OpenMS::Size i);
+    /**
+      @brief The intensities of spectrum @p i at any level, in peak order, as getSpectrumAnyLevel() gives them
+      (bit for bit), without decoding the m/z array or parsing the metadata: -qc_out's ion current (1.18).
+
+      Through the direct decoder; a spectrum it declines is read in full (getSpectrumAnyLevel()).
+
+      @param[in] i Spectrum index.
+      @param[out] out The intensities.
+      @throw OpenMS::Exception::ParseError as getSpectrumAnyLevel().
+    */
+    void getIntensities(OpenMS::Size i, std::vector<float>& out);
 
     /**
       @brief Spectrum @p i WITHOUT peaks.

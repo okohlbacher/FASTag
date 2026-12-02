@@ -1187,6 +1187,14 @@
       ]
     },
     {
+      "name": "qc_psm_estimate",
+      "type": "bool",
+      "default": "false",
+      "description": "With -qc_out: also estimate the identified MS2 (two-bin: tagged and untagged MS2 times the identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped development calibration) with a 90 % interval. Not validated yet: a planning figure",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
       "name": "recon_fasta",
       "type": "input-file",
       "default": "",

@@ -2,6 +2,39 @@
 
 ## Unreleased
 
+- **Run QC: faster MS1 reading.** With `-qc_out`, the spectra the tagging pass does not read (the MS1 of an mzML)
+  are now decoded for their intensities alone; the m/z array is not decoded at all (so a damaged m/z stream of
+  such a spectrum no longer fails a `-qc_out` run; without `-qc_out` they are not read). The values and the tags are
+  identical to 1.17.0. Measured on dax (idle, threads pinned, paired with 1.17.0): PXD000001 mzML with profile MS1
+  -qc_out 4.25 -> 3.24 s at 1 thread (no -qc_out 1.65 s), 1.00 -> 0.83 s at 6 threads (0.42 s); PXD003531
+  (centroided MS1) 15.3 -> 15.5 s and 2.91 -> 2.94 s (no -qc_out 12.9 and 2.46 s; the TSV now also reads the
+  injection times and MS2 peak counts, see qc_version 5); the PXD000001 Thermo `.raw` 3.39 -> 3.43 s at 1 thread
+  (2.46 s), as before. Runs without `-qc_out` take the same time.
+
+- **Run QC qc_version 5: run-level rows in the TSV.** After the ion current rows: `run_duration`, `ms2_rate`,
+  `empty_ms2`, `peak_density_median_ms2`, `injection_time_median_ms1`/`_ms2` and `cycle_time_median_ms1`, the values
+  the mzQC file holds (MS:4000067, 4000107, 4000100, 4000192; medians of 4000062, 4000131, 4000136), for the Run QC
+  tiles. A TSV `-qc_out` now reads the injection times and MS2 peak counts as an `.mzQC` run did (about +1 % on
+  PXD003531); the earlier rows are unchanged.
+
+- **Run QC tiles on the Overview tab** (GUI): a row of tiles from the run's QC report (share tagged, charge mix,
+  instrument, spectrum type, ion current, kit, redundancy, PSM estimate).
+
+- **mzQC inside the mzPeak archive.** A run with `-out_spectra <name>.mzpeak` and `-qc_out <name>.mzQC` adds the
+  mzQC document to the archive as the member `run.mzQC` (root, stored, byte for byte the `-qc_out` file), listed
+  in `mzpeak_index.json` with `entity_type`/`data_kind` "other", its SHA-512 checksum and [MS:1003160 mzQC
+  format]; the index stays the last member. Readers that ignore "other" members read the spectra as before (FASTag
+  tags the archive exactly as one without it; mzPeakValidator reports nothing new). Only the archive this run
+  writes is changed, before its rename into place; inputs never. A TSV `-qc_out` embeds nothing.
+
+- **PSM estimate (opt-in, `-qc_psm_estimate`, not validated).** With `-qc_out`, seven rows at the end of the qc
+  section (`psm_estimate_class`, `psm_estimate`, `_low`, `_high`, `_fraction`, `_calibration`, `_validated`)
+  estimate the MS2 a search would identify from the tag yield: tagged x P(id | tagged) + untagged x P(id |
+  untagged), with a 90 % interval, per analyser class from the shipped development calibration
+  `share/FASTag/digest/psm_calibration.tsv` (FTMS, ITMS, timsTOF; Astral and others `n/a`). Every class is marked
+  not validated (the preregistered held-out test is still to come). TSV only, never in the mzQC file. Without the
+  flag the report is unchanged (the rows are optional; `qc_version` does not count them). In the GUI under Run QC, marked experimental.
+
 - **Mass-shift localization detail (`-recon_loc_detail`, opt-in).** With `-recon_localize`, `-recon_out` gains two
   columns after `loc_ties`: `loc_evidence`, the best site's lead over the best other site of the gap's region in
   matched b/y ions and charges (the site-determining evidence: ions every candidate puts in the same state cancel;

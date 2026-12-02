@@ -1024,6 +1024,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       ".mzQC writes the metrics with a PSI-MS term as mzQC 1.0.0 instead", false);
   setValidFormats_("qc_out", ListUtils::create<std::string>("tsv,mzqc"));
   // 1.16 item 4: a one-to-one label join (src/CensusIds.h, exact mode).
+  // 1.18: the PSM estimate (src/RunQC.h psmEstimate()), opt-in, TSV only.
+  registerFlag_("qc_psm_estimate",
+                "With -qc_out: also estimate the identified MS2 (two-bin: tagged and untagged MS2 times the "
+                "identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped "
+                "development calibration) with a 90 % interval. Not validated yet: a planning figure",
+                true);
   registerFlag_("census_ids_exact",
                 "Join -census_ids one-to-one: native ids only (no scan-number fallback); refuse the file when "
                 "any reference names no MS2 spectrum of -in, a spectrum has two identifications, a hit has no "

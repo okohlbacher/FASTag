@@ -17,15 +17,20 @@
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
+#include "MzPeakEmbed.h"
 #include "MzQC.h"
+#include "Sha512.h"
 
 #include <OpenMS/KERNEL/MSSpectrum.h>
 #include <OpenMS/METADATA/Acquisition.h>
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <limits>
 #include <map>
 #include <string>
@@ -614,14 +619,34 @@ namespace
     // MS2 half-TIC 1, 2/3 and 1 (the MS2 without a time counts here): median 1.
     CHECK(ic.half_tic_median_ms1 == 1.0 / 3 && ic.half_tic_median_ms2 == 1, "half-TIC medians %g %g",
           ic.half_tic_median_ms1, ic.half_tic_median_ms2);
-    // The TSV rows (qc_version 4) at the end of the report.
+    // The TSV rows: the ion current (qc_version 4), then the run-level rows (5) at the end of the report.
     const auto rows = c.rows(false);
-    CHECK(rows.size() >= 6 && rows[rows.size() - 6].key == "tic_area_ms1" && rows[rows.size() - 6].value == "4000" &&
-              rows[rows.size() - 1].key == "half_tic_median_ms2" && rows[0].value == "4",
-          "qc_version 4 rows");
+    CHECK(rows.size() >= 13 && rows[rows.size() - 13].key == "tic_area_ms1" && rows[rows.size() - 13].value == "4000" &&
+              rows[rows.size() - 8].key == "half_tic_median_ms2" && rows[rows.size() - 7].key == "run_duration" &&
+              rows[rows.size() - 1].key == "cycle_time_median_ms1" && rows[0].value == "5",
+          "qc_version 5 rows");
     const auto srows = c.rows(true);
-    CHECK(srows[srows.size() - 4].value == "n/a" && srows[srows.size() - 4].description.find("subsampled") != std::string::npos,
+    CHECK(srows[srows.size() - 11].value == "n/a" && srows[srows.size() - 11].description.find("subsampled") != std::string::npos,
           "subsampled: n/a");
+    {
+      const auto get = [](const std::vector<Row>& rs, const std::string& k) -> const Row* {
+        for (const Row& x : rs)
+          if (x.key == k) return &x;
+        return nullptr;
+      };
+      // MS1 at 0, 10 and 20 s, MS2 at 5 and 15 s and one without a time: 20 s, 2 / 20 s, 10 s.
+      const Row* d = get(rows, "run_duration");
+      const Row* m = get(rows, "ms2_rate");
+      const Row* y = get(rows, "cycle_time_median_ms1");
+      CHECK(d && d->value == "20" && m && m->value == "0.1" && m->n == "2" && y && y->value == "10" && y->n == "2",
+            "run-level rows %s %s %s", d ? d->value.c_str() : "-", m ? m->value.c_str() : "-", y ? y->value.c_str() : "-");
+      const Row* sd = get(srows, "run_duration");
+      const Row* sy = get(srows, "cycle_time_median_ms1");
+      CHECK(sd && sd->value == "n/a" && sy && sy->value == "n/a", "subsampled: no run-level times");
+      const Row* it = get(rows, "injection_time_median_ms1");
+      CHECK(it && it->value == "n/a" && it->description.find("states an injection time") != std::string::npos,
+            "no injection time: n/a with the reason");
+    }
     // kimi #203 r1: MS3 counts for every-spectrum values; an untimed spectrum counts for the base peak
     // maximum; an MS1 whose peaks were not read makes the every-spectrum values n/a, not partial.
     {
@@ -688,6 +713,71 @@ namespace
     CHECK(std::isnan(mz.area_ms1) && std::isnan(mz.area) && std::isnan(mz.bpi_max) && mz.area_ms2 == 200, "mzPeak input");
   }
 
+  void testPsmEstimate()
+  {
+    namespace Q = FASTag::RunQC;
+    // The shipped table (FASTAG_DIGEST_DIR-independent: read from the source tree's data/digest).
+    const std::string dir = std::string(FASTAG_SOURCE_DIR) + "/data/digest/";
+    const Q::PsmCalibration cal = Q::loadPsmCalibration(dir + "psm_calibration.tsv");
+    CHECK(cal.error.empty() && cal.version == "qcval-g3-00c7eeaf" && cal.classes.size() == 3, "shipped table: %s",
+          cal.error.c_str());
+    for (const auto& k : cal.classes) CHECK(!k.validated, "%s not validated yet", k.name.c_str());
+    std::array<std::uint64_t, Q::ANALYZER_COUNT> by{};
+    const auto idx = [](Q::Analyzer a) { return static_cast<std::size_t>(a); };
+    by[idx(Q::Analyzer::FTMS)] = 1000;
+    Q::PsmEstimate e = Q::psmEstimate(by, 1000, 400, "Q Exactive", false, cal);
+    // 400 * 0.515478 + 600 * 0.207943 = 206.1912 + 124.7658
+    CHECK(e.why.empty() && e.cls == "FTMS" && std::abs(e.estimate - (400 * 0.515478 + 600 * 0.207943)) < 1e-9 &&
+              std::abs(e.low - e.estimate / 8.150925) < 1e-9 && std::abs(e.high - e.estimate * 8.150925) < 1e-9 &&
+              std::abs(e.fraction - e.estimate / 1000) < 1e-12 && !e.validated,
+          "FTMS estimate %g", e.estimate);
+    by[idx(Q::Analyzer::ITMS)] = 112;  // 1000 of 1112: under 90 %
+    e = Q::psmEstimate(by, 1112, 400, "", false, cal);
+    CHECK(e.why == "mixed_ms2_analysers", "mixed: %s", e.why.c_str());
+    by[idx(Q::Analyzer::ITMS)] = 111;  // 1000 of 1111: just over 90 %
+    e = Q::psmEstimate(by, 1111, 400, "", false, cal);
+    CHECK(e.why.empty() && e.cls == "FTMS", "over 90 %%: %s", e.why.c_str());
+    {
+      // kimi #210 r1: the boundary itself, 900 of 1000 is enough, 899 of 1000 is not.
+      std::array<std::uint64_t, Q::ANALYZER_COUNT> b{};
+      b[idx(Q::Analyzer::FTMS)] = 900;
+      b[idx(Q::Analyzer::ITMS)] = 100;
+      CHECK(Q::psmEstimate(b, 1000, 400, "", false, cal).cls == "FTMS", "900 of 1000 is 90 %%");
+      b[idx(Q::Analyzer::FTMS)] = 899;
+      b[idx(Q::Analyzer::ITMS)] = 101;
+      CHECK(Q::psmEstimate(b, 1000, 400, "", false, cal).why == "mixed_ms2_analysers", "899 of 1000 is not");
+    }
+    std::array<std::uint64_t, Q::ANALYZER_COUNT> tof{};
+    tof[idx(Q::Analyzer::TOF)] = 50;
+    CHECK(Q::psmEstimate(tof, 50, 10, "", true, cal).cls == "timsTOF", "a Bruker .d is timsTOF");
+    CHECK(Q::psmEstimate(tof, 50, 10, "timsTOF Pro 2", false, cal).cls == "timsTOF", "a timsTOF model");
+    CHECK(Q::psmEstimate(tof, 50, 10, "Orbitrap Astral", false, cal).why == "no_calibration_Astral", "Astral");
+    CHECK(Q::psmEstimate(tof, 50, 10, "TripleTOF 6600", false, cal).why == "no_calibration_TOF", "another TOF");
+    std::array<std::uint64_t, Q::ANALYZER_COUNT> unk{};
+    unk[idx(Q::Analyzer::UNKNOWN)] = 5;
+    CHECK(Q::psmEstimate(unk, 5, 1, "", false, cal).why == "unknown_analyser", "MGF: unknown analyser");
+    CHECK(Q::psmEstimate(by, 0, 0, "", false, cal).why == "no_ms2", "no MS2");
+    // Tables that are refused.
+    const std::string tmp = (std::filesystem::temp_directory_path() / "fastag-psm-cal-test.tsv").string();
+    const auto table = [&](const std::string& text) {
+      std::ofstream(tmp) << text;
+      return Q::loadPsmCalibration(tmp);
+    };
+    CHECK(!table("class\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t0.5\t0.2\t8\t0\n").error.empty(), "no version");
+    CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\nFTMS\t0.5\t0.2\t8\n").error.empty(), "no validated column");
+    CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t1.5\t0.2\t8\t0\n").error.empty(), "p > 1");
+    CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t0.5\t0.2\t0.5\t0\n").error.empty(), "factor < 1");
+    CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nFTMS\t0.5\t0.2\t8\t0\nFTMS\t0.9\t0.8\t8\t1\n")
+               .error.empty(), "a class twice (kimi #210 r1)");
+    const Q::PsmCalibration ok = table("# version: v1\r\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\textra\r\nITMS\t0.5\t0.1\t2\t1\tx\r\n");
+    CHECK(ok.error.empty() && ok.version == "v1" && ok.classes.size() == 1 && ok.classes[0].validated, "CRLF, extra column: %s",
+          ok.error.c_str());
+    CHECK(!Q::loadPsmCalibration("/no/such/psm_calibration.tsv").error.empty(), "missing file");
+    std::error_code ec;
+    std::filesystem::remove(tmp, ec);
+    CHECK(Q::psmEstimate(by, 1000, 400, "", false, Q::PsmCalibration{"", {}, "x"}).why == "calibration", "unreadable table");
+  }
+
   void testDate()
   {
     setEnv("SOURCE_DATE_EPOCH", "0");
@@ -709,6 +799,49 @@ namespace
   }
 }
 
+namespace
+{
+  /// 1.18: SHA-512 (FIPS 180-2 vectors) and the mzPeak index entry for an embedded mzQC.
+  void testMzPeakEmbed()
+  {
+    CHECK(FASTag::sha512Hex("") == "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce"
+                                   "47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e", "empty");
+    CHECK(FASTag::sha512Hex("abc") == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
+                                      "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f", "abc");
+    const std::string two = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu";
+    CHECK(FASTag::sha512Hex(two) == "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018"
+                                    "501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909", "two blocks");
+    // Incremental over odd splits = one shot; one million 'a' (FIPS 180-2 C.3).
+    {
+      FASTag::Sha512 h;
+      for (std::size_t k = 0; k < two.size(); k += 7) h.update(two.data() + k, std::min<std::size_t>(7, two.size() - k));
+      CHECK(h.hexDigest() == FASTag::sha512Hex(two), "incremental");
+      FASTag::Sha512 m;
+      const std::string a(1000, 'a');
+      for (int k = 0; k < 1000; ++k) m.update(a.data(), a.size());
+      CHECK(m.hexDigest() == "e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973eb"
+                             "de0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b", "million a");
+    }
+    namespace E = FASTag::MzPeakEmbed;
+    const std::string entry = E::indexEntry("run.mzQC", "abc", "MS:1003160", "mzQC format");
+    CHECK(entry == "{\"name\":\"run.mzQC\",\"entity_type\":\"other\",\"data_kind\":\"other\",\"column_mapping\":[],"
+                   "\"parameters\":[{\"accession\":\"MS:1003160\",\"name\":\"mzQC format\"}],\"checksum\":\"" +
+                   FASTag::sha512Hex("abc") + "\"}", "entry: %s", entry.c_str());
+    std::string err;
+    const std::string idx = "{\"files\":[{\"name\":\"spectra_data.parquet\"}],\"metadata\":{}}";
+    CHECK(E::addToIndex(idx, entry, "run.mzQC", err) == "{\"files\":[" + entry + ",{\"name\":\"spectra_data.parquet\"}],\"metadata\":{}}" &&
+          err.empty(), "added: %s", err.c_str());
+    CHECK(E::addToIndex("{\"files\":[],\"metadata\":{}}", entry, "run.mzQC", err) == "{\"files\":[" + entry + "],\"metadata\":{}}",
+          "into an empty list");
+    // A nested "name" (an entry's parameter) is no member of that name (kimi #210 r1); duplicates are addMember's.
+    CHECK(!E::addToIndex("{\"files\":[{\"name\":\"s.parquet\",\"parameters\":[{\"name\":\"run.mzQC\"}]}]}", entry,
+                         "run.mzQC", err).empty() && err.empty(), "nested name");
+    // Refused: an index of another shape.
+    CHECK(E::addToIndex("{ \"files\": []}", entry, "run.mzQC", err).empty() && !err.empty(), "other shape");
+    CHECK(E::addToIndex("", entry, "run.mzQC", err).empty() && !err.empty(), "empty index");
+  }
+}
+
 int main()
 {
   testName();
@@ -723,6 +856,8 @@ int main()
   testPhase2();
   testCollectorExtras();
   testIonCurrent();
+  testPsmEstimate();
+  testMzPeakEmbed();
   testDate();
   if (failures)
   {

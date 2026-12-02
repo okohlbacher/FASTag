@@ -5353,7 +5353,7 @@
    "tests": [
     "pw:tile-links.spec.ts#a click on the Protease card opens Digest with focus",
     "pw:tile-links.spec.ts#the keyboard: Enter on the Label link opens Digest at Labels",
-    "pw:qc-tiles.spec.ts#a click on a QC tile opens the QC tab"
+    "pw:qc-tiles.spec.ts#a click on a tile opens the QC tab"
    ]
   },
   {

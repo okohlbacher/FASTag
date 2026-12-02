@@ -58,6 +58,7 @@
 #include "InputProbe.h"
 #include "IonSeries.h"
 #include "MgfReader.h"
+#include "MzPeakEmbed.h"
 #include "MzQC.h"
 #include "NumFormat.h"
 #include "OutputGuard.h"

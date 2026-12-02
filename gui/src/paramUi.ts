@@ -1167,6 +1167,14 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'A run QC report: spectra per MS level and analyser, resolution, precursor charges, isobaric reporters, tag yield and redundancy.'
     }
   },
+  qc_psm_estimate: {
+    section: 'Run QC',
+    experimental: true,
+    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
+    help: {
+      text: 'Also estimate how many MS2 a database search would identify, from the tag yield and a development calibration per analyser class (FTMS, ITMS, timsTOF), with a 90 % interval. Not validated yet: a planning figure, not a count of identifications.'
+    }
+  },
   recon_sub_tolerance: {
     section: 'Placement, advanced',
     unit: 'recon_sub_tolerance_unit',
