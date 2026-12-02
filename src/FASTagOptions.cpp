@@ -1020,6 +1020,14 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "With -census_score: the census rows ordered by ident_score, highest first, with a "
                       "leading ident_rank column", false);
   setValidFormats_("census_sorted_out", ListUtils::create<std::string>("tsv"));
+  // Opt-in (wave 2026-12-02, backlog "census res_cover on near-palindromes"): src/Census.h mirrorConflict.
+  registerFlag_("census_mirror_check",
+                "Census res_cover with -fasta: when two tags of a spectrum whose orientation comes from the "
+                "database place the same residues as mirror images (a near-palindromic stretch, read as a y "
+                "ion series by one tag and as a b series by the other), fold the spectrum's tags as if an "
+                "orientation were unresolved: res_cover is then a lower bound and res_cover_exact 0. Off: "
+                "every database orientation is trusted, and such a spectrum can count residues twice",
+                true);
   // ---- 1.12 G: options ----
   // G1: the two machine interfaces of the desktop GUI (src/InputProbe.h).
   // Each prints JSON lines to stdout, writes no file and exits without
