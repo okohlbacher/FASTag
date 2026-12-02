@@ -180,6 +180,8 @@ namespace FASTag::SilacPairs
     int z_infer_max = 5;
     double half_max = 0.25;          ///< a candidate charge z fails when the half-spacing position (C/(2z)) carries
                                      ///< >= this x the larger of its first two isotope peaks (the true charge is 2z or more)
+    double iso1_min = 0.3, iso1_max = 3.0;  ///< ... or when its +1 isotope is outside [min, max] x the averagine
+                                     ///< ratio at that charge (noise, not an isotope); of the rest the largest +1 wins
     bool split_pro = false;          ///< Arg6: pairs that look like heavy proline made from Arg10 are counted apart (pro6)
   };
 
@@ -229,6 +231,7 @@ namespace FASTag::SilacPairs
     std::uint32_t group = 0;  ///< Query::group
     bool inferred = false;    ///< the charge was inferred (and chosen) from the MS1 envelope
     double pmax = 0, half = 0;  ///< larger of the first two isotope sums; sum at the half-spacing position
+    double p0 = 0, p1 = 0;      ///< the first two isotope sums (monoisotopic, +1)
     std::size_t scans = 0;    ///< MS1 scans in its window
     std::vector<Match> matches;
     std::vector<Candidate> candidates;  ///< Settings::keep_candidates only

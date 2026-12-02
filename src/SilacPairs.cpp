@@ -173,6 +173,8 @@ namespace FASTag::SilacPairs
     }
     const double P0 = Y(0, r), P1 = Y(0, r + 1), P2 = Y(0, r + 2), Pm = Y(0, r - 1);
     e.pmax = std::max(P0, P1);
+    e.p0 = P0;
+    e.p1 = P1;
     if (!(P0 > 0 && P1 > 0)) return e;
     const int jstar = P1 > P0 ? r + 1 : r;
     const std::size_t js = static_cast<std::size_t>(jstar - ISO_LO);
@@ -421,18 +423,21 @@ namespace FASTag::SilacPairs
     // Queries never opened (no MS1 at or after their window start).
     while (next_ < q_.size()) done_.push_back(evaluate(q_[next_++], Accum{}, s_, sh_));
     if (!s_.infer_charge) return;
-    // Format 4: per chargeless MS2 the highest candidate charge whose envelope holds (first two isotopes, nothing
-    // at half spacing) is kept; the other candidates are no feature and have no partner.
+    // Format 4: per chargeless MS2 the candidate charge whose envelope holds is kept: first two isotopes, nothing
+    // at half spacing, and a +1 isotope of the size averagine predicts at that charge (on raw timsTOF frames every
+    // position carries some signal, so a wrong high charge would otherwise pass on noise); of those, the one with
+    // the largest +1 isotope. The other candidates are no feature and have no partner.
     std::vector<std::size_t> best;  // per group: index into done_ (+1), 0 = none
     for (std::size_t i = 0; i < done_.size(); ++i)
     {
       const Evaluated& e = done_[i];
       if (!e.inferred) continue;
       if (best.size() <= e.group) best.resize(e.group + 1, 0);
-      const bool ok = e.feature && e.half < s_.half_max * e.pmax;
-      if (!ok) continue;
+      if (!(e.feature && e.half < s_.half_max * e.pmax && e.p0 > 0)) continue;
+      const double a1 = averagineRatio((e.mono - PROTON) * e.z, 1), r1 = e.p1 / e.p0;
+      if (!(a1 > 0 && r1 >= s_.iso1_min * a1 && r1 <= s_.iso1_max * a1)) continue;
       const std::size_t b = best[e.group];
-      if (b == 0 || done_[b - 1].z < e.z) best[e.group] = i + 1;
+      if (b == 0 || done_[b - 1].p1 < e.p1 || (done_[b - 1].p1 == e.p1 && done_[b - 1].z < e.z)) best[e.group] = i + 1;
     }
     for (std::size_t i = 0; i < done_.size(); ++i)
     {
@@ -837,24 +842,25 @@ namespace FASTag::SilacPairs
     std::ofstream o(path);
     if (!o) return false;
     const auto sh = shifts(s.decoy_offset);
-    o << "rt\tmono\tz\tim\tends\ty1\tscans\tfeature\tlabel\tn\tsign\tkind\tcos\tcorr\tboth\ttail\tpre_heavy\tpre_light\theavy\tlight\tmatch\tpeak\n";
+    o << "rt\tmono\tz\tim\tends\ty1\tscans\tfeature\tlabel\tn\tsign\tkind\tcos\tcorr\tboth\ttail\tpre_heavy\tpre_light\theavy\tlight\tmatch\tpeak\tinferred\tmeasured\n";
     char b[512];
     for (const Evaluated& e : ev)
     {
       if (e.candidates.empty())
       {
-        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%u\t%zu\t%d\t-\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\n", e.rt, e.mono,
-                      e.z, e.im, static_cast<unsigned>(e.ends), static_cast<unsigned>(e.y1), e.scans, e.feature ? 1 : 0);
+        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%u\t%zu\t%d\t-\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t%d\t0\n", e.rt, e.mono,
+                      e.z, e.im, static_cast<unsigned>(e.ends), static_cast<unsigned>(e.y1), e.scans, e.feature ? 1 : 0, e.inferred ? 1 : 0);
         o << b;
         continue;
       }
       for (const Candidate& c : e.candidates)
       {
         const Shift& sf = sh[static_cast<std::size_t>(c.shift)];
-        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%u\t%zu\t%d\t%s\t%d\t%d\t%d\t%.4f\t%.4f\t%u\t%.4g\t%.4g\t%.4g\t%.6g\t%.6g\t%d\t%.4g\n",
+        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%u\t%zu\t%d\t%s\t%d\t%d\t%d\t%.4f\t%.4f\t%u\t%.4g\t%.4g\t%.4g\t%.6g\t%.6g\t%d\t%.4g\t%d\t%.5f\n",
                       e.rt, e.mono, e.z, e.im, static_cast<unsigned>(e.ends), static_cast<unsigned>(e.y1), e.scans, e.feature ? 1 : 0,
                       labels()[static_cast<std::size_t>(sf.label)].name, sf.n, sf.sign, sf.kind, c.cos, c.corr, c.both,
-                      c.tail, c.pre_heavy, c.pre_light, c.heavy, c.light, c.match ? 1 : 0, c.peak);
+                      c.tail, c.pre_heavy, c.pre_light, c.heavy, c.light, c.match ? 1 : 0, c.peak, e.inferred ? 1 : 0,
+                      [&] { for (const Match& m : e.matches) if (m.shift == c.shift) return m.measured; return 0.0; }());
         o << b;
       }
     }
