@@ -17,11 +17,14 @@
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
 // SPDX-License-Identifier: MIT
+#include "MzPeakEmbed.h"
 #include "MzQC.h"
+#include "Sha512.h"
 
 #include <OpenMS/KERNEL/MSSpectrum.h>
 #include <OpenMS/METADATA/Acquisition.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdio>
@@ -764,6 +767,47 @@ namespace
   }
 }
 
+namespace
+{
+  /// 1.18: SHA-512 (FIPS 180-2 vectors) and the mzPeak index entry for an embedded mzQC.
+  void testMzPeakEmbed()
+  {
+    CHECK(FASTag::sha512Hex("") == "cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce"
+                                   "47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e", "empty");
+    CHECK(FASTag::sha512Hex("abc") == "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a"
+                                      "2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f", "abc");
+    const std::string two = "abcdefghbcdefghicdefghijdefghijkefghijklfghijklmghijklmnhijklmnoijklmnopjklmnopqklmnopqrlmnopqrsmnopqrstnopqrstu";
+    CHECK(FASTag::sha512Hex(two) == "8e959b75dae313da8cf4f72814fc143f8f7779c6eb9f7fa17299aeadb6889018"
+                                    "501d289e4900f7e4331b99dec4b5433ac7d329eeb6dd26545e96e55b874be909", "two blocks");
+    // Incremental over odd splits = one shot; one million 'a' (FIPS 180-2 C.3).
+    {
+      FASTag::Sha512 h;
+      for (std::size_t k = 0; k < two.size(); k += 7) h.update(two.data() + k, std::min<std::size_t>(7, two.size() - k));
+      CHECK(h.hexDigest() == FASTag::sha512Hex(two), "incremental");
+      FASTag::Sha512 m;
+      const std::string a(1000, 'a');
+      for (int k = 0; k < 1000; ++k) m.update(a.data(), a.size());
+      CHECK(m.hexDigest() == "e718483d0ce769644e2e42c7bc15b4638e1f98b13b2044285632a803afa973eb"
+                             "de0ff244877ea60a4cb0432ce577c31beb009c5c2c49aa2e4eadb217ad8cc09b", "million a");
+    }
+    namespace E = FASTag::MzPeakEmbed;
+    const std::string entry = E::indexEntry("run.mzQC", "abc", "MS:1003160", "mzQC format");
+    CHECK(entry == "{\"name\":\"run.mzQC\",\"entity_type\":\"other\",\"data_kind\":\"other\",\"column_mapping\":[],"
+                   "\"parameters\":[{\"accession\":\"MS:1003160\",\"name\":\"mzQC format\"}],\"checksum\":\"" +
+                   FASTag::sha512Hex("abc") + "\"}", "entry: %s", entry.c_str());
+    std::string err;
+    const std::string idx = "{\"files\":[{\"name\":\"spectra_data.parquet\"}],\"metadata\":{}}";
+    CHECK(E::addToIndex(idx, entry, "run.mzQC", err) == "{\"files\":[" + entry + ",{\"name\":\"spectra_data.parquet\"}],\"metadata\":{}}" &&
+          err.empty(), "added: %s", err.c_str());
+    CHECK(E::addToIndex("{\"files\":[],\"metadata\":{}}", entry, "run.mzQC", err) == "{\"files\":[" + entry + "],\"metadata\":{}}",
+          "into an empty list");
+    // Refused: a member listed already, an index of another shape.
+    CHECK(E::addToIndex("{\"files\":[{\"name\":\"run.mzQC\"}]}", entry, "run.mzQC", err).empty() && !err.empty(), "duplicate");
+    CHECK(E::addToIndex("{ \"files\": []}", entry, "run.mzQC", err).empty() && !err.empty(), "other shape");
+    CHECK(E::addToIndex("", entry, "run.mzQC", err).empty() && !err.empty(), "empty index");
+  }
+}
+
 int main()
 {
   testName();
@@ -779,6 +823,7 @@ int main()
   testCollectorExtras();
   testIonCurrent();
   testPsmEstimate();
+  testMzPeakEmbed();
   testDate();
   if (failures)
   {

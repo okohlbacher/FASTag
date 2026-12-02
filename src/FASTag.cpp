@@ -3517,6 +3517,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const unsigned qc_fields = (qc_on || by_analyzer ? FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS : 0u) |
                              (qc_mzqc ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
   std::unique_ptr<FASTag::RunQC::Collector> qc;
+  // 1.18: the mzQC text, for embedding in an -out_spectra mzPeak archive of this run.
+  std::string qc_mzqc_doc;
   if (qc_on)
   {
     namespace QC = FASTag::RunQC;
@@ -5922,6 +5924,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       run.peak_stats = &qc->peakStats();
       std::string why;
       const std::string doc = MQ::document({run}, FASTAG_VERSION, MQ::creationDate(), why);
+      qc_mzqc_doc = doc;
       if (doc.empty())
       {
         OPENMS_LOG_ERROR << "Cannot write " << qc_out << " as mzQC: " << why
@@ -7143,6 +7146,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         OPENMS_LOG_ERROR << "Failed writing " << out_spectra << ": " << e.what() << std::endl;
         return CANNOT_WRITE_OUTPUT_FILE;
+      }
+      // 1.18: the run's mzQC (-qc_out <name>.mzQC) as the member run.mzQC of
+      // the archive just written (still staged; src/MzPeakEmbed.h).
+      if (!qc_mzqc_doc.empty())
+      {
+        if (!FASTag::MzPeakEmbed::available())
+          OPENMS_LOG_WARN << "-out_spectra: this build cannot embed the mzQC in " << out_spectra
+                          << " (no ZIP library); the archive holds the spectra only." << std::endl;
+        else if (const std::string why = FASTag::MzPeakEmbed::addMember(spectra_dest, "run.mzQC", qc_mzqc_doc,
+                                                                        "MS:1003160", "mzQC format");
+                 !why.empty())
+        {
+          OPENMS_LOG_ERROR << "Failed embedding the mzQC in " << out_spectra << ": " << why << std::endl;
+          return CANNOT_WRITE_OUTPUT_FILE;
+        }
+        else
+          OPENMS_LOG_INFO << "Embedded the mzQC as run.mzQC in " << out_spectra << std::endl;
       }
       OPENMS_LOG_INFO << "Wrote " << out_map.size() << " spectra to " << out_spectra << std::endl;
     }
