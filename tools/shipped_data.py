@@ -35,6 +35,7 @@ FOLDER_OF = {
     "massgap_mods.tsv": "digest",
     "digest_calibration.tsv": "digest",
     "psm_calibration.tsv": "digest",
+    "psm_calibration_v2.tsv": "digest",
     "proteomes.tsv": "alkylation",
     "nodes.dmp": "taxonomy",
     "names.dmp": "taxonomy",

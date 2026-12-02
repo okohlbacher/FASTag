@@ -22,6 +22,7 @@
 #include <algorithm>
 #include <bit>
 #include <cctype>
+#include <charconv>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -937,6 +938,12 @@ namespace FASTag::RunQC
             c.error = path + ": no column " + need;
             return c;
           }
+        if (col.count("p_sparse") != col.count("sparse_peaks"))
+        {
+          c.error = path + ": p_sparse and sparse_peaks go together (a v2 table has both)";
+          return c;
+        }
+        if (col.count("p_sparse")) c.model = 2;
         continue;
       }
       PsmCalibrationClass k;
@@ -946,9 +953,30 @@ namespace FASTag::RunQC
         return j < f.size() ? f[j] : std::string();
       };
       k.name = at("class");
-      if (k.name.empty() || !number(at("p_tagged"), k.p_tagged) || !number(at("p_untagged"), k.p_untagged) ||
-          !number(at("factor"), k.factor) || !number(at("validated"), validated) || k.p_tagged < 0 || k.p_tagged > 1 ||
-          k.p_untagged < 0 || k.p_untagged > 1 || k.factor < 1 || (validated != 0 && validated != 1))
+      bool bad = k.name.empty() || !number(at("p_tagged"), k.p_tagged) || !number(at("p_untagged"), k.p_untagged) ||
+                 !number(at("factor"), k.factor) || !number(at("validated"), validated) || k.p_tagged < 0 ||
+                 k.p_tagged > 1 || k.p_untagged < 0 || k.p_untagged > 1 || k.factor < 1 ||
+                 (validated != 0 && validated != 1);
+      if (!bad && c.model == 2)
+      {
+        // v2: the near-empty bin, and the QC-failure limits ("-" = not checked).
+        double sp = 0;
+        bad = !number(at("p_sparse"), k.p_sparse) || k.p_sparse < 0 || k.p_sparse > 1 ||
+              !number(at("sparse_peaks"), sp) || sp < 1 || sp > 1e6 || sp != std::floor(sp);
+        k.sparse_peaks = bad ? 0 : static_cast<std::uint32_t>(sp);
+        for (const auto& [name, field] : {std::pair<const char*, double*>{"min_tag_yield", &k.min_tag_yield},
+                                          {"min_median_peaks", &k.min_median_peaks},
+                                          {"min_ms2_time_span", &k.min_ms2_time_span},
+                                          {"min_ms2", &k.min_ms2},
+                                          {"max_ms1_ms2", &k.max_ms1_ms2}})
+        {
+          if (bad || !col.count(name)) continue;
+          const std::string v = at(name);
+          if (v == "-") continue;
+          bad = !number(v, *field) || *field < 0;
+        }
+      }
+      if (bad)
       {
         c.error = path + ": a malformed row: " + line;
         c.classes.clear();
@@ -970,29 +998,24 @@ namespace FASTag::RunQC
     return c;
   }
 
-  PsmEstimate psmEstimate(const std::array<std::uint64_t, ANALYZER_COUNT>& by_class, std::uint64_t n,
-                          std::uint64_t n_tagged, const std::string& model, bool timstof, const PsmCalibration& cal)
+  std::string psmClass(const std::array<std::uint64_t, ANALYZER_COUNT>& by_class, std::uint64_t n,
+                       const std::string& model, bool timstof, std::string& why, std::uint64_t* n_class)
   {
-    PsmEstimate e;
-    if (!cal.error.empty())
-    {
-      e.why = "calibration";
-      return e;
-    }
+    why.clear();
     if (n == 0)
     {
-      e.why = "no_ms2";
-      return e;
+      why = "no_ms2";
+      return {};
     }
     std::size_t top = 0;
     for (std::size_t a = 1; a < ANALYZER_COUNT; ++a)
       if (by_class[a] > by_class[top]) top = a;
-    e.n_class = by_class[top];
+    if (n_class) *n_class = by_class[top];
     // At least 90 % of the MS2 read in one class (10 * count >= 9 * n, exact in integers).
-    if (10 * e.n_class < 9 * n)
+    if (10 * by_class[top] < 9 * n)
     {
-      e.why = "mixed_ms2_analysers";
-      return e;
+      why = "mixed_ms2_analysers";
+      return {};
     }
     std::string lower = model;
     for (char& ch : lower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
@@ -1005,15 +1028,28 @@ namespace FASTag::RunQC
       cls = "timsTOF";
     if (a == Analyzer::UNKNOWN)
     {
-      e.why = "unknown_analyser";
-      return e;
+      why = "unknown_analyser";
+      return {};
     }
     if (cls.empty())
+      why = std::string("no_calibration_") +
+            (a == Analyzer::TOF && lower.find("astral") != std::string::npos ? "Astral" : analyzerName(a));
+    return cls;
+  }
+
+  PsmEstimate psmEstimate(const std::array<std::uint64_t, ANALYZER_COUNT>& by_class, std::uint64_t n,
+                          std::uint64_t n_tagged, const std::string& model, bool timstof, const PsmCalibration& cal,
+                          const PsmRunFacts& facts)
+  {
+    PsmEstimate e;
+    e.model = cal.model;
+    if (!cal.error.empty())
     {
-      e.why = std::string("no_calibration_") +
-              (a == Analyzer::TOF && lower.find("astral") != std::string::npos ? "Astral" : analyzerName(a));
+      e.why = "calibration";
       return e;
     }
+    const std::string cls = psmClass(by_class, n, model, timstof, e.why, &e.n_class);
+    if (cls.empty()) return e;
     const auto it = std::find_if(cal.classes.begin(), cal.classes.end(),
                                  [&](const PsmCalibrationClass& k) { return k.name == cls; });
     if (it == cal.classes.end())
@@ -1023,7 +1059,62 @@ namespace FASTag::RunQC
     }
     e.cls = cls;
     const double tagged = static_cast<double>(std::min(n_tagged, n));
-    e.estimate = tagged * it->p_tagged + (static_cast<double>(n) - tagged) * it->p_untagged;
+    if (cal.model == 2)
+    {
+      // Three bins: near-empty MS2 (any tag), then the tagged and untagged rest.
+      // Clamped so that no bin is negative for any facts (kimi/vibe #215 r1): near-empty tagged <= tagged,
+      // near-empty untagged <= untagged.
+      const std::uint64_t n_t = std::min(n_tagged, n);
+      const std::uint64_t sparse_tagged = std::min({facts.n_sparse_tagged, facts.n_sparse, n_t});
+      const std::uint64_t sparse = sparse_tagged + std::min(std::min(facts.n_sparse, n) - std::min(sparse_tagged,
+                                                            std::min(facts.n_sparse, n)), n - n_t);
+      e.n_sparse = sparse;
+      const double t_rest = tagged - static_cast<double>(sparse_tagged);
+      const double u_rest = static_cast<double>(n) - tagged - static_cast<double>(sparse - sparse_tagged);
+      e.estimate = static_cast<double>(sparse) * it->p_sparse + t_rest * it->p_tagged + u_rest * it->p_untagged;
+      // The QC check: far outside the class's development range (limits from the table; NaN = not checked).
+      const auto fmt = [](double v, int digits = 6) {  // significant digits, locale-independent
+        char buf[64];
+        const auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::general, digits);
+        return std::string(buf, r.ptr);
+      };
+      // "a < b" with enough digits that the two differ when they do (kimi #215 r2).
+      const auto cmp = [&](double a, const char* op, double b) {
+        int d = 6;
+        while (d < 17 && fmt(a, d) == fmt(b, d)) ++d;
+        return fmt(a, d) + " " + op + " " + fmt(b, d);
+      };
+      const auto check = [&](bool checked, bool fails, const char* name, const std::string& what) {
+        if (checked) e.qc_checked.push_back(name);
+        if (!checked || !fails) return;
+        e.qc_failure.push_back(name);
+        e.qc_detail += (e.qc_detail.empty() ? "" : "; ") + what;
+      };
+      // The tag yield of the MS2 that are not near-empty: near zero, the run's spectra carry no fragment
+      // ladder at all (an empty acquisition), and P(id | untagged) does not hold for them. Every MS2 near-empty:
+      // yield 0 (kimi #215 r2). A subsample checks it only on 100 or more such MS2 (a small sample's yield is noise).
+      const double rest = static_cast<double>(n - sparse);
+      const double ty = rest > 0 ? t_rest / rest : 0.0;
+      check(std::isfinite(it->min_tag_yield) && (!facts.subsampled || rest >= 100 || rest == 0),
+            ty < it->min_tag_yield, "low_tag_yield",
+            rest > 0 ? "tag yield of the MS2 with " + fmt(it->sparse_peaks) + " peaks or more " +
+                           cmp(ty, "<", it->min_tag_yield)
+                     : "every MS2 has fewer than " + fmt(it->sparse_peaks) + " peaks (tag yield 0 < " +
+                           fmt(it->min_tag_yield) + ")");
+      check(std::isfinite(it->min_median_peaks) && std::isfinite(facts.median_peaks),
+            facts.median_peaks < it->min_median_peaks, "low_peak_density",
+            "median MS2 peak count (positive intensity) " + cmp(facts.median_peaks, "<", it->min_median_peaks));
+      check(std::isfinite(it->min_ms2_time_span) && std::isfinite(facts.ms2_time_span),
+            facts.ms2_time_span < it->min_ms2_time_span, "short_ms2_time_span",
+            "MS2 time span (s) " + cmp(facts.ms2_time_span, "<", it->min_ms2_time_span));
+      check(!facts.subsampled && std::isfinite(it->min_ms2), static_cast<double>(n) < it->min_ms2, "low_ms2_count",
+            "MS2 count " + cmp(static_cast<double>(n), "<", it->min_ms2));
+      const double ratio = static_cast<double>(facts.n_ms1) / static_cast<double>(n);
+      check(!facts.subsampled && std::isfinite(it->max_ms1_ms2), ratio > it->max_ms1_ms2, "high_ms1_ms2_ratio",
+            "MS1 / MS2 " + cmp(ratio, ">", it->max_ms1_ms2));
+    }
+    else
+      e.estimate = tagged * it->p_tagged + (static_cast<double>(n) - tagged) * it->p_untagged;
     e.low = e.estimate / it->factor;
     e.high = e.estimate * it->factor;
     e.fraction = e.estimate / static_cast<double>(n);
@@ -1124,6 +1215,19 @@ namespace FASTag::RunQC
     ++t.ms2_read;
     const bool tagged = best_evalue <= TAG_EVALUE;
     if (tagged) ++t.ms2_tagged;
+    if (index < psm_peaks_.size())
+    {
+      // -qc_psm_estimate v2: the peak count as the census counts it (Census::signal(): a finite m/z and a
+      // positive, finite intensity, as float), which the v2 calibration was made with.
+      std::uint32_t k = 0;
+      for (const auto& p : s)
+      {
+        const float in = static_cast<float>(p.getIntensity());
+        if (std::isfinite(p.getMZ()) && std::isfinite(in) && in > 0 && k < PSM_NOT_READ - 1) ++k;
+      }
+      psm_peaks_[index] = k;
+      psm_tagged_[index] = tagged ? 1 : 0;
+    }
     double lowest = std::numeric_limits<double>::quiet_NaN();
     for (const auto& p : s)
       if (p.getIntensity() > 0 && std::isfinite(p.getMZ()) && !(p.getMZ() >= lowest)) lowest = p.getMZ();
@@ -1812,7 +1916,42 @@ namespace FASTag::RunQC
       std::array<std::uint64_t, ANALYZER_COUNT> ms2_by_class{};
       for (const ScanFacts& f : facts_)
         if (f.valid && f.ms_level == 2) ++ms2_by_class[static_cast<std::size_t>(f.analyzer)];
-      const PsmEstimate e = psmEstimate(ms2_by_class, ms2_read_, ms2_tagged_, run_info_.model, psm_timstof_, psm_cal_);
+      PsmRunFacts pf;
+      if (psm_cal_.model == 2)
+      {
+        // v2: near-empty MS2 under the class's threshold, the median peak count and MS2 time span of the MS2
+        // read, and the MS1 count (as count_ms1).
+        std::string no;
+        const std::string cls = psmClass(ms2_by_class, ms2_read_, run_info_.model, psm_timstof_, no);
+        const auto k = std::find_if(psm_cal_.classes.begin(), psm_cal_.classes.end(),
+                                    [&](const PsmCalibrationClass& c) { return c.name == cls; });
+        const std::uint32_t below = k == psm_cal_.classes.end() ? 0 : k->sparse_peaks;
+        std::vector<double> npk;
+        double t0 = std::numeric_limits<double>::infinity(), t1 = -t0;
+        std::uint64_t timed = 0;
+        for (std::size_t i = 0; i < facts_.size(); ++i)
+        {
+          if (facts_[i].valid && facts_[i].ms_level == 1) ++pf.n_ms1;
+          if (i >= psm_peaks_.size() || psm_peaks_[i] == PSM_NOT_READ) continue;
+          npk.push_back(psm_peaks_[i]);
+          if (psm_peaks_[i] < below)
+          {
+            ++pf.n_sparse;
+            if (psm_tagged_[i]) ++pf.n_sparse_tagged;
+          }
+          if (std::isfinite(facts_[i].rt) && facts_[i].rt >= 0)  // as run_duration: negative = no time
+          {
+            ++timed;
+            t0 = std::min(t0, facts_[i].rt);
+            t1 = std::max(t1, facts_[i].rt);
+          }
+        }
+        if (!npk.empty()) pf.median_peaks = median(std::move(npk));
+        if (timed >= 2) pf.ms2_time_span = t1 - t0;
+        pf.subsampled = subsampled;
+      }
+      const PsmEstimate e =
+          psmEstimate(ms2_by_class, ms2_read_, ms2_tagged_, run_info_.model, psm_timstof_, psm_cal_, pf);
       static const std::map<std::string, std::string> WHY = {
           {"no_ms2", "no MS2 was read"},
           {"mixed_ms2_analysers", "no analyser class holds 90 % of the MS2"},
@@ -1822,27 +1961,86 @@ namespace FASTag::RunQC
       if (e.why == "calibration") why += " (" + psm_cal_.error + ")";
       else if (e.why.rfind("no_calibration_", 0) == 0)
         why = "the calibration has no class " + e.why.substr(15) + " (FTMS, ITMS and timsTOF only)";
-      const std::string dev = " Development calibration, not validated: a planning figure, not a count of identifications.";
+      const bool v2 = psm_cal_.model == 2;
+      // v2: the held-out test of v1 (output/mzqc/RESULT-qc-validation.md) found the level off by +40 to +160 %
+      // on new projects while runs ranked well within a class; v2 says so, and how to anchor it.
+      const std::string dev =
+          !v2 ? " Development calibration, not validated: a planning figure, not a count of identifications."
+          : !psm_user_table_.empty()
+              ? " From the calibration table given with -qc_psm_calibration (one tools/psm_anchor.py made from searched "
+                "runs of the user's own lab holds for runs like those); not a count of identifications."
+          : e.validated ? " A calibration class that passed a preregistered held-out test; not a count of identifications."
+              : " Development calibration, not validated: the level does not carry over between labs (the held-out "
+                "test of v1 overestimated new projects by 40 to 160 %); compare runs of one lab and instrument, or "
+                "anchor it on a few searched runs of your own (-qc_psm_calibration).";
       const bool ok = e.why.empty();
+      // v2: a run far outside its class's development range is a QC failure, not a lower ID rate: the
+      // numbers are withheld (value qc_failure) and psm_estimate_unflagged keeps the estimate.
+      const bool failed = ok && v2 && !e.qc_failure.empty();
+      std::string reasons, checked;
+      for (const std::string& q : e.qc_failure) reasons += (reasons.empty() ? "" : ",") + q;
+      for (const std::string& q : e.qc_checked) checked += (checked.empty() ? "" : ", ") + q;
+      const std::string qc_why = "QC failure (" + reasons + "): " + e.qc_detail +
+                                 ", far outside the " + e.cls + " range of the calibration table; the estimate would not hold. "
+                                 "psm_estimate_unflagged keeps the number.";
       const std::string n = num(ms2_read_);
       r.push_back({sec, "psm_estimate_class", ok ? e.cls : "n/a", ok ? num(e.n_class) : "-",
                    ok ? "The calibration class of the run (the analyser class of at least 90 % of its MS2)."
                       : "No PSM estimate: " + why + "."});
       const auto val = [&](const char* key, double v, const std::string& what) {
-        r.push_back({sec, key, ok ? num(v) : "n/a", ok ? n : "-", ok ? what + dev : "No PSM estimate: " + why + "."});
+        if (failed)
+          r.push_back({sec, key, "qc_failure", n, qc_why});
+        else
+          r.push_back({sec, key, ok ? num(v) : "n/a", ok ? n : "-", ok ? what + dev : "No PSM estimate: " + why + "."});
       };
       val("psm_estimate", e.estimate,
-          "Estimated identified MS2 (two-bin: tagged MS2 x P(id | tagged) + untagged MS2 x P(id | untagged), "
-          "from ms2_tagged_e001 and the class's calibration).");
+          v2 ? "Estimated identified MS2 (three-bin: near-empty MS2 x P(id | near-empty) + the other tagged MS2 x "
+               "P(id | tagged) + the other untagged MS2 x P(id | untagged), from ms2_tagged_e001, "
+               "psm_estimate_sparse_ms2 and the class's calibration)."
+             : "Estimated identified MS2 (two-bin: tagged MS2 x P(id | tagged) + untagged MS2 x P(id | untagged), "
+               "from ms2_tagged_e001 and the class's calibration).");
       val("psm_estimate_low", e.low, "The lower end of the estimate's 90 % interval (estimate / the class's factor).");
       val("psm_estimate_high", e.high, "The upper end of the estimate's 90 % interval (estimate x the class's factor).");
       val("psm_estimate_fraction", e.fraction, "The estimate over the MS2 read.");
       r.push_back({sec, "psm_estimate_calibration", psm_cal_.version.empty() ? "n/a" : psm_cal_.version, "-",
-                   "The calibration table's version (data/digest/psm_calibration.tsv)."});
+                   !psm_user_table_.empty() ? "The calibration table's version (" + psm_user_table_ + ", -qc_psm_calibration)."
+                   : v2 ? "The calibration table's version (data/digest/psm_calibration_v2.tsv)."
+                        : "The calibration table's version (data/digest/psm_calibration.tsv)."});
       r.push_back({sec, "psm_estimate_validated", ok ? (e.validated ? "1" : "0") : "n/a", "-",
-                   ok ? (e.validated ? "The class passed the preregistered validation."
+                   ok ? (e.validated ? (!psm_user_table_.empty() && v2
+                                            ? "The -qc_psm_calibration table marks the class validated (not checked by FASTag)."
+                                            : "The class passed the preregistered validation.")
                                      : "The class has not passed the preregistered validation (yet).")
                       : "No PSM estimate: " + why + "."});
+      if (v2)
+      {
+        // v2 only, after v1's seven rows (a v1 table writes exactly those seven).
+        r.push_back({sec, "psm_estimate_model", "v2", "-",
+                     "The estimator: v2 (three bins and a QC check; a calibration table with p_sparse)."});
+        const PsmCalibrationClass* k = nullptr;
+        for (const PsmCalibrationClass& c : psm_cal_.classes)
+          if (c.name == e.cls) k = &c;
+        r.push_back({sec, "psm_estimate_sparse_ms2", ok ? num(e.n_sparse) : "n/a", ok ? n : "-",
+                     ok ? "Near-empty MS2: fewer than " + num(static_cast<std::uint64_t>(k ? k->sparse_peaks : 0)) +
+                              " peaks of positive intensity; their P(id) is the class's p_sparse (the shipped table: "
+                              "15 peaks, Sage's and MSFragger's default minimum, and 0)."
+                        : "No PSM estimate: " + why + "."});
+        r.push_back({sec, "psm_estimate_qc", ok ? (failed ? "qc_failure" : "pass") : "n/a", "-",
+                     !ok ? "No PSM estimate: " + why + "."
+                         : failed ? qc_why
+                                  : e.qc_checked.empty()
+                                      ? "No QC limit was checked (the table sets none for " + e.cls +
+                                            ", or the run gives no value for those it sets)."
+                                      : "No QC limit of the table was exceeded (checked: " + checked + ")."});
+        r.push_back({sec, "psm_estimate_qc_reasons", ok ? (failed ? reasons : "none") : "n/a", "-",
+                     !ok ? "No PSM estimate: " + why + "."
+                         : failed ? e.qc_detail + "."
+                                  : "No QC failure."});
+        r.push_back({sec, "psm_estimate_unflagged", ok ? num(e.estimate) : "n/a", ok ? n : "-",
+                     ok ? "The estimate whether or not the run fails the QC check (psm_estimate is qc_failure when it "
+                          "does)." + dev
+                        : "No PSM estimate: " + why + "."});
+      }
     }
     return r;
   }
