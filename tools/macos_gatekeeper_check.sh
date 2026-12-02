@@ -58,9 +58,13 @@ quarantine() { find "$1" ! -type l -print0 | xargs -0 xattr -w com.apple.quarant
 quarantine "$WORK/install"
 B="$WORK/install/FASTag"
 xattr -p com.apple.quarantine "$B/FASTag.bin" > /dev/null || err "quarantine was not set"
+[ -L "$B/$FX" ] || err "$FX in the image is not a symlink (tools/vendor_bundle.py --gatekeeper-layout)"
 
 read_raw() {  # <bundle> <tag>: reads the .raw as a user would, 0 when scans were read
-  env -i HOME="$HOME" PATH=/usr/bin:/bin "$1/FASTag" -in "$RAW" -out "$WORK/$2.tsv" -threads 2 \
+  # At most 300 s (no timeout(1) on macOS): a read that hangs fails here, not
+  # at the step's timeout.
+  perl -e 'alarm shift; exec @ARGV or exit 127' 300 \
+    env -i HOME="$HOME" PATH=/usr/bin:/bin "$1/FASTag" -in "$RAW" -out "$WORK/$2.tsv" -threads 2 \
     > "$WORK/$2.log" 2>&1 && grep -Eq "Thermo .raw input: [1-9][0-9]* scans indexed" "$WORK/$2.log"
 }
 # The install's reads get three tries: Gatekeeper looks the notarization
