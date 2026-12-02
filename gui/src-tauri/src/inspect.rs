@@ -275,6 +275,45 @@ pub fn probe_with(
     }
 }
 
+/// How long `-qc_read` may take: it reads one mzQC file (a few MB with its
+/// per-spectrum tables) and prints a few dozen TSV rows.
+pub const QC_READ_TIMEOUT: Duration = Duration::from_secs(60);
+/// What `-qc_read` prints is a short report; more than this is not one.
+pub const QC_READ_MAX_BYTES: usize = 1 << 20;
+
+/// The argv of `-qc_read` of @p path, or why there is none: the CLI lacks the
+/// flag (built before 1.18, or against an OpenMS without the mzQC reader), or
+/// the path is not absolute (it could read as an option).
+pub fn qc_read_args(options: &[String], path: &str) -> Result<Vec<String>, String> {
+    if !options.iter().any(|o| o == "qc_read") {
+        return Err("this FASTag cannot read mzQC reports (it has no -qc_read; FASTag 1.18 or later reads them)".into());
+    }
+    if !Path::new(path).is_absolute() || path.starts_with('-') {
+        return Err(format!("not an absolute path: {path}"));
+    }
+    Ok(vec!["-qc_read".to_string(), path.to_string()])
+}
+
+/// The run QC of the mzQC file @p path as the rows of the -qc_out TSV that its
+/// metrics give back (`FASTag -qc_read`, src/MzQCRead.h): what the app shows
+/// for a run that wrote its QC as mzQC, read by the CLI's (OpenMS's) reader,
+/// not by a parser of the app's own. Err: why not (no -qc_read, the CLI's
+/// refusal: its last stderr line, a timeout).
+pub(crate) fn qc_read_with(r: &Resolved, options: &[String], path: &str, timeout: Duration) -> Result<String, String> {
+    let args = qc_read_args(options, path)?;
+    let mut cmd = command(r);
+    cmd.args(&args);
+    let b = run_bounded(cmd, timeout, QC_READ_MAX_BYTES, &|| false).map_err(|e| format!("cannot execute FASTag: {e}"))?;
+    if b.timed_out {
+        return Err(format!("FASTag -qc_read gave no answer within {} s", timeout.as_secs()));
+    }
+    if b.code != Some(0) {
+        let last = b.stderr.lines().map(str::trim).rfind(|l| !l.is_empty() && !l.starts_with("FASTag took")).unwrap_or("");
+        return Err(format!("FASTag cannot read {path}: {}", if last.is_empty() { "it exited with an error" } else { last }));
+    }
+    Ok(b.stdout)
+}
+
 // --helphelp loads the CLI's whole library closure: run it once per binary
 // (path and mtime), not for every file the inspector looks at.
 static CAPS: Mutex<Option<(PathBuf, Option<SystemTime>, Capabilities)>> = Mutex::new(None);
@@ -406,6 +445,16 @@ mod tests {
     fn a_helphelp_with_the_probe_lists_it() {
         let t = HELPHELP_112.replacen("  -in <file>", "  -probe_input <file>               Print the input's metadata as JSON lines and exit\n  -in <file>", 1);
         assert!(parse_options(&t).iter().any(|x| x == "probe_input"));
+    }
+
+    #[test]
+    fn qc_read_args_need_the_flag_and_an_absolute_path() {
+        let without = parse_options(HELPHELP_112);
+        assert!(qc_read_args(&without, &abs("/d/a.mzQC")).unwrap_err().contains("no -qc_read"));
+        let with: Vec<String> = vec!["qc_read".to_string()];
+        assert_eq!(qc_read_args(&with, &abs("/d/a.mzQC")).unwrap(), vec!["-qc_read", &abs("/d/a.mzQC")]);
+        assert!(qc_read_args(&with, "a.mzQC").unwrap_err().contains("not an absolute path"));
+        assert!(qc_read_args(&with, "-in").unwrap_err().contains("not an absolute path"));
     }
 
     #[test]

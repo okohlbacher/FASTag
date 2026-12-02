@@ -84,7 +84,12 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
   const get = (k: string): { value: string; n: string; desc: string } | undefined => rows.get(k)
   const list = [...rows.values()]
   const fmt = real(get('qc_version')?.value)
-  const missing = (what: string): string => `This report${fmt ? ` (format ${fmt})` : ''} has no ${what} rows: it may be incomplete, or written with another report format.`
+  // A run that wrote its QC as mzQC: the CLI's -qc_read gives back only the rows with a PSI-MS term (qc_source mzQC).
+  const fromMzqc = get('qc_source')?.value === 'mzQC'
+  const missing = (what: string): string =>
+    fromMzqc
+      ? `This run wrote its QC as mzQC, which holds only the metrics with a PSI-MS term: ${what} is in the QC report only when it is saved as .tsv.`
+      : `This report${fmt ? ` (format ${fmt})` : ''} has no ${what} rows: it may be incomplete, or written with another report format.`
   /// The line a tile shows for a missing value (the full reason is its tooltip).
   const NOT_IN = 'not in this report'
   const out: RunQcTile[] = []

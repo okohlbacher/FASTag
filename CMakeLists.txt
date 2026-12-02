@@ -99,7 +99,7 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 # Bruker timsTOF input through OpenMS's BrukerTimsFile (WITH_OPENTIMS).
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
 # ---- 1.16 QC: core sources ----
-set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp)
+set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp src/MzQCRead.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
 set(FASTAG_CORE_SOURCES_TERM src/Terminus.cpp)
 add_library(fastag_core STATIC ${FASTAG_CORE_SOURCES}
@@ -556,6 +556,16 @@ if(FASTAG_BUILD_TESTS)
                    $<TARGET_FILE:run_qc_test>
                    ${CMAKE_CURRENT_SOURCE_DIR}/ci-data)
   set_tests_properties(mzqc_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.18 -qc_read and -qc_merge (src/MzQCRead.h): the round trip to the TSV on every fixture, the merge, the
+  # refusals, and pymzqc on the merged files (test/mzqc_set_check.py). SKIPs against an OpenMS without
+  # MzQCFile::load.
+  add_test(NAME mzqc_read_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc_read_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc_set_check.py
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc-validator-requirements.txt
+                   ${CMAKE_CURRENT_SOURCE_DIR}/ci-data)
+  set_tests_properties(mzqc_read_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.12 P4: the shared run report section (src/RunMeta.h) is frozen here.
   add_executable(runmeta_test test/runmeta_test.cpp)

@@ -1,0 +1,22 @@
+section	key	value	n	description
+run	version	1.17.0	-	FASTag 1.17.0 wrote the mzQC file this report was read from.
+run	input	run01.mzML	-	The spectra were read from run01.mzML.
+run	qc_source	mzQC	-	This report was read from the mzQC file run01.mzQC: it holds only the metrics with a PSI-MS term (tag yield, redundancy, the kit call and resolution are in the -qc_out TSV only).
+qc	instrument_model	LTQ Orbitrap XL	-	The instrument model is LTQ Orbitrap XL (as the mzQC file states it).
+qc	instrument_serial_number	01579B	-	The instrument serial number is 01579B (as the mzQC file states it).
+qc	count_ms1	0	-	Spectra of MS level 1 (MS:4000059).
+qc	count_ms2	139	-	Spectra of MS level 2 (MS:4000060).
+qc	precursor_charge_0	0	139	MS2 spectra with no precursor charge given (unknown; MS:4000064).
+qc	precursor_charge_0_share	0.0000	139	The share of the MS2 spectra with precursor charge 0.
+qc	precursor_charge_2	97	139	MS2 spectra with precursor charge 2 (MS:4000063).
+qc	precursor_charge_2_share	0.6978	139	The share of the MS2 spectra with precursor charge 2.
+qc	precursor_charge_3	33	139	MS2 spectra with precursor charge 3 (MS:4000063).
+qc	precursor_charge_3_share	0.2374	139	The share of the MS2 spectra with precursor charge 3.
+qc	precursor_charge_4	9	139	MS2 spectra with precursor charge 4 (MS:4000063).
+qc	precursor_charge_4_share	0.0647	139	The share of the MS2 spectra with precursor charge 4.
+qc	tic_area_ms2	3953343.8925215513	-	area under TIC in MS2 (MS:4000030).
+qc	tic_area	3953343.8925215513	-	area under TIC (MS:4000155).
+qc	base_peak_intensity_max	443999.25	-	base peak intensity maximum (MS:4000202).
+qc	run_duration	49.644500000000335	-	MS run duration (MS:4000067).
+qc	empty_ms2	0	-	number of empty MS2 scans (MS:4000100).
+qc	ms2_rate	2.799907341195884	139	The MS2 per second over the run (MS2 with a time / run_duration; Hz; from MS:4000107 and MS:4000067).

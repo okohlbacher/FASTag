@@ -1030,6 +1030,30 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped "
                 "development calibration) with a 90 % interval. Not validated yet: a planning figure",
                 true);
+  // 1.18: reading mzQC (src/MzQCRead.h, OpenMS's MzQCFile::load). Two modes that tag nothing.
+  registerInputFileList_("qc_merge", "<files>", StringList(),
+                         "Combine the run QC of several runs: read these mzQC files (e.g. FASTag's -qc_out "
+                         "<name>.mzQC) and write -qc_merge_out and/or -qc_merge_tsv; tags nothing, needs no -in "
+                         "or -out. At least two runs; each run once",
+                         false);
+  setValidFormats_("qc_merge", ListUtils::create<std::string>("mzqc"));
+  registerOutputFile_("qc_merge_out", "<file>", "",
+                      "With -qc_merge: one mzQC file with every run's runQuality as read and a setQuality with the "
+                      "five-number summary (min, Q1, median, Q3, max) across the runs of each PSI-MS metric that "
+                      "is a single number",
+                      false);
+  setValidFormats_("qc_merge_out", ListUtils::create<std::string>("mzqc"));
+  registerOutputFile_("qc_merge_tsv", "<file>", "",
+                      "With -qc_merge: a comparison table, one row per summarised metric (accession, name, unit), "
+                      "one column per run, then n, min, q1, median, q3 and max",
+                      false);
+  setValidFormats_("qc_merge_tsv", ListUtils::create<std::string>("tsv"));
+  registerInputFile_("qc_read", "<file>", "",
+                     "Print the run QC of this mzQC file (one runQuality) as the rows of the -qc_out TSV that its "
+                     "PSI-MS metrics give back, and exit (the desktop app reads .mzQC reports with it); needs no "
+                     "-in or -out",
+                     false, true);
+  setValidFormats_("qc_read", ListUtils::create<std::string>("mzqc"));
   registerFlag_("census_ids_exact",
                 "Join -census_ids one-to-one: native ids only (no scan-number fallback); refuse the file when "
                 "any reference names no MS2 spectrum of -in, a spectrum has two identifications, a hit has no "
@@ -1169,6 +1193,11 @@ bool TOPPFASTag::optionNonDefault_(const std::string& name) const
     case ParameterInformation::INT: return getIntOption_(name) != static_cast<int>(e.default_value);
     case ParameterInformation::DOUBLE: return getDoubleOption_(name) != static_cast<double>(e.default_value);
     case ParameterInformation::INTLIST: return getIntList_(name) != e.default_value.toIntVector();
+    // 1.18: -qc_merge is the first input-file list.
+    case ParameterInformation::STRINGLIST:
+    case ParameterInformation::INPUT_FILE_LIST:
+    case ParameterInformation::OUTPUT_FILE_LIST: return getStringList_(name) != e.default_value.toStringVector();
+    case ParameterInformation::DOUBLELIST: return getDoubleList_(name) != e.default_value.toDoubleVector();
     default: return stringOption_(name) != static_cast<std::string>(e.default_value);
   }
 }

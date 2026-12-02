@@ -29,6 +29,14 @@ ecoli-run-qc/ (same input):
   FASTag -in run01.mzML -out run01.tags.tsv -threads 0 -fragment_tolerance 0.3 \
     -fragment_tolerance_unit Da -qc_out run01.qc.tsv
 
+ecoli-run-qc-mzqc/ (same input, FASTag 1.18 dev on OpenMS 24a64afafc, in /tmp/fastag-fixture with
+SOURCE_DATE_EPOCH=1764547200): the run's QC as mzQC, the same run's TSV report, and what -qc_read gives
+back from the mzQC file (the rows the app shows for a run that wrote .mzQC):
+
+  FASTag -in run01.mzML -out run01.tags.tsv -threads 4 -fragment_tolerance 0.3 \
+    -fragment_tolerance_unit Da -qc_out run01.mzQC          (and -qc_out run01.qc.tsv)
+  FASTag -qc_read /tmp/fastag-fixture/run01.mzQC > run01.qc-read.tsv
+
 ecoli-triage/ (same input; kept are the ranking run01.census_sorted.tsv
 and the run summary run01.tags.census_summary.tsv; the per-spectrum census
 table run01.tags.census.tsv is left out, the ranking holds the same rows):
