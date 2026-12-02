@@ -225,6 +225,23 @@ int main()
     fuzz(da == 1.0 ? "1 Da gaps ext gap_groups" : "0.5 Da gaps ext gap_groups", q, 200, 4, true, 12, {1e-4, 0.01, 1, 100});
   }
 
+  // -gap_groups with a constructed alphabet: fixed shifts put every residue at
+  // 100 Da, so all 190 pairs form one isobaric group of 361 spellings, which
+  // the stored per-edge count (Graph::gspell) must hold without wrapping.
+  {
+    FASTag::Param q;
+    for (const OpenMS::Residue* r : OpenMS::ResidueDB::getInstance()->getResidues("Natural19WithoutI"))
+      q.mods.push_back({r->getOneLetterCode()[0], 100.0 - r->getMonoWeight(OpenMS::Residue::Internal), "equalize", false});
+    q.tag_length = 2; q.max_gaps = 1; q.tol_ppm = false; q.frag_tol = 0.01; q.max_tag_count = 0;
+    q.gap_groups = true;
+    for (const double c : {1e-6, 20.0, 1e6})
+    {
+      q.max_evalue = c;
+      const FASTag::Tables t(q);
+      tag("gap_groups, one 361-spelling group", spectrum({300, 500}), 800, 1, q, t);
+    }
+  }
+
   // A gap penalty of +inf: the gapped tag main reports through inf / inf.
   {
     FASTag::Param q;

@@ -97,7 +97,9 @@ namespace FASTag
     /// spellings, in pair-mass order). Off, a full budget can admit one
     /// composition of an isobaric group (AD) and drop the other (GE), which
     /// the spectrum cannot tell apart; on, a group is admitted whole once its
-    /// first composition fits, so a gap can carry up to 10 spellings. Only
+    /// first composition fits, so a gap can carry up to 10 spellings (over the
+    /// base residues; fixed modifications that make more pairs isobaric make
+    /// larger groups, at most 2 x 190 spellings). Only
     /// wide gap windows reach the budget (Da tolerances with gaps_da, high-m/z
     /// multiply charged fragments at ppm). Off reproduces 1.17.0.
     bool   gap_groups     = false;
