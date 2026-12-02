@@ -33,6 +33,9 @@ fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-mzqc.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
+# A path as the native Python reading the manifest sees it: Git Bash on Windows
+# spells /tmp/x for C:/Users/.../Temp/x, which only MSYS programs resolve.
+wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 leftovers() { ls -A "$1" | grep -E '^\..*\.fastag-(tmp|bak)-|^\.fastag-tmp-' ; }
 export SOURCE_DATE_EPOCH=1764547200  # 2025-12-01T00:00:00Z
 DATE=2025-12-01T00:00:00Z
@@ -81,7 +84,7 @@ t.tsv" ] || fail "(a) $b: the mzQC run wrote $(ls -A "$d/mzqc" | tr '\n' ' ')"
       grep -q "\"$acc\"" "$d/mzqc/run.mzQC" || fail "(b) $b: no $acc (injection time from the Thermo trailer)"
     done
   fi
-  printf '%s\t%s\t%s\n' "$d/mzqc/run.mzQC" "$d/tsv/run.qc.tsv" "$in" >> "$TMP/manifest.tsv"
+  printf '%s\t%s\t%s\n' "$(wp "$d/mzqc/run.mzQC")" "$(wp "$d/tsv/run.qc.tsv")" "$(wp "$in")" >> "$TMP/manifest.tsv"
   n_runs=$((n_runs + 1))
 done
 [ "$n_runs" -ge 20 ] || fail "(a) only $n_runs fixtures written"
@@ -124,7 +127,7 @@ S="$TMP/sub"; mkdir -p "$S"
   || fail "(f) subsampled run"
 grep -Eq '"MS:40000(59|60)"' "$S/run.mzQC" && fail "(f) spectrum counts written for a subsampled run"
 grep -q 'was subsampled' "$S/run.mzQC" || fail "(f) the description does not say the run was subsampled"
-printf '%s\t%s\t%s\n' "$S/run.mzQC" "$S/run.qc.tsv" "$ECOLI" >> "$TMP/manifest.tsv"
+printf '%s\t%s\t%s\n' "$(wp "$S/run.mzQC")" "$(wp "$S/run.qc.tsv")" "$(wp "$ECOLI")" >> "$TMP/manifest.tsv"
 echo "mzqc_cli_test: (a)-(f) passed"
 
 # ---- (g) pymzqc ----
@@ -155,7 +158,7 @@ for src in "$ECOLI" "$TMP/synthetic.mzML"; do
   for acc in MS:4000105 MS:4000136 MS:4000116; do
     grep -q "\"$acc\"" "$d/mzqc/run.mzQC" || fail "(g) $b: no $acc"
   done
-  printf '%s\t%s\t%s\n' "$d/mzqc/run.mzQC" "$d/tsv/run.qc.tsv" "$TMP/$b" >> "$TMP/manifest.tsv"
+  printf '%s\t%s\t%s\n' "$(wp "$d/mzqc/run.mzQC")" "$(wp "$d/tsv/run.qc.tsv")" "$(wp "$TMP/$b")" >> "$TMP/manifest.tsv"
 done
 grep -q '"MS:4000131"' "$TMP/runs/inj_synthetic.mzML/mzqc/run.mzQC" || fail "(g) the synthetic run has no MS1 injection time"
 grep -q '"MS:4000192"' "$TMP/runs/inj_synthetic.mzML/mzqc/run.mzQC" || fail "(g) the synthetic run has no MS1 cycle time"
@@ -191,7 +194,7 @@ json.dump(d, open(sys.argv[2], "w"), indent=2)
 PY
 for k in 1 2 3 4 5; do
   cmp -s "$TMP/bad$k.mzQC" "$E/mzqc/run.mzQC" && fail "(g) tampered copy $k equals the original"
-  printf '%s\t%s\t%s\n' "$TMP/bad$k.mzQC" "$E/tsv/run.qc.tsv" "$ECOLI" > "$TMP/bad$k.tsv"
+  printf '%s\t%s\t%s\n' "$(wp "$TMP/bad$k.mzQC")" "$(wp "$E/tsv/run.qc.tsv")" "$(wp "$ECOLI")" > "$TMP/bad$k.tsv"
   "$UV" run -q --no-project --with-requirements "$REQS" python -I "$CHECK" "$TMP/bad$k.tsv" > "$TMP/bad$k.log" 2>&1 \
     && { cat "$TMP/bad$k.log" >&2; fail "(g) the check passed a tampered file ($k)"; }
 done
