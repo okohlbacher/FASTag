@@ -1325,7 +1325,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
   // 1.17 silac2: CLI only until its preregistered held-out test; the
   // Digest tab does not read the format-2 rows.
   label_format: {
-    hidden: 'experimental CLI-only label report format (not validated on held-out data)',
+    hidden: 'experimental label report format for the command line only (not validated on held-out data)',
     help: {
       text: 'Format 2 adds the tag-end routes, their dipeptide aliases and one call per SILAC label to the label report; format 3 adds SILAC pairs found in MS1 at the MS2 precursors. Experimental; the app writes format 1.'
     }
