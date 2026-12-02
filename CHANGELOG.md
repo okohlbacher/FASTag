@@ -2,6 +2,18 @@
 
 ## 1.18.0 (2026-12-03)
 
+- **macOS command-line tool: Thermo `.raw` from a Homebrew install (fix).** The `fastag-cli` cask (1.15.2 to
+  1.17.0) could not read `.raw` on recent macOS: Homebrew quarantines every installed file, and Gatekeeper took the
+  bundled .NET runtime's folder `dotnet/shared/Microsoft.NETCore.App` for an unsigned application bundle because
+  of its `.App` ending. It refused to load the notarized `libhostpolicy.dylib` in it ("library load disallowed by
+  system policy") and offered to move the folder to the Trash, after which every `.raw` read failed with "No
+  frameworks were found". The CLI bundle now keeps the framework in `dotnet/netcore-app` behind a symlink of the
+  old name, so Gatekeeper still checks every dylib's notarization but sees no bundle. The desktop app was not
+  affected and is unchanged. Release CI now installs the notarized CLI image quarantined, as the cask does, and
+  reads a `.raw` with it (`tools/macos_gatekeeper_check.sh`). For an older version: `brew reinstall --cask
+  fastag-cli`, then, before the first `.raw`, `xattr -dr com.apple.quarantine
+  "$(brew --prefix)/Caskroom/fastag-cli/<version>/FASTag"`.
+
 - **Run QC tiles on the Overview tab** (GUI): a row of tiles from the run's QC report (share tagged, charge mix,
   instrument, spectrum type, ion current, kit, redundancy, PSM estimate).
 
