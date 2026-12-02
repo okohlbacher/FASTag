@@ -214,7 +214,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-P-run-qc | Run QC: qc_out |
 | CLI-P-sampling | Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_* |
 | CLI-P-placement | Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out |
-| CLI-P-placement-advanced | Placement, advanced: recon_proteome, recon_localize, recon_min_length, recon_sub_tolerance(_unit) |
+| CLI-P-placement-advanced | Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_min_length, recon_sub_tolerance(_unit) |
 | CLI-P-mass-shift | Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out |
 | CLI-P-mass-shift-advanced | Mass-shift survey, advanced: delta_select, delta_group, delta_isobar_tolerance, delta_isotope_flank, delta_loc_*, delta_name_tolerance(_unit) |
 | CLI-P-mass-gap | Mass-gap report: massgap_* |

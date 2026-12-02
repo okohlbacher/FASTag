@@ -1049,6 +1049,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                         "to the reconciliations)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
+  // -recon_loc_detail (F5): the site-determining evidence and every tied
+  // site of each localized gap, two columns after loc_ties.
+  const bool recon_loc_detail = getFlag_("recon_loc_detail");
+  if (recon_loc_detail && !recon_loc)
+  {
+    OPENMS_LOG_ERROR << "-recon_loc_detail requires -recon_localize (it adds "
+                        "columns to its localization)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
   const std::string recon_id_out = getStringOption_("recon_id_out");
   const bool recon_ids_on = !recon_id_out.empty();
   if (recon_ids_on && !recon_on)
@@ -3461,7 +3470,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     rtsv << "spectrum\ttag\tprotein\tpeptide\tpos\treversed\tnterm_match\tcterm_match"
             "\tdelta_mass\tregion\tdelta_interp"
-         << (recon_loc ? "\tloc_site\tloc_score\tloc_ties" : "") << "\n";
+         << (recon_loc ? "\tloc_site\tloc_score\tloc_ties" : "")
+         << (recon_loc_detail ? "\tloc_evidence\tloc_sites" : "") << "\n";
   }
 
 
@@ -4372,6 +4382,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
               if (pl.loc_pos >= 0) FASTag::appendNum(res.rbuf, pl.loc_score);
               res.rbuf += '\t';
               if (pl.loc_pos >= 0) FASTag::appendNum(res.rbuf, pl.loc_ties);
+              if (recon_loc_detail)
+              {
+                // loc_evidence: the best less the best rival (shared ions
+                // cancel); loc_sites: every site sharing loc_score.
+                res.rbuf += '\t';
+                if (pl.loc_pos >= 0) FASTag::appendNum(res.rbuf, pl.loc_evidence);
+                res.rbuf += '\t';
+                if (pl.loc_pos >= 0)
+                  for (size_t k = 0; k < pl.loc_tied.size(); ++k)
+                  {
+                    const int j = pl.loc_tied[k];
+                    if (k) res.rbuf += ';';
+                    res.rbuf += pl.peptide[static_cast<size_t>(j)];
+                    FASTag::appendNum(res.rbuf, pl.loc_site + static_cast<size_t>(j - pl.loc_pos));
+                  }
+              }
             }
             res.rbuf += '\n';
           }
@@ -4530,7 +4556,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // -delta_loc_model (COUNT: as -recon_localize does).
         FASTag::Reconciliation chosen = *best;
         chosen.loc_pos = -1; chosen.loc_score = 0; chosen.loc_ties = 0; chosen.loc_evidence = 0;
-        chosen.loc_alternatives = 0; chosen.loc_excluded = 0; chosen.loc_site = 0;
+        chosen.loc_alternatives = 0; chosen.loc_excluded = 0; chosen.loc_site = 0; chosen.loc_tied.clear();
         recon.localize(chosen, loc_peaks, hy.charge, tshift, tser, delta_loc_model);
         delta_sample.gap = chosen.region_hi >= chosen.region_lo && std::fabs(chosen.delta_mass) > 1e-6;
         delta_sample.region_gap = delta_sample.gap;

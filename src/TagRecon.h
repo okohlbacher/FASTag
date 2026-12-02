@@ -59,6 +59,10 @@ namespace FASTag
     size_t      loc_site = 0;   ///< 1-based position of that residue in the protein
     int         loc_score = 0;  ///< b/y ion/charge matches with the gap on loc_pos
     int         loc_ties = 0;   ///< region positions sharing loc_score; 1 = unique
+    /// Peptide-local indices of every region site that scores loc_score,
+    /// ascending (loc_tied.front() == loc_pos, loc_tied.size() == loc_ties).
+    /// Empty when not localized. -recon_loc_detail writes them as loc_sites.
+    std::vector<int> loc_tied;
     /// Site-determining evidence for loc_pos (1.16): its score less the best
     /// score of any OTHER region site. Ions that every candidate site puts
     /// in the same state add the same to all scores and cancel, so this is

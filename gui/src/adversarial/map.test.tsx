@@ -44,7 +44,8 @@ describe('map: param overlay vs CLI manifest', () => {
     // four rendered and two hidden, were never released and are gone.)
     // Feedback 422372a2 adds recon_proteome, rendered (Mass-shift survey, Inputs).
     // gaps-da adds gaps_da, rendered (Tagging, advanced).
-    expect(RENDERED.length).toBe(157)
+    // F5 adds recon_loc_detail, rendered (Placement, advanced).
+    expect(RENDERED.length).toBe(158)
     // 1.13 digqual adds digest_quality, hidden as experimental.
     // TMT pseudo-residue and reporter filtering add two hidden experimental options.
     // post-1.13.1 adds search_missed_cleavages and search_nterm_acetyl (by engine), hidden.
@@ -67,7 +68,7 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(RENDERED).toContain('acquisition_check')
     expect(PARAM_BY_NAME.get('acquisition_check')?.choices).toEqual(['refuse', 'warn', 'off'])
     expect(RENDERED).toContain('recon_proteome')
-    expect(manifest.params.length).toBe(194) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da
+    expect(manifest.params.length).toBe(195) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; F5: + recon_loc_detail
   })
   it('renders or hides every parameter of the manifest once (mzpeak_read_memory hidden)', () => {
     // In addition to the pinned counts above: every manifest parameter is

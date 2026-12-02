@@ -332,6 +332,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "-fragment_tolerance. Appends loc_site (residue + 1-based protein "
                 "position; the first on a tie), loc_score (b/y ion/charge matches) and "
                 "loc_ties (sites sharing that score; 1 = unique)");
+  registerFlag_("recon_loc_detail",
+                "With -recon_localize: also append loc_evidence (loc_score less the best "
+                "score of any other site of the region: 0 on a tie or a one-residue "
+                "region) and loc_sites (every site sharing loc_score, residue + 1-based "
+                "protein position, ';'-separated, the first = loc_site) to -recon_out. "
+                "Same b/y ion/charge count as loc_score", true);
   registerOutputFile_("delta_out", "<file>", "",
                       "Aggregated mass-shift histogram over the reconciliations "
                       "(requires -recon_out): delta, spectrum count, top "

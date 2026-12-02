@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Mass-shift localization detail (`-recon_loc_detail`, opt-in).** With `-recon_localize`, `-recon_out` gains two
+  columns after `loc_ties`: `loc_evidence`, the best site's lead over the best other site of the gap's region in
+  matched b/y ions and charges (the site-determining evidence: ions every candidate puts in the same state cancel;
+  0 on a tie or when the region is one residue), and `loc_sites`, every site sharing `loc_score` (residue + 1-based
+  protein position, `;`-separated, `loc_site` first), so a tie names its candidates instead of only the first.
+  Same counting as `loc_score` (`-delta_loc_model count`). Without the option `-recon_out` is unchanged, and the
+  other columns are the same with it. The desktop app lists it under Placement, advanced and reads the wider
+  table.
+
 ## 1.17.0 (2026-12-02)
 
 - **mzQC on Windows.** The `creationDate` is computed without `gmtime_s`, which on Windows stops at the year 3000
