@@ -72,7 +72,7 @@ describe('the questions and Help with the program of the app’s version', () =>
 describe('a program of another version is refused with one message', () => {
   const cases: [string, string | null, string][] = [
     ['older', '1.16.6', mismatch('1.16.6')],
-    ['newer', '1.17.0', mismatch('1.17.0')],
+    ['newer', '99.0.0', mismatch('99.0.0')],
     ['a dev build of another suffix', `${APP}-dev`, mismatch(`${APP}-dev`)],
     ['unreadable', null, unreadable]
   ]
@@ -199,8 +199,8 @@ describe('a program of another version is refused with one message', () => {
     await flush()
     expect(calls).toBe(2)
     expect(screen.queryByTestId('version-mismatch')).toBeNull()
-    await act(async () => answers[1]({ ...mock.binaryInfo, ok: false, version: '1.17.0', detail: mismatch('1.17.0'), versionMismatch: true }))
+    await act(async () => answers[1]({ ...mock.binaryInfo, ok: false, version: '99.0.0', detail: mismatch('99.0.0'), versionMismatch: true }))
     await flush()
-    expect(screen.getByTestId('version-mismatch').textContent).toContain('1.17.0')
+    expect(screen.getByTestId('version-mismatch').textContent).toContain('99.0.0')
   })
 })
