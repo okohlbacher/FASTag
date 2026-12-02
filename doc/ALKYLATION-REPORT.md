@@ -798,3 +798,115 @@ the rows of `alkylation_call`, with the votes in place of the binned spectra:
 |---|---|---|
 | `-alkylation_tags_out <tsv>` | off | the report; refused with `-stream`, guarded against overwriting inputs and other outputs |
 | `-alkylation_min_spectra`, `-alkylation_min_share` | 10, 0.6 | shared with `-alkylation_out` |
+| `-alkylation_alias_budget <kappa>` | 0 (off) | opt-in, development result only: the run-level alias budget below |
+
+## `-alkylation_alias_budget` (opt-in; development result, no held-out test)
+
+**Why.** With format 4 the tags almost never call Carbamidomethyl or
+Propionamide: a vote whose C edge the exact alias (C + G, A + C) reads as well
+abstains unless the spectrum shows the form's immonium ion and lacks the
+immonium ions of the pair, which needs a scan window below 76 m/z (most
+Orbitrap MS2 start at 100 m/z or above), and the call of such a form is
+`no_call alias_needs_database` anyway. On the 74 Carbamidomethyl-annotated
+20 ppm runs of the 1.13 development set, 1.17.0 calls none of them CAM.
+
+No spectrum-level measurement separates the readings: C[Carbamidomethyl] and
+G + C are both C5H8N2O2S, C[Propionamide] and A + C both C6H10N2O2S, so the
+isotope pattern, the mass defect and the precursor mass are the same, and the
+pair's internal a-ion has the reagent's immonium m/z.
+
+**The run-level evidence.** An exact alias pairs a residue with an
+*unmodified* C. Unmodified C has no alias and votes for itself
+(`alkt_form unmodified`). So in a run whose CAM readings are aliases, the
+unmodified-C votes outnumber them: measured on development runs without
+alkylation, CAM readings (votes, abstentions and alias rejections) are 0.05
+times the unmodified-C votes on Orbitrap runs (PXD016055, PXD040230,
+PXD073683) and 0.39 times their excess over the background on one timsTOF run
+(PXD078554); in CAM runs the unmodified-C votes are few (CAM readings 10 to
+100 times them on Orbitrap runs). By composition, 11 to 15 % of the C
+neighbours are G and 11 to 12 % are A in six UniProt proteomes.
+
+**The rule.** With `-alkylation_alias_budget <kappa>` (kappa > 0):
+
+- background = the lower median of the readings (votes + abstentions + alias
+  rejections) of the forms without an exact alias other than unmodified C (at
+  20 ppm Nethylmaleimide, Methylthio, Carboxymethyl): chance C edges spread
+  over every form;
+- lambda = kappa x max(0, unmodified-C votes - background), budget = lambda +
+  3 sqrt(lambda) + 1;
+- of a form whose every database-needing alias (`needs_database.<form>`) is a
+  pair with an unmodified C (at 20 ppm Carbamidomethyl, C + G, and
+  Propionamide, A + C), the readings (votes + abstentions) above the budget
+  count as votes; the rest abstain and stay in the share's denominator;
+- the call is the usual rule (`-alkylation_min_spectra`, `-alkylation_min_share`)
+  on those counts; such a form is called without `alias_needs_database`. A form
+  with another database-needing alias keeps the guard: at 0.02 Da
+  Nethylmaleimide (N + N, M + P), Carbamidomethyl (also C[Carboxymethyl]-13C),
+  Propionamide (also S + S) and Carboxymethyl (13C), so at 0.02 Da the option
+  changes no call.
+
+0.5 is the value tried (above the largest ratio seen without alkylation, 0.39).
+Off (0, the default) every output is byte-identical to the release; on, the
+alkylation report changes and, like any option not at its default, the
+parameter list an `-out_spectra` mzML records; the tag TSV and the other
+reports do not change. With
+the option on, the count rows (`alkt_form <form>`, `alkt_run spectra`,
+`alkt_form alias_unconfirmed`) are those after the budget, so the share's
+denominator is still votes + conflicts + `alias_unconfirmed`; the raw readings
+are `counted.<form>` + `abstained.<form>`. The rows below are added only when
+the option is on:
+
+| key | value |
+|---|---|
+| `alias_budget` | kappa |
+| `budget.background` | the background readings |
+| `budget.unmodified_excess` | unmodified-C votes above the background (n: the unmodified-C votes) |
+| `abstained.<form>` | the `alias_unconfirmed` spectra by the form they read (six rows) |
+| `immonium.<form>` | diagnostic, not used by the call: the share of the form's readings whose spectrum holds the form's C immonium ion, among those whose scan window could hold it (n), or `-` (six rows) |
+| `budget.<form>`, `counted.<form>` | per form with an exact alias: the budget (n: its readings) and the readings above it that count as votes |
+
+The immonium rate is a second, independent line of evidence at the run level:
+CAM readings carry the CAM immonium ion (133.043) in 0.5 to 0.99 of the
+spectra that could hold it in Orbitrap CAM runs, NEM readings the NEM one
+(201.069) in 0.77 to 0.94 of PXD000900's, while in unalkylated runs the CAM
+readings had none (0 of 14, 0 of 25) and the GC internal a-ion (same m/z) was
+in up to 0.26 of the unmodified-C votes with a G next to the C. timsTOF MS2
+hold no such low-mass ions.
+
+**Known limits.** The budget is a bound only while a run's alias readings stay
+below kappa times its unmodified-C excess; that ratio was measured (0.05 on
+Orbitrap, 0.39 on one timsTOF run), not derived. A run whose unmodified
+cysteines hide in aliases (every C next to a G that loses the middle peak in
+both series, so no unmodified-C votes) gets a budget of 1 and would be called
+Carbamidomethyl; the synthetic set in test/alkylation_tags_test.cpp is such a
+run. No development run looked like that. A mixture is called by the usual
+share rule: 700 Carbamidomethyl and 300 Propionamide readings are a
+Carbamidomethyl call at 0.6, as 70 Methylthio and 30 Nethylmaleimide votes are
+a Methylthio call without the option.
+
+**Development result (descriptive, not held-out).** 20 ppm runs,
+`-tag_length 4 -extension 6 -fixed_modifications ""`, kappa 0.5, against the
+SDRF annotation (1.13 development set) or the PRIDE record (one run each of 28
+further projects that name their reagent):
+
+| truth | runs | 1.17.0 calls | with the budget: right | other call | no call |
+|---|---|---|---|---|---|
+| Carbamidomethyl (1.13 dev) | 74 | 1 (none) | 40 | 1 none (PXD040230) | 33 |
+| none (1.13 dev) | 10 | 1 (none) | 1 | 1 Carbamidomethyl (PXD062749) | 8 |
+| Propionamide (acrylamide) | 16 | 0 | 5 | 0 | 11 |
+| Nethylmaleimide | 5 | 0 | 0 | 0 | 5 |
+| none | 3 | 0 | 0 | 0 | 3 |
+| iodoacetic acid (record) | 2 | 0 | 0 | 2 Carbamidomethyl | 0 |
+| MMTS | 2 | 1 | 1 | 0 | 1 |
+
+No run was called Propionamide for Carbamidomethyl or the other way round. The
+calls that differ from the record are runs whose spectra disagree with it:
+PXD040230 has 458 unmodified-C votes and 25 CAM readings without the CAM
+immonium ion (the placement call on a database also says none); PXD062749's 23
+CAM readings carry the CAM immonium ion in 22; the two iodoacetic-acid runs
+(PXD022290, PXD024031) read CAM edges (0.984 Da from Carboxymethyl) with the CAM
+immonium ion in 0.72 and 0.69 of them and the Carboxymethyl one in none, and
+PXD022290's own search used carbamidomethyl. Acrylamide runs that get no call
+lose share to alias rejections (7 to 18 % of their readings: a chance peak at an
+A + C or S + S middle position) or vote little; the NEM runs abstain under
+format 4 (N + N: the N immonium ion), independently of this option.

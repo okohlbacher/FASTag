@@ -238,7 +238,7 @@ done
 # Every other 1.12 floating-point option: NaN is refused (exit 6, the
 # option named, -out not written), as setMin/MaxFloat_ cannot refuse it.
 for o in charge_infer_margin shortlist_max_evalue search_precursor_tolerance species_pi0 \
-         digest_min_confidence alkylation_min_share alkylation_window census_ids_fdr census_triage_evalue; do
+         digest_min_confidence alkylation_min_share alkylation_alias_budget alkylation_window census_ids_fdr census_triage_evalue; do
   "$BIN" -in "$IN" -out "$TMP/nan_$o.tsv" -$o nan "${ARGS[@]}" >"$TMP/nan_$o.log" 2>&1
   rc=$?
   [ $rc = 6 ] || { cat "$TMP/nan_$o.log"; fail "-$o nan: exit $rc, want 6 (ILLEGAL_PARAMETERS)"; }
