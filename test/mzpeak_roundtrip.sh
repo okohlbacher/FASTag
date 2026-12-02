@@ -136,9 +136,9 @@ ck "subsampled rows are rows of the full run" "$EXTRA" "0"
 run i -in "$MZ" -out "$OUT/i.tsv" -out_spectra "$OUT/rt-qc.mzpeak" -qc_out "$OUT/i.mzQC" -threads 4 "${A[@]}"
 ck "write with -qc_out .mzQC exits 0" "$?" "0"
 identical "tags with the embedded mzQC == tags from mzML" "$OUT/a.tsv" "$OUT/i.tsv"
-if grep -q "cannot embed the mzQC" "$OUT/i.log"; then
+if grep -qi "cannot embed the mzQC" "$OUT/i.log"; then
   # OpenMS's mzPeak writer needs libzip, so a build with mzPeak support has it: not finding it is a build bug.
-  echo "  FAIL the build found no libzip (CMake: find_package(libzip)), so it embeds no mzQC"; fail=1
+  echo "  FAIL the build found no libzip (CMake: find_package(libzip)), so it refuses to embed the mzQC"; fail=1
 else
   ck "the log names the embedded member" "$(grep -c 'Embedded the mzQC as run.mzQC' "$OUT/i.log")" "1"
   PY=$(command -v python3 2>/dev/null || command -v python 2>/dev/null || true)
