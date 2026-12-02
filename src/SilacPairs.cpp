@@ -1,0 +1,757 @@
+// SILAC from MS1 precursor pairs (-label_format 3). See SilacPairs.h.
+//
+// Copyright (c) 2026 Oliver Kohlbacher and contributors
+// SPDX-License-Identifier: MIT
+// $Maintainer: Oliver Kohlbacher $
+// $Authors: Oliver Kohlbacher $
+#include "SilacPairs.h"
+
+#include <OpenMS/CHEMISTRY/ISOTOPEDISTRIBUTION/CoarseIsotopePatternGenerator.h>
+#include <OpenMS/CONCEPT/Constants.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <limits>
+#include <numeric>
+
+#ifdef _OPENMP
+#include <omp.h>
+#endif
+
+namespace FASTag::SilacPairs
+{
+  namespace
+  {
+    const double PROTON = OpenMS::Constants::PROTON_MASS_U;
+    constexpr int MAX_ISO_TABLE = 25;
+    constexpr double TABLE_STEP = 25.0, TABLE_MAX = 15000.0;
+
+    // Averagine I(k)/I(0) by mass, every TABLE_STEP Da, linear in between.
+    const std::vector<std::array<double, MAX_ISO_TABLE>>& averagineTable()
+    {
+      static const std::vector<std::array<double, MAX_ISO_TABLE>> t = [] {
+        std::vector<std::array<double, MAX_ISO_TABLE>> out;
+        OpenMS::CoarseIsotopePatternGenerator gen(MAX_ISO_TABLE);
+        for (double m = 0; m <= TABLE_MAX + 0.5; m += TABLE_STEP)
+        {
+          std::array<double, MAX_ISO_TABLE> row{};
+          if (m < 50) { row[0] = 1.0; out.push_back(row); continue; }
+          const OpenMS::IsotopeDistribution d = gen.estimateFromPeptideWeight(m);
+          const double i0 = d.size() > 0 ? d[0].getIntensity() : 0.0;
+          for (int k = 0; k < MAX_ISO_TABLE && static_cast<std::size_t>(k) < d.size(); ++k)
+            row[static_cast<std::size_t>(k)] = i0 > 0 ? d[static_cast<std::size_t>(k)].getIntensity() / i0 : 0.0;
+          out.push_back(row);
+        }
+        return out;
+      }();
+      return t;
+    }
+
+    std::string g(double v, int prec = 3)
+    {
+      char b[64];
+      std::snprintf(b, sizeof b, "%.*g", prec, v);
+      return b;
+    }
+    std::string u(std::uint64_t v) { return std::to_string(v); }
+
+    // Sum of the intensities within [lo, hi] (and |im - q_im| <= w when both are given).
+    double extract(const double* mz, const float* in, const float* im, std::size_t n, double lo, double hi,
+                   double q_im, double w)
+    {
+      const double* b = std::lower_bound(mz, mz + n, lo);
+      double sum = 0;
+      if (im && q_im >= 0)
+      {
+        for (const double* p = b; p != mz + n && *p <= hi; ++p)
+        {
+          const std::size_t i = static_cast<std::size_t>(p - mz);
+          if (std::fabs(static_cast<double>(im[i]) - q_im) <= w) sum += static_cast<double>(in[i]);
+        }
+      }
+      else
+      {
+        for (const double* p = b; p != mz + n && *p <= hi; ++p) sum += static_cast<double>(in[p - mz]);
+      }
+      return sum;
+    }
+  }
+
+  const std::array<Label, NUM_LABELS>& labels()
+  {
+    static const std::array<Label, NUM_LABELS> l{{{"Lys4", 'K', 4.025107},
+                                                  {"Arg6", 'R', 6.020129},
+                                                  {"Lys8", 'K', 8.014199},
+                                                  {"Arg10", 'R', 10.008269}}};
+    return l;
+  }
+
+  const std::array<double, 6>& y1Masses()
+  {
+    // y1 = residue + H2O + proton
+    static const std::array<double, 6> m = [] {
+      const double h2o = 18.0105646863, p = OpenMS::Constants::PROTON_MASS_U, K = 128.09496, R = 156.10111;
+      return std::array<double, 6>{K + h2o + p, K + 4.025107 + h2o + p, K + 8.014199 + h2o + p,
+                                   R + h2o + p, R + 6.020129 + h2o + p, R + 10.008269 + h2o + p};
+    }();
+    return m;
+  }
+
+  std::uint8_t y1Flags(const double* mz, const float* in, std::size_t n, double ppm, double min_rel)
+  {
+    if (n == 0) return 0;
+    const float base = *std::max_element(in, in + n);
+    if (!(base > 0)) return 0;
+    std::uint8_t f = 0;
+    for (std::size_t i = 0; i < 6; ++i)
+    {
+      const double c = y1Masses()[i], tol = c * ppm * 1e-6;
+      for (const double* p = std::lower_bound(mz, mz + n, c - tol); p != mz + n && *p <= c + tol; ++p)
+        if (in[p - mz] > 0 && in[p - mz] >= min_rel * base) { f |= static_cast<std::uint8_t>(1u << i); break; }
+    }
+    return f;
+  }
+
+  std::array<Shift, NUM_SHIFTS> shifts(double decoy_offset)
+  {
+    std::array<Shift, NUM_SHIFTS> out{};
+    std::size_t i = 1;
+    for (int l = 0; l < NUM_LABELS; ++l)
+      for (int n = 1; n <= MAX_N; ++n)
+        for (int sign : {1, -1})
+          for (int kind = 0; kind < NUM_KINDS; ++kind)
+          {
+            const double base = n * labels()[static_cast<std::size_t>(l)].delta;
+            const double off = kind == 0 ? 0.0 : (kind == 1 ? -decoy_offset : decoy_offset);
+            out[i++] = Shift{l, n, sign, kind, sign * (base + off)};
+          }
+    return out;
+  }
+
+  double averagineRatio(double mass, int k)
+  {
+    if (k < 0 || k >= MAX_ISO_TABLE) return 0.0;
+    if (k == 0) return 1.0;
+    const auto& t = averagineTable();
+    const double x = std::clamp(mass, 0.0, TABLE_MAX) / TABLE_STEP;
+    const std::size_t i = std::min(static_cast<std::size_t>(x), t.size() - 2);
+    const double f = x - static_cast<double>(i);
+    return (1 - f) * t[i][static_cast<std::size_t>(k)] + f * t[i + 1][static_cast<std::size_t>(k)];
+  }
+
+  Evaluated evaluate(const Query& q, const Accum& a, const Settings& s, const std::array<Shift, NUM_SHIFTS>& sh)
+  {
+    Evaluated e;
+    e.z = q.z;
+    e.rt = q.rt;
+    e.im = q.im;
+    e.ends = q.ends;
+    e.y1 = q.y1;
+    e.scans = a.scans;
+    e.mono = q.mz;
+    if (q.z < std::max(1, s.z_min) || a.scans == 0) return e;
+    const double z = q.z;
+    auto Y = [&](int shift, int j) -> double {
+      if (j < ISO_LO || j > ISO_HI) return 0.0;
+      return a.sy[static_cast<std::size_t>(shift)][static_cast<std::size_t>(j - ISO_LO)];
+    };
+    // The monoisotopic peak: one or two isotopes below the stated m/z when the
+    // peak there is what an envelope starting there would give.
+    const double m_stated = (q.mz - PROTON) * z;
+    int r = 0;
+    for (int step = 0; step < 2; ++step)
+    {
+      const double here = Y(0, r), below = Y(0, r - 1);
+      const double a1 = averagineRatio(m_stated + (r - 1) * C13_DELTA, 1);
+      if (here > 0 && below > 0 && a1 > 0 && below >= s.pre_max * here / a1 && r - 2 >= ISO_LO) --r;
+      else break;
+    }
+    const double P0 = Y(0, r), P1 = Y(0, r + 1), P2 = Y(0, r + 2), Pm = Y(0, r - 1);
+    if (!(P0 > 0 && P1 > 0)) return e;
+    const int jstar = P1 > P0 ? r + 1 : r;
+    const std::size_t js = static_cast<std::size_t>(jstar - ISO_LO);
+    // The precursor elutes as a peak: its apex over the lower of the mean of
+    // the first two and of the last two scans of the window.
+    double peak = 0;
+    {
+      const std::size_t ns = a.x.size();
+      double apex = 0;
+      for (const auto& v : a.x) apex = std::max(apex, static_cast<double>(v[js]));
+      if (ns >= 5)
+      {
+        const double left = (a.x[0][js] + a.x[1][js]) / 2.0, right = (a.x[ns - 1][js] + a.x[ns - 2][js]) / 2.0;
+        const double edge = std::min(left, right);
+        peak = edge > 0 ? apex / edge : 1e9;
+      }
+    }
+    if (peak < s.peak_ratio) return e;
+    e.feature = true;
+    e.mono = q.mz + r * C13_DELTA / z;
+    const double M = (e.mono - PROTON) * z;
+    const double n_sc = static_cast<double>(a.scans);
+    const double Sx = a.sy[0][js], Sxx = a.syy[0][js];
+    const double pn = std::sqrt(P0 * P0 + P1 * P1 + P2 * P2);
+    for (int k = 1; k < NUM_SHIFTS; ++k)
+    {
+      const Shift& sf = sh[static_cast<std::size_t>(k)];
+      const double Q0 = Y(k, r), Q1 = Y(k, r + 1), Q2 = Y(k, r + 2), Qm = Y(k, r - 1);
+      if (!(Q0 > 0 && Q1 > 0)) continue;
+      const double qn = std::sqrt(Q0 * Q0 + Q1 * Q1 + Q2 * Q2);
+      const double cosv = (P0 * Q0 + P1 * Q1 + P2 * Q2) / (pn * qn);
+      const double Sy = a.sy[static_cast<std::size_t>(k)][js], Syy = a.syy[static_cast<std::size_t>(k)][js],
+                   Sxy = a.sxy[static_cast<std::size_t>(k)][js];
+      const double num = n_sc * Sxy - Sx * Sy;
+      const double den = std::sqrt(std::max(0.0, n_sc * Sxx - Sx * Sx) * std::max(0.0, n_sc * Syy - Sy * Sy));
+      const double corr = den > 0 ? num / den : 0.0;
+      const std::uint32_t both = a.both[static_cast<std::size_t>(k)][js];
+      // Light and heavy forms.
+      const bool prec_light = sf.sign > 0;
+      const double L0 = prec_light ? P0 : Q0, L1 = prec_light ? P1 : Q1, L2 = prec_light ? P2 : Q2,
+                   Lm = prec_light ? Pm : Qm;
+      const double H0 = prec_light ? Q0 : P0, H1 = prec_light ? Q1 : P1, H2 = prec_light ? Q2 : P2,
+                   Hm = prec_light ? Qm : Pm;
+      const double shift_abs = std::fabs(sf.da);
+      const double M_light = prec_light ? M : M - shift_abs;
+      const double M_heavy = M_light + shift_abs;
+      const int kk = static_cast<int>(std::lround(shift_abs / C13_DELTA));
+      const double tail0 = L0 * averagineRatio(M_light, kk);
+      const double tailm = L0 * averagineRatio(M_light, kk - 1);
+      const double tail1 = L0 * averagineRatio(M_light, kk + 1), tail2 = L0 * averagineRatio(M_light, kk + 2);
+      const double tail_ratio = tail0 > 0 ? H0 / tail0 : 1e9;
+      const double a1h = averagineRatio(M_heavy - C13_DELTA, 1), a1l = averagineRatio(M_light - C13_DELTA, 1);
+      const double pre_h = H0 > 0 && a1h > 0 ? std::max(0.0, Hm - tailm) / (H0 / a1h) : 1e9;
+      const double pre_l = L0 > 0 && a1l > 0 ? Lm / (L0 / a1l) : 1e9;
+      const double heavy = std::max(0.0, H0 - tail0) + std::max(0.0, H1 - tail1) + std::max(0.0, H2 - tail2);
+      const double light = L0 + L1 + L2;
+      bool match = cosv >= s.cos_min && corr >= s.corr_min && both >= static_cast<std::uint32_t>(s.scans_min) &&
+                         tail_ratio >= s.tail_factor && pre_h <= s.pre_max && pre_l <= s.pre_max;
+      if (match)
+      {
+        // Cross-talk: another shift within crosstalk_da in the same direction
+        // whose partner is stronger takes it (Lys4 n = 2 is 0.036 Da from Lys8).
+        for (int k2 = 1; k2 < NUM_SHIFTS && match; ++k2)
+        {
+          const Shift& s2 = sh[static_cast<std::size_t>(k2)];
+          if (k2 == k || s2.sign != sf.sign || s2.kind != sf.kind || std::fabs(s2.da - sf.da) > s.crosstalk_da) continue;
+          if (Y(k2, r) > Q0 && Y(k2, r + 1) > 0) match = false;  // a competitor with its first two isotopes
+        }
+      }
+      if (match)
+      {
+        Match m;
+        m.shift = k;
+        m.light_mono = prec_light ? e.mono : e.mono - shift_abs / z;
+        m.heavy = heavy;
+        m.light = light;
+        {
+          const std::size_t jr = static_cast<std::size_t>(r - ISO_LO);
+          const double wp = a.wy[0][jr], wq = a.wy[static_cast<std::size_t>(k)][jr];
+          m.measured = wp > 0 && wq > 0 ? std::fabs(a.wmz[static_cast<std::size_t>(k)][jr] / wq - a.wmz[0][jr] / wp) * z : 0.0;
+        }
+        e.matches.push_back(m);
+      }
+      if (s.keep_candidates)
+      {
+        Candidate c;
+        c.shift = k;
+        c.cos = static_cast<float>(cosv);
+        c.corr = static_cast<float>(corr);
+        c.both = both;
+        c.tail = static_cast<float>(std::min(tail_ratio, 1e9));
+        c.pre_heavy = static_cast<float>(std::min(pre_h, 1e9));
+        c.pre_light = static_cast<float>(std::min(pre_l, 1e9));
+        c.heavy = static_cast<float>(heavy);
+        c.light = static_cast<float>(light);
+        c.match = match;
+        c.peak = static_cast<float>(std::min(peak, 1e9));
+        e.candidates.push_back(c);
+      }
+    }
+    return e;
+  }
+
+  // ---- Finder ------------------------------------------------------------
+
+  struct Finder::Open
+  {
+    Query q;
+    Accum a;
+    std::array<std::array<double, NUM_ISO>, NUM_SHIFTS> pos{};  // m/z of each position
+  };
+
+  Finder::Finder(std::vector<Query> queries, const Settings& s) : s_(s), sh_(shifts(s.decoy_offset)), q_(std::move(queries))
+  {
+    const std::size_t n0 = q_.size();
+    q_.erase(std::remove_if(q_.begin(), q_.end(), [&](const Query& q) { return q.z < std::max(1, s_.z_min); }), q_.end());
+    // No retention time, no window: such a precursor is not looked up (counted with the low charges).
+    const std::size_t n1 = q_.size();
+    q_.erase(std::remove_if(q_.begin(), q_.end(), [](const Query& q) { return !std::isfinite(q.rt) || !std::isfinite(q.mz); }),
+             q_.end());
+    bad_rt_ = n1 - q_.size();
+    low_charge_ = n0 - q_.size();
+    // A total order, so the result does not depend on the order the threads collected the queries in.
+    std::sort(q_.begin(), q_.end(), [](const Query& a, const Query& b) {
+      if (a.rt != b.rt) return a.rt < b.rt;
+      if (a.mz != b.mz) return a.mz < b.mz;
+      if (a.z != b.z) return a.z < b.z;
+      if (a.im != b.im) return a.im < b.im;
+      if (a.ends != b.ends) return a.ends < b.ends;
+      return a.y1 < b.y1;
+    });
+    averagineTable();  // built once, before any parallel use
+  }
+
+  Finder::~Finder() = default;
+
+  void Finder::close_(double rt)
+  {
+    std::size_t k = 0;
+    while (k < open_.size() && open_[k]->q.rt + s_.rt_window < rt) ++k;
+    for (std::size_t i = 0; i < k; ++i) done_.push_back(evaluate(open_[i]->q, open_[i]->a, s_, sh_));
+    open_.erase(open_.begin(), open_.begin() + static_cast<std::ptrdiff_t>(k));
+  }
+
+  void Finder::addMs1(double rt, const double* mz, const float* intensity, const float* im, std::size_t n)
+  {
+    if (!std::isfinite(rt)) return;  // an MS1 without a retention time cannot be placed
+    ++ms1_;
+    if (im) ++ms1_im_;
+    close_(rt);
+    while (next_ < q_.size() && q_[next_].rt - s_.rt_window <= rt)
+    {
+      if (q_[next_].rt + s_.rt_window < rt)
+      {
+        // Its window passed before this scan (no MS1 in it): evaluated as it is, never opened.
+        done_.push_back(evaluate(q_[next_++], Accum{}, s_, sh_));
+        continue;
+      }
+      auto o = std::make_unique<Open>();
+      o->q = q_[next_++];
+      for (int k = 0; k < NUM_SHIFTS; ++k)
+        for (int j = ISO_LO; j <= ISO_HI; ++j)
+          o->pos[static_cast<std::size_t>(k)][static_cast<std::size_t>(j - ISO_LO)] =
+              o->q.mz + (sh_[static_cast<std::size_t>(k)].da + j * C13_DELTA) / o->q.z;
+      open_.push_back(std::move(o));
+    }
+    // Queries whose window has passed already were closed above; those just
+    // opened may still lie ahead (rt < q.rt - w is impossible here, q.rt + w < rt was closed).
+    const std::ptrdiff_t m = static_cast<std::ptrdiff_t>(open_.size());
+#pragma omp parallel for schedule(dynamic, 8)
+    for (std::ptrdiff_t i = 0; i < m; ++i)
+    {
+      Open& o = *open_[static_cast<std::size_t>(i)];
+      if (o.q.rt + s_.rt_window < rt) continue;
+      std::array<std::array<double, NUM_ISO>, NUM_SHIFTS> v;
+      for (std::size_t k = 0; k < static_cast<std::size_t>(NUM_SHIFTS); ++k)
+        for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j)
+        {
+          const double c = o.pos[k][j];
+          const double tol = c * s_.ppm * 1e-6;
+          v[k][j] = extract(mz, intensity, im, n, c - tol, c + tol, o.q.im, s_.im_window);
+          // the measured position: intensity-weighted m/z within centroid_ppm (only where the narrow window saw signal)
+          if (v[k][j] > 0)
+          {
+            const double wt = c * s_.centroid_ppm * 1e-6;
+            const double* b = std::lower_bound(mz, mz + n, c - wt);
+            for (const double* p = b; p != mz + n && *p <= c + wt; ++p)
+            {
+              const std::size_t i = static_cast<std::size_t>(p - mz);
+              if (im && o.q.im >= 0 && std::fabs(static_cast<double>(im[i]) - o.q.im) > s_.im_window) continue;
+              o.a.wy[k][j] += static_cast<double>(intensity[i]);
+              o.a.wmz[k][j] += static_cast<double>(intensity[i]) * *p;
+            }
+          }
+        }
+      ++o.a.scans;
+      {
+        std::array<float, NUM_ISO> xv;
+        for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j) xv[j] = static_cast<float>(v[0][j]);
+        o.a.x.push_back(xv);
+      }
+      for (std::size_t k = 0; k < static_cast<std::size_t>(NUM_SHIFTS); ++k)
+        for (std::size_t j = 0; j < static_cast<std::size_t>(NUM_ISO); ++j)
+        {
+          const double x = v[0][j], y = v[k][j];
+          o.a.sy[k][j] += y;
+          o.a.syy[k][j] += y * y;
+          o.a.sxy[k][j] += x * y;
+          if (x > 0 && y > 0) ++o.a.both[k][j];
+        }
+    }
+  }
+
+  void Finder::finish()
+  {
+    close_(std::numeric_limits<double>::infinity());
+    // Queries never opened (no MS1 at or after their window start).
+    while (next_ < q_.size()) done_.push_back(evaluate(q_[next_++], Accum{}, s_, sh_));
+  }
+
+  // ---- summary -------------------------------------------------------------
+
+  namespace
+  {
+    struct Item
+    {
+      double mz, rt, im;
+      int z;
+      std::size_t src;
+    };
+
+    // Greedy de-duplication: items of one z within ppm, rt_window and im_window
+    // of an earlier kept item are its duplicates. Returns per item the kept item it maps to.
+    std::vector<std::size_t> dedupe(std::vector<Item> items, const Settings& s)
+    {
+      std::vector<std::size_t> rep(items.size());
+      std::vector<std::size_t> order(items.size());
+      std::iota(order.begin(), order.end(), 0);
+      std::sort(order.begin(), order.end(), [&](std::size_t a, std::size_t b) {
+        const Item &x = items[a], &y = items[b];
+        if (x.z != y.z) return x.z < y.z;
+        if (x.mz != y.mz) return x.mz < y.mz;
+        if (x.rt != y.rt) return x.rt < y.rt;
+        return a < b;
+      });
+      std::vector<std::size_t> kept;  // indices into items, in order
+      for (std::size_t oi = 0; oi < order.size(); ++oi)
+      {
+        const std::size_t i = order[oi];
+        const Item& it = items[i];
+        std::size_t found = items.size();
+        for (std::size_t kk = kept.size(); kk-- > 0;)
+        {
+          const Item& k = items[kept[kk]];
+          if (k.z != it.z || it.mz - k.mz > it.mz * s.ppm * 1e-6) break;
+          // Two MS2 of one peptide (or of its two forms) are each within rt_window of the
+          // elution, so up to 2 x rt_window apart. A missing 1/K0 matches only a missing one.
+          if (std::fabs(k.rt - it.rt) <= 2.0 * s.rt_window &&
+              ((k.im < 0 && it.im < 0) || (k.im >= 0 && it.im >= 0 && std::fabs(k.im - it.im) <= s.im_window)))
+          {
+            found = kept[kk];
+            break;
+          }
+        }
+        if (found == items.size())
+        {
+          kept.push_back(i);
+          rep[i] = i;
+        }
+        else rep[i] = found;
+      }
+      return rep;
+    }
+  }
+
+  Call summarise(const std::vector<Evaluated>& ev, const Settings& s, const Digest::Silac2Call* ends)
+  {
+    Call c;
+    std::vector<Item> feats;
+    for (std::size_t i = 0; i < ev.size(); ++i)
+      if (ev[i].feature) feats.push_back(Item{ev[i].mono, ev[i].rt, ev[i].im, ev[i].z, i});
+    {
+      const auto rep = dedupe(feats, s);
+      for (std::size_t i = 0; i < rep.size(); ++i) c.features += rep[i] == i ? 1 : 0;
+    }
+    const auto sh = shifts(s.decoy_offset);
+    for (int l = 0; l < NUM_LABELS; ++l)
+    {
+      LabelResult& L = c.labels[static_cast<std::size_t>(l)];
+      L.name = labels()[static_cast<std::size_t>(l)].name;
+      const char res = labels()[static_cast<std::size_t>(l)].residue;
+      double decoy_sum = 0, decoy_sum2 = 0, hsum = 0, tsum = 0;
+      std::vector<double> measured;
+      for (int n = 1; n <= MAX_N; ++n)
+        for (int kind = 0; kind < NUM_KINDS; ++kind)
+        {
+          std::vector<Item> items;
+          std::vector<const Match*> ms;
+          std::vector<std::uint8_t> ends_of;
+          std::vector<int> sign_of;
+          for (std::size_t i = 0; i < ev.size(); ++i)
+            for (const Match& m : ev[i].matches)
+            {
+              const Shift& sf = sh[static_cast<std::size_t>(m.shift)];
+              if (sf.label != l || sf.n != n || sf.kind != kind) continue;
+              items.push_back(Item{m.light_mono, ev[i].rt, ev[i].im, ev[i].z, items.size()});
+              ms.push_back(&m);
+              ends_of.push_back(ev[i].ends);
+              sign_of.push_back(sf.sign);
+            }
+          const auto rep = dedupe(items, s);
+          std::vector<std::uint8_t> ends_merged(items.size(), 0);
+          std::vector<char> heavy_seen(items.size(), 0);
+          for (std::size_t i = 0; i < rep.size(); ++i)
+          {
+            ends_merged[rep[i]] |= ends_of[i];
+            if (sign_of[i] < 0) heavy_seen[rep[i]] = 1;
+          }
+          std::size_t cnt = 0;
+          for (std::size_t i = 0; i < rep.size(); ++i)
+          {
+            if (rep[i] != i) continue;
+            ++cnt;
+            if (kind != 0 || n != 1) continue;
+            if (ms[i]->measured > 0) measured.push_back(ms[i]->measured);
+            hsum += ms[i]->heavy;
+            tsum += ms[i]->heavy + ms[i]->light;
+            if (heavy_seen[i]) ++L.pairs_heavy_prec;
+            const std::uint8_t e = ends_merged[i];
+            const std::uint8_t mine = res == 'K' ? END_K : END_R, other = res == 'K' ? END_R : END_K;
+            if (e == mine) ++L.ends_agree;
+            else if (e == other) ++L.ends_other;
+          }
+          // The call reads n = 1 only (one labelled residue: a tryptic peptide
+          // without a missed cleavage). n = 2 is reported: it is where
+          // Arg10 + proline conversion (16.0221 Da) meets 2 x Lys8 (16.0284).
+          if (n == 1 && kind == 0) L.pairs += cnt;
+          if (n == 1 && kind != 0) decoy_sum += static_cast<double>(cnt);
+          if (n == 2 && kind == 0) L.pairs_n2 += cnt;
+          if (n == 2 && kind != 0) decoy_sum2 += static_cast<double>(cnt);
+        }
+      L.decoys = decoy_sum / 2.0;
+      L.decoys_n2 = decoy_sum2 / 2.0;
+      if (!measured.empty())
+      {
+        std::sort(measured.begin(), measured.end());
+        const std::size_t h = measured.size() / 2;
+        L.shift_median = measured.size() % 2 ? measured[h] : (measured[h - 1] + measured[h]) / 2.0;
+      }
+      // y1 of the heavy-form MS2 (every such MS2, not de-duplicated).
+      {
+        // bit of the light and heavy y1 of label l: K 0, Lys4 1, Lys8 2, R 3, Arg6 4, Arg10 5
+        static const int heavy_bit[NUM_LABELS] = {1, 4, 2, 5}, light_bit[NUM_LABELS] = {0, 3, 0, 3};
+        const std::uint8_t hb = static_cast<std::uint8_t>(1u << heavy_bit[l]), lb = static_cast<std::uint8_t>(1u << light_bit[l]);
+        for (const Evaluated& e : ev)
+          for (const Match& m : e.matches)
+          {
+            const Shift& sf = sh[static_cast<std::size_t>(m.shift)];
+            if (sf.label != l || sf.n != 1 || sf.kind != 0 || sf.sign > 0) continue;
+            const bool h = (e.y1 & hb) != 0, lt = (e.y1 & lb) != 0;
+            if (h && !lt) ++L.y1_confirm;
+            else if (lt && !h) ++L.y1_contradict;
+          }
+        const std::size_t yn = L.y1_confirm + L.y1_contradict;
+        L.y1_check = yn < s.y1_min ? "few"
+                   : static_cast<double>(L.y1_confirm) >= s.y1_confirm_min * static_cast<double>(yn) ? "pass" : "fail";
+      }
+      if (c.features > 0)
+      {
+        L.rate = std::max(0.0, (static_cast<double>(L.pairs) - L.decoys) / static_cast<double>(c.features));
+        L.ci = Digest::wilson(L.pairs, c.features);
+      }
+      L.heavy_fraction = tsum > 0 ? hsum / tsum : -1.0;
+      // The call.
+      const std::size_t ends_n = L.ends_agree + L.ends_other;
+      L.ends_check = ends_n < s.ends_min ? "few"
+                   : static_cast<double>(L.ends_agree) >= s.ends_agree_min * static_cast<double>(ends_n) ? "pass" : "fail";
+      if (c.features < s.features_min)
+      {
+        L.call = "not_assessable";
+        L.reason = "few_features";
+        L.basis = "-";
+      }
+      // At least one decoy pair in the ratio: with none, pairs >= 3 x 0 would say nothing.
+      else if (L.pairs >= s.pairs_min && static_cast<double>(L.pairs) >= s.decoy_ratio * std::max(1.0, L.decoys) &&
+               L.rate >= s.rate_min &&
+               L.y1_check != "fail")
+      {
+        L.call = "present";
+        L.basis = "ms1_pairs";
+      }
+      else
+      {
+        L.call = "not_detected";
+        L.basis = "-";
+        if (ends && L.y1_check != "fail")
+        {
+          const Digest::Silac2Label& E = ends->labels[static_cast<std::size_t>(l)];
+          if (E.alias.empty() && E.call == "present" && E.share >= s.ends_share_min && E.ci[0] >= s.ends_ci_low_min)
+          {
+            L.call = "present";
+            L.basis = "tag_ends";
+          }
+        }
+      }
+    }
+    // Arg6 next to Arg10: heavy arginine is converted to heavy proline
+    // (13C5 15N1, +6.0138 Da per Pro, 0.0063 Da from Arg6), so an Arg10
+    // culture shows "Arg6" pairs (Arg10 -> Pro6) that MS1 cannot tell apart.
+    {
+      LabelResult& a6 = c.labels[1];
+      const LabelResult& a10 = c.labels[3];
+      constexpr double PRO6 = 6.013809;  // 13C5 15N1 proline
+      const bool nearer_pro = a6.shift_median > 0 && std::fabs(a6.shift_median - PRO6) < std::fabs(a6.shift_median - labels()[1].delta);
+      if (a6.call == "present" && a6.basis == "ms1_pairs" && (a10.call == "present" || nearer_pro))
+      {
+        a6.call = "not_assessable";
+        a6.basis = "-";
+        a6.reason = "pro_conversion";
+      }
+    }
+    if (c.features < s.features_min)
+    {
+      c.called = false;
+      c.reason = "few_features";
+    }
+    else
+    {
+      c.called = true;
+      for (const LabelResult& L : c.labels)
+        if (L.call == "present") c.silac += (c.silac.empty() ? "" : "+") + L.name;
+      if (c.silac.empty()) c.silac = "none";
+    }
+    return c;
+  }
+
+  Call noMs1(const std::string& source)
+  {
+    Call c;
+    c.ms1_source = source;
+    c.called = false;
+    c.reason = "no_ms1";
+    for (int l = 0; l < NUM_LABELS; ++l)
+    {
+      LabelResult& L = c.labels[static_cast<std::size_t>(l)];
+      L.name = labels()[static_cast<std::size_t>(l)].name;
+      L.call = "not_assessable";
+      L.reason = "no_ms1";
+      L.basis = "-";
+    }
+    return c;
+  }
+
+  std::vector<Digest::Row> rows(const Call& c, const Settings& s)
+  {
+    std::vector<Digest::Row> out;
+    auto add = [&](const std::string& sec, const std::string& key, const std::string& value, const std::string& n,
+                   const std::string& d) { out.push_back(Digest::Row{sec, key, value, n, d}); };
+    using Digest::num;
+    add("ms1pair", "format", "3", "-",
+        "Label report format 3: SILAC pairs of MS1 isotope envelopes at the precursors of the MS2 spectra follow (experimental).");
+    add("ms1pair", "ms1_source", c.ms1_source.empty() ? "-" : c.ms1_source, "-", "Where the MS1 spectra were read from.");
+    add("ms1pair", "ms1_spectra", u(c.ms1), "-", u(c.ms1) + " MS1 spectra were read.");
+    add("ms1pair", "ms1_im", u(c.ms1_im), u(c.ms1),
+        u(c.ms1_im) + " of them carry ion mobility; partners there are taken within " + g(s.im_window) +
+            " V s/cm2 of the precursor's 1/K0.");
+    add("ms1pair", "queries", u(c.queries), "-", u(c.queries) + " MS2 precursors with a charge were looked up in MS1.");
+    add("ms1pair", "no_charge", u(c.no_charge), "-", u(c.no_charge) + " MS2 precursors without a charge or a usable m/z were not.");
+    add("ms1pair", "low_charge", u(c.low_charge), "-",
+        u(c.low_charge) + " MS2 precursors of a charge below " + u(static_cast<std::uint64_t>(s.z_min)) + " were not.");
+    add("ms1pair", "features", u(c.features), u(c.queries),
+        u(c.features) + " distinct precursor isotope envelopes were found (first two peaks within " + g(s.ppm) + " ppm, eluting as a peak within +-" +
+            g(s.rt_window) + " s).");
+    for (const LabelResult& L : c.labels)
+    {
+      const std::string F = u(c.features);
+      const Label& lab = *std::find_if(labels().begin(), labels().end(), [&](const Label& x) { return L.name == x.name; });
+      add("ms1pair", L.name + ".pairs", u(L.pairs), F,
+          u(L.pairs) + " envelopes have a co-eluting partner of the same shape " + g(lab.delta, 7) + " Da away (one " +
+              std::string(1, lab.residue) + ").");
+      add("ms1pair", L.name + ".pairs_n2", u(L.pairs_n2), F,
+          u(L.pairs_n2) + " envelopes have a partner two labelled residues apart (reported only; not part of the call).");
+      add("ms1pair", L.name + ".decoys_n2", num(L.decoys_n2), F, "The decoys of the n = 2 shifts give " + g(L.decoys_n2, 4) + " pairs on average.");
+      add("ms1pair", L.name + ".heavy_precursor", u(L.pairs_heavy_prec), u(L.pairs),
+          u(L.pairs_heavy_prec) + " pairs were found from the heavy form's MS2.");
+      add("ms1pair", L.name + ".decoys", num(L.decoys), F,
+"The decoy shifts (" + g(s.decoy_offset, 6) + " Da below and above) give " + g(L.decoys, 4) + " pairs on average.");
+      add("ms1pair", L.name + ".rate", c.features ? num(L.rate) : "-", F,
+          c.features ? "(pairs - decoys) / features is " + g(L.rate, 3) + "." : "There are no features.");
+      add("ms1pair", L.name + ".ci_low", c.features ? num(L.ci[0]) : "-", F,
+          c.features ? "The Wilson 95% interval of pairs / features starts at " + g(L.ci[0], 3) + "." : "There are no features.");
+      add("ms1pair", L.name + ".ci_high", c.features ? num(L.ci[1]) : "-", F,
+          c.features ? "The Wilson 95% interval of pairs / features ends at " + g(L.ci[1], 3) + "." : "There are no features.");
+      add("ms1pair", L.name + ".heavy_fraction", L.heavy_fraction >= 0 ? num(L.heavy_fraction) : "-", u(L.pairs),
+          L.heavy_fraction >= 0 ? "The heavy forms carry " + g(L.heavy_fraction, 3) + " of the paired intensity."
+                                : "There is no pair.");
+      add("ms1pair", L.name + ".ends_agree", u(L.ends_agree), u(L.ends_agree + L.ends_other),
+          u(L.ends_agree) + " paired spectra have tag ends of " + std::string(1, lab.residue) + " only, " + u(L.ends_other) +
+              " of the other residue only.");
+      add("ms1pair", L.name + ".ends_check", L.ends_check.empty() ? "-" : L.ends_check, u(L.ends_agree + L.ends_other),
+          L.ends_check == "few"    ? "Fewer than " + u(s.ends_min) + " paired spectra have tag ends of one residue: not checked."
+          : L.ends_check == "pass" ? "At least " + g(s.ends_agree_min) + " of the paired spectra with tag ends end in " + std::string(1, lab.residue) + "."
+          : L.ends_check == "fail" ? "Fewer than " + g(s.ends_agree_min) + " of the paired spectra with tag ends end in " + std::string(1, lab.residue) +
+                                         " (reported only; not part of the call)."
+                                   : "Not checked.");
+      add("ms1pair", L.name + ".shift_median", L.shift_median > 0 ? num(L.shift_median) : "-", u(L.pairs),
+          L.shift_median > 0 ? "The pairs' measured mass difference has a median of " + g(L.shift_median, 7) + " Da (" + L.name + ": " +
+                                   g(lab.delta, 7) + ")."
+                             : "There is no pair.");
+      add("ms1pair", L.name + ".y1_confirm", u(L.y1_confirm), u(L.y1_confirm + L.y1_contradict),
+          u(L.y1_confirm) + " MS2 of the heavy form of a pair show the heavy y1 and not the light one; " + u(L.y1_contradict) +
+              " show the light y1 and not the heavy one.");
+      add("ms1pair", L.name + ".y1_check", L.y1_check.empty() ? "-" : L.y1_check, u(L.y1_confirm + L.y1_contradict),
+          L.y1_check == "few"    ? "Fewer than " + u(s.y1_min) + " heavy-form MS2 show one of the two y1 ions: not checked."
+          : L.y1_check == "pass" ? "At least " + g(s.y1_confirm_min) + " of them show the heavy y1."
+          : L.y1_check == "fail" ? "Fewer than " + g(s.y1_confirm_min) + " of them show the heavy y1: the heavy forms are not " + L.name + "-labelled."
+                                 : "Not checked.");
+      std::string d;
+      if (L.call == "present" && L.basis == "ms1_pairs")
+        d = L.name + " is present: " + u(L.pairs) + " pairs (at least " + u(s.pairs_min) + "), at least " + g(s.decoy_ratio) +
+            " x the decoys, excess rate at least " + g(s.rate_min) + ".";
+      else if (L.call == "present")
+        d = L.name + " is present by its tag ends alone (share at least " + g(s.ends_share_min) +
+            ", format 2): a heavy-only run has no light partners.";
+      else if (L.call == "not_detected")
+        d = L.y1_check == "fail"     ? L.name + " is not detected: the heavy forms' MS2 do not show the heavy y1."
+                                   : L.name + " is not detected: the pairs do not reach the minimum count, decoy ratio or excess rate.";
+      else if (L.reason == "pro_conversion")
+        d = L.name + " is not assessable: Arg10 is present or the pairs' median mass difference is nearer heavy proline (6.0138 Da, made from Arg10) than Arg6.";
+      else if (L.reason == "no_ms1")
+        d = L.name + " is not assessable: there is no MS1 spectrum to read.";
+      else
+        d = L.name + " is not assessable: " + u(c.features) + " features are fewer than " + u(s.features_min) + ".";
+      add("ms1pair", L.name + ".call", L.call, F, d);
+      add("ms1pair", L.name + ".basis", L.basis.empty() ? "-" : L.basis, "-",
+          L.basis == "ms1_pairs" ? "The call rests on MS1 pairs." : L.basis == "tag_ends" ? "The call rests on tag ends." : "No basis.");
+      add("ms1pair", L.name + ".reason", L.reason.empty() ? "-" : L.reason, "-",
+          L.reason.empty() ? L.name + " is assessed." : "The rule that makes " + L.name + " not assessable is " + L.reason + ".");
+    }
+    if (c.called)
+    {
+      add("silac3", "status", "call", "-", "A format-3 SILAC call is made.");
+      add("silac3", "silac", c.silac, "-",
+          c.silac == "none" ? "No label is present." : "Present: " + c.silac + ".");
+      add("silac3", "reason", "-", "-", "Called.");
+    }
+    else
+    {
+      add("silac3", "status", "no_call", "-", "No format-3 SILAC call is made.");
+      add("silac3", "silac", "-", "-", "No call.");
+      add("silac3", "reason", c.reason, "-",
+          c.reason == "no_ms1" ? "There is no MS1 spectrum to read (" + c.ms1_source + ")."
+                               : u(c.features) + " features are fewer than " + u(s.features_min) + ".");
+    }
+    return out;
+  }
+
+  bool dump(const std::string& path, const std::vector<Evaluated>& ev, const Settings& s)
+  {
+    std::ofstream o(path);
+    if (!o) return false;
+    const auto sh = shifts(s.decoy_offset);
+    o << "rt\tmono\tz\tim\tends\ty1\tscans\tfeature\tlabel\tn\tsign\tkind\tcos\tcorr\tboth\ttail\tpre_heavy\tpre_light\theavy\tlight\tmatch\tpeak\n";
+    char b[512];
+    for (const Evaluated& e : ev)
+    {
+      if (e.candidates.empty())
+      {
+        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%u\t%zu\t%d\t-\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\t0\n", e.rt, e.mono,
+                      e.z, e.im, static_cast<unsigned>(e.ends), static_cast<unsigned>(e.y1), e.scans, e.feature ? 1 : 0);
+        o << b;
+        continue;
+      }
+      for (const Candidate& c : e.candidates)
+      {
+        const Shift& sf = sh[static_cast<std::size_t>(c.shift)];
+        std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%u\t%zu\t%d\t%s\t%d\t%d\t%d\t%.4f\t%.4f\t%u\t%.4g\t%.4g\t%.4g\t%.6g\t%.6g\t%d\t%.4g\n",
+                      e.rt, e.mono, e.z, e.im, static_cast<unsigned>(e.ends), static_cast<unsigned>(e.y1), e.scans, e.feature ? 1 : 0,
+                      labels()[static_cast<std::size_t>(sf.label)].name, sf.n, sf.sign, sf.kind, c.cos, c.corr, c.both,
+                      c.tail, c.pre_heavy, c.pre_light, c.heavy, c.light, c.match ? 1 : 0, c.peak);
+        o << b;
+      }
+    }
+    return static_cast<bool>(o);
+  }
+}

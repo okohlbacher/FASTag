@@ -37,6 +37,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 namespace FASTag::Bruker
@@ -130,6 +131,17 @@ namespace FASTag::Bruker
     as loadMs2() otherwise.
   */
   LoadStats loadMs2Head(const std::string& path, OpenMS::PeakMap& exp, std::uint32_t max_frames);
+
+  /**
+    @brief Streams the MS1 spectra of a run (one per MS1 frame, raw detector peaks in
+    m/z order with their 1/K0 as an ion mobility data array), in retention-time
+    order, to @p sink; MS2 frames are not decoded. -label_format 3 (SilacPairs).
+
+    @return MS1 spectra handed over.
+    @throws Exception::BaseException as BrukerTimsFile::transform() does
+    (Exception::NotImplemented when the build has no Bruker support).
+  */
+  std::size_t streamMs1(const std::string& path, const std::function<void(const OpenMS::MSSpectrum&)>& sink);
 
   /**
     @brief The refusal of a dia-PASEF run, in the words of the acquisition check.
