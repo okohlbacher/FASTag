@@ -778,6 +778,104 @@ namespace
     CHECK(Q::psmEstimate(by, 1000, 400, "", false, Q::PsmCalibration{"", {}, "x"}).why == "calibration", "unreadable table");
   }
 
+  // wave 2026-12-02: the v2 estimate (three bins, QC check) and its table.
+  void testPsmEstimateV2()
+  {
+    namespace Q = FASTag::RunQC;
+    const std::string dir = std::string(FASTAG_SOURCE_DIR) + "/data/digest/";
+    const Q::PsmCalibration cal = Q::loadPsmCalibration(dir + "psm_calibration_v2.tsv");
+    CHECK(cal.error.empty() && cal.model == 2 && cal.version == "psmv2-dev-20261202" && cal.classes.size() == 3,
+          "shipped v2 table: %s", cal.error.c_str());
+    for (const auto& k : cal.classes)
+      CHECK(!k.validated && k.sparse_peaks == 15 && k.p_sparse == 0 && std::isfinite(k.min_median_peaks) &&
+                std::isfinite(k.min_ms2_time_span) && std::isfinite(k.min_ms2),
+            "%s: v2 row", k.name.c_str());
+    CHECK(std::isnan(cal.classes[2].max_ms1_ms2) && std::isfinite(cal.classes[0].max_ms1_ms2), "timsTOF: no MS1/MS2 limit");
+    CHECK(Q::loadPsmCalibration(dir + "psm_calibration.tsv").model == 1, "the v1 table stays model 1");
+    // A table of round numbers.
+    const std::string tmp = (std::filesystem::temp_directory_path() / "fastag-psm-cal-v2-test.tsv").string();
+    const auto table = [&](const std::string& text) {
+      std::ofstream(tmp) << text;
+      return Q::loadPsmCalibration(tmp);
+    };
+    const std::string head = "# version: t2\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\tvalidated\t"
+                             "min_median_peaks\tmin_ms2_time_span\tmin_ms2\tmax_ms1_ms2\n";
+    const Q::PsmCalibration t = table(head + "FTMS\t0.5\t0.2\t0.01\t15\t4\t0\t50\t1000\t300\t2\n");
+    CHECK(t.error.empty() && t.model == 2, "test table: %s", t.error.c_str());
+    std::array<std::uint64_t, Q::ANALYZER_COUNT> by{};
+    by[static_cast<std::size_t>(Q::Analyzer::FTMS)] = 1000;
+    Q::PsmRunFacts f;
+    f.n_sparse = 100;
+    f.n_sparse_tagged = 10;
+    f.n_ms1 = 200;
+    f.median_peaks = 120;
+    f.ms2_time_span = 3600;
+    Q::PsmEstimate e = Q::psmEstimate(by, 1000, 400, "", false, t, f);
+    // 100 near-empty x 0.01 + 390 tagged x 0.5 + 510 untagged x 0.2
+    CHECK(e.why.empty() && e.model == 2 && e.n_sparse == 100 && std::abs(e.estimate - (1 + 195 + 102)) < 1e-9 &&
+              std::abs(e.low - e.estimate / 4) < 1e-9 && e.qc_failure.empty(),
+          "v2 estimate %g", e.estimate);
+    // The same facts under the v1 table: the facts are ignored.
+    const Q::PsmCalibration v1 = Q::loadPsmCalibration(dir + "psm_calibration.tsv");
+    CHECK(std::abs(Q::psmEstimate(by, 1000, 400, "", false, v1, f).estimate - (400 * 0.515478 + 600 * 0.207943)) < 1e-9,
+          "v1 ignores the v2 facts");
+    // Each limit, alone and at its boundary (strictly beyond fails).
+    const auto reasons = [&](const Q::PsmRunFacts& g, std::uint64_t n = 1000) {
+      std::string r;
+      for (const std::string& q : Q::psmEstimate(by, n, std::min<std::uint64_t>(400, n), "", false, t, g).qc_failure)
+        r += (r.empty() ? "" : ",") + q;
+      return r;
+    };
+    Q::PsmRunFacts g = f;
+    g.median_peaks = 50;
+    CHECK(reasons(g).empty(), "median 50 = limit passes");
+    g.median_peaks = 49.5;
+    CHECK(reasons(g) == "low_peak_density", "median 49.5: %s", reasons(g).c_str());
+    g = f;
+    g.ms2_time_span = 999;
+    CHECK(reasons(g) == "short_ms2_time_span", "span: %s", reasons(g).c_str());
+    g = f;
+    g.n_ms1 = 2001;
+    CHECK(reasons(g) == "high_ms1_ms2_ratio", "ratio: %s", reasons(g).c_str());
+    g = f;
+    g.n_sparse = 0;
+    g.n_sparse_tagged = 0;
+    CHECK(reasons(g, 299) == "low_ms2_count", "count: %s", reasons(g, 299).c_str());
+    CHECK(reasons(g, 300).empty(), "count 300 = limit passes");
+    g.subsampled = true;
+    g.n_ms1 = 5000;
+    CHECK(reasons(g, 299).empty(), "subsampled: count and ratio not checked: %s", reasons(g, 299).c_str());
+    g = f;
+    g.median_peaks = 10;
+    g.ms2_time_span = 10;
+    g.n_ms1 = 5000;
+    CHECK(reasons(g, 100) == "low_peak_density,short_ms2_time_span,low_ms2_count,high_ms1_ms2_ratio", "all four: %s",
+          reasons(g, 100).c_str());
+    g = Q::PsmRunFacts{};  // no peaks or times known: nothing to check
+    CHECK(reasons(g).empty(), "unknown facts: %s", reasons(g).c_str());
+    // Clamping: more near-empty (tagged) MS2 than MS2 (tagged) cannot make a bin negative.
+    g = f;
+    g.n_sparse = 5000;
+    g.n_sparse_tagged = 5000;
+    e = Q::psmEstimate(by, 1000, 400, "", false, t, g);
+    CHECK(e.n_sparse == 1000 && std::abs(e.estimate - 1000 * 0.01) < 1e-9, "clamped: %g", e.estimate);
+    // Limits "-" are not checked; an absent limit column neither.
+    const Q::PsmCalibration dash = table(head + "FTMS\t0.5\t0.2\t0\t15\t4\t0\t-\t-\t-\t-\n");
+    CHECK(dash.error.empty() && std::isnan(dash.classes[0].min_median_peaks), "dash: %s", dash.error.c_str());
+    g = f;
+    g.median_peaks = 1;
+    CHECK(Q::psmEstimate(by, 1000, 400, "", false, dash, g).qc_failure.empty(), "dash: not checked");
+    // Refused v2 tables.
+    CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tp_sparse\tfactor\tvalidated\nFTMS\t0.5\t0.2\t0\t4\t0\n")
+               .error.empty(), "p_sparse without sparse_peaks");
+    for (const char* row : {"FTMS\t0.5\t0.2\t0\t0\t4\t0\t1\t1\t1\t1\n", "FTMS\t0.5\t0.2\t0\t1.5\t4\t0\t1\t1\t1\t1\n",
+                            "FTMS\t0.5\t0.2\t1.2\t15\t4\t0\t1\t1\t1\t1\n", "FTMS\t0.5\t0.2\t0\t15\t4\t0\t-1\t1\t1\t1\n",
+                            "FTMS\t0.5\t0.2\t0\t15\t4\t0\t1\tx\t1\t1\n"})
+      CHECK(!table(head + row).error.empty(), "refused row: %s", row);
+    std::error_code ec;
+    std::filesystem::remove(tmp, ec);
+  }
+
   void testDate()
   {
     setEnv("SOURCE_DATE_EPOCH", "0");
@@ -857,6 +955,7 @@ int main()
   testCollectorExtras();
   testIonCurrent();
   testPsmEstimate();
+  testPsmEstimateV2();
   testMzPeakEmbed();
   testDate();
   if (failures)

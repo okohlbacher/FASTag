@@ -27,6 +27,16 @@
   tags the archive exactly as one without it; mzPeakValidator reports nothing new). Only the archive this run
   writes is changed, before its rename into place; inputs never. A TSV `-qc_out` embeds nothing.
 
+- **PSM estimate v2 (opt-in, `-qc_psm_estimate_v2`, development calibration, not validated).** Near-empty MS2
+  (fewer than 15 peaks of positive intensity) get their own identification rate (0: none of the about 800,000 such MS2 of
+  the development data was identified by Sage or MSFragger), and a run whose median MS2 peak count, MS2 time span,
+  MS2 count or MS1/MS2 ratio lies far outside its class's development range is reported `qc_failure` instead of a
+  number (`share/FASTag/digest/psm_calibration_v2.tsv`, version `psmv2-dev-20261202`). The v1 rows, then
+  `psm_estimate_model`, `_sparse_ms2`, `_qc`, `_qc_reasons`, `_unflagged`. `-qc_psm_estimate` alone is unchanged
+  (v1, the estimator under the preregistered test). On development data (Pandey held out by tissue, MSFragger) v2
+  flags the three runs v1 overestimated most (two near-empty acquisitions, one truncated run) and 6 others; on the
+  remaining runs it matches v1 (median error 22.5 %, Spearman 0.66). No RT term: development data did not support one.
+
 - **PSM estimate (opt-in, `-qc_psm_estimate`, not validated).** With `-qc_out`, seven rows at the end of the qc
   section (`psm_estimate_class`, `psm_estimate`, `_low`, `_high`, `_fraction`, `_calibration`, `_validated`)
   estimate the MS2 a search would identify from the tag yield: tagged x P(id | tagged) + untagged x P(id |

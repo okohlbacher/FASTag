@@ -17,6 +17,11 @@
 #   (j) -qc_psm_estimate: its rows only with the flag (every other row and the
 #       tag TSV unchanged), the two-bin value and interval from ms2_tagged_e001
 #       and the shipped ITMS calibration, n/a for MGF and a missing table
+#   (k) -qc_psm_estimate_v2: v1's seven rows then five more (every other row
+#       and the tag TSV unchanged); the near-empty count and the three-bin
+#       number from the census (n_peaks < 15, best_evalue <= 0.01); the tiny
+#       fixture is a QC failure (MS2 count, time span) with the shipped table,
+#       a pass with a table without limits; a v1 table is refused for v2
 #   (h) run metadata: the fixture's instrument model, serial number
 #       (MS:1000529) and run startTimeStamp; MGF: all three n/a
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -154,5 +159,47 @@ mkdir -p "$TMP/nodigest"
 FASTAG_DIGEST_DIR="$TMP/nodigest" "$BIN" -in "$IN" -out "$TMP/nd.tsv" "${LOOSE[@]}" -qc_out "$TMP/ndqc.tsv" -qc_psm_estimate > "$TMP/nd.log" 2>&1 \
   || { cat "$TMP/nd.log" >&2; fail "(j) a missing calibration table made the run fail"; }
 qcd "$TMP/ndqc.tsv" psm_estimate | grep -q "calibration table could not be read" || fail "(j) missing table: $(qcd "$TMP/ndqc.tsv" psm_estimate)"
+
+# ---- (k) -qc_psm_estimate_v2 (opt-in): three bins and the QC check --------------------
+run "$TMP/on/psm2" -in "$IN" -out "$TMP/on/psm2.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/on/qcpsm2.tsv" -qc_psm_estimate_v2
+awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 !~ /^psm_estimate/ { print }' "$TMP/on/qcpsm2.tsv" > "$TMP/on/qcpsm2.rest"
+cmp -s "$TMP/on/qc.rest" "$TMP/on/qcpsm2.rest" || fail "(k) the other rows change with -qc_psm_estimate_v2"
+cmp -s "$TMP/on/tags.tsv" "$TMP/on/psm2.tsv" || fail "(k) the tag TSV changes with -qc_psm_estimate_v2"
+keys=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 ~ /^psm_estimate/ { printf "%s ", $2 }' "$TMP/on/qcpsm2.tsv")
+[ "$keys" = "psm_estimate_class psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction psm_estimate_calibration psm_estimate_validated psm_estimate_model psm_estimate_sparse_ms2 psm_estimate_qc psm_estimate_qc_reasons psm_estimate_unflagged " ] \
+  || fail "(k) rows: $keys"
+[ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_model)" = v2 ] || fail "(k) model"
+[ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_calibration)" = psmv2-dev-20261202 ] || fail "(k) calibration version"
+# The census of the same run: near-empty = n_peaks < 15; tagged = best_evalue <= 0.01.
+read -r c_n c_t c_s c_st < <(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "n_peaks") p = i; if ($i == "best_evalue") b = i }; next }
+  { ++n; t = ($b != "" && $b + 0 <= 0.01); tg += t; if ($p + 0 < 15) { ++s; st += t } } END { print n, tg + 0, s + 0, st + 0 }' "$TMP/on/c.census.tsv")
+[ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_sparse_ms2)" = "$c_s" ] || fail "(k) sparse $(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_sparse_ms2) != census $c_s"
+got=$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_unflagged)
+awk -v g="$got" -v n="$c_n" -v t="$c_t" -v s="$c_s" -v st="$c_st" 'BEGIN { w = s * 0 + (t - st) * 0.498516 + (n - t - s + st) * 0.131708
+  exit !(g + 0 > 0 && (g - w) / w < 1e-9 && (w - g) / w < 1e-9) }' || fail "(k) unflagged $got (n $c_n tagged $c_t sparse $c_s/$c_st)"
+# 139 MS2 over a few minutes: far below the ITMS limits, so qc_failure, the number kept apart.
+[ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_qc)" = qc_failure ] || fail "(k) qc $(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_qc)"
+for k in psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction; do
+  [ "$(qcv "$TMP/on/qcpsm2.tsv" $k)" = qc_failure ] || fail "(k) $k = $(qcv "$TMP/on/qcpsm2.tsv" $k) on a QC failure"
+done
+qcv "$TMP/on/qcpsm2.tsv" psm_estimate_qc_reasons | grep -q 'low_ms2_count' || fail "(k) reasons $(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_qc_reasons)"
+# A v2 table without limits: the run passes and the numbers are given.
+mkdir -p "$TMP/v2nolim" "$TMP/v2bad"
+printf '# version: test-v2\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\tvalidated\nITMS\t0.5\t0.1\t0\t15\t2\t0\n' > "$TMP/v2nolim/psm_calibration_v2.tsv"
+FASTAG_DIGEST_DIR="$TMP/v2nolim" run "$TMP/v2n" -in "$IN" -out "$TMP/v2n.tsv" "${LOOSE[@]}" -qc_out "$TMP/v2nqc.tsv" -qc_psm_estimate_v2
+[ "$(qcv "$TMP/v2nqc.tsv" psm_estimate_qc)" = pass ] || fail "(k) no limits: $(qcv "$TMP/v2nqc.tsv" psm_estimate_qc)"
+[ "$(qcv "$TMP/v2nqc.tsv" psm_estimate_qc_reasons)" = none ] || fail "(k) no limits: reasons"
+[ "$(qcv "$TMP/v2nqc.tsv" psm_estimate)" = "$(qcv "$TMP/v2nqc.tsv" psm_estimate_unflagged)" ] || fail "(k) pass: estimate != unflagged"
+awk -v g="$(qcv "$TMP/v2nqc.tsv" psm_estimate)" -v n="$c_n" -v t="$c_t" -v s="$c_s" -v st="$c_st" 'BEGIN { w = (t - st) * 0.5 + (n - t - s + st) * 0.1
+  exit !(g + 0 > 0 && (g - w) / w < 1e-9 && (w - g) / w < 1e-9) }' || fail "(k) test table estimate $(qcv "$TMP/v2nqc.tsv" psm_estimate)"
+# A v1 table under the v2 name is refused (n/a with the reason), not used as v2.
+cp "$TMP/v2nolim/psm_calibration_v2.tsv" "$TMP/v2bad/psm_calibration.tsv"
+printf '# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/v2bad/psm_calibration_v2.tsv"
+FASTAG_DIGEST_DIR="$TMP/v2bad" run "$TMP/v2b" -in "$IN" -out "$TMP/v2b.tsv" "${LOOSE[@]}" -qc_out "$TMP/v2bqc.tsv" -qc_psm_estimate_v2
+[ "$(qcv "$TMP/v2bqc.tsv" psm_estimate)" = n/a ] || fail "(k) v1 table as v2: $(qcv "$TMP/v2bqc.tsv" psm_estimate)"
+qcd "$TMP/v2bqc.tsv" psm_estimate | grep -q "not a v2 table" || fail "(k) v1 table as v2: $(qcd "$TMP/v2bqc.tsv" psm_estimate)"
+# With both flags, v2.
+run "$TMP/on/psm12" -in "$IN" -out "$TMP/on/psm12.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/on/qcpsm12.tsv" -qc_psm_estimate -qc_psm_estimate_v2
+cmp -s "$TMP/on/qcpsm2.tsv" "$TMP/on/qcpsm12.tsv" || fail "(k) -qc_psm_estimate -qc_psm_estimate_v2 is not v2"
 
 echo "run_qc_cli_test: all checks passed"

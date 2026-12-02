@@ -1,0 +1,16 @@
+# FASTag PSM estimate calibration v2 (-qc_psm_estimate_v2; src/RunQC.h psmEstimate(), model 2).
+# Three bins: MS2 with fewer than sparse_peaks peaks of positive intensity (near-empty; Sage and MSFragger score no
+# spectrum under 15 peaks by default) x p_sparse + the other tagged MS2 (best tag E <= 0.01) x p_tagged + the other
+# untagged MS2 x p_untagged; stated 90 % interval [estimate / factor, estimate * factor] by the rule of
+# output/mzqc/PREREG-qc-validation.md section 2.2 (flagged runs left out).
+# QC check: a run whose median MS2 peak count, MS2 time span (s), MS2 count or MS1/MS2 ratio is beyond these limits
+# is reported qc_failure ("-" = not checked). Limits: the class's 5th (95th for max_ms1_ms2) percentile over its Sage
+# calibration runs divided (multiplied) by 1.5 (peak count), 3 (time span) and 10 (MS2 count, MS1/MS2 ratio).
+# Development calibration (wave 2026-12-02, output/wave-2026-12-02/psm-v2/): Sage 0.14.7 at 1 % PSM FDR on the
+# development subsample of the preregistered study (PXD000561, PXD001945, 150 runs each), its interval PXDs and its
+# timsTOF calibration runs; NOT validated (validated 0 everywhere) and not part of the preregistered v1 test.
+# version: psmv2-dev-20261202
+class	p_tagged	p_untagged	p_sparse	sparse_peaks	factor	validated	min_median_peaks	min_ms2_time_span	min_ms2	max_ms1_ms2	source
+FTMS	0.516497	0.224490	0	15	8.262732	0	49.83	1396.1	357.6	12.367	PXD000561 development subsample (150 runs); limits also PXD083028, PXD086642
+ITMS	0.498516	0.131708	0	15	7.728120	0	222.83	1293.3	621.1	5.682	PXD001945 development subsample (150 runs); limits also PXD078397, PXD082336
+timsTOF	0.582533	0.304522	0	15	7.498305	0	196.83	879.15	8542.1	-	PXD075284, PXD077038 (6 runs); no MS1/MS2 limit (MS1 of a Bruker .d is not read)

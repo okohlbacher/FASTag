@@ -1175,6 +1175,14 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Also estimate how many MS2 a database search would identify, from the tag yield and a development calibration per analyser class (FTMS, ITMS, timsTOF), with a 90 % interval. Not validated yet: a planning figure, not a count of identifications.'
     }
   },
+  qc_psm_estimate_v2: {
+    section: 'Run QC',
+    experimental: true,
+    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
+    help: {
+      text: 'The PSM estimate v2 instead: near-empty MS2 (fewer than 15 peaks) count as unidentifiable, and a run far outside its analyser class\'s development range (median MS2 peak count, MS2 time span, MS2 count, MS1/MS2 ratio) is reported as a QC failure instead of a number. Not validated: a planning figure, not a count of identifications.'
+    }
+  },
   recon_sub_tolerance: {
     section: 'Placement, advanced',
     unit: 'recon_sub_tolerance_unit',

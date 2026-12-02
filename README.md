@@ -910,6 +910,7 @@ vendored.
 | `-census_triage_evalue <f>` | 0.01 | With `-census_ids`: the best E-value at or below which an unidentified tagged or placed spectrum is a triage candidate (advanced) |
 | `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC); with an `-out_spectra` mzPeak archive in the same run the mzQC is also embedded in it as `run.mzQC` |
 | `-qc_psm_estimate` | off | With `-qc_out`: append an estimate of the identified MS2 (PSMs) with a 90 % interval, from the tag yield and a shipped calibration per analyser class (FTMS, ITMS, timsTOF); TSV only, not validated yet (see PSM estimate) |
+| `-qc_psm_estimate_v2` | off | With `-qc_out`: the PSM estimate v2 instead (implies `-qc_psm_estimate`): near-empty MS2 (< 15 peaks) get their own rate (0), and a run far outside its class's development range (median MS2 peak count, MS2 time span, MS2 count, MS1/MS2 ratio) is reported `qc_failure` instead of a number; five more rows; TSV only, not validated (see PSM estimate) |
 | `-census_ids_exact` | off | 1.15.2, with `-census_ids`: a one-to-one join (native ids only, no scan fallback; refused when any reference names no MS2 spectrum of `-in`, a spectrum has two identifications, a hit has no target/decoy annotation, or the file names no run or another run). Adds `ids_exact`, `unidentified_with_psm`, `unidentified_no_psm` to the summary (advanced; see Census) |
 | `-census_score` | off | 1.15.2, with `-census`: the columns `pre_best_evalue`, `pre_best_len`, `pre_best_mean_conf`, `pre_tag_cover` (the best tag before any database filter) and `ident_score`, a frozen ranking of how likely a standard database search identifies each MS2 spectrum; every status is scored (see Census, doc/CENSUS-IDENT.md). Experimental, not validated on held-out data |
 | `-census_sorted_out <file>` | none | With `-census_score`: the census rows ordered by `ident_score`, highest first (ties in input order), with a leading `ident_rank` column |
@@ -2159,6 +2160,29 @@ them.
   the reason. The interval is wide (a factor of about 8 either way): a
   planning figure, not a count of identifications. Never written to the mzQC
   file (no PSI-MS term means an estimate).
+
+- **PSM estimate v2** (only with `-qc_psm_estimate_v2`; development
+  calibration `share/FASTag/digest/psm_calibration_v2.tsv`, version
+  `psmv2-dev-20261202`, not validated; `-qc_psm_estimate` alone stays v1,
+  the estimator the preregistered study tests). Three bins: MS2 with fewer
+  than 15 peaks of positive intensity (near-empty; Sage and MSFragger score
+  none of them by default, and none was identified in the development data)
+  x `p_sparse` (0), the other tagged MS2 x P(id | tagged), the other untagged
+  MS2 x P(id | untagged). Then a QC check against limits per class from the
+  development runs: the median MS2 peak count below `min_median_peaks`, the
+  MS2 time span (last minus first MS2) below `min_ms2_time_span`, the MS2
+  count below `min_ms2` or MS1/MS2 above `max_ms1_ms2` (count and ratio are
+  not checked when subsampled) makes the run a QC failure: `psm_estimate`,
+  `_low`, `_high` and `_fraction` read `qc_failure` (the description names
+  the values and limits). The same seven rows as v1 (the calibration row
+  names the v2 version), then `psm_estimate_model` (`v2`),
+  `psm_estimate_sparse_ms2` (the near-empty MS2), `psm_estimate_qc`
+  (`pass` or `qc_failure`), `psm_estimate_qc_reasons` (`none`, or a comma
+  list of `low_peak_density`, `short_ms2_time_span`, `low_ms2_count`,
+  `high_ms1_ms2_ratio`) and `psm_estimate_unflagged` (the number either
+  way). A short-gradient run (under about 23 min for FTMS, 22 min ITMS,
+  15 min timsTOF) is flagged by the time-span limit: the limits come from the
+  development data sets' gradients.
 
 None of these is a quality call, and none has been validated as one: the
 resolution measurement was tested on synthetic profiles of known width, the

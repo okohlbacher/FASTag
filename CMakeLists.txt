@@ -398,6 +398,8 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_models.tsv"
               "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/digest_calibration.tsv"
               # 1.18: the -qc_psm_estimate calibration (development; validated per class by G5).
               "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/psm_calibration.tsv"
+              # wave 2026-12-02: the -qc_psm_estimate_v2 calibration (development, not validated).
+              "${CMAKE_CURRENT_SOURCE_DIR}/data/digest/psm_calibration_v2.tsv"
         DESTINATION share/FASTag/digest)
 # ---- 1.12 D: the -alkylation_proteome proteomes (#3g), beside the digest
 # data at <bin>/../share/FASTag/alkylation (flat layout: share-FASTag-alkylation).
