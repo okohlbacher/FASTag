@@ -188,6 +188,28 @@ run -in "$TMP/mixed.mzML" -out "$TMP/mx2.tsv" "${COMMON[@]}" -alkylation_tags_ou
 [ "$(call "$TMP/mx2.alkt.tsv")" = "no_call:ambiguous" ] || fail "mixed with -alkylation_min_share 0.9: $(call "$TMP/mx2.alkt.tsv")"
 grep -q -- "-alkylation_min_share is only read for" "$TMP/log" && fail "warned about -alkylation_min_share with -alkylation_tags_out"
 
+# ---- -alkylation_alias_budget (wave 2026-12-02, opt-in): the run-level alias
+# budget lets the tags call CAM (no unmodified-C votes, so no alias reading);
+# off (0, the default) the report is the same as without the option; the tags
+# are unchanged either way; unmodified C stays none.
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/b0.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/b0.alkt.tsv" -alkylation_alias_budget 0
+alk "$TMP/Carbamidomethyl.alkt.tsv" > "$TMP/cam.alk"; alk "$TMP/b0.alkt.tsv" > "$TMP/b0.alk"
+same "$TMP/cam.alk" "$TMP/b0.alk" "-alkylation_alias_budget 0 changed the report"
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/b5.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/b5.alkt.tsv" -alkylation_alias_budget 0.5
+same "$TMP/Carbamidomethyl.tsv" "$TMP/b5.tsv" "-alkylation_alias_budget changed the tag TSV"
+[ "$(call "$TMP/b5.alkt.tsv")" = Carbamidomethyl ] || fail "CAM spectra, alias budget 0.5: $(call "$TMP/b5.alkt.tsv")"
+[ "$(val "$TMP/b5.alkt.tsv" alkt_form alias_budget)" = 0.5 ] || fail "no alias_budget row"
+[ -n "$(val "$TMP/b5.alkt.tsv" alkt_form counted.Carbamidomethyl)" ] || fail "no counted.Carbamidomethyl row"
+[ -n "$(val "$TMP/b5.alkt.tsv" alkt_form immonium.Carbamidomethyl)" ] || fail "no immonium.Carbamidomethyl row"
+[ -z "$(val "$TMP/Carbamidomethyl.alkt.tsv" alkt_form alias_budget)" ] || fail "an alias_budget row without the option"
+run -in "$TMP/unmodified.mzML" -out "$TMP/bu.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/bu.alkt.tsv" -alkylation_alias_budget 0.5
+[ "$(call "$TMP/bu.alkt.tsv")" = none ] || fail "unmodified spectra, alias budget 0.5: $(call "$TMP/bu.alkt.tsv")"
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/ba.tsv" "${COMMON[@]}" -alkylation_out "$TMP/ba.alk.tsv" -alkylation_alias_budget 0.5
+[ "$(val "$TMP/ba.alk.tsv" alkylation_call reagent)" = Carbamidomethyl ] \
+  || fail "-alkylation_out with the alias budget: $(val "$TMP/ba.alk.tsv" alkylation_call status) $(val "$TMP/ba.alk.tsv" alkylation_call reason)"
+run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/bw.tsv" "${COMMON[@]}" -alkylation_alias_budget 0.5
+grep -q -- "-alkylation_alias_budget is only read for" "$TMP/log" || fail "no warning for -alkylation_alias_budget without a report"
+
 # ---- a 0.5 Da run cannot resolve CAM from Carboxymethyl: no call
 run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/da.tsv" -tag_length 4 -extension 6 -fragment_tolerance 0.5 -fragment_tolerance_unit Da \
   -alkylation_tags_out "$TMP/da.alkt.tsv"

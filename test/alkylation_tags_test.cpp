@@ -500,6 +500,13 @@ int main(int argc, char** argv)
       const A::Call g = AT::aliasGuard(c, ctx);
       const bool exact = k == 0 || k == 1;
       check(ctx.needs_database[static_cast<std::size_t>(k)] == exact, form + ": needs_database at 20 ppm");
+      // Wave 2026-12-02: the run-level immonium rate counts the readings whose
+      // spectrum holds the form's immonium ion (the spectra carry it).
+      check(t.imm_seen[static_cast<std::size_t>(k)] >= t.votes[static_cast<std::size_t>(k)] &&
+                t.imm_hit[static_cast<std::size_t>(k)] == t.imm_seen[static_cast<std::size_t>(k)] &&
+                t.imm_seen[static_cast<std::size_t>(k)] > 0,
+            form + ": immonium rate " + std::to_string(t.imm_hit[static_cast<std::size_t>(k)]) + " of " +
+                std::to_string(t.imm_seen[static_cast<std::size_t>(k)]));
       if (exact)
       {
         check(!g.called && g.reason == A::ALIAS_NEEDS_DATABASE && g.cls == c.cls && g.top == c.top && g.voted == c.voted &&
@@ -936,6 +943,9 @@ int main(int argc, char** argv)
       check(!(cc.called && cc.cls == cands[static_cast<std::size_t>(k)].cls),
             std::string(1, x) + "C with a lost middle peak: no " + fname + " call");
       check(checked.alias_rejected > 0, std::string(1, x) + "C: the alias check rejects votes");
+      check(checked.rejected_form[static_cast<std::size_t>(k)] > 0 &&
+                checked.rejected_form[static_cast<std::size_t>(k)] <= checked.alias_rejected,
+            std::string(1, x) + "C: the rejections are counted for " + fname + " (rejected_form)");
     }
   }
 
@@ -1083,6 +1093,18 @@ int main(int argc, char** argv)
                                                                   std::to_string(checked.votes[static_cast<std::size_t>(k)]) + ")");
       check(!(cc.called && cc.cls == cands[static_cast<std::size_t>(k)].cls),
             std::string(1, x) + "C internal a-ion: the final call is not " + fname);
+      check(checked.abstained_form[static_cast<std::size_t>(k)] == checked.alias_unconfirmed,
+            std::string(1, x) + "C internal a-ion: every abstention reads " + fname + " (abstained_form)");
+      // The alias budget's assumption is that unmodified cysteines also vote
+      // for themselves. This set has no unmodified-C vote at all (every C sits
+      // next to the pair partner and loses the middle peak in both series), so
+      // the budget is 1 and the alias readings count: a known limit of
+      // -alkylation_alias_budget, which real runs did not show (doc).
+      const A::Call cb = AT::callBudget(checked, st, ctx, AT::aliasBudget(checked, ctx, 0.5));
+      std::cerr << "  with -alkylation_alias_budget 0.5: " << (cb.called ? A::className(cb.cls) : "no_call " + cb.reason)
+                << " (unmodified votes " << checked.votes[AT::UNMODIFIED] << ")\n";
+      check(checked.votes[AT::UNMODIFIED] == 0 && cb.called && cb.cls == cands[static_cast<std::size_t>(k)].cls,
+            std::string(1, x) + "C internal a-ion, budget 0.5, no unmodified-C vote: called " + fname + " (known limit)");
     }
   }
 
@@ -1284,6 +1306,100 @@ int main(int argc, char** argv)
     }
     check(ckeys == "status,reagent,mass,share,voted,reason,candidate,source" && ccand == "Carbamidomethyl",
           "alkylation_call names the candidate: " + ckeys);
+  }
+
+  // Wave 2026-12-02 (alkylation-dbfree): the run-level alias budget
+  // (-alkylation_alias_budget). An exact alias (C + G, A + C) needs an
+  // unmodified C, whose own votes bound it: readings of CAM / Propionamide
+  // above kappa x (unmodified votes - background) count, the rest abstain.
+  {
+    const auto cands = AT::candidates(A::forms());
+    FASTag::Param ppm;
+    ppm.frag_tol = 20.0;
+    ppm.tol_ppm = true;
+    const AT::VoteContext c20 = AT::voteContext(AT::shadowParam(ppm, cands), cands);
+    A::Settings st;
+    // off: the call of the release (aliasGuard), and no budget rows
+    AT::Tally cam;
+    cam.votes[0] = 4;               // immonium-confirmed CAM votes
+    cam.abstained_form[0] = 600;    // CAM readings that abstained (from 100 m/z)
+    cam.alias_unconfirmed = 600;
+    cam.votes[AT::UNMODIFIED] = 30;
+    cam.votes[2] = 10;              // background: NEM, Methylthio, Carboxymethyl
+    cam.votes[3] = 8;
+    cam.abstained_form[4] = 12;
+    cam.alias_unconfirmed += 12;
+    cam.rejected_form[4] = 0;
+    cam.conflict = 20;
+    cam.spectra = 4 + 30 + 10 + 8 + 20;
+    const AT::Budget off = AT::aliasBudget(cam, c20, 0.0);
+    check(!off.on, "kappa 0: the budget is off");
+    const A::Call c_off = AT::callBudget(cam, st, c20, off);
+    const A::Call c_rel = AT::aliasGuard(AT::callTags(cam, st, c20), c20);
+    check(c_off.called == c_rel.called && c_off.reason == c_rel.reason && c_off.share == c_rel.share && c_off.voted == c_rel.voted,
+          "off: callBudget is the release call (" + c_off.reason + ")");
+    check(!c_off.called, "off: 600 abstaining CAM readings give no call");
+    AT::ReportInfo info;
+    info.tol_da = AT::edgeToleranceDa(ppm);
+    info.tol_ppm = true;
+    std::size_t n_off = AT::rows(cam, c_off, st, cands, info).size(), n_null = AT::rows(cam, c_off, st, cands, info, &off).size();
+    check(n_off == n_null, "off: no budget rows");
+    // on: background = lower median of NEM 10, Methylthio 8, Carboxymethyl 12 = 10; excess 20; lambda 10
+    const AT::Budget on = AT::aliasBudget(cam, c20, 0.5);
+    const double want = 10.0 + 3.0 * std::sqrt(10.0) + 1.0;
+    check(on.on && on.background == 10.0 && on.unmodified_excess == 20 && std::fabs(on.budget[0] - want) < 1e-9,
+          "on: background 10, unmodified excess 20, budget " + std::to_string(on.budget[0]));
+    check(on.applies[0] && on.applies[1] && !on.applies[2] && !on.applies[3] && !on.applies[4] && !on.applies[AT::UNMODIFIED],
+          "the budget applies to CAM and Propionamide at 20 ppm");
+    check(on.readings[0] == 604 && on.counted[0] == static_cast<std::uint64_t>(std::floor(604 - want)),
+          "CAM readings 604, counted " + std::to_string(on.counted[0]));
+    const AT::Tally bt = AT::budgetTally(cam, on);
+    check(bt.votes[0] == on.counted[0] && bt.abstained_form[0] == 604 - on.counted[0] &&
+              bt.alias_unconfirmed == 612 - 600 + (604 - on.counted[0]) && bt.spectra == cam.spectra - 4 + on.counted[0],
+          "budgetTally moves the counted readings into the votes");
+    const A::Call c_on = AT::callBudget(cam, st, c20, on);
+    check(c_on.called && c_on.cls == A::CARBAMIDOMETHYL && c_on.reason == "-",
+          "on: CAM-dominated run is called CAM without a database (" + c_on.reason + ")");
+    std::string budget_rows;
+    for (const auto& r : AT::rows(cam, c_on, st, cands, info, &on))
+      if (r.section == "alkt_form" && (r.key.rfind("budget", 0) == 0 || r.key.rfind("counted.", 0) == 0 || r.key == "alias_budget"))
+        budget_rows += r.key + "=" + r.value + ";";
+    check(budget_rows.find("alias_budget=0.5;") != std::string::npos && budget_rows.find("counted.Carbamidomethyl=") != std::string::npos &&
+              budget_rows.find("counted.Nethylmaleimide") == std::string::npos,
+          "budget rows: " + budget_rows);
+    // An unalkylated run: aliases of unmodified C read CAM at 0.4 x the
+    // unmodified votes (the largest ratio seen, timsTOF); the budget leaves
+    // none of them, and unmodified C is called.
+    AT::Tally un;
+    un.votes[AT::UNMODIFIED] = 450;
+    un.abstained_form[0] = 190;
+    un.abstained_form[1] = 50;
+    un.alias_unconfirmed = 240;
+    un.votes[2] = 25;
+    un.votes[3] = 20;
+    un.votes[4] = 30;
+    un.conflict = 40;
+    un.spectra = 450 + 25 + 20 + 30 + 40;
+    const AT::Budget ub = AT::aliasBudget(un, c20, 0.5);
+    check(ub.counted[0] == 0 && ub.counted[1] == 0, "unalkylated: no CAM or Propionamide reading counts");
+    const A::Call cu = AT::callBudget(un, st, c20, ub);
+    check(!(cu.called && (cu.cls == A::CARBAMIDOMETHYL || cu.cls == A::PROPIONAMIDE)),
+          "unalkylated: never a CAM or Propionamide call (" + cu.reason + ")");
+    // Propionamide is called the same way, and a CAM + Propionamide mixture is no call.
+    AT::Tally pr = cam;
+    std::swap(pr.abstained_form[0], pr.abstained_form[1]);
+    std::swap(pr.votes[0], pr.votes[1]);
+    const A::Call cp = AT::callBudget(pr, st, c20, AT::aliasBudget(pr, c20, 0.5));
+    check(cp.called && cp.cls == A::PROPIONAMIDE, "on: Propionamide-dominated run is called Propionamide");
+    AT::Tally mix = cam;
+    mix.abstained_form[1] = 400;
+    mix.alias_unconfirmed += 400;
+    const A::Call cm = AT::callBudget(mix, st, c20, AT::aliasBudget(mix, c20, 0.5));
+    check(!cm.called && cm.reason == "ambiguous", "CAM 604 + Propionamide 400 readings: ambiguous (" + cm.reason + ")");
+    // per-form abstentions and rejections are counted and merged
+    AT::Tally m1 = cam, m2 = cam;
+    m1.merge(m2);
+    check(m1.abstained_form[0] == 1200 && m1.rejected_form[4] == 0, "merge sums the per-form abstentions");
   }
 
   if (failures)

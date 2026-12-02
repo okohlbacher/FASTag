@@ -947,6 +947,17 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "without it few spectra vote",
                       false, true);
   setValidFormats_("alkylation_tags_out", ListUtils::create<std::string>("tsv"));
+  // Wave 2026-12-02 (alkylation-dbfree): the run-level alias budget of the
+  // database-free call (src/AlkylationTags.h, Budget). Opt-in; 0 = off, and
+  // every output is the same as without the option.
+  registerDoubleOption_("alkylation_alias_budget", "<kappa>", 0.0,
+                        "Experimental, development result only (no held-out test): let the database-free alkylation "
+                        "call name Carbamidomethyl or Propionamide, whose edges an unmodified C plus G or A reads exactly. "
+                        "Such an alias needs unmodified cysteines, which vote for themselves: readings of the form above "
+                        "<kappa> times the unmodified-C votes (over the background of the other forms) count. 0 = off "
+                        "(the form stays a candidate that needs a database); 0.5 is the value tried on development data",
+                        false, true);
+  setMinFloat_("alkylation_alias_budget", 0.0);
   // ---- 1.12 F: options ----
   // #11 phase A: the per-spectrum census. Opt-in; every other output is
   // the same with or without it (src/Census.h).

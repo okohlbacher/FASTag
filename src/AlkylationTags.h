@@ -212,6 +212,10 @@ namespace FASTag::AlkylationTags
     bool alias = false;  ///< an alias explains a C edge of the kept tag (aliasExplains()); then also conflict
     bool unresolved = false;  ///< a C edge of the kept tag lies where its form has a twin in the edge windows
     bool unconfirmed = false;  ///< an alias reads a C edge of the kept tag as well, leaves no trace, and immoniumConfirms() is false
+    int read_form = -1;  ///< the one form all C residues of the kept tag share (also when an alias makes it a conflict); -1 otherwise
+    /// The C immonium ion of read_form in the spectrum as read: 1 there, 0
+    /// absent, -1 not seeable (outside the scan window) or not checked.
+    int imm = -1;
   };
 
   /**
@@ -534,6 +538,14 @@ namespace FASTag::AlkylationTags
     std::uint64_t alias_unconfirmed = 0;  ///< votes set aside: an alias without a trace and no immonium ion of the form
     std::array<std::uint64_t, NUM_CANDIDATES> votes{};     ///< votes per form
     std::array<std::uint64_t, NUM_CANDIDATES> residues{};  ///< C residues per form over counted tags
+    /// alias_unconfirmed per form (the form the abstaining vote reads); read by the alias budget only.
+    std::array<std::uint64_t, NUM_CANDIDATES> abstained_form{};
+    /// alias_rejected per form (Vote::read_form); read by the alias budget only.
+    std::array<std::uint64_t, NUM_CANDIDATES> rejected_form{};
+    /// Readings (votes, abstentions, alias rejections) per form whose immonium ion the spectrum could hold (Vote::imm >= 0).
+    std::array<std::uint64_t, NUM_CANDIDATES> imm_seen{};
+    /// Of those, readings whose spectrum holds the form's immonium ion (Vote::imm == 1).
+    std::array<std::uint64_t, NUM_CANDIDATES> imm_hit{};
 
     /**
       @brief Adds one shadow tag of a spectrum.
@@ -660,14 +672,73 @@ namespace FASTag::AlkylationTags
   Alkylation::Call aliasGuard(const Alkylation::Call& c, const VoteContext& ctx);
 
   /**
+    @brief The run-level alias budget (-alkylation_alias_budget, opt-in, development result only).
+
+    An exact alias of a form (aliasNeedsDatabase(): C + G for
+    Carbamidomethyl, A + C for Propionamide) is a pair with an unmodified C.
+    So its readings need unmodified cysteines in the run, and those give
+    unmodified-C votes of their own: C has no alias (votes[UNMODIFIED]).
+    The budget bounds the readings the alias can give by kappa times the
+    unmodified-C votes above the run's background, the median readings of
+    the forms without an exact alias that are not unmodified C (at 20 ppm
+    Nethylmaleimide, Methylthio, Carboxymethyl): lambda = kappa * max(0,
+    unmodified - background), budget = lambda + 3 sqrt(lambda) + 1. Of the
+    form's votes and abstentions (alias_unconfirmed) only those above the
+    budget count; the rest abstain. The aliasGuard() is not applied: the
+    budget replaces it. Development data (doc/ALKYLATION-REPORT.md): in
+    unalkylated runs the Carbamidomethyl readings are at most 0.39 times
+    the unmodified-C excess (timsTOF; 0.0 to 0.05 on Orbitrap runs).
+  */
+  struct Budget
+  {
+    bool on = false;          ///< kappa > 0
+    double kappa = 0.0;       ///< -alkylation_alias_budget
+    double background = 0.0;  ///< median readings (votes + abstentions + alias rejections) of the background forms
+    std::uint64_t unmodified_excess = 0;  ///< max(0, unmodified votes - background), rounded down
+    std::array<double, NUM_CANDIDATES> budget{};          ///< per exact-alias form; 0 otherwise
+    std::array<std::uint64_t, NUM_CANDIDATES> readings{};  ///< votes + abstentions of the form
+    std::array<std::uint64_t, NUM_CANDIDATES> counted{};   ///< exact-alias form: readings above the budget; else its votes
+    std::array<bool, NUM_CANDIDATES> applies{};            ///< the form has an exact alias (VoteContext::needs_database)
+  };
+
+  /**
+    @brief The alias budget of a run (Budget).
+    @param[in] t the run's tally (addTag() with the context)
+    @param[in] ctx the run's vote context
+    @param[in] kappa readings of an exact alias per unmodified-C vote above the background; 0 = off
+    @return the budget (on = false when kappa <= 0)
+  */
+  Budget aliasBudget(const Tally& t, const VoteContext& ctx, double kappa);
+
+  /**
+    @brief The tally with the budget applied: an exact-alias form's votes are Budget::counted, the rest of its readings abstain.
+    @param[in] t the run's tally
+    @param[in] b its budget (aliasBudget())
+    @return the budgeted tally (t itself when the budget is off)
+  */
+  Tally budgetTally(const Tally& t, const Budget& b);
+
+  /**
+    @brief The tag-only call of a run with the alias budget: callTags() on budgetTally(), without aliasGuard().
+    @param[in] t the run's tally
+    @param[in] s the call settings
+    @param[in] ctx the run's vote context
+    @param[in] b the budget; off: aliasGuard(callTags(t, s, ctx), ctx), the call without it
+    @return the call
+  */
+  Alkylation::Call callBudget(const Tally& t, const Alkylation::Settings& s, const VoteContext& ctx, const Budget& b);
+
+  /**
     @brief The alkt_run, alkt_form and alkylation_tags_call rows of -alkylation_tags_out.
     @param[in] t the run's tally
     @param[in] c the call
     @param[in] s the call settings
     @param[in] cands the candidate forms
     @param[in] info what the report states about the run
+    @param[in] budget the alias budget when -alkylation_alias_budget is on (adds the budget rows); null: off
     @return the report rows
   */
   std::vector<Digest::Row> rows(const Tally& t, const Alkylation::Call& c, const Alkylation::Settings& s,
-                                const std::vector<Alkylation::Form>& cands, const ReportInfo& info);
+                                const std::vector<Alkylation::Form>& cands, const ReportInfo& info,
+                                const Budget* budget = nullptr);
 }
