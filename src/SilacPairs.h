@@ -54,6 +54,11 @@
 //     (Development: a label-free lens run, PXD045734, has R-ending pairs 10.008
 //     Da apart, a chemical variant: their heavy-form MS2 show the light R y1
 //     in 97 %, the heavy one in 6 %, as any MS2.)
+//   - The measured mass difference (monoisotopic centroids within
+//     centroid_ppm, x z) per pair; its median per label is reported. Arg6
+//     whose median lies nearer 6.0138 (heavy proline, 13C5 15N1, from Arg10)
+//     than 6.0201 is not_assessable pro_conversion, as is Arg6 next to a
+//     present Arg10.
 //   - Tag ends as a second, independent check: a SILAC pair of one labelled
 //     residue sits on a peptide ending in that residue. Where at least
 //     ends_min paired spectra have tag ends of one residue, at least
@@ -152,6 +157,7 @@ namespace FASTag::SilacPairs
     double pre_max = 0.5;         ///< peak below a monoisotopic peak <= this x what an envelope one lower would give
     double peak_ratio = 3.0;      ///< the precursor elutes as a peak: apex >= this x the lower of its two window edges
     double crosstalk_da = 0.06;   ///< a partner counts for the shift within this (Da, same direction) whose partner is the strongest
+    double centroid_ppm = 25.0;   ///< window of the measured positions (centroids) of the monoisotopic peaks
     std::size_t features_min = 200;  ///< features before any label is assessed
     std::size_t pairs_min = 20;      ///< pairs before a label can be present
     double decoy_ratio = 3.0;        ///< pairs >= this x decoy pairs
@@ -183,6 +189,7 @@ namespace FASTag::SilacPairs
     int shift = 0;            ///< shifts() index
     double light_mono = 0;    ///< monoisotopic m/z of the light form
     double heavy = 0, light = 0;  ///< summed intensity of the first three isotope peaks
+    double measured = 0;      ///< measured mass difference (Da, > 0): partner minus precursor monoisotopic centroid, x z, sign removed
   };
 
   /// The measures of one candidate shift (development dump only).
@@ -223,6 +230,8 @@ namespace FASTag::SilacPairs
     std::array<std::array<std::uint32_t, NUM_ISO>, NUM_SHIFTS> both{};
     /// The precursor's own envelope per scan, in scan order.
     std::vector<std::array<float, NUM_ISO>> x;
+    /// [shift][iso]: intensity and intensity x m/z within centroid_ppm (the measured position).
+    std::array<std::array<double, NUM_ISO>, NUM_SHIFTS> wy{}, wmz{};
   };
 
   /**
@@ -308,6 +317,7 @@ namespace FASTag::SilacPairs
     std::string ends_check;         ///< pass, fail (share below Settings::ends_agree_min), few (below Settings::ends_min)
     std::size_t y1_confirm = 0, y1_contradict = 0;  ///< heavy-form MS2 of pairs showing the heavy y1 only / the light y1 only
     std::string y1_check;           ///< pass, fail (confirm share below Settings::y1_confirm_min), few (below Settings::y1_min)
+    double shift_median = -1;       ///< median measured mass difference of the pairs (Da); < 0 without pairs
     std::string call;               ///< present, not_detected, not_assessable
     std::string basis;              ///< ms1_pairs, tag_ends (heavy only), or "-"
     std::string reason;             ///< not_assessable: no_ms1, few_features, pro_conversion (Arg6 next to Arg10); else ""

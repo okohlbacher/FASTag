@@ -168,6 +168,7 @@ int main()
     check(c.labels[2].call == "present" && c.labels[2].basis == "ms1_pairs", "Lys8 present by MS1 pairs");
     check(c.labels[0].pairs == 0 && c.labels[1].pairs == 0 && c.labels[3].pairs == 0, "no other label");
     check(c.called && c.silac == "Lys8", "run call Lys8");
+    check(std::fabs(c.labels[2].shift_median - LYS8) < 0.002, "measured Lys8 shift within 2 mDa");
   }
 
   // 2. Arg6 = exactly the light M+6: an unlabelled 4 kDa peptide's tail is no partner.

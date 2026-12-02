@@ -244,6 +244,11 @@ namespace FASTag::SilacPairs
         m.light_mono = prec_light ? e.mono : e.mono - shift_abs / z;
         m.heavy = heavy;
         m.light = light;
+        {
+          const std::size_t jr = static_cast<std::size_t>(r - ISO_LO);
+          const double wp = a.wy[0][jr], wq = a.wy[static_cast<std::size_t>(k)][jr];
+          m.measured = wp > 0 && wq > 0 ? std::fabs(a.wmz[static_cast<std::size_t>(k)][jr] / wq - a.wmz[0][jr] / wp) * z : 0.0;
+        }
         e.matches.push_back(m);
       }
       if (s.keep_candidates)
@@ -331,6 +336,19 @@ namespace FASTag::SilacPairs
           const double c = o.pos[k][j];
           const double tol = c * s_.ppm * 1e-6;
           v[k][j] = extract(mz, intensity, im, n, c - tol, c + tol, o.q.im, s_.im_window);
+          // the measured position: intensity-weighted m/z within centroid_ppm (only where the narrow window saw signal)
+          if (v[k][j] > 0)
+          {
+            const double wt = c * s_.centroid_ppm * 1e-6;
+            const double* b = std::lower_bound(mz, mz + n, c - wt);
+            for (const double* p = b; p != mz + n && *p <= c + wt; ++p)
+            {
+              const std::size_t i = static_cast<std::size_t>(p - mz);
+              if (im && o.q.im >= 0 && std::fabs(static_cast<double>(im[i]) - o.q.im) > s_.im_window) continue;
+              o.a.wy[k][j] += static_cast<double>(intensity[i]);
+              o.a.wmz[k][j] += static_cast<double>(intensity[i]) * *p;
+            }
+          }
         }
       ++o.a.scans;
       {
@@ -427,6 +445,7 @@ namespace FASTag::SilacPairs
       L.name = labels()[static_cast<std::size_t>(l)].name;
       const char res = labels()[static_cast<std::size_t>(l)].residue;
       double decoy_sum = 0, decoy_sum2 = 0, hsum = 0, tsum = 0;
+      std::vector<double> measured;
       for (int n = 1; n <= MAX_N; ++n)
         for (int kind = 0; kind < NUM_KINDS; ++kind)
         {
@@ -453,6 +472,7 @@ namespace FASTag::SilacPairs
             if (rep[i] != i) continue;
             ++cnt;
             if (kind != 0 || n != 1) continue;
+            if (ms[i]->measured > 0) measured.push_back(ms[i]->measured);
             hsum += ms[i]->heavy;
             tsum += ms[i]->heavy + ms[i]->light;
             if (sign_of[i] < 0) ++L.pairs_heavy_prec;
@@ -471,6 +491,12 @@ namespace FASTag::SilacPairs
         }
       L.decoys = decoy_sum / 2.0;
       L.decoys_n2 = decoy_sum2 / 2.0;
+      if (!measured.empty())
+      {
+        std::sort(measured.begin(), measured.end());
+        const std::size_t h = measured.size() / 2;
+        L.shift_median = measured.size() % 2 ? measured[h] : (measured[h - 1] + measured[h]) / 2.0;
+      }
       // y1 of the heavy-form MS2 (every such MS2, not de-duplicated).
       {
         // bit of the light and heavy y1 of label l: K 0, Lys4 1, Lys8 2, R 3, Arg6 4, Arg10 5
@@ -532,7 +558,9 @@ namespace FASTag::SilacPairs
     {
       LabelResult& a6 = c.labels[1];
       const LabelResult& a10 = c.labels[3];
-      if (a6.call == "present" && a6.basis == "ms1_pairs" && a10.call == "present")
+      constexpr double PRO6 = 6.013809;  // 13C5 15N1 proline
+      const bool nearer_pro = a6.shift_median > 0 && std::fabs(a6.shift_median - PRO6) < std::fabs(a6.shift_median - labels()[1].delta);
+      if (a6.call == "present" && a6.basis == "ms1_pairs" && (a10.call == "present" || nearer_pro))
       {
         a6.call = "not_assessable";
         a6.basis = "-";
@@ -623,6 +651,10 @@ namespace FASTag::SilacPairs
           : L.ends_check == "fail" ? "Fewer than " + g(s.ends_agree_min) + " of the paired spectra with tag ends end in " + std::string(1, lab.residue) +
                                          ": the pairs are not " + L.name + " (a SILAC pair of one labelled residue ends in it)."
                                    : "Not checked.");
+      add("ms1pair", L.name + ".shift_median", L.shift_median > 0 ? num(L.shift_median) : "-", u(L.pairs),
+          L.shift_median > 0 ? "The pairs' measured mass difference has a median of " + g(L.shift_median, 7) + " Da (" + L.name + ": " +
+                                   g(lab.delta, 7) + ")."
+                             : "There is no pair.");
       add("ms1pair", L.name + ".y1_confirm", u(L.y1_confirm), u(L.y1_confirm + L.y1_contradict),
           u(L.y1_confirm) + " MS2 of the heavy form of a pair show the heavy y1 and not the light one; " + u(L.y1_contradict) +
               " show the light y1 and not the heavy one.");
@@ -643,7 +675,7 @@ namespace FASTag::SilacPairs
           : L.ends_check == "fail" ? L.name + " is not detected: the paired spectra's tag ends are not mostly " + std::string(1, lab.residue) + "."
                                    : L.name + " is not detected: the pairs do not reach the minimum count, decoy ratio or excess rate.";
       else if (L.reason == "pro_conversion")
-        d = L.name + " is not assessable: Arg10 is present, and its conversion to heavy proline (+6.0138 Da) gives pairs that MS1 cannot tell from Arg6.";
+        d = L.name + " is not assessable: Arg10 is present or the pairs' median mass difference is nearer heavy proline (6.0138 Da, made from Arg10) than Arg6.";
       else if (L.reason == "no_ms1")
         d = L.name + " is not assessable: there is no MS1 spectrum to read.";
       else

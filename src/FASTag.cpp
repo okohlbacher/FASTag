@@ -5400,6 +5400,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         else if (k == "ends_agree_min") st.ends_agree_min = v;
         else if (k == "y1_min") st.y1_min = static_cast<std::size_t>(v);
         else if (k == "y1_confirm_min") st.y1_confirm_min = v;
+        else if (k == "centroid_ppm") st.centroid_ppm = v;
         else OPENMS_LOG_WARN << "FASTAG_SILAC3_SET: unknown key " << k << std::endl;
       }
     }
