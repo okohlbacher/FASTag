@@ -2,10 +2,11 @@
 # F5: -recon_loc_detail against the real binary. It needs -recon_localize;
 # with it, -recon_out gains loc_evidence and loc_sites after loc_ties and its
 # first 14 columns and the tag TSV are those of -recon_localize alone. Per
-# row: both new fields empty exactly when loc_site is; loc_sites lists
-# loc_ties sites, the first loc_site, each a residue of the peptide inside
-# the gap's region (one offset fits them all); loc_evidence is 0 on a tie and
-# never above loc_score. Thread-independent. On test/fixtures/delta_sites.mgf
+# row: both new fields empty exactly when loc_site is; loc_evidence an
+# integer, 0 on a tie and on a one-residue region, never above loc_score;
+# loc_sites lists loc_ties distinct sites in ascending order, the first
+# loc_site, each the residue the FASTA protein holds at that position, inside
+# the gap's region of the peptide. Thread-independent. On test/fixtures/delta_sites.mgf
 # (see make_delta_sites_fixture.py) the Oxidation gap is a unique M call with
 # positive evidence. Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
@@ -36,38 +37,54 @@ if "$BIN" -in "$SYN" -recon_fasta "$DB" -out "$TMP/x.tsv" -recon_out "$TMP/x.r.t
 fi
 grep -q 'recon_loc_detail requires -recon_localize' "$TMP/refuse.log" || { cat "$TMP/refuse.log" >&2; fail "no refusal message"; }
 
-# rows FILE NAME: the per-row invariants of the two new columns.
+# rows FILE NAME: the per-row invariants of the two new columns. The FASTA
+# gives each site's absolute position: the protein must hold the named residue
+# there, inside the gap's region of one occurrence of the peptide.
 rows() {
   head -1 "$1" | tr -d '\r' | grep -qx $'spectrum\ttag\tprotein\tpeptide\tpos\treversed\tnterm_match\tcterm_match\tdelta_mass\tregion\tdelta_interp\tloc_site\tloc_score\tloc_ties\tloc_evidence\tloc_sites' \
     || fail "$2: header $(head -1 "$1")"
-  tr -d '\r' < "$1" | awk -F'\t' '
+  tr -d '\r' < "$1" | awk -F'\t' -v fasta="$DB" '
+    BEGIN {
+      while ((getline line < fasta) > 0) {
+        sub(/\r$/, "", line)
+        if (line ~ /^>/) { split(substr(line, 2), hw, /[ \t]/); name = hw[1]; seq[name] = "" }
+        else seq[name] = seq[name] line
+      }
+    }
     NR == 1 { next }
     NF != 16 { print "row " NR ": " NF " fields"; bad = 1; next }
     $12 == "" { if ($15 != "" || $16 != "") { print "row " NR ": detail without a site"; bad = 1 } next }
     {
       ++loc
+      if ($15 !~ /^[0-9]+$/) { print "row " NR ": loc_evidence \"" $15 "\""; bad = 1 }
       n = split($16, s, ";")
       if (n != $14) { print "row " NR ": " n " sites, loc_ties " $14; bad = 1 }
       if (s[1] != $12) { print "row " NR ": first site " s[1] " != loc_site " $12; bad = 1 }
       if ($14 > 1 && $15 != 0) { print "row " NR ": a tie with evidence " $15; bad = 1 }
-      if ($15 < 0 || $15 > $13) { print "row " NR ": evidence " $15 " outside 0..loc_score " $13; bad = 1 }
+      if ($15 + 0 > $13 + 0) { print "row " NR ": evidence " $15 " above loc_score " $13; bad = 1 }
+      split($10, rg, "-"); lo = rg[1] + 0; hi = rg[2] + 0
+      if (lo == hi && $15 != 0) { print "row " NR ": one-residue region with evidence " $15; bad = 1 }
+      for (k = 1; k <= n; ++k) {
+        if (s[k] !~ /^[A-Z][0-9]+$/) { print "row " NR ": site " s[k]; bad = 1 }
+        if (k > 1 && substr(s[k], 2) + 0 <= substr(s[k - 1], 2) + 0) { print "row " NR ": sites not ascending " $16; bad = 1 }
+      }
       if ($14 > 1) ++ties
       if ($15 > 0) ++evid
-      split($10, rg, "-"); lo = rg[1] + 0; hi = rg[2] + 0
-      p0 = substr(s[1], 2) + 0
-      # One peptide offset of the first site must fit every site: inside the
-      # region, with the residue the column names.
-      fit = 0
-      for (j0 = lo; j0 <= hi && !fit; ++j0) {
+      split($3, pw, /[ \t]/); prot = seq[pw[1]]
+      if (prot == "") { print "row " NR ": protein " $3 " not in the FASTA"; bad = 1; next }
+      # Every occurrence of the peptide (I/L folded); one must hold every site.
+      fp = $4; gsub(/I/, "L", fp); fprot = prot; gsub(/I/, "L", fprot)
+      fit = 0; from = 1
+      while (!fit && (at = index(substr(fprot, from), fp)) > 0) {
+        st = from + at - 1   # 1-based protein position of the peptide start
         ok = 1
         for (k = 1; k <= n && ok; ++k) {
-          if (s[k] !~ /^[A-Z][0-9]+$/) { ok = 0; break }
-          j = j0 + substr(s[k], 2) - p0
-          if (j < lo || j > hi || substr($4, j + 1, 1) != substr(s[k], 1, 1)) ok = 0
+          pp = substr(s[k], 2) + 0; j = pp - st
+          if (j < lo || j > hi || substr(prot, pp, 1) != substr(s[k], 1, 1)) ok = 0
         }
-        fit = ok
+        fit = ok; from = st + 1
       }
-      if (!fit) { print "row " NR ": sites " $16 " do not fit region " $10 " of " $4; bad = 1 }
+      if (!fit) { print "row " NR ": sites " $16 " are not region residues of " $4 " in " pw[1]; bad = 1 }
     }
     END { if (!bad) printf "%d localized rows, %d ties, %d with evidence\n", loc, ties, evid; exit bad }' \
     > "$TMP/rows.txt" || { cat "$TMP/rows.txt" >&2; fail "$2: row invariants"; }

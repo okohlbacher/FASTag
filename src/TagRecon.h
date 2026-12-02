@@ -61,7 +61,9 @@ namespace FASTag
     int         loc_ties = 0;   ///< region positions sharing loc_score; 1 = unique
     /// Peptide-local indices of every region site that scores loc_score,
     /// ascending (loc_tied.front() == loc_pos, loc_tied.size() == loc_ties).
-    /// Empty when not localized. -recon_loc_detail writes them as loc_sites.
+    /// Only filled when the reconciler records them
+    /// (TagReconciler::setRecordTied, -recon_loc_detail); empty otherwise
+    /// and when not localized. -recon_loc_detail writes them as loc_sites.
     std::vector<int> loc_tied;
     /// Site-determining evidence for loc_pos (1.16): its score less the best
     /// score of any OTHER region site. Ions that every candidate site puts
@@ -266,6 +268,14 @@ namespace FASTag
     */
     void setSubstitutionTolerance(double tol, bool ppm) { sub_tol_ = tol; sub_ppm_ = ppm; }
 
+    /**
+      @brief Whether localization records every tied site in
+      Reconciliation::loc_tied (-recon_loc_detail). Off by default, so runs
+      that do not write them build no per-placement list. Set before
+      reconcile().
+    */
+    void setRecordTied(bool on) { record_tied_ = on; }
+
   private:
     double tolAt_(double m) const { return tol_ppm_ ? m * frag_tol_ * 1e-6 : frag_tol_; }
     /// The database flank masses tryPlace compares an occurrence with (the
@@ -302,6 +312,7 @@ namespace FASTag
     double fixed_n_ = 0, fixed_c_ = 0;  ///< fixed peptide N-/C-terminal mod masses
     double sub_tol_ = 0;     ///< substitution tolerance, 0 = the fragment tolerance
     bool   sub_ppm_ = true;  ///< sub_tol_ in ppm of the flank (else Da)
+    bool   record_tied_ = false;  ///< fill Reconciliation::loc_tied (setRecordTied)
     const ProteomeIndex* idx_ = nullptr;    ///< the index queries run against
   };
 }

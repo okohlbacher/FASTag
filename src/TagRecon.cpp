@@ -247,12 +247,12 @@ namespace FASTag
         int score = 0;
         for (int i = 1; i < L; ++i)
           score += (j < i ? b1[i] : b0[i]) + (j >= L - i ? y1[i] : y0[i]);
-        if (score > best) { second = best; best = score; pos = j; ties = 1; tied.assign(1, j); }
-        else { if (score == best) { ++ties; tied.push_back(j); } second = std::max(second, score); }
+        if (score > best) { second = best; best = score; pos = j; ties = 1; if (record_tied_) tied.assign(1, j); }
+        else { if (score == best) { ++ties; if (record_tied_) tied.push_back(j); } second = std::max(second, score); }
       }
       if (r.loc_pos < 0 || best > r.loc_score)
       {
-        r.loc_pos = pos; r.loc_score = best; r.loc_ties = ties; r.loc_tied = tied;
+        r.loc_pos = pos; r.loc_score = best; r.loc_ties = ties; r.loc_tied.swap(tied);
         // Site-determining evidence: the best less the best rival (shared
         // ions cancel); a single-site region has no rival and no evidence.
         r.loc_alternatives = r.region_hi - r.region_lo;
@@ -341,12 +341,12 @@ namespace FASTag
           }
         std::sort(peaks.begin(), peaks.end());
         const int score = static_cast<int>(std::unique(peaks.begin(), peaks.end()) - peaks.begin());
-        if (score > best) { second = best; best = score; pos = j; ties = 1; tied.assign(1, j); }
-        else { if (score == best) { ++ties; tied.push_back(j); } second = std::max(second, score); }
+        if (score > best) { second = best; best = score; pos = j; ties = 1; if (record_tied_) tied.assign(1, j); }
+        else { if (score == best) { ++ties; if (record_tied_) tied.push_back(j); } second = std::max(second, score); }
       }
       if (r.loc_pos < 0 || best > r.loc_score)
       {
-        r.loc_pos = pos; r.loc_score = best; r.loc_ties = ties; r.loc_tied = tied;
+        r.loc_pos = pos; r.loc_score = best; r.loc_ties = ties; r.loc_tied.swap(tied);
         r.loc_alternatives = r.region_hi - r.region_lo;
         r.loc_evidence = r.loc_alternatives > 0 ? best - second : 0;
         r.loc_excluded = excluded;

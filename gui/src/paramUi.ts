@@ -673,7 +673,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     depends: [RECON_OFF, { on: 'recon_localize', note: 'only localized gaps have it' }],
     help: {
       text: 'Adds two columns to the placements: loc_evidence, how many more fragment ions the best residue explains than the next best one (0 when residues tie), and loc_sites, every residue that ties for the best.',
-      tip: 'A call with loc_evidence 0 is not localized: read loc_sites instead of loc_site.'
+      tip: 'When loc_sites names more than one residue, they tie and loc_site is only the first of them. A one-residue gap has loc_evidence 0 but its site is the only one possible.'
     }
   },
   delta_out: {

@@ -1413,6 +1413,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (m.variable) cands.push_back({m.name, m.delta, std::string(1, m.residue)});
     recon.setModCandidates(std::move(cands));
     recon.setFixedTermMods(fixed_term_n, fixed_term_c);
+    recon.setRecordTied(recon_loc_detail);  // F5: loc_sites only when written
     recon.setSubstitutionTolerance(getDoubleOption_("recon_sub_tolerance"),
                                    getStringOption_("recon_sub_tolerance_unit") == "ppm");
     if (recon_ids_on)
