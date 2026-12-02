@@ -1280,6 +1280,8 @@ int main(int argc, char** argv)
     AT::Tally t;
     t.imm_seen[0] = 100;
     t.imm_hit[0] = 70;
+    t.ref_seen = 200;
+    t.ref_hit = 150;
     AT::Gate g;
     check(AT::immoniumGate(c, t, cands, 0.0, &g).called && !g.on, "gate off: the call stands");
     const A::Call pass = AT::immoniumGate(c, t, cands, 0.3, &g);
@@ -1292,6 +1294,13 @@ int main(int argc, char** argv)
     t.imm_hit[0] = 0;
     const A::Call na = AT::immoniumGate(c, t, cands, 0.3, &g);
     check(na.called && g.verdict == "not_assessable", "19 seeable readings: not assessable, the call stands");
+    // a run whose spectra show no low-mass immonium ions (timsTOF): not assessable, even with many seeable readings
+    t.imm_seen[0] = 100;
+    t.imm_hit[0] = 0;
+    t.ref_hit = 1;
+    check(AT::immoniumGate(c, t, cands, 0.3, &g).called && g.verdict == "not_assessable",
+          "F/Y immonium ions in 1 of 200 readings: not assessable, the call stands");
+    t.ref_hit = 150;
     A::Call none = c;
     none.cls = A::NONE;
     check(AT::immoniumGate(none, t, cands, 0.3, &g).called && g.verdict == "no_reagent_call", "a call of none: not judged");

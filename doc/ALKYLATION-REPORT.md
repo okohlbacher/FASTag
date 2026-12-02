@@ -910,3 +910,45 @@ PXD022290's own search used carbamidomethyl. Acrylamide runs that get no call
 lose share to alias rejections (7 to 18 % of their readings: a chance peak at an
 A + C or S + S middle position) or vote little; the NEM runs abstain under
 format 4 (N + N: the N immonium ion), independently of this option.
+
+## `-alkylation_resolved_alias` and `-alkylation_immonium_gate` (opt-in; development results, no held-out test)
+
+**Resolved alias (`-alkylation_resolved_alias on`).** Format 4 lets a vote whose
+C edge a pair alias also reads count only when the pair's own immonium ions
+could be seen and are absent. For Nethylmaleimide the aliases are N + N
+(0.029 Da) and M + P (0.036 Da); the N (87.055) and P (70.065) immonium ions lie
+below a scan that starts at 100 m/z, so such votes always abstain, and no NEM
+run of the development data was called (0 of 5; PXD019491: 2,407 NEM readings,
+95 % with the NEM immonium ion). The pair's internal a-ion (N + N: 201.098,
+M + P: 201.106) is resolved from the NEM immonium ion (201.069) at 20 ppm, so
+the NEM immonium ion is itself the ion the alias reading lacks. With the option,
+a vote against such a resolved pair alias (one that `needs_database.<form>` does
+not list) counts when the form's immonium ion is in the spectrum and the pair's
+internal a-ion is not. Exact aliases (C + G, A + C) keep the format-4 rule. Row
+`alkt_form resolved_alias on`.
+
+**Immonium gate (`-alkylation_immonium_gate <rho>`).** A reagent call needs at
+least rho of the form's readings (votes, abstentions, alias rejections) whose
+scan window could hold its C immonium ion to hold it. The gate judges only from
+20 such readings, and only in a run whose spectra show low-mass immonium ions at
+all: the F (120.081) or Y (136.076) immonium ion in at least 0.1 of the readings
+whose scan could hold it (Orbitrap HCD development runs 0.2 to 0.97, timsTOF
+runs 0.00 to 0.01, whose MS2 transmit next to no low-mass ions although their
+declared window starts at 100 m/z). Otherwise it is `not_assessable` and the
+call stands. It leaves calls of none and no calls alone; a failed reagent
+call becomes `no_call immonium_absent`. Rows `alkt_form immonium_gate`,
+`immonium_gate.verdict` (pass, veto, not_assessable, no_reagent_call; n: the
+seeable readings) and `immonium.<form>`. On development data a present reagent
+carries its immonium ion in about 0.7 of its readings, absent forms in about 0
+(alias internal ions up to 0.26). A spectrum counts as able to hold an ion
+when its scan window covers it and it holds a peak at or below it.
+
+**Development result (descriptive).** On the 191 development runs (1.13
+development set and 28 runs from projects that name their reagent), 20 ppm:
+`-alkylation_resolved_alias on` alone calls 3 of 5 NEM runs and 2 PXD000900 runs
+(annotated CAM, Nethylmaleimide by its spectra and the database placements) NEM,
+with no other new call. Together with `-alkylation_alias_budget 0.5` the calls are
+those of the budget plus these NEM calls. `-alkylation_immonium_gate 0.15` on top
+vetoes no call (71 pass, 10 not assessable, among them the timsTOF runs); at 0.3
+before the F/Y check it vetoed 3 timsTOF CAM runs and 2 Orbitrap CAM runs with
+CAM immonium rates 0.18 and 0.24.

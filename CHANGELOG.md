@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Alkylation without a database: two more opt-in rules (experimental, development result only).**
+  `-alkylation_resolved_alias on` lets a Nethylmaleimide vote count when the spectrum holds the NEM immonium ion
+  and not the internal a-ion of the N + N / M + P pair that could read the same edge (format 4 needed the N and P
+  immonium ions to be visible, which a scan from 100 m/z cannot show: 0 of 5 NEM development runs were called,
+  3 with the rule). `-alkylation_immonium_gate <rho>` vetoes a reagent call whose readings rarely carry the
+  reagent's C immonium ion (`no_call immonium_absent`); it judges only runs whose spectra show the F / Y
+  immonium ions (not timsTOF). Both off by default; hidden in the GUI. doc/ALKYLATION-REPORT.md.
+
 - **Alkylation without a database: opt-in alias budget (`-alkylation_alias_budget <kappa>`, experimental,
   development result only).** Carbamidomethyl (C + G) and Propionamide (A + C) have exact aliases, so since 1.13
   the tags alone never called them and, from 100 m/z scans, almost every such vote abstained (1.17.0 calls none

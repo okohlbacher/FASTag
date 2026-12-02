@@ -216,6 +216,9 @@ namespace FASTag::AlkylationTags
     /// The C immonium ion of read_form in the spectrum as read: 1 there, 0
     /// absent, -1 not seeable (outside the scan window) or not checked.
     int imm = -1;
+    /// The F (120.081) or Y (136.076) immonium ion in that spectrum: 1 there, 0 absent where seeable, -1 not
+    /// seeable (the immonium gate's check that the run's spectra show low-mass immonium ions at all).
+    int ref = -1;
   };
 
   /**
@@ -554,6 +557,8 @@ namespace FASTag::AlkylationTags
     std::array<std::uint64_t, NUM_CANDIDATES> imm_seen{};
     /// Of those, readings whose spectrum holds the form's immonium ion (Vote::imm == 1).
     std::array<std::uint64_t, NUM_CANDIDATES> imm_hit{};
+    std::uint64_t ref_seen = 0;  ///< readings (any form) whose spectrum could hold the F or Y immonium ion (Vote::ref >= 0)
+    std::uint64_t ref_hit = 0;   ///< of those, readings whose spectrum holds one of them
 
     /**
       @brief Adds one shadow tag of a spectrum.
@@ -745,6 +750,11 @@ namespace FASTag::AlkylationTags
 
   /// @brief Seeable readings a form needs before the immonium gate judges it.
   inline constexpr std::uint64_t IMMONIUM_GATE_MIN_SEEN = 20;
+  /// @brief Share of the run's readings whose spectrum must hold the F or Y immonium ion for the gate to judge.
+  ///
+  /// Orbitrap HCD runs of the development data: 0.2 to 0.97; timsTOF runs: 0.0 to 0.01 (their MS2 transmit next
+  /// to no low-mass ions although the declared window starts at 100 m/z).
+  inline constexpr double IMMONIUM_GATE_MIN_REFERENCE = 0.1;
   /// @brief The no-call reason of a reagent call the immonium gate vetoes.
   inline constexpr const char* IMMONIUM_ABSENT = "immonium_absent";
 
@@ -768,6 +778,7 @@ namespace FASTag::AlkylationTags
     int form = -1;              ///< candidate of the reagent call judged; -1: none judged
     std::uint64_t seen = 0;     ///< Tally::imm_seen of that form
     std::uint64_t hit = 0;      ///< Tally::imm_hit of that form
+    std::uint64_t ref_seen = 0, ref_hit = 0;  ///< Tally::ref_seen, ref_hit
     std::string verdict = "-";  ///< pass, veto, not_assessable, no_reagent_call
   };
 

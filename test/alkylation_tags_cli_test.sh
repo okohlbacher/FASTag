@@ -215,7 +215,9 @@ run -in "$TMP/Carbamidomethyl.mzML" -out "$TMP/g5.tsv" "${COMMON[@]}" -alkylatio
   -alkylation_alias_budget 0.5 -alkylation_resolved_alias on -alkylation_immonium_gate 0.3
 same "$TMP/Carbamidomethyl.tsv" "$TMP/g5.tsv" "phase-2 options changed the tag TSV"
 [ "$(call "$TMP/g5.alkt.tsv")" = Carbamidomethyl ] || fail "CAM spectra (with their immonium ion), gate 0.3: $(call "$TMP/g5.alkt.tsv")"
-[ "$(val "$TMP/g5.alkt.tsv" alkt_form immonium_gate.verdict)" = pass ] || fail "gate verdict '$(val "$TMP/g5.alkt.tsv" alkt_form immonium_gate.verdict)'"
+# the synthetic spectra carry no F / Y immonium ions: the gate cannot judge the run and leaves the call
+[ "$(val "$TMP/g5.alkt.tsv" alkt_form immonium_gate.verdict)" = not_assessable ] || fail "gate verdict '$(val "$TMP/g5.alkt.tsv" alkt_form immonium_gate.verdict)'"
+[ "$(val "$TMP/g5.alkt.tsv" alkt_form immonium_gate.reference)" = 0 ] || fail "gate reference '$(val "$TMP/g5.alkt.tsv" alkt_form immonium_gate.reference)'"
 [ "$(val "$TMP/g5.alkt.tsv" alkt_form resolved_alias)" = on ] || fail "no resolved_alias row"
 run -in "$TMP/Nethylmaleimide.mzML" -out "$TMP/gn.tsv" "${COMMON[@]}" -alkylation_tags_out "$TMP/gn.alkt.tsv" \
   -alkylation_resolved_alias on -alkylation_immonium_gate 0.3
