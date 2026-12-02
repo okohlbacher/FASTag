@@ -1130,11 +1130,16 @@ jobs:
           # The vendor readers (1.15.2): the .NET runtime beside FASTag.bin,
           # Thermo's licence (LICENSES/) and the RawFileReader terms, .NET and
           # opentims notices; then checked, so a bundle cannot ship the Thermo
-          # reader without them.
+          # reader without them. --gatekeeper-layout: the framework's files in
+          # dotnet/netcore-app behind the symlink dotnet/shared/
+          # Microsoft.NETCore.App. A real "*.App" directory made Gatekeeper
+          # refuse its quarantined dylibs on a cask install (1.17.0) and offer
+          # to trash it (tools/vendor_bundle.py, tools/macos_gatekeeper_check.sh).
           du -sh dist/FASTag
           python3 tools/vendor_bundle.py add --root dist/FASTag --exe-dir dist/FASTag \
-            --share dist/FASTag/share-OpenMS --runtime "$DOTNET_RT"
-          python3 tools/vendor_bundle.py check --root dist/FASTag --exe-dir dist/FASTag --share dist/FASTag/share-OpenMS
+            --share dist/FASTag/share-OpenMS --runtime "$DOTNET_RT" --gatekeeper-layout
+          python3 tools/vendor_bundle.py check --root dist/FASTag --exe-dir dist/FASTag \
+            --share dist/FASTag/share-OpenMS --gatekeeper-layout
           # printf, not a heredoc: a heredoc's body has to be indented to
           # satisfy YAML's block-scalar rules, but leading whitespace before
           # `#!` breaks shebang recognition -- the kernel requires it at byte
@@ -1748,7 +1753,13 @@ jobs:
           cp dist/FASTag/LICENSE dist/FASTag/THIRD-PARTY-NOTICES.txt "$R/"
           # The vendor readers (1.15.2): the .NET runtime beside the CLI (it
           # looks in <its dir>/dotnet) and the licences; checked as a set.
+          # The app keeps the plain layout: -L turns the CLI bundle's symlink
+          # dotnet/shared/Microsoft.NETCore.App back into the directory
+          # (Tauri skips symlinked directories), and the real netcore-app it
+          # pointed to goes, or the app would carry the runtime twice. In the
+          # app, Gatekeeper assesses the signed FASTag.app around the dylibs.
           cp -RL dist/FASTag/dotnet "$R/bin/dotnet"
+          rm -rf "$R/bin/dotnet/netcore-app"
           cp -RL dist/FASTag/LICENSES "$R/LICENSES"
           python3 tools/vendor_bundle.py check --root "$R" --exe-dir "$R/bin" --share "$R/share/OpenMS"
           env -i HOME="$HOME" OPENMS_DATA_PATH="$R/share/OpenMS" "$R/bin/FASTag" -in ci-data/thermo-smoke.raw \
@@ -2088,6 +2099,12 @@ jobs:
           [ "$pinned" = yes ] || { echo "::error::the CLI disk image does not carry the pinned taxonomy index"; exit 1; }
           [ "$runs" = yes ] || { echo "::error::the CLI in the disk image does not run or does not report version $want"; exit 1; }
           echo "- ${{ matrix.name }}: the CLI disk image is notarized, stapled, carries the pinned index and runs" >> "$GITHUB_STEP_SUMMARY"
+          # Installed as the Homebrew cask installs it, with quarantine on every
+          # file: it reads a Thermo .raw and its .NET runtime stays in place.
+          # 1.17.0 failed exactly here on a user's Mac, unseen by CI, which
+          # never ran a quarantined bundle. The script's control (the old
+          # layout) tells whether this runner's Gatekeeper enforces at all.
+          bash tools/macos_gatekeeper_check.sh "$DMG" ci-data/thermo-smoke.raw "$RUNNER_TEMP/gatekeeper-check"
       # The CLI image as an artifact: job macos-release attaches it; a
       # full-payload dry run keeps it as the release would attach it.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

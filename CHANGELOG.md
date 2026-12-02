@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **macOS command-line tool: Thermo `.raw` from a Homebrew install (fix).** The `fastag-cli` cask could not read
+  `.raw` (seen on macOS 26 with 1.17.0 and 1.16.10; every release with the bundled runtime, from 1.15.2, has the same
+  layout): Homebrew quarantines every installed file, and macOS took the
+  bundled runtime's folder `dotnet/shared/Microsoft.NETCore.App` for an unsigned application bundle because of its
+  `.App` ending. It refused to load the notarized `libhostpolicy.dylib` in it ("library load disallowed by system
+  policy") and offered to move the folder to the Trash; after that every `.raw` read failed with "No frameworks were
+  found". A disk image copied in the Finder or a tarball unpacked from a browser is quarantined too (not tested
+  separately). The CLI bundle
+  now keeps the framework in `dotnet/netcore-app` behind a symlink of the old name, so Gatekeeper still checks every
+  dylib's notarization but sees no bundle. The desktop app was not affected and is unchanged. Release CI installs
+  the notarized image as the cask does, quarantined, reads a `.raw` and checks the runtime is still there
+  (`tools/macos_gatekeeper_check.sh`). Workaround before the update: `brew reinstall --cask fastag-cli`, then, before
+  the first `.raw`, `xattr -dr com.apple.quarantine "$(brew --prefix)/Caskroom/fastag-cli/<version>/FASTag"`.
+
 - **Experimental `-label_format 3`: SILAC from MS1 precursor pairs** (opt-in; its preregistered held-out test failed recall: format 3 stays opt-in).
   Appends to `-label_out`, after the format-2 rows (unchanged), sections `ms1pair` and `silac3`: per SILAC label
   (Lys4, Arg6, Lys8, Arg10) the pairs of co-eluting MS1 isotope envelopes one label mass apart at the MS2
