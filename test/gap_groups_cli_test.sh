@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# -gap_groups: off (the default) tags exactly as 1.17.0; on keeps isobaric gap
-# spellings whole at the 8-spelling budget, which only binds on wide gap windows.
+# -gap_groups: off is the default (identity with earlier releases is checked by
+# baseline_identity_test and score_identity_test); on keeps isobaric gap spellings
+# whole at the 8-spelling budget, which only binds on wide gap windows.
 #   gap_groups_cli_test.sh <FASTag> <Ecoli_MS2_small.mzML (ion-trap MS2)>
 set -u
 BIN=$1; IN=$2
@@ -31,4 +32,7 @@ same nog_def nog_on "Da without gaps, on"
 # At 0.5 Da with gaps the budget binds: on changes the output and still runs clean.
 run da_on $DA -gaps_da on -gap_groups on
 cmp -s "$TMP/da_off/t.tsv" "$TMP/da_on/t.tsv" && fail "-gap_groups on changed nothing at 0.5 Da with gaps"
+# Not only E-values: on spells tags off does not (spectrum, tag) -- the kept isobaric partners.
+awk -F'\t' 'FNR == 1 { next } NR == FNR { k[$1 "\t" $2] = 1; next } !(($1 "\t" $2) in k) { n++ } END { exit !(n > 0) }' \
+  "$TMP/da_off/t.tsv" "$TMP/da_on/t.tsv" || fail "-gap_groups on added no new tag at 0.5 Da with gaps"
 echo "gap_groups_cli_test: off = default (ppm, by analyzer, Da); on is a no-op without gaps and changes 0.5 Da gapped runs"

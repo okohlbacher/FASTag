@@ -881,6 +881,33 @@ int main()
         CHECK(at_gap.count(g) && at_gap.count(rev(g)), "%s: gap_groups must keep %s (both orders):%s",
               c.pep.c_str(), g.c_str(), got.c_str());
 
+      // With an E-value cutoff the seed count comes from the graph's stored
+      // spelling count (Graph::gspell, Reach) instead of emit()'s pushes; both
+      // must count the whole group, or every E-value of the spectrum moves.
+      // A cutoff at the median E prunes, and each surviving tag must carry
+      // the E-value of the unpruned run.
+      {
+        const auto all = FASTag::tagSpectrum(y, pmz, 2, p, tab);
+        std::vector<double> es;
+        for (const auto& t : all) es.push_back(t.evalue);
+        std::sort(es.begin(), es.end());
+        FASTag::Param cut = p;
+        cut.max_evalue = es.empty() ? 1.0 : es[es.size() / 2];
+        const FASTag::Tables tc(cut);
+        size_t n_cut = 0, n_bad = 0;
+        for (const auto& t : FASTag::tagSpectrum(y, pmz, 2, cut, tc))
+        {
+          ++n_cut;
+          bool found = false;
+          for (const auto& u : all)
+            if (u.seq == t.seq && u.charge == t.charge && std::fabs(u.low_mz - t.low_mz) < 1e-9)
+              found = found || u.evalue == t.evalue;
+          n_bad += !found;
+        }
+        CHECK(n_cut > 0 && n_bad == 0, "%s: with a cutoff %zu of %zu tags differ from the unpruned E-values",
+              c.pep.c_str(), n_bad, n_cut);
+      }
+
       // Tight window: the budget never binds, the switch is a no-op.
       FASTag::Param q = p;
       q.frag_tol = 0.02;

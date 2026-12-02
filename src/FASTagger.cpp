@@ -708,24 +708,30 @@ namespace FASTag
     /// first composition is admitted is admitted whole, so the budget can be
     /// exceeded by the rest of that one group (one composition, two
     /// spellings, over the base residues: every group has two members).
+    /// Over budget a pair joins only if it is isobaric with the last pair the
+    /// budget admitted (the anchor), not with the one before it, so a chain
+    /// of near-equal masses cannot run on; fixed modifications can still make
+    /// larger groups, whose count Graph::gspell holds as uint16_t.
     /// @return the number of spellings admitted
     template <class F>
     int forGapSpellingsFrom(const std::vector<Alphabet::Pair>& P, std::vector<Alphabet::Pair>::const_iterator it,
                             double d, double tol, bool whole_groups, F&& f)
     {
       int emitted = 0;
-      auto prev = P.end();   // the last admitted pair
+      auto anchor = P.end();   // the last pair the budget admitted
       for (; it != P.end() && it->mass <= d + tol; ++it)
       {
         const int orders = (it->a == it->b) ? 1 : 2;
-        // Isobaric with the pair admitted just before: the same group, which
-        // the budget does not split. std::fabs: the isobaric reordering can
-        // leave a last-bit inversion (Alphabet::pairs_sorted).
-        const bool same_group = whole_groups && prev != P.end() && std::fabs(it->mass - prev->mass) < ISOBARIC_DA;
-        if (!same_group && emitted + orders > MAX_GAP_SPELLINGS) break;
+        if (emitted + orders > MAX_GAP_SPELLINGS)
+        {
+          // Over budget: only the rest of the anchor's isobaric group, which
+          // the budget does not split. std::fabs: the isobaric reordering can
+          // leave a last-bit inversion (Alphabet::pairs_sorted).
+          if (!(whole_groups && anchor != P.end() && std::fabs(it->mass - anchor->mass) < ISOBARIC_DA)) break;
+        }
+        else anchor = it;
         f(it, orders);
         emitted += orders;
-        prev = it;
       }
       return emitted;
     }
@@ -747,7 +753,7 @@ namespace FASTag
       std::vector<uint8_t>  rres;       ///< extension is O(degree) too
       std::vector<uint32_t> goff, gdst; ///< gap edges, empty unless max_gaps > 0
       std::vector<uint16_t> gpair;      ///< matched entry in Alphabet::pairs
-      std::vector<uint8_t>  gspell;     ///< spellings emit() pushes for the gap edge (Reach);
+      std::vector<uint16_t> gspell;     ///< spellings emit() pushes for the gap edge (Reach);
                                         ///< only with an E-value cutoff, else empty
     };
 
@@ -825,7 +831,7 @@ namespace FASTag
         const auto& P = A.pairs;
         const double p_lo = P.front().mass, p_hi = P.back().mass;
         // Per gap edge: (target, pair, spellings).
-        struct GapEdge { uint32_t to; uint16_t pair; uint8_t spell; };
+        struct GapEdge { uint32_t to; uint16_t pair; uint16_t spell; };  // spell: <= 2 x 190 pairs
         static thread_local std::vector<std::vector<GapEdge>> gadj;
         if (gadj.size() < n) gadj.resize(n);
         // adj[] (ordinary edges, built above) is sorted by nothing in
@@ -881,7 +887,7 @@ namespace FASTag
               // seed count of the pruning, which needs a cutoff).
               const int k = p.max_evalue > 0 ? forGapSpellingsFrom(P, lo, d, tol, p.gap_groups, [](auto, int) {}) : 0;
               gadj[i].push_back({static_cast<uint32_t>(j), static_cast<uint16_t>(best),
-                                 static_cast<uint8_t>(k == 0 ? 1 : k)});   // emit()'s fallback pushes one
+                                 static_cast<uint16_t>(k == 0 ? 1 : k)});   // emit()'s fallback pushes one
             }
           }
         }
