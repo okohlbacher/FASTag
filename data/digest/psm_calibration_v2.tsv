@@ -3,18 +3,18 @@
 # spectrum under 15 peaks by default) x p_sparse + the other tagged MS2 (best tag E <= 0.01) x p_tagged + the other
 # untagged MS2 x p_untagged; stated 90 % interval [estimate / factor, estimate * factor] by the rule of
 # output/mzqc/PREREG-qc-validation.md section 2.2 (flagged runs left out).
-# QC check: a run whose tag yield (of the MS2 that are not near-empty), MS2 time span (s), MS2 count or MS1/MS2 ratio
-# is beyond these limits is reported qc_failure ("-" = not checked). Limits: the class's 5th (95th for max_ms1_ms2)
-# percentile over its Sage calibration runs divided (multiplied) by 10 (tag yield), 3 (time span) and 10 (MS2 count,
-# MS1/MS2 ratio). min_median_peaks is not checked: on the v1 study's test runs it flagged good runs of labs whose
-# spectra have 15-40 peaks (10 of 16 flags); the tag-yield limit flagged none of them.
+# QC check: a run whose tag yield of the MS2 that are not near-empty is below min_tag_yield (the class's 5th
+# percentile over its Sage calibration runs / 10: an acquisition without fragment signal) is reported qc_failure.
+# Only this limit is set (owner decision 2026-12-02); the loader also reads min_median_peaks, min_ms2_time_span,
+# min_ms2, max_ms1_ms2 ("-" = not checked): the time span flagged ordinary short gradients, MS2 count and MS1/MS2 did
+# not mark failed estimates, and the median peak count flagged good runs of labs with sparse spectra.
 # The level does not carry over between labs (held-out test of v1: +40 to +160 % on new projects); for absolute
 # numbers anchor it on a few searched runs of the same lab (tools/psm_anchor.py, -qc_psm_calibration).
 # Development calibration (wave 2026-12-02, output/wave-2026-12-02/psm-v2/): Sage 0.14.7 at 1 % PSM FDR on the
 # development subsample of the preregistered study (PXD000561, PXD001945, 150 runs each), its interval PXDs and its
 # timsTOF calibration runs; NOT validated (validated 0 everywhere) and not part of the preregistered v1 test.
-# version: psmv2-dev-20261202-r2
+# version: psmv2-dev-20261202-r3
 class	p_tagged	p_untagged	p_sparse	sparse_peaks	factor	validated	min_tag_yield	min_median_peaks	min_ms2_time_span	min_ms2	max_ms1_ms2	source
-FTMS	0.516497	0.224490	0	15	8.258589	0	0.02472	-	1396.1	357.6	12.367	PXD000561 development subsample (150 runs); limits also PXD083028, PXD086642
-ITMS	0.498516	0.131708	0	15	7.728120	0	0.04385	-	1293.3	621.1	5.682	PXD001945 development subsample (150 runs); limits also PXD078397, PXD082336
-timsTOF	0.582533	0.304522	0	15	7.498305	0	0.02159	-	879.15	8542.1	-	PXD075284, PXD077038 (6 runs); no MS1/MS2 limit (MS1 of a Bruker .d is not read)
+FTMS	0.516497	0.224490	0	15	8.258589	0	0.02472	-	-	-	-	PXD000561 development subsample (150 runs); tag-yield limit also PXD083028, PXD086642
+ITMS	0.498516	0.131708	0	15	7.728120	0	0.04385	-	-	-	-	PXD001945 development subsample (150 runs); tag-yield limit also PXD078397, PXD082336
+timsTOF	0.582533	0.304522	0	15	7.498305	0	0.02159	-	-	-	-	PXD075284, PXD077038 (6 runs)

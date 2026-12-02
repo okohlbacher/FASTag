@@ -1033,8 +1033,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // wave 2026-12-02: the PSM estimate v2 (src/RunQC.h psmEstimate(), data/digest/psm_calibration_v2.tsv).
   registerFlag_("qc_psm_estimate_v2",
                 "With -qc_out: the PSM estimate v2 instead (implies -qc_psm_estimate): MS2 with fewer than 15 "
-                "peaks get their own identification rate (0), and a run whose tag yield, MS2 time span, MS2 count "
-                "or MS1/MS2 ratio lies far outside its class's development range is reported as "
+                "peaks get their own identification rate (0), and a run whose tag yield (of the other MS2) lies far "
+                "below its class's development range (no fragment signal) is reported as "
                 "qc_failure instead of a number. Development calibration, not validated: a planning figure; the level "
                 "does not carry over between labs (anchor it with -qc_psm_calibration)",
                 true);

@@ -784,13 +784,13 @@ namespace
     namespace Q = FASTag::RunQC;
     const std::string dir = std::string(FASTAG_SOURCE_DIR) + "/data/digest/";
     const Q::PsmCalibration cal = Q::loadPsmCalibration(dir + "psm_calibration_v2.tsv");
-    CHECK(cal.error.empty() && cal.model == 2 && cal.version == "psmv2-dev-20261202-r2" && cal.classes.size() == 3,
+    CHECK(cal.error.empty() && cal.model == 2 && cal.version == "psmv2-dev-20261202-r3" && cal.classes.size() == 3,
           "shipped v2 table: %s", cal.error.c_str());
     for (const auto& k : cal.classes)
       CHECK(!k.validated && k.sparse_peaks == 15 && k.p_sparse == 0 && std::isfinite(k.min_tag_yield) &&
-                std::isnan(k.min_median_peaks) && std::isfinite(k.min_ms2_time_span) && std::isfinite(k.min_ms2),
-            "%s: v2 row (tag-yield limit, no peak-density limit since the v1 result)", k.name.c_str());
-    CHECK(std::isnan(cal.classes[2].max_ms1_ms2) && std::isfinite(cal.classes[0].max_ms1_ms2), "timsTOF: no MS1/MS2 limit");
+                std::isnan(k.min_median_peaks) && std::isnan(k.min_ms2_time_span) && std::isnan(k.min_ms2) &&
+                std::isnan(k.max_ms1_ms2),
+            "%s: v2 row (only the tag-yield limit, owner decision 2026-12-02)", k.name.c_str());
     CHECK(Q::loadPsmCalibration(dir + "psm_calibration.tsv").model == 1, "the v1 table stays model 1");
     // A table of round numbers.
     const std::string tmp = (std::filesystem::temp_directory_path() / "fastag-psm-cal-v2-test.tsv").string();

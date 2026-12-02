@@ -910,7 +910,7 @@ vendored.
 | `-census_triage_evalue <f>` | 0.01 | With `-census_ids`: the best E-value at or below which an unidentified tagged or placed spectrum is a triage candidate (advanced) |
 | `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC); with an `-out_spectra` mzPeak archive in the same run the mzQC is also embedded in it as `run.mzQC` |
 | `-qc_psm_estimate` | off | With `-qc_out`: append an estimate of the identified MS2 (PSMs) with a 90 % interval, from the tag yield and a shipped calibration per analyser class (FTMS, ITMS, timsTOF); TSV only, not validated yet (see PSM estimate) |
-| `-qc_psm_estimate_v2` | off | With `-qc_out`: the PSM estimate v2 instead (implies `-qc_psm_estimate`): near-empty MS2 (< 15 peaks) get their own rate (0), and a run far outside its class's development range (tag yield, MS2 time span, MS2 count, MS1/MS2 ratio) gets `qc_failure` instead of a number; five more rows; TSV only, not validated; its level does not carry over between labs (see PSM estimate) |
+| `-qc_psm_estimate_v2` | off | With `-qc_out`: the PSM estimate v2 instead (implies `-qc_psm_estimate`): near-empty MS2 (< 15 peaks) get their own rate (0), and a run whose tag yield lies far below its class's development range gets `qc_failure` instead of a number; five more rows; TSV only, not validated; its level does not carry over between labs (see PSM estimate) |
 | `-qc_psm_calibration <file>` | none | With `-qc_out`: the PSM estimate from this calibration table instead of the shipped one (implies `-qc_psm_estimate`; a table with `p_sparse` gives v2), e.g. one `tools/psm_anchor.py` made from a few searched runs of the same lab and instrument (see PSM estimate) |
 | `-census_ids_exact` | off | 1.15.2, with `-census_ids`: a one-to-one join (native ids only, no scan fallback; refused when any reference names no MS2 spectrum of `-in`, a spectrum has two identifications, a hit has no target/decoy annotation, or the file names no run or another run). Adds `ids_exact`, `unidentified_with_psm`, `unidentified_no_psm` to the summary (advanced; see Census) |
 | `-census_score` | off | 1.15.2, with `-census`: the columns `pre_best_evalue`, `pre_best_len`, `pre_best_mean_conf`, `pre_tag_cover` (the best tag before any database filter) and `ident_score`, a frozen ranking of how likely a standard database search identifies each MS2 spectrum; every status is scored (see Census, doc/CENSUS-IDENT.md). Experimental, not validated on held-out data |
@@ -2175,28 +2175,28 @@ them.
 
 - **PSM estimate v2** (only with `-qc_psm_estimate_v2`; development
   calibration `share/FASTag/digest/psm_calibration_v2.tsv`, version
-  `psmv2-dev-20261202-r2`, not validated; `-qc_psm_estimate` alone stays
+  `psmv2-dev-20261202-r3`, not validated; `-qc_psm_estimate` alone stays
   v1). Three bins: MS2 with fewer than 15 peaks of positive intensity
   (near-empty; Sage and MSFragger score none of them by default, and none of
   about 900,000 such development MS2 was identified) x `p_sparse` (0), the
   other tagged MS2 x P(id | tagged), the other untagged MS2 x
-  P(id | untagged). Then a QC check against limits per class: the tag yield
-  of the MS2 that are not near-empty below `min_tag_yield` (an acquisition
-  without fragment signal), the MS2 time span (last minus first MS2) below
-  `min_ms2_time_span` (a truncated run), the MS2 count below `min_ms2` or
-  MS1/MS2 above `max_ms1_ms2` (count and ratio are not checked when
-  subsampled; a table may also set `min_median_peaks`, which the shipped one
-  leaves out because it flagged good runs of labs with sparse spectra). A run
-  beyond a limit is a QC failure: `psm_estimate`, `_low`, `_high` and
+  P(id | untagged). Then a QC check: the tag yield of the MS2 that are not
+  near-empty below the class's `min_tag_yield` (an acquisition without
+  fragment signal) makes the run a QC failure. The shipped table sets only
+  this limit; a table may also set `min_median_peaks`, `min_ms2_time_span`
+  (last minus first MS2), `min_ms2` and `max_ms1_ms2` (count and ratio are
+  not checked when subsampled). The shipped one leaves them out: on
+  development data the peak count flagged good runs of labs with sparse
+  spectra, the time span ordinary short gradients, and MS2 count and MS1/MS2
+  did not mark failed estimates. A run beyond a limit is a QC failure: `psm_estimate`, `_low`, `_high` and
   `_fraction` read `qc_failure` (the description names the values and
   limits). The same seven rows as v1, then `psm_estimate_model` (`v2`),
   `psm_estimate_sparse_ms2` (the near-empty MS2), `psm_estimate_qc` (`pass`
   or `qc_failure`), `psm_estimate_qc_reasons` (`none`, or a comma list of
   `low_tag_yield`, `low_peak_density`, `short_ms2_time_span`,
   `low_ms2_count`, `high_ms1_ms2_ratio`) and `psm_estimate_unflagged` (the
-  number either way). The time-span limit (FTMS 23 min, ITMS 22 min,
-  timsTOF 15 min) comes from the development gradients: an ordinary shorter
-  gradient is flagged too. The desktop app shows a withheld number as n/a
+  number either way). A truncated run (acquisition stopped early) is not
+  flagged. The desktop app shows a withheld number as n/a
   with where the run lies, not as a verdict.
 
 - **Your own calibration (anchor).** `tools/psm_anchor.py` (FASTag sources;

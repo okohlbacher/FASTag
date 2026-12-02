@@ -1180,7 +1180,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     experimental: true,
     depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
     help: {
-      text: 'The PSM estimate v2 instead: near-empty MS2 (fewer than 15 peaks) count as unidentifiable, and for a run far outside its analyser class\'s development range (tag yield, MS2 time span, MS2 count, MS1/MS2 ratio) the number is withheld. Not validated: the level does not carry over between labs, so compare runs of one lab and instrument, or anchor it with a calibration table of your own.'
+      text: 'The PSM estimate v2 instead: near-empty MS2 (fewer than 15 peaks) count as unidentifiable, and for a run whose tag yield lies far below its analyser class\'s development range (no fragment signal) the number is withheld. Not validated: the level does not carry over between labs, so compare runs of one lab and instrument, or anchor it with a calibration table of your own.'
     }
   },
   qc_psm_calibration: {

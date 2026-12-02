@@ -260,7 +260,7 @@ describe('the PSM estimate (opt-in)', () => {
     const rows: [string, string, string, string][] = [
       ['psm_estimate_class', 'FTMS', '5969', 'The calibration class of the run.'],
       [PSM_KEYS.count, 'qc_failure', '5969', q], [PSM_KEYS.low, 'qc_failure', '5969', q], [PSM_KEYS.high, 'qc_failure', '5969', q],
-      [PSM_KEYS.calibration, 'psmv2-dev-20261202-r2', '-', 'v'], [PSM_KEYS.validated, '0', '-', 'v'],
+      [PSM_KEYS.calibration, 'psmv2-dev-20261202-r3', '-', 'v'], [PSM_KEYS.validated, '0', '-', 'v'],
       ['psm_estimate_model', 'v2', '-', 'm'], ['psm_estimate_sparse_ms2', '1982', '5969', 'Near-empty MS2: fewer than 15 peaks of positive intensity.'],
       ['psm_estimate_qc', 'qc_failure', '-', q], ['psm_estimate_qc_reasons', 'low_peak_density', '-', 'd'],
       ['psm_estimate_unflagged', '876.2', '5969', 'u']

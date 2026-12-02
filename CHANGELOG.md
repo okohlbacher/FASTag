@@ -32,13 +32,13 @@
   ranked well on new projects (Orbitrap 0.86, ion trap 0.83), but their level was 40-160 % too high, a per-project
   offset. v2 therefore does not promise counts across labs: it (a) gives near-empty MS2 (fewer than 15 peaks of
   positive intensity) their own rate, 0 (none of about 900,000 such development MS2 was identified by Sage or
-  MSFragger); (b) withholds the number (`qc_failure`) for a run far outside its class's development range in tag
-  yield, MS2 time span, MS2 count or MS1/MS2 (empty acquisitions, truncated runs); and (c) can be anchored on a few
+  MSFragger); (b) withholds the number (`qc_failure`) for a run whose tag yield lies far below its class's
+  development range (an acquisition without fragment signal); and (c) can be anchored on a few
   searched runs of the user's own lab (`tools/psm_anchor.py` writes the table, `-qc_psm_calibration` reads it;
   development check: median error 18 % instead of 82 %). Table `share/FASTag/digest/psm_calibration_v2.tsv`
-  (`psmv2-dev-20261202-r2`). Rows: v1's seven, then `psm_estimate_model`, `_sparse_ms2`, `_qc`, `_qc_reasons`,
-  `_unflagged`. `-qc_psm_estimate` alone is unchanged (v1). On development data v2 flags the three Pandey runs v1
-  overestimated most (two near-empty acquisitions, one truncated run) and none of the v1 study's 87 test and series
+  (`psmv2-dev-20261202-r3`, only a tag-yield QC limit). Rows: v1's seven, then `psm_estimate_model`, `_sparse_ms2`, `_qc`, `_qc_reasons`,
+  `_unflagged`. `-qc_psm_estimate` alone is unchanged (v1). On development data v2 flags the two near-empty Pandey
+  acquisitions v1 overestimated most (not the truncated third run) and none of the v1 study's 87 test and series
   runs; elsewhere it matches v1. No RT term (not supported by the development data). In the GUI a withheld number
   reads n/a with where the run lies (no verdict).
 
