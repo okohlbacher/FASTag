@@ -9,6 +9,7 @@
 # appends ms1pair and silac3.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
+export LC_ALL=C
 BIN="$1"
 IN="$2"
 DATA="$3"   # data/digest

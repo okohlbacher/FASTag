@@ -5487,7 +5487,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {
           const size_t tid = static_cast<size_t>(omp_get_thread_num());
           try { buf[static_cast<size_t>(k)] = rd(tid, ms1_idx[b0 + static_cast<size_t>(k)].second); }
-          catch (const Exception::BaseException&) { buf[static_cast<size_t>(k)] = MSSpectrum(); }  // unreadable: no MS1 evidence
+          catch (...) { buf[static_cast<size_t>(k)] = MSSpectrum(); }  // unreadable (or any failure inside the parallel region): no MS1 evidence
         }
         for (size_t k = 0; k < nb; ++k)
         {
