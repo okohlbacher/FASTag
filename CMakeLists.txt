@@ -1120,6 +1120,14 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/gui_third_party_notices.py)
   set_tests_properties(gui_notices_appimage_test PROPERTIES SKIP_RETURN_CODE 77)
 
+  # The macOS CLI bundle's .NET layout (tools/vendor_bundle.py
+  # --gatekeeper-layout): no real "*.App" directory above a quarantined dylib.
+  add_test(NAME vendor_bundle_gatekeeper_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$0\" \"\$1\""
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/vendor_bundle_gatekeeper_test.py
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/vendor_bundle.py)
+  set_tests_properties(vendor_bundle_gatekeeper_test PROPERTIES SKIP_RETURN_CODE 77)
+
   # mzPeak reader vs its own mzML twin. Needs a matched pair of real files, so
   # it SKIPs unless FASTAG_E2E_MZML and FASTAG_E2E_MZPEAK point at one.
   add_test(NAME mzpeak_e2e
