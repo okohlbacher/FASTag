@@ -103,12 +103,13 @@ namespace FASTag::SilacPairs
   {
     if (n == 0) return 0;
     const float base = *std::max_element(in, in + n);
+    if (!(base > 0)) return 0;
     std::uint8_t f = 0;
     for (std::size_t i = 0; i < 6; ++i)
     {
       const double c = y1Masses()[i], tol = c * ppm * 1e-6;
       for (const double* p = std::lower_bound(mz, mz + n, c - tol); p != mz + n && *p <= c + tol; ++p)
-        if (in[p - mz] >= min_rel * base) { f |= static_cast<std::uint8_t>(1u << i); break; }
+        if (in[p - mz] > 0 && in[p - mz] >= min_rel * base) { f |= static_cast<std::uint8_t>(1u << i); break; }
     }
     return f;
   }
@@ -234,7 +235,7 @@ namespace FASTag::SilacPairs
         {
           const Shift& s2 = sh[static_cast<std::size_t>(k2)];
           if (k2 == k || s2.sign != sf.sign || s2.kind != sf.kind || std::fabs(s2.da - sf.da) > s.crosstalk_da) continue;
-          if (Y(k2, r) > Q0) match = false;
+          if (Y(k2, r) > Q0 && Y(k2, r + 1) > 0) match = false;  // a competitor with its first two isotopes
         }
       }
       if (match)
@@ -284,6 +285,11 @@ namespace FASTag::SilacPairs
   {
     const std::size_t n0 = q_.size();
     q_.erase(std::remove_if(q_.begin(), q_.end(), [&](const Query& q) { return q.z < std::max(1, s_.z_min); }), q_.end());
+    // No retention time, no window: such a precursor is not looked up (counted with the low charges).
+    const std::size_t n1 = q_.size();
+    q_.erase(std::remove_if(q_.begin(), q_.end(), [](const Query& q) { return !std::isfinite(q.rt) || !std::isfinite(q.mz); }),
+             q_.end());
+    bad_rt_ = n1 - q_.size();
     low_charge_ = n0 - q_.size();
     // A total order, so the result does not depend on the order the threads collected the queries in.
     std::sort(q_.begin(), q_.end(), [](const Query& a, const Query& b) {
@@ -291,7 +297,8 @@ namespace FASTag::SilacPairs
       if (a.mz != b.mz) return a.mz < b.mz;
       if (a.z != b.z) return a.z < b.z;
       if (a.im != b.im) return a.im < b.im;
-      return a.ends < b.ends;
+      if (a.ends != b.ends) return a.ends < b.ends;
+      return a.y1 < b.y1;
     });
     averagineTable();  // built once, before any parallel use
   }
@@ -308,6 +315,7 @@ namespace FASTag::SilacPairs
 
   void Finder::addMs1(double rt, const double* mz, const float* intensity, const float* im, std::size_t n)
   {
+    if (!std::isfinite(rt)) return;  // an MS1 without a retention time cannot be placed
     ++ms1_;
     if (im) ++ms1_im_;
     close_(rt);
@@ -410,8 +418,10 @@ namespace FASTag::SilacPairs
         {
           const Item& k = items[kept[kk]];
           if (k.z != it.z || it.mz - k.mz > it.mz * s.ppm * 1e-6) break;
-          if (std::fabs(k.rt - it.rt) <= s.rt_window &&
-              (k.im < 0 || it.im < 0 || std::fabs(k.im - it.im) <= s.im_window))
+          // Two MS2 of one peptide (or of its two forms) are each within rt_window of the
+          // elution, so up to 2 x rt_window apart. A missing 1/K0 matches only a missing one.
+          if (std::fabs(k.rt - it.rt) <= 2.0 * s.rt_window &&
+              ((k.im < 0 && it.im < 0) || (k.im >= 0 && it.im >= 0 && std::fabs(k.im - it.im) <= s.im_window)))
           {
             found = kept[kk];
             break;
@@ -465,7 +475,12 @@ namespace FASTag::SilacPairs
             }
           const auto rep = dedupe(items, s);
           std::vector<std::uint8_t> ends_merged(items.size(), 0);
-          for (std::size_t i = 0; i < rep.size(); ++i) ends_merged[rep[i]] |= ends_of[i];
+          std::vector<char> heavy_seen(items.size(), 0);
+          for (std::size_t i = 0; i < rep.size(); ++i)
+          {
+            ends_merged[rep[i]] |= ends_of[i];
+            if (sign_of[i] < 0) heavy_seen[rep[i]] = 1;
+          }
           std::size_t cnt = 0;
           for (std::size_t i = 0; i < rep.size(); ++i)
           {
@@ -475,7 +490,7 @@ namespace FASTag::SilacPairs
             if (ms[i]->measured > 0) measured.push_back(ms[i]->measured);
             hsum += ms[i]->heavy;
             tsum += ms[i]->heavy + ms[i]->light;
-            if (sign_of[i] < 0) ++L.pairs_heavy_prec;
+            if (heavy_seen[i]) ++L.pairs_heavy_prec;
             const std::uint8_t e = ends_merged[i];
             const std::uint8_t mine = res == 'K' ? END_K : END_R, other = res == 'K' ? END_R : END_K;
             if (e == mine) ++L.ends_agree;
@@ -541,7 +556,7 @@ namespace FASTag::SilacPairs
       {
         L.call = "not_detected";
         L.basis = "-";
-        if (ends)
+        if (ends && L.ends_check != "fail" && L.y1_check != "fail")
         {
           const Digest::Silac2Label& E = ends->labels[static_cast<std::size_t>(l)];
           if (E.alias.empty() && E.call == "present" && E.share >= s.ends_share_min && E.ci[0] >= s.ends_ci_low_min)

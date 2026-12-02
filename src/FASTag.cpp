@@ -5203,7 +5203,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                 ym.swap(m2);
                 yi.swap(i2);
               }
-              sq.y1 = FASTag::SilacPairs::y1Flags(ym.data(), yi.data(), ym.size());
+              // Profile MS2: points are not peaks, so no y1 evidence (the y1 check then says few).
+              if (spec.getType(false) != SpectrumSettings::SpectrumType::PROFILE)
+                sq.y1 = FASTag::SilacPairs::y1Flags(ym.data(), yi.data(), ym.size());
             }
             q3.s3q.push_back(sq);
           }
@@ -5425,7 +5427,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::sort(ms1_idx.begin(), ms1_idx.end());
     const size_t n_queries = qs.size();
     SP::Finder finder(std::move(qs), s3_settings);
-    s3_head.low_charge = finder.lowCharge();
+    size_t s3_unreadable = 0;
+    s3_head.low_charge = finder.lowCharge() + finder.badRt();
     s3_head.queries = n_queries - s3_head.low_charge;
     std::vector<double> f_mz;
     std::vector<float> f_in, f_im;
@@ -5482,15 +5485,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         const size_t nb = std::min(B, ms1_idx.size() - b0);
         buf.assign(nb, MSSpectrum());
+        std::vector<char> ok(nb, 1);
 #pragma omp parallel for num_threads(read_threads) schedule(dynamic, 1)
         for (SignedSize k = 0; k < static_cast<SignedSize>(nb); ++k)
         {
           const size_t tid = static_cast<size_t>(omp_get_thread_num());
           try { buf[static_cast<size_t>(k)] = rd(tid, ms1_idx[b0 + static_cast<size_t>(k)].second); }
-          catch (...) { buf[static_cast<size_t>(k)] = MSSpectrum(); }  // unreadable (or any failure inside the parallel region): no MS1 evidence
+          catch (...) { ok[static_cast<size_t>(k)] = 0; }  // unreadable (or any failure inside the parallel region)
         }
         for (size_t k = 0; k < nb; ++k)
         {
+          if (!ok[k]) { ++s3_unreadable; continue; }  // left out, not a scan of zeros
           buf[k].setRT(ms1_idx[b0 + k].first);
           feed(buf[k]);
         }
@@ -5503,6 +5508,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     OPENMS_LOG_INFO << "SILAC MS1 pairs (-label_format 3): " << s3_head.ms1 << " MS1 spectra ("
                     << s3_head.ms1_source << "), " << s3_head.queries << " precursors, "
                     << secs(t_s3, Clock::now()) << " s" << std::endl;
+    if (s3_unreadable)
+      OPENMS_LOG_WARN << "SILAC MS1 pairs: " << s3_unreadable << " MS1 spectra could not be read and were left out." << std::endl;
     if (const char* dp = std::getenv("FASTAG_SILAC3_DUMP"))
       if (!SP::dump(dp, s3_ev, s3_settings)) OPENMS_LOG_WARN << "FASTAG_SILAC3_DUMP: cannot write " << dp << std::endl;
   }

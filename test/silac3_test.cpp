@@ -163,12 +163,26 @@ int main()
     const SP::Call c = SP::summarise(ev, s1, nullptr);
     check(c.features == 2, "two distinct features (light and heavy)");
     check(c.labels[2].pairs == 1, "the pair counts once");
+    check(c.labels[2].pairs_heavy_prec == 1, "the pair was also found from the heavy MS2");
     check(std::fabs(c.labels[2].heavy_fraction - 0.5) < 0.05, "heavy fraction about 0.5 for 1:1");
     check(c.labels[2].ends_agree == 1, "the light MS2 ends in K: agrees with Lys8");
     check(c.labels[2].call == "present" && c.labels[2].basis == "ms1_pairs", "Lys8 present by MS1 pairs");
     check(c.labels[0].pairs == 0 && c.labels[1].pairs == 0 && c.labels[3].pairs == 0, "no other label");
     check(c.called && c.silac == "Lys8", "run call Lys8");
     check(std::fabs(c.labels[2].shift_median - LYS8) < 0.002, "measured Lys8 shift within 2 mDa");
+  }
+
+  // 1b. The two forms fragmented 30 s apart (each within its own window): still one pair.
+  {
+    const double M = 1650.82;
+    const std::vector<Env> envs{{M, 2, 100, 1e7, -1, 12.0}, {M + LYS8, 2, 100, 1e7, -1, 12.0}};
+    const auto ev = find(envs, {query(M, 2, 85), query(M + LYS8, 2, 115)}, s);
+    SP::Settings s1 = s;
+    s1.features_min = 1;
+    s1.pairs_min = 1;
+    const SP::Call c = SP::summarise(ev, s1, nullptr);
+    check(has(matches(ev[0], s), "Lys8 1 + 0") && has(matches(ev[1], s), "Lys8 1 - 0"), "both MS2 find the pair 30 s apart");
+    check(c.labels[2].pairs == 1, "MS2 30 s apart: one pair");
   }
 
   // 2. Arg6 = exactly the light M+6: an unlabelled 4 kDa peptide's tail is no partner.
@@ -337,6 +351,30 @@ int main()
         return SP::summarise(ev, sc, nullptr);
       };
       const SP::Call bad = run_y1(1u << 3);  // light R y1 only
+      {
+        // a failed y1 check is not undone by the heavy-only tag-end path
+        D::Silac2Call e2;
+        for (int l = 0; l < 4; ++l) e2.labels[static_cast<std::size_t>(l)].call = "not_detected";
+        e2.labels[3].call = "present";
+        e2.labels[3].share = 0.95;
+        e2.labels[3].ci = {0.9, 0.98};  // no alias here on purpose: only the failed check stops it
+        const SP::Call b2 = [&] {
+          std::vector<SP::Evaluated> v;
+          for (int i = 0; i < 1000; ++i)
+          {
+            SP::Evaluated e;
+            e.feature = true;
+            e.z = 2;
+            e.mono = 400.0 + i;
+            e.rt = 100;
+            e.y1 = 1u << 3;
+            if (i < 60) e.matches.push_back({heavy_side, e.mono - 5.0, 1.0, 1.0});
+            v.push_back(e);
+          }
+          return SP::summarise(v, sc, &e2);
+        }();
+        check(b2.labels[3].y1_check == "fail" && b2.labels[3].call == "not_detected", "y1 fail is not overridden by tag ends");
+      }
       check(bad.labels[3].y1_contradict == 60 && bad.labels[3].y1_check == "fail" && bad.labels[3].call == "not_detected",
             "heavy-form MS2 with the light R y1: Arg10 not detected");
       const SP::Call good = run_y1(1u << 5);  // R+10 y1 only
@@ -353,6 +391,8 @@ int main()
       const std::vector<float> in{100.f, 40.f, 1000.f};
       const std::uint8_t f = SP::y1Flags(mz.data(), in.data(), mz.size());
       check(f == (1u << 2), "y1Flags: K+8 at 10 % (6 ppm off) yes, R at 4 % no");
+      const std::vector<float> zero{0.f, 0.f, 0.f};
+      check(SP::y1Flags(mz.data(), zero.data(), mz.size()) == 0, "y1Flags: zero intensities are no peaks");
     }
     {
       const SP::Call c = SP::noMs1("mgf_input");

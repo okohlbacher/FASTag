@@ -286,6 +286,8 @@ namespace FASTag::SilacPairs
     std::size_t ms1Im() const { return ms1_im_; }
     /// Queries left out for a charge below Settings::z_min.
     std::size_t lowCharge() const { return low_charge_; }
+    /// Queries left out without a finite retention time or m/z.
+    std::size_t badRt() const { return bad_rt_; }
     /// The evaluations, in the queries' retention-time order (after finish()).
     const std::vector<Evaluated>& evaluated() const { return done_; }
 
@@ -298,7 +300,7 @@ namespace FASTag::SilacPairs
     std::size_t next_ = 0;
     std::vector<std::unique_ptr<Open>> open_;
     std::vector<Evaluated> done_;
-    std::size_t ms1_ = 0, ms1_im_ = 0, low_charge_ = 0;
+    std::size_t ms1_ = 0, ms1_im_ = 0, low_charge_ = 0, bad_rt_ = 0;
   };
 
   /// One label of the format-3 call.
