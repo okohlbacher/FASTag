@@ -2,9 +2,9 @@
 """Put the vendor readers' runtime, licences and notices into a bundle, take
 them out again, or check either state.
 
-    vendor_bundle.py add   --root R --exe-dir E --share S --runtime DOTNET_DIR
+    vendor_bundle.py add   --root R --exe-dir E --share S --runtime DOTNET_DIR [--gatekeeper-layout]
     vendor_bundle.py strip --root R --exe-dir E --share S
-    vendor_bundle.py check --root R --exe-dir E --share S [--absent]
+    vendor_bundle.py check --root R --exe-dir E --share S [--absent | --gatekeeper-layout]
     vendor_bundle.py installer-license OUT [--check]
 
 R holds LICENSE and THIRD-PARTY-NOTICES.txt, E the FASTag executable, S
@@ -33,8 +33,23 @@ installer-license: writes the licence page of the Windows installer and the
   differs from what it would write.
 check: the state `add` leaves (or, with --absent, the one `strip` leaves);
   exits 1 on the first failure.
+
+--gatekeeper-layout (the macOS CLI bundle): the runtime's
+  framework directory dotnet/shared/Microsoft.NETCore.App becomes a relative
+  symlink to dotnet/netcore-app, where the files really are. hostfxr still
+  finds the framework by its name; the real path of every file in it no
+  longer has a component ending in ".App". macOS takes a directory named
+  *.app (any case) for an application bundle: when a quarantined dylib in it
+  is loaded (a Homebrew cask install, a DMG copied in the Finder, a tarball
+  from a browser), Gatekeeper assesses that "bundle" instead of the notarized
+  dylib, finds no bundle signature, refuses the load ("library load
+  disallowed by system policy") and offers to move Microsoft.NETCore.App to
+  the Trash. The desktop app keeps the plain layout (its staging copies with
+  -L): there Gatekeeper assesses the whole signed FASTag.app. check then
+  also refuses any real directory with a bundle extension in the bundle.
 """
 import argparse
+import os
 import re
 import shutil
 import sys
@@ -44,6 +59,15 @@ REPO = Path(__file__).resolve().parent.parent
 THERMO_COPYRIGHT = "RawFileReader reading tool. Copyright \u00a9 2016 by Thermo Fisher Scientific, Inc. All rights reserved."
 BEGIN = "=== vendor readers (vendor_bundle.py) ==="
 END = "=== end of vendor readers ==="
+FX = "Microsoft.NETCore.App"
+# Where the framework's files are in a --gatekeeper-layout bundle (no
+# bundle extension anywhere in the path; see the module docstring).
+GK_REAL = "netcore-app"
+# Directory extensions macOS treats as bundles (lower case; matched without
+# regard to case, as APFS and LaunchServices do).
+BUNDLE_EXTS = {".app", ".framework", ".bundle", ".plugin", ".appex", ".xpc", ".kext",
+               ".systemextension", ".prefpane", ".qlgenerator", ".mdimporter", ".saver",
+               ".component", ".driver", ".dext"}
 
 
 def thermo_terms(root: Path, exe_rel: str) -> str:
@@ -102,6 +126,9 @@ def add(a) -> None:
     shutil.copytree(rt, dst, symlinks=False)
     for muxer in ("dotnet", "dotnet.exe"):
         (dst / muxer).unlink(missing_ok=True)
+    size = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
+    if a.gatekeeper_layout:
+        gatekeeper_layout(dst)
     lic = root / "LICENSES"
     lic.mkdir(exist_ok=True)
     shutil.copy2(share / "LICENSES" / "ThermoRawFileReader-License.doc", lic / "ThermoRawFileReader-License.doc")
@@ -117,9 +144,39 @@ def add(a) -> None:
     body = body.rstrip("\n") + "\n\n" + "\n\n".join(
         [BEGIN, thermo_terms(root, exe_rel), DOTNET_NOTICE, opentims_notice(), END]) + "\n"
     p.write_text(body, encoding="utf-8")
-    size = sum(f.stat().st_size for f in dst.rglob("*") if f.is_file())
     print(f"vendor readers added to {root}: .NET runtime {dst} ({size / 1e6:.1f} MB), "
           f"licences in {lic}, notices in {p.name}")
+
+
+def gatekeeper_layout(dotnet: Path) -> None:
+    fx = dotnet / "shared" / FX
+    real = dotnet / GK_REAL
+    if fx.is_symlink() or not fx.is_dir():
+        die(f"{fx} is not the runtime's framework directory")
+    if real.exists():
+        die(f"{real} exists already")
+    fx.rename(real)
+    fx.symlink_to(Path("..") / GK_REAL, target_is_directory=True)
+    print(f"Gatekeeper layout: {fx} -> {fx.readlink()}")
+
+
+def check_gatekeeper_layout(root: Path, exe: Path) -> None:
+    fx = exe / "dotnet" / "shared" / FX
+    real = exe / "dotnet" / GK_REAL
+    if not fx.is_symlink():
+        die(f"{fx} is not a symlink: a quarantined install cannot load the runtime (see --gatekeeper-layout)")
+    if str(fx.readlink()) != str(Path("..") / GK_REAL):
+        die(f"{fx} points to {fx.readlink()}, not ../{GK_REAL}")
+    if real.is_symlink() or not real.is_dir() or fx.resolve() != real.resolve():
+        die(f"{fx} does not resolve to the directory {real}")
+    # os.walk lists a symlink to a directory among the directories but does
+    # not descend into it: the one symlink above is the only allowed match.
+    for top in {root.resolve(), exe.resolve()}:
+        for dirpath, dirnames, _ in os.walk(top):
+            for n in dirnames:
+                q = Path(dirpath) / n
+                if q.suffix.lower() in BUNDLE_EXTS and not q.is_symlink():
+                    die(f"{q} has a bundle extension: macOS would assess it as a bundle, not the code in it")
 
 
 def strip(a) -> None:
@@ -176,6 +233,11 @@ def check(a) -> None:
         die(f"no usable .NET runtime in {exe / 'dotnet'} (hostfxr: {len(fxr)}, CoreLib: {len(core)})")
     if not (exe / "dotnet" / "LICENSE.txt").is_file():
         die(f"{exe / 'dotnet' / 'LICENSE.txt'} is missing")
+    if a.gatekeeper_layout:
+        check_gatekeeper_layout(root, exe)
+    elif (exe / "dotnet" / GK_REAL).exists():
+        die(f"{exe / 'dotnet' / GK_REAL} exists in a bundle checked without --gatekeeper-layout: "
+            "copy the runtime with the symlink resolved and without that directory")
     print(f"{root}: Thermo reader, its licence and notices, and the .NET runtime "
           f"{core[0].parent.name} present")
 
@@ -210,6 +272,7 @@ def main() -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--runtime")
     ap.add_argument("--absent", action="store_true")
+    ap.add_argument("--gatekeeper-layout", action="store_true")
     a = ap.parse_args()
     if a.cmd == "installer-license":
         if not a.out:
