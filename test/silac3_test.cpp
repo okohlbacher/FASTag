@@ -1,0 +1,330 @@
+// -label_format 3 (1.17 silac3): SILAC from MS1 precursor pairs.
+//
+// Synthetic MS1 scans (averagine envelopes eluting as Gaussian peaks), one
+// rule each (src/SilacPairs.h):
+//   1. a light/heavy Lys8 pair is found from either form's MS2 and counted
+//      once, with its heavy intensity fraction;
+//   2. Arg6 sits exactly on the light form's M+6 isotope: the averagine tail of
+//      an unlabelled peptide is not a partner;
+//   3. a constant background ion is no feature (it does not elute as a peak);
+//   4. a partner that does not co-elute is no partner;
+//   5. Lys4 n = 2 (8.0502 Da) next to a Lys8 partner (8.0142 Da): the stronger
+//      fit takes it;
+//   6. on ion-mobility MS1 a partner at another 1/K0 is no partner;
+//   7. a partner at a decoy shift counts as a decoy pair only;
+//   8. 1+ precursors are not looked up;
+//   9. the call: pairs, decoy ratio, excess rate, few features, no MS1, and
+//      heavy-only by tag ends for an unaliased label only.
+// Synthetic evidence pins the rules; it does not choose a default.
+//
+// Copyright (c) 2026 Oliver Kohlbacher and contributors
+// SPDX-License-Identifier: MIT
+#include "SilacPairs.h"
+
+#include <OpenMS/CONCEPT/Constants.h>
+
+#include <algorithm>
+#include <cmath>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace SP = FASTag::SilacPairs;
+namespace D = FASTag::Digest;
+
+static int failures = 0;
+static void check(bool ok, const std::string& what)
+{
+  if (!ok) { std::cerr << "FAIL: " << what << "\n"; ++failures; }
+}
+static std::string value(const std::vector<D::Row>& rows, const std::string& section, const std::string& key)
+{
+  for (const D::Row& r : rows)
+    if (r.section == section && r.key == key) return r.value;
+  return "<missing " + section + " " + key + ">";
+}
+
+static const double PROTON = OpenMS::Constants::PROTON_MASS_U;
+
+/// One envelope in the synthetic run.
+struct Env
+{
+  double mass;     ///< neutral monoisotopic mass
+  int z;
+  double apex_rt;  ///< s; < 0: constant (background)
+  double height;
+  double im = -1;  ///< 1/K0, < 0: none
+  double sigma = 6.0;
+};
+
+struct Scan
+{
+  double rt;
+  std::vector<double> mz;
+  std::vector<float> in, im;
+};
+
+/// Scans every 2 s from 60 to 140 s.
+static std::vector<Scan> run(const std::vector<Env>& envs, bool with_im)
+{
+  std::vector<Scan> out;
+  for (double rt = 60; rt <= 140; rt += 2)
+  {
+    struct P { double mz; float in, im; };
+    std::vector<P> ps;
+    for (const Env& e : envs)
+    {
+      const double h = e.apex_rt < 0 ? e.height : e.height * std::exp(-0.5 * std::pow((rt - e.apex_rt) / e.sigma, 2));
+      if (h < 1) continue;
+      double norm = 0;
+      for (int k = 0; k < 8; ++k) norm += SP::averagineRatio(e.mass, k);
+      for (int k = 0; k < 8; ++k)
+        ps.push_back({(e.mass + k * SP::C13_DELTA) / e.z + PROTON, static_cast<float>(h * SP::averagineRatio(e.mass, k) / norm),
+                      static_cast<float>(e.im)});
+    }
+    std::sort(ps.begin(), ps.end(), [](const P& a, const P& b) { return a.mz < b.mz; });
+    Scan s;
+    s.rt = rt;
+    for (const P& p : ps)
+    {
+      s.mz.push_back(p.mz);
+      s.in.push_back(p.in);
+      s.im.push_back(p.im);
+    }
+    if (!with_im) s.im.clear();
+    out.push_back(std::move(s));
+  }
+  return out;
+}
+
+static SP::Query query(double mass, int z, double rt, double im = -1, std::uint8_t ends = 0)
+{
+  SP::Query q;
+  q.mz = mass / z + PROTON;
+  q.z = z;
+  q.rt = rt;
+  q.im = im;
+  q.ends = ends;
+  return q;
+}
+
+static std::vector<SP::Evaluated> find(const std::vector<Env>& envs, const std::vector<SP::Query>& qs, const SP::Settings& s,
+                                       bool with_im = false)
+{
+  SP::Finder f(qs, s);
+  for (const Scan& sc : run(envs, with_im))
+    f.addMs1(sc.rt, sc.mz.data(), sc.in.data(), sc.im.empty() ? nullptr : sc.im.data(), sc.mz.size());
+  f.finish();
+  return f.evaluated();
+}
+
+/// The matches of evaluation @p e as "label n sign kind" strings.
+static std::vector<std::string> matches(const SP::Evaluated& e, const SP::Settings& s)
+{
+  const auto sh = SP::shifts(s.decoy_offset);
+  std::vector<std::string> out;
+  for (const SP::Match& m : e.matches)
+  {
+    const SP::Shift& f = sh[static_cast<std::size_t>(m.shift)];
+    out.push_back(std::string(SP::labels()[static_cast<std::size_t>(f.label)].name) + " " + std::to_string(f.n) + " " +
+                  (f.sign > 0 ? "+" : "-") + " " + std::to_string(f.kind));
+  }
+  return out;
+}
+
+static bool has(const std::vector<std::string>& v, const std::string& x) { return std::find(v.begin(), v.end(), x) != v.end(); }
+
+int main()
+{
+  SP::Settings s;
+  const double LYS8 = 8.014199, ARG6 = 6.020129, LYS4 = 4.025107;
+
+  // averagine sanity
+  check(std::fabs(SP::averagineRatio(1000, 1) - 0.55) < 0.1, "averagine M+1/M0 at 1000 Da about 0.55");
+  check(SP::averagineRatio(3000, 6) > SP::averagineRatio(1500, 6), "the M+6 tail grows with mass");
+  check(SP::averagineRatio(2000, 0) == 1.0, "ratio 0 is 1");
+
+  // 1. Lys8 pair, 1:1, z = 2, found from the light and from the heavy MS2, counted once.
+  {
+    const double M = 1600.8;
+    const std::vector<Env> envs{{M, 2, 100, 1e7}, {M + LYS8, 2, 100, 1e7}};
+    const auto ev = find(envs, {query(M, 2, 98, -1, SP::END_K), query(M + LYS8, 2, 101)}, s);
+    check(ev.size() == 2, "two evaluations");
+    check(ev[0].feature && ev[1].feature, "both precursors are features");
+    const auto m0 = matches(ev[0], s), m1 = matches(ev[1], s);
+    check(has(m0, "Lys8 1 + 0"), "light MS2: Lys8 partner above");
+    check(has(m1, "Lys8 1 - 0"), "heavy MS2: Lys8 partner below");
+    check(!has(m0, "Lys4 2 + 0"), "light MS2: Lys4 n=2 (0.036 Da away) does not take the Lys8 partner");
+    check(m0.size() == 1 && m1.size() == 1, "one match each (no decoy, no other label)");
+    SP::Settings s1 = s;
+    s1.features_min = 1;
+    s1.pairs_min = 1;
+    const SP::Call c = SP::summarise(ev, s1, nullptr);
+    check(c.features == 2, "two distinct features (light and heavy)");
+    check(c.labels[2].pairs == 1, "the pair counts once");
+    check(std::fabs(c.labels[2].heavy_fraction - 0.5) < 0.05, "heavy fraction about 0.5 for 1:1");
+    check(c.labels[2].ends_agree == 1, "the light MS2 ends in K: agrees with Lys8");
+    check(c.labels[2].call == "present" && c.labels[2].basis == "ms1_pairs", "Lys8 present by MS1 pairs");
+    check(c.labels[0].pairs == 0 && c.labels[1].pairs == 0 && c.labels[3].pairs == 0, "no other label");
+    check(c.called && c.silac == "Lys8", "run call Lys8");
+  }
+
+  // 2. Arg6 = exactly the light M+6: an unlabelled 4 kDa peptide's tail is no partner.
+  {
+    const double M = 4000.1;
+    const auto ev = find({{M, 3, 100, 1e8}}, {query(M, 3, 100)}, s);
+    check(ev[0].feature, "large peptide is a feature");
+    const auto m = matches(ev[0], s);
+    check(!has(m, "Arg6 1 + 0"), "M+6 isotope is not an Arg6 partner");
+    check(!has(m, "Lys4 1 + 0"), "M+4 isotope is not a Lys4 partner");
+    // A real Arg6 partner (1:1) on top of the tail is found; at 1:2 it is not (the tail rule is conservative).
+    const auto ev2 = find({{M, 3, 100, 1e8}, {M + ARG6, 3, 100, 1e8}}, {query(M, 3, 100)}, s);
+    check(has(matches(ev2[0], s), "Arg6 1 + 0"), "a real Arg6 partner on the tail is found");
+  }
+
+  // 3. A constant background ion is no feature.
+  {
+    const double M = 1200.6;
+    const auto ev = find({{M, 2, -1, 1e7}, {M + LYS8, 2, -1, 1e7}}, {query(M, 2, 100)}, s);
+    check(!ev[0].feature, "a constant ion is not a feature");
+    check(ev[0].matches.empty(), "and has no partner");
+  }
+
+  // 4. No co-elution: the partner elutes 30 s later.
+  {
+    const double M = 1400.7;
+    const auto ev = find({{M, 2, 100, 1e7}, {M + LYS8, 2, 130, 1e7}}, {query(M, 2, 100)}, s);
+    check(ev[0].feature && !has(matches(ev[0], s), "Lys8 1 + 0"), "a partner that does not co-elute is no partner");
+  }
+
+  // 5. Lys4 n = 2 only: found as Lys4 n=2, not as Lys8.
+  {
+    const double M = 1800.9;
+    const auto ev = find({{M, 2, 100, 1e7}, {M + 2 * LYS4, 2, 100, 1e7}}, {query(M, 2, 100)}, s);
+    const auto m = matches(ev[0], s);
+    check(has(m, "Lys4 2 + 0") && !has(m, "Lys8 1 + 0"), "2 x Lys4 is Lys4 n=2, not Lys8");
+  }
+
+  // 6. Ion mobility: a partner at another 1/K0 is no partner; at the same, it is.
+  {
+    const double M = 1500.75;
+    const auto ev = find({{M, 2, 100, 1e7, 0.95}, {M + LYS8, 2, 100, 1e7, 1.10}}, {query(M, 2, 100, 0.95)}, s, true);
+    check(ev[0].feature && ev[0].matches.empty(), "partner 0.15 V s/cm2 away is no partner");
+    const auto ev2 = find({{M, 2, 100, 1e7, 0.95}, {M + LYS8, 2, 100, 1e7, 0.955}}, {query(M, 2, 100, 0.95)}, s, true);
+    check(has(matches(ev2[0], s), "Lys8 1 + 0"), "partner at the same 1/K0 is found");
+  }
+
+  // 7. A partner at a decoy shift is a decoy pair.
+  {
+    const double M = 1300.65;
+    const auto ev = find({{M, 2, 100, 1e7}, {M + LYS8 + s.decoy_offset, 2, 100, 1e7}}, {query(M, 2, 100)}, s);
+    const auto m = matches(ev[0], s);
+    check(has(m, "Lys8 1 + 2") && !has(m, "Lys8 1 + 0"), "a partner at Lys8 + decoy offset is the upper decoy");
+    SP::Settings s1 = s;
+    s1.features_min = 1;
+    const SP::Call c = SP::summarise(ev, s1, nullptr);
+    check(c.labels[2].pairs == 0 && std::fabs(c.labels[2].decoys - 0.5) < 1e-9, "decoys are the mean of the two decoy shifts");
+  }
+
+  // 8. 1+ precursors are not looked up.
+  {
+    const double M = 900.4;
+    SP::Finder f({query(M, 1, 100), query(M, 2, 100)}, s);
+    check(f.lowCharge() == 1, "one 1+ query left out");
+  }
+
+  // 9. The call rules on synthetic evaluations.
+  {
+    auto mk = [](std::size_t features, std::size_t pairs, std::size_t decoys, int label, std::size_t ends_k = 0,
+                 std::size_t ends_r = 0) {
+      std::vector<SP::Evaluated> ev;
+      const auto sh = SP::shifts(0.08);
+      auto shift_of = [&](int kind) {
+        for (int k = 1; k < SP::NUM_SHIFTS; ++k)
+          if (sh[static_cast<std::size_t>(k)].label == label && sh[static_cast<std::size_t>(k)].n == 1 &&
+              sh[static_cast<std::size_t>(k)].sign == 1 && sh[static_cast<std::size_t>(k)].kind == kind)
+            return k;
+        return 0;
+      };
+      for (std::size_t i = 0; i < features; ++i)
+      {
+        SP::Evaluated e;
+        e.feature = true;
+        e.z = 2;
+        e.mono = 400.0 + static_cast<double>(i);  // all distinct
+        e.rt = 100;
+        if (i < pairs) e.matches.push_back({shift_of(0), e.mono, 1.0, 1.0});
+        if (i < ends_k) e.ends = SP::END_K;
+        else if (i < ends_k + ends_r) e.ends = SP::END_R;
+        if (i >= features - decoys) e.matches.push_back({shift_of(1), e.mono, 1.0, 1.0});
+        ev.push_back(e);
+      }
+      return ev;
+    };
+    SP::Settings sc;
+    {
+      const SP::Call c = SP::summarise(mk(1000, 60, 20, 3), sc, nullptr);  // decoys = 10 (mean)
+      check(c.labels[3].call == "present", "Arg10: 60 pairs, 10 decoys, rate 0.05: present");
+    }
+    {
+      const SP::Call c = SP::summarise(mk(1000, 60, 40, 3), sc, nullptr);  // decoys = 20
+      check(c.labels[3].call == "present", "decoy ratio exactly 3: present");
+      const SP::Call c2 = SP::summarise(mk(1000, 60, 42, 3), sc, nullptr);  // decoys = 21
+      check(c2.labels[3].call == "not_detected", "decoy ratio below 3: not detected");
+    }
+    // Tag ends: Arg10 pairs whose spectra end mostly in K are not Arg10.
+    {
+      const SP::Call c = SP::summarise(mk(1000, 60, 0, 3, 30, 30), sc, nullptr);
+      check(c.labels[3].ends_check == "fail" && c.labels[3].call == "not_detected", "Arg10 pairs ending half in K: not detected");
+      const SP::Call c2 = SP::summarise(mk(1000, 60, 0, 3, 5, 30), sc, nullptr);
+      check(c2.labels[3].ends_check == "pass" && c2.labels[3].call == "present", "Arg10 pairs ending 30/35 in R: present");
+      const SP::Call c3 = SP::summarise(mk(1000, 60, 0, 3, 10, 5), sc, nullptr);
+      check(c3.labels[3].ends_check == "few" && c3.labels[3].call == "present", "15 ends: not checked, present");
+    }
+    {
+      const SP::Call c = SP::summarise(mk(5000, 30, 0, 3), sc, nullptr);  // rate 0.006
+      check(c.labels[3].call == "not_detected", "rate below 0.01: not detected");
+    }
+    {
+      const SP::Call c = SP::summarise(mk(1000, 19, 0, 3), sc, nullptr);
+      check(c.labels[3].call == "not_detected", "19 pairs: not detected");
+    }
+    {
+      const SP::Call c = SP::summarise(mk(150, 60, 0, 3), sc, nullptr);
+      check(!c.called && c.reason == "few_features" && c.labels[3].call == "not_assessable", "150 features: no call");
+    }
+    // Heavy only by tag ends: Lys8 (unaliased) yes, Arg10 (aliased A+L) never.
+    {
+      D::Silac2Call e2;
+      for (int l = 0; l < 4; ++l) e2.labels[static_cast<std::size_t>(l)].call = "not_detected";
+      e2.labels[2].call = "present";
+      e2.labels[2].share = 0.95;
+      e2.labels[2].ci = {0.9, 0.98};
+      e2.labels[3].call = "present";
+      e2.labels[3].share = 0.99;
+      e2.labels[3].ci = {0.95, 1.0};
+      e2.labels[3].alias = "AL";
+      const SP::Call c = SP::summarise(mk(1000, 0, 0, 2), sc, &e2);
+      check(c.labels[2].call == "present" && c.labels[2].basis == "tag_ends", "Lys8 heavy only by tag ends");
+      check(c.labels[3].call == "not_detected", "Arg10 never by tag ends (A+L alias)");
+      e2.labels[2].share = 0.7;
+      const SP::Call c2 = SP::summarise(mk(1000, 0, 0, 2), sc, &e2);
+      check(c2.labels[2].call == "not_detected", "tag-end share 0.7 is not heavy only");
+    }
+    {
+      const SP::Call c = SP::noMs1("mgf_input");
+      const auto r = SP::rows(c, sc);
+      check(value(r, "silac3", "status") == "no_call" && value(r, "silac3", "reason") == "no_ms1", "no MS1: no_call no_ms1");
+      check(value(r, "ms1pair", "Lys8.call") == "not_assessable", "no MS1: labels not assessable");
+      check(value(r, "ms1pair", "format") == "3", "format row");
+    }
+  }
+
+  if (failures)
+  {
+    std::cerr << failures << " failure(s)\n";
+    return 1;
+  }
+  std::cout << "silac3_test: all checks passed\n";
+  return 0;
+}

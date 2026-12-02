@@ -1327,7 +1327,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
   label_format: {
     hidden: 'experimental CLI-only label report format (not validated on held-out data)',
     help: {
-      text: 'Format 2 adds the tag-end routes, their dipeptide aliases and one call per SILAC label to the label report. Experimental; the app writes format 1.'
+      text: 'Format 2 adds the tag-end routes, their dipeptide aliases and one call per SILAC label to the label report; format 3 adds SILAC pairs found in MS1 at the MS2 precursors. Experimental; the app writes format 1.'
     }
   },
   dump_spectrum: {

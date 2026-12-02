@@ -424,10 +424,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerStringOption_("label_format", "<n>", "1",
                         "Format of -label_out: '1' (1.16) or '2', which appends the y1-anchored and reversed-b "
                         "routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L) and a call per SILAC "
-                        "label (Lys4, Arg6, Lys8, Arg10) with a Wilson 95% interval. Experimental, not validated "
-                        "on held-out data",
+                        "label (Lys4, Arg6, Lys8, Arg10) with a Wilson 95% interval; '3' appends to that SILAC "
+                        "pairs of MS1 isotope envelopes at the MS2 precursors (n x the label mass / charge, "
+                        "co-eluting, same shape and ion mobility) with decoy shifts and a call per label. "
+                        "Experimental, not validated on held-out data",
                         false, true);
-  setValidStrings_("label_format", ListUtils::create<std::string>("1,2"));
+  setValidStrings_("label_format", ListUtils::create<std::string>("1,2,3"));
   // 1.14: -label_call_min_tags removed (0 failed its held-out test); 175 is a constant again.
   registerIntOption_("label_call_min_tags", "<n>", 175, REMOVED_HELP, false, true);
   registerDoubleOption_("massgap_window", "<Da>", 0.02,

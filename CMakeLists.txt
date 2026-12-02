@@ -98,13 +98,16 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 # ---- 1.16: core sources ----
 # Bruker timsTOF input through OpenMS's BrukerTimsFile (WITH_OPENTIMS).
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
+# ---- 1.17 silac3: core sources ----
+# -label_format 3: SILAC from MS1 precursor pairs.
+set(FASTAG_CORE_SOURCES_SILAC3 src/SilacPairs.cpp)
 # ---- 1.16 QC: core sources ----
 set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
 set(FASTAG_CORE_SOURCES_TERM src/Terminus.cpp)
 add_library(fastag_core STATIC ${FASTAG_CORE_SOURCES}
             ${FASTAG_CORE_SOURCES_E} ${FASTAG_CORE_SOURCES_A} ${FASTAG_CORE_SOURCES_D} ${FASTAG_CORE_SOURCES_F}
-            ${FASTAG_CORE_SOURCES_113} ${FASTAG_CORE_SOURCES_116} ${FASTAG_CORE_SOURCES_QC}
+            ${FASTAG_CORE_SOURCES_113} ${FASTAG_CORE_SOURCES_116} ${FASTAG_CORE_SOURCES_SILAC3} ${FASTAG_CORE_SOURCES_QC}
             ${FASTAG_CORE_SOURCES_TERM})
 target_include_directories(fastag_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
@@ -437,7 +440,7 @@ if(FASTAG_BUILD_TESTS)
   # ---- subsumed tags and terminal anchors: unit tests ----
   set(FASTAG_UNIT_TESTS_TERM subsume_test terminus_test)
   # ---- 1.17 silac2 (-label_format 2): unit tests ----
-  set(FASTAG_UNIT_TESTS_SILAC2 silac2_test)
+  set(FASTAG_UNIT_TESTS_SILAC2 silac2_test silac3_test)  # 1.17 silac3 (-label_format 3) too
   foreach(t ${FASTAG_UNIT_TESTS} ${FASTAG_UNIT_TESTS_E} ${FASTAG_UNIT_TESTS_A} ${FASTAG_UNIT_TESTS_D} ${FASTAG_UNIT_TESTS_F} ${FASTAG_UNIT_TESTS_113}
             ${FASTAG_UNIT_TESTS_B113_MSFRAGGER} ${FASTAG_UNIT_TESTS_DIGQUAL} ${FASTAG_UNIT_TESTS_TERM} ${FASTAG_UNIT_TESTS_SILAC2})
     add_executable(${t} test/${t}.cpp)

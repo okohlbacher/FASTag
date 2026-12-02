@@ -8,6 +8,9 @@
 
 #include "FASTagTool.h"
 #include "Terminus.h"
+#include "SilacPairs.h"
+
+#include <sstream>
 
 #include <future>
 #include <tuple>
@@ -1533,7 +1536,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return ILLEGAL_PARAMETERS;
   }
   digest_settings.silac_min = getIntOption_("digest_silac_min");
-  digest_settings.label_format = getStringOption_("label_format") == "2" ? 2 : 1;  // 1.17 silac2
+  {
+    // 1.17 silac2 (format 2) and silac3 (format 3: format 2 plus MS1 precursor pairs)
+    const std::string lf = getStringOption_("label_format");
+    digest_settings.label_format = lf == "3" ? 3 : lf == "2" ? 2 : 1;
+  }
+  const bool silac3_on = label_on && digest_settings.label_format == 3;
   digest_settings.low_resolution = !p.tol_ppm;
   FD::ModelTable protease_models;
   const std::string digest_models = getStringOption_("digest_models");
@@ -3712,6 +3720,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     MSSpectrum ms1;
     size_t ms1_lo = 1, ms1_hi = 0;
     bool ms1_has = false;
+    // -label_format 3 (SilacPairs): the MS2 precursors, and the MS1 spectra (retention time, index).
+    std::vector<FASTag::SilacPairs::Query> s3q;
+    size_t s3_no_charge = 0;
+    std::vector<std::pair<double, size_t>> s3_ms1;
   };
   std::vector<PerThread> per_thread(static_cast<size_t>(std::max(1, omp_get_max_threads())));
   for (PerThread& q : per_thread)
@@ -3782,6 +3794,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     /// the census takes it (Census::bestTag); infinity when none.
     double qc_best_e = std::numeric_limits<double>::infinity();
     std::string qc_best_tag;
+    /// -label_format 3: the counted tags' K/R ends (SilacPairs::EndFlags).
+    std::uint8_t s3_ends = 0;
   };
 
   // 1.13 -check_header_charge: the MS1 scan before spectrum @p index, at
@@ -4313,6 +4327,20 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         if (tag_cz) pt.digest.add(t.nterm_mass, t.cterm_mass, FASTag::baseSequence(t.seq), cz_pair.reversedOffset());
         else pt.digest.add(t.nterm_mass, t.cterm_mass, FASTag::baseSequence(t.seq));
+        // -label_format 3: which residue the spectrum's tags end in (y route:
+        // cterm_mass; b route: nterm_mass less H2O). K, K+4, K+8; R, R+6.
+        // R+10 is left out: its end mass is A+L less H2O as well.
+        if (silac3_on && !tag_cz)
+        {
+          static const double H2O = EmpiricalFormula("H2O").getMonoWeight();
+          const auto& k2 = FASTag::Digest::silac2Keys();
+          const double w = digest_settings.window;
+          auto at = [&](std::size_t k) {
+            return std::fabs(t.cterm_mass - k2[k].mass) <= w || std::fabs(t.nterm_mass - H2O - k2[k].mass) <= w;
+          };
+          if (at(0) || at(1) || at(2)) res.s3_ends |= FASTag::SilacPairs::END_K;
+          if (at(3) || at(4)) res.s3_ends |= FASTag::SilacPairs::END_R;
+        }
         // 1.16.3: a tag of a spectrum tagged at a Da tolerance (an ion-trap
         // MS2 under -tolerance_by_analyzer on); FD::reportSettings() reads it.
         if (!params_of(t.ion_series, spec_itms).front().tol_ppm) ++pt.digest.tags_da;
@@ -5140,6 +5168,30 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (mzpeak_out && spec.getMSLevel() == 2 && spec.containsIMData()) throw IonMobilityRefused{};
       const Clock::time_point tb = timing ? Clock::now() : ta;
       SpecResult result = tag_one(spec, tid, static_cast<size_t>(i));
+      if (silac3_on)  // -label_format 3: the MS2 precursors and the MS1 spectra
+      {
+        PerThread& q3 = per_thread[tid];
+        if (spec.getMSLevel() == 1) q3.s3_ms1.emplace_back(spec.getRT(), static_cast<size_t>(i));
+        else if (spec.getMSLevel() == 2 && !spec.getPrecursors().empty())
+        {
+          const Precursor& pc = spec.getPrecursors().front();
+          if (pc.getCharge() > 0 && std::isfinite(pc.getMZ()) && pc.getMZ() > 0)
+          {
+            FASTag::SilacPairs::Query sq;
+            sq.mz = pc.getMZ();
+            sq.z = pc.getCharge();
+            sq.rt = spec.getRT();
+            if (spec.getDriftTime() != IMTypes::DRIFTTIME_NOT_SET && spec.getDriftTimeUnit() == DriftTimeUnit::VSSC &&
+                spec.getDriftTime() > 0)
+              sq.im = spec.getDriftTime();
+            else if (pc.getDriftTime() > 0 && pc.getDriftTimeUnit() == DriftTimeUnit::VSSC)
+              sq.im = pc.getDriftTime();
+            sq.ends = result.s3_ends;
+            q3.s3q.push_back(sq);
+          }
+          else ++q3.s3_no_charge;
+        }
+      }
       if (qc)  // -qc_out (1.16): metadata of every spectrum read, the MS2 as read
       {
         qc->scan(tid, static_cast<size_t>(i), spec);
@@ -5289,6 +5341,149 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     drop_partial();
     std::rethrow_exception(write_failed);
+  }
+
+  // ---- 1.17 silac3: -label_format 3, the MS1 pass (SilacPairs) ----
+  // After the tagging loop, with its readers: the MS1 spectra in retention
+  // time order past the MS2 precursors. Bruker runs stream their MS1 frames
+  // in a read of their own (the loop loaded MS2 only). Only -label_out reads it.
+  namespace SP = FASTag::SilacPairs;
+  const SP::Settings s3_settings = [] {
+    SP::Settings st;
+    st.keep_candidates = std::getenv("FASTAG_SILAC3_DUMP") != nullptr;
+    // Development only (not an interface): FASTAG_SILAC3_SET="key=value,..."
+    // overrides the numeric constants for tuning on development data.
+    if (const char* ov = std::getenv("FASTAG_SILAC3_SET"))
+    {
+      std::stringstream ss(ov);
+      std::string kv;
+      while (std::getline(ss, kv, ','))
+      {
+        const auto eq = kv.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string k = kv.substr(0, eq);
+        const double v = std::atof(kv.c_str() + eq + 1);
+        if (k == "z_min") st.z_min = static_cast<int>(v);
+        else if (k == "ppm") st.ppm = v;
+        else if (k == "rt_window") st.rt_window = v;
+        else if (k == "im_window") st.im_window = v;
+        else if (k == "decoy_offset") st.decoy_offset = v;
+        else if (k == "cos_min") st.cos_min = v;
+        else if (k == "corr_min") st.corr_min = v;
+        else if (k == "scans_min") st.scans_min = static_cast<int>(v);
+        else if (k == "tail_factor") st.tail_factor = v;
+        else if (k == "pre_max") st.pre_max = v;
+        else if (k == "peak_ratio") st.peak_ratio = v;
+        else if (k == "crosstalk_da") st.crosstalk_da = v;
+        else if (k == "pairs_min") st.pairs_min = static_cast<std::size_t>(v);
+        else if (k == "decoy_ratio") st.decoy_ratio = v;
+        else if (k == "rate_min") st.rate_min = v;
+        else if (k == "ends_min") st.ends_min = static_cast<std::size_t>(v);
+        else if (k == "ends_agree_min") st.ends_agree_min = v;
+        else OPENMS_LOG_WARN << "FASTAG_SILAC3_SET: unknown key " << k << std::endl;
+      }
+    }
+    return st;
+  }();
+  std::vector<SP::Evaluated> s3_ev;
+  SP::Call s3_head;  // queries, no_charge, ms1, ms1_im, ms1_source
+  bool s3_ms1_read = false;
+  if (silac3_on)
+  {
+    const auto t_s3 = Clock::now();
+    std::vector<SP::Query> qs;
+    std::vector<std::pair<double, size_t>> ms1_idx;
+    for (PerThread& pt : per_thread)
+    {
+      qs.insert(qs.end(), pt.s3q.begin(), pt.s3q.end());
+      s3_head.no_charge += pt.s3_no_charge;
+      ms1_idx.insert(ms1_idx.end(), pt.s3_ms1.begin(), pt.s3_ms1.end());
+      std::vector<SP::Query>().swap(pt.s3q);
+      std::vector<std::pair<double, size_t>>().swap(pt.s3_ms1);
+    }
+    std::sort(ms1_idx.begin(), ms1_idx.end());
+    const size_t n_queries = qs.size();
+    SP::Finder finder(std::move(qs), s3_settings);
+    s3_head.low_charge = finder.lowCharge();
+    s3_head.queries = n_queries - s3_head.low_charge;
+    std::vector<double> f_mz;
+    std::vector<float> f_in, f_im;
+    std::vector<size_t> f_ord;
+    auto feed = [&](const MSSpectrum& sp)
+    {
+      const size_t n = sp.size();
+      const float* imv = nullptr;
+      const OpenMS::DataArrays::FloatDataArray* ima = nullptr;
+      if (sp.containsIMData())
+      {
+        const auto imd = sp.getIMData();
+        if (imd.second == DriftTimeUnit::VSSC && sp.getFloatDataArrays()[imd.first].size() == n)
+          ima = &sp.getFloatDataArrays()[imd.first];
+      }
+      f_ord.resize(n);
+      for (size_t k = 0; k < n; ++k) f_ord[k] = k;
+      if (!sp.isSorted())
+        std::stable_sort(f_ord.begin(), f_ord.end(), [&](size_t a, size_t b) { return sp[a].getMZ() < sp[b].getMZ(); });
+      f_mz.resize(n);
+      f_in.resize(n);
+      if (ima) f_im.resize(n);
+      for (size_t k = 0; k < n; ++k)
+      {
+        f_mz[k] = sp[f_ord[k]].getMZ();
+        f_in[k] = sp[f_ord[k]].getIntensity();
+        if (ima) f_im[k] = (*ima)[f_ord[k]];
+      }
+      if (ima) imv = f_im.data();
+      finder.addMs1(sp.getRT(), f_mz.data(), f_in.data(), imv, n);
+    };
+    if (bruker_in)
+    {
+      s3_head.ms1_source = "bruker_ms1_frames";
+      FASTag::Bruker::streamMs1(in, feed);
+      s3_ms1_read = true;
+    }
+    else if (mzs || mgf)
+      s3_head.ms1_source = mzs ? "mzpeak_input" : "mgf_input";  // the loop reads no MS1 from these
+    else
+    {
+      s3_head.ms1_source = vra ? "thermo_raw" : "mzml";
+      s3_ms1_read = true;
+      auto rd = [&](size_t tid, size_t j) -> MSSpectrum
+      {
+        if (freaders[tid]) return freaders[tid]->getSpectrumAnyLevel(j);
+        if (vreaders[tid]) return vreaders[tid]->getSpectrum(j);
+        if (readers[tid]) return readers[tid]->getSpectrum(j);
+        return exp[j];
+      };
+      const size_t B = static_cast<size_t>(std::max(1, read_threads)) * 4;
+      std::vector<MSSpectrum> buf;
+      for (size_t b0 = 0; b0 < ms1_idx.size(); b0 += B)
+      {
+        const size_t nb = std::min(B, ms1_idx.size() - b0);
+        buf.assign(nb, MSSpectrum());
+#pragma omp parallel for num_threads(read_threads) schedule(dynamic, 1)
+        for (SignedSize k = 0; k < static_cast<SignedSize>(nb); ++k)
+        {
+          const size_t tid = static_cast<size_t>(omp_get_thread_num());
+          try { buf[static_cast<size_t>(k)] = rd(tid, ms1_idx[b0 + static_cast<size_t>(k)].second); }
+          catch (const Exception::BaseException&) { buf[static_cast<size_t>(k)] = MSSpectrum(); }  // unreadable: no MS1 evidence
+        }
+        for (size_t k = 0; k < nb; ++k)
+        {
+          buf[k].setRT(ms1_idx[b0 + k].first);
+          feed(buf[k]);
+        }
+      }
+    }
+    finder.finish();
+    s3_head.ms1 = finder.ms1();
+    s3_head.ms1_im = finder.ms1Im();
+    s3_ev = finder.evaluated();
+    OPENMS_LOG_INFO << "SILAC MS1 pairs (-label_format 3): " << s3_head.ms1 << " MS1 spectra ("
+                    << s3_head.ms1_source << "), " << s3_head.queries << " precursors, "
+                    << secs(t_s3, Clock::now()) << " s" << std::endl;
+    if (const char* dp = std::getenv("FASTAG_SILAC3_DUMP"))
+      if (!SP::dump(dp, s3_ev, s3_settings)) OPENMS_LOG_WARN << "FASTAG_SILAC3_DUMP: cannot write " << dp << std::endl;
   }
   if (mgf)
   {
@@ -6736,6 +6931,25 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         const auto s2 = FD::silac2Rows(FD::silac2Call(tc, digest_settings), tc, digest_settings);
         rows.insert(rows.end(), s2.begin(), s2.end());
+      }
+      // ---- 1.17 silac3: -label_format 3, the format-2 rows, then the MS1 pairs ----
+      if (digest_settings.label_format == 3)
+      {
+        const FD::Silac2Call c2 = FD::silac2Call(tc, digest_settings);
+        const auto s2 = FD::silac2Rows(c2, tc, digest_settings);
+        rows.insert(rows.end(), s2.begin(), s2.end());
+        SP::Call c3 = (!s3_ms1_read || s3_head.ms1 == 0)
+                          ? SP::noMs1(s3_head.ms1_source.empty() ? "no_ms1_spectra" : s3_head.ms1_source)
+                          : SP::summarise(s3_ev, s3_settings, &c2);
+        if (s3_ms1_read && s3_head.ms1 == 0) c3.ms1_source = s3_head.ms1_source;
+        c3.queries = s3_head.queries;
+        c3.no_charge = s3_head.no_charge;
+        c3.low_charge = s3_head.low_charge;
+        c3.ms1 = s3_head.ms1;
+        c3.ms1_im = s3_head.ms1_im;
+        if (c3.ms1_source.empty()) c3.ms1_source = s3_head.ms1_source;
+        const auto s3 = SP::rows(c3, s3_settings);
+        rows.insert(rows.end(), s3.begin(), s3.end());
       }
       if (!FD::writeReport(FASTag::Outputs::stage(label_out), rows))
       {
