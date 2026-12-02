@@ -18,7 +18,7 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(c).toContain('domain')
     expect(c).not.toContain('superkingdom')
   })
-  it('renders 162 parameters and hides 38: boilerplate, options the GUI drives itself, those removed in 1.14 and shortlist_defaults of 1.15.4', () => {
+  it('renders 163 parameters and hides 38: boilerplate, options the GUI drives itself, those removed in 1.14 and shortlist_defaults of 1.15.4', () => {
     // 1.10.0 added species_evidence (rendered) to the 1.9.0 set; 1.12.0 adds
     // 64 options (8 of them #17 -search_shifts), hidden until each has its GUI design, except
     // acquisition_check: its default refuses raw DIA, so the form offers warn/off.
@@ -46,7 +46,7 @@ describe('map: param overlay vs CLI manifest', () => {
     // gaps-da adds gaps_da, rendered (Tagging, advanced).
     // 1.17 adds census_mirror_check, rendered; F5 adds recon_loc_detail, rendered (Placement, advanced).
     // gap-groups adds gap_groups, rendered (Tagging, advanced; experimental).
-    expect(RENDERED.length).toBe(162)
+    expect(RENDERED.length).toBe(163)
     // 1.13 digqual adds digest_quality, hidden as experimental.
     // TMT pseudo-residue and reporter filtering add two hidden experimental options.
     // post-1.13.1 adds search_missed_cleavages and search_nterm_acetyl (by engine), hidden.
@@ -70,7 +70,7 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(RENDERED).toContain('acquisition_check')
     expect(PARAM_BY_NAME.get('acquisition_check')?.choices).toEqual(['refuse', 'warn', 'off'])
     expect(RENDERED).toContain('recon_proteome')
-    expect(manifest.params.length).toBe(200) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget; F5: + recon_loc_detail; 1.18: + qc_psm_estimate; wave 2026-12-02: + qc_psm_estimate_v2
+    expect(manifest.params.length).toBe(201) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget; F5: + recon_loc_detail; 1.18: + qc_psm_estimate; wave 2026-12-02: + qc_psm_estimate_v2, qc_psm_calibration
   })
   it('renders or hides every parameter of the manifest once (mzpeak_read_memory hidden)', () => {
     // In addition to the pinned counts above: every manifest parameter is

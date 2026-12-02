@@ -784,12 +784,12 @@ namespace
     namespace Q = FASTag::RunQC;
     const std::string dir = std::string(FASTAG_SOURCE_DIR) + "/data/digest/";
     const Q::PsmCalibration cal = Q::loadPsmCalibration(dir + "psm_calibration_v2.tsv");
-    CHECK(cal.error.empty() && cal.model == 2 && cal.version == "psmv2-dev-20261202" && cal.classes.size() == 3,
+    CHECK(cal.error.empty() && cal.model == 2 && cal.version == "psmv2-dev-20261202-r2" && cal.classes.size() == 3,
           "shipped v2 table: %s", cal.error.c_str());
     for (const auto& k : cal.classes)
-      CHECK(!k.validated && k.sparse_peaks == 15 && k.p_sparse == 0 && std::isfinite(k.min_median_peaks) &&
-                std::isfinite(k.min_ms2_time_span) && std::isfinite(k.min_ms2),
-            "%s: v2 row", k.name.c_str());
+      CHECK(!k.validated && k.sparse_peaks == 15 && k.p_sparse == 0 && std::isfinite(k.min_tag_yield) &&
+                std::isnan(k.min_median_peaks) && std::isfinite(k.min_ms2_time_span) && std::isfinite(k.min_ms2),
+            "%s: v2 row (tag-yield limit, no peak-density limit since the v1 result)", k.name.c_str());
     CHECK(std::isnan(cal.classes[2].max_ms1_ms2) && std::isfinite(cal.classes[0].max_ms1_ms2), "timsTOF: no MS1/MS2 limit");
     CHECK(Q::loadPsmCalibration(dir + "psm_calibration.tsv").model == 1, "the v1 table stays model 1");
     // A table of round numbers.
@@ -859,12 +859,44 @@ namespace
     g.n_sparse_tagged = 5000;
     e = Q::psmEstimate(by, 1000, 400, "", false, t, g);
     CHECK(e.n_sparse == 1000 && std::abs(e.estimate - 1000 * 0.01) < 1e-9, "clamped: %g", e.estimate);
+    // kimi #215 r1: every MS2 tagged, every one "near-empty untagged": no untagged MS2 is left to be near-empty.
+    g = f;
+    g.n_sparse = 1000;
+    g.n_sparse_tagged = 0;
+    e = Q::psmEstimate(by, 1000, 1000, "", false, t, g);
+    CHECK(e.n_sparse == 0 && std::abs(e.estimate - 1000 * 0.5) < 1e-9, "clamped untagged: %g (%llu)", e.estimate,
+          static_cast<unsigned long long>(e.n_sparse));
+    // The limits checked are listed (pass text); none for a table without limits.
+    e = Q::psmEstimate(by, 1000, 400, "", false, t, f);
+    CHECK(e.qc_checked.size() == 4 && e.qc_checked[0] == "low_peak_density", "checked: %zu", e.qc_checked.size());
+    g = f;
+    g.subsampled = true;
+    CHECK(Q::psmEstimate(by, 1000, 400, "", false, t, g).qc_checked.size() == 2, "subsampled: 2 checked");
+    // The tag yield of the MS2 that are not near-empty: (n_tagged - n_sparse_tagged) / (n - n_sparse).
+    {
+      const Q::PsmCalibration ty = table("# version: t3\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\t"
+                                         "validated\tmin_tag_yield\nFTMS\t0.5\t0.2\t0\t15\t4\t0\t0.05\n");
+      CHECK(ty.error.empty() && std::abs(ty.classes[0].min_tag_yield - 0.05) < 1e-12, "tag-yield table: %s", ty.error.c_str());
+      // 400 tagged (10 near-empty) of 1000 (100 near-empty): 390 / 900 passes.
+      CHECK(Q::psmEstimate(by, 1000, 400, "", false, ty, f).qc_failure.empty(), "tag yield 0.43 passes");
+      // 55 tagged, 10 of them near-empty: 45 / 900 = 0.05 is the limit itself, passes; 54 tagged fails.
+      CHECK(Q::psmEstimate(by, 1000, 55, "", false, ty, f).qc_failure.empty(), "tag yield 0.05 = limit passes");
+      e = Q::psmEstimate(by, 1000, 54, "", false, ty, f);
+      CHECK(e.qc_failure.size() == 1 && e.qc_failure[0] == "low_tag_yield" &&
+                e.qc_detail.find("0.0488889 < 0.05") != std::string::npos,
+            "tag yield 44/900: %s", e.qc_detail.c_str());
+      Q::PsmRunFacts all = f;  // every MS2 near-empty: no yield to check
+      all.n_sparse = 1000;
+      CHECK(Q::psmEstimate(by, 1000, 54, "", false, ty, all).qc_failure.empty(), "all near-empty: not checked");
+    }
     // Limits "-" are not checked; an absent limit column neither.
     const Q::PsmCalibration dash = table(head + "FTMS\t0.5\t0.2\t0\t15\t4\t0\t-\t-\t-\t-\n");
     CHECK(dash.error.empty() && std::isnan(dash.classes[0].min_median_peaks), "dash: %s", dash.error.c_str());
     g = f;
     g.median_peaks = 1;
-    CHECK(Q::psmEstimate(by, 1000, 400, "", false, dash, g).qc_failure.empty(), "dash: not checked");
+    CHECK(Q::psmEstimate(by, 1000, 400, "", false, dash, g).qc_failure.empty() &&
+              Q::psmEstimate(by, 1000, 400, "", false, dash, g).qc_checked.empty(),
+          "dash: not checked");
     // Refused v2 tables.
     CHECK(!table("# version: x\nclass\tp_tagged\tp_untagged\tp_sparse\tfactor\tvalidated\nFTMS\t0.5\t0.2\t0\t4\t0\n")
                .error.empty(), "p_sparse without sparse_peaks");

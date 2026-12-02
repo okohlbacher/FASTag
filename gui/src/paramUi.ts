@@ -1180,7 +1180,15 @@ export const PARAM_UI: Record<string, ParamUi> = {
     experimental: true,
     depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
     help: {
-      text: 'The PSM estimate v2 instead: near-empty MS2 (fewer than 15 peaks) count as unidentifiable, and a run far outside its analyser class\'s development range (median MS2 peak count, MS2 time span, MS2 count, MS1/MS2 ratio) is reported as a QC failure instead of a number. Not validated: a planning figure, not a count of identifications.'
+      text: 'The PSM estimate v2 instead: near-empty MS2 (fewer than 15 peaks) count as unidentifiable, and for a run far outside its analyser class\'s development range (tag yield, MS2 time span, MS2 count, MS1/MS2 ratio) the number is withheld. Not validated: the level does not carry over between labs, so compare runs of one lab and instrument, or anchor it with a calibration table of your own.'
+    }
+  },
+  qc_psm_calibration: {
+    section: 'Run QC',
+    experimental: true,
+    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
+    help: {
+      text: 'A calibration table of your own for the PSM estimate, made by tools/psm_anchor.py from a few runs of the same lab and instrument that a search engine identified. It replaces the shipped calibration, whose level does not carry over between labs.'
     }
   },
   recon_sub_tolerance: {

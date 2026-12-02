@@ -593,8 +593,10 @@ namespace FASTag::RunQC
     double p_sparse = 0;            ///< P(identified | near-empty MS2)
     std::uint32_t sparse_peaks = 0; ///< near-empty: fewer peaks than this (finite m/z, intensity > 0); 0 = two bins
     /// QC-failure limits of the class (NaN = not checked; columns of the same names, "-" in the table):
-    /// the run is a QC failure when its median MS2 peak count is below min_median_peaks, its MS2 time span
-    /// (s) below min_ms2_time_span, its MS2 count below min_ms2, or its MS1 / MS2 count ratio above max_ms1_ms2.
+    /// the run is a QC failure when the tag yield of its MS2 that are not near-empty is below min_tag_yield,
+    /// its median MS2 peak count below min_median_peaks, its MS2 time span (s) below min_ms2_time_span, its
+    /// MS2 count below min_ms2, or its MS1 / MS2 count ratio above max_ms1_ms2.
+    double min_tag_yield = std::numeric_limits<double>::quiet_NaN();
     double min_median_peaks = std::numeric_limits<double>::quiet_NaN();
     double min_ms2_time_span = std::numeric_limits<double>::quiet_NaN();
     double min_ms2 = std::numeric_limits<double>::quiet_NaN();
@@ -614,9 +616,10 @@ namespace FASTag::RunQC
     Lines starting with '#' are comments, except "# version: <id>". Then a header line
     `class p_tagged p_untagged factor validated ...` (tab separated, more columns allowed) and one row per class.
     Probabilities must lie in [0, 1], the factor be >= 1, validated 0 or 1.
-    A v2 table (model 2) also has `p_sparse` (in [0, 1]) and `sparse_peaks` (an integer >= 1), and may have the
-    QC-failure limits `min_median_peaks`, `min_ms2_time_span`, `min_ms2`, `max_ms1_ms2` (a number >= 0, or "-":
-    not checked). One of p_sparse / sparse_peaks without the other is an error.
+    A v2 table (model 2) also has `p_sparse` (in [0, 1]) and `sparse_peaks` (an integer from 1 to 1,000,000), and
+    may have the
+    QC-failure limits `min_tag_yield`, `min_median_peaks`, `min_ms2_time_span`, `min_ms2`, `max_ms1_ms2` (a number
+    >= 0, or "-": not checked). One of p_sparse / sparse_peaks without the other is an error.
 
     @param[in] path The file.
     @return The table; error set (and no classes) when it cannot be read.
@@ -629,7 +632,7 @@ namespace FASTag::RunQC
     std::uint64_t n_sparse_tagged = 0;  ///< those of them with a best tag at E <= 0.01
     std::uint64_t n_ms1 = 0;            ///< MS1 spectra read (count_ms1)
     double median_peaks = std::numeric_limits<double>::quiet_NaN();   ///< median peak count of the MS2 read
-    double ms2_time_span = std::numeric_limits<double>::quiet_NaN();  ///< last minus first MS2 time (s)
+    double ms2_time_span = std::numeric_limits<double>::quiet_NaN();  ///< last minus first MS2 time >= 0 (s)
     bool subsampled = false;  ///< only a sample was read: the MS2-count and MS1/MS2 limits are not checked
   };
   /// The PSM estimate of a run (psm_estimate_* rows).
@@ -645,10 +648,11 @@ namespace FASTag::RunQC
     // ---- v2 ----
     int model = 1;               ///< the table's model (1: two bins; 2: three bins and the QC check)
     std::uint64_t n_sparse = 0;  ///< near-empty MS2 (v2)
-    /// The QC failures (v2), in this order: low_peak_density, short_ms2_time_span, low_ms2_count,
+    /// The QC failures (v2), in this order: low_tag_yield, low_peak_density, short_ms2_time_span, low_ms2_count,
     /// high_ms1_ms2_ratio; empty = the run passes. The numbers above are computed either way.
     std::vector<std::string> qc_failure;
     std::string qc_detail;       ///< the failing values against the limits, for the description
+    std::vector<std::string> qc_checked;  ///< the limits that were checked (set by the table, with a value)
   };
   /**
     @brief The two-bin estimate of identified MS2: n_tagged * P(id | tagged) + (n - n_tagged) * P(id | untagged).
@@ -784,9 +788,11 @@ namespace FASTag::RunQC
       @brief Turns on the PSM estimate rows (-qc_psm_estimate; appended at the end of the report).
       @param[in] cal The calibration (loadPsmCalibration()); its error, if any, is reported in the rows.
       @param[in] timstof The input is a Bruker timsTOF run.
+      @param[in] user_table The -qc_psm_calibration file the table came from ("" = the shipped table).
     */
-    void setPsmEstimate(PsmCalibration cal, bool timstof)
+    void setPsmEstimate(PsmCalibration cal, bool timstof, std::string user_table = {})
     {
+      psm_user_table_ = std::move(user_table);
       psm_on_ = true;
       psm_cal_ = std::move(cal);
       psm_timstof_ = timstof;
@@ -892,6 +898,7 @@ namespace FASTag::RunQC
     LabelEvidence label_ev_;
     bool psm_on_ = false, psm_timstof_ = false;
     PsmCalibration psm_cal_;
+    std::string psm_user_table_;  ///< -qc_psm_calibration: the user's table ("" = the shipped one)
     static constexpr std::uint32_t PSM_NOT_READ = 0xFFFFFFFFu;
     std::vector<std::uint32_t> psm_peaks_;  ///< v2: by input index, the MS2's peaks (Census::signal()'s n_peaks)
     std::vector<std::uint8_t> psm_tagged_;  ///< v2: by input index, 1 = best tag at E <= 0.01

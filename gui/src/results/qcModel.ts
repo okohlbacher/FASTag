@@ -449,7 +449,9 @@ export function psmRows(rows: readonly { key: string; value: string; desc: strin
   if (!p) return null
   const v = num(p.value)
   const sparse = get(PSM_V2_KEYS.sparse)
-  const sparseRow: Measure[] = sparse && num(sparse.value) != null ? [{ key: PSM_V2_KEYS.sparse, label: 'Near-empty MS2 (fewer than 15 peaks)', value: int(num(sparse.value)!), reason: null, title: prose(sparse.desc) }] : []
+  // The threshold is the calibration table's (the shipped one: 15); the row's description names it.
+  const below = sparse ? /fewer than (\d+) peaks/.exec(sparse.desc)?.[1] : undefined
+  const sparseRow: Measure[] = sparse && num(sparse.value) != null ? [{ key: PSM_V2_KEYS.sparse, label: below ? `Near-empty MS2 (fewer than ${below} peaks)` : 'Near-empty MS2', value: int(num(sparse.value)!), reason: null, title: prose(sparse.desc) }] : []
   if (p.value === 'qc_failure') {
     const why = psmWithheld(p.desc)
     const un = num(get(PSM_V2_KEYS.unflagged)?.value)

@@ -27,17 +27,20 @@
   tags the archive exactly as one without it; mzPeakValidator reports nothing new). Only the archive this run
   writes is changed, before its rename into place; inputs never. A TSV `-qc_out` embeds nothing.
 
-- **PSM estimate v2 (opt-in, `-qc_psm_estimate_v2`, development calibration, not validated).** Near-empty MS2
-  (fewer than 15 peaks of positive intensity) get their own identification rate (0: none of the about 800,000 such MS2 of
-  the development data was identified by Sage or MSFragger), and a run whose median MS2 peak count, MS2 time span,
-  MS2 count or MS1/MS2 ratio lies far outside its class's development range is reported `qc_failure` instead of a
-  number (`share/FASTag/digest/psm_calibration_v2.tsv`, version `psmv2-dev-20261202`). The v1 rows, then
-  `psm_estimate_model`, `_sparse_ms2`, `_qc`, `_qc_reasons`, `_unflagged`. `-qc_psm_estimate` alone is unchanged
-  (v1, the estimator under the preregistered test). On development data (Pandey held out by tissue, MSFragger) v2
-  flags the three runs v1 overestimated most (two near-empty acquisitions, one truncated run) and 6 others; on the
-  remaining runs it matches v1 (median error 22.5 %, Spearman 0.66). No RT term: development data did not support one.
-  In the GUI a withheld number reads n/a, "outside the <class> development range (...): the number is withheld"
-  (no verdict, decision 2), with the near-empty MS2 and the number outside the range on the Run QC page.
+- **PSM estimate v2 (opt-in, `-qc_psm_estimate_v2`, development calibration, not validated) and your own calibration
+  (`-qc_psm_calibration`, `tools/psm_anchor.py`).** The held-out test of the v1 estimate failed: runs of one class
+  ranked well on new projects (Orbitrap 0.86, ion trap 0.83), but their level was 40-160 % too high, a per-project
+  offset. v2 therefore does not promise counts across labs: it (a) gives near-empty MS2 (fewer than 15 peaks of
+  positive intensity) their own rate, 0 (none of about 900,000 such development MS2 was identified by Sage or
+  MSFragger); (b) withholds the number (`qc_failure`) for a run far outside its class's development range in tag
+  yield, MS2 time span, MS2 count or MS1/MS2 (empty acquisitions, truncated runs); and (c) can be anchored on a few
+  searched runs of the user's own lab (`tools/psm_anchor.py` writes the table, `-qc_psm_calibration` reads it;
+  development check: median error 18 % instead of 82 %). Table `share/FASTag/digest/psm_calibration_v2.tsv`
+  (`psmv2-dev-20261202-r2`). Rows: v1's seven, then `psm_estimate_model`, `_sparse_ms2`, `_qc`, `_qc_reasons`,
+  `_unflagged`. `-qc_psm_estimate` alone is unchanged (v1). On development data v2 flags the three Pandey runs v1
+  overestimated most (two near-empty acquisitions, one truncated run) and none of the v1 study's 87 test and series
+  runs; elsewhere it matches v1. No RT term (not supported by the development data). In the GUI a withheld number
+  reads n/a with where the run lies (no verdict).
 
 - **PSM estimate (opt-in, `-qc_psm_estimate`, not validated).** With `-qc_out`, seven rows at the end of the qc
   section (`psm_estimate_class`, `psm_estimate`, `_low`, `_high`, `_fraction`, `_calibration`, `_validated`)

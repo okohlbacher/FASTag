@@ -964,7 +964,8 @@ namespace FASTag::RunQC
         bad = !number(at("p_sparse"), k.p_sparse) || k.p_sparse < 0 || k.p_sparse > 1 ||
               !number(at("sparse_peaks"), sp) || sp < 1 || sp > 1e6 || sp != std::floor(sp);
         k.sparse_peaks = bad ? 0 : static_cast<std::uint32_t>(sp);
-        for (const auto& [name, field] : {std::pair<const char*, double*>{"min_median_peaks", &k.min_median_peaks},
+        for (const auto& [name, field] : {std::pair<const char*, double*>{"min_tag_yield", &k.min_tag_yield},
+                                          {"min_median_peaks", &k.min_median_peaks},
                                           {"min_ms2_time_span", &k.min_ms2_time_span},
                                           {"min_ms2", &k.min_ms2},
                                           {"max_ms1_ms2", &k.max_ms1_ms2}})
@@ -1061,8 +1062,12 @@ namespace FASTag::RunQC
     if (cal.model == 2)
     {
       // Three bins: near-empty MS2 (any tag), then the tagged and untagged rest.
-      const std::uint64_t sparse = std::min(facts.n_sparse, n);
-      const std::uint64_t sparse_tagged = std::min({facts.n_sparse_tagged, sparse, std::min(n_tagged, n)});
+      // Clamped so that no bin is negative for any facts (kimi/vibe #215 r1): near-empty tagged <= tagged,
+      // near-empty untagged <= untagged.
+      const std::uint64_t n_t = std::min(n_tagged, n);
+      const std::uint64_t sparse_tagged = std::min({facts.n_sparse_tagged, facts.n_sparse, n_t});
+      const std::uint64_t sparse = sparse_tagged + std::min(std::min(facts.n_sparse, n) - std::min(sparse_tagged,
+                                                            std::min(facts.n_sparse, n)), n - n_t);
       e.n_sparse = sparse;
       const double t_rest = tagged - static_cast<double>(sparse_tagged);
       const double u_rest = static_cast<double>(n) - tagged - static_cast<double>(sparse - sparse_tagged);
@@ -1073,23 +1078,30 @@ namespace FASTag::RunQC
         const auto r = std::to_chars(buf, buf + sizeof buf, v, std::chars_format::general, 6);
         return std::string(buf, r.ptr);
       };
-      const auto check = [&](bool fails, const char* name, const std::string& what) {
-        if (!fails) return;
+      const auto check = [&](bool checked, bool fails, const char* name, const std::string& what) {
+        if (checked) e.qc_checked.push_back(name);
+        if (!checked || !fails) return;
         e.qc_failure.push_back(name);
         e.qc_detail += (e.qc_detail.empty() ? "" : "; ") + what;
       };
-      check(std::isfinite(it->min_median_peaks) && std::isfinite(facts.median_peaks) &&
-                facts.median_peaks < it->min_median_peaks,
-            "low_peak_density",
-            "median MS2 peak count " + fmt(facts.median_peaks) + " < " + fmt(it->min_median_peaks));
-      check(std::isfinite(it->min_ms2_time_span) && std::isfinite(facts.ms2_time_span) &&
-                facts.ms2_time_span < it->min_ms2_time_span,
-            "short_ms2_time_span",
+      // The tag yield of the MS2 that are not near-empty: near zero, the run's spectra carry no fragment
+      // ladder at all (an empty acquisition), and P(id | untagged) does not hold for them.
+      const double rest = static_cast<double>(n - sparse);
+      const double ty = rest > 0 ? t_rest / rest : std::numeric_limits<double>::quiet_NaN();
+      check(std::isfinite(it->min_tag_yield) && std::isfinite(ty), ty < it->min_tag_yield, "low_tag_yield",
+            "tag yield of the MS2 with " + fmt(it->sparse_peaks) + " peaks or more " + fmt(ty) + " < " +
+                fmt(it->min_tag_yield));
+      check(std::isfinite(it->min_median_peaks) && std::isfinite(facts.median_peaks),
+            facts.median_peaks < it->min_median_peaks, "low_peak_density",
+            "median MS2 peak count (positive intensity) " + fmt(facts.median_peaks) + " < " +
+                fmt(it->min_median_peaks));
+      check(std::isfinite(it->min_ms2_time_span) && std::isfinite(facts.ms2_time_span),
+            facts.ms2_time_span < it->min_ms2_time_span, "short_ms2_time_span",
             "MS2 time span " + fmt(facts.ms2_time_span) + " s < " + fmt(it->min_ms2_time_span) + " s");
-      check(!facts.subsampled && std::isfinite(it->min_ms2) && static_cast<double>(n) < it->min_ms2, "low_ms2_count",
+      check(!facts.subsampled && std::isfinite(it->min_ms2), static_cast<double>(n) < it->min_ms2, "low_ms2_count",
             "MS2 count " + fmt(static_cast<double>(n)) + " < " + fmt(it->min_ms2));
       const double ratio = static_cast<double>(facts.n_ms1) / static_cast<double>(n);
-      check(!facts.subsampled && std::isfinite(it->max_ms1_ms2) && ratio > it->max_ms1_ms2, "high_ms1_ms2_ratio",
+      check(!facts.subsampled && std::isfinite(it->max_ms1_ms2), ratio > it->max_ms1_ms2, "high_ms1_ms2_ratio",
             "MS1 / MS2 " + fmt(ratio) + " > " + fmt(it->max_ms1_ms2));
     }
     else
@@ -1918,7 +1930,7 @@ namespace FASTag::RunQC
             ++pf.n_sparse;
             if (psm_tagged_[i]) ++pf.n_sparse_tagged;
           }
-          if (std::isfinite(facts_[i].rt))
+          if (std::isfinite(facts_[i].rt) && facts_[i].rt >= 0)  // as run_duration: negative = no time
           {
             ++timed;
             t0 = std::min(t0, facts_[i].rt);
@@ -1940,14 +1952,25 @@ namespace FASTag::RunQC
       if (e.why == "calibration") why += " (" + psm_cal_.error + ")";
       else if (e.why.rfind("no_calibration_", 0) == 0)
         why = "the calibration has no class " + e.why.substr(15) + " (FTMS, ITMS and timsTOF only)";
-      const std::string dev = " Development calibration, not validated: a planning figure, not a count of identifications.";
-      const bool ok = e.why.empty();
       const bool v2 = psm_cal_.model == 2;
+      // v2: the held-out test of v1 (output/mzqc/RESULT-qc-validation.md) found the level off by +40 to +160 %
+      // on new projects while runs ranked well within a class; v2 says so, and how to anchor it.
+      const std::string dev =
+          !v2 ? " Development calibration, not validated: a planning figure, not a count of identifications."
+          : e.validated ? " A calibration class that passed a preregistered held-out test; not a count of identifications."
+          : !psm_user_table_.empty()
+              ? " Calibrated by -qc_psm_calibration on the user's own searched runs: holds for runs like those (same "
+                "lab, instrument and method); not a count of identifications."
+              : " Development calibration, not validated: the level does not carry over between labs (the held-out "
+                "test of v1 overestimated new projects by 40 to 160 %); compare runs of one lab and instrument, or "
+                "anchor it on a few searched runs of your own (-qc_psm_calibration).";
+      const bool ok = e.why.empty();
       // v2: a run far outside its class's development range is a QC failure, not a lower ID rate: the
       // numbers are withheld (value qc_failure) and psm_estimate_unflagged keeps the estimate.
       const bool failed = ok && v2 && !e.qc_failure.empty();
-      std::string reasons;
+      std::string reasons, checked;
       for (const std::string& q : e.qc_failure) reasons += (reasons.empty() ? "" : ",") + q;
+      for (const std::string& q : e.qc_checked) checked += (checked.empty() ? "" : ", ") + q;
       const std::string qc_why = "QC failure (" + reasons + "): " + e.qc_detail +
                                  ", far outside the " + e.cls + " development range; the estimate would not hold. "
                                  "psm_estimate_unflagged keeps the number.";
@@ -1971,8 +1994,9 @@ namespace FASTag::RunQC
       val("psm_estimate_high", e.high, "The upper end of the estimate's 90 % interval (estimate x the class's factor).");
       val("psm_estimate_fraction", e.fraction, "The estimate over the MS2 read.");
       r.push_back({sec, "psm_estimate_calibration", psm_cal_.version.empty() ? "n/a" : psm_cal_.version, "-",
-                   v2 ? "The calibration table's version (data/digest/psm_calibration_v2.tsv)."
-                      : "The calibration table's version (data/digest/psm_calibration.tsv)."});
+                   !psm_user_table_.empty() ? "The calibration table's version (" + psm_user_table_ + ", -qc_psm_calibration)."
+                   : v2 ? "The calibration table's version (data/digest/psm_calibration_v2.tsv)."
+                        : "The calibration table's version (data/digest/psm_calibration.tsv)."});
       r.push_back({sec, "psm_estimate_validated", ok ? (e.validated ? "1" : "0") : "n/a", "-",
                    ok ? (e.validated ? "The class passed the preregistered validation."
                                      : "The class has not passed the preregistered validation (yet).")
@@ -1987,14 +2011,16 @@ namespace FASTag::RunQC
           if (c.name == e.cls) k = &c;
         r.push_back({sec, "psm_estimate_sparse_ms2", ok ? num(e.n_sparse) : "n/a", ok ? n : "-",
                      ok ? "Near-empty MS2: fewer than " + num(static_cast<std::uint64_t>(k ? k->sparse_peaks : 0)) +
-                              " peaks of positive intensity (Sage and MSFragger score none by default); their P(id) is "
-                              "the class's p_sparse."
+                              " peaks of positive intensity; their P(id) is the class's p_sparse (the shipped table: "
+                              "15 peaks, Sage's and MSFragger's default minimum, and 0)."
                         : "No PSM estimate: " + why + "."});
         r.push_back({sec, "psm_estimate_qc", ok ? (failed ? "qc_failure" : "pass") : "n/a", "-",
                      !ok ? "No PSM estimate: " + why + "."
                          : failed ? qc_why
-                                  : "The run lies within the " + e.cls + " QC limits (median MS2 peak count, MS2 time "
-                                    "span, MS2 count, MS1 / MS2 ratio)."});
+                                  : e.qc_checked.empty()
+                                      ? "No QC limit was checked (the table sets none for " + e.cls +
+                                            ", or the run gives no value for those it sets)."
+                                      : "No QC limit of the table was exceeded (checked: " + checked + ")."});
         r.push_back({sec, "psm_estimate_qc_reasons", ok ? (failed ? reasons : "none") : "n/a", "-",
                      !ok ? "No PSM estimate: " + why + "."
                          : failed ? e.qc_detail + "."
