@@ -89,6 +89,30 @@ for in in "${INPUTS[@]}"; do
 done
 [ "$n_read" -ge 20 ] && [ $((n_read + n_refused)) = "${#INPUTS[@]}" ] || fail "(a) only $n_read of ${#INPUTS[@]} fixtures read back"
 echo "  ok   (a) $n_read runs: every row -qc_read gives back equals the TSV report's"
+# Each recovery is exercised: MS2 rate (E. coli, times stated) and, on a copy of wwa_dda_like.mzML whose scans
+# state an ion injection time (MS1 and MS2), both injection medians; each equal to the TSV's (the loop above).
+grep -q $'^qc\tms2_rate\t' "$TMP/runs/Ecoli_MS2_small.mzML/read.tsv" || fail "(a) no ms2_rate given back for the E. coli run"
+if [ -n "$PY3" ]; then
+  I="$TMP/inj"; mkdir -p "$I"
+  "$PY3" -c 'import re, sys
+t = open(sys.argv[1], encoding="utf-8").read(); k = [0]
+def scan(m):
+    k[0] += 1
+    v = 5 + (k[0] % 17) * 1.25 + (7.5 if k[0] % 3 == 0 else 0.0)
+    p = "<cvParam cvRef=\"MS\" accession=\"MS:1000927\" name=\"ion injection time\" value=\"%r\" unitCvRef=\"UO\" unitAccession=\"UO:0000028\" unitName=\"millisecond\"/>" % v
+    return "<scan%s>%s</scan>" % (m.group(1) or "", p) if m.group(2) else "<scan%s>%s" % (m.group(1) or "", p)
+b = t[t.find("<mzML"):t.rfind("</mzML>") + 7]
+open(sys.argv[2], "w", encoding="utf-8").write("<?xml version=\"1.0\" encoding=\"utf-8\"?>\n" + re.sub(r"<scan((?:\s[^>]*?)?)(/?)>", scan, b) + "\n")' \
+    "$(wp "$FIX/wwa_dda_like.mzML")" "$(wp "$I/inj.mzML")" || fail "(a) cannot write the injection-time copy"
+  ( cd "$I" && "$BIN" -in inj.mzML -out t.tsv "${TOL[@]}" -qc_out run.qc.tsv > tsv.log 2>&1 \
+    && "$BIN" -in inj.mzML -out t2.tsv "${TOL[@]}" -qc_out run.mzQC > mzqc.log 2>&1 ) || { cat "$I"/*.log >&2; fail "(a) injection-time runs"; }
+  "$BIN" -qc_read "$I/run.mzQC" > "$I/read.tsv" 2> /dev/null || fail "(a) -qc_read of the injection-time run"
+  for k in injection_time_median_ms1 injection_time_median_ms2 ms2_rate cycle_time_median_ms1; do
+    v=$(awk -F'\t' -v k="$k" '$2 == k { print $3 }' "$I/read.tsv"); t=$(awk -F'\t' -v k="$k" '$2 == k { print $3 }' "$I/run.qc.tsv")
+    [ -n "$v" ] && [ "$v" != n/a ] && [ "$v" = "$t" ] || fail "(a) $k: -qc_read '$v', the TSV '$t'"
+  done
+  echo "  ok   (a) injection medians, MS2 rate and MS1 cycle given back and equal to the TSV's"
+fi
 # A subsampled run: shares, no counts.
 S="$TMP/sub"; mkdir -p "$S"
 ECOLI="$FIX/Ecoli_MS2_small.mzML"
@@ -196,13 +220,59 @@ d = json.load(open(sys.argv[1], encoding="utf-8")); ms = d["mzQC"]["runQualities
 for m in ms:
     if m["accession"] == "MS:4000060": m["value"] = 7
     if m["accession"] == "MS:4000107": m["value"] = m["value"][:3]
-    if m["accession"] == "MS:4000059": m["value"] = float("nan")
+    if m["accession"] == "MS:4000059": m["value"] = 1.5
 json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$(wp "$A")" "$(wp "$R/odd.mzQC")" || fail "(d) cannot write the odd file"
   "$BIN" -qc_read "$R/odd.mzQC" > "$R/odd.tsv" 2> "$R/odd.err" || { cat "$R/odd.err" >&2; fail "(d) -qc_read of the odd file"; }
   ! grep -qE $'^qc\t(precursor_charge_[1-9][0-9]*|ms2_rate|count_ms1)\t' "$R/odd.tsv" \
     && grep -q $'^qc\tprecursor_charge_2_share\t' "$R/odd.tsv" && grep -q $'^qc\tcount_ms2\t7\t' "$R/odd.tsv" \
     || { cat "$R/odd.tsv" >&2; fail "(d) -qc_read printed a value it cannot give back exactly"; }
   echo "  ok   (d) values not exactly recoverable are left out"
+  # Negative charge states (FASTag writes them as they are): given back with their counts; a fraction one part in
+  # 10^7 off a whole count gives the share alone.
+  "$PY3" -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); ms = d["mzQC"]["runQualities"][0]["qualityMetrics"]
+for m in ms:
+    if m["accession"] == "MS:4000060": m["value"] = 4
+    if m["accession"] == "MS:4000063": m["value"] = {"MS:1000041": [-2, -1, 2], "UO:0000191": [0.5, 0.25, 0.25000002]}
+    if m["accession"] == "MS:4000064": m["value"] = {"MS:1000041": [0], "UO:0000191": [0.0]}
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$(wp "$A")" "$(wp "$R/neg.mzQC")" || fail "(d) cannot write the negative-charge file"
+  "$BIN" -qc_read "$R/neg.mzQC" > "$R/neg.tsv" 2> "$R/neg.err" || { cat "$R/neg.err" >&2; fail "(d) -qc_read of negative charges"; }
+  grep -q $'^qc\tprecursor_charge_-2\t2\t4\t' "$R/neg.tsv" && grep -q $'^qc\tprecursor_charge_-2_share\t0.5000\t' "$R/neg.tsv" \
+    && grep -q $'^qc\tprecursor_charge_-1\t1\t4\t' "$R/neg.tsv" && ! grep -q $'^qc\tprecursor_charge_2\t' "$R/neg.tsv" \
+    && grep -q $'^qc\tprecursor_charge_2_share\t0.2500\t' "$R/neg.tsv" || { cat "$R/neg.tsv" >&2; fail "(d) negative or near-whole charges"; }
+  echo "  ok   (d) negative charges given back; a near-whole count is not"
+  # Another writer's file (OpenMS reads it since #11039's review): a ragged table (MS:4000063 with columns of
+  # different lengths, held as OTHER) and no analysisSoftware uri. -qc_read leaves the charge rows of that table
+  # out and gives the rest; -qc_merge copies the run as read (the OTHER value back as JSON) and summarises the
+  # rest. Against an OpenMS that still refuses these (24a64afafc and before) both are refused as invalid mzQC.
+  "$PY3" -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); q = d["mzQC"]["runQualities"][0]
+for m in q["qualityMetrics"]:
+    if m["accession"] == "MS:4000063": m["value"]["UO:0000191"] = m["value"]["UO:0000191"][:-1]
+for s in q["metadata"]["analysisSoftware"]: s.pop("uri", None)
+q["metadata"]["inputFiles"][0]["location"] = "file:///elsewhere/ragged.mzML"; q["metadata"]["inputFiles"][0]["name"] = "ragged.mzML"
+q["metadata"]["label"] = "ragged"
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$(wp "$A")" "$(wp "$R/ragged.mzQC")" || fail "(d) cannot write the ragged file"
+  "$BIN" -qc_read "$R/ragged.mzQC" > "$R/rg.tsv" 2> "$R/rg.err"; rc=$?
+  if [ "$rc" = 3 ] && grep -q "not a valid mzQC 1.0 file" "$R/rg.err"; then
+    echo "  ok   (d) a ragged table / no uri: refused by this OpenMS (before #11039's review)"
+  else
+    [ "$rc" = 0 ] || { cat "$R/rg.err" >&2; fail "(d) -qc_read of a ragged table exited $rc"; }
+    ! grep -qE $'^qc\tprecursor_charge_[1-9][0-9]*(_share)?\t' "$R/rg.tsv" && grep -q $'^qc\tcount_ms2\t' "$R/rg.tsv" \
+      && grep -q $'^qc\tprecursor_charge_0\t' "$R/rg.tsv" || { cat "$R/rg.tsv" >&2; fail "(d) -qc_read of a ragged table"; }
+    rm -f "$R/rg.mzQC"
+    "$BIN" -qc_merge "$A" "$R/ragged.mzQC" -qc_merge_out "$R/rg.mzQC" > "$R/rgm.log" 2>&1 \
+      || { cat "$R/rgm.log" >&2; fail "(d) -qc_merge with a ragged table"; }
+    "$PY3" -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8"))["mzQC"]
+r = [q for q in d["runQualities"] if q["metadata"]["label"] == "ragged"][0]
+m = [m for m in r["qualityMetrics"] if m["accession"] == "MS:4000063"][0]["value"]
+assert len(m["UO:0000191"]) + 1 == len(m["MS:1000041"]), m
+assert "uri" not in r["metadata"]["analysisSoftware"][0]
+assert all(isinstance(x["value"], list) and len(x["value"]) == 5 for x in d["setQualities"][0]["qualityMetrics"])' "$(wp "$R/rg.mzQC")" \
+      || fail "(d) -qc_merge did not copy the ragged run as read"
+    echo "  ok   (d) a ragged table (OTHER) and no uri: read and merged, the ragged value copied as read"
+  fi
 fi
 # -qc_read's stdout holds the TSV alone, also with options that log before a run (the shortlist recipe).
 "$BIN" -qc_read "$A" -shortlist_out "$R/never.tsv" > "$R/qr.out" 2> "$R/qr.err" || { cat "$R/qr.err" >&2; fail "(d) -qc_read with -shortlist_out"; }

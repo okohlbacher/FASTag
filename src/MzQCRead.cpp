@@ -17,7 +17,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -75,12 +77,22 @@ namespace FASTag::MzQCRead
              std::isfinite(static_cast<double>(v));
     }
 
-    /// @p x as a count when it is one (finite, >= 0, within 1e-6 of an integer below 2^53), else -1.
+    /// @p x as a whole number when it is one up to the rounding of a product or sum of a few doubles (16 ulp of
+    /// the result; |x| < 2^53), else nullopt. FASTag's fraction n / d times d gives back n within 2 ulp; a value
+    /// that is not whole (1.00000007) is not one.
+    std::optional<long long> wholeOf(double x)
+    {
+      if (!std::isfinite(x) || std::fabs(x) > 9007199254740992.0) return std::nullopt;
+      const double r = std::round(x);
+      if (std::fabs(x - r) > 16 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::fabs(r))) return std::nullopt;
+      return static_cast<long long>(r);
+    }
+
+    /// @p x as a count (a whole number >= 0), else -1.
     long long countOf(double x)
     {
-      if (!std::isfinite(x) || x < 0 || x > 9007199254740992.0) return -1;
-      const double r = std::round(x);
-      return std::fabs(x - r) <= 1e-6 ? static_cast<long long>(r) : -1;
+      const auto w = wholeOf(x);
+      return w && *w >= 0 ? *w : -1;
     }
 
     /// A single number as the TSV writes it: an integer as one, a double in shortest round-trip form.
@@ -212,8 +224,13 @@ namespace FASTag::MzQCRead
 
     const Doc::QualityMetric* ms1 = single(run, "MS:4000059");
     const Doc::QualityMetric* ms2 = single(run, "MS:4000060");
-    if (ms1) r.add("qc", "count_ms1", text(ms1->value), "-", "Spectra of MS level 1 (MS:4000059).");
-    if (ms2) r.add("qc", "count_ms2", text(ms2->value), "-", "Spectra of MS level 2 (MS:4000060).");
+    // Counts only when they are counts (whole and >= 0).
+    const auto count = [&](const Doc::QualityMetric* m, const char* key, const std::string& what) {
+      const long long c = m ? countOf(static_cast<double>(m->value)) : -1;
+      if (c >= 0) r.add("qc", key, std::to_string(c), "-", what);
+    };
+    count(ms1, "count_ms1", "Spectra of MS level 1 (MS:4000059).");
+    count(ms2, "count_ms2", "Spectra of MS level 2 (MS:4000060).");
 
     // Charges: MS:4000064 (charge 0) and MS:4000063 (1 .. the top row, which holds that charge or higher).
     std::map<long long, double> frac;
@@ -229,9 +246,11 @@ namespace FASTag::MzQCRead
       const std::vector<double> z = column(*m, "MS:1000041"), f = column(*m, "UO:0000191");
       for (std::size_t i = 0; i < z.size() && i < f.size(); ++i)
       {
-        if (countOf(z[i]) < 1 || !std::isfinite(f[i]) || f[i] < 0 || f[i] > 1) continue;
-        frac[countOf(z[i])] = f[i];
-        top = std::max(top, countOf(z[i]));
+        // Negative charge states are written as they are (MzQC::chargesOf); only the positive ones fold at the top.
+        const auto zi = wholeOf(z[i]);
+        if (!zi || *zi == 0 || !std::isfinite(f[i]) || f[i] < 0 || f[i] > 1) continue;
+        frac[*zi] = f[i];
+        top = std::max(top, *zi);
       }
     }
     const long long n2s = ms2 ? countOf(static_cast<double>(ms2->value)) : -1;
@@ -267,9 +286,10 @@ namespace FASTag::MzQCRead
 
     static const std::pair<const char*, const char*> SCALARS[] = {
         {"MS:4000029", "tic_area_ms1"}, {"MS:4000030", "tic_area_ms2"}, {"MS:4000155", "tic_area"},
-        {"MS:4000202", "base_peak_intensity_max"}, {"MS:4000067", "run_duration"}, {"MS:4000100", "empty_ms2"}};
+        {"MS:4000202", "base_peak_intensity_max"}, {"MS:4000067", "run_duration"}};
     for (const auto& [acc, key] : SCALARS)
       if (const auto* m = single(run, acc)) r.add("qc", key, text(m->value), "-", m->name + " (" + acc + ").");
+    count(single(run, "MS:4000100"), "empty_ms2", "The MS2 without a peak of intensity > 0 (MS:4000100).");
 
     // ms2_rate: the MS2 with a time over the run's duration, as the TSV computes it.
     const Doc::QualityMetric* dur = single(run, "MS:4000067");
@@ -336,6 +356,40 @@ namespace FASTag::MzQCRead
       return out;
     }
 
+    /// The key two locations of one file share: pathOf() with '\\' as '/', "." and ".." resolved lexically, a
+    /// drive letter and a UNC host in lower case (Windows compares them without case).
+    std::string locationKey(const std::string& location)
+    {
+      std::string p = pathOf(location);
+      std::replace(p.begin(), p.end(), '\\', '/');
+      std::string head;
+      std::size_t i = 0;
+      if (p.size() >= 2 && std::isalpha(static_cast<unsigned char>(p[0])) && p[1] == ':')
+      {
+        head = std::string(1, static_cast<char>(std::tolower(static_cast<unsigned char>(p[0])))) + ":";
+        i = 2;
+      }
+      else if (p.rfind("//", 0) == 0)
+      {
+        const std::size_t e = std::min(p.find('/', 2), p.size());
+        head = p.substr(0, e);
+        std::transform(head.begin(), head.end(), head.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        i = e;
+      }
+      std::vector<std::string> parts;
+      while (i <= p.size())
+      {
+        const std::size_t e = std::min(p.find('/', i), p.size());
+        const std::string seg = p.substr(i, e - i);
+        if (seg == "..") { if (!parts.empty()) parts.pop_back(); }
+        else if (!seg.empty() && seg != ".") parts.push_back(seg);
+        i = e + 1;
+      }
+      std::string key = head;
+      for (const std::string& seg : parts) key += "/" + seg;
+      return key;
+    }
+
     std::string unitOf(const Doc::QualityMetric& m) { return m.units.empty() ? "" : m.units.front().accession; }
   }
 
@@ -374,8 +428,8 @@ namespace FASTag::MzQCRead
       for (const auto& f : doc.run_qualities[i].metadata.input_files)
       {
         if (f.location.empty()) continue;
-        // The location as a path (percent-decoded), so two spellings of one file URI are one run.
-        const auto [it, fresh] = where.emplace(pathOf(f.location), i);
+        // The location as a path (percent-decoded, normalised: locationKey), so two spellings of one file are one run.
+        const auto [it, fresh] = where.emplace(locationKey(f.location), i);
         if (!fresh && it->second != i)
         {
           out.error = inputs[origin[it->second]].path + " and " + inputs[origin[i]].path + " hold the same run (" +

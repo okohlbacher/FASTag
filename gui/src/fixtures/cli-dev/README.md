@@ -29,7 +29,7 @@ ecoli-run-qc/ (same input):
   FASTag -in run01.mzML -out run01.tags.tsv -threads 0 -fragment_tolerance 0.3 \
     -fragment_tolerance_unit Da -qc_out run01.qc.tsv
 
-ecoli-run-qc-mzqc/ (same input, FASTag 1.18 dev on OpenMS 24a64afafc, in /tmp/fastag-fixture with
+ecoli-run-qc-mzqc/ (same input, FASTag 1.18 dev on OpenMS 8024a93964, in /tmp/fastag-fixture with
 SOURCE_DATE_EPOCH=1764547200): the run's QC as mzQC, the same run's TSV report, and what -qc_read gives
 back from the mzQC file (the rows the app shows for a run that wrote .mzQC):
 

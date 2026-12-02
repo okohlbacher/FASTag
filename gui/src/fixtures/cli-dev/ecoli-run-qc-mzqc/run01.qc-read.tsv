@@ -18,5 +18,5 @@ qc	tic_area_ms2	3953343.8925215513	-	area under TIC in MS2 (MS:4000030).
 qc	tic_area	3953343.8925215513	-	area under TIC (MS:4000155).
 qc	base_peak_intensity_max	443999.25	-	base peak intensity maximum (MS:4000202).
 qc	run_duration	49.644500000000335	-	MS run duration (MS:4000067).
-qc	empty_ms2	0	-	number of empty MS2 scans (MS:4000100).
+qc	empty_ms2	0	-	The MS2 without a peak of intensity > 0 (MS:4000100).
 qc	ms2_rate	2.799907341195884	139	The MS2 per second over the run (MS2 with a time / run_duration; Hz; from MS:4000107 and MS:4000067).

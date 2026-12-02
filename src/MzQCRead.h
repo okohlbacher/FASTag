@@ -33,6 +33,9 @@
 // Not given back: peak_density_median_ms2 (the file holds its quartiles by
 // nearest rank, not the median) and the half-TIC medians (the file has no MS
 // level per spectrum there).
+// A value OpenMS holds as OTHER (a ragged table, booleans, mixed arrays: valid
+// JSON of another writer, read since #11039's review) gives no row; nothing
+// reads analysisSoftware's uri (optional there).
 //
 // -qc_merge <a.mzQC> <b.mzQC> ... (merge()): one mzQC file with every
 // runQuality of the inputs, as read, and one setQuality over all of them
