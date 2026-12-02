@@ -426,12 +426,12 @@ export const PSM_V2_KEYS = {
 } as const
 
 /// v2 withholds the number of a run far outside its class's development range (value qc_failure; the
-/// description "QC failure (<names>): <values against limits>, far outside the <class> development range; ...").
+/// description "QC failure (<names>): <values against limits>, far outside the <class> range of the calibration table; ...").
 /// Said without a verdict (owner decision 2: the limits are not validated): where the run lies, and that the
 /// number is withheld.
 export function psmWithheld(desc: string): string {
-  const m = /^QC failure \([^)]*\): (.+?), far outside the (\S+) development range/i.exec(desc)
-  return m ? prose(`Outside the ${m[2]} development range (${m[1]}): the number is withheld`) : 'Outside the development range of its class: the number is withheld'
+  const m = /^QC failure \([^)]*\): (.+?), far outside the (\S+) (?:development range|range of the calibration table)/i.exec(desc)
+  return m ? prose(`Outside the ${m[2]} range of the calibration table (${m[1]}): the number is withheld`) : 'Outside the range of the calibration table for its class: the number is withheld'
 }
 
 /// Why the run has no PSM estimate: the report's sentence "No PSM estimate: <reason>.".

@@ -256,7 +256,7 @@ describe('the PSM estimate (opt-in)', () => {
     expect(tile(runQcTiles(tsv([psm[1]])), 'rq-psm').sub).toBeUndefined()
   })
   it('v2 withholds the number of a run outside its class\'s range: said as where the run lies, no verdict (decision 2)', () => {
-    const q = 'QC failure (low_peak_density): median MS2 peak count 42 < 49.83, far outside the FTMS development range; the estimate would not hold. psm_estimate_unflagged keeps the number.'
+    const q = 'QC failure (low_peak_density): median MS2 peak count 42 < 49.83, far outside the FTMS range of the calibration table; the estimate would not hold. psm_estimate_unflagged keeps the number.'
     const rows: [string, string, string, string][] = [
       ['psm_estimate_class', 'FTMS', '5969', 'The calibration class of the run.'],
       [PSM_KEYS.count, 'qc_failure', '5969', q], [PSM_KEYS.low, 'qc_failure', '5969', q], [PSM_KEYS.high, 'qc_failure', '5969', q],
@@ -267,7 +267,7 @@ describe('the PSM estimate (opt-in)', () => {
     ]
     const t = tile(runQcTiles(tsv(rows)), 'rq-psm')
     expect(t.value).toBe('n/a')
-    expect(t.na).toBe('Outside the FTMS development range (median MS2 peak count 42 < 49.83): the number is withheld')
+    expect(t.na).toBe('Outside the FTMS range of the calibration table (median MS2 peak count 42 < 49.83): the number is withheld')
     expect(`${t.value} ${t.sub ?? ''} ${t.na ?? ''} ${t.title}`).not.toMatch(/\b(good|poor|bad|pass|fail|failure|low|high|ok)\b/i)
     const m = psmRows(rows.map(([key, value, , desc]) => ({ key, value, desc })))!
     expect(m.map((x) => [x.label, x.value])).toEqual([['PSM estimate', 'n/a'], ['Estimate outside the range', '876'], ['Near-empty MS2 (fewer than 15 peaks)', '1,982']])

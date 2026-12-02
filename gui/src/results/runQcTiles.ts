@@ -286,7 +286,8 @@ export function runQcTiles(text: string | null | undefined, probe: SpectrumTypes
       const withheld = p.value === 'qc_failure'
       const why = v == null ? (withheld ? psmWithheld(p.desc) : psmReason(p.desc)) : null
       // Provenance, not a verdict: the calibration is a development one until a class passes its preregistered test.
-      const calibration = validated === '1' ? 'validated calibration' : validated === '0' ? 'development calibration' : null
+      // A table tools/psm_anchor.py made (version anchor-...) is the user's own, not a development one.
+      const calibration = cal?.startsWith('anchor-') ? 'own calibration' : validated === '1' ? 'validated calibration' : validated === '0' ? 'development calibration' : null
       const sub = v != null ? [lo != null && hi != null ? `90 % interval ${int(lo)} to ${int(hi)}` : null, calibration].filter(Boolean).join(' · ') : ''
       out.push({
         id: 'rq-psm',

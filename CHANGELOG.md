@@ -47,7 +47,7 @@
   estimate the MS2 a search would identify from the tag yield: tagged x P(id | tagged) + untagged x P(id |
   untagged), with a 90 % interval, per analyser class from the shipped development calibration
   `share/FASTag/digest/psm_calibration.tsv` (FTMS, ITMS, timsTOF; Astral and others `n/a`). Every class is marked
-  not validated (the preregistered held-out test is still to come). TSV only, never in the mzQC file. Without the
+  not validated (the preregistered held-out test failed on level; see the v2 entry above). TSV only, never in the mzQC file. Without the
   flag the report is unchanged (the rows are optional; `qc_version` does not count them). In the GUI under Run QC, marked experimental.
 
 - **Mass-shift localization detail (`-recon_loc_detail`, opt-in).** With `-recon_localize`, `-recon_out` gains two

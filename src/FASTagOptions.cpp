@@ -1042,7 +1042,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "With -qc_out: the PSM estimate from this calibration table instead of the shipped one "
                      "(implies -qc_psm_estimate; a table with p_sparse is a v2 table), e.g. one made by "
                      "tools/psm_anchor.py from a few searched runs of the same lab and instrument: the shipped "
-                     "level does not carry over between labs",
+                     "level does not carry over between labs. TSV only (not in an .mzQC report)",
                      false, true);
   setValidFormats_("qc_psm_calibration", ListUtils::create<std::string>("tsv"));
   registerFlag_("census_ids_exact",

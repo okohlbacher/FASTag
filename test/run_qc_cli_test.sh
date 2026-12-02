@@ -253,7 +253,7 @@ if command -v "$PY" >/dev/null 2>&1; then
   pt=$(awk -F'\t' '/^#/ { next } $1 == "ITMS" { print $2 }' "$TMP/anchor.tsv"); pu=$(awk -F'\t' '/^#/ { next } $1 == "ITMS" { print $3 }' "$TMP/anchor.tsv")
   awk -v g="$got" -v n="$c_n" -v t="$c_t" -v s="$c_s" -v st="$c_st" -v pt="$pt" -v pu="$pu" 'BEGIN { w = (t - st) * pt + (n - t - s + st) * pu
     exit !(g + 0 > 0 && (g - w) / w < 1e-9 && (w - g) / w < 1e-9) }' || fail "(l) anchored estimate $got"
-  qcd "$TMP/ancqc.tsv" psm_estimate_unflagged | grep -q "user's own searched runs" || fail "(l) anchored caveat"
+  qcd "$TMP/ancqc.tsv" psm_estimate_unflagged | grep -q "given with -qc_psm_calibration" || fail "(l) user-table caveat"
   # Refusals: a list naming no spectrum of the census; too few spectra.
   printf 'scan\n999999\n' > "$TMP/anchor.none.tsv"
   "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" --min-spectra 5 \
@@ -263,6 +263,12 @@ if command -v "$PY" >/dev/null 2>&1; then
     --run "$TMP/on/c.census.tsv" "$TMP/anchor.ids.tsv" -o "$TMP/anchor3.tsv" > "$TMP/anchor3.log" 2>&1 \
     && fail "(l) 139 MS2 passed the default 100+100 spectra floor"
   grep -q "too few spectra" "$TMP/anchor3.log" || fail "(l) floor message: $(cat "$TMP/anchor3.log")"
+  # A Sage result of two files (kimi #215 r2): scan numbers of another run would join silently.
+  printf 'filename\tscannr\trank\tlabel\tspectrum_q\na.mzML\tscan=2\t1\t1\t0.001\nb.mzML\tscan=4\t1\t1\t0.001\n' > "$TMP/anchor.sage2.tsv"
+  "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" --min-spectra 5 \
+    --run "$TMP/on/c.census.tsv" "$TMP/anchor.sage2.tsv" -o "$TMP/anchor4.tsv" > "$TMP/anchor4.log" 2>&1 \
+    && fail "(l) a Sage result of two files was accepted"
+  grep -q "results of 2 files" "$TMP/anchor4.log" || fail "(l) two-file message: $(cat "$TMP/anchor4.log")"
 else
   echo "(l) skipped: no python3" >&2
 fi

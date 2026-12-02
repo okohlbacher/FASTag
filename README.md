@@ -2142,7 +2142,7 @@ them.
   with `-subsample_*` the run-wide ones (duration, rate, empty MS2, cycle
   time) are `n/a`, the medians cover the spectra read.
 
-- **PSM estimate** (only with `-qc_psm_estimate`; appended after the
+- **PSM estimate** (only with `-qc_psm_estimate`, `-qc_psm_estimate_v2` or `-qc_psm_calibration`; appended after the
   run-level rows; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
   identify (1 % PSM FDR), estimated from the tag yield as
   `n_tagged x P(id | tagged) + (n - n_tagged) x P(id | untagged)`, n = the
@@ -2173,7 +2173,7 @@ them.
   not as a count for a run of another lab; for absolute numbers anchor it on
   a few runs of your own (below). No class is marked validated.
 
-- **PSM estimate v2** (only with `-qc_psm_estimate_v2`; development
+- **PSM estimate v2** (with `-qc_psm_estimate_v2`, or a `-qc_psm_calibration` table with `p_sparse`; development
   calibration `share/FASTag/digest/psm_calibration_v2.tsv`, version
   `psmv2-dev-20261202-r3`, not validated; `-qc_psm_estimate` alone stays
   v1). Three bins: MS2 with fewer than 15 peaks of positive intensity

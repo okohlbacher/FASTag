@@ -885,9 +885,29 @@ namespace
       CHECK(e.qc_failure.size() == 1 && e.qc_failure[0] == "low_tag_yield" &&
                 e.qc_detail.find("0.0488889 < 0.05") != std::string::npos,
             "tag yield 44/900: %s", e.qc_detail.c_str());
-      Q::PsmRunFacts all = f;  // every MS2 near-empty: no yield to check
+      Q::PsmRunFacts all = f;  // every MS2 near-empty (kimi #215 r2): yield 0, an empty acquisition
       all.n_sparse = 1000;
-      CHECK(Q::psmEstimate(by, 1000, 54, "", false, ty, all).qc_failure.empty(), "all near-empty: not checked");
+      all.n_sparse_tagged = 54;
+      e = Q::psmEstimate(by, 1000, 54, "", false, ty, all);
+      CHECK(e.qc_failure.size() == 1 && e.qc_failure[0] == "low_tag_yield" &&
+                e.qc_detail.find("every MS2 has fewer than 15 peaks") != std::string::npos,
+            "all near-empty: %s", e.qc_detail.c_str());
+      // A subsample checks the yield only on 100 or more MS2 that are not near-empty.
+      Q::PsmRunFacts sub = f;
+      sub.subsampled = true;
+      sub.n_sparse = 950;
+      sub.n_sparse_tagged = 0;
+      CHECK(Q::psmEstimate(by, 1000, 0, "", false, ty, sub).qc_failure.empty(), "subsample of 50: not checked");
+      sub.n_sparse = 900;
+      CHECK(Q::psmEstimate(by, 1000, 0, "", false, ty, sub).qc_failure.size() == 1, "subsample of 100: checked");
+      // Digits enough to tell the values apart (kimi #215 r2): 49,440 / 2,000,001 < 0.02472.
+      const Q::PsmCalibration ty2 = table("# version: t4\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\t"
+                                          "validated\tmin_tag_yield\nFTMS\t0.5\t0.2\t0\t15\t4\t0\t0.02472\n");
+      std::array<std::uint64_t, Q::ANALYZER_COUNT> big{};
+      big[static_cast<std::size_t>(Q::Analyzer::FTMS)] = 2000001;
+      e = Q::psmEstimate(big, 2000001, 49440, "", false, ty2, Q::PsmRunFacts{});
+      CHECK(e.qc_failure.size() == 1 && e.qc_detail.find("0.02471999 < 0.02472") != std::string::npos,
+            "digits: %s", e.qc_detail.c_str());
     }
     // Limits "-" are not checked; an absent limit column neither.
     const Q::PsmCalibration dash = table(head + "FTMS\t0.5\t0.2\t0\t15\t4\t0\t-\t-\t-\t-\n");
