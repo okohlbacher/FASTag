@@ -1950,7 +1950,8 @@ rows, then section `qc` (a name ending in `.mzQC` writes mzQC instead; see
 Run QC as mzQC). Every other output is the same with or without it.
 It reads the spectra the tagging pass reads anyway, the intensities of every
 MS1 scan for the ion current (since `qc_version` 4; of an mzML only the
-intensity array is decoded, since 1.18), the injection times and MS2 peak
+intensity array is decoded, since 1.18, so a damaged m/z stream of such a
+spectrum no longer fails a `-qc_out` run: its intensities still count), the injection times and MS2 peak
 counts for the run-level rows (5), and at most 32 profile spectra per
 analyser class and MS level for the measured resolution. The MS1 peaks are
 what costs: the tagging pass itself skips them, so a run with `-qc_out` reads
