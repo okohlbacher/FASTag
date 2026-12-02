@@ -156,16 +156,6 @@ set(FASTAG_EXE_SOURCES_G src/InputProbe.cpp)
 add_executable(FASTag src/FASTag.cpp src/FASTagOptions.cpp src/FASTagReports.cpp src/FASTagModes.cpp src/FASTagSpecies.cpp
                src/IndexedMzMLReader.cpp src/MzMLDirectDecoder.cpp src/MgfReader.cpp src/MzPeakStream.cpp
                src/AcquisitionProbe.cpp src/MzPeakEmbed.cpp ${FASTAG_EXE_SOURCES_G})
-# 1.18: the mzQC file embedded in an -out_spectra mzPeak archive (src/MzPeakEmbed.h) through libzip, the
-# library OpenMS's mzPeak writer uses (libOpenMS links it, so every bundle carries it already).
-find_package(libzip CONFIG QUIET)
-if(TARGET libzip::zip)
-  target_link_libraries(FASTag PRIVATE libzip::zip)
-  target_compile_definitions(FASTag PRIVATE FASTAG_HAVE_LIBZIP)
-  message(STATUS "libzip for embedding mzQC in mzPeak: ${libzip_DIR}")
-else()
-  message(STATUS "libzip not found: -out_spectra mzPeak archives get no embedded mzQC")
-endif()
 
 # mimalloc on Windows, with redirection of the C runtime heap.
 #
@@ -243,6 +233,18 @@ if(FASTAG_MIMALLOC)
   # The licence text the Windows bundle's THIRD-PARTY-NOTICES.txt carries.
   configure_file("${mimalloc_SOURCE_DIR}/LICENSE" "${CMAKE_CURRENT_BINARY_DIR}/mimalloc-LICENSE.txt" COPYONLY)
   message(STATUS "FASTag: mimalloc 2.2.4 with CRT redirection (FASTAG_MIMALLOC=ON)")
+endif()
+
+# 1.18: the mzQC file embedded in an -out_spectra mzPeak archive (src/MzPeakEmbed.h) through libzip, the
+# library OpenMS's mzPeak writer uses (libOpenMS links it, so every bundle carries it already). After the
+# mimalloc block: mimalloc has to stay the first import of FASTag.exe (windows.yml's redirect check).
+find_package(libzip CONFIG QUIET)
+if(TARGET libzip::zip)
+  target_link_libraries(FASTag PRIVATE libzip::zip)
+  target_compile_definitions(FASTag PRIVATE FASTAG_HAVE_LIBZIP)
+  message(STATUS "libzip for embedding mzQC in mzPeak: ${libzip_DIR}")
+else()
+  message(STATUS "libzip not found: -out_spectra .mzpeak with -qc_out .mzQC is refused")
 endif()
 
 target_link_libraries(FASTag PRIVATE fastag_core OpenMS_CLI ZLIB::ZLIB)
