@@ -13,7 +13,7 @@ result a run writes, and every number it shows must equal the file.
 
 ## 1. Scope and rules
 
-- **What is tested.** The CLI (`FASTag`) has 197 options in 30 groups
+- **What is tested.** The CLI (`FASTag`) has 198 options in 30 groups
   (`gui/src/params.generated.json`, `gui/src/paramLayout.ts` SECTIONS), 7
   workflows and 5 auxiliary modes. The desktop app has 4 Setup steps, 10
   Results tabs with their sub-views, History, Batch, Help and Feedback, in
@@ -200,7 +200,7 @@ must have.
 
 There is one item per GUI group. `coverage.py` also lists every option that no
 test sets: the spec cases, the generators and the ctest scripts are searched
-for `-<option>`. On 1.16.6 all 194 options are set by at least one test; with `-census_mirror_check` (1.17), `-gap_groups` and `-recon_loc_detail` (F5) 197. The
+for `-<option>`. On 1.16.6 all 194 options are set by at least one test; with `-census_mirror_check` (1.17), `-gap_groups`, `-alkylation_alias_budget` and `-recon_loc_detail` (F5) 198. The
 one-at-a-time family (5.5) covers the options no other test sets.
 
 | ID | Item |

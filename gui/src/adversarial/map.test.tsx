@@ -18,7 +18,7 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(c).toContain('domain')
     expect(c).not.toContain('superkingdom')
   })
-  it('renders 160 parameters and hides 37: boilerplate, options the GUI drives itself, those removed in 1.14 and shortlist_defaults of 1.15.4', () => {
+  it('renders 160 parameters and hides 38: boilerplate, options the GUI drives itself, those removed in 1.14 and shortlist_defaults of 1.15.4', () => {
     // 1.10.0 added species_evidence (rendered) to the 1.9.0 set; 1.12.0 adds
     // 64 options (8 of them #17 -search_shifts), hidden until each has its GUI design, except
     // acquisition_check: its default refuses raw DIA, so the form offers warn/off.
@@ -56,7 +56,8 @@ describe('map: param overlay vs CLI manifest', () => {
     // 1.16 adds census_ids_accept (command-line only), hidden.
     // 1.16 adds fasta_proteins, hidden: the GUI sets it to 3 whenever a filter database is given.
     // 1.16 adds data_paths, hidden: the app's check before a run asks the engine with it.
-    expect(HIDDEN_PARAMS.length).toBe(37)
+    // Wave 2026-12-02 adds alkylation_alias_budget, hidden: a CLI-only research option.
+    expect(HIDDEN_PARAMS.length).toBe(38)
     for (const n of ['resolved_out', 'tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join'])
       expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(n)
     for (const n of ['terminus', 'subsume_tags']) expect(RENDERED).toContain(n)
@@ -64,12 +65,12 @@ describe('map: param overlay vs CLI manifest', () => {
     for (const n of ['tolerance_by_analyzer', 'fragment_tolerance_itms']) expect(RENDERED).toContain(n)
     for (const n of ['qc_out', 'census_score', 'census_sorted_out', 'delta_spectra_out', 'census_ids_accept', 'search_missed_cleavages', 'tmt_pseudo_filter', 'digest_quality', 'alkylation_tags_out', 'ion_series_hybrid', 'complement_probe', 'shortlist_protease', 'check_header_out'])
       expect(RENDERED).toContain(n)
-    for (const n of ['shortlist_exact_only', 'species_reagents', 'ion_series_photo', 'label_call_min_tags', 'progress', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths']) expect(HIDDEN_PARAMS).toContain(n)
+    for (const n of ['shortlist_exact_only', 'species_reagents', 'ion_series_photo', 'label_call_min_tags', 'progress', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths', 'alkylation_alias_budget']) expect(HIDDEN_PARAMS).toContain(n)
     for (const n of manifest.params.map((p) => p.name).filter((n) => n.startsWith('label_discovery_'))) expect(HIDDEN_PARAMS).toContain(n)
     expect(RENDERED).toContain('acquisition_check')
     expect(PARAM_BY_NAME.get('acquisition_check')?.choices).toEqual(['refuse', 'warn', 'off'])
     expect(RENDERED).toContain('recon_proteome')
-    expect(manifest.params.length).toBe(197) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; F5: + recon_loc_detail
+    expect(manifest.params.length).toBe(198) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget; F5: + recon_loc_detail
   })
   it('renders or hides every parameter of the manifest once (mzpeak_read_memory hidden)', () => {
     // In addition to the pinned counts above: every manifest parameter is
