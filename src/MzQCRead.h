@@ -16,15 +16,15 @@
 //   qc    instrument_model, instrument_serial_number   fileProperties MS:1000031 / MS:1000529
 //   qc    count_ms1, count_ms2  MS:4000059, MS:4000060
 //   qc    precursor_charge_<z>, _share   MS:4000063 (z >= 1) and MS:4000064 (z = 0): the
-//         fraction of the MS2; the count is fraction x count_ms2 (rounded; only
-//         with MS:4000060). FASTag's table folds every charge from 6 up into
+//         fraction of the MS2; the count is fraction x count_ms2 (with MS:4000060,
+//         and only when that product is a whole number: else the share alone). FASTag's table folds every charge from 6 up into
 //         the row of 6 (MzQC::CHARGE_TOP); that row's description says so.
 //         Charges >= 1 with no spectrum are left out, as the TSV leaves them out.
 //   qc    tic_area_ms1, tic_area_ms2, tic_area, base_peak_intensity_max
 //         MS:4000029, MS:4000030, MS:4000155, MS:4000202
 //   qc    run_duration, empty_ms2, cycle_time_median_ms1   MS:4000067, MS:4000100, MS:4000192
-//   qc    ms2_rate              the MS2 of MS:4000107's quarters (rate x quarter, rounded)
-//         over MS:4000067; n = those MS2
+//   qc    ms2_rate              the MS2 of MS:4000107's four quarters (rate x quarter,
+//         a whole number) over MS:4000067; n = those MS2. Other shapes: left out.
 //   qc    injection_time_median_ms1/_ms2   the median of MS:4000105's ion injection
 //         times (MS:1000927) of that MS level (MS:1000511); n = their number
 // A FASTag run's values are those of its -qc_out TSV, byte for byte (the
@@ -51,14 +51,17 @@
 //
 // Inputs are refused with the file and the reason when: a file is not valid
 // mzQC 1.0 (OpenMS's reason), holds no runQuality, two runs name the same
-// inputFile location (the same run twice), or fewer than two runs are given.
+// inputFile location (the same run twice; locations compared percent-decoded),
+// fewer than two runs are given, or two releases of a vocabulary are listed.
 // A setQuality of an input is not carried over (it is made again; a warning
 // says so). mzQC requires unique labels and one location per inputFile name
 // in a file: runs whose labels or inputFile names clash get the shortest
 // distinct names their locations' parent folders give (as -qc_out names
-// inputs, MzQC::inputNames), else a " [k]" suffix, and a warning lists them.
-// The controlled vocabularies are those of the inputs; one listed with two
-// versions keeps the newest (warning).
+// inputs, MzQC::inputNames), else (also when such a name is taken) a " [k]"
+// suffix, and a warning lists them.
+// The controlled vocabularies are those of the inputs; inputs that list two
+// releases of one vocabulary are refused (the runs are copied with the term
+// definitions of their own release, and a file names one release).
 //
 // Built against an OpenMS without the reader (no OpenMS/FORMAT/MzQC.h, i.e.
 // before #11039), available() is false and both modes refuse with that reason.

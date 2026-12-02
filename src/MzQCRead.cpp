@@ -46,7 +46,7 @@ namespace FASTag::MzQCRead
       const double h = p * static_cast<double>(v.size() - 1);
       const std::size_t lo = static_cast<std::size_t>(std::floor(h));
       const std::size_t hi = std::min(lo + 1, v.size() - 1);
-      return v[lo] + (h - static_cast<double>(lo)) * (v[hi] - v[lo]);
+      return std::lerp(v[lo], v[hi], h - static_cast<double>(lo));  // no overflow for finite ends
     };
     return {v.front(), q(0.25), q(0.5), q(0.75), v.back()};
   }
@@ -71,7 +71,16 @@ namespace FASTag::MzQCRead
 
     bool isNumber(const DataValue& v)
     {
-      return v.valueType() == DataValue::INT_VALUE || v.valueType() == DataValue::DOUBLE_VALUE;
+      return (v.valueType() == DataValue::INT_VALUE || v.valueType() == DataValue::DOUBLE_VALUE) &&
+             std::isfinite(static_cast<double>(v));
+    }
+
+    /// @p x as a count when it is one (finite, >= 0, within 1e-6 of an integer below 2^53), else -1.
+    long long countOf(double x)
+    {
+      if (!std::isfinite(x) || x < 0 || x > 9007199254740992.0) return -1;
+      const double r = std::round(x);
+      return std::fabs(x - r) <= 1e-6 ? static_cast<long long>(r) : -1;
     }
 
     /// A single number as the TSV writes it: an integer as one, a double in shortest round-trip form.
@@ -212,19 +221,21 @@ namespace FASTag::MzQCRead
     if (const auto* m = metric(run, "MS:4000064", Doc::ValueType::TABLE))
     {
       const std::vector<double> z = column(*m, "MS:1000041"), f = column(*m, "UO:0000191");
-      for (std::size_t i = 0; i < z.size() && i < f.size(); ++i) frac[std::llround(z[i])] = f[i];
+      for (std::size_t i = 0; i < z.size() && i < f.size(); ++i)
+        if (countOf(z[i]) >= 0 && std::isfinite(f[i]) && f[i] >= 0 && f[i] <= 1) frac[countOf(z[i])] = f[i];
     }
     if (const auto* m = metric(run, "MS:4000063", Doc::ValueType::TABLE))
     {
       const std::vector<double> z = column(*m, "MS:1000041"), f = column(*m, "UO:0000191");
       for (std::size_t i = 0; i < z.size() && i < f.size(); ++i)
       {
-        frac[std::llround(z[i])] = f[i];
-        top = std::max(top, std::llround(z[i]));
+        if (countOf(z[i]) < 1 || !std::isfinite(f[i]) || f[i] < 0 || f[i] > 1) continue;
+        frac[countOf(z[i])] = f[i];
+        top = std::max(top, countOf(z[i]));
       }
     }
-    const bool have_ms2 = ms2 && static_cast<double>(ms2->value) > 0;
-    const std::uint64_t n2 = have_ms2 ? static_cast<std::uint64_t>(std::llround(static_cast<double>(ms2->value))) : 0;
+    const long long n2s = ms2 ? countOf(static_cast<double>(ms2->value)) : -1;
+    const std::uint64_t n2 = n2s > 0 ? static_cast<std::uint64_t>(n2s) : 0;
     for (const auto& [z, f] : frac)
     {
       if (z != 0 && !(f > 0)) continue;  // the TSV lists the charges seen (and always 0)
@@ -232,9 +243,11 @@ namespace FASTag::MzQCRead
       // FASTag's table folds every charge from CHARGE_TOP up into that row (src/MzQC.h).
       const std::string higher = z == top && z >= FASTag::MzQC::CHARGE_TOP
                                      ? " or higher (the mzQC table's last row holds every higher charge)" : "";
-      if (have_ms2)
+      // The count only when the fraction gives one back exactly (FASTag writes count / count_ms2); else the share.
+      const long long cs = n2 > 0 ? countOf(f * static_cast<double>(n2)) : -1;
+      if (cs >= 0)
       {
-        const std::uint64_t c = static_cast<std::uint64_t>(std::llround(f * static_cast<double>(n2)));
+        const auto c = static_cast<std::uint64_t>(cs);
         r.add("qc", "precursor_charge_" + zs, std::to_string(c), std::to_string(n2),
               z == 0 ? "MS2 spectra with no precursor charge given (unknown; MS:4000064)."
                      : "MS2 spectra with precursor charge " + zs + higher + " (MS:4000063).");
@@ -246,7 +259,9 @@ namespace FASTag::MzQCRead
         char buf[32];
         std::snprintf(buf, sizeof buf, "%.4f", f);
         r.add("qc", "precursor_charge_" + zs + "_share", buf, "-",
-              "The share of the MS2 spectra read with precursor charge " + zs + higher + " (the run's MS2 count is not in the file).");
+              "The share of the MS2 spectra read with precursor charge " + zs + higher +
+                  (n2 > 0 ? " (no count: this fraction of count_ms2 is not a whole number)."
+                          : " (the run's MS2 count is not in the file)."));
       }
     }
 
@@ -260,11 +275,19 @@ namespace FASTag::MzQCRead
     const Doc::QualityMetric* dur = single(run, "MS:4000067");
     if (const auto* m = metric(run, "MS:4000107", Doc::ValueType::N_TUPLE); m && dur)
     {
+      // FASTag's shape only: four finite rates over the quarters of a finite duration, adding up to a count.
       const double d = static_cast<double>(dur->value);
+      const std::vector<double> q = numbers(m->value);
       double sum = 0;
-      for (const double x : numbers(m->value)) sum += x * (d / 4);
-      const auto n = static_cast<std::uint64_t>(std::llround(sum));
-      if (d > 0 && n > 0)
+      bool ok = q.size() == 4 && std::isfinite(d) && d > 0;
+      for (const double x : q)
+      {
+        ok = ok && std::isfinite(x) && x >= 0;
+        sum += x * (d / 4);
+      }
+      const long long ns = ok ? countOf(sum) : -1;
+      const auto n = static_cast<std::uint64_t>(ns > 0 ? ns : 0);
+      if (n > 0)
         r.add("qc", "ms2_rate", shortest(static_cast<double>(n) / d), std::to_string(n),
               "The MS2 per second over the run (MS2 with a time / run_duration; Hz; from MS:4000107 and MS:4000067).");
     }
@@ -275,7 +298,7 @@ namespace FASTag::MzQCRead
       {
         std::vector<double> v;
         for (std::size_t i = 0; i < t.size() && i < lv.size(); ++i)
-          if (std::llround(lv[i]) == level && std::isfinite(t[i])) v.push_back(t[i]);
+          if (countOf(lv[i]) == level && std::isfinite(t[i])) v.push_back(t[i]);
         if (!v.empty())
           r.add("qc", level == 1 ? "injection_time_median_ms1" : "injection_time_median_ms2", shortest(median(v)),
                 std::to_string(v.size()),
@@ -311,28 +334,6 @@ namespace FASTag::MzQCRead
         else out += p[i];
       }
       return out;
-    }
-
-    /// Dotted version numbers compared numerically ("4.2.18" < "4.2.20"); a non-number part as text.
-    bool versionLess(const std::string& a, const std::string& b)
-    {
-      std::size_t i = 0, j = 0;
-      while (i < a.size() || j < b.size())
-      {
-        const std::size_t ei = std::min(a.find('.', i), a.size()), ej = std::min(b.find('.', j), b.size());
-        const std::string x = i < a.size() ? a.substr(i, ei - i) : "", y = j < b.size() ? b.substr(j, ej - j) : "";
-        const bool nx = !x.empty() && x.find_first_not_of("0123456789") == std::string::npos;
-        const bool ny = !y.empty() && y.find_first_not_of("0123456789") == std::string::npos;
-        if (nx && ny)
-        {
-          const unsigned long long u = std::stoull(x), v = std::stoull(y);
-          if (u != v) return u < v;
-        }
-        else if (x != y) return x < y;
-        i = ei + 1;
-        j = ej + 1;
-      }
-      return false;
     }
 
     std::string unitOf(const Doc::QualityMetric& m) { return m.units.empty() ? "" : m.units.front().accession; }
@@ -373,7 +374,8 @@ namespace FASTag::MzQCRead
       for (const auto& f : doc.run_qualities[i].metadata.input_files)
       {
         if (f.location.empty()) continue;
-        const auto [it, fresh] = where.emplace(f.location, i);
+        // The location as a path (percent-decoded), so two spellings of one file URI are one run.
+        const auto [it, fresh] = where.emplace(pathOf(f.location), i);
         if (!fresh && it->second != i)
         {
           out.error = inputs[origin[it->second]].path + " and " + inputs[origin[i]].path + " hold the same run (" +
@@ -409,6 +411,32 @@ namespace FASTag::MzQCRead
             f.name = renamed[f.location];
           }
     }
+    // A name made above can be another file's name already (e.g. "a/run.mzML" of a merged input): until each name
+    // stands for one location, the files after the first of a clashing name get " [k]", a name no file has.
+    for (bool clash = true; clash;)
+    {
+      clash = false;
+      std::map<std::string, std::string> first;  // name -> its first location
+      std::set<std::string> names;
+      for (const auto& q : doc.run_qualities)
+        for (const auto& f : q.metadata.input_files)
+        {
+          names.insert(f.name);
+          first.emplace(f.name, f.location);
+        }
+      for (auto& q : doc.run_qualities)
+        for (auto& f : q.metadata.input_files)
+          if (first[f.name] != f.location)
+          {
+            std::string want;
+            for (std::size_t k = 2; want.empty() || names.count(want); ++k) want = f.name + " [" + std::to_string(k) + "]";
+            out.warnings.push_back("inputFile " + f.name + " (" + f.location + ") is named " + want +
+                                   " here: another run's inputFile has that name");
+            f.name = want;
+            clash = true;
+            break;
+          }
+    }
     // Labels: unique in the file. A clashing label becomes its first inputFile's label, else gets " [k]".
     std::map<std::string, std::size_t> label_count;
     for (const auto& q : doc.run_qualities) ++label_count[q.metadata.label];
@@ -426,20 +454,26 @@ namespace FASTag::MzQCRead
       l = want;
     }
 
-    // Vocabularies: by name; the newest version of one listed twice.
+    // Vocabularies: by name. The runs are copied as read, with the term names and definitions of the release
+    // their file lists; one file can list one release of a vocabulary only, so inputs that list two releases
+    // (or two URIs) of one are refused rather than written with definitions that do not match the file's CV.
+    std::map<std::string, std::string> cv_from;  // name -> the input that listed it first
     for (const Input& in : inputs)
       for (const auto& cv : in.doc.controlled_vocabularies)
       {
         auto it = std::find_if(doc.controlled_vocabularies.begin(), doc.controlled_vocabularies.end(),
                                [&](const Doc::ControlledVocabulary& c) { return c.name == cv.name; });
-        if (it == doc.controlled_vocabularies.end()) doc.controlled_vocabularies.push_back(cv);
-        else if (!(*it == cv))
+        if (it == doc.controlled_vocabularies.end())
         {
-          const bool newer = versionLess(it->version, cv.version);
-          out.warnings.push_back(cv.name + " is listed as " + (it->version.empty() ? it->uri : it->version) + " and " +
-                                 (cv.version.empty() ? cv.uri : cv.version) + "; the file names " +
-                                 (newer ? (cv.version.empty() ? cv.uri : cv.version) : (it->version.empty() ? it->uri : it->version)));
-          if (newer) *it = cv;
+          doc.controlled_vocabularies.push_back(cv);
+          cv_from[cv.name] = in.path;
+        }
+        else if (it->uri != cv.uri || it->version != cv.version)
+        {
+          const auto rel = [](const Doc::ControlledVocabulary& c) { return c.version.empty() ? c.uri : c.version; };
+          out.error = cv_from[cv.name] + " and " + in.path + " list two releases of " + cv.name + " (" + rel(*it) +
+                      ", " + rel(cv) + "); an mzQC file names one: merge files written with the same release";
+          return out;
         }
       }
 

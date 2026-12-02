@@ -39,6 +39,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 wp() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
 leftovers() { ls -A "$1" | grep -E '^\..*\.fastag-(tmp|bak)-|^\.fastag-tmp-' ; }
 export SOURCE_DATE_EPOCH=1764547200
+PY3=""; for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY3="$c"; break; }; done  # JSON edits in (d)
 TOL=(-fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 2 -acquisition_check warn)
 
 # A build without the reader refuses -qc_read with the reason: nothing to test here.
@@ -60,12 +61,14 @@ fi
 # rows FILE: "section<TAB>key<TAB>value" of a five-column report, header and qc_source left out
 rows() { tr -d '\r' < "$1" | awk -F'\t' 'NR > 1 && $2 != "qc_source" { print $1 "\t" $2 "\t" $3 }'; }
 MZQCS=()
-n_read=0
+n_read=0 n_refused=0
 for in in "${INPUTS[@]}"; do
   b=$(basename "$in"); d="$TMP/runs/$b"; mkdir -p "$d"
-  ( cd "$d" && "$BIN" -in "$in" -out t.tsv "${TOL[@]}" -qc_out run.qc.tsv > tsv.log 2>&1 ) || continue
-  ( cd "$d" && "$BIN" -in "$in" -out t2.tsv "${TOL[@]}" -qc_out run.mzQC > mzqc.log 2>&1 ) \
-    || { cat "$d/mzqc.log" >&2; fail "(a) $b: a TSV run passed, the mzQC run did not"; }
+  ( cd "$d" && "$BIN" -in "$in" -out t.tsv "${TOL[@]}" -qc_out run.qc.tsv > tsv.log 2>&1 ); rt=$?
+  ( cd "$d" && "$BIN" -in "$in" -out t2.tsv "${TOL[@]}" -qc_out run.mzQC > mzqc.log 2>&1 ); rm=$?
+  [ "$rt" = "$rm" ] || { cat "$d/tsv.log" "$d/mzqc.log" >&2; fail "(a) $b: exit $rt with a TSV name, $rm with .mzQC"; }
+  # A fixture this build refuses (e.g. a vendor format it was built without) is refused either way; it is counted.
+  if [ "$rt" != 0 ]; then n_refused=$((n_refused + 1)); echo "  note (a) $b: refused by this build (exit $rt)"; continue; fi
   "$BIN" -qc_read "$d/run.mzQC" > "$d/read.tsv" 2> "$d/read.err" \
     || { cat "$d/read.err" >&2; fail "(a) $b: -qc_read exited non-zero"; }
   [ "$(head -1 "$d/read.tsv" | tr -d '\r')" = "$(printf 'section\tkey\tvalue\tn\tdescription')" ] \
@@ -84,7 +87,7 @@ for in in "${INPUTS[@]}"; do
   MZQCS+=("$d/run.mzQC")
   n_read=$((n_read + 1))
 done
-[ "$n_read" -ge 20 ] || fail "(a) only $n_read fixtures read back"
+[ "$n_read" -ge 20 ] && [ $((n_read + n_refused)) = "${#INPUTS[@]}" ] || fail "(a) only $n_read of ${#INPUTS[@]} fixtures read back"
 echo "  ok   (a) $n_read runs: every row -qc_read gives back equals the TSV report's"
 # A subsampled run: shares, no counts.
 S="$TMP/sub"; mkdir -p "$S"
@@ -94,6 +97,7 @@ ECOLI="$FIX/Ecoli_MS2_small.mzML"
   || fail "(a) subsampled run"
 "$BIN" -qc_read "$S/run.mzQC" > "$S/read.tsv" 2> /dev/null || fail "(a) -qc_read of the subsampled run"
 ! grep -qE $'^qc\t(count_ms2|precursor_charge_[0-9]+)\t' "$S/read.tsv" || fail "(a) subsampled: counts given back"
+[ "$(awk -F'\t' '$2 ~ /_share$/' "$S/read.tsv" | grep -c .)" -ge 2 ] || fail "(a) subsampled: no charge shares given back"
 for k in $(awk -F'\t' '$2 ~ /_share$/ { print $2 }' "$S/read.tsv"); do
   [ "$(awk -F'\t' -v k="$k" '$2 == k { print $3 }' "$S/read.tsv")" = "$(awk -F'\t' -v k="$k" '$2 == k { print $3 }' "$S/run.qc.tsv")" ] \
     || fail "(a) subsampled: $k differs from the TSV"
@@ -124,13 +128,24 @@ for x in a b; do ( cd "$C/$x" && "$BIN" -in run.mzML -out t.tsv "${TOL[@]}" -qc_
   || { cat "$C/log" >&2; fail "(c) not one name and one label warning per run"; }
 head -1 "$C/cmp.tsv" | grep -q $'\ta/run\tb/run\t' || fail "(c) runs not labelled by their folders: $(head -1 "$C/cmp.tsv")"
 echo "  ok   (c) clashing names: a/run.mzML and b/run.mzML, labels a/run, b/run"
+# The merged file as an input with two more run.mzML in x/a and x/b: their folder names "a/run.mzML" and
+# "b/run.mzML" are taken by the merged file's runs, so they get " [k]"; every inputFile name still stands for
+# one location (pymzqc in (f)).
+for x in a b; do
+  mkdir -p "$C/x/$x"; cp "$FIX/wwa_dda_like.mzML" "$C/x/$x/run.mzML"
+  ( cd "$C/x/$x" && "$BIN" -in run.mzML -out t.tsv "${TOL[@]}" -qc_out run.mzQC > log 2>&1 ) || fail "(c) run x/$x"
+done
+"$BIN" -qc_merge "$C/set.mzQC" "$C/x/a/run.mzQC" "$C/x/b/run.mzQC" -qc_merge_out "$C/set3.mzQC" -qc_merge_tsv "$C/cmp3.tsv" > "$C/log3" 2>&1 \
+  || { cat "$C/log3" >&2; fail "(c) -qc_merge of a merged file and two clashing runs exited non-zero"; }
+grep -q "not carried over" "$C/log3" || fail "(c) no warning that the input's setQuality is dropped"
+grep -q 'is named a/run.mzML \[2\]' "$C/log3" || { cat "$C/log3" >&2; fail "(c) a taken folder name was not made unique"; }
+echo "  ok   (c) a merged file as input with two more clashing runs: taken names get [k]"
 
 # ---- (d) refusals ----
 R="$TMP/refuse"; mkdir -p "$R"
 printf 'not json\n' > "$R/notjson.mzQC"
 printf '{"mzQC": {"version": "1.0.0", "creationDate": "2026-01-01T00:00:00Z"}}\n' > "$R/invalid.mzQC"
 # A set-only file: the merged file of (c) without its runQualities (python3, as the other JSON edits here).
-PY3=""; for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY3="$c"; break; }; done
 if [ -n "$PY3" ]; then
   "$PY3" -c 'import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8")); del d["mzQC"]["runQualities"]
@@ -158,8 +173,42 @@ refuse "-qc_merge with -in" 6 "give no -in or -out" -qc_merge "$A" "$B" -qc_merg
 refuse "-qc_merge_out alone" 6 "need -qc_merge" -in "$ECOLI" -out "$R/t.tsv" -qc_merge_out "$R/o.mzQC"
 refuse "output is an input" 6 "qc_merge" -qc_merge "$A" "$B" -qc_merge_out "$B"
 refuse "-qc_read of two runs" 11 "holds 2 runQualities" -qc_read "$C/set.mzQC"
-refuse "-qc_read with -qc_merge" 6 "mode of its own" -qc_read "$A" -qc_merge "$A" "$B" -qc_merge_out "$R/o.mzQC"
 [ ! -s "$R/out" ] || fail "(d) a refused -qc_read printed on stdout"
+refuse "-qc_read with -qc_merge" 6 "mode of its own" -qc_read "$A" -qc_merge "$A" "$B" -qc_merge_out "$R/o.mzQC"
+refuse "-qc_read with -qc_merge_tsv" 6 "need -qc_merge" -qc_read "$A" -qc_merge_tsv "$R/o.tsv"
+if [ -n "$PY3" ]; then
+  # Two releases of PSI-MS: a run copied as read keeps its release's definitions, a file names one release.
+  "$PY3" -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); d["mzQC"]["controlledVocabularies"][0]["version"] = "4.2.99"
+d["mzQC"]["runQualities"][0]["metadata"]["inputFiles"][0]["location"] = "file:///elsewhere/other.mzML"
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$(wp "$B")" "$(wp "$R/cv2.mzQC")" || fail "(d) cannot write the CV file"
+  refuse "two CV releases" 11 "list two releases of" -qc_merge "$A" "$R/cv2.mzQC" -qc_merge_out "$R/o.mzQC"
+  # The same run under another spelling of its file URI (percent-encoded letters).
+  "$PY3" -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); f = d["mzQC"]["runQualities"][0]["metadata"]["inputFiles"][0]
+f["location"] = f["location"][:-1] + "%%%02X" % ord(f["location"][-1])
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$(wp "$A")" "$(wp "$R/same.mzQC")" || fail "(d) cannot write the URI file"
+  refuse "the same run, another URI spelling" 11 "hold the same run" -qc_merge "$A" "$R/same.mzQC" -qc_merge_out "$R/o.mzQC"
+  # Values -qc_read cannot give back exactly are left out: charge counts when fraction x count_ms2 is not whole
+  # (count_ms2 = 7), ms2_rate when MS:4000107 is not four quarters, a NaN count.
+  "$PY3" -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); ms = d["mzQC"]["runQualities"][0]["qualityMetrics"]
+for m in ms:
+    if m["accession"] == "MS:4000060": m["value"] = 7
+    if m["accession"] == "MS:4000107": m["value"] = m["value"][:3]
+    if m["accession"] == "MS:4000059": m["value"] = float("nan")
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"))' "$(wp "$A")" "$(wp "$R/odd.mzQC")" || fail "(d) cannot write the odd file"
+  "$BIN" -qc_read "$R/odd.mzQC" > "$R/odd.tsv" 2> "$R/odd.err" || { cat "$R/odd.err" >&2; fail "(d) -qc_read of the odd file"; }
+  ! grep -qE $'^qc\t(precursor_charge_[1-9][0-9]*|ms2_rate|count_ms1)\t' "$R/odd.tsv" \
+    && grep -q $'^qc\tprecursor_charge_2_share\t' "$R/odd.tsv" && grep -q $'^qc\tcount_ms2\t7\t' "$R/odd.tsv" \
+    || { cat "$R/odd.tsv" >&2; fail "(d) -qc_read printed a value it cannot give back exactly"; }
+  echo "  ok   (d) values not exactly recoverable are left out"
+fi
+# -qc_read's stdout holds the TSV alone, also with options that log before a run (the shortlist recipe).
+"$BIN" -qc_read "$A" -shortlist_out "$R/never.tsv" > "$R/qr.out" 2> "$R/qr.err" || { cat "$R/qr.err" >&2; fail "(d) -qc_read with -shortlist_out"; }
+[ "$(head -1 "$R/qr.out" | tr -d '\r')" = "$(printf 'section\tkey\tvalue\tn\tdescription')" ] && awk -F'\t' 'NF != 5 { exit 1 }' "$R/qr.out" \
+  && [ ! -e "$R/never.tsv" ] || fail "(d) -qc_read printed more than the TSV on stdout: $(head -2 "$R/qr.out")"
+echo "  ok   (d) -qc_read: stdout is the TSV alone"
 
 # ---- (e) atomic ----
 E="$TMP/atomic"; mkdir -p "$E"
@@ -190,5 +239,7 @@ for f in "${MZQCS[@]}"; do ARGS+=("$(wp "$f")"); done
 "$PY" "$(wp "$CHECK")" "$(wp "$M/set.mzQC")" "$(wp "$M/cmp.tsv")" "${ARGS[@]}" || fail "(f) the merge of all runs fails the check"
 "$PY" "$(wp "$CHECK")" "$(wp "$C/set.mzQC")" "$(wp "$C/cmp.tsv")" "$(wp "$C/a/run.mzQC")" "$(wp "$C/b/run.mzQC")" \
   || fail "(f) the merge of clashing names fails the check"
+"$PY" "$(wp "$CHECK")" "$(wp "$C/set3.mzQC")" "$(wp "$C/cmp3.tsv")" "$(wp "$C/set.mzQC")" "$(wp "$C/x/a/run.mzQC")" "$(wp "$C/x/b/run.mzQC")" \
+  || fail "(f) the merge of a merged file and two clashing runs fails the check"
 echo "  ok   (f) pymzqc: schema and semantic check, set metrics and TSV recomputed"
 echo "mzqc_read_cli_test: all checks passed"

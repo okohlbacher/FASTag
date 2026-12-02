@@ -361,6 +361,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // stdout carries JSON lines only, sealed below as -stream seals its data
   // channel.
   const bool probe_mode = !getFlag_("stream") && !getStringOption_("probe_input").empty();
+  // 1.18 -qc_read: a GUI mode like -probe_input (TSV rows on the sealed stdout); -qc_merge writes files.
+  const bool qc_read_mode = !getFlag_("stream") && !getStringOption_("qc_read").empty();
+  const bool qc_merge_mode = !getFlag_("stream") && !getStringList_("qc_merge").empty();
 
   // 1.15.4: the shortlist recipe is the default of every tryptic shortlist run
   // (before, only -search_engine msfragger with -search_config_out took part of
@@ -388,16 +391,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (take("recon_missed_cleavages", "2")) recipe_int_["recon_missed_cleavages"] = 2;
     recipe_gapped_ = take("shortlist_gapped", "on");
     recipe_evalue_ = take("shortlist_max_evalue", "10");
-    if (!recipe_defaults_.empty())
+    // Not in the mzQC modes, which tag nothing: -qc_read's stdout is not sealed yet here.
+    if (!recipe_defaults_.empty() && !qc_read_mode && !qc_merge_mode)
       OPENMS_LOG_INFO << "Shortlist recipe defaults (doc/SHORTLIST.md): " << recipe_defaults_
                       << "; an option given on the command line or in an INI wins." << std::endl;
   }
   const bool dump_mode = !getFlag_("stream") && !getStringOption_("dump_spectrum").empty();
   // -data_paths: a GUI mode like the two above (JSON on the sealed stdout).
   const bool data_paths_mode = !getFlag_("stream") && getFlag_("data_paths");
-  // 1.18 -qc_read: a GUI mode like the three above (TSV rows on the sealed stdout); -qc_merge writes files.
-  const bool qc_read_mode = !getFlag_("stream") && !getStringOption_("qc_read").empty();
-  const bool qc_merge_mode = !getFlag_("stream") && !getStringList_("qc_merge").empty();
 
   if (getIntOption_("threads") == 0)
   {
@@ -456,6 +457,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (!getStringOption_("in").empty() || !getStringOption_("out").empty())
     {
       OPENMS_LOG_ERROR << self << " reads mzQC files and tags nothing: give no -in or -out." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    if (qc_read_mode && (!getStringOption_("qc_merge_out").empty() || !getStringOption_("qc_merge_tsv").empty()))
+    {
+      OPENMS_LOG_ERROR << "-qc_merge_out and -qc_merge_tsv need -qc_merge (the mzQC files to combine), not -qc_read."
+                       << std::endl;
       return ILLEGAL_PARAMETERS;
     }
     return qc_read_mode ? qcReadMode_() : qcMergeMode_();

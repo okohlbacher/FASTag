@@ -2307,11 +2307,12 @@ FASTag -qc_merge runs/*.mzQC -qc_merge_out batch.mzQC -qc_merge_tsv batch.qc.tsv
 
 Refused (exit code, nothing written): a file that is not valid mzQC 1.0 (3), a missing file (1), a file without
 runQuality (11), fewer than two runs (11), the same run twice, i.e. two runs naming the same inputFile location
-(11), no `-qc_merge_out` and no `-qc_merge_tsv` (6). mzQC requires labels to be unique within a file, and an
+(compared percent-decoded; 11), no `-qc_merge_out` and no `-qc_merge_tsv` (6). mzQC requires labels to be unique within a file, and an
 inputFile name to stand for one location. Runs whose labels or inputFile names clash, such as `run.mzML` in two
-folders, get the shortest names their folders make distinct (`a/run.mzML`, label `a/run`), and a warning lists
-each. A setQuality of an input is not carried over (a warning says so); the set is made again from all runs. A
-controlled vocabulary listed in two versions keeps the newer one. The merged file passes pymzqc's schema and
+folders, get the shortest names their folders make distinct (`a/run.mzML`, label `a/run`), else (when that name is
+taken too) a ` [k]` suffix, and a warning lists each. A setQuality of an input is not carried over (a warning says
+so); the set is made again from all runs. Inputs that list two releases of a controlled vocabulary are refused
+(exit 11): the runs keep the term definitions of their own release, and a file names one release. The merged file passes pymzqc's schema and
 semantic checks; the set metrics and the table are recomputed independently in the tests
 (`test/mzqc_read_cli_test.sh`, `test/mzqc_set_check.py`).
 
