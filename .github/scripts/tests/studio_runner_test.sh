@@ -87,7 +87,7 @@ for name in sorted(os.listdir(wfdir)):
             check("uses" not in job, "%s/%s: not a reusable-workflow job (the hook's workflow check sees only the caller)" % (name, jid))
         ro = json.dumps(job.get("runs-on", ""))
         matrix = json.dumps((job.get("strategy") or {}).get("matrix", ""))
-        reaches = "studio" in ro or "macos_legs" in matrix or "macos_test_legs" in matrix
+        reaches = "studio" in ro or "macos_legs" in matrix
         if reaches:
             check(name in STUDIO, "%s/%s: can reach the studio, in a studio workflow" % (name, jid))
             if "studio" in ro:

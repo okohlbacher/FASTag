@@ -69,7 +69,7 @@ find_run() {
       id=$(gh run list -R "$REPO" --workflow "$WF" --commit "$CLI_SHA" ${CLI_RUN_BRANCH:+--branch "$CLI_RUN_BRANCH"} --limit 5 --json databaseId,event \
            -q '[.[] | select(.event == "push" or .event == "pull_request")][0].databaseId // empty' || true)
       [ -n "$id" ] && break
-      sleep 30
+      [ -n "${CLI_NO_WAIT:-}" ] || sleep 30
     done
     [ -n "$id" ] || { echo "no $WF run of $CLI_SHA" >&2; return 1; }
     if [ "${CLI_WAIT:-run}" = artifact ] && [ -n "$ART" ]; then
@@ -148,10 +148,15 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
     # CLI_NO_WAIT: the release must be published already (job cli-ready
     # waited for it on Linux); one look, never hours on the studio.
+    pub=""
     for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo $(( ${RELEASE_WAIT:-240} * 2 )))"); do
-      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -cx false | grep -qv '^0$'; then break; fi
-      sleep 30
+      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -cx false | grep -qv '^0$'; then pub=1; break; fi
+      [ -n "${CLI_NO_WAIT:-}" ] || sleep 30
     done
+    if [ -n "${CLI_NO_WAIT:-}" ] && [ -z "$pub" ]; then
+      echo "::error::the release ${CLI_RUN_BRANCH} is not published (CLI_NO_WAIT: no draft, no waiting; re-run this job once it is)" >&2
+      exit 1
+    fi
     RELEASE_TAG=$CLI_RUN_BRANCH
     run=""
     unset CLI_SHA
