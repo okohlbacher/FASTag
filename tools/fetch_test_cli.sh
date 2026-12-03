@@ -16,6 +16,9 @@
 #             used, once it is published (RELEASE_WAIT minutes, default 240).
 # CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
 #             also on main, whose push run builds no installer).
+# CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
+#             artifact takes the platform's artifact as soon as its build job
+#             has uploaded it (a pull request's GUI checks).
 # TAXDB_TAG / TAXDB_SHA256  the taxonomy index copied beside a CLI that
 #             carries none (Species, Characterize).
 #
@@ -63,6 +66,20 @@ find_run() {
       sleep 30
     done
     [ -n "$id" ] || { echo "no $WF run of $CLI_SHA" >&2; return 1; }
+    if [ "${CLI_WAIT:-run}" = artifact ] && [ -n "$ART" ]; then
+      # A pull request's GUI checks (gui-matrix.yml, mode pr): the build job
+      # uploads ART long before the whole run (tests, other legs) ends.
+      echo "waiting for $ART of $WF run $id of ${CLI_SHA:0:10}" >&2
+      local st
+      while :; do
+        st=$(gh run view "$id" -R "$REPO" --json status -q .status 2>/dev/null || echo unknown)
+        if gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" 2>/dev/null | grep -c . | grep -qv '^0$'; then
+          echo "$id"; return 0
+        fi
+        [ "$st" != completed ] || { echo "$WF run $id of ${CLI_SHA:0:10} ended without $ART" >&2; return 1; }
+        sleep 60
+      done
+    fi
     echo "waiting for $WF run $id of ${CLI_SHA:0:10}" >&2
     gh run watch "$id" -R "$REPO" --interval 60 --exit-status >/dev/null || { echo "$WF run $id of ${CLI_SHA:0:10} failed" >&2; return 1; }
     echo "$id"

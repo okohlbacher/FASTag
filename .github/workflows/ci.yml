@@ -2491,6 +2491,38 @@ jobs:
         include: ${{ fromJSON(needs.version.outputs.macos_test_legs) }}
     steps: *test-steps
 
+  # ----------------------------------------------------------- OpenMS pins
+  # Pull requests: every OpenMS install the build jobs use must be pinned in
+  # .github/env/openms-prebuilt.sha256, or each job builds OpenMS from source
+  # and a release candidate fails "The shipped CLIs were built against the
+  # tested OpenMS" (1.18.0). A change that moves a cache key (OPENMS_REF,
+  # .github/env/openms.yml, a recipe) cannot carry its pins yet: a warning
+  # says what to pin after the merge. A key the base already had that is
+  # still unpinned fails here, on the next pull request, not at release time
+  # (.github/scripts/openms-pins.py; doc/CI.md "CI: the OpenMS pin").
+  openms-pins:
+    name: OpenMS pins
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            .github
+          sparse-checkout-cone-mode: false
+      - name: Every OpenMS cache key pinned
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
+            || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
+          bash .github/scripts/tests/openms_pins_test.sh
+          git fetch -q --no-tags --depth=1 origin "$BASE"
+          python3 .github/scripts/openms-pins.py --base "$BASE"
+
   # ----------------------------------------------------------- GUI checks
   # On pull requests, main pushes, release candidates (whose job "release
   # candidate" requires them, so a promoted tag has them green on its exact

@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# shellcheck disable=SC2015,SC2181  # ok/bad never fail: A && ok || bad is the intent
+# openms-pins.py against copies of this repository's workflows in a scratch
+# git repository: what it must decide for a pull request.
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/../../.." && pwd)
+W=$(mktemp -d); trap 'rm -rf "$W"' EXIT
+pass=0; fail=0
+ok() { pass=$((pass + 1)); echo "ok   $1"; }
+bad() { fail=$((fail + 1)); echo "FAIL $1"; sed 's/^/     /' "$W/out"; }
+mkdir -p "$W/r/.github"
+cp -R "$ROOT/.github/workflows" "$ROOT/.github/env" "$ROOT/.github/scripts" "$W/r/.github/"
+cd "$W/r" || exit 1
+git init -q && git add -A && git -c user.name=t -c user.email=t@t commit -qm base || exit 1
+BASE=$(git rev-parse HEAD)
+P=.github/env/openms-prebuilt.sha256
+run() { python3 .github/scripts/openms-pins.py "$@" > "$W/out" 2>&1; }
+reset() { git checkout -q -- .; }
+# Pin every key the workflows compute (the repository may be mid-bump).
+python3 .github/scripts/openms-pins.py | sed -n 's/^  | [^|]* | [^|]* | \(.*\) |$/\1/p' \
+  | while read -r k; do grep -q "  $k\$" "$P" || echo "$(printf '%064d' 0)  $k" >> "$P"; done
+git -c user.name=t -c user.email=t@t commit -qam pinned >/dev/null; BASE=$(git rev-parse HEAD)
+
+run --base "$BASE" && ok "every key pinned: passes" || bad "every key pinned: passes"
+[ "$(grep -c 'pinned |' "$W/out")" -ge 4 ] && ok "four or more legs (linux-x64, linux-arm64, macos-arm64, windows-x64)" || bad "four or more legs"
+
+grep -v 'windows-x64-openms-' "$P" > "$W/p" && cp "$W/p" "$P"
+run --base "$BASE"; [ $? = 1 ] && grep -q '::error title=OpenMS install not pinned (windows-x64)' "$W/out" \
+  && ok "a key the base had, unpinned: fails, names the leg" || bad "a key the base had, unpinned: fails"
+run; [ $? = 1 ] && ok "no --base: any missing pin fails" || bad "no --base: any missing pin fails"
+reset
+
+for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; done
+run --base "$BASE"; rc=$?
+[ $rc = 0 ] && [ "$(grep -c '::warning title=OpenMS install not pinned yet' "$W/out")" -ge 4 ] \
+  && ok "a pin bump: new keys warn, pass" || bad "a pin bump: new keys warn, pass (rc $rc)"
+reset
+
+echo '# a comment' >> .github/env/openms.yml
+run --base "$BASE"; [ $? = 0 ] && grep -q '::warning' "$W/out" \
+  && ok "openms.yml changed: every key moves (warning)" || bad "openms.yml changed: every key moves"
+reset
+
+sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 2222222222222222222222222222222222222222/' .github/workflows/windows.yml
+run --base "$BASE"; [ $? = 1 ] && grep -q 'lockstep' "$W/out" \
+  && ok "OPENMS_REF differs between ci.yml and windows.yml: fails" || bad "OPENMS_REF lockstep"
+reset; rm -f .github/workflows/*.bak
+
+echo "openms_pins_test: $pass passed, $fail failed"
+[ "$fail" = 0 ]
