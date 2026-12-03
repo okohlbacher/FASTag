@@ -25,8 +25,8 @@ error: update this script with the workflow.
                pinned before main has built them, so a missing pin there is a
                warning with what to do after the merge; a missing pin for a key
                REV already had is an error (the follow-up was forgotten), and so
-               is a pin this change adds for a key that is new in it (main
-               cannot have built that install yet).
+               is a pin this change adds or alters for a key that is new in it
+               (main cannot have built that install yet).
 
 Also errors: OPENMS_REF differs between ci.yml and windows.yml (lockstep);
 a key pinned twice (openms-prebuilt.sh uses the first line).
@@ -202,7 +202,7 @@ def main():
         lines.append("| %s | %s | %s |" % (label, "pinned" if ok else ("**not pinned** (new in this change)" if new else "**not pinned**"), key))
         if not ok:
             (missing_new if new else missing_old).append((label, key))
-        elif new and key not in old_pins:
+        elif new and old_pins.get(key) != pins[key]:
             early.append((label, key))
     print("OPENMS_REF %s; %d OpenMS cache key(s):" % (refs["ci.yml"], len(keys)))
     for l in lines:

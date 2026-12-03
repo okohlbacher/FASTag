@@ -301,7 +301,9 @@ one green build. Mode pr runs:
 - **gui-webkit (macOS, pull request)**: the oracle test and the e2e suite in WebKit only, on the e2e build, with
   no CLI and no replay (#210's failure). One GitHub-hosted macos-15 job of about 15 minutes.
 
-No Windows job, no replay, no coverage report: the tag's full matrix keeps them. A label `gui-full-test` on the pull
+No Windows job, no replay, no coverage report: the tag's full matrix keeps them. As with a labelled pull
+request, adding or removing any label starts a new gui-matrix run that cancels the one in flight (one concurrency
+group per pull request), so label a GUI pull request before its checks start, or expect them to restart. A label `gui-full-test` on the pull
 request runs the full matrix instead.
 
 macOS capacity: gui-webkit is the pull request's only macOS job in gui-matrix. When it has found no runner after

@@ -49,6 +49,20 @@ run --base "$BASE"; [ $? = 1 ] && grep -q '::error title=OpenMS install pinned t
   && ok "a bump that pins its new keys: fails" || bad "a bump that pins its new keys: fails"
 reset
 
+# A key that is new but had a (stale) line in the base: changing its digest
+# in the same change is still too early.
+setref() { for f in ci windows; do sed -i.bak "s/^  OPENMS_REF: [0-9a-f]\{40\}\$/  OPENMS_REF: $1/" .github/workflows/$f.yml; done; }
+setref 3333333333333333333333333333333333333333
+nk=$(python3 .github/scripts/openms-pins.py | sed -n 's/^  | windows-x64 | [^|]* | \(.*\) |$/\1/p')
+setref 4444444444444444444444444444444444444444
+echo "$(printf '%064d' 4)  $nk" >> "$P"
+git -c user.name=t -c user.email=t@t commit -qam stale-line >/dev/null; B3=$(git rev-parse HEAD)
+setref 3333333333333333333333333333333333333333
+sed -i.bak "s/^$(printf '%064d' 4)  /$(printf '%064d' 5)  /" "$P"
+run --base "$B3"; [ $? = 1 ] && grep -q 'pinned too early (windows-x64)' "$W/out" \
+  && ok "a stale base line for a new key, digest changed: fails" || bad "a stale base line for a new key, digest changed: fails"
+git reset -q --hard "$BASE"; rm -f .github/workflows/*.bak .github/env/*.bak
+
 # The same key twice: openms-prebuilt.sh would take the first line.
 k=$(grep -m1 'windows-x64-openms-' "$P" | awk '{print $2}')
 { echo "$(printf '%064d' 2)  $k"; cat "$P"; } > "$W/p" && cp "$W/p" "$P"

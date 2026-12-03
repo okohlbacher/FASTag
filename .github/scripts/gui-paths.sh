@@ -51,10 +51,10 @@ while IFS= read -r -d '' f; do
     if [[ "$f" == $p ]]; then hit "$f"; fi
   done
 done < "$d"
-# grep -c reads the whole diff (grep -q would close the pipe early: SIGPIPE,
-# and pipefail would turn the match into a failure).
-n=$(git diff --no-renames "$BASE" "$HEAD" -- .github/workflows/ci.yml .github/workflows/windows.yml \
-     | grep -cE '^[-+][[:space:]]*OPENMS_(REF|PR):') || n=0
-[ "${n:-0}" = 0 ] || hit "OPENMS_REF/OPENMS_PR in ci.yml or windows.yml"
+# From a file: a failed diff runs the checks, and no pipe can end early.
+git diff --no-renames "$BASE" "$HEAD" -- .github/workflows/ci.yml .github/workflows/windows.yml > "$d" \
+  || hit "git diff of the workflows failed"
+n=$(grep -cE '^[-+][[:space:]]*OPENMS_(REF|PR):' "$d") || n=0
+[ "$n" = 0 ] || hit "OPENMS_REF/OPENMS_PR in ci.yml or windows.yml"
 echo "gui=false"
 echo "gui-paths: no GUI, CLI option or OpenMS pin path" >&2

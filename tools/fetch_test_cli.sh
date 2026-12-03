@@ -124,7 +124,8 @@ unpack() {
 got=""
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   run=$(find_run || true)
-  if [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -c . | grep -qv '^0$'; then
+  # (CLI_WAIT=artifact has just seen the artifact: never a promoted release.)
+  if [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && [ "${CLI_WAIT:-run}" != artifact ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -c . | grep -qv '^0$'; then
     # A promoted release candidate: the tag's run built nothing. Use the
     # release once it is published.
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
