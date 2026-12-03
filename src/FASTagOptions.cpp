@@ -344,6 +344,15 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "region) and loc_sites (every site sharing loc_score, residue + 1-based "
                 "protein position, ';'-separated, the first = loc_site) to -recon_out. "
                 "Same b/y ion/charge count as loc_score", true);
+  // F5 follow-up: -recon_loc_detail also appends pep_start (README). The
+  // description above stays as released: the interface gate
+  // (tools/baseline_iface_added.py) lets new options add lines, never change one.
+  registerFlag_("recon_loc_neutral_loss",
+                "With -recon_localize: a phosphorylation gap (+79.966 Da within "
+                "-fragment_tolerance at the peptide's mass) also counts, for a site on S "
+                "or T, each b/y ion it shifts at that ion's mass less H3PO4 (97.977 Da). "
+                "loc_score and loc_evidence then count these ions too. Changes the loc_* "
+                "columns of those gaps only; -delta_out is not affected", true);
   registerOutputFile_("delta_out", "<file>", "",
                       "Aggregated mass-shift histogram over the reconciliations "
                       "(requires -recon_out): delta, spectrum count, top "

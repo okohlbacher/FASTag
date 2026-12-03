@@ -13,7 +13,7 @@ result a run writes, and every number it shows must equal the file.
 
 ## 1. Scope and rules
 
-- **What is tested.** The CLI (`FASTag`) has 202 options in 30 groups
+- **What is tested.** The CLI (`FASTag`) has 203 options in 30 groups
   (`gui/src/params.generated.json`, `gui/src/paramLayout.ts` SECTIONS), 7
   workflows and 5 auxiliary modes. The desktop app has 4 Setup steps, 10
   Results tabs with their sub-views, History, Batch, Help and Feedback, in
@@ -202,7 +202,7 @@ must have.
 
 There is one item per GUI group. `coverage.py` also lists every option that no
 test sets: the spec cases, the generators and the ctest scripts are searched
-for `-<option>`. On 1.16.6 all 194 options are set by at least one test; with `-census_mirror_check` (1.17), `-gap_groups`, `-alkylation_alias_budget` and `-recon_loc_detail` (F5) 198. The
+for `-<option>`. On 1.16.6 all 194 options are set by at least one test; with `-census_mirror_check` (1.17), `-gap_groups`, `-alkylation_alias_budget` and `-recon_loc_detail` (F5) 198; `-recon_loc_neutral_loss` (F5 follow-ups) is set by `recon_loc_detail_cli_test`. The
 one-at-a-time family (5.5) covers the options no other test sets.
 
 | ID | Item |
@@ -216,7 +216,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-P-run-qc | Run QC: qc_out |
 | CLI-P-sampling | Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_* |
 | CLI-P-placement | Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out |
-| CLI-P-placement-advanced | Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_min_length, recon_sub_tolerance(_unit) |
+| CLI-P-placement-advanced | Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length, recon_sub_tolerance(_unit) |
 | CLI-P-mass-shift | Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out |
 | CLI-P-mass-shift-advanced | Mass-shift survey, advanced: delta_select, delta_group, delta_isobar_tolerance, delta_isotope_flank, delta_loc_*, delta_name_tolerance(_unit) |
 | CLI-P-mass-gap | Mass-gap report: massgap_* |

@@ -471,6 +471,64 @@ int main()
     check(interp(da, pv - 0.006) == "?" && interp(da, pv - 0.002) == "sub:P->V", "a Da substitution tolerance");
   }
 
+  // --- Neutral-loss localization (F5 follow-up, -recon_loc_neutral_loss) ---
+  {
+    // Phospho on the T of the C-side region "ATSDGK" of SAMPLEVGATSDGK (tag
+    // "LEVG" at pos 4, region 8-13: A8 T9 S10 D11 G12 K13). The spectrum
+    // holds only the H3PO4-loss form of every b/y ion that carries the site,
+    // as a pS/pT spectrum can: no intact shifted ion, no unshifted one.
+    const double phos = 79.966331, h3po4 = 97.976896;
+    const double water = EmpiricalFormula("H2O").getMonoWeight();
+    const size_t pos = 4, site = 9, L = pep.size();
+    const std::string tag = pep.substr(pos, 4);
+    MSSpectrum s;
+    for (size_t i = 1; i < L; ++i)
+    {
+      if (site < i) s.push_back(Peak1D(sumMass(pep.substr(0, i)) + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+      if (site >= L - i)
+        s.push_back(Peak1D(sumMass(pep.substr(L - i)) + water + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+    }
+    s.sortByPosition();
+    const double nflank = sumMass(pep.substr(0, pos));
+    const double cflank = sumMass(pep.substr(pos + 4)) + phos;
+    auto call = [&](const TagReconciler& rr, const MSSpectrum& sp, double cf) {
+      Reconciliation out;
+      for (const auto& x : rr.reconcile(tag, nflank, cf, &sp, 2))
+        if (x.peptide == pep && x.pos == pos && !x.reversed && !x.cterm_match) out = x;
+      return out;
+    };
+    TagReconciler off(0.02, /*ppm=*/false, /*both=*/true);
+    off.attach(&idx, 0, 4);
+    off.setRecordTied(true);
+    TagReconciler on(0.02, /*ppm=*/false, /*both=*/true);
+    on.attach(&idx, 0, 4);
+    on.setRecordTied(true);
+    on.setNeutralLoss(phos, h3po4, "ST");
+    TagReconciler any(0.02, /*ppm=*/false, /*both=*/true);
+    any.attach(&idx, 0, 4);
+    any.setNeutralLoss(phos, h3po4, "");
+    const Reconciliation a = call(off, s, cflank), b = call(on, s, cflank), c = call(any, s, cflank);
+    check(a.loc_pos == 8 && a.loc_ties == 6 && a.loc_score == 0,
+          "without neutral-loss scoring a loss-only spectrum ties all six region sites");
+    check(b.loc_pos == static_cast<int>(site) && b.loc_ties == 1 && b.loc_evidence > 0 &&
+              b.loc_tied == std::vector<int>{static_cast<int>(site)} && b.loc_site == 9 + site + 1,
+          "with neutral-loss scoring (S/T) the loss ions call the T uniquely");
+    check(c.loc_pos == static_cast<int>(site) && c.loc_ties == 1,
+          "with neutral-loss scoring on any residue the T is still the unique call");
+    // Only S and T sites score the loss: the A, D, G and K keep score 0.
+    // A gap that is not the modification is scored as before.
+    const Reconciliation ox_off = call(off, s, cflank - phos + 15.994915);
+    const Reconciliation ox_on = call(on, s, cflank - phos + 15.994915);
+    check(ox_off.loc_pos == ox_on.loc_pos && ox_off.loc_score == ox_on.loc_score &&
+              ox_off.loc_ties == ox_on.loc_ties && ox_off.loc_tied == ox_on.loc_tied,
+          "a +15.995 gap localizes the same with and without neutral-loss scoring");
+    // localize() (the -delta_out survey) never counts the loss.
+    Reconciliation y = b;
+    y.loc_pos = -1; y.loc_score = 0; y.loc_ties = 0; y.loc_tied.clear();
+    on.localize(y, s, 2, nullptr, nullptr, LocModel::COUNT);
+    check(y.loc_pos == 8 && y.loc_ties == 6 && y.loc_score == 0, "localize() ignores neutral-loss scoring");
+  }
+
   if (failures == 0) std::cout << "tagrecon_test: all checks passed\n";
   return failures == 0 ? 0 : 1;
 }

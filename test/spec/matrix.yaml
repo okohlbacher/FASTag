@@ -934,7 +934,7 @@ items:
   - {id: CLI-P-run-qc, title: "Run QC: qc_out", tests: ["case:^cli\\.w2\\."]}
   - {id: CLI-P-sampling, title: "Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_*", tests: ["case:^cli\\.m\\.subsample", "case:^cli\\.e\\.dia", "case:^cli\\.out\\.extras"]}
   - {id: CLI-P-placement, title: "Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out", tests: ["case:^cli\\.w3\\."]}
-  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_min_length, recon_sub_tolerance(_unit)", tests: ["case:^cli\\.w3\\.(proteome|localize)", "ctest:recon_loc_detail_cli_test"]}
+  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length, recon_sub_tolerance(_unit)", tests: ["case:^cli\\.w3\\.(proteome|localize)", "ctest:recon_loc_detail_cli_test"]}
   - {id: CLI-P-mass-shift, title: "Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
   - {id: CLI-P-mass-shift-advanced, title: "Mass-shift survey, advanced: delta_select, delta_group, delta_isobar_tolerance, delta_isotope_flank, delta_loc_*, delta_name_tolerance(_unit)", tests: ["case:^cli\\.w3\\.localize", "ctest:delta_sites_cli_test"]}
   - {id: CLI-P-mass-gap, title: "Mass-gap report: massgap_*", tests: ["case:^cli\\.w3\\.shift", "case:^cli\\.gen\\.oat\\.massgap"]}
