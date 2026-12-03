@@ -1947,6 +1947,11 @@ jobs:
           APPLE_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
         run: |
           set -e -o pipefail
+          # Tauri imports APPLE_CERTIFICATE whenever the variable EXISTS, even
+          # empty ("failed to import keychain certificate" on the studio): with
+          # none given, unset both, and Tauri signs with APPLE_SIGNING_IDENTITY
+          # from the job keychain in the search list.
+          if [ -z "${APPLE_CERTIFICATE:-}" ]; then unset APPLE_CERTIFICATE APPLE_CERTIFICATE_PASSWORD; fi
           # Tauri notarizes the .app itself (its own submit-and-wait); a lost
           # connection there (-1001 / -1005, the failure notarize.sh absorbs
           # for the two disk images) gets one more build, which reuses the
