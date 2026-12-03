@@ -44,6 +44,17 @@ ck ".d native IDs: OpenMS's frame/scan/precursor" \
    "$(awk -F'\t' 'NR>1 && $1 !~ /^frame=[0-9]+ scan=[0-9]+ precursor=[0-9]+$/ {print "bad: " $1; exit}' "$W/d.tsv")" ""
 ck ".d spectra tagged" "$(awk -F'\t' 'NR>1 {print $1}' "$W/d.tsv" | sort -u | wc -l | tr -d ' ')" "164"
 
+# The PSM estimate classes a .d as timsTOF although its MS2 state no analyser (v2 held-out study, 2026-12-03:
+# every timsTOF run was n/a, unknown_analyser). v1 and v2 rows; nothing else in the QC report changes.
+"$BIN" -in "$FIX" -out "$W/q.tsv" "${A[@]}" -qc_out "$W/qc0.tsv" > /dev/null 2>&1
+"$BIN" -in "$FIX" -out "$W/q1.tsv" "${A[@]}" -qc_out "$W/qc1.tsv" -qc_psm_estimate > /dev/null 2>&1
+"$BIN" -in "$FIX" -out "$W/q2.tsv" "${A[@]}" -qc_out "$W/qc2.tsv" -qc_psm_estimate_v2 > /dev/null 2>&1
+qv() { awk -F'\t' -v k="$2" '$1 == "qc" && $2 == k { print $3 }' "$1"; }
+ck ".d PSM class (v1)" "$(qv "$W/qc1.tsv" psm_estimate_class)" "timsTOF"
+ck ".d PSM class (v2)" "$(qv "$W/qc2.tsv" psm_estimate_class)" "timsTOF"
+ck ".d PSM estimate is a number (v2)" "$(qv "$W/qc2.tsv" psm_estimate_unflagged | grep -cE '^[0-9.]+$')" "1"
+ck ".d other QC rows unchanged" "$(grep -v 'psm_estimate' "$W/qc2.tsv" | cmp -s - "$W/qc0.tsv" && echo same)" "same"
+
 # A trailing separator names the same run.
 "$BIN" -in "$FIX/" -out "$W/s.tsv" "${A[@]}" > /dev/null 2>&1
 ck "trailing / exit code" "$?" "0"
