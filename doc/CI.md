@@ -245,8 +245,12 @@ on the pull request's head; do not wait for the upstream merge).
   building other code. The same commit is the branch `feature/mzqc-reader` of okohlbacher/OpenMS. A local or
   cluster build does the same (BUILDING.md, "OpenMS at the pinned commit").
 - **Cache and prebuilt installs.** The OpenMS cache key holds `OPENMS_REF`; a new pin builds OpenMS from source
-  once per leg (about an hour). After the first main push on a new pin, add the "OpenMS install not pinned" lines
-  the build prints to `.github/env/openms-prebuilt.sha256`, so later cold caches take the prebuilt install.
+  once per leg (about an hour). Until the new installs are pinned in `.github/env/openms-prebuilt.sha256`, every
+  job discards the restored cache and builds OpenMS itself, and source builds are not bit-identical: a release
+  candidate then fails "The shipped CLIs were built against the tested OpenMS" (1.18.0). After the first main push
+  on a new pin, pin per leg the tree digest of the install main's cache holds: the `tree=` of the job whose step
+  "Save OpenMS" says "Cache saved" (the build job's "OpenMS install not pinned" notice is that digest only when
+  its own save won). Later cold caches then take the prebuilt install.
 - **Moving the pin.** Change `OPENMS_REF` in both workflows, BUILDING.md, README, BOM.md and the comment of
   `.github/env/openms.yml`; rebuild the cluster install (`/ceph/ibmi/abi/oliver/opt/openms-develop-<sha>-vendor`,
   recipe `.github/scripts/build-openms.sh` with the env `fastag-omsdev`) and run the identity gate
