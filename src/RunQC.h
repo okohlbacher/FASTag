@@ -659,7 +659,8 @@ namespace FASTag::RunQC
 
     The run's class is the analyser class of at least 90 % of the MS2 read: FTMS, ITMS, or TOF on a timsTOF
     (@p timstof: a Bruker .d input, or an instrument model naming timsTOF); an Astral (model naming Astral) or
-    another TOF has no calibration.
+    another TOF has no calibration. MS2 of an unknown analyser count as timsTOF on a timsTOF too (a Bruker .d
+    states no analyser for its MS2).
 
     @param[in] by_class MS2 read per analyser class (index: Analyzer).
     @param[in] n MS2 read; @param[in] n_tagged those with a best tag at E <= 0.01 (the tag yield's).

@@ -757,6 +757,10 @@ namespace
     std::array<std::uint64_t, Q::ANALYZER_COUNT> unk{};
     unk[idx(Q::Analyzer::UNKNOWN)] = 5;
     CHECK(Q::psmEstimate(unk, 5, 1, "", false, cal).why == "unknown_analyser", "MGF: unknown analyser");
+    // A Bruker .d states no MS2 analyser: timsTOF by the input (v2 held-out study, 2026-12-03), or by the model.
+    CHECK(Q::psmEstimate(unk, 5, 1, "", true, cal).cls == "timsTOF", "Bruker .d, unknown analyser: timsTOF");
+    CHECK(Q::psmEstimate(unk, 5, 1, "timsTOF Pro 2", false, cal).cls == "timsTOF", "unknown analyser, timsTOF model");
+    CHECK(Q::psmEstimate(unk, 5, 1, "Orbitrap Astral", true, cal).why == "unknown_analyser", "Astral stays out");
     CHECK(Q::psmEstimate(by, 0, 0, "", false, cal).why == "no_ms2", "no MS2");
     // Tables that are refused.
     const std::string tmp = (std::filesystem::temp_directory_path() / "fastag-psm-cal-test.tsv").string();
