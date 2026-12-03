@@ -1501,7 +1501,12 @@ jobs:
                    DeveloperIDCA:7afc9d01a62f03a2de9637936d4afe68090d2de18d03f29c88cfb0b1ba63587f; do
             f=".github/certs/${c%%:*}.cer"
             echo "${c#*:}  $f" | shasum -a 256 -c - > /dev/null || { echo "::error::$f is not the pinned certificate"; exit 1; }
-            security import "$f" -k "$KEYCHAIN_PATH" > /dev/null
+            # The .p12 may carry the same intermediate: "already exists" is
+            # fine here (only here; the identity's import above must succeed).
+            out=$(security import "$f" -k "$KEYCHAIN_PATH" 2>&1) || case "$out" in
+              *"already exists in the keychain"*) echo "${c%%:*}: already in the job keychain" ;;
+              *) echo "$out" >&2; exit 1 ;;
+            esac
           done
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KEYCHAIN_PATH" > /dev/null
           rm -f "$CERT_PATH"
