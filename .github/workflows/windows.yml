@@ -103,12 +103,12 @@ concurrency:
 
 env:
   # The OpenMS this binary is built against: OpenMS/OpenMS develop
-  # (3.7.0-dev) plus the mzQC reader (OpenMS/OpenMS#11039; see ci.yml).
-  # Pinned by SHA -- a moving ref would silently change what a release
-  # contains -- and part of the cache key. Keep both values in lockstep with
-  # ci.yml.
-  OPENMS_REF: 8024a93964cf63e548227b5d34608bbdd2c60d10
-  OPENMS_PR: "11039"
+  # (3.7.0-dev) at the merge of the mzQC reader (OpenMS/OpenMS#11039; see
+  # ci.yml). Pinned by SHA -- a moving ref would silently change what a
+  # release contains -- and part of the cache key. Keep both values in
+  # lockstep with ci.yml.
+  OPENMS_REF: 685e02901ade751836c3ea899c12a2268be579fe
+  OPENMS_PR: ""
   # The .NET pins of ci.yml (vendor readers, 1.15.2): the SDK builds the Thermo
   # bridge's managed half (part of the OpenMS cache key), the runtime ships in
   # the bundle. Must move in lockstep with ci.yml.

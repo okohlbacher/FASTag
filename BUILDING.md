@@ -17,7 +17,7 @@ at the end.
 | Ninja | any recent; CI uses Ninja on every platform |
 | C++ compiler | C++23 with OpenMP: GCC 13 or 14, conda-forge clang 19 with `llvm-openmp` on macOS (Apple's clang has no OpenMP), MSVC 2022 on Windows |
 | Libraries | exactly those in [`.github/env/openms.yml`](.github/env/openms.yml) (Arrow/Parquet 24, Boost 1.92, libxml2, Eigen, ...) |
-| OpenMS | develop at [`db4a504491`](https://github.com/OpenMS/OpenMS/commit/db4a504491) plus the mzQC reader: commit [`8024a93964`](https://github.com/OpenMS/OpenMS/pull/11039/commits/8024a93964cf63e548227b5d34608bbdd2c60d10), the head of OpenMS/OpenMS#11039 (`MzQCFile::load`) |
+| OpenMS | develop at [`685e029019`](https://github.com/OpenMS/OpenMS/commit/685e02901ade751836c3ea899c12a2268be579fe) (2026-12-03), the merge of the mzQC reader (OpenMS/OpenMS#11039, `MzQCFile::load`) |
 | Disk / time | OpenMS: about 1 h on 4 cores, a few GB; FASTag: about 1 min on 32 cores |
 
 ## 1. Conda environment
@@ -48,16 +48,13 @@ build from a Visual Studio 2022 developer prompt (see `windows.yml`).
 ```bash
 git init openms-src && cd openms-src
 git remote add origin https://github.com/OpenMS/OpenMS.git
-git fetch --depth 1 origin 8024a93964cf63e548227b5d34608bbdd2c60d10
+git fetch --depth 1 origin 685e02901ade751836c3ea899c12a2268be579fe
 git checkout FETCH_HEAD
 cd ..
 ```
 
-The commit is the head of the open pull request OpenMS/OpenMS#11039; GitHub serves it by SHA from
-OpenMS/OpenMS while that pull request's ref points at it. Should the fetch be refused, fetch the ref
-instead (`git fetch origin +refs/pull/11039/head:pr`, then `git checkout 8024a93964`); the same commit
-is the branch `feature/mzqc-reader` of `okohlbacher/OpenMS`. Once #11039 is merged, the pin moves to
-its merge commit on develop.
+The commit is on OpenMS develop: the merge of OpenMS/OpenMS#11039 (the mzQC reader). Should the fetch
+by SHA be refused, fetch develop (`git fetch origin develop`) and check out `685e029019`.
 
 ```bash
 cmake -S openms-src -B openms-build -G Ninja \
