@@ -48,7 +48,7 @@ if "$BIN" -in "$SYN" -recon_fasta "$DB" -out "$TMP/x.tsv" -recon_out "$TMP/x.r.t
 fi
 grep -q 'recon_loc_neutral_loss requires -recon_localize' "$TMP/refuse2.log" || { cat "$TMP/refuse2.log" >&2; fail "no refusal message (neutral loss)"; }
 
-# rows FILE NAME: the per-row invariants of the two new columns. The FASTA
+# rows FILE NAME: the per-row invariants of the three new columns. The FASTA
 # gives each site's absolute position: the protein must hold the named residue
 # there, inside the gap's region of one occurrence of the peptide.
 rows() {
@@ -149,7 +149,7 @@ if command -v python3 > /dev/null 2>&1; then
   python3 - "$TMP/phos.mgf" <<'PY'
 import sys
 M = {"G": 57.02146372, "A": 71.03711379, "S": 87.03202841, "V": 99.06841391, "T": 101.04767847,
-     "L": 113.08406398, "N": 114.04292744, "E": 129.04259309, "M": 131.04048491, "F": 147.06841391,
+     "L": 113.08406398, "I": 113.08406398, "N": 114.04292744, "E": 129.04259309, "M": 131.04048491, "F": 147.06841391,
      "K": 128.09496302}
 W, P, PH, LOSS = 18.0105646837, 1.00727646677, 79.966331, 97.976896
 pep, site = "ALLNSMVIGVTEGFTK", 10
@@ -178,12 +178,23 @@ PY
   rows "$TMP/p1.r.tsv" "phos (neutral loss)"
   paste "$TMP/p0.r.tsv" "$TMP/p1.r.tsv" | tr -d '\r' | awk -F'\t' '
     NR > 1 && $4 == "ALLNSMVIGVTEGFTK" && $9 + 0 > 79.94 && $9 + 0 < 79.99 && $12 != "" {
-      ++n; if ($(17 + 13) + 0 > $13 + 0) ++up;
+      ++n; if ($(17 + 13) + 0 > $13 + 0) ++up
+      # The call is the T at index 10, uniquely (loc_site - pep_start = 10).
+      if ($(17 + 12) == "T" ($17 + 10) && $(17 + 14) == 1) ++t
       print "  phos row: " $10 " " $12 " score " $13 " -> " $(17 + 12) " score " $(17 + 13) " ties " $(17 + 14)
     }
-    END { if (n == 0) { print "no phospho placement"; exit 1 } if (up < n) { print up " of " n " rows gained"; exit 1 } }' \
+    END { if (n == 0) { print "no phospho placement"; exit 1 } if (up < n) { print up " of " n " rows gained"; exit 1 }
+          if (t < n) { print t " of " n " rows call the T uniquely"; exit 1 } }' \
     > "$TMP/phos.txt" || { cat "$TMP/phos.txt" >&2; fail "phos: the loss ions did not raise loc_score"; }
   cat "$TMP/phos.txt"
+  # -delta_out localizes on its own (localize(), no loss ions): the same with and without the option.
+  for k in 0 1; do
+    a=(); [ $k = 1 ] && a=(-recon_loc_neutral_loss)
+    run -in "$TMP/phos.mgf" -recon_fasta "$DB" -extension 3 -threads 1 -out "$TMP/d$k.tsv" -recon_out "$TMP/d$k.r.tsv" \
+      -recon_localize -delta_out "$TMP/d$k.delta.tsv" -delta_spectra_out "$TMP/d$k.dspec.tsv" ${a[@]+"${a[@]}"}
+  done
+  same "$TMP/d0.delta.tsv" "$TMP/d1.delta.tsv" "phos: -recon_loc_neutral_loss changed -delta_out"
+  same "$TMP/d0.dspec.tsv" "$TMP/d1.dspec.tsv" "phos: -recon_loc_neutral_loss changed -delta_spectra_out"
 else
   echo "phos: python3 not found, the end-to-end neutral-loss spectrum is not checked" >&2
 fi

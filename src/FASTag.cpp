@@ -1093,7 +1093,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return ILLEGAL_PARAMETERS;
   }
   // -recon_loc_detail (F5): the site-determining evidence and every tied
-  // site of each localized gap, two columns after loc_ties.
+  // site of each localized gap, and (F5 follow-up) the peptide's start in
+  // its protein: three columns after loc_ties.
   const bool recon_loc_detail = getFlag_("recon_loc_detail");
   if (recon_loc_detail && !recon_loc)
   {

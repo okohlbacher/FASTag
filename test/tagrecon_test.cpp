@@ -545,6 +545,71 @@ int main()
     check(ox_off.loc_pos == ox_on.loc_pos && ox_off.loc_score == ox_on.loc_score &&
               ox_off.loc_ties == ox_on.loc_ties && ox_off.loc_tied == ox_on.loc_tied,
           "a +15.995 gap localizes the same with and without neutral-loss scoring");
+    // Doubly charged loss ions (a 3+ precursor): H3PO4 comes off the neutral
+    // mass before the charge divides it.
+    {
+      MSSpectrum s2;
+      for (const auto& pk : s) s2.push_back(Peak1D((pk.getMZ() + Constants::PROTON_MASS_U) / 2.0, 100.0f));
+      s2.sortByPosition();
+      Reconciliation z2;
+      for (const auto& x : on.reconcile(tag, nflank, cflank, &s2, 3))
+        if (x.peptide == pep && x.pos == pos && !x.reversed && !x.cterm_match) z2 = x;
+      // (COUNT may add a coincidental 1+ match of a 2+ peak: at least as many.)
+      check(z2.loc_pos == static_cast<int>(site) && z2.loc_ties == 1 && z2.loc_score >= b.loc_score,
+            "doubly charged loss ions call the T as the singly charged ones do");
+    }
+    // ppm: the gate takes the tolerance of the gap's flank. A forward tag's
+    // C-side flank (ATSDGK + gap, ~630 Da) is a fragment's: 10 ppm = 6.3 mDa
+    // there, so sulfation (+79.956815, 9.5 mDa off) is no phosphorylation;
+    // the peptide-scale 10 ppm (13.5 mDa) would have let it in.
+    {
+      const double sulfo = 79.956815;
+      TagReconciler ppm(10.0, /*ppm=*/true, /*both=*/true);
+      ppm.attach(&idx, 0, 4);
+      ppm.setNeutralLoss(phos, h3po4, "ST");
+      auto lossAt = [&](double shift) {
+        MSSpectrum sp;
+        for (size_t i = 1; i < L; ++i)
+        {
+          if (site < i) sp.push_back(Peak1D(sumMass(pep.substr(0, i)) + shift - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+          if (site >= L - i)
+            sp.push_back(Peak1D(sumMass(pep.substr(L - i)) + water + shift - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+        }
+        sp.sortByPosition();
+        return sp;
+      };
+      const Reconciliation ph = call(ppm, lossAt(phos), cflank);
+      const Reconciliation su = call(ppm, lossAt(sulfo), cflank - phos + sulfo);
+      check(ph.loc_pos == static_cast<int>(site) && ph.loc_ties == 1, "10 ppm: a phosphorylation gap scores its loss ions");
+      check(su.loc_score == 0 && su.loc_ties == 6, "10 ppm: a sulfation gap on a fragment-derived flank scores none");
+    }
+    // A fixed N-terminal label rides on the gap: TMT + phosphate on the S0
+    // of the N-side region SAMP. The labelled reading's site-borne part is
+    // the phosphate, so its b-ion losses (label on, phosphate off) call S0.
+    {
+      const double tmt = 229.162932;
+      TagReconciler lab(0.02, /*ppm=*/false, /*both=*/true);
+      lab.attach(&idx, 0, 4);
+      lab.setFixedTermMods(tmt, 0.0);
+      lab.setNeutralLoss(phos, h3po4, "ST");
+      TagReconciler lab_off(0.02, /*ppm=*/false, /*both=*/true);
+      lab_off.attach(&idx, 0, 4);
+      lab_off.setFixedTermMods(tmt, 0.0);
+      MSSpectrum sp;
+      for (size_t i = 1; i < L; ++i)
+        sp.push_back(Peak1D(sumMass(pep.substr(0, i)) + tmt + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+      sp.sortByPosition();
+      auto nside = [&](const TagReconciler& rr) {
+        Reconciliation out;
+        for (const auto& x : rr.reconcile(tag, nflank + tmt + phos, sumMass(pep.substr(pos + 4)), &sp, 2))
+          if (x.peptide == pep && x.pos == pos && !x.reversed && !x.nterm_match) out = x;
+        return out;
+      };
+      const Reconciliation lon = nside(lab), loff = nside(lab_off);
+      check(loff.loc_ties == 4 && loff.loc_score == 0, "labelled phospho gap without loss scoring: all four sites tie");
+      check(lon.loc_pos == 0 && lon.loc_ties == 1 && lon.loc_score == static_cast<int>(L) - 1,
+            "labelled phospho gap: the loss ions of the label + phosphate b ions call the S0");
+    }
     // localize() (the -delta_out survey) never counts the loss.
     Reconciliation y = b;
     y.loc_pos = -1; y.loc_score = 0; y.loc_ties = 0; y.loc_tied.clear();

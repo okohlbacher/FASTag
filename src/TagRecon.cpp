@@ -228,7 +228,7 @@ namespace FASTag
     };
     // [i] = charges matched for the ion of length i, plain (0) / shifted (1),
     // and (bn, yn) shifted less the neutral loss (setNeutralLoss).
-    std::vector<int> b0(L, 0), b1(L, 0), y0(L, 0), y1(L, 0), bn(L, 0), yn(L, 0);
+    std::vector<int> b0(L, 0), b1(L, 0), y0(L, 0), y1(L, 0), bn, yn;
     // F5 follow-up (-recon_loc_neutral_loss): the sites whose residue loses
     // nl_loss_ (lose[j]), when the site-borne gap is the modification.
     std::vector<char> lose;
@@ -250,6 +250,7 @@ namespace FASTag
                       std::fabs(d - nl_delta_) <= nl_tol;
       if (nl)
       {
+        bn.assign(static_cast<size_t>(L), 0); yn.assign(static_cast<size_t>(L), 0);
         lose.assign(static_cast<size_t>(L), 0);
         for (int j = r.region_lo; j <= r.region_hi && j < L; ++j)
         {
@@ -267,8 +268,7 @@ namespace FASTag
                          + (shift_pre[L] - shift_pre[L - i]);
         b0[i] = hits(b + tn); b1[i] = hits(b + tn + d);
         y0[i] = hits(y + tc); y1[i] = hits(y + tc + d);
-        bn[i] = nl ? hits(b + tn + d - nl_loss_) : 0;
-        yn[i] = nl ? hits(y + tc + d - nl_loss_) : 0;
+        if (nl) { bn[i] = hits(b + tn + d - nl_loss_); yn[i] = hits(y + tc + d - nl_loss_); }
       }
       int best = -1, pos = -1, ties = 0, second = -1;
       tied.clear();

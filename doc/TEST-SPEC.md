@@ -202,7 +202,7 @@ must have.
 
 There is one item per GUI group. `coverage.py` also lists every option that no
 test sets: the spec cases, the generators and the ctest scripts are searched
-for `-<option>`. On 1.16.6 all 194 options are set by at least one test; with `-census_mirror_check` (1.17), `-gap_groups`, `-alkylation_alias_budget` and `-recon_loc_detail` (F5) 198; `-recon_loc_neutral_loss` (F5 follow-ups) is set by `recon_loc_detail_cli_test`. The
+for `-<option>`. On 1.16.6 all 194 options are set by at least one test; with `-census_mirror_check` (1.17), `-gap_groups`, `-alkylation_alias_budget` and `-recon_loc_detail` (F5) 198, and with `-recon_loc_neutral_loss` (F5 follow-ups, set by `recon_loc_detail_cli_test`) 199. The
 one-at-a-time family (5.5) covers the options no other test sets.
 
 | ID | Item |
