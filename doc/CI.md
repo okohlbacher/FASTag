@@ -251,8 +251,62 @@ on the pull request's head; do not wait for the upstream merge).
   on a new pin, pin per leg the tree digest of the install main's cache holds: the `tree=` of the job whose step
   "Save OpenMS" says "Cache saved" (the build job's "OpenMS install not pinned" notice is that digest only when
   its own save won). Later cold caches then take the prebuilt install.
+- **The pin check.** On every pull request, ci.yml's job `OpenMS pins` (`.github/scripts/openms-pins.py`) computes
+  each OpenMS cache key the way the workflows do (each step "OpenMS cache key", ci.yml's build legs, `hashFiles`
+  over CRLF line endings for Windows unless `.gitattributes` keeps the file LF) and looks for its line in
+  `.github/env/openms-prebuilt.sha256`. A key that is new in the pull request (it moves `OPENMS_REF`,
+  `.github/env/openms.yml` or a recipe) and has no line gets a warning: it cannot be pinned before main has built
+  it. It fails when:
+  - a key the base already had is still unpinned, so a forgotten follow-up shows on the next pull request instead
+    of in a release candidate;
+  - the pull request adds a pin for a key that is new in it (that digest cannot be main's);
+  - a key has two lines (openms-prebuilt.sh takes the first);
+  - `OPENMS_REF` differs between ci.yml and windows.yml. Tests: `.github/scripts/tests/openms_pins_test.sh`.
+- **Filling the pins after the first main run.** The pull request that moves the key merges with warnings. Then,
+  once main's push runs of ci.yml (linux-x64, linux-arm64, macos-arm64) and windows.yml (windows-x64) have built
+  OpenMS:
+  1. For each leg, open main's push run and find the job whose step "Save OpenMS" logged `Cache saved with key:
+     <key>`. Where two jobs of a leg built OpenMS (a test and a build job), only one save wins; the other logs
+     "Unable to reserve cache ... another job may be creating this cache". Never take the digest of the loser.
+  2. In that job, step "Record the OpenMS identity" logged `tree=<64 hex>`. The pin line is `<tree>  <key>`
+     (two spaces). When the winner is the build job, its "OpenMS install not pinned" notice prints the same line.
+     For example: `gh run view <run> --job <job> --log | grep -E 'tree=|Cache saved|Unable to reserve'`.
+  3. Add the four lines in one pull request; its `OpenMS pins` job passes when every key is pinned. 1.18.0's
+     pins: commit 7b48404e (main run 46987422299) and, for Windows, main run 46987422230, job "windows-x64 build".
+  The next main push then uploads the pinned installs to the deps release (`deps-openms-<8 hex>`), and every later
+  job restores or fetches them instead of compiling OpenMS (about an hour; 90 minutes on Windows).
 - **Moving the pin.** Change `OPENMS_REF` in both workflows, BUILDING.md, README, BOM.md and the comment of
   `.github/env/openms.yml`; rebuild the cluster install (`/ceph/ibmi/abi/oliver/opt/openms-develop-<sha>-vendor`,
   recipe `.github/scripts/build-openms.sh` with the env `fastag-omsdev`) and run the identity gate
   (`tools/gate_job.sh`, and `tools/baseline_identity_gate.sh` against the same FASTag source on the old pin).
   When #11039 is merged upstream, the pin moves to a develop commit that contains it and `OPENMS_PR` becomes "".
+
+# CI: GUI checks on pull requests
+
+gui-matrix.yml's full matrix (real-output replay on macOS, the real app on Linux and Windows, the coverage report)
+runs on a feature-release tag, on a pull request labelled `gui-full-test`, and on dispatch. In 1.18.0 two failures
+surfaced only in the release candidate's matrix: a new output option (#217) without an entry in
+`gui/e2e-real/oracle.mjs`, and a keyboard spec (#210) that needs Option-Tab in WebKit on macOS.
+
+So an unlabelled pull request runs gui-matrix's **mode pr** when it touches the GUI's parameter manifest, views or
+specs (`gui/src/`, `gui/e2e-real/`, `gui/e2e-web/`, `gui/src-tauri/src/`, the lock file), where the CLI declares its
+options (`src/*Options*`, `src/CliParam.h`, `src/FASTagTool.h`), the OpenMS pin (`.github/env/`, `OPENMS_REF` or
+`OPENMS_PR` in ci.yml or windows.yml) or the checks themselves (`.github/scripts/gui-paths.sh` has the list). Job
+`plan` decides it in seconds from the git diff; other pull requests run nothing else, and their merge gate stays
+one green build. Mode pr runs:
+
+- **gui-linux**, as in the full matrix: the debug app with the pull request's own portable linux-x64 CLI, taken as
+  soon as ci.yml's build job has uploaded it (`CLI_WAIT=artifact` in `tools/fetch_test_cli.sh`), not after the
+  whole run, plus the oracle test (#217's failure).
+- **gui-webkit (macOS, pull request)**: the oracle test and the e2e suite in WebKit only, on the e2e build, with
+  no CLI and no replay (#210's failure). One GitHub-hosted macos-15 job of about 15 minutes.
+
+No Windows job, no replay, no coverage report: the tag's full matrix keeps them. As with a labelled pull
+request, adding or removing any label starts a new gui-matrix run that cancels the one in flight (one concurrency
+group per pull request), so label a GUI pull request before its checks start, or expect them to restart. A label `gui-full-test` on the pull
+request runs the full matrix instead.
+
+macOS capacity: gui-webkit is the pull request's only macOS job in gui-matrix. When it has found no runner after
+30 minutes it is not a merge blocker: merge on ci.yml's build and gui-linux, and look at gui-webkit's result when it
+runs (it is never cancelled by the merge). A test failure in it is a real failure, though, as in #210. The studio
+fallback is not offered for it: a pull request never runs on the self-hosted runner.

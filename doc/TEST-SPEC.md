@@ -602,8 +602,11 @@ Neither workflow builds FASTag, and neither writes a cache. The Linux leg
 builds the app (debug) from the ref. The CLI comes from
 the newest green ci.yml run, or from the commit's own run on a tag, or from a
 release. tauri-driver is restored from the caches ci.yml and windows.yml keep,
-and built when missing. A pull request without the label starts no runner
-for gui-matrix.yml: its only job is skipped.
+and built when missing. A pull request without the label runs only job plan
+(seconds), unless it touches the GUI, the CLI's option declarations or the
+OpenMS pin: then plan picks mode pr, which runs gui-linux and gui-webkit (the
+e2e suite in WebKit on macOS) and nothing else (doc/CI.md, "GUI checks on
+pull requests").
 
 ## 7. The GUI
 

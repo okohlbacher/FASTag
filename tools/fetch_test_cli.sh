@@ -16,6 +16,9 @@
 #             used, once it is published (RELEASE_WAIT minutes, default 240).
 # CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
 #             also on main, whose push run builds no installer).
+# CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
+#             artifact takes the platform's artifact as soon as its build job
+#             has uploaded it (a pull request's GUI checks).
 # TAXDB_TAG / TAXDB_SHA256  the taxonomy index copied beside a CLI that
 #             carries none (Species, Characterize).
 #
@@ -63,6 +66,30 @@ find_run() {
       sleep 30
     done
     [ -n "$id" ] || { echo "no $WF run of $CLI_SHA" >&2; return 1; }
+    if [ "${CLI_WAIT:-run}" = artifact ] && [ -n "$ART" ]; then
+      # A pull request's GUI checks (gui-matrix.yml, mode pr): the build job
+      # uploads ART long before the whole run (tests, other legs) ends.
+      echo "waiting for $ART of $WF run $id of ${CLI_SHA:0:10}" >&2
+      # An attempt of "Re-run all jobs" may still list the previous
+      # attempt's artifact; the run is the unit here, as in the default path.
+      local st arts errs=0 done_checks=0
+      while :; do
+        st=$(gh run view "$id" -R "$REPO" --json status -q .status 2>/dev/null) || st=""
+        if arts=$(gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" 2>/dev/null) && [ -n "$st" ]; then
+          errs=0
+          if [ -n "$arts" ]; then echo "$id"; return 0; fi
+          # Finished without it: ask twice more before giving up.
+          if [ "$st" = completed ]; then
+            done_checks=$((done_checks + 1))
+            [ "$done_checks" -lt 3 ] || { echo "$WF run $id of ${CLI_SHA:0:10} ended without $ART" >&2; return 1; }
+          fi
+        else
+          errs=$((errs + 1))
+          [ "$errs" -lt 15 ] || { echo "the GitHub API failed 15 times in a row for $WF run $id" >&2; return 1; }
+        fi
+        sleep 60
+      done
+    fi
     echo "waiting for $WF run $id of ${CLI_SHA:0:10}" >&2
     gh run watch "$id" -R "$REPO" --interval 60 --exit-status >/dev/null || { echo "$WF run $id of ${CLI_SHA:0:10} failed" >&2; return 1; }
     echo "$id"
@@ -97,7 +124,8 @@ unpack() {
 got=""
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   run=$(find_run || true)
-  if [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -c . | grep -qv '^0$'; then
+  # (CLI_WAIT=artifact has just seen the artifact: never a promoted release.)
+  if [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && [ "${CLI_WAIT:-run}" != artifact ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -c . | grep -qv '^0$'; then
     # A promoted release candidate: the tag's run built nothing. Use the
     # release once it is published.
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
