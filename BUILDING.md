@@ -233,7 +233,7 @@ No test downloads anything. Tests whose tools or data are absent skip themselves
 
 | Test | Skips unless |
 |---|---|
-| `baseline_identity_test` | `FASTAG_BASELINE_BIN` names a released FASTag binary: the pinned 1.16.6 on the node gate, or any release from 1.11.0 (`tools/baseline_compat.sh` restores the defaults that changed since). The tests listed under `tools/gate_job.sh` compare with it too when it is set |
+| `baseline_identity_test` | `FASTAG_BASELINE_BIN` names a released FASTag binary: the pinned 1.18.1 on the node gate, or any release from 1.11.0 (`tools/baseline_compat.sh` restores the defaults that changed since). The tests listed under `tools/gate_job.sh` compare with it too when it is set |
 | `search_engine_smoke_test` | `FASTAG_SAGE_BIN`, `FASTAG_COMET_BIN` or `FASTAG_MSFRAGGER_JAR` names a search engine |
 | `mzpeak_e2e` | `FASTAG_E2E_MZML` and `FASTAG_E2E_MZPEAK` name an mzML and its mzPeak twin |
 | `mzpeak_validate` | `mzpeak-validate` is on `PATH` or in `MZPEAK_VALIDATE` (install with `pip install -r test/mzpeak-validator-requirements.txt`, which needs the network) |
