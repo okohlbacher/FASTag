@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **OpenMS pin on develop.** OpenMS/OpenMS#11039 (the mzQC reader) is merged upstream; FASTag now builds against
+  its merge commit on develop, `685e029019` (2026-12-03), instead of the pull request's head `8024a93964`. The
+  merge adds the pull request's last commit (an MSVC build fix) and seven develop commits (OpenDIA, MetaProSIP's
+  move, opentims 1.2.3, parallel idXML loading, the TOPP tool CMake macros). Default outputs are unchanged.
+
 - **Bruker `.d` with `-digest_out` (fix).** On Linux the run ended with exit 8 ("basic_filebuf::underflow error
   reading the file: Is a directory"): for the report's instrument and native-ID rows FASTag read the run header of
   any input it did not know as mzPeak, MGF or Thermo `.raw` as mzML, a `.d` directory included, and the C++
