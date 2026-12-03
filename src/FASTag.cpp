@@ -7108,7 +7108,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           mf.load(in, head);
           es = head.getExperimentalSettings();
         }
-        catch (const std::exception& e)  // Exception::BaseException, and a stream error of the C++ library
+        catch (const Exception::BaseException& e)
         {
           OPENMS_LOG_WARN << "-digest_out: could not read the run header of " << in << " (" << e.what()
                           << "); instrument and native ID format are reported absent." << std::endl;

@@ -332,14 +332,14 @@ have no option to undo them, and the rules for them apply only to a baseline
 older than 1.16.0 (one without `-subsume_tags`). `-delta_out` appended columns
 in 1.15.2, so only the baseline's columns are compared (PREFIX). `-glyco_out`
 counts the HexNAc fragment ions only with HexNAc 204.087 since 1.16.0, so it is
-not compared (INFO). Against 1.16.6 the helper adds and removes nothing, and
-every file is compared in full. On the gate's PXD inputs
+not compared (INFO). Against 1.16.6 and 1.18.1 the helper adds and removes
+nothing, and every file is compared in full. On the gate's PXD inputs
 (`tools/baseline_identity_gate.sh`), 1.11.0 at the legacy values writes the
 same tags in every case. Its placement interpretations differ by design,
 though: for example, it writes `?` where the candidate reads `sub:A->Q`, which
 shows in `recon.tsv`, `delta.tsv`, `massgap.tsv` and the identification files.
-That is a further reason to pin 1.16.6. The fixture tests above pass against
-1.11.0.
+That is a further reason to pin a recent release (1.16.6, now 1.18.1). The
+fixture tests above pass against 1.11.0.
 
 | Test | Decision |
 |---|---|

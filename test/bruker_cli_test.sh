@@ -143,7 +143,9 @@ ck ".d qc instrument_model stated" "$stated" "yes"
 # report parsed the .d path as mzML for its header; on Linux that threw
 # std::ios_base::failure ("Is a directory") and the run exited 8.
 dgv() { awk -F'\t' -v s="$2" -v k="$3" '{ sub(/\r$/, "") } $1 == s && $2 == k { print $3; f = 1 } END { if (!f) print "MISSING" }' "$1"; }
-"$BIN" -in "$FIX" -out "$W/dg.tsv" -digest_out "$W/dg.digest.tsv" "${A[@]}" > /dev/null 2> "$W/dg.err"
+# The protease models: the source tree's data/digest unless FASTAG_DIGEST_DIR is set (a build that stages no data).
+FASTAG_DIGEST_DIR=${FASTAG_DIGEST_DIR:-$2/../../data/digest} \
+  "$BIN" -in "$FIX" -out "$W/dg.tsv" -digest_out "$W/dg.digest.tsv" "${A[@]}" > /dev/null 2> "$W/dg.err"
 ck ".d -digest_out exit code" "$?" "0"
 ck ".d -digest_out: tags unchanged" "$(cmp -s "$W/d.tsv" "$W/dg.tsv" && echo same)" "same"
 ck ".d -digest_out: no mzML header read" "$(grep -c 'could not read the run header' "$W/dg.err")" "0"
