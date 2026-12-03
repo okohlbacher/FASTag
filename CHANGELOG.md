@@ -2,6 +2,9 @@
 
 ## 1.18.1 (2026-12-03)
 
+1.18.0 was tagged but not published (the Windows build could not be verified against the tested OpenMS); 1.18.1
+contains all of 1.18.0.
+
 - **PSM estimate on Bruker timsTOF `.d` (fix).** `-qc_psm_estimate`, `-qc_psm_estimate_v2` and
   `-qc_psm_calibration` gave no estimate for a Bruker `.d` (`psm_estimate_class` n/a, "the MS2 analyser class is not
   known"): the Bruker reader states no analyser for its MS2, and the class check stopped there before it looked at
