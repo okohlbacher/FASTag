@@ -267,8 +267,8 @@ systems.
 the SignPath project is not live — so SmartScreen will warn on first run.
 
 **Building from source** needs OpenMS 3.7 (develop), a C++23 compiler with OpenMP and
-CMake ≥ 3.28. Releases are built against OpenMS develop with the mzQC reader
-([OpenMS/OpenMS#11039](https://github.com/OpenMS/OpenMS/pull/11039), commit `8024a93964`),
+CMake ≥ 3.28. Releases are built against OpenMS develop at the merge of the mzQC reader
+([OpenMS/OpenMS#11039](https://github.com/OpenMS/OpenMS/pull/11039), commit `685e029019`),
 compiled from source with the libraries listed in
 [`.github/env/openms.yml`](.github/env/openms.yml). [BUILDING.md](BUILDING.md) gives the
 steps: environment, OpenMS, FASTag, tests and the desktop app.

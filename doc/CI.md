@@ -307,16 +307,17 @@ and `./svc.sh start`.
 # CI: the OpenMS pin
 
 FASTag builds against one OpenMS commit, `OPENMS_REF` in `ci.yml` and `windows.yml` (the two move in lockstep).
-From FASTag 1.18 it is `8024a93964cf63e548227b5d34608bbdd2c60d10`: OpenMS develop `db4a504491` (2026-12-02)
-plus the mzQC reader, the head of the open pull request OpenMS/OpenMS#11039 (owner decision 2026-12-02: build
-on the pull request's head; do not wait for the upstream merge).
+It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of the mzQC reader
+(OpenMS/OpenMS#11039, squash-merged 2026-12-03), not a later develop commit. FASTag 1.18.0 and 1.18.1 were built on
+`8024a93964`, that pull request's head before its last commit (an MSVC C4100 build fix) plus develop `db4a504491`
+(owner decision 2026-12-02: build on the pull request's head; do not wait for the upstream merge).
 
 - **Fetching it.** The commit is fetched from OpenMS/OpenMS itself, by SHA (`git fetch --depth 1 origin
-  $OPENMS_REF`): GitHub serves a commit by SHA while a ref of the repository reaches it, here
-  `refs/pull/11039/head`. If that fetch is refused, the checkout step fetches `refs/pull/$OPENMS_PR/head`
-  (`OPENMS_PR: "11039"`) and then checks out the pinned SHA, so a moved pull request head fails loudly instead of
-  building other code. The same commit is the branch `feature/mzqc-reader` of okohlbacher/OpenMS. A local or
-  cluster build does the same (BUILDING.md, "OpenMS at the pinned commit").
+  $OPENMS_REF`). If that fetch is refused, the checkout step fetches develop shallow and deepens it until the commit
+  is there. `OPENMS_PR` is "" for a develop commit; for a pin on an open pull request's head (as 8024a93964 was) it
+  holds the pull request's number and the fallback fetches `refs/pull/$OPENMS_PR/head` instead, so a moved head
+  fails loudly instead of building other code. A local or cluster build does the same (BUILDING.md, "OpenMS at the
+  pinned commit").
 - **Cache and prebuilt installs.** The OpenMS cache key holds `OPENMS_REF`; a new pin builds OpenMS from source
   once per leg (about an hour). Until the new installs are pinned in `.github/env/openms-prebuilt.sha256`, every
   job discards the restored cache and builds OpenMS itself, and source builds are not bit-identical: a release
@@ -352,7 +353,8 @@ on the pull request's head; do not wait for the upstream merge).
   `.github/env/openms.yml`; rebuild the cluster install (`/ceph/ibmi/abi/oliver/opt/openms-develop-<sha>-vendor`,
   recipe `.github/scripts/build-openms.sh` with the env `fastag-omsdev`) and run the identity gate
   (`tools/gate_job.sh`, and `tools/baseline_identity_gate.sh` against the same FASTag source on the old pin).
-  When #11039 is merged upstream, the pin moves to a develop commit that contains it and `OPENMS_PR` becomes "".
+  The move from 8024a93964 to 685e029019 (#11039 merged) followed these steps; its pins are in the follow-up pull
+  request after main's first push on 685e029019.
 
 # CI: GUI checks on pull requests
 

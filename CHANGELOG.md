@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **OpenMS pin on develop.** OpenMS/OpenMS#11039 (the mzQC reader) is merged upstream; FASTag now builds against
+  its merge commit on develop, `685e029019` (2026-12-03), instead of the pull request's head `8024a93964`. The
+  merge adds the pull request's last commit (an MSVC build fix) and seven develop commits (OpenDIA, MetaProSIP's
+  move, opentims 1.2.3, parallel idXML loading, the TOPP tool CMake macros). Default outputs are unchanged.
+
 - **`pep_start` in `-recon_out` (with `-recon_loc_detail`).** A third detail column after `loc_sites`: the
   peptide's first residue, 1-based in its protein, on every row. `loc_site` less `pep_start` is the site's 0-based
   index in `peptide` (the scale of `pos` and `region`), so a site maps onto the peptide without the FASTA.
