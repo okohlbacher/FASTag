@@ -7089,6 +7089,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // the Thermo native-ID format MS:1000768).
         if (auto rs = vra->getExperimentalSettings()) es = *rs;
       }
+      else if (bruker_in)
+      {
+        // Bruker .d / .d.zip: the settings BrukerTimsFile read from
+        // analysis.tdf (instrument, the Bruker TDF native-ID format
+        // MS:1002818). The path is no mzML: parsing it as one failed, and on
+        // Linux a .d directory threw std::ios_base::failure ("Is a
+        // directory"), which ended the run with exit 8.
+        es = exp.getExperimentalSettings();
+      }
       else
       {
         try
@@ -7099,7 +7108,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           mf.load(in, head);
           es = head.getExperimentalSettings();
         }
-        catch (const Exception::BaseException& e)
+        catch (const std::exception& e)  // Exception::BaseException, and a stream error of the C++ library
         {
           OPENMS_LOG_WARN << "-digest_out: could not read the run header of " << in << " (" << e.what()
                           << "); instrument and native ID format are reported absent." << std::endl;
