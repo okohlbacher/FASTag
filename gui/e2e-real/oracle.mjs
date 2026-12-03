@@ -254,16 +254,42 @@ const nav = document.querySelector('nav[aria-label="Views"] button[data-view="re
 if (nav && nav.getAttribute('aria-current') !== 'page') nav.click()
 await until(() => { const v = document.querySelector('.view[data-view="results"]'); return v && !v.hidden })
 const tabs = () => [...document.querySelectorAll('[role=tablist][aria-label="Results"] [role=tab]')]
+// The tab selected now ('' for none).
+const selectedTab = () => ((document.querySelector('[role=tablist][aria-label="Results"] [role=tab][aria-selected="true"]') || {}).id || '').replace(/^tab-/, '')
+// Why the last open() failed, for the report.
+let openWhy = ''
 const open = async (id) => {
   const t = document.getElementById('tab-' + id)
-  if (!t) return false
-  if (t.getAttribute('aria-selected') !== 'true') t.click()
-  // The panel must be the selected tab's, and settled: the same text twice, 150 ms apart.
-  const ok = await until(() => t.getAttribute('aria-selected') === 'true' && document.getElementById('tabpanel')?.getAttribute('aria-labelledby') === 'tab-' + id)
-  if (!ok) return false
-  // Settled: the same non-empty text on two reads 150 ms apart, not loading.
-  let last = null
-  return !!(await until(async () => { const now = (document.getElementById('tabpanel') || {}).innerText || ''; const same = now !== '' && now === last && !/Loading|Reading/.test(now); last = now; if (!same) await sleep(100); return same }, 10000))
+  if (!t) { openWhy = 'no tab ' + id; return false }
+  const mine = () => t.getAttribute('aria-selected') === 'true' && document.getElementById('tabpanel')?.getAttribute('aria-labelledby') === 'tab-' + id
+  // The app may still select a tab of its own after a run: showResults
+  // (useRun.ts) reads the outputs and then lands on the workflow's tab
+  // (Overview for Characterize, Species when taxa came back). A click that
+  // came before that landing loses the selection (#227). So: click, and click
+  // again when the app took the selection away, a few times.
+  for (let attempt = 1; attempt <= 4; attempt++) {
+    if (t.getAttribute('aria-selected') !== 'true') t.click()
+    // The panel must be the selected tab's...
+    if (!(await until(mine))) { openWhy = 'tab ' + id + ' not selected (selected: ' + (selectedTab() || 'none') + ', try ' + attempt + ')'; continue }
+    // ...and settled: the same non-empty text on two reads 150 ms apart, not
+    // loading, while the tab stays selected.
+    let last = null
+    let lost = false
+    const settled = await until(async () => {
+      if (!mine()) { lost = true; return true }
+      const now = (document.getElementById('tabpanel') || {}).innerText || ''
+      const same = now !== '' && now === last && !/Loading|Reading/.test(now)
+      last = now
+      if (!same) await sleep(100)
+      return same
+    }, 10000)
+    if (settled && !lost) { openWhy = ''; return true }
+    openWhy = lost
+      ? 'the app selected ' + (selectedTab() || 'no tab') + ' while ' + id + ' was settling (try ' + attempt + ')'
+      : 'the ' + id + ' tab did not settle in 10 s: ' + JSON.stringify((last || '').slice(0, 160))
+    if (!lost) return false
+  }
+  return false
 }
 const panel = () => document.getElementById('tabpanel')
 // The numbers of the tab shown.
@@ -312,7 +338,7 @@ if (e.anywhere || e.unknown) {
     const id = t.id.replace(/^tab-/, '')
     if (id === 'spectrum') continue
     // A tab that does not open is a failure of its own, not "no tab shows it".
-    if (!(await open(id))) { out.why = 'the ' + id + ' tab did not settle'; return out }
+    if (!(await open(id))) { out.why = 'the ' + id + ' tab did not settle: ' + openWhy; return out }
     await sleep(150)
     const p = panel()
     if (fileRow(p)) { out.ok = true; out.where = id + ': file row'; return out }
@@ -324,7 +350,7 @@ if (e.anywhere || e.unknown) {
   return out
 }
 if (!document.getElementById('tab-' + e.tab)) { out.why = 'no ' + e.tab + ' tab (tabs: ' + out.tabs.join(', ') + ')'; return out }
-if (!(await open(e.tab))) { out.why = 'the ' + e.tab + ' tab did not settle'; return out }
+if (!(await open(e.tab))) { out.why = 'the ' + e.tab + ' tab did not settle: ' + openWhy; return out }
 await sleep(100)
 const p = panel()
 if (e.segment) {
