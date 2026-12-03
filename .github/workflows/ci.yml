@@ -1482,8 +1482,11 @@ jobs:
           KEYCHAIN_PATH="${RUNNER_TEMP}/fastag-signing.keychain-db"
           CERT_PATH="${RUNNER_TEMP}/cert.p12"
           trap 'rm -f "$CERT_PATH"' EXIT
+          # On the studio HOME is the runner's own (its .env), so this "user"
+          # domain is the runner's, empty there, not the account's: recorded
+          # and restored all the same. No default keychain there is fine.
           security list-keychains -d user | tr -d '"' | xargs -n1 > "${RUNNER_TEMP}/keychains-before.txt"
-          security default-keychain -d user | tr -d '" ' > "${RUNNER_TEMP}/default-keychain-before.txt"
+          security default-keychain -d user 2>/dev/null | tr -d '" ' > "${RUNNER_TEMP}/default-keychain-before.txt" || true
           umask 077
           KCPW=$(openssl rand -hex 32)
           echo "$MACOS_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
@@ -1493,9 +1496,11 @@ jobs:
           security import "$CERT_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KEYCHAIN_PATH" > /dev/null
           rm -f "$CERT_PATH"
-          # The search list as words: one argument per keychain.
+          # The search list as words: one argument per keychain (and the
+          # System keychain, which an empty runner list lacks: the chain).
           # shellcheck disable=SC2046
-          security list-keychains -d user -s "$KEYCHAIN_PATH" $(cat "${RUNNER_TEMP}/keychains-before.txt")
+          security list-keychains -d user -s "$KEYCHAIN_PATH" $(cat "${RUNNER_TEMP}/keychains-before.txt") \
+            $(grep -qx /Library/Keychains/System.keychain "${RUNNER_TEMP}/keychains-before.txt" || echo /Library/Keychains/System.keychain)
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
             security default-keychain -d user -s "$KEYCHAIN_PATH"
           fi
@@ -2223,12 +2228,13 @@ jobs:
           D="${RUNNER_TEMP}/default-keychain-before.txt"
           security delete-keychain "$K" 2>/dev/null || true
           rm -f "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/notary-*.id "${RUNNER_TEMP}"/notary-*.err
-          if [ -s "$B" ]; then
-            # shellcheck disable=SC2046
-            security list-keychains -d user -s $(grep -vxF "$K" "$B")
+          if [ -f "$B" ]; then
+            want=$(grep -vxF "$K" "$B" || true)
+            # shellcheck disable=SC2046,SC2086
+            security list-keychains -d user -s $want
             [ ! -s "$D" ] || security default-keychain -d user -s "$(cat "$D")"
             now=$(security list-keychains -d user | tr -d '"' | xargs -n1)
-            if [ "$now" != "$(grep -vxF "$K" "$B")" ] || { [ -s "$D" ] && [ "$(security default-keychain -d user | tr -d '" ')" != "$(cat "$D")" ]; }; then
+            if [ "$now" != "$want" ] || { [ -s "$D" ] && [ "$(security default-keychain -d user | tr -d '" ')" != "$(cat "$D")" ]; }; then
               echo "::error::the keychain search list or default keychain differs from before the job: ${now//$'\n'/ }"
               exit 1
             fi

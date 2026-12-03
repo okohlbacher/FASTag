@@ -24,23 +24,33 @@ rm -rf "$H/micromamba" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.
 rm -rf /tmp/ci-bruker.tsv /tmp/ci-bruker.log /tmp/ci-thermo.tsv /tmp/ci-thermo.log /tmp/ci-thermo-q1.* /tmp/ci-thermo-q2.* \
        /tmp/smoke-mzpeak.tsv /tmp/portability-check.tsv /tmp/mzpeak-check.tsv /tmp/bundle-mzpeak \
        /tmp/bundle-help.txt /tmp/taxdb /tmp/smoke.tsv /tmp/smoke.species.tsv /tmp/smoke_call.tsv /tmp/smoke_call.species.tsv \
-       /tmp/disk.txt /tmp/needed.txt 2>/dev/null
-# Signing keychains of a job (ci.yml keeps them in RUNNER_TEMP, under this
-# runner): out of the user's search list and never the default keychain,
-# even when the job was cancelled before its own cleanup step. Keychains
-# outside this runner (the account's own, other services') are untouched.
-kc=$(security list-keychains -d user 2>/dev/null | tr -d '"' | sed 's/^ *//')
-keep=$(printf '%s\n' "$kc" | grep -v "^$R/" | grep .)
-if [ "$kc" != "$keep" ]; then
-  # shellcheck disable=SC2046
-  security list-keychains -d user -s $(printf '%s\n' "$keep") 2>/dev/null
-  log "keychain search list: removed this runner's keychains"
-fi
-case "$(security default-keychain -d user 2>/dev/null | tr -d '" ')" in
-  "$R"/*) security default-keychain -d user -s "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null
-          log "default keychain: back to login.keychain-db" ;;
+       /tmp/disk.txt /tmp/needed.txt 2>/dev/null || true
+# Keychains. HOME is the runner's own (<runner>/home, its .env), and with
+# Library/Preferences there, `security` keeps the "user" keychain search
+# list and default keychain of every job in <runner>/home, not in the
+# account's: a job's signing keychain never enters the list that the
+# account's other services (Hermes) use. Here the job's keychains (ci.yml
+# keeps them in RUNNER_TEMP, under this runner) leave that runner list and
+# are deleted, even when the job was cancelled before its own cleanup.
+# (The runner runs hooks with bash -e -o pipefail: nothing here may fail
+# the job, hence the || true.)
+mkdir -p "$H/Library/Preferences" "$H/Library/Keychains" 2>/dev/null || true
+kc=$(security list-keychains -d user 2>&1 | tr -d '"' | sed 's/^ *//') || kc="(security list-keychains failed: $kc)"
+case "$kc" in
+  /*) keep=$(printf '%s\n' "$kc" | grep -v "^$R/" | grep .) || keep=""
+      if [ -n "$keep" ] && [ "$kc" != "$keep" ]; then
+        # shellcheck disable=SC2046
+        security list-keychains -d user -s $(printf '%s\n' "$keep") 2>/dev/null || true
+        log "keychain search list: removed this runner's keychains"
+      fi ;;
+  *) log "keychain search list unreadable: $(printf '%s' "$kc" | tr '\n' ' ')" ;;
 esac
-find "$R/_work/_temp" -maxdepth 1 -name '*.keychain-db' -exec security delete-keychain {} \; 2>/dev/null
+dk=$(security default-keychain -d user 2>/dev/null | tr -d '" ') || dk=""
+case "$dk" in
+  "$R"/*) security default-keychain -d user -s /Library/Keychains/System.keychain 2>/dev/null || true
+          log "default keychain (runner domain): away from this runner's keychain" ;;
+esac
+find "$R/_work/_temp" -maxdepth 1 -name '*.keychain-db' -exec security delete-keychain {} \; 2>/dev/null || true
 # The seeded tool-cache Python (setup-python's macOS package needs sudo, so
 # the runner carries a python-build-standalone 3.12 in _work/_tool): back to
 # its pristine copy, so what one job pip-installed never reaches the next.

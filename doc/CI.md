@@ -48,9 +48,15 @@ GitHub-hosted.
    - the certificate goes into a keychain in the job's `RUNNER_TEMP`, with a
      random password generated in the step; the `.p12` is written with umask
      077 and removed at once (also on failure);
-   - the user's keychain search list and default keychain are recorded
-     before; the job keychain is put in front of the search list for the
-     job; the default keychain is changed only on a GitHub-hosted runner;
+   - a job's keychain search list is not the account's: the runner's `.env`
+     sets `HOME=<runner>/home`, and with `Library/Preferences` there (the
+     job-started hook makes it) `security` keeps the "user" search list and
+     default keychain of every job in `<runner>/home`. The account's own list
+     (`login.keychain-db`, `System.keychain`), which Hermes uses, never sees
+     a job's keychain (checked on the Studio 2026-12-03 with a scratch HOME);
+   - that list and the default keychain are recorded before; the job
+     keychain and the System keychain go in front for the job; the default
+     keychain is changed only on a GitHub-hosted runner;
    - the notarization credentials become a notarytool keychain profile in
      that keychain (`NOTARY_PROFILE`, `NOTARY_KEYCHAIN`), so notarize.sh
      passes no password on a command line;
@@ -61,11 +67,11 @@ GitHub-hosted.
      restores the search list and default keychain, and fails the job if
      they differ from before;
    - both hooks also take any keychain under the runner's folder out of the
-     search list and away from the default keychain, and delete it, so a
-     cancelled job leaves nothing either.
-   Check after a run: `security list-keychains -d user` on the Studio shows
-   the list from before (`login.keychain-db`, `System.keychain` on
-   2026-12-03).
+     runner's search list and away from its default keychain, and delete it,
+     so a cancelled job leaves nothing either.
+   Check after a run, over ssh (the account's HOME): `security list-keychains`
+   still shows `login.keychain-db` and `System.keychain`, and
+   `ls ~/gh-runners/FASTag.noindex/_work/_temp/*.keychain-db` finds nothing.
 3. **Release scripts.** A release candidate may now contain studio builds:
    `rc-manifest.py` records `self-hosted:mac-studio` and refuses any other
    self-hosted runner; `release-candidate.sh` and `tested-tree.sh` accept
