@@ -34,8 +34,10 @@ GitHub-hosted.
 ## What makes it safe enough, and what remains
 
 1. **Who reaches it.** The workflows send a job there only for the owner's
-   own push (main, a v* tag), same-repository pull request or dispatch
-   (actor and triggering actor are the owner). The runner checks the same
+   own push (main, a v* tag), own pull request from this repository (the
+   pull request's author too, so an owner's label or reopen on someone
+   else's pull request does not bring its code here) or dispatch (actor and
+   triggering actor are the owner). The runner checks the same
    again before the first step: its job-started hook
    (`tools/studio-runner/job-started.sh`) fails every other job (repository,
    event push/pull_request/workflow_dispatch, actor, triggering actor,
@@ -104,7 +106,10 @@ GitHub-hosted.
    Other repositories' runners on the Studio run as the same user too, and a
    concurrent change of the keychain search list by one of them can be
    undone by FASTag's restore. The gate and "only the owner's own code"
-   are what make this acceptable; a compromised dependency in an admitted
+   are what make this acceptable (the repository has no other
+   collaborator; with one, a commit they push to the owner's pull request
+   branch would run here at the owner's next push or label, and a dispatch
+   runs whatever the chosen ref holds); a compromised dependency in an admitted
    job, or a prompt injection that makes Hermes read a job's process, breaks
    it.
 7. **The upgrade path** (needs sudo, so the owner): a dedicated macOS user

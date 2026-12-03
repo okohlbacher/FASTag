@@ -18,6 +18,8 @@
 #             also on main, whose push run builds no installer).
 # CLI_FIND_ONLY  non-empty: wait for and name the build (run=), download
 #             nothing.
+# CLI_NO_WAIT non-empty, with CLI_SHA: take the run only if it has already
+#             finished green; never wait (a job on the single studio runner).
 # CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
 #             artifact takes the platform's artifact as soon as its build job
 #             has uploaded it (a pull request's GUI checks).
@@ -91,6 +93,14 @@ find_run() {
         fi
         sleep 60
       done
+    fi
+    if [ -n "${CLI_NO_WAIT:-}" ]; then
+      # On the studio (gui-matrix.yml, after job cli-ready waited on Linux):
+      # never wait here, on the only runner the run's own macOS jobs need.
+      local cs
+      cs=$(gh run view "$id" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) || cs=""
+      [ "$cs" = "completed success" ] || { echo "$WF run $id of ${CLI_SHA:0:10} is '$cs', not a finished green run (CLI_NO_WAIT; re-run this job once it is)" >&2; return 1; }
+      echo "$id"; return 0
     fi
     echo "waiting for $WF run $id of ${CLI_SHA:0:10}" >&2
     gh run watch "$id" -R "$REPO" --interval 60 --exit-status >/dev/null || { echo "$WF run $id of ${CLI_SHA:0:10} failed" >&2; return 1; }

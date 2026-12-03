@@ -134,6 +134,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
           run=false mode='none'
@@ -159,7 +160,7 @@ jobs:
           case "$WANT" in github|studio) want=$WANT ;; *) want=${VAR:-studio} ;; esac
           mr=github
           if [ "$want" = studio ] && [ "$ACTOR" = "$OWNER" ] && [ "$TRIGGERING" = "$OWNER" ] \
-             && { [ "$EVENT" != pull_request ] || [ "$HEAD_REPO" = "$REPO" ]; } \
+             && { [ "$EVENT" != pull_request ] || { [ "$HEAD_REPO" = "$REPO" ] && [ "$PR_AUTHOR" = "$OWNER" ]; }; } \
              && case "$EVENT" in push|pull_request|workflow_dispatch) true ;; *) false ;; esac; then
             mr=studio
           elif [ "$WANT" = studio ]; then
@@ -228,6 +229,8 @@ jobs:
           node-version: 24
       - name: The CLI (macOS bundle) with the taxonomy index
         id: cli
+        env:
+          CLI_NO_WAIT: ${{ needs.plan.outputs.macos_runner == 'studio' && '1' || '' }}
         run: bash tools/fetch_test_cli.sh macos-arm64 "$RUNNER_TEMP/cli"
       - name: Real outputs of every workflow (the fast spec tier, with replay)
         run: |
@@ -339,9 +342,9 @@ jobs:
 
   # mode pr only: the e2e suite (e2e build, no CLI) in WebKit on macOS, the
   # one browser and platform whose keyboard focus differs (#210: Tab skips
-  # buttons without Option), plus the oracle test. GitHub-hosted only, one
-  # short job, no replay and no CLI wait, so a pull request takes little of
-  # the scarce macOS arm64 capacity. A run that finds no macOS runner is not
+  # buttons without Option), plus the oracle test. One short job, no replay
+  # and no CLI wait, so a pull request takes little macOS time (on the studio
+  # for the owner's own pull requests, as job plan decides). A run that finds no macOS runner is not
   # a merge blocker (doc/CI.md); the tag's full gui-matrix still runs.
   gui-webkit:
     name: gui-webkit (macOS, pull request)${{ needs.plan.outputs.macos_runner == 'studio' && ' (studio)' || '' }}

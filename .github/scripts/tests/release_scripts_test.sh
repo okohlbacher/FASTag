@@ -120,7 +120,7 @@ X=$("$S/../../tools/release_assets.sh" expected 1.2.3 all)
   && ok "R1: release_assets.sh expected: 16 files (14 Unix, both AppImages; 2 Windows)" || bad "R1: release_assets.sh expected"
 "$S/../../tools/release_assets.sh" expected 1.2.3 all | "$S/../../tools/release_assets.sh" check 1.2.3 > /dev/null \
   && ok "R1: every expected name passes the name check" || bad "R1: expected names fail the name check"
-# S1: only GitHub-hosted builds become a candidate (the studio fallback builds for CI only).
+# S1: only builds of GitHub-hosted runners and of the studio (mac-studio) become a candidate.
 RUNNER_ENVIRONMENT=github-hosted "$PY" "$S/rc-manifest.py" part --job j --artifact A2 --out "$M/p0.json" \
   FASTag-1.2.3-gui-macos-arm64.dmg="$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg" > /dev/null 2>&1 \
   && bad "S1: rc-manifest: a part without --runner is refused (no env fallback)" || ok "S1: rc-manifest: a part without --runner is refused (no env fallback)"

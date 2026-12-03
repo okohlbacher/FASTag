@@ -51,13 +51,14 @@ def load(name):
 
 STUDIO = {"ci.yml", "test-matrix.yml", "gui-matrix.yml"}
 DECIDED = ("needs.version.outputs.macos_runner == 'studio'", "needs.plan.outputs.macos_runner == 'studio'",
-           "github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && vars.MACOS_RUNNER != 'github')) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner")
+           "github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && (vars.MACOS_RUNNER == '' || vars.MACOS_RUNNER == 'studio'))) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner")
 hook = open(os.path.join(root, "tools", "studio-runner", "job-started.sh")).read()
 done_hook = open(os.path.join(root, "tools", "studio-runner", "job-completed.sh")).read()
 hook_wfs = set(re.findall(r"okohlbacher/FASTag/\.github/workflows/([\w.-]+)@\*\)", hook))
 check(hook_wfs == STUDIO, "the runner's hook admits exactly %s (has %s)" % (sorted(STUDIO), sorted(hook_wfs)))
 check('case "$EV" in push|pull_request|workflow_dispatch) ;; *) deny' in hook, "the hook admits only push, pull_request and workflow_dispatch")
 check('[ "$HREPO" = okohlbacher/FASTag ] || deny' in hook, "the hook refuses a fork's pull request")
+check('[ "$PAUTH" = okohlbacher ] || deny' in hook, "the hook refuses a pull request someone else opened")
 for x in ('[ "$ACTOR" = okohlbacher ] || deny', '[ "$TRIG" = okohlbacher ] || deny', '[ "$SENDER" = okohlbacher ] || deny',
           '[ "$REPO" = okohlbacher/FASTag ] || deny', '[ "$PREPO" = okohlbacher/FASTag ] || deny'):
     check(x in hook, "the hook checks %s" % x)
@@ -107,7 +108,8 @@ jobs = ci["jobs"]
 v = {s.get("id"): s for s in jobs["version"]["steps"]}
 mrun = v["mrunner"]["run"]
 for x in ('[ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]', '[ "$ACTOR" != "$OWNER" ] || [ "$TRIGGERING" != "$OWNER" ]',
-          'push|pull_request|workflow_dispatch) r=studio', 'r=github', 'want=${VAR:-studio}'):
+          'push|pull_request|workflow_dispatch) r=studio', 'r=github', 'want=${VAR:-studio}',
+          '[ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != "$OWNER" ]'):
     check(x in mrun, "ci.yml: mrunner has %s" % x)
 check("github.event.pull_request.head.repo.full_name" in json.dumps(v["mrunner"]["env"]), "ci.yml: mrunner reads the pull request's head repository")
 check("steps.mrunner.outputs.macos_runner" in json.dumps(v["legs"].get("env", {})) and
@@ -129,6 +131,7 @@ check("runner.environment == 'github-hosted' && secrets.MACOS_CERTIFICATE_BASE64
       "ci.yml: Tauri imports the certificate itself only on GitHub-hosted")
 gm = load("gui-matrix.yml")["jobs"]
 prun = [st for st in gm["plan"]["steps"] if st.get("id") == "p"][0]["run"]
+check('[ "$PR_AUTHOR" = "$OWNER" ]' in prun, "gui-matrix.yml: plan picks the studio only for the owner's own pull request")
 check('[ "$HEAD_REPO" = "$REPO" ]' in prun and '[ "$ACTOR" = "$OWNER" ]' in prun and '[ "$TRIGGERING" = "$OWNER" ]' in prun,
       "gui-matrix.yml: plan picks the studio only for the owner's own runs, never a fork's pull request")
 check("cli-ready" in json.dumps(gm["gui-replay"]["needs"]), "gui-matrix.yml: gui-replay waits for its build on Linux (cli-ready), not on the studio")

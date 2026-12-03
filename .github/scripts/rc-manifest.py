@@ -32,11 +32,11 @@ this script checks every byte).
         line, for the caller to remove from the draft)
 Exit 0 on success; any mismatch prints the reason and exits 1.
 
-Only GitHub-hosted builds can become a release candidate: every part records
-the runner environment of the job that built its files, merge refuses any file
-not built on a GitHub-hosted runner, and verify refuses a manifest that does
-not say so for every file. A self-hosted runner (the mac-studio fallback,
-doc/CI.md) builds for CI only; its files are never promoted to a release.
+Only builds of GitHub-hosted runners and of the studio (the owner's
+self-hosted mac-studio, doc/CI.md) can become a release candidate: every part
+records the runner of the job that built its files (github-hosted, or
+self-hosted:<runner name>), merge refuses any other runner, and verify refuses
+a manifest that does not say so for every file.
 """
 import argparse
 import hashlib

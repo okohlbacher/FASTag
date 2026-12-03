@@ -74,6 +74,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # An explicit macos_runner=studio that the cli job cannot honour (not
+      # the owner's run) fails the run, as in ci.yml and gui-matrix.yml.
+      - if: inputs.macos_runner == 'studio' && (github.actor != github.repository_owner || github.triggering_actor != github.repository_owner)
+        run: |
+          echo "::error title=macos_runner=studio refused::only ${{ github.repository_owner }}'s own dispatches run on the studio"
+          exit 1
       - env:
           INPUTS: ${{ toJSON(inputs) }}
         run: mkdir -p d && printf '%s\n' "$INPUTS" > d/inputs.json && cat d/inputs.json
@@ -88,8 +94,8 @@ jobs:
   # MACOS_RUNNER) is github; the nightly schedule stays GitHub-hosted. No
   # step names a secret.
   cli:
-    name: cli (${{ matrix.platform }})${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && vars.MACOS_RUNNER != 'github')) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && ' (studio)' || '' }}
-    runs-on: ${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && vars.MACOS_RUNNER != 'github')) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || matrix.runner }}
+    name: cli (${{ matrix.platform }})${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && (vars.MACOS_RUNNER == '' || vars.MACOS_RUNNER == 'studio'))) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && ' (studio)' || '' }}
+    runs-on: ${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && (vars.MACOS_RUNNER == '' || vars.MACOS_RUNNER == 'studio'))) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || matrix.runner }}
     timeout-minutes: 60
     # Read-only cache token: no leg saves a cache (none needs to), so a
     # studio leg can never plant one either.

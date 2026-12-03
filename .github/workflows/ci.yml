@@ -305,6 +305,7 @@ jobs:
           OWNER: ${{ github.repository_owner }}
           REPO: ${{ github.repository }}
           HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           INPUTS: ${{ toJSON(inputs) }}
         run: |
           set -euo pipefail
@@ -324,6 +325,7 @@ jobs:
           if [ "$want" = studio ]; then
             no() { if [ "$WANT" = studio ]; then echo "::error title=macos_runner=studio refused::$1"; exit 1; fi; why="$1: GitHub-hosted"; }
             if [ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]; then no "a pull request from ${HEAD_REPO:-another repository}"
+            elif [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != "$OWNER" ]; then no "a pull request by ${PR_AUTHOR:-someone else}"
             elif [ "$ACTOR" != "$OWNER" ] || [ "$TRIGGERING" != "$OWNER" ]; then no "started by $ACTOR (triggered by $TRIGGERING), not $OWNER"
             else
               case "$EVENT" in
@@ -1485,8 +1487,8 @@ jobs:
           # On the studio HOME is the runner's own (its .env), so this "user"
           # domain is the runner's, empty there, not the account's: recorded
           # and restored all the same. No default keychain there is fine.
-          security list-keychains -d user | tr -d '"' | xargs -n1 > "${RUNNER_TEMP}/keychains-before.txt"
-          security default-keychain -d user 2>/dev/null | tr -d '" ' > "${RUNNER_TEMP}/default-keychain-before.txt" || true
+          security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//' > "${RUNNER_TEMP}/keychains-before.txt"
+          security default-keychain -d user 2>/dev/null | sed -e 's/^ *"//' -e 's/"$//' > "${RUNNER_TEMP}/default-keychain-before.txt" || true
           umask 077
           KCPW=$(openssl rand -hex 32)
           echo "$MACOS_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
@@ -1496,11 +1498,12 @@ jobs:
           security import "$CERT_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KEYCHAIN_PATH" > /dev/null
           rm -f "$CERT_PATH"
-          # The search list as words: one argument per keychain (and the
-          # System keychain, which an empty runner list lacks: the chain).
-          # shellcheck disable=SC2046
-          security list-keychains -d user -s "$KEYCHAIN_PATH" $(cat "${RUNNER_TEMP}/keychains-before.txt") \
-            $(grep -qx /Library/Keychains/System.keychain "${RUNNER_TEMP}/keychains-before.txt" || echo /Library/Keychains/System.keychain)
+          # One argument per keychain, as recorded (and the System keychain,
+          # which an empty runner list lacks: the chain).
+          kcs=()
+          while IFS= read -r k; do [ -z "$k" ] || kcs+=("$k"); done < "${RUNNER_TEMP}/keychains-before.txt"
+          grep -qx /Library/Keychains/System.keychain "${RUNNER_TEMP}/keychains-before.txt" || kcs+=(/Library/Keychains/System.keychain)
+          security list-keychains -d user -s "$KEYCHAIN_PATH" "${kcs[@]}"
           if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then
             security default-keychain -d user -s "$KEYCHAIN_PATH"
           fi
@@ -2230,11 +2233,15 @@ jobs:
           rm -f "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/notary-*.id "${RUNNER_TEMP}"/notary-*.err
           if [ -f "$B" ]; then
             want=$(grep -vxF "$K" "$B" || true)
-            # shellcheck disable=SC2046,SC2086
-            security list-keychains -d user -s $want
+            kcs=()
+            while IFS= read -r k; do [ -z "$k" ] || kcs+=("$k"); done <<< "$want"
+            security list-keychains -d user -s ${kcs[@]+"${kcs[@]}"}
             [ ! -s "$D" ] || security default-keychain -d user -s "$(cat "$D")"
-            now=$(security list-keychains -d user | tr -d '"' | xargs -n1)
-            if [ "$now" != "$want" ] || { [ -s "$D" ] && [ "$(security default-keychain -d user | tr -d '" ')" != "$(cat "$D")" ]; }; then
+            now=$(security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//')
+            # `-s` with nothing to set leaves the System keychain the import
+            # added (an empty runner list on the studio): compared without it.
+            sys=/Library/Keychains/System.keychain
+            if [ "$(grep -vxF "$sys" <<< "$now" || true)" != "$(grep -vxF "$sys" <<< "$want" || true)" ] || { [ -s "$D" ] && [ "$(security default-keychain -d user | sed -e 's/^ *"//' -e 's/"$//')" != "$(cat "$D")" ]; }; then
               echo "::error::the keychain search list or default keychain differs from before the job: ${now//$'\n'/ }"
               exit 1
             fi

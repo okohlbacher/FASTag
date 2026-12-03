@@ -8,8 +8,8 @@
 #
 # 1. GATE. Only runs of okohlbacher/FASTag's ci.yml, test-matrix.yml or
 #    gui-matrix.yml that okohlbacher started (and, for a re-run, re-started)
-#    and sent: a push (main, a v* tag), a pull request whose head is in
-#    okohlbacher/FASTag itself (never a fork's), or a workflow_dispatch whose
+#    and sent: a push (main, a v* tag), okohlbacher's own pull request whose
+#    head is in okohlbacher/FASTag itself (never a fork's), or a workflow_dispatch whose
 #    input macos_runner is not github. A schedule, a fork's pull request, a
 #    bot's or a collaborator's run, pull_request_target and anything else
 #    that names this runner's labels is refused. The workflows only send
@@ -59,9 +59,15 @@ IN=$(/usr/bin/jq -r '.inputs.macos_runner // ""' "$P" 2>/dev/null) || IN=
 SENDER=$(/usr/bin/jq -r '.sender.login // ""' "$P" 2>/dev/null) || SENDER=
 PREPO=$(/usr/bin/jq -r '.repository.full_name // ""' "$P" 2>/dev/null) || PREPO=
 HREPO=$(/usr/bin/jq -r '.pull_request.head.repo.full_name // ""' "$P" 2>/dev/null) || HREPO=
+PAUTH=$(/usr/bin/jq -r '.pull_request.user.login // ""' "$P" 2>/dev/null) || PAUTH=
 [ "$SENDER" = okohlbacher ] || deny "event sender '$SENDER'"
 [ "$PREPO" = okohlbacher/FASTag ] || deny "event repository '$PREPO'"
-if [ "$EV" = pull_request ]; then [ "$HREPO" = okohlbacher/FASTag ] || deny "pull request from '$HREPO' (a fork's never runs here)"; fi
+if [ "$EV" = pull_request ]; then
+  [ "$HREPO" = okohlbacher/FASTag ] || deny "pull request from '$HREPO' (a fork's never runs here)"
+  # The owner's own pull request: an owner's label or reopen on someone
+  # else's pull request must not run that code here.
+  [ "$PAUTH" = okohlbacher ] || deny "pull request by '$PAUTH'"
+fi
 if [ "$EV" = workflow_dispatch ]; then [ "$IN" != github ] || deny "input macos_runner is github"; fi
 log "accepted: $WF (actor $ACTOR, attempt ${GITHUB_RUN_ATTEMPT:-?})"
 
@@ -98,6 +104,7 @@ case "$kc" in
         security list-keychains -d user -s $(printf '%s\n' "$keep") 2>/dev/null || true
         log "keychain search list: removed this runner's keychains"
       fi ;;
+  "") ;;
   *) log "keychain search list unreadable: $(printf '%s' "$kc" | tr '\n' ' ')" ;;
 esac
 dk=$(security default-keychain -d user 2>/dev/null | tr -d '" ') || dk=""

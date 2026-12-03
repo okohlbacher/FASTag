@@ -43,6 +43,7 @@ case "$kc" in
         security list-keychains -d user -s $(printf '%s\n' "$keep") 2>/dev/null || true
         log "keychain search list: removed this runner's keychains"
       fi ;;
+  "") ;;
   *) log "keychain search list unreadable: $(printf '%s' "$kc" | tr '\n' ' ')" ;;
 esac
 dk=$(security default-keychain -d user 2>/dev/null | tr -d '" ') || dk=""
