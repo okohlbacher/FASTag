@@ -16,6 +16,11 @@
 #             used, once it is published (RELEASE_WAIT minutes, default 240).
 # CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
 #             also on main, whose push run builds no installer).
+# CLI_FIND_ONLY  non-empty: wait for and name the build (run=), download
+#             nothing.
+# CLI_NO_WAIT non-empty, with CLI_SHA: take the run only if it has already
+#             finished green, and a promoted release only if it is already
+#             published; never poll (a job on the single studio runner).
 # CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
 #             artifact takes the platform's artifact as soon as its build job
 #             has uploaded it (a pull request's GUI checks).
@@ -59,11 +64,12 @@ esac
 find_run() {
   local id
   if [ -n "${CLI_SHA:-}" ]; then
-    for _ in $(seq 1 60); do
+    # CLI_NO_WAIT: one look, no polling (see below).
+    for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo 60)"); do
       id=$(gh run list -R "$REPO" --workflow "$WF" --commit "$CLI_SHA" ${CLI_RUN_BRANCH:+--branch "$CLI_RUN_BRANCH"} --limit 5 --json databaseId,event \
            -q '[.[] | select(.event == "push" or .event == "pull_request")][0].databaseId // empty' || true)
       [ -n "$id" ] && break
-      sleep 30
+      [ -n "${CLI_NO_WAIT:-}" ] || sleep 30
     done
     [ -n "$id" ] || { echo "no $WF run of $CLI_SHA" >&2; return 1; }
     if [ "${CLI_WAIT:-run}" = artifact ] && [ -n "$ART" ]; then
@@ -89,6 +95,14 @@ find_run() {
         fi
         sleep 60
       done
+    fi
+    if [ -n "${CLI_NO_WAIT:-}" ]; then
+      # On the studio (gui-matrix.yml, after job cli-ready waited on Linux):
+      # never wait here, on the only runner the run's own macOS jobs need.
+      local cs
+      cs=$(gh run view "$id" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) || cs=""
+      [ "$cs" = "completed success" ] || { echo "$WF run $id of ${CLI_SHA:0:10} is '$cs', not a finished green run (CLI_NO_WAIT; re-run this job once it is)" >&2; return 1; }
+      echo "$id"; return 0
     fi
     echo "waiting for $WF run $id of ${CLI_SHA:0:10}" >&2
     gh run watch "$id" -R "$REPO" --interval 60 --exit-status >/dev/null || { echo "$WF run $id of ${CLI_SHA:0:10} failed" >&2; return 1; }
@@ -122,6 +136,9 @@ unpack() {
 }
 
 got=""
+if [ -n "${CLI_FIND_ONLY:-}" ] && { [ "$SRC" != ci ] || [ -z "$ART" ]; }; then
+  out "run=release ${RELEASE_TAG:-latest}"; exit 0
+fi
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   run=$(find_run || true)
   # (CLI_WAIT=artifact has just seen the artifact: never a promoted release.)
@@ -129,13 +146,27 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
     # A promoted release candidate: the tag's run built nothing. Use the
     # release once it is published.
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
-    for _ in $(seq 1 $(( ${RELEASE_WAIT:-240} * 2 ))); do
-      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -cx false | grep -qv '^0$'; then break; fi
-      sleep 30
+    # CLI_NO_WAIT: the release must be published already (job cli-ready
+    # waited for it on Linux); one look, never hours on the studio.
+    pub=""
+    for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo $(( ${RELEASE_WAIT:-240} * 2 )))"); do
+      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -cx false | grep -qv '^0$'; then pub=1; break; fi
+      [ -n "${CLI_NO_WAIT:-}" ] || sleep 30
     done
+    if [ -n "${CLI_NO_WAIT:-}" ] && [ -z "$pub" ]; then
+      echo "::error::the release ${CLI_RUN_BRANCH} is not published (CLI_NO_WAIT: no draft, no waiting; re-run this job once it is)" >&2
+      exit 1
+    fi
     RELEASE_TAG=$CLI_RUN_BRANCH
     run=""
     unset CLI_SHA
+  fi
+  # CLI_FIND_ONLY: only wait for and name the build (gui-matrix.yml job
+  # cli-ready, on Linux, so that the macOS job never waits on the only
+  # studio runner for a run whose own macOS jobs need it).
+  if [ -n "${CLI_FIND_ONLY:-}" ]; then
+    out "run=${run:-release ${RELEASE_TAG:-latest}}"
+    exit 0
   fi
   if [ -n "$run" ]; then
     gh run download "$run" -R "$REPO" -n "$ART" -D "$DEST/dl"

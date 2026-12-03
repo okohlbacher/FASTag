@@ -68,9 +68,17 @@ fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs
 jobs linux-x64 Test failure > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"
 tt false "a failed Test step does not count"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
-echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "steps": [{"name": "Test", "conclusion": "success"}]}]}' \
+echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["self-hosted", "macOS", "ARM64", "other"], "runner_name": "box", "steps": [{"name": "Test", "conclusion": "success"}]}]}' \
   > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
-tt false "S1: a job on a self-hosted runner (the studio fallback) does not count"
+tt false "S1: a job on a self-hosted runner other than the studio does not count"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "impostor", "steps": [{"name": "Test", "conclusion": "success"}]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
+tt false "S1: the studio label on another runner does not count"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
+echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio", "steps": [{"name": "Test", "conclusion": "success"}]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
+tt true "S1: a job on the studio (mac-studio) counts"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/repos_o_r_actions_workflows_7_runs_per_page_100.json"
 echo '{"jobs": [{"name": "linux-x64", "conclusion": "success", "labels": ["ubuntu-24.04"], "steps": [{"name": "Test", "conclusion": "success"}]}]}' \
   > "$F/repos_o_r_actions_runs_801_jobs_per_page_100.json"; ident 801 idA
@@ -112,23 +120,30 @@ X=$("$S/../../tools/release_assets.sh" expected 1.2.3 all)
   && ok "R1: release_assets.sh expected: 16 files (14 Unix, both AppImages; 2 Windows)" || bad "R1: release_assets.sh expected"
 "$S/../../tools/release_assets.sh" expected 1.2.3 all | "$S/../../tools/release_assets.sh" check 1.2.3 > /dev/null \
   && ok "R1: every expected name passes the name check" || bad "R1: expected names fail the name check"
-# S1: only GitHub-hosted builds become a candidate (the studio fallback builds for CI only).
+# S1: only builds of GitHub-hosted runners and of the studio (mac-studio) become a candidate.
 RUNNER_ENVIRONMENT=github-hosted "$PY" "$S/rc-manifest.py" part --job j --artifact A2 --out "$M/p0.json" \
   FASTag-1.2.3-gui-macos-arm64.dmg="$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg" > /dev/null 2>&1 \
   && bad "S1: rc-manifest: a part without --runner is refused (no env fallback)" || ok "S1: rc-manifest: a part without --runner is refused (no env fallback)"
 grep -q '"runner": "github-hosted"' "$M/p2.json" && ok "S1: rc-manifest: part records the runner" \
   || bad "S1: rc-manifest: part records the runner" "$M/p2.json"
-"$PY" "$S/rc-manifest.py" part --job macos-app --artifact A2 --group macos --runner self-hosted --out "$M/p2s.json" \
+"$PY" "$S/rc-manifest.py" part --job macos-app --artifact A2 --group macos --runner self-hosted:other --out "$M/p2s.json" \
   FASTag-1.2.3-gui-macos-arm64.dmg="$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg" > /dev/null \
   && "$PY" "$S/rc-manifest.py" merge --out "$M/ms.json" --meta tree=t1 --meta version=1.2.3 --meta run_id=801 --meta workflow_id=7 \
      --meta runner=github-hosted "$M/p1.json" "$M/p2s.json" > "$M/ms.log" 2>&1 \
-  && bad "S1: rc-manifest: merge refuses a self-hosted build" "$M/ms.log" \
-  || { grep -q 'GitHub-hosted' "$M/ms.log" && [ ! -f "$M/ms.json" ] && ok "S1: rc-manifest: merge refuses a self-hosted build (no manifest written)" \
-       || bad "S1: rc-manifest: merge refuses a self-hosted build" "$M/ms.log"; }
+  && bad "S1: rc-manifest: merge refuses a build of another self-hosted runner" "$M/ms.log" \
+  || { grep -q 'GitHub-hosted' "$M/ms.log" && [ ! -f "$M/ms.json" ] && ok "S1: rc-manifest: merge refuses a build of another self-hosted runner (no manifest written)" \
+       || bad "S1: rc-manifest: merge refuses a build of another self-hosted runner" "$M/ms.log"; }
 grep -q '"runner": "github-hosted"' "$M/m.json" && ok "S1: rc-manifest: the manifest records the runner" || bad "S1: rc-manifest: the manifest records the runner" "$M/m.json"
 vfm() { "$PY" "$S/rc-manifest.py" verify "$1" --tree t1 --version 1.2.3 --run-id 801 --workflow-id 7 > /dev/null 2>&1; }
 "$PY" -c 'import json,sys; m=json.load(open(sys.argv[1])); m["files"][0]["runner"]="self-hosted"; json.dump(m, open(sys.argv[2], "w"))' "$M/m.json" "$M/mv1.json"
-vfm "$M/mv1.json" && bad "S1: rc-manifest: verify refuses a manifest with a self-hosted file" || ok "S1: rc-manifest: verify refuses a manifest with a self-hosted file"
+vfm "$M/mv1.json" && bad "S1: rc-manifest: verify refuses a manifest with a file of another self-hosted runner" || ok "S1: rc-manifest: verify refuses a manifest with a file of another self-hosted runner"
+"$PY" -c 'import json,sys; m=json.load(open(sys.argv[1])); m["files"][0]["runner"]="self-hosted:mac-studio"; m["runner"]="github-hosted,self-hosted:mac-studio"; json.dump(m, open(sys.argv[2], "w"))' "$M/m.json" "$M/mv4.json"
+vfm "$M/mv4.json" && ok "S1: rc-manifest: verify accepts a manifest with a studio file" || bad "S1: rc-manifest: verify accepts a manifest with a studio file"
+"$PY" "$S/rc-manifest.py" part --job macos-app --artifact A2 --group macos --runner self-hosted:mac-studio --out "$M/p2m.json" \
+     FASTag-1.2.3-gui-macos-arm64.dmg="$M/a/A2/FASTag-1.2.3-gui-macos-arm64.dmg" >/dev/null 2>&1 \
+  && "$PY" "$S/rc-manifest.py" merge --out "$M/mm.json" --meta tree=t1 --meta version=1.2.3 --meta run_id=900 --meta workflow_id=7 "$M/p1.json" "$M/p2m.json" > "$M/mm.log" 2>&1 \
+  && grep -q '"runner": "github-hosted,self-hosted:mac-studio"' "$M/mm.json" \
+  && ok "S1: rc-manifest: merge takes a studio build and records both runners" || bad "S1: rc-manifest: merge takes a studio build and records both runners" "$M/mm.log"
 "$PY" -c 'import json,sys; m=json.load(open(sys.argv[1])); del m["runner"]; [f.pop("runner") for f in m["files"]]; json.dump(m, open(sys.argv[2], "w"))' "$M/m.json" "$M/mv2.json"
 vfm "$M/mv2.json" && bad "S1: rc-manifest: verify refuses a manifest that records no runner" || ok "S1: rc-manifest: verify refuses a manifest that records no runner (older candidates rebuild)"
 "$PY" -c 'import json,sys; m=json.load(open(sys.argv[1])); m["runner"]="self-hosted"; json.dump(m, open(sys.argv[2], "w"))' "$M/m.json" "$M/mv3.json"
@@ -189,9 +204,13 @@ fixtures; runs 803:workflow_dispatch:t1 801:workflow_dispatch:t1 > "$F/$LIST"; c
 jobs "release candidate" "Merge" success > "$F/repos_o_r_actions_runs_803_attempts_1_jobs_per_page_100.json"
 rc true "a newer run without its manifest is skipped, the older candidate counts"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
-echo '{"jobs": [{"name": "macos-arm64 build (studio)", "labels": ["self-hosted", "macOS", "ARM64", "studio"]}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "mac-studio"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
   > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
-rc false "S1: a run with a job on a self-hosted runner is never a candidate"
+rc true "S1: a run whose macOS jobs ran on the studio is a candidate"
+fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
+echo '{"jobs": [{"name": "macos-arm64 build", "labels": ["self-hosted", "macOS", "ARM64", "studio"], "runner_name": "other-box"}, {"name": "release candidate", "labels": ["ubuntu-24.04"]}]}' \
+  > "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"
+rc false "S1: a run with a job on another self-hosted runner is never a candidate"
 grep -q 'ran jobs on a self-hosted runner' "$F/log" && ok "release-candidate: S1: ... for that reason" || bad "release-candidate: S1: ... for that reason" "$F/log"
 fixtures; runs 801:workflow_dispatch:t1 > "$F/$LIST"; cand 801 801
 rm -f "$F/repos_o_r_actions_runs_801_jobs_filter_all_per_page_100.json"

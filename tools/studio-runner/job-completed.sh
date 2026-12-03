@@ -1,16 +1,18 @@
 #!/bin/bash
-# FASTag fallback runner "mac-studio": job-completed hook
+# FASTag runner "mac-studio" (the default macOS runner): job-completed hook
 # (ACTIONS_RUNNER_HOOK_JOB_COMPLETED in the runner's .env;
 # deployed as <runner>/hooks/job-completed.sh, doc/CI.md).
 # Runs after the job's last post step. Removes what the job left: the
 # workspace (OpenMS install, build trees: several GB), the micromamba env,
-# the shell init blocks and the fixed /tmp names of ci.yml; trims the
+# the shell init blocks, the fixed /tmp names of ci.yml and any signing
+# keychain of the job (search list, default keychain); trims the
 # persistent caches of the job HOME when they outgrow their budget. Never
 # fails the job.
 set -u
 R=$(cd "$(dirname "$0")/.." && pwd -P)   # the runner root: this script is <runner>/hooks/job-completed.sh
 LOG="$R/_diag/hooks.log"
 mkdir -p "$R/_diag"
+log() { printf '%s job-completed run=%s job=%s %s\n' "$(date -u +%FT%TZ)" "${GITHUB_RUN_ID:-?}" "${GITHUB_JOB:-?}" "$*" >> "$LOG"; }
 # The workspace of okohlbacher/FASTag is always <runner>/_work/FASTag/FASTag.
 # A fixed path, never GITHUB_WORKSPACE: a step can rewrite that variable
 # (GITHUB_ENV) before the job-completed hook reads it.
@@ -20,7 +22,40 @@ H="$R/home"
 rm -rf "$H/micromamba" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.zshrc" "$H/.profile" \
        "$H/.condarc" "$H/.mambarc" 2>/dev/null
 rm -rf /tmp/ci-bruker.tsv /tmp/ci-bruker.log /tmp/ci-thermo.tsv /tmp/ci-thermo.log /tmp/ci-thermo-q1.* /tmp/ci-thermo-q2.* \
-       /tmp/smoke-mzpeak.tsv /tmp/portability-check.tsv /tmp/mzpeak-check.tsv /tmp/bundle-mzpeak 2>/dev/null
+       /tmp/smoke-mzpeak.tsv /tmp/portability-check.tsv /tmp/mzpeak-check.tsv /tmp/bundle-mzpeak \
+       /tmp/bundle-help.txt /tmp/taxdb /tmp/smoke.tsv /tmp/smoke.species.tsv /tmp/smoke_call.tsv /tmp/smoke_call.species.tsv \
+       /tmp/disk.txt /tmp/needed.txt 2>/dev/null || true
+# Keychains. HOME is the runner's own (<runner>/home, its .env), and with
+# Library/Preferences there, `security` keeps the "user" keychain search
+# list and default keychain of every job in <runner>/home, not in the
+# account's: a job's signing keychain never enters the list that the
+# account's other services (Hermes) use. Here the job's keychains (ci.yml
+# keeps them in RUNNER_TEMP, under this runner) leave that runner list and
+# are deleted, even when the job was cancelled before its own cleanup.
+# (The runner runs hooks with bash -e -o pipefail: nothing here may fail
+# the job, hence the || true.)
+mkdir -p "$H/Library/Preferences" "$H/Library/Keychains" 2>/dev/null || true
+kc=$(security list-keychains -d user 2>&1 | tr -d '"' | sed 's/^ *//') || kc="(security list-keychains failed: $kc)"
+case "$kc" in
+  /*) keep=$(printf '%s\n' "$kc" | grep -v "^$R/" | grep .) || keep=""
+      if [ -n "$keep" ] && [ "$kc" != "$keep" ]; then
+        kcs=()
+        while IFS= read -r k; do [ -z "$k" ] || kcs+=("$k"); done <<< "$keep"
+        security list-keychains -d user -s "${kcs[@]}" 2>/dev/null || true
+        log "keychain search list: removed this runner's keychains"
+      fi ;;
+  "") ;;
+  *) log "keychain search list unreadable: $(printf '%s' "$kc" | tr '\n' ' ')" ;;
+esac
+dk=$(security default-keychain -d user 2>/dev/null | tr -d '" ') || dk=""
+case "$dk" in
+  "$R"/*) security default-keychain -d user -s /Library/Keychains/System.keychain 2>/dev/null || true
+          log "default keychain (runner domain): away from this runner's keychain" ;;
+esac
+find "$R/_work/_temp" -maxdepth 1 -name '*.keychain-db' -exec security delete-keychain {} \; 2>/dev/null || true
+# The certificate file of ci.yml's import step, should a hard kill have
+# come between writing it and its trap.
+rm -f "$R/_work/_temp/cert.p12" 2>/dev/null || true
 # The seeded tool-cache Python (setup-python's macOS package needs sudo, so
 # the runner carries a python-build-standalone 3.12 in _work/_tool): back to
 # its pristine copy, so what one job pip-installed never reaches the next.

@@ -1,18 +1,26 @@
 #!/usr/bin/env bash
-# The self-hosted studio fallback (doc/CI.md) as a policy over the workflow
-# files, so that a later edit cannot quietly widen it:
+# The self-hosted studio runner (doc/CI.md, "The studio runner") as a policy
+# over the workflow files and its hooks, so that a later edit cannot quietly
+# widen it:
 #   - only ci.yml, test-matrix.yml and gui-matrix.yml offer macos_runner
-#     (github default, studio), and they are exactly the workflows the
+#     (default|github|studio), and they are exactly the workflows the
 #     runner's job-started hook admits (tools/studio-runner/job-started.sh);
-#   - a job can reach the studio runner only through a workflow_dispatch with
-#     macos_runner=studio, and no such job names a secret (the runner would
-#     receive it), whatever shared (anchored) steps it reuses;
-#   - no job that names a secret can reach the studio;
-#   - nothing but those jobs names a self-hosted label;
+#   - the hook admits only the owner's push, same-repository pull request
+#     and dispatch, never a fork's pull request, and both hooks take the
+#     job's signing keychains out of the user's search list;
+#   - a job reaches the studio only through the run's decision (ci.yml job
+#     version, gui-matrix.yml job plan, test-matrix's owner dispatch), which
+#     checks the owner and refuses forks; nothing else names a self-hosted
+#     label;
+#   - the signing keychain: random password, search list recorded and
+#     restored in an always() step, default keychain changed only on
+#     GitHub-hosted, notary credentials as a keychain profile; Tauri imports
+#     the certificate itself only on GitHub-hosted;
+#   - gui-replay waits for its ci.yml build on Linux, not on the studio;
 #   - no workflow runs on pull_request_target, workflow_run or issue_comment
 #     (base-repository context for outside input);
-#   - a release candidate never comes from a studio dispatch, and every
-#     release-candidate part records its runner (rc-manifest.py --runner).
+#   - every release-candidate part records its runner (rc-manifest.py
+#     --runner, self-hosted with the runner's name).
 # Needs python3 with PyYAML (installed with pip --user when missing).
 set -u
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -42,14 +50,22 @@ def load(name):
 
 
 STUDIO = {"ci.yml", "test-matrix.yml", "gui-matrix.yml"}
-DISPATCH_STUDIO = re.compile(r"github\.event_name == 'workflow_dispatch' && inputs\.macos_runner == 'studio'")
+DECIDED = ("needs.version.outputs.macos_runner == 'studio'", "needs.plan.outputs.macos_runner == 'studio'",
+           "github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && (vars.MACOS_RUNNER == '' || vars.MACOS_RUNNER == 'studio'))) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner")
 hook = open(os.path.join(root, "tools", "studio-runner", "job-started.sh")).read()
-hook_wfs = set(re.findall(r"okohlbacher/FASTag/\.github/workflows/([\w.-]+)@refs/heads/\*\)", hook))
+done_hook = open(os.path.join(root, "tools", "studio-runner", "job-completed.sh")).read()
+hook_wfs = set(re.findall(r"okohlbacher/FASTag/\.github/workflows/([\w.-]+)@\*\)", hook))
 check(hook_wfs == STUDIO, "the runner's hook admits exactly %s (has %s)" % (sorted(STUDIO), sorted(hook_wfs)))
-check('[ "$EV" = workflow_dispatch ]' in hook and '[ "$IN" = studio ]' in hook,
-      "the hook admits only workflow_dispatch with macos_runner=studio")
-check(hook.index("*@refs/heads/main) deny") < hook.index("ci.yml@refs/heads/*)"), "the hook refuses main before admitting a branch")
+check('case "$EV" in push|pull_request|workflow_dispatch) ;; *) deny' in hook, "the hook admits only push, pull_request and workflow_dispatch")
+check('[ "$HREPO" = okohlbacher/FASTag ] || deny' in hook, "the hook refuses a fork's pull request")
+check('[ "$PAUTH" = okohlbacher ] || deny' in hook, "the hook refuses a pull request someone else opened")
+for x in ('[ "$ACTOR" = okohlbacher ] || deny', '[ "$TRIG" = okohlbacher ] || deny', '[ "$SENDER" = okohlbacher ] || deny',
+          '[ "$REPO" = okohlbacher/FASTag ] || deny', '[ "$PREPO" = okohlbacher/FASTag ] || deny'):
+    check(x in hook, "the hook checks %s" % x)
 check("GITHUB_WORKSPACE" not in re.sub(r"#.*", "", hook), "the hook never takes a path from GITHUB_WORKSPACE")
+for nm, h in (("job-started", hook), ("job-completed", done_hook)):
+    check('security list-keychains -d user -s' in h and 'grep -v "^$R/"' in h,
+          "%s: takes this runner's signing keychains out of the user's search list" % nm)
 
 for name in sorted(os.listdir(wfdir)):
     if not name.endswith((".yml", ".yaml")):
@@ -62,61 +78,64 @@ for name in sorted(os.listdir(wfdir)):
     inputs = ((on.get("workflow_dispatch") or {}).get("inputs") or {}) if isinstance(on, dict) else {}
     mr = inputs.get("macos_runner")
     if name in STUDIO:
-        check(bool(mr) and mr.get("type") == "choice" and mr.get("options") == ["github", "studio"]
-              and mr.get("default") == "github", "%s: input macos_runner (choice github|studio, default github)" % name)
+        check(bool(mr) and mr.get("type") == "choice" and mr.get("options") == ["default", "github", "studio"]
+              and mr.get("default") == "default", "%s: input macos_runner (choice default|github|studio, default default)" % name)
     else:
         check(mr is None, "%s: no macos_runner input" % name)
     for jid, job in (wf.get("jobs") or {}).items():
         if name in STUDIO:
             check("uses" not in job, "%s/%s: not a reusable-workflow job (the hook's workflow check sees only the caller)" % (name, jid))
-        text = json.dumps(job)
         ro = json.dumps(job.get("runs-on", ""))
         matrix = json.dumps((job.get("strategy") or {}).get("matrix", ""))
-        reaches = "studio" in ro or "macos_test_legs" in matrix
-        secret = "secrets." in text
+        reaches = "studio" in ro or "macos_legs" in matrix
         if reaches:
             check(name in STUDIO, "%s/%s: can reach the studio, in a studio workflow" % (name, jid))
-            check(not secret, "%s/%s: can reach the studio and names no secret" % (name, jid))
-            check(job.get("cache-mode") in ("read", "none"), "%s/%s: can reach the studio and has a read-only cache token (cache-mode)" % (name, jid))
             if "studio" in ro:
-                check(bool(DISPATCH_STUDIO.search(ro)), "%s/%s: runs-on picks the studio only on a dispatch with studio" % (name, jid))
+                check(any(d in json.loads(ro) for d in DECIDED),
+                      "%s/%s: runs-on picks the studio only by the run's decision (owner, not a fork)" % (name, jid))
         else:
             check("self-hosted" not in ro and "self-hosted" not in matrix,
                   "%s/%s: names no self-hosted label" % (name, jid))
-        if secret:
-            check(not reaches, "%s/%s: names a secret and never runs on the studio" % (name, jid))
         for st in job.get("steps") or []:
             run = st.get("run") or ""
             for line in re.findall(r"rc-manifest\.py part[^\n]*", run):
                 check("--runner" in line, "%s/%s: rc-manifest part records the runner" % (name, jid))
+                if name in STUDIO:
+                    check("format('self-hosted:{0}', runner.name)" in line, "%s/%s: rc-manifest part names a self-hosted runner" % (name, jid))
 
 ci = load("ci.yml")
 jobs = ci["jobs"]
 v = {s.get("id"): s for s in jobs["version"]["steps"]}
 mrun = v["mrunner"]["run"]
-check('[ "$EVENT" = workflow_dispatch ] && [ "$WANT" = studio ]' in mrun and "r=github" in mrun,
-      "ci.yml: the studio is chosen only for a workflow_dispatch with macos_runner=studio")
-for x in ('"$ACTOR" = "$OWNER"', '"$TRIGGERING" = "$OWNER"', "refs/heads/main) no", "refs/heads/*", '"$DRY" != true', '"$FULL" != true',
-          '"$TAP" != true', '"$FORCE" != true', '-z "$PROMOTE_TO"', '-z "$PAIR"'):
-    check(x in mrun, "ci.yml: a studio dispatch is refused unless %s" % x)
+for x in ('[ "$EVENT" = pull_request ] && [ "$HEAD_REPO" != "$REPO" ]', '[ "$ACTOR" != "$OWNER" ] || [ "$TRIGGERING" != "$OWNER" ]',
+          'push|pull_request|workflow_dispatch) r=studio', 'r=github', 'want=${VAR:-studio}',
+          '[ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != "$OWNER" ]'):
+    check(x in mrun, "ci.yml: mrunner has %s" % x)
+check("github.event.pull_request.head.repo.full_name" in json.dumps(v["mrunner"]["env"]), "ci.yml: mrunner reads the pull request's head repository")
 check("steps.mrunner.outputs.macos_runner" in json.dumps(v["legs"].get("env", {})) and
-      'if [ "$MACOS_RUNNER" = studio ]' in v["legs"]["run"], "ci.yml: the studio labels go only into macos_test_legs, by mrunner")
-check("macos_legs" in json.dumps(jobs["build-macos"]["strategy"]) and "macos_test_legs" not in json.dumps(jobs["build-macos"]),
-      "ci.yml: build-macos (signing) always runs on the GitHub-hosted legs")
-check("needs.version.outputs.macos_runner != 'studio'" in jobs["build-macos"]["if"], "ci.yml: build-macos skips on a studio dispatch")
-check("needs.version.outputs.macos_runner != 'studio'" in jobs["test-macos"]["if"] and "macos_legs" in json.dumps(jobs["test-macos"]["strategy"])
-      and "macos_test_legs" not in json.dumps(jobs["test-macos"]), "ci.yml: test-macos (cache writer) always GitHub-hosted, skipped on a studio dispatch")
-tms = jobs["test-macos-studio"]
-check(bool(DISPATCH_STUDIO.search(tms["if"])) and "needs.version.outputs.macos_runner == 'studio'" in tms["if"],
-      "ci.yml: test-macos-studio runs only on an accepted studio dispatch")
-bms = jobs["build-macos-studio"]
-check(bool(DISPATCH_STUDIO.search(bms["if"])) and "needs.version.outputs.macos_runner == 'studio'" in bms["if"],
-      "ci.yml: build-macos-studio runs only on an accepted studio dispatch")
-names = [s.get("name") or s.get("uses", "") for s in bms["steps"]]
-check(not any(re.search(r"sign|notar|keychain|release-candidate|desktop app|taxonomy", n or "", re.I) for n in names),
-      "ci.yml: build-macos-studio has no signing, notarization, app or release step")
-check("inputs.macos_runner != 'studio'" in jobs["release-candidate"]["if"], "ci.yml: no release candidate from a studio dispatch")
-check("inputs.macos_runner != 'studio'" in ci["env"]["RC_CANDIDATE"], "ci.yml: RC_CANDIDATE is false on a studio dispatch")
+      'if [ "$MACOS_RUNNER" = studio ]' in v["legs"]["run"], "ci.yml: the studio labels go into the macOS legs only by mrunner")
+for jid in ("build-macos", "test-macos"):
+    check("macos_legs" in json.dumps(jobs[jid]["strategy"]), "ci.yml: %s runs on the macOS legs" % jid)
+steps = {st.get("name"): st for st in jobs["build-macos"]["steps"]}
+imp = steps["Import Apple Developer ID cert into CI keychain (macOS)"]
+check("openssl rand" in imp["run"] and "MACOS_KEYCHAIN_PASSWORD" not in json.dumps(imp),
+      "ci.yml: the signing keychain has a random password")
+check("keychains-before.txt" in imp["run"] and 'if [ "$RUNNER_ENVIRONMENT" = github-hosted ]; then\n  security default-keychain' in imp["run"],
+      "ci.yml: the import records the search list and changes the default keychain only on GitHub-hosted")
+check("store-credentials" in imp["run"] and "NOTARY_PROFILE" in imp["run"], "ci.yml: the notary credentials go into the job keychain")
+dele = steps["Delete signing keychain (macOS)"]
+check(dele["if"].startswith("always()") and "keychains-before.txt" in dele["run"] and "security list-keychains -d user -s" in dele["run"],
+      "ci.yml: the cleanup runs always() and restores the search list")
+tauri = steps["Build, sign and notarize the desktop app (macOS)"]
+check("runner.environment == 'github-hosted' && secrets.MACOS_CERTIFICATE_BASE64" in tauri["env"]["APPLE_CERTIFICATE"],
+      "ci.yml: Tauri imports the certificate itself only on GitHub-hosted")
+gm = load("gui-matrix.yml")["jobs"]
+prun = [st for st in gm["plan"]["steps"] if st.get("id") == "p"][0]["run"]
+check('[ "$PR_AUTHOR" = "$OWNER" ]' in prun, "gui-matrix.yml: plan picks the studio only for the owner's own pull request")
+check('[ "$HEAD_REPO" = "$REPO" ]' in prun and '[ "$ACTOR" = "$OWNER" ]' in prun and '[ "$TRIGGERING" = "$OWNER" ]' in prun,
+      "gui-matrix.yml: plan picks the studio only for the owner's own runs, never a fork's pull request")
+check("cli-ready" in json.dumps(gm["gui-replay"]["needs"]), "gui-matrix.yml: gui-replay waits for its build on Linux (cli-ready), not on the studio")
+check("ubuntu" in json.dumps(gm["cli-ready"]["runs-on"]), "gui-matrix.yml: cli-ready runs on GitHub-hosted Linux")
 print("studio_runner_test: %d passed, %d failed" % (passed, failed))
 sys.exit(1 if failed else 0)
 EOF
