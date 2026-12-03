@@ -16,6 +16,8 @@
 #             used, once it is published (RELEASE_WAIT minutes, default 240).
 # CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
 #             also on main, whose push run builds no installer).
+# CLI_FIND_ONLY  non-empty: wait for and name the build (run=), download
+#             nothing.
 # CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
 #             artifact takes the platform's artifact as soon as its build job
 #             has uploaded it (a pull request's GUI checks).
@@ -122,6 +124,9 @@ unpack() {
 }
 
 got=""
+if [ -n "${CLI_FIND_ONLY:-}" ] && { [ "$SRC" != ci ] || [ -z "$ART" ]; }; then
+  out "run=release ${RELEASE_TAG:-latest}"; exit 0
+fi
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   run=$(find_run || true)
   # (CLI_WAIT=artifact has just seen the artifact: never a promoted release.)
@@ -136,6 +141,13 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
     RELEASE_TAG=$CLI_RUN_BRANCH
     run=""
     unset CLI_SHA
+  fi
+  # CLI_FIND_ONLY: only wait for and name the build (gui-matrix.yml job
+  # cli-ready, on Linux, so that the macOS job never waits on the only
+  # studio runner for a run whose own macOS jobs need it).
+  if [ -n "${CLI_FIND_ONLY:-}" ]; then
+    out "run=${run:-release ${RELEASE_TAG:-latest}}"
+    exit 0
   fi
   if [ -n "$run" ]; then
     gh run download "$run" -R "$REPO" -n "$ART" -D "$DEST/dl"

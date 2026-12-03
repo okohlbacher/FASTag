@@ -1,16 +1,130 @@
-# CI: the macOS fallback runner (mac-studio)
+# CI: the studio runner (mac-studio), the default for macOS
 
-FASTag's CI runs on GitHub-hosted runners. When GitHub has no macOS runner
-for us (jobs sit queued for hours, or a runner label is retired), the macOS
-jobs can run on the owner's Mac Studio instead: a self-hosted runner named
-`mac-studio` with the labels `self-hosted, macOS, ARM64, studio`. It is a
-fallback for CI checks only. Releases, release candidates, signing and
-notarization always stay on GitHub-hosted runners.
+FASTag's macOS jobs run on the owner's Mac Studio by default: a self-hosted
+runner named `mac-studio` with the labels `self-hosted, macOS, ARM64,
+studio` (owner decision 2026-12-03, "plug in the Studio Mac as default gh
+runner" and "move signing to studio as well"). That covers every macOS job
+of ci.yml (build with signing, notarization and the release candidate's
+macOS parts; ctest; cargo-warm), gui-matrix.yml (gui-replay, gui-webkit)
+and test-matrix.yml (an owner's dispatch). Linux and Windows stay
+GitHub-hosted.
 
-GitHub Actions has no automatic fallback between runners. You choose it per
-run, by hand or from a watch.
+## Switching
 
-## When and how
+- **Repository variable `MACOS_RUNNER`.** Unset or `studio`: the studio.
+  `github`: GitHub-hosted `macos-15` for every macOS job, as before 1.18.1.
+  `gh variable set MACOS_RUNNER --body github` switches back at once (the
+  next run reads it); `gh variable delete MACOS_RUNNER` returns to the
+  studio. Use it when the Studio is down: its jobs otherwise wait in the
+  queue (GitHub holds a self-hosted job up to 24 h).
+- **Dispatch input `macos_runner`** (ci.yml, gui-matrix.yml, test-matrix.yml):
+  `default` follows the variable; `github` or `studio` overrides it for that
+  run. An explicit `studio` that cannot be honoured (not the owner) fails
+  the run.
+- **What never runs there**, whatever the switch says: a fork's pull request,
+  any run that someone other than the owner started or re-ran (a bot such
+  as Dependabot, a collaborator), test-matrix's nightly schedule, windows.yml,
+  and promoted-smoke-macos (a tag's check of the promoted images on a clean
+  GitHub-hosted Mac). ci.yml's job `version` (step `mrunner`) and
+  gui-matrix.yml's job `plan` decide it and print the reason in the summary.
+- **The other way round**, when GitHub has macOS runners but the variable
+  says `github` and a run's macOS jobs got none: `tools/macos-fallback.sh`
+  (below) re-dispatches it with `macos_runner=studio`.
+
+## What makes it safe enough, and what remains
+
+1. **Who reaches it.** The workflows send a job there only for the owner's
+   own push (main, a v* tag), same-repository pull request or dispatch
+   (actor and triggering actor are the owner). The runner checks the same
+   again before the first step: its job-started hook
+   (`tools/studio-runner/job-started.sh`) fails every other job (repository,
+   event push/pull_request/workflow_dispatch, actor, triggering actor,
+   sender, ci.yml/test-matrix.yml/gui-matrix.yml, the pull request's head
+   repository, `macos_runner` not `github`). The YAML that a branch or a fork
+   carries doesn't matter: a fork's job that names the studio's labels is
+   refused without running a step.
+2. **Signing material** (ci.yml build-macos, steps "Import Apple Developer ID
+   cert ..." and "Delete signing keychain"):
+   - the certificate goes into a keychain in the job's `RUNNER_TEMP`, with a
+     random password generated in the step; the `.p12` is written with umask
+     077 and removed at once (also on failure);
+   - the user's keychain search list and default keychain are recorded
+     before; the job keychain is put in front of the search list for the
+     job; the default keychain is changed only on a GitHub-hosted runner;
+   - the notarization credentials become a notarytool keychain profile in
+     that keychain (`NOTARY_PROFILE`, `NOTARY_KEYCHAIN`), so notarize.sh
+     passes no password on a command line;
+   - Tauri gets no certificate on the studio (it would make a keychain of its
+     own in the user's account) and signs with the identity already in the
+     job keychain;
+   - the cleanup (`always()`) deletes the keychain and the notary files,
+     restores the search list and default keychain, and fails the job if
+     they differ from before;
+   - both hooks also take any keychain under the runner's folder out of the
+     search list and away from the default keychain, and delete it, so a
+     cancelled job leaves nothing either.
+   Check after a run: `security list-keychains -d user` on the Studio shows
+   the list from before (`login.keychain-db`, `System.keychain` on
+   2026-12-03).
+3. **Release scripts.** A release candidate may now contain studio builds:
+   `rc-manifest.py` records `self-hosted:mac-studio` and refuses any other
+   self-hosted runner; `release-candidate.sh` and `tested-tree.sh` accept
+   self-hosted jobs only with the label `studio` on the runner `mac-studio`.
+   The macOS deployment target is checked as before ("Assert the macOS
+   deployment target": LC_BUILD_VERSION minos = `MACOS_MIN_VERSION`, 13.4),
+   however new the Studio's macOS is.
+4. **Caches.** The studio restores GitHub caches but saves none of the
+   OpenMS install or the micromamba environment (both gated on
+   `runner.environment == 'github-hosted'`); a cache miss fetches the pinned
+   prebuilt OpenMS (`.github/env/openms-prebuilt.sha256`), so build and test
+   jobs on the studio use the same pinned install and the release candidate's
+   check "The shipped CLIs were built against the tested OpenMS" holds.
+   Cargo's cache key carries `ImageOS`, unset on the studio, so the studio's
+   cargo caches and GitHub-hosted ones never mix.
+5. **One runner.** Jobs on the studio run one after another. No macOS job
+   waits for another run while holding the runner: gui-matrix.yml's
+   gui-replay waits for its ci.yml build in job `cli-ready` on Linux first
+   (`CLI_FIND_ONLY` in `tools/fetch_test_cli.sh`). ci.yml's
+   cancel-in-progress still cancels a superseded run's queued jobs.
+6. **Residual risk: one user account.** Jobs run as the Studio's user
+   `oliver`, the account that also runs Hermes (with its WhatsApp gateway),
+   Ollama and the Orca server. Every process of that account can read
+   another's environment (`ps -E`), memory and files while a job runs: the
+   signing certificate's private key in the unlocked job keychain, the
+   notarization password (Tauri still passes `APPLE_PASSWORD` to notarytool
+   on its command line while it notarizes the app), and the job's
+   `GITHUB_TOKEN`. In the other direction an admitted job can read
+   `~/.hermes/.env` and `~/.ssh` and can rewrite the hooks and toolchains.
+   Other repositories' runners on the Studio run as the same user too, and a
+   concurrent change of the keychain search list by one of them can be
+   undone by FASTag's restore. The gate and "only the owner's own code"
+   are what make this acceptable; a compromised dependency in an admitted
+   job, or a prompt injection that makes Hermes read a job's process, breaks
+   it.
+7. **The upgrade path** (needs sudo, so the owner): a dedicated macOS user
+   for the runner (`sudo sysadminctl -addUser ghrunner ...`), the runner
+   folder owned by it and moved out of `~oliver`, the service as a
+   LaunchDaemon with `UserName ghrunner` (`sudo ./svc.sh install ghrunner`
+   from a fresh `config.sh`), no read access to `/Users/oliver`
+   (`chmod 700`), and the hooks and `.env` re-deployed there. A LaunchDaemon
+   also starts after a reboot without a login (see below). Then signing
+   material and Hermes no longer share an account.
+
+Keep the repository setting **Settings > Actions > Fork pull request
+workflows** at "Require approval for all external contributors" as a
+second line.
+
+## When the Studio is down
+
+The runner is a LaunchAgent of `oliver` (`RunAtLoad`): it starts when that
+user logs in. FileVault is on and there is no automatic login, so after a
+reboot or power cut (`autorestart` is 0) nothing runs until someone logs in
+at the console, the same as Hermes (mac-studio skill). Switch to GitHub
+(`gh variable set MACOS_RUNNER --body github`) and re-run the waiting runs;
+switch back when the runner shows online (`./svc.sh status` on the Studio,
+or Settings > Actions > Runners).
+
+## tools/macos-fallback.sh (with MACOS_RUNNER=github)
 
 Use it when a run's macOS jobs have waited 20 minutes or more without a
 runner, or were cancelled or failed before a single step ran:
@@ -27,17 +141,17 @@ dispatches the same workflow on the same branch with `macos_runner=studio`.
 A dispatched run keeps its other inputs, which the run kept as its
 `dispatch-inputs` artifact. Add or change inputs with `-f key=value`. Use
 `--force` to dispatch when nothing is stuck, and `--min-queued M` to change
-the 20 minutes. It refuses:
+the 20 minutes. It still refuses, as it did while the studio was only a fallback (stricter
+than the workflows now are):
 
 - forks' code (a pull request from a fork);
 - tags;
-- `main`: a run there writes artifacts and caches in main's scope, which
-  nightly tests and tag builds read. Push a branch at main's head
-  (`git push origin <sha>:refs/heads/studio/main`) and dispatch that
-  branch instead;
+- `main` (push a branch at main's head,
+  `git push origin <sha>:refs/heads/studio/main`, and dispatch that branch);
 - users other than the owner;
 - ci.yml release inputs (`gui_dry_run`, `gui_full_payload`, `tap_dry_run`,
-  `promote_to`, `force_rebuild`, `pair`).
+  `promote_to`, `force_rebuild`, `pair`); dispatch those by hand with
+  `-f macos_runner=studio`.
 
 A pull request's run tested the merge with main. The dispatch tests the
 branch as it is now, and the tool says so when the two differ.
@@ -59,88 +173,6 @@ until tools/macos-fallback.sh <run-id>; do [ $? = 3 ] || break; sleep 300; done
 
 Exit status 3 means nothing is stuck yet. Exit status 4 means the run has
 finished with nothing to fall back for, and the loop ends there.
-
-## What runs on the Studio
-
-| Workflow | On the Studio with `macos_runner=studio` | Still GitHub-hosted |
-|---|---|---|
-| ci.yml | `macos-arm64 build (studio)` (job build-macos-studio): build-macos's steps up to and including the portable bundle and its checks; `macos-arm64 (studio)` (job test-macos-studio): ctest | Linux and Windows jobs, every signing, app, release and promotion job |
-| test-matrix.yml | `cli (macos-arm64) (studio)` | the other platforms, coverage |
-| gui-matrix.yml | `gui-replay (studio)`, with Playwright limited to 2 workers | Linux, Windows, coverage |
-
-A studio build is unsigned and only a CI result. A tag never promotes it,
-and a tag's test reuse never counts it.
-
-## Why fork code and secrets never reach it
-
-1. **Workflows.** A job targets the Studio's labels only when
-   `github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio'`.
-   Pull requests, pushes, tags and schedules always get GitHub-hosted macOS.
-   ci.yml's `version` job also refuses a studio dispatch in these cases:
-   - when someone other than the repository owner starts or re-runs it;
-   - on a ref that isn't a branch, or on `main`;
-   - together with any release input.
-2. **The runner itself.** Its job-started hook
-   (`tools/studio-runner/job-started.sh`) fails every job before its first
-   step unless all of these hold:
-   - the event is `workflow_dispatch` in okohlbacher/FASTag;
-   - okohlbacher started it, triggered it and sent it;
-   - the workflow is ci.yml, test-matrix.yml or gui-matrix.yml, on a branch
-     other than `main`;
-   - the payload carries `macos_runner=studio`.
-
-   The workflow YAML that a branch or a fork carries doesn't matter. A fork
-   PR that rewrites `runs-on` to the Studio's labels is refused there
-   without running a single step.
-3. **Secrets.** A runner receives the secrets that its job names. The jobs
-   that can reach the Studio name none. build-macos holds the signing and
-   notarization steps and always runs on GitHub-hosted legs (`macos_legs`).
-   build-macos-studio reuses only the anchored steps that name no secret.
-4. **Promotion.** These checks refuse self-hosted builds:
-   - `rc-manifest.py` records each part's runner (`--runner`), and merge and
-     verify refuse any file that wasn't built on a GitHub-hosted runner;
-   - `release-candidate.sh` skips any run with a job on a self-hosted runner
-     (from the API, in all attempts);
-   - `tested-tree.sh` ignores jobs on self-hosted runners;
-   - `RC_CANDIDATE` and the `release candidate` job are off on a studio
-     dispatch.
-5. **Caches.** A self-hosted job writes no GitHub cache: the micromamba
-   environment, the pip cache and the OpenMS install are saved only from
-   GitHub-hosted runners. A tag build therefore can't restore anything that
-   the Studio wrote.
-
-`.github/scripts/tests/studio_runner_test.sh` holds the workflow files to
-points 1 to 4 on every pull request. Examples of what it catches: a secret
-added to a shared step that a studio job uses, a new self-hosted label, or a
-`pull_request_target` trigger.
-
-What remains, all of it after a job has been admitted:
-
-- **One user.** Jobs run as the Studio's user `oliver`, the same account that
-  runs Hermes, Ollama and the Orca server. The redirected HOME doesn't stop
-  absolute paths, so an admitted job can read `~/.hermes/.env` and `~/.ssh`.
-  It can also rewrite the gate itself (`hooks/`, `.env`), the cached
-  actions and the toolchains, which persist between jobs. The only things
-  that make this safe are the gate and "only the owner dispatches code the
-  owner has read". A compromised dependency in an admitted job breaks it.
-- **The remedy** needs sudo: a dedicated runner user with no access to
-  oliver's files (see the setup log, output/ci-studio-runner/SETUP.md).
-- **Cache writes.** Every job that can run on the Studio has
-  `cache-mode: read`. GitHub then gives it a read-only cache token, so even
-  its own code can't save a cache that a later GitHub-hosted run of the
-  same branch (a release candidate) would restore. A studio run is also
-  never on main.
-- **Downloads before the gate.** The runner downloads and extracts the
-  job's actions before the gate runs, but executes none of them. A refused
-  job therefore costs a download and runs nothing.
-- **Artifacts.** A studio run's bundle can become "the newest green ci.yml
-  run" that a test-matrix or gui-matrix dispatch of that branch tests
-  (tools/fetch_test_cli.sh). That run is test-only. Tags and pull requests
-  use their own commit's push or pull_request run.
-
-Keep the repository setting **Settings > Actions > Fork pull request
-workflows** at "Require approval for all external contributors" as a
-second line.
 
 ## The runner on the Studio
 
@@ -299,7 +331,8 @@ one green build. Mode pr runs:
   soon as ci.yml's build job has uploaded it (`CLI_WAIT=artifact` in `tools/fetch_test_cli.sh`), not after the
   whole run, plus the oracle test (#217's failure).
 - **gui-webkit (macOS, pull request)**: the oracle test and the e2e suite in WebKit only, on the e2e build, with
-  no CLI and no replay (#210's failure). One GitHub-hosted macos-15 job of about 15 minutes.
+  no CLI and no replay (#210's failure). One macOS job of about 15 minutes, on the studio for the owner's own pull
+  requests, on GitHub-hosted macos-15 for a fork's.
 
 No Windows job, no replay, no coverage report: the tag's full matrix keeps them. As with a labelled pull
 request, adding or removing any label starts a new gui-matrix run that cancels the one in flight (one concurrency
@@ -308,5 +341,5 @@ request runs the full matrix instead.
 
 macOS capacity: gui-webkit is the pull request's only macOS job in gui-matrix. When it has found no runner after
 30 minutes it is not a merge blocker: merge on ci.yml's build and gui-linux, and look at gui-webkit's result when it
-runs (it is never cancelled by the merge). A test failure in it is a real failure, though, as in #210. The studio
-fallback is not offered for it: a pull request never runs on the self-hosted runner.
+runs (it is never cancelled by the merge). A test failure in it is a real failure, though, as in #210. It runs on the
+studio like the other macOS jobs (doc/CI.md, first section); a fork's pull request runs it on macos-15.

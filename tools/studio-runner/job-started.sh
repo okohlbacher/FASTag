@@ -1,19 +1,20 @@
 #!/bin/bash
-# FASTag fallback runner "mac-studio": job-started hook
+# FASTag runner "mac-studio" (the default macOS runner): job-started hook
 # (ACTIONS_RUNNER_HOOK_JOB_STARTED in the runner's .env;
 # deployed as <runner>/hooks/job-started.sh, doc/CI.md).
 #
 # Runs before the first step of every job this runner picks up. Exit != 0
 # fails the job before any repository code or action runs.
 #
-# 1. GATE. Only a workflow_dispatch of okohlbacher/FASTag, started (and, for a
-#    re-run, re-started) by okohlbacher, on a branch, of ci.yml, test-matrix.yml
-#    or gui-matrix.yml, with the input macos_runner=studio, may run here.
-#    Never on main (its run's caches and artifacts are what tags and nightly
-#    tests read). A pull request (fork or not), a push, a tag, a schedule or anything else
-#    that names this runner's labels is refused. The workflows only ever send
-#    such dispatches here; this is the runner's own check, independent of
-#    whatever YAML a branch or a fork carries.
+# 1. GATE. Only runs of okohlbacher/FASTag's ci.yml, test-matrix.yml or
+#    gui-matrix.yml that okohlbacher started (and, for a re-run, re-started)
+#    and sent: a push (main, a v* tag), a pull request whose head is in
+#    okohlbacher/FASTag itself (never a fork's), or a workflow_dispatch whose
+#    input macos_runner is not github. A schedule, a fork's pull request, a
+#    bot's or a collaborator's run, pull_request_target and anything else
+#    that names this runner's labels is refused. The workflows only send
+#    such runs here (doc/CI.md, "The studio runner"); this is the runner's
+#    own check, independent of whatever YAML a branch carries.
 # 2. CLEAN SLATE. The job's workspace is emptied and the job HOME loses what
 #    the previous job may have left (the whole micromamba root: an env linked
 #    from a kept package cache once ran clang from pkgs/, where its @rpath
@@ -25,7 +26,7 @@ mkdir -p "$R/_diag"
 log() { printf '%s job-started run=%s job=%s %s\n' "$(date -u +%FT%TZ)" "${GITHUB_RUN_ID:-?}" "${GITHUB_JOB:-?}" "$*" >> "$LOG"; echo "mac-studio: $*"; }
 deny() {
   log "DENIED: $*"
-  echo "::error title=mac-studio refused this job::$* -- this self-hosted runner only takes workflow_dispatch runs of okohlbacher/FASTag by its owner with macos_runner=studio (doc/CI.md)."
+  echo "::error title=mac-studio refused this job::$* -- this self-hosted runner only takes okohlbacher/FASTag's own pushes, same-repository pull requests and dispatches by its owner (doc/CI.md)."
   exit 1
 }
 
@@ -37,26 +38,31 @@ WF=${GITHUB_WORKFLOW_REF:-}
 P=${GITHUB_EVENT_PATH:-}
 
 [ "$REPO" = okohlbacher/FASTag ] || deny "repository '$REPO'"
-[ "$EV" = workflow_dispatch ] || deny "event '$EV'"
+case "$EV" in push|pull_request|workflow_dispatch) ;; *) deny "event '$EV'" ;; esac
 [ "$ACTOR" = okohlbacher ] || deny "actor '$ACTOR'"
 [ "$TRIG" = okohlbacher ] || deny "triggering actor '$TRIG'"
 case "$WF" in
-  # Never the default branch: a run on main writes artifacts and caches in
-  # main's scope, which nightly tests and tag builds read.
-  *@refs/heads/main) deny "workflow '$WF': not on main (dispatch on a branch at main's head)" ;;
-  okohlbacher/FASTag/.github/workflows/ci.yml@refs/heads/*) ;;
-  okohlbacher/FASTag/.github/workflows/test-matrix.yml@refs/heads/*) ;;
-  okohlbacher/FASTag/.github/workflows/gui-matrix.yml@refs/heads/*) ;;
-  *) deny "workflow '$WF' (ci.yml, test-matrix.yml or gui-matrix.yml on a branch)" ;;
+  okohlbacher/FASTag/.github/workflows/ci.yml@*) ;;
+  okohlbacher/FASTag/.github/workflows/test-matrix.yml@*) ;;
+  okohlbacher/FASTag/.github/workflows/gui-matrix.yml@*) ;;
+  *) deny "workflow '$WF' (ci.yml, test-matrix.yml or gui-matrix.yml)" ;;
+esac
+case "$EV:${WF#*@}" in
+  push:refs/heads/main|push:refs/tags/v*) ;;
+  pull_request:refs/pull/*/merge) ;;
+  workflow_dispatch:refs/heads/*|workflow_dispatch:refs/tags/v*) ;;
+  *) deny "event $EV on ref '${WF#*@}'" ;;
 esac
 [ -n "$P" ] && [ -r "$P" ] || deny "no event payload"
 # /usr/bin/jq ships with macOS 15 and later; without it every job is denied.
 IN=$(/usr/bin/jq -r '.inputs.macos_runner // ""' "$P" 2>/dev/null) || IN=
 SENDER=$(/usr/bin/jq -r '.sender.login // ""' "$P" 2>/dev/null) || SENDER=
 PREPO=$(/usr/bin/jq -r '.repository.full_name // ""' "$P" 2>/dev/null) || PREPO=
-[ "$IN" = studio ] || deny "input macos_runner is '$IN', not studio"
+HREPO=$(/usr/bin/jq -r '.pull_request.head.repo.full_name // ""' "$P" 2>/dev/null) || HREPO=
 [ "$SENDER" = okohlbacher ] || deny "event sender '$SENDER'"
 [ "$PREPO" = okohlbacher/FASTag ] || deny "event repository '$PREPO'"
+if [ "$EV" = pull_request ]; then [ "$HREPO" = okohlbacher/FASTag ] || deny "pull request from '$HREPO' (a fork's never runs here)"; fi
+if [ "$EV" = workflow_dispatch ]; then [ "$IN" != github ] || deny "input macos_runner is github"; fi
 log "accepted: $WF (actor $ACTOR, attempt ${GITHUB_RUN_ATTEMPT:-?})"
 
 # --- clean slate ---------------------------------------------------------
@@ -71,7 +77,25 @@ rm -rf "$H/micromamba" "$H/micromamba-bin" "$H/.bash_profile" "$H/.bashrc" "$H/.
 # The ci.yml steps write a few fixed names under /tmp; never the files of
 # another runner's job (only these exact FASTag names).
 rm -rf /tmp/ci-bruker.tsv /tmp/ci-bruker.log /tmp/ci-thermo.tsv /tmp/ci-thermo.log /tmp/ci-thermo-q1.* /tmp/ci-thermo-q2.* \
-       /tmp/smoke-mzpeak.tsv /tmp/portability-check.tsv /tmp/mzpeak-check.tsv /tmp/bundle-mzpeak 2>/dev/null
+       /tmp/smoke-mzpeak.tsv /tmp/portability-check.tsv /tmp/mzpeak-check.tsv /tmp/bundle-mzpeak \
+       /tmp/bundle-help.txt /tmp/taxdb /tmp/smoke.tsv /tmp/smoke.species.tsv /tmp/smoke_call.tsv /tmp/smoke_call.species.tsv \
+       /tmp/disk.txt /tmp/needed.txt 2>/dev/null
+# Signing keychains of a job (ci.yml keeps them in RUNNER_TEMP, under this
+# runner): out of the user's search list and never the default keychain,
+# even when the job was cancelled before its own cleanup step. Keychains
+# outside this runner (the account's own, other services') are untouched.
+kc=$(security list-keychains -d user 2>/dev/null | tr -d '"' | sed 's/^ *//')
+keep=$(printf '%s\n' "$kc" | grep -v "^$R/" | grep .)
+if [ "$kc" != "$keep" ]; then
+  # shellcheck disable=SC2046
+  security list-keychains -d user -s $(printf '%s\n' "$keep") 2>/dev/null
+  log "keychain search list: removed this runner's keychains"
+fi
+case "$(security default-keychain -d user 2>/dev/null | tr -d '" ')" in
+  "$R"/*) security default-keychain -d user -s "$HOME/Library/Keychains/login.keychain-db" 2>/dev/null
+          log "default keychain: back to login.keychain-db" ;;
+esac
+find "$R/_work/_temp" -maxdepth 1 -name '*.keychain-db' -exec security delete-keychain {} \; 2>/dev/null
 # Login shells (`bash -el`, the conda steps) start from macOS's path_helper,
 # which puts /usr/bin first: python3 would be the Command Line Tools' 3.9,
 # too old for tools/*.py. GitHub's images give a current python3 there; this
