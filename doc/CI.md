@@ -71,6 +71,22 @@ GitHub-hosted.
    - both hooks also take any keychain under the runner's folder out of the
      runner's search list and away from its default keychain, and delete it,
      so a cancelled job leaves nothing either.
+   - **One-time setup on the Studio (owner decision 2026-12-03):** Apple's
+     public Developer ID G2 intermediate (`.github/certs/DeveloperIDG2CA.cer`,
+     SHA-256 `f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a`)
+     is in `oliver`'s login keychain. codesign's trust evaluation takes
+     intermediates only from the account's own keychains (and the System
+     ones), never from the job keychain in `RUNNER_TEMP`, whatever the
+     search list or default keychain says: without it every signing fails
+     with "unable to build chain to self-signed root" and
+     errSecInternalComponent (`Trust evaluate failure: [leaf
+     MissingIntermediate]` in `log show`). GitHub's images carry it in the
+     System keychain. Check:
+     `security find-certificate -c "Developer ID Certification Authority" -Z ~/Library/Keychains/login.keychain-db`
+     (SHA-1 `5B45F61068B29FCC8FFFF1A7E99B78DA9E9C4635`). Remove (signing on
+     the Studio then fails): `security delete-certificate -Z 5B45F61068B29FCC8FFFF1A7E99B78DA9E9C4635 ~/Library/Keychains/login.keychain-db`.
+     With a dedicated runner user (point 7), import it into that user's
+     login keychain or, with sudo, into `/Library/Keychains/System.keychain`.
    Check after a run, over ssh (the account's HOME): `security list-keychains`
    still shows `login.keychain-db` and `System.keychain`, and
    `ls ~/gh-runners/FASTag.noindex/_work/_temp/*.keychain-db` finds nothing.
