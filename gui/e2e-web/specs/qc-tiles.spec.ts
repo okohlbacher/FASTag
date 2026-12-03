@@ -68,12 +68,14 @@ test('a click on a tile opens the QC tab at its section, with focus on the headi
   }
 })
 
-test('the keyboard: Tab goes from the link of one tile to the next, Enter opens QC', async ({ page }) => {
+test('the keyboard: Tab goes from the link of one tile to the next, Enter opens QC', async ({ page, browserName }) => {
+  // WebKit on macOS moves Tab focus between buttons only with Option (as in Safari).
+  const nextControl = browserName === 'webkit' && process.platform === 'darwin' ? 'Alt+Tab' : 'Tab'
   await runQc(page)
   await tile(page, 'Strong tag (E ≤ 0.01)').getByRole('button').focus()
-  await page.keyboard.press('Tab')
+  await page.keyboard.press(nextControl)
   await expect(tile(page, 'Precursor charge').getByRole('button')).toBeFocused()
-  await page.keyboard.press('Tab')
+  await page.keyboard.press(nextControl)
   await expect(tile(page, 'Instrument').getByRole('button')).toBeFocused()
   const link = tile(page, 'Isobaric kit').getByRole('button', { name: 'Isobaric kit: open the QC tab' })
   await link.focus()
