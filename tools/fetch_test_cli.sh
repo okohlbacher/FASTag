@@ -19,7 +19,8 @@
 # CLI_FIND_ONLY  non-empty: wait for and name the build (run=), download
 #             nothing.
 # CLI_NO_WAIT non-empty, with CLI_SHA: take the run only if it has already
-#             finished green; never wait (a job on the single studio runner).
+#             finished green, and a promoted release only if it is already
+#             published; never poll (a job on the single studio runner).
 # CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
 #             artifact takes the platform's artifact as soon as its build job
 #             has uploaded it (a pull request's GUI checks).
@@ -63,7 +64,8 @@ esac
 find_run() {
   local id
   if [ -n "${CLI_SHA:-}" ]; then
-    for _ in $(seq 1 60); do
+    # CLI_NO_WAIT: one look, no polling (see below).
+    for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo 60)"); do
       id=$(gh run list -R "$REPO" --workflow "$WF" --commit "$CLI_SHA" ${CLI_RUN_BRANCH:+--branch "$CLI_RUN_BRANCH"} --limit 5 --json databaseId,event \
            -q '[.[] | select(.event == "push" or .event == "pull_request")][0].databaseId // empty' || true)
       [ -n "$id" ] && break
@@ -144,7 +146,9 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
     # A promoted release candidate: the tag's run built nothing. Use the
     # release once it is published.
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
-    for _ in $(seq 1 $(( ${RELEASE_WAIT:-240} * 2 ))); do
+    # CLI_NO_WAIT: the release must be published already (job cli-ready
+    # waited for it on Linux); one look, never hours on the studio.
+    for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo $(( ${RELEASE_WAIT:-240} * 2 )))"); do
       if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -cx false | grep -qv '^0$'; then break; fi
       sleep 30
     done

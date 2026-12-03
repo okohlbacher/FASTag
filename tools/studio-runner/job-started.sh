@@ -100,8 +100,9 @@ kc=$(security list-keychains -d user 2>&1 | tr -d '"' | sed 's/^ *//') || kc="(s
 case "$kc" in
   /*) keep=$(printf '%s\n' "$kc" | grep -v "^$R/" | grep .) || keep=""
       if [ -n "$keep" ] && [ "$kc" != "$keep" ]; then
-        # shellcheck disable=SC2046
-        security list-keychains -d user -s $(printf '%s\n' "$keep") 2>/dev/null || true
+        kcs=()
+        while IFS= read -r k; do [ -z "$k" ] || kcs+=("$k"); done <<< "$keep"
+        security list-keychains -d user -s "${kcs[@]}" 2>/dev/null || true
         log "keychain search list: removed this runner's keychains"
       fi ;;
   "") ;;
@@ -113,6 +114,9 @@ case "$dk" in
           log "default keychain (runner domain): away from this runner's keychain" ;;
 esac
 find "$R/_work/_temp" -maxdepth 1 -name '*.keychain-db' -exec security delete-keychain {} \; 2>/dev/null || true
+# The certificate file of ci.yml's import step, should a hard kill have
+# come between writing it and its trap.
+rm -f "$R/_work/_temp/cert.p12" 2>/dev/null || true
 # Login shells (`bash -el`, the conda steps) start from macOS's path_helper,
 # which puts /usr/bin first: python3 would be the Command Line Tools' 3.9,
 # too old for tools/*.py. GitHub's images give a current python3 there; this

@@ -239,9 +239,8 @@ jobs:
       linux_x64_leg: ${{ steps.legs.outputs.linux_x64_leg }}
       linux_arm64_leg: ${{ steps.legs.outputs.linux_arm64_leg }}
       # build-macos and test-macos: the studio's labels when macos_runner is
-      # studio, else macos-15 (macos_test_legs: the same list).
+      # studio, else macos-15.
       macos_legs: ${{ steps.legs.outputs.macos_legs }}
-      macos_test_legs: ${{ steps.legs.outputs.macos_test_legs }}
       # studio or github (step mrunner)
       macos_runner: ${{ steps.mrunner.outputs.macos_runner }}
     steps:
@@ -383,15 +382,13 @@ jobs:
             echo "linux_x64_leg=$(jq -c 'map(select(.name == "linux-x64"))' <<<"$legs")"
             echo "linux_arm64_leg=$(jq -c 'map(select(.name == "linux-arm64"))' <<<"$legs")"
             # The studio: the self-hosted runner's labels instead of macos-15,
-            # for build-macos and test-macos alike (macos_test_legs is the
-            # same list, kept for callers of that output).
+            # for build-macos and test-macos alike.
             if [ "$MACOS_RUNNER" = studio ]; then
               mac=$(jq -c 'map(select(.name | startswith("macos")) | .runner = ["self-hosted", "macOS", "ARM64", "studio"])' <<<"$legs")
             else
               mac=$(jq -c 'map(select(.name | startswith("macos")))' <<<"$legs")
             fi
             echo "macos_legs=$mac"
-            echo "macos_test_legs=$mac"
           } >> "$GITHUB_OUTPUT"
           echo "build legs: $(jq -r 'map(.name) | join(", ")' <<<"$legs")" | tee -a "$GITHUB_STEP_SUMMARY"
 

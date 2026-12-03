@@ -39,8 +39,9 @@ kc=$(security list-keychains -d user 2>&1 | tr -d '"' | sed 's/^ *//') || kc="(s
 case "$kc" in
   /*) keep=$(printf '%s\n' "$kc" | grep -v "^$R/" | grep .) || keep=""
       if [ -n "$keep" ] && [ "$kc" != "$keep" ]; then
-        # shellcheck disable=SC2046
-        security list-keychains -d user -s $(printf '%s\n' "$keep") 2>/dev/null || true
+        kcs=()
+        while IFS= read -r k; do [ -z "$k" ] || kcs+=("$k"); done <<< "$keep"
+        security list-keychains -d user -s "${kcs[@]}" 2>/dev/null || true
         log "keychain search list: removed this runner's keychains"
       fi ;;
   "") ;;
@@ -52,6 +53,9 @@ case "$dk" in
           log "default keychain (runner domain): away from this runner's keychain" ;;
 esac
 find "$R/_work/_temp" -maxdepth 1 -name '*.keychain-db' -exec security delete-keychain {} \; 2>/dev/null || true
+# The certificate file of ci.yml's import step, should a hard kill have
+# come between writing it and its trap.
+rm -f "$R/_work/_temp/cert.p12" 2>/dev/null || true
 # The seeded tool-cache Python (setup-python's macOS package needs sudo, so
 # the runner carries a python-build-standalone 3.12 in _work/_tool): back to
 # its pristine copy, so what one job pip-installed never reaches the next.
