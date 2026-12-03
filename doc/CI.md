@@ -97,6 +97,20 @@ GitHub-hosted.
    The macOS deployment target is checked as before ("Assert the macOS
    deployment target": LC_BUILD_VERSION minos = `MACOS_MIN_VERSION`, 13.4),
    however new the Studio's macOS is.
+   **The SDK differs.** Studio builds link the CLI (`FASTag.bin`) and the app
+   executable (`fastag`) against the SDK of the Studio's Command Line Tools,
+   macOS 27.2, where GitHub's macos-15 image used 15.5 (`vtool -show-build`:
+   1.18.0 sdk 15.5; the studio dry run of #223, run 47106087569, sdk 27.2;
+   both minos 13.4, `LSMinimumSystemVersion` 13.4). The OpenMS libraries
+   keep 15.5: they are the pinned prebuilt install. The deployment target
+   still decides which macOS runs the binaries, but behaviour that Apple
+   keys on the linked SDK ("linked on or after") follows 27.2. A pinned SDK
+   needs the owner: install an Xcode or Command Line Tools package with the
+   wanted SDK (Xcode 16.4 ships macOS 15.5; `sudo xcode-select -s` or
+   `DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer` for the
+   runner's `.env`), or point the builds at an extracted
+   `MacOSX15.5.sdk` with `SDKROOT` (CMake `CMAKE_OSX_SYSROOT`, cargo's
+   `SDKROOT`); either is a deliberate change of the release toolchain.
 4. **Caches.** The studio restores GitHub caches but saves none of the
    OpenMS install or the micromamba environment (both gated on
    `runner.environment == 'github-hosted'`); a cache miss fetches the pinned
