@@ -98,13 +98,13 @@ describe('tables.ts: -recon_out', () => {
     expect(e.loc!.site.filter((s) => s !== '').length).toBe(130)
   })
 
-  it('reads a -recon_loc_detail table (two more columns) as the same table', () => {
-    // -recon_loc_detail appends loc_evidence and loc_sites; the viewer reads by
-    // name, so the 14 columns it shows parse as before and nothing warns.
+  it('reads a -recon_loc_detail table (three more columns) as the same table', () => {
+    // -recon_loc_detail appends loc_evidence, loc_sites and pep_start; the viewer
+    // reads by name, so the 14 columns it shows parse as before and nothing warns.
     const text = read(ECOLI, 'run.recon.tsv')
     const lines = text.split('\n')
     const wide = lines
-      .map((l, i) => (l === '' ? l : i === 0 ? `${l}\tloc_evidence\tloc_sites` : `${l}\t0\t`))
+      .map((l, i) => (l === '' ? l : i === 0 ? `${l}\tloc_evidence\tloc_sites\tpep_start` : `${l}\t0\t\t1`))
       .join('\n')
     const e = parseRecon(text, '/d/e.recon.tsv')
     const w = parseRecon(wide, '/d/w.recon.tsv')

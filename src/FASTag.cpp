@@ -1093,12 +1093,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return ILLEGAL_PARAMETERS;
   }
   // -recon_loc_detail (F5): the site-determining evidence and every tied
-  // site of each localized gap, two columns after loc_ties.
+  // site of each localized gap, and (F5 follow-up) the peptide's start in
+  // its protein: three columns after loc_ties.
   const bool recon_loc_detail = getFlag_("recon_loc_detail");
   if (recon_loc_detail && !recon_loc)
   {
     OPENMS_LOG_ERROR << "-recon_loc_detail requires -recon_localize (it adds "
                         "columns to its localization)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  // -recon_loc_neutral_loss (F5 follow-up): a phosphorylation gap's shifted
+  // ions also count after the H3PO4 loss, on S and T sites.
+  const bool recon_loc_nl = getFlag_("recon_loc_neutral_loss");
+  if (recon_loc_nl && !recon_loc)
+  {
+    OPENMS_LOG_ERROR << "-recon_loc_neutral_loss requires -recon_localize (it changes "
+                        "its localization)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   const std::string recon_id_out = getStringOption_("recon_id_out");
@@ -1457,6 +1467,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     recon.setModCandidates(std::move(cands));
     recon.setFixedTermMods(fixed_term_n, fixed_term_c);
     recon.setRecordTied(recon_loc_detail);  // F5: loc_sites only when written
+    // F5 follow-up: Phospho (Unimod 21, HO3P) and its H3PO4 loss.
+    if (recon_loc_nl) recon.setNeutralLoss(79.966331, 97.976896, "ST");
     recon.setSubstitutionTolerance(getDoubleOption_("recon_sub_tolerance"),
                                    getStringOption_("recon_sub_tolerance_unit") == "ppm");
     if (recon_ids_on)
@@ -3533,7 +3545,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     rtsv << "spectrum\ttag\tprotein\tpeptide\tpos\treversed\tnterm_match\tcterm_match"
             "\tdelta_mass\tregion\tdelta_interp"
          << (recon_loc ? "\tloc_site\tloc_score\tloc_ties" : "")
-         << (recon_loc_detail ? "\tloc_evidence\tloc_sites" : "") << "\n";
+         << (recon_loc_detail ? "\tloc_evidence\tloc_sites\tpep_start" : "") << "\n";
   }
 
 
@@ -4531,6 +4543,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                     res.rbuf += pl.peptide[static_cast<size_t>(j)];
                     FASTag::appendNum(res.rbuf, pl.loc_site + static_cast<size_t>(j - pl.loc_pos));
                   }
+                // pep_start (F5 follow-up): the peptide's first residue,
+                // 1-based in the protein, so loc_site - pep_start is the
+                // 0-based peptide index (as region) without the FASTA.
+                res.rbuf += '\t';
+                FASTag::appendNum(res.rbuf, pl.start + 1);
               }
             }
             res.rbuf += '\n';

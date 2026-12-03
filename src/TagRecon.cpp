@@ -13,6 +13,7 @@
 #include <OpenMS/CONCEPT/Constants.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 using namespace OpenMS;
@@ -148,7 +149,12 @@ namespace FASTag
       const double sub_tol =
           sub_tol_ > 0 ? std::min(tol, sub_ppm_ ? gap_flank * sub_tol_ * 1e-6 : sub_tol_) : tol;
       r.delta_interp = interpretDelta_(r.delta_mass, region, tol, sub_tol);
-      if (spec) localize_(r, w, *spec, frag_charges, occ, tag_shift, series);
+      // -recon_loc_neutral_loss: the gap is judged a phosphorylation at the
+      // tolerance of the flank it is on (as the flank match itself: the
+      // peptide's scale for the precursor-derived flank, the fragment's own
+      // for the other). 0 = off.
+      const double nl_tol = nl_loss_ != 0.0 ? (n_ok ? c_tol : n_tol) : 0.0;
+      if (spec) localize_(r, w, *spec, frag_charges, occ, tag_shift, series, LocModel::COUNT, nl_tol);
     }
     out.push_back(std::move(r));
   }
@@ -157,7 +163,8 @@ namespace FASTag
                                 const MSSpectrum& spec, int frag_charges,
                                 const ProteomeIndex::TagOcc& occ,
                                 const std::vector<double>* tag_shift,
-                                const IonSeries::IonPair* series, LocModel model) const
+                                const IonSeries::IonPair* series, LocModel model,
+                                double nl_tol) const
   {
     // Shifted-fragment scoring. With the gap on residue j of an L-residue
     // peptide, b_i (residues [0,i)) carries it iff j < i and y_i (residues
@@ -219,8 +226,12 @@ namespace FASTag
       }
       return n;
     };
-    // [i] = charges matched for the ion of length i, plain (0) / shifted (1).
-    std::vector<int> b0(L, 0), b1(L, 0), y0(L, 0), y1(L, 0);
+    // [i] = charges matched for the ion of length i, plain (0) / shifted (1),
+    // and (bn, yn) shifted less the neutral loss (setNeutralLoss).
+    std::vector<int> b0(L, 0), b1(L, 0), y0(L, 0), y1(L, 0), bn, yn;
+    // F5 follow-up (-recon_loc_neutral_loss): the sites whose residue loses
+    // nl_loss_ (lose[j]), when the site-borne gap is the modification.
+    std::vector<char> lose;
     // The region sites sharing a reading's best score (r.loc_tied).
     std::vector<int> tied;
     // Score every region site with @p lab on every ion from the gap's
@@ -229,6 +240,24 @@ namespace FASTag
     auto place = [&](double lab) {
       const double tn = r.nterm_match ? 0.0 : lab, tc = r.nterm_match ? lab : 0.0;
       const double d = r.delta_mass - lab;
+      // The gap less the label is the modification, within @p nl_tol (the
+      // tolerance of the gap's flank, tryPlace_): its shifted ions also count
+      // after the loss on the sites whose residue loses it. By mass alone, so
+      // a gap as close as sulfation (+79.957) passes at a tolerance above
+      // 9.5 mDa. b/y only (the HCD/CID loss; a c/z-dot tag of an ETD
+      // spectrum is scored as before).
+      const bool nl = nl_tol > 0.0 && by && nl_loss_ != 0.0 && (r.region_hi >= r.region_lo) &&
+                      std::fabs(d - nl_delta_) <= nl_tol;
+      if (nl)
+      {
+        bn.assign(static_cast<size_t>(L), 0); yn.assign(static_cast<size_t>(L), 0);
+        lose.assign(static_cast<size_t>(L), 0);
+        for (int j = r.region_lo; j <= r.region_hi && j < L; ++j)
+        {
+          const char c = static_cast<char>(std::toupper(static_cast<unsigned char>(r.peptide[static_cast<size_t>(j)])));
+          lose[static_cast<size_t>(j)] = nl_res_.empty() || nl_res_.find(c) != std::string::npos;
+        }
+      }
       for (int i = 1; i < L; ++i)
       {
         // b/y: 1.11's expressions. Another series (#15 phase B, c/z-dot):
@@ -239,6 +268,7 @@ namespace FASTag
                          + (shift_pre[L] - shift_pre[L - i]);
         b0[i] = hits(b + tn); b1[i] = hits(b + tn + d);
         y0[i] = hits(y + tc); y1[i] = hits(y + tc + d);
+        if (nl) { bn[i] = hits(b + tn + d - nl_loss_); yn[i] = hits(y + tc + d - nl_loss_); }
       }
       int best = -1, pos = -1, ties = 0, second = -1;
       tied.clear();
@@ -247,6 +277,9 @@ namespace FASTag
         int score = 0;
         for (int i = 1; i < L; ++i)
           score += (j < i ? b1[i] : b0[i]) + (j >= L - i ? y1[i] : y0[i]);
+        if (nl && lose[static_cast<size_t>(j)])
+          for (int i = 1; i < L; ++i)
+            score += (j < i ? bn[i] : 0) + (j >= L - i ? yn[i] : 0);
         if (score > best) { second = best; best = score; pos = j; ties = 1; if (record_tied_) tied.assign(1, j); }
         else { if (score == best) { ++ties; if (record_tied_) tied.push_back(j); } second = std::max(second, score); }
       }

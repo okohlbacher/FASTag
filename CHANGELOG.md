@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- **`pep_start` in `-recon_out` (with `-recon_loc_detail`).** A third detail column after `loc_sites`: the
+  peptide's first residue, 1-based in its protein, on every row. `loc_site` less `pep_start` is the site's 0-based
+  index in `peptide` (the scale of `pos` and `region`), so a site maps onto the peptide without the FASTA.
+  Without `-recon_loc_detail` `-recon_out` is unchanged; a reader that reads 1.18's detail columns by name is
+  unaffected.
+
+- **Phosphorylation neutral loss in the site score (`-recon_loc_neutral_loss`, opt-in).** With `-recon_localize`, a
+  +79.966 Da gap also counts, for a site on S or T, each b/y ion the gap shifts at that ion's mass less H3PO4
+  (97.977 Da). Only the `loc_*` columns of phosphorylation gaps change, and `loc_score` / `loc_evidence` then count
+  the loss ions too; the default output and `-delta_out` are unchanged. In the app under Placement, advanced.
+  Development data (PXD003531, 3 phospho-enriched runs, Phospho not searched; not held out): unique calls rose from
+  1269 to 1657 of 1771 spectra against Sage's site, site accuracy 0.916 to 0.932; against the spectra where Sage
+  and OpenMS AScore (PhosphoScoring, AScore >= 20) agree, 0.968 (962 calls) to 0.990 (1251 calls). In regions with
+  two or more S/T/Y the accuracy stayed level (0.974 to 0.972 against that consensus) on 20 % more calls. Counting
+  the loss on any residue instead of S/T was worse (0.944).
+
 ## 1.18.1 (2026-12-03)
 
 1.18.0 was tagged but not published (the Windows build could not be verified against the tested OpenMS); 1.18.1
