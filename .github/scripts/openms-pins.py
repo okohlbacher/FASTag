@@ -14,18 +14,22 @@ openms-key.sh turns them into BASE-recipe<16 hex>-v2), with ${{ env.X }} from
 the workflow's env, ${{ matrix.name }}/${{ matrix.toolchain }} from ci.yml's
 build legs (job version, step legs), and ${{ hashFiles('f') }} as actions
 computes it for one file (sha256 of the file's sha256), over CRLF line endings
-for a job on a Windows runner (its checkout converts them; .github/ is text).
-An expression it cannot evaluate is an error: update this script with the
-workflow.
+for a job on a Windows runner unless .gitattributes keeps the file LF (-text,
+eol=lf; the runner's git converts text files, autocrlf). An expression it
+cannot evaluate, or a matrix job whose matrix is not ci.yml's legs, is an
+error: update this script with the workflow.
 
   (no --base)  every key must be pinned, else exit 1.
   --base REV   a pull request: keys that are new against REV (this change moves
                OPENMS_REF, .github/env/openms.yml, a recipe, ...) cannot be
                pinned before main has built them, so a missing pin there is a
                warning with what to do after the merge; a missing pin for a key
-               REV already had is an error (the follow-up was forgotten).
+               REV already had is an error (the follow-up was forgotten), and so
+               is a pin this change adds for a key that is new in it (main
+               cannot have built that install yet).
 
-Also an error: OPENMS_REF differs between ci.yml and windows.yml (lockstep).
+Also errors: OPENMS_REF differs between ci.yml and windows.yml (lockstep);
+a key pinned twice (openms-prebuilt.sh uses the first line).
 Prints GitHub annotations and, with GITHUB_STEP_SUMMARY, a summary.
 """
 import argparse
@@ -55,6 +59,17 @@ class Tree:
                 return f.read()
         return subprocess.run(["git", "-C", self.root, "show", "%s:%s" % (self.rev, path)],
                               check=True, capture_output=True).stdout
+
+    def windows_crlf(self, path):
+        """Does a Windows checkout (autocrlf) give this file CRLF endings?"""
+        cmd = ["git", "-C", self.root, "check-attr"]
+        if self.rev is not None:
+            cmd.append("--source=%s" % self.rev)
+        r = subprocess.run(cmd + ["text", "eol", "--", path], capture_output=True, text=True)
+        if r.returncode != 0:
+            fail("git check-attr %s: %s" % (path, r.stderr.strip()))
+        attr = dict(l.rsplit(": ", 2)[1:] for l in r.stdout.splitlines() if l.count(": ") >= 2)
+        return attr.get("text") != "unset" and attr.get("eol") != "lf"
 
     def exists(self, path):
         try:
@@ -114,8 +129,13 @@ def keys_of(tree):
                     fail("%s job %s: step 'OpenMS cache key' without BASE or RECIPE" % (wpath, jname))
                 windows = "windows" in json.dumps(job.get("runs-on", "")).lower() or wpath.endswith("windows.yml")
                 uses_matrix = "matrix." in base_t
-                if uses_matrix and legs is None:
-                    legs = legs_of(wf)
+                if uses_matrix:
+                    inc = str(((job.get("strategy") or {}).get("matrix") or {}).get("include", ""))
+                    if not re.fullmatch(r"\$\{\{\s*fromJSON\(needs\.version\.outputs\.\w*leg\w*\)\s*\}\}", inc):
+                        fail("%s job %s: its OpenMS cache key uses matrix values, but its matrix is not ci.yml's "
+                             "build legs (%r)" % (wpath, jname, inc))
+                    if legs is None:
+                        legs = legs_of(wf)
                 for leg in (legs if uses_matrix else [None]):
                     def ev(m, leg=leg):
                         e = m.group(1)
@@ -129,8 +149,9 @@ def keys_of(tree):
                             return str(leg[mm.group(1)])
                         mm = re.fullmatch(r"hashFiles\('([^'*?,]+)'\)", e)
                         if mm:
-                            data = tree.read(repo_path(tree, mm.group(1)))
-                            return hash_files(crlf(data) if windows else data)
+                            rp = repo_path(tree, mm.group(1))
+                            data = tree.read(rp)
+                            return hash_files(crlf(data) if windows and tree.windows_crlf(rp) else data)
                         fail("%s job %s: cannot evaluate ${{ %s }} in the OpenMS cache key" % (wpath, jname, e))
                     base = EXPR.sub(ev, base_t)
                     rdata = tree.read(repo_path(tree, recipe)).replace(b"\r", b"")
@@ -142,13 +163,17 @@ def keys_of(tree):
     return keys, refs
 
 
-def pins_of(tree):
+def pins_of(tree, strict=True):
     pins = {}
     for line in tree.read(PIN_FILE).decode().splitlines():
         if line.strip() and not line.startswith("#"):
             parts = line.split()
             if len(parts) == 2 and re.fullmatch(r"[0-9a-f]{64}", parts[0]):
+                if strict and parts[1] in pins:
+                    fail("%s pins %s twice; openms-prebuilt.sh uses the first line: keep one" % (PIN_FILE, parts[1]))
                 pins[parts[1]] = parts[0]
+            elif strict:
+                fail("%s: not a pin line (<64 hex>  <key>): %s" % (PIN_FILE, line))
     return pins
 
 
@@ -161,20 +186,24 @@ def main():
     keys, refs = keys_of(head)
     if len(set(refs.values())) != 1 or not re.fullmatch(r"[0-9a-f]{40}", next(iter(refs.values()))):
         fail("OPENMS_REF must be one commit SHA in ci.yml and windows.yml (lockstep): %s" % refs)
-    old = set()
+    old, old_pins = set(), {}
     if a.base:
         try:
-            old = set(keys_of(Tree(a.root, a.base))[0])
+            base = Tree(a.root, a.base)
+            old = set(keys_of(base)[0])
+            old_pins = pins_of(base, strict=False)
         except subprocess.CalledProcessError as e:
             fail("cannot read the base %s: %s" % (a.base, e.stderr.decode().strip()))
     pins = pins_of(head)
-    missing_new, missing_old, lines = [], [], []
+    missing_new, missing_old, early, lines = [], [], [], []
     for key, (wf, label) in sorted(keys.items(), key=lambda kv: kv[1]):
         ok = key in pins
         new = a.base is not None and key not in old
         lines.append("| %s | %s | %s |" % (label, "pinned" if ok else ("**not pinned** (new in this change)" if new else "**not pinned**"), key))
         if not ok:
             (missing_new if new else missing_old).append((label, key))
+        elif new and key not in old_pins:
+            early.append((label, key))
     print("OPENMS_REF %s; %d OpenMS cache key(s):" % (refs["ci.yml"], len(keys)))
     for l in lines:
         print("  " + l)
@@ -186,11 +215,15 @@ def main():
     for label, key in missing_old:
         print("::error title=OpenMS install not pinned (%s)::%s has no line in %s: every job builds OpenMS from source "
               "and a release candidate fails; %s" % (label, key, PIN_FILE, how))
+    for label, key in early:
+        print("::error title=OpenMS install pinned too early (%s)::this change adds a pin for %s, a key that is new in "
+              "it: main has not built that install yet, so the digest cannot be main's. Pin it after the merge; %s"
+              % (label, key, how))
     summ = os.environ.get("GITHUB_STEP_SUMMARY")
     if summ:
         with open(summ, "a") as f:
             f.write("### OpenMS pins (%s)\n\n| leg | pin | cache key |\n|---|---|---|\n%s\n" % (refs["ci.yml"][:8], "\n".join(lines)))
-    return 1 if missing_old else 0
+    return 1 if missing_old or early else 0
 
 
 if __name__ == "__main__":

@@ -253,11 +253,15 @@ on the pull request's head; do not wait for the upstream merge).
   its own save won). Later cold caches then take the prebuilt install.
 - **The pin check.** On every pull request, ci.yml's job `OpenMS pins` (`.github/scripts/openms-pins.py`) computes
   each OpenMS cache key the way the workflows do (each step "OpenMS cache key", ci.yml's build legs, `hashFiles`
-  over CRLF line endings for Windows) and looks for its line in `.github/env/openms-prebuilt.sha256`. A key that is
-  new in the pull request (it moves `OPENMS_REF`, `.github/env/openms.yml` or a recipe) gets a warning: it cannot
-  be pinned before main has built it. A key the base already had that is still unpinned fails the job, so a
-  forgotten follow-up shows on the next pull request instead of in a release candidate. It also fails when
-  `OPENMS_REF` differs between ci.yml and windows.yml. Tests: `.github/scripts/tests/openms_pins_test.sh`.
+  over CRLF line endings for Windows unless `.gitattributes` keeps the file LF) and looks for its line in
+  `.github/env/openms-prebuilt.sha256`. A key that is new in the pull request (it moves `OPENMS_REF`,
+  `.github/env/openms.yml` or a recipe) and has no line gets a warning: it cannot be pinned before main has built
+  it. It fails when:
+  - a key the base already had is still unpinned, so a forgotten follow-up shows on the next pull request instead
+    of in a release candidate;
+  - the pull request adds a pin for a key that is new in it (that digest cannot be main's);
+  - a key has two lines (openms-prebuilt.sh takes the first);
+  - `OPENMS_REF` differs between ci.yml and windows.yml. Tests: `.github/scripts/tests/openms_pins_test.sh`.
 - **Filling the pins after the first main run.** The pull request that moves the key merges with warnings. Then,
   once main's push runs of ci.yml (linux-x64, linux-arm64, macos-arm64) and windows.yml (windows-x64) have built
   OpenMS:

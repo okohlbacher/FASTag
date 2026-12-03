@@ -330,7 +330,7 @@ jobs:
         # e2e-web's 10-minute CI limit is sized for ui.yml's Linux container.
         env:
           CI: '1'
-        run: npx playwright test -c e2e-web --project webkit --reporter=list --retries 1 --global-timeout 1800000
+        run: npx playwright test -c e2e-web --project webkit --reporter=list,html --retries 1 --global-timeout 1800000
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: failure()
         with:

@@ -42,6 +42,27 @@ run --base "$BASE"; [ $? = 0 ] && grep -q '::warning' "$W/out" \
   && ok "openms.yml changed: every key moves (warning)" || bad "openms.yml changed: every key moves"
 reset
 
+# A bump that pins its new keys at once: those digests cannot be main's.
+for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; done
+python3 .github/scripts/openms-pins.py | sed -n 's/^  | [^|]* | [^|]* | \(.*\) |$/\1/p' | while read -r k; do echo "$(printf '%064d' 1)  $k" >> "$P"; done
+run --base "$BASE"; [ $? = 1 ] && grep -q '::error title=OpenMS install pinned too early' "$W/out" \
+  && ok "a bump that pins its new keys: fails" || bad "a bump that pins its new keys: fails"
+reset
+
+# The same key twice: openms-prebuilt.sh would take the first line.
+k=$(grep -m1 'windows-x64-openms-' "$P" | awk '{print $2}')
+{ echo "$(printf '%064d' 2)  $k"; cat "$P"; } > "$W/p" && cp "$W/p" "$P"
+run --base "$BASE"; [ $? = 1 ] && grep -q 'twice' "$W/out" && ok "a key pinned twice: fails" || bad "a key pinned twice: fails"
+reset
+
+# .gitattributes keeps openms.yml LF on Windows: the Windows key moves (warning).
+echo '.github/env/openms.yml -text' > .gitattributes
+run --base "$BASE"; rc=$?
+[ $rc = 0 ] && grep -q '::warning title=OpenMS install not pinned yet (windows-x64)' "$W/out" \
+  && ! grep -q '::warning title=OpenMS install not pinned yet (linux-x64)' "$W/out" \
+  && ok "openms.yml -text: only the Windows key moves" || bad "openms.yml -text: only the Windows key moves (rc $rc)"
+rm -f .gitattributes; reset
+
 sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 2222222222222222222222222222222222222222/' .github/workflows/windows.yml
 run --base "$BASE"; [ $? = 1 ] && grep -q 'lockstep' "$W/out" \
   && ok "OPENMS_REF differs between ci.yml and windows.yml: fails" || bad "OPENMS_REF lockstep"

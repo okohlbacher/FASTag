@@ -70,13 +70,23 @@ find_run() {
       # A pull request's GUI checks (gui-matrix.yml, mode pr): the build job
       # uploads ART long before the whole run (tests, other legs) ends.
       echo "waiting for $ART of $WF run $id of ${CLI_SHA:0:10}" >&2
-      local st
+      # An attempt of "Re-run all jobs" may still list the previous
+      # attempt's artifact; the run is the unit here, as in the default path.
+      local st arts errs=0 done_checks=0
       while :; do
-        st=$(gh run view "$id" -R "$REPO" --json status -q .status 2>/dev/null || echo unknown)
-        if gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" 2>/dev/null | grep -c . | grep -qv '^0$'; then
-          echo "$id"; return 0
+        st=$(gh run view "$id" -R "$REPO" --json status -q .status 2>/dev/null) || st=""
+        if arts=$(gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" 2>/dev/null) && [ -n "$st" ]; then
+          errs=0
+          if [ -n "$arts" ]; then echo "$id"; return 0; fi
+          # Finished without it: ask twice more before giving up.
+          if [ "$st" = completed ]; then
+            done_checks=$((done_checks + 1))
+            [ "$done_checks" -lt 3 ] || { echo "$WF run $id of ${CLI_SHA:0:10} ended without $ART" >&2; return 1; }
+          fi
+        else
+          errs=$((errs + 1))
+          [ "$errs" -lt 15 ] || { echo "the GitHub API failed 15 times in a row for $WF run $id" >&2; return 1; }
         fi
-        [ "$st" != completed ] || { echo "$WF run $id of ${CLI_SHA:0:10} ended without $ART" >&2; return 1; }
         sleep 60
       done
     fi

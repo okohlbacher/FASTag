@@ -51,9 +51,10 @@ while IFS= read -r -d '' f; do
     if [[ "$f" == $p ]]; then hit "$f"; fi
   done
 done < "$d"
-if git diff --no-renames "$BASE" "$HEAD" -- .github/workflows/ci.yml .github/workflows/windows.yml \
-     | grep -qE '^[-+][[:space:]]*OPENMS_(REF|PR):'; then
-  hit "OPENMS_REF/OPENMS_PR in ci.yml or windows.yml"
-fi
+# grep -c reads the whole diff (grep -q would close the pipe early: SIGPIPE,
+# and pipefail would turn the match into a failure).
+n=$(git diff --no-renames "$BASE" "$HEAD" -- .github/workflows/ci.yml .github/workflows/windows.yml \
+     | grep -cE '^[-+][[:space:]]*OPENMS_(REF|PR):') || n=0
+[ "${n:-0}" = 0 ] || hit "OPENMS_REF/OPENMS_PR in ci.yml or windows.yml"
 echo "gui=false"
 echo "gui-paths: no GUI, CLI option or OpenMS pin path" >&2
