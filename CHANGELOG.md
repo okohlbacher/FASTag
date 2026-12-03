@@ -1,13 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.18.1 (2026-12-03)
 
 - **PSM estimate on Bruker timsTOF `.d` (fix).** `-qc_psm_estimate`, `-qc_psm_estimate_v2` and
   `-qc_psm_calibration` gave no estimate for a Bruker `.d` (`psm_estimate_class` n/a, "the MS2 analyser class is not
   known"): the Bruker reader states no analyser for its MS2, and the class check stopped there before it looked at
   the input. A `.d`, or a run whose instrument model names timsTOF, now takes the timsTOF calibration whatever
-  analyser its MS2 state (Astral excepted). Found by the preregistered held-out test of v2, whose timsTOF runs all
-  read n/a. Only the opt-in estimate rows change; the rest of the report is the same.
+  analyser its MS2 state (Astral excepted). Only the opt-in estimate rows change; the rest of the report is the
+  same.
 
 ## 1.18.0 (2026-12-03)
 

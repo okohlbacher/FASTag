@@ -987,7 +987,7 @@ dependencies = [
 
 [[package]]
 name = "fastag"
-version = "1.18.0"
+version = "1.18.1"
 dependencies = [
  "block2",
  "cairo-rs",
