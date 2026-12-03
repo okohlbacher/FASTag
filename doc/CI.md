@@ -349,12 +349,16 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
      pins: commit 7b48404e (main run 46987422299) and, for Windows, main run 46987422230, job "windows-x64 build".
   The next main push then uploads the pinned installs to the deps release (`deps-openms-<8 hex>`), and every later
   job restores or fetches them instead of compiling OpenMS (about an hour; 90 minutes on Windows).
-- **Moving the pin.** Change `OPENMS_REF` in both workflows, BUILDING.md, README, BOM.md and the comment of
-  `.github/env/openms.yml`; rebuild the cluster install (`/ceph/ibmi/abi/oliver/opt/openms-develop-<sha>-vendor`,
-  recipe `.github/scripts/build-openms.sh` with the env `fastag-omsdev`) and run the identity gate
-  (`tools/gate_job.sh`, and `tools/baseline_identity_gate.sh` against the same FASTag source on the old pin).
-  The move from 8024a93964 to 685e029019 (#11039 merged) followed these steps; its pins are in the follow-up pull
-  request after main's first push on 685e029019.
+- **Moving the pin.** Change `OPENMS_REF` in both workflows, BUILDING.md, README and BOM.md. The comment of
+  `.github/env/openms.yml` names the OpenMS builds its library set was used for; it changes only with the file's
+  dependencies, because the file's hash is part of the cache key. Rebuild the cluster install
+  (`/ceph/ibmi/abi/oliver/opt/openms-develop-<sha>-vendor`, recipe `.github/scripts/build-openms.sh` with the env
+  `fastag-omsdev`) and run the identity gate (`tools/gate_job.sh`, and `tools/baseline_identity_gate.sh` against the
+  same FASTag source on the old pin). The move from 8024a93964 to 685e029019 (#11039 merged; the cluster was
+  unreachable) ran the gate on a Mac: FASTag main on OpenMS 8024a93964 against the same source on 685e029019, both
+  OpenMS built alike, the full ctest with `FASTAG_BASELINE_REQUIRED=1`. Outputs were identical except the OpenMS
+  version in an mzPeak archive's `mzpeak_index.json`, which every pin move changes. Its pins are in the follow-up
+  pull request after main's first push on 685e029019.
 
 # CI: GUI checks on pull requests
 
