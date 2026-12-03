@@ -349,7 +349,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // (tools/baseline_iface_added.py) lets new options add lines, never change one.
   registerFlag_("recon_loc_neutral_loss",
                 "With -recon_localize: a phosphorylation gap (+79.966 Da within "
-                "-fragment_tolerance at the peptide's mass) also counts, for a site on S "
+                "-fragment_tolerance of its flank) also counts, for a site on S "
                 "or T, each b/y ion it shifts at that ion's mass less H3PO4 (97.977 Da). "
                 "loc_score and loc_evidence then count these ions too. Changes the loc_* "
                 "columns of those gaps only; -delta_out is not affected", true);

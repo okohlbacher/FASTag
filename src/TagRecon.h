@@ -281,7 +281,9 @@ namespace FASTag
       localization of reconcile() (-recon_loc_neutral_loss, F5 follow-up).
 
       A gap whose site-borne part (the gap less a terminal label) is within
-      the fragment tolerance, at the peptide's mass, of @p mod_delta also
+      the tolerance of its flank (the one that flank was matched at: the
+      peptide's mass for the precursor-derived flank, else the flank's own)
+      of @p mod_delta also
       scores, for every site whose residue is one of @p residues, each
       shifted b/y ion it puts the gap on at that ion's mass less @p loss
       (one more ion/charge per matched peak, as the shifted ion itself).
@@ -317,7 +319,7 @@ namespace FASTag
                    const ProteomeIndex::TagOcc& occ,
                    const std::vector<double>* tag_shift,
                    const IonSeries::IonPair* series, LocModel model = LocModel::COUNT,
-                   bool neutral_loss = false) const;
+                   double nl_tol = 0.0) const;
     /// Best explanation of @p delta over the residues in @p region: a candidate
     /// mod on a present residue, a single substitution of a present residue, or
     /// "?" if neither fits within tolerance. Prefers whichever fits with the

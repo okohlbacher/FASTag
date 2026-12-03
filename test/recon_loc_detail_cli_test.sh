@@ -139,4 +139,52 @@ tr -d '\r' < "$TMP/syn.r1.tsv" | awk -F'\t' '
   END { exit !ok }' || fail "syn: no unique M call with evidence for the +15.995 gap"
 
 check ecoli -in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -recon_fasta "$DB"
+
+# -recon_loc_neutral_loss end to end: ALLNSMVIGVTEGFTK of the fixture FASTA
+# with a phosphate on T11 (index 10), as a pT spectrum can look: every b/y
+# ion without the site intact, every ion carrying it only after the H3PO4
+# loss. The option must raise the phospho gap's loc_score (the loss ions
+# count) and leave the placements as they are.
+if command -v python3 > /dev/null 2>&1; then
+  python3 - "$TMP/phos.mgf" <<'PY'
+import sys
+M = {"G": 57.02146372, "A": 71.03711379, "S": 87.03202841, "V": 99.06841391, "T": 101.04767847,
+     "L": 113.08406398, "N": 114.04292744, "E": 129.04259309, "M": 131.04048491, "F": 147.06841391,
+     "K": 128.09496302}
+W, P, PH, LOSS = 18.0105646837, 1.00727646677, 79.966331, 97.976896
+pep, site = "ALLNSMVIGVTEGFTK", 10
+m = [M[c] for c in pep]
+L = len(pep)
+peaks = []
+for i in range(1, L):
+    b = sum(m[:i]) + P + (PH - LOSS if site < i else 0.0)
+    y = sum(m[i:]) + W + P + (PH - LOSS if site >= i else 0.0)
+    peaks += [b, y]
+mass = sum(m) + W + PH
+with open(sys.argv[1], "w", newline="\n") as f:
+    f.write("BEGIN IONS\nTITLE=scan=1\nPEPMASS=%.6f\nCHARGE=2+\nSCANS=1\n" % ((mass + 2 * P) / 2))
+    for mz in sorted(peaks):
+        f.write("%.5f 1000.0\n" % mz)
+    f.write("END IONS\n")
+PY
+  [ -s "$TMP/phos.mgf" ] || fail "phos: cannot write the phospho spectrum"
+  run -in "$TMP/phos.mgf" -recon_fasta "$DB" -extension 3 -threads 1 -out "$TMP/p0.tsv" -recon_out "$TMP/p0.r.tsv" \
+    -recon_localize -recon_loc_detail
+  run -in "$TMP/phos.mgf" -recon_fasta "$DB" -extension 3 -threads 1 -out "$TMP/p1.tsv" -recon_out "$TMP/p1.r.tsv" \
+    -recon_localize -recon_loc_detail -recon_loc_neutral_loss
+  tr -d '\r' < "$TMP/p0.r.tsv" | cut -f1-11 > "$TMP/p0.c11"
+  tr -d '\r' < "$TMP/p1.r.tsv" | cut -f1-11 > "$TMP/p1.c11"
+  same "$TMP/p0.c11" "$TMP/p1.c11" "phos: -recon_loc_neutral_loss changed a placement"
+  rows "$TMP/p1.r.tsv" "phos (neutral loss)"
+  paste "$TMP/p0.r.tsv" "$TMP/p1.r.tsv" | tr -d '\r' | awk -F'\t' '
+    NR > 1 && $4 == "ALLNSMVIGVTEGFTK" && $9 + 0 > 79.94 && $9 + 0 < 79.99 && $12 != "" {
+      ++n; if ($(17 + 13) + 0 > $13 + 0) ++up;
+      print "  phos row: " $10 " " $12 " score " $13 " -> " $(17 + 12) " score " $(17 + 13) " ties " $(17 + 14)
+    }
+    END { if (n == 0) { print "no phospho placement"; exit 1 } if (up < n) { print up " of " n " rows gained"; exit 1 } }' \
+    > "$TMP/phos.txt" || { cat "$TMP/phos.txt" >&2; fail "phos: the loss ions did not raise loc_score"; }
+  cat "$TMP/phos.txt"
+else
+  echo "phos: python3 not found, the end-to-end neutral-loss spectrum is not checked" >&2
+fi
 echo "recon_loc_detail_cli_test: ok"

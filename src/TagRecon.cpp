@@ -149,7 +149,12 @@ namespace FASTag
       const double sub_tol =
           sub_tol_ > 0 ? std::min(tol, sub_ppm_ ? gap_flank * sub_tol_ * 1e-6 : sub_tol_) : tol;
       r.delta_interp = interpretDelta_(r.delta_mass, region, tol, sub_tol);
-      if (spec) localize_(r, w, *spec, frag_charges, occ, tag_shift, series, LocModel::COUNT, nl_loss_ != 0.0);
+      // -recon_loc_neutral_loss: the gap is judged a phosphorylation at the
+      // tolerance of the flank it is on (as the flank match itself: the
+      // peptide's scale for the precursor-derived flank, the fragment's own
+      // for the other). 0 = off.
+      const double nl_tol = nl_loss_ != 0.0 ? (n_ok ? c_tol : n_tol) : 0.0;
+      if (spec) localize_(r, w, *spec, frag_charges, occ, tag_shift, series, LocModel::COUNT, nl_tol);
     }
     out.push_back(std::move(r));
   }
@@ -159,7 +164,7 @@ namespace FASTag
                                 const ProteomeIndex::TagOcc& occ,
                                 const std::vector<double>* tag_shift,
                                 const IonSeries::IonPair* series, LocModel model,
-                                bool neutral_loss) const
+                                double nl_tol) const
   {
     // Shifted-fragment scoring. With the gap on residue j of an L-residue
     // peptide, b_i (residues [0,i)) carries it iff j < i and y_i (residues
@@ -235,13 +240,14 @@ namespace FASTag
     auto place = [&](double lab) {
       const double tn = r.nterm_match ? 0.0 : lab, tc = r.nterm_match ? lab : 0.0;
       const double d = r.delta_mass - lab;
-      // The gap less the label is the modification, within the fragment
-      // tolerance at the peptide's mass (the scale of a precursor-derived
-      // flank's error): its shifted ions also count after the loss on the
-      // sites whose residue loses it. b/y only (the HCD/CID loss; a c/z-dot
-      // tag of an ETD spectrum is scored as before).
-      const bool nl = neutral_loss && by && nl_loss_ != 0.0 && (r.region_hi >= r.region_lo) &&
-                      std::fabs(d - nl_delta_) <= tolAt_(idx_->massBetween(w.start, w.end) + WATER);
+      // The gap less the label is the modification, within @p nl_tol (the
+      // tolerance of the gap's flank, tryPlace_): its shifted ions also count
+      // after the loss on the sites whose residue loses it. By mass alone, so
+      // a gap as close as sulfation (+79.957) passes at a tolerance above
+      // 9.5 mDa. b/y only (the HCD/CID loss; a c/z-dot tag of an ETD
+      // spectrum is scored as before).
+      const bool nl = nl_tol > 0.0 && by && nl_loss_ != 0.0 && (r.region_hi >= r.region_lo) &&
+                      std::fabs(d - nl_delta_) <= nl_tol;
       if (nl)
       {
         lose.assign(static_cast<size_t>(L), 0);

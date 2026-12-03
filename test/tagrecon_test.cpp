@@ -481,14 +481,20 @@ int main()
     const double water = EmpiricalFormula("H2O").getMonoWeight();
     const size_t pos = 4, site = 9, L = pep.size();
     const std::string tag = pep.substr(pos, 4);
-    MSSpectrum s;
-    for (size_t i = 1; i < L; ++i)
-    {
-      if (site < i) s.push_back(Peak1D(sumMass(pep.substr(0, i)) + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
-      if (site >= L - i)
-        s.push_back(Peak1D(sumMass(pep.substr(L - i)) + water + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
-    }
-    s.sortByPosition();
+    // The loss form of every b (with_b) / y (with_y) ion that carries a gap on @p at.
+    auto lossOnly = [&](size_t at, bool with_b, bool with_y) {
+      MSSpectrum sp;
+      for (size_t i = 1; i < L; ++i)
+      {
+        if (with_b && at < i)
+          sp.push_back(Peak1D(sumMass(pep.substr(0, i)) + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+        if (with_y && at >= L - i)
+          sp.push_back(Peak1D(sumMass(pep.substr(L - i)) + water + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+      }
+      sp.sortByPosition();
+      return sp;
+    };
+    const MSSpectrum s = lossOnly(site, true, true);
     const double nflank = sumMass(pep.substr(0, pos));
     const double cflank = sumMass(pep.substr(pos + 4)) + phos;
     auto call = [&](const TagReconciler& rr, const MSSpectrum& sp, double cf) {
@@ -515,7 +521,24 @@ int main()
           "with neutral-loss scoring (S/T) the loss ions call the T uniquely");
     check(c.loc_pos == static_cast<int>(site) && c.loc_ties == 1,
           "with neutral-loss scoring on any residue the T is still the unique call");
-    // Only S and T sites score the loss: the A, D, G and K keep score 0.
+    // Only S and T sites score the loss. Loss ions of a gap on the A8: with
+    // any residue the A is called (13 ions), with S/T it scores nothing and
+    // the T, carrying 12 of those ions, is called.
+    const MSSpectrum on_a = lossOnly(8, true, true);
+    const Reconciliation a_any = call(any, on_a, cflank), a_st = call(on, on_a, cflank);
+    check(a_any.loc_pos == 8 && a_any.loc_ties == 1, "loss scoring on any residue calls the A8 of an A8 loss spectrum");
+    check(a_st.loc_pos == static_cast<int>(site) && a_st.loc_ties == 1,
+          "loss scoring on S/T gives the A8 nothing: the T9 is called");
+    // Both ladders count: the b losses alone call T9 (4 ions vs S10's 3), the
+    // y losses alone of a gap on S10 call S10 (10 ions vs T9's 9).
+    const Reconciliation only_b = call(on, lossOnly(site, true, false), cflank);
+    const Reconciliation only_y = call(on, lossOnly(10, false, true), cflank);
+    check(only_b.loc_pos == static_cast<int>(site) && only_b.loc_ties == 1 && only_b.loc_score == 4,
+          "b-ion losses alone call the T");
+    check(only_y.loc_pos == 10 && only_y.loc_ties == 1 && only_y.loc_score == 10, "y-ion losses alone call the S");
+    // A gap 0.03 Da off the modification (beyond the 0.02 Da tolerance) is not one.
+    const Reconciliation off_mass = call(on, s, cflank + 0.03);
+    check(off_mass.loc_score == 0 && off_mass.loc_ties == 6, "a gap 0.03 Da off phosphorylation scores no loss ions");
     // A gap that is not the modification is scored as before.
     const Reconciliation ox_off = call(off, s, cflank - phos + 15.994915);
     const Reconciliation ox_on = call(on, s, cflank - phos + 15.994915);
