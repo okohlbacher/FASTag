@@ -180,7 +180,9 @@ env:
   # managed half is compiled by this .NET SDK (part of the OpenMS cache key);
   # the bundles carry the matching .NET runtime (MIT), which the CLI finds
   # beside itself (src/ThermoInput.h, useBundledRuntime). Both pinned:
-  # dotnet-install takes an exact version. windows.yml carries the same pins.
+  # exact versions, and each archive by its SHA-512 in
+  # .github/env/dotnet.sha512 (.github/scripts/dotnet-fetch.sh). windows.yml
+  # carries the same versions.
   DOTNET_SDK_VERSION: "8.0.428"
   DOTNET_RUNTIME_VERSION: "8.0.34"
   # A Thermo .raw from OpenMS's own test data at OPENMS_REF (2 MB, small
@@ -615,8 +617,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/dotnet-install.sh" https://dot.net/v1/dotnet-install.sh
-          bash "$RUNNER_TEMP/dotnet-install.sh" --version "$DOTNET_SDK_VERSION" --install-dir "$RUNNER_TEMP/dotnet-sdk" --no-path
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512)
+          bash .github/scripts/dotnet-fetch.sh sdk "$DOTNET_SDK_VERSION" "$RUNNER_TEMP/dotnet-sdk"
           "$RUNNER_TEMP/dotnet-sdk/dotnet" --info | head -20
 
       # macOS: frameworks after the conda env (.github/scripts/
@@ -755,9 +757,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/dotnet-install.sh" https://dot.net/v1/dotnet-install.sh
-          bash "$RUNNER_TEMP/dotnet-install.sh" --runtime dotnet --version "$DOTNET_RUNTIME_VERSION" \
-            --install-dir "$RUNNER_TEMP/dotnet-rt" --no-path
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512):
+          # these bytes are what the release ships beside FASTag.bin.
+          bash .github/scripts/dotnet-fetch.sh runtime "$DOTNET_RUNTIME_VERSION" "$RUNNER_TEMP/dotnet-rt"
           ls "$RUNNER_TEMP/dotnet-rt/shared/Microsoft.NETCore.App"
           echo "DOTNET_RT=$RUNNER_TEMP/dotnet-rt" >> "$GITHUB_ENV"
           echo "DOTNET_ROOT=$RUNNER_TEMP/dotnet-rt" >> "$GITHUB_ENV"
@@ -2567,6 +2569,8 @@ jobs:
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
             || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
           bash .github/scripts/tests/openms_pins_test.sh
+          # And every .NET archive the workflows install has its SHA-512.
+          bash .github/scripts/dotnet-fetch.sh --check
           if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
             python3 .github/scripts/openms-pins.py --warn
             exit 0

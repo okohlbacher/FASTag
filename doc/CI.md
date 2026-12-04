@@ -301,7 +301,10 @@ finished with nothing to fall back for, and the loop ends there.
 
   The jobs fetch the rest themselves:
   - micromamba and the conda environment (`.github/env/openms.yml`);
-  - .NET (dotnet-install into `RUNNER_TEMP`, pinned in ci.yml);
+  - .NET (Microsoft's SDK/runtime archive into `RUNNER_TEMP`, the version in
+    ci.yml and windows.yml, the archive's SHA-512 in `.github/env/dotnet.sha512`:
+    `.github/scripts/dotnet-fetch.sh`; job `OpenMS pins` checks that every
+    archive the workflows install is pinned);
   - Node (setup-node);
   - Playwright's browsers (into the job HOME's cache).
 
