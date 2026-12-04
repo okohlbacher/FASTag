@@ -39,12 +39,26 @@ GitHub-hosted.
    else's pull request does not bring its code here) or dispatch (actor and
    triggering actor are the owner). The runner checks the same
    again before the first step: its job-started hook
-   (`tools/studio-runner/job-started.sh`) fails every other job (repository,
+   (`tools/studio-runner/job-started.sh`) refuses every other job (repository,
    event push/pull_request/workflow_dispatch, actor, triggering actor,
    sender, ci.yml/test-matrix.yml/gui-matrix.yml, the pull request's head
-   repository, `macos_runner` not `github`). The YAML that a branch or a fork
-   carries doesn't matter: a fork's job that names the studio's labels is
-   refused without running a step.
+   repository, `macos_runner` not `github`) and kills its Runner.Worker
+   (SIGKILL), so that no step of it runs, whatever YAML a branch or a fork
+   carries. Failing the hook alone is not a refusal: the probe run
+   47277854571 (2026-12-04, a workflow outside the allow-list) was DENIED
+   by the hook, and its `if: always()` and `if: failure()` steps then ran on
+   the studio. A TERM would be a cancel, and a cancelled job runs its
+   `always()` steps too.
+   **What remains:** the job reaches the runner before it is refused, so
+   GitHub assigns it there at all. On this public repository that takes the
+   owner's approval of a fork's run ("Require approval for all external
+   contributors", below), or a collaborator (there is none). An admission
+   boundary before assignment needs the owner: a runner group restricted to
+   selected workflows (organizations only, so the repository would move to
+   one), or just-in-time runners that a service on the studio registers
+   only for jobs it has checked (`workflow_job` webhook, `generate-jitconfig`).
+   Until the killing hook is deployed on the studio, approve no fork's run
+   whose pull request touches `.github/`.
 2. **Signing material** (ci.yml build-macos, steps "Import Apple Developer ID
    cert ..." and "Delete signing keychain"):
    - the certificate goes into a keychain in the job's `RUNNER_TEMP`, with a
