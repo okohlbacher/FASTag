@@ -4567,6 +4567,44 @@ jobs:
           path: gates/gates.json
           if-no-files-found: error
 
+  # The GUI release gate (owner decision 2026-12-04, "Release gates: GUI
+  # only"; doc/CI.md "The GUI release gate"): a tag is published only after a
+  # gui-matrix.yml candidate run (dispatched with candidate=true beside the
+  # ci.yml and windows.yml candidates) passed on the tag's tree: the oracle,
+  # gui-replay with the e2e suite in Chromium and WebKit, the real app on
+  # Linux and Windows, coverage. The candidates run before the tag, so the
+  # receipt is normally there at once; a run of the tree still going is
+  # waited for up to 60 minutes. Tag pushes only (publish); promotion dry
+  # runs publish nothing and skip it.
+  gui-gates:
+    name: GUI release gate
+    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.version.result == 'success' }}
+    needs: [version]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      attempt: ${{ steps.gate.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: A gui-matrix candidate run passed on this tree
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL: ${{ needs.version.outputs.release }}
+        run: bash .github/scripts/wait-release-gates.sh gui "$REL" gui-gate 3600
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: gui-gates
+          path: gui-gate/gates.json
+          if-no-files-found: error
+
   # Known limits (RESULTS.md): a write by hand (API or web UI) to the draft
   # between the final snapshot and the PATCH is not excluded by any lock; a
   # re-run that leaves two unexpired artifacts of one name makes every
@@ -4581,7 +4619,7 @@ jobs:
     concurrency:
       group: release-${{ needs.version.outputs.release || github.run_id }}
       cancel-in-progress: false
-    needs: [version, windows-gates, test, test-macos, build-linux-x64, build-linux-arm64, build-macos, taxonomy-asset, release-notes,
+    needs: [version, windows-gates, gui-gates, test, test-macos, build-linux-x64, build-linux-arm64, build-macos, taxonomy-asset, release-notes,
             gui-linux, gui-linux-arm64, gui-linux-smoke-deb, gui-linux-arm64-smoke-deb,
             gui-linux-release, gui-linux-arm64-release, macos-release, gui-cli-consistency, gui, gui-windows, tauri-driver,
             promote-assets, promoted-smoke-deb, promoted-smoke-macos, gui-linux-appimage, gui-linux-arm64-appimage,
@@ -4635,7 +4673,7 @@ jobs:
             macos-release=${{ needs.macos-release.result }} taxonomy-asset=${{ needs.taxonomy-asset.result }}
             gui-cli-consistency=${{ needs.gui-cli-consistency.result }}
             gui=${{ needs.gui.result }} gui-windows=${{ needs.gui-windows.result }} tauri-driver=${{ needs.tauri-driver.result }}
-          NOTES: release-notes=${{ needs.release-notes.result }}
+          NOTES: release-notes=${{ needs.release-notes.result }} gui-gates=${{ needs.gui-gates.result }}
         run: |
           set -u
           list=$REBUILD; [ "$PROMOTED" = true ] && list=$PROMOTION
@@ -4736,10 +4774,16 @@ jobs:
         env:
           WRUN: ${{ needs.windows-gates.outputs.run }}
           WATT: ${{ needs.windows-gates.outputs.attempt }}
+          GRUN: ${{ needs.gui-gates.outputs.run }}
+          GATT: ${{ needs.gui-gates.outputs.attempt }}
           PUBLISH: ${{ needs.version.outputs.publish }}
         run: |
           set -euo pipefail
           bash .github/scripts/wait-release-gates.sh recheck windows.yml "$WRUN" "$WATT"
+          # The GUI release gate's run still stands (a tag push; gui-gates passed above).
+          if [ "$PUBLISH" = true ]; then
+            bash .github/scripts/wait-release-gates.sh recheck gui-matrix.yml "$GRUN" "$GATT" "gui release gate"
+          fi
           bash .github/scripts/release-draft.sh is-draft "$ID"
           norm() { jq -S '[.assets[] | {id, name, size, digest}] | sort_by(.id)' "$1"; }
           gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/final.json"

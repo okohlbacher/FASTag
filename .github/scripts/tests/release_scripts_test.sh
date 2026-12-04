@@ -363,6 +363,93 @@ rcx && ok "R4-4: recheck: the gated attempt still stands" || bad "R4-4: recheck 
 rrun 2 in_progress null; rcx && bad "R4-4: recheck: a re-run attempt" || ok "R4-4: recheck: a newer attempt (a re-run) stops the publish"
 rrun 1 completed '"failure"'; rcx && bad "R4-4: recheck: failed run" || ok "R4-4: recheck: the gated run failing after its receipt stops the publish"
 
+rcg() { env GITHUB_REPOSITORY=$R GH_TOKEN=x bash "$S/wait-release-gates.sh" recheck gui-matrix.yml 950 1 "gui release gate" > "$F/log" 2>&1; }
+fixtures; rrun 1 completed '"success"'; jobs "gui release gate" x success > "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.json"
+rcg && ok "GUI gate: recheck names its job (gui release gate)" || bad "GUI gate: recheck with a job name" "$F/log"
+jobs release-complete x success > "$F/repos_o_r_actions_runs_950_attempts_1_jobs_per_page_100.json"
+rcg && bad "GUI gate: recheck accepted another job" || ok "GUI gate: recheck does not take another job's success"
+
+# ------------------------------------------------------------------ wait-release-gates.sh gui (the GUI release gate)
+gg() { local o="$F/gout"; : > "$o"
+  env GITHUB_REPOSITORY=$R GITHUB_SHA=$SHA GITHUB_OUTPUT="$o" GH_TOKEN=x GATES_POLL=0 FETCH_SLEEP=0 \
+    bash "$S/wait-release-gates.sh" gui v1.2.3 "$F/gg" "${1:-2}" > "$F/log" 2>&1; }
+gcommit() { echo "{\"tree\": {\"sha\": \"$2\"}}" > "$F/repos_o_r_git_commits_$1.json"; }
+# The tag's commit c1 has tree 1111...; c2 is another commit with the same tree, c3 one with another.
+T1=1111111111111111111111111111111111111111; T2=2222222222222222222222222222222222222222
+gfix() { fixtures; gcommit "$SHA" $T1; gcommit c2 $T1; gcommit c3 $T2; }
+gruns() { echo "{\"workflow_runs\": [$1]}" > "$F/repos_o_r_actions_workflows_gui-matrix.yml_runs_event_workflow_dispatch_per_page_100.json"; }
+grun() {  # id attempt status conclusion head
+  printf '{"id": %s, "run_attempt": %s, "status": "%s", "conclusion": %s, "head_sha": "%s"}' "$@"; }
+ggate() {  # run attempt head conclusion [tree] [cli] [receipt attempt]
+  jobs "gui release gate" x "$4" > "$F/repos_o_r_actions_runs_$1_attempts_$2_jobs_per_page_100.json"
+  mkdir -p "$F/artifacts/$1/gui-release-gate"
+  echo "{\"tree\": \"${5:-$T1}\", \"commit\": \"$3\", \"cli_sha\": \"${6:-$3}\", \"run\": $1, \"run_attempt\": ${7:-$2}}" > "$F/artifacts/$1/gui-release-gate/gates.json"
+  arts "$1" gui-release-gate
+}
+gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; ggate 970 1 "$SHA" success
+gg && grep -qx run=970 "$F/gout" && grep -qx attempt=1 "$F/gout" && ok "GUI gate: the candidate's matrix passed on the tag's tree" || bad "GUI gate: passed" "$F/log"
+gfix; gruns "$(grun 970 1 completed '"success"' c2)"; ggate 970 1 c2 success
+gg && ok "GUI gate: another commit with the tag's tree counts (the release branch head)" || bad "GUI gate: same tree, other commit" "$F/log"
+gfix; gruns "$(grun 970 1 completed '"success"' c3)"; ggate 970 1 c3 success $T2
+gg 60 && bad "GUI gate: a run of another tree counted" || { grep -q "none is running" "$F/log" && ok "GUI gate: a run of another tree does not count, and nothing to wait for fails at once" || bad "GUI gate: other tree" "$F/log"; }
+gfix; gruns "$(grun 970 1 completed '"failure"' "$SHA")"; ggate 970 1 "$SHA" failure
+gg 60 && bad "GUI gate: a failed matrix counted" || ok "GUI gate: a failed matrix (gate job failed) does not publish"
+gfix; gruns "$(grun 970 1 in_progress null "$SHA")"; jobs plan x success > "$F/repos_o_r_actions_runs_970_attempts_1_jobs_per_page_100.json"
+gg 2 && bad "GUI gate: a running matrix counted" || { grep -q "passed within" "$F/log" && ok "GUI gate: a matrix still running is waited for, then the wait fails" || bad "GUI gate: running" "$F/log"; }
+gfix; gruns "$(grun 971 1 completed '"failure"' "$SHA"), $(grun 970 1 completed '"success"' c2)"; ggate 971 1 "$SHA" failure; ggate 970 1 c2 success
+gg && grep -qx run=970 "$F/gout" && ok "GUI gate: an earlier passed run of the tree counts after a failed newer one" || bad "GUI gate: older pass" "$F/log"
+gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; ggate 970 1 "$SHA" success $T2
+gg 60 && bad "GUI gate: a receipt for another tree counted" || ok "GUI gate: a receipt naming another tree is refused"
+gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; ggate 970 1 "$SHA" success $T1 c3
+gg 60 && bad "GUI gate: a receipt of another CLI counted" || ok "GUI gate: a matrix that tested another commit's CLI is refused"
+gfix; gruns "$(grun 970 2 completed '"success"' "$SHA")"; ggate 970 2 "$SHA" success $T1 "$SHA" 1
+gg 60 && bad "GUI gate: an earlier attempt's receipt counted" || ok "GUI gate: a receipt of an earlier attempt does not count for the latest one"
+gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; jobs "gui release gate" x success > "$F/repos_o_r_actions_runs_970_attempts_1_jobs_per_page_100.json"
+gg 2 && bad "GUI gate: a passed gate without a receipt counted" || ok "GUI gate: a gate job without its receipt does not count"
+# Transient API failures are retried until the deadline, not taken for "no candidate".
+gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; ggate 970 1 "$SHA" success
+touch "$F/repos_o_r_actions_workflows_gui-matrix.yml_runs_event_workflow_dispatch_per_page_100.fail"
+gg 2 && bad "GUI gate: an unreadable run list passed" || { grep -q "cannot list" "$F/log" && grep -q "did not pass within\|passed within" "$F/log" \
+  && ok "GUI gate: an unreadable run list is retried until the deadline" || bad "GUI gate: run list failure not retried" "$F/log"; }
+gfix; gruns "$(grun 970 1 in_progress null c4)"
+gg 2 && bad "GUI gate: unknown tree passed" || { grep -q "running or unreadable" "$F/log" \
+  && ok "GUI gate: a run whose commit cannot be read is waited for, not taken for another tree" || bad "GUI gate: unknown tree" "$F/log"; }
+
+# fetch_test_cli.sh in candidate mode (CLI_SHA_EVENT=workflow_dispatch): only a passed release candidate.
+CS=$(printf 'c%.0s' $(seq 40))
+fcand() {  # expect(run id or "fail") case-name [extra env]
+  local out="$F/fout"; : > "$out"
+  env CLI_SHA="$CS" CLI_SHA_EVENT=workflow_dispatch CLI_RUN_BRANCH=release/1.2.3 CLI_FIND_ONLY=1 CLI_NO_WAIT=1 OWNER=o \
+    GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$out" ${3:+$3} bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
+  local rc=$?
+  if [ "$1" = fail ]; then [ $rc != 0 ] && ok "GUI gate: fetch_test_cli: $2" || bad "GUI gate: fetch_test_cli: $2" "$F/log"
+  else grep -qx "run=$1" "$out" && ok "GUI gate: fetch_test_cli: $2" || bad "GUI gate: fetch_test_cli: $2" "$F/log"; fi
+}
+drun() {  # id: a trusted dispatch run of $CS
+  printf '{"id": %s, "head_sha": "%s", "event": "workflow_dispatch", "head_repository": {"full_name": "%s"}, "actor": {"login": "o"}, "triggering_actor": {"login": "o"}, "path": ".github/workflows/ci.yml", "status": "completed", "conclusion": "success"}' "$1" "$CS" "$R"; }
+druns() { echo "{\"workflow_runs\": [$1]}" > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"; }
+rcj() {  # run conclusion-of-release-candidate (or "none")
+  if [ "$2" = none ]; then echo '{"jobs": [{"name": "linux-x64", "conclusion": "success"}]}'
+  else echo "{\"jobs\": [{\"name\": \"release candidate\", \"conclusion\": \"$2\"}]}"; fi > "$F/repos_o_r_actions_runs_$1_jobs_per_page_100_filter_latest.json"
+  echo '{"status": "completed", "conclusion": "success"}' > "$F/runview_$1.json"
+  arts "$1" FASTag-linux-x64-portable
+}
+fixtures; druns "$(drun 902), $(drun 901)"; rcj 902 skipped; rcj 901 success
+fcand 901 "a newer plain dispatch (candidate job skipped) is passed over for the candidate"
+fixtures; druns "$(drun 901)"; rcj 901 success
+fcand 901 "the candidate dispatch of the commit"
+fixtures; druns "$(drun 901)"; rcj 901 failure
+fcand fail "a dispatch whose release candidate job failed is refused"
+fixtures; druns "$(drun 901)"; rcj 901 none
+fcand fail "a dispatch without a release candidate job is refused"
+fixtures; druns "$(drun 901)"; rcj 901 success; rcj 905 none
+drun 905 > "$F/repos_o_r_actions_runs_905.json"
+fcand fail "a pinned run (CLI_RUN_ID) that is no candidate is refused" CLI_RUN_ID=905
+# fetch_test_cli.sh takes a commit's dispatch run only when asked, and nothing but that.
+fixtures; env CLI_SHA="$(printf 'a%.0s' $(seq 40))" CLI_SHA_EVENT=schedule GITHUB_REPOSITORY=$R GH_TOKEN=x \
+  bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
+[ $? = 2 ] && grep -q CLI_SHA_EVENT "$F/log" && ok "GUI gate: fetch_test_cli.sh refuses an unknown CLI_SHA_EVENT" || bad "GUI gate: CLI_SHA_EVENT check" "$F/log"
+
 # ------------------------------------------------------------------ docs-only.sh (R5)
 G="$W/git"; mkdir -p "$G"; (
   cd "$G" && git init -q && git config user.email t@t && git config user.name t

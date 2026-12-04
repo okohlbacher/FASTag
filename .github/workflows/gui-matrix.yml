@@ -8,9 +8,15 @@ name: gui-matrix
 # run.
 #
 # When it runs, and only then:
-# - a feature-release tag vX.Y.0 (not a patch tag vX.Y.Z, Z > 0). It runs
-#   beside the release workflows, waiting for that tag's ci.yml / windows.yml
-#   builds, and gates nothing. Check it before announcing the release;
+# - a release candidate: workflow_dispatch with candidate=true on the release
+#   branch, beside the ci.yml and windows.yml candidates
+#   (tools/release-preflight.sh --dispatch dispatches all three). It tests
+#   that commit's own candidate builds on every platform and ends in job
+#   "gui release gate": ci.yml publishes a release (any tag, patch tags too)
+#   only when such a run passed on the tag's tree (job gui-gates,
+#   .github/scripts/wait-release-gates.sh gui; owner decision 2026-12-04,
+#   doc/CI.md "The GUI release gate"). A tag no longer runs the matrix itself
+#   (it tested the same tree again, on the one studio runner);
 # - a pull request labelled gui-full-test, for a large GUI change (again on
 #   each push while the label is on);
 # - workflow_dispatch, optionally for one platform;
@@ -26,8 +32,6 @@ name: gui-matrix
 # in gui/ (gui/e2e-real/gui-matrix.mjs) runs this platform's part.
 
 on:
-  push:
-    tags: ['v*.*.0']
   pull_request:
     # unlabeled: removing the label cancels a matrix in flight (same group).
     # opened: mode pr (below) checks a new pull request's paths at once.
@@ -35,10 +39,19 @@ on:
   workflow_dispatch:
     inputs:
       platforms:
-        description: 'Platforms to run'
+        description: 'Platforms to run (a candidate runs all)'
         type: choice
         options: [all, macos, linux, windows]
         default: all
+      # The GUI release gate (doc/CI.md): this commit's own release
+      # candidate builds (ci.yml and windows.yml dispatched with
+      # gui_dry_run and gui_full_payload), every platform, and job "gui
+      # release gate" with its receipt. cli_source, cli_ref and release_tag
+      # do not apply.
+      candidate:
+        description: 'Release candidate: test this commit''s own candidate builds; the GUI release gate'
+        type: boolean
+        default: false
       cli_source:
         description: 'CLI: ci (newest green ci.yml run of cli_ref) or release'
         type: choice
@@ -61,8 +74,8 @@ on:
         default: default
 
 concurrency:
-  # A one-platform dispatch does not cancel a tag's full run.
-  group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.platforms || 'all' }}
+  # A one-platform dispatch does not cancel a candidate's full run.
+  group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.candidate && 'candidate' || inputs.platforms || 'all' }}
   cancel-in-progress: true
 
 permissions:
@@ -70,14 +83,15 @@ permissions:
   actions: read
 
 env:
-  CLI_SOURCE: ${{ inputs.cli_source || 'ci' }}
-  CLI_REF: ${{ inputs.cli_ref || 'main' }}
-  RELEASE_TAG: ${{ inputs.release_tag }}
-  # A tag run tests that tag's own builds, a labelled pull request its own
-  # ci.yml build (tools/fetch_test_cli.sh waits for them); a dispatch the
-  # newest green build of cli_ref.
-  CLI_SHA: ${{ github.ref_type == 'tag' && github.sha || github.event.pull_request.head.sha || '' }}
-  CLI_RUN_BRANCH: ${{ github.ref_type == 'tag' && github.ref_name || github.head_ref || '' }}
+  CLI_SOURCE: ${{ inputs.candidate && 'ci' || inputs.cli_source || 'ci' }}
+  CLI_REF: ${{ inputs.candidate && github.ref_name || inputs.cli_ref || 'main' }}
+  RELEASE_TAG: ${{ !inputs.candidate && inputs.release_tag || '' }}
+  # A candidate tests its commit's own dispatch (candidate) builds, a
+  # labelled pull request its own ci.yml build (tools/fetch_test_cli.sh
+  # waits for them); another dispatch the newest green build of cli_ref.
+  CLI_SHA: ${{ inputs.candidate && github.sha || github.event.pull_request.head.sha || '' }}
+  CLI_RUN_BRANCH: ${{ inputs.candidate && github.ref_name || github.head_ref || '' }}
+  CLI_SHA_EVENT: ${{ inputs.candidate && 'workflow_dispatch' || '' }}
   TAXDB_TAG: taxonomy-k7-20260901
   TAXDB_SHA256: 520d93229df807e45b0e6fdf4d8d20c7aad95b73952749cb041c3e54de474a4b
   GH_TOKEN: ${{ github.token }}
@@ -124,7 +138,7 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref_name }}
-          PLATFORMS: ${{ inputs.platforms || 'all' }}
+          PLATFORMS: ${{ inputs.candidate && 'all' || inputs.platforms || 'all' }}
           LABELLED: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'gui-full-test') }}
           BASE: ${{ github.event.pull_request.base.sha }}
           WANT: ${{ inputs.macos_runner }}
@@ -140,7 +154,6 @@ jobs:
           run=false mode='none'
           case "$EVENT" in
             workflow_dispatch) run=true ;;
-            push) [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.0$ ]] && run=true ;;
             pull_request)
               if [ "$LABELLED" = true ]; then run=true
               elif [ "$(bash .github/scripts/gui-paths.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^gui=//p')" != false ]; then mode='pr'
@@ -176,7 +189,7 @@ jobs:
   # On the studio when job plan says so (doc/CI.md); no step names a secret.
   # There Playwright runs with 2 workers: WebKit's window captures go through
   # WindowServer, which a long parallel run once exhausted on a Mac (the
-  # owner's laptop, 2026-11-30). A tag's or pull request's run first waits
+  # owner's laptop, 2026-11-30). A candidate's or pull request's run first waits
   # for its ci.yml build in job cli-ready, on Linux: waiting here would hold
   # the only studio runner that the ci.yml run's own macOS jobs need.
   cli-ready:
@@ -204,7 +217,7 @@ jobs:
     needs: [plan, cli-ready]
     if: ${{ !cancelled() && needs.plan.outputs.macos == 'true' && needs.cli-ready.result != 'failure' }}
     runs-on: ${{ needs.plan.outputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || 'macos-15' }}
-    # Room to wait for a tag's or a pull request's own build first.
+    # Room to wait for a candidate's or a pull request's own build first.
     timeout-minutes: 330
     # Read-only cache token: the job saves no cache, and on the studio it
     # could not plant one.
@@ -357,7 +370,7 @@ jobs:
   # buttons without Option), plus the oracle test. One short job, no replay
   # and no CLI wait, so a pull request takes little macOS time (on the studio
   # for the owner's own pull requests, as job plan decides). A run that finds no macOS runner is not
-  # a merge blocker (doc/CI.md); the tag's full gui-matrix still runs.
+  # a merge blocker (doc/CI.md); the release candidate's full gui-matrix still runs.
   gui-webkit:
     name: gui-webkit (macOS, pull request)${{ needs.plan.outputs.macos_runner == 'studio' && ' (studio)' || '' }}
     needs: plan
@@ -394,9 +407,9 @@ jobs:
           retention-days: 14
 
   # Windows: the installed app (NSIS, silent, per user) with its bundled CLI,
-  # through msedgedriver. A tag run installs that tag's windows.yml build;
-  # otherwise the release (ci.yml and windows.yml build no Windows
-  # installer for a branch).
+  # through msedgedriver. A candidate run installs its commit's windows.yml
+  # release candidate build; otherwise a gui_dry_run dispatch of the branch,
+  # else the release.
   gui-windows:
     needs: plan
     if: needs.plan.outputs.windows == 'true'
@@ -424,7 +437,8 @@ jobs:
           if ($env:CACHED -eq 'true' -and (Test-Path "$env:USERPROFILE\.cargo\bin\tauri-driver.exe")) { exit 0 }
           cargo install tauri-driver --version 2.1.0 --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      # A tag: its windows.yml build. Otherwise windows.yml builds no installer
+      # A candidate: its commit's windows.yml release candidate (CLI_SHA,
+      # CLI_SHA_EVENT). Otherwise windows.yml builds no installer
       # (no pull_request trigger): a green gui_dry_run dispatch of windows.yml
       # on the branch is used when there is one, else the release; the job
       # summary names which ("source"). A pull request's Windows leg without
@@ -434,8 +448,8 @@ jobs:
         shell: bash
         env:
           CLI_SOURCE: ci
-          CLI_SHA: ${{ github.ref_type == 'tag' && github.sha || '' }}
-          CLI_REF: ${{ github.head_ref || inputs.cli_ref || github.ref_name }}
+          CLI_SHA: ${{ inputs.candidate && github.sha || '' }}
+          CLI_REF: ${{ github.head_ref || (inputs.candidate && github.ref_name) || inputs.cli_ref || github.ref_name }}
         run: |
           bash tools/fetch_test_cli.sh windows-gui "$RUNNER_TEMP/app"
           echo "### Windows app under test: $(grep '^source=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)" >> "$GITHUB_STEP_SUMMARY"
@@ -487,7 +501,7 @@ jobs:
           python test/spec/coverage.py --results 'results/gui-*/spec-*.json' \
             --pw-json 'results/gui-macos-*/**/replay-results.json' 'results/gui-macos-*/**/e2e-results.json' \
             --node-json 'results/gui-*/visibility-*.json' 'results/gui-*/**/visibility-*.json' \
-            ${{ (inputs.platforms || 'all') == 'all' && '--expect-gui-platforms linux-x64,windows-x64' || '' }} \
+            ${{ (inputs.candidate || (inputs.platforms || 'all') == 'all') && '--expect-gui-platforms linux-x64,windows-x64' || '' }} \
             --md coverage.md --json coverage.json --check
           rc=$?
           sed -n '1,80p' coverage.md >> "$GITHUB_STEP_SUMMARY"
@@ -500,3 +514,54 @@ jobs:
             coverage.md
             coverage.json
           retention-days: 30
+
+  # The GUI release gate (owner decision 2026-12-04, doc/CI.md): a candidate
+  # run passes only when every part of the matrix passed on this commit's own
+  # candidate builds: gui-replay (the oracle, the real-output replay and the
+  # e2e suite in Chromium and WebKit on macOS), gui-linux (the real app with
+  # the candidate's CLI, the oracle), gui-windows (the candidate's installer)
+  # and the coverage report. Its receipt, gui-release-gate, is what ci.yml's
+  # job gui-gates accepts before a release is published
+  # (.github/scripts/wait-release-gates.sh gui).
+  release-gate:
+    name: gui release gate
+    needs: [plan, gui-replay, gui-linux, gui-windows, coverage]
+    if: ${{ !cancelled() && inputs.candidate }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every part of the matrix passed
+        env:
+          RESULTS: >-
+            plan=${{ needs.plan.result }} gui-replay=${{ needs.gui-replay.result }} gui-linux=${{ needs.gui-linux.result }}
+            gui-windows=${{ needs.gui-windows.result }} coverage=${{ needs.coverage.result }}
+          MODE: ${{ needs.plan.outputs.mode }}
+        run: |
+          set -u
+          echo "$RESULTS (mode $MODE)"
+          [ "$MODE" = full ] || { echo "::error::mode $MODE, not full: no release gate"; exit 1; }
+          for r in $RESULTS; do
+            [ "${r#*=}" = success ] || { echo "::error::${r%%=*} was ${r#*=}: the GUI release gate fails"; exit 1; }
+          done
+      - name: The receipt
+        env:
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
+          CLI_SHA: ${{ env.CLI_SHA }}
+        run: |
+          set -euo pipefail
+          tree=$(gh api "repos/$REPO/git/commits/$SHA" --jq '.tree.sha')
+          mkdir -p gate
+          jq -n --arg tree "$tree" --arg commit "$SHA" --arg cli "$CLI_SHA" --argjson run "$RUN" --argjson att "$ATTEMPT" \
+            --arg ref "$GITHUB_REF" '{tree: $tree, commit: $commit, cli_sha: $cli, run: $run, run_attempt: $att, ref: $ref}' > gate/gates.json
+          cat gate/gates.json
+          echo "### GUI release gate passed: tree \`$tree\` (commit \`$SHA\`)" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: gui-release-gate
+          path: gate/gates.json
+          if-no-files-found: error
+          retention-days: 90

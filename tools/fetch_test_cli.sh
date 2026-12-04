@@ -16,6 +16,13 @@
 #             used, once it is published (RELEASE_WAIT minutes, default 240).
 # CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
 #             also on main, whose push run builds no installer).
+# CLI_SHA_EVENT  with CLI_SHA: workflow_dispatch takes that commit's release
+#             candidate run instead of a push or pull request run (gui-matrix.yml
+#             dispatched with candidate=true, the GUI release gate; doc/CI.md):
+#             a trusted producer's dispatch run whose "release candidate" job
+#             passed. Newest first, a dispatch whose candidate job already ended
+#             otherwise (skipped: no gui_full_payload; failed) is passed over;
+#             the run taken is checked again once it has finished.
 # CLI_FIND_ONLY  non-empty: wait for and name the build (run=), download
 #             nothing.
 # CLI_NO_WAIT non-empty, with CLI_SHA: take the run only if it has already
@@ -64,11 +71,30 @@ OWNER=${OWNER:-${GITHUB_REPOSITORY_OWNER:-${REPO%%/*}}}
 SAME_REPO="(.head_repository.full_name == \"$REPO\")"
 TRUSTED="($SAME_REPO and .actor.login == \"$OWNER\" and .triggering_actor.login == \"$OWNER\" and (.event == \"push\" or .event == \"workflow_dispatch\" or .event == \"pull_request\"))"
 SHA_OK=false
-if [ -n "${CLI_SHA:-}" ]; then
+case "${CLI_SHA_EVENT:-}" in
+  ""|workflow_dispatch) ;;
+  *) echo "fetch_test_cli.sh: CLI_SHA_EVENT must be empty or workflow_dispatch, not '$CLI_SHA_EVENT'" >&2; exit 2 ;;
+esac
+if [ -n "${CLI_SHA:-}" ] && [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ]; then
+  SHA_OK="(.head_sha == \"$CLI_SHA\" and .event == \"workflow_dispatch\" and $TRUSTED)"
+elif [ -n "${CLI_SHA:-}" ]; then
   SHA_OK="(.head_sha == \"$CLI_SHA\" and (.event == \"push\" or .event == \"pull_request\")"
   if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then SHA_OK="$SHA_OK and $SAME_REPO"; fi
   SHA_OK="$SHA_OK)"
 fi
+# rc_job <run id>: the conclusion of the run's "release candidate" job (latest
+# attempt), "pending" while it has none, "none" when the run has no such job.
+rc_job() {
+  gh api "repos/$REPO/actions/runs/$1/jobs?per_page=100&filter=latest" \
+    -q '([.jobs[] | select(.name == "release candidate")][0]) as $j | if $j == null then "none" else ($j.conclusion // "pending") end' 2>/dev/null \
+    || echo pending
+}
+# A candidate fetch: the run must be a release candidate whose job passed.
+check_candidate() {
+  [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ] || return 0
+  local c; c=$(rc_job "$1")
+  [ "$c" = success ] || { echo "::error::$WF run $1 of ${CLI_SHA:-?} is no passed release candidate (its \"release candidate\" job: $c)" >&2; return 1; }
+}
 mkdir -p "$DEST"
 out() {
   echo "$1"
@@ -91,8 +117,17 @@ find_run() {
   if [ -n "${CLI_SHA:-}" ]; then
     # CLI_NO_WAIT: one look, no polling (see below).
     for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo 60)"); do
-      id=$(gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f head_sha="$CLI_SHA" ${CLI_RUN_BRANCH:+-f branch="$CLI_RUN_BRANCH"} -F per_page=10 \
-           -q "[.workflow_runs[] | select($SHA_OK)][0].id // empty" || true)
+      if [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ]; then
+        # Newest first; pass over a dispatch whose candidate job already ended otherwise.
+        id=""
+        for cand in $(gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f head_sha="$CLI_SHA" ${CLI_RUN_BRANCH:+-f branch="$CLI_RUN_BRANCH"} -F per_page=10 \
+                        -q ".workflow_runs[] | select($SHA_OK) | .id" || true); do
+          case "$(rc_job "$cand")" in success|pending) id=$cand; break ;; esac
+        done
+      else
+        id=$(gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f head_sha="$CLI_SHA" ${CLI_RUN_BRANCH:+-f branch="$CLI_RUN_BRANCH"} -F per_page=10 \
+             -q "[.workflow_runs[] | select($SHA_OK)][0].id // empty" || true)
+      fi
       [ -n "$id" ] && break
       [ -n "${CLI_NO_WAIT:-}" ] || sleep 30
     done
@@ -127,10 +162,12 @@ find_run() {
       local cs
       cs=$(gh run view "$id" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) || cs=""
       [ "$cs" = "completed success" ] || { echo "$WF run $id of ${CLI_SHA:0:10} is '$cs', not a finished green run (CLI_NO_WAIT; re-run this job once it is)" >&2; return 1; }
+      check_candidate "$id" || return 1
       echo "$id"; return 0
     fi
     echo "waiting for $WF run $id of ${CLI_SHA:0:10}" >&2
     gh run watch "$id" -R "$REPO" --interval 60 --exit-status >/dev/null || { echo "$WF run $id of ${CLI_SHA:0:10} failed" >&2; return 1; }
+    check_candidate "$id" || return 1
     echo "$id"
     return 0
   fi
@@ -176,6 +213,7 @@ case "${CLI_RUN_ID:-}" in
     ok=$(gh api "repos/$REPO/actions/runs/$CLI_RUN_ID" \
          -q "select(.path == \".github/workflows/$WF\" and .status == \"completed\" and .conclusion == \"success\" and ($TRUSTED or $SHA_OK)) | .id" 2>/dev/null) || ok=""
     [ "$ok" = "$CLI_RUN_ID" ] || { echo "::error::$WF run $CLI_RUN_ID is not a finished green run of a trusted producer${CLI_SHA:+ of $CLI_SHA}" >&2; exit 1; }
+    check_candidate "$CLI_RUN_ID" || exit 1
     PINNED_RUN=$CLI_RUN_ID ;;
 esac
 if [ -n "${CLI_FIND_ONLY:-}" ] && { [ "$SRC" != ci ] || [ -z "$ART" ]; }; then
