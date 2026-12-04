@@ -518,9 +518,9 @@ under "Other analyses" there.
 | Isobaric reporters (global) | `tmt_pseudo_filter` | TMT pseudo-tag filter | Advanced (all) |  |
 | Isobaric reporters (global) | `tmt_reporter_filter` | TMT reporter filter | Advanced (all) |  |
 | Modifications (global) | `variable_modifications` | Variable modifications | Settings (W5); Advanced (W1, W2, W3, W4, W6, W7) |  |
-| not in the form | `alkylation_alias_budget` | Alkylation alias budget | hidden: experimental command-line option of the database-free alkylation call (development result only) |  |
-| not in the form | `alkylation_immonium_gate` | Alkylation immonium gate | hidden: experimental command-line option of the database-free alkylation call (development result only) |  |
-| not in the form | `alkylation_resolved_alias` | Alkylation resolved alias | hidden: experimental command-line option of the database-free alkylation call (development result only) |  |
+| not in the form | `alkylation_alias_budget` | Alkylation alias budget | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
+| not in the form | `alkylation_immonium_gate` | Alkylation immonium gate | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
+| not in the form | `alkylation_resolved_alias` | Alkylation resolved alias | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
 | not in the form | `data_paths` | Data paths | hidden: capability check for the app; prints JSON and exits |  |
 | not in the form | `debug` | Debug | hidden: TOPP boilerplate |  |
 | not in the form | `dump_spectrum` | Dump spectrum | hidden: spectrum dump for programs; prints JSON lines and exits |  |

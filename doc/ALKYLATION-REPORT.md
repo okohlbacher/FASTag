@@ -808,9 +808,10 @@ the rows of `alkylation_call`, with the votes in place of the binned spectra:
 |---|---|---|
 | `-alkylation_tags_out <tsv>` | off | the report; refused with `-stream`, guarded against overwriting inputs and other outputs |
 | `-alkylation_min_spectra`, `-alkylation_min_share` | 10, 0.6 | shared with `-alkylation_out` |
-| `-alkylation_alias_budget <kappa>` | 0 (off) | opt-in, development result only: the run-level alias budget below |
+| `-alkylation_alias_budget <kappa>` | 0 (off) | opt-in, experimental (held-out test passed 2026-12-05, not a default): the run-level alias budget below |
+| `-alkylation_resolved_alias <on\|off>`, `-alkylation_immonium_gate <rho>` | off, 0 | opt-in, experimental: the last section |
 
-## `-alkylation_alias_budget` (opt-in; development result, no held-out test)
+## `-alkylation_alias_budget` (opt-in, experimental; held-out results at the end of the next section)
 
 **Why.** With format 4 the tags almost never call Carbamidomethyl or
 Propionamide: a vote whose C edge the exact alias (C + G, A + C) reads as well
@@ -921,7 +922,7 @@ lose share to alias rejections (7 to 18 % of their readings: a chance peak at an
 A + C or S + S middle position) or vote little; the NEM runs abstain under
 format 4 (N + N: the N immonium ion), independently of this option.
 
-## `-alkylation_resolved_alias` and `-alkylation_immonium_gate` (opt-in; development results, no held-out test)
+## `-alkylation_resolved_alias` and `-alkylation_immonium_gate` (opt-in, experimental; held-out results below)
 
 **Resolved alias (`-alkylation_resolved_alias on`).** Format 4 lets a vote whose
 C edge a pair alias also reads count only when the pair's own immonium ions
@@ -963,4 +964,31 @@ with no other new call. Together with `-alkylation_alias_budget 0.5` the calls a
 those of the budget plus these NEM calls. `-alkylation_immonium_gate 0.15` on top
 vetoes no call (71 pass, 10 not assessable, among them the timsTOF runs); at 0.3
 before the F/Y check it vetoed 3 timsTOF CAM runs and 2 Orbitrap CAM runs with
-CAM immonium rates 0.18 and 0.24.
+CAM immonium rates 0.18 and 0.24. With the seeable test of the review fix (a peak
+below the ion's window, December 2026) the calls are the same; 70 pass, 11 not
+assessable.
+
+**Held-out results (preregistered; Thermo high-resolution DDA runs of public
+projects FASTag had not seen; truth from the PRIDE record; `-tag_length 4
+-extension 6 -fixed_modifications "" -fragment_tolerance 20 ppm`).**
+
+- *alkdbfree2* (2026-12-02, 69 runs; acceptance branch `prereg/alkdbfree2`):
+  `-alkylation_alias_budget 0.5` 20 of 22 calls right, 0 -> 10 right CAM /
+  Propionamide calls, no call against another truth; failed only the margin
+  (Wilson lower end 0.722 < 0.75). The resolved alias: 0 -> 2 of 7 NEM runs
+  (needed +4), failed. The gate (old seeable test): harmless, but it vetoed one
+  right MMTS call.
+- *alkdbfree3* (2026-12-05, 104 runs: CAM 40, Propionamide 19, NEM 5, MMTS 20,
+  none 20; `prereg/alkdbfree3`): the alias budget **passed**: right CAM /
+  Propionamide calls 0 -> 30 (25 of 40 CAM runs, 5 of 19 Propionamide runs), 47
+  of 49 calls right (0.959, Wilson lower end 0.863); its two wrong calls were a
+  purified MMTS-blocked protein called CAM and a Propionamide-annotated run whose
+  spectra read CAM (351 CAM votes, CAM immonium ion in 0.75 of its readings).
+  The resolved alias was inconclusive (5 NEM runs; 3 called right, no false NEM
+  call in 104 runs). The gate (0.15, on budget + resolved alias) lost no right
+  call, kept all 13 right MMTS calls and removed one wrong call (the MMTS run:
+  CAM immonium ion in 0 of 36 readings).
+
+All three stay opt-in and experimental; a default change of the budget (e.g. in
+Characterize) is the owner's decision. Without these options every output is
+unchanged.
