@@ -424,10 +424,12 @@ the steps redirected into the run's `tmp/`. Steps and their results
    guard and the mzPeak validator;
 6. **signing**: a throwaway self-signed code-signing identity (made at the
    start, never in a keychain of the account) through the workflow's own
-   import step into a job keychain, the hardened-runtime codesign of the
-   bundle and the signed CLI's .raw read, the keychain clean-up step; then
-   the account's search list and default keychain must equal what they were
-   before, and no job keychain may be left;
+   import step into a job keychain, the codesign of the bundle (without
+   `--options runtime`: a self-signed identity has no Team ID, and the
+   hardened runtime's library validation then refuses every dylib) and the
+   signed CLI's .raw read, the keychain clean-up step; then the account's
+   search list and default keychain must equal what they were before, and
+   no job keychain may be left;
 7. **desktop app**: npm ci, the notices, `npm run tauri build` signed with
    the throwaway identity and `APPLE_CERTIFICATE` empty (the Tauri
    "failed to import keychain certificate" problem), the ULMO dmg, its

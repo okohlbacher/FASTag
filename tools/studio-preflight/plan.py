@@ -56,6 +56,13 @@ rm -rf "$d"; echo "got=false" >> "$GITHUB_OUTPUT"; echo "::warning::no pinned pr
     # its save) counts as pinned for the preflight only, so a second run
     # does not build an unpinned OpenMS again. A real pin is checked as is.
     "Check the restored OpenMS against its pin": {"trusted_cache": True},
+    # A self-signed identity has no Team ID, and the hardened runtime's
+    # library validation refuses every dylib of a process without one
+    # ("mapping process and mapped file (non-platform) have different Team
+    # IDs"). The real Developer ID has one; the preflight signs the CLI
+    # without --options runtime (identity lookup in the job keychain, every
+    # Mach-O, the entitlements and the signed CLI's .raw read still run).
+    "Codesign FASTag with Developer ID + hardened runtime (macOS)": {"sub": [["--options runtime ", ""]]},
     # Unsigned dmg path: signing the dmg is the notarization path (Apple).
     "Recompress the desktop app's dmg as ULMO, sign, notarize, staple (macOS)": {"env": {"SIGNED": "false"}},
 }

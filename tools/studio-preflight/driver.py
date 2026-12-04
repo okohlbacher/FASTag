@@ -472,9 +472,13 @@ class Driver:
             else:
                 if "run" in ov:
                     step = dict(step, run=ov["run"], shell=ov.get("shell", step.get("shell")))
+                for a, b in ov.get("sub", []):
+                    if a not in step["run"]:
+                        raise ExprError("override for %r: %r is no longer in the step" % (name, a))
+                    step = dict(step, run=step["run"].replace(a, b))
                 rc, outputs, note = self.shell_step(step, env, log)
-                if "run" in ov and rc == 0 and not note:
-                    note = "preflight variant of the step (no GitHub API)"
+                if ("run" in ov or "sub" in ov) and rc == 0 and not note:
+                    note = "preflight variant of the step (plan.py OVERRIDES)"
         except ExprError as e:
             self.record(group, name, "FAIL", time.time() - t0, "unsupported expression: %s" % e)
             return
