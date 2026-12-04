@@ -361,6 +361,10 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
      For example: `gh run view <run> --job <job> --log | grep -E 'tree=|Cache saved|Unable to reserve'`.
   3. Add the four lines in one pull request; its `OpenMS pins` job passes when every key is pinned. 1.18.0's
      pins: commit 7b48404e (main run 46987422299) and, for Windows, main run 46987422230, job "windows-x64 build".
+     685e029019's: Linux from main run 47198530851 (jobs "linux-x64" and "linux-arm64"), Windows from 47198530917
+     ("windows-x64 build"), both at aa664c91; macOS from 47274146965 ("macos-arm64 build") at 72e0cf02, after the
+     Studio's OpenMS build was fixed (#231). `gh run view --log` needs a finished run; for a job of a running one,
+     `gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<job>/logs`.
   The next main push then uploads the pinned installs to the deps release (`deps-openms-<8 hex>`), and every later
   job restores or fetches them instead of compiling OpenMS (about an hour; 90 minutes on Windows).
 - **Moving the pin.** Change `OPENMS_REF` in both workflows, BUILDING.md, README and BOM.md. The comment of
