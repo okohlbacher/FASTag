@@ -1,0 +1,71 @@
+pxd	class	decision	reason
+PXD006732	MMTS	excluded	MMTS only as search setting, no preparation statement
+PXD001847	MMTS	excluded	MMTS only as search setting, no preparation statement
+PXD071225	MMTS	eligible	-
+PXD033717	MMTS	eligible	-
+PXD054535	MMTS	eligible	-
+PXD007916	MMTS	eligible	-
+PXD005210	MMTS	excluded	MMTS only as search setting, no preparation statement
+PXD017092	MMTS	eligible	-
+PXD005184	MMTS	eligible	-
+PXD013640	MMTS	eligible	-
+PXD058325	MMTS	eligible	-
+PXD020956	MMTS	eligible	-
+PXD064511	MMTS	eligible	-
+PXD046331	MMTS	eligible	-
+PXD036324	MMTS	excluded	MMTS only as search setting, no preparation statement
+PXD036534	MMTS	excluded	alkylation reagent not stated in preparation (MMTS only in search)
+PXD018918	MMTS	eligible	-
+PXD001304	MMTS	eligible	-
+PXD006178	MMTS	excluded	alkylation reagent not stated in preparation (MMTS only in search)
+PXD064872	MMTS	eligible	-
+PXD016985	MMTS	excluded	MMTS only as search setting, no preparation statement
+PXD067028	MMTS	eligible	-
+PXD039922	MMTS	eligible	-
+PXD042662	MMTS	eligible	-
+PXD001409	MMTS	excluded	MMTS only as search setting, no preparation statement
+PXD045880	MMTS	eligible	-
+PXD001185	MMTS	excluded	MMTS only in iTRAQ search setting; label-free arm searched with CAM fixed
+PXD044230	MMTS	eligible	-
+PXD033105	MMTS	excluded	MMTS only as variable search setting (biotin switch), no preparation statement
+PXD024912	MMTS	eligible	-
+PXD059643	MMTS	eligible	-
+PXD035834	MMTS	excluded	MMTS only as search setting, no preparation statement
+PXD043878	MMTS	excluded	MMTS only as search setting, no preparation statement
+PXD074741	MMTS	eligible	-
+PXD038615	MMTS	excluded	crosslinking only; MMTS only as search setting
+PXD074375	NONE	excluded	CAM searched as fixed; crosslinked purified complex without cysteine
+PXD028985	NONE	eligible	-
+PXD041227	NONE	eligible	-
+PXD018542	NONE	eligible	-
+PXD017130	NONE	excluded	sample source and HLA isolation not described
+PXD037837	NONE	eligible	-
+PXD045265	NONE	excluded	PEAKS PTM search with all built-in mods (C alkylations searched); glutathionylation
+PXD018543	NONE	eligible	-
+PXD042241	NONE	eligible	-
+PXD056316	NONE	excluded	propionamide searched; purified protein (BSA) 2DE
+PXD034788	NONE	excluded	sample source and HLA isolation not described
+PXD019774	NONE	excluded	PEAKS pan-PTM search (650 mods, C alkylations searched)
+PXD024212	NONE	eligible	-
+PXD041804	NONE	eligible	-
+PXD008500	NONE	eligible	-
+PXD038663	NONE	eligible	-
+PXD045000	NONE	eligible	-
+PXD018540	NONE	eligible	-
+PXD071022	NONE	eligible	-
+PXD065200	NONE	excluded	covalent cysteine drug adduct searched (benzylpenicillin on Cys)
+PXD017154	NONE	eligible	-
+PXD029882	NONE	eligible	-
+PXD082532	NONE	excluded	NEM alkylation in lysis buffer (NEM searched)
+PXD022191	NONE	excluded	synthetic peptides
+PXD027182	NONE	eligible	-
+PXD022629	NONE	eligible	-
+PXD007860	NONE	eligible	-
+PXD041578	NONE	eligible	-
+PXD046853	NONE	eligible	-
+PXD017918	NONE	eligible	-
+PXD063219	NONE	eligible	-
+PXD026068	NONE	eligible	-
+PXD004233	NONE	eligible	-
+PXD069965	NONE	eligible	-
+PXD029567	NONE	excluded	PEAKS PTM open search (C alkylations among searched mods)

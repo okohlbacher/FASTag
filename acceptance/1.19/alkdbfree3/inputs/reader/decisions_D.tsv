@@ -1,0 +1,26 @@
+pxd	class	decision	reason
+PXD001008	MMTS	eligible	-
+PXD068077	MMTS	eligible	-
+PXD055376	MMTS	excluded	MMTS but CAM searched (contradiction)
+PXD012203	MMTS	eligible	-
+PXD001069	MMTS	eligible	-
+PXD027184	MMTS	eligible	-
+PXD039979	MMTS	eligible	-
+PXD021781	MMTS	eligible	-
+PXD080593	MMTS	eligible	-
+PXD014419	MMTS	eligible	-
+PXD072764	MMTS	eligible	-
+PXD044960	MMTS	eligible	-
+PXD005804	MMTS	eligible	-
+PXD041552	MMTS	excluded	acyl-RAC MMTS block, CAM searched (contradiction)
+PXD042571	MMTS	eligible	-
+PXD051155	MMTS	excluded	MMTS only in search settings, no preparation statement
+PXD006747	MMTS	excluded	MMTS only in search settings, no preparation statement
+PXD064412	MMTS	eligible	-
+PXD061621	MMTS	eligible	-
+PXD016023	MMTS	eligible	-
+PXD029340	MMTS	eligible	-
+PXD031395	MMTS	eligible	-
+PXD020450	MMTS	eligible	-
+PXD008805	MMTS	eligible	-
+PXD033233	MMTS	eligible	-

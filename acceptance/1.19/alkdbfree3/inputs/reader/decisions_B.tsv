@@ -1,0 +1,82 @@
+pxd	class	decision	reason
+PXD023920	PROP	eligible	-
+PXD028575	PROP	eligible	-
+PXD038307	PROP	excluded	no acrylamide prep statement; CAM fixed for phospho search
+PXD031216	PROP	eligible	-
+PXD043864	PROP	eligible	-
+PXD047785	PROP	eligible	-
+PXD008341	PROP	excluded	only search setting, no alkylation in prep
+PXD018520	PROP	eligible	-
+PXD008647	PROP	excluded	GASP by reference only, no alkylation reagent named
+PXD045135	PROP	eligible	-
+PXD047013	PROP	eligible	-
+PXD054049	PROP	eligible	-
+PXD023732	PROP	eligible	-
+PXD009603	PROP	excluded	two workflows (FASP/CAM, GASP/propionamide); GASP gel matrix only
+PXD002228	PROP	excluded	only variable search setting, no alkylation in prep
+PXD058525	PROP	eligible	-
+PXD049985	PROP	excluded	acrylamide but CAM fixed (contradiction)
+PXD047751	PROP	eligible	-
+PXD021084	PROP	eligible	-
+PXD037190	PROP	eligible	-
+PXD040180	PROP	excluded	only variable search setting, no alkylation in prep
+PXD022356	PROP	eligible	-
+PXD037502	PROP	eligible	-
+PXD033711	PROP	eligible	-
+PXD065451	PROP	excluded	acrylamide but CAM static (contradiction)
+PXD070711	PROP	eligible	-
+PXD023516	PROP	eligible	-
+PXD061285	PROP	excluded	no alkylation in prep; CAM and propionamide variable only
+PXD026623	PROP	eligible	-
+PXD025080	PROP	excluded	acrylamide but CAM fixed (contradiction)
+PXD061406	PROP	excluded	only variable search setting, no alkylation in prep
+PXD005908	PROP	excluded	acrylamide only as gel matrix (GASP), no alkylation step
+PXD042398	PROP	eligible	-
+PXD007994	PROP	eligible	-
+PXD043403	PROP	eligible	-
+PXD002409	PROP	eligible	-
+PXD047158	PROP	eligible	-
+PXD027178	PROP	excluded	acrylamide but CAM fixed (contradiction)
+PXD025982	PROP	eligible	-
+PXD046258	NEM	excluded	NEM block but MaxQuant default search (CAM fixed)
+PXD071015	NEM	excluded	persulfide assay, several C reagents (NEM/biotin/CAM)
+PXD011802	NEM	excluded	NEM in IP buffer, chloroacetamide alkylation
+PXD030735	NEM	excluded	NEM in lysis buffer (inhibitor); CAM fixed
+PXD015537	NEM	excluded	only search setting, no NEM in prep
+PXD012736	NEM	excluded	ABE switch assay (NEM then biotin)
+PXD043880	NEM	excluded	NEM in extraction buffer but CAM fixed (contradiction)
+PXD022924	NEM	excluded	NEM only in lysis/wash buffer as inhibitor, no alkylation step
+PXD009592	NEM	eligible	-
+PXD040206	NEM	excluded	NEM in lysis buffer (inhibitor); CAM fixed
+PXD050368	NEM	excluded	no NEM in prep (search only); purified protein
+PXD037698	NEM	excluded	isotope-coded NEM/d5-NEM labelling
+PXD017231	NEM	excluded	ABE switch assay (NEM then biotin)
+PXD017464	NEM	excluded	NEM then BIAM (iodoacetyl-biotin) switch
+PXD010970	NEM	eligible	-
+PXD020128	NEM	excluded	in-gel alkylation plus NEM; CAM fixed
+PXD010938	NEM	excluded	iodoTMT labelling (NEM block then iodoTMT)
+PXD014355	NEM	excluded	ABE switch assay (biotin-HPDP)
+PXD013833	NEM	excluded	NEM then biotin-HPDP switch assay
+PXD050224	NEM	excluded	NEM as DUB inhibitor, alkylation not stated
+PXD056103	NEM	excluded	only search setting, no NEM in prep
+PXD072854	NEM	excluded	NEM in extraction buffer, chloroacetamide alkylation
+PXD029879	NEM	eligible	-
+PXD004628	NEM	excluded	only search setting, no NEM in prep
+PXD029624	NEM	eligible	-
+PXD063019	NEM	eligible	-
+PXD051840	NEM	excluded	non-reduced disulfide crosslink search (pLink)
+PXD035285	NEM	excluded	sample source not described, no database search
+PXD013588	NEM	excluded	two C reagents (dimedone, NEM); purified protein
+PXD043619	NEM	eligible	-
+PXD027965	NEM	excluded	NEM then iodoTMT switch
+PXD074925	NEM	excluded	NEM in lysis buffer (inhibitor); CAM fixed
+PXD036558	NEM	excluded	NEM then biotin-HPDP switch assay
+PXD074382	NEM	excluded	NEM then IA-DTB probe
+PXD059503	NEM	excluded	NEM vs C6-CPT labelling (two C reagents)
+PXD026791	NEM	excluded	NEM in lysis buffer (inhibitor), alkylation not stated
+PXD025286	NEM	excluded	ABE switch assay (biotin-HPDP)
+PXD016580	NEM	excluded	only search setting, no NEM in prep
+PXD020478	NEM	excluded	NEM in lysis buffer, iodoacetamide alkylation
+PXD021661	NEM	eligible	-
+PXD066561	NEM	eligible	-
+PXD062781	NEM	excluded	NEM in extraction buffer; disulfide crosslink search

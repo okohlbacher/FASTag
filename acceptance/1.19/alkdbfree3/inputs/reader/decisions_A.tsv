@@ -1,0 +1,61 @@
+pxd	class	decision	reason
+PXD055637	CAM	eligible	-
+PXD065751	CAM	eligible	-
+PXD083351	CAM	eligible	-
+PXD045223	CAM	eligible	-
+PXD054760	CAM	eligible	-
+PXD009659	CAM	eligible	-
+PXD071840	CAM	eligible	-
+PXD079700	CAM	eligible	-
+PXD052070	CAM	eligible	-
+PXD061097	CAM	eligible	-
+PXD076857	CAM	excluded	crosslinking-only (XL-MS, pLink2)
+PXD023252	CAM	eligible	-
+PXD042365	CAM	eligible	-
+PXD063535	CAM	eligible	-
+PXD066488	CAM	eligible	-
+PXD069527	CAM	excluded	chemoproteomics probe (thiohaloacetamide electrophiles, click enrichment); CAM only variable
+PXD045122	CAM	excluded	two C reagents (NEM-IAM labelling)
+PXD044379	CAM	eligible	-
+PXD046084	CAM	eligible	-
+PXD045362	CAM	eligible	-
+PXD020079	CAM	excluded	mixed workflows: immunopeptidome only 0.2 mM IAA in lysis, no fixed C mod
+PXD072931	CAM	eligible	-
+PXD068694	CAM	eligible	-
+PXD068574	CAM	eligible	-
+PXD062452	CAM	eligible	-
+PXD073794	CAM	excluded	crosslinking-only (XL-MS, BS3 H12/D12, pLink)
+PXD083450	CAM	eligible	-
+PXD070730	CAM	eligible	-
+PXD024045	CAM	eligible	-
+PXD065411	CAM	eligible	-
+PXD047499	CAM	eligible	-
+PXD055740	CAM	eligible	-
+PXD007596	CAM	excluded	immunopeptidome: IAA only 0.2 mM in lysis buffer; proteome alkylation not stated
+PXD066477	CAM	eligible	-
+PXD050599	CAM	eligible	-
+PXD005231	CAM	excluded	immunopeptidome: IAA only 0.2 mM in lysis buffer, no alkylation step
+PXD044729	CAM	eligible	-
+PXD005013	CAM	eligible	-
+PXD009830	CAM	eligible	-
+PXD071366	CAM	eligible	-
+PXD069398	CAM	eligible	-
+PXD062859	CAM	eligible	-
+PXD069826	CAM	eligible	-
+PXD055902	CAM	eligible	-
+PXD067550	CAM	eligible	-
+PXD057177	CAM	excluded	BP-adduct immunopeptidome + synthetic peptides; CAM not searched
+PXD067574	CAM	eligible	-
+PXD056167	CAM	eligible	-
+PXD068142	CAM	eligible	-
+PXD072296	CAM	eligible	-
+PXD076181	CAM	eligible	-
+PXD077298	CAM	eligible	-
+PXD022865	CAM	eligible	-
+PXD076029	CAM	eligible	-
+PXD065621	CAM	eligible	-
+PXD058417	CAM	excluded	two C reagents (NEM block, then CAA; acyl-biotin exchange)
+PXD050893	CAM	eligible	-
+PXD073650	CAM	eligible	-
+PXD043863	CAM	eligible	-
+PXD073167	CAM	eligible	-

@@ -1,0 +1,8 @@
+runs 191 rc!=0 0
+old verdicts {'pass': 71, 'no_reagent_call': 110, 'not_assessable': 10}
+new verdicts {'pass': 70, 'no_reagent_call': 110, 'not_assessable': 11}
+transitions {('pass', 'pass'): 70, ('no_reagent_call', 'no_reagent_call'): 110, ('pass', 'not_assessable'): 1, ('not_assessable', 'not_assessable'): 10}
+borg_ho__PXD018027__WT_GluLac_Cell_Wall_3 | Carbamidomethyl | Carbamidomethyl | Carbamidomethyl | Carbamidomethyl | ('pass', '22') | ('not_assessable', '19') | ('0.565', '23')
+rate change (new-old) of called form, pass runs: n 71 median 0.0 min -0.10099999999999998 max 0.0
+seeable ratio new/old: median 1.0 min 0.8636363636363636
+reference share change: median -0.0020000000000000018 min -0.18700000000000006 max 0.0

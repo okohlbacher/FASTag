@@ -1,0 +1,741 @@
+=== CAM #1 PXD055637 | Changes in the proteome of patients with psoriasis associated with severe SARS-CoV2 | Q Exactive | single_reagent
+   Subsequent reduction, alkylation, and digestion of proteins were performed according to a previously described protocol [12] with minor modifications.
+   Briefly, the homogenized samples were treated with sodium deoxycholate (SDS) lysis, reduction and alkylation buffer pH 8.5, which contained 100 mM TRIS, 1% (w/v) SDS, 10 mM TCEP and 40 mM 2-chloroacetamide.
+   || Label-free protein quantification was performed using MaxQuant software (version 1.5.6.5), and a common contaminants database by the Andromeda search engine with cysteine carbamidomethylation set as a fixed modification.
+=== CAM #2 PXD065751 | Bacterial extracellular vesicles as recyclable nutrient reservoirs | Q Exactive HF-X | single_reagent
+   Subsequently, the accumulated and not size-separated single protein band per sample was cut out, reduced (50 mM dithiothreitol), alkylated (55 mM chloroacetamide), and digested overnight with trypsin (Trypsin Gold, mass spectrometry grade, Promega).
+   Trypsin/P was specified as a proteolytic enzyme, and carbamidomethylated cysteine was set as a fixed modification.
+=== CAM #3 PXD083351 | Alterations in Salmonella diarizonae proteome after exposure to human serumAlterations in Salmonella | Q Exactive HF | single_reagent
+   Briefly, 80 µg of samples were subjected to reduction, alkylation and digestion on centrifugal filters with 3 kDa molecular weight cut-off (VWR, Poland).
+   Samples were reduced with 10 mM TCEP (tris(2-carboxyethyl)phosphine, Thermo Scientific, USA) for 1 h in 55 °C and subsequently alkylated with 17 mM iodoacetamide (Thermo Scientific, USA) in 100 mM TEAB for 30 min.
+   The following static modifications were set as method parameters: TMT6plex / +229.163 Da (Any N-Terminus), Carbamidomethyl / +57.021 Da (C), TMT6plex / +229.163 Da (K);
+=== CAM #4 PXD045223 | The proteomic composition of constitutive heterochromatin in mouse tissues | Q Exactive | single_reagent
+   50 μg of each sample were reduced using 1 mM tris(2-carboxyethyl) phosphine (TCEP) and carbamidomethylated using 5.5 mM chloroacetamide.
+   Carbamidomethylation was set as a fixed modification, and methionine oxidation and lysine acetylation on the protein N-terminus were set as variable modifications.
+=== CAM #5 PXD054760 | The USP12/46 deubiquitinases protect integrins from ESCRT-mediated lysosomal degradation | timsTOF Pro,Q Exactive HF | single_reagent
+   The beads were washed three times with lysis buffer, once with PBS to remove detergent and then incubated in SDC buffer comprising of 1% sodium deoxycholate (SDC, Sigma), 40 mM 2-chloroacetamide (CAA, Sigma), 10 mM tris (2-carboxyethyl) phosphine (TCEP;
+   Cysteine carbamidomethylation was designated as a fixed modification, while methionine oxidation and N-terminal acetylation were considered variable modifications.
+=== CAM #6 PXD009659 | A survival mechanism controlled by cadherins and Dlg1 polarity complex inhibits Fas cell death recep | Q Exactive | single_reagent
+   For mass spectrometry analysis, protein extract were loaded on NuPAGE 4-12% bis-Tris acrylamide gels (Life Technologies) to stack proteins in a single band that was stained with Imperial Blue (Pierce, Rockford, IL) and cut from the gel.
+   This solution was replaced by 55 mM iodoacetamide in 100 mM ammonium bicarbonate pH 8.0 and the gel pieces were incubated for 30 min at room temperature in the dark.
+   The resulting alkylated gel pieces were dried at room temperature.
+   (iii) cysteine carbamidomethylation (+57.02146) as a fixed modification and methionine oxidation (+15.99491) and N-terminal acetylation (+42.0106) as variable modifications;
+=== CAM #7 PXD071840 | Skin protection against UVA induced changes in cells proteome and intercellular signaling by the 3-O | Q Exactive HF | single_reagent
+   Then, proteins were denatured by urea (8 M), reduced with 1,4-dithiothreitol (10 mM), and alkylated using iodoacetamide (50 mM).
+   Default settings were applied for mass tolerance (10 ppm), MS/MS mass tolerance (0.02 Da), missed cleavages (up to two) and dynamic modifications (cysteine carbamidomethylation, and methionine oxidation).
+=== CAM #8 PXD079700 | Proteomic identification of SBNO1-interacting proteins in mouse testis by SBNO1 co-immunoprecipitati | Q Exactive | single_reagent
+   Gel pieces were destained, dehydrated with acetonitrile, reduced with 10 mM DTT at 56 degrees C for 60 min, alkylated with 55 mM iodoacetamide at room temperature in the dark for 45 min, washed with ammonium bicarbonate and destaining solution, dehydrated and dried.
+   Search parameters:  - Enzyme: Trypsin - Maximum missed cleavages: 2 - Precursor mass tolerance: 10 ppm - Fragment mass tolerance: 0.02 Da - Fixed modification: Carbamidomethyl (C) - Variable modification: Oxidation (M) - Protein database: UniProt Mus musculus reference proteome, including common con
+=== CAM #9 PXD052070 | Acarbose Primarily Targets Intracellular GH97 Enzymes in Bacteroides to Impair Their Growth | Q Exactive | single_reagent
+   Briefly, the cysteines were reduced with 10 mM DTT (45 C for 30 min) and alkylated with 65 mM 2-Chloroacetamide, under darkness, for 30 min at room temperature.
+   carbamidimethylation of cysteine was considered fixed modification and oxidation of methionine, deamidation of aspergine and glutamine, variable modifications.
+=== CAM #10 PXD061097 | Proteomic analysis of triceps brachii muscle in FLExDUX4 mice | Q Exactive | single_reagent
+   Protein extraction and quantification  Muscle samples were ground in liquid nitrogen using the Cellcrusher (Cellcrusher, Cork, Ireland), then homogenized on ice in 10 volumes of 1 % Triton X-100 (v/v), 5 mM NEM, 5 mM EDTA, 50 mM Tris, pH 7.4 including phosphatase inhibitor and complete protease inhi
+   Samples were cooled to RT and chloroacetamide was added to each sample (20 mM final concentration) and incubated at 4 °C for 30 min.
+   Proteins were incubated at 37 °C for 15 min in UA buffer containing 100 mM dithiothreitol followed by incubation (20 min at 4 °C) protected from light in UA buffer containing 50 mM iodoacetamide.
+   180 μm bed width, 16 μm pillar length, 2.5 μm pillar diameter and 300 Å pore size grafted with C18 groups) using a 105-minute gradient, starting with 97.5% A (0.1% formic acid in water) and 2.5% B (79.9% ACN, 20% water, 0.1% formic acid) at a flow rate of 0.75 µL/min, increasing to 3% B at 1.0 min, 
+=== CAM #11 PXD076857 | Structure of Pex8 in complex with peroxisomal receptor Pex5 reveals its essential role in peroxisoma | Q Exactive Plus | single_reagent
+   Gel slices were dehydrated in 100% ethanol for 10 min at RT, followed by a reduction with 5 mM TCEP in 10 mM AmBic for 45 min at 56°C, and alkylation with 50 mM iodoacetamide (IAA), in 10 mM AmBic for 15 min at RT in the dark.
+   Oxidation of methionine was set as variable and carbamidomethylating of cysteine was treated as a fixed modification.
+=== CAM #12 PXD023252 | DDX5 promotes prostate cancer progression and activates DNA repair pathway | Q Exactive Plus | single_reagent
+   Mass spectrometry analysis The immunoprecipitated samples were loaded on NuPAGE™ 4–12% Bis–tris acrylamide gels according to the manufacturer’s instructions (Invitrogen, Life Technologies).
+   Protein containing bands were stained with Thermo Scientific Imperial Blue, cut from the gel, and following reduction and iodoacetamide alkylation, digested with high sequencing grade trypsin (Promega, Madison, WI, USA).
+=== CAM #13 PXD042365 | Secretome profiling of Artemisia absinthium extract loaded polymeric nanoparticles-treated MCF-7 and | Q Exactive | single_reagent
+   50 µg sample was reduced with 5 mM TCEP and further alkylated with 50 mM iodoacetamide.
+   Carbamidomethyl on cysteine as fixed modification, oxidation of methionine and acetylation N terminus both were considered as Variable modifications for database search.
+=== CAM #14 PXD063535 | Multi-omics and biochemical reconstitution reveal CDK7-dependent mechanisms controlling RNA polymera | Orbitrap Exploris 480 | single_reagent
+   Sample Preparation for Mass Spectrometry: Protein lysates were denatured, reduced and alkylated with 5%(w/v) SDS, 1% (w/v) sodium deoxycholate, 10 mM tris(2-carboxyethylphosphine) (TCEP), 40 mM 2-chloroacetamide, 50 mM Tris-HCl, pH 8.5, and boiled at 95°C for 10 minutes then incubated shaking at 200
+   Cysteine carbamidomethylation was considered a fixed modification, while methionine oxidation and protein N-terminal acetylation were searched as variable modifications.
+=== CAM #15 PXD066488 | Bacterial supplementation shapes honey bee gut microbiota, metabolism and proteome under controlled  | Q Exactive HF | single_reagent
+   To each sample, 105 µL of 50 mM ammonium bicarbonate was added, and proteins were reduced with 0.5 M dithiothreitol at 56°C for 20 min and alkylated with 0.5 M iodoacetamide for 15 min in the dark at room temperature.
+=== CAM #16 PXD069527 | Thiohaloacetamide electrophiles proteomics - peptide-directed tests on HEK lysates | Q Exactive HF | single_reagent
+   The peptides were reduced with 5 µl of 1 M DTT (30 minutes incubation at 37°C), followed by 25 µl of 0.8 M iodoacetamide + 40 minutes incubation in the dark, followed by 20 µl of 1 M DTT to neutralize the rest of the iodoacetamide.
+   MSfragger 4.3 and IonQuant 1.11.11, with carbamidomethyl as a variable modification on cysteine (up to 3 instances), and both the Oxo adduct and the Thio adducts as variable modifications on cysteine, lysine, histidine and tyrosine (up to one instance)
+=== CAM #17 PXD045122 | Cdc48’s interactions play a role in the cellular oxidative response in an aging-dependent manner | Q Exactive Plus,Q Exactive HF | single_reagent
+   This process was repeated three times, with flow-through discarded, after which samples were incubated in the dark for 60 minutes with 0.5M iodoacetamide (IAM) and urea buffer (final iodoacetamide concentration of 0.05M), under constant agitation (350 RPM, 25°C).
+   For cysteine-labeling, samples were treated with 0.005M TCEP following IAM incubation, for 60 minutes under constant agitation (350 RPM, 25°C).
+   This was then followed by treatment with N-ethylmaleimide (NEM) in Urea buffer (final NEM concentration of 0.05M), incubated for 60 minutes under constant agitation (350 RPM, 25°C), before continuing with the wash stages as described above.
+   For NEM-IAM labeling, samples were prepared using co-immunoprecipitation method as previously described (growing only 5mL of yeast), followed by modified FASP protocol.
+   All buffers for both co-IP and FASP were first placed in an anaerobic chamber to reduce oxidation during sample preparation.
+   Samples were washed twice more with urea and then treated with 0.05M NEM.
+   Carbamidomethylation was set as a fixed modification, and methionine oxidation was set as a variable modification.
+   For NEM-IAM labeling, peptide identification, quantification, and spectrum visualization was done using Proteome Discoverer (Thermo Fisher Scientific), identifying all peptides containing the cysteine residue of interest.
+=== CAM #18 PXD044379 | The ER-SURF pathway uses ER-mitochondria contact sites for protein targeting to mitochondria | Q Exactive HF | single_reagent
+   Proteins were digested with 0.4 µg of sequencing grade modified trypsin (Promega, #V5111) in 40 µl Hepes/NaOH, pH 8.4 in the presence of 1.25 mM TCEP and 5 mM chloroacetamide (Sigma-Aldrich, #C0267) overnight at room temperature.
+   Proteins were digested with 0.4 µg of sequencing grade modified trypsin (Promega, #V5111) in 40 µl Hepes/NaOH, pH 8.4 in the presence of 1.25 mM TCEP and 5 mM chloroacetamide (Sigma-Aldrich, #C0267) overnight at room temperature.
+   10plex TMT was chosen in Reporter ion MS2 quantification, up to 2 tryptic miss-cleavages were allowed, protein N-terminal acetylation and Met oxidation were specified as variable modifications and Cys carbamidomethylation as fixed modification.
+=== CAM #19 PXD046084 | Dynamics and consequences of widespread transcript isoform changes during neuronal differentiation | Q Exactive HF | single_reagent
+   In brief, 0.5 million cells in three biological replicates for day 0, 1, 2, 3, 4 and 5 of differentiation were lysed under denaturing conditions in 300 µl of denaturing buffer (3 M guanidinium chloride (GdmCl), 10 mM tris(2-carboxyethyl)phosphine, 40 mM chloroacetamide, 100 mM Tris-HCl pH 8.5).
+=== CAM #20 PXD045362 | Benefits of FAIMS to improve the proteome coverage of deteri-orated, and/or cross-linked TMT 10-plex | Orbitrap Exploris 480 | single_reagent
+   For the TMT analyses, 10 μg of each protein extract in 100 μl of RIPA were reduced with 10 μl 100 mM TCEP for 45 min at 37°C and 600 rpm and alkylated with 11 μL of 400 mM chloroacetamide for 30 min at RT, 600 rpm, and in darkness.
+   Prior to reduction and alkylation, exosome samples were lysis in RIPA buffer (five cycles of 5 min on ice and 5 min at 95 °C).
+   Carbamidomethylation of cysteines was set as a fixed modification, and methionine oxidation, acetylation N-terminal and Ser, Thr, and Tyr phosphorylation were set as variable modifications.
+=== CAM #21 PXD020079 | CIITA-transduced glioblastoma cells uncover a rich repertoire of clinically relevant tumor-associate | Q Exactive | single_reagent
+   Proteins were reduced with a final concentration of 5 mM DTT at 37 °C for 60 min, and alkylated for 60 min in the dark at RT with a final concentration of 15 mM iodoacetamide.
+   Cell lysis was performed at 4°C for 1h with PBS buffer solution containing 0.25% sodium deoxycholate 0.2 mM iodoacetamide, 1 mM EDTA, 1:200 Protease Inhibitors Mixture, 1 mM Phenylmethylsulfonylfluoride, 1% octyl-beta-D glucopyranoside.
+   For proteomics, the default settings were used, were Methionine oxidation and Protein N-term acetylation were set as a variable modifications and a fixed modification of cysteine carbamidomethylation was set.
+   For immunopeptidomics, the default settings were used except the following parameters: enzyme specificity was set to ‘unspecific’ and no fixed modification was set, PSM FDR was set to 0.01 with no protein FDR, and ‘match between runs’ was enabled separately for each cell line, and for HLA-I and HLA-
+=== CAM #22 PXD072931 | Characterization of an animal polyhydroxyalkanoate depolymerase that degrades microbial PHAs | Q Exactive Plus | single_reagent
+   Then, 100 µl of IAA solution (0.05 M iodoacetamide in UA solution) was added and the samples were mixed at 600 rpm for 1 min and incubated without mixing for 20 min at 22 °C in the dark.
+   The static modification was carbamidomethylation of cysteine (+ 57.021 Da).
+=== CAM #23 PXD068694 | Membrane tethering by the host ER-resident GTPase Atlastin-2 is critical for flavivirus replication | Orbitrap Exploris 480 | single_reagent
+   Proteins were reduced and alkylated in 10 mM DTT and 55 mM iodoacetamide, followed by digestion 1 µg of LysC (FUJIFILM Wako Chemicals) and trypsin (Promega), in ABC buffer (50 mM NH4HCO3 in water, pH 8.0) overnight at 25°C, 800 rpm.
+   Samples were separated using a linear gradient from 10 to 31% buffer B  over 62 min before ramping up to 43% (33 min), 100% (1 min) and sustained for 10 min, followed by reduction to 4% buffer B (8 min).
+   In MaxQuant, carbamidomethylation was set as fixed and methionine oxidation and N-acetylation as variable modifications.
+=== CAM #24 PXD068574 | Unilateral IRI induction in pigs | Orbitrap Exploris 480 | single_reagent
+   Samples were reduced with 10mM dithiothreitol (30 min., 37 °C) and alkylated with 50mM chloroacetamide (30 min., RT, dark).
+   Cysteine carbamidomethylation (+57.021464) were set as a fixed modification, whereas methionine oxidation (+15.994914) and protein N-terminal acetylation (+42.010565) were set as variable modifications.
+   Cysteine carbamidomethylation (+57.021464) was set as a fixed modification and methionine oxidation (+15.994914) as well as protein N-terminal acetylation (+42.010565) were set as variable modifications.
+=== CAM #25 PXD062452 | Shotgun analysis of proteins in HeLa cells following treatment with polyamine affinity-based probes | Q Exactive HF-X | single_reagent
+   The cells were lysed in 2% SDS in PBS, probe sonicated (3 pulses of 5 s), and cysteine residues were reacted with 40 mM iodoacetamide for 30 min.
+   The pellets were washed with methanol twice, air-dried, resuspended in 100 mM HEPES pH 8.0 and containing 5 mM TCEP and 10 mM chloroacetamide, and subjected to overnight digestion at 37°C with sequencing grade modified trypsin (1 µg : 100 µg total protein).
+   Cysteine carbamidomethylation was set as a fixed modification and methionine oxidation, glutamine/asparagine deamination, as well as protein N-terminal acetylation were set as variable modifications.
+=== CAM #26 PXD073794 | XL-MS Characterization of spinach Photosystem II Assembly | Q Exactive Plus | single_reagent
+   Protein reduction was initiated by adding 0.5 μL of 50 mM TCEP, followed by a 30-minute incubation at 37 °C with agitation.
+   After cooling the samples on ice, alkylation was performed using 0.5 μL of 100 mM iodoacetamide for 30 minutes at room temperature in the dark.
+   Modifications were as follows, carbamidomethyl [C] as fixed modifications, Acetyl [ProteinN-Term], oxidation of Methionin (M), deamination of Glutamine (N), Asparagine (Q) as variable modifications, and also Xlink_DSS_H12 (156.078644), and Xlink_DSS_D12 (168.153965) were manually included;
+=== CAM #27 PXD083450 | Simufilam regulates mitochondrial function in HEK293T TSC2 knockout cellsSimufilam regulates mitocho | Q Exactive HF-X | single_reagent
+   A 150-µg aliquot of protein was removed from each sample and reduced with 4 mM dithiothreitol (Thermo Scientific, cat.
+   Samples were cooled then alkylated with 8 mM iodoacetamide (Sigma-Aldrich, cat.
+   Carbamidomethylation of cysteine was set as a fixed modification and oxidation of methionine, acetylation of lysine and protein N-termini, deamidation of asparagine and glutamine, and phosphorylation of serine, threonine, and tyrosine were set as variable modifications.
+=== CAM #28 PXD070730 | Proteomic analysis of FKBP8 knockdown in HEK293T cells | Q Exactive HF-X | single_reagent
+   Samples were neutralized with 2 M Tris-Base buffer using 10× volume of TFA and further incubated at 95°C for 5 min after adding Tris(2-carboxyethyl)phosphine (final concentration 10 mM) and 2-chloroacetamide (final concentration 40 mM).
+   Cysteine carbamidomethylation was set as a fixed modification and methionine oxidation as well as protein N-terminal acetylation were set as variable modifications.
+=== CAM #29 PXD024045 | Immunoprecipitation of proteins containing Lys63-linked polyUb chains in wild-type C. elegans at day | Q Exactive HF | single_reagent
+   Then, worms were lysed in protein lysis buffer (50 mM Tris-HCl at pH 6.7, 150 mM NaCl, 1% NP40, 0.25% sodium deoxycholate, 1 mM EDTA, 1 mM NaF, 25 mM N-Ethylmaleimide, and protease inhibitor cocktail (Roche)) using a Precellys 24 homogenizer.
+   Peptides were eluted using two times 50 μl of elution buffer 1 containing 2 M urea, 7.5 mM Ambic, and 15 mM chloroacetamide and incubated overnight at room temperature with mild shaking.
+=== CAM #30 PXD065411 | Arylsulfamates inhibit colonic Bacteroides growth through lipid kinases and not sulfatases | Q Exactive HF | single_reagent
+   Beads were resuspended in 40 µL 0.1 mM HEPES pH 8.5 containing trypsin/Lys-c, 1.25 mM TCEP and 5mM chloroacetamide and incubated at room temperature overnight while mixing 500 RPM.
+   Enzyme specificity was set to trypsin, fixed modifications were set for cysteine carbamidomethylation and TMT modified lysine, variable modifications considered were methionine oxidation, protein n-terminal acetylation and TMT modification on peptide n-terminal or serine.
+=== CAM #31 PXD047499 | Doa10/MARCH6 architecture interconnects E3 ligase activity with lipid-binding transmembrane channel  | Q Exactive HF | single_reagent
+   The frozen pellet was resuspended in 300 µL of SDC buffer (1% sodium deoxycholate, 40 nmM 2-chloroacetamide (Sigma-Aldrich), 10 mM tris(2-carboxyethyl) phosphine (TCEP;
+   Cysteine carbamidomethylation was set as static modification, and methionine oxidation and N-terminal acetylation as variable modifications.
+=== CAM #32 PXD055740 | Phosphoproteomic analysis of control and GCN2KO cells upon glutamine deprivation | Orbitrap Fusion Lumos,Q Exactive | single_reagent
+   After the treatments, cells were washed once in ice-cold DPBS and scraped on ice in 500 ul lysis buffer (100 mM Tri-HCl pH 8.5, 7 M urea, 1% Triton X-100, 5 mM TCEP, 30 mM chloroacetamide, 10 U/ml DNAse I, 1 mM MgCl2, 1 mM sodium orthovanadate, 1x Roche Complete EDTA-free protease inhibitor cocktail
+=== CAM #33 PXD007596 | MHC peptides presentation is limited by availability of empty HLA molecules rather than the supply o | LTQ Orbitrap,Q Exactive | single_reagent
+   Membranal HLA (mHLA) class I molecules were purified from about 5x108 cells, lysed with 0.25% sodium deoxycholate, 0.2 mM iodoacetamide, 1 mM EDTA, 1:200 Protease Inhibitors Cocktail (Sigma Aldrich, St.
+   Carbamidomethyl cysteine was accepted as a fixed modification for the proteomics data and as a variable modification for the HLA peptidome data.
+=== CAM #34 PXD066477 | IFI35 suppresses the transcription of hepatitis B virus cccDNA minichromosome via promoting HNF4α pr | Orbitrap Exploris 480 | single_reagent
+   Reduction was carried out by adding 5 mM DTT and incubating at 56°C for 30 minutes to break disulfide bonds.
+   Alkylation was performed by adding 20 mM iodoacetamide (IAA) and incubating at room temperature in the dark for 30 minutes.
+   The alkylated proteins were loaded onto S-Trap mini columns (Protifi) following the manufacturer’s protocol.
+=== CAM #35 PXD050599 | Maize plastoglobule and thylakoid proteomes during water deficit and recovery | Q Exactive HF | single_reagent
+   Briefly, gel bands were dehydrated using 100% acetonitrile and incubated with 10 mM dithiothreitol in 100 mM ammonium bicarbonate, pH~8, at 56C for 45 min, dehydrated again and incubated in the dark with 50 mM chloroacetamide in 100 mM ammonium bicarbonate for 20 min.
+   Oxidation of methionine, phosphorylation of threonine, serine, and tryptophan, and N-terminal acetylation were set as variable modifications, carbamidomethylation was set as a fixed modification.
+=== CAM #36 PXD005231 | Fully unsupervised identification of HLA-I motifs | Orbitrap Fusion,Q Exactive | single_reagent
+   Lysis was performed with 0.25% sodium deoxycholate (Sigma-Aldrich), 0.2 mM iodoacetamide (Sigma-Aldrich), 1 mM EDTA, 1:200 Protease Inhibitors Cocktail (Sigma, Missouri, USA), 1 mM Phenylmethylsulfonylfluoride (Roche, Mannheim, Germany), 1% octyl-beta-D glucopyranoside (Sigma) in PBS at 4°C for 1 hr
+=== CAM #37 PXD044729 | tRNA-Leu(CAG) gene is conserved in most Saccharomycopsis yeast species but is non-essential and does | Q Exactive | single_reagent
+   Cell pellets were solubilized in 150 μL of “Lyse” buffer (containing Tris-HCl, sodium deoxycholate (SDC), 0.1% sodium dodecyl sulfate (SDS), tris(2-carboxyethyl)phosphine (TCEP), and 2-chloroacetamide) and heated to 95 °C for 10 min.
+   Next, 50 μL of the resulting denatured, reduced, and alkylated solution was transferred to the reaction vessel.
+   The database searches were performed with carbamidomethyl (C) as fixed modification and acetylation (protein N terminus) and oxidation (M) as variable modifications.
+=== CAM #38 PXD005013 | Genetic profiling and surface proteome analysis of epicardial derived cells reveals cardiogenic pote | LTQ Orbitrap Elite,Q Exactive | single_reagent
+   Three individual samples (5 µg each) of isolated surface proteins of human atrial and rat ventricular cells were shortly separated (~4 mm running distance) in a 4-12% acrylamide gel followed by silver staining.
+   Protein containing bands were destained, washed, reduced by dithiothreitol, alkylated by iodoacetamide and digested overnight with 0.1 µg trypsin in 10 mM ammonium hydrogen carbonate at 37°C.
+   Tryptic cleavage specificity was considered with a maximum of two missed cleavage sites as well as carbamidomethyl as fixed and methionine-oxidation, acetylation at protein N-termini and +145.0197 (cleaved and alkylated biotin linker) as variable modification.
+=== CAM #39 PXD009830 | Shieldin complex promotes DNA end joining and counters homologous recombination in BRCA1-null cells | Q Exactive | single_reagent
+   Cells were lysed 48h post transfection in modified RIPA buffer (50 mM Tris pH 7.5, 150 mM NaCl, 1 mM EDTA, 1% NP-40, 0.1% sodium deoxycholate) supplemented with protease, phosphatase inhibitors and N-ethylmaleimide.
+   Bound proteins were eluted in NuPAGE® LDS Sample Buffer (Life Technologies) supplemented with 1 mM dithiothreitol, heated at 70 ºC for 10min and alkylated with 5.5 mM chloroacetamide at RT.
+   Cysteine carbamidomethylation was searched as a fixed modification, whereas protein N-terminal acetylation, methionine oxidation, n-ethylmaleimide modification of cysteines were searched as variable modifications.
+=== CAM #40 PXD071366 | CD47 stabilizes ROBO2 to regulate glioblastoma progression by preventing ITCH mediated ubiquitinatio | Q Exactive HF | single_reagent
+   Briefly, reduced immunoprecipitated samples had chloroacetamide added at a final concentration of 40 mM and left in the dark at room temperature for 30 min.
+=== CAM #41 PXD069398 | Interactomics of SARS-CoV-2 Macrodomain 1 Reveals Putative Clients of ADP-ribosyl Hydrolase Activity | Orbitrap Exploris 480 | single_reagent
+   Proteins were reduced with 5 mM tris(2-carboxyethyl)phosphine (TCEP) (Sigma, 75259) for 30 minutes at room temperature followed by alkylation with 10 mM iodoacetamide (Sigma, I6125).
+   Searches were carried out using following parameters: 20 ppm peptide precursor tolerance, 0.02 Da fragment mass tolerance, minimum peptide length of 6 amino acids, trypsin cleavage with a maximum of two missed cleavages, dynamic methionine modification of +15.995 Da (oxidation), dynamic protein N-te
+=== CAM #42 PXD062859 | InstaNovo-P T47D cell phosphoproteomics | Q Exactive HF | single_reagent
+   Cysteines were reduced with 1 mM dithiothreitol (DTT) and alkylated with 5.5 mM chloroacetamide (CAA).
+   Peptides were eluted from STAGE-tips in 20 μL of 40% ACN, followed by 10 μL each of 60% ACN and 100% ACN, then reduced to 5 μL by SpeedVac.
+   Carbamidomethylation of cysteine was set as a fixed modification.
+=== CAM #43 PXD069826 | Proteomic profiling of human colorectal adenocarcinoma Caco-2 cells in response to treatment with me | Q Exactive HF | single_reagent
+   All buffers and reagents were prepared fresh on the day of analysis, including: S-Trap filters (ProtiFi, USA), lysis buffer (10% SDS in 100 mM TEAB), 400 mM chloroacetamide in 50 mM TEAB, 0.5 M tris(2-chloroethyl) phosphate (TCEP), wash buffer (90% methanol in 100 mM TEAB), 12% phosphoric acid, tryp
+   Protein samples (100 μg) were reduced with 2 μL 0.5 M TCEP and alkylated with 4 μL 400 mM chloroacetamide at 80 °C for 30 min, followed by precipitation using 12% phosphoric acid (10% v/v) and 6× volume wash buffer.
+   The search parameters included trypsin digestion with a maximum of two missed cleavages, mass tolerances of ±4.5 ppm for precursor ions and ±20 ppm for fragment ions, and consideration of the following post-translational modifications: carbamidomethylation of cysteine (fixed), oxidation of methionin
+=== CAM #44 PXD055902 | Proteomics of isolated rat manchettes | Orbitrap Exploris 480 | single_reagent
+   Samples were reduced and alkylated for 5 min at 95 °C by adding tris(2-carboxyethyl)phosphine and chloroacetamide to a final concentration of 40 and 10 mM, respectively.
+   Carbamidomethylation (Cys) was set as fixed modification, and oxidation (Met) and acetylation (protein N-terminus) were set as dynamic modification.
+=== CAM #45 PXD067550 | HSPA4 restrains transferrin in dopaminergic neurons to attenuate ferroptosis in a Parkinson’s diseas | Q Exactive | single_reagent
+   Then, 100 μl of iodoacetamide (100 mM IAA in UA buffer) was added to block reduced cysteine residues and the samples were incubated for 30 min in darkness.
+=== CAM #46 PXD057177 | Naturally presented benzypenicillin-modified HLA-A*02:01 ligands | ZenoTOF 7600,Q Exactive HF | single_reagent
+   To generate cysteinylated peptides containing BP adducts, peptides were first incubated with L-cysteine (Sigma Aldrich) at a molar ratio of 1:4 (Peptide:L-cysteine) for 3 hours at 37°C in PBS, followed by BP at a molar ratio of 1:2 (Peptide/L-cysteine:BP) for 24 hour at 37°C.
+   For synthetic peptide analysis bearing a cysteine-benzylpenicillin modification, peptides were first incubated with L-cysteine (Sigma Aldrich) at a molar ratio of 1:4 (Peptide:L-cysteine) for 3 hours at 37°C in PBS.
+   Cysteinylated peptides were then incubated with benzylpenicillin at a molar ratio of 1:2 (Peptide/L-cysteine:BP) for 24 hour at 37°C.
+   For proteomic analyses, lysates of C1R.A*02:01 cells were denatured with urea and cysteines were reduced with TCEP in some condition.
+   All samples were alkylated with iodoacetamide and digested with either trypsin or chymotrypsin.
+   The 5 variable modifications considered were oxidation of Met (+15.99), deamidation of Asn/Gln (+0.98), cysteinylation of Cys (+119.00), BP modification on cysteinylated Cys (CysBP) (+453.10), and BP modifications on Lys/Arg/His/Cys (+334.10).
+   The 5 variable modifications considered were oxidation of Met (+15.99), deamidation of Asn/Gln (+0.98), cysteinylation of Cys (+119.00), CysBP (+453.10), and BP modifications on Lys/Arg/His/Cys (+334.10).
+=== CAM #47 PXD067574 | Prenatal Valproic Acid Exposure Alters Striatal Proteomic Signatures Associated with Autism Spectrum | Q Exactive HF-X | single_reagent
+   Total protein was extracted using a lysis buffer composed of 4% sodium dodecyl sulfate (SDS), 10 mM tris(2-carboxyethyl)phosphine (TCEP), 50 mM chloroacetamide (CAA), and 0.1 M Tris-HCl (pH 8.5), with sonication to facilitate lysis.
+   Samples were incubated at 95°C for 30 min in a heat block, and protein concentration was determined using a reducing agent-compatible BCA assay kit (Pierce).
+   After denaturation and alkylation at 95°C for 15 min in the dark, proteins were loaded onto a 30 kDa spin filter (Merck Millipore, Darmstadt, Germany).
+   Search parameters included a maximum of 2 missed cleavages, peptide length of 6–30, dynamic modifications of oxidation (+15.995 Da, Met) and acetyl (+42.011Da, N-term of proteins), and static modifications of TMT6plex (+229.163 Da, N-term and Lys) and carbamidomethyl (+57.021 Da, Cys).
+=== CAM #48 PXD056167 | Extracellular Vesicles From Xylella fastidiosa Carry sRNAs and Genomic Islands, Suggesting Roles in  | Q Exactive | single_reagent
+   Subsequently, the still not size‐separated single protein band per sample was cut, reduced (50 mM dithiothreitol), alkylated (55 mm chloroacetamide) and digested overnight with trypsin (Trypsin Gold, mass spectrometry grade, Promega).
+   Carbamidomethylated cysteine was set as fixed modification.
+=== CAM #49 PXD068142 | HEAT SHOCK PROTEIN 70-1 Plays a Role in Plant Cell Wall Metabolism in Arabidopsis thaliana | Q Exactive Plus | single_reagent
+   Sample preparation for liquid chromatography-mass spectrometry Eluted proteins were supplemented with 5% SDS in 50 mM Tris-HCl pH 7.4, reduced with 5 mM dithiothreitol, and alkylated with 10 mM iodoacetamide, in the dark.
+   Fixed modification was set to carbamidomethylation of cysteines and variable modification was set to oxidation of methionines and deamidation of glutamines and aspargines.
+=== CAM #50 PXD072296 | Identification of novel blood-borne soluble binding partners of factor H-related proteins | Q Exactive | single_reagent
+   Beads were reduced in 50 mM ammonium bicarbonate containing 10 mM dithiothreitol (DTT) and incubated for 30 minutes at 56 °C.
+   Cysteine residues were then alkylated using 20 mM iodoacetamide (IAA) in the dark for 30 minutes at room temperature.
+   After alkylation, trypsin (sequencing-grade, Promega) was added at an enzyme-to-protein ratio of 1:50 (w/w), and samples were incubated overnight at 37 °C with gentle agitation.
+=== CAM #51 PXD076181 | Integrative multi-scale physiological, metabolic, and proteomic reprogramming in tomato under polyet | Q Exactive | single_reagent
+   Gel pieces were destained, reduced with 10 mM DTT at 56°C for 45 min, alkylated with 55 mM iodoacetamide at room temperature in the dark for 30 min, and digested overnight at 37°C with sequencing-grade modified trypsin.
+   Search settings included trypsin specificity with up to two missed cleavages, precursor mass tolerance of 10 ppm, fragment mass tolerance of 0.02 Da, carbamidomethylation of cysteine as a fixed modification, and oxidation of methionine and protein N-terminal acetylation as variable modifications.
+=== CAM #52 PXD077298 | Sinapic acid promotes disaggregation and extracellular secretion of polyglutamine repeats containing | Q Exactive | single_reagent
+   Protein samples (50 μg) were reduced by adding 2 μl of 500 mM DL-dithiothreitol (Sigma-Aldrich) at 55°C for 30 minutes, followed by alkylation with 4 μl of 500 mM iodoacetamide at room temperature for 25 minutes in the dark.
+=== CAM #53 PXD022865 | The reproductive toxicant acrylamide modulates the mouse epididymal proteome to drive alterations to | Q Exactive HF-X | single_reagent
+   Epididymal epithelial cell preparations from control and acrylamide treated animals were pooled from five to six animals to generate a single biological replicate, with three such replicates being generated for analysis.
+   Protein solutions were diluted in urea (6 M urea, 2 M thiourea), reduced using 10 mM dithiothreitol (DTT) (30 min, room temperature) and alkylated using 20 mM iodoacetamide (30 min, room temperature, in the dark).
+   The urea concentration was then reduced to below 1 M by addition of 50 mM tetraethylammonium bromide (TEAB;
+   control 1 = 126, control 2 = 127N, control 3 = 127C, acrylamide 1 = 129N, acrylamide 2 = 129C, acrylamide 3 = 130N) (TMT-10plex;
+=== CAM #54 PXD076029 | LC-MSMS analysis of crocus sativus at different floral developmental stage. | Q Exactive | single_reagent
+   Protein samples were solubilized in a denaturing buffer containing 50 mM Tris (pH 8.0) and 8 M urea to enable reduction, alkylation, and enzymatic digestion.
+   Disulfide bonds were reduced by adding 500 mM DTT to a final concentration of 20 mM (1:25 dilution) and incubating the mixture at 95°C for 10 minutes.
+   Alkylation was then performed by adding 1 M iodoacetamide (IAA) to reach a final concentration of 40 mM (1:25 dilution), followed by incubation at room temperature for 30 minutes in the dark.
+   Search criteria allowed for up to two missed tryptic cleavages, with carbamidomethylating of cysteine residues specified as a fixed modification.
+=== CAM #55 PXD065621 | Fbxo42 promotes the degradation of Ataxin-2 granules to trigger terminal Xbp1 signaling | Q Exactive HF | single_reagent
+   Proteins were reduced with DTT (10 mM in 50 mM NH4HCO3, 56 ⁰C, 45 min), alkylated with chloroacetamide (25 mM in 50 mM NH4HCO3, room temperature, 30 min, dark) and incubated with trypsin (12.5 ng/ml in 50mM NH4HCO3, 37 ⁰C, overnight).
+=== CAM #56 PXD058417 | S-palmitoylation of synaptic proteins in rat synaptoneurosomes | Q Exactive HF-X | single_reagent
+   Proteins were reduced with 10 mM TCEP for 30 min at RT.
+   The protein samples were incubated for 16h at 4°C with 50mM N-ethylmaleimide (NEM).
+   Proteins were precipitated using chloroform-methanol and washed 6x with 96% ethanol to remove unreacted NEM.
+   Proteins were treated with 10 mM TCEP/40 mM chloroacetamide (CAA) and digested with 0.3g of trypsin at 37°C overnight.
+   Cysteine carbamidomethylation was set as a fixed modification and methionine oxidation, glutamine/asparagine deamidation as well as protein N-terminal acetylation were set as variable modifications.
+=== CAM #57 PXD050893 | ER-phagy regulates ER dynamics during myogenesis (3) | Q Exactive HF | single_reagent
+   Proteins were precipitate in acetone and then reduced and alkylated in a solution of 6M Guanidine-HCl, 5mM TCEP, and 20mM chloroacetamide.
+   Carbamidomethyl at cysteine residues was set as a fixed modification, while oxidations at methionine, acetylation at the N-terminus were defined as variable modifications.
+=== CAM #58 PXD073650 | Macrophage SH3GLB1 is required for Rab7-1 mediated mitophagy in inflammation during acute lung injur | Q Exactive HF | single_reagent
+   The concentrates were alkylated with 50 mM iodoacetamide in UA buffer in the dark for 30 min, followed by sequential washes with UA buffer and NH₄HCO₃ buffer.
+=== CAM #59 PXD043863 | Shotgun analysis of proteins co-immunoprecipitating with OCIAD1-FLAG | Q Exactive HF-X | single_reagent
+   Affinity-purified elute fractions were mixed with 0.1 M Tris-HCL pH 8.0 containing 10 mM chloroacetamide and 5 mM TCEP.
+   Cysteine carbamidomethylation was set as a fixed modification, and methionine oxidation and protein N-terminal acetylation were set as variable modifications.
+=== CAM #60 PXD073167 | Opsonisation improves duel proteomic analysis of Burkholderia cenocepacia infections. -DDA infection | Q Exactive | single_reagent
+   Briefly, samples were reduced and alkylated using 20 mM tris(2-carboxyethyl)phosphine / 50 mM Chloroacetamide at 45°C for 30 minutes with shaking at 1500 rpm in the dark (Eppendorf Thermomixer).
+   Carbamidomethyl was set as a fixed modification, and Acetyl (Protein N-term) as well as Oxidation (M) allowed as variable modifications.
+=== MMTS #1 PXD006732 | Discovery of Tamoxifen and N-Desmethyl Tamoxifen Protein Targets in MCF-7 Cells Using Large-Scale Pr | Q Exactive | single_reagent
+   Modifications searched included: two SILAC labels of the heavy sample (Arg6 and Lys8), variable acetylation of protein N-terminus, variable oxidation of methionine, variable deamidation of asparagine and glutamine, and fixed MMTS modification of cysteines.
+=== MMTS #2 PXD001847 | Global Analysis of Protein Folding Thermodynamics for Disease State Characterization, MCF7 vs MCF10A | Q Exactive | single_reagent
+   || Peak lists were extracted from the raw LC-MS/MS data files and the data were searched against the 20265 human proteins in the 2014-04 release of the UniProt Knowledgebase (downloaded at ftp://ftp.uniprot.org/pub/databases/uniprot/current_releases/release-2014_04/knowledgebase/) using Maxquant 1.3
+=== MMTS #3 PXD071225 | Cellular senescence escape and antiviral response discriminate glioblastoma from lower grade gliomas | Orbitrap Exploris 480 | single_reagent
+   Fifty µg of protein was reduced with 5 mM tris(2-carboxyethyl)phosphine hydrochloride (TCEP) at 37 °C for 30 min and alkylated with 10 mM S-methyl methanethiosulfonate (MMTS) at 25 °C for 10 min.
+   Thiomethylation (C) and TMT6plex (K, N-terminus) were set as fixed modifications, while oxidation (M), and N-terminal acetylation, loss of methionine, or their combination were set as dynamic modifications.
+=== MMTS #4 PXD033717 | TbPH1/TbKifX2 depletion proteome | Orbitrap Exploris 480 | single_reagent
+   Briefly, cell pellets (100 µg of protein) were solubilized by SDS (final concentration 1% (w/v)), reduced with TCEP [tris(2-carboxyethyl)phosphine], alkylated with MMTS (S-methyl methanethiosulfonate) and digested sequentially with Lys-C and trypsin.
+   MMTS alkylated cysteine was selected as a fixed modification (Methylthio (C), composition: H(2) C S, +45.988).
+=== MMTS #5 PXD054535 | Paradiplonema papillatum CENPA-V5 IP | Orbitrap Exploris 480 | single_reagent
+   Briefly, washed beads were resuspended in sodium deoxycholate (SDC, final concentration 1% [w/v] in 100 mM TEAB, triethylammonium bicarbonate), reduced with 5 mM TCEP [tris(2-carboxyethyl)phosphine], alkylated with 10 mM MMTS (S-methyl methanethiosulfonate) and digested sequentially with Lys-C and t
+   MMTS alkylated cysteine was selected as a fixed modification (Methylthio (C), composition: H(2) C S, +45.988).
+=== MMTS #6 PXD007916 | Proteome-Wide Characterization of Phosphorylation-Induced  Conformational and Stability Changes in B | Q Exactive | single_reagent
+   The proteins were then reacted with methylmethane thiosulfonate (MMTS) (Sigma-Aldrich) to final concentrations of 10 mM at room temperature for 15 min to block cysteine side chains.
+   All searches set SILAC labeling of lysine and arginine, MMTS as fixed modification.
+=== MMTS #7 PXD005210 | Large-Scale Analysis of Breast Cancer-Related Conformational Changes in Proteins using Limited Prote | Q Exactive | single_reagent
+   || Searches were performed with fixed MMTS modification on cysteine and SILAC labeling of lysine (13C614N2) and arginine (13C6), variable (0-1) oxidation of methionine, deamidation of asparagine and glutamine, and acetylation of the protein N-terminus.
+=== MMTS #8 PXD017092 | Complement C5a impairs phagosomal maturation in the neutrophil through phosphoproteomic remodelling. | Orbitrap Fusion Lumos,Q Exactive HF | single_reagent
+   100 µg of protein per sample was reduced in 5 mM Tris(2-carboxyethyl)phosphine‎ (TCEP) for one hour at 60 °C, which was followed by alkylation of cysteines with 10 mM MMTS in the dark at room temperature.
+   TMT tags on lysine residues and peptide N termini (+229.163 Da) and methylthio (+45.988 Da) of cysteine residues (+45.021 Da) were set as static modifications, while oxidation of methionine residues (+15.995 Da) and deamidation (+0.984 Da) of asparagine and glutamine residues were set as variable mo
+=== MMTS #9 PXD005184 | Discovery of Age-Related Protein Folding Stability Differences in the Mouse Brain Proteome | Q Exactive | single_reagent
+   The oxidation reaction in each SPROX buffer was quenched with L-methionine, and the protein precipitated with trichloroacetic acid.
+   The workflow included:  dissolution of each pellet in 30 μL of 0.5M triethylammonium bicarbonate (TEAB) buffer (pH 7.5) containing 0.1% sodium dodecylsufate (SDS), disulfide bond reduction using 5 mM tris(2-carboxyethyl)phosphine (TCEP) for 1 hour at 60°C, free cysteine modification using 10 mM meth
+   Dynamic exclusion of 30 seconds was used to reduce MS/MS oversampling.
+   Cysteine residues modified by MMTS  was a fixed modification in the search.
+=== MMTS #10 PXD013640 | Keap-1-mediated S-nitrosylation of NOX4 hampers oxidative damage in endothelium | Q Exactive | single_reagent
+   Precipitated proteins were dissolved in 100 μL of 100 mM ammonium bicarbonate buffer, reduced with 0.5 M (5 mM f.c.) TCEP for 1 h at 60°C, blocked with 200 mM MMTS (10 mM f.c.) for 10 minutes at RT and digested overnight with 10 ng/mL trypsin (CAT NO V5280, Promega) at 37°C.
+   max missed 2, minimal peptide length 7 aa, variable modification: methionine oxidation, N-term acetylation, fixed: cysteine alkylation, main search peptide tolerance 4.5 ppm, protein FDR 0.01.
+=== MMTS #11 PXD058325 | Microscopic phytopathogenic fungi - biochemical characterization and potential influence on the deve | Orbitrap Exploris 480 | single_reagent
+   Cysteine residues were reduced by incubating with 10 mM tris(2-carboxyethyl)phosphine (TCEP) for 1 hour at 60°C, followed by a 10-minute incubation at room temperature with 30 mM methyl methanethiosulfonate (MMTS).
+   The rest of parameters were as follows: enzyme – Trypsin, missed cleavages -1, fixed modifications – Methylthio (C), variable modifications – Oxidation (M).
+=== MMTS #12 PXD020956 | Porcine dermal extracellular matrix LC-MSMS | Q Exactive | single_reagent
+   kept at 60°C for 60 min), 55 mM S-methyl-methanethiosulfonate (MMTS, Sigma-Aldrich, USA) in the dark at room temperature for 45 min), 100 μl of 8 M uric acid (pH = 8.5, Sigma-Aldrich, USA), and 100 μl of 0.25 M triethylammonium bicarbonate buffer (TEAB, Sigma-Aldrich, USA) were sequentially added to
+=== MMTS #13 PXD064511 | Quantitative mass spectrometry of HAX1 WT and HAX1 KO promyelocytic cells reveal differences in amin | Orbitrap Exploris 480 | single_reagent
+   Before trypsin digestion, cysteine were reduced with 10mM TCEP and blocked by 5 min incubation at room temperature with 30 mM s-methylmethanethiosulfonate (MMTS).
+   The search included tryptic-generated peptides, Metylthio (C) was set as a fixed modification and Oxidation (M) as a variable one.
+=== MMTS #14 PXD046331 | Mitochondrial translation is the primary determinant of secondary mitochondrial complex I deficienci | Orbitrap Exploris 480 | single_reagent
+   Briefly, cellular pellets (100 Âµg of protein) were solubilized by sodium deoxycholate (final concentration 1% (w/v)), reduced with TCEP ([tris(2-carboxyethyl)phosphine]), alkylated with MMTS (S-methyl methanethiosulfonate), digested sequentially with Lys-C and trypsin, and extracted with ethylaceta
+   MMTS alkylated cysteine was selected as a fixed modification (Methylthio (C), composition: H(2) C S, +45.988).
+=== MMTS #15 PXD036324 | One-pot comparative analysis and characterization of young and old mice brain lysates | Orbitrap Exploris 480 | single_reagent
+   MMTS modifcation of cysteine;
+   TMT 10-plex labeling of lysine side chains and peptide N-termini were set as static modifications.
+=== MMTS #16 PXD036534 | Comparative proteomic analysis of near isogenic lines for qDSI.4B.1 QTL on short arm of chromosome 4 | Q Exactive HF | single_reagent
+   Protein pellet was suspended, trypsin digested (3 hour digest), reduced, alkylated and trypsin digested (24 h) before 100 μg from each sample was separated and labeled with iTRAQ 8-plex.
+   The database consisted of 130,673 predicted proteins and search parameters were: iTRAQ 8-plex (peptide labelled) sample type, cysteine alkylation (MMTS), trypsin digestion, and Triticum aestivum.fasta database thorough searching mode.
+=== MMTS #17 PXD018918 | A PEROXO-Tag enables rapid isolation of peroxisomes from human cells | Q Exactive HF-X | single_reagent
+   Briefly, samples were mixed with 5% SDS, 50 mM triethylammonium bicarbonate (TEAB) pH 7.55, 5 mM TCEP (final concentrations), heated for 10 min at 55°C, cooled to room temperature, and alkylated with 15 mM methyl methanethiosulfonate (MMTS) for 10 min at room temperature.
+=== MMTS #18 PXD001304 | Trichoderma RUT C-30 secretome after growth on different cellulosic substrates | Q Exactive | single_reagent
+   The samples were reduced by the addition of 2 µL of 50 mM tris-(2-carboxyethyl)phosphine (TCEP) which was incubated at 37 °C for 1 h.
+   The samples were subsequently alkylated with the addition of 1 µL of 200 mM methyl methanethiosulfonate (MMTS) (Fluka, Sigma Aldrich, St Louis, MO) in gradient grade acetonitrile and incubated at room temperature for 10 minutes.
+   Tryptic peptides were accepted with one missed cleavage and variable modifications of methionine oxidation, cysteine methylthiolation and fixed modifications of N-terminal TMT6plex and lysine TMT6plex were selected.
+=== MMTS #19 PXD006178 | A quantitative proteomic based approach to study the genistein induced epigenetic reprogramming in M | Q Exactive | single_reagent
+   The protein samples were reduced, alkylated and tryptic digested using in-gel protein digestion protocol.
+   || Protein identification and quantification were performed using Proteome Discoverer 1.4.1.14 (Thermo Fisher, MA) together with the Sequest and Mascot search engines (parameters included cysteine alkylation with MMTS as static modification;
+=== MMTS #20 PXD064872 | Molecular insights into the capsular polysaccharide transporter Wza-Wzc complex | Orbitrap Exploris 480 | single_reagent
+   For that, 1 μg of protein was solubilized in 100 μl 500 mM TEAB (pH 8) followed by one hour reduction with final concentration of 5 mM TCEP at 56 °C, and 30 minutes alkylation with a final concentration of 10 mM MMTS at room temperature.
+   fixed modification: β-methylthiolation on cysteine (+45.98 Da);
+=== MMTS #21 PXD016985 | Analysis of Brain Protein Stability Changes in Mouse Models of Normal Aging and a Synucleinopathy Re | Orbitrap Fusion,Q Exactive HF | single_reagent
+   Cysteine residue modification by MMTS and N-termini and lysine residues modified by iTRAQ 8-plex were fixed modifications in the search.
+=== MMTS #22 PXD067028 | Novel Potential Plasma Biomarkers: Exercise-Specific Proteomic Signatures in the Plasma of Racehorse | Orbitrap Exploris 480 | single_reagent
+   Reduced samples (TCEP) were centrifuged, and the supernatant was digested with a modified SP3 protocol using Sera-Mag beads.
+   Beads were incubated with n-dodecyl β-D-maltoside and formic acid, then proteins were bound in acetonitrile, alkylated with MMTS, rebound, and washed.
+   Searches were performed against tryptic peptides, with methylthio (C) specified as a fixed modification and oxidation (M) as a variable modification.
+=== MMTS #23 PXD039922 | SPARK-mNG-mAID Immunoprecipitation Mass Spectrometry | Orbitrap Exploris 480 | single_reagent
+   The eluates were reduced with 5 mM TCEP for 20 minutes at 50°C.
+   Alkylation was performed with 20 mM MMTS at room temperature for 10 minutes.
+=== MMTS #24 PXD042662 | Pseudouridine guides germline small RNA transport and epigenetic inheritance | Orbitrap Exploris 480 | single_reagent
+   Protein pellets were subjected to a standard procedure of trypsin in-solution digestion, during which proteins were reduced with 0.5 M (5 mM f.c.) TCEP for 1 h at 60°C, blocked with 200 mM MMTS (10 mM f.c.) for 10 min at RT and digested overnight with 10 ul of 0.1 ug/ul trypsin.
+   To reduce mass errors, the peptide and fragment mass tolerance settings were established separately for individual LC-MS/MS runs after a measured mass recalibration – typical peptide mass tolerance around 5 ppm and fragment tolerance 0.01 Da.
+   fixed modifications, Methylthio (C);
+=== MMTS #25 PXD001409 | Comparative proteomics analysis of Brassica napus in response to drought stress | Q Exactive | single_reagent
+   trypsin as the enzyme and allowing up to one missed cleavage;, iTRAQ label and methyl methanethiosulfonate (C) as a fixed modifications,;
+=== MMTS #26 PXD045880 | Spontaneous nonsense mutation in Tuft1 (tuftelin 1) gene is associated with abnormal hair appearance | Orbitrap Exploris 480 | single_reagent
+   Briefly, liver powder was solubilized by SDS (final concentration 1% (w/v)), reduced with TCEP [tris(2-carboxyethyl)phosphine], alkylated with MMTS (S-methyl methanethiosulfonate), digested sequentially with Lys-C and trypsin.
+   MMTS alkylated cysteine was selected as a fixed modification (Methylthio (C), composition: H(2) C S, +45.988).
+=== MMTS #27 PXD001185 | Colonization state influences the hemocyte proteome in a beneficial squid-vibrio symbiosis | TripleTOF 5600,Q Exactive | single_reagent
+   Searching parameters included the 4-plex iTRAQ reagents, trypsin digestion, MMTS cysteine alkylation, bias correction, and background correction, in addition to selecting no special factors, biological modifications or amino acid substitutions.
+   SEQUEST parameters included a fixed modification for carboxyamidomethylated cysteines, a variable modification for urea carbamylation of arginine and lysine residues, trypsin digestion, up to 4 missed cleavages, a precursor mass tolerance of 3.0 Da and a fragment mass tolerance of 0.8 Da.
+=== MMTS #28 PXD044230 | Thermal proteome profiling of stationary-phase E. coli treated with semapimod | Orbitrap Exploris 480 | single_reagent
+   Proteins were reduced with 5 mM TCEP (Pierce 20490) for 20 minutes at 50°C, and cysteines were alkylated with 15 mM MMTS (Thermo Fisher Scientific 23011) for 10 minutes at room temperature.
+=== MMTS #29 PXD033105 | Soluble guanylyl cyclase mediates noncanonical nitric oxide signaling by nitrosothiol transfer under | Q Exactive HF | single_reagent
+   Oxidation of methionine, cysteine biotinylation (Biotin HPDP), methylthiolation (MMTS) and Ni-terminal TMT modifications were set as variable modifications.
+=== MMTS #30 PXD024912 | T. gondii TIR1 strain temperature range thermal profiling experiment | Orbitrap Exploris 480 | single_reagent
+   The proteins were reduced with TCEP, alkylated with MMTS, and digested with trypsin.
+   Search modifications included Phospho on S/T/Y, Oxidation, Methylthio on Cys, and the TMT6plex modification on Lys and peptide N-termini as a static modification.
+=== MMTS #31 PXD059643 | Covalent inhibition of Plasmodium falciparum Ubc13 impairs global protein synthesis | Orbitrap Exploris 480 | single_reagent
+   Parasite lysate was generated by pellet resuspension in TUBEs lysis buffer (100 mM Tris-HCl, pH 8, 150 mM NaCl, 5 mM EDTA, 1% NP-40, 10% glycerol, 10 μM NEM, 10 μM PR619, 1 cOmplete™ tablet) and sonication.
+   Samples were then treated with 5 mM TCEP for 1 hour followed by 20 mM MMTS for 15 min at room temperature.
+   After alkylation, the filter units were washed 3 times with 0.1 M TEAB buffer and 1 μg of trypsin was added to each filter for trypsinization.
+   The data was searched with fixed MMTS modification of cysteine;
+=== MMTS #32 PXD035834 | SPROX full curve on E. coli lysate | Orbitrap Exploris 480 | single_reagent
+   || The raw LC-MS/MS data generated in the protein expression experiments was searched using fixed MMTS modification on cysteine;
+=== MMTS #33 PXD043878 | Utilization of Stability-based Proteomics for the Investigation of Structured RNA-protein Interactio | Orbitrap Exploris 480 | single_reagent
+   MMTS modifcation of cysteine;
+   TMT 16-plex labeling of lysine side chains and peptide N-termini were set as static modifications.
+=== MMTS #34 PXD074741 | Trypanosoma brucei MICOS IPs BSF | Orbitrap Exploris 480 | single_reagent
+   Briefly, washed beads with immunocaptured complexes were solubilized by sodium deoxycholate (final concentration 1% (w/v)) in 100 mM TEAB (triethylammonium bicarbonate), reduced with 5 mM TCEP [tris(2-carboxyethyl)phosphine], alkylated with 10 mM MMTS (S-methyl methanethiosulfonate), digested with L
+   MMTS alkylated cysteine was selected as a fixed modification (Methylthio (C), composition: H(2) C S, +45.988).
+=== MMTS #35 PXD038615 | LINE-1 ORF2p Structure. BS3 crosslinks | Orbitrap Exploris 480 | single_reagent
+   A maximum of 3 missed cleavages were allowed and a static modification on cysteines, corresponding to thiomethylation by MMTS, was specified.
+=== MMTS #36 PXD001008 | Deletion of Jagunal homolog 1 (Jagn1) impairs neutrophil mediated responses against Candida albicans | Q Exactive | single_reagent
+   The samples were reduced (final concentration 5mM Tris(2-carboxyethyl)phosphine hydrochloride, 30 min) and alkylated (final concentration 10 mM methyl-methanethiosulfonate, 30 min).
+   For this, the mass of the respective precursor-ion was iteratively reduced by the masses represented in a glycan-structure database (“SugarBeet”, developed in-house), minus 203.0794 amu.
+   The parameters for all MS/MS search engine parameters were set to trypsin as protease, allowing for maximally one missed cleavage site, a precursor mass tolerance of 10 ppm, a fragment mass tolerance of 25 mmu, the fixed modification of methylthiolated cysteine, the variable modifications of oxidati
+=== MMTS #37 PXD068077 | Comparative Analysis of Extracellular Vesicle Isolation from Equine Serum and Plasma | Orbitrap Exploris 480 | single_reagent
+   To reduce disulfide bonds, samples were incubated for 60 minutes with 10 mM tris(2-carboxyethyl)phosphine, followed by alkylation with 30 mM methyl methanethiosulfonate (MMTS) for 5 minutes at room temperature.
+   Methylthio (C) was set as a fixed modification, and oxidation (M) as a variable modification.
+=== MMTS #38 PXD055376 | Nucleus-Translocated GCLM Promotes Chemoresistance in Colorectal Cancer through a Moonlighting Funct | Q Exactive | single_reagent
+   The bound proteins solution was reduced with 0.05M TCEP for 1 h at 60°C;
+   Alkylate with 55mM MMTS for 45 min at room temperature in darkness;The protein was added into 10K Millipore, centrifuged at 12000g at 4 °C for 20min, and discarded the filtrate;
+   Searching Parameters are as follows:Fixed modifications:Carbamidomethyl (C);
+=== MMTS #39 PXD012203 | Proteomics of Brain Proteome Revealed Altered Mitochondrial Function in Alzheimer Disease | Q Exactive | single_reagent
+   The gel pieces were reduced with Tris 2- carboxyethyl phosphine hydrochloride (5 mM) and then alkylated with methyl methanethiosulfonate (10 mM).
+=== MMTS #40 PXD001069 | Francisella tularensis LVS MSMS spectral library for SRM design | Q Exactive | single_reagent
+   After reduction with TCEP thiomethylation with MMTS, proteins were digested by rLys-C and trypsin.
+=== MMTS #41 PXD027184 | AKIRIN2 controls the nuclear import of proteasomes in vertebrates | Orbitrap Fusion Lumos,Orbitrap Exploris 480,Q Exactive HF | single_reagent
+   The supernatant was transferred to a fresh tube and reduced with 0.5 mM TCEP (Sigma) for 30 min at 60 °C and alkylated in 3 mM MMTS (Fluka) for 30 min at RT protected from light before digest with 400 ng trypsin (Promega) at 37 °C o/n.
+=== MMTS #42 PXD039979 | Immunoprecipitation mass spectrometry of SPARKEL | Orbitrap Exploris 480 | single_reagent
+   The eluates were reduced with 5 mM TCEP for 20 minutes at 50°C.
+   Alkylation was performed with 20 mM MMTS at room temperature for 10 minutes.
+=== MMTS #43 PXD021781 | Profile of growth factors in calf costochondral junction – the site of initial bone formation | Q Exactive | single_reagent
+   Prior to the analysis, proteins were subjected to standard ”in-solution digestion” procedure during which proteins were reduced with 50 TCEP (for 60 minutes at 60°C), alkylated with 200 mM MMTS (45 minutes at room temperature) and digested overnight with trypsin (sequencing Grade Modified Trypsin - 
+   Search parameters for precursor and product ions mass tolerance were 30 ppm and 0.1 Da, respectively, enzyme specificity: trypsin, missed cleavage sites allowed: 1, fixed modification of cysteine by methylthio and variable modification of methionine oxidation.
+=== MMTS #44 PXD080593 | Extensive Proteomic Approach to assess protein alterations in human hepatoma Huh7 cells infected wit | Orbitrap Exploris 240 | single_reagent
+   First, samples were reduced with 120 mM tris(2-carboxyethyl)phosphine (TCEP) for 15 min at 55°C, then alkylated with 500 mM methyl methanethiosulfonate (MMTS) (alkylating solution in LC-MS grade isopropanol) for 10 min at RT, and lastly acidified with 27.5% (v/v) of phosphoric acid.
+   Methionine oxidation was set as variable modification, while beta-methylthiolation on cysteine was specified as fixed modification;
+=== MMTS #45 PXD014419 | The effect of polyethylene glycol 20,000 on protein extraction efficiency of formalin-fixed, paraffi | Q Exactive | single_reagent
+   Protein was reduced with TCEP (Sigma-Aldrich, USA), which was added to a final concentration of 10mM TCEP and incubated at 60˚C for 1 hour.
+   Samples were cooled to room temperature and alkylated with 10mM MMTS (Sigma-Aldrich, USA) (room temperature;15 min).
+   fixed modifications: Methylthio of C (+45.987721 Da), variable modifications: Oxidation of M (+15.994915 Da), Deamidation of N and Q (+0.984016 Da), fixed modifications during refinement procedure: Methylthio of C (+45.987721 Da), variable modifications during refinement procedure: Acetylation of pr
+=== MMTS #46 PXD072764 | MiniTurboID-based proximity labeling to study the interactome of MpPHOTOTROPIN (MpPHOT) | Orbitrap Exploris 480 | single_reagent
+   The supernatant was transferred to a fresh tube and reduced with 10 mM Tris 2-carboxyethyl phosphine hydrochloride (TCEP, Sigma) for 30 minutes at 60°C and alkylated in 40 mM S-methyl methanethiosulfonate (MMTS, Fluka) for 30 min at room temp protected from light.
+   15,240,473 residues), supplemented with common contaminants using the following modifications: Beta-methylthiolation of cysteine was set as fixed modification and oxidation of methionine, phosphorylation on Serine, Threonine and Tyrosine, deamidation of asparagine and glutamine, glutamine to pyro-gl
+=== MMTS #47 PXD044960 | Investigation of DNA double-strand break repair mechanisms in microsatellite regions using the CRISP | Orbitrap Exploris 480 | single_reagent
+   First, the cysteines were reduced by 1 hour incubation with 20 mM tris(2-carboxyethyl)phosphine (TCEP) at 37oC followed by 10 min incubation at a room temperature with 50 mM methyl methanethiosulfonate (MMTS).
+   Other parameters were as follows: enzyme - Trypsin, fixed modification - Methylthio (C), variable modification - Oxidation (M), missed cleavages - 1, Decoy option - active.
+=== MMTS #48 PXD005804 | Comparative glycoproteomics of embryonic stem cells identifies new players in ricin toxicity | Q Exactive | single_reagent
+   The samples were reduced (final concentration 5mM Tris(2-carboxyethyl)phosphine hydrochloride, 30 min) and alkylated (final concentration 10 mM methyl-methanethiosulfonate, 30 min).
+   For this, the mass of the respective precursor-ion was iteratively reduced by the masses represented in our glycan-structure database (table S1), minus 203.0794 amu.
+   The parameters for all MS/MS search engines were set to trypsin as protease, allowing for maximally two missed cleavage site, a precursor mass tolerance of 10 ppm, a fragment mass tolerance of 25 mmu, the fixed modification of methylthiolated cysteine, the variable modifications of oxidation (methio
+=== MMTS #49 PXD041552 | Hepatic palmitoyl-proteomes and acyl-protein thioesterase protein proximity networks link lipid modi | Q Exactive HF | single_reagent
+   Liver was mechanically homogenized and diluted with lysis buffer with 2.5% SDS and 0.1% S-methylmethanethiosulfonate (MMTS), then precipitated in acetone.
+   Cysteine carbamidomethylation was specified as a fixed modification.
+=== MMTS #50 PXD042571 | In situ ribosome clustering and ultrastructure reorganization of polar tube proteins in germinated m | Orbitrap Exploris 480 | single_reagent
+   The sample was reduced with DL-dithiothreitol (DTT, 100 mM) at 60°C for 30 min and digested with trypsin using modified filter-aided sample preparation (FASP) method (Wisniewski JR et.
+   In short, the reduced sample was transferred to a Microcon-30kDa centrifugal filter (Merck) washed repeatedly with 8 M Urea, 50 mM triethylammonium bicarbonate (TEAB) and once with digestion buffer (0.5 % sodium deoxycholate (SDC), 50 mM TEAB).
+   The reduced cysteine side chains were alkylated with 10 mM methyl methanethiosulfonate (MMTS) in digestion buffer for 30 min at room temperature.
+   Tryptic peptides were accepted with one missed cleavage, oxidation on methionine was set as a variable modification and methylthiolation on cysteine was set as a fixed modification.
+=== MMTS #51 PXD051155 | Analysis of Brain Protein Stability Changes in Mouse Models of Alzheimer’s Disease | Orbitrap Exploris 480 | single_reagent
+   In the search, MMTS modification on cysteine and TMT 16-plex labeling on lysine side chains and peptide N-termini were set as fixed modifications.
+=== MMTS #52 PXD006747 | Discovery of Tamoxifen and N-Desmethyl Tamoxifen Protein Targets in MCF-7 Cells Using Large-Scale Pr | Orbitrap Fusion,LTQ Orbitrap Elite,Q Exactive | single_reagent
+   All data was searched with the fixed modifications cysteine MMTS modification and iTRAQ 8-plex lysine and N-termini modification.
+=== MMTS #53 PXD064412 | Zika virus capsid protein C (ZIKV-C) interactors network mapped by proteomic analysis of human neura | Orbitrap Exploris 480 | single_reagent
+   Cysteines were reduced by 1 hour incubation with 10 mM tris(2-carboxyethyl)phosphine (TCEP) at 60°C, followed by 10 min incubation at room temperature with 30 mM methyl methanethiosulfonate (MMTS).
+   Other parameters were as follows: enzyme – Trypsin/P, static modifications – Methylthio (C), variable modifications – Oxidation (M), individual peptide tolerance – enabled, PSM and protein FDR – 0.01, min unique peptides - 1.
+=== MMTS #54 PXD061621 | COX6B1 secures a redox-sensitive step in early cytochrome c oxidase assembly | Orbitrap Exploris 480 | single_reagent
+   Briefly, cellular pellets (100 Ã‚Âµg of protein) were solubilized by sodium deoxycholate (final concentration 1% (w/v)), reduced with TCEP [tris(2-carboxyethyl)phosphine], alkylated with MMTS (S-methyl methanethiosulfonate), digested with trypsin and extracted with ethylacetate saturated with water 
+   MMTS alkylated cysteine was selected as a fixed modification (Methylthio (C), composition: H(2) C S, +45.988).
+=== MMTS #55 PXD016023 | Similar but not identical – a quadruple pack of LSU (RESPONSE TO LOW SULFUR) from Arabidopsis thalia | LTQ Orbitrap Elite,Q Exactive | single_reagent
+   Precipitated proteins were dissolved in 50 μL of 100 mM ammonium bicarbonate buffer, reduced with 0.5 M (5 mM f.c.) TCEP for 1 h at TY, blocked with 200mM MMTS (10mM f.c.) for 10 min at RT and digested overnight with 10 ng/ml trypsin (CAT NO V5280, Promega) at 37°C.
+   max missed 2, minimal peptide length 7aa, variable modification: methionine oxidation, N-term acetylation, phosphorylation STY, ubiq GG, fixed: cysteine alkylation, main search peptide tolerance 4.5ppm, protein FDR 0.01.
+=== MMTS #56 PXD029340 | Insight into the interplay between thiol oxidoreductases of oxidative activity of Campylobacter jeju | Q Exactive | single_reagent
+   Periplasmic proteins were then precipitated by adding trichloroacetic acid (TCA) to a final concentration 15 % (v/v), incubated on ice for 30 min and centrifuged (16,000 g, 30 min, 4°C).
+   Protein pellets were subjected to a standard procedure of trypsin digestion, during which proteins were reduced with 5 mM TCEP in 100 mM ammonium bicarbonate for 1 h at 60°C, blocked with 10mM MMTS for 10 min at RT and digested overnight with 10 µl of 0.1 µg/µl trypsin (Promega).
+   To reduce mass errors, the peptide and fragment mass tolerance settings were established separately for individual LC-MS/MS runs after a measured mass recalibration – typical tolerance value for parent ions was 5 ppm and for daughter ions – 0.01 Da.
+   fixed modifications, Methylthio (C);
+=== MMTS #57 PXD031395 | The AdipoR2 protein recruits an ER-localized fatty acid elongation complex to promote membrane homeo | Orbitrap Fusion,Q Exactive HF | single_reagent
+   In short, samples were reduced (100 mM dithiothreitol (DTT), in 50 mM Triethylammonium bicarbonate (TEAB), 60°C, 30 min), transferred to 30 kDa MWCO Pall Nanosep centrifugation filters (Sigma-Aldrich), washed several times with 8 M urea and once with digestion buffer (DB, 50 mM TEAB, 1% sodium deoxy
+   Briefly, samples in 2% SDS were reduced (5 mM DTT, 60°C, 30 min), alkylated (10 mM  MMTS, RT, 20 min) and mixed with S-Trap binding buffer.
+   Methionine oxidation was set as variable modifications and cysteine alkylation as static.
+=== MMTS #58 PXD020450 | Evaluation of antifungal activity of Naja pallida and Naja mossambica venoms against three Candida s | Q Exactive | single_reagent
+   Proteins were reduced using 5 mM tris-2-carboxyethyl-phosphine (TCEP) and then blocked using 10 mM S-methyl methanethiosulfonate (MMTS).
+   Fixed modifications: Methylthio (C);
+=== MMTS #59 PXD008805 | Asparagine bioavailability governs metastasis in a model of breast cancer | Q Exactive | single_reagent
+   The protein concentration was estimated using the Bradford assay (Bio-Rad, Quick StartTM) and 90ug of total protein per sample were reduced with tris-2-carboxymethyl phosphine (ΤCEP, Sigma) for 1h at 60˚C at a final concentration of 5mM.
+   Cysteines were blocked for 10min at room temperature using methyl methanethiosulfonate (MMTS, Sigma) at final concentration of 10mM.
+   The parameters for the SequestHT node were as follow: Precursor Mass Tolerance 20ppm, Fragment Mass Tolerance 0.02Da, Dynamic Modifications were Oxidation of M (+15.995Da), Deamidation of N, Q (+0.984Da) and Static Modifications were TMT6plex at any N-Terminus, K (+229.163Da) and  Methylthio at C (+
+=== MMTS #60 PXD033233 | The novel role of hnRNP UL1 in rDNA transcription and rDNA repair in human cell nucleoli | Q Exactive | single_reagent
+   After IP, proteins were precipitated by trichloroacetic acid (TCA) as follows: 100 μl of immunoprecipitated proteins were precipitated by adding of 50% TCA to the final concentration of 10% and Tween 20 to a final concentration of 0.5%.
+   Protein pellets were subjected to standard procedure of trypsin digestion, during which proteins were reduced with 0.5 M (5 mM f.c.) TCEP for 1 h at 60°C, blocked with 200mM MMTS (10mM f.c.) for 10 min at RT and digested overnight with 10 ul of 0.1 ug/ul trypsin.
+   To reduce mass errors, the peptide and fragment mass tolerance settings were established separately for individual LC-MS/MS runs after a measured mass recalibration.
+   fixed modifications, Methylthio (C);
+=== NEM #1 PXD046258 | Fungal extract screening reveals malformin C to preferentially kill glioblastoma cells via concerted | Orbitrap Exploris 480 | nem_mention_no_statement
+   2 mg N-ethylmaleimide (NEM) (Sigma-Aldrich) was added to block free thiol groups and incubated for 2 hours at room temperature.
+   Proteins were eluted by incubation with 25 µl 2 x LDS loading dye with 2 x reducing agent (NU Page, Life Technologies) at 95°C for 5 mins.
+=== NEM #2 PXD071015 | Persulfidation alters gene regulatory programs and promotes endothelial specification | Q Exactive Plus | nem_mention_no_statement
+   Variable modifications included protein N-terminal acetylation (+42.01 Da), methionine oxidation (+15.99 Da), and cysteine modifications such as carbamidomethylation (+57.02 Da), N-ethylmaleimide (+125.04 Da), or PEO-biotin (+414.19 Da).
+   The FL (flow-through) fraction contains peptides lacking cysteine modifications.
+   The PerS fraction corresponds to persulfidated peptides, which were labeled after elution with carbamidomethylation.
+=== NEM #3 PXD011802 | Makorin 1 controls embryonic patterning by alleviating Bruno-mediated repression of oskar translatio | Q Exactive | nem_mention_no_statement
+   Upon lyses, Myc-GFP or Myc-MKRN1 were immunoprecipitated as described above (see IP methods) with small adjustments: The IP buffer was additionally supplemented with 10 mM N-ethylmaleimide, 1 mM sodium orthovandate, 5 mM β-glycerophophoate and 5mM sodium flouride.
+=== NEM #4 PXD030735 | Linkage Reprogramming by Tailor-made E3s Reveals Polyubiquitin Chain Requirements in DNA Damage Bypa | Orbitrap Exploris 480 | nem_mention_no_statement
+   Cysteine carbamidomethylation was searched as a fixed modification, whereas protein N-terminal acetylation, methionine oxidation, N-ethylmaleimide modification of cysteines (mass difference to cysteine carbamidomethylation), and di-glycine-lysine were searched as variable modifications.
+=== NEM #5 PXD015537 | Oligomerisation-driven MLKL ubiquitylation antagonises necroptosis | Q Exactive | nem_mention_no_statement
+   The search included variable modifications of oxidation (methionine), amino-terminal acetylation, carbamidomethyl (cysteine), GlyGly or ubiquitylation (lysine), phosphorylation (serine, threonine or tyrosine) and N-ethylmaleimide (cysteine).
+=== NEM #6 PXD012736 | Attenuated palmitoylation of serotonin receptor 5-HT1A in brain affects receptor functions and trigg | Q Exactive | nem_mention_no_statement
+   variable modifications N-Ethylmaleimide (C), carbamidomethyl (C), Oxidation (M);
+   The statistical significance of the difference between control/scramble/shDHHC21 (enriched, reduced, no influence) was calculated using the unequal variance two-tailed heteroschedastic t-test.
+   It was assumed that log2 shDHHC21/scramble and/or log2 shDHHC21/control and or scramble/control < -2.0 (5% threshold) and -1.0 (105 threshold) reflected reduction when >´1.0 and 2.0 reflected induction of palmitoylation of give protein.
+=== NEM #7 PXD043880 | The major TMEM106B dementia risk allele affects TMEM106B protein levels, fibril formation, and myeli | Q Exactive HF | nem_mention_no_statement
+   Crude homogenate (10 µg protein) was extracted with 100 µL 4% SDS, 100 mM NaCl, 20 mM NaPO4 (pH 6), 10 mM NaF, 10 mM tris(2-carboxyethyl)phosphine (TCEP), 10 mM N-ethylmaleimide (NEM), 10 mM sodium pyrophosphate, 2 mM sodium orthovanadate, 60 mM sodium β-glycerophosphate, and EDTA-free cOmplete prot
+   Carbamidomethyl on Cys was searched as a fixed modification.
+=== NEM #8 PXD022924 | Uncovering Global Non-Covalent SUMO Binder Networks Reveals that Sumoylation enhances XRCC4 activity | Q Exactive | nem_mention_no_statement
+   Upon confluency, cells were scraped, washed in ice-cold PBS and lysed in 1 mL of ice-cold lysis buffer (20 mM Tris pH 7.5, 150 mM NaCl, 1mM MgCl2, 0.5% Triton X-100, protease inhibitors minus EDTA (Roche), 20 mM  N-Ethylmaleimide (NEM)).
+   Subsequently, beads were washed twice with 1mL of wash buffer (20 mM Tris pH 7.5, 150 mM NaCl, 1mM MgCl2, protease inhibitors minus EDTA (Roche), 20 mM NEM) and 5 times with 1mL 50mM ABC.
+   Carbamidomethyl (C) was disabled as a fixed modification and NEM (C) enabled.
+=== NEM #9 PXD009592 | A proteomics approach to profiling the temporal translational response to stress and growth | Q Exactive | single_reagent
+   Cells were lysed in 1% SDS in PBS supplemented with 50 mM NEM and 300 µg/mL CHX.
+   250 µL of 1% SDS in PBS supplemented with 50 mM NEM was added to the pellet, along with ~1/10th of a vial of 0.7 mm garnet homogenizing beads to aid in pellet disruption.
+   To reduce disulfide bridges, 1 mL 10 mM DTT in 0.8% SDS in PBS was added to the columns and the columns were capped and placed on a rotor at 50°C.
+   Following reduction, the column was drained, and 1 mL 50 mM NEM in 0.8% SDS in PBS was added to the column to alkylate the newly reduced cysteines.
+   The volumes were reduced to about 50 µL in a vacuum centrifuge.
+   || MS data files were searched on MASCOT version 2.4 with fixed modifications for NEM alkylation on cysteines (+125.047 Da), addition of TMT 6-plex to N-termini and lysine residues (+229.163 Da).
+   Variable modifications were SILAC R10 on arginine residues (+10.008 Da), SILAC K8 on lysine residues (+8.014 Da), addition of TMT 6-plex to SILAC K8 lysine residues (+237.177 Da), Aha substitution for methionine residues (-4.986 Da), diaminobutyrate (reduced Aha) substitution for methionine residues
+=== NEM #10 PXD040206 | Exome Sequencing Links the SUMO Protease SENP7 with Fatal Arthrogryposis Multiplex Congenita, Early  | Orbitrap Exploris 480 | nem_mention_no_statement
+   The remaining cells were lysed in buffer A (10 mM HEPES, 10 mM KCL, 1.5 mM MgCl2, 10% glycerol, 340 mM sucrose, 1 mM dithiothreitol (DTT), 1 mM N-Ethylmaleimide (Sigma-Aldrich, E3876) and protease inhibitor without EDTA (cOmplete™ Mini EDTA-free protease inhibitor cocktail, Sigma-Aldrich, 1183617000
+   Oxidation (M) and acetyl (protein N-term) were selected as variable modifications while carbamidomethyl (C) was selected as fixed modification, with a maximum of five modifications per peptide.
+=== NEM #11 PXD050368 | Cysteinylation of peroxiredoxin 2 upon incubation with BODIPY® FL L-Cystine | Q Exactive HF | nem_mention_no_statement
+   Protein cysteinylation was achieved in vitro upon incubation of purified hPrx2 with BODIPY™ FL L-Cystine (Thermo Fisher, Massachusetts, USA).
+   hPrx2 samples were pre-reduced with 1 mM DTT for 30 min at room temperature (RT), and then desalted using a Zeba™ Spin Desalting Column, 40 K MWKO, 0.5 mL (Thermo Fisher, Massachusetts, USA) and incubated with 100 µM BODIPY™ FL L-Cystine overnight at 4°C protected from light.
+   Protein samples were loaded into a gel (Novex™ 4-20% Tris-Glycine, Invitrogen, California, USA) using non-reducing loading buffer (NuPAGE™LDS Sample Buffer, Invitrogen, California, USA) to conserve the mixed disulfide formed in the previous step.
+   MS/MS detection was carried out in positive ionization mode, higher-energy collisional dissociation (HCD) was used to detect 32S cysteine (m/z 299>121), 34S cysteine (m/z 301>121), 32S glutathione (m/z 485>356), 34S glutathione (m/z 487>358), cystine (m/z 241>152),  32S cystathionine (m/z223>134) an
+   The following constraints were used for the searches: tryptic cleavage after Arg and Lys (semispecific), up to two missed cleavage sites, and tolerances of 20 ppm for precursor ions and 0.6 Da for MS/MS fragment ions and the searches were performed allowing optional Met oxidation, N-ethylmaleimide o
+=== NEM #12 PXD037698 | Peroxiredoxin 2 is required for the exercise induced redox mediated adaptation to exercise | Q Exactive | nem_mention_no_statement
+   N-ethylmaleimide and D5 N-ethylmaleimide on cysteines, oxidation of methionines and protein N-term acetylation were set as variable modifications.
+=== NEM #13 PXD017231 | DHHC7-mediated palmitoylation of barttin is a risk factor for Bartter syndrome | Q Exactive | nem_mention_no_statement
+   All MS runs were separated by blank runs to reduce the carry-over of peptides from previous samples.
+   The Mascot search parameters were set to the following: taxonomy (Mus musculus), variable modifications (cysteine carbamidomethylation or N-ethylmaleimide, methionine oxidation, peptide tolerance (5 ppm), fragment mass tolerance (5 ppm).
+=== NEM #14 PXD017464 | Quantification of proteins and oxidized proteins in wild type and CLPP deficient mouse heart mitocho | Q Exactive | nem_mention_no_statement
+   males) were isolated and incubated for ten minutes with 50-fold molar excess of a N-ethylmaleimide (NEM) /cysteines ratio in buffer consisting of 100 mM sucrose, 50 mM KCl, 1 mM EDTA, 20 mM TES, pH 7.2 at room temperature to block free cysteine thiols.
+   Mitochondria were again washed with NEM containing buffer.
+   100 µl BIAM-DB (8 M Urea, 5 mM EDTA, 0.5% SDS, 50 mM Tris/HCL, pH 8.5, 50 x molar excess BIAM (EZ-Link™ Iodoacetyl-PEG2-Biotin, ThermoFisher Scientific) /Cysteine) was added and samples were incubated at 850 rpm for 60 min at 22°C in the dark.
+   Oxidized proteins that now contain a BIAM label on cysteines were affinity purified using agarose streptavidin beads (Thermo Scientific) overnight at 4°C on a wheel.
+   Acetylation (+42.01) at N-terminus, NEM (+125.05) and BIAM (+414.19) and oxidation of methionine (+15.99) were selected as variable modifications.
+=== NEM #15 PXD010970 | Reprograming of Trypanosoma cruzi metabolism triggered by parasite interaction with the host cell ex | Q Exactive | single_reagent
+   Chromatography was performed at 0.6 mL/min at 30oC, starting at 80% buffer B, reducing to 70% B after 10 min and then to 60%B after a further 30 min and finally to 0% B after a further 5 min (held for 10 min).
+   NEM on cysteine and TMT sixplex on lysine was set as a fixed modification.
+=== NEM #16 PXD020128 | ABHD11 maintains 2-oxoglutarate metabolism by preserving functional lipoylation of the 2-oxoglutarat | Orbitrap Fusion Lumos | nem_mention_no_statement
+   Liquid chromatography mass spectrometry Samples were reduced, alkylated and digested in-gel using either trypsin, GluC or AspN.
+   Variable modifications at PEAKS DB stage included oxidation (M) and carbamidomethylatation with 479 built in modifications included at PEAKS PTM stage.
+   oxidation and carbamidomethylation as variable modifications at the PEAKS DB stage.
+   Mass ranges were limited to 564.79-564.80 m/z, 658.81-658.82 m/z and 784.87-784.88 m/z for the unmodified, lipoylated and 2x NEM lipoylated peptides respectively.
+   oxidation, lipoylation, 2x NEM lipoylation, N terminal acetylation as variable modifications;
+   carbamidomethylation as a fixed modification;
+=== NEM #17 PXD010938 | Comparative proteomics using iodoTMT to identify changes in protein expression and cysteine oxidatio | LTQ Orbitrap Elite | nem_mention_no_statement
+   One sample from each replicate was resuspended in SDT lysis buffer (4% SDS, 100 mM Tris base and 0.1 M DTT, pH 7.6) to reduce all reversibly modified cysteines (labelled ‘a’ samples).
+   The other half of each replicate was resuspended in an NEM buffer (250 mM HEPES, 10 mM EDTA, 0.1 mM Neocuproine, 2% SDS and 100 mM NEM, pH 7.0) to irreversibly block all reduced cysteines, and incubated at 37C in the dark for 90 mins with gentle mixing (labelled ‘b’ samples).
+   After acetone precipitation, all samples were resuspended in HEPES buffer (50 mM HEPES, 1 mM EDTA and 0.1% SDS, pH 8.0), reduced using TCEP, split into two samples of equal protein concentrations (30 µg) and then labelled using iodoTMT as per manufacturer’s protocols.
+   Fully reduced and labelled samples - WT1a, WT2a, WT3a, H1a, H2a, H3a.
+   NEM-blocked, reduced and labelled samples - WT1b, WT2b, WT3b, H1b, H2b, H3b.
+   All wild-type samples, fully reduced (a) vs oxidised/NEM blocked (b).
+   All H-line samples, fully reduced (a) vs oxidised/NEM blocked (b).
+   oxidation (M), iodoTMT (C), N-ethylmaleimide (C), N-ethylmaleimide+water (C/K) and Protein N-terminal acetylation.
+=== NEM #18 PXD014355 | Palmitoylation of BMPR1a regulates neural stem cell fate | Orbitrap Fusion | nem_mention_no_statement
+   Parameters were set as following: peptide tolerance +-10ppm, MS/MS tolerance +-0.7DA, variable modifications: Acetyl (Protein N-term), Carbamidomethyl (C), Gln → pyro Glu (N-term), N-Ethylmaleimide, oxidation (M).
+=== NEM #19 PXD013833 | Vitamin C-induced breast cancer cell death is associated with remodeling the redox state of cysteine | Orbitrap Fusion ETD | nem_mention_no_statement
+   After different treatments cells were washed 3 times with 1 ml ice cold PBS, 50 mM N-Ethylmaleimide (NEM) (Sigma-Aldrich).
+   One ml/well 20% trichloroacetic acid (TCA, Sigma-Aldrich) was added and the 6-well plates were incubated on ice.
+   Dried pellet was resuspended in 70 µl TES (100 mM Tris-HCl, 1% SDS, 10 mM EDTA, pH 8.8) containing 100 mM NEM, and protein concentration was determined using Pierce BCA Protein Assay Kit (Thermo Fisher Scientific).
+   (A) Labeling oxidized thiols with EZ-Link Biotin-HPDP: 3 mg proteins were precipitated with 10% TCA, washed twice with cold acetone, dried and resuspended in 1200 µl TES + 20 mM dithiothreitol (DTT, Sigma) to reduce the oxidized thiols.
+   Dried Pellet was resuspended in 300 µl TES + 0.4 mM EZ-Link Biotin-HPDP (Thermo Fisher Scientific) to allow labeling of newly reduced thiols.
+   The following variable modifications (2 maximum per peptide) were allowed: oxidation (Met), phosphorylation (Ser, Thr, Tyr), acetylation (Protein N-term), carbamidomethylation (Cys) N-EthylmaleimideNEM (C), biotin-HPDP (Cys).
+=== NEM #20 PXD050224 | Targeted degradation of extracellular mitochondrial aspartyl-tRNA synthetase modulates immune respon | LTQ Orbitrap Elite | nem_mention_no_statement
+   Cells were lysed in protein lysis Buffer A with deubiquitinase inhibitors 1,10-phenanthroline, PR-619 and N-ethylmaleimide;
+=== NEM #21 PXD056103 | Proteome profiling of exponentially growing and heat-shock treated UBC4 and UBC5 deletion strains of | Orbitrap Fusion Lumos | nem_mention_no_statement
+   TMT tags on lysines and peptide N-termini (+304.207 Da) and n-ethylmaleimide modification of cysteines (+125.048 Da)   were set as static, whereas oxidation of methionine residues (+15.995 Da) was set as a variable modification.
+=== NEM #22 PXD072854 | Identification of the ubiquitination landscape in Arabidopsis upl3 upl4 mutants | Orbitrap Fusion Lumos | nem_mention_no_statement
+   2-week-old Arabidopsis seedlings were ground in liquid nitrogen, and homogenised in extraction buffer (1x PBS, 0.05% NP-40, 0.05% Triton, 10 mM NEM, 40 μM MG132, protease inhibitor cocktail, and PPI3).
+   Proteins were then reduced in 100mM dithiothreitol (Sigma Aldrich, UK) for 30 min at room temperature with constant shaking and alkylated in 100mM chlorodoacetamide (Sigma Aldrich, UK) for 30 min at ambient temperature in the dark (also with constant shaking).
+   Following alkylation, proteins were digested for 4 hours with LysC (FujiFilm Wako, Japan) (1:50 protease:protein ratio).
+   The samples were then diluted with 50mM ABC to reduce the concentration of urea below 2M and digested overnight at ambient temperature and constant shaking with trypsin (Pierce Scientific, UK), with the same protease:protein ratio as with LysC.
+   Carbamidomethylation of cysteine was set as fixed modification.
+=== NEM #23 PXD029879 | Evidence for widespread cytoplasmic structuring into mesoscopic condensates | Orbitrap Fusion Lumos | single_reagent
+   To reduce disulfides, Dithiothreitol (DTT) (500 mM in water) was added to a final concentration of 5 mM (20 min, 60°C).
+   Samples were cooled to RT, and cysteines were alkylated by the addition of N-ethyl maleimide (NEM, 1 M in acetonitrile) to a final concentration of 20 mM followed by incubation for 20 min at RT.
+   10 mM DTT (500 mM stock, water) was added at RT for 10 min to quench any remaining NEM.
+=== NEM #24 PXD004628 | Highly Multiplexed Quantitative Mass Spectrometry Analysis of Ubiquitylomes | Orbitrap Fusion | single_reagent
+   TMT tags on peptide N termini/lysine residues (+229.16293 Da) and cysteines NEM-alkylation (+125.04767 Da) were set as static modifications;
+=== NEM #25 PXD029624 | Hypocrates, a genetically encoded fluorescent biosensor for (pseudo)hypohalous acids and their deriv | Orbitrap Fusion Lumos | nem_mention_no_statement
+   Hypocrates protein was reduced with 20 mM DTT and desalted via a Hi-Trap® desalting column (GE Healthcare) using the AKTA™ Pure system (GE Healthcare, Life Sciences).
+   Reduced biosensor (30 µM) was incubated for 10 min with different oxidants (NaOCl, NaOBr, NCT, or HOSCN) at a 1:20 ratio of protein to oxidant concentration.
+   Finally, 10 mM NEM was added to block available free thiols.
+   Oxidation on Met and Trp (+15.995 Da), dioxidation on Cys and Trp (+31.990 Da), trioxidation on Cys (+47.985 Da), bromination or chlorination on Phe, His and Trp (+77.991 and +33.961 Da, respectively) and N-ethylmaleimide on Cys (+125.048 Da) were considered as variable modifications.
+=== NEM #26 PXD063019 | Lipids accumulation in nitrogen and phosphorus-limited yeast is caused by less growth-related diluti | Orbitrap Fusion Lumos,Orbitrap Ascend | single_reagent
+   o Protein concentration in the final lysate was approximately 1–2 mg/mL, as determined via a reducing agent-compatible BCA assay (Pierce).
+   • Reduction and Alkylation: o To ensure reduction of disulfide bonds, DTT was added to a final concentration of 5 mM and incubated at 60°C for 20 min.
+   o After cooling to room temperature, cysteine residues were alkylated by adding N-ethyl maleimide (NEM) to a final concentration of 20 mM and incubating for 20 min at room temperature.
+   o Excess NEM was subsequently quenched using an additional 10 mM DTT.
+   Search parameters included specific ion tolerances and modifications, such as TMTpro tags on lysine and peptide N-termini, and NEM on cysteine.
+=== NEM #27 PXD051840 | Revealing disulfide bond formation in GSDME upon UVC irradiation under non-reducing conditions | Orbitrap Fusion Lumos | nem_mention_no_statement
+   Subsequently, the cells were lysed using a lysis buffer containing NEM (N-Ethylmaleimide) to block free sulfhydryl groups and subjected to a pull-down assay.
+   The non-reduced protein samples were enzymatically digested with trypsin and analyzed using Orbitrap Fusion Lumos mass spectrometry (Thermo).
+=== NEM #28 PXD035285 | Contryphan sequence diversity: Messy N-terminus processing, effects on chromatographic behaviour  an | Orbitrap Fusion | single_reagent
+   Global reduction of disulfide bonds using  tris(2-carboxyethyl)-phosphine (TCEP) and alkylation of free thiol groups using N-ethyl maleimide(NEM).
+=== NEM #29 PXD013588 | Protein S-sulfenylation Arabidopsis - AtMAPK4 | Orbitrap Fusion Lumos | nem_mention_no_statement
+   Purified AtMAPK4 proteins were reduced by 20 mM DTT incubation at room temperature for 1 h.
+   Reduced AtMAPK4 proteins (20 µM) were incubated with 2 mM dimedone and incubated with 1 mM and 10 mM H2O2 at room temperature for 1 h for oxidation.
+   The reaction was stopped by incubation with 4 mM N-ethylmaleimide (NEM) in the dark at room temperature for 10 min, blocking the free thiols of AtMAPK4.
+   Protein samples were separated by sodium dodecyl sulfate-polyacrylamide gel electrophoresis (SDS-PAGE).
+   S-sulfenylation was visualized by Western blots with an anti-cysteine sulfenic acid antibody (Merck Millipore).
+   NEM, sulfenic dimedone and sulfinic on Cys;
+=== NEM #30 PXD043619 | Quantitative Multi-Omics Atlas of the Model Chordate Ciona | Orbitrap Fusion Lumos | nem_mention_no_statement
+   After cooling to RT, N-ethylmaleimide (NEM) was added to a concentration of 20 mM and samples incubated for 20 mins at RT.
+   10 mM DTT was added and samples incubated for 10 mins at RT to quench NEM.
+=== NEM #31 PXD027965 | Alterations of protein S-glutathionylation modification in macrophages under oxidative conditions | Orbitrap Fusion | nem_mention_no_statement
+   After H2O2 exposure for 15 min, BMDMs were rinsed twice and harvested in lysis buffer (250 mM HEPES, 1% Triton X-100, and 0.1% Protease Inhibitor Cocktail, pH 7.0) containing 100 mM N-ethylmaleimide.
+   The alkylation reaction was carried out at 55°C in darkness for 30 min in the presence of 2% SDS.
+   For the reduction of SSG-modified proteins, 480 μg of the alkylated samples were prepared at a final concentration of 1 μg/μL in 25 mM HEPES containing 1 M urea (pH 7.5) followed by the addition of 2.5 μg/mL Grx1M (C14S mutant from Escherichia coli, Cayman, No.
+   Three hundred micrograms of reduced samples were taken for each enrichment and the final volume readjusted to ~120 μl of 25 mM HEPES buffer containing 0.2% SDS and loaded to Handee Mini-Spin columns containing 30 mg of preconditioned thiopropyl sepharose 6B resin.
+   After resin washing, tryptic digestion, IodoTMT-labeling, and DTT elution, the peptides were dissolved in a final volume of ~25 μL water and 20 mM DTT was added to prevent the oxidation of cysteines prior to LC-MS/MS analysis.
+=== NEM #32 PXD074925 | IRE1-dependent GOLIM4 expression controls protein secretion to modulate glioblastoma cell adhesion a | LTQ Orbitrap Elite | nem_mention_no_statement
+   Parental U251, RADH85, RADH87 treated or not with the IRE1 inhibitors MKC8866 or Z4 (28), and IRE1 dominant negative U251_DN, RADH85_Q* and RADH87_Q* cells were lysed with lysis buffer composed of 20 mM Tris pH 8, 1.5 mM EDTA, 150 mM NaCl, 1% Triton X-100, 0.1% SDS, 15µM MG132, 10mM NEM (N-ethylmale
+   Samples were alkylated and digested with trypsin at 37°C overnight.
+   Oxidation (M, +15.995), GG (K, +114.043) were set as variable modification and Carbamidomethylation (C) as fixed modification.
+=== NEM #33 PXD036558 | Novel insights into redox-based mechanisms for auranofin- induced rapid cancer cell death | Orbitrap Fusion | nem_mention_no_statement
+   After different treatments cells were washed 3 times with 1 ml ice cold PBS, 50 mM N-Ethylmaleimide (NEM) (Sigma-Aldrich).
+   One ml/well 20% trichloroacetic acid (TCA, Sigma-Aldrich) was added and the 6-well plates were incubated on ice.
+   Dried pellet was resuspended in 70 µl TES (100 mM Tris-HCl, 1% SDS, 10 mM EDTA, pH 8.8) containing 100 mM NEM, and protein concentration was determined using Pierce BCA Protein Assay Kit (Thermo Fisher Scientific).
+   (A) Labeling oxidized thiols with EZ-Link Biotin-HPDP: 3 mg proteins were precipitated with 10% TCA, washed twice with cold acetone, dried and resuspended in 1200 µl TES + 20 mM dithiothreitol (DTT, Sigma) to reduce the oxidized thiols.
+   Dried Pellet was resuspended in 300 µl TES + 0.4 mM EZ-Link Biotin-HPDP (Thermo Fisher Scientific) to allow labeling of newly reduced thiols.
+   The following variable modifications (2 maximum per peptide) were allowed: oxidation (Met), phosphorylation (Ser, Thr, Tyr), acetylation (Protein N-term), carbamidomethylation (Cys) N-EthylmaleimideNEM (C), biotin-HPDP (Cys).
+=== NEM #34 PXD074382 | SLC33A1 exports oxidized glutathione to maintain endoplasmic reticulum redox homeostasis | LTQ Orbitrap Elite | nem_mention_no_statement
+   Slc33a1 knockout and cDNA-complemented KPK cells were harvested and lysed following N-ethylmaleimide blocking of free thiols.
+   Proteins were extracted, reduced, alkylated, and labeled using an IA-DTB probe for cysteine reactivity profiling.
+   Static and variable modifications appropriate for TMT labeling and cysteine-reactivity probes were specified.
+=== NEM #35 PXD059503 | Combined cysteine oxidation (C6-CPT/CysPAT) proteomics and phosphoproteomics of pervanadate-treated  | Orbitrap Eclipse | nem_mention_no_statement
+   Cells were lysed on ice in 300 µl of chilled ‘SP3 lysis buffer’ (50 mM HEPES pH 8.0, 150 mM NaCl, 1% SDS, 1% Triton X-100, 1% IGEPAL CA-630, 1% Tween 20, 1% sodium deoxycholate, 1 × cOmpleteTM protease inhibitors EDTA-free, PhosSTOP (Roche), 1 mM PMSF) supplemented with either 40 mM NEM (blocking bu
+   The initial alkylation reaction was incubated on a thermomixer at 1200 rpm for 20 mins at 25 °C and protected from light.
+   For all samples, cleaned precipitated proteins were resolubilised in 300 µl of labelling buffer (containing 5 mM C6-CPT), in addition to 2% SDS to aid solubilisation, and 5 mM TCEP to reduce oxidised Cys residues, and incubated on a thermomixer at 1200 rpm for 20 mins at 25 °C and protected from lig
+   Default settings were used, allowing 2 missed tryptic cleavages, with N-ethylmaleimide and C6-CPT (C, variable), phospho (S/T/Y, variable) oxidation (M, variable), acetyl, Met-loss, and Met-loss+acetyl (protein N-term, variable), TMTpro (K, peptide N-term, fixed).
+=== NEM #36 PXD026791 | Regulation of CYLD activity and specificity by phosphorylation and ubiquitin-binding CAP-Gly domains | Orbitrap Fusion Lumos | nem_mention_no_statement
+   Cells were then lysed in TBS + 0.5 % NP40 supplemented with 5mM N-Ethylmaleimide (NEM;
+=== NEM #37 PXD025286 | Synaptic protein S-palmitoylation as a novel mechanism underlying sex-dependent differences in neuro | LTQ Orbitrap Elite | nem_mention_no_statement
+   Brains were dissected and homogenized with Dounce homogenizer in 3 ml of buffer A (5 mM HEPES (pH 7.4), 0.32 M sucrose, 0.2 mM ethylenediaminetetraacetic acid (EDTA), 50 mM N-ethylmaleimide (NEM), and protease inhibitor cocktail Nuclei and cell debris were pelleted by 5 min centrifugation at 2,500 X
+   S-PALM cysteines were selectively converted into biotinylated cysteines.
+   The thioester bond between SH and palmitic acid were decomposed using the selective agent 1 M hydroxylamine, and newly formed thiols were blocked with cysteine-specific biotin-HPDP.
+   All MS runs were separated by blank runs to reduce the carry-over of peptides from previous samples.
+   The search parameters were set to the following: taxonomy (Mus musculus), variable modifications (cysteine carbamidomethylation or N-malemideidation, methionine oxidation, peptide tolerance (5 ppm), fragment mass tolerance (5 ppm).
+=== NEM #38 PXD016580 | Phosphorylation ratio of pT vs pY ERK in MEK phosphorylation reaction determined by mass spectrometr | Orbitrap Fusion Lumos | nem_mention_no_statement
+   N-ethyl maleimide (+125.047679 Da) was set as a static modification on cysteine residues.
+=== NEM #39 PXD020478 | RNF43 truncations trap CK1 to drive niche-independent self-renewal in cancer | LTQ Orbitrap Elite | nem_mention_no_statement
+   Next, beads were washed with ammonium bicarbonate buffer and proteins were reduced with DTT and alkylated with iodacetamide.
+   Per dish, cells were lysed in 2 ml of lysis buffer containing 1% NP-40, 150 mM NaCl, 50 mM Tris, pH 7.5 supplemented with protease inhibitors (Roche), phosphatase inhibitors (Calbiochem), 1 mM DTT and 10 mM NEM (N-ethylmaleimide) (Sigma-Aldrich).
+   Protein in gel pieces were alkylated, digested by trypsin and subsequently cleaved by chymotrypsin.
+=== NEM #40 PXD021661 | TMTPro Complementary Ion Quantification Increase Plexing and Sensitivity for Accurate Multiplexed Pr | Orbitrap Eclipse,Orbitrap Fusion Lumos | single_reagent
+   After lysis, reduction and alkylation was performed with DTT and NEM.
+   TMTPro (+ 304.2071 Da) was set as a static modification on N-termini and lysines residues, and N-ethyl maleimide (+125.047679 Da) was set as a static modification on cysteine residues.
+   Oxidation of methionine (+15.99492 Da) was set as a variable modification, as well as the potential ring-opening of NEM-modified cysteines (+18.010564 Da) when searching the fractionated samples.
+=== NEM #41 PXD066561 | Digestion-resistant proteins support the healthy metabolite profiles associated with plant-based die | Orbitrap Ascend | single_reagent
+   Reduction and Alkylation: • To ensure reduction of disulfide bonds, DTT was added to a final concentration of 5 mM and incubated at 60°C for 20 min.
+   • After cooling to room temperature, cysteine residues were alkylated by adding N-ethyl maleimide (NEM) to a final concentration of 20 mM and incubating for 20 min at room temperature.
+   • Excess NEM was subsequently quenched using an additional 10 mM DTT.
+   Search parameters included specific ion tolerances and modifications, such as TMTpro tags on lysine and peptide N-termini, and NEM on cysteine.
+=== NEM #42 PXD062781 | Disulfide bond identification of RRS1-R/RPS4 protein complex expressed in N. benthamiana | Orbitrap Fusion | nem_mention_no_statement
+   N.benthamiana leaves expressing proteins were extracted using protein extraction buffer (50 mM HEPES pH 7.0, 150 mM NaCl, 10% Glycerol, 5 mM MgCl2, 10 mM NEM (N-ethylmaleimide), 0.2% NP-40, 0.2 mM PMSF, protease inhibitor cocktail, 2% PVPP) with 1 mM DTT or 10 mM DTT.
+=== NONE #1 PXD074375 | The phytoplasma effector Phyllogen structurally mimics host plant MADS transcription factors | Orbitrap Exploris 480 | explicit_none
+   As there was no cysteine in the amino acid sequences of the complex no reduction and alkylation steps were performed.
+   Cysteine carbamidomethylation was set as fixed modification.
+=== NONE #2 PXD028985 | Influenza-derived peptide presentation by HLA-A*11:01 | Q Exactive Plus | grade_C_immunopeptidome_no_step
+   A second search against the human + A/X31 database was also performed incorporating additional variable modifications: Oxidation (M) 15.99, Deamidation (NQ) 0.98, Dioxidation (M) 31.99, Dihydroxy (YWFRKPC) 31.99, Cysteine oxidation to cysteic acid (C) 47.98.
+=== NONE #3 PXD041227 | Ubiquitin Thioesterase OTUB2 is An Endoplasmic Reticulum Stress-associated β Cell Autoantigen Target | Q Exactive | grade_C_immunopeptidome_no_step
+=== NONE #4 PXD018542 | LC-MSMS of primary AML class I immunopeptidome (ERE-derived MAPs identification approach) | Q Exactive HF | grade_C_immunopeptidome_no_step
+=== NONE #5 PXD017130 | Immuno-Transcriptomic Profiling Identifies Actionable Alterations in Pediatric Solid Malignancies | Q Exactive | grade_C_immunopeptidome_no_step
+=== NONE #6 PXD037837 | Immunopeptidomics reveals determinants of Mycobacterium tuberculosis antigen presentation on MHC cla | Orbitrap Exploris 480 | grade_C_immunopeptidome_no_step
+=== NONE #7 PXD045265 | HLA-peptidome of human beta cells exposed to interferon-alpha | Q Exactive HF | grade_C_immunopeptidome_no_step
+=== NONE #8 PXD018543 | LC-MSMS of primary AML class I immunopeptidome (differential k-mer expression approach) | Q Exactive HF | grade_C_immunopeptidome_no_step
+=== NONE #9 PXD042241 | LC-MSMS of the MHC-I immunopeptidome of murine thymic epithelial cells | Orbitrap Exploris 480 | grade_C_immunopeptidome_no_step
+=== NONE #10 PXD056316 | Protein ‘Purity’, Proteoforms, and the Albuminome: Critical Observations on Proteome and Systems Com | Q Exactive Plus | grade_B_no_step_no_fixed_mod
+   Fixed modifications: none.
+   Variable modifications: Propionamide, Oxidized Methionine, and deamidated asparagine and glutamine.
+=== NONE #11 PXD034788 | Large-Scale Immuno-Peptidome Analysis Reveals Recurrent Post-Translational Splicing of Cancer and Im | Q Exactive | grade_C_immunopeptidome_no_step
+=== NONE #12 PXD019774 | Proteogenomic analysis unveils the expression of cancer associated and specific antigen-derived HLA  | Q Exactive HF | grade_C_immunopeptidome_no_step
+=== NONE #13 PXD024212 | Alterations in the HLA-B*57:01 immunopeptidome by flucloxacillin and immunogenicity of drug-haptenat | Q Exactive | grade_C_immunopeptidome_no_step
+   Post translational modifications (PTM) such as N-acetylation, methionine oxidation, cysteinylation and citrullination were considered.
+=== NONE #14 PXD041804 | Immunoprecipitation methods impact the peptide repertoire in immunopeptidomics | Q Exactive HF | grade_C_immunopeptidome_no_step
+=== NONE #15 PXD008500 | Ranking the contribution of ankylosing spondylitis-associated ERAP1 polymorphisms to shaping the HLA | Q Exactive | grade_C_immunopeptidome_no_step
+=== NONE #16 PXD038663 | LC-MSMS of the MHC-I immunopeptidome of AML cell lines | Orbitrap Exploris 480 | grade_C_immunopeptidome_no_step
+=== NONE #17 PXD045000 | Influenza B-derived peptide presentation by HLA-B*07:02, -B*08:01 and -B*35:01 | Q Exactive | grade_C_immunopeptidome_no_step
+   Settings:  Instrument: Orbitrap (Orbi-Orbi), Fragment: HCD, Acquisition: DDA, Associate Chimera Scan: Enabled, Parent Mass Error Tolerance: 10.0 ppm, Fragment Mass Error Tolerance: 0.02 Da, Precursor Mass Search Type: Monoisotopic, Enzyme: None, Digest Mode: Unspecific, Variable Modifications: Oxida
+=== NONE #18 PXD018540 | LC-MSMS of primary AML class I immunopeptidome (mTECs k-mer depletion approach) | Q Exactive HF | grade_C_immunopeptidome_no_step
+=== NONE #19 PXD071022 | Comprehensive proteogenomic analysis identifies immune targets in microsatellite stable and unstable | Orbitrap Ascend | grade_C_immunopeptidome_no_step
+=== NONE #20 PXD065200 | Naturally presented benzypenicillin-modified HLA-A*02:01 ligands | Orbitrap Fusion | grade_C_immunopeptidome_no_step
+   The 5 variable modifications considered were oxidation of Met (+15.99), deamidation of Asn/Gln (+0.98), cysteinylation of Cys (+119.00), BP modification on cysteinylated Cys (CysBP) (+453.10), and BP modifications on Lys/Arg/His/Cys (+334.10).
+=== NONE #21 PXD017154 | T-cell alloreactivity to HLA-DP is regulated by peptide repertoire divergence and HLA-DM mediated ed | Orbitrap Fusion Lumos,LTQ Orbitrap Elite | grade_C_immunopeptidome_no_step
+=== NONE #22 PXD029882 | The oncogenic fusion protein DNAJB1-PRKACA can be specifically targeted by peptide-based immunothera | Orbitrap Fusion Lumos | grade_C_immunopeptidome_no_step
+=== NONE #23 PXD082532 | Widespread protein S-cysteinylation accompanies oxidative cell death in selenoprotein-deficient huma | Orbitrap Fusion Lumos | grade_B_no_step_no_fixed_mod
+   Dishes were placed on ice and proteins precipitated in situ with 20% (w/v) trichloroacetic acid (TCA), after washing steps and centrifugation proteins were dissolved in freshly prepared degassed lysis buffer (8 M urea, 1% SDS, 250 mM HEPES, 100 mM N-ethylmaleimide (NEM), pH 7.5), re-precipitated wit
+   The first considered cysteine modification by NEM or by cysteine (S-cysteinylation, +119.0041 Da), methionine oxidation and protein N-terminal acetylation as variable modifications;
+   no fixed modification was applied to cysteine, so that the cysteinylated, NEM-capped and unmodified states of each cysteine are reported independently and site occupancy can be derived within a single run.
+   The second search (HT1080 cell line) considered methionine oxidation, protein N-terminal acetylation, cysteine glutathionylation and cysteine oxidation to sulfinic and sulfonic acid as variable modifications, with dependent peptide search enabled.
+=== NONE #24 PXD022191 | Spectral library for SARS-COVID proteome and immunopeptidome | TripleTOF 6600,Orbitrap Fusion | grade_C_immunopeptidome_no_step
+   Oxidation of Methionine, deamidation of Asn or Gln, and cystenialtion of cysteine were included as variable modifications in the database peptide searches.
+=== NONE #25 PXD027182 | Neuroblastoma HLA class I Immunopeptidomics | Orbitrap Fusion Lumos | grade_C_immunopeptidome_no_step
+=== NONE #26 PXD022629 | High throughput and automated platform for MHC peptides purification | Orbitrap Fusion Lumos,LTQ Orbitrap Elite | grade_C_immunopeptidome_no_step
+=== NONE #27 PXD007860 | Characterizing T-cell immunopeptidomes | Orbitrap Fusion Lumos,LTQ Orbitrap Elite | grade_C_immunopeptidome_no_step
+   Enzyme specificity was set to none and oxidation of methionines and deamidation (N, Q), cysteinylation, and phosphorylation (S, T, Y) was searched as a variable modification.
+=== NONE #28 PXD041578 | Zapnometinib treatment and influenza A virus infection induce alteration on the HLA class I ligandom | Orbitrap Fusion Lumos | grade_C_immunopeptidome_no_step
+=== NONE #29 PXD046853 | LC-MSMS of the MHC-I immunopeptidome of AML cell line, THP-1 | Orbitrap Ascend | grade_C_immunopeptidome_no_step
+=== NONE #30 PXD017918 | Extending the Comprehensiveness of Immunopeptidome Analyses Using Isobaric Peptide Labeling | Orbitrap Fusion | grade_C_immunopeptidome_no_step
+=== NONE #31 PXD063219 | TAPBPR promotes editing of the HLA-B*44 peptide repertoire, increasing  the presentation of peptides | Orbitrap Fusion Lumos | grade_C_immunopeptidome_no_step
+=== NONE #32 PXD026068 | Nano LC-MS/MS DDA mass spectrometry profiling of I-Ab MHCII immunopeptidome eluted from B6 mice on n | Orbitrap Fusion | grade_C_immunopeptidome_no_step
+   Methionine, lysine, proline, arginine, cysteine and asparagine oxidations (+15.99 on CKMNPR), deamidation of asparagine and glutamine (NQ-0.98) and pyro-Glu from glutamine (Q-18.01 N-term) are set as variable modifications at the first round of search.
+=== NONE #33 PXD004233 | Arginine (di)methylated Human Leukocyte Antigen class I peptides are favorably presented by HLA-B*07 | LTQ Orbitrap Elite | grade_C_immunopeptidome_no_step
+=== NONE #34 PXD069965 | Mouse TAPBPR functions as an MHC-I peptide exchange catalyst | Orbitrap Fusion Lumos | grade_C_immunopeptidome_no_step
+=== NONE #35 PXD029567 | Increased soluble HLA in COVID-19 present a disease-related, diverse immunopeptidome associated with | Orbitrap Fusion Lumos | grade_C_immunopeptidome_no_step
+=== PROP #1 PXD023920 | Triple SILAC identified progesterone-independent and dependent PRA and PRB interacting partners in h | Q Exactive HF | single_reagent
+   Gel pieces were reduced and alkylated with 5 mM tributylphosphine and 20 mM acrylamide (Sigma) in 100 mM NH4HCO3 for 90 min at room temperature.
+   The peptide volume was reduced to 30 µL by rotary evaporation and centrifuged at 14,000 g for 10 min to remove interfering materials before LC-MS/MS analysis.
+   The search included propionamide (C) as a fixed modification, oxidation of methionine, acetylation of protein amino (N)-termini, deamidation of asparagine and glutamine, medium (Arg +6, Lys+4), and heavy (Arg +10.00827, Lys +8.01420) isotope labeling were set as variable modification.
+=== PROP #2 PXD028575 | Comparative proteomics of Eubacterium maltosivorans: reveal of propionogenic metabolism and bacteria | Orbitrap Exploris 480 | single_reagent
+   Proteins were reduced with 15 mM dithiotreitol (DDT), unfolded with 6 M urea and alkylated with 20 mM AcrylAmide and proteins were cleaned up by using a PAC method using speedbeads.
+=== PROP #3 PXD038307 | The identification of phosphorylation sites of IBTK by shotgun proteomics | Orbitrap Exploris 480 | single_reagent
+   For phospho-peptides, carbamidomethylation on cysteine was set as a fixed modification, and the phosphorylation on serine, threonine and Tyrosine were set as variable modifications additional.
+   For the ubiquitination sites: propionamide on cysteine was set as a fixed modification, and the diglycine in lysine was set as variable modifications additional.
+=== PROP #4 PXD031216 | Effects of non-thermal methods (High-Pressure Processing, UV-C irradiation and thermoultrasonication | LTQ Orbitrap XL,Orbitrap Exploris 480 | single_reagent
+   The protein samples were reduced with 15 mM DDT, unfolded in 4 M urea and alkylated with 20 mM acrylamide.
+=== PROP #5 PXD043864 | Mode of action of glabridin against Listeria monocytogenes | Orbitrap Exploris 480 | single_reagent
+   Cells were lysed by sonication, and 100 µg of protein was reduced with 15 mM dithiothreitol, alkylated with 20 mM acrylamide, and digested with trypsin overnight.
+=== PROP #6 PXD047785 | Human milk oligosaccharide degradation by a defined consortium of the infant gut microbiota. | Orbitrap Exploris 480 | single_reagent
+   After protein reduction (DL-dithiothreitol), unfolding (urea) and alkylation (acrylamide), the suspension was filtered with a Nanosep 10K Omega centrifugal device and washed.
+=== PROP #7 PXD008341 | rat, urine, LC-MS/MS -  Two predominant MUPs, OBP3 and MUP13, are male pheromones in rats | Q Exactive | single_reagent
+   The matching proteins with a high peptide confidence for at least one unique peptide were considered significant, and the acrylamide modification of cysteines and methionine oxidation were set as fixed and dynamic modifications, respectively.
+=== PROP #8 PXD018520 | Carboxypeptidase B-assisted charge-based fractional diagonal chromatography for deep screening of C- | Q Exactive | single_reagent
+   500 μg proteins dissolved in 6 M guanidine hydrochloride containing 100 mM TEAB (pH 8.2) were reduced by 10 mM DTT for 1 h at 56 °C, followed by alkylation of thiol group with 30 mM acrylamide for 1 h at room temperature.
+   The excess acrylamide was extinguished with an additional 10 mM DTT.
+   Propionamidation (+71.0371 Da) on cysteine, methylamine protection (+13.0316 Da) on aspartate and glutamate were set as fixed modifications.
+   Propionamidation (+71.0371 Da) on cysteine, 13C6 label on arginine (+6.0201 Da), methylamine protection (+13.0316 Da) on aspartate and glutamate, heavy dimethylation on D4-lysine (36.0815 Da) and N-terminus (+32.0564 Da) or light dimethylation on D4-lysine (+32.0564) and N-terminus (+28.0313 Da) wer
+=== PROP #9 PXD008647 | Ancient proteins extracted from ceramic residues | Orbitrap Fusion Lumos,Q Exactive | single_reagent
+   Propionamide (C) was set as a fixed modification and acetylation (protein N-terminus), deamidation (NQ), methionine oxidation, propionamide (K) and propionamide (N-terminus) were set as variable modifications.
+=== PROP #10 PXD045135 | Nitrate reduction to ammonia by Acididesulfobacillus acetoxydans, an acidophilic sulfate reducing ba | Orbitrap Exploris 480 | single_reagent
+   acetoxydans grown under conditions conducive to sulfate or nitrate reduction.
+   Basal medium was supplemented with 5 mM glycerol, 0.1 g/L yeast extract, 1.5 mM hydrogen sulfide as reducing agent and either 20 mM sodium nitrate or 20 mM sodium sulfate as electron acceptor.
+   50 ug protein was reduced (15 mM DTT), unfolded (6M urea) and alkylated (20 mM acrylamide).
+=== PROP #11 PXD047013 | Proteomics analysis of the alcohol metabolism of the sulfate reducer Desulfofundulus kuznetsovii TPO | Orbitrap Exploris 480 | single_reagent
+   Proteins were reduced (15 mM DTT), unfolded (6 M urea) and alkylated (20 mM acrylamide) collected by protein aggregation capture washed (70% ethanol in water, 100% acetonitrile) and digested with trypsin.
+=== PROP #12 PXD054049 | SLC17 transporters mediate renal excretion of Lac-Phe in mice and humans | Orbitrap Exploris 480 | single_reagent
+   Samples were reduced with 10 mM dithiothreitol (DTT) for 20 minutes at 55 degrees Celsius, cooled to room temperature and then alkylated with 30 mM acrylamide for 30 minutes.
+   Cysteine modified with propionamide was set as a fixed modification in the search.
+=== PROP #13 PXD023732 | PROBER Identifies Proteins Associated with Sequence- Specific DNA in Living Cells | Q Exactive HF,Q Exactive | single_reagent
+   The lysate was diluted by adding 1 ml lysis buffer and biotin concentration were reduced by spinning lysates in 3K OmegaTM Microsep® centrifugal devices (Pall Corporation) for 1-hour.
+   For LC-MS/MS, the elutes was run on 4-12% gradient Bis-Tris gel (Novex) and lanes were sliced and chopped, which were then subjected to wash (25mM NH4HCO3 and 50% acetonitrile), reduction (20mM DTT and 50 mM NH4HCO3), alkylation (50mM acrylamide and 50 mM NH4HCO3), and trypsin digestion (500 ng per 
+   The elutes were pooled, reduced in a speed-vac, and cleaned up using C18 resin before injecting into Orbitrap EliteTM, Q Exactive HF-X, or Q Exactive Plus mass-spectrometer.
+=== PROP #14 PXD009603 | Proteomic Evidence of Dietary Sources in Ancient Dental Calculus | Q Exactive | single_reagent
+   For samples extracted using GASP, propionamide (C) was set as a fixed modification and acetylation (protein N-terminus), deamidation (NQ), methionine oxidation, propionamide (K) and propionamide (N-terminus) were set as variable modifications.
+   For samples extracted using FASP post-translational modifications were set as carbamidomethylation (fixed modification), and acetylation (protein N-term), deamidation (NQ), glutamine to pyroglutamate, and methionine oxidation as variable modifications.
+=== PROP #15 PXD002228 | Mammalian Bcnt/Cfdp1, a potential epigenetic factor characterized by an acidic stretch in the disord | Q Exactive | single_reagent
+   Matrix Sciences) under these parameters: 3 or 4 missed cleavages, precursor ion tolerance = +/- 15 or 20 ppm, fragment ion tolerance = +/- 15 or 20 mmu, variable modifications: Deamidated (NQ), Gln → pyro-Glu (N-term Q), Oxidation (M), Phospho (ST), Acetyl (K), Propionamide (C).
+=== PROP #16 PXD058525 | Proteomics analysis of the alcohol metabolism of the sulfate reducers Desulfofundulus kuznetsovii TP | Orbitrap Exploris 480 | single_reagent
+   Proteins were reduced (15 mM DTT), unfolded (6 M urea) and alkylated (20 mM acrylamide) collected by protein aggregation capture, washed (70% ethanol in water, 100% acetonitrile) and digested with trypsin.
+=== PROP #17 PXD049985 | Elp1_deficency_during_early_myeloid_differentiation | Orbitrap Exploris 480 | single_reagent
+   Following lysis, proteins were reduced with 10 mM dithiothreitol (DTT) for 20 minutes at 55 degrees Celsius, cooled to room temperature and then alkylated with 30 mM acrylamide for 30 minutes.
+   fixed modification: Carbamidomethyl (C);
+=== PROP #18 PXD047751 | Differences between static supernatant-, static biofilm- and flow biofilm-cells of two Lactiplantiba | Orbitrap Exploris 480 | single_reagent
+   The protein concentration was set to ~50 µg per sample and reduced with 15 mM DTT, unfolded with 6M urea and alkylated with 20 mM AcrylAmide.
+=== PROP #19 PXD021084 | A novel pathway for inositol conversion into propionate by Anaerostipes supports its potential healt | Q Exactive | single_reagent
+   Cells were sonicated and proteins were reduced (dithiothreitol), unfolded (urea), alkylated (acrylamide) and digested with trypsin.
+=== PROP #20 PXD037190 | Microbiome differences related to infant outgrowth of cow’s milk allergy. | Orbitrap Exploris 480 | single_reagent
+   Proteins were reduced (15 mM DTT), unfolded (6M urea) and alkylated (20 mM acrylamide) and aggregated using acetonitrile on magnetic carboxylate modified particles (SpeedBeads™).
+=== PROP #21 PXD040180 | Expression of spider silk in tobacco improves drought tolerance with minimal effects on its mechanot | Q Exactive | single_reagent
+   variable modifications = Acetyl (Protein N-term), Gln- > pyro-Glu (N-term Q), Oxidation (M), Propionamide (C);
+=== PROP #22 PXD022356 | Mycoplasma pneumoniae processes functionally diverse proteins (N-Terminiome & Surfaceome) | TripleTOF 5600,Q Exactive Plus,QSTAR | single_reagent
+   pneumoniae protein lysates were reduced using 5 mM tributylphosphine [Sigma-Aldritch] and alkylated with 20 mM acrylamide monomers [Sigma-Aldritch] for 90 min at room temperature.
+   Propionamide (C), Dimethyl (K) specified as fixed modifications;
+=== PROP #23 PXD037502 | Workingtitle HLA-B*57:01 CBZ EPX impact | Orbitrap Exploris 240 | single_reagent
+   50 μg of lysate  were heated at 95 °C for 5 min and alkylated at room temperature by adding 1 μl of 40 % acrylamide for 30 min and separated on 4-20 % precast gels (BioRad, USA).
+   || Modifications: Oxidation (M), Acetyl (Protein N-term),Deamidation (NQ),Propionamide (C) Protein-FDR: 1%;
+=== PROP #24 PXD033711 | TAG-TMTpro, a hyperplexing quantitative approach for high-throughput proteomic studies | Orbitrap Fusion Lumos | single_reagent
+   Protein Extraction, Reduction and Alkylation.
+   The cell lysates were incubated for 5 min at 95 °C for reduction and then for 45 min at 25 °C with 100 mM acrylamide for alkylation.
+   propionamidation on cysteine as fixed modification;
+   Sample-specific parameters were set as fol-lows: for TMTpro, A-TMTpro, and G-TMTpro labeled samples, the TMTpro, A-TMTpro, and G-TMTpro modifi-cation on N-term and lysine were set as fixed modification, respectively.
+=== PROP #25 PXD065451 | Chronic Perinatal Oxycodone Exposure Alters Placental EV Proteome and Fetal Cardiomyopathy-Linked Pa | Orbitrap Fusion | single_reagent
+   Disulfide bonds were reduced by adding 10 mM TCEP and incubating at 37°C for 30 minutes, followed by alkylation of free cysteines using 40 mM acrylamide for another 30 minutes at the same temperature.
+   Static modifications included carbamidomethylation of cysteine, and dynamic modifications included oxidation of methionine and N-terminal acetylation.
+=== PROP #26 PXD070711 | Human Friedreich's Ataxia model proteomics | LTQ Orbitrap,Orbitrap Fusion | single_reagent
+   The samples were reduced with 10 mM dithiothreitol (DTT) for 20 min at 55°C, cooled to room temperature, and then alkylated with 30 mM acrylamide for 30 min.
+   The label free quantification (LFQ) and Match Between Runs were used with the following search parameters: semi-tryptic and Lys-C digestion, fixed modification with propionamide on cysteine, dynamic oxidation of methionine, protein-N-terminal acetylation, acetylation on lysine, and deamidation on as
+=== PROP #27 PXD023516 | XIST CHIRP-MS in GM12878 and K562 cell line | Orbitrap Fusion | single_reagent
+   Samples were reduced in 5 mM DTT in a 50 mM ammonium bicarbonate buffer at 55°C for 30 mins.
+   After removing the residual solvent, proteins were alkylated with 10 mM acrylamide in the same buffer, rinsed with 50% acetonitrile, and then digested using Trypsin-Lys C (Promega) overnight at 37°C to obtain peptides.
+   Cysteine modified with propionamide was set as a fixed modification in the search, with other typical modifications, e.g.
+=== PROP #28 PXD061285 | Endosomal chloride/proton exchangers need inhibitory TMEM9 β-subunits for regulation and prevention  | LTQ Orbitrap Elite | single_reagent
+   Acetyl (Protein N-term), Carbamidomethyl (C), Gln->pyro-Glu (N-term Q), Glu->pyro-Glu (N-term E), Oxidation (M), Phospho (S, T, Y), and Propionamide (C) were chosen as variable modifications, peptide and fragment mass tolerance were set to ± 5 ppm and ± 20 mmu, respectively, one missed tryptic cleav
+=== PROP #29 PXD026623 | Finding New Drug Targets for Niemann Pick Type C Hepatic Disease Based On Proteomic Network Analysis | Orbitrap Fusion Lumos | single_reagent
+   130 µg of each sample were concentrated by acetone precipitation, pellets dissolved in 0.1% RapiGest, 100 mM TEAB, reduced and alkylated with 5 and 20 mM DTT and acrylamide (Müller and Winter, 2017), respectively, and finally digested at 37°C overnight with 1.5 µg trypsin (Promega, Madison, WI).
+   After quenching with 8 µl of 5% hydroxylamine, samples were combined and the ACN content reduced by vacuum centrifugation to <1% followed by RapiGest removal via acidic cleavage (5% TFA final, 37 °C, 45 min) and precipitation (20,000 g, RT, 30 min).
+   The following modifications were enabled: Variable: Oxidation (M), Acetyl (Protein N-term), Fixed: Propionamide (C), TMT6plex (K, Peptide N-term).
+   Afterwards peptide spectral matches (PSM) were assessed by Percolator and spectra below 0.01 FDR were subjected to a second pass search using relaxed search settings (enzyme: semiTrypsin, missed cleavages: 1, variable modifications: Oxidation (M), Acetyl (Protein N-term), Propionamide (C), TMT6plex 
+=== PROP #30 PXD025080 | Proteome of the coral symbiont Breviolum minutum under elevated temperature stress | Orbitrap Fusion Lumos | single_reagent
+   Proteins were reduced with 1% final concentration β-mercaptoethanol and denatured by incubation at 85 °C for 30 min.
+   100 μg total protein was reduced by incubation with 10 mM β-mercaptoethanol at 37 °C for 10 min, alkylated by incubation for 20 min at room temperature with 20 mM acrylamide, the alkylation quenched by a second equal addition of β-mercaptoethanol, and digested with 2 μg trypsin for 18 h in the filte
+   Oxidation of methionine and acetylation of the protein n-terminus were considered as variable modifications and carbamidomethylation of cysteine considered as a fixed modification.
+=== PROP #31 PXD061406 | A SMG7-eIF4A module constitutes a homeostatic system for P-bodies and Meiotic bodies | LTQ Orbitrap Elite | single_reagent
+   The following variable modifications were set for the database search: oxidation (M), propionamide (C), and acetylation (Protein N-term).
+=== PROP #32 PXD005908 | Proteomic Identification of Cereal Grains Associated with Archaeological Artefacts | Orbitrap Fusion Lumos | single_reagent
+   100 μL of Proto-Gel (37.5:1 Acrylamide to Bisacrylamide, National Diagnostics) was added and gently resuspended to mix, then left for 20 minutes.
+   Propionamide (C) was set as a fixed modification and deamidation (NQ), methionine oxidation, propionamide (K) and propionamide (N-terminus) were set as variable modifications.
+=== PROP #33 PXD042398 | 102-Plex Approach for Accurate and Multiplexed Proteome Quantification | Orbitrap Fusion Lumos | single_reagent
+   Protein Extraction, Reduction and Alkylation.
+   The cell lysates were reduced at 95 °C for 5 min and then alkylated with 100 mM acrylamide at 25 °C for 1 h.
+   propionamidation on cysteine as fixed modification;
+   Sample-specific parameters were set as follows: for TMTpro, A-TMTpro and G-TMTpro labeled samples, the TMTpro, A-TMTpro and G-TMTpro modification on N-terminal and lysine were set as fixed modification, respectively;
+   for IBT16, A-IBT16 and G-IBT16 labeled samples, the IBT16, A-IBT16 and G-IBT16 modification on N-terminal and lysine were set as fixed modification, respectively.
+=== PROP #34 PXD007994 | Reversible Lysine Derivatization Enables High Specificity of Arg-C Digestion Using Trypsin | LTQ Orbitrap Elite | single_reagent
+   Subsequently, the sample was submitted to reduction by incubation with DTT at 37 °C for 45min, followed by alkylation using 100 mM acrylamide for 1 h at room temperature.
+   The excess acrylamide was quenched by adding 40 mM DTT.
+   propionamidation on cysteine as fixed modifications;
+   propionamidation on cysteine as fixed modifications;
+=== PROP #35 PXD043403 | Uveal Melanoma Human Vitreous Proteome | Orbitrap Fusion | single_reagent
+   A total of 5 µg of protein per sample was diluted in 50 mM ammonium bicarbonate to a final volume of 1 mL and reduced by addition of 10 mM DTT followed by incubation at 55 ºC for 30 minutes.
+   Alkylation was performed by adding 1M acrylamide for a final concentration of 30 mM and incubating at room temperature for 30 minutes.
+=== PROP #36 PXD002409 | Systematic optimization of C-TAILS approach for deep screening of C-terminomics | LTQ Orbitrap Elite | single_reagent
+   Subsequently, the sample was submitted to reduction by incubation at 37 °C for 1 h, followed by alkylation using 30 mM acrylamide for 45 min at room temperature.
+   The excess acrylamide was quenched by adding 5 mM DTT.
+   propionamidation on cysteine, protein N-acetylation, acetylation on lysine, ethanolamine protection on aspartate and glutamate, dimethylation on peptide N-terminal as fixed modification;
+   The introduction of MASCOT p ≤ 0.01 reduces the hit number by around 33 % in average and increases the minium Mascot score from 13 to 26.
+=== PROP #37 PXD047158 | Comparative Analysis of murine tritosomal fractions after different starvation times | Orbitrap Fusion Lumos | single_reagent
+   In brief, solutions of 50 µg protein were loaded onto 10 kDa cut-off modified PES centrifugal filters (Pall Filtersystems, Crailsheim, Germany) and reduced with 20 mM DTT at 55°C for 30 min.
+   40 mM acrylamide was used for alkylation of thiol groups for 30 min at RT.
+   For a TMT10plex experiment, propionamide at cysteine was searched as static modification and oxidation at methionine was set as dynamic modification.
+=== PROP #38 PXD027178 | Response of Endozoicomonas to coral host cues and thermal stress | Orbitrap Fusion Lumos | single_reagent
+   Lipids and detergent were reduced by washing the aqueous protein sample twice with two volumes ethyl acetate, followed by phase separation and removal of the upper organic phase.
+   10 mM β-mercaptoethanol was added to 100 µg total protein in the centrifugation filter and incubated for 10 min at 37 °C, followed by alkylation with 20 mM acrylamide for 20 min at room temperature and quenching with a second addition of β-mercaptoethanol.
+   N-terminus acetylation and methionine oxidation were valid variable modifications and carbamidomethylation a valid fixed modification, with a maximum of two missed tryptic cleavages.
+=== PROP #39 PXD025982 | RapiGest Precipitation Depends on Peptide Concentration | Orbitrap Fusion Lumos | single_reagent
+   All samples were reduced using 5 mM DTT (final concentration) for 45 min at 56°C, alkylated with 20 mM acrylamide for 30 min at room temperature (RT), and the reaction was quenched at 5 mM DTT (final concentration).
+   Oxidation (M), acetylation (protein N-termini), and deamidation (NQ) were set as variable modifications while propionamide (C) was defined as fixed modification.
