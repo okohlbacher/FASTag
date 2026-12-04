@@ -18,7 +18,7 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(c).toContain('domain')
     expect(c).not.toContain('superkingdom')
   })
-  it('renders 163 parameters and hides 43: boilerplate, options the GUI drives itself, those removed in 1.14, shortlist_defaults of 1.15.4 and the mzQC reading modes of 1.18', () => {
+  it('renders 165 parameters and hides 45: boilerplate, options the GUI drives itself, those removed in 1.14, shortlist_defaults of 1.15.4 and the mzQC reading modes of 1.18', () => {
     // 1.10.0 added species_evidence (rendered) to the 1.9.0 set; 1.12.0 adds
     // 64 options (8 of them #17 -search_shifts), hidden until each has its GUI design, except
     // acquisition_check: its default refuses raw DIA, so the form offers warn/off.

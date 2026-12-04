@@ -685,7 +685,7 @@ namespace FASTag::AlkylationTags
   Alkylation::Call aliasGuard(const Alkylation::Call& c, const VoteContext& ctx);
 
   /**
-    @brief The run-level alias budget (-alkylation_alias_budget, opt-in, development result only).
+    @brief The run-level alias budget (-alkylation_alias_budget, opt-in, experimental).
 
     An exact alias of a form (aliasNeedsDatabase(): C + G for
     Carbamidomethyl, A + C for Propionamide) is a pair with an unmodified C.
@@ -759,7 +759,7 @@ namespace FASTag::AlkylationTags
   inline constexpr const char* IMMONIUM_ABSENT = "immonium_absent";
 
   /**
-    @brief The run-level immonium gate (-alkylation_immonium_gate, opt-in, development result only).
+    @brief The run-level immonium gate (-alkylation_immonium_gate, opt-in, experimental).
 
     A reagent call of form f needs, among f's readings (votes, abstentions,
     alias rejections) whose spectrum could hold f's C immonium ion

@@ -1100,7 +1100,7 @@ namespace FASTag::AlkylationTags
     {
       const Budget& b = *budget;
       add("alkt_form", "alias_budget", num(b.kappa), "-",
-          "Alias budget on (-alkylation_alias_budget " + num(b.kappa) + ", development result only): an exact alias "
+          "Alias budget on (-alkylation_alias_budget " + num(b.kappa) + ", experimental, opt-in): an exact alias "
           "that pairs a residue with an unmodified C (budget.<form> rows) is bounded by " + num(b.kappa) +
           " times the unmodified-C votes above the background; only readings above that bound count, the form rows, "
           "spectra and alias_unconfirmed above are after the budget, and the call is made on them. Forms with another "
@@ -1133,7 +1133,7 @@ namespace FASTag::AlkylationTags
     // -alkylation_resolved_alias, -alkylation_immonium_gate (opt-in, wave 2026-12-02 phase 2)
     if (resolved_pair)
       add("alkt_form", "resolved_alias", "on", "-",
-          "Resolved-alias rule on (-alkylation_resolved_alias, development result only): a pair alias whose internal "
+          "Resolved-alias rule on (-alkylation_resolved_alias, experimental, opt-in): a pair alias whose internal "
           "a-ion is resolved from the form's immonium ion (no needs_database entry) is told apart by the form's "
           "immonium ion with that internal a-ion absent; the pair's own immonium ions need not be seeable.");
     if ((budget && budget->on) || (gate && gate->on))
@@ -1155,7 +1155,7 @@ namespace FASTag::AlkylationTags
     {
       const Gate& g = *gate;
       add("alkt_form", "immonium_gate", num(g.rho), "-",
-          "Immonium gate on (-alkylation_immonium_gate " + num(g.rho) + ", development result only): a reagent call "
+          "Immonium gate on (-alkylation_immonium_gate " + num(g.rho) + ", experimental, opt-in): a reagent call "
           "needs at least " + num(g.rho) + " of the form's readings whose spectrum could hold its immonium ion to hold "
           "it, judged from " + u(IMMONIUM_GATE_MIN_SEEN) + " such readings and only when at least " + u(IMMONIUM_GATE_MIN_SEEN) +
           " readings could show the F or Y immonium ion and " + num(IMMONIUM_GATE_MIN_REFERENCE) + " of those show one; "
