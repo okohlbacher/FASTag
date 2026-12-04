@@ -2494,6 +2494,17 @@ jobs:
       - *s15
       - *s15s
       - *s16
+      # score_identity_test's baseline (#156, doc/CI.md "Score baseline"): the
+      # release pinned in .github/env/score-baseline, sha256-checked, on
+      # linux-x64 only. Its OpenMS identity against this job's decides the
+      # scope: equal, every output; different, FASTag's own scoring outputs.
+      - name: Score baseline (pinned release)
+        id: score-baseline
+        if: matrix.name == 'linux-x64' && steps.test-reuse.outputs.reuse != 'true'
+        shell: bash
+        env:
+          OPENMS_IDENTITY: ${{ steps.openms-id.outputs.identity }}
+        run: bash .github/scripts/score-baseline.sh .github/env/score-baseline "$OPENMS_IDENTITY" "$RUNNER_TEMP/score-baseline"
       # uv for ctest's mzqc_cli_test (the run QC as mzQC): the test installs
       # the pinned pymzqc (test/mzqc-validator-requirements.txt) through it
       # and validates every mzQC file it writes. uv itself is pinned and comes
@@ -2546,7 +2557,11 @@ jobs:
           # layout and the build tree's staging (they skip without Python).
           # The four parts of charge_cli_test (#6), which skip on a binary that
           # cannot start.
-          for t in mzpeak_roundtrip mzpeak_validate mzpeak_stream_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species mzqc_test mzqc_cli_test; do
+          # score_identity_test where the Score baseline step set it up
+          # (linux-x64, the pin not suspended).
+          REQ="mzpeak_roundtrip mzpeak_validate mzpeak_stream_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species mzqc_test mzqc_cli_test"
+          [ "${FASTAG_SCORE_REQUIRED:-}" = 1 ] && REQ="$REQ score_identity_test"
+          for t in $REQ; do
             grep -E "Test +#[0-9]+: $t " ctest.log | grep -q 'Passed' \
               || { echo "::error::$t did not pass (skipped, not run or missing)"; grep -E "$t" ctest.log || true; exit 1; }
           done
@@ -2664,6 +2679,7 @@ jobs:
           bash .github/scripts/tests/studio_runner_test.sh
           bash .github/scripts/tests/dotnet_fetch_test.sh
           bash .github/scripts/tests/studio_preflight_test.sh
+          bash .github/scripts/tests/score_baseline_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |
@@ -4551,6 +4567,44 @@ jobs:
           path: gates/gates.json
           if-no-files-found: error
 
+  # The GUI release gate (owner decision 2026-12-04, "Release gates: GUI
+  # only"; doc/CI.md "The GUI release gate"): a tag is published only after a
+  # gui-matrix.yml candidate run (dispatched with candidate=true beside the
+  # ci.yml and windows.yml candidates) passed on the tag's tree: the oracle,
+  # gui-replay with the e2e suite in Chromium and WebKit, the real app on
+  # Linux and Windows, coverage. The candidates run before the tag, so the
+  # receipt is normally there at once; a run of the tree still going is
+  # waited for up to 60 minutes. Tag pushes only (publish); promotion dry
+  # runs publish nothing and skip it.
+  gui-gates:
+    name: GUI release gate
+    if: ${{ !cancelled() && needs.version.outputs.publish == 'true' && needs.version.result == 'success' }}
+    needs: [version]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      run: ${{ steps.gate.outputs.run }}
+      attempt: ${{ steps.gate.outputs.attempt }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: A gui-matrix candidate run passed on this tree
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL: ${{ needs.version.outputs.release }}
+        run: bash .github/scripts/wait-release-gates.sh gui "$REL" gui-gate 3600
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: gui-gates
+          path: gui-gate/gates.json
+          if-no-files-found: error
+
   # Known limits (RESULTS.md): a write by hand (API or web UI) to the draft
   # between the final snapshot and the PATCH is not excluded by any lock; a
   # re-run that leaves two unexpired artifacts of one name makes every
@@ -4565,7 +4619,7 @@ jobs:
     concurrency:
       group: release-${{ needs.version.outputs.release || github.run_id }}
       cancel-in-progress: false
-    needs: [version, windows-gates, test, test-macos, build-linux-x64, build-linux-arm64, build-macos, taxonomy-asset, release-notes,
+    needs: [version, windows-gates, gui-gates, test, test-macos, build-linux-x64, build-linux-arm64, build-macos, taxonomy-asset, release-notes,
             gui-linux, gui-linux-arm64, gui-linux-smoke-deb, gui-linux-arm64-smoke-deb,
             gui-linux-release, gui-linux-arm64-release, macos-release, gui-cli-consistency, gui, gui-windows, tauri-driver,
             promote-assets, promoted-smoke-deb, promoted-smoke-macos, gui-linux-appimage, gui-linux-arm64-appimage,
@@ -4619,7 +4673,7 @@ jobs:
             macos-release=${{ needs.macos-release.result }} taxonomy-asset=${{ needs.taxonomy-asset.result }}
             gui-cli-consistency=${{ needs.gui-cli-consistency.result }}
             gui=${{ needs.gui.result }} gui-windows=${{ needs.gui-windows.result }} tauri-driver=${{ needs.tauri-driver.result }}
-          NOTES: release-notes=${{ needs.release-notes.result }}
+          NOTES: release-notes=${{ needs.release-notes.result }} gui-gates=${{ needs.gui-gates.result }}
         run: |
           set -u
           list=$REBUILD; [ "$PROMOTED" = true ] && list=$PROMOTION
@@ -4720,10 +4774,16 @@ jobs:
         env:
           WRUN: ${{ needs.windows-gates.outputs.run }}
           WATT: ${{ needs.windows-gates.outputs.attempt }}
+          GRUN: ${{ needs.gui-gates.outputs.run }}
+          GATT: ${{ needs.gui-gates.outputs.attempt }}
           PUBLISH: ${{ needs.version.outputs.publish }}
         run: |
           set -euo pipefail
           bash .github/scripts/wait-release-gates.sh recheck windows.yml "$WRUN" "$WATT"
+          # The GUI release gate's run still stands (a tag push; gui-gates passed above).
+          if [ "$PUBLISH" = true ]; then
+            bash .github/scripts/wait-release-gates.sh recheck gui-matrix.yml "$GRUN" "$GATT" "gui release gate"
+          fi
           bash .github/scripts/release-draft.sh is-draft "$ID"
           norm() { jq -S '[.assets[] | {id, name, size, digest}] | sort_by(.id)' "$1"; }
           gh api "repos/$GH_REPO/releases/$ID/assets?per_page=100" --paginate | jq -s '{assets: add}' > "$RUNNER_TEMP/final.json"

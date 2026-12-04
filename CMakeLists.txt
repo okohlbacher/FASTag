@@ -753,6 +753,10 @@ if(FASTAG_BUILD_TESTS)
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/baseline_iface_added_test.sh
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_iface_added.py)
   set_tests_properties(baseline_iface_added_test PROPERTIES SKIP_RETURN_CODE 77)
+  # score_identity_test reports, not fails on, the interface rows (tools/baseline_interface_report.sh), on stub reports
+  add_test(NAME baseline_interface_report_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/baseline_interface_report_test.sh
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_interface_report.sh)
 
   # 1.12 CLI tests against the real binary, one anchored block per cluster in
   # the order E, A, D, F. A cluster adds its add_test calls only inside its
@@ -822,6 +826,10 @@ if(FASTAG_BUILD_TESTS)
   # -gap_groups: off = the default; on keeps isobaric gap spellings whole at the budget.
   add_test(NAME gap_groups_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gap_groups_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+  # -extension_da_stop (#151): on = the default; changes only -extension at a Da tolerance.
+  add_test(NAME extension_da_stop_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/extension_da_stop_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
   add_test(NAME tolerance_by_analyzer_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/tolerance_by_analyzer_cli_test.sh $<TARGET_FILE:FASTag>

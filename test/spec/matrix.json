@@ -6042,10 +6042,10 @@
   },
   {
    "id": "PLAT-ALL-02",
-   "title": "The GUI matrix is a target of its own: feature-release tags vX.Y.0, PRs labelled gui-full-test, dispatch (one platform or all); never nightly or on every PR; locally npm run test:gui-matrix",
+   "title": "The GUI matrix is a target of its own: release candidates (dispatch with candidate=true; it gates the release), PRs labelled gui-full-test, dispatch (one platform or all); never nightly or on every PR; locally npm run test:gui-matrix",
    "tests": [
     "workflow:gui-matrix.yml#gui-full-test",
-    "workflow:gui-matrix.yml#v[0-9]+",
+    "workflow:gui-matrix.yml#gui release gate",
     "node:e2e-real/gui-matrix.mjs#process.platform === 'darwin'"
    ]
   }

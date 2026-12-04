@@ -469,8 +469,8 @@ dispatched:
 
 ```bash
 tools/release-preflight.sh 1.19.0 release/1.19.0              # before dispatching
-tools/release-preflight.sh --dispatch 1.19.0 release/1.19.0   # the checks, then both candidates
-tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging
+tools/release-preflight.sh --dispatch 1.19.0 release/1.19.0   # the checks, then both candidates and the GUI matrix
+tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging: candidates and the GUI gate
 ```
 
 - the commit is pushed and contains `origin/main`, so the release pull
@@ -499,6 +499,42 @@ minutes, and the publisher waits for it ("windows.yml release gates", 19.5
 minutes on v1.18.1). It is also how 1.18.0 failed: its Windows tag build
 used an OpenMS that no candidate had tested.
 `--candidates` confirms both before the tag.
+
+# CI: The GUI release gate
+
+Owner decision 2026-12-04: "Release gates: GUI only." Of the CI review's proposed release gates
+(output/ci-hardening/LOG.md) only finding #9 was approved: **a release is published only after a gui-matrix.yml
+run passed on the tested tree**. Declined: output identity against the previous release (#6), owner-only signing
+(#4), a conda lock (#18).
+
+- **The candidate's GUI matrix.** Beside the ci.yml and windows.yml candidates, gui-matrix.yml is dispatched with
+  `candidate=true` on the release branch; `tools/release-preflight.sh --dispatch` dispatches all three. It runs
+  the full matrix on every platform against that commit's own candidate builds (`CLI_SHA` = the commit,
+  `CLI_SHA_EVENT=workflow_dispatch` in `tools/fetch_test_cli.sh`): gui-replay on macOS (the oracle, the
+  real-output replay and the e2e suite in Chromium and WebKit), gui-linux (the real app with the candidate's CLI,
+  the oracle), gui-windows (the candidate's installer) and the coverage report. Its last job, **gui release
+  gate**, passes only when all of them passed, and uploads the receipt `gui-release-gate` (tree, commit, the CLI's
+  commit, run, attempt).
+- **The publisher checks it.** On a tag push, ci.yml's job **GUI release gate** (`gui-gates`,
+  `.github/scripts/wait-release-gates.sh gui`) looks for a gui-matrix.yml dispatch run whose commit has the tag's
+  tree, whose latest attempt's "gui release gate" passed, and whose receipt names that tree, that commit as the
+  tested CLI, that run and that attempt. A run of the tree still going is waited for (60 minutes); none, or only
+  failed ones: the job fails, `release-complete` does not publish, and the release stays a draft. Right before
+  the publish, `release-complete` re-checks that run (`wait-release-gates.sh recheck gui-matrix.yml <run>
+  <attempt> "gui release gate"`), as it does windows.yml's. Promotion dry runs publish nothing and skip the gate.
+- **Every release.** Patch tags too: the gate does not look at the version. A tag no longer runs gui-matrix itself
+  (it ran on vX.Y.0 tags, beside the release, and gated nothing): it tested the same tree again on the one studio
+  runner.
+- **Studio load.** One macOS job per release (gui-replay, about 10 minutes on the studio; the vX.Y.0 tag run it replaces took the same). The matrix waits for the two
+  candidate runs on Linux runners (job `cli-ready` and the CLI fetches), so the studio is taken only once the
+  candidates' own macOS jobs are done.
+- **Before tagging.** `tools/release-preflight.sh --candidates VERSION BRANCH` lists the ci.yml and windows.yml
+  candidates and the gui-matrix run whose gate passed for the tree. A failed GUI matrix: fix it on the release
+  branch, which makes new candidates of the new tree (all three).
+- **Tests.** `.github/scripts/tests/release_scripts_test.sh`, "GUI gate" cases: a pass, another commit of the same
+  tree, another tree, a failed matrix, a running one, an older pass after a newer failure, receipts of another
+  tree, another CLI or an earlier attempt, a gate without its receipt, the recheck by job name, and
+  `CLI_SHA_EVENT`.
 
 # CI: the OpenMS pin
 
@@ -571,10 +607,61 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   version in an mzPeak archive's `mzpeak_index.json`, which every pin move changes. Its pins are in the follow-up
   pull request after main's first push on 685e029019.
 
+# CI: Score baseline (score_identity_test)
+
+ctest's `score_identity_test` compares every output of the build with a reference FASTag at full precision, at 1
+and 8 threads, over the scoring paths (`test/score_identity_test.sh`). Without a reference it skips, and until #156
+it skipped in every CI run. Now the linux-x64 test job gives it one:
+
+- **The pin.** `.github/env/score-baseline` names the release (`version`, `asset`: its linux-x64 portable tarball),
+  the tarball's `sha256` (the release candidate manifest's) and `openms_identity`: the OpenMS identity of the job
+  that built it (`.github/scripts/openms-identity.sh`; artifact `openms-identity-linux-x64-build` of the candidate
+  run). Now: 1.19.0, candidate run 47283255477.
+- **The step.** "Score baseline (pinned release)", linux-x64 only (`.github/scripts/score-baseline.sh`), downloads
+  the tarball, refuses a wrong digest or a `--version` that is not the pinned release, unpacks it and sets
+  `FASTAG_SCORE_BASELINE_BIN`. The Test step then requires `score_identity_test` to pass, like the mzPeak and vendor
+  reader tests: a skip there fails the job. linux-arm64 and macOS run the test as before (it skips).
+- **OpenMS differences.** The step compares the job's own OpenMS identity (the install's tree digest, the compiler,
+  the conda environment and the .NET runtime) with the pin's:
+  - equal (today: main and 1.19.0 share `6096333a...`): `FASTAG_SCORE_SCOPE=all`, every output is compared,
+    including the mzPeak case and the delegated default cases of `baseline_identity_test` (mzIdentML, idXML, mzTab,
+    the spectra export, the interface, species);
+  - different (a moved `OPENMS_REF`, a changed `.github/env/openms.yml`, recipe or compiler):
+    `FASTAG_SCORE_SCOPE=scoring`, a notice in the job, and only FASTag's own scoring outputs are compared: the tag,
+    census and alkylation tables of the test's cases. Left out: the files OpenMS writes (mzPeak, mzML, mzIdentML,
+    idXML, mzTab), the interface, the `-qc_out` reports (their instrument and acquisition fields are metadata OpenMS
+    reads) and the optional real inputs (`FASTAG_SCORE_HYBRID_IN`, `FASTAG_SCORE_ORBITRAP_IN`). A FASTag scoring
+    change still fails; an OpenMS writer change does not.
+  - **What remains:** both binaries still read the fixtures' peaks and analyzer through their own OpenMS (mzML,
+    MGF). A pin move that changes how OpenMS reads a peak list or an analyzer term can still fail it. That is a real
+    output change of the build, not a false alarm, but it is not FASTag's. The pull request that moves the pin then
+    suspends the score pin with that reason (below) until a release on the new pin exists, and says so.
+- **Moving the pin** changes `version`, `asset`, `sha256` and `openms_identity` together; `openms_identity` comes
+  from the artifact `openms-identity-linux-x64-build` of that release's candidate run (kept 30 days: record it at
+  release time). A stale identity would select scope `all` against a baseline of another OpenMS.
+- **The interface is reported, not failed on.** The delegated case `interface` (`--help`, `--helphelp`, the CTD,
+  the INI) is option metadata, which the GUI oracle (`gui/src/params.generated.json`) and the
+  `gui-cli-consistency` job already pin to the built CLI. A pull request that changes an existing option's text on
+  purpose (a new choice such as `-label_format 4`, #218) would otherwise fail every run until the pin moves. With
+  `FASTAG_IDENTITY_INTERFACE=report` (set by `score_identity_test`) such rows are printed and turned into INFO
+  (`tools/baseline_interface_report.sh`); any other failing row still fails, and the node gate
+  (`baseline_identity_test` on its own) still compares the interface.
+- **A deliberate output change** fails the test, as it should. The pull request that makes it either moves the pin
+  to a release that already carries the change, or, when none does yet, adds `suspended=<reason, the pull request>`
+  to the pin: the step then warns with the reason and the test is not required. Remove `suspended` and move
+  `version`, `asset`, `sha256` and `openms_identity` to the next release once it is out (as the node gate's
+  pinned release, `tools/gate_job.sh`).
+- **Cost.** One 361 MB download per linux-x64 test job and about four minutes of the parallel ctest (measured on
+  a cluster node: 192 comparisons plus the 126 of the delegated default cases, all SAME against 1.19.0).
+- **Tests.** `.github/scripts/tests/score_baseline_test.sh` (job `gui`, with the other script suites): the scope
+  from the identity, the digest and version checks, a suspended pin, malformed pins, a failed download, and the
+  test's scope argument.
+
 # CI: GUI checks on pull requests
 
 gui-matrix.yml's full matrix (real-output replay on macOS, the real app on Linux and Windows, the coverage report)
-runs on a feature-release tag, on a pull request labelled `gui-full-test`, and on dispatch. In 1.18.0 two failures
+runs for a release candidate (dispatch with `candidate=true`, the GUI release gate), on a pull request labelled
+`gui-full-test`, and on dispatch. In 1.18.0 two failures
 surfaced only in the release candidate's matrix: a new output option (#217) without an entry in
 `gui/e2e-real/oracle.mjs`, and a keyboard spec (#210) that needs Option-Tab in WebKit on macOS.
 
@@ -592,7 +679,7 @@ one green build. Mode pr runs:
   no CLI and no replay (#210's failure). One macOS job of about 15 minutes, on the studio for the owner's own pull
   requests, on GitHub-hosted macos-15 for a fork's.
 
-No Windows job, no replay, no coverage report: the tag's full matrix keeps them. As with a labelled pull
+No Windows job, no replay, no coverage report: the release candidate's full matrix keeps them. As with a labelled pull
 request, adding or removing any label starts a new gui-matrix run that cancels the one in flight (one concurrency
 group per pull request), so label a GUI pull request before its checks start, or expect them to restart. A label `gui-full-test` on the pull
 request runs the full matrix instead.

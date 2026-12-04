@@ -108,8 +108,8 @@ run -in "$IN" -tag_length 4 -tolerance_by_analyzer off -out "$TMP/p.tsv" -label_
 run "${COMMON[@]}" -out "$TMP/w.tsv" -label_format 2
 grep -q -- "-label_format is only read for -label_out" "$TMP/log" || fail "no warning for -label_format without -label_out"
 cmp -s "$TMP/t0.tsv" "$TMP/w.tsv" || fail "-label_format without -label_out changed the tag TSV"
-if "$BIN" "${COMMON[@]}" -out "$TMP/x.tsv" -label_out "$TMP/x.label.tsv" -label_format 4 > "$TMP/log" 2>&1; then
-  fail "-label_format 4 was accepted"
+if "$BIN" "${COMMON[@]}" -out "$TMP/x.tsv" -label_out "$TMP/x.label.tsv" -label_format 5 > "$TMP/log" 2>&1; then
+  fail "-label_format 5 was accepted"
 fi
 
 # ---- format 3 (1.17 silac3): the format-2 report a byte prefix, then ms1pair and silac3; nothing else changes
@@ -134,5 +134,20 @@ done
   || fail "format 3 on an MS2-only file: not 0 MS1, no_call no_ms1"
 [ "$(val "$TMP/l3.tsv" ms1pair Lys8.call) $(val "$TMP/l3.tsv" ms1pair Lys8.reason)" = "not_assessable no_ms1" ] \
   || fail "format 3 on an MS2-only file: Lys8 not not_assessable no_ms1"
+
+# ---- format 4 (silac v4): the format-2 report a byte prefix, then ms1pair (with charge_inferred, Arg6.pro6) and silac4
+run "${COMMON[@]}" -out "$TMP/t4.tsv" -digest_out "$TMP/d4.tsv" -label_out "$TMP/l4.tsv" -label_format 4
+cmp -s "$TMP/t0.tsv" "$TMP/t4.tsv" || fail "-label_format 4 changed the tag TSV"
+cmp -s "$TMP/d0.tsv" "$TMP/d4.tsv" || fail "-label_format 4 changed -digest_out"
+head -n "$n2" "$TMP/l4.tsv" > "$TMP/l4.head"
+cmp -s "$TMP/l2.tsv" "$TMP/l4.head" || fail "-label_format 4: the format-2 report is not a byte prefix"
+tail -n +"$((n2 + 1))" "$TMP/l4.tsv" | tr -d '\r' > "$TMP/l4.new"
+[ "$(cut -f1 "$TMP/l4.new" | uniq | tr '\n' ' ')" = "ms1pair silac4 " ] || fail "format 4: sections are not ms1pair then silac4"
+awk -F'\t' 'NF != 5 || $5 == "" { bad = 1 } END { exit bad }' "$TMP/l4.new" || fail "format 4: a row without five fields"
+[ "$(head -1 "$TMP/l4.new" | cut -f1-3)" = "$(printf 'ms1pair\tformat\t4')" ] || fail "format 4: the first new row is not ms1pair format 4"
+for k in charge_inferred Arg6.pro6; do [ -n "$(val "$TMP/l4.tsv" ms1pair "$k")" ] || fail "format 4: no ms1pair $k"; done
+[ "$(val "$TMP/l4.tsv" silac4 status) $(val "$TMP/l4.tsv" silac4 reason)" = "no_call no_ms1" ] || fail "format 4 on an MS2-only file: not no_call no_ms1"
+# format 3 is unchanged by format 4's code: same rows as before (no charge_inferred, no Arg6.pro6, run section silac3)
+[ -z "$(val "$TMP/l3.tsv" ms1pair charge_inferred)$(val "$TMP/l3.tsv" ms1pair Arg6.pro6)" ] || fail "format 3 gained format-4 rows"
 
 echo "label_format_cli_test: all checks passed"
