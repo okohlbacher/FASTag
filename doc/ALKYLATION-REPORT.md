@@ -808,9 +808,10 @@ the rows of `alkylation_call`, with the votes in place of the binned spectra:
 |---|---|---|
 | `-alkylation_tags_out <tsv>` | off | the report; refused with `-stream`, guarded against overwriting inputs and other outputs |
 | `-alkylation_min_spectra`, `-alkylation_min_share` | 10, 0.6 | shared with `-alkylation_out` |
-| `-alkylation_alias_budget <kappa>` | 0 (off) | opt-in, development result only: the run-level alias budget below |
+| `-alkylation_alias_budget <kappa>` | 0 (off) | opt-in, experimental (held-out test passed 2026-12-05, not a default): the run-level alias budget below |
+| `-alkylation_resolved_alias <on\|off>`, `-alkylation_immonium_gate <rho>` | off, 0 | opt-in, experimental: the last section |
 
-## `-alkylation_alias_budget` (opt-in; development result, no held-out test)
+## `-alkylation_alias_budget` (opt-in, experimental; held-out results at the end of the next section)
 
 **Why.** With format 4 the tags almost never call Carbamidomethyl or
 Propionamide: a vote whose C edge the exact alias (C + G, A + C) reads as well
@@ -920,3 +921,74 @@ PXD022290's own search used carbamidomethyl. Acrylamide runs that get no call
 lose share to alias rejections (7 to 18 % of their readings: a chance peak at an
 A + C or S + S middle position) or vote little; the NEM runs abstain under
 format 4 (N + N: the N immonium ion), independently of this option.
+
+## `-alkylation_resolved_alias` and `-alkylation_immonium_gate` (opt-in, experimental; held-out results below)
+
+**Resolved alias (`-alkylation_resolved_alias on`).** Format 4 lets a vote whose
+C edge a pair alias also reads count only when the pair's own immonium ions
+could be seen and are absent. For Nethylmaleimide the aliases are N + N
+(0.029 Da) and M + P (0.036 Da); the N (87.055) and P (70.065) immonium ions lie
+below a scan that starts at 100 m/z, so such votes always abstain, and no NEM
+run of the development data was called (0 of 5; PXD019491: 2,407 NEM readings,
+95 % with the NEM immonium ion). The pair's internal a-ion (N + N: 201.098,
+M + P: 201.106) is resolved from the NEM immonium ion (201.069) at 20 ppm, so
+the NEM immonium ion is itself the ion the alias reading lacks. With the option,
+a vote against such a resolved pair alias (one that `needs_database.<form>` does
+not list) counts when the form's immonium ion is in the spectrum and the pair's
+internal a-ion is not. Exact aliases (C + G, A + C) keep the format-4 rule. Row
+`alkt_form resolved_alias on`.
+
+**Immonium gate (`-alkylation_immonium_gate <rho>`).** A reagent call needs at
+least rho of the form's readings (votes, abstentions, alias rejections) whose
+scan window could hold its C immonium ion to hold it. The gate judges only from
+20 such readings, and only in a run whose spectra show low-mass immonium ions at
+all: the F (120.081) or Y (136.076) immonium ion in at least 0.1 of the readings
+whose scan could hold it, judged from at least 20 such readings (Orbitrap HCD development runs 0.2 to 0.97, timsTOF
+runs 0.00 to 0.01, whose MS2 transmit next to no low-mass ions although their
+declared window starts at 100 m/z). Otherwise it is `not_assessable` and the
+call stands. It leaves calls of none and no calls alone; a failed reagent
+call becomes `no_call immonium_absent`. Rows `alkt_form immonium_gate`,
+`immonium_gate.verdict` (pass, veto, not_assessable, no_reagent_call; n: the
+seeable readings) and `immonium.<form>`. On development data a present reagent
+carries its immonium ion in about 0.7 of its readings, absent forms in about 0
+(alias internal ions up to 0.26). A spectrum counts as able to hold an ion
+when its scan window covers it and it holds a peak below the ion's tolerance
+window (the ion itself does not make its spectrum count, so hits and misses are
+counted alike).
+
+**Development result (descriptive).** On the 191 development runs (1.13
+development set and 28 runs from projects that name their reagent), 20 ppm:
+`-alkylation_resolved_alias on` alone calls 3 of 5 NEM runs and 2 PXD000900 runs
+(annotated CAM, Nethylmaleimide by its spectra and the database placements) NEM,
+with no other new call. Together with `-alkylation_alias_budget 0.5` the calls are
+those of the budget plus these NEM calls. `-alkylation_immonium_gate 0.15` on top
+vetoes no call (71 pass, 10 not assessable, among them the timsTOF runs); at 0.3
+before the F/Y check it vetoed 3 timsTOF CAM runs and 2 Orbitrap CAM runs with
+CAM immonium rates 0.18 and 0.24. With the seeable test of the review fix (a peak
+below the ion's window, December 2026) the calls are the same; 70 pass, 11 not
+assessable.
+
+**Held-out results (preregistered; Thermo high-resolution DDA runs of public
+projects FASTag had not seen; truth from the PRIDE record; `-tag_length 4
+-extension 6 -fixed_modifications "" -fragment_tolerance 20 ppm`).**
+
+- *alkdbfree2* (2026-12-02, 69 runs; acceptance branch `prereg/alkdbfree2`):
+  `-alkylation_alias_budget 0.5` 20 of 22 calls right, 0 -> 10 right CAM /
+  Propionamide calls, no call against another truth; failed only the margin
+  (Wilson lower end 0.722 < 0.75). The resolved alias: 0 -> 2 of 7 NEM runs
+  (needed +4), failed. The gate (old seeable test): harmless, but it vetoed one
+  right MMTS call.
+- *alkdbfree3* (2026-12-05, 104 runs: CAM 40, Propionamide 19, NEM 5, MMTS 20,
+  none 20; `prereg/alkdbfree3`): the alias budget **passed**: right CAM /
+  Propionamide calls 0 -> 30 (25 of 40 CAM runs, 5 of 19 Propionamide runs), 47
+  of 49 calls right (0.959, Wilson lower end 0.863); its two wrong calls were a
+  purified MMTS-blocked protein called CAM and a Propionamide-annotated run whose
+  spectra read CAM (351 CAM votes, CAM immonium ion in 0.75 of its readings).
+  The resolved alias was inconclusive (5 NEM runs; 3 called right, no false NEM
+  call in 104 runs). The gate (0.15, on budget + resolved alias) lost no right
+  call, kept all 13 right MMTS calls and removed one wrong call (the MMTS run:
+  CAM immonium ion in 0 of 36 readings).
+
+All three stay opt-in and experimental; a default change of the budget (e.g. in
+Characterize) is the owner's decision. Without these options every output is
+unchanged.

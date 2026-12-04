@@ -26,10 +26,20 @@
       "name": "alkylation_alias_budget",
       "type": "double",
       "default": "0.0",
-      "description": "Experimental, development result only (no held-out test): let the database-free alkylation call name Carbamidomethyl or Propionamide, whose edges an unmodified C plus G or A reads exactly. Such an alias needs unmodified cysteines, which vote for themselves: readings of the form above <kappa> times the unmodified-C votes (over the background of the other forms) count. Only aliases with an unmodified C are bounded (at ppm tolerances); a run without unmodified-C votes gets a budget of 1 (almost every reading counts). 0 = off (the form stays a candidate that needs a database); 0.5 is the value tried on development data",
+      "description": "Experimental, opt-in (preregistered held-out test passed 2026-12-05; not a default): let the database-free alkylation call name Carbamidomethyl or Propionamide, whose edges an unmodified C plus G or A reads exactly. Such an alias needs unmodified cysteines, which vote for themselves: readings of the form above <kappa> times the unmodified-C votes (over the background of the other forms) count. Only aliases with an unmodified C are bounded (at ppm tolerances); a run without unmodified-C votes gets a budget of 1 (almost every reading counts). 0 = off (the form stays a candidate that needs a database); 0.5 is the value tried on development data",
       "required": false,
       "toppAdvanced": true,
       "min": 0
+    },
+    {
+      "name": "alkylation_immonium_gate",
+      "type": "double",
+      "default": "0.0",
+      "description": "Experimental, opt-in (held-out: no right call lost): a database-free reagent call needs at least <rho> of the form's readings whose spectrum could hold its C immonium ion to hold it (judged from 20 such readings, and only when at least 20 readings could show the F or Y immonium ion and 0.1 of those show one; else, e.g. timsTOF or scans above the ion, the call is left as it is); else no_call immonium_absent. 0 = off",
+      "required": false,
+      "toppAdvanced": true,
+      "min": 0,
+      "max": 1
     },
     {
       "name": "alkylation_min_share",
@@ -68,6 +78,18 @@
       "description": "Database that -alkylation_out places single-Cys peptides on, to refine the tag call. auto: -recon_fasta or -fasta when given, else none (tags only). A FASTA file (.gz allowed), or human, mouse, yeast, ecoli for the shipped UniProt reference proteomes (reviewed entries; share/FASTag/alkylation, release in its proteomes.tsv). Tags place on those from 8 residues (human, mouse) or 7 (yeast, ecoli): give -tag_length 8 or 7",
       "required": false,
       "toppAdvanced": true
+    },
+    {
+      "name": "alkylation_resolved_alias",
+      "type": "string",
+      "default": "off",
+      "description": "Experimental, opt-in (held-out test inconclusive: too few public NEM runs): a C-form vote whose edge a pair alias also reads (N + N, M + P for Nethylmaleimide) counts when the form's immonium ion is in the spectrum and the pair's internal a-ion, which the tolerance resolves from it, is not; off, the pair's own immonium ions must be seeable and absent, which a scan from 100 m/z cannot show for N or P",
+      "required": false,
+      "toppAdvanced": true,
+      "choices": [
+        "on",
+        "off"
+      ]
     },
     {
       "name": "alkylation_tags_out",

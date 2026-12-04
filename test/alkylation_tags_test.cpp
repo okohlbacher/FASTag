@@ -76,6 +76,9 @@ static void addImmonium(OpenMS::MSSpectrum& s, const std::string& form)
     if (f.name == form)
     {
       s.emplace_back(FASTag::AlkylationTags::immoniumMz(f), 0.3f);
+      // review alkdbfree3 r1: a spectrum acquired from 50 m/z holds some low-mass peak below the immonium ion;
+      // only then does the immonium ion count as seeable (the ion itself does not make its spectrum count)
+      s.emplace_back(51.0, 0.05f);
       s.sortByPosition();
       acquiredFrom(s, 50.0);
       return;
@@ -1222,6 +1225,129 @@ int main(int argc, char** argv)
       da.frag_tol = 0.02;
       check(!AT::immoniumConfirms(4, *iso, cands, pc, da), "0.02 Da: the CAM 13C immonium is in the window, not confirmed");
     }
+  }
+
+  // ---- wave 2026-12-02 phase 2: -alkylation_resolved_alias. NEM's pair aliases
+  //      (N + N 0.029 Da, M + P 0.036 Da) have internal a-ions (201.098, 201.106)
+  //      that 20 ppm resolves from the NEM immonium (201.069), but their own
+  //      immonium ions (N 87.055, P 70.065) lie below a 100 m/z scan: without the
+  //      rule such a vote always abstains (PXD019491: 1,259 of 2,407 NEM readings).
+  {
+    FASTag::Param p;
+    p.tol_ppm = true;
+    p.frag_tol = 20.0;
+    const auto al = AT::aliasList(cands, 0.05, nullptr);
+    const AT::Alias* nn = nullptr;
+    const AT::Alias* cg = nullptr;
+    for (const auto& a : al[2])
+      if (a.name == "N+N") nn = &a;
+    for (const auto& a : al[0])
+      if (a.name == "C+G") cg = &a;
+    check(nn && cg, "aliases N+N of NEM and C+G of CAM listed");
+    if (nn && cg)
+    {
+      check(!AT::aliasNeedsDatabase(*nn, cands, p) && AT::aliasNeedsDatabase(*cg, cands, p),
+            "20 ppm: N+N is resolved, C+G is not");
+      OpenMS::MSSpectrum nem, nem_int, none;
+      nem.emplace_back(AT::immoniumMz(cands[2]), 10.0f);
+      nem.emplace_back(500.0, 100.0f);
+      acquiredFrom(nem, 100.0);
+      nem_int = nem;
+      nem_int.emplace_back(201.0979, 5.0f);  // N + N internal a-ion
+      nem_int.sortByPosition();
+      none.emplace_back(150.0, 10.0f);
+      none.emplace_back(500.0, 100.0f);
+      acquiredFrom(none, 100.0);
+      const AT::SpectrumPeaks pn{&nem, 1000.0}, pi{&nem_int, 1000.0}, p0{&none, 1000.0};
+      check(!AT::immoniumConfirms(2, *nn, cands, pn, p), "off: NEM immonium from 100 m/z, N immonium unseeable: abstains");
+      check(AT::immoniumConfirms(2, *nn, cands, pn, p, true), "resolved rule: NEM immonium, no N+N internal ion: confirmed");
+      check(!AT::immoniumConfirms(2, *nn, cands, pi, p, true), "resolved rule: the N+N internal a-ion present: not confirmed");
+      check(!AT::immoniumConfirms(2, *nn, cands, p0, p, true), "resolved rule: no NEM immonium: not confirmed");
+      // an exact alias keeps the format-4 rule: CAM from 100 m/z still abstains
+      OpenMS::MSSpectrum cam;
+      cam.emplace_back(AT::immoniumMz(cands[0]), 10.0f);
+      cam.emplace_back(500.0, 100.0f);
+      acquiredFrom(cam, 100.0);
+      const AT::SpectrumPeaks pcam{&cam, 1000.0};
+      check(!AT::immoniumConfirms(0, *cg, cands, pcam, p, true), "resolved rule: C+G (exact) still not confirmed from 100 m/z");
+    }
+  }
+
+  // ---- wave 2026-12-02 phase 2: -alkylation_immonium_gate on tallies
+  {
+    A::Call c;
+    c.called = true;
+    c.cls = A::CARBAMIDOMETHYL;
+    c.top = 100;
+    c.binned = c.voted = 120;
+    AT::Tally t;
+    t.imm_seen[0] = 100;
+    t.imm_hit[0] = 70;
+    t.ref_seen = 200;
+    t.ref_hit = 150;
+    AT::Gate g;
+    check(AT::immoniumGate(c, t, cands, 0.0, &g).called && !g.on, "gate off: the call stands");
+    const A::Call pass = AT::immoniumGate(c, t, cands, 0.3, &g);
+    check(pass.called && g.verdict == "pass" && g.form == 0 && g.seen == 100 && g.hit == 70, "CAM rate 0.7 >= 0.3: pass");
+    t.imm_hit[0] = 10;
+    const A::Call veto = AT::immoniumGate(c, t, cands, 0.3, &g);
+    check(!veto.called && veto.reason == AT::IMMONIUM_ABSENT && veto.cls == A::CARBAMIDOMETHYL && g.verdict == "veto",
+          "CAM rate 0.1 < 0.3: no_call immonium_absent");
+    t.imm_seen[0] = 19;
+    t.imm_hit[0] = 0;
+    const A::Call na = AT::immoniumGate(c, t, cands, 0.3, &g);
+    check(na.called && g.verdict == "not_assessable", "19 seeable readings: not assessable, the call stands");
+    // a run whose spectra show no low-mass immonium ions (timsTOF): not assessable, even with many seeable readings
+    t.imm_seen[0] = 100;
+    t.imm_hit[0] = 0;
+    t.ref_hit = 1;
+    check(AT::immoniumGate(c, t, cands, 0.3, &g).called && g.verdict == "not_assessable",
+          "F/Y immonium ions in 1 of 200 readings: not assessable, the call stands");
+    t.ref_hit = 150;
+    A::Call none = c;
+    none.cls = A::NONE;
+    check(AT::immoniumGate(none, t, cands, 0.3, &g).called && g.verdict == "no_reagent_call", "a call of none: not judged");
+    A::Call nc = c;
+    nc.called = false;
+    nc.reason = "ambiguous";
+    check(AT::immoniumGate(nc, t, cands, 0.3, &g).reason == "ambiguous" && g.verdict == "no_reagent_call",
+          "a no call stays as it is");
+    // review alkdbfree3 r1: the report states the run's reference counts also when no reagent is judged
+    check(g.ref_seen == 200 && g.ref_hit == 150, "no_reagent_call keeps the reference counts for the rows");
+    // review alkdbfree3 r1: a share equal to rho passes (0.07 * 100 = 7.000000000000001 in double)
+    t.imm_seen[0] = 100;
+    t.imm_hit[0] = 7;
+    check(AT::immoniumGate(c, t, cands, 0.07, &g).called && g.verdict == "pass", "7 of 100 at rho 0.07: pass");
+    check(!AT::immoniumGate(c, t, cands, 0.08, &g).called && g.verdict == "veto", "7 of 100 at rho 0.08: veto");
+    // fewer than 20 readings that could show the F / Y immonium ion: not assessable (documented in the option)
+    t.imm_hit[0] = 0;
+    t.ref_seen = 10;
+    t.ref_hit = 10;
+    check(AT::immoniumGate(c, t, cands, 0.3, &g).called && g.verdict == "not_assessable",
+          "10 reference readings: not assessable, the call stands");
+    t.ref_seen = 200;
+    t.ref_hit = 150;
+    // the report rows
+    FASTag::Param ppm;
+    ppm.frag_tol = 20.0;
+    ppm.tol_ppm = true;
+    AT::ReportInfo info;
+    info.tol_da = AT::edgeToleranceDa(ppm);
+    info.tol_ppm = true;
+    t.imm_seen[0] = 100;
+    t.imm_hit[0] = 10;
+    const A::Call v2 = AT::immoniumGate(c, t, cands, 0.3, &g);
+    A::Settings st;
+    std::string verdict, reason, resolved;
+    for (const auto& r : AT::rows(t, v2, st, cands, info, nullptr, &g, true))
+    {
+      if (r.section == "alkt_form" && r.key == "immonium_gate.verdict") verdict = r.value;
+      if (r.section == "alkt_form" && r.key == "resolved_alias") resolved = r.value;
+      if (r.section == "alkylation_tags_call" && r.key == "reason") reason = r.value;
+    }
+    check(verdict == "veto" && reason == "immonium_absent" && resolved == "on", "gate rows: " + verdict + " " + reason);
+    check(AT::rows(t, c, st, cands, info).size() < AT::rows(t, c, st, cands, info, nullptr, &g, true).size(),
+          "gate and resolved rows only when on");
   }
 
   // ---- codex7 review n1: which aliases need a database, from the masses.

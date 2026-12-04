@@ -32,6 +32,20 @@
   Species tab and the Hybrid ion series hint now quote the value they name (Ion series “auto”, “cz”, “by”; Hybrid
   ion series “both”), as the ion-trap check already did.
 
+- **Alkylation without a database: two more rules (experimental, opt-in) and the held-out result of the alias
+  budget.** `-alkylation_resolved_alias on` lets a Nethylmaleimide vote count when the spectrum holds the NEM
+  immonium ion and not the internal a-ion of the N + N / M + P pair that could read the same edge (format 4 needed
+  the N and P immonium ions to be visible, which a scan from 100 m/z cannot show). `-alkylation_immonium_gate
+  <rho>` vetoes a reagent call whose readings rarely carry the reagent's C immonium ion (`no_call
+  immonium_absent`); it judges only runs whose spectra show the F / Y immonium ions (not timsTOF). Both off by
+  default; hidden in the GUI. **Held-out result** (preregistered, 104 runs of public projects not seen before,
+  2026-12-05): `-alkylation_alias_budget 0.5` (1.18.0, experimental, opt-in) passed: right Carbamidomethyl /
+  Propionamide calls 0 -> 30, 47 of 49 calls right (Wilson lower end 0.863); the resolved alias was
+  inconclusive (only 5 public NEM runs; 3 called right, no false NEM call); the gate 0.15 lost no right call and
+  removed one wrong one. No default changes: all three stay experimental and opt-in. With
+  `-alkylation_alias_budget` alone, the diagnostic `immonium.<form>` rows can count fewer readings than in 1.19.0
+  (a spectrum now needs a peak below the ion to count as able to show it). doc/ALKYLATION-REPORT.md.
+
 ## 1.19.0 (2026-12-04)
 
 - **Phosphorylation neutral loss in the site score (`-recon_loc_neutral_loss`, opt-in).** With `-recon_localize`, a

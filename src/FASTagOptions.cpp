@@ -995,7 +995,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // database-free call (src/AlkylationTags.h, Budget). Opt-in; 0 = off, and
   // every output is the same as without the option.
   registerDoubleOption_("alkylation_alias_budget", "<kappa>", 0.0,
-                        "Experimental, development result only (no held-out test): let the database-free alkylation "
+                        "Experimental, opt-in (preregistered held-out test passed 2026-12-05; not a default): let the "
+                        "database-free alkylation "
                         "call name Carbamidomethyl or Propionamide, whose edges an unmodified C plus G or A reads exactly. "
                         "Such an alias needs unmodified cysteines, which vote for themselves: readings of the form above "
                         "<kappa> times the unmodified-C votes (over the background of the other forms) count. Only "
@@ -1004,6 +1005,25 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "(the form stays a candidate that needs a database); 0.5 is the value tried on development data",
                         false, true);
   setMinFloat_("alkylation_alias_budget", 0.0);
+  // Wave 2026-12-02 phase 2: two more opt-in rules of the database-free call.
+  registerStringOption_("alkylation_resolved_alias", "<on|off>", "off",
+                        "Experimental, opt-in (held-out test inconclusive: too few public NEM runs): a C-form vote whose "
+                        "edge a pair alias also reads "
+                        "(N + N, M + P for Nethylmaleimide) counts when the form's immonium ion is in the spectrum and "
+                        "the pair's internal a-ion, which the tolerance resolves from it, is not; off, the pair's own "
+                        "immonium ions must be seeable and absent, which a scan from 100 m/z cannot show for N or P",
+                        false, true);
+  setValidStrings_("alkylation_resolved_alias", ListUtils::create<std::string>("on,off"));
+  registerDoubleOption_("alkylation_immonium_gate", "<rho>", 0.0,
+                        "Experimental, opt-in (held-out: no right call lost): a database-free reagent call needs at least "
+                        "<rho> of "
+                        "the form's readings whose spectrum could hold its C immonium ion to hold it (judged from 20 "
+                        "such readings, and only when at least 20 readings could show the F or Y immonium ion and 0.1 "
+                        "of those show one; else, e.g. timsTOF or scans above the ion, the call is left as it is); "
+                        "else no_call immonium_absent. 0 = off",
+                        false, true);
+  setMinFloat_("alkylation_immonium_gate", 0.0);
+  setMaxFloat_("alkylation_immonium_gate", 1.0);
   // ---- 1.12 F: options ----
   // #11 phase A: the per-spectrum census. Opt-in; every other output is
   // the same with or without it (src/Census.h).
