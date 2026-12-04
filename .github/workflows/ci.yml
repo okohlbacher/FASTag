@@ -2233,7 +2233,6 @@ jobs:
         if: steps.mac-signing.outputs.enabled == 'true' && (needs.version.outputs.release != '' || (inputs.gui_dry_run && inputs.gui_full_payload))
         timeout-minutes: 75
         shell: bash
-        env:
         run: |
           set -euo pipefail
           DMG="FASTag-${ASSET_VERSION}-${{ matrix.name }}.dmg"
