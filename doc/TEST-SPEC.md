@@ -28,10 +28,13 @@ result a run writes, and every number it shows must equal the file.
     platforms, nightly and on dispatch.
   - **The GUI matrix.** `.github/workflows/gui-matrix.yml` runs the real app
     on Linux and Windows and the replay on macOS. It is a target of its own:
-    a feature-release tag vX.Y.0, a pull request labelled `gui-full-test`,
-    or a dispatch. It never runs nightly or on every pull request.
+    a release candidate (dispatch with `candidate=true`), a pull request
+    labelled `gui-full-test`, or a dispatch. It never runs nightly or on
+    every pull request.
 
-  The release workflows are not changed, and neither matrix gates them.
+  The CLI matrix gates no release. The GUI matrix does since 2026-12-04 (owner
+  decision, "Release gates: GUI only"): a tag is published only after the
+  candidate's GUI matrix passed on its tree (doc/CI.md, "The GUI release gate").
 - **Test changes and fixes are kept apart.** A defect the new tests find is
   not fixed on the test branch. It goes to `output/test-spec/DEFECTS.md`
   with a repro, and the test marks it as a known defect: `xfail` in the
@@ -465,8 +468,8 @@ its real CLI:
   `FASTAG_BIN`, with the taxonomy index copied beside it. Script:
   `e2e-real/run-linux.sh`.
 - **Windows.** The test installs the app per user with the NSIS installer
-  (`/S /CurrentUser`) and runs its bundled CLI. On a vX.Y.0 tag the installer
-  is that tag's windows.yml build. Otherwise it is the latest release (or
+  (`/S /CurrentUser`) and runs its bundled CLI. In a candidate run the
+  installer is that commit's windows.yml candidate build. Otherwise it is the latest release (or
   `release_tag`): ci.yml and windows.yml build a Windows installer only for
   tags and dry runs, so a branch is tested on Windows against the release.
   Script: `e2e-real/run-windows.ps1`. On a workstation it leaves FASTag's
@@ -576,7 +579,7 @@ under the spec runner are the automated real-binary checks on macOS.
 | PLAT-WIN-01 | Windows x64: CLI spec suite (release zip) |
 | PLAT-WIN-02 | Windows x64: installed app (WebView2) + bundled CLI via tauri-driver |
 | PLAT-ALL-01 | Coverage report as a CI artifact (test-matrix.yml for the CLI, gui-matrix.yml for the GUI) |
-| PLAT-ALL-02 | The GUI matrix is a target of its own: vX.Y.0 tags, PRs labelled gui-full-test, dispatch; never nightly or on every PR; locally `npm run test:gui-matrix` |
+| PLAT-ALL-02 | The GUI matrix is a target of its own: release candidates (dispatch, `candidate=true`; it gates the release), PRs labelled gui-full-test, dispatch; never nightly or on every PR; locally `npm run test:gui-matrix` |
 
 ### 6.6 The workflows, and when to run what
 
@@ -584,15 +587,16 @@ under the spec runner are the automated real-binary checks on macOS.
 |---|---|---|
 | fast spec tier and traceability check | ctest `spec_fast_test`, `spec_coverage_test`: in ci.yml's test jobs, which run on pull requests and pushes to main; in windows.yml's, which run on pushes to main and tags (no pull_request trigger) | ci.yml, windows.yml (unchanged jobs) |
 | CLI matrix: the full tier on four platforms, coverage report `coverage` | nightly (02:17 UTC) and `workflow_dispatch` (`cli_source`, `cli_ref`, `release_tag`, `tier`) | `test-matrix.yml` |
-| GUI matrix: real app on Linux and Windows, replay and the e2e suite on macOS, coverage report `coverage-gui` | a **feature-release tag vX.Y.0** (patch tags vX.Y.Z, Z > 0, do not run it); a pull request **labelled `gui-full-test`** (each push while the label is on); `workflow_dispatch` (`platforms`: all, macos, linux, windows) | `gui-matrix.yml` |
+| GUI matrix: real app on Linux and Windows, replay and the e2e suite on macOS, coverage report `coverage-gui` | a **release candidate** (`workflow_dispatch` with `candidate=true` on the release branch, every release including patch releases; `tools/release-preflight.sh --dispatch`); a pull request **labelled `gui-full-test`** (each push while the label is on); `workflow_dispatch` (`platforms`: all, macos, linux, windows) | `gui-matrix.yml` |
 | the same GUI matrix on one machine | before a feature release, after a large GUI change | `cd gui && npm run test:gui-matrix -- [--fastag <CLI>] [--app <app>] [--species]` (`gui/e2e-real/gui-matrix.mjs`): the macOS replay (needs cargo for the Rust `build_args` and a CLI with the taxonomy index); the Linux real app (rebuilt only when missing: delete `src-tauri/target/debug/fastag` after GUI changes); the Windows installed app (settings and History kept) |
 
-On a vX.Y.0 tag the GUI matrix runs beside the release workflows and gates
-none of them. It waits for that tag's ci.yml build (the Linux and macOS CLI)
-and windows.yml build (the Windows installer); `tools/fetch_test_cli.sh`
-fetches them with `CLI_SHA`. **Check a feature release against its
-gui-matrix run before the release is announced.** For a release-candidate
-branch, add the `gui-full-test` label to its pull request. For a large GUI
+A release candidate's GUI matrix (dispatch with `candidate=true` on the
+release branch) waits for that commit's ci.yml and windows.yml candidate runs
+(the Linux and macOS CLI, the Windows installer); `tools/fetch_test_cli.sh`
+fetches them with `CLI_SHA` and `CLI_SHA_EVENT=workflow_dispatch`. Its job
+"gui release gate" passes only when every part passed, and ci.yml publishes
+the tag of that tree only then (doc/CI.md, "The GUI release gate"). A tag no
+longer runs the matrix itself: it would test the same tree again. For a large GUI
 change, label the pull request or dispatch the workflow.
 
 **What each GUI leg tests.**

@@ -16,6 +16,10 @@
 #             used, once it is published (RELEASE_WAIT minutes, default 240).
 # CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
 #             also on main, whose push run builds no installer).
+# CLI_SHA_EVENT  with CLI_SHA: workflow_dispatch takes that commit's dispatch
+#             run instead of a push or pull request run: the release candidate
+#             (gui-matrix.yml dispatched with candidate=true, the GUI release
+#             gate; doc/CI.md). Only a trusted producer's run (below).
 # CLI_FIND_ONLY  non-empty: wait for and name the build (run=), download
 #             nothing.
 # CLI_NO_WAIT non-empty, with CLI_SHA: take the run only if it has already
@@ -64,7 +68,13 @@ OWNER=${OWNER:-${GITHUB_REPOSITORY_OWNER:-${REPO%%/*}}}
 SAME_REPO="(.head_repository.full_name == \"$REPO\")"
 TRUSTED="($SAME_REPO and .actor.login == \"$OWNER\" and .triggering_actor.login == \"$OWNER\" and (.event == \"push\" or .event == \"workflow_dispatch\" or .event == \"pull_request\"))"
 SHA_OK=false
-if [ -n "${CLI_SHA:-}" ]; then
+case "${CLI_SHA_EVENT:-}" in
+  ""|workflow_dispatch) ;;
+  *) echo "fetch_test_cli.sh: CLI_SHA_EVENT must be empty or workflow_dispatch, not '$CLI_SHA_EVENT'" >&2; exit 2 ;;
+esac
+if [ -n "${CLI_SHA:-}" ] && [ "${CLI_SHA_EVENT:-}" = workflow_dispatch ]; then
+  SHA_OK="(.head_sha == \"$CLI_SHA\" and .event == \"workflow_dispatch\" and $TRUSTED)"
+elif [ -n "${CLI_SHA:-}" ]; then
   SHA_OK="(.head_sha == \"$CLI_SHA\" and (.event == \"push\" or .event == \"pull_request\")"
   if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then SHA_OK="$SHA_OK and $SAME_REPO"; fi
   SHA_OK="$SHA_OK)"

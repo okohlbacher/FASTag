@@ -4,8 +4,8 @@
 # (doc/CI.md, "Release preflight").
 #
 #   tools/release-preflight.sh VERSION [REF]              # before dispatching (REF default HEAD)
-#   tools/release-preflight.sh --candidates VERSION [REF] # after: both candidates of this tree?
-#   tools/release-preflight.sh --dispatch VERSION [REF]   # checks, then dispatches both candidates
+#   tools/release-preflight.sh --candidates VERSION [REF] # after: the candidates and the GUI gate of this tree?
+#   tools/release-preflight.sh --dispatch VERSION [REF]   # checks, then dispatches the three candidate runs
 #
 # Before: (1) REF is pushed (origin/release/VERSION or the branch REF names
 # points at it) and contains origin/main, so the release PR's merge commit has
@@ -20,7 +20,10 @@
 # preflight of REF passed (tools/studio-preflight.sh; a warning if there is
 # none). After: both workflows have a dispatch run of REF's tree whose
 # "release candidate" job passed (windows.yml too: dispatched with
-# gui_full_payload, or the tag rebuilds Windows, 1.16.x-1.18.1).
+# gui_full_payload, or the tag rebuilds Windows, 1.16.x-1.18.1), and
+# gui-matrix.yml a candidate run (candidate=true) of that tree whose "gui
+# release gate" job passed: without it ci.yml does not publish the tag (the
+# GUI release gate, doc/CI.md).
 #
 # Exit 0 all good, 1 a failure (listed). Needs git, python3 with PyYAML, node,
 # curl; gh for --candidates/--dispatch; ssh to the Studio for (5).
@@ -42,24 +45,28 @@ warn() { printf 'warn  %s\n' "$*"; }
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 
 candidates() {
-  local wf run
-  for wf in ci.yml windows.yml; do
+  local wf job run spec
+  # workflow:job; gui-matrix.yml's is the GUI release gate.
+  for spec in "ci.yml:release candidate" "windows.yml:release candidate" "gui-matrix.yml:gui release gate"; do
+    wf=${spec%%:*}; job=${spec#*:}
     run=$(gh api "repos/okohlbacher/FASTag/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=50" \
       --jq '.workflow_runs[] | select(.status == "completed") | "\(.id) \(.head_sha)"' 2>/dev/null \
       | while read -r id sha; do
           [ "$(git rev-parse "$sha^{tree}" 2>/dev/null)" = "$TREE" ] || continue
           c=$(gh api "repos/okohlbacher/FASTag/actions/runs/$id/jobs?per_page=100&filter=latest" \
-                --jq '.jobs[] | select(.name == "release candidate") | .conclusion' 2>/dev/null)
+                --jq ".jobs[] | select(.name == \"$job\") | .conclusion" 2>/dev/null)
           [ "$c" = success ] && { echo "$id"; break; }
         done)
-    if [ -n "$run" ]; then ok "$wf: release candidate of tree ${TREE:0:12} in run $run"
-    else bad "$wf: no dispatch run of tree ${TREE:0:12} with a successful \"release candidate\" job (dispatch with -f gui_dry_run=true -f gui_full_payload=true; git fetch first)"; fi
+    if [ -n "$run" ]; then ok "$wf: \"$job\" of tree ${TREE:0:12} passed in run $run"
+    elif [ "$wf" = gui-matrix.yml ]; then
+      bad "$wf: no candidate run of tree ${TREE:0:12} whose \"$job\" passed (gh workflow run gui-matrix.yml --ref <release branch> -f candidate=true, after the two candidates; the tag is not published without it)"
+    else bad "$wf: no dispatch run of tree ${TREE:0:12} with a successful \"$job\" job (dispatch with -f gui_dry_run=true -f gui_full_payload=true; git fetch first)"; fi
   done
 }
 
 if [ "$MODE" = candidates ]; then
   candidates
-  [ "$fails" = 0 ] && echo "RESULT: both candidates exist: the tag of this tree promotes them" || echo "RESULT: $fails failure(s)"
+  [ "$fails" = 0 ] && echo "RESULT: both candidates and the GUI gate exist: the tag of this tree promotes them and may publish" || echo "RESULT: $fails failure(s)"
   [ "$fails" = 0 ]; exit
 fi
 
@@ -151,5 +158,9 @@ if [ "$MODE" = dispatch ]; then
     || { echo "FAIL: dispatching ci.yml on $BR"; exit 1; }
   gh workflow run windows.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true \
     || { echo "FAIL: dispatching windows.yml on $BR (ci.yml was dispatched)"; exit 1; }
-  echo "dispatched ci.yml and windows.yml on $BR; afterwards: tools/release-preflight.sh --candidates $V $BR"
+  # The GUI release gate: the matrix on these two candidates' builds (it waits
+  # for them on Linux runners; the studio is taken only once they are done).
+  gh workflow run gui-matrix.yml --ref "$BR" -f candidate=true \
+    || { echo "FAIL: dispatching gui-matrix.yml on $BR (ci.yml and windows.yml were dispatched)"; exit 1; }
+  echo "dispatched ci.yml, windows.yml and gui-matrix.yml (candidate) on $BR; afterwards: tools/release-preflight.sh --candidates $V $BR"
 fi

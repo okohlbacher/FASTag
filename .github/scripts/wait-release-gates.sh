@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # wait-release-gates.sh <workflow file> <release> <release id> <dir> [seconds]
-# wait-release-gates.sh recheck <workflow file> <run id> <attempt>
+# wait-release-gates.sh recheck <workflow file> <run id> <attempt> [job]
+# wait-release-gates.sh gui <release> <dir> [seconds]
 #
 # ci.yml publishes; this is how it waits for windows.yml. windows.yml's
 # release-complete, once every Windows gate passed and its two files are on
@@ -26,27 +27,85 @@
 # the release stays a draft.
 #
 # recheck (right before the publish): the accepted run's latest attempt is
-# still <attempt>, its release-complete job passed, and the run, if
-# completed, succeeded. Anything else (a re-run started, failed or is going):
-# exit 1, and the release stays a draft.
+# still <attempt>, its [job] (default release-complete) passed, and the run,
+# if completed, succeeded. Anything else (a re-run started, failed or is
+# going): exit 1, and the release stays a draft.
+#
+# gui (the GUI release gate, owner decision 2026-12-04, doc/CI.md "The GUI
+# release gate"): a release is published only after a gui-matrix.yml run
+# passed on the tag's tree. That run is the candidate's: gui-matrix.yml
+# dispatched with candidate=true on the release branch (tools/
+# release-preflight.sh --dispatch does it), which tests that commit's own
+# candidate builds (the oracle, gui-replay with the e2e suite in Chromium and
+# WebKit, the real app on Linux and Windows, coverage) and ends in job "gui
+# release gate", which uploads the receipt gui-release-gate (gates.json:
+# tree, commit, cli_sha, run, run_attempt). Accepted: a workflow_dispatch run
+# of gui-matrix.yml, newest first, whose head commit has the tree of
+# $GITHUB_SHA, whose LATEST attempt's "gui release gate" job passed, and whose
+# receipt names that tree, that commit as both commit and cli_sha, that run
+# and that attempt. Its run and attempt go to $GITHUB_OUTPUT (run=, attempt=)
+# and the receipt into <dir>. While a run of the tree is still going it waits,
+# up to [seconds] (default 3600); none, or only failed ones: exit 1.
 #
 # Needs GH_TOKEN (actions: read), GITHUB_REPOSITORY and GITHUB_SHA.
 set -uo pipefail
 api() { gh api -H "Accept: application/vnd.github+json" "$@"; }
 if [ "${1:-}" = recheck ]; then
-  WF="${2:?workflow file}"; RUN="${3:?run id}"; ATT="${4:?attempt}"; REPO="${GITHUB_REPOSITORY:?}"
+  WF="${2:?workflow file}"; RUN="${3:?run id}"; ATT="${4:?attempt}"; JOB="${5:-release-complete}"; REPO="${GITHUB_REPOSITORY:?}"
   [[ "$RUN" =~ ^[0-9]+$ && "$ATT" =~ ^[0-9]+$ ]] || { echo "::error::recheck: odd run/attempt '$RUN' '$ATT'"; exit 2; }
   st=$(api "repos/$REPO/actions/runs/$RUN" --jq '"\(.run_attempt) \(.status) \(.conclusion)"') || { echo "::error::recheck: cannot read $WF run $RUN"; exit 1; }
   read -r latest status conclusion <<< "$st"
   [ "$latest" = "$ATT" ] || { echo "::error::$WF run $RUN is at attempt $latest, not the gated attempt $ATT: not publishing"; exit 1; }
   ok=$(api "repos/$REPO/actions/runs/$RUN/attempts/$ATT/jobs?per_page=100" \
-    | jq -r '[.jobs[] | select(.name == "release-complete" and .conclusion == "success")] | length') || ok=0
-  [ "${ok:-0}" -ge 1 ] || { echo "::error::$WF run $RUN attempt $ATT: release-complete no longer passed: not publishing"; exit 1; }
+    | jq -r --arg j "$JOB" '[.jobs[] | select(.name == $j and .conclusion == "success")] | length') || ok=0
+  [ "${ok:-0}" -ge 1 ] || { echo "::error::$WF run $RUN attempt $ATT: $JOB no longer passed: not publishing"; exit 1; }
   if [ "$status" = completed ] && [ "$conclusion" != success ]; then
     echo "::error::$WF run $RUN attempt $ATT completed $conclusion: not publishing"; exit 1
   fi
   echo "$WF run $RUN attempt $ATT still stands ($status${conclusion:+ $conclusion})"
   exit 0
+fi
+if [ "${1:-}" = gui ]; then
+  REL="${2:?release}"; DIR="${3:?dir}"; WAIT="${4:-3600}"
+  REPO="${GITHUB_REPOSITORY:?}"; SHA="${GITHUB_SHA:?}"
+  HERE=$(cd "$(dirname "$0")" && pwd)
+  GWF=gui-matrix.yml GJOB="gui release gate" GART=gui-release-gate
+  [[ "$WAIT" =~ ^[0-9]+$ ]] || { echo "::error::gui gate: odd wait '$WAIT'"; exit 2; }
+  tree_of() { api "repos/$REPO/git/commits/$1" --jq '.tree.sha'; }
+  TREE=$(tree_of "$SHA") && [[ "$TREE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::gui gate: cannot read the tree of $SHA"; exit 1; }
+  end=$(( $(date +%s) + WAIT ))
+  while :; do
+    runs=$(api "repos/$REPO/actions/workflows/$GWF/runs?event=workflow_dispatch&per_page=100" \
+      | jq -r '.workflow_runs | sort_by(.id) | reverse | .[] | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.head_sha)"') || runs=""
+    going=0
+    while read -r id attempt status conclusion head; do
+      [ -n "$id" ] || continue
+      [ "$(tree_of "$head" 2>/dev/null)" = "$TREE" ] || continue
+      ok=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" \
+        | jq -r --arg j "$GJOB" '[.jobs[] | select(.name == $j and .conclusion == "success")] | length') || ok=0
+      if [ "${ok:-0}" -ge 1 ]; then
+        rm -rf "$DIR"
+        if bash "$HERE/fetch-artifact.sh" "$id" "$GART" "$DIR" 3 120 > /dev/null \
+           && jq -e --arg t "$TREE" --arg h "$head" --argjson run "$id" --argjson att "$attempt" \
+                '.tree == $t and .commit == $h and .cli_sha == $h and .run == $run and .run_attempt == $att' \
+                "$DIR/gates.json" > /dev/null; then
+          echo "$GWF run $id (attempt $attempt, commit ${head:0:12}): the GUI matrix passed on tree ${TREE:0:12} for $REL"
+          printf 'run=%s\nattempt=%s\n' "$id" "$attempt" >> "${GITHUB_OUTPUT:-/dev/null}"
+          exit 0
+        fi
+        echo "$GWF run $id attempt $attempt: its receipt is not for tree ${TREE:0:12} at ${head:0:12} from this attempt"
+        continue
+      fi
+      [ "$status" = completed ] || going=$((going + 1))
+    done <<< "$runs"
+    if [ "$going" = 0 ]; then
+      echo "::error::no gui-matrix.yml candidate run (dispatch with candidate=true; tools/release-preflight.sh --dispatch) passed on tree ${TREE:0:12} of $REL, and none is running: not publishing"
+      exit 1
+    fi
+    [ "$(date +%s)" -lt "$end" ] || { echo "::error::the gui-matrix.yml run of tree ${TREE:0:12} did not pass within ${WAIT} s; the release stays a draft"; exit 1; }
+    echo "waiting for $going gui-matrix.yml run(s) of tree ${TREE:0:12} ($(( end - $(date +%s) )) s left)"
+    sleep "${GATES_POLL:-60}"
+  done
 fi
 WF="${1:?workflow file}"; REL="${2:?release}"; RID="${3:?release id}"; DIR="${4:?dir}"; WAIT="${5:-5400}"
 REPO="${GITHUB_REPOSITORY:?}"; SHA="${GITHUB_SHA:?}"
