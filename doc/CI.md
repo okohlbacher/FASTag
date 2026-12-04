@@ -39,12 +39,26 @@ GitHub-hosted.
    else's pull request does not bring its code here) or dispatch (actor and
    triggering actor are the owner). The runner checks the same
    again before the first step: its job-started hook
-   (`tools/studio-runner/job-started.sh`) fails every other job (repository,
+   (`tools/studio-runner/job-started.sh`) refuses every other job (repository,
    event push/pull_request/workflow_dispatch, actor, triggering actor,
    sender, ci.yml/test-matrix.yml/gui-matrix.yml, the pull request's head
-   repository, `macos_runner` not `github`). The YAML that a branch or a fork
-   carries doesn't matter: a fork's job that names the studio's labels is
-   refused without running a step.
+   repository, `macos_runner` not `github`) and kills its Runner.Worker
+   (SIGKILL), so that no step of it runs, whatever YAML a branch or a fork
+   carries. Failing the hook alone is not a refusal: the probe run
+   47277854571 (2026-12-04, a workflow outside the allow-list) was DENIED
+   by the hook, and its `if: always()` and `if: failure()` steps then ran on
+   the studio. A TERM would be a cancel, and a cancelled job runs its
+   `always()` steps too.
+   **What remains:** the job reaches the runner before it is refused, so
+   GitHub assigns it there at all. On this public repository that takes the
+   owner's approval of a fork's run ("Require approval for all external
+   contributors", below), or a collaborator (there is none). An admission
+   boundary before assignment needs the owner: a runner group restricted to
+   selected workflows (organizations only, so the repository would move to
+   one), or just-in-time runners that a service on the studio registers
+   only for jobs it has checked (`workflow_job` webhook, `generate-jitconfig`).
+   Until the killing hook is deployed on the studio, approve no fork's run
+   whose pull request touches `.github/`.
 2. **Signing material** (ci.yml build-macos, steps "Import Apple Developer ID
    cert ..." and "Delete signing keychain"):
    - the certificate goes into a keychain in the job's `RUNNER_TEMP`, with a
@@ -61,11 +75,22 @@ GitHub-hosted.
      keychain is changed only on a GitHub-hosted runner;
    - the notarization credentials become a notarytool keychain profile in
      that keychain (`NOTARY_PROFILE`, `NOTARY_KEYCHAIN`), so notarize.sh
-     passes no password on a command line;
+     passes no password on a command line (it has no such fallback; the
+     profile is made three times at most, then the job fails);
+   - no password is on any command line of the signing steps (every process
+     of the machine can read those with `ps`): `security` gets the keychain
+     and `.p12` passwords as commands on stdin (`security -i`), and
+     notarytool's prompt gets the app-specific password from `expect`, which
+     reads it from the environment. Left: Tauri's own notarization of the
+     app reads `APPLE_PASSWORD` from its environment and passes it on; an App
+     Store Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`,
+     `APPLE_API_KEY_PATH`, and `notarytool --key`) would remove the password
+     altogether (owner: a new key and secrets);
    - Tauri gets no certificate on the studio (it would make a keychain of its
      own in the user's account) and signs with the identity already in the
      job keychain;
    - the cleanup (`always()`) deletes the keychain and the notary files,
+     fails the job if the keychain file or the `.p12` is still there,
      restores the search list and default keychain, and fails the job if
      they differ from before;
    - both hooks also take any keychain under the runner's folder out of the
@@ -94,9 +119,12 @@ GitHub-hosted.
    `rc-manifest.py` records `self-hosted:mac-studio` and refuses any other
    self-hosted runner; `release-candidate.sh` and `tested-tree.sh` accept
    self-hosted jobs only with the label `studio` on the runner `mac-studio`.
-   The macOS deployment target is checked as before ("Assert the macOS
-   deployment target": LC_BUILD_VERSION minos = `MACOS_MIN_VERSION`, 13.4),
-   however new the Studio's macOS is.
+   The macOS deployment target is checked however new the Studio's macOS is
+   (`tools/macos_minos_check.py`, in "Assert the macOS deployment target" for
+   the CLI bundle and in the dmg step for the shipped app): every Mach-O, the
+   .NET runtime's included, targets `MACOS_MIN_VERSION` (13.4) or lower;
+   FASTag's own (`FASTag.bin`, the app's executable, the OpenMS libraries)
+   exactly 13.4; and the app's `LSMinimumSystemVersion` is 13.4.
    **The SDK differs.** Studio builds link the CLI (`FASTag.bin`) and the app
    executable (`fastag`) against the SDK of the Studio's Command Line Tools,
    macOS 27.2, where GitHub's macos-15 image used 15.5 (`vtool -show-build`:
@@ -136,8 +164,16 @@ GitHub-hosted.
 5. **One runner.** Jobs on the studio run one after another. No macOS job
    waits for another run while holding the runner: gui-matrix.yml's
    gui-replay waits for its ci.yml build in job `cli-ready` on Linux first
-   (`CLI_FIND_ONLY` in `tools/fetch_test_cli.sh`). ci.yml's
+   (`CLI_FIND_ONLY` in `tools/fetch_test_cli.sh`) and then tests exactly the
+   run cli-ready named (`CLI_RUN_ID`, checked again). ci.yml's
    cancel-in-progress still cancels a superseded run's queued jobs.
+   **What a test job executes.** test-matrix.yml and gui-matrix.yml run a CLI
+   that `tools/fetch_test_cli.sh` downloads from an earlier run. It takes only
+   trusted producers: a run of this repository's own branches that the owner
+   started and (re-)ran, of a push, a dispatch or the owner's pull request; or
+   the run of exactly the commit `CLI_SHA` (on the studio also from this
+   repository). A contributor's or a fork's green artifact of the same branch
+   name is skipped, and the dispatched ref reaches the shell only as data.
 6. **Residual risk: one user account.** Jobs run as the Studio's user
    `oliver`, the account that also runs Hermes (with its WhatsApp gateway),
    Ollama and the Orca server. Every process of that account can read
@@ -268,8 +304,11 @@ finished with nothing to fall back for, and the loop ends there.
   `<runner>/shims:<runner>/home/.cargo/bin:/Users/oliver/gh-runners/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
 - **Shims.** `shims/brew` (`tools/studio-runner/brew`) confirms preinstalled
   formulae and refuses any change to the owner's Homebrew; Ollama is a
-  Homebrew formula there. `shims/dylibbundler` and `shims/zstd` link to
-  Homebrew.
+  Homebrew formula there. `shims/dylibbundler`, `shims/zstd` and
+  `shims/zstdmt` link to Homebrew. actions/cache compresses with `zstdmt`
+  whenever `zstd` is on PATH; without `zstdmt` every cache save fails, which
+  actions/cache reports only as a warning. A main push now fails on it (step
+  "OpenMS cache saved").
 - **Hooks.**
   - Job-started: the gate above, then it empties the workspace and resets the
     job HOME's micromamba environments and shell init files. The workspace
@@ -292,7 +331,10 @@ finished with nothing to fall back for, and the loop ends there.
 
   The jobs fetch the rest themselves:
   - micromamba and the conda environment (`.github/env/openms.yml`);
-  - .NET (dotnet-install into `RUNNER_TEMP`, pinned in ci.yml);
+  - .NET (Microsoft's SDK/runtime archive into `RUNNER_TEMP`, the version in
+    ci.yml and windows.yml, the archive's SHA-512 in `.github/env/dotnet.sha512`:
+    `.github/scripts/dotnet-fetch.sh`; job `OpenMS pins` checks that every
+    archive the workflows install is pinned);
   - Node (setup-node);
   - Playwright's browsers (into the job HOME's cache).
 
@@ -355,6 +397,13 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   - the pull request adds a pin for a key that is new in it (that digest cannot be main's);
   - a key has two lines (openms-prebuilt.sh takes the first);
   - `OPENMS_REF` differs between ci.yml and windows.yml. Tests: `.github/scripts/tests/openms_pins_test.sh`.
+
+  A release checks strictly, before anything is built: job `version` of ci.yml and windows.yml runs
+  `openms-pins.py` without `--base` on a v* tag, a release candidate dispatch (`gui_dry_run` with
+  `gui_full_payload`), a promotion dry run (`promote_to`) and windows.yml's `release_tag`, and any unpinned key
+  stops the run there (1.18.0 failed at its candidate instead). On a main push, where the new pins are made,
+  job `OpenMS pins` runs the same check with `--warn`: warnings only. So after a pin move, cut no tag and
+  dispatch no candidate until the follow-up pull request with the pins has merged.
 - **Filling the pins after the first main run.** The pull request that moves the key merges with warnings. Then,
   once main's push runs of ci.yml (linux-x64, linux-arm64, macos-arm64) and windows.yml (windows-x64) have built
   OpenMS:
@@ -366,6 +415,14 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
      For example: `gh run view <run> --job <job> --log | grep -E 'tree=|Cache saved|Unable to reserve'`.
   3. Add the four lines in one pull request; its `OpenMS pins` job passes when every key is pinned. 1.18.0's
      pins: commit 7b48404e (main run 46987422299) and, for Windows, main run 46987422230, job "windows-x64 build".
+     685e029019's: Linux from main run 47198530851 (jobs "linux-x64" and "linux-arm64"), Windows from 47198530917
+     ("windows-x64 build"), both at aa664c91; macOS from 47274146965 ("macos-arm64 build") at 72e0cf02, after the
+     Studio's OpenMS build was fixed (#231). `gh run view --log` needs a finished run; for a job of a running one,
+     `gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<job>/logs`.
+  A main push fails when its own OpenMS cache save did not land (step "OpenMS cache saved": the key must be in
+  main's cache within 20 minutes, then the runner's cache action must find it, lookup only): actions/cache only
+  warns on a failed save, and a green main run without the cache entry leaves the pin step above nothing to
+  read.
   The next main push then uploads the pinned installs to the deps release (`deps-openms-<8 hex>`), and every later
   job restores or fetches them instead of compiling OpenMS (about an hour; 90 minutes on Windows).
 - **Moving the pin.** Change `OPENMS_REF` in both workflows, BUILDING.md, README and BOM.md. The comment of

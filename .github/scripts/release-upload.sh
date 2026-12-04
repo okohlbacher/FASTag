@@ -15,7 +15,8 @@ ID="${1:?release id}"; shift
 [[ "$ID" =~ ^[0-9]+$ ]] || { echo "::error::release-upload.sh: '$ID' is not a release id" >&2; exit 2; }
 REPO="${GH_REPO:-${GITHUB_REPOSITORY:?GH_REPO or GITHUB_REPOSITORY}}"
 API="${GH_UPLOAD_URL:-https://uploads.github.com}"
-sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi; }
+# From stdin: a path with a backslash makes sha256sum/shasum prefix their line with "\".
+sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum < "$1" | cut -d' ' -f1; else shasum -a 256 < "$1" | cut -d' ' -f1; fi; }
 # Every page as ONE array (--paginate prints one array per page).
 assets() { gh api "repos/$REPO/releases/$ID/assets?per_page=100" --paginate | jq -s 'add // []'; }
 draft() { bash "$(dirname "$0")/release-draft.sh" is-draft "$ID" || exit 1; }
