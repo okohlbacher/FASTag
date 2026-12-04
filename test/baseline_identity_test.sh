@@ -9,7 +9,7 @@
 # -out_spectra mzPeak export (gate.sh's member digests cover it).
 #
 # The baseline is a release binary, given as FASTAG_BASELINE_BIN. The node gate
-# pins 1.16.6 (/ceph/ibmi/abi/oliver/opt/fastag-1.16.6/FASTag/FASTag, #178).
+# pins 1.18.1 (/ceph/ibmi/abi/oliver/opt/fastag-1.18.1/FASTag/FASTag, #178).
 # An older release (1.11.0, 78390cd, in /ceph/ibmi/abi/oliver/opt/fastag-1.11.0)
 # is compared at the legacy values of the defaults that changed since
 # (tools/baseline_compat.sh); its --help/CTD/INI are not compared before 1.16.0.
@@ -30,7 +30,7 @@ skip() {
   echo "SKIP: $*" >&2; exit 77
 }
 BASE=${FASTAG_BASELINE_BIN:-}
-[ -n "$BASE" ] || skip "FASTAG_BASELINE_BIN is not set (the release binary to compare against, 1.16.6 on the gate)"
+[ -n "$BASE" ] || skip "FASTAG_BASELINE_BIN is not set (the release binary to compare against, 1.18.1 on the gate)"
 [ -x "$BASE" ] || skip "FASTAG_BASELINE_BIN=$BASE is not executable"
 PY=""
 for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY="$c"; break; }; done

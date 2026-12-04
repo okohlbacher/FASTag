@@ -7,6 +7,19 @@
   merge adds the pull request's last commit (an MSVC build fix) and seven develop commits (OpenDIA, MetaProSIP's
   move, opentims 1.2.3, parallel idXML loading, the TOPP tool CMake macros). Default outputs are unchanged.
 
+- **Bruker `.d` with `-digest_out` (fix).** On Linux the run ended with exit 8 ("basic_filebuf::underflow error
+  reading the file: Is a directory"): for the report's instrument and native-ID rows FASTag read the run header of
+  any input it did not know as mzPeak, MGF or Thermo `.raw` as mzML, a `.d` directory included, and the C++
+  library's stream error was not caught there. On macOS the same read failed quietly, and the report stated no
+  instrument. A `.d` / `.d.zip` now takes these rows from the Bruker reader (instrument model from analysis.tdf,
+  native-ID format MS:1002818, Bruker TDF); its call is unchanged (`timstof`). Only `-digest_out` of Bruker input
+  changes; other inputs write the same bytes.
+
+- **Tests: the baseline pin moves to 1.18.1.** `tools/gate_job.sh` and `tools/baseline_identity_gate.sh` compare
+  with the 1.18.1 release bundle, a `buildtaxdb` built from the v1.18.1 tree, and `refs-1.18.1` (instead of 1.16.6;
+  1.17.0 changed the `-qc_out` description by design, so `baseline_identity_test`'s interface case failed on main
+  against 1.16.6). On main all 12 baseline tests and `score_identity_test` pass against 1.18.1.
+
 - **`pep_start` in `-recon_out` (with `-recon_loc_detail`).** A third detail column after `loc_sites`: the
   peptide's first residue, 1-based in its protein, on every row. `loc_site` less `pep_start` is the site's 0-based
   index in `peptide` (the scale of `pos` and `region`), so a site maps onto the peptide without the FASTA.
