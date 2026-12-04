@@ -11,6 +11,14 @@ R=${STUDIO_RUNNER_DIR:-$HOME/gh-runners/FASTag.noindex}
 PF=$(dirname "$(dirname "$RUN")")
 cd "$RUN" || exit 1
 mkdir -p tool logs
+# One preflight at a time on this Studio (they share cache/).
+if ! mkdir "$PF/lock" 2>/dev/null; then
+  echo "another preflight holds $PF/lock ($(cat "$PF/lock/run" 2>/dev/null)); not started" | tee driver.log
+  echo "FAIL" > result; echo "finished $(date -u +%FT%TZ) rc=2" > finished; exit 2
+fi
+echo "$RUN" > "$PF/lock/run"
+trap 'rm -rf "$PF/lock"' EXIT
+abort() { echo "$1" | tee -a driver.log; echo "FAIL" > result; echo "finished $(date -u +%FT%TZ) rc=2" > finished; exit 2; }
 checks=()
 check() { checks+=("$1"$'\t'"$2"$'\t'"$3"); }   # name, PASS|WARN|FAIL, note
 
@@ -55,7 +63,7 @@ done
 # --- hooks and .env ------------------------------------------------------------
 for h in job-started job-completed; do
   if cmp -s "$R/hooks/$h.sh" "ws/tools/studio-runner/$h.sh"; then check "hook $h.sh deployed = tree" PASS ""
-  else check "hook $h.sh deployed = tree" WARN "differs from tools/studio-runner/$h.sh (deploy when idle)"; fi
+  else check "hook $h.sh deployed = tree" FAIL "differs from tools/studio-runner/$h.sh: CI runs the deployed one (deploy it while idle, then preflight again)"; fi
 done
 envf="$R/.env"
 grep -qx "HOME=$R/home" "$envf" && check ".env HOME is the runner's" PASS "" || check ".env HOME is the runner's" FAIL "keychain search list would be the account's"
@@ -64,7 +72,7 @@ if [ -x "$SP" ] && "$SP" -c 'import sys; assert sys.version_info[:2] == (3, 12)'
 else check "STUDIO_PYTHON 3.12" FAIL "${SP:-unset}"; fi
 pt=$(plutil -extract ProcessType raw ~/Library/LaunchAgents/actions.runner.okohlbacher-FASTag.mac-studio.plist 2>/dev/null)
 case "$pt" in
-  Background) check "runner LaunchAgent ProcessType" WARN "Background: jobs get the 8 efficiency cores only" ;;
+  Background) check "runner LaunchAgent ProcessType" FAIL "Background: jobs get the 8 efficiency cores only (doc/CI.md)" ;;
   "") check "runner LaunchAgent ProcessType" WARN "no LaunchAgent plist found" ;;
   *) check "runner LaunchAgent ProcessType" PASS "$pt" ;;
 esac
@@ -89,12 +97,10 @@ df_g=$(df -g / | awk 'NR==2{print $4}')
 # --- the job's STUDIO_PYTHON: a copy of the runner's pristine one --------------------
 pp=$(ls -d "$R"/pristine/python-*-arm64 2>/dev/null | head -1)
 v=$(basename "${pp:-x}" | sed -E 's/^python-(.*)-arm64$/\1/')
-if [ -n "$pp" ]; then
-  /usr/bin/rsync -a "$pp/" "tool/Python/$v/arm64/"
-  spy="$RUN/tool/Python/$v/arm64/bin/python"
-else
-  spy=$SP
-fi
+# Never the runner's own: the steps pip-install into it.
+[ -n "$pp" ] || abort "no pristine Python under $R/pristine: not started (the steps would pip-install into the runner's STUDIO_PYTHON)"
+/usr/bin/rsync -a "$pp/" "tool/Python/$v/arm64/"
+spy="$RUN/tool/Python/$v/arm64/bin/python"
 
 /usr/bin/python3 - "$RUN" "$R" "$PF/cache" "$jpath" "$spy" "${checks[@]}" <<'PY'
 import json, sys
@@ -110,6 +116,9 @@ plan.update({"runner_dir": r, "cache_dir": cache, "job_path": jpath, "studio_pyt
              "runner_env": env, "config_checks": checks})
 json.dump(plan, open(run + "/plan.json", "w"), indent=1)
 PY
+# The last look before starting: a job the runner took since the laptop's
+# busy check (GitHub's runners API) stops the preflight here.
+pgrep -f "$R/bin/Runner.Worker" > /dev/null && abort "a FASTag CI job started on the Studio meanwhile: not started"
 echo "started $(date -u +%FT%TZ)" > started
 hooks_before=$(wc -l < "$R/_diag/hooks.log" 2>/dev/null || echo 0)
 # Nice 10 like the runner, but not ProcessType Background: all cores.

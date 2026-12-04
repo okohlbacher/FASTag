@@ -87,23 +87,37 @@ def as_str(v):
     return str(v)
 
 
+def _num(x):
+    if x is None:
+        return 0
+    if isinstance(x, bool):
+        return 1 if x else 0
+    if isinstance(x, (int, float)):
+        return x
+    if isinstance(x, str):
+        t = x.strip()
+        if not t:
+            return 0
+        try:
+            return int(t, 16) if t.lower().startswith("0x") else float(t)
+        except ValueError:
+            return float("nan")
+    return float("nan")  # arrays and objects
+
+
 def loose_eq(a, b):
+    """GitHub's ==: the same type compares directly (strings ignoring case,
+    objects by identity); otherwise both sides are coerced to numbers
+    (null 0, booleans 1/0, '' 0, an unparsable string NaN)."""
     if isinstance(a, str) and isinstance(b, str):
         return a.lower() == b.lower()
-    if isinstance(a, bool) or isinstance(b, bool) or isinstance(a, (int, float)) or isinstance(b, (int, float)):
-        def num(x):
-            if x is None:
-                return 0
-            if isinstance(x, bool):
-                return 1 if x else 0
-            if isinstance(x, (int, float)):
-                return x
-            try:
-                return float(x) if x.strip() else 0
-            except (ValueError, AttributeError):
-                return float("nan")
-        return num(a) == num(b)
-    return a == b
+    if a is None and b is None:
+        return True
+    if isinstance(a, bool) and isinstance(b, bool):
+        return a == b
+    if isinstance(a, (dict, list)) or isinstance(b, (dict, list)):
+        return a is b
+    return _num(a) == _num(b)
 
 
 class Parser:
@@ -284,7 +298,7 @@ def interpolate(s, ctx):
 STATUS_FN = re.compile(r"\b(success|failure|always|cancelled)\s*\(")
 # ci.yml writes a few fixed names under /tmp (shared with every other job on
 # the machine): here they go to the scratch tmp/ instead.
-TMP = re.compile(r"(?<![\w./$-])/tmp(?=/|\s|$|\"|')")
+TMP = re.compile(r"(?<![\w./$])/tmp(?=/|\s|$|\"|')")
 ACTIONS_CACHE_TAR = "/usr/bin/tar"
 
 
@@ -385,12 +399,16 @@ class Driver:
         slug = re.sub(r"[^A-Za-z0-9]+", "-", name).strip("-")[:60]
         return os.path.join(self.logs, "%02d-%s.log" % (self.n, slug))
 
-    def run_cmd(self, cmd, log, env=None, cwd=None, shell=False):
+    def run_cmd(self, cmd, log, env=None, cwd=None, shell=False, timeout=None):
         with open(log, "a") as fh:
             fh.write("$ %s\n" % (cmd if shell else " ".join(cmd)))
             fh.flush()
-            return subprocess.call(cmd, stdout=fh, stderr=subprocess.STDOUT, env=env or self.env_for({}),
-                                   cwd=cwd or self.ws, shell=shell)
+            try:
+                return subprocess.call(cmd, stdout=fh, stderr=subprocess.STDOUT, env=env or self.env_for({}),
+                                       cwd=cwd or self.ws, shell=shell, timeout=timeout)
+            except subprocess.TimeoutExpired:
+                fh.write("::error::the step's timeout-minutes (%d) passed\n" % (timeout // 60))
+                return 124
 
     def env_for(self, step_env):
         # base < workflow and job env < GITHUB_ENV < step env (the runner's order).
@@ -531,7 +549,8 @@ class Driver:
             return 1, {}, "unsupported shell %r" % shell
         wd = step.get("working-directory")
         cwd = os.path.join(self.ws, interpolate(wd, self.ctx)) if wd else self.ws
-        rc = self.run_cmd(cmd, log, env=env, cwd=cwd)
+        tm = step.get("timeout-minutes")
+        rc = self.run_cmd(cmd, log, env=env, cwd=cwd, timeout=int(float(tm) * 60) if tm else None)
         outputs = self.read_kv(files["GITHUB_OUTPUT"])
         self.added_env.update(self.read_kv(files["GITHUB_ENV"]))
         for line in open(files["GITHUB_PATH"]).read().splitlines():
@@ -593,9 +612,10 @@ class Driver:
     def cache_restore(self, w, env, log):
         paths = [p for p in w["path"].split("\n") if p.strip()]
         if paths != ["openms-install"]:
-            # The cargo cache: the studio has never hit it (its key carries
-            # ImageOS, and the studio does not save it); a cold build here too.
-            return 0, {"cache-hit": "false"}, "SKIP: cache %s not emulated (cold, as on the studio)" % w["key"][:40]
+            # The cargo cache is not emulated: always a cold build here. CI on
+            # the studio may restore what its cargo-warm saved (key without
+            # ImageOS: "img"), so a broken cached dependency shows only there.
+            return 0, {"cache-hit": "false"}, "SKIP: cache %s not emulated (cold build)" % w["key"][:40]
         for k in [w["key"]] + [x for x in w.get("restore-keys", "").split("\n") if x.strip()]:
             f = self.cache_file(k)
             if os.path.exists(f):
@@ -613,10 +633,13 @@ class Driver:
             return 0, {}, "SKIP: not emulated"
         f = self.cache_file(w["key"])
         os.makedirs(os.path.dirname(f), exist_ok=True)
+        if os.path.exists(f):
+            # As on GitHub: a key, once saved, is never replaced.
+            return 0, {}, "SKIP: the preflight cache already has %s (keys are immutable)" % w["key"][:50]
         man = os.path.join(self.tmp, "manifest.txt")
         with open(man, "w") as fh:
             fh.write("openms-install\n")
-        part = f + ".part"
+        part = "%s.%d.part" % (f, os.getpid())
         # The exact command line actions/cache uses on macOS (BSD tar, zstd).
         rc = self.run_cmd([ACTIONS_CACHE_TAR, "--posix", "-cf", part, "--exclude", part, "-P", "-C", self.ws,
                            "--files-from", man, "--use-compress-program", "zstdmt --long=30"], log, env=env)
@@ -666,24 +689,32 @@ class Driver:
 
 
 def throwaway_identity(drv):
-    """A self-signed code-signing certificate as the job's 'secrets'."""
+    """A self-signed code-signing certificate as the job's 'secrets'. Its
+    password goes to openssl through the environment, never a command line
+    (any process of the account can read those); the key files are removed
+    whatever happens."""
     d = os.path.join(drv.tmp, "throwaway")
-    os.makedirs(d, exist_ok=True)
+    os.makedirs(d, mode=0o700, exist_ok=True)
     name = "FASTag preflight throwaway %s" % drv.plan["stamp"]
-    cnf = os.path.join(d, "cs.cnf")
-    with open(cnf, "w") as fh:
-        fh.write("[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=%s\n"
-                 "[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\n"
-                 "extendedKeyUsage=critical,codeSigning\n" % name)
     pw = pysecrets.token_hex(16)
-    subprocess.check_call(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout",
-                           os.path.join(d, "k.pem"), "-out", os.path.join(d, "c.pem"), "-days", "2", "-config", cnf],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    subprocess.check_call(["/usr/bin/openssl", "pkcs12", "-export", "-inkey", os.path.join(d, "k.pem"), "-in",
-                           os.path.join(d, "c.pem"), "-out", os.path.join(d, "c.p12"), "-passout", "pass:" + pw],
-                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    b64 = base64.b64encode(open(os.path.join(d, "c.p12"), "rb").read()).decode()
-    shutil.rmtree(d)
+    env = dict(os.environ, PF_P12_PASS=pw)
+    old = os.umask(0o077)
+    try:
+        cnf = os.path.join(d, "cs.cnf")
+        with open(cnf, "w") as fh:
+            fh.write("[req]\ndistinguished_name=dn\nx509_extensions=ext\nprompt=no\n[dn]\nCN=%s\n"
+                     "[ext]\nbasicConstraints=critical,CA:false\nkeyUsage=critical,digitalSignature\n"
+                     "extendedKeyUsage=critical,codeSigning\n" % name)
+        subprocess.check_call(["/usr/bin/openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout",
+                               os.path.join(d, "k.pem"), "-out", os.path.join(d, "c.pem"), "-days", "2", "-config", cnf],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.check_call(["/usr/bin/openssl", "pkcs12", "-export", "-inkey", os.path.join(d, "k.pem"), "-in",
+                               os.path.join(d, "c.pem"), "-out", os.path.join(d, "c.p12"), "-passout", "env:PF_P12_PASS"],
+                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+        b64 = base64.b64encode(open(os.path.join(d, "c.p12"), "rb").read()).decode()
+    finally:
+        os.umask(old)
+        shutil.rmtree(d, ignore_errors=True)
     return {"MACOS_CERTIFICATE_BASE64": b64, "MACOS_CERTIFICATE_PASSWORD": pw, "MACOS_SIGNING_IDENTITY": name,
             "MACOS_APPLE_ID": "", "MACOS_TEAM_ID": "", "MACOS_NOTARY_PASSWORD": ""}
 

@@ -45,6 +45,7 @@ busy() {
 }
 
 latest() { "${SSH[@]}" "ls -1t ~/$PFDIR/runs 2>/dev/null | head -1"; }
+valid_id() { [[ "$1" =~ ^[0-9]{8}T[0-9]{6}Z-[0-9a-f]{8}$ ]] || die "odd run id '$1'"; }
 
 cmd=${1:-}; shift || true
 case "$cmd" in
@@ -74,7 +75,7 @@ import json, sys
 p = json.load(open(sys.argv[1])); p["keep_going"] = sys.argv[2] == "true"; p["openms_source"] = sys.argv[3] == "true"
 json.dump(p, open(sys.argv[1], "w"))
 PY
-  "${SSH[@]}" "mkdir -p ~/$RUN/ws ~/$PFDIR/cache"
+  "${SSH[@]}" "mkdir -p ~/$PFDIR/runs ~/$PFDIR/cache && mkdir ~/$RUN && mkdir ~/$RUN/ws" || die "cannot create ~/$RUN (exists?)"
   git archive --format=tar "$SHA" | "${SSH[@]}" "tar -xf - -C ~/$RUN/ws"
   for f in "$TMPD/plan.json" "$HERE/studio-preflight/driver.py" "$HERE/studio-preflight/remote.sh"; do
     "${SSH[@]}" "cat > ~/$RUN/$(basename "$f")" < "$f"
@@ -86,6 +87,7 @@ PY
 status|wait)
   ID=${1:-$(latest)}
   [ -n "$ID" ] || die "no preflight run on the Studio"
+  valid_id "$ID"
   while :; do
     out=$("${SSH[@]}" "cd ~/$PFDIR/runs/$ID 2>/dev/null || exit 9
       cat summary.tsv 2>/dev/null; echo '@@'; cat result 2>/dev/null; echo '@@'; cat finished 2>/dev/null; tail -3 driver.log 2>/dev/null") \
@@ -106,16 +108,18 @@ status|wait)
   ;;
 fetch)
   ID=${1:?usage: fetch ID DIR}; DEST=${2:?usage: fetch ID DIR}
+  valid_id "$ID"
   mkdir -p "$DEST"
   "${SSH[@]}" "cd ~/$PFDIR/runs/$ID && tar -cf - summary.tsv result driver.log preflight.log step-summary.md logs 2>/dev/null" | tar -xf - -C "$DEST"
   echo "$DEST"
   ;;
 clean)
   ID=${1:?usage: clean ID}
-  [[ "$ID" =~ ^[0-9TZ]+-[0-9a-f]{8}$ ]] || die "odd id $ID"
+  valid_id "$ID"
   # Never deleted here: moved to a dated to-delete folder beside the runs.
   D=".to-delete-$(date -v+12d +%F 2>/dev/null || date -d '+12 days' +%F)-preflight"
-  "${SSH[@]}" "cd ~/$PFDIR && mkdir -p '$D' && mv 'runs/$ID' '$D/' && echo moved runs/$ID to ~/$PFDIR/$D/"
+  "${SSH[@]}" "cd ~/$PFDIR && { [ -e 'runs/$ID/finished' ] || { echo 'runs/$ID is still running (no finished file): not moved' >&2; exit 1; }; } \
+    && mkdir -p '$D' && mv 'runs/$ID' '$D/' && echo moved runs/$ID to ~/$PFDIR/$D/"
   ;;
 *)
   sed -n '2,25p' "$0"; exit 2 ;;

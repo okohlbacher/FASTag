@@ -56,11 +56,20 @@ cases = [("'a' || 'b'", "a"), ("'' || 'b'", "b"), ("'a' && ''", ""), ("!cancelle
          ("'ABC' == 'abc'", True), ("startsWith('refs/tags/v1', 'refs/tags/v')", True), ("null", None),
          ("fromJSON('[\"x\", \"y\"]')[1]", "y"), ("format('{0}-{1}', 'a', 2)", "a-2"),
          ("contains(fromJSON('[\"a\"]'), 'a')", True), ("needs.version.outputs.release != ''", False),
-         ("matrix.name", "macos-arm64"), ("runner.environment == 'github-hosted'", False)]
+         ("matrix.name", "macos-arm64"), ("runner.environment == 'github-hosted'", False),
+         # GitHub's coercion: different types compare as numbers.
+         ("null == ''", True), ("null == '0'", True), ("null != ''", False), ("true == 1", True),
+         ("'' == 0", True), ("'abc' == 0", False), ("null == null", True), ("!null == true", True)]
 for expr, want in cases:
     got = D.evaluate(expr, ctx)
     if got != want:
         print("FAIL: %s = %r, want %r" % (expr, got, want)); bad.append(expr)
+# /tmp in the steps goes to the run's tmp/, also behind ${X:-...}.
+for src, want in (('x > /tmp/a.tsv', 'x > T/a.tsv'), ('"${OUT:-/tmp/f}"', '"${OUT:-T/f}"'),
+                  ('cd /tmp && ls', 'cd T && ls'), ('$RUNNER_TEMP/tmp/x', '$RUNNER_TEMP/tmp/x'), ('/private/tmp/x', '/private/tmp/x')):
+    got = D.TMP.sub("T", src)
+    if got != want:
+        print("FAIL: /tmp rewrite %r -> %r, want %r" % (src, got, want)); bad.append(src)
 try:
     D.evaluate("someFunction(1)", ctx); print("FAIL: unknown function accepted"); bad.append("fn")
 except D.ExprError:

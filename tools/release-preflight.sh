@@ -64,9 +64,11 @@ if [ "$MODE" = candidates ]; then
 fi
 
 # (1) pushed, and contains main
-git fetch -q origin main 2>/dev/null || warn "git fetch origin main failed: checking against the local origin/main"
-if git branch -r --contains "$SHA" 2>/dev/null | grep -q .; then ok "$SHA is on a pushed branch ($(git branch -r --contains "$SHA" | head -1 | tr -d ' '))"
-else bad "$SHA is on no pushed branch: push it before dispatching"; fi
+git fetch -q --prune origin 2>/dev/null || bad "git fetch origin failed: origin/main and the branches would be stale"
+# Pushed: a branch of origin points AT it (dispatching that branch builds this tree).
+tips=$(git branch -r --points-at "$SHA" 2>/dev/null | grep -v -- '->' | tr -d ' ' | grep '^origin/')
+if [ -n "$tips" ]; then ok "$SHA is the tip of $(echo "$tips" | head -1)"
+else bad "no branch of origin points at $SHA: push it (or check the newer tip) before dispatching"; fi
 if git merge-base --is-ancestor origin/main "$SHA"; then ok "contains origin/main ($(git rev-parse --short origin/main)): the merge commit keeps this tree"
 else bad "origin/main ($(git rev-parse --short origin/main)) is not merged into $REF: the tag's tree would differ from the candidates' (no promotion)"; fi
 
@@ -94,11 +96,15 @@ cl = open(t + "/gui/src-tauri/Cargo.lock").read()
 chk("gui/src-tauri/Cargo.lock (fastag)", (re.search(r'^name = "fastag"\nversion = "([^"]+)"', cl, re.M) or [None, None])[1])
 pg = json.load(open(t + "/gui/src/params.generated.json"))
 chk("gui/src/params.generated.json -version", next((p.get("default") for p in pg["params"] if p["name"] == "version"), None))
-heads = re.findall(r"^## (.+)$", open(t + "/CHANGELOG.md").read(), re.M)
-first = heads[0] if heads else ""
+cl = open(t + "/CHANGELOG.md").read()
+secs = re.split(r"^## ", cl, flags=re.M)[1:]
+first = secs[0].split("\n", 1)[0].strip() if secs else ""
+body = secs[0].split("\n", 1)[1].strip() if secs and "\n" in secs[0] else ""
 m = re.fullmatch(re.escape(v) + r" \((\d{4}-\d\d-\d\d)\)", first)
 print(("ok    " if m else "FAIL  ") + "CHANGELOG.md first section: %r (want \"%s (YYYY-MM-DD)\", no Unreleased above it)" % (first, v))
 if not m: bad.append("CHANGELOG")
+print(("ok    " if body else "FAIL  ") + "CHANGELOG.md first section has release notes (%d characters)" % len(body))
+if not body: bad.append("CHANGELOG body")
 sys.exit(1 if bad else 0)
 PY
 if out=$(cd "$T/wt" && python3 tools/check_citation_metadata.py "$V" . 2>&1); then ok "CITATION.cff and codemeta.json name $V and its CHANGELOG date"
@@ -113,7 +119,7 @@ while read -r _ key; do
   case "$key" in *"${REFO}"*) ;; *) continue ;; esac
   code=$(curl -s -o /dev/null -w '%{http_code}' -I -L "https://github.com/okohlbacher/FASTag/releases/download/$REL/$key.tar.gz")
   [ "$code" = 200 ] && ok "prebuilt $REL/${key:0:60}... downloadable" \
-    || warn "prebuilt $REL/${key:0:60}... not downloadable (HTTP $code): a cold cache builds OpenMS from source (about an hour)"
+    || bad "prebuilt $REL/${key:0:60}... not downloadable (HTTP $code): a cold cache builds OpenMS from source, and build and test then differ (wait for main's push to upload it)"
 done < <(grep -v '^#' "$T/wt/.github/env/openms-prebuilt.sha256" | grep .)
 
 # (4) the GUI oracle
@@ -131,11 +137,13 @@ fi
 if [ "$fails" != 0 ]; then echo "RESULT: $fails failure(s): fix before dispatching"; exit 1; fi
 echo "RESULT: ready to dispatch the candidates of ${SHA:0:12} (tree ${TREE:0:12})"
 if [ "$MODE" = dispatch ]; then
-  BR=$(git branch -r --points-at "$SHA" | grep -v HEAD | head -1 | sed 's#^ *origin/##')
+  BR=$(git branch -r --points-at "$SHA" | grep -v -- '->' | tr -d ' ' | grep '^origin/' | head -1 | sed 's#^origin/##')
   [ -n "$BR" ] || { echo "no remote branch points at $SHA"; exit 1; }
   # Both with the full payload: windows.yml too, so the tag promotes its
   # installer and zip instead of building them again.
-  gh workflow run ci.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true
-  gh workflow run windows.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true
+  gh workflow run ci.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true \
+    || { echo "FAIL: dispatching ci.yml on $BR"; exit 1; }
+  gh workflow run windows.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true \
+    || { echo "FAIL: dispatching windows.yml on $BR (ci.yml was dispatched)"; exit 1; }
   echo "dispatched ci.yml and windows.yml on $BR; afterwards: tools/release-preflight.sh --candidates $V $BR"
 fi
