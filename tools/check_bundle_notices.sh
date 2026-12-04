@@ -41,7 +41,7 @@ fi
 ex="$R/examples/Ecoli_MS2_small.mzML"
 [ -s "$ex" ] || fail "no examples/Ecoli_MS2_small.mzML"
 want=30717211f2a832e281604a4cdc12d13d74f484d9fb51a5d94a62f80713c16f6e
-got=$( (command -v sha256sum >/dev/null && sha256sum "$ex" || shasum -a 256 "$ex") | cut -d' ' -f1)
+got=$( (command -v sha256sum >/dev/null && sha256sum < "$ex" || shasum -a 256 < "$ex") | cut -d' ' -f1)
 [ "$got" = "$want" ] || fail "examples/Ecoli_MS2_small.mzML has sha256 $got, not $want"
 msg="notices in $R: THIRD-PARTY-NOTICES.txt $(size "$cli") bytes, GUI-THIRD-PARTY-NOTICES.txt $(size "$gui") bytes ($(grep -c '^\[T[0-9]*\] used by' "$gui") licence texts)${kind:+, $kind section}; example data present"
 echo "$msg"

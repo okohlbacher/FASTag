@@ -180,7 +180,9 @@ env:
   # managed half is compiled by this .NET SDK (part of the OpenMS cache key);
   # the bundles carry the matching .NET runtime (MIT), which the CLI finds
   # beside itself (src/ThermoInput.h, useBundledRuntime). Both pinned:
-  # dotnet-install takes an exact version. windows.yml carries the same pins.
+  # exact versions, and each archive by its SHA-512 in
+  # .github/env/dotnet.sha512 (.github/scripts/dotnet-fetch.sh). windows.yml
+  # carries the same versions.
   DOTNET_SDK_VERSION: "8.0.428"
   DOTNET_RUNTIME_VERSION: "8.0.34"
   # A Thermo .raw from OpenMS's own test data at OPENMS_REF (2 MB, small
@@ -247,8 +249,24 @@ jobs:
           sparse-checkout: |
             CMakeLists.txt
             tools/release_assets.sh
-            .github/scripts
+            .github
+            .gitattributes
           sparse-checkout-cone-mode: false
+      # A release never builds OpenMS from source: every OpenMS install the
+      # build jobs use must be pinned (.github/scripts/openms-pins.py, the
+      # strict form), or the run stops here, before anything is built or a
+      # draft is made. On a v* tag, a release candidate dispatch (gui_dry_run
+      # with gui_full_payload) and a promotion dry run (promote_to).
+      # Pull requests: job openms-pins of ci.yml; main pushes, where new pins
+      # are made, only warn there (doc/CI.md, "CI: the OpenMS pin"). 1.18.0
+      # failed at its candidate for want of this.
+      - name: Every OpenMS install pinned (releases)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != ''
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
+            || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
+          python3 .github/scripts/openms-pins.py
       # A pull request or main push that changes only files of
       # .github/docs-only.txt (screenshots, review notes) skips every build
       # and test job: they report as skipped, the run stays green. The change
@@ -463,6 +481,8 @@ jobs:
     # (gui-linux-release, gui-linux-arm64-release, macos-release) attach them.
     permissions:
       contents: read
+      # read: the cache list (step "OpenMS cache saved", main pushes)
+      actions: read
     # A ceiling, not an estimate. Linux finishes in minutes once OpenMS is
     # cached; this exists so a job that hangs dies rather than holding a
     # concurrency group. It does NOT cover a job stuck waiting for a runner --
@@ -597,8 +617,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/dotnet-install.sh" https://dot.net/v1/dotnet-install.sh
-          bash "$RUNNER_TEMP/dotnet-install.sh" --version "$DOTNET_SDK_VERSION" --install-dir "$RUNNER_TEMP/dotnet-sdk" --no-path
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512)
+          bash .github/scripts/dotnet-fetch.sh sdk "$DOTNET_SDK_VERSION" "$RUNNER_TEMP/dotnet-sdk"
           "$RUNNER_TEMP/dotnet-sdk/dotnet" --info | head -20
 
       # macOS: frameworks after the conda env (.github/scripts/
@@ -670,6 +690,30 @@ jobs:
         with:
           path: openms-install
           key: ${{ steps.openms-key.outputs.key }}
+      # Main pushes: a failed save is an error, not a warning. actions/cache
+      # only warns when it cannot save (a runner without zstdmt did exactly
+      # that: main stayed green and every later job built OpenMS again). The
+      # entry must be in main's cache (either job of the leg may have won the
+      # save; .github/scripts/openms-prebuilt.sh saved), and this runner's
+      # cache action must then find it under its key and version
+      # (compression, paths): the restore after the save, without the download.
+      - &s07v
+        name: OpenMS cache saved (main pushes)
+        if: (runner.environment == 'github-hosted' || runner.name == 'mac-studio') && steps.openms-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash .github/scripts/openms-prebuilt.sh saved
+      - &s07r
+        name: Restore OpenMS after the save (main pushes, lookup only)
+        if: (runner.environment == 'github-hosted' || runner.name == 'mac-studio') && steps.openms-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: openms-install
+          key: ${{ steps.openms-key.outputs.key }}
+          lookup-only: true
+          fail-on-cache-miss: true
 
       # Main pushes only: the install this job has (from the cache or just
       # built) becomes the deps release's asset when that lacks it and its
@@ -713,9 +757,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/dotnet-install.sh" https://dot.net/v1/dotnet-install.sh
-          bash "$RUNNER_TEMP/dotnet-install.sh" --runtime dotnet --version "$DOTNET_RUNTIME_VERSION" \
-            --install-dir "$RUNNER_TEMP/dotnet-rt" --no-path
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512):
+          # these bytes are what the release ships beside FASTag.bin.
+          bash .github/scripts/dotnet-fetch.sh runtime "$DOTNET_RUNTIME_VERSION" "$RUNNER_TEMP/dotnet-rt"
           ls "$RUNNER_TEMP/dotnet-rt/shared/Microsoft.NETCore.App"
           echo "DOTNET_RT=$RUNNER_TEMP/dotnet-rt" >> "$GITHUB_ENV"
           echo "DOTNET_ROOT=$RUNNER_TEMP/dotnet-rt" >> "$GITHUB_ENV"
@@ -1188,23 +1232,14 @@ jobs:
         run: |
           set -e
           fail=0
-          # FASTag and the OpenMS libraries built in this workflow carry the
-          # chosen floor; conda-forge's own dylibs carry theirs (lower).
-          for f in dist/FASTag/FASTag.bin dist/FASTag/lib/libOpenMS.dylib dist/FASTag/lib/libOpenMS_CLI.dylib; do
-            [ -f "$f" ] || { echo "::error::$f is not in the bundle"; fail=1; continue; }
-            # LC_BUILD_VERSION's own minos, not the LC_VERSION_MIN_MACOSX an
-            # older linker would have emitted -- these are all built by clang
-            # on a modern SDK, which emits the former.
-            # || true: this shell has -eo pipefail, and a Mach-O with no
-            # LC_BUILD_VERSION at all is exactly the case the error below is
-            # meant to report -- not one to die on with grep's bare exit 1.
-            minos=$(otool -l "$f" | grep -A4 LC_BUILD_VERSION | awk '$1 == "minos" { print $2; exit }') || true
-            echo "$f: minos ${minos:-<none>}"
-            [ "$minos" = "$MACOS_MIN_VERSION" ] || {
-              echo "::error::$f targets ${minos:-nothing} -- expected macOS $MACOS_MIN_VERSION. dyld will refuse to load it below that."
-              fail=1
-            }
-          done
+          # Every Mach-O of the bundle (FASTag.bin, every dylib, the .NET
+          # runtime): FASTag and the OpenMS libraries built in this workflow
+          # carry exactly the chosen floor; conda-forge's and Microsoft's
+          # carry theirs, which must not be above it (a dependency that asks
+          # for macOS 14 passes every build host and fails on 13.4).
+          python3 tools/macos_minos_check.py --min "$MACOS_MIN_VERSION" \
+            --exact FASTag.bin --exact libOpenMS.dylib --exact libOpenMS_CLI.dylib \
+            --exact libOpenSwathAlgo.dylib --exact libopenms_thermo_bridge.dylib dist/FASTag || fail=1
           # And the architecture: every Mach-O in the bundle is exactly this
           # leg's, with no other slice. An x86_64 binary also runs on an arm64
           # runner (Rosetta), so no run-time check tells the two bundles apart.
@@ -1474,7 +1509,11 @@ jobs:
       # is changed only on a GitHub-hosted runner. The notarization
       # credentials go into the same keychain as a notarytool profile
       # (NOTARY_PROFILE/NOTARY_KEYCHAIN for notarize.sh), so later steps
-      # pass no password on a command line.
+      # pass no password on a command line. No password is on any command line
+      # here either, where every process of the machine could read it (ps):
+      # security(1) gets its commands, passwords included, on stdin
+      # (`security -i`), and notarytool's prompt gets the app-specific
+      # password from expect(1), which reads it from the environment.
       - name: Import Apple Developer ID cert into CI keychain (macOS)
         if: steps.mac-signing.outputs.enabled == 'true'
         shell: bash
@@ -1497,10 +1536,24 @@ jobs:
           umask 077
           KCPW=$(openssl rand -hex 32)
           echo "$MACOS_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
-          security create-keychain -p "$KCPW" "$KEYCHAIN_PATH"
+          # One security(1) command on stdin, its words quoted for security -i
+          # (printf is a builtin: the passwords reach no argv). One command per
+          # call, so its exit status is that command's.
+          q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }
+          # security -i reads one command per line, quoted or not: a newline or
+          # CR in a word would end the command there and start another.
+          sec() {
+            local line="" w
+            for w in "$@"; do
+              case "$w" in *$'\n'*|*$'\r'*) echo "::error::a security(1) argument holds a newline or CR; refusing it"; return 1 ;; esac
+              line="$line $(q "$w")"
+            done
+            printf '%s\n' "$line" | security -i
+          }
+          sec create-keychain -p "$KCPW" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KCPW" "$KEYCHAIN_PATH"
-          security import "$CERT_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          sec unlock-keychain -p "$KCPW" "$KEYCHAIN_PATH"
+          sec import "$CERT_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           # Apple's Developer ID intermediates (.github/certs, pinned): codesign
           # builds the chain from keychains only ("unable to build chain to
           # self-signed root", then errSecInternalComponent), and the studio's
@@ -1516,7 +1569,7 @@ jobs:
               *) echo "$out" >&2; exit 1 ;;
             esac
           done
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KEYCHAIN_PATH" > /dev/null
+          sec set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KEYCHAIN_PATH" > /dev/null
           rm -f "$CERT_PATH"
           # One argument per keychain, as recorded (and the System and root
           # keychains, which an empty runner list lacks: the chain).
@@ -1534,12 +1587,34 @@ jobs:
           security find-certificate -a -p "$KEYCHAIN_PATH" | openssl crl2pkcs7 -nocrl -certfile /dev/stdin 2>/dev/null \
             | openssl pkcs7 -print_certs -noout 2>/dev/null | grep -E '^issuer=.*Developer ID' | sort -u || true
           if [ -n "$MACOS_NOTARY_PASSWORD" ]; then
-            if xcrun notarytool store-credentials fastag-notary --apple-id "$MACOS_APPLE_ID" --team-id "$MACOS_TEAM_ID" \
-                 --password "$MACOS_NOTARY_PASSWORD" --keychain "$KEYCHAIN_PATH" > /dev/null; then
-              { echo "NOTARY_PROFILE=fastag-notary"; echo "NOTARY_KEYCHAIN=$KEYCHAIN_PATH"; } >> "$GITHUB_ENV"
-            else
-              echo "::warning::notarytool store-credentials failed: notarization passes the credentials directly"
-            fi
+            # notarytool asks for the password when --password is absent;
+            # expect answers its prompt from the environment. It validates
+            # the credentials with Apple: three tries, then the job fails
+            # (no fallback to a password on the command line).
+            export NOTARY_KC="$KEYCHAIN_PATH"
+            ok=0
+            for i in 1 2 3; do
+              # perl's alarm bounds the whole try (expect's timeouts bound
+              # each wait; on one, the child is killed before expect exits).
+              if perl -e 'alarm 300; exec @ARGV' /usr/bin/expect -c '
+                  log_user 0
+                  set timeout 120
+                  spawn xcrun notarytool store-credentials fastag-notary --apple-id $env(MACOS_APPLE_ID) --team-id $env(MACOS_TEAM_ID) --keychain $env(NOTARY_KC)
+                  proc giveup {code} { catch {exec kill -9 [exp_pid]}; catch {close}; catch {wait}; exit $code }
+                  expect {
+                    -nocase -re "password for .*: $" { send -- "$env(MACOS_NOTARY_PASSWORD)\r" }
+                    timeout { giveup 2 } eof { catch {wait}; exit 3 }
+                  }
+                  expect {
+                    eof {}
+                    timeout { giveup 4 }
+                  }
+                  catch wait r
+                  exit [lindex $r 3]'; then ok=1; break; fi
+              echo "notarytool store-credentials: try $i failed"; sleep $((i * 20))
+            done
+            [ "$ok" = 1 ] || { echo "::error::notarytool store-credentials failed three times"; exit 1; }
+            { echo "NOTARY_PROFILE=fastag-notary"; echo "NOTARY_KEYCHAIN=$KEYCHAIN_PATH"; } >> "$GITHUB_ENV"
           fi
 
       # Every dylib first, THEN the executable: codesigning it checks its
@@ -1744,9 +1819,6 @@ jobs:
         shell: bash
         env:
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-          MACOS_APPLE_ID: ${{ secrets.MACOS_APPLE_ID }}
-          MACOS_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
-          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
         run: |
           set -euo pipefail
           DMG="FASTag-${ASSET_VERSION}-${{ matrix.name }}.dmg"
@@ -2021,9 +2093,6 @@ jobs:
           SIGNED: ${{ steps.mac-signing.outputs.enabled }}
           ARCH: ${{ matrix.arch }}
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-          MACOS_APPLE_ID: ${{ secrets.MACOS_APPLE_ID }}
-          MACOS_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
-          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -2106,6 +2175,15 @@ jobs:
             [ "$a" = "$ARCH" ] || { echo "::error::$m is '${a:-unreadable}', expected $ARCH"; exit 1; }
             echo "$m: $a"
           done
+          # The macOS floor of the shipped app: every Mach-O in it (the app's
+          # executable, the bundled CLI, every dylib, the .NET runtime) at
+          # MACOS_MIN_VERSION or lower, FASTag's own exactly there, and the
+          # Info.plist's LSMinimumSystemVersion (the Homebrew cask reads it).
+          python3 tools/macos_minos_check.py --min "$MACOS_MIN_VERSION" \
+            --exact "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${apps[0]}/Contents/Info.plist")" \
+            --exact FASTag --exact libOpenMS.dylib --exact libOpenMS_CLI.dylib \
+            --exact libOpenSwathAlgo.dylib --exact libopenms_thermo_bridge.dylib \
+            --plist "${apps[0]}/Contents/Info.plist" "${apps[0]}"
           # The shipped app itself starts (on Intel for the first time in CI) and
           # runs its start-up probe (fastag.rs self_test, FASTAG_SELFTEST_OUT):
           # the GUI's resolution, environment and spawn path run the bundled
@@ -2155,10 +2233,6 @@ jobs:
         if: steps.mac-signing.outputs.enabled == 'true' && (needs.version.outputs.release != '' || (inputs.gui_dry_run && inputs.gui_full_payload))
         timeout-minutes: 75
         shell: bash
-        env:
-          MACOS_APPLE_ID: ${{ secrets.MACOS_APPLE_ID }}
-          MACOS_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
-          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
         run: |
           set -euo pipefail
           DMG="FASTag-${ASSET_VERSION}-${{ matrix.name }}.dmg"
@@ -2260,7 +2334,11 @@ jobs:
           B="${RUNNER_TEMP}/keychains-before.txt"
           D="${RUNNER_TEMP}/default-keychain-before.txt"
           security delete-keychain "$K" 2>/dev/null || true
-          rm -f "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/notary-*.id "${RUNNER_TEMP}"/notary-*.err
+          rm -f "$K" "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/notary-*.id "${RUNNER_TEMP}"/notary-*.err
+          # Verified, not assumed: the signing keychain and the .p12 are gone.
+          for f in "$K" "${RUNNER_TEMP}/cert.p12"; do
+            [ ! -e "$f" ] || { echo "::error::$f is still there after the cleanup"; exit 1; }
+          done
           if [ -f "$B" ]; then
             want=$(grep -vxF "$K" "$B" || true)
             kcs=()
@@ -2276,6 +2354,15 @@ jobs:
               exit 1
             fi
             echo "keychain search list restored: ${now//$'\n'/ }"
+          fi
+          # Whatever was recorded before (or nothing): the job's keychain is in
+          # neither the search list nor the default any more (review finding 22:
+          # the comparison above ignores the system keychains, and an empty
+          # recorded default was never checked).
+          if security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//' | grep -qxF "$K" \
+             || { security default-keychain -d user 2>/dev/null | sed -e 's/^ *"//' -e 's/"$//' | grep -qxF "$K"; }; then
+            echo "::error::the signing keychain $K is still in the user keychain search list or the default keychain"
+            exit 1
           fi
 
       # A release run without the macOS signing secrets ships the CLI as a
@@ -2307,6 +2394,8 @@ jobs:
       FASTAG_BUILD_TARGET: FASTag
     permissions:
       contents: read
+      # read: the cache list (step "OpenMS cache saved", main pushes)
+      actions: read
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -2328,6 +2417,8 @@ jobs:
       FASTAG_BUILD_TARGET: FASTag
     permissions:
       contents: read
+      # read: the cache list (step "OpenMS cache saved", main pushes)
+      actions: read
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -2373,6 +2464,8 @@ jobs:
       - *s08i
       - *s08u
       - *s07
+      - *s07v
+      - *s07r
       # A v* tag build does not re-run ctest when an earlier push or dispatch
       # run of this workflow (the release dry run, the main push of the merge
       # commit) has the SAME git tree, a successful Test step in the job of
@@ -2496,9 +2589,12 @@ jobs:
   # says what to pin after the merge. A key the base already had that is
   # still unpinned fails here, on the next pull request, not at release time
   # (.github/scripts/openms-pins.py; doc/CI.md "CI: the OpenMS pin").
+  # Main pushes, where a new key's pins are made: the same check, warnings
+  # only (--warn). A tag, a candidate dispatch and a promotion dry run check
+  # strictly in job version, before anything is built.
   openms-pins:
     name: OpenMS pins
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -2507,6 +2603,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github
+            .gitattributes
           sparse-checkout-cone-mode: false
       - name: Every OpenMS cache key pinned
         env:
@@ -2516,6 +2613,12 @@ jobs:
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
             || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
           bash .github/scripts/tests/openms_pins_test.sh
+          # And every .NET archive the workflows install has its SHA-512.
+          bash .github/scripts/dotnet-fetch.sh --check
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            python3 .github/scripts/openms-pins.py --warn
+            exit 0
+          fi
           git fetch -q --no-tags --depth=1 origin "$BASE"
           python3 .github/scripts/openms-pins.py --base "$BASE"
 
@@ -2559,6 +2662,7 @@ jobs:
           bash .github/scripts/tests/release_scripts_test.sh
           bash .github/scripts/tests/notarize_test.sh
           bash .github/scripts/tests/studio_runner_test.sh
+          bash .github/scripts/tests/dotnet_fetch_test.sh
           bash .github/scripts/tests/studio_preflight_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
@@ -3872,7 +3976,7 @@ jobs:
           set -euo pipefail
           sudo apt-get install -y -q pigz > /dev/null || echo "::warning::no pigz; the .tar.gz is made by gzip"
           gh release download "$TAXDB_TAG" -p 'FASTag-taxonomy-k7.tar.gz' -D "$RUNNER_TEMP/pinned"
-          got=$(sha256sum "$RUNNER_TEMP/pinned/FASTag-taxonomy-k7.tar.gz" | cut -d' ' -f1)
+          got=$(sha256sum < "$RUNNER_TEMP/pinned/FASTag-taxonomy-k7.tar.gz" | cut -d' ' -f1)
           [ "$got" = "$TAXDB_SHA256" ] || { echo "taxonomy sha256 mismatch: $got"; exit 1; }
           bash tools/taxonomy_release_asset.sh "$RUNNER_TEMP/pinned/FASTag-taxonomy-k7.tar.gz" \
             "data/taxonomy/manifests/$TAXDB_TAG.json" "$V"
@@ -4236,7 +4340,7 @@ jobs:
           export FETCH_BUDGET=1500
           bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
           M="$RUNNER_TEMP/m/manifest.json"
-          got=$(sha256sum "$M" | cut -d' ' -f1)
+          got=$(sha256sum < "$M" | cut -d' ' -f1)
           [ "$got" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected ($got, not $MSHA)"; exit 1; }
           tree=$(gh api "repos/$GH_REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
           wid=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
@@ -4407,8 +4511,16 @@ jobs:
     if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' }}
     needs: [version]
     runs-on: ubuntu-24.04
-    # 140: the wait (up to 130 minutes on a tag: a Windows rebuild with a cold OpenMS) and the fetch.
-    timeout-minutes: 140
+    # The wait covers windows.yml's longest path when it builds (a tag, or a
+    # promotion rebuilt by force_rebuild or RELEASE_FORCE_REBUILD):
+    # windows-x64 (240 minutes) or its test (240, alongside), then
+    # installed-app (60), release-assets (20) and release-complete (15, it
+    # writes the receipt), 335 minutes, plus a little queueing: 348. Shorter,
+    # the publisher timed out while Windows was still on its way to a correct
+    # receipt (review finding 12). 358 is within a GitHub-hosted job's 360;
+    # more queueing than that cannot be waited for in one job. A promotion
+    # without a rebuild keeps 90 minutes.
+    timeout-minutes: 358
     permissions:
       contents: read
       actions: read
@@ -4426,7 +4538,7 @@ jobs:
           REL: ${{ needs.version.outputs.release }}
           ID: ${{ needs.version.outputs.release_id }}
           PAIR: ${{ inputs.pair }}
-          WAIT_S: ${{ needs.version.outputs.publish == 'true' && '7800' || '5400' }}
+          WAIT_S: ${{ (needs.version.outputs.publish == 'true' || inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name)) && '20880' || '5400' }}
         run: bash .github/scripts/wait-release-gates.sh windows.yml "$REL" "$ID" gates "$WAIT_S"
       - name: The accepted Windows run
         id: receipt
@@ -4555,7 +4667,7 @@ jobs:
           mkdir -p expect
           if [ "$PROMOTED" = true ]; then
             bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
-            [ "$(sha256sum "$RUNNER_TEMP/m/manifest.json" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::not the selected manifest"; exit 1; }
+            [ "$(sha256sum < "$RUNNER_TEMP/m/manifest.json" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::not the selected manifest"; exit 1; }
             cp "$RUNNER_TEMP/m/manifest.json" expect/unix.json
           else
             jq -s '{files: (map(.files) | add)}' expect/parts/*.json > expect/unix.json

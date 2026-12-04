@@ -138,17 +138,25 @@ jobs:
         run: bash tools/fetch_test_cli.sh "${{ matrix.platform }}" "$RUNNER_TEMP/cli"
       # Every bundle ci.yml and the releases build reads Thermo .raw (its own
       # .NET runtime) and timsTOF .d (OpenTIMS): a refusal of either fails.
+      # The fetcher's outputs reach the shell as data (env), never as script
+      # text: source names the dispatched ref or release.
       - name: Spec cases (${{ env.TIER }})
+        env:
+          CLI_BIN: ${{ steps.cli.outputs.bin }}
+          CLI_ENV: ${{ steps.cli.outputs.env }}
+          CLI_DESC: ${{ steps.cli.outputs.source }}
         run: |
           set +e -uo pipefail
-          python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" ${{ steps.cli.outputs.env }} \
-            --capability thermo --capability bruker --capability taxonomy $(s="${{ steps.cli.outputs.source }}"; [ "${s#release}" = "$s" ] && echo --capability atomic) --source "${{ steps.cli.outputs.source }}" \
+          read -ra cli_env <<< "$CLI_ENV"
+          atomic=(); [ "${CLI_DESC#release}" = "$CLI_DESC" ] && atomic=(--capability atomic)
+          python test/spec/specrun.py --fastag "$CLI_BIN" ${cli_env[@]+"${cli_env[@]}"} \
+            --capability thermo --capability bruker --capability taxonomy ${atomic[@]+"${atomic[@]}"} --source "$CLI_DESC" \
             --tier "$TIER" --platform "${{ matrix.platform }}" --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" \
             --json "spec-${{ matrix.platform }}.json" --junit "spec-${{ matrix.platform }}.xml" \
             > spec.log 2>&1
           rc=$?
           cat spec.log
-          { echo "### CLI spec cases, ${{ matrix.platform }} (${{ steps.cli.outputs.source }})"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### CLI spec cases, ${{ matrix.platform }} ($CLI_DESC)"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - name: Keep the failed cases' folders
         if: failure()

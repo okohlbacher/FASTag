@@ -33,7 +33,7 @@ run_case() {  # name want_rc expected-calls... ; answers already in $CASE
   [ -n "${KEEP:-}" ] || rm -f "$CASE"/notary-*.id
   export CASE
   PATH="$W/bin:$PATH" RUNNER_TEMP="$CASE" GITHUB_STEP_SUMMARY="$CASE/summary" \
-    MACOS_APPLE_ID=a MACOS_TEAM_ID=t MACOS_NOTARY_PASSWORD=p NOTARY_SLEEP=0 NOTARY_WAIT=1 NOTARY_DEADLINE=5 \
+    NOTARY_PROFILE=fastag-notary NOTARY_KEYCHAIN="$CASE/kc" NOTARY_SLEEP=0 NOTARY_WAIT=1 NOTARY_DEADLINE=5 \
     bash "$SCRIPT" ${SPLIT:+"$SPLIT"} "$CASE/x.dmg" x > "$CASE/out" 2>&1
   local rc=$? ok=1
   [ "$rc" = "$want" ] || ok=0
@@ -109,5 +109,15 @@ echo '0|{"id":"S9","message":"ok"}' > "$CASE/notarytool-submit"
 echo '0|{"id":"S9","status":"In Progress"}' > "$CASE/notarytool-wait"
 HANG=notarytool-wait run_case "a hanging wait ends at the deadline" 1 notarytool-submit=1 stapler-staple=0
 
+# No keychain profile: refused, and notarytool is never called (no password
+# fallback on its command line).
+new_case noprofile
+: > "$CASE/calls"
+PATH="$W/bin:$PATH" RUNNER_TEMP="$CASE" MACOS_APPLE_ID=a MACOS_TEAM_ID=t MACOS_NOTARY_PASSWORD=p \
+  bash "$SCRIPT" "$CASE/x.dmg" x > "$CASE/out" 2>&1
+rc=$?
+if [ "$rc" = 1 ] && [ ! -s "$CASE/calls" ] && grep -q 'no NOTARY_PROFILE' "$CASE/out"; then
+  pass=$((pass + 1)); echo "ok   no keychain profile: refused, no password fallback"
+else fail=$((fail + 1)); echo "FAIL no keychain profile: refused (exit $rc)"; cat "$CASE/out"; fi
 echo "notarize_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]

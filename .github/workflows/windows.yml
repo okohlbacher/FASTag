@@ -186,10 +186,27 @@ jobs:
           sparse-checkout: |
             CMakeLists.txt
             tools/release_assets.sh
-            .github/scripts
+            .github
+            .gitattributes
           sparse-checkout-cone-mode: false
           # the commit's whole tree, for release_tag's comparison
           fetch-depth: 1
+      # A release never builds OpenMS from source: every OpenMS install the
+      # build jobs use must be pinned (.github/scripts/openms-pins.py, the
+      # strict form), or the run stops here, before anything is built or a
+      # draft is made. On a v* tag, a release candidate dispatch (gui_dry_run
+      # with gui_full_payload), a release_tag upload and a promotion dry run
+      # (promote_to).
+      # Pull requests: job openms-pins of ci.yml; main pushes, where new pins
+      # are made, only warn there (doc/CI.md, "CI: the OpenMS pin"). 1.18.0
+      # failed at its candidate for want of this.
+      - name: Every OpenMS install pinned (releases)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != '' || inputs.release_tag != ''
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
+            || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
+          python3 .github/scripts/openms-pins.py
       # A pull request or main push that changes only files of
       # .github/docs-only.txt (screenshots, review notes) skips every build
       # and test job: they report as skipped, the run stays green. The change
@@ -455,12 +472,12 @@ jobs:
       - &w08
         name: Install the .NET SDK (OpenMS Thermo bridge)
         if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest -Uri https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
-          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Version $env:DOTNET_SDK_VERSION -InstallDir "$env:RUNNER_TEMP\dotnet-sdk" -NoPath
-          & "$env:RUNNER_TEMP\dotnet-sdk\dotnet.exe" --info | Select-Object -First 20
+          set -euo pipefail
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512)
+          bash fastag/.github/scripts/dotnet-fetch.sh sdk "$DOTNET_SDK_VERSION" "$RUNNER_TEMP/dotnet-sdk"
+          "$RUNNER_TEMP/dotnet-sdk/dotnet.exe" --info | head -20
 
       # The recipe (the source patch, configure, build, install) is
       # fastag/.github/scripts/build-openms-windows.sh, part of the cache key.
@@ -538,6 +555,30 @@ jobs:
         with:
           path: openms-install
           key: ${{ steps.openms-key.outputs.key }}
+      # Main pushes: a failed save is an error, not a warning. actions/cache
+      # only warns when it cannot save (a runner without zstdmt did exactly
+      # that: main stayed green and every later job built OpenMS again). The
+      # entry must be in main's cache (either job of the leg may have won the
+      # save; .github/scripts/openms-prebuilt.sh saved), and this runner's
+      # cache action must then find it under its key and version
+      # (compression, paths): the restore after the save, without the download.
+      - &w11v
+        name: OpenMS cache saved (main pushes)
+        if: steps.openms-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash fastag/.github/scripts/openms-prebuilt.sh saved
+      - &w11r
+        name: Restore OpenMS after the save (main pushes, lookup only)
+        if: steps.openms-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: openms-install
+          key: ${{ steps.openms-key.outputs.key }}
+          lookup-only: true
+          fail-on-cache-miss: true
 
       # Main pushes only: the pinned install becomes the deps release's asset
       # when that lacks it (openms-prebuilt.sh stage; job deps-openms uploads).
@@ -584,16 +625,17 @@ jobs:
       # (ci.yml): ctest uses it through DOTNET_ROOT, the bundle copies it.
       - &w14
         name: Install the .NET runtime
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest -Uri https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
-          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Runtime dotnet -Version $env:DOTNET_RUNTIME_VERSION -InstallDir "$env:RUNNER_TEMP\dotnet-rt" -NoPath
-          Get-ChildItem "$env:RUNNER_TEMP\dotnet-rt\shared\Microsoft.NETCore.App"
-          $rt = "$env:RUNNER_TEMP\dotnet-rt" -replace '\\', '/'
-          "DOTNET_RT=$rt" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "DOTNET_ROOT=$env:RUNNER_TEMP\dotnet-rt" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "DOTNET_CLI_TELEMETRY_OPTOUT=1" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          set -euo pipefail
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512):
+          # these bytes are what the release ships beside FASTag.exe.
+          bash fastag/.github/scripts/dotnet-fetch.sh runtime "$DOTNET_RUNTIME_VERSION" "$RUNNER_TEMP/dotnet-rt"
+          ls "$RUNNER_TEMP/dotnet-rt/shared/Microsoft.NETCore.App"
+          # DOTNET_RT with forward slashes, DOTNET_ROOT a Windows path (as before)
+          { echo "DOTNET_RT=$(cygpath -m "$RUNNER_TEMP/dotnet-rt")"
+            echo "DOTNET_ROOT=$(cygpath -w "$RUNNER_TEMP/dotnet-rt")"
+            echo "DOTNET_CLI_TELEMETRY_OPTOUT=1"; } >> "$GITHUB_ENV"
 
       - &w15
         name: Locate OpenMSConfig.cmake
@@ -1738,6 +1780,8 @@ jobs:
       - *w10i
       - *w10u
       - *w11
+      - *w11v
+      - *w11r
       # A v* tag push does not re-run ctest when an earlier push or dispatch
       # run of this workflow with the SAME git tree and the same OpenMS
       # identity (step openms-id) passed the Test step of this job (ci.yml has
@@ -2373,7 +2417,7 @@ jobs:
           export FETCH_BUDGET=1200
           bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
           M="$RUNNER_TEMP/m/manifest.json"
-          [ "$(sha256sum "$M" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected"; exit 1; }
+          [ "$(sha256sum < "$M" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected"; exit 1; }
           tree=$(gh api "repos/$GH_REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
           wid=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
           python3 .github/scripts/rc-manifest.py verify "$M" --tree "$tree" --version "$V" --run-id "$RUN" \

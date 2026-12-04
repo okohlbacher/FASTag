@@ -29,6 +29,9 @@ grep -v 'windows-x64-openms-' "$P" > "$W/p" && cp "$W/p" "$P"
 run --base "$BASE"; [ $? = 1 ] && grep -q '::error title=OpenMS install not pinned (windows-x64)' "$W/out" \
   && ok "a key the base had, unpinned: fails, names the leg" || bad "a key the base had, unpinned: fails"
 run; [ $? = 1 ] && ok "no --base: any missing pin fails" || bad "no --base: any missing pin fails"
+run --warn; [ $? = 0 ] && grep -q '::warning title=OpenMS install not pinned (windows-x64)' "$W/out" \
+  && ok "--warn (main pushes): a missing pin warns, passes" || bad "--warn: a missing pin warns, passes"
+run --warn --base "$BASE"; [ $? = 1 ] && ok "--warn with --base: refused" || bad "--warn with --base: refused"
 reset
 
 for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; done
@@ -81,6 +84,34 @@ sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 222222222222222222222
 run --base "$BASE"; [ $? = 1 ] && grep -q 'lockstep' "$W/out" \
   && ok "OPENMS_REF differs between ci.yml and windows.yml: fails" || bad "OPENMS_REF lockstep"
 reset; rm -f .github/workflows/*.bak
+
+# A renamed key step: the platform must not drop out of the check silently.
+sed -i.bak 's/name: OpenMS cache key$/name: OpenMS key (renamed)/' .github/workflows/windows.yml
+run --base "$BASE"; [ $? = 1 ] && grep -q "caches openms-install without a step named 'OpenMS cache key'" "$W/out" \
+  && ok "a renamed Windows key step: fails" || bad "a renamed Windows key step: fails"
+reset; rm -f .github/workflows/*.bak
+
+# The keys, computed here without the checker: actions' hashFiles() of one
+# file is sha256 over the file's raw sha256; Windows checks openms.yml out
+# with CRLF; the recipe suffix is the sha256 of the recipe without CRs.
+sha() { if command -v sha256sum >/dev/null; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
+hf() { sha | xxd -r -p | sha; }
+envv() { sed -n "s/^  $1: \"\{0,1\}\([^\"]*\)\"\{0,1\}\$/\1/p" "$2"; }
+REF=$(envv OPENMS_REF .github/workflows/ci.yml); SDK=$(envv DOTNET_SDK_VERSION .github/workflows/ci.yml)
+MIN=$(envv MACOS_MIN_VERSION .github/workflows/ci.yml); WSDK=$(envv DOTNET_SDK_VERSION .github/workflows/windows.yml)
+H_LF=$(hf < .github/env/openms.yml)
+H_CRLF=$(perl -pe 's/(?<!\r)\n/\r\n/' .github/env/openms.yml | hf)
+R_UNIX=$(tr -d '\r' < .github/scripts/build-openms.sh | sha | cut -c1-16)
+R_WIN=$(tr -d '\r' < .github/scripts/build-openms-windows.sh | sha | cut -c1-16)
+{ python3 -c 'import json,re,sys; s=open(".github/workflows/ci.yml").read(); [print(l["name"], l["toolchain"]) for l in json.loads(re.search(r"legs=\x27(\[.*?\])\x27", s, re.S).group(1))]' \
+    | while read -r name tc; do echo "openms-$REF-$name-$tc-$H_LF-osx$MIN-vendor-dotnet$SDK-recipe$R_UNIX-v2"; done
+  echo "windows-x64-openms-$REF-msvc2022-$H_CRLF-vendor-dotnet$WSDK-recipe$R_WIN-v2"; } | sort > "$W/want"
+python3 .github/scripts/openms-pins.py --warn | sed -n 's/^  | [^|]* | [^|]* | \(.*\) |$/\1/p' | sort > "$W/got"
+if [ -s "$W/want" ] && [ "$(wc -l < "$W/want")" -ge 4 ] && cmp -s "$W/want" "$W/got"; then
+  ok "the checker's keys equal the keys computed independently ($(wc -l < "$W/want" | tr -d ' '))"
+else
+  { echo "want:"; cat "$W/want"; echo "got:"; cat "$W/got"; } > "$W/out"; bad "the checker's keys equal the keys computed independently"
+fi
 
 echo "openms_pins_test: $pass passed, $fail failed"
 [ "$fail" = 0 ]
