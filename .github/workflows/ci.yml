@@ -247,8 +247,23 @@ jobs:
           sparse-checkout: |
             CMakeLists.txt
             tools/release_assets.sh
-            .github/scripts
+            .github
           sparse-checkout-cone-mode: false
+      # A release never builds OpenMS from source: every OpenMS install the
+      # build jobs use must be pinned (.github/scripts/openms-pins.py, the
+      # strict form), or the run stops here, before anything is built or a
+      # draft is made. On a v* tag, a release candidate dispatch (gui_dry_run
+      # with gui_full_payload) and a promotion dry run (promote_to).
+      # Pull requests: job openms-pins of ci.yml; main pushes, where new pins
+      # are made, only warn there (doc/CI.md, "CI: the OpenMS pin"). 1.18.0
+      # failed at its candidate for want of this.
+      - name: Every OpenMS install pinned (releases)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != ''
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
+            || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
+          python3 .github/scripts/openms-pins.py
       # A pull request or main push that changes only files of
       # .github/docs-only.txt (screenshots, review notes) skips every build
       # and test job: they report as skipped, the run stays green. The change
@@ -463,6 +478,8 @@ jobs:
     # (gui-linux-release, gui-linux-arm64-release, macos-release) attach them.
     permissions:
       contents: read
+      # read: the cache list (step "OpenMS cache saved", main pushes)
+      actions: read
     # A ceiling, not an estimate. Linux finishes in minutes once OpenMS is
     # cached; this exists so a job that hangs dies rather than holding a
     # concurrency group. It does NOT cover a job stuck waiting for a runner --
@@ -670,6 +687,30 @@ jobs:
         with:
           path: openms-install
           key: ${{ steps.openms-key.outputs.key }}
+      # Main pushes: a failed save is an error, not a warning. actions/cache
+      # only warns when it cannot save (a runner without zstdmt did exactly
+      # that: main stayed green and every later job built OpenMS again). The
+      # entry must be in main's cache (either job of the leg may have won the
+      # save; .github/scripts/openms-prebuilt.sh saved), and this runner's
+      # cache action must then find it under its key and version
+      # (compression, paths): the restore after the save, without the download.
+      - &s07v
+        name: OpenMS cache saved (main pushes)
+        if: (runner.environment == 'github-hosted' || runner.name == 'mac-studio') && steps.openms-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash .github/scripts/openms-prebuilt.sh saved
+      - &s07r
+        name: Restore OpenMS after the save (main pushes, lookup only)
+        if: (runner.environment == 'github-hosted' || runner.name == 'mac-studio') && steps.openms-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: openms-install
+          key: ${{ steps.openms-key.outputs.key }}
+          lookup-only: true
+          fail-on-cache-miss: true
 
       # Main pushes only: the install this job has (from the cache or just
       # built) becomes the deps release's asset when that lacks it and its
@@ -1188,23 +1229,14 @@ jobs:
         run: |
           set -e
           fail=0
-          # FASTag and the OpenMS libraries built in this workflow carry the
-          # chosen floor; conda-forge's own dylibs carry theirs (lower).
-          for f in dist/FASTag/FASTag.bin dist/FASTag/lib/libOpenMS.dylib dist/FASTag/lib/libOpenMS_CLI.dylib; do
-            [ -f "$f" ] || { echo "::error::$f is not in the bundle"; fail=1; continue; }
-            # LC_BUILD_VERSION's own minos, not the LC_VERSION_MIN_MACOSX an
-            # older linker would have emitted -- these are all built by clang
-            # on a modern SDK, which emits the former.
-            # || true: this shell has -eo pipefail, and a Mach-O with no
-            # LC_BUILD_VERSION at all is exactly the case the error below is
-            # meant to report -- not one to die on with grep's bare exit 1.
-            minos=$(otool -l "$f" | grep -A4 LC_BUILD_VERSION | awk '$1 == "minos" { print $2; exit }') || true
-            echo "$f: minos ${minos:-<none>}"
-            [ "$minos" = "$MACOS_MIN_VERSION" ] || {
-              echo "::error::$f targets ${minos:-nothing} -- expected macOS $MACOS_MIN_VERSION. dyld will refuse to load it below that."
-              fail=1
-            }
-          done
+          # Every Mach-O of the bundle (FASTag.bin, every dylib, the .NET
+          # runtime): FASTag and the OpenMS libraries built in this workflow
+          # carry exactly the chosen floor; conda-forge's and Microsoft's
+          # carry theirs, which must not be above it (a dependency that asks
+          # for macOS 14 passes every build host and fails on 13.4).
+          python3 tools/macos_minos_check.py --min "$MACOS_MIN_VERSION" \
+            --exact FASTag.bin --exact libOpenMS.dylib --exact libOpenMS_CLI.dylib \
+            --exact libOpenSwathAlgo.dylib --exact libopenms_thermo_bridge.dylib dist/FASTag || fail=1
           # And the architecture: every Mach-O in the bundle is exactly this
           # leg's, with no other slice. An x86_64 binary also runs on an arm64
           # runner (Rosetta), so no run-time check tells the two bundles apart.
@@ -2106,6 +2138,14 @@ jobs:
             [ "$a" = "$ARCH" ] || { echo "::error::$m is '${a:-unreadable}', expected $ARCH"; exit 1; }
             echo "$m: $a"
           done
+          # The macOS floor of the shipped app: every Mach-O in it (the app's
+          # executable, the bundled CLI, every dylib, the .NET runtime) at
+          # MACOS_MIN_VERSION or lower, FASTag's own exactly there, and the
+          # Info.plist's LSMinimumSystemVersion (the Homebrew cask reads it).
+          python3 tools/macos_minos_check.py --min "$MACOS_MIN_VERSION" \
+            --exact "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${apps[0]}/Contents/Info.plist")" \
+            --exact FASTag --exact libOpenMS.dylib --exact libOpenMS_CLI.dylib \
+            --plist "${apps[0]}/Contents/Info.plist" "${apps[0]}"
           # The shipped app itself starts (on Intel for the first time in CI) and
           # runs its start-up probe (fastag.rs self_test, FASTAG_SELFTEST_OUT):
           # the GUI's resolution, environment and spawn path run the bundled
@@ -2307,6 +2347,8 @@ jobs:
       FASTAG_BUILD_TARGET: FASTag
     permissions:
       contents: read
+      # read: the cache list (step "OpenMS cache saved", main pushes)
+      actions: read
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -2328,6 +2370,8 @@ jobs:
       FASTAG_BUILD_TARGET: FASTag
     permissions:
       contents: read
+      # read: the cache list (step "OpenMS cache saved", main pushes)
+      actions: read
     timeout-minutes: 330
     strategy:
       fail-fast: false
@@ -2373,6 +2417,8 @@ jobs:
       - *s08i
       - *s08u
       - *s07
+      - *s07v
+      - *s07r
       # A v* tag build does not re-run ctest when an earlier push or dispatch
       # run of this workflow (the release dry run, the main push of the merge
       # commit) has the SAME git tree, a successful Test step in the job of
@@ -2496,9 +2542,12 @@ jobs:
   # says what to pin after the merge. A key the base already had that is
   # still unpinned fails here, on the next pull request, not at release time
   # (.github/scripts/openms-pins.py; doc/CI.md "CI: the OpenMS pin").
+  # Main pushes, where a new key's pins are made: the same check, warnings
+  # only (--warn). A tag, a candidate dispatch and a promotion dry run check
+  # strictly in job version, before anything is built.
   openms-pins:
     name: OpenMS pins
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -2516,6 +2565,10 @@ jobs:
           python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
             || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
           bash .github/scripts/tests/openms_pins_test.sh
+          if [ "$GITHUB_EVENT_NAME" != pull_request ]; then
+            python3 .github/scripts/openms-pins.py --warn
+            exit 0
+          fi
           git fetch -q --no-tags --depth=1 origin "$BASE"
           python3 .github/scripts/openms-pins.py --base "$BASE"
 
