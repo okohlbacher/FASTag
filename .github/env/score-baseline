@@ -1,0 +1,24 @@
+# The baseline of ctest's score_identity_test in CI (linux-x64 test job; #156,
+# doc/CI.md "Score baseline"). Read by .github/scripts/score-baseline.sh.
+#
+#   version          the FASTag release whose CLI is the reference
+#   asset            its linux-x64 portable tarball on that release
+#   sha256           the tarball's sha256 (the release candidate manifest's)
+#   openms_identity  the OpenMS identity of the job that built it
+#                    (.github/scripts/openms-identity.sh; artifact
+#                    openms-identity-linux-x64-build of the candidate run). The
+#                    test job compares its own: equal, every output is compared;
+#                    different (a moved OpenMS pin, conda environment or
+#                    compiler), only FASTag's own scoring outputs are.
+#   suspended        optional, a reason: the test is not run (a deliberate output
+#                    change that no release carries yet). Remove it, and move
+#                    version to the release that carries the change, once there is one.
+#
+# Moving it: a deliberate output change moves version past the change (as the
+# node gate's pinned release, tools/gate_job.sh), with asset, sha256 and
+# openms_identity of the new release.
+version=1.19.0
+asset=FASTag-1.19.0-linux-x64.tar.gz
+sha256=f46b3d5bfed1cf1047b8033d47c8dcda86c8ff15fd94254e4a2f47944b159ce7
+# release candidate run 47283255477 (release/1.19.0, ffb151ac), job linux-x64
+openms_identity=6096333a928d4fab4b759d612f4134ceba1332e3e6b96312838b07a16a9abc88

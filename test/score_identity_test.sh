@@ -22,12 +22,25 @@
 #   score_identity_test.sh <FASTag> <buildtaxdb> <source dir>
 #
 # The reference build is FASTAG_SCORE_BASELINE_BIN (e.g. the 1.16.4 release or
-# a build of the commit before the speedups); SKIPs (77) without it.
+# a build of the commit before the speedups); SKIPs (77) without it. In CI
+# (linux-x64) it is the release pinned in .github/env/score-baseline (#156).
+#
+# FASTAG_SCORE_SCOPE: all (default) or scoring. scoring compares only FASTag's
+# own scoring outputs: the tag, census and alkylation tables of the cases
+# below. It leaves out the mzPeak case, the delegated default cases (files
+# OpenMS writes: mzPeak, mzML, mzIdentML, idXML, mzTab; the interface), the
+# -qc_out reports (instrument and acquisition metadata OpenMS reads) and the
+# optional real inputs. CI sets it when the job's OpenMS identity is not the
+# baseline's. Both binaries still read the fixtures' peaks through their own
+# OpenMS, so a pin move that changed how a peak list is read would still
+# show; doc/CI.md "Score baseline" says what to do then.
 set -u
 BIN="$1"; BT="$2"; SRC="$3"
 FIX="$SRC/test/fixtures"
 skip() { echo "SKIP: $*" >&2; exit 77; }
 BASE=${FASTAG_SCORE_BASELINE_BIN:-}
+SCOPE=${FASTAG_SCORE_SCOPE:-all}
+case "$SCOPE" in all|scoring) ;; *) echo "FAIL: FASTAG_SCORE_SCOPE=$SCOPE (all or scoring)" >&2; exit 1 ;; esac
 [ -n "$BASE" ] || skip "FASTAG_SCORE_BASELINE_BIN is not set (a FASTag build without the scoring speedups)"
 [ -x "$BASE" ] || skip "FASTAG_SCORE_BASELINE_BIN=$BASE is not executable"
 PY=""
@@ -50,6 +63,8 @@ rc=0
 LABELS=""
 fail_now() { echo "FAIL: $*" >&2; rc=1; }
 run() { # label input "cases" "common"
+  # scoring scope: no -qc_out report (its instrument fields come from OpenMS).
+  [ "$SCOPE" = scoring ] && set -- "$1" "$2" "$3" "$(printf '%s' "$4" | sed 's/ *-qc_out qc\.tsv//')"
   LABELS="$LABELS $1"
   [ -f "$2" ] || { fail_now "$1: input $2 missing"; return; }
   bash "$H" --full-precision --label "$1" --in "$2" --cases "$3" --common "$4" --threads "1 8" \
@@ -74,6 +89,10 @@ run da-alk         "$ITMS"  plain "$DA -alkylation_out alk.tsv"
 run da-nocut-alk   "$ITMS"  plain "$DA -max_evalue 0 -alkylation_out alk.tsv"
 # Real files, when given (not in the repository): a hybrid EThcD run for the -ion_series auto two-pass
 # (multiplicity 2), and an Orbitrap run at 20 ppm.
+if [ "$SCOPE" = scoring ] && [ -n "${FASTAG_SCORE_HYBRID_IN:-}${FASTAG_SCORE_ORBITRAP_IN:-}" ]; then
+  echo "score_identity_test: scope scoring: FASTAG_SCORE_HYBRID_IN / FASTAG_SCORE_ORBITRAP_IN not compared"
+  unset FASTAG_SCORE_HYBRID_IN FASTAG_SCORE_ORBITRAP_IN
+fi
 if [ -n "${FASTAG_SCORE_HYBRID_IN:-}" ]; then
   run hybrid-auto  "$FASTAG_SCORE_HYBRID_IN" plain "-ion_series auto -ion_series_hybrid both -complement_rule both -complement_midp -census -qc_out qc.tsv"
 fi
@@ -100,6 +119,7 @@ for c in $CUTS; do
   i=$((i + 1)); run "da-cut$i" "$MZ" plain "$DA $GAPS -gap_penalty 7 -max_evalue $c -max_tags 0"
 done
 [ "$i" = 3 ] || fail_now "expected 3 cutoff cases, got $i"
+if [ "$SCOPE" = all ]; then
 # mzPeak input: this build's export must work, and both binaries read the archive the BASELINE writes. An
 # archive written against OpenMS with OpenMS/OpenMS#10955 (FASTag's pin from 8024a93964) keeps the spectra's
 # filter strings and activation, which a baseline built against an older OpenMS does not read: it would tag
@@ -124,6 +144,9 @@ FASTAG_IDENTITY_FULL_PRECISION=1 FASTAG_BASELINE_BIN="$BASE" FASTAG_BASELINE_BUI
 d=$?
 [ $d = 0 ] || { cat "$TMP/default.log" >&2; fail_now "baseline_identity_test exit $d"; }
 grep -q "^baseline_identity_test: all passed" "$TMP/default.log" || fail_now "baseline_identity_test did not report a pass"
+else
+  echo "score_identity_test: scope scoring: the mzPeak case and the delegated default cases (OpenMS-written formats) not compared"
+fi
 # Every case must have compared something, and every comparison must be SAME (or an allowed ADDED/PREFIX).
 for l in $LABELS; do
   r="$TMP/$l/report.tsv"
@@ -140,5 +163,6 @@ fi
 echo "score_identity_test: compared (label, case, threads, item, status):"
 awk -F'\t' '$5 !~ /^INFO/ { print "  " $0 }' "$TMP/report.tsv"
 n=$(awk -F'\t' '$5 !~ /^INFO/' "$TMP/report.tsv" | wc -l | tr -d ' ')
-echo "score_identity_test: $n comparisons SAME against $BASE at full precision, 1 and 8 threads; cutoffs $CUTS"
-grep -E "^baseline_identity(_test)?: " "$TMP/default.log" | sed 's/^/  /'
+echo "score_identity_test: $n comparisons SAME against $BASE at full precision, 1 and 8 threads, scope $SCOPE; cutoffs $CUTS"
+if [ "$SCOPE" = all ]; then grep -E "^baseline_identity(_test)?: " "$TMP/default.log" | sed 's/^/  /'; fi
+exit 0
