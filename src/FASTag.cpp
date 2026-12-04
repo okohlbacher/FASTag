@@ -3913,6 +3913,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     std::string qc_best_tag;
     /// -label_format 3: the counted tags' K/R ends (SilacPairs::EndFlags).
     std::uint8_t s3_ends = 0;
+    /// -label_format 4: bit l when a counted tag ends in SilacPairs::labels()[l]'s heavy residue (K+4, R+6, K+8, R+10).
+    std::uint8_t s3_heavy = 0;
   };
 
   // 1.13 -check_header_charge: the MS1 scan before spectrum @p index, at
@@ -4467,6 +4469,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           };
           if (at(0) || at(1) || at(2)) res.s3_ends |= FASTag::SilacPairs::END_K;
           if (at(3) || at(4)) res.s3_ends |= FASTag::SilacPairs::END_R;
+          // format 4: the heavy residue per label (Lys4 K+4, Arg6 R+6, Lys8 K+8, Arg10 R+10), for the MS1 check of
+          // a heavy-only call (R+10 included here: the check reads the precursors, not the end mass)
+          if (silac4_on)
+          {
+            if (at(1)) res.s3_heavy |= 1u;
+            if (at(4)) res.s3_heavy |= 2u;
+            if (at(2)) res.s3_heavy |= 4u;
+            if (at(5)) res.s3_heavy |= 8u;
+          }
         }
         // 1.16.3: a tag of a spectrum tagged at a Da tolerance (an ion-trap
         // MS2 under -tolerance_by_analyzer on); FD::reportSettings() reads it.
@@ -5350,6 +5361,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
             else if (pc.getDriftTime() > 0 && pc.getDriftTimeUnit() == DriftTimeUnit::VSSC)
               sq.im = pc.getDriftTime();
             sq.ends = result.s3_ends;
+            sq.heavy = result.s3_heavy;
             {
               // y1 ions of the MS2 as read (centroided input; profile MS2 are tagged after picking, which this does not repeat)
               std::vector<double> ym(spec.size());
@@ -5540,7 +5552,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const SP::Settings s3_settings = [silac4_on] {
     SP::Settings st;
     st.keep_candidates = std::getenv("FASTAG_SILAC3_DUMP") != nullptr;
-    st.infer_charge = st.split_pro = silac4_on;
+    st.infer_charge = st.split_pro = st.heavy_ms1 = silac4_on;
     // Development only (not an interface): FASTAG_SILAC3_SET="key=value,..."
     // overrides the numeric constants for tuning on development data.
     if (const char* ov = std::getenv("FASTAG_SILAC3_SET"))
@@ -5573,6 +5585,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         else if (k == "y1_min") st.y1_min = static_cast<std::size_t>(v);
         else if (k == "y1_confirm_min") st.y1_confirm_min = v;
         else if (k == "centroid_ppm") st.centroid_ppm = v;
+        else if (k == "enr_min") st.enr_min = v;
+        else if (k == "enr_max") st.enr_max = v;
+        else if (k == "enr_share_min") st.enr_share_min = v;
+        else if (k == "he_min") st.he_min = static_cast<std::size_t>(v);
+        else if (k == "heavy_ms1") st.heavy_ms1 = v != 0;
         else OPENMS_LOG_WARN << "FASTAG_SILAC3_SET: unknown key " << k << std::endl;
       }
     }
@@ -5707,6 +5724,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       OPENMS_LOG_WARN << "SILAC MS1 pairs: " << s3_unreadable << " MS1 spectra could not be read and were left out." << std::endl;
     if (const char* dp = std::getenv("FASTAG_SILAC3_DUMP"))
       if (!SP::dump(dp, s3_ev, s3_settings)) OPENMS_LOG_WARN << "FASTAG_SILAC3_DUMP: cannot write " << dp << std::endl;
+    if (const char* dp = std::getenv("FASTAG_SILAC4_FEATURES"))  // development only: one row per feature
+      if (!SP::dumpFeatures(dp, s3_ev, s3_settings)) OPENMS_LOG_WARN << "FASTAG_SILAC4_FEATURES: cannot write " << dp << std::endl;
   }
   if (mgf)
   {

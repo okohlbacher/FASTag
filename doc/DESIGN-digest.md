@@ -497,6 +497,49 @@ precursors have no charge); false-present 0/114; labelled runs correct 0.75 agai
 SILAC call on 22 light-only runs. timsTOF: 3 SILAC PXDs (fewer than 10: inconclusive by rule), 0/96 false-present. A preregistered held-out test on fresh
 PXDs decides whether any of this becomes a default.
 
+### Label report format 4 (`-label_format 4`; experimental, opt-in)
+
+Format 3 with three changes; the run section is `silac4`.
+
+- **Charge inference.** A precursor without a stated charge is looked up at 2..5. A candidate charge is kept when its
+  first two isotope peaks are there, nothing sits at half spacing, and its +1 isotope is 0.3-3 x the averagine ratio
+  at that charge; of those, the one with the largest +1 isotope. `ms1pair charge_inferred` counts them.
+- **Arg6 against heavy proline.** An Arg6-window pair is counted apart (`Arg6.pro6`, decoys alike) when its measured
+  shift is nearer 6.0138 Da (13C5 15N1 proline made from Arg10) than 6.0201 Da, when its lighter form is the heavy
+  form of an Arg10 pair, or when its heavy form's MS2 shows the R+10 y1 and not the R+6 one. Format 3's median
+  guard stays; its "Arg6 next to Arg10 is not assessable" rule is off.
+- **MS1 check of the heavy-only call.** The tag-end path (basis `tag_ends`) needs MS1 support. Among the
+  de-duplicated features whose MS2 has a counted tag ending in the label's heavy residue (K+4, R+6, K+8, R+10):
+  `<L>.heavy_ends`; of them, those with a light partner one label shift lower (`heavy_light_partner`, against the
+  decoy shifts, `heavy_light_decoys`), and those with an **enrichment peak** (`heavy_enrichment`): a 13C, 15N or
+  2H label at 98-99 % atom purity leaves one of its 4-10 atoms light in 5-10 % of the heavy molecules, a co-eluting
+  peak one isotope spacing below the monoisotopic peak that an unlabelled peptide does not have. It counts at 0.03-0.3
+  of the monoisotopic peak (summed over the window), co-eluting (Pearson >= 0.6, >= 3 scans); its decoy is the same
+  test two spacings below (`heavy_enrichment_decoys`). `<L>.ms1_check` is `pass` with >= 20 heavy-end features and
+  either >= 20 light partners at >= 2 x their decoys, or >= 20 enrichment peaks at >= 2 x their decoys on >= 0.2 of
+  the heavy-end features measured; `few` below 20 heavy-end features; else `fail`. A tag-end call needs `pass`.
+  The M-2 decoy alone undercounts the background (co-eluting envelopes reach M-1 more often than M-2): hence the
+  share floor.
+
+**Development evidence (in-sample; these runs chose the constants).** Development data: the used-up v3 held-out set
+(109 runs), PXD067551 (24), PXD045734 (177 lens runs) and the six heavy-only PXD061306 runs of the used-up v2 set
+(Lys4+Arg6, fully labelled). An enrichment peak was seen on 0.45 of the heavy forms of Orbitrap pairs (M-2: 0.07)
+and on 0.06 of the features of light-only Orbitrap runs (M-2: 0.01). On the 310 v3/PXD067551/lens runs no
+format-4 call changed (the tag-end path did not fire there); on the v3 set the check never passed on a truth-absent
+label (Orbitrap 0 of 114, timsTOF 0 of 96), and on v3 and PXD061306 together it passed on 74 of 82 truth-present
+Orbitrap pairs (the 8 misses: PXD078938 Lys4/Lys8 mixes with few heavy-end features, called by MS1 pairs anyway). On the six heavy-only runs
+Lys4 and Arg6 keep their tag-end calls: enrichment peaks on 0.31-0.42 of 1,563-3,377 heavy-end features (decoys
+0.02-0.04), light partners at decoy level. On the lens set R+10 ends (the A+L alias) are frequent and the check
+fails on all 177 runs (Arg10: 746 enrichment peaks against 771 decoys on 22,387 heavy-end features). **Known limit:**
+in a fully labelled culture every precursor carries a label, so the check confirms labelled precursors, not which
+label; the tag-end share chooses the label (on the Lys4+Arg6 runs the Lys8 and Arg10 checks pass as well, while
+their tag-end shares stay low).
+
+**Held-out test v4 (PREREG-silac-v4, `acceptance/1.17/silac-v4/RESULT-silac-v4.md`; before the MS1 check): Orbitrap
+E1 PASS 27/27, E2 PASS 4/139, E3 FAIL; timsTOF inconclusive; no default change.** E3 failed on two light-only runs
+(by their search) called Lys8 through the tag-end path. The MS1 check is the response; it is tested on fresh data
+under PREREG-silac-v5.
+
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)
 
 Input is the `-delta_out` histogram (0.0005 Da bins, local-max grouped), built whether or not

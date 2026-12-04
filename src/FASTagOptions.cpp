@@ -449,8 +449,9 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "pairs of MS1 isotope envelopes at the MS2 precursors (n x the label mass / charge, "
                         "co-eluting, same shape and ion mobility) with decoy shifts and a call per label; '4' as '3' "
                         "with the charge of a precursor that states none inferred from its MS1 envelope and Arg6 pairs "
-                        "that look like heavy proline made from Arg10 counted apart. Experimental, not validated on "
-                        "held-out data",
+                        "that look like heavy proline made from Arg10 counted apart, and a heavy-only call by tag "
+                        "ends made only with MS1 support (light partners or label-enrichment peaks at the precursors "
+                        "of the heavy-end spectra). Experimental, not validated on held-out data",
                         false, true);
   setValidStrings_("label_format", ListUtils::create<std::string>("1,2,3,4"));
   // 1.14: -label_call_min_tags removed (0 failed its held-out test); 175 is a constant again.

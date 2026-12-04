@@ -15,7 +15,10 @@
 //   8. 1+ precursors are not looked up;
 //   9. the call: pairs, decoy ratio, excess rate, few features, no MS1,
 //      tag-end and y1 checks, and heavy-only by tag ends for an unaliased
-//      label only.
+//      label only;
+//  12. format 4, the MS1 check of a heavy-only call: the enrichment peak one
+//      isotope spacing below a labelled precursor is measured, and a tag-end
+//      call needs light partners or enrichment peaks on its heavy-end features.
 // Synthetic evidence pins the rules; it does not choose a default.
 //
 // Copyright (c) 2026 Oliver Kohlbacher and contributors
@@ -486,6 +489,119 @@ int main()
       check(value(r, "silac3", "status") == "no_call" && value(r, "silac3", "reason") == "no_ms1", "no MS1: no_call no_ms1");
       check(value(r, "ms1pair", "Lys8.call") == "not_assessable", "no MS1: labels not assessable");
       check(value(r, "ms1pair", "format") == "3", "format row");
+    }
+  }
+
+  // 12. Format 4: the MS1 check of a heavy-only (tag-end) call.
+  {
+    // 12a. evaluate(): a Lys8 peptide at 99 % atom purity carries a light-atom form one spacing below (8 % here);
+    // an unlabelled one has nothing there. Both are measured; the decoy (two spacings below) is empty.
+    {
+      const double M = 1500.0;
+      std::vector<Env> envs{{M, 2, 100, 1e6}, {M - SP::C13_DELTA, 2, 100, 0.08e6}, {M + 300.0, 2, 100, 1e6}};
+      const auto ev = find(envs, {query(M, 2, 100), query(M + 300.0, 2, 100)}, s);
+      bool lab = false, plain = false;
+      for (const SP::Evaluated& e : ev)
+      {
+        if (!e.feature) continue;
+        if (std::fabs((e.mono - PROTON) * 2 - M) < 0.01)
+        {
+          lab = e.enr > 0.06 && e.enr < 0.1 && e.enr_corr > 0.9 && e.enr_both >= 3 && e.enr2 < 0.01;
+        }
+        if (std::fabs((e.mono - PROTON) * 2 - (M + 300.0)) < 0.01) plain = e.enr >= 0 && e.enr < 0.001;
+      }
+      check(lab, "enrichment peak of a labelled precursor: about 0.08 of the monoisotopic peak, co-eluting");
+      check(plain, "no enrichment peak on an unlabelled precursor");
+    }
+    // 12b. summarise(): Lys8 heavy only by tag ends, now with the MS1 check (format 4).
+    D::Silac2Call e2;
+    for (int l = 0; l < 4; ++l) e2.labels[static_cast<std::size_t>(l)].call = "not_detected";
+    e2.labels[2].call = "present";
+    e2.labels[2].share = 0.95;
+    e2.labels[2].ci = {0.9, 0.98};
+    const auto sh = SP::shifts(s.decoy_offset);
+    auto lys8_light = [&](int kind) {
+      for (int k = 1; k < SP::NUM_SHIFTS; ++k)
+        if (sh[static_cast<std::size_t>(k)].label == 2 && sh[static_cast<std::size_t>(k)].n == 1 &&
+            sh[static_cast<std::size_t>(k)].sign == -1 && sh[static_cast<std::size_t>(k)].kind == kind)
+          return k;
+      return 0;
+    };
+    // features: 1000, of them `he` with a K+8 tag end; `enr` of those with an enrichment peak, `enr2` with one at M-2,
+    // `partners` with a light partner, `pdec` with a partner at the lower decoy shift
+    auto mk = [&](std::size_t he, std::size_t enr, std::size_t enr2, std::size_t partners, std::size_t pdec) {
+      std::vector<SP::Evaluated> ev;
+      for (std::size_t i = 0; i < 1000; ++i)
+      {
+        SP::Evaluated e;
+        e.feature = true;
+        e.z = 2;
+        e.mono = 400.0 + static_cast<double>(i);
+        e.rt = 100;
+        e.enr = 0.0;
+        e.enr2 = 0.0;
+        if (i < he)
+        {
+          e.heavy = 4u;  // Lys8
+          if (i < enr) { e.enr = 0.1; e.enr_corr = 0.95; e.enr_both = 10; }
+          if (i < enr2) { e.enr2 = 0.1; e.enr2_corr = 0.95; e.enr2_both = 10; }
+          if (i < partners) e.matches.push_back({lys8_light(0), e.mono - 4.0, 1.0, 1.0});
+          if (i < pdec) e.matches.push_back({lys8_light(1), e.mono - 4.0, 1.0, 1.0});
+        }
+        ev.push_back(e);
+      }
+      return ev;
+    };
+    SP::Settings s4;
+    s4.infer_charge = s4.split_pro = s4.heavy_ms1 = true;
+    {
+      const SP::Call c = SP::summarise(mk(100, 45, 3, 0, 0), s4, &e2);
+      check(c.labels[2].he_features == 100 && c.labels[2].he_enr == 45 && c.labels[2].he_enr_decoys == 3,
+            "heavy-end features and their enrichment peaks are counted");
+      check(c.labels[2].ms1_check == "pass" && c.labels[2].call == "present" && c.labels[2].basis == "tag_ends",
+            "45 of 100 heavy-end features with enrichment peaks: MS1 check pass, Lys8 by tag ends");
+    }
+    {
+      const SP::Call c = SP::summarise(mk(100, 0, 0, 0, 0), s4, &e2);
+      check(c.labels[2].ms1_check == "fail" && c.labels[2].call == "not_detected",
+            "no enrichment peak and no light partner: MS1 check fail, no heavy-only call");
+      const SP::Call c3 = SP::summarise(mk(100, 0, 0, 0, 0), s, &e2);
+      check(c3.labels[2].call == "present" && c3.labels[2].basis == "tag_ends" && c3.labels[2].ms1_check.empty(),
+            "format 3 (no heavy_ms1): the tag-end call stands as before, nothing checked");
+    }
+    {
+      const SP::Call c = SP::summarise(mk(19, 19, 0, 19, 0), s4, &e2);
+      check(c.labels[2].ms1_check == "few" && c.labels[2].call == "not_detected", "19 heavy-end features: few, no heavy-only call");
+    }
+    {
+      const SP::Call c = SP::summarise(mk(200, 30, 0, 0, 0), s4, &e2);
+      check(c.labels[2].ms1_check == "fail", "enrichment peaks on 0.15 of the heavy-end features (below 0.2): fail");
+      const SP::Call c2 = SP::summarise(mk(200, 40, 0, 0, 0), s4, &e2);
+      check(c2.labels[2].ms1_check == "pass", "enrichment peaks on 0.2 of the heavy-end features: pass");
+    }
+    {
+      const SP::Call c = SP::summarise(mk(100, 40, 21, 0, 0), s4, &e2);
+      check(c.labels[2].ms1_check == "fail", "40 enrichment peaks against 21 at M-2: below 2 x the decoys, fail");
+    }
+    {
+      const SP::Call c = SP::summarise(mk(100, 0, 0, 25, 2), s4, &e2);
+      check(c.labels[2].he_pairs == 25 && c.labels[2].he_pair_decoys == 1.0 && c.labels[2].ms1_check == "pass" &&
+                c.labels[2].call == "present",
+            "25 heavy-end features with light partners (decoys 1): pass");
+      const SP::Call c2 = SP::summarise(mk(100, 0, 0, 25, 26), s4, &e2);  // decoy mean 13
+      check(c2.labels[2].ms1_check == "fail", "25 light partners against 13 decoy partners: fail");
+    }
+    {
+      // the rows: format 4 reports the check
+      SP::Call c = SP::summarise(mk(100, 45, 3, 0, 0), s4, &e2);
+      c.format = 4;
+      const auto r = SP::rows(c, s4);
+      check(value(r, "ms1pair", "Lys8.ms1_check") == "pass" && value(r, "ms1pair", "Lys8.heavy_ends") == "100" &&
+                value(r, "ms1pair", "Lys8.heavy_enrichment") == "45",
+            "format-4 rows carry the MS1 check");
+      SP::Call c3 = SP::summarise(mk(100, 45, 3, 0, 0), s, &e2);
+      c3.format = 3;
+      check(value(SP::rows(c3, s), "ms1pair", "Lys8.ms1_check").rfind("<missing", 0) == 0, "format-3 rows have no MS1 check row");
     }
   }
 

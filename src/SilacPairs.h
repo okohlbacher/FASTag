@@ -67,6 +67,19 @@
 //     Arg10 pairs had 0.43-0.45 R ends there (heavy MS2 with R+10 ends do not
 //     vote, R+10 being A+L as well; other tags of a spectrum vote too).
 //
+// Format 4 (-label_format 4) adds charge inference, heavy proline set apart
+// from Arg6, and an MS1 check of the heavy-only (tag-end) call: the v4 held-out
+// test (PREREG-silac-v4) saw that path call Lys8 on two runs whose search
+// named no label. A tag-end call now needs, among the de-duplicated features
+// whose MS2 has a tag ending in the label's heavy residue (K+4, R+6, K+8,
+// R+10), at least he_min with a light partner one label shift lower (pairs >=
+// decoy_ratio x the decoy-shift partners), or with an enrichment peak: a
+// 13C/15N/2H label at 98-99 % atom purity leaves one label atom light in 5-10 %
+// of the heavy form, a co-eluting peak one isotope spacing below the
+// monoisotopic one (enr_min..enr_max of it) that an unlabelled peptide does
+// not have; on at least enr_share_min of the heavy-end features measured, and
+// at least decoy_ratio x the features with such a peak two spacings below.
+//
 // Not validated on held-out data. The call constants (Settings) were set on
 // development data (PXD067551, PXD045734); a preregistered test decides
 // whether anything here becomes a default.
@@ -146,6 +159,7 @@ namespace FASTag::SilacPairs
     // share a group, and the MS1 envelope decides (Finder::finish()).
     std::uint32_t group = 0;   ///< > 0: one of the charge candidates of one MS2
     bool inferred = false;     ///< the charge is a candidate, not stated
+    std::uint8_t heavy = 0;    ///< format 4: bit l when a counted tag of the spectrum ends in labels()[l]'s heavy residue
   };
 
   /// The constants. Development values (PXD067551, PXD045734); not fitted on held-out data.
@@ -184,6 +198,14 @@ namespace FASTag::SilacPairs
                                      ///< ratio at that charge (noise, not an isotope); of the rest the largest +1 wins
     bool split_pro = false;          ///< Arg6: pairs that look like heavy proline made from Arg10 are counted apart (pro6);
                                      ///< the median guard of format 3 stays (median of all Arg6-window pairs nearer 6.0138 Da)
+    // ---- format 4 (silac5 track): the MS1 check of the heavy-only tag-end call ----
+    bool heavy_ms1 = false;          ///< a tag-end (heavy-only) call needs MS1 support from the precursors of its heavy-end spectra
+    double enr_min = 0.03;           ///< enrichment peak: the precursor's M-1 isotope >= this x its monoisotopic peak ...
+    double enr_max = 0.3;            ///< ... and <= this (a larger one is another envelope)
+    double enr_share_min = 0.2;      ///< ... on at least this share of the heavy-end features measured (development: heavy
+                                     ///< forms of pairs 0.44, label-free Orbitrap features 0.06; M-2, the decoy, undercounts
+                                     ///< the background: co-eluting envelopes reach M-1 more often than M-2)
+    std::size_t he_min = 20;         ///< heavy-end features with support (light partners or enrichment peaks) before the check passes
   };
 
   /// One shift (index 1..NUM_SHIFTS-1; 0 is the precursor's own envelope).
@@ -233,6 +255,13 @@ namespace FASTag::SilacPairs
     bool inferred = false;    ///< the charge was inferred (and chosen) from the MS1 envelope
     double pmax = 0, half = 0;  ///< larger of the first two isotope sums; sum at the half-spacing position
     double p0 = 0, p1 = 0;      ///< the first two isotope sums (monoisotopic, +1)
+    std::uint8_t heavy = 0;     ///< Query::heavy
+    /// The precursor's own envelope one (enr) and two (enr2, the decoy) isotope spacings below its monoisotopic
+    /// peak, relative to that peak, and their co-elution with it (Pearson over the window's scans, scans with both).
+    /// A label made of 13C, 15N or 2H at 98-99 % atom purity puts 5-10 % of the heavy form one spacing lower
+    /// (one light atom of 6-10); an unlabelled peptide has nothing there. enr < 0: not measured.
+    double enr = -1, enr_corr = 0, enr2 = -1, enr2_corr = 0;
+    std::uint32_t enr_both = 0, enr2_both = 0;
     std::size_t scans = 0;    ///< MS1 scans in its window
     std::vector<Match> matches;
     std::vector<Candidate> candidates;  ///< Settings::keep_candidates only
@@ -344,6 +373,15 @@ namespace FASTag::SilacPairs
     std::string y1_check;           ///< pass, fail (confirm share below Settings::y1_confirm_min), few (below Settings::y1_min)
     std::size_t pro6 = 0;           ///< format 4, Arg6: de-duplicated pairs set apart as heavy proline (Settings::split_pro)
     double shift_median = -1;       ///< median measured mass difference of the pairs (Da); < 0 without pairs
+    // format 4, the MS1 check of a heavy-only (tag-end) call: de-duplicated features whose MS2 has a tag ending in
+    // the label's heavy residue, and how many of them show MS1 support.
+    std::size_t he_features = 0;    ///< heavy-end features
+    std::size_t he_pairs = 0;       ///< ... with a light partner (label shift, one residue, the precursor the heavy form)
+    double he_pair_decoys = 0;      ///< ... with a partner at the decoy shifts (mean of the two)
+    std::size_t he_enr_n = 0;       ///< ... where the enrichment peak and its decoy could be measured
+    std::size_t he_enr = 0;         ///< ... with an enrichment peak one spacing below the monoisotopic peak
+    std::size_t he_enr_decoys = 0;  ///< ... with a peak of that kind two spacings below (the decoy)
+    std::string ms1_check;          ///< pass, fail, few (format 4 heavy_ms1 only; else "")
     std::string call;               ///< present, not_detected, not_assessable
     std::string basis;              ///< ms1_pairs, tag_ends (heavy only), or "-"
     std::string reason;             ///< not_assessable: no_ms1, few_features, pro_conversion (Arg6 next to Arg10); else ""
@@ -400,4 +438,15 @@ namespace FASTag::SilacPairs
     @return false when the file cannot be written.
   */
   bool dump(const std::string& path, const std::vector<Evaluated>& ev, const Settings& s);
+
+  /**
+    @brief Development dump: one TSV row per feature (FASTAG_SILAC4_FEATURES): its tag ends, heavy ends, enrichment
+    measures and label-shift partners.
+
+    @param[in] path File to write.
+    @param[in] ev The evaluations.
+    @param[in] s Settings.
+    @return false when the file cannot be written.
+  */
+  bool dumpFeatures(const std::string& path, const std::vector<Evaluated>& ev, const Settings& s);
 }

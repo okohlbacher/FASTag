@@ -151,6 +151,7 @@ namespace FASTag::SilacPairs
     e.y1 = q.y1;
     e.group = q.group;
     e.inferred = q.inferred;
+    e.heavy = q.heavy;
     e.half = a.half;
     e.scans = a.scans;
     e.mono = q.mz;
@@ -195,6 +196,29 @@ namespace FASTag::SilacPairs
     if (peak < s.peak_ratio) return e;
     e.feature = true;
     e.mono = q.mz + r * C13_DELTA / z;
+    // Enrichment peak (format 4, the MS1 check of a heavy-only call): the precursor's own envelope one spacing below
+    // the monoisotopic peak (one light atom in a 13C/15N/2H label) and, as its decoy, two spacings below.
+    if (r - 2 >= ISO_LO && P0 > 0)
+    {
+      const std::size_t j0 = static_cast<std::size_t>(r - ISO_LO);
+      auto coelute = [&](std::size_t j, double& corr, std::uint32_t& both) {
+        double sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+        both = 0;
+        for (const auto& v : a.x)
+        {
+          const double x = v[j0], y = v[j];
+          sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+          if (x > 0 && y > 0) ++both;
+        }
+        const double n = static_cast<double>(a.x.size());
+        const double den = std::sqrt(std::max(0.0, n * sxx - sx * sx) * std::max(0.0, n * syy - sy * sy));
+        corr = den > 0 ? (n * sxy - sx * sy) / den : 0.0;
+      };
+      e.enr = Pm / P0;
+      e.enr2 = Y(0, r - 2) / P0;
+      coelute(j0 - 1, e.enr_corr, e.enr_both);
+      coelute(j0 - 2, e.enr2_corr, e.enr2_both);
+    }
     const double M = (e.mono - PROTON) * z;
     const double n_sc = static_cast<double>(a.scans);
     const double Sx = a.sy[0][js], Sxx = a.syy[0][js];
@@ -328,7 +352,8 @@ namespace FASTag::SilacPairs
       if (a.im != b.im) return a.im < b.im;
       if (a.ends != b.ends) return a.ends < b.ends;
       if (a.y1 != b.y1) return a.y1 < b.y1;
-      return a.group < b.group;
+      if (a.group != b.group) return a.group < b.group;
+      return a.heavy < b.heavy;
     });
     averagineTable();  // built once, before any parallel use
   }
@@ -531,8 +556,9 @@ namespace FASTag::SilacPairs
     std::vector<Item> feats;
     for (std::size_t i = 0; i < ev.size(); ++i)
       if (ev[i].feature) feats.push_back(Item{ev[i].mono, ev[i].rt, ev[i].im, ev[i].z, i});
+    const auto feat_rep = dedupe(feats, s);
     {
-      const auto rep = dedupe(feats, s);
+      const auto& rep = feat_rep;
       for (std::size_t i = 0; i < rep.size(); ++i)
         if (rep[i] == i)
         {
@@ -646,6 +672,59 @@ namespace FASTag::SilacPairs
         L.ci = Digest::wilson(L.pairs, c.features);
       }
       L.heavy_fraction = tsum > 0 ? hsum / tsum : -1.0;
+      // Format 4: the MS1 check of a heavy-only call. The de-duplicated features whose MS2 has a tag ending in the
+      // label's heavy residue; per feature (any of its duplicates): a light partner at the label shift (the
+      // precursor the heavy form), or at a decoy shift; an enrichment peak one spacing below the monoisotopic peak,
+      // or two below (its decoy). Peaks count at enr_min..enr_max of the monoisotopic peak, co-eluting with it.
+      if (s.heavy_ms1)
+      {
+        const std::uint8_t bit = static_cast<std::uint8_t>(1u << l);
+        auto enr_hit = [&](double r, double corr, std::uint32_t both) {
+          return r >= s.enr_min && r <= s.enr_max && corr >= s.corr_min && both >= static_cast<std::uint32_t>(s.scans_min);
+        };
+        // per kept feature: heavy end, light partner, decoy partner (lower, upper), measured, enrichment, its decoy
+        std::vector<std::array<char, 7>> per(feats.size(), std::array<char, 7>{});
+        for (std::size_t i = 0; i < feats.size(); ++i)
+        {
+          const Evaluated& e = ev[feats[i].src];
+          auto& f = per[feat_rep[i]];
+          if (e.heavy & bit) f[0] = 1;
+          for (const Match& m : e.matches)
+          {
+            const Shift& sf = sh[static_cast<std::size_t>(m.shift)];
+            if (sf.label != l || sf.n != 1 || sf.sign > 0) continue;
+            if (s.split_pro && l == 1 && proLike(e, m, sf, sh)) continue;
+            f[static_cast<std::size_t>(1 + sf.kind)] = 1;
+          }
+          if (e.enr >= 0)
+          {
+            f[4] = 1;
+            if (enr_hit(e.enr, e.enr_corr, e.enr_both)) f[5] = 1;
+            if (enr_hit(e.enr2, e.enr2_corr, e.enr2_both)) f[6] = 1;
+          }
+        }
+        std::size_t d_lo = 0, d_hi = 0;
+        for (std::size_t i = 0; i < feats.size(); ++i)
+        {
+          if (feat_rep[i] != i || !per[i][0]) continue;
+          const auto& f = per[i];
+          ++L.he_features;
+          L.he_pairs += f[1] ? 1 : 0;
+          d_lo += f[2] ? 1 : 0;
+          d_hi += f[3] ? 1 : 0;
+          L.he_enr_n += f[4] ? 1 : 0;
+          L.he_enr += f[5] ? 1 : 0;
+          L.he_enr_decoys += f[6] ? 1 : 0;
+        }
+        L.he_pair_decoys = static_cast<double>(d_lo + d_hi) / 2.0;
+        auto beats = [&](std::size_t hits, double decoys) {
+          return hits >= s.he_min && static_cast<double>(hits) >= s.decoy_ratio * std::max(1.0, decoys);
+        };
+        const bool by_pairs = beats(L.he_pairs, L.he_pair_decoys);
+        const bool by_enr = beats(L.he_enr, static_cast<double>(L.he_enr_decoys)) &&
+                            static_cast<double>(L.he_enr) >= s.enr_share_min * static_cast<double>(L.he_enr_n);
+        L.ms1_check = L.he_features < s.he_min ? "few" : (by_pairs || by_enr) ? "pass" : "fail";
+      }
       // The call.
       const std::size_t ends_n = L.ends_agree + L.ends_other;
       L.ends_check = ends_n < s.ends_min ? "few"
@@ -668,7 +747,8 @@ namespace FASTag::SilacPairs
       {
         L.call = "not_detected";
         L.basis = "-";
-        if (ends && L.y1_check != "fail")
+        // format 4: a heavy-only call needs MS1 support (heavy_ms1: ms1_check pass)
+        if (ends && L.y1_check != "fail" && (!s.heavy_ms1 || L.ms1_check == "pass"))
         {
           const Digest::Silac2Label& E = ends->labels[static_cast<std::size_t>(l)];
           if (E.alias.empty() && E.call == "present" && E.share >= s.ends_share_min && E.ci[0] >= s.ends_ci_low_min)
@@ -806,13 +886,40 @@ namespace FASTag::SilacPairs
           : L.y1_check == "pass" ? "At least " + g(s.y1_confirm_min) + " of them show the heavy y1."
           : L.y1_check == "fail" ? "Fewer than " + g(s.y1_confirm_min) + " of them show the heavy y1: the heavy forms are not " + L.name + "-labelled."
                                  : "Not checked.");
+      if (c.format == 4 && s.heavy_ms1)
+      {
+        const std::string H = u(L.he_features);
+        add("ms1pair", L.name + ".heavy_ends", H, F,
+            H + " features were fragmented into MS2 with a tag ending in " + L.name + "'s heavy residue.");
+        add("ms1pair", L.name + ".heavy_light_partner", u(L.he_pairs), H,
+            u(L.he_pairs) + " of them have a light partner " + g(lab.delta, 7) + " Da lower; the decoy shifts give " +
+                g(L.he_pair_decoys, 4) + " on average.");
+        add("ms1pair", L.name + ".heavy_light_decoys", num(L.he_pair_decoys), H,
+            "The decoy shifts give " + g(L.he_pair_decoys, 4) + " heavy-end features with a partner on average.");
+        add("ms1pair", L.name + ".heavy_enrichment", u(L.he_enr), u(L.he_enr_n),
+            u(L.he_enr) + " of the " + u(L.he_enr_n) + " heavy-end features measured there show an enrichment peak one isotope spacing below "
+            "the monoisotopic peak (" + g(s.enr_min) + "-" + g(s.enr_max) + " of it, co-eluting): a label atom that is not heavy.");
+        add("ms1pair", L.name + ".heavy_enrichment_decoys", u(L.he_enr_decoys), u(L.he_enr_n),
+            u(L.he_enr_decoys) + " show such a peak two spacings below (the decoy).");
+        add("ms1pair", L.name + ".ms1_check", L.ms1_check.empty() ? "-" : L.ms1_check, H,
+            L.ms1_check == "few"    ? "Fewer than " + u(s.he_min) + " heavy-end features: a heavy-only call by tag ends is not made."
+            : L.ms1_check == "pass" ? "At least " + u(s.he_min) + " heavy-end features have light partners or enrichment peaks (the "
+                                          "peaks on at least " + g(s.enr_share_min) + " of them), at least " + g(s.decoy_ratio) +
+                                          " x their decoys: MS1 supports a heavy-only call."
+            : L.ms1_check == "fail" ? "The heavy-end features show neither light partners nor enrichment peaks above " + g(s.decoy_ratio) +
+                                          " x their decoys (peaks on at least " + g(s.enr_share_min) +
+                                          " of them): a heavy-only call by tag ends is not made."
+                                    : "Not checked.");
+      }
       std::string d;
       if (L.call == "present" && L.basis == "ms1_pairs")
         d = L.name + " is present: " + u(L.pairs) + " pairs (at least " + u(s.pairs_min) + "), at least " + g(s.decoy_ratio) +
             " x the decoys, excess rate at least " + g(s.rate_min) + ".";
       else if (L.call == "present")
-        d = L.name + " is present by its tag ends alone (share at least " + g(s.ends_share_min) +
-            ", format 2): a heavy-only run has no light partners.";
+        d = s.heavy_ms1 ? L.name + " is present by its tag ends (share at least " + g(s.ends_share_min) +
+                              ", format 2), with MS1 support (ms1_check): a heavy-only run has no light partners."
+                        : L.name + " is present by its tag ends alone (share at least " + g(s.ends_share_min) +
+                              ", format 2): a heavy-only run has no light partners.";
       else if (L.call == "not_detected")
         d = L.y1_check == "fail"     ? L.name + " is not detected: the heavy forms' MS2 do not show the heavy y1."
                                    : L.name + " is not detected: the pairs do not reach the minimum count, decoy ratio or excess rate.";
@@ -872,6 +979,32 @@ namespace FASTag::SilacPairs
                       [&] { for (const Match& m : e.matches) if (m.shift == c.shift) return m.measured; return 0.0; }());
         o << b;
       }
+    }
+    return static_cast<bool>(o);
+  }
+
+  bool dumpFeatures(const std::string& path, const std::vector<Evaluated>& ev, const Settings& s)
+  {
+    std::ofstream o(path);
+    if (!o) return false;
+    const auto sh = shifts(s.decoy_offset);
+    o << "rt\tmono\tz\tim\tends\theavy\ty1\tinferred\tp0\tp1\tenr\tenr_corr\tenr_both\tenr2\tenr2_corr\tenr2_both\tmatches\n";
+    char b[512];
+    for (const Evaluated& e : ev)
+    {
+      if (!e.feature) continue;
+      std::string m;
+      for (const Match& x : e.matches)
+      {
+        const Shift& sf = sh[static_cast<std::size_t>(x.shift)];
+        if (!m.empty()) m += ',';
+        m += std::string(labels()[static_cast<std::size_t>(sf.label)].name) + ':' + std::to_string(sf.n) + ':' +
+             (sf.sign > 0 ? '+' : '-') + ':' + std::to_string(sf.kind);
+      }
+      std::snprintf(b, sizeof b, "%.3f\t%.6f\t%d\t%.4f\t%u\t%u\t%u\t%d\t%.6g\t%.6g\t%.5g\t%.4f\t%u\t%.5g\t%.4f\t%u\t", e.rt, e.mono,
+                    e.z, e.im, static_cast<unsigned>(e.ends), static_cast<unsigned>(e.heavy), static_cast<unsigned>(e.y1),
+                    e.inferred ? 1 : 0, e.p0, e.p1, e.enr, e.enr_corr, e.enr_both, e.enr2, e.enr2_corr, e.enr2_both);
+      o << b << (m.empty() ? "-" : m) << '\n';
     }
     return static_cast<bool>(o);
   }
