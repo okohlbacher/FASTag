@@ -498,8 +498,10 @@ int main()
     // an unlabelled one has nothing there. Both are measured; the decoy (two spacings below) is empty.
     {
       const double M = 1500.0;
+      SP::Settings s4e = s;
+      s4e.heavy_ms1 = true;
       std::vector<Env> envs{{M, 2, 100, 1e6}, {M - SP::C13_DELTA, 2, 100, 0.08e6}, {M + 300.0, 2, 100, 1e6}};
-      const auto ev = find(envs, {query(M, 2, 100), query(M + 300.0, 2, 100)}, s);
+      const auto ev = find(envs, {query(M, 2, 100), query(M + 300.0, 2, 100)}, s4e);
       bool lab = false, plain = false;
       for (const SP::Evaluated& e : ev)
       {
@@ -512,6 +514,14 @@ int main()
       }
       check(lab, "enrichment peak of a labelled precursor: about 0.08 of the monoisotopic peak, co-eluting");
       check(plain, "no enrichment peak on an unlabelled precursor");
+      // the precursor stated one isotope above its monoisotopic peak (r = -1): measured below the true mono
+      const auto ev1 = find(envs, {query(M + SP::C13_DELTA, 2, 100)}, s4e);
+      check(!ev1.empty() && ev1[0].feature && std::fabs((ev1[0].mono - PROTON) * 2 - M) < 0.01 && ev1[0].enr > 0.06 &&
+                ev1[0].enr < 0.1 && ev1[0].enr2 < 0.01,
+            "r = -1: the enrichment peak is measured below the corrected monoisotopic peak");
+      // formats 1-3 do not compute it
+      const auto ev3 = find(envs, {query(M, 2, 100)}, s);
+      check(!ev3.empty() && ev3[0].feature && ev3[0].enr < 0, "format 3: the enrichment peak is not measured");
     }
     // 12b. summarise(): Lys8 heavy only by tag ends, now with the MS1 check (format 4).
     D::Silac2Call e2;
@@ -590,6 +600,74 @@ int main()
             "25 heavy-end features with light partners (decoys 1): pass");
       const SP::Call c2 = SP::summarise(mk(100, 0, 0, 25, 26), s4, &e2);  // decoy mean 13
       check(c2.labels[2].ms1_check == "fail", "25 light partners against 13 decoy partners: fail");
+    }
+    {
+      // a light partner at the upper decoy shift counts as a decoy as well (mean of the two kinds)
+      auto lys8_upper = lys8_light(2);
+      std::vector<SP::Evaluated> ev = mk(100, 0, 0, 25, 0);
+      for (std::size_t i = 0; i < 26; ++i) ev[i].matches.push_back({lys8_upper, ev[i].mono - 4.0, 1.0, 1.0});
+      const SP::Call c = SP::summarise(ev, s4, &e2);
+      check(c.labels[2].he_pair_decoys == 13.0 && c.labels[2].ms1_check == "fail", "26 upper-decoy partners: decoys 13, 25 partners fail");
+    }
+    {
+      // not measured (enr < 0) is out of the share's denominator: 30 peaks of 100 measured pass, of 200 they would not
+      std::vector<SP::Evaluated> ev = mk(200, 30, 0, 0, 0);
+      for (std::size_t i = 100; i < 200; ++i) ev[i].enr = ev[i].enr2 = -1;
+      const SP::Call c = SP::summarise(ev, s4, &e2);
+      check(c.labels[2].he_enr_n == 100 && c.labels[2].he_enr == 30 && c.labels[2].ms1_check == "pass",
+            "unmeasured heavy-end features are not in the denominator of the enrichment share");
+    }
+    {
+      // duplicates (two MS2 of one peptide) merge into one feature: the heavy end of one, the enrichment peak of the other
+      std::vector<SP::Evaluated> ev;
+      for (std::size_t i = 0; i < 1000; ++i)
+      {
+        SP::Evaluated e;
+        e.feature = true;
+        e.z = 2;
+        e.mono = 400.0 + static_cast<double>(i);
+        e.rt = 100;
+        e.enr = e.enr2 = 0.0;
+        ev.push_back(e);
+      }
+      for (std::size_t i = 0; i < 30; ++i)
+      {
+        ev[i].heavy = 4u;
+        SP::Evaluated d = ev[i];
+        d.heavy = 0;
+        d.rt = 110;
+        d.enr = 0.1; d.enr_corr = 0.95; d.enr_both = 10;
+        ev.push_back(d);
+      }
+      const SP::Call c = SP::summarise(ev, s4, &e2);
+      check(c.features == 1000 && c.labels[2].he_features == 30 && c.labels[2].he_enr == 30 && c.labels[2].ms1_check == "pass",
+            "duplicates merge: heavy end and enrichment peak from two MS2 of one feature count once, together");
+    }
+    {
+      // a heavy-only call supported by light partners while the MS1-pair call itself fails (rate below 0.005)
+      std::vector<SP::Evaluated> ev = mk(100, 0, 0, 25, 0);
+      for (std::size_t i = 1000; i < 10000; ++i)
+      {
+        SP::Evaluated e;
+        e.feature = true;
+        e.z = 2;
+        e.mono = 400.0 + static_cast<double>(i);
+        e.rt = 100;
+        ev.push_back(e);
+      }
+      const SP::Call c = SP::summarise(ev, s4, &e2);
+      check(c.labels[2].ms1_check == "pass" && c.labels[2].call == "present" && c.labels[2].basis == "tag_ends",
+            "light partners carry the MS1 check; the call is by tag ends (MS1 pairs alone fail on the rate)");
+    }
+    {
+      // the description says why a tag-end call was not made
+      SP::Call c = SP::summarise(mk(100, 0, 0, 0, 0), s4, &e2);
+      c.format = 4;
+      const auto r = SP::rows(c, s4);
+      bool said = false;
+      for (const D::Row& x : r)
+        if (x.section == "ms1pair" && x.key == "Lys8.call") said = x.description.find("no MS1 support") != std::string::npos;
+      check(c.labels[2].ends_unsupported && said, "not detected: the description names the missing MS1 support");
     }
     {
       // the rows: format 4 reports the check

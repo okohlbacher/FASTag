@@ -5589,7 +5589,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         else if (k == "enr_max") st.enr_max = v;
         else if (k == "enr_share_min") st.enr_share_min = v;
         else if (k == "he_min") st.he_min = static_cast<std::size_t>(v);
-        else if (k == "heavy_ms1") st.heavy_ms1 = v != 0;
         else OPENMS_LOG_WARN << "FASTAG_SILAC3_SET: unknown key " << k << std::endl;
       }
     }

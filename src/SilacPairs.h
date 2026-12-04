@@ -382,6 +382,7 @@ namespace FASTag::SilacPairs
     std::size_t he_enr = 0;         ///< ... with an enrichment peak one spacing below the monoisotopic peak
     std::size_t he_enr_decoys = 0;  ///< ... with a peak of that kind two spacings below (the decoy)
     std::string ms1_check;          ///< pass, fail, few (format 4 heavy_ms1 only; else "")
+    bool ends_unsupported = false;  ///< format 4: the tag ends alone would call it heavy only; the MS1 check did not pass
     std::string call;               ///< present, not_detected, not_assessable
     std::string basis;              ///< ms1_pairs, tag_ends (heavy only), or "-"
     std::string reason;             ///< not_assessable: no_ms1, few_features, pro_conversion (Arg6 next to Arg10); else ""
@@ -440,8 +441,8 @@ namespace FASTag::SilacPairs
   bool dump(const std::string& path, const std::vector<Evaluated>& ev, const Settings& s);
 
   /**
-    @brief Development dump: one TSV row per feature (FASTAG_SILAC4_FEATURES): its tag ends, heavy ends, enrichment
-    measures and label-shift partners.
+    @brief Development dump: one TSV row per evaluated feature, before de-duplication (FASTAG_SILAC4_FEATURES): its tag
+    ends, heavy ends, enrichment measures (format 4 only; -1 otherwise) and label-shift partners.
 
     @param[in] path File to write.
     @param[in] ev The evaluations.
