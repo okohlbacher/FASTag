@@ -213,6 +213,14 @@ int main()
     q.frag_tol = ppm ? 20 : 0.5;
     fuzz(ppm ? "20 ppm gaps ext" : "0.5 Da gaps ext", q, 200, 4, true, 12, {1e-4, 0.01, 1, 100});
   }
+  // -extension_da_stop (#151): an extension that stops early stays inside the
+  // bound's envelope (it is a prefix of the unstopped walk).
+  {
+    FASTag::Param q;
+    q.tag_length = 3; q.max_gaps = 1; q.max_extension = 2; q.max_tag_count = 0; q.tol_ppm = false;
+    q.frag_tol = 0.5; q.extension_da_stop = true;
+    fuzz("0.5 Da gaps ext da_stop", q, 200, 4, true, 12, {1e-4, 0.01, 1, 100});
+  }
 
   // -gap_groups on: a full spelling budget admits the rest of an isobaric group,
   // so the graph's stored spelling count (gspell, Reach) must count it too.

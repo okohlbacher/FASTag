@@ -85,8 +85,8 @@ GENUS="562:561,28901:590,1280:1279,4932:4930,1313:1301"
 TAX=(-taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
 # -subsume_tags off: the species evidence counts every row, and the recount
 # reads them off -out, so -out must hold every row.
-COMMON=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm
-        -max_evalue 0 -max_tags 200 -subsume_tags off -gaps_da on)   # -gaps_da on: the ITMS fixture is tagged at 0.5 Da; references made with gaps
+COMMON=(-in "$IN" -tag_length 7 -extension 1 -extension_da_stop off -fragment_tolerance 600 -fragment_tolerance_unit ppm
+        -max_evalue 0 -max_tags 200 -subsume_tags off -gaps_da on)   # -gaps_da on, -extension_da_stop off: the ITMS fixture is tagged at 0.5 Da; references made with gaps and the greedy extension (#151)
 export FASTAG_TAXONOMY_DIR="$TAXDIR"
 export FASTAG_FULL_PRECISION=1
 
@@ -202,7 +202,7 @@ done
 # at most forward + that predicted gain.
 # -gaps_da on: the bound of 2 was set with gaps at the fixture's 0.5 Da (ITMS); with -gaps_da off (the default
 # since gaps-da) more ungapped tags pass the cutoff and genus 1279 gains 3.
-LIGHT=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm -subsume_tags off -gaps_da on)
+LIGHT=(-in "$IN" -tag_length 7 -extension 1 -extension_da_stop off -fragment_tolerance 600 -fragment_tolerance_unit ppm -subsume_tags off -gaps_da on)
 run light "${LIGHT[@]}" -species "${TAX[@]}" -threads 2 || { cat "$TMP/light.log" >&2; fail "default-cutoff run"; }
 run light_both "${LIGHT[@]}" -species "${TAX[@]}" -species_orientation both -threads 2 \
   || { cat "$TMP/light_both.log" >&2; fail "default-cutoff both run"; }

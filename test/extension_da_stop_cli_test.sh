@@ -5,7 +5,8 @@
 # score_identity_test through tools/baseline_compat.sh).
 #   extension_da_stop_cli_test.sh <FASTag> <Ecoli_MS2_small.mzML (ion-trap MS2)>
 set -u
-BIN=$1; IN=$2
+abs() { (cd "$(dirname "$1")" && printf '%s/%s\n' "$(pwd)" "$(basename "$1")"); }
+BIN=$(abs "$1"); IN=$(abs "$2")
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-ext-da-stop.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
@@ -42,6 +43,21 @@ awk -v a="$mon" -v b="$moff" 'BEGIN { exit !(a < b) }' || fail "mean tag length 
 awk -F'\t' 'FNR == 1 { for (i = 1; i <= NF; i++) if ($i == "length") c = i; next }
   NR == FNR { if ($c > mx[$1]) mx[$1] = $c; next } $c > mx[$1] { bad++ } END { exit bad > 0 }' \
   "$TMP/an6_off/t.tsv" "$TMP/an6_on/t.tsv" || fail "with the stop a tag is longer than any without it in its spectrum"
+# The shortlist recipe's implicit -extension 6 keeps the extension of 1.19.0 (off) unless the option is given:
+# its tags and shortlist equal an explicit off, and an explicit on still acts.
+DB=$(dirname "$IN")/Ecoli_MS2_small.fasta
+[ -s "$DB" ] || fail "no $DB beside the input"
+sl() { local d=$TMP/$1; shift; mkdir -p "$d"
+  ( cd "$d" && FASTAG_FULL_PRECISION=1 "$BIN" -in "$IN" -recon_fasta "$DB" -out t.tsv -shortlist_out sl.tsv -threads 2 -no_progress "$@" \
+      > log 2>&1 ) || { cat "$d/log" >&2; fail "shortlist run $*"; }; }
+sl sl_def
+sl sl_off -extension_da_stop off
+sl sl_on -extension_da_stop on
+for f in t.tsv sl.tsv; do
+  cmp -s "$TMP/sl_def/$f" "$TMP/sl_off/$f" || fail "shortlist recipe: $f differs from an explicit -extension_da_stop off"
+done
+cmp -s "$TMP/sl_def/t.tsv" "$TMP/sl_on/t.tsv" && fail "shortlist recipe: an explicit -extension_da_stop on changed nothing"
+grep -q -- "-extension_da_stop" "$TMP/sl_def/sl.tsv" && fail "shortlist recipe: the header names -extension_da_stop (1.19.0's header must stay)"
 # A value other than on/off is refused.
 "$BIN" -in "$IN" -out "$TMP/x.tsv" -extension_da_stop maybe -no_progress > "$TMP/bad.log" 2>&1 && fail "-extension_da_stop maybe accepted"
-echo "extension_da_stop_cli_test: no change without -extension or at ppm; default on; at 0.5 Da mean tag length $moff -> $mon"
+echo "extension_da_stop_cli_test: no change without -extension, at ppm or in the shortlist recipe; default on; at 0.5 Da mean tag length $moff -> $mon"

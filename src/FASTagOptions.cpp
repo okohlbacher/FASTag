@@ -103,9 +103,11 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setMaxInt_("extension", (FASTag::MAX_FILTER_LEN - 1) / 2);
   registerStringOption_("extension_da_stop", "<on|off>", FASTag::Cli::EXTENSION_DA_STOP,
                         "With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a "
-                        "tag at a step that more than one peak or residue mass fits within the tolerance, or "
-                        "whose peak has no complementary ion. off appends the closest fit, as 1.19.0 and earlier, "
-                        "which at 0.5 Da mostly appends wrong residues; ppm MS2 are not affected", false, true);
+                        "tag at a step that more than one residue mass fits within the tolerance (each residue "
+                        "reaching its nearest peak), or whose peak has no complementary ion. off appends the "
+                        "closest fit, as 1.19.0 and earlier, which at 0.5 Da mostly appends wrong residues; ppm "
+                        "MS2 are not affected. The shortlist recipe's implicit -extension 6 keeps off unless "
+                        "this option is given", false, true);
   setValidStrings_("extension_da_stop", ListUtils::create<std::string>("on,off"));
   registerIntOption_("gaps", "<n>", FASTag::Cli::GAPS,
                      "Allow a tag to cross one missing peak, spelling the two "

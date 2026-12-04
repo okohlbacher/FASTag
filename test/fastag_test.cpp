@@ -1156,6 +1156,10 @@ int main()
   //       (a) is the complement rule at work, not a walk that never gets there;
   //   (b) two decoys, y1 - A and y1 - S, each with its complement: the step
   //       is ambiguous and the stop reaches neither;
+  //   (e) one decoy between L and N (0.96 Da apart, each within 0.5 Da),
+  //       with its complement: one peak, two residue masses -- ambiguous by
+  //       mass alone (K and Q are no fixture: at 0.5 Da the alphabet keeps
+  //       one of them);
   //   (c) a ppm tolerance ignores the switch; (d) the clean ladder extends.
   // A ladder rich in G and A (VGAHAGEYGAEALER) is no fixture for this: at 0.5
   // Da its two-residue steps read as one residue (GA as K/Q), and the stop
@@ -1215,6 +1219,13 @@ int main()
     CHECK(bg.decoy > b0.decoy, "(b) the greedy walk should reach a decoy (%d vs %d seeds)", bg.decoy, b0.decoy);
     CHECK(bs.ext > 0 && bs.decoy == b0.decoy, "(b) with the stop: %d tags reach a decoy, seeds %d (%d extended)",
           bs.decoy, b0.decoy, bs.ext);
+    // (e) one peak, two residue masses (L and N both fit it)
+    const double dKQ = y1 - 0.5 * (res('L') + res('N'));
+    const MSSpectrum e = with({dKQ, compl1(dKQ)});
+    const Count eg = count(e, da, tda, {dKQ}), es = count(e, da_stop, tst, {dKQ}), e0 = count(e, seeds, tse, {dKQ});
+    CHECK(eg.decoy > e0.decoy, "(e) the greedy walk should reach the L/N decoy (%d vs %d seeds)", eg.decoy, e0.decoy);
+    CHECK(es.ext > 0 && es.decoy == e0.decoy, "(e) with the stop: %d tags reach the L/N decoy, seeds %d (%d extended)",
+          es.decoy, e0.decoy, es.ext);
     // (c) ppm: the switch changes nothing
     FASTag::Param pp; pp.frag_tol = 20; pp.tol_ppm = true; pp.complement_tol = 20; pp.max_extension = 6;
     FASTag::Param pps = pp; pps.extension_da_stop = true;
@@ -1227,8 +1238,10 @@ int main()
     const Count dl = count(ladder, da_stop, tst, {});
     CHECK(dl.ext > 0 && dl.maxlen > 3, "(d) clean ladder: %d extended, max length %zu", dl.ext, dl.maxlen);
     std::printf("24. Da extension stop: tags through a decoy, greedy -> stop (seeds): %d -> %d (%d) without a "
-                "complement, %d (%d) with one; ambiguous %d -> %d (%d); ppm unchanged; clean ladder to length %zu\n",
-                ag.decoy, as.decoy, a0.decoy, acs.decoy, ac0.decoy, bg.decoy, bs.decoy, b0.decoy, dl.maxlen);
+                "complement, %d (%d) with one; ambiguous %d -> %d (%d), one peak two masses %d -> %d (%d); ppm "
+                "unchanged; clean ladder to length %zu\n",
+                ag.decoy, as.decoy, a0.decoy, acs.decoy, ac0.decoy, bg.decoy, bs.decoy, b0.decoy, eg.decoy, es.decoy,
+                e0.decoy, dl.maxlen);
   }
 
   std::printf(failures ? "\n%d FAILURES\n" : "\nall checks passed\n", failures);
