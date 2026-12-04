@@ -938,6 +938,19 @@
       "toppAdvanced": true
     },
     {
+      "name": "label_format",
+      "type": "string",
+      "default": "1",
+      "description": "Format of -label_out: '1' (1.16) or '2', which appends the y1-anchored and reversed-b routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L) and a call per SILAC label (Lys4, Arg6, Lys8, Arg10) with a Wilson 95% interval; '3' appends to that SILAC pairs of MS1 isotope envelopes at the MS2 precursors (n x the label mass / charge, co-eluting, same shape and ion mobility) with decoy shifts and a call per label. Experimental, not validated on held-out data",
+      "required": false,
+      "toppAdvanced": true,
+      "choices": [
+        "1",
+        "2",
+        "3"
+      ]
+    },
+    {
       "name": "label_out",
       "type": "output-file",
       "default": "",
@@ -1197,6 +1210,37 @@
       "toppAdvanced": false
     },
     {
+      "name": "qc_merge",
+      "type": "string-list",
+      "default": [],
+      "description": "Combine the run QC of several runs: read these mzQC files (e.g. FASTag's -qc_out <name>.mzQC) and write -qc_merge_out and/or -qc_merge_tsv; tags nothing, needs no -in or -out. At least two runs; each run once",
+      "required": false,
+      "toppAdvanced": false,
+      "itemType": "input-file"
+    },
+    {
+      "name": "qc_merge_out",
+      "type": "output-file",
+      "default": "",
+      "description": "With -qc_merge: one mzQC file with every run's runQuality as read and a setQuality with the five-number summary (min, Q1, median, Q3, max) across the runs of each PSI-MS metric that is a single number",
+      "required": false,
+      "toppAdvanced": false,
+      "formats": [
+        "mzqc"
+      ]
+    },
+    {
+      "name": "qc_merge_tsv",
+      "type": "output-file",
+      "default": "",
+      "description": "With -qc_merge: a comparison table, one row per summarised metric (accession, name, unit), one column per run, then n, min, q1, median, q3 and max",
+      "required": false,
+      "toppAdvanced": false,
+      "formats": [
+        "tsv"
+      ]
+    },
+    {
       "name": "qc_out",
       "type": "output-file",
       "default": "",
@@ -1205,6 +1249,44 @@
       "toppAdvanced": false,
       "formats": [
         "tsv",
+        "mzqc"
+      ]
+    },
+    {
+      "name": "qc_psm_calibration",
+      "type": "input-file",
+      "default": "",
+      "description": "With -qc_out: the PSM estimate from this calibration table instead of the shipped one (implies -qc_psm_estimate; a table with p_sparse is a v2 table), e.g. one made by tools/psm_anchor.py from a few searched runs of the same lab and instrument: the shipped level does not carry over between labs. TSV only (not in an .mzQC report)",
+      "required": false,
+      "toppAdvanced": true,
+      "formats": [
+        "tsv"
+      ]
+    },
+    {
+      "name": "qc_psm_estimate",
+      "type": "bool",
+      "default": "false",
+      "description": "With -qc_out: also estimate the identified MS2 (two-bin: tagged and untagged MS2 times the identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped development calibration) with a 90 % interval. Not validated yet: a planning figure",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
+      "name": "qc_psm_estimate_v2",
+      "type": "bool",
+      "default": "false",
+      "description": "With -qc_out: the PSM estimate v2 instead (implies -qc_psm_estimate): MS2 with fewer than 15 peaks get their own identification rate (0), and a run whose tag yield (of the other MS2) lies far below its class's development range (no fragment signal) is reported as qc_failure instead of a number. Development calibration, not validated: a planning figure; the level does not carry over between labs (anchor it with -qc_psm_calibration)",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
+      "name": "qc_read",
+      "type": "input-file",
+      "default": "",
+      "description": "Print the run QC of this mzQC file (one runQuality) as the rows of the -qc_out TSV that its PSI-MS metrics give back, and exit (the desktop app reads .mzQC reports with it); needs no -in or -out",
+      "required": false,
+      "toppAdvanced": true,
+      "formats": [
         "mzqc"
       ]
     },
@@ -1233,6 +1315,22 @@
         "mzid",
         "mzTab"
       ]
+    },
+    {
+      "name": "recon_loc_detail",
+      "type": "bool",
+      "default": "false",
+      "description": "With -recon_localize: also append loc_evidence (loc_score less the best score of any other site of the region: 0 on a tie or a one-residue region) and loc_sites (every site sharing loc_score, residue + 1-based protein position, ';'-separated, the first = loc_site) to -recon_out. Same b/y ion/charge count as loc_score",
+      "required": false,
+      "toppAdvanced": true
+    },
+    {
+      "name": "recon_loc_neutral_loss",
+      "type": "bool",
+      "default": "false",
+      "description": "With -recon_localize: a phosphorylation gap (+79.966 Da within -fragment_tolerance of its flank) also counts, for a site on S or T, each b/y ion it shifts at that ion's mass less H3PO4 (97.977 Da). loc_score and loc_evidence then count these ions too. Changes the loc_* columns of those gaps only; -delta_out is not affected",
+      "required": false,
+      "toppAdvanced": true
     },
     {
       "name": "recon_localize",
@@ -1959,7 +2057,7 @@
     {
       "name": "version",
       "type": "string",
-      "default": "1.17.0",
+      "default": "1.19.0",
       "description": "Version of the tool that generated this parameters file.",
       "required": false,
       "toppAdvanced": true

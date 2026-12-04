@@ -8,6 +8,9 @@
 
 #include "FASTagTool.h"
 #include "Terminus.h"
+#include "SilacPairs.h"
+
+#include <sstream>
 
 #include <future>
 #include <tuple>
@@ -361,6 +364,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // stdout carries JSON lines only, sealed below as -stream seals its data
   // channel.
   const bool probe_mode = !getFlag_("stream") && !getStringOption_("probe_input").empty();
+  // 1.18 -qc_read: a GUI mode like -probe_input (TSV rows on the sealed stdout); -qc_merge writes files.
+  const bool qc_read_mode = !getFlag_("stream") && !getStringOption_("qc_read").empty();
+  const bool qc_merge_mode = !getFlag_("stream") && !getStringList_("qc_merge").empty();
 
   // 1.15.4: the shortlist recipe is the default of every tryptic shortlist run
   // (before, only -search_engine msfragger with -search_config_out took part of
@@ -388,7 +394,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (take("recon_missed_cleavages", "2")) recipe_int_["recon_missed_cleavages"] = 2;
     recipe_gapped_ = take("shortlist_gapped", "on");
     recipe_evalue_ = take("shortlist_max_evalue", "10");
-    if (!recipe_defaults_.empty())
+    // Not in the mzQC modes, which tag nothing: -qc_read's stdout is not sealed yet here.
+    if (!recipe_defaults_.empty() && !qc_read_mode && !qc_merge_mode)
       OPENMS_LOG_INFO << "Shortlist recipe defaults (doc/SHORTLIST.md): " << recipe_defaults_
                       << "; an option given on the command line or in an INI wins." << std::endl;
   }
@@ -403,11 +410,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     TOPPBase::setMaxNumberOfThreads(n);  // omp_set_num_threads, or a no-op without OpenMP
     // Not under -stream: this runs before stdout is rewired into the data
     // channel, and a log line there is a corrupt spectrum block.
-    if (!getFlag_("stream") && !probe_mode && !dump_mode && !data_paths_mode)
+    if (!getFlag_("stream") && !probe_mode && !dump_mode && !data_paths_mode && !qc_read_mode && !qc_merge_mode)
       OPENMS_LOG_INFO << "-threads 0: using " << n << " of " << cores << " logical cores." << std::endl;
   }
 
-  if (getFlag_("stream") || probe_mode || dump_mode || data_paths_mode)
+  if (getFlag_("stream") || probe_mode || dump_mode || data_paths_mode || qc_read_mode)
   {
     // stdout is the -stream DATA CHANNEL. OpenMS logs through thread-local
     // streams that do not follow a global reconfig, and TOPPBase prints its
@@ -421,7 +428,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
 #ifndef _WIN32
       if (data_fd >= 0 && !stream_data_) close(data_fd);
 #endif
-      OPENMS_LOG_ERROR << (getFlag_("stream") ? "-stream" : probe_mode ? "-probe_input" : dump_mode ? "-dump_spectrum" : "-data_paths")
+      OPENMS_LOG_ERROR << (getFlag_("stream") ? "-stream" : probe_mode ? "-probe_input" : dump_mode ? "-dump_spectrum"
+                           : qc_read_mode ? "-qc_read" : "-data_paths")
                        << ": cannot rewire stdout." << std::endl;
       return ILLEGAL_PARAMETERS;
     }
@@ -437,6 +445,34 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (probe_mode && dump_mode)
   {
     OPENMS_LOG_ERROR << "-probe_input and -dump_spectrum are separate modes; give one of them." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  // 1.18: the mzQC modes take no other mode and no run.
+  if (qc_read_mode || qc_merge_mode)
+  {
+    const char* self = qc_read_mode ? "-qc_read" : "-qc_merge";
+    if ((qc_read_mode && qc_merge_mode) || probe_mode || dump_mode || data_paths_mode)
+    {
+      OPENMS_LOG_ERROR << self << " is a mode of its own; give no other mode (-qc_read, -qc_merge, -probe_input, "
+                          "-dump_spectrum, -data_paths)." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    if (!getStringOption_("in").empty() || !getStringOption_("out").empty())
+    {
+      OPENMS_LOG_ERROR << self << " reads mzQC files and tags nothing: give no -in or -out." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    if (qc_read_mode && (!getStringOption_("qc_merge_out").empty() || !getStringOption_("qc_merge_tsv").empty()))
+    {
+      OPENMS_LOG_ERROR << "-qc_merge_out and -qc_merge_tsv need -qc_merge (the mzQC files to combine), not -qc_read."
+                       << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    return qc_read_mode ? qcReadMode_() : qcMergeMode_();
+  }
+  if (!qc_merge_mode && (!getStringOption_("qc_merge_out").empty() || !getStringOption_("qc_merge_tsv").empty()))
+  {
+    OPENMS_LOG_ERROR << "-qc_merge_out and -qc_merge_tsv need -qc_merge (the mzQC files to combine)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   if (probe_mode) return probeInputMode_();
@@ -633,6 +669,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"probe_input", nullptr},
         {"dump_spectrum", nullptr},
         {"data_paths", nullptr},
+        // ---- 1.18: -stream refusals ----
+        {"qc_read", nullptr},
+        {"qc_merge", nullptr},
+        {"qc_merge_out", nullptr},
+        {"qc_merge_tsv", nullptr},
         {"terminus", nullptr},  // the -terminus columns need the run's precursor hypotheses
     };
     // 1.13 item 15: the probe needs random access to the run.
@@ -1051,6 +1092,25 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                         "to the reconciliations)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
+  // -recon_loc_detail (F5): the site-determining evidence and every tied
+  // site of each localized gap, and (F5 follow-up) the peptide's start in
+  // its protein: three columns after loc_ties.
+  const bool recon_loc_detail = getFlag_("recon_loc_detail");
+  if (recon_loc_detail && !recon_loc)
+  {
+    OPENMS_LOG_ERROR << "-recon_loc_detail requires -recon_localize (it adds "
+                        "columns to its localization)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  // -recon_loc_neutral_loss (F5 follow-up): a phosphorylation gap's shifted
+  // ions also count after the H3PO4 loss, on S and T sites.
+  const bool recon_loc_nl = getFlag_("recon_loc_neutral_loss");
+  if (recon_loc_nl && !recon_loc)
+  {
+    OPENMS_LOG_ERROR << "-recon_loc_neutral_loss requires -recon_localize (it changes "
+                        "its localization)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
   const std::string recon_id_out = getStringOption_("recon_id_out");
   const bool recon_ids_on = !recon_id_out.empty();
   if (recon_ids_on && !recon_on)
@@ -1406,6 +1466,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (m.variable) cands.push_back({m.name, m.delta, std::string(1, m.residue)});
     recon.setModCandidates(std::move(cands));
     recon.setFixedTermMods(fixed_term_n, fixed_term_c);
+    recon.setRecordTied(recon_loc_detail);  // F5: loc_sites only when written
+    // F5 follow-up: Phospho (Unimod 21, HO3P) and its H3PO4 loss.
+    if (recon_loc_nl) recon.setNeutralLoss(79.966331, 97.976896, "ST");
     recon.setSubstitutionTolerance(getDoubleOption_("recon_sub_tolerance"),
                                    getStringOption_("recon_sub_tolerance_unit") == "ppm");
     if (recon_ids_on)
@@ -1535,6 +1598,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return ILLEGAL_PARAMETERS;
   }
   digest_settings.silac_min = getIntOption_("digest_silac_min");
+  {
+    // 1.17 silac2 (format 2) and silac3 (format 3: format 2 plus MS1 precursor pairs)
+    const std::string lf = getStringOption_("label_format");
+    digest_settings.label_format = lf == "3" ? 3 : lf == "2" ? 2 : 1;
+  }
+  const bool silac3_on = label_on && digest_settings.label_format == 3;
   digest_settings.low_resolution = !p.tol_ppm;
   FD::ModelTable protease_models;
   const std::string digest_models = getStringOption_("digest_models");
@@ -1561,7 +1630,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"digest_tag_min", "-digest_out", digest_on},
         {"digest_background_share", "-digest_out", digest_on},
         {"digest_window", "-digest_out, -label_out or -qc_out", count_on},
+        {"qc_psm_estimate", "-qc_out", !getStringOption_("qc_out").empty()},
+        {"qc_psm_estimate_v2", "-qc_out", !getStringOption_("qc_out").empty()},
+        {"qc_psm_calibration", "-qc_out", !getStringOption_("qc_out").empty()},
         {"digest_silac_min", "-label_out", label_on},
+        {"label_format", "-label_out", label_on},  // 1.17 silac2
         {"glyco_out", "-glyco", glyco_flag},
         {"glyco_min_fraction", "-glyco", glyco_flag},
         {"species_out", "-species", want_species},
@@ -3476,7 +3549,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     rtsv << "spectrum\ttag\tprotein\tpeptide\tpos\treversed\tnterm_match\tcterm_match"
             "\tdelta_mass\tregion\tdelta_interp"
-         << (recon_loc ? "\tloc_site\tloc_score\tloc_ties" : "") << "\n";
+         << (recon_loc ? "\tloc_site\tloc_score\tloc_ties" : "")
+         << (recon_loc_detail ? "\tloc_evidence\tloc_sites\tpep_start" : "") << "\n";
   }
 
 
@@ -3524,19 +3598,60 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // spectrum read; resolution from a sample of profile spectra afterwards.
   const std::string qc_out = getStringOption_("qc_out");
   const bool qc_on = !qc_out.empty();
-  // -qc_out <name>.mzQC (phase 2): also the injection time of every scan and
-  // the peak counts, TIC and S/N of every MS2 (src/MzQC.h); a TSV name reads
-  // exactly what it read before.
+  // -qc_out (phase 2; a TSV name too since qc_version 5, 1.18): also the
+  // injection time of every scan and the peak counts, TIC and S/N of every MS2
+  // (src/MzQC.h; the TSV's run-level rows).
   const bool qc_mzqc = qc_on && FASTag::MzQC::isMzQCPath(qc_out);
   const unsigned qc_fields = (qc_on || by_analyzer ? FASTag::IndexedMzMLReader::STEP0_SCAN_EXTRAS : 0u) |
-                             (qc_mzqc ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
+                             (qc_on ? FASTag::IndexedMzMLReader::STEP0_MZQC : 0u);
   std::unique_ptr<FASTag::RunQC::Collector> qc;
+  // 1.18: the mzQC text, for embedding in an -out_spectra mzPeak archive of this run.
+  std::string qc_mzqc_doc;
   if (qc_on)
   {
     namespace QC = FASTag::RunQC;
     qc = std::make_unique<QC::Collector>(n_total, QC::InstrumentMap(run_imap), static_cast<size_t>(read_threads),
                                          p.frag_tol, p.tol_ppm);
-    qc->setExtras(qc_mzqc);
+    qc->setExtras(true);
+    // -qc_psm_estimate (opt-in): the two-bin estimate of identified MS2 from the
+    // shipped calibration (digest folder: psm_calibration.tsv), TSV rows only.
+    // -qc_psm_estimate_v2 (opt-in, wins over the flag above): three bins (near-empty MS2 apart) and a QC
+    // check per class, from psm_calibration_v2.tsv; the v1 rows plus five more (src/RunQC.h).
+    // -qc_psm_calibration <file> (opt-in, implies the estimate): the user's own table, e.g. from a few
+    // searched runs of the same lab and instrument (tools/psm_anchor.py); its columns decide v1 or v2.
+    const bool psm_v2 = getFlag_("qc_psm_estimate_v2");
+    const std::string psm_user = getStringOption_("qc_psm_calibration");
+    if (psm_v2 || getFlag_("qc_psm_estimate") || !psm_user.empty())
+    {
+      const std::string dir = digestDir_();
+      const std::string file =
+          !psm_user.empty() ? psm_user : psm_v2 ? "psm_calibration_v2.tsv" : "psm_calibration.tsv";
+      QC::PsmCalibration cal =
+          QC::loadPsmCalibration(!psm_user.empty() || dir.empty() ? file : dir + "/" + file);
+      if (cal.error.empty() && psm_v2 && cal.model != 2)
+      {
+        cal.error = file + " is not a v2 table (no p_sparse column)";
+        cal.classes.clear();
+        cal.model = 2;  // the v2 rows, n/a with the reason (kimi #215 r1)
+      }
+      // The reverse (kimi/vibe #215 r1): -qc_psm_estimate alone means v1, even from a digest folder whose
+      // psm_calibration.tsv is a v2 table. (-qc_psm_calibration lets the table decide.)
+      if (cal.error.empty() && !psm_v2 && psm_user.empty() && cal.model == 2)
+      {
+        cal.error = file + " is a v2 table (p_sparse column); -qc_psm_estimate reads a v1 table, "
+                           "-qc_psm_estimate_v2 a v2 one";
+        cal.classes.clear();
+        cal.model = 1;
+      }
+      if (!cal.error.empty())
+        OPENMS_LOG_WARN << (psm_v2 && !psm_user.empty() ? "-qc_psm_estimate_v2 with -qc_psm_calibration: "
+                            : !psm_user.empty()            ? "-qc_psm_calibration: "
+                            : psm_v2                       ? "-qc_psm_estimate_v2: "
+                                                           : "-qc_psm_estimate: ")
+                        << cal.error
+                        << "; the estimate is reported n/a." << std::endl;
+      qc->setPsmEstimate(std::move(cal), bruker_in, psm_user);
+    }
   }
 
   const std::string proforma_fixed =
@@ -3677,6 +3792,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     std::map<int, std::pair<size_t, size_t>> len;  ///< length -> (seen, matched)
     size_t ms2 = 0, tags = 0, reported = 0, subsumed = 0;
+    std::vector<float> qc_intensities;  ///< -qc_out: an MS1's intensities, reused (1.18)
     size_t untaggable_msn = 0;  ///< spectra not tagged although MS2 or with a precursor
     size_t no_charge = 0;  ///< MS2 whose precursor carries no charge (tagged as 2+)
     size_t multi_charge = 0;  ///< ... of them, those listing several possible charges
@@ -3725,6 +3841,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     MSSpectrum ms1;
     size_t ms1_lo = 1, ms1_hi = 0;
     bool ms1_has = false;
+    // -label_format 3 (SilacPairs): the MS2 precursors, and the MS1 spectra (retention time, index).
+    std::vector<FASTag::SilacPairs::Query> s3q;
+    size_t s3_no_charge = 0;
+    std::vector<std::pair<double, size_t>> s3_ms1;
   };
   std::vector<PerThread> per_thread(static_cast<size_t>(std::max(1, omp_get_max_threads())));
   for (PerThread& q : per_thread)
@@ -3795,6 +3915,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     /// the census takes it (Census::bestTag); infinity when none.
     double qc_best_e = std::numeric_limits<double>::infinity();
     std::string qc_best_tag;
+    /// -label_format 3: the counted tags' K/R ends (SilacPairs::EndFlags).
+    std::uint8_t s3_ends = 0;
   };
 
   // 1.13 -check_header_charge: the MS1 scan before spectrum @p index, at
@@ -4336,6 +4458,20 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         if (tag_cz) pt.digest.add(t.nterm_mass, t.cterm_mass, FASTag::baseSequence(t.seq), cz_pair.reversedOffset());
         else pt.digest.add(t.nterm_mass, t.cterm_mass, FASTag::baseSequence(t.seq));
+        // -label_format 3: which residue the spectrum's tags end in (y route:
+        // cterm_mass; b route: nterm_mass less H2O). K, K+4, K+8; R, R+6.
+        // R+10 is left out: its end mass is A+L less H2O as well.
+        if (silac3_on && !tag_cz)
+        {
+          static const double H2O = EmpiricalFormula("H2O").getMonoWeight();
+          const auto& k2 = FASTag::Digest::silac2Keys();
+          const double w = digest_settings.window;
+          auto at = [&](std::size_t k) {
+            return std::fabs(t.cterm_mass - k2[k].mass) <= w || std::fabs(t.nterm_mass - H2O - k2[k].mass) <= w;
+          };
+          if (at(0) || at(1) || at(2)) res.s3_ends |= FASTag::SilacPairs::END_K;
+          if (at(3) || at(4)) res.s3_ends |= FASTag::SilacPairs::END_R;
+        }
         // 1.16.3: a tag of a spectrum tagged at a Da tolerance (an ion-trap
         // MS2 under -tolerance_by_analyzer on); FD::reportSettings() reads it.
         if (!params_of(t.ion_series, spec_itms).front().tol_ppm) ++pt.digest.tags_da;
@@ -4397,6 +4533,27 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
               if (pl.loc_pos >= 0) FASTag::appendNum(res.rbuf, pl.loc_score);
               res.rbuf += '\t';
               if (pl.loc_pos >= 0) FASTag::appendNum(res.rbuf, pl.loc_ties);
+              if (recon_loc_detail)
+              {
+                // loc_evidence: the best less the best rival (shared ions
+                // cancel); loc_sites: every site sharing loc_score.
+                res.rbuf += '\t';
+                if (pl.loc_pos >= 0) FASTag::appendNum(res.rbuf, pl.loc_evidence);
+                res.rbuf += '\t';
+                if (pl.loc_pos >= 0)
+                  for (size_t k = 0; k < pl.loc_tied.size(); ++k)
+                  {
+                    const int j = pl.loc_tied[k];
+                    if (k) res.rbuf += ';';
+                    res.rbuf += pl.peptide[static_cast<size_t>(j)];
+                    FASTag::appendNum(res.rbuf, pl.loc_site + static_cast<size_t>(j - pl.loc_pos));
+                  }
+                // pep_start (F5 follow-up): the peptide's first residue,
+                // 1-based in the protein, so loc_site - pep_start is the
+                // 0-based peptide index (as region) without the FASTA.
+                res.rbuf += '\t';
+                FASTag::appendNum(res.rbuf, pl.start + 1);
+              }
             }
             res.rbuf += '\n';
           }
@@ -4555,7 +4712,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // -delta_loc_model (COUNT: as -recon_localize does).
         FASTag::Reconciliation chosen = *best;
         chosen.loc_pos = -1; chosen.loc_score = 0; chosen.loc_ties = 0; chosen.loc_evidence = 0;
-        chosen.loc_alternatives = 0; chosen.loc_excluded = 0; chosen.loc_site = 0;
+        chosen.loc_alternatives = 0; chosen.loc_excluded = 0; chosen.loc_site = 0; chosen.loc_tied.clear();
         recon.localize(chosen, loc_peaks, hy.charge, tshift, tser, delta_loc_model);
         delta_sample.gap = chosen.region_hi >= chosen.region_lo && std::fabs(chosen.delta_mass) > 1e-6;
         delta_sample.region_gap = delta_sample.gap;
@@ -4667,7 +4824,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
             // -delta_loc_null in m/z (the same peak density, no ladder).
             FASTag::Reconciliation nul = *best;
             nul.loc_pos = -1; nul.loc_score = 0; nul.loc_ties = 0; nul.loc_evidence = 0;
-            nul.loc_alternatives = 0; nul.loc_excluded = 0;
+            nul.loc_alternatives = 0; nul.loc_excluded = 0; nul.loc_site = 0; nul.loc_tied.clear();
             MSSpectrum moved = loc_peaks;
             for (auto& pk : moved) pk.setMZ(pk.getMZ() + delta_loc_null);
             recon.localize(nul, moved, hy.charge, tshift, tser, delta_loc_model);
@@ -5177,6 +5334,50 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (mzpeak_out && spec.getMSLevel() == 2 && spec.containsIMData()) throw IonMobilityRefused{};
       const Clock::time_point tb = timing ? Clock::now() : ta;
       SpecResult result = tag_one(spec, tid, static_cast<size_t>(i));
+      if (silac3_on)  // -label_format 3: the MS2 precursors and the MS1 spectra
+      {
+        PerThread& q3 = per_thread[tid];
+        if (spec.getMSLevel() == 1) q3.s3_ms1.emplace_back(spec.getRT(), static_cast<size_t>(i));
+        else if (spec.getMSLevel() == 2 && !spec.getPrecursors().empty())
+        {
+          const Precursor& pc = spec.getPrecursors().front();
+          if (pc.getCharge() > 0 && std::isfinite(pc.getMZ()) && pc.getMZ() > 0)
+          {
+            FASTag::SilacPairs::Query sq;
+            sq.mz = pc.getMZ();
+            sq.z = pc.getCharge();
+            sq.rt = spec.getRT();
+            if (spec.getDriftTime() != IMTypes::DRIFTTIME_NOT_SET && spec.getDriftTimeUnit() == DriftTimeUnit::VSSC &&
+                spec.getDriftTime() > 0)
+              sq.im = spec.getDriftTime();
+            else if (pc.getDriftTime() > 0 && pc.getDriftTimeUnit() == DriftTimeUnit::VSSC)
+              sq.im = pc.getDriftTime();
+            sq.ends = result.s3_ends;
+            {
+              // y1 ions of the MS2 as read (centroided input; profile MS2 are tagged after picking, which this does not repeat)
+              std::vector<double> ym(spec.size());
+              std::vector<float> yi(spec.size());
+              for (size_t k = 0; k < spec.size(); ++k) { ym[k] = spec[k].getMZ(); yi[k] = spec[k].getIntensity(); }
+              if (!std::is_sorted(ym.begin(), ym.end()))
+              {
+                std::vector<size_t> o(ym.size());
+                for (size_t k = 0; k < o.size(); ++k) o[k] = k;
+                std::sort(o.begin(), o.end(), [&](size_t a, size_t b) { return ym[a] < ym[b]; });
+                std::vector<double> m2(o.size());
+                std::vector<float> i2(o.size());
+                for (size_t k = 0; k < o.size(); ++k) { m2[k] = ym[o[k]]; i2[k] = yi[o[k]]; }
+                ym.swap(m2);
+                yi.swap(i2);
+              }
+              // Profile MS2: points are not peaks, so no y1 evidence (the y1 check then says few).
+              if (spec.getType(false) != SpectrumSettings::SpectrumType::PROFILE)
+                sq.y1 = FASTag::SilacPairs::y1Flags(ym.data(), yi.data(), ym.size());
+            }
+            q3.s3q.push_back(sq);
+          }
+          else ++q3.s3_no_charge;
+        }
+      }
       if (qc)  // -qc_out (1.16): metadata of every spectrum read, the MS2 as read
       {
         qc->scan(tid, static_cast<size_t>(i), spec);
@@ -5189,7 +5390,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           // unchanged.
           try
           {
-            if (spec.empty() && freader) qc->peaks(static_cast<size_t>(i), freader->getSpectrumAnyLevel(static_cast<Size>(i)));
+            if (spec.empty() && freader)
+            {
+              // 1.18: the intensities alone (the m/z array is not decoded), bit for bit as before.
+              std::vector<float>& buf = per_thread[tid].qc_intensities;
+              freader->getIntensities(static_cast<Size>(i), buf);
+              qc->peaks(static_cast<size_t>(i), buf);
+            }
             else if (spec.empty() && vreader) qc->peaks(static_cast<size_t>(i), vreader->getSpectrum(static_cast<Size>(i)));
             else qc->peaks(static_cast<size_t>(i), spec);
           }
@@ -5326,6 +5533,181 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     drop_partial();
     std::rethrow_exception(write_failed);
+  }
+
+  // ---- 1.17 silac3: -label_format 3, the MS1 pass (SilacPairs) ----
+  // After the tagging loop, with its readers: the MS1 spectra in retention
+  // time order past the MS2 precursors. Bruker runs stream their MS1 frames
+  // in a read of their own (the loop loaded MS2 only). Only -label_out reads it.
+  namespace SP = FASTag::SilacPairs;
+  const SP::Settings s3_settings = [] {
+    SP::Settings st;
+    st.keep_candidates = std::getenv("FASTAG_SILAC3_DUMP") != nullptr;
+    // Development only (not an interface): FASTAG_SILAC3_SET="key=value,..."
+    // overrides the numeric constants for tuning on development data.
+    if (const char* ov = std::getenv("FASTAG_SILAC3_SET"))
+    {
+      std::stringstream ss(ov);
+      std::string kv;
+      while (std::getline(ss, kv, ','))
+      {
+        const auto eq = kv.find('=');
+        if (eq == std::string::npos) continue;
+        const std::string k = kv.substr(0, eq);
+        const double v = std::atof(kv.c_str() + eq + 1);
+        if (k == "z_min") st.z_min = static_cast<int>(v);
+        else if (k == "ppm") st.ppm = v;
+        else if (k == "rt_window") st.rt_window = v;
+        else if (k == "im_window") st.im_window = v;
+        else if (k == "decoy_offset") st.decoy_offset = v;
+        else if (k == "cos_min") st.cos_min = v;
+        else if (k == "corr_min") st.corr_min = v;
+        else if (k == "scans_min") st.scans_min = static_cast<int>(v);
+        else if (k == "tail_factor") st.tail_factor = v;
+        else if (k == "pre_max") st.pre_max = v;
+        else if (k == "peak_ratio") st.peak_ratio = v;
+        else if (k == "crosstalk_da") st.crosstalk_da = v;
+        else if (k == "pairs_min") st.pairs_min = static_cast<std::size_t>(v);
+        else if (k == "decoy_ratio") st.decoy_ratio = v;
+        else if (k == "rate_min") st.rate_min = v;
+        else if (k == "ends_min") st.ends_min = static_cast<std::size_t>(v);
+        else if (k == "ends_agree_min") st.ends_agree_min = v;
+        else if (k == "y1_min") st.y1_min = static_cast<std::size_t>(v);
+        else if (k == "y1_confirm_min") st.y1_confirm_min = v;
+        else if (k == "centroid_ppm") st.centroid_ppm = v;
+        else OPENMS_LOG_WARN << "FASTAG_SILAC3_SET: unknown key " << k << std::endl;
+      }
+    }
+    return st;
+  }();
+  std::vector<SP::Evaluated> s3_ev;
+  SP::Call s3_head;  // queries, no_charge, ms1, ms1_im, ms1_source
+  bool s3_ms1_read = false;
+  if (silac3_on)
+  {
+    const auto t_s3 = Clock::now();
+    std::vector<SP::Query> qs;
+    std::vector<std::pair<double, size_t>> ms1_idx;
+    for (PerThread& pt : per_thread)
+    {
+      qs.insert(qs.end(), pt.s3q.begin(), pt.s3q.end());
+      s3_head.no_charge += pt.s3_no_charge;
+      ms1_idx.insert(ms1_idx.end(), pt.s3_ms1.begin(), pt.s3_ms1.end());
+      std::vector<SP::Query>().swap(pt.s3q);
+      std::vector<std::pair<double, size_t>>().swap(pt.s3_ms1);
+    }
+    std::sort(ms1_idx.begin(), ms1_idx.end());
+    const size_t n_queries = qs.size();
+    SP::Finder finder(std::move(qs), s3_settings);
+    size_t s3_unreadable = 0;
+    s3_head.low_charge = finder.lowCharge() + finder.badRt();
+    s3_head.queries = n_queries - s3_head.low_charge;
+    std::vector<double> f_mz;
+    std::vector<float> f_in, f_im;
+    std::vector<size_t> f_ord;
+    auto feed = [&](const MSSpectrum& sp)
+    {
+      const size_t n = sp.size();
+      const float* imv = nullptr;
+      const OpenMS::DataArrays::FloatDataArray* ima = nullptr;
+      if (sp.containsIMData())
+      {
+        const auto imd = sp.getIMData();
+        if (imd.second == DriftTimeUnit::VSSC && sp.getFloatDataArrays()[imd.first].size() == n)
+          ima = &sp.getFloatDataArrays()[imd.first];
+      }
+      f_ord.resize(n);
+      for (size_t k = 0; k < n; ++k) f_ord[k] = k;
+      if (!sp.isSorted())
+        std::stable_sort(f_ord.begin(), f_ord.end(), [&](size_t a, size_t b) { return sp[a].getMZ() < sp[b].getMZ(); });
+      f_mz.resize(n);
+      f_in.resize(n);
+      if (ima) f_im.resize(n);
+      for (size_t k = 0; k < n; ++k)
+      {
+        f_mz[k] = sp[f_ord[k]].getMZ();
+        f_in[k] = sp[f_ord[k]].getIntensity();
+        if (ima) f_im[k] = (*ima)[f_ord[k]];
+      }
+      if (ima) imv = f_im.data();
+      finder.addMs1(sp.getRT(), f_mz.data(), f_in.data(), imv, n);
+    };
+    if (bruker_in)
+    {
+      // A second read of the run (MS1 frames only); a .d.zip is unpacked again. Its failure
+      // costs the format-3 rows their evidence (no_ms1), never the run or its other outputs.
+      // BrukerTimsFile::transform hands the spectra over one after the other (one thread).
+      std::string tmp_dir;
+      std::uintmax_t free_bytes = 0;
+      const std::string space = FASTag::Bruker::checkTempSpace(in, tmp_dir, free_bytes);
+      if (!space.empty())
+      {
+        s3_head.ms1_source = "bruker_tmp_space";
+        OPENMS_LOG_WARN << "-label_format 3: the MS1 frames are not read: " << space << std::endl;
+      }
+      else
+      {
+        try
+        {
+          FASTag::Bruker::streamMs1(in, feed);
+          s3_head.ms1_source = "bruker_ms1_frames";
+          s3_ms1_read = true;
+        }
+        catch (const std::exception& e)
+        {
+          s3_head.ms1_source = "bruker_ms1_unreadable";
+          OPENMS_LOG_WARN << "-label_format 3: the MS1 frames could not be read (" << e.what()
+                          << "); no MS1 pair evidence." << std::endl;
+        }
+      }
+    }
+    else if (mzs || mgf)
+      s3_head.ms1_source = mzs ? "mzpeak_input" : "mgf_input";  // the loop reads no MS1 from these
+    else
+    {
+      s3_head.ms1_source = vra ? "thermo_raw" : "mzml";
+      s3_ms1_read = true;
+      auto rd = [&](size_t tid, size_t j) -> MSSpectrum
+      {
+        if (freaders[tid]) return freaders[tid]->getSpectrumAnyLevel(j);
+        if (vreaders[tid]) return vreaders[tid]->getSpectrum(j);
+        if (readers[tid]) return readers[tid]->getSpectrum(j);
+        return exp[j];
+      };
+      const size_t B = static_cast<size_t>(std::max(1, read_threads)) * 4;
+      std::vector<MSSpectrum> buf;
+      for (size_t b0 = 0; b0 < ms1_idx.size(); b0 += B)
+      {
+        const size_t nb = std::min(B, ms1_idx.size() - b0);
+        buf.assign(nb, MSSpectrum());
+        std::vector<char> ok(nb, 1);
+#pragma omp parallel for num_threads(read_threads) schedule(dynamic, 1)
+        for (SignedSize k = 0; k < static_cast<SignedSize>(nb); ++k)
+        {
+          const size_t tid = static_cast<size_t>(omp_get_thread_num());
+          try { buf[static_cast<size_t>(k)] = rd(tid, ms1_idx[b0 + static_cast<size_t>(k)].second); }
+          catch (...) { ok[static_cast<size_t>(k)] = 0; }  // unreadable (or any failure inside the parallel region)
+        }
+        for (size_t k = 0; k < nb; ++k)
+        {
+          if (!ok[k]) { ++s3_unreadable; continue; }  // left out, not a scan of zeros
+          buf[k].setRT(ms1_idx[b0 + k].first);
+          feed(buf[k]);
+        }
+      }
+    }
+    finder.finish();
+    // Without an MS1 read (MGF, mzPeak, a failed Bruker read) nothing of the finder is used: noMs1 in phase 9.
+    s3_head.ms1 = s3_ms1_read ? finder.ms1() : 0;
+    s3_head.ms1_im = s3_ms1_read ? finder.ms1Im() : 0;
+    if (s3_ms1_read) s3_ev = finder.evaluated();
+    OPENMS_LOG_INFO << "SILAC MS1 pairs (-label_format 3): " << s3_head.ms1 << " MS1 spectra ("
+                    << s3_head.ms1_source << "), " << s3_head.queries << " precursors, "
+                    << secs(t_s3, Clock::now()) << " s" << std::endl;
+    if (s3_unreadable)
+      OPENMS_LOG_WARN << "SILAC MS1 pairs: " << s3_unreadable << " MS1 spectra could not be read and were left out." << std::endl;
+    if (const char* dp = std::getenv("FASTAG_SILAC3_DUMP"))
+      if (!SP::dump(dp, s3_ev, s3_settings)) OPENMS_LOG_WARN << "FASTAG_SILAC3_DUMP: cannot write " << dp << std::endl;
   }
   if (mgf)
   {
@@ -5943,6 +6325,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       run.peak_stats = &qc->peakStats();
       std::string why;
       const std::string doc = MQ::document({run}, FASTAG_VERSION, MQ::creationDate(), why);
+      qc_mzqc_doc = doc;
       if (doc.empty())
       {
         OPENMS_LOG_ERROR << "Cannot write " << qc_out << " as mzQC: " << why
@@ -6711,6 +7094,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // the Thermo native-ID format MS:1000768).
         if (auto rs = vra->getExperimentalSettings()) es = *rs;
       }
+      else if (bruker_in)
+      {
+        // Bruker .d / .d.zip: the settings BrukerTimsFile read from
+        // analysis.tdf (instrument, the Bruker TDF native-ID format
+        // MS:1002818). The path is no mzML: parsing it as one failed, and on
+        // Linux a .d directory threw std::ios_base::failure ("Is a
+        // directory"), which ended the run with exit 8.
+        es = exp.getExperimentalSettings();
+      }
       else
       {
         try
@@ -6769,6 +7161,31 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // Appended after the 1.11 rows, which stay a byte prefix.
       const auto call = FD::labelCallRows(FD::labelCall(tc, digest_settings), tc, digest_settings);
       rows.insert(rows.end(), call.begin(), call.end());
+      // ---- 1.17 silac2: -label_format 2, after every 1.16 row ----
+      if (digest_settings.label_format == 2)
+      {
+        const auto s2 = FD::silac2Rows(FD::silac2Call(tc, digest_settings), tc, digest_settings);
+        rows.insert(rows.end(), s2.begin(), s2.end());
+      }
+      // ---- 1.17 silac3: -label_format 3, the format-2 rows, then the MS1 pairs ----
+      if (digest_settings.label_format == 3)
+      {
+        const FD::Silac2Call c2 = FD::silac2Call(tc, digest_settings);
+        const auto s2 = FD::silac2Rows(c2, tc, digest_settings);
+        rows.insert(rows.end(), s2.begin(), s2.end());
+        SP::Call c3 = (!s3_ms1_read || s3_head.ms1 == 0)
+                          ? SP::noMs1(s3_head.ms1_source.empty() ? "no_ms1_spectra" : s3_head.ms1_source)
+                          : SP::summarise(s3_ev, s3_settings, &c2);
+        if (s3_ms1_read && s3_head.ms1 == 0) c3.ms1_source = s3_head.ms1_source;
+        c3.queries = s3_head.queries;
+        c3.no_charge = s3_head.no_charge;
+        c3.low_charge = s3_head.low_charge;
+        c3.ms1 = s3_head.ms1;
+        c3.ms1_im = s3_head.ms1_im;
+        if (c3.ms1_source.empty()) c3.ms1_source = s3_head.ms1_source;
+        const auto s3 = SP::rows(c3, s3_settings);
+        rows.insert(rows.end(), s3.begin(), s3.end());
+      }
       if (!FD::writeReport(FASTag::Outputs::stage(label_out), rows))
       {
         OPENMS_LOG_ERROR << "Failed writing " << label_out << "." << std::endl;
@@ -7179,6 +7596,27 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       {
         OPENMS_LOG_ERROR << "Failed writing " << out_spectra << ": " << e.what() << std::endl;
         return CANNOT_WRITE_OUTPUT_FILE;
+      }
+      // 1.18: the run's mzQC (-qc_out <name>.mzQC) as the member run.mzQC of
+      // the archive just written (still staged; src/MzPeakEmbed.h).
+      if (!qc_mzqc_doc.empty())
+      {
+        if (!FASTag::MzPeakEmbed::available())
+        {
+          // kimi #210 r1: an archive without the requested member must not be committed as if complete.
+          OPENMS_LOG_ERROR << "Cannot embed the mzQC in " << out_spectra << ": this build has no ZIP library (libzip). "
+                           << "Write the mzQC on its own (leave out -out_spectra or name it .mzML)." << std::endl;
+          return CANNOT_WRITE_OUTPUT_FILE;
+        }
+        if (const std::string why = FASTag::MzPeakEmbed::addMember(spectra_dest, "run.mzQC", qc_mzqc_doc,
+                                                                        "MS:1003160", "mzQC format");
+                 !why.empty())
+        {
+          OPENMS_LOG_ERROR << "Failed embedding the mzQC in " << out_spectra << ": " << why << std::endl;
+          return CANNOT_WRITE_OUTPUT_FILE;
+        }
+        else
+          OPENMS_LOG_INFO << "Embedded the mzQC as run.mzQC in " << out_spectra << std::endl;
       }
       OPENMS_LOG_INFO << "Wrote " << out_map.size() << " spectra to " << out_spectra << std::endl;
     }

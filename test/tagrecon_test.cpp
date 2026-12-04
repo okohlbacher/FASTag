@@ -216,19 +216,39 @@ int main()
     auto placed = [&](const Reconciliation& x) {
       return x.peptide == pep && x.pos == pos && !x.reversed && !x.nterm_match;
     };
+    // Off by default: no tied list is built, whatever the call.
+    bool not_recorded = false;
+    for (const auto& x : r.reconcile(tag, nflank, cflank, &spec, 2))
+      if (placed(x)) not_recorded = x.loc_pos == static_cast<int>(site) && x.loc_tied.empty();
+    check(not_recorded, "without setRecordTied(true) loc_tied stays empty");
+    r.setRecordTied(true);
     bool unique = false, unlocalized = false, tied = false;
+    bool unique_detail = false, unloc_detail = false, tied_detail = false;
     for (const auto& x : r.reconcile(tag, nflank, cflank, &spec, 2))
       if (placed(x))
+      {
         unique = x.loc_pos == static_cast<int>(site) && x.loc_ties == 1 &&
                  x.loc_site == 9 + site + 1;  // "MSTVWYAAR" precedes the peptide
+        // -recon_loc_detail: the one tied site is the call, and it leads its
+        // best rival (the S or A) by the ions between them.
+        unique_detail = x.loc_tied == std::vector<int>{static_cast<int>(site)} && x.loc_evidence > 0 &&
+                        x.loc_evidence < x.loc_score;
+      }
     for (const auto& x : r.reconcile(tag, nflank, cflank))
-      if (placed(x)) unlocalized = x.loc_pos < 0;
+      if (placed(x)) { unlocalized = x.loc_pos < 0; unloc_detail = x.loc_tied.empty(); }
     const MSSpectrum empty;
     for (const auto& x : r.reconcile(tag, nflank, cflank, &empty, 2))
-      if (placed(x)) tied = x.loc_pos == 0 && x.loc_score == 0 && x.loc_ties == 4;
+      if (placed(x))
+      {
+        tied = x.loc_pos == 0 && x.loc_score == 0 && x.loc_ties == 4;
+        tied_detail = x.loc_tied == std::vector<int>{0, 1, 2, 3} && x.loc_evidence == 0;
+      }
     check(unique, "an N-side +15.995 gap localizes uniquely to the M by its fragments");
     check(unlocalized, "without a spectrum nothing is localized");
     check(tied, "with no fragment evidence every region residue ties, the first reported");
+    check(unique_detail, "a unique site is the only tied site and leads its rival by > 0 ions");
+    check(unloc_detail, "without a spectrum no site is tied");
+    check(tied_detail, "with no fragment evidence all four region sites are tied, evidence 0");
 
     // A fixed N-term label (TMT6plex) is in the N-side gap but not in the
     // prefixes: on the ladder it must ride on every b ion, or the label-only b
@@ -238,9 +258,30 @@ int main()
     r.setFixedTermMods(tmt, 0.0);
     const MSSpectrum labelled = ladder(tmt, ox), label_only = ladder(tmt, 0.0);
     bool label_unique = false, label_first = false;
+    // loc_tied agrees with loc_pos and loc_ties whichever reading won.
+    auto tiedOk = [](const Reconciliation& x) {
+      return static_cast<int>(x.loc_tied.size()) == x.loc_ties && !x.loc_tied.empty() &&
+             x.loc_tied.front() == x.loc_pos && std::is_sorted(x.loc_tied.begin(), x.loc_tied.end());
+    };
+    bool label_tied_ok = false, empty_label_tied_ok = false, strict_tied_ok = false;
     for (const auto& x : r.reconcile(tag, nflank + tmt, cflank, &labelled, 2))
       if (placed(x))
+      {
         label_unique = x.loc_pos == static_cast<int>(site) && x.loc_ties == 1;
+        label_tied_ok = tiedOk(x) && x.loc_tied.front() == static_cast<int>(site);
+        // The same placement under the survey's STRICT model (localize()).
+        Reconciliation y = x;
+        y.loc_pos = -1; y.loc_score = 0; y.loc_ties = 0; y.loc_tied.clear();
+        r.localize(y, labelled, 2, nullptr, nullptr, LocModel::STRICT);
+        strict_tied_ok = tiedOk(y) && y.loc_pos == static_cast<int>(site);
+      }
+    // No fragment evidence on a labelled run: both readings score 0 everywhere,
+    // the labelled one is kept, and every region site is tied.
+    for (const auto& x : r.reconcile(tag, nflank + tmt, cflank, &empty, 2))
+      if (placed(x)) empty_label_tied_ok = tiedOk(x) && x.loc_ties == 4;
+    check(label_tied_ok, "labelled reading: loc_tied is the one M site");
+    check(strict_tied_ok, "STRICT localize(): loc_tied agrees with loc_pos and loc_ties");
+    check(empty_label_tied_ok, "labelled run without evidence: all four sites tied in loc_tied");
     for (const auto& x : r.reconcile(tag, nflank - ox + tmt, cflank, &label_only, 2))
       if (placed(x)) label_first = x.loc_pos == 0 && x.loc_ties == 1;
     check(label_unique, "a fixed N-term label + oxidation gap localizes uniquely to the M");
@@ -428,6 +469,152 @@ int main()
     da.attach(&idx5, 0, 4);
     da.setSubstitutionTolerance(0.003, false);
     check(interp(da, pv - 0.006) == "?" && interp(da, pv - 0.002) == "sub:P->V", "a Da substitution tolerance");
+  }
+
+  // --- Neutral-loss localization (F5 follow-up, -recon_loc_neutral_loss) ---
+  {
+    // Phospho on the T of the C-side region "ATSDGK" of SAMPLEVGATSDGK (tag
+    // "LEVG" at pos 4, region 8-13: A8 T9 S10 D11 G12 K13). The spectrum
+    // holds only the H3PO4-loss form of every b/y ion that carries the site,
+    // as a pS/pT spectrum can: no intact shifted ion, no unshifted one.
+    const double phos = 79.966331, h3po4 = 97.976896;
+    const double water = EmpiricalFormula("H2O").getMonoWeight();
+    const size_t pos = 4, site = 9, L = pep.size();
+    const std::string tag = pep.substr(pos, 4);
+    // The loss form of every b (with_b) / y (with_y) ion that carries a gap on @p at.
+    auto lossOnly = [&](size_t at, bool with_b, bool with_y) {
+      MSSpectrum sp;
+      for (size_t i = 1; i < L; ++i)
+      {
+        if (with_b && at < i)
+          sp.push_back(Peak1D(sumMass(pep.substr(0, i)) + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+        if (with_y && at >= L - i)
+          sp.push_back(Peak1D(sumMass(pep.substr(L - i)) + water + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+      }
+      sp.sortByPosition();
+      return sp;
+    };
+    const MSSpectrum s = lossOnly(site, true, true);
+    const double nflank = sumMass(pep.substr(0, pos));
+    const double cflank = sumMass(pep.substr(pos + 4)) + phos;
+    auto call = [&](const TagReconciler& rr, const MSSpectrum& sp, double cf) {
+      Reconciliation out;
+      for (const auto& x : rr.reconcile(tag, nflank, cf, &sp, 2))
+        if (x.peptide == pep && x.pos == pos && !x.reversed && !x.cterm_match) out = x;
+      return out;
+    };
+    TagReconciler off(0.02, /*ppm=*/false, /*both=*/true);
+    off.attach(&idx, 0, 4);
+    off.setRecordTied(true);
+    TagReconciler on(0.02, /*ppm=*/false, /*both=*/true);
+    on.attach(&idx, 0, 4);
+    on.setRecordTied(true);
+    on.setNeutralLoss(phos, h3po4, "ST");
+    TagReconciler any(0.02, /*ppm=*/false, /*both=*/true);
+    any.attach(&idx, 0, 4);
+    any.setNeutralLoss(phos, h3po4, "");
+    const Reconciliation a = call(off, s, cflank), b = call(on, s, cflank), c = call(any, s, cflank);
+    check(a.loc_pos == 8 && a.loc_ties == 6 && a.loc_score == 0,
+          "without neutral-loss scoring a loss-only spectrum ties all six region sites");
+    check(b.loc_pos == static_cast<int>(site) && b.loc_ties == 1 && b.loc_evidence > 0 &&
+              b.loc_tied == std::vector<int>{static_cast<int>(site)} && b.loc_site == 9 + site + 1,
+          "with neutral-loss scoring (S/T) the loss ions call the T uniquely");
+    check(c.loc_pos == static_cast<int>(site) && c.loc_ties == 1,
+          "with neutral-loss scoring on any residue the T is still the unique call");
+    // Only S and T sites score the loss. Loss ions of a gap on the A8: with
+    // any residue the A is called (13 ions), with S/T it scores nothing and
+    // the T, carrying 12 of those ions, is called.
+    const MSSpectrum on_a = lossOnly(8, true, true);
+    const Reconciliation a_any = call(any, on_a, cflank), a_st = call(on, on_a, cflank);
+    check(a_any.loc_pos == 8 && a_any.loc_ties == 1, "loss scoring on any residue calls the A8 of an A8 loss spectrum");
+    check(a_st.loc_pos == static_cast<int>(site) && a_st.loc_ties == 1,
+          "loss scoring on S/T gives the A8 nothing: the T9 is called");
+    // Both ladders count: the b losses alone call T9 (4 ions vs S10's 3), the
+    // y losses alone of a gap on S10 call S10 (10 ions vs T9's 9).
+    const Reconciliation only_b = call(on, lossOnly(site, true, false), cflank);
+    const Reconciliation only_y = call(on, lossOnly(10, false, true), cflank);
+    check(only_b.loc_pos == static_cast<int>(site) && only_b.loc_ties == 1 && only_b.loc_score == 4,
+          "b-ion losses alone call the T");
+    check(only_y.loc_pos == 10 && only_y.loc_ties == 1 && only_y.loc_score == 10, "y-ion losses alone call the S");
+    // A gap 0.03 Da off the modification (beyond the 0.02 Da tolerance) is not one.
+    const Reconciliation off_mass = call(on, s, cflank + 0.03);
+    check(off_mass.loc_score == 0 && off_mass.loc_ties == 6, "a gap 0.03 Da off phosphorylation scores no loss ions");
+    // A gap that is not the modification is scored as before.
+    const Reconciliation ox_off = call(off, s, cflank - phos + 15.994915);
+    const Reconciliation ox_on = call(on, s, cflank - phos + 15.994915);
+    check(ox_off.loc_pos == ox_on.loc_pos && ox_off.loc_score == ox_on.loc_score &&
+              ox_off.loc_ties == ox_on.loc_ties && ox_off.loc_tied == ox_on.loc_tied,
+          "a +15.995 gap localizes the same with and without neutral-loss scoring");
+    // Doubly charged loss ions (a 3+ precursor): H3PO4 comes off the neutral
+    // mass before the charge divides it.
+    {
+      MSSpectrum s2;
+      for (const auto& pk : s) s2.push_back(Peak1D((pk.getMZ() + Constants::PROTON_MASS_U) / 2.0, 100.0f));
+      s2.sortByPosition();
+      Reconciliation z2;
+      for (const auto& x : on.reconcile(tag, nflank, cflank, &s2, 3))
+        if (x.peptide == pep && x.pos == pos && !x.reversed && !x.cterm_match) z2 = x;
+      // (COUNT may add a coincidental 1+ match of a 2+ peak: at least as many.)
+      check(z2.loc_pos == static_cast<int>(site) && z2.loc_ties == 1 && z2.loc_score >= b.loc_score,
+            "doubly charged loss ions call the T as the singly charged ones do");
+    }
+    // ppm: the gate takes the tolerance of the gap's flank. A forward tag's
+    // C-side flank (ATSDGK + gap, ~630 Da) is a fragment's: 10 ppm = 6.3 mDa
+    // there, so sulfation (+79.956815, 9.5 mDa off) is no phosphorylation;
+    // the peptide-scale 10 ppm (13.5 mDa) would have let it in.
+    {
+      const double sulfo = 79.956815;
+      TagReconciler ppm(10.0, /*ppm=*/true, /*both=*/true);
+      ppm.attach(&idx, 0, 4);
+      ppm.setNeutralLoss(phos, h3po4, "ST");
+      auto lossAt = [&](double shift) {
+        MSSpectrum sp;
+        for (size_t i = 1; i < L; ++i)
+        {
+          if (site < i) sp.push_back(Peak1D(sumMass(pep.substr(0, i)) + shift - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+          if (site >= L - i)
+            sp.push_back(Peak1D(sumMass(pep.substr(L - i)) + water + shift - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+        }
+        sp.sortByPosition();
+        return sp;
+      };
+      const Reconciliation ph = call(ppm, lossAt(phos), cflank);
+      const Reconciliation su = call(ppm, lossAt(sulfo), cflank - phos + sulfo);
+      check(ph.loc_pos == static_cast<int>(site) && ph.loc_ties == 1, "10 ppm: a phosphorylation gap scores its loss ions");
+      check(su.loc_score == 0 && su.loc_ties == 6, "10 ppm: a sulfation gap on a fragment-derived flank scores none");
+    }
+    // A fixed N-terminal label rides on the gap: TMT + phosphate on the S0
+    // of the N-side region SAMP. The labelled reading's site-borne part is
+    // the phosphate, so its b-ion losses (label on, phosphate off) call S0.
+    {
+      const double tmt = 229.162932;
+      TagReconciler lab(0.02, /*ppm=*/false, /*both=*/true);
+      lab.attach(&idx, 0, 4);
+      lab.setFixedTermMods(tmt, 0.0);
+      lab.setNeutralLoss(phos, h3po4, "ST");
+      TagReconciler lab_off(0.02, /*ppm=*/false, /*both=*/true);
+      lab_off.attach(&idx, 0, 4);
+      lab_off.setFixedTermMods(tmt, 0.0);
+      MSSpectrum sp;
+      for (size_t i = 1; i < L; ++i)
+        sp.push_back(Peak1D(sumMass(pep.substr(0, i)) + tmt + phos - h3po4 + Constants::PROTON_MASS_U, 100.0f));
+      sp.sortByPosition();
+      auto nside = [&](const TagReconciler& rr) {
+        Reconciliation out;
+        for (const auto& x : rr.reconcile(tag, nflank + tmt + phos, sumMass(pep.substr(pos + 4)), &sp, 2))
+          if (x.peptide == pep && x.pos == pos && !x.reversed && !x.nterm_match) out = x;
+        return out;
+      };
+      const Reconciliation lon = nside(lab), loff = nside(lab_off);
+      check(loff.loc_ties == 4 && loff.loc_score == 0, "labelled phospho gap without loss scoring: all four sites tie");
+      check(lon.loc_pos == 0 && lon.loc_ties == 1 && lon.loc_score == static_cast<int>(L) - 1,
+            "labelled phospho gap: the loss ions of the label + phosphate b ions call the S0");
+    }
+    // localize() (the -delta_out survey) never counts the loss.
+    Reconciliation y = b;
+    y.loc_pos = -1; y.loc_score = 0; y.loc_ties = 0; y.loc_tied.clear();
+    on.localize(y, s, 2, nullptr, nullptr, LocModel::COUNT);
+    check(y.loc_pos == 8 && y.loc_ties == 6 && y.loc_score == 0, "localize() ignores neutral-loss scoring");
   }
 
   if (failures == 0) std::cout << "tagrecon_test: all checks passed\n";

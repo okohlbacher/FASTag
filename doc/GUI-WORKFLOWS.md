@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 199 parameters: 159 in the form, in 30 groups (the Advanced headings), and 40 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 209 parameters: 164 in the form, in 30 groups (the Advanced headings), and 45 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -337,7 +337,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 199)
+## 4. Parameter-to-workflow mapping (all 209)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -378,6 +378,9 @@ under "Other analyses" there.
 | Keep only tags found in a database (global) | `min_filter_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
+| Run QC (W2) | `qc_psm_estimate` | PSM estimate (not validated) | Advanced (all); needs QC report |  |
+| Run QC (W2) | `qc_psm_estimate_v2` | PSM estimate v2 (not validated) | Advanced (all); needs QC report |  |
+| Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report |  |
 | Sampling and checks (global) | `subsample_fraction` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
 | Sampling and checks (global) | `subsample_spectra` | Spectra to read, count | Spectra to read › Custom count… |  |
@@ -392,6 +395,8 @@ under "Other analyses" there.
 | Placement on the database (W3) | `recon_id_out` | Placements as identifications | output “Placements as identifications” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_proteome` | Shipped proteome | Inputs, the Protein database choice (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_localize` | Localize mass gaps | Advanced (all); needs Tag placements |  |
+| Placement, advanced (W3) | `recon_loc_detail` | Localization detail | Advanced (all); needs Tag placements and Localize mass gaps |  |
+| Placement, advanced (W3) | `recon_loc_neutral_loss` | Phosphate loss ions | Advanced (all); needs Tag placements and Localize mass gaps |  |
 | Placement, advanced (W3) | `recon_min_length` | Shortest tag placed | Advanced (all); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report | W5 6 |
 | Placement, advanced (W3) | `recon_sub_tolerance` | Substitution tolerance | Advanced (all); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_sub_tolerance_unit` | Substitution tolerance unit | the unit beside Substitution tolerance |  |
@@ -531,6 +536,7 @@ under "Other analyses" there.
 | not in the form | `label_discovery_unimod_top` | Label discovery unimod top | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `label_discovery_window_c` | Label discovery window c | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `label_discovery_window_n` | Label discovery window n | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
+| not in the form | `label_format` | Label format | hidden: experimental label report format for the command line only (not validated on held-out data) |  |
 | not in the form | `log` | Log | hidden: TOPP boilerplate |  |
 | not in the form | `mzpeak_read_memory` | Mzpeak read memory | hidden: ignored by FASTag: mzPeak is read in file order without a decode cache |  |
 | not in the form | `no_progress` | No progress | hidden: TOPP boilerplate; unrelated to the progress option |  |
@@ -538,6 +544,10 @@ under "Other analyses" there.
 | not in the form | `pick_unknown_type` | Pick unknown type | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
 | not in the form | `progress` | Progress | hidden: forced on; the GUI consumes the progress stream |  |
+| not in the form | `qc_merge` | Qc merge | hidden: command-line mode: combines mzQC files and tags nothing |  |
+| not in the form | `qc_merge_out` | Qc merge out | hidden: output of the command-line QC merge mode |  |
+| not in the form | `qc_merge_tsv` | Qc merge tsv | hidden: output of the command-line QC merge mode |  |
+| not in the form | `qc_read` | Qc read | hidden: reader for the app; prints the run QC of an mzQC file and exits |  |
 | not in the form | `search_shifts` | Search shifts | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `search_shifts_out` | Search shifts out | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `shift_expand_sites` | Shift expand sites | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
@@ -645,7 +655,14 @@ Changes after the second review, beyond the table edits above:
   first in the order of section 1; a requested report that was not written
   is named in the Overview. The Overview names the workflow and shows only
   the tiles of the reports the run asked for, plus MS2 spectra and tags;
-  actions name the report they add. Opened files are told by their content
+  a run with a QC report also shows a Run QC row (share of MS2 with a strong
+  tag, precursor charge mix, instrument and serial, profile or centroided, ion
+  current, run duration with MS2 rate and cycle time, injection times, peaks per MS2
+  (the run-level rows of qc_version 5), kit and redundancy when the report has them, the PSM estimate only
+  when its rows are there, labelled "estimate, opt-in"): read from the QC TSV,
+  no verdict or colour of good and poor (owner decision 2), a value the report
+  does not give reads n/a with its reason, each tile opens its section of the QC
+  tab (src/results/runQcTiles.ts); actions name the report they add. Opened files are told by their content
   (QC, shortlist, identifiability, survey tables) and open in their view;
   another run's tags close the reports of the run shown. The alkylation
   report is read (Digest and the Overview tile).

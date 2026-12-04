@@ -13,8 +13,16 @@ name: gui-matrix
 #   builds, and gates nothing. Check it before announcing the release;
 # - a pull request labelled gui-full-test, for a large GUI change (again on
 #   each push while the label is on);
-# - workflow_dispatch, optionally for one platform.
-# Not nightly, not on every pull request. Locally: `npm run test:gui-matrix`
+# - workflow_dispatch, optionally for one platform;
+# - mode pr: a pull request WITHOUT the label that touches the GUI's
+#   parameter manifest, views or specs, the CLI's options or the OpenMS pin
+#   (.github/scripts/gui-paths.sh). It runs the smallest part that would have
+#   caught 1.18.0's two release-only failures: gui-linux (the real app and
+#   the pull request's own linux-x64 CLI, taken as soon as its build job
+#   uploaded it; the oracle test) and gui-webkit (the e2e suite in WebKit on
+#   macOS, no CLI). No replay, no Windows, no coverage (doc/CI.md, "GUI
+#   checks on pull requests").
+# Not nightly; on other pull requests only job plan runs (seconds). Locally: `npm run test:gui-matrix`
 # in gui/ (gui/e2e-real/gui-matrix.mjs) runs this platform's part.
 
 on:
@@ -22,7 +30,8 @@ on:
     tags: ['v*.*.0']
   pull_request:
     # unlabeled: removing the label cancels a matrix in flight (same group).
-    types: [labeled, unlabeled, synchronize, reopened]
+    # opened: mode pr (below) checks a new pull request's paths at once.
+    types: [opened, labeled, unlabeled, synchronize, reopened]
   workflow_dispatch:
     inputs:
       platforms:
@@ -41,15 +50,15 @@ on:
       release_tag:
         description: 'Release of the Windows app (and of the CLI for cli_source release); empty: latest'
         default: ''
-      # The FALLBACK when GitHub has no macOS runner for us (doc/CI.md,
-      # tools/macos-fallback.sh): the macOS job runs on the owner's
-      # self-hosted Mac Studio. Only a workflow_dispatch can choose it; the
-      # runner itself admits nothing but the owner's dispatch with studio.
+      # Where the macOS job runs (doc/CI.md, "The studio runner"): default
+      # follows the repository variable MACOS_RUNNER (unset: studio, the
+      # owner's self-hosted Mac Studio); github or studio overrides it. Only
+      # the repository owner's own runs ever reach the studio.
       macos_runner:
-        description: 'macOS job on: github (GitHub-hosted) or studio (the self-hosted fallback)'
+        description: 'macOS job on: default (variable MACOS_RUNNER, else studio), github (GitHub-hosted) or studio (self-hosted)'
         type: choice
-        options: [github, studio]
-        default: github
+        options: [default, github, studio]
+        default: default
 
 concurrency:
   # A one-platform dispatch does not cancel a tag's full run.
@@ -92,50 +101,109 @@ jobs:
           retention-days: 30
 
   # Whether this event runs the matrix, and on which platforms.
+  # mode: full (the jobs below, per platform) or pr (gui-linux and
+  # gui-webkit only); none: nothing runs.
   plan:
-    # A pull request without the label starts no runner at all.
-    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'gui-full-test')
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
+      mode: ${{ steps.p.outputs.mode }}
+      macos_runner: ${{ steps.p.outputs.macos_runner }}
       macos: ${{ steps.p.outputs.macos }}
       linux: ${{ steps.p.outputs.linux }}
       windows: ${{ steps.p.outputs.windows }}
     steps:
+      # Only the path check, and only on an unlabelled pull request; its git
+      # diff fetches the two revisions itself (docs-only.sh's way).
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name, 'gui-full-test')
+        with:
+          persist-credentials: false
+          sparse-checkout: .github/scripts
       - id: p
         env:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref_name }}
           PLATFORMS: ${{ inputs.platforms || 'all' }}
           LABELLED: ${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'gui-full-test') }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          WANT: ${{ inputs.macos_runner }}
+          VAR: ${{ vars.MACOS_RUNNER }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERING: ${{ github.triggering_actor }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.repository }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
           set -euo pipefail
-          run=false
+          run=false mode='none'
           case "$EVENT" in
             workflow_dispatch) run=true ;;
             push) [[ "$REF" =~ ^v[0-9]+\.[0-9]+\.0$ ]] && run=true ;;
-            pull_request) [ "$LABELLED" = true ] && run=true ;;
+            pull_request)
+              if [ "$LABELLED" = true ]; then run=true
+              elif [ "$(bash .github/scripts/gui-paths.sh "$BASE" "$GITHUB_SHA" | sed -n 's/^gui=//p')" != false ]; then mode='pr'
+              fi ;;
           esac
+          [ "$run" = false ] || mode='full'
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
           for p in macos linux windows; do
             on=false
             if [ "$run" = true ] && { [ "$PLATFORMS" = all ] || [ "$PLATFORMS" = "$p" ]; }; then on=true; fi
+            if [ "$mode" = pr ] && [ "$p" = linux ]; then on=true; fi
             echo "$p=$on" >> "$GITHUB_OUTPUT"
           done
-          echo "event $EVENT ($REF): run=$run, platforms $PLATFORMS"
+          # The macOS jobs' runner, as ci.yml's job version decides it: the
+          # input, else MACOS_RUNNER, else studio; the studio only for the
+          # owner's own push, same-repository pull request or dispatch.
+          case "$WANT" in github|studio) want=$WANT ;; *) want=${VAR:-studio} ;; esac
+          mr=github
+          if [ "$want" = studio ] && [ "$ACTOR" = "$OWNER" ] && [ "$TRIGGERING" = "$OWNER" ] \
+             && { [ "$EVENT" != pull_request ] || { [ "$HEAD_REPO" = "$REPO" ] && [ "$PR_AUTHOR" = "$OWNER" ]; }; } \
+             && case "$EVENT" in push|pull_request|workflow_dispatch) true ;; *) false ;; esac; then
+            mr=studio
+          elif [ "$WANT" = studio ]; then
+            echo "::error title=macos_runner=studio refused::only $OWNER's own runs (not a fork's pull request) run on the studio"; exit 1
+          fi
+          echo "macos_runner=$mr" >> "$GITHUB_OUTPUT"
+          echo "event $EVENT ($REF): mode $mode, platforms $PLATFORMS, macOS on $mr" | tee -a "$GITHUB_STEP_SUMMARY"
 
   # macOS: no WebDriver for WKWebView, so the views are checked on the e2e
   # build against outputs the CLI wrote on this runner (replay), and the e2e
   # suite runs in WebKit and Chromium too.
   #
-  # On the self-hosted studio runner only on a workflow_dispatch with
-  # macos_runner=studio (the fallback, doc/CI.md); a tag or a labelled pull
-  # request never runs there. No step names a secret. There Playwright runs
-  # with 2 workers: WebKit's window captures go through WindowServer, which a
-  # long parallel run once exhausted on a Mac (the owner's laptop, 2026-11-30).
-  gui-replay:
-    name: gui-replay${{ github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && ' (studio)' || '' }}
+  # On the studio when job plan says so (doc/CI.md); no step names a secret.
+  # There Playwright runs with 2 workers: WebKit's window captures go through
+  # WindowServer, which a long parallel run once exhausted on a Mac (the
+  # owner's laptop, 2026-11-30). A tag's or pull request's run first waits
+  # for its ci.yml build in job cli-ready, on Linux: waiting here would hold
+  # the only studio runner that the ci.yml run's own macOS jobs need.
+  cli-ready:
     needs: plan
-    if: needs.plan.outputs.macos == 'true'
-    runs-on: ${{ github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || 'macos-15' }}
+    if: needs.plan.outputs.macos == 'true' && needs.plan.outputs.macos_runner == 'studio'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    # The run (or "release <tag>") gui-replay tests: that one, checked again
+    # there, not a second lookup that could find another build.
+    outputs:
+      run: ${{ steps.find.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: tools
+      - name: The ci.yml build the macOS job will test
+        id: find
+        env:
+          CLI_FIND_ONLY: '1'
+        run: bash tools/fetch_test_cli.sh macos-arm64 "$RUNNER_TEMP/cli"
+
+  gui-replay:
+    name: gui-replay${{ needs.plan.outputs.macos_runner == 'studio' && ' (studio)' || '' }}
+    needs: [plan, cli-ready]
+    if: ${{ !cancelled() && needs.plan.outputs.macos == 'true' && needs.cli-ready.result != 'failure' }}
+    runs-on: ${{ needs.plan.outputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || 'macos-15' }}
     # Room to wait for a tag's or a pull request's own build first.
     timeout-minutes: 330
     # Read-only cache token: the job saves no cache, and on the studio it
@@ -166,11 +234,20 @@ jobs:
           node-version: 24
       - name: The CLI (macOS bundle) with the taxonomy index
         id: cli
+        env:
+          CLI_NO_WAIT: ${{ needs.plan.outputs.macos_runner == 'studio' && '1' || '' }}
+          CLI_RUN_ID: ${{ needs.cli-ready.outputs.run }}
         run: bash tools/fetch_test_cli.sh macos-arm64 "$RUNNER_TEMP/cli"
+      # The fetcher's outputs reach the shell as data (env), never as script
+      # text: source names the dispatched ref or release.
       - name: Real outputs of every workflow (the fast spec tier, with replay)
+        env:
+          CLI_BIN: ${{ steps.cli.outputs.bin }}
+          CLI_DESC: ${{ steps.cli.outputs.source }}
         run: |
-          python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" --tier fast \
-            --capability thermo --capability bruker --capability taxonomy $(s="${{ steps.cli.outputs.source }}"; [ "${s#release}" = "$s" ] && echo --capability atomic) --source "${{ steps.cli.outputs.source }}" \
+          atomic=(); [ "${CLI_DESC#release}" = "$CLI_DESC" ] && atomic=(--capability atomic)
+          python test/spec/specrun.py --fastag "$CLI_BIN" --tier fast \
+            --capability thermo --capability bruker --capability taxonomy ${atomic[@]+"${atomic[@]}"} --source "$CLI_DESC" \
             --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" --replay-out "$RUNNER_TEMP/replay" \
             --json spec-gui-macos.json
       - working-directory: gui
@@ -247,6 +324,10 @@ jobs:
           cargo +stable install tauri-driver --version 2.1.0 --locked
       - name: The real CLI (portable linux-x64) with the taxonomy index
         id: cli
+        env:
+          # mode pr: the pull request's build as soon as its build job has
+          # uploaded it, not after the whole ci.yml run (macOS legs, tests).
+          CLI_WAIT: ${{ needs.plan.outputs.mode == 'pr' && 'artifact' || 'run' }}
         run: |
           bash tools/fetch_test_cli.sh linux-x64 "$RUNNER_TEMP/cli"
       - name: Build the debug app
@@ -270,6 +351,47 @@ jobs:
           path: gui/e2e-real/results
           if-no-files-found: warn
           retention-days: 30
+
+  # mode pr only: the e2e suite (e2e build, no CLI) in WebKit on macOS, the
+  # one browser and platform whose keyboard focus differs (#210: Tab skips
+  # buttons without Option), plus the oracle test. One short job, no replay
+  # and no CLI wait, so a pull request takes little macOS time (on the studio
+  # for the owner's own pull requests, as job plan decides). A run that finds no macOS runner is not
+  # a merge blocker (doc/CI.md); the tag's full gui-matrix still runs.
+  gui-webkit:
+    name: gui-webkit (macOS, pull request)${{ needs.plan.outputs.macos_runner == 'studio' && ' (studio)' || '' }}
+    needs: plan
+    if: needs.plan.outputs.mode == 'pr'
+    runs-on: ${{ needs.plan.outputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || 'macos-15' }}
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: 24
+      - working-directory: gui
+        run: |
+          npm ci
+          node --test e2e-real/oracle.test.mjs
+          npx playwright install webkit
+          npm run build:e2e
+      - name: The e2e suite on macOS (WebKit)
+        working-directory: gui
+        # e2e-web's 10-minute CI limit is sized for ui.yml's Linux container.
+        env:
+          CI: '1'
+        run: npx playwright test -c e2e-web --project webkit --reporter=list,html --retries 1 --global-timeout 1800000
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: gui-webkit-macos-arm64
+          path: |
+            gui/e2e-web/playwright-report
+            gui/e2e-web/test-results
+          if-no-files-found: warn
+          retention-days: 14
 
   # Windows: the installed app (NSIS, silent, per user) with its bundled CLI,
   # through msedgedriver. A tag run installs that tag's windows.yml build;
@@ -319,9 +441,11 @@ jobs:
           echo "### Windows app under test: $(grep '^source=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)" >> "$GITHUB_STEP_SUMMARY"
       - name: Install it per user
         shell: pwsh
+        env:
+          APP_INSTALLER: ${{ steps.app.outputs.installer }}
         run: |
           . ./tools/windows_install_lib.ps1
-          $i = Install-Fastag "${{ steps.app.outputs.installer }}" @('/CurrentUser') 'CurrentUser'
+          $i = Install-Fastag $env:APP_INSTALLER @('/CurrentUser') 'CurrentUser'
           "FASTAG_APP_DIR=$($i.Dir)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: npm ci (the specs import gui/src)
         working-directory: gui
@@ -343,7 +467,7 @@ jobs:
 
   coverage:
     needs: [plan, gui-replay, gui-linux, gui-windows]
-    if: always() && (needs.plan.outputs.macos == 'true' || needs.plan.outputs.linux == 'true' || needs.plan.outputs.windows == 'true')
+    if: always() && needs.plan.outputs.mode == 'full' && (needs.plan.outputs.macos == 'true' || needs.plan.outputs.linux == 'true' || needs.plan.outputs.windows == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

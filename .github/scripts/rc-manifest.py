@@ -32,11 +32,11 @@ this script checks every byte).
         line, for the caller to remove from the draft)
 Exit 0 on success; any mismatch prints the reason and exits 1.
 
-Only GitHub-hosted builds can become a release candidate: every part records
-the runner environment of the job that built its files, merge refuses any file
-not built on a GitHub-hosted runner, and verify refuses a manifest that does
-not say so for every file. A self-hosted runner (the mac-studio fallback,
-doc/CI.md) builds for CI only; its files are never promoted to a release.
+Only builds of GitHub-hosted runners and of the studio (the owner's
+self-hosted mac-studio, doc/CI.md) can become a release candidate: every part
+records the runner of the job that built its files (github-hosted, or
+self-hosted:<runner name>), merge refuses any other runner, and verify refuses
+a manifest that does not say so for every file.
 """
 import argparse
 import hashlib
@@ -47,6 +47,10 @@ import sys
 
 SCHEMA = 1
 HOSTED = "github-hosted"
+# The owner's self-hosted Mac (doc/CI.md): ci.yml records it as
+# self-hosted:<runner.name>. Any other self-hosted runner is refused.
+STUDIO = "self-hosted:mac-studio"
+TRUSTED = (HOSTED, STUDIO)
 
 
 def sha256(path):
@@ -115,9 +119,9 @@ def cmd_merge(a):
         for x in part["files"]:
             if x["name"] in names:
                 die("%s is in two parts" % x["name"])
-            if x.get("runner") != HOSTED:
-                die("%s was built on a %s runner, not a GitHub-hosted one: a release candidate takes "
-                    "only GitHub-hosted builds" % (x["name"], x.get("runner") or "unrecorded"))
+            if x.get("runner") not in TRUSTED:
+                die("%s was built on a %s runner, not a GitHub-hosted one or the studio: a release candidate "
+                    "takes only builds of those" % (x["name"], x.get("runner") or "unrecorded"))
             names.add(x["name"])
             files.append(x)
     missing = [n for n in a.require or [] if n not in names]
@@ -128,7 +132,7 @@ def cmd_merge(a):
         die("the candidate has files outside the release set: " + ", ".join(extra))
     m = {"schema": SCHEMA}
     m.update(meta_pairs(a.meta))
-    m["runner"] = HOSTED
+    m["runner"] = ",".join(sorted({x["runner"] for x in files})) or HOSTED
     for k in ("tree", "version", "run_id", "workflow_id"):
         if not m.get(k):
             die("--meta %s=... is required" % k)
@@ -145,8 +149,9 @@ def cmd_verify(a):
     for k, v in want.items():
         if str(m.get(k, "")) != v:
             die("%s is %r in the manifest, expected %r" % (k, m.get(k), v))
-    if m.get("runner") != HOSTED:
-        die("the manifest's runner is %r, not %s: only GitHub-hosted builds are promoted" % (m.get("runner"), HOSTED))
+    if not m.get("runner") or any(r not in TRUSTED for r in str(m["runner"]).split(",")):
+        die("the manifest's runner is %r: only builds of GitHub-hosted runners and the studio (%s) are promoted"
+            % (m.get("runner"), STUDIO))
     if not m["files"]:
         die("the manifest lists no file")
     for x in m["files"]:
@@ -155,8 +160,9 @@ def cmd_verify(a):
                 die("an entry lacks %s: %r" % (k, x))
         if a.version not in x["name"]:
             die("%s does not carry version %s" % (x["name"], a.version))
-        if x.get("runner") != HOSTED:
-            die("%s was built on a %s runner: only GitHub-hosted builds are promoted" % (x["name"], x.get("runner") or "unrecorded"))
+        if x.get("runner") not in TRUSTED:
+            die("%s was built on a %s runner: only builds of GitHub-hosted runners and the studio are promoted"
+                % (x["name"], x.get("runner") or "unrecorded"))
     print("manifest of run %s: tree, version, workflow and %d files as expected" % (m["run_id"], len(m["files"])))
 
 

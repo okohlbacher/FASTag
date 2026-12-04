@@ -58,6 +58,7 @@
 #include "InputProbe.h"
 #include "IonSeries.h"
 #include "MgfReader.h"
+#include "MzPeakEmbed.h"
 #include "MzQC.h"
 #include "NumFormat.h"
 #include "OutputGuard.h"
@@ -387,6 +388,12 @@ protected:
 
   /// 1.12 G1 -dump_spectrum: one spectrum's tagged peaks as JSON lines.
   ExitCodes dumpSpectrumMode_(const std::string& in, const FASTag::Param& p);
+
+  /// 1.18 -qc_read: the run QC of an mzQC file as -qc_out TSV rows on the sealed stdout (src/MzQCRead.h).
+  ExitCodes qcReadMode_();
+
+  /// 1.18 -qc_merge: several mzQC files into -qc_merge_out / -qc_merge_tsv (src/MzQCRead.h).
+  ExitCodes qcMergeMode_();
 
   /**
     @brief Species detection from the tags (-species, -species_call): phase 10 of main_().

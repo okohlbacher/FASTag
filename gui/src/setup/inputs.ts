@@ -17,7 +17,7 @@ type V = Record<string, ParamValue | unknown>
 /// setting it depends on (the Comet template, under Search engine);
 /// `advanced`: a model or parameter table, under Advanced only; `hidden`:
 /// no field (the spectra have their own control; probe_input is the
-/// inspector's; species_reagents is removed).
+/// inspector's; qc_read the QC report reader's; species_reagents is removed).
 export type InputPlace = 'step2' | 'setting' | 'advanced' | 'hidden'
 
 export interface InputInfo {
@@ -43,6 +43,8 @@ export interface InputInfo {
 export const INPUTS: Record<string, InputInfo> = {
   in: { place: 'hidden' },
   probe_input: { place: 'hidden' },
+  // 1.18: -qc_read is the app's reader of .mzQC reports (report.rs).
+  qc_read: { place: 'hidden' },
   species_reagents: { place: 'hidden' },
   fasta: { place: 'step2', label: 'Filter database', why: 'Removes tags not found in these proteins.' },
   entrapment_fasta: {
@@ -66,7 +68,8 @@ export const INPUTS: Record<string, InputInfo> = {
   search_config_template: { place: 'setting' },
   digest_models: { place: 'advanced' },
   digest_calibration: { place: 'advanced' },
-  species_call_params: { place: 'advanced' }
+  species_call_params: { place: 'advanced' },
+  qc_psm_calibration: { place: 'advanced' }
 }
 
 /// The CLI's rule "give -recon_fasta (or -fasta)": the Filter database

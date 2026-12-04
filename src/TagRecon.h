@@ -59,6 +59,12 @@ namespace FASTag
     size_t      loc_site = 0;   ///< 1-based position of that residue in the protein
     int         loc_score = 0;  ///< b/y ion/charge matches with the gap on loc_pos
     int         loc_ties = 0;   ///< region positions sharing loc_score; 1 = unique
+    /// Peptide-local indices of every region site that scores loc_score,
+    /// ascending (loc_tied.front() == loc_pos, loc_tied.size() == loc_ties).
+    /// Only filled when the reconciler records them
+    /// (TagReconciler::setRecordTied, -recon_loc_detail); empty otherwise
+    /// and when not localized. -recon_loc_detail writes them as loc_sites.
+    std::vector<int> loc_tied;
     /// Site-determining evidence for loc_pos (1.16): its score less the best
     /// score of any OTHER region site. Ions that every candidate site puts
     /// in the same state add the same to all scores and cancel, so this is
@@ -262,6 +268,40 @@ namespace FASTag
     */
     void setSubstitutionTolerance(double tol, bool ppm) { sub_tol_ = tol; sub_ppm_ = ppm; }
 
+    /**
+      @brief Whether localization records every tied site in
+      Reconciliation::loc_tied (-recon_loc_detail). Off by default, so runs
+      that do not write them build no per-placement list. Set before
+      reconcile().
+    */
+    void setRecordTied(bool on) { record_tied_ = on; }
+
+    /**
+      @brief Counts a modification's neutral-loss fragment ions in the
+      localization of reconcile() (-recon_loc_neutral_loss, F5 follow-up).
+
+      A gap whose site-borne part (the gap less a terminal label) is within
+      the tolerance of its flank (the one that flank was matched at: the
+      peptide's mass for the precursor-derived flank, else the flank's own)
+      of @p mod_delta also
+      scores, for every site whose residue is one of @p residues, each
+      shifted b/y ion it puts the gap on at that ion's mass less @p loss
+      (one more ion/charge per matched peak, as the shifted ion itself).
+      Phosphorylation: 79.966331 and the H3PO4 loss 97.976896 on S and T.
+      b/y ladders only (a c/z-dot tag is scored as before). Only
+      reconcile() (COUNT, -recon_out) applies it; localize() (the -delta_out
+      survey) never does. @p loss 0 (the default) turns it off.
+      Set before reconcile().
+
+      @param[in] mod_delta the modification's mass shift (Da)
+      @param[in] loss the neutral loss (Da, positive), 0 = off
+      @param[in] residues the site residues that lose it, e.g. "ST"
+    */
+    void setNeutralLoss(double mod_delta, double loss, std::string residues)
+    {
+      nl_delta_ = mod_delta; nl_loss_ = loss; nl_res_ = std::move(residues);
+    }
+
   private:
     double tolAt_(double m) const { return tol_ppm_ ? m * frag_tol_ * 1e-6 : frag_tol_; }
     /// The database flank masses tryPlace compares an occurrence with (the
@@ -278,7 +318,8 @@ namespace FASTag
                    const OpenMS::MSSpectrum& spec, int frag_charges,
                    const ProteomeIndex::TagOcc& occ,
                    const std::vector<double>* tag_shift,
-                   const IonSeries::IonPair* series, LocModel model = LocModel::COUNT) const;
+                   const IonSeries::IonPair* series, LocModel model = LocModel::COUNT,
+                   double nl_tol = 0.0) const;
     /// Best explanation of @p delta over the residues in @p region: a candidate
     /// mod on a present residue, a single substitution of a present residue, or
     /// "?" if neither fits within tolerance. Prefers whichever fits with the
@@ -298,6 +339,9 @@ namespace FASTag
     double fixed_n_ = 0, fixed_c_ = 0;  ///< fixed peptide N-/C-terminal mod masses
     double sub_tol_ = 0;     ///< substitution tolerance, 0 = the fragment tolerance
     bool   sub_ppm_ = true;  ///< sub_tol_ in ppm of the flank (else Da)
+    bool   record_tied_ = false;  ///< fill Reconciliation::loc_tied (setRecordTied)
+    double nl_delta_ = 0, nl_loss_ = 0;  ///< neutral-loss scoring (setNeutralLoss); nl_loss_ 0 = off
+    std::string nl_res_;                 ///< site residues that lose nl_loss_
     const ProteomeIndex* idx_ = nullptr;    ///< the index queries run against
   };
 }

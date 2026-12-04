@@ -98,6 +98,23 @@ describe('tables.ts: -recon_out', () => {
     expect(e.loc!.site.filter((s) => s !== '').length).toBe(130)
   })
 
+  it('reads a -recon_loc_detail table (three more columns) as the same table', () => {
+    // -recon_loc_detail appends loc_evidence, loc_sites and pep_start; the viewer
+    // reads by name, so the 14 columns it shows parse as before and nothing warns.
+    const text = read(ECOLI, 'run.recon.tsv')
+    const lines = text.split('\n')
+    const wide = lines
+      .map((l, i) => (l === '' ? l : i === 0 ? `${l}\tloc_evidence\tloc_sites\tpep_start` : `${l}\t0\t\t1`))
+      .join('\n')
+    const e = parseRecon(text, '/d/e.recon.tsv')
+    const w = parseRecon(wide, '/d/w.recon.tsv')
+    expect(w.rows).toBe(e.rows)
+    expect(w.warnings).toEqual(e.warnings)
+    expect(Array.from(w.delta)).toEqual(Array.from(e.delta))
+    expect(w.loc!.site).toEqual(e.loc!.site)
+    expect(Array.from(w.loc!.ties)).toEqual(Array.from(e.loc!.ties))
+  })
+
   it('refuses a file that is not a recon table, naming the missing columns', () => {
     expect(() => parseRecon('spectrum\ttag\n', '/d/x.tsv')).toThrow(/no protein, peptide/)
     expect(() => parseRecon('', '/d/x.tsv')).toThrow(/empty/)

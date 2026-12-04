@@ -82,7 +82,11 @@ namespace FASTag::RunQC
   /// 4: the ion current rows at the end: tic_area_ms1, tic_area_ms2,
   ///    tic_area, base_peak_intensity_max, half_tic_median_ms1 and
   ///    half_tic_median_ms2 (the MS1 peaks are read for them).
-  inline constexpr int QC_VERSION = 4;
+  /// 5: the run-level rows the mzQC file holds too, at the end: run_duration,
+  ///    ms2_rate, empty_ms2, peak_density_median_ms2,
+  ///    injection_time_median_ms1/_ms2 and cycle_time_median_ms1 (1.18).
+  ///    -qc_psm_estimate's rows follow them; being optional, they do not count.
+  inline constexpr int QC_VERSION = 5;
 
   // ---- run metadata ---------------------------------------------------------
 
@@ -575,6 +579,111 @@ namespace FASTag::RunQC
   /// Profile spectra measured per (analyser class, MS level).
   inline constexpr std::size_t PROFILE_SAMPLES = 32;
 
+  // ---- PSM estimate (opt-in, -qc_psm_estimate) ---------------------------------
+
+  /// One analyser class of the PSM estimate's calibration (data/digest/psm_calibration.tsv).
+  struct PsmCalibrationClass
+  {
+    std::string name;        ///< FTMS, ITMS or timsTOF
+    double p_tagged = 0;     ///< P(identified | best tag E <= 0.01)
+    double p_untagged = 0;   ///< P(identified | no such tag)
+    double factor = 0;       ///< the 90 % interval is [estimate / factor, estimate * factor]
+    bool validated = false;  ///< passed the preregistered validation (output/mzqc/PREREG-qc-validation.md G5)
+    // ---- v2 (a table with the columns p_sparse and sparse_peaks: psm_calibration_v2.tsv) ----
+    double p_sparse = 0;            ///< P(identified | near-empty MS2)
+    std::uint32_t sparse_peaks = 0; ///< near-empty: fewer peaks than this (finite m/z, intensity > 0); 0 = two bins
+    /// QC-failure limits of the class (NaN = not checked; columns of the same names, "-" in the table):
+    /// the run is a QC failure when the tag yield of its MS2 that are not near-empty is below min_tag_yield,
+    /// its median MS2 peak count below min_median_peaks, its MS2 time span (s) below min_ms2_time_span, its
+    /// MS2 count below min_ms2, or its MS1 / MS2 count ratio above max_ms1_ms2.
+    double min_tag_yield = std::numeric_limits<double>::quiet_NaN();
+    double min_median_peaks = std::numeric_limits<double>::quiet_NaN();
+    double min_ms2_time_span = std::numeric_limits<double>::quiet_NaN();
+    double min_ms2 = std::numeric_limits<double>::quiet_NaN();
+    double max_ms1_ms2 = std::numeric_limits<double>::quiet_NaN();
+  };
+  /// The calibration table: its version and classes; error says why it could not be read ("" = read).
+  struct PsmCalibration
+  {
+    std::string version;
+    std::vector<PsmCalibrationClass> classes;
+    std::string error;
+    int model = 1;  ///< 2 when the table has the v2 columns (p_sparse, sparse_peaks)
+  };
+  /**
+    @brief Reads a PSM estimate calibration table.
+
+    Lines starting with '#' are comments, except "# version: <id>". Then a header line
+    `class p_tagged p_untagged factor validated ...` (tab separated, more columns allowed) and one row per class.
+    Probabilities must lie in [0, 1], the factor be >= 1, validated 0 or 1.
+    A v2 table (model 2) also has `p_sparse` (in [0, 1]) and `sparse_peaks` (an integer from 1 to 1,000,000), and
+    may have the
+    QC-failure limits `min_tag_yield`, `min_median_peaks`, `min_ms2_time_span`, `min_ms2`, `max_ms1_ms2` (a number
+    >= 0, or "-": not checked). One of p_sparse / sparse_peaks without the other is an error.
+
+    @param[in] path The file.
+    @return The table; error set (and no classes) when it cannot be read.
+  */
+  PsmCalibration loadPsmCalibration(const std::string& path);
+  /// What the v2 estimate reads of a run beyond the MS2 counts (Collector::rows() fills it).
+  struct PsmRunFacts
+  {
+    std::uint64_t n_sparse = 0;         ///< MS2 read with fewer than the class's sparse_peaks peaks
+    std::uint64_t n_sparse_tagged = 0;  ///< those of them with a best tag at E <= 0.01
+    std::uint64_t n_ms1 = 0;            ///< MS1 spectra read (count_ms1)
+    double median_peaks = std::numeric_limits<double>::quiet_NaN();   ///< median peak count of the MS2 read
+    double ms2_time_span = std::numeric_limits<double>::quiet_NaN();  ///< last minus first MS2 time >= 0 (s)
+    bool subsampled = false;  ///< only a sample was read: the MS2-count and MS1/MS2 limits are not checked
+  };
+  /// The PSM estimate of a run (psm_estimate_* rows).
+  struct PsmEstimate
+  {
+    std::string cls;      ///< the calibration class, "" when there is none
+    /// Why there is no estimate ("" = there is): no_ms2, mixed_ms2_analysers, unknown_analyser,
+    /// no_calibration_<class> (Astral, TOF, other), calibration (the table could not be read).
+    std::string why;
+    std::uint64_t n_class = 0;  ///< MS2 of the run's class
+    double estimate = 0, low = 0, high = 0, fraction = 0;
+    bool validated = false;
+    // ---- v2 ----
+    int model = 1;               ///< the table's model (1: two bins; 2: three bins and the QC check)
+    std::uint64_t n_sparse = 0;  ///< near-empty MS2 (v2)
+    /// The QC failures (v2), in this order: low_tag_yield, low_peak_density, short_ms2_time_span, low_ms2_count,
+    /// high_ms1_ms2_ratio; empty = the run passes. The numbers above are computed either way.
+    std::vector<std::string> qc_failure;
+    std::string qc_detail;       ///< the failing values against the limits, for the description
+    std::vector<std::string> qc_checked;  ///< the limits that were checked (set by the table, with a value)
+  };
+  /**
+    @brief The two-bin estimate of identified MS2: n_tagged * P(id | tagged) + (n - n_tagged) * P(id | untagged).
+
+    The run's class is the analyser class of at least 90 % of the MS2 read: FTMS, ITMS, or TOF on a timsTOF
+    (@p timstof: a Bruker .d input, or an instrument model naming timsTOF); an Astral (model naming Astral) or
+    another TOF has no calibration. MS2 of an unknown analyser count as timsTOF on a timsTOF too (a Bruker .d
+    states no analyser for its MS2).
+
+    @param[in] by_class MS2 read per analyser class (index: Analyzer).
+    @param[in] n MS2 read; @param[in] n_tagged those with a best tag at E <= 0.01 (the tag yield's).
+    @param[in] model The instrument model ("" = not stated); @param[in] timstof A Bruker timsTOF input.
+    With a v2 table (cal.model 2) the estimate has three bins: n_sparse x P(id | near-empty) +
+    (n_tagged - n_sparse_tagged) x P(id | tagged) + the rest x P(id | untagged), and the run is checked against
+    the class's QC-failure limits (PsmEstimate::qc_failure).
+
+    @param[in] cal The calibration.
+    @param[in] facts The v2 run facts (ignored by a v1 table).
+    @return The estimate, or why there is none.
+  */
+  PsmEstimate psmEstimate(const std::array<std::uint64_t, ANALYZER_COUNT>& by_class, std::uint64_t n,
+                          std::uint64_t n_tagged, const std::string& model, bool timstof, const PsmCalibration& cal,
+                          const PsmRunFacts& facts = PsmRunFacts{});
+  /**
+    @brief The calibration class of a run (psmEstimate()'s first step), without the table.
+    @param[out] why Why there is none (no_ms2, mixed_ms2_analysers, unknown_analyser, no_calibration_<class>).
+    @return FTMS, ITMS, timsTOF or "".
+  */
+  std::string psmClass(const std::array<std::uint64_t, ANALYZER_COUNT>& by_class, std::uint64_t n,
+                       const std::string& model, bool timstof, std::string& why, std::uint64_t* n_class = nullptr);
+
   /**
     @brief Collects the report over one run, from any number of threads.
 
@@ -676,6 +785,25 @@ namespace FASTag::RunQC
     const std::vector<long long>& selectedIonKeys() const { return selected_keys_; }
     /// @brief The label-mass evidence for the kit call (labelEvidence()); none = reporters only.
     void setLabelEvidence(const LabelEvidence& ev) { label_ev_ = ev; }
+    /**
+      @brief Turns on the PSM estimate rows (-qc_psm_estimate; appended at the end of the report).
+      @param[in] cal The calibration (loadPsmCalibration()); its error, if any, is reported in the rows.
+      @param[in] timstof The input is a Bruker timsTOF run.
+      @param[in] user_table The -qc_psm_calibration file the table came from ("" = the shipped table).
+    */
+    void setPsmEstimate(PsmCalibration cal, bool timstof, std::string user_table = {})
+    {
+      psm_user_table_ = std::move(user_table);
+      psm_on_ = true;
+      psm_cal_ = std::move(cal);
+      psm_timstof_ = timstof;
+      // v2: the peak count and tag of every MS2, for the near-empty bin and the QC check (rows()).
+      if (psm_cal_.model == 2)
+      {
+        psm_peaks_.assign(facts_.size(), PSM_NOT_READ);
+        psm_tagged_.assign(facts_.size(), 0);
+      }
+    }
     /// @brief The reason resolution was not measured for every class (e.g. mzPeak input); "" = measured.
     void setProfileUnavailable(const std::string& why) { profile_unavailable_ = why; }
 
@@ -698,6 +826,8 @@ namespace FASTag::RunQC
       @param[in] s The spectrum (any order of peaks).
     */
     void peaks(std::size_t index, const OpenMS::MSSpectrum& s);
+    /// @brief As peaks(index, s) from the intensities alone, in peak order (the same statistics, bit for bit).
+    void peaks(std::size_t index, const std::vector<float>& intensities);
     /// @brief Why the MS1 peaks were not read ("mzpeak_input", "bruker_input"): every MS1 and every-spectrum value is n/a.
     void setMs1PeaksUnavailable(const std::string& why) { ms1_peaks_unavailable_ = why; }
     /// @brief Per input index (after finish()).
@@ -767,6 +897,12 @@ namespace FASTag::RunQC
     RunInfo run_info_;
     std::string run_info_absent_;
     LabelEvidence label_ev_;
+    bool psm_on_ = false, psm_timstof_ = false;
+    PsmCalibration psm_cal_;
+    std::string psm_user_table_;  ///< -qc_psm_calibration: the user's table ("" = the shipped one)
+    static constexpr std::uint32_t PSM_NOT_READ = 0xFFFFFFFFu;
+    std::vector<std::uint32_t> psm_peaks_;  ///< v2: by input index, the MS2's peaks (Census::signal()'s n_peaks)
+    std::vector<std::uint8_t> psm_tagged_;  ///< v2: by input index, 1 = best tag at E <= 0.01
     bool extras_ = false;
     std::vector<Ms2Extra> ms2_extra_;      ///< by input index (extras_)
     std::vector<std::string> native_ids_;  ///< by input index (extras_)

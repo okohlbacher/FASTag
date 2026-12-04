@@ -4438,6 +4438,22 @@
    ]
   },
   {
+   "id": "CLI-OUT-40",
+   "title": "-qc_read <file.mzQC> [the -qc_out TSV rows its PSI-MS metrics give back = the run's TSV report, every fixture; stdout only the TSV]",
+   "tests": [
+    "ctest:mzqc_read_cli_test",
+    "vitest:results/qcMzqc.test.tsx"
+   ]
+  },
+  {
+   "id": "CLI-OUT-41",
+   "title": "-qc_merge -qc_merge_out/-qc_merge_tsv [every runQuality as read + a setQuality of five-number summaries; pymzqc schema and semantic check; set metrics and table = an independent computation; clashing names made unique; refusals and atomic outputs]",
+   "tests": [
+    "ctest:mzqc_read_cli_test",
+    "ctest:mzqc_test"
+   ]
+  },
+  {
    "id": "CLI-P-common",
    "title": "Common: fragment tolerance and unit, fixed modifications",
    "tests": [
@@ -4509,9 +4525,10 @@
   },
   {
    "id": "CLI-P-placement-advanced",
-   "title": "Placement, advanced: recon_proteome, recon_localize, recon_min_length, recon_sub_tolerance(_unit)",
+   "title": "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length, recon_sub_tolerance(_unit)",
    "tests": [
-    "case:^cli\\.w3\\.(proteome|localize)"
+    "case:^cli\\.w3\\.(proteome|localize)",
+    "ctest:recon_loc_detail_cli_test"
    ]
   },
   {
@@ -4865,7 +4882,7 @@
   },
   {
    "id": "CLI-X-24",
-   "title": "The tests that compare with a baseline release pass against the pinned one (1.16.6) and, at the legacy defaults, against 1.11.0 (#178)",
+   "title": "The tests that compare with a baseline release pass against the pinned one (1.18.1) and, at the legacy defaults, against 1.11.0 (#178)",
    "tests": [
     "ctest:baseline_identity_test",
     "ctest:recon_ids_test",
@@ -5352,7 +5369,7 @@
    "tests": [
     "pw:tile-links.spec.ts#a click on the Protease card opens Digest with focus",
     "pw:tile-links.spec.ts#the keyboard: Enter on the Label link opens Digest at Labels",
-    "pw:qc-tiles.spec.ts#a click on a QC tile opens the QC tab"
+    "pw:qc-tiles.spec.ts#a click on a tile opens the QC tab"
    ]
   },
   {
@@ -5412,6 +5429,15 @@
     "replay:run-qc",
     "pw:qc-tiles.spec.ts",
     "vitest:results/qcPage.test.tsx"
+   ]
+  },
+  {
+   "id": "GUI-R-QC-MZQC",
+   "title": "QC report saved as .mzQC: read through the CLI (-qc_read); Overview tiles and the QC page show its values, missing tiles say the run wrote mzQC",
+   "tests": [
+    "pw:qc-mzqc.spec.ts",
+    "vitest:results/qcMzqc.test.tsx",
+    "cargo:src/report.rs#fn an_mzqc_report_is_read_by_the_cli"
    ]
   },
   {

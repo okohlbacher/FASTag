@@ -20,6 +20,10 @@ export const TAB_LABEL: Record<Tab, string> = {
 
 /// The ids of the Run QC page's section headings (ReportTable QcView).
 export const QC_SECTION = {
+  summary: 'qc-sec-summary',
+  run: 'qc-sec-run',
+  ion: 'qc-sec-ion',
+  psm: 'qc-sec-psm',
   spectra: 'qc-sec-spectra',
   charge: 'qc-sec-charge',
   reporters: 'qc-sec-reporters'
@@ -40,10 +44,6 @@ const TILE_TABS: Record<string, TileTarget[]> = {
   tags: [{ tab: 'results' }],
   filtered: [{ tab: 'digest', sections: ['dg-digest'] }],
   glyco: [{ tab: 'glyco' }],
-  'qc-tagged': [{ tab: 'qc' }],
-  'qc-charge': [{ tab: 'qc', sections: [QC_SECTION.charge] }],
-  'qc-kit': [{ tab: 'qc', sections: [QC_SECTION.reporters] }],
-  'qc-redundancy': [{ tab: 'qc' }],
   shortlist: [{ tab: 'shortlist' }],
   'ident-score': [{ tab: 'triage' }],
   identified: [{ tab: 'triage' }],
@@ -88,6 +88,9 @@ export function focusTab(tab: Tab, sections: readonly string[] = [], tries = 40)
       const el = document.getElementById(id)
       if (el && panel.contains(el)) return el
     }
+    // The report is still being read (its title is already there, its
+    // sections are not): keep looking, do not settle for the title.
+    if (sections.length > 0 && panel.querySelector('[data-loading]')) return null
     return panel.querySelector<HTMLElement>('h2')
   }
   const step = (left: number): void => {

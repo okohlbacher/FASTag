@@ -14,6 +14,18 @@
 #   (i) the kit call reads the label mass of the tag ends: with a Da
 #       tolerance no label call (low_resolution), at 10 ppm too few tags;
 #       either way reporters_only, never "no tag ends were counted"
+#   (j) -qc_psm_estimate: its rows only with the flag (every other row and the
+#       tag TSV unchanged), the two-bin value and interval from ms2_tagged_e001
+#       and the shipped ITMS calibration, n/a for MGF and a missing table
+#   (k) -qc_psm_estimate_v2: v1's seven rows then five more (every other row
+#       and the tag TSV unchanged); the near-empty count and the three-bin
+#       number from the census (n_peaks < 15, best_evalue <= 0.01); the tiny
+#       fixture is a QC failure (MS2 count, time span) with the shipped table,
+#       a pass with a table without limits; a v1 table is refused for v2
+#   (l) -qc_psm_calibration with a table tools/psm_anchor.py made from the
+#       census and a list of "identified" scans: the rates are those of the
+#       list, the estimate follows them; refusals (no match, too few spectra)
+#       (skipped without python3)
 #   (h) run metadata: the fixture's instrument model, serial number
 #       (MS:1000529) and run startTimeStamp; MGF: all three n/a
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -50,7 +62,7 @@ tags.tsv" ] || fail "(a) a run without -qc_out wrote $(ls "$TMP/off" | tr '\n' '
 awk -F'\t' 'NF != 5 { bad = 1 } END { exit bad }' "$TMP/on/qc.tsv" || fail "(g) a line without five fields"
 first=$(awk -F'\t' 'NR == 2 { print $1 }' "$TMP/on/qc.tsv")
 [ "$first" = "run" ] || fail "(g) the first section is '$first', not run"
-[ "$(qcv "$TMP/on/qc.tsv" qc_version)" = "4" ] || fail "(g) qc_version"
+[ "$(qcv "$TMP/on/qc.tsv" qc_version)" = "5" ] || fail "(g) qc_version"
 
 # ---- (h) run metadata ---------------------------------------------------------------
 serial=$(grep -m1 -o 'accession="MS:1000529" name="instrument serial number" value="[^"]*"' "$IN" | sed 's/.*value="//; s/"$//')
@@ -125,5 +137,146 @@ n_mgf=$(grep -c '^BEGIN IONS' "$MGF")
 for k in instrument_model instrument_serial_number start_timestamp; do
   [ "$(qcv "$TMP/mqc.tsv" $k)" = "n/a" ] || fail "(h) MGF $k is $(qcv "$TMP/mqc.tsv" $k), not n/a"
 done
+
+# ---- (j) -qc_psm_estimate (opt-in): the rows only with the flag, the two-bin value from ms2_tagged_e001 ----
+grep -q '^qc.psm_estimate' "$TMP/on/qc.tsv" && fail "(j) psm_estimate rows without -qc_psm_estimate"
+run "$TMP/on/psm" -in "$IN" -out "$TMP/on/psm.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/on/qcpsm.tsv" -qc_psm_estimate
+awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 !~ /^psm_estimate/ { print }' "$TMP/on/qcpsm.tsv" > "$TMP/on/qcpsm.rest"
+awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" { print }' "$TMP/on/qc.tsv" > "$TMP/on/qc.rest"
+cmp -s "$TMP/on/qc.rest" "$TMP/on/qcpsm.rest" || fail "(j) the other rows change with -qc_psm_estimate"
+cmp -s "$TMP/on/tags.tsv" "$TMP/on/psm.tsv" || fail "(j) the tag TSV changes with -qc_psm_estimate"
+[ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_class)" = ITMS ] || fail "(j) class $(qcv "$TMP/on/qcpsm.tsv" psm_estimate_class)"
+[ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_validated)" = 0 ] || fail "(j) validated"
+[ "$(qcv "$TMP/on/qcpsm.tsv" psm_estimate_calibration)" = qcval-g3-00c7eeaf ] || fail "(j) calibration version"
+t=$(qcv "$TMP/on/qcpsm.tsv" ms2_tagged_e001)
+n=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 == "tag_yield" { print $4 }' "$TMP/on/qcpsm.tsv")
+for k in psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction; do
+  got=$(qcv "$TMP/on/qcpsm.tsv" $k)
+  awk -v k=$k -v g="$got" -v t="$t" -v n="$n" 'BEGIN { e = t * 0.498515 + (n - t) * 0.130472
+    w = k == "psm_estimate" ? e : k == "psm_estimate_low" ? e / 7.600188 : k == "psm_estimate_high" ? e * 7.600188 : e / n
+    exit !(g + 0 > 0 && (g - w) / w < 1e-9 && (w - g) / w < 1e-9) }' || fail "(j) $k = $got (tagged $t of $n)"
+done
+# MGF: the analyser class is unknown, so no estimate, and a missing table is reported, not fatal.
+run "$TMP/m2" -in "$MGF" -out "$TMP/m2.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/mqcpsm.tsv" -qc_psm_estimate
+[ "$(qcv "$TMP/mqcpsm.tsv" psm_estimate)" = n/a ] || fail "(j) MGF estimate $(qcv "$TMP/mqcpsm.tsv" psm_estimate)"
+mkdir -p "$TMP/nodigest"
+FASTAG_DIGEST_DIR="$TMP/nodigest" "$BIN" -in "$IN" -out "$TMP/nd.tsv" "${LOOSE[@]}" -qc_out "$TMP/ndqc.tsv" -qc_psm_estimate > "$TMP/nd.log" 2>&1 \
+  || { cat "$TMP/nd.log" >&2; fail "(j) a missing calibration table made the run fail"; }
+qcd "$TMP/ndqc.tsv" psm_estimate | grep -q "calibration table could not be read" || fail "(j) missing table: $(qcd "$TMP/ndqc.tsv" psm_estimate)"
+
+# ---- (k) -qc_psm_estimate_v2 (opt-in): three bins and the QC check --------------------
+run "$TMP/on/psm2" -in "$IN" -out "$TMP/on/psm2.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/on/qcpsm2.tsv" -qc_psm_estimate_v2
+awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 !~ /^psm_estimate/ { print }' "$TMP/on/qcpsm2.tsv" > "$TMP/on/qcpsm2.rest"
+cmp -s "$TMP/on/qc.rest" "$TMP/on/qcpsm2.rest" || fail "(k) the other rows change with -qc_psm_estimate_v2"
+cmp -s "$TMP/on/tags.tsv" "$TMP/on/psm2.tsv" || fail "(k) the tag TSV changes with -qc_psm_estimate_v2"
+keys=$(awk -F'\t' '{ sub(/\r$/, "") } $1 == "qc" && $2 ~ /^psm_estimate/ { printf "%s ", $2 }' "$TMP/on/qcpsm2.tsv")
+[ "$keys" = "psm_estimate_class psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction psm_estimate_calibration psm_estimate_validated psm_estimate_model psm_estimate_sparse_ms2 psm_estimate_qc psm_estimate_qc_reasons psm_estimate_unflagged " ] \
+  || fail "(k) rows: $keys"
+[ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_model)" = v2 ] || fail "(k) model"
+[ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_calibration)" = psmv2-dev-20261202-r3 ] || fail "(k) calibration version"
+# The census of the same run: near-empty = n_peaks < 15; tagged = best_evalue <= 0.01.
+read -r c_n c_t c_s c_st < <(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "n_peaks") p = i; if ($i == "best_evalue") b = i }; next }
+  { ++n; t = ($b != "" && $b + 0 <= 0.01); tg += t; if ($p + 0 < 15) { ++s; st += t } } END { print n, tg + 0, s + 0, st + 0 }' "$TMP/on/c.census.tsv")
+[ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_sparse_ms2)" = "$c_s" ] || fail "(k) sparse $(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_sparse_ms2) != census $c_s"
+got=$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_unflagged)
+awk -v g="$got" -v n="$c_n" -v t="$c_t" -v s="$c_s" -v st="$c_st" 'BEGIN { w = s * 0 + (t - st) * 0.498516 + (n - t - s + st) * 0.131708
+  exit !(g + 0 > 0 && (g - w) / w < 1e-9 && (w - g) / w < 1e-9) }' || fail "(k) unflagged $got (n $c_n tagged $c_t sparse $c_s/$c_st)"
+# The shipped table checks the tag yield only; the fixture's passes, so the number is given.
+[ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_qc)" = pass ] || fail "(k) qc $(qcv "$TMP/on/qcpsm2.tsv" psm_estimate_qc): $(qcd "$TMP/on/qcpsm2.tsv" psm_estimate_qc)"
+[ "$(qcv "$TMP/on/qcpsm2.tsv" psm_estimate)" = "$got" ] || fail "(k) pass: estimate != unflagged"
+qcd "$TMP/on/qcpsm2.tsv" psm_estimate_qc | grep -q "checked: low_tag_yield)" || fail "(k) pass text: $(qcd "$TMP/on/qcpsm2.tsv" psm_estimate_qc)"
+# A table whose tag-yield limit the fixture misses: qc_failure, the number kept apart.
+mkdir -p "$TMP/v2ty"
+printf '# version: test-ty\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\tvalidated\tmin_tag_yield\nITMS\t0.5\t0.1\t0\t15\t2\t0\t0.999\n' > "$TMP/v2ty/psm_calibration_v2.tsv"
+FASTAG_DIGEST_DIR="$TMP/v2ty" run "$TMP/v2t" -in "$IN" -out "$TMP/v2t.tsv" "${LOOSE[@]}" -qc_out "$TMP/v2tqc.tsv" -qc_psm_estimate_v2
+[ "$(qcv "$TMP/v2tqc.tsv" psm_estimate_qc)" = qc_failure ] || fail "(k) qc $(qcv "$TMP/v2tqc.tsv" psm_estimate_qc)"
+for k in psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction; do
+  [ "$(qcv "$TMP/v2tqc.tsv" $k)" = qc_failure ] || fail "(k) $k = $(qcv "$TMP/v2tqc.tsv" $k) on a QC failure"
+done
+[ "$(qcv "$TMP/v2tqc.tsv" psm_estimate_qc_reasons)" = low_tag_yield ] || fail "(k) reasons $(qcv "$TMP/v2tqc.tsv" psm_estimate_qc_reasons)"
+qcv "$TMP/v2tqc.tsv" psm_estimate_unflagged | grep -q '^[0-9]' || fail "(k) unflagged on a QC failure"
+# A v2 table without limits: the run passes and the numbers are given.
+mkdir -p "$TMP/v2nolim" "$TMP/v2bad"
+printf '# version: test-v2\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\tvalidated\nITMS\t0.5\t0.1\t0\t15\t2\t0\n' > "$TMP/v2nolim/psm_calibration_v2.tsv"
+FASTAG_DIGEST_DIR="$TMP/v2nolim" run "$TMP/v2n" -in "$IN" -out "$TMP/v2n.tsv" "${LOOSE[@]}" -qc_out "$TMP/v2nqc.tsv" -qc_psm_estimate_v2
+[ "$(qcv "$TMP/v2nqc.tsv" psm_estimate_qc)" = pass ] || fail "(k) no limits: $(qcv "$TMP/v2nqc.tsv" psm_estimate_qc)"
+[ "$(qcv "$TMP/v2nqc.tsv" psm_estimate_qc_reasons)" = none ] || fail "(k) no limits: reasons"
+[ "$(qcv "$TMP/v2nqc.tsv" psm_estimate)" = "$(qcv "$TMP/v2nqc.tsv" psm_estimate_unflagged)" ] || fail "(k) pass: estimate != unflagged"
+awk -v g="$(qcv "$TMP/v2nqc.tsv" psm_estimate)" -v n="$c_n" -v t="$c_t" -v s="$c_s" -v st="$c_st" 'BEGIN { w = (t - st) * 0.5 + (n - t - s + st) * 0.1
+  exit !(g + 0 > 0 && (g - w) / w < 1e-9 && (w - g) / w < 1e-9) }' || fail "(k) test table estimate $(qcv "$TMP/v2nqc.tsv" psm_estimate)"
+# A v1 table under the v2 name is refused (n/a with the reason), not used as v2.
+cp "$TMP/v2nolim/psm_calibration_v2.tsv" "$TMP/v2bad/psm_calibration.tsv"
+printf '# version: x\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/v2bad/psm_calibration_v2.tsv"
+FASTAG_DIGEST_DIR="$TMP/v2bad" run "$TMP/v2b" -in "$IN" -out "$TMP/v2b.tsv" "${LOOSE[@]}" -qc_out "$TMP/v2bqc.tsv" -qc_psm_estimate_v2
+[ "$(qcv "$TMP/v2bqc.tsv" psm_estimate)" = n/a ] || fail "(k) v1 table as v2: $(qcv "$TMP/v2bqc.tsv" psm_estimate)"
+qcd "$TMP/v2bqc.tsv" psm_estimate | grep -q "not a v2 table" || fail "(k) v1 table as v2: $(qcd "$TMP/v2bqc.tsv" psm_estimate)"
+# The reverse (kimi/vibe #215 r1): a v2 table under the v1 name is refused for -qc_psm_estimate, not used as v2.
+mkdir -p "$TMP/v1bad"
+cp "$TMP/v2nolim/psm_calibration_v2.tsv" "$TMP/v1bad/psm_calibration.tsv"
+FASTAG_DIGEST_DIR="$TMP/v1bad" run "$TMP/v1b" -in "$IN" -out "$TMP/v1b.tsv" "${LOOSE[@]}" -qc_out "$TMP/v1bqc.tsv" -qc_psm_estimate
+[ "$(qcv "$TMP/v1bqc.tsv" psm_estimate)" = n/a ] || fail "(k) v2 table as v1: $(qcv "$TMP/v1bqc.tsv" psm_estimate)"
+qcv "$TMP/v1bqc.tsv" psm_estimate_model | grep -q MISSING || fail "(k) v2 table as v1 wrote v2 rows"
+qcd "$TMP/v1bqc.tsv" psm_estimate | grep -q "is a v2 table" || fail "(k) v2 table as v1: $(qcd "$TMP/v1bqc.tsv" psm_estimate)"
+# A refused v1 table under the v2 name: the twelve v2 rows, all n/a.
+[ "$(qcv "$TMP/v2bqc.tsv" psm_estimate_qc)" = n/a ] || fail "(k) refused v2: psm_estimate_qc $(qcv "$TMP/v2bqc.tsv" psm_estimate_qc)"
+# The pass text names the limits checked; a table without limits says none was.
+qcd "$TMP/v2nqc.tsv" psm_estimate_qc | grep -q "No QC limit was checked" || fail "(k) pass text: $(qcd "$TMP/v2nqc.tsv" psm_estimate_qc)"
+# With both flags, v2.
+run "$TMP/on/psm12" -in "$IN" -out "$TMP/on/psm12.tsv" "${LOOSE[@]}" -threads 2 -qc_out "$TMP/on/qcpsm12.tsv" -qc_psm_estimate -qc_psm_estimate_v2
+cmp -s "$TMP/on/qcpsm2.tsv" "$TMP/on/qcpsm12.tsv" || fail "(k) -qc_psm_estimate -qc_psm_estimate_v2 is not v2"
+
+# ---- (l) an anchored table (tools/psm_anchor.py) through -qc_psm_calibration ------------------
+PY=${FASTAG_PYTHON:-python3}
+if command -v "$PY" >/dev/null 2>&1; then
+  SRC="$(cd "$(dirname "$0")/.." && pwd)"
+  # "Identified": every tagged MS2 with an even scan number, and the untagged ones with a scan number divisible by 5.
+  awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "spectrum") sp = i; if ($i == "best_evalue") b = i }; print "scan"; next }
+    { match($sp, /scan=[0-9]+/); k = substr($sp, RSTART + 5, RLENGTH - 5) + 0; t = ($b != "" && $b + 0 <= 0.01)
+      if ((t && k % 2 == 0) || (!t && k % 5 == 0)) print k }' "$TMP/on/c.census.tsv" > "$TMP/anchor.ids.tsv"
+  "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" --min-spectra 5 \
+    --run "$TMP/on/c.census.tsv" "$TMP/anchor.ids.tsv" -o "$TMP/anchor.tsv" > "$TMP/anchor.log" 2>&1 \
+    || { cat "$TMP/anchor.log" >&2; fail "(l) psm_anchor.py failed"; }
+  # The table's rates are the list's, by bin (n_peaks < 15 apart).
+  read -r a_t a_yt a_u a_yu < <(awk -F'\t' 'NR == FNR { if (FNR > 1) id[$1] = 1; next }
+    FNR == 1 { for (i = 1; i <= NF; ++i) { if ($i == "spectrum") sp = i; if ($i == "best_evalue") b = i; if ($i == "n_peaks") p = i }; next }
+    { match($sp, /scan=[0-9]+/); k = substr($sp, RSTART + 5, RLENGTH - 5) + 0; t = ($b != "" && $b + 0 <= 0.01)
+      if ($p + 0 < 15) next; if (t) { ++nt; yt += (k in id) } else { ++nu; yu += (k in id) } }
+    END { print nt, yt + 0, nu, yu + 0 }' "$TMP/anchor.ids.tsv" "$TMP/on/c.census.tsv")
+  awk -F'\t' -v w="$(awk "BEGIN { printf \"%.6f\", $a_yt / $a_t }")" -v u="$(awk "BEGIN { printf \"%.6f\", $a_yu / $a_u }")" \
+    '/^#/ { next } $1 == "ITMS" { ok = ($2 == w && $3 == u && $6 == "2.8" && $7 == "0") } END { exit !ok }' "$TMP/anchor.tsv" \
+    || fail "(l) anchored rates: $(grep '^ITMS' "$TMP/anchor.tsv") (expected $a_yt/$a_t, $a_yu/$a_u)"
+  run "$TMP/anc" -in "$IN" -out "$TMP/anc.tsv" "${LOOSE[@]}" -qc_out "$TMP/ancqc.tsv" -qc_psm_calibration "$TMP/anchor.tsv"
+  [ "$(qcv "$TMP/ancqc.tsv" psm_estimate_model)" = v2 ] || fail "(l) an anchored v2 table gives v2 rows"
+  qcv "$TMP/ancqc.tsv" psm_estimate_calibration | grep -q '^anchor-ITMS-1runs-' || fail "(l) version $(qcv "$TMP/ancqc.tsv" psm_estimate_calibration)"
+  qcd "$TMP/ancqc.tsv" psm_estimate_calibration | grep -q -- "-qc_psm_calibration" || fail "(l) calibration row names the option"
+  got=$(qcv "$TMP/ancqc.tsv" psm_estimate_unflagged)
+  pt=$(awk -F'\t' '/^#/ { next } $1 == "ITMS" { print $2 }' "$TMP/anchor.tsv"); pu=$(awk -F'\t' '/^#/ { next } $1 == "ITMS" { print $3 }' "$TMP/anchor.tsv")
+  awk -v g="$got" -v n="$c_n" -v t="$c_t" -v s="$c_s" -v st="$c_st" -v pt="$pt" -v pu="$pu" 'BEGIN { w = (t - st) * pt + (n - t - s + st) * pu
+    exit !(g + 0 > 0 && (g - w) / w < 1e-9 && (w - g) / w < 1e-9) }' || fail "(l) anchored estimate $got"
+  qcd "$TMP/ancqc.tsv" psm_estimate_unflagged | grep -q "given with -qc_psm_calibration" || fail "(l) user-table caveat"
+  # Refusals: a list naming no spectrum of the census; too few spectra.
+  printf 'scan\n999999\n' > "$TMP/anchor.none.tsv"
+  "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" --min-spectra 5 \
+    --run "$TMP/on/c.census.tsv" "$TMP/anchor.none.tsv" -o "$TMP/anchor2.tsv" > "$TMP/anchor2.log" 2>&1 \
+    && fail "(l) a list that names no spectrum of the run was accepted"
+  "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" \
+    --run "$TMP/on/c.census.tsv" "$TMP/anchor.ids.tsv" -o "$TMP/anchor3.tsv" > "$TMP/anchor3.log" 2>&1 \
+    && fail "(l) 139 MS2 passed the default 100+100 spectra floor"
+  grep -q "too few spectra" "$TMP/anchor3.log" || fail "(l) floor message: $(cat "$TMP/anchor3.log")"
+  # Only decoys identified (vibe #215 r2): no table that would estimate 0 for every run.
+  printf 'scannr\trank\tlabel\tspectrum_q\nscan=2\t1\t-1\t0.001\n' > "$TMP/anchor.decoy.tsv"
+  "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" --min-spectra 5 \
+    --run "$TMP/on/c.census.tsv" "$TMP/anchor.decoy.tsv" -o "$TMP/anchor5.tsv" > "$TMP/anchor5.log" 2>&1 \
+    && fail "(l) anchors without an identified spectrum were accepted"
+  grep -q "no identified spectrum" "$TMP/anchor5.log" || fail "(l) no-id message: $(cat "$TMP/anchor5.log")"
+  # A Sage result of two files (kimi #215 r2): scan numbers of another run would match silently.
+  printf 'filename\tscannr\trank\tlabel\tspectrum_q\na.mzML\tscan=2\t1\t1\t0.001\nb.mzML\tscan=4\t1\t1\t0.001\n' > "$TMP/anchor.sage2.tsv"
+  "$PY" "$SRC/tools/psm_anchor.py" --class ITMS --base "$SRC/data/digest/psm_calibration_v2.tsv" --min-spectra 5 \
+    --run "$TMP/on/c.census.tsv" "$TMP/anchor.sage2.tsv" -o "$TMP/anchor4.tsv" > "$TMP/anchor4.log" 2>&1 \
+    && fail "(l) a Sage result of two files was accepted"
+  grep -q "results of 2 files" "$TMP/anchor4.log" || fail "(l) two-file message: $(cat "$TMP/anchor4.log")"
+else
+  echo "(l) skipped: no python3" >&2
+fi
 
 echo "run_qc_cli_test: all checks passed"

@@ -1,0 +1,4 @@
+orbitrap: silac_pxds=0 conclusive=False E1=INCONCLUSIVE E2=INCONCLUSIVE E3=INCONCLUSIVE
+timstof: silac_pxds=1 conclusive=False E1=INCONCLUSIVE E2=INCONCLUSIVE E3=INCONCLUSIVE
+pooled: silac_pxds= conclusive=False E1=INCONCLUSIVE E2=INCONCLUSIVE E3=INCONCLUSIVE
+orbitrap@pooled: silac_pxds=0 conclusive=False E1=INCONCLUSIVE E2=INCONCLUSIVE E3=INCONCLUSIVE

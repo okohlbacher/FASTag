@@ -338,6 +338,21 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "-fragment_tolerance. Appends loc_site (residue + 1-based protein "
                 "position; the first on a tie), loc_score (b/y ion/charge matches) and "
                 "loc_ties (sites sharing that score; 1 = unique)");
+  registerFlag_("recon_loc_detail",
+                "With -recon_localize: also append loc_evidence (loc_score less the best "
+                "score of any other site of the region: 0 on a tie or a one-residue "
+                "region) and loc_sites (every site sharing loc_score, residue + 1-based "
+                "protein position, ';'-separated, the first = loc_site) to -recon_out. "
+                "Same b/y ion/charge count as loc_score", true);
+  // F5 follow-up: -recon_loc_detail also appends pep_start (README). The
+  // description above stays as released: the interface gate
+  // (tools/baseline_iface_added.py) lets new options add lines, never change one.
+  registerFlag_("recon_loc_neutral_loss",
+                "With -recon_localize: a phosphorylation gap (+79.966 Da within "
+                "-fragment_tolerance of its flank) also counts, for a site on S "
+                "or T, each b/y ion it shifts at that ion's mass less H3PO4 (97.977 Da). "
+                "loc_score and loc_evidence then count these ions too. Changes the loc_* "
+                "columns of those gaps only; -delta_out is not affected", true);
   registerOutputFile_("delta_out", "<file>", "",
                       "Aggregated mass-shift histogram over the reconciliations "
                       "(requires -recon_out): delta, spectrum count, top "
@@ -424,6 +439,18 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerIntOption_("digest_silac_min", "<n>", 50,
                      "K- and R-terminal tag ends each before -label_out's heavy shares are gated in", false, true);
   setMinInt_("digest_silac_min", 0);
+  // 1.17 silac2: format 2 appends the route-split SILAC rows after
+  // label_call (src/Digest.h). Off by default; format 1 is the 1.16 report
+  // byte for byte. Not validated on held-out data.
+  registerStringOption_("label_format", "<n>", "1",
+                        "Format of -label_out: '1' (1.16) or '2', which appends the y1-anchored and reversed-b "
+                        "routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L) and a call per SILAC "
+                        "label (Lys4, Arg6, Lys8, Arg10) with a Wilson 95% interval; '3' appends to that SILAC "
+                        "pairs of MS1 isotope envelopes at the MS2 precursors (n x the label mass / charge, "
+                        "co-eluting, same shape and ion mobility) with decoy shifts and a call per label. "
+                        "Experimental, not validated on held-out data",
+                        false, true);
+  setValidStrings_("label_format", ListUtils::create<std::string>("1,2,3"));
   // 1.14: -label_call_min_tags removed (0 failed its held-out test); 175 is a constant again.
   registerIntOption_("label_call_min_tags", "<n>", 175, REMOVED_HELP, false, true);
   registerDoubleOption_("massgap_window", "<Da>", 0.02,
@@ -1034,6 +1061,51 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       ".mzQC writes the metrics with a PSI-MS term as mzQC 1.0.0 instead", false);
   setValidFormats_("qc_out", ListUtils::create<std::string>("tsv,mzqc"));
   // 1.16 item 4: a one-to-one label join (src/CensusIds.h, exact mode).
+  // 1.18: the PSM estimate (src/RunQC.h psmEstimate()), opt-in, TSV only.
+  registerFlag_("qc_psm_estimate",
+                "With -qc_out: also estimate the identified MS2 (two-bin: tagged and untagged MS2 times the "
+                "identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped "
+                "development calibration) with a 90 % interval. Not validated yet: a planning figure",
+                true);
+  // wave 2026-12-02: the PSM estimate v2 (src/RunQC.h psmEstimate(), data/digest/psm_calibration_v2.tsv).
+  registerFlag_("qc_psm_estimate_v2",
+                "With -qc_out: the PSM estimate v2 instead (implies -qc_psm_estimate): MS2 with fewer than 15 "
+                "peaks get their own identification rate (0), and a run whose tag yield (of the other MS2) lies far "
+                "below its class's development range (no fragment signal) is reported as "
+                "qc_failure instead of a number. Development calibration, not validated: a planning figure; the level "
+                "does not carry over between labs (anchor it with -qc_psm_calibration)",
+                true);
+  registerInputFile_("qc_psm_calibration", "<file>", "",
+                     "With -qc_out: the PSM estimate from this calibration table instead of the shipped one "
+                     "(implies -qc_psm_estimate; a table with p_sparse is a v2 table), e.g. one made by "
+                     "tools/psm_anchor.py from a few searched runs of the same lab and instrument: the shipped "
+                     "level does not carry over between labs. TSV only (not in an .mzQC report)",
+                     false, true);
+  setValidFormats_("qc_psm_calibration", ListUtils::create<std::string>("tsv"));
+  // 1.18: reading mzQC (src/MzQCRead.h, OpenMS's MzQCFile::load). Two modes that tag nothing.
+  registerInputFileList_("qc_merge", "<files>", StringList(),
+                         "Combine the run QC of several runs: read these mzQC files (e.g. FASTag's -qc_out "
+                         "<name>.mzQC) and write -qc_merge_out and/or -qc_merge_tsv; tags nothing, needs no -in "
+                         "or -out. At least two runs; each run once",
+                         false);
+  setValidFormats_("qc_merge", ListUtils::create<std::string>("mzqc"));
+  registerOutputFile_("qc_merge_out", "<file>", "",
+                      "With -qc_merge: one mzQC file with every run's runQuality as read and a setQuality with the "
+                      "five-number summary (min, Q1, median, Q3, max) across the runs of each PSI-MS metric that "
+                      "is a single number",
+                      false);
+  setValidFormats_("qc_merge_out", ListUtils::create<std::string>("mzqc"));
+  registerOutputFile_("qc_merge_tsv", "<file>", "",
+                      "With -qc_merge: a comparison table, one row per summarised metric (accession, name, unit), "
+                      "one column per run, then n, min, q1, median, q3 and max",
+                      false);
+  setValidFormats_("qc_merge_tsv", ListUtils::create<std::string>("tsv"));
+  registerInputFile_("qc_read", "<file>", "",
+                     "Print the run QC of this mzQC file (one runQuality) as the rows of the -qc_out TSV that its "
+                     "PSI-MS metrics give back, and exit (the desktop app reads .mzQC reports with it); needs no "
+                     "-in or -out",
+                     false, true);
+  setValidFormats_("qc_read", ListUtils::create<std::string>("mzqc"));
   registerFlag_("census_ids_exact",
                 "Join -census_ids one-to-one: native ids only (no scan-number fallback); refuse the file when "
                 "any reference names no MS2 spectrum of -in, a spectrum has two identifications, a hit has no "
@@ -1173,6 +1245,11 @@ bool TOPPFASTag::optionNonDefault_(const std::string& name) const
     case ParameterInformation::INT: return getIntOption_(name) != static_cast<int>(e.default_value);
     case ParameterInformation::DOUBLE: return getDoubleOption_(name) != static_cast<double>(e.default_value);
     case ParameterInformation::INTLIST: return getIntList_(name) != e.default_value.toIntVector();
+    // 1.18: -qc_merge is the first input-file list.
+    case ParameterInformation::STRINGLIST:
+    case ParameterInformation::INPUT_FILE_LIST:
+    case ParameterInformation::OUTPUT_FILE_LIST: return getStringList_(name) != e.default_value.toStringVector();
+    case ParameterInformation::DOUBLELIST: return getDoubleList_(name) != e.default_value.toDoubleVector();
     default: return stringOption_(name) != static_cast<std::string>(e.default_value);
   }
 }

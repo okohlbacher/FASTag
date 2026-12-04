@@ -678,6 +678,24 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Try to pin each leftover mass to one residue, by the fragment peaks it would shift. Adds the columns loc_site, loc_score and loc_ties.'
     }
   },
+  recon_loc_detail: {
+    section: 'Placement, advanced',
+    label: 'Localization detail',
+    depends: [RECON_OFF, { on: 'recon_localize', note: 'only localized gaps have it' }],
+    help: {
+      text: 'Adds three columns to the placements: loc_evidence, how many more fragment ions the best residue explains than the next best one (0 when residues tie), loc_sites, every residue that ties for the best, and pep_start, where the peptide starts in its protein.',
+      tip: 'When loc_sites names more than one residue, they tie and loc_site is only the first of them. A one-residue gap has loc_evidence 0 but its site is the only one possible. loc_site minus pep_start is the site’s place in the peptide, counted from 0.'
+    }
+  },
+  recon_loc_neutral_loss: {
+    section: 'Placement, advanced',
+    label: 'Phosphate loss ions',
+    depends: [RECON_OFF, { on: 'recon_localize', note: 'it changes the localization' }],
+    help: {
+      text: 'For a leftover mass of a phosphorylation (+79.966 Da), also count the fragment ions that lost phosphoric acid (97.977 Da), for a site on S or T. These ions often dominate phosphopeptide spectra.',
+      tip: 'Only the localization of phosphorylation gaps changes; loc_score and loc_evidence then include the loss ions. Tested on development data only.'
+    }
+  },
   delta_out: {
     section: 'Mass-shift survey',
     label: 'Mass-shift table',
@@ -1171,6 +1189,30 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'A run QC report: spectra per MS level and analyser, resolution, precursor charges, isobaric reporters, tag yield and redundancy.'
     }
   },
+  qc_psm_estimate: {
+    section: 'Run QC',
+    experimental: true,
+    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
+    help: {
+      text: 'Also estimate how many MS2 a database search would identify, from the tag yield and a development calibration per analyser class (FTMS, ITMS, timsTOF), with a 90 % interval. Not validated yet: a planning figure, not a count of identifications.'
+    }
+  },
+  qc_psm_estimate_v2: {
+    section: 'Run QC',
+    experimental: true,
+    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
+    help: {
+      text: 'The PSM estimate v2 instead: near-empty MS2 (fewer than 15 peaks) count as unidentifiable, and for a run whose tag yield lies far below its analyser class\'s development range (no fragment signal) the number is withheld. Not validated: the level does not carry over between labs, so compare runs of one lab and instrument, or anchor it with a calibration table of your own.'
+    }
+  },
+  qc_psm_calibration: {
+    section: 'Run QC',
+    experimental: true,
+    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
+    help: {
+      text: 'A calibration table of your own for the PSM estimate, made by tools/psm_anchor.py from a few runs of the same lab and instrument that a search engine identified. It replaces the shipped calibration, whose level does not carry over between labs.'
+    }
+  },
   recon_sub_tolerance: {
     section: 'Placement, advanced',
     unit: 'recon_sub_tolerance_unit',
@@ -1361,6 +1403,14 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: "With a custom models file the file's models are used as given (the log says v2 is ignored for the table); v2 still loads the calibration and adds the p_correct rows."
     }
   },
+  // 1.17 silac2: CLI only until its preregistered held-out test; the
+  // Digest tab does not read the format-2 rows.
+  label_format: {
+    hidden: 'experimental label report format for the command line only (not validated on held-out data)',
+    help: {
+      text: 'Format 2 adds the tag-end routes, their dipeptide aliases and one call per SILAC label to the label report; format 3 adds SILAC pairs found in MS1 at the MS2 precursors. Experimental; the app writes format 1.'
+    }
+  },
   dump_spectrum: {
     hidden: 'spectrum dump for programs; prints JSON lines and exits',
     help: {
@@ -1410,6 +1460,26 @@ export const PARAM_UI: Record<string, ParamUi> = {
     help: {
       text: 'Print the folders this FASTag reads its shipped data from and exit. It writes no output file; the app reads it before a run.'
     }
+  },
+  qc_read: {
+    hidden: 'reader for the app; prints the run QC of an mzQC file and exits',
+    help: {
+      text: 'Print the run QC of an mzQC file as the rows of the QC report and exit. The app reads a run QC report saved as .mzQC with it.'
+    }
+  },
+  qc_merge: {
+    hidden: 'command-line mode: combines mzQC files and tags nothing',
+    help: {
+      text: 'Combine the run QC of several runs (.mzQC files) into one mzQC file with a set summary, or a comparison table. On the command line only; it tags nothing.'
+    }
+  },
+  qc_merge_out: {
+    hidden: 'output of the command-line QC merge mode',
+    help: { text: 'When combining mzQC files: the combined mzQC file (every run, and the five-number summary of each metric across the runs).' }
+  },
+  qc_merge_tsv: {
+    hidden: 'output of the command-line QC merge mode',
+    help: { text: 'When combining mzQC files: a table with one row per metric and one column per run, then the summary across the runs.' }
   },
   probe_input: {
     hidden: 'metadata probe for programs; prints JSON lines and exits',

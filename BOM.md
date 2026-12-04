@@ -12,7 +12,7 @@ bundles redistribute is under "Desktop app bundles" below.
 
 | Component | Version | Licence | Why | Linkage |
 |---|---|---|---|---|
-| [OpenMS](https://www.openms.de) | ≥ 3.7 (develop `70cebcd144`) | BSD-3-Clause | mzML, mzPeak and FASTA I/O, residue chemistry, physical constants, spectrum data structures, TOPP application framework (`OpenMS_CLI`) | dynamic |
+| [OpenMS](https://www.openms.de) | ≥ 3.7 (develop `685e029019`, the merge of the mzQC reader, OpenMS/OpenMS#11039) | BSD-3-Clause | mzML, mzPeak and FASTA I/O, residue chemistry, physical constants, spectrum data structures, TOPP application framework (`OpenMS_CLI`) | dynamic |
 | [Boost.Math](https://www.boost.org) | ≥ 1.81 | BSL-1.0 | chi-squared and hypergeometric distributions | header-only |
 | [zlib](https://zlib.net) | the one OpenMS links (1.3.2 in CI) | Zlib | inflating zlib-compressed mzML peak arrays in the direct decoder | dynamic |
 | [zstd](https://facebook.github.io/zstd/) | the one OpenMS links (1.5.7 in CI) | BSD-3-Clause (dual with GPL-2.0) | the packed taxonomy index (`tax_k7.ftz`, `src/TaxIndex.cpp`, `buildtaxdb --pack`) | dynamic |
@@ -185,7 +185,10 @@ below). The bundles carry, and the FASTag process loads:
 Where they are in a bundle: the managed assemblies in
 `share-OpenMS/openms_thermo_bridge/managed/` (desktop app:
 `resources/fastag/share/OpenMS/...`), the runtime in `dotnet/` beside the
-executable (desktop app: `resources/fastag/bin/dotnet/`), Thermo's licence as
+executable (desktop app: `resources/fastag/bin/dotnet/`; in the macOS CLI bundle the
+framework's files are in `dotnet/netcore-app/`, behind the symlink
+`dotnet/shared/Microsoft.NETCore.App`, so that Gatekeeper does not take the
+folder for an app bundle: `vendor_bundle.py --gatekeeper-layout`), Thermo's licence as
 distributed (`LICENSES/ThermoRawFileReader-License.doc`) and as text
 (`LICENSES/ThermoRawFileReader-License.txt`), and the RawFileReader terms, the
 .NET and the opentims notices at the end of `THIRD-PARTY-NOTICES.txt`

@@ -267,8 +267,8 @@ systems.
 the SignPath project is not live — so SmartScreen will warn on first run.
 
 **Building from source** needs OpenMS 3.7 (develop), a C++23 compiler with OpenMP and
-CMake ≥ 3.28. Releases are built against OpenMS develop at commit
-[`70cebcd144`](https://github.com/OpenMS/OpenMS/commit/70cebcd14442cecd6bcd9794fb6786d3342cacc6),
+CMake ≥ 3.28. Releases are built against OpenMS develop at the merge of the mzQC reader
+([OpenMS/OpenMS#11039](https://github.com/OpenMS/OpenMS/pull/11039), commit `685e029019`),
 compiled from source with the libraries listed in
 [`.github/env/openms.yml`](.github/env/openms.yml). [BUILDING.md](BUILDING.md) gives the
 steps: environment, OpenMS, FASTag, tests and the desktop app.
@@ -798,7 +798,7 @@ vendored.
 | `-in <file>` | — | Input spectra: mzML, mzpeak or MGF (uncompressed), or a Bruker timsTOF `.d` directory or `.d.zip` (DDA-PASEF; builds with timsTOF support, see File formats) |
 | `-out <file>` | — | Tag list, tab-separated |
 | `-fasta <file>` | none | Report only tags occurring in these sequences |
-| `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Needs memory proportional to the *file*, not the thread count, unlike every other path |
+| `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Needs memory proportional to the *file*, not the thread count, unlike every other path. An mzpeak archive also carries the run's mzQC (`run.mzQC`) when `-qc_out` names a `.mzQC` file |
 | `-tag_length <n>` | 3 | Seed tag length in residues; 4 by the shortlist recipe default (with `-shortlist_out`, `-fasta_out` or `-search_config_out` and a tryptic shortlist, unless given; 1.15.4) |
 | `-tag_lengths <n> ...` | none | Several seed lengths in one pass over the input, replacing `-tag_length`, e.g. `-tag_lengths 3 4 5`. Each length is tagged, scored and capped by `-max_tags` exactly as on its own, and a spectrum's rows are those runs' rows in ascending length. A tag several lengths report (same tag, charge, flanking masses and gapped flag, typically after extension) is kept only from the length that scores it best (lowest E-value; ties go to the shorter length), in every output. Masses are compared at full precision, so two different readings that merely print alike are both kept. The caps apply per length before this, so a spectrum can end up with fewer rows than they allow. `-delta_out` samples the lowest-E-value placed tag across lengths, and `-species` pools a spectrum's tags across lengths. Not combined with `-entrapment_fasta` |
 | `-extension <n>` | 0 | Max residues appended per terminus; 0 disables extension (max 12); 6 by the shortlist recipe default (with `-shortlist_out`, `-fasta_out` or `-search_config_out` and a tryptic shortlist, unless given; 1.15.4) |
@@ -810,7 +810,7 @@ vendored.
 | `-no_deisotope` | off | Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection |
 | `-fragment_tolerance <value>` | 20 | Fragment mass tolerance |
 | `-fragment_tolerance_unit <ppm\|Da>` | ppm | Tolerance unit |
-| `-tolerance_by_analyzer <on\|off>` | on | Since 1.15.5: tag each MS2 spectrum with the tolerance of its analyser (filter string, as a cvParam or the spectrum userParam OpenMS writes, else the scan's or the run's instrument configuration). Ion-trap (ITMS) spectra use `-fragment_tolerance_itms` and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR, TOF and spectra without analyser information use `-fragment_tolerance`. Only the tags change: placement, mass-shift and other reports use `-fragment_tolerance`. Not under `-stream`. mzPeak input reads the ion-trap probe in a pass of its own before tagging (the same probe as the run read as mzML, so the same tags); an archive needs its filter strings for that, which OpenMS keeps in mzPeak only with OpenMS/OpenMS#10955: an archive without them (or any other analyser information) has no ion-trap spectra and keeps `-fragment_tolerance`. `off` is the 1.15.4 behaviour |
+| `-tolerance_by_analyzer <on\|off>` | on | Since 1.15.5: tag each MS2 spectrum with the tolerance of its analyser (filter string, as a cvParam or the spectrum userParam OpenMS writes, else the scan's or the run's instrument configuration). Ion-trap (ITMS) spectra use `-fragment_tolerance_itms` and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR, TOF and spectra without analyser information use `-fragment_tolerance`. Only the tags change: placement, mass-shift and other reports use `-fragment_tolerance`. Not under `-stream`. mzPeak input reads the ion-trap probe in a pass of its own before tagging (the same probe as the run read as mzML, so the same tags); an archive needs its filter strings for that, which OpenMS keeps in mzPeak only with OpenMS/OpenMS#10955 (in the OpenMS FASTag builds against from 1.18; archives FASTag 1.17 and earlier wrote lack them): an archive without them (or any other analyser information) has no ion-trap spectra and keeps `-fragment_tolerance`. `off` is the 1.15.4 behaviour |
 | `-fragment_tolerance_itms <Da>` | 0.5 | Fragment tolerance of ion-trap MS2 spectra under `-tolerance_by_analyzer on` |
 | `-max_peaks <n>` | 400 | Peaks kept per spectrum, at most 1024; 0 means 1024, not unlimited. Higher values use more memory. Also caps `-peaks_per_window` |
 | `-peaks_per_window <n>` | 10 | Keep this many peaks per 100 Da window instead of the strongest `-max_peaks` overall; 0 disables |
@@ -836,6 +836,8 @@ vendored.
 | `-recon_sub_tolerance <tol>` | 5 | Advanced: tolerance of a `sub:X->Y` reading in `delta_interp` (and so in `-delta_out`'s `top_interps`), never looser than `-fragment_tolerance`. Residue mass differences lie a few mDa apart, so at a 20 ppm fragment tolerance most unexplained gaps fitted some substitution (+2.004 read as `sub:P->V`, 11.7 mDa off). `0` = `-fragment_tolerance` (1.15) |
 | `-recon_sub_tolerance_unit <unit>` | ppm | Advanced: `ppm` (of the flank the gap is on, as the modification reading) or `Da` |
 | `-recon_localize` | off | Localize each reconciliation's mass gap to one residue of its region by the b/y fragments it shifts; appends `loc_site` (residue + 1-based protein position, the first on a tie), `loc_score` (b/y ion/charge matches) and `loc_ties` (sites sharing that score; 1 = unique) to `-recon_out`. Requires `-recon_out` |
+| `-recon_loc_detail` | off | Advanced: with `-recon_localize`, also append `loc_evidence` (`loc_score` less the best score of any other site of the region; 0 on a tie or a one-residue region), `loc_sites` (every site sharing `loc_score`, `;`-separated, the first = `loc_site`) and `pep_start` (the peptide's first residue, 1-based in the protein, so `loc_site` less `pep_start` is the site's 0-based index in `peptide`, without the FASTA) to `-recon_out`. The other columns are unchanged. Requires `-recon_localize` |
+| `-recon_loc_neutral_loss` | off | Advanced: with `-recon_localize`, a phosphorylation gap (+79.966 Da within `-fragment_tolerance` of the flank it is on, as the flank match: the peptide's mass for the precursor-derived flank) also counts, for a site on S or T, each b/y ion it shifts at that ion's mass less H3PO4 (97.977 Da), the loss that dominates pS/pT spectra in HCD and CID. `loc_score` and `loc_evidence` then count these ions too, so their scale differs from a run without it. The gap is judged by mass alone: sulfation (+79.957 Da) passes at a tolerance above 9.5 mDa, and a loss ion of a shifted ion sits where the water loss of the unshifted one does, which then counts for S/T sites only (a pY can lose to an S/T rival). Only the `loc_*` columns of gaps of that mass change; `-delta_out` is not affected. Development data only (see CHANGELOG); off by default. Requires `-recon_localize` |
 | `-recon_id_out <file>` | none | The `-recon_out` placements as identifications: idXML, mzid or mzTab by extension (see Reconciliation). NOT FDR-controlled. Requires `-recon_out` |
 | `-delta_out <file>` | none | Aggregated mass-shift histogram over reconciliations (one best placement per spectrum), with the sites the spectra's fragments determine and the Unimod and PSI-MOD entries that fit them (see Mass-shift survey). Candidates, NOT identifications, NOT FDR-controlled. Requires `-recon_out` |
 | `-delta_name_tolerance <tol>` | 10 | Advanced: tolerance of the `-delta_out` `unimod` and `psimod` columns (an entry names a row when its mass is within this of the row's `delta`) |
@@ -858,6 +860,7 @@ vendored.
 | `-digest_window <Da>` | 0.008 | Advanced: window around a residue or label mass at the tag ends |
 | `-digest_background_share <f>` | 0.05 | Advanced: share of the background mixed into every model |
 | `-digest_silac_min <n>` | 50 | Advanced: K- and R-terminal tag ends each for `-label_out`'s heavy-share gate |
+| `-label_format <1\|2\|3>` | 1 | Experimental (1.17, no held-out test): `2` appends to `-label_out` the y1-anchored (`cterm_mass`) and reversed-b (`nterm_mass` + H2O) routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L less H2O) and one call per SILAC label (Lys4, Arg6, Lys8, Arg10: share, count, Wilson 95% interval; present, not detected or not assessable); every 1.16 row stays a byte prefix. `3` appends to that SILAC pairs found in MS1 at the MS2 precursors (co-eluting envelopes one label mass apart, decoys one isotope spacing away, tag-end and y1 checks) with a call per label; MS1 is read from mzML, Thermo `.raw` and Bruker `.d`, not from MGF or mzPeak. `1` writes the 1.16 report (see doc/DESIGN-digest.md, "Label report format 2" and "format 3") |
 | `-label_call_min_tags <n>` | 175 | Removed in 1.14 (0 failed its held-out test): accepted with a warning, no effect; the minimum is 175 |
 | `-massgap_window <Da>` / `-massgap_window_da <Da>` | 0.02 / 0.5 | Advanced: gap window on ppm runs / on Da runs |
 | `-massgap_min_spectra <n>` / `-massgap_min_share <f>` / `-massgap_min_bin <n>` | 20 / 0.005 / 2 | Advanced: spectra and share a gap peak needs; spectra a histogram row needs to take part |
@@ -909,7 +912,14 @@ vendored.
 | `-census_ids_fdr <f>` | 0.01 | With `-census_ids`: the q-value a target hit needs to identify its spectrum (advanced) |
 | `-census_ids_accept <qvalue\|threshold\|all>` | qvalue | With `-census_ids`: which hits identify their spectrum: a target hit with a q-value at most `-census_ids_fdr`, a target hit the file marks as passing its own threshold (mzid `passThreshold`; Mascot's homology or identity threshold), or every target hit. `threshold` and `all` estimate no FDR; the summary row `ids_accept` names the rule (advanced; see Census) |
 | `-census_triage_evalue <f>` | 0.01 | With `-census_ids`: the best E-value at or below which an unidentified tagged or placed spectrum is a triage candidate (advanced) |
-| `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC) |
+| `-qc_out <file>` | none | Run QC report: spectra per MS level and analyser class, stated and measured resolution, precursor charges, isobaric reporter kits, tag yield and MS2 redundancy (see Run QC report). A name ending in `.mzQC` (any case) writes the metrics that have a PSI-MS term as mzQC 1.0.0 instead (see Run QC as mzQC); with an `-out_spectra` mzPeak archive in the same run the mzQC is also embedded in it as `run.mzQC` |
+| `-qc_merge <files>` | none | Combine the run QC of several runs: read these mzQC files and write `-qc_merge_out` and/or `-qc_merge_tsv`; tags nothing, needs no `-in`/`-out`; at least two runs, each once (see Reading mzQC) |
+| `-qc_merge_out <file>` | none | With `-qc_merge`: one mzQC file with every run's runQuality and a setQuality with the five-number summary (min, Q1, median, Q3, max) of each single-number PSI-MS metric across the runs |
+| `-qc_merge_tsv <file>` | none | With `-qc_merge`: a comparison table, one row per summarised metric, one column per run, then n, min, q1, median, q3, max |
+| `-qc_read <file>` | (none) | Print the run QC of an mzQC file of one run as the `-qc_out` TSV rows its metrics give back, and exit; needs no `-in`/`-out` (advanced; the desktop app's reader for `.mzQC` reports; see Reading mzQC) |
+| `-qc_psm_estimate` | off | With `-qc_out`: append an estimate of the identified MS2 (PSMs) with a 90 % interval, from the tag yield and a shipped calibration per analyser class (FTMS, ITMS, timsTOF); TSV only, not validated yet (see PSM estimate) |
+| `-qc_psm_estimate_v2` | off | With `-qc_out`: the PSM estimate v2 instead (implies `-qc_psm_estimate`): near-empty MS2 (< 15 peaks) get their own rate (0), and a run whose tag yield lies far below its class's development range gets `qc_failure` instead of a number; five more rows; TSV only, not validated; its level does not carry over between labs (see PSM estimate) |
+| `-qc_psm_calibration <file>` | none | With `-qc_out`: the PSM estimate from this calibration table instead of the shipped one (implies `-qc_psm_estimate`; a table with `p_sparse` gives v2), e.g. one `tools/psm_anchor.py` made from a few searched runs of the same lab and instrument (see PSM estimate) |
 | `-census_ids_exact` | off | 1.15.2, with `-census_ids`: a one-to-one join (native ids only, no scan fallback; refused when any reference names no MS2 spectrum of `-in`, a spectrum has two identifications, a hit has no target/decoy annotation, or the file names no run or another run). Adds `ids_exact`, `unidentified_with_psm`, `unidentified_no_psm` to the summary (advanced; see Census) |
 | `-census_score` | off | 1.15.2, with `-census`: the columns `pre_best_evalue`, `pre_best_len`, `pre_best_mean_conf`, `pre_tag_cover` (the best tag before any database filter) and `ident_score`, a frozen ranking of how likely a standard database search identifies each MS2 spectrum; every status is scored (see Census, doc/CENSUS-IDENT.md). Experimental, not validated on held-out data |
 | `-census_sorted_out <file>` | none | With `-census_score`: the census rows ordered by `ident_score`, highest first (ties in input order), with a leading `ident_rank` column |
@@ -1250,6 +1260,8 @@ reported tag on the database.
 | `region` | `lo-hi`, the 0-based inclusive residue range of `peptide` the gap lies in; empty when exact |
 | `delta_interp` | `mod:Name@X`, `sub:X->Y` or `?`; empty when exact. A modification is judged at the fragment tolerance in ppm of the flank the gap is on, a substitution at `-recon_sub_tolerance` (5 ppm of that flank by default) |
 | `loc_site`, `loc_score`, `loc_ties` | only with `-recon_localize`: best site (residue + 1-based protein position), its b/y ion matches, sites sharing that score; empty when not localized |
+| `loc_evidence`, `loc_sites` | only with `-recon_loc_detail`: the best site's lead over the best other site of the region in b/y ion matches (the site-determining evidence; 0 on a tie or when the region is one residue), and every site sharing `loc_score` (residue + 1-based protein position, `;`-separated, `loc_site` first); empty when not localized. With `-recon_loc_neutral_loss` a phosphorylation gap's counts include its H3PO4-loss ions |
+| `pep_start` | only with `-recon_loc_detail` (after `loc_sites`, every row): 1-based position of the peptide's first residue in the protein; `loc_site` less `pep_start` is the site's 0-based index in `peptide`, the scale of `pos` and `region` |
 
 **`-delta_out`**: one row per mass-gap peak, in increasing `delta`.
 
@@ -1567,7 +1579,11 @@ options and their values.
   reporter ions. The experimental `-label_call_min_tags 0` (1.13), which called
   every ppm run, failed its held-out test (149/172, 0.866, against the
   threshold 0.922) and was removed in 1.14 (doc/DESIGN-digest.md, "Label call
-  minimum").
+  minimum"). The experimental `-label_format 2` (1.17) appends the two routes
+  of each K/R tag end apart, flags ends a dipeptide explains as well (Arg10 is
+  A+L less H2O within 1.2 mDa) and calls Lys4, Arg6, Lys8 and Arg10 one by one;
+  without y1-anchored ends a run with no label present is a no call
+  (`no_y1_ends`), not label-free. The 1.16 rows and `label_call` are unchanged.
 - **`-label_discovery_out`** (1.13) was removed in 1.14: it failed its
   held-out tests (see Held-out acceptance).
 - **`-massgap_out`** reads the `-delta_out` histogram (built even when
@@ -1963,21 +1979,25 @@ names both paths (`Census: ... -> <census_out>, summary ->
 format of the census summary (section, key, value, n, description): the `run`
 rows, then section `qc` (a name ending in `.mzQC` writes mzQC instead; see
 Run QC as mzQC). Every other output is the same with or without it.
-It reads the spectra the tagging pass reads anyway, the peaks of every MS1
-scan for the ion current (since `qc_version` 4), and at most 32 profile
-spectra per analyser class and MS level for the measured resolution. The MS1
-peaks are what costs: the tagging pass itself skips them, so a run with
-`-qc_out` reads them again (the half-TIC of each MS2 adds a little more). On this Mac (M-series, 6 threads, other jobs
-running) a run with `-qc_out` took about +2 % longer than with qc_version 3 on
-a Q Exactive mzML of centroided MS1 (PXD003531, 3.7 s) and about +75 % on an
-Orbitrap Velos mzML whose 1431 MS1 are profile (PXD000001, 0.84 to 1.49 s;
-with one thread 1.8 to 4.7 s); reading the MS1 peaks of the PXD000001 Thermo
-`.raw` (vendor centroids) added about 19 % (estimated through the release's
-`-check_header_charge`, which reads them too). A run without `-qc_out` reads
+It reads the spectra the tagging pass reads anyway, the intensities of every
+MS1 scan for the ion current (since `qc_version` 4; of an mzML only the
+intensity array is decoded, since 1.18, so a damaged m/z stream of such a
+spectrum no longer fails a `-qc_out` run: its intensities still count), the injection times and MS2 peak
+counts for the run-level rows (5), and at most 32 profile spectra per
+analyser class and MS level for the measured resolution. The MS1 peaks are
+what costs: the tagging pass itself skips them, so a run with `-qc_out` reads
+them again. Measured on dax (idle, threads pinned, 1.18 against 1.17.0): an
+Orbitrap Velos mzML whose 1431 MS1 are profile (PXD000001) took 1.65 s
+without `-qc_out` and 3.24 s with it at one thread (1.17.0: 4.25 s), 0.42 and
+0.83 s at six (1.17.0: 1.00 s); a Q Exactive mzML of centroided MS1
+(PXD003531) 12.9 and 15.5 s at one thread, 2.46 and 2.94 s at six; the
+PXD000001 Thermo `.raw` (vendor centroids, whole spectra) 2.46 and 3.43 s at
+one thread. A run without `-qc_out` reads
 and writes exactly what it did before. With `-subsample_*` every count covers
 the spectra read (`spectra_read`, `subsampled`). It cannot be combined with
-`-stream`. `qc_version` (now 4) changes when a key, its meaning or its order
-changes; 4 added the ion current rows at the end.
+`-stream`. `qc_version` (now 5) changes when a key, its meaning or its order
+changes; 4 added the ion current rows at the end, 5 the run-level rows after
+them.
 
 - **Instrument and acquisition**, from the input's run metadata, for
   large-scale QC across runs. `instrument_model`: the PSI-MS model name
@@ -2122,6 +2142,86 @@ changes; 4 added the ion current rows at the end.
   the MS1 rows too), a run without MS1 (the MS1 rows only), fewer than two
   spectra with a time.
 
+- **Run-level times and rates** (qc_version 5), the values the mzQC file
+  holds too: `run_duration` (first to last spectrum read, s; MS:4000067),
+  `ms2_rate` (MS2 with a time per second of `run_duration`, Hz; the mean of
+  MS:4000107's quarters), `empty_ms2` (MS2 without a peak of intensity > 0;
+  MS:4000100), `peak_density_median_ms2` (median peaks per MS2 as read),
+  `injection_time_median_ms1` and `_ms2` (ms, where the input states it:
+  mzML MS:1000927, the Thermo trailer) and `cycle_time_median_ms1` (median
+  time between consecutive MS1, s; MS:4000192). The medians are true medians
+  (the mean of the two middle values for an even count; the mzQC file's
+  quartiles are nearest-rank). `n/a` with the reason when there is no value;
+  with `-subsample_*` the run-wide ones (duration, rate, empty MS2, cycle
+  time) are `n/a`, the medians cover the spectra read.
+
+- **PSM estimate** (only with `-qc_psm_estimate`, `-qc_psm_estimate_v2` or `-qc_psm_calibration`; appended after the
+  run-level rows; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
+  identify (1 % PSM FDR), estimated from the tag yield as
+  `n_tagged x P(id | tagged) + (n - n_tagged) x P(id | untagged)`, n = the
+  MS2 read and n_tagged = those with a tag at E <= 0.01 (`ms2_tagged_e001`).
+  The two rates and the 90 % interval factor come per analyser class from
+  `share/FASTag/digest/psm_calibration.tsv` (development calibration
+  `qcval-g3-00c7eeaf`, Sage 0.14.7: FTMS 0.515/0.208, interval x/÷ 8.15; ITMS
+  0.499/0.130, x/÷ 7.60; timsTOF 0.583/0.304, x/÷ 7.37). Rows:
+  `psm_estimate_class` (the class of >= 90 % of the MS2; a TOF counts as
+  timsTOF only for a Bruker `.d` or a model naming timsTOF), `psm_estimate`,
+  `psm_estimate_low`, `psm_estimate_high`, `psm_estimate_fraction` (of the
+  MS2 read), `psm_estimate_calibration` (the table's version) and
+  `psm_estimate_validated` (0 for every class until one passes the
+  preregistered held-out test). Astral, other TOF, mixed or unknown
+  analysers (MGF), a run without MS2 or an unreadable table give `n/a` with
+  the reason. The interval is wide (a factor of about 8 either way): a
+  planning figure, not a count of identifications. Never written to the mzQC
+  file (no PSI-MS term means an estimate).
+
+- **What the PSM estimate is worth.** The preregistered held-out test of the
+  v1 estimate (`output/mzqc/RESULT-qc-validation.md` in the project notes,
+  2026-12-02) failed: on new projects it ranked runs of one analyser class
+  well (Orbitrap Spearman 0.86, ion trap 0.83; not timsTOF, 0.20) but
+  overestimated their level by 40 to 160 %, an offset per project (model,
+  serial and project explain 52-98 % of the residual variance). Within a
+  series of one lab, tag yield ranked runs with Spearman 0.90-0.95. So use
+  the number to compare runs of one lab and instrument (relative, over time),
+  not as a count for a run of another lab; for absolute numbers anchor it on
+  a few runs of your own (below). No class is marked validated.
+
+- **PSM estimate v2** (with `-qc_psm_estimate_v2`, or a `-qc_psm_calibration` table with `p_sparse`; development
+  calibration `share/FASTag/digest/psm_calibration_v2.tsv`, version
+  `psmv2-dev-20261202-r3`, not validated; `-qc_psm_estimate` alone stays
+  v1). Three bins: MS2 with fewer than 15 peaks of positive intensity
+  (near-empty; Sage and MSFragger score none of them by default, and none of
+  about 900,000 such development MS2 was identified) x `p_sparse` (0), the
+  other tagged MS2 x P(id | tagged), the other untagged MS2 x
+  P(id | untagged). Then a QC check: the tag yield of the MS2 that are not
+  near-empty below the class's `min_tag_yield` (an acquisition without
+  fragment signal) makes the run a QC failure. The shipped table sets only
+  this limit; a table may also set `min_median_peaks`, `min_ms2_time_span`
+  (last minus first MS2), `min_ms2` and `max_ms1_ms2` (count and ratio are
+  not checked when subsampled). The shipped one leaves them out: on
+  development data the peak count flagged good runs of labs with sparse
+  spectra, the time span ordinary short gradients, and MS2 count and MS1/MS2
+  did not mark failed estimates. A run beyond a limit is a QC failure: `psm_estimate`, `_low`, `_high` and
+  `_fraction` read `qc_failure` (the description names the values and
+  limits). The same seven rows as v1, then `psm_estimate_model` (`v2`),
+  `psm_estimate_sparse_ms2` (the near-empty MS2), `psm_estimate_qc` (`pass`
+  or `qc_failure`), `psm_estimate_qc_reasons` (`none`, or a comma list of
+  `low_tag_yield`, `low_peak_density`, `short_ms2_time_span`,
+  `low_ms2_count`, `high_ms1_ms2_ratio`) and `psm_estimate_unflagged` (the
+  number either way). A truncated run (acquisition stopped early) is not
+  flagged. The desktop app shows a withheld number as n/a
+  with where the run lies, not as a verdict.
+
+- **Your own calibration (anchor).** `tools/psm_anchor.py` (FASTag sources;
+  Python 3, standard library) refits the three rates on a few runs of your
+  lab that a search engine identified: their `-census` files and, per run,
+  a Sage `results.sage.tsv` or a TSV listing the identified scans.
+  `-qc_psm_calibration <table>` then uses it. On the v1 study's test runs
+  (development data for v2; leave one run out within a project, 34 runs of
+  12 projects) the anchored estimate was off by a median 18 % (the shipped
+  table: 82 % on the same runs), 90 % within x/÷ 2.8 (the table's factor);
+  the worst cases were projects whose anchor or predicted run had failed.
+
 None of these is a quality call, and none has been validated as one: the
 resolution measurement was tested on synthetic profiles of known width, the
 counts against ThermoRawFileParser's metadata on 8 Orbitrap runs, and
@@ -2224,6 +2324,75 @@ test reads every mzML and MGF fixture independently in Python (cvParams,
 param groups, binary arrays) and requires the same values; that checks
 FASTag's reading and arithmetic against the definitions above, not the
 definitions themselves.
+
+**In an mzPeak archive.** When the same run also writes `-out_spectra
+<name>.mzpeak`, the mzQC document is added to that archive as the member
+`run.mzQC` (at the root, stored uncompressed like every member, byte for
+byte the `-qc_out` file), listed in `mzpeak_index.json` with `entity_type`
+and `data_kind` "other", its SHA-512 `checksum` and `parameters`
+[MS:1003160 mzQC format]; the index stays the last member. Readers that do
+not know "other" members read the spectra as before (FASTag tags the archive
+exactly as one without the member; mzPeakValidator reports nothing new for it). Only the
+archive this run writes is changed, before it is renamed into place; an
+input archive is never modified. With a TSV `-qc_out` name nothing is
+embedded. A build without libzip refuses the combination (exit 5) rather than
+write an archive without the member.
+
+### Reading mzQC: comparing runs (-qc_merge) and the app's reader (-qc_read)
+
+FASTag reads mzQC 1.0 files with OpenMS's reader (`MzQCFile::load`, OpenMS/OpenMS#11039), which checks each
+file against the mzQC 1.0.0 schema rules; a file it refuses is named with the reason. Both modes tag nothing and
+take no `-in` or `-out`.
+
+**`-qc_merge <a.mzQC> <b.mzQC> ...`** combines the run QC of several runs (FASTag's `-qc_out <name>.mzQC` files,
+or any mzQC file with runQualities):
+
+```bash
+FASTag -qc_merge runs/*.mzQC -qc_merge_out batch.mzQC -qc_merge_tsv batch.qc.tsv
+```
+
+- `-qc_merge_out`: one mzQC file with every input's runQualities as read, each naming its inputFile, and one
+  setQuality ("set of N runs") listing all their inputFiles, FASTag as analysisSoftware, and for every PSI-MS
+  (MS:) metric that is a single number in at least one run, the **five-number summary** across the runs that state
+  it: minimum, first quartile, median, third quartile and maximum as an n-tuple under the metric's own accession,
+  name, definition and unit (quartiles by linear interpolation between order statistics, R type 7, numpy's
+  default). The file's description says so. Tables, tuples, strings and terms of other vocabularies (e.g. the
+  legacy QC: terms of OpenMS QCCalculator) are not summarised. The mzQC term definitions are written per run;
+  using a run metric's term for its summary across a set is FASTag's choice (the PSI-MS CV has no set terms for
+  these metrics yet).
+- `-qc_merge_tsv`: a comparison table, one row per summarised metric (`accession`, `name`, `unit`), one column per
+  run (its label), then `n` (the runs that state it), `min`, `q1`, `median`, `q3`, `max`.
+
+Refused (exit code, nothing written): a file that is not valid mzQC 1.0 (3), a missing file (1), a file without
+runQuality (11), fewer than two runs (11), the same run twice, i.e. two runs naming the same inputFile location
+(compared percent-decoded; 11), no `-qc_merge_out` and no `-qc_merge_tsv` (6). mzQC requires labels to be unique within a file, and an
+inputFile name to stand for one location. Runs whose labels or inputFile names clash, such as `run.mzML` in two
+folders, get the shortest names their folders make distinct (`a/run.mzML`, label `a/run`), else (when that name is
+taken too) a ` [k]` suffix, and a warning lists each. A setQuality of an input is not carried over (a warning says
+so); the set is made again from all runs. Inputs that list two releases of a controlled vocabulary are refused
+(exit 11): the runs keep the term definitions of their own release, and a file names one release. The merged file passes pymzqc's schema and
+semantic checks; the set metrics and the table are recomputed independently in the tests
+(`test/mzqc_read_cli_test.sh`, `test/mzqc_set_check.py`).
+
+**`-qc_read <file.mzQC>`** prints, on stdout, the run QC of an mzQC file of one run as the rows of the `-qc_out`
+TSV that its metrics give back. The desktop app shows a run that wrote its QC as `.mzQC` through it. A FASTag
+run's values are the TSV report's, byte for byte (checked on every test fixture):
+
+| TSV rows | from |
+|---|---|
+| `run version`, `run input` | analysisSoftware FASTag's version, the inputFile name |
+| `run qc_source` | `mzQC` (the report was read from an mzQC file) |
+| `instrument_model`, `instrument_serial_number` | fileProperties MS:1000031, MS:1000529 |
+| `count_ms1`, `count_ms2` | MS:4000059, MS:4000060 |
+| `precursor_charge_<z>`, `precursor_charge_<z>_share` | MS:4000063/64 fractions x `count_ms2` (shares only for a subsampled run, or when the product is not a whole number); FASTag's row of 6 holds 6 and higher and is given back as `precursor_charge_6plus` |
+| `tic_area_ms1`, `tic_area_ms2`, `tic_area`, `base_peak_intensity_max` | MS:4000029, 4000030, 4000155, 4000202 |
+| `run_duration`, `empty_ms2`, `cycle_time_median_ms1` | MS:4000067, 4000100, 4000192 |
+| `ms2_rate` | the MS2 of MS:4000107's quarters over MS:4000067 |
+| `injection_time_median_ms1`, `_ms2` | the median of MS:4000105's injection times of that MS level |
+
+Everything without a PSI-MS term (tag yield, redundancy, the kit call, resolution, the counts per analyser
+class) is in the TSV only; `peak_density_median_ms2` and the half-TIC medians are not given back (the file
+holds the peak-count quartiles by nearest rank, and no MS level per half-TIC value).
 
 ## Tag diversity
 

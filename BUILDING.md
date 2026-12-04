@@ -17,7 +17,7 @@ at the end.
 | Ninja | any recent; CI uses Ninja on every platform |
 | C++ compiler | C++23 with OpenMP: GCC 13 or 14, conda-forge clang 19 with `llvm-openmp` on macOS (Apple's clang has no OpenMP), MSVC 2022 on Windows |
 | Libraries | exactly those in [`.github/env/openms.yml`](.github/env/openms.yml) (Arrow/Parquet 24, Boost 1.92, libxml2, Eigen, ...) |
-| OpenMS | develop at commit [`70cebcd144`](https://github.com/OpenMS/OpenMS/commit/70cebcd14442cecd6bcd9794fb6786d3342cacc6) |
+| OpenMS | develop at [`685e029019`](https://github.com/OpenMS/OpenMS/commit/685e02901ade751836c3ea899c12a2268be579fe) (2026-12-03), the merge of the mzQC reader (OpenMS/OpenMS#11039, `MzQCFile::load`) |
 | Disk / time | OpenMS: about 1 h on 4 cores, a few GB; FASTag: about 1 min on 32 cores |
 
 ## 1. Conda environment
@@ -48,10 +48,15 @@ build from a Visual Studio 2022 developer prompt (see `windows.yml`).
 ```bash
 git init openms-src && cd openms-src
 git remote add origin https://github.com/OpenMS/OpenMS.git
-git fetch --depth 1 origin 70cebcd14442cecd6bcd9794fb6786d3342cacc6
+git fetch --depth 1 origin 685e02901ade751836c3ea899c12a2268be579fe
 git checkout FETCH_HEAD
 cd ..
+```
 
+The commit is on OpenMS develop: the merge of OpenMS/OpenMS#11039 (the mzQC reader). Should the fetch
+by SHA be refused, fetch develop (`git fetch origin develop`) and check out `685e029019`.
+
+```bash
 cmake -S openms-src -B openms-build -G Ninja \
   -DCMAKE_BUILD_TYPE=Release \
   -DCMAKE_INSTALL_PREFIX="$PWD/openms-install" \
@@ -225,7 +230,7 @@ No test downloads anything. Tests whose tools or data are absent skip themselves
 
 | Test | Skips unless |
 |---|---|
-| `baseline_identity_test` | `FASTAG_BASELINE_BIN` names a released FASTag binary: the pinned 1.16.6 on the node gate, or any release from 1.11.0 (`tools/baseline_compat.sh` restores the defaults that changed since). The tests listed under `tools/gate_job.sh` compare with it too when it is set |
+| `baseline_identity_test` | `FASTAG_BASELINE_BIN` names a released FASTag binary: the pinned 1.18.1 on the node gate, or any release from 1.11.0 (`tools/baseline_compat.sh` restores the defaults that changed since). The tests listed under `tools/gate_job.sh` compare with it too when it is set |
 | `search_engine_smoke_test` | `FASTAG_SAGE_BIN`, `FASTAG_COMET_BIN` or `FASTAG_MSFRAGGER_JAR` names a search engine |
 | `mzpeak_e2e` | `FASTAG_E2E_MZML` and `FASTAG_E2E_MZPEAK` name an mzML and its mzPeak twin |
 | `mzpeak_validate` | `mzpeak-validate` is on `PATH` or in `MZPEAK_VALIDATE` (install with `pip install -r test/mzpeak-validator-requirements.txt`, which needs the network) |

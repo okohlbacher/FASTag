@@ -921,6 +921,8 @@ items:
   - {id: CLI-OUT-37, title: "-qc_out <name>.mzQC [mzQC 1.0.0: pymzqc schema v1.0.0 and semantic check; every value = the TSV's]", tests: ["ctest:mzqc_cli_test", "ctest:mzqc_test"]}
   - {id: CLI-OUT-38, title: "-qc_out <name>.mzQC ID-free metrics (peak density, precursor intensity, S/N, injection time, TIC, RT) [values = an independent reading of every mzML/MGF fixture]", tests: ["ctest:mzqc_cli_test", "ctest:mzqc_test"]}
   - {id: CLI-OUT-39, title: "-qc_out ion current (qc_version 4: TIC areas, base peak, half-TIC; mzQC MS:4000029/30/155/156/202/203/068) [values = an independent reading; runs without -qc_out unchanged]", tests: ["ctest:mzqc_cli_test", "ctest:mzqc_test", "ctest:run_qc_cli_test"]}
+  - {id: CLI-OUT-40, title: "-qc_read <file.mzQC> [the -qc_out TSV rows its PSI-MS metrics give back = the run's TSV report, every fixture; stdout only the TSV]", tests: ["ctest:mzqc_read_cli_test", "vitest:results/qcMzqc.test.tsx"]}
+  - {id: CLI-OUT-41, title: "-qc_merge -qc_merge_out/-qc_merge_tsv [every runQuality as read + a setQuality of five-number summaries; pymzqc schema and semantic check; set metrics and table = an independent computation; clashing names made unique; refusals and atomic outputs]", tests: ["ctest:mzqc_read_cli_test", "ctest:mzqc_test"]}
   # ---- parameter groups (doc 4.4): one item per GUI group (gui/src/paramLayout.ts SECTIONS);
   # coverage.py also lists every option no test sets at a non-default value.
   - {id: CLI-P-common, title: "Common: fragment tolerance and unit, fixed modifications", tests: ["case:^cli\\.gen\\.pw-tagging"]}
@@ -932,7 +934,7 @@ items:
   - {id: CLI-P-run-qc, title: "Run QC: qc_out", tests: ["case:^cli\\.w2\\."]}
   - {id: CLI-P-sampling, title: "Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_*", tests: ["case:^cli\\.m\\.subsample", "case:^cli\\.e\\.dia", "case:^cli\\.out\\.extras"]}
   - {id: CLI-P-placement, title: "Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out", tests: ["case:^cli\\.w3\\."]}
-  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_proteome, recon_localize, recon_min_length, recon_sub_tolerance(_unit)", tests: ["case:^cli\\.w3\\.(proteome|localize)"]}
+  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length, recon_sub_tolerance(_unit)", tests: ["case:^cli\\.w3\\.(proteome|localize)", "ctest:recon_loc_detail_cli_test"]}
   - {id: CLI-P-mass-shift, title: "Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
   - {id: CLI-P-mass-shift-advanced, title: "Mass-shift survey, advanced: delta_select, delta_group, delta_isobar_tolerance, delta_isotope_flank, delta_loc_*, delta_name_tolerance(_unit)", tests: ["case:^cli\\.w3\\.localize", "ctest:delta_sites_cli_test"]}
   - {id: CLI-P-mass-gap, title: "Mass-gap report: massgap_*", tests: ["case:^cli\\.w3\\.shift", "case:^cli\\.gen\\.oat\\.massgap"]}
@@ -980,9 +982,9 @@ items:
   - {id: CLI-X-09, title: "A refused or failed run leaves no output", tests: ["case:^cli\\.e\\.", "case:^cli\\.in\\..*-gz"]}
   - {id: CLI-X-10, title: "Paths with spaces and non-ASCII characters", tests: ["case:^cli\\.in\\.odd-name"]}
   - {id: CLI-X-11, title: "Byte identity against the released baseline (gate)", tests: ["ctest:baseline_identity_test", "ctest:score_identity_test"]}
-  # #178: the gate pins 1.16.6; tools/baseline_compat.sh keeps 1.11.0 usable at the legacy defaults. Per-test
-  # decisions: doc/TEST-SPEC.md 4.6 "Comparisons with a baseline release".
-  - {id: CLI-X-24, title: "The tests that compare with a baseline release pass against the pinned one (1.16.6) and, at the legacy defaults, against 1.11.0 (#178)", tests: ["ctest:baseline_identity_test", "ctest:recon_ids_test", "ctest:shortlist_cli_test", "ctest:charge_cli_test_defaults", "ctest:species_orientation_cli_test", "ctest:species_call_cli_test", "ctest:ion_series_cli_test", "ctest:complement_cli_test", "ctest:profile_cli_test"]}
+  # #178: the gate pins 1.18.1 (1.16.6 until 2026-12-03); tools/baseline_compat.sh keeps 1.11.0 usable at the
+  # legacy defaults. Per-test decisions: doc/TEST-SPEC.md 4.6 "Comparisons with a baseline release".
+  - {id: CLI-X-24, title: "The tests that compare with a baseline release pass against the pinned one (1.18.1) and, at the legacy defaults, against 1.11.0 (#178)", tests: ["ctest:baseline_identity_test", "ctest:recon_ids_test", "ctest:shortlist_cli_test", "ctest:charge_cli_test_defaults", "ctest:species_orientation_cli_test", "ctest:species_call_cli_test", "ctest:ion_series_cli_test", "ctest:complement_cli_test", "ctest:profile_cli_test"]}
   - {id: CLI-X-25, title: "Shell tests do not depend on the caller's locale: each one that sorts or compares lines sets the C locale", tests: ["ctest:shell_locale_test", "ctest:mgf_cli_test"]}
   - {id: CLI-X-12, title: "Windows line endings and paths (the same contracts on windows-x64)", tests: ["workflow:test-matrix.yml#windows-x64"]}
   - {id: CLI-X-13, title: "Shipped data present in every install layout", tests: ["ctest:shipped_data_test"]}
@@ -1046,7 +1048,7 @@ items:
   - {id: GUI-W-EXTRA-RESULTS, title: "Outputs no workflow writes by default (precursor charge check, alkylation from tags, spectra with tags) are visible", tests: ["replay:extra outputs"]}
   # ---- GUI: Results tabs and sub-views (doc 7.2)
   - {id: GUI-R-OVERVIEW, title: "Overview: tiles, Main result, Key figures, Calls, Checks, 'Asked for, but not written'", tests: ["pw:overview.spec.ts", "pw:workflow-counts.spec.ts", "replay:Overview"]}
-  - {id: GUI-R-OVERVIEW-LINKS, title: "Overview tiles open their tab and section", tests: ["pw:tile-links.spec.ts#a click on the Protease card opens Digest with focus", "pw:tile-links.spec.ts#the keyboard: Enter on the Label link opens Digest at Labels", "pw:qc-tiles.spec.ts#a click on a QC tile opens the QC tab"]}
+  - {id: GUI-R-OVERVIEW-LINKS, title: "Overview tiles open their tab and section", tests: ["pw:tile-links.spec.ts#a click on the Protease card opens Digest with focus", "pw:tile-links.spec.ts#the keyboard: Enter on the Label link opens Digest at Labels", "pw:qc-tiles.spec.ts#a click on a tile opens the QC tab"]}
   - {id: GUI-R-TAGS, title: "Tags: grid, 'Showing X of Y' = file rows", tests: ["replay:export-tags", "wd:e2e-tauri/app.test.mjs#run: Choose file"]}
   - {id: GUI-R-TAGS-FILTERS, title: "Tags: filters commute, E-value monotone", tests: ["pw:p3.spec.ts#filters commute: the order they are set in changes neither", "pw:p3.spec.ts#a tighter E-value cutoff never adds rows"]}
   - {id: GUI-R-TAGS-EXPORT, title: "Tags: export shown rows (TSV/CSV), Stitch/ALPS reads", tests: ["pw:p3.spec.ts#an export equals the view: its rows, its order, the shown", "pw:p3b.spec.ts#Stitch and ALPS reads equal what tools/tags_to_denovo.py"]}
@@ -1054,6 +1056,7 @@ items:
   - {id: GUI-R-SPECTRUM, title: "Spectrum: ladder on the dumped peaks, navigation, zoom", tests: ["pw:p4a.spec.ts", "wd:e2e-tauri/app.test.mjs#spectrum"]}
   - {id: GUI-R-SPECTRUM-ALIGN, title: "Spectrum: alignment on the database", tests: ["pw:dbhit.spec.ts#the Spectrum tab aligns the tags on it", "vitest:spectrum/dbAlignment.test.tsx#aligns the tags that hit one protein uniquely on its", "vitest:spectrum/alignment.test.ts#scan 11539: forward and reversed tags on one protein"]}
   - {id: GUI-R-QC, title: "QC: summary tiles, sections, the file's MS/MS count and instrument shown", tests: ["replay:run-qc", "pw:qc-tiles.spec.ts", "vitest:results/qcPage.test.tsx"]}
+  - {id: GUI-R-QC-MZQC, title: "QC report saved as .mzQC: read through the CLI (-qc_read); Overview tiles and the QC page show its values, missing tiles say the run wrote mzQC", tests: ["pw:qc-mzqc.spec.ts", "vitest:results/qcMzqc.test.tsx", "cargo:src/report.rs#fn an_mzqc_report_is_read_by_the_cli"]}
   - {id: GUI-R-SHIFT-PLACEMENTS, title: "Mass shifts › Placements = recon rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
   - {id: GUI-R-SHIFT-TABLE, title: "Mass shifts › Mass-shift table = delta rows", tests: ["replay:mass-shift", "pw:p4c.spec.ts"]}
   - {id: GUI-R-SHIFT-RESIDUE, title: "Mass shifts › By residue (matrix, pooled tables, export)", tests: ["pw:residue-matrix.spec.ts#By residue: the rows and totals of the survey, most spectra", "pw:residue-matrix.spec.ts#writes the rows and columns shown, in the order shown", "pw:residue-matrix-pool.spec.ts#Pooled: four lens tables, rows and sums as the files pool"]}
