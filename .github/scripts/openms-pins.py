@@ -123,7 +123,16 @@ def keys_of(tree):
         env = {k: str(v) for k, v in (wf.get("env") or {}).items()}
         refs[os.path.basename(wpath)] = env.get("OPENMS_REF", "")
         legs = None
+        n_keys = 0
         for jname, job in wf["jobs"].items():
+            steps = [st for st in job.get("steps") or [] if isinstance(st, dict)]
+            # A job that restores or saves the OpenMS install computes its key in
+            # a step named "OpenMS cache key", or this check would not see its
+            # key at all (a renamed step dropped the platform silently).
+            uses_install = any(str(st.get("uses", "")).startswith("actions/cache") and
+                               "openms-install" in str((st.get("with") or {}).get("path", "")) for st in steps)
+            if uses_install and not any(st.get("name") == "OpenMS cache key" for st in steps):
+                fail("%s job %s caches openms-install without a step named 'OpenMS cache key'" % (wpath, jname))
             for step in job.get("steps") or []:
                 if not isinstance(step, dict) or step.get("name") != "OpenMS cache key":
                     continue
@@ -162,6 +171,9 @@ def keys_of(tree):
                     key = "%s-recipe%s-v2" % (base, hashlib.sha256(rdata).hexdigest()[:16])
                     label = leg["name"] if leg else ("windows-x64" if windows else jname)
                     keys.setdefault(key, (os.path.basename(wpath), label))
+                    n_keys += 1
+        if not n_keys:
+            fail("no step 'OpenMS cache key' in %s: every workflow that builds OpenMS has one" % wpath)
     if not keys:
         fail("no step 'OpenMS cache key' in %s" % ", ".join(WORKFLOWS))
     return keys, refs

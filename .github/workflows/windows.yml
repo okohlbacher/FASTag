@@ -472,12 +472,12 @@ jobs:
       - &w08
         name: Install the .NET SDK (OpenMS Thermo bridge)
         if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest -Uri https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
-          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Version $env:DOTNET_SDK_VERSION -InstallDir "$env:RUNNER_TEMP\dotnet-sdk" -NoPath
-          & "$env:RUNNER_TEMP\dotnet-sdk\dotnet.exe" --info | Select-Object -First 20
+          set -euo pipefail
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512)
+          bash fastag/.github/scripts/dotnet-fetch.sh sdk "$DOTNET_SDK_VERSION" "$RUNNER_TEMP/dotnet-sdk"
+          "$RUNNER_TEMP/dotnet-sdk/dotnet.exe" --info | head -20
 
       # The recipe (the source patch, configure, build, install) is
       # fastag/.github/scripts/build-openms-windows.sh, part of the cache key.
@@ -625,16 +625,17 @@ jobs:
       # (ci.yml): ctest uses it through DOTNET_ROOT, the bundle copies it.
       - &w14
         name: Install the .NET runtime
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest -Uri https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
-          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Runtime dotnet -Version $env:DOTNET_RUNTIME_VERSION -InstallDir "$env:RUNNER_TEMP\dotnet-rt" -NoPath
-          Get-ChildItem "$env:RUNNER_TEMP\dotnet-rt\shared\Microsoft.NETCore.App"
-          $rt = "$env:RUNNER_TEMP\dotnet-rt" -replace '\\', '/'
-          "DOTNET_RT=$rt" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "DOTNET_ROOT=$env:RUNNER_TEMP\dotnet-rt" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "DOTNET_CLI_TELEMETRY_OPTOUT=1" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          set -euo pipefail
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512):
+          # these bytes are what the release ships beside FASTag.exe.
+          bash fastag/.github/scripts/dotnet-fetch.sh runtime "$DOTNET_RUNTIME_VERSION" "$RUNNER_TEMP/dotnet-rt"
+          ls "$RUNNER_TEMP/dotnet-rt/shared/Microsoft.NETCore.App"
+          # DOTNET_RT with forward slashes, DOTNET_ROOT a Windows path (as before)
+          { echo "DOTNET_RT=$(cygpath -m "$RUNNER_TEMP/dotnet-rt")"
+            echo "DOTNET_ROOT=$(cygpath -w "$RUNNER_TEMP/dotnet-rt")"
+            echo "DOTNET_CLI_TELEMETRY_OPTOUT=1"; } >> "$GITHUB_ENV"
 
       - &w15
         name: Locate OpenMSConfig.cmake
@@ -2416,7 +2417,7 @@ jobs:
           export FETCH_BUDGET=1200
           bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
           M="$RUNNER_TEMP/m/manifest.json"
-          [ "$(sha256sum "$M" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected"; exit 1; }
+          [ "$(sha256sum < "$M" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected"; exit 1; }
           tree=$(gh api "repos/$GH_REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
           wid=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
           python3 .github/scripts/rc-manifest.py verify "$M" --tree "$tree" --version "$V" --run-id "$RUN" \

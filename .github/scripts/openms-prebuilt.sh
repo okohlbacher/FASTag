@@ -61,6 +61,13 @@ asset() {
   echo "${a:-none}"
 }
 has_asset() { [ "$(asset "$1" | cut -d' ' -f1)" = ok ]; }
+# Removes ./openms-install and makes sure it is gone: a source build installs
+# into the same prefix, and files of a rejected install that survived (a
+# permission or filesystem error) would end up in it (review finding 15).
+drop_install() {
+  rm -rf openms-install
+  [ ! -e openms-install ] && [ ! -L openms-install ] || { echo "::error::could not remove the rejected openms-install: $(ls -ld openms-install)"; exit 1; }
+}
 if [ "$MODE" != upload ]; then
   [[ "$KEY" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::odd OpenMS key: $KEY"; exit 1; }
   pin=$(pin_of "$KEY")
@@ -73,7 +80,7 @@ check)
   if [[ "$pin" =~ ^[0-9a-f]{64}$ ]] && [ "$dg" = "$pin" ]; then
     echo "ok=true" >> "$OUT"; echo "restored OpenMS install $KEY is the pinned one ($dg)"; exit 0
   fi
-  rm -rf openms-install
+  drop_install
   echo "ok=false" >> "$OUT"
   echo "::warning::the restored OpenMS install ($dg) is not pinned for $KEY (pin: ${pin:-none}): discarded"
   ;;
@@ -94,7 +101,7 @@ fetch)
     perl -e 'alarm shift; exec @ARGV' "${PREBUILT_TIMEOUT:-900}" \
       gh release download "$REL" --repo "$REPO" -p "$n.tar.gz" -D "$d" 2>/dev/null || continue
     [ -s "$d/$n.tar.gz" ] || continue
-    rm -rf openms-install
+    drop_install
     if "$PY" "$DET" extract "$d/$n.tar.gz" . openms-install "$pin"; then
       rm -rf "$d"
       echo "got=true" >> "$OUT"
@@ -102,7 +109,7 @@ fetch)
         | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
       exit 0
     fi
-    rm -rf openms-install
+    drop_install
     echo "::warning::$REL: $n.tar.gz is not the pinned install"
   done
   rm -rf "$d"
