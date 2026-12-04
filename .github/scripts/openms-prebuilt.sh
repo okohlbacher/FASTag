@@ -66,7 +66,7 @@ has_asset() { [ "$(asset "$1" | cut -d' ' -f1)" = ok ]; }
 # permission or filesystem error) would end up in it (review finding 15).
 drop_install() {
   rm -rf openms-install
-  [ ! -e openms-install ] || { echo "::error::could not remove the rejected openms-install: $(ls -ld openms-install)"; exit 1; }
+  [ ! -e openms-install ] && [ ! -L openms-install ] || { echo "::error::could not remove the rejected openms-install: $(ls -ld openms-install)"; exit 1; }
 }
 if [ "$MODE" != upload ]; then
   [[ "$KEY" =~ ^[A-Za-z0-9._-]+$ ]] || { echo "::error::odd OpenMS key: $KEY"; exit 1; }

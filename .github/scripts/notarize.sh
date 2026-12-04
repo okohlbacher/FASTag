@@ -27,8 +27,7 @@
 #
 # Needs NOTARY_PROFILE and NOTARY_KEYCHAIN (a notarytool keychain profile in
 # the job's signing keychain: no password on any command line, which `ps`
-# shows on a shared machine), or else MACOS_APPLE_ID, MACOS_TEAM_ID,
-# MACOS_NOTARY_PASSWORD. NOTARY_WAIT
+# shows on a shared machine); there is no password fallback. NOTARY_WAIT
 # (seconds per wait call, default 900) and NOTARY_SLEEP (base back-off,
 # default 30) exist for the tests.
 set -uo pipefail

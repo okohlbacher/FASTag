@@ -1540,7 +1540,16 @@ jobs:
           # (printf is a builtin: the passwords reach no argv). One command per
           # call, so its exit status is that command's.
           q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }
-          sec() { local line="" w; for w in "$@"; do line="$line $(q "$w")"; done; printf '%s\n' "$line" | security -i; }
+          # security -i reads one command per line, quoted or not: a newline or
+          # CR in a word would end the command there and start another.
+          sec() {
+            local line="" w
+            for w in "$@"; do
+              case "$w" in *$'\n'*|*$'\r'*) echo "::error::a security(1) argument holds a newline or CR; refusing it"; return 1 ;; esac
+              line="$line $(q "$w")"
+            done
+            printf '%s\n' "$line" | security -i
+          }
           sec create-keychain -p "$KCPW" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
           sec unlock-keychain -p "$KCPW" "$KEYCHAIN_PATH"
@@ -1585,15 +1594,21 @@ jobs:
             export NOTARY_KC="$KEYCHAIN_PATH"
             ok=0
             for i in 1 2 3; do
-              if /usr/bin/expect -c '
+              # perl's alarm bounds the whole try (expect's timeouts bound
+              # each wait; on one, the child is killed before expect exits).
+              if perl -e 'alarm 300; exec @ARGV' /usr/bin/expect -c '
                   log_user 0
                   set timeout 120
                   spawn xcrun notarytool store-credentials fastag-notary --apple-id $env(MACOS_APPLE_ID) --team-id $env(MACOS_TEAM_ID) --keychain $env(NOTARY_KC)
+                  proc giveup {code} { catch {exec kill -9 [exp_pid]}; catch {close}; catch {wait}; exit $code }
                   expect {
-                    -re "password for .*: $" { send -- "$env(MACOS_NOTARY_PASSWORD)\r" }
-                    timeout { exit 2 } eof { exit 3 }
+                    -nocase -re "password for .*: $" { send -- "$env(MACOS_NOTARY_PASSWORD)\r" }
+                    timeout { giveup 2 } eof { catch {wait}; exit 3 }
                   }
-                  expect eof
+                  expect {
+                    eof {}
+                    timeout { giveup 4 }
+                  }
                   catch wait r
                   exit [lindex $r 3]'; then ok=1; break; fi
               echo "notarytool store-credentials: try $i failed"; sleep $((i * 20))
@@ -1804,9 +1819,6 @@ jobs:
         shell: bash
         env:
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-          MACOS_APPLE_ID: ${{ secrets.MACOS_APPLE_ID }}
-          MACOS_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
-          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
         run: |
           set -euo pipefail
           DMG="FASTag-${ASSET_VERSION}-${{ matrix.name }}.dmg"
@@ -2081,9 +2093,6 @@ jobs:
           SIGNED: ${{ steps.mac-signing.outputs.enabled }}
           ARCH: ${{ matrix.arch }}
           MACOS_SIGNING_IDENTITY: ${{ secrets.MACOS_SIGNING_IDENTITY }}
-          MACOS_APPLE_ID: ${{ secrets.MACOS_APPLE_ID }}
-          MACOS_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
-          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
         run: |
           set -euo pipefail
           shopt -s nullglob
@@ -2225,9 +2234,6 @@ jobs:
         timeout-minutes: 75
         shell: bash
         env:
-          MACOS_APPLE_ID: ${{ secrets.MACOS_APPLE_ID }}
-          MACOS_TEAM_ID: ${{ secrets.MACOS_TEAM_ID }}
-          MACOS_NOTARY_PASSWORD: ${{ secrets.MACOS_NOTARY_PASSWORD }}
         run: |
           set -euo pipefail
           DMG="FASTag-${ASSET_VERSION}-${{ matrix.name }}.dmg"
@@ -2354,7 +2360,8 @@ jobs:
           # neither the search list nor the default any more (review finding 22:
           # the comparison above ignores the system keychains, and an empty
           # recorded default was never checked).
-          if security list-keychains -d user | grep -qF "$K" || { security default-keychain -d user 2>/dev/null | grep -qF "$K"; }; then
+          if security list-keychains -d user | sed -e 's/^ *"//' -e 's/"$//' | grep -qxF "$K" \
+             || { security default-keychain -d user 2>/dev/null | sed -e 's/^ *"//' -e 's/"$//' | grep -qxF "$K"; }; then
             echo "::error::the signing keychain $K is still in the user keychain search list or the default keychain"
             exit 1
           fi
@@ -2597,6 +2604,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             .github
+            .gitattributes
           sparse-checkout-cone-mode: false
       - name: Every OpenMS cache key pinned
         env:
@@ -4501,14 +4509,16 @@ jobs:
     if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' }}
     needs: [version]
     runs-on: ubuntu-24.04
-    # The wait covers windows.yml's longest path when it builds (a tag, or
-    # promote_to with force_rebuild): windows-x64 (240 minutes) or its test
-    # (240, alongside), then installed-app (60) and release-assets (20), 320
-    # minutes, plus some queueing: 340. Shorter, the publisher timed out while
-    # Windows was still on its way to a correct receipt (review finding 12).
-    # 355 is within a GitHub-hosted job's 360. A promotion (no Windows build)
-    # keeps 90 minutes.
-    timeout-minutes: 355
+    # The wait covers windows.yml's longest path when it builds (a tag, or a
+    # promotion rebuilt by force_rebuild or RELEASE_FORCE_REBUILD):
+    # windows-x64 (240 minutes) or its test (240, alongside), then
+    # installed-app (60), release-assets (20) and release-complete (15, it
+    # writes the receipt), 335 minutes, plus a little queueing: 348. Shorter,
+    # the publisher timed out while Windows was still on its way to a correct
+    # receipt (review finding 12). 358 is within a GitHub-hosted job's 360;
+    # more queueing than that cannot be waited for in one job. A promotion
+    # without a rebuild keeps 90 minutes.
+    timeout-minutes: 358
     permissions:
       contents: read
       actions: read
@@ -4526,7 +4536,7 @@ jobs:
           REL: ${{ needs.version.outputs.release }}
           ID: ${{ needs.version.outputs.release_id }}
           PAIR: ${{ inputs.pair }}
-          WAIT_S: ${{ (needs.version.outputs.publish == 'true' || inputs.force_rebuild) && '20400' || '5400' }}
+          WAIT_S: ${{ (needs.version.outputs.publish == 'true' || inputs.force_rebuild || (vars.RELEASE_FORCE_REBUILD != '' && vars.RELEASE_FORCE_REBUILD == github.ref_name)) && '20880' || '5400' }}
         run: bash .github/scripts/wait-release-gates.sh windows.yml "$REL" "$ID" gates "$WAIT_S"
       - name: The accepted Windows run
         id: receipt

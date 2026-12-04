@@ -28,8 +28,9 @@ if [ "${1:-}" = --check ]; then
   bad=0
   W="$HERE/../workflows"
   for wf in ci.yml windows.yml; do
-    sdk=$(sed -n 's/^  DOTNET_SDK_VERSION: "\(.*\)"$/\1/p' "$W/$wf")
-    rt=$(sed -n 's/^  DOTNET_RUNTIME_VERSION: "\(.*\)"$/\1/p' "$W/$wf")
+    # The workflow-level env lines, quoted or not.
+    sdk=$(sed -n "s/^  DOTNET_SDK_VERSION: [\"']\{0,1\}\([0-9.]*\)[\"']\{0,1\} *$/\1/p" "$W/$wf")
+    rt=$(sed -n "s/^  DOTNET_RUNTIME_VERSION: [\"']\{0,1\}\([0-9.]*\)[\"']\{0,1\} *$/\1/p" "$W/$wf")
     [ -n "$sdk" ] && [ -n "$rt" ] || { echo "::error::$wf: no DOTNET_SDK_VERSION or DOTNET_RUNTIME_VERSION"; bad=1; continue; }
     case "$wf" in windows.yml) rids="win-x64" ;; *) rids="linux-x64 linux-arm64 osx-arm64" ;; esac
     for rid in $rids; do
