@@ -59,7 +59,9 @@ TMP="${RUNNER_TEMP:-/tmp}/dotnet-fetch-$$"
 mkdir -p "$TMP"
 trap 'rm -rf "$TMP"' EXIT
 curl -fsSL --retry 3 -o "$TMP/$F" "$BASE_URL/$DIR/$VERSION/$F"
-if command -v sha512sum >/dev/null; then GOT=$(sha512sum "$TMP/$F" | cut -d' ' -f1); else GOT=$(shasum -a 512 "$TMP/$F" | cut -d' ' -f1); fi
+# From stdin: given a path with a backslash (RUNNER_TEMP=D:\a\_temp on
+# Windows), sha512sum and shasum prefix their output line with "\".
+if command -v sha512sum >/dev/null; then GOT=$(sha512sum < "$TMP/$F" | cut -d' ' -f1); else GOT=$(shasum -a 512 < "$TMP/$F" | cut -d' ' -f1); fi
 [ "$GOT" = "$WANT" ] || { echo "::error::$F has SHA-512 $GOT, pinned $WANT: refusing it"; exit 1; }
 mkdir -p "$DEST"
 case "$F" in

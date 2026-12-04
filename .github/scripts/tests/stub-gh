@@ -118,7 +118,7 @@ PY
     put --argjson a "$aid" 'map(.assets |= map(select(.id != $a)))'; exit 0;;
   "POST https://uploads.github.com/repos/"*)
     id=${ep#*releases/}; id=${id%%/*}; name=${ep##*name=}
-    d=$(shasum -a 256 "$input" 2>/dev/null | cut -d' ' -f1 || sha256sum "$input" | cut -d' ' -f1)
+    d=$(shasum -a 256 < "$input" 2>/dev/null | cut -d' ' -f1 || sha256sum < "$input" | cut -d' ' -f1)
     [ -f "$F/corrupt" ] && d=0000
     size=$(wc -c < "$input" | tr -d ' ')
     aid=$(( $(jq '[.[].assets[].id] | max // 500' "$state") + 1 ))

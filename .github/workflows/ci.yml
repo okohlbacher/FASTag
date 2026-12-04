@@ -2662,6 +2662,7 @@ jobs:
           bash .github/scripts/tests/release_scripts_test.sh
           bash .github/scripts/tests/notarize_test.sh
           bash .github/scripts/tests/studio_runner_test.sh
+          bash .github/scripts/tests/dotnet_fetch_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |
@@ -3974,7 +3975,7 @@ jobs:
           set -euo pipefail
           sudo apt-get install -y -q pigz > /dev/null || echo "::warning::no pigz; the .tar.gz is made by gzip"
           gh release download "$TAXDB_TAG" -p 'FASTag-taxonomy-k7.tar.gz' -D "$RUNNER_TEMP/pinned"
-          got=$(sha256sum "$RUNNER_TEMP/pinned/FASTag-taxonomy-k7.tar.gz" | cut -d' ' -f1)
+          got=$(sha256sum < "$RUNNER_TEMP/pinned/FASTag-taxonomy-k7.tar.gz" | cut -d' ' -f1)
           [ "$got" = "$TAXDB_SHA256" ] || { echo "taxonomy sha256 mismatch: $got"; exit 1; }
           bash tools/taxonomy_release_asset.sh "$RUNNER_TEMP/pinned/FASTag-taxonomy-k7.tar.gz" \
             "data/taxonomy/manifests/$TAXDB_TAG.json" "$V"
@@ -4338,7 +4339,7 @@ jobs:
           export FETCH_BUDGET=1500
           bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
           M="$RUNNER_TEMP/m/manifest.json"
-          got=$(sha256sum "$M" | cut -d' ' -f1)
+          got=$(sha256sum < "$M" | cut -d' ' -f1)
           [ "$got" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected ($got, not $MSHA)"; exit 1; }
           tree=$(gh api "repos/$GH_REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
           wid=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
@@ -4665,7 +4666,7 @@ jobs:
           mkdir -p expect
           if [ "$PROMOTED" = true ]; then
             bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
-            [ "$(sha256sum "$RUNNER_TEMP/m/manifest.json" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::not the selected manifest"; exit 1; }
+            [ "$(sha256sum < "$RUNNER_TEMP/m/manifest.json" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::not the selected manifest"; exit 1; }
             cp "$RUNNER_TEMP/m/manifest.json" expect/unix.json
           else
             jq -s '{files: (map(.files) | add)}' expect/parts/*.json > expect/unix.json
