@@ -128,8 +128,13 @@ else bad "GUI oracle: $(echo "$out" | grep -E 'without an oracle|not ok' | head 
 
 # (5) the Studio preflight of this commit
 if r=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "${STUDIO:-oliver@100.94.67.26}" \
-        "cd ~/gh-runners/FASTag-preflight.noindex/runs 2>/dev/null && for d in \$(ls -1t | grep -- '-${SHA:0:8}\$'); do cat \$d/result 2>/dev/null && exit; done" 2>/dev/null) && [ -n "$r" ]; then
-  [ "$r" = PASS ] && ok "Studio preflight of ${SHA:0:8}: PASS" || bad "Studio preflight of ${SHA:0:8}: $r (tools/studio-preflight.sh status)"
+        "cd ~/gh-runners/FASTag-preflight.noindex/runs 2>/dev/null && d=\$(ls -1t | grep -- '-${SHA:0:8}\$' | head -1) && [ -n \"\$d\" ] && { cat \$d/result 2>/dev/null || echo RUNNING; }" 2>/dev/null) && [ -n "$r" ]; then
+  # The newest preflight of this commit only (an older PASS does not count).
+  case "$r" in
+    PASS) ok "Studio preflight of ${SHA:0:8}: PASS" ;;
+    RUNNING) warn "the newest Studio preflight of ${SHA:0:8} is still running (tools/studio-preflight.sh status)" ;;
+    *) bad "Studio preflight of ${SHA:0:8}: $r (tools/studio-preflight.sh status)" ;;
+  esac
 else
   warn "no Studio preflight result for ${SHA:0:8} (tools/studio-preflight.sh start --ref $REF)"
 fi
@@ -137,8 +142,9 @@ fi
 if [ "$fails" != 0 ]; then echo "RESULT: $fails failure(s): fix before dispatching"; exit 1; fi
 echo "RESULT: ready to dispatch the candidates of ${SHA:0:12} (tree ${TREE:0:12})"
 if [ "$MODE" = dispatch ]; then
-  BR=$(git branch -r --points-at "$SHA" | grep -v -- '->' | tr -d ' ' | grep '^origin/' | head -1 | sed 's#^origin/##')
-  [ -n "$BR" ] || { echo "no remote branch points at $SHA"; exit 1; }
+  # The release branch, never main (both point at the commit once main is merged in).
+  BR=$(git branch -r --points-at "$SHA" | grep -v -- '->' | tr -d ' ' | grep -x "origin/release/$V" | sed 's#^origin/##')
+  [ -n "$BR" ] || { echo "origin/release/$V does not point at $SHA: push it first (candidates are dispatched on the release branch)"; exit 1; }
   # Both with the full payload: windows.yml too, so the tag promotes its
   # installer and zip instead of building them again.
   gh workflow run ci.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true \

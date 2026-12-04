@@ -166,7 +166,7 @@ class Parser:
             elif op == "!=":
                 v = not loose_eq(v, r)
             else:
-                a, b = float(as_str(v) or 0), float(as_str(r) or 0)
+                a, b = _num(v), _num(r)  # NaN on anything unparsable: false, as on GitHub
                 v = {"<": a < b, ">": a > b, "<=": a <= b, ">=": a >= b}[op]
         return v
 
@@ -364,7 +364,9 @@ class Driver:
             "STUDIO_PREFLIGHT": "1",
         }
         for k, v in p["runner_env"].items():
-            if k in ("HOME", "ACTIONS_RUNNER_HOOK_JOB_STARTED", "ACTIONS_RUNNER_HOOK_JOB_COMPLETED"):
+            # Never the runner's HOME, cargo, rustup or PATH: those stay the run's.
+            if k in ("HOME", "PATH", "CARGO_HOME", "RUSTUP_HOME", "TMPDIR", "STUDIO_PYTHON",
+                     "ACTIONS_RUNNER_HOOK_JOB_STARTED", "ACTIONS_RUNNER_HOOK_JOB_COMPLETED"):
                 continue
             env[k] = v
         env["STUDIO_PYTHON"] = p["studio_python"]
@@ -616,8 +618,15 @@ class Driver:
             # the studio may restore what its cargo-warm saved (key without
             # ImageOS: "img"), so a broken cached dependency shows only there.
             return 0, {"cache-hit": "false"}, "SKIP: cache %s not emulated (cold build)" % w["key"][:40]
-        for k in [w["key"]] + [x for x in w.get("restore-keys", "").split("\n") if x.strip()]:
+        d = os.path.join(self.cache, "actions-cache")
+        for i, k in enumerate([w["key"]] + [x.strip() for x in w.get("restore-keys", "").split("\n") if x.strip()]):
             f = self.cache_file(k)
+            if i > 0:
+                # A restore key is a prefix: the newest saved key that starts with it.
+                pre = os.path.basename(self.cache_file(k))[:-len(".tzst")]
+                cand = sorted((os.path.join(d, n) for n in (os.listdir(d) if os.path.isdir(d) else [])
+                               if n.startswith(pre) and n.endswith(".tzst")), key=os.path.getmtime)
+                f = cand[-1] if cand else f
             if os.path.exists(f):
                 # actions/cache's extraction on macOS (BSD tar, zstd): unzstd must be on PATH.
                 rc = self.run_cmd([ACTIONS_CACHE_TAR, "-xf", f, "-P", "-C", self.ws, "--use-compress-program", "unzstd --long=30"],
@@ -669,7 +678,14 @@ class Driver:
 
     def upload(self, w, log):
         paths = [p for p in w.get("path", "").split("\n") if p.strip()]
-        found = [g for p in paths for g in glob.glob(os.path.join(self.ws, os.path.expanduser(p)) if not os.path.isabs(p) else p)]
+        found = []
+        for p in paths:
+            if p.startswith("!"):
+                continue
+            pat = os.path.expanduser(p)
+            for g in glob.glob(pat if os.path.isabs(pat) else os.path.join(self.ws, pat), recursive=True):
+                if os.path.isfile(g) or any(fs for _, _, fs in os.walk(g)):
+                    found.append(g)
         if not found and w.get("if-no-files-found", "warn") == "error":
             return 1, {}, "artifact %s: no files at %s" % (w.get("name"), ", ".join(paths))
         return 0, {}, "SKIP: artifact %s (%d path(s) present)" % (w.get("name"), len(found))

@@ -59,7 +59,8 @@ cases = [("'a' || 'b'", "a"), ("'' || 'b'", "b"), ("'a' && ''", ""), ("!cancelle
          ("matrix.name", "macos-arm64"), ("runner.environment == 'github-hosted'", False),
          # GitHub's coercion: different types compare as numbers.
          ("null == ''", True), ("null == '0'", True), ("null != ''", False), ("true == 1", True),
-         ("'' == 0", True), ("'abc' == 0", False), ("null == null", True), ("!null == true", True)]
+         ("'' == 0", True), ("'abc' == 0", False), ("null == null", True), ("!null == true", True),
+         ("'abc' > 1", False), ("'3' >= 2", True)]
 for expr, want in cases:
     got = D.evaluate(expr, ctx)
     if got != want:

@@ -88,7 +88,10 @@ def main():
     # The macOS leg of the build matrix (job version, step legs).
     legs_run = next(s["run"] for s in d["jobs"]["version"]["steps"] if s.get("id") == "legs")
     legs = json.loads(re.search(r"legs='(\[.*?\])'", legs_run, re.S).group(1))
-    leg = next(l for l in legs if l["name"].startswith("macos"))
+    mac = [l for l in legs if l["name"].startswith("macos")]
+    if len(mac) != 1:
+        sys.exit("plan.py: %d macOS legs in ci.yml; the preflight replays exactly one (extend it)" % len(mac))
+    leg = mac[0]
     leg["runner"] = ["self-hosted", "macOS", "ARM64", "studio"]
 
     b = [s.get("name") or s.get("uses") for s in jobs["build-macos"]["steps"]]
