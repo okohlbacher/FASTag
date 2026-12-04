@@ -455,10 +455,13 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L) and a call per SILAC "
                         "label (Lys4, Arg6, Lys8, Arg10) with a Wilson 95% interval; '3' appends to that SILAC "
                         "pairs of MS1 isotope envelopes at the MS2 precursors (n x the label mass / charge, "
-                        "co-eluting, same shape and ion mobility) with decoy shifts and a call per label. "
-                        "Experimental, not validated on held-out data",
+                        "co-eluting, same shape and ion mobility) with decoy shifts and a call per label; '4' as '3' "
+                        "with the charge of a precursor that states none inferred from its MS1 envelope and Arg6 pairs "
+                        "that look like heavy proline made from Arg10 counted apart, and a heavy-only call by tag "
+                        "ends made only with MS1 support (light partners or label-enrichment peaks at the precursors "
+                        "of the heavy-end spectra). Experimental, not validated on held-out data",
                         false, true);
-  setValidStrings_("label_format", ListUtils::create<std::string>("1,2,3"));
+  setValidStrings_("label_format", ListUtils::create<std::string>("1,2,3,4"));
   // 1.14: -label_call_min_tags removed (0 failed its held-out test); 175 is a constant again.
   registerIntOption_("label_call_min_tags", "<n>", 175, REMOVED_HELP, false, true);
   registerDoubleOption_("massgap_window", "<Da>", 0.02,

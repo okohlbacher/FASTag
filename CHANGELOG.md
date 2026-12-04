@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- **`-label_format 4` (experimental, opt-in; #218).** The format-3 SILAC report with three changes: a precursor
+  without a stated charge is looked up at charges 2-5 and its MS1 envelope picks the charge; Arg6-window pairs that
+  look like heavy proline made from Arg10 are counted apart (`Arg6.pro6`); and a heavy-only call by tag ends is made
+  only with MS1 support (`<L>.ms1_check`: light partners, or an enrichment peak one isotope spacing below the heavy
+  precursor, each against decoys). Formats 1-3 and every default output are unchanged. **Held-out result
+  (PREREG-silac-v5, 195 runs of 34 fresh PXDs): Orbitrap recall 35/44 = 0.795 (passes the class threshold 0.70,
+  misses the pooled 0.80), false labels 10/527 = 0.019 (pass), labelled runs correct 0.89 vs 0.16 for the 1.16 call,
+  but false SILAC calls on light-only runs 5/124 vs 0/124 (+0.040, limit +0.02): fail; timsTOF inconclusive.** No
+  call in the test went through the tag-end path. Format 4 stays opt-in; no default changes
+  (`acceptance/1.19/silac-v5/RESULT-silac-v5.md`; the earlier v4 test also failed this criterion).
+
 - **`-extension` on ion-trap MS2 (fix, #151).** At a Da fragment tolerance (ion-trap MS2 tagged at 0.5 Da by
   `-tolerance_by_analyzer`, or `-fragment_tolerance_unit Da`) extension appended the closest-fitting peak at every
   step, and at 0.5 Da nearly every peak has a neighbour one residue away: the best extended tag was mostly wrong.

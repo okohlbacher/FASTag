@@ -67,6 +67,19 @@
 //     Arg10 pairs had 0.43-0.45 R ends there (heavy MS2 with R+10 ends do not
 //     vote, R+10 being A+L as well; other tags of a spectrum vote too).
 //
+// Format 4 (-label_format 4) adds charge inference, heavy proline set apart
+// from Arg6, and an MS1 check of the heavy-only (tag-end) call: the v4 held-out
+// test (PREREG-silac-v4) saw that path call Lys8 on two runs whose search
+// named no label. A tag-end call now needs, among the de-duplicated features
+// whose MS2 has a tag ending in the label's heavy residue (K+4, R+6, K+8,
+// R+10), at least he_min with a light partner one label shift lower (pairs >=
+// decoy_ratio x the decoy-shift partners), or with an enrichment peak: a
+// 13C/15N/2H label at 98-99 % atom purity leaves one label atom light in 5-10 %
+// of the heavy form, a co-eluting peak one isotope spacing below the
+// monoisotopic one (enr_min..enr_max of it) that an unlabelled peptide does
+// not have; on at least enr_share_min of the heavy-end features measured, and
+// at least decoy_ratio x the features with such a peak two spacings below.
+//
 // Not validated on held-out data. The call constants (Settings) were set on
 // development data (PXD067551, PXD045734); a preregistered test decides
 // whether anything here becomes a default.
@@ -142,6 +155,11 @@ namespace FASTag::SilacPairs
     double im = -1;        ///< 1/K0 of the precursor (V s/cm2); < 0 when there is none
     std::uint8_t ends = 0; ///< EndFlags
     std::uint8_t y1 = 0;   ///< y1Flags() of the MS2
+    // format 4: a precursor without a charge (z = 0) is looked up at every charge 2..z_infer_max; the candidates
+    // share a group, and the MS1 envelope decides (Finder::finish()).
+    std::uint32_t group = 0;   ///< > 0: one of the charge candidates of one MS2
+    bool inferred = false;     ///< the charge is a candidate, not stated
+    std::uint8_t heavy = 0;    ///< format 4: bit l when a counted tag of the spectrum ends in labels()[l]'s heavy residue
   };
 
   /// The constants. Development values (PXD067551, PXD045734); not fitted on held-out data.
@@ -171,6 +189,23 @@ namespace FASTag::SilacPairs
     double ends_share_min = 0.8;     ///< heavy-only by tag ends: format-2 share
     double ends_ci_low_min = 0.5;    ///< ... and its Wilson lower bound
     bool keep_candidates = false;    ///< development: keep every candidate shift's measures (dump())
+    // ---- format 4 (silac4, development) ----
+    bool infer_charge = false;       ///< look up precursors without a charge at each charge 2..z_infer_max
+    int z_infer_max = 5;
+    double half_max = 0.25;          ///< a candidate charge z fails when the half-spacing position (C/(2z)) carries
+                                     ///< >= this x the larger of its first two isotope peaks (the true charge is 2z or more)
+    double iso1_min = 0.3, iso1_max = 3.0;  ///< ... or when its +1 isotope is outside [min, max] x the averagine
+                                     ///< ratio at that charge (noise, not an isotope); of the rest the largest +1 wins
+    bool split_pro = false;          ///< Arg6: pairs that look like heavy proline made from Arg10 are counted apart (pro6);
+                                     ///< the median guard of format 3 stays (median of all Arg6-window pairs nearer 6.0138 Da)
+    // ---- format 4 (silac5 track): the MS1 check of the heavy-only tag-end call ----
+    bool heavy_ms1 = false;          ///< a tag-end (heavy-only) call needs MS1 support from the precursors of its heavy-end spectra
+    double enr_min = 0.03;           ///< enrichment peak: the precursor's M-1 isotope >= this x its monoisotopic peak ...
+    double enr_max = 0.3;            ///< ... and <= this (a larger one is another envelope)
+    double enr_share_min = 0.2;      ///< ... on at least this share of the heavy-end features measured (development: heavy
+                                     ///< forms of pairs 0.44, label-free Orbitrap features 0.06; M-2, the decoy, undercounts
+                                     ///< the background: co-eluting envelopes reach M-1 more often than M-2)
+    std::size_t he_min = 20;         ///< heavy-end features with support (light partners or enrichment peaks) before the check passes
   };
 
   /// One shift (index 1..NUM_SHIFTS-1; 0 is the precursor's own envelope).
@@ -216,6 +251,17 @@ namespace FASTag::SilacPairs
     double rt = 0, im = -1;
     std::uint8_t ends = 0;
     std::uint8_t y1 = 0;
+    std::uint32_t group = 0;  ///< Query::group
+    bool inferred = false;    ///< the charge was inferred (and chosen) from the MS1 envelope
+    double pmax = 0, half = 0;  ///< larger of the first two isotope sums; sum at the half-spacing position
+    double p0 = 0, p1 = 0;      ///< the first two isotope sums (monoisotopic, +1)
+    std::uint8_t heavy = 0;     ///< Query::heavy
+    /// The precursor's own envelope one (enr) and two (enr2, the decoy) isotope spacings below its monoisotopic
+    /// peak, relative to that peak, and their co-elution with it (Pearson over the window's scans, scans with both).
+    /// A label made of 13C, 15N or 2H at 98-99 % atom purity puts 5-10 % of the heavy form one spacing lower
+    /// (one light atom of 6-10); an unlabelled peptide has nothing there. enr < 0: not measured.
+    double enr = -1, enr_corr = 0, enr2 = -1, enr2_corr = 0;
+    std::uint32_t enr_both = 0, enr2_both = 0;
     std::size_t scans = 0;    ///< MS1 scans in its window
     std::vector<Match> matches;
     std::vector<Candidate> candidates;  ///< Settings::keep_candidates only
@@ -232,6 +278,8 @@ namespace FASTag::SilacPairs
     std::array<std::array<std::uint32_t, NUM_ISO>, NUM_SHIFTS> both{};
     /// The precursor's own envelope per scan, in scan order.
     std::vector<std::array<float, NUM_ISO>> x;
+    /// Charge candidates (Query::inferred): sum at the stated m/z + C/(2z).
+    double half = 0;
     /// [shift][iso]: intensity and intensity x m/z within centroid_ppm (the measured position).
     std::array<std::array<double, NUM_ISO>, NUM_SHIFTS> wy{}, wmz{};
   };
@@ -288,6 +336,8 @@ namespace FASTag::SilacPairs
     std::size_t ms1Im() const { return ms1_im_; }
     /// Queries left out for a charge below Settings::z_min.
     std::size_t lowCharge() const { return low_charge_; }
+    /// Format 4: MS2 precursors without a charge that were looked up at candidate charges.
+    std::size_t chargeless() const { return chargeless_; }
     /// Queries left out without a finite retention time or m/z.
     std::size_t badRt() const { return bad_rt_; }
     /// The evaluations, in the queries' retention-time order (after finish()).
@@ -302,7 +352,7 @@ namespace FASTag::SilacPairs
     std::size_t next_ = 0;
     std::vector<std::unique_ptr<Open>> open_;
     std::vector<Evaluated> done_;
-    std::size_t ms1_ = 0, ms1_im_ = 0, low_charge_ = 0, bad_rt_ = 0;
+    std::size_t ms1_ = 0, ms1_im_ = 0, low_charge_ = 0, bad_rt_ = 0, chargeless_ = 0;
   };
 
   /// One label of the format-3 call.
@@ -321,7 +371,18 @@ namespace FASTag::SilacPairs
     std::string ends_check;         ///< pass, fail (share below Settings::ends_agree_min), few (below Settings::ends_min)
     std::size_t y1_confirm = 0, y1_contradict = 0;  ///< heavy-form MS2 of pairs showing the heavy y1 only / the light y1 only
     std::string y1_check;           ///< pass, fail (confirm share below Settings::y1_confirm_min), few (below Settings::y1_min)
+    std::size_t pro6 = 0;           ///< format 4, Arg6: de-duplicated pairs set apart as heavy proline (Settings::split_pro)
     double shift_median = -1;       ///< median measured mass difference of the pairs (Da); < 0 without pairs
+    // format 4, the MS1 check of a heavy-only (tag-end) call: de-duplicated features whose MS2 has a tag ending in
+    // the label's heavy residue, and how many of them show MS1 support.
+    std::size_t he_features = 0;    ///< heavy-end features
+    std::size_t he_pairs = 0;       ///< ... with a light partner (label shift, one residue, the precursor the heavy form)
+    double he_pair_decoys = 0;      ///< ... with a partner at the decoy shifts (mean of the two)
+    std::size_t he_enr_n = 0;       ///< ... where the enrichment peak and its decoy could be measured
+    std::size_t he_enr = 0;         ///< ... with an enrichment peak one spacing below the monoisotopic peak
+    std::size_t he_enr_decoys = 0;  ///< ... with a peak of that kind two spacings below (the decoy)
+    std::string ms1_check;          ///< pass, fail, few (format 4 heavy_ms1 only; else "")
+    bool ends_unsupported = false;  ///< format 4: the tag ends alone would call it heavy only; the MS1 check did not pass
     std::string call;               ///< present, not_detected, not_assessable
     std::string basis;              ///< ms1_pairs, tag_ends (heavy only), or "-"
     std::string reason;             ///< not_assessable: no_ms1, few_features, pro_conversion (Arg6 next to Arg10); else ""
@@ -333,6 +394,8 @@ namespace FASTag::SilacPairs
     std::size_t queries = 0;        ///< MS2 precursors with a charge
     std::size_t no_charge = 0;      ///< MS2 precursors without one (not queried)
     std::size_t low_charge = 0;     ///< MS2 precursors below Settings::z_min (not queried)
+    std::size_t inferred = 0;       ///< format 4: features whose charge was inferred from the MS1 envelope
+    int format = 3;                 ///< 3 or 4 (rows: format row, run section silac3 or silac4)
     std::size_t ms1 = 0, ms1_im = 0;
     std::size_t features = 0;       ///< de-duplicated precursor envelopes found
     std::string ms1_source;         ///< where MS1 came from, or why there is none
@@ -351,6 +414,9 @@ namespace FASTag::SilacPairs
     @return The call (queries, no_charge, ms1 and ms1_source are left for the caller).
   */
   Call summarise(const std::vector<Evaluated>& ev, const Settings& s, const Digest::Silac2Call* ends);
+
+  /// Format 4: an Arg6 match that looks like heavy proline made from Arg10 (measured shift, Arg10 chain, R+10 y1).
+  bool proLike(const Evaluated& e, const Match& m, const Shift& sf, const std::array<Shift, NUM_SHIFTS>& sh);
 
   /// The call when there is no MS1 to read (@p source says why).
   Call noMs1(const std::string& source);
@@ -373,4 +439,15 @@ namespace FASTag::SilacPairs
     @return false when the file cannot be written.
   */
   bool dump(const std::string& path, const std::vector<Evaluated>& ev, const Settings& s);
+
+  /**
+    @brief Development dump: one TSV row per evaluated feature, before de-duplication (FASTAG_SILAC4_FEATURES): its tag
+    ends, heavy ends, enrichment measures (format 4 only; -1 otherwise) and label-shift partners.
+
+    @param[in] path File to write.
+    @param[in] ev The evaluations.
+    @param[in] s Settings.
+    @return false when the file cannot be written.
+  */
+  bool dumpFeatures(const std::string& path, const std::vector<Evaluated>& ev, const Settings& s);
 }
