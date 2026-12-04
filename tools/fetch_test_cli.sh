@@ -206,7 +206,10 @@ if [ "$SRC" = ci ] && [ -n "$ART" ]; then
   # CLI_FIND_ONLY: only wait for and name the build (gui-matrix.yml job
   # cli-ready, on Linux, so that the macOS job never waits on the only
   # studio runner for a run whose own macOS jobs need it).
+  # A commit's build that is not there fails here too: cli-ready must not
+  # name the latest release for gui-replay to test instead (CLI_RUN_ID).
   if [ -n "${CLI_FIND_ONLY:-}" ]; then
+    [ -n "$run" ] || [ -z "${CLI_SHA:-}" ] || { echo "::error::the $WF build of ${CLI_SHA} is not available" >&2; exit 1; }
     out "run=${run:-release ${RELEASE_TAG:-latest}}"
     exit 0
   fi

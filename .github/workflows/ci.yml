@@ -248,6 +248,7 @@ jobs:
             CMakeLists.txt
             tools/release_assets.sh
             .github
+            .gitattributes
           sparse-checkout-cone-mode: false
       # A release never builds OpenMS from source: every OpenMS install the
       # build jobs use must be pinned (.github/scripts/openms-pins.py, the
@@ -2145,6 +2146,7 @@ jobs:
           python3 tools/macos_minos_check.py --min "$MACOS_MIN_VERSION" \
             --exact "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "${apps[0]}/Contents/Info.plist")" \
             --exact FASTag --exact libOpenMS.dylib --exact libOpenMS_CLI.dylib \
+            --exact libOpenSwathAlgo.dylib --exact libopenms_thermo_bridge.dylib \
             --plist "${apps[0]}/Contents/Info.plist" "${apps[0]}"
           # The shipped app itself starts (on Intel for the first time in CI) and
           # runs its start-up probe (fastag.rs self_test, FASTAG_SELFTEST_OUT):

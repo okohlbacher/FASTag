@@ -187,6 +187,7 @@ jobs:
             CMakeLists.txt
             tools/release_assets.sh
             .github
+            .gitattributes
           sparse-checkout-cone-mode: false
           # the commit's whole tree, for release_tag's comparison
           fetch-depth: 1
