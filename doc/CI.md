@@ -639,6 +639,13 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
 - **Moving the pin** changes `version`, `asset`, `sha256` and `openms_identity` together; `openms_identity` comes
   from the artifact `openms-identity-linux-x64-build` of that release's candidate run (kept 30 days: record it at
   release time). A stale identity would select scope `all` against a baseline of another OpenMS.
+- **The interface is reported, not failed on.** The delegated case `interface` (`--help`, `--helphelp`, the CTD,
+  the INI) is option metadata, which the GUI oracle (`gui/src/params.generated.json`) and the
+  `gui-cli-consistency` job already pin to the built CLI. A pull request that changes an existing option's text on
+  purpose (a new choice such as `-label_format 4`, #218) would otherwise fail every run until the pin moves. With
+  `FASTAG_IDENTITY_INTERFACE=report` (set by `score_identity_test`) such rows are printed and turned into INFO
+  (`tools/baseline_interface_report.sh`); any other failing row still fails, and the node gate
+  (`baseline_identity_test` on its own) still compares the interface.
 - **A deliberate output change** fails the test, as it should. The pull request that makes it either moves the pin
   to a release that already carries the change, or, when none does yet, adds `suspended=<reason, the pull request>`
   to the pin: the step then warns with the reason and the test is not required. Remove `suspended` and move
