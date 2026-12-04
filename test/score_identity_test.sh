@@ -26,11 +26,14 @@
 # (linux-x64) it is the release pinned in .github/env/score-baseline (#156).
 #
 # FASTAG_SCORE_SCOPE: all (default) or scoring. scoring compares only FASTag's
-# own scoring outputs (the tag, census, QC and alkylation tables of the cases
-# below) and leaves out the mzPeak case and the delegated default cases, whose
-# files OpenMS writes or reads (mzPeak, mzML, mzIdentML, idXML, mzTab) and the
-# interface. CI sets it when the job's OpenMS identity is not the baseline's,
-# so a moved OpenMS pin cannot fail the comparison (doc/CI.md "Score baseline").
+# own scoring outputs: the tag, census and alkylation tables of the cases
+# below. It leaves out the mzPeak case, the delegated default cases (files
+# OpenMS writes: mzPeak, mzML, mzIdentML, idXML, mzTab; the interface), the
+# -qc_out reports (instrument and acquisition metadata OpenMS reads) and the
+# optional real inputs. CI sets it when the job's OpenMS identity is not the
+# baseline's. Both binaries still read the fixtures' peaks through their own
+# OpenMS, so a pin move that changed how a peak list is read would still
+# show; doc/CI.md "Score baseline" says what to do then.
 set -u
 BIN="$1"; BT="$2"; SRC="$3"
 FIX="$SRC/test/fixtures"
@@ -60,6 +63,8 @@ rc=0
 LABELS=""
 fail_now() { echo "FAIL: $*" >&2; rc=1; }
 run() { # label input "cases" "common"
+  # scoring scope: no -qc_out report (its instrument fields come from OpenMS).
+  [ "$SCOPE" = scoring ] && set -- "$1" "$2" "$3" "$(printf '%s' "$4" | sed 's/ *-qc_out qc\.tsv//')"
   LABELS="$LABELS $1"
   [ -f "$2" ] || { fail_now "$1: input $2 missing"; return; }
   bash "$H" --full-precision --label "$1" --in "$2" --cases "$3" --common "$4" --threads "1 8" \
@@ -84,6 +89,10 @@ run da-alk         "$ITMS"  plain "$DA -alkylation_out alk.tsv"
 run da-nocut-alk   "$ITMS"  plain "$DA -max_evalue 0 -alkylation_out alk.tsv"
 # Real files, when given (not in the repository): a hybrid EThcD run for the -ion_series auto two-pass
 # (multiplicity 2), and an Orbitrap run at 20 ppm.
+if [ "$SCOPE" = scoring ] && [ -n "${FASTAG_SCORE_HYBRID_IN:-}${FASTAG_SCORE_ORBITRAP_IN:-}" ]; then
+  echo "score_identity_test: scope scoring: FASTAG_SCORE_HYBRID_IN / FASTAG_SCORE_ORBITRAP_IN not compared"
+  unset FASTAG_SCORE_HYBRID_IN FASTAG_SCORE_ORBITRAP_IN
+fi
 if [ -n "${FASTAG_SCORE_HYBRID_IN:-}" ]; then
   run hybrid-auto  "$FASTAG_SCORE_HYBRID_IN" plain "-ion_series auto -ion_series_hybrid both -complement_rule both -complement_midp -census -qc_out qc.tsv"
 fi

@@ -36,8 +36,24 @@ sb "$ID_B"; rc=$?
 [ $rc = 0 ] && grep -qx "FASTAG_SCORE_SCOPE=scoring" "$E" && grep -qx required=true "$O" \
   && ok "other OpenMS identity: scope scoring" || bad "other OpenMS identity: scope scoring" "$L"
 sb ""; rc=$?
-[ $rc = 0 ] && grep -qx "FASTAG_SCORE_SCOPE=scoring" "$E" \
-  && ok "no OpenMS identity: scope scoring" || bad "no OpenMS identity: scope scoring" "$L"
+[ $rc = 0 ] && grep -qx "FASTAG_SCORE_SCOPE=scoring" "$E" && grep -qx "FASTAG_SCORE_REQUIRED=1" "$E" && grep -qx required=true "$O" \
+  && ok "no OpenMS identity: scope scoring, still required" || bad "no OpenMS identity: scope scoring, still required" "$L"
+# A FASTag/ left in the directory by an earlier run does not stand in for an archive without one.
+mkdir -p "$W/emptypkg/x" "$W/rel2"; tar -czf "$W/rel2/FASTag-9.8.7-linux-x64.tar.gz" -C "$W/emptypkg" x
+pin 9.8.7 FASTag-9.8.7-linux-x64.tar.gz "$(sha "$W/rel2/FASTag-9.8.7-linux-x64.tar.gz")" "$ID_A"
+mkdir -p "$W/stale/FASTag"; cp "$W/pkg/FASTag/FASTag" "$W/stale/FASTag/"
+GITHUB_ENV="$W/stale.env" GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null SCORE_BASELINE_RETRY_S=0 \
+  FASTAG_SCORE_BASELINE_URL="file://$W/rel2" bash "$S/score-baseline.sh" "$W/pin" "$ID_A" "$W/stale" > "$W/stale.log" 2>&1; rc=$?
+[ $rc = 1 ] && ! grep -q FASTAG_SCORE "$W/stale.env" 2>/dev/null && ok "a stale FASTag/ in the directory is not taken for the archive's" \
+  || bad "a stale FASTag/ in the directory is not taken for the archive's" "$W/stale.log"
+# A binary whose --version fails is refused even when its first line matches.
+mkdir -p "$W/pkg3/FASTag" "$W/rel3"
+printf '#!/bin/sh\necho "FASTag 9.8.7 (OpenMS 3.7.0-pre)"\nexit 1\n' > "$W/pkg3/FASTag/FASTag"; chmod +x "$W/pkg3/FASTag/FASTag"
+tar -czf "$W/rel3/FASTag-9.8.7-linux-x64.tar.gz" -C "$W/pkg3" FASTag
+pin 9.8.7 FASTag-9.8.7-linux-x64.tar.gz "$(sha "$W/rel3/FASTag-9.8.7-linux-x64.tar.gz")" "$ID_A"
+GITHUB_ENV="$W/v3.env" GITHUB_OUTPUT=/dev/null GITHUB_STEP_SUMMARY=/dev/null SCORE_BASELINE_RETRY_S=0 \
+  FASTAG_SCORE_BASELINE_URL="file://$W/rel3" bash "$S/score-baseline.sh" "$W/pin" "$ID_A" "$W/v3" > "$W/v3.log" 2>&1; rc=$?
+[ $rc = 1 ] && grep -q -- "--version failed" "$W/v3.log" && ok "a failing --version is refused" || bad "a failing --version is refused" "$W/v3.log"
 pin 9.8.7 FASTag-9.8.7-linux-x64.tar.gz "$(printf '0%.0s' $(seq 64))" "$ID_A"
 sb "$ID_A"; rc=$?
 [ $rc = 1 ] && ! grep -q FASTAG_SCORE "$E" && grep -q "the pin says" "$L" \

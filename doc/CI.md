@@ -585,18 +585,24 @@ it skipped in every CI run. Now the linux-x64 test job gives it one:
   the tarball, refuses a wrong digest or a `--version` that is not the pinned release, unpacks it and sets
   `FASTAG_SCORE_BASELINE_BIN`. The Test step then requires `score_identity_test` to pass, like the mzPeak and vendor
   reader tests: a skip there fails the job. linux-arm64 and macOS run the test as before (it skips).
-- **OpenMS differences cannot fail it.** The step compares the job's own OpenMS identity (the install's tree digest,
-  the compiler, the conda environment and the .NET runtime) with the pin's:
+- **OpenMS differences.** The step compares the job's own OpenMS identity (the install's tree digest, the compiler,
+  the conda environment and the .NET runtime) with the pin's:
   - equal (today: main and 1.19.0 share `6096333a...`): `FASTAG_SCORE_SCOPE=all`, every output is compared,
     including the mzPeak case and the delegated default cases of `baseline_identity_test` (mzIdentML, idXML, mzTab,
     the spectra export, the interface, species);
   - different (a moved `OPENMS_REF`, a changed `.github/env/openms.yml`, recipe or compiler):
     `FASTAG_SCORE_SCOPE=scoring`, a notice in the job, and only FASTag's own scoring outputs are compared: the tag,
-    census, QC and alkylation tables of the test's cases. The files OpenMS writes or reads (mzPeak, mzML,
-    mzIdentML, idXML, mzTab) and the interface are left out. A FASTag scoring change still fails; an OpenMS move
-    does not. Tag rows come from spectra OpenMS reads from the fixtures' mzML and MGF, so a pin move that changed
-    how OpenMS reads a peak list would still show here; that is an output change of the build, and the pin's
-    owner must look at it.
+    census and alkylation tables of the test's cases. Left out: the files OpenMS writes (mzPeak, mzML, mzIdentML,
+    idXML, mzTab), the interface, the `-qc_out` reports (their instrument and acquisition fields are metadata OpenMS
+    reads) and the optional real inputs (`FASTAG_SCORE_HYBRID_IN`, `FASTAG_SCORE_ORBITRAP_IN`). A FASTag scoring
+    change still fails; an OpenMS writer change does not.
+  - **What remains:** both binaries still read the fixtures' peaks and analyzer through their own OpenMS (mzML,
+    MGF). A pin move that changes how OpenMS reads a peak list or an analyzer term can still fail it. That is a real
+    output change of the build, not a false alarm, but it is not FASTag's. The pull request that moves the pin then
+    suspends the score pin with that reason (below) until a release on the new pin exists, and says so.
+- **Moving the pin** changes `version`, `asset`, `sha256` and `openms_identity` together; `openms_identity` comes
+  from the artifact `openms-identity-linux-x64-build` of that release's candidate run (kept 30 days: record it at
+  release time). A stale identity would select scope `all` against a baseline of another OpenMS.
 - **A deliberate output change** fails the test, as it should. The pull request that makes it either moves the pin
   to a release that already carries the change, or, when none does yet, adds `suspended=<reason, the pull request>`
   to the pin: the step then warns with the reason and the test is not required. Remove `suspended` and move

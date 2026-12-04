@@ -46,11 +46,14 @@ if [ "$got" != "$sha" ]; then
   echo "::error::score baseline: $asset has sha256 $got, the pin says $sha"; rm -f "$tb.part"; exit 1
 fi
 mv "$tb.part" "$tb"
+# A FASTag/ left by an earlier run in DIR must not stand in for this archive's.
+rm -rf "$DIR/FASTag"
 tar -xzf "$tb" -C "$DIR"
 rm -f "$tb"
 bin="$DIR/FASTag/FASTag"
 [ -x "$bin" ] || { echo "::error::score baseline: $asset has no FASTag/FASTag"; exit 1; }
-v=$("$bin" --version 2>&1 | tr -d '\r' | head -1) || true
+vo=$("$bin" --version 2>&1) || { echo "::error::score baseline: $bin --version failed"; exit 1; }
+v=$(printf '%s\n' "$vo" | tr -d '\r' | head -1)
 case "$v" in "FASTag $ver "*|"FASTag $ver") ;; *) echo "::error::score baseline: $bin --version says '$v', not FASTag $ver"; exit 1 ;; esac
 if [ -n "$IDENT" ] && [ "$IDENT" = "$pid" ]; then
   scope=all
