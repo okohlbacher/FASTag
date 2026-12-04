@@ -2350,6 +2350,14 @@ jobs:
             fi
             echo "keychain search list restored: ${now//$'\n'/ }"
           fi
+          # Whatever was recorded before (or nothing): the job's keychain is in
+          # neither the search list nor the default any more (review finding 22:
+          # the comparison above ignores the system keychains, and an empty
+          # recorded default was never checked).
+          if security list-keychains -d user | grep -qF "$K" || { security default-keychain -d user 2>/dev/null | grep -qF "$K"; }; then
+            echo "::error::the signing keychain $K is still in the user keychain search list or the default keychain"
+            exit 1
+          fi
 
       # A release run without the macOS signing secrets ships the CLI as a
       # tarball (an unsigned .dmg cannot be made); job macos-release attaches it.
