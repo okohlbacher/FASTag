@@ -76,6 +76,9 @@ static void addImmonium(OpenMS::MSSpectrum& s, const std::string& form)
     if (f.name == form)
     {
       s.emplace_back(FASTag::AlkylationTags::immoniumMz(f), 0.3f);
+      // review alkdbfree3 r1: a spectrum acquired from 50 m/z holds some low-mass peak below the immonium ion;
+      // only then does the immonium ion count as seeable (the ion itself does not make its spectrum count)
+      s.emplace_back(51.0, 0.05f);
       s.sortByPosition();
       acquiredFrom(s, 50.0);
       return;
@@ -1309,6 +1312,21 @@ int main(int argc, char** argv)
     nc.reason = "ambiguous";
     check(AT::immoniumGate(nc, t, cands, 0.3, &g).reason == "ambiguous" && g.verdict == "no_reagent_call",
           "a no call stays as it is");
+    // review alkdbfree3 r1: the report states the run's reference counts also when no reagent is judged
+    check(g.ref_seen == 200 && g.ref_hit == 150, "no_reagent_call keeps the reference counts for the rows");
+    // review alkdbfree3 r1: a share equal to rho passes (0.07 * 100 = 7.000000000000001 in double)
+    t.imm_seen[0] = 100;
+    t.imm_hit[0] = 7;
+    check(AT::immoniumGate(c, t, cands, 0.07, &g).called && g.verdict == "pass", "7 of 100 at rho 0.07: pass");
+    check(!AT::immoniumGate(c, t, cands, 0.08, &g).called && g.verdict == "veto", "7 of 100 at rho 0.08: veto");
+    // fewer than 20 readings that could show the F / Y immonium ion: not assessable (documented in the option)
+    t.imm_hit[0] = 0;
+    t.ref_seen = 10;
+    t.ref_hit = 10;
+    check(AT::immoniumGate(c, t, cands, 0.3, &g).called && g.verdict == "not_assessable",
+          "10 reference readings: not assessable, the call stands");
+    t.ref_seen = 200;
+    t.ref_hit = 150;
     // the report rows
     FASTag::Param ppm;
     ppm.frag_tol = 20.0;

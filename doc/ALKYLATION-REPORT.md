@@ -942,7 +942,7 @@ least rho of the form's readings (votes, abstentions, alias rejections) whose
 scan window could hold its C immonium ion to hold it. The gate judges only from
 20 such readings, and only in a run whose spectra show low-mass immonium ions at
 all: the F (120.081) or Y (136.076) immonium ion in at least 0.1 of the readings
-whose scan could hold it (Orbitrap HCD development runs 0.2 to 0.97, timsTOF
+whose scan could hold it, judged from at least 20 such readings (Orbitrap HCD development runs 0.2 to 0.97, timsTOF
 runs 0.00 to 0.01, whose MS2 transmit next to no low-mass ions although their
 declared window starts at 100 m/z). Otherwise it is `not_assessable` and the
 call stands. It leaves calls of none and no calls alone; a failed reagent
@@ -951,7 +951,9 @@ call becomes `no_call immonium_absent`. Rows `alkt_form immonium_gate`,
 seeable readings) and `immonium.<form>`. On development data a present reagent
 carries its immonium ion in about 0.7 of its readings, absent forms in about 0
 (alias internal ions up to 0.26). A spectrum counts as able to hold an ion
-when its scan window covers it and it holds a peak at or below it.
+when its scan window covers it and it holds a peak below the ion's tolerance
+window (the ion itself does not make its spectrum count, so hits and misses are
+counted alike).
 
 **Development result (descriptive).** On the 191 development runs (1.13
 development set and 28 runs from projects that name their reagent), 20 ppm:

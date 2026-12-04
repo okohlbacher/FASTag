@@ -607,6 +607,8 @@ namespace FASTag::AlkylationTags
     out.rho = rho;
     out.on = rho > 0.0;
     if (!out.on) return c;
+    out.ref_seen = t.ref_seen;
+    out.ref_hit = t.ref_hit;
     if (!c.called || c.cls == Alkylation::NONE)
     {
       out.verdict = "no_reagent_call";
@@ -621,15 +623,14 @@ namespace FASTag::AlkylationTags
     }
     out.seen = t.imm_seen[static_cast<std::size_t>(out.form)];
     out.hit = t.imm_hit[static_cast<std::size_t>(out.form)];
-    out.ref_seen = t.ref_seen;
-    out.ref_hit = t.ref_hit;
     if (out.seen < IMMONIUM_GATE_MIN_SEEN || out.ref_seen < IMMONIUM_GATE_MIN_SEEN ||
         static_cast<double>(out.ref_hit) < IMMONIUM_GATE_MIN_REFERENCE * static_cast<double>(out.ref_seen))
     {
       out.verdict = "not_assessable";
       return c;
     }
-    if (static_cast<double>(out.hit) < rho * static_cast<double>(out.seen))
+    // A share equal to rho passes (the small margin keeps 7 of 100 at rho 0.07, 0.07 * 100 = 7.000000000000001).
+    if (static_cast<double>(out.hit) < rho * static_cast<double>(out.seen) - 1e-9)
     {
       out.verdict = "veto";
       Alkylation::Call v = c;
@@ -826,6 +827,7 @@ namespace FASTag::AlkylationTags
     v.form = v.conflict ? -1 : form;
     v.read_form = kinds > 1 ? -1 : form;
     v.imm = -1;
+    v.ref = -1;
     // The run-level immonium rate per form (alias budget rows): is the read
     // form's C immonium ion in the spectrum as read, where it could be seen?
     if (ctx && sp && v.read_form >= 0)
@@ -833,16 +835,18 @@ namespace FASTag::AlkylationTags
       const OpenMS::MSSpectrum* s = sp->raw ? sp->raw : sp->peaks;
       const double m = immoniumMz(cands[static_cast<std::size_t>(v.read_form)]);
       const double tol = tolAt(ctx->tol, m);
-      // Seeable: inside the scan window and the spectrum holds a peak at or
-      // below the ion (a timsTOF window from 100 m/z transmits next to
-      // nothing there, so its empty low-mass range is not evidence).
-      if (s && !s->empty() && acquired(*s, m, tol) && s->front().getMZ() <= m + tol)
+      // Seeable: inside the scan window and the spectrum holds a peak below
+      // the ion's tolerance window (a timsTOF window from 100 m/z transmits
+      // next to nothing there, so its empty low-mass range is not evidence).
+      // The ion itself never makes its spectrum seeable (review alkdbfree3 r1:
+      // "at or below the ion" counted every hit and only some misses, which
+      // inflated the rate the immonium gate reads).
+      if (s && !s->empty() && acquired(*s, m, tol) && s->front().getMZ() < m - tol)
         v.imm = peakNear(*s, m, tol) >= 0 ? 1 : 0;
-      v.ref = -1;
       for (double r : {120.08078, 136.07569})  // F, Y immonium ions
       {
         const double tr = tolAt(ctx->tol, r);
-        if (!s || s->empty() || !acquired(*s, r, tr) || s->front().getMZ() > r + tr) continue;
+        if (!s || s->empty() || !acquired(*s, r, tr) || s->front().getMZ() >= r - tr) continue;
         if (peakNear(*s, r, tr) >= 0) { v.ref = 1; break; }
         v.ref = 0;
       }
@@ -1143,7 +1147,7 @@ namespace FASTag::AlkylationTags
             any ? num(std::round(1000.0 * static_cast<double>(t.imm_hit[i]) / static_cast<double>(t.imm_seen[i])) / 1000.0) : "-",
             u(t.imm_seen[i]),
             any ? u(t.imm_hit[i]) + " of the " + u(t.imm_seen[i]) + " " + f.name + " readings whose spectrum could hold the C[" +
-                      f.name + "] immonium ion (" + num(immoniumMz(f)) + " m/z) hold it (read by the immonium gate for the called form)."
+                      f.name + "] immonium ion (" + num(immoniumMz(f)) + " m/z) hold it (" + std::string(gate && gate->on ? "read by the immonium gate for the called form" : "diagnostic, not used by the call") + ")."
                 : "No " + f.name + " reading has a spectrum that could hold its immonium ion (" + num(immoniumMz(f)) + " m/z).");
       }
     }
@@ -1153,7 +1157,9 @@ namespace FASTag::AlkylationTags
       add("alkt_form", "immonium_gate", num(g.rho), "-",
           "Immonium gate on (-alkylation_immonium_gate " + num(g.rho) + ", development result only): a reagent call "
           "needs at least " + num(g.rho) + " of the form's readings whose spectrum could hold its immonium ion to hold "
-          "it, judged from " + u(IMMONIUM_GATE_MIN_SEEN) + " such readings; with fewer the gate is not assessable.");
+          "it, judged from " + u(IMMONIUM_GATE_MIN_SEEN) + " such readings and only when at least " + u(IMMONIUM_GATE_MIN_SEEN) +
+          " readings could show the F or Y immonium ion and " + num(IMMONIUM_GATE_MIN_REFERENCE) + " of those show one; "
+          "else the gate is not assessable.");
       const std::string gf = g.form >= 0 ? cands[static_cast<std::size_t>(g.form)].name : std::string("-");
       add("alkt_form", "immonium_gate.reference", g.ref_seen ? num(std::round(1000.0 * static_cast<double>(g.ref_hit) /
                                                                               static_cast<double>(g.ref_seen)) / 1000.0)
@@ -1166,9 +1172,11 @@ namespace FASTag::AlkylationTags
           : g.verdict == "veto" ? gf + ": only " + u(g.hit) + " of " + u(g.seen) + " seeable readings hold its immonium ion; no call (immonium_absent)."
           : g.verdict == "not_assessable" ? gf + ": " + u(g.seen) + " seeable readings (at least " + u(IMMONIUM_GATE_MIN_SEEN) +
                                                 " needed), F/Y immonium ions in " + u(g.ref_hit) + " of " + u(g.ref_seen) +
-                                                " readings (" + num(IMMONIUM_GATE_MIN_REFERENCE) +
-                                                " needed): the run does not show low-mass immonium ions reliably, the gate "
-                                                "leaves the call as it is."
+                                                " readings (at least " + u(IMMONIUM_GATE_MIN_SEEN) + " readings and " +
+                                                num(IMMONIUM_GATE_MIN_REFERENCE) + " of them needed): " +
+                                                (g.seen < IMMONIUM_GATE_MIN_SEEN ? std::string("too few seeable readings of the form")
+                                                                                 : std::string("the run does not show low-mass immonium ions reliably")) +
+                                                "; the gate leaves the call as it is."
                                           : std::string("No reagent is called; the gate does not apply."));
     }
 

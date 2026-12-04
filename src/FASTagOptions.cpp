@@ -1004,7 +1004,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerDoubleOption_("alkylation_immonium_gate", "<rho>", 0.0,
                         "Experimental, development result only: a database-free reagent call needs at least <rho> of "
                         "the form's readings whose spectrum could hold its C immonium ion to hold it (judged from 20 "
-                        "such readings; with fewer, e.g. timsTOF or scans above the ion, the call is left as it is); "
+                        "such readings, and only when at least 20 readings could show the F or Y immonium ion and 0.1 "
+                        "of those show one; else, e.g. timsTOF or scans above the ion, the call is left as it is); "
                         "else no_call immonium_absent. 0 = off",
                         false, true);
   setMinFloat_("alkylation_immonium_gate", 0.0);
