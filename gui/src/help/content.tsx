@@ -584,7 +584,7 @@ export const TAGS: HelpPage = {
           </table>
           <p>
             An unvalidated preset has not passed a held-out test on the benchmark the others were chosen on. Electron-activated
-            spectra are told apart by the file&apos;s activation information under ion series auto, which reads MGF and
+            spectra are told apart by the file&apos;s activation information under Ion series “auto”, which reads MGF and
             mzPeak spectra as b/y; the Ion series field can set c/z for all spectra instead.
             While <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default,
             Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at the{' '}
@@ -929,7 +929,8 @@ export const RESULTS: HelpPage = {
             table). The chosen tag&apos;s ladder is drawn on them: its ions one residue apart (the residue mass divided by
             the fragment charge), each step with its error in ppm. The tag is traced from both of its flanks, so
             its b ladder and its y ladder (c and z for a c/z row) each get their own line when they lie on the
-            peaks, labelled with the series as judged (below), with a dashed line down to each peak. A{' '}
+            peaks, labelled in its colour with the series it draws as judged (below; as b? and as y? when they are not
+            told apart), with a dashed line down to each peak. A{' '}
             <L to="tags-gapped">gapped tag</L> is shown dashed where it crosses a missing peak. Choose another tag of the
             spectrum in the table below to draw its ladder. Point at a residue, or Tab to it, to pick out its two
             peaks; its tooltip gives their m/z and the step&apos;s error. A position with no peak is flagged on its

@@ -86,15 +86,15 @@ describe('round 7, 2: the CLI activation lines after a run', () => {
     const c = postRunChecks({ reports: [], notes: [HYBRID], ionSeries: 'auto', input: '/d/a.mzML' }).checks.find((x) => x.id === 'hybrid-auto')!
     expect(c.level).toBe('warn')
     expect(c.detail).toMatch(/^120 of 4,000 MS2 spectra were activated by a hybrid method/)
-    expect(c.fix).toEqual({ label: 'Read ETD as c/z, EThcD as both (Ion series auto, Hybrid both)', params: { ion_series: 'auto', ion_series_hybrid: 'both' }, rerun: true })
+    expect(c.fix).toEqual({ label: 'Read ETD as c/z, EThcD as both (Ion series “auto”, Hybrid ion series “both”)', params: { ion_series: 'auto', ion_series_hybrid: 'both' }, rerun: true })
   })
 
   it('the no-column line (auto on MGF or mzPeak): cz, or convert to mzML', () => {
     // All 40 MS2 spectra electron-activated: cz is the re-run (round 8, 17).
     const c = postRunChecks({ reports: [], notes: [NOCOL], ionSeries: 'auto', input: '/d/a.mgf', ms2: 40 }).checks.find((x) => x.id === 'auto-no-column')!
     expect(c.level).toBe('warn')
-    expect(c.detail).toMatch(/convert the run to mzML and use auto/)
-    expect(c.fix).toEqual({ label: 'Read every spectrum as c/z (Ion series cz)', params: { ion_series: 'cz' }, rerun: true })
+    expect(c.detail).toMatch(/convert the run to mzML and use “auto”/)
+    expect(c.fix).toEqual({ label: 'Read every spectrum as c/z (Ion series “cz”)', params: { ion_series: 'cz' }, rerun: true })
   })
 
   it('collisional spectra under cz: auto on mzML, by on MGF', () => {

@@ -388,7 +388,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       return apply;
     };
     if (!optionGiven_("tag_lengths") && take("tag_length", "4")) recipe_int_["tag_length"] = 4;
-    if (take("extension", "6")) recipe_int_["extension"] = 6;
+    if (take("extension", "6"))
+    {
+      recipe_int_["extension"] = 6;
+      // Not through take(): the recipe's log line and the shortlist header it
+      // writes stay those of 1.19.0 (byte-identical shortlist output).
+      recipe_ext_da_off_ = !optionGiven_("extension_da_stop");
+    }
     if (take("shortlist_min_spectra", "1")) recipe_int_["shortlist_min_spectra"] = 1;
     if (take("recon_min_length", "6")) recipe_int_["recon_min_length"] = 6;
     if (take("recon_missed_cleavages", "2")) recipe_int_["recon_missed_cleavages"] = 2;
@@ -804,6 +810,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
+  p.extension_da_stop = getStringOption_("extension_da_stop") == "on" && !recipe_ext_da_off_;
   p.max_gaps = getIntOption_("gaps");
   p.gaps_da = getStringOption_("gaps_da") == "on";
   p.gap_groups = getStringOption_("gap_groups") == "on";

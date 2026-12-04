@@ -31,6 +31,7 @@ namespace FASTag::Cli
   // changes --help, the CTD and every run that relies on it.
   inline constexpr int TAG_LENGTH = 3;  ///< -tag_length
   inline constexpr int EXTENSION = 0;  ///< -extension
+  inline constexpr const char* EXTENSION_DA_STOP = "on";  ///< -extension_da_stop (#151)
   inline constexpr int GAPS = 1;       ///< -gaps
   inline constexpr const char* GAPS_DA = "off";  ///< -gaps_da (off since PREREG-gaps-da passed)
   inline constexpr const char* GAP_GROUPS = "off";  ///< -gap_groups (opt-in; on needs a held-out test)
@@ -102,6 +103,7 @@ namespace FASTag::Cli
     Param p;
     p.tag_length = TAG_LENGTH;
     p.max_extension = EXTENSION;
+    p.extension_da_stop = std::string_view(EXTENSION_DA_STOP) == "on";
     p.max_gaps = GAPS;
     p.gaps_da = std::string_view(GAPS_DA) == "on";
     p.gap_groups = std::string_view(GAP_GROUPS) == "on";

@@ -330,6 +330,18 @@ export const PARAM_UI: Record<string, ParamUi> = {
       cliCovered: true
     }
   },
+  extension_da_stop: {
+    // #151 (2026-12-04): on by default; off is the extension of 1.19.0 and earlier.
+    section: 'Tagging, advanced',
+    label: 'Careful extension in Da',
+    // No depends on extension: a waiting field would join the group's
+    // "more settings appear with" line, which then reads as if the others
+    // needed Extension too. The text says it.
+    help: {
+      text: 'With Extension above 0, for spectra tagged with a tolerance in Da (ion-trap spectra while Tolerance by analyser is on, or every spectrum when the fragment tolerance is in Da), extension stops at a step that more than one residue fits within the tolerance, or whose peak has no complementary ion. Off appends the closest fit at every step. Spectra tagged in ppm are not affected.',
+      tip: 'Leave it on: at 0.5 Da almost every peak has a neighbour one residue away, and off appended wrong residues. On 143 ion-trap runs (CPTAC) the best extended tag agreed with the database search in 5 % of identified spectra with it off, against about half with it on. Off gives the tags of earlier versions.'
+    }
+  },
   max_tags: {
     section: 'Tagging',
     label: 'Tags per spectrum',
@@ -1415,16 +1427,16 @@ export const PARAM_UI: Record<string, ParamUi> = {
     // 1.14: ax (a/x ions) was removed; the CLI still accepts it and reads by.
     choices: ['by', 'cz', 'auto'],
     help: {
-      text: 'Read the spectra as b/y ions (the default), as c/z ions of ETD or ECD, or choose per spectrum from its activation (auto). The a/x reading (ax) was removed in 1.14: it failed its held-out test.'
+      text: 'Read the spectra as b/y ions (the default), as c/z ions of ETD or ECD, or choose per spectrum from its activation (“auto”). The a/x reading (“ax”) was removed in 1.14: it failed its held-out test.'
     }
   },
   ion_series_photo: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
   ion_series_hybrid: {
     section: 'Charge and ions',
-    depends: [{ on: 'ion_series', when: { ion_series: { is: ['auto'] } }, say: 'Ion series set to auto', note: 'only read when the ion series follows each spectrum\'s activation' }],
+    depends: [{ on: 'ion_series', when: { ion_series: { is: ['auto'] } }, say: 'Ion series set to “auto”', note: 'only read when the ion series follows each spectrum\'s activation' }],
     experimental: true,
     help: {
-      text: 'Under ion series auto: read hybrid EThcD/ETciD spectra as b/y ions (the default) or tag them twice, as b/y and as c/z ions, and merge the rows (both). Experimental; passed its held-out test (5 projects: +43 points of identified spectra with a correct tag, 1.6x CPU time).'
+      text: 'Under Ion series “auto”: read hybrid EThcD/ETciD spectra as b/y ions (the default) or tag them twice, as b/y and as c/z ions, and merge the rows (“both”). Experimental; passed its held-out test (5 projects: +43 points of identified spectra with a correct tag, 1.6x CPU time).'
     }
   },
   isotope_error: {

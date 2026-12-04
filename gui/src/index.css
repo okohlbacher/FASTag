@@ -1446,6 +1446,9 @@ details.why-more[open] > summary { margin-bottom: var(--space-1); }
 .sp-drop { stroke: var(--plot-accent); stroke-width: 1; stroke-dasharray: 3 2; vector-effect: non-scaling-stroke; }
 .sp-drop.alt { stroke: var(--plot-accent-2); }
 .sp-series { fill: var(--plot-muted); font: 600 12px var(--font-seq); }
+/* #127: each ladder line's label in the colour of its line, so the label says which line is b and which y. */
+.sp-line .sp-series { fill: var(--plot-accent); }
+.sp-line.alt .sp-series { fill: var(--plot-accent-2); }
 /* Missing on the other line: the same flag, a finer dash. */
 .sp-missing.alt { stroke-dasharray: 2 3; }
 /* A residue step hovered or focused: its bracket, its two peaks and their drop lines. */

@@ -36,6 +36,7 @@
 #include <random>
 #include <set>
 #include <string>
+#include <vector>
 
 using namespace OpenMS;
 
@@ -1141,6 +1142,106 @@ int main()
           "NaN precursor diag");
     CHECK(n_tags > 0, "no tags at all; the check asserts nothing");
     std::printf("23. census diag: %zu tags over %zu spectra unchanged by the diag pointer\n", n_tags, n_spec);
+  }
+
+  // 24. extension at a Da tolerance stops where the spectrum cannot decide (#151)
+  //
+  // A complete b/y ladder of FHWMYEK at 0.5 Da plus decoy peaks one residue
+  // below y1. The checks count the tags whose path peaks (Tag::path_mz) hold
+  // a decoy, against the seeds' count without extension (a seed may start on
+  // a decoy; extension must add none where the step is undecidable):
+  //   (a) one decoy, y1 - A, without a complementary ion: the greedy walk of
+  //       1.19.0 (extension_da_stop false) reaches it, the stop does not;
+  //   (a') the same decoy with its complement: the stop reaches it too, so
+  //       (a) is the complement rule at work, not a walk that never gets there;
+  //   (b) two decoys, y1 - A and y1 - S, each with its complement: the step
+  //       is ambiguous and the stop reaches neither;
+  //   (e) one decoy between L and N (0.96 Da apart, each within 0.5 Da),
+  //       with its complement: one peak, two residue masses -- ambiguous by
+  //       mass alone (K and Q are no fixture: at 0.5 Da the alphabet keeps
+  //       one of them);
+  //   (c) a ppm tolerance ignores the switch; (d) the clean ladder extends.
+  // A ladder rich in G and A (VGAHAGEYGAEALER) is no fixture for this: at 0.5
+  // Da its two-residue steps read as one residue (GA as K/Q), and the stop
+  // ends every walk before it reaches y1.
+  {
+    const std::string pep = "FHWMYEK";
+    const AASequence aa = AASequence::fromString(pep);
+    double pmz = 0;
+    const MSSpectrum ladder = synth(pep, 0, 1, pmz);
+    const double M = aa.getMonoWeight();
+    const double y1 = aa.getSuffix(1).getMonoWeight(Residue::YIon, 1);
+    const auto res = [](char r) { return ResidueDB::getInstance()->getResidue(r)->getMonoWeight(Residue::Internal); };
+    const auto compl1 = [&](double mz) { return M + 2 * Constants::PROTON_MASS_U - mz; };  // 1+ partner
+    const auto with = [&](const std::vector<double>& extra) {
+      MSSpectrum t = ladder;
+      for (double mz : extra) t.emplace_back(mz, 1.0);
+      t.sortByPosition();
+      return t;
+    };
+    FASTag::Param da;
+    da.frag_tol = 0.5; da.tol_ppm = false; da.complement_tol = 0.5; da.max_extension = 6;
+    da.max_tag_count = 0; da.max_evalue = 0;   // every candidate: a cap or the cutoff could hide one through a decoy
+    FASTag::Param da_stop = da; da_stop.extension_da_stop = true;
+    FASTag::Param seeds = da; seeds.max_extension = 0;
+    const FASTag::Tables tda(da), tst(da_stop), tse(seeds);
+    struct Count { int ext = 0, decoy = 0; size_t maxlen = 0; };
+    const auto count = [&](const MSSpectrum& sp, const FASTag::Param& p, const FASTag::Tables& tb,
+                           const std::vector<double>& decoys) {
+      Count c;
+      for (const auto& t : FASTag::tagSpectrum(sp, pmz, 2, p, tb))
+      {
+        c.maxlen = std::max(c.maxlen, t.seq.size());
+        if (t.extended) ++c.ext;
+        bool hit = false;
+        for (double d : decoys)
+          for (double mz : t.path_mz) hit = hit || std::fabs(mz - d) < 1e-6;
+        c.decoy += hit;
+      }
+      return c;
+    };
+    const double dA = y1 - res('A'), dS = y1 - res('S');
+    // (a) no complement
+    const MSSpectrum a = with({dA});
+    const Count ag = count(a, da, tda, {dA}), as = count(a, da_stop, tst, {dA}), a0 = count(a, seeds, tse, {dA});
+    CHECK(ag.decoy > a0.decoy, "(a) the greedy walk should reach the decoy (%d vs %d seeds; the fixture would test nothing)",
+          ag.decoy, a0.decoy);
+    CHECK(as.ext > 0 && as.decoy == a0.decoy, "(a) with the stop: %d tags reach the decoy, seeds %d (%d extended)",
+          as.decoy, a0.decoy, as.ext);
+    // (a') with its complement
+    const MSSpectrum ac = with({dA, compl1(dA)});
+    const Count acs = count(ac, da_stop, tst, {dA}), ac0 = count(ac, seeds, tse, {dA});
+    CHECK(acs.decoy > ac0.decoy, "(a') with a complement the stop should reach the decoy (%d vs %d seeds)",
+          acs.decoy, ac0.decoy);
+    // (b) two decoys with complements: ambiguous
+    const MSSpectrum b = with({dA, dS, compl1(dA), compl1(dS)});
+    const Count bg = count(b, da, tda, {dA, dS}), bs = count(b, da_stop, tst, {dA, dS}), b0 = count(b, seeds, tse, {dA, dS});
+    CHECK(bg.decoy > b0.decoy, "(b) the greedy walk should reach a decoy (%d vs %d seeds)", bg.decoy, b0.decoy);
+    CHECK(bs.ext > 0 && bs.decoy == b0.decoy, "(b) with the stop: %d tags reach a decoy, seeds %d (%d extended)",
+          bs.decoy, b0.decoy, bs.ext);
+    // (e) one peak, two residue masses (L and N both fit it)
+    const double dKQ = y1 - 0.5 * (res('L') + res('N'));
+    const MSSpectrum e = with({dKQ, compl1(dKQ)});
+    const Count eg = count(e, da, tda, {dKQ}), es = count(e, da_stop, tst, {dKQ}), e0 = count(e, seeds, tse, {dKQ});
+    CHECK(eg.decoy > e0.decoy, "(e) the greedy walk should reach the L/N decoy (%d vs %d seeds)", eg.decoy, e0.decoy);
+    CHECK(es.ext > 0 && es.decoy == e0.decoy, "(e) with the stop: %d tags reach the L/N decoy, seeds %d (%d extended)",
+          es.decoy, e0.decoy, es.ext);
+    // (c) ppm: the switch changes nothing
+    FASTag::Param pp; pp.frag_tol = 20; pp.tol_ppm = true; pp.complement_tol = 20; pp.max_extension = 6;
+    FASTag::Param pps = pp; pps.extension_da_stop = true;
+    const FASTag::Tables tpp(pp), tps(pps);
+    const auto r0 = FASTag::tagSpectrum(a, pmz, 2, pp, tpp), r1 = FASTag::tagSpectrum(a, pmz, 2, pps, tps);
+    bool same = r0.size() == r1.size() && !r0.empty();
+    for (size_t i = 0; same && i < r0.size(); ++i) same = r0[i].seq == r1[i].seq && r0[i].evalue == r1[i].evalue;
+    CHECK(same, "(c) ppm output differs with extension_da_stop (%zu vs %zu tags)", r0.size(), r1.size());
+    // (d) the clean ladder still extends beyond the seed
+    const Count dl = count(ladder, da_stop, tst, {});
+    CHECK(dl.ext > 0 && dl.maxlen > 3, "(d) clean ladder: %d extended, max length %zu", dl.ext, dl.maxlen);
+    std::printf("24. Da extension stop: tags through a decoy, greedy -> stop (seeds): %d -> %d (%d) without a "
+                "complement, %d (%d) with one; ambiguous %d -> %d (%d), one peak two masses %d -> %d (%d); ppm "
+                "unchanged; clean ladder to length %zu\n",
+                ag.decoy, as.decoy, a0.decoy, acs.decoy, ac0.decoy, bg.decoy, bs.decoy, b0.decoy, eg.decoy, es.decoy,
+                e0.decoy, dl.maxlen);
   }
 
   std::printf(failures ? "\n%d FAILURES\n" : "\nall checks passed\n", failures);

@@ -1,5 +1,26 @@
 # Changelog
 
+## Unreleased
+
+- **`-extension` on ion-trap MS2 (fix, #151).** At a Da fragment tolerance (ion-trap MS2 tagged at 0.5 Da by
+  `-tolerance_by_analyzer`, or `-fragment_tolerance_unit Da`) extension appended the closest-fitting peak at every
+  step, and at 0.5 Da nearly every peak has a neighbour one residue away: the best extended tag was mostly wrong.
+  Extension there now stops at a step that more than one residue mass fits within the tolerance, or whose peak has
+  no complementary ion (`-extension_da_stop on`, the default; `off` restores 1.19.0). Without `-extension` (the
+  default), at ppm and in the shortlist recipe's implicit `-extension 6` (unless `-extension_da_stop` is given)
+  nothing changes. Best extended tag (`-extension 6`) in the PSM peptide,
+  identified spectra (D. Tabb's MSFragger PSMs, 1 % FDR): CPTAC PXD001945, 143 ion-trap runs, 5.2 % -> 52.8 %
+  (any of the best 5: 9.6 % -> 80.9 %); Kuster PXD000865 ion-trap runs, 25, held out: 3.8 % -> 46.5 %; Pandey
+  PXD000561, 221 Orbitrap runs: 63.1 %, output byte-identical. In the app under Tagging, advanced.
+- **GUI: the Spectrum tab says which tag line is b and which is y (#127).** When a tag's b and y ladders both lie on
+  the peaks, each gets its own line, as before, with a dashed drop line down to every peak and a residue step that
+  picks out its two peaks. Each line's label now names the series it draws, in the line's colour: b or y when the
+  series is sure, b? or y? when it is likely, and "as b?" or "as y?" when it cannot be told apart. Before, both lines
+  read "b or y?" in that last case. The ladder caption and the Ladder column still say "b or y?" for the call.
+- **GUI: values of Ion series in quotes (#175, C-m1).** The checks before and after a run, the Overview notes, the
+  Species tab and the Hybrid ion series hint now quote the value they name (Ion series “auto”, “cz”, “by”; Hybrid
+  ion series “both”), as the ion-trap check already did.
+
 ## 1.19.0 (2026-12-04)
 
 - **Phosphorylation neutral loss in the site score (`-recon_loc_neutral_loss`, opt-in).** With `-recon_localize`, a
