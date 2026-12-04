@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""openms-pins.py [--base REV] [--root DIR]
+"""openms-pins.py [--base REV | --warn] [--root DIR]
 
 Is every OpenMS install CI builds pinned in .github/env/openms-prebuilt.sha256?
 A job keeps a cached or prebuilt OpenMS only when its tree digest is pinned for
@@ -27,6 +27,10 @@ error: update this script with the workflow.
                REV already had is an error (the follow-up was forgotten), and so
                is a pin this change adds or alters for a key that is new in it
                (main cannot have built that install yet).
+  --warn       a main push, where the pins of a new key are made: a missing
+               pin is a warning, not an error (the strict form, no option,
+               runs in job version of a tag, a release candidate dispatch and
+               a promotion dry run, before anything is built).
 
 Also errors: OPENMS_REF differs between ci.yml and windows.yml (lockstep);
 a key pinned twice (openms-prebuilt.sh uses the first line).
@@ -181,7 +185,10 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--root", default=".")
     ap.add_argument("--base", help="the pull request's base revision")
+    ap.add_argument("--warn", action="store_true", help="a missing pin is a warning (main pushes)")
     a = ap.parse_args()
+    if a.warn and a.base:
+        fail("--warn and --base do not combine")
     head = Tree(a.root)
     keys, refs = keys_of(head)
     if len(set(refs.values())) != 1 or not re.fullmatch(r"[0-9a-f]{40}", next(iter(refs.values()))):
@@ -213,8 +220,8 @@ def main():
         print("::warning title=OpenMS install not pinned yet (%s)::this change moves the OpenMS cache key to %s; %s"
               % (label, key, how))
     for label, key in missing_old:
-        print("::error title=OpenMS install not pinned (%s)::%s has no line in %s: every job builds OpenMS from source "
-              "and a release candidate fails; %s" % (label, key, PIN_FILE, how))
+        print("::%s title=OpenMS install not pinned (%s)::%s has no line in %s: every job builds OpenMS from source "
+              "and a release candidate fails; %s" % ("warning" if a.warn else "error", label, key, PIN_FILE, how))
     for label, key in early:
         print("::error title=OpenMS install pinned too early (%s)::this change adds a pin for %s, a key that is new in "
               "it: main has not built that install yet, so the digest cannot be main's. Pin it after the merge; %s"
@@ -223,7 +230,7 @@ def main():
     if summ:
         with open(summ, "a") as f:
             f.write("### OpenMS pins (%s)\n\n| leg | pin | cache key |\n|---|---|---|\n%s\n" % (refs["ci.yml"][:8], "\n".join(lines)))
-    return 1 if missing_old or early else 0
+    return 1 if (missing_old and not a.warn) or early else 0
 
 
 if __name__ == "__main__":

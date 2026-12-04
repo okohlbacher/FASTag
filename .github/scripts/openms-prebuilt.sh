@@ -22,6 +22,12 @@
 #          release lacks KEY.tar.gz: writes openms-prebuilt/KEY.tar.gz for
 #          job deps-openms (stage=true). Unpinned or different: the pin line
 #          to add, stage=false.
+#   saved  (main pushes, after "Save OpenMS") the cache entry KEY must exist
+#          in main's scope, non-empty, within SAVED_WAIT seconds (default
+#          1200: the other job of the leg may be uploading the same key). A
+#          save that failed (actions/cache only warns: a missing zstd or
+#          zstdmt, a full cache, a network error) is an error here, not a
+#          green main run that leaves every later job building OpenMS.
 #   upload (job deps-openms, main pushes) attaches DIR/<key>.tar.gz for each
 #          pinned key the release lacks, creating the release as a prerelease
 #          (never Latest) when there is none. An asset counts only when its
@@ -148,6 +154,19 @@ upload)
     fi
   done
   ;;
+saved)
+  end=$(( $(date +%s) + ${SAVED_WAIT:-1200} ))
+  while :; do
+    n=$(gh api -X GET "repos/$REPO/actions/caches" -f key="$KEY" -f ref=refs/heads/main -F per_page=100 \
+        --jq "[.actions_caches[] | select(.key == \"$KEY\" and .size_in_bytes > 0)] | length" 2>/dev/null) || n=""
+    if [ "${n:-0}" -ge 1 ] 2>/dev/null; then echo "main's cache holds $KEY"; exit 0; fi
+    [ "$(date +%s)" -lt "$end" ] || break
+    echo "no cache entry $KEY on main yet (${n:-API error}); asking again in 30 s"
+    sleep 30
+  done
+  echo "::error title=OpenMS cache not saved::main's cache has no entry $KEY after ${SAVED_WAIT:-1200} s: step \"Save OpenMS\" failed (its log says why: a missing zstd or zstdmt on the runner, the cache full, a network error). Every later job would build OpenMS from source; fix the runner and re-run this job."
+  exit 1
+  ;;
 *)
-  echo "usage: openms-prebuilt.sh fetch | stage | upload DIR" >&2; exit 2 ;;
+  echo "usage: openms-prebuilt.sh check | fetch | stage | saved | upload DIR" >&2; exit 2 ;;
 esac

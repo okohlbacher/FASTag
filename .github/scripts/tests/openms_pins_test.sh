@@ -29,6 +29,9 @@ grep -v 'windows-x64-openms-' "$P" > "$W/p" && cp "$W/p" "$P"
 run --base "$BASE"; [ $? = 1 ] && grep -q '::error title=OpenMS install not pinned (windows-x64)' "$W/out" \
   && ok "a key the base had, unpinned: fails, names the leg" || bad "a key the base had, unpinned: fails"
 run; [ $? = 1 ] && ok "no --base: any missing pin fails" || bad "no --base: any missing pin fails"
+run --warn; [ $? = 0 ] && grep -q '::warning title=OpenMS install not pinned (windows-x64)' "$W/out" \
+  && ok "--warn (main pushes): a missing pin warns, passes" || bad "--warn: a missing pin warns, passes"
+run --warn --base "$BASE"; [ $? = 1 ] && ok "--warn with --base: refused" || bad "--warn with --base: refused"
 reset
 
 for f in ci windows; do sed -i.bak 's/^  OPENMS_REF: [0-9a-f]\{40\}$/  OPENMS_REF: 1111111111111111111111111111111111111111/' .github/workflows/$f.yml; done

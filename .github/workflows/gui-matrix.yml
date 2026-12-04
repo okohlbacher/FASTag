@@ -184,12 +184,17 @@ jobs:
     if: needs.plan.outputs.macos == 'true' && needs.plan.outputs.macos_runner == 'studio'
     runs-on: ubuntu-24.04
     timeout-minutes: 330
+    # The run (or "release <tag>") gui-replay tests: that one, checked again
+    # there, not a second lookup that could find another build.
+    outputs:
+      run: ${{ steps.find.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
           sparse-checkout: tools
       - name: The ci.yml build the macOS job will test
+        id: find
         env:
           CLI_FIND_ONLY: '1'
         run: bash tools/fetch_test_cli.sh macos-arm64 "$RUNNER_TEMP/cli"
@@ -231,11 +236,18 @@ jobs:
         id: cli
         env:
           CLI_NO_WAIT: ${{ needs.plan.outputs.macos_runner == 'studio' && '1' || '' }}
+          CLI_RUN_ID: ${{ needs.cli-ready.outputs.run }}
         run: bash tools/fetch_test_cli.sh macos-arm64 "$RUNNER_TEMP/cli"
+      # The fetcher's outputs reach the shell as data (env), never as script
+      # text: source names the dispatched ref or release.
       - name: Real outputs of every workflow (the fast spec tier, with replay)
+        env:
+          CLI_BIN: ${{ steps.cli.outputs.bin }}
+          CLI_DESC: ${{ steps.cli.outputs.source }}
         run: |
-          python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" --tier fast \
-            --capability thermo --capability bruker --capability taxonomy $(s="${{ steps.cli.outputs.source }}"; [ "${s#release}" = "$s" ] && echo --capability atomic) --source "${{ steps.cli.outputs.source }}" \
+          atomic=(); [ "${CLI_DESC#release}" = "$CLI_DESC" ] && atomic=(--capability atomic)
+          python test/spec/specrun.py --fastag "$CLI_BIN" --tier fast \
+            --capability thermo --capability bruker --capability taxonomy ${atomic[@]+"${atomic[@]}"} --source "$CLI_DESC" \
             --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" --replay-out "$RUNNER_TEMP/replay" \
             --json spec-gui-macos.json
       - working-directory: gui
@@ -429,9 +441,11 @@ jobs:
           echo "### Windows app under test: $(grep '^source=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2-)" >> "$GITHUB_STEP_SUMMARY"
       - name: Install it per user
         shell: pwsh
+        env:
+          APP_INSTALLER: ${{ steps.app.outputs.installer }}
         run: |
           . ./tools/windows_install_lib.ps1
-          $i = Install-Fastag "${{ steps.app.outputs.installer }}" @('/CurrentUser') 'CurrentUser'
+          $i = Install-Fastag $env:APP_INSTALLER @('/CurrentUser') 'CurrentUser'
           "FASTAG_APP_DIR=$($i.Dir)" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: npm ci (the specs import gui/src)
         working-directory: gui
