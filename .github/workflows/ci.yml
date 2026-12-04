@@ -4493,8 +4493,14 @@ jobs:
     if: ${{ !cancelled() && needs.version.outputs.release != '' && needs.version.result == 'success' }}
     needs: [version]
     runs-on: ubuntu-24.04
-    # 140: the wait (up to 130 minutes on a tag: a Windows rebuild with a cold OpenMS) and the fetch.
-    timeout-minutes: 140
+    # The wait covers windows.yml's longest path when it builds (a tag, or
+    # promote_to with force_rebuild): windows-x64 (240 minutes) or its test
+    # (240, alongside), then installed-app (60) and release-assets (20), 320
+    # minutes, plus some queueing: 340. Shorter, the publisher timed out while
+    # Windows was still on its way to a correct receipt (review finding 12).
+    # 355 is within a GitHub-hosted job's 360. A promotion (no Windows build)
+    # keeps 90 minutes.
+    timeout-minutes: 355
     permissions:
       contents: read
       actions: read
@@ -4512,7 +4518,7 @@ jobs:
           REL: ${{ needs.version.outputs.release }}
           ID: ${{ needs.version.outputs.release_id }}
           PAIR: ${{ inputs.pair }}
-          WAIT_S: ${{ needs.version.outputs.publish == 'true' && '7800' || '5400' }}
+          WAIT_S: ${{ (needs.version.outputs.publish == 'true' || inputs.force_rebuild) && '20400' || '5400' }}
         run: bash .github/scripts/wait-release-gates.sh windows.yml "$REL" "$ID" gates "$WAIT_S"
       - name: The accepted Windows run
         id: receipt
