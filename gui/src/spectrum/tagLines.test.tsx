@@ -4,7 +4,7 @@
 import { act, fireEvent, render } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { StickPlot, leftMargin, stepWords } from './SpectrumPanel'
-import { hasStep, laddersFor, PROTON, residueMasses, seriesText, tagRowFrom, WATER } from './ladder'
+import { hasStep, laddersFor, lineLabel, PROTON, residueMasses, tagRowFrom, WATER } from './ladder'
 import type { SpectrumPeaks } from './dump'
 
 const G = 57.02146372057
@@ -82,7 +82,7 @@ describe('#127 tag lines', () => {
     // From the y line down to the axis, at the m/z the step expected.
     const yLine = Number(container.querySelector('[data-series=y] .sp-step')!.getAttribute('y1'))
     expect(Number(miss[0].getAttribute('y2'))).toBe(yLine)
-    expect(miss[0].querySelector('title')!.textContent).toBe(`No peak at m/z ${lines[1].positions[2].expected.toFixed(4)} (${seriesText('y', lines[1].call)})`)
+    expect(miss[0].querySelector('title')!.textContent).toBe(`No peak at m/z ${lines[1].positions[2].expected.toFixed(4)} (${lineLabel('y', lines[1].call)})`)
   })
 
   it('focusing a residue step picks out its two peaks and their drop lines; its title gives both m/z and the delta', () => {

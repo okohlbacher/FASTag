@@ -503,7 +503,7 @@ under "Other analyses" there.
 | Peaks (global) | `peaks_per_window` | Peaks per 100 Da | Advanced (all) |  |
 | Peaks (global) | `pick_profile` | Centroid profile spectra | Advanced (all) |  |
 | Charge and ions (global) | `ion_series` | Ion series | Instrument preset, Inputs › About these spectra (all); Advanced (all) |  |
-| Charge and ions (global) | `ion_series_hybrid` | Hybrid spectra (EThcD) | Instrument preset, Inputs › About these spectra (all); Advanced (all); needs Ion series set to auto |  |
+| Charge and ions (global) | `ion_series_hybrid` | Hybrid spectra (EThcD) | Instrument preset, Inputs › About these spectra (all); Advanced (all); needs Ion series set to “auto” |  |
 | Charge and ions (global) | `unknown_charge` | Precursors without a charge | Advanced (all) |  |
 | Charge and ions (global) | `charge_min` | Lowest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
 | Charge and ions (global) | `charge_max` | Highest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |

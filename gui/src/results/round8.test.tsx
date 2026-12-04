@@ -182,7 +182,7 @@ describe('round 8, 17 and 18: the cz re-run only for an all-electron run', () =>
   it('the hybrid line no longer reads "only under auto"', () => {
     const line = 'Hybrid activation: 12 of 400 MS2 spectra were activated by a hybrid method'
     const c = postRunChecks({ reports: [], notes: [line], ionSeries: 'auto', input: '/d/a.mzML' }).checks.find((x) => x.id === 'hybrid-auto')
-    expect(c!.detail).toMatch(/tagged as b\/y ions only: under Ion series auto their c\/z ions were not read/)
+    expect(c!.detail).toMatch(/tagged as b\/y ions only: under Ion series “auto” their c\/z ions were not read/)
   })
 })
 
