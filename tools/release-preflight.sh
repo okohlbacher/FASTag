@@ -32,7 +32,7 @@ case "${1:-}" in --candidates) MODE=candidates; shift ;; --dispatch) MODE=dispat
 V=${1:?usage: release-preflight.sh [--candidates|--dispatch] VERSION [REF]}
 REF=${2:-HEAD}
 [[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "odd version $V"; exit 2; }
-cd "$ROOT"
+cd "$ROOT" || exit 2
 SHA=$(git rev-parse --verify "$REF^{commit}") || exit 2
 TREE=$(git rev-parse "$SHA^{tree}")
 fails=0
@@ -109,7 +109,7 @@ if out=$(cd "$T/wt" && python3 .github/scripts/openms-pins.py --root . 2>&1); th
 else bad "OpenMS pins: $(echo "$out" | grep -iE 'error|unpinned|not pinned' | head -4 | tr '\n' ' ')"; fi
 REFO=$(sed -n 's/^  OPENMS_REF: *//p' "$T/wt/.github/workflows/ci.yml" | head -1 | tr -d "'\"")
 REL="deps-openms-${REFO:0:8}"
-while read -r dg key; do
+while read -r _ key; do
   case "$key" in *"${REFO}"*) ;; *) continue ;; esac
   code=$(curl -s -o /dev/null -w '%{http_code}' -I -L "https://github.com/okohlbacher/FASTag/releases/download/$REL/$key.tar.gz")
   [ "$code" = 200 ] && ok "prebuilt $REL/${key:0:60}... downloadable" \
