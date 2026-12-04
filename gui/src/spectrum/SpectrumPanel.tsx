@@ -18,7 +18,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react'
 import { parseDump, type SpectrumPeaks } from './dump'
-import { hasStep, ladderFor, laddersFor, residueMasses, seriesText, tagRowFrom, type Ladder, type SeriesCall } from './ladder'
+import { hasStep, ladderFor, laddersFor, lineLabel, residueMasses, seriesText, tagRowFrom, type Ladder, type SeriesCall } from './ladder'
 import { TermSeq } from './TermSeq'
 import { termContext, terminusMark, terminusOf, type TermContext, type Terminus } from './terminus'
 import { pathOf } from './step'
@@ -127,6 +127,8 @@ function withDb(l: Ladder, cand: Candidate | null, s: SpectrumPeaks | null, resi
 export const nToC = (series: Ladder['series'], asc: string[]): string => (series === 'b' || series === 'c' ? asc : [...asc].reverse()).join('')
 const callTitle = (call: SeriesCall | undefined): string | undefined =>
   call ? `${call.level === 'sure' ? 'Ion series' : call.level === 'likely' ? 'Ion series, likely' : 'Ion series not told apart'}: ${call.why}. FASTag writes a tag in ascending m/z without saying whether it read b or y ions; the series decides which way it reads N→C.` : undefined
+/// A ladder line's tooltip: which reading it draws, and the call (#127).
+const lineTitle = (l: Ladder): string => [`This line reads the tag as ${l.series} ions.`, callTitle(l.call)].filter(Boolean).join(' ')
 
 /** A call of this panel to the browser backend. The backend lets a query
  *  of a new view spec cancel the view build in flight (browser.rs
@@ -920,10 +922,10 @@ export function StickPlot({
   // The error strip: zero in the middle, the scale wide enough for every value.
   const sMax = strip ? Math.max(strip.tolerance, ...[...strip.steps, ...strip.drift, ...strip.onPeptide].map((q) => Math.abs(q.value))) * 1.1 || 1 : 1
   const num = (v: number): string => (strip?.unit === 'Da' ? v.toFixed(3) : v.toFixed(1))
-  // The labels left of the plot: each line's series ("b or y?"), the
+  // The labels left of the plot: each line's series ("as b?"), the
   // ruler's ("y 2+ DB"), the strip's scale. The margin fits the widest, as
   // estimated (monospace) or as the browser measured it.
-  const leftLabels = [...lines.map((l) => seriesText(l.series, l.call)), ...(ruler ? [ruler.label] : []), ...(strip ? [`+${num(sMax)}`, `−${num(sMax)}`] : [])]
+  const leftLabels = [...lines.map((l) => lineLabel(l.series, l.call)), ...(ruler ? [ruler.label] : []), ...(strip ? [`+${num(sMax)}`, `−${num(sMax)}`] : [])]
   const leftKey = leftLabels.join('\n')
   const [measured, setMeasured] = useState(0)
   useLayoutEffect(() => {
@@ -1098,15 +1100,15 @@ export function StickPlot({
             <g key={li} data-series={l.series} className={`sp-line${alt}`}>
               {shown && (
                 <text x={padL - LABEL_GAP} y={y + 4} className="sp-series" textAnchor="end" data-left="">
-                  {seriesText(l.series, l.call)}
-                  {l.call && <title>{callTitle(l.call)}</title>}
+                  {lineLabel(l.series, l.call)}
+                  <title>{lineTitle(l)}</title>
                 </text>
               )}
               {/* A position with no peak: flagged from this line down to the axis. */}
               {q.map((p, k) =>
                 p.peak == null && inView(p.expected) ? (
                   <line key={`m${k}`} x1={X(p.expected)} x2={X(p.expected)} y1={HP - PAD.b} y2={y} className={`sp-missing${alt}`} data-missing={l.series}>
-                    <title>{`No peak at m/z ${fmt(p.expected)} (${seriesText(l.series, l.call)})`}</title>
+                    <title>{`No peak at m/z ${fmt(p.expected)} (${lineLabel(l.series, l.call)})`}</title>
                   </line>
                 ) : null
               )}

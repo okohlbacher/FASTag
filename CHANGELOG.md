@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **GUI: the Spectrum tab says which tag line is b and which is y (#127).** When a tag's b and y ladders both lie on
+  the peaks, each gets its own line, as before, with a dashed drop line down to every peak and a residue step that
+  picks out its two peaks. Each line's label now names the series it draws, in the line's colour: b or y when the
+  series is sure, b? or y? when it is likely, and "as b?" or "as y?" when it cannot be told apart. Before, both lines
+  read "b or y?" in that last case. The ladder caption and the Ladder column still say "b or y?" for the call.
+- **GUI: values of Ion series in quotes (#175, C-m1).** The checks before and after a run, the Overview notes, the
+  Species tab and the Hybrid ion series hint now quote the value they name (Ion series “auto”, “cz”, “by”; Hybrid
+  ion series “both”), as the ion-trap check already did.
+
 ## 1.19.0 (2026-12-04)
 
 - **Phosphorylation neutral loss in the site score (`-recon_loc_neutral_loss`, opt-in).** With `-recon_localize`, a

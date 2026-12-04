@@ -577,8 +577,8 @@ export function buildOverview(i: OverviewInputs): Overview {
       tone: 'flag',
       text: `${fmt(log.electron.electron)} of ${fmt(log.electron.of)} MS2 spectra were electron-activated (ETD, ECD or hybrid) and read as b/y ions; their tags are unreliable. ${
         noActivationMeta(i.input ?? '')
-          ? 'This format carries no activation per spectrum: set Ion series to cz, or convert the run to mzML and use auto.'
-          : 'Choose the Orbitrap ETD preset (Ion series auto), or the EThcD preset for hybrid spectra.'
+          ? 'This format carries no activation per spectrum: set Ion series to “cz”, or convert the run to mzML and use “auto”.'
+          : 'Choose the Orbitrap ETD preset (Ion series “auto”), or the EThcD preset for hybrid spectra.'
       }`
     })
   // Under auto and cz the CLI warns in lines of its own (IonSeries.h).
@@ -587,20 +587,20 @@ export function buildOverview(i: OverviewInputs): Overview {
       tone: 'flag',
       text: `${fmt(log.hybridAuto.hybrid)} of ${fmt(log.hybridAuto.of)} MS2 spectra were activated by a hybrid method (EThcD, ETciD) and tagged as b/y ions only; their c/z ions were not read. ${
         noActivationMeta(i.input ?? '')
-          ? 'This format carries no activation per spectrum: set Ion series to cz, or convert the run to mzML and use auto.'
-          : 'Set Hybrid ion series to both (or choose the Orbitrap EThcD preset).'
+          ? 'This format carries no activation per spectrum: set Ion series to “cz”, or convert the run to mzML and use “auto”.'
+          : 'Set Hybrid ion series to “both” (or choose the Orbitrap EThcD preset).'
       }`
     })
   if (log.autoNoColumn)
     checks.push({
       tone: 'flag',
-      text: `${fmt(log.autoNoColumn)} electron-activated MS2 spectra were tagged as b/y ions: Ion series auto reads the activation of mzML input only. Set Ion series to cz, or convert the run to mzML and use auto.`
+      text: `${fmt(log.autoNoColumn)} electron-activated MS2 spectra were tagged as b/y ions: Ion series “auto” reads the activation of mzML input only. Set Ion series to “cz”, or convert the run to mzML and use “auto”.`
     })
   if (log.collisionalCz)
     checks.push({
       tone: 'flag',
-      text: `${fmt(log.collisionalCz.collisional)} of ${fmt(log.collisionalCz.of)} MS2 spectra were activated by collision (CID, HCD) but read as c/z ions under Ion series cz; their tags are unreliable. ${
-        noActivationMeta(i.input ?? '') ? 'Use Ion series by, or convert the run to mzML and use auto.' : 'Use Ion series auto.'
+      text: `${fmt(log.collisionalCz.collisional)} of ${fmt(log.collisionalCz.of)} MS2 spectra were activated by collision (CID, HCD) but read as c/z ions under Ion series “cz”; their tags are unreliable. ${
+        noActivationMeta(i.input ?? '') ? 'Use Ion series “by”, or convert the run to mzML and use “auto”.' : 'Use Ion series “auto”.'
       }`
     })
 

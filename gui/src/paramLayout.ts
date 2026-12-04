@@ -522,7 +522,7 @@ export const BRIEF_HINT: Record<string, string> = {
   gap_penalty: 'Ranks a gapped tag below an ungapped one of the same E-value.',
   fixed_modifications: 'Modifications every residue of that kind carries.',
   ion_series: 'The ions the spectra are read as: b/y, c/z, or by activation.',
-  ion_series_hybrid: 'How EThcD and ETciD spectra are read under Ion series auto.',
+  ion_series_hybrid: 'How EThcD and ETciD spectra are read under Ion series “auto”.',
   unknown_charge: 'How a precursor without a charge in the file is tagged.',
   subsample_fraction: 'Tags only this share of the spectra, chosen at random.',
   threads: 'Processor threads a run uses; 0 uses half the logical cores.',

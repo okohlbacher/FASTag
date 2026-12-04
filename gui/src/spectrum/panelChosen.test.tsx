@@ -80,15 +80,17 @@ describe('Spectrum, the chosen tag', () => {
     expect(container.querySelectorAll('[data-ruler]').length).toBe(0)
   })
 
-  it('a tag at no terminus is not told apart: "b or y?" on the plot and in the ladder line', async () => {
+  it('a tag at no terminus is not told apart: each line says which reading it draws ("as b?", "as y?", #127), the ladder line "b or y?"', async () => {
     const { container } = panel()
     await screen.findByTestId('ladder')
     fireEvent.click(screen.getAllByRole('row').find((r) => r.textContent?.startsWith('PT')) as HTMLElement)
-    await waitFor(() => expect(labels(container)).toEqual(['b or y?', 'b or y?']))
+    await waitFor(() => expect(labels(container)).toEqual(['as b?', 'as y?']))
+    expect(Array.from(container.querySelectorAll('.sp-line .sp-series title')).map((t) => t.textContent?.split('.')[0])).toEqual(['This line reads the tag as b ions', 'This line reads the tag as y ions'])
     // Never clipped (report 20261124T073546Z_233cbfac): each label, drawn
     // right-aligned, starts inside the plot, and the plot starts at the margin.
-    const margin = leftMargin(['b or y?'])
-    expect(margin).toBeGreaterThan(48)
+    // ("as b?" fits the frame's 48 units; "b or y?", the label before #127, widened it.)
+    const margin = leftMargin(['as b?', 'as y?'])
+    expect(margin).toBeGreaterThanOrEqual(48)
     for (const t of Array.from(container.querySelectorAll<SVGTextElement>('.sp-line .sp-series'))) {
       expect(t.getAttribute('text-anchor')).toBe('end')
       expect(Number(t.getAttribute('x')) - (t.firstChild?.textContent ?? '').length * 0.62 * 12).toBeGreaterThanOrEqual(0)
