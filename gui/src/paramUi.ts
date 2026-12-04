@@ -1421,7 +1421,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
   ion_series_photo: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
   ion_series_hybrid: {
     section: 'Charge and ions',
-    depends: [{ on: 'ion_series', when: { ion_series: { is: ['auto'] } }, say: 'Ion series set to auto', note: 'only read when the ion series follows each spectrum\'s activation' }],
+    depends: [{ on: 'ion_series', when: { ion_series: { is: ['auto'] } }, say: 'Ion series set to “auto”', note: 'only read when the ion series follows each spectrum\'s activation' }],
     experimental: true,
     help: {
       text: 'Under ion series auto: read hybrid EThcD/ETciD spectra as b/y ions (the default) or tag them twice, as b/y and as c/z ions, and merge the rows (both). Experimental; passed its held-out test (5 projects: +43 points of identified spectra with a correct tag, 1.6x CPU time).'

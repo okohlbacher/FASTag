@@ -281,10 +281,10 @@ function misread(values: Record<string, unknown>, input: string, electron: numbe
 /// (the Orbitrap EThcD preset's reading). On MGF or mzPeak auto reads b/y,
 /// so the fix is cz, which reads every spectrum as c/z.
 function etdFix(input: string, hybrid: boolean): CheckFix {
-  if (noActivationMeta(input)) return { label: 'Read every spectrum as c/z (Ion series cz)', params: { ion_series: 'cz' } }
+  if (noActivationMeta(input)) return { label: 'Read every spectrum as c/z (Ion series “cz”)', params: { ion_series: 'cz' } }
   return hybrid
-    ? { label: 'Read ETD as c/z, EThcD as both (Ion series auto, Hybrid both)', params: { ion_series: 'auto', ion_series_hybrid: 'both' } }
-    : { label: 'Read ETD/ECD spectra as c/z (Ion series auto)', params: { ion_series: 'auto' } }
+    ? { label: 'Read ETD as c/z, EThcD as both (Ion series “auto”, Hybrid ion series “both”)', params: { ion_series: 'auto', ion_series_hybrid: 'both' } }
+    : { label: 'Read ETD/ECD spectra as c/z (Ion series “auto”)', params: { ion_series: 'auto' } }
 }
 
 /// What to change, by input format. MGF and mzPeak carry no activation per
@@ -292,10 +292,10 @@ function etdFix(input: string, hybrid: boolean): CheckFix {
 /// mixed run as c/z too.
 function etdAdvice(input: string, hybrid: boolean): string {
   if (noActivationMeta(input))
-    return 'This format carries no activation per spectrum, so Ion series auto reads them as b/y too. Set Ion series to cz if the run is all electron-activated (cz reads every spectrum as c/z, collisional ones included), or convert the run to mzML and use auto.'
+    return 'This format carries no activation per spectrum, so Ion series “auto” reads them as b/y too. Set Ion series to “cz” if the run is all electron-activated (“cz” reads every spectrum as c/z, collisional ones included), or convert the run to mzML and use “auto”.'
   return hybrid
-    ? 'Choose the Orbitrap EThcD preset under Instrument, or set Ion series to auto and Hybrid ion series to both (Advanced, Charge and ions).'
-    : 'Choose the Orbitrap ETD preset under Instrument, or set Ion series to auto or cz (Advanced, Charge and ions).'
+    ? 'Choose the Orbitrap EThcD preset under Instrument, or set Ion series to “auto” and Hybrid ion series to “both” (Advanced, Charge and ions).'
+    : 'Choose the Orbitrap ETD preset under Instrument, or set Ion series to “auto” or “cz” (Advanced, Charge and ions).'
 }
 
 /// A probe that ended with the exit code of a file a run cannot read
@@ -349,7 +349,7 @@ export function preStartChecks(o: {
       id: 'cz-species',
       level: 'warn',
       title: 'Species detection with c/z ions',
-      detail: 'Ion series cz reads every spectrum as c/z ions, and the species report counts b/y tags only: it will be empty. Use Ion series auto (ETD spectra as c/z, the others as b/y), or run species detection separately with b/y ions.',
+      detail: 'Ion series “cz” reads every spectrum as c/z ions, and the species report counts b/y tags only: it will be empty. Use Ion series “auto” (ETD spectra as c/z, the others as b/y), or run species detection separately with b/y ions.',
       faq: 'faq-inspector',
       source: 'the settings'
     })
@@ -365,8 +365,8 @@ export function preStartChecks(o: {
         level: 'warn',
         title: all ? 'Species detection with c/z ions' : 'Species detection leaves the ETD spectra out',
         detail: all
-          ? `All ${a.of.toLocaleString('en-US')} MS2 spectra probed were activated by ETD or ECD. Ion series auto reads them as c/z ions, and the species report counts b/y tags only: it will be empty. Run species detection on a collisionally activated run instead.`
-          : `${cz.toLocaleString('en-US')} of ${a.of.toLocaleString('en-US')} MS2 spectra probed were activated by ETD or ECD. Ion series auto reads them as c/z ions, and the species report counts b/y tags only, so it rests on the other ${pct(a.of - cz, a.of)}.`,
+          ? `All ${a.of.toLocaleString('en-US')} MS2 spectra probed were activated by ETD or ECD. Ion series “auto” reads them as c/z ions, and the species report counts b/y tags only: it will be empty. Run species detection on a collisionally activated run instead.`
+          : `${cz.toLocaleString('en-US')} of ${a.of.toLocaleString('en-US')} MS2 spectra probed were activated by ETD or ECD. Ion series “auto” reads them as c/z ions, and the species report counts b/y tags only, so it rests on the other ${pct(a.of - cz, a.of)}.`,
         faq: 'faq-inspector',
         source: 'the input check and the settings'
       })
@@ -596,8 +596,8 @@ export const COLLISIONAL_CZ_LINE = /^Collisional activation: (\d+) of (\d+) MS2 
 /// mzML (each spectrum by its activation), by on MGF or mzPeak.
 export function collisionalCzFix(input: string): CheckFix {
   return noActivationMeta(input)
-    ? { label: 'Read every spectrum as b/y (Ion series by)', params: { ion_series: 'by' } }
-    : { label: 'Read each spectrum by its activation (Ion series auto)', params: { ion_series: 'auto' } }
+    ? { label: 'Read every spectrum as b/y (Ion series “by”)', params: { ion_series: 'by' } }
+    : { label: 'Read each spectrum by its activation (Ion series “auto”)', params: { ion_series: 'auto' } }
 }
 
 const LOWRES = /^No two peaks anywhere in this file are closer than ([\d.]+) Th/
@@ -694,7 +694,7 @@ export function postRunChecks(o: {
       id: 'hybrid-auto',
       level: 'warn',
       title: 'Hybrid activation',
-      detail: `${of(hyb[1], hyb[2])} MS2 spectra were activated by a hybrid method (EThcD, ETciD) and tagged as b/y ions only: under Ion series auto their c/z ions were not read. ${etdAdvice(input, true)}`,
+      detail: `${of(hyb[1], hyb[2])} MS2 spectra were activated by a hybrid method (EThcD, ETciD) and tagged as b/y ions only: under Ion series “auto” their c/z ions were not read. ${etdAdvice(input, true)}`,
       faq: 'faq-inspector',
       source: "FASTag's log",
       fix: { ...etdFix(input, true), rerun: true }
@@ -708,10 +708,10 @@ export function postRunChecks(o: {
       id: 'auto-no-column',
       level: 'warn',
       title: 'Electron activation read as b/y',
-      detail: `${Number(noCol[1]).toLocaleString('en-US')} electron-activated MS2 spectra were tagged as b/y ions: Ion series auto reads the activation of mzML input only, so their tags are unreliable. Set Ion series to cz if the run is all electron-activated (cz reads every spectrum as c/z), or convert the run to mzML and use auto.`,
+      detail: `${Number(noCol[1]).toLocaleString('en-US')} electron-activated MS2 spectra were tagged as b/y ions: Ion series “auto” reads the activation of mzML input only, so their tags are unreliable. Set Ion series to “cz” if the run is all electron-activated (“cz” reads every spectrum as c/z), or convert the run to mzML and use “auto”.`,
       faq: 'faq-inspector',
       source: "FASTag's log",
-      ...(allElectron ? { fix: { label: 'Read every spectrum as c/z (Ion series cz)', params: { ion_series: 'cz' }, rerun: true } } : {})
+      ...(allElectron ? { fix: { label: 'Read every spectrum as c/z (Ion series “cz”)', params: { ion_series: 'cz' }, rerun: true } } : {})
     })
   const coll = find(COLLISIONAL_CZ_LINE)
   if (coll)
@@ -719,10 +719,10 @@ export function postRunChecks(o: {
       id: 'collisional-cz',
       level: 'warn',
       title: 'Collisional activation read as c/z',
-      detail: `${of(coll[1], coll[2])} MS2 spectra were activated by collision (CID, HCD), which yields b/y ions, but Ion series cz reads every spectrum as c/z ions, so their tags are unreliable. ${
+      detail: `${of(coll[1], coll[2])} MS2 spectra were activated by collision (CID, HCD), which yields b/y ions, but Ion series “cz” reads every spectrum as c/z ions, so their tags are unreliable. ${
         noActivationMeta(input)
-          ? 'This format carries no activation per spectrum: use Ion series by, or convert the run to mzML and use auto.'
-          : 'Use Ion series auto, which reads each spectrum by its activation.'
+          ? 'This format carries no activation per spectrum: use Ion series “by”, or convert the run to mzML and use “auto”.'
+          : 'Use Ion series “auto”, which reads each spectrum by its activation.'
       }`,
       faq: 'faq-inspector',
       source: "FASTag's log",

@@ -20,6 +20,11 @@ import labelTsv from './fixtures/label.tsv?raw'
 import iontrapProbe from './fixtures/probe/iontrap.probe.jsonl?raw'
 import velosQc from './fixtures/cli-dev/pxd000001-qc/run.qc.tsv?raw'
 import ecoliQc from './fixtures/cli-dev/ecoli-run-qc/run01.qc.tsv?raw'
+import checksSrc from './inspector/checks.ts?raw'
+import overviewSrc from './results/overview.ts?raw'
+import paramUiSrc from './paramUi.ts?raw'
+import paramLayoutSrc from './paramLayout.ts?raw'
+import speciesSrc from './SpeciesPanel.tsx?raw'
 
 describe('#175 B-3: the Digest tab exports its rows', () => {
   it('each report section has a filter and Export shown rows…, which writes the rows shown', async () => {
@@ -94,6 +99,16 @@ describe('#175 C-m1: the input check, in plain words', () => {
     const line = document.querySelector<HTMLElement>('p.detected')!.textContent ?? ''
     expect(line).toMatch(/Ion trap CID 0\.5 Da suggested \(from the input check\)/)
     expect(line).not.toMatch(/detected|the probe/)
+  })
+
+  it('every text that names a value of Ion series or Hybrid ion series quotes it (the ETD, hybrid and collisional checks too)', () => {
+    // The user-facing sources of these texts, comments left out.
+    const sources: Record<string, string> = { checksSrc, overviewSrc, paramUiSrc, paramLayoutSrc, speciesSrc }
+    const bare = /\b(?:Hybrid ion series|Ion series)(?: to| set to)? (?:auto|cz|by|both)\b|\buse (?:auto|cz)\b|Hybrid both\b/
+    for (const [name, src] of Object.entries(sources)) {
+      const code = src.split('\n').filter((l) => !/^\s*(\/\/|\/?\*)/.test(l))
+      expect(code.filter((l) => bare.test(l)), name).toEqual([])
+    }
   })
 })
 

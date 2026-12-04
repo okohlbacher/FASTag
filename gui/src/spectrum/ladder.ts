@@ -316,6 +316,15 @@ export function seriesText(series: Ladder['series'], call?: SeriesCall): string 
   return series === 'c' || series === 'z' ? 'c or z?' : 'b or y?'
 }
 
+/** The label of one ladder line in the plot (#127): the series that line
+ *  reads, as sure (b), likely (b?) or not told apart ("as b?": read as b
+ *  ions, the call open). Both series are drawn on lines of their own when
+ *  both lie on the peaks, so "b or y?" on each would not say which is which. */
+export function lineLabel(series: Ladder['series'], call?: SeriesCall): string {
+  if (!call || call.level === 'sure') return series
+  return call.level === 'likely' ? `${series}?` : `as ${series}?`
+}
+
 const tolAt = (s: SpectrumPeaks, x: number): number => (s.toleranceUnit === 'ppm' ? (x * s.tolerance) / 1e6 : s.tolerance)
 
 /** The peak nearest @p x within @p tol, or -1. */

@@ -64,7 +64,7 @@ describe('preStartChecks (from the probe)', () => {
     expect(ids(pre(iontrapProbe, { ...da, ion_series: 'auto' }).checks)).toEqual(['warn:stale-index'])
     expect(ids(pre(iontrapProbe, { ...da, ion_series: 'cz' }).checks)).toEqual(['warn:stale-index'])
     const e = pre(iontrapProbe, da).checks.find((c) => c.id === 'electron')!
-    expect(e.fix).toEqual({ label: 'Read ETD/ECD spectra as c/z (Ion series auto)', params: { ion_series: 'auto' } })
+    expect(e.fix).toEqual({ label: 'Read ETD/ECD spectra as c/z (Ion series “auto”)', params: { ion_series: 'auto' } })
     expect(e.detail).toMatch(/Orbitrap ETD preset/)
     // The fix's values clear the warning, and leave the tolerance alone.
     expect(ids(pre(iontrapProbe, { ...da, ...e.fix!.params } as Record<string, string>).checks)).toEqual(['warn:stale-index'])
@@ -78,7 +78,7 @@ describe('preStartChecks (from the probe)', () => {
     expect(auto.title).toBe('Hybrid activation')
     expect(auto.detail).toMatch(/With Ion series “auto” and Hybrid ion series “by”, FASTag reads the hybrid spectra as b\/y ions only/)
     expect(auto.detail).toMatch(/EThcD preset/)
-    expect(auto.fix).toEqual({ label: 'Read ETD as c/z, EThcD as both (Ion series auto, Hybrid both)', params: { ion_series: 'auto', ion_series_hybrid: 'both' } })
+    expect(auto.fix).toEqual({ label: 'Read ETD as c/z, EThcD as both (Ion series “auto”, Hybrid ion series “both”)', params: { ion_series: 'auto', ion_series_hybrid: 'both' } })
     expect(ids(pre(hybrid, { ...da, ...auto.fix!.params } as Record<string, string>).checks)).toEqual(['warn:stale-index'])
     // Under by the hybrid spectra are flagged too, with the same fix.
     expect(pre(hybrid, da).checks.find((c) => c.id === 'electron')!.fix?.params).toEqual({ ion_series: 'auto', ion_series_hybrid: 'both' })
@@ -94,7 +94,7 @@ describe('preStartChecks (from the probe)', () => {
       for (const series of ['by', 'auto']) {
         const r = preStartChecks({ input, values: { ...da, ion_series: series }, supported: true, probe: parseProbe(iontrapProbe) })
         const e = r.checks.find((c) => c.id === 'electron')!
-        expect(e.fix).toEqual({ label: 'Read every spectrum as c/z (Ion series cz)', params: { ion_series: 'cz' } })
+        expect(e.fix).toEqual({ label: 'Read every spectrum as c/z (Ion series “cz”)', params: { ion_series: 'cz' } })
         expect(e.detail).toMatch(/collisional ones included/)
         expect(e.detail).toMatch(/convert the run to mzML/)
         expect(e.detail).not.toMatch(/Orbitrap ETD preset/)
@@ -109,7 +109,7 @@ describe('preStartChecks (from the probe)', () => {
     const mz = postRunChecks({ reports: [], notes: line, ionSeries: 'by', input: '/d/a.mzML' }).checks.find((c) => c.id === 'electron')!
     expect(mz.detail).toMatch(/Orbitrap ETD preset/)
     const mgf = postRunChecks({ reports: [], notes: line, ionSeries: 'auto', input: '/d/a.mgf' }).checks.find((c) => c.id === 'electron')!
-    expect(mgf.detail).toMatch(/set Ion series to cz|Set Ion series to cz/)
+    expect(mgf.detail).toMatch(/set Ion series to “cz”|Set Ion series to “cz”/)
     expect(mgf.detail).not.toMatch(/Orbitrap ETD preset/)
     const hy = line.map((l) => l.replace('980 electron, 0 hybrid', '0 electron, 980 hybrid'))
     expect(postRunChecks({ reports: [], notes: hy, ionSeries: 'auto', input: '/d/a.mzML' }).checks.map((c) => c.id)).toContain('electron')
