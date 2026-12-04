@@ -156,11 +156,11 @@ test('a double-click on a row opens its spectrum: one view, the chosen tag drawn
   // One view: no choice of which tags are drawn.
   await expect(page.getByRole('group', { name: 'Tags drawn' })).toHaveCount(0)
   await expect(page.getByRole('grid', { name: 'Tags of this spectrum' })).toBeVisible()
-  // The plot labels each line with its series as called: b, y, b?, y?, or "b or y?" when not told apart.
+  // The plot labels each line with the series it draws: b, y (sure), b?, y? (likely), "as b?", "as y?" when not told apart (#127).
   // (The label's own text, without its <title> tooltip.)
   const labels = await page.locator('.sp-line .sp-series').evaluateAll((els) => els.map((e) => e.firstChild?.textContent ?? ''))
   expect(labels.length).toBeGreaterThan(0)
-  for (const l of labels) expect(l).toMatch(/^(b|y|c|z)\??$|^(b or y|c or z)\?$/)
+  for (const l of labels) expect(l).toMatch(/^(b|y|c|z)\??$|^as (b|y|c|z)\?$/)
   // No label left of the plot is cut at its edge (report 20261124T073546Z_233cbfac):
   // the browser's own box of each starts inside the SVG.
   const left = await page.locator('.sp-svg [data-left]').evaluateAll((els) => els.map((e) => (e as SVGGraphicsElement).getBBox().x))

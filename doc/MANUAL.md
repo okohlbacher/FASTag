@@ -76,8 +76,9 @@ and Mass shifts tables, a click on a scan (it has the spectrum icon) opens it th
 ![A tag drawn on its spectrum](images/manual-04-spectrum.png)
 
 The stick plot shows the peaks FASTag used; the tag's b and y ladders are drawn over them on
-their own lines, each labelled with its series as judged from the peaks (**b or y?** when the series cannot be
-told apart), with the mass error of each step. Below the plot, a run with a FASTA aligns the tag on its
+their own lines, each labelled in its colour with the series it draws as judged from the peaks (**as b?** and
+**as y?** when the series cannot be told apart), a dashed line from each line down to its peaks, and the mass error
+of each step. Point at a residue to pick out the two peaks it lies between. Below the plot, a run with a FASTA aligns the tag on its
 proteins (**Alignment on the database**), and the table lists the spectrum's other tags.
 
 ## 3. Surveying a run

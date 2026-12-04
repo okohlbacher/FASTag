@@ -65,7 +65,7 @@ function CzNote({ n }: { n: number | null | undefined }): JSX.Element | null {
   return (
     <p className="caveat" role="note">
       {n.toLocaleString('en-US')} tag rows read as c/z ions were left out: the species report counts b/y tags only,
-      so a run read as c/z (Ion series cz or auto) has fewer species tags.
+      so a run read as c/z (Ion series “cz” or “auto”) has fewer species tags.
     </p>
   )
 }
