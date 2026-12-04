@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 207 parameters: 164 in the form, in 30 groups (the Advanced headings), and 43 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 208 parameters: 165 in the form, in 30 groups (the Advanced headings), and 43 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -337,7 +337,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 207)
+## 4. Parameter-to-workflow mapping (all 208)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -367,6 +367,7 @@ under "Other analyses" there.
 | Tag columns and files (W1) | `usi_collection` | USI column (PRIDE accession) | output “USI column” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tag columns and files (W1) | `out_spectra` | Spectra with tags | output “Spectra with tags” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tagging, advanced (global) | `tag_lengths` | Tag lengths | Advanced (all) |  |
+| Tagging, advanced (global) | `extension_da_stop` | Careful extension in Da | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps_da` | Gaps at a Da tolerance | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `gap_groups` | Keep equal-mass gap spellings together | Advanced (all); needs Gaps |  |

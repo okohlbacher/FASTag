@@ -15,6 +15,7 @@
 #   -tolerance_by_analyzer       off            1.15.5    always
 #   -subsume_tags                off            1.16.0    always
 #   -gaps_da                     on             1.16.6    always
+#   -extension_da_stop           off            after 1.19.0  always (changes only -extension runs at a Da tolerance; #151)
 # plus 1.15.5 change A: under -fragment_tolerance_unit Da with no complement option the window is measured
 # (auto); a baseline with -complement_tolerance_unit but without -tolerance_by_analyzer (1.12.0 to 1.15.4) used
 # the fixed 0.02 Da window, which "-complement_tolerance_unit Da" restores. On Ecoli_MS2_small.mzML at
@@ -47,7 +48,8 @@ BC_TABLE='complement_tolerance_unit Da always
 shortlist_defaults plain shortlist
 tolerance_by_analyzer off always
 subsume_tags off always
-gaps_da on always'
+gaps_da on always
+extension_da_stop off always'
 BC_LACK=() BC_NOTE="" BC_BASE_HELP=""
 
 # bc_lists HELP NAME: HELP has the option row of -NAME (NAME taken literally; a name that is not [a-z][a-z0-9_]*
