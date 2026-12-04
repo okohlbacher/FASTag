@@ -3,8 +3,15 @@
 # (ACTIONS_RUNNER_HOOK_JOB_STARTED in the runner's .env;
 # deployed as <runner>/hooks/job-started.sh, doc/CI.md).
 #
-# Runs before the first step of every job this runner picks up. Exit != 0
-# fails the job before any repository code or action runs.
+# Runs before the first step of every job this runner picks up. A refused
+# job's Runner.Worker is killed (SIGKILL), so that no step of it runs.
+# exit 1 alone is not enough: it only marks the job failed, and the worker
+# then still runs every step whose condition holds after a failure -- if:
+# always() and if: failure() steps of whatever YAML the job carries. The
+# probe run 47277854571 (2026-12-04, a workflow outside the allow-list) was
+# DENIED here and its always() and failure() steps ran anyway. A TERM is
+# no better: the worker treats it as a cancel, and a cancelled job runs its
+# always() steps too.
 #
 # 1. GATE. Only runs of okohlbacher/FASTag's ci.yml, test-matrix.yml or
 #    gui-matrix.yml that okohlbacher started (and, for a re-run, re-started)
@@ -27,6 +34,21 @@ log() { printf '%s job-started run=%s job=%s %s\n' "$(date -u +%FT%TZ)" "${GITHU
 deny() {
   log "DENIED: $*"
   echo "::error title=mac-studio refused this job::$* -- this self-hosted runner only takes okohlbacher/FASTag's own pushes, same-repository pull requests and dispatches by its owner (doc/CI.md)."
+  # Kill the worker that would run the job's remaining steps (see above).
+  # The listener reports the job as failed and takes the next one.
+  local p=$$ c
+  while [ "${p:-0}" -gt 1 ]; do
+    c=$(ps -o comm= -p "$p" 2>/dev/null) || break
+    case "$c" in
+      *Runner.Worker)
+        log "DENIED: killing Runner.Worker $p"
+        kill -KILL "$p" 2>/dev/null || true
+        sleep 2
+        exit 1 ;;
+    esac
+    p=$(ps -o ppid= -p "$p" 2>/dev/null | tr -d ' ') || break
+  done
+  log "DENIED, but no Runner.Worker among the hook's ancestors: the job's always() steps may still run"
   exit 1
 }
 
