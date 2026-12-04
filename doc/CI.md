@@ -111,14 +111,28 @@ GitHub-hosted.
    runner's `.env`), or point the builds at an extracted
    `MacOSX15.5.sdk` with `SDKROOT` (CMake `CMAKE_OSX_SYSROOT`, cargo's
    `SDKROOT`); either is a deliberate change of the release toolchain.
-4. **Caches.** The studio restores GitHub caches but saves none of the
-   OpenMS install or the micromamba environment (both gated on
-   `runner.environment == 'github-hosted'`); a cache miss fetches the pinned
-   prebuilt OpenMS (`.github/env/openms-prebuilt.sha256`), so build and test
-   jobs on the studio use the same pinned install and the release candidate's
-   check "The shipped CLIs were built against the tested OpenMS" holds.
-   Cargo's cache key carries `ImageOS`, unset on the studio, so the studio's
-   cargo caches and GitHub-hosted ones never mix.
+4. **Caches.** The studio restores GitHub caches and saves the OpenMS
+   install like a GitHub-hosted runner ("Save OpenMS": `runner.name ==
+   'mac-studio'`), so that after a pin move main's studio build is the macOS
+   install to pin ("OpenMS install not pinned" on the main push, as for the
+   other legs; the tree= of the job whose save won). A restored install is
+   still used only when its digest is pinned. The micromamba environment is
+   not cached from the studio (`runner.environment == 'github-hosted'`). A
+   cache miss of a pinned install fetches the pinned prebuilt OpenMS
+   (`.github/env/openms-prebuilt.sha256`), so build and test jobs on the
+   studio use the same pinned install and the release candidate's check
+   "The shipped CLIs were built against the tested OpenMS" holds. Cargo's
+   cache key carries `ImageOS`, unset on the studio, so the studio's cargo
+   caches and GitHub-hosted ones never mix.
+   **Building OpenMS on the studio.** The studio has a stale
+   `/Library/Frameworks/libcurl.framework` (curl 7.61.1). CMake looks in
+   framework folders FIRST by default and found it before the conda env's
+   curl; OpenMS 685e0290 needs curl >= 7.66 and its configure failed (main
+   push 47198530851). The macOS OpenMS build loads
+   `.github/scripts/macos-find-framework-last.cmake` (`CMAKE_FIND_FRAMEWORK
+   LAST`) through `CMAKE_TOOLCHAIN_FILE`, and FASTag's Configure passes the
+   same; the recipe (`build-openms.sh`) and so the cache keys and pins stay
+   unchanged. /Library/Frameworks on the studio is left as it is.
 5. **One runner.** Jobs on the studio run one after another. No macOS job
    waits for another run while holding the runner: gui-matrix.yml's
    gui-replay waits for its ci.yml build in job `cli-ready` on Linux first

@@ -601,11 +601,17 @@ jobs:
           bash "$RUNNER_TEMP/dotnet-install.sh" --version "$DOTNET_SDK_VERSION" --install-dir "$RUNNER_TEMP/dotnet-sdk" --no-path
           "$RUNNER_TEMP/dotnet-sdk/dotnet" --info | head -20
 
+      # macOS: frameworks after the conda env (.github/scripts/
+      # macos-find-framework-last.cmake: the studio's stale libcurl.framework
+      # failed OpenMS 685e0290's configure). Through the environment, so the
+      # recipe and the cache key stay as they are.
       - &s06
         name: Build and install OpenMS
         if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash -el {0}
-        run: bash .github/scripts/build-openms.sh
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then export CMAKE_TOOLCHAIN_FILE="$GITHUB_WORKSPACE/.github/scripts/macos-find-framework-last.cmake"; fi
+          bash .github/scripts/build-openms.sh
 
       - &s08
         name: Verify the OpenMS install
@@ -654,9 +660,12 @@ jobs:
       # the exact key: when no pinned install was restored, and on main pushes (an
       # install restored by the legacy key is saved under the recipe key in
       # main's scope, which every branch reads; a branch does not duplicate it).
+      # From GitHub-hosted runners and from the studio, the default macOS
+      # runner (doc/CI.md): a new pin's macOS install is main's studio build,
+      # and its digest is the one to pin ("OpenMS install not pinned").
       - &s07
         name: Save OpenMS
-        if: runner.environment == 'github-hosted' && steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-pin.outputs.ok != 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
+        if: (runner.environment == 'github-hosted' || runner.name == 'mac-studio') && steps.openms-cache.outputs.cache-hit != 'true' && (steps.openms-pin.outputs.ok != 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
         with:
           path: openms-install
@@ -744,7 +753,9 @@ jobs:
           OSX_MIN=()
           if [ "$RUNNER_OS" = macOS ]; then
             export MACOSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION"
-            OSX_MIN=(-DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION")
+            # Frameworks after the conda env, as for OpenMS (the studio's
+            # stale libcurl.framework; OpenMS's config looks for curl too).
+            OSX_MIN=(-DCMAKE_OSX_DEPLOYMENT_TARGET="$MACOS_MIN_VERSION" -DCMAKE_FIND_FRAMEWORK=LAST)
           fi
           cmake -S . -B build -G Ninja "${OSX_MIN[@]}" \
             -DCMAKE_BUILD_TYPE=Release \
