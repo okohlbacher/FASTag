@@ -263,8 +263,20 @@ finished with nothing to fall back for, and the loop ends there.
   `<runner>/shims:<runner>/home/.cargo/bin:/Users/oliver/gh-runners/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
 - **Shims.** `shims/brew` (`tools/studio-runner/brew`) confirms preinstalled
   formulae and refuses any change to the owner's Homebrew; Ollama is a
-  Homebrew formula there. `shims/dylibbundler` and `shims/zstd` link to
-  Homebrew.
+  Homebrew formula there. `shims/dylibbundler`, `shims/zstd`,
+  `shims/zstdmt` and `shims/unzstd` link to Homebrew. actions/cache on macOS
+  runs `zstd --version` to choose zstd, `tar ... --use-compress-program
+  zstdmt` to save and `unzstd` to restore: without `zstdmt` the OpenMS save
+  only warns ("Can't launch external program: zstdmt", main push 47198530851)
+  and every later job builds OpenMS again; without `unzstd` every restore
+  does.
+- **`.path` drifts.** The listener reads `.path` when it starts; `env.sh`
+  (run by `config.sh`, or by hand from an ssh shell) rewrites it with the
+  calling shell's PATH. On 2026-12-04 the file held an ssh login PATH
+  (`~/.local/bin:/opt/homebrew/bin:...`: no shims, no cargo) while the
+  running listener still had the documented one, so the next restart would
+  have dropped cargo (the desktop app's build) and the brew shim. The Studio
+  preflight (below) compares both with the documented value.
 - **Hooks.**
   - Job-started: the gate above, then it empties the workspace and resets the
     job HOME's micromamba environments and shell init files. The workspace
@@ -317,6 +329,129 @@ registration token (`.../runners/registration-token`), run
 and write back `.env` and `.path`, because config.sh rewrites them. Then run
 `GITHUB_ACTIONS_RUNNER_SERVICE_TEMPLATE=$PWD/actions.runner.plist.template ./svc.sh install`
 and `./svc.sh start`.
+
+## The Studio preflight (tools/studio-preflight.sh)
+
+Fix a Studio problem over ssh in minutes instead of a CI round trip (owner,
+2026-12-04: "use remote ssh access to the Studio to fix issues before you do
+a full CI runner build"). From the laptop:
+
+```bash
+tools/studio-preflight.sh start [--ref REF] [--keep-going]   # prints the run's id
+tools/studio-preflight.sh status [ID]   # exit 0 PASS, 1 FAIL, 3 running (for a job-watch)
+tools/studio-preflight.sh wait [ID]
+tools/studio-preflight.sh fetch ID DIR  # summary.tsv, logs/, driver.log
+tools/studio-preflight.sh clean ID      # moves the run to the to-delete folder
+```
+
+It replays ci.yml's macOS jobs at REF (default HEAD, a committed tree) on
+the Studio, outside the runner, in `~/gh-runners/FASTag-preflight.noindex/runs/<id>`
+(and `cache/`: conda packages and the OpenMS installs it saved). Nothing is
+copied by hand: `tools/studio-preflight/plan.py` reads build-macos and
+test-macos from the workflow, and `driver.py` runs their `run:` scripts with
+the same shells, `if:` conditions and environment (its own evaluator of
+GitHub's expressions; `.github/scripts/tests/studio_preflight_test.sh` fails
+a pull request whose macOS steps use an expression it lacks). What a job of
+the runner would see: HOME a scratch `home/` with `Library/Preferences`,
+the running listener's PATH, the runner's `.env`, a copy of its pristine
+Python as `STUDIO_PYTHON`, its rustup and node read only, `/tmp` paths of
+the steps redirected into the run's `tmp/`. Steps and their results
+(PASS/FAIL/skip, seconds) go to `summary.tsv`, grouped:
+
+1. **runner config**: listener running; `.path` and the listener's PATH as
+   documented; zstd, zstdmt, unzstd, dylibbundler, the brew shim, cargo and
+   rustc on the job PATH; `/usr/bin/jq`; hooks deployed equal to the tree's;
+   `.env` HOME; STUDIO_PYTHON 3.12; the LaunchAgent's ProcessType; Apple's
+   Developer ID G2 intermediate in the account's login keychain and its
+   chain to Apple's root (read only); free disk;
+2. **conda env**: setup-micromamba's create from `.github/env/openms.yml`
+   with the leg's compilers;
+3. **OpenMS**: the cache key, a restore from the preflight's cache, the pin
+   check, the pinned prebuilt (by its public download URL; `gh api` needs a
+   token), else the source build with `build-openms.sh` and the
+   `macos-find-framework-last.cmake` toolchain file (the curl framework
+   problem), the install check and identity record; "Save OpenMS" runs
+   actions/cache's own command lines (`tar --posix ... --use-compress-program
+   zstdmt --long=30`, restore with `unzstd --long=30`) with the job PATH and
+   compares the tree digests (the zstdmt problem). An install the preflight
+   saved itself counts as pinned for the next preflight only, so a second
+   run skips the hour of OpenMS while its key is not pinned yet;
+4. **FASTag build** and **ctest**: configure, the OpenMP check, build, the
+   vendor reads and mzPeak smoke, then test-macos's configure, build and
+   `ctest` with the required-test checks;
+5. **bundle** and **minos**: dylibbundler, the `--gatekeeper-layout` vendor
+   bundle, the deployment-target and architecture asserts, the portability
+   guard and the mzPeak validator;
+6. **signing**: a throwaway self-signed code-signing identity (made at the
+   start, never in a keychain of the account) through the workflow's own
+   import step into a job keychain, the hardened-runtime codesign of the
+   bundle and the signed CLI's .raw read, the keychain clean-up step; then
+   the account's search list and default keychain must equal what they were
+   before, and no job keychain may be left;
+7. **desktop app**: npm ci, the notices, `npm run tauri build` signed with
+   the throwaway identity and `APPLE_CERTIFICATE` empty (the Tauri
+   "failed to import keychain certificate" problem), the ULMO dmg, its
+   licence, mounting it and the app's self-test.
+
+Not covered, because they need Apple or the real secrets: notarization,
+stapling (`xcrun notarytool`/`stapler` print "skipped"), the Developer ID
+signature itself and Gatekeeper's assessment of it, the taxonomy embed of a
+full-payload candidate, and the upload of anything. The preflight never
+touches the runner's folder (it reads it), its keychains, Hermes or the
+other runners, and refuses to start while the FASTag runner has a job (the
+runners API, else the hook log); a job that starts meanwhile is noted in
+`driver.log`. It runs at nice 10 like the runner, at the standard process
+type.
+
+**Policy.** A pull request that changes the macOS build steps of ci.yml or
+gui-matrix.yml, the OpenMS pin or recipe (`OPENMS_REF`, `.github/env/`,
+`.github/scripts/build-openms*.sh`, `macos-find-framework-last.cmake`) or
+the Studio runner's set-up (`tools/studio-runner/`, the runner's folder,
+its LaunchAgent) runs the Studio preflight on its head first and pastes its
+summary (`tools/studio-preflight.sh status ID`) into the pull request. The
+release session runs it on the release branch before dispatching the
+candidates. A runner change on the Studio itself (the hooks, `.env`,
+`.path`, shims, the LaunchAgent) is made only while the runner is idle, and
+followed by a preflight.
+
+## Release preflight (tools/release-preflight.sh)
+
+What failed release revisions late (1.18.0: four candidate rounds, an
+unpublished tag) is checked on the laptop in seconds, before candidates are
+dispatched:
+
+```bash
+tools/release-preflight.sh 1.19.0 release/1.19.0              # before dispatching
+tools/release-preflight.sh --dispatch 1.19.0 release/1.19.0   # the checks, then both candidates
+tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging
+```
+
+- the commit is pushed and contains `origin/main`, so the release pull
+  request's merge commit has the candidates' tree and the tag promotes them;
+- the version in every release file (the files of cmake/version-guard.cmake,
+  and params.generated.json's `-version`), CHANGELOG.md's first section
+  `## VERSION (date)` (no `Unreleased` above it) and the citation metadata
+  (`tools/check_citation_metadata.py`);
+- every OpenMS cache key pinned (`openms-pins.py` without `--base`, the
+  strict mode; 1.18.0's first candidate) and its prebuilt install
+  downloadable from `deps-openms-<8 hex>`;
+- the GUI oracle (`node --test gui/e2e-real/oracle.test.mjs`; 1.18.0's
+  third candidate);
+- the last Studio preflight of this commit passed (a warning when there is
+  none).
+
+**Dispatch both candidates with the full payload.** `--dispatch` runs
+`gh workflow run ci.yml ... -f gui_dry_run=true -f gui_full_payload=true`
+and the same for windows.yml. Only a full-payload dispatch has a "release
+candidate" job, and only a candidate lets the tag promote instead of
+rebuilding. Every Windows tag from 1.16.9 to 1.18.1 rebuilt its installer
+(job "release version": no candidate of the tag's tree), because windows.yml
+was dispatched with `gui_dry_run` only (1.17.0, 1.18.x) or its candidate's
+tree was not the tag's (1.16.9). That costs the tag run about 19 of its 20
+minutes, and the publisher waits for it ("windows.yml release gates", 19.5
+minutes on v1.18.1). It is also how 1.18.0 failed: its Windows tag build
+used an OpenMS that no candidate had tested.
+`--candidates` confirms both before the tag.
 
 # CI: the OpenMS pin
 

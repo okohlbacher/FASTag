@@ -1,0 +1,141 @@
+#!/usr/bin/env bash
+# release-preflight.sh: the checks a release revision used to fail late,
+# run on the laptop in about a minute, before any candidate is dispatched
+# (doc/CI.md, "Release preflight").
+#
+#   tools/release-preflight.sh VERSION [REF]              # before dispatching (REF default HEAD)
+#   tools/release-preflight.sh --candidates VERSION [REF] # after: both candidates of this tree?
+#   tools/release-preflight.sh --dispatch VERSION [REF]   # checks, then dispatches both candidates
+#
+# Before: (1) REF is pushed (origin/release/VERSION or the branch REF names
+# points at it) and contains origin/main, so the release PR's merge commit has
+# REF's tree and the tag can promote the candidates instead of rebuilding
+# them; (2) the version in every release file (CMakeLists.txt, gui/package.json,
+# package-lock.json twice, tauri.conf.json, Cargo.toml, Cargo.lock,
+# params.generated.json's -version) and CITATION.cff/codemeta.json against
+# CHANGELOG.md's "## VERSION (date)", the first section, with no "Unreleased"
+# above it; (3) every OpenMS cache key pinned (openms-pins.py, strict) and its
+# prebuilt install downloadable from the deps release; (4) the GUI oracle covers
+# every output option (gui/e2e-real/oracle.test.mjs); (5) the last Studio
+# preflight of REF passed (tools/studio-preflight.sh; a warning if there is
+# none). After: both workflows have a dispatch run of REF's tree whose
+# "release candidate" job passed (windows.yml too: dispatched with
+# gui_full_payload, or the tag rebuilds Windows, 1.16.x-1.18.1).
+#
+# Exit 0 all good, 1 a failure (listed). Needs git, python3 with PyYAML, node,
+# curl; gh for --candidates/--dispatch; ssh to the Studio for (5).
+set -uo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/.." && pwd)
+MODE=check
+case "${1:-}" in --candidates) MODE=candidates; shift ;; --dispatch) MODE=dispatch; shift ;; esac
+V=${1:?usage: release-preflight.sh [--candidates|--dispatch] VERSION [REF]}
+REF=${2:-HEAD}
+[[ "$V" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "odd version $V"; exit 2; }
+cd "$ROOT"
+SHA=$(git rev-parse --verify "$REF^{commit}") || exit 2
+TREE=$(git rev-parse "$SHA^{tree}")
+fails=0
+ok() { printf 'ok    %s\n' "$*"; }
+bad() { printf 'FAIL  %s\n' "$*"; fails=$((fails + 1)); }
+warn() { printf 'warn  %s\n' "$*"; }
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+
+candidates() {
+  local wf run
+  for wf in ci.yml windows.yml; do
+    run=$(gh api "repos/okohlbacher/FASTag/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=50" \
+      --jq '.workflow_runs[] | select(.status == "completed") | "\(.id) \(.head_sha)"' 2>/dev/null \
+      | while read -r id sha; do
+          [ "$(git rev-parse "$sha^{tree}" 2>/dev/null)" = "$TREE" ] || continue
+          c=$(gh api "repos/okohlbacher/FASTag/actions/runs/$id/jobs?per_page=100&filter=latest" \
+                --jq '.jobs[] | select(.name == "release candidate") | .conclusion' 2>/dev/null)
+          [ "$c" = success ] && { echo "$id"; break; }
+        done)
+    if [ -n "$run" ]; then ok "$wf: release candidate of tree ${TREE:0:12} in run $run"
+    else bad "$wf: no dispatch run of tree ${TREE:0:12} with a successful \"release candidate\" job (dispatch with -f gui_dry_run=true -f gui_full_payload=true; git fetch first)"; fi
+  done
+}
+
+if [ "$MODE" = candidates ]; then
+  candidates
+  [ "$fails" = 0 ] && echo "RESULT: both candidates exist: the tag of this tree promotes them" || echo "RESULT: $fails failure(s)"
+  [ "$fails" = 0 ]; exit
+fi
+
+# (1) pushed, and contains main
+git fetch -q origin main 2>/dev/null || warn "git fetch origin main failed: checking against the local origin/main"
+if git branch -r --contains "$SHA" 2>/dev/null | grep -q .; then ok "$SHA is on a pushed branch ($(git branch -r --contains "$SHA" | head -1 | tr -d ' '))"
+else bad "$SHA is on no pushed branch: push it before dispatching"; fi
+if git merge-base --is-ancestor origin/main "$SHA"; then ok "contains origin/main ($(git rev-parse --short origin/main)): the merge commit keeps this tree"
+else bad "origin/main ($(git rev-parse --short origin/main)) is not merged into $REF: the tag's tree would differ from the candidates' (no promotion)"; fi
+
+# (2) versions, CHANGELOG, citation metadata
+# A detached worktree of REF (openms-pins.py asks git for .gitattributes).
+git worktree add -q --detach "$T/wt" "$SHA" || exit 2
+trap 'git -C "$ROOT" worktree remove --force "$T/wt" 2>/dev/null; rm -rf "$T"' EXIT
+python3 - "$T/wt" "$V" <<'PY' || fails=$((fails + 1))
+import json, re, sys
+t, v = sys.argv[1], sys.argv[2]
+bad = []
+def chk(what, got):
+    print(("ok    " if got == v else "FAIL  ") + "%s: %s" % (what, got))
+    if got != v: bad.append(what)
+cm = open(t + "/CMakeLists.txt").read()
+chk("CMakeLists.txt project(VERSION)", (re.search(r"^project\(FASTag VERSION ([0-9.]+)", cm, re.M) or [None, None])[1])
+chk("gui/package.json", json.load(open(t + "/gui/package.json")).get("version"))
+lock = json.load(open(t + "/gui/package-lock.json"))
+chk("gui/package-lock.json", lock.get("version"))
+chk("gui/package-lock.json packages[\"\"]", lock.get("packages", {}).get("", {}).get("version"))
+chk("gui/src-tauri/tauri.conf.json", json.load(open(t + "/gui/src-tauri/tauri.conf.json")).get("version"))
+toml = open(t + "/gui/src-tauri/Cargo.toml").read()
+chk("gui/src-tauri/Cargo.toml", (re.search(r'^\[package\][^\[]*?^version\s*=\s*"([^"]+)"', toml, re.M | re.S) or [None, None])[1])
+cl = open(t + "/gui/src-tauri/Cargo.lock").read()
+chk("gui/src-tauri/Cargo.lock (fastag)", (re.search(r'^name = "fastag"\nversion = "([^"]+)"', cl, re.M) or [None, None])[1])
+pg = json.load(open(t + "/gui/src/params.generated.json"))
+chk("gui/src/params.generated.json -version", next((p.get("default") for p in pg["params"] if p["name"] == "version"), None))
+heads = re.findall(r"^## (.+)$", open(t + "/CHANGELOG.md").read(), re.M)
+first = heads[0] if heads else ""
+m = re.fullmatch(re.escape(v) + r" \((\d{4}-\d\d-\d\d)\)", first)
+print(("ok    " if m else "FAIL  ") + "CHANGELOG.md first section: %r (want \"%s (YYYY-MM-DD)\", no Unreleased above it)" % (first, v))
+if not m: bad.append("CHANGELOG")
+sys.exit(1 if bad else 0)
+PY
+if out=$(cd "$T/wt" && python3 tools/check_citation_metadata.py "$V" . 2>&1); then ok "CITATION.cff and codemeta.json name $V and its CHANGELOG date"
+else bad "citation metadata: $(echo "$out" | tail -3 | tr '\n' ' ')"; fi
+
+# (3) OpenMS pins, and their prebuilt installs
+if out=$(cd "$T/wt" && python3 .github/scripts/openms-pins.py --root . 2>&1); then ok "every OpenMS cache key is pinned (openms-pins.py)"
+else bad "OpenMS pins: $(echo "$out" | grep -iE 'error|unpinned|not pinned' | head -4 | tr '\n' ' ')"; fi
+REFO=$(sed -n 's/^  OPENMS_REF: *//p' "$T/wt/.github/workflows/ci.yml" | head -1 | tr -d "'\"")
+REL="deps-openms-${REFO:0:8}"
+while read -r dg key; do
+  case "$key" in *"${REFO}"*) ;; *) continue ;; esac
+  code=$(curl -s -o /dev/null -w '%{http_code}' -I -L "https://github.com/okohlbacher/FASTag/releases/download/$REL/$key.tar.gz")
+  [ "$code" = 200 ] && ok "prebuilt $REL/${key:0:60}... downloadable" \
+    || warn "prebuilt $REL/${key:0:60}... not downloadable (HTTP $code): a cold cache builds OpenMS from source (about an hour)"
+done < <(grep -v '^#' "$T/wt/.github/env/openms-prebuilt.sha256" | grep .)
+
+# (4) the GUI oracle
+if out=$(cd "$T/wt/gui" && node --test e2e-real/oracle.test.mjs 2>&1); then ok "GUI oracle: every output option has an entry"
+else bad "GUI oracle: $(echo "$out" | grep -E 'without an oracle|not ok' | head -3 | tr '\n' ' ')"; fi
+
+# (5) the Studio preflight of this commit
+if r=$(ssh -o BatchMode=yes -o ConnectTimeout=15 "${STUDIO:-oliver@100.94.67.26}" \
+        "cd ~/gh-runners/FASTag-preflight.noindex/runs 2>/dev/null && for d in \$(ls -1t | grep -- '-${SHA:0:8}\$'); do cat \$d/result 2>/dev/null && exit; done" 2>/dev/null) && [ -n "$r" ]; then
+  [ "$r" = PASS ] && ok "Studio preflight of ${SHA:0:8}: PASS" || bad "Studio preflight of ${SHA:0:8}: $r (tools/studio-preflight.sh status)"
+else
+  warn "no Studio preflight result for ${SHA:0:8} (tools/studio-preflight.sh start --ref $REF)"
+fi
+
+if [ "$fails" != 0 ]; then echo "RESULT: $fails failure(s): fix before dispatching"; exit 1; fi
+echo "RESULT: ready to dispatch the candidates of ${SHA:0:12} (tree ${TREE:0:12})"
+if [ "$MODE" = dispatch ]; then
+  BR=$(git branch -r --points-at "$SHA" | grep -v HEAD | head -1 | sed 's#^ *origin/##')
+  [ -n "$BR" ] || { echo "no remote branch points at $SHA"; exit 1; }
+  # Both with the full payload: windows.yml too, so the tag promotes its
+  # installer and zip instead of building them again.
+  gh workflow run ci.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true
+  gh workflow run windows.yml --ref "$BR" -f gui_dry_run=true -f gui_full_payload=true
+  echo "dispatched ci.yml and windows.yml on $BR; afterwards: tools/release-preflight.sh --candidates $V $BR"
+fi
