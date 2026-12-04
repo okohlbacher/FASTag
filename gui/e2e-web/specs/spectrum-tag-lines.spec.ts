@@ -10,7 +10,9 @@ import type { Locator, Page } from '@playwright/test'
 import { test, expect, goTo, openApp } from './fixtures'
 
 const TSV = readFileSync(fileURLToPath(new URL('../fixtures/ecoli.tags.tsv', import.meta.url)), 'utf8')
-const TOTAL = (TSV.split('\n').filter(Boolean).length - 1).toLocaleString('en-US')
+const ROWS = TSV.split('\n').filter(Boolean).slice(1).map((l) => l.split('\t'))
+const TOTAL = ROWS.length.toLocaleString('en-US')
+const count = (s: string): number => ROWS.filter((r) => r[0] === s).length
 const DIR = process.env.SCREENS_DIR
 
 const svg = (page: Page): Locator => page.locator('.sp-svg')
@@ -39,6 +41,9 @@ async function spectrumWithBothLines(page: Page): Promise<void> {
     const shown = await heading(page).getAttribute('title')
     await page.getByRole('button', { name: 'Next tagged spectrum' }).click()
     await expect(heading(page)).not.toHaveAttribute('title', shown!)
+    // The new spectrum's own tags, not the last one's: its count from the file.
+    const next = (await heading(page).getAttribute('title'))!
+    await expect(tags.getByRole('heading')).toContainText(`Tags of this spectrum (n=${count(next)})`)
   }
   throw new Error('no spectrum of the fixture shows both a b and a y line')
 }
@@ -56,12 +61,14 @@ for (const scheme of ['light', 'dark'] as const) {
     const series = await lines.evaluateAll((gs) => gs.map((g) => g.getAttribute('data-series')))
     // One N-terminal and one C-terminal line, each labelled.
     expect(series.sort()).toEqual(['b', 'y'])
+    // The chosen tag's ladder in the first colour, the other in the second (.alt).
+    await expect(plot.locator('g.sp-line.alt[data-series]')).toHaveCount(1)
     for (const s of series) {
       const line = plot.locator(`g.sp-line[data-series=${s}]`)
       // Its label names the series it draws (b, b?, "as b?"), in its colour.
       const label = line.locator('.sp-series')
       await expect(label).toBeVisible()
-      expect(await label.evaluate((e) => e.firstChild?.textContent)).toMatch(new RegExp(`^(as )?${s}\\??$`))
+      expect(await label.evaluate((e) => e.firstChild?.textContent)).toMatch(new RegExp(`^(${s}|${s}\\?|as ${s}\\?)$`))
       expect(await label.evaluate((e) => getComputedStyle(e).fill)).toBe(await stroke(line.locator(`[data-drop=${s}]`).first()))
       // A drop line per matched position, from this line's level down to the
       // peak at its m/z: same x as a drawn peak, top at the tag line.

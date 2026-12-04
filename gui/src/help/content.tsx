@@ -584,7 +584,7 @@ export const TAGS: HelpPage = {
           </table>
           <p>
             An unvalidated preset has not passed a held-out test on the benchmark the others were chosen on. Electron-activated
-            spectra are told apart by the file&apos;s activation information under ion series auto, which reads MGF and
+            spectra are told apart by the file&apos;s activation information under Ion series “auto”, which reads MGF and
             mzPeak spectra as b/y; the Ion series field can set c/z for all spectra instead.
             While <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default,
             Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at the{' '}
