@@ -571,6 +571,43 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
   version in an mzPeak archive's `mzpeak_index.json`, which every pin move changes. Its pins are in the follow-up
   pull request after main's first push on 685e029019.
 
+# CI: Score baseline (score_identity_test)
+
+ctest's `score_identity_test` compares every output of the build with a reference FASTag at full precision, at 1
+and 8 threads, over the scoring paths (`test/score_identity_test.sh`). Without a reference it skips, and until #156
+it skipped in every CI run. Now the linux-x64 test job gives it one:
+
+- **The pin.** `.github/env/score-baseline` names the release (`version`, `asset`: its linux-x64 portable tarball),
+  the tarball's `sha256` (the release candidate manifest's) and `openms_identity`: the OpenMS identity of the job
+  that built it (`.github/scripts/openms-identity.sh`; artifact `openms-identity-linux-x64-build` of the candidate
+  run). Now: 1.19.0, candidate run 47283255477.
+- **The step.** "Score baseline (pinned release)", linux-x64 only (`.github/scripts/score-baseline.sh`), downloads
+  the tarball, refuses a wrong digest or a `--version` that is not the pinned release, unpacks it and sets
+  `FASTAG_SCORE_BASELINE_BIN`. The Test step then requires `score_identity_test` to pass, like the mzPeak and vendor
+  reader tests: a skip there fails the job. linux-arm64 and macOS run the test as before (it skips).
+- **OpenMS differences cannot fail it.** The step compares the job's own OpenMS identity (the install's tree digest,
+  the compiler, the conda environment and the .NET runtime) with the pin's:
+  - equal (today: main and 1.19.0 share `6096333a...`): `FASTAG_SCORE_SCOPE=all`, every output is compared,
+    including the mzPeak case and the delegated default cases of `baseline_identity_test` (mzIdentML, idXML, mzTab,
+    the spectra export, the interface, species);
+  - different (a moved `OPENMS_REF`, a changed `.github/env/openms.yml`, recipe or compiler):
+    `FASTAG_SCORE_SCOPE=scoring`, a notice in the job, and only FASTag's own scoring outputs are compared: the tag,
+    census, QC and alkylation tables of the test's cases. The files OpenMS writes or reads (mzPeak, mzML,
+    mzIdentML, idXML, mzTab) and the interface are left out. A FASTag scoring change still fails; an OpenMS move
+    does not. Tag rows come from spectra OpenMS reads from the fixtures' mzML and MGF, so a pin move that changed
+    how OpenMS reads a peak list would still show here; that is an output change of the build, and the pin's
+    owner must look at it.
+- **A deliberate output change** fails the test, as it should. The pull request that makes it either moves the pin
+  to a release that already carries the change, or, when none does yet, adds `suspended=<reason, the pull request>`
+  to the pin: the step then warns with the reason and the test is not required. Remove `suspended` and move
+  `version`, `asset`, `sha256` and `openms_identity` to the next release once it is out (as the node gate's
+  pinned release, `tools/gate_job.sh`).
+- **Cost.** One 361 MB download per linux-x64 test job and about four minutes of the parallel ctest (measured on
+  a cluster node: 192 comparisons plus the 126 of the delegated default cases, all SAME against 1.19.0).
+- **Tests.** `.github/scripts/tests/score_baseline_test.sh` (job `gui`, with the other script suites): the scope
+  from the identity, the digest and version checks, a suspended pin, malformed pins, a failed download, and the
+  test's scope argument.
+
 # CI: GUI checks on pull requests
 
 gui-matrix.yml's full matrix (real-output replay on macOS, the real app on Linux and Windows, the coverage report)

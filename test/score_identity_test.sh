@@ -22,12 +22,22 @@
 #   score_identity_test.sh <FASTag> <buildtaxdb> <source dir>
 #
 # The reference build is FASTAG_SCORE_BASELINE_BIN (e.g. the 1.16.4 release or
-# a build of the commit before the speedups); SKIPs (77) without it.
+# a build of the commit before the speedups); SKIPs (77) without it. In CI
+# (linux-x64) it is the release pinned in .github/env/score-baseline (#156).
+#
+# FASTAG_SCORE_SCOPE: all (default) or scoring. scoring compares only FASTag's
+# own scoring outputs (the tag, census, QC and alkylation tables of the cases
+# below) and leaves out the mzPeak case and the delegated default cases, whose
+# files OpenMS writes or reads (mzPeak, mzML, mzIdentML, idXML, mzTab) and the
+# interface. CI sets it when the job's OpenMS identity is not the baseline's,
+# so a moved OpenMS pin cannot fail the comparison (doc/CI.md "Score baseline").
 set -u
 BIN="$1"; BT="$2"; SRC="$3"
 FIX="$SRC/test/fixtures"
 skip() { echo "SKIP: $*" >&2; exit 77; }
 BASE=${FASTAG_SCORE_BASELINE_BIN:-}
+SCOPE=${FASTAG_SCORE_SCOPE:-all}
+case "$SCOPE" in all|scoring) ;; *) echo "FAIL: FASTAG_SCORE_SCOPE=$SCOPE (all or scoring)" >&2; exit 1 ;; esac
 [ -n "$BASE" ] || skip "FASTAG_SCORE_BASELINE_BIN is not set (a FASTag build without the scoring speedups)"
 [ -x "$BASE" ] || skip "FASTAG_SCORE_BASELINE_BIN=$BASE is not executable"
 PY=""
@@ -100,6 +110,7 @@ for c in $CUTS; do
   i=$((i + 1)); run "da-cut$i" "$MZ" plain "$DA $GAPS -gap_penalty 7 -max_evalue $c -max_tags 0"
 done
 [ "$i" = 3 ] || fail_now "expected 3 cutoff cases, got $i"
+if [ "$SCOPE" = all ]; then
 # mzPeak input: this build's export must work, and both binaries read the archive the BASELINE writes. An
 # archive written against OpenMS with OpenMS/OpenMS#10955 (FASTag's pin from 8024a93964) keeps the spectra's
 # filter strings and activation, which a baseline built against an older OpenMS does not read: it would tag
@@ -124,6 +135,9 @@ FASTAG_IDENTITY_FULL_PRECISION=1 FASTAG_BASELINE_BIN="$BASE" FASTAG_BASELINE_BUI
 d=$?
 [ $d = 0 ] || { cat "$TMP/default.log" >&2; fail_now "baseline_identity_test exit $d"; }
 grep -q "^baseline_identity_test: all passed" "$TMP/default.log" || fail_now "baseline_identity_test did not report a pass"
+else
+  echo "score_identity_test: scope scoring: the mzPeak case and the delegated default cases (OpenMS-written formats) not compared"
+fi
 # Every case must have compared something, and every comparison must be SAME (or an allowed ADDED/PREFIX).
 for l in $LABELS; do
   r="$TMP/$l/report.tsv"
@@ -140,5 +154,6 @@ fi
 echo "score_identity_test: compared (label, case, threads, item, status):"
 awk -F'\t' '$5 !~ /^INFO/ { print "  " $0 }' "$TMP/report.tsv"
 n=$(awk -F'\t' '$5 !~ /^INFO/' "$TMP/report.tsv" | wc -l | tr -d ' ')
-echo "score_identity_test: $n comparisons SAME against $BASE at full precision, 1 and 8 threads; cutoffs $CUTS"
-grep -E "^baseline_identity(_test)?: " "$TMP/default.log" | sed 's/^/  /'
+echo "score_identity_test: $n comparisons SAME against $BASE at full precision, 1 and 8 threads, scope $SCOPE; cutoffs $CUTS"
+if [ "$SCOPE" = all ]; then grep -E "^baseline_identity(_test)?: " "$TMP/default.log" | sed 's/^/  /'; fi
+exit 0

@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# score-baseline.sh <pin file> <this job's OpenMS identity> <dir>
+#
+# The pinned baseline of ctest's score_identity_test (#156, doc/CI.md "Score
+# baseline"): downloads the release tarball the pin file names, checks its
+# sha256, unpacks it into <dir> and checks its --version. Writes to
+# GITHUB_ENV:
+#   FASTAG_SCORE_BASELINE_BIN  the baseline's FASTag
+#   FASTAG_SCORE_SCOPE         all (this job's OpenMS identity is the
+#                              baseline's) or scoring (it differs: only
+#                              FASTag's own scoring outputs are compared)
+#   FASTAG_SCORE_REQUIRED=1    the Test step requires score_identity_test to pass
+# and to GITHUB_OUTPUT required=true|false. A pin with suspended=<reason>
+# writes required=false and nothing else (a ::warning:: names the reason).
+# Exit 1 on a malformed pin, a failed download or a wrong digest.
+# FASTAG_SCORE_BASELINE_URL overrides the download location (tests: a file://
+# or local directory URL prefix; default the GitHub release of the pin).
+set -euo pipefail
+PIN=${1:?pin file}; IDENT=${2-}; DIR=${3:?dir}
+REPO=${GITHUB_REPOSITORY:-okohlbacher/FASTag}
+val() { sed -n "s/^$1=//p" "$PIN" | tail -1; }
+out() { echo "$1" >> "${GITHUB_OUTPUT:-/dev/null}"; }
+[ -s "$PIN" ] || { echo "::error::score baseline: no pin file $PIN"; exit 1; }
+susp=$(val suspended)
+if [ -n "$susp" ]; then
+  echo "::warning title=score_identity_test suspended::$PIN: $susp"
+  out required=false
+  exit 0
+fi
+ver=$(val version) asset=$(val asset) sha=$(val sha256) pid=$(val openms_identity)
+[[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::score baseline: odd version '$ver' in $PIN"; exit 1; }
+[[ "$asset" =~ ^[A-Za-z0-9._-]+\.tar\.gz$ ]] || { echo "::error::score baseline: odd asset '$asset' in $PIN"; exit 1; }
+[[ "$sha" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::score baseline: odd sha256 '$sha' in $PIN"; exit 1; }
+[[ "$pid" =~ ^[0-9a-f]{64}$ ]] || { echo "::error::score baseline: odd openms_identity '$pid' in $PIN"; exit 1; }
+base=${FASTAG_SCORE_BASELINE_URL:-https://github.com/$REPO/releases/download/v$ver}
+mkdir -p "$DIR"
+tb="$DIR/$asset"
+ok=false
+for attempt in 1 2 3; do
+  if curl -fsSL --retry 3 --retry-delay 10 -o "$tb.part" "$base/$asset"; then ok=true; break; fi
+  echo "download failed (attempt $attempt)"; sleep "${SCORE_BASELINE_RETRY_S:-15}"
+done
+$ok || { echo "::error::score baseline: cannot download $base/$asset"; exit 1; }
+got=$( (sha256sum "$tb.part" 2>/dev/null || shasum -a 256 "$tb.part") | cut -d' ' -f1)
+if [ "$got" != "$sha" ]; then
+  echo "::error::score baseline: $asset has sha256 $got, the pin says $sha"; rm -f "$tb.part"; exit 1
+fi
+mv "$tb.part" "$tb"
+tar -xzf "$tb" -C "$DIR"
+rm -f "$tb"
+bin="$DIR/FASTag/FASTag"
+[ -x "$bin" ] || { echo "::error::score baseline: $asset has no FASTag/FASTag"; exit 1; }
+v=$("$bin" --version 2>&1 | tr -d '\r' | head -1) || true
+case "$v" in "FASTag $ver "*|"FASTag $ver") ;; *) echo "::error::score baseline: $bin --version says '$v', not FASTag $ver"; exit 1 ;; esac
+if [ -n "$IDENT" ] && [ "$IDENT" = "$pid" ]; then
+  scope=all
+  note="this job's OpenMS identity is the baseline's: every output is compared"
+else
+  scope=scoring
+  note="this job's OpenMS identity (${IDENT:-unknown}) is not the baseline's ($pid): only FASTag's own scoring outputs are compared"
+  echo "::notice title=score_identity_test scope::$note"
+fi
+{
+  echo "FASTAG_SCORE_BASELINE_BIN=$bin"
+  echo "FASTAG_SCORE_SCOPE=$scope"
+  echo "FASTAG_SCORE_REQUIRED=1"
+} >> "${GITHUB_ENV:-/dev/null}"
+out required=true
+echo "score baseline: FASTag $ver ($asset, sha256 $sha) in $DIR; scope $scope: $note"
+echo "- score_identity_test baseline: FASTag $ver (\`$sha\`), scope **$scope**: $note" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
