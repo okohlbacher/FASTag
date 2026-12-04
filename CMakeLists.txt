@@ -753,6 +753,10 @@ if(FASTAG_BUILD_TESTS)
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/baseline_iface_added_test.sh
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_iface_added.py)
   set_tests_properties(baseline_iface_added_test PROPERTIES SKIP_RETURN_CODE 77)
+  # score_identity_test reports, not fails on, the interface rows (tools/baseline_interface_report.sh), on stub reports
+  add_test(NAME baseline_interface_report_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/baseline_interface_report_test.sh
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/baseline_interface_report.sh)
 
   # 1.12 CLI tests against the real binary, one anchored block per cluster in
   # the order E, A, D, F. A cluster adds its add_test calls only inside its

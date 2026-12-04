@@ -17,7 +17,11 @@
 # FASTAG_SCORE_HYBRID_IN (an EThcD run: -ion_series auto -ion_series_hybrid both,
 # two passes per spectrum) and FASTAG_SCORE_ORBITRAP_IN (an Orbitrap HCD run).
 # FAILs when a case compares nothing, a comparison is missing or not SAME, the
-# mzPeak export fails, or the delegated baseline_identity_test skips.
+# mzPeak export fails, or the delegated baseline_identity_test skips. The
+# delegated interface case (--help, --helphelp, CTD, INI: option metadata,
+# which the GUI oracle and gui-cli-consistency pin) is reported, not failed on
+# (FASTAG_IDENTITY_INTERFACE=report): an intended change to an existing
+# option's text would otherwise fail every PR until the pin moves.
 #
 #   score_identity_test.sh <FASTag> <buildtaxdb> <source dir>
 #
@@ -139,6 +143,7 @@ fi
 # The default cases (recon, digest, label, mass gap, glyco, id formats, ProForma, spectra, species) at full
 # precision. A skip (77) is a failure here: those comparisons are part of this test.
 FASTAG_IDENTITY_FULL_PRECISION=1 FASTAG_BASELINE_BIN="$BASE" FASTAG_BASELINE_BUILDTAXDB="$BT" FASTAG_BASELINE_REQUIRED=1 \
+  FASTAG_IDENTITY_INTERFACE=report \
   bash "$SRC/test/baseline_identity_test.sh" "$BIN" "$BT" "$MZ" "$FIX/Ecoli_MS2_small.fasta" "$SRC/data/digest" \
   "$SRC/data/taxonomy" > "$TMP/default.log" 2>&1
 d=$?
@@ -164,5 +169,5 @@ echo "score_identity_test: compared (label, case, threads, item, status):"
 awk -F'\t' '$5 !~ /^INFO/ { print "  " $0 }' "$TMP/report.tsv"
 n=$(awk -F'\t' '$5 !~ /^INFO/' "$TMP/report.tsv" | wc -l | tr -d ' ')
 echo "score_identity_test: $n comparisons SAME against $BASE at full precision, 1 and 8 threads, scope $SCOPE; cutoffs $CUTS"
-if [ "$SCOPE" = all ]; then grep -E "^baseline_identity(_test)?: " "$TMP/default.log" | sed 's/^/  /'; fi
+if [ "$SCOPE" = all ]; then grep -E "^baseline_identity(_test)?: |^  interface reported" "$TMP/default.log" | sed 's/^/  /'; fi
 exit 0

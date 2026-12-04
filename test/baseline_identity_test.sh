@@ -16,6 +16,10 @@
 # Exits 77 (ctest SKIP) without FASTAG_BASELINE_BIN, without python3, or when
 # the binary cannot start, unless FASTAG_BASELINE_REQUIRED=1 (the gate job),
 # which turns each of those into a failure.
+# FASTAG_IDENTITY_INTERFACE=report (score_identity_test): --help, --helphelp,
+# the CTD and the INI are compared and reported, but a difference there alone
+# does not fail (tools/baseline_interface_report.sh); the gate's default
+# (compare) fails on it as before.
 set -u
 BIN="$1"
 BUILDTAXDB="$2"
@@ -99,6 +103,11 @@ if [ -f "$MGF" ]; then
     --threads "1 8" "$BIN" "$BASE" "$TMP/mgf" || rc=1
 fi
 cat "$TMP"/*/report.tsv > "$TMP/report.tsv"
+if [ $rc != 0 ] && [ "${FASTAG_IDENTITY_INTERFACE:-compare}" = report ] && \
+   bash "$SRC/tools/baseline_interface_report.sh" "$TMP/report.tsv"; then
+  rc=0
+  echo "baseline_identity_test: only the interface differs (reported above, not compared: FASTAG_IDENTITY_INTERFACE=report)"
+fi
 [ $rc = 0 ] || { awk -F'\t' '$5 != "status" && $5 != "SAME" && $5 !~ /^(INFO|ADDED|PREFIX)/' "$TMP/report.tsv" >&2
                  fail "outputs differ from the baseline"; }
 # The counting rule of tools/baseline_identity.sh (every row but INFO*).
