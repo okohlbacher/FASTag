@@ -66,6 +66,8 @@ if command -v sha512sum >/dev/null; then GOT=$(sha512sum < "$TMP/$F" | cut -d' '
 mkdir -p "$DEST"
 case "$F" in
   *.zip) if command -v 7z >/dev/null; then 7z x -y -o"$DEST" "$TMP/$F" >/dev/null; else unzip -q -o "$TMP/$F" -d "$DEST"; fi ;;
-  *) tar -xzf "$TMP/$F" -C "$DEST" ;;
+  # From stdin inside DEST: GNU tar reads a backslash in -C's or -f's path as
+  # an escape ("a\b" -> "a<BS>"), which a Windows-style path would trip.
+  *) (cd "$DEST" && tar -xzf -) < "$TMP/$F" ;;
 esac
 echo ".NET $KIND $VERSION ($RID): $F, SHA-512 pinned, into $DEST"
