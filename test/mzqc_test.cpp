@@ -19,6 +19,7 @@
 // SPDX-License-Identifier: MIT
 #include "MzPeakEmbed.h"
 #include "MzQC.h"
+#include "MzQCRead.h"
 #include "Sha512.h"
 
 #include <OpenMS/KERNEL/MSSpectrum.h>
@@ -756,6 +757,10 @@ namespace
     std::array<std::uint64_t, Q::ANALYZER_COUNT> unk{};
     unk[idx(Q::Analyzer::UNKNOWN)] = 5;
     CHECK(Q::psmEstimate(unk, 5, 1, "", false, cal).why == "unknown_analyser", "MGF: unknown analyser");
+    // A Bruker .d states no MS2 analyser: timsTOF by the input (v2 held-out study, 2026-12-03), or by the model.
+    CHECK(Q::psmEstimate(unk, 5, 1, "", true, cal).cls == "timsTOF", "Bruker .d, unknown analyser: timsTOF");
+    CHECK(Q::psmEstimate(unk, 5, 1, "timsTOF Pro 2", false, cal).cls == "timsTOF", "unknown analyser, timsTOF model");
+    CHECK(Q::psmEstimate(unk, 5, 1, "Orbitrap Astral", true, cal).why == "unknown_analyser", "Astral stays out");
     CHECK(Q::psmEstimate(by, 0, 0, "", false, cal).why == "no_ms2", "no MS2");
     // Tables that are refused.
     const std::string tmp = (std::filesystem::temp_directory_path() / "fastag-psm-cal-test.tsv").string();
@@ -992,8 +997,30 @@ namespace
   }
 }
 
+namespace
+{
+  // -qc_merge's five-number summary (src/MzQCRead.h): R type 7 quantiles (numpy's default).
+  void testFiveNumbers()
+  {
+    namespace R = FASTag::MzQCRead;
+    CHECK(R::fiveNumbers({}).empty(), "empty");
+    const auto eq = [](const std::vector<double>& a, const std::vector<double>& b) {
+      if (a.size() != b.size()) return false;
+      for (std::size_t i = 0; i < a.size(); ++i)
+        if (std::fabs(a[i] - b[i]) > 1e-12 * std::max(1.0, std::fabs(b[i]))) return false;
+      return true;
+    };
+    CHECK(eq(R::fiveNumbers({7}), {7, 7, 7, 7, 7}), "one value");
+    CHECK(eq(R::fiveNumbers({12, 0}), {0, 3, 6, 9, 12}), "two values");
+    CHECK(eq(R::fiveNumbers({1, 2, 3, 4}), {1, 1.75, 2.5, 3.25, 4}), "four values");  // numpy.quantile
+    CHECK(eq(R::fiveNumbers({5, 1, 4, 2, 3}), {1, 2, 3, 4, 5}), "five values, any order");
+    CHECK(eq(R::fiveNumbers({-1, 10, 2.5, 2.5, 7, 0.5}), {-1, 1, 2.5, 5.875, 10}), "six values");
+  }
+}
+
 int main()
 {
+  testFiveNumbers();
   testName();
   testUri();
   testNames();

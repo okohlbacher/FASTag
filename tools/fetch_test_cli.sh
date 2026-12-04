@@ -16,6 +16,17 @@
 #             used, once it is published (RELEASE_WAIT minutes, default 240).
 # CLI_RUN_BRANCH  with CLI_SHA: the run's branch or tag (a release commit is
 #             also on main, whose push run builds no installer).
+# CLI_FIND_ONLY  non-empty: wait for and name the build (run=), download
+#             nothing.
+# CLI_NO_WAIT non-empty, with CLI_SHA: take the run only if it has already
+#             finished green, and a promoted release only if it is already
+#             published; never poll (a job on the single studio runner).
+# CLI_WAIT    with CLI_SHA: run (default) waits for the whole run to pass;
+#             artifact takes the platform's artifact as soon as its build job
+#             has uploaded it (a pull request's GUI checks).
+# CLI_RUN_ID  the run= a CLI_FIND_ONLY call printed (gui-matrix.yml job
+#             cli-ready): that run, or "release <tag>", and no new lookup. The
+#             run is checked again as below, and must be finished green.
 # TAXDB_TAG / TAXDB_SHA256  the taxonomy index copied beside a CLI that
 #             carries none (Species, Characterize).
 #
@@ -24,6 +35,14 @@
 # installer: of the commit's windows.yml run with CLI_SHA (a tag), of a
 # green windows.yml run of CLI_REF that has one (a gui_dry_run dispatch on
 # the branch), else of the release.
+#
+# Only trusted producers (the executable runs on the test runner, the studio
+# included): a run of this repository's own branches (head repository), that
+# the owner started and (re-)ran (actor and triggering actor), of a push, a
+# dispatch or the owner's pull request from this repository. With CLI_SHA:
+# the run of exactly that commit (a push or pull request run); on a
+# self-hosted runner from this repository too, so a fork's run of the same
+# commit is never taken there. Anything else is skipped as if it were absent.
 #
 # Prints bin=, dir=, env=, source= (and installer= for windows-gui), and
 # appends them to $GITHUB_OUTPUT when set. Needs gh with a token
@@ -36,6 +55,20 @@ DEST=$(cd "$DEST" && pwd)
 REPO=${REPO:-${GITHUB_REPOSITORY:-okohlbacher/FASTag}}
 SRC=${CLI_SOURCE:-ci}
 REF=${CLI_REF:-main}
+OWNER=${OWNER:-${GITHUB_REPOSITORY_OWNER:-${REPO%%/*}}}
+[[ "$REPO" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] && [[ "$OWNER" =~ ^[A-Za-z0-9_.-]+$ ]] \
+  || { echo "fetch_test_cli.sh: odd repository $REPO or owner $OWNER" >&2; exit 2; }
+[ -z "${CLI_SHA:-}" ] || [[ "$CLI_SHA" =~ ^[0-9a-f]{40}$ ]] \
+  || { echo "fetch_test_cli.sh: CLI_SHA must be a full commit SHA, not '$CLI_SHA'" >&2; exit 2; }
+# The trusted producers (jq over a workflow run; see above).
+SAME_REPO="(.head_repository.full_name == \"$REPO\")"
+TRUSTED="($SAME_REPO and .actor.login == \"$OWNER\" and .triggering_actor.login == \"$OWNER\" and (.event == \"push\" or .event == \"workflow_dispatch\" or .event == \"pull_request\"))"
+SHA_OK=false
+if [ -n "${CLI_SHA:-}" ]; then
+  SHA_OK="(.head_sha == \"$CLI_SHA\" and (.event == \"push\" or .event == \"pull_request\")"
+  if [ "${RUNNER_ENVIRONMENT:-}" = self-hosted ]; then SHA_OK="$SHA_OK and $SAME_REPO"; fi
+  SHA_OK="$SHA_OK)"
+fi
 mkdir -p "$DEST"
 out() {
   echo "$1"
@@ -56,19 +89,53 @@ esac
 find_run() {
   local id
   if [ -n "${CLI_SHA:-}" ]; then
-    for _ in $(seq 1 60); do
-      id=$(gh run list -R "$REPO" --workflow "$WF" --commit "$CLI_SHA" ${CLI_RUN_BRANCH:+--branch "$CLI_RUN_BRANCH"} --limit 5 --json databaseId,event \
-           -q '[.[] | select(.event == "push" or .event == "pull_request")][0].databaseId // empty' || true)
+    # CLI_NO_WAIT: one look, no polling (see below).
+    for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo 60)"); do
+      id=$(gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f head_sha="$CLI_SHA" ${CLI_RUN_BRANCH:+-f branch="$CLI_RUN_BRANCH"} -F per_page=10 \
+           -q "[.workflow_runs[] | select($SHA_OK)][0].id // empty" || true)
       [ -n "$id" ] && break
-      sleep 30
+      [ -n "${CLI_NO_WAIT:-}" ] || sleep 30
     done
     [ -n "$id" ] || { echo "no $WF run of $CLI_SHA" >&2; return 1; }
+    if [ "${CLI_WAIT:-run}" = artifact ] && [ -n "$ART" ]; then
+      # A pull request's GUI checks (gui-matrix.yml, mode pr): the build job
+      # uploads ART long before the whole run (tests, other legs) ends.
+      echo "waiting for $ART of $WF run $id of ${CLI_SHA:0:10}" >&2
+      # An attempt of "Re-run all jobs" may still list the previous
+      # attempt's artifact; the run is the unit here, as in the default path.
+      local st arts errs=0 done_checks=0
+      while :; do
+        st=$(gh run view "$id" -R "$REPO" --json status -q .status 2>/dev/null) || st=""
+        if arts=$(gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" 2>/dev/null) && [ -n "$st" ]; then
+          errs=0
+          if [ -n "$arts" ]; then echo "$id"; return 0; fi
+          # Finished without it: ask twice more before giving up.
+          if [ "$st" = completed ]; then
+            done_checks=$((done_checks + 1))
+            [ "$done_checks" -lt 3 ] || { echo "$WF run $id of ${CLI_SHA:0:10} ended without $ART" >&2; return 1; }
+          fi
+        else
+          errs=$((errs + 1))
+          [ "$errs" -lt 15 ] || { echo "the GitHub API failed 15 times in a row for $WF run $id" >&2; return 1; }
+        fi
+        sleep 60
+      done
+    fi
+    if [ -n "${CLI_NO_WAIT:-}" ]; then
+      # On the studio (gui-matrix.yml, after job cli-ready waited on Linux):
+      # never wait here, on the only runner the run's own macOS jobs need.
+      local cs
+      cs=$(gh run view "$id" -R "$REPO" --json status,conclusion -q '"\(.status) \(.conclusion)"' 2>/dev/null) || cs=""
+      [ "$cs" = "completed success" ] || { echo "$WF run $id of ${CLI_SHA:0:10} is '$cs', not a finished green run (CLI_NO_WAIT; re-run this job once it is)" >&2; return 1; }
+      echo "$id"; return 0
+    fi
     echo "waiting for $WF run $id of ${CLI_SHA:0:10}" >&2
     gh run watch "$id" -R "$REPO" --interval 60 --exit-status >/dev/null || { echo "$WF run $id of ${CLI_SHA:0:10} failed" >&2; return 1; }
     echo "$id"
     return 0
   fi
-  gh run list -R "$REPO" --workflow "$WF" --branch "$REF" --status success --limit 20 --json databaseId -q '.[].databaseId' | while read -r id; do
+  gh api -X GET "repos/$REPO/actions/workflows/$WF/runs" -f branch="$REF" -f status=success -F per_page=30 \
+      -q ".workflow_runs[] | select($TRUSTED) | .id" | while read -r id; do
     if gh api --paginate "repos/$REPO/actions/runs/$id/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\" and .expired == false) | .name" | grep -c . | grep -qv '^0$'; then
       echo "$id"
       break
@@ -95,25 +162,63 @@ unpack() {
 }
 
 got=""
+# CLI_RUN_ID: the build job cli-ready found (and waited for) on Linux, checked
+# again here, so that the studio job tests the run named in cli-ready's log.
+PINNED_RUN=""
+case "${CLI_RUN_ID:-}" in
+  "") ;;
+  "release "*)
+    SRC=release; unset CLI_SHA
+    t=${CLI_RUN_ID#release }; [ "$t" = latest ] || RELEASE_TAG=$t ;;
+  *)
+    [[ "$CLI_RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::odd CLI_RUN_ID '$CLI_RUN_ID'" >&2; exit 1; }
+    [ -n "$ART" ] || { echo "::error::CLI_RUN_ID with $PLAT, which has no build artifact" >&2; exit 1; }
+    ok=$(gh api "repos/$REPO/actions/runs/$CLI_RUN_ID" \
+         -q "select(.path == \".github/workflows/$WF\" and .status == \"completed\" and .conclusion == \"success\" and ($TRUSTED or $SHA_OK)) | .id" 2>/dev/null) || ok=""
+    [ "$ok" = "$CLI_RUN_ID" ] || { echo "::error::$WF run $CLI_RUN_ID is not a finished green run of a trusted producer${CLI_SHA:+ of $CLI_SHA}" >&2; exit 1; }
+    PINNED_RUN=$CLI_RUN_ID ;;
+esac
+if [ -n "${CLI_FIND_ONLY:-}" ] && { [ "$SRC" != ci ] || [ -z "$ART" ]; }; then
+  out "run=release ${RELEASE_TAG:-latest}"; exit 0
+fi
 if [ "$SRC" = ci ] && [ -n "$ART" ]; then
-  run=$(find_run || true)
-  if [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -c . | grep -qv '^0$'; then
+  if [ -n "$PINNED_RUN" ]; then run=$PINNED_RUN; else run=$(find_run || true); fi
+  # (CLI_WAIT=artifact has just seen the artifact: never a promoted release.)
+  if [ -z "$PINNED_RUN" ] && [ -n "$run" ] && [ -n "${CLI_SHA:-}" ] && [ "${CLI_WAIT:-run}" != artifact ] && ! gh api --paginate "repos/$REPO/actions/runs/$run/artifacts?per_page=100" -q ".artifacts[] | select(.name == \"$ART\") | .name" | grep -c . | grep -qv '^0$'; then
     # A promoted release candidate: the tag's run built nothing. Use the
     # release once it is published.
     echo "::notice::$WF run $run of ${CLI_SHA:0:10} has no $ART (a promoted release): waiting for the release ${CLI_RUN_BRANCH:-}" >&2
-    for _ in $(seq 1 $(( ${RELEASE_WAIT:-240} * 2 ))); do
-      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -cx false | grep -qv '^0$'; then break; fi
-      sleep 30
+    # CLI_NO_WAIT: the release must be published already (job cli-ready
+    # waited for it on Linux); one look, never hours on the studio.
+    pub=""
+    for _ in $(seq 1 "$([ -n "${CLI_NO_WAIT:-}" ] && echo 1 || echo $(( ${RELEASE_WAIT:-240} * 2 )))"); do
+      if gh release view "${CLI_RUN_BRANCH:?}" -R "$REPO" --json isDraft -q '.isDraft' 2>/dev/null | grep -cx false | grep -qv '^0$'; then pub=1; break; fi
+      [ -n "${CLI_NO_WAIT:-}" ] || sleep 30
     done
+    if [ -n "${CLI_NO_WAIT:-}" ] && [ -z "$pub" ]; then
+      echo "::error::the release ${CLI_RUN_BRANCH} is not published (CLI_NO_WAIT: no draft, no waiting; re-run this job once it is)" >&2
+      exit 1
+    fi
     RELEASE_TAG=$CLI_RUN_BRANCH
     run=""
     unset CLI_SHA
+  fi
+  # CLI_FIND_ONLY: only wait for and name the build (gui-matrix.yml job
+  # cli-ready, on Linux, so that the macOS job never waits on the only
+  # studio runner for a run whose own macOS jobs need it).
+  # A commit's build that is not there fails here too: cli-ready must not
+  # name the latest release for gui-replay to test instead (CLI_RUN_ID).
+  if [ -n "${CLI_FIND_ONLY:-}" ]; then
+    [ -n "$run" ] || [ -z "${CLI_SHA:-}" ] || { echo "::error::the $WF build of ${CLI_SHA} is not available" >&2; exit 1; }
+    out "run=${run:-release ${RELEASE_TAG:-latest}}"
+    exit 0
   fi
   if [ -n "$run" ]; then
     gh run download "$run" -R "$REPO" -n "$ART" -D "$DEST/dl"
     sha=$(gh run view "$run" -R "$REPO" --json headSha -q .headSha)
     for f in "$DEST"/dl/*; do unpack "$f"; done
     got="$WF run $run (${CLI_SHA:+commit }${CLI_SHA:-$REF} @ ${sha:0:10}), artifact $ART"
+    out "run=$run"
   elif [ -n "${CLI_SHA:-}" ]; then
     echo "::error::the $WF build of ${CLI_SHA} is not available" >&2
     exit 1

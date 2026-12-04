@@ -186,6 +186,23 @@ async function runWorkflow(s, label, { fasta } = {}) {
     500
   )
   await until('the Results view', () => s.exec("const v = document.querySelector('.view[data-view=\"results\"]'); return !!v && !v.hidden && !!document.querySelector('[role=tablist][aria-label=\"Results\"]')"), 30000)
+  // The run's landing: after the run ends, the app still reads its outputs
+  // and then selects the workflow's tab (useRun.ts showResults: Species,
+  // Overview, ...). The oracle opens tabs itself, so it starts once the
+  // selected tab has stayed the same for a second (#227; the oracle also
+  // re-clicks a tab the app takes away).
+  let lastTab = null
+  let since = Date.now()
+  await until(
+    'the landing tab',
+    async () => {
+      const t = await s.exec("const t = document.querySelector('[role=tablist][aria-label=\"Results\"] [role=tab][aria-selected=\"true\"]'); return t ? t.id : ''")
+      if (t !== lastTab) { lastTab = t; since = Date.now(); return false }
+      return Date.now() - since >= 1000
+    },
+    30000,
+    200
+  )
   return { input, rec }
 }
 

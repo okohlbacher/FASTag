@@ -13,7 +13,7 @@ result a run writes, and every number it shows must equal the file.
 
 ## 1. Scope and rules
 
-- **What is tested.** The CLI (`FASTag`) has 202 options in 30 groups
+- **What is tested.** The CLI (`FASTag`) has 203 options in 30 groups
   (`gui/src/params.generated.json`, `gui/src/paramLayout.ts` SECTIONS), 7
   workflows and 5 auxiliary modes. The desktop app has 4 Setup steps, 10
   Results tabs with their sub-views, History, Batch, Help and Feedback, in
@@ -195,12 +195,14 @@ must have.
 | CLI-OUT-37 | -qc_out <name>.mzQC [mzQC 1.0.0: pymzqc schema v1.0.0 and semantic check; every value = the TSV's] |
 | CLI-OUT-38 | -qc_out <name>.mzQC ID-free metrics (peak density, precursor intensity, S/N, injection time, TIC, RT) [values = an independent reading of every mzML/MGF fixture] |
 | CLI-OUT-39 | -qc_out ion current (qc_version 4: TIC areas, base peak, half-TIC; mzQC MS:4000029/30/155/156/202/203/068) [values = an independent reading; runs without -qc_out unchanged] |
+| CLI-OUT-40 | -qc_read <file.mzQC> [the -qc_out TSV rows its PSI-MS metrics give back = the run's TSV report, every fixture; stdout only the TSV] |
+| CLI-OUT-41 | -qc_merge -qc_merge_out/-qc_merge_tsv [every runQuality as read + a setQuality of five-number summaries; pymzqc schema and semantic check; set metrics and table = an independent computation; clashing names made unique; refusals and atomic outputs] |
 
 ### 4.4 Parameter groups
 
 There is one item per GUI group. `coverage.py` also lists every option that no
 test sets: the spec cases, the generators and the ctest scripts are searched
-for `-<option>`. On 1.16.6 all 194 options are set by at least one test; with `-census_mirror_check` (1.17), `-gap_groups`, `-alkylation_alias_budget` and `-recon_loc_detail` (F5) 198. The
+for `-<option>`. On 1.16.6 all 194 options are set by at least one test; with `-census_mirror_check` (1.17), `-gap_groups`, `-alkylation_alias_budget` and `-recon_loc_detail` (F5) 198, and with `-recon_loc_neutral_loss` (F5 follow-ups, set by `recon_loc_detail_cli_test`) 199. The
 one-at-a-time family (5.5) covers the options no other test sets.
 
 | ID | Item |
@@ -214,7 +216,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-P-run-qc | Run QC: qc_out |
 | CLI-P-sampling | Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_* |
 | CLI-P-placement | Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out |
-| CLI-P-placement-advanced | Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_min_length, recon_sub_tolerance(_unit) |
+| CLI-P-placement-advanced | Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length, recon_sub_tolerance(_unit) |
 | CLI-P-mass-shift | Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out |
 | CLI-P-mass-shift-advanced | Mass-shift survey, advanced: delta_select, delta_group, delta_isobar_tolerance, delta_isotope_flank, delta_loc_*, delta_name_tolerance(_unit) |
 | CLI-P-mass-gap | Mass-gap report: massgap_* |
@@ -279,16 +281,16 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-X-20 | Options removed in 1.14 are accepted and change nothing (old command lines and INI files keep working) |
 | CLI-X-19 | Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap) |
 | CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
-| CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.16.6) and, at the legacy defaults, against 1.11.0 (#178) |
+| CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.18.1) and, at the legacy defaults, against 1.11.0 (#178) |
 | CLI-X-25 | Shell tests do not depend on the caller's locale: each one that sorts or compares lines sets the C locale |
 
 #### Comparisons with a baseline release (#178)
 
 `FASTAG_BASELINE_BIN` names a released FASTag. The node gate
-(`tools/gate_job.sh`, `tools/baseline_identity_gate.sh`) pins **1.16.6**: the
-linux-x64 release bundle in `/ceph/ibmi/abi/oliver/opt/fastag-1.16.6`
-(sha256 of the asset as on GitHub) and a `buildtaxdb` built from the v1.16.6
-tree in `fastag-1.16.6-tools` (the bundles ship none). Until 1.16.6 the pin
+(`tools/gate_job.sh`, `tools/baseline_identity_gate.sh`) pins **1.18.1**: the
+linux-x64 release bundle in `/ceph/ibmi/abi/oliver/opt/fastag-1.18.1`
+(sha256 of the asset as on GitHub) and a `buildtaxdb` built from the v1.18.1
+tree in `fastag-1.18.1-tools` (the bundles ship none). Until 1.16.6 the pin
 was 1.11.0. On main, six of the tests below failed against it
 (`baseline_identity_test`, `recon_ids_test`, `shortlist_cli_test`,
 `charge_cli_test_defaults`, `species_call_cli_test`,
@@ -304,6 +306,15 @@ the tags did. Against 1.16.6, four tests failed on main
 `complement_cli_test`), because they gave the baseline other arguments than
 the candidate. `score_identity_test` failed too, with 1.16.6 as its score
 baseline.
+
+1.17.0 changed the `-qc_out` description by design, so against 1.16.6
+`baseline_identity_test`'s interface case (`--help`, `--helphelp`, CTD, INI)
+failed on main, and the pin moved to 1.18.1, the current release
+(2026-12-03). On main (164c1aea, macOS arm64), all 12 tests of step 3 and
+`score_identity_test` pass against the 1.18.1 bundle and a `buildtaxdb` built
+from its tree. `baseline_identity_test` makes 126 comparisons there: 123 SAME
+and 3 ADDED (the `--helphelp`, CTD and INI blocks of `-recon_loc_neutral_loss`,
+which came after 1.18.1).
 
 A newer pin tests today's default paths; 1.11.0 tested only the legacy ones.
 The pin moves to the newest release when a release changes outputs or option
@@ -321,19 +332,19 @@ have no option to undo them, and the rules for them apply only to a baseline
 older than 1.16.0 (one without `-subsume_tags`). `-delta_out` appended columns
 in 1.15.2, so only the baseline's columns are compared (PREFIX). `-glyco_out`
 counts the HexNAc fragment ions only with HexNAc 204.087 since 1.16.0, so it is
-not compared (INFO). Against 1.16.6 the helper adds and removes nothing, and
-every file is compared in full. On the gate's PXD inputs
+not compared (INFO). Against 1.16.6 and 1.18.1 the helper adds and removes
+nothing, and every file is compared in full. On the gate's PXD inputs
 (`tools/baseline_identity_gate.sh`), 1.11.0 at the legacy values writes the
 same tags in every case. Its placement interpretations differ by design,
 though: for example, it writes `?` where the candidate reads `sub:A->Q`, which
 shows in `recon.tsv`, `delta.tsv`, `massgap.tsv` and the identification files.
-That is a further reason to pin 1.16.6. The fixture tests above pass against
-1.11.0.
+That is a further reason to pin a recent release (1.16.6, now 1.18.1). The
+fixture tests above pass against 1.11.0.
 
 | Test | Decision |
 |---|---|
-| `baseline_identity_test`, `tools/baseline_identity.sh` | Pinned 1.16.6. The harness's `auto` candidate arguments come from `baseline_compat.sh`, per case. Against a baseline older than 1.16.0, three items are limited. The interface case (`--help`, `--helphelp`, CTD, INI) is reported as INFO and not compared, because 1.15.x changed option descriptions by design (for example `-in` in 1.15.2 and the complement window in 1.15.5). `glyco.tsv` is INFO too. For `delta.tsv`, the baseline's columns are compared. The `label_call` PREFIX rule applies only to a baseline older than 1.12. A run in which nothing was compared fails. `-ini` cannot be compared against a baseline that lacks a table option |
-| `recon_ids_test` | Pinned 1.16.6, with legacy values for an older baseline. No masking added: the mzid ids that differed against 1.11.0 (`OpenMS_…`, `SIL_…`) are content hashes, and they are equal once both binaries make the same run |
+| `baseline_identity_test`, `tools/baseline_identity.sh` | Pinned 1.18.1. The harness's `auto` candidate arguments come from `baseline_compat.sh`, per case. Against a baseline older than 1.16.0, three items are limited. The interface case (`--help`, `--helphelp`, CTD, INI) is reported as INFO and not compared, because 1.15.x changed option descriptions by design (for example `-in` in 1.15.2 and the complement window in 1.15.5). `glyco.tsv` is INFO too. For `delta.tsv`, the baseline's columns are compared. The `label_call` PREFIX rule applies only to a baseline older than 1.12. A run in which nothing was compared fails. `-ini` cannot be compared against a baseline that lacks a table option |
+| `recon_ids_test` | Pinned 1.18.1, with legacy values for an older baseline. No masking added: the mzid ids that differed against 1.11.0 (`OpenMS_…`, `SIL_…`) are content hashes, and they are equal once both binaries make the same run |
 | `shortlist_cli_test` | Restricted to the options the baseline has. `-shortlist_defaults plain`, which pins the pre-recipe defaults, is dropped for a baseline without it, because that baseline behaves as plain. Against a baseline older than 1.16.0, `d.tsv` (`-delta_out`) is compared in the baseline's columns |
 | `charge_cli_test_defaults` | The baseline now makes the candidate's run: `COMMON` and `-subsume_tags off`, filtered. The stored 1.11.0 sha256 digests stay as the legacy anchor. The test fails if `COMMON` stops pinning a changed default. Against 1.16.0 or later, `delta.tsv` and `label.tsv` are compared in full; against an older baseline, only their 1.11 parts are |
 | `species_orientation_cli_test`, `species_call_cli_test` | Same arguments for both binaries, filtered. Against an older baseline, the candidate's forward (absent) run is repeated at the legacy values and compared. With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails the test, as in the others |
@@ -342,8 +353,9 @@ That is a further reason to pin 1.16.6. The fixture tests above pass against
 | `profile_cli_test` | Comparison unchanged (it passes against 1.11.0 and 1.16.6). With `FASTAG_BASELINE_REQUIRED=1`, a missing baseline now fails it |
 | `score_identity_test` (`FASTAG_SCORE_BASELINE_BIN`) | The gapped-cutoff probe and its cases run at `-gaps_da on` when the score baseline has the option. Against 1.16.6 the probe found no gapped row at the Da default |
 
-Step 1 (`gate.sh`) compares with `refs-1.16.6`, the digests of the same 1.16.6
-bundle, written on node data with `gate.sh --refs` (pyarrow 25.0.1). The
+Step 1 (`gate.sh`) compares with `refs-1.18.1`, the digests of the same 1.18.1
+bundle, written on node data with `gate.sh --refs` (as `refs-1.16.6` was, with
+pyarrow 25.0.1). The
 1.10.0 refs differed in 5 of 9 cases on 1.16.x, because defaults changed by
 design. With `GATE_JOB_BUILD` set, `tools/gate_job.sh` step 3 runs every test in this
 table that reads `FASTAG_BASELINE_BIN`: all but `score_identity_test`, with
@@ -600,8 +612,11 @@ Neither workflow builds FASTag, and neither writes a cache. The Linux leg
 builds the app (debug) from the ref. The CLI comes from
 the newest green ci.yml run, or from the commit's own run on a tag, or from a
 release. tauri-driver is restored from the caches ci.yml and windows.yml keep,
-and built when missing. A pull request without the label starts no runner
-for gui-matrix.yml: its only job is skipped.
+and built when missing. A pull request without the label runs only job plan
+(seconds), unless it touches the GUI, the CLI's option declarations or the
+OpenMS pin: then plan picks mode pr, which runs gui-linux and gui-webkit (the
+e2e suite in WebKit on macOS) and nothing else (doc/CI.md, "GUI checks on
+pull requests").
 
 ## 7. The GUI
 
@@ -672,6 +687,7 @@ suites. RUN and RESULTS are the new real-output tests.
 | GUI-R-SPECTRUM | Spectrum: ladder on the dumped peaks, navigation, zoom |
 | GUI-R-SPECTRUM-ALIGN | Spectrum: alignment on the database |
 | GUI-R-QC | QC: summary tiles, sections, the file's MS/MS count and instrument shown |
+| GUI-R-QC-MZQC | QC report saved as .mzQC: read through the CLI (-qc_read); Overview tiles and the QC page show its values, missing tiles say the run wrote mzQC |
 | GUI-R-SHIFT-PLACEMENTS | Mass shifts › Placements = recon rows |
 | GUI-R-SHIFT-TABLE | Mass shifts › Mass-shift table = delta rows |
 | GUI-R-SHIFT-RESIDUE | Mass shifts › By residue (matrix, pooled tables, export) |

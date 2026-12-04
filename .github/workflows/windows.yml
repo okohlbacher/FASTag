@@ -103,10 +103,12 @@ concurrency:
 
 env:
   # The OpenMS this binary is built against: OpenMS/OpenMS develop
-  # (3.7.0-dev). Pinned by SHA -- a moving ref would silently change what a
-  # release contains -- and part of the cache key. Keep in lockstep with
-  # ci.yml.
-  OPENMS_REF: 70cebcd14442cecd6bcd9794fb6786d3342cacc6
+  # (3.7.0-dev) at the merge of the mzQC reader (OpenMS/OpenMS#11039; see
+  # ci.yml). Pinned by SHA -- a moving ref would silently change what a
+  # release contains -- and part of the cache key. Keep both values in
+  # lockstep with ci.yml.
+  OPENMS_REF: 685e02901ade751836c3ea899c12a2268be579fe
+  OPENMS_PR: ""
   # The .NET pins of ci.yml (vendor readers, 1.15.2): the SDK builds the Thermo
   # bridge's managed half (part of the OpenMS cache key), the runtime ships in
   # the bundle. Must move in lockstep with ci.yml.
@@ -184,10 +186,27 @@ jobs:
           sparse-checkout: |
             CMakeLists.txt
             tools/release_assets.sh
-            .github/scripts
+            .github
+            .gitattributes
           sparse-checkout-cone-mode: false
           # the commit's whole tree, for release_tag's comparison
           fetch-depth: 1
+      # A release never builds OpenMS from source: every OpenMS install the
+      # build jobs use must be pinned (.github/scripts/openms-pins.py, the
+      # strict form), or the run stops here, before anything is built or a
+      # draft is made. On a v* tag, a release candidate dispatch (gui_dry_run
+      # with gui_full_payload), a release_tag upload and a promotion dry run
+      # (promote_to).
+      # Pull requests: job openms-pins of ci.yml; main pushes, where new pins
+      # are made, only warn there (doc/CI.md, "CI: the OpenMS pin"). 1.18.0
+      # failed at its candidate for want of this.
+      - name: Every OpenMS install pinned (releases)
+        if: (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) || (inputs.gui_dry_run && inputs.gui_full_payload) || inputs.promote_to != '' || inputs.release_tag != ''
+        run: |
+          set -euo pipefail
+          python3 -c 'import yaml' 2>/dev/null || python3 -m pip install -q --user pyyaml==6.0.2 \
+            || python3 -m pip install -q --user --break-system-packages pyyaml==6.0.2
+          python3 .github/scripts/openms-pins.py
       # A pull request or main push that changes only files of
       # .github/docs-only.txt (screenshots, review notes) skips every build
       # and test job: they report as skipped, the run stays green. The change
@@ -433,26 +452,32 @@ jobs:
           cd openms-src
           git remote add origin https://github.com/OpenMS/OpenMS.git
           # GitHub serves a reachable commit by SHA; if that is ever refused,
-          # fetch develop shallow and deepen until the commit is there.
+          # fetch the pull request's head (OPENMS_PR: the pin is not on develop
+          # yet), else develop shallow and deepen until the commit is there.
           if ! git fetch -q --depth 1 origin "$OPENMS_REF"; then
-            git fetch -q --depth 1 origin develop
-            for _ in 1 2 3 4 5 6 7 8; do
-              git cat-file -e "$OPENMS_REF^{commit}" 2>/dev/null && break
-              git fetch -q --deepen=500 origin develop
-            done
+            if [ -n "${OPENMS_PR:-}" ]; then
+              git fetch -q origin "+refs/pull/$OPENMS_PR/head:refs/remotes/origin/pr" || true
+            else
+              git fetch -q --depth 1 origin develop
+              for _ in 1 2 3 4 5 6 7 8; do
+                git cat-file -e "$OPENMS_REF^{commit}" 2>/dev/null && break
+                git fetch -q --deepen=500 origin develop
+              done
+            fi
           fi
           git checkout -q "$OPENMS_REF"
           test -f src/openms/include/OpenMS/FORMAT/MzPeakFile.h
+          test -f src/openms/include/OpenMS/FORMAT/MzQC.h
 
       - &w08
         name: Install the .NET SDK (OpenMS Thermo bridge)
         if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest -Uri https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
-          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Version $env:DOTNET_SDK_VERSION -InstallDir "$env:RUNNER_TEMP\dotnet-sdk" -NoPath
-          & "$env:RUNNER_TEMP\dotnet-sdk\dotnet.exe" --info | Select-Object -First 20
+          set -euo pipefail
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512)
+          bash fastag/.github/scripts/dotnet-fetch.sh sdk "$DOTNET_SDK_VERSION" "$RUNNER_TEMP/dotnet-sdk"
+          "$RUNNER_TEMP/dotnet-sdk/dotnet.exe" --info | head -20
 
       # The recipe (the source patch, configure, build, install) is
       # fastag/.github/scripts/build-openms-windows.sh, part of the cache key.
@@ -461,6 +486,21 @@ jobs:
         if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
         shell: bash -el {0}
         run: bash fastag/.github/scripts/build-openms-windows.sh
+
+      # A job that built OpenMS reads like one that restored it: without the
+      # sources. libOpenMS on Windows looks for its shared data first at the
+      # compiled-in source tree (openms-src/share/OpenMS, which exists only in
+      # the job that built it, never on a user's machine) and only then beside
+      # the executable or at OPENMS_DATA_PATH. That tree has no Thermo bridge
+      # managed files (only the install's share/OpenMS has them), so a cold
+      # build could not read a .raw (8024a93964, 2026-12-02: "Managed bridge
+      # runtime files are missing") while a cached install could. Not part of
+      # the cache key: the install is the same.
+      - &w09r
+        name: Drop the OpenMS sources after the build
+        if: steps.openms-pin.outputs.ok != 'true' && steps.openms-prebuilt.outputs.got != 'true'
+        shell: bash
+        run: rm -rf openms-src
 
       - &w10
         name: Verify the OpenMS install
@@ -515,6 +555,30 @@ jobs:
         with:
           path: openms-install
           key: ${{ steps.openms-key.outputs.key }}
+      # Main pushes: a failed save is an error, not a warning. actions/cache
+      # only warns when it cannot save (a runner without zstdmt did exactly
+      # that: main stayed green and every later job built OpenMS again). The
+      # entry must be in main's cache (either job of the leg may have won the
+      # save; .github/scripts/openms-prebuilt.sh saved), and this runner's
+      # cache action must then find it under its key and version
+      # (compression, paths): the restore after the save, without the download.
+      - &w11v
+        name: OpenMS cache saved (main pushes)
+        if: steps.openms-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.openms-key.outputs.key }}
+        run: bash fastag/.github/scripts/openms-prebuilt.sh saved
+      - &w11r
+        name: Restore OpenMS after the save (main pushes, lookup only)
+        if: steps.openms-cache.outputs.cache-hit != 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: openms-install
+          key: ${{ steps.openms-key.outputs.key }}
+          lookup-only: true
+          fail-on-cache-miss: true
 
       # Main pushes only: the pinned install becomes the deps release's asset
       # when that lacks it (openms-prebuilt.sh stage; job deps-openms uploads).
@@ -561,16 +625,17 @@ jobs:
       # (ci.yml): ctest uses it through DOTNET_ROOT, the bundle copies it.
       - &w14
         name: Install the .NET runtime
-        shell: pwsh
+        shell: bash
         run: |
-          $ErrorActionPreference = 'Stop'
-          Invoke-WebRequest -Uri https://dot.net/v1/dotnet-install.ps1 -OutFile "$env:RUNNER_TEMP\dotnet-install.ps1"
-          & "$env:RUNNER_TEMP\dotnet-install.ps1" -Runtime dotnet -Version $env:DOTNET_RUNTIME_VERSION -InstallDir "$env:RUNNER_TEMP\dotnet-rt" -NoPath
-          Get-ChildItem "$env:RUNNER_TEMP\dotnet-rt\shared\Microsoft.NETCore.App"
-          $rt = "$env:RUNNER_TEMP\dotnet-rt" -replace '\\', '/'
-          "DOTNET_RT=$rt" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "DOTNET_ROOT=$env:RUNNER_TEMP\dotnet-rt" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
-          "DOTNET_CLI_TELEMETRY_OPTOUT=1" | Out-File -Append -Encoding utf8 $env:GITHUB_ENV
+          set -euo pipefail
+          # Microsoft's archive, SHA-512 pinned (.github/env/dotnet.sha512):
+          # these bytes are what the release ships beside FASTag.exe.
+          bash fastag/.github/scripts/dotnet-fetch.sh runtime "$DOTNET_RUNTIME_VERSION" "$RUNNER_TEMP/dotnet-rt"
+          ls "$RUNNER_TEMP/dotnet-rt/shared/Microsoft.NETCore.App"
+          # DOTNET_RT with forward slashes, DOTNET_ROOT a Windows path (as before)
+          { echo "DOTNET_RT=$(cygpath -m "$RUNNER_TEMP/dotnet-rt")"
+            echo "DOTNET_ROOT=$(cygpath -w "$RUNNER_TEMP/dotnet-rt")"
+            echo "DOTNET_CLI_TELEMETRY_OPTOUT=1"; } >> "$GITHUB_ENV"
 
       - &w15
         name: Locate OpenMSConfig.cmake
@@ -1134,20 +1199,19 @@ jobs:
           # could read mzPeak and still fail every user who asks for
           # -out_spectra. Byte-identical tags, as ctest's mzpeak_roundtrip
           # demands of the unbundled binary; the archive is validated next.
-          # -tolerance_by_analyzer off: this example is ion trap by its filter
-          # strings, which the archive loses at OPENMS_REF (no OpenMS/OpenMS#10955
-          # yet), so the mzML would be tagged at 0.5 Da and the archive not.
-          # Drop the pin when OPENMS_REF includes #10955.
+          # At the default -tolerance_by_analyzer on: this example is ion trap by
+          # its filter strings, which the archive keeps since OpenMS/OpenMS#10955
+          # (in OPENMS_REF from 8024a93964), so both runs tag at 0.5 Da.
           BW=/tmp/bundle-mzpeak; rm -rf "$BW"; mkdir -p "$BW"
           MZ="$GITHUB_WORKSPACE/dist/FASTag/share-OpenMS/examples/ID/Ecoli_MS2_small.mzML"
           PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \
             -in "$MZ" -out "$BW/ml.tsv" -out_spectra "$BW/bundle.mzpeak" -threads 2 \
-            -fragment_tolerance 20 -fragment_tolerance_unit ppm -tolerance_by_analyzer off > "$BW/write.log" 2>&1 \
+            -fragment_tolerance 20 -fragment_tolerance_unit ppm > "$BW/write.log" 2>&1 \
             || { cat "$BW/write.log"; echo "::error::the shipped bundle cannot WRITE mzPeak"; exit 1; }
           grep -q "Wrote [0-9]* spectra" "$BW/write.log" || { cat "$BW/write.log"; echo "::error::the bundle wrote no spectra"; exit 1; }
           PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \
             -in "$BW/bundle.mzpeak" -out "$BW/mp.tsv" -threads 2 \
-            -fragment_tolerance 20 -fragment_tolerance_unit ppm -tolerance_by_analyzer off > "$BW/read.log" 2>&1 \
+            -fragment_tolerance 20 -fragment_tolerance_unit ppm > "$BW/read.log" 2>&1 \
             || { cat "$BW/read.log"; echo "::error::the shipped bundle cannot read the archive it just wrote"; exit 1; }
           cmp -s "$BW/ml.tsv" "$BW/mp.tsv" || { echo "::error::tags from the bundle-written archive differ from the mzML tags"; diff "$BW/ml.tsv" "$BW/mp.tsv" | head; exit 1; }
           [ "$(grep -c . "$BW/mp.tsv")" -gt 1 ] || { echo "::error::the bundle round trip produced no tags"; exit 1; }
@@ -1192,14 +1256,15 @@ jobs:
           # MIMALLOC_VERBOSE report.
           FASTAG_TIMING=1 MIMALLOC_VERBOSE=1 PATH="$CLEAN_PATH" "$GITHUB_WORKSPACE/dist/FASTag/FASTag.bat" \
             -in "$MZ" -out "$BW/mi.tsv" -threads 2 \
-            -fragment_tolerance 20 -fragment_tolerance_unit ppm -tolerance_by_analyzer off > "$BW/mi.log" 2>&1 \
+            -fragment_tolerance 20 -fragment_tolerance_unit ppm > "$BW/mi.log" 2>&1 \
             || { cat "$BW/mi.log"; echo "::error::the shipped bundle failed with MIMALLOC_VERBOSE=1"; exit 1; }
           grep -E "FASTAG_ALLOC|mimalloc: malloc" "$BW/mi.log"
           if ! grep -q "FASTAG_ALLOC allocator=mimalloc version=[0-9]* redirected=1" "$BW/mi.log" \
              || ! grep -q "mimalloc: malloc is redirected" "$BW/mi.log"; then
             cat "$BW/mi.log"; echo "::error::the shipped bundle does not redirect the CRT heap to mimalloc"; exit 1
           fi
-          # Same options as the ml.tsv run above (the example is ion trap since 1.15.7).
+          # Same options as the ml.tsv run above (the example is ion trap since 1.15.7; both at the default
+          # -tolerance_by_analyzer since the pin has OpenMS/OpenMS#10955).
           cmp -s "$BW/ml.tsv" "$BW/mi.tsv" || { echo "::error::bundle tags differ between runs"; exit 1; }
           # The vendor readers through the shipped bundle, without the job's
           # DOTNET_ROOT: the bundle's own dotnet/ must serve.
@@ -1710,10 +1775,13 @@ jobs:
       - *w07
       - *w08
       - *w09
+      - *w09r
       - *w10
       - *w10i
       - *w10u
       - *w11
+      - *w11v
+      - *w11r
       # A v* tag push does not re-run ctest when an earlier push or dispatch
       # run of this workflow with the SAME git tree and the same OpenMS
       # identity (step openms-id) passed the Test step of this job (ci.yml has
@@ -2349,7 +2417,7 @@ jobs:
           export FETCH_BUDGET=1200
           bash .github/scripts/fetch-artifact.sh "$RUN" release-candidate-manifest "$RUNNER_TEMP/m" 3 120
           M="$RUNNER_TEMP/m/manifest.json"
-          [ "$(sha256sum "$M" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected"; exit 1; }
+          [ "$(sha256sum < "$M" | cut -d' ' -f1)" = "$MSHA" ] || { echo "::error::the manifest is not the one job version selected"; exit 1; }
           tree=$(gh api "repos/$GH_REPO/git/commits/$GITHUB_SHA" --jq .tree.sha)
           wid=$(gh api "repos/$GH_REPO/actions/runs/$GITHUB_RUN_ID" --jq .workflow_id)
           python3 .github/scripts/rc-manifest.py verify "$M" --tree "$tree" --version "$V" --run-id "$RUN" \

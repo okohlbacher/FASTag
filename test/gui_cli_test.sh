@@ -506,8 +506,9 @@ fi
 # mzPeak: the export of the Ecoli fixture dumps the same peaks.
 run_in "$TMP/mzp" "$TMP/mzp.out" "$TMP/mzp.err" -in "$IN" -out tags.tsv -out_spectra e.mzpeak -threads 2
 if [ $RC = 0 ] && [ -s "$TMP/mzp/e.mzpeak" ]; then
-  # One tolerance on both sides: an archive written at OPENMS_REF has no filter
-  # strings before OpenMS/OpenMS#10955, so it is not read as ion trap.
+  # One tolerance on both sides: an archive written by an OpenMS without
+  # OpenMS/OpenMS#10955 (before FASTag's pin 8024a93964) has no filter strings,
+  # so it is not read as ion trap; off keeps the check valid for either.
   dump "$TMP/mzp/e.mzpeak" "${EIDS[3]}" "$TMP/mzp3.jsonl" -tolerance_by_analyzer off
   cmp -s <(val "$TMP/mzp3.jsonl.v" peaks) <(val "$TMP/mz3off.jsonl.v" peaks) || fail "(d) mzPeak dumps other peaks"
   # -out_spectra keeps only the spectra that carry a reported tag.

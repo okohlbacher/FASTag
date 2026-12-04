@@ -364,6 +364,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // stdout carries JSON lines only, sealed below as -stream seals its data
   // channel.
   const bool probe_mode = !getFlag_("stream") && !getStringOption_("probe_input").empty();
+  // 1.18 -qc_read: a GUI mode like -probe_input (TSV rows on the sealed stdout); -qc_merge writes files.
+  const bool qc_read_mode = !getFlag_("stream") && !getStringOption_("qc_read").empty();
+  const bool qc_merge_mode = !getFlag_("stream") && !getStringList_("qc_merge").empty();
 
   // 1.15.4: the shortlist recipe is the default of every tryptic shortlist run
   // (before, only -search_engine msfragger with -search_config_out took part of
@@ -391,7 +394,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (take("recon_missed_cleavages", "2")) recipe_int_["recon_missed_cleavages"] = 2;
     recipe_gapped_ = take("shortlist_gapped", "on");
     recipe_evalue_ = take("shortlist_max_evalue", "10");
-    if (!recipe_defaults_.empty())
+    // Not in the mzQC modes, which tag nothing: -qc_read's stdout is not sealed yet here.
+    if (!recipe_defaults_.empty() && !qc_read_mode && !qc_merge_mode)
       OPENMS_LOG_INFO << "Shortlist recipe defaults (doc/SHORTLIST.md): " << recipe_defaults_
                       << "; an option given on the command line or in an INI wins." << std::endl;
   }
@@ -406,11 +410,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     TOPPBase::setMaxNumberOfThreads(n);  // omp_set_num_threads, or a no-op without OpenMP
     // Not under -stream: this runs before stdout is rewired into the data
     // channel, and a log line there is a corrupt spectrum block.
-    if (!getFlag_("stream") && !probe_mode && !dump_mode && !data_paths_mode)
+    if (!getFlag_("stream") && !probe_mode && !dump_mode && !data_paths_mode && !qc_read_mode && !qc_merge_mode)
       OPENMS_LOG_INFO << "-threads 0: using " << n << " of " << cores << " logical cores." << std::endl;
   }
 
-  if (getFlag_("stream") || probe_mode || dump_mode || data_paths_mode)
+  if (getFlag_("stream") || probe_mode || dump_mode || data_paths_mode || qc_read_mode)
   {
     // stdout is the -stream DATA CHANNEL. OpenMS logs through thread-local
     // streams that do not follow a global reconfig, and TOPPBase prints its
@@ -424,7 +428,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
 #ifndef _WIN32
       if (data_fd >= 0 && !stream_data_) close(data_fd);
 #endif
-      OPENMS_LOG_ERROR << (getFlag_("stream") ? "-stream" : probe_mode ? "-probe_input" : dump_mode ? "-dump_spectrum" : "-data_paths")
+      OPENMS_LOG_ERROR << (getFlag_("stream") ? "-stream" : probe_mode ? "-probe_input" : dump_mode ? "-dump_spectrum"
+                           : qc_read_mode ? "-qc_read" : "-data_paths")
                        << ": cannot rewire stdout." << std::endl;
       return ILLEGAL_PARAMETERS;
     }
@@ -440,6 +445,34 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (probe_mode && dump_mode)
   {
     OPENMS_LOG_ERROR << "-probe_input and -dump_spectrum are separate modes; give one of them." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  // 1.18: the mzQC modes take no other mode and no run.
+  if (qc_read_mode || qc_merge_mode)
+  {
+    const char* self = qc_read_mode ? "-qc_read" : "-qc_merge";
+    if ((qc_read_mode && qc_merge_mode) || probe_mode || dump_mode || data_paths_mode)
+    {
+      OPENMS_LOG_ERROR << self << " is a mode of its own; give no other mode (-qc_read, -qc_merge, -probe_input, "
+                          "-dump_spectrum, -data_paths)." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    if (!getStringOption_("in").empty() || !getStringOption_("out").empty())
+    {
+      OPENMS_LOG_ERROR << self << " reads mzQC files and tags nothing: give no -in or -out." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    if (qc_read_mode && (!getStringOption_("qc_merge_out").empty() || !getStringOption_("qc_merge_tsv").empty()))
+    {
+      OPENMS_LOG_ERROR << "-qc_merge_out and -qc_merge_tsv need -qc_merge (the mzQC files to combine), not -qc_read."
+                       << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    return qc_read_mode ? qcReadMode_() : qcMergeMode_();
+  }
+  if (!qc_merge_mode && (!getStringOption_("qc_merge_out").empty() || !getStringOption_("qc_merge_tsv").empty()))
+  {
+    OPENMS_LOG_ERROR << "-qc_merge_out and -qc_merge_tsv need -qc_merge (the mzQC files to combine)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   if (probe_mode) return probeInputMode_();
@@ -636,6 +669,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"probe_input", nullptr},
         {"dump_spectrum", nullptr},
         {"data_paths", nullptr},
+        // ---- 1.18: -stream refusals ----
+        {"qc_read", nullptr},
+        {"qc_merge", nullptr},
+        {"qc_merge_out", nullptr},
+        {"qc_merge_tsv", nullptr},
         {"terminus", nullptr},  // the -terminus columns need the run's precursor hypotheses
     };
     // 1.13 item 15: the probe needs random access to the run.
@@ -1055,12 +1093,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return ILLEGAL_PARAMETERS;
   }
   // -recon_loc_detail (F5): the site-determining evidence and every tied
-  // site of each localized gap, two columns after loc_ties.
+  // site of each localized gap, and (F5 follow-up) the peptide's start in
+  // its protein: three columns after loc_ties.
   const bool recon_loc_detail = getFlag_("recon_loc_detail");
   if (recon_loc_detail && !recon_loc)
   {
     OPENMS_LOG_ERROR << "-recon_loc_detail requires -recon_localize (it adds "
                         "columns to its localization)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  // -recon_loc_neutral_loss (F5 follow-up): a phosphorylation gap's shifted
+  // ions also count after the H3PO4 loss, on S and T sites.
+  const bool recon_loc_nl = getFlag_("recon_loc_neutral_loss");
+  if (recon_loc_nl && !recon_loc)
+  {
+    OPENMS_LOG_ERROR << "-recon_loc_neutral_loss requires -recon_localize (it changes "
+                        "its localization)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   const std::string recon_id_out = getStringOption_("recon_id_out");
@@ -1419,6 +1467,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     recon.setModCandidates(std::move(cands));
     recon.setFixedTermMods(fixed_term_n, fixed_term_c);
     recon.setRecordTied(recon_loc_detail);  // F5: loc_sites only when written
+    // F5 follow-up: Phospho (Unimod 21, HO3P) and its H3PO4 loss.
+    if (recon_loc_nl) recon.setNeutralLoss(79.966331, 97.976896, "ST");
     recon.setSubstitutionTolerance(getDoubleOption_("recon_sub_tolerance"),
                                    getStringOption_("recon_sub_tolerance_unit") == "ppm");
     if (recon_ids_on)
@@ -3496,7 +3546,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     rtsv << "spectrum\ttag\tprotein\tpeptide\tpos\treversed\tnterm_match\tcterm_match"
             "\tdelta_mass\tregion\tdelta_interp"
          << (recon_loc ? "\tloc_site\tloc_score\tloc_ties" : "")
-         << (recon_loc_detail ? "\tloc_evidence\tloc_sites" : "") << "\n";
+         << (recon_loc_detail ? "\tloc_evidence\tloc_sites\tpep_start" : "") << "\n";
   }
 
 
@@ -4494,6 +4544,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                     res.rbuf += pl.peptide[static_cast<size_t>(j)];
                     FASTag::appendNum(res.rbuf, pl.loc_site + static_cast<size_t>(j - pl.loc_pos));
                   }
+                // pep_start (F5 follow-up): the peptide's first residue,
+                // 1-based in the protein, so loc_site - pep_start is the
+                // 0-based peptide index (as region) without the FASTA.
+                res.rbuf += '\t';
+                FASTag::appendNum(res.rbuf, pl.start + 1);
               }
             }
             res.rbuf += '\n';
@@ -7037,6 +7092,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // Thermo: the reader's run-level settings (instrument, analyzers,
         // the Thermo native-ID format MS:1000768).
         if (auto rs = vra->getExperimentalSettings()) es = *rs;
+      }
+      else if (bruker_in)
+      {
+        // Bruker .d / .d.zip: the settings BrukerTimsFile read from
+        // analysis.tdf (instrument, the Bruker TDF native-ID format
+        // MS:1002818). The path is no mzML: parsing it as one failed, and on
+        // Linux a .d directory threw std::ios_base::failure ("Is a
+        // directory"), which ended the run with exit 8.
+        es = exp.getExperimentalSettings();
       }
       else
       {

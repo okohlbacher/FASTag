@@ -6,7 +6,7 @@
 # 3.28: the floor .github/env/openms.yml (and so every CI and release build)
 # guarantees; README, BUILDING.md and BOM.md state the same.
 cmake_minimum_required(VERSION 3.28 FATAL_ERROR)
-project(FASTag VERSION 1.17.0 LANGUAGES CXX)
+project(FASTag VERSION 1.19.0 LANGUAGES CXX)
 # Policy CMP0155 (NEW from 3.28) would scan every C++23 source for module
 # imports, which needs clang-scan-deps beside clang; FASTag uses no modules.
 set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
@@ -102,7 +102,7 @@ set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
 # -label_format 3: SILAC from MS1 precursor pairs.
 set(FASTAG_CORE_SOURCES_SILAC3 src/SilacPairs.cpp)
 # ---- 1.16 QC: core sources ----
-set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp)
+set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp src/MzQCRead.cpp)
 # ---- subsumed tags and terminal anchors: core sources ----
 set(FASTAG_CORE_SOURCES_TERM src/Terminus.cpp)
 add_library(fastag_core STATIC ${FASTAG_CORE_SOURCES}
@@ -563,6 +563,16 @@ if(FASTAG_BUILD_TESTS)
                    $<TARGET_FILE:run_qc_test>
                    ${CMAKE_CURRENT_SOURCE_DIR}/ci-data)
   set_tests_properties(mzqc_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.18 -qc_read and -qc_merge (src/MzQCRead.h): the round trip to the TSV on every fixture, the merge, the
+  # refusals, and pymzqc on the merged files (test/mzqc_set_check.py). SKIPs against an OpenMS without
+  # MzQCFile::load.
+  add_test(NAME mzqc_read_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc_read_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc_set_check.py
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/mzqc-validator-requirements.txt
+                   ${CMAKE_CURRENT_SOURCE_DIR}/ci-data)
+  set_tests_properties(mzqc_read_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.12 P4: the shared run report section (src/RunMeta.h) is frozen here.
   add_executable(runmeta_test test/runmeta_test.cpp)
@@ -705,7 +715,7 @@ if(FASTAG_BUILD_TESTS)
 
   # Integration: -recon_id_out in mzid, idXML and mzTab holds what -recon_out
   # holds; .mzid is empty (0 bytes) without placements; with
-  # FASTAG_BASELINE_BIN all of it equals the baseline's (the pinned 1.16.6
+  # FASTAG_BASELINE_BIN all of it equals the baseline's (the pinned 1.18.1
   # release on the node gate; an older one through tools/baseline_compat.sh).
   add_test(NAME recon_ids_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/recon_ids_test.sh $<TARGET_FILE:FASTag>
@@ -715,7 +725,7 @@ if(FASTAG_BUILD_TESTS)
 
   # Baseline identity: every legacy output of this build equals the baseline
   # binary's on the fixtures, after date/version masking. Needs
-  # FASTAG_BASELINE_BIN (on the node gate: the pinned 1.16.6 release; any
+  # FASTAG_BASELINE_BIN (on the node gate: the pinned 1.18.1 release; any
   # release from 1.11.0 at the legacy defaults, tools/baseline_compat.sh, #178);
   # SKIPs without it.
   # buildtaxdb is compared too when FASTAG_BASELINE_BUILDTAXDB is set. With
@@ -1110,6 +1120,14 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/gui_third_party_notices.py)
   set_tests_properties(gui_notices_appimage_test PROPERTIES SKIP_RETURN_CODE 77)
 
+  # The macOS CLI bundle's .NET layout (tools/vendor_bundle.py
+  # --gatekeeper-layout): no real "*.App" directory above a quarantined dylib.
+  add_test(NAME vendor_bundle_gatekeeper_test
+           COMMAND bash -c "PY=\${FASTAG_PYTHON:-python3}; command -v \"\$PY\" >/dev/null || exit 77; exec \"\$PY\" \"\$0\" \"\$1\""
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/vendor_bundle_gatekeeper_test.py
+                   ${CMAKE_CURRENT_SOURCE_DIR}/tools/vendor_bundle.py)
+  set_tests_properties(vendor_bundle_gatekeeper_test PROPERTIES SKIP_RETURN_CODE 77)
+
   # mzPeak reader vs its own mzML twin. Needs a matched pair of real files, so
   # it SKIPs unless FASTAG_E2E_MZML and FASTAG_E2E_MZPEAK point at one.
   add_test(NAME mzpeak_e2e
@@ -1144,7 +1162,8 @@ if(FASTAG_BUILD_TESTS)
   # -tolerance_by_analyzer on with mzPeak input: an archive of the whole
   # fixture tags exactly as the mzML (ion-trap probe and window included).
   # SKIPs when the archive carries no analyzer (OpenMS without the mzPeak
-  # filter string, OpenMS/OpenMS#10955), after checking on == off there.
+  # filter string, OpenMS/OpenMS#10955, i.e. before FASTag's pin 8024a93964),
+  # after checking on == off there.
   add_test(NAME mzpeak_tolerance_by_analyzer
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/mzpeak_tolerance_by_analyzer.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML

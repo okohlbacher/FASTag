@@ -44,6 +44,17 @@ ck ".d native IDs: OpenMS's frame/scan/precursor" \
    "$(awk -F'\t' 'NR>1 && $1 !~ /^frame=[0-9]+ scan=[0-9]+ precursor=[0-9]+$/ {print "bad: " $1; exit}' "$W/d.tsv")" ""
 ck ".d spectra tagged" "$(awk -F'\t' 'NR>1 {print $1}' "$W/d.tsv" | sort -u | wc -l | tr -d ' ')" "164"
 
+# The PSM estimate classes a .d as timsTOF although its MS2 state no analyser (v2 held-out study, 2026-12-03:
+# every timsTOF run was n/a, unknown_analyser). v1 and v2 rows; nothing else in the QC report changes.
+"$BIN" -in "$FIX" -out "$W/q.tsv" "${A[@]}" -qc_out "$W/qc0.tsv" > /dev/null 2>&1
+"$BIN" -in "$FIX" -out "$W/q1.tsv" "${A[@]}" -qc_out "$W/qc1.tsv" -qc_psm_estimate > /dev/null 2>&1
+"$BIN" -in "$FIX" -out "$W/q2.tsv" "${A[@]}" -qc_out "$W/qc2.tsv" -qc_psm_estimate_v2 > /dev/null 2>&1
+qv() { awk -F'\t' -v k="$2" '$1 == "qc" && $2 == k { print $3 }' "$1"; }
+ck ".d PSM class (v1)" "$(qv "$W/qc1.tsv" psm_estimate_class)" "timsTOF"
+ck ".d PSM class (v2)" "$(qv "$W/qc2.tsv" psm_estimate_class)" "timsTOF"
+ck ".d PSM estimate is a number (v2)" "$(qv "$W/qc2.tsv" psm_estimate_unflagged | grep -cE '^[0-9.]+$')" "1"
+ck ".d other QC rows unchanged" "$(grep -v 'psm_estimate' "$W/qc2.tsv" | cmp -s - "$W/qc0.tsv" && echo same)" "same"
+
 # A trailing separator names the same run.
 "$BIN" -in "$FIX/" -out "$W/s.tsv" "${A[@]}" > /dev/null 2>&1
 ck "trailing / exit code" "$?" "0"
@@ -127,6 +138,22 @@ ck ".d qc start_timestamp" "$(qcv "$W/q.qc.tsv" start_timestamp)" "2022-02-25T16
 m=$(qcv "$W/q.qc.tsv" instrument_model); stated=yes
 case "$m" in n/a|MISSING|"") stated=no;; esac
 ck ".d qc instrument_model stated" "$stated" "yes"
+
+# -digest_out: the run metadata comes from the Bruker reader. Up to 1.18.1 the
+# report parsed the .d path as mzML for its header; on Linux that threw
+# std::ios_base::failure ("Is a directory") and the run exited 8.
+dgv() { awk -F'\t' -v s="$2" -v k="$3" '{ sub(/\r$/, "") } $1 == s && $2 == k { print $3; f = 1 } END { if (!f) print "MISSING" }' "$1"; }
+# The protease models: the source tree's data/digest unless FASTAG_DIGEST_DIR is set (a build that stages no data).
+FASTAG_DIGEST_DIR=${FASTAG_DIGEST_DIR:-$2/../../data/digest} \
+  "$BIN" -in "$FIX" -out "$W/dg.tsv" -digest_out "$W/dg.digest.tsv" "${A[@]}" > /dev/null 2> "$W/dg.err"
+ck ".d -digest_out exit code" "$?" "0"
+ck ".d -digest_out: tags unchanged" "$(cmp -s "$W/d.tsv" "$W/dg.tsv" && echo same)" "same"
+ck ".d -digest_out: no mzML header read" "$(grep -c 'could not read the run header' "$W/dg.err")" "0"
+ck ".d digest native_id_format (Bruker TDF)" "$(dgv "$W/dg.digest.tsv" meta native_id_format)" "MS:1002818"
+m=$(dgv "$W/dg.digest.tsv" meta instrument_model); stated=yes
+case "$m" in -|MISSING|"") stated=no;; esac
+ck ".d digest instrument_model stated" "$stated" "yes"
+ck ".d digest call reason" "$(dgv "$W/dg.digest.tsv" call reason)" "timstof"
 
 # A .d without analysis.tdf is not a timsTOF run.
 mkdir -p "$W/empty.d"

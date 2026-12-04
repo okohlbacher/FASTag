@@ -1,16 +1,221 @@
-# CI: the macOS fallback runner (mac-studio)
+# CI: the studio runner (mac-studio), the default for macOS
 
-FASTag's CI runs on GitHub-hosted runners. When GitHub has no macOS runner
-for us (jobs sit queued for hours, or a runner label is retired), the macOS
-jobs can run on the owner's Mac Studio instead: a self-hosted runner named
-`mac-studio` with the labels `self-hosted, macOS, ARM64, studio`. It is a
-fallback for CI checks only. Releases, release candidates, signing and
-notarization always stay on GitHub-hosted runners.
+FASTag's macOS jobs run on the owner's Mac Studio by default: a self-hosted
+runner named `mac-studio` with the labels `self-hosted, macOS, ARM64,
+studio` (owner decision 2026-12-03, "plug in the Studio Mac as default gh
+runner" and "move signing to studio as well"). That covers every macOS job
+of ci.yml (build with signing, notarization and the release candidate's
+macOS parts; ctest; cargo-warm), gui-matrix.yml (gui-replay, gui-webkit)
+and test-matrix.yml (an owner's dispatch). Linux and Windows stay
+GitHub-hosted.
 
-GitHub Actions has no automatic fallback between runners. You choose it per
-run, by hand or from a watch.
+## Switching
 
-## When and how
+- **Repository variable `MACOS_RUNNER`.** Unset or `studio`: the studio.
+  `github`: GitHub-hosted `macos-15` for every macOS job, as before 1.18.1.
+  `gh variable set MACOS_RUNNER --body github` switches back at once (the
+  next run reads it); `gh variable delete MACOS_RUNNER` returns to the
+  studio. Use it when the Studio is down: its jobs otherwise wait in the
+  queue (GitHub holds a self-hosted job up to 24 h).
+- **Dispatch input `macos_runner`** (ci.yml, gui-matrix.yml, test-matrix.yml):
+  `default` follows the variable; `github` or `studio` overrides it for that
+  run. An explicit `studio` that cannot be honoured (not the owner) fails
+  the run.
+- **What never runs there**, whatever the switch says: a fork's pull request,
+  any run that someone other than the owner started or re-ran (a bot such
+  as Dependabot, a collaborator), test-matrix's nightly schedule, windows.yml,
+  and promoted-smoke-macos (a tag's check of the promoted images on a clean
+  GitHub-hosted Mac). ci.yml's job `version` (step `mrunner`) and
+  gui-matrix.yml's job `plan` decide it and print the reason in the summary.
+- **The other way round**, when GitHub has macOS runners but the variable
+  says `github` and a run's macOS jobs got none: `tools/macos-fallback.sh`
+  (below) re-dispatches it with `macos_runner=studio`.
+
+## What makes it safe enough, and what remains
+
+1. **Who reaches it.** The workflows send a job there only for the owner's
+   own push (main, a v* tag), own pull request from this repository (the
+   pull request's author too, so an owner's label or reopen on someone
+   else's pull request does not bring its code here) or dispatch (actor and
+   triggering actor are the owner). The runner checks the same
+   again before the first step: its job-started hook
+   (`tools/studio-runner/job-started.sh`) refuses every other job (repository,
+   event push/pull_request/workflow_dispatch, actor, triggering actor,
+   sender, ci.yml/test-matrix.yml/gui-matrix.yml, the pull request's head
+   repository, `macos_runner` not `github`) and kills its Runner.Worker
+   (SIGKILL), so that no step of it runs, whatever YAML a branch or a fork
+   carries. Failing the hook alone is not a refusal: the probe run
+   47277854571 (2026-12-04, a workflow outside the allow-list) was DENIED
+   by the hook, and its `if: always()` and `if: failure()` steps then ran on
+   the studio. A TERM would be a cancel, and a cancelled job runs its
+   `always()` steps too.
+   **What remains:** the job reaches the runner before it is refused, so
+   GitHub assigns it there at all. On this public repository that takes the
+   owner's approval of a fork's run ("Require approval for all external
+   contributors", below), or a collaborator (there is none). An admission
+   boundary before assignment needs the owner: a runner group restricted to
+   selected workflows (organizations only, so the repository would move to
+   one), or just-in-time runners that a service on the studio registers
+   only for jobs it has checked (`workflow_job` webhook, `generate-jitconfig`).
+   Until the killing hook is deployed on the studio, approve no fork's run
+   whose pull request touches `.github/`.
+2. **Signing material** (ci.yml build-macos, steps "Import Apple Developer ID
+   cert ..." and "Delete signing keychain"):
+   - the certificate goes into a keychain in the job's `RUNNER_TEMP`, with a
+     random password generated in the step; the `.p12` is written with umask
+     077 and removed at once (also on failure);
+   - a job's keychain search list is not the account's: the runner's `.env`
+     sets `HOME=<runner>/home`, and with `Library/Preferences` there (the
+     job-started hook makes it) `security` keeps the "user" search list and
+     default keychain of every job in `<runner>/home`. The account's own list
+     (`login.keychain-db`, `System.keychain`), which Hermes uses, never sees
+     a job's keychain (checked on the Studio 2026-12-03 with a scratch HOME);
+   - that list and the default keychain are recorded before; the job
+     keychain and the System keychain go in front for the job; the default
+     keychain is changed only on a GitHub-hosted runner;
+   - the notarization credentials become a notarytool keychain profile in
+     that keychain (`NOTARY_PROFILE`, `NOTARY_KEYCHAIN`), so notarize.sh
+     passes no password on a command line (it has no such fallback; the
+     profile is made three times at most, then the job fails);
+   - no password is on any command line of the signing steps (every process
+     of the machine can read those with `ps`): `security` gets the keychain
+     and `.p12` passwords as commands on stdin (`security -i`), and
+     notarytool's prompt gets the app-specific password from `expect`, which
+     reads it from the environment. Left: Tauri's own notarization of the
+     app reads `APPLE_PASSWORD` from its environment and passes it on; an App
+     Store Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`,
+     `APPLE_API_KEY_PATH`, and `notarytool --key`) would remove the password
+     altogether (owner: a new key and secrets);
+   - Tauri gets no certificate on the studio (it would make a keychain of its
+     own in the user's account) and signs with the identity already in the
+     job keychain;
+   - the cleanup (`always()`) deletes the keychain and the notary files,
+     fails the job if the keychain file or the `.p12` is still there,
+     restores the search list and default keychain, and fails the job if
+     they differ from before;
+   - both hooks also take any keychain under the runner's folder out of the
+     runner's search list and away from its default keychain, and delete it,
+     so a cancelled job leaves nothing either.
+   - **One-time setup on the Studio (owner decision 2026-12-03):** Apple's
+     public Developer ID G2 intermediate (`.github/certs/DeveloperIDG2CA.cer`,
+     SHA-256 `f16cd3c54c7f83cea4bf1a3e6a0819c8aaa8e4a1528fd144715f350643d2df3a`)
+     is in `oliver`'s login keychain. codesign's trust evaluation takes
+     intermediates only from the account's own keychains (and the System
+     ones), never from the job keychain in `RUNNER_TEMP`, whatever the
+     search list or default keychain says: without it every signing fails
+     with "unable to build chain to self-signed root" and
+     errSecInternalComponent (`Trust evaluate failure: [leaf
+     MissingIntermediate]` in `log show`). GitHub's images carry it in the
+     System keychain. Check:
+     `security find-certificate -c "Developer ID Certification Authority" -Z ~/Library/Keychains/login.keychain-db`
+     (SHA-1 `5B45F61068B29FCC8FFFF1A7E99B78DA9E9C4635`). Remove (signing on
+     the Studio then fails): `security delete-certificate -Z 5B45F61068B29FCC8FFFF1A7E99B78DA9E9C4635 ~/Library/Keychains/login.keychain-db`.
+     With a dedicated runner user (point 7), import it into that user's
+     login keychain or, with sudo, into `/Library/Keychains/System.keychain`.
+   Check after a run, over ssh (the account's HOME): `security list-keychains`
+   still shows `login.keychain-db` and `System.keychain`, and
+   `ls ~/gh-runners/FASTag.noindex/_work/_temp/*.keychain-db` finds nothing.
+3. **Release scripts.** A release candidate may now contain studio builds:
+   `rc-manifest.py` records `self-hosted:mac-studio` and refuses any other
+   self-hosted runner; `release-candidate.sh` and `tested-tree.sh` accept
+   self-hosted jobs only with the label `studio` on the runner `mac-studio`.
+   The macOS deployment target is checked however new the Studio's macOS is
+   (`tools/macos_minos_check.py`, in "Assert the macOS deployment target" for
+   the CLI bundle and in the dmg step for the shipped app): every Mach-O, the
+   .NET runtime's included, targets `MACOS_MIN_VERSION` (13.4) or lower;
+   FASTag's own (`FASTag.bin`, the app's executable, the OpenMS libraries)
+   exactly 13.4; and the app's `LSMinimumSystemVersion` is 13.4.
+   **The SDK differs.** Studio builds link the CLI (`FASTag.bin`) and the app
+   executable (`fastag`) against the SDK of the Studio's Command Line Tools,
+   macOS 27.2, where GitHub's macos-15 image used 15.5 (`vtool -show-build`:
+   1.18.0 sdk 15.5; the studio dry run of #223, run 47106087569, sdk 27.2;
+   both minos 13.4, `LSMinimumSystemVersion` 13.4). The OpenMS libraries
+   keep 15.5: they are the pinned prebuilt install. The deployment target
+   still decides which macOS runs the binaries, but behaviour that Apple
+   keys on the linked SDK ("linked on or after") follows 27.2. A pinned SDK
+   needs the owner: install an Xcode or Command Line Tools package with the
+   wanted SDK (Xcode 16.4 ships macOS 15.5; `sudo xcode-select -s` or
+   `DEVELOPER_DIR=/Applications/Xcode_16.4.app/Contents/Developer` for the
+   runner's `.env`), or point the builds at an extracted
+   `MacOSX15.5.sdk` with `SDKROOT` (CMake `CMAKE_OSX_SYSROOT`, cargo's
+   `SDKROOT`); either is a deliberate change of the release toolchain.
+4. **Caches.** The studio restores GitHub caches and saves the OpenMS
+   install like a GitHub-hosted runner ("Save OpenMS": `runner.name ==
+   'mac-studio'`), so that after a pin move main's studio build is the macOS
+   install to pin ("OpenMS install not pinned" on the main push, as for the
+   other legs; the tree= of the job whose save won). A restored install is
+   still used only when its digest is pinned. The micromamba environment is
+   not cached from the studio (`runner.environment == 'github-hosted'`). A
+   cache miss of a pinned install fetches the pinned prebuilt OpenMS
+   (`.github/env/openms-prebuilt.sha256`), so build and test jobs on the
+   studio use the same pinned install and the release candidate's check
+   "The shipped CLIs were built against the tested OpenMS" holds. Cargo's
+   cache key carries `ImageOS`, unset on the studio, so the studio's cargo
+   caches and GitHub-hosted ones never mix.
+   **Building OpenMS on the studio.** The studio has a stale
+   `/Library/Frameworks/libcurl.framework` (curl 7.61.1). CMake looks in
+   framework folders FIRST by default and found it before the conda env's
+   curl; OpenMS 685e0290 needs curl >= 7.66 and its configure failed (main
+   push 47198530851). The macOS OpenMS build loads
+   `.github/scripts/macos-find-framework-last.cmake` (`CMAKE_FIND_FRAMEWORK
+   LAST`) through `CMAKE_TOOLCHAIN_FILE`, and FASTag's Configure passes the
+   same; the recipe (`build-openms.sh`) and so the cache keys and pins stay
+   unchanged. /Library/Frameworks on the studio is left as it is.
+5. **One runner.** Jobs on the studio run one after another. No macOS job
+   waits for another run while holding the runner: gui-matrix.yml's
+   gui-replay waits for its ci.yml build in job `cli-ready` on Linux first
+   (`CLI_FIND_ONLY` in `tools/fetch_test_cli.sh`) and then tests exactly the
+   run cli-ready named (`CLI_RUN_ID`, checked again). ci.yml's
+   cancel-in-progress still cancels a superseded run's queued jobs.
+   **What a test job executes.** test-matrix.yml and gui-matrix.yml run a CLI
+   that `tools/fetch_test_cli.sh` downloads from an earlier run. It takes only
+   trusted producers: a run of this repository's own branches that the owner
+   started and (re-)ran, of a push, a dispatch or the owner's pull request; or
+   the run of exactly the commit `CLI_SHA` (on the studio also from this
+   repository). A contributor's or a fork's green artifact of the same branch
+   name is skipped, and the dispatched ref reaches the shell only as data.
+6. **Residual risk: one user account.** Jobs run as the Studio's user
+   `oliver`, the account that also runs Hermes (with its WhatsApp gateway),
+   Ollama and the Orca server. Every process of that account can read
+   another's environment (`ps -E`), memory and files while a job runs: the
+   signing certificate's private key in the unlocked job keychain, the
+   notarization password (Tauri still passes `APPLE_PASSWORD` to notarytool
+   on its command line while it notarizes the app), and the job's
+   `GITHUB_TOKEN`. In the other direction an admitted job can read
+   `~/.hermes/.env` and `~/.ssh` and can rewrite the hooks and toolchains.
+   Other repositories' runners on the Studio run as the same user too, and a
+   concurrent change of the keychain search list by one of them can be
+   undone by FASTag's restore. The gate and "only the owner's own code"
+   are what make this acceptable (the repository has no other
+   collaborator; with one, a commit they push to the owner's pull request
+   branch would run here at the owner's next push or label, and a dispatch
+   runs whatever the chosen ref holds); a compromised dependency in an admitted
+   job, or a prompt injection that makes Hermes read a job's process, breaks
+   it.
+7. **The upgrade path** (needs sudo, so the owner): a dedicated macOS user
+   for the runner (`sudo sysadminctl -addUser ghrunner ...`), the runner
+   folder owned by it and moved out of `~oliver`, the service as a
+   LaunchDaemon with `UserName ghrunner` (`sudo ./svc.sh install ghrunner`
+   from a fresh `config.sh`), no read access to `/Users/oliver`
+   (`chmod 700`), and the hooks and `.env` re-deployed there. A LaunchDaemon
+   also starts after a reboot without a login (see below). Then signing
+   material and Hermes no longer share an account.
+
+Keep the repository setting **Settings > Actions > Fork pull request
+workflows** at "Require approval for all external contributors" as a
+second line.
+
+## When the Studio is down
+
+The runner is a LaunchAgent of `oliver` (`RunAtLoad`): it starts when that
+user logs in. FileVault is on and there is no automatic login, so after a
+reboot or power cut (`autorestart` is 0) nothing runs until someone logs in
+at the console, the same as Hermes (mac-studio skill). Switch to GitHub
+(`gh variable set MACOS_RUNNER --body github`) and re-run the waiting runs;
+switch back when the runner shows online (`./svc.sh status` on the Studio,
+or Settings > Actions > Runners).
+
+## tools/macos-fallback.sh (with MACOS_RUNNER=github)
 
 Use it when a run's macOS jobs have waited 20 minutes or more without a
 runner, or were cancelled or failed before a single step ran:
@@ -27,17 +232,17 @@ dispatches the same workflow on the same branch with `macos_runner=studio`.
 A dispatched run keeps its other inputs, which the run kept as its
 `dispatch-inputs` artifact. Add or change inputs with `-f key=value`. Use
 `--force` to dispatch when nothing is stuck, and `--min-queued M` to change
-the 20 minutes. It refuses:
+the 20 minutes. It still refuses, as it did while the studio was only a fallback (stricter
+than the workflows now are):
 
 - forks' code (a pull request from a fork);
 - tags;
-- `main`: a run there writes artifacts and caches in main's scope, which
-  nightly tests and tag builds read. Push a branch at main's head
-  (`git push origin <sha>:refs/heads/studio/main`) and dispatch that
-  branch instead;
+- `main` (push a branch at main's head,
+  `git push origin <sha>:refs/heads/studio/main`, and dispatch that branch);
 - users other than the owner;
 - ci.yml release inputs (`gui_dry_run`, `gui_full_payload`, `tap_dry_run`,
-  `promote_to`, `force_rebuild`, `pair`).
+  `promote_to`, `force_rebuild`, `pair`); dispatch those by hand with
+  `-f macos_runner=studio`.
 
 A pull request's run tested the merge with main. The dispatch tests the
 branch as it is now, and the tool says so when the two differ.
@@ -60,88 +265,6 @@ until tools/macos-fallback.sh <run-id>; do [ $? = 3 ] || break; sleep 300; done
 Exit status 3 means nothing is stuck yet. Exit status 4 means the run has
 finished with nothing to fall back for, and the loop ends there.
 
-## What runs on the Studio
-
-| Workflow | On the Studio with `macos_runner=studio` | Still GitHub-hosted |
-|---|---|---|
-| ci.yml | `macos-arm64 build (studio)` (job build-macos-studio): build-macos's steps up to and including the portable bundle and its checks; `macos-arm64 (studio)` (job test-macos-studio): ctest | Linux and Windows jobs, every signing, app, release and promotion job |
-| test-matrix.yml | `cli (macos-arm64) (studio)` | the other platforms, coverage |
-| gui-matrix.yml | `gui-replay (studio)`, with Playwright limited to 2 workers | Linux, Windows, coverage |
-
-A studio build is unsigned and only a CI result. A tag never promotes it,
-and a tag's test reuse never counts it.
-
-## Why fork code and secrets never reach it
-
-1. **Workflows.** A job targets the Studio's labels only when
-   `github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio'`.
-   Pull requests, pushes, tags and schedules always get GitHub-hosted macOS.
-   ci.yml's `version` job also refuses a studio dispatch in these cases:
-   - when someone other than the repository owner starts or re-runs it;
-   - on a ref that isn't a branch, or on `main`;
-   - together with any release input.
-2. **The runner itself.** Its job-started hook
-   (`tools/studio-runner/job-started.sh`) fails every job before its first
-   step unless all of these hold:
-   - the event is `workflow_dispatch` in okohlbacher/FASTag;
-   - okohlbacher started it, triggered it and sent it;
-   - the workflow is ci.yml, test-matrix.yml or gui-matrix.yml, on a branch
-     other than `main`;
-   - the payload carries `macos_runner=studio`.
-
-   The workflow YAML that a branch or a fork carries doesn't matter. A fork
-   PR that rewrites `runs-on` to the Studio's labels is refused there
-   without running a single step.
-3. **Secrets.** A runner receives the secrets that its job names. The jobs
-   that can reach the Studio name none. build-macos holds the signing and
-   notarization steps and always runs on GitHub-hosted legs (`macos_legs`).
-   build-macos-studio reuses only the anchored steps that name no secret.
-4. **Promotion.** These checks refuse self-hosted builds:
-   - `rc-manifest.py` records each part's runner (`--runner`), and merge and
-     verify refuse any file that wasn't built on a GitHub-hosted runner;
-   - `release-candidate.sh` skips any run with a job on a self-hosted runner
-     (from the API, in all attempts);
-   - `tested-tree.sh` ignores jobs on self-hosted runners;
-   - `RC_CANDIDATE` and the `release candidate` job are off on a studio
-     dispatch.
-5. **Caches.** A self-hosted job writes no GitHub cache: the micromamba
-   environment, the pip cache and the OpenMS install are saved only from
-   GitHub-hosted runners. A tag build therefore can't restore anything that
-   the Studio wrote.
-
-`.github/scripts/tests/studio_runner_test.sh` holds the workflow files to
-points 1 to 4 on every pull request. Examples of what it catches: a secret
-added to a shared step that a studio job uses, a new self-hosted label, or a
-`pull_request_target` trigger.
-
-What remains, all of it after a job has been admitted:
-
-- **One user.** Jobs run as the Studio's user `oliver`, the same account that
-  runs Hermes, Ollama and the Orca server. The redirected HOME doesn't stop
-  absolute paths, so an admitted job can read `~/.hermes/.env` and `~/.ssh`.
-  It can also rewrite the gate itself (`hooks/`, `.env`), the cached
-  actions and the toolchains, which persist between jobs. The only things
-  that make this safe are the gate and "only the owner dispatches code the
-  owner has read". A compromised dependency in an admitted job breaks it.
-- **The remedy** needs sudo: a dedicated runner user with no access to
-  oliver's files (see the setup log, output/ci-studio-runner/SETUP.md).
-- **Cache writes.** Every job that can run on the Studio has
-  `cache-mode: read`. GitHub then gives it a read-only cache token, so even
-  its own code can't save a cache that a later GitHub-hosted run of the
-  same branch (a release candidate) would restore. A studio run is also
-  never on main.
-- **Downloads before the gate.** The runner downloads and extracts the
-  job's actions before the gate runs, but executes none of them. A refused
-  job therefore costs a download and runs nothing.
-- **Artifacts.** A studio run's bundle can become "the newest green ci.yml
-  run" that a test-matrix or gui-matrix dispatch of that branch tests
-  (tools/fetch_test_cli.sh). That run is test-only. Tags and pull requests
-  use their own commit's push or pull_request run.
-
-Keep the repository setting **Settings > Actions > Fork pull request
-workflows** at "Require approval for all external contributors" as a
-second line.
-
 ## The runner on the Studio
 
 - **Location.** `~/gh-runners/FASTag.noindex` on the Studio (`ssh oliver@100.94.67.26`;
@@ -154,9 +277,14 @@ second line.
 - **Service.** LaunchAgent
   `~/Library/LaunchAgents/actions.runner.okohlbacher-FASTag.mac-studio.plist`,
   from `tools/studio-runner/actions.runner.plist.template`. It runs as
-  `oliver` with `ProcessType Background` (as `taskpolicy -b`: efficiency
-  cores, throttled I/O), `Nice 10` and low-priority I/O. Every job inherits
-  these settings, so Hermes, Ollama and the Orca server keep priority. One
+  `oliver` with `ProcessType Standard`, `Nice 10` and low-priority I/O.
+  Every job inherits these settings: it may use every core, and Hermes,
+  Ollama and the Orca server (nice 0) still get the CPU first whenever they
+  want it. Until 2026-12-04 it was `ProcessType Background` (as
+  `taskpolicy -b`), which confines every job to the M3 Ultra's 8 efficiency
+  cores: a single-threaded loop took 3.5 s there against 0.69 s at Standard,
+  nice 10 (with the studio's load at 36), and the studio's macOS build and
+  test jobs ran 2.5 to 3 times longer than on a GitHub-hosted macos-15. One
   runner runs one job at a time.
 - **Job environment** (`.env`; the runner reads it literally, so the paths
   are absolute, `/Users/oliver/gh-runners/FASTag.noindex/...`):
@@ -176,8 +304,21 @@ second line.
   `<runner>/shims:<runner>/home/.cargo/bin:/Users/oliver/gh-runners/bin:/usr/bin:/bin:/usr/sbin:/sbin`.
 - **Shims.** `shims/brew` (`tools/studio-runner/brew`) confirms preinstalled
   formulae and refuses any change to the owner's Homebrew; Ollama is a
-  Homebrew formula there. `shims/dylibbundler` and `shims/zstd` link to
-  Homebrew.
+  Homebrew formula there. `shims/dylibbundler`, `shims/zstd`,
+  `shims/zstdmt` and `shims/unzstd` link to Homebrew. actions/cache on macOS
+  compresses with `zstdmt` whenever `zstd` is on PATH and restores with
+  `unzstd`: without `zstdmt` every cache save fails, which actions/cache
+  reports only as a warning (a main push now fails on it, step "OpenMS cache
+  saved"); without `unzstd` every restore fails and the job builds OpenMS
+  again.
+- **`.path` drifts.** The listener reads `.path` when it starts; `env.sh`
+  (run by `config.sh`, or by hand from an ssh shell) rewrites it with the
+  calling shell's PATH. On 2026-12-04 the file held an ssh login PATH
+  (`~/.local/bin:/opt/homebrew/bin:...`: no shims, no cargo) while the
+  running listener still had the documented one, so the next restart would
+  have dropped cargo (the desktop app's build) and the brew shim. Restored
+  that day; the Studio preflight (below) compares both with the documented
+  value.
 - **Hooks.**
   - Job-started: the gate above, then it empties the workspace and resets the
     job HOME's micromamba environments and shell init files. The workspace
@@ -200,7 +341,10 @@ second line.
 
   The jobs fetch the rest themselves:
   - micromamba and the conda environment (`.github/env/openms.yml`);
-  - .NET (dotnet-install into `RUNNER_TEMP`, pinned in ci.yml);
+  - .NET (Microsoft's SDK/runtime archive into `RUNNER_TEMP`, the version in
+    ci.yml and windows.yml, the archive's SHA-512 in `.github/env/dotnet.sha512`:
+    `.github/scripts/dotnet-fetch.sh`; job `OpenMS pins` checks that every
+    archive the workflows install is pinned);
   - Node (setup-node);
   - Playwright's browsers (into the job HOME's cache).
 
@@ -230,3 +374,230 @@ registration token (`.../runners/registration-token`), run
 and write back `.env` and `.path`, because config.sh rewrites them. Then run
 `GITHUB_ACTIONS_RUNNER_SERVICE_TEMPLATE=$PWD/actions.runner.plist.template ./svc.sh install`
 and `./svc.sh start`.
+
+## The Studio preflight (tools/studio-preflight.sh)
+
+Fix a Studio problem over ssh in minutes instead of a CI round trip (owner,
+2026-12-04: "use remote ssh access to the Studio to fix issues before you do
+a full CI runner build"). From the laptop:
+
+```bash
+tools/studio-preflight.sh start [--ref REF] [--keep-going]   # prints the run's id
+tools/studio-preflight.sh status [ID]   # exit 0 PASS, 1 FAIL, 3 running (for a job-watch)
+tools/studio-preflight.sh wait [ID]
+tools/studio-preflight.sh fetch ID DIR  # summary.tsv, logs/, driver.log
+tools/studio-preflight.sh clean ID      # moves the run to the to-delete folder
+```
+
+It replays ci.yml's macOS jobs at REF (default HEAD, a committed tree) on
+the Studio, outside the runner, in `~/gh-runners/FASTag-preflight.noindex/runs/<id>`
+(and `cache/`: conda packages and the OpenMS installs it saved). Nothing is
+copied by hand: `tools/studio-preflight/plan.py` reads build-macos and
+test-macos from the workflow, and `driver.py` runs their `run:` scripts with
+the same shells, `if:` conditions and environment (its own evaluator of
+GitHub's expressions; `.github/scripts/tests/studio_preflight_test.sh` fails
+a pull request whose macOS steps use an expression it lacks). What a job of
+the runner would see: HOME a scratch `home/` with `Library/Preferences`,
+the running listener's PATH, the runner's `.env`, a copy of its pristine
+Python as `STUDIO_PYTHON`, its rustup and node read only, `/tmp` paths of
+the steps redirected into the run's `tmp/`. Steps and their results
+(PASS/FAIL/skip, seconds) go to `summary.tsv`, grouped:
+
+1. **runner config**: listener running; `.path` and the listener's PATH as
+   documented; zstd, zstdmt, unzstd, dylibbundler, the brew shim, cargo and
+   rustc on the job PATH; `/usr/bin/jq`; hooks deployed equal to the tree's;
+   `.env` HOME; STUDIO_PYTHON 3.12; the LaunchAgent's ProcessType; Apple's
+   Developer ID G2 intermediate in the account's login keychain and its
+   chain to Apple's root (read only); free disk;
+2. **conda env**: setup-micromamba's create from `.github/env/openms.yml`
+   with the leg's compilers;
+3. **OpenMS**: the cache key, a restore from the preflight's cache, the pin
+   check, the pinned prebuilt (by its public download URL; `gh api` needs a
+   token), else the source build with `build-openms.sh` and the
+   `macos-find-framework-last.cmake` toolchain file (the curl framework
+   problem), the install check and identity record; "Save OpenMS" runs
+   actions/cache's own command lines (`tar --posix ... --use-compress-program
+   zstdmt --long=30`, restore with `unzstd --long=30`) with the job PATH and
+   compares the tree digests (the zstdmt problem). An install the preflight
+   saved itself counts as pinned for the next preflight only, so a second
+   run skips the hour of OpenMS while its key is not pinned yet;
+4. **FASTag build** and **ctest**: configure, the OpenMP check, build, the
+   vendor reads and mzPeak smoke, then test-macos's configure, build and
+   `ctest` with the required-test checks;
+5. **bundle** and **minos**: dylibbundler, the `--gatekeeper-layout` vendor
+   bundle, the deployment-target and architecture asserts, the portability
+   guard and the mzPeak validator;
+6. **signing**: a throwaway self-signed code-signing identity (made at the
+   start, never in a keychain of the account) through the workflow's own
+   import step into a job keychain, the codesign of the bundle (without
+   `--options runtime`: a self-signed identity has no Team ID, and the
+   hardened runtime's library validation then refuses every dylib) and the
+   signed CLI's .raw read, the keychain clean-up step; then the account's
+   search list and default keychain must equal what they were before, and
+   no job keychain may be left;
+7. **desktop app**: npm ci, the notices, `npm run tauri build` signed with
+   the throwaway identity and `APPLE_CERTIFICATE` empty (the Tauri
+   "failed to import keychain certificate" problem), the ULMO dmg, its
+   licence, mounting it and the app's self-test.
+
+Not covered, because they need Apple or the real secrets: notarization,
+stapling (`xcrun notarytool`/`stapler` print "skipped"), the Developer ID
+signature itself and Gatekeeper's assessment of it, the taxonomy embed of a
+full-payload candidate, and the upload of anything. The preflight never
+touches the runner's folder (it reads it), its keychains, Hermes or the
+other runners, and refuses to start while the FASTag runner has a job (the
+runners API, else the hook log); a job that starts meanwhile is noted in
+`driver.log`. It runs at nice 10 like the runner, at the standard process
+type.
+
+**Policy.** A pull request that changes the macOS build steps of ci.yml or
+gui-matrix.yml, the OpenMS pin or recipe (`OPENMS_REF`, `.github/env/`,
+`.github/scripts/build-openms*.sh`, `macos-find-framework-last.cmake`) or
+the Studio runner's set-up (`tools/studio-runner/`, the runner's folder,
+its LaunchAgent) runs the Studio preflight on its head first and pastes its
+summary (`tools/studio-preflight.sh status ID`) into the pull request. The
+release session runs it on the release branch before dispatching the
+candidates. A runner change on the Studio itself (the hooks, `.env`,
+`.path`, shims, the LaunchAgent) is made only while the runner is idle, and
+followed by a preflight.
+
+## Release preflight (tools/release-preflight.sh)
+
+What failed release revisions late (1.18.0: four candidate rounds, an
+unpublished tag) is checked on the laptop in seconds, before candidates are
+dispatched:
+
+```bash
+tools/release-preflight.sh 1.19.0 release/1.19.0              # before dispatching
+tools/release-preflight.sh --dispatch 1.19.0 release/1.19.0   # the checks, then both candidates
+tools/release-preflight.sh --candidates 1.19.0 release/1.19.0 # before tagging
+```
+
+- the commit is pushed and contains `origin/main`, so the release pull
+  request's merge commit has the candidates' tree and the tag promotes them;
+- the version in every release file (the files of cmake/version-guard.cmake,
+  and params.generated.json's `-version`), CHANGELOG.md's first section
+  `## VERSION (date)` (no `Unreleased` above it) and the citation metadata
+  (`tools/check_citation_metadata.py`);
+- every OpenMS cache key pinned (`openms-pins.py` without `--base`, the
+  strict mode; 1.18.0's first candidate) and its prebuilt install
+  downloadable from `deps-openms-<8 hex>`;
+- the GUI oracle (`node --test gui/e2e-real/oracle.test.mjs`; 1.18.0's
+  third candidate);
+- the last Studio preflight of this commit passed (a warning when there is
+  none).
+
+**Dispatch both candidates with the full payload.** `--dispatch` runs
+`gh workflow run ci.yml ... -f gui_dry_run=true -f gui_full_payload=true`
+and the same for windows.yml. Only a full-payload dispatch has a "release
+candidate" job, and only a candidate lets the tag promote instead of
+rebuilding. Every Windows tag from 1.16.9 to 1.18.1 rebuilt its installer
+(job "release version": no candidate of the tag's tree), because windows.yml
+was dispatched with `gui_dry_run` only (1.17.0, 1.18.x) or its candidate's
+tree was not the tag's (1.16.9). That costs the tag run about 19 of its 20
+minutes, and the publisher waits for it ("windows.yml release gates", 19.5
+minutes on v1.18.1). It is also how 1.18.0 failed: its Windows tag build
+used an OpenMS that no candidate had tested.
+`--candidates` confirms both before the tag.
+
+# CI: the OpenMS pin
+
+FASTag builds against one OpenMS commit, `OPENMS_REF` in `ci.yml` and `windows.yml` (the two move in lockstep).
+It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of the mzQC reader
+(OpenMS/OpenMS#11039, squash-merged 2026-12-03), not a later develop commit. FASTag 1.18.0 and 1.18.1 were built on
+`8024a93964`, that pull request's head before its last commit (an MSVC C4100 build fix) plus develop `db4a504491`
+(owner decision 2026-12-02: build on the pull request's head; do not wait for the upstream merge).
+
+- **Fetching it.** The commit is fetched from OpenMS/OpenMS itself, by SHA (`git fetch --depth 1 origin
+  $OPENMS_REF`). If that fetch is refused, the checkout step fetches develop shallow and deepens it until the commit
+  is there. `OPENMS_PR` is "" for a develop commit; for a pin on an open pull request's head (as 8024a93964 was) it
+  holds the pull request's number and the fallback fetches `refs/pull/$OPENMS_PR/head` instead, so a moved head
+  fails loudly instead of building other code. A local or cluster build does the same (BUILDING.md, "OpenMS at the
+  pinned commit").
+- **Cache and prebuilt installs.** The OpenMS cache key holds `OPENMS_REF`; a new pin builds OpenMS from source
+  once per leg (about an hour). Until the new installs are pinned in `.github/env/openms-prebuilt.sha256`, every
+  job discards the restored cache and builds OpenMS itself, and source builds are not bit-identical: a release
+  candidate then fails "The shipped CLIs were built against the tested OpenMS" (1.18.0). After the first main push
+  on a new pin, pin per leg the tree digest of the install main's cache holds: the `tree=` of the job whose step
+  "Save OpenMS" says "Cache saved" (the build job's "OpenMS install not pinned" notice is that digest only when
+  its own save won). Later cold caches then take the prebuilt install.
+- **The pin check.** On every pull request, ci.yml's job `OpenMS pins` (`.github/scripts/openms-pins.py`) computes
+  each OpenMS cache key the way the workflows do (each step "OpenMS cache key", ci.yml's build legs, `hashFiles`
+  over CRLF line endings for Windows unless `.gitattributes` keeps the file LF) and looks for its line in
+  `.github/env/openms-prebuilt.sha256`. A key that is new in the pull request (it moves `OPENMS_REF`,
+  `.github/env/openms.yml` or a recipe) and has no line gets a warning: it cannot be pinned before main has built
+  it. It fails when:
+  - a key the base already had is still unpinned, so a forgotten follow-up shows on the next pull request instead
+    of in a release candidate;
+  - the pull request adds a pin for a key that is new in it (that digest cannot be main's);
+  - a key has two lines (openms-prebuilt.sh takes the first);
+  - `OPENMS_REF` differs between ci.yml and windows.yml. Tests: `.github/scripts/tests/openms_pins_test.sh`.
+
+  A release checks strictly, before anything is built: job `version` of ci.yml and windows.yml runs
+  `openms-pins.py` without `--base` on a v* tag, a release candidate dispatch (`gui_dry_run` with
+  `gui_full_payload`), a promotion dry run (`promote_to`) and windows.yml's `release_tag`, and any unpinned key
+  stops the run there (1.18.0 failed at its candidate instead). On a main push, where the new pins are made,
+  job `OpenMS pins` runs the same check with `--warn`: warnings only. So after a pin move, cut no tag and
+  dispatch no candidate until the follow-up pull request with the pins has merged.
+- **Filling the pins after the first main run.** The pull request that moves the key merges with warnings. Then,
+  once main's push runs of ci.yml (linux-x64, linux-arm64, macos-arm64) and windows.yml (windows-x64) have built
+  OpenMS:
+  1. For each leg, open main's push run and find the job whose step "Save OpenMS" logged `Cache saved with key:
+     <key>`. Where two jobs of a leg built OpenMS (a test and a build job), only one save wins; the other logs
+     "Unable to reserve cache ... another job may be creating this cache". Never take the digest of the loser.
+  2. In that job, step "Record the OpenMS identity" logged `tree=<64 hex>`. The pin line is `<tree>  <key>`
+     (two spaces). When the winner is the build job, its "OpenMS install not pinned" notice prints the same line.
+     For example: `gh run view <run> --job <job> --log | grep -E 'tree=|Cache saved|Unable to reserve'`.
+  3. Add the four lines in one pull request; its `OpenMS pins` job passes when every key is pinned. 1.18.0's
+     pins: commit 7b48404e (main run 46987422299) and, for Windows, main run 46987422230, job "windows-x64 build".
+     685e029019's: Linux from main run 47198530851 (jobs "linux-x64" and "linux-arm64"), Windows from 47198530917
+     ("windows-x64 build"), both at aa664c91; macOS from 47274146965 ("macos-arm64 build") at 72e0cf02, after the
+     Studio's OpenMS build was fixed (#231). `gh run view --log` needs a finished run; for a job of a running one,
+     `gh api --allow-escape-sequences repos/<owner>/<repo>/actions/jobs/<job>/logs`.
+  A main push fails when its own OpenMS cache save did not land (step "OpenMS cache saved": the key must be in
+  main's cache within 20 minutes, then the runner's cache action must find it, lookup only): actions/cache only
+  warns on a failed save, and a green main run without the cache entry leaves the pin step above nothing to
+  read.
+  The next main push then uploads the pinned installs to the deps release (`deps-openms-<8 hex>`), and every later
+  job restores or fetches them instead of compiling OpenMS (about an hour; 90 minutes on Windows).
+- **Moving the pin.** Change `OPENMS_REF` in both workflows, BUILDING.md, README and BOM.md. The comment of
+  `.github/env/openms.yml` names the OpenMS builds its library set was used for; it changes only with the file's
+  dependencies, because the file's hash is part of the cache key. Rebuild the cluster install
+  (`/ceph/ibmi/abi/oliver/opt/openms-develop-<sha>-vendor`, recipe `.github/scripts/build-openms.sh` with the env
+  `fastag-omsdev`) and run the identity gate (`tools/gate_job.sh`, and `tools/baseline_identity_gate.sh` against the
+  same FASTag source on the old pin). The move from 8024a93964 to 685e029019 (#11039 merged; the cluster was
+  unreachable) ran the gate on a Mac: FASTag main on OpenMS 8024a93964 against the same source on 685e029019, both
+  OpenMS built alike, the full ctest with `FASTAG_BASELINE_REQUIRED=1`. Outputs were identical except the OpenMS
+  version in an mzPeak archive's `mzpeak_index.json`, which every pin move changes. Its pins are in the follow-up
+  pull request after main's first push on 685e029019.
+
+# CI: GUI checks on pull requests
+
+gui-matrix.yml's full matrix (real-output replay on macOS, the real app on Linux and Windows, the coverage report)
+runs on a feature-release tag, on a pull request labelled `gui-full-test`, and on dispatch. In 1.18.0 two failures
+surfaced only in the release candidate's matrix: a new output option (#217) without an entry in
+`gui/e2e-real/oracle.mjs`, and a keyboard spec (#210) that needs Option-Tab in WebKit on macOS.
+
+So an unlabelled pull request runs gui-matrix's **mode pr** when it touches the GUI's parameter manifest, views or
+specs (`gui/src/`, `gui/e2e-real/`, `gui/e2e-web/`, `gui/src-tauri/src/`, the lock file), where the CLI declares its
+options (`src/*Options*`, `src/CliParam.h`, `src/FASTagTool.h`), the OpenMS pin (`.github/env/`, `OPENMS_REF` or
+`OPENMS_PR` in ci.yml or windows.yml) or the checks themselves (`.github/scripts/gui-paths.sh` has the list). Job
+`plan` decides it in seconds from the git diff; other pull requests run nothing else, and their merge gate stays
+one green build. Mode pr runs:
+
+- **gui-linux**, as in the full matrix: the debug app with the pull request's own portable linux-x64 CLI, taken as
+  soon as ci.yml's build job has uploaded it (`CLI_WAIT=artifact` in `tools/fetch_test_cli.sh`), not after the
+  whole run, plus the oracle test (#217's failure).
+- **gui-webkit (macOS, pull request)**: the oracle test and the e2e suite in WebKit only, on the e2e build, with
+  no CLI and no replay (#210's failure). One macOS job of about 15 minutes, on the studio for the owner's own pull
+  requests, on GitHub-hosted macos-15 for a fork's.
+
+No Windows job, no replay, no coverage report: the tag's full matrix keeps them. As with a labelled pull
+request, adding or removing any label starts a new gui-matrix run that cancels the one in flight (one concurrency
+group per pull request), so label a GUI pull request before its checks start, or expect them to restart. A label `gui-full-test` on the pull
+request runs the full matrix instead.
+
+macOS capacity: gui-webkit is the pull request's only macOS job in gui-matrix. When it has found no runner after
+30 minutes it is not a merge blocker: merge on ci.yml's build and gui-linux, and look at gui-webkit's result when it
+runs (it is never cancelled by the merge). A test failure in it is a real failure, though, as in #210. It runs on the
+studio like the other macOS jobs (doc/CI.md, first section); a fork's pull request runs it on macos-15.

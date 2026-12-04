@@ -29,7 +29,7 @@
 #                        and that the baseline lacks (-gaps_da on, -subsume_tags off,
 #                        -tolerance_by_analyzer off and the fixed complement window,
 #                        -shortlist_defaults plain), and the baseline's arguments lose
-#                        those options; against the pinned release (1.16.6) that is none.
+#                        those options; against the pinned release (1.18.1) that is none.
 #                        An empty value gives the candidate no extra options.
 #                        The interface case is not compared (INFO) against a baseline
 #                        older than 1.16.0: 1.15.x changed option descriptions by design.

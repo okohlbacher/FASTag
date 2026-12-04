@@ -1026,7 +1026,13 @@ namespace FASTag::RunQC
     else if (a == Analyzer::TOF && lower.find("astral") == std::string::npos &&
              (timstof || lower.find("timstof") != std::string::npos))
       cls = "timsTOF";
-    if (a == Analyzer::UNKNOWN)
+    // A Bruker .d records no analyser for its MS2 (count_ms2_unknown): its class is timsTOF all the same (the
+    // v2 held-out study found every timsTOF run n/a, unknown_analyser). Likewise an unknown analyser on a
+    // model naming timsTOF (an mzML converted without the analyser).
+    else if (a == Analyzer::UNKNOWN && lower.find("astral") == std::string::npos &&
+             (timstof || lower.find("timstof") != std::string::npos))
+      cls = "timsTOF";
+    if (a == Analyzer::UNKNOWN && cls.empty())
     {
       why = "unknown_analyser";
       return {};

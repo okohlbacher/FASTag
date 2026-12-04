@@ -683,8 +683,17 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Localization detail',
     depends: [RECON_OFF, { on: 'recon_localize', note: 'only localized gaps have it' }],
     help: {
-      text: 'Adds two columns to the placements: loc_evidence, how many more fragment ions the best residue explains than the next best one (0 when residues tie), and loc_sites, every residue that ties for the best.',
-      tip: 'When loc_sites names more than one residue, they tie and loc_site is only the first of them. A one-residue gap has loc_evidence 0 but its site is the only one possible.'
+      text: 'Adds three columns to the placements: loc_evidence, how many more fragment ions the best residue explains than the next best one (0 when residues tie), loc_sites, every residue that ties for the best, and pep_start, where the peptide starts in its protein.',
+      tip: 'When loc_sites names more than one residue, they tie and loc_site is only the first of them. A one-residue gap has loc_evidence 0 but its site is the only one possible. loc_site minus pep_start is the site’s place in the peptide, counted from 0.'
+    }
+  },
+  recon_loc_neutral_loss: {
+    section: 'Placement, advanced',
+    label: 'Phosphate loss ions',
+    depends: [RECON_OFF, { on: 'recon_localize', note: 'it changes the localization' }],
+    help: {
+      text: 'For a leftover mass of a phosphorylation (+79.966 Da), also count the fragment ions that lost phosphoric acid (97.977 Da), for a site on S or T. These ions often dominate phosphopeptide spectra.',
+      tip: 'Only the localization of phosphorylation gaps changes; loc_score and loc_evidence then include the loss ions. Tested on development data only.'
     }
   },
   delta_out: {
@@ -1438,6 +1447,26 @@ export const PARAM_UI: Record<string, ParamUi> = {
     help: {
       text: 'Print the folders this FASTag reads its shipped data from and exit. It writes no output file; the app reads it before a run.'
     }
+  },
+  qc_read: {
+    hidden: 'reader for the app; prints the run QC of an mzQC file and exits',
+    help: {
+      text: 'Print the run QC of an mzQC file as the rows of the QC report and exit. The app reads a run QC report saved as .mzQC with it.'
+    }
+  },
+  qc_merge: {
+    hidden: 'command-line mode: combines mzQC files and tags nothing',
+    help: {
+      text: 'Combine the run QC of several runs (.mzQC files) into one mzQC file with a set summary, or a comparison table. On the command line only; it tags nothing.'
+    }
+  },
+  qc_merge_out: {
+    hidden: 'output of the command-line QC merge mode',
+    help: { text: 'When combining mzQC files: the combined mzQC file (every run, and the five-number summary of each metric across the runs).' }
+  },
+  qc_merge_tsv: {
+    hidden: 'output of the command-line QC merge mode',
+    help: { text: 'When combining mzQC files: a table with one row per metric and one column per run, then the summary across the runs.' }
   },
   probe_input: {
     hidden: 'metadata probe for programs; prints JSON lines and exits',

@@ -34,15 +34,16 @@ on:
         type: choice
         options: [full, fast]
         default: full
-      # The FALLBACK when GitHub has no macOS runner for us (doc/CI.md,
-      # tools/macos-fallback.sh): the macOS job runs on the owner's
-      # self-hosted Mac Studio. Only a workflow_dispatch can choose it; the
-      # runner itself admits nothing but the owner's dispatch with studio.
+      # Where the macOS job runs (doc/CI.md, "The studio runner"): default
+      # follows the repository variable MACOS_RUNNER (unset: studio, the
+      # owner's self-hosted Mac Studio); github or studio overrides it. Only
+      # the repository owner's own dispatches reach the studio; the nightly
+      # schedule stays GitHub-hosted.
       macos_runner:
-        description: 'macOS job on: github (GitHub-hosted) or studio (the self-hosted fallback)'
+        description: 'macOS job on: default (variable MACOS_RUNNER, else studio), github (GitHub-hosted) or studio (self-hosted)'
         type: choice
-        options: [github, studio]
-        default: github
+        options: [default, github, studio]
+        default: default
 
 concurrency:
   # A studio dispatch (the fallback) has a group of its own: it must not wait
@@ -73,6 +74,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      # An explicit macos_runner=studio that the cli job cannot honour (not
+      # the owner's run) fails the run, as in ci.yml and gui-matrix.yml.
+      - if: inputs.macos_runner == 'studio' && (github.actor != github.repository_owner || github.triggering_actor != github.repository_owner)
+        run: |
+          echo "::error title=macos_runner=studio refused::only ${{ github.repository_owner }}'s own dispatches run on the studio"
+          exit 1
       - env:
           INPUTS: ${{ toJSON(inputs) }}
         run: mkdir -p d && printf '%s\n' "$INPUTS" > d/inputs.json && cat d/inputs.json
@@ -82,12 +89,13 @@ jobs:
           path: d/inputs.json
           retention-days: 30
 
-  # macos-arm64 runs on the self-hosted studio runner only on a
-  # workflow_dispatch with macos_runner=studio; a schedule never does. No
+  # macos-arm64 runs on the self-hosted studio runner on the owner's
+  # workflow_dispatch unless macos_runner (or, for default, the variable
+  # MACOS_RUNNER) is github; the nightly schedule stays GitHub-hosted. No
   # step names a secret.
   cli:
-    name: cli (${{ matrix.platform }})${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && ' (studio)' || '' }}
-    runs-on: ${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && inputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || matrix.runner }}
+    name: cli (${{ matrix.platform }})${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && (vars.MACOS_RUNNER == '' || vars.MACOS_RUNNER == 'studio'))) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && ' (studio)' || '' }}
+    runs-on: ${{ matrix.platform == 'macos-arm64' && github.event_name == 'workflow_dispatch' && (inputs.macos_runner == 'studio' || (inputs.macos_runner != 'github' && (vars.MACOS_RUNNER == '' || vars.MACOS_RUNNER == 'studio'))) && github.actor == github.repository_owner && github.triggering_actor == github.repository_owner && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || matrix.runner }}
     timeout-minutes: 60
     # Read-only cache token: no leg saves a cache (none needs to), so a
     # studio leg can never plant one either.
@@ -130,17 +138,25 @@ jobs:
         run: bash tools/fetch_test_cli.sh "${{ matrix.platform }}" "$RUNNER_TEMP/cli"
       # Every bundle ci.yml and the releases build reads Thermo .raw (its own
       # .NET runtime) and timsTOF .d (OpenTIMS): a refusal of either fails.
+      # The fetcher's outputs reach the shell as data (env), never as script
+      # text: source names the dispatched ref or release.
       - name: Spec cases (${{ env.TIER }})
+        env:
+          CLI_BIN: ${{ steps.cli.outputs.bin }}
+          CLI_ENV: ${{ steps.cli.outputs.env }}
+          CLI_DESC: ${{ steps.cli.outputs.source }}
         run: |
           set +e -uo pipefail
-          python test/spec/specrun.py --fastag "${{ steps.cli.outputs.bin }}" ${{ steps.cli.outputs.env }} \
-            --capability thermo --capability bruker --capability taxonomy $(s="${{ steps.cli.outputs.source }}"; [ "${s#release}" = "$s" ] && echo --capability atomic) --source "${{ steps.cli.outputs.source }}" \
+          read -ra cli_env <<< "$CLI_ENV"
+          atomic=(); [ "${CLI_DESC#release}" = "$CLI_DESC" ] && atomic=(--capability atomic)
+          python test/spec/specrun.py --fastag "$CLI_BIN" ${cli_env[@]+"${cli_env[@]}"} \
+            --capability thermo --capability bruker --capability taxonomy ${atomic[@]+"${atomic[@]}"} --source "$CLI_DESC" \
             --tier "$TIER" --platform "${{ matrix.platform }}" --work "$RUNNER_TEMP/spec-work" --cache "$RUNNER_TEMP/spec-cache" \
             --json "spec-${{ matrix.platform }}.json" --junit "spec-${{ matrix.platform }}.xml" \
             > spec.log 2>&1
           rc=$?
           cat spec.log
-          { echo "### CLI spec cases, ${{ matrix.platform }} (${{ steps.cli.outputs.source }})"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          { echo "### CLI spec cases, ${{ matrix.platform }} ($CLI_DESC)"; echo '```'; tail -1 spec.log; grep -E '^(FAIL|XPASS|xfail)' spec.log | head -40 || true; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           exit $rc
       - name: Keep the failed cases' folders
         if: failure()
