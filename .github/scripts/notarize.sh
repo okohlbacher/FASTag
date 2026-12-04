@@ -39,11 +39,14 @@ LABEL="${2:-$(basename "$FILE")}"
 DEADLINE=$(( $(date +%s) + ${NOTARY_DEADLINE:-3600} ))
 WAIT=${NOTARY_WAIT:-900}
 SLEEP=${NOTARY_SLEEP:-30}
+# The keychain profile only (ci.yml, step "Import Apple Developer ID cert
+# ..."): a password on notarytool's command line is readable by every process
+# of the machine (ps), so there is no such fallback.
 if [ -n "${NOTARY_PROFILE:-}" ] && [ -n "${NOTARY_KEYCHAIN:-}" ]; then
   AUTH=(--keychain-profile "$NOTARY_PROFILE" --keychain "$NOTARY_KEYCHAIN")
 else
-  : "${MACOS_APPLE_ID:?}" "${MACOS_TEAM_ID:?}" "${MACOS_NOTARY_PASSWORD:?}"
-  AUTH=(--apple-id "$MACOS_APPLE_ID" --team-id "$MACOS_TEAM_ID" --password "$MACOS_NOTARY_PASSWORD")
+  echo "::error::notarize.sh: no NOTARY_PROFILE/NOTARY_KEYCHAIN (the notarytool keychain profile of the signing step)" >&2
+  exit 1
 fi
 SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/null}"
 ERR="${RUNNER_TEMP:-/tmp}/notary-$LABEL.err"

@@ -61,11 +61,22 @@ GitHub-hosted.
      keychain is changed only on a GitHub-hosted runner;
    - the notarization credentials become a notarytool keychain profile in
      that keychain (`NOTARY_PROFILE`, `NOTARY_KEYCHAIN`), so notarize.sh
-     passes no password on a command line;
+     passes no password on a command line (it has no such fallback; the
+     profile is made three times at most, then the job fails);
+   - no password is on any command line of the signing steps (every process
+     of the machine can read those with `ps`): `security` gets the keychain
+     and `.p12` passwords as commands on stdin (`security -i`), and
+     notarytool's prompt gets the app-specific password from `expect`, which
+     reads it from the environment. Left: Tauri's own notarization of the
+     app reads `APPLE_PASSWORD` from its environment and passes it on; an App
+     Store Connect API key (`APPLE_API_KEY`, `APPLE_API_ISSUER`,
+     `APPLE_API_KEY_PATH`, and `notarytool --key`) would remove the password
+     altogether (owner: a new key and secrets);
    - Tauri gets no certificate on the studio (it would make a keychain of its
      own in the user's account) and signs with the identity already in the
      job keychain;
    - the cleanup (`always()`) deletes the keychain and the notary files,
+     fails the job if the keychain file or the `.p12` is still there,
      restores the search list and default keychain, and fails the job if
      they differ from before;
    - both hooks also take any keychain under the runner's folder out of the

@@ -1509,7 +1509,11 @@ jobs:
       # is changed only on a GitHub-hosted runner. The notarization
       # credentials go into the same keychain as a notarytool profile
       # (NOTARY_PROFILE/NOTARY_KEYCHAIN for notarize.sh), so later steps
-      # pass no password on a command line.
+      # pass no password on a command line. No password is on any command line
+      # here either, where every process of the machine could read it (ps):
+      # security(1) gets its commands, passwords included, on stdin
+      # (`security -i`), and notarytool's prompt gets the app-specific
+      # password from expect(1), which reads it from the environment.
       - name: Import Apple Developer ID cert into CI keychain (macOS)
         if: steps.mac-signing.outputs.enabled == 'true'
         shell: bash
@@ -1532,10 +1536,15 @@ jobs:
           umask 077
           KCPW=$(openssl rand -hex 32)
           echo "$MACOS_CERTIFICATE_BASE64" | base64 --decode > "$CERT_PATH"
-          security create-keychain -p "$KCPW" "$KEYCHAIN_PATH"
+          # One security(1) command on stdin, its words quoted for security -i
+          # (printf is a builtin: the passwords reach no argv). One command per
+          # call, so its exit status is that command's.
+          q() { local s=${1//\\/\\\\}; s=${s//\"/\\\"}; printf '"%s"' "$s"; }
+          sec() { local line="" w; for w in "$@"; do line="$line $(q "$w")"; done; printf '%s\n' "$line" | security -i; }
+          sec create-keychain -p "$KCPW" "$KEYCHAIN_PATH"
           security set-keychain-settings -lut 21600 "$KEYCHAIN_PATH"
-          security unlock-keychain -p "$KCPW" "$KEYCHAIN_PATH"
-          security import "$CERT_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
+          sec unlock-keychain -p "$KCPW" "$KEYCHAIN_PATH"
+          sec import "$CERT_PATH" -P "$MACOS_CERTIFICATE_PASSWORD" -A -t cert -f pkcs12 -k "$KEYCHAIN_PATH"
           # Apple's Developer ID intermediates (.github/certs, pinned): codesign
           # builds the chain from keychains only ("unable to build chain to
           # self-signed root", then errSecInternalComponent), and the studio's
@@ -1551,7 +1560,7 @@ jobs:
               *) echo "$out" >&2; exit 1 ;;
             esac
           done
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KEYCHAIN_PATH" > /dev/null
+          sec set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KCPW" "$KEYCHAIN_PATH" > /dev/null
           rm -f "$CERT_PATH"
           # One argument per keychain, as recorded (and the System and root
           # keychains, which an empty runner list lacks: the chain).
@@ -1569,12 +1578,28 @@ jobs:
           security find-certificate -a -p "$KEYCHAIN_PATH" | openssl crl2pkcs7 -nocrl -certfile /dev/stdin 2>/dev/null \
             | openssl pkcs7 -print_certs -noout 2>/dev/null | grep -E '^issuer=.*Developer ID' | sort -u || true
           if [ -n "$MACOS_NOTARY_PASSWORD" ]; then
-            if xcrun notarytool store-credentials fastag-notary --apple-id "$MACOS_APPLE_ID" --team-id "$MACOS_TEAM_ID" \
-                 --password "$MACOS_NOTARY_PASSWORD" --keychain "$KEYCHAIN_PATH" > /dev/null; then
-              { echo "NOTARY_PROFILE=fastag-notary"; echo "NOTARY_KEYCHAIN=$KEYCHAIN_PATH"; } >> "$GITHUB_ENV"
-            else
-              echo "::warning::notarytool store-credentials failed: notarization passes the credentials directly"
-            fi
+            # notarytool asks for the password when --password is absent;
+            # expect answers its prompt from the environment. It validates
+            # the credentials with Apple: three tries, then the job fails
+            # (no fallback to a password on the command line).
+            export NOTARY_KC="$KEYCHAIN_PATH"
+            ok=0
+            for i in 1 2 3; do
+              if /usr/bin/expect -c '
+                  log_user 0
+                  set timeout 120
+                  spawn xcrun notarytool store-credentials fastag-notary --apple-id $env(MACOS_APPLE_ID) --team-id $env(MACOS_TEAM_ID) --keychain $env(NOTARY_KC)
+                  expect {
+                    -re "password for .*: $" { send -- "$env(MACOS_NOTARY_PASSWORD)\r" }
+                    timeout { exit 2 } eof { exit 3 }
+                  }
+                  expect eof
+                  catch wait r
+                  exit [lindex $r 3]'; then ok=1; break; fi
+              echo "notarytool store-credentials: try $i failed"; sleep $((i * 20))
+            done
+            [ "$ok" = 1 ] || { echo "::error::notarytool store-credentials failed three times"; exit 1; }
+            { echo "NOTARY_PROFILE=fastag-notary"; echo "NOTARY_KEYCHAIN=$KEYCHAIN_PATH"; } >> "$GITHUB_ENV"
           fi
 
       # Every dylib first, THEN the executable: codesigning it checks its
@@ -2304,7 +2329,11 @@ jobs:
           B="${RUNNER_TEMP}/keychains-before.txt"
           D="${RUNNER_TEMP}/default-keychain-before.txt"
           security delete-keychain "$K" 2>/dev/null || true
-          rm -f "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/notary-*.id "${RUNNER_TEMP}"/notary-*.err
+          rm -f "$K" "${RUNNER_TEMP}/cert.p12" "${RUNNER_TEMP}"/notary-*.id "${RUNNER_TEMP}"/notary-*.err
+          # Verified, not assumed: the signing keychain and the .p12 are gone.
+          for f in "$K" "${RUNNER_TEMP}/cert.p12"; do
+            [ ! -e "$f" ] || { echo "::error::$f is still there after the cleanup"; exit 1; }
+          done
           if [ -f "$B" ]; then
             want=$(grep -vxF "$K" "$B" || true)
             kcs=()
