@@ -540,6 +540,13 @@ E1 PASS 27/27, E2 PASS 4/139, E3 FAIL; timsTOF inconclusive; no default change.*
 (by their search) called Lys8 through the tag-end path. The MS1 check is the response; it is tested on fresh data
 under PREREG-silac-v5.
 
+**Held-out test v5 (PREREG-silac-v5, `acceptance/1.19/silac-v5/RESULT-silac-v5.md`; with the MS1 check): Orbitrap
+E1 PASS at the class threshold (35/44 = 0.795; pooled threshold 0.80 missed), E2 PASS (10/527), E3 FAIL (light-only
+false SILAC 5/124 vs 0/124); timsTOF inconclusive; no default change.** The tag-end path made no call on the 195 runs,
+so the check changed none. The false calls are MS1-pair calls: Lys8+Arg10 on four PXD066402 runs whose search looked
+for Lys4/Arg6 only (exact shift medians 8.0141 and 10.0083 Da; the truth may be wrong), and Lys4 on a label-free blank
+run at the decoy-ratio threshold. All nine recall misses are true pairs stopped by the y1 check.
+
 ## `-massgap_out` (requires `-recon_out`, like `-delta_out`)
 
 Input is the `-delta_out` histogram (0.0005 Da bins, local-max grouped), built whether or not
