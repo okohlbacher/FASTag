@@ -804,6 +804,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
+  p.extension_da_stop = getStringOption_("extension_da_stop") == "on";
   p.max_gaps = getIntOption_("gaps");
   p.gaps_da = getStringOption_("gaps_da") == "on";
   p.gap_groups = getStringOption_("gap_groups") == "on";

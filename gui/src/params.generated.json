@@ -628,6 +628,18 @@
       "max": 12
     },
     {
+      "name": "extension_da_stop",
+      "type": "string",
+      "default": "on",
+      "description": "With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a tag at a step that more than one peak or residue mass fits within the tolerance, or whose peak has no complementary ion. off appends the closest fit, as 1.19.0 and earlier, which at 0.5 Da mostly appends wrong residues; ppm MS2 are not affected",
+      "required": false,
+      "toppAdvanced": true,
+      "choices": [
+        "on",
+        "off"
+      ]
+    },
+    {
       "name": "fasta",
       "type": "input-file",
       "default": "",

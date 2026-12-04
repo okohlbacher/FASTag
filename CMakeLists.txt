@@ -823,6 +823,10 @@ if(FASTAG_BUILD_TESTS)
   add_test(NAME gap_groups_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gap_groups_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
+  # -extension_da_stop (#151): on = the default; changes only -extension at a Da tolerance.
+  add_test(NAME extension_da_stop_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/extension_da_stop_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
   add_test(NAME tolerance_by_analyzer_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/tolerance_by_analyzer_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)

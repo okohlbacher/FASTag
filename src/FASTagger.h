@@ -86,6 +86,17 @@ namespace FASTag
   {
     int    tag_length     = 3;      ///< seed length in residues
     int    max_extension  = 0;      ///< residues appended per terminus; 0 = off
+    /// Extension at a Da fragment tolerance (tol_ppm false; ion-trap MS2
+    /// under the CLI's -tolerance_by_analyzer) stops at a step the spectrum
+    /// cannot decide: when more than one peak, or residues of different mass,
+    /// fit the step within the tolerance, or when the peak the step reaches
+    /// has no complementary ion. At 0.5 Da nearly every peak has some
+    /// neighbour one residue away, and the greedy walk appended noise: the
+    /// best extended tag agreed with the PSM peptide in 4.8 % of identified
+    /// CPTAC ion-trap spectra (51.1 % with the stop; seeds 55.1 %; #151).
+    /// A ppm tolerance ignores it. The library default keeps the extension of
+    /// 1.19.0 and earlier; the CLI's (-extension_da_stop) is on.
+    bool   extension_da_stop = false;
     int    max_gaps       = 0;      ///< gap edges allowed per tag; 0 = off, 1 = max
     /// Gap edges also for spectra tagged at a Da fragment tolerance (tol_ppm
     /// false). Off tags them as with max_gaps 0: at ion-trap tolerances a gap

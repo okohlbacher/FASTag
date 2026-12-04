@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **`-extension` on ion-trap MS2 (fix, #151).** At a Da fragment tolerance (ion-trap MS2 tagged at 0.5 Da by
+  `-tolerance_by_analyzer`, or `-fragment_tolerance_unit Da`) extension appended the closest-fitting peak at every
+  step, and at 0.5 Da nearly every peak has a neighbour one residue away: the best extended tag was mostly wrong.
+  Extension there now stops at a step that more than one peak or residue mass fits within the tolerance, or whose
+  peak has no complementary ion (`-extension_da_stop on`, the default; `off` restores 1.19.0). Without
+  `-extension` (the default) and at ppm nothing changes. Best extended tag (`-extension 6`) in the PSM peptide,
+  identified spectra (D. Tabb's MSFragger PSMs, 1 % FDR): CPTAC PXD001945, 143 ion-trap runs, 5.2 % -> 52.8 %
+  (any of the best 5: 9.6 % -> 80.9 %); Kuster PXD000865 ion-trap runs, 25, held out: 3.8 % -> 46.5 %; Pandey
+  PXD000561, 221 Orbitrap runs: 63.1 %, output byte-identical. In the app under Tagging, advanced.
+
 ## 1.19.0 (2026-12-04)
 
 - **Phosphorylation neutral loss in the site score (`-recon_loc_neutral_loss`, opt-in).** With `-recon_localize`, a
