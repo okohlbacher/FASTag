@@ -198,7 +198,7 @@ namespace FASTag::SilacPairs
     e.mono = q.mz + r * C13_DELTA / z;
     // Enrichment peak (format 4, the MS1 check of a heavy-only call): the precursor's own envelope one spacing below
     // the monoisotopic peak (one light atom in a 13C/15N/2H label) and, as its decoy, two spacings below.
-    if (r - 2 >= ISO_LO && P0 > 0)
+    if (s.heavy_ms1 && r - 2 >= ISO_LO && P0 > 0)
     {
       const std::size_t j0 = static_cast<std::size_t>(r - ISO_LO);
       auto coelute = [&](std::size_t j, double& corr, std::uint32_t& both) {
@@ -748,10 +748,12 @@ namespace FASTag::SilacPairs
         L.call = "not_detected";
         L.basis = "-";
         // format 4: a heavy-only call needs MS1 support (heavy_ms1: ms1_check pass)
-        if (ends && L.y1_check != "fail" && (!s.heavy_ms1 || L.ms1_check == "pass"))
+        if (ends && L.y1_check != "fail")
         {
           const Digest::Silac2Label& E = ends->labels[static_cast<std::size_t>(l)];
-          if (E.alias.empty() && E.call == "present" && E.share >= s.ends_share_min && E.ci[0] >= s.ends_ci_low_min)
+          const bool by_ends = E.alias.empty() && E.call == "present" && E.share >= s.ends_share_min && E.ci[0] >= s.ends_ci_low_min;
+          if (by_ends && s.heavy_ms1 && L.ms1_check != "pass") L.ends_unsupported = true;
+          else if (by_ends)
           {
             L.call = "present";
             L.basis = "tag_ends";
@@ -817,7 +819,8 @@ namespace FASTag::SilacPairs
     const std::string F3 = std::to_string(c.format), SEC = "silac" + F3;
     add("ms1pair", "format", F3, "-",
         c.format == 4 ? "Label report format 4: as format 3, with charges inferred from the MS1 envelope where the precursor states "
-                        "none, and Arg6 pairs that look like heavy proline made from Arg10 counted apart (experimental)."
+                        "none, Arg6 pairs that look like heavy proline made from Arg10 counted apart, and a heavy-only call by tag ends "
+                        "made only with MS1 support (ms1_check; experimental)."
                       : "Label report format 3: SILAC pairs of MS1 isotope envelopes at the precursors of the MS2 spectra follow (experimental).");
     add("ms1pair", "ms1_source", c.ms1_source.empty() ? "-" : c.ms1_source, "-", "Where the MS1 spectra were read from.");
     add("ms1pair", "ms1_spectra", u(c.ms1), "-", u(c.ms1) + " MS1 spectra were read.");
@@ -903,12 +906,14 @@ namespace FASTag::SilacPairs
             u(L.he_enr_decoys) + " show such a peak two spacings below (the decoy).");
         add("ms1pair", L.name + ".ms1_check", L.ms1_check.empty() ? "-" : L.ms1_check, H,
             L.ms1_check == "few"    ? "Fewer than " + u(s.he_min) + " heavy-end features: a heavy-only call by tag ends is not made."
-            : L.ms1_check == "pass" ? "At least " + u(s.he_min) + " heavy-end features have light partners or enrichment peaks (the "
-                                          "peaks on at least " + g(s.enr_share_min) + " of them), at least " + g(s.decoy_ratio) +
-                                          " x their decoys: MS1 supports a heavy-only call."
-            : L.ms1_check == "fail" ? "The heavy-end features show neither light partners nor enrichment peaks above " + g(s.decoy_ratio) +
-                                          " x their decoys (peaks on at least " + g(s.enr_share_min) +
-                                          " of them): a heavy-only call by tag ends is not made."
+            : L.ms1_check == "pass" ? "MS1 supports a heavy-only call: at least " + u(s.he_min) + " heavy-end features have a light partner "
+                                          "(at least " + g(s.decoy_ratio) + " x the decoy-shift partners), or at least " + u(s.he_min) +
+                                          " have an enrichment peak (at least " + g(s.decoy_ratio) + " x the M-2 decoys and on at least " +
+                                          g(s.enr_share_min) + " of those measured)."
+            : L.ms1_check == "fail" ? "No MS1 support for a heavy-only call: neither " + u(s.he_min) + " heavy-end features with light "
+                                          "partners at " + g(s.decoy_ratio) + " x their decoys, nor " + u(s.he_min) +
+                                          " with enrichment peaks at " + g(s.decoy_ratio) + " x their decoys and on " + g(s.enr_share_min) +
+                                          " of those measured."
                                     : "Not checked.");
       }
       std::string d;
@@ -922,6 +927,8 @@ namespace FASTag::SilacPairs
                               ", format 2): a heavy-only run has no light partners.";
       else if (L.call == "not_detected")
         d = L.y1_check == "fail"     ? L.name + " is not detected: the heavy forms' MS2 do not show the heavy y1."
+            : L.ends_unsupported     ? L.name + " is not detected: the pairs do not reach the minimum count, decoy ratio or excess rate, and "
+                                       "the tag ends' heavy-only call has no MS1 support (ms1_check " + L.ms1_check + ")."
                                    : L.name + " is not detected: the pairs do not reach the minimum count, decoy ratio or excess rate.";
       else if (L.reason == "pro_conversion")
         d = L.name + " is not assessable: Arg10 is present or the pairs' median mass difference is nearer heavy proline (6.0138 Da, made from Arg10) than Arg6.";
