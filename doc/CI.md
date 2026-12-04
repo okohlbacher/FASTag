@@ -277,9 +277,14 @@ finished with nothing to fall back for, and the loop ends there.
 - **Service.** LaunchAgent
   `~/Library/LaunchAgents/actions.runner.okohlbacher-FASTag.mac-studio.plist`,
   from `tools/studio-runner/actions.runner.plist.template`. It runs as
-  `oliver` with `ProcessType Background` (as `taskpolicy -b`: efficiency
-  cores, throttled I/O), `Nice 10` and low-priority I/O. Every job inherits
-  these settings, so Hermes, Ollama and the Orca server keep priority. One
+  `oliver` with `ProcessType Standard`, `Nice 10` and low-priority I/O.
+  Every job inherits these settings: it may use every core, and Hermes,
+  Ollama and the Orca server (nice 0) still get the CPU first whenever they
+  want it. Until 2026-12-04 it was `ProcessType Background` (as
+  `taskpolicy -b`), which confines every job to the M3 Ultra's 8 efficiency
+  cores: a single-threaded loop took 3.5 s there against 0.69 s at Standard,
+  nice 10 (with the studio's load at 36), and the studio's macOS build and
+  test jobs ran 2.5 to 3 times longer than on a GitHub-hosted macos-15. One
   runner runs one job at a time.
 - **Job environment** (`.env`; the runner reads it literally, so the paths
   are absolute, `/Users/oliver/gh-runners/FASTag.noindex/...`):

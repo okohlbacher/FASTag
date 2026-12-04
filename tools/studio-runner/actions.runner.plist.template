@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- FASTag fallback runner (mac-studio). Background process type = taskpolicy -b:
-     the runner and every job it starts run at background priority (efficiency
-     cores, throttled I/O), so Hermes, Ollama and the Orca server keep priority. -->
+<!-- FASTag runner (mac-studio). Standard process type at Nice 10 with
+     low-priority I/O: jobs use every core, and Hermes, Ollama and the Orca
+     server (nice 0) still win whenever they want the CPU. Not Background
+     (taskpolicy -b): that confines every job to the 8 efficiency cores, 5x
+     slower per thread on this M3 Ultra (doc/CI.md, "The runner on the Studio"). -->
 <plist version="1.0">
   <dict>
     <key>Label</key>
@@ -27,12 +29,10 @@
       <string>1</string>
     </dict>
     <key>ProcessType</key>
-    <string>Background</string>
+    <string>Standard</string>
     <key>Nice</key>
     <integer>10</integer>
     <key>LowPriorityIO</key>
-    <true/>
-    <key>LowPriorityBackgroundIO</key>
     <true/>
     <key>SessionCreate</key>
     <true/>
