@@ -463,7 +463,9 @@ class Driver:
             self.cur_env.update(senv)
             env = self.env_for(senv)
             log = self.log_path(name)
-            if ov.get("trusted_cache") and self.trusted_cache(env):
+            if self.plan.get("openms_source") and name in ("Restore OpenMS", "Fetch the prebuilt OpenMS (cache miss)"):
+                rc, outputs, note = 0, {"cache-hit": "false", "got": "false"}, "SKIP: --openms-source"
+            elif ov.get("trusted_cache") and self.trusted_cache(env):
                 rc, outputs, note = 0, {"ok": "true"}, "the preflight's own saved OpenMS install (unpinned key: preflight only)"
             elif step.get("uses"):
                 rc, outputs, note = self.uses(step, env, log)
@@ -558,12 +560,17 @@ class Driver:
         return 1, {}, "no emulation for %s" % u
 
     def micromamba(self, w, env, log):
-        src = os.path.join(self.runner_dir, "home", "micromamba-bin", "micromamba")
+        # setup-micromamba downloads the latest micromamba (no version pinned in
+        # ci.yml); the job-started hook removes the runner's copy every job.
         mb = os.path.join(self.home, "micromamba-bin", "micromamba")
         os.makedirs(os.path.dirname(mb), exist_ok=True)
-        if not os.path.exists(src):
-            return 1, {}, "no micromamba binary at %s" % src
-        shutil.copy2(src, mb)
+        ver = w.get("micromamba-version", "latest") or "latest"
+        url = w.get("micromamba-url") or (
+            "https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-osx-arm64" if ver == "latest"
+            else "https://github.com/mamba-org/micromamba-releases/releases/download/%s/micromamba-osx-arm64" % ver)
+        if self.run_cmd(["curl", "-fsSL", "--retry", "3", "-o", mb, url], log, env=env):
+            return 1, {}, "cannot download micromamba (%s)" % url
+        os.chmod(mb, 0o755)
         prefix = os.path.join(self.home, "micromamba")
         env = dict(env, MAMBA_ROOT_PREFIX=prefix, CONDA_PKGS_DIRS=os.path.join(self.cache, "mamba-pkgs"))
         args = [mb, "create", "-y", "-r", prefix, "-n", "fastag", "-f", w["environment-file"]] + w.get("create-args", "").split()
@@ -697,7 +704,11 @@ def main():
     shim = os.path.join(root, "shims")
     os.makedirs(shim, exist_ok=True)
     with open(os.path.join(shim, "xcrun"), "w") as fh:
-        fh.write('#!/bin/bash\ncase "$1" in\n  stapler|notarytool) echo "studio-preflight: xcrun $1 skipped (needs Apple)"; exit 0 ;;\n'
+        fh.write('#!/bin/bash\n# studio-preflight: notarization and stapling need Apple and the real secrets.\n'
+                 'case "$1" in\n'
+                 '  notarytool) echo \'{"id":"00000000-0000-0000-0000-000000000000","status":"Accepted",'
+                 '"message":"studio-preflight: notarytool skipped (needs Apple)"}\'; exit 0 ;;\n'
+                 '  stapler) echo "studio-preflight: xcrun stapler skipped (needs Apple)"; exit 0 ;;\n'
                  'esac\nexec /usr/bin/xcrun "$@"\n')
     os.chmod(os.path.join(shim, "xcrun"), 0o755)
     drv.base_env["PATH"] = shim + ":" + drv.base_env["PATH"]

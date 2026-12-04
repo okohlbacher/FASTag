@@ -3,7 +3,7 @@
 # outside the runner, before a CI round trip (doc/CI.md, "The Studio
 # preflight").
 #
-#   tools/studio-preflight.sh start [--ref REF] [--keep-going]   # prints the run's id
+#   tools/studio-preflight.sh start [--ref REF] [--keep-going] [--openms-source]   # prints the run's id
 #   tools/studio-preflight.sh status [ID]   # summary; exit 0 PASS, 1 FAIL, 3 still running
 #   tools/studio-preflight.sh wait [ID]     # status every minute until it ends
 #   tools/studio-preflight.sh fetch ID DIR  # summary, logs and step summary into DIR
@@ -49,11 +49,12 @@ latest() { "${SSH[@]}" "ls -1t ~/$PFDIR/runs 2>/dev/null | head -1"; }
 cmd=${1:-}; shift || true
 case "$cmd" in
 start)
-  REF=HEAD KEEP=false
+  REF=HEAD KEEP=false SRC=false
   while [ $# -gt 0 ]; do
     case "$1" in
       --ref) REF=$2; shift 2 ;;
       --keep-going) KEEP=true; shift ;;
+      --openms-source) SRC=true; shift ;;
       *) die "unknown option $1" ;;
     esac
   done
@@ -68,9 +69,10 @@ start)
   trap 'rm -rf "$TMPD"' EXIT
   git show "$SHA:.github/workflows/ci.yml" > "$TMPD/ci.yml"
   python3 "$HERE/studio-preflight/plan.py" "$TMPD/ci.yml" "$STAMP" "$SHA" "$VER" > "$TMPD/plan.json"
-  python3 - "$TMPD/plan.json" "$KEEP" <<'PY'
+  python3 - "$TMPD/plan.json" "$KEEP" "$SRC" <<'PY'
 import json, sys
-p = json.load(open(sys.argv[1])); p["keep_going"] = sys.argv[2] == "true"; json.dump(p, open(sys.argv[1], "w"))
+p = json.load(open(sys.argv[1])); p["keep_going"] = sys.argv[2] == "true"; p["openms_source"] = sys.argv[3] == "true"
+json.dump(p, open(sys.argv[1], "w"))
 PY
   "${SSH[@]}" "mkdir -p ~/$RUN/ws ~/$PFDIR/cache"
   git archive --format=tar "$SHA" | "${SSH[@]}" "tar -xf - -C ~/$RUN/ws"
