@@ -1,30 +1,6 @@
 # Changelog
 
-## Unreleased
-
-- **OpenMS pin on develop.** OpenMS/OpenMS#11039 (the mzQC reader) is merged upstream; FASTag now builds against
-  its merge commit on develop, `685e029019` (2026-12-03), instead of the pull request's head `8024a93964`. The
-  merge adds the pull request's last commit (an MSVC build fix) and seven develop commits (OpenDIA, MetaProSIP's
-  move, opentims 1.2.3, parallel idXML loading, the TOPP tool CMake macros). Default outputs are unchanged.
-
-- **Bruker `.d` with `-digest_out` (fix).** On Linux the run ended with exit 8 ("basic_filebuf::underflow error
-  reading the file: Is a directory"): for the report's instrument and native-ID rows FASTag read the run header of
-  any input it did not know as mzPeak, MGF or Thermo `.raw` as mzML, a `.d` directory included, and the C++
-  library's stream error was not caught there. On macOS the same read failed quietly, and the report stated no
-  instrument. A `.d` / `.d.zip` now takes these rows from the Bruker reader (instrument model from analysis.tdf,
-  native-ID format MS:1002818, Bruker TDF); its call is unchanged (`timstof`). Only `-digest_out` of Bruker input
-  changes; other inputs write the same bytes.
-
-- **Tests: the baseline pin moves to 1.18.1.** `tools/gate_job.sh` and `tools/baseline_identity_gate.sh` compare
-  with the 1.18.1 release bundle, a `buildtaxdb` built from the v1.18.1 tree, and `refs-1.18.1` (instead of 1.16.6;
-  1.17.0 changed the `-qc_out` description by design, so `baseline_identity_test`'s interface case failed on main
-  against 1.16.6). On main all 12 baseline tests and `score_identity_test` pass against 1.18.1.
-
-- **`pep_start` in `-recon_out` (with `-recon_loc_detail`).** A third detail column after `loc_sites`: the
-  peptide's first residue, 1-based in its protein, on every row. `loc_site` less `pep_start` is the site's 0-based
-  index in `peptide` (the scale of `pos` and `region`), so a site maps onto the peptide without the FASTA.
-  Without `-recon_loc_detail` `-recon_out` is unchanged; a reader that reads 1.18's detail columns by name is
-  unaffected.
+## 1.19.0 (2026-12-04)
 
 - **Phosphorylation neutral loss in the site score (`-recon_loc_neutral_loss`, opt-in).** With `-recon_localize`, a
   +79.966 Da gap also counts, for a site on S or T, each b/y ion the gap shifts at that ion's mass less H3PO4
@@ -32,9 +8,24 @@
   the loss ions too; the default output and `-delta_out` are unchanged. In the app under Placement, advanced.
   Development data (PXD003531, 3 phospho-enriched runs, Phospho not searched; not held out): unique calls rose from
   1269 to 1657 of 1771 spectra against Sage's site, site accuracy 0.916 to 0.932; against the spectra where Sage
-  and OpenMS AScore (PhosphoScoring, AScore >= 20) agree, 0.968 (962 calls) to 0.990 (1251 calls). In regions with
-  two or more S/T/Y the accuracy stayed level (0.974 to 0.972 against that consensus) on 20 % more calls. Counting
-  the loss on any residue instead of S/T was worse (0.944).
+  and OpenMS AScore (AScore >= 20) agree, 0.968 (962 calls) to 0.990 (1251 calls). In regions with two or more
+  S/T/Y the accuracy stayed level (0.974 to 0.972) on 20 % more calls.
+
+- **`pep_start` in `-recon_out` (with `-recon_loc_detail`).** A third detail column after `loc_sites`: the
+  peptide's first residue, 1-based in its protein, on every row. `loc_site` less `pep_start` is the site's 0-based
+  index in `peptide` (the scale of `pos` and `region`), so a site maps onto the peptide without the FASTA.
+  Without `-recon_loc_detail` `-recon_out` is unchanged; a reader that reads 1.18's detail columns by name is
+  unaffected.
+
+- **Bruker `.d` with `-digest_out` (fix).** On Linux such a run ended with exit 8 ("basic_filebuf::underflow error
+  reading the file: Is a directory"); on macOS the report stated no instrument. A `.d` / `.d.zip` now takes the
+  report's instrument and native-ID rows from the Bruker reader (instrument model from analysis.tdf, native-ID
+  format MS:1002818, Bruker TDF); its call is unchanged (`timstof`). Only `-digest_out` of Bruker input changes;
+  other inputs write the same bytes.
+
+- **OpenMS on develop.** The mzQC reader (OpenMS/OpenMS#11039) is merged upstream; FASTag now builds against its
+  merge commit on develop, `685e029019` (2026-12-03), instead of the pull request's head `8024a93964`. Default
+  outputs are unchanged.
 
 ## 1.18.1 (2026-12-03)
 
