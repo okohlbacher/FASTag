@@ -563,7 +563,7 @@ under the spec runner are the automated real-binary checks on macOS.
 | CLI under test | ci.yml bundle `FASTag-bundle-macos-arm64` (or the release dmg) | ci.yml `FASTag-linux-x64-portable` (or the release tarball) | ci.yml `FASTag-linux-arm64-portable` (or the release tarball) | release zip |
 | CLI spec cases | full tier | full tier | full tier | full tier |
 | ctest (PRs, ci.yml/windows.yml) | `spec_fast_test`, `spec_coverage_test` | same | same | same (skips without python3) |
-| GUI (gui-matrix.yml only) | e2e suite + replay (Chromium, WebKit), argv from the Rust `build_args` | real app built from the ref, WebKitGTK, tauri-driver, real CLI | none (PLAT-LNX-04 open) | installed app (the tag's windows.yml build on a tag, else the release), WebView2, tauri-driver |
+| GUI (gui-matrix.yml only) | e2e suite + replay (Chromium, WebKit), argv from the Rust `build_args` | real app built from the ref, WebKitGTK, tauri-driver, real CLI | none (PLAT-LNX-04 open) | installed app (the commit's windows.yml release candidate in a candidate run, else a branch dispatch or the release), WebView2, tauri-driver |
 | Real window | manual (6.4) | automated | — | automated |
 
 | ID | Item |
@@ -603,18 +603,18 @@ change, label the pull request or dispatch the workflow.
 
 | Event | macOS and Linux | Windows |
 |---|---|---|
-| tag | the tag's own CLI build | the tag's own installer |
+| release candidate (`candidate=true`) | the commit's own ci.yml release candidate (a dispatch run whose "release candidate" job passed) | the commit's own windows.yml release candidate |
 | labelled pull request | the pull request's own ci.yml CLI build (waited for). The Linux app is built from the pull request. | windows.yml builds no installer for a pull request. The leg uses a green `gui_dry_run` dispatch of windows.yml on the branch when there is one. Without one it installs the latest release, so it checks the released app and does **not** test the pull request's Windows code. The job summary names the app under test. |
 | dispatch | the newest green build of `cli_ref` | the latest release, or `release_tag` |
 
-On a tag whose release workflows promoted an earlier release candidate, the
-tag's runs upload no build artifacts. The legs then wait for the release to
-be published (up to 4 h) and test its assets. GUI jobs may take up to 330
-minutes, which includes this waiting.
+A candidate run waits for its commit's ci.yml and windows.yml candidate runs
+to finish (GUI jobs may take up to 330 minutes, which includes this waiting).
+A tag no longer runs the matrix: the candidate's run on the same tree is the
+release gate.
 
 Neither workflow builds FASTag, and neither writes a cache. The Linux leg
 builds the app (debug) from the ref. The CLI comes from
-the newest green ci.yml run, or from the commit's own run on a tag, or from a
+the newest green ci.yml run, or from the commit's own candidate run, or from a
 release. tauri-driver is restored from the caches ci.yml and windows.yml keep,
 and built when missing. A pull request without the label runs only job plan
 (seconds), unless it touches the GUI, the CLI's option declarations or the

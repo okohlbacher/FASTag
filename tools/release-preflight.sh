@@ -50,7 +50,7 @@ candidates() {
   for spec in "ci.yml:release candidate" "windows.yml:release candidate" "gui-matrix.yml:gui release gate"; do
     wf=${spec%%:*}; job=${spec#*:}
     run=$(gh api "repos/okohlbacher/FASTag/actions/workflows/$wf/runs?event=workflow_dispatch&per_page=50" \
-      --jq '.workflow_runs[] | select(.status == "completed") | "\(.id) \(.head_sha)"' 2>/dev/null \
+      --jq '.workflow_runs[] | select(.status == "completed" and .conclusion == "success") | "\(.id) \(.head_sha)"' 2>/dev/null \
       | while read -r id sha; do
           [ "$(git rev-parse "$sha^{tree}" 2>/dev/null)" = "$TREE" ] || continue
           c=$(gh api "repos/okohlbacher/FASTag/actions/runs/$id/jobs?per_page=100&filter=latest" \

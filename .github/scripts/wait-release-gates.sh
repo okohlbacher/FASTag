@@ -71,24 +71,49 @@ if [ "${1:-}" = gui ]; then
   HERE=$(cd "$(dirname "$0")" && pwd)
   GWF=gui-matrix.yml GJOB="gui release gate" GART=gui-release-gate
   [[ "$WAIT" =~ ^[0-9]+$ ]] || { echo "::error::gui gate: odd wait '$WAIT'"; exit 2; }
-  tree_of() { api "repos/$REPO/git/commits/$1" --jq '.tree.sha'; }
+  # Trees by commit, looked up once per commit for the whole wait (a poll
+  # lists up to 100 runs); a failed lookup is not cached and counts as
+  # unknown (the run may be ours: keep waiting), never as another tree.
+  TC=$(mktemp -d); trap 'rm -rf "$TC"' EXIT
+  tree_of() {
+    [[ "$1" =~ ^[0-9A-Za-z]+$ ]] || return 1   # a commit id: also a safe file name
+    if [ ! -s "$TC/$1" ]; then
+      if api "repos/$REPO/git/commits/$1" --jq '.tree.sha' > "$TC/$1.tmp" 2>/dev/null && [ -s "$TC/$1.tmp" ]; then
+        mv "$TC/$1.tmp" "$TC/$1"
+      else
+        rm -f "$TC/$1.tmp"; return 1
+      fi
+    fi
+    cat "$TC/$1"
+  }
   TREE=$(tree_of "$SHA") && [[ "$TREE" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::gui gate: cannot read the tree of $SHA"; exit 1; }
   end=$(( $(date +%s) + WAIT ))
   while :; do
-    runs=$(api "repos/$REPO/actions/workflows/$GWF/runs?event=workflow_dispatch&per_page=100" \
-      | jq -r '.workflow_runs | sort_by(.id) | reverse | .[] | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.head_sha)"') || runs=""
+    # going: runs of this tree still running, or whose state could not be
+    # read this time (API errors are retried until the deadline, not taken
+    # for "no candidate").
     going=0
+    if ! runs=$(api "repos/$REPO/actions/workflows/$GWF/runs?event=workflow_dispatch&per_page=100" \
+          | jq -er '.workflow_runs | sort_by(.id) | reverse | .[] | "\(.id) \(.run_attempt) \(.status) \(.conclusion) \(.head_sha)"'); then
+      runs=""; going=1; echo "gui gate: cannot list $GWF runs (retrying)"
+    fi
     while read -r id attempt status conclusion head; do
       [ -n "$id" ] || continue
-      [ "$(tree_of "$head" 2>/dev/null)" = "$TREE" ] || continue
-      ok=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" \
-        | jq -r --arg j "$GJOB" '[.jobs[] | select(.name == $j and .conclusion == "success")] | length') || ok=0
+      if ! t=$(tree_of "$head"); then going=$((going + 1)); continue; fi
+      [ "$t" = "$TREE" ] || continue
+      if ! ok=$(api "repos/$REPO/actions/runs/$id/attempts/$attempt/jobs?per_page=100" \
+                | jq -er --arg j "$GJOB" '[.jobs[] | select(.name == $j and .conclusion == "success")] | length'); then
+        going=$((going + 1)); continue
+      fi
       if [ "${ok:-0}" -ge 1 ]; then
         rm -rf "$DIR"
-        if bash "$HERE/fetch-artifact.sh" "$id" "$GART" "$DIR" 3 120 > /dev/null \
-           && jq -e --arg t "$TREE" --arg h "$head" --argjson run "$id" --argjson att "$attempt" \
-                '.tree == $t and .commit == $h and .cli_sha == $h and .run == $run and .run_attempt == $att' \
-                "$DIR/gates.json" > /dev/null; then
+        if ! bash "$HERE/fetch-artifact.sh" "$id" "$GART" "$DIR" 3 120 > /dev/null; then
+          echo "$GWF run $id attempt $attempt: its receipt could not be fetched (retrying)"
+          going=$((going + 1)); continue
+        fi
+        if jq -e --arg t "$TREE" --arg h "$head" --argjson run "$id" --argjson att "$attempt" \
+             '.tree == $t and .commit == $h and .cli_sha == $h and .run == $run and .run_attempt == $att' \
+             "$DIR/gates.json" > /dev/null; then
           echo "$GWF run $id (attempt $attempt, commit ${head:0:12}): the GUI matrix passed on tree ${TREE:0:12} for $REL"
           printf 'run=%s\nattempt=%s\n' "$id" "$attempt" >> "${GITHUB_OUTPUT:-/dev/null}"
           exit 0
@@ -102,8 +127,8 @@ if [ "${1:-}" = gui ]; then
       echo "::error::no gui-matrix.yml candidate run (dispatch with candidate=true; tools/release-preflight.sh --dispatch) passed on tree ${TREE:0:12} of $REL, and none is running: not publishing"
       exit 1
     fi
-    [ "$(date +%s)" -lt "$end" ] || { echo "::error::the gui-matrix.yml run of tree ${TREE:0:12} did not pass within ${WAIT} s; the release stays a draft"; exit 1; }
-    echo "waiting for $going gui-matrix.yml run(s) of tree ${TREE:0:12} ($(( end - $(date +%s) )) s left)"
+    [ "$(date +%s)" -lt "$end" ] || { echo "::error::no gui-matrix.yml run of tree ${TREE:0:12} passed within ${WAIT} s; the release stays a draft"; exit 1; }
+    echo "waiting for $going gui-matrix.yml run(s) of tree ${TREE:0:12}, running or unreadable ($(( end - $(date +%s) )) s left)"
     sleep "${GATES_POLL:-60}"
   done
 fi

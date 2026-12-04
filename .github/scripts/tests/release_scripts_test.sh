@@ -395,7 +395,7 @@ gg 60 && bad "GUI gate: a run of another tree counted" || { grep -q "none is run
 gfix; gruns "$(grun 970 1 completed '"failure"' "$SHA")"; ggate 970 1 "$SHA" failure
 gg 60 && bad "GUI gate: a failed matrix counted" || ok "GUI gate: a failed matrix (gate job failed) does not publish"
 gfix; gruns "$(grun 970 1 in_progress null "$SHA")"; jobs plan x success > "$F/repos_o_r_actions_runs_970_attempts_1_jobs_per_page_100.json"
-gg 2 && bad "GUI gate: a running matrix counted" || { grep -q "did not pass within" "$F/log" && ok "GUI gate: a matrix still running is waited for, then the wait fails" || bad "GUI gate: running" "$F/log"; }
+gg 2 && bad "GUI gate: a running matrix counted" || { grep -q "passed within" "$F/log" && ok "GUI gate: a matrix still running is waited for, then the wait fails" || bad "GUI gate: running" "$F/log"; }
 gfix; gruns "$(grun 971 1 completed '"failure"' "$SHA"), $(grun 970 1 completed '"success"' c2)"; ggate 971 1 "$SHA" failure; ggate 970 1 c2 success
 gg && grep -qx run=970 "$F/gout" && ok "GUI gate: an earlier passed run of the tree counts after a failed newer one" || bad "GUI gate: older pass" "$F/log"
 gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; ggate 970 1 "$SHA" success $T2
@@ -405,8 +405,46 @@ gg 60 && bad "GUI gate: a receipt of another CLI counted" || ok "GUI gate: a mat
 gfix; gruns "$(grun 970 2 completed '"success"' "$SHA")"; ggate 970 2 "$SHA" success $T1 "$SHA" 1
 gg 60 && bad "GUI gate: an earlier attempt's receipt counted" || ok "GUI gate: a receipt of an earlier attempt does not count for the latest one"
 gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; jobs "gui release gate" x success > "$F/repos_o_r_actions_runs_970_attempts_1_jobs_per_page_100.json"
-gg 60 && bad "GUI gate: a passed gate without a receipt counted" || ok "GUI gate: a gate job without its receipt does not count"
+gg 2 && bad "GUI gate: a passed gate without a receipt counted" || ok "GUI gate: a gate job without its receipt does not count"
+# Transient API failures are retried until the deadline, not taken for "no candidate".
+gfix; gruns "$(grun 970 1 completed '"success"' "$SHA")"; ggate 970 1 "$SHA" success
+touch "$F/repos_o_r_actions_workflows_gui-matrix.yml_runs_event_workflow_dispatch_per_page_100.fail"
+gg 2 && bad "GUI gate: an unreadable run list passed" || { grep -q "cannot list" "$F/log" && grep -q "did not pass within\|passed within" "$F/log" \
+  && ok "GUI gate: an unreadable run list is retried until the deadline" || bad "GUI gate: run list failure not retried" "$F/log"; }
+gfix; gruns "$(grun 970 1 in_progress null c4)"
+gg 2 && bad "GUI gate: unknown tree passed" || { grep -q "running or unreadable" "$F/log" \
+  && ok "GUI gate: a run whose commit cannot be read is waited for, not taken for another tree" || bad "GUI gate: unknown tree" "$F/log"; }
 
+# fetch_test_cli.sh in candidate mode (CLI_SHA_EVENT=workflow_dispatch): only a passed release candidate.
+CS=$(printf 'c%.0s' $(seq 40))
+fcand() {  # expect(run id or "fail") case-name [extra env]
+  local out="$F/fout"; : > "$out"
+  env CLI_SHA="$CS" CLI_SHA_EVENT=workflow_dispatch CLI_RUN_BRANCH=release/1.2.3 CLI_FIND_ONLY=1 CLI_NO_WAIT=1 OWNER=o \
+    GITHUB_REPOSITORY=$R GH_TOKEN=x GITHUB_OUTPUT="$out" ${3:+$3} bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1
+  local rc=$?
+  if [ "$1" = fail ]; then [ $rc != 0 ] && ok "GUI gate: fetch_test_cli: $2" || bad "GUI gate: fetch_test_cli: $2" "$F/log"
+  else grep -qx "run=$1" "$out" && ok "GUI gate: fetch_test_cli: $2" || bad "GUI gate: fetch_test_cli: $2" "$F/log"; fi
+}
+drun() {  # id: a trusted dispatch run of $CS
+  printf '{"id": %s, "head_sha": "%s", "event": "workflow_dispatch", "head_repository": {"full_name": "%s"}, "actor": {"login": "o"}, "triggering_actor": {"login": "o"}, "path": ".github/workflows/ci.yml", "status": "completed", "conclusion": "success"}' "$1" "$CS" "$R"; }
+druns() { echo "{\"workflow_runs\": [$1]}" > "$F/repos_o_r_actions_workflows_ci.yml_runs.json"; }
+rcj() {  # run conclusion-of-release-candidate (or "none")
+  if [ "$2" = none ]; then echo '{"jobs": [{"name": "linux-x64", "conclusion": "success"}]}'
+  else echo "{\"jobs\": [{\"name\": \"release candidate\", \"conclusion\": \"$2\"}]}"; fi > "$F/repos_o_r_actions_runs_$1_jobs_per_page_100_filter_latest.json"
+  echo '{"status": "completed", "conclusion": "success"}' > "$F/runview_$1.json"
+  arts "$1" FASTag-linux-x64-portable
+}
+fixtures; druns "$(drun 902), $(drun 901)"; rcj 902 skipped; rcj 901 success
+fcand 901 "a newer plain dispatch (candidate job skipped) is passed over for the candidate"
+fixtures; druns "$(drun 901)"; rcj 901 success
+fcand 901 "the candidate dispatch of the commit"
+fixtures; druns "$(drun 901)"; rcj 901 failure
+fcand fail "a dispatch whose release candidate job failed is refused"
+fixtures; druns "$(drun 901)"; rcj 901 none
+fcand fail "a dispatch without a release candidate job is refused"
+fixtures; druns "$(drun 901)"; rcj 901 success; rcj 905 none
+drun 905 > "$F/repos_o_r_actions_runs_905.json"
+fcand fail "a pinned run (CLI_RUN_ID) that is no candidate is refused" CLI_RUN_ID=905
 # fetch_test_cli.sh takes a commit's dispatch run only when asked, and nothing but that.
 fixtures; env CLI_SHA="$(printf 'a%.0s' $(seq 40))" CLI_SHA_EVENT=schedule GITHUB_REPOSITORY=$R GH_TOKEN=x \
   bash "$S/../../tools/fetch_test_cli.sh" linux-x64 "$F/cli" > "$F/log" 2>&1

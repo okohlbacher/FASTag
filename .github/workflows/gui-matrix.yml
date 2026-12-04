@@ -74,7 +74,7 @@ on:
         default: default
 
 concurrency:
-  # A one-platform dispatch does not cancel a tag's full run.
+  # A one-platform dispatch does not cancel a candidate's full run.
   group: gui-matrix-${{ github.ref }}-${{ github.event_name }}-${{ inputs.candidate && 'candidate' || inputs.platforms || 'all' }}
   cancel-in-progress: true
 
@@ -189,7 +189,7 @@ jobs:
   # On the studio when job plan says so (doc/CI.md); no step names a secret.
   # There Playwright runs with 2 workers: WebKit's window captures go through
   # WindowServer, which a long parallel run once exhausted on a Mac (the
-  # owner's laptop, 2026-11-30). A tag's or pull request's run first waits
+  # owner's laptop, 2026-11-30). A candidate's or pull request's run first waits
   # for its ci.yml build in job cli-ready, on Linux: waiting here would hold
   # the only studio runner that the ci.yml run's own macOS jobs need.
   cli-ready:
@@ -217,7 +217,7 @@ jobs:
     needs: [plan, cli-ready]
     if: ${{ !cancelled() && needs.plan.outputs.macos == 'true' && needs.cli-ready.result != 'failure' }}
     runs-on: ${{ needs.plan.outputs.macos_runner == 'studio' && fromJSON('["self-hosted", "macOS", "ARM64", "studio"]') || 'macos-15' }}
-    # Room to wait for a tag's or a pull request's own build first.
+    # Room to wait for a candidate's or a pull request's own build first.
     timeout-minutes: 330
     # Read-only cache token: the job saves no cache, and on the studio it
     # could not plant one.
@@ -370,7 +370,7 @@ jobs:
   # buttons without Option), plus the oracle test. One short job, no replay
   # and no CLI wait, so a pull request takes little macOS time (on the studio
   # for the owner's own pull requests, as job plan decides). A run that finds no macOS runner is not
-  # a merge blocker (doc/CI.md); the tag's full gui-matrix still runs.
+  # a merge blocker (doc/CI.md); the release candidate's full gui-matrix still runs.
   gui-webkit:
     name: gui-webkit (macOS, pull request)${{ needs.plan.outputs.macos_runner == 'studio' && ' (studio)' || '' }}
     needs: plan
@@ -407,9 +407,9 @@ jobs:
           retention-days: 14
 
   # Windows: the installed app (NSIS, silent, per user) with its bundled CLI,
-  # through msedgedriver. A tag run installs that tag's windows.yml build;
-  # otherwise the release (ci.yml and windows.yml build no Windows
-  # installer for a branch).
+  # through msedgedriver. A candidate run installs its commit's windows.yml
+  # release candidate build; otherwise a gui_dry_run dispatch of the branch,
+  # else the release.
   gui-windows:
     needs: plan
     if: needs.plan.outputs.windows == 'true'
@@ -437,7 +437,8 @@ jobs:
           if ($env:CACHED -eq 'true' -and (Test-Path "$env:USERPROFILE\.cargo\bin\tauri-driver.exe")) { exit 0 }
           cargo install tauri-driver --version 2.1.0 --locked
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      # A tag: its windows.yml build. Otherwise windows.yml builds no installer
+      # A candidate: its commit's windows.yml release candidate (CLI_SHA,
+      # CLI_SHA_EVENT). Otherwise windows.yml builds no installer
       # (no pull_request trigger): a green gui_dry_run dispatch of windows.yml
       # on the branch is used when there is one, else the release; the job
       # summary names which ("source"). A pull request's Windows leg without

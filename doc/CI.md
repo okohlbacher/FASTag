@@ -610,7 +610,8 @@ It is `685e02901ade751836c3ea899c12a2268be579fe`: OpenMS develop at the merge of
 # CI: GUI checks on pull requests
 
 gui-matrix.yml's full matrix (real-output replay on macOS, the real app on Linux and Windows, the coverage report)
-runs on a feature-release tag, on a pull request labelled `gui-full-test`, and on dispatch. In 1.18.0 two failures
+runs for a release candidate (dispatch with `candidate=true`, the GUI release gate), on a pull request labelled
+`gui-full-test`, and on dispatch. In 1.18.0 two failures
 surfaced only in the release candidate's matrix: a new output option (#217) without an entry in
 `gui/e2e-real/oracle.mjs`, and a keyboard spec (#210) that needs Option-Tab in WebKit on macOS.
 
@@ -628,7 +629,7 @@ one green build. Mode pr runs:
   no CLI and no replay (#210's failure). One macOS job of about 15 minutes, on the studio for the owner's own pull
   requests, on GitHub-hosted macos-15 for a fork's.
 
-No Windows job, no replay, no coverage report: the tag's full matrix keeps them. As with a labelled pull
+No Windows job, no replay, no coverage report: the release candidate's full matrix keeps them. As with a labelled pull
 request, adding or removing any label starts a new gui-matrix run that cancels the one in flight (one concurrency
 group per pull request), so label a GUI pull request before its checks start, or expect them to restart. A label `gui-full-test` on the pull
 request runs the full matrix instead.
