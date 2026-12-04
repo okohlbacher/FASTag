@@ -2655,13 +2655,15 @@ jobs:
       # reuse on a tag, the release-candidate lookup and manifest, the one
       # draft per tag, notarization by submission ID. Seconds; they decide
       # what a release attaches, so they run on every PR.
-      # And the studio fallback's policy over the workflow files (doc/CI.md).
+      # And the studio fallback's policy over the workflow files (doc/CI.md),
+      # and that the Studio preflight can evaluate every macOS step.
       - name: Release scripts (stub tests)
         run: |
           bash .github/scripts/tests/release_scripts_test.sh
           bash .github/scripts/tests/notarize_test.sh
           bash .github/scripts/tests/studio_runner_test.sh
           bash .github/scripts/tests/dotnet_fetch_test.sh
+          bash .github/scripts/tests/studio_preflight_test.sh
       - name: De novo golden files from tools/tags_to_denovo.py
         working-directory: gui
         run: |
