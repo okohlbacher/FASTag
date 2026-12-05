@@ -238,6 +238,14 @@ async function checkVisible(s, outputs) {
   return { problems, found, known }
 }
 
+/** A data file as one key: its real path's content hash (the same file, or a copy of the same bytes, gives the same key). */
+const fileKeys = new Map()
+function fileKey(p) {
+  const real = realpathSync(resolve(p))
+  if (!fileKeys.has(real)) fileKeys.set(real, createHash('sha256').update(readFileSync(real)).digest('hex'))
+  return fileKeys.get(real)
+}
+
 /** Run the recorded argv on the CLI into a folder of its own; the outputs must equal the GUI run's. */
 function cliRerun(rec, outputs) {
   const dir = mkdtempSync(join(tmpdir(), 'fastag-cli-'))
@@ -268,10 +276,23 @@ function cliRerun(rec, outputs) {
       continue
     }
     if (/\.(mzML|mzpeak|mzid|idXML)$/i.test(gui)) continue
-    const a = canon(gui)
+    // -params_out (1.21, Q28; the app sets it on every run): the data files a run resolved for an option left empty
+    // (taxonomy index and dumps, species-call parameters) are named by their path, which the app and a CLI started
+    // alone spell differently for the same file (FASTAG_TAXONOMY_DIR vs <bin>/../share): compared as files (the
+    // same real path, else the same bytes); every other line exactly.
+    const dataPaths = (p) =>
+      /\.params\.ini$/i.test(p)
+        ? canon(p).map((l) =>
+            l.replace(/(<ITEM name="(?:taxdb|taxonomy_nodes|taxonomy_names|species_call_params)" value=")([^"]+)(")/, (m, pre, v, post) => {
+              const path = v.replace(/&amp;/g, '&')
+              return existsSync(path) ? `${pre}@file:${fileKey(path)}${post}` : m
+            })
+          )
+        : canon(p)
+    const a = dataPaths(gui)
     // Paths of the other folder, also as JSON spells them on Windows (\\).
     const esc = (p) => p.replace(/\\/g, '\\\\')
-    const b = canon(cli).map((l) => l.split(dir).join(dirname(gui)).split(esc(dir)).join(esc(dirname(gui))))
+    const b = dataPaths(cli).map((l) => l.split(dir).join(dirname(gui)).split(esc(dir)).join(esc(dirname(gui))))
     if (a.length !== b.length || a.some((l, i) => l !== b[i])) {
       const i = a.findIndex((l, k) => l !== b[k])
       problems.push(`${basename(gui)}: the GUI run and the CLI run differ at line ${i + 1}: ${JSON.stringify(a[i]?.slice(0, 120))} vs ${JSON.stringify(b[i]?.slice(0, 120))}`)
