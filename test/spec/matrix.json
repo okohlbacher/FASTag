@@ -4790,13 +4790,13 @@
   },
   {
    "id": "GUI-W-TAGS-GAPS-DA",
-   "title": "Settings \u203a Tagging, advanced \u203a Gaps at a Da tolerance: Off by default, not sent at its default, the Ion trap CID preset leaves it alone, Help explains it",
+   "title": "Gaps at a Da tolerance (-gaps_da, removed in 1.21): not in the form or a run, the Ion trap CID preset leaves gaps alone, Help explains the default",
    "tests": [
-    "vitest:setup/gapsDa.test.tsx#is off by default in the manifest",
+    "vitest:setup/gapsDa.test.tsx#is not in the manifest, the form or a run",
     "vitest:setup/gapsDa.test.tsx#the Ion trap CID preset sets 0.5 Da",
     "vitest:setup/gapsDa.test.tsx#Help explains it where gapped tags",
     "vitest:setup/gapsDa.test.tsx#no check speaks of a FASTag program without the setting",
-    "cargo:src/fastag.rs#fn gaps_da_is_always_given"
+    "cargo:src/fastag.rs#fn a_removed_option_is_never_sent"
    ]
   },
   {
