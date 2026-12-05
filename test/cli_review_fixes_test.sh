@@ -1,0 +1,153 @@
+#!/usr/bin/env bash
+# 1.20.1: the CLI review's G items (output/cli-review PROPOSAL.md, section G),
+# against the real binary. Each check failed on 1.20.0.
+#   G1  -qc_out naming the -qc_psm_calibration table is refused; the table is unchanged
+#   G1  every input-file option of the CLI is registered with the output guard (source check)
+#   G2  NaN or inf in ANY floating-point option is refused (exit 6), from the CTD's list
+#   G3  -isotope_error 0 1 on ion-trap MS2 tagged at -fragment_tolerance_itms 0.5 Da is refused
+#   G4  an explicit -complement_tolerance_unit auto gives the default's tags and ion-trap window
+#   G6  -qc_psm_* with an .mzQC -qc_out warns that it is ignored
+#   G7  -stream with -subsample_spectra or -subsample_fraction is refused
+#   G8  -probe_input with -data_paths is refused
+#   G9  -fragment_tolerance_itms with -tolerance_by_analyzer off, -massgap_* without -massgap_out warn
+#   G10 -tag_length given at its default beside -tag_lengths warns
+#   G12 the help of -delta_out, -massgap_out, -recon_loc_detail, -complement_probe
+#   G13 the shortlist recipe's log line says what an INI value equal to the default does
+#   G14 -params_out writes the parameters in force; -ini <it> repeats the tags (also a
+#       recipe run with -tag_length given at its default), and the default -out is unchanged
+# Usage: cli_review_fixes_test.sh <FASTag> <Ecoli_MS2_small.mzML> <Ecoli_MS2_small.fasta> <source dir>
+# Exits 77 (ctest SKIP) when the binary cannot start.
+set -u
+export LC_ALL=C LANG=C
+BIN="$1"
+IN="$2"
+DB="$3"
+SRC="$4"
+
+if ! "$BIN" --help >/dev/null 2>&1; then
+  echo "SKIP: binary cannot initialize (OpenMS share data unreachable?)" >&2
+  exit 77
+fi
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-cli-review.XXXXXX") || exit 1
+trap 'rm -rf "$TMP"' EXIT
+nfail=0
+fail() { echo "FAIL: $*" >&2; nfail=$((nfail + 1)); }
+run() { "$BIN" -threads 2 -no_progress "$@" >"$TMP/stdout" 2>"$TMP/stderr"; }
+
+# ---- G1 ----
+cp "$SRC/data/digest/psm_calibration.tsv" "$TMP/cal.tsv"
+before=$(cksum <"$TMP/cal.tsv")
+run -in "$IN" -out "$TMP/g1.tsv" -qc_out "$TMP/cal.tsv" -qc_psm_calibration "$TMP/cal.tsv" \
+  && fail "G1: -qc_out equal to -qc_psm_calibration ran (exit 0)"
+[ "$(cksum <"$TMP/cal.tsv")" = "$before" ] || fail "G1: the -qc_psm_calibration table was overwritten"
+grep -q "qc_psm_calibration" "$TMP/stderr" || fail "G1: the refusal does not name -qc_psm_calibration"
+# Every registered input file (the removed 1.14 ones and the separate modes
+# aside) is a guard.input() of FASTag.cpp.
+# The removed ones, from the binary's own INI (their help says so).
+"$BIN" -write_ini "$TMP/all.ini" >/dev/null 2>&1 || fail "-write_ini failed"
+removed=$(grep 'Removed in 1.14' "$TMP/all.ini" | sed -E 's/.*name="([^"]*)".*/\1/')
+inputs=$(grep -oE 'registerInputFile(List)?_\("[a-z_0-9]+"' "$SRC/src/FASTagOptions.cpp" \
+         | sed -E 's/.*_\("([a-z_0-9]+)"/\1/' | sort -u | grep -vxF "$removed")
+[ "$(echo "$inputs" | wc -w)" -ge 12 ] || fail "G1: the source check found only $(echo "$inputs" | wc -w) input options"
+echo "$inputs" | grep -qx qc_psm_calibration || fail "G1: source check found no -qc_psm_calibration"
+awk '/FASTag::PathGuard guard;/{on=1} on{print} on&&/guard.check\(\)/{exit}' "$SRC/src/FASTag.cpp" >"$TMP/guard.cpp"
+[ -s "$TMP/guard.cpp" ] || fail "G1: no output-guard block found in FASTag.cpp"
+for opt in $inputs; do
+  case "$opt" in probe_input|qc_read|qc_merge) continue ;; esac  # separate modes; -qc_merge guards its own
+  grep -q "\"$opt\"" "$TMP/guard.cpp" || fail "G1: input -$opt is not in the output guard"
+done
+
+# ---- G2 ----
+doubles=$(grep 'type="double"' "$TMP/all.ini" | grep -v 'Removed in 1.14' | sed 's/.*name="\([^"]*\)".*/\1/')
+[ "$(echo "$doubles" | wc -w)" -ge 30 ] || fail "G2: only $(echo "$doubles" | wc -w) double options found in -write_ini"
+for opt in $doubles; do
+  for bad in nan inf; do
+    run -in "$IN" -out "$TMP/g2.tsv" "-$opt" "$bad"
+    rc=$?
+    [ "$rc" = 6 ] || { fail "G2: -$opt $bad gave exit $rc, not 6"; continue; }
+    # TOPPBase itself refuses inf above a maximum, naming the option in quotes.
+    grep -qE -- "-$opt must be a finite number|parameter '$opt'" "$TMP/stderr" \
+      || fail "G2: -$opt $bad refused without naming it"
+  done
+done
+
+# ---- G3 ---- (the fixture's MS2 are all ion trap)
+run -in "$IN" -out "$TMP/g3.tsv" -isotope_error 0 1 && fail "G3: -isotope_error 0 1 on ion-trap MS2 at 0.5 Da ran (exit 0)"
+grep -q "fragment_tolerance_itms" "$TMP/stderr" || fail "G3: the refusal does not name -fragment_tolerance_itms"
+run -in "$IN" -out "$TMP/g3b.tsv" -isotope_error 0 1 -tolerance_by_analyzer off \
+  || fail "G3: -isotope_error 0 1 with -tolerance_by_analyzer off (20 ppm) was refused"
+
+# ---- G4 ----
+run -in "$IN" -out "$TMP/g4d.tsv" || fail "G4: default run failed"
+grep "Tolerance by analyzer" "$TMP/stderr" >"$TMP/g4d.win"
+run -in "$IN" -out "$TMP/g4a.tsv" -complement_tolerance_unit auto || fail "G4: auto run failed"
+grep "Tolerance by analyzer" "$TMP/stderr" >"$TMP/g4a.win"
+cmp -s "$TMP/g4d.tsv" "$TMP/g4a.tsv" || fail "G4: -complement_tolerance_unit auto changed the tags"
+cmp -s "$TMP/g4d.win" "$TMP/g4a.win" || fail "G4: -complement_tolerance_unit auto changed the ion-trap window: $(cat "$TMP/g4a.win")"
+grep -q "(given)" "$TMP/g4a.win" && fail "G4: the ion-trap window is still 'given' under auto"
+
+# ---- G6 ----
+for o in -qc_psm_estimate -qc_psm_estimate_v2; do
+  run -in "$IN" -out "$TMP/g6.tsv" -qc_out "$TMP/g6.mzQC" "$o" || fail "G6: $o with .mzQC failed"
+  grep -q -- "${o#-} is only read for -qc_out with a .tsv report" "$TMP/stderr" || fail "G6: $o with .mzQC is silent"
+done
+run -in "$IN" -out "$TMP/g6b.tsv" -qc_out "$TMP/g6b.qc.tsv" -qc_psm_estimate || fail "G6: TSV run failed"
+grep -q "qc_psm_estimate is only read" "$TMP/stderr" && fail "G6: warned with a .tsv -qc_out"
+
+# ---- G7 ----
+for o in "-subsample_spectra 1" "-subsample_fraction 0.5"; do
+  # shellcheck disable=SC2086
+  "$BIN" -stream $o </dev/null >"$TMP/stdout" 2>"$TMP/stderr" && fail "G7: -stream $o ran (exit 0)"
+  grep -q "cannot be combined with ${o% *}" "$TMP/stderr" || fail "G7: -stream $o refused without naming it"
+done
+
+# ---- G8 ----
+run -probe_input "$IN" -data_paths && fail "G8: -probe_input with -data_paths ran (exit 0)"
+grep -q "separate modes" "$TMP/stderr" || fail "G8: no 'separate modes' message"
+
+# ---- G9 ----
+run -in "$IN" -out "$TMP/g9.tsv" -tolerance_by_analyzer off -fragment_tolerance_itms 0.1 || fail "G9: run failed"
+grep -q "fragment_tolerance_itms is only read for -tolerance_by_analyzer on" "$TMP/stderr" || fail "G9: -fragment_tolerance_itms silent"
+run -in "$IN" -out "$TMP/g9b.tsv" -massgap_min_spectra 1 || fail "G9: massgap run failed"
+grep -q "massgap_min_spectra is only read for -massgap_out" "$TMP/stderr" || fail "G9: -massgap_min_spectra silent"
+
+# ---- G10 ----
+run -in "$IN" -out "$TMP/g10.tsv" -tag_length 3 -tag_lengths 4 || fail "G10: run failed"
+grep -q "tag_length 3 is ignored: tag_lengths replaces it" "$TMP/stderr" || fail "G10: -tag_length 3 beside -tag_lengths is silent"
+
+# ---- G12 ----
+"$BIN" --helphelp >"$TMP/help" 2>&1
+for opt in delta_out massgap_out; do
+  grep -E "^ +-$opt " "$TMP/help" | grep -q "shortlist_out" || fail "G12: -$opt help still says only -recon_out"
+done
+grep -E "^ +-recon_loc_detail " "$TMP/help" | grep -q "pep_start" || fail "G12: -recon_loc_detail help lacks pep_start"
+grep -E "^ +-complement_probe " "$TMP/help" | grep -q "tolerance_by_analyzer" || fail "G12: -complement_probe help lacks the ion-trap probe"
+
+# ---- G13 ----
+run -in "$IN" -out "$TMP/g13.tsv" -recon_fasta "$DB" -shortlist_out "$TMP/g13.sl.tsv" -tag_length 3 || fail "G13: run failed"
+grep -h "Shortlist recipe defaults" "$TMP/stdout" "$TMP/stderr" | grep -q "INI value equal to the default counts as not given" \
+  || fail "G13: the recipe log line does not say what an INI default does"
+
+# ---- G14 ----
+run -in "$IN" -out "$TMP/g14.tsv" -params_out "$TMP/g14.ini" || fail "G14: -params_out run failed"
+cmp -s "$TMP/g14.tsv" "$TMP/g4d.tsv" || fail "G14: -params_out changed -out"
+grep -q 'name="version"' "$TMP/g14.ini" || fail "G14: no version in -params_out"
+run -ini "$TMP/g14.ini" -out "$TMP/g14b.tsv" || fail "G14: -ini <params_out> failed"
+cmp -s "$TMP/g14.tsv" "$TMP/g14b.tsv" || fail "G14: -ini <params_out> gave other tags"
+run -in "$IN" -out "$TMP/g14r.tsv" -recon_fasta "$DB" -shortlist_out "$TMP/g14r.sl.tsv" -tag_length 3 -params_out "$TMP/g14r.ini" \
+  || fail "G14: recipe run failed"
+run -ini "$TMP/g14r.ini" -out "$TMP/g14r2.tsv" -shortlist_out "$TMP/g14r2.sl.tsv" || fail "G14: recipe -ini run failed"
+cmp -s "$TMP/g14r.tsv" "$TMP/g14r2.tsv" || fail "G14: the recipe run's -ini repeat gave other tags (-tag_length 3 lost)"
+grep 'name="shortlist_defaults"' "$TMP/g14r.ini" | grep -q 'value="plain"' || fail "G14: recipe run's INI is not plain"
+# The shortlist rows too (its header lists the recipe's values as given in the repeat).
+cmp -s <(grep -v '^#' "$TMP/g14r.sl.tsv") <(grep -v '^#' "$TMP/g14r2.sl.tsv") || fail "G14: the repeat's shortlist rows differ"
+run -stream -params_out "$TMP/s.ini" </dev/null && fail "G14: -stream -params_out ran (exit 0)"
+for mode in "-probe_input $IN" "-data_paths"; do
+  # shellcheck disable=SC2086
+  run $mode -params_out "$TMP/m.ini" && fail "G14: $mode -params_out ran (exit 0)"
+  grep -q "params_out records the parameters of a tagging run" "$TMP/stderr" || fail "G14: $mode -params_out refused without the reason"
+  [ -e "$TMP/m.ini" ] && fail "G14: $mode wrote -params_out"
+done
+
+[ "$nfail" = 0 ] || { echo "cli_review_fixes_test: $nfail failures" >&2; exit 1; }
+echo "cli_review_fixes_test: passed"

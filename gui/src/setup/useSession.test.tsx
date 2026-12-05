@@ -7,7 +7,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { initialValues, useSession } from './useSession'
-import { PARAM_BY_NAME, msfRecipeOn } from '../paramLayout'
+import { PARAM_BY_NAME, recipeOn } from '../paramLayout'
 import { installMockBridge } from '../testing/mockBridge'
 import { TASKS, startValues } from './tasks'
 
@@ -60,7 +60,7 @@ describe('useSession', () => {
     act(() => result.current.applyLastUsed())
     const v = result.current.values
     expect([v['shortlist_max_evalue'], v['recon_min_length'], v['recon_missed_cleavages']]).toEqual(['0.5', '10', '4'])
-    expect(msfRecipeOn(v)).toBe(true)
+    expect(recipeOn(v)).toBe(true)
     expect(v['tag_length']).toBe('6')
     expect(result.current.formGen).toBe(gen + 1)
     expect(result.current.canUndo).toBe(true)

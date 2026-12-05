@@ -10,6 +10,8 @@
 
 #include "FASTagTool.h"
 
+#include <OpenMS/FORMAT/ParamXMLFile.h>
+
 using namespace OpenMS;
 
 bool TOPPFASTag::isRemovedOption_(const std::string& name)
@@ -349,12 +351,11 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerFlag_("recon_loc_detail",
                 "With -recon_localize: also append loc_evidence (loc_score less the best "
                 "score of any other site of the region: 0 on a tie or a one-residue "
-                "region) and loc_sites (every site sharing loc_score, residue + 1-based "
-                "protein position, ';'-separated, the first = loc_site) to -recon_out. "
+                "region), loc_sites (every site sharing loc_score, residue + 1-based "
+                "protein position, ';'-separated, the first = loc_site) and pep_start (the peptide's "
+                "first residue, 1-based in the protein) to -recon_out. "
                 "Same b/y ion/charge count as loc_score", true);
-  // F5 follow-up: -recon_loc_detail also appends pep_start (README). The
-  // description above stays as released: the interface gate
-  // (tools/baseline_iface_added.py) lets new options add lines, never change one.
+  // 1.20.1 (G12): pep_start (F5 follow-up) named in the help, as in the README.
   registerFlag_("recon_loc_neutral_loss",
                 "With -recon_localize: a phosphorylation gap (+79.966 Da within "
                 "-fragment_tolerance of its flank) also counts, for a site on S "
@@ -363,7 +364,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "columns of those gaps only; -delta_out is not affected", true);
   registerOutputFile_("delta_out", "<file>", "",
                       "Aggregated mass-shift histogram over the reconciliations "
-                      "(requires -recon_out): delta, spectrum count, top "
+                      "(requires the placements of -recon_out, -shortlist_out, -fasta_out or "
+                      "-search_config_out): delta, spectrum count, top "
                       "interpretations. Region-level candidates, NOT localized "
                       "identifications and NOT FDR-controlled", false);
   setValidFormats_("delta_out", ListUtils::create<std::string>("tsv"));
@@ -426,7 +428,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerDoubleOption_("label_discovery_window_c", "<Da>", 0.0, REMOVED_HELP, false, true);
   registerIntOption_("label_discovery_unimod_top", "<n>", 3, REMOVED_HELP, false, true);
   registerOutputFile_("massgap_out", "<file>", "",
-                      "Report the -delta_out mass-gap distribution (requires -recon_out): Cys "
+                      "Report the -delta_out mass-gap distribution (requires the placements of -recon_out, "
+                      "-shortlist_out, -fasta_out or -search_config_out): Cys "
                       "alkylation counts, gap peaks explained as combinations of Unimod "
                       "modifications, and SILAC labels among them", false);
   setValidFormats_("massgap_out", ListUtils::create<std::string>("tsv"));
@@ -459,7 +462,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "with the charge of a precursor that states none inferred from its MS1 envelope and Arg6 pairs "
                         "that look like heavy proline made from Arg10 counted apart, and a heavy-only call by tag "
                         "ends made only with MS1 support (light partners or label-enrichment peaks at the precursors "
-                        "of the heavy-end spectra). Experimental, not validated on held-out data",
+                        "of the heavy-end spectra). Experimental: formats 2, 3 and 4 each failed their preregistered held-out test",
                         false, true);
   setValidStrings_("label_format", ListUtils::create<std::string>("1,2,3,4"));
   // 1.14: -label_call_min_tags removed (0 failed its held-out test); 175 is a constant again.
@@ -654,7 +657,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // -complement_tolerance_unit auto. Read only under auto.
   registerIntOption_("complement_probe", "<n>", 500,
                      "MS2 spectra the -complement_tolerance_unit auto probe tags to measure "
-                     "the complement window", false, true);
+                     "the complement window; also the size of the ion-trap probe of "
+                     "-tolerance_by_analyzer on", false, true);
   setMinInt_("complement_probe", 1);
   registerFlag_("complement_midp",
                 "Score complements with DirecTag's hypergeometric mid-p P(X>c) + P(X=c)/2 "
@@ -769,7 +773,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setValidStrings_("shortlist_defaults", ListUtils::create<std::string>("recipe,plain"));
   registerDoubleOption_("shortlist_max_evalue", "<f>", 0.1,
                         "E-value a tag needs for its placements to count for the shortlist. 10 by "
-                        "the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin (doc/SHORTLIST.md), unless given on the command line or in an INI. For a "
+                        "the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin (doc/SHORTLIST.md), unless given on the command line, or in an INI with a value other than 0.1. For a "
                         "metaproteome database use 100 (held-out PASS on PXD045390: 96% of the full-search peptides "
                         "kept with 23% of an 870k-protein database)",
                         false, true);
@@ -1075,6 +1079,17 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "absent, not assessable), tag yield (E <= 0.01) and MS2 redundancy. A name ending in "
                       ".mzQC writes the metrics with a PSI-MS term as mzQC 1.0.0 instead", false);
   setValidFormats_("qc_out", ListUtils::create<std::string>("tsv,mzqc"));
+  // 1.20.1 (G14, owner Q28): the parameters in force, as an INI (opt-in).
+  registerOutputFile_("params_out", "<file>", "",
+                      "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): "
+                      "every option's value, with the shortlist recipe's values filled in and -shortlist_defaults "
+                      "plain, so that -ini <file> repeats the run's results (its shortlist header then lists the "
+                      "recipe's values as given). An INI cannot mark a value equal to the default as "
+                      "given: where FASTag decides by that (the automatic complement window, -shortlist_specificity "
+                      "with -shortlist_protease auto), give that option on the command line too. Not with -stream or "
+                      "the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
+                      false, true);
+  setValidFormats_("params_out", ListUtils::create<std::string>("ini"));
   // 1.16 item 4: a one-to-one label join (src/CensusIds.h, exact mode).
   // 1.18: the PSM estimate (src/RunQC.h psmEstimate()), opt-in, TSV only.
   registerFlag_("qc_psm_estimate",
@@ -1273,6 +1288,45 @@ int TOPPFASTag::intOption_(const std::string& name) const
 {
   const auto it = recipe_int_.find(name);
   return it != recipe_int_.end() ? it->second : getIntOption_(name);
+}
+
+bool TOPPFASTag::writeParamsOut_(const std::string& path) const
+{
+  const std::string loc = getIniLocation_();  // "FASTag:1:"
+  const Param& in_force = getParam_();
+  Param ini;
+  for (auto it = in_force.begin(); it != in_force.end(); ++it)
+  {
+    const std::string name = it.getName();
+    // TOPP's own file actions are not run parameters.
+    if (name == "ini" || name == "write_ini" || name == "write_ctd" || name == "write_cwl" || name == "write_json"
+        || name == "params_out")
+      continue;
+    ini.setValue(loc + name, it->value, it->description, std::vector<std::string>(it->tags.begin(), it->tags.end()));
+    if (!it->valid_strings.empty()) ini.setValidStrings(loc + name, it->valid_strings);
+  }
+  if (in_force.exists("params_out")) ini.setValue(loc + "params_out", "", in_force.getDescription("params_out"),
+                                                   std::vector<std::string>{"advanced", "output file"});
+  // The shortlist recipe's values, and plain: -ini then gives them as set.
+  if (recipe_on_)
+  {
+    for (const auto& [name, v] : recipe_int_) ini.setValue(loc + name, v, in_force.getDescription(name));
+    if (recipe_gapped_) ini.setValue(loc + "shortlist_gapped", "true", in_force.getDescription("shortlist_gapped"));
+    if (recipe_evalue_) ini.setValue(loc + "shortlist_max_evalue", 10.0, in_force.getDescription("shortlist_max_evalue"));
+    ini.setValue(loc + "shortlist_defaults", "plain", in_force.getDescription("shortlist_defaults"));
+  }
+  // As -write_ini: the tool's version beside its instance.
+  const std::string tool = loc.substr(0, loc.find(':'));
+  ini.setValue(tool + ":version", version_, "Version of the tool that wrote this file (-params_out).");
+  try
+  {
+    ParamXMLFile().store(path, ini);
+  }
+  catch (const Exception::BaseException&)
+  {
+    return false;
+  }
+  return true;
 }
 
 bool TOPPFASTag::optionGiven_(const std::string& name) const

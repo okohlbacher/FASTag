@@ -12,7 +12,7 @@ import {
   inertBecause,
   invalidParams,
   isChanged,
-  msfRecipeOn,
+  recipeOn,
   speciesReach,
   syncRecipe,
   type ParamSpec
@@ -129,7 +129,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   const [origin, setOrigin] = useState<Origin>(start)
   const [originValues, setOriginValues] = useState<Record<string, ParamValue>>(() => baseValues(baseOf(start)))
   const [values, setRawValues] = useState<Record<string, ParamValue>>(() => baseValues(baseOf(start)))
-  // The MSFragger recipe fields the user has edited since the form was last
+  // The shortlist recipe fields the user has edited since the form was last
   // replaced: they keep their value when the recipe turns on or off
   // (paramLayout syncRecipe); the others show what the CLI would use.
   const edited = useRef<Set<string>>(new Set())
@@ -217,7 +217,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // Apply the offer. It replaces the form as a preset does (Undo, formGen,
   // no field the user's yet) and keeps the origin: the saved values are
   // set as they ran, so a recipe field they hold is not overwritten by the
-  // MSFragger recipe (fillRecipe treats every saved key as given). A
+  // shortlist recipe (fillRecipe treats every saved key as given). A
   // changed engine renames its unedited configuration file. Report paths go
   // beside the current tags output, or this run would overwrite the last
   // session's reports.
@@ -463,10 +463,10 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       return
     }
     const diff = presetDiff(baseValues(presetBase), values)
-    // Under the MSFragger recipe its fields are stored as shown, so a
+    // Under the shortlist recipe its fields are stored as shown, so a
     // loaded preset runs what was saved (fillRecipe reads a missing one as
     // the recipe's).
-    if (msfRecipeOn(values)) for (const n of RECIPE_FIELDS) diff[n] = values[n]
+    if (recipeOn(values)) for (const n of RECIPE_FIELDS) diff[n] = values[n]
     setPresetError(null)
     const saved = await window.fastag.savePreset(name, { v: 2, base: presetBase, diff })
     await refreshPresets()
@@ -691,6 +691,9 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // The values the form started from, which a run's command line is
     // measured against (paramLayout sentValues).
     originValues,
+    // The built-in workflow's own values under the origin (a preset: its
+    // base): the recipe fields a workflow sets go even at the recipe's value.
+    workflowValues: baseValues(presetBase),
     presetBaseText: originText(presetBase === 'defaults' ? DEFAULTS : { kind: 'builtin', id: presetBase.slice('builtin:'.length) as TaskId }),
     // The input paths a preset saved now would leave out.
     droppedPaths: droppedPaths(baseValues(presetBase), values),

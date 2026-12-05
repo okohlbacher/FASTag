@@ -238,7 +238,13 @@ describe('dependencies follow the CLI reader table', () => {
     '-census_ids': { on: [ids], off: [{ census: true }] },
     '-census_score': { on: [{ census: true, census_score: true }], off: [{ census: true }] },
     '-qc_out': { on: [{ qc_out: 'q.tsv' }], off: [{}] },
-    '-census with -fasta': { on: [{ census: true, fasta: '/d/db.fasta' }], off: [{ census: true }, { fasta: '/d/db.fasta' }] }
+    '-census with -fasta': { on: [{ census: true, fasta: '/d/db.fasta' }], off: [{ census: true }, { fasta: '/d/db.fasta' }] },
+    // 1.20.1 (G6, G9). The form does not tell a .mzQC QC report from a TSV
+    // one: the estimate's fields stay live with either, and the CLI warns.
+    '-qc_out with a .tsv report (an .mzQC report has no PSM estimate)': { on: [{ qc_out: 'q.tsv' }], off: [{}] },
+    '-tolerance_by_analyzer on': { on: [{ tolerance_by_analyzer: 'on' }], off: [{ tolerance_by_analyzer: 'off' }] },
+    // The form asks for the placements too (the CLI: -recon_out or a shortlist output).
+    '-massgap_out': { on: [{ massgap_out: 'm.tsv', recon_out: 'r.tsv' }], off: [{}, { recon_out: 'r.tsv' }] }
   }
   // Read under a further condition of the table's `read` column.
   const ALSO_OFF: Record<string, Record<string, unknown>[]> = {

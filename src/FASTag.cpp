@@ -375,13 +375,16 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // proteins, 9 for 870k), so -fasta_out was empty (exit 13). The values are
   // those of PREREG-msfragger2 (PASS; its repeat PREREG-exactonly FAILED, so
   // they are a working default, not a validated claim). Another protease
-  // keeps the plain defaults. An option given on the command line or in an
-  // INI wins; the log and the shortlist header name what was applied.
+  // keeps the plain defaults. An option given on the command line wins, and
+  // one in an INI when its value is not the default (optionGiven_: an INI
+  // cannot tell a default value from no value; 1.20.1 G13 says so in the
+  // log); the log and the shortlist header name what was applied.
   {
     const bool recipe_on = (!getStringOption_("shortlist_out").empty() || !getStringOption_("fasta_out").empty() ||
                             !getStringOption_("search_config_out").empty()) &&
                            getStringOption_("shortlist_protease") == "trypsin" &&
                            getStringOption_("shortlist_defaults") == "recipe";
+    recipe_on_ = recipe_on;
     const auto take = [&](const char* name, const std::string& shown) {
       const bool apply = recipe_on && !optionGiven_(name);
       if (apply) recipe_defaults_ += std::string(recipe_defaults_.empty() ? "" : ", ") + "-" + name + " " + shown;
@@ -397,7 +400,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // Not in the mzQC modes, which tag nothing: -qc_read's stdout is not sealed yet here.
     if (!recipe_defaults_.empty() && !qc_read_mode && !qc_merge_mode)
       OPENMS_LOG_INFO << "Shortlist recipe defaults (doc/SHORTLIST.md): " << recipe_defaults_
-                      << "; an option given on the command line or in an INI wins." << std::endl;
+                      << "; an option given on the command line wins, and one in an INI when its value is "
+                         "not the option's default (an INI value equal to the default counts as not given)."
+                      << std::endl;
   }
   const bool dump_mode = !getFlag_("stream") && !getStringOption_("dump_spectrum").empty();
   // -data_paths: a GUI mode like the two above (JSON on the sealed stdout).
@@ -442,6 +447,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // 1.14: removed options and values, after the seal (stderr only).
   warnRemoved_();
   // After the seal, so that a refusal, too, leaves stdout empty.
+  // 1.20.1 (G14, kimi #249): -params_out records a tagging run; a mode that
+  // tags nothing would drop it with exit 0.
+  if ((probe_mode || dump_mode || data_paths_mode || qc_read_mode || qc_merge_mode) &&
+      !getStringOption_("params_out").empty())
+  {
+    OPENMS_LOG_ERROR << "-params_out records the parameters of a tagging run; "
+                     << (probe_mode ? "-probe_input" : dump_mode ? "-dump_spectrum" : data_paths_mode ? "-data_paths"
+                         : qc_read_mode ? "-qc_read" : "-qc_merge")
+                     << " tags nothing. Leave out -params_out." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
   if (probe_mode && dump_mode)
   {
     OPENMS_LOG_ERROR << "-probe_input and -dump_spectrum are separate modes; give one of them." << std::endl;
@@ -473,6 +489,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (!qc_merge_mode && (!getStringOption_("qc_merge_out").empty() || !getStringOption_("qc_merge_tsv").empty()))
   {
     OPENMS_LOG_ERROR << "-qc_merge_out and -qc_merge_tsv need -qc_merge (the mzQC files to combine)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  // 1.20.1 (G8): -probe_input returned before -data_paths was looked at, so
+  // the second mode was dropped with exit 0; refused like the other pairs.
+  if (probe_mode && data_paths_mode)
+  {
+    OPENMS_LOG_ERROR << "-probe_input and -data_paths are separate modes; give one of them." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   if (probe_mode) return probeInputMode_();
@@ -511,8 +534,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const std::set<int> distinct_lengths(tag_lengths.begin(), tag_lengths.end());
   std::vector<int> lengths(distinct_lengths.begin(), distinct_lengths.end());
   if (lengths.empty()) lengths.push_back(intOption_("tag_length"));
-  else if (getIntOption_("tag_length") != static_cast<int>(findEntry_("tag_length").default_value)
-           && !distinct_lengths.count(getIntOption_("tag_length")))
+  // 1.20.1 (G10): also when -tag_length is given at its default value.
+  else if (optionGiven_("tag_length") && !distinct_lengths.count(getIntOption_("tag_length")))
     OPENMS_LOG_WARN << "tag_length " << getIntOption_("tag_length")
                     << " is ignored: tag_lengths replaces it." << std::endl;
   // The option a length advice must name.
@@ -537,18 +560,31 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       return ILLEGAL_PARAMETERS;
     }
   }
-  // The same NaN hole for every other floating-point option 1.12 adds:
-  // setMin/MaxFloat_ cannot refuse NaN, and e.g. -shortlist_max_evalue nan
-  // rejected every placement and -census_ids_fdr nan left every spectrum
-  // unidentified, both with exit 0. Refused here, before any output opens.
-  for (const char* o : {"charge_infer_margin", "check_header_margin", "shortlist_max_evalue", "search_precursor_tolerance",
-                        "species_pi0", "digest_min_confidence", "alkylation_min_share", "alkylation_alias_budget", "alkylation_immonium_gate",
-                        "alkylation_window", "census_ids_fdr", "census_triage_evalue"})
+  // The same NaN hole for every other floating-point option: setMin/MaxFloat_
+  // cannot refuse NaN, and an option without a maximum takes inf. E.g.
+  // -shortlist_max_evalue nan rejected every placement, -max_evalue nan
+  // switched the cutoff off and -fragment_tolerance_itms nan gave 0 tags,
+  // all with exit 0. 1.20.1 (G2): every registered double and double list,
+  // not a hand-kept list that missed options. Removed options (1.14) are
+  // read by nothing and stay accepted as they are. Refused here, before
+  // any output opens.
   {
-    if (!std::isfinite(getDoubleOption_(o)))
+    const Param& prm = getParam_();
+    for (auto it = prm.begin(); it != prm.end(); ++it)
     {
-      OPENMS_LOG_ERROR << "-" << o << " must be a finite number (got " << getDoubleOption_(o) << ")." << std::endl;
-      return ILLEGAL_PARAMETERS;
+      const std::string name = it.getName();
+      if (isRemovedOption_(name)) continue;
+      const ParamValue& v = it->value;
+      bool finite = true;
+      if (v.valueType() == ParamValue::DOUBLE_VALUE) finite = std::isfinite(static_cast<double>(v));
+      else if (v.valueType() == ParamValue::DOUBLE_LIST)
+        for (const double d : v.toDoubleVector()) finite = finite && std::isfinite(d);
+      else continue;
+      if (!finite)
+      {
+        OPENMS_LOG_ERROR << "-" << name << " must be a finite number (got " << v.toString() << ")." << std::endl;
+        return ILLEGAL_PARAMETERS;
+      }
     }
   }
 
@@ -675,6 +711,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"qc_merge_out", nullptr},
         {"qc_merge_tsv", nullptr},
         {"terminus", nullptr},  // the -terminus columns need the run's precursor hypotheses
+        // ---- 1.20.1 (G7): a block is tagged whole; -subsample_* was dropped with exit 0 ----
+        {"subsample_spectra", "-stream tags every spectrum of a block: it cannot be combined with -subsample_spectra."},
+        {"subsample_fraction", "-stream tags every spectrum of a block: it cannot be combined with -subsample_fraction."},
+        {"params_out", nullptr},  // 1.20.1 (G14): written at the end of a run, which -stream has not
     };
     // 1.13 item 15: the probe needs random access to the run.
     if (getStringOption_("complement_tolerance_unit") == "auto")
@@ -1077,8 +1117,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                     << std::endl;
   if (!delta_out.empty() && !place_reports)
   {
-    OPENMS_LOG_ERROR << "-delta_out requires -recon_out (the histogram is "
-                        "aggregated over reconciliations)." << std::endl;
+    OPENMS_LOG_ERROR << "-delta_out requires -recon_out, -shortlist_out, -fasta_out or -search_config_out (the "
+                        "histogram is aggregated over their placements)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   if (!delta_spectra_out.empty() && delta_out.empty())
@@ -1584,8 +1624,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   if (massgap_on && !place_reports)
   {
-    OPENMS_LOG_ERROR << "-massgap_out requires -recon_out (the gaps are those of the "
-                        "reconciliations, as in -delta_out)." << std::endl;
+    OPENMS_LOG_ERROR << "-massgap_out requires -recon_out, -shortlist_out, -fasta_out or -search_config_out (the "
+                        "gaps are those of their placements, as in -delta_out)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   FD::DigestSettings digest_settings;
@@ -1625,6 +1665,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       bool read;
     };
     const bool glyco_flag = getFlag_("glyco");
+    const bool qc_psm_read =
+        !getStringOption_("qc_out").empty() && !FASTag::MzQC::isMzQCPath(getStringOption_("qc_out"));
     // -taxdb and -species_out together switch species detection on, so
     // either one alone does nothing.
     const IgnoredOption ignored[] = {
@@ -1632,9 +1674,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"digest_tag_min", "-digest_out", digest_on},
         {"digest_background_share", "-digest_out", digest_on},
         {"digest_window", "-digest_out, -label_out or -qc_out", count_on},
-        {"qc_psm_estimate", "-qc_out", !getStringOption_("qc_out").empty()},
-        {"qc_psm_estimate_v2", "-qc_out", !getStringOption_("qc_out").empty()},
-        {"qc_psm_calibration", "-qc_out", !getStringOption_("qc_out").empty()},
+        // 1.20.1 (G6): the estimate is a row of the TSV report; an .mzQC -qc_out has none.
+        {"qc_psm_estimate", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
+        {"qc_psm_estimate_v2", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
+        {"qc_psm_calibration", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
+        // 1.20.1 (G9)
+        {"fragment_tolerance_itms", "-tolerance_by_analyzer on", by_analyzer},
+        {"massgap_window", "-massgap_out", massgap_on},
+        {"massgap_window_da", "-massgap_out", massgap_on},
+        {"massgap_min_spectra", "-massgap_out", massgap_on},
+        {"massgap_min_share", "-massgap_out", massgap_on},
+        {"massgap_min_bin", "-massgap_out", massgap_on},
+        {"massgap_max_mods", "-massgap_out", massgap_on},
+        {"massgap_top", "-massgap_out", massgap_on},
+        {"massgap_silac_share", "-massgap_out", massgap_on},
+        {"massgap_silac_min", "-massgap_out", massgap_on},
         {"digest_silac_min", "-label_out", label_on},
         {"label_format", "-label_out", label_on},  // 1.17 silac2
         {"glyco_out", "-glyco", glyco_flag},
@@ -3227,14 +3281,33 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     double mzpeak_pass_s = 0;
     const std::vector<MSSpectrum> it_specs = draw_probe(want, is_itms, &mzpeak_pass_s);
     t_step = step_("itms_draw", t_step);
+    // 1.20.1 (G3): -isotope_error's resolution check (Hyp::validate, phase 1)
+    // saw -fragment_tolerance only; the run's ion-trap MS2 are tagged at
+    // -fragment_tolerance_itms. Refused when the probe finds them, before
+    // any output is opened.
+    if (!it_specs.empty())
+    {
+      if (const std::string herr = FASTag::Hyp::validate(hyp_param, itms_tol, false); !herr.empty())
+      {
+        OPENMS_LOG_ERROR << herr << " Its ion-trap MS2 are tagged at -fragment_tolerance_itms (-tolerance_by_analyzer "
+                                    "on): give -fragment_tolerance_itms below 0.05, or -tolerance_by_analyzer off."
+                         << std::endl;
+        return ILLEGAL_PARAMETERS;
+      }
+    }
     if (mzs)
       std::cerr << "Tolerance by analyzer: mzPeak probe pass " << std::fixed << std::setprecision(2) << mzpeak_pass_s
                 << std::defaultfloat << " s" << std::endl;
     FASTag::Param base_it = len_params.front();
     base_it.frag_tol = itms_tol;
     base_it.tol_ppm = false;
-    const bool compl_given = optionGiven_("complement_tolerance_unit") || optionGiven_("complement_tolerance") ||
-                             optionGiven_("complement_tol_factor");
+    // 1.20.1 (G4): -complement_tolerance_unit auto given explicitly means
+    // what the default auto means: the ion-trap window is measured on the
+    // ion-trap probe (-complement_tolerance the fallback and lower bound),
+    // not taken from the window measured at -fragment_tolerance.
+    const bool compl_given = (optionGiven_("complement_tolerance_unit") || optionGiven_("complement_tolerance") ||
+                              optionGiven_("complement_tol_factor")) &&
+                             getStringOption_("complement_tolerance_unit") != "auto";
     double it_compl = p.complement_tol;   // a given -complement_tolerance (Da) or the run's auto window
     std::string it_source = compl_given ? "given" : "fallback";
     if (!compl_given)
@@ -3390,6 +3463,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // ---- 1.12 D: guarded inputs ----
     guard.input("species_call_params", species_call_params_path);
     guard.input("digest_calibration", getStringOption_("digest_calibration"));
+    // 1.20.1 (G1): -qc_out could overwrite the lab table it reads.
+    guard.input("qc_psm_calibration", getStringOption_("qc_psm_calibration"));
     // A named proteome (bundled:<name>) is read as much as a given one.
     if (!alk_db.empty()) guard.input("alkylation_proteome", alk_db);
     if (!alk_manifest.empty()) guard.input("alkylation_proteome", alk_manifest);
@@ -3455,6 +3530,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     // ---- 1.16 QC: output paths ----
     guard.output("qc_out", getStringOption_("qc_out"));
+    guard.output("params_out", getStringOption_("params_out"));  // 1.20.1 (G14)
     const std::string collision = guard.check();
     if (!collision.empty())
     {
@@ -7685,6 +7761,18 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       OPENMS_LOG_INFO << "Wrote " << kept_idx.size() << " spectra to " << out_spectra
                       << " (two-pass, O(1) memory)" << std::endl;
     }
+  }
+  // 1.20.1 (G14): -params_out, the parameters in force (opt-in; the tag
+  // table itself keeps its 1.20.0 bytes).
+  if (const std::string params_out = getStringOption_("params_out"); !params_out.empty())
+  {
+    const std::string dest = FASTag::Outputs::stage(params_out);
+    if (dest.empty() || !writeParamsOut_(dest))
+    {
+      OPENMS_LOG_ERROR << "Failed writing " << params_out << "." << std::endl;
+      return CANNOT_WRITE_OUTPUT_FILE;
+    }
+    OPENMS_LOG_INFO << "Wrote the parameters in force to " << params_out << std::endl;
   }
   // Completion, emitted once everything the run promised has actually been
   // written: tags, species report and -out_spectra. total is the LARGER of the

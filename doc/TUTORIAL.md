@@ -272,7 +272,7 @@ FASTag -in PXD000001.mzML -out pxd1.hits.tsv \
 ```
 
 ```
-Shortlist recipe defaults (doc/SHORTLIST.md): -tag_length 4, -shortlist_min_spectra 1, -recon_min_length 6, -recon_missed_cleavages 2, -shortlist_gapped on, -shortlist_max_evalue 10; an option given on the command line or in an INI wins.
+Shortlist recipe defaults (doc/SHORTLIST.md): -tag_length 4, -shortlist_min_spectra 1, -recon_min_length 6, -recon_missed_cleavages 2, -shortlist_gapped on, -shortlist_max_evalue 10; an option given on the command line wins, and one in an INI when its value is not the option's default (an INI value equal to the default counts as not given).
 Recon index: 4499 proteins, 1455924 residues, 11 isobaric rules; min tag length 6 (shortlist recipe default)
 Filter: 4499 sequences, 1455924 residues; minimum tag length 7 (derived); 11 isobaric rules
 Census: 6103 MS2 spectra read, 3103 with a reported tag (2397 placed), 973 no_tags -> ...

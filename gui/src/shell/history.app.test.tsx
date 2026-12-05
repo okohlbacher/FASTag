@@ -423,8 +423,10 @@ describe('History', () => {
   })
 
   // Round 5, 2: an option the run was not sent ran at the CLI's default,
-  // not at the workflow's value. Database reduction with Sage, its
-  // E-value put back to 0.1 and gapped placements off: neither was sent.
+  // not at the workflow's value. Database reduction with Sage, E-value and
+  // gapped placements not sent: since 1.15.4 the CLI ran them at its
+  // shortlist recipe (E-value 10, gapped on) for every engine, which the
+  // form shows from 1.20.1 (G5; before, it showed 0.1 and off).
   it('Settings into form rebuilds the form from FASTag\'s defaults, not the workflow\'s values', async () => {
     const mock = installMockBridge()
     await renderApp(mock)
@@ -445,8 +447,8 @@ describe('History', () => {
     await click((await action(row, 'Use these settings'))!)
     await goTo('setup')
     expect(document.querySelector<HTMLElement>('button.task-tile[aria-current="true"]')?.dataset.task).toBe('db-reduction')
-    expect(await formValue('shortlist_max_evalue')).toBe('0.1')
-    expect(await formValue('shortlist_gapped')).toBe(false)
+    expect(await formValue('shortlist_max_evalue')).toBe('10')
+    expect(await formValue('shortlist_gapped')).toBe(true)
     expect(await formValue('recon_min_length')).toBe('6')
     expect(await formValue('recon_missed_cleavages')).toBe('2')
     expect(await formValue('extension')).toBe('3')

@@ -1,5 +1,61 @@
 # Changelog
 
+## Unreleased
+
+Bug fixes from the CLI review (output/cli-review PROPOSAL.md, section G; no option renamed or removed). Default output
+is the same as 1.20.0's, in the CLI and in every app workflow; the one changed line at defaults is the shortlist
+recipe's log line (G13). Some inputs that ran with exit 0 before are now refused with exit 6 (ILLEGAL_PARAMETERS):
+NaN or inf in any floating-point option (G2), `-qc_out` naming the `-qc_psm_calibration` table (G1),
+`-isotope_error` other than 0 on ion-trap MS2 tagged at `-fragment_tolerance_itms` 0.5 Da (G3), `-stream` with
+`-subsample_spectra` or `-subsample_fraction` (G7) and `-probe_input` with `-data_paths` (G8). One option is added,
+`-params_out` (G14).
+
+- **Output guard: `-qc_psm_calibration` (G1).** `-qc_out` naming the calibration table overwrote it with the QC
+  report (exit 0). It is now refused, like every other output naming an input; a ctest checks that every input-file
+  option is in the output guard.
+- **NaN and inf in every floating-point option (G2).** The check covered a hand-kept list: `-fragment_tolerance_itms
+  nan` tagged nothing, `-max_evalue nan` switched the cutoff off, and `-gap_penalty`, `-isobaric_tolerance`,
+  `-glyco_min_fraction` and `-species_max_kmer_share` took NaN, all with exit 0. Every registered double is now
+  checked (exit 6, the option named).
+- **`-isotope_error` on ion-trap MS2 (G3).** Its high-resolution check read `-fragment_tolerance` only, so
+  `-isotope_error 0 1` ran on ion-trap MS2 tagged at `-fragment_tolerance_itms` 0.5 Da. When the analyser probe finds
+  ion-trap MS2 the run is refused; give `-fragment_tolerance_itms` below 0.05 Da or `-tolerance_by_analyzer off`. (The
+  probe draws up to 4 x `-complement_probe` spectra over the run; a run whose few ion-trap MS2 it misses is not
+  refused.)
+- **An explicit `-complement_tolerance_unit auto` is the default's auto (G4).** It took the window measured at
+  `-fragment_tolerance` for the ion-trap MS2 too (0.02 Da "given" instead of the measured 0.179 Da on the example file,
+  6290 tags instead of 6028). The ion-trap window is now measured on the ion-trap probe, as at the defaults.
+- **Shortlist recipe in the app (G5).** The app applied the recipe only with MSFragger and the search configuration;
+  the CLI applies it to every tryptic shortlist run (shortlist, reduced FASTA or configuration) with any engine.
+  Settings now shows the values FASTag uses there (E-value 10, 1 spectrum per protein, shortest tag 6, 2 missed
+  cleavages, gapped placements on), and the gapped-placements note no longer says to choose another engine. Every
+  workflow sends the same options as 1.20.0 at its defaults (engine Sage), and saving and loading a preset does not
+  change what a run sends. Database reduction with MSFragger now also sends its
+  recipe values (`-recon_min_length 6 -recon_missed_cleavages 2 -shortlist_gapped`), as it does with Sage and Comet:
+  the results are the same, and the shortlist header's "shortlist recipe defaults" line lists only
+  `-shortlist_max_evalue 10`.
+- **Ignored options say so (G6, G9, G10).** `-qc_psm_estimate`, `-qc_psm_estimate_v2` and `-qc_psm_calibration`
+  with an `.mzQC` `-qc_out` (the estimate is a row of the TSV report only); `-fragment_tolerance_itms` with
+  `-tolerance_by_analyzer off`; the `-massgap_*` options without `-massgap_out`; and `-tag_length` beside
+  `-tag_lengths` when given at its default value. Each now warns; the run is unchanged.
+- **Refused mode combinations (G7, G8).** `-stream` ignored `-subsample_spectra` and `-subsample_fraction`, and
+  `-probe_input` ignored `-data_paths`, both with exit 0; both are refused.
+- **Help and README (G11, G12).** `-label_format`: the README row lists format 4 and says that formats 2, 3 and 4 each
+  failed their held-out test (the help said "not validated"). `-delta_out` and `-massgap_out` need placements from
+  `-recon_out` or a shortlist output, not `-recon_out` only (help, README and the refusal); `-recon_loc_detail`'s
+  help names its `pep_start` column; `-complement_probe` also sizes the ion-trap probe of `-tolerance_by_analyzer`.
+- **The shortlist recipe and INI files (G13).** An INI value equal to the option's default counts as not given, so
+  the same `tag_length` 3 tags at 3 from the command line and at the recipe's 4 from an INI (every `-write_ini` file
+  holds it). The log line said "an option given on the command line or in an INI wins"; it now says what an INI
+  default does, and doc/SHORTLIST.md gives the example. The mechanism changes in 1.21 (`-preset`).
+- **`-params_out <file>` (new, opt-in; G14).** Writes the parameters a run used as an INI (TOPP ParamXML, with the
+  FASTag version): every option's value, with the shortlist recipe's values filled in and `-shortlist_defaults
+  plain`, so that `-ini <file>` repeats the run's results (the shortlist header then lists the recipe's values as
+  given). Where FASTag decides by whether an option equal to its default was given (the automatic complement window,
+  `-shortlist_specificity` under `-shortlist_protease auto`), give that option on the command line again. The tag
+  table records no parameters and keeps its 1.20.0 bytes. Refused with `-stream` and with the modes that tag
+  nothing. The app does not set it yet (it keeps its own History record).
+
 ## 1.20.0 (2026-12-05)
 
 Default output is the same as 1.19.0's, in the CLI and in every app workflow. The new options are opt-in, and no

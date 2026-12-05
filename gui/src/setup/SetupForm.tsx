@@ -254,7 +254,7 @@ export default function SetupForm({
     if (!spec || UNIT_PARAMS.has(name)) return null
     const unitName = unitOf(name)
     const unitSpec = unitName ? PARAM_BY_NAME.get(unitName) : undefined
-    // A value the CLI cannot be told (shortlist_gapped under the MSFragger
+    // A value the CLI cannot be told (shortlist_gapped under the shortlist
     // recipe): shown as it runs, disabled, with the reason.
     const forced = forcedValue(name, values)
     return (
