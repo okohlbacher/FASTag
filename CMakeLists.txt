@@ -625,6 +625,14 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta)
   set_tests_properties(cli_guards_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.20.1: the CLI review's G items (NaN in every double, the guarded
+  # -qc_psm_calibration, ignored-option warnings, -params_out).
+  add_test(NAME cli_review_fixes_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/cli_review_fixes_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
+                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.fasta
+                   ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(cli_review_fixes_test PROPERTIES SKIP_RETURN_CODE 77)
   # 1.16.6: atomic outputs (src/OutputGuard.h): earlier outputs survive a
   # failed run, a failed commit and SIGTERM/SIGINT; no temporary file left;
   # the written configuration names the final -fasta_out.

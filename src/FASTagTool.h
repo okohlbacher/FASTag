@@ -278,6 +278,20 @@ class TOPPFASTag : public OpenMS::TOPPBase
   bool recipe_gapped_ = false;          ///< -shortlist_gapped taken from the recipe
   bool recipe_evalue_ = false;          ///< -shortlist_max_evalue 10 taken from the recipe
   std::string recipe_defaults_;         ///< what was applied, for the log and the shortlist header
+  bool recipe_on_ = false;              ///< the recipe held (a tryptic shortlist run with -shortlist_defaults recipe)
+
+  /**
+    @brief Writes -params_out (1.20.1, G14): the parameters in force as an INI.
+
+    Every option with its value in this run, the shortlist recipe's values
+    filled in and -shortlist_defaults plain when the recipe held (so that
+    -ini repeats them; an INI cannot mark a default value as given), and
+    the FASTag version. -params_out itself is written empty.
+
+    @param[in] path The file to write (the staged name).
+    @return Whether the file was written.
+  */
+  bool writeParamsOut_(const std::string& path) const;
 
   /// getIntOption_(@p name), or the shortlist recipe's value when it applies.
   int intOption_(const std::string& name) const;
