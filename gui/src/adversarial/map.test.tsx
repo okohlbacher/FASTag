@@ -18,7 +18,7 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(c).toContain('domain')
     expect(c).not.toContain('superkingdom')
   })
-  it('renders 111 parameters and hides 22: boilerplate, options the GUI drives itself, shortlist_defaults of 1.15.4, the mzQC reading modes of 1.18 and params_out of 1.20.1', () => {
+  it('renders 108 parameters and hides 22: boilerplate, options the GUI drives itself, the mzQC reading modes of 1.18, params_out of 1.20.1 and preset of 1.21', () => {
     // 1.10.0 added species_evidence (rendered) to the 1.9.0 set; 1.12.0 adds
     // 64 options (8 of them #17 -search_shifts), hidden until each has its GUI design, except
     // acquisition_check: its default refuses raw DIA, so the form offers warn/off.
@@ -54,7 +54,8 @@ describe('map: param overlay vs CLI manifest', () => {
     // 1.21 C merges ten rendered options into three: tag_length (tag_lengths),
     // subsample, complement_window, columns (terminus, proforma, res_conf)
     // and recon_fasta (recon_proteome).
-    expect(RENDERED.length).toBe(111)
+    // 1.21 C1 removes the switches glyco, species and census: a report's path switches it on.
+    expect(RENDERED.length).toBe(108)
     // 1.13 digqual adds digest_quality, hidden as experimental.
     // TMT pseudo-residue and reporter filtering add two hidden experimental options.
     // post-1.13.1 adds search_missed_cleavages and search_nterm_acetyl (by engine), hidden.
@@ -71,11 +72,12 @@ describe('map: param overlay vs CLI manifest', () => {
     // 1.20.1 adds params_out (G14), hidden: the app records each run in History.
     // 1.21 removes 22 hidden options (data/cli/removed-options.tsv), then
     // label_format and alkylation_resolved_alias.
+    // 1.21 C8 removes shortlist_defaults and adds preset, hidden: the app sets each value itself.
     expect(HIDDEN_PARAMS.length).toBe(22)
     for (const n of ['resolved_out', 'tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join'])
       expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(n)
     for (const n of ['columns', 'subsume_tags']) expect(RENDERED).toContain(n)
-    expect(HIDDEN_PARAMS).toContain('shortlist_defaults')
+    expect(HIDDEN_PARAMS).toContain('preset')
     for (const n of ['tolerance_by_analyzer', 'fragment_tolerance_itms']) expect(RENDERED).toContain(n)
     for (const n of ['qc_out', 'census_score', 'census_sorted_out', 'delta_spectra_out', 'census_ids_accept', 'search_missed_cleavages', 'digest_quality', 'ion_series_hybrid', 'shortlist_protease', 'check_header_out'])
       expect(RENDERED).toContain(n)
@@ -84,7 +86,7 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(RENDERED).toContain('acquisition_check')
     expect(PARAM_BY_NAME.get('acquisition_check')?.choices).toEqual(['refuse', 'warn', 'off'])
     expect(RENDERED).toContain('recon_fasta')
-    expect(manifest.params.length).toBe(133) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget; F5: + recon_loc_detail; 1.18: + qc_psm_estimate; 1.17 silac: + label_format; wave 2026-12-02: + qc_psm_estimate_v2, qc_psm_calibration, qc_merge, qc_merge_out, qc_merge_tsv, qc_read; F5 follow-ups: + recon_loc_neutral_loss; #151: + extension_da_stop; alkylation phase 2: + alkylation_resolved_alias, alkylation_immonium_gate; 1.20.1 (G14): + params_out; 1.21: - 22 removed, then - 49 (B and D: data/cli/removed-options.tsv), then - 10 + 3 (C merges)
+    expect(manifest.params.length).toBe(130) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget; F5: + recon_loc_detail; 1.18: + qc_psm_estimate; 1.17 silac: + label_format; wave 2026-12-02: + qc_psm_estimate_v2, qc_psm_calibration, qc_merge, qc_merge_out, qc_merge_tsv, qc_read; F5 follow-ups: + recon_loc_neutral_loss; #151: + extension_da_stop; alkylation phase 2: + alkylation_resolved_alias, alkylation_immonium_gate; 1.20.1 (G14): + params_out; 1.21: - 22 removed, then - 49 (B and D: data/cli/removed-options.tsv), then - 10 + 3 (C merges), then - glyco, species, census, shortlist_defaults + preset (C1, C8)
   })
   it('renders or hides every parameter of the manifest once', () => {
     // In addition to the pinned counts above: every manifest parameter is

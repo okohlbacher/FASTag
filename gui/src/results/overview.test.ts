@@ -250,11 +250,11 @@ describe('Overview model: checks and caveats', () => {
 
   // Round 6, 24: the Da caveat only where the check line would say it.
   it('the ion-trap/Da caveat only for a Da or unknown tolerance', () => {
-    const ppm = buildOverview({ log: [], reports: [], species: null, census: null, params: { species: true, fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' }, instrument: null })
+    const ppm = buildOverview({ log: [], reports: [], species: null, census: null, params: { species_out: 'auto', fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' }, instrument: null })
     expect(ppm.caveats.join(' ')).not.toMatch(/ion-trap\/Da/)
     expect(ppm.copyText).not.toMatch(/ion-trap\/Da/)
     expect(ppm.warning).toBeUndefined()
-    const da = buildOverview({ log: [], reports: [], species: null, census: null, params: { species: true, fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da' }, instrument: null })
+    const da = buildOverview({ log: [], reports: [], species: null, census: null, params: { species_out: 'auto', fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da' }, instrument: null })
     expect(da.caveats.join(' ')).toMatch(/ion-trap\/Da/)
   })
 })
@@ -294,19 +294,19 @@ describe('Overview model: suggested settings', () => {
       reports: [],
       species: null,
       census: null,
-      params: { glyco: false },
+      params: { glyco_out: '' },
       instrument: null
     })
     expect(tile(o, 'protease').action).toEqual({ kind: 'enable', label: 'Add Digest report and run again', values: { digest_out: 'digest.tsv' } })
     expect(tile(o, 'label').action).toEqual({ kind: 'enable', label: 'Add Label report and run again', values: { label_out: 'label.tsv' } })
-    expect(tile(o, 'genus').action).toEqual({ kind: 'enable', label: 'Add Species report and run again', values: { species: true, extension: '2' } })
+    expect(tile(o, 'genus').action).toEqual({ kind: 'enable', label: 'Add Species report and run again', values: { species_out: 'auto', extension: '2' } })
     // The log of this case has a glyco line, but the run was told glyco off: the log wins.
     expect(tile(o, 'glyco').action).toBeUndefined()
   })
 
   it('glyco off and no glyco line: turn it on', () => {
     const o = buildOverview({ log: ['10 MS2 spectra, 5 tags'], reports: [], species: null, census: null, params: {}, instrument: null })
-    expect(tile(o, 'glyco')).toMatchObject({ value: 'off', action: { kind: 'enable', values: { glyco: true } } })
+    expect(tile(o, 'glyco')).toMatchObject({ value: 'off', action: { kind: 'enable', values: { glyco_out: 'auto' } } })
   })
 
   it('copies as plain text, one line per setting with its evidence', () => {

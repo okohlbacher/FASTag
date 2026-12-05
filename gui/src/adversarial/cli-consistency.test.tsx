@@ -166,7 +166,7 @@ describe.skipIf(!ready)('GUI-built argv against the FASTag CLI (FASTAG_BIN)', ()
     expect(o.banner).toBeNull()
     expect(argOf(o.argv, 'threads')).toBe('0')
     expect(argOf(o.argv, 'tag_length')).toBe('3')
-    expect(o.argv).not.toContain('-species')
+    expect(o.argv).not.toContain('-species_out')
   }, 30000)
 
   it('the landing Generate tags task processes all spectra with confidence and no survey reports', async () => {
@@ -186,9 +186,10 @@ describe.skipIf(!ready)('GUI-built argv against the FASTag CLI (FASTAG_BIN)', ()
     const o = await guiRun({ name: 'characterize', start: { kind: 'builtin', id: 'characterize' } })
     expect(o.rc).toBe(0)
     expect(o.banner).toBeNull()
-    expect(o.argv).toContain('-species')
+    // 1.21: a report's path switches it on (-species and -glyco until 1.20).
+    expect(argOf(o.argv, 'species_out')).toBe('auto')
     expect(argOf(o.argv, 'extension')).toBe('2')
-    expect(o.argv).toContain('-glyco')
+    expect(argOf(o.argv, 'glyco_out')).toBe('auto')
     // All spectra from 1.16 (no share), and the alkylation report on.
     expect(o.argv).not.toContain('-subsample')
     // The task's reports, named after the run beside its tags table
@@ -247,7 +248,7 @@ describe.skipIf(!ready)('GUI-built argv against the FASTag CLI (FASTAG_BIN)', ()
 
   it('a FASTag refusal after start-up is quoted in the banner, not the "FASTag took" timing line', async () => {
     // -species with the GUI default tag_length 3: Run is enabled, the CLI refuses.
-    const o = await guiRun({ name: 'sp3', lastUsed: { species: true } })
+    const o = await guiRun({ name: 'sp3', lastUsed: { species_out: 'auto' } })
     expect(o.rc).toBe(6)
     const refusal = o.lines.find((l) => /cannot reach the index k = 7/.test(l.line))
     expect(refusal?.src).toBe('err')
@@ -299,11 +300,11 @@ describe.skipIf(!ready)('GUI-built argv against the FASTag CLI (FASTAG_BIN)', ()
   }, 30000)
 
   it('-entrapment_fasta + -species, which the CLI refuses, is refused beside Run', async () => {
-    const g = await guiBlocked({ species: true, tag_length: '7', fasta: FA, entrapment_fasta: FA })
+    const g = await guiBlocked({ species_out: 'auto', tag_length: ['7'], fasta: FA, entrapment_fasta: FA })
     expect(g.run.disabled).toBe(true)
     expect(g.mock.runCalls).toHaveLength(0)
-    expect(g.controls).toMatch(/entrapment_fasta cannot be combined with species/)
-    const d = await cliDirect('ent', ['-species', '-tag_length', '7', '-fasta', FA, '-entrapment_fasta', FA])
+    expect(g.controls).toMatch(/entrapment_fasta cannot be combined with the species report/)
+    const d = await cliDirect('ent', ['-species_out', 'auto', '-tag_length', '7', '-fasta', FA, '-entrapment_fasta', FA])
     expect(d.rc).toBe(6)
     expect(d.lines.some((l) => /cannot be combined with -species/.test(l.line))).toBe(true)
   }, 60000)
@@ -375,7 +376,7 @@ describe.skipIf(!ready)('GUI-built argv against the FASTag CLI (FASTAG_BIN)', ()
     expect(c).not.toContain('superkingdom')
     const o = await guiRun({
       name: 'dom',
-      lastUsed: { species: true, tag_length: '7', fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da', species_rank: 'domain' },
+      lastUsed: { species_out: 'auto', tag_length: ['7'], fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da', species_rank: 'domain' },
       // Species with a Da tolerance is a pre-start red flag (GUI-DESIGN P2b
       // Inspector): Run waits until the user answers it with Run anyway.
       ui: async () => {

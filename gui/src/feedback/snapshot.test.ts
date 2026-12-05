@@ -34,8 +34,8 @@ describe('feedback state snapshot', () => {
     expect(allowValue('tag_length', ['3'])).toBe(3)
     expect(allowValue('tag_length', ['3', '4'])).toBe('3,4')
     expect(allowValue('recon_fasta', 'human')).toBe('human')
-    expect(allowValue('species', true)).toBe(true)
-    expect(allowValue('species', 'yes')).toBeUndefined()
+    expect(allowValue('species_use_gapped', true)).toBe(true)
+    expect(allowValue('species_use_gapped', 'yes')).toBeUndefined()
     expect(allowValue('fragment_tolerance_unit', 'ppm')).toBe('ppm')
     // A string option without choices is free text: dropped.
     expect(allowValue('search_decoy_prefix', 'patient_smith_')).toBeUndefined()
