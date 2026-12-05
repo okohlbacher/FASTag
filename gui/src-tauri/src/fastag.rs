@@ -1691,7 +1691,11 @@ mod tests {
     // 1.21 C1: auto is the report at the path derived from -out, no file name.
     #[test]
     fn build_args_sends_auto_as_it_is() {
-        let a = build_args(&rp(r#"{"in":"/d/a.mzML","out":"a.tags.tsv","params":{"glyco_out":"auto","species_out":"s.tsv","digest_out":"auto"}}"#));
+        // An input absolute on the host (Windows needs a drive), so relative outputs are made absolute against it.
+        let input = if cfg!(windows) { r"C:\\d\\a.mzML" } else { "/d/a.mzML" };
+        let a = build_args(&rp(&format!(
+            r#"{{"in":"{input}","out":"a.tags.tsv","params":{{"glyco_out":"auto","species_out":"s.tsv","digest_out":"auto"}}}}"#
+        )));
         assert!(a.windows(2).any(|w| w == ["-glyco_out", "auto"]));
         assert!(a.windows(2).any(|w| w[0] == "-species_out" && w[1].ends_with("s.tsv") && w[1] != "s.tsv"));
         // A file named auto of another output is a file in the input's folder.

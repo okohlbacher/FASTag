@@ -227,12 +227,14 @@ describe.skipIf(!ready)('GUI-built argv against the FASTag CLI (FASTAG_BIN)', ()
     expect(readFileSync(`${S}/da.digest.tsv`, 'utf8')).toMatch(/^call\treason\tlow_resolution/m)
   }, 30000)
 
-  it('inactive options are not sent (gap_penalty with gaps 0, massgap/delta without recon, species_out with species off)', async () => {
+  // 1.21: a report's path switches it on, so species_out is no longer inert without a switch;
+  // glyco_min_fraction without the glyco report is.
+  it('inactive options are not sent (gap_penalty with gaps 0, massgap/delta without recon, glyco_min_fraction without the glyco report)', async () => {
     const o = await guiRun({
       name: 'inert',
-      lastUsed: { gaps: '0', gap_penalty: '5', massgap_out: `${S}/x.mg.tsv`, delta_out: `${S}/x.d.tsv`, species_out: `${S}/x.sp.tsv` }
+      lastUsed: { gaps: '0', gap_penalty: '5', massgap_out: `${S}/x.mg.tsv`, delta_out: `${S}/x.d.tsv`, glyco_min_fraction: '0.2' }
     })
-    for (const n of ['gap_penalty', 'massgap_out', 'delta_out', 'species_out']) expect(o.argv).not.toContain(`-${n}`)
+    for (const n of ['gap_penalty', 'massgap_out', 'delta_out', 'glyco_min_fraction']) expect(o.argv).not.toContain(`-${n}`)
     expect(o.rc).toBe(0)
   }, 30000)
 
