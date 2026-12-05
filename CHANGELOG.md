@@ -2,10 +2,11 @@
 
 ## 1.20.0 (2026-12-05)
 
-Default output is the same as 1.19.0's. The new SILAC and alkylation options are experimental and opt-in, and no
-held-out test changed a default: `-label_format 4` failed its test, and the alias budget passed its test but stays
-opt-in until the owner decides on a default. `-extension_da_stop` is on by default, but it acts only with `-extension`
-at a Da fragment tolerance. CI now compares the build's outputs with the 1.19.0 CLI (`score_identity_test`, below).
+Default output is the same as 1.19.0's, in the CLI and in every app workflow. The new options are opt-in, and no
+held-out test changed a default: `-label_format 4` (SILAC) failed its test; the alkylation alias budget passed its
+test but stays opt-in until the owner decides on a default; `-extension_da_stop on` (ion-trap extension) awaits a
+preregistered held-out test. CI now compares the build's outputs with the 1.19.0 CLI (`score_identity_test`, below),
+and a release is published only after the GUI matrix passed on its tree.
 
 - **`-label_format 4` (experimental, opt-in; #218).** The format-3 SILAC report with three changes: a precursor
   without a stated charge is looked up at charges 2-5 and its MS1 envelope picks the charge; Arg6-window pairs that
