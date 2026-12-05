@@ -715,7 +715,7 @@
       "name": "preset",
       "type": "string",
       "default": "",
-      "description": "Settings of an app workflow, for each of its options the run does not give (on the command line, or in an -ini file with a value other than the default): export_tags (-extension 3 -columns res_conf), species (-extension 2), mass_shift (-extension 3), characterize (-extension 2), db_reduction (-tag_length 4 -extension 6 -shortlist_min_spectra 1 -shortlist_gapped on -recon_min_length 6 -shortlist_max_evalue 100 -recon_missed_cleavages 2), or none. db_reduction is the shortlist recipe (doc/SHORTLIST.md; the default of every tryptic shortlist run until 1.20, at -shortlist_max_evalue 10). The outputs stay to be named",
+      "description": "Settings of an app workflow, for each of its options the run does not give (on the command line, or in an -ini file with a value other than the default): export_tags (-extension 3 -columns res_conf), species (-extension 2), mass_shift (-extension 3), characterize (-extension 2), db_reduction (-tag_length 4 -extension 6 -shortlist_min_spectra 1 -shortlist_gapped on -recon_min_length 6 -shortlist_max_evalue 100 -recon_missed_cleavages 2), or none. db_reduction is the shortlist recipe of doc/SHORTLIST.md at the -shortlist_max_evalue of its metaproteome held-out test (until 1.20 the recipe, at 10, was the default of every tryptic shortlist run). The outputs stay to be named",
       "required": false,
       "toppAdvanced": false,
       "choices": [

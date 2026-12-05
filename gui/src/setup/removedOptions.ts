@@ -243,17 +243,56 @@ function complementWindow(values: Record<string, unknown>, out: Record<string, u
 function reportSwitch(c: RemovedChange, values: Record<string, unknown>, out: Record<string, unknown>): void {
   const paths = REPORT_SWITCH[c.name]
   const set = paths.filter((n) => valueText(values[n]) !== '')
+  // A file of 1.20 literally named auto is ./auto since 1.21 (auto names the derived path).
+  const literal = (): void => {
+    for (const n of set) if (valueText(values[n]) === 'auto') out[n] = './auto'
+  }
   if (c.value === 'true') {
-    if (set.length) c.reported = false
-    else {
+    if (set.length) {
+      c.reported = false
+      literal()
+    } else {
       out[paths[0]] = 'auto'
       Object.assign(c, { kind: 'set', to: paths[0], toValue: 'auto', reported: true })
     }
     return
   }
-  if (set.length && c.name === 'species' && valueText(values['taxdb']) !== '') return
+  if (set.length && c.name === 'species' && valueText(values['taxdb']) !== '') return literal()
   for (const n of paths) out[n] = ''
   if (set.length) Object.assign(c, { kind: 'cleared', cleared: set, reported: true })
+}
+
+/// The implicit shortlist recipe of 1.15.4 to 1.20 (FASTag.cpp of 1.20.1): a
+/// tryptic shortlist run took each value the run did not give. 1.21 has no
+/// implicit recipe (Q20), so a record of an older app gets the values its run
+/// used (Q26: History Re-run runs the old run).
+const RECIPE: readonly [string, ParamValue][] = [
+  ['tag_length', ['4']], ['extension', '6'], ['shortlist_min_spectra', '1'], ['recon_min_length', '6'],
+  ['recon_missed_cleavages', '2'], ['shortlist_gapped', 'on'], ['shortlist_max_evalue', '10']
+]
+/// Of the recipe's options, those the app of 1.20 sent with every run
+/// (paramLayout ALWAYS_SENT): in an app record they are always given (a
+/// record may leave out a value at its default; the run still sent it).
+export const RECIPE_ALWAYS_SENT: readonly string[] = ['tag_length', 'extension']
+
+/// @p values of a record of an app older than 1.21 (@p ini: an INI file of
+/// the CLI, where only a value other than the default counts as given) into
+/// @p out: the recipe's values where the record's run took them, and
+/// -shortlist_gapped off where 1.20 ran it off (a base may have it on).
+function shortlistRecipe(values: Record<string, unknown>, out: Record<string, unknown>, ini: boolean): void {
+  const t = (n: string): string => valueText(values[n])
+  const gapped = t('shortlist_gapped') === 'true'
+  const run = ['shortlist_out', 'fasta_out', 'search_config_out'].some((n) => t(n) !== '')
+  const on = run && (t('shortlist_protease') || 'trypsin') === 'trypsin' && (t('shortlist_defaults') || 'recipe') === 'recipe'
+  if (!on) {
+    if (!ini && t('shortlist_gapped') === 'false') out.shortlist_gapped = 'off'
+    return
+  }
+  const given = (n: string): boolean =>
+    n === 'shortlist_gapped'
+      ? gapped
+      : holdsValue(values, n) || (n === 'tag_length' && holdsValue(values, 'tag_lengths')) || (!ini && RECIPE_ALWAYS_SENT.includes(n))
+  for (const [n, v] of RECIPE) if (!given(n)) out[n] = v
 }
 
 /// @p name is a list option whose type changed (a type:<t> row of @p rows):
@@ -276,7 +315,8 @@ function rowOf(rows: readonly RemovedRow[], name: string, v: unknown, from?: str
 export function mapRemoved<T = ParamValue>(
   values: Record<string, T>,
   from?: string | null,
-  rows: readonly RemovedRow[] = REMOVED
+  rows: readonly RemovedRow[] = REMOVED,
+  ini = false
 ): { values: Record<string, T | ParamValue>; changes: RemovedChange[] } {
   const out: Record<string, T | ParamValue> = { ...values }
   const changes: RemovedChange[] = []
@@ -325,6 +365,8 @@ export function mapRemoved<T = ParamValue>(
   }
   if (custom.length) complementWindow(values, out, custom)
   for (const c of reports) reportSwitch(c, values, out)
+  // An INI of 1.21 has no -shortlist_defaults; one of 1.14 to 1.20 always has.
+  if (olderThan(from, '1.21') && (!ini || 'shortlist_defaults' in values)) shortlistRecipe(values, out, ini)
   for (const [k, v] of Object.entries(out)) if (retyped(k, rows) && (typeof v === 'string' || typeof v === 'number')) out[k] = valueText(v) === '' ? [] : [valueText(v)]
   return { values: out, changes }
 }

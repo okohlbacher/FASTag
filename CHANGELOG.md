@@ -64,7 +64,9 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
 
 - The report switches `-glyco`, `-species` and `-census` (owner decision Q13): an output path switches its report on,
   `auto` being the path derived from `-out` (`-glyco_out auto` was `-glyco`). A 1.20 path given without its flag was
-  ignored; it now writes the report. The app maps a saved flag to `auto`, or clears a path 1.20 ignored.
+  ignored; it now writes the report. The app maps a saved flag to `auto`, or clears a path 1.20 ignored; a 1.20
+  report file literally named `auto` becomes `./auto`. The `-out_spectra` mzML lists the census as 1.20's `census`
+  `true` (`auto` unlisted, a path given listed).
 - `-shortlist_defaults` (Q12, Q20): the implicit shortlist recipe is gone; `-preset db_reduction` sets it. The flag
   `-shortlist_gapped` is now a choice, `recipe` (the default), `on` or `off`: an INI's `true`/`false` and a bare
   `-shortlist_gapped` stop with the pointing error (`-shortlist_gapped on`).
@@ -92,7 +94,12 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   -shortlist_max_evalue 10`) applied to every option not given. The owner sanctioned this change (decision Q20); it
   is the one default-output change of 1.21. The app's Database reduction workflow sends its values explicitly, so its
   output is unchanged. `-preset db_reduction` sets `-shortlist_max_evalue 100` (the app's value, the one that passed
-  its held-out test with Sage), not the old implicit 10.
+  its held-out test with Sage), not the old implicit 10. The app gives a record of an older app (History, presets,
+  last-used settings, a 1.20 INI) of a tryptic shortlist run the recipe values that run used, so Re-run runs the old
+  run. The `-out_spectra` mzML lists a preset's values as if given and never `preset`, `-shortlist_gapped on` as
+  1.20's `shortlist_gapped` `true`, and a shortlist run as 1.20's `-shortlist_defaults plain`: a run's mzML equals
+  that of its 1.20 spelling.
+- An option given as `--name` counts as given (as `-name`) for `-preset`.
 - `-glyco_out`, `-species_out`, `-census_out` and `-census_summary_out` switch their report on; `auto` derives the
   path from `-out` (either census path turns the census on, and the other one is derived).
 - `-shortlist_gapped recipe|on|off`: recipe (the default) is on under `-preset db_reduction`, off otherwise.

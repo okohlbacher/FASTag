@@ -55,8 +55,9 @@ void TOPPFASTag::registerOptionsAndFlags_()
       help += n + " (" + set + "), ";
       valid += "," + n;
     }
-    help += "or none. db_reduction is the shortlist recipe (doc/SHORTLIST.md; the default of every tryptic shortlist "
-            "run until 1.20, at -shortlist_max_evalue 10). The outputs stay to be named";
+    help += "or none. db_reduction is the shortlist recipe of doc/SHORTLIST.md at the -shortlist_max_evalue of its "
+            "metaproteome held-out test (until 1.20 the recipe, at 10, was the default of every tryptic shortlist "
+            "run). The outputs stay to be named";
     registerStringOption_("preset", "<name>", "", help, false);
     setValidStrings_("preset", ListUtils::create<std::string>(valid));
   }

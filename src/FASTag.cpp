@@ -328,7 +328,13 @@ bool TOPPFASTag::frozenProvenanceValue_(const std::string& name, DataValue& valu
   if (name == "tag_length" || name == "tag_lengths")
   {
     // -tag_length <n> was 1.20's -tag_length <n>; several lengths were -tag_lengths (with -tag_length at 3).
-    const IntList l = getIntList_("tag_length");
+    IntList l = getIntList_("tag_length");
+    if (const auto t = preset_.find("tag_length"); t != preset_.end())  // the preset's lengths (C8)
+    {
+      l.clear();
+      std::istringstream in(t->second);
+      for (int x; in >> x;) l.push_back(x);
+    }
     if (name == "tag_length") value = DataValue(l.size() == 1 ? l.front() : FASTag::Cli::TAG_LENGTH);
     else value = DataValue(l.size() == 1 ? IntList() : l);
     return true;
@@ -390,7 +396,9 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
       if (FASTag::Cli::isLegacyOutSpectraParameter(name)) continue;
       // 1.21: an option whose value the frozen names already carry (a merge) is not listed apart, so that
       // the 1.20 spelling of the run writes the same list.
-      if (name == "subsample" || name == "columns" || name == "complement_window")
+      if (name == "subsample" || name == "columns" || name == "complement_window" || name == "preset" ||
+          name == "shortlist_gapped" ||
+          ((name == "census_out" || name == "census_summary_out") && rawOption_(name) == "auto"))
       {
         p.removeMetaValue(k);
         continue;
@@ -406,6 +414,40 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
     // The 1.20 options the merged ones replaced, where 1.20 listed them (at a value other than their default).
     if (column_("terminus")) p.setMetaValue(prefix + "terminus", DataValue("true"));
     if (!reconShipped_().empty()) p.setMetaValue(prefix + "recon_proteome", DataValue(reconShipped_()));
+    // C1: the census was the flag -census ("auto" its derived path, not listed).
+    if (censusOn_()) p.setMetaValue(prefix + "census", DataValue("true"));
+    // C8: -shortlist_gapped was a flag; recipe is on under -preset db_reduction. A shortlist run of 1.21 is the
+    // 1.20 run with -shortlist_defaults plain (no implicit recipe), or with the preset's values given.
+    if (const std::string g = stringOption_("shortlist_gapped");
+        g == "on" || (g == "recipe" && getStringOption_("preset") == "db_reduction"))
+      p.setMetaValue(prefix + "shortlist_gapped", DataValue("true"));
+    if (!rawOption_("shortlist_out").empty() || !rawOption_("fasta_out").empty() || !rawOption_("search_config_out").empty())
+      p.setMetaValue(prefix + "shortlist_defaults", DataValue("plain"));
+    // C8: what -preset set, as if given (its 1.20 spelling); -columns and -tag_length are written above and below.
+    for (const auto& [opt, val] : preset_)
+    {
+      if (opt == "columns" || opt == "tag_length" || opt == "shortlist_gapped") continue;
+      const ParameterInformation& e = findEntry_(opt);
+      DataValue v;
+      bool at_default = false;
+      if (e.type == ParameterInformation::INT)
+      {
+        v = DataValue(intOption_(opt));
+        at_default = intOption_(opt) == static_cast<int>(e.default_value);
+      }
+      else if (e.type == ParameterInformation::DOUBLE)
+      {
+        v = DataValue(doubleOption_(opt));
+        at_default = doubleOption_(opt) == static_cast<double>(e.default_value);
+      }
+      else
+      {
+        v = DataValue(stringOption_(opt));
+        at_default = stringOption_(opt) == e.default_value.toString();
+      }
+      if (FASTag::Cli::isLegacyOutSpectraParameter(opt) || !at_default) p.setMetaValue(prefix + opt, v);
+      else p.removeMetaValue(prefix + opt);
+    }
     {
       using K = FASTag::Cli::ComplementWindow::Kind;
       const auto& w = compl_window_;
@@ -7737,7 +7779,8 @@ int main(int argc, const char** argv)
   {
     if (std::strcmp(argv[i], "-threads") == 0 || std::strcmp(argv[i], "-ini") == 0) explicit_threads = true;
     if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "--helphelp") == 0) help = true;
-    if (argv[i][0] == '-') g_cli_options.insert(argv[i] + 1);
+    // -name and --name (TOPPBase takes both) are the same option given.
+    if (argv[i][0] == '-') g_cli_options.insert(argv[i] + (argv[i][1] == '-' ? 2 : 1));
   }
   // ...and not for a bare `FASTag` either: with no arguments TOPPBase prints
   // the usage, and an injected pair would turn that into "in and out are

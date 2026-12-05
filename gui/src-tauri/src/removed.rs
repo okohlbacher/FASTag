@@ -340,9 +340,18 @@ fn complement_window(params: &Map<String, Value>, out: &mut Map<String, Value>, 
 fn report_switch(c: &mut Change, params: &Map<String, Value>, out: &mut Map<String, Value>) {
     let Some((_, paths)) = REPORT_SWITCH.iter().find(|(f, _)| *f == c.name) else { return };
     let set: Vec<String> = paths.iter().filter(|n| params.get(**n).is_some_and(|v| !text(v).is_empty())).map(|n| n.to_string()).collect();
+    // A file of 1.20 literally named auto is ./auto since 1.21 (auto names the derived path).
+    let literal = |out: &mut Map<String, Value>| {
+        for n in &set {
+            if text(&params[n.as_str()]) == "auto" {
+                out.insert(n.clone(), Value::String("./auto".into()));
+            }
+        }
+    };
     if c.value == "true" {
         if !set.is_empty() {
             c.reported = false;
+            literal(out);
         } else {
             out.insert(paths[0].to_string(), Value::String("auto".into()));
             c.kind = Kind::Set;
@@ -353,6 +362,7 @@ fn report_switch(c: &mut Change, params: &Map<String, Value>, out: &mut Map<Stri
         return;
     }
     if !set.is_empty() && c.name == "species" && params.get("taxdb").is_some_and(|v| !text(v).is_empty()) {
+        literal(out);
         return;
     }
     for n in *paths {
@@ -443,6 +453,9 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
     for i in reports {
         report_switch(&mut changes[i], params, &mut out);
     }
+    if older_than(from, "1.21") {
+        shortlist_recipe(params, &mut out);
+    }
     for (k, v) in out.iter_mut() {
         if matches!(v, Value::String(_) | Value::Number(_)) && retyped(k, rows) {
             let t = text(v);
@@ -450,6 +463,44 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
         }
     }
     (out, changes)
+}
+
+/// The implicit shortlist recipe of 1.15.4 to 1.20 (removedOptions.ts RECIPE): a tryptic shortlist run took
+/// each value the run did not give; 1.21 has none (Q20), so a record of an older app gets the values its run
+/// used (Q26), and a 1.20 switch off stays off. A record of the app: tag_length and extension were always sent
+/// (RECIPE_ALWAYS_SENT), so they are given.
+const RECIPE: [(&str, &str); 7] = [
+    ("tag_length", "4"),
+    ("extension", "6"),
+    ("shortlist_min_spectra", "1"),
+    ("recon_min_length", "6"),
+    ("recon_missed_cleavages", "2"),
+    ("shortlist_gapped", "on"),
+    ("shortlist_max_evalue", "10"),
+];
+
+fn shortlist_recipe(params: &Map<String, Value>, out: &mut Map<String, Value>) {
+    let t = |n: &str| params.get(n).map(text).unwrap_or_default();
+    let gapped = t("shortlist_gapped") == "true";
+    let run = ["shortlist_out", "fasta_out", "search_config_out"].iter().any(|n| !t(n).is_empty());
+    let or = |n: &str, d: &str| Some(t(n)).filter(|x| !x.is_empty()).unwrap_or_else(|| d.to_string());
+    let on = run && or("shortlist_protease", "trypsin") == "trypsin" && or("shortlist_defaults", "recipe") == "recipe";
+    if !on {
+        if t("shortlist_gapped") == "false" {
+            out.insert("shortlist_gapped".into(), Value::String("off".into()));
+        }
+        return;
+    }
+    for (n, v) in RECIPE {
+        let given = match n {
+            "shortlist_gapped" => gapped,
+            "tag_length" | "extension" => true,
+            _ => holds_value(params, n),
+        };
+        if !given {
+            out.insert(n.into(), Value::String(v.into()));
+        }
+    }
 }
 
 /// @p name is a list option whose type changed (a type:<t> row of @p rows):
@@ -751,9 +802,33 @@ mod tests {
             line(json!({ "shortlist_gapped": true, "shortlist_defaults": "plain" })),
             "Settings from an older FASTag: -shortlist_gapped true is now -shortlist_gapped on; dropped (removed in 1.21): -shortlist_defaults."
         );
-        assert_eq!(mapped(json!({ "shortlist_gapped": false, "shortlist_defaults": "recipe" })), json!({}));
+        // Off stays off (a base may have it on).
+        assert_eq!(mapped(json!({ "shortlist_gapped": false, "shortlist_defaults": "recipe" })), json!({ "shortlist_gapped": "off" }));
         assert_eq!(line(json!({ "shortlist_gapped": false, "shortlist_defaults": "recipe" })), "");
         assert_eq!(mapped(json!({ "shortlist_gapped": "off" })), json!({ "shortlist_gapped": "off" }));
+    }
+
+    #[test]
+    fn a_1_20_report_file_named_auto_is_dot_slash_auto() {
+        assert_eq!(mapped(json!({ "glyco": true, "glyco_out": "auto" })), json!({ "glyco_out": "./auto" }));
+        assert_eq!(mapped(json!({ "census": true, "census_summary_out": "auto" })), json!({ "census_summary_out": "./auto" }));
+    }
+
+    // removedOptions.test.ts says the same.
+    #[test]
+    fn a_tryptic_shortlist_record_of_1_20_gets_the_recipe_values_it_ran_with() {
+        let sl = json!({ "shortlist_out": "/d/a.sl.tsv", "recon_fasta": "/d/db.fasta" });
+        let mut rec = sl.clone();
+        rec["shortlist_max_evalue"] = json!("100");
+        let mut want = rec.clone();
+        for (k, v) in [("shortlist_min_spectra", "1"), ("recon_min_length", "6"), ("recon_missed_cleavages", "2"), ("shortlist_gapped", "on")] {
+            want[k] = json!(v);
+        }
+        assert_eq!(mapped(rec), want);
+        let mut plain = sl.clone();
+        plain["shortlist_defaults"] = json!("plain");
+        assert_eq!(mapped(plain), sl);
+        assert_eq!(mapped(json!({ "shortlist_defaults": "plain", "shortlist_gapped": false })), json!({ "shortlist_gapped": "off" }));
     }
 
     #[test]

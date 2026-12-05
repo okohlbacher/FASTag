@@ -207,17 +207,18 @@ check_run "$TMP/dia/tags.census.tsv" "$TMP/dia/tags.census_summary.tsv" "$TMP/di
   "$FIX/diatracer_like.mzML" 0
 [ "$(col "$TMP/dia/tags.census.tsv" 12 | grep -cx tagged)" -gt 0 ] || fail "(i) diatracer_like gave no tagged spectrum"
 
-# ---- -out_spectra provenance: an unset census path is not listed (the 1.11 list of
-# the compatibility shim), a set one is, with its value (1.21: -census_out auto, the
-# flag -census until 1.20, which was not a frozen name) ---------------------------
+# ---- -out_spectra provenance, as the 1.20 spelling wrote it: the census is the flag -census (true when
+# on, unlisted when off); auto is its derived path (unlisted), a path given is listed ----------------------
 mkdir -p "$TMP/os"
 run "$TMP/os/log0" -in "$IN" -out "$TMP/os/t0.tsv" -out_spectra "$TMP/os/s0.mzML" ${ARGS[@]+"${ARGS[@]}"}
 grep -q 'name="parameter: census' "$TMP/os/s0.mzML" && fail "-out_spectra lists a census option at its default"
 run "$TMP/os/log1" -in "$IN" -out "$TMP/os/t1.tsv" -out_spectra "$TMP/os/s1.mzML" -census_out auto ${ARGS[@]+"${ARGS[@]}"}
-grep -q 'name="parameter: census_out" type="xsd:string" value="auto"' "$TMP/os/s1.mzML" \
-  || fail "-out_spectra does not list -census_out auto when it is set"
-grep -q 'name="parameter: census"' "$TMP/os/s1.mzML" && fail "-out_spectra lists the removed flag -census"
+grep -q 'name="parameter: census" type="xsd:string" value="true"' "$TMP/os/s1.mzML" \
+  || fail "-out_spectra does not list the census as -census true (its 1.20 spelling)"
+grep -q 'name="parameter: census_out"' "$TMP/os/s1.mzML" && fail "-out_spectra lists -census_out auto (1.20: -census, no path)"
 grep -q 'name="parameter: census_summary_out"' "$TMP/os/s1.mzML" && fail "-out_spectra lists the unset -census_summary_out"
+run "$TMP/os/log2" -in "$IN" -out "$TMP/os/t2.tsv" -out_spectra "$TMP/os/s2.mzML" -census_out "$TMP/os/c.tsv" ${ARGS[@]+"${ARGS[@]}"}
+grep -q 'name="parameter: census_out"' "$TMP/os/s2.mzML" || fail "-out_spectra does not list a -census_out path given"
 cmp -s "$TMP/os/t0.tsv" "$TMP/os/t1.tsv" || fail "the census changed the tags of an -out_spectra run"
 
 # ---- 1.21 (C1): a census path alone switches the census on; the other path is derived

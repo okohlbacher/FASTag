@@ -88,7 +88,7 @@ IN="$FIX/Ecoli_MS2_small.mzML"
 BASE=(-in "$IN" -recon_fasta "$FIX/Ecoli_shortlist.fasta" -shortlist_background "$FIX/Ecoli_MS2_small.fasta"
       -fragment_tolerance 0.5 -fragment_tolerance_unit Da -threads 2 -no_progress
       -out t.tsv -recon_out r.tsv -delta_out d.tsv -shortlist_out sl.tsv -fasta_out red.fasta
-      -search_config_out sage.json -census_out auto -glyco_out auto)
+      -search_config_out sage.json -census_out auto -glyco_out auto -out_spectra s.mzML)
 go() {  # dir args...: one run in dir (relative output names); exit code in dir/rc
   local d=$1; shift; mkdir -p "$d"
   ( cd "$d" && "$BIN" "$@" > stdout 2> stderr < /dev/null ); echo $? > "$d/rc"
@@ -99,6 +99,7 @@ canon_out() {
   tr -d '\r' < "$1" | grep -v '^Preset ' | grep -vE 'took |Peak Memory|^-threads 0|^Wrote the parameters in force to ' \
     | sed -E -e 's/\([0-9.]+ s\)/(T s)/g' -e 's/ \(preset [a-z_]+\)/ (set)/'
 }
+mzml_masked() { tr -d '\r' < "$1" | sed -E 's/completionTime="[^"]*"//; s/(name="completion time" value=")[^"]*"/\1"/; s/<fileChecksum>[^<]*</<fileChecksum></'; }
 # same A B LABEL [loose]: every output of A equals B's (loose: the shortlist without its "# preset" line), and stdout
 same() {
   local a=$1 b=$2 l=$3 loose=${4-} f
@@ -106,7 +107,13 @@ same() {
   [ "$(cat "$b/rc")" = 0 ] || { cat "$b/stderr" >&2; fail "$l: $(basename "$b") exit $(cat "$b/rc")"; return; }
   [ "$(outs "$a")" = "$(outs "$b")" ] || { fail "$l: other files ($(outs "$a" | tr '\n' ' ') vs $(outs "$b" | tr '\n' ' '))"; return; }
   for f in $(outs "$a"); do
-    if [ -n "$loose" ] && [ "$f" = sl.tsv ]; then
+    if [ "$f" = s.mzML ]; then
+      # the -out_spectra provenance lists the preset's values as given (its 1.20 spelling), never -preset
+      # (-params_out, which only the preset run gives, is listed apart and moves the index offsets)
+      cmp -s <(mzml_masked "$a/$f" | grep -v -e 'parameter: params_out' -e '<offset ' -e '<indexListOffset>') \
+             <(mzml_masked "$b/$f" | grep -v -e 'parameter: params_out' -e '<offset ' -e '<indexListOffset>') \
+        || fail "$l: $f differs (provenance)"
+    elif [ -n "$loose" ] && [ "$f" = sl.tsv ]; then
       cmp -s <(grep -v '^# preset ' "$a/$f") "$b/$f" || fail "$l: $f differs (beyond its # preset line)"
     else
       cmp -s "$a/$f" "$b/$f" || fail "$l: $f differs"

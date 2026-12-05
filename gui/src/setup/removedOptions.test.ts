@@ -180,13 +180,39 @@ describe('removed options', () => {
     expect(line({ species: false, species_out: '/d/s.tsv' })).toBe('Settings from an older FASTag: -species_out cleared (ignored without -species).')
   })
 
+  it('a 1.20 report file literally named auto is ./auto (auto names the derived path since 1.21)', () => {
+    expect(mapRemoved({ glyco: true, glyco_out: 'auto' }).values).toEqual({ glyco_out: './auto' })
+    expect(mapRemoved({ census: true, census_summary_out: 'auto' }).values).toEqual({ census_summary_out: './auto' })
+  })
+
+  // Kimi review of #255: the implicit recipe of 1.15.4 to 1.20 goes in 1.21 (Q20), so a record of the old run
+  // gets the values that run used (Q26), and a 1.20 switch off stays off over a base that has it on.
+  it('a record of a tryptic shortlist run of 1.20 gets the recipe values it ran with', () => {
+    const sl = { shortlist_out: '/d/a.sl.tsv', recon_fasta: '/d/db.fasta' }
+    // An app record: tag_length and extension were always sent, so the run kept them.
+    expect(mapRemoved({ ...sl, shortlist_max_evalue: '100' }).values).toEqual({
+      ...sl, shortlist_max_evalue: '100', shortlist_min_spectra: '1', recon_min_length: '6', recon_missed_cleavages: '2', shortlist_gapped: 'on'
+    })
+    // An INI of the CLI: a value at its default is not given, so the recipe filled it.
+    const ini = { ...sl, shortlist_defaults: 'recipe', tag_length: '3', extension: '0', shortlist_gapped: 'false', shortlist_max_evalue: '0.1' }
+    expect(mapRemoved(ini, null, REMOVED, true).values).toMatchObject({ tag_length: ['4'], extension: '6', shortlist_gapped: 'on', shortlist_max_evalue: '10' })
+    // plain, another protease, no shortlist output, or a record of 1.21: nothing.
+    expect(mapRemoved({ ...sl, shortlist_defaults: 'plain' }).values).toEqual(sl)
+    expect(mapRemoved({ ...sl, shortlist_protease: 'lysc' }).values).toEqual({ ...sl, shortlist_protease: 'lysc' })
+    expect(mapRemoved({ recon_fasta: '/d/db.fasta' }).values).toEqual({ recon_fasta: '/d/db.fasta' })
+    expect(mapRemoved(sl, '1.21.0').values).toEqual(sl)
+    // A 1.20 preset off over a base that has it on (Database reduction): off.
+    expect(mapRemoved({ shortlist_defaults: 'plain', shortlist_gapped: false }).values).toEqual({ shortlist_gapped: 'off' })
+  })
+
   it('shortlist_gapped: a switch of 1.20 is on or the default; -shortlist_defaults goes', () => {
     const line = (v: Record<string, unknown>): string => removedSummary(mapRemoved(v).changes)
     expect(mapRemoved({ shortlist_gapped: true, shortlist_defaults: 'plain' }).values).toEqual({ shortlist_gapped: 'on' })
     expect(line({ shortlist_gapped: true, shortlist_defaults: 'plain' })).toBe(
       'Settings from an older FASTag: -shortlist_gapped true is now -shortlist_gapped on; dropped (removed in 1.21): -shortlist_defaults.'
     )
-    expect(mapRemoved({ shortlist_gapped: false, shortlist_defaults: 'recipe' })).toMatchObject({ values: {} })
+    // Off stays off (a base may have it on).
+    expect(mapRemoved({ shortlist_gapped: false, shortlist_defaults: 'recipe' }).values).toEqual({ shortlist_gapped: 'off' })
     expect(line({ shortlist_gapped: false, shortlist_defaults: 'recipe' })).toBe('')
     // A value of 1.21 is no row.
     expect(mapRemoved({ shortlist_gapped: 'off' })).toEqual({ values: { shortlist_gapped: 'off' }, changes: [] })
