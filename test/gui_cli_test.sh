@@ -412,7 +412,7 @@ dump() { # dump <file> <id> <outfile> [args]: exit 0, no file, schema; leaves th
 }
 census_run() { # census_run <name> <file> [args]: a real run with -census, in $TMP/c_<name>
   local n="$1" f="$2"; shift 2
-  run_in "$TMP/c_$n" "$TMP/c_$n.out" "$TMP/c_$n.err" -in "$f" -out tags.tsv -census "$@"
+  run_in "$TMP/c_$n" "$TMP/c_$n.out" "$TMP/c_$n.err" -in "$f" -out tags.tsv -census_out auto "$@"
   [ $RC = 0 ] || { cat "$TMP/c_$n.err" >&2; fail "(d) census run $n"; }
 }
 # Every 7th MS2 of the Ecoli fixture (20 spectra), at the CLI default

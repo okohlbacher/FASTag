@@ -7,7 +7,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { initialValues, useSession } from './useSession'
-import { PARAM_BY_NAME, recipeOn } from '../paramLayout'
+import { PARAM_BY_NAME } from '../paramLayout'
 import { installMockBridge } from '../testing/mockBridge'
 import { TASKS, startValues } from './tasks'
 import settings1200 from '../fixtures/settings/settings-1.20.0.json'
@@ -17,7 +17,7 @@ describe('useSession', () => {
   it('starts from the CLI defaults, straight from the manifest', () => {
     const v = initialValues()
     expect(v['tag_length']).toEqual(PARAM_BY_NAME.get('tag_length')!.default)
-    expect(v['species']).toBe(false)
+    expect(v['species_out']).toBe('')
     expect(Object.keys(v).length).toBe(PARAM_BY_NAME.size)
   })
 
@@ -93,7 +93,6 @@ describe('useSession', () => {
     act(() => result.current.applyLastUsed())
     const v = result.current.values
     expect([v['shortlist_max_evalue'], v['recon_min_length'], v['recon_missed_cleavages']]).toEqual(['0.5', '10', '4'])
-    expect(recipeOn(v)).toBe(true)
     expect(v['tag_length']).toBe('6')
     expect(result.current.formGen).toBe(gen + 1)
     expect(result.current.canUndo).toBe(true)
@@ -142,7 +141,7 @@ describe('useSession', () => {
   })
 
   // Round 10 minor: Undo after a replacement.
-  it('Undo puts the form back unchanged: custom output paths and the recipe fields edited', async () => {
+  it('Undo puts the form back unchanged: custom output paths and the shortlist fields edited', async () => {
     installMockBridge()
     const { result } = renderHook(() => useSession())
     act(() => result.current.setOut('/d/a.tags.tsv'))
@@ -158,7 +157,7 @@ describe('useSession', () => {
     expect(result.current.task).toBe('db-reduction')
     expect(result.current.values['shortlist_out']).toBe('/elsewhere/my-shortlist.tsv')
     expect(result.current.values['recon_min_length']).toBe('9')
-    // The edit is still the user's: the recipe turning off leaves it.
+    // The edit is still the user's: another engine leaves it.
     act(() => result.current.setValue('search_engine', 'sage'))
     expect(result.current.values['recon_min_length']).toBe('9')
   })
@@ -177,7 +176,7 @@ describe('useSession', () => {
     expect(result.current.originText).toBe(TASKS.find((t) => t.id === 'characterize')!.label)
     expect(result.current.values['tag_length']).toEqual(['4'])
     expect(result.current.values['digest_out']).toBe('/d/b.digest.tsv')
-    expect(result.current.values['species']).toBe(true)
+    expect(result.current.values['species_out']).toBe('auto')
     // Its own value set: only the changed tag length differs from the workflow.
     expect(result.current.diff).toEqual(['tag_length'])
   })

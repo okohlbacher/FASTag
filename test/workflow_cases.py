@@ -27,7 +27,7 @@ def main():
             if " " in a or "\t" in a:
                 sys.exit("a workflow argument with a space: %r" % a)
             args.append(a)
-        if "-species" in args or "-species_out" in args:
+        if "-species_out" in args:
             args += ["-taxdb", taxdb, "-taxonomy_nodes", src + "/data/taxonomy/nodes.dmp",
                      "-taxonomy_names", src + "/data/taxonomy/names.dmp"]
         print("%s\t%s/%s\t%s" % (ref, src, fx[c["in"]], " ".join(args)))

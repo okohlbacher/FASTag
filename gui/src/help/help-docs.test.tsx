@@ -40,7 +40,7 @@ describe('help vs docs', () => {
     expect(start).toContain('Results opens on Tags')
     expect(start).toContain('Open results…')
     // QC remains available as an explicit optional workflow.
-    expect(taskById('characterize')!.values).toMatchObject({ species: true, extension: '2', digest_out: 'digest.tsv', label_out: 'label.tsv', alkylation_out: 'alkylation.tsv', glyco: true })
+    expect(taskById('characterize')!.values).toMatchObject({ species_out: 'auto', extension: '2', digest_out: 'digest.tsv', label_out: 'label.tsv', alkylation_out: 'alkylation.tsv', glyco_out: 'auto' })
     // All spectra (1.16): no share is set, so the CLI default (all) applies.
     expect(taskById('characterize')!.values).not.toHaveProperty('subsample_fraction')
     expect(start).toContain('For run metrics, choose Run QC. For protease, labels, glycopeptides and species, choose Characterize a run')

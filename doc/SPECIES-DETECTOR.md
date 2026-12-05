@@ -12,12 +12,12 @@ taxa by lowest-common-ancestor evidence. Kraken-2-for-peptide-tags, over a
 buildtaxdb proteomes/ ref.taxdb 7        # k=7
 
 # 2. Detect, alongside normal tagging (subsample for speed on big runs)
-FASTag -in run.mzML -out tags.tsv -tag_length 7 -species \
+FASTag -in run.mzML -out tags.tsv -tag_length 7 \
        -taxdb ref.taxdb -taxonomy_nodes nodes.dmp -taxonomy_names names.dmp \
-       -species_out taxa.tsv -species_rank genus -subsample_fraction 0.2
+       -species_out taxa.tsv -species_rank genus -subsample 20%
 ```
 
-`-species` with no `-taxdb`/`-taxonomy_*` uses the bundled taxonomy.
+`-species_out` (a path, or `auto`; `-species` until 1.20) with no `-taxdb`/`-taxonomy_*` uses the bundled taxonomy.
 
 `species_out` columns: rank, taxid, name, observed (spectra supporting the
 taxon), **adjusted** (observed once sequence shared with other taxa has been

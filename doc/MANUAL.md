@@ -174,11 +174,10 @@ were written.
 The shortlist narrows the search space; it is not an identification and not FDR-controlled. Search
 the reduced FASTA with your engine. Sage and Comet make their own decoys; for MSFragger, FASTag adds
 reversed `rev_` decoys to the reduced FASTA, but only while the Search-engine configuration is
-written too. The workflow sets the shortlist recipe of
+written too. The workflow sets the shortlist recipe (`-preset db_reduction`) of
 [SHORTLIST.md](SHORTLIST.md) (tag length 4, extension 6, at least 1 spectrum per protein, gapped
 placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages). With E-value 100 it
-passed its held-out test on large metaproteome databases (searched with Sage). With MSFragger, a
-tryptic shortlist and the Search-engine configuration on, Settings shows FASTag's own recipe value, E-value 10, which is not validated: it
+passed its held-out test on large metaproteome databases (searched with Sage). With MSFragger the recipe is not validated: it
 passed its second held-out test and failed the third. When no protein reaches the minimum and no background proteins are given, the
 reduced FASTA would be empty: neither it nor the configuration is written, and the run counts as
 failed. When the tag ends clearly show a protease that does not fit the one set (Lys-C and Arg-C fit

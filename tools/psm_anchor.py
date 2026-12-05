@@ -15,7 +15,7 @@ anchored on 1-3 runs, 3-7 % instead of 30 % (CompRef series: 10-11 %, as unancho
 The worst cases were projects where an anchor or the predicted run had failed: anchor on good, typical runs.
 
 Inputs per anchor run:
-  census  FASTag's -census TSV of the run (columns spectrum, n_peaks, best_evalue; any FASTag version with them).
+  census  FASTag's census TSV of the run (-census_out; -census until 1.20) (columns spectrum, n_peaks, best_evalue; any FASTag version with them).
   ids     the spectra a search identified at your FDR: a Sage results.sage.tsv(.gz) of this run alone (rank-1
           targets with spectrum_q <= --fdr), or any TSV with a column `scan` (scan numbers) or `spectrum` (native
           ids), one row per identified spectrum.

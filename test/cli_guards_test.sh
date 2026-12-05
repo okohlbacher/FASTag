@@ -173,20 +173,26 @@ printf '1\t|\t1\t|\tno rank\t|\n2\t|\t1\t|\tgenus\t|\n' > "$TMP/nodes.dmp"
 printf '1\t|\troot\t|\t\t|\tscientific name\t|\n' > "$TMP/names.dmp"
 echo notanindex > "$TMP/none.taxdb"
 echo old > "$TMP/sp.tsv"
-"$BIN" -in "$IN" -out "$TMP/sp.tsv" -species -species_rank superkingdom -taxdb "$TMP/none.taxdb" \
+"$BIN" -in "$IN" -out "$TMP/sp.tsv" -species_out auto -species_rank superkingdom -taxdb "$TMP/none.taxdb" \
   -taxonomy_nodes "$TMP/nodes.dmp" -taxonomy_names "$TMP/names.dmp" -tag_length 7 "${ARGS[@]}" \
   >"$TMP/sp.log" 2>&1 && fail "-species_rank superkingdom ran (exit 0)"
 grep -q "no node of the taxonomy has that rank" "$TMP/sp.log" || fail "no message naming the missing rank"
 [ "$(cat "$TMP/sp.tsv")" = old ] || fail "a refused -species_rank touched the old table"
 # ... but not ahead of the one-set rule or the -stream refusal.
-"$BIN" -in "$IN" -out "$TMP/sp.tsv" -species -species_rank superkingdom -taxdb "$TMP/none.taxdb" \
+"$BIN" -in "$IN" -out "$TMP/sp.tsv" -species_out auto -species_rank superkingdom -taxdb "$TMP/none.taxdb" \
   -taxonomy_nodes "$TMP/nodes.dmp" -tag_length 7 "${ARGS[@]}" >"$TMP/sp2.log" 2>&1 \
-  && fail "-species with an incomplete taxonomy set ran (exit 0)"
+  && fail "-species_out with an incomplete taxonomy set ran (exit 0)"
 grep -q "are one set" "$TMP/sp2.log" || fail "a bad -species_rank hid the one-set error"
-"$BIN" -stream -species -species_rank superkingdom -taxdb "$TMP/none.taxdb" -taxonomy_nodes "$TMP/nodes.dmp" \
+"$BIN" -stream -species_out auto -species_rank superkingdom -taxdb "$TMP/none.taxdb" -taxonomy_nodes "$TMP/nodes.dmp" \
   -taxonomy_names "$TMP/names.dmp" -tag_length 7 "${ARGS[@]}" </dev/null >"$TMP/sp3.log" 2>&1 \
-  && fail "-stream -species ran (exit 0)"
+  && fail "-stream -species_out auto ran (exit 0)"
 grep -q "stream cannot be combined" "$TMP/sp3.log" || fail "a bad -species_rank hid the -stream refusal"
+# 1.21 (C1): the report paths are the switches; -stream names both.
+for o in species_out glyco_out; do
+  "$BIN" -stream -$o auto -tag_length 7 "${ARGS[@]}" </dev/null >"$TMP/sp4.log" 2>&1 && fail "-stream -$o auto ran (exit 0)"
+  grep -qF -- "-stream cannot be combined with -species_out or -glyco_out." "$TMP/sp4.log" \
+    || fail "-stream -$o auto: no refusal naming -species_out and -glyco_out"
+done
 
 # -out replaces the old file by a rename (1.16.6, OutputGuard.h): its mode is
 # kept; another hard link keeps the old content (the name gets a new file); in
@@ -248,19 +254,19 @@ for o in shortlist_max_evalue search_precursor_tolerance alkylation_alias_budget
   grep -q -- "-$o must be a finite number" "$TMP/nan_$o.log" || { cat "$TMP/nan_$o.log"; fail "-$o nan: no message naming it"; }
   [ ! -e "$TMP/nan_$o.tsv" ] || fail "-$o nan wrote -out"
 done
-# -census (1.12 #11): refused with -stream; its outputs may not name -out, each
+# The census (1.12 #11; -census_out, the flag -census until 1.20): refused with -stream; its outputs may not name -out, each
 # other, another output's default path or a consumed input (by name, symlink
 # or hard link), and the input is unchanged afterwards.
-"$BIN" -stream -census "${ARGS[@]}" </dev/null >"$TMP/cs.log" 2>&1 && fail "-stream -census ran (exit 0)"
-grep -q "stream cannot be combined with -census" "$TMP/cs.log" || fail "no -stream refusal naming -census"
+"$BIN" -stream -census_out auto "${ARGS[@]}" </dev/null >"$TMP/cs.log" 2>&1 && fail "-stream -census_out auto ran (exit 0)"
+grep -q "stream cannot be combined with -census_out" "$TMP/cs.log" || fail "no -stream refusal naming -census_out"
 "$BIN" -stream -census_out "$TMP/cs.tsv" "${ARGS[@]}" </dev/null >"$TMP/cs2.log" 2>&1 && fail "-stream -census_out ran (exit 0)"
-"$BIN" -in "$IN" -out "$TMP/c1.tsv" -census -census_out "$TMP/c1.tsv" "${ARGS[@]}" >"$TMP/c1.log" 2>&1 \
+"$BIN" -in "$IN" -out "$TMP/c1.tsv" -census_out "$TMP/c1.tsv" "${ARGS[@]}" >"$TMP/c1.log" 2>&1 \
   && fail "-census_out equal to -out ran (exit 0)"
 grep -q "name the same file" "$TMP/c1.log" || fail "no message for -census_out equal to -out"
-"$BIN" -in "$IN" -out "$TMP/c2.tsv" -census -census_out "$TMP/c2c.tsv" -census_summary_out "$TMP/c2c.tsv" "${ARGS[@]}" \
+"$BIN" -in "$IN" -out "$TMP/c2.tsv" -census_out "$TMP/c2c.tsv" -census_summary_out "$TMP/c2c.tsv" "${ARGS[@]}" \
   >"$TMP/c2.log" 2>&1 && fail "-census_summary_out equal to -census_out ran (exit 0)"
 grep -q "name the same file" "$TMP/c2.log" || fail "no message for -census_summary_out equal to -census_out"
-"$BIN" -in "$IN" -out "$TMP/c3.tsv" -census -glyco -glyco_out "$TMP/c3.census.tsv" "${ARGS[@]}" \
+"$BIN" -in "$IN" -out "$TMP/c3.tsv" -census_out auto -glyco_out "$TMP/c3.census.tsv" "${ARGS[@]}" \
   >"$TMP/c3.log" 2>&1 && fail "-glyco_out on the default census path ran (exit 0)"
 grep -q "name the same file" "$TMP/c3.log" || fail "no message for -glyco_out on the default census path"
 case "$(uname -s)" in
@@ -270,26 +276,27 @@ case "$(uname -s)" in
     cdb_before=$(cksum < "$TMP/cdb.tsv")
     ln -s "$TMP/cdb.tsv" "$TMP/cdblink.fasta"
     ln "$TMP/cdb.tsv" "$TMP/cdbhard.fasta"
-    "$BIN" -in "$IN" -out "$TMP/c4.tsv" -fasta "$TMP/cdblink.fasta" -census -census_out "$TMP/cdb.tsv" -tag_length 4 "${ARGS[@]}" \
+    "$BIN" -in "$IN" -out "$TMP/c4.tsv" -fasta "$TMP/cdblink.fasta" -census_out "$TMP/cdb.tsv" -tag_length 4 "${ARGS[@]}" \
       >"$TMP/c4.log" 2>&1 && fail "-census_out aliasing -fasta through a symlink ran (exit 0)"
     grep -q "is the -fasta file" "$TMP/c4.log" || fail "no message naming -fasta for -census_out"
-    "$BIN" -in "$IN" -out "$TMP/c5.tsv" -fasta "$TMP/cdbhard.fasta" -census -census_summary_out "$TMP/cdb.tsv" -tag_length 4 "${ARGS[@]}" \
+    "$BIN" -in "$IN" -out "$TMP/c5.tsv" -fasta "$TMP/cdbhard.fasta" -census_summary_out "$TMP/cdb.tsv" -tag_length 4 "${ARGS[@]}" \
       >"$TMP/c5.log" 2>&1 && fail "-census_summary_out aliasing -fasta through a hard link ran (exit 0)"
     grep -q "is the -fasta file" "$TMP/c5.log" || fail "no message naming -fasta for -census_summary_out"
     [ "$(cksum < "$TMP/cdb.tsv")" = "$cdb_before" ] || fail "the -fasta file was modified by a census run"
     cp "$IN" "$TMP/crun.mzML"
     crun_before=$(cksum < "$TMP/crun.mzML")
     ln -s "$TMP/crun.mzML" "$TMP/crun.tsv"
-    "$BIN" -in "$TMP/crun.mzML" -out "$TMP/c6.tsv" -census -census_out "$TMP/crun.tsv" "${ARGS[@]}" \
+    "$BIN" -in "$TMP/crun.mzML" -out "$TMP/c6.tsv" -census_out "$TMP/crun.tsv" "${ARGS[@]}" \
       >"$TMP/c6.log" 2>&1 && fail "-census_out aliasing -in through a symlink ran (exit 0)"
     grep -q "is the input file" "$TMP/c6.log" || fail "no message naming the input for -census_out"
     [ "$(cksum < "$TMP/crun.mzML")" = "$crun_before" ] || fail "the input was modified by a census run" ;;
 esac
-# -census_out / -census_summary_out without -census: warned and ignored.
+# 1.21 (C1): -census_summary_out alone switches the census on (1.20 warned and ignored it): it is written, and
+# -census_out at its derived path.
 "$BIN" -in "$IN" -out "$TMP/c7.tsv" -census_summary_out "$TMP/c7s.tsv" "${ARGS[@]}" >"$TMP/c7.log" 2>&1 \
-  || fail "-census_summary_out without -census failed"
-grep -q -- "-census_summary_out is only read for -census" "$TMP/c7.log" || fail "no warning for -census_summary_out alone"
-[ ! -e "$TMP/c7s.tsv" ] || fail "-census_summary_out without -census wrote a file"
+  || fail "-census_summary_out without -census_out failed"
+grep -q -- "-census_summary_out is only read for" "$TMP/c7.log" && fail "-census_summary_out alone is still warned about"
+[ -s "$TMP/c7s.tsv" ] && [ -s "$TMP/c7.census.tsv" ] || fail "-census_summary_out alone did not write the census"
 # -census_ids (1.12 #11 phase B): refused with -stream; no census output may
 # name it (by name, symlink or hard link; the file unchanged); a missing file
 # is an input error. Collisions are refused before the file is read, so a
@@ -300,12 +307,12 @@ grep -q "stream cannot be combined with -census_ids" "$TMP/ci0.log" || fail "no 
 "$BIN" -stream -census_ids_fdr 0.05 "${ARGS[@]}" </dev/null >"$TMP/ci0b.log" 2>&1 && fail "-stream -census_ids_fdr ran (exit 0)"
 "$BIN" -stream -census_triage_evalue 0.05 "${ARGS[@]}" </dev/null >"$TMP/ci0c.log" 2>&1 && fail "-stream -census_triage_evalue ran (exit 0)"
 ids_before=$(cksum < "$TMP/ids.idXML")
-"$BIN" -in "$IN" -out "$TMP/ci1.tsv" -census -census_ids "$TMP/ids.idXML" -census_out "$TMP/ids.idXML" "${ARGS[@]}" \
+"$BIN" -in "$IN" -out "$TMP/ci1.tsv" -census_ids "$TMP/ids.idXML" -census_out "$TMP/ids.idXML" "${ARGS[@]}" \
   >"$TMP/ci1.log" 2>&1 && fail "-census_out equal to -census_ids ran (exit 0)"
 # By the same name the .tsv-only output check refuses it first (the ids
 # file is an idXML); through a .tsv alias (below) the guard has to.
 grep -q -E "is the -census_ids file|Invalid output file extension" "$TMP/ci1.log" || fail "no refusal message for -census_out = -census_ids"
-"$BIN" -in "$IN" -out "$TMP/ci2.tsv" -census -census_ids "$TMP/ids.idXML" -census_summary_out "$TMP/ids.idXML" "${ARGS[@]}" \
+"$BIN" -in "$IN" -out "$TMP/ci2.tsv" -census_out auto -census_ids "$TMP/ids.idXML" -census_summary_out "$TMP/ids.idXML" "${ARGS[@]}" \
   >"$TMP/ci2.log" 2>&1 && fail "-census_summary_out equal to -census_ids ran (exit 0)"
 grep -q -E "is the -census_ids file|Invalid output file extension" "$TMP/ci2.log" || fail "no refusal message for -census_summary_out = -census_ids"
 case "$(uname -s)" in
@@ -313,26 +320,25 @@ case "$(uname -s)" in
   *)
     ln -s "$TMP/ids.idXML" "$TMP/idslink.tsv"
     ln "$TMP/ids.idXML" "$TMP/idshard.tsv"
-    "$BIN" -in "$IN" -out "$TMP/ci3.tsv" -census -census_ids "$TMP/ids.idXML" -census_out "$TMP/idslink.tsv" "${ARGS[@]}" \
+    "$BIN" -in "$IN" -out "$TMP/ci3.tsv" -census_ids "$TMP/ids.idXML" -census_out "$TMP/idslink.tsv" "${ARGS[@]}" \
       >"$TMP/ci3.log" 2>&1 && fail "-census_out aliasing -census_ids through a symlink ran (exit 0)"
     grep -q "is the -census_ids file" "$TMP/ci3.log" || fail "no message naming -census_ids (symlink)"
-    "$BIN" -in "$IN" -out "$TMP/ci4.tsv" -census -census_ids "$TMP/ids.idXML" -census_out "$TMP/idshard.tsv" "${ARGS[@]}" \
+    "$BIN" -in "$IN" -out "$TMP/ci4.tsv" -census_ids "$TMP/ids.idXML" -census_out "$TMP/idshard.tsv" "${ARGS[@]}" \
       >"$TMP/ci4.log" 2>&1 && fail "-census_out aliasing -census_ids through a hard link ran (exit 0)"
     grep -q "is the -census_ids file" "$TMP/ci4.log" || fail "no message naming -census_ids (hard link)" ;;
 esac
 [ "$(cksum < "$TMP/ids.idXML")" = "$ids_before" ] || fail "the -census_ids file was modified by a census run"
 [ ! -e "$TMP/ci1.tsv" ] && [ ! -e "$TMP/ci3.tsv" ] || fail "a refused -census_ids collision wrote -out"
-"$BIN" -in "$IN" -out "$TMP/ci5.tsv" -census -census_ids "$TMP/missing.idXML" "${ARGS[@]}" >"$TMP/ci5.log" 2>&1 \
+"$BIN" -in "$IN" -out "$TMP/ci5.tsv" -census_out auto -census_ids "$TMP/missing.idXML" "${ARGS[@]}" >"$TMP/ci5.log" 2>&1 \
   && fail "-census_ids on a missing file ran (exit 0)"
 [ ! -e "$TMP/ci5.tsv" ] || fail "-census_ids on a missing file wrote -out"
-"$BIN" -in "$IN" -out "$TMP/ci6.tsv" -census -census_ids "$TMP/ids.idXML" "${ARGS[@]}" >"$TMP/ci6.log" 2>&1 \
+"$BIN" -in "$IN" -out "$TMP/ci6.tsv" -census_out auto -census_ids "$TMP/ids.idXML" "${ARGS[@]}" >"$TMP/ci6.log" 2>&1 \
   && fail "-census_ids on an unreadable idXML ran (exit 0)"
 grep -q "census_ids" "$TMP/ci6.log" || fail "no message naming -census_ids for an unreadable file"
 # #5 shortlist, reduced FASTA and engine configuration. The protease check
 # reads the shipped models.
 export FASTAG_DIGEST_DIR="${FASTAG_DIGEST_DIR:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/data/digest}"
 SLA=(-in "$IN" -tag_length 4 -extension 1 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -threads 2)
-SLA+=(-shortlist_defaults plain)  # 1.15.4: pre-recipe defaults (the recipe: shortlist_cli_test section r)
 cp "$DB" "$TMP/sl_db.fasta"
 db_sum=$(cksum < "$TMP/sl_db.fasta")
 "$BIN" "${SLA[@]}" -out "$TMP/sl.tsv" -recon_fasta "$TMP/sl_db.fasta" -fasta_out "$TMP/sl_db.fasta" >"$TMP/sl1.log" 2>&1 \

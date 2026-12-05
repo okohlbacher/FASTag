@@ -62,6 +62,15 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   N%` is read by moving the decimal point (`12.5%` reads as `0.125`), so it selects exactly the spectra
   `-subsample_fraction 0.125` selected.
 
+- The report switches `-glyco`, `-species` and `-census` (owner decision Q13): an output path switches its report on,
+  `auto` being the path derived from `-out` (`-glyco_out auto` was `-glyco`). A 1.20 path given without its flag was
+  ignored; it now writes the report. The app maps a saved flag to `auto`, or clears a path 1.20 ignored; a 1.20
+  report file literally named `auto` becomes `./auto`. The `-out_spectra` mzML lists the census as 1.20's `census`
+  `true` (`auto` unlisted, a path given listed).
+- `-shortlist_defaults` (Q12, Q20): the implicit shortlist recipe is gone; `-preset db_reduction` sets it. The flag
+  `-shortlist_gapped` is now a choice, `recipe` (the default), `on` or `off`: an INI's `true`/`false` and a bare
+  `-shortlist_gapped` stop with the pointing error (`-shortlist_gapped on`).
+
 ### Changed
 
 - **Breaking:** `-tag_length` is a list of one or more seed lengths (`-tag_length 3 4` was `-tag_lengths 3 4`).
@@ -79,6 +88,22 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   **Breaking:** a 1.20 `-recon_fasta human` that read a file named `human` in the working directory now stops with
   exit 6; give `-recon_fasta ./human`.
 
+- **Breaking (output):** a tryptic shortlist run (`-shortlist_out`, `-fasta_out` or `-search_config_out`) without
+  `-preset db_reduction` now uses each option's own default; until 1.20 the shortlist recipe (`-tag_length 4
+  -extension 6 -shortlist_min_spectra 1 -shortlist_gapped -recon_min_length 6 -recon_missed_cleavages 2
+  -shortlist_max_evalue 10`) applied to every option not given. The owner sanctioned this change (decision Q20); it
+  is the one default-output change of 1.21. The app's Database reduction workflow sends its values explicitly, so its
+  output is unchanged. `-preset db_reduction` sets `-shortlist_max_evalue 100` (the app's value, the one that passed
+  its held-out test with Sage), not the old implicit 10. The app gives a record of an older app (History, presets,
+  last-used settings, a 1.20 INI) of a tryptic shortlist run the recipe values that run used, so Re-run runs the old
+  run. The `-out_spectra` mzML lists a preset's values as if given and never `preset`, `-shortlist_gapped on` as
+  1.20's `shortlist_gapped` `true`, and a shortlist run as 1.20's `-shortlist_defaults plain`: a run's mzML equals
+  that of its 1.20 spelling.
+- An option given as `--name` counts as given (as `-name`) for `-preset`.
+- `-glyco_out`, `-species_out`, `-census_out` and `-census_summary_out` switch their report on; `auto` derives the
+  path from `-out` (either census path turns the census on, and the other one is derived).
+- `-shortlist_gapped recipe|on|off`: recipe (the default) is on under `-preset db_reduction`, off otherwise.
+
 ### Added
 
 - CI gates for the simplification: each app workflow's argument set (the `gui_ref` cases of test/spec/matrix.yaml)
@@ -88,6 +113,11 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   (each loads or stops with the pointing errors only, and loads once mapped by the table) and round-trips this
   build's own INI and CTD as `-ini`; `removed_options_cli_test` checks every row on the command line, in an INI, a
   CTD and a JSON file.
+- `-preset export_tags|species|mass_shift|db_reduction|characterize` (owner decision Q20): the settings of the app's
+  workflows (data/cli/presets.tsv, which the app reads too), for each option the run does not give. A preset sets only
+  numeric and enumerated options, never a flag or an output path. `-params_out` writes the values the preset set and
+  no preset, so that `-ini` repeats the run (an option given at its default value then survives too, the G13 caveat of
+  1.20.1).
 
 ### Fixed
 

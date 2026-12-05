@@ -68,8 +68,11 @@ awk '/^>/ { if (s != "") print s; print $0 "_rev"; s = ""; next } { s = s $0 } E
 
 TOL=(-fragment_tolerance 0.5 -fragment_tolerance_unit Da -threads 2)
 OUTS=(-out t.tsv -recon_fasta "$DB" -recon_out r.tsv -delta_out d.tsv -digest_out dg.tsv -qc_out qc.tsv
-      -species -species_out sp.tsv -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp"
+      -species_out sp.tsv -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp"
       -taxdb "$TMP/fixture.taxdb" -shortlist_out sl.tsv -tag_length 4)
+# (1.21: -preset db_reduction is the shortlist recipe this run had by default until 1.20; its -extension 6 lets
+# the 4-mers reach the index k of 7)
+OUTS+=(-preset db_reduction)
 EXPECTED="t.tsv r.tsv d.tsv dg.tsv qc.tsv sp.tsv sl.tsv"
 # run DIR [ENV...]: one run in DIR; its exit code in $rc.
 run() {

@@ -48,7 +48,7 @@ export interface ParamHelp {
 /// Parameters that do nothing unless another parameter is set.
 ///
 /// Without this a user could set `gap_penalty` with `gaps` at 0, or fill in
-/// three taxonomy paths with `-species` off, and the run would silently ignore
+/// three taxonomy paths with the species report off, and the run would silently ignore
 /// all of it. Each dependency is the one stated in the option's own help text.
 export interface Dependency {
   /// The parameter that has to be set, or a list of which any one will do.
@@ -116,8 +116,10 @@ export interface ParamUi {
 const share = (n: number): string => `${n}${SHARE_SIGN}`
 const SHARE_SIGN = '%'
 
-const SPECIES_OFF: Dependency = { on: 'species', note: 'species detection is off' }
-const GLYCO_OFF: Dependency = { on: 'glyco', note: 'oxonium flagging is off' }
+// 1.21 C1: an output option switches its report on (the flags -species,
+// -glyco and -census until 1.20).
+const SPECIES_OFF: Dependency = { on: 'species_out', note: 'species detection is off' }
+const GLYCO_OFF: Dependency = { on: 'glyco_out', note: 'oxonium flagging is off' }
 const RECON_OFF: Dependency = { on: 'recon_out', note: 'tags are placed only when the placements are written' }
 const DB_UNUSED: Dependency = {
   on: ['recon_out', 'shortlist_out', 'fasta_out', 'search_config_out', 'alkylation_out'],
@@ -171,7 +173,7 @@ const CHARGES_TRIED: Dependency = {
   note: 'charge 2 is assumed for spectra without a charge'
 }
 const SEARCH_OFF: Dependency = { on: 'search_config_out', note: 'no search configuration is written' }
-const CENSUS_OFF: Dependency = { on: 'census', note: 'no identifiability table is written' }
+const CENSUS_OFF: Dependency = { on: ['census_out', 'census_summary_out'], note: 'no identifiability table is written' }
 const IDS_OFF: Dependency = { on: 'census_ids', note: 'only used with an identification file' }
 const ALKYLATION_OFF: Dependency = { on: 'alkylation_out', note: 'no alkylation report is written' }
 const DIGEST_OFF: Dependency = { on: 'digest_out', note: 'only the digest report uses it' }
@@ -387,14 +389,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
 
   // ---- Species detection
-  species: {
-    section: 'Species',
-    label: 'Species report',
-    help: {
-      text: 'Work out which organisms the tags come from, using the species reference index bundled with FASTag. The result appears in the Species tab and in a report beside the tags.',
-      tip: 'Tags must reach 7 residues: tag length + 2 × extension. The Species and Characterize workflows use extension 2 (seed 3 + 2 × 2), the setting validated in the paper; tag length 7 also works. Subsample a large run (fraction 0.1) for a fast answer.'
-    }
-  },
   species_rank: {
     // The CLI accepts any rank and reports nothing for one the bundled taxonomy
     // lacks, so the list holds only ranks its nodes.dmp has: NCBI names the top
@@ -435,9 +429,9 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
   species_out: {
     section: 'Species',
-    depends: [SPECIES_OFF],
     help: {
-      text: 'Where the species report is written. Empty: beside the tags file, named <name>.tags.species.tsv.'
+      text: 'Work out which organisms the tags come from, using the species reference index bundled with FASTag, and write the ranked taxa to this file. The result appears in the Species tab. Turned on, the report goes beside the tags file, named <name>.tags.species.tsv (auto: the name FASTag derives from the tags file); empty: no species report.',
+      tip: 'Tags must reach 7 residues: tag length + 2 × extension. The Species and Characterize workflows use extension 2 (seed 3 + 2 × 2), the setting validated in the paper; tag length 7 also works. Subsample a large run (fraction 0.1) for a fast answer.'
     }
   },
   taxdb: {
@@ -468,14 +462,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
 
   // ---- Glycopeptides
-  glyco: {
-    section: 'Glycopeptides',
-    label: 'Oxonium flagging',
-    help: {
-      text: 'Write a report that flags spectra with oxonium ions, the small sugar fragments that glycopeptides and glycans give off. A spectrum is flagged when at least 2 different oxonium ions are found and their summed intensity reaches the minimum fraction of the base peak; the fragments of HexNAc count only when HexNAc itself (204.087) is found.',
-      tip: 'A flag means a sugar broke apart in that spectrum; it does not identify a glycopeptide. On TMT data at 0.3 Da, a TMT reporter ion (126.128) overlaps a sugar fragment (126.055), so read the flags with care. Keep the tolerance that suits the MS2 analyser.'
-    }
-  },
   glyco_min_fraction: {
     section: 'Glycopeptides',
     depends: [GLYCO_OFF],
@@ -486,9 +472,9 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
   glyco_out: {
     section: 'Glycopeptides',
-    depends: [GLYCO_OFF],
     help: {
-      text: 'Where the oxonium report is written. Empty: beside the tags file, named <name>.tags.glyco.tsv.'
+      text: 'Write a report that flags spectra with oxonium ions, the small sugar fragments that glycopeptides and glycans give off. A spectrum is flagged when at least 2 different oxonium ions are found and their summed intensity reaches the minimum fraction of the base peak; the fragments of HexNAc count only when HexNAc itself (204.087) is found. Turned on, the report goes beside the tags file, named <name>.tags.glyco.tsv (auto); empty: no report.',
+      tip: 'A flag means a sugar broke apart in that spectrum; it does not identify a glycopeptide. On TMT data at 0.3 Da, a TMT reporter ion (126.128) overlaps a sugar fragment (126.055), so read the flags with care. Keep the tolerance that suits the MS2 analyser.'
     }
   },
 
@@ -542,7 +528,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     depends: [DB_UNUSED],
     help: {
       text: 'How many skipped trypsin cleavage sites a database peptide may contain, at most 10. With Sage or Comet the same number goes into the search-engine configuration.',
-      tip: 'FASTag uses 1 by default. Database reduction sets 2 (the shortlist recipe), as FASTag does for every tryptic shortlist run.'
+      tip: 'FASTag uses 1 by default. Database reduction sets 2 (the shortlist recipe).'
     }
   },
   recon_min_length: {
@@ -551,7 +537,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     depends: [DB_UNUSED],
     help: {
       text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5 %.',
-      tip: 'FASTag uses 0 by default. Database reduction sets 6 (the shortlist recipe), as FASTag does for every tryptic shortlist run; keep 6 there.'
+      tip: 'FASTag uses 0 by default. Database reduction sets 6 (the shortlist recipe); keep 6 there.'
     }
   },
   recon_localize: {
@@ -800,13 +786,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'The database the alkylation report places peptides with one cysteine on, as a check of its call from the tags. auto (the default): the Protein database or the Filter database when one is given, else none (the call from the tags alone). Or human, mouse, yeast or ecoli for the UniProt reference proteomes shipped with FASTag (reviewed entries; the release is in the report), or a FASTA file (.gz allowed). Tags place on the shipped proteomes from 8 residues (human, mouse) or 7 (yeast, E. coli) (or Shortest tag placed, when set above 0), so tag length + 2 × Extension must reach that: at tag length 3, Extension 3 for human or mouse, 2 for yeast or E. coli; otherwise no tag places and there is no call (reason tags_too_short). A FASTA file, here or as Protein database, is indexed with a minimum length that grows with its size (8 for a human-sized one, 4 for a few proteins). Shortest tag placed sets that length; it is in Advanced, group “Placement, advanced”, which is under Other analyses in every workflow but Mass-shift survey. Extension is not raised for a FASTA file, and a run on it that places nothing gives no tags_too_short reason.'
     }
   },
-  census: {
-    section: 'Identifiability',
-    label: 'Identifiability table',
-    help: {
-      text: 'Also write a census: one row for every MS2 spectrum read, tagged or not, and a run summary. A status in the census is not a quality call.'
-    }
-  },
   census_ids: {
     section: 'Identifiability',
     label: 'Identifications',
@@ -825,16 +804,14 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
   census_out: {
     section: 'Identifiability',
-    depends: [CENSUS_OFF],
     help: {
-      text: 'Where the per-spectrum census goes. By default next to the tags file, ending in .census.tsv.'
+      text: 'Write a census: one row for every MS2 spectrum read, tagged or not, and a run summary. By default next to the tags file, ending in .census.tsv (auto). A status in the census is not a quality call.'
     }
   },
   census_summary_out: {
     section: 'Identifiability',
-    depends: [CENSUS_OFF],
     help: {
-      text: 'Where the census run summary goes. By default next to the tags file, ending in .census_summary.tsv.'
+      text: 'Where the census run summary goes; it turns the census on too. By default next to the tags file, ending in .census_summary.tsv.'
     }
   },
   delta_counts_out: {
@@ -1092,7 +1069,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Search engine',
     depends: [SEARCH_OFF],
     help: {
-      text: 'The search engine the settings are written for: Sage, Comet or MSFragger (experimental; needs decoys in the database). The shortlist recipe (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, E-value 10, shortest placed tag 6, 2 missed cleavages) is not validated: with MSFragger it passed the second held-out test and failed the third. FASTag applies it to every setting you leave unchanged in a tryptic shortlist run, with any engine; the Database reduction workflow sends it for every engine and protease, Sage and Comet included. MSFragger mass calibration (calibrate_mass 2) failed its held-out test and is not exported.'
+      text: 'The search engine the settings are written for: Sage, Comet or MSFragger (experimental; needs decoys in the database). The shortlist recipe at E-value 10 (tag length 4, extension 6, at least 1 spectrum per protein, gapped placements, shortest placed tag 6, 2 missed cleavages; until 1.20 FASTag applied it to every tryptic shortlist run) is not validated with MSFragger: it passed the second held-out test and failed the third. The Database reduction workflow sends the recipe at E-value 100 for every engine and protease. MSFragger mass calibration (calibrate_mass 2) failed its held-out test and is not exported.'
     }
   },
   search_isotope_errors: {
@@ -1171,10 +1148,10 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Fragment tolerance (Da) of ion-trap MS2 spectra when tolerances follow the analyser.'
     }
   },
-  shortlist_defaults: {
-    hidden: '1.15.4 option, not in the form (FASTag’s default applies: the shortlist recipe)',
+  preset: {
+    hidden: '1.21 option, not in the form: each workflow sends its preset\'s values itself (setup/tasks.ts)',
     help: {
-      text: 'Defaults of a tryptic shortlist run (shortlist, reduced FASTA or search configuration): recipe (the default) sets tag length 4, extension 6, gapped placement, E-value 10, 1 spectrum per protein, reconciliation length 6 and 2 missed cleavages unless you set them; plain keeps every option at its own default, as before 1.15.4.'
+      text: 'The settings of an app workflow, for each of its options a run does not give.'
     }
   },
   shortlist_protease: {
@@ -1201,14 +1178,14 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Shortlist, advanced',
     depends: [SHORTLIST_READ, TRYPSIN_ONLY],
     help: {
-      text: 'Let placements with one mismatched flank count for the shortlist. Only with trypsin: with another protease gapped placements are ignored.'
+      text: 'Let placements with one mismatched flank count for the shortlist (On), or only exact ones (Off). Recipe, FASTag\'s default, is On only under its Database reduction preset, which the app does not send: here it is Off, and Database reduction sets On. Only with trypsin: with another protease gapped placements are ignored.'
     }
   },
   shortlist_max_evalue: {
     section: 'Shortlist, advanced',
     depends: [SHORTLIST_READ],
     help: {
-      text: 'The E-value a tag needs for its placements to count for the shortlist. 10 by the shortlist recipe; for a metaproteome database use 100 (held-out test: 96 % of the full-search peptides kept with 23 % of an 870k-protein database).'
+      text: 'The E-value a tag needs for its placements to count for the shortlist. Database reduction sets 100, as for a metaproteome database (held-out test: 96 % of the full-search peptides kept with 23 % of an 870k-protein database).'
     }
   },
   shortlist_min_spectra: {

@@ -1,0 +1,19 @@
+# FASTag: the settings of -preset <name> (1.21, owner decision Q20). ONE declaration, read by:
+#   the CLI (compiled in; src/Presets.cpp): -preset <name> sets each option below that the run does not give
+#     (on the command line, or in an -ini file with a value other than the option's default)
+#   the app (gui/scripts/gen-params.mjs copies it into params.generated.json): each workflow's settings
+# A preset sets only numeric and enumerated options, never a flag (a flag set by a preset could not be turned off)
+# and never an output path. Columns (tab-separated): preset, option (without the dash), value (a list: space-separated).
+preset	option	value
+export_tags	extension	3
+export_tags	columns	res_conf
+species	extension	2
+mass_shift	extension	3
+characterize	extension	2
+db_reduction	tag_length	4
+db_reduction	extension	6
+db_reduction	shortlist_min_spectra	1
+db_reduction	shortlist_gapped	on
+db_reduction	recon_min_length	6
+db_reduction	shortlist_max_evalue	100
+db_reduction	recon_missed_cleavages	2

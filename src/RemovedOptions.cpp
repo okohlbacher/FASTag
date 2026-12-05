@@ -370,7 +370,10 @@ namespace FASTag::Removed
   {
     const bool type_row = r.value.compare(0, 5, "type:") == 0;
     std::string m = "-" + r.name +
-                    (r.value.empty() ? "" : type_row ? " as a single " + r.value.substr(5) : " " + r.value) +
+                    (r.value.empty()                ? ""
+                     : r.value == "type:flag"       ? " as a flag"
+                     : type_row                     ? " as a single " + r.value.substr(5)
+                                                    : " " + r.value) +
                     (where.empty() ? "" : " (" + where + ")") +
                     " was removed in " + r.removed_in + " (" + r.reason + "); ";
     m += r.replacement.empty() ? "no replacement." : "use " + r.replacement + ".";
@@ -388,6 +391,9 @@ namespace FASTag::Removed
       // A "type:" row is about an INI item; on the command line the new type reads the old value.
       if (i + 1 < args.size() && !isOption(args[i + 1]) && args[i + 1].compare(0, 5, "type:") != 0)
         addOnce(found, find(name, args[i + 1]));
+      // A former flag given as a flag (no value): its "type:flag" row (1.21: -shortlist_gapped).
+      else if (i + 1 >= args.size() || isOption(args[i + 1]))
+        addOnce(found, find(name, "type:flag"));
     }
     return found;
   }

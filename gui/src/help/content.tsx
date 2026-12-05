@@ -170,7 +170,7 @@ export const START: HelpPage = {
         <dl className="recipes">
           <dt>What is in this run?</dt>
           <dd>
-            Choose <strong>Characterize a run</strong>. It turns on the <L to="param-species">Species report</L> with
+            Choose <strong>Characterize a run</strong>. It turns on the <L to="param-species_out">Species report</L> with
             tag length 3 and extension 2, so tags reach the 7 residues the bundled index needs, and reads all
             spectra. Read the evidence count in the <L to="species">Species tab</L>; a ranking alone is not a
             presence call. For the taxa alone, choose <strong>Species</strong>.
@@ -1511,7 +1511,7 @@ export const FILES: HelpPage = {
       body: (
         <>
           <p>
-            With <L to="param-glyco">Glyco flag</L>, FASTag writes one row per MS2 spectrum: how many different{' '}
+            With the <L to="param-glyco_out">Glycopeptide report</L>, FASTag writes one row per MS2 spectrum: how many different{' '}
             <G to="gloss-oxonium">oxonium ions</G> it holds, their summed intensity as a share of the strongest peak,
             a 0/1 flag and the ion names. By default, the flag is 1 when at least 2 different oxonium ions are found and their
             share reaches the <L to="param-glyco_min_fraction">minimum fraction</L> (0.10). The fragments of HexNAc

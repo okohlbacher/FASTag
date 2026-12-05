@@ -15,7 +15,7 @@
 import type { ParamValue } from '../ParamField'
 import { PARAM_BY_NAME, RENDERED, humanName, invalidBecause } from '../paramLayout'
 import { readPreset, sameSetting, type StoredPreset } from './presetDiff'
-import { mapRemoved, removedSummary, retyped, type RemovedChange } from './removedOptions'
+import { REMOVED, mapRemoved, removedSummary, retyped, type RemovedChange } from './removedOptions'
 import { APP_VERSION } from '../releaseAssets'
 import manifest from '../params.generated.json'
 
@@ -187,7 +187,7 @@ export function iniToValues(p: IniParse, defaults: Record<string, ParamValue>): 
 /// INI names: the CLI refuses a removed name in any INI.
 function mappedEntries(entries: IniEntry[], r: IniImport): IniEntry[] {
   const saved: Record<string, string | string[]> = Object.fromEntries(entries.map((e) => [e.name, e.value]))
-  const m = mapRemoved(saved)
+  const m = mapRemoved(saved, null, REMOVED, true)
   if (!m.changes.length) return entries
   r.removed = m.changes
   const asIni = (v: ParamValue | string | string[]): string | string[] => (typeof v === 'boolean' ? String(v) : v)

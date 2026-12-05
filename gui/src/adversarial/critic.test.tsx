@@ -100,12 +100,12 @@ const runBtn = (): HTMLElement => screen.getByRole('button', { name: /^(Run( on 
 describe('critic: CLI up-front refusals the form never anticipates', () => {
   it('entrapment_fasta + species is refused up front (CLI: rc 6 "-entrapment_fasta cannot be combined with -species")', async () => {
     const mock = await renderWith({ fasta: '/d/t.fasta', entrapment_fasta: '/d/e.fasta', species: true, tag_length: '7' })
-    const v = { fasta: '/d/t.fasta', entrapment_fasta: '/d/e.fasta', species: true }
+    const v = { fasta: '/d/t.fasta', entrapment_fasta: '/d/e.fasta', species_out: 'auto' }
     expect(inertBecause('entrapment_fasta', v)).toBeNull()
-    expect(inertBecause('species', v)).toBeNull()
+    expect(inertBecause('species_out', v)).toBeNull()
     expect(conflicts(v).map((c) => c.params[0])).toContain('entrapment_fasta')
     expect((runBtn() as HTMLButtonElement).disabled).toBe(true)
-    expect(screen.getByText(/entrapment_fasta cannot be combined with species/)).toBeDefined()
+    expect(screen.getByText(/entrapment_fasta cannot be combined with the species report/)).toBeDefined()
     await act(async () => {
       fireEvent.click(runBtn())
     })

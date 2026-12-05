@@ -706,7 +706,8 @@ pub(crate) fn build_args(p: &RunParams) -> Vec<String> {
             continue; // unset optional (an empty path is not "no path")
         }
         // A shipped proteome's name given as -recon_fasta is no path (1.21).
-        if (is_file_type(t) && !outputs::is_shipped_name(name, &s)) || (name == "alkylation_proteome" && outputs::is_proteome_file(&s)) {
+        // auto (a report at the path derived from -out, 1.21) is no path either.
+        if (is_file_type(t) && !outputs::is_shipped_name(name, &s) && !outputs::is_auto(name, &s)) || (name == "alkylation_proteome" && outputs::is_proteome_file(&s)) {
             // A dash-leading file name is a real file name, not an option:
             // dropping it ran an unfiltered search for -fasta "-db.fasta".
             args.push(format!("-{name}"));
@@ -1682,9 +1683,23 @@ mod tests {
 
     #[test]
     fn build_args_bool_is_presence_only() {
-        let a = build_args(&rp(r#"{"in":"i","out":"o","params":{"no_deisotope":true,"species":false}}"#));
+        let a = build_args(&rp(r#"{"in":"i","out":"o","params":{"no_deisotope":true,"census_score":false}}"#));
         assert!(a.contains(&"-no_deisotope".to_string()));
-        assert!(!a.contains(&"-species".to_string()));
+        assert!(!a.contains(&"-census_score".to_string()));
+    }
+
+    // 1.21 C1: auto is the report at the path derived from -out, no file name.
+    #[test]
+    fn build_args_sends_auto_as_it_is() {
+        // An input absolute on the host (Windows needs a drive), so relative outputs are made absolute against it.
+        let input = if cfg!(windows) { r"C:\\d\\a.mzML" } else { "/d/a.mzML" };
+        let a = build_args(&rp(&format!(
+            r#"{{"in":"{input}","out":"a.tags.tsv","params":{{"glyco_out":"auto","species_out":"s.tsv","digest_out":"auto"}}}}"#
+        )));
+        assert!(a.windows(2).any(|w| w == ["-glyco_out", "auto"]));
+        assert!(a.windows(2).any(|w| w[0] == "-species_out" && w[1].ends_with("s.tsv") && w[1] != "s.tsv"));
+        // A file named auto of another output is a file in the input's folder.
+        assert!(a.windows(2).any(|w| w[0] == "-digest_out" && w[1] != "auto" && w[1].ends_with("auto")));
     }
 
     #[test]
@@ -2266,7 +2281,7 @@ mod tests {
         let inp = input.display().to_string().replace('\\', "\\\\");
         let abs = if cfg!(windows) { "C:/abs/l.tsv" } else { "/abs/l.tsv" };
         let params = format!(
-            r#"{{"in":"{}","out":"a.tags.tsv","params":{{"species":true,"glyco":true,"digest_out":"a.digest.tsv",
+            r#"{{"in":"{}","out":"a.tags.tsv","params":{{"species_out":"auto","glyco_out":"auto","digest_out":"a.digest.tsv",
                "label_out":"{abs}","massgap_out":"-m.tsv","recon_out":"r/recon.tsv","delta_out":"a.delta.tsv",
                "recon_id_out":"a.ids.tsv","out_spectra":"a.spectra.mzML"}}}}"#,
             inp
@@ -2299,7 +2314,7 @@ mod tests {
         assert_eq!(a, b);
         // Explicit report paths win over derived ones; an unset option is None.
         let pl = plan_default(&rp(&format!(
-            r#"{{"in":"{}","out":"a.tags.tsv","params":{{"species":true,"species_out":"s.tsv"}}}}"#,
+            r#"{{"in":"{}","out":"a.tags.tsv","params":{{"species_out":"s.tsv"}}}}"#,
             inp
         )));
         assert_eq!(pl.resolved.species_out, at("s.tsv"));
@@ -2313,7 +2328,7 @@ mod tests {
     // outputs are then exactly the argv's values, never re-resolved.
     #[test]
     fn resolved_outputs_of_windows_paths_are_the_argv_values() {
-        let params = r#"{"in":"\\data\\a.mzML","out":"C:\\r.1\\x","params":{"species":true,"digest_out":"\\data\\d.tsv",
+        let params = r#"{"in":"\\data\\a.mzML","out":"C:\\r.1\\x","params":{"species_out":"auto","digest_out":"\\data\\d.tsv",
                         "label_out":"D:\\l.tsv","out_spectra":"\\\\srv\\share\\s.mzML","glyco_out":"-g.tsv"}}"#;
         let pl = plan_default(&rp(params));
         for (option, value) in argv_outputs(&pl.args) {
@@ -2336,7 +2351,7 @@ mod tests {
             // An absolute input: relative outputs land in its folder, and a
             // root-relative path joins its drive (the renderer's own guess
             // read it from \data on whatever drive it ran on).
-            let pl = plan_default(&rp(r#"{"in":"C:\\d\\a.mzML","out":"a.tags.tsv","params":{"species":true,"digest_out":"\\data\\x.tsv"}}"#));
+            let pl = plan_default(&rp(r#"{"in":"C:\\d\\a.mzML","out":"a.tags.tsv","params":{"species_out":"auto","digest_out":"\\data\\x.tsv"}}"#));
             assert_eq!(pl.resolved.out.as_deref(), Some(r"C:\d\a.tags.tsv"));
             assert_eq!(pl.resolved.species_out.as_deref(), Some(r"C:\d\a.tags.species.tsv"));
             assert_eq!(pl.resolved.digest_out.as_deref(), Some(r"C:\data\x.tsv"));
@@ -2486,7 +2501,7 @@ mod tests {
             std::fs::write(&input, "spectra").unwrap();
             let out = d.join("a.tags.tsv");
             let params = format!(
-                r#"{{"in":"{}","out":"a.tags.tsv","params":{{"species":true,"digest_out":"a.digest.tsv"}}}}"#,
+                r#"{{"in":"{}","out":"a.tags.tsv","params":{{"species_out":"auto","digest_out":"a.digest.tsv"}}}}"#,
                 input.display()
             );
             let r = start(&params, &[("STUB_SLEEP", "30")]).unwrap();
@@ -2583,7 +2598,7 @@ mod tests {
             std::fs::write(&out, "earlier table\n").unwrap();
             std::fs::write(&digest, "earlier digest\n").unwrap();
             let params = format!(
-                r#"{{"in":"{}","out":"a.tags.tsv","overwrite":true,"params":{{"glyco":true,"label_out":"a.label.tsv","digest_out":"a.digest.tsv"}}}}"#,
+                r#"{{"in":"{}","out":"a.tags.tsv","overwrite":true,"params":{{"glyco_out":"auto","label_out":"a.label.tsv","digest_out":"a.digest.tsv"}}}}"#,
                 input.display()
             );
             let r = start(&params, &[("STUB_FAIL", "3")]).unwrap();
@@ -2743,7 +2758,7 @@ mod tests {
             let d = dir("ok");
             let input = d.join("a.mzML");
             std::fs::write(&input, "spectra").unwrap();
-            let params = format!(r#"{{"in":"{}","out":"a.tags.tsv","params":{{"species":true}}}}"#, input.display());
+            let params = format!(r#"{{"in":"{}","out":"a.tags.tsv","params":{{"species_out":"auto"}}}}"#, input.display());
             let r = start(&params, &[]).unwrap();
             let done = r.done.recv_timeout(Duration::from_secs(10)).expect("no done event");
             assert_eq!(done["ok"], true);
@@ -2963,7 +2978,7 @@ mod tests {
         #[test]
         fn the_copied_command_line_is_the_one_the_run_is_given() {
             let d = dir("command");
-            let req = r#"{"in":"$IN","out":"a.tags.tsv","params":{"tag_length":"4","species":true,"digest_out":"a.digest.tsv","fixed_modifications":[]}}"#;
+            let req = r#"{"in":"$IN","out":"a.tags.tsv","params":{"tag_length":"4","species_out":"auto","digest_out":"a.digest.tsv","fixed_modifications":[]}}"#;
             let (mgr, started, wire) = launch_stub(&d, req, "");
             assert!(started.started, "{:?}", started.reason);
             let r = Resolved { bin: PathBuf::from(STUB), data: None, taxonomy: None, source: "env" };
@@ -3036,7 +3051,7 @@ mod tests {
         fn the_run_command_sends_its_events_in_order_on_the_jobs_channel() {
             let d = dir("channel");
             let (mgr, started, wire) =
-                launch_stub(&d, r#"{"in":"$IN","out":"a.tags.tsv","params":{"species":true}}"#, "");
+                launch_stub(&d, r#"{"in":"$IN","out":"a.tags.tsv","params":{"species_out":"auto"}}"#, "");
             assert!(started.started, "{:?}", started.reason);
             let outs = started.outputs.clone().unwrap();
             assert_eq!(outs.out, Some(d.join("a.tags.tsv").display().to_string()));
@@ -3119,7 +3134,7 @@ mod tests {
         #[test]
         fn the_history_argv_is_the_command_line_the_run_was_started_with() {
             let d = dir("hist-argv");
-            let params = r#"{"in":"$IN","out":"a.tags.tsv","params":{"species":true,"digest_out":"a.digest.tsv"}}"#;
+            let params = r#"{"in":"$IN","out":"a.tags.tsv","params":{"species_out":"auto","digest_out":"a.digest.tsv"}}"#;
             let (_mgr, started, wire) = launch_stub(&d, params, "");
             assert!(started.started, "{:?}", started.reason);
             let rec = record_after(&d, &wire);
@@ -3214,7 +3229,7 @@ mod tests {
         fn a_rerun_starts_the_recorded_command_line() {
             let d = dir("hist-rerun");
             // -tag_length a list, as the renderer sends it since 1.21.
-            let params = r#"{"in":"$IN","out":"a.tags.tsv","params":{"species":true,"digest_out":"a.digest.tsv","tag_length":["4"]}}"#;
+            let params = r#"{"in":"$IN","out":"a.tags.tsv","params":{"species_out":"auto","digest_out":"a.digest.tsv","tag_length":["4"]}}"#;
             let (_mgr, started, wire) = launch_stub(&d, params, "");
             assert!(started.started, "{:?}", started.reason);
             let first = record_after(&d, &wire);

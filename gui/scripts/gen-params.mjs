@@ -138,7 +138,33 @@ const removed = []
   }
 }
 
-const json = JSON.stringify({ params, removed }, null, 2) + '\n'
+// 1.21: the -preset table (data/cli/presets.tsv, compiled into the CLI); the
+// app's workflows take their settings from it (src/setup/tasks.ts).
+const presets = {}
+{
+  let header = false
+  for (const raw of readFileSync(new URL('../../data/cli/presets.tsv', import.meta.url), 'utf8').split('\n')) {
+    const line = raw.replace(/\r$/, '')
+    if (!line || line.startsWith('#')) continue
+    if (!header) {
+      if (line !== 'preset\toption\tvalue') {
+        console.error(`presets.tsv: unexpected header: ${line}`)
+        process.exit(1)
+      }
+      header = true
+      continue
+    }
+    const c = line.split('\t')
+    if (c.length !== 3) {
+      console.error(`presets.tsv: not 3 cells: ${line}`)
+      process.exit(1)
+    }
+    ;(presets[c[0]] ??= {})[c[1]] = c[2]
+  }
+}
+
+const json = JSON.stringify({ params, removed, presets }, null, 2) + '\n'
+
 if (outPath) {
   const tmp = `${outPath}.tmp`
   writeFileSync(tmp, json)

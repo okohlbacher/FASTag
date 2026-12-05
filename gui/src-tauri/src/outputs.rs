@@ -105,14 +105,24 @@ pub fn inputs_of(args: &[String]) -> Vec<String> {
     found
 }
 
-/// The reports the CLI derives from -out when a switch is on without a path
-/// of their own (FASTag.cpp defaultReportPath): (switch, option, suffix).
+/// The reports the CLI derives a path for from -out (FASTag.cpp
+/// defaultReportPath): (option, suffix, the switch of 1.20). Since 1.21 (C1)
+/// the option switches its report on, and its value auto is the derived
+/// path; a census path not given is derived while the census is on (its
+/// table or its summary given). Until 1.20 the switch wrote the report at
+/// the derived path when the option was empty (a run in History).
 const DERIVED: [(&str, &str, &str); 4] = [
-    ("glyco", "glyco_out", ".glyco.tsv"),
-    ("species", "species_out", ".species.tsv"),
-    ("census", "census_out", ".census.tsv"),
-    ("census", "census_summary_out", ".census_summary.tsv"),
+    ("glyco_out", ".glyco.tsv", "glyco"),
+    ("species_out", ".species.tsv", "species"),
+    ("census_out", ".census.tsv", "census"),
+    ("census_summary_out", ".census_summary.tsv", "census"),
 ];
+
+/// @p value of the report option @p name is auto: the path the CLI derives
+/// from -out, sent as it is.
+pub fn is_auto(name: &str, value: &str) -> bool {
+    value.trim() == "auto" && DERIVED.iter().any(|d| d.0 == name)
+}
 
 /// <out> with its final extension (a dot inside the basename) replaced by
 /// @p suffix: FASTag.cpp defaultReportPath.
@@ -126,11 +136,12 @@ fn default_report_path(out: &str, suffix: &str) -> String {
 
 /// Every file the CLI writes for @p args (as build_args produced them, the
 /// binary not included), with the option that names it: each output-file
-/// option with a value, plus the reports the CLI derives from -out when
-/// their switch is on without a path of their own (DERIVED: species, glyco,
-/// and the census table and summary), under their own option. Paths are as
-/// the child sees them; relative ones are relative to its cwd. In argv
-/// order, derived reports last, without empty values.
+/// option with a value (auto: the path derived from -out), plus the reports
+/// the CLI derives from -out without a path of their own (DERIVED: the
+/// census table or summary beside the other; species, glyco and the census
+/// of a 1.20 run by its switch), under their own option. Paths are as the
+/// child sees them; relative ones are relative to its cwd. In argv order,
+/// derived reports last, without empty values.
 pub fn outputs_by_option(args: &[String]) -> Vec<(&'static str, String)> {
     let options = output_options();
     let mut found: Vec<(&'static str, String)> = Vec::new();
@@ -150,12 +161,18 @@ pub fn outputs_by_option(args: &[String]) -> Vec<(&'static str, String)> {
         }
         i += 1;
     }
-    let get = |opt: &str| found.iter().find(|(o, _)| *o == opt).map(|(_, v)| v.clone()).unwrap_or_default();
-    let out = get("out");
+    let get = |found: &[(&str, String)], opt: &str| found.iter().find(|(o, _)| *o == opt).map(|(_, v)| v.clone()).unwrap_or_default();
+    let out = get(&found, "out");
+    let census = flags.contains(&"census") || !get(&found, "census_out").is_empty() || !get(&found, "census_summary_out").is_empty();
+    for (opt, v) in found.iter_mut() {
+        if let Some(d) = DERIVED.iter().find(|d| d.0 == *opt && is_auto(opt, v)) {
+            *v = if out.is_empty() { String::new() } else { default_report_path(&out, d.1) };
+        }
+    }
     let mut derived: Vec<(&'static str, String)> = Vec::new();
     if !out.is_empty() {
-        for (flag, opt, suffix) in DERIVED {
-            if flags.contains(&flag) && get(opt).is_empty() {
+        for (opt, suffix, flag) in DERIVED {
+            if (flags.contains(&flag) || (flag == "census" && census)) && get(&found, opt).is_empty() {
                 derived.push((opt, default_report_path(&out, suffix)));
             }
         }
@@ -423,6 +440,25 @@ mod tests {
         );
     }
 
+    // 1.21 C1: an output path switches its report on; auto is the derived path.
+    #[test]
+    fn auto_is_the_path_derived_from_out() {
+        let args = v(&["-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-glyco_out", "auto", "-species_out", "/e/s.tsv"]);
+        assert_eq!(resolved_outputs(&args), v(&["/d/a.tags.tsv", "/d/a.tags.glyco.tsv", "/e/s.tsv"]));
+        assert!(is_auto("species_out", "auto") && !is_auto("digest_out", "auto") && !is_auto("glyco_out", "/d/auto"));
+        // The census: one path given, the other derived beside -out.
+        assert_eq!(
+            outputs_by_option(&v(&["-out", "/d/a.tags.tsv", "-census_out", "auto"])),
+            vec![("out", "/d/a.tags.tsv".to_string()), ("census_out", "/d/a.tags.census.tsv".into()), ("census_summary_out", "/d/a.tags.census_summary.tsv".into())]
+        );
+        assert_eq!(
+            resolved_outputs(&v(&["-out", "/d/a.tags.tsv", "-census_summary_out", "/e/sum.tsv"])),
+            v(&["/d/a.tags.tsv", "/e/sum.tsv", "/d/a.tags.census.tsv"])
+        );
+        // No -out: nothing derived.
+        assert!(resolved_outputs(&v(&["-in", "i", "-glyco_out", "auto"])).is_empty());
+    }
+
     #[test]
     fn every_output_file_option_of_the_manifest_is_an_output() {
         let options = output_options();
@@ -456,7 +492,7 @@ mod tests {
                 ]),
                 vec!["a.tags.tsv", "a.recon.tsv", "a.delta.tsv", "a.delta_spectra.tsv", "a.delta_counts.tsv"],
             ),
-            ("species", base(&["-species", "-extension", "2"]), vec!["a.tags.tsv", "a.tags.species.tsv"]),
+            ("species", base(&["-species_out", "auto", "-extension", "2"]), vec!["a.tags.tsv", "a.tags.species.tsv"]),
             (
                 "db-reduction",
                 base(&["-recon_fasta", "h.fasta", "-shortlist_out", "a.shortlist.tsv", "-fasta_out", "a.reduced.fasta", "-search_config_out", "a.search.json"]),
@@ -464,13 +500,16 @@ mod tests {
             ),
             (
                 "triage",
-                base(&["-census", "-census_score", "-census_sorted_out", "a.census_sorted.tsv"]),
-                vec!["a.tags.tsv", "a.census_sorted.tsv", "a.tags.census.tsv", "a.tags.census_summary.tsv"],
+                base(&["-census_out", "auto", "-census_score", "-census_sorted_out", "a.census_sorted.tsv"]),
+                vec!["a.tags.tsv", "a.tags.census.tsv", "a.census_sorted.tsv", "a.tags.census_summary.tsv"],
             ),
             (
                 "characterize",
-                base(&["-digest_out", "a.digest.tsv", "-label_out", "a.label.tsv", "-alkylation_out", "a.alkylation.tsv", "-glyco", "-species", "-check_header_out", "a.check_header.tsv"]),
-                vec!["a.tags.tsv", "a.digest.tsv", "a.label.tsv", "a.alkylation.tsv", "a.check_header.tsv", "a.tags.glyco.tsv", "a.tags.species.tsv"],
+                base(&[
+                    "-digest_out", "a.digest.tsv", "-label_out", "a.label.tsv", "-alkylation_out", "a.alkylation.tsv", "-glyco_out", "auto", "-species_out",
+                    "auto", "-check_header_out", "a.check_header.tsv",
+                ]),
+                vec!["a.tags.tsv", "a.digest.tsv", "a.label.tsv", "a.alkylation.tsv", "a.tags.glyco.tsv", "a.tags.species.tsv", "a.check_header.tsv"],
             ),
         ]
     }

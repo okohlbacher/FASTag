@@ -17,6 +17,7 @@ import manifest from './params.generated.json'
 import { DECIMAL } from './digestReport'
 import type { ParamValue } from './ParamField'
 import { PARAM_UI, type Dependency, type ParamHelp, type ParamUi } from './paramUi'
+import { REPORT_SWITCH } from './setup/removedOptions'
 
 export { PARAM_UI, type Dependency, type ParamHelp, type ParamUi }
 
@@ -87,17 +88,17 @@ const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Placement, advanced', home: 'mass-shift', blurb: 'Site localization and the shortest tag placed.', params: ['recon_localize', 'recon_loc_detail', 'recon_loc_neutral_loss', 'recon_min_length'] },
   { title: 'Mass-shift survey', home: 'mass-shift', blurb: 'The mass shifts between tag flanks and the database: a frequency table with sites and Unimod names, and the mass shifts by residue.', params: ['delta_out', 'delta_spectra_out', 'delta_counts_out', 'massgap_out'] },
   { title: 'Mass-shift survey, advanced', home: 'mass-shift', experimental: true, blurb: 'How shifts are localized.', params: ['delta_loc_model', 'delta_loc_min_evidence', 'delta_loc_null'] },
-  { title: 'Species', home: 'species', blurb: 'Which taxa the tags point to, from the species index bundled with FASTag.', params: ['species', 'species_out', 'species_rank', 'species_call'] },
+  { title: 'Species', home: 'species', blurb: 'Which taxa the tags point to, from the species index bundled with FASTag.', params: ['species_out', 'species_rank', 'species_call'] },
   { title: 'Species, advanced', home: 'species', blurb: 'Which tags count as evidence, and how a taxon is called present.', params: ['species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_orientation', 'species_call_params'] },
   { title: 'Taxonomy', home: 'species', blurb: 'Your own species index and taxonomy. Leave all three empty to use the bundled ones.', params: ['taxdb', 'taxonomy_nodes', 'taxonomy_names'] },
   { title: 'Shortlist', home: 'db-reduction', blurb: 'A ranked protein shortlist, a reduced FASTA and a configuration for your search engine.', params: ['shortlist_out', 'fasta_out', 'search_config_out', 'shortlist_background', 'shortlist_protease', 'search_engine'] },
   { title: 'Shortlist, advanced', home: 'db-reduction', blurb: 'Which placements count, and which proteins are kept.', params: ['shortlist_min_spectra', 'shortlist_top', 'shortlist_parsimony', 'shortlist_specificity', 'shortlist_gapped', 'shortlist_max_evalue', 'shortlist_force', 'shortlist_decoy_affix'] },
   { title: 'Search configuration', home: 'db-reduction', blurb: 'Settings written into the search-engine configuration.', params: ['search_config_template', 'search_decoy_prefix', 'search_isotope_errors', 'search_missed_cleavages', 'search_nterm_acetyl', 'search_precursor_tolerance', 'search_precursor_unit'] },
-  { title: 'Identifiability', home: 'triage', blurb: 'One row per MS/MS spectrum, ranked by how identifiable it is, and marked when your search identified it.', params: ['census', 'census_score', 'census_out', 'census_summary_out', 'census_sorted_out', 'census_ids', 'census_ids_fdr', 'census_triage_evalue'] },
+  { title: 'Identifiability', home: 'triage', blurb: 'One row per MS/MS spectrum, ranked by how identifiable it is, and marked when your search identified it.', params: ['census_score', 'census_out', 'census_summary_out', 'census_sorted_out', 'census_ids', 'census_ids_fdr', 'census_triage_evalue'] },
   { title: 'Identifiability, advanced', home: 'triage', blurb: 'How the identification file is joined to the spectra, and how residues are counted.', params: ['census_ids_accept', 'census_ids_exact', 'census_mirror_check'] },
   { title: 'Digest and labels', home: 'characterize', blurb: 'The protease the tags fit and the labels they carry.', params: ['digest_out', 'label_out', 'digest_models', 'digest_quality'] },
   { title: 'Alkylation', home: 'characterize', blurb: 'Which reagent alkylated the cysteines, read off the tags; a protein database adds a check.', params: ['alkylation_out', 'alkylation_proteome'] },
-  { title: 'Glycopeptides', home: 'characterize', blurb: 'Flag spectra that carry oxonium ions.', params: ['glyco', 'glyco_out', 'glyco_min_fraction'] },
+  { title: 'Glycopeptides', home: 'characterize', blurb: 'Flag spectra that carry oxonium ions.', params: ['glyco_out', 'glyco_min_fraction'] },
   { title: 'Performance', home: 'global', blurb: 'How much of the computer a run may use.', params: ['threads'] },
   { title: 'Fragment tolerance by analyser', home: 'global', blurb: 'Ion-trap spectra of a mixed run (for example Orbitrap MS1, ion-trap MS2) tagged at their own tolerance; the reports use the fragment tolerance.', params: ['tolerance_by_analyzer', 'fragment_tolerance_itms'] },
   { title: 'Peaks', home: 'global', blurb: 'Which peaks of a spectrum survive preprocessing.', params: ['no_deisotope', 'max_peaks', 'peaks_per_window', 'pick_profile'] },
@@ -121,15 +122,16 @@ export const sectionByTitle = (title: string): Section | undefined => SECTIONS.f
 /// in it: the CLI refuses their names (exit 6).
 ///
 /// recon_min_length and recon_missed_cleavages are not in it although 1.15.3
-/// offered them: the CLI applies the shortlist recipe only to the options
-/// not named on the command line (FASTag.cpp optionGiven_), so naming them
-/// at their default gave a run half the recipe.
+/// offered them: until 1.20 the CLI applied its implicit shortlist recipe
+/// only to the options not named, so naming them at their default gave a
+/// run half the recipe. -species and -glyco went in 1.21 (C1): their output
+/// options switch the reports on.
 export const ALWAYS_SENT: ReadonlySet<string> = new Set([
   'acquisition_check', 'no_deisotope', 'max_peaks', 'peaks_per_window', 'subsample', 'subsample_seed',
   'tag_length', 'fragment_tolerance', 'fragment_tolerance_unit', 'gaps', 'gap_penalty', 'extension', 'max_tags',
-  'max_evalue', 'fasta', 'entrapment_fasta', 'orientation', 'isobaric_tolerance', 'min_filter_length', 'species',
+  'max_evalue', 'fasta', 'entrapment_fasta', 'orientation', 'isobaric_tolerance', 'min_filter_length',
   'species_rank', 'species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_out', 'taxdb', 'taxonomy_nodes',
-  'taxonomy_names', 'glyco', 'glyco_min_fraction', 'glyco_out', 'digest_out', 'label_out', 'digest_models', 'recon_out',
+  'taxonomy_names', 'glyco_min_fraction', 'glyco_out', 'digest_out', 'label_out', 'digest_models', 'recon_out',
   'recon_fasta', 'recon_localize', 'delta_out', 'recon_id_out', 'massgap_out', 'fixed_modifications', 'variable_modifications',
   'columns', 'usi_collection', 'out_spectra', 'threads'
 ])
@@ -175,126 +177,25 @@ export function reconFastaFile(values: Record<string, unknown>): string {
 /// fragment_tolerance), or undefined.
 export const valueOfUnit = (unit: string): string | undefined => Object.keys(PARAM_UI).find((n) => PARAM_UI[n].unit === unit)
 
-/// The shortlist recipe (doc/SHORTLIST.md): what the CLI uses for each of
-/// these options not named on the command line in a tryptic shortlist run,
-/// with any engine (FASTag.cpp, since 1.15.4; recipeOn). The CLI's recipe
-/// also sets -tag_length 4 and -extension 6, but the app always names those
-/// two (ALWAYS_SENT), so from the app the CLI never applies the recipe to
-/// them and they are not listed here. Not validated: E-value 10 passed the
-/// second held-out test with MSFragger and failed the third.
-export const SHORTLIST_RECIPE: Readonly<Record<string, string>> = {
-  shortlist_gapped: 'true',
-  shortlist_max_evalue: '10',
-  shortlist_min_spectra: '1',
-  recon_min_length: '6',
-  recon_missed_cleavages: '2'
-}
-
 const textOf = (values: Record<string, unknown>, name: string): string => {
   const v = String(values[name] ?? '').trim()
   return v === '' ? listText(PARAM_BY_NAME.get(name)?.default ?? '') : v
 }
 
-/// The CLI applies the shortlist recipe to the options not given: in a run
-/// that writes the shortlist, the reduced FASTA or a search-engine
-/// configuration, with -shortlist_protease trypsin and -shortlist_defaults
-/// recipe (the default; the form does not offer it), whatever the engine
-/// (FASTag.cpp, the recipe_on rule).
-export function recipeOn(values: Record<string, unknown>): boolean {
-  return (isActive('shortlist_out', values) || isActive('fasta_out', values) || isActive('search_config_out', values)) &&
-    textOf(values, 'shortlist_protease') === 'trypsin' && textOf(values, 'shortlist_defaults') === 'recipe'
+/// The report of @p report (glyco, species or census) is on in @p values:
+/// an option that switches it on holds a path or auto (1.21 C1), or, in the
+/// parameters of a run of 1.20 or older, its switch is on.
+export function reportOn(values: Record<string, unknown> | null | undefined, report: 'glyco' | 'species' | 'census'): boolean {
+  if (!values) return false
+  return values[report] === true || REPORT_SWITCH[report].some((n) => listText(values[n]) !== '')
 }
 
-/// The recipe options the form shows as a value (shortlist_gapped is a
-/// switch the recipe forces on: forcedValue).
-export const RECIPE_FIELDS: readonly string[] = ['shortlist_max_evalue', 'shortlist_min_spectra', 'recon_min_length', 'recon_missed_cleavages']
-
-const sameNumberText = (a: unknown, b: string): boolean => {
-  const t = String(a ?? '').trim()
-  return t === b || (t !== '' && Number.isFinite(Number(t)) && Number(t) === Number(b))
-}
-
-/// The note under a recipe field while the recipe holds: the value shown is
-/// the one FASTag uses unless another is entered, which is then sent.
-export function recipeNote(name: string, values: Record<string, unknown>): string | null {
-  if (!RECIPE_FIELDS.includes(name) || !recipeOn(values)) return null
-  const r = SHORTLIST_RECIPE[name]
-  return sameNumberText(values[name], r)
-    ? `Shortlist recipe default: FASTag uses ${r} here unless you enter another value.`
-    : `Shortlist recipe default is ${r}; this value is sent instead.`
-}
-
-/// The recipe field whose shown value also follows the engine: with
-/// MSFragger an untouched E-value field shows the CLI's recipe value (10,
-/// the value of the MSFragger held-out tests) even where the workflow sets
-/// its own (Database reduction's 100, from the Sage test), as since 1.16.4.
-const ENGINE_RECIPE_FIELDS: readonly string[] = ['shortlist_max_evalue']
-
-/// What an untouched recipe field shows (and runs) while the recipe holds:
-/// @p origin's own value where the workflow sets one (sentValues sends it),
-/// else the recipe's; the E-value with MSFragger the recipe's.
-function recipeShown(name: string, values: Record<string, unknown>, origin?: Record<string, unknown>): string {
-  const own = !!origin && name in origin && isChanged(name, origin[name])
-  if (!own || (ENGINE_RECIPE_FIELDS.includes(name) && textOf(values, 'search_engine') === 'msfragger')) return SHORTLIST_RECIPE[name]
-  return listText(origin[name])
-}
-
-/// The form after a change from @p prev to @p next: when the shortlist
-/// recipe turns on, each recipe field the user has not edited (@p edited)
-/// shows what runs (recipeShown); when it turns off, such a field goes back
-/// to @p origin's value (the workflow's, else the manifest default). While
-/// the recipe holds, a change to or from MSFragger moves an untouched
-/// E-value field the same way. An edited field keeps its value either way
-/// and is sent when it differs from what the CLI would use (sentValues).
-export function syncRecipe<T>(prev: Record<string, T>, next: Record<string, T>, edited: ReadonlySet<string>, origin?: Record<string, unknown>): Record<string, T> {
-  const was = recipeOn(prev)
-  const on = recipeOn(next)
-  const engineMoved = (textOf(prev, 'search_engine') === 'msfragger') !== (textOf(next, 'search_engine') === 'msfragger')
-  if (was === on && !(on && engineMoved)) return next
-  const out = { ...next }
-  for (const n of RECIPE_FIELDS) {
-    if (edited.has(n)) continue
-    if (was === on && !ENGINE_RECIPE_FIELDS.includes(n)) continue
-    const back = origin && n in origin ? String(origin[n] ?? '') : listText(PARAM_BY_NAME.get(n)?.default ?? '')
-    out[n] = (on ? recipeShown(n, next, origin) : back) as T
-  }
-  return out
-}
-
-/// @p values with the recipe's value in each recipe field the CLI would
-/// apply it to: the recipe holds and the field is not among @p given (a
-/// run record's sent options, a preset's stored ones) and is at the
-/// manifest default. What a recorded or saved run did, shown as it ran.
-export function fillRecipe<T>(values: Record<string, T>, given: ReadonlySet<string>): Record<string, T> {
-  if (!recipeOn(values)) return values
-  const out = { ...values }
-  for (const n of RECIPE_FIELDS) if (!given.has(n) && !isChanged(n, values[n])) out[n] = SHORTLIST_RECIPE[n] as T
-  return out
-}
-
-/// What the CLI uses for @p name when the option is not named, given the
-/// rest of @p values: the manifest default, or the conditional default the
-/// CLI applies instead (the shortlist recipe).
-export function cliDefault(name: string, values: Record<string, unknown>): string | string[] {
-  if (recipeOn(values) && Object.prototype.hasOwnProperty.call(SHORTLIST_RECIPE, name)) return SHORTLIST_RECIPE[name]
-  return PARAM_BY_NAME.get(name)?.default ?? ''
-}
-
-/// A value the CLI cannot be told, and what it uses instead: a switch the
-/// shortlist recipe turns on cannot be sent as off (a flag has no "off").
-/// The form shows the value it runs with, disabled, with the reason.
-export function forcedValue(name: string, values: Record<string, unknown>): { value: boolean; note: string } | null {
-  if (name === 'shortlist_gapped' && recipeOn(values))
-    return { value: true, note: 'On for a tryptic shortlist: FASTag’s shortlist recipe counts gapped placements, and the app cannot send this switch as off. With a protease other than Trypsin only exact placements count.' }
-  return null
-}
-
-/// The value differs from what the CLI would use without it (cliDefault):
+/// The value differs from what the CLI would use without it (its default):
 /// numbers compare as numbers (10 is 10.0), an empty field is not sent.
-function differsFromCli(name: string, value: unknown, values: Record<string, unknown>): boolean {
+function differsFromCli(name: string, value: unknown): boolean {
   const spec = PARAM_BY_NAME.get(name)
   if (!spec) return false
-  const d = cliDefault(name, values)
+  const d = spec.default
   if (spec.type === 'bool') return (value === true) !== (d === 'true')
   const v = listText(value)
   const dt = listText(d)
@@ -306,56 +207,32 @@ function differsFromCli(name: string, value: unknown, values: Record<string, unk
 /// What a run sends of @p values (the rendered options only, so hidden ones
 /// like -version never reach the command line):
 /// - an option of ALWAYS_SENT, unless it is inert;
-/// - any other option only when it differs from what the CLI would use
-///   without it (cliDefault: the conditional default where the CLI has one)
-///   and is live. The CLI tests whether some options were given at all
+/// - any other option only when it differs from the CLI default and is
+///   live. The CLI tests whether some options were given at all
 ///   (optionGiven_): an explicit default changes what it does
 ///   (-shortlist_specificity full turns the semi-specific Asp-N export of
-///   -shortlist_protease auto off, and the shortlist recipe applies only to
-///   options not given), so such a value goes whenever it differs from what
-///   the CLI would do;
-///   A value counts as set when it is a recipe field under the shortlist
-///   recipe, or differs from the manifest default or from
-///   @p base, the values the session started from (the workflow's): a
-///   field left at the manifest default by both is the CLI's to decide, so
-///   Generate tags with a shortlist names no recipe option, while Database
-///   reduction with its E-value put back to 0.1 sends it;
-/// - under the shortlist recipe, a recipe field (and the switch it forces
-///   on) also goes when it holds the value the workflow sets (@p base, a
-///   value other than the manifest default; without @p base, any value
-///   other than the manifest default): Database reduction names its whole
-///   recipe for every engine, as it did for Sage and Comet before 1.20.1,
-///   so the shortlist header records it as given;
+///   -shortlist_protease auto off), so such a value goes whenever it
+///   differs from the default. A value counts as set when it differs from
+///   the manifest default or from @p base, the values the session started
+///   from (the workflow's): a field left at the manifest default by both
+///   is the CLI's to decide. The workflows send their -preset values this
+///   way (tasks.ts), never -preset itself;
 /// - a value and its unit as one: both when either differs from its
 ///   default (5 with Da is not 5 ppm), neither when the value is empty (a
 ///   lone unit would give the CLI's default value that unit).
 /// An empty ALWAYS_SENT value without a unit still goes: it asks for the
 /// CLI's default.
-export function sentValues<T>(values: Record<string, T>, base?: Record<string, unknown>, workflow?: Record<string, unknown>): Record<string, T> {
+export function sentValues<T>(values: Record<string, T>, base?: Record<string, unknown>): Record<string, T> {
   const set = (name: string, v: unknown): boolean =>
     isChanged(name, v) || (!!base && name in base && listText(base[name]) !== listText(v))
-  // Under the shortlist recipe a recipe field shows the recipe's value
-  // (syncRecipe): any other value in it is the user's and is sent, even the
-  // manifest default (0.1 is not the 10 the CLI would use).
-  const recipe = recipeOn(values)
-  // The workflow's own value of a recipe field (or of the switch the recipe
-  // forces on), which goes even when it equals the recipe's. @p workflow is
-  // the built-in workflow's values (baseValues of the origin's base), not
-  // @p base: a loaded preset's base holds the recipe values fillRecipe put
-  // in, which the CLI applied and which must stay unsent (kimi #249).
-  const wf = workflow ?? base
-  const fromBase = (name: string, v: unknown): boolean =>
-    recipe && (RECIPE_FIELDS.includes(name) || name === 'shortlist_gapped') &&
-    (wf ? isChanged(name, wf[name]) && listText(wf[name]) === listText(v) : isChanged(name, v))
   const out: Record<string, T> = {}
   for (const name of RENDERED) {
     if (UNIT_PARAMS.has(name)) continue
     const v = values[name]
     if (v !== undefined && (v as unknown) !== '' && inertBecause(name, values)) continue
-    if (forcedValue(name, values) && !(v === true && fromBase(name, v))) continue
     const unit = unitOf(name)
     if (unit && String(v ?? '').trim() === '') continue
-    const own = ((set(name, v) || (recipe && RECIPE_FIELDS.includes(name))) && differsFromCli(name, v, values)) || fromBase(name, v)
+    const own = set(name, v) && differsFromCli(name, v)
     if (!ALWAYS_SENT.has(name) && !own && !(unit && isChanged(unit, values[unit]))) continue
     if (v === undefined) continue
     out[name] = v
@@ -444,7 +321,7 @@ const LABEL_WORDS: Record<string, string> = {
   delta_loc_model: 'Localization evidence',
   delta_loc_min_evidence: 'Localization margin',
   delta_loc_null: 'Localization null shift',
-  species_out: 'Species report file',
+  species_out: 'Species report',
   species_min_len: 'Shortest tag looked up',
   species_use_gapped: 'Count gapped tags',
   species_deconvolve: 'Subtract shared evidence',
@@ -482,7 +359,7 @@ const LABEL_WORDS: Record<string, string> = {
   digest_quality: 'Cleavage quality',
   alkylation_out: 'Alkylation report',
   alkylation_proteome: 'Alkylation proteome',
-  glyco_out: 'Glycopeptide report file',
+  glyco_out: 'Glycopeptide report',
   glyco_min_fraction: 'Minimum oxonium intensity',
   max_peaks: 'Peaks kept',
   peaks_per_window: 'Peaks per 100 Da',
@@ -580,7 +457,7 @@ export const BRIEF_HINT: Record<string, string> = {
   delta_loc_min_evidence: 'How much the best site must lead to count as localized.',
   delta_loc_null: 'Repeats the localization on shifted peaks, as a chance check.',
   // Species
-  species: 'Which organisms the tags come from, from the bundled index.',
+  species_out: 'Which organisms the tags come from, from the bundled index.',
   species_call: 'Calls each taxon present, no call or not detected.',
   species_deconvolve: 'Removes evidence an organism gets only from a stronger one.',
   // Shortlist and search configuration
@@ -589,12 +466,12 @@ export const BRIEF_HINT: Record<string, string> = {
   shortlist_force: 'Writes the reduced FASTA even when the protease does not fit.',
   search_nterm_acetyl: 'Protein N-terminal acetylation as a variable modification.',
   // Identifiability
-  census: 'One row per MS2 spectrum read, tagged or not, and a run summary.',
+  census_out: 'One row per MS2 spectrum read, tagged or not, and a run summary.',
   census_ids_fdr: 'The q-value a hit needs for its spectrum to count as identified.',
   census_triage_evalue: 'An unidentified spectrum with a tag this good is marked.',
   // Alkylation and glycopeptides
   alkylation_proteome: 'Where the alkylation call is checked (auto: the run\'s database or none).',
-  glyco: 'Flags spectra with oxonium ions (glycopeptide sugar fragments).',
+  glyco_out: 'Flags spectra with oxonium ions (glycopeptide sugar fragments).',
   // Peaks, charges and complements
   peaks_per_window: 'Keeps this many of the strongest peaks per 100 Da.',
   charge_min: 'The lowest charge tried for a precursor without a charge.',
@@ -874,12 +751,12 @@ export function longestSeed(values: Record<string, unknown>): number | null {
 
 /// With species detection on: how far the longest tag reaches (longest seed
 /// + 2 × extension) when that is short of the species index's k, else null.
-/// FASTag.cpp: "-species: tag_length (3) + 2*extension (0) = 3 cannot reach the index k = 7".
+/// FASTag.cpp: "-species_out: tag_length (3) + 2*extension (0) = 3 cannot reach the index k = 7".
 export function speciesReach(
   values: Record<string, unknown>,
   taxdbK: number | null | undefined
 ): { reach: number; k: number; option: string; seed: number; ext: number } | null {
-  if (!isActive('species', values) || !taxdbK || taxdbK <= 0) return null
+  if (!reportOn(values, 'species') || !taxdbK || taxdbK <= 0) return null
   const { lengths, option } = seedLengths(values)
   if (!lengths.length) return null
   const seed = lengths[lengths.length - 1]
@@ -915,7 +792,7 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
     if (!r) return null
     const { reach, option, seed, ext } = r
     return {
-      params: [option, 'extension', 'species'],
+      params: [option, 'extension', 'species_out'],
       note:
         `${option} (${seed}) + 2 × extension (${ext}) = ${reach} cannot reach the species index k = ${taxdbK}, ` +
         `so every tag would be too short to look up. Set ${option} to ${taxdbK} (or raise extension).`
@@ -926,12 +803,12 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
     !inertBecause('entrapment_fasta', values) && isActive('entrapment_fasta', values) && seedLengths(values).lengths.length > 1
       ? { params: ['entrapment_fasta', 'tag_length'], note: 'entrapment_fasta estimates the false-match rate (q_db) for one tag length at a time; run each of tag_length\'s lengths separately.' }
       : null,
-  // "-entrapment_fasta cannot be combined with -species".
+  // "-entrapment_fasta cannot be combined with -species_out".
   (values) =>
-    !inertBecause('entrapment_fasta', values) && isActive('entrapment_fasta', values) && isActive('species', values)
+    !inertBecause('entrapment_fasta', values) && isActive('entrapment_fasta', values) && reportOn(values, 'species')
       ? {
-          params: ['entrapment_fasta', 'species'],
-          note: 'entrapment_fasta cannot be combined with species: entrapment matches would be counted as species evidence.'
+          params: ['entrapment_fasta', 'species_out'],
+          note: 'entrapment_fasta cannot be combined with the species report: entrapment matches would be counted as species evidence.'
         }
       : null,
   // "-recon_out needs a database: give -recon_fasta (a FASTA file or a
@@ -986,7 +863,7 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
   },
   // "-taxdb, -taxonomy_nodes and -taxonomy_names are one set: give all three, or none (to use the bundled taxonomy)."
   (values) => {
-    if (!isActive('species', values)) return null
+    if (!reportOn(values, 'species')) return null
     const set = ['taxdb', 'taxonomy_nodes', 'taxonomy_names']
     const missing = set.filter((n) => !isActive(n, values))
     return missing.length === 0 || missing.length === set.length

@@ -216,9 +216,18 @@ grep -q -- "-massgap_out needs massgap_mods.tsv from FASTag's shipped digest dat
 
 # ---- an option without its report: warned about, not refused
 # (1.21: -digest_tag_min, -digest_window and -digest_silac_min, whose warnings were checked here, are constants.)
-"$BIN" "${COMMON[@]}" -out "$TMP/w.tsv" -glyco_out "$TMP/w3.tsv" > "$TMP/log" 2>&1 \
-  || fail "-glyco_out without -glyco was refused"
-grep -q -- "-glyco_out is only read for -glyco" "$TMP/log" || fail "no warning for -glyco_out"
+"$BIN" "${COMMON[@]}" -out "$TMP/w.tsv" -glyco_min_fraction 0.2 > "$TMP/log" 2>&1 \
+  || fail "-glyco_min_fraction without -glyco_out was refused"
+grep -q -- "-glyco_min_fraction is only read for -glyco_out" "$TMP/log" || fail "no warning for -glyco_min_fraction"
+# 1.21 (C1): the path switches the report on (1.20 warned that -glyco_out without -glyco was ignored):
+# -glyco_out <path> writes that file, -glyco_out auto <out> with .glyco.tsv; the same rows.
+"$BIN" "${COMMON[@]}" -out "$TMP/w.tsv" -glyco_out "$TMP/w3.tsv" > "$TMP/log" 2>&1 || fail "-glyco_out <path> failed"
+grep -q -- "-glyco_out is only read" "$TMP/log" && fail "-glyco_out <path> is still warned about"
+[ -s "$TMP/w3.tsv" ] && [ ! -e "$TMP/w.glyco.tsv" ] || fail "-glyco_out <path> did not write it (alone)"
+"$BIN" "${COMMON[@]}" -out "$TMP/wa.tsv" -glyco_out auto > "$TMP/log" 2>&1 || fail "-glyco_out auto failed"
+[ -s "$TMP/wa.glyco.tsv" ] || fail "-glyco_out auto did not write <out>.glyco.tsv"
+cmp -s "$TMP/w3.tsv" "$TMP/wa.glyco.tsv" || fail "-glyco_out <path> and auto wrote other rows"
+[ ! -e "$TMP/auto" ] || fail "-glyco_out auto wrote a file named auto"
 
 # ---- 1.12 D
 # (1.21: the Da run no longer equals the 1.11.0 -digest_out reference, which was tagged with gaps at Da.)
@@ -239,16 +248,16 @@ run "${PPM[@]}" -out "$TMP/v1.tsv" -digest_out "$TMP/vdigest1.tsv"
 # (1.21: -digest_models_version, -digest_detection, -digest_flank2, -digest_min_confidence and
 # -digest_calibration were removed; removed_options_cli_test checks the refusal.)
 # the protease call never reads the run's species: -digest_out is the same
-# with and without -species on a toy index of the fixture proteome
+# with and without -species_out on a toy index of the fixture proteome
 if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ]; then
   mkdir -p "$TMP/prot"
   cp "$DB" "$TMP/prot/562.fasta"
   "$BUILDTAXDB" "$TMP/prot" "$TMP/toy.taxdb" 4 > "$TMP/btx.log" 2>&1 || { cat "$TMP/btx.log" >&2; fail "buildtaxdb"; }
   run "${PPM[@]}" -out "$TMP/s0.tsv" -digest_out "$TMP/sdigest0.tsv"
-  run "${PPM[@]}" -out "$TMP/s1.tsv" -digest_out "$TMP/sdigest1.tsv" -species -taxdb "$TMP/toy.taxdb" \
+  run "${PPM[@]}" -out "$TMP/s1.tsv" -digest_out "$TMP/sdigest1.tsv" -taxdb "$TMP/toy.taxdb" \
     -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp" -species_out "$TMP/s1.species.tsv"
-  [ -s "$TMP/s1.species.tsv" ] || fail "-species wrote no species report"
-  same "$TMP/sdigest0.tsv" "$TMP/sdigest1.tsv" "-digest_out changed with -species"
+  [ -s "$TMP/s1.species.tsv" ] || fail "-species_out wrote no species report"
+  same "$TMP/sdigest0.tsv" "$TMP/sdigest1.tsv" "-digest_out changed with -species_out auto"
 fi
 
 # ---- 1.12 D: -alkylation_out (#3g)

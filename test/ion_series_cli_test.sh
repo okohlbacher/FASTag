@@ -217,7 +217,7 @@ elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
 fi
 
 # ---- auto on the ETD fixture: c/z rows, INFO line, census column ----
-runb auto_etd "$TMP/etd_all.mzML" 2 -ion_series auto -census -census_out "$TMP/auto_etd.census.tsv"
+runb auto_etd "$TMP/etd_all.mzML" 2 -ion_series auto -census_out "$TMP/auto_etd.census.tsv"
 [ "$(lastcol "$TMP/auto_etd.tsv")" = ion_series ] || fail "auto on etd_all: no ion_series column (last: $(lastcol "$TMP/auto_etd.tsv"))"
 [ "$(wc -l < "$TMP/auto_etd.tsv")" -gt 20 ] || fail "auto on etd_all: too few tags for a meaningful check"
 [ "$(valuesof "$TMP/auto_etd.tsv")" = cz ] || fail "auto on etd_all: rows not all cz ($(valuesof "$TMP/auto_etd.tsv"))"
@@ -251,9 +251,9 @@ grep -q "^Hybrid activation: $N of $N MS2 spectra .*EThcD" "$TMP/auto_ethcd.err"
 runb auto_mgf "$MGF" 2 -ion_series auto
 cmp -s "$TMP/mgf.tsv" "$TMP/auto_mgf.tsv" || fail "MGF under auto differs from by"
 if [ -n "$DB" ]; then
-  runb rby "$SRC" 2 -tag_length 4 -extension 1 -recon_fasta "$DB" -recon_out "$TMP/rby.recon.tsv" -census -census_out "$TMP/rby.census.tsv" \
+  runb rby "$SRC" 2 -tag_length 4 -extension 1 -recon_fasta "$DB" -recon_out "$TMP/rby.recon.tsv" -census_out "$TMP/rby.census.tsv" \
     -digest_out "$TMP/rby.digest.tsv" -label_out "$TMP/rby.label.tsv" -massgap_out "$TMP/rby.massgap.tsv"
-  runb rauto "$SRC" 2 -ion_series auto -tag_length 4 -extension 1 -recon_fasta "$DB" -recon_out "$TMP/rauto.recon.tsv" -census \
+  runb rauto "$SRC" 2 -ion_series auto -tag_length 4 -extension 1 -recon_fasta "$DB" -recon_out "$TMP/rauto.recon.tsv" \
     -census_out "$TMP/rauto.census.tsv" -digest_out "$TMP/rauto.digest.tsv" -label_out "$TMP/rauto.label.tsv" \
     -massgap_out "$TMP/rauto.massgap.tsv"
   for o in tsv recon.tsv census.tsv digest.tsv label.tsv massgap.tsv; do
@@ -291,7 +291,7 @@ if [ -n "$GEN" ] && [ -n "$DB" ]; then
   RX=(-recon_fasta "$DB" -tag_length 4 -extension 1 -fragment_tolerance 20 -fragment_tolerance_unit ppm)
   sruns() {  # name input mode
     runb "$1" "$2" 2 -ion_series "$3" "${RX[@]}" -recon_out "$TMP/$1.recon.tsv" -digest_out "$TMP/$1.digest.tsv" \
-      -label_out "$TMP/$1.label.tsv" -massgap_out "$TMP/$1.massgap.tsv" -census -census_out "$TMP/$1.census.tsv"
+      -label_out "$TMP/$1.label.tsv" -massgap_out "$TMP/$1.massgap.tsv" -census_out "$TMP/$1.census.tsv"
   }
   sruns s_etd_auto "$TMP/syn_etd.mzML" auto
   sruns s_etd_by "$TMP/syn_etd.mzML" by
@@ -366,13 +366,13 @@ if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ] && [ -n "$DB" ] && [ -n "$GEN" ]; th
   mkdir -p "$TMP/prot"
   awk '/^>/ { if (s != "") print s; print; s = ""; next } { s = s $0 } END { if (s != "") print s }' "$DB" > "$TMP/prot/562.fasta"
   "$BUILDTAXDB" "$TMP/prot" "$TMP/toy.taxdb" 7 > "$TMP/buildtaxdb.log" 2>&1 || { cat "$TMP/buildtaxdb.log" >&2; fail "buildtaxdb"; }
-  TAX=(-species -taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
+  TAX=(-species_out auto -taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
   # -subsume_tags off: -species counts every row, so the -out rows are the
   # c/z rows it leaves out only when -out holds every row.
   SP=(-tag_length 5 -extension 1 -fragment_tolerance 20 -fragment_tolerance_unit ppm -subsume_tags off "${TAX[@]}")
   runb sp_by "$TMP/syn_cid.mzML" 2 "${SP[@]}"
   runb sp_cz "$TMP/syn_etd.mzML" 2 -ion_series cz "${SP[@]}"
-  grep -q 'left out of -species' "$TMP/sp_by.err" && fail "by excludes rows from -species"
+  grep -q 'left out of -species' "$TMP/sp_by.err" && fail "by excludes rows from -species_out"
   rows=$(($(wc -l < "$TMP/sp_cz.tsv") - 1))
   [ "$rows" -gt 0 ] || fail "species: no c/z rows"
   grep -q "^Ion series: $rows tag rows read as c/z-dot ions were left out of -species" "$TMP/sp_cz.err" \
@@ -392,7 +392,7 @@ if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ] && [ -n "$DB" ] && [ -n "$GEN" ]; th
     read -r o1 o2 o3 o4 o5 o6 <<< "$(orient "$TMP/spb_by.err")"
     [ -n "$o5" ] && [ -z "$o6" ] && [ $((o1 + o2 + o3 + o4 + o5)) -gt 0 ] \
       || { grep 'orientation' "$TMP/spb_by.err" >&2; fail "species both: the b/y run counts no tags (the check is weak)"; }
-    grep -q 'left out of -species' "$TMP/spb_by.err" && fail "species both: by excludes rows from -species"
+    grep -q 'left out of -species' "$TMP/spb_by.err" && fail "species both: by excludes rows from -species_out"
   fi
 fi
 
@@ -415,7 +415,7 @@ runb od_auto "$TMP/etd_all.mzML" 2 -ion_series auto -out_spectra "$TMP/od_auto.s
 cmp -s "$TMP/auto_etd.tsv" "$TMP/od_auto.tsv" || fail "auto: OnDisc and the fast reader tag differently"
 cmp -s <(grep '^Ion series' "$TMP/auto_etd.err") <(grep '^Ion series' "$TMP/od_auto.err") || fail "auto: OnDisc INFO differs"
 for th in 1 3 8; do
-  runb "auto_t$th" "$TMP/etd_all.mzML" "$th" -ion_series auto -census -census_out "$TMP/auto_t$th.census.tsv"
+  runb "auto_t$th" "$TMP/etd_all.mzML" "$th" -ion_series auto -census_out "$TMP/auto_t$th.census.tsv"
   cmp -s "$TMP/auto_etd.tsv" "$TMP/auto_t$th.tsv" || fail "auto: tags differ at $th threads"
   cmp -s "$TMP/auto_etd.census.tsv" "$TMP/auto_t$th.census.tsv" || fail "auto: census differs at $th threads"
   cmp -s "$TMP/auto_etd.lines" "$TMP/auto_t$th.lines" || fail "auto: INFO/WARN lines differ at $th threads"
@@ -434,7 +434,7 @@ awk "$OUT_FN"'
 [ "$(wc -c < "$TMP/etd_noz.mzML")" -eq "$(wc -c < "$SRC")" ] || fail "etd_noz is not byte-length equal to the source"
 [ "$(grep -c 'MS:1000041' "$TMP/etd_noz.mzML")" -eq 0 ] || fail "etd_noz still has charge states"
 for th in 1 3 8; do
-  runb "inf_t$th" "$TMP/etd_noz.mzML" "$th" -ion_series auto -unknown_charge enumerate -census -census_out "$TMP/inf_t$th.census.tsv"
+  runb "inf_t$th" "$TMP/etd_noz.mzML" "$th" -ion_series auto -unknown_charge enumerate -census_out "$TMP/inf_t$th.census.tsv"
 done
 col() { head -1 "$1" | tr '\t' '\n' | grep -nx -- "$2" | head -1 | cut -d: -f1; }
 [ "$(lastcol "$TMP/inf_t1.tsv")" = ion_series ] || fail "auto + enumerate: ion_series is not the last column"
@@ -459,7 +459,7 @@ if [ -n "$IDS_HELPER" ] && grep -q -- '-census_ids' <<< "$("$BIN" --helphelp 2>&
   "$IDS_HELPER" --write-ids "$SRC" "$TMP/good.idXML" good "$TMP/good.want" > /dev/null || fail "census_ids_test --write-ids"
   for c in "cz:$SRC" "auto:$TMP/etd_all.mzML"; do
     m=${c%%:*}; in=${c#*:}
-    runb "ids_$m" "$in" 2 -ion_series "$m" -census -census_out "$TMP/ids_$m.census.tsv" -census_ids "$TMP/good.idXML"
+    runb "ids_$m" "$in" 2 -ion_series "$m" -census_out "$TMP/ids_$m.census.tsv" -census_ids "$TMP/good.idXML"
     h=$(head -1 "$TMP/ids_$m.census.tsv" | tr '\t' '\n' | tail -3 | tr '\n' ' ')
     [ "$h" = "best_ion_series identified triage " ] || fail "-census_ids under -ion_series $m: header ends with '$h'"
     nf=$(head -1 "$TMP/ids_$m.census.tsv" | awk -F'\t' '{ print NF }')

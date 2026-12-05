@@ -67,7 +67,7 @@ test('choosing Characterize, adding a file and running reaches Overview through 
   expect(calls).toHaveLength(1)
   const p = calls[0].params
   // All spectra and the alkylation report from 1.16.
-  expect([p.species, p.extension, p.glyco, p.subsample]).toEqual([true, '2', true, ''])
+  expect([p.species_out, p.extension, p.glyco_out, p.subsample]).toEqual(['auto', '2', 'auto', ''])
   expect(String(p.digest_out)).toMatch(/run01\.digest\.tsv$/)
   expect(String(p.alkylation_out)).toMatch(/run01\.alkylation\.tsv$/)
   expect(String(p.label_out)).toMatch(/run01\.label\.tsv$/)

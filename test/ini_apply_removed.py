@@ -99,8 +99,55 @@ def apply(rows, xml):
     appended = {}       # list name -> items
     done_custom = set()
     replaced = set()
+    # custom:glyco/species/census (1.21): the flag's meaning moved to the path. True: <x>_out auto unless a path
+    # is set; false: a path 1.20 ignored is cleared (the species report of -taxdb with -species_out excepted).
+    outputs = {}
+    for flag, paths in (("glyco", ["glyco_out"]), ("species", ["species_out"]),
+                        ("census", ["census_out", "census_summary_out"])):
+        if flag not in saved or not any(app == "custom:" + flag for _v, app, _d in by_name.get(flag, [])):
+            continue
+        on = saved.get(flag) == "true"
+        if flag == "species" and saved.get("taxdb") and saved.get("species_out"):
+            on = True
+        if on:
+            if not any(saved.get(p) for p in paths):
+                outputs[paths[0]] = "auto"
+            for p in paths:
+                if saved.get(p) == "auto":
+                    outputs[p] = "./auto"  # a file literally named auto (auto names the derived path since 1.21)
+        else:
+            for p in paths:
+                if saved.get(p):
+                    outputs[p] = ""
+
+    # The implicit shortlist recipe of 1.15.4 to 1.20 (removedOptions.ts shortlistRecipe; an INI of 1.14 to 1.20
+    # always has -shortlist_defaults): a tryptic shortlist run took each recipe value not given, and an INI value
+    # equal to the default is not given.
+    if "shortlist_defaults" in saved and any(saved.get(n) for n in ("shortlist_out", "fasta_out", "search_config_out")) \
+            and (saved.get("shortlist_protease") or "trypsin") == "trypsin" \
+            and (saved.get("shortlist_defaults") or "recipe") == "recipe":
+        defaults = {"tag_length": "3", "extension": "0", "shortlist_min_spectra": "2", "recon_min_length": "0",
+                    "recon_missed_cleavages": "1", "shortlist_max_evalue": "0.1"}
+        recipe = {"extension": "6", "shortlist_min_spectra": "1", "recon_min_length": "6",
+                  "recon_missed_cleavages": "2", "shortlist_max_evalue": "10"}
+        for n, v in recipe.items():
+            if same(saved.get(n, defaults[n]), defaults[n]):
+                outputs[n] = v
+        if same(saved.get("tag_length", "3"), "3") and not saved.get("tag_lengths"):
+            outputs["tag_length"] = "4"
+        if saved.get("shortlist_gapped") != "true":
+            outputs["shortlist_gapped"] = "on"
+
+    def mapped_item(name, v):
+        if name == "tag_length":
+            return itemlist(name, [v], "int")
+        kind = "output-file" if name.endswith("_out") else "string" if name == "shortlist_gapped" else "double" \
+            if name == "shortlist_max_evalue" else "int"
+        return item(name, v, kind)
 
     def repl(tag, name):
+        if name in outputs:
+            return mapped_item(name, outputs.pop(name))
         if name not in by_name:
             return tag
         is_item = tag.startswith("<ITEM ")
@@ -127,7 +174,7 @@ def apply(rows, xml):
                     return ""
                 if not is_item and "<LISTITEM" not in tag:
                     return ""  # an empty list: the default
-                if saved.get(app[7:]):
+                if saved.get(app[7:]) and not same(saved[app[7:]], old_default):
                     return ""  # the new name holds a value (1.20: -recon_fasta won over -recon_proteome)
                 return tag.replace('name="%s"' % name, 'name="%s"' % app[7:], 1)
             if app.startswith("set:"):
@@ -152,6 +199,8 @@ def apply(rows, xml):
                 if value_now == "true":
                     appended.setdefault(new, []).append(it)
                 return ""
+            if app in ("custom:glyco", "custom:species", "custom:census"):
+                return ""  # its <x>_out items carry its meaning (outputs, above)
             if app == "custom:complement_window":
                 if "complement_window" not in done_custom:
                     done_custom.add("complement_window")
@@ -174,6 +223,8 @@ def apply(rows, xml):
                 out = out[:it.start()] + out[it.end():]
         out = out.replace(' data-replacing="1"', '')
     extra += [itemlist(n, v) for n, v in appended.items()]
+    # what a sparse INI did not list (no item to replace above)
+    extra += [mapped_item(n, v) for n, v in outputs.items() if v]
     if extra:
         # in FASTag's instance section, before its -in item
         anchor = re.search(r'<ITEM name="in" ', out)

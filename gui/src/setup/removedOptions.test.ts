@@ -154,6 +154,70 @@ describe('removed options', () => {
     expect(line({ ...fragment, complement_window: '0.01Da' })).toBe('Settings from an older FASTag: dropped (removed in 1.21): -complement_tol_factor, -complement_tolerance_unit.')
   })
 
+  // 1.21 C1 and Q12, with the lines removed.rs says too.
+  it('custom:glyco, species, census: an output path switches its report on', () => {
+    const line = (v: Record<string, unknown>): string => removedSummary(mapRemoved(v).changes)
+    expect(mapRemoved({ glyco: true }).values).toEqual({ glyco_out: 'auto' })
+    expect(line({ glyco: true, species: true, census: true })).toBe(
+      'Settings from an older FASTag: -census is now -census_out auto; -glyco is now -glyco_out auto; -species is now -species_out auto.'
+    )
+    // A path that is set switches its report on: nothing changes, nothing is said.
+    expect(mapRemoved({ species: true, species_out: '/d/s.tsv' }).values).toEqual({ species_out: '/d/s.tsv' })
+    expect(line({ species: true, species_out: '/d/s.tsv' })).toBe('')
+    expect(mapRemoved({ census: true, census_summary_out: '/d/c.tsv' }).values).toEqual({ census_summary_out: '/d/c.tsv' })
+    // Off: a path 1.20 ignored is cleared, and said.
+    expect(mapRemoved({ glyco: false, glyco_out: '/d/g.tsv' }).values).toEqual({ glyco_out: '' })
+    // Off over a base that has it on (a preset): the report stays off.
+    expect(mapRemoved({ census: false }).values).toEqual({ census_out: '', census_summary_out: '' })
+    expect(line({ glyco: false, glyco_out: '/d/g.tsv' })).toBe('Settings from an older FASTag: -glyco_out cleared (ignored without -glyco).')
+    expect(line({ census: false, census_out: '/d/c.tsv', census_summary_out: '/d/s.tsv' })).toBe(
+      'Settings from an older FASTag: -census_out, -census_summary_out cleared (ignored without -census).'
+    )
+    expect(line({ glyco: false, glyco_out: '', species: false, species_out: '', census: false })).toBe('')
+    // The species report 1.20 wrote for -taxdb with -species_out keeps its path.
+    expect(mapRemoved({ species: false, species_out: '/d/s.tsv', taxdb: '/d/x.taxdb' }).values).toEqual({ species_out: '/d/s.tsv', taxdb: '/d/x.taxdb' })
+    expect(line({ species: false, species_out: '/d/s.tsv', taxdb: '/d/x.taxdb' })).toBe('')
+    expect(line({ species: false, species_out: '/d/s.tsv' })).toBe('Settings from an older FASTag: -species_out cleared (ignored without -species).')
+  })
+
+  it('a 1.20 report file literally named auto is ./auto (auto names the derived path since 1.21)', () => {
+    expect(mapRemoved({ glyco: true, glyco_out: 'auto' }).values).toEqual({ glyco_out: './auto' })
+    expect(mapRemoved({ census: true, census_summary_out: 'auto' }).values).toEqual({ census_summary_out: './auto' })
+  })
+
+  // Kimi review of #255: the implicit recipe of 1.15.4 to 1.20 goes in 1.21 (Q20), so a record of the old run
+  // gets the values that run used (Q26), and a 1.20 switch off stays off over a base that has it on.
+  it('a record of a tryptic shortlist run of 1.20 gets the recipe values it ran with', () => {
+    const sl = { shortlist_out: '/d/a.sl.tsv', recon_fasta: '/d/db.fasta' }
+    // An app record: tag_length and extension were always sent, so the run kept them.
+    expect(mapRemoved({ ...sl, shortlist_max_evalue: '100' }).values).toEqual({
+      ...sl, shortlist_max_evalue: '100', shortlist_min_spectra: '1', recon_min_length: '6', recon_missed_cleavages: '2', shortlist_gapped: 'on'
+    })
+    // An INI of the CLI: a value at its default is not given, so the recipe filled it.
+    const ini = { ...sl, shortlist_defaults: 'recipe', tag_length: '3', extension: '0', shortlist_gapped: 'false', shortlist_max_evalue: '0.1' }
+    expect(mapRemoved(ini, null, REMOVED, true).values).toMatchObject({ tag_length: ['4'], extension: '6', shortlist_gapped: 'on', shortlist_max_evalue: '10' })
+    // plain, another protease, no shortlist output, or a record of 1.21: nothing.
+    expect(mapRemoved({ ...sl, shortlist_defaults: 'plain' }).values).toEqual(sl)
+    expect(mapRemoved({ ...sl, shortlist_protease: 'lysc' }).values).toEqual({ ...sl, shortlist_protease: 'lysc' })
+    expect(mapRemoved({ recon_fasta: '/d/db.fasta' }).values).toEqual({ recon_fasta: '/d/db.fasta' })
+    expect(mapRemoved(sl, '1.21.0').values).toEqual(sl)
+    // A 1.20 preset off over a base that has it on (Database reduction): off.
+    expect(mapRemoved({ shortlist_defaults: 'plain', shortlist_gapped: false }).values).toEqual({ shortlist_gapped: 'off' })
+  })
+
+  it('shortlist_gapped: a switch of 1.20 is on or the default; -shortlist_defaults goes', () => {
+    const line = (v: Record<string, unknown>): string => removedSummary(mapRemoved(v).changes)
+    expect(mapRemoved({ shortlist_gapped: true, shortlist_defaults: 'plain' }).values).toEqual({ shortlist_gapped: 'on' })
+    expect(line({ shortlist_gapped: true, shortlist_defaults: 'plain' })).toBe(
+      'Settings from an older FASTag: -shortlist_gapped true is now -shortlist_gapped on; dropped (removed in 1.21): -shortlist_defaults.'
+    )
+    // Off stays off (a base may have it on).
+    expect(mapRemoved({ shortlist_gapped: false, shortlist_defaults: 'recipe' }).values).toEqual({ shortlist_gapped: 'off' })
+    expect(line({ shortlist_gapped: false, shortlist_defaults: 'recipe' })).toBe('')
+    // A value of 1.21 is no row.
+    expect(mapRemoved({ shortlist_gapped: 'off' })).toEqual({ values: { shortlist_gapped: 'off' }, changes: [] })
+  })
+
   it('a share moves its decimal point and keeps every digit (the CLI moves it back exactly)', () => {
     const pct = (t: string) => percentText(t).replace(/[^0-9.]/g, '')
     expect(pct('0.1')).toBe('10')

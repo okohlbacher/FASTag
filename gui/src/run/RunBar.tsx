@@ -130,7 +130,7 @@ export function Preflight({
                 </div>
               )}
               {/* The species reach conflict: one-click fixes. */}
-              {c.params.includes('species') && c.params.includes('extension') && fixes.length > 0 && (
+              {c.params.includes('species_out') && c.params.includes('extension') && fixes.length > 0 && (
                 <div className="row fixes">
                   {fixes.map((f, i) => (
                     <button

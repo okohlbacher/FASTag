@@ -27,6 +27,12 @@
 //                              other value goes and is said
 //   custom:complement_window   the three complement options of 1.20 become
 //                              one -complement_window (complementWindow)
+//   custom:glyco, species,     the flags of 1.20 (C1: an output path switches
+//   census                     its report on): true sets <x>_out auto
+//                              unless a path is set; false clears a path
+//                              1.20 ignored, said in the line, except the
+//                              species report 1.20 wrote for -taxdb with
+//                              -species_out (reportSwitch)
 // A row with a value applies only when the saved value is that value; a
 // value type:<t> says the option's type changed: a saved single value of a
 // list option (-tag_length of 1.20) becomes a one-item list.
@@ -59,10 +65,12 @@ export interface RemovedChange {
   value: string
   /// The row is about a value of the option, not the option itself.
   ofValue: boolean
-  kind: 'renamed' | 'set' | 'dropped'
+  kind: 'renamed' | 'set' | 'cleared' | 'dropped'
   /// renamed and set: the option that holds it now, and its value.
   to?: string
   toValue?: ParamValue
+  /// cleared: the paths it cleared (a report 1.20 did not write).
+  cleared?: string[]
   /// Named in the summary line (not an empty or false value that went).
   reported: boolean
   removedIn: string
@@ -115,10 +123,18 @@ type Rule =
   | { kind: 'when'; old: string; to: string; value: string }
   | { kind: 'percent'; to: string }
   | { kind: 'append'; to: string; value: string }
-  | { kind: 'custom'; to: string }
+  | { kind: 'custom'; to: string; handler: string }
 
-/// The handlers of custom:<handler>; each is named after the option it sets.
-const CUSTOM = new Set(['complement_window'])
+/// The reports a flag of 1.20 switched on, by the options that switch them
+/// on since 1.21 (the census: its table or its summary).
+export const REPORT_SWITCH: Readonly<Record<string, readonly string[]>> = {
+  glyco: ['glyco_out'],
+  species: ['species_out'],
+  census: ['census_out', 'census_summary_out']
+}
+
+/// The handlers of custom:<handler>, each with the option it sets.
+const CUSTOM: Readonly<Record<string, string>> = { complement_window: 'complement_window', glyco: 'glyco_out', species: 'species_out', census: 'census_out' }
 
 export function parseRule(app: string): Rule | null {
   if (app === 'drop') return { kind: 'drop' }
@@ -135,7 +151,7 @@ export function parseRule(app: string): Rule | null {
   m = /^append:([a-z0-9_]+)=(.+)$/.exec(app)
   if (m) return { kind: 'append', to: m[1], value: m[2] }
   m = /^custom:([a-z0-9_]+)$/.exec(app)
-  if (m && CUSTOM.has(m[1])) return { kind: 'custom', to: m[1] }
+  if (m && Object.prototype.hasOwnProperty.call(CUSTOM, m[1])) return { kind: 'custom', to: CUSTOM[m[1]], handler: m[1] }
   return null
 }
 
@@ -218,6 +234,67 @@ function complementWindow(values: Record<string, unknown>, out: Record<string, u
   }
 }
 
+/// The flag @p c (-glyco, -species or -census of 1.20) in @p values: true
+/// switches its report on at the path derived from -out (auto), unless a
+/// path is set (it switches the report on now); any other value turns it
+/// off (a preset's base may have it on) and clears a path 1.20 ignored
+/// without the flag, and says so, except the species report 1.20 also
+/// wrote for -taxdb with -species_out.
+function reportSwitch(c: RemovedChange, values: Record<string, unknown>, out: Record<string, unknown>): void {
+  const paths = REPORT_SWITCH[c.name]
+  const set = paths.filter((n) => valueText(values[n]) !== '')
+  // A file of 1.20 literally named auto is ./auto since 1.21 (auto names the derived path).
+  const literal = (): void => {
+    for (const n of set) if (valueText(values[n]) === 'auto') out[n] = './auto'
+  }
+  if (c.value === 'true') {
+    if (set.length) {
+      c.reported = false
+      literal()
+    } else {
+      out[paths[0]] = 'auto'
+      Object.assign(c, { kind: 'set', to: paths[0], toValue: 'auto', reported: true })
+    }
+    return
+  }
+  if (set.length && c.name === 'species' && valueText(values['taxdb']) !== '') return literal()
+  for (const n of paths) out[n] = ''
+  if (set.length) Object.assign(c, { kind: 'cleared', cleared: set, reported: true })
+}
+
+/// The implicit shortlist recipe of 1.15.4 to 1.20 (FASTag.cpp of 1.20.1): a
+/// tryptic shortlist run took each value the run did not give. 1.21 has no
+/// implicit recipe (Q20), so a record of an older app gets the values its run
+/// used (Q26: History Re-run runs the old run).
+const RECIPE: readonly [string, ParamValue][] = [
+  ['tag_length', ['4']], ['extension', '6'], ['shortlist_min_spectra', '1'], ['recon_min_length', '6'],
+  ['recon_missed_cleavages', '2'], ['shortlist_gapped', 'on'], ['shortlist_max_evalue', '10']
+]
+/// Of the recipe's options, those the app of 1.20 sent with every run
+/// (paramLayout ALWAYS_SENT): in an app record they are always given (a
+/// record may leave out a value at its default; the run still sent it).
+export const RECIPE_ALWAYS_SENT: readonly string[] = ['tag_length', 'extension']
+
+/// @p values of a record of an app older than 1.21 (@p ini: an INI file of
+/// the CLI, where only a value other than the default counts as given) into
+/// @p out: the recipe's values where the record's run took them, and
+/// -shortlist_gapped off where 1.20 ran it off (a base may have it on).
+function shortlistRecipe(values: Record<string, unknown>, out: Record<string, unknown>, ini: boolean): void {
+  const t = (n: string): string => valueText(values[n])
+  const gapped = t('shortlist_gapped') === 'true'
+  const run = ['shortlist_out', 'fasta_out', 'search_config_out'].some((n) => t(n) !== '')
+  const on = run && (t('shortlist_protease') || 'trypsin') === 'trypsin' && (t('shortlist_defaults') || 'recipe') === 'recipe'
+  if (!on) {
+    if (!ini && t('shortlist_gapped') === 'false') out.shortlist_gapped = 'off'
+    return
+  }
+  const given = (n: string): boolean =>
+    n === 'shortlist_gapped'
+      ? gapped
+      : holdsValue(values, n) || (n === 'tag_length' && holdsValue(values, 'tag_lengths')) || (!ini && RECIPE_ALWAYS_SENT.includes(n))
+  for (const [n, v] of RECIPE) if (!given(n)) out[n] = v
+}
+
 /// @p name is a list option whose type changed (a type:<t> row of @p rows):
 /// a saved single value of it is read as a one-item list.
 export function retyped(name: string, rows: readonly RemovedRow[] = REMOVED): boolean {
@@ -238,13 +315,15 @@ function rowOf(rows: readonly RemovedRow[], name: string, v: unknown, from?: str
 export function mapRemoved<T = ParamValue>(
   values: Record<string, T>,
   from?: string | null,
-  rows: readonly RemovedRow[] = REMOVED
+  rows: readonly RemovedRow[] = REMOVED,
+  ini = false
 ): { values: Record<string, T | ParamValue>; changes: RemovedChange[] } {
   const out: Record<string, T | ParamValue> = { ...values }
   const changes: RemovedChange[] = []
   // percent and custom rows apply after the renames.
   const percents: [RemovedChange, string][] = []
   const custom: RemovedChange[] = []
+  const reports: RemovedChange[] = []
   for (const [name, v] of Object.entries(values)) {
     const row = rowOf(rows, name, v, from)
     if (!row) continue
@@ -275,7 +354,7 @@ export function mapRemoved<T = ParamValue>(
         c.reported = true
       } else if (rule.kind !== 'append') c.reported = false
     } else if (rule.kind === 'percent') percents.push([c, rule.to])
-    else if (rule.kind === 'custom') custom.push(c)
+    else if (rule.kind === 'custom') (rule.handler === 'complement_window' ? custom : reports).push(c)
   }
   for (const [c, to] of percents) {
     const f = Number(c.value)
@@ -285,6 +364,9 @@ export function mapRemoved<T = ParamValue>(
     Object.assign(c, { kind: 'set', to, toValue: out[to] })
   }
   if (custom.length) complementWindow(values, out, custom)
+  for (const c of reports) reportSwitch(c, values, out)
+  // An INI of 1.21 has no -shortlist_defaults; one of 1.14 to 1.20 always has.
+  if (olderThan(from, '1.21') && (!ini || 'shortlist_defaults' in values)) shortlistRecipe(values, out, ini)
   for (const [k, v] of Object.entries(out)) if (retyped(k, rows) && (typeof v === 'string' || typeof v === 'number')) out[k] = valueText(v) === '' ? [] : [valueText(v)]
   return { values: out, changes }
 }
@@ -300,15 +382,16 @@ const optionText = (c: RemovedChange): string => (c.ofValue ? `-${c.name} ${c.va
 export function removedSummary(changes: readonly RemovedChange[]): string {
   const said = changes.filter((c) => c.reported)
   if (!said.length) return ''
-  // Renamed, then set, then dropped; each by name (as removed.rs, whose
+  // Renamed, then set, cleared, dropped; each by name (as removed.rs, whose
   // records keep no key order).
-  const rank = { renamed: 0, set: 1, dropped: 2 }
+  const rank = { renamed: 0, set: 1, cleared: 2, dropped: 3 }
   const order = [...said].sort((a, b) => rank[a.kind] - rank[b.kind] || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
   const shown = order.slice(0, NAMED)
   const parts: string[] = []
   for (const c of shown) {
     if (c.kind === 'renamed') parts.push(`${optionText(c)} renamed to -${c.to}`)
     else if (c.kind === 'set') parts.push(`${optionText(c)} is now -${c.to}${c.toValue === true ? '' : ` ${valueText(c.toValue)}`}`)
+    else if (c.kind === 'cleared') parts.push(`${(c.cleared ?? []).map((n) => `-${n}`).join(', ')} cleared (ignored without -${c.name})`)
   }
   const dropped = shown.filter((c) => c.kind === 'dropped')
   for (const v of [...new Set(dropped.map((c) => c.removedIn))])

@@ -179,7 +179,7 @@ pub fn export_with(mut cmd: Command, params: &RunParams, dest: &Path, tmp_dir: &
     let args = fastag::build_args(params);
     let items = items_from_argv(&args);
     // A save dialog does not prevent selecting an input, FASTA or report.
-    // Use the resolved argv, including implicit species/glyco reports, and
+    // Use the resolved argv, including the reports at derived paths, and
     // the same alias check as the summary export before the CLI can write.
     let files = items.iter().filter_map(|item| match (&item.value, item.ty) {
         (IniValue::Scalar(path), "input-file" | "output-file") => Some(path.clone()),
@@ -497,7 +497,7 @@ mod tests {
     #[test]
     fn items_are_the_argv_of_the_same_request() {
         let a = argv(
-            &on_d(r#"{"in":"/d/a.mzML","out":"/d/a.tags.tsv","params":{"tag_length":["5","6"],"species":true,"glyco":false,
+            &on_d(r#"{"in":"/d/a.mzML","out":"/d/a.tags.tsv","params":{"tag_length":["5","6"],"species_out":"auto","glyco_out":"","census_score":false,"no_deisotope":true,
                "fragment_tolerance":"0.3","fragment_tolerance_unit":"Da","columns":["proforma"],"extension":"2",
                "fixed_modifications":[],"digest_out":"a.digest.tsv","threads":"0"}}"#),
         );
@@ -506,9 +506,11 @@ mod tests {
         assert_eq!(m.get("in"), Some(&scalar(&abs("/d/a.mzML"))));
         assert_eq!(m.get("out"), Some(&scalar(&abs("/d/a.tags.tsv"))));
         assert_eq!(m.get("tag_length"), Some(&IniValue::List(vec!["5".into(), "6".into()])));
-        assert_eq!(m.get("species"), Some(&scalar("true")));
+        // auto (1.21): the report at the path the CLI derives from -out.
+        assert_eq!(m.get("species_out"), Some(&scalar("auto")));
+        assert!(!m.contains_key("glyco_out"));
         // A switch that is off is not in the argv, so the CLI default (off) stays.
-        assert!(!m.contains_key("glyco"));
+        assert!(!m.contains_key("census_score"));
         assert_eq!(m.get("columns"), Some(&IniValue::List(vec!["proforma".into()])));
         // Cleared on purpose: an empty list, not the Carbamidomethyl default.
         assert_eq!(m.get("fixed_modifications"), Some(&IniValue::List(vec![])));
@@ -519,7 +521,7 @@ mod tests {
         assert!(!m.contains_key("progress"));
         let ty = |n: &str| items.iter().find(|i| i.name == n).unwrap().ty;
         assert_eq!((ty("extension"), ty("fragment_tolerance"), ty("in"), ty("digest_out")), ("int", "double", "input-file", "output-file"));
-        assert_eq!((ty("tag_length"), ty("fixed_modifications"), ty("species")), ("int", "string", "string"));
+        assert_eq!((ty("tag_length"), ty("fixed_modifications"), ty("no_deisotope")), ("int", "string", "string"));
     }
 
     #[test]
@@ -615,7 +617,7 @@ mod tests {
         std::fs::create_dir_all(&d).unwrap();
         let p = rp(&serde_json::json!({
             "in": d.join("input.mzML"), "out": "run.tags.tsv",
-            "params": {"fasta": "proteins.fasta", "digest_out": "run.digest.tsv", "species": true, "glyco": true}
+            "params": {"fasta": "proteins.fasta", "digest_out": "run.digest.tsv", "species_out": "auto", "glyco_out": "auto"}
         }).to_string());
         // Even a not-yet-written output is reserved for the run. Existing
         // files must keep their original bytes, and no CLI or temp file is needed.

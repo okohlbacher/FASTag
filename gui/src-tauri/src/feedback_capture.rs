@@ -409,6 +409,8 @@ pub fn redact_argv(argv: &[String]) -> Vec<String> {
             _ => types.get(f).map(|t| t.ty.as_str()),
         });
         let v = match ty {
+            // auto (1.21): the report at the path derived from -out, no file name.
+            Some("output-file") if flag.as_deref().is_some_and(|f| crate::outputs::is_auto(f, a)) => a.clone(),
             Some("input-file") => placeholder("input", a),
             Some("output-file") => placeholder("output", a),
             Some("int" | "double") if a.parse::<f64>().is_ok() => a.clone(),
@@ -489,7 +491,10 @@ mod tests {
             "/data/human.fasta",
             "-digest_out",
             "digest.tsv",
-            "-species",
+            "-species_out",
+            "auto",
+            "-glyco_out",
+            "/home/alice/g.tsv",
             "-search_decoy_prefix",
             "my secret note",
         ]));
@@ -509,7 +514,10 @@ mod tests {
                 "<input.fasta>",
                 "-digest_out",
                 "<output.tsv>",
-                "-species",
+                "-species_out",
+                "auto",
+                "-glyco_out",
+                "<output.tsv>",
                 "-search_decoy_prefix",
                 "<text>",
             ])

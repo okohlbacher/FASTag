@@ -20,6 +20,7 @@ import { alkylationCall as alkylationReportCall } from '../digestReport'
 import { censusFacts, evidenceText, kitCallOf, labelCall, proteaseCall, speciesCall, parseLog, tiedLeaders, unassessedKits } from '../results/calls'
 import { buildOverview, keyValues, reportRank, shortlistFacts, topShift, triageFacts, type Tile } from '../results/overview'
 import { jobWords, type BatchJob } from './batch'
+import { reportOn } from '../paramLayout'
 
 /// A column has a majority only over at least this many calls.
 export const MIN_CALLS = 3
@@ -258,7 +259,7 @@ export function workflowCells(d: JobData): Record<(typeof WORKFLOW_COLUMNS)[numb
       ? { text: tf.median.toFixed(3), call: null, note: `the middle score of ${fmtN(tf.ranked)} ranked MS2 spectra (0 to 1); an experimental ranking, not a quality call` }
       : { text: 'not in the report', call: null, note: 'the ranking has no identifiability score' }
   const g = log.glyco
-  const glycoOn = d.params['glyco'] === true || (typeof d.params['glyco_out'] === 'string' && d.params['glyco_out'] !== '')
+  const glycoOn = reportOn(d.params, 'glyco')
   const glyco: Cell = g
     ? { text: `${fmtN(g.flagged)} of ${fmtN(g.of)}${g.of ? ` (${((g.flagged / g.of) * 100).toFixed(1)} %)` : ''}`, call: null, note: 'MS2 spectra with oxonium ions; evidence, not an identification' }
     : glycoOn

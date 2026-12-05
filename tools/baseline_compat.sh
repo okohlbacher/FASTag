@@ -12,7 +12,6 @@
 #   option                       legacy value   release   applies when
 #   -complement_window           0.02Da         1.12.0    always (1.11 had the fixed 0.02 Da window only; the
 #                                                         complement options of 1.12 to 1.20 count as the option)
-#   -shortlist_defaults          plain          1.15.4    a shortlist output is asked for (otherwise it changes nothing)
 #   -tolerance_by_analyzer       off            1.15.5    always
 #   -subsume_tags                off            1.16.0    always
 #   -extension_da_stop           off            after 1.19.0  always (changes only -extension runs at a Da tolerance; #151)
@@ -24,6 +23,9 @@
 # 1.21 removed -gaps_da (default off since 1.16.6): a candidate cannot tag gaps at a Da tolerance, and a baseline
 # older than 1.16.6 always does, so Da runs (including MS2 tagged at Da by analyzer) can no longer be compared
 # against a baseline older than 1.16.6.
+# 1.21 removed -shortlist_defaults and the implicit shortlist recipe it switched (default since 1.15.4): a 1.21
+# candidate's shortlist run without -preset db_reduction is at the plain defaults, so a baseline of 1.15.4 to 1.20
+# gets -shortlist_defaults plain (bc_translate); one older than 1.15.4 had no recipe.
 # Changes no option restores (the files are compared as the tests say): -delta_out appended columns from
 # 1.15.2 on (compare the baseline's columns: bc_columns), and -glyco_out counts HexNAc fragment ions only with
 # HexNAc 204.087 from 1.16.0 on (not comparable against an older baseline).
@@ -35,7 +37,10 @@
 #   bc_base ARGS...     ARGS (one word per line) for the baseline; returns 1, with the reason on stderr, when
 #                       ARGS give an option the baseline cannot take. A 1.21 spelling the baseline predates is
 #                       written in its 1.20 spelling first (bc_translate: -columns, -tag_length with several
-#                       lengths, -subsample, -complement_window, -recon_fasta <shipped name>; BC_RUN_DIR: the folder the
+#                       lengths, -subsample, -complement_window, -recon_fasta <shipped name>, the report paths
+#                       -glyco_out/-species_out/-census_out/-census_summary_out as switches, -shortlist_gapped
+#                       recipe|on|off, -preset <name> from data/cli/presets.tsv, and -shortlist_defaults plain
+#                       for a shortlist run of a baseline that has the recipe; BC_RUN_DIR: the folder the
 #                       candidate runs in, default .)
 #   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
 #   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
@@ -52,11 +57,12 @@
 # Arguments pass one word per line: a word with a newline, or a trailing empty word, does not survive (no test
 # compares such an argument). -ini is refused against a baseline that lacks a table option.
 BC_TABLE='complement_window 0.02Da always
-shortlist_defaults plain shortlist
 tolerance_by_analyzer off always
 subsume_tags off always
 extension_da_stop off always'
 BC_LACK=() BC_NOTE="" BC_BASE_HELP=""
+# The -preset table (1.21) of the source tree this file belongs to; FASTAG_PRESETS_TSV overrides it.
+BC_PRESETS=${FASTAG_PRESETS_TSV:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/data/cli/presets.tsv}
 
 # bc_lists HELP NAME: HELP has the option row of -NAME (NAME taken literally; a name that is not [a-z][a-z0-9_]*
 # is never listed).
@@ -150,11 +156,41 @@ bc_base_raw() {
   done
 }
 
+# bc_preset_expand ARGS...: ARGS with -preset <name> replaced by the preset's options (data/cli/presets.tsv) that
+# ARGS do not give, as 1.21 applies them (-shortlist_gapped recipe counts as not given: it follows the preset), when
+# the baseline does not list -preset. One word per line on stdout.
+bc_preset_expand() {
+  local a p name opt val out=() given=" " prev=""
+  for a in "$@"; do
+    case $a in -[a-z]*) given="$given${a#-} " ;; esac
+    [ "$prev" = -shortlist_gapped ] && [ "$a" = recipe ] && given=${given/ shortlist_gapped / }
+    prev=$a
+  done
+  while [ $# -gt 0 ]; do
+    a=$1; shift
+    if [ "$a" = -preset ] && ! bc_lists "$BC_BASE_HELP" preset; then
+      name=${1-}; shift
+      [ -r "$BC_PRESETS" ] || { echo "baseline_compat: -preset $name: cannot read $BC_PRESETS" >&2; return 1; }
+      while IFS="$(printf '\t')" read -r p opt val; do
+        [ "$p" = "$name" ] || continue
+        case "$given" in *" $opt "*) continue ;; esac
+        set -f; out+=("-$opt" $val); set +f
+      done < "$BC_PRESETS"
+      continue
+    fi
+    out+=("$a")
+  done
+  [ ${#out[@]} -eq 0 ] || printf '%s\n' "${out[@]}"
+}
+
 # bc_translate: the candidate's 1.21 spelling of an option as the baseline's, when the baseline predates it.
 # Reads ARGS (one word per line on stdout, as bc_base). Each rule applies only when the baseline does not list the
 # new option (bc_lists "$BC_BASE_HELP" new) and lists the old one(s).
 bc_translate() {
-  local a v out=() vals
+  local a v out=() vals census="" sl_out="" __bc_e
+  __bc_e=$(bc_preset_expand "$@") || return 1
+  bc_into_ __bc_pe "$__bc_e"
+  set -- ${__bc_pe[@]+"${__bc_pe[@]}"}
   while [ $# -gt 0 ]; do
     a=$1; shift
     case $a in
@@ -197,9 +233,33 @@ bc_translate() {
           human|mouse|yeast|ecoli) bc_lists "$BC_BASE_HELP" recon_proteome && ! [ -e "${BC_RUN_DIR:-.}/$v" ] && { out+=(-recon_proteome "$v"); continue; } ;;
         esac
         out+=("$a" "$v") ;;
+      # 1.21 (C1): the path switches its report on ("auto": derived from -out); until 1.20 the flag did.
+      -glyco_out|-species_out)
+        v=${1-}; shift
+        vals=${a#-}; vals=${vals%_out}  # the flag: glyco or species
+        if ! bc_lists "$BC_BASE_HELP" "$vals"; then out+=("$a" "$v"); continue; fi
+        out+=("-$vals")
+        [ "$v" = auto ] || out+=("$a" "$v") ;;
+      -census_out|-census_summary_out)
+        v=${1-}; shift
+        if ! bc_lists "$BC_BASE_HELP" census; then out+=("$a" "$v"); continue; fi
+        [ -n "$census" ] || out+=(-census); census=1
+        [ "$v" = auto ] || out+=("$a" "$v") ;;
+      # 1.21 (Q12): -shortlist_gapped recipe|on|off; a flag until 1.20 (recipe: on under -preset db_reduction,
+      # which bc_preset_expand already wrote as on).
+      -shortlist_gapped)
+        if bc_lists "$BC_BASE_HELP" preset; then out+=("$a"); continue; fi
+        v=${1-}
+        case $v in on) shift; out+=("$a") ;; off|recipe) shift ;; *) out+=("$a") ;; esac ;;
       *) out+=("$a") ;;
     esac
+    case $a in -shortlist_out|-fasta_out|-search_config_out) sl_out=1 ;; esac
   done
+  # 1.21 (Q20): no implicit shortlist recipe; a baseline with -shortlist_defaults (1.15.4 to 1.20) applied it.
+  if [ -n "$sl_out" ] && ! bc_lists "$BC_BASE_HELP" preset && bc_lists "$BC_BASE_HELP" shortlist_defaults \
+     && ! bc_gives shortlist_defaults ${out[@]+"${out[@]}"}; then
+    out+=(-shortlist_defaults plain)
+  fi
   [ ${#out[@]} -eq 0 ] || printf '%s\n' "${out[@]}"
 }
 

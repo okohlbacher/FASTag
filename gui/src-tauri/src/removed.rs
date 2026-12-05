@@ -27,6 +27,12 @@
 //                              other value goes and is said
 //   custom:complement_window   the three complement options of 1.20 become
 //                              one -complement_window (complement_window)
+//   custom:glyco, species,     the flags of 1.20 (C1: an output path switches
+//   census                     its report on): true sets <x>_out auto
+//                              unless a path is set; false clears a path
+//                              1.20 ignored, said in the line, except the
+//                              species report 1.20 wrote for -taxdb with
+//                              -species_out (report_switch)
 // A row with a value applies only when the saved value is that value; a
 // value type:<t> says the option's type changed: a saved single value of a
 // list option (-tag_length of 1.20) becomes a one-item list. A key that goes
@@ -77,6 +83,7 @@ fn rows_of(json: &str) -> Vec<Row> {
 pub(crate) enum Kind {
     Renamed,
     Set,
+    Cleared,
     Dropped,
 }
 
@@ -91,6 +98,8 @@ pub(crate) struct Change {
     /// Renamed and Set: the option that holds it now, and its value.
     pub to: Option<String>,
     pub to_value: Option<Value>,
+    /// Cleared: the paths it cleared (a report 1.20 did not write).
+    pub cleared: Vec<String>,
     /// Named in the line (not an empty or false value that went).
     pub reported: bool,
     pub removed_in: String,
@@ -150,11 +159,16 @@ enum Rule {
     When(String, String, String),
     Percent(String),
     Append(String, String),
-    Custom,
+    Custom(String),
 }
 
-/// The handlers of custom:<handler>; each is named after the option it sets.
-const CUSTOM: &[&str] = &["complement_window"];
+/// The handlers of custom:<handler>.
+const CUSTOM: &[&str] = &["complement_window", "glyco", "species", "census"];
+
+/// The reports a flag of 1.20 switched on, by the options that switch them
+/// on since 1.21 (the census: its table or its summary).
+pub(crate) const REPORT_SWITCH: &[(&str, &[&str])] =
+    &[("glyco", &["glyco_out"]), ("species", &["species_out"]), ("census", &["census_out", "census_summary_out"])];
 
 
 fn is_name(s: &str) -> bool {
@@ -187,7 +201,7 @@ fn parse_rule(app: &str) -> Option<Rule> {
         return assignment(a).filter(|(_, v)| !v.is_empty()).map(|(n, v)| Rule::Append(n, v));
     }
     if let Some(n) = app.strip_prefix("custom:") {
-        return CUSTOM.contains(&n).then_some(Rule::Custom);
+        return CUSTOM.contains(&n).then(|| Rule::Custom(n.to_string()));
     }
     if let Some(rest) = app.strip_prefix("when:") {
         // <old> is the shortest prefix before a ':' that leaves "<new>=<value>".
@@ -317,6 +331,50 @@ fn complement_window(params: &Map<String, Value>, out: &mut Map<String, Value>, 
     }
 }
 
+/// The flag @p c (-glyco, -species or -census of 1.20) in @p params: true
+/// switches its report on at the path derived from -out (auto), unless a
+/// path is set (it switches the report on now); any other value turns it
+/// off (a preset's base may have it on) and clears a path 1.20 ignored
+/// without the flag, and says so, except the species report 1.20 also
+/// wrote for -taxdb with -species_out.
+fn report_switch(c: &mut Change, params: &Map<String, Value>, out: &mut Map<String, Value>) {
+    let Some((_, paths)) = REPORT_SWITCH.iter().find(|(f, _)| *f == c.name) else { return };
+    let set: Vec<String> = paths.iter().filter(|n| params.get(**n).is_some_and(|v| !text(v).is_empty())).map(|n| n.to_string()).collect();
+    // A file of 1.20 literally named auto is ./auto since 1.21 (auto names the derived path).
+    let literal = |out: &mut Map<String, Value>| {
+        for n in &set {
+            if text(&params[n.as_str()]) == "auto" {
+                out.insert(n.clone(), Value::String("./auto".into()));
+            }
+        }
+    };
+    if c.value == "true" {
+        if !set.is_empty() {
+            c.reported = false;
+            literal(out);
+        } else {
+            out.insert(paths[0].to_string(), Value::String("auto".into()));
+            c.kind = Kind::Set;
+            c.to = Some(paths[0].to_string());
+            c.to_value = Some(Value::String("auto".into()));
+            c.reported = true;
+        }
+        return;
+    }
+    if !set.is_empty() && c.name == "species" && params.get("taxdb").is_some_and(|v| !text(v).is_empty()) {
+        literal(out);
+        return;
+    }
+    for n in *paths {
+        out.insert(n.to_string(), Value::String(String::new()));
+    }
+    if !set.is_empty() {
+        c.kind = Kind::Cleared;
+        c.cleared = set;
+        c.reported = true;
+    }
+}
+
 /// @p params (the parameters a run was sent) with every removed name and
 /// value mapped by @p rows, and what changed.
 /// @p from: the app version that recorded them; None: before 1.21.
@@ -326,6 +384,7 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
     // percent and custom rows apply after the renames.
     let mut percents: Vec<(usize, String)> = Vec::new();
     let mut custom: Vec<usize> = Vec::new();
+    let mut reports: Vec<usize> = Vec::new();
     for (name, v) in params {
         let live: Vec<&Row> = rows.iter().filter(|r| r.name == *name && older_than(from, &r.removed_in)).collect();
         let Some(row) = live.iter().find(|r| r.value.is_empty()).or_else(|| live.iter().find(|r| r.value == text(v))) else {
@@ -338,6 +397,7 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
             kind: Kind::Dropped,
             to: None,
             to_value: None,
+            cleared: Vec::new(),
             reported: !unset(v) && !at_old_default(&text(v), &row.old_default),
             removed_in: row.removed_in.clone(),
         };
@@ -367,7 +427,7 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
                 }
             }
             Some(Rule::Percent(to)) => percents.push((changes.len(), to)),
-            Some(Rule::Custom) => custom.push(changes.len()),
+            Some(Rule::Custom(h)) => if h == "complement_window" { custom.push(changes.len()) } else { reports.push(changes.len()) },
             // A rule this app cannot read: the key goes, and is said.
             None => c.reported = true,
         }
@@ -390,6 +450,12 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
     if !custom.is_empty() {
         complement_window(params, &mut out, &mut changes, &custom);
     }
+    for i in reports {
+        report_switch(&mut changes[i], params, &mut out);
+    }
+    if older_than(from, "1.21") {
+        shortlist_recipe(params, &mut out);
+    }
     for (k, v) in out.iter_mut() {
         if matches!(v, Value::String(_) | Value::Number(_)) && retyped(k, rows) {
             let t = text(v);
@@ -397,6 +463,44 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
         }
     }
     (out, changes)
+}
+
+/// The implicit shortlist recipe of 1.15.4 to 1.20 (removedOptions.ts RECIPE): a tryptic shortlist run took
+/// each value the run did not give; 1.21 has none (Q20), so a record of an older app gets the values its run
+/// used (Q26), and a 1.20 switch off stays off. A record of the app: tag_length and extension were always sent
+/// (RECIPE_ALWAYS_SENT), so they are given.
+const RECIPE: [(&str, &str); 7] = [
+    ("tag_length", "4"),
+    ("extension", "6"),
+    ("shortlist_min_spectra", "1"),
+    ("recon_min_length", "6"),
+    ("recon_missed_cleavages", "2"),
+    ("shortlist_gapped", "on"),
+    ("shortlist_max_evalue", "10"),
+];
+
+fn shortlist_recipe(params: &Map<String, Value>, out: &mut Map<String, Value>) {
+    let t = |n: &str| params.get(n).map(text).unwrap_or_default();
+    let gapped = t("shortlist_gapped") == "true";
+    let run = ["shortlist_out", "fasta_out", "search_config_out"].iter().any(|n| !t(n).is_empty());
+    let or = |n: &str, d: &str| Some(t(n)).filter(|x| !x.is_empty()).unwrap_or_else(|| d.to_string());
+    let on = run && or("shortlist_protease", "trypsin") == "trypsin" && or("shortlist_defaults", "recipe") == "recipe";
+    if !on {
+        if t("shortlist_gapped") == "false" {
+            out.insert("shortlist_gapped".into(), Value::String("off".into()));
+        }
+        return;
+    }
+    for (n, v) in RECIPE {
+        let given = match n {
+            "shortlist_gapped" => gapped,
+            "tag_length" | "extension" => true,
+            _ => holds_value(params, n),
+        };
+        if !given {
+            out.insert(n.into(), Value::String(v.into()));
+        }
+    }
 }
 
 /// @p name is a list option whose type changed (a type:<t> row of @p rows):
@@ -440,11 +544,12 @@ pub(crate) fn summary(changes: &[Change]) -> String {
     if said.is_empty() {
         return String::new();
     }
-    // Renamed, then set, then dropped; each by name.
+    // Renamed, then set, cleared, dropped; each by name.
     let rank = |k: &Kind| match k {
         Kind::Renamed => 0,
         Kind::Set => 1,
-        Kind::Dropped => 2,
+        Kind::Cleared => 2,
+        Kind::Dropped => 3,
     };
     let mut order = said;
     order.sort_by(|a, b| rank(&a.kind).cmp(&rank(&b.kind)).then_with(|| a.name.cmp(&b.name)));
@@ -457,6 +562,10 @@ pub(crate) fn summary(changes: &[Change]) -> String {
             Kind::Set => {
                 let v = c.to_value.as_ref().map(|v| if *v == Value::Bool(true) { String::new() } else { format!(" {}", text(v)) });
                 parts.push(format!("{} is now -{to}{}", option_text(c), v.unwrap_or_default()))
+            }
+            Kind::Cleared => {
+                let paths: Vec<String> = c.cleared.iter().map(|n| format!("-{n}")).collect();
+                parts.push(format!("{} cleared (ignored without -{})", paths.join(", "), c.name))
             }
             Kind::Dropped => {}
         }
@@ -655,6 +764,71 @@ mod tests {
         set["complement_window"] = json!("0.01Da");
         assert_eq!(mapped(set.clone()), json!({ "complement_window": "0.01Da" }));
         assert_eq!(line(set), "Settings from an older FASTag: dropped (removed in 1.21): -complement_tol_factor, -complement_tolerance_unit.");
+    }
+
+    // 1.21 C1 and Q12 (removedOptions.test.ts says the same lines).
+    #[test]
+    fn a_report_flag_of_1_20_becomes_its_path() {
+        assert_eq!(mapped(json!({ "glyco": true })), json!({ "glyco_out": "auto" }));
+        assert_eq!(
+            line(json!({ "glyco": true, "species": true, "census": true })),
+            "Settings from an older FASTag: -census is now -census_out auto; -glyco is now -glyco_out auto; -species is now -species_out auto."
+        );
+        // A path that is set switches its report on: nothing changes, nothing is said.
+        assert_eq!(mapped(json!({ "species": true, "species_out": "/d/s.tsv" })), json!({ "species_out": "/d/s.tsv" }));
+        assert_eq!(line(json!({ "species": true, "species_out": "/d/s.tsv" })), "");
+        assert_eq!(mapped(json!({ "census": true, "census_summary_out": "/d/c.tsv" })), json!({ "census_summary_out": "/d/c.tsv" }));
+        // Off: a path 1.20 ignored is cleared, and said.
+        assert_eq!(mapped(json!({ "glyco": false, "glyco_out": "/d/g.tsv" })), json!({ "glyco_out": "" }));
+        // Off over a base that has it on (a preset): the report stays off.
+        assert_eq!(mapped(json!({ "census": false })), json!({ "census_out": "", "census_summary_out": "" }));
+        assert_eq!(line(json!({ "glyco": false, "glyco_out": "/d/g.tsv" })), "Settings from an older FASTag: -glyco_out cleared (ignored without -glyco).");
+        assert_eq!(
+            line(json!({ "census": false, "census_out": "/d/c.tsv", "census_summary_out": "/d/s.tsv" })),
+            "Settings from an older FASTag: -census_out, -census_summary_out cleared (ignored without -census)."
+        );
+        assert_eq!(line(json!({ "glyco": false, "glyco_out": "", "species": false, "species_out": "", "census": false })), "");
+        // The species report 1.20 wrote for -taxdb with -species_out keeps its path.
+        let taxdb = json!({ "species": false, "species_out": "/d/s.tsv", "taxdb": "/d/x.taxdb" });
+        assert_eq!(mapped(taxdb.clone()), json!({ "species_out": "/d/s.tsv", "taxdb": "/d/x.taxdb" }));
+        assert_eq!(line(taxdb), "");
+        assert_eq!(line(json!({ "species": false, "species_out": "/d/s.tsv" })), "Settings from an older FASTag: -species_out cleared (ignored without -species).");
+    }
+
+    #[test]
+    fn shortlist_gapped_of_1_20_is_on_or_the_default() {
+        assert_eq!(mapped(json!({ "shortlist_gapped": true, "shortlist_defaults": "plain" })), json!({ "shortlist_gapped": "on" }));
+        assert_eq!(
+            line(json!({ "shortlist_gapped": true, "shortlist_defaults": "plain" })),
+            "Settings from an older FASTag: -shortlist_gapped true is now -shortlist_gapped on; dropped (removed in 1.21): -shortlist_defaults."
+        );
+        // Off stays off (a base may have it on).
+        assert_eq!(mapped(json!({ "shortlist_gapped": false, "shortlist_defaults": "recipe" })), json!({ "shortlist_gapped": "off" }));
+        assert_eq!(line(json!({ "shortlist_gapped": false, "shortlist_defaults": "recipe" })), "");
+        assert_eq!(mapped(json!({ "shortlist_gapped": "off" })), json!({ "shortlist_gapped": "off" }));
+    }
+
+    #[test]
+    fn a_1_20_report_file_named_auto_is_dot_slash_auto() {
+        assert_eq!(mapped(json!({ "glyco": true, "glyco_out": "auto" })), json!({ "glyco_out": "./auto" }));
+        assert_eq!(mapped(json!({ "census": true, "census_summary_out": "auto" })), json!({ "census_summary_out": "./auto" }));
+    }
+
+    // removedOptions.test.ts says the same.
+    #[test]
+    fn a_tryptic_shortlist_record_of_1_20_gets_the_recipe_values_it_ran_with() {
+        let sl = json!({ "shortlist_out": "/d/a.sl.tsv", "recon_fasta": "/d/db.fasta" });
+        let mut rec = sl.clone();
+        rec["shortlist_max_evalue"] = json!("100");
+        let mut want = rec.clone();
+        for (k, v) in [("shortlist_min_spectra", "1"), ("recon_min_length", "6"), ("recon_missed_cleavages", "2"), ("shortlist_gapped", "on")] {
+            want[k] = json!(v);
+        }
+        assert_eq!(mapped(rec), want);
+        let mut plain = sl.clone();
+        plain["shortlist_defaults"] = json!("plain");
+        assert_eq!(mapped(plain), sl);
+        assert_eq!(mapped(json!({ "shortlist_defaults": "plain", "shortlist_gapped": false })), json!({ "shortlist_gapped": "off" }));
     }
 
     #[test]

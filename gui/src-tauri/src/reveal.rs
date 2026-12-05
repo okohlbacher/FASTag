@@ -40,9 +40,9 @@ use crate::history;
 /// `outputs::resolve` does for the cleanup, from the very argv the CLI was
 /// given (build_args and its file_arg). The renderer never resolves a path
 /// itself: its own guess treated `\data\a.mzML` as absolute on Windows,
-/// where Rust and the CLI do not. A species or glyco report the CLI derives
-/// from -out (-species or -glyco without a path) is under species_out or
-/// glyco_out. None: the run does not write it.
+/// where Rust and the CLI do not. A report the CLI derives from -out (auto,
+/// or a census path beside the other; -species, -glyco or -census without a
+/// path until 1.20) is under its own option. None: the run does not write it.
 ///
 /// On the wire its keys are the option names (species_out, recon_id_out,
 /// out_spectra ...), as types.ts reads them: no rename_all. The JSON is
@@ -406,7 +406,7 @@ mod tests {
     fn workflow_reports_are_resolved_for_reveal() {
         let a = s(&[
             "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-qc_out", "/d/a.qc.tsv", "-shortlist_out", "/d/a.shortlist.tsv",
-            "-fasta_out", "/d/a.reduced.fasta", "-search_config_out", "/d/a.search.json", "-census", "-census_sorted_out",
+            "-fasta_out", "/d/a.reduced.fasta", "-search_config_out", "/d/a.search.json", "-census_out", "auto", "-census_sorted_out",
             "/d/a.census_sorted.tsv", "-alkylation_out", "/d/a.alkylation.tsv", "-delta_spectra_out", "/d/a.ds.tsv",
             "-delta_counts_out", "/d/a.dc.tsv", "-check_header_out", "/d/a.ch.tsv",
         ]);

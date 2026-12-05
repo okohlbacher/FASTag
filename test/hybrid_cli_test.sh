@@ -82,7 +82,7 @@ RX=(-recon_fasta "$DB" -tag_length 4 -extension 1 -fragment_tolerance 20 -fragme
 sruns() {  # name input [args]
   local name=$1 in=$2; shift 2
   runb "$name" "$in" 2 "${RX[@]}" -recon_out "$TMP/$name.recon.tsv" -digest_out "$TMP/$name.digest.tsv" \
-    -label_out "$TMP/$name.label.tsv" -massgap_out "$TMP/$name.massgap.tsv" -census -census_out "$TMP/$name.census.tsv" "$@"
+    -label_out "$TMP/$name.label.tsv" -massgap_out "$TMP/$name.massgap.tsv" -census_out "$TMP/$name.census.tsv" "$@"
 }
 REPORTS=(recon.tsv digest.tsv label.tsv massgap.tsv census.tsv census_summary.tsv)
 
@@ -235,7 +235,7 @@ if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ]; then
   "$BUILDTAXDB" "$TMP/prot" "$TMP/toy.taxdb" 7 > "$TMP/buildtaxdb.log" 2>&1 || { cat "$TMP/buildtaxdb.log" >&2; fail "buildtaxdb"; }
   # -subsume_tags off: -species counts every row, so the -out rows are the
   # c/z rows it leaves out only when -out holds every row.
-  SP=(-tag_length 5 -extension 1 -fragment_tolerance 20 -fragment_tolerance_unit ppm -subsume_tags off -species
+  SP=(-tag_length 5 -extension 1 -fragment_tolerance 20 -fragment_tolerance_unit ppm -subsume_tags off -species_out auto
       -taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
   runb sp_both "$TMP/syn_split.mzML" 2 -ion_series auto -ion_series_hybrid both "${SP[@]}"
   ncz=$(awk -F'\t' 'NR > 1 && $NF == "cz"' "$TMP/sp_both.tsv" | wc -l | tr -d ' ')

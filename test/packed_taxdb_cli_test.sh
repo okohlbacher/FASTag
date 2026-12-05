@@ -96,7 +96,7 @@ for v in raw ftz; do
 done
 cp "$TMP/toy.taxdb" "$TMP/tax-raw/tax_k7.taxdb"
 cp "$TMP/toy.ftz" "$TMP/tax-ftz/tax_k7.ftz"
-RUN=(-in "$MZML" -species -species_call decoy -census -tag_length 5
+RUN=(-in "$MZML" -species_out auto -species_call decoy -census_out auto -tag_length 5
      -fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 2)
 outs="tsv species.tsv census.tsv census_summary.tsv"
 for v in raw ftz; do

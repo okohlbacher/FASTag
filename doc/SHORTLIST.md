@@ -415,29 +415,17 @@ kept share is 0.526 to 0.946, below 0.80 in 5 of 9 runs: the recipe is needed
 for this result. The first held-out test (FAIL, above) stays as it was: it
 tested the 1.13 export with the default shortlist.
 
-**MSFragger shortlist defaults.** Since this test, `-search_engine msfragger`
+**MSFragger shortlist defaults.** From this test to 1.20, `-search_engine msfragger`
 with `-search_config_out` and `-shortlist_protease trypsin` (the default)
-runs the tested configuration: `-shortlist_gapped` on, `-shortlist_max_evalue 10`, `-recon_min_length 6`,
-`-recon_missed_cleavages 2`. Each applies unless the option is given on the
-command line, or set in an INI to a value other than its 1.13.1 default (an
-INI value equal to that default cannot be told from it, as for
-`-shortlist_specificity`): `-tag_length 3` on the command line tags at 3,
-while an INI holding `tag_length` 3 (as every `-write_ini` file does) gets
-the recipe's 4. The log line says so (1.20.1); `-params_out` writes an INI
-that repeats a run exactly (the recipe's values filled in,
-`-shortlist_defaults plain`). Since 1.15.4 the recipe, with `-tag_length 4
--extension 6 -shortlist_min_spectra 1` of the tested command, is the default
-of every tryptic shortlist run (`-shortlist_out`, `-fasta_out` or
-`-search_config_out`, any engine). The log line `Shortlist recipe defaults
-(...)` and the shortlist header line `# shortlist recipe defaults (...)` name
-the values applied; the reconciler's line says `min tag length 6 (shortlist
-recipe default)`. On the
-development run PXD003531 the export without these options is
-byte-identical to the one with them. Only a `-shortlist_protease` other than
-trypsin keeps 1.13.1's values, and `-shortlist_defaults plain` restores them
-for any run. Sage and Comet, and runs without `-search_config_out`, take the
-recipe as well; their only held-out test with it is the metaproteome test
-below (Sage, with `-shortlist_max_evalue 100`).
+ran the tested configuration (`-shortlist_gapped` on, `-shortlist_max_evalue 10`, `-recon_min_length 6`,
+`-recon_missed_cleavages 2`) by default, and from 1.15.4, with `-tag_length 4 -extension 6
+-shortlist_min_spectra 1`, every tryptic shortlist run (`-shortlist_out`, `-fasta_out` or
+`-search_config_out`, any engine) did, unless `-shortlist_defaults plain` was given. 1.21 removed that implicit
+recipe (owner decision Q20): a run uses each option's own default unless it gives `-preset db_reduction`, which
+sets the recipe with `-shortlist_max_evalue 100` (the value of the metaproteome test below) for every option the
+run does not give (on the command line, or in an INI with a value other than the default). The app's Database
+reduction workflow sends these values itself. Their only held-out test with Sage is the metaproteome test
+below (with `-shortlist_max_evalue 100`).
 
 **Third held-out test: FAIL** (8 runs from 8 new PRIDE projects,
 PREREG-exactonly.md on `acc114/exactonly`, scored once on 2026-11-13; FASTag
@@ -580,10 +568,10 @@ Reduced: the same search on `-fasta_out`.
 
 Gates: recovery lower bound >= 0.95 in M1 and M2; every spiked organism >= 0.90; <= 25 % of the M1 proteins.
 
-At the plain recipe default (`-shortlist_max_evalue 10`) the development runs kept 17 % of the M1 proteins at
-0.952 recovery. That is too close to the gate, so the CLI's recipe default stays 10 (the value of the MSFragger
-tests: PASS, then FAIL) and metaproteomes take 100. The app's Database reduction workflow, which is for large or
-multi-species databases, sends `-shortlist_max_evalue 100` since 1.16.4 (with MSFragger chosen it shows the CLI's 10).
+At the recipe's `-shortlist_max_evalue 10` the development runs kept 17 % of the M1 proteins at
+0.952 recovery. That is too close to the gate, so metaproteomes take 100: the app's Database reduction workflow,
+which is for large or multi-species databases, sends `-shortlist_max_evalue 100` since 1.16.4, and
+`-preset db_reduction` (1.21) sets it.
 
 **Limits.**
 - The reduced search reports 2-4 times as many entrapment hits per entrapment residue as the full search, and
@@ -593,7 +581,7 @@ multi-species databases, sends `-shortlist_max_evalue 100` since 1.16.4 (with MS
 - The time saving needs a large database: -17 % on 870k proteins; slower than the full search on 94k proteins.
 - If the full search is affordable, a two-step search (proteins with a PSM at 5 % protein FDR, then a second search)
   keeps 0.99 of the peptides with 3-13 % of the proteins. FASTag's shortlist is the option without a full search.
-- At FASTag's own tagging defaults (`-shortlist_defaults plain`: tags of 3, no extension) no tag reaches the
+- At FASTag's own tagging defaults (tags of 3, no extension; without `-preset db_reduction` since 1.21) no tag reaches the
   reconciliation length these databases derive (8 for 94k, 9 for 870k proteins), and `-fasta_out` is empty (exit 13).
 - `-fasta` cannot hold an 870k-protein database (its index refuses more than 4 GB projected); give it as `-recon_fasta`.
 

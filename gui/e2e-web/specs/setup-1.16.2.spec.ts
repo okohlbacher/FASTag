@@ -112,7 +112,7 @@ test('database-5: unchecking the ranking takes -census_score out of the run', as
   await productBox(page, 'census_sorted_out').uncheck()
   expect(await commandLine(page)).not.toContain('-census_score')
   const call = await clickRun(page)
-  expect(call.params['census']).toBe(true)
+  expect(call.params['census_out']).toBe('auto')
   expect(call.params['census_score'] ?? false).toBe(false)
 })
 
@@ -186,15 +186,16 @@ test('tags-2: a report switched on by its flag is counted in "Advanced (n change
   await adv.locator('> summary').click()
   await adv.locator('details.sec.other > summary').click()
   for (const [group, id] of [
-    ['Species', '#p-species'],
-    ['Glycopeptides', '#p-glyco'],
-    ['Identifiability', '#p-census']
+    // A report's checkbox (its path switches it on since 1.21).
+    ['Species', 'input[data-param="species_out"]'],
+    ['Glycopeptides', 'input[data-param="glyco_out"]'],
+    ['Identifiability', 'input[data-param="census_out"]']
   ] as const) {
     await adv.locator('summary', { has: page.locator('.sec-title', { hasText: new RegExp(`^${group}$`) }) }).first().click()
-    await page.locator(id).check()
+    await adv.locator(id).check()
     await expect(adv.locator('> summary'), id).toHaveText('Advanced (1 changed)')
     await expect(adv.locator('details.sec.other > summary'), id).toContainText('1 changed')
-    await page.locator(id).uncheck()
+    await adv.locator(id).uncheck()
   }
 })
 
