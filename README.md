@@ -99,8 +99,8 @@ correctly placed tag with gaps on is being measured on public data (see
 Validation). Because a gapped tag asserts an unobserved split, it
 is systematically over-ranked relative to its real correctness, which
 `-gap_penalty` corrects; disable gaps entirely with `-gaps 0`. MS2 tagged at a Da fragment tolerance (ion-trap
-MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`) have no gaps by default since
-1.16.6 (`-gaps_da off`; `-gaps_da on` restores them): at 0.5 Da almost every peak pair 114-372 Da apart matches
+MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`) have no gaps since
+1.16.6 (the switch `-gaps_da` that restored them was removed in 1.21): at 0.5 Da almost every peak pair 114-372 Da apart matches
 some residue pair, so the gapped spellings took half the run time while tag agreement with database search was
 the same or slightly better without them (preregistered held-out test on 1,080 CPTAC ion-trap runs: top-1 +0.0008,
 top-5 +0.0015, CPU -49 %). **The E-value scale changes there:** fewer candidate spellings make the E-values of an
@@ -108,9 +108,8 @@ ion-trap spectrum smaller, so more ion-trap spectra pass a fixed cut such as E <
 MS2 instead of 43 %), and those that pass are less often identified (59 % -> 51 % by MSFragger at 1 % FDR). The
 best-scoring spectra are as good as before: taking as many spectra by best E-value as passed E <= 0.01 with gaps,
 the same share is identified (individual spectra can change places, as their candidate counts change by different
-factors). Re-derive E-value thresholds for ion-trap data, or use `-gaps_da on` to keep the 1.16.5 scale. Orbitrap
-and other ppm MS2 are unchanged byte for byte (tags and reports; an `-out_spectra` mzML lists `-gaps_da on`, when
-given, among its parameters). In a run that mixes ion-trap and ppm MS2, the ppm spectra keep their
+factors). Re-derive E-value thresholds for ion-trap data (FASTag 1.20 and earlier with `-gaps_da on` keep the 1.16.5
+scale). Orbitrap and other ppm MS2 are unchanged byte for byte. In a run that mixes ion-trap and ppm MS2, the ppm spectra keep their
 tags, but what is pooled over the run follows the ion-trap tags too: the `q_db` of `-entrapment_fasta`, the species,
 digest and label reports, the census summary and `-qc_out`.
 
@@ -805,9 +804,6 @@ vendored.
 | `-extension_da_stop <on\|off>` | off | Advanced, opt-in. With `-extension`, for MS2 tagged at a Da fragment tolerance (ion trap, by analyzer): stop extending at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. off (the default) is the extension of 1.19.0 and earlier (the closest fit at every step). ppm MS2 are not affected. A default change awaits a preregistered held-out test (#151) |
 | `-gaps <n>` | 1 | Allow a tag to cross one missing peak (0 or 1) |
 | `-gap_groups <on\|off>` | off | Advanced. Keep isobaric gap spellings whole: off can keep one of two equal-mass pairs (AD) at the 8-spelling budget and drop the other (GE); on keeps both (up to 10 spellings) |
-| `-gaps_da <on\|off>` | off | Gaps also for MS2 tagged at a Da fragment tolerance (ion trap). off (the default since 1.16.6) tags them without gaps; ppm MS2 keep `-gaps`. on is the tagging of 1.16.5 and earlier |
-| `-tmt_pseudo_filter <off\|auto\|on>` | off | Experimental (1.13.2, no held-out test): reject b/y tags whose bare G or A at a tag end is a TMT6/10 label artifact (pseudo-residue), after scoring and before the `-max_tags` cap; `auto` probes the run for TMT6/10 labelling first (not with `-stream` or mzPeak input), `on` asserts TMT6/10 and skips the probe (see Output, TMT6/10 artifact filtering) |
-| `-tmt_reporter_filter` | off | Experimental (1.13.2, no held-out test): also reject b/y tags anchored on a singly charged TMT6/10 reporter ion; needs `-tmt_pseudo_filter auto` (with TMT detected) or `on` |
 | `-no_deisotope` | off | Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection |
 | `-fragment_tolerance <value>` | 20 | Fragment mass tolerance |
 | `-fragment_tolerance_unit <ppm\|Da>` | ppm | Tolerance unit |
@@ -826,7 +822,6 @@ vendored.
 | `-proforma` | off | Append a ProForma 2.0 column for each tag (see Output) |
 | `-res_conf` | off | Append per-residue confidences 0..100, N→C, space-separated (see Assembly export) |
 | `-usi_collection <id>` | none | Append a `usi` column naming each tag's spectrum as a Universal Spectrum Identifier in this collection (`PXDnnnnnn`, …, or `USI000000`; see Output) |
-| `-diversity` | off | Under `-max_tags`, demote near-duplicate re-reads of an already-kept tag's peak set behind non-duplicates, then backfill. Reorders which tags occupy the capped slots; never changes output size or rank 1 (see Tag diversity) |
 | `-subsume_tags <on\|off>` | on | Leave out of `-out` a tag whose peaks are a run of another tag's that reads the same residues on them, in the same spectrum (same fragment charge, ion series and precursor hypothesis), when that tag is at least as significant, E-value <= its own (a longer tag with a worse E-value keeps the shorter one; of two identical tags the lower E-value stays). At `-tag_lengths 3 4 5` on PXD003531 it drops 41% of the rows and 1.3% of the PSM spectra lose their only correct tag; held out on PXD020401, 45% and 0.85%. Only the `-out` rows change; the digest, label, alkylation, census tag statistics, `-species` evidence, placements and `-qc_out` count every tag; with `-entrapment_fasta` a target tag is never left out for an entrapment-only one. At one seed length without `-extension` no tag lies in another; `off` writes every tag (see Subsumed tags) |
 | `-terminus` | off | Append `series` and `terminus` columns: which series (b or y) a tag was read off, from a terminal anchor of one of its two readings of a kind that was measured to hold, and every anchor token found (see Terminal anchors). `series` is `-` above 25 ppm or 0.02 Da and on c/z rows (not measured; `terminus` still lists their tokens). Not with `-stream` |
 | `-recon_out <file>` | none | Reconcile reported tags against a protein database: one row per placement with protein, peptide, position, flank agreement, localized mass gap and its interpretation (see Reconciliation). Requires `-recon_fasta`, `-recon_proteome` or `-fasta` |
@@ -834,48 +829,24 @@ vendored.
 | `-recon_proteome <name>` | none | A shipped proteome as the database of `-recon_out` (and `-delta_out`, `-massgap_out`, `-recon_id_out`) when `-recon_fasta` is not given: `human`, `mouse`, `yeast` or `ecoli`, the UniProt reference proteomes of `-alkylation_proteome` (`share/FASTag/alkylation`, checked against their sha256). Used before `-fasta`. Tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli): at `-tag_length 3`, give `-extension 3` or 2. Ignored, with a warning, with `-recon_fasta`, without `-recon_out`, and with `-shortlist_out`, `-fasta_out` or `-search_config_out` (they need a FASTA file) |
 | `-recon_missed_cleavages <n>` | 1 | Missed tryptic cleavages in reconciliation windows; 2 by the shortlist recipe default (with `-shortlist_out`, `-fasta_out` or `-search_config_out` and a tryptic shortlist, unless given; 1.15.4) |
 | `-recon_min_length <n>` | 0 | Shortest tag worth reconciling; 0 derives the chance-match floor from database size; 6 by the shortlist recipe default (with `-shortlist_out`, `-fasta_out` or `-search_config_out` and a tryptic shortlist, unless given; 1.15.4) |
-| `-recon_sub_tolerance <tol>` | 5 | Advanced: tolerance of a `sub:X->Y` reading in `delta_interp` (and so in `-delta_out`'s `top_interps`), never looser than `-fragment_tolerance`. Residue mass differences lie a few mDa apart, so at a 20 ppm fragment tolerance most unexplained gaps fitted some substitution (+2.004 read as `sub:P->V`, 11.7 mDa off). `0` = `-fragment_tolerance` (1.15) |
-| `-recon_sub_tolerance_unit <unit>` | ppm | Advanced: `ppm` (of the flank the gap is on, as the modification reading) or `Da` |
 | `-recon_localize` | off | Localize each reconciliation's mass gap to one residue of its region by the b/y fragments it shifts; appends `loc_site` (residue + 1-based protein position, the first on a tie), `loc_score` (b/y ion/charge matches) and `loc_ties` (sites sharing that score; 1 = unique) to `-recon_out`. Requires `-recon_out` |
 | `-recon_loc_detail` | off | Advanced: with `-recon_localize`, also append `loc_evidence` (`loc_score` less the best score of any other site of the region; 0 on a tie or a one-residue region), `loc_sites` (every site sharing `loc_score`, `;`-separated, the first = `loc_site`) and `pep_start` (the peptide's first residue, 1-based in the protein, so `loc_site` less `pep_start` is the site's 0-based index in `peptide`, without the FASTA) to `-recon_out`. The other columns are unchanged. Requires `-recon_localize` |
 | `-recon_loc_neutral_loss` | off | Advanced: with `-recon_localize`, a phosphorylation gap (+79.966 Da within `-fragment_tolerance` of the flank it is on, as the flank match: the peptide's mass for the precursor-derived flank) also counts, for a site on S or T, each b/y ion it shifts at that ion's mass less H3PO4 (97.977 Da), the loss that dominates pS/pT spectra in HCD and CID. `loc_score` and `loc_evidence` then count these ions too, so their scale differs from a run without it. The gap is judged by mass alone: sulfation (+79.957 Da) passes at a tolerance above 9.5 mDa, and a loss ion of a shifted ion sits where the water loss of the unshifted one does, which then counts for S/T sites only (a pY can lose to an S/T rival). Only the `loc_*` columns of gaps of that mass change; `-delta_out` is not affected. Development data only (see CHANGELOG); off by default. Requires `-recon_localize` |
 | `-recon_id_out <file>` | none | The `-recon_out` placements as identifications: idXML, mzid or mzTab by extension (see Reconciliation). NOT FDR-controlled. Requires `-recon_out` |
 | `-delta_out <file>` | none | Aggregated mass-shift histogram over reconciliations (one best placement per spectrum), with the sites the spectra's fragments determine and the Unimod and PSI-MOD entries that fit them (see Mass-shift survey). Candidates, NOT identifications, NOT FDR-controlled. Requires placements: `-recon_out`, or a shortlist output (`-shortlist_out`, `-fasta_out` or `-search_config_out`) |
-| `-delta_name_tolerance <tol>` | 10 | Advanced: tolerance of the `-delta_out` `unimod` and `psimod` columns (an entry names a row when its mass is within this of the row's `delta`) |
-| `-delta_name_tolerance_unit <unit>` | ppm | Advanced: `ppm` (of the median peptide mass of the row's spectra: a gap carries a flank's error, which is on the peptide's mass scale) or `Da` |
-| `-delta_group <Da>` | 0.004 | Advanced: group `-delta_out`'s 0.5 mDa bins into rows. The most populated bin takes every bin within this many Da, then the next most populated one not yet taken, without chaining: one shift is one row (at most 2 x this wide) and every sampled spectrum counts in exactly one row. `0` = the 1.15 rows (a bin no neighbour exceeds and its two smaller neighbours; a bin that is neither is not written) |
 | `-delta_spectra_out <file>` | none | Advanced: the `-delta_out` sample of every spectrum, one line each in input order: `spectrum` (native ID), `delta` (Da, 6 decimals), `row` (the `-delta_out` row it counts in; `-` for a bin no 1.15 row took), `interp` (`delta_interp`), `peptide`, `site` (residue) and `site_pos` (1-based in `peptide`) of the best-scoring site, written also when the gap is unlocalized (`-` when exact), `localized` (the site class as in `residues`; `-` when not fragment-localized or sequence-constrained, or exact), `loc_evidence` (site-determining ions or peaks), `evalue` (the tag's); then (1.16b) the provenance: `delta_full` (unrounded), `tag`, `protein`, `pos` (1-based tag start in `peptide`), `orientation` (`forward` y-read / `reversed` b-read), `gap_side` (`N`, `C`, `-` exact), `flank` (`precursor`: the flank is the precursor less a fragment, where a precursor isotope or charge error lands; `fragment`), `region` (1-based residues the gap may sit on), `charge` and `charge_source` (`given`, `inferred`, or `assumed` 2+ when the precursor has none), `precursor_isotope` (k of the tagged hypothesis), `loc_class` (`fragment`, `sequence`, `ambiguous`, `unlocalized`, `-`), `loc_score`, `loc_ties`, `loc_excluded` (loss satellites not counted, `strict`), `null_class` / `null_evidence` (`-delta_loc_null`), `obs_class` / `obs_detail` (the observation class, see Mass-shift survey), and the selected tag's competing placements: `n_placements`, `n_exact`, `n_gapped`, `n_peptides` (distinct, I/L folded), `tag_support` (placed tags of the spectrum agreeing with the sample: same peptide, gap within 0.05 Da), `tags_placed`, `placements` (`protein\|peptide\|pos\|f/r\|delta;...`). Candidates, NOT identifications. Requires `-delta_out` |
-| `-delta_select <rule>` | min_delta | Advanced: how a spectrum's `-delta_out` sample is chosen: `min_delta` (the lowest-E-value placed tag, its smallest-\|delta\| placement; 1.15) or `consensus` (the placement the most placed tags agree with: same peptide, gap within 0.05 Da; then E-value, \|delta\|). Measured on PXD045734 development runs, `consensus` agreed no better with an open search, so it is not the default (see Mass-shift survey) |
-| `-delta_loc_model <model>` | strict | Advanced: how `-delta_out` localizes a sample's gap: `count` (every matched b/y ion and charge, as `-recon_localize`; 1.16a), `unique` (a site's distinct matched peaks: one peak supports one ion) or `strict` (`unique`, and a shifted ion's peak that is an H2O or NH3 loss satellite of an observed unshifted ion does not count). `-recon_out`'s `loc_*` columns always use `count` |
+| `-delta_loc_model <model>` | strict | Advanced: how `-delta_out` localizes a sample's gap: `unique` (a site's distinct matched peaks: one peak supports one ion) or `strict` (`unique`, and a shifted ion's peak that is an H2O or NH3 loss satellite of an observed unshifted ion does not count). `-recon_out`'s `loc_*` columns always use `count` |
 | `-delta_loc_min_evidence <n>` | 2 | Advanced: the lead over the best rival site (ions, or peaks under `unique`/`strict`) a gap needs to be fragment-localized; below it and above 0 it is ambiguous. `1` = 1.16a |
 | `-delta_loc_null <Th>` | 0 | Advanced: `-delta_spectra_out`'s `null_class`/`null_evidence`: each gapped sample is also localized on its spectrum's peaks moved by this many Th (the same peak density, no ladder), the false-localization null. `0` = off |
-| `-delta_isotope_flank <flank>` | precursor | Advanced: `isotope_error` only on rows with at least half of their gaps on the precursor-derived flank (`precursor`), or on any row (`any`, 1.16a) |
-| `-delta_isobar_tolerance <Da>` | 0.001 | Advanced: `-delta_out`'s `isobars` column takes the members within this many Da of the row's best name |
 | `-delta_counts_out <file>` | none | Advanced: the run's survey reconciliation as `key value` TSV: MS2 read, tagged (a selected-hypothesis tag reached placement), placed, clamped, samples (exact, gapped, terminal gap), the gaps' evidence classes, precursor-flank and charge-assumed counts, observation classes, rows and their spectra, and `check_*` rows (`ok`/`FAIL`) for the sums that must hold. Requires `-delta_out` |
 | `-digest_out <file>` | none | Terminal residues of the tags (ungapped, E-value ≤ 1) at P4..P1 and P1'..P4', and the protease call they support with its margin, or `no_call` with the reason (see Digest, label and mass-gap reports) |
 | `-label_out <file>` | none | TMT, TMTpro and iTRAQ4 gaps at either tag end (N- and C-terminal counts pooled, each given in the description), the heavy Lys8/Arg10 shares and a label call (TMT, TMTpro/iTRAQ8, iTRAQ4, SILAC, label-free or `no_call`) |
 | `-massgap_out <file>` | none | The `-delta_out` gap distribution with Cys alkylation counts, gap peaks explained as combinations of up to 3 Unimod modifications, and SILAC labels among them. Requires placements: `-recon_out`, or a shortlist output (`-shortlist_out`, `-fasta_out` or `-search_config_out`) |
 | `-digest_models <file>` | shipped | Protease model table for `-digest_out` (columns `model`, `class`, `end`, `residue`, `freq`); its `background` rows win over a FASTA |
-| `-digest_tag_min <n>` | 100 | Advanced: tag ends a call needs; the N-terminal ends count from as many |
-| `-digest_window <Da>` | 0.008 | Advanced: window around a residue or label mass at the tag ends |
-| `-digest_background_share <f>` | 0.05 | Advanced: share of the background mixed into every model |
-| `-digest_silac_min <n>` | 50 | Advanced: K- and R-terminal tag ends each for `-label_out`'s heavy-share gate |
-| `-label_format <1\|2\|3\|4>` | 1 | Experimental: formats 2, 3 and 4 each **FAILED** their preregistered held-out test (they came with 1.17, 1.18 and 1.20; see the CHANGELOG), so `1` stays the default. `2` appends to `-label_out` the y1-anchored (`cterm_mass`) and reversed-b (`nterm_mass` + H2O) routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L less H2O) and one call per SILAC label (Lys4, Arg6, Lys8, Arg10: share, count, Wilson 95% interval; present, not detected or not assessable); every 1.16 row stays a byte prefix. `3` appends to that SILAC pairs found in MS1 at the MS2 precursors (co-eluting envelopes one label mass apart, decoys one isotope spacing away, tag-end and y1 checks) with a call per label; MS1 is read from mzML, Thermo `.raw` and Bruker `.d`, not from MGF or mzPeak. `4` is `3` with the charge of a precursor that states none inferred from its MS1 envelope, Arg6 pairs that look like heavy proline from Arg10 counted apart, and a heavy-only call by tag ends made only with MS1 support. `1` writes the 1.16 report (see doc/DESIGN-digest.md, "Label report format 2" and "format 3") |
-| `-massgap_window <Da>` / `-massgap_window_da <Da>` | 0.02 / 0.5 | Advanced: gap window on ppm runs / on Da runs |
-| `-massgap_min_spectra <n>` / `-massgap_min_share <f>` / `-massgap_min_bin <n>` | 20 / 0.005 / 2 | Advanced: spectra and share a gap peak needs; spectra a histogram row needs to take part |
-| `-massgap_max_mods <n>` / `-massgap_top <n>` | 3 / 5 | Advanced: modifications per explanation; modifications listed by share |
-| `-massgap_silac_share <f>` / `-massgap_silac_min <n>` | 0.08 / 500 | Advanced: share a SILAC label needs; shifted spectra a SILAC call needs |
-| `-digest_models_version <shipped\|v2>` | shipped | Experimental (1.12), not validated on held-out data: `v2` reads `digest_models_v2.tsv` (rule-only LysargiNase and Asp-N_ambic rows, detection weights per instrument class, pooled specificity); the shipped v2 values are unfitted priors |
-| `-digest_detection <none\|shipped>` | none | Experimental: score the tag ends with the table's detection weights of the run's instrument class (orbitrap_hcd, timstof, other) and call timsTOF runs instead of withholding them; needs a v2 table |
-| `-digest_flank2 <off\|auto>` | off | Experimental: where y1 is cut off or the P1 counts are too few, score the two-residue flank sums m(P2) + m(P1) instead |
-| `-digest_min_confidence <f>` / `-digest_calibration <file>` | 0 / shipped | Experimental: write the calibrated `p_correct` of a call and withhold one below the threshold (`low_confidence`); the shipped calibration is unfitted (p_correct 0.5) |
 | `-digest_quality <enzyme\|auto>` | none | Experimental (1.13): append missed-cleavage and non-specific-end measurements (section `quality`) to `-digest_out` for a model of the protease table (e.g. `Trypsin`) or for the report's own call (`auto`); see doc/DESIGN-digest.md, "Digestion quality" |
-| `-alkylation_out <file>` | none | Experimental: which reagent alkylated the cysteines, or none. **Needs no database**: the call is read off the C residues in the tags (the method of `-alkylation_tags_out`), with the counts per C form, and `no_call` with the reason when too few spectra vote. A reagent whose C has the mass of two residues (Carbamidomethyl = C + G, Propionamide = A + C) is only a candidate from the tags (`no_call` `alias_needs_database`, row `candidate`) and is called when the placements on a database agree. Give `-extension` for more votes (tested with `-tag_length 4 -extension 6`). With `-recon_fasta`, `-fasta` or an explicit `-alkylation_proteome` it also places single-Cys peptides on that database as a check (see Digest, label and mass-gap reports; format 2 in doc/ALKYLATION-REPORT.md) |
+| `-alkylation_out <file>` | none | Experimental: which reagent alkylated the cysteines, or none. **Needs no database**: the call is read off the C residues in the tags (the tag-only call), with the counts per C form, and `no_call` with the reason when too few spectra vote. A reagent whose C has the mass of two residues (Carbamidomethyl = C + G, Propionamide = A + C) is only a candidate from the tags (`no_call` `alias_needs_database`, row `candidate`) and is called when the placements on a database agree. Give `-extension` for more votes (tested with `-tag_length 4 -extension 6`). With `-recon_fasta`, `-fasta` or an explicit `-alkylation_proteome` it also places single-Cys peptides on that database as a check (see Digest, label and mass-gap reports; format 2 in doc/ALKYLATION-REPORT.md) |
 | `-alkylation_proteome <name\|file>` | auto | Database `-alkylation_out` checks its tag call on, when nothing else places. `auto`: `-recon_fasta` or `-fasta` when given, else **no database** (before, `auto` meant the shipped human proteome). `human`, `mouse`, `yeast`, `ecoli` name the shipped UniProt reference proteomes (release 2026_04, reviewed entries, `share/FASTag/alkylation/<name>.fasta.gz`, CC BY 4.0), or give a FASTA file (`.gz` allowed); ignored with `-recon_fasta`. The shipped proteomes need `-tag_length 8` (human, mouse) or `-tag_length 7` (yeast, ecoli): shorter tags do not place on them, and the placement call is then `no_call` with reason `tags_too_short` (the tag call is unaffected). The report's `database_release` row names the release and the FASTA's sha256, which FASTag checks the file against (doc/ALKYLATION-REPORT.md, Shipped proteomes) |
-| `-alkylation_min_spectra <n>` / `-alkylation_min_share <f>` / `-alkylation_window <Da>` | 10 / 0.6 / 0 | Advanced: votes (or placed spectra) and share a call needs; placement bin window, read only with a database (0 = 0.02 Da on ppm runs, 0.5 Da on Da runs) |
-| `-alkylation_tags_out <file>` | none | Experimental (1.13), advanced; its held-out test passed at the margin (40 of 57 runs called, 37 right; see Validation), and unalkylated runs are rarely called: the database-free alkylation call. Every MS2 spectrum is tagged a second time with unmodified C and one alternative C edge per reagent; a spectrum votes when its best such tag (E <= 1e-4) holds a C inside the tag (use with `-extension`; measured with `-tag_length 4 -extension 6`; without extension few spectra vote), and the call uses `-alkylation_min_spectra` / `-alkylation_min_share`. Every other output is unchanged (format in doc/ALKYLATION-REPORT.md, section `-alkylation_tags_out`) |
 | `-alkylation_alias_budget <kappa>` | 0 (off) | Experimental, advanced, opt-in (preregistered held-out test passed 2026-12-05: 47 of 49 calls right; not a default): lets the database-free call name Carbamidomethyl or Propionamide, whose exact aliases (C + G, A + C) need unmodified cysteines; readings above kappa times the unmodified-C votes over the background count (0.5 tried; doc/ALKYLATION-REPORT.md) |
-| `-alkylation_resolved_alias <on\|off>` | off | Experimental, advanced, opt-in (held-out test inconclusive: 5 NEM runs, 3 called right): a C-form vote whose edge a pair alias also reads (N + N, M + P for Nethylmaleimide) counts when the form's immonium ion is in the spectrum and the pair's internal a-ion, which the tolerance resolves from it, is not (off: the pair's own immonium ions must be seeable, which a scan from 100 m/z cannot show for N or P) |
 | `-alkylation_immonium_gate <rho>` | 0 (off) | Experimental, advanced, opt-in (held-out: no right call lost, one wrong call removed): a database-free reagent call needs at least rho of the form's readings whose spectrum could hold its C immonium ion to hold it (from 20 such readings; with fewer the call stands); else `no_call immonium_absent` |
 | `-shortlist_out <file>` | none | Experimental (1.12): ranked protein shortlist from the tag placements on `-recon_fasta` (or `-fasta`), one row per protein with evidence (see Protein shortlist and search hand-off). A search-space reduction, NOT FDR-controlled |
 | `-fasta_out <file>` | none | Experimental: reduced FASTA of the kept proteins (never decoys), then `-shortlist_background`. When it would hold no protein, neither it nor `-search_config_out` is written and FASTag exits with code 13 (1.14; before, an empty file and exit code 0) |
@@ -915,9 +886,7 @@ vendored.
 | `-qc_merge_out <file>` | none | With `-qc_merge`: one mzQC file with every run's runQuality and a setQuality with the five-number summary (min, Q1, median, Q3, max) of each single-number PSI-MS metric across the runs |
 | `-qc_merge_tsv <file>` | none | With `-qc_merge`: a comparison table, one row per summarised metric, one column per run, then n, min, q1, median, q3, max |
 | `-qc_read <file>` | (none) | Print the run QC of an mzQC file of one run as the `-qc_out` TSV rows its metrics give back, and exit; needs no `-in`/`-out` (advanced; the desktop app's reader for `.mzQC` reports; see Reading mzQC) |
-| `-qc_psm_estimate` | off | With `-qc_out`: append an estimate of the identified MS2 (PSMs) with a 90 % interval, from the tag yield and a shipped calibration per analyser class (FTMS, ITMS, timsTOF); TSV only, not validated yet (see PSM estimate) |
-| `-qc_psm_estimate_v2` | off | With `-qc_out`: the PSM estimate v2 instead (implies `-qc_psm_estimate`): near-empty MS2 (< 15 peaks) get their own rate (0), and a run whose tag yield lies far below its class's development range gets `qc_failure` instead of a number; five more rows; TSV only, not validated; its level does not carry over between labs (see PSM estimate) |
-| `-qc_psm_calibration <file>` | none | With `-qc_out`: the PSM estimate from this calibration table instead of the shipped one (implies `-qc_psm_estimate`; a table with `p_sparse` gives v2), e.g. one `tools/psm_anchor.py` made from a few searched runs of the same lab and instrument (see PSM estimate) |
+| `-qc_psm_calibration <file>` | none | With `-qc_out`: estimate the identified MS2 from this calibration table (a table with `p_sparse` gives v2), made by `tools/psm_anchor.py` from a few searched runs of the same lab and instrument (see PSM estimate). The shipped development calibrations (`-qc_psm_estimate`, `_v2`) were removed in 1.21 |
 | `-census_ids_exact` | off | 1.15.2, with `-census_ids`: a one-to-one join (native ids only, no scan fallback; refused when any reference names no MS2 spectrum of `-in`, a spectrum has two identifications, a hit has no target/decoy annotation, or the file names no run or another run). Adds `ids_exact`, `unidentified_with_psm`, `unidentified_no_psm` to the summary (advanced; see Census) |
 | `-census_score` | off | 1.15.2, with `-census`: the columns `pre_best_evalue`, `pre_best_len`, `pre_best_mean_conf`, `pre_tag_cover` (the best tag before any database filter) and `ident_score`, a frozen ranking of how likely a standard database search identifies each MS2 spectrum; every status is scored (see Census, doc/CENSUS-IDENT.md). Experimental, not validated on held-out data |
 | `-census_sorted_out <file>` | none | With `-census_score`: the census rows ordered by `ident_score`, highest first (ties in input order), with a leading `ident_rank` column |
@@ -929,16 +898,10 @@ vendored.
 | `-species_out <file>` | `<out>` with its extension replaced by `.species.tsv` | Ranked-taxa output |
 | `-species_rank <rank>` | genus | NCBI rank to report (genus, family, …) |
 | `-species_min_len <n>` | 0 | Ignore tags shorter than this for taxonomy; values below the index k (including 0) use k |
-| `-species_max_kmer_share <f>` | 1.0 | Ignore k-mers carried by more than this fraction of the indexed taxa; 1 keeps all |
-| `-species_min_margin <f>` | 0.0 | Require a tag's best taxa to carry this fraction more of its k-mers than the runner-up; 0 keeps all |
 | `-species_use_gapped` | off | Let gapped tags contribute taxonomic evidence (see Species detection) |
 | `-species_deconvolve` | off | Correct taxon counts for sequence shared between taxa |
-| `-species_evidence <mode>` | best | Which of a spectrum's tags make it count for a taxon: `best` = the taxa of its lowest-E-value tag that maps into the index (compared as printed in the `evalue` column; ties united), `all` = the union over every reported tag (the rule up to 1.9.0) |
 | `-species_call <mode>` | none | `decoy`: call each reported taxon present, no_call or not_detected against a decoy-tag null plus homology spill; appends 7 columns (see Species detection). |
 | `-species_call_params <file>` | `species_call.tsv` in the taxonomy dir | With `-species_call decoy`: the decision parameters (alpha, tau, n_min) |
-| `-species_call_min_units <n>` | 200 | With `-species_call decoy`: fewer spectra with taxon evidence make the run a few_spectra no_call |
-| `-species_call_decoys <n>` | 5 | With `-species_call decoy`: decoy tags per tag (1-100) |
-| `-species_pi0 <f>` | 1 | With `-species_call decoy`: pi0 of the q-values; 1 = Benjamini-Hochberg, 0 = estimate (Storey) |
 | `-species_orientation <mode>` | forward | `both`: also look each tag up reversed (a tag read from b ions is written reversed); one informative reading is used as it is, two are intersected, two without a common taxon skip the tag. Independent of `-orientation` (which applies to `-fasta` and `-recon_fasta`). The analytic `log_pvalue` and `qvalue` columns are NA under `both`, also with `-species_call decoy`; the decoy-based value is its `decoy_qvalue` (not calibrated in 1.12.0; see `-species_call`) |
 | `-subsample_spectra <n>` / `-subsample_fraction <f>` | 0 | Tag only a random subset (count or fraction; if both are given, the count wins); 0 = all |
 | `-subsample_seed <n>` | 1 | Seed for the `-subsample_*` selection |
@@ -949,17 +912,12 @@ vendored.
 | `-ion_series <by\|cz\|auto>` | by | Ion series the MS2 spectra are read as: `by` (b/y ions, as 1.11), `cz` (c/z• ions of ETD/ECD, every spectrum), `auto` (c/z• for spectra whose activation is ETD or ECD, b/y for all others, hybrid EThcD/ETciD included, with a warning). Under `cz`, and under `auto` when the run has electron-activated spectra, the tag TSV gains a last `ion_series` column and the census a `best_ion_series` column (see Ion series). Not with `-stream`. Opt-in: on held-out Orbitrap ETD spectra `auto` gave 82.2% correct rank-1 tags against 0.9% under `by` (verdict inconclusive, see Validation) |
 | `-ion_series_hybrid <by\|both>` | by | 1.13, under `-ion_series auto` only: how hybrid EThcD/ETciD spectra are read. `by` is `auto` as in 1.12 (b/y ions, with the `Hybrid activation:` warning); `both` tags each hybrid spectrum of an mzML or Thermo .raw input twice, as b/y and as c/z• ions, multiplies every E-value by 2 and merges the two passes' rows by E-value under one `-max_tags` cap; each row keeps its `ion_series` and every per-row consumer reads its offsets from it; `-species` and `-alkylation_out` count b/y rows only. The precursor hypotheses, `-check_header_charge`, the `-complement_tolerance_unit auto` probe and the census diagnostics (`n_kept`, `n_edges`, `n_compl`) still read a hybrid spectrum as b/y; `-dump_spectrum` takes the union of its b/y and c/z• preparations (doc/HYBRID-IONS.md). Ignored with a warning under other modes; not with `-stream`. Experimental; **passed** its held-out test (see Held-out acceptance) |
 | `-complement_tolerance_unit <Da\|fragment\|auto>` | Da | How the complement window is set: `Da` is `-complement_tolerance` (0.02 Da, as 1.11); `fragment` is `-complement_tol_factor` x (the fragment tolerance at the peak + at its partner); `auto` measures it on the run from the complement pairs of high-confidence tags (see doc/COMPLEMENT-TOLERANCE.md) and never sets a window narrower than `-complement_tolerance`, which is also the fallback when the probe finds too few pairs. The window in force is logged and recorded in `-out_spectra` (mzML) and the `-census`/`-alkylation_out` run rows. `auto` is **validated**: its third held-out test passed (+3.31 points of correct rank-1 tags on ion trap, timsTOF not worse; see Validation); the first, with an earlier estimator, failed and the second was inconclusive. The default stays `Da`. Not with `-stream` or mzPeak input. Since 1.15.5 `auto` is the default when `-fragment_tolerance_unit Da` and no complement option is given (not under `-stream` or with mzPeak input) |
-| `-complement_rule <same_charge\|precursor\|both>` | same_charge | Experimental (1.12; held-out test of `both` inconclusive, see Validation): which fragment pairs count as complements in the complement subscore: `same_charge` (both at the fragment charge z), `precursor` (the partner carries the precursor's remaining c - z charges) or `both` (advanced) |
 | `-complement_tolerance <Da>` | 0.02 | Window for a complement partner in Da, used with `-complement_tolerance_unit Da` and as the floor and fallback of `auto` (advanced) |
 | `-complement_tol_factor <k>` | 0.5 | Factor k of the complement window k x (fragment tolerance at the peak + at its partner), used with `-complement_tolerance_unit fragment` (advanced) |
-| `-complement_midp` | off | Experimental (1.12, not validated): score complements of tags with 0 or 1 complemented peaks with DirecTag's hypergeometric mid-p P(X>c) + P(X=c)/2; 2 or more keep P(X>=c) (advanced) |
-| `-complement_probe <n>` | 500 | With `-complement_tolerance_unit auto`: MS2 spectra the probe tags, drawn uniformly over the run with a fixed seed; also the size of the ion-trap probe of `-tolerance_by_analyzer on`, which measures the ion-trap complement window (advanced) |
-| `-unknown_charge <assume2\|enumerate\|infer>` | assume2 | How a precursor without a charge is tagged: `assume2` as 2+ (as 1.11); `enumerate` at each listed possible charge (MS:1000633, MGF `2+ and 3+`), else at every charge `-charge_min`..`-charge_max`; `infer` at the charge its complement pairs support (1+ when `-charge_min` is 1, or 1 is listed, and almost no intensity lies above the precursor; both charges of a close call, `ambiguous`; without evidence 2+, or the lowest candidate when 2 is none, `assumed`). Every charge tagged is a listed possible charge, else one of `-charge_min`..`-charge_max`. A header charge is never replaced (`-check_header_charge both`, 1.13, can add a second charge). A spectrum tagged under H hypotheses has every E-value multiplied by H before `-max_evalue` and `-max_tags`; its rows are merged by E-value. The reports that aggregate over spectra (digest, label, massgap, delta, species, shortlist, census) read the rows of one selected hypothesis, chosen from the charge evidence, never from the E-values. Experimental: `infer` failed its held-out test (see Validation); not with `-stream` |
-| `-charge_min <n>` / `-charge_max <n>` | 2 / 4 | The charges `enumerate` and `infer` try (1-8); `-charge_min 1` enables infer's 1+ test |
-| `-charge_infer_margin <x>` | 2 | Complement-pair excess by which an inferred charge must beat the runner-up to be tagged alone; closer, both are tagged (`ambiguous`). Any excess above 0 is a call; none is `assumed` (advanced) |
+| `-unknown_charge <assume2\|enumerate>` | assume2 | How a precursor without a charge is tagged: `assume2` as 2+ (as 1.11); `enumerate` at each listed possible charge (MS:1000633, MGF `2+ and 3+`), else at every charge `-charge_min`..`-charge_max`. Every charge tagged is a listed possible charge, else one of `-charge_min`..`-charge_max`. A header charge is never replaced (`-check_header_charge both`, 1.13, can add a second charge). A spectrum tagged under H hypotheses has every E-value multiplied by H before `-max_evalue` and `-max_tags`; its rows are merged by E-value. The reports that aggregate over spectra (digest, label, massgap, delta, species, shortlist, census) read the rows of one selected hypothesis, chosen from the charge evidence, never from the E-values. `infer` failed its held-out test and was removed in 1.21 (its call stays in `-check_header_charge`); not with `-stream` |
+| `-charge_min <n>` / `-charge_max <n>` | 2 / 4 | The charges `enumerate` and `-check_header_charge` try (1-8); `-charge_min 1` enables the header check's 1+ test |
 | `-isotope_error <k> ...` | 0 | Precursor isotope offsets (-1..3) to consider, for every precursor: the neutral mass is lowered by k x 1.00336 Da, and each charge is tagged at the offset its complement pairs support best. Needs a fragment tolerance below 0.05 Da (or the ppm equivalent at m/z 1000); refused otherwise (advanced) |
-| `-check_header_charge <off\|warn\|both>` | off | 1.13, experimental (held-out test passed, about one flag in three wrong; see Validation). Check every precursor charge the file gives. The evidence is the isotope spacing of the precursor in the preceding MS1 scan (mzML only) and, where that gives no charge, the complement pairs (the `-unknown_charge infer` call over `-charge_min`..`-charge_max` plus the header charge, with 1+/(z-1)+ pairs for z >= 3). `warn` counts and reports agreements and disagreements and tags as before (every other output unchanged); `both` tags a disagreeing spectrum under its header charge and under the charge the check found (TSV `charge_src` `check_call`, with the four hypothesis columns; the header charge stays the selected one, and the E-values of such a spectrum are doubled). A disagreement needs evidence against the header: the MS1 spacing gives another charge and the header's own isotope peak is missing, the call's complement-pair excess beats the header's by `-check_header_margin`, or the 1+ test. One summary line per run; the census summary gains `check_header_charge` and `header_charge_*` run rows. Not with `-stream` (see doc/HEADER-CHARGE-CHECK.md) |
-| `-check_header_margin <x>` | 6 | With `-check_header_charge`: complement-pair excess by which the supported charge must beat the header charge's own to count as a disagreement (advanced) |
+| `-check_header_charge <off\|warn\|both>` | off | 1.13, experimental (held-out test passed, about one flag in three wrong; see Validation). Check every precursor charge the file gives. The evidence is the isotope spacing of the precursor in the preceding MS1 scan (mzML only) and, where that gives no charge, the complement pairs (the charge-inference call over `-charge_min`..`-charge_max` plus the header charge, with 1+/(z-1)+ pairs for z >= 3). `warn` counts and reports agreements and disagreements and tags as before (every other output unchanged); `both` tags a disagreeing spectrum under its header charge and under the charge the check found (TSV `charge_src` `check_call`, with the four hypothesis columns; the header charge stays the selected one, and the E-values of such a spectrum are doubled). A disagreement needs evidence against the header: the MS1 spacing gives another charge and the header's own isotope peak is missing, the call's complement-pair excess beats the header's by `-check_header_margin`, or the 1+ test. One summary line per run; the census summary gains `check_header_charge` and `header_charge_*` run rows. Not with `-stream` (see doc/HEADER-CHARGE-CHECK.md) |
 | `-check_header_out <file>` | (none) | With `-check_header_charge`: one row per header-charged MS2 spectrum (header charge, call, evidence, verdict, the charge tagged) |
 | `-probe_input <file>` | (none) | Print the metadata of a spectra file (or a FASTA alone) as JSON lines and exit; writes no file, needs no `-in`/`-out` (advanced; see Probe and spectrum dump) |
 | `-dump_spectrum <nativeId>` | (none) | Print the peaks FASTag tags of one spectrum of `-in` as JSON lines and exit; writes no file (advanced; see Probe and spectrum dump) |
@@ -1090,56 +1048,9 @@ with that pid runs. On Windows, a temporary file still open when Ctrl-C
 arrives cannot be deleted (Windows deletes no open file) and is left the same
 way.
 
-**Experimental TMT6/10 artifact filtering.** `-tmt_pseudo_filter auto` probes up
-to 1,024 MS2 spectra drawn deterministically across an mzML or MGF input. It
-requires at least 100 spectra with an ungapped length-4 tag at E-value ≤ 1.
-Both N-terminal TMT evidence (`n = 229.162932` or `c = 211.152367`) and
-TMT-lysine evidence (`c = 357.257895` or `n = 375.268460`) must occur in at
-least 20 spectra and at least 1% of eligible spectra. Counts are per spectrum,
-with ±0.020 Da N-channel and ±0.006 Da C-channel windows. Conflicting 304 Da
-label evidence causes abstention when both sites occur in at least 5 spectra
-and at least 1% of eligible spectra. These anchors are compatible with TMTpro
-and iTRAQ8; the veto does not identify either chemistry. A Da fragment
-tolerance also abstains. The gate tests for TMT6/10 presence, not purity:
-minority labeling chemistries below the veto threshold can remain undetected.
-The automatic probe has no protein-database input. It logs its decision and
-records it in versioned reports and exported mzML provenance.
-
-When active, the filter removes b/y tags starting with bare G/A at
-`n = TMT − G/A` or ending with bare G/A at `c = TMT − H2O − G/A`.
-Terminal K alone never triggers rejection, including when its TMT mass is
-allocated to the C flank; lysine signatures still contribute to labeling
-detection. A K-ending tag can still be rejected for an independent G/A
-pseudo-residue at its other end.
-Residue identity and flank mass must both agree; modified G/A are not treated
-as bare residues. Filtering occurs after scoring but before the tag-count cap,
-so surviving tags retain their scores and can fill the vacated slots.
-Ordinary TMT-plus-residue flanks and a-ion counterparts are retained.
-`-tmt_reporter_filter` additionally removes tags whose singly charged low
-endpoint matches a TMT6/10 reporter ion, under the same active TMT gate.
-`-tmt_pseudo_filter on` asserts known TMT6/10 chemistry and skips detection;
-`off` is the default. Automatic detection needs random access and refuses
-`-stream` and mzPeak input; forced `on` supports them. These filters are
-experimental, not modification identification or labeling-efficiency estimates.
-
-The [G/A-only benchmark and reference audit](bench/results/tmt-ga-2026-11-11/report.html)
-tests four TMT files and one label-free control. In the two independent TMT
-projects (10,912 reference PSMs), automatic filtering increased rank-1 accuracy
-from 82.203% to 82.716% without configured TMT masses, and from 81.562% to
-82.093% with TMT masses. Recall@50 was unchanged at 95.115% and 94.630%,
-respectively, with no paired losses. The benefit remains in a supplementary
-subset corroborated by independent searches; the primary references were not
-changed. Automatic detection activates filtering; it does not configure the
-residue alphabet. The revised conflicting-label veto detects 10% TMTpro in
-two artificial spectrum mixtures, but misses a tested 5% mixture. It does not
-establish labeling purity. Keep the option experimental and off by default.
-Full paired counts, residue-mass consistency, runtime, detector challenges,
-raw-spectrum case figures, and provenance accompany the report.
-
-The [earlier benchmark](bench/results/tmt-pseudo-2026-11-11/report.html)
-documents the recall loss from the former bare-K rejection rule. Retaining
-terminal K removes that loss: those tags can allocate the label mass to a
-terminal gap while preserving useful sequence evidence.
+**TMT6/10 artifact filtering** (`-tmt_pseudo_filter`, `-tmt_reporter_filter`; experimental since 1.13.2) was
+removed in 1.21: it was never held-out tested (on two TMT projects rank-1 accuracy rose from 82.20 % to 82.72 %;
+[benchmark](bench/results/tmt-ga-2026-11-11/report.html)).
 
 One TSV row per tag: `spectrum` (native ID; `index=<k>`, the 0-based block,
 for MGF), `tag` (sequence), `length`,
@@ -1188,9 +1099,7 @@ convention for forward reads (the low peak a z• ion), and a reversed read (the
 low peak a c ion) carries the offset offC - offN = (H2O - NH2) - NH3 =
 -15.0347 Da instead of +H2O: N-side residues = `cterm_mass` - 15.0347, C-side
 residues = `nterm_mass` + 15.0347. Under c/z• the complement partner of a peak
-is the one whose neutral masses sum to M + H (under `-complement_rule
-precursor` at the c - 1 charges an electron-activated precursor of charge c
-leaves its fragments), and peaks at the unreacted
+is the one whose neutral masses sum to M + H, and peaks at the unreacted
 precursor and its charge-reduced species (with their isotope and
 hydrogen-transfer forms) are dropped before tagging. Under c/z• a peak that
 deisotoping moves to the 1+ scale above the precursor cut (neutral mass +
@@ -1270,7 +1179,7 @@ reported tag on the database.
 | `nterm_match` / `cterm_match` | 1 when that flanking mass agrees with the window; both 1 = exact placement |
 | `delta_mass` | spectrum flank minus database flank on the side that disagrees, Da, 4 decimals; `0.0000` when exact |
 | `region` | `lo-hi`, the 0-based inclusive residue range of `peptide` the gap lies in; empty when exact |
-| `delta_interp` | `mod:Name@X`, `sub:X->Y` or `?`; empty when exact. A modification is judged at the fragment tolerance in ppm of the flank the gap is on, a substitution at `-recon_sub_tolerance` (5 ppm of that flank by default) |
+| `delta_interp` | `mod:Name@X`, `sub:X->Y` or `?`; empty when exact. A modification is judged at the fragment tolerance in ppm of the flank the gap is on, a substitution at 5 ppm of that flank |
 | `loc_site`, `loc_score`, `loc_ties` | only with `-recon_localize`: best site (residue + 1-based protein position), its b/y ion matches, sites sharing that score; empty when not localized |
 | `loc_evidence`, `loc_sites` | only with `-recon_loc_detail`: the best site's lead over the best other site of the region in b/y ion matches (the site-determining evidence; 0 on a tie or when the region is one residue), and every site sharing `loc_score` (residue + 1-based protein position, `;`-separated, `loc_site` first); empty when not localized. With `-recon_loc_neutral_loss` a phosphorylation gap's counts include its H3PO4-loss ions |
 | `pep_start` | only with `-recon_loc_detail` (after `loc_sites`, every row): 1-based position of the peptide's first residue in the protein; `loc_site` less `pep_start` is the site's 0-based index in `peptide`, the scale of `pos` and `region` |
@@ -1279,15 +1188,15 @@ reported tag on the database.
 
 | Column | Meaning |
 |---|---|
-| `delta` | the row's most populated 0.0005 Da bin, Da, 4 decimals; the row holds the bins within `-delta_group` (0.004 Da) of it not taken by a more populated row (`-delta_group 0`: a bin no neighbour exceeds and its smaller neighbours, as in 1.15) |
+| `delta` | the row's most populated 0.0005 Da bin, Da, 4 decimals; the row holds the bins within 0.004 Da of it not taken by a more populated row |
 | `spectra` | spectra in the row (each spectrum counts once, by its best tag's smallest-\|delta\| placement; the rows sum to the sampled spectra) |
 | `top_interps` | up to three `interpretation:count` pairs separated by `;`, most frequent first; `-` when none |
 | `localized` | spectra whose gap the fragments place on one site class (the sum of `residues`) |
 | `residues` | `site:count` pairs separated by `,`, most frequent first (ties by name), localized spectra only: a residue (`K`), or a terminal-ambiguous site (`N-term\|K`, `C-term\|R`, `Protein N-term\|M`, `Protein C-term\|L`); `-` when none |
 | `unlocalized` | spectra with a gap and no site-determining evidence (no fragment tells the chosen site from another, or a tie); exact placements count in neither column |
-| `unimod` | Unimod entries within `-delta_name_tolerance` of `delta` on a site of `residues`, at most 5, by the localized spectra on their sites (most first), then by mass error: `Name@Site/Site(error)`, sites most-supported first, e.g. `Oxidation@M/W(+0.4ppm)`, `Acetyl@Protein N-term/K(-1.2ppm)`, `Gln->pyro-Glu@N-term Q(…)`; `[-Fixed]` marks an entry that replaces the residue's fixed modification (below); `-` when none. Since 1.15.5 a two-modification reading that fits the localized site comes first when the best Unimod name does not explain the site's residue (on a protein N-terminal Met, `Oxidation+Acetyl@…` before `Carboxymethyl@N-term`) |
+| `unimod` | Unimod entries within 10 ppm (of the row's median peptide mass) of `delta` on a site of `residues`, at most 5, by the localized spectra on their sites (most first), then by mass error: `Name@Site/Site(error)`, sites most-supported first, e.g. `Oxidation@M/W(+0.4ppm)`, `Acetyl@Protein N-term/K(-1.2ppm)`, `Gln->pyro-Glu@N-term Q(…)`; `[-Fixed]` marks an entry that replaces the residue's fixed modification (below); `-` when none. Since 1.15.5 a two-modification reading that fits the localized site comes first when the best Unimod name does not explain the site's residue (on a protein N-terminal Met, `Oxidation+Acetyl@…` before `Carboxymethyl@N-term`) |
 | `psimod` | the same for PSI-MOD terms, ranked the same way: `MOD:accession name@Site(error)`; generic and abstract terms left out (see Mass-shift survey) |
-| `isotope_error` | `13C+1(error)` or `13C+2(error)` when `delta` is within `-delta_name_tolerance` of 1 or 2 x 1.00336 Da, at least half of the row's gaps are on the precursor-derived flank (`-delta_isotope_flank`) and no better residue-specific name fits (below); `-` otherwise |
+| `isotope_error` | `13C+1(error)` or `13C+2(error)` when `delta` is within 10 ppm of 1 or 2 x 1.00336 Da, at least half of the row's gaps are on the precursor-derived flank and no better residue-specific name fits (below); `-` otherwise |
 | `fragment_localized` | (1.16b) localized spectra whose site the fragments chose with at least `-delta_loc_min_evidence` site-determining evidence |
 | `sequence_constrained` | localized spectra whose gap region is one residue: the placement, not a fragment, puts the gap there (`fragment_localized` + `sequence_constrained` = `localized`) |
 | `ambiguous` | unlocalized spectra with some site-determining evidence, below `-delta_loc_min_evidence` |
@@ -1378,8 +1287,8 @@ precursor's less one) it explains carrying the gap.
   at evidence 2 agreed with MSFragger's localized residues for 0.88 (95% CI
   0.86-0.90) of 731 checkable spectra, against 0.73 (0.72-0.75) at 1; the same
   placements on spectra moved by 7.3 Th localized 2 of 15,405 gaps at
-  evidence 2 (268 at 1). `-delta_loc_model count -delta_loc_min_evidence 1`
-  is the 1.16a rule. `-recon_out`'s localization is unchanged.
+  evidence 2 (268 at 1). The 1.16a rule (`-delta_loc_model count`) was removed
+  in 1.21. `-recon_out`'s localization is unchanged.
 - **Terminal-ambiguous sites.** No b/y ion tells the peptide's first residue
   from its N-terminus (or the last from the C-terminus), so a gap on the
   N-side placed on the first residue is `N-term|X`, on the C-side placed on the
@@ -1405,8 +1314,8 @@ precursor's less one) it explains carrying the gap.
   (most localized spectra first); Unimod and PSI-MOD alike sorted by those
   spectra (the entry that explains more of the row comes first), then by mass
   error, at most five per column.
-  The tolerance is `-delta_name_tolerance` (default 10 ppm of the row's median
-  peptide mass); the error is written in ppm of that mass (mDa with `Da`).
+  The tolerance is 10 ppm of the row's median peptide mass (fixed since 1.21);
+  the error is written in ppm of that mass.
 - **Fixed modifications.** Database residues carry the fixed modifications,
   so a gap on such a residue is measured against the modified residue, and
   Unimod masses are relative to the unmodified one. Each entry on that residue
@@ -1431,9 +1340,9 @@ precursor's less one) it explains carrying the gap.
 - **Rows.** One shift spread over neighbouring bins (deamidation over
   0.981-0.997 on a Q Exactive run, the gap's error being on the peptide's
   mass scale) is one row by default: rows are grouped around the most
-  populated bins within `-delta_group` (0.004 Da), without chaining, so two
+  populated bins within 0.004 Da, without chaining, so two
   shifts more than twice that apart (0.984 and 1.003) never merge, and every
-  spectrum counts once. `-delta_group 0` writes the 1.15 rows.
+  spectrum counts once.
   `-delta_spectra_out` lists each spectrum's sample and row, for checking
   rows against a search engine spectrum by spectrum.
 
@@ -1461,8 +1370,7 @@ precursor's less one) it explains carrying the gap.
   Gln->Glu, carbamidomethyl = Gly->Asn, carboxymethyl = acetyl + oxidation
   share one elemental composition: the `isobars` column lists the class of
   the row's best name (catalogue names, substitutions of the row's localized
-  residues, sums of two common modifications within
-  `-delta_isobar_tolerance`), so a row is not read as its first name alone.
+  residues, sums of two common modifications within 0.001 Da), so a row is not read as its first name alone.
 - **Charge.** A precursor without a charge is tagged and localized as 2+
   (`charge_source` `assumed`); a 3+ precursor then gives a wrong
   precursor-derived flank. `charge_assumed` counts them per row. On the
@@ -1590,11 +1498,8 @@ options and their values.
   reporter ions. The experimental `-label_call_min_tags 0` (1.13), which called
   every ppm run, failed its held-out test (149/172, 0.866, against the
   threshold 0.922) and was removed in 1.14 (doc/DESIGN-digest.md, "Label call
-  minimum"). The experimental `-label_format 2` (1.17) appends the two routes
-  of each K/R tag end apart, flags ends a dipeptide explains as well (Arg10 is
-  A+L less H2O within 1.2 mDa) and calls Lys4, Arg6, Lys8 and Arg10 one by one;
-  without y1-anchored ends a run with no label present is a no call
-  (`no_y1_ends`), not label-free. The 1.16 rows and `label_call` are unchanged.
+  minimum"). The SILAC formats of `-label_format` (2, 3 and 4, 1.17-1.20) each
+  failed their held-out test and were removed in 1.21.
 - **`-label_discovery_out`** (1.13) was removed in 1.14: it failed its
   held-out tests (see Held-out acceptance).
 - **`-massgap_out`** reads the `-delta_out` histogram (built even when
@@ -1604,8 +1509,8 @@ options and their values.
   modifications.
 - **`-alkylation_out`** (experimental) calls the Cys alkylation reagent
   (Carbamidomethyl, Propionamide, Nethylmaleimide, Methylthio, Carboxymethyl)
-  or `none`. It needs no protein database: the call is that of
-  `-alkylation_tags_out` (below), the C residues the tags read in each form.
+  or `none`. It needs no protein database: the call is read off the C residues
+  the tags read in each form (below).
   A C form whose mass one other step reads (another C form or a residue of
   the run, fixed and variable modifications included) is a twin, and the run
   then gets no call (`unresolved_forms`; in ppm the guard is per vote, at
@@ -1635,8 +1540,8 @@ options and their values.
   doc/ALKYLATION-REPORT.md. Until this version the default `auto` placed on the
   shipped human proteome and the call needed tags of 8 residues; it now reads
   no proteome.
-- **`-alkylation_tags_out`** (1.13, experimental; held-out test passed at the
-  margin) makes the same call without a database. A second tagging pass, whose
+- **The tag-only call** (1.13 `-alkylation_tags_out`, experimental; held-out test passed at the
+  margin; since 1.21 written by `-alkylation_out` only, with or without a database). A second tagging pass, whose
   tags are not written, drops the run's C modifications. It spells C as
   unmodified or as `C[<reagent>]` for the five reagents. Each MS2 spectrum
   votes once with its best ungapped 1+ tag (E <= 1) that holds a C; tied
@@ -1662,12 +1567,10 @@ options and their values.
   (doc/ALKYLATION-REPORT.md).
   Sections `alkt_run`, `alkt_form` and `alkylation_tags_call`.
 
-The `-digest_out` options of 1.12 (`-digest_models_version v2`,
-`-digest_detection`, `-digest_flank2`, `-digest_min_confidence`) are opt-in
-and not validated on held-out data; at their defaults the report is the
-FASTag 1.11 one byte for byte, and with any of them on it gains `run`,
-`meta instrument_class`, `count flank2_n`, `call p_correct`/`flank2_used`/
-`timstof_call` and `nocall low_confidence` rows.
+The `-digest_out` experiments of 1.12 (`-digest_models_version v2`,
+`-digest_detection`, `-digest_flank2`, `-digest_min_confidence`,
+`-digest_calibration`) were never validated on held-out data and were removed
+in 1.21; the report is the FASTag 1.11 one.
 
 `-digest_quality <enzyme|auto>` (1.13, experimental, off by default) appends a
 `quality` section after every other `-digest_out` row, so the report without
@@ -1677,7 +1580,7 @@ background share that fits the P1 counts best (`nonspecific_mle`), and a
 missed-cleavage odds ratio: how often the cleaving residues occur at P2..P4
 of the tags with a specific end, against the background (`mc_retention`; 0 =
 every site cut, 1 = as often as in the proteome). An end is measured with at
-least `-digest_tag_min` tag ends, and its missed-cleavage ratios need that
+least 100 tag ends, and its missed-cleavage ratios need that
 many specific ends as well (else `mc_measured no`, `mc_reason
 mc_few_specific`, ratios `-`). On a Da fragment tolerance nothing is measured
 (`status not_measured`, `reason low_resolution`), as for the protease call.
@@ -1696,9 +1599,7 @@ the binary on its own needs `FASTAG_DIGEST_DIR` set to a folder that holds them
 nothing. When a table is missing, FASTag stops with exit 6 before any output and
 says which option needs which file, where it looked and what to do:
 `-massgap_out` needs `massgap_mods.tsv`; `-digest_out` needs `digest_models.tsv`
-(`digest_models_v2.tsv` under `-digest_models_version v2`, or none with
-`-digest_models`) and, under v2 or `-digest_min_confidence`, `digest_calibration.tsv`
-(or `-digest_calibration`); `-shortlist_out`, `-fasta_out` and `-search_config_out`
+(or none with `-digest_models`); `-shortlist_out`, `-fasta_out` and `-search_config_out`
 need `digest_models.tsv` for their protease check (unless `-digest_out` has
 `-digest_models`); `-alkylation_out` needs no data file, except with
 `-alkylation_proteome human|mouse|yeast|ecoli`, which needs
@@ -2166,15 +2067,16 @@ them.
   with `-subsample_*` the run-wide ones (duration, rate, empty MS2, cycle
   time) are `n/a`, the medians cover the spectra read.
 
-- **PSM estimate** (only with `-qc_psm_estimate`, `-qc_psm_estimate_v2` or `-qc_psm_calibration`; appended after the
+- **PSM estimate** (only with `-qc_psm_calibration <your lab's table>`; appended after the
   run-level rows; optional rows, so `qc_version` does not count them): how many of the MS2 a database search would
   identify (1 % PSM FDR), estimated from the tag yield as
   `n_tagged x P(id | tagged) + (n - n_tagged) x P(id | untagged)`, n = the
   MS2 read and n_tagged = those with a tag at E <= 0.01 (`ms2_tagged_e001`).
   The two rates and the 90 % interval factor come per analyser class from
-  `share/FASTag/digest/psm_calibration.tsv` (development calibration
-  `qcval-g3-00c7eeaf`, Sage 0.14.7: FTMS 0.515/0.208, interval x/÷ 8.15; ITMS
-  0.499/0.130, x/÷ 7.60; timsTOF 0.583/0.304, x/÷ 7.37). Rows:
+  the table (`tools/psm_anchor.py` makes one from a few searched runs; the
+  development calibrations FASTag shipped, `-qc_psm_estimate` and
+  `-qc_psm_estimate_v2`, were removed in 1.21 because their level does not
+  carry over between labs). Rows:
   `psm_estimate_class` (the class of >= 90 % of the MS2; a TOF counts as
   timsTOF only for a Bruker `.d` or a model naming timsTOF), `psm_estimate`,
   `psm_estimate_low`, `psm_estimate_high`, `psm_estimate_fraction` (of the
@@ -2197,10 +2099,7 @@ them.
   not as a count for a run of another lab; for absolute numbers anchor it on
   a few runs of your own (below). No class is marked validated.
 
-- **PSM estimate v2** (with `-qc_psm_estimate_v2`, or a `-qc_psm_calibration` table with `p_sparse`; development
-  calibration `share/FASTag/digest/psm_calibration_v2.tsv`, version
-  `psmv2-dev-20261202-r3`, not validated; `-qc_psm_estimate` alone stays
-  v1). Three bins: MS2 with fewer than 15 peaks of positive intensity
+- **PSM estimate v2** (a `-qc_psm_calibration` table with `p_sparse`). Three bins: MS2 with fewer than 15 peaks of positive intensity
   (near-empty; Sage and MSFragger score none of them by default, and none of
   about 900,000 such development MS2 was identified) x `p_sparse` (0), the
   other tagged MS2 x P(id | tagged), the other untagged MS2 x
@@ -2405,18 +2304,6 @@ Everything without a PSI-MS term (tag yield, redundancy, the kit call, resolutio
 class) is in the TSV only; `peak_density_median_ms2` and the half-TIC medians are not given back (the file
 holds the peak-count quartiles by nearest rank, and no MS level per half-TIC value).
 
-## Tag diversity
-
-`-diversity` changes which tags occupy the `-max_tags` slots on chimeric
-spectra: near-duplicate re-reads of an already-kept tag's peak set (same
-charge, sharing all but at most one peak, both tags >= 4 peaks) are demoted
-behind non-duplicates and backfilled in rank order. Output size, rank 1 and
-determinism are unchanged — measured on a co-isolation-rich Eclipse TMT run,
-spectra with at least one database hit **rose** from 8,547 to 8,695 under a
-10-tag cap. What it does not do: surface a co-isolated peptide whose tags rank
-far below the cap — deferral reorders families near the head; it is not
-per-peptide clustering. Off by default.
-
 ## Subsumed tags
 
 Under `-tag_lengths` with several lengths, or with `-extension`, a spectrum's
@@ -2563,7 +2450,7 @@ admit lower-ranked tags moved the ranking. Now a spectrum counts for the taxa of
 its lowest-E-value tag that maps into the index, judged by the `evalue` column
 as written in the tag TSV (6 significant digits, so E-values that print alike
 tie; ties are united; with `-species_use_gapped` a gapped row competes with its
-`-gap_penalty`-inflated value); `-species_evidence all` restores the union.
+`-gap_penalty`-inflated value). (`-species_evidence all`, which restored the union, was removed in 1.21.)
 
 **With `-fasta`, only the written rows vote.** A tag that does not occur in the
 FASTA is not written and does not count, so the report then ranks only the taxa
@@ -2869,7 +2756,7 @@ data.
 | 1.13 `-search_engine msfragger` (#18, `acceptance/1.13`, `acc113r/msfragger`; second test `post1131/msfragger-heldout2`) | **FAIL** (first test); **PASS** (second test, with the shortlist recipe); **FAIL** (third test, same recipe, secondary arm) | 7 runs from 7 PRIDE projects (PREREG-msfragger.md, scored once on 2026-11-10; FASTag 1.12.2 at 9365ff1): MSFragger 4.4.1 on the exported shortlist FASTA and `fragger.params` against MSFragger's closed-search defaults on the full human proteome, 1% FDR on the hyperscore. C1 PASS: MSFragger ran on the unedited export in 7 of 7 runs. C2 FAIL: the shortlist search kept 48.6 to 73.2% of the spectra the full search identified (median 61.3%, pooled 60.9%; criterion at least 80% in every run, reached in none). G1 PASS: 2.03 to 3.91 times as fast (median 3.38). G2 FAIL: entrapment FDP 1.27% pooled (limit 1.5%), but 2.09% in one run (limit 2.0%). Most of the loss came from the exported parameters, not from the shortlist: the exported parameters on the full proteome kept 46 to 82%, the shortlist alone 81 to 95%. Since this test the export writes MSFragger's own `isotope_error 0/1/2/3` unless `-search_isotope_errors` is given: on the two development runs the kept share rose from 47.5 to 72.2% (PXD003531) and from 47.3 to 56.3% (PXD014764) at unchanged speed, entrapment FDP under 1%. After 1.13.1 the export also writes MSFragger's 2 missed cleavages, 20 ppm precursor window and variable protein N-terminal acetylation; on nine development runs (the two above and the seven of this test, now spent) the kept share is 0.678 to 0.915 with them (mean 0.831), and 0.888 or more in every run (mean 0.935) with `-shortlist_gapped -recon_min_length 6 -shortlist_max_evalue 10 -recon_missed_cleavages 2` added, entrapment FDP at most 1.43% per run. Second held-out test (10 runs from 10 new PRIDE projects, PREREG-msfragger2.md on `post1131/msfragger-heldout2`, scored once on 2026-11-11; criteria of the first test), export defaults with that recipe, unedited: **PASS**. MSFragger ran in 10 of 10 runs; in the 9 evaluable runs the kept share is 83.3 to 97.6% (median 93.4%), the search 1.64 to 4.72 times as fast (median 2.05), entrapment FDP 1.07% pooled and at most 1.88% per run (limit 2.0%; one more entrapment hit in that run would exceed it). One run had 10 identifications in the full search and is not evaluable. The test covers the recipe and the export defaults together; with the default shortlist (informational) the kept share is 52.6 to 94.6%, below 80% in 5 of 9 runs, so the recipe is needed; since then it is the default under `-search_engine msfragger` with the tryptic shortlist (each value unless given). Third held-out test (8 runs from 8 new PRIDE projects, PREREG-exactonly.md on `acc114/exactonly`, scored once on 2026-11-13; FASTag 1.13.4, 12 threads; same criteria), this default as the secondary arm: **FAIL**. Kept share 0.530 to 0.972 (median 0.937), below 0.80 in PXD003252 (0.530); 2.12 to 3.21 times as fast (median 2.57); entrapment FDP 1.02% pooled, but 2.12% in PXD045654 (17 entrapment hits among 1,603 PSMs; limit 2.0%). The default stays, but it is not validated: it passed one held-out test and failed the next. Experimental (doc/SHORTLIST.md) |
 | 1.13.3 `-shortlist_exact_only` (`acc114/exactonly`) | **FAIL** | Primary arm of the third MSFragger test above: the msfragger default with gapped placement off. Kept share 0.503 to 0.963 (median 0.916), below 0.80 in PXD003252 (0.503) and PXD014823 (0.732); 2.17 to 3.47 times as fast (median 3.06); entrapment FDP 1.04% pooled, at most 1.13% per run. Removed in 1.14 |
 | 1.15 candidate: `calibrate_mass 2` in the MSFragger export (`acc115/msfcalib`) | **FAIL** (one criterion: P3) | 10 runs, 9 evaluable, against the 1.14.0 export (`calibrate_mass 0`). Only P3 failed: the calibrated shortlist search was not faster than the full search in 2 of 9 runs (speed-up 0.947 and 0.974; median 1.108), because calibration about doubles MSFragger's time on the shortlist. The kept share was higher in 9 of 9 runs (median +0.025, lowest 0.919); entrapment FDP 1.10% pooled, at most 1.28%. The export keeps `calibrate_mass 0` |
-| #2 `-complement_rule both` | **INCONCLUSIVE** | By rule 5: the truth of one Astral run (PXD074582) has 0 PSMs at 1% FDR. On the other runs endpoints (i)-(iii) fail descriptively. Default stays `same_charge` |
+| #2 `-complement_rule both` | **INCONCLUSIVE** | By rule 5: the truth of one Astral run (PXD074582) has 0 PSMs at 1% FDR. On the other runs endpoints (i)-(iii) fail descriptively. Default stays `same_charge`; the option was removed in 1.21 |
 | 1.13 `-complement_tolerance_unit auto` | **FAIL** (first estimator); second test, revised estimator: **INCONCLUSIVE**; third test: **PASS** (validated) | First test: on the #2 design (`acceptance/1.13`, PREREG-compltol.md; 11 runs): ion trap at 0.5 Da +2.1 to +5.1 points rank-1 correct in every powered 2+/3+ cell, pooled L3 gain +3.05 points (ii PASS), timsTOF 4+ and time (ratio 1.027) PASS; but three Astral cells fail non-inferiority (L5 2+ -0.50 points; two 4+ cells by their bound). Measured with the first estimator (c5f96b5), whose window varied with the cell; the second test used the current cell-independent median/MAD estimator with `-complement_tolerance` as its lower bound. Second test (`acc113r/compltol`, PREREG-compltol-heldout2.md; 8 new runs: Astral 2, ion trap 3, Q Exactive 3): no criterion failed. Non-inferiority: 44 of 54 cells pass, 0 fail, 10 are uninformative (all ion trap; four of them 3+ cells, which block a PASS). Ion-trap gain at L3 +1.07 points rank-1 correct (95% interval 0.87-1.27; PASS); timsTOF not tested; run time ratio 1.010 (PASS). On all five high-resolution files the window in force was 0.02 Da, so `auto` equals the default there. Limits: one Astral project, three ion-trap files, all at 0.5 Da. Third test (`acc114/compltol3`, PREREG-compltol-heldout3.md; FASTag 1.13.4; 7 new runs: ion trap 3, older Orbitrap 1, timsTOF 3): **PASS**. Non-inferiority: 50 of 54 cells pass, 0 fail, 4 uninformative (all ion trap 4+; every 2+ and 3+ cell passes). Ion-trap gain at L3 +3.31 points rank-1 correct (95% interval 2.98-3.65); timsTOF 18 of 18 cells pass; run time ratio 1.028 (limit 1.03); one window per file, never below 0.02 Da; the one high-resolution file whose window widened (timsTOF, 0.0563 Da) passes 18 of 18 cells. The ion-trap gain comes from two files (doc/COMPLEMENT-TOLERANCE.md). Validated; the default stays `Da` |
 | #7 raw-DIA check (`-acquisition_check`), release test E7-03 (`acceptance/1.13`) | **FAIL** | 8 of 202 files that had to pass were refused (upper 95% bound 7.0%), all from Astral projects labelled DDA. Raw diaPASEF and Astral DIA were refused 12/12 each, Orbitrap DIA 7/12 and SWATH 10/12 (criterion >= 90%); pseudo-DDA passed 37/37. Default stays `refuse`; override a wrong refusal with `warn` or `off` (see Raw DIA input is refused) |
 | #7 raw-DIA check, revised rule (closed window set, default charge), held-out test acqcheck2 (`acc113r/acqcheck`) | **PASS** | 98 fresh public Thermo files, truth per file from scan filters and isolation windows. Refused: 0 of 58 non-DIA files (criterion 0), 35 of 37 DIA files (criterion >= 90%; the 1.12 rule 19 of 37). Misses: one DIA run with mixed charges (warned) and one non-dependent run with 5384 windows of 2 Th. No Astral, timsTOF or SCIEX file in the sample |

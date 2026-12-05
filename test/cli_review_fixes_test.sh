@@ -6,12 +6,12 @@
 #   G2  NaN or inf in ANY floating-point option is refused (exit 6), from the CTD's list
 #   G3  -isotope_error 0 1 on ion-trap MS2 tagged at -fragment_tolerance_itms 0.5 Da is refused
 #   G4  an explicit -complement_tolerance_unit auto gives the default's tags and ion-trap window
-#   G6  -qc_psm_* with an .mzQC -qc_out warns that it is ignored
+#   G6  -qc_psm_calibration with an .mzQC -qc_out warns that it is ignored
 #   G7  -stream with -subsample_spectra or -subsample_fraction is refused
 #   G8  -probe_input with -data_paths is refused
-#   G9  -fragment_tolerance_itms with -tolerance_by_analyzer off, -massgap_* without -massgap_out warn
+#   G9  -fragment_tolerance_itms with -tolerance_by_analyzer off warns
 #   G10 -tag_length given at its default beside -tag_lengths warns
-#   G12 the help of -delta_out, -massgap_out, -recon_loc_detail, -complement_probe
+#   G12 the help of -delta_out, -massgap_out, -recon_loc_detail
 #   G13 the shortlist recipe's log line says what an INI value equal to the default does
 #   G14 -params_out writes the parameters in force; -ini <it> repeats the tags (also a
 #       recipe run with -tag_length given at its default), and the default -out is unchanged
@@ -35,7 +35,7 @@ fail() { echo "FAIL: $*" >&2; nfail=$((nfail + 1)); }
 run() { "$BIN" -threads 2 -no_progress "$@" >"$TMP/stdout" 2>"$TMP/stderr"; }
 
 # ---- G1 ----
-cp "$SRC/data/digest/psm_calibration.tsv" "$TMP/cal.tsv"
+printf '# version: test\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\nITMS\t0.5\t0.1\t2\t0\n' > "$TMP/cal.tsv"
 before=$(cksum <"$TMP/cal.tsv")
 run -in "$IN" -out "$TMP/g1.tsv" -qc_out "$TMP/cal.tsv" -qc_psm_calibration "$TMP/cal.tsv" \
   && fail "G1: -qc_out equal to -qc_psm_calibration ran (exit 0)"
@@ -59,7 +59,8 @@ done
 
 # ---- G2 ----
 doubles=$(grep 'type="double"' "$TMP/all.ini" | grep -v 'Removed in 1.14' | sed 's/.*name="\([^"]*\)".*/\1/')
-[ "$(echo "$doubles" | wc -w)" -ge 30 ] || fail "G2: only $(echo "$doubles" | wc -w) double options found in -write_ini"
+# (1.21 made 30 thresholds constants: 16 double options are left.)
+[ "$(echo "$doubles" | wc -w)" -ge 12 ] || fail "G2: only $(echo "$doubles" | wc -w) double options found in -write_ini"
 for opt in $doubles; do
   for bad in nan inf; do
     run -in "$IN" -out "$TMP/g2.tsv" "-$opt" "$bad"
@@ -87,12 +88,11 @@ cmp -s "$TMP/g4d.win" "$TMP/g4a.win" || fail "G4: -complement_tolerance_unit aut
 grep -q "(given)" "$TMP/g4a.win" && fail "G4: the ion-trap window is still 'given' under auto"
 
 # ---- G6 ----
-for o in -qc_psm_estimate -qc_psm_estimate_v2; do
-  run -in "$IN" -out "$TMP/g6.tsv" -qc_out "$TMP/g6.mzQC" "$o" || fail "G6: $o with .mzQC failed"
-  grep -q -- "${o#-} is only read for -qc_out with a .tsv report" "$TMP/stderr" || fail "G6: $o with .mzQC is silent"
-done
-run -in "$IN" -out "$TMP/g6b.tsv" -qc_out "$TMP/g6b.qc.tsv" -qc_psm_estimate || fail "G6: TSV run failed"
-grep -q "qc_psm_estimate is only read" "$TMP/stderr" && fail "G6: warned with a .tsv -qc_out"
+# (1.21: -qc_psm_estimate and -qc_psm_estimate_v2 were removed; removed_options_cli_test checks the refusal.)
+run -in "$IN" -out "$TMP/g6.tsv" -qc_out "$TMP/g6.mzQC" -qc_psm_calibration "$TMP/cal.tsv" || fail "G6: -qc_psm_calibration with .mzQC failed"
+grep -q -- "qc_psm_calibration is only read for -qc_out with a .tsv report" "$TMP/stderr" || fail "G6: -qc_psm_calibration with .mzQC is silent"
+run -in "$IN" -out "$TMP/g6b.tsv" -qc_out "$TMP/g6b.qc.tsv" -qc_psm_calibration "$TMP/cal.tsv" || fail "G6: TSV run failed"
+grep -q "qc_psm_calibration is only read" "$TMP/stderr" && fail "G6: warned with a .tsv -qc_out"
 
 # ---- G7 ----
 for o in "-subsample_spectra 1" "-subsample_fraction 0.5"; do
@@ -108,8 +108,7 @@ grep -q "separate modes" "$TMP/stderr" || fail "G8: no 'separate modes' message"
 # ---- G9 ----
 run -in "$IN" -out "$TMP/g9.tsv" -tolerance_by_analyzer off -fragment_tolerance_itms 0.1 || fail "G9: run failed"
 grep -q "fragment_tolerance_itms is only read for -tolerance_by_analyzer on" "$TMP/stderr" || fail "G9: -fragment_tolerance_itms silent"
-run -in "$IN" -out "$TMP/g9b.tsv" -massgap_min_spectra 1 || fail "G9: massgap run failed"
-grep -q "massgap_min_spectra is only read for -massgap_out" "$TMP/stderr" || fail "G9: -massgap_min_spectra silent"
+# (1.21: -massgap_min_spectra, whose warning was checked here, is a constant.)
 
 # ---- G10 ----
 run -in "$IN" -out "$TMP/g10.tsv" -tag_length 3 -tag_lengths 4 || fail "G10: run failed"
@@ -121,7 +120,7 @@ for opt in delta_out massgap_out; do
   grep -E "^ +-$opt " "$TMP/help" | grep -q "shortlist_out" || fail "G12: -$opt help still says only -recon_out"
 done
 grep -E "^ +-recon_loc_detail " "$TMP/help" | grep -q "pep_start" || fail "G12: -recon_loc_detail help lacks pep_start"
-grep -E "^ +-complement_probe " "$TMP/help" | grep -q "tolerance_by_analyzer" || fail "G12: -complement_probe help lacks the ion-trap probe"
+# (1.21: -complement_probe, whose help was checked here, is a constant.)
 
 # ---- G13 ----
 run -in "$IN" -out "$TMP/g13.tsv" -recon_fasta "$DB" -shortlist_out "$TMP/g13.sl.tsv" -tag_length 3 || fail "G13: run failed"

@@ -51,6 +51,47 @@ namespace FASTag::Cli
   inline constexpr const char* COMPLEMENT_TOLERANCE_UNIT = "Da";  ///< -complement_tolerance_unit
   inline constexpr bool COMPLEMENT_MIDP = false;  ///< -complement_midp is a flag, off
 
+  /// 1.21: options made constants (owner decision Q4; output/cli-review PROPOSAL D1-D6, B6-B10). Each keeps
+  /// the value it had as an option's default, so no run changes; a command line or INI that gives one stops
+  /// with exit 6 (data/cli/removed-options.tsv). The -out_spectra provenance writes the frozen ones literally
+  /// (TOPPFASTag::frozenProvenanceValue_).
+  namespace Fixed
+  {
+    // D1: -massgap_out
+    inline constexpr double MASSGAP_WINDOW = 0.02;     ///< Da, ppm run (was -massgap_window)
+    inline constexpr double MASSGAP_WINDOW_DA = 0.5;   ///< Da, Da run (was -massgap_window_da)
+    inline constexpr int MASSGAP_MIN_SPECTRA = 20;     ///< was -massgap_min_spectra
+    inline constexpr double MASSGAP_MIN_SHARE = 0.005; ///< was -massgap_min_share
+    inline constexpr int MASSGAP_MIN_BIN = 2;          ///< was -massgap_min_bin
+    inline constexpr int MASSGAP_MAX_MODS = 3;         ///< was -massgap_max_mods
+    inline constexpr int MASSGAP_TOP = 5;              ///< was -massgap_top
+    inline constexpr double MASSGAP_SILAC_SHARE = 0.08;///< was -massgap_silac_share
+    inline constexpr int MASSGAP_SILAC_MIN = 500;      ///< was -massgap_silac_min
+    // D2: -digest_out, -label_out
+    inline constexpr int DIGEST_TAG_MIN = 100;             ///< was -digest_tag_min
+    inline constexpr double DIGEST_WINDOW = 0.008;         ///< Da, was -digest_window
+    inline constexpr double DIGEST_BACKGROUND_SHARE = 0.05;///< was -digest_background_share
+    inline constexpr int DIGEST_SILAC_MIN = 50;            ///< was -digest_silac_min
+    // D3: -alkylation_out
+    inline constexpr int ALKYLATION_MIN_SPECTRA = 10;      ///< was -alkylation_min_spectra
+    inline constexpr double ALKYLATION_MIN_SHARE = 0.6;    ///< was -alkylation_min_share
+    inline constexpr double ALKYLATION_WINDOW = 0.0;       ///< 0 = by run tolerance; was -alkylation_window
+    // D4: estimator margins and probe sizes
+    inline constexpr int COMPLEMENT_PROBE = 500;           ///< was -complement_probe
+    // (-charge_infer_margin and -check_header_margin: FASTag::Hyp::INFER_MARGIN_DEFAULT, HEADER_MARGIN_DEFAULT)
+    // D5: -species
+    inline constexpr double SPECIES_MAX_KMER_SHARE = 1.0;  ///< identity; was -species_max_kmer_share
+    inline constexpr double SPECIES_MIN_MARGIN = 0.0;      ///< identity; was -species_min_margin
+    inline constexpr int SPECIES_CALL_MIN_UNITS = 200;     ///< was -species_call_min_units
+    inline constexpr int SPECIES_CALL_DECOYS = 5;          ///< was -species_call_decoys
+    inline constexpr double SPECIES_PI0 = 1.0;             ///< Benjamini-Hochberg; was -species_pi0
+    // D6: -delta_out interpretation windows
+    inline constexpr double DELTA_NAME_TOLERANCE = 10.0;   ///< ppm, was -delta_name_tolerance (_unit ppm)
+    inline constexpr double DELTA_ISOBAR_TOLERANCE = 0.001;///< Da, was -delta_isobar_tolerance
+    inline constexpr double DELTA_GROUP = 0.004;           ///< Da, was -delta_group
+    inline constexpr double RECON_SUB_TOLERANCE = 5.0;     ///< ppm, was -recon_sub_tolerance (_unit ppm)
+  }
+
   /**
     @brief Converts a -complement_rule value to the library's rule.
     @param[in] s "precursor", "both" or "same_charge"

@@ -7,7 +7,7 @@
 #     its summary); off writes no check row and no summary line;
 #   - warn writes one -check_header_out row per header-charged spectrum, the
 #     summary line, and the check rows of the census summary; on the wrong
-#     copy (default margin 6) it calls a disagreement on at least 10 of the
+#     copy (margin 6) it calls a disagreement on at least 10 of the
 #     42 wrong headers (10 measured) and on at most 2 of the 97 right ones
 #     (2 measured), at most 3 of 139 on the right copy, and every disagreement on a wrong
 #     header calls a charge above 2;
@@ -16,8 +16,6 @@
 #     not selected); the header rows equal warn's (E-values doubled, so a
 #     subset, on a flagged spectrum); on the
 #     right copy it adds rows to no more spectra than warn flags there;
-#   - a smaller -check_header_margin (2) calls every disagreement of the
-#     default and at least as many;
 #   - warn and both write the same bytes at 1, 3 and 8 threads;
 #   - refusals: an unknown mode, -stream, -dump_spectrum with both; the
 #     ignored-option warning for -check_header_out without the check.
@@ -63,7 +61,7 @@ FC=16; VC=17; TC=18
 # ---- off and warn leave every output as it was ------------------------------
 for in in right wrong; do
   full "$TMP/${in}_absent" "$TMP/$in.mgf" -threads 2
-  full "$TMP/${in}_off" "$TMP/$in.mgf" -threads 2 -check_header_charge off -check_header_margin 6
+  full "$TMP/${in}_off" "$TMP/$in.mgf" -threads 2 -check_header_charge off
   full "$TMP/${in}_warn" "$TMP/$in.mgf" -threads 2 -check_header_charge warn -check_header_out "$TMP/${in}_warn/hc.tsv"
   for x in "${OUTS[@]}"; do
     [ -s "$TMP/${in}_absent/t.$x" ] || fail "$in: no t.$x"
@@ -175,16 +173,7 @@ full "$TMP/right_both" "$TMP/right.mgf" -threads 2 -check_header_charge both
 nr=$(awk -F'\t' 'NR > 1 && $14 == "check_call" { print $1 }' "$TMP/right_both/t.tsv" | sort -u | wc -l | tr -d ' ')
 [ "$nr" -le "$right_dis" ] || fail "both added rows to $nr spectra of the right copy, warn flagged $right_dis"
 
-# ---- margin --------------------------------------------------------------------
-"$BIN" -in "$TMP/wrong.mgf" -out "$TMP/m2.tsv" "${COMMON[@]}" -check_header_charge warn -check_header_margin 2 \
-  -check_header_out "$TMP/m2.hc.tsv" -threads 2 > "$TMP/m2.log" 2>&1 || { cat "$TMP/m2.log" >&2; fail "margin 2 failed"; }
-n2=$(awk -F'\t' -v V=$VC 'NR > 1 && $V == "disagree"' "$TMP/m2.hc.tsv" | wc -l | tr -d ' ')
-n6=$(awk -F'\t' -v V=$VC 'NR > 1 && $V == "disagree"' "$H" | wc -l | tr -d ' ')
-[ "$n6" -le "$n2" ] || fail "the default margin called more disagreements ($n6) than margin 2 ($n2)"
-awk -F'\t' -v V=$VC 'NR == FNR { if (FNR > 1 && $V == "disagree") d[$1] = 1; next }
-            FNR > 1 && $V == "disagree" && !($1 in d) { bad++ } END { exit bad > 0 }' "$TMP/m2.hc.tsv" "$H" \
-  || fail "the default margin called a disagreement margin 2 did not"
-echo "header_charge_cli_test: margin 2 calls $n2 disagreements, the default $n6"
+# (1.21: -check_header_margin is a constant; the margin case was removed.)
 
 # ---- threads -------------------------------------------------------------------
 for m in warn both; do

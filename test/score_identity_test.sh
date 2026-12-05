@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Scoring identity (1.16.5 scoring speedups): every output of this build equals
 # that of a FASTag build without them, at full precision (FASTAG_FULL_PRECISION=1),
-# at 1 and 8 threads, over the paths the speedups touch: gap spellings at Da and
-# ppm, no E-value cutoff (-max_evalue 0, the direct path), the raw cutoff exactly
-# at, one ulp below and one ulp above a gapped tag's raw E with a gap penalty
-# above 1, precursor-hypothesis multiplicity (-isotope_error, -unknown_charge
-# enumerate on an uncharged MGF, -check_header_charge both), several seed
-# lengths, c/z reading with -complement_rule both and mid-p, no deisotoping and
-# no window quota, extension with -diversity and -res_conf, the TMT filters,
-# the alkylation shadow pass, census and QC, mzPeak input, and (through
+# at 1 and 8 threads, over the paths the speedups touch: gap spellings at ppm
+# (a Da tolerance has no gap edges), no E-value cutoff (-max_evalue 0, the direct
+# path), the raw cutoff exactly at, one ulp below and one ulp above a gapped
+# tag's raw E with a gap penalty above 1, precursor-hypothesis multiplicity
+# (-isotope_error, -unknown_charge enumerate on an uncharged MGF,
+# -check_header_charge both), several seed lengths, c/z reading, no
+# deisotoping and no window quota, extension with -res_conf, the alkylation
+# shadow pass, census and QC, mzPeak input, and (through
 # tools/baseline_identity.sh's default cases) the recon, digest, label,
 # mass-gap, glyco, mzIdentML/idXML/mzTab, ProForma and spectra outputs.
 # Inputs: the E. coli fixture (ITMS MS2: tagged at 0.5 Da by analyzer whatever
@@ -59,10 +59,9 @@ H="$SRC/tools/baseline_identity.sh"
 export FASTAG_PYTHON="$PY"
 MZ="$FIX/Ecoli_MS2_small.mzML"
 DA="-fragment_tolerance 0.5 -fragment_tolerance_unit Da"
-# The gap-penalty and cutoff cases need gapped rows at Da: a baseline with -gaps_da (1.16.6 or later, off by
-# default) runs them, like the candidate, at -gaps_da on; an older one has gaps at Da anyway (#178).
-GAPS=""
-"$BASE" --helphelp 2>&1 | tr -d '\r' | grep -qE '^ +-gaps_da ' && GAPS="-gaps_da on"
+# 1.21: the options removed in 1.21 (-complement_rule, -complement_midp, -diversity, the TMT filters, -gaps_da)
+# are gone from the cases; both binaries run the same remaining options. A Da tolerance has no gap edges (the
+# baseline's -gaps_da defaults to off), so the cutoff cases read the gapped rows of the ppm fixture.
 rc=0
 LABELS=""
 fail_now() { echo "FAIL: $*" >&2; rc=1; }
@@ -79,17 +78,16 @@ HIRES="$FIX/compltol_hires.mgf"            # high-resolution MS2 without analyze
 run da-census      "$ITMS"  plain "$DA -census -qc_out qc.tsv"
 run itms-census    "$ITMS"  plain "-census -qc_out qc.tsv"
 run ppm-census     "$HIRES" plain "-census -qc_out qc.tsv"
-run da-nocut       "$ITMS"  plain "$DA $GAPS -max_evalue 0 -max_tags 0 -gap_penalty 7"
+run da-nocut       "$ITMS"  plain "$DA -max_evalue 0 -max_tags 0 -gap_penalty 7"
 run itms-nocut     "$ITMS"  plain "-max_evalue 0 -max_tags 0"
 run ppm-nocut      "$HIRES" plain "-max_evalue 0 -max_tags 0 -gap_penalty 7"
 # 1.20.1 (G3): -isotope_error other than 0 is refused on ion-trap MS2 tagged at 0.5 Da, so this case tags them at 0.04 Da.
-run itms-hyp       "$ITMS"  plain "-fragment_tolerance_itms 0.04 -tag_lengths 3 4 -isotope_error 0 1 -check_header_charge both -complement_rule both -complement_midp -census -qc_out qc.tsv"
-run ppm-hyp        "$HIRES" plain "-tag_lengths 3 4 -isotope_error 0 1 -complement_rule both -complement_midp -census -qc_out qc.tsv"
-run noz-enumerate  "$FIX/prm_noz_like.mgf" plain "-unknown_charge enumerate -isotope_error 0 1 -tag_lengths 3 4 -complement_rule both -complement_midp"
-run da-cz          "$ITMS"  plain "$DA -ion_series cz -complement_rule both -complement_midp"
-run da-peaks       "$ITMS"  plain "$DA -no_deisotope -peaks_per_window 0 -max_peaks 200 -extension 3 -diversity -res_conf"
-run tmt-on         "$ITMS"  plain "-tmt_pseudo_filter on -tmt_reporter_filter"
-run ppm-tmt-auto   "$HIRES" plain "-tmt_pseudo_filter auto"
+run itms-hyp       "$ITMS"  plain "-fragment_tolerance_itms 0.04 -tag_lengths 3 4 -isotope_error 0 1 -check_header_charge both -census -qc_out qc.tsv"
+run ppm-hyp        "$HIRES" plain "-tag_lengths 3 4 -isotope_error 0 1 -census -qc_out qc.tsv"
+run noz-enumerate  "$FIX/prm_noz_like.mgf" plain "-unknown_charge enumerate -isotope_error 0 1 -tag_lengths 3 4"
+run da-cz          "$ITMS"  plain "$DA -ion_series cz"
+run da-peaks       "$ITMS"  plain "$DA -no_deisotope -peaks_per_window 0 -max_peaks 200 -extension 3 -res_conf"
+# (1.21: -tmt_pseudo_filter and -tmt_reporter_filter were removed; their cases are gone.)
 run da-alk         "$ITMS"  plain "$DA -alkylation_out alk.tsv"
 run da-nocut-alk   "$ITMS"  plain "$DA -max_evalue 0 -alkylation_out alk.tsv"
 # 1.21 CI gate: the defaults, and each app workflow's argument set (the gui_ref cases of test/spec/matrix.json,
@@ -116,15 +114,15 @@ if [ "$SCOPE" = scoring ] && [ -n "${FASTAG_SCORE_HYBRID_IN:-}${FASTAG_SCORE_ORB
   unset FASTAG_SCORE_HYBRID_IN FASTAG_SCORE_ORBITRAP_IN
 fi
 if [ -n "${FASTAG_SCORE_HYBRID_IN:-}" ]; then
-  run hybrid-auto  "$FASTAG_SCORE_HYBRID_IN" plain "-ion_series auto -ion_series_hybrid both -complement_rule both -complement_midp -census -qc_out qc.tsv"
+  run hybrid-auto  "$FASTAG_SCORE_HYBRID_IN" plain "-ion_series auto -ion_series_hybrid both -census -qc_out qc.tsv"
 fi
 if [ -n "${FASTAG_SCORE_ORBITRAP_IN:-}" ]; then
   run orbitrap-ppm "$FASTAG_SCORE_ORBITRAP_IN" plain "-census -qc_out qc.tsv"
   run orbitrap-nocut "$FASTAG_SCORE_ORBITRAP_IN" plain "-max_evalue 0"
 fi
-# The raw cutoff at, one ulp below and one ulp above the raw E of a gapped row.
+# The raw cutoff at, one ulp below and one ulp above the raw E of a gapped row (at ppm: Da has no gaps).
 mkdir -p "$TMP/probe"
-FASTAG_FULL_PRECISION=1 "$BASE" -in "$MZ" -out "$TMP/probe/t.tsv" $DA $GAPS -gap_penalty 7 -max_tags 0 -no_progress \
+FASTAG_FULL_PRECISION=1 "$BASE" -in "$HIRES" -out "$TMP/probe/t.tsv" -gap_penalty 7 -max_tags 0 -no_progress \
   > "$TMP/probe/log" 2>&1 || { echo "FAIL: cutoff probe" >&2; exit 1; }
 CUTS=$("$PY" - "$TMP/probe/t.tsv" <<'PYEOF'
 import csv, math, sys
@@ -138,7 +136,7 @@ PYEOF
 ) || { echo "FAIL: no gapped row in the cutoff probe" >&2; exit 1; }
 i=0
 for c in $CUTS; do
-  i=$((i + 1)); run "da-cut$i" "$MZ" plain "$DA $GAPS -gap_penalty 7 -max_evalue $c -max_tags 0"
+  i=$((i + 1)); run "ppm-cut$i" "$HIRES" plain "-gap_penalty 7 -max_evalue $c -max_tags 0"
 done
 [ "$i" = 3 ] || fail_now "expected 3 cutoff cases, got $i"
 if [ "$SCOPE" = all ]; then

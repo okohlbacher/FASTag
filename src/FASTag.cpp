@@ -298,8 +298,31 @@ bool TOPPFASTag::frozenProvenanceValue_(const std::string& name, DataValue& valu
 {
   // 1.21: options of the frozen list that are no longer registered, with the
   // value 1.20 wrote for them (each was without effect or is now fixed).
-  if (name == "mzpeak_read_memory") { value = DataValue(0); return true; }
-  return false;
+  namespace X = FASTag::Cli::Fixed;
+  static const std::map<std::string, DataValue> frozen = {
+      {"mzpeak_read_memory", DataValue(0)},
+      {"diversity", DataValue("false")},  // a flag's Param value
+      {"species_evidence", DataValue("best")},
+      {"species_max_kmer_share", DataValue(X::SPECIES_MAX_KMER_SHARE)},
+      {"species_min_margin", DataValue(X::SPECIES_MIN_MARGIN)},
+      {"digest_tag_min", DataValue(X::DIGEST_TAG_MIN)},
+      {"digest_window", DataValue(X::DIGEST_WINDOW)},
+      {"digest_background_share", DataValue(X::DIGEST_BACKGROUND_SHARE)},
+      {"digest_silac_min", DataValue(X::DIGEST_SILAC_MIN)},
+      {"massgap_window", DataValue(X::MASSGAP_WINDOW)},
+      {"massgap_window_da", DataValue(X::MASSGAP_WINDOW_DA)},
+      {"massgap_min_spectra", DataValue(X::MASSGAP_MIN_SPECTRA)},
+      {"massgap_min_share", DataValue(X::MASSGAP_MIN_SHARE)},
+      {"massgap_min_bin", DataValue(X::MASSGAP_MIN_BIN)},
+      {"massgap_max_mods", DataValue(X::MASSGAP_MAX_MODS)},
+      {"massgap_top", DataValue(X::MASSGAP_TOP)},
+      {"massgap_silac_share", DataValue(X::MASSGAP_SILAC_SHARE)},
+      {"massgap_silac_min", DataValue(X::MASSGAP_SILAC_MIN)},
+  };
+  const auto it = frozen.find(name);
+  if (it == frozen.end()) return false;
+  value = it->second;
+  return true;
 }
 
 DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
@@ -378,7 +401,6 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
       p.setMetaValue("complement_tolerance (auto) measured", compl_auto_rec_.measured);
     p.setMetaValue("complement_tolerance (auto) probe", compl_auto_rec_.probe);
   }
-  if (!tmt_filter_rec_.empty()) p.setMetaValue("tmt_pseudo_filter resolved", tmt_filter_rec_);
   return p;
 }
 
@@ -712,11 +734,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"unknown_charge", nullptr},
         {"charge_min", nullptr},
         {"charge_max", nullptr},
-        {"charge_infer_margin", nullptr},
         {"isotope_error", nullptr},
-        {"complement_probe", nullptr},
         {"check_header_charge", nullptr},
-        {"check_header_margin", nullptr},
         {"check_header_out", nullptr},
         // ---- 1.12 A: -stream refusals ----
         {"shortlist_out", nullptr},
@@ -727,7 +746,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"species_call", "-stream cannot be combined with -species_call."},
         {"species_orientation", nullptr},
         {"alkylation_out", nullptr},
-        {"alkylation_tags_out", nullptr},  // 1.13 #22
         // ---- 1.12 F: -stream refusals ----
         {"census", nullptr},
         {"census_out", nullptr},
@@ -761,11 +779,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (getStringOption_("complement_tolerance_unit") == "auto")
     {
       OPENMS_LOG_ERROR << "-stream cannot be combined with -complement_tolerance_unit auto." << std::endl;
-      return ILLEGAL_PARAMETERS;
-    }
-    if (getStringOption_("tmt_pseudo_filter") == "auto")
-    {
-      OPENMS_LOG_ERROR << "-stream cannot be combined with -tmt_pseudo_filter auto; use on only for known TMT6/10 input." << std::endl;
       return ILLEGAL_PARAMETERS;
     }
     for (const StreamRefusal& r : stream_refusals)
@@ -847,11 +860,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       OPENMS_LOG_ERROR << "-species_call_params: " << perr << std::endl;
       return ILLEGAL_PARAMETERS;
     }
-    if (species_call_params.decoys > 0 && species_call_params.decoys != getIntOption_("species_call_decoys"))
+    if (species_call_params.decoys > 0 && species_call_params.decoys != FASTag::Cli::Fixed::SPECIES_CALL_DECOYS)
       OPENMS_LOG_WARN << "-species_call: the parameters in " << species_call_params_path
                       << " specify " << species_call_params.decoys
-                      << " decoy replicates; this run uses -species_call_decoys "
-                      << getIntOption_("species_call_decoys") << "." << std::endl;
+                      << " decoy replicates; this run uses "
+                      << FASTag::Cli::Fixed::SPECIES_CALL_DECOYS << "." << std::endl;
   }
   // 1.12 #10: no analytic background follows from the orientation rule, so
   // the analytic log_pvalue and qvalue (forward index background) are
@@ -870,37 +883,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // The CLI's defaults (src/CliParam.h), then every option over them; the
   // modifications are resolved from the options below.
   FASTag::Param p = FASTag::cliDefaultParam(/*resolve_mods=*/false);
-  const std::string tmt_mode = getStringOption_("tmt_pseudo_filter");
-  p.tmt_pseudo_filter = tmt_mode == "on";
-  p.tmt_reporter_filter = getFlag_("tmt_reporter_filter");
-  if (p.tmt_reporter_filter && tmt_mode == "off")
-  {
-    OPENMS_LOG_ERROR << "-tmt_reporter_filter requires -tmt_pseudo_filter auto or on." << std::endl;
-    return ILLEGAL_PARAMETERS;
-  }
-  if (tmt_mode == "on")
-  {
-    tmt_filter_rec_ = "on; forced_TMT6_10; reporters=" + std::string(p.tmt_reporter_filter ? "on" : "off");
-    std::cerr << "TMT pseudo-filter: " << tmt_filter_rec_ << std::endl;
-  }
+  // 1.21: -tmt_pseudo_filter and -tmt_reporter_filter were removed (never held-out tested); both off.
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
   p.extension_da_stop = getStringOption_("extension_da_stop") == "on";
   p.max_gaps = getIntOption_("gaps");
-  p.gaps_da = getStringOption_("gaps_da") == "on";
-  p.gap_groups = getStringOption_("gap_groups") == "on";
+    p.gap_groups = getStringOption_("gap_groups") == "on";
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");
   p.frag_tol = getDoubleOption_("fragment_tolerance");
   p.tol_ppm = getStringOption_("fragment_tolerance_unit") == "ppm";
   p.max_peak_count = static_cast<size_t>(getIntOption_("max_peaks"));
   p.max_tag_count = getIntOption_("max_tags");
-  p.diversity = getFlag_("diversity");
-  p.per_residue_conf = getFlag_("res_conf");
+    p.per_residue_conf = getFlag_("res_conf");
   p.max_evalue = getDoubleOption_("max_evalue");
   p.gap_penalty = getDoubleOption_("gap_penalty");
-  p.complement_rule = FASTag::Cli::complementRuleFromString(getStringOption_("complement_rule"));
-  // 1.15.5 (PREREG-lowres-defaults, change A): with the fragment tolerance in
+    // 1.15.5 (PREREG-lowres-defaults, change A): with the fragment tolerance in
   // Da and no complement option given, the complement window is measured on
   // the run (auto) instead of the 0.02 Da default; not under -stream (the
   // probe needs random access) nor for mzPeak input (read in one pass; see
@@ -915,19 +913,18 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                                       getDoubleOption_("complement_tol_factor"),
                                       compl_auto_by_unit_ ? std::string("auto")
                                                           : getStringOption_("complement_tolerance_unit"));
-  p.complement_midp = getFlag_("complement_midp");
-  // 1.12 #6: the precursor hypotheses; at the defaults (assume2, isotope 0)
+    // 1.12 #6: the precursor hypotheses; at the defaults (assume2, isotope 0)
   // hyp_on is false and the tagging loop runs exactly as in 1.11.
   FASTag::Hyp::HypParam hyp_param;
   FASTag::Hyp::parseMode(getStringOption_("unknown_charge"), hyp_param.mode);
   hyp_param.charge_min = getIntOption_("charge_min");
   hyp_param.charge_max = getIntOption_("charge_max");
-  hyp_param.infer_margin = getDoubleOption_("charge_infer_margin");
+  hyp_param.infer_margin = FASTag::Hyp::INFER_MARGIN_DEFAULT;
   hyp_param.isotope_errors.clear();
   for (const Int k : getIntList_("isotope_error")) hyp_param.isotope_errors.push_back(k);
   // 1.13 (backlog #14): -check_header_charge; off leaves every output as before.
   FASTag::Hyp::parseHeaderCheck(getStringOption_("check_header_charge"), hyp_param.header_check);
-  hyp_param.header_margin = getDoubleOption_("check_header_margin");
+  hyp_param.header_margin = FASTag::Hyp::HEADER_MARGIN_DEFAULT;
   const bool hdr_check_on = hyp_param.header_check != FASTag::Hyp::HeaderCheck::OFF;
   const std::string check_header_out = getStringOption_("check_header_out");
   if (const std::string herr = FASTag::Hyp::validate(hyp_param, p.frag_tol, p.tol_ppm); !herr.empty())
@@ -1123,11 +1120,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // -alkylation_proteome. The default auto no longer means the human proteome.
   const std::string alkylation_out = getStringOption_("alkylation_out");
   const bool alkylation_on = !alkylation_out.empty();
-  // 1.13 #22: -alkylation_tags_out tags every MS2 a second time; it places nothing.
-  const std::string alkylation_tags_out = getStringOption_("alkylation_tags_out");
-  const bool alkylation_tags_on = !alkylation_tags_out.empty();
-  // The shadow pass runs for either report (one tally, run_acc.d.alkt).
-  const bool alkylation_shadow_on = alkylation_on || alkylation_tags_on;
+  // The shadow pass (1.13 #22: every MS2 tagged a second time with the C
+  // alternatives) runs for -alkylation_out (one tally, run_acc.d.alkt). Its
+  // own report, -alkylation_tags_out, was removed in 1.21: -alkylation_out
+  // writes the same rows.
+  const bool alkylation_shadow_on = alkylation_on;
   const std::string alk_prot_opt = alkylation_on ? getStringOption_("alkylation_proteome") : std::string();
   const bool alk_place = alkylation_on && (recon_on || handoff_on || !getStringOption_("recon_fasta").empty() ||
                                            !fasta.empty() || !(alk_prot_opt.empty() || alk_prot_opt == "auto"));
@@ -1550,8 +1547,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     recon.setRecordTied(recon_loc_detail);  // F5: loc_sites only when written
     // F5 follow-up: Phospho (Unimod 21, HO3P) and its H3PO4 loss.
     if (recon_loc_nl) recon.setNeutralLoss(79.966331, 97.976896, "ST");
-    recon.setSubstitutionTolerance(getDoubleOption_("recon_sub_tolerance"),
-                                   getStringOption_("recon_sub_tolerance_unit") == "ppm");
+    recon.setSubstitutionTolerance(FASTag::Cli::Fixed::RECON_SUB_TOLERANCE, /*ppm=*/true);
     if (recon_ids_on)
     {
       // The modifications the index was built with: residue ones only. A
@@ -1624,23 +1620,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // (the OBO file read with its own specificity, ShiftSurvey.h).
   const bool delta_sites = !delta_out.empty();
   const bool delta_per_spectrum = !delta_spectra_out.empty();
-  const int64_t delta_group_bins = static_cast<int64_t>(std::llround(getDoubleOption_("delta_group") / 0.0005));
+  const int64_t delta_group_bins = static_cast<int64_t>(std::llround(FASTag::Cli::Fixed::DELTA_GROUP / 0.0005));
   std::vector<FASTag::ShiftSurvey::Entry> survey_unimod, survey_psimod;
   std::vector<FASTag::ShiftSurvey::FixedMod> survey_fixed;
-  const double survey_tol = getDoubleOption_("delta_name_tolerance");
-  const bool survey_ppm = getStringOption_("delta_name_tolerance_unit") == "ppm";
+  const double survey_tol = FASTag::Cli::Fixed::DELTA_NAME_TOLERANCE;
+  const bool survey_ppm = true;
   // 1.16b survey rules (README "Mass-shift survey"): the sample's
   // selection, its localization model and evidence threshold, the null,
   // the isotope reading's flank, the isobar classes and the count table.
-  const bool delta_consensus = getStringOption_("delta_select") == "consensus";
+  const bool delta_consensus = false;
   const std::string delta_loc_model_s = getStringOption_("delta_loc_model");
   const FASTag::LocModel delta_loc_model = delta_loc_model_s == "count"  ? FASTag::LocModel::COUNT
                                          : delta_loc_model_s == "unique" ? FASTag::LocModel::UNIQUE
                                                                          : FASTag::LocModel::STRICT;
   const int delta_loc_min_evidence = getIntOption_("delta_loc_min_evidence");
   const double delta_loc_null = getDoubleOption_("delta_loc_null");
-  const bool delta_iso_precursor = getStringOption_("delta_isotope_flank") == "precursor";
-  const double delta_isobar_tol = getDoubleOption_("delta_isobar_tolerance");
+  const bool delta_iso_precursor = true;
+  const double delta_isobar_tol = FASTag::Cli::Fixed::DELTA_ISOBAR_TOLERANCE;
   const std::string delta_counts_out = getStringOption_("delta_counts_out");
   if (!delta_counts_out.empty() && delta_out.empty())
   {
@@ -1669,23 +1665,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return ILLEGAL_PARAMETERS;
   }
   FD::DigestSettings digest_settings;
-  digest_settings.window = getDoubleOption_("digest_window");
-  digest_settings.tag_min = getIntOption_("digest_tag_min");
-  digest_settings.background_share = getDoubleOption_("digest_background_share");
-  if (digest_settings.background_share >= 1.0)
-  {
-    OPENMS_LOG_ERROR << "-digest_background_share must be below 1: at 1 every model is the background "
-                        "and all of them tie." << std::endl;
-    return ILLEGAL_PARAMETERS;
-  }
-  digest_settings.silac_min = getIntOption_("digest_silac_min");
-  {
-    // 1.17 silac2 (format 2) and silac3 (format 3: format 2 plus MS1 precursor pairs)
-    const std::string lf = getStringOption_("label_format");
-    digest_settings.label_format = lf == "4" ? 4 : lf == "3" ? 3 : lf == "2" ? 2 : 1;
-  }
-  const bool silac3_on = label_on && digest_settings.label_format >= 3;  // formats 3 and 4 (MS1 pairs)
-  const bool silac4_on = label_on && digest_settings.label_format == 4;
+  digest_settings.window = FASTag::Cli::Fixed::DIGEST_WINDOW;
+  digest_settings.tag_min = FASTag::Cli::Fixed::DIGEST_TAG_MIN;
+  digest_settings.background_share = FASTag::Cli::Fixed::DIGEST_BACKGROUND_SHARE;
+  digest_settings.silac_min = FASTag::Cli::Fixed::DIGEST_SILAC_MIN;
+  // 1.21: -label_format was removed (SILAC formats 2, 3 and 4 failed their held-out tests); format 1, the 1.16
+  // report, is the only one. The format 2-4 code paths stay unreached (BACKLOG: remove them).
+  digest_settings.label_format = 1;
+  constexpr bool silac3_on = false;  // formats 3 and 4 (MS1 pairs)
+  constexpr bool silac4_on = false;
   digest_settings.low_resolution = !p.tol_ppm;
   FD::ModelTable protease_models;
   const std::string digest_models = getStringOption_("digest_models");
@@ -1711,26 +1699,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // either one alone does nothing.
     const IgnoredOption ignored[] = {
         {"digest_models", "-digest_out", digest_on},
-        {"digest_tag_min", "-digest_out", digest_on},
-        {"digest_background_share", "-digest_out", digest_on},
-        {"digest_window", "-digest_out, -label_out or -qc_out", count_on},
         // 1.20.1 (G6): the estimate is a row of the TSV report; an .mzQC -qc_out has none.
-        {"qc_psm_estimate", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
-        {"qc_psm_estimate_v2", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
         {"qc_psm_calibration", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
         // 1.20.1 (G9)
         {"fragment_tolerance_itms", "-tolerance_by_analyzer on", by_analyzer},
-        {"massgap_window", "-massgap_out", massgap_on},
-        {"massgap_window_da", "-massgap_out", massgap_on},
-        {"massgap_min_spectra", "-massgap_out", massgap_on},
-        {"massgap_min_share", "-massgap_out", massgap_on},
-        {"massgap_min_bin", "-massgap_out", massgap_on},
-        {"massgap_max_mods", "-massgap_out", massgap_on},
-        {"massgap_top", "-massgap_out", massgap_on},
-        {"massgap_silac_share", "-massgap_out", massgap_on},
-        {"massgap_silac_min", "-massgap_out", massgap_on},
-        {"digest_silac_min", "-label_out", label_on},
-        {"label_format", "-label_out", label_on},  // 1.17 silac2
         {"glyco_out", "-glyco", glyco_flag},
         {"glyco_min_fraction", "-glyco", glyco_flag},
         {"species_out", "-species", want_species},
@@ -1738,23 +1710,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"taxonomy_nodes", "-species", want_species},
         {"taxonomy_names", "-species", want_species},
         {"species_rank", "-species", want_species},
-        {"species_evidence", "-species", want_species},
         {"species_min_len", "-species", want_species},
-        {"species_max_kmer_share", "-species", want_species},
-        {"species_min_margin", "-species", want_species},
         {"species_use_gapped", "-species", want_species},
         {"species_deconvolve", "-species", want_species},
         // ---- 1.12 E: ignored-option warnings ----
         {"acquisition_probe_spectra", "-acquisition_check refuse or warn",
          getStringOption_("acquisition_check") != "off"},
         {"ion_series_hybrid", "-ion_series auto", getStringOption_("ion_series") == "auto"},
-        {"charge_min", "-unknown_charge enumerate or infer, or -check_header_charge",
+        {"charge_min", "-unknown_charge enumerate or -check_header_charge",
          hyp_param.mode != FASTag::Hyp::ChargeMode::ASSUME2 || hdr_check_on},
-        {"charge_max", "-unknown_charge enumerate or infer, or -check_header_charge",
+        {"charge_max", "-unknown_charge enumerate or -check_header_charge",
          hyp_param.mode != FASTag::Hyp::ChargeMode::ASSUME2 || hdr_check_on},
-        {"charge_infer_margin", "-unknown_charge enumerate or infer, or -check_header_charge",
-         hyp_param.mode != FASTag::Hyp::ChargeMode::ASSUME2 || hdr_check_on},
-        {"check_header_margin", "-check_header_charge warn or both", hdr_check_on},
         {"check_header_out", "-check_header_charge warn or both", hdr_check_on},
         // ---- 1.12 A: ignored-option warnings ----
         {"shortlist_background", "-fasta_out", !fasta_out.empty()},
@@ -1777,28 +1743,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // ---- 1.12 D: ignored-option warnings ----
         {"species_call", "-species", want_species},
         {"species_call_params", "-species_call decoy", species_call_on},
-        {"species_call_min_units", "-species_call decoy", species_call_on},
-        {"species_call_decoys", "-species_call decoy", species_call_on},
-        {"species_pi0", "-species_call decoy", species_call_on},
         {"species_orientation", "-species", want_species},
-        {"digest_models_version", "-digest_out", digest_on},
-        {"digest_detection", "-digest_out", digest_on},
-        {"digest_flank2", "-digest_out", digest_on},
-        {"digest_min_confidence", "-digest_out", digest_on},
-        {"digest_calibration", "-digest_out", digest_on},
         {"digest_quality", "-digest_out", digest_on},  // 1.13 digqual
         {"alkylation_proteome", "-alkylation_out", alkylation_on},
-        {"alkylation_min_spectra", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
-         alkylation_on || alkylation_tags_on},
-        {"alkylation_min_share", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
-         alkylation_on || alkylation_tags_on},
-        {"alkylation_window", "-alkylation_out with a database (-recon_fasta, -fasta or -alkylation_proteome)", alk_place},
-        {"alkylation_alias_budget", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
-         alkylation_on || alkylation_tags_on},
-        {"alkylation_resolved_alias", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
-         alkylation_on || alkylation_tags_on},
-        {"alkylation_immonium_gate", alkylation_tags_on ? "-alkylation_out or -alkylation_tags_out" : "-alkylation_out",
-         alkylation_on || alkylation_tags_on},
+        {"alkylation_alias_budget", "-alkylation_out", alkylation_on},
+        {"alkylation_immonium_gate", "-alkylation_out", alkylation_on},
         // ---- 1.12 F: ignored-option warnings ----
         {"census_out", "-census", getFlag_("census")},
         {"census_summary_out", "-census", getFlag_("census")},
@@ -1832,25 +1781,22 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     missingDigestData_(what, file, digest_dir, tail);
     return ILLEGAL_PARAMETERS;
   };
-  // 1.12 D (#3c-#3f): the v2 models, detection, flank2 and calibration.
-  digest_settings.models_version = getStringOption_("digest_models_version");
-  digest_settings.detection = getStringOption_("digest_detection") == "shipped";
-  digest_settings.flank2 = getStringOption_("digest_flank2") == "auto";
-  digest_settings.min_confidence = getDoubleOption_("digest_min_confidence");
-  const bool digest_v2 = digest_settings.models_version == "v2";
+  // 1.12 D (#3c-#3f): the v2 models, detection, flank2 and calibration were
+  // removed in 1.21 (never validated on held-out data): the 1.11 models.
+  digest_settings.models_version = "shipped";
+  digest_settings.detection = false;
+  digest_settings.flank2 = false;
+  digest_settings.min_confidence = 0.0;
   if (digest_on)
   {
     std::string models_path = digest_models;
     if (models_path.empty())
     {
-      const std::string file = digest_v2 ? "digest_models_v2.tsv" : "digest_models.tsv";
+      const std::string file = "digest_models.tsv";
       models_path = shippedFile_(digest_dir, file);
       if (models_path.empty())
         return no_digest_data("-digest_out", file, "give -digest_models <tsv>, or leave out -digest_out");
     }
-    else if (digest_v2)
-      OPENMS_LOG_WARN << "-digest_models_version v2 is ignored: -digest_models '" << digest_models
-                      << "' is read as given." << std::endl;
     std::string err;
     if (!FD::loadModelTable(models_path, protease_models, &err))
     {
@@ -1858,31 +1804,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       return INPUT_FILE_CORRUPT;
     }
     if (digest_models.empty()) resolved_inputs.emplace_back("digest_models (shipped)", models_path);
-    digest_settings.models = digest_models.empty() ? (digest_v2 ? "shipped_v2" : "shipped") : digest_models;
-    if (digest_settings.detection)
-      for (std::string_view cls : FD::INSTRUMENT_CLASSES)
-        if (!protease_models.detectionFor(cls))
-        {
-          OPENMS_LOG_ERROR << "-digest_detection shipped needs detection rows for orbitrap_hcd, timstof and other in "
-                              "the model table; '" << models_path << "' has none for " << cls
-                           << " (use -digest_models_version v2 or a v2 -digest_models table)." << std::endl;
-          return ILLEGAL_PARAMETERS;
-        }
-    const std::string cal_path = getStringOption_("digest_calibration");
-    if (digest_v2 || digest_settings.min_confidence > 0.0 || !cal_path.empty())
-    {
-      const std::string cp = cal_path.empty() ? shippedFile_(digest_dir, "digest_calibration.tsv") : cal_path;
-      if (cp.empty())
-        return no_digest_data(digest_v2 ? "-digest_out with -digest_models_version v2" : "-digest_out with -digest_min_confidence",
-                              "digest_calibration.tsv", "give -digest_calibration <tsv>");
-      if (!FD::loadCalibration(cp, digest_settings.calibration, &err))
-      {
-        OPENMS_LOG_ERROR << "-digest_calibration '" << cp << "': " << err << std::endl;
-        return INPUT_FILE_CORRUPT;
-      }
-      digest_settings.calibration_source = cal_path.empty() ? "shipped" : cal_path;
-      if (cal_path.empty()) resolved_inputs.emplace_back("digest_calibration (shipped)", cp);
-    }
+    digest_settings.models = digest_models.empty() ? "shipped" : digest_models;
     // The table's own background wins; else the FASTA's composition; else
     // the shipped human one.
     std::string background_fasta = getStringOption_("recon_fasta");
@@ -1964,14 +1886,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
           return INPUT_FILE_CORRUPT;
         }
       }
-    gap_settings.window = p.tol_ppm ? getDoubleOption_("massgap_window") : getDoubleOption_("massgap_window_da");
-    gap_settings.min_spectra = static_cast<std::uint64_t>(getIntOption_("massgap_min_spectra"));
-    gap_settings.min_share = getDoubleOption_("massgap_min_share");
-    gap_settings.min_bin = static_cast<std::uint64_t>(getIntOption_("massgap_min_bin"));
-    gap_settings.max_mods = getIntOption_("massgap_max_mods");
-    gap_settings.top = getIntOption_("massgap_top");
-    gap_settings.silac_share = getDoubleOption_("massgap_silac_share");
-    gap_settings.silac_min = static_cast<std::uint64_t>(getIntOption_("massgap_silac_min"));
+    gap_settings.window = p.tol_ppm ? FASTag::Cli::Fixed::MASSGAP_WINDOW : FASTag::Cli::Fixed::MASSGAP_WINDOW_DA;
+    gap_settings.min_spectra = static_cast<std::uint64_t>(FASTag::Cli::Fixed::MASSGAP_MIN_SPECTRA);
+    gap_settings.min_share = FASTag::Cli::Fixed::MASSGAP_MIN_SHARE;
+    gap_settings.min_bin = static_cast<std::uint64_t>(FASTag::Cli::Fixed::MASSGAP_MIN_BIN);
+    gap_settings.max_mods = FASTag::Cli::Fixed::MASSGAP_MAX_MODS;
+    gap_settings.top = FASTag::Cli::Fixed::MASSGAP_TOP;
+    gap_settings.silac_share = FASTag::Cli::Fixed::MASSGAP_SILAC_SHARE;
+    gap_settings.silac_min = static_cast<std::uint64_t>(FASTag::Cli::Fixed::MASSGAP_SILAC_MIN);
     gap_combos = FD::combinations(gap_mods, gap_settings.max_mods);
   }
   // #5: the protease models the hand-off check scores the tag ends with
@@ -2140,8 +2062,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   // The run rows every report starts with (src/RunMeta.h), filled once.
   FASTag::RunReport::RunMeta run_meta;
-  run_meta.tmt_filter_mode = tmt_mode;
-  run_meta.tmt_filter_resolved = tmt_filter_rec_;
+  run_meta.tmt_filter_mode = "off";  // the report row stays (removed in 1.21: -tmt_pseudo_filter)
   run_meta.version = FASTAG_VERSION;
   run_meta.input = File::basename(in);
   run_meta.fragment_tolerance = p.frag_tol;
@@ -2436,11 +2357,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     OPENMS_LOG_ERROR << "-complement_tolerance_unit auto needs mzML or MGF input; mzPeak input is "
                         "read in one pass. Give -complement_tolerance_unit Da or fragment." << std::endl;
-    return ILLEGAL_PARAMETERS;
-  }
-  if (tmt_mode == "auto" && mzpeak_in)
-  {
-    OPENMS_LOG_ERROR << "-tmt_pseudo_filter auto needs random-access mzML or MGF input; use on only for known TMT6/10 input." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   // #9: what the mzPeak reader does with profile MS2 (src/Centroid.h;
@@ -3182,7 +3098,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (compl_auto)
   {
     namespace CT = FASTag::ComplTol;
-    const Size want = static_cast<Size>(getIntOption_("complement_probe"));
+    const Size want = static_cast<Size>(FASTag::Cli::Fixed::COMPLEMENT_PROBE);
     const double window = CT::measurementWindow(p.frag_tol, p.tol_ppm);
     const std::vector<MSSpectrum> probe_specs = draw_probe(want, [](const MSSpectrum&) { return true; });
     const ComplProbe cp =
@@ -3248,57 +3164,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
 
   t_step = step_("compl_probe", t_step);
-  // Resolve the experimental gate once, before any production tag is
-  // selected. A fixed, deterministic probe is independent of worker order.
-  if (tmt_mode == "auto")
-  {
-    namespace TP = FASTag::TmtPseudo;
-    TP::ProbeCounts counts;
-    std::size_t probed = 0;
-    if (p.tol_ppm)
-    {
-      const auto mask = FASTag::sampleByCount(n_total, std::min<std::size_t>(n_total, 4 * TP::PROBE_COUNT), 0x544D5431u);
-      std::vector<std::size_t> candidates;
-      for (std::size_t i = 0; i < n_total; ++i)
-      {
-        if (!mask[i]) continue;
-        const MSSpectrum s = read_spectrum(i);
-        if (s.getMSLevel() == 2 && !s.empty() && !s.getPrecursors().empty()
-            && s.getPrecursors().front().getCharge() > 0) candidates.push_back(i);
-      }
-      FASTag::Param probe = p;
-      probe.tag_length = 4;
-      probe.max_extension = 0;
-      probe.max_gaps = 0;
-      probe.max_tag_count = 50;
-      probe.max_evalue = 1.0;
-      probe.tmt_pseudo_filter = false;
-      probe.tmt_reporter_filter = false;
-      probe.diversity = false;
-      probe.per_residue_conf = false;
-      probe.ion_pair = FASTag::IonSeries::ionPair(FASTag::IonSeries::Series::BY);
-      const FASTag::Tables probe_tables(probe);
-      for (const std::size_t i : FASTag::ComplTol::pickProbe(candidates, TP::PROBE_COUNT, 0x544D5432u))
-      {
-        MSSpectrum s = read_spectrum(i);
-        const auto series = FASTag::IonSeries::seriesInRun(ion_mode, FASTag::IonSeries::activationClass(s), ion_column);
-        if (series != FASTag::IonSeries::Series::BY) continue;
-        s.sortByPosition();
-        const Precursor& pc = s.getPrecursors().front();
-        counts.add(FASTag::tagSpectrum(s, pc.getMZ(), pc.getCharge(), probe, probe_tables));
-        ++probed;
-      }
-    }
-    p.tmt_pseudo_filter = counts.detected(p.tol_ppm);
-    for (FASTag::Param& lp : len_params) lp.tmt_pseudo_filter = p.tmt_pseudo_filter;
-    // Other ion series remain unfiltered, even in a mixed-activation run.
-    tmt_filter_rec_ = std::string(p.tmt_pseudo_filter ? "on" : "off") + "; " + counts.reason(p.tol_ppm)
-      + "; probed=" + std::to_string(probed) + "; " + counts.summary()
-      + "; reporters=" + (p.tmt_reporter_filter && p.tmt_pseudo_filter ? "on" : "off");
-    run_meta.tmt_filter_resolved = tmt_filter_rec_;
-    std::cerr << "TMT pseudo-filter (auto): " << tmt_filter_rec_ << std::endl;
-  }
-
   t_step = step_("tmt_probe", t_step);
   // 1.15.5 change B (-tolerance_by_analyzer on): ion-trap MS2 spectra are
   // tagged with -fragment_tolerance_itms (Da). Their complement window
@@ -3317,7 +3182,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (by_analyzer)
   {
     namespace CT = FASTag::ComplTol;
-    const Size want = static_cast<Size>(getIntOption_("complement_probe"));
+    const Size want = static_cast<Size>(FASTag::Cli::Fixed::COMPLEMENT_PROBE);
     double mzpeak_pass_s = 0;
     const std::vector<MSSpectrum> it_specs = draw_probe(want, is_itms, &mzpeak_pass_s);
     t_step = step_("itms_draw", t_step);
@@ -3424,7 +3289,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const FASTag::ComplementSpec hyp_cs_cz_it =
       itms_on_ && !len_params_cz_it.empty() ? FASTag::ComplementSpec::fromParam(len_params_cz_it.front()) : hyp_cs_cz;
   std::atomic<size_t> n_ms2_itms{0}, n_ms2_other{0};
-  // 1.13 #22: -alkylation_tags_out's shadow pass, one Param and one set of
+  // 1.13 #22: the alkylation shadow pass (-alkylation_out), one Param and one set of
   // tables per seed length (AlkylationTags::shadowParam); empty when off.
   std::vector<FASTag::Alkylation::Form> alkt_cands;
   std::vector<FASTag::Param> alkt_params;
@@ -3435,7 +3300,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // Review n1/n2: the per-vote checks (aliases against the spectrum, the
   // twin windows at the C edge's m/z).
   FASTag::AlkylationTags::VoteContext alkt_ctx;
-  const char* const alkt_opt = alkylation_on ? "-alkylation_out" : "-alkylation_tags_out";
+  const char* const alkt_opt = "-alkylation_out";
   if (alkylation_shadow_on)
   {
     try { alkt_cands = FASTag::AlkylationTags::candidates(FASTag::Alkylation::forms()); }
@@ -3456,7 +3321,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     alkt_alpha = FASTag::AlkylationTags::alphabet(alkt_params.front().mods);
     alkt_ctx = FASTag::AlkylationTags::voteContext(alkt_params.front(), alkt_cands, &alkt_alpha);
-    alkt_ctx.resolved_pair = getStringOption_("alkylation_resolved_alias") == "on";
+    alkt_ctx.resolved_pair = false;  // -alkylation_resolved_alias (removed in 1.21)
     alkt_tables.reserve(alkt_params.size());
     for (const FASTag::Param& lp : alkt_params) alkt_tables.emplace_back(lp);
   }
@@ -3502,7 +3367,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     guard.input("search_config_template", getStringOption_("search_config_template"));
     // ---- 1.12 D: guarded inputs ----
     guard.input("species_call_params", species_call_params_path);
-    guard.input("digest_calibration", getStringOption_("digest_calibration"));
     // 1.20.1 (G1): -qc_out could overwrite the lab table it reads.
     guard.input("qc_psm_calibration", getStringOption_("qc_psm_calibration"));
     // A named proteome (bundled:<name>) is read as much as a given one.
@@ -3558,7 +3422,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     guard.output("search_config_out", search_config_out);
     // ---- 1.12 D: output paths ----
     guard.output("alkylation_out", alkylation_out);
-    guard.output("alkylation_tags_out", alkylation_tags_out);  // 1.13 #22
     // ---- 1.12 F: output paths ----
     if (getFlag_("census"))
     {
@@ -3731,43 +3594,16 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     qc = std::make_unique<QC::Collector>(n_total, QC::InstrumentMap(run_imap), static_cast<size_t>(read_threads),
                                          p.frag_tol, p.tol_ppm);
     qc->setExtras(true);
-    // -qc_psm_estimate (opt-in): the two-bin estimate of identified MS2 from the
-    // shipped calibration (digest folder: psm_calibration.tsv), TSV rows only.
-    // -qc_psm_estimate_v2 (opt-in, wins over the flag above): three bins (near-empty MS2 apart) and a QC
-    // check per class, from psm_calibration_v2.tsv; the v1 rows plus five more (src/RunQC.h).
-    // -qc_psm_calibration <file> (opt-in, implies the estimate): the user's own table, e.g. from a few
+    // -qc_psm_calibration <file> (opt-in): the PSM estimate from the user's own table, e.g. from a few
     // searched runs of the same lab and instrument (tools/psm_anchor.py); its columns decide v1 or v2.
-    const bool psm_v2 = getFlag_("qc_psm_estimate_v2");
+    // (1.21: -qc_psm_estimate and -qc_psm_estimate_v2, the shipped development calibrations, were removed:
+    // the level does not carry over between labs.)
     const std::string psm_user = getStringOption_("qc_psm_calibration");
-    if (psm_v2 || getFlag_("qc_psm_estimate") || !psm_user.empty())
+    if (!psm_user.empty())
     {
-      const std::string dir = digestDir_();
-      const std::string file =
-          !psm_user.empty() ? psm_user : psm_v2 ? "psm_calibration_v2.tsv" : "psm_calibration.tsv";
-      QC::PsmCalibration cal =
-          QC::loadPsmCalibration(!psm_user.empty() || dir.empty() ? file : dir + "/" + file);
-      if (cal.error.empty() && psm_v2 && cal.model != 2)
-      {
-        cal.error = file + " is not a v2 table (no p_sparse column)";
-        cal.classes.clear();
-        cal.model = 2;  // the v2 rows, n/a with the reason (kimi #215 r1)
-      }
-      // The reverse (kimi/vibe #215 r1): -qc_psm_estimate alone means v1, even from a digest folder whose
-      // psm_calibration.tsv is a v2 table. (-qc_psm_calibration lets the table decide.)
-      if (cal.error.empty() && !psm_v2 && psm_user.empty() && cal.model == 2)
-      {
-        cal.error = file + " is a v2 table (p_sparse column); -qc_psm_estimate reads a v1 table, "
-                           "-qc_psm_estimate_v2 a v2 one";
-        cal.classes.clear();
-        cal.model = 1;
-      }
+      QC::PsmCalibration cal = QC::loadPsmCalibration(psm_user);
       if (!cal.error.empty())
-        OPENMS_LOG_WARN << (psm_v2 && !psm_user.empty() ? "-qc_psm_estimate_v2 with -qc_psm_calibration: "
-                            : !psm_user.empty()            ? "-qc_psm_calibration: "
-                            : psm_v2                       ? "-qc_psm_estimate_v2: "
-                                                           : "-qc_psm_estimate: ")
-                        << cal.error
-                        << "; the estimate is reported n/a." << std::endl;
+        OPENMS_LOG_WARN << "-qc_psm_calibration: " << cal.error << "; the estimate is reported n/a." << std::endl;
       qc->setPsmEstimate(std::move(cal), bruker_in, psm_user);
     }
   }
@@ -3983,10 +3819,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       OPENMS_LOG_ERROR << "-alkylation_out: " << e.what() << "." << std::endl;
       return INTERNAL_ERROR;
     }
-    const double w = getDoubleOption_("alkylation_window");
+    const double w = FASTag::Cli::Fixed::ALKYLATION_WINDOW;
     alk_settings.window = w > 0.0 ? w : (p.tol_ppm ? 0.02 : 0.5);
-    alk_settings.min_spectra = static_cast<std::uint64_t>(getIntOption_("alkylation_min_spectra"));
-    alk_settings.min_share = getDoubleOption_("alkylation_min_share");
+    alk_settings.min_spectra = static_cast<std::uint64_t>(FASTag::Cli::Fixed::ALKYLATION_MIN_SPECTRA);
+    alk_settings.min_share = FASTag::Cli::Fixed::ALKYLATION_MIN_SHARE;
     for (const auto& [res, delta] : fixed_deltas)
       if (res == 'C') alk_settings.fixed_c += delta;
     // A fixed N-/C-terminal label (TMT, iTRAQ) is in the spectrum flank,
@@ -4272,7 +4108,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     const auto hyp_of = [&](size_t i) -> const FASTag::Hyp::Hypothesis& {
       return hyps[tag_hyp.empty() ? 0 : tag_hyp[i]];
     };
-    // 1.13 #22: the shadow pass of -alkylation_tags_out, on the selected
+    // 1.13 #22: the alkylation shadow pass (-alkylation_out), on the selected
     // hypothesis with the run's multiplicity. Its tags are counted, never
     // written; a spectrum read as c/z is not shadow-tagged. Also for
     // -alkylation_out, whose default call it is.
@@ -5671,49 +5507,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // time order past the MS2 precursors. Bruker runs stream their MS1 frames
   // in a read of their own (the loop loaded MS2 only). Only -label_out reads it.
   namespace SP = FASTag::SilacPairs;
-  const SP::Settings s3_settings = [silac4_on] {
+  const SP::Settings s3_settings = [] {
     SP::Settings st;
     st.keep_candidates = std::getenv("FASTAG_SILAC3_DUMP") != nullptr;
-    st.infer_charge = st.split_pro = st.heavy_ms1 = silac4_on;
-    // Development only (not an interface): FASTAG_SILAC3_SET="key=value,..."
-    // overrides the numeric constants for tuning on development data.
-    if (const char* ov = std::getenv("FASTAG_SILAC3_SET"))
-    {
-      std::stringstream ss(ov);
-      std::string kv;
-      while (std::getline(ss, kv, ','))
-      {
-        const auto eq = kv.find('=');
-        if (eq == std::string::npos) continue;
-        const std::string k = kv.substr(0, eq);
-        const double v = std::atof(kv.c_str() + eq + 1);
-        if (k == "z_min") st.z_min = static_cast<int>(v);
-        else if (k == "ppm") st.ppm = v;
-        else if (k == "rt_window") st.rt_window = v;
-        else if (k == "im_window") st.im_window = v;
-        else if (k == "decoy_offset") st.decoy_offset = v;
-        else if (k == "cos_min") st.cos_min = v;
-        else if (k == "corr_min") st.corr_min = v;
-        else if (k == "scans_min") st.scans_min = static_cast<int>(v);
-        else if (k == "tail_factor") st.tail_factor = v;
-        else if (k == "pre_max") st.pre_max = v;
-        else if (k == "peak_ratio") st.peak_ratio = v;
-        else if (k == "crosstalk_da") st.crosstalk_da = v;
-        else if (k == "pairs_min") st.pairs_min = static_cast<std::size_t>(v);
-        else if (k == "decoy_ratio") st.decoy_ratio = v;
-        else if (k == "rate_min") st.rate_min = v;
-        else if (k == "ends_min") st.ends_min = static_cast<std::size_t>(v);
-        else if (k == "ends_agree_min") st.ends_agree_min = v;
-        else if (k == "y1_min") st.y1_min = static_cast<std::size_t>(v);
-        else if (k == "y1_confirm_min") st.y1_confirm_min = v;
-        else if (k == "centroid_ppm") st.centroid_ppm = v;
-        else if (k == "enr_min") st.enr_min = v;
-        else if (k == "enr_max") st.enr_max = v;
-        else if (k == "enr_share_min") st.enr_share_min = v;
-        else if (k == "he_min") st.he_min = static_cast<std::size_t>(v);
-        else OPENMS_LOG_WARN << "FASTAG_SILAC3_SET: unknown key " << k << std::endl;
-      }
-    }
+    st.infer_charge = st.split_pro = st.heavy_ms1 = false;  // format 4 (removed in 1.21)
     return st;
   }();
   std::vector<SP::Evaluated> s3_ev;
@@ -7404,40 +7201,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                                                              ", needs a protein database to confirm)"
                                                        : std::string()))
                     << " (" << call.source << ") -> " << alkylation_out << std::endl;
-  }
-
-  // ---- 1.13 #22: -alkylation_tags_out ----
-  if (alkylation_tags_on)
-  {
-    const FASTag::AlkylationTags::Tally& at = run_acc.d.alkt;
-    FASTag::Alkylation::Settings as;
-    as.min_spectra = static_cast<std::uint64_t>(getIntOption_("alkylation_min_spectra"));
-    as.min_share = getDoubleOption_("alkylation_min_share");
-    const FASTag::AlkylationTags::Budget at_budget =
-        FASTag::AlkylationTags::aliasBudget(at, alkt_ctx, getDoubleOption_("alkylation_alias_budget"));
-    FASTag::AlkylationTags::Gate at_gate;
-    const FASTag::Alkylation::Call call = FASTag::AlkylationTags::immoniumGate(
-        FASTag::AlkylationTags::callBudget(at, as, alkt_ctx, at_budget), at, alkt_cands,
-        getDoubleOption_("alkylation_immonium_gate"), &at_gate);
-    std::vector<FD::Row> rows = FASTag::RunReport::runRows(run_meta, FASTag::RunReport::Emit::VERSIONED);
-    for (FD::Row& r : FASTag::AlkylationTags::rows(at, call, as, alkt_cands, alkt_info, at_budget.on ? &at_budget : nullptr,
-                                                   at_gate.on ? &at_gate : nullptr, alkt_ctx.resolved_pair))
-      rows.push_back(std::move(r));
-    FASTag::PartFile part(alkylation_tags_out);
-    if (!part.begin() || !FD::writeReport(part.writePath(), rows) || !part.commit())
-    {
-      OPENMS_LOG_ERROR << "Failed writing " << alkylation_tags_out
-                       << (part.error().empty() ? std::string() : ": " + part.error()) << std::endl;
-      return CANNOT_WRITE_OUTPUT_FILE;
-    }
-    OPENMS_LOG_INFO << "Alkylation (tags, no database): " << at.spectra << " of " << at.spectra_tagged
-                    << " spectra vote, "
-                    << (call.called ? std::string("call ") + FASTag::Alkylation::className(call.cls)
-                                    : "no_call " + call.reason +
-                                          (call.reason == FASTag::Alkylation::ALIAS_NEEDS_DATABASE
-                                               ? std::string(" (candidate ") + FASTag::Alkylation::className(call.cls) + ")"
-                                               : std::string()))
-                    << " -> " << alkylation_tags_out << std::endl;
   }
 
   // ---- phase 10: species detection ---------------------------------------

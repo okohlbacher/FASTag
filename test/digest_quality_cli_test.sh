@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # 1.13 digqual (backlog 23): -digest_quality against the real binary on the
-# vendored fixture. Without the option -digest_out is unchanged; with it the
+# vendored fixtures. Without the option -digest_out is unchanged; with it the
 # 1.12 report is a byte prefix, the tag TSV is unchanged, the quality rows
-# agree with a recount of the full-precision tag TSV, the missed-cleavage
-# ratios need -digest_tag_min specific ends, auto takes the report's own call
-# (and is not measured without one), a Da tolerance is not measured, and an
-# unknown enzyme is refused.
+# agree with a recount of the full-precision tag TSV, an end needs 100 tag
+# ends and the missed-cleavage ratios 100 specific ones, auto takes the
+# report's own call (and is not measured without one), a Da tolerance is not
+# measured, and an unknown enzyme is refused.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
 IN="$2"
 DATA="$3"   # data/digest
+FIX="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)/fixtures"
 
 if ! "$BIN" --help >/dev/null 2>&1; then
   echo "SKIP: binary cannot initialize (OpenMS share data unreachable?)" >&2
@@ -25,18 +26,22 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 run() { "$BIN" -threads 2 "$@" > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag $*"; }; }
 val() { tr -d '\r' < "$1" | awk -F'\t' -v s="$2" -v k="$3" '$1 == s && $2 == k { print $3; exit }'; }
 
-# The fixture's MS2 is ion trap; a wide ppm tolerance gives tags (the quality
-# rows refuse a Da tolerance, checked below). At 1000 ppm the fixture has 23
-# C-terminal tag ends, 11 of them at K/R, so -digest_tag_min 10 measures the C
-# end and its missed-cleavage ratios (the default 100 gives few_tags).
-# 1.16.3: -tolerance_by_analyzer off keeps every MS2 at 1000 ppm; on (the default), the ion-trap MS2 are
+# The tag-end minimum is 100 (a constant since 1.21; it was -digest_tag_min).
+# HI, the in-silico tryptic spectra of compltol_hires.mgf at 20 ppm, has about
+# 500 C-terminal tag ends, nearly all at K/R: the C end and its missed-cleavage
+# ratios are measured. CHYMO, the in-silico chymotryptic spectra, is called
+# Chymotrypsin. The Ecoli fixture's MS2 is ion trap; at 1000 ppm it has 23
+# C-terminal tag ends, too few.
+# 1.16.3: -tolerance_by_analyzer off keeps every Ecoli MS2 at 1000 ppm; on (the default), the ion-trap MS2 are
 # tagged at 0.5 Da and the quality rows refuse the run as low_resolution (checked below).
 COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 1000 -fragment_tolerance_unit ppm -tolerance_by_analyzer off)
-DA=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da)
+HI=(-in "$FIX/compltol_hires.mgf" -tag_length 4)
+CHYMO=(-in "$FIX/chymo_insilico.mgf" -tag_length 4)
+DA=(-in "$FIX/compltol_hires.mgf" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da)
 
 # ---- off: unchanged; on: 1.12 rows a byte prefix, tag TSV unchanged.
-run "${COMMON[@]}" -out "$TMP/t0.tsv" -digest_out "$TMP/d0.tsv" -digest_tag_min 10
-run "${COMMON[@]}" -out "$TMP/t1.tsv" -digest_out "$TMP/d1.tsv" -digest_quality Trypsin -digest_tag_min 10
+run "${HI[@]}" -out "$TMP/t0.tsv" -digest_out "$TMP/d0.tsv"
+run "${HI[@]}" -out "$TMP/t1.tsv" -digest_out "$TMP/d1.tsv" -digest_quality Trypsin
 cmp -s "$TMP/t0.tsv" "$TMP/t1.tsv" || fail "-digest_quality changed the tag TSV"
 n0=$(wc -c < "$TMP/d0.tsv")
 head -c "$n0" "$TMP/d1.tsv" | cmp -s - "$TMP/d0.tsv" || fail "the 1.12 rows are not a byte prefix of the report"
@@ -51,13 +56,13 @@ done
 [ "$(val "$TMP/d1.tsv" quality enzyme) $(val "$TMP/d1.tsv" quality basis) $(val "$TMP/d1.tsv" quality status)" = \
   "Trypsin named measured" ] || fail "enzyme/basis/status"
 [ "$(val "$TMP/d1.tsv" quality C.sites)" = "K,R" ] || fail "Trypsin sites are not K,R"
-[ "$(val "$TMP/d1.tsv" quality C.mc_measured)" = yes ] || fail "Trypsin at -digest_tag_min 10: C.mc_measured is not yes"
-[ "$(val "$TMP/d1.tsv" quality C.mc_reason)" = "" ] || fail "Trypsin at -digest_tag_min 10: an mc_reason row"
+[ "$(val "$TMP/d1.tsv" quality C.mc_measured)" = yes ] || fail "Trypsin on HI: C.mc_measured is not yes"
+[ "$(val "$TMP/d1.tsv" quality C.mc_reason)" = "" ] || fail "Trypsin on HI: an mc_reason row"
 [ "$(val "$TMP/d1.tsv" quality C.ends)" = "$(val "$TMP/d1.tsv" count n_c)" ] || fail "C.ends is not count.n_c"
 
 # ---- recount from the full-precision tag TSV: ends at K (labelled K merged) and
 # R, and their P2..P4 residues (y read: last three; reversed b read: first three)
-FASTAG_FULL_PRECISION=1 run "${COMMON[@]}" -out "$TMP/full.tsv"
+FASTAG_FULL_PRECISION=1 run "${HI[@]}" -out "$TMP/full.tsv"
 recount=$(tr -d '\r' < "$TMP/full.tsv" | awk -F'\t' -v w=0.008 '
   function near(v, m) { return v >= m - w && v <= m + w }
   function sites(s, from_end,   i, c, n) {
@@ -96,7 +101,7 @@ awk -v s="$(val "$TMP/d1.tsv" quality C.nonspecific_share)" -v m="$(val "$TMP/d1
   printf 'Wide\tWide\tN\t*\t-\n'
   printf 'unspecific\tunspecific cleavage\tC\t*\t-\nunspecific\tunspecific cleavage\tN\t*\t-\n'
 } > "$TMP/wide.tsv"
-run "${COMMON[@]}" -out "$TMP/t7.tsv" -digest_out "$TMP/d7.tsv" -digest_models "$TMP/wide.tsv" -digest_quality Wide -digest_tag_min 10
+run "${HI[@]}" -out "$TMP/t7.tsv" -digest_out "$TMP/d7.tsv" -digest_models "$TMP/wide.tsv" -digest_quality Wide
 [ "$(val "$TMP/d7.tsv" quality C.sites)" = "G,A,S,P,V,T,L,N,D,Q,K,E" ] || fail "Wide: sites are not the 12 model residues"
 recount7=$(tr -d '\r' < "$TMP/full.tsv" | awk -F'\t' -v w=0.008 -v S="GASPVTLNDQKE" '
   function near(v, m) { return v >= m - w && v <= m + w }
@@ -123,46 +128,43 @@ want7="$(tr -d '\r' < "$TMP/d7.tsv" | awk -F'\t' '$1 == "quality" && $2 == "C.en
 [ "$recount7" = "$want7" ] || fail "Wide: recount (specific ends, positions, sites) $recount7 differs from the report ($want7)"
 [ "$(echo "$recount7" | awk '{ print ($3 >= 10) }')" = 1 ] || fail "Wide: fewer than 10 sites, the check would be weak"
 
-# ---- default -digest_tag_min 100: too few ends
+# ---- too few ends (the Ecoli fixture at 1000 ppm)
 run "${COMMON[@]}" -out "$TMP/t6.tsv" -digest_out "$TMP/d6.tsv" -digest_quality Trypsin
 [ "$(val "$TMP/d6.tsv" quality status) $(val "$TMP/d6.tsv" quality reason) $(val "$TMP/d6.tsv" quality C.measured)" = \
   "not_measured few_tags no" ] || fail "$(val "$TMP/d6.tsv" quality C.ends) ends against tag_min 100 are not few_tags"
 [ "$(val "$TMP/d6.tsv" quality C.mc_retention)" = "" ] || fail "few_tags wrote a retention"
 
-# ---- many ends, few specific: -digest_tag_min one above the specific ends
-# measures the end (non-specific rows) but not the missed-cleavage ratios
-spec1=$(tr -d '\r' < "$TMP/d1.tsv" | awk -F'\t' '$1 == "quality" && $2 == "C.mc_measured" { print $4 }')
-ends1=$(val "$TMP/d1.tsv" quality C.ends)
-[ "$ends1" -gt "$((spec1 + 1))" ] || fail "the fixture has no non-specific end ($ends1 ends, $spec1 specific)"
-run "${COMMON[@]}" -out "$TMP/t8.tsv" -digest_out "$TMP/d8.tsv" -digest_quality Trypsin -digest_tag_min "$((spec1 + 1))"
+# ---- many ends, few specific: Trypsin on the chymotryptic CHYMO measures the
+# end (non-specific rows) but not the missed-cleavage ratios
+run "${CHYMO[@]}" -out "$TMP/t8.tsv" -digest_out "$TMP/d8.tsv" -digest_quality Trypsin
+spec8=$(tr -d '\r' < "$TMP/d8.tsv" | awk -F'\t' '$1 == "quality" && $2 == "C.mc_measured" { print $4 }')
+ends8=$(val "$TMP/d8.tsv" quality C.ends)
+[ "$ends8" -ge 100 ] && [ "$spec8" -lt 100 ] || fail "CHYMO under Trypsin: $ends8 ends, $spec8 specific (want >= 100 and < 100)"
 [ "$(val "$TMP/d8.tsv" quality status) $(val "$TMP/d8.tsv" quality C.measured) $(val "$TMP/d8.tsv" quality C.mc_measured) $(val "$TMP/d8.tsv" quality C.mc_reason)" = \
-  "measured yes no mc_few_specific" ] || fail "$spec1 specific ends against tag_min $((spec1 + 1)) are not mc_few_specific"
+  "measured yes no mc_few_specific" ] || fail "$spec8 specific ends of $ends8 are not mc_few_specific"
 [ "$(val "$TMP/d8.tsv" quality C.mc_retention) $(val "$TMP/d8.tsv" quality C.mc_site_share)" = "- -" ] \
   || fail "mc_few_specific wrote a retention or a site share"
-[ "$(val "$TMP/d8.tsv" quality C.nonspecific_share)" = "$(val "$TMP/d1.tsv" quality C.nonspecific_share)" ] \
-  || fail "mc_few_specific changed the non-specific share"
+awk -v s="$(val "$TMP/d8.tsv" quality C.nonspecific_share)" -v e="$ends8" -v p="$spec8" \
+    'BEGIN { d = s - (1 - p / e); if (d < 0) d = -d; exit !(d <= 1e-9) }' \
+  || fail "mc_few_specific: the non-specific share is not 1 - specific / ends"
 
 # ---- auto on a run without a call: not measured
-[ "$(val "$TMP/d1.tsv" call status)" = no_call ] || fail "the default-table run is not a no_call"
-run "${COMMON[@]}" -out "$TMP/t2.tsv" -digest_out "$TMP/d2.tsv" -digest_quality auto -digest_tag_min 10
+[ "$(val "$TMP/d1.tsv" call status)" = no_call ] || fail "the HI run is not a no_call"
+run "${HI[@]}" -out "$TMP/t2.tsv" -digest_out "$TMP/d2.tsv" -digest_quality auto
 [ "$(val "$TMP/d2.tsv" quality basis) $(val "$TMP/d2.tsv" quality status) $(val "$TMP/d2.tsv" quality reason)" = \
   "call not_measured no_call" ] || fail "auto without a call is not 'call not_measured no_call'"
 [ "$(val "$TMP/d2.tsv" quality C.ends)" = "" ] || fail "auto without a call wrote end rows"
 
-# ---- auto on a run with a call: a v2 table of the C-end proteases with
-# flank2 calls the fixture (as in digest_cli_test); auto measures the call's
-# model, and its rows equal the named run of that model
-awk -F'\t' '/^#/ || $1 == "model" || $1 == "background" || $1 == "Trypsin" || $1 == "Lys-C" || $1 == "Arg-C" ||
-  $1 == "detection" || $1 == "specificity"' "$DATA/digest_models_v2.tsv" > "$TMP/cend.tsv"
-CALL=(-digest_models "$TMP/cend.tsv" -digest_detection shipped -digest_flank2 auto -digest_tag_min 10)
-run "${COMMON[@]}" -out "$TMP/t9.tsv" -digest_out "$TMP/d9.tsv" "${CALL[@]}" -digest_quality auto
-[ "$(val "$TMP/d9.tsv" call status)" = call ] || fail "the C-end table run is not a call: $(val "$TMP/d9.tsv" call reason)"
+# ---- auto on a run with a call: the shipped table calls CHYMO; auto measures
+# the call's model, and its rows equal the named run of that model
+run "${CHYMO[@]}" -out "$TMP/t9.tsv" -digest_out "$TMP/d9.tsv" -digest_quality auto
+[ "$(val "$TMP/d9.tsv" call status)" = call ] || fail "the CHYMO run is not a call: $(val "$TMP/d9.tsv" call reason)"
 cmodel=$(val "$TMP/d9.tsv" call model)
 [ -n "$cmodel" ] || fail "the call has no model row"
 [ "$(val "$TMP/d9.tsv" quality basis) $(val "$TMP/d9.tsv" quality status) $(val "$TMP/d9.tsv" quality enzyme)" = \
   "call measured $cmodel" ] || fail "auto with a call ($cmodel) is not 'call measured $cmodel'"
 [ "$(val "$TMP/d9.tsv" quality C.mc_measured)" = yes ] || fail "auto with a call: the missed-cleavage ratios are not measured"
-run "${COMMON[@]}" -out "$TMP/t10.tsv" -digest_out "$TMP/d10.tsv" "${CALL[@]}" -digest_quality "$cmodel"
+run "${CHYMO[@]}" -out "$TMP/t10.tsv" -digest_out "$TMP/d10.tsv" -digest_quality "$cmodel"
 q9=$(tr -d '\r' < "$TMP/d9.tsv" | awk -F'\t' '$1 == "quality" && $2 != "enzyme" && $2 != "basis" { print $2, $3, $4 }')
 q10=$(tr -d '\r' < "$TMP/d10.tsv" | awk -F'\t' '$1 == "quality" && $2 != "enzyme" && $2 != "basis" { print $2, $3, $4 }')
 [ -n "$q9" ] && [ "$q9" = "$q10" ] || fail "auto ($cmodel) rows differ from -digest_quality $cmodel"
@@ -170,18 +172,18 @@ q10=$(tr -d '\r' < "$TMP/d10.tsv" | awk -F'\t' '$1 == "quality" && $2 != "enzyme
 cmp -s "$TMP/t9.tsv" "$TMP/t10.tsv" || fail "auto and named changed the tag TSV"
 
 # ---- a Da tolerance: not measured (low_resolution), named or auto, no end rows
-run "${DA[@]}" -out "$TMP/t11.tsv" -digest_out "$TMP/d11.tsv" -digest_quality Trypsin -digest_tag_min 10
+run "${DA[@]}" -out "$TMP/t11.tsv" -digest_out "$TMP/d11.tsv" -digest_quality Trypsin
 [ "$(val "$TMP/d11.tsv" quality enzyme) $(val "$TMP/d11.tsv" quality status) $(val "$TMP/d11.tsv" quality reason)" = \
   "Trypsin not_measured low_resolution" ] || fail "Trypsin on a Da tolerance is not 'not_measured low_resolution'"
 [ "$(val "$TMP/d11.tsv" quality C.ends)$(val "$TMP/d11.tsv" quality C.mc_retention)" = "" ] || fail "Da: end rows written"
-[ "$(val "$TMP/d11.tsv" count n_c)" -ge 10 ] || fail "Da: fewer than 10 C ends, the check would not separate low_resolution from few_tags"
-run "${DA[@]}" -out "$TMP/t12.tsv" -digest_out "$TMP/d12.tsv" -digest_quality auto -digest_tag_min 10
+[ "$(val "$TMP/d11.tsv" count n_c)" -ge 100 ] || fail "Da: fewer than 100 C ends, the check would not separate low_resolution from few_tags"
+run "${DA[@]}" -out "$TMP/t12.tsv" -digest_out "$TMP/d12.tsv" -digest_quality auto
 [ "$(val "$TMP/d12.tsv" quality basis) $(val "$TMP/d12.tsv" quality status) $(val "$TMP/d12.tsv" quality reason)" = \
   "call not_measured low_resolution" ] || fail "auto on a Da tolerance is not 'call not_measured low_resolution'"
 # 1.16.3: a ppm run whose ion-trap MS2 are tagged at 0.5 Da (-tolerance_by_analyzer on, the default) is
 # refused the same way, and says why
 run -in "$IN" -tag_length 4 -fragment_tolerance 1000 -fragment_tolerance_unit ppm -out "$TMP/t13.tsv" \
-  -digest_out "$TMP/d13.tsv" -digest_quality Trypsin -digest_tag_min 10
+  -digest_out "$TMP/d13.tsv" -digest_quality Trypsin
 [ "$(val "$TMP/d13.tsv" quality enzyme) $(val "$TMP/d13.tsv" quality status) $(val "$TMP/d13.tsv" quality reason)" = \
   "Trypsin not_measured low_resolution" ] || fail "Trypsin on Da-tagged ion-trap MS2 is not 'not_measured low_resolution'"
 tr -d '\r' < "$TMP/d13.tsv" | grep -q "^quality	reason	low_resolution	-	Not measured: most filtered tags come from MS2 tagged at a Da tolerance" \
@@ -200,7 +202,7 @@ rc=$?
 [ "$rc" = 6 ] || fail "an unknown -digest_quality enzyme: exit $rc, not 6 (ILLEGAL_PARAMETERS)"
 grep -q "is not a model of the protease table" "$TMP/log" || fail "no message for an unknown enzyme"
 [ ! -e "$TMP/x.dig.tsv" ] && [ ! -e "$TMP/x.tsv" ] || fail "outputs written although the run was refused"
-run "${COMMON[@]}" -out "$TMP/t5.tsv" -digest_quality Trypsin
+run "${HI[@]}" -out "$TMP/t5.tsv" -digest_quality Trypsin
 grep -q -- "-digest_quality is only read for -digest_out" "$TMP/log" || fail "no warning for -digest_quality without -digest_out"
 cmp -s "$TMP/t0.tsv" "$TMP/t5.tsv" || fail "-digest_quality without -digest_out changed the tag TSV"
 

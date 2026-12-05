@@ -207,7 +207,6 @@ class TOPPFASTag : public OpenMS::TOPPBase
   /// 1.15.5 change B: ion-trap Params in force, and the log line naming them.
   bool itms_on_ = false;
   std::string itms_log_;
-  std::string tmt_filter_rec_;
 
   /// 1.15.4: the shortlist recipe (doc/SHORTLIST.md; the configuration of the
   /// second MSFragger held-out test) as the default of every shortlist run.

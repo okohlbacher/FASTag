@@ -13,10 +13,6 @@
 #                     line, and the sentinel at -out unchanged (nothing written)
 #   pseudo_pass   #7  the DIAspeXtract 1.7.0 pseudo-DDA mzML of the same run: exit 0, and the
 #                     tags equal to -acquisition_check off
-#   charge_infer  #6  PXD003531 (Q Exactive DDA) with every precursor charge (MS:1000041)
-#                     removed (a derived input, written by --stage), -unknown_charge infer
-#                     -census: tags with the hypothesis columns and the census charge_used;
-#                     info lines: the charge calls against the removed header charges
 #   etd_auto      #15 PXD060724 (Orbitrap Fusion EThcD, chymotrypsin; the #15 development
 #                     run), -ion_series auto: tags, the "Ion series" line, the hybrid
 #                     warning, and whether the tags equal -ion_series by (EThcD is hybrid,
@@ -24,9 +20,11 @@
 #   species_call  #1  the refs-1.10.0 species case (PXD003531) + -species_call decoy with
 #                     the staged species_call.tsv: tags equal the species reference, the
 #                     species report's first 8 columns, the appended call columns
-#   chem_reports  #3  the refs-1.10.0 fasta_recon case (PXD014764) + -digest_out under
-#                     -digest_models_version v2, -label_out (label_call rows) and
-#                     -massgap_out: tags, recon and delta equal the fasta_recon reference
+#   chem_reports  #3  the refs-1.10.0 fasta_recon case (PXD014764) + -digest_out,
+#                     -label_out (label_call rows) and -massgap_out: tags, recon and delta
+#                     equal the fasta_recon reference
+# (1.21: the charge_infer case (-unknown_charge infer) was removed with that value, and
+# chem_reports no longer gives -digest_models_version v2; its digest.tsv reference predates that.)
 #   census_dda    #11 the refs-1.10.0 dda_default case (PXD003531) + -census: tags equal
 #                     the dda_default reference; census and summary are new
 #   census_recon  #11 the refs-1.10.0 fasta_recon case (PXD014764) + -census: tags, recon
@@ -54,7 +52,7 @@ export OPENBLAS_NUM_THREADS=${OPENBLAS_NUM_THREADS:-1}
 export OPENMS_DISABLE_UPDATE_CHECK=ON
 mkdir -p "$OPENMS_TMPDIR"
 
-ALL_CASES="dia_refuse pseudo_pass charge_infer etd_auto species_call chem_reports census_dda census_recon"
+ALL_CASES="dia_refuse pseudo_pass etd_auto species_call chem_reports census_dda census_recon"
 CASES=${GATE_CASES:-${GATE_NEW_CASES:-$ALL_CASES}}
 
 PA=/ceph/ibmi/abi/oliver/prose-auto-20261029
@@ -71,7 +69,6 @@ R2=PXD014764/20190412_KEH_HF_SA_ANW_R11_100419_CNOT_R1_f008
 TAXSRC=$PA/opt/FASTag/share-FASTag-taxonomy
 INPUTS="PXD006096/100815_MM_ABPP_H1993_DMSO_DIA1_new.mzML	$PA/bench2/mzml/PXD006096/100815_MM_ABPP_H1993_DMSO_DIA1_new.mzML	1a27eee3b164ec355620a02a20860a7f49b2b900fe5a6cfc9fd14bc11d6b0d42
 PXD006096/100815_MM_ABPP_H1993_DMSO_DIA1_new.pseudo.mzML	$PA/borg_ho_v9b/out/PXD006096/auto/100815_MM_ABPP_H1993_DMSO_DIA1_new.pseudo.mzML	6020bd4eaa135083d9dbd4455e1d9b2b38cb1c29c1f0f72db3cfa0cdebab27da
-$R1.nocharge.mzML	strip_charge:$PA/valset_all/in/$R1.mzML	19d8ee3ffc40d98f1c05a145ab3909f77334e1da0afff9b4d8db6b6ab8cdccbd
 PXD060724/Chymotrypsin_EThCD_WZ20spd_161224_1.mzML	$PA/bench2/mzml/PXD060724/Chymotrypsin_EThCD_WZ20spd_161224_1.mzML	119da2307db02cc5b9300a2ee7bcb014b99293c54d41dc8c071ee393c5f784ae
 $R1.mzML	$PA/valset_all/in/$R1.mzML	2b1da22229a9d8e8d4cde05d889c3a74dedd68bb9f00f3bdd9d78d2a8d9ace4a
 $R2.mzML	$PA/valset_all/in/$R2.mzML	7c95070d94c6b9167882dead65a815cb24c01fa0256264df3c954d1d7f09f0bd
@@ -81,12 +78,10 @@ tax/nodes.dmp	$TAXSRC/nodes.dmp	d20f4f5b38e195c1ad77beef1f82296b96bab18588808c9c
 tax/names.dmp	$TAXSRC/names.dmp	397b70d74a91a8e0b46eb68e46f8669296d90396d01a472a71f0c8585df7cb2b
 params/species_call.tsv	repo:data/taxonomy/species_call.tsv	8aa40c29d3440d2bde29941dab85426c644c6aeac68487f1403fd653ce2723bf
 digest/digest_models.tsv	repo:data/digest/digest_models.tsv	b486bbb2fc97c72192956c0cf1f64ddd5868570a61edb05953a98edc7bff7c36
-digest/digest_models_v2.tsv	repo:data/digest/digest_models_v2.tsv	da18f58e28c6b91cd7391e6c5be665ad3e3052debae75d2fd62545b6615e8e6d
-digest/digest_calibration.tsv	repo:data/digest/digest_calibration.tsv	45451faf70e8691a95d4f5593fa1013b90505d0118763b42ab6e3467ed7c6a77
 digest/massgap_mods.tsv	repo:data/digest/massgap_mods.tsv	c1ec6f57718c4f9ea84a975d9ef35a34ca542fcfcc7026aa21ff50f109caa106"
 
 TAX="tax/tax_k7.taxdb tax/nodes.dmp tax/names.dmp"
-DIGEST="digest/digest_models.tsv digest/digest_models_v2.tsv digest/digest_calibration.tsv digest/massgap_mods.tsv"
+DIGEST="digest/digest_models.tsv digest/massgap_mods.tsv"
 define_case() { # sets PXD IN ARGS, EXTRA (further inputs under IN_DIR) and ENVS (VAR=value for the run)
   ARGS=(); EXTRA=""; ENVS=()
   # the refs-1.10.0 gate.sh arguments the 1.12 cases extend (gate.sh define_case)
@@ -96,15 +91,13 @@ define_case() { # sets PXD IN ARGS, EXTRA (further inputs under IN_DIR) and ENVS
   case $1 in
     dia_refuse)   PXD=PXD006096; IN=PXD006096/100815_MM_ABPP_H1993_DMSO_DIA1_new.mzML ;;
     pseudo_pass)  PXD=PXD006096; IN=PXD006096/100815_MM_ABPP_H1993_DMSO_DIA1_new.pseudo.mzML ;;
-    charge_infer) PXD=PXD003531; IN=PXD003531/20130611_QE3_UPLC10_CFR_SA_OC_T_NO_03_01_01.nocharge.mzML
-                  ARGS=(-unknown_charge infer -census) ;;
     etd_auto)     PXD=PXD060724; IN=PXD060724/Chymotrypsin_EThCD_WZ20spd_161224_1.mzML
                   ARGS=(-ion_series auto) ;;
     species_call) PXD=PXD003531; IN=$R1.mzML; EXTRA="$TAX params/species_call.tsv"
                   ARGS=("${species[@]}" -species_call decoy -species_call_params "$IN_DIR/params/species_call.tsv") ;;
     chem_reports) PXD=PXD014764; IN=$R2.mzML; EXTRA="db/Homo_sapiens.fasta $DIGEST"
                   ENVS=("FASTAG_DIGEST_DIR=$IN_DIR/digest")
-                  ARGS=("${fasta_recon[@]}" -digest_out digest.tsv -digest_models_version v2
+                  ARGS=("${fasta_recon[@]}" -digest_out digest.tsv
                         -label_out label.tsv -massgap_out massgap.tsv) ;;
     census_dda)   PXD=PXD003531; IN=$R1.mzML
                   ARGS=(-census) ;;
@@ -214,14 +207,6 @@ run_case() { # $1 case, $2 case dir; writes the digest to stdout, sets rc and th
       echo "acquisition $(grep -m1 -o '^Acquisition check: [^ ]*' "$d/run.log" || echo MISSING)"
       echo "file tags.tsv $(sha256sum "$d/tags.tsv" | cut -d' ' -f1)"
       if [ $rc_off = 0 ] && cmp -s "$d/tags.tsv" "$d/off/tags.tsv"; then echo "equals_off yes"; else echo "equals_off no"; fi ;;
-    charge_infer) # #6: the default digest, plus the calls against the removed charges (info)
-      ( cd "$d" && /usr/bin/time -f '%e %M' -o time.txt "$BIN" -in "$IN" -out tags.tsv "${ARGS[@]}" -threads "$THREADS" > run.log 2>&1 ); rc=$?
-      (cd "$d" && digest_case $rc)
-      echo "info $(grep -m1 -o '[0-9]* of [0-9]* MS2 spectra carry no precursor charge; under .*charges;' "$d/run.log" || echo 'no -unknown_charge line')"
-      local orig=$PA/valset_all/in/PXD003531/20130611_QE3_UPLC10_CFR_SA_OC_T_NO_03_01_01.mzML  # read only
-      [ -f "$orig" ] && echo "info $(grep 'accession="MS:1000041"' "$orig" | sed -E 's/.*value="([0-9]+)".*/\1/' \
-        | paste - <(awk -F'\t' 'NR > 1 { print $6 }' "$d/tags.census.tsv") \
-        | awk '{ n++; if ($1 == $2) ok++ } END { printf "charge calls equal to the removed header charge: %d of %d", ok, n }')" ;;
     etd_auto) # #15: auto, plus the same run under by (EThcD is hybrid: auto reads it as b/y)
       ( cd "$d" && /usr/bin/time -f '%e %M' -o time.txt "${RUN[@]}" -in "$IN" -out tags.tsv "${ARGS[@]}" -threads "$THREADS" > run.log 2>&1 ); rc=$?
       mkdir -p "$d/by"

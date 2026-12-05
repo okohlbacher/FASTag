@@ -31,8 +31,8 @@
 #   - -ion_series ax and -ion_series_photo (a/x, removed in 1.14) stop a run
 #     with exit 6 since 1.21, before -stream starts (removed_options_cli_test);
 #   - auto through OnDisc (-out_spectra) equals the fast reader; threads 1/3/8;
-#   - with #6: -ion_series auto -unknown_charge infer on uncharged ETD spectra
-#     is identical at 1/3/8 threads, ion_series after #6's columns;
+#   - with #6: -ion_series auto -unknown_charge enumerate on uncharged ETD
+#     spectra is identical at 1/3/8 threads, ion_series after #6's columns;
 #   - with F11B (argument 9, census_ids_test): -census_ids under cz and auto
 #     joins after best_ion_series (identified, triage last).
 #
@@ -320,20 +320,7 @@ if [ -n "$GEN" ] && [ -n "$DB" ]; then
   [ "$(dcall "$TMP/s_etd_by.digest.tsv")" != "$dc" ] || fail "synthetic: ETD read as b/y calls the protease too (the check is weak)"
   [ "$(grep -c '^Ion series (-ion_series auto): 40 MS2 spectra tagged as c/z-dot ions, 0 as b/y' "$TMP/s_etd_auto.err")" -eq 1 ] \
     || fail "synthetic ETD under auto: INFO counts"
-  # With #6: the same ETD run without precursor charges under -unknown_charge
-  # infer. A spectrum read as c/z-dot counts c/z-dot pairs (M + H + 2p) as
-  # its charge evidence, so the selected charge is the true one (2 for even,
-  # 3 for odd scan indices) for most spectra; b/y pairs would leave them at
-  # the assumed 2.
-  "$GEN" --write-mzml "$DB" "$TMP/syn_etd0.mzML" cz0 > /dev/null || fail "writing the uncharged synthetic ETD run"
-  runb s_etd_inf "$TMP/syn_etd0.mzML" 2 -ion_series auto -unknown_charge infer "${RX[@]}"
-  scol() { head -1 "$1" | tr '\t' '\n' | grep -nx -- "$2" | head -1 | cut -d: -f1; }
-  pc_=$(scol "$TMP/s_etd_inf.tsv" prec_charge); se_=$(scol "$TMP/s_etd_inf.tsv" selected)
-  [ -n "$pc_" ] && [ -n "$se_" ] || fail "synthetic infer: no #6 columns"
-  right=$(awk -F'\t' -v pc="$pc_" -v se="$se_" 'NR > 1 && $se == "1" { s = $1; sub(/.*scan=/, "", s); want = (s % 2 == 1) ? 2 : 3
-           if (!(s in seen)) { seen[s] = 1; if ($pc == want) n++ } } END { print n + 0 }' "$TMP/s_etd_inf.tsv")
-  echo "synthetic ETD, no charges, auto + infer: $right of 40 spectra selected at their true charge"
-  [ "$right" -ge 30 ] || fail "synthetic infer: only $right of 40 spectra at their true charge (c/z charge evidence)"
+  # (1.21: -unknown_charge infer was removed; its c/z charge-evidence case went.)
 
   # Issue T25: the czt25 run adds to each spectrum a 2+ isotope cluster below
   # the precursor cut whose 1+ equivalent (where the deisotoper moves it)
@@ -434,9 +421,9 @@ for th in 1 3 8; do
   cmp -s "$TMP/auto_etd.lines" "$TMP/auto_t$th.lines" || fail "auto: INFO/WARN lines differ at $th threads"
 done
 
-# ---- with #6: -ion_series auto -unknown_charge infer, threads 1/3/8 ----
+# ---- with #6: -ion_series auto -unknown_charge enumerate, threads 1/3/8 ----
 # etd_all with every charge state replaced by a userParam of the same length
-# (the index stays exact): no precursor carries a charge, so infer runs.
+# (the index stays exact): no precursor carries a charge, so enumerate runs.
 awk "$OUT_FN"'
   /accession="MS:1000041"/ { i = index($0, "<cvParam"); j = index($0, "/>"); old = substr($0, i, j + 2 - i)
                              v = old; sub(/.*value="/, "", v); sub(/".*/, "", v)
@@ -447,22 +434,22 @@ awk "$OUT_FN"'
 [ "$(wc -c < "$TMP/etd_noz.mzML")" -eq "$(wc -c < "$SRC")" ] || fail "etd_noz is not byte-length equal to the source"
 [ "$(grep -c 'MS:1000041' "$TMP/etd_noz.mzML")" -eq 0 ] || fail "etd_noz still has charge states"
 for th in 1 3 8; do
-  runb "inf_t$th" "$TMP/etd_noz.mzML" "$th" -ion_series auto -unknown_charge infer -census -census_out "$TMP/inf_t$th.census.tsv"
+  runb "inf_t$th" "$TMP/etd_noz.mzML" "$th" -ion_series auto -unknown_charge enumerate -census -census_out "$TMP/inf_t$th.census.tsv"
 done
 col() { head -1 "$1" | tr '\t' '\n' | grep -nx -- "$2" | head -1 | cut -d: -f1; }
-[ "$(lastcol "$TMP/inf_t1.tsv")" = ion_series ] || fail "auto + infer: ion_series is not the last column"
+[ "$(lastcol "$TMP/inf_t1.tsv")" = ion_series ] || fail "auto + enumerate: ion_series is not the last column"
 [ -n "$(col "$TMP/inf_t1.tsv" selected)" ] && [ "$(col "$TMP/inf_t1.tsv" selected)" -lt "$(col "$TMP/inf_t1.tsv" ion_series)" ] \
-  || fail "auto + infer: ion_series does not follow #6's columns"
-[ "$(valuesof "$TMP/inf_t1.tsv")" = cz ] || fail "auto + infer: rows not all cz"
+  || fail "auto + enumerate: ion_series does not follow #6's columns"
+[ "$(valuesof "$TMP/inf_t1.tsv")" = cz ] || fail "auto + enumerate: rows not all cz"
 cs=$(col "$TMP/inf_t1.tsv" charge_src)
-awk -F'\t' -v c="$cs" 'NR > 1 { print $c }' "$TMP/inf_t1.tsv" | grep -qx 'inferred\|ambiguous' \
-  || fail "auto + infer: no row at an inferred charge (the construct is vacuous)"
+awk -F'\t' -v c="$cs" 'NR > 1 { print $c }' "$TMP/inf_t1.tsv" | grep -qx 'enumerated' \
+  || fail "auto + enumerate: no row at an enumerated charge (the construct is vacuous)"
 for th in 3 8; do
-  cmp -s "$TMP/inf_t1.tsv" "$TMP/inf_t$th.tsv" || fail "auto + infer: tags differ at $th threads"
-  cmp -s "$TMP/inf_t1.census.tsv" "$TMP/inf_t$th.census.tsv" || fail "auto + infer: census differs at $th threads"
-  cmp -s "$TMP/inf_t1.lines" "$TMP/inf_t$th.lines" || fail "auto + infer: INFO/WARN lines differ at $th threads"
+  cmp -s "$TMP/inf_t1.tsv" "$TMP/inf_t$th.tsv" || fail "auto + enumerate: tags differ at $th threads"
+  cmp -s "$TMP/inf_t1.census.tsv" "$TMP/inf_t$th.census.tsv" || fail "auto + enumerate: census differs at $th threads"
+  cmp -s "$TMP/inf_t1.lines" "$TMP/inf_t$th.lines" || fail "auto + enumerate: INFO/WARN lines differ at $th threads"
 done
-echo "ion_series_cli_test: -ion_series auto -unknown_charge infer identical at 1/3/8 threads"
+echo "ion_series_cli_test: -ion_series auto -unknown_charge enumerate identical at 1/3/8 threads"
 
 # ---- with #11 phase B (-census_ids, F11B) once merged ----
 # -census_ids takes Census::header() as the table's layout; the run-level

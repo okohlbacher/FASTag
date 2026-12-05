@@ -9,20 +9,20 @@
 # by -delta_out; every row has eight fields; localized is the sum of the
 # residues counts and localized + unlocalized never exceed spectra; names
 # appear only on rows with a localized site; the table is the same with and
-# without -recon_localize and at 1, 2 and 4 threads; a Da name tolerance
-# changes the names only.
+# without -recon_localize and at 1, 2 and 4 threads.
 # 1.16 follow-up: the isotope_error column (13C+k only where no better
-# residue-specific name fits), -delta_group (default: every sampled
-# spectrum in exactly one row, the rows the -delta_spectra_out lines name;
-# 0: the 1.15 local-maximum rows, recomputed here from the per-spectrum
-# deltas) and -delta_spectra_out (one line per sample, thread-independent).
+# residue-specific name fits), the rows (every sampled spectrum in exactly
+# one row, the rows the -delta_spectra_out lines name) and -delta_spectra_out
+# (one line per sample, thread-independent).
 # 1.16b: the appended columns (fragment_localized + sequence_constrained =
 # localized, ambiguous within unlocalized, precursor_flank, charge_assumed,
 # class, isobars), the provenance columns of -delta_spectra_out,
 # -delta_counts_out (every sum check ok, thread-independent), the observation
-# classes of the synthetic rows, -delta_select consensus and the 1.16a
-# options (-delta_loc_model count -delta_loc_min_evidence 1
-# -delta_isotope_flank any) leaving the sample columns unchanged.
+# classes of the synthetic rows, and the localization options
+# (-delta_loc_model unique -delta_loc_min_evidence 1) leaving the sample
+# columns unchanged.
+# (1.21: -delta_select, -delta_isotope_flank and -delta_loc_model count were
+# removed; -delta_group and -delta_name_tolerance are constants.)
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 export LC_ALL=C LANG=C  # sort, comm, join and uniq in the C order whatever the caller's locale
@@ -94,26 +94,6 @@ spectra_rows() {
   tr -d '\r' < "$1" | awk -F'\t' 'NR > 1 { print $1 "\t" $2 }' | sort > "$TMP/rows"
   same "$TMP/rows" "$TMP/per_row" "$4: the spectra per row differ from the -delta_spectra_out lines"
 }
-# legacy_rows SPECTRA: the 1.15 rows (0.5 mDa bins; a bin no neighbour
-# exceeds takes its strictly smaller neighbours) from the sampled deltas.
-legacy_rows() {
-  tr -d '\r' < "$1" | awk -F'\t' '
-    NR == 1 { next }
-    { x = $2 / 0.0005; k = x < 0 ? -int(-x + 0.5) : int(x + 0.5); c[k]++; if (!(k in seen)) { seen[k] = 1; keys[++nk] = k } }
-    END {
-      # keys ascending (insertion sort; small tables)
-      for (i = 2; i <= nk; ++i) { v = keys[i]; j = i - 1; while (j > 0 && keys[j] > v) { keys[j + 1] = keys[j]; --j } keys[j + 1] = v }
-      for (i = 1; i <= nk; ++i) {
-        k = keys[i]; if (k in absorbed) continue
-        nl = ((k - 1) in c) ? c[k - 1] : 0; nh = ((k + 1) in c) ? c[k + 1] : 0
-        if (c[k] < nl || c[k] < nh) continue
-        n = c[k]
-        if (((k - 1) in c) && c[k - 1] < c[k] && !((k - 1) in absorbed)) { n += c[k - 1]; absorbed[k - 1] = 1 }
-        if (((k + 1) in c) && c[k + 1] < c[k] && !((k + 1) in absorbed)) { n += c[k + 1]; absorbed[k + 1] = 1 }
-        printf "%.4f\t%d\n", k * 0.0005, n
-      }
-    }'
-}
 # check NAME ARGS...: the invariants, -recon_out and the tags unchanged by
 # -delta_out, the same table with -recon_localize and at 1 and 4 threads.
 check_run() {
@@ -131,23 +111,14 @@ check_run() {
     $1 ~ /^check_/ { ++checks; if ($2 != "ok") { print $1 " " $2; bad = 1 } }
     $1 == "samples" && $2 != n { print "samples " $2 " != " n; bad = 1 }
     END { exit bad || checks < 6 }' || fail "$name: -delta_counts_out"
-  # The 1.16a survey options change the site columns only, never the samples.
+  # The localization options change the site columns only, never the samples.
   run "$@" -threads 2 -out "$TMP/$name.o.tsv" -recon_out "$TMP/$name.ro.tsv" -delta_out "$TMP/$name.do.tsv" \
-    -delta_loc_model count -delta_loc_min_evidence 1 -delta_isotope_flank any
-  invariants "$TMP/$name.do.tsv" "$name 1.16a"
+    -delta_loc_model unique -delta_loc_min_evidence 1
+  invariants "$TMP/$name.do.tsv" "$name unique"
   tr -d '\r' < "$TMP/$name.d.tsv" | cut -f1-3 > "$TMP/$name.d.c3"
   tr -d '\r' < "$TMP/$name.do.tsv" | cut -f1-3 > "$TMP/$name.do.c3"
-  same "$TMP/$name.d.c3" "$TMP/$name.do.c3" "$name: the 1.16a localization options changed the samples"
-  # -delta_select consensus: still one sample per placed spectrum, every one in a row.
-  run "$@" -threads 2 -out "$TMP/$name.k.tsv" -recon_out "$TMP/$name.rk.tsv" -delta_out "$TMP/$name.dk.tsv" \
-    -delta_spectra_out "$TMP/$name.sk.tsv" -delta_select consensus
-  spectra_rows "$TMP/$name.dk.tsv" "$TMP/$name.sk.tsv" "$n" "$name consensus"
-  run "$@" -threads 2 -out "$TMP/$name.g.tsv" -recon_out "$TMP/$name.rg.tsv" -delta_out "$TMP/$name.d0.tsv" -delta_group 0 \
-    -delta_spectra_out "$TMP/$name.s0.tsv"
-  invariants "$TMP/$name.d0.tsv" "$name -delta_group 0"
-  legacy_rows "$TMP/$name.s0.tsv" > "$TMP/$name.legacy"
-  tr -d '\r' < "$TMP/$name.d0.tsv" | awk -F'\t' 'NR > 1 { print $1 "\t" $2 }' > "$TMP/$name.d0.cut"
-  same "$TMP/$name.legacy" "$TMP/$name.d0.cut" "$name: -delta_group 0 rows are not the 1.15 local-maximum rows"
+  same "$TMP/$name.d.c3" "$TMP/$name.do.c3" "$name: the localization options changed the samples"
+  # (1.21: -delta_select was removed and -delta_group is a constant; their cases went.)
   same "$TMP/$name.a.tsv" "$TMP/$name.b.tsv" "$name: -delta_out changed the tag TSV"
   same "$TMP/$name.r0.tsv" "$TMP/$name.r1.tsv" "$name: -delta_out changed -recon_out"
   invariants "$TMP/$name.d.tsv" "$name"
@@ -193,14 +164,7 @@ run "${SYNARGS[@]}" -threads 2 -out "$TMP/syn.n.tsv" -recon_out "$TMP/syn.rn.tsv
   -delta_spectra_out "$TMP/syn.sn.tsv" -delta_loc_null 7.3
 tr -d '\r' < "$TMP/syn.sn.tsv" | awk -F'\t' 'NR > 1 && ($26 == "-" || $26 == "fragment") { bad = 1 } END { exit bad }' \
   || fail "-delta_loc_null: a gapped sample without a null class, or a fragment-localized null"
-run "${SYNARGS[@]}" -threads 2 -out "$TMP/syn.e.tsv" -recon_out "$TMP/syn.r5.tsv" -delta_out "$TMP/syn.d5.tsv" \
-  -delta_name_tolerance 0.02 -delta_name_tolerance_unit Da
-tr -d '\r' < "$D" | cut -f1-6 > "$TMP/d.cut"
-tr -d '\r' < "$TMP/syn.d5.tsv" | cut -f1-6 > "$TMP/d5.cut"
-same "$TMP/d.cut" "$TMP/d5.cut" "the name tolerance changed the counts"
-invariants "$TMP/syn.d5.tsv" "syn Da"
-tr -d '\r' < "$TMP/syn.d5.tsv" | awk -F'\t' 'NR > 1 && $7 != "-" && $7 !~ /mDa\)/ { bad = 1 } END { exit bad }' \
-  || fail "a Da tolerance does not write mDa errors"
+# (1.21: -delta_name_tolerance is a constant; the Da name tolerance case was removed.)
 
 # ---- the E. coli run (ion trap, Da tolerances, as digest_cli_test)
 check_run ecoli -in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -recon_fasta "$DB"

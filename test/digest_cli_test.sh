@@ -42,8 +42,7 @@ val() { tr -d '\r' < "$1" | awk -F'\t' -v s="$2" -v k="$3" '$1 == s && $2 == k {
 
 # The fixture's MS2 is ion trap: at 20 ppm almost no tag passes E <= 1.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
-# -gaps_da on: the references below were made with gaps at a Da tolerance (the default until 1.16.5).
-COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -gaps_da on)
+COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off)
 
 # ---- existing outputs unchanged, report structure
 run "${COMMON[@]}" -out "$TMP/base.tsv"
@@ -91,7 +90,9 @@ recount=$(tr -d '\r' < "$TMP/full.tsv" | awk -F'\t' -v w=0.008 '
   for e in C N; do for a in G A S P V T C L N D Q K E M H F R Y W; do printf 'background\t-\t%s\t%s\t1\n' $e $a; done; done
   printf 'KR\tKR\tC\tK\t1\nKR\tKR\tC\tR\t1\nflat\tnone\tC\t*\t-\n'
 } > "$TMP/models.tsv"
-run "${COMMON[@]}" -out "$TMP/m.tsv" -digest_models "$TMP/models.tsv" -digest_out "$TMP/digest2.tsv" -fasta "$DB" -digest_tag_min 1
+# The models are scored from 100 C-terminal tag ends (a constant since 1.21; it was -digest_tag_min):
+# the in-silico tryptic spectra of compltol_hires.mgf (from the fixture FASTA) at 20 ppm have about 500.
+run -in "$FIX/compltol_hires.mgf" -tag_length 4 -out "$TMP/m.tsv" -digest_models "$TMP/models.tsv" -digest_out "$TMP/digest2.tsv" -fasta "$DB"
 [ "$(val "$TMP/digest2.tsv" run background)" = models_table ] || fail "the table's background did not win over -fasta"
 [ "$(val "$TMP/digest2.tsv" model KR.class)" = KR ] || fail "model KR not scored"
 [ -n "$(val "$TMP/digest2.tsv" model flat.loglik)" ] || fail "model flat not scored"
@@ -126,12 +127,7 @@ done
   || fail "cys spectra is not the histogram total"
 
 # ---- label_call (1.12 #3a): five rows appended after the 1.11 rows
-# the rows before label_call are the 1.11.0 binary's -label_out on the same run
-# (test/fixtures/label_1.11.0_Ecoli_MS2_small_Da.tsv), the run version row aside
-legacy() { tr -d '\r' < "$1" | awk -F'\t' '$1 != "label_call" && !($1 == "run" && $2 == "version")'; }
-legacy "$TMP/label.tsv" > "$TMP/label.old"
-legacy "$FIX/label_1.11.0_Ecoli_MS2_small_Da.tsv" > "$TMP/label.want"
-same "$TMP/label.want" "$TMP/label.old" "-label_out: the rows before label_call are not the 1.11.0 rows"
+# (1.21: the Da run no longer equals the 1.11.0 reference, which was tagged with gaps at Da; -gaps_da was removed.)
 tr -d '\r' < "$TMP/label.tsv" | awk -F'\t' -v n="$(tr -d '\r' < "$TMP/label.tsv" | wc -l)" '
   $1 == "label_call" { keys = keys (keys == "" ? "" : ",") $2; if (NR <= n - 5) early = 1 }
   END { if (early || keys != "status,label,basis,silac,reason") { print keys; exit 1 } }' \
@@ -218,117 +214,41 @@ grep -q -- "-massgap_out needs massgap_mods.tsv from FASTag's shipped digest dat
   || { cat "$TMP/log" >&2; fail "massgap_mods.tsv missing: message"; }
 [ ! -e "$TMP/x5.tsv" ] || fail "massgap_mods.tsv missing: -massgap_out written"
 
-# ---- digest options without their report: warned about, not refused
-"$BIN" "${COMMON[@]}" -out "$TMP/w.tsv" -digest_tag_min 50 -digest_window 0.01 > "$TMP/log" 2>&1 \
-  || fail "-digest_tag_min without -digest_out was refused"
-grep -q -- "-digest_tag_min is only read for -digest_out" "$TMP/log" || fail "no warning for -digest_tag_min"
-grep -q -- "-digest_window is only read for -digest_out, -label_out or -qc_out" "$TMP/log" || fail "no warning for -digest_window"
-"$BIN" "${COMMON[@]}" -out "$TMP/w.tsv" -label_out "$TMP/w2.tsv" -digest_window 0.01 > "$TMP/log" 2>&1
-grep -q -- "-digest_window is only read" "$TMP/log" && fail "-digest_window warned although -label_out reads it"
-"$BIN" "${COMMON[@]}" -out "$TMP/w.tsv" -digest_silac_min 10 -glyco_out "$TMP/w3.tsv" > "$TMP/log" 2>&1 \
-  || fail "-digest_silac_min without -label_out was refused"
-grep -q -- "-digest_silac_min is only read for -label_out" "$TMP/log" || fail "no warning for -digest_silac_min"
+# ---- an option without its report: warned about, not refused
+# (1.21: -digest_tag_min, -digest_window and -digest_silac_min, whose warnings were checked here, are constants.)
+"$BIN" "${COMMON[@]}" -out "$TMP/w.tsv" -glyco_out "$TMP/w3.tsv" > "$TMP/log" 2>&1 \
+  || fail "-glyco_out without -glyco was refused"
 grep -q -- "-glyco_out is only read for -glyco" "$TMP/log" || fail "no warning for -glyco_out"
 
-# ---- 1.12 D: chemistry v2 (#3c-#3f), all opt-in
-# default -digest_out equals the 1.11.0 binary's on the same run
-# (test/fixtures/digest_1.11.0_Ecoli_MS2_small_Da.tsv), the run version row aside
-legacy "$TMP/digest.tsv" > "$TMP/digest.old"
-legacy "$FIX/digest_1.11.0_Ecoli_MS2_small_Da.tsv" > "$TMP/digest.want"
-same "$TMP/digest.want" "$TMP/digest.old" "-digest_out at the defaults is not the 1.11.0 report"
-# every new option at its default equals the option absent
-run "${COMMON[@]}" -out "$TMP/v0.tsv" -digest_out "$TMP/vdigest0.tsv" -label_out "$TMP/vlabel0.tsv" \
-  -digest_models_version shipped -digest_detection none -digest_flank2 off -digest_min_confidence 0 \
-  -alkylation_proteome auto -alkylation_min_spectra 10 -alkylation_min_share 0.6 -alkylation_window 0
-same "$TMP/digest.tsv" "$TMP/vdigest0.tsv" "-digest_out changed with the 1.12 D options at their defaults"
-same "$TMP/label.tsv" "$TMP/vlabel0.tsv" "-label_out changed with the 1.12 D options at their defaults"
-same "$TMP/base.tsv" "$TMP/v0.tsv" "the tag TSV changed with the 1.12 D options at their defaults"
+# ---- 1.12 D
+# (1.21: the Da run no longer equals the 1.11.0 -digest_out reference, which was tagged with gaps at Da.)
+# -alkylation_proteome at its default equals the option absent
+run "${COMMON[@]}" -out "$TMP/v0.tsv" -digest_out "$TMP/vdigest0.tsv" -label_out "$TMP/vlabel0.tsv" -alkylation_proteome auto
+same "$TMP/digest.tsv" "$TMP/vdigest0.tsv" "-digest_out changed with -alkylation_proteome auto"
+same "$TMP/label.tsv" "$TMP/vlabel0.tsv" "-label_out changed with -alkylation_proteome auto"
+same "$TMP/base.tsv" "$TMP/v0.tsv" "the tag TSV changed with -alkylation_proteome auto"
 # A wide ppm tolerance gives filtered tags; the fixture's first MS2 peak is
 # above y1 (ms2_first_peak), so the 1.11 call is withheld there.
 # 1.16.3: -tolerance_by_analyzer off keeps every MS2 at this ppm tolerance (on, the ion-trap MS2 are
 # tagged at 0.5 Da and the reports make no call, low_resolution; checked above).
-PPM=(-in "$IN" -tag_length 4 -digest_tag_min 5 -fragment_tolerance 300 -fragment_tolerance_unit ppm -tolerance_by_analyzer off)
+PPM=(-in "$IN" -tag_length 4 -fragment_tolerance 300 -fragment_tolerance_unit ppm -tolerance_by_analyzer off)
 run "${PPM[@]}" -out "$TMP/v1.tsv" -digest_out "$TMP/vdigest1.tsv"
 [ "$(val "$TMP/vdigest1.tsv" call status) $(val "$TMP/vdigest1.tsv" call reason)" = "no_call ms2_first_peak" ] \
   || fail "the ppm fixture run is not no_call ms2_first_peak at the defaults"
 [ "$(val "$TMP/vdigest1.tsv" count tags_filtered)" -ge 100 ] || fail "the ppm fixture run has fewer than 100 filtered tags"
-# v2 alone: the v2 rows; its pooled specificity at the v1 share scores every v1
-# model as 1.11 does (same log-likelihoods), and the same rule withholds the call
-run "${PPM[@]}" -out "$TMP/v2.tsv" -digest_out "$TMP/vdigest2.tsv" -digest_models_version v2
-same "$TMP/v1.tsv" "$TMP/v2.tsv" "-digest_models_version v2 changed the tag TSV"
-tr -d '\r' < "$TMP/vdigest2.tsv" | awk -F'\t' 'NF != 5 || $5 == "" { bad = 1 } END { exit bad }' || fail "v2 digest: a malformed row"
-[ "$(val "$TMP/vdigest2.tsv" run models) $(val "$TMP/vdigest2.tsv" run models_version)" = "shipped_v2 v2" ] \
-  || fail "v2: run.models/models_version"
-[ "$(val "$TMP/vdigest2.tsv" run specificity) $(val "$TMP/vdigest2.tsv" run detection) $(val "$TMP/vdigest2.tsv" run flank2)" = "0.05,0.05 none off" ] \
-  || fail "v2: run.specificity/detection/flank2"
-for m in Trypsin Lys-C Arg-C Lys-N Asp-N Glu-C Chymotrypsin unspecific; do
-  [ "$(val "$TMP/vdigest1.tsv" model "$m.loglik")" = "$(val "$TMP/vdigest2.tsv" model "$m.loglik")" ] \
-    || fail "v2 scores $m otherwise than the v1 table at the same share"
-done
-[ -n "$(val "$TMP/vdigest2.tsv" model LysargiNase.loglik)" ] && [ -n "$(val "$TMP/vdigest2.tsv" model Asp-N_ambic.loglik)" ] \
-  || fail "v2: no LysargiNase or Asp-N_ambic model"
-[ "$(val "$TMP/vdigest2.tsv" call status) $(val "$TMP/vdigest2.tsv" call reason)" = "no_call ms2_first_peak" ] \
-  || fail "v2 without flank2 is not withheld by ms2_first_peak"
-[ "$(val "$TMP/vdigest2.tsv" call flank2_used) $(val "$TMP/vdigest2.tsv" call timstof_call) $(val "$TMP/vdigest2.tsv" meta instrument_class)" = "no no other" ] \
-  || fail "v2: flank2_used/timstof_call/instrument_class (the LTQ Orbitrap XL fixture has ion-trap CID MS2: other)"
-# p_correct needs a call; the shipped calibration is unfitted (all coefficients 0)
-[ "$(val "$TMP/vdigest2.tsv" run calibration) $(val "$TMP/vdigest2.tsv" nocall low_confidence)" = "shipped no" ] \
-  || fail "v2: the shipped calibration is not loaded"
-[ -z "$(val "$TMP/vdigest2.tsv" call p_correct)" ] || fail "v2: p_correct written without a call"
-# flank2 with detection: the two-residue sums are scored where y1 is cut off;
-# on the shipped table the N-end models (background C end) tie there
-run "${PPM[@]}" -out "$TMP/v4.tsv" -digest_out "$TMP/vdigest4.tsv" -digest_models_version v2 \
-  -digest_detection shipped -digest_flank2 auto
-[ "$(val "$TMP/vdigest4.tsv" call flank2_used) $(val "$TMP/vdigest4.tsv" run detection) $(val "$TMP/vdigest4.tsv" run flank2)" = "yes shipped auto" ] \
-  || fail "flank2 auto is not used on the first-peak run"
-[ "$(val "$TMP/vdigest4.tsv" count flank2_n)" -ge 5 ] || fail "flank2: fewer than 5 two-residue sums"
-[ -n "$(val "$TMP/vdigest4.tsv" model Trypsin.flank2_loglik)" ] || fail "flank2: no flank2_loglik rows"
-for th in 1 8; do
-  "$BIN" "${PPM[@]}" -threads $th -out "$TMP/v4t.tsv" -digest_out "$TMP/vdigest4t$th.tsv" -digest_models_version v2 \
-    -digest_detection shipped -digest_flank2 auto > "$TMP/log" 2>&1 || fail "FASTag -threads $th v2"
-  same "$TMP/vdigest4.tsv" "$TMP/vdigest4t$th.tsv" "the v2 digest report differs at $th threads"
-done
-# a v2 table of the C-end proteases only: flank2 calls the run, with p_correct
-awk -F'\t' '/^#/ || $1 == "model" || $1 == "background" || $1 == "Trypsin" || $1 == "Lys-C" || $1 == "Arg-C" ||
-  $1 == "detection" || $1 == "specificity"' "$DATA/digest_models_v2.tsv" > "$TMP/cend.tsv"
-run "${PPM[@]}" -out "$TMP/v5.tsv" -digest_out "$TMP/vdigest5.tsv" -digest_models "$TMP/cend.tsv" \
-  -digest_detection shipped -digest_flank2 auto -digest_calibration "$DATA/digest_calibration.tsv"
-[ "$(val "$TMP/vdigest5.tsv" call status) $(val "$TMP/vdigest5.tsv" call flank2_used)" = "call yes" ] \
-  || fail "flank2 on the C-end table is not a call: $(val "$TMP/vdigest5.tsv" call reason)"
-[ "$(val "$TMP/vdigest5.tsv" call p_correct) $(val "$TMP/vdigest5.tsv" run calibration)" = "0.5 $DATA/digest_calibration.tsv" ] \
-  || fail "the unfitted calibration does not give p_correct 0.5"
-run "${PPM[@]}" -out "$TMP/v3.tsv" -digest_out "$TMP/vdigest3.tsv" -digest_models "$TMP/cend.tsv" \
-  -digest_detection shipped -digest_flank2 auto -digest_min_confidence 0.9
-[ "$(val "$TMP/vdigest3.tsv" call status) $(val "$TMP/vdigest3.tsv" call reason) $(val "$TMP/vdigest3.tsv" call p_correct)" = "no_call low_confidence 0.5" ] \
-  || fail "-digest_min_confidence 0.9 with p_correct 0.5 is not no_call low_confidence"
-[ "$(val "$TMP/vdigest3.tsv" nocall low_confidence)" = yes ] || fail "nocall.low_confidence is not yes"
-# refusals: detection without detection rows (v1 table; a v2 table missing a class), a bad calibration
-"$BIN" "${PPM[@]}" -out "$TMP/x.tsv" -digest_out "$TMP/x5.tsv" -digest_detection shipped > "$TMP/log" 2>&1 \
-  && fail "-digest_detection shipped with the v1 table was accepted"
-grep -q "needs detection rows" "$TMP/log" || fail "no message for detection without rows"
-grep -v $'^detection\ttimstof' "$DATA/digest_models_v2.tsv" > "$TMP/notims.tsv"
-"$BIN" "${PPM[@]}" -out "$TMP/x.tsv" -digest_out "$TMP/x6.tsv" -digest_models "$TMP/notims.tsv" -digest_detection shipped \
-  > "$TMP/log" 2>&1 && fail "a v2 table without the timstof detection class was accepted"
-grep -q "none for timstof" "$TMP/log" || fail "no message for the missing timstof class"
-printf 'feature\tcoef\nintercept\t1\n' > "$TMP/badcal.tsv"
-"$BIN" "${PPM[@]}" -out "$TMP/x.tsv" -digest_out "$TMP/x7.tsv" -digest_calibration "$TMP/badcal.tsv" > "$TMP/log" 2>&1 \
-  && fail "a malformed -digest_calibration was accepted"
-"$BIN" "${COMMON[@]}" -out "$TMP/w.tsv" -digest_flank2 auto -digest_detection shipped > "$TMP/log" 2>&1 \
-  || fail "-digest_flank2 without -digest_out was refused"
-grep -q -- "-digest_flank2 is only read for -digest_out" "$TMP/log" || fail "no warning for -digest_flank2"
-# the protease call never reads the run's species (#3c: the detection weights
-# are fitted against one fixed reference): -digest_out is the same with and
-# without -species on a toy index of the fixture proteome
+# (1.21: -digest_models_version, -digest_detection, -digest_flank2, -digest_min_confidence and
+# -digest_calibration were removed; removed_options_cli_test checks the refusal.)
+# the protease call never reads the run's species: -digest_out is the same
+# with and without -species on a toy index of the fixture proteome
 if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ]; then
   mkdir -p "$TMP/prot"
   cp "$DB" "$TMP/prot/562.fasta"
   "$BUILDTAXDB" "$TMP/prot" "$TMP/toy.taxdb" 4 > "$TMP/btx.log" 2>&1 || { cat "$TMP/btx.log" >&2; fail "buildtaxdb"; }
-  V2=(-digest_models_version v2 -digest_detection shipped -digest_flank2 auto)
-  run "${PPM[@]}" -out "$TMP/s0.tsv" -digest_out "$TMP/sdigest0.tsv" "${V2[@]}"
-  run "${PPM[@]}" -out "$TMP/s1.tsv" -digest_out "$TMP/sdigest1.tsv" "${V2[@]}" -species -taxdb "$TMP/toy.taxdb" \
+  run "${PPM[@]}" -out "$TMP/s0.tsv" -digest_out "$TMP/sdigest0.tsv"
+  run "${PPM[@]}" -out "$TMP/s1.tsv" -digest_out "$TMP/sdigest1.tsv" -species -taxdb "$TMP/toy.taxdb" \
     -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp" -species_out "$TMP/s1.species.tsv"
   [ -s "$TMP/s1.species.tsv" ] || fail "-species wrote no species report"
-  same "$TMP/sdigest0.tsv" "$TMP/sdigest1.tsv" "-digest_out (v2, detection, flank2) changed with -species"
+  same "$TMP/sdigest0.tsv" "$TMP/sdigest1.tsv" "-digest_out changed with -species"
 fi
 
 # ---- 1.12 D: -alkylation_out (#3g)
@@ -454,21 +374,15 @@ for prot in default auto; do
     || fail "$prot: not a tag-only report"
   [ "$(val "$TMP/noprot/$prot.alk.tsv" alkylation_call source)" = tags ] || fail "$prot: source is not tags"
   grep -q "Recon index" "$TMP/log" && fail "$prot: an index was built without a database"
-  grep -q -- "-alkylation_window is only read for" "$TMP/log" && fail "$prot: warned about an option not given"
 done
-FASTAG_ALKYLATION_DIR="$TMP/alk_empty" run "${COMMON[@]}" -out "$TMP/noprot/w.tsv" -alkylation_out "$TMP/noprot/w.alk.tsv" \
-  -alkylation_window 0.1
-grep -q -- "-alkylation_window is only read for -alkylation_out with a database" "$TMP/log" \
-  || fail "no warning for -alkylation_window without a database"
+# (1.21: -alkylation_window, whose warning was checked here, is a constant.)
 # auto with -fasta places on -fasta (the run's own database) and refines the tag call
 run "${COMMON[@]}" -out "$TMP/af.tsv" -fasta "$DB" -alkylation_out "$TMP/alkf.tsv"
 alk_check "$TMP/alkf.tsv"
 [ "$(val "$TMP/alkf.tsv" alk_run database_source)" = fasta ] || fail "alkf: database_source is not fasta"
 printf '' | "$BIN" -stream -alkylation_out "$TMP/x10.tsv" > "$TMP/log" 2>&1 && fail "-stream with -alkylation_out was accepted"
 grep -q -- "-stream cannot be combined with -alkylation_out" "$TMP/log" || fail "no -stream refusal message for -alkylation_out"
-"$BIN" "${COMMON[@]}" -out "$TMP/w.tsv" -alkylation_min_spectra 5 > "$TMP/log" 2>&1 \
-  || fail "-alkylation_min_spectra without -alkylation_out was refused"
-grep -q -- "-alkylation_min_spectra is only read for -alkylation_out" "$TMP/log" || fail "no warning for -alkylation_min_spectra"
+# (1.21: -alkylation_min_spectra, whose warning was checked here, is a constant.)
 run "${COMMON[@]}" -out "$TMP/a7.tsv" -recon_fasta "$DB" -alkylation_out "$TMP/alk7.tsv" -alkylation_proteome human
 grep -q -- "-alkylation_proteome is ignored" "$TMP/log" || fail "no warning for -alkylation_proteome with -recon_fasta"
 ! ls -A "$TMP" | grep -q '^\.alk7\.tsv\.fastag-' || fail "a temporary file is left behind"

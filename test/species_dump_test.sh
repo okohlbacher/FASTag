@@ -60,8 +60,8 @@ withdec=$(awk -F'\t' '/^T/ && length($4) == 7 && $6 !~ /^X(\|X)*$/' "$TMP/d.tsv"
 longdec=$(awk -F'\t' '/^T/ && length($4) != 7 && $6 !~ /^X(\|X)*$/' "$TMP/d.tsv" | wc -l | tr -d ' ')
 [ "$longdec" = 0 ] || fail "dump: $longdec tags longer than k carry decoys"
 
-run calloff -species_call decoy -species_call_min_units 10 || { cat "$TMP/calloff.log" >&2; fail "-species_call decoy"; }
-FASTAG_SPECIES_DUMP="$TMP/d2.tsv" run callon -species_call decoy -species_call_min_units 10 \
+run calloff -species_call decoy || { cat "$TMP/calloff.log" >&2; fail "-species_call decoy"; }
+FASTAG_SPECIES_DUMP="$TMP/d2.tsv" run callon -species_call decoy \
   || { cat "$TMP/callon.log" >&2; fail "-species_call decoy with the dump"; }
 cmp -s "$TMP/calloff.species.tsv" "$TMP/callon.species.tsv" || fail "the dump changed the -species_call decoy report"
 

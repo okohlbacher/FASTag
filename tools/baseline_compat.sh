@@ -14,13 +14,15 @@
 #   -shortlist_defaults          plain          1.15.4    a shortlist output is asked for (otherwise it changes nothing)
 #   -tolerance_by_analyzer       off            1.15.5    always
 #   -subsume_tags                off            1.16.0    always
-#   -gaps_da                     on             1.16.6    always
 #   -extension_da_stop           off            after 1.19.0  always (changes only -extension runs at a Da tolerance; #151)
 # plus 1.15.5 change A: under -fragment_tolerance_unit Da with no complement option the window is measured
 # (auto); a baseline with -complement_tolerance_unit but without -tolerance_by_analyzer (1.12.0 to 1.15.4) used
 # the fixed 0.02 Da window, which "-complement_tolerance_unit Da" restores. On Ecoli_MS2_small.mzML at
-# -tag_length 4 -extension 1 -fragment_tolerance 0.3 Da the 1.16.6 candidate at these legacy values writes
-# 1.11.0's tags byte for byte; without any one of them it does not.
+# -tag_length 4 -extension 1 -fragment_tolerance 0.3 Da the 1.16.6 candidate at these legacy values (and
+# -gaps_da on) wrote 1.11.0's tags byte for byte; without any one of them it did not.
+# 1.21 removed -gaps_da (default off since 1.16.6): a candidate cannot tag gaps at a Da tolerance, and a baseline
+# older than 1.16.6 always does, so Da runs (including MS2 tagged at Da by analyzer) can no longer be compared
+# against a baseline older than 1.16.6.
 # Changes no option restores (the files are compared as the tests say): -delta_out appended columns from
 # 1.15.2 on (compare the baseline's columns: bc_columns), and -glyco_out counts HexNAc fragment ions only with
 # HexNAc 204.087 from 1.16.0 on (not comparable against an older baseline).
@@ -48,7 +50,6 @@ BC_TABLE='complement_tolerance_unit Da always
 shortlist_defaults plain shortlist
 tolerance_by_analyzer off always
 subsume_tags off always
-gaps_da on always
 extension_da_stop off always'
 BC_LACK=() BC_NOTE="" BC_BASE_HELP=""
 

@@ -581,7 +581,7 @@
     "-delta_out",
     "run.delta.tsv",
     "-delta_loc_model",
-    "count",
+    "unique",
     "-extension",
     "3"
    ],
@@ -1145,8 +1145,8 @@
     "warn",
     "-check_header_out",
     "run.check_header.tsv",
-    "-alkylation_tags_out",
-    "run.alkylation_tags.tsv",
+    "-alkylation_out",
+    "run.alkylation.tsv",
     "-out_spectra",
     "run.spectra.mzML"
    ],
@@ -1160,9 +1160,9 @@
      "table": "check_header",
      "param": "check_header_out"
     },
-    "run.alkylation_tags.tsv": {
+    "run.alkylation.tsv": {
      "contract": "longform",
-     "param": "alkylation_tags_out"
+     "param": "alkylation_out"
     },
     "run.spectra.mzML": {
      "contract": "mzml",
@@ -1301,23 +1301,6 @@
     "auto",
     "-ion_series_hybrid",
     "both"
-   ],
-   "outputs": {
-    "run.tags.tsv": {
-     "contract": "tags"
-    }
-   }
-  },
-  {
-   "id": "cli.m.tmt-filters",
-   "covers": [
-    "CLI-M-21"
-   ],
-   "in": "ecoli-mzml",
-   "args": [
-    "-tmt_pseudo_filter",
-    "auto",
-    "-tmt_reporter_filter"
    ],
    "outputs": {
     "run.tags.tsv": {
@@ -3051,12 +3034,6 @@
        "assume2"
       ]
      },
-     "infer": {
-      "args": [
-       "-unknown_charge",
-       "infer"
-      ]
-     },
      "enum": {
       "args": [
        "-unknown_charge",
@@ -3089,34 +3066,6 @@
       "args": [
        "-subsume_tags",
        "off"
-      ]
-     }
-    },
-    "compl": {
-     "same": {
-      "args": [
-       "-complement_rule",
-       "same_charge"
-      ]
-     },
-     "prec": {
-      "args": [
-       "-complement_rule",
-       "precursor"
-      ]
-     },
-     "both": {
-      "args": [
-       "-complement_rule",
-       "both"
-      ]
-     }
-    },
-    "div": {
-     "plain": {},
-     "diverse": {
-      "args": [
-       "-diversity"
       ]
      }
     }
@@ -3493,126 +3442,6 @@
    },
    "factors": {
     "opt": {
-     "massgap-window": {
-      "args": [
-       "-recon_fasta",
-       "{fixture:shortlist-fasta}",
-       "-recon_out",
-       "run.recon.tsv",
-       "-delta_out",
-       "run.delta.tsv",
-       "-massgap_out",
-       "run.massgap.tsv",
-       "-massgap_window",
-       "0.05",
-       "-massgap_window_da",
-       "0.3"
-      ],
-      "outputs": {
-       "run.massgap.tsv": {
-        "contract": "longform"
-       }
-      },
-      "covers": [
-       "CLI-P-mass-gap"
-      ]
-     },
-     "massgap-peaks": {
-      "args": [
-       "-recon_fasta",
-       "{fixture:shortlist-fasta}",
-       "-recon_out",
-       "run.recon.tsv",
-       "-delta_out",
-       "run.delta.tsv",
-       "-massgap_out",
-       "run.massgap.tsv",
-       "-massgap_min_bin",
-       "1",
-       "-massgap_min_share",
-       "0.001",
-       "-massgap_min_spectra",
-       "1",
-       "-massgap_top",
-       "10",
-       "-massgap_max_mods",
-       "2"
-      ],
-      "outputs": {
-       "run.massgap.tsv": {
-        "contract": "longform"
-       }
-      },
-      "covers": [
-       "CLI-P-mass-gap"
-      ]
-     },
-     "massgap-silac": {
-      "args": [
-       "-recon_fasta",
-       "{fixture:shortlist-fasta}",
-       "-recon_out",
-       "run.recon.tsv",
-       "-delta_out",
-       "run.delta.tsv",
-       "-massgap_out",
-       "run.massgap.tsv",
-       "-massgap_silac_min",
-       "1",
-       "-massgap_silac_share",
-       "0.01"
-      ],
-      "outputs": {
-       "run.massgap.tsv": {
-        "contract": "longform"
-       }
-      },
-      "covers": [
-       "CLI-P-mass-gap"
-      ]
-     },
-     "recon-sub": {
-      "args": [
-       "-recon_fasta",
-       "{fixture:shortlist-fasta}",
-       "-recon_out",
-       "run.recon.tsv",
-       "-recon_sub_tolerance",
-       "0.02",
-       "-recon_sub_tolerance_unit",
-       "Da"
-      ],
-      "outputs": {
-       "run.recon.tsv": {
-        "contract": "table",
-        "table": "recon"
-       }
-      },
-      "covers": [
-       "CLI-P-placement-advanced"
-      ]
-     },
-     "delta-isobar": {
-      "args": [
-       "-recon_fasta",
-       "{fixture:shortlist-fasta}",
-       "-recon_out",
-       "run.recon.tsv",
-       "-delta_out",
-       "run.delta.tsv",
-       "-delta_isobar_tolerance",
-       "0.01"
-      ],
-      "outputs": {
-       "run.delta.tsv": {
-        "contract": "table",
-        "table": "delta"
-       }
-      },
-      "covers": [
-       "CLI-P-mass-shift-advanced"
-      ]
-     },
      "glyco-min": {
       "args": [
        "-glyco",
@@ -3633,22 +3462,6 @@
       ],
       "covers": [
        "CLI-P-glyco"
-      ]
-     },
-     "digest-background": {
-      "args": [
-       "-digest_out",
-       "run.digest.tsv",
-       "-digest_background_share",
-       "0.2"
-      ],
-      "outputs": {
-       "run.digest.tsv": {
-        "contract": "longform"
-       }
-      },
-      "covers": [
-       "CLI-P-digest"
       ]
      },
      "itms-tolerance": {
@@ -3715,10 +3528,6 @@
        "-species",
        "-species_min_len",
        "7",
-       "-species_min_margin",
-       "0.1",
-       "-species_max_kmer_share",
-       "0.5",
        "-species_use_gapped",
        "-extension",
        "2"
@@ -3935,9 +3744,8 @@
   },
   {
    "id": "CLI-M-21",
-   "title": "Isobaric reporter filters (-tmt_pseudo_filter, -tmt_reporter_filter)",
+   "title": "Isobaric reporter filters (-tmt_pseudo_filter, -tmt_reporter_filter; removed in 1.21, the library code only)",
    "tests": [
-    "case:^cli\\.m\\.tmt-filters",
     "ctest:tmt_pseudo_test"
    ]
   },
@@ -4117,7 +3925,7 @@
   },
   {
    "id": "CLI-IN-20",
-   "title": "Digest models and calibration inputs (-digest_models, -digest_calibration)",
+   "title": "Digest models input (-digest_models; -digest_calibration until 1.20)",
    "tests": [
     "ctest:digest_quality_cli_test",
     "ctest:digest_cli_test"
@@ -4327,7 +4135,7 @@
   },
   {
    "id": "CLI-OUT-28",
-   "title": "-alkylation_tags_out [longform]",
+   "title": "Tag-based alkylation rows (alkt_*, alkylation_tags_call) in -alkylation_out [longform] (-alkylation_tags_out until 1.20)",
    "tests": [
     "case:^cli\\.out\\.extras",
     "ctest:alkylation_tags_cli_test"
@@ -4457,7 +4265,7 @@
   },
   {
    "id": "CLI-P-tagging-advanced",
-   "title": "Tagging, advanced: tag_lengths, gaps, gaps_da, gap_penalty, diversity, orientation, isobaric_tolerance",
+   "title": "Tagging, advanced: tag_lengths, gaps, gap_penalty, orientation, isobaric_tolerance",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging",
     "case:^cli\\.m\\.multilength",
@@ -4466,7 +4274,7 @@
   },
   {
    "id": "CLI-P-gaps-da",
-   "title": "gaps_da: MS2 at a Da tolerance without gap edges by default (= -gaps 0), ppm MS2 unchanged, on = 1.16.5 tagging",
+   "title": "Gaps at Da: MS2 at a Da tolerance without gap edges (= -gaps 0), ppm MS2 unchanged (-gaps_da until 1.20)",
    "tests": [
     "ctest:gaps_da_cli_test",
     "ctest:score_identity_test"
@@ -4505,7 +4313,7 @@
   },
   {
    "id": "CLI-P-placement-advanced",
-   "title": "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length, recon_sub_tolerance(_unit)",
+   "title": "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length",
    "tests": [
     "case:^cli\\.w3\\.(proteome|localize)",
     "ctest:recon_loc_detail_cli_test"
@@ -4520,7 +4328,7 @@
   },
   {
    "id": "CLI-P-mass-shift-advanced",
-   "title": "Mass-shift survey, advanced: delta_select, delta_group, delta_isobar_tolerance, delta_isotope_flank, delta_loc_*, delta_name_tolerance(_unit)",
+   "title": "Mass-shift survey, advanced: delta_loc_*",
    "tests": [
     "case:^cli\\.w3\\.localize",
     "ctest:delta_sites_cli_test"
@@ -4528,10 +4336,9 @@
   },
   {
    "id": "CLI-P-mass-gap",
-   "title": "Mass-gap report: massgap_*",
+   "title": "Mass-gap report: massgap_out",
    "tests": [
-    "case:^cli\\.w3\\.shift",
-    "case:^cli\\.gen\\.oat\\.massgap"
+    "case:^cli\\.w3\\.shift"
    ]
   },
   {
@@ -4543,7 +4350,7 @@
   },
   {
    "id": "CLI-P-species-advanced",
-   "title": "Species, advanced: species_evidence, species_min_len, species_use_gapped, species_deconvolve, species_*",
+   "title": "Species, advanced: species_min_len, species_use_gapped, species_deconvolve, species_*",
    "tests": [
     "ctest:species_orientation_cli_test",
     "ctest:species_call_cli_test"
@@ -4606,7 +4413,7 @@
   },
   {
    "id": "CLI-P-alkylation",
-   "title": "Alkylation: alkylation_out, alkylation_tags_out, alkylation_proteome, alkylation_min_*, alkylation_window",
+   "title": "Alkylation: alkylation_out, alkylation_proteome",
    "tests": [
     "case:^cli\\.w7\\.",
     "ctest:alkylation_tags_cli_test"
@@ -4647,7 +4454,7 @@
   },
   {
    "id": "CLI-P-charge",
-   "title": "Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, charge_infer_margin, isotope_error",
+   "title": "Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, isotope_error",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging",
     "case:^cli\\.m\\.ion-series",
@@ -4665,10 +4472,8 @@
   },
   {
    "id": "CLI-P-isobaric",
-   "title": "Isobaric reporters: tmt_pseudo_filter, tmt_reporter_filter",
-   "tests": [
-    "case:^cli\\.m\\.tmt-filters"
-   ]
+   "title": "Isobaric reporters: tmt_pseudo_filter, tmt_reporter_filter (removed in 1.21)",
+   "tests": []
   },
   {
    "id": "CLI-P-modifications",

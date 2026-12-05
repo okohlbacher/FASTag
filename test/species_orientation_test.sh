@@ -86,7 +86,10 @@ TAX=(-taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names
 # -subsume_tags off: the species evidence counts every row, and the recount
 # reads them off -out, so -out must hold every row.
 COMMON=(-in "$IN" -tag_length 7 -extension 1 -extension_da_stop off -fragment_tolerance 600 -fragment_tolerance_unit ppm
-        -max_evalue 0 -max_tags 200 -subsume_tags off -gaps_da on)   # -gaps_da on, -extension_da_stop off: the ITMS fixture is tagged at 0.5 Da; references made with gaps and the greedy extension (#151)
+        -max_evalue 0 -max_tags 200 -subsume_tags off -tolerance_by_analyzer off)
+# -tolerance_by_analyzer off: the ITMS fixture is tagged at the given 600 ppm, not its analyzer's 0.5 Da, so the
+# run has gapped rows (since 1.21 none are tagged at a Da tolerance) and the gapped-row exclusion below is tested.
+# -extension_da_stop off: references made with the greedy extension (#151).
 export FASTAG_TAXONOMY_DIR="$TAXDIR"
 export FASTAG_FULL_PRECISION=1
 
@@ -200,9 +203,9 @@ done
 # At the default -max_evalue and -max_tags the genera absent from the sample
 # gain at most 2 spectra from the reversed readings, and the both count is
 # at most forward + that predicted gain.
-# -gaps_da on: the bound of 2 was set with gaps at the fixture's 0.5 Da (ITMS); with -gaps_da off (the default
-# since gaps-da) more ungapped tags pass the cutoff and genus 1279 gains 3.
-LIGHT=(-in "$IN" -tag_length 7 -extension 1 -extension_da_stop off -fragment_tolerance 600 -fragment_tolerance_unit ppm -subsume_tags off -gaps_da on)
+# The bound of 2 holds at the given 600 ppm (-tolerance_by_analyzer off, as COMMON); at the analyzer's 0.5 Da,
+# where 1.21 tags no gaps, more ungapped tags pass the cutoff and genus 1279 gains 3.
+LIGHT=(-in "$IN" -tag_length 7 -extension 1 -extension_da_stop off -fragment_tolerance 600 -fragment_tolerance_unit ppm -subsume_tags off -tolerance_by_analyzer off)
 run light "${LIGHT[@]}" -species "${TAX[@]}" -threads 2 || { cat "$TMP/light.log" >&2; fail "default-cutoff run"; }
 run light_both "${LIGHT[@]}" -species "${TAX[@]}" -species_orientation both -threads 2 \
   || { cat "$TMP/light_both.log" >&2; fail "default-cutoff both run"; }
@@ -229,7 +232,7 @@ cmp -s "$B" "$TMP/orf.species.tsv" || fail "-orientation forward changed the bot
 # ---- with -species_call decoy ----------------------------------------------------
 printf 'version\ttest\nalpha\t0.05\ntau\t0\nn_min\t5\n' > "$TMP/params.tsv"
 run dec "${COMMON[@]}" -species "${TAX[@]}" -species_orientation both -species_call decoy \
-    -species_call_min_units 10 -species_call_params "$TMP/params.tsv" -threads 2 \
+    -species_call_params "$TMP/params.tsv" -threads 2 \
   || { cat "$TMP/dec.log" >&2; fail "both with decoy"; }
 [ "$(fields "$TMP/dec.species.tsv")" = 15 ] || fail "both with decoy: not 15 fields"
 # The analytic columns stay NA under decoy; the separate decoy_qvalue and
@@ -246,9 +249,9 @@ for g in 561 590 1279 4930 1301; do
 done
 # The decoy null follows the orientation rule: decoy_spectra (column 11) of
 # forward and both runs equal the recount of SpeciesLookup::decoyTag under
-# each rule (D = 5, the default -species_call_decoys).
+# each rule (D = 5 decoys, fixed since 1.21).
 run decf "${COMMON[@]}" -species "${TAX[@]}" -species_call decoy \
-    -species_call_min_units 10 -species_call_params "$TMP/params.tsv" -threads 2 \
+    -species_call_params "$TMP/params.tsv" -threads 2 \
   || { cat "$TMP/decf.log" >&2; fail "forward with decoy"; }
 awk -F'\t' 'NR > 1 && ($7 == "NA" || $8 == "NA") { exit 1 }' "$TMP/decf.species.tsv" \
   || fail "forward with decoy: analytic log_pvalue/qvalue NA (must keep the 1.10 meaning)"
