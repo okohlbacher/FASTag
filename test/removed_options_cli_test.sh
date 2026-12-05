@@ -185,11 +185,15 @@ import re
 w("entity.ini", re.sub(r'(<ITEM name="ion_series" value=")[^"]*"', r'\1a&#120;"', xml, count=1))
 open(d + "/null.json", "w").write('{"%s": null, "threads": 2}\n' % name)
 open(d + "/esc.json", "w").write('{"ion_series": "a\\u0078"}\n')
+# a section (an object): ParamJSONFile reads it as FASTag's subsection; FASTag has none, TOPPBase refuses it itself
+open(d + "/sect.json", "w").write('{"OtherTool": {"%s": "x"}, "threads": 2}\n' % name)
 PYEOF
 for f in inst2.ini cdata.ini null.json; do
   "$BIN" -in "$IN" -out "$TMP/p-$f.tsv" -ini "$TMP/$f" -threads 2 > /dev/null 2> "$TMP/p-$f.err" </dev/null \
     || { cat "$TMP/p-$f.err" >&2; fail "$f: a setting TOPPBase does not read was refused"; }
 done
+"$BIN" -in "$IN" -out "$TMP/p-sect.tsv" -ini "$TMP/sect.json" > /dev/null 2> "$TMP/p-sect.err" </dev/null
+grep -q " was removed in " "$TMP/p-sect.err" && { cat "$TMP/p-sect.err" >&2; fail "sect.json: a key of a JSON section was taken for a FASTag option"; }
 for f in entity.ini esc.json; do
   "$BIN" -in "$IN" -out "$TMP/p-$f.tsv" -ini "$TMP/$f" > /dev/null 2> "$TMP/p-$f.err" </dev/null
   [ $? = 6 ] && grep -q -- "-ion_series ax (in $TMP/$f) was removed in" "$TMP/p-$f.err" \

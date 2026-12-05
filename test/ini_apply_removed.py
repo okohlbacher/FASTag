@@ -8,7 +8,8 @@ to use instead, and does not rewrite files (owner decision Q1, 2026-12-05).
 
 Rules: drop removes the item (the option's default applies); rename:<new> renames it; set:<new>=<v> replaces it by
 <new> = <v>; when:<old>:<new>=<v> does that only when the saved value is <old> and otherwise removes the item. A row
-for a value applies only when the item holds that value. Items outside FASTag's sections are left alone.
+for a value applies only when the item holds that value. Every item is mapped, in any section (the golden files
+hold FASTag's sections only).
 """
 import re
 import sys

@@ -309,11 +309,14 @@ namespace FASTag::Removed
         return i > k;
       }
 
+      int depth = 0;
+
       bool object()
       {
+        ++depth;
         ++i;  // '{'
         ws();
-        if (i < t.size() && t[i] == '}') { ++i; return true; }
+        if (i < t.size() && t[i] == '}') { ++i; --depth; return true; }
         for (;;)
         {
           ws();
@@ -324,16 +327,17 @@ namespace FASTag::Removed
           if (i >= t.size() || t[i] != ':') return false;
           ++i;
           if (!value(&str, &null)) return false;
-          // TOPPBase skips a null value without looking at its key.
-          if (!null)
+          // TOPPBase skips a null value without looking at its key. Only the top-level keys are
+          // FASTag's options (ParamJSONFile reads an object or a key with "__" or ':' as a section, and
+          // FASTag has none: such a key is refused by TOPPBase as it is).
+          if (!null && depth == 1 && key.find(':') == std::string::npos && key.find("__") == std::string::npos)
           {
-            const std::string name = key.substr(key.rfind(':') == std::string::npos ? 0 : key.rfind(':') + 1);
-            addOnce(found, find(name));
-            if (!str.empty()) addOnce(found, find(name, str));
+            addOnce(found, find(key));
+            if (!str.empty()) addOnce(found, find(key, str));
           }
           ws();
           if (i < t.size() && t[i] == ',') { ++i; continue; }
-          if (i < t.size() && t[i] == '}') { ++i; return true; }
+          if (i < t.size() && t[i] == '}') { ++i; --depth; return true; }
           return false;
         }
       }
@@ -386,7 +390,16 @@ namespace FASTag::Removed
     std::vector<const Row*> found;
     std::ifstream in(path, std::ios::binary);
     if (!in) return found;
-    const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    // UTF-16 (a BOM, e.g. an INI saved as "Unicode" on Windows): the markup and the names are ASCII, so
+    // dropping the zero byte of each code unit is enough to scan it.
+    if (text.size() >= 2 && ((text[0] == '\xFF' && text[1] == '\xFE') || (text[0] == '\xFE' && text[1] == '\xFF')))
+    {
+      const size_t lo = text[0] == '\xFF' ? 0 : 1;
+      std::string narrow;
+      for (size_t k = 2 + lo; k < text.size(); k += 2) narrow += text[k];
+      text = narrow;
+    }
     const size_t first = text.find_first_not_of(" \t\r\n\xEF\xBB\xBF");
     if (first != std::string::npos && text[first] == '{') scanJson(text, found);
     else scanXml(text, found);

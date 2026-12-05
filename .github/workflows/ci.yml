@@ -2560,7 +2560,9 @@ jobs:
           # score_identity_test where the Score baseline step set it up
           # (linux-x64, the pin not suspended).
           REQ="mzpeak_roundtrip mzpeak_validate mzpeak_stream_test bruker_cli_test thermo_cli_test gui_cli_test shipped_data_test charge_cli_test_defaults charge_cli_test_calls charge_cli_test_threads charge_cli_test_species mzqc_test mzqc_cli_test"
-          [ "${FASTAG_SCORE_REQUIRED:-}" = 1 ] && REQ="$REQ score_identity_test"
+          # 1.21 gates: they skip only without python3 (and ctd_diff_test without the score baseline).
+          REQ="$REQ removed_options_cli_test golden_ini_cli_test"
+          [ "${FASTAG_SCORE_REQUIRED:-}" = 1 ] && REQ="$REQ score_identity_test ctd_diff_test"
           for t in $REQ; do
             grep -E "Test +#[0-9]+: $t " ctest.log | grep -q 'Passed' \
               || { echo "::error::$t did not pass (skipped, not run or missing)"; grep -E "$t" ctest.log || true; exit 1; }
