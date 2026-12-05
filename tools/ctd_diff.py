@@ -70,8 +70,10 @@ def removed_rows(tsv):
 def changelog_since(path, base_version):
     """The CHANGELOG text above the heading of the baseline's release ("## <version> (" ...)."""
     text = open(path, encoding="utf-8").read()
-    m = re.search(r"^## %s\b" % re.escape(base_version), text, re.M)
-    return text[: m.start()] if m else text
+    m = re.search(r"^## %s(?: |$)" % re.escape(base_version), text, re.M)
+    if not m:
+        raise SystemExit("ctd_diff: the CHANGELOG has no heading for the baseline's release %s" % base_version)
+    return text[: m.start()]
 
 
 def main(argv):
