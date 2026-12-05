@@ -30,12 +30,21 @@ async function spectrumWithBothLines(page: Page): Promise<void> {
   for (let k = 0; k < 40; k++) {
     await expect(page.getByTestId('ladder-verdict')).toHaveText(/^on \d+ of/)
     // Any tag of this spectrum with both lines.
+    // The rows by the table's own keys (ArrowDown chooses and focuses the next
+    // row): one click per spectrum, not one per row. Each click waits for the
+    // row to be stable over animation frames, and in the studio runner's
+    // session Chromium draws frames 3-4x slower than over ssh, so a click per
+    // row ran this walk past the 30 s budget (1.20.0 candidate, gui-replay).
     const n = await tags.locator('tbody tr').count()
     for (let r = 0; r < Math.min(n, 8); r++) {
-      if (r > 0) {
-        await tags.locator('tbody tr').nth(r).click()
-        await expect(tags.locator('tbody tr').nth(r)).toHaveAttribute('aria-selected', 'true')
+      const row = tags.locator('tbody tr').nth(r)
+      // focus(): WebKit does not always focus what it clicks, and the keys go to the focused row.
+      if (r === 1) {
+        await row.click()
+        await row.focus()
       }
+      else if (r > 1) await page.keyboard.press('ArrowDown')
+      if (r > 0) await expect(row).toHaveAttribute('aria-selected', 'true')
       if ((await svg(page).locator('[data-series]').count()) === 2) return
     }
     const shown = await heading(page).getAttribute('title')
