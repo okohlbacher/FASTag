@@ -117,7 +117,7 @@ while IFS='|' read -r name value repl rel reason; do
   "$BIN" -in "$IN" -out "$TMP/c/t.tsv" "${args[@]}" > "$TMP/c/out" 2> "$TMP/c/err" </dev/null
   rc=$?
   [ $rc = 6 ] || { cat "$TMP/c/err" >&2; fail "${args[*]}: exit $rc, not 6"; }
-  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "")" "$TMP/c/err" \
+  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "")" <(tr -d '\r' < "$TMP/c/err") \
     || { cat "$TMP/c/err" >&2; fail "${args[*]}: no pointing message"; }
   grep -q "Unknown (or deprecated)\|Invalid value\|Trailing arguments" "$TMP/c/err" && fail "${args[*]}: TOPPBase parsed it"
   [ -e "$TMP/c/t.tsv" ] && fail "${args[*]}: an output was written"
@@ -126,7 +126,7 @@ done < "$TMP/rows.txt"
 "$BIN" -in "$IN" -out "$TMP/all.tsv" "${ALL[@]}" > /dev/null 2> "$TMP/all.err" </dev/null
 [ $? = 6 ] || fail "all rows at once: not exit 6"
 [ "$(grep -c ' was removed in ' "$TMP/all.err")" = "$na" ] || { cat "$TMP/all.err" >&2; fail "all rows at once: not one message per row"; }
-grep -qx "Error: $na options were removed; see the CHANGELOG, \"Removed\". Nothing was run." "$TMP/all.err" || fail "no count line"
+grep -qx "Error: $na options were removed; see the CHANGELOG, \"Removed\". Nothing was run." <(tr -d '\r' < "$TMP/all.err") || fail "no count line"
 # --name (TOPPBase takes two dashes too)
 first=$(head -1 "$TMP/rows.txt" | cut -d'|' -f1)
 "$BIN" -in "$IN" -out "$TMP/dd.tsv" "--$first" > /dev/null 2>&1 </dev/null; [ $? = 6 ] || fail "--$first: not exit 6"
@@ -179,7 +179,7 @@ PYEOF
 [ $? = 6 ] || { cat "$TMP/ini.err" >&2; fail "-ini with removed names: not exit 6"; }
 while IFS='|' read -r name value repl rel reason; do
   grep -qxF -- "$name|$value" "$TMP/old.ini.skip" && continue
-  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "$TMP/old.ini")" "$TMP/ini.err" \
+  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "$TMP/old.ini")" <(tr -d '\r' < "$TMP/ini.err") \
     || { cat "$TMP/ini.err" >&2; fail "-ini: no pointing message for -$name $value"; }
 done < "$TMP/rows.txt"
 [ -e "$TMP/i.tsv" ] && fail "-ini: an output was written"
