@@ -68,7 +68,10 @@ for l in body[1:]:
     # old_default: the default the last release that had the option wrote (its golden -write_ini)
     if value == "-" and name in golden and old_default != (golden[name] or "-"):
         bad.append("old_default of -%s: %r, the 1.20 INI has %r" % (name, old_default, golden[name]))
-    if value != "-" and old_default != "-": bad.append("a value row with an old_default: " + l)
+    # a value row's old_default is "-", or the value itself when it was the option's default (dropped without a word)
+    if value != "-" and old_default not in ("-", value): bad.append("a value row with another old_default: " + l)
+    if value != "-" and old_default == value and name in golden and golden[name] != value:
+        bad.append("old_default of -%s %s: the 1.20 INI has %r" % (name, value, golden[name]))
     if not re.fullmatch(r'[a-z][a-z0-9_]*', name): bad.append("name: " + l)
     key = (name, value)
     if key in seen: bad.append("twice: " + l)

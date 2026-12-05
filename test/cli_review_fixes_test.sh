@@ -4,19 +4,20 @@
 #   G1  -qc_out naming the -qc_psm_calibration table is refused; the table is unchanged
 #   G1  every input-file option of the CLI is registered with the output guard (source check)
 #   G2  NaN or inf in ANY floating-point option is refused (exit 6), from the CTD's list
-#   G3  -isotope_error 0 1 on ion-trap MS2 tagged at -fragment_tolerance_itms 0.5 Da is refused
+#   G3  -precursor_isotope_errors 0 1 on ion-trap MS2 tagged at -fragment_tolerance_itms 0.5 Da is refused
 #   G4  an explicit -complement_window auto gives the default's tags and ion-trap window
 #   G6  -qc_psm_calibration with an .mzQC -qc_out warns that it is ignored
 #   G7  -stream with -subsample (a count or a share) is refused
 #   G8  -probe_input with -data_paths is refused
-#   G9  -fragment_tolerance_itms with -tolerance_by_analyzer off warns
+#   G9  -fragment_tolerance_itms with -uniform_tolerance warns
 #   (G10 is gone: 1.21 merged -tag_lengths into -tag_length)
 #   G12 the help of -delta_out, -massgap_out, -recon_loc_detail
 #   G13 the -preset log line says what an INI value equal to the default does (1.21: -preset db_reduction
 #       is the shortlist recipe; a shortlist run without it logs no preset)
 #   G14 -params_out writes the parameters in force; -ini <it> repeats the tags (also a
 #       -preset db_reduction run with -tag_length given at its default: the INI holds the preset's values
-#       and no preset), and the default -out is unchanged
+#       and no preset), and the default -out is unchanged; a species run with the bundled taxonomy names the
+#       taxonomy and species-call files it read, and its INI repeats it without the bundled directory (1.21)
 # Usage: cli_review_fixes_test.sh <FASTag> <Ecoli_MS2_small.mzML> <Ecoli_MS2_small.fasta> <source dir>
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
@@ -75,10 +76,12 @@ for opt in $doubles; do
 done
 
 # ---- G3 ---- (the fixture's MS2 are all ion trap)
-run -in "$IN" -out "$TMP/g3.tsv" -isotope_error 0 1 && fail "G3: -isotope_error 0 1 on ion-trap MS2 at 0.5 Da ran (exit 0)"
+run -in "$IN" -out "$TMP/g3.tsv" -precursor_isotope_errors 0 1 && fail "G3: -precursor_isotope_errors 0 1 on ion-trap MS2 at 0.5 Da ran (exit 0)"
 grep -q "fragment_tolerance_itms" "$TMP/stderr" || fail "G3: the refusal does not name -fragment_tolerance_itms"
-run -in "$IN" -out "$TMP/g3b.tsv" -isotope_error 0 1 -tolerance_by_analyzer off \
-  || fail "G3: -isotope_error 0 1 with -tolerance_by_analyzer off (20 ppm) was refused"
+grep -qF "give -fragment_tolerance_itms below 0.05, or -uniform_tolerance." "$TMP/stderr" \
+  || fail "G3: the refusal does not point to -uniform_tolerance"
+run -in "$IN" -out "$TMP/g3b.tsv" -precursor_isotope_errors 0 1 -uniform_tolerance \
+  || fail "G3: -precursor_isotope_errors 0 1 with -uniform_tolerance (20 ppm) was refused"
 
 # ---- G4 ----
 run -in "$IN" -out "$TMP/g4d.tsv" || fail "G4: default run failed"
@@ -110,8 +113,8 @@ run -probe_input "$IN" -data_paths && fail "G8: -probe_input with -data_paths ra
 grep -q "separate modes" "$TMP/stderr" || fail "G8: no 'separate modes' message"
 
 # ---- G9 ----
-run -in "$IN" -out "$TMP/g9.tsv" -tolerance_by_analyzer off -fragment_tolerance_itms 0.1 || fail "G9: run failed"
-grep -q "fragment_tolerance_itms is only read for -tolerance_by_analyzer on" "$TMP/stderr" || fail "G9: -fragment_tolerance_itms silent"
+run -in "$IN" -out "$TMP/g9.tsv" -uniform_tolerance -fragment_tolerance_itms 0.1 || fail "G9: run failed"
+grep -qF -- "-fragment_tolerance_itms is only read for the per-analyser tolerance (not -uniform_tolerance)" "$TMP/stderr" || fail "G9: -fragment_tolerance_itms silent"
 # (1.21: -massgap_min_spectra, whose warning was checked here, is a constant.)
 
 # ---- G10 ---- (1.21: -tag_lengths was merged into -tag_length; there is no second option to ignore.)
@@ -155,6 +158,28 @@ for mode in "-probe_input $IN" "-data_paths"; do
   grep -q "params_out records the parameters of a tagging run" "$TMP/stderr" || fail "G14: $mode -params_out refused without the reason"
   [ -e "$TMP/m.ini" ] && fail "G14: $mode wrote -params_out"
 done
+# 1.21: a species run with the bundled taxonomy (-taxdb, -taxonomy_nodes/_names and -species_call_params left
+# empty) names the files it read, so -ini repeats it where no taxonomy is found by itself. Without a bundled
+# index (no FASTAG_TAXONOMY_DIR, none next to the binary) this check is skipped.
+run -in "$IN" -out "$TMP/g14s.tsv" -species_out auto -species_call decoy -extension 2 -params_out "$TMP/g14s.ini"
+src=$?
+if [ "$src" != 0 ] && grep -q -- "-species: no taxdb" "$TMP/stderr"; then
+  echo "cli_review_fixes_test: G14 species -params_out skipped (no bundled taxonomy index)"
+elif [ "$src" != 0 ]; then
+  cat "$TMP/stderr" >&2; fail "G14: species -params_out run failed (exit $src)"
+else
+  for o in taxdb taxonomy_nodes taxonomy_names species_call_params; do
+    v=$(grep "<ITEM name=\"$o\" " "$TMP/g14s.ini" | sed -n 's/.* value="\([^"]*\)".*/\1/p')
+    [ -n "$v" ] || { fail "G14: the species run's -params_out leaves -$o empty"; continue; }
+    [ -f "$v" ] || fail "G14: the species run's -params_out names -$o $v, not a file"
+  done
+  mkdir -p "$TMP/notax"
+  FASTAG_TAXONOMY_DIR="$TMP/notax" run -ini "$TMP/g14s.ini" -out "$TMP/g14s2.tsv" \
+    || { cat "$TMP/stderr" >&2; fail "G14: -ini <the species run's -params_out> failed without a bundled taxonomy"; }
+  for f in tsv species.tsv; do
+    cmp -s "$TMP/g14s.$f" "$TMP/g14s2.$f" || fail "G14: the species run's -ini repeat gave another g14s.$f"
+  done
+fi
 
 [ "$nfail" = 0 ] || { echo "cli_review_fixes_test: $nfail failures" >&2; exit 1; }
 echo "cli_review_fixes_test: passed"

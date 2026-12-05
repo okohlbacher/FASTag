@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# -subsume_tags and -columns terminus against the real binary.
+# Subsumed tags (left out by default; -keep_subsumed_tags, 1.21, was -subsume_tags off) and -columns terminus
+# against the real binary.
 #
-# -subsume_tags (on by default) leaves out of -out every row whose path peaks
+# By default FASTag leaves out of -out every row whose path peaks
 # are a contiguous run of another row's on which that row reads exactly its
 # residues, step by step (same spectrum, charge, series and hypothesis), when
 # that row is at least as significant, E <= its own (of two copies the lower
@@ -139,13 +140,13 @@ verify() {  # <name> [hit column]: <name>_on and <name>_off; prints "dropped kep
 # ---- Ecoli, seed lengths 3 4 5 ----
 L=(-tag_length 3 4 5)
 run e_on "$SRC" "${L[@]}" -digest_out "$TMP/e_on.digest.tsv" -label_out "$TMP/e_on.label.tsv"
-run e_off "$SRC" "${L[@]}" -subsume_tags off -digest_out "$TMP/e_off.digest.tsv" -label_out "$TMP/e_off.label.tsv"
+run e_off "$SRC" "${L[@]}" -keep_subsumed_tags -digest_out "$TMP/e_off.digest.tsv" -label_out "$TMP/e_off.label.tsv"
 [ "$(head -1 "$TMP/e_on.tsv" | awk -F'\t' '{ print $NF }')" = path_mz ] || fail "FASTAG_PATH_PEAKS=1 adds no path_mz column"
 r=$(verify e) || exit 1; read -r nd nk <<< "$r"
 [ "$nd" -gt 100 ] || fail "Ecoli at three seed lengths: only $nd rows dropped"
 [ "$nk" -gt 0 ] || fail "Ecoli at three seed lengths: no row kept inside a less significant one (the E-value condition is vacuous)"
-cmp -s "$TMP/e_on.digest.tsv" "$TMP/e_off.digest.tsv" || fail "-digest_out depends on -subsume_tags"
-cmp -s "$TMP/e_on.label.tsv" "$TMP/e_off.label.tsv" || fail "-label_out depends on -subsume_tags"
+cmp -s "$TMP/e_on.digest.tsv" "$TMP/e_off.digest.tsv" || fail "-digest_out depends on -keep_subsumed_tags"
+cmp -s "$TMP/e_on.label.tsv" "$TMP/e_off.label.tsv" || fail "-label_out depends on -keep_subsumed_tags"
 run e_on4 "$SRC" "${L[@]}" -threads 4
 cmp -s "$TMP/e_on.tsv" "$TMP/e_on4.tsv" || fail "threads 1 and 4 write different rows"
 # Without the test column the rows are the same, less it.
@@ -156,7 +157,7 @@ awk -F'\t' -v OFS='\t' '{ NF--; print }' "$TMP/e_on.tsv" | cmp -s - "$TMP/e_plai
 
 # ---- defaults: one seed length, no extension ----
 run d_on "$SRC"
-run d_off "$SRC" -subsume_tags off
+run d_off "$SRC" -keep_subsumed_tags
 r=$(verify d) || exit 1; read -r nd nk <<< "$r"
 [ "$nd" = 0 ] || fail "at the defaults $nd rows dropped (one length, no extension: only copies could be)"
 
@@ -164,7 +165,7 @@ r=$(verify d) || exit 1; read -r nd nk <<< "$r"
 if [ -n "$GEN" ] && [ -n "$DB" ]; then
   "$GEN" --write-mzml "$DB" "$TMP/syn_cid.mzML" cid > /dev/null || fail "writing the synthetic CID run"
   run s_on "$TMP/syn_cid.mzML" "${L[@]}" -extension 2
-  run s_off "$TMP/syn_cid.mzML" "${L[@]}" -extension 2 -subsume_tags off
+  run s_off "$TMP/syn_cid.mzML" "${L[@]}" -extension 2 -keep_subsumed_tags
   r=$(verify s) || exit 1; read -r nd nk <<< "$r"
   [ "$nd" -gt 100 ] || fail "synthetic CID with extension: only $nd rows dropped"
   # -fasta with -entrapment_fasta: a row is only subsumed by a row of its hit
@@ -175,7 +176,7 @@ if [ -n "$GEN" ] && [ -n "$DB" ]; then
          print s }' "$DB" > "$TMP/tgt.fasta"
   EN=(-tag_length 4 -extension 2 -max_evalue 0 -fasta "$TMP/tgt.fasta" -entrapment_fasta "$DB")
   run n_on "$TMP/syn_cid.mzML" "${EN[@]}"
-  run n_off "$TMP/syn_cid.mzML" "${EN[@]}" -subsume_tags off
+  run n_off "$TMP/syn_cid.mzML" "${EN[@]}" -keep_subsumed_tags
   hc=$(head -1 "$TMP/n_on.tsv" | awk -F'\t' '{ for (i = 1; i <= NF; i++) if ($i == "fasta_hit") print i }')
   [ -n "$hc" ] || fail "entrapment: no fasta_hit column"
   [ "$(awk -F'\t' -v c="$hc" 'NR > 1 && $c ~ /^e/' "$TMP/n_on.tsv" | wc -l)" -gt 0 ] \
@@ -202,8 +203,9 @@ if [ -n "$MGF" ]; then
        /^END IONS/ { print "spectrum " t " " pm " " z; for (i = 1; i <= n; i++) print pk[i]; print ""; next }
        /^[0-9]/ { pk[++n] = $1 " " $2 }' "$MGF" > "$TMP/blocks.txt"
   for s in on off; do
-    FASTAG_PATH_PEAKS=1 "$BIN" -stream "${L[@]}" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -subsume_tags $s \
-      < "$TMP/blocks.txt" > "$TMP/st_$s.raw" 2> /dev/null || fail "-stream -subsume_tags $s exited non-zero"
+    K=(); [ $s = off ] && K=(-keep_subsumed_tags)  # on: subsumed tags left out (the default)
+    FASTAG_PATH_PEAKS=1 "$BIN" -stream "${L[@]}" -fragment_tolerance 0.5 -fragment_tolerance_unit Da ${K[@]+"${K[@]}"} \
+      < "$TMP/blocks.txt" > "$TMP/st_$s.raw" 2> /dev/null || fail "-stream (subsumed tags $s) exited non-zero"
     lf "$TMP/st_$s.raw"
     grep -v '^#' "$TMP/st_$s.raw" > "$TMP/st_$s.tsv"
     [ "$(grep -c '^#end ' "$TMP/st_$s.raw")" = "$(grep -c '^BEGIN IONS' "$MGF")" ] || fail "-stream $s: not one #end per block"
@@ -217,14 +219,14 @@ if [ -n "$MGF" ]; then
 fi
 
 # ---- -columns terminus ----
-# Ecoli's ion-trap spectra are tagged at 0.5 Da (-tolerance_by_analyzer on):
+# Ecoli's ion-trap spectra are tagged at 0.5 Da (the per-analyser tolerance):
 # above 25 ppm or 0.02 Da the series column is "-", the tokens are still
-# listed. With -tolerance_by_analyzer off the run is tagged at 20 ppm and the
+# listed. With -uniform_tolerance the run is tagged at 20 ppm and the
 # series is called, only through the anchor kinds that were measured to hold
 # (Terminus::anchorUsed: any N side, C, y1 of K/R, a C-terminal set holding
 # K or R).
 run t_on "$SRC" -columns terminus
-run t_ppm "$SRC" -columns terminus -tolerance_by_analyzer off
+run t_ppm "$SRC" -columns terminus -uniform_tolerance
 [ "$(head -1 "$TMP/t_on.tsv" | awk -F'\t' '{ print $(NF - 2) "," $(NF - 1) }')" = series,terminus ] \
   || fail "-columns terminus: series and terminus are not the last columns: $(head -1 "$TMP/t_on.tsv")"
 awk -F'\t' '{ o = $1; for (i = 2; i <= NF; i++) if (i != NF - 2 && i != NF - 1) o = o "\t" $i; print o }' "$TMP/t_on.tsv" \

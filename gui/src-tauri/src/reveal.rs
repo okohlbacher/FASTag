@@ -86,6 +86,9 @@ pub struct ResolvedOutputs {
     pub delta_counts_out: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub check_header_out: Option<String>,
+    // 1.21 (Q28): the parameters of every run of the app (-params_out), beside its tags table.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub params_out: Option<String>,
 }
 
 impl ResolvedOutputs {
@@ -112,6 +115,7 @@ impl ResolvedOutputs {
             "delta_spectra_out" => &mut self.delta_spectra_out,
             "delta_counts_out" => &mut self.delta_counts_out,
             "check_header_out" => &mut self.check_header_out,
+            "params_out" => &mut self.params_out,
             _ => return None,
         })
     }
@@ -140,6 +144,7 @@ impl ResolvedOutputs {
             &self.delta_spectra_out,
             &self.delta_counts_out,
             &self.check_header_out,
+            &self.params_out,
         ]
         .into_iter()
         .filter_map(|p| p.as_deref())
@@ -369,7 +374,7 @@ mod tests {
 
     #[test]
     fn out_is_resolved_against_the_cwd() {
-        let a = s(&["-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress"]);
+        let a = s(&["-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress_events"]);
         assert_eq!(resolved(&a, Some(Path::new("/d"))).out.as_deref(), Some("/d/a.tags.tsv"));
         let rel = s(&["-in", "a.mzML", "-out", "a.tags.tsv"]);
         assert_eq!(
@@ -389,11 +394,6 @@ mod tests {
             // 1.18: the outputs of the command-line mode -qc_merge, which tags nothing: a run of the app never
             // writes them, so Results has nothing of theirs to reveal (hidden in the GUI, paramUi.ts).
             if o == "qc_merge_out" || o == "qc_merge_tsv" {
-                continue;
-            }
-            // 1.20.1: -params_out (G14), a command-line provenance file the app never sets (hidden; History keeps the
-            // run's parameters).
-            if o == "params_out" {
                 continue;
             }
             assert!(r.slot(o).is_some(), "{o} has no field in ResolvedOutputs");

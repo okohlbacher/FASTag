@@ -22,12 +22,12 @@
 #   --digest-dir DIR     FASTAG_DIGEST_DIR for both binaries (-digest_out, -massgap_out)
 #   --label NAME         prefix for the report lines (default: input file name)
 #   --candidate-args "ARGS"  options for the candidate's tag runs only (word-split),
-#                        e.g. "-subsume_tags off" to compare a build whose default moved
+#                        e.g. "-keep_subsumed_tags" to compare a build whose default moved
 #                        with the baseline's behaviour; also FASTAG_IDENTITY_CANDIDATE_ARGS.
 #                        Default "auto" (tools/baseline_compat.sh, #178): per case, the
 #                        legacy value of every option whose default changed since 1.11.0
-#                        and that the baseline lacks (-subsume_tags off,
-#                        -tolerance_by_analyzer off and the fixed complement window),
+#                        and that the baseline lacks (-keep_subsumed_tags,
+#                        -uniform_tolerance and the fixed complement window),
 #                        and the baseline's arguments lose those options (and are written
 #                        in its spelling: bc_translate); against the pinned release (1.18.1) that is none.
 #                        An empty value gives the candidate no extra options.

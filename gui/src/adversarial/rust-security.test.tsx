@@ -77,10 +77,11 @@ describe('rust-security: crash cause', () => {
 
 describe('rust-security: build_args allowlist vs app-managed flags', () => {
   // fastag.rs NOT_SETTABLE now lists both, so the app sends exactly one
-  // -progress (cargo test build_args_progress_and_stream_are_app_managed).
-  it('stream and progress are in the manifest, so the backend must manage them', () => {
+  // -progress_events (cargo test build_args_progress_and_stream_are_app_managed), and -params_out.
+  it('stream, progress_events and params_out are in the manifest, so the backend must manage them', () => {
     const names = (manifest.params as { name: string }[]).map((p) => p.name)
     expect(names).toContain('stream')
-    expect(names).toContain('progress')
+    expect(names).toContain('progress_events')
+    expect(names).toContain('params_out')
   })
 })

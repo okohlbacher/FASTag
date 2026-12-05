@@ -5,7 +5,7 @@
 # (a Da tolerance has no gap edges), no E-value cutoff (-max_evalue 0, the direct
 # path), the raw cutoff exactly at, one ulp below and one ulp above a gapped
 # tag's raw E with a gap penalty above 1, precursor-hypothesis multiplicity
-# (-isotope_error, -unknown_charge enumerate on an uncharged MGF,
+# (-precursor_isotope_errors, -unknown_charge enumerate on an uncharged MGF,
 # -check_header_charge both), several seed lengths, c/z reading, no
 # deisotoping and no window quota, extension with -columns res_conf, the alkylation
 # shadow pass, census and QC, mzPeak input, and (through
@@ -81,10 +81,10 @@ run ppm-census     "$HIRES" plain "-census_out auto -qc_out qc.tsv"
 run da-nocut       "$ITMS"  plain "$DA -max_evalue 0 -max_tags 0 -gap_penalty 7"
 run itms-nocut     "$ITMS"  plain "-max_evalue 0 -max_tags 0"
 run ppm-nocut      "$HIRES" plain "-max_evalue 0 -max_tags 0 -gap_penalty 7"
-# 1.20.1 (G3): -isotope_error other than 0 is refused on ion-trap MS2 tagged at 0.5 Da, so this case tags them at 0.04 Da.
-run itms-hyp       "$ITMS"  plain "-fragment_tolerance_itms 0.04 -tag_length 3 4 -isotope_error 0 1 -check_header_charge both -census_out auto -qc_out qc.tsv"
-run ppm-hyp        "$HIRES" plain "-tag_length 3 4 -isotope_error 0 1 -census_out auto -qc_out qc.tsv"
-run noz-enumerate  "$FIX/prm_noz_like.mgf" plain "-unknown_charge enumerate -isotope_error 0 1 -tag_length 3 4"
+# 1.20.1 (G3): -precursor_isotope_errors other than 0 is refused on ion-trap MS2 tagged at 0.5 Da, so this case tags them at 0.04 Da.
+run itms-hyp       "$ITMS"  plain "-fragment_tolerance_itms 0.04 -tag_length 3 4 -precursor_isotope_errors 0 1 -check_header_charge both -census_out auto -qc_out qc.tsv"
+run ppm-hyp        "$HIRES" plain "-tag_length 3 4 -precursor_isotope_errors 0 1 -census_out auto -qc_out qc.tsv"
+run noz-enumerate  "$FIX/prm_noz_like.mgf" plain "-unknown_charge enumerate -precursor_isotope_errors 0 1 -tag_length 3 4"
 run da-cz          "$ITMS"  plain "$DA -ion_series cz"
 run da-peaks       "$ITMS"  plain "$DA -no_deisotope -peaks_per_window 0 -max_peaks 200 -extension 3 -columns res_conf"
 # (1.21: -tmt_pseudo_filter and -tmt_reporter_filter were removed; their cases are gone.)

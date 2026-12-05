@@ -96,13 +96,14 @@ describe('the v1 preset migration', () => {
   // file is of 1.12, with mzpeak_read_memory, three options 1.21 made
   // constants, the options 1.21 merged and the report switches whose
   // output options turn their reports on since, all at their defaults but
-  // the seed lengths of Ion trap Café).
+  // the seed lengths of Ion trap Café; the options 1.21 renamed, at their
+  // defaults, go too: the new name keeps its own default).
   it('a v1 preset applies to exactly the values it held, every key kept', () => {
     expect(Object.keys(presets)).toEqual(['HCD paper', 'Ion trap Café'])
     for (const [name, saved] of Object.entries(presets)) {
       const { values: record, changes } = mapRemoved(saved)
       expect(Object.keys(saved).filter((k) => !(k in record)).sort(), name).toEqual(
-        ['diversity', 'glyco', 'mzpeak_read_memory', 'proforma', 'species', 'res_conf', 'species_max_kmer_share', 'species_min_margin', 'subsample_fraction', 'subsample_spectra', ...(name === 'Ion trap Café' ? ['tag_lengths'] : [])].sort()
+        ['diversity', 'glyco', 'min_filter_length', 'mzpeak_read_memory', 'orientation', 'progress', 'proforma', 'species', 'species_min_len', 'res_conf', 'species_max_kmer_share', 'species_min_margin', 'subsample_fraction', 'subsample_spectra', ...(name === 'Ion trap Café' ? ['tag_lengths'] : [])].sort()
       )
       // At the old defaults: dropped without a word. Ion trap Café's
       // -tag_lengths 5 6 replaced its -tag_length 7 in 1.20, and replaces it

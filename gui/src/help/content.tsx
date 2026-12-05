@@ -114,8 +114,8 @@ export const START: HelpPage = {
             <li>
               Check the instrument suggestion and the checks below the input. Under About these spectra (step 2), choose the
               <strong> Instrument</strong>, which sets the <L to="param-fragment_tolerance">fragment tolerance</L>: 20 <G to="gloss-ppm">ppm</G> is a starting
-              point for high-resolution MS2; 0.5 Da is a starting point for ion-trap MS2. While {humanName('tolerance_by_analyzer')}{' '}
-              is on (the default, Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at
+              point for high-resolution MS2; 0.5 Da is a starting point for ion-trap MS2. Unless {humanName('uniform_tolerance')}{' '}
+              is on (it is off by default, Advanced › {groupOf('uniform_tolerance')}), spectra the file marks as ion-trap are tagged at
               the ion-trap tolerance (0.5 Da by default) regardless of the preset; the preset sets the tolerance for all
               other spectra and for the placement and mass-shift reports. Use the analyser that
               measured the fragments, not just the instrument name. Apply a suggested preset only when it fits
@@ -531,8 +531,8 @@ export const TAGS: HelpPage = {
           </p>
           <p>
             Use the analyser that measured MS2 to choose the setting: 20 ppm is a starting point for high-resolution
-            Orbitrap, Astral or TOF spectra; 0.5 Da for ion-trap spectra. While{' '}
-            <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default), ion-trap
+            Orbitrap, Astral or TOF spectra; 0.5 Da for ion-trap spectra. Unless{' '}
+            <L to="param-uniform_tolerance">{humanName('uniform_tolerance')}</L> is on (it is off by default), ion-trap
             spectra that the file marks as such are tagged at the ion-trap tolerance (0.5 Da by default) regardless of
             this setting, which then applies to the other spectra and to the placement and mass-shift reports; with it
             off, this setting applies to every spectrum. Too narrow a window loses real steps;
@@ -586,8 +586,8 @@ export const TAGS: HelpPage = {
             An unvalidated preset has not passed a held-out test on the benchmark the others were chosen on. Electron-activated
             spectra are told apart by the file&apos;s activation information under Ion series “auto”, which reads MGF and
             mzPeak spectra as b/y; the Ion series field can set c/z for all spectra instead.
-            While <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default,
-            Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at the{' '}
+            Unless <L to="param-uniform_tolerance">{humanName('uniform_tolerance')}</L> is on (it is off by default,
+            Advanced › {groupOf('uniform_tolerance')}), spectra the file marks as ion-trap are tagged at the{' '}
             <L to="param-fragment_tolerance_itms">ion-trap tolerance</L> (0.5 Da by default) regardless of the preset;
             the preset sets the tolerance of all other spectra and of the placement and mass-shift reports. A preset in
             Da changes which spectra get gapped tags: with Ion trap CID every spectrum is tagged in Da, so no tag
@@ -636,8 +636,8 @@ export const TAGS: HelpPage = {
             <L to="param-gaps">gaps</L> to 0 to turn them off.
           </p>
           <p>
-            Spectra tagged with a tolerance in Da have no gapped tags: the ion-trap spectra while{' '}
-            {humanName('tolerance_by_analyzer')} is on, or every spectrum when the fragment tolerance is in Da, as with the
+            Spectra tagged with a tolerance in Da have no gapped tags: the ion-trap spectra unless{' '}
+            {humanName('uniform_tolerance')} is on, or every spectrum when the fragment tolerance is in Da, as with the
             Ion trap CID preset.
             At 0.5 Da almost every pair of peaks 114 to 372 Da apart fits some pair of residues, so gaps took half the run
             time. In a held-out test on 1,080 ion-trap runs, the tags agreed with the database search as often or
@@ -664,7 +664,7 @@ export const TAGS: HelpPage = {
           <p>
             With the default b/y ion series, tags are written from N- to C-terminus, as if read from y ions. A tag read from a b-ion ladder comes out
             reversed: the same peptide can give AEL from its y ions and LEA from its b ions. Matching against a
-            sequence database therefore tries both directions (<L to="param-orientation">orientation</L>).
+            sequence database therefore tries both directions (<L to="param-db_orientation">orientation</L>).
           </p>
           <p>
             Leucine (L) and isoleucine (I) have the same mass, so no tag can tell them apart. FASTag writes L for both,
@@ -947,15 +947,15 @@ export const RESULTS: HelpPage = {
             FASTag drops a tag whose ions all lie, in order, in a longer tag of the same spectrum, fragment charge
             and ion series when that longer tag is at least as significant, its E-value no higher (a subsumed
             tag): it adds nothing the longer one does not show. A longer tag with a worse E-value keeps the shorter
-            one in the table, since the longer one may have been extended past its correct part. Turn off{' '}
-            <L to="param-subsume_tags">{humanName('subsume_tags')}</L> (Advanced › {groupOf('subsume_tags')}) to keep every tag.
+            one in the table, since the longer one may have been extended past its correct part. Turn on{' '}
+            <L to="param-keep_subsumed_tags">{humanName('keep_subsumed_tags')}</L> (Advanced › {groupOf('keep_subsumed_tags')}) to keep every tag.
           </p>
           <p>
             A tag at a peptide terminus is written N–EPTIDE or EPTIDE–C, and N–(K)EPTIDE or EPTIDE(K)–C, muted,
             when one residue lies between: its flank, under the series shown, is 0 or a terminal modification of
             the run within the tolerance (the fragment tolerance on the side measured from its peaks, the
             precursor&apos;s added on the side measured from the precursor, at each{' '}
-            <L to="param-isotope_error">precursor isotope error</L> offset), or one
+            <L to="param-precursor_isotope_errors">precursor isotope error</L> offset), or one
             residue more. The plot marks b0 or y0 of the tag drawn when it lies in view.
           </p>
           <p>
@@ -1162,8 +1162,8 @@ export const DIGEST: HelpPage = {
           <p>
             The label call needs at least 175 counted C-terminal ends and a ppm tolerance. Otherwise it
             reports <code>no_call</code> with reason <code>few_tags</code> or <code>low_resolution</code>.
-            A run whose tags come mostly from ion-trap spectra tagged at 0.5 Da (Advanced › {groupOf('tolerance_by_analyzer')},
-            on by default) counts as a Da tolerance and gets <code>low_resolution</code>: those tag ends are
+            A run whose tags come mostly from ion-trap spectra tagged at 0.5 Da (Advanced › {groupOf('uniform_tolerance')},
+            unless one tolerance for every analyser is on) counts as a Da tolerance and gets <code>low_resolution</code>: those tag ends are
             too coarse for the label windows.
             An isobaric-label call needs the label count to reach 1 % of filtered tags and 20 times its background.
             SILAC additionally needs both heavy shares to reach 20 % and K/R to account for at least 80 % of the

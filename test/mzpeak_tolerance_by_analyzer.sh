@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# -tolerance_by_analyzer on with mzPeak input: the tags of an archive equal the tags of the mzML it was
+# The per-analyser tolerance (the default; -uniform_tolerance switches it off) with mzPeak input: the tags of an archive equal the tags of the mzML it was
 # written from, ion-trap spectra included.
 #
 #   mzpeak_tolerance_by_analyzer.sh <FASTag> <fixture.mzML> <outdir>
@@ -12,12 +12,12 @@
 #   W. Write an archive of all 139 spectra (the archive holds the tagged ones; seed length 2 at 1 Da without
 #      an e-value cutoff tags every spectrum of the fixture). The whole run, in the same order, so the ion-trap probe (draw_probe: same candidates, same
 #      picks) and its measured complement window are those of the mzML run.
-#   M. The mzML reference, -tolerance_by_analyzer on (default options otherwise): 139 ion-trap MS2.
+#   M. The mzML reference, the per-analyser tolerance (default options otherwise): 139 ion-trap MS2.
 #   P. The archive, same options: the tags must be byte-identical to M's, the probe and its window too.
 #
 # An archive written by an OpenMS without the filter string fix (OpenMS/OpenMS#10955; FASTag's CI pin
 # before it moves) carries no analyzer: the archive run must then find 0 ion-trap MS2 and give exactly the
-# tags of -tolerance_by_analyzer off (the 1.15.5 behaviour), and the test SKIPs (77) after checking that.
+# tags of -uniform_tolerance (the 1.15.5 behaviour), and the test SKIPs (77) after checking that.
 # Also 77 when the build has no mzPeak support or OpenMS's shared data is unreachable.
 set -u
 export LC_ALL=C
@@ -44,7 +44,7 @@ probe() { grep -E '^Tolerance by analyzer: ion-trap MS2 at' "$1"; }
 
 # W. The archive: every spectrum of the fixture.
 run w -in "$MZ" -out "$OUT/w.tsv" -out_spectra "$OUT/all.mzpeak" \
-    -tag_length 2 -fragment_tolerance 1 -fragment_tolerance_unit Da -max_evalue 0 -tolerance_by_analyzer off -threads 4
+    -tag_length 2 -fragment_tolerance 1 -fragment_tolerance_unit Da -max_evalue 0 -uniform_tolerance -threads 4
 rc=$?
 if grep -q "This build has no mzPeak support" "$OUT/w.log"; then
   echo "SKIP: this build has no mzPeak support" >&2; exit 77
@@ -69,7 +69,7 @@ ck "mzPeak run logs its probe pass" "$(grep -c '^Tolerance by analyzer: mzPeak p
 grep -v '<userParam name="filter string"' "$MZ" \
   | sed 's/accession="MS:1000484" name="orbitrap"/accession="MS:1000264" name="ion trap"/' > "$OUT/itnf.mzML"
 run dw -in "$OUT/itnf.mzML" -out "$OUT/dw.tsv" -out_spectra "$OUT/itnf.mzpeak" \
-    -tag_length 2 -fragment_tolerance 1 -fragment_tolerance_unit Da -max_evalue 0 -tolerance_by_analyzer off -threads 4
+    -tag_length 2 -fragment_tolerance 1 -fragment_tolerance_unit Da -max_evalue 0 -uniform_tolerance -threads 4
 ck "run-default archive write exits 0" "$?" "0"
 run dr -in "$OUT/itnf.mzpeak" -out "$OUT/dr.tsv" -threads 4
 ck "run-default archive run exits 0" "$?" "0"
@@ -88,8 +88,8 @@ done
 
 N=$(itms "$OUT/p.log")
 if [ "$N" = "0" ]; then
-  # No analyzer in the archive (OpenMS without #10955): exactly the tags of -tolerance_by_analyzer off.
-  run q -in "$OUT/all.mzpeak" -out "$OUT/q.tsv" -threads 4 -tolerance_by_analyzer off
+  # No analyzer in the archive (OpenMS without #10955): exactly the tags of -uniform_tolerance.
+  run q -in "$OUT/all.mzpeak" -out "$OUT/q.tsv" -threads 4 -uniform_tolerance
   ck "mzPeak run with the option off exits 0" "$?" "0"
   identical "archive without analyzer: on == off" "$OUT/p.tsv" "$OUT/q.tsv"
   [ "$fail" -eq 0 ] || { echo "mzpeak_tolerance_by_analyzer: FAILED (logs in $OUT)"; exit 1; }

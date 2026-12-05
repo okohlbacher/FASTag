@@ -97,7 +97,7 @@ ck "raw: qc start_timestamp is ISO 8601" \
 # 1.16.6: with more than one thread the PROFILE reader of -qc_out opens beside
 # the loop and its samples are measured in parallel; the report is that of one
 # thread. The probes read scan headers first (the ion-trap draw of
-# -tolerance_by_analyzer, the -complement_window auto draw): their
+# the per-analyser tolerance, the -complement_window auto draw): their
 # outcome, and so the tags, do not depend on the threads either.
 "$BIN" -in "$RAW" -out "$W/q1.tsv" -qc_out "$W/q1.qc.tsv" -threads 1 "${A[@]}" > /dev/null 2>&1
 ck "raw: -qc_out at 1 thread exit code" "$?" "0"

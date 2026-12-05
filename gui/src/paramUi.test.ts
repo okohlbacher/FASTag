@@ -61,3 +61,27 @@ describe('PARAM_UI', () => {
     for (const s of SECTIONS) expect(s.params.length, s.title).toBeGreaterThan(0)
   })
 })
+
+// 1.21 (cli-review PROPOSAL, E): the app's help says what the CLI does. A
+// claim about a default that the CLI's manifest contradicts fails here
+// (-tolerance_by_analyzer was on by default; its flag -uniform_tolerance is off).
+describe('app help vs the CLI defaults', () => {
+  const params = manifest.params as { name: string; type: string; default: unknown; choices?: string[] }[]
+  it('says a switch is on or off by default only as the CLI has it', () => {
+    for (const p of params.filter((x) => x.type === 'bool')) {
+      const h = PARAM_UI[p.name]?.help
+      const text = `${h?.text ?? ''} ${h?.tip ?? ''}`
+      const on = String(p.default) === 'true'
+      if (on) expect(text, p.name).not.toMatch(/\bOff by default\b|Off \(the default\)/)
+      else expect(text, p.name).not.toMatch(/\bOn by default\b|On \(the default\)/)
+    }
+  })
+  it('names a choice "the default" only when it is the CLI default', () => {
+    for (const p of params.filter((x) => x.choices?.length)) {
+      const h = PARAM_UI[p.name]?.help
+      const text = `${h?.text ?? ''} ${h?.tip ?? ''}`
+      for (const m of text.matchAll(/[“"]?([A-Za-z0-9_]+)[”"]? \(the default\)/g))
+        if (p.choices!.includes(m[1])) expect(m[1], p.name).toBe(String(p.default))
+    }
+  })
+})

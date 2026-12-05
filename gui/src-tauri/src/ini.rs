@@ -36,9 +36,10 @@ pub struct IniItem {
 }
 
 /// Parameters the app manages and an exported INI leaves to the CLI's own
-/// default: -progress is added to every GUI run for the progress bar, and a
+/// default: -progress_events is added to every GUI run for the progress bar and
+/// -params_out beside its tags table, and a
 /// CLI user running the INI wants the plain log.
-const APP_MANAGED: [&str; 1] = ["progress"];
+const APP_MANAGED: [&str; 2] = ["progress_events", "params_out"];
 
 fn ini_type(t: &str) -> &'static str {
     match t {
@@ -518,7 +519,7 @@ mod tests {
         assert_eq!(m.get("digest_out"), Some(&scalar(&in_d("a.digest.tsv"))));
         assert_eq!(m.get("threads"), Some(&scalar("0")));
         // -progress is the GUI's own; an exported INI leaves it to the CLI.
-        assert!(!m.contains_key("progress"));
+        assert!(!m.contains_key("progress_events"));
         let ty = |n: &str| items.iter().find(|i| i.name == n).unwrap().ty;
         assert_eq!((ty("extension"), ty("fragment_tolerance"), ty("in"), ty("digest_out")), ("int", "double", "input-file", "output-file"));
         assert_eq!((ty("tag_length"), ty("fixed_modifications"), ty("no_deisotope")), ("int", "string", "string"));

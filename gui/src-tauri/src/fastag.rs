@@ -45,7 +45,7 @@ pub(crate) struct ParamType {
 /// The manifest, parsed once (GUI-DESIGN P5) and shared by build_args, the
 /// INI export and the spectrum dump: name -> declared type. A manifest that
 /// does not parse yields no parameters, so build_args emits only -in, -out
-/// and -progress -- the allowlist fails closed.
+/// and -progress_events -- the allowlist fails closed.
 pub(crate) static PARAM_TYPES: LazyLock<HashMap<String, ParamType>> = LazyLock::new(|| parse_manifest(MANIFEST));
 
 fn parse_manifest(json: &str) -> HashMap<String, ParamType> {
@@ -582,10 +582,10 @@ fn ntstatus_text(code: i32) -> Option<String> {
 }
 
 // In the manifest but not settable on the command line, or managed by the app:
-// -progress is always added by build_args, and -stream (stdin/stdout protocol)
+// -progress_events (-progress until 1.20) and -params_out are always added by build_args, and -stream (stdin/stdout protocol)
 // cannot work from the GUI, which gives the child no stdin.
-const NOT_SETTABLE: [&str; 10] =
-    ["version", "log", "debug", "no_progress", "force", "test", "in", "out", "progress", "stream"];
+const NOT_SETTABLE: [&str; 11] =
+    ["version", "log", "debug", "no_progress", "force", "test", "in", "out", "progress_events", "stream", "params_out"];
 
 // The key allowlist alone is not the whole trust boundary: a VALUE beginning
 // with '-' would be re-parsed by the CLI as a fresh option (OpenMS treats any
@@ -730,7 +730,13 @@ pub(crate) fn build_args(p: &RunParams) -> Vec<String> {
     }
 
     // The GUI always wants machine-readable progress.
-    args.push("-progress".into());
+    args.push("-progress_events".into());
+    // 1.21 (Q28): every run writes the parameters in force beside its tags table (<out> with its extension
+    // replaced by .params.ini), an INI that -ini repeats the run with.
+    if !p.out.trim().is_empty() {
+        args.push("-params_out".into());
+        args.push(file_arg(&crate::outputs::default_report_path(&p.out, ".params.ini"), base));
+    }
     args
 }
 
@@ -1608,7 +1614,7 @@ mod tests {
     #[test]
     fn build_args_minimal() {
         let a = build_args(&rp(r#"{"in":"i.mzML","out":"o.tsv"}"#));
-        assert_eq!(a, vec!["-in", "i.mzML", "-out", "o.tsv", "-progress"]);
+        assert_eq!(a, vec!["-in", "i.mzML", "-out", "o.tsv", "-progress_events", "-params_out", "o.params.ini"]);
     }
 
     #[test]
@@ -1617,7 +1623,7 @@ mod tests {
         let at = a.iter().position(|x| x == "-fasta_proteins").expect("-fasta_proteins with -fasta");
         assert_eq!(a[at + 1], "3");
         assert_eq!(a.iter().filter(|x| *x == "-fasta_proteins").count(), 1);
-        assert_eq!(a.last().map(String::as_str), Some("-progress"));
+        assert_eq!(a[a.len() - 3..], ["-progress_events", "-params_out", "o.params.ini"]);
         // No database, or an empty one: not asked for (the CLI refuses it without -fasta).
         for json in [r#"{"in":"i","out":"o"}"#, r#"{"in":"i","out":"o","params":{"fasta":""}}"#, r#"{"in":"i","out":"o","params":{"fasta":"  "}}"#] {
             assert!(!build_args(&rp(json)).contains(&"-fasta_proteins".to_string()), "{json}");
@@ -1725,7 +1731,7 @@ mod tests {
         ));
         let i = a.iter().position(|s| s == "-fixed_modifications").unwrap();
         assert_eq!(a[i + 1], "Carbamidomethyl (C)");
-        assert_eq!(a.len(), i + 2 + 1); // one item kept, then -progress
+        assert_eq!(a.len(), i + 2 + 3); // one item kept, then -progress_events -params_out <file>
     }
 
     #[test]
@@ -1807,9 +1813,9 @@ mod tests {
 
     #[test]
     fn build_args_progress_and_stream_are_app_managed() {
-        // The renderer could add -stream and a second -progress.
-        let a = build_args(&rp(r#"{"in":"i","out":"o","params":{"stream":true,"progress":true}}"#));
-        assert_eq!(a, vec!["-in", "i", "-out", "o", "-progress"]);
+        // The renderer could add -stream and a second -progress_events.
+        let a = build_args(&rp(r#"{"in":"i","out":"o","params":{"stream":true,"progress_events":true}}"#));
+        assert_eq!(a, vec!["-in", "i", "-out", "o", "-progress_events", "-params_out", "o.params.ini"]);
     }
 
     #[test]
@@ -2302,6 +2308,7 @@ mod tests {
                 recon_id_out: at("a.ids.tsv"),
                 glyco_out: at("a.tags.glyco.tsv"),
                 out_spectra: at("a.spectra.mzML"),
+                params_out: at("a.tags.params.ini"),
                 ..Default::default()
             }
         );
@@ -2510,7 +2517,8 @@ mod tests {
                 vec![
                     out.display().to_string(),
                     d.join("a.digest.tsv").display().to_string(),
-                    d.join("a.tags.species.tsv").display().to_string()
+                    d.join("a.tags.species.tsv").display().to_string(),
+                    d.join("a.tags.params.ini").display().to_string()
                 ]
             );
             // The stub prints progress 2/4, then writes the partial table
@@ -2606,7 +2614,7 @@ mod tests {
             assert_eq!(done["ok"], false);
             assert_eq!(done["cancelled"], false);
             assert_eq!(done["code"], 3);
-            assert_eq!(r.outputs.len(), 4);
+            assert_eq!(r.outputs.len(), 5); // with -params_out, which the CLI writes only at the end of a run
             // Nothing at an output path is deleted: each is unchanged or
             // left (the stub wrote it in place).
             let list = |k: &str| -> Vec<String> { serde_json::from_value(done["cleanup"].get(k).cloned().unwrap_or(serde_json::json!([]))).unwrap() };
@@ -3505,7 +3513,7 @@ mod tests {
                 out_spectra: s("/d/a.spectra.mzpeak"),
                 ..Default::default()
             }),
-            command: Some(["/bin/FASTag", "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress"].map(String::from).to_vec()),
+            command: Some(["/bin/FASTag", "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress_events"].map(String::from).to_vec()),
             input_check: None,
         };
         let json = serde_json::to_value(&started).unwrap();
@@ -3527,7 +3535,7 @@ mod tests {
                     "glyco_out": "/d/a.tags.glyco.tsv",
                     "out_spectra": "/d/a.spectra.mzpeak"
                 },
-                "command": ["/bin/FASTag", "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress"]
+                "command": ["/bin/FASTag", "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress_events"]
             })
         );
         let fixture: Value = serde_json::from_str(include_str!("../../src/testing/fixtures/run-started.json")).unwrap();

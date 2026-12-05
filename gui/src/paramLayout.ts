@@ -79,9 +79,9 @@ export interface Section {
 const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Common', home: 'common', blurb: 'The fragment tolerance of your analyser and the fixed modifications.', params: ['fragment_tolerance', 'fragment_tolerance_unit', 'fixed_modifications'] },
   { title: 'Tagging', home: 'global', blurb: 'How long the tags are, how good, and how many per spectrum.', params: ['tag_length', 'extension', 'max_evalue', 'max_tags'] },
-  { title: 'Tag columns and files', home: 'export-tags', blurb: 'Extra columns in the tags table, the tags it leaves out, and the spectra that carry tags.', params: ['columns', 'subsume_tags', 'usi_collection', 'out_spectra'] },
-  { title: 'Tagging, advanced', home: 'global', blurb: 'Gapped tags, where extension stops, and how tags meet a database.', params: ['extension_da_stop', 'gaps', 'gap_groups', 'gap_penalty', 'orientation', 'isobaric_tolerance'] },
-  { title: 'Keep only tags found in a database', home: 'global', blurb: 'Write only tags that occur in sequences you supply.', params: ['fasta', 'min_filter_length', 'entrapment_fasta'] },
+  { title: 'Tag columns and files', home: 'export-tags', blurb: 'Extra columns in the tags table, the tags it leaves out, and the spectra that carry tags.', params: ['columns', 'keep_subsumed_tags', 'usi_collection', 'out_spectra'] },
+  { title: 'Tagging, advanced', home: 'global', blurb: 'Gapped tags, where extension stops, and how tags meet a database.', params: ['extension_da_stop', 'gaps', 'gap_groups', 'gap_penalty', 'db_orientation', 'isobaric_tolerance'] },
+  { title: 'Keep only tags found in a database', home: 'global', blurb: 'Write only tags that occur in sequences you supply.', params: ['fasta', 'fasta_min_length', 'entrapment_fasta'] },
   { title: 'Run QC', home: 'run-qc', blurb: 'Counts, resolution, charges, labels and instrument of the run, in one report.', params: ['qc_out', 'qc_psm_calibration'] },
   { title: 'Sampling and checks', home: 'global', blurb: 'How much of the run is read, the check for raw DIA data, and the check of the precursor charges.', params: ['subsample', 'acquisition_check', 'subsample_seed', 'acquisition_probe_spectra', 'check_header_charge', 'check_header_out'] },
   { title: 'Placement on the database', home: 'mass-shift', blurb: 'Place tags on the proteins of a FASTA and keep the mass left over at each end.', params: ['recon_fasta', 'recon_missed_cleavages', 'recon_out', 'recon_id_out'] },
@@ -89,7 +89,7 @@ const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Mass-shift survey', home: 'mass-shift', blurb: 'The mass shifts between tag flanks and the database: a frequency table with sites and Unimod names, and the mass shifts by residue.', params: ['delta_out', 'delta_spectra_out', 'delta_counts_out', 'massgap_out'] },
   { title: 'Mass-shift survey, advanced', home: 'mass-shift', experimental: true, blurb: 'How shifts are localized.', params: ['delta_loc_model', 'delta_loc_min_evidence', 'delta_loc_null'] },
   { title: 'Species', home: 'species', blurb: 'Which taxa the tags point to, from the species index bundled with FASTag.', params: ['species_out', 'species_rank', 'species_call'] },
-  { title: 'Species, advanced', home: 'species', blurb: 'Which tags count as evidence, and how a taxon is called present.', params: ['species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_orientation', 'species_call_params'] },
+  { title: 'Species, advanced', home: 'species', blurb: 'Which tags count as evidence, and how a taxon is called present.', params: ['species_min_length', 'species_use_gapped', 'species_deconvolve', 'species_orientation', 'species_call_params'] },
   { title: 'Taxonomy', home: 'species', blurb: 'Your own species index and taxonomy. Leave all three empty to use the bundled ones.', params: ['taxdb', 'taxonomy_nodes', 'taxonomy_names'] },
   { title: 'Shortlist', home: 'db-reduction', blurb: 'A ranked protein shortlist, a reduced FASTA and a configuration for your search engine.', params: ['shortlist_out', 'fasta_out', 'search_config_out', 'shortlist_background', 'shortlist_protease', 'search_engine'] },
   { title: 'Shortlist, advanced', home: 'db-reduction', blurb: 'Which placements count, and which proteins are kept.', params: ['shortlist_min_spectra', 'shortlist_top', 'shortlist_parsimony', 'shortlist_specificity', 'shortlist_gapped', 'shortlist_max_evalue', 'shortlist_force', 'shortlist_decoy_affix'] },
@@ -100,9 +100,9 @@ const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Alkylation', home: 'characterize', blurb: 'Which reagent alkylated the cysteines, read off the tags; a protein database adds a check.', params: ['alkylation_out', 'alkylation_proteome'] },
   { title: 'Glycopeptides', home: 'characterize', blurb: 'Flag spectra that carry oxonium ions.', params: ['glyco_out', 'glyco_min_fraction'] },
   { title: 'Performance', home: 'global', blurb: 'How much of the computer a run may use.', params: ['threads'] },
-  { title: 'Fragment tolerance by analyser', home: 'global', blurb: 'Ion-trap spectra of a mixed run (for example Orbitrap MS1, ion-trap MS2) tagged at their own tolerance; the reports use the fragment tolerance.', params: ['tolerance_by_analyzer', 'fragment_tolerance_itms'] },
+  { title: 'Fragment tolerance by analyser', home: 'global', blurb: 'Ion-trap spectra of a mixed run (for example Orbitrap MS1, ion-trap MS2) tagged at their own tolerance; the reports use the fragment tolerance.', params: ['uniform_tolerance', 'fragment_tolerance_itms'] },
   { title: 'Peaks', home: 'global', blurb: 'Which peaks of a spectrum survive preprocessing.', params: ['no_deisotope', 'max_peaks', 'peaks_per_window', 'pick_profile'] },
-  { title: 'Charge and ions', home: 'global', blurb: 'The ion series spectra are read as, and the precursor charges tried.', params: ['ion_series', 'ion_series_hybrid', 'unknown_charge', 'charge_min', 'charge_max', 'isotope_error'] },
+  { title: 'Charge and ions', home: 'global', blurb: 'The ion series spectra are read as, and the precursor charges tried.', params: ['ion_series', 'ion_series_hybrid', 'unknown_charge', 'charge_min', 'charge_max', 'precursor_isotope_errors'] },
   { title: 'Complement pairs', home: 'global', blurb: 'How b/y complement pairs are found.', params: ['complement_window'] },
   { title: 'Modifications', home: 'global', blurb: 'Variable modifications, tagged as alternatives.', params: ['variable_modifications'] }
 ]
@@ -129,8 +129,8 @@ export const sectionByTitle = (title: string): Section | undefined => SECTIONS.f
 export const ALWAYS_SENT: ReadonlySet<string> = new Set([
   'acquisition_check', 'no_deisotope', 'max_peaks', 'peaks_per_window', 'subsample', 'subsample_seed',
   'tag_length', 'fragment_tolerance', 'fragment_tolerance_unit', 'gaps', 'gap_penalty', 'extension', 'max_tags',
-  'max_evalue', 'fasta', 'entrapment_fasta', 'orientation', 'isobaric_tolerance', 'min_filter_length',
-  'species_rank', 'species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_out', 'taxdb', 'taxonomy_nodes',
+  'max_evalue', 'fasta', 'entrapment_fasta', 'db_orientation', 'isobaric_tolerance', 'fasta_min_length',
+  'species_rank', 'species_min_length', 'species_use_gapped', 'species_deconvolve', 'species_out', 'taxdb', 'taxonomy_nodes',
   'taxonomy_names', 'glyco_min_fraction', 'glyco_out', 'digest_out', 'label_out', 'digest_models', 'recon_out',
   'recon_fasta', 'recon_localize', 'delta_out', 'recon_id_out', 'massgap_out', 'fixed_modifications', 'variable_modifications',
   'columns', 'usi_collection', 'out_spectra', 'threads'
@@ -306,7 +306,7 @@ export const UNIT_PARAMS = new Set(Object.keys(PARAM_UI).flatMap((n) => (PARAM_U
 // Labels in words for options whose CLI name reads as a flag in title case
 // (Census ids accept, Species min len). PARAM_UI `label` wins where it is set.
 const LABEL_WORDS: Record<string, string> = {
-  min_filter_length: 'Shortest tag matched',
+  fasta_min_length: 'Shortest tag matched',
   entrapment_fasta: 'Entrapment database',
   subsample_seed: 'Random seed',
   acquisition_probe_spectra: 'Spectra read by the DIA check',
@@ -322,7 +322,7 @@ const LABEL_WORDS: Record<string, string> = {
   delta_loc_min_evidence: 'Localization margin',
   delta_loc_null: 'Localization null shift',
   species_out: 'Species report',
-  species_min_len: 'Shortest tag looked up',
+  species_min_length: 'Shortest tag looked up',
   species_use_gapped: 'Count gapped tags',
   species_deconvolve: 'Subtract shared evidence',
   species_orientation: 'Tag orientation',
@@ -368,7 +368,7 @@ const LABEL_WORDS: Record<string, string> = {
   unknown_charge: 'Precursors without a charge',
   charge_min: 'Lowest charge tried',
   charge_max: 'Highest charge tried',
-  isotope_error: 'Precursor isotope error'
+  precursor_isotope_errors: 'Precursor isotope error'
 }
 
 /// The CLI name in words, for the label beside it: tag_length -> Tag length.
@@ -438,7 +438,7 @@ export const BRIEF_HINT: Record<string, string> = {
   threads: 'Processor threads a run uses; 0 uses half the logical cores.',
   // Tag columns and files
   columns: 'Adds series and terminus, ProForma or per-residue confidence.',
-  subsume_tags: 'Leaves out tags that lie wholly in a longer tag at least as significant.',
+  keep_subsumed_tags: 'Also writes tags inside a longer tag at least as significant.',
   usi_collection: 'Adds each spectrum’s USI in this dataset (e.g. PXD000001).',
   out_spectra: 'Also writes the spectra that carry a reported tag.',
   // Sampling and checks
@@ -476,7 +476,7 @@ export const BRIEF_HINT: Record<string, string> = {
   peaks_per_window: 'Keeps this many of the strongest peaks per 100 Da.',
   charge_min: 'The lowest charge tried for a precursor without a charge.',
   charge_max: 'The highest charge tried for a precursor without a charge.',
-  isotope_error: 'Also tries precursor masses one or more isotopes lower.',
+  precursor_isotope_errors: 'Also tries precursor masses one or more isotopes lower.',
   complement_window: 'The complement window: in Da, by fragment tolerance, or auto.'
 }
 
@@ -834,18 +834,18 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
   // "-search_config_template is a `comet -p` parameter file; it needs
   // -search_engine comet": no entry here, the template depends on Comet
   // (paramUi.ts), so a template left over from Comet is inert and not sent.
-  // "-isotope_error other than 0 needs a high-resolution fragment tolerance
+  // "-precursor_isotope_errors other than 0 needs a high-resolution fragment tolerance
   // (below 0.05 Da, or the ppm equivalent at 1000 m/z)".
   (values) => {
-    const raw = values['isotope_error']
+    const raw = values['precursor_isotope_errors']
     const list = (Array.isArray(raw) ? raw : String(raw ?? '').split(/[\s,]+/)).map((x) => String(x).trim()).filter(Boolean)
     if (!list.some((k) => Number(k) !== 0)) return null
     const da = fragmentDa(values)
     if (da === null || da < ISOTOPE_MAX_FRAGMENT_TOL_DA) return null
     return {
-      params: ['isotope_error', 'fragment_tolerance'],
+      params: ['precursor_isotope_errors', 'fragment_tolerance'],
       note: `Isotope offsets other than 0 need a high-resolution fragment tolerance, below 0.05 Da (50 ppm at 1000 m/z); this run's is ${Number(da.toPrecision(3))} Da. Set Isotope error to 0, or lower the fragment tolerance.`,
-      fix: { label: 'Set Isotope error to 0', values: { isotope_error: ['0'] } }
+      fix: { label: 'Set Isotope error to 0', values: { precursor_isotope_errors: ['0'] } }
     }
   },
   // "-complement_window auto needs mzML or MGF input; mzPeak input is read

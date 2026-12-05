@@ -29,9 +29,9 @@ set -u
 BIN="$1"
 FIX="$2"
 IN="$FIX/Ecoli_MS2_small.mzML"   # real spectra: no confident tag, so auto falls back
-# Its MS2 are ion trap (filter strings); every run on it is -tolerance_by_analyzer off, so the
+# Its MS2 are ion trap (filter strings); every run on it is -uniform_tolerance, so the
 # complement options are tested on one tolerance for all spectra.
-OFF="-tolerance_by_analyzer off"
+OFF="-uniform_tolerance"
 HI="$FIX/compltol_hires.mgf"     # fragment error sd 0.004 Da: pair 95% window 0.0111 Da
 LO="$FIX/compltol_lowres.mgf"    # fragment error sd 0.1 Da: pair 95% window 0.277 Da
 
@@ -89,9 +89,9 @@ cmp -s "$TMP/hauto.tsv" "$TMP/hauto1.tsv" || fail "auto differs between -threads
 [ "$(measured "$TMP/hauto1.log")" = "$T" ] || fail "the measured window differs between -threads 1 and 2"
 # The precursor hypotheses read the measured window too (hyp_cs).
 # shellcheck disable=SC2086
-run hiso "$HI" $LB -isotope_error 0 1
-run hisoback "$HI" -complement_window "${T}Da" -isotope_error 0 1
-cmp -s "$TMP/hiso.tsv" "$TMP/hisoback.tsv" || fail "auto with -isotope_error differs from Da at the measured window"
+run hiso "$HI" $LB -precursor_isotope_errors 0 1
+run hisoback "$HI" -complement_window "${T}Da" -precursor_isotope_errors 0 1
+cmp -s "$TMP/hiso.tsv" "$TMP/hisoback.tsv" || fail "auto with -precursor_isotope_errors differs from Da at the measured window"
 # A file too small to measure falls back (5 spectra; -complement_probe 5 before 1.21).
 awk '/^BEGIN IONS/ { n++ } n <= 5' "$HI" > "$TMP/small.mgf"
 run hsmall "$TMP/small.mgf" -complement_window auto

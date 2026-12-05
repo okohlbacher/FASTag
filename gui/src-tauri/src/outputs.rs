@@ -126,7 +126,7 @@ pub fn is_auto(name: &str, value: &str) -> bool {
 
 /// <out> with its final extension (a dot inside the basename) replaced by
 /// @p suffix: FASTag.cpp defaultReportPath.
-fn default_report_path(out: &str, suffix: &str) -> String {
+pub(crate) fn default_report_path(out: &str, suffix: &str) -> String {
     let slash = out.rfind(['/', '\\']);
     match out.rfind('.') {
         Some(dot) if slash.is_none_or(|s| dot > s) => format!("{}{suffix}", &out[..dot]),
@@ -419,7 +419,7 @@ mod tests {
     fn resolves_every_output_option_and_the_derived_reports() {
         let args = v(&[
             "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-species", "-glyco", "-digest_out", "/d/a.digest.tsv",
-            "-tag_length", "3", "-progress",
+            "-tag_length", "3", "-progress_events",
         ]);
         assert_eq!(
             resolved_outputs(&args),

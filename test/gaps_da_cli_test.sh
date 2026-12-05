@@ -15,11 +15,11 @@ run() { # dir args...
 }
 same() { for f in t.tsv t.census.tsv qc.tsv; do cmp -s "$TMP/$1/$f" "$TMP/$2/$f" || fail "$3: $f differs ($1 vs $2)"; done; }
 # ppm for every MS2: gapped rows remain.
-run ppm_def -tolerance_by_analyzer off
+run ppm_def -uniform_tolerance
 awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit !g }' "$TMP/ppm_def/t.tsv" || fail "ppm has no gapped row"
 # Da for every MS2: the default = -gaps 0, no gapped row.
-run da_def -tolerance_by_analyzer off -fragment_tolerance 0.5 -fragment_tolerance_unit Da
-run da_g0  -tolerance_by_analyzer off -fragment_tolerance 0.5 -fragment_tolerance_unit Da -gaps 0
+run da_def -uniform_tolerance -fragment_tolerance 0.5 -fragment_tolerance_unit Da
+run da_g0  -uniform_tolerance -fragment_tolerance 0.5 -fragment_tolerance_unit Da -gaps 0
 same da_def da_g0 "Da, default vs -gaps 0"
 awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit g }' "$TMP/da_def/t.tsv" || fail "Da left a gapped row"
 # Ion-trap MS2 by analyzer (the fixture's MS2 are ITMS): the default = -gaps 0 there too.

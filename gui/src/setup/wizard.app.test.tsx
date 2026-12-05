@@ -100,8 +100,8 @@ describe('wizard: inputs per task', () => {
     expect(document.activeElement).toBe(field('fasta'))
     await change(field('fasta')!, '/d/h.fasta')
     // The setting that waits on it only (Shortest tag matched) shows under it.
-    expect(field('min_filter_length')).not.toBeNull()
-    expect(field('min_filter_length')!.closest('[data-step]')!.getAttribute('data-step')).toBe('2')
+    expect(field('fasta_min_length')).not.toBeNull()
+    expect(field('fasta_min_length')!.closest('[data-step]')!.getAttribute('data-step')).toBe('2')
     const menu2 = screen.getByRole('combobox', { name: 'Add optional input' })
     expect([...menu2.querySelectorAll('option')].map((o) => o.value)).toEqual(['', 'entrapment_fasta'])
     await click(screen.getByRole('button', { name: 'Remove Filter database' }))

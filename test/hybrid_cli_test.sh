@@ -123,11 +123,11 @@ grep -q $'^run\tion_series_by\t0\t40\t' "$TMP/h_both.census_summary.tsv" || fail
 [ "$(awk -F'\t' 'NR > 1 && $NF != "" { print $NF }' "$TMP/h_both.census.tsv" | sort -u | tr '\n' ' ')" = "by cz " ] \
   || fail "census: best tags not of both series"
 # The b/y rows: the by run's rows with E-values doubled (rows the cut or the
-# shared cap drops aside). Against the by run's rows before -subsume_tags: a
+# shared cap drops aside). Against the by run's rows with subsumed ones kept: a
 # b/y row can lie in a longer b/y row of the by run that the shared cap cuts
 # from both (its c/z reading of the same peaks is no container), so it is
 # written under both and subsumed under by.
-runb h_by_off "$TMP/syn_split.mzML" 2 "${RX[@]}" -subsume_tags off
+runb h_by_off "$TMP/syn_split.mzML" 2 "${RX[@]}" -keep_subsumed_tags
 NC=$(awk -F'\t' 'NR == 1 { print NF }' "$TMP/h_by_off.tsv")
 awk -F'\t' -v e="$EC" -v nc="$NC" 'FNR == 1 { next }
   NR == FNR { k = $1; for (i = 2; i <= nc; ++i) if (i != e) k = k "\t" $i; by[k] = $e + 0; next }
@@ -233,9 +233,9 @@ if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ]; then
   mkdir -p "$TMP/prot"
   awk '/^>/ { if (s != "") print s; print; s = ""; next } { s = s $0 } END { if (s != "") print s }' "$DB" > "$TMP/prot/562.fasta"
   "$BUILDTAXDB" "$TMP/prot" "$TMP/toy.taxdb" 7 > "$TMP/buildtaxdb.log" 2>&1 || { cat "$TMP/buildtaxdb.log" >&2; fail "buildtaxdb"; }
-  # -subsume_tags off: -species counts every row, so the -out rows are the
+  # -keep_subsumed_tags: -species counts every row, so the -out rows are the
   # c/z rows it leaves out only when -out holds every row.
-  SP=(-tag_length 5 -extension 1 -fragment_tolerance 20 -fragment_tolerance_unit ppm -subsume_tags off -species_out auto
+  SP=(-tag_length 5 -extension 1 -fragment_tolerance 20 -fragment_tolerance_unit ppm -keep_subsumed_tags -species_out auto
       -taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
   runb sp_both "$TMP/syn_split.mzML" 2 -ion_series auto -ion_series_hybrid both "${SP[@]}"
   ncz=$(awk -F'\t' 'NR > 1 && $NF == "cz"' "$TMP/sp_both.tsv" | wc -l | tr -d ' ')

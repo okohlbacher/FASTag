@@ -21,8 +21,9 @@
 #                <item> to the list <new>); custom:<handler> (the app maps it in code: complement_window; glyco, species,
 #                census: true sets <x>_out auto unless a path is set; false clears a path 1.20 ignored, except the
 #                species report 1.20 wrote for -taxdb with -species_out)
-#   old_default  the option's default in the last release that had it, as -write_ini wrote it ("-" for none or for a
-#                value row): the app drops a saved value equal to it without naming it in its summary line
+#   old_default  the option's default in the last release that had it, as -write_ini wrote it ("-" for none; a value
+#                row: "-", or its value when that was the default): the app drops a saved value equal to it without
+#                naming it in its summary line
 name	value	replacement	removed_in	reason	app	old_default
 label_discovery_out	-	-	1.21	no effect since 1.14: failed its held-out test	drop	-
 label_discovery_max_flank	-	-	1.21	no effect since 1.14: failed its held-out test	drop	700.0
@@ -118,3 +119,14 @@ shortlist_defaults	-	-preset db_reduction (the recipe), or the options given one
 shortlist_gapped	true	-shortlist_gapped on	1.21	a choice of recipe, on or off since 1.21	set:shortlist_gapped=on	-
 shortlist_gapped	false	-shortlist_gapped recipe (the default) or off	1.21	a choice of recipe, on or off since 1.21	drop	-
 shortlist_gapped	type:flag	-shortlist_gapped on	1.21	a choice of recipe, on or off since 1.21	drop	-
+progress	-	-progress_events	1.21	renamed: beside TOPPBase's -no_progress it read as its opposite	rename:progress_events	false
+isotope_error	-	-precursor_isotope_errors	1.21	renamed: apart from -search_isotope_errors	rename:precursor_isotope_errors	0
+min_filter_length	-	-fasta_min_length	1.21	renamed: one pattern with -recon_min_length	rename:fasta_min_length	0
+species_min_len	-	-species_min_length	1.21	renamed: one pattern with -recon_min_length	rename:species_min_length	0
+orientation	-	-db_orientation	1.21	renamed: it applies to -fasta and -recon_fasta, apart from -species_orientation	rename:db_orientation	both
+tolerance_by_analyzer	-	-uniform_tolerance (for off)	1.21	a flag since 1.21: the per-analyser tolerance is the default	when:off:uniform_tolerance=true	on
+subsume_tags	-	-keep_subsumed_tags (for off)	1.21	a flag since 1.21: subsumed tags are left out by default	when:off:keep_subsumed_tags=true	on
+extension_da_stop	on	-extension_da_stop (a flag)	1.21	a flag since 1.21	set:extension_da_stop=true	-
+extension_da_stop	off	nothing (off is the default)	1.21	a flag since 1.21	drop	off
+gap_groups	on	-gap_groups (a flag)	1.21	a flag since 1.21	set:gap_groups=true	-
+gap_groups	off	nothing (off is the default)	1.21	a flag since 1.21	drop	off

@@ -159,6 +159,8 @@ export interface ResolvedOutputs {
   delta_spectra_out?: string | null
   delta_counts_out?: string | null
   check_header_out?: string | null
+  // 1.21 (Q28): the parameters of the run (-params_out), which the app sets on every run.
+  params_out?: string | null
 }
 
 export interface RunResult {

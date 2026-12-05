@@ -146,7 +146,7 @@ namespace FASTag
           __FILE__, __LINE__, OPENMS_PRETTY_FUNCTION,
           "FASTA index would need about " + std::to_string(projected / (1024 * 1024)) +
           " MB, above the " + std::to_string(max_bytes / (1024 * 1024)) + " MB limit. "
-          "Reduce 'extension', raise 'min_filter_length', or use a smaller database.");
+          "Reduce 'extension', raise 'fasta_min_length', or use a smaller database.");
     }
     const int floor_k = minLen();
     min_k = std::max(min_k, floor_k);
@@ -163,7 +163,7 @@ namespace FASTag
           std::to_string(residues_) + " residues needs tags of at least " + std::to_string(floor_k) +
           " residues to beat chance, but the longest tag this run can produce is " +
           std::to_string(max_k) + ". Raise 'tag_length' or 'extension', or set "
-          "'min_filter_length' explicitly to accept a higher chance-match rate.");
+          "'fasta_min_length' explicitly to accept a higher chance-match rate.");
     }
     idx_.resize(static_cast<size_t>(max_k) + 1);
     built_.resize(static_cast<size_t>(max_k) + 1, 0);

@@ -32,9 +32,9 @@ val() { tr -d '\r' < "$1" | awk -F'\t' -v s="$2" -v k="$3" '$1 == s && $2 == k {
 # ratios are measured. CHYMO, the in-silico chymotryptic spectra, is called
 # Chymotrypsin. The Ecoli fixture's MS2 is ion trap; at 1000 ppm it has 23
 # C-terminal tag ends, too few.
-# 1.16.3: -tolerance_by_analyzer off keeps every Ecoli MS2 at 1000 ppm; on (the default), the ion-trap MS2 are
+# 1.16.3: -uniform_tolerance keeps every Ecoli MS2 at 1000 ppm; on (the default), the ion-trap MS2 are
 # tagged at 0.5 Da and the quality rows refuse the run as low_resolution (checked below).
-COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 1000 -fragment_tolerance_unit ppm -tolerance_by_analyzer off)
+COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 1000 -fragment_tolerance_unit ppm -uniform_tolerance)
 HI=(-in "$FIX/compltol_hires.mgf" -tag_length 4)
 CHYMO=(-in "$FIX/chymo_insilico.mgf" -tag_length 4)
 DA=(-in "$FIX/compltol_hires.mgf" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da)
@@ -180,7 +180,7 @@ run "${DA[@]}" -out "$TMP/t11.tsv" -digest_out "$TMP/d11.tsv" -digest_quality Tr
 run "${DA[@]}" -out "$TMP/t12.tsv" -digest_out "$TMP/d12.tsv" -digest_quality auto
 [ "$(val "$TMP/d12.tsv" quality basis) $(val "$TMP/d12.tsv" quality status) $(val "$TMP/d12.tsv" quality reason)" = \
   "call not_measured low_resolution" ] || fail "auto on a Da tolerance is not 'call not_measured low_resolution'"
-# 1.16.3: a ppm run whose ion-trap MS2 are tagged at 0.5 Da (-tolerance_by_analyzer on, the default) is
+# 1.16.3: a ppm run whose ion-trap MS2 are tagged at 0.5 Da (the per-analyser tolerance, the default) is
 # refused the same way, and says why
 run -in "$IN" -tag_length 4 -fragment_tolerance 1000 -fragment_tolerance_unit ppm -out "$TMP/t13.tsv" \
   -digest_out "$TMP/d13.tsv" -digest_quality Trypsin

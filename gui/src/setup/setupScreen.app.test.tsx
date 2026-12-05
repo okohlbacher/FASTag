@@ -247,9 +247,9 @@ describe('Setup: hidden dependent fields', () => {
     const group = document.querySelector('[data-group="Species, advanced"]')!
     expect(group.querySelector('.group-needs')!.textContent).toMatch(/needs?:? (.*; )?Species report[.;]/)
     expect(group.querySelector('.group-needs [data-param-help]')).not.toBeNull()
-    expect(field('species_min_len')).toBeNull()
+    expect(field('species_min_length')).toBeNull()
     await click(within(group as HTMLElement).getByRole('button', { name: 'Turn on Species report' }))
-    expect(field('species_min_len')!.disabled).toBe(false)
+    expect(field('species_min_length')!.disabled).toBe(false)
     expect(product('species_out')!.checked).toBe(true)
   })
 

@@ -99,7 +99,7 @@ correctly placed tag with gaps on is being measured on public data (see
 Validation). Because a gapped tag asserts an unobserved split, it
 is systematically over-ranked relative to its real correctness, which
 `-gap_penalty` corrects; disable gaps entirely with `-gaps 0`. MS2 tagged at a Da fragment tolerance (ion-trap
-MS2 under `-tolerance_by_analyzer`, or a run with `-fragment_tolerance_unit Da`) have no gaps since
+MS2 under the per-analyser tolerance, or a run with `-fragment_tolerance_unit Da`) have no gaps since
 1.16.6 (the switch `-gaps_da` that restored them was removed in 1.21): at 0.5 Da almost every peak pair 114-372 Da apart matches
 some residue pair, so the gapped spellings took half the run time while tag agreement with database search was
 the same or slightly better without them (preregistered held-out test on 1,080 CPTAC ion-trap runs: top-1 +0.0008,
@@ -132,7 +132,7 @@ occurring in proteins you supply. Matching:
   tolerance (fixed modifications shift these masses before the pairs are derived).
 
 A short tag occurs in almost any protein by chance, so a minimum tag length for
-filtering is derived from database size unless you set `-min_filter_length`.
+filtering is derived from database size unless you set `-fasta_min_length`.
 Every filtered run reports matches beside the number expected by chance, so a
 count is never mistaken for signal:
 
@@ -385,7 +385,7 @@ FASTag -in run.mzML   -out tags.tsv -out_spectra hits.mzpeak
 tolerance on low-resolution data is silent and looks exactly like bad data — on
 an ion-trap file, 20 ppm returned 3,007 tags where 0.3 Da returned 824,959.
 Since 1.15.5 FASTag tags each MS2 spectrum at the tolerance of the analyser the
-file names (`-tolerance_by_analyzer`, on by default): ion-trap spectra at
+file names (the per-analyser tolerance, the default): ion-trap spectra at
 `-fragment_tolerance_itms` (0.5 Da), all others at `-fragment_tolerance`. The
 placement and mass-shift reports use `-fragment_tolerance`, so give an ion-trap
 run a Da tolerance when you ask for them. For spectra whose analyser the file
@@ -553,7 +553,7 @@ the blocks it is given, at random, with its own file handle. The reader's
 memory does not grow with the file beyond those offsets (FASTag's own state
 can grow with the number of tags reported, for any input format), every
 thread count gives the same output, and `-out_spectra`, `-subsample` and
-`-progress` work as on mzML. The scan also checks the file's block structure
+`-progress_events` work as on mzML. The scan also checks the file's block structure
 (its markers) **before any output is opened**: a block without `END IONS`
 before the next `BEGIN IONS` or the end of the file (a truncated file), or a
 block larger than 256 MiB, stops the run with an error naming the lowest such
@@ -801,26 +801,26 @@ vendored.
 | `-out_spectra <file>` | none | Write spectra carrying a reported tag here, as mzML or mzpeak (by extension). Needs memory proportional to the *file*, not the thread count, unlike every other path. An mzpeak archive also carries the run's mzQC (`run.mzQC`) when `-qc_out` names a `.mzQC` file |
 | `-tag_length <n> ...` | 3 | Seed tag length in residues, or several in one pass over the input, e.g. `-tag_length 3 4 5` (`-tag_lengths` until 1.20). Each length is tagged, scored and capped by `-max_tags` exactly as on its own, and a spectrum's rows are those runs' rows in ascending length. A tag several lengths report (same tag, charge, flanking masses and gapped flag, typically after extension) is kept only from the length that scores it best (lowest E-value; ties go to the shorter length), in every output. Masses are compared at full precision, so two different readings that merely print alike are both kept. The caps apply per length before this, so a spectrum can end up with fewer rows than they allow. `-delta_out` samples the lowest-E-value placed tag across lengths, and the species report pools a spectrum's tags across lengths. Several lengths are not combined with `-entrapment_fasta`. 4 under `-preset db_reduction` |
 | `-extension <n>` | 0 | Max residues appended per terminus; 0 disables extension (max 12); 6 under `-preset db_reduction` |
-| `-extension_da_stop <on\|off>` | off | Advanced, opt-in. With `-extension`, for MS2 tagged at a Da fragment tolerance (ion trap, by analyzer): stop extending at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. off (the default) is the extension of 1.19.0 and earlier (the closest fit at every step). ppm MS2 are not affected. A default change awaits a preregistered held-out test (#151) |
+| `-extension_da_stop` | off | Advanced, opt-in (a flag since 1.21; `on|off` until 1.20). With `-extension`, for MS2 tagged at a Da fragment tolerance (ion trap, by analyzer): stop extending at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. Without it the extension is that of 1.19.0 and earlier (the closest fit at every step). ppm MS2 are not affected. A default change awaits a preregistered held-out test (#151) |
 | `-gaps <n>` | 1 | Allow a tag to cross one missing peak (0 or 1) |
-| `-gap_groups <on\|off>` | off | Advanced. Keep isobaric gap spellings whole: off can keep one of two equal-mass pairs (AD) at the 8-spelling budget and drop the other (GE); on keeps both (up to 10 spellings) |
+| `-gap_groups` | off | Advanced (a flag since 1.21; `on|off` until 1.20). Keep isobaric gap spellings whole: without it one of two equal-mass pairs (AD) can be kept at the 8-spelling budget and the other (GE) dropped; with it both are kept (up to 10 spellings) |
 | `-no_deisotope` | off | Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection |
 | `-fragment_tolerance <value>` | 20 | Fragment mass tolerance |
 | `-fragment_tolerance_unit <ppm\|Da>` | ppm | Tolerance unit |
-| `-tolerance_by_analyzer <on\|off>` | on | Since 1.15.5: tag each MS2 spectrum with the tolerance of its analyser (filter string, as a cvParam or the spectrum userParam OpenMS writes, else the scan's or the run's instrument configuration). Ion-trap (ITMS) spectra use `-fragment_tolerance_itms` and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR, TOF and spectra without analyser information use `-fragment_tolerance`. Only the tags change: placement, mass-shift and other reports use `-fragment_tolerance`. Not under `-stream`. mzPeak input reads the ion-trap probe in a pass of its own before tagging (the same probe as the run read as mzML, so the same tags); an archive needs its filter strings for that, which OpenMS keeps in mzPeak only with OpenMS/OpenMS#10955 (in the OpenMS FASTag builds against from 1.18; archives FASTag 1.17 and earlier wrote lack them): an archive without them (or any other analyser information) has no ion-trap spectra and keeps `-fragment_tolerance`. `off` is the 1.15.4 behaviour |
-| `-fragment_tolerance_itms <Da>` | 0.5 | Fragment tolerance of ion-trap MS2 spectra under `-tolerance_by_analyzer on` |
+| `-uniform_tolerance` | off | Advanced. Tag every MS2 spectrum with `-fragment_tolerance`, as before 1.15.5 (`-uniform_tolerance` until 1.20). Without it (since 1.15.5) each MS2 spectrum is tagged with the tolerance of its analyser (filter string, as a cvParam or the spectrum userParam OpenMS writes, else the scan's or the run's instrument configuration). Ion-trap (ITMS) spectra use `-fragment_tolerance_itms` and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR, TOF and spectra without analyser information use `-fragment_tolerance`. Only the tags change: placement, mass-shift and other reports use `-fragment_tolerance`. Not under `-stream`. mzPeak input reads the ion-trap probe in a pass of its own before tagging (the same probe as the run read as mzML, so the same tags); an archive needs its filter strings for that, which OpenMS keeps in mzPeak only with OpenMS/OpenMS#10955 (in the OpenMS FASTag builds against from 1.18; archives FASTag 1.17 and earlier wrote lack them): an archive without them (or any other analyser information) has no ion-trap spectra and keeps `-fragment_tolerance`. `off` is the 1.15.4 behaviour |
+| `-fragment_tolerance_itms <Da>` | 0.5 | Fragment tolerance of ion-trap MS2 spectra under the per-analyser tolerance (the default) |
 | `-max_peaks <n>` | 400 | Peaks kept per spectrum, at most 1024; 0 means 1024, not unlimited. Higher values use more memory. Also caps `-peaks_per_window` |
 | `-peaks_per_window <n>` | 10 | Keep this many peaks per 100 Da window instead of the strongest `-max_peaks` overall; 0 disables |
 | `-max_tags <n>` | 50 | Tags reported per spectrum; 0 = unlimited |
 | `-max_evalue <value>` | 20 | E-value cutoff; 0 disables |
 | `-gap_penalty <value>` | 100 | Rank gapped tags as if their E-value were this many times worse. Never removes a tag at the `-max_evalue` cutoff (applied to the unpenalised value), but under `-max_tags` it decides which tags fill the capped slots, and the printed `evalue` of a gapped row includes it. 1 disables |
 | `-isobaric_tolerance <value>` | 0.04 | Isobaric residue-pair substitution tolerance when matching `-fasta` and when reconciling against `-recon_fasta`; 0 requires exact strings |
-| `-min_filter_length <n>` | 0 | Ignore tags shorter than this when matching `-fasta`; 0 derives a floor from database size |
-| `-orientation <both\|forward>` | both | Also match a tag reversed (b-ion reading), or only as written; applies to `-fasta` matching and `-recon_fasta` reconciliation |
+| `-fasta_min_length <n>` | 0 | Ignore tags shorter than this when matching `-fasta`; 0 derives a floor from database size |
+| `-db_orientation <both\|forward>` | both | Also match a tag reversed (b-ion reading), or only as written; applies to `-fasta` matching and `-recon_fasta` reconciliation |
 | `-fixed_modifications <mods>` | `Carbamidomethyl (C)` | Shift residue masses; not annotated in the tag. OpenMS (Unimod) names, e.g. `'TMT6plex (K)'` |
 | `-variable_modifications <mods>` | none | Add a modified alternative, written inline as `X[Name]`, e.g. `'Phospho (S)'` |
 | `-usi_collection <id>` | none | Append a `usi` column naming each tag's spectrum as a Universal Spectrum Identifier in this collection (`PXDnnnnnn`, …, or `USI000000`; see Output) |
-| `-subsume_tags <on\|off>` | on | Leave out of `-out` a tag whose peaks are a run of another tag's that reads the same residues on them, in the same spectrum (same fragment charge, ion series and precursor hypothesis), when that tag is at least as significant, E-value <= its own (a longer tag with a worse E-value keeps the shorter one; of two identical tags the lower E-value stays). At `-tag_length 3 4 5` on PXD003531 it drops 41% of the rows and 1.3% of the PSM spectra lose their only correct tag; held out on PXD020401, 45% and 0.85%. Only the `-out` rows change; the digest, label, alkylation, census tag statistics, species evidence, placements and `-qc_out` count every tag; with `-entrapment_fasta` a target tag is never left out for an entrapment-only one. At one seed length without `-extension` no tag lies in another; `off` writes every tag (see Subsumed tags) |
+| `-keep_subsumed_tags` | off | Advanced. Write every tag to `-out` (`-keep_subsumed_tags` until 1.20). Without it a tag is left out of `-out`: a tag whose peaks are a run of another tag's that reads the same residues on them, in the same spectrum (same fragment charge, ion series and precursor hypothesis), when that tag is at least as significant, E-value <= its own (a longer tag with a worse E-value keeps the shorter one; of two identical tags the lower E-value stays). At `-tag_length 3 4 5` on PXD003531 it drops 41% of the rows and 1.3% of the PSM spectra lose their only correct tag; held out on PXD020401, 45% and 0.85%. Only the `-out` rows change; the digest, label, alkylation, census tag statistics, species evidence, placements and `-qc_out` count every tag; with `-entrapment_fasta` a target tag is never left out for an entrapment-only one. At one seed length without `-extension` no tag lies in another; `off` writes every tag (see Subsumed tags) |
 | `-columns <names>` | none | Extra tag TSV columns, written in this order whatever the order given (the flags `-terminus`, `-proforma`, `-res_conf` until 1.20): `terminus` appends `series` and `terminus`: which series (b or y) a tag was read off, from a terminal anchor of one of its two readings of a kind that was measured to hold, and every anchor token found (see Terminal anchors); `series` is `-` above 25 ppm or 0.02 Da and on c/z rows (not measured; `terminus` still lists their tokens); not with `-stream`. `proforma` appends a ProForma 2.0 column for each tag (see Output). `res_conf` appends per-residue confidences 0..100, N→C, space-separated (see Assembly export) |
 | `-recon_out <file>` | none | Reconcile reported tags against a protein database: one row per placement with protein, peptide, position, flank agreement, localized mass gap and its interpretation (see Reconciliation). Requires `-recon_fasta` (a file or a shipped proteome's name) or `-fasta` |
 | `-recon_fasta <file\|name>` | `-fasta` | Database for `-recon_out`; independent of the membership filter, so a proteome-scale reconciliation never forces the filter's per-length index build. Or a shipped proteome by its name (`-recon_proteome` until 1.20): `human`, `mouse`, `yeast` or `ecoli`, the UniProt reference proteomes of `-alkylation_proteome` (`share/FASTag/alkylation`, checked against their sha256), a file of that name in the working directory is refused as ambiguous (exit 6; give `./human` for the file); the database of `-recon_out` (and `-delta_out`, `-massgap_out`, `-recon_id_out`). Tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli): at `-tag_length 3`, give `-extension 3` or 2. A name is ignored, with a warning, without `-recon_out` and with `-shortlist_out`, `-fasta_out` or `-search_config_out` (they need a FASTA file) |
@@ -886,16 +886,16 @@ vendored.
 | `-census_sorted_out <file>` | none | With `-census_score`: the census rows ordered by `ident_score`, highest first (ties in input order), with a leading `ident_rank` column |
 | `-census_mirror_check` | off | With the census (`-census_out`) and `-fasta`: fold a spectrum whose database-oriented tags place the same residues as mirror images (a near-palindromic stretch read as y and as b), so `res_cover` is a lower bound (`res_cover_exact` 0); the summary counts them (`mirror_folded`). Experimental, not validated on held-out data (see Census) |
 | `-stream` | off | Resident single-spectrum mode: spectrum blocks on stdin, TSV rows + `#end` sentinels on stdout (see Streaming) |
-| `-progress` | off | Emit `FASTAG_PROGRESS done=<n> total=<n>` on stderr for a progress bar |
+| `-progress_events` | off | Emit `FASTAG_PROGRESS done=<n> total=<n>` on stderr for a progress bar |
 | `-taxdb / -taxonomy_nodes / -taxonomy_names <file>` | bundled | The k-mer index and NCBI dumps for the species report (`-species_out`); give all three or none |
 | `-species_out <file\|auto>` | none | Infer taxa from the tags (see Species detection): the ranked-taxa report; `auto` is `<out>` with its extension replaced by `.species.tsv` (`-species` until 1.20) |
 | `-species_rank <rank>` | genus | NCBI rank to report (genus, family, …) |
-| `-species_min_len <n>` | 0 | Ignore tags shorter than this for taxonomy; values below the index k (including 0) use k |
+| `-species_min_length <n>` | 0 | Ignore tags shorter than this for taxonomy; values below the index k (including 0) use k |
 | `-species_use_gapped` | off | Let gapped tags contribute taxonomic evidence (see Species detection) |
 | `-species_deconvolve` | off | Correct taxon counts for sequence shared between taxa |
 | `-species_call <mode>` | none | `decoy`: call each reported taxon present, no_call or not_detected against a decoy-tag null plus homology spill; appends 7 columns (see Species detection). |
 | `-species_call_params <file>` | `species_call.tsv` in the taxonomy dir | With `-species_call decoy`: the decision parameters (alpha, tau, n_min) |
-| `-species_orientation <mode>` | forward | `both`: also look each tag up reversed (a tag read from b ions is written reversed); one informative reading is used as it is, two are intersected, two without a common taxon skip the tag. Independent of `-orientation` (which applies to `-fasta` and `-recon_fasta`). The analytic `log_pvalue` and `qvalue` columns are NA under `both`, also with `-species_call decoy`; the decoy-based value is its `decoy_qvalue` (not calibrated in 1.12.0; see `-species_call`) |
+| `-species_orientation <mode>` | forward | `both`: also look each tag up reversed (a tag read from b ions is written reversed); one informative reading is used as it is, two are intersected, two without a common taxon skip the tag. Independent of `-db_orientation` (which applies to `-fasta` and `-recon_fasta`). The analytic `log_pvalue` and `qvalue` columns are NA under `both`, also with `-species_call decoy`; the decoy-based value is its `decoy_qvalue` (not calibrated in 1.12.0; see `-species_call`) |
 | `-subsample <n\|N%>` | all | Tag only a random subset: a count of spectra (`5000`) or a share (`10%`, at most `100%`); empty or 0 = all (`-subsample_spectra` and `-subsample_fraction` until 1.20) |
 | `-subsample_seed <n>` | 1 | Seed for the `-subsample` selection |
 | `-acquisition_check <refuse\|warn\|off>` | refuse | Refuse raw DIA input with exit code 11, tag it anyway with a warning, or skip the check. The 1.12 rule failed its release test E7-03 (8 of 202 DDA-labelled files refused, all Astral DIA runs filed as DDA; Orbitrap DIA refused 7/12); the revised 1.13 rule passed a second held-out test on Thermo files: 0 of 58 non-DIA and 35 of 37 DIA files refused; a third test on Astral, timsTOF and SCIEX files refused 0 of 75 non-DIA and 60 of 60 DIA files, inconclusive with no criterion failed (only 3 Astral DDA files, no closed-window DIA file); a fourth refused 0 of 86 non-DIA (12 Astral DDA) and 70 of 71 DIA files, inconclusive with no criterion failed (1 closed-window DIA file, minimum 5; see Raw DIA input is refused) |
@@ -903,10 +903,10 @@ vendored.
 | `-pick_profile <legacy\|off>` | legacy | Centroid profile MS2 (MS:1000128) with OpenMS `PeakPickerHiRes` before tagging: `legacy` on mzPeak input only (as 1.11), `off` never. Centroided MS2 are never re-picked. `-out_spectra` writes the spectra as they were tagged. Not with `-stream`. |
 | `-ion_series <by\|cz\|auto>` | by | Ion series the MS2 spectra are read as: `by` (b/y ions, as 1.11), `cz` (c/z• ions of ETD/ECD, every spectrum), `auto` (c/z• for spectra whose activation is ETD or ECD, b/y for all others, hybrid EThcD/ETciD included, with a warning). Under `cz`, and under `auto` when the run has electron-activated spectra, the tag TSV gains a last `ion_series` column and the census a `best_ion_series` column (see Ion series). Not with `-stream`. Opt-in: on held-out Orbitrap ETD spectra `auto` gave 82.2% correct rank-1 tags against 0.9% under `by` (verdict inconclusive, see Validation) |
 | `-ion_series_hybrid <by\|both>` | by | 1.13, under `-ion_series auto` only: how hybrid EThcD/ETciD spectra are read. `by` is `auto` as in 1.12 (b/y ions, with the `Hybrid activation:` warning); `both` tags each hybrid spectrum of an mzML or Thermo .raw input twice, as b/y and as c/z• ions, multiplies every E-value by 2 and merges the two passes' rows by E-value under one `-max_tags` cap; each row keeps its `ion_series` and every per-row consumer reads its offsets from it; the species report and `-alkylation_out` count b/y rows only. The precursor hypotheses, `-check_header_charge`, the `-complement_window auto` probe and the census diagnostics (`n_kept`, `n_edges`, `n_compl`) still read a hybrid spectrum as b/y; `-dump_spectrum` takes the union of its b/y and c/z• preparations (doc/HYBRID-IONS.md). Ignored with a warning under other modes; not with `-stream`. Experimental; **passed** its held-out test (see Held-out acceptance) |
-| `-complement_window <w>` | context | The complement partner's window (`-complement_tolerance`, `-complement_tol_factor` and `-complement_tolerance_unit` until 1.20): `<x>Da` a fixed window (0.02 Da, as 1.11); `<k>fragment` is k x (the fragment tolerance at the peak + at its partner); `auto[:<x>Da]` measures it on the run from the complement pairs of high-confidence tags (see doc/COMPLEMENT-TOLERANCE.md) and never sets a window narrower than `<x>` (default 0.02 Da), which is also the fallback when the probe finds too few pairs. The window in force is logged and recorded in `-out_spectra` (mzML) and the `-census_out`/`-alkylation_out` run rows. `auto` is **validated**: its third held-out test passed (+3.31 points of correct rank-1 tags on ion trap, timsTOF not worse; see Validation); the first, with an earlier estimator, failed and the second was inconclusive. Empty (the default): 0.02 Da, `auto` when `-fragment_tolerance_unit Da` (since 1.15.5; not under `-stream` or with mzPeak input), and under `-tolerance_by_analyzer` the ion-trap window measured on the ion-trap probe. `auto` not with `-stream` or mzPeak input |
+| `-complement_window <w>` | context | The complement partner's window (`-complement_tolerance`, `-complement_tol_factor` and `-complement_tolerance_unit` until 1.20): `<x>Da` a fixed window (0.02 Da, as 1.11); `<k>fragment` is k x (the fragment tolerance at the peak + at its partner); `auto[:<x>Da]` measures it on the run from the complement pairs of high-confidence tags (see doc/COMPLEMENT-TOLERANCE.md) and never sets a window narrower than `<x>` (default 0.02 Da), which is also the fallback when the probe finds too few pairs. The window in force is logged and recorded in `-out_spectra` (mzML) and the `-census_out`/`-alkylation_out` run rows. `auto` is **validated**: its third held-out test passed (+3.31 points of correct rank-1 tags on ion trap, timsTOF not worse; see Validation); the first, with an earlier estimator, failed and the second was inconclusive. Empty (the default): 0.02 Da, `auto` when `-fragment_tolerance_unit Da` (since 1.15.5; not under `-stream` or with mzPeak input), and under the per-analyser tolerance the ion-trap window measured on the ion-trap probe. `auto` not with `-stream` or mzPeak input |
 | `-unknown_charge <assume2\|enumerate>` | assume2 | How a precursor without a charge is tagged: `assume2` as 2+ (as 1.11); `enumerate` at each listed possible charge (MS:1000633, MGF `2+ and 3+`), else at every charge `-charge_min`..`-charge_max`. Every charge tagged is a listed possible charge, else one of `-charge_min`..`-charge_max`. A header charge is never replaced (`-check_header_charge both`, 1.13, can add a second charge). A spectrum tagged under H hypotheses has every E-value multiplied by H before `-max_evalue` and `-max_tags`; its rows are merged by E-value. The reports that aggregate over spectra (digest, label, massgap, delta, species, shortlist, census) read the rows of one selected hypothesis, chosen from the charge evidence, never from the E-values. `infer` failed its held-out test and was removed in 1.21 (its call stays in `-check_header_charge`); not with `-stream` |
 | `-charge_min <n>` / `-charge_max <n>` | 2 / 4 | The charges `enumerate` and `-check_header_charge` try (1-8); `-charge_min 1` enables the header check's 1+ test |
-| `-isotope_error <k> ...` | 0 | Precursor isotope offsets (-1..3) to consider, for every precursor: the neutral mass is lowered by k x 1.00336 Da, and each charge is tagged at the offset its complement pairs support best. Needs a fragment tolerance below 0.05 Da (or the ppm equivalent at m/z 1000); refused otherwise (advanced) |
+| `-precursor_isotope_errors <k> ...` | 0 | Precursor isotope offsets (-1..3) to consider, for every precursor: the neutral mass is lowered by k x 1.00336 Da, and each charge is tagged at the offset its complement pairs support best. Needs a fragment tolerance below 0.05 Da (or the ppm equivalent at m/z 1000); refused otherwise (advanced) |
 | `-check_header_charge <off\|warn\|both>` | off | 1.13, experimental (held-out test passed, about one flag in three wrong; see Validation). Check every precursor charge the file gives. The evidence is the isotope spacing of the precursor in the preceding MS1 scan (mzML only) and, where that gives no charge, the complement pairs (the charge-inference call over `-charge_min`..`-charge_max` plus the header charge, with 1+/(z-1)+ pairs for z >= 3). `warn` counts and reports agreements and disagreements and tags as before (every other output unchanged); `both` tags a disagreeing spectrum under its header charge and under the charge the check found (TSV `charge_src` `check_call`, with the four hypothesis columns; the header charge stays the selected one, and the E-values of such a spectrum are doubled). A disagreement needs evidence against the header: the MS1 spacing gives another charge and the header's own isotope peak is missing, the call's complement-pair excess beats the header's by `-check_header_margin`, or the 1+ test. One summary line per run; the census summary gains `check_header_charge` and `header_charge_*` run rows. Not with `-stream` (see doc/HEADER-CHARGE-CHECK.md) |
 | `-check_header_out <file>` | (none) | With `-check_header_charge`: one row per header-charged MS2 spectrum (header charge, call, evidence, verdict, the charge tagged) |
 | `-probe_input <file>` | (none) | Print the metadata of a spectra file (or a FASTA alone) as JSON lines and exit; writes no file, needs no `-in`/`-out` (advanced; see Probe and spectrum dump) |
@@ -1074,7 +1074,7 @@ entries of the database repeat an identifier, the run warns once (the count and
 the first one), and a position in such an identifier may be in any of its
 entries (the GUI does not align it).
 
-With a non-default `-unknown_charge` or `-isotope_error` (1.12), or `-check_header_charge both` (1.13), four columns
+With a non-default `-unknown_charge` or `-precursor_isotope_errors` (1.12), or `-check_header_charge both` (1.13), four columns
 follow the optional ones: `prec_charge` (the precursor charge the row was
 tagged at), `charge_src` (`header`, `possible`, `inferred`, `ambiguous`,
 `assumed`, `enumerated`, or `check_call` under `-check_header_charge both`), `iso_offset` (k) and `selected` (1 when the row's
@@ -1451,7 +1451,7 @@ options and their values.
   `-fasta` when given. HLA or proteasome models need a `-digest_models` table.
   No call is made, and the reason is written, on Da tolerances (also on a
   ppm run when most counted tags come from ion-trap MS2 tagged at 0.5 Da
-  under `-tolerance_by_analyzer`, 1.16.3), timsTOF input,
+  under the per-analyser tolerance, 1.16.3), timsTOF input,
   a median MS2 scan window or a median first MS2 peak above y1 of K plus 0.1
   (147.21), ion-count intensities without instrument metadata, fewer than 100
   tag ends, a residue at probability 0 under the call or the runner-up, or an
@@ -1479,7 +1479,7 @@ options and their values.
   call from these counts with prose-auto's thresholds: TMT, TMTpro/iTRAQ8,
   iTRAQ4, SILAC or label-free, or no call on a Da tolerance or below 175
   C-terminal tag ends. A run whose tags mostly come from ion-trap MS2 tagged
-  at 0.5 Da (`-tolerance_by_analyzer`, the default) counts as a Da tolerance
+  at 0.5 Da (the per-analyser tolerance, the default) counts as a Da tolerance
   (1.16.3): its tag-end masses are as coarse as on a Da run, so it gets no
   call (`low_resolution`), and the `run` row `low_resolution` gives the
   number of Da-tagged tags. The 304.2 Da mass is written `TMTpro/iTRAQ8`
@@ -1665,7 +1665,7 @@ listed in `--helphelp`, which is how the GUI detects them.
   as the tagger reads that spectrum (the ETD precursor-window cut included).
   An unknown ID exits 6 with the ID on stderr
   and nothing on stdout. The dump prepares the given precursor at its charge
-  (or 2+) only; with `-unknown_charge` or `-isotope_error` away from their
+  (or 2+) only; with `-unknown_charge` or `-precursor_isotope_errors` away from their
   defaults it exits 6 rather than print peaks that were not tagged.
 
 A third, `-data_paths` (1.16), prints one JSON object on one line and exits 0:
@@ -2298,7 +2298,7 @@ holds the peak-count quartiles by nearest rank, and no MS level per half-TIC val
 
 Under `-tag_length` with several lengths, or with `-extension`, a spectrum's
 rows include shorter tags read off part of a longer tag's ladder. By default
-(`-subsume_tags on`) FASTag leaves such a tag out of `-out`: a row is
+(by default) FASTag leaves such a tag out of `-out`: a row is
 subsumed by another row of the same spectrum when both have the same
 fragment charge, ion series and precursor hypothesis, its path peaks are a
 contiguous run of the other's (m/z compared exactly) and on those peaks the
@@ -2330,7 +2330,7 @@ the filter drops neither subsume nor are subsumed, and a row is only subsumed
 by a row of its own hit class: a target row never gives way to an
 entrapment-only (`efwd`/`erev`) row, nor the other way round. The run summary prints `Subsumed tags dropped: n`. At a single seed
 length without extension every row has the same length and none lies in
-another, so the defaults write what `off` writes. `-subsume_tags off` keeps
+another, so the defaults write what `off` writes. `-keep_subsumed_tags` keeps
 every row. For tests, `FASTAG_PATH_PEAKS=1` adds a last column `path_mz` with
 each row's path peaks (`;`-separated, the two peaks of a gap step joined by
 `:`), the peaks and steps the rule compares.
@@ -2351,7 +2351,7 @@ charge). Each side is tested on its own: the
 one read from the peaks (C for y/z, N for b/c) within the fragment tolerance
 at the low peak times the fragment charge, the one from the precursor within
 that plus the fragment tolerance at the precursor m/z times the precursor
-charge, also at the `-isotope_error` offsets relative to the row's (k ×
+charge, also at the `-precursor_isotope_errors` offsets relative to the row's (k ×
 1.00336 Da); without a precursor only the peak side is tested. A side within
 its tolerance of 0 or of a terminal modification of the run (N-term or
 protein N-term, C-term or protein C-term, fixed or variable) is `N` or `C`;
@@ -2385,7 +2385,7 @@ PXD003531 and 99.9% on PXD020401 (6,532 of 6,547 and 4,612 of 4,615, about
 c/z kinds were not measured, so a c/z row's `series` is always `-`; its
 `terminus` still lists the tokens (`z:`/`c:` when both readings have some;
 the GUI shows a c/z anchor as likely at most). Above 25 ppm or 0.02 Da fragment tolerance (an
-ion trap, a Da run; under `-tolerance_by_analyzer` the spectrum's own
+ion trap, a Da run; under the per-analyser tolerance the spectrum's own
 tolerance) `series` is `-`: the precursor-side window then meets a residue
 by chance; `terminus` is still filled. A fixed modification on K or R (TMT)
 is in the residue mass, and a fixed N-terminal label is a terminal target, so
@@ -2483,13 +2483,13 @@ rise). No analytic background follows from that rule, so the analytic
 `log_pvalue` and `qvalue` columns are NA under `both`, with or without
 `-species_call decoy`, and a warning says so; the decoy-based value is the
 `decoy_qvalue` (and `call`) of `-species_call decoy`. It is
-not coupled to `-orientation`, whose default (both) would otherwise change
+not coupled to `-db_orientation`, whose default (both) would otherwise change
 the species report.
 
 The longest `-tag_length` plus 2 × `-extension` must reach the index k (7).
 Otherwise no tag can be long enough to look up, and FASTag refuses the run up
 front rather than writing an empty report. Only tags of at least k residues
-after extension are looked up (or `-species_min_len` residues, if that is
+after extension are looked up (or `-species_min_length` residues, if that is
 larger). Pair `-species_out` with `-subsample 10%` for a fast call on a large
 run.
 
@@ -2577,7 +2577,7 @@ The PXD054073 deposit also holds an AlphaTims MGF of the same run
 All three are high-resolution MS2 and want the 20 ppm default. Run PXD000001
 with `-fixed_modifications "Methylthio (C)" "TMT6plex (K)" "TMT6plex (N-term)"`.
 Ion-trap MS2 that the file marks as such is tagged at 0.5 Da without a setting
-(`-tolerance_by_analyzer`); otherwise set `-fragment_tolerance 0.3
+(the per-analyser tolerance); otherwise set `-fragment_tolerance 0.3
 -fragment_tolerance_unit Da`, and read the instrument out of the file itself
 before picking a tolerance: a
 repository catalogue can label a deposit by its main instrument while single
@@ -2830,7 +2830,7 @@ tags fill the slots (hence the small change in total recall):
   and `cz` warns (`Collisional activation:`) when more than 1% are
   collisional.
 - **Low-resolution (ion-trap) MS2 is validated only for its tolerances.** The
-  per-analyser tolerance (`-tolerance_by_analyzer`, 1.15.5: held-out PASS, correct
+  per-analyser tolerance (the per-analyser tolerance, 1.15.5: held-out PASS, correct
   rank-1 tags on ion-trap spectra up from 0.070 to 0.431; CHANGELOG) and the measured
   complement window (`-complement_window auto`) passed held-out tests on ion-trap
   data. The other validation numbers and the passing 1.12 held-out result (#4) are for

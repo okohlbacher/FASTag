@@ -178,7 +178,7 @@ describe('a11y: run feedback in App', () => {
     await openGroup('Species')
     await click(document.getElementById('out-species_out')!)
     await openGroup('Species, advanced')
-    await act(async () => { fireEvent.change(document.getElementById('p-species_min_len')!, { target: { value: '9' } }) })
+    await act(async () => { fireEvent.change(document.getElementById('p-species_min_length')!, { target: { value: '9' } }) })
     const sec = screen.getAllByRole('button', { expanded: true }).find((b) => b.querySelector('.sec-title')?.textContent === 'Species, advanced')!
     expect(sec.textContent).toMatch(/1 changed/)
   })

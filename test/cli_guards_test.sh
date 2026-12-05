@@ -19,7 +19,8 @@
 #   - -out through a symlink writes the link's target and keeps the link;
 #     -out /dev/stdout redirected to a file writes that file
 #   - an unknown -species_rank is refused before the run, old table untouched,
-#     and hides neither the one-set rule nor the -stream refusals
+#     and hides neither the one-set rule nor the -stream refusals; a word that
+#     is not one of its NCBI ranks (1.21: valid strings) stops with exit 6
 #   - -out replaces the old file by a rename: it keeps its mode, another hard
 #     link keeps the old content, and a writable -out in a read-only
 #     directory is refused (5, no temporary file possible) and left untouched
@@ -187,6 +188,14 @@ grep -q "are one set" "$TMP/sp2.log" || fail "a bad -species_rank hid the one-se
   -taxonomy_names "$TMP/names.dmp" -tag_length 7 "${ARGS[@]}" </dev/null >"$TMP/sp3.log" 2>&1 \
   && fail "-stream -species_out auto ran (exit 0)"
 grep -q "stream cannot be combined" "$TMP/sp3.log" || fail "a bad -species_rank hid the -stream refusal"
+# 1.21: -species_rank lists its NCBI ranks (valid strings); another word is TOPPBase's refusal, exit 6.
+"$BIN" -in "$IN" -out "$TMP/sp.tsv" -species_out auto -species_rank strain -taxdb "$TMP/none.taxdb" \
+  -taxonomy_nodes "$TMP/nodes.dmp" -taxonomy_names "$TMP/names.dmp" -tag_length 7 "${ARGS[@]}" >"$TMP/sp5.log" 2>&1
+rc=$?
+[ "$rc" = 6 ] || fail "-species_rank strain gave exit $rc, not 6"
+grep -q "Invalid string parameter value 'strain' for parameter 'species_rank'" "$TMP/sp5.log" \
+  || fail "-species_rank strain refused without naming the option"
+[ "$(cat "$TMP/sp.tsv")" = old ] || fail "a refused -species_rank strain touched the old table"
 # 1.21 (C1): the report paths are the switches; -stream names both.
 for o in species_out glyco_out; do
   "$BIN" -stream -$o auto -tag_length 7 "${ARGS[@]}" </dev/null >"$TMP/sp4.log" 2>&1 && fail "-stream -$o auto ran (exit 0)"

@@ -144,7 +144,7 @@ describe('inputs per task', () => {
       }
       // The settings that wait on an input only: under it in step 2 once set, else under Advanced.
       const deps = new Set([...inputDependents(t ?? T('export-tags'), t).values()].flat())
-      expect(deps.has('min_filter_length') || adv.has('min_filter_length'), `${t?.id} min_filter_length`).toBe(true)
+      expect(deps.has('fasta_min_length') || adv.has('fasta_min_length'), `${t?.id} fasta_min_length`).toBe(true)
     }
   })
 
@@ -186,7 +186,10 @@ describe('inputs per task', () => {
     expect(extensionWarning('recon_fasta', 'human')).toBeNull()
     expect(extensionWarning('recon_fasta', '/d/h.txt')).toBe('h.txt is not a FASTA file (.fasta, .fa, .faa).')
     expect(extensionWarning('census_ids', '/d/a.tsv')).toMatch(/is not a idXML or mzid file/)
-    expect(extensionWarning('taxdb', '/d/x.anything')).toBeNull()
+    // 1.21: the CLI lists the index's formats (taxdb, ftz).
+    expect(extensionWarning('taxdb', '/d/x.taxdb')).toBeNull()
+    expect(extensionWarning('taxdb', '/d/x.ftz')).toBeNull()
+    expect(extensionWarning('taxdb', '/d/x.anything')).toMatch(/is not a taxdb or ftz file/)
   })
 })
 

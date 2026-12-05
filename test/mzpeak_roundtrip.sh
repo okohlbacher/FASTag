@@ -45,12 +45,12 @@ rm -rf "$OUT"; mkdir -p "$OUT"
 A=(-fragment_tolerance 20 -fragment_tolerance_unit ppm)
 fail=0
 ck() { if [ "$2" = "$3" ]; then echo "  ok   $1"; else echo "  FAIL $1: got '$2' want '$3'"; fail=1; fi; }
-# -tolerance_by_analyzer off: the writing runs read the mzML's ITMS filter strings and so tag at 0.5 Da,
+# -uniform_tolerance: the writing runs read the mzML's ITMS filter strings and so tag at 0.5 Da,
 # while an archive written by OpenMS without OpenMS/OpenMS#10955 has no filter strings and tags at
 # -fragment_tolerance. FASTag's pin has #10955 from 8024a93964; the option stays off so this test holds
 # against an older OpenMS too, and mzpeak_tolerance_by_analyzer tests the option on mzPeak input (it
 # passes against the pin, and SKIPs against an OpenMS without #10955).
-run() { local name="$1"; shift; "$BIN" "$@" -tolerance_by_analyzer off >"$OUT/$name.log" 2>&1; }
+run() { local name="$1"; shift; "$BIN" "$@" -uniform_tolerance >"$OUT/$name.log" 2>&1; }
 ms2()   { grep -oE '[0-9]+ MS2 spectra' "$1" | head -1 | cut -d' ' -f1; }
 wrote() { grep -oE 'Wrote [0-9]+ spectra' "$1" | head -1 | cut -d' ' -f2; }
 rows()  { [ -s "$1" ] || { echo MISSING; return; }; echo $(( $(grep -c . "$1") - 1 )); }

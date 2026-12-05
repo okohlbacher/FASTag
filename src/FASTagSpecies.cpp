@@ -47,6 +47,10 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
                         << " of an older install). Pass -taxdb to use another index." << std::endl;
       nodes = tdir + "/nodes.dmp";
       names = tdir + "/names.dmp";
+      // 1.21 (Q28): -params_out records the data this run read.
+      resolved_paths_["taxdb"] = taxdb;
+      resolved_paths_["taxonomy_nodes"] = nodes;
+      resolved_paths_["taxonomy_names"] = names;
     }
 
     // Say which file is missing and where it was looked for. "Failed to load"
@@ -105,7 +109,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       return INPUT_FILE_CORRUPT;
     }
     const int index_k = idx.k();
-    int min_len = getIntOption_("species_min_len");
+    int min_len = getIntOption_("species_min_length");
     if (min_len < index_k) min_len = index_k;
 
     // The up-front tag-length check again, against the LOADED k: the header

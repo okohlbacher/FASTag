@@ -733,7 +733,7 @@ mod tests {
     // The command a record keeps names no path that is gone with the app.
     #[test]
     fn the_argv_names_no_binary_on_a_temporary_mount() {
-        let args = vec!["-in".to_string(), "/d/a.mzML".into(), "-out".into(), "/d/a.tags.tsv".into(), "-progress".into()];
+        let args = vec!["-in".to_string(), "/d/a.mzML".into(), "-out".into(), "/d/a.tags.tsv".into(), "-progress_events".into()];
         let run = |bin: &str, appdir: Option<&str>| argv_as_run(Path::new(bin), &args, appdir.map(Path::new));
         // As run: the bundled CLI of an installed app, a CLI the user set.
         let installed = "/Applications/FASTag.app/Contents/Resources/fastag/FASTag";

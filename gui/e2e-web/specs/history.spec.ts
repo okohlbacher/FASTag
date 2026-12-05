@@ -60,7 +60,7 @@ test('Copy command in History equals the argv the run was started with', async (
   const [rec] = await mockState<RunRecord[]>(page, 'history')
   const calls = await mockState<{ in: string; out: string }[]>(page, 'runCalls')
   expect(rec.argv.slice(0, 5)).toEqual(['/e2e/FASTag', '-in', calls[0].in, '-out', '/data/run01.tags.tsv'])
-  expect(rec.argv[rec.argv.length - 1]).toBe('-progress')
+  expect(rec.argv.slice(-3)).toEqual(['-progress_events', '-params_out', '/data/run01.tags.params.ini'])
   expect(rec.argv.filter((a) => TEMPORARY.test(a))).toEqual([])
   expect(await copied(page)).toEqual([shellLine(rec.argv)])
 })

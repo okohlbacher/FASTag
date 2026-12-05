@@ -23,8 +23,8 @@
 #     enumerate (TSV prec_charge and census charge_used);
 # (1.21: -unknown_charge infer, -species_evidence and -charge_infer_margin were
 # removed; header_charge_cli_test checks the infer call under -check_header_charge.)
-#   - refusals: -charge_min above -charge_max, -isotope_error outside -1..3,
-#     -isotope_error 1 at a 0.5 Da fragment tolerance, the options in -stream.
+#   - refusals: -charge_min above -charge_max, -precursor_isotope_errors outside -1..3,
+#     -precursor_isotope_errors 1 at a 0.5 Da fragment tolerance, the options in -stream.
 # The optional 7th argument runs one part (ctest runs the four in parallel,
 # CMakeLists.txt): defaults, calls (enumerate, candidates, header charges,
 # refusals), threads (with the selected-row reports that read their
@@ -74,14 +74,16 @@ grep -q '^CHARGE=' "$TMP/noz.mgf" && fail "CHARGE lines survived the strip"
 
 # All outputs at once: every report that reads the tags.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
-# -extension_da_stop off: and with the greedy extension at a Da tolerance (the default until #151).
-COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off -fasta "$DB" -extension_da_stop off)
+# Without -extension_da_stop: and with the greedy extension at a Da tolerance (#151).
+COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance -fasta "$DB")
 OUTS=(tsv recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv)
-# -subsume_tags off: the pinned 1.11.0 -out keeps the rows -extension 1 makes
-# subsumed (the other reports count every row either way, checked below).
-full() {  # dir input args...
-  local d=$1 in=$2; shift 2; mkdir -p "$d"
-  "$BIN" -in "$in" -out "$d/t.tsv" "${COMMON[@]}" -subsume_tags off -recon_out "$d/t.recon.tsv" -delta_out "$d/t.delta.tsv" \
+# -keep_subsumed_tags: the pinned 1.11.0 -out keeps the rows -extension 1 makes
+# subsumed (the other reports count every row either way, checked below); --subsume as the first of args
+# leaves -keep_subsumed_tags out (the default: subsumed rows left out of -out).
+full() {  # dir input [--subsume] args...
+  local d=$1 in=$2 keep=(-keep_subsumed_tags); shift 2; mkdir -p "$d"
+  [ "${1-}" = --subsume ] && { keep=(); shift; }
+  "$BIN" -in "$in" -out "$d/t.tsv" "${COMMON[@]}" ${keep[@]+"${keep[@]}"} -recon_out "$d/t.recon.tsv" -delta_out "$d/t.delta.tsv" \
     -digest_out "$d/t.digest.tsv" -label_out "$d/t.label.tsv" -massgap_out "$d/t.massgap.tsv" "$@" \
     > "$d/log" 2>&1 || { cat "$d/log" >&2; fail "run $d failed"; }
 }
@@ -91,7 +93,7 @@ HELPHELP=$("$BIN" --helphelp 2>&1)
 if part defaults; then
 # ---- defaults: absent == spelled out == FASTag 1.11.0 ----------------------
 full "$TMP/absent" "$TMP/noz.mgf" -threads 2
-full "$TMP/spelled" "$TMP/noz.mgf" -threads 2 -unknown_charge assume2 -charge_min 2 -charge_max 4 -isotope_error 0
+full "$TMP/spelled" "$TMP/noz.mgf" -threads 2 -unknown_charge assume2 -charge_min 2 -charge_max 4 -precursor_isotope_errors 0
 for x in "${OUTS[@]}"; do
   cmp -s "$TMP/absent/t.$x" "$TMP/spelled/t.$x" || fail "the #6 options at their defaults changed t.$x"
 done
@@ -120,22 +122,22 @@ for x in "${OUTS[@]}"; do
 done
 [ "$(wc -l < "$TMP/absent/t.tsv")" -gt 20 ] && [ "$(wc -l < "$TMP/absent/t.digest.tsv")" -gt 20 ] \
   || fail "too few rows at defaults; the identity proves nothing"
-# -subsume_tags on (the default) drops -out rows only: every other report is
-# the 1.11.0 one.
-full "$TMP/subsumed" "$TMP/noz.mgf" -threads 2 -subsume_tags on
-[ "$(wc -l < "$TMP/subsumed/t.tsv")" -lt "$(wc -l < "$TMP/absent/t.tsv")" ] || fail "-subsume_tags on dropped no row"
+# Leaving subsumed tags out (the default, without -keep_subsumed_tags) drops -out rows only: every other
+# report is the 1.11.0 one.
+full "$TMP/subsumed" "$TMP/noz.mgf" --subsume -threads 2
+[ "$(wc -l < "$TMP/subsumed/t.tsv")" -lt "$(wc -l < "$TMP/absent/t.tsv")" ] || fail "the default dropped no subsumed row"
 for x in recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv; do
-  cmp -s "$TMP/absent/t.$x" "$TMP/subsumed/t.$x" || fail "-subsume_tags on changed t.$x"
+  cmp -s "$TMP/absent/t.$x" "$TMP/subsumed/t.$x" || fail "leaving subsumed tags out changed t.$x"
 done
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   mkdir -p "$TMP/base"
-  # The baseline makes full()'s run: COMMON and -subsume_tags off, without the options it lacks (their legacy
+  # The baseline makes full()'s run: COMMON and -keep_subsumed_tags, without the options it lacks (their legacy
   # values are what COMMON gives); COMMON pins every changed default, so this build needs nothing added.
   [ -x "$FASTAG_BASELINE_BIN" ] || fail "FASTAG_BASELINE_BIN=$FASTAG_BASELINE_BIN is not executable"
   bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
-  bc_extra_into BC_EXTRA "${COMMON[@]}" -subsume_tags off
+  bc_extra_into BC_EXTRA "${COMMON[@]}" -keep_subsumed_tags
   [ ${#BC_EXTRA[@]} = 0 ] || fail "COMMON does not pin a changed default against this baseline: ${BC_EXTRA[*]}"
-  bc_base_into BCOMMON "${COMMON[@]}" -subsume_tags off || fail "the baseline cannot take COMMON"
+  bc_base_into BCOMMON "${COMMON[@]}" -keep_subsumed_tags || fail "the baseline cannot take COMMON"
   "$FASTAG_BASELINE_BIN" -in "$TMP/noz.mgf" -out "$TMP/base/t.tsv" "${BCOMMON[@]}" -recon_out "$TMP/base/t.recon.tsv" \
     -delta_out "$TMP/base/t.delta.tsv" -digest_out "$TMP/base/t.digest.tsv" -label_out "$TMP/base/t.label.tsv" \
     -massgap_out "$TMP/base/t.massgap.tsv" -threads 2 > "$TMP/base/log" 2>&1 \
@@ -165,12 +167,12 @@ mkdir -p "$TMP/oa" "$TMP/oe"
 ( cd "$TMP/oa" && "$BIN" -in "$TMP/noz.mgf" -out t.tsv -out_spectra s.mzML -threads 2 > log 2>&1 ) \
   || { cat "$TMP/oa/log" >&2; fail "-out_spectra at defaults failed"; }
 ( cd "$TMP/oe" && "$BIN" -in "$TMP/noz.mgf" -out t.tsv -out_spectra s.mzML -threads 2 -unknown_charge assume2 \
-    -charge_min 2 -charge_max 4 -isotope_error 0 > log 2>&1 ) \
+    -charge_min 2 -charge_max 4 -precursor_isotope_errors 0 > log 2>&1 ) \
   || { cat "$TMP/oe/log" >&2; fail "-out_spectra with the defaults spelled out failed"; }
 cmp -s <(mzml_masked "$TMP/oa/s.mzML") <(mzml_masked "$TMP/oe/s.mzML") \
   || { diff <(mzml_masked "$TMP/oa/s.mzML") <(mzml_masked "$TMP/oe/s.mzML") | head -20 >&2
        fail "the #6 options at their defaults changed the -out_spectra mzML"; }
-grep -Eq 'parameter: (unknown_charge|charge_min|charge_max|isotope_error)' "$TMP/oa/s.mzML" \
+grep -Eq 'parameter: (unknown_charge|charge_min|charge_max|precursor_isotope_errors|isotope_error)"' "$TMP/oa/s.mzML" \
   && fail "a default #6 option is listed in -out_spectra"
 
 fi
@@ -265,7 +267,7 @@ done
 # with E <= 1 (PLAN-INTEGRATION 2.3 contract 1; alk_tag needs "&& sel").
 # Skipped while the binary has no -alkylation_out.
 if grep -q -- '-alkylation_out' <<< "$HELPHELP"; then
-  "$BIN" -in "$TMP/noz.mgf" -out "$TMP/alk_e.tsv" "${COMMON[@]}" -subsume_tags off -unknown_charge enumerate -threads 2 \
+  "$BIN" -in "$TMP/noz.mgf" -out "$TMP/alk_e.tsv" "${COMMON[@]}" -keep_subsumed_tags -unknown_charge enumerate -threads 2 \
     -alkylation_out "$TMP/alk_e.alk.tsv" -alkylation_proteome "$DB" > "$TMP/alk_e.log" 2>&1 \
     || { cat "$TMP/alk_e.log" >&2; fail "enumerate with -alkylation_out failed"; }
   cmp -s "$TMP/alk_e.tsv" "$E1/t.tsv" || fail "-alkylation_out changed the enumerate tags"
@@ -403,21 +405,21 @@ refused() {  # name args...
   [ ! -s "$TMP/r_$n.tsv" ] || fail "$n: a refused run wrote tags"
 }
 refused range -unknown_charge enumerate -charge_min 4 -charge_max 3
-refused iso_hi -isotope_error 0 4
-refused iso_lo -isotope_error -2 0
-refused iso_dup -isotope_error 1 1
-refused iso_lowres -isotope_error 0 1 -fragment_tolerance 0.5 -fragment_tolerance_unit Da
-grep -q "high-resolution" "$TMP/r_iso_lowres.log" || fail "no high-resolution message for -isotope_error at 0.5 Da"
+refused iso_hi -precursor_isotope_errors 0 4
+refused iso_lo -precursor_isotope_errors -2 0
+refused iso_dup -precursor_isotope_errors 1 1
+refused iso_lowres -precursor_isotope_errors 0 1 -fragment_tolerance 0.5 -fragment_tolerance_unit Da
+grep -q "high-resolution" "$TMP/r_iso_lowres.log" || fail "no high-resolution message for -precursor_isotope_errors at 0.5 Da"
 refused cmax -charge_max 9
 "$BIN" -in "$TMP/noz.mgf" -out "$TMP/r_mode.tsv" -unknown_charge guess > "$TMP/r_mode.log" 2>&1 \
   && fail "-unknown_charge guess ran"
-for o in "-unknown_charge enumerate" "-isotope_error 0 1" "-charge_max 5"; do
+for o in "-unknown_charge enumerate" "-precursor_isotope_errors 0 1" "-charge_max 5"; do
   # shellcheck disable=SC2086
   "$BIN" -stream $o < /dev/null > "$TMP/stream.out" 2> "$TMP/stream.log" && fail "-stream accepted $o"
 done
-# -isotope_error 0 at 0.5 Da is the default and runs.
-"$BIN" -in "$TMP/noz.mgf" -out "$TMP/iso0.tsv" -isotope_error 0 -fragment_tolerance 0.5 -fragment_tolerance_unit Da \
-  > "$TMP/iso0.log" 2>&1 || { cat "$TMP/iso0.log" >&2; fail "-isotope_error 0 at 0.5 Da was refused"; }
+# -precursor_isotope_errors 0 at 0.5 Da is the default and runs.
+"$BIN" -in "$TMP/noz.mgf" -out "$TMP/iso0.tsv" -precursor_isotope_errors 0 -fragment_tolerance 0.5 -fragment_tolerance_unit Da \
+  > "$TMP/iso0.log" 2>&1 || { cat "$TMP/iso0.log" >&2; fail "-precursor_isotope_errors 0 at 0.5 Da was refused"; }
 
 fi
 echo "charge_cli_test ($PART): all checks passed"

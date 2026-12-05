@@ -298,6 +298,19 @@ std::string taxonomyDir_()
 bool TOPPFASTag::frozenProvenanceValue_(const std::string& name, DataValue& value) const
 {
   // 1.21: frozen names whose option changed, as the 1.20 command of the same run wrote them.
+  // Renamed (E1-E4): the value under the new name.
+  if (name == "progress")
+  {
+    value = DataValue(getFlag_("progress_events") ? "true" : "false");
+    return true;
+  }
+  if (name == "species_min_len" || name == "min_filter_length" || name == "orientation")
+  {
+    const std::string now = name == "species_min_len" ? "species_min_length"
+                            : name == "min_filter_length" ? "fasta_min_length" : "db_orientation";
+    value = DataValue(getParam_().getValue(now));
+    return true;
+  }
   if (name == "species" || name == "glyco")  // flags until 1.20; the path switches the report on since
   {
     value = DataValue((name == "species" ? speciesOn_() : glycoOn_()) ? "true" : "false");
@@ -394,10 +407,13 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
       if (k.compare(0, prefix.size(), prefix) != 0) continue;
       const std::string name = k.substr(prefix.size());
       if (FASTag::Cli::isLegacyOutSpectraParameter(name)) continue;
-      // 1.21: an option whose value the frozen names already carry (a merge) is not listed apart, so that
-      // the 1.20 spelling of the run writes the same list.
-      if (name == "subsample" || name == "columns" || name == "complement_window" || name == "preset" ||
-          name == "shortlist_gapped" ||
+      // 1.21: an option whose value the frozen names already carry (a rename, a merge) is not listed apart, so
+      // that the 1.20 spelling of the run writes the same list; a renamed or merged one outside the frozen names is
+      // written below under its 1.20 name.
+      if (name == "progress_events" || name == "species_min_length" || name == "fasta_min_length" ||
+          name == "db_orientation" || name == "subsample" || name == "columns" || name == "complement_window" ||
+          name == "preset" || name == "shortlist_gapped" || name == "uniform_tolerance" || name == "keep_subsumed_tags" ||
+          name == "params_out" ||  // Q28: the app sets it on every run; a side file, no setting of the run
           ((name == "census_out" || name == "census_summary_out") && rawOption_(name) == "auto"))
       {
         p.removeMetaValue(k);
@@ -414,6 +430,16 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
     // The 1.20 options the merged ones replaced, where 1.20 listed them (at a value other than their default).
     if (column_("terminus")) p.setMetaValue(prefix + "terminus", DataValue("true"));
     if (!reconShipped_().empty()) p.setMetaValue(prefix + "recon_proteome", DataValue(reconShipped_()));
+    // E (Q21, Q22): a renamed option or a new flag outside the frozen names, under its 1.20 name and value.
+    if (const std::string k = prefix + "precursor_isotope_errors"; p.metaValueExists(k))
+    {
+      p.setMetaValue(prefix + "isotope_error", p.getMetaValue(k));
+      p.removeMetaValue(k);
+    }
+    if (getFlag_("uniform_tolerance")) p.setMetaValue(prefix + "tolerance_by_analyzer", DataValue("off"));
+    if (getFlag_("keep_subsumed_tags")) p.setMetaValue(prefix + "subsume_tags", DataValue("off"));
+    if (getFlag_("extension_da_stop")) p.setMetaValue(prefix + "extension_da_stop", DataValue("on"));
+    if (getFlag_("gap_groups")) p.setMetaValue(prefix + "gap_groups", DataValue("on"));
     // C1: the census was the flag -census ("auto" its derived path, not listed).
     if (censusOn_()) p.setMetaValue(prefix + "census", DataValue("true"));
     // C8: -shortlist_gapped was a flag; recipe is on under -preset db_reduction. A shortlist run of 1.21 is the
@@ -822,7 +848,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"unknown_charge", nullptr},
         {"charge_min", nullptr},
         {"charge_max", nullptr},
-        {"isotope_error", nullptr},
+        {"precursor_isotope_errors", nullptr},
         {"check_header_charge", nullptr},
         {"check_header_out", nullptr},
         // ---- 1.12 A: -stream refusals ----
@@ -946,6 +972,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         return ILLEGAL_PARAMETERS;
       }
       species_call_params_path = d + "/species_call.tsv";
+      resolved_paths_["species_call_params"] = species_call_params_path;  // 1.21 (Q28): for -params_out
     }
     std::string perr;
     if (!FASTag::SpeciesCall::loadParams(species_call_params_path, species_call_params, &perr))
@@ -979,9 +1006,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // 1.21: -tmt_pseudo_filter and -tmt_reporter_filter were removed (never held-out tested); both off.
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
-  p.extension_da_stop = getStringOption_("extension_da_stop") == "on";
+  p.extension_da_stop = getFlag_("extension_da_stop");
   p.max_gaps = getIntOption_("gaps");
-    p.gap_groups = getStringOption_("gap_groups") == "on";
+    p.gap_groups = getFlag_("gap_groups");
   p.deisotope = !getFlag_("no_deisotope");
   p.peaks_per_window = getIntOption_("peaks_per_window");
   p.frag_tol = getDoubleOption_("fragment_tolerance");
@@ -997,7 +1024,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // probe needs random access) nor for mzPeak input (read in one pass; see
   // the mzPeak check below).
   // 1.15.5 change B: each MS2 spectrum's tolerance from its analyzer.
-  const bool by_analyzer = getStringOption_("tolerance_by_analyzer") == "on";
+  const bool by_analyzer = !getFlag_("uniform_tolerance");
   const double itms_tol = getDoubleOption_("fragment_tolerance_itms");
   using CW = FASTag::Cli::ComplementWindow;
   compl_auto_by_unit_ = getStringOption_("fragment_tolerance_unit") == "Da" && compl_window_.kind == CW::Kind::CONTEXT &&
@@ -1014,7 +1041,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   hyp_param.charge_max = getIntOption_("charge_max");
   hyp_param.infer_margin = FASTag::Hyp::INFER_MARGIN_DEFAULT;
   hyp_param.isotope_errors.clear();
-  for (const Int k : getIntList_("isotope_error")) hyp_param.isotope_errors.push_back(k);
+  for (const Int k : getIntList_("precursor_isotope_errors")) hyp_param.isotope_errors.push_back(k);
   // 1.13 (backlog #14): -check_header_charge; off leaves every output as before.
   FASTag::Hyp::parseHeaderCheck(getStringOption_("check_header_charge"), hyp_param.header_check);
   hyp_param.header_margin = FASTag::Hyp::HEADER_MARGIN_DEFAULT;
@@ -1136,7 +1163,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     OPENMS_LOG_INFO << "Seed tag lengths: " << list << std::endl;
   }
 
-  const bool both_orientations = getStringOption_("orientation") == "both";
+  const bool both_orientations = getStringOption_("db_orientation") == "both";
   const double iso_tol = getDoubleOption_("isobaric_tolerance");
   std::vector<std::pair<char, double>> fixed_deltas;
   for (const auto& m : p.mods)
@@ -1190,7 +1217,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // -subsume_tags (on by default): rows lying wholly in another row of their
   // spectrum are left out of -out (FASTag::subsumedTags); -terminus: the
   // series and terminus columns (src/Terminus.h).
-  const bool subsume_on = getStringOption_("subsume_tags") == "on";
+  const bool subsume_on = !getFlag_("keep_subsumed_tags");
   const bool terminus_on = column_("terminus");
   const std::string delta_out = getStringOption_("delta_out");
   const std::string delta_spectra_out = getStringOption_("delta_spectra_out");
@@ -1795,13 +1822,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // 1.20.1 (G6): the estimate is a row of the TSV report; an .mzQC -qc_out has none.
         {"qc_psm_calibration", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
         // 1.20.1 (G9)
-        {"fragment_tolerance_itms", "-tolerance_by_analyzer on", by_analyzer},
+        {"fragment_tolerance_itms", "the per-analyser tolerance (not -uniform_tolerance)", by_analyzer},
         {"glyco_min_fraction", "-glyco_out", glyco_flag},
         {"taxdb", "-species_out", want_species},
         {"taxonomy_nodes", "-species_out", want_species},
         {"taxonomy_names", "-species_out", want_species},
         {"species_rank", "-species_out", want_species},
-        {"species_min_len", "-species_out", want_species},
+        {"species_min_length", "-species_out", want_species},
         {"species_use_gapped", "-species_out", want_species},
         {"species_deconvolve", "-species_out", want_species},
         // ---- 1.12 E: ignored-option warnings ----
@@ -1891,6 +1918,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       OPENMS_LOG_ERROR << "-digest_models '" << models_path << "': " << err << std::endl;
       return INPUT_FILE_CORRUPT;
     }
+    // (Not named in -params_out: a -digest_models table is read as the user's, with its own report rows.)
     if (digest_models.empty()) resolved_inputs.emplace_back("digest_models (shipped)", models_path);
     digest_settings.models = digest_models.empty() ? "shipped" : digest_models;
     // The table's own background wins; else the FASTA's composition; else
@@ -2260,7 +2288,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       OPENMS_LOG_ERROR << "FASTA: " << err << std::endl;
       return INPUT_FILE_EMPTY;
     }
-    const int min_filter_len = getIntOption_("min_filter_length");
+    const int min_filter_len = getIntOption_("fasta_min_length");
     if (min_filter_len > 0) filt.setMinLen(min_filter_len);
     if (iso_tol > 0) filt.deriveCollapses(iso_tol, fixed_deltas);
     // build() refuses a run whose longest tag cannot reach the filter's
@@ -2275,7 +2303,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
             std::to_string(lengths[i] + 2 * p.max_extension) + " residues, below the " +
             std::to_string(filt.minLen()) + " this database needs to beat chance, so it could "
             "never report a tag. Drop it from 'tag_length', raise 'extension', or set "
-            "'min_filter_length'.");
+            "'fasta_min_length'.");
     try
     {
       filt.build(lengths.front(), max_len);
@@ -2300,7 +2328,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                     << "; " << filt.collapseRules() << " isobaric rules" << std::endl;
     if (!filt.minLenAuto() && filt.minLen() < filt.autoMinLen())
     {
-      OPENMS_LOG_WARN << "min_filter_length " << filt.minLen() << " is below the derived floor "
+      OPENMS_LOG_WARN << "fasta_min_length " << filt.minLen() << " is below the derived floor "
                       << filt.autoMinLen() << "; about " << 100 * filt.chanceRate(filt.minLen())
                       << "% of random tags that length occur in this database by chance."
                       << std::endl;
@@ -3282,8 +3310,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       if (const std::string herr = FASTag::Hyp::validate(hyp_param, itms_tol, false); !herr.empty())
       {
-        OPENMS_LOG_ERROR << herr << " Its ion-trap MS2 are tagged at -fragment_tolerance_itms (-tolerance_by_analyzer "
-                                    "on): give -fragment_tolerance_itms below 0.05, or -tolerance_by_analyzer off."
+        OPENMS_LOG_ERROR << herr << " Its ion-trap MS2 are tagged at -fragment_tolerance_itms (the per-analyser tolerance, the "
+                                    "default): give -fragment_tolerance_itms below 0.05, or -uniform_tolerance."
                          << std::endl;
         return ILLEGAL_PARAMETERS;
       }
@@ -5143,7 +5171,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // Progress reporting (opt-in via -progress), shared across both input paths.
   // One atomic counter; the single thread that observes each step boundary
   // emits one line under a critical section, so lines never interleave.
-  const bool emit_progress = getFlag_("progress");
+  const bool emit_progress = getFlag_("progress_events");
   std::atomic<long long> progress_done{0};
   const long long progress_total = static_cast<long long>(n_spec);
   std::atomic<int> progress_pct{-1};

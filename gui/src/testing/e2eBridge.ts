@@ -329,7 +329,8 @@ export function exportLine(cells: string[], format: ExportFormat): string {
 /// The argv fastag.rs build_args writes for @p params, binary first (the
 /// same rules for the values the e2e form sends): -in and -out, each switch
 /// that is on by its name, each value as its own element (a list item by
-/// item, a cleared list as ''), and -progress last.
+/// item, a cleared list as ''), and -progress_events and -params_out
+/// (<out> with its extension replaced by .params.ini) last.
 export function e2eCommand(bin: string, params: Record<string, unknown>, out: string): string[] {
   const argv = [bin, '-in', String(params['in']), '-out', out]
   const p = (params['params'] ?? {}) as Record<string, unknown>
@@ -340,7 +341,10 @@ export function e2eCommand(bin: string, params: Record<string, unknown>, out: st
       if (items.length) argv.push(`-${name}`, ...items)
     } else if ((typeof v === 'string' && v.trim() !== '') || typeof v === 'number') argv.push(`-${name}`, String(v).trim())
   }
-  argv.push('-progress')
+  argv.push('-progress_events')
+  const slash = Math.max(out.lastIndexOf('/'), out.lastIndexOf('\\'))
+  const dot = out.lastIndexOf('.')
+  if (out) argv.push('-params_out', `${dot > slash ? out.slice(0, dot) : out}.params.ini`)
   return argv
 }
 
@@ -567,7 +571,7 @@ export function installE2EBridge(): Origin | undefined {
         input: '/data/run01.mzML',
         outputs: ['/data/run01.tags.tsv'],
         cwd: '/data',
-        argv: ['/e2e/FASTag', '-in', '/data/run01.mzML', '-out', '/data/run01.tags.tsv', '-threads', '1', '-progress'],
+        argv: ['/e2e/FASTag', '-in', '/data/run01.mzML', '-out', '/data/run01.tags.tsv', '-threads', '1', '-progress_events'],
         status: 'ok',
         exitCode: 0,
         message: null,
@@ -592,7 +596,7 @@ export function installE2EBridge(): Origin | undefined {
     }
     mock.fastaFiles['/data/ecoli.fasta'] = db
     const params = { threads: '1', fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da', fasta: '/data/ecoli.fasta', extension: '3' }
-    mock.history = mock.history.map((r) => ({ ...r, params, argv: [...r.argv.slice(0, -1), '-fasta', '/data/ecoli.fasta', '-fasta_proteins', '3', '-progress'] }))
+    mock.history = mock.history.map((r) => ({ ...r, params, argv: [...r.argv.slice(0, -1), '-fasta', '/data/ecoli.fasta', '-fasta_proteins', '3', '-progress_events'] }))
     mock.reportFiles['/data/run01.qc.tsv'] = tmtQcV3
   }
   if (fixture === 'view' || fixture === 'denovo' || fixture === 'spectrum' || fixture === 'spectrum-1.11' || fixture === 'dbhit') {

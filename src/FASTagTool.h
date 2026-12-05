@@ -219,6 +219,9 @@ class TOPPFASTag : public OpenMS::TOPPBase
   /// column_() and the tag lengths.
   std::map<std::string, std::string> preset_;
   std::string preset_applied_;  ///< "-option value, ..." for the log, the shortlist header
+  /// 1.21 (Q28): the shipped data files this run read for an option left empty
+  /// (option -> path), written by -params_out as that option's value.
+  std::map<std::string, std::string> resolved_paths_;
 
   /**
     @brief Writes -params_out (1.20.1, G14): the parameters in force as an INI.

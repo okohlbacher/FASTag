@@ -9,9 +9,9 @@ import SpeciesPanel from '../SpeciesPanel'
 const raw = (name: string) => (manifest.params as { name: string; choices?: string[] }[]).find((p) => p.name === name)
 
 describe('map: param overlay vs CLI manifest', () => {
-  it('orientation offers exactly the manifest choices the 1.9.0 CLI accepts', () => {
-    expect(raw('orientation')?.choices).toEqual(['both', 'forward'])
-    expect(PARAM_BY_NAME.get('orientation')?.choices).toEqual(['both', 'forward'])
+  it('db_orientation (-orientation until 1.20) offers exactly the manifest choices the 1.9.0 CLI accepts', () => {
+    expect(raw('db_orientation')?.choices).toEqual(['both', 'forward'])
+    expect(PARAM_BY_NAME.get('db_orientation')?.choices).toEqual(['both', 'forward'])
   })
   it('species_rank offers "domain", the bundled taxdump rank, not superkingdom', () => {
     const c = PARAM_BY_NAME.get('species_rank')?.choices ?? []
@@ -76,12 +76,12 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(HIDDEN_PARAMS.length).toBe(22)
     for (const n of ['resolved_out', 'tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join'])
       expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(n)
-    for (const n of ['columns', 'subsume_tags']) expect(RENDERED).toContain(n)
+    for (const n of ['columns', 'keep_subsumed_tags']) expect(RENDERED).toContain(n)
     expect(HIDDEN_PARAMS).toContain('preset')
-    for (const n of ['tolerance_by_analyzer', 'fragment_tolerance_itms']) expect(RENDERED).toContain(n)
+    for (const n of ['uniform_tolerance', 'fragment_tolerance_itms']) expect(RENDERED).toContain(n)
     for (const n of ['qc_out', 'census_score', 'census_sorted_out', 'delta_spectra_out', 'census_ids_accept', 'search_missed_cleavages', 'digest_quality', 'ion_series_hybrid', 'shortlist_protease', 'check_header_out'])
       expect(RENDERED).toContain(n)
-    for (const n of ['progress', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths', 'alkylation_alias_budget', 'alkylation_immonium_gate']) expect(HIDDEN_PARAMS).toContain(n)
+    for (const n of ['progress_events', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths', 'alkylation_alias_budget', 'alkylation_immonium_gate']) expect(HIDDEN_PARAMS).toContain(n)
     for (const r of manifest.removed.filter((r) => !r.value)) expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(r.name)
     expect(RENDERED).toContain('acquisition_check')
     expect(PARAM_BY_NAME.get('acquisition_check')?.choices).toEqual(['refuse', 'warn', 'off'])
