@@ -46,7 +46,7 @@ test('a cold start selects Generate tags and reaches all-spectra Tags results in
   expect(p.columns).toEqual(['res_conf'])
   expect(p.threads).toBe('0')
   expect(p.subsample).toBe('')
-  expect([p.species, p.glyco, p.digest_out, p.label_out]).toEqual([false, false, '', ''])
+  expect([p.species_out ?? '', p.glyco_out ?? '', p.digest_out, p.label_out]).toEqual(['', '', '', ''])
 })
 
 test('Generate tags after Characterize leaves the Species tab for the requested tags; Open earlier results… opens a table', async ({ page }) => {
@@ -65,11 +65,12 @@ test('Generate tags after Characterize leaves the Species tab for the requested 
   await expect(page.getByRole('heading', { name: 'run01.tags.tsv' })).toBeVisible()
   const calls = await mockState<RunCall[]>(page, 'runCalls')
   expect(calls).toHaveLength(2)
-  expect(calls[0].params).toMatchObject({ species: true })
+  expect(calls[0].params).toMatchObject({ species_out: 'auto' })
   // On by default from 1.16: its call is read off the tags, no proteome.
   expect(String(calls[0].params.alkylation_out)).toMatch(/run01\.alkylation\.tsv$/)
   expect(calls[1].params.alkylation_out ?? '').toBe('')
-  expect(calls[1].params).toMatchObject({ columns: ['res_conf'], species: false, digest_out: '', label_out: '' })
+  expect(calls[1].params).toMatchObject({ columns: ['res_conf'], digest_out: '', label_out: '' })
+  expect(calls[1].params.species_out ?? '').toBe('')
 
   await goTo(page, 'Setup')
   await setMock(page, 'nextPickResults', '/data/previous.tags.tsv')
