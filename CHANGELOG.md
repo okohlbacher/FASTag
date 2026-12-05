@@ -1,12 +1,18 @@
 # Changelog
 
-## Unreleased
+## 1.21.0 (2026-12-05)
 
-1.21.0: the CLI simplification (owner decisions of 2026-12-05, output/cli-review DECISIONS.md). Removed and renamed
-options are gone, with no compatibility layer: a removed name or value on the command line or in an `-ini` file
-stops the run with exit code 6 and a message that names the replacement (README, "Removed options"). The names are
-declared once, in `data/cli/removed-options.tsv`, which the CLI compiles in, the app maps saved settings by, and this
-section lists. Default output is unchanged, in the CLI and in every app workflow.
+The CLI simplification (owner decisions of 2026-12-05, output/cli-review DECISIONS.md). **Default output is
+unchanged against 1.20.1**, in the CLI and in every app workflow (the app also writes the run's parameters INI
+beside the tags table, Q28), with one documented exception the owner sanctioned
+(Q20): the implicit shortlist recipe is removed, so a tryptic shortlist run without `-preset db_reduction` now uses
+each option's own default (see Changed). Options were **removed or renamed with no alias**: a removed or renamed
+name or value on the command line or in an `-ini` file, old INIs included, stops the run with exit code 6 and an
+error that names the replacement (README, "Removed options"). The names are declared once, in
+`data/cli/removed-options.tsv`, which the CLI compiles in, the app maps saved settings, presets and History by, and
+this section lists; the `-out_spectra` mzML keeps writing every parameter under its 1.20 name and value, so a run's
+export equals that of its 1.20 spelling. The version is 1.21.0 by the owner's choice (the review proposed 2.0.0 for
+the removals).
 
 ### Removed
 
