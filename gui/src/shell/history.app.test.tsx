@@ -680,7 +680,7 @@ describe('History: Re-run and the version of the FASTag program (decision 19)', 
     const mock = installMockBridge()
     mock.cliOptions = { options: ['in', 'out', 'fasta'], ok: true, detail: 'a short list' }
     await renderApp(mock)
-    const params = { tag_length: '5', gap_groups: true, recon_out: 'r.tsv', recon_proteome: 'human' }
+    const params = { tag_length: '5', gap_groups: 'on', recon_out: 'r.tsv', recon_proteome: 'human' }
     mock.history = [rec('1', '/d/a.mzML', 'ok', { params })]
     const [row] = await history()
     await click((await action(row, 'Re-run'))!)

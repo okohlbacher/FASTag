@@ -936,9 +936,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         false, true);
   setValidStrings_("delta_loc_model", ListUtils::create<std::string>("unique,strict"));
   registerIntOption_("delta_loc_min_evidence", "<n>", 2,
-                     "Site-determining evidence (the lead over the best rival site, in ions or, under unique "
-                     "and strict, peaks) a -delta_out gap needs to be fragment-localized; below it, ambiguous. "
-                     "1 = 1.16a",
+                     "Site-determining evidence (the lead over the best rival site, in peaks) a -delta_out gap "
+                     "needs to be fragment-localized; below it, ambiguous",
                      false, true);
   setMinInt_("delta_loc_min_evidence", 1);
   registerDoubleOption_("delta_loc_null", "<Th>", 0.0,

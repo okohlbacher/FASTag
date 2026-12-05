@@ -275,7 +275,7 @@
       "name": "delta_loc_min_evidence",
       "type": "int",
       "default": "2",
-      "description": "Site-determining evidence (the lead over the best rival site, in ions or, under unique and strict, peaks) a -delta_out gap needs to be fragment-localized; below it, ambiguous. 1 = 1.16a",
+      "description": "Site-determining evidence (the lead over the best rival site, in peaks) a -delta_out gap needs to be fragment-localized; below it, ambiguous",
       "required": false,
       "toppAdvanced": true,
       "min": 1

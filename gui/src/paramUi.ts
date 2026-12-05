@@ -887,7 +887,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     experimental: true,
     depends: [DELTA_OFF],
     help: {
-      text: 'How the survey localizes a mass shift on the peptide: by every matched ion, by distinct peaks, or by distinct peaks without neutral-loss satellites (strict).'
+      text: 'How the survey localizes a mass shift on the peptide: by distinct peaks, or by distinct peaks without neutral-loss satellites (strict).'
     }
   },
   delta_loc_null: {
