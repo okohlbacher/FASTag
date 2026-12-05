@@ -42,7 +42,7 @@ val() { tr -d '\r' < "$1" | awk -F'\t' -v s="$2" -v k="$3" '$1 == s && $2 == k {
 
 # The fixture's MS2 is ion trap: at 20 ppm almost no tag passes E <= 1.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
-COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off)
+COMMON=(-in "$IN" -tag_length 4 -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance)
 
 # ---- existing outputs unchanged, report structure
 run "${COMMON[@]}" -out "$TMP/base.tsv"
@@ -135,8 +135,8 @@ tr -d '\r' < "$TMP/label.tsv" | awk -F'\t' -v n="$(tr -d '\r' < "$TMP/label.tsv"
 [ "$(val "$TMP/label.tsv" label_call status) $(val "$TMP/label.tsv" label_call reason)" = "no_call low_resolution" ] \
   || fail "label_call: a Da run is not no_call low_resolution"
 # a ppm run: few_tags below 175 C-terminal tag ends (the 1.12 rule; -label_call_min_tags was removed in 1.14)
-# 20 ppm for every spectrum, as in 1.12.0 (the Ecoli MS2 are ion trap: -tolerance_by_analyzer off)
-run -in "$IN" -tag_length 4 -tolerance_by_analyzer off -out "$TMP/p.tsv" -digest_out "$TMP/pdigest.tsv" -label_out "$TMP/plabel.tsv"
+# 20 ppm for every spectrum, as in 1.12.0 (the Ecoli MS2 are ion trap: -uniform_tolerance)
+run -in "$IN" -tag_length 4 -uniform_tolerance -out "$TMP/p.tsv" -digest_out "$TMP/pdigest.tsv" -label_out "$TMP/plabel.tsv"
 ptot=$(val "$TMP/pdigest.tsv" count tot)
 case "$ptot" in ''|*[!0-9]*) fail "label_call: no count tot in the digest report ('$ptot')" ;; esac
 # The fixture must stay below 175 ends (it has 0 at 20 ppm), so that it sees the minimum.
@@ -151,7 +151,7 @@ nover_label() { tr -d '\r' < "$1" | awk -F'\t' '!($1 == "run" && $2 == "version"
 nover_label "$FIX/label_1.12.0_Ecoli_MS2_small_ppm.tsv" > "$TMP/plabel_112.cmp"
 nover_label "$TMP/plabel.tsv" > "$TMP/plabel_def.cmp"
 same "$TMP/plabel_112.cmp" "$TMP/plabel_def.cmp" "the default -label_out is not the 1.12.0 -label_out"
-# 1.16.3: the defaults (-tolerance_by_analyzer on) tag the fixture's ion-trap MS2 at 0.5 Da on a 20 ppm run:
+# 1.16.3: the defaults (the per-analyser tolerance) tag the fixture's ion-trap MS2 at 0.5 Da on a 20 ppm run:
 # every filtered tag is Da-tagged, so -label_out and -digest_out make no call (low_resolution), as on a Da run,
 # and say why; the tags and every count row are those of the same run without the reports
 run -in "$IN" -tag_length 4 -out "$TMP/it0.tsv"
@@ -169,7 +169,7 @@ tr -d '\r' < "$TMP/itlabel.tsv" | grep -q "^label_call	status	no_call	.*$itags o
 [ "$(val "$TMP/itdigest.tsv" call status) $(val "$TMP/itdigest.tsv" call reason)" = "no_call low_resolution" ] \
   || fail "-digest_out: a ppm run of Da-tagged ion-trap MS2 is not no_call low_resolution"
 [ "$(val "$TMP/itdigest.tsv" nocall low_resolution)" = yes ] || fail "-digest_out: nocall low_resolution is not yes on the Da-tagged run"
-# -tolerance_by_analyzer off (every MS2 at 20 ppm) keeps the 1.12.0 rows above (plabel.tsv)
+# -uniform_tolerance (every MS2 at 20 ppm) keeps the 1.12.0 rows above (plabel.tsv)
 [ "$(val "$TMP/plabel.tsv" run low_resolution)" = no ] || fail "-label_out: low_resolution is not no at 20 ppm for every MS2"
 # label_call reads the tag ends only: the same with and without -recon_out/-massgap_out, at 1, 2 and 3
 # threads (all with R's empty -fixed_modifications, which changes the tags themselves)
@@ -238,9 +238,9 @@ same "$TMP/label.tsv" "$TMP/vlabel0.tsv" "-label_out changed with -alkylation_pr
 same "$TMP/base.tsv" "$TMP/v0.tsv" "the tag TSV changed with -alkylation_proteome auto"
 # A wide ppm tolerance gives filtered tags; the fixture's first MS2 peak is
 # above y1 (ms2_first_peak), so the 1.11 call is withheld there.
-# 1.16.3: -tolerance_by_analyzer off keeps every MS2 at this ppm tolerance (on, the ion-trap MS2 are
+# 1.16.3: -uniform_tolerance keeps every MS2 at this ppm tolerance (on, the ion-trap MS2 are
 # tagged at 0.5 Da and the reports make no call, low_resolution; checked above).
-PPM=(-in "$IN" -tag_length 4 -fragment_tolerance 300 -fragment_tolerance_unit ppm -tolerance_by_analyzer off)
+PPM=(-in "$IN" -tag_length 4 -fragment_tolerance 300 -fragment_tolerance_unit ppm -uniform_tolerance)
 run "${PPM[@]}" -out "$TMP/v1.tsv" -digest_out "$TMP/vdigest1.tsv"
 [ "$(val "$TMP/vdigest1.tsv" call status) $(val "$TMP/vdigest1.tsv" call reason)" = "no_call ms2_first_peak" ] \
   || fail "the ppm fixture run is not no_call ms2_first_peak at the defaults"

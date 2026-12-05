@@ -65,7 +65,7 @@ refused() {
   (cd "$TMP/$name" && ls | LC_ALL=C sort > ../$name.before)
   for f in "${OUTS[@]}" sp.mzML; do cp "$TMP/$name/$f" "$TMP/$name.$f.orig"; done
   run "$name" 11 -in "$in" -out t.tsv -fasta "$FASTA" -recon_out r.tsv -delta_out d.tsv -recon_id_out ids.idXML \
-      -digest_out dg.tsv -label_out lb.tsv -massgap_out mg.tsv -glyco_out gl.tsv -min_filter_length 3 "$@" \
+      -digest_out dg.tsv -label_out lb.tsv -massgap_out mg.tsv -glyco_out gl.tsv -fasta_min_length 3 "$@" \
       || return 1
   for f in "${OUTS[@]}" sp.mzML; do
     cmp -s "$TMP/$name/$f" "$TMP/$name.$f.orig" || fail "$name: $f changed by a refused run"

@@ -40,7 +40,7 @@ awk 'BEGIN { inic = 0 }
 
 # Orbitrap only: identical with the option on and off.
 run ftms_on "$TMP/ftms.mzML"
-run ftms_off "$TMP/ftms.mzML" -tolerance_by_analyzer off
+run ftms_off "$TMP/ftms.mzML" -uniform_tolerance
 cmp -s "$TMP/ftms_on.tsv" "$TMP/ftms_off.tsv" || fail "Orbitrap-only run: tags differ between on and off"
 grep -q 'The probe draw found 0 ion-trap MS2' "$TMP/ftms_on.err" || fail "Orbitrap-only run: no probe line"
 
@@ -51,15 +51,15 @@ grep -q 'Tolerance by analyzer: 139 ion-trap MS2 tagged at 0.5 Da, 0 other MS2' 
 
 # Ion trap only: on == manual 0.5 Da + complement auto.
 run it_on "$TMP/itms.mzML"
-run it_manual "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_window auto -tolerance_by_analyzer off
+run it_manual "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_window auto -uniform_tolerance
 cmp -s "$TMP/it_on.tsv" "$TMP/it_manual.tsv" || fail "ion-trap run: on differs from the manual 0.5 Da + auto run"
 grep -q 'Tolerance by analyzer: 139 ion-trap MS2 tagged at 0.5 Da, 0 other MS2' "$TMP/it_on.err" || fail "ion-trap counts"
-run it_off "$TMP/itms.mzML" -tolerance_by_analyzer off
+run it_off "$TMP/itms.mzML" -uniform_tolerance
 [ "$(wc -l < "$TMP/it_on.tsv")" -gt "$(wc -l < "$TMP/it_off.tsv")" ] || fail "ion-trap run: on does not tag more than off at 20 ppm"
 
 # Mixed: both classes counted; FTMS spectra keep their tags.
 run mx_on "$TMP/mixed.mzML"
-run mx_off "$TMP/mixed.mzML" -tolerance_by_analyzer off
+run mx_off "$TMP/mixed.mzML" -uniform_tolerance
 grep -qE 'Tolerance by analyzer: [1-9][0-9]* ion-trap MS2 tagged at 0.5 Da, [1-9][0-9]* other MS2' "$TMP/mx_on.err" || fail "mixed counts"
 # Orbitrap spectra of the mixed copy: those whose <scan > kept no reference (the run default ic_0)
 ftms_ids=$(awk 'match($0, /<spectrum [^>]*id="[^"]*"/) { t = substr($0, RSTART, RLENGTH); sub(/.*id="/, "", t); sub(/"$/, "", t); id = t }
@@ -106,12 +106,12 @@ while IFS= read -r id; do
   [ "$got_fl" = "$want_fl" ] || fail "flipped copy: -dump_spectrum '$id' gives $got_fl, the run tags it at $want_fl"
 done <<< "$all_ids"
 # Off: every MS2 at the run's tolerance.
-[ "$("$BIN" -in "$TMP/mixed.mzML" -dump_spectrum "${all_ids%%$'\n'*}" -tolerance_by_analyzer off \
+[ "$("$BIN" -in "$TMP/mixed.mzML" -dump_spectrum "${all_ids%%$'\n'*}" -uniform_tolerance \
      | grep -o '"tolerance_unit":"[^"]*"')" = '"tolerance_unit":"ppm"' ] || fail "-dump_spectrum with the option off"
 
 # Change A.
-run a_auto "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -tolerance_by_analyzer off
+run a_auto "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -uniform_tolerance
 grep -q '^Complement tolerance (auto)' "$TMP/a_auto.err" || fail "A: no complement probe under Da"
-run a_da "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off
+run a_da "$TMP/itms.mzML" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance
 grep -q '^Complement tolerance (auto)' "$TMP/a_da.err" && fail "A: complement probe although -complement_window 0.02Da was given"
 echo "tolerance_by_analyzer_cli_test: all checks passed"

@@ -110,7 +110,7 @@ def _fp(a: list[str]) -> bool:
 def hypotheses_on(a: list[str]) -> bool:
     """PrecursorHypotheses.h HypParam::isDefault() negated."""
     return ((arg_value(a, "unknown_charge") or "assume2") != "assume2"
-            or any(v != "0" for v in arg_values(a, "isotope_error"))
+            or any(v != "0" for v in arg_values(a, "precursor_isotope_errors"))
             or arg_value(a, "check_header_charge") == "both")
 
 
@@ -480,7 +480,7 @@ def i_tags_rows_match_stdout(ctx: Ctx, p: dict) -> list[str]:
         _, rows = read_tsv(ctx.path(p["file"]))
         return [] if len(rows) == int(m.group(3)) else [f"tags file has {len(rows)} rows, stdout says {m.group(3)} after filtering"]
     _, rows = read_tsv(ctx.path(p["file"]))
-    # 'M tags' counts every tag; -subsume_tags on leaves the subsumed ones out of -out.
+    # 'M tags' counts every tag; the default leaves the subsumed ones out of -out (-keep_subsumed_tags keeps them).
     d = re.search(r"^Subsumed tags dropped: (\d+)", ctx.stdout, re.M)
     want = int(m.group(2)) - (int(d.group(1)) if d else 0)
     return [] if len(rows) == want else [f"tags file has {len(rows)} rows, stdout says {m.group(2)} tags less {d.group(1) if d else 0} subsumed"]
@@ -557,8 +557,8 @@ def i_glyco_matches_stdout(ctx: Ctx, p: dict) -> list[str]:
 
 def i_recon_subset_of_tags(ctx: Ctx, p: dict) -> list[str]:
     """Every spectrum of -recon_out carries a reported tag. Placements count
-    every tag, -out leaves subsumed ones out (-subsume_tags), so the tag
-    itself must be in -out only with -subsume_tags off (strict)."""
+    every tag, -out leaves subsumed ones out (the default), so the tag
+    itself must be in -out only with -keep_subsumed_tags (strict)."""
     ht, tags = read_tsv(ctx.path(p["tags"]))
     hr, rec = read_tsv(ctx.path(p["recon"]))
     spectra = {r[0] for r in tags}
@@ -590,7 +590,7 @@ def i_delta_counts_consistent(ctx: Ctx, p: dict) -> list[str]:
         hr, rrows = read_tsv(ctx.path(p["recon"]))
         placed = len({r[0] for r in rrows})
         # Exact for one precursor hypothesis per spectrum. With several
-        # (-unknown_charge infer/enumerate, -isotope_error), -recon_out lists
+        # (-unknown_charge infer/enumerate, -precursor_isotope_errors), -recon_out lists
         # placements of every hypothesis and the accounting counts the
         # selected one: at most.
         multi = hypotheses_on(ctx.args)

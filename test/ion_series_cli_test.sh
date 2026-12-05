@@ -101,7 +101,7 @@ awk -v cid="$CID" "$OUT_FN"'
 # warning line(s) under $TMP/<name>.*
 run() {
   local name=$1 in=$2 th=$3; shift 3
-  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
+  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
     || { cat "$TMP/$name.err" >&2; fail "FASTag on $name exited non-zero"; }
   grep '^Electron activation' "$TMP/$name.err" > "$TMP/$name.warn" || true
   grep -v 'took .* (wall)' "$TMP/$name.out" > "$TMP/$name.stdout"
@@ -177,7 +177,7 @@ done
 # line phase B adds.
 runb() {
   local name=$1 in=$2 th=$3; shift 3
-  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
+  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -uniform_tolerance "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
     || { cat "$TMP/$name.err" >&2; fail "FASTag on $name exited non-zero"; }
   grep -v 'took .* (wall)' "$TMP/$name.out" > "$TMP/$name.stdout"
   grep -E '^(Electron activation|Hybrid activation|Collisional activation|Ion series)' "$TMP/$name.err" > "$TMP/$name.lines" || true
@@ -205,7 +205,7 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   [ -x "$FASTAG_BASELINE_BIN" ] || fail "FASTAG_BASELINE_BIN=$FASTAG_BASELINE_BIN is not executable"
   bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
   BY=(-in "$TMP/etd_all.mzML" -out "$TMP/v111_etd.tsv" -threads 2 -fragment_tolerance 0.3 -fragment_tolerance_unit Da
-      -complement_window 0.02Da -tolerance_by_analyzer off)
+      -complement_window 0.02Da -uniform_tolerance)
   bc_base_into BARGS "${BY[@]}" || fail "the baseline cannot take runb's options"
   "$FASTAG_BASELINE_BIN" "${BARGS[@]}" > /dev/null 2>&1 || fail "baseline binary failed on etd_all"
   cmpto=by_etd_all
@@ -367,9 +367,9 @@ if [ -n "$BUILDTAXDB" ] && [ -n "$TAXDIR" ] && [ -n "$DB" ] && [ -n "$GEN" ]; th
   awk '/^>/ { if (s != "") print s; print; s = ""; next } { s = s $0 } END { if (s != "") print s }' "$DB" > "$TMP/prot/562.fasta"
   "$BUILDTAXDB" "$TMP/prot" "$TMP/toy.taxdb" 7 > "$TMP/buildtaxdb.log" 2>&1 || { cat "$TMP/buildtaxdb.log" >&2; fail "buildtaxdb"; }
   TAX=(-species_out auto -taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
-  # -subsume_tags off: -species counts every row, so the -out rows are the
+  # -keep_subsumed_tags: -species counts every row, so the -out rows are the
   # c/z rows it leaves out only when -out holds every row.
-  SP=(-tag_length 5 -extension 1 -fragment_tolerance 20 -fragment_tolerance_unit ppm -subsume_tags off "${TAX[@]}")
+  SP=(-tag_length 5 -extension 1 -fragment_tolerance 20 -fragment_tolerance_unit ppm -keep_subsumed_tags "${TAX[@]}")
   runb sp_by "$TMP/syn_cid.mzML" 2 "${SP[@]}"
   runb sp_cz "$TMP/syn_etd.mzML" 2 -ion_series cz "${SP[@]}"
   grep -q 'left out of -species' "$TMP/sp_by.err" && fail "by excludes rows from -species_out"

@@ -391,8 +391,7 @@
     "{fixture:shortlist-fasta}",
     "-recon_out",
     "run.recon.tsv",
-    "-subsume_tags",
-    "off",
+    "-keep_subsumed_tags",
     "-extension",
     "3"
    ],
@@ -1226,8 +1225,7 @@
    "in": "{case:cli.out.spectra-mzpeak/run.spectra.mzpeak}",
    "out": "back.tags.tsv",
    "args": [
-    "-tolerance_by_analyzer",
-    "off",
+    "-uniform_tolerance",
     "-fragment_tolerance",
     "0.5",
     "-fragment_tolerance_unit",
@@ -1511,8 +1509,7 @@
    ],
    "in": "ecoli-mgf",
    "args": [
-    "-tolerance_by_analyzer",
-    "off",
+    "-uniform_tolerance",
     "-fragment_tolerance",
     "0.5",
     "-fragment_tolerance_unit",
@@ -1532,8 +1529,7 @@
    ],
    "in": "ecoli-mzml",
    "args": [
-    "-tolerance_by_analyzer",
-    "off",
+    "-uniform_tolerance",
     "-fragment_tolerance",
     "0.5",
     "-fragment_tolerance_unit",
@@ -3014,16 +3010,10 @@
      }
     },
     "tba": {
-     "tbaon": {
-      "args": [
-       "-tolerance_by_analyzer",
-       "on"
-      ]
-     },
+     "tbaon": {},
      "tbaoff": {
       "args": [
-       "-tolerance_by_analyzer",
-       "off"
+       "-uniform_tolerance"
       ]
      }
     },
@@ -3082,28 +3072,22 @@
     "orient": {
      "both": {
       "args": [
-       "-orientation",
+       "-db_orientation",
        "both"
       ]
      },
      "fwd": {
       "args": [
-       "-orientation",
+       "-db_orientation",
        "forward"
       ]
      }
     },
     "subs": {
-     "subon": {
-      "args": [
-       "-subsume_tags",
-       "on"
-      ]
-     },
+     "subon": {},
      "suboff": {
       "args": [
-       "-subsume_tags",
-       "off"
+       "-keep_subsumed_tags"
       ]
      }
     }
@@ -3516,8 +3500,6 @@
      },
      "itms-tolerance": {
       "args": [
-       "-tolerance_by_analyzer",
-       "on",
        "-fragment_tolerance_itms",
        "0.3"
       ],
@@ -3564,7 +3546,7 @@
      },
      "progress": {
       "args": [
-       "-progress"
+       "-progress_events"
       ],
       "expect": {
        "stderr": [
@@ -3579,7 +3561,7 @@
       "args": [
        "-species_out",
        "auto",
-       "-species_min_len",
+       "-species_min_length",
        "7",
        "-species_use_gapped",
        "-extension",
@@ -4240,7 +4222,7 @@
   },
   {
    "id": "CLI-OUT-36",
-   "title": "stderr progress lines (-progress, FASTAG_PROGRESS) the GUI parses",
+   "title": "stderr progress lines (-progress_events, FASTAG_PROGRESS) the GUI parses",
    "tests": [
     "vitest:adversarial/cli-consistency.test.tsx",
     "cargo:src/progress.rs#fn "
@@ -4303,7 +4285,7 @@
   },
   {
    "id": "CLI-P-tag-columns",
-   "title": "Tag columns and files: columns (proforma, terminus), subsume_tags, usi_collection, out_spectra",
+   "title": "Tag columns and files: columns (proforma, terminus), keep_subsumed_tags, usi_collection, out_spectra",
    "tests": [
     "case:^cli\\.w1\\.columns",
     "ctest:subsume_cli_test"
@@ -4311,7 +4293,7 @@
   },
   {
    "id": "CLI-P-tagging-advanced",
-   "title": "Tagging, advanced: tag_length with several lengths, gaps, gap_penalty, orientation, isobaric_tolerance",
+   "title": "Tagging, advanced: tag_length with several lengths, gaps, gap_penalty, db_orientation, isobaric_tolerance",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging",
     "case:^cli\\.m\\.multilength",
@@ -4328,7 +4310,7 @@
   },
   {
    "id": "CLI-P-db-filter",
-   "title": "Keep only tags found in a database: fasta, min_filter_length, entrapment_fasta",
+   "title": "Keep only tags found in a database: fasta, fasta_min_length, entrapment_fasta",
    "tests": [
     "case:^cli\\.w1\\.(columns|entrapment)",
     "case:^cli\\.e\\.filter-too-short"
@@ -4396,7 +4378,7 @@
   },
   {
    "id": "CLI-P-species-advanced",
-   "title": "Species, advanced: species_min_len, species_use_gapped, species_deconvolve, species_*",
+   "title": "Species, advanced: species_min_length, species_use_gapped, species_deconvolve, species_*",
    "tests": [
     "ctest:species_orientation_cli_test",
     "ctest:species_call_cli_test"
@@ -4482,7 +4464,7 @@
   },
   {
    "id": "CLI-P-tolerance-by-analyzer",
-   "title": "Fragment tolerance by analyzer: tolerance_by_analyzer, fragment_tolerance_itms",
+   "title": "Fragment tolerance by analyzer: uniform_tolerance, fragment_tolerance_itms",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging",
     "ctest:tolerance_by_analyzer_cli_test",
@@ -4500,7 +4482,7 @@
   },
   {
    "id": "CLI-P-charge",
-   "title": "Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, isotope_error",
+   "title": "Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, precursor_isotope_errors",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging",
     "case:^cli\\.m\\.ion-series",

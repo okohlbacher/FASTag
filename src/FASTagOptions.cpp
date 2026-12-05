@@ -498,8 +498,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "<x> (default 0.02 Da) when too few pairs and as its floor (validated: its third held-out "
                         "test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF). Empty "
                         "(the default): 0.02 Da, auto when -fragment_tolerance_unit is Da (not under -stream or with "
-                        "mzPeak input), and the ion-trap window measured on the ion-trap probe under "
-                        "-tolerance_by_analyzer",
+                        "mzPeak input), and the ion-trap window measured on the ion-trap probe (the per-analyser "
+                        "tolerance, unless -uniform_tolerance)",
                         false, true);
   // #6: precursor charge and isotope hypotheses (src/PrecursorHypotheses.h).
   // Defaults are FASTag 1.11: uncharged precursors are tagged as 2+, no

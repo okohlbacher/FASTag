@@ -13,7 +13,7 @@
 #     losses, and the forward count the forward report (FASTAG_FULL_PRECISION=1);
 #   * at the default -max_evalue/-max_tags the absent genera gain at most the
 #     predicted reverse-only gain, which is <= 2;
-#   * both with -orientation forward is the same report; both is the same at
+#   * both with -db_orientation forward is the same report; both is the same at
 #     1, 3 and 8 threads; both with -species_call decoy keeps 15 fields,
 #     columns 7 and 8 NA, a numeric decoy_qvalue (13), and its decoy_spectra equal the recount's decoy tags under the same rule;
 #   * the ignored-option warning and the -stream refusal.
@@ -83,13 +83,13 @@ awk '/^>/ { if (s != "") print s; print; s = ""; next } { s = s $0 } END { if (s
 GENUS="562:561,28901:590,1280:1279,4932:4930,1313:1301"
 
 TAX=(-taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
-# -subsume_tags off: the species evidence counts every row, and the recount
+# -keep_subsumed_tags: the species evidence counts every row, and the recount
 # reads them off -out, so -out must hold every row.
-COMMON=(-in "$IN" -tag_length 7 -extension 1 -extension_da_stop off -fragment_tolerance 600 -fragment_tolerance_unit ppm
-        -max_evalue 0 -max_tags 200 -subsume_tags off -tolerance_by_analyzer off)
-# -tolerance_by_analyzer off: the ITMS fixture is tagged at the given 600 ppm, not its analyzer's 0.5 Da, so the
+COMMON=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm
+        -max_evalue 0 -max_tags 200 -keep_subsumed_tags -uniform_tolerance)
+# -uniform_tolerance: the ITMS fixture is tagged at the given 600 ppm, not its analyzer's 0.5 Da, so the
 # run has gapped rows (since 1.21 none are tagged at a Da tolerance) and the gapped-row exclusion below is tested.
-# -extension_da_stop off: references made with the greedy extension (#151).
+# No -extension_da_stop: references made with the greedy extension (#151).
 export FASTAG_TAXONOMY_DIR="$TAXDIR"
 export FASTAG_FULL_PRECISION=1
 
@@ -203,9 +203,9 @@ done
 # At the default -max_evalue and -max_tags the genera absent from the sample
 # gain at most 2 spectra from the reversed readings, and the both count is
 # at most forward + that predicted gain.
-# The bound of 2 holds at the given 600 ppm (-tolerance_by_analyzer off, as COMMON); at the analyzer's 0.5 Da,
+# The bound of 2 holds at the given 600 ppm (-uniform_tolerance, as COMMON); at the analyzer's 0.5 Da,
 # where 1.21 tags no gaps, more ungapped tags pass the cutoff and genus 1279 gains 3.
-LIGHT=(-in "$IN" -tag_length 7 -extension 1 -extension_da_stop off -fragment_tolerance 600 -fragment_tolerance_unit ppm -subsume_tags off -tolerance_by_analyzer off)
+LIGHT=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm -keep_subsumed_tags -uniform_tolerance)
 run light "${LIGHT[@]}" -species_out auto "${TAX[@]}" -threads 2 || { cat "$TMP/light.log" >&2; fail "default-cutoff run"; }
 run light_both "${LIGHT[@]}" -species_out auto "${TAX[@]}" -species_orientation both -threads 2 \
   || { cat "$TMP/light_both.log" >&2; fail "default-cutoff both run"; }
@@ -224,10 +224,10 @@ grep -q "$want" "$TMP/both_t1.log" || { grep "Species orientation" "$TMP/both_t1
 ng=$(awk -F'\t' 'NR > 1 && substr($8, 1, 1) == "1"' "$TMP/absent.tsv" | wc -l | tr -d ' ')
 [ "$ng" -gt 0 ] || fail "no gapped rows in the tags (gapped exclusion untested)"
 
-# ---- -orientation forward does not matter --------------------------------------
-run orf "${COMMON[@]}" -species_out auto "${TAX[@]}" -species_orientation both -orientation forward -threads 2 \
-  || { cat "$TMP/orf.log" >&2; fail "both with -orientation forward"; }
-cmp -s "$B" "$TMP/orf.species.tsv" || fail "-orientation forward changed the both report"
+# ---- -db_orientation forward does not matter --------------------------------------
+run orf "${COMMON[@]}" -species_out auto "${TAX[@]}" -species_orientation both -db_orientation forward -threads 2 \
+  || { cat "$TMP/orf.log" >&2; fail "both with -db_orientation forward"; }
+cmp -s "$B" "$TMP/orf.species.tsv" || fail "-db_orientation forward changed the both report"
 
 # ---- with -species_call decoy ----------------------------------------------------
 printf 'version\ttest\nalpha\t0.05\ntau\t0\nn_min\t5\n' > "$TMP/params.tsv"
@@ -278,14 +278,12 @@ done < <(grep '^decoy' "$TMP/decoy.recount")
 
 # ---- -extension_da_stop with -species (#151, 1.20.0) ------------------------------------
 # The ITMS fixture at the default tolerance (0.5 Da by analyzer) with the app's Species settings (-extension 2):
-# the default (off) is 1.19.0's extension; an explicit on acts (it ends most extensions before the index's k = 7,
+# the default (no flag) is 1.19.0's extension; the flag acts (it ends most extensions before the index's k = 7,
 # which emptied the full index's report in the 1.20.0 candidate while on was the default).
 SP=(-in "$IN" -species_out auto "${TAX[@]}" -extension 2 -threads 2)
 run spdef "${SP[@]}" || { cat "$TMP/spdef.log" >&2; fail "-species_out -extension 2"; }
-run spoff "${SP[@]}" -extension_da_stop off || { cat "$TMP/spoff.log" >&2; fail "-species_out -extension_da_stop off"; }
-run spon "${SP[@]}" -extension_da_stop on || { cat "$TMP/spon.log" >&2; fail "-species_out -extension_da_stop on"; }
-for f in spdef.tsv spdef.species.tsv; do cmp -s "$TMP/$f" "$TMP/${f/spdef/spoff}" || fail "-species: $f differs from an explicit -extension_da_stop off"; done
-cmp -s "$TMP/spdef.tsv" "$TMP/spon.tsv" && fail "-species: an explicit -extension_da_stop on changed nothing"
+run spon "${SP[@]}" -extension_da_stop || { cat "$TMP/spon.log" >&2; fail "-species_out -extension_da_stop"; }
+cmp -s "$TMP/spdef.tsv" "$TMP/spon.tsv" && fail "-species: -extension_da_stop changed nothing"
 # No row count here: this toy index finds no species at these settings with either value (CI, #246). The full
 # index's species report is the GUI release gate's case cli.w4.species (test/spec/matrix.yaml), which caught #151.
 

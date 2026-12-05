@@ -3,7 +3,7 @@
 #   - the default window spelled out (0.02Da) equals the option absent (tags, and the -out_spectra mzML
 #     apart from the option's own provenance line: the shim keeps the 1.11 parameter list)
 #   - with FASTAG_BASELINE_BIN, the option absent equals that release (at
-#     -tolerance_by_analyzer off; tools/baseline_compat.sh for an older one)
+#     -uniform_tolerance; tools/baseline_compat.sh for an older one)
 #   - the factor k of <k>fragment reaches the tags (0.5 and 0.02 differ)
 #   - the fragment-tied window away from the default reaches the tags, so
 #     the defaults are not identical by accident of a disconnected option
@@ -27,7 +27,7 @@ fi
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-complement-cli.XXXXXX") || exit 1
 trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
-run() { local name=$1; shift; "$BIN" -in "$IN" -out "$TMP/$name.tsv" -threads 2 -tolerance_by_analyzer off "$@" >"$TMP/$name.log" 2>&1 \
+run() { local name=$1; shift; "$BIN" -in "$IN" -out "$TMP/$name.tsv" -threads 2 -uniform_tolerance "$@" >"$TMP/$name.log" 2>&1 \
           || { cat "$TMP/$name.log" >&2; fail "run $name failed"; }; }
 # The run's time stamps (completionTime and the MS:1000747 "completion time"
 # cvParam, minute resolution) are the only run-dependent fields.
@@ -37,9 +37,9 @@ mzml_masked() { tr -d '\r' < "$1" | sed -E 's/completionTime="[^"]*"//; s/(name=
 # are themselves listed in the exported mzML.
 mkdir -p "$TMP/a" "$TMP/e"
 IN_ABS=$(cd "$(dirname "$IN")" && pwd)/$(basename "$IN")
-( cd "$TMP/a" && "$BIN" -in "$IN_ABS" -out t.tsv -out_spectra s.mzML -threads 2 -tolerance_by_analyzer off > log 2>&1 ) \
+( cd "$TMP/a" && "$BIN" -in "$IN_ABS" -out t.tsv -out_spectra s.mzML -threads 2 -uniform_tolerance > log 2>&1 ) \
   || { cat "$TMP/a/log" >&2; fail "run at defaults failed"; }
-( cd "$TMP/e" && "$BIN" -in "$IN_ABS" -out t.tsv -out_spectra s.mzML -threads 2 -tolerance_by_analyzer off \
+( cd "$TMP/e" && "$BIN" -in "$IN_ABS" -out t.tsv -out_spectra s.mzML -threads 2 -uniform_tolerance \
     -complement_window 0.02Da > log 2>&1 ) \
   || { cat "$TMP/e/log" >&2; fail "run with the complement default spelled out failed"; }
 cp "$TMP/a/t.tsv" "$TMP/absent.tsv"
@@ -56,15 +56,15 @@ cmp -s <(mzml_masked "$TMP/a/s.mzML" | noindex) <(mzml_masked "$TMP/e/s.mzML" | 
 grep -q 'parameter: complement' "$TMP/a/s.mzML" && fail "a default complement option is listed in -out_spectra"
 
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
-  # run()'s options (-tolerance_by_analyzer off) for both; an older baseline lacks options whose legacy values
+  # run()'s options (-uniform_tolerance) for both; an older baseline lacks options whose legacy values
   # this build's compared run then adds (tools/baseline_compat.sh).
   [ -x "$FASTAG_BASELINE_BIN" ] || fail "FASTAG_BASELINE_BIN=$FASTAG_BASELINE_BIN is not executable"
   bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
-  bc_base_into BARGS -in "$IN" -out "$TMP/base.tsv" -threads 2 -tolerance_by_analyzer off || fail "the baseline cannot take run()'s options"
+  bc_base_into BARGS -in "$IN" -out "$TMP/base.tsv" -threads 2 -uniform_tolerance || fail "the baseline cannot take run()'s options"
   "$FASTAG_BASELINE_BIN" "${BARGS[@]}" >"$TMP/base.log" 2>&1 \
     || { cat "$TMP/base.log" >&2; fail "the baseline binary failed"; }
   cmpto=absent
-  bc_extra_into BC_EXTRA -tolerance_by_analyzer off
+  bc_extra_into BC_EXTRA -uniform_tolerance
   if [ ${#BC_EXTRA[@]} -gt 0 ]; then run absent_bc "${BC_EXTRA[@]}"; cmpto=absent_bc; fi
   cmp -s "$TMP/$cmpto.tsv" "$TMP/base.tsv" || fail "tags at defaults differ from $FASTAG_BASELINE_BIN"
   echo "complement_cli_test: defaults equal the baseline binary"

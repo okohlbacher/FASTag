@@ -73,4 +73,13 @@ tr -d '\r' < "$TMP/s5.mzML" | grep 'parameter: subsample_spectra"' | grep -q '"5
 names "$TMP/s6.mzML" > "$TMP/written6.txt"
 printf 'columns\n' | cat - "$TMP/legacy.txt" | LC_ALL=C sort > "$TMP/want6.txt"
 cmp -s "$TMP/want6.txt" "$TMP/written6.txt" || { diff "$TMP/want6.txt" "$TMP/written6.txt" >&2; fail "-columns terminus is not listed"; }
+# 1.21 renames (Q22): the frozen 1.20 names carry the new options' values, and the new names are not listed apart.
+"$BIN" -in "$IN" -out "$TMP/t7.tsv" -out_spectra "$TMP/s7.mzML" -progress_events -species_min_length 5 -fasta_min_length 9 \
+  -db_orientation forward -threads 2 > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag -out_spectra with the renamed options"; }
+names "$TMP/s7.mzML" > "$TMP/written7.txt"
+cmp -s "$TMP/legacy.txt" "$TMP/written7.txt" || { diff "$TMP/legacy.txt" "$TMP/written7.txt" >&2; fail "renamed options: the list is not the 1.11 list"; }
+for nv in progress:true species_min_len:5 min_filter_length:9 orientation:forward; do
+  tr -d '\r' < "$TMP/s7.mzML" | grep "parameter: ${nv%%:*}\"" | grep -q "\"${nv#*:}\"" \
+    || fail "renamed options: the frozen ${nv%%:*} is not ${nv#*:}"
+done
 echo "out_spectra_params_test: passed"

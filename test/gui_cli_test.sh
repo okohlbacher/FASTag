@@ -23,7 +23,7 @@
 #       the tolerance; both ends of it for a gapped tag); the MGF twin and the mzPeak export
 #       give the same peaks; threads 1/3/8 give the same bytes; no file is
 #       written, -out included; with the 1.12 #6 options in the binary,
-#       -unknown_charge or -isotope_error away from the default exits 6
+#       -unknown_charge or -precursor_isotope_errors away from the default exits 6
 #   (e) -dump_spectrum refusals: an unknown native ID (exit 6, the ID on
 #       stderr, nothing on stdout), no -in, under -stream; an MS1 is
 #       dumped with tagged false and no peaks
@@ -416,12 +416,12 @@ census_run() { # census_run <name> <file> [args]: a real run with -census, in $T
   [ $RC = 0 ] || { cat "$TMP/c_$n.err" >&2; fail "(d) census run $n"; }
 }
 # Every 7th MS2 of the Ecoli fixture (20 spectra), at the CLI default
-# (its MS2 are ion trap by their filter strings: 0.5 Da under
-# -tolerance_by_analyzer on, deisotoping) and at 0.3 Da for every spectrum.
+# (its MS2 are ion trap by their filter strings: 0.5 Da under the per-analyser
+# tolerance, deisotoping) and at 0.3 Da for every spectrum.
 EIDS=(); while IFS= read -r _id; do EIDS+=("$_id"); done < <(ids "$IN" | awk 'NR % 7 == 1')  # no mapfile: bash 3.2 (macOS)
 [ ${#EIDS[@]} -ge 15 ] || fail "(d) found only ${#EIDS[@]} spectrum IDs in the fixture"
 for cfg in default da; do
-  A=(); [ $cfg = da ] && A=(-fragment_tolerance 0.3 -fragment_tolerance_unit Da -tolerance_by_analyzer off)
+  A=(); [ $cfg = da ] && A=(-fragment_tolerance 0.3 -fragment_tolerance_unit Da -uniform_tolerance)
   census_run $cfg "$IN" -threads 2 ${A[@]+"${A[@]}"}
   mkdir -p "$TMP/d_$cfg"
   for k in "${!EIDS[@]}"; do dump "$IN" "${EIDS[$k]}" "$TMP/d_$cfg/$k.jsonl" ${A[@]+"${A[@]}"}; done
@@ -436,7 +436,7 @@ done
 # The MGF has no analyzer, so both at 20 ppm for every spectrum.
 eidx=$(val "$TMP/d_default/3.jsonl.v" index)
 dump "$MGF" "index=$eidx" "$TMP/mgf3.jsonl"
-dump "$IN" "${EIDS[3]}" "$TMP/mz3off.jsonl" -tolerance_by_analyzer off
+dump "$IN" "${EIDS[3]}" "$TMP/mz3off.jsonl" -uniform_tolerance
 [ "$(val "$TMP/mz3off.jsonl.v" tolerance)" = "20 ppm" ] || fail "(d) off: tolerance $(val "$TMP/mz3off.jsonl.v" tolerance)"
 cmp -s <(val "$TMP/mgf3.jsonl.v" peaks) <(val "$TMP/mz3off.jsonl.v" peaks) || fail "(d) the MGF twin dumps other peaks"
 # Threads: the same bytes.
@@ -500,7 +500,7 @@ if [ $RC = 0 ] && [ -s "$TMP/mzp/e.mzpeak" ]; then
   # One tolerance on both sides: an archive written by an OpenMS without
   # OpenMS/OpenMS#10955 (before FASTag's pin 8024a93964) has no filter strings,
   # so it is not read as ion trap; off keeps the check valid for either.
-  dump "$TMP/mzp/e.mzpeak" "${EIDS[3]}" "$TMP/mzp3.jsonl" -tolerance_by_analyzer off
+  dump "$TMP/mzp/e.mzpeak" "${EIDS[3]}" "$TMP/mzp3.jsonl" -uniform_tolerance
   cmp -s <(val "$TMP/mzp3.jsonl.v" peaks) <(val "$TMP/mz3off.jsonl.v" peaks) || fail "(d) mzPeak dumps other peaks"
   # -out_spectra keeps only the spectra that carry a reported tag.
   ntagged=$(tail -n +2 "$TMP/mzp/tags.tsv" | cut -f1 | sort -u | wc -l | tr -d ' ')
@@ -513,12 +513,12 @@ fi
 
 # Precursor hypotheses (1.12 #6): the dump prepares the given precursor at
 # its charge (or 2+) only, so it must refuse -unknown_charge and
-# -isotope_error away from their defaults (exit 6, the option on stderr,
+# -precursor_isotope_errors away from their defaults (exit 6, the option on stderr,
 # nothing on stdout) rather than print peaks that were not tagged, and
 # give the plain dump's bytes with them at their defaults. Checked when
 # the binary has them.
 if grep -qE '^ +-unknown_charge <mode>' "$TMP/helphelp.txt"; then
-  for a in "-unknown_charge enumerate" "-isotope_error 0 1"; do  # (1.21: infer was removed)
+  for a in "-unknown_charge enumerate" "-precursor_isotope_errors 0 1"; do  # (1.21: infer was removed)
     rm -rf "$TMP/dh"; run_in "$TMP/dh" "$TMP/dh.out" "$TMP/dh.err" -in "$IN" -dump_spectrum "${EIDS[0]}" $a
     [ $RC = 6 ] || fail "(d) -dump_spectrum with $a exited $RC, not 6"
     [ -s "$TMP/dh.out" ] && fail "(d) -dump_spectrum with $a printed to stdout"
@@ -526,7 +526,7 @@ if grep -qE '^ +-unknown_charge <mode>' "$TMP/helphelp.txt"; then
       || { cat "$TMP/dh.err" >&2; fail "(d) $a is not refused by -dump_spectrum naming ${a%% *}"; }
     only_files "$TMP/dh" ""
   done
-  dump "$IN" "${EIDS[0]}" "$TMP/dh_def.jsonl" -unknown_charge assume2 -isotope_error 0
+  dump "$IN" "${EIDS[0]}" "$TMP/dh_def.jsonl" -unknown_charge assume2 -precursor_isotope_errors 0
   cmp -s "$TMP/dh_def.jsonl" "$TMP/d_default/0.jsonl" || fail "(d) the #6 defaults given change the dump"
 else
   echo "note: no -unknown_charge in this build; the #6 refusal of -dump_spectrum is not checked" >&2

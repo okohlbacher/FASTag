@@ -116,16 +116,16 @@ run spath "${COMMON[@]}" "${TAX[@]}" -species_out "$TMP/spath_report.tsv" -threa
 [ -s "$TMP/spath_report.tsv" ] && [ ! -e "$TMP/spath.species.tsv" ] || fail "-species_out <path> did not write it (alone)"
 cmp -s "$TMP/absent.species.tsv" "$TMP/spath_report.tsv" || fail "-species_out <path> and auto wrote other reports"
 cmp -s "$TMP/absent.tsv" "$TMP/spath.tsv" || fail "-species_out <path> and auto wrote other tags"
-# -subsume_tags (on by default) changes only -out: the species evidence counts
+# Leaving subsumed tags out (the default; -keep_subsumed_tags keeps them) changes only -out: the species evidence counts
 # every row, so the report is the same under off (-extension 1 drops rows here).
-run subsoff "${COMMON[@]}" -species_out auto "${TAX[@]}" -threads 2 -subsume_tags off \
-  || { cat "$TMP/subsoff.log" >&2; fail "-subsume_tags off"; }
+run subsoff "${COMMON[@]}" -species_out auto "${TAX[@]}" -threads 2 -keep_subsumed_tags \
+  || { cat "$TMP/subsoff.log" >&2; fail "-keep_subsumed_tags"; }
 [ "$(wc -l < "$TMP/absent.tsv")" -lt "$(wc -l < "$TMP/subsoff.tsv")" ] \
-  || fail "-subsume_tags drops no row at -tag_length 7 -extension 1 (the species check is vacuous)"
-cmp -s "$TMP/absent.species.tsv" "$TMP/subsoff.species.tsv" || fail "-subsume_tags changed the species report"
+  || fail "the default drops no subsumed row at -tag_length 7 -extension 1 (the species check is vacuous)"
+cmp -s "$TMP/absent.species.tsv" "$TMP/subsoff.species.tsv" || fail "-keep_subsumed_tags changed the species report"
 if [ -n "${FASTAG_BASELINE_BIN:-}" ] && [ -x "${FASTAG_BASELINE_BIN}" ]; then
   # The baseline makes the absent run (= none, above); against an older baseline this build makes it again at
-  # the legacy values (tools/baseline_compat.sh: -subsume_tags off, -tolerance_by_analyzer off, ...).
+  # the legacy values (tools/baseline_compat.sh: -keep_subsumed_tags, -uniform_tolerance, ...).
   bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
   bc_base_into BARGS "${COMMON[@]}" -species_out auto "${TAX[@]}" -threads 2 || fail "the baseline cannot take COMMON"
   "$FASTAG_BASELINE_BIN" -out "$TMP/base.tsv" "${BARGS[@]}" > "$TMP/base.log" 2>&1 \

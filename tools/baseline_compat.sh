@@ -9,12 +9,15 @@
 #
 # The default changes since 1.11.0, checked on node kim (2026-11-30) against the 1.11.0, 1.16.0 and 1.16.6
 # releases:
-#   option                       legacy value   release   applies when
-#   -complement_window           0.02Da         1.12.0    always (1.11 had the fixed 0.02 Da window only; the
-#                                                         complement options of 1.12 to 1.20 count as the option)
-#   -tolerance_by_analyzer       off            1.15.5    always
-#   -subsume_tags                off            1.16.0    always
-#   -extension_da_stop           off            after 1.19.0  always (changes only -extension runs at a Da tolerance; #151)
+#   option (1.21 spelling)       legacy value          release   applies when
+#   -complement_window           0.02Da                1.12.0    always (1.11 had the fixed 0.02 Da window only; the
+#                                                                complement options of 1.12 to 1.20 count as the option)
+#   -uniform_tolerance           given (a flag)        1.15.5    always (-tolerance_by_analyzer off until 1.20)
+#   -keep_subsumed_tags          given (a flag)        1.16.0    always (-subsume_tags off until 1.20)
+#   -extension_da_stop           not given (a flag)    after 1.19.0  always (changes only -extension runs at a Da
+#                                                                tolerance; #151; -extension_da_stop off in 1.20)
+# A baseline "lacks" such an option when it lists neither its 1.21 name nor its 1.20 one; a 1.20 baseline gets the
+# 1.20 spelling of what the candidate's arguments give (bc_translate).
 # plus 1.15.5 change A: under -fragment_tolerance_unit Da with no complement option the window is measured
 # (auto); a baseline with -complement_tolerance_unit but without -tolerance_by_analyzer (1.12.0 to 1.15.4) used
 # the fixed 0.02 Da window, which "-complement_window 0.02Da" restores. On Ecoli_MS2_small.mzML at
@@ -39,12 +42,15 @@
 #                       written in its 1.20 spelling first (bc_translate: -columns, -tag_length with several
 #                       lengths, -subsample, -complement_window, -recon_fasta <shipped name>, the report paths
 #                       -glyco_out/-species_out/-census_out/-census_summary_out as switches, -shortlist_gapped
-#                       recipe|on|off, -preset <name> from data/cli/presets.tsv, and -shortlist_defaults plain
-#                       for a shortlist run of a baseline that has the recipe)
+#                       recipe|on|off, -preset <name> from data/cli/presets.tsv, -shortlist_defaults plain
+#                       for a shortlist run of a baseline that has the recipe, and the renames and flags of 1.21:
+#                       -progress_events, -precursor_isotope_errors, -fasta_min_length, -species_min_length,
+#                       -db_orientation, -uniform_tolerance, -keep_subsumed_tags, -extension_da_stop, -gap_groups)
 #   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
 #   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
 #                       the same into the array NAME; bc_base_into returns 1 when bc_base does
-#   bc_legacy           0 (true) when the baseline predates 1.16.0 (lacks -subsume_tags): option descriptions
+#   bc_legacy           0 (true) when the baseline predates 1.16.0 (lacks -subsume_tags and -keep_subsumed_tags):
+#                       option descriptions
 #                       of 1.15.x changed since by design, so its --help/CTD/INI are not compared, and neither
 #                       is -glyco_out
 #   bc_columns BASE CAND  0 when BASE has fewer tab-separated columns than CAND and every line of BASE is the
@@ -55,10 +61,12 @@
 #                       no label_call rows
 # Arguments pass one word per line: a word with a newline, or a trailing empty word, does not survive (no test
 # compares such an argument). -ini is refused against a baseline that lacks a table option.
-BC_TABLE='complement_window 0.02Da always
-tolerance_by_analyzer off always
-subsume_tags off always
-extension_da_stop off always'
+# BC_TABLE columns: the option (1.21 name), its legacy value ("flag": the flag given; "unset": the flag not given),
+# its name until 1.20 ("-": the same), when it applies.
+BC_TABLE='complement_window 0.02Da - always
+uniform_tolerance flag tolerance_by_analyzer always
+keep_subsumed_tags flag subsume_tags always
+extension_da_stop unset - always'
 BC_LACK=() BC_NOTE="" BC_BASE_HELP=""
 # The -preset table (1.21) of the source tree this file belongs to; FASTAG_PRESETS_TSV overrides it.
 BC_PRESETS=${FASTAG_PRESETS_TSV:-$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)/data/cli/presets.tsv}
@@ -70,16 +78,21 @@ bc_lists() {
   printf '%s\n' "$1" | grep -qE -- "^ +-$2 "
 }
 
+# bc_takes_value HELP NAME: the option row of -NAME has a value (<...>): not a flag.
+bc_takes_value() { bc_lists "$1" "$2" && printf '%s\n' "$1" | grep -qE -- "^ +-$2 +<"; }
+
 bc_init() {
-  local hc hb opt val when
+  local hc hb opt val old when
   BC_LACK=() BC_NOTE=""
   hc=$("$1" --helphelp 2>&1 | tr -d '\r') hb=$("$2" --helphelp 2>&1 | tr -d '\r')
   bc_lists "$hc" in && bc_lists "$hb" in || { echo "baseline_compat: --helphelp lists no options" >&2; return 2; }
   BC_BASE_HELP=$hb
-  while read -r opt val when; do
+  while read -r opt val old when; do
     [ -n "$opt" ] || continue
     # -complement_window (1.21) was -complement_tolerance_unit and its two values from 1.12.0 on (bc_translate).
     [ "$opt" = complement_window ] && bc_lists "$hb" complement_tolerance_unit && continue
+    # a 1.20 baseline has the option under its old name (bc_translate writes it so)
+    [ "$old" != - ] && bc_lists "$hb" "$old" && continue
     bc_lists "$hc" "$opt" && ! bc_lists "$hb" "$opt" && BC_LACK+=("$opt $val $when")
   done <<EOF
 $BC_TABLE
@@ -107,12 +120,16 @@ bc_extra() {
     if [ "$when" = shortlist ]; then
       bc_gives shortlist_out "$@" || bc_gives fasta_out "$@" || bc_gives search_config_out "$@" || continue
     fi
-    printf '%s\n' "-$opt" "$val"
+    case $val in
+      flag) printf '%s\n' "-$opt" ;;
+      unset) ;;
+      *) printf '%s\n' "-$opt" "$val" ;;
+    esac
   done
   # 1.15.5 change A (above): a baseline with -complement_tolerance_unit and without -tolerance_by_analyzer, a run
   # at -fragment_tolerance_unit Da (the only one the measured window applies to; -tolerance_by_analyzer is off
   # for such a baseline, so no ion-trap spectrum moves to Da by itself). An -ini is not read.
-  if bc_lacks tolerance_by_analyzer && ! bc_lacks complement_window && bc_at_da "$@" \
+  if bc_lacks uniform_tolerance && ! bc_lacks complement_window && bc_at_da "$@" \
      && ! bc_gives complement_window "$@"; then
     printf '%s\n' -complement_window 0.02Da
   fi
@@ -130,7 +147,9 @@ bc_pre112() {
   [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" complement_tolerance_unit && ! bc_lists "$BC_BASE_HELP" complement_window
 }
 
-bc_legacy() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" subsume_tags; }
+bc_legacy() {
+  [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" subsume_tags && ! bc_lists "$BC_BASE_HELP" keep_subsumed_tags
+}
 
 bc_base_raw() {
   local a r v o
@@ -145,6 +164,10 @@ bc_base_raw() {
         o=${a#-}; o=${o#-}  # -name and --name (OpenMS takes both)
         if bc_lacks "$o"; then
           for r in "${BC_LACK[@]}"; do [ "${r%% *}" = "$o" ] && v=${r#* } && v=${v%% *}; done
+          case $v in
+            flag) continue ;;  # the flag given is the legacy behaviour
+            unset) echo "baseline_compat: $a cannot be compared: the baseline lacks $a (legacy: not given)" >&2; return 1 ;;
+          esac
           [ "${1-}" = "$v" ] || { echo "baseline_compat: $a ${1-} cannot be compared: the baseline lacks $a (legacy $v)" >&2; return 1; }
           shift; continue
         fi
@@ -244,6 +267,22 @@ bc_translate() {
         if bc_lists "$BC_BASE_HELP" preset; then out+=("$a"); continue; fi
         v=${1-}
         case $v in on) shift; out+=("$a") ;; off|recipe) shift ;; *) out+=("$a") ;; esac ;;
+      # 1.21 (Q22): renames; the values follow unchanged.
+      -progress_events|-precursor_isotope_errors|-fasta_min_length|-species_min_length|-db_orientation)
+        case $a in
+          -progress_events) v=progress ;; -precursor_isotope_errors) v=isotope_error ;;
+          -fasta_min_length) v=min_filter_length ;; -species_min_length) v=species_min_len ;; *) v=orientation ;;
+        esac
+        if ! bc_lists "$BC_BASE_HELP" "${a#-}" && bc_lists "$BC_BASE_HELP" "$v"; then out+=("-$v"); else out+=("$a"); fi ;;
+      # 1.21 (Q21): flags for -tolerance_by_analyzer off and -subsume_tags off
+      -uniform_tolerance|-keep_subsumed_tags)
+        [ "$a" = -uniform_tolerance ] && v=tolerance_by_analyzer || v=subsume_tags
+        if ! bc_lists "$BC_BASE_HELP" "${a#-}" && bc_lists "$BC_BASE_HELP" "$v"; then out+=("-$v" off); else out+=("$a"); fi ;;
+      # 1.21 (Q21): -extension_da_stop and -gap_groups are flags (on|off until 1.20)
+      -extension_da_stop|-gap_groups)
+        if bc_takes_value "$BC_BASE_HELP" "${a#-}"; then
+          case ${1-} in on|off) out+=("$a" "$1"); shift ;; *) out+=("$a" on) ;; esac
+        else out+=("$a"); fi ;;
       *) out+=("$a") ;;
     esac
     case $a in -shortlist_out|-fasta_out|-search_config_out) sl_out=1 ;; esac
