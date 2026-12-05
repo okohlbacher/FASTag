@@ -8,7 +8,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
 import { APP_VERSION } from '../releaseAssets'
-import { chooseTask, click, goTo, goToStep, key, openGroup, renderApp, renderColdApp, renderCharacterizeApp, runButton, showStep, fileButton } from '../testing/render'
+import { chooseTask, click, goTo, goToStep, key, openGroup, pickSingle, renderApp, renderColdApp, renderCharacterizeApp, runButton, showStep, fileButton } from '../testing/render'
 import { shellLine } from '../app/format'
 
 const field = (name: string): HTMLInputElement | null => document.getElementById(`p-${name}`) as HTMLInputElement | null
@@ -260,16 +260,36 @@ describe('Setup: hidden dependent fields', () => {
     const group = document.querySelector('[data-group="Digest and labels"]')!
     const banners = group.querySelectorAll('.group-needs')
     expect(banners.length).toBeGreaterThan(0)
-    // Round 6, 12: each report once, not one list per dependency.
-    // The digest window is also read for the Run QC report (its kit call
-    // counts the label masses at the tag ends).
-    expect(banners[0].textContent).toMatch(/^\d+ more settings appear with Digest report on, Label report on or QC report on\./)
+    // Round 6, 12: each report once, not one list per dependency. 1.21:
+    // the models file and the cleavage quality, both of the digest report.
+    expect(banners[0].textContent).toMatch(/^2 more settings need Digest report\./)
     // No waiting field is left in view, disabled.
     expect(group.querySelectorAll('.field.off')).toHaveLength(0)
     // The digest report's checkbox is in this group: no Turn on repeats it.
     expect(within(group as HTMLElement).queryByRole('button', { name: /^Turn on Digest report/ })).toBeNull()
     await click(document.getElementById('out-digest_out')!)
-    expect(field('digest_tag_min')!.disabled).toBe(false)
+    expect(field('digest_models')!.disabled).toBe(false)
+  })
+
+  // 1.21: Run QC keeps one setting, the lab's PSM calibration table, which
+  // the CLI reads only for a TSV report: with .mzQC it is greyed out, with
+  // the reason, and not sent.
+  it('Run QC greys out the PSM calibration table for an .mzQC report', async () => {
+    const mock = installMockBridge()
+    await renderColdApp(mock)
+    await chooseTask('Run QC')
+    await pickSingle(mock, '/d/run01.mzML')
+    await goToStep('Settings')
+    await openGroup('Run QC')
+    expect(field('qc_psm_calibration')!.disabled).toBe(false)
+    mock.nextPickOutput = '/d/run01.qc.mzQC'
+    await goToStep('Outputs & run')
+    await click(screen.getByRole('button', { name: 'Change the file of QC report' }))
+    await goToStep('Settings')
+    await openGroup('Run QC')
+    const f = field('qc_psm_calibration')!
+    expect(f.disabled).toBe(true)
+    expect(f.closest('.field')!.textContent).toMatch(/an \.mzQC report holds no PSM estimate/)
   })
 
   // Round 6, 17: a Turn on without side effects first: the alkylation
@@ -323,16 +343,16 @@ describe('Setup: hidden dependent fields', () => {
     expect(field('census_triage_evalue')!.disabled).toBe(false)
   })
 
-  it('a field waiting for either of two reports names both in words, each report once', async () => {
+  it('a field waiting for any of several reports names them in words, each report once', async () => {
     const mock = installMockBridge()
     await renderApp(mock)
-    await openGroup('Digest and labels')
-    const group = document.querySelector('[data-group="Digest and labels"]')!
+    await openGroup('Placement on the database')
+    const group = document.querySelector('[data-group="Placement on the database"]')!
     const note = group.querySelector('.group-needs')!.textContent ?? ''
-    expect(note.match(/Digest report/g)).toHaveLength(1)
-    expect(note.match(/Label report/g)).toHaveLength(1)
+    expect(note.match(/Tag placements/g)).toHaveLength(1)
+    expect(note.match(/Protein shortlist/g)).toHaveLength(1)
     expect(note).not.toMatch(/;/)
-    expect(field('digest_window')).toBeNull()
+    expect(field('recon_missed_cleavages')).toBeNull()
   })
 
   it('the parameter search opens a hidden field at its switch', async () => {

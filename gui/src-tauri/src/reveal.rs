@@ -81,8 +81,6 @@ pub struct ResolvedOutputs {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub alkylation_out: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub alkylation_tags_out: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub delta_spectra_out: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub delta_counts_out: Option<String>,
@@ -111,7 +109,6 @@ impl ResolvedOutputs {
             "census_summary_out" => &mut self.census_summary_out,
             "census_sorted_out" => &mut self.census_sorted_out,
             "alkylation_out" => &mut self.alkylation_out,
-            "alkylation_tags_out" => &mut self.alkylation_tags_out,
             "delta_spectra_out" => &mut self.delta_spectra_out,
             "delta_counts_out" => &mut self.delta_counts_out,
             "check_header_out" => &mut self.check_header_out,
@@ -140,7 +137,6 @@ impl ResolvedOutputs {
             &self.census_summary_out,
             &self.census_sorted_out,
             &self.alkylation_out,
-            &self.alkylation_tags_out,
             &self.delta_spectra_out,
             &self.delta_counts_out,
             &self.check_header_out,

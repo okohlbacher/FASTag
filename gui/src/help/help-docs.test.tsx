@@ -78,10 +78,9 @@ describe('help vs docs', () => {
     [digest, '(0.008 Da, `TERMINUS_WINDOW_DA`)', 'digest', 'within 0.008 Da'],
     [readme, 'C counts at its carbamidomethyl mass (160.03065 Da', 'digest', 'C counts at its carbamidomethyl mass (160.031 Da)'],
     [readme, 'Each protease model, mixed with 5 % background', 'digest', 'Each model is mixed with 5 % of a background'],
-    [digest, 'only when `n_n ≥ -digest_tag_min` (100, `TAG_MIN`)', 'digest', 'The N-terminal ends are used only when there are at least 100 of them'],
+    [digest, '(100, `TAG_MIN`)', 'digest', 'The N-terminal ends are used only when there are at least 100 of them'],
     [digest, 'the runner-up is the best model of **another class**', 'digest', 'The runner-up is the best model of another class of protease'],
     [digest, 'K+TMT, K+TMTpro, K+iTRAQ4 and K+8 added to K, R+10 left out', 'digest', 'heavy R (Arg10) is left out of the protease counts'],
-    [digest, 'a call needs two of them', 'settings', 'a SILAC call needs two of Lys4, Arg6, Lys8 and Arg10'],
     [readme, 'first-peak rule needs no metadata', 'troubleshooting', 'so it also works when the file has no instrument information'],
     [species, 'Only ungapped tags count.', 'species', 'Only tags without a gap count by default'],
     [species, 'A tag supports a taxon only if EVERY one of its k-mers is in that taxon', 'species', 'A tag supports an organism only if every one of its pieces occurs in that organism'],
@@ -101,7 +100,8 @@ describe('help vs docs', () => {
     // Owner decisions 2026-11-29: QC reference values with their source, the
     // 200-spectrum species display rule, 3 proteins per tag.
     [readme, 'centroided conversions: 0.7-10% vs 25-78%', 'workflows', '0.7–10 % from profile MS2, 25–78 % from centroided MS2'],
-    [readme, '| `-species_call_min_units <n>` | 200 |', 'species', 'Below the minimum the species call needs (Minimum spectra for a call, 200 spectra with taxon evidence by default'],
+    // 1.21: a constant, no longer an option.
+    [doc('src/CliParam.h'), 'SPECIES_CALL_MIN_UNITS = 200;', 'species', 'Below the minimum the species call needs (200 spectra with taxon evidence'],
     [doc('doc/MANUAL.md'), '(which the app sets to 3)', 'results', 'a run of this app lists up to 3 proteins per tag']
   ]
 

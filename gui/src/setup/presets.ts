@@ -1,7 +1,7 @@
 // Built-in, read-only instrument presets (GUI-DESIGN 3 S1, Q5 provisional,
 // P0b; doc/GUI-WORKFLOWS.md 2.1). A preset sets the fragment tolerance, its
-// unit and the ion series, nothing else: not gaps_da, so Ion trap CID (0.5 Da)
-// tags without gapped tags by default from 1.16.6 (PREREG-gaps-da PASS; Help
+// unit and the ion series, nothing else: Ion trap CID (0.5 Da) tags without
+// gapped tags, as every Da run since 1.16.6 (PREREG-gaps-da PASS; Help
 // tags-instrument and tags-gapped say so).
 // timsTOF and Astral are not validated against the paper's benchmark and say
 // so wherever they are offered.

@@ -231,14 +231,13 @@ pub(crate) fn data_env(cmd: &mut Command, r: &Resolved) {
     }
 }
 
-/// Which shipped digest tables the folder holds.
+/// Which shipped digest tables the folder holds (1.21: no run reads the v2
+/// models or the digest calibration any more).
 #[derive(Serialize, Debug, PartialEq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct DigestFiles {
     digest_models: bool,
-    digest_models_v2: bool,
     massgap_mods: bool,
-    calibration: bool,
 }
 
 /// Where the CLI finds its shipped data, resolved as FASTag.cpp digestDir_
@@ -295,9 +294,7 @@ fn data_status_of_engine(line: &str) -> Option<DataStatus> {
 fn digest_files(d: &Path) -> DigestFiles {
     DigestFiles {
         digest_models: d.join("digest_models.tsv").is_file(),
-        digest_models_v2: d.join("digest_models_v2.tsv").is_file(),
         massgap_mods: d.join("massgap_mods.tsv").is_file(),
-        calibration: d.join("digest_calibration.tsv").is_file(),
     }
 }
 
@@ -442,7 +439,7 @@ mod tests {
         }
     }
 
-    const ALL: [&str; 4] = ["digest_models.tsv", "digest_models_v2.tsv", "massgap_mods.tsv", "digest_calibration.tsv"];
+    const ALL: [&str; 2] = ["digest_models.tsv", "massgap_mods.tsv"];
 
     #[test]
     fn the_install_layout_with_its_proteomes() {
@@ -455,7 +452,7 @@ mod tests {
         std::fs::write(a.join("human.fasta.gz"), "x").unwrap();
         let s = data_status_of(None, None, &bin);
         assert_eq!(s.digest_dir.as_deref(), Some(d.display().to_string().as_str()));
-        assert_eq!(s.files, DigestFiles { digest_models: true, digest_models_v2: true, massgap_mods: true, calibration: true });
+        assert_eq!(s.files, DigestFiles { digest_models: true, massgap_mods: true });
         assert_eq!(s.alkylation_dir.as_deref(), Some(a.display().to_string().as_str()));
         // yeast is in the manifest, but its file is not there.
         assert_eq!(s.proteomes, vec!["human".to_string()]);
@@ -474,7 +471,7 @@ mod tests {
         std::fs::write(a.join("ecoli.fasta.gz"), "x").unwrap();
         let s = data_status_of(None, None, &bin);
         assert_eq!(s.digest_dir.as_deref(), Some(d.display().to_string().as_str()));
-        assert!(s.files.digest_models && s.files.massgap_mods && !s.files.digest_models_v2 && !s.files.calibration);
+        assert!(s.files.digest_models && s.files.massgap_mods);
         assert_eq!(s.proteomes, vec!["ecoli".to_string()]);
         let _ = std::fs::remove_dir_all(&root);
     }
@@ -808,7 +805,7 @@ mod tests {
         let r = crate::fastag::env_override(&bin.display().to_string()).unwrap();
         let s = data_status_for(&r);
         assert_eq!(s.digest_dir.as_deref(), Some(d.display().to_string().as_str()));
-        assert!(s.files.digest_models && s.files.massgap_mods && !s.files.calibration);
+        assert!(s.files.digest_models && s.files.massgap_mods);
         assert_eq!(s.alkylation_dir.as_deref(), Some(a.display().to_string().as_str()));
         assert_eq!(s.proteomes, vec!["yeast".to_string()]);
         assert_eq!(s.searched, vec![d.display().to_string()]);
