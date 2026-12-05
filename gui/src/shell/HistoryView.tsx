@@ -91,19 +91,28 @@ export function recordOutputs(r: RunRecord, out: string): ResolvedOutputs {
     const bare = p.replace(/^\.[\\/]/, '')
     return r.outputs.find((x) => x.endsWith(`/${bare}`) || x.endsWith(`\\${bare}`)) ?? `${dirName(out)}${bare}`
   }
+  // The path the CLI derives from -out for @p key (auto since 1.21; a switch until 1.20).
+  const derived = (key: keyof ResolvedOutputs): string => {
+    const suffix = DERIVED.find((d) => d[0] === key)![2]
+    return r.outputs.find((x) => x.endsWith(suffix)) ?? `${stripExt(out)}${suffix}`
+  }
   for (const [name, spec] of PARAM_BY_NAME) {
     if (spec.type !== 'output-file') continue
     const v = params[name]
-    if (typeof v === 'string' && v.trim()) (o as unknown as Record<string, string>)[name] = place(v.trim())
+    if (typeof v !== 'string' || !v.trim()) continue
+    const auto = v.trim() === 'auto' && DERIVED.some((d) => d[0] === name)
+    ;(o as unknown as Record<string, string>)[name] = auto ? derived(name as keyof ResolvedOutputs) : place(v.trim())
   }
   // An option 1.21 removed: a run of an older FASTag still opens its report.
   for (const name of OLD_OUTPUTS) {
     const v = params[name]
     if (typeof v === 'string' && v.trim()) o[name] = place(v.trim())
   }
-  for (const [key, on, suffix] of DERIVED) {
-    if (params[on] !== true || o[key]) continue
-    o[key] = r.outputs.find((x) => x.endsWith(suffix)) ?? `${stripExt(out)}${suffix}`
+  // Either census path turns the census on and the CLI derives the other (1.21).
+  const census = !!o.census_out || !!o.census_summary_out
+  for (const [key, on] of DERIVED) {
+    if ((params[on] !== true && !(on === 'census' && census)) || o[key]) continue
+    o[key] = derived(key)
   }
   return o
 }
