@@ -23,7 +23,7 @@ describe('shipped data before a run', () => {
     const mock = installMockBridge()
     mock.dataStatusResult = {
       digestDir: null,
-      files: { digestModels: false, digestModelsV2: false, massgapMods: false, calibration: false },
+      files: { digestModels: false, massgapMods: false },
       alkylationDir: null,
       proteomes: [],
       searched: ['/b/share/FASTag/digest', '/b/bin/share-FASTag-digest', '/b/bin/digest'],
@@ -44,7 +44,7 @@ describe('shipped data before a run', () => {
     mock.dataStatusResult = {
       ...missing,
       digestDir: '/b/share/FASTag/digest',
-      files: { digestModels: true, digestModelsV2: true, massgapMods: true, calibration: true },
+      files: { digestModels: true, massgapMods: true },
       alkylationDir: '/b/share/FASTag/alkylation',
       proteomes: ['human']
     }

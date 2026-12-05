@@ -64,9 +64,10 @@ export interface Dependency {
   say?: string
   /// A master that is a choice counts as set by its value, not by being
   /// non-empty: `is` lists the values that set it, `isNot` those that do
-  /// not (an empty field reads as its default). A master without an entry
-  /// is set as paramLayout isActive says.
-  when?: Record<string, { is?: string[]; isNot?: string[] }>
+  /// not (an empty field reads as its default); `endsWith` the endings, in
+  /// lower case, of a path that sets it (an .mzQC report). A master without
+  /// an entry is set as paramLayout isActive says.
+  when?: Record<string, { is?: string[]; isNot?: string[]; endsWith?: string[] }>
 }
 
 export interface ParamUi {
@@ -91,8 +92,6 @@ export interface ParamUi {
   /// The declared minimum is a tiny floor standing for "greater than 0": 0
   /// and negatives are reported as such rather than as "must be at least".
   positive?: true
-  /// The CLI refuses the declared maximum itself.
-  belowMax?: true
   /// The parameters it needs (paramLayout.ts inertDependency).
   depends?: Dependency[]
   /// Experimental in the CLI (README): the form marks it so.
@@ -112,7 +111,6 @@ export interface ParamUi {
 const SPECIES_OFF: Dependency = { on: 'species', note: 'species detection is off' }
 const GLYCO_OFF: Dependency = { on: 'glyco', note: 'oxonium flagging is off' }
 const RECON_OFF: Dependency = { on: 'recon_out', note: 'tags are placed only when the placements are written' }
-const MASSGAP_OFF: Dependency = { on: 'massgap_out', note: 'only the mass-gap report uses it' }
 const DB_UNUSED: Dependency = {
   on: ['recon_out', 'shortlist_out', 'fasta_out', 'search_config_out', 'alkylation_out'],
   note: 'nothing places tags on the database: turn on the placements, the shortlist or the alkylation report'
@@ -167,7 +165,7 @@ const CHARGES_TRIED: Dependency = {
 const SEARCH_OFF: Dependency = { on: 'search_config_out', note: 'no search configuration is written' }
 const CENSUS_OFF: Dependency = { on: 'census', note: 'no identifiability table is written' }
 const IDS_OFF: Dependency = { on: 'census_ids', note: 'only used with an identification file' }
-const ALKYLATION_OFF: Dependency = { on: ['alkylation_out', 'alkylation_tags_out'], note: 'no alkylation report is written' }
+const ALKYLATION_OFF: Dependency = { on: 'alkylation_out', note: 'no alkylation report is written' }
 const DIGEST_OFF: Dependency = { on: 'digest_out', note: 'only the digest report uses it' }
 
 export const PARAM_UI: Record<string, ParamUi> = {
@@ -278,18 +276,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Tagging, advanced',
     help: {
       text: 'With 1, a tag may cross one missing peak: two peaks whose distance is the mass of two residues are joined, and both residue orders are written as separate tags. 0 turns this off.',
-      tip: 'Leave it at 1; it lets a tag continue past a fragment that was not measured. Spectra tagged in Da get gapped tags only while Gaps at a Da tolerance is on.'
-    }
-  },
-  gaps_da: {
-    // 1.16.6 (PREREG-gaps-da held-out PASS): off by default. Not in ALWAYS_SENT,
-    // so a run names it only when it is on.
-    section: 'Tagging, advanced',
-    label: 'Gaps at a Da tolerance',
-    depends: [{ on: 'gaps', note: 'only applies when tags may cross a gap' }],
-    help: {
-      text: 'Whether spectra tagged with a tolerance in Da (ion-trap spectra while Tolerance by analyser is on, or every spectrum when the fragment tolerance is in Da) may have gapped tags. Off, the default, tags them without gaps; spectra tagged in ppm keep the Gaps setting. Without gaps such a spectrum has fewer candidate tags, so its E-values are lower than with earlier versions and more of them pass a fixed E-value cutoff.',
-      tip: 'Leave it off: at 0.5 Da almost every pair of peaks fits some pair of residues, so gaps took half the run time, and on 1,080 held-out ion-trap runs the tags agreed with the database search as often or slightly more often without them. On gives the tags and E-values of earlier versions.'
+      tip: 'Leave it at 1; it lets a tag continue past a fragment that was not measured. Spectra tagged in Da get no gapped tags.'
     }
   },
   gap_groups: {
@@ -300,7 +287,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     depends: [{ on: 'gaps', note: 'only applies when tags may cross a gap' }],
     help: {
       text: 'A gap is spelled with at most 8 residue pairs. When the window holds more, off can keep one of two pairs of the same mass (AD) and drop the other (GE), although the spectrum cannot tell them apart. On keeps both, so a gap may carry up to 10 spellings.',
-      tip: 'Matters only for wide gap windows: Gaps at a Da tolerance on, or high-m/z fragments of charge 2 or more. Off gives the tags of earlier versions (experimental).'
+      tip: 'Matters only for wide gap windows, as for high-m/z fragments of charge 2 or more. Off gives the tags of earlier versions (experimental).'
     }
   },
   gap_penalty: {
@@ -352,32 +339,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       // and the README say it (a score that ranks tags, no calibrated count).
       text: "The E-value is FASTag's score for a tag: lower is better, and it ranks tags; it is not a calibrated count of chance tags and not an error rate. Tags with an E-value above this cutoff are not written (for a gapped tag the value before the gap penalty counts). 0 turns the cutoff off.",
       tip: '20 is the default. Lower it, for example to 1, to keep only the stronger tags.'
-    }
-  },
-  diversity: {
-    section: 'Tagging, advanced',
-    override: {
-      description:
-        'When a spectrum has more candidate tags than max_tags allows, prefer tags that read different peaks over near-copies of a tag already kept. The number of tags kept stays the same.'
-    },
-    help: {
-      text: 'When a spectrum has more tags than "Tags per spectrum" allows, prefer tags that read other peaks over near-copies of a tag already kept. The number of tags and the best tag stay the same.',
-      tip: 'Try it for spectra that hold two peptides at once (common in TMT runs).'
-    }
-  },
-  tmt_pseudo_filter: {
-    section: 'Isobaric reporters',
-    experimental: true,
-    help: {
-      text: 'Experimental TMT6/10 filter for tags whose terminal G or A step is consistent with label fragmentation. Terminal K alone never triggers rejection. Auto first checks a sample for both N-terminal and lysine TMT evidence and abstains on conflicting label evidence. Off is the default; on is for known TMT6/10 input.'
-    }
-  },
-  tmt_reporter_filter: {
-    section: 'Isobaric reporters',
-    experimental: true,
-    help: {
-      text: 'Also reject b/y tags whose low end is a singly charged TMT6/10 reporter ion. Needs the TMT pseudo-tag filter on, or auto when auto detects TMT labelling.',
-      cliCovered: true
     }
   },
 
@@ -451,18 +412,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'genus is the default and the finest level the reference supports; species names are not reliable.'
     }
   },
-  species_evidence: {
-    section: 'Species, advanced',
-    depends: [SPECIES_OFF],
-    override: {
-      description:
-        "Which tags of a spectrum count as evidence for a taxon: 'best' = only its best tag that matches the reference; 'all' = every reported tag (the behaviour before 1.10)."
-    },
-    help: {
-      text: 'Which tags of a spectrum make it count for an organism. "best": only its best tag that is found in the reference. "all": every reported tag.',
-      tip: 'Keep "best"; with "all", wrong tags add organisms they hit by chance.'
-    }
-  },
   species_min_len: {
     section: 'Species, advanced',
     depends: [SPECIES_OFF],
@@ -486,24 +435,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
     help: {
       text: 'Subtract the evidence an organism collects only because it shares protein sequence with a stronger one. Adds an Adjusted column to the Species tab.',
       tip: 'Try it on high-resolution data when close relatives are in the reference. Leave it off for ion-trap data and when rare organisms matter: it can remove real ones.'
-    }
-  },
-  species_max_kmer_share: {
-    section: 'Species, advanced',
-    label: 'Maximum taxon share of a k-mer',
-    depends: [SPECIES_OFF],
-    help: {
-      text: 'Ignore protein pieces found in more than this share of the organisms in the reference, since they cannot tell organisms apart. 1 keeps all.',
-      tip: 'Leave it at 1; on test data it changed nothing.'
-    }
-  },
-  species_min_margin: {
-    section: 'Species, advanced',
-    label: 'Minimum lead over runner-up taxon',
-    depends: [SPECIES_OFF],
-    help: {
-      text: 'Ignore a tag unless its best organisms hold a clearly larger share of its pieces than the next organism, by at least this margin. 0 keeps all.',
-      tip: 'Leave it at 0; on test data it changed nothing.'
     }
   },
   species_out: {
@@ -585,43 +516,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
     help: {
       text: 'A table of protease models of your own, replacing the shipped ones (Trypsin, Lys-C, Arg-C, Glu-C, Chymotrypsin, Asp-N, Lys-N and unspecific). Its columns: model, class, end, residue, freq.',
       tip: 'Needed only for other models, such as HLA ligands or the proteasome.'
-    }
-  },
-  digest_tag_min: {
-    section: 'Digest and labels',
-    depends: [{ on: 'digest_out', note: 'only the digest report uses it' }],
-    help: {
-      text: 'How many C-terminal tag ends a protease call needs. The N-terminal ends are used only when there are as many of them.',
-      tip: '100 is the default.'
-    }
-  },
-  digest_window: {
-    section: 'Digest and labels',
-    depends: [
-      { on: ['digest_out', 'label_out', 'qc_out'], note: 'none of the digest, label or Run QC reports is written' }
-    ],
-    help: {
-      text: 'How close the mass at a tag end must be to a residue or label mass to count.',
-      tip: '0.008 Da is the default.'
-    }
-  },
-  digest_background_share: {
-    // Declared 0..1, but at 1 every protease model is the background, so all tie.
-    section: 'Digest and labels',
-    belowMax: true,
-    depends: [{ on: 'digest_out', note: 'only the digest report uses it' }],
-    help: {
-      text: 'How much of the background residue composition is mixed into every protease model, so that an unexpected residue does not rule a model out. Must be below 1.',
-      tip: '0.05 is the default.'
-    }
-  },
-  digest_silac_min: {
-    section: 'Digest and labels',
-    label: 'Heavy-label check: minimum K and R ends',
-    depends: [{ on: 'label_out', note: 'only the label report uses it' }],
-    help: {
-      text: 'How many K and how many R tag ends the label report needs before it judges the heavy SILAC shares.',
-      tip: '50 is the default.'
     }
   },
 
@@ -726,82 +620,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
     help: {
       text: 'Write the mass-gap report: the leftover masses, cysteine alkylation counts, frequent gaps explained as combinations of known modifications, and SILAC labels among them. Shown in the Digest tab.',
       tip: 'To see the cysteine alkylation, run it without fixed modifications.'
-    }
-  },
-  massgap_window: {
-    section: 'Mass-gap report',
-    label: 'Gap window (ppm runs)',
-    depends: [RECON_OFF, MASSGAP_OFF],
-    help: {
-      text: 'How close a leftover mass must be to a modification mass, on runs with a ppm tolerance.',
-      tip: '0.02 Da is the default.'
-    }
-  },
-  massgap_window_da: {
-    section: 'Mass-gap report',
-    label: 'Gap window (Da runs)',
-    depends: [RECON_OFF, MASSGAP_OFF],
-    help: {
-      text: 'The same window on runs with a Da tolerance.',
-      tip: '0.5 Da is the default.'
-    }
-  },
-  massgap_min_spectra: {
-    section: 'Mass-gap report',
-    depends: [RECON_OFF, MASSGAP_OFF],
-    help: {
-      text: 'How many spectra a mass-gap peak needs.',
-      tip: '20 is the default; the share below can ask for more.'
-    }
-  },
-  massgap_min_share: {
-    section: 'Mass-gap report',
-    depends: [RECON_OFF, MASSGAP_OFF],
-    help: {
-      text: 'The share of placed spectra a mass-gap peak needs.',
-      tip: '0.005 is the default.'
-    }
-  },
-  massgap_min_bin: {
-    section: 'Mass-gap report',
-    depends: [RECON_OFF, MASSGAP_OFF],
-    help: {
-      text: 'How many spectra a histogram row needs to take part in the peaks.',
-      tip: '2 is the default.'
-    }
-  },
-  massgap_max_mods: {
-    section: 'Mass-gap report',
-    depends: [RECON_OFF, MASSGAP_OFF],
-    help: {
-      text: 'How many modifications may be combined to explain one gap (1 to 4).',
-      tip: '3 is the default.'
-    }
-  },
-  massgap_top: {
-    section: 'Mass-gap report',
-    depends: [RECON_OFF, MASSGAP_OFF],
-    help: {
-      text: 'How many modifications are listed as the most frequent.',
-      tip: '5 is the default.'
-    }
-  },
-  massgap_silac_share: {
-    section: 'Mass-gap report',
-    label: 'SILAC: minimum share of shifted spectra',
-    depends: [RECON_OFF, MASSGAP_OFF],
-    help: {
-      text: 'The share of shifted spectra a SILAC label needs to count; a SILAC call needs two of Lys4, Arg6, Lys8 and Arg10 to reach it.',
-      tip: '0.08 is the default.'
-    }
-  },
-  massgap_silac_min: {
-    section: 'Mass-gap report',
-    label: 'SILAC: minimum shifted spectra',
-    depends: [RECON_OFF, MASSGAP_OFF],
-    help: {
-      text: 'How many shifted spectra a SILAC call needs.',
-      tip: '500 is the default.'
     }
   },
 
@@ -981,31 +799,10 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Lets the alkylation call from the tags name Carbamidomethyl or Propionamide without a database: their readings above a budget, set by the unmodified-cysteine votes, count. Experimental and opt-in; its preregistered held-out test passed (47 of 49 calls right), it is not a default.'
     }
   },
-  alkylation_resolved_alias: {
-    // Wave 2026-12-02 phase 2: command-line research options of the database-free alkylation call.
-    hidden: 'experimental, opt-in command-line option of the database-free alkylation call',
-    help: {
-      text: 'Lets a Nethylmaleimide vote count when the spectrum holds the NEM immonium ion and not the internal ion of the residue pair that could read the same edge. Experimental and opt-in; its held-out test was inconclusive (too few public NEM runs).'
-    }
-  },
   alkylation_immonium_gate: {
     hidden: 'experimental, opt-in command-line option of the database-free alkylation call',
     help: {
       text: 'A reagent call from the tags needs this share of its spectra, among those that could show it, to show the immonium ion of the reagent. Experimental and opt-in; on held-out data it lost no right call.'
-    }
-  },
-  alkylation_min_share: {
-    section: 'Alkylation',
-    depends: [ALKYLATION_OFF],
-    help: {
-      text: 'Which share of the votes (or of the placed spectra, from a database) the alkylation call needs.'
-    }
-  },
-  alkylation_min_spectra: {
-    section: 'Alkylation',
-    depends: [ALKYLATION_OFF],
-    help: {
-      text: 'How many spectra the alkylation call needs: votes from the tags, or placed spectra from a database.'
     }
   },
   alkylation_out: {
@@ -1030,29 +827,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
     ],
     help: {
       text: 'The database the alkylation report places peptides with one cysteine on, as a check of its call from the tags. auto (the default): the Protein database or the Filter database when one is given, else none (the call from the tags alone). Or human, mouse, yeast or ecoli for the UniProt reference proteomes shipped with FASTag (reviewed entries; the release is in the report), or a FASTA file (.gz allowed). Tags place on the shipped proteomes from 8 residues (human, mouse) or 7 (yeast, E. coli) (or Shortest tag placed, when set above 0), so tag length + 2 × Extension must reach that: at tag length 3, Extension 3 for human or mouse, 2 for yeast or E. coli; otherwise no tag places and there is no call (reason tags_too_short). A FASTA file, here or as Protein database, is indexed with a minimum length that grows with its size (8 for a human-sized one, 4 for a few proteins). Shortest tag placed sets that length; it is in Advanced, group “Placement, advanced”, which is under Other analyses in every workflow but Mass-shift survey. Extension is not raised for a FASTA file, and a run on it that places nothing gives no tags_too_short reason.'
-    }
-  },
-  alkylation_tags_out: {
-    section: 'Alkylation',
-    experimental: true,
-    help: {
-      text: 'Write a report of which reagent alkylated the cysteines, or none, without a database: every spectrum is tagged a second time with unmodified and alkylated cysteine as alternatives, and the cysteine forms inside the best tags vote. Experimental: its held-out test passed at the margin (40 of 57 runs called, 37 right); unalkylated runs are rarely called. Use it with tag extension; without it few spectra vote.'
-    }
-  },
-  alkylation_window: {
-    section: 'Alkylation',
-    // FASTag.cpp alk_place: read only when the report places on a database.
-    depends: [
-      { on: 'alkylation_out', note: 'only the alkylation report uses it' },
-      {
-        on: ['recon_fasta', 'fasta', 'recon_out', 'shortlist_out', 'fasta_out', 'search_config_out', 'alkylation_proteome'],
-        when: { alkylation_proteome: { isNot: ['auto'] } },
-        say: 'a protein database or a named proteome',
-        note: 'without a database the call is read off the tags; the window is for placements'
-      }
-    ],
-    help: {
-      text: 'The mass window around each cysteine form for the placements of the alkylation report (only with a database). 0 means 0.02 Da on a ppm run and 0.5 Da on a Da run.'
     }
   },
   census: {
@@ -1100,30 +874,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'An accounting of the mass-shift survey: how many MS2 spectra reach each step, with sum checks.'
     }
   },
-  delta_group: {
-    section: 'Mass-shift survey, advanced',
-    experimental: true,
-    depends: [DELTA_OFF],
-    help: {
-      text: 'How wide one row of the mass-shift survey may be, in Da: neighbouring bins within this distance of the most populated one form one row.'
-    }
-  },
-  delta_isobar_tolerance: {
-    section: 'Mass-shift survey, advanced',
-    experimental: true,
-    depends: [DELTA_OFF],
-    help: {
-      text: 'How close two explanations of a mass shift must be to be listed as exact isobars (oxidation and Ala to Ser, for example).'
-    }
-  },
-  delta_isotope_flank: {
-    section: 'Mass-shift survey, advanced',
-    experimental: true,
-    depends: [DELTA_OFF],
-    help: {
-      text: 'Which survey rows may be called an isotope error: only rows whose gaps mostly sit on the precursor-derived side, or any row.'
-    }
-  },
   delta_loc_min_evidence: {
     section: 'Mass-shift survey, advanced',
     experimental: true,
@@ -1148,30 +898,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Repeat the localization on peaks moved by this many m/z units, to see how often a site is found by chance.'
     }
   },
-  delta_name_tolerance: {
-    section: 'Mass-shift survey, advanced',
-    unit: 'delta_name_tolerance_unit',
-    experimental: true,
-    depends: [DELTA_OFF],
-    help: {
-      text: 'How close a mass shift must be to a Unimod or PSI-MOD entry to be named after it.'
-    }
-  },
-  delta_name_tolerance_unit: {
-    section: 'Mass-shift survey, advanced',
-    experimental: true,
-    help: {
-      text: 'The unit of the naming tolerance: ppm of the median peptide mass, or Da.'
-    }
-  },
-  delta_select: {
-    section: 'Mass-shift survey, advanced',
-    experimental: true,
-    depends: [DELTA_OFF],
-    help: {
-      text: 'Which placement of a spectrum the survey counts: the one with the smallest shift of its best tag, or the one most of its tags agree on.'
-    }
-  },
   delta_spectra_out: {
     section: 'Mass-shift survey',
     experimental: true,
@@ -1187,28 +913,16 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'A run QC report: spectra per MS level and analyser, resolution, precursor charges, isobaric reporters, tag yield and redundancy.'
     }
   },
-  qc_psm_estimate: {
-    section: 'Run QC',
-    experimental: true,
-    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
-    help: {
-      text: 'Also estimate how many MS2 a database search would identify, from the tag yield and a development calibration per analyser class (FTMS, ITMS, timsTOF), with a 90 % interval. Not validated yet: a planning figure, not a count of identifications.'
-    }
-  },
-  qc_psm_estimate_v2: {
-    section: 'Run QC',
-    experimental: true,
-    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
-    help: {
-      text: 'The PSM estimate v2 instead: near-empty MS2 (fewer than 15 peaks) count as unidentifiable, and for a run whose tag yield lies far below its analyser class\'s development range (no fragment signal) the number is withheld. Not validated: the level does not carry over between labs, so compare runs of one lab and instrument, or anchor it with a calibration table of your own.'
-    }
-  },
   qc_psm_calibration: {
     section: 'Run QC',
     experimental: true,
-    depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
+    // The CLI warns and ignores it with an .mzQC report (TSV only).
+    depends: [
+      { on: 'qc_out', note: 'only the QC report holds the estimate' },
+      { on: 'qc_out', replaced: true, when: { qc_out: { endsWith: ['.mzqc'] } }, say: 'QC report saved as .tsv', note: 'an .mzQC report holds no PSM estimate' }
+    ],
     help: {
-      text: 'A calibration table of your own for the PSM estimate, made by tools/psm_anchor.py from a few runs of the same lab and instrument that a search engine identified. It replaces the shipped calibration, whose level does not carry over between labs.'
+      text: 'Estimates how many MS2 spectra a search would identify, from a calibration table of your own, made by tools/psm_anchor.py from a few runs of the same lab and instrument that a search engine identified. FASTag ships no calibration: a level does not carry over between labs. TSV QC reports only.'
     }
   },
   // 1.20.1 (G14): a CLI provenance file; the app keeps its own History record.
@@ -1216,22 +930,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
     hidden: '1.20.1 option, not in the form (the app records each run in History)',
     help: {
       text: 'Write the parameters a run used as an INI file that FASTag can read back.'
-    }
-  },
-  recon_sub_tolerance: {
-    section: 'Placement, advanced',
-    unit: 'recon_sub_tolerance_unit',
-    experimental: true,
-    depends: [RECON_OFF],
-    help: {
-      text: 'How close a leftover mass must be to an amino-acid substitution to be read as one.'
-    }
-  },
-  recon_sub_tolerance_unit: {
-    section: 'Placement, advanced',
-    experimental: true,
-    help: {
-      text: 'The unit of the substitution tolerance: ppm of the flanking mass, or Da.'
     }
   },
   census_ids_accept: {
@@ -1278,13 +976,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'The E-value at or below which an unidentified spectrum with a tag is marked for a second look in the census. It is a threshold, not a quality call.'
     }
   },
-  charge_infer_margin: {
-    section: 'Charge and ions',
-    depends: [CHARGES_TRIED],
-    help: {
-      text: 'By how much the supported charge must beat the next one to be tagged alone; when the two are closer, both are tagged.'
-    }
-  },
   charge_max: {
     section: 'Charge and ions',
     depends: [CHARGES_TRIED],
@@ -1296,7 +987,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Charge and ions',
     depends: [CHARGES_TRIED],
     help: {
-      text: 'The lowest charge tried for a precursor without a charge, when it is not tagged as 2+ (each possible charge, or the one its fragment pairs support best). 1 lets the best-supported choice test 1+ too.'
+      text: 'The lowest charge tried for a precursor without a charge, when it is not tagged as 2+, and by the charge check. 1 lets the charge check test 1+ too.'
     }
   },
   check_header_charge: {
@@ -1306,39 +997,12 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: "Checks the precursor charge the file gives. It is checked against the isotope spacing of the precursor in the preceding MS1 scan and against its fragment pairs: off, warn (report disagreements only) or both (tag a disagreeing spectrum under the file's charge and under the charge the check found). Experimental."
     }
   },
-  check_header_margin: {
-    section: 'Sampling and checks',
-    depends: [HEADER_CHECK_OFF],
-    experimental: true,
-    help: {
-      text: 'By how much the supported charge must beat the given charge before the header charge check calls a disagreement.'
-    }
-  },
   check_header_out: {
     section: 'Sampling and checks',
     depends: [HEADER_CHECK_OFF],
     experimental: true,
     help: {
       text: 'Where the header charge check writes one row per spectrum with a given charge: the given charge, the supported charge, the evidence and the verdict.'
-    }
-  },
-  complement_midp: {
-    section: 'Complement pairs',
-    help: {
-      text: 'Score tags with no or one complement pair with the mid-p variant of the complement test.'
-    }
-  },
-  complement_probe: {
-    section: 'Complement pairs',
-    experimental: true,
-    help: {
-      text: 'How many MS2 spectra the auto complement window is measured on (experimental).'
-    }
-  },
-  complement_rule: {
-    section: 'Complement pairs',
-    help: {
-      text: 'Which fragment pairs count as complements when tags are scored: pairs at the same charge (the default), pairs that share the precursor charge, or either.'
     }
   },
   complement_tol_factor: {
@@ -1360,60 +1024,12 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'Auto is validated: its third held-out test passed (+3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF); the first, with an earlier estimator, failed, and the second was inconclusive.'
     }
   },
-  digest_calibration: {
-    section: 'Digest and labels',
-    depends: [DIGEST_OFF],
-    help: {
-      text: 'A file that calibrates the confidence of the digest call. By default the shipped one.'
-    }
-  },
-  digest_detection: {
-    section: 'Digest and labels',
-    depends: [DIGEST_OFF],
-    help: {
-      text: 'Apply per-instrument weights in the digest report, which also gives a call on timsTOF runs. Not validated on held-out data.'
-    }
-  },
-  digest_flank2: {
-    section: 'Digest and labels',
-    depends: [DIGEST_OFF],
-    help: {
-      text: 'Let the digest report also use the two residues before each cut when the one-residue counts are too few. Not validated on held-out data.'
-    }
-  },
-  digest_min_confidence: {
-    section: 'Digest and labels',
-    depends: [DIGEST_OFF],
-    help: {
-      text: 'Give no digest call when its calibrated confidence is below this value. 0 turns it off.'
-    }
-  },
   digest_quality: {
     section: 'Digest and labels',
     experimental: true,
     depends: [DIGEST_OFF],
     help: {
       text: 'Add missed-cleavage and non-specific-end measurements for one enzyme (or the call: auto) to the digest report. Experimental.'
-    }
-  },
-  digest_models_version: {
-    section: 'Digest and labels',
-    // FASTag.cpp: a custom -digest_models file decides the model table, but
-    // v2 still loads its calibration and writes the v2 rows (p_correct), so
-    // the value is sent with a models file too.
-    depends: [DIGEST_OFF],
-    help: {
-      text: 'Which protease models the digest report uses: the shipped ones (as in 1.11) or v2, which adds detection, LysargiNase and Asp-N (ammonium bicarbonate) rows and a pooled specificity. Version v2 is not validated on held-out data.',
-      cliCovered: true,
-      tip: "With a custom models file the file's models are used as given (the log says v2 is ignored for the table); v2 still loads the calibration and adds the p_correct rows."
-    }
-  },
-  // 1.17 silac2: CLI only until its preregistered held-out test; the
-  // Digest tab does not read the format-2 rows.
-  label_format: {
-    hidden: 'experimental label report format for the command line only (not validated on held-out data)',
-    help: {
-      text: 'Format 2 adds the tag-end routes, their dipeptide aliases and one call per SILAC label to the label report; format 3 adds SILAC pairs found in MS1 at the MS2 precursors; format 4 also infers missing precursor charges from MS1 and sets heavy-proline pairs apart from Arg6. Experimental; the app writes format 1.'
     }
   },
   dump_spectrum: {
@@ -1670,20 +1286,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'The decision settings are provisional. These calls and their decoy q-values are not calibrated error guarantees; not detected never proves biological absence.'
     }
   },
-  species_call_decoys: {
-    section: 'Species, advanced',
-    depends: [SPECIES_OFF, CALL_OFF],
-    help: {
-      text: 'How many decoy tags are made for each tag when organisms are called.'
-    }
-  },
-  species_call_min_units: {
-    section: 'Species, advanced',
-    depends: [SPECIES_OFF, CALL_OFF],
-    help: {
-      text: 'Fewer spectra with organism evidence than this give no call for the whole run.'
-    }
-  },
   species_call_params: {
     section: 'Species, advanced',
     depends: [SPECIES_OFF, CALL_OFF],
@@ -1699,17 +1301,10 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'The optional decoy-based calls and decoy q-values remain experimental and uncalibrated.'
     }
   },
-  species_pi0: {
-    section: 'Species, advanced',
-    depends: [SPECIES_OFF, CALL_OFF],
-    help: {
-      text: 'The share of absent organisms assumed for the q-values of the organism call. 1 is the standard (Benjamini-Hochberg) correction; 0 estimates the share from the run (Storey).'
-    }
-  },
   unknown_charge: {
     section: 'Charge and ions',
     help: {
-      text: 'How a precursor whose charge the file does not give is tagged: as 2+ (the default, as before 1.12), at each possible charge, or at the charge its fragment pairs support best. A charge given in the file is never replaced (the experimental header charge check in both mode can add a second charge).'
+      text: 'How a precursor whose charge the file does not give is tagged: as 2+ (the default, as before 1.12) or at each possible charge. A charge given in the file is never replaced (the experimental header charge check in both mode can add a second charge).'
     }
   }
 }

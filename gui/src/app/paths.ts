@@ -47,7 +47,8 @@ export function revealLabel(): string {
 }
 
 // The report options whose files the Digest tab reads: keys of
-// ResolvedOutputs, so a key the backend does not send fails the typecheck.
+// ResolvedOutputs, so a key the backend does not send fails the typecheck
+// (alkylation_tags_out: a run of 1.20 or older, from History).
 export const REPORT_PARAMS = ['digest_out', 'label_out', 'massgap_out', 'alkylation_out', 'alkylation_tags_out', 'check_header_out'] as const satisfies readonly (keyof ResolvedOutputs)[]
 
 // A batch must not write every job's extra outputs to one configured path, or

@@ -35,9 +35,9 @@ import './viewers.css'
 export const LOW_PLACED = 100
 
 /// The gap window when no mass-gap report of the run is at hand (a delta.tsv
-/// opened alone): the wider of the CLI's two defaults, -massgap_window_da
-/// (a Da fragment tolerance; -massgap_window is 0.02 on a ppm run). The
-/// delta file does not record the window, so the view says it assumed it.
+/// opened alone): the wider of the CLI's two windows, 0.5 Da with a Da
+/// fragment tolerance (0.02 on a ppm run; constants since 1.21). The delta
+/// file does not record the window, so the view says it assumed it.
 export const ASSUMED_WINDOW = 0.5
 
 export interface ReconViewProps {

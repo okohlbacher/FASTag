@@ -52,7 +52,7 @@ describe('Import INI', () => {
   it('leaves unknown names, refused values and the app\'s own settings out, and says which', () => {
     let x = item(ini, 'tag_length', 'abc')
     x = item(x, 'extension', '99')
-    x = item(x, 'tmt_pseudo_filter', 'sometimes')
+    x = item(x, 'acquisition_check', 'sometimes')
     x = item(x, 'progress', 'true')
     x = item(x, 'dump_spectrum', 'scan=1')
     x = item(x, 'label_call_min_tags', '150')
@@ -60,7 +60,7 @@ describe('Import INI', () => {
     x = x.replace('<ITEM name="gaps"', '<ITEM name="label_discovery_min" value="3" type="int" /><ITEM name="gaps"')
     const r = iniToValues(parseIni(x), initialValues())
     expect(r.values['tag_length']).toBe(initialValues()['tag_length'])
-    expect(r.invalid.map((i) => i.name).sort()).toEqual(['extension', 'res_conf', 'tag_length', 'tmt_pseudo_filter'])
+    expect(r.invalid.map((i) => i.name).sort()).toEqual(['acquisition_check', 'extension', 'res_conf', 'tag_length'])
     expect(r.unknown).toEqual(['label_discovery_min'])
     // -progress is the app's own on every run: no line; -dump_spectrum is not a form setting.
     expect(r.notInForm).toEqual(['dump_spectrum'])
@@ -71,7 +71,7 @@ describe('Import INI', () => {
       'Not taken, unknown to this FASTag: label_discovery_min.',
       'Not taken: Seed length “abc” (a whole number is required).',
       expect.stringMatching(/^Not taken: Extension “99” \(.+\)\.$/),
-      'Not taken: TMT pseudo-tag filter “sometimes” (not one of off, auto, on).',
+      'Not taken: DIA input “sometimes” (not one of refuse, warn, off).',
       'Not taken, not set in the app: dump_spectrum.'
     ])
   })

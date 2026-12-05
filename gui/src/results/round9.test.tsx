@@ -213,18 +213,15 @@ describe('round 9, 5-7: one rule for every database the alkylation report places
 describe('round 9, 8: the (?) shows the plain text first, and the CLI facts it lacks', () => {
   const cli = (n: string, d: string): ReturnType<typeof popoverTexts> => popoverTexts(d, PARAM_UI[n].help!.text, PARAM_UI[n].help!.tip, PARAM_UI[n].help!.cliCovered)
   it('the plain text first; the CLI line only when it adds something', () => {
-    const v = cli('digest_models_version', "Shipped protease models of digest_out: 'shipped' (1.11) or 'v2' (detection, LysargiNase and Asp-N_ambic rows, pooled specificity; not validated on held-out data)")
-    expect(v.text).toMatch(/^Which protease models/)
+    const v = cli('digest_models', 'A table of protease models (columns model, class, end, residue, freq)')
+    expect(v.text).toMatch(/^A table of protease models of your own/)
     expect(v.cli).toBeUndefined()
+    expect(cli('digest_models', 'Protease models in the Gnomon format').cli).toBe('Protease models in the Gnomon format')
   })
   it('the facts the CLI line held are in the plain text now', () => {
-    expect(PARAM_UI['species_pi0'].help!.text).toMatch(/Storey/)
     expect(PARAM_UI['charge_min'].help!.text).toMatch(/1\+/)
     expect(PARAM_UI['digest_models'].help!.text).toMatch(/model, class, end, residue, freq/)
     expect(PARAM_UI['alkylation_proteome'].help!.text).toMatch(/\.gz/)
-  })
-  it('13: the TMT reporter filter names b/y tags and the TMT6/10 reporter ions', () => {
-    expect(PARAM_UI['tmt_reporter_filter'].help!.text).toBe('Also reject b/y tags whose low end is a singly charged TMT6/10 reporter ion. Needs the TMT pseudo-tag filter on, or auto when auto detects TMT labelling.')
   })
 })
 

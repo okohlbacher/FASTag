@@ -10,7 +10,7 @@
 //
 // TOPP's own advanced="true" flag is not used for this split: it marks the
 // TOPPBase boilerplate (log, debug, force, test, ...) and some FASTag options
-// (digest_*, massgap_*), yet leaves deep internals like
+// (digest_quality, the shortlist ones), yet leaves deep internals like
 // gap_penalty non-advanced. The manifest keeps it as `toppAdvanced`.
 
 import manifest from './params.generated.json'
@@ -79,32 +79,30 @@ const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Common', home: 'common', blurb: 'The fragment tolerance of your analyser and the fixed modifications.', params: ['fragment_tolerance', 'fragment_tolerance_unit', 'fixed_modifications'] },
   { title: 'Tagging', home: 'global', blurb: 'How long the tags are, how good, and how many per spectrum.', params: ['tag_length', 'extension', 'max_evalue', 'max_tags', 'res_conf'] },
   { title: 'Tag columns and files', home: 'export-tags', blurb: 'Extra columns in the tags table, the tags it leaves out, and the spectra that carry tags.', params: ['proforma', 'terminus', 'subsume_tags', 'usi_collection', 'out_spectra'] },
-  { title: 'Tagging, advanced', home: 'global', blurb: 'Several seed lengths, gapped tags, and how near-copies of a tag are ranked.', params: ['tag_lengths', 'extension_da_stop', 'gaps', 'gaps_da', 'gap_groups', 'gap_penalty', 'diversity', 'orientation', 'isobaric_tolerance'] },
+  { title: 'Tagging, advanced', home: 'global', blurb: 'Several seed lengths, gapped tags, and how tags meet a database.', params: ['tag_lengths', 'extension_da_stop', 'gaps', 'gap_groups', 'gap_penalty', 'orientation', 'isobaric_tolerance'] },
   { title: 'Keep only tags found in a database', home: 'global', blurb: 'Write only tags that occur in sequences you supply.', params: ['fasta', 'min_filter_length', 'entrapment_fasta'] },
-  { title: 'Run QC', home: 'run-qc', blurb: 'Counts, resolution, charges, labels and instrument of the run, in one report.', params: ['qc_out', 'qc_psm_estimate', 'qc_psm_estimate_v2', 'qc_psm_calibration'] },
-  { title: 'Sampling and checks', home: 'global', blurb: 'How much of the run is read, the check for raw DIA data, and the check of the precursor charges.', params: ['subsample_fraction', 'acquisition_check', 'subsample_spectra', 'subsample_seed', 'acquisition_probe_spectra', 'check_header_charge', 'check_header_margin', 'check_header_out'] },
+  { title: 'Run QC', home: 'run-qc', blurb: 'Counts, resolution, charges, labels and instrument of the run, in one report.', params: ['qc_out', 'qc_psm_calibration'] },
+  { title: 'Sampling and checks', home: 'global', blurb: 'How much of the run is read, the check for raw DIA data, and the check of the precursor charges.', params: ['subsample_fraction', 'acquisition_check', 'subsample_spectra', 'subsample_seed', 'acquisition_probe_spectra', 'check_header_charge', 'check_header_out'] },
   { title: 'Placement on the database', home: 'mass-shift', blurb: 'Place tags on the proteins of a FASTA and keep the mass left over at each end.', params: ['recon_fasta', 'recon_missed_cleavages', 'recon_out', 'recon_id_out'] },
-  { title: 'Placement, advanced', home: 'mass-shift', blurb: 'A shipped proteome, site localization, the shortest tag placed, and single-residue substitutions.', params: ['recon_proteome', 'recon_localize', 'recon_loc_detail', 'recon_loc_neutral_loss', 'recon_min_length', 'recon_sub_tolerance', 'recon_sub_tolerance_unit'] },
+  { title: 'Placement, advanced', home: 'mass-shift', blurb: 'A shipped proteome, site localization and the shortest tag placed.', params: ['recon_proteome', 'recon_localize', 'recon_loc_detail', 'recon_loc_neutral_loss', 'recon_min_length'] },
   { title: 'Mass-shift survey', home: 'mass-shift', blurb: 'The mass shifts between tag flanks and the database: a frequency table with sites and Unimod names, and the mass shifts by residue.', params: ['delta_out', 'delta_spectra_out', 'delta_counts_out', 'massgap_out'] },
-  { title: 'Mass-shift survey, advanced', home: 'mass-shift', experimental: true, blurb: 'How shifts are grouped, localized and named.', params: ['delta_select', 'delta_group', 'delta_isobar_tolerance', 'delta_isotope_flank', 'delta_loc_model', 'delta_loc_min_evidence', 'delta_loc_null', 'delta_name_tolerance', 'delta_name_tolerance_unit'] },
-  { title: 'Mass-gap report', home: 'mass-shift', blurb: 'Peaks of the mass-gap distribution, explained as Unimod combinations.', params: ['massgap_max_mods', 'massgap_min_bin', 'massgap_min_share', 'massgap_min_spectra', 'massgap_silac_min', 'massgap_silac_share', 'massgap_top', 'massgap_window', 'massgap_window_da'] },
+  { title: 'Mass-shift survey, advanced', home: 'mass-shift', experimental: true, blurb: 'How shifts are localized.', params: ['delta_loc_model', 'delta_loc_min_evidence', 'delta_loc_null'] },
   { title: 'Species', home: 'species', blurb: 'Which taxa the tags point to, from the species index bundled with FASTag.', params: ['species', 'species_out', 'species_rank', 'species_call'] },
-  { title: 'Species, advanced', home: 'species', blurb: 'Which tags count as evidence, and how a taxon is called present.', params: ['species_evidence', 'species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_max_kmer_share', 'species_min_margin', 'species_orientation', 'species_call_decoys', 'species_call_min_units', 'species_call_params', 'species_pi0'] },
+  { title: 'Species, advanced', home: 'species', blurb: 'Which tags count as evidence, and how a taxon is called present.', params: ['species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_orientation', 'species_call_params'] },
   { title: 'Taxonomy', home: 'species', blurb: 'Your own species index and taxonomy. Leave all three empty to use the bundled ones.', params: ['taxdb', 'taxonomy_nodes', 'taxonomy_names'] },
   { title: 'Shortlist', home: 'db-reduction', blurb: 'A ranked protein shortlist, a reduced FASTA and a configuration for your search engine.', params: ['shortlist_out', 'fasta_out', 'search_config_out', 'shortlist_background', 'shortlist_protease', 'search_engine'] },
   { title: 'Shortlist, advanced', home: 'db-reduction', blurb: 'Which placements count, and which proteins are kept.', params: ['shortlist_min_spectra', 'shortlist_top', 'shortlist_parsimony', 'shortlist_specificity', 'shortlist_gapped', 'shortlist_max_evalue', 'shortlist_force', 'shortlist_decoy_affix'] },
   { title: 'Search configuration', home: 'db-reduction', blurb: 'Settings written into the search-engine configuration.', params: ['search_config_template', 'search_decoy_prefix', 'search_isotope_errors', 'search_missed_cleavages', 'search_nterm_acetyl', 'search_precursor_tolerance', 'search_precursor_unit'] },
   { title: 'Identifiability', home: 'triage', blurb: 'One row per MS/MS spectrum, ranked by how identifiable it is, and marked when your search identified it.', params: ['census', 'census_score', 'census_out', 'census_summary_out', 'census_sorted_out', 'census_ids', 'census_ids_fdr', 'census_triage_evalue'] },
   { title: 'Identifiability, advanced', home: 'triage', blurb: 'How the identification file is joined to the spectra, and how residues are counted.', params: ['census_ids_accept', 'census_ids_exact', 'census_mirror_check'] },
-  { title: 'Digest and labels', home: 'characterize', blurb: 'The protease the tags fit and the labels they carry.', params: ['digest_out', 'label_out', 'digest_models', 'digest_models_version', 'digest_calibration', 'digest_detection', 'digest_flank2', 'digest_min_confidence', 'digest_tag_min', 'digest_window', 'digest_background_share', 'digest_silac_min', 'digest_quality'] },
-  { title: 'Alkylation', home: 'characterize', blurb: 'Which reagent alkylated the cysteines, read off the tags; a protein database adds a check.', params: ['alkylation_out', 'alkylation_tags_out', 'alkylation_proteome', 'alkylation_min_share', 'alkylation_min_spectra', 'alkylation_window'] },
+  { title: 'Digest and labels', home: 'characterize', blurb: 'The protease the tags fit and the labels they carry.', params: ['digest_out', 'label_out', 'digest_models', 'digest_quality'] },
+  { title: 'Alkylation', home: 'characterize', blurb: 'Which reagent alkylated the cysteines, read off the tags; a protein database adds a check.', params: ['alkylation_out', 'alkylation_proteome'] },
   { title: 'Glycopeptides', home: 'characterize', blurb: 'Flag spectra that carry oxonium ions.', params: ['glyco', 'glyco_out', 'glyco_min_fraction'] },
   { title: 'Performance', home: 'global', blurb: 'How much of the computer a run may use.', params: ['threads'] },
   { title: 'Fragment tolerance by analyser', home: 'global', blurb: 'Ion-trap spectra of a mixed run (for example Orbitrap MS1, ion-trap MS2) tagged at their own tolerance; the reports use the fragment tolerance.', params: ['tolerance_by_analyzer', 'fragment_tolerance_itms'] },
   { title: 'Peaks', home: 'global', blurb: 'Which peaks of a spectrum survive preprocessing.', params: ['no_deisotope', 'max_peaks', 'peaks_per_window', 'pick_profile'] },
-  { title: 'Charge and ions', home: 'global', blurb: 'The ion series spectra are read as, and the precursor charges tried.', params: ['ion_series', 'ion_series_hybrid', 'unknown_charge', 'charge_min', 'charge_max', 'charge_infer_margin', 'isotope_error'] },
-  { title: 'Complement pairs', home: 'global', blurb: 'How b/y complement pairs are found and scored.', params: ['complement_rule', 'complement_tolerance', 'complement_tolerance_unit', 'complement_tol_factor', 'complement_probe', 'complement_midp'] },
-  { title: 'Isobaric reporters', home: 'global', experimental: true, blurb: 'Filters for TMT-labelled runs.', params: ['tmt_pseudo_filter', 'tmt_reporter_filter'] },
+  { title: 'Charge and ions', home: 'global', blurb: 'The ion series spectra are read as, and the precursor charges tried.', params: ['ion_series', 'ion_series_hybrid', 'unknown_charge', 'charge_min', 'charge_max', 'isotope_error'] },
+  { title: 'Complement pairs', home: 'global', blurb: 'How b/y complement pairs are found.', params: ['complement_tolerance', 'complement_tolerance_unit', 'complement_tol_factor'] },
   { title: 'Modifications', home: 'global', blurb: 'Variable modifications, tagged as alternatives.', params: ['variable_modifications'] }
 ]
 
@@ -118,6 +116,10 @@ export const sectionByTitle = (title: string): Section | undefined => SECTIONS.f
 /// is sent only when it differs from the CLI default, so a command line
 /// stays as short as it was and an option the run does not use is not named.
 ///
+/// The options 1.21 removed (diversity, species_evidence, the digest_*
+/// and massgap_* thresholds, now constants at the old defaults) are not
+/// in it: the CLI refuses their names (exit 6).
+///
 /// recon_min_length and recon_missed_cleavages are not in it although 1.15.3
 /// offered them: the CLI applies the shortlist recipe only to the options
 /// not named on the command line (FASTag.cpp optionGiven_), so naming them
@@ -125,13 +127,10 @@ export const sectionByTitle = (title: string): Section | undefined => SECTIONS.f
 export const ALWAYS_SENT: ReadonlySet<string> = new Set([
   'acquisition_check', 'no_deisotope', 'max_peaks', 'peaks_per_window', 'subsample_spectra', 'subsample_fraction', 'subsample_seed',
   'tag_length', 'tag_lengths', 'fragment_tolerance', 'fragment_tolerance_unit', 'gaps', 'gap_penalty', 'extension', 'max_tags',
-  'max_evalue', 'diversity', 'fasta', 'entrapment_fasta', 'orientation', 'isobaric_tolerance', 'min_filter_length', 'species',
-  'species_rank', 'species_evidence', 'species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_max_kmer_share',
-  'species_min_margin', 'species_out', 'taxdb', 'taxonomy_nodes', 'taxonomy_names', 'glyco', 'glyco_min_fraction', 'glyco_out',
-  'digest_out', 'label_out', 'digest_models', 'digest_tag_min', 'digest_window', 'digest_background_share', 'digest_silac_min',
-  'recon_out', 'recon_fasta', 'recon_localize', 'delta_out', 'recon_id_out',
-  'massgap_out', 'massgap_window', 'massgap_window_da', 'massgap_min_spectra', 'massgap_min_share', 'massgap_min_bin',
-  'massgap_max_mods', 'massgap_top', 'massgap_silac_share', 'massgap_silac_min', 'fixed_modifications', 'variable_modifications',
+  'max_evalue', 'fasta', 'entrapment_fasta', 'orientation', 'isobaric_tolerance', 'min_filter_length', 'species',
+  'species_rank', 'species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_out', 'taxdb', 'taxonomy_nodes',
+  'taxonomy_names', 'glyco', 'glyco_min_fraction', 'glyco_out', 'digest_out', 'label_out', 'digest_models', 'recon_out',
+  'recon_fasta', 'recon_localize', 'delta_out', 'recon_id_out', 'massgap_out', 'fixed_modifications', 'variable_modifications',
   'proforma', 'res_conf', 'usi_collection', 'out_spectra', 'threads'
 ])
 
@@ -371,6 +370,7 @@ export function masterSet(d: Dependency, n: string, values: Record<string, unkno
   const w = d.when?.[n]
   if (!w) return isActive(n, values)
   const v = String(values[n] ?? '').trim() || listText(PARAM_BY_NAME.get(n)?.default ?? '')
+  if (w.endsWith) return w.endsWith.some((e) => v.toLowerCase().endsWith(e))
   return w.is ? w.is.includes(v) : !(w.isNot ?? []).includes(v)
 }
 
@@ -390,7 +390,7 @@ export const unitOf = (name: string): string | undefined => uiOf(name).unit
 export const UNIT_PARAMS = new Set(Object.keys(PARAM_UI).flatMap((n) => (PARAM_UI[n].unit ? [PARAM_UI[n].unit!] : [])))
 
 // Labels in words for options whose CLI name reads as a flag in title case
-// (Species pi0, Massgap min bin). PARAM_UI `label` wins where it is set.
+// (Census ids accept, Species min len). PARAM_UI `label` wins where it is set.
 const LABEL_WORDS: Record<string, string> = {
   min_filter_length: 'Shortest tag matched',
   entrapment_fasta: 'Entrapment database',
@@ -398,41 +398,23 @@ const LABEL_WORDS: Record<string, string> = {
   subsample_seed: 'Random seed',
   acquisition_probe_spectra: 'Spectra read by the DIA check',
   check_header_charge: 'Charge check mode',
-  check_header_margin: 'Charge check margin',
   check_header_out: 'Charge check report',
-  recon_sub_tolerance: 'Substitution tolerance',
   // Units, as the parameter search lists them (M6 of the 1.16.5 UI test:
-  // not "Recon sub tolerance unit").
-  recon_sub_tolerance_unit: 'Substitution tolerance unit',
+  // not "Search precursor unit").
   fragment_tolerance_unit: 'Fragment tolerance unit',
   complement_tolerance_unit: 'Complement tolerance unit',
-  delta_name_tolerance_unit: 'Naming tolerance unit',
   search_precursor_unit: 'Precursor tolerance unit',
   delta_spectra_out: 'Spectra per mass shift',
   delta_counts_out: 'Mass-shift accounting',
-  delta_select: 'Placement counted',
-  delta_group: 'Row width (Da)',
-  delta_isobar_tolerance: 'Isobar tolerance',
-  delta_isotope_flank: 'Isotope-error rows',
   delta_loc_model: 'Localization evidence',
   delta_loc_min_evidence: 'Localization margin',
   delta_loc_null: 'Localization null shift',
-  delta_name_tolerance: 'Naming tolerance',
-  massgap_max_mods: 'Modifications per gap',
-  massgap_min_bin: 'Spectra per histogram row',
-  massgap_min_share: 'Minimum share of a peak',
-  massgap_min_spectra: 'Minimum spectra of a peak',
-  massgap_top: 'Most frequent modifications listed',
   species_out: 'Species report file',
-  species_evidence: 'Tags counted per spectrum',
   species_min_len: 'Shortest tag looked up',
   species_use_gapped: 'Count gapped tags',
   species_deconvolve: 'Subtract shared evidence',
   species_orientation: 'Tag orientation',
-  species_call_decoys: 'Decoys per tag',
-  species_call_min_units: 'Minimum spectra for a call',
   species_call_params: 'Call settings file',
-  species_pi0: 'Share of absent taxa (pi0)',
   taxonomy_nodes: 'Taxonomy tree (nodes.dmp)',
   taxonomy_names: 'Taxonomy names (names.dmp)',
   shortlist_out: 'Protein shortlist',
@@ -457,28 +439,14 @@ const LABEL_WORDS: Record<string, string> = {
   census_sorted_out: 'Spectra ranked by identifiability',
   census_ids_accept: 'Accept hits',
   census_ids_exact: 'Exact spectrum match',
-  qc_psm_estimate: 'PSM estimate (not validated)',
-  qc_psm_estimate_v2: 'PSM estimate v2 (not validated)',
   qc_psm_calibration: 'PSM estimate: own calibration table',
   census_mirror_check: 'Mirror-read check',
   digest_out: 'Digest report',
   label_out: 'Label report',
   digest_models: 'Protease models file',
-  digest_models_version: 'Protease models',
-  digest_calibration: 'Calibration file',
-  digest_detection: 'Per-instrument weights',
-  digest_flank2: 'Use two residues before the cut',
-  digest_min_confidence: 'Minimum call confidence',
-  digest_tag_min: 'Minimum tag ends for a call',
-  digest_window: 'Mass window at tag ends',
-  digest_background_share: 'Background share',
   digest_quality: 'Cleavage quality',
   alkylation_out: 'Alkylation report',
-  alkylation_tags_out: 'Alkylation from tags',
   alkylation_proteome: 'Alkylation proteome',
-  alkylation_min_share: 'Minimum share for a call',
-  alkylation_min_spectra: 'Minimum spectra for a call',
-  alkylation_window: 'Mass window',
   glyco_out: 'Glycopeptide report file',
   glyco_min_fraction: 'Minimum oxonium intensity',
   max_peaks: 'Peaks kept',
@@ -488,15 +456,9 @@ const LABEL_WORDS: Record<string, string> = {
   unknown_charge: 'Precursors without a charge',
   charge_min: 'Lowest charge tried',
   charge_max: 'Highest charge tried',
-  charge_infer_margin: 'Charge margin',
   isotope_error: 'Precursor isotope error',
-  complement_rule: 'Complement pairs',
   complement_tolerance: 'Complement tolerance',
-  complement_tol_factor: 'Complement tolerance factor',
-  complement_probe: 'Spectra for the auto window',
-  complement_midp: 'Mid-p complement test',
-  tmt_pseudo_filter: 'TMT pseudo-tag filter',
-  tmt_reporter_filter: 'TMT reporter filter'
+  complement_tol_factor: 'Complement tolerance factor'
 }
 
 /// The CLI name in words, for the label beside it: tag_length -> Tag length.
@@ -556,10 +518,8 @@ export const BRIEF_HINT: Record<string, string> = {
   max_tags: 'At most this many per spectrum; 0 sets no limit.',
   res_conf: 'Adds a confidence per residue for assembly.',
   tag_lengths: 'Several seed lengths in one pass, in place of Seed length.',
-  diversity: 'Prefers tags from other peaks over near-copies of a kept tag.',
   isobaric_tolerance: 'Lets a residue stand for a pair of the same mass (N for GG).',
   gaps: 'Lets a tag cross one missing peak.',
-  gaps_da: 'Off by default: spectra tagged in Da (ion trap) get no gapped tags.',
   gap_groups: 'Keeps both pairs of the same mass (AD and GE) at a gap.',
   gap_penalty: 'Ranks a gapped tag below an ungapped one of the same E-value.',
   fixed_modifications: 'Modifications every residue of that kind carries.',
@@ -578,7 +538,6 @@ export const BRIEF_HINT: Record<string, string> = {
   acquisition_check: 'What happens to raw DIA input: refuse, warn or no check.',
   acquisition_probe_spectra: 'MS2 spectra the acquisition check reads.',
   check_header_charge: 'Checks the precursor charge the file gives.',
-  check_header_margin: 'How clearly the supported charge must win to disagree.',
   check_header_out: 'One row per spectrum with the charge check’s verdict.',
   // Run QC
   qc_out: 'Spectra, resolution, charges, reporters and tag yield per run.',
@@ -588,20 +547,12 @@ export const BRIEF_HINT: Record<string, string> = {
   recon_localize: 'Pins each leftover mass to one residue, by its fragment peaks.',
   recon_loc_detail: 'Adds each site’s lead, its tied sites and the peptide start.',
   recon_loc_neutral_loss: 'Counts phosphate-loss ions when placing a phosphorylation.',
-  recon_sub_tolerance: 'How close a leftover mass must be to a substitution.',
-  delta_isobar_tolerance: 'How close two explanations of a shift must be to be isobars.',
   delta_loc_min_evidence: 'How much the best site must lead to count as localized.',
   delta_loc_null: 'Repeats the localization on shifted peaks, as a chance check.',
-  delta_name_tolerance: 'How close a shift must be to a Unimod or PSI-MOD entry.',
-  massgap_window: 'How close a leftover mass must be to a modification (ppm runs).',
   // Species
   species: 'Which organisms the tags come from, from the bundled index.',
   species_call: 'Calls each taxon present, no call or not detected.',
   species_deconvolve: 'Removes evidence an organism gets only from a stronger one.',
-  species_max_kmer_share: 'Ignores protein pieces shared by too many organisms.',
-  species_min_margin: 'Ignores a tag whose best organisms do not clearly lead.',
-  species_call_min_units: 'Fewer spectra with organism evidence give no call at all.',
-  species_pi0: 'The share of absent organisms the call’s q-values assume.',
   // Shortlist and search configuration
   shortlist_background: 'Proteins always added to the reduced FASTA (host, contaminants).',
   shortlist_parsimony: 'Drops proteins whose spectra a higher one already has.',
@@ -611,12 +562,6 @@ export const BRIEF_HINT: Record<string, string> = {
   census: 'One row per MS2 spectrum read, tagged or not, and a run summary.',
   census_ids_fdr: 'The q-value a hit needs for its spectrum to count as identified.',
   census_triage_evalue: 'An unidentified spectrum with a tag this good is marked.',
-  // Digest and labels
-  digest_flank2: 'Also uses two residues before each cut when counts are few.',
-  digest_min_confidence: 'No digest call below this calibrated confidence; 0 is off.',
-  digest_window: 'How close a tag-end mass must be to a residue or label mass.',
-  digest_background_share: 'Background composition mixed into every protease model.',
-  digest_silac_min: 'K and R tag ends the label report needs for heavy SILAC.',
   // Alkylation and glycopeptides
   alkylation_proteome: 'Where the alkylation call is checked (auto: the run\'s database or none).',
   glyco: 'Flags spectra with oxonium ions (glycopeptide sugar fragments).',
@@ -624,12 +569,8 @@ export const BRIEF_HINT: Record<string, string> = {
   peaks_per_window: 'Keeps this many of the strongest peaks per 100 Da.',
   charge_min: 'The lowest charge tried for a precursor without a charge.',
   charge_max: 'The highest charge tried for a precursor without a charge.',
-  charge_infer_margin: 'How clearly one charge must win to be tagged alone.',
   isotope_error: 'Also tries precursor masses one or more isotopes lower.',
-  complement_tolerance_unit: 'The complement window: in Da, by fragment tolerance, or auto.',
-  complement_midp: 'Scores tags with few complement pairs by the mid-p test.',
-  tmt_pseudo_filter: 'Filters G/A steps consistent with TMT label fragments.',
-  tmt_reporter_filter: 'Rejects tags anchored on a TMT reporter ion.'
+  complement_tolerance_unit: 'The complement window: in Da, by fragment tolerance, or auto.'
 }
 
 // The words a choice is shown as; the CLI token is what is sent.
@@ -644,7 +585,6 @@ const CHOICE_WORDS: Record<string, string> = {
   'lys-n': 'Lys-N',
   assume2: 'Assume 2+',
   enumerate: 'Try each charge',
-  infer: 'Infer from fragments',
   by: 'b/y ions',
   cz: 'c/z ions',
   ax: 'a/x ions',
@@ -784,7 +724,6 @@ export function invalidBecause(spec: ParamSpec, value: unknown): string | null {
     const positive = uiOf(spec.name).positive === true
     const bad = badNumber(spec.type, s, positive ? undefined : spec.min, spec.max)
     if (bad) return bad
-    if (uiOf(spec.name).belowMax && spec.max !== undefined && Number(s) >= spec.max) return `must be below ${spec.max}`
     if (positive) {
       const n = Number(s)
       if (!(n > 0)) return 'must be greater than 0'
@@ -936,14 +875,6 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
     ['shortlist_out', 'fasta_out', 'search_config_out'].some((n) => isActive(n, values)) && !isActive('recon_fasta', values) && !isActive('fasta', values)
       ? { params: ['recon_fasta', 'shortlist_out', 'fasta'], note: 'The shortlist needs a protein database: choose one in Inputs.', neutral: true }
       : null,
-  // "-tmt_reporter_filter requires -tmt_pseudo_filter auto or on."
-  (values) =>
-    isActive('tmt_reporter_filter', values) && textOf(values, 'tmt_pseudo_filter') === 'off'
-      ? {
-          params: ['tmt_pseudo_filter', 'tmt_reporter_filter'],
-          note: 'The TMT reporter filter needs the TMT pseudo-tag filter on auto or on. Set it to auto or on, or turn the reporter filter off.'
-        }
-      : null,
   // "-census_ids_exact needs every spectrum read: it cannot be combined with subsampling."
   (values) =>
     !inertBecause('census_ids_exact', values) && isActive('census_ids_exact', values) && (isActive('subsample_fraction', values) || isActive('subsample_spectra', values))
@@ -980,22 +911,6 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
           fix: { label: 'Use Da', values: { complement_tolerance_unit: 'Da' } }
         }
       : null
-  },
-  // "-tmt_pseudo_filter auto needs random-access mzML or MGF input".
-  // With the reporter filter on, off alone would raise the reporter-filter
-  // conflict: on, or both filters off, in one click.
-  (values, ctx) => {
-    const mz = mzPeakInputs(ctx)
-    if (!mz.length || textOf(values, 'tmt_pseudo_filter') !== 'auto') return null
-    const reporter = isActive('tmt_reporter_filter', values)
-    return {
-      params: ['tmt_pseudo_filter'],
-      note: `TMT pseudo-tag filter auto needs mzML or MGF input: ${onePass(ctx, mz)}. Choose on for known TMT6/10 input, or off.`,
-      fix: reporter
-        ? { label: 'Use on (known TMT6/10)', values: { tmt_pseudo_filter: 'on' } }
-        : { label: 'Turn the TMT filter off', values: { tmt_pseudo_filter: 'off' } },
-      ...(reporter ? { alt: { label: 'Turn both TMT filters off', values: { tmt_pseudo_filter: 'off', tmt_reporter_filter: false } } } : {})
-    }
   },
   // "-taxdb, -taxonomy_nodes and -taxonomy_names are one set: give all three, or none (to use the bundled taxonomy)."
   (values) => {

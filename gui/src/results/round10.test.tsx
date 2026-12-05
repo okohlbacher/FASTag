@@ -152,9 +152,6 @@ describe('round 10, 11 to 14: help texts', () => {
     expect(text).not.toMatch(/Minimum tag length/)
     expect(TASKS.find((t) => t.id === 'characterize')!.productNotes!['alkylation_out']).toMatch(/\(or Shortest tag placed, when set above 0\)/)
   })
-  it('14: the reporter filter needs auto to detect TMT', () => {
-    expect(PARAM_UI['tmt_reporter_filter'].help!.text).toMatch(/on, or auto when auto detects TMT labelling\.$/)
-  })
 })
 
 describe('round 10, 15: a question is modal', () => {
