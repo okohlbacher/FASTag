@@ -5009,7 +5009,7 @@
    "id": "GUI-W-SPECIES-OUTPUTS",
    "title": "Species: products",
    "tests": [
-    "vitest:setup/plan.test.tsx#a report behind a switch is the switch, and is named beside",
+    "vitest:setup/plan.test.tsx#a report the CLI names is auto, and is named beside the tags table",
     "pw:workflow-tabs.spec.ts#the tabs of its run, in its order"
    ]
   },
@@ -5104,7 +5104,7 @@
    "title": "Triage: products (census wiring)",
    "tests": [
     "pw:setup-1.16.2.spec.ts#database-5: unchecking the ranking takes -census_score out",
-    "vitest:setup/products.test.ts#the ranking takes census_score back; the table keeps census",
+    "vitest:setup/products.test.ts#the ranking takes census_score back; the table stays on",
     "vitest:setup/round2.app.test.tsx#the ranked spectra need the identifiability table"
    ]
   },
