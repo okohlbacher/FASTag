@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 1.20.0 (2026-12-05)
+
+Default output is the same as 1.19.0's, in the CLI and in every app workflow. The new options are opt-in, and no
+held-out test changed a default: `-label_format 4` (SILAC) failed its test; the alkylation alias budget passed its
+test but stays opt-in until the owner decides on a default; `-extension_da_stop on` (ion-trap extension) awaits a
+preregistered held-out test. CI now compares the build's outputs with the 1.19.0 CLI (`score_identity_test`, below),
+and a release is published only after the GUI matrix passed on its tree.
 
 - **`-label_format 4` (experimental, opt-in; #218).** The format-3 SILAC report with three changes: a precursor
   without a stated charge is looked up at charges 2-5 and its MS1 envelope picks the charge; Arg6-window pairs that
@@ -47,6 +53,18 @@
   removed one wrong one. No default changes: all three stay experimental and opt-in. With
   `-alkylation_alias_budget` alone, the diagnostic `immonium.<form>` rows can count fewer readings than in 1.19.0
   (a spectrum now needs a peak below the ion to count as able to show it). doc/ALKYLATION-REPORT.md.
+
+- **CI: score baseline (#241, #244).** ctest's `score_identity_test` now runs in every linux-x64 test job against the
+  pinned 1.19.0 CLI and compares every output at full precision, at 1 and 8 threads; a skip fails the job. Changed
+  option texts (`--help`, CTD, INI) are reported, not failed on. doc/CI.md "Score baseline".
+- **CI: GUI release gate (#242).** A tag is published only after a gui-matrix run passed on the release
+  candidate's tree (macOS, Linux and Windows, against the candidate's own CLI and installer). doc/CI.md.
+- **CI: hardening (#232, #234, #236).** Strict OpenMS release pins, a check of every Mach-O's deployment floor,
+  verified test CLIs and OpenMS cache saves, pinned .NET bytes, no signing passwords on command lines, and the
+  Studio runner's hook stops a refused job.
+- **CI: Studio preflight and release preflight (#238, #239).** `tools/studio-preflight.sh` replays ci.yml's macOS
+  jobs on the Studio over ssh; `tools/release-preflight.sh` checks versions, CHANGELOG, citation, OpenMS pins and
+  the GUI oracle before the candidates are dispatched. The Studio runner now runs at the standard process type.
 
 ## 1.19.0 (2026-12-04)
 
