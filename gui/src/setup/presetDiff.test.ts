@@ -17,6 +17,8 @@ const defaults = initialValues()
 describe('presets as diffs', () => {
   it('an empty field, 20 against 20.0 and a moved report are the same setting', () => {
     expect(sameSetting('tag_length', '', '3')).toBe(true)
+    expect(sameSetting('tag_length', [], ['3'])).toBe(true)
+    expect(sameSetting('tag_length', ['3', '4'], ['3'])).toBe(false)
     expect(sameSetting('fragment_tolerance', '20', '20.0')).toBe(true)
     expect(sameSetting('fragment_tolerance', '20', '0.3')).toBe(false)
     expect(sameSetting('digest_out', '/a/x.digest.tsv', '/b/y.digest.tsv')).toBe(true)
@@ -69,15 +71,15 @@ describe('presets as diffs', () => {
     for (const t of TASKS) for (const n of Object.keys(t.values)) expect(RENDERED).toContain(n)
     expect(TASKS.map((t) => t.label)).toEqual(['Generate tags', 'Run QC', 'Mass-shift survey', 'Species', 'Database reduction', 'Identifiability triage', 'Characterize a run'])
     const c = baseValues('builtin:characterize')
-    expect([c['species'], c['extension'], c['glyco'], c['subsample_fraction'], c['threads']]).toEqual([true, '2', true, '0.0', '0'])
+    expect([c['species'], c['extension'], c['glyco'], c['subsample'], c['threads']]).toEqual([true, '2', true, '', '0'])
     expect(Boolean(c['digest_out']) && Boolean(c['label_out'])).toBe(true)
     // On by default from 1.16: on all spectra its call is read off the tags
     // with no proteome (PXD000001: methylthio, 52 of 69 votes).
     expect(c['alkylation_out']).toBe('alkylation.tsv')
-    expect(baseValues('builtin:export-tags')['res_conf']).toBe(true)
+    expect(baseValues('builtin:export-tags')['columns']).toEqual(['res_conf'])
     expect(baseValues('defaults')).toEqual(defaults)
     expect(originText(LANDING)).toBe('Generate tags')
-    expect(baseValues(baseOf(LANDING))).toEqual({ ...defaults, res_conf: true, threads: '0', extension: '3' })
+    expect(baseValues(baseOf(LANDING))).toEqual({ ...defaults, columns: ['res_conf'], threads: '0', extension: '3' })
     expect(baseOf({ kind: 'preset', name: 'x', base: 'builtin:export-tags' })).toBe('builtin:export-tags')
     expect(taskOf({ kind: 'preset', name: 'x', base: 'builtin:export-tags' })?.id).toBe('export-tags')
     // The ids of earlier versions: Batch QC is Characterize in Batch mode.
@@ -91,15 +93,21 @@ describe('the v1 preset migration', () => {
   const presets = (v1File as { presets: Record<string, Record<string, ParamValue>> }).presets
 
   // Every key kept but the options removed since (removedOptions.ts: the
-  // file is of 1.12, with mzpeak_read_memory and three options 1.21 made
-  // constants, all at their defaults).
+  // file is of 1.12, with mzpeak_read_memory, three options 1.21 made
+  // constants and the options 1.21 merged, all at their defaults but the
+  // seed lengths of Ion trap Café).
   it('a v1 preset applies to exactly the values it held, every key kept', () => {
     expect(Object.keys(presets)).toEqual(['HCD paper', 'Ion trap Café'])
     for (const [name, saved] of Object.entries(presets)) {
       const { values: record, changes } = mapRemoved(saved)
-      expect(Object.keys(saved).filter((k) => !(k in record))).toEqual(['diversity', 'mzpeak_read_memory', 'species_max_kmer_share', 'species_min_margin'])
-      // At the old defaults: dropped without a word.
-      expect(changes.filter((c) => c.reported)).toEqual([])
+      expect(Object.keys(saved).filter((k) => !(k in record)).sort(), name).toEqual(
+        ['diversity', 'mzpeak_read_memory', 'proforma', 'res_conf', 'species_max_kmer_share', 'species_min_margin', 'subsample_fraction', 'subsample_spectra', ...(name === 'Ion trap Café' ? ['tag_lengths'] : [])].sort()
+      )
+      // At the old defaults: dropped without a word. Ion trap Café's
+      // -tag_lengths 5 6 replaced its -tag_length 7 in 1.20, and replaces it
+      // now: said as a rename.
+      expect(changes.filter((c) => c.reported).map((c) => [c.name, c.kind]), name).toEqual(name === 'Ion trap Café' ? [['tag_lengths', 'renamed']] : [])
+      expect(record['tag_length'], name).toEqual(name === 'Ion trap Café' ? ['5', '6'] : ['4'])
       const p = normalizePreset(saved)!
       expect(p.base, name).toBe('defaults')
       expect(p.diff, name).toEqual(record)
@@ -114,14 +122,15 @@ describe('the v1 preset migration', () => {
     const migrated = { v: 2, base: 'defaults', diff: presets['HCD paper'] }
     expect(normalizePreset(migrated)).toEqual({ ...migrated, diff: mapRemoved(presets['HCD paper']).values })
     // The version of the app that saved it is kept; a preset of 1.21 or later is not mapped.
-    const of121 = { v: 2, base: 'defaults', diff: { tag_length: '4' }, appVersion: '1.21.0' }
+    const of121 = { v: 2, base: 'defaults', diff: { tag_length: ['4'] }, appVersion: '1.21.0' }
     expect(normalizePreset(of121)).toEqual(of121)
     expect(normalizePreset({ v: 2, base: 'builtin:characterize', diff: { tag_length: '4', __proto__x: 1 } })?.base).toBe('builtin:characterize')
     expect(normalizePreset({ v: 2, base: 'nonsense', diff: {} })?.base).toBe('defaults')
     expect(normalizePreset(null)).toBeNull()
     expect(normalizePreset('x')).toBeNull()
     expect(normalizePreset(['a'])).toBeNull()
+    // A single -tag_length of a preset of 1.20 is a one-item list.
     const poisoned = JSON.parse('{"__proto__": {"x": 1}, "tag_length": "5"}')
-    expect(normalizePreset(poisoned)?.diff).toEqual({ tag_length: '5' })
+    expect(normalizePreset(poisoned)?.diff).toEqual({ tag_length: ['5'] })
   })
 })

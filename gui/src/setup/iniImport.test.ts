@@ -39,7 +39,8 @@ describe('Import INI', () => {
     x = item(x, 'fragment_tolerance_unit', 'Da')
     x = x.replace(/<LISTITEM value="Carbamidomethyl \(C\)"\/>/, '<LISTITEM value="Propionamide (C)"/><LISTITEM value="TMT6plex (K)"/>')
     const r = iniToValues(parseIni(x), initialValues())
-    expect(r.values['tag_length']).toBe('5')
+    // A single int of an INI of 1.20 or older: -tag_length is a list since 1.21.
+    expect(r.values['tag_length']).toEqual(['5'])
     expect(r.values['species']).toBe(true)
     expect(r.values['fragment_tolerance_unit']).toBe('Da')
     expect(r.values['fixed_modifications']).toEqual(['Propionamide (C)', 'TMT6plex (K)'])
@@ -56,20 +57,20 @@ describe('Import INI', () => {
     x = item(x, 'progress', 'true')
     x = item(x, 'dump_spectrum', 'scan=1')
     x = item(x, 'label_call_min_tags', '150')
-    x = item(x, 'res_conf', 'ture')
+    x = item(x, 'glyco', 'ture')
     x = x.replace('<ITEM name="gaps"', '<ITEM name="label_discovery_min" value="3" type="int" /><ITEM name="gaps"')
     const r = iniToValues(parseIni(x), initialValues())
-    expect(r.values['tag_length']).toBe(initialValues()['tag_length'])
-    expect(r.invalid.map((i) => i.name).sort()).toEqual(['acquisition_check', 'extension', 'res_conf', 'tag_length'])
+    expect(r.values['tag_length']).toEqual(initialValues()['tag_length'])
+    expect(r.invalid.map((i) => i.name).sort()).toEqual(['acquisition_check', 'extension', 'glyco', 'tag_length'])
     expect(r.unknown).toEqual(['label_discovery_min'])
     // -progress is the app's own on every run: no line; -dump_spectrum is not a form setting.
     expect(r.notInForm).toEqual(['dump_spectrum'])
-    r.invalid = r.invalid.filter((i) => i.name !== 'res_conf')
+    r.invalid = r.invalid.filter((i) => i.name !== 'glyco')
     const rep = importReport('x.ini', r)
     expect(rep.notTaken).toEqual([
       removedSummary(r.removed),
       'Not taken, unknown to this FASTag: label_discovery_min.',
-      'Not taken: Seed length “abc” (a whole number is required).',
+      'Not taken: Seed length “abc” (abc: a whole number is required).',
       expect.stringMatching(/^Not taken: Extension “99” \(.+\)\.$/),
       'Not taken: DIA input “sometimes” (not one of refuse, warn, off).',
       'Not taken, not set in the app: dump_spectrum.'
@@ -92,7 +93,9 @@ describe('Import INI', () => {
 </PARAMETERS>`
     const r = iniToValues(parseIni(exported), initialValues())
     expect(r.values['glyco']).toBe(true)
-    expect(r.values['tag_lengths']).toEqual(['4', '5'])
+    // -tag_lengths of 1.20: -tag_length since 1.21.
+    expect(r.values['tag_length']).toEqual(['4', '5'])
+    expect(r.removed.map((c) => [c.name, c.kind])).toEqual([['tag_lengths', 'renamed']])
     expect(r.values['digest_out']).toBe('/d/a & b.digest.tsv')
     const other = iniToValues(parseIni(exported.replace('NODE name="FASTag"', 'NODE name="IDFilter"')), initialValues())
     expect(importReport('f.ini', other).notTaken[0]).toBe('The file is for IDFilter, not FASTag: only the names FASTag knows were read.')
@@ -100,9 +103,9 @@ describe('Import INI', () => {
 
   it('refuses a list for one value and an empty switch (review round 2)', () => {
     let x = ini.replace('<ITEM name="recon_fasta" value=""', '<ITEMLIST name="recon_fasta" type="input-file"><LISTITEM value="/d/h.fasta"/></ITEMLIST><ITEM name="x_unused" value=""')
-    x = item(x, 'res_conf', '')
+    x = item(x, 'glyco', '')
     const r = iniToValues(parseIni(x), initialValues())
-    expect(r.invalid.map((i) => [i.name, i.why])).toEqual(expect.arrayContaining([['recon_fasta', 'a list where one value is expected'], ['res_conf', 'not true or false']]))
+    expect(r.invalid.map((i) => [i.name, i.why])).toEqual(expect.arrayContaining([['recon_fasta', 'a list where one value is expected'], ['glyco', 'not true or false']]))
     expect(r.values['recon_fasta']).toBe('')
   })
 
@@ -113,7 +116,8 @@ describe('Import INI', () => {
     expect(r.invalid.map((i) => i.name)).toContain('out')
     const bad = parsePresetFile(JSON.stringify({ fastagPreset: 1, name: 'N', preset: { v: 2, base: 'defaults', diff: { recon_fasta: 123, tag_length: 4 } } })) as { dropped: string[]; preset: { diff: object } }
     expect(bad.dropped).toEqual(['recon_fasta'])
-    expect(bad.preset.diff).toEqual({ tag_length: '4' })
+    // A number for -tag_length, as a preset of 1.20 held it: a one-item list.
+    expect(bad.preset.diff).toEqual({ tag_length: ['4'] })
   })
 
   it('says why a file is not an INI', () => {
@@ -126,21 +130,21 @@ describe('Import INI', () => {
 
 describe('preset files', () => {
   it('round-trip a preset, and drop names this FASTag does not know or values it refuses', () => {
-    const text = presetFileText('Lab TMT', { v: 2, base: 'builtin:characterize', diff: { tag_length: '4', fixed_modifications: ['TMT6plex (K)'] } })
+    const text = presetFileText('Lab TMT', { v: 2, base: 'builtin:characterize', diff: { tag_length: ['4'], fixed_modifications: ['TMT6plex (K)'] } })
     const back = parsePresetFile(text)
-    expect(back).toEqual({ name: 'Lab TMT', preset: { v: 2, base: 'builtin:characterize', diff: { tag_length: '4', fixed_modifications: ['TMT6plex (K)'] }, appVersion: APP_VERSION }, dropped: [], removed: '' })
+    expect(back).toEqual({ name: 'Lab TMT', preset: { v: 2, base: 'builtin:characterize', diff: { tag_length: ['4'], fixed_modifications: ['TMT6plex (K)'] }, appVersion: APP_VERSION }, dropped: [], removed: '' })
     const odd = JSON.parse(text)
     odd.preset.diff = { ...odd.preset.diff, no_such: '1', extension: '99' }
     expect(parsePresetFile(JSON.stringify(odd))).toMatchObject({ dropped: ['no_such', 'extension'] })
     // Of the wrong type: dropped and said, never coerced (review round 1).
-    odd.preset.diff = { extension: true, fixed_modifications: 'Phospho (S)', res_conf: 1, other: { a: 1 } }
+    odd.preset.diff = { extension: true, fixed_modifications: 'Phospho (S)', glyco: 1, other: { a: 1 } }
     const bad = parsePresetFile(JSON.stringify(odd)) as { dropped: string[]; preset: { diff: object } }
-    expect(bad.dropped.sort()).toEqual(['extension', 'fixed_modifications', 'other', 'res_conf'])
+    expect(bad.dropped.sort()).toEqual(['extension', 'fixed_modifications', 'glyco', 'other'])
     expect(bad.preset.diff).toEqual({})
     expect(parsePresetFile('{"x":1}')).toEqual({ error: 'not a FASTag preset file' })
     // Round 2: a workflow this app does not know; a v1 preset's flat values.
     expect(parsePresetFile(JSON.stringify({ fastagPreset: 1, name: 'N', preset: { v: 2, base: 'builtin:no-such', diff: {} } }))).toEqual({ error: 'the preset is for a workflow this FASTag does not know (builtin:no-such)' })
-    expect(parsePresetFile(JSON.stringify({ fastagPreset: 1, name: 'Old', preset: { tag_length: '5' } }))).toMatchObject({ preset: { diff: { tag_length: '5' } }, dropped: [] })
+    expect(parsePresetFile(JSON.stringify({ fastagPreset: 1, name: 'Old', preset: { tag_length: '5' } }))).toMatchObject({ preset: { diff: { tag_length: ['5'] } }, dropped: [] })
     expect(parsePresetFile('nope')).toEqual({ error: 'not a preset file (not JSON)' })
   })
 })

@@ -8,7 +8,7 @@
 // compatible-kits fallback and the channels come from reporter_observed_*.
 
 import { evidenceText, kitCallOf, reporterChannels, type ReporterChannel } from './calls'
-import { PARAM_BY_NAME, choiceText, humanName } from '../paramLayout'
+import { PARAM_BY_NAME, choiceText, humanName as labelOf } from '../paramLayout'
 import type { ProbeReport } from '../inspector/probe'
 import type { InputCheck } from '../types'
 
@@ -223,6 +223,14 @@ export const prose = (t: string): string =>
     // A whole ISO timestamp as a word: its fraction kept, Z said as UTC.
     .replace(/(^|[\s(])(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2}:\d{2})(\.\d+)?(Z)?(?=$|[\s,;)]|\.(?:\s|$))/g, (_m, pre: string, d: string, h: string, f?: string, z?: string) => `${pre}${d} ${h}${f ?? ''}${z ? ' UTC' : ''}`)
 
+/// Options a report of an older FASTag names that 1.21 merged into one
+/// (-complement_window): their words.
+const OLD_OPTIONS: Record<string, { label: string; type: string; choices?: string[] }> = {
+  complement_tolerance: { label: 'Complement tolerance', type: 'double' },
+  complement_tol_factor: { label: 'Complement tolerance factor', type: 'double' },
+  complement_tolerance_unit: { label: 'Complement tolerance unit', type: 'string', choices: ['Da', 'fragment', 'auto'] }
+}
+
 /// The CLI options a report sentence names, as Settings names them (the
 /// wording rule: no option names in the app's text). A whole CLI sentence
 /// "… under -<option> <value>." reads "<Settings label>: <choice>." (the
@@ -233,7 +241,8 @@ export const prose = (t: string): string =>
 /// and a value is taken only when it is one of the option's choices, so a
 /// file name with a "-word" in it stays as it is.
 export function withoutFlags(t: string): string {
-  const known = (name: string) => PARAM_BY_NAME.get(name)
+  const known = (name: string): { choices?: string[]; type?: string } | undefined => PARAM_BY_NAME.get(name) ?? OLD_OPTIONS[name]
+  const humanName = (name: string): string => OLD_OPTIONS[name]?.label ?? labelOf(name)
   const valueOk = (name: string, v: string): boolean => {
     const spec = known(name) as { choices?: string[]; type?: string } | undefined
     if (!spec) return false

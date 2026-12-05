@@ -497,19 +497,19 @@ mod tests {
     #[test]
     fn items_are_the_argv_of_the_same_request() {
         let a = argv(
-            &on_d(r#"{"in":"/d/a.mzML","out":"/d/a.tags.tsv","params":{"tag_length":"5","species":true,"glyco":false,
-               "fragment_tolerance":"0.3","fragment_tolerance_unit":"Da","tag_lengths":["5","6"],
+            &on_d(r#"{"in":"/d/a.mzML","out":"/d/a.tags.tsv","params":{"tag_length":["5","6"],"species":true,"glyco":false,
+               "fragment_tolerance":"0.3","fragment_tolerance_unit":"Da","columns":["proforma"],"extension":"2",
                "fixed_modifications":[],"digest_out":"a.digest.tsv","threads":"0"}}"#),
         );
         let items = items_from_argv(&a);
         let m = by_name(&items);
         assert_eq!(m.get("in"), Some(&scalar(&abs("/d/a.mzML"))));
         assert_eq!(m.get("out"), Some(&scalar(&abs("/d/a.tags.tsv"))));
-        assert_eq!(m.get("tag_length"), Some(&scalar("5")));
+        assert_eq!(m.get("tag_length"), Some(&IniValue::List(vec!["5".into(), "6".into()])));
         assert_eq!(m.get("species"), Some(&scalar("true")));
         // A switch that is off is not in the argv, so the CLI default (off) stays.
         assert!(!m.contains_key("glyco"));
-        assert_eq!(m.get("tag_lengths"), Some(&IniValue::List(vec!["5".into(), "6".into()])));
+        assert_eq!(m.get("columns"), Some(&IniValue::List(vec!["proforma".into()])));
         // Cleared on purpose: an empty list, not the Carbamidomethyl default.
         assert_eq!(m.get("fixed_modifications"), Some(&IniValue::List(vec![])));
         // A relative report path is the absolute one the run is given.
@@ -518,8 +518,8 @@ mod tests {
         // -progress is the GUI's own; an exported INI leaves it to the CLI.
         assert!(!m.contains_key("progress"));
         let ty = |n: &str| items.iter().find(|i| i.name == n).unwrap().ty;
-        assert_eq!((ty("tag_length"), ty("fragment_tolerance"), ty("in"), ty("digest_out")), ("int", "double", "input-file", "output-file"));
-        assert_eq!((ty("tag_lengths"), ty("fixed_modifications"), ty("species")), ("int", "string", "string"));
+        assert_eq!((ty("extension"), ty("fragment_tolerance"), ty("in"), ty("digest_out")), ("int", "double", "input-file", "output-file"));
+        assert_eq!((ty("tag_length"), ty("fixed_modifications"), ty("species")), ("int", "string", "string"));
     }
 
     #[test]
@@ -715,7 +715,7 @@ mod tests {
                 "params": {
                     "tag_length": "4", "extension": "2", "max_tags": "20",
                     "fragment_tolerance": "0.3", "fragment_tolerance_unit": "Da",
-                    "proforma": true, "res_conf": false,
+                    "columns": ["proforma"],
                     "fixed_modifications": [], "variable_modifications": ["Oxidation (M)"],
                     "digest_out": format!("{stem}.digest.tsv"), "threads": "1", "max_evalue": ""
                 }

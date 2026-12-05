@@ -238,9 +238,17 @@ describe('the parameters a run sends', () => {
   }
   // 1.21: the options of removed-options.tsv are constants at the old
   // defaults, so a run sends the argv of 1.20.0 less their names, and the
-  // same output.
+  // same output. The merged options (C) in their 1.21 spelling, as the app
+  // maps a 1.20 record: -tag_length a list, -columns for -res_conf and
+  // -proforma, -subsample (empty: all spectra) for the two subsample knobs.
   const REMOVED_NAMES = new Set(REMOVED.filter((r) => !r.value).map((r) => r.name))
-  const of121 = (pin: Record<string, unknown>): Record<string, unknown> => Object.fromEntries(Object.entries(pin).filter(([k]) => !REMOVED_NAMES.has(k)))
+  const of121 = (pin: Record<string, unknown>): Record<string, unknown> => {
+    const out: Record<string, unknown> = Object.fromEntries(Object.entries(pin).filter(([k]) => !REMOVED_NAMES.has(k)))
+    out['tag_length'] = [String(pin['tag_length'])]
+    out['columns'] = pin['res_conf'] === true ? ['res_conf'] : []
+    out['subsample'] = ''
+    return out
+  }
   // The CLI stops with exit 6 on a removed name or value: no workflow, at
   // its defaults or in Batch mode, sends one.
   it('no workflow sends a name or value of removed-options.tsv', () => {

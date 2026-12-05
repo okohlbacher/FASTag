@@ -43,9 +43,9 @@ test('a cold start selects Generate tags and reaches all-spectra Tags results in
   const calls = await mockState<RunCall[]>(page, 'runCalls')
   expect(calls).toHaveLength(1)
   const p = calls[0].params
-  expect(p.res_conf).toBe(true)
+  expect(p.columns).toEqual(['res_conf'])
   expect(p.threads).toBe('0')
-  expect([Number(p.subsample_fraction), Number(p.subsample_spectra)]).toEqual([0, 0])
+  expect(p.subsample).toBe('')
   expect([p.species, p.glyco, p.digest_out, p.label_out]).toEqual([false, false, '', ''])
 })
 
@@ -69,7 +69,7 @@ test('Generate tags after Characterize leaves the Species tab for the requested 
   // On by default from 1.16: its call is read off the tags, no proteome.
   expect(String(calls[0].params.alkylation_out)).toMatch(/run01\.alkylation\.tsv$/)
   expect(calls[1].params.alkylation_out ?? '').toBe('')
-  expect(calls[1].params).toMatchObject({ res_conf: true, species: false, digest_out: '', label_out: '' })
+  expect(calls[1].params).toMatchObject({ columns: ['res_conf'], species: false, digest_out: '', label_out: '' })
 
   await goTo(page, 'Setup')
   await setMock(page, 'nextPickResults', '/data/previous.tags.tsv')
@@ -87,7 +87,7 @@ test('Mass-shift survey: without a database only the tags run; a shipped proteom
   // The database sits beside the spectra, in Inputs: one required choice of
   // a FASTA, a shipped proteome or None (feedback 422372a2; C1 of the 1.16.5 UI test).
   await expect(page.locator('#step-2')).toContainText('Protein database')
-  await expect(page.locator('#step-2 #p-recon_proteome')).toBeVisible()
+  await expect(page.locator('#step-2 #p-recon_fasta-shipped')).toBeVisible()
   await expect(page.locator('#step-2 fieldset.db-choice .badge.todo')).toHaveCount(1)
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeDisabled()
   await page.getByRole('radio', { name: 'None: tags only, no mass shifts' }).check()
@@ -98,7 +98,7 @@ test('Mass-shift survey: without a database only the tags run; a shipped proteom
   await expect(page.locator('#out-recon_out')).not.toBeChecked()
   await expect(page.locator('#out-recon_out-d')).toHaveText('needs a protein database')
   await toStep(page, 'Inputs')
-  await page.locator('#p-recon_proteome').selectOption('human')
+  await page.locator('#p-recon_fasta-shipped').selectOption('human')
   await toStep(page, 'Outputs & run')
   await expect(page.locator('#out-recon_out')).toBeChecked()
   await expect(page.locator('#out-recon_out')).toBeDisabled()
@@ -107,7 +107,7 @@ test('Mass-shift survey: without a database only the tags run; a shipped proteom
   await expect(page.locator('.plan-line')).not.toContainText('no protein database')
   await toStep(page, 'Inputs')
   await page.getByRole('radio', { name: 'Your FASTA' }).check()
-  await expect(page.locator('#p-recon_proteome')).toHaveValue('')
+  await expect(page.locator('#p-recon_fasta-shipped')).toHaveValue('')
   await page.locator('#p-recon_fasta').fill('/data/human.fasta')
   await toStep(page, 'Outputs & run')
   await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeEnabled()
@@ -128,11 +128,11 @@ test('the workflow row counts what differs, and Reset takes it back', async ({ p
   await toStep(page, 'Settings')
   await expect(page.locator('.origin-name')).toHaveText('Characterize a run')
   // Spectra to read is a select: All spectra, 10 %, 25 %, Custom.
-  await page.locator('#p-subsample_fraction').selectOption({ label: '25 %' })
+  await page.locator('#p-subsample').selectOption({ label: '25 %' })
   await expect(page.locator('.origin-name')).toContainText('(modified)')
   await page.getByRole('button', { name: 'Reset to Characterize a run' }).click()
   // All spectra from 1.16.
-  await expect(page.locator('#p-subsample_fraction')).toHaveValue('0')
+  await expect(page.locator('#p-subsample')).toHaveValue('')
   await expect(page.locator('.origin-name')).toHaveText('Characterize a run')
 })
 

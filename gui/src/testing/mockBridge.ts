@@ -465,7 +465,7 @@ export function installMockBridge(): MockBridge {
       fromEnv: false
     },
     dataStatusCalls: 0,
-    cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_proteome', 'gaps'], ok: true, detail: '7 options' },
+    cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_fasta', 'gaps'], ok: true, detail: '7 options' },
     probeOutputs: {},
     probeCalls: [],
     holdProbes: false,

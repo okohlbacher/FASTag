@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dis
 import type { LogLine, ResolvedOutputs, RunRecord, RunResult, SpeciesReport, InputCheck } from '../types'
 import { recordOutputs } from '../shell/HistoryView'
 import { newJobId, runJob, type Job as RunJob, type JobAction } from '../runJob'
-import { conflicts, inertBecause, isChanged, PARAM_BY_NAME, RENDERED, sentValues } from '../paramLayout'
+import { conflicts, inertBecause, isChanged, isInputPath, PARAM_BY_NAME, RENDERED, sentValues } from '../paramLayout'
 import { cliText } from '../app/format'
 import type { ParamValue } from '../ParamField'
 import { baseName, value, type Report } from '../digestReport'
@@ -498,7 +498,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       if (inFile) reads.add(inFile)
       for (const [k, v] of Object.entries((c['params'] ?? {}) as Record<string, unknown>)) {
         if (typeof v !== 'string' || !v.trim()) continue
-        const file = PARAM_BY_NAME.get(k)?.type === 'input-file' || (k === 'alkylation_proteome' && !PROTEOME_NAMES.includes(v.trim().toLowerCase()))
+        const file = isInputPath(k, v) || (k === 'alkylation_proteome' && !PROTEOME_NAMES.includes(v.trim().toLowerCase()))
         if (file) reads.add(besideInput(v, inFile))
       }
     }

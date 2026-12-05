@@ -177,6 +177,7 @@ const givenParam = (v: unknown): boolean => (typeof v === 'string' ? v.trim() !=
 /// lands on Tags.
 export function noDatabaseNotice(workflowId: string | null | undefined, params: Record<string, unknown> | null | undefined): string | null {
   if (workflowId !== 'mass-shift' || !params) return null
+  // recon_proteome: a run of 1.20 or older.
   if (['fasta', 'recon_fasta', 'recon_proteome'].some((k) => givenParam(params[k]) && params[k] !== 'none')) return null
   return 'No mass shifts: this run had no protein database. Choose a FASTA or a shipped proteome in Inputs and run again.'
 }

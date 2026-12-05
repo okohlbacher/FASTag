@@ -35,7 +35,8 @@ describe('inputs per task', () => {
     // Feedback 422372a2: the shift reports wait for a database, never block.
     expect(TASKS.filter((t) => t.dbOptional).map((t) => t.id)).toEqual(['mass-shift'])
     expect(T('mass-shift').openInputs).toEqual(['recon_fasta'])
-    expect(T('mass-shift').about).toEqual(['recon_proteome'])
+    // The shipped proteome is -recon_fasta by its name (1.21), chosen beside it.
+    expect(T('mass-shift').about).toBeUndefined()
     expect(requiredInputs(T('mass-shift'), baseValues('builtin:mass-shift'))).toEqual([])
   })
 
@@ -181,6 +182,8 @@ describe('inputs per task', () => {
   it('warns, never blocks, on a file that is not of the formats the CLI lists', () => {
     expect(extensionWarning('recon_fasta', '/d/h.fasta')).toBeNull()
     expect(extensionWarning('recon_fasta', '/d/h.fa.gz')).toBeNull()
+    // A shipped proteome's name (-recon_fasta human, 1.21) is no file.
+    expect(extensionWarning('recon_fasta', 'human')).toBeNull()
     expect(extensionWarning('recon_fasta', '/d/h.txt')).toBe('h.txt is not a FASTA file (.fasta, .fa, .faa).')
     expect(extensionWarning('census_ids', '/d/a.tsv')).toMatch(/is not a idXML or mzid file/)
     expect(extensionWarning('taxdb', '/d/x.anything')).toBeNull()

@@ -14,6 +14,7 @@
 // - quantiles are type 7 (Census::quantile).
 
 import { PROTON, WATER } from '../spectrum/ladder'
+import { lengthsOf } from '../paramLayout'
 
 /// The average residue mass of averagine (Senko et al. 1995), in Da.
 export const AVERAGINE_RESIDUE = 111.1254
@@ -63,7 +64,8 @@ export interface TriageSettings {
   /// Where maxTags comes from.
   maxTagsFrom: 'summary' | 'params' | 'default' | null
   /// Seed lengths in the run: the distinct lengths of the summary's
-  /// run/tag_length (the CLI writes "3,4"), else -tag_lengths; at least 1.
+  /// run/tag_length (the CLI writes "3,4"), else -tag_length (-tag_lengths
+  /// of a run of 1.20 or older); at least 1.
   nLengths: number
   /// The Triage E-value of the strong-tag share.
   triageEvalue: number
@@ -111,13 +113,13 @@ export function triageSettings(params?: Record<string, unknown> | null, summary?
   const maxTags = fromSummary ?? fromParams ?? (p ? DEFAULT_MAX_TAGS : null)
   const maxTagsFrom = fromSummary != null ? 'summary' : fromParams != null ? 'params' : p ? 'default' : null
   // The seed lengths: the summary's run/tag_length (a comma list for
-  // several, RunMeta joinLengths) first, then -tag_lengths, as maxTags is.
+  // several, RunMeta joinLengths) first, then the run's lengths, as maxTags is.
   const lenStr = summaryValue(summary, 'run', 'tag_length')
   const sumLens = lenStr
     ? [...new Set(lenStr.split(/[\s,]+/).filter(Boolean).map(Number).filter(Number.isFinite))]
     : []
-  const lens = p?.['tag_lengths']
-  const paramLens = Array.isArray(lens) && lens.length > 0 ? lens.length : typeof lens === 'string' && lens.trim() ? lens.split(/[\s,]+/).filter(Boolean).length : 0
+  const own = lengthsOf(p?.['tag_length'])
+  const paramLens = lengthsOf(p?.['tag_lengths']).length || own.length
   const nLengths = sumLens.length > 0 ? sumLens.length : paramLens > 0 ? paramLens : 1
   return {
     maxTags,
@@ -128,7 +130,7 @@ export function triageSettings(params?: Record<string, unknown> | null, summary?
     triageEvalue: numOf(summaryValue(summary, 'census_ids', 'triage_evalue')) ?? (p ? numOf(p['census_triage_evalue']) : null) ?? DEFAULT_TRIAGE_EVALUE,
     triageEvalueKnown: numOf(summaryValue(summary, 'census_ids', 'triage_evalue')) != null || !!p,
     maxEvalue: p ? numOf(p['max_evalue']) : null,
-    tagLength: sumLens.length === 1 ? sumLens[0] : sumLens.length > 1 ? null : p ? numOf(p['tag_length']) : null,
+    tagLength: sumLens.length === 1 ? sumLens[0] : sumLens.length > 1 ? null : own.length === 1 ? own[0] : null,
     extension: p ? (numOf(p['extension']) ?? 0) : null,
     subsampled: summaryValue(summary, 'census', 'subsampled') === '1'
   }

@@ -705,7 +705,7 @@ export function installE2EBridge(): Origin | undefined {
     return lines.filter(
       (l) =>
         !(/^Glyco: /.test(l) && !on('glyco')) &&
-        !(/^Subsampling: /.test(l) && !on('subsample_fraction') && !on('subsample_spectra')) &&
+        !(/^Subsampling: /.test(l) && !on('subsample') && !on('subsample_fraction') && !on('subsample_spectra')) &&
         !(/^Species: /.test(l) && !on('species'))
     )
   }

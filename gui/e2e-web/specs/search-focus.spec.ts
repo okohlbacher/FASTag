@@ -27,8 +27,8 @@ const lateRenders = (page: Page, ms: number): Promise<void> =>
   }, ms)
 
 for (const [q, id] of [
-  // The count field the search reveals, not the share select beside it.
-  ['subsample_spectra', 'p-subsample_spectra'],
+  // The count of 1.20 is a value of Spectra to read (-subsample), found by its old name.
+  ['subsample_spectra', 'p-subsample'],
   ['acquisition_check', 'p-acquisition_check']
 ] as const) {
   test(`from Outputs & run, the search for ${q} focuses its control in Settings when React renders late`, async ({ page }) => {

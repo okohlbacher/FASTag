@@ -214,35 +214,25 @@
       ]
     },
     {
-      "name": "complement_tol_factor",
-      "type": "double",
-      "default": "0.5",
-      "description": "Factor k of the complement window k*(fragment tolerance at the peak + at the partner) (used with -complement_tolerance_unit fragment)",
+      "name": "columns",
+      "type": "string-list",
+      "default": [],
+      "description": "Extra tag TSV columns: terminus (series and terminus columns: each tag read as written (y, or z under c/z) and reversed (b, or c), each reading's flanks tested against the peptide termini (one residue at most, e.g. a low peak that is y1 of a C-terminal K); terminus lists every token found (N, C, C+K, N,C+R; y:..;b:.. when both readings are anchored, '-' if none); series is the one reading anchored through a kind that decides it (any N-side token, C, y1 of a C-terminal K or R, a C-terminal set holding K or R such as C+[KQ]; not a lone K or R from the precursor, b(n-1), nor another C-terminal residue): b or y, '-' if none or both, '-' above 25 ppm or 0.02 Da fragment tolerance, and '-' on c/z rows; not with -stream), proforma (a ProForma 2.0 column, [+nterm]-SEQ-[+cterm]), res_conf (a confidence from 0 to 100 for each residue, N to C, space-separated; a gap's two residues share one score; for de novo assembly export, see README, Assembly export). Written in that order",
       "required": false,
-      "toppAdvanced": true,
-      "min": 1e-9
-    },
-    {
-      "name": "complement_tolerance",
-      "type": "double",
-      "default": "0.02",
-      "description": "Window for a complement partner in Da (used with -complement_tolerance_unit Da)",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 1e-9
-    },
-    {
-      "name": "complement_tolerance_unit",
-      "type": "string",
-      "default": "Da",
-      "description": "Da: the window is -complement_tolerance. fragment: -complement_tol_factor scales the run's -fragment_tolerance at both partners. auto (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF; the first, with an earlier estimator, failed, the second was inconclusive): the window is measured on the run, from the complement pairs of high-confidence tags in a probe of 500 MS2 spectra; -complement_tolerance when too few pairs. Since 1.15.5 auto is the default when -fragment_tolerance_unit is Da and no complement option is given (not under -stream or with mzPeak input)",
-      "required": false,
-      "toppAdvanced": true,
+      "toppAdvanced": false,
       "choices": [
-        "Da",
-        "fragment",
-        "auto"
+        "terminus",
+        "proforma",
+        "res_conf"
       ]
+    },
+    {
+      "name": "complement_window",
+      "type": "string",
+      "default": "",
+      "description": "Window for a complement partner: <x>Da (e.g. 0.02Da), <k>fragment (k x the fragment tolerance at the peak + at the partner, e.g. 0.5fragment), or auto[:<x>Da]: measured on the run from the complement pairs of high-confidence tags in a probe of 500 MS2 spectra, <x> (default 0.02 Da) when too few pairs and as its floor (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF). Empty (the default): 0.02 Da, auto when -fragment_tolerance_unit is Da (not under -stream or with mzPeak input), and the ion-trap window measured on the ion-trap probe under -tolerance_by_analyzer",
+      "required": false,
+      "toppAdvanced": true
     },
     {
       "name": "data_paths",
@@ -746,14 +736,6 @@
       "toppAdvanced": true
     },
     {
-      "name": "proforma",
-      "type": "bool",
-      "default": "false",
-      "description": "Append a ProForma 2.0 column ([+nterm]-SEQ-[+cterm]) for each tag",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
       "name": "progress",
       "type": "bool",
       "default": "false",
@@ -830,7 +812,7 @@
       "name": "recon_fasta",
       "type": "input-file",
       "default": "",
-      "description": "Protein database for -recon_out. Default: the -fasta file",
+      "description": "Protein database for -recon_out, or the name of a shipped proteome for -recon_out: human, mouse, yeast or ecoli (the UniProt reference proteomes of share/FASTag/alkylation; tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli); -shortlist_out, -fasta_out and -search_config_out need a FASTA file). Default: the -fasta file",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -905,29 +887,6 @@
       "formats": [
         "tsv"
       ]
-    },
-    {
-      "name": "recon_proteome",
-      "type": "string",
-      "default": "",
-      "description": "Shipped proteome for -recon_out when -recon_fasta is not given: human, mouse, yeast or ecoli (the UniProt reference proteomes of share/FASTag/alkylation). Used before -fasta. Tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli)",
-      "required": false,
-      "toppAdvanced": false,
-      "choices": [
-        "",
-        "human",
-        "mouse",
-        "yeast",
-        "ecoli"
-      ]
-    },
-    {
-      "name": "res_conf",
-      "type": "bool",
-      "default": "false",
-      "description": "Append a res_conf column: a confidence from 0 to 100 for each residue, N to C, space-separated (a gap's two residues share one score). Used for de novo assembly export (see README, Assembly export)",
-      "required": false,
-      "toppAdvanced": false
     },
     {
       "name": "search_config_out",
@@ -1259,29 +1218,18 @@
       "toppAdvanced": false
     },
     {
-      "name": "subsample_fraction",
-      "type": "double",
-      "default": "0.0",
-      "description": "Tag only this random fraction (0..1] of input spectra; 0 = all. Ignored when -subsample_spectra is set",
+      "name": "subsample",
+      "type": "string",
+      "default": "",
+      "description": "Tag only some randomly chosen input spectra: a count (e.g. 5000) or a share of them (e.g. 10%, at most 100%); empty or 0 = all",
       "required": false,
-      "toppAdvanced": false,
-      "min": 0,
-      "max": 1
+      "toppAdvanced": false
     },
     {
       "name": "subsample_seed",
       "type": "int",
       "default": "1",
-      "description": "Seed for -subsample_* selection",
-      "required": false,
-      "toppAdvanced": false,
-      "min": 0
-    },
-    {
-      "name": "subsample_spectra",
-      "type": "int",
-      "default": "0",
-      "description": "Tag only this many randomly chosen input spectra; 0 = all. Takes precedence over -subsample_fraction",
+      "description": "Seed for -subsample selection",
       "required": false,
       "toppAdvanced": false,
       "min": 0
@@ -1300,18 +1248,11 @@
     },
     {
       "name": "tag_length",
-      "type": "int",
-      "default": "3",
-      "description": "Seed tag length in residues",
-      "required": false,
-      "toppAdvanced": false,
-      "min": 1
-    },
-    {
-      "name": "tag_lengths",
       "type": "string-list",
-      "default": [],
-      "description": "Seed tag lengths to run in one pass, replacing -tag_length. Each length is tagged, scored and capped (-max_tags) exactly as on its own; a spectrum's rows are those runs' rows in ascending length, except that a tag several lengths report is kept only from the length with its lowest E-value",
+      "default": [
+        "3"
+      ],
+      "description": "Seed tag length in residues. Several lengths run in one pass: each is tagged, scored and capped (-max_tags) exactly as on its own; a spectrum's rows are those runs' rows in ascending length, except that a tag several lengths report is kept only from the length with its lowest E-value",
       "required": false,
       "toppAdvanced": false,
       "itemType": "int",
@@ -1338,14 +1279,6 @@
       "type": "input-file",
       "default": "",
       "description": "NCBI taxonomy nodes.dmp. Default: the bundled nodes.dmp",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
-      "name": "terminus",
-      "type": "bool",
-      "default": "false",
-      "description": "Append series and terminus columns: each tag read as written (y, or z under c/z) and reversed (b, or c), each reading's flanks tested against the peptide termini (one residue at most, e.g. a low peak that is y1 of a C-terminal K); terminus lists every token found (N, C, C+K, N,C+R; y:..;b:.. when both readings are anchored, '-' if none); series is the one reading anchored through a kind that decides it (any N-side token, C, y1 of a C-terminal K or R, a C-terminal set holding K or R such as C+[KQ]; not a lone K or R from the precursor, b(n-1), nor another C-terminal residue): b or y, '-' if none or both, '-' above 25 ppm or 0.02 Da fragment tolerance, and '-' on c/z rows (c/z anchors were not measured; terminus still lists their tokens). Not with -stream",
       "required": false,
       "toppAdvanced": false
     },
@@ -2098,6 +2031,105 @@
       "reason": "an internal threshold, now fixed at ppm",
       "app": "drop",
       "oldDefault": "ppm"
+    },
+    {
+      "name": "tag_lengths",
+      "value": "",
+      "replacement": "-tag_length <n> ...",
+      "removedIn": "1.21",
+      "reason": "-tag_length takes one or more lengths",
+      "app": "replace:tag_length",
+      "oldDefault": ""
+    },
+    {
+      "name": "tag_length",
+      "value": "type:int",
+      "replacement": "-tag_length <n> ... (an ITEMLIST in an INI file)",
+      "removedIn": "1.21",
+      "reason": "a list of seed lengths since 1.21",
+      "app": "drop",
+      "oldDefault": ""
+    },
+    {
+      "name": "subsample_spectra",
+      "value": "",
+      "replacement": "-subsample <n>",
+      "removedIn": "1.21",
+      "reason": "one option for a count or a share",
+      "app": "rename:subsample",
+      "oldDefault": "0"
+    },
+    {
+      "name": "subsample_fraction",
+      "value": "",
+      "replacement": "-subsample <N>%",
+      "removedIn": "1.21",
+      "reason": "one option for a count or a share",
+      "app": "percent:subsample",
+      "oldDefault": "0.0"
+    },
+    {
+      "name": "complement_tolerance",
+      "value": "",
+      "replacement": "-complement_window <x>Da (or auto:<x>Da)",
+      "removedIn": "1.21",
+      "reason": "one option for the complement window",
+      "app": "custom:complement_window",
+      "oldDefault": "0.02"
+    },
+    {
+      "name": "complement_tol_factor",
+      "value": "",
+      "replacement": "-complement_window <k>fragment",
+      "removedIn": "1.21",
+      "reason": "one option for the complement window",
+      "app": "custom:complement_window",
+      "oldDefault": "0.5"
+    },
+    {
+      "name": "complement_tolerance_unit",
+      "value": "",
+      "replacement": "-complement_window auto, <x>Da or <k>fragment",
+      "removedIn": "1.21",
+      "reason": "one option for the complement window",
+      "app": "custom:complement_window",
+      "oldDefault": "Da"
+    },
+    {
+      "name": "terminus",
+      "value": "",
+      "replacement": "-columns terminus",
+      "removedIn": "1.21",
+      "reason": "one option for the extra tag columns",
+      "app": "append:columns=terminus",
+      "oldDefault": "false"
+    },
+    {
+      "name": "proforma",
+      "value": "",
+      "replacement": "-columns proforma",
+      "removedIn": "1.21",
+      "reason": "one option for the extra tag columns",
+      "app": "append:columns=proforma",
+      "oldDefault": "false"
+    },
+    {
+      "name": "res_conf",
+      "value": "",
+      "replacement": "-columns res_conf",
+      "removedIn": "1.21",
+      "reason": "one option for the extra tag columns",
+      "app": "append:columns=res_conf",
+      "oldDefault": "false"
+    },
+    {
+      "name": "recon_proteome",
+      "value": "",
+      "replacement": "-recon_fasta human, mouse, yeast or ecoli",
+      "removedIn": "1.21",
+      "reason": "-recon_fasta takes a shipped proteome's name",
+      "app": "rename:recon_fasta",
+      "oldDefault": ""
     }
   ]
 }

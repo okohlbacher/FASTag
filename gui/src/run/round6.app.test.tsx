@@ -178,7 +178,7 @@ describe('round 6, 6: two batch jobs writing one file', () => {
 describe('round 6, 9: the mzPeak refusals of a batch', () => {
   it('runBatch checks the queued files again', async () => {
     const mock = installMockBridge()
-    const { result } = hook(mock, { values: { ...initialValues(), complement_tolerance_unit: 'auto' } })
+    const { result } = hook(mock, { values: { ...initialValues(), complement_window: 'auto' } })
     act(() => result.current.addBatchPaths(['/d/a.mzML', '/d/b.mzpeak']))
     await act(async () => result.current.runBatch())
     expect(mock.runCalls).toHaveLength(0)
@@ -187,12 +187,13 @@ describe('round 6, 9: the mzPeak refusals of a batch', () => {
 
   it('the run bar names the mzPeak files of the queue, with the fix', async () => {
     const mock = installMockBridge()
+    // A last-used record of 1.20: its unit auto is -complement_window auto.
     mock.settings.lastUsed = { complement_tolerance_unit: 'auto' }
     await renderApp(mock)
     await applyLastUsed(1)
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzpeak'])
     showView('setup')
     await waitFor(() => expect(document.body.textContent).toMatch(/b\.mzpeak in this batch/))
-    expect([...document.querySelectorAll('button')].some((b) => b.textContent === 'Use Da')).toBe(true)
+    expect([...document.querySelectorAll('button')].some((b) => b.textContent === 'Use 0.02 Da')).toBe(true)
   })
 })

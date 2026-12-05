@@ -41,7 +41,7 @@ items = {}
 for m in re.finditer(r'<ITEM(?:LIST)? name="([^"]+)"([^>]*)>', xml):
     r = re.search(r'restrictions="([^"]*)"', m.group(2))
     items[m.group(1)] = r.group(1) if r else ""
-rule = re.compile(r'^(drop|rename:[a-z0-9_]+|percent:[a-z0-9_]+|append:[a-z0-9_]+=[a-z0-9_]+|custom:complement_window'
+rule = re.compile(r'^(drop|rename:[a-z0-9_]+|replace:[a-z0-9_]+|percent:[a-z0-9_]+|append:[a-z0-9_]+=[a-z0-9_]+|custom:complement_window'
                   r'|set:[a-z0-9_]+=[^\t]*|when:[^:\t]+:[a-z0-9_]+=[^\t]*)$')
 seen = set()
 bad = []

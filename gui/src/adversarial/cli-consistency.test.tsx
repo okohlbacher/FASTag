@@ -405,9 +405,9 @@ describe('dependency logic vs CLI defaults (no CLI needed)', () => {
     expect(inertBecause('gap_penalty', { gaps: '' })).toBeNull()
     expect(inertBecause('species_use_gapped', { species: true, gaps: '' })).toBeNull()
   })
-  it('tag_length is inert when tag_lengths replaces it (the CLI ignores it)', async () => {
+  it('tag_length takes several lengths since 1.21 (no -tag_lengths to replace it): it is never inert', async () => {
     const { inertBecause } = await import('../paramLayout')
-    expect(inertBecause('tag_length', { tag_lengths: ['7', '8'] })).toBe('the seed lengths listed under Tagging, advanced replace it')
+    expect(inertBecause('tag_length', { tag_length: ['7', '8'] })).toBeNull()
   })
   it('gap_penalty help shown in the GUI says, as the README does, that it decides the max_tags slots', () => {
     const d = PARAM_BY_NAME.get('gap_penalty')?.description

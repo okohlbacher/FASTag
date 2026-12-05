@@ -424,15 +424,18 @@ describe('ReconView', () => {
     expect(reconExtend({ fasta: '/db/h.fasta', extension: '2', recon_min_length: '10' })).toEqual({ kind: 'enable', label: 'Run again with extension 4', values: { extension: '4' } })
     // Extension 3 is still too short for 10: offered again.
     expect(reconExtend({ fasta: '/db/h.fasta', extension: '3', recon_min_length: '10' })?.values).toEqual({ extension: '4' })
-    // The longest of several seeds counts: 5 + 2 × 3 reaches 10.
+    // The longest of several seeds counts: 5 + 2 × 3 reaches 10 (-tag_length 3 5 of 1.21, -tag_lengths of a run of 1.20).
+    expect(reconExtend({ fasta: '/db/h.fasta', extension: '2', tag_length: ['3', '5'], recon_min_length: '10' })?.values).toEqual({ extension: '3' })
     expect(reconExtend({ fasta: '/db/h.fasta', extension: '2', tag_lengths: ['3', '5'], recon_min_length: '10' })?.values).toEqual({ extension: '3' })
     expect(reconExtend({ fasta: '/db/h.fasta', extension: '3', tag_lengths: ['3', '5'], recon_min_length: '10' })).toBeNull()
     // Past 12 the seed grows instead.
     expect(reconExtend({ fasta: '/db/h.fasta', extension: '2', tag_length: '3', recon_min_length: '30' })).toEqual({
       kind: 'enable',
       label: 'Run again with seed length 6 and extension 12',
-      values: { tag_length: '6', extension: '12' }
+      values: { tag_length: ['6'], extension: '12' }
     })
+    // Several seeds: no single seed to raise.
+    expect(reconExtend({ fasta: '/db/h.fasta', extension: '2', tag_length: ['3', '4'], recon_min_length: '30' })).toBeNull()
     expect(reconRerun({ recon_fasta: '/db/h.fasta', recon_min_length: '10' }).values).toMatchObject({ extension: '4' })
   })
 
@@ -446,7 +449,7 @@ describe('ReconView', () => {
     expect(reconExtend({ recon_fasta: '/db/h.fasta', extension: '1', tag_lengths: ['3', '6'], min_filter_length: '12', recon_min_length: '14' })?.values).toEqual({ extension: '4' })
     expect(reconExtend({ fasta: '/db/h.fasta', extension: '1', tag_lengths: ['3', '6'], min_filter_length: '12', recon_min_length: '14' })?.values).toEqual({ extension: '5' })
     // Past 12 the seed grows to reach the larger of both floors.
-    expect(reconExtend({ fasta: '/db/h.fasta', tag_length: '3', min_filter_length: '30' })?.values).toEqual({ tag_length: '6', extension: '12' })
+    expect(reconExtend({ fasta: '/db/h.fasta', tag_length: '3', min_filter_length: '30' })?.values).toEqual({ tag_length: ['6'], extension: '12' })
   })
 
   // Review fix: the 0-placed case (ext2) has a way forward in the banner.

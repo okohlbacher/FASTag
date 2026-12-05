@@ -5,7 +5,7 @@
 // (the wiring rules of 2.3). Pure: the card renders what these say.
 
 import type { ParamValue } from '../ParamField'
-import { isActive, longestSeed, PARAM_BY_NAME } from '../paramLayout'
+import { isActive, longestSeed, PARAM_BY_NAME, reconFastaFile, shippedProteome } from '../paramLayout'
 import { baseName } from '../digestReport'
 import { outputKind, rebaseOutputs, stripExt } from '../app/paths'
 
@@ -36,7 +36,6 @@ export interface Product {
 
 export const PRODUCTS: readonly Product[] = [
   { param: 'out', label: 'Tags table', what: 'Every tag with its spectrum, masses and E-value.' },
-  { param: 'proforma', label: 'ProForma column', what: 'Each tag as a ProForma 2.0 string, in the tags table.', column: true },
   { param: 'usi_collection', label: 'USI column', what: 'Each spectrum as a Universal Spectrum Identifier, with the data set\'s accession (a placeholder until it has one).', column: true },
   { param: 'out_spectra', label: 'Spectra with tags', what: 'The spectra that carry a reported tag, as mzML.' },
   { param: 'qc_out', label: 'QC report', what: 'MS/MS counts, resolution, charges, labels, tag yield and instrument.' },
@@ -171,7 +170,7 @@ export function alkylationTarget(values: V): number {
 /// auto). Only then is its length known before the run (and only then does
 /// the CLI give tags_too_short), so only then does the report raise Extension.
 export function alkylationShipped(values: V): boolean {
-  return !isActive('recon_fasta', values) && SHIPPED_PROTEOMES.has(proteomeOf(values))
+  return !reconFastaFile(values) && SHIPPED_PROTEOMES.has(proteomeOf(values))
 }
 
 /// Whether another report places the run's tags on a database (placements,
@@ -186,7 +185,7 @@ export function alkylationTagsPlaced(values: V): boolean {
 /// other report that places tags. Its call is then read off the tags.
 export function alkylationTagOnly(values: V): boolean {
   const prot = proteomeOf(values)
-  return (prot === '' || prot === 'auto') && !isActive('recon_fasta', values) && !isActive('fasta', values) && !alkylationTagsPlaced(values)
+  return (prot === '' || prot === 'auto') && !reconFastaFile(values) && !isActive('fasta', values) && !alkylationTagsPlaced(values)
 }
 
 /// The extension the alkylation report needs in @p values, whatever
@@ -325,7 +324,7 @@ export function productsOn(params: readonly string[], values: V): Product[] {
   return params.map((n) => PRODUCT_OF.get(n)).filter((p): p is Product => !!p && p.param !== 'out' && !p.column && isOn(p, values))
 }
 
-/// The products a shipped proteome (-recon_proteome) serves: the placements
+/// The products a shipped proteome (-recon_fasta <name>) serves: the placements
 /// and what is made from them. The shortlist, reduced FASTA and engine
 /// configuration name their database to the engine: they need a FASTA file.
 const PROTEOME_SERVES = new Set(['recon_out', 'delta_out', 'delta_spectra_out', 'delta_counts_out', 'massgap_out', 'recon_id_out'])
@@ -333,7 +332,7 @@ const PROTEOME_SERVES = new Set(['recon_out', 'delta_out', 'delta_spectra_out', 
 /// The database product @p p has one in @p values: a Protein or Filter
 /// database, or for the placements a shipped proteome.
 export function hasDatabase(p: Product, values: V): boolean {
-  return isActive('recon_fasta', values) || isActive('fasta', values) || (PROTEOME_SERVES.has(p.param) && text(values['recon_proteome']) !== '')
+  return reconFastaFile(values) !== '' || isActive('fasta', values) || (PROTEOME_SERVES.has(p.param) && shippedProteome(values) !== '')
 }
 
 /// A product is on and its report needs the protein database, which is not set.
@@ -368,27 +367,27 @@ export function withoutDatabase(values: V): V {
 /// (the tags table only). null: not chosen yet, which holds the run.
 export type DbChoice = 'fasta' | 'shipped' | 'none'
 
-/// The choice @p values make, in the CLI's order (-recon_fasta, then
-/// -recon_proteome, then -fasta); @p none: the user chose None, which no
-/// value records.
+/// The choice @p values make, in the CLI's order (-recon_fasta, a FASTA
+/// file or a shipped proteome's name, then -fasta); @p none: the user chose
+/// None, which no value records.
 /// @p filterOk: the user chose Your FASTA with a Filter database standing
 /// in (review round 3: a Filter database carried over from another workflow
 /// is no choice made here; it filters the tags too).
 export function dbChoiceOf(values: V, none: boolean, filterOk = false): DbChoice | null {
+  if (shippedProteome(values) !== '') return 'shipped'
   if (text(values['recon_fasta']) !== '') return 'fasta'
-  if (text(values['recon_proteome']) !== '') return 'shipped'
   if (text(values['fasta']) !== '') return filterOk ? 'fasta' : null
   return none ? 'none' : null
 }
 
-/// @p values with @p choice made: a shipped proteome clears the Protein
-/// database (it would win over the proteome) and sets @p proteome; a FASTA
-/// or None clears the proteome; None clears the Protein database too. The
-/// Filter database is an input of its own and stays.
+/// @p values with @p choice made: a shipped proteome is the Protein
+/// database by its name (@p proteome, unless one is chosen); a FASTA clears
+/// the name, None the Protein database. The Filter database is an input of
+/// its own and stays.
 export function withDbChoice(values: V, choice: DbChoice, proteome = 'human'): V {
-  if (choice === 'shipped') return { ...values, recon_fasta: '', recon_proteome: text(values['recon_proteome']) || proteome }
-  if (choice === 'fasta') return { ...values, recon_proteome: '' }
-  return { ...values, recon_fasta: '', recon_proteome: '' }
+  if (choice === 'shipped') return { ...values, recon_fasta: shippedProteome(values) || proteome }
+  if (choice === 'fasta') return { ...values, recon_fasta: reconFastaFile(values) }
+  return { ...values, recon_fasta: '' }
 }
 
 /// The refusal while the choice is open: Run waits for it.
