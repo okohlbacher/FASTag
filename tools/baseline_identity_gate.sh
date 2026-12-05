@@ -7,9 +7,9 @@
 #
 #   PXD014764  -extension 3 -fasta Homo_sapiens.fasta: every case (tags, recon,
 #              delta, digest, label, massgap, glyco, mzid, idXML, mzTab,
-#              -proforma/-res_conf, -out_spectra mzML, --help, --helphelp,
+#              -columns proforma res_conf, -out_spectra mzML, --help, --helphelp,
 #              CTD, INI)
-#   PXD003531  defaults: tags, -proforma/-res_conf, -out_spectra mzML;
+#   PXD003531  defaults: tags, -columns proforma res_conf, -out_spectra mzML;
 #              -extension 2 with the gate's tax_k7 index: species
 #   buildtaxdb Homo_sapiens.fasta as taxon 9606, k 7: the candidate's and the
 #              baseline's .taxdb, raw bytes

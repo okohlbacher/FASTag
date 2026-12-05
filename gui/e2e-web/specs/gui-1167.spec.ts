@@ -39,7 +39,10 @@ test('#175 B-5 D4: the Identifiability triage Settings card says what its fields
 test('#175 C-m14: the ProForma and USI columns say what they hold on Outputs & run', async ({ page }) => {
   await openApp(page)
   await chooseTask(page, 'Generate tags')
+  // 1.21: ProForma is one of the Extra columns of Settings (-columns).
+  await toStep(page, 'Settings')
+  await expect(page.locator('#p-columns-proforma')).toBeVisible()
   await toStep(page, 'Outputs & run')
-  await expect(page.locator('#out-proforma-d')).toHaveText('Each tag as a ProForma 2.0 string, in the tags table.')
+  await expect(page.locator('#out-proforma')).toHaveCount(0)
   await expect(page.locator('#out-usi_collection-d')).toHaveText("Each spectrum as a Universal Spectrum Identifier, with the data set's accession (a placeholder until it has one).")
 })

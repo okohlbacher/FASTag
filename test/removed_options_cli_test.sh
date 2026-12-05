@@ -41,7 +41,8 @@ items = {}
 for m in re.finditer(r'<ITEM(?:LIST)? name="([^"]+)"([^>]*)>', xml):
     r = re.search(r'restrictions="([^"]*)"', m.group(2))
     items[m.group(1)] = r.group(1) if r else ""
-rule = re.compile(r'^(drop|rename:[a-z0-9_]+|set:[a-z0-9_]+=[^\t]*|when:[^:\t]+:[a-z0-9_]+=[^\t]*)$')
+rule = re.compile(r'^(drop|rename:[a-z0-9_]+|replace:[a-z0-9_]+|percent:[a-z0-9_]+|append:[a-z0-9_]+=[a-z0-9_]+|custom:complement_window'
+                  r'|set:[a-z0-9_]+=[^\t]*|when:[^:\t]+:[a-z0-9_]+=[^\t]*)$')
 seen = set()
 bad = []
 text = open(changelog, encoding="utf-8").read()
@@ -78,6 +79,7 @@ for l in body[1:]:
         if name in items: bad.append("-%s is still registered" % name)
     else:
         if name not in items: bad.append("-%s (of a removed value) is not registered" % name)
+        elif value.startswith("type:"): pass  # the option's type changed (an INI item of the old type)
         elif value in items[name].split(","): bad.append("-%s %s is still a valid value" % (name, value))
     sec = removed_section(rel)
     token = "-" + name + ("" if value == "-" else " " + value)
@@ -92,7 +94,9 @@ n=$(wc -l < "$TMP/rows.txt" | tr -d ' ')
 [ "$n" -gt 0 ] || fail "the table has no rows"
 
 msg() {  # name value replacement removed_in reason where
-  local m="-$1"; [ -n "$2" ] && m="$m $2"; [ -n "$6" ] && m="$m (in $6)"
+  local m="-$1"
+  case $2 in '') ;; type:*) m="$m as a single ${2#type:}" ;; *) m="$m $2" ;; esac
+  [ -n "$6" ] && m="$m (in $6)"
   m="$m was removed in $4 ($5); "
   if [ -n "$3" ]; then m="${m}use $3."; else m="${m}no replacement."; fi
   printf 'Error: %s\n' "$m"
@@ -100,7 +104,10 @@ msg() {  # name value replacement removed_in reason where
 
 # ---- 2. the command line, row by row and all at once
 ALL=()
+na=0
 while IFS='|' read -r name value repl rel reason; do
+  case $value in type:*) continue ;; esac  # an INI item of the old type: section 3
+  na=$((na + 1))
   args=("-$name"); [ -n "$value" ] && args+=("$value")
   ALL+=("${args[@]}")
   mkdir -p "$TMP/c"; rm -f "$TMP/c/t.tsv"
@@ -115,8 +122,8 @@ while IFS='|' read -r name value repl rel reason; do
 done < "$TMP/rows.txt"
 "$BIN" -in "$IN" -out "$TMP/all.tsv" "${ALL[@]}" > /dev/null 2> "$TMP/all.err" </dev/null
 [ $? = 6 ] || fail "all rows at once: not exit 6"
-[ "$(grep -c ' was removed in ' "$TMP/all.err")" = "$n" ] || { cat "$TMP/all.err" >&2; fail "all rows at once: not one message per row"; }
-grep -qx "Error: $n options were removed; see the CHANGELOG, \"Removed\". Nothing was run." "$TMP/all.err" || fail "no count line"
+[ "$(grep -c ' was removed in ' "$TMP/all.err")" = "$na" ] || { cat "$TMP/all.err" >&2; fail "all rows at once: not one message per row"; }
+grep -qx "Error: $na options were removed; see the CHANGELOG, \"Removed\". Nothing was run." "$TMP/all.err" || fail "no count line"
 # --name (TOPPBase takes two dashes too)
 first=$(head -1 "$TMP/rows.txt" | cut -d'|' -f1)
 "$BIN" -in "$IN" -out "$TMP/dd.tsv" "--$first" > /dev/null 2>&1 </dev/null; [ $? = 6 ] || fail "--$first: not exit 6"
@@ -140,6 +147,13 @@ assert anchor in xml
 o = xml.replace(anchor, "\n".join(add) + "\n" + anchor, 1)
 import re
 for name, value in vals:
+    if value.startswith("type:"):
+        # the old type: an ITEM where the option is an ITEMLIST now
+        o, k = re.subn(r'<ITEMLIST name="%s".*?</ITEMLIST>' % name,
+                       '<ITEM name="%s" value="4" type="%s" description="" required="false" advanced="false" />'
+                       % (name, value[5:]), o, count=1, flags=re.S)
+        assert k == 1, name
+        continue
     o, k = re.subn(r'(<ITEM name="%s" value=")[^"]*(")' % name, r'\g<1>%s\g<2>' % value, o)
     assert k == 1, name
     o = re.sub(r'(<ITEM name="%s" value="%s"[^>]*?) restrictions="[^"]*"' % (name, value), r'\1', o)
@@ -160,7 +174,7 @@ done < "$TMP/rows.txt"
   || { cat "$TMP/other.err" >&2; fail "a removed name in another tool's section was refused"; }
 # JSON (keys; a key's string value)
 jn=$(head -1 "$TMP/rows.txt" | cut -d'|' -f1)
-jv=$(awk -F'|' '$2 != "" { print $1 "|" $2; exit }' "$TMP/rows.txt")
+jv=$(awk -F'|' '$2 != "" && $2 !~ /^type:/ { print $1 "|" $2; exit }' "$TMP/rows.txt")
 printf '{\n  "%s": "x",\n  "%s": "%s"\n}\n' "$jn" "${jv%%|*}" "${jv#*|}" > "$TMP/old.json"
 "$BIN" -in "$IN" -out "$TMP/j.tsv" -ini "$TMP/old.json" > /dev/null 2> "$TMP/json.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/json.err" >&2; fail "-ini JSON: not exit 6"; }

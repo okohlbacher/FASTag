@@ -151,7 +151,8 @@
    "gui_ref": "export-tags",
    "in": "ecoli-mzml",
    "args": [
-    "-res_conf",
+    "-columns",
+    "res_conf",
     "-extension",
     "3"
    ],
@@ -189,11 +190,12 @@
    "tier": "fast",
    "in": "ecoli-mzml",
    "args": [
-    "-res_conf",
-    "-proforma",
+    "-columns",
+    "res_conf",
+    "proforma",
+    "terminus",
     "-usi_collection",
     "USI000000",
-    "-terminus",
     "-fasta",
     "{fixture:shortlist-fasta}",
     "-fasta_proteins",
@@ -544,7 +546,7 @@
    ],
    "in": "ecoli-mzml",
    "args": [
-    "-recon_proteome",
+    "-recon_fasta",
     "ecoli",
     "-recon_out",
     "run.recon.tsv",
@@ -1227,7 +1229,7 @@
    ],
    "in": "ecoli-mzml",
    "args": [
-    "-tag_lengths",
+    "-tag_length",
     "3",
     "4",
     "-extension",
@@ -1246,8 +1248,8 @@
    ],
    "in": "ecoli-mzml",
    "args": [
-    "-subsample_fraction",
-    "0.5",
+    "-subsample",
+    "50%",
     "-subsample_seed",
     "7",
     "-qc_out",
@@ -1275,8 +1277,8 @@
    ],
    "in": "ecoli-mzml",
    "args": [
-    "-subsample_fraction",
-    "0.5",
+    "-subsample",
+    "50%",
     "-subsample_seed",
     "7",
     "-qc_out",
@@ -2082,7 +2084,8 @@
    "tier": "fast",
    "in": "ecoli-mzml",
    "args": [
-    "-res_conf",
+    "-columns",
+    "res_conf",
     "-extension",
     "3"
    ],
@@ -2108,7 +2111,9 @@
     "set": {
      "in": "{fixture:ecoli-mzml}",
      "out": "run.tags.tsv",
-     "res_conf": "true",
+     "columns": [
+      "res_conf"
+     ],
      "extension": "3",
      "threads": "2"
     }
@@ -2406,7 +2411,8 @@
    "tier": "fast",
    "in": "ecoli-mzml",
    "args": [
-    "-res_conf",
+    "-columns",
+    "res_conf",
     "-extension",
     "3",
     "-label_discovery_out",
@@ -2499,7 +2505,8 @@
     "wf": {
      "w1": {
       "args": [
-       "-res_conf",
+       "-columns",
+       "res_conf",
        "-extension",
        "3"
       ],
@@ -2710,7 +2717,8 @@
     "wf": {
      "w1": {
       "args": [
-       "-res_conf",
+       "-columns",
+       "res_conf",
        "-extension",
        "3"
       ]
@@ -3255,8 +3263,9 @@
      "off": {},
      "on": {
       "args": [
-       "-res_conf",
-       "-proforma"
+       "-columns",
+       "res_conf",
+       "proforma"
       ]
      }
     }
@@ -3600,7 +3609,7 @@
   },
   {
    "id": "CLI-M-04",
-   "title": "Mass-shift survey on a shipped proteome (-recon_proteome)",
+   "title": "Mass-shift survey on a shipped proteome (-recon_fasta <name>)",
    "tests": [
     "case:^cli\\.w3\\.proteome",
     "ctest:recon_proteome_cli_test"
@@ -3703,7 +3712,7 @@
   },
   {
    "id": "CLI-M-16",
-   "title": "Several seed lengths (-tag_lengths)",
+   "title": "Several seed lengths (-tag_length with several lengths)",
    "tests": [
     "case:^cli\\.m\\.multilength",
     "ctest:multilength_test"
@@ -3728,7 +3737,7 @@
   },
   {
    "id": "CLI-M-19",
-   "title": "Subsampling (-subsample_fraction/-subsample_spectra/-subsample_seed)",
+   "title": "Subsampling (-subsample/-subsample_seed)",
    "tests": [
     "case:^cli\\.m\\.subsample"
    ]
@@ -4243,14 +4252,14 @@
   },
   {
    "id": "CLI-P-tagging",
-   "title": "Tagging: tag_length, extension, max_evalue, max_tags, res_conf",
+   "title": "Tagging: tag_length, extension, max_evalue, max_tags, columns res_conf",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging"
    ]
   },
   {
    "id": "CLI-P-tag-columns",
-   "title": "Tag columns and files: proforma, terminus, subsume_tags, usi_collection, out_spectra",
+   "title": "Tag columns and files: columns (proforma, terminus), subsume_tags, usi_collection, out_spectra",
    "tests": [
     "case:^cli\\.w1\\.columns",
     "ctest:subsume_cli_test"
@@ -4258,7 +4267,7 @@
   },
   {
    "id": "CLI-P-tagging-advanced",
-   "title": "Tagging, advanced: tag_lengths, gaps, gap_penalty, orientation, isobaric_tolerance",
+   "title": "Tagging, advanced: tag_length with several lengths, gaps, gap_penalty, orientation, isobaric_tolerance",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging",
     "case:^cli\\.m\\.multilength",
@@ -4290,7 +4299,7 @@
   },
   {
    "id": "CLI-P-sampling",
-   "title": "Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_*",
+   "title": "Sampling and checks: subsample, subsample_seed, acquisition_check, acquisition_probe_spectra, check_header_*",
    "tests": [
     "case:^cli\\.m\\.subsample",
     "case:^cli\\.e\\.dia",
@@ -4306,7 +4315,7 @@
   },
   {
    "id": "CLI-P-placement-advanced",
-   "title": "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length",
+   "title": "Placement, advanced: recon_fasta <shipped proteome>, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length",
    "tests": [
     "case:^cli\\.w3\\.(proteome|localize)",
     "ctest:recon_loc_detail_cli_test"
@@ -4456,7 +4465,7 @@
   },
   {
    "id": "CLI-P-complement",
-   "title": "Complement pairs: complement_*",
+   "title": "Complement pairs: complement_window",
    "tests": [
     "case:^cli\\.gen\\.pw-tagging",
     "ctest:complement_cli_test",

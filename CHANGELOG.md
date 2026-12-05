@@ -48,6 +48,37 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   still lists the frozen ones (`-massgap_*`, `-digest_*`, `-species_max_kmer_share`, `-species_min_margin`,
   `-species_evidence`, `-diversity`) with their values, so its bytes do not change.
 
+- Merged into one option each (owner decisions Q14-Q18; the CLI names the new spelling): `-tag_lengths` (use
+  `-tag_length`, which takes one or more lengths; an INI's single-int `-tag_length` item stops with the pointing
+  error too: write it as an ITEMLIST), `-subsample_spectra` and `-subsample_fraction` (use `-subsample <n>` or
+  `-subsample <N>%`), `-complement_tolerance`, `-complement_tol_factor` and `-complement_tolerance_unit` (use
+  `-complement_window`), the flags `-terminus`, `-proforma` and `-res_conf` (use `-columns terminus proforma
+  res_conf`), `-recon_proteome` (use `-recon_fasta human|mouse|yeast|ecoli`). The `-out_spectra` mzML still lists the
+  frozen `tag_length`, `tag_lengths`, `subsample_spectra`, `subsample_fraction`, `proforma` and `res_conf` with the
+  values the 1.20 spelling of the same run wrote, and a merged option outside that list is listed under its 1.20 names
+  and values, in 1.20's order (`-complement_window 2fragment` as `complement_tolerance_unit` `fragment` and
+  `complement_tol_factor` `2`, `-columns terminus` as `terminus` `true`, `-recon_fasta human` as `recon_proteome`
+  `human`): the mzML of a run equals that of its 1.20 spelling byte for byte. A share given as `-subsample
+  N%` is read by moving the decimal point (`12.5%` reads as `0.125`), so it selects exactly the spectra
+  `-subsample_fraction 0.125` selected.
+
+### Changed
+
+- **Breaking:** `-tag_length` is a list of one or more seed lengths (`-tag_length 3 4` was `-tag_lengths 3 4`).
+- `-subsample <n|N%>`: a count of spectra or a share; empty or 0 = all (as both old options at 0). `-subsample_seed`
+  stays.
+- `-complement_window <w>`: `<x>Da`, `<k>fragment` or `auto[:<x>Da]` (measured; `<x>`, default 0.02 Da, the fallback
+  and floor); empty, the default, keeps the context default: 0.02 Da, auto at a Da fragment tolerance, the ion-trap
+  window measured on the ion-trap probe under `-tolerance_by_analyzer`. `-complement_window auto` given explicitly is
+  that same auto (1.20.1, G4).
+- `-columns <names>`: the extra tag TSV columns `terminus`, `proforma` and `res_conf`, written in that order
+  whatever the order given.
+- `-recon_fasta` also takes the name of a shipped proteome, `human`, `mouse`, `yeast` or `ecoli` (a file of that
+  name in the working directory is refused as ambiguous, exit 6: `./human` names the file); the shortlist hand-off
+  outputs still need a FASTA file.
+  **Breaking:** a 1.20 `-recon_fasta human` that read a file named `human` in the working directory now stops with
+  exit 6; give `-recon_fasta ./human`.
+
 ### Added
 
 - CI gates for the simplification: each app workflow's argument set (the `gui_ref` cases of test/spec/matrix.yaml)

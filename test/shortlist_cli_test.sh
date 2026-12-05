@@ -310,9 +310,9 @@ mkdir -p "$TMP/r4s"; ( cd "$TMP/r4s" && "$BIN" "${RIN[@]}" -out t.tsv -shortlist
   || { cat "$TMP/r4s/run.log" >&2; fail "r: r4 shortlist-only: exit non-zero"; }
 cmp -s "$TMP/r2/t.tsv" "$TMP/r4s/t.tsv" || fail "r: explicit -tag_length 3 -extension 0 lost under the recipe"
 grep -q -- '-tag_length 4\|-extension 6' <(grep 'Shortlist recipe defaults' "$TMP/r4/run.log") && fail "r: the log lists a tagging value the command line set"
-# -tag_lengths replaces -tag_length, so the recipe leaves both alone
-rgo "$TMP/r5" -out t.tsv "${NEW[@]}" -tag_lengths 3 4
-grep -q -- '-tag_length 4' <(grep 'Shortlist recipe defaults' "$TMP/r5/run.log") && fail "r: recipe set -tag_length although -tag_lengths was given"
+# several lengths given (-tag_lengths until 1.20): the recipe leaves -tag_length alone
+rgo "$TMP/r5" -out t.tsv "${NEW[@]}" -tag_length 3 4
+grep -q -- '-tag_length 4' <(grep 'Shortlist recipe defaults' "$TMP/r5/run.log") && fail "r: recipe set -tag_length although -tag_length 3 4 was given"
 echo "r: shortlist recipe default, plain, explicit tagging options"
 
 # s. 1.16.2 (release-3): Database reduction on the example FASTA, which holds no decoys, must not warn of

@@ -114,7 +114,7 @@ describe('wizard: inputs per task', () => {
     await chooseTask('Mass-shift survey')
     expect(field('recon_fasta')).not.toBeNull()
     // The shipped proteomes, in step 2 beside it; none chosen at first.
-    const prot = document.getElementById('p-recon_proteome') as HTMLSelectElement
+    const prot = document.getElementById('p-recon_fasta-shipped') as HTMLSelectElement
     expect(prot.closest('[data-step]')!.getAttribute('data-step')).toBe('2')
     expect([...prot.options].map((o) => o.textContent)).toEqual(['Choose…', 'Human', 'Mouse', 'Yeast', 'E. coli'])
     expect(prot.value).toBe('')

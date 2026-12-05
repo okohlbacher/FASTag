@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { BRIEF_HINT, SECTIONS, SECTION_OF, PARAM_BY_NAME, type Dependency, type Section, UNIT_PARAMS, choiceText, defaultText, uiOf, dependsOf, forcedValue, humanName, inertDependency, masterSet, masters, recipeNote, unknownParams, unitOf, unplacedParams } from '../paramLayout'
+import { BRIEF_HINT, SECTIONS, SECTION_OF, PARAM_BY_NAME, type Dependency, type Section, UNIT_PARAMS, choiceText, defaultText, uiOf, dependsOf, forcedValue, humanName, inertDependency, masterSet, masters, recipeNote, unknownParams, unitOf, unplacedParams, isInputPath, reconFastaFile, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
 import ParamField, { type ParamValue } from '../ParamField'
 import { disclosure } from '../disclosure'
 import { baseName } from '../digestReport'
@@ -60,9 +60,6 @@ import { PRODUCT_OF, PRODUCTS, USI_PLACEHOLDER, fileName, withDbChoice, dbChoice
 const UNPLACED = unplacedParams()
 const UNKNOWN = unknownParams()
 
-/// The count of spectra to read: one control with the share
-/// (subsample_fraction's "Custom count…"), never a field of its own.
-const countSpec = PARAM_BY_NAME.get('subsample_spectra')
 // The masters every one of @p deps names (none said in words).
 function commonMasters(deps: Dependency[]): string[] {
   if (!deps.length) return []
@@ -76,13 +73,18 @@ export function ruleBrief(text: string | undefined): string | undefined {
   return text && /\d|default/i.test(text) ? text : undefined
 }
 
-export const FOLDED: ReadonlySet<string> = new Set(['subsample_spectra'])
+/// The help of the shipped proteome choice of the Mass-shift survey
+/// (-recon_fasta by a proteome's name; -recon_proteome until 1.20).
+const SHIPPED_HELP = {
+  text: 'A protein database shipped with FASTag, for the tag placements and the mass-shift reports: the UniProt reference proteome of human, mouse, yeast or E. coli (reviewed entries).',
+  tip: 'Tags place on these from 8 residues (human, mouse) or 7 (yeast, E. coli): at tag length 3, Extension 3 reaches 9. A FASTA you give is used instead.'
+}
 
 /// The protein database fields: they never wait for the reports that need
 /// them (database-1), or a form whose reports are off and that has no
-/// database could choose neither. Only a database that replaces them (a
-/// Protein database over the Shipped proteome) disables one.
-const DATABASE_FIELDS: ReadonlySet<string> = new Set(['recon_fasta', 'recon_proteome'])
+/// database could choose neither. Only a database that replaces them
+/// disables one.
+const DATABASE_FIELDS: ReadonlySet<string> = new Set(['recon_fasta'])
 
 /// What a field waits for, as ParamField shows it (disabled, with the way
 /// to turn it on); null when it is free.
@@ -97,12 +99,10 @@ export const WIRED: ReadonlySet<string> = new Set(
 )
 
 /// The control that owns @p name when it has no field of its own (round 4,
-/// 24): the count is the "Custom count…" of subsample_fraction (its input
-/// p-subsample_spectra once revealed); a wired switch is the checkbox of
-/// the product that sets it (census_score: Spectra ranked by
-/// identifiability). Null for a parameter with a field.
-export function ownerOf(name: string): { id: string; revealCount?: boolean } | null {
-  if (name === 'subsample_spectra') return { id: 'p-subsample_fraction', revealCount: true }
+/// 24): a wired switch is the checkbox of the product that sets it
+/// (census_score: Spectra ranked by identifiability). Null for a parameter
+/// with a field.
+export function ownerOf(name: string): { id: string } | null {
   if (!WIRED.has(name)) return null
   const prod = PRODUCTS.find((p) => p.flag === name) ?? PRODUCTS.find((p) => p.also && name in p.also)
   return prod ? { id: `out-${prod.param}` } : null
@@ -133,7 +133,7 @@ export function advancedParams(task: Task, owner: Task | null = task, values?: R
     ...inputParams(owner, values),
     ...aboutParams(owner)
   ])
-  const base = SECTIONS.flatMap((s) => s.params).filter((n) => !shown.has(n) && !WIRED.has(n) && !UNIT_PARAMS.has(n) && !FOLDED.has(n))
+  const base = SECTIONS.flatMap((s) => s.params).filter((n) => !shown.has(n) && !WIRED.has(n) && !UNIT_PARAMS.has(n))
   const deps = new Set([...stepTwoDependents(owner, base, values).values()].flat())
   return base.filter((n) => !deps.has(n))
 }
@@ -149,7 +149,7 @@ export function inputDependents(task: Task, owner: Task | null, values?: Record<
   ])
   return stepTwoDependents(
     owner,
-    ALL_SECTION_PARAMS.filter((n) => !shown.has(n) && !WIRED.has(n) && !UNIT_PARAMS.has(n) && !FOLDED.has(n)),
+    ALL_SECTION_PARAMS.filter((n) => !shown.has(n) && !WIRED.has(n) && !UNIT_PARAMS.has(n)),
     values
   )
 }
@@ -248,7 +248,9 @@ export default function SetupForm({
           ? 'Not in Batch mode: only used with an identification file, which a batch does not use.'
           : undefined
 
-  const field = (name: string, opts: { brief?: string; required?: boolean } = {}): JSX.Element | null => {
+  /// @p opts.fileOnly: a file option shown without the names it also takes,
+  /// and empty while it holds one (Your FASTA of the database choice).
+  const field = (name: string, opts: { brief?: string; required?: boolean; fileOnly?: boolean } = {}): JSX.Element | null => {
     const spec = PARAM_BY_NAME.get(name)
     // A unit is drawn inside the field of its value.
     if (!spec || UNIT_PARAMS.has(name)) return null
@@ -261,7 +263,8 @@ export default function SetupForm({
       <ParamField
         key={`${name}:${session.formGen}`}
         spec={spec}
-        value={forced ? forced.value : values[name]}
+        value={forced ? forced.value : opts.fileOnly && !isInputPath(name, values[name]) ? '' : values[name]}
+        noNamed={opts.fileOnly}
         needs={fieldNeeds(name, values)}
         onChange={(v) => setValue(name, v)}
         onPickFile={session.pickFor}
@@ -277,15 +280,6 @@ export default function SetupForm({
                 spec: unitSpec,
                 value: values[unitName],
                 onChange: (v) => setValue(unitName, v)
-              }
-            : undefined
-        }
-        count={
-          name === 'subsample_fraction' && countSpec
-            ? {
-                spec: countSpec,
-                value: values['subsample_spectra'],
-                onChange: (v) => setValue('subsample_spectra', v)
               }
             : undefined
         }
@@ -324,7 +318,7 @@ export default function SetupForm({
   // the note and its one-click raise (alkylationWhy).
   const alkOn = isOn(PRODUCT_OF.get('alkylation_out')!, values)
   const placing = ['recon_fasta', 'recon_out', 'shortlist_out', 'fasta_out', 'search_config_out'].map((n) => String(values[n] ?? '')).join('|')
-  const seeds = JSON.stringify([values['tag_length'] ?? '', values['tag_lengths'] ?? '', values['recon_min_length'] ?? ''])
+  const seeds = JSON.stringify([values['tag_length'] ?? '', values['recon_min_length'] ?? ''])
   const raiseKey = (prot: ParamValue): string => JSON.stringify([placing, prot ?? '', seeds, alkOn])
   // The inputs of the raise as the last replacement left them (its own
   // proteome, not the state that lags a render behind): until one of them
@@ -904,7 +898,7 @@ export default function SetupForm({
   const standIn = (n: string): JSX.Element | null => {
     const alt = STANDS_IN[n]
     const spec = PARAM_BY_NAME.get(n)
-    if (alt && !hasValue(values, n) && hasValue(values, alt) && !hasValue(values, 'recon_proteome'))
+    if (alt && !hasValue(values, n) && hasValue(values, alt))
       return (
         <div className="field standin" key={n}>
           <span className="label-row">
@@ -1124,13 +1118,9 @@ export default function SetupForm({
     // evidence, no ion-trap caveat), never one from a ranking (C2).
     session.setValues((v) => withDbChoice(v, c, suggestedProteome(speciesHere, speciesEvidence) ?? 'human'))
   }
-  // A FASTA given (typed, browsed, a History run) wins over a shipped
-  // proteome in the CLI: the proteome is cleared, so the choice shows one.
-  const bothDb = !!owner?.dbOptional && hasValue(values, 'recon_fasta') && hasValue(values, 'recon_proteome')
-  useEffect(() => {
-    if (bothDb) session.setValues((v) => ({ ...v, recon_proteome: '' }))
-  }, [bothDb])
-  const proteomeSpec = PARAM_BY_NAME.get('recon_proteome')
+  // A shipped proteome is -recon_fasta by its name (1.21): one value, so a
+  // FASTA given (typed, browsed) replaces it.
+  const shipped = shippedProteome(values)
   const dbChoiceBlock = owner?.dbOptional ? (
     <fieldset className={`db-choice${tried && dbShown === null ? ' todo' : ''}`} aria-describedby="db-choice-h">
       <legend>
@@ -1149,7 +1139,7 @@ export default function SetupForm({
           </span>
           {standIn('recon_fasta') ?? (
             <div className="input-block">
-              {field('recon_fasta', { brief: task.help['recon_fasta'] ?? INPUTS['recon_fasta']?.why })}
+              {field('recon_fasta', { brief: task.help['recon_fasta'] ?? INPUTS['recon_fasta']?.why, fileOnly: true })}
               {inputNotes('recon_fasta')}
             </div>
           )}
@@ -1160,32 +1150,30 @@ export default function SetupForm({
               <input type="radio" name="db-choice" value="shipped" checked={dbShown === 'shipped'} onChange={() => pickDb('shipped')} />
               A shipped proteome
             </label>
-            {proteomeSpec && (
-              // The app's own text, no command-line flag (review round 2).
-              <HelpPopover name="recon_proteome" label="Shipped proteome" description="" more={uiOf('recon_proteome').help?.text} tip={uiOf('recon_proteome').help?.tip} covered deflt="none" />
-            )}
+            {/* The app's own text, no command-line flag (review round 2). */}
+            <HelpPopover name="recon_fasta" label="Shipped proteome" description="" more={SHIPPED_HELP.text} tip={SHIPPED_HELP.tip} covered deflt="none" />
           </span>
           <select
-            id="p-recon_proteome"
+            id="p-recon_fasta-shipped"
             aria-label="Shipped proteome"
-            value={String(values['recon_proteome'] ?? '')}
-            aria-describedby="h-recon_proteome"
+            value={shipped}
+            aria-describedby="h-recon_fasta-shipped"
             onChange={(e) => {
               const v = e.target.value
               session.setDbNone(false)
               setDbPick(v ? 'shipped' : null)
-              session.setValues((cur) => (v ? { ...cur, recon_fasta: '', recon_proteome: v } : { ...cur, recon_proteome: '' }))
+              session.setValues((cur) => (v ? { ...cur, recon_fasta: v } : { ...cur, recon_fasta: reconFastaFile(cur) }))
             }}
           >
-            {!hasValue(values, 'recon_proteome') && <option value="">Choose…</option>}
-            {(proteomeSpec?.choices ?? []).filter((c) => c !== '').map((c) => (
+            {!shipped && <option value="">Choose…</option>}
+            {SHIPPED_PROTEOMES.map((c) => (
               <option key={c} value={c}>
-                {choiceText('recon_proteome', c)}
+                {choiceText('recon_fasta', c)}
               </option>
             ))}
           </select>
-          <p id="h-recon_proteome" className="help brief">
-            {proteomeHint(speciesHere, String(values['recon_proteome'] ?? ''), speciesEvidence)}
+          <p id="h-recon_fasta-shipped" className="help brief">
+            {proteomeHint(speciesHere, shipped, speciesEvidence)}
           </p>
         </div>
         <div className={`db-opt${dbShown === 'none' ? ' on' : ''}`}>
@@ -1296,13 +1284,8 @@ export default function SetupForm({
           )}
         </div>
         {aboutParams(owner)
-          .filter((n) => !waitsOnShownFile(n) && !(owner?.dbOptional && n === 'recon_proteome'))
-          .map((n) =>
-            field(n, {
-              // Shipped proteome: which one fits, from a species report of this file.
-              brief: n === 'recon_proteome' ? proteomeHint(speciesHere, String(values['recon_proteome'] ?? ''), speciesEvidence) : task.help[n]
-            })
-          )}
+          .filter((n) => !waitsOnShownFile(n))
+          .map((n) => field(n, { brief: task.help[n] }))}
       </div>
     </section>
   )

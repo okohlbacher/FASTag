@@ -6,13 +6,18 @@
 #   the CHANGELOG: every row of a release is named in that release's Removed section (removed_options_cli_test)
 # Columns (tab-separated; "-" for an empty cell):
 #   name         the option, without the dash
-#   value        "-" for the option itself; otherwise the removed value of a kept option
 #   replacement  what to use instead, as written on the command line; "-" for none
 #   removed_in   the release that removed it
 #   reason       why, a short phrase (the error message quotes it)
-#   app          how the app maps a saved value: drop (the default applies), rename:<new> (the same value under
-#                the new name), set:<new>=<value> (when the saved value is not the old default),
-#                when:<old>:<new>=<value> (only when the saved value is <old>; any other value is dropped)
+#   value        "-" for the option itself; "type:<t>" for an INI item of the old type <t> (the option's type changed);
+#                otherwise the removed value of a kept option
+#   app          how the app maps a saved value: drop (the default applies); rename:<new> (the same value under the
+#                new name, unless it is the old default, or <new> holds a value other than its default);
+#                set:<new>=<value> (when the saved value is not empty or false); when:<old>:<new>=<value> (only
+#                when the saved value is <old>; any other value is dropped); replace:<new> (as rename, but the value
+#                replaces <new> whatever it holds: the old option won over the new one); percent:<new> (a share f in (0, 1]
+#                becomes <new> = 100f%, after the renames, unless <new> is set); append:<new>=<item> (true adds
+#                <item> to the list <new>); custom:<handler> (the app maps it in code: complement_window)
 #   old_default  the option's default in the last release that had it, as -write_ini wrote it ("-" for none or for a
 #                value row): the app drops a saved value equal to it without naming it in its summary line
 name	value	replacement	removed_in	reason	app	old_default
@@ -92,3 +97,14 @@ delta_isobar_tolerance	-	-	1.21	an internal threshold, now fixed at 0.001 Da	dro
 delta_group	-	-	1.21	an internal threshold, now fixed at 0.004 Da	drop	4.0e-03
 recon_sub_tolerance	-	-	1.21	an internal threshold, now fixed at 5 ppm	drop	5.0
 recon_sub_tolerance_unit	-	-	1.21	an internal threshold, now fixed at ppm	drop	ppm
+tag_lengths	-	-tag_length <n> ...	1.21	-tag_length takes one or more lengths	replace:tag_length	-
+tag_length	type:int	-tag_length <n> ... (an ITEMLIST in an INI file)	1.21	a list of seed lengths since 1.21	drop	-
+subsample_spectra	-	-subsample <n>	1.21	one option for a count or a share	rename:subsample	0
+subsample_fraction	-	-subsample <N>%	1.21	one option for a count or a share	percent:subsample	0.0
+complement_tolerance	-	-complement_window <x>Da (or auto:<x>Da)	1.21	one option for the complement window	custom:complement_window	0.02
+complement_tol_factor	-	-complement_window <k>fragment	1.21	one option for the complement window	custom:complement_window	0.5
+complement_tolerance_unit	-	-complement_window auto, <x>Da or <k>fragment	1.21	one option for the complement window	custom:complement_window	Da
+terminus	-	-columns terminus	1.21	one option for the extra tag columns	append:columns=terminus	false
+proforma	-	-columns proforma	1.21	one option for the extra tag columns	append:columns=proforma	false
+res_conf	-	-columns res_conf	1.21	one option for the extra tag columns	append:columns=res_conf	false
+recon_proteome	-	-recon_fasta human, mouse, yeast or ecoli	1.21	-recon_fasta takes a shipped proteome's name	rename:recon_fasta	-

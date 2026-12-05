@@ -106,7 +106,7 @@ async function fromDefaults(s) {
   await s.exec(`const e = document.getElementById('origin')
     Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, '__defaults')
     e.dispatchEvent(new Event('change', { bubbles: true }))`)
-  await until('the session to start from FASTag defaults', () => s.exec("const e = document.querySelector('.origin-name strong'); return !!e && e.textContent === 'FASTag defaults' && !document.getElementById('p-res_conf')?.checked"), 5000)
+  await until('the session to start from FASTag defaults', () => s.exec("const e = document.querySelector('.origin-name strong'); return !!e && e.textContent === 'FASTag defaults' && !document.getElementById('p-columns-res_conf')?.checked"), 5000)
 }
 
 /** Click Run once Setup holds @p input: Outputs & run names the run after

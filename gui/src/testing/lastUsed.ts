@@ -8,6 +8,7 @@ import { expect } from 'vitest'
 import { PARAM_BY_NAME, RENDERED, SECTIONS } from '../paramLayout'
 import { INSTRUMENTS } from '../setup/presets'
 import { showStep, showView } from './render'
+import { mapRemoved } from '../setup/removedOptions'
 
 /// Click the offer chip. @p n is the number of settings it must offer.
 export async function applyLastUsed(n: number): Promise<void> {
@@ -62,9 +63,11 @@ export async function formValue(name: string): Promise<string | boolean> {
 }
 
 /// The number of settings "Continue last run" offers for @p lastUsed on a fresh
-/// form: the rendered ones whose value differs from FASTag's default.
+/// form: the rendered ones whose value differs from FASTag's default, after
+/// the mapping of an older FASTag's settings (removedOptions.ts), as the app
+/// reads them.
 export function offerCount(lastUsed: Record<string, unknown>): number {
-  return Object.entries(lastUsed).filter(([name, v]) => {
+  return Object.entries(mapRemoved(lastUsed).values).filter(([name, v]) => {
     const spec = PARAM_BY_NAME.get(name)
     if (!spec || !RENDERED.includes(name)) return false
     const def =
@@ -81,7 +84,9 @@ export function offerCount(lastUsed: Record<string, unknown>): number {
 /// switches and single values (the guard against a vacuous pass).
 export async function applyAndCheck(lastUsed: Record<string, unknown>): Promise<void> {
   await applyLastUsed(offerCount(lastUsed))
-  for (const [name, v] of Object.entries(lastUsed)) {
+  for (const [name, v] of Object.entries(mapRemoved(lastUsed).values)) {
     if (typeof v === 'boolean' || typeof v === 'string') expect(await formValue(name), name).toBe(v)
+    // A list field holds one item per line.
+    else if (Array.isArray(v) && RENDERED.includes(name)) expect(await formValue(name), name).toBe(v.join('\n'))
   }
 }

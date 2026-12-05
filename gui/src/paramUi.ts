@@ -54,7 +54,7 @@ export interface Dependency {
   /// The parameter that has to be set, or a list of which any one will do.
   on: string | string[]
   /// Inverted: the parameter is inert while any of `on` IS set, because that
-  /// one replaces it (tag_lengths replaces tag_length).
+  /// one replaces it (-recon_fasta replaces -fasta for the placements).
   replaced?: true
   /// Shown in place of the field's help when unmet. Phrased as the consequence,
   /// not the rule: a user wants to know what would happen, not what to obey.
@@ -97,8 +97,11 @@ export interface ParamUi {
   /// Experimental in the CLI (README): the form marks it so.
   experimental?: true
   /// Named values offered in a select, with Custom for any other: a bare
-  /// number would read wrong (0.0 spectra to read means all of them).
+  /// number would read wrong (0 spectra to read means all of them).
   steps?: { label: string; value: string }[]
+  /// Names a file option also takes, offered beside Browse (a shipped
+  /// proteome for -recon_fasta): the name is sent as it is, not as a path.
+  named?: string[]
   /// A value that stands for "not set" (-1: by engine): its field is shown
   /// empty with this placeholder, and an emptied field goes back to it.
   unset?: { value: string; placeholder: string }
@@ -107,6 +110,11 @@ export interface ParamUi {
   /// what users call the view its output feeds ("residue matrix").
   keywords?: string
 }
+
+/// A -subsample share as the CLI takes it (10%): a token, without the space
+/// the app's text puts before %.
+const share = (n: number): string => `${n}${SHARE_SIGN}`
+const SHARE_SIGN = '%'
 
 const SPECIES_OFF: Dependency = { on: 'species', note: 'species detection is off' }
 const GLYCO_OFF: Dependency = { on: 'glyco', note: 'oxonium flagging is off' }
@@ -203,32 +211,27 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: '10 is the default. Set 0 to keep simply the strongest "Peaks kept" peaks.'
     }
   },
-  subsample_spectra: {
-    section: 'Sampling and checks',
-    help: {
-      text: 'Tag only this many spectra, chosen at random. 0 tags all of them. When both this and the fraction are set, this count wins.',
-      tip: 'Useful for a quick look at a large run.'
-    }
-  },
-  subsample_fraction: {
+  // 1.21: one option for a count or a share (-subsample_spectra and
+  // -subsample_fraction until 1.20).
+  subsample: {
     section: 'Sampling and checks',
     label: 'Spectra to read',
+    keywords: 'subsample_spectra subsample_fraction',
     steps: [
-      { label: 'All spectra', value: '0' },
-      { label: '10 %', value: '0.1' },
-      { label: '25 %', value: '0.25' }
+      { label: 'All spectra', value: '' },
+      { label: '10 %', value: share(10) },
+      { label: '25 %', value: share(25) }
     ],
     help: {
-      // m11 of the 1.16.5 UI test: in % as the choices are; a custom share
-      // is typed as a fraction, said with its % (0.05 is 5 %).
-      text: 'Tag only this share of the spectra, chosen at random: 10 %, 25 %, or a custom share typed as a fraction (0.05 is 5 %). All spectra is the default.',
+      // m11 of the 1.16.5 UI test: in % as the choices are.
+      text: 'Tag only some of the spectra, chosen at random: 10 %, 25 %, a custom share such as 5 %, or a number of spectra such as 5000. All spectra is the default.',
       tip: '10 % gives a faster species call on a large run, but too few cysteines may vote for an alkylation call.',
       cliCovered: true
     }
   },
   subsample_seed: {
     section: 'Sampling and checks',
-    depends: [{ on: ['subsample_fraction', 'subsample_spectra'], note: 'nothing is being subsampled', say: 'Spectra to read set to a share or a count' }],
+    depends: [{ on: 'subsample', note: 'nothing is being subsampled', say: 'Spectra to read set to a share or a count' }],
     help: {
       text: 'The starting number of the random choice. The same seed picks the same spectra again.',
       tip: 'Change it to draw a different random subset.'
@@ -236,21 +239,14 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
 
   // ---- Tagging
+  // 1.21: one or more lengths (-tag_lengths until 1.20).
   tag_length: {
-    // The CLI warns "tag_length N is ignored: tag_lengths replaces it".
     section: 'Tagging',
     label: 'Seed length',
-    depends: [{ on: 'tag_lengths', replaced: true, note: 'the seed lengths listed under Tagging, advanced replace it' }],
+    keywords: 'tag_lengths',
     help: {
-      text: 'The length of the shortest tag FASTag looks for, in residues. Every tag starts as a seed of this length; extension can make it longer.',
-      tip: '3 is the default. Species detection needs tags of 7 residues: seed 3 with extension 2 (the Species workflow) reaches them, or set 7 here.'
-    }
-  },
-  tag_lengths: {
-    section: 'Tagging, advanced',
-    help: {
-      text: 'Several seed lengths in one pass over the file, one per line, instead of tag length. Each length is tagged as if run on its own, with its own "Tags per spectrum" limit, and a spectrum\'s rows come in order of length. A tag that several lengths find is kept once, from the length that scores it best.',
-      tip: 'Cannot be combined with the entrapment database.'
+      text: 'The length of the tags FASTag looks for, in residues. Every tag starts as a seed of this length; extension can make it longer. Several lengths, one per line, are tagged in one pass: each as if run on its own, with its own "Tags per spectrum" limit, and a tag that several lengths find is kept once, from the length that scores it best.',
+      tip: '3 is the default. Species detection needs tags of 7 residues: seed 3 with extension 2 (the Species workflow) reaches them, or set 7 here. Several lengths cannot be combined with the entrapment database.'
     }
   },
   fragment_tolerance: {
@@ -532,9 +528,12 @@ export const PARAM_UI: Record<string, ParamUi> = {
     section: 'Placement on the database',
     label: 'Protein database',
     depends: [DB_UNUSED],
+    // 1.21: also a shipped proteome by its name (-recon_proteome until 1.20).
+    named: ['human', 'mouse', 'yeast', 'ecoli'],
+    keywords: 'recon_proteome shipped proteome',
     help: {
-      text: 'The protein database tags are placed on. Empty: the database of Keep only tags found in a database is used.',
-      tip: 'With a database here and none under Keep only tags found in a database (Advanced), every tag is placed, not only those that match a filter database.'
+      text: 'The protein database tags are placed on: a FASTA file, or a proteome shipped with FASTag, the UniProt reference proteome of human, mouse, yeast or E. coli (reviewed entries). Empty: the database of Keep only tags found in a database is used.',
+      tip: 'A shipped proteome serves the placements and the mass-shift reports; tags place on it from 8 residues (human, mouse) or 7 (yeast, E. coli). The shortlist, the reduced FASTA and the search configuration need a FASTA file.'
     }
   },
   recon_missed_cleavages: {
@@ -544,19 +543,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
     help: {
       text: 'How many skipped trypsin cleavage sites a database peptide may contain, at most 10. With Sage or Comet the same number goes into the search-engine configuration.',
       tip: 'FASTag uses 1 by default. Database reduction sets 2 (the shortlist recipe), as FASTag does for every tryptic shortlist run.'
-    }
-  },
-  // Feedback 422372a2: a shipped proteome in place of a FASTA of one's own.
-  recon_proteome: {
-    section: 'Placement, advanced',
-    label: 'Shipped proteome',
-    depends: [
-      { on: 'recon_out', note: 'only the tag placements use it' },
-      { on: 'recon_fasta', replaced: true, say: 'a Protein database', note: 'the tags place on the Protein database' }
-    ],
-    help: {
-      text: 'A protein database shipped with FASTag, for the tag placements and the mass-shift reports: the UniProt reference proteome of human, mouse, yeast or E. coli (reviewed entries). None: give a FASTA of your own, or the placements are not written.',
-      tip: 'Tags place on these from 8 residues (human, mouse) or 7 (yeast, E. coli): at tag length 3, Extension 3 reaches 9. A Protein database you give is used instead.'
     }
   },
   recon_min_length: {
@@ -644,19 +630,17 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
 
   // ---- Output
-  proforma: {
+  // 1.21: one option for the extra columns (-terminus, -proforma and
+  // -res_conf until 1.20).
+  columns: {
     section: 'Tag columns and files',
-    label: 'ProForma column',
+    label: 'Extra columns',
+    keywords: 'terminus series proforma res_conf per-residue confidence',
     help: {
-      text: 'Add a column with each tag in ProForma 2.0 notation, a standard way to write peptides that other tools can read. I and L are written as J.'
-    }
-  },
-  terminus: {
-    section: 'Tag columns and files',
-    label: 'Series and terminus columns',
-    help: {
-      text: "Add two columns, series and terminus. FASTag reads each tag both ways, as y ions (z under c/z) and as b ions (c), and tests whether either reading reaches a peptide terminus, at most one residue away: for example a low peak that is y1 of a C-terminal K. terminus names every terminus found, such as C+K or N. series is the one reading that reaches a terminus in a way that was measured to hold (b, y, c or z): at a terminus, one residue from the N terminus, y1 of a C-terminal K or R, or one residue from the C terminus that may be K or R among others (such as [KQ]); not a lone K or R one residue beyond the high peak, nor any other residue one from the C terminus. It is - when no reading or both do.",
-      tip: 'Off by default. Above 25 ppm or 0.02 Da (ion-trap data, 0.5 Da) series is always -, as a terminus is often found by chance there; terminus is still filled.'
+      text: "Extra columns in the tags table. Series and terminus: FASTag reads each tag both ways, as y ions (z under c/z) and as b ions (c), and tests whether either reading reaches a peptide terminus, at most one residue away (for example a low peak that is y1 of a C-terminal K); terminus names every terminus found, such as C+K or N, and series is the one reading that reaches a terminus in a way that was measured to hold (b, y, c or z), - when no reading or both do. ProForma: each tag in ProForma 2.0 notation, a standard way to write peptides that other tools can read (I and L are written as J). Per-residue confidence: a confidence from 0 to 100 for each residue of the tag, which tools that build full peptide sequences from tags can use.",
+      tip: 'None by default. Above 25 ppm or 0.02 Da (ion-trap data, 0.5 Da) series is always -, as a terminus is often found by chance there; terminus is still filled.',
+      // M11 of the 1.16.5 UI test: one description in the (?), not the CLI's again.
+      cliCovered: true
     }
   },
   subsume_tags: {
@@ -665,19 +649,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
     help: {
       text: 'Leave out of the tags table a tag whose peaks and residues all lie in a longer tag of the same spectrum, with the same fragment charge, ion series and precursor hypothesis, when the longer tag is at least as significant (its E-value is no higher). A longer tag with a worse E-value keeps the shorter one. Of two identical tags the one with the lower E-value stays. Only the tags table changes: the reports and placements still count every tag.',
       tip: 'On by default. It drops rows only when tags of several lengths are made (Seed lengths, Extension). Off writes every tag.'
-    }
-  },
-  res_conf: {
-    section: 'Tagging',
-    label: 'Per-residue confidence',
-    override: {
-      description:
-        'Add a res_conf column: a confidence from 0 to 100 for each residue, N- to C-terminal. De novo assembly tools can use it.'
-    },
-    help: {
-      text: 'Add a column with a confidence from 0 to 100 for each residue of the tag. Tools that build full peptide sequences from tags can use it.',
-      // M11 of the 1.16.5 UI test: one description in the (?), not the CLI's again.
-      cliCovered: true
     }
   },
   usi_collection: {
@@ -1005,22 +976,14 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Where the header charge check writes one row per spectrum with a given charge: the given charge, the supported charge, the evidence and the verdict.'
     }
   },
-  complement_tol_factor: {
+  // 1.21: one option (-complement_tolerance, -complement_tol_factor and
+  // -complement_tolerance_unit until 1.20).
+  complement_window: {
     section: 'Complement pairs',
+    label: 'Complement window',
+    keywords: 'complement_tolerance complement_tol_factor complement_tolerance_unit',
     help: {
-      text: 'Complement window in fragment tolerances. The factor on the fragment tolerance when the complement window follows it (unit fragment).'
-    }
-  },
-  complement_tolerance: {
-    section: 'Complement pairs',
-    help: {
-      text: 'The mass window, in Da, for a complement partner.'
-    }
-  },
-  complement_tolerance_unit: {
-    section: 'Complement pairs',
-    help: {
-      text: 'Whether the complement window is a fixed value in Da, follows the fragment tolerance, or is measured on the run from the complement pairs of confident tags (auto).',
+      text: 'The mass window for a complement partner: a width in Da (0.02Da), a multiple of the fragment tolerance (0.5fragment), or auto, measured on the run from the complement pairs of confident tags (auto:0.03Da sets the width it falls back to and never goes below). Empty: 0.02 Da, and auto at a fragment tolerance in Da.',
       tip: 'Auto is validated: its third held-out test passed (+3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF); the first, with an earlier estimator, failed, and the second was inconclusive.'
     }
   },

@@ -23,7 +23,8 @@
 #   - -out replaces the old file by a rename: it keeps its mode, another hard
 #     link keeps the old content, and a writable -out in a read-only
 #     directory is refused (5, no temporary file possible) and left untouched
-#   - -complement_tolerance or -complement_tol_factor 0 or NaN is refused (1.12 E2)
+#   - a -complement_window with 0 or NaN in it (1.12 E2), or a malformed
+#     -complement_window or -subsample value, is refused (1.21)
 #   - NaN in any other 1.12 floating-point option is refused
 #   - #5: -fasta_out naming -recon_fasta/-fasta (also by symlink) or
 #     -shortlist_out naming -shortlist_background is refused, the database
@@ -217,22 +218,24 @@ case "$(uname -s)" in
     fi ;;
 esac
 
-# -complement_tolerance (1.12 E2): 0 and NaN are refused, as for
-# -fragment_tolerance; a positive value in either unit runs.
-for o in complement_tolerance complement_tol_factor; do
-  for v in 0 nan; do
-    "$BIN" -in "$IN" -out "$TMP/$o$v.tsv" -$o $v "${ARGS[@]}" >"$TMP/$o$v.log" 2>&1
-    rc=$?
-    [ $rc = 6 ] || { cat "$TMP/$o$v.log"; fail "-$o $v: exit $rc, want 6 (ILLEGAL_PARAMETERS)"; }
-    grep -q "$o" "$TMP/$o$v.log" || fail "-$o $v: no message naming it"
-  done
+# -complement_window (1.12 E2; one option since 1.21) and -subsample (1.21): a window of 0 or NaN, and any value
+# neither option reads, are refused (exit 6, the option named, -out not written), as for -fragment_tolerance; a
+# positive window in either unit, and a count or a share, run.
+for ov in complement_window:0Da complement_window:nanDa complement_window:0fragment complement_window:nanfragment \
+          complement_window:auto:0Da complement_window:0.05 complement_window:0.05ppm complement_window:Da \
+          subsample:1.5 subsample:0% subsample:101% subsample:nan% subsample:ten; do
+  o=${ov%%:*} v=${ov#*:} f="$TMP/bad_${o}_$(printf '%s' "$v" | tr -c 'a-zA-Z0-9.' _)"
+  "$BIN" -in "$IN" -out "$f.tsv" -$o "$v" "${ARGS[@]}" >"$f.log" 2>&1
+  rc=$?
+  [ $rc = 6 ] || { cat "$f.log"; fail "-$o $v: exit $rc, want 6 (ILLEGAL_PARAMETERS)"; }
+  grep -q -- "-$o '$v' is" "$f.log" || { cat "$f.log"; fail "-$o $v: no message naming it"; }
+  [ -e "$f.tsv" ] && fail "-$o $v: -out was written"
 done
-"$BIN" -in "$IN" -out "$TMP/ctok.tsv" -complement_tolerance 0.05 "${ARGS[@]}" >"$TMP/ctok.log" 2>&1 \
-  || { cat "$TMP/ctok.log"; fail "-complement_tolerance 0.05 was refused"; }
-"$BIN" -in "$IN" -out "$TMP/ctf.tsv" -complement_tol_factor 0.5 -complement_tolerance_unit fragment "${ARGS[@]}" \
-  >"$TMP/ctf.log" 2>&1 || { cat "$TMP/ctf.log"; fail "-complement_tolerance_unit fragment was refused"; }
-"$BIN" -in "$IN" -out "$TMP/ctu.tsv" -complement_tolerance_unit fragment "${ARGS[@]}" \
-  >"$TMP/ctu.log" 2>&1 || { cat "$TMP/ctu.log"; fail "-complement_tolerance_unit fragment alone was refused"; }
+for ov in complement_window:0.05Da complement_window:0.5fragment complement_window:auto:0.05Da subsample:5 subsample:50%; do
+  o=${ov%%:*} v=${ov#*:}
+  "$BIN" -in "$IN" -out "$TMP/okw.tsv" -$o "$v" "${ARGS[@]}" >"$TMP/okw.log" 2>&1 \
+    || { cat "$TMP/okw.log"; fail "-$o $v was refused"; }
+done
 # (1.21: -complement_rule was removed; removed_options_cli_test checks the refusal.)
 # Every other 1.12 floating-point option: NaN is refused (exit 6, the
 # option named, -out not written), as setMin/MaxFloat_ cannot refuse it.

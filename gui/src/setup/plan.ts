@@ -14,14 +14,16 @@ const shown = (v: unknown, name: string): string => {
   return s === '' ? String(PARAM_BY_NAME.get(name)?.default ?? '') : s
 }
 
-// Match the CLI: an absolute sample count takes precedence over a fraction;
-// zero means all. Do not round a small, nonzero fraction down to "0%".
+// Match the CLI (-subsample): a count, or a share N%; empty, 0 and 100%
+// mean all. Do not round a small, nonzero share down to "0%".
 export function samplingSummary(values: V): string {
-  const n = Number(shown(values['subsample_spectra'], 'subsample_spectra'))
-  const fraction = Number(shown(values['subsample_fraction'], 'subsample_fraction'))
-  if (n > 0) return `up to ${n.toLocaleString('en-US')} spectra sampled`
-  if (fraction > 0 && fraction < 1) return `${Number((fraction * 100).toPrecision(6))} % of spectra`
-  return 'all spectra'
+  const s = shown(values['subsample'], 'subsample')
+  if (s.endsWith('%')) {
+    const pct = Number(s.slice(0, -1))
+    return pct > 0 && pct < 100 ? `${Number(pct.toPrecision(6))} % of spectra` : 'all spectra'
+  }
+  const n = Number(s)
+  return s !== '' && n > 0 ? `up to ${n.toLocaleString('en-US')} spectra sampled` : 'all spectra'
 }
 
 /// The reports a run writes besides the tags table, by label, in the order

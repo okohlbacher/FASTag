@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Baseline identity on the vendored fixtures: every legacy output of this
 # build (tags, recon, delta, digest, label, massgap, glyco, mzid, idXML, mzTab,
-# -proforma/-res_conf tags, the -out_spectra mzML, species, MGF input, --help,
+# -columns proforma res_conf tags, the -out_spectra mzML, species, MGF input, --help,
 # --helphelp, the CTD and the INI; new options may only add whole option
 # blocks) equals the baseline binary's after date/version masking
 # (tools/baseline_identity.sh, tools/baseline_canon.py), and the .taxdb that

@@ -12,6 +12,7 @@ import {
   inertBecause,
   invalidParams,
   isChanged,
+  isInputPath,
   recipeOn,
   speciesReach,
   syncRecipe,
@@ -712,7 +713,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // What differs from where the form started (the footer, "(modified)"):
     // input paths are not settings of a task or preset (a preset stores
     // none, tags-4), so a FASTA chosen leaves the form unmodified.
-    diff: diffNames(originValues, values).filter((n) => PARAM_BY_NAME.get(n)?.type !== 'input-file'),
+    diff: diffNames(originValues, values).filter((n) => !isInputPath(n, values[n])),
     // Every field edited off where the form started, input paths too
     // (Advanced's "n changed").
     edits: diffNames(originValues, values),

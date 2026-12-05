@@ -19,7 +19,7 @@ namespace FASTag::Removed
   struct Row
   {
     std::string name;         ///< the option, without the dash
-    std::string value;        ///< empty: the option itself; else its removed value
+    std::string value;        ///< empty: the option itself; "type:<t>": an INI item of the old type; else a removed value
     std::string replacement;  ///< what to use instead; empty for none
     std::string removed_in;   ///< the release that removed it
     std::string reason;       ///< why

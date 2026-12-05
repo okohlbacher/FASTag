@@ -296,6 +296,31 @@ std::string taxonomyDir_()
 
 bool TOPPFASTag::frozenProvenanceValue_(const std::string& name, DataValue& value) const
 {
+  // 1.21: frozen names whose option changed, as the 1.20 command of the same run wrote them.
+  if (name == "proforma" || name == "res_conf")  // flags until 1.20 (-columns)
+  {
+    value = DataValue(column_(name) ? "true" : "false");
+    return true;
+  }
+  if (name == "subsample_spectra" || name == "subsample_fraction")  // -subsample
+  {
+    if (name == "subsample_spectra") value = DataValue(static_cast<int>(subsample_.count));
+    else value = DataValue(subsample_.fraction);
+    return true;
+  }
+  if (name == "recon_fasta")  // a shipped proteome name was 1.20's -recon_proteome
+  {
+    value = DataValue(reconShipped_().empty() ? getParam_().getValue("recon_fasta").toString() : std::string());
+    return true;
+  }
+  if (name == "tag_length" || name == "tag_lengths")
+  {
+    // -tag_length <n> was 1.20's -tag_length <n>; several lengths were -tag_lengths (with -tag_length at 3).
+    const IntList l = getIntList_("tag_length");
+    if (name == "tag_length") value = DataValue(l.size() == 1 ? l.front() : FASTag::Cli::TAG_LENGTH);
+    else value = DataValue(l.size() == 1 ? IntList() : l);
+    return true;
+  }
   // 1.21: options of the frozen list that are no longer registered, with the
   // value 1.20 wrote for them (each was without effect or is now fixed).
   namespace X = FASTag::Cli::Fixed;
@@ -331,33 +356,14 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
   // are written whether or not they are still registered, so that removing
   // or renaming an option keeps the exported bytes. MetaInfo is ordered by
   // the registry index of its keys, which the process assigns when it first
-  // sees a name (getProcessingInfo_ below, for each registered parameter in
-  // turn, unless the input already brought it). A frozen name that is no
-  // longer registered is registered here, just before the next frozen name
-  // that is, which is where 1.20's parameter order had it.
+  // sees a name (getProcessingInfo_ below, unless the input already brought
+  // it). Every 1.20.1 option name is registered here first, in 1.20.1's order
+  // (PARAMETER_ORDER_1_20), so the entries, under their 1.20 names, come in
+  // the order the 1.20 spelling of the run wrote them; an option new since
+  // comes after them.
   const std::string prefix = "parameter: ";
-  {
-    std::vector<std::string> registered;
-    const Param& prm = getParam_();
-    for (auto it = prm.begin(); it != prm.end(); ++it) registered.push_back(it.getName());
-    const auto& frozen = FASTag::Cli::LEGACY_OUT_SPECTRA_PARAMETERS;
-    const auto is_registered = [&](std::string_view n) {
-      return std::find(registered.begin(), registered.end(), n) != registered.end();
-    };
-    size_t next_gone = 0;  // frozen names before this index are placed
-    auto& reg = MetaInfoInterface::metaRegistry();
-    const auto place_gone_before = [&](size_t idx) {
-      for (; next_gone < idx; ++next_gone)
-        if (!is_registered(frozen[next_gone])) reg.registerName(prefix + std::string(frozen[next_gone]), "", "");
-    };
-    for (const std::string& n : registered)
-    {
-      const auto f = std::find(frozen.begin(), frozen.end(), n);
-      if (f != frozen.end()) place_gone_before(static_cast<size_t>(f - frozen.begin()));
-      reg.registerName(prefix + n, "", "");
-    }
-    place_gone_before(frozen.size());
-  }
+  for (std::string_view n : FASTag::Cli::PARAMETER_ORDER_1_20)
+    MetaInfoInterface::metaRegistry().registerName(prefix + std::string(n), "", "");
   DataProcessing p = getProcessingInfo_(DataProcessing::FILTERING);
   // In -test mode TOPPBase writes no parameters, only "parameter: mode"
   // (before 1.21 that entry was looked up as an option: exit 12).
@@ -370,6 +376,13 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
       if (k.compare(0, prefix.size(), prefix) != 0) continue;
       const std::string name = k.substr(prefix.size());
       if (FASTag::Cli::isLegacyOutSpectraParameter(name)) continue;
+      // 1.21: an option whose value the frozen names already carry (a merge) is not listed apart, so that
+      // the 1.20 spelling of the run writes the same list.
+      if (name == "subsample" || name == "columns" || name == "complement_window")
+      {
+        p.removeMetaValue(k);
+        continue;
+      }
       // A flag's registered default (false) and its Param value ("false")
       // never compare equal, so a flag at its default would stay listed; ask
       // the flag itself.
@@ -378,15 +391,27 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
                                                                    : getParam_().getValue(name) == e.default_value;
       if (at_default) p.removeMetaValue(k);
     }
+    // The 1.20 options the merged ones replaced, where 1.20 listed them (at a value other than their default).
+    if (column_("terminus")) p.setMetaValue(prefix + "terminus", DataValue("true"));
+    if (!reconShipped_().empty()) p.setMetaValue(prefix + "recon_proteome", DataValue(reconShipped_()));
+    {
+      using K = FASTag::Cli::ComplementWindow::Kind;
+      const auto& w = compl_window_;
+      if (w.kind == K::AUTO) p.setMetaValue(prefix + "complement_tolerance_unit", DataValue("auto"));
+      if (w.kind == K::FRAGMENT) p.setMetaValue(prefix + "complement_tolerance_unit", DataValue("fragment"));
+      if (w.kind == K::FRAGMENT && w.factor != FASTag::Cli::COMPLEMENT_TOL_FACTOR)
+        p.setMetaValue(prefix + "complement_tol_factor", DataValue(w.factor));
+      if ((w.kind == K::DA || (w.kind == K::AUTO && w.da_given)) && w.da != FASTag::Cli::COMPLEMENT_TOLERANCE)
+        p.setMetaValue(prefix + "complement_tolerance", DataValue(w.da));
+    }
     for (std::string_view n : FASTag::Cli::LEGACY_OUT_SPECTRA_PARAMETERS)
     {
       const std::string k = prefix + std::string(n);
-      if (p.metaValueExists(k)) continue;
       DataValue v;
-      if (!frozenProvenanceValue_(std::string(n), v))
+      if (frozenProvenanceValue_(std::string(n), v)) p.setMetaValue(k, v);
+      else if (!p.metaValueExists(k))
         throw Exception::InvalidValue(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION,
                                       "frozen -out_spectra parameter without a value", std::string(n));
-      p.setMetaValue(k, v);
     }
   }
   // 1.13 item 15: under -complement_tolerance_unit auto the window in force
@@ -431,6 +456,33 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // Under -stream the -stream refusal table refuses them; otherwise their
   // stdout carries JSON lines only, sealed below as -stream seals its data
   // channel.
+  // 1.21 (C3, C4): the merged options' values; a number in them must be finite and at least 1e-9. Checked before
+  // any mode returns (kimi on the 1.21 C merges: -probe_input skipped them).
+  if (!FASTag::Cli::parseComplementWindow(getStringOption_("complement_window"), compl_window_))
+  {
+    OPENMS_LOG_ERROR << "-complement_window '" << getStringOption_("complement_window")
+                     << "' is none of auto, auto:<x>Da, <x>Da or <k>fragment (<x>, <k> at least 1e-9)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  if (!FASTag::Cli::parseSubsample(getStringOption_("subsample"), subsample_))
+  {
+    OPENMS_LOG_ERROR << "-subsample '" << getStringOption_("subsample")
+                     << "' is neither a count of spectra (e.g. 5000) nor a share (e.g. 10%, at most 100%)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  // -recon_fasta human|mouse|yeast|ecoli names a shipped proteome; a file of that name in the working directory
+  // would make the value mean two things, so it is refused rather than one of them chosen silently.
+  if (const std::string v = getParam_().getValue("recon_fasta").toString();
+      v == "human" || v == "mouse" || v == "yeast" || v == "ecoli")
+  {
+    if (std::filesystem::exists(v))
+    {
+      OPENMS_LOG_ERROR << "-recon_fasta " << v << " is ambiguous: " << v << " is a shipped proteome and a file of that "
+                       << "name is in the working directory. Give ./" << v << " for the file, or rename it." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    recon_shipped_ = v;
+  }
   const bool probe_mode = !getFlag_("stream") && !getStringOption_("probe_input").empty();
   // 1.18 -qc_read: a GUI mode like -probe_input (TSV rows on the sealed stdout); -qc_merge writes files.
   const bool qc_read_mode = !getFlag_("stream") && !getStringOption_("qc_read").empty();
@@ -458,7 +510,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       if (apply) recipe_defaults_ += std::string(recipe_defaults_.empty() ? "" : ", ") + "-" + name + " " + shown;
       return apply;
     };
-    if (!optionGiven_("tag_lengths") && take("tag_length", "4")) recipe_int_["tag_length"] = 4;
+    if (take("tag_length", "4")) recipe_int_["tag_length"] = 4;
     if (take("extension", "6")) recipe_int_["extension"] = 6;
     if (take("shortlist_min_spectra", "1")) recipe_int_["shortlist_min_spectra"] = 1;
     if (take("recon_min_length", "6")) recipe_int_["recon_min_length"] = 6;
@@ -593,18 +645,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       ? FASTag::SpeciesOrientation::BOTH : FASTag::SpeciesOrientation::FORWARD;
   const bool species_both = want_species && species_orient == FASTag::SpeciesOrientation::BOTH;
 
-  // The seed lengths this run tags at, ascending and distinct: -tag_lengths
-  // when given, else the one -tag_length.
-  const IntList tag_lengths = getIntList_("tag_lengths");
+  // The seed lengths this run tags at, ascending and distinct (-tag_length,
+  // one or more; the shortlist recipe's 4 when it applies).
+  const IntList tag_lengths = getIntList_("tag_length");
+  if (tag_lengths.empty())
+  {
+    OPENMS_LOG_ERROR << "-tag_length needs at least one length." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
   const std::set<int> distinct_lengths(tag_lengths.begin(), tag_lengths.end());
   std::vector<int> lengths(distinct_lengths.begin(), distinct_lengths.end());
-  if (lengths.empty()) lengths.push_back(intOption_("tag_length"));
-  // 1.20.1 (G10): also when -tag_length is given at its default value.
-  else if (optionGiven_("tag_length") && !distinct_lengths.count(getIntOption_("tag_length")))
-    OPENMS_LOG_WARN << "tag_length " << getIntOption_("tag_length")
-                    << " is ignored: tag_lengths replaces it." << std::endl;
+  if (const auto r = recipe_int_.find("tag_length"); r != recipe_int_.end()) lengths = {r->second};
   // The option a length advice must name.
-  const char* const length_opt = tag_lengths.empty() ? "-tag_length " : "-tag_lengths ";
+  const char* const length_opt = "-tag_length ";
 
   // setMinFloat_ refuses values below 1e-9, but every comparison with NaN is
   // false, so TOPPBase lets -fragment_tolerance nan through.
@@ -615,16 +668,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return ILLEGAL_PARAMETERS;
   }
 
-  // E2: the same NaN hole as -fragment_tolerance.
-  for (const char* o : {"complement_tolerance", "complement_tol_factor"})
-  {
-    if (!std::isfinite(getDoubleOption_(o)))
-    {
-      OPENMS_LOG_ERROR << "-" << o << " must be a finite number greater than 0 (got "
-                       << getDoubleOption_(o) << ")." << std::endl;
-      return ILLEGAL_PARAMETERS;
-    }
-  }
   // The same NaN hole for every other floating-point option: setMin/MaxFloat_
   // cannot refuse NaN, and an option without a maximum takes inf. E.g.
   // -shortlist_max_evalue nan rejected every placement, -max_evalue nan
@@ -769,20 +812,26 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"qc_merge", nullptr},
         {"qc_merge_out", nullptr},
         {"qc_merge_tsv", nullptr},
-        {"terminus", nullptr},  // the -terminus columns need the run's precursor hypotheses
-        // ---- 1.20.1 (G7): a block is tagged whole; -subsample_* was dropped with exit 0 ----
-        {"subsample_spectra", "-stream tags every spectrum of a block: it cannot be combined with -subsample_spectra."},
-        {"subsample_fraction", "-stream tags every spectrum of a block: it cannot be combined with -subsample_fraction."},
+        // ---- 1.20.1 (G7): a block is tagged whole; -subsample was dropped with exit 0 ----
+        {"subsample", "-stream tags every spectrum of a block: it cannot be combined with -subsample."},
         {"params_out", nullptr},  // 1.20.1 (G14): written at the end of a run, which -stream has not
     };
-    // 1.13 item 15: the probe needs random access to the run.
-    if (getStringOption_("complement_tolerance_unit") == "auto")
+    // The terminus columns need the run's precursor hypotheses.
+    if (column_("terminus"))
     {
-      OPENMS_LOG_ERROR << "-stream cannot be combined with -complement_tolerance_unit auto." << std::endl;
+      OPENMS_LOG_ERROR << "-stream cannot be combined with -columns terminus." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    // 1.13 item 15: the probe needs random access to the run.
+    if (compl_window_.kind == FASTag::Cli::ComplementWindow::Kind::AUTO)
+    {
+      OPENMS_LOG_ERROR << "-stream cannot be combined with -complement_window auto." << std::endl;
       return ILLEGAL_PARAMETERS;
     }
     for (const StreamRefusal& r : stream_refusals)
-      if (optionNonDefault_(r.option))
+      // -subsample: by its value, as 1.20's two options were (-subsample 0 tags every spectrum).
+      if (std::string_view(r.option) == "subsample" ? subsample_.count != 0 || subsample_.fraction > 0.0
+                                                    : optionNonDefault_(r.option))
       {
         if (r.message)
         {
@@ -895,7 +944,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   p.tol_ppm = getStringOption_("fragment_tolerance_unit") == "ppm";
   p.max_peak_count = static_cast<size_t>(getIntOption_("max_peaks"));
   p.max_tag_count = getIntOption_("max_tags");
-    p.per_residue_conf = getFlag_("res_conf");
+    p.per_residue_conf = column_("res_conf");
   p.max_evalue = getDoubleOption_("max_evalue");
   p.gap_penalty = getDoubleOption_("gap_penalty");
     // 1.15.5 (PREREG-lowres-defaults, change A): with the fragment tolerance in
@@ -906,14 +955,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // 1.15.5 change B: each MS2 spectrum's tolerance from its analyzer.
   const bool by_analyzer = getStringOption_("tolerance_by_analyzer") == "on";
   const double itms_tol = getDoubleOption_("fragment_tolerance_itms");
-  compl_auto_by_unit_ = getStringOption_("fragment_tolerance_unit") == "Da" && !optionGiven_("complement_tolerance_unit") &&
-                        !optionGiven_("complement_tolerance") && !optionGiven_("complement_tol_factor") &&
+  using CW = FASTag::Cli::ComplementWindow;
+  compl_auto_by_unit_ = getStringOption_("fragment_tolerance_unit") == "Da" && compl_window_.kind == CW::Kind::CONTEXT &&
                         !getFlag_("stream");
-  FASTag::Cli::setComplementTolerance(p, getDoubleOption_("complement_tolerance"),
-                                      getDoubleOption_("complement_tol_factor"),
-                                      compl_auto_by_unit_ ? std::string("auto")
-                                                          : getStringOption_("complement_tolerance_unit"));
-    // 1.12 #6: the precursor hypotheses; at the defaults (assume2, isotope 0)
+  FASTag::Cli::setComplementTolerance(p, compl_window_.da, compl_window_.factor,
+                                      compl_auto_by_unit_ || compl_window_.kind == CW::Kind::AUTO ? "auto"
+                                      : compl_window_.kind == CW::Kind::FRAGMENT                ? "fragment"
+                                                                                                : "Da");
+  // 1.12 #6: the precursor hypotheses; at the defaults (assume2, isotope 0)
   // hyp_on is false and the tagging loop runs exactly as in 1.11.
   FASTag::Hyp::HypParam hyp_param;
   FASTag::Hyp::parseMode(getStringOption_("unknown_charge"), hyp_param.mode);
@@ -1081,7 +1130,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // lengths into it would give every row a q_db its own length's run
     // does not report.
     OPENMS_LOG_ERROR << "-entrapment_fasta calibrates q_db over one seed length; "
-                        "run each of -tag_lengths separately." << std::endl;
+                        "run each of -tag_length's lengths separately." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   if (entrap_on && want_species)
@@ -1098,7 +1147,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // spectrum are left out of -out (FASTag::subsumedTags); -terminus: the
   // series and terminus columns (src/Terminus.h).
   const bool subsume_on = getStringOption_("subsume_tags") == "on";
-  const bool terminus_on = getFlag_("terminus");
+  const bool terminus_on = column_("terminus");
   const std::string delta_out = getStringOption_("delta_out");
   const std::string delta_spectra_out = getStringOption_("delta_spectra_out");
   // recon_on: -recon_out is written. place_on: tags are placed on the
@@ -1126,7 +1175,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // writes the same rows.
   const bool alkylation_shadow_on = alkylation_on;
   const std::string alk_prot_opt = alkylation_on ? getStringOption_("alkylation_proteome") : std::string();
-  const bool alk_place = alkylation_on && (recon_on || handoff_on || !getStringOption_("recon_fasta").empty() ||
+  const bool alk_place = alkylation_on && (recon_on || handoff_on || !reconFasta_().empty() ||
                                            !fasta.empty() || !(alk_prot_opt.empty() || alk_prot_opt == "auto"));
   const bool place_on = recon_on
       // ---- 1.12 A: placement readers ----
@@ -1141,16 +1190,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // The placement-report checks below keep their 1.11 meaning: placing for
   // -alkylation_out alone does not satisfy them (1.12 D #3g).
   const bool place_reports = place_on && !alkylation_only_db;
-  // Feedback 422372a2: -recon_proteome, a shipped proteome as the database
-  // of -recon_out (after -recon_fasta, before -fasta). The hand-off outputs
-  // name their database to the engine and still need a FASTA file.
-  const std::string recon_prot = getStringOption_("recon_proteome");
-  const bool recon_prot_on = !recon_prot.empty() && recon_on && !handoff_on && getStringOption_("recon_fasta").empty();
+  // Feedback 422372a2 / 1.21 (C6): -recon_fasta <name>, a shipped proteome as
+  // the database of -recon_out (before -fasta). The hand-off outputs name
+  // their database to the engine and still need a FASTA file.
+  const std::string recon_prot = reconShipped_();
+  const bool recon_prot_on = !recon_prot.empty() && recon_on && !handoff_on;
   if (!recon_prot.empty() && !recon_prot_on)
-    OPENMS_LOG_WARN << "-recon_proteome is ignored: "
-                    << (!recon_on ? "it is only read with -recon_out."
-                        : !getStringOption_("recon_fasta").empty() ? "the tags place on -recon_fasta."
-                        : "-shortlist_out, -fasta_out and -search_config_out need a FASTA file (-recon_fasta).")
+    OPENMS_LOG_WARN << "-recon_fasta " << recon_prot << " is ignored: "
+                    << (!recon_on ? "a shipped proteome is only read with -recon_out."
+                        : "-shortlist_out, -fasta_out and -search_config_out need a FASTA file.")
                     << std::endl;
   if (!delta_out.empty() && !place_reports)
   {
@@ -1199,7 +1247,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   // #5 checks: a database to place on, the template only for Comet.
   const std::string search_engine = getStringOption_("search_engine");
-  if (handoff_on && getStringOption_("recon_fasta").empty() && fasta.empty())
+  if (handoff_on && reconFasta_().empty() && fasta.empty())
   {
     OPENMS_LOG_ERROR << "-" << (!shortlist_out.empty() ? "shortlist_out" : !fasta_out.empty() ? "fasta_out" : "search_config_out")
                      << " needs a database: give -recon_fasta (or -fasta)." << std::endl;
@@ -1371,11 +1419,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     }
     return EXECUTION_OK;
   };
-  // -recon_proteome: the file -recon_out places on.
+  // -recon_fasta <name>: the file -recon_out places on.
   std::string recon_prot_path;
   if (recon_prot_on)
   {
-    const ExitCodes rc = findShipped(recon_prot, "-recon_proteome", "-recon_fasta <fasta>", recon_prot_path);
+    const ExitCodes rc = findShipped(recon_prot, ("-recon_fasta " + recon_prot).c_str(), "-recon_fasta <fasta>", recon_prot_path);
     if (rc != EXECUTION_OK) return rc;
   }
   if (alk_place)
@@ -1385,15 +1433,15 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     {
       if (optionNonDefault_("alkylation_proteome"))
         OPENMS_LOG_WARN << "-alkylation_proteome is ignored: -alkylation_out reads the placements on "
-                           "-recon_proteome." << std::endl;
+                           "-recon_fasta " << recon_prot << "." << std::endl;
       alk_db_source = "bundled:" + recon_prot;
     }
-    else if (!getStringOption_("recon_fasta").empty() || !alkylation_only_db)
+    else if (!reconFasta_().empty() || !alkylation_only_db)
     {
       if (optionNonDefault_("alkylation_proteome"))
         OPENMS_LOG_WARN << "-alkylation_proteome is ignored: -alkylation_out reads the placements on "
-                        << (getStringOption_("recon_fasta").empty() ? "-fasta" : "-recon_fasta") << "." << std::endl;
-      alk_db_source = getStringOption_("recon_fasta").empty() ? "fasta" : "recon_fasta";
+                        << (reconFasta_().empty() ? "-fasta" : "-recon_fasta") << "." << std::endl;
+      alk_db_source = reconFasta_().empty() ? "fasta" : "recon_fasta";
     }
     else if (prot.empty() || prot == "auto")
     {
@@ -1431,21 +1479,21 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   int recon_min_len = 0;
   if (place_on)
   {
-    recon_db = getStringOption_("recon_fasta");
+    recon_db = reconFasta_();
     if (recon_db.empty()) recon_db = recon_prot_on ? recon_prot_path : alkylation_only_db ? alk_db : fasta;
     if (recon_db.empty())
     {
       OPENMS_LOG_ERROR << "-recon_out needs a database: give -recon_fasta "
-                          "(or -fasta), or -recon_proteome for a shipped proteome." << std::endl;
+                          "(a FASTA file, or human, mouse, yeast or ecoli for a shipped proteome) or -fasta." << std::endl;
       return ILLEGAL_PARAMETERS;
     }
     std::vector<FASTAFile::FASTAEntry> rentries;
     // #3g: the shipped proteomes are gzip-compressed, which FASTAFile cannot read.
     // 1.13 (#24): of a shipped proteome also the sha256 of the FASTA text read.
     std::string alk_fasta_sha;
-    // A shipped proteome (gzip-compressed): -alkylation_proteome's or -recon_proteome's.
+    // A shipped proteome (gzip-compressed): -alkylation_proteome's or -recon_fasta's.
     const bool shipped_db = alkylation_only_db || recon_prot_on;
-    const char* shipped_who = recon_prot_on ? "-recon_proteome" : "-alkylation_out";
+    const char* shipped_who = recon_prot_on ? "-recon_fasta" : "-alkylation_out";
     const char* shipped_alt = recon_prot_on ? "-recon_fasta <fasta>" : "-alkylation_proteome <fasta>";
     if (shipped_db)
       FASTag::Alkylation::loadFasta(recon_db, rentries, alk_shipped.entries > 0 ? &alk_fasta_sha : nullptr);
@@ -1578,7 +1626,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                       << " (seed length + 2 x -extension); no tag will place and the placements will make no call "
                          "(the call comes from the tags alone). Give -tag_length " << rmin << " or more." << std::endl;
     if (recon_prot_on && max_len < rmin)
-      OPENMS_LOG_WARN << "-recon_proteome: tags place on the shipped " << recon_prot << " proteome from " << rmin
+      OPENMS_LOG_WARN << "-recon_fasta " << recon_prot << ": tags place on the shipped " << recon_prot << " proteome from " << rmin
                       << " residues, but this run's longest tag has " << max_len
                       << " (seed length + 2 x -extension); no tag will place. Raise -extension or -tag_length."
                       << std::endl;
@@ -1807,7 +1855,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     digest_settings.models = digest_models.empty() ? "shipped" : digest_models;
     // The table's own background wins; else the FASTA's composition; else
     // the shipped human one.
-    std::string background_fasta = getStringOption_("recon_fasta");
+    std::string background_fasta = reconFasta_();
     if (background_fasta.empty()) background_fasta = fasta;
     if (!digest_models.empty() && protease_models.has_bg) digest_settings.background = "models_table";
     else if (!background_fasta.empty())
@@ -2068,8 +2116,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   run_meta.fragment_tolerance = p.frag_tol;
   run_meta.fragment_tolerance_unit = getStringOption_("fragment_tolerance_unit");
   run_meta.tag_lengths = lengths;
-  run_meta.subsample_fraction = getDoubleOption_("subsample_fraction");
-  run_meta.subsample_spectra = getIntOption_("subsample_spectra");
+  run_meta.subsample_fraction = subsample_.fraction;
+  run_meta.subsample_spectra = static_cast<int>(subsample_.count);
   const auto run_rows = [&run_meta]() { return FASTag::RunReport::runRows(run_meta); };
 
   // ---- phase 3: -stream mode (returns early) -----------------------------
@@ -2078,7 +2126,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   {
     FILE* const dataf = stream_data_;  // the real stdout, sealed at entry
     const std::vector<FASTag::Tables> stream_tables = build_tables();
-    const bool stream_proforma = getFlag_("proforma");
+    const bool stream_proforma = column_("proforma");
     const std::string stream_proforma_prefix =
         stream_proforma ? buildProformaPrefix_(p.mods) : std::string();
     std::fputs(tagHeader_(stream_proforma, p.per_residue_conf, false).c_str(), dataf);
@@ -2186,7 +2234,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
             "Seed length " + std::to_string(lengths[i]) + " reaches at most " +
             std::to_string(lengths[i] + 2 * p.max_extension) + " residues, below the " +
             std::to_string(filt.minLen()) + " this database needs to beat chance, so it could "
-            "never report a tag. Drop it from 'tag_lengths', raise 'extension', or set "
+            "never report a tag. Drop it from 'tag_length', raise 'extension', or set "
             "'min_filter_length'.");
     try
     {
@@ -2198,7 +2246,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       // checked above). One index serves them all, so it can outgrow the
       // cap where each length's own run fits: say so before build()'s text.
       if (lengths.size() > 1)
-        OPENMS_LOG_ERROR << "One FASTA index serves every length in tag_lengths, so it covers "
+        OPENMS_LOG_ERROR << "One FASTA index serves every length in tag_length, so it covers "
                          << "tags of " << std::max(lengths.front(), filt.minLen()) << " to "
                          << max_len << " residues at once; split the lengths across runs "
                          << "to fit the limit." << std::endl;
@@ -2346,7 +2394,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const bool mgf_in = !bruker_in && !thermo_in && !mzpeak_in && is_mgf(in);
   // 1.13 item 15: the auto probe reads spectra by index before the tagging
   // pass; mzPeak input is read once, in file order.
-  bool compl_auto = getStringOption_("complement_tolerance_unit") == "auto" || compl_auto_by_unit_;
+  bool compl_auto = compl_window_.kind == FASTag::Cli::ComplementWindow::Kind::AUTO || compl_auto_by_unit_;
   if (compl_auto && mzpeak_in && compl_auto_by_unit_)
   {
     // change A is a default, not a request: mzPeak keeps the Da window.
@@ -2355,8 +2403,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   if (compl_auto && mzpeak_in)
   {
-    OPENMS_LOG_ERROR << "-complement_tolerance_unit auto needs mzML or MGF input; mzPeak input is "
-                        "read in one pass. Give -complement_tolerance_unit Da or fragment." << std::endl;
+    OPENMS_LOG_ERROR << "-complement_window auto needs mzML or MGF input; mzPeak input is "
+                        "read in one pass. Give -complement_window <x>Da or <k>fragment." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   // #9: what the mzPeak reader does with profile MS2 (src/Centroid.h;
@@ -2807,8 +2855,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // over the spectrum indices up front. The count over ALL input spectra,
   // not MS2 only: the fast reader does not know the MS level up front, and
   // a fraction is proportional regardless.
-  const size_t subsample_n = static_cast<size_t>(getIntOption_("subsample_spectra"));
-  const double subsample_frac = getDoubleOption_("subsample_fraction");
+  const size_t subsample_n = subsample_.count;
+  const double subsample_frac = subsample_.fraction;
   const uint32_t subsample_seed = static_cast<uint32_t>(getIntOption_("subsample_seed"));
   const bool subsampling = subsample_n > 0 || subsample_frac > 0.0;
   FASTag::SampleMask sample_mask;
@@ -3138,10 +3186,10 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     if (est.ok) probe_txt << ", median error " << est.median << " Da, MAD " << est.mad << " Da";
     probe_txt << ")";
     std::cerr << "Complement tolerance (auto): ";
-    if (!est.ok) std::cerr << "not measured, using -complement_tolerance " << tol_txt << " Da";
+    if (!est.ok) std::cerr << "not measured, using the fallback " << tol_txt << " Da";
     else
       std::cerr << "measured " << full(est.tol) << " Da, in force " << tol_txt << " Da"
-                << (raised ? " (not below -complement_tolerance)" : "");
+                << (raised ? " (not below the floor of -complement_window auto)" : "");
     std::cerr << "; probe " << probe_txt.str() << (est.ok ? std::string() : "; " + est.why) << std::endl;
     run_meta.complement_tol_auto = true;
     run_meta.complement_tol_measured = est.ok;
@@ -3210,15 +3258,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // what the default auto means: the ion-trap window is measured on the
     // ion-trap probe (-complement_tolerance the fallback and lower bound),
     // not taken from the window measured at -fragment_tolerance.
-    const bool compl_given = (optionGiven_("complement_tolerance_unit") || optionGiven_("complement_tolerance") ||
-                              optionGiven_("complement_tol_factor")) &&
-                             getStringOption_("complement_tolerance_unit") != "auto";
-    double it_compl = p.complement_tol;   // a given -complement_tolerance (Da) or the run's auto window
+    const bool compl_given = compl_window_.kind == FASTag::Cli::ComplementWindow::Kind::DA ||
+                             compl_window_.kind == FASTag::Cli::ComplementWindow::Kind::FRAGMENT;
+    double it_compl = p.complement_tol;   // a given -complement_window (Da) or the run's auto window
     std::string it_source = compl_given ? "given" : "fallback";
     if (!compl_given)
     {
       // As ComplTol::inForce: -complement_tolerance is the fallback and lower bound.
-      it_compl = getDoubleOption_("complement_tolerance");
+      it_compl = compl_window_.da;
       base_it.complement_tol_mode = FASTag::ComplementTolMode::DA;
       base_it.complement_tol = it_compl;
       if (!it_specs.empty())
@@ -3358,8 +3405,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     FASTag::PathGuard guard;
     guard.input("in", in);
     guard.input("fasta", fasta);
-    for (const char* opt : {"recon_fasta", "entrapment_fasta", "digest_models", "taxdb",
-                            "taxonomy_nodes", "taxonomy_names"})
+    guard.input("recon_fasta", reconFasta_());  // a shipped proteome's name is no file (its path: below)
+    for (const char* opt : {"entrapment_fasta", "digest_models", "taxdb", "taxonomy_nodes", "taxonomy_names"})
       guard.input(opt, getStringOption_(opt));
     // ---- 1.12 E: guarded inputs ----
     // ---- 1.12 A: guarded inputs ----
@@ -3372,8 +3419,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // A named proteome (bundled:<name>) is read as much as a given one.
     if (!alk_db.empty()) guard.input("alkylation_proteome", alk_db);
     if (!alk_manifest.empty()) guard.input("alkylation_proteome", alk_manifest);
-    // -recon_proteome's shipped file (its manifest is alk_manifest above).
-    if (!recon_prot_path.empty()) guard.input("recon_proteome", recon_prot_path);
+    // -recon_fasta's shipped file (its manifest is alk_manifest above).
+    if (!recon_prot_path.empty()) guard.input("recon_fasta (shipped)", recon_prot_path);
     // Inputs resolved from defaults: the shipped digest tables loaded above,
     // and the bundled taxonomy -species reads when no -taxdb set is given.
     for (const auto& ri : resolved_inputs) guard.input(ri.first.c_str(), ri.second);
@@ -3508,7 +3555,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     OPENMS_LOG_ERROR << "Cannot open output file " << out << " for writing." << std::endl;
     return CANNOT_WRITE_OUTPUT_FILE;
   }
-  const bool want_proforma = getFlag_("proforma");
+  const bool want_proforma = column_("proforma");
   tsv << tagHeader_(want_proforma, p.per_residue_conf, !usi_prefix.empty(), hyp_on, ion_column, terminus_on,
                     fasta_proteins > 0);
   // -terminus: the run's termini (its terminal modifications, residues and
@@ -6839,7 +6886,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                               (sl_withheld.empty() ? std::string() : "; " + sl_withheld + " withheld"));
           if (!recipe_defaults_.empty())
             header.push_back("shortlist recipe defaults (doc/SHORTLIST.md): " + recipe_defaults_);
-          if (subsampling) header.push_back("counts are over the -subsample_* spectra only");
+          if (subsampling) header.push_back("counts are over the -subsample spectra only");
           if (filtering) header.push_back("-fasta filtered the tags before placement");
           std::string err;
           if (!FASTag::Shortlist::writeShortlist(shortlist_out, header, rows, sl_background, &err))

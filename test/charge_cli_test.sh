@@ -75,7 +75,7 @@ grep -q '^CHARGE=' "$TMP/noz.mgf" && fail "CHARGE lines survived the strip"
 # All outputs at once: every report that reads the tags.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
 # -extension_da_stop off: and with the greedy extension at a Da tolerance (the default until #151).
-COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -fasta "$DB" -extension_da_stop off)
+COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off -fasta "$DB" -extension_da_stop off)
 OUTS=(tsv recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv)
 # -subsume_tags off: the pinned 1.11.0 -out keeps the rows -extension 1 makes
 # subsumed (the other reports count every row either way, checked below).
@@ -179,7 +179,7 @@ if part calls; then
 # (1.21: -unknown_charge infer was removed, and with it the charge-call accuracy
 # check on uncharged spectra; header_charge_cli_test reads the call under
 # -check_header_charge.)
-"$BIN" -in "$TMP/noz.mgf" -out "$TMP/enu.tsv" -unknown_charge enumerate -complement_tolerance 0.3 -census -threads 2 \
+"$BIN" -in "$TMP/noz.mgf" -out "$TMP/enu.tsv" -unknown_charge enumerate -complement_window 0.3Da -census -threads 2 \
   > "$TMP/enu.log" 2>&1 || { cat "$TMP/enu.log" >&2; fail "-unknown_charge enumerate failed"; }
 [ "$(head -1 "$TMP/enu.tsv" | cut -f13-)" = "$(printf 'prec_charge\tcharge_src\tiso_offset\tselected')" ] \
   || fail "enumerate: the hypothesis columns are missing: $(head -1 "$TMP/enu.tsv")"

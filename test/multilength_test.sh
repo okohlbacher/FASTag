@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# -tag_lengths against the real binary. A multi-length run must write, for each
+# -tag_length with several lengths (-tag_lengths until 1.20) against the real
+# binary. A multi-length run must write, for each
 # spectrum, the rows the single-length runs write, in ascending length, except
 # that a tag several lengths report -- same tag, charge, flanking masses and
 # gapped flag -- is kept only from the length whose best E-value for it is
@@ -7,8 +8,7 @@
 # in file mode (with extension, so the realised lengths of different seeds
 # overlap and the `length` column cannot reconstruct the order), with -fasta
 # and -recon_out, and in -stream, where each block's #end count is the rows
-# written. A single length gives exactly -tag_length's output, and a length
-# whose own run is refused refuses the whole run.
+# written. A length whose own run is refused refuses the whole run.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
@@ -155,7 +155,7 @@ decisive() {
 # -gaps_da on until 1.21; a Da tolerance has no gap edges since).
 ARGS=(-extension 2 -tolerance_by_analyzer off -fragment_tolerance 100 -fragment_tolerance_unit ppm -threads 2 -subsume_tags off)
 # Unsorted and with a duplicate: the run must still use 3, 4, 5 in that order.
-"$BIN" -in "$IN" -out "$TMP/multi.tsv" -tag_lengths 5 3 4 3 "${ARGS[@]}" >"$TMP/multi.log" 2>&1 \
+"$BIN" -in "$IN" -out "$TMP/multi.tsv" -tag_length 5 3 4 3 "${ARGS[@]}" >"$TMP/multi.log" 2>&1 \
   || fail "multi-length run exited $? ($(tail -1 "$TMP/multi.log"))"
 for L in 3 4 5; do
   "$BIN" -in "$IN" -out "$TMP/$L.tsv" -tag_length "$L" "${ARGS[@]}" >/dev/null 2>&1 \
@@ -175,16 +175,14 @@ decisive "$TMP/stats" "file mode"
   || echo "note: file mode has no key one length reports twice (fastag_test 17 covers it)" >&2
 same "$TMP/expected.tsv" "$TMP/multi.tsv" "file mode: the multi-length TSV is not the single-length runs' rows with cross-length repeats dropped $PRINT_ALIKE"
 
-# One length is exactly -tag_length.
-"$BIN" -in "$IN" -out "$TMP/one.tsv" -tag_lengths 4 "${ARGS[@]}" >/dev/null 2>&1 || fail "-tag_lengths 4 run failed"
-same "$TMP/4.tsv" "$TMP/one.tsv" "-tag_lengths 4 does not write what -tag_length 4 writes"
+# (1.21: "one length of -tag_lengths is exactly -tag_length" is gone: both are -tag_length now.)
 
 # ------------------------------------------------------- -fasta and -recon_out
 # The small database's derived floor (4 residues) lies inside length 3's reach
 # (3 + 2*2), so the one shared index must cover length 3's realised range, not
 # only the longest seed's.
 FARGS=(-fasta "$DB" "${ARGS[@]}")
-"$BIN" -in "$IN" -out "$TMP/fmulti.tsv" -recon_out "$TMP/fmulti.recon.tsv" -tag_lengths 3 4 5 \
+"$BIN" -in "$IN" -out "$TMP/fmulti.tsv" -recon_out "$TMP/fmulti.recon.tsv" -tag_length 3 4 5 \
   "${FARGS[@]}" >"$TMP/fmulti.log" 2>&1 || fail "-fasta multi-length run exited $? ($(tail -1 "$TMP/fmulti.log"))"
 for L in 3 4 5; do
   "$BIN" -in "$IN" -out "$TMP/f$L.tsv" -recon_out "$TMP/f$L.recon.tsv" -tag_length "$L" "${FARGS[@]}" \
@@ -213,7 +211,7 @@ same "$TMP/fexpected.recon.unmixed.tsv" "$TMP/fmulti.recon.unmixed.tsv" "-recon_
 # run is refused, so the multi-length run must be too, with the same exit code.
 "$BIN" -in "$IN" -out "$TMP/r.tsv" -tag_length 3 -min_filter_length 8 "${FARGS[@]}" >/dev/null 2>&1
 rc_one=$?
-"$BIN" -in "$IN" -out "$TMP/r.tsv" -tag_lengths 3 5 -min_filter_length 8 "${FARGS[@]}" >/dev/null 2>&1
+"$BIN" -in "$IN" -out "$TMP/r.tsv" -tag_length 3 5 -min_filter_length 8 "${FARGS[@]}" >/dev/null 2>&1
 rc_multi=$?
 [ "$rc_one" -ne 0 ] && [ "$rc_multi" -eq "$rc_one" ] \
   || fail "a length below the filter floor: its own run exited $rc_one, the multi-length run $rc_multi"
@@ -241,7 +239,7 @@ BLOCKS="$TMP/blocks"
 # No gaps: on these ideal ladders, gap readings put distinct tags on the same
 # printed masses, which the printed values cannot tell apart.
 SARGS=(-stream -extension 1 -gaps 0 -fragment_tolerance 0.02 -fragment_tolerance_unit Da -subsume_tags off)
-"$BIN" "${SARGS[@]}" -tag_lengths 3 4 < "$BLOCKS" > "$TMP/s.multi" 2>/dev/null || fail "multi-length -stream failed"
+"$BIN" "${SARGS[@]}" -tag_length 3 4 < "$BLOCKS" > "$TMP/s.multi" 2>/dev/null || fail "multi-length -stream failed"
 "$BIN" "${SARGS[@]}" -tag_length 3 < "$BLOCKS" > "$TMP/s.3" 2>/dev/null || fail "-stream -tag_length 3 failed"
 "$BIN" "${SARGS[@]}" -tag_length 4 < "$BLOCKS" > "$TMP/s.4" 2>/dev/null || fail "-stream -tag_length 4 failed"
 grep -q '^#end pep2 [1-9]' "$TMP/s.4" || fail "-stream -tag_length 4 tagged nothing; the check would prove nothing"

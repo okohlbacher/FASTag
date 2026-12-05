@@ -15,7 +15,7 @@
 import type { ParamValue } from '../ParamField'
 import { PARAM_BY_NAME, RENDERED, humanName, invalidBecause } from '../paramLayout'
 import { readPreset, sameSetting, type StoredPreset } from './presetDiff'
-import { mapRemoved, removedSummary, type RemovedChange } from './removedOptions'
+import { mapRemoved, removedSummary, retyped, type RemovedChange } from './removedOptions'
 import { APP_VERSION } from '../releaseAssets'
 import manifest from '../params.generated.json'
 
@@ -264,7 +264,8 @@ export function parsePresetFile(text: string): { name: string; preset: StoredPre
   const typed = (k: string, v: unknown): boolean => {
     const t = PARAM_BY_NAME.get(k)?.type
     if (t === 'bool') return typeof v === 'boolean'
-    if (t === 'string-list') return Array.isArray(v) && v.every((x) => typeof x === 'string')
+    // A single value of an option that became a list (-tag_length of 1.20).
+    if (t === 'string-list') return (Array.isArray(v) && v.every((x) => typeof x === 'string')) || (retyped(k) && (typeof v === 'string' || typeof v === 'number'))
     // A number only for a number (round 3: a path given as 123 is no path).
     if (t === 'int' || t === 'double') return typeof v === 'string' || typeof v === 'number'
     return typeof v === 'string'

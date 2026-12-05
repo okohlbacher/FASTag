@@ -192,8 +192,8 @@ export const WORKFLOWS: HelpPage = {
             acquired. These are two data sets, not a normal range.
           </p>
           <p>
-            <strong>Spectra to read</strong> below 1 reads a random share of the spectra; the counts then describe
-            that share only. Raw DIA files are refused by default; choose <strong>warn</strong> under DIA input to
+            <strong>Spectra to read</strong> set to a share or a number reads a random part of the spectra; the counts then
+            describe that part only. Raw DIA files are refused by default; choose <strong>warn</strong> under DIA input to
             run them anyway. For many files, switch Inputs (step 2) to Batch.
           </p>
         </>

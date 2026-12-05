@@ -1,17 +1,16 @@
 #!/usr/bin/env bash
-# The 1.12 E2 complement options against the real binary:
-#   - every option at its default equals the option absent (tags, and the
-#     -out_spectra mzML byte for byte: the shim keeps the 1.11 parameter list)
+# The complement window (1.12 E2; one option, -complement_window, since 1.21) against the real binary:
+#   - the default window spelled out (0.02Da) equals the option absent (tags, and the -out_spectra mzML:
+#     the provenance lists the 1.20 complement options, which 0.02Da leaves at their defaults)
 #   - with FASTAG_BASELINE_BIN, the option absent equals that release (at
 #     -tolerance_by_analyzer off; tools/baseline_compat.sh for an older one)
-#   - -complement_tolerance_unit fragment alone runs at k = 0.5, and
-#     -complement_tolerance (Da) does not reach the fragment unit
-#   - the fragment-tied window away from its default reaches the tags, so
+#   - the factor k of <k>fragment reaches the tags (0.5 and 0.02 differ)
+#   - the fragment-tied window away from the default reaches the tags, so
 #     the defaults are not identical by accident of a disconnected option
-#   - a non-default value is listed in the -out_spectra provenance
+#   - a non-default value is listed in the -out_spectra provenance under its 1.20 names
 # (1.21: -complement_rule and -complement_midp were removed; same_charge and
 # P(X>=c) are fixed.)
-#   - -stream accepts the options
+#   - -stream accepts a fixed window
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
@@ -41,15 +40,15 @@ IN_ABS=$(cd "$(dirname "$IN")" && pwd)/$(basename "$IN")
 ( cd "$TMP/a" && "$BIN" -in "$IN_ABS" -out t.tsv -out_spectra s.mzML -threads 2 -tolerance_by_analyzer off > log 2>&1 ) \
   || { cat "$TMP/a/log" >&2; fail "run at defaults failed"; }
 ( cd "$TMP/e" && "$BIN" -in "$IN_ABS" -out t.tsv -out_spectra s.mzML -threads 2 -tolerance_by_analyzer off \
-    -complement_tolerance 0.02 -complement_tol_factor 0.5 \
-    -complement_tolerance_unit Da > log 2>&1 ) \
-  || { cat "$TMP/e/log" >&2; fail "run with the complement defaults spelled out failed"; }
+    -complement_window 0.02Da > log 2>&1 ) \
+  || { cat "$TMP/e/log" >&2; fail "run with the complement default spelled out failed"; }
 cp "$TMP/a/t.tsv" "$TMP/absent.tsv"
 [ "$(wc -l < "$TMP/absent.tsv")" -gt 10 ] || fail "too few tags at defaults; the comparisons would prove nothing"
-cmp -s "$TMP/a/t.tsv" "$TMP/e/t.tsv" || fail "the complement options at their defaults changed the tags"
+cmp -s "$TMP/a/t.tsv" "$TMP/e/t.tsv" || fail "-complement_window 0.02Da changed the tags"
+# 1.20's spelling (-complement_tolerance_unit Da -complement_tolerance 0.02) listed nothing; nor does 0.02Da.
 cmp -s <(mzml_masked "$TMP/a/s.mzML") <(mzml_masked "$TMP/e/s.mzML") \
   || { diff <(mzml_masked "$TMP/a/s.mzML") <(mzml_masked "$TMP/e/s.mzML") | head -6 >&2
-       fail "the complement options at their defaults changed the -out_spectra mzML"; }
+       fail "-complement_window 0.02Da changed the -out_spectra mzML"; }
 grep -q 'parameter: complement' "$TMP/a/s.mzML" && fail "a default complement option is listed in -out_spectra"
 
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
@@ -70,26 +69,27 @@ elif [ "${FASTAG_BASELINE_REQUIRED:-0}" = 1 ]; then
 fi
 
 # Away from the defaults.
-run frag -complement_tol_factor 2 -complement_tolerance_unit fragment
-# The unit alone runs at k = 0.5 (its own default), not at the Da default
-# 0.02 read as k: equal to k 0.5 spelled out, different from k 0.02.
-run frag_unit -complement_tolerance_unit fragment
-run frag_k05 -complement_tolerance_unit fragment -complement_tol_factor 0.5
-run frag_k002 -complement_tolerance_unit fragment -complement_tol_factor 0.02
-cmp -s "$TMP/frag_unit.tsv" "$TMP/frag_k05.tsv" || fail "-complement_tolerance_unit fragment alone is not k 0.5"
-cmp -s "$TMP/frag_unit.tsv" "$TMP/frag_k002.tsv" && fail "-complement_tolerance_unit fragment alone equals k 0.02"
-# -complement_tolerance is the Da window only: it does not reach the fragment unit.
-run frag_da -complement_tolerance_unit fragment -complement_tolerance 0.3
-cmp -s "$TMP/frag_unit.tsv" "$TMP/frag_da.tsv" || fail "-complement_tolerance changed the fragment-unit window"
+run frag -complement_window 2fragment
+# k reaches the tags. (1.21: "the unit alone runs at k 0.5" and "a Da window does not reach the fragment unit"
+# are gone: <k>fragment always names its k, and one option holds one window.)
+run frag_k05 -complement_window 0.5fragment
+run frag_k002 -complement_window 0.02fragment
+cmp -s "$TMP/frag_k05.tsv" "$TMP/frag_k002.tsv" && fail "-complement_window 0.5fragment equals 0.02fragment"
 cmp -s "$TMP/absent.tsv" "$TMP/frag.tsv" && fail "the fragment-tied window left the tags unchanged"
 
-# Provenance: a non-default value is listed in -out_spectra.
-run provenance -complement_tolerance_unit fragment -out_spectra "$TMP/frag.mzML"
+# Provenance: a non-default value is listed in -out_spectra under the 1.20 names (unit fragment, k 0.5 its
+# default), never as -complement_window.
+run provenance -complement_window 0.5fragment -out_spectra "$TMP/frag.mzML"
 grep -Eq 'name="parameter: complement_tolerance_unit"[^>]*value="fragment"' "$TMP/frag.mzML" \
   || fail "-out_spectra does not list -complement_tolerance_unit fragment"
+grep -Eq 'parameter: complement_(window|tol_factor|tolerance")' "$TMP/frag.mzML" \
+  && fail "-out_spectra lists a complement option 1.20 did not"
+run provenance2 -complement_window 0.03Da -out_spectra "$TMP/da.mzML"
+grep -Eq 'name="parameter: complement_tolerance"[^>]*value="0.03"' "$TMP/da.mzML" \
+  || fail "-out_spectra does not list -complement_tolerance 0.03"
 
-# -stream takes the options.
-"$BIN" -stream -complement_tolerance_unit fragment -complement_tol_factor 0.2 < /dev/null > "$TMP/stream.out" 2>"$TMP/stream.log" \
-  || { cat "$TMP/stream.log" >&2; fail "-stream refused the complement options"; }
+# -stream takes a fixed window.
+"$BIN" -stream -complement_window 0.2fragment < /dev/null > "$TMP/stream.out" 2>"$TMP/stream.log" \
+  || { cat "$TMP/stream.log" >&2; fail "-stream refused -complement_window 0.2fragment"; }
 
 echo "complement_cli_test: all checks passed"

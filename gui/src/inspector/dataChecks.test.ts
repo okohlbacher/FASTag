@@ -106,27 +106,28 @@ describe('shipped data before a run', () => {
   it('an inert mass-gap report needs nothing; a shipped proteome with its data holds nothing', () => {
     expect(files({ massgap_out: 'g.tsv' })).toEqual([])
     expect(files({ massgap_out: 'g.tsv', recon_out: 'r.tsv', recon_fasta: '/d/db.fasta' })).toEqual(['massgap_out:massgap_mods.tsv'])
-    const values = { recon_out: 'r.tsv', recon_proteome: 'human' }
+    const values = { recon_out: 'r.tsv', recon_fasta: 'human' }
     expect(preStartChecks({ input: '', values, supported: false, probe: null, data: FULL }).checks).toEqual([])
-    expect(preStartChecks({ input: '', values: { recon_proteome: 'human' }, supported: false, probe: null, data: FULL }).checks).toEqual([])
+    expect(preStartChecks({ input: '', values: { recon_fasta: 'human' }, supported: false, probe: null, data: FULL }).checks).toEqual([])
   })
 
-  // Feedback 422372a2: -recon_proteome places the tags on a shipped proteome,
-  // which FASTag looks for as the alkylation report's (exit 6 without it).
+  // Feedback 422372a2: -recon_fasta <name> (-recon_proteome until 1.20)
+  // places the tags on a shipped proteome, which FASTag looks for as the
+  // alkylation report's (exit 6 without it).
   it("a shipped proteome for the placements is checked like the alkylation report's", () => {
-    const values = { recon_out: 'r.tsv', delta_out: 'd.tsv', recon_proteome: 'mouse' }
-    expect(files(values)).toEqual(['recon_proteome:mouse.fasta.gz'])
+    const values = { recon_out: 'r.tsv', delta_out: 'd.tsv', recon_fasta: 'mouse' }
+    expect(files(values)).toEqual(['recon_fasta:mouse.fasta.gz'])
     // The alkylation report places on it too: one file, named once.
-    expect(files({ ...values, alkylation_out: 'a.tsv', alkylation_proteome: 'yeast' })).toEqual(['recon_proteome:mouse.fasta.gz'])
-    // The CLI ignores it with -recon_fasta, without -recon_out and with a hand-off.
+    expect(files({ ...values, alkylation_out: 'a.tsv', alkylation_proteome: 'yeast' })).toEqual(['recon_fasta:mouse.fasta.gz'])
+    // A FASTA file needs none; the CLI ignores the name without -recon_out and with a hand-off.
     expect(files({ ...values, recon_fasta: '/d/db.fasta' })).toEqual([])
-    expect(files({ recon_proteome: 'mouse' })).toEqual([])
+    expect(files({ recon_fasta: 'mouse' })).toEqual([])
     expect(files({ ...values, fasta: '/d/db.fasta', shortlist_out: 's.tsv' })).toEqual(['shortlist_out:digest_models.tsv'])
     const cs = missingDataChecks(values, { ...FULL, proteomes: ['human'] })
-    expect(cs.map((c) => [c.id, c.level])).toEqual([['no-shipped-data-recon_proteome', 'block']])
+    expect(cs.map((c) => [c.id, c.level])).toEqual([['no-shipped-data-recon_fasta', 'block']])
     expect(cs[0].title).toBe('The tag placements need the shipped mouse proteome (mouse.fasta.gz)')
     expect(cs[0].detail).toContain('It is not in /app/share/FASTag/alkylation.')
-    expect(cs[0].fix?.params).toEqual({ recon_proteome: '' })
+    expect(cs[0].fix?.params).toEqual({ recon_fasta: '' })
     expect(missingDataChecks({ ...values, ...cs[0].fix!.params }, BARE)).toEqual([])
     expect(missingDataChecks(values, FULL)).toEqual([])
   })

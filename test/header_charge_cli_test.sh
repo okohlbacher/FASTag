@@ -46,7 +46,7 @@ sed -E 's/^CHARGE=[34]\+$/CHARGE=2+/' "$TMP/right.mgf" > "$TMP/wrong.mgf"
   && [ "$(awk '$1 >= 3' "$TMP/truth.txt" | wc -l | tr -d ' ')" = 42 ] \
   || fail "the fixture is not the 139-spectrum MGF this test expects"
 
-COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance 0.3
+COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.3Da
         -fasta "$DB")
 OUTS=(tsv recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv census.tsv census_summary.tsv)
 full() {  # dir input args...
@@ -150,7 +150,7 @@ awk -F'\t' -v V=$VC 'FILENAME == ARGV[1] { if (FNR > 1 && $V == "disagree") d["i
   || fail "both changed the rows of a spectrum it did not flag"
 # Without -fasta every tagged row is written.
 "$BIN" -in "$TMP/wrong.mgf" -out "$TMP/nf.tsv" -tag_length 4 -extension 1 -fragment_tolerance 0.3 \
-  -fragment_tolerance_unit Da -complement_tolerance 0.3 -check_header_charge both -threads 2 > "$TMP/nf.log" 2>&1 \
+  -fragment_tolerance_unit Da -complement_window 0.3Da -check_header_charge both -threads 2 > "$TMP/nf.log" 2>&1 \
   || { cat "$TMP/nf.log" >&2; fail "both without -fasta failed"; }
 rows_ok "$TMP/nf.tsv" || fail "both (no -fasta): a row is neither a header row nor a check_call row"
 nboth=$(awk -F'\t' 'NR > 1 && $14 == "check_call" { print $1 }' "$TMP/nf.tsv" | sort -u | wc -l | tr -d ' ')

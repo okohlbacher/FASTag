@@ -883,7 +883,7 @@ const intParam = (v: unknown, dflt: number): number => {
 function alkylationTile(c: AlkylationCall, fasta: boolean, params: Record<string, unknown>, reconMin: number | null): Tile {
   const base = { id: 'alkylation', label: 'Alkylation' }
   const ext = intParam(params['extension'], 0)
-  // The longest seed (tag_lengths replaces tag_length).
+  // The longest seed.
   const len = longestSeed(params) ?? 3
   if (c.state === 'counts' && !c.placed) {
     // Nothing placed: no measurement, not an absence of alkylation.

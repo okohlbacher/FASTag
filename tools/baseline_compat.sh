@@ -10,14 +10,15 @@
 # The default changes since 1.11.0, checked on node kim (2026-11-30) against the 1.11.0, 1.16.0 and 1.16.6
 # releases:
 #   option                       legacy value   release   applies when
-#   -complement_tolerance_unit   Da             1.12.0    always (1.11 had the fixed 0.02 Da window only)
+#   -complement_window           0.02Da         1.12.0    always (1.11 had the fixed 0.02 Da window only; the
+#                                                         complement options of 1.12 to 1.20 count as the option)
 #   -shortlist_defaults          plain          1.15.4    a shortlist output is asked for (otherwise it changes nothing)
 #   -tolerance_by_analyzer       off            1.15.5    always
 #   -subsume_tags                off            1.16.0    always
 #   -extension_da_stop           off            after 1.19.0  always (changes only -extension runs at a Da tolerance; #151)
 # plus 1.15.5 change A: under -fragment_tolerance_unit Da with no complement option the window is measured
 # (auto); a baseline with -complement_tolerance_unit but without -tolerance_by_analyzer (1.12.0 to 1.15.4) used
-# the fixed 0.02 Da window, which "-complement_tolerance_unit Da" restores. On Ecoli_MS2_small.mzML at
+# the fixed 0.02 Da window, which "-complement_window 0.02Da" restores. On Ecoli_MS2_small.mzML at
 # -tag_length 4 -extension 1 -fragment_tolerance 0.3 Da the 1.16.6 candidate at these legacy values (and
 # -gaps_da on) wrote 1.11.0's tags byte for byte; without any one of them it did not.
 # 1.21 removed -gaps_da (default off since 1.16.6): a candidate cannot tag gaps at a Da tolerance, and a baseline
@@ -32,7 +33,10 @@
 #                       binary lists no options (a wrapper that cut its help: no guess).
 #   bc_extra ARGS...    the options (one word per line) the candidate's run with ARGS must add
 #   bc_base ARGS...     ARGS (one word per line) for the baseline; returns 1, with the reason on stderr, when
-#                       ARGS give an option the baseline cannot take
+#                       ARGS give an option the baseline cannot take. A 1.21 spelling the baseline predates is
+#                       written in its 1.20 spelling first (bc_translate: -columns, -tag_length with several
+#                       lengths, -subsample, -complement_window, -recon_fasta <shipped name>; BC_RUN_DIR: the folder the
+#                       candidate runs in, default .)
 #   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
 #   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
 #                       the same into the array NAME; bc_base_into returns 1 when bc_base does
@@ -43,10 +47,11 @@
 #                       line of CAND cut to BASE's columns (an appended-columns report; line-end CRs ignored);
 #                       prints "<base columns> <cand columns>". Callers use it only when bc_legacy holds.
 #   bc_lacked_re        the options of BC_LACK as an ERE alternation (for masking -out_spectra provenance)
-#   bc_pre112           0 when the baseline predates 1.12.0 (lacks -complement_tolerance_unit): no label_call rows
+#   bc_pre112           0 when the baseline predates 1.12.0 (lacks -complement_tolerance_unit and -complement_window):
+#                       no label_call rows
 # Arguments pass one word per line: a word with a newline, or a trailing empty word, does not survive (no test
 # compares such an argument). -ini is refused against a baseline that lacks a table option.
-BC_TABLE='complement_tolerance_unit Da always
+BC_TABLE='complement_window 0.02Da always
 shortlist_defaults plain shortlist
 tolerance_by_analyzer off always
 subsume_tags off always
@@ -68,6 +73,8 @@ bc_init() {
   BC_BASE_HELP=$hb
   while read -r opt val when; do
     [ -n "$opt" ] || continue
+    # -complement_window (1.21) was -complement_tolerance_unit and its two values from 1.12.0 on (bc_translate).
+    [ "$opt" = complement_window ] && bc_lists "$hb" complement_tolerance_unit && continue
     bc_lists "$hc" "$opt" && ! bc_lists "$hb" "$opt" && BC_LACK+=("$opt $val $when")
   done <<EOF
 $BC_TABLE
@@ -100,10 +107,9 @@ bc_extra() {
   # 1.15.5 change A (above): a baseline with -complement_tolerance_unit and without -tolerance_by_analyzer, a run
   # at -fragment_tolerance_unit Da (the only one the measured window applies to; -tolerance_by_analyzer is off
   # for such a baseline, so no ion-trap spectrum moves to Da by itself). An -ini is not read.
-  if bc_lacks tolerance_by_analyzer && ! bc_lacks complement_tolerance_unit && bc_at_da "$@" \
-     && ! bc_gives complement_tolerance_unit "$@" \
-     && ! bc_gives complement_tolerance "$@" && ! bc_gives complement_tol_factor "$@"; then
-    printf '%s\n' -complement_tolerance_unit Da
+  if bc_lacks tolerance_by_analyzer && ! bc_lacks complement_window && bc_at_da "$@" \
+     && ! bc_gives complement_window "$@"; then
+    printf '%s\n' -complement_window 0.02Da
   fi
 }
 
@@ -115,11 +121,13 @@ bc_at_da() {  # ARGS give -fragment_tolerance_unit Da (the last one counts)
 
 bc_lacks() { local r; for r in ${BC_LACK[@]+"${BC_LACK[@]}"}; do [ "${r%% *}" = "$1" ] && return 0; done; return 1; }
 
-bc_pre112() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" complement_tolerance_unit; }
+bc_pre112() {
+  [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" complement_tolerance_unit && ! bc_lists "$BC_BASE_HELP" complement_window
+}
 
 bc_legacy() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" subsume_tags; }
 
-bc_base() {
+bc_base_raw() {
   local a r v o
   while [ $# -gt 0 ]; do
     a=$1; shift
@@ -140,6 +148,67 @@ bc_base() {
     esac
     printf '%s\n' "$a"
   done
+}
+
+# bc_translate: the candidate's 1.21 spelling of an option as the baseline's, when the baseline predates it.
+# Reads ARGS (one word per line on stdout, as bc_base). Each rule applies only when the baseline does not list the
+# new option (bc_lists "$BC_BASE_HELP" new) and lists the old one(s).
+bc_translate() {
+  local a v out=() vals
+  while [ $# -gt 0 ]; do
+    a=$1; shift
+    case $a in
+      -columns)
+        if bc_lists "$BC_BASE_HELP" columns; then out+=("$a"); continue; fi
+        while [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; do out+=("-$1"); shift; done ;;
+      -tag_length)
+        vals=()
+        while [ $# -gt 0 ] && { [ "${1#-}" = "$1" ] || case $1 in -[0-9]*) true ;; *) false ;; esac; }; do vals+=("$1"); shift; done
+        if [ ${#vals[@]} -gt 1 ] && bc_lists "$BC_BASE_HELP" tag_lengths; then out+=(-tag_lengths "${vals[@]}")
+        else out+=(-tag_length "${vals[@]}"); fi ;;
+      -subsample)
+        v=${1-}; shift
+        if bc_lists "$BC_BASE_HELP" subsample; then out+=("$a" "$v"); continue; fi
+        case $v in
+          ''|0) ;;
+          # the decimal point moved two places as text, as the CLI reads a share (src/CliValues.h)
+          *%) out+=(-subsample_fraction "$(awk -v n="${v%\%}" 'BEGIN { i = n; f = ""; p = index(n, ".");
+                if (p) { i = substr(n, 1, p - 1); f = substr(n, p + 1) } while (length(i) < 2) i = "0" i;
+                printf "0%s.%s%s", substr(i, 1, length(i) - 2), substr(i, length(i) - 1), f }')") ;;
+          *) out+=(-subsample_spectra "$v") ;;
+        esac ;;
+      -complement_window)
+        v=${1-}; shift
+        # a baseline before 1.12.0 had no complement option: bc_base_raw strips the legacy value (BC_TABLE)
+        if bc_lists "$BC_BASE_HELP" complement_window || bc_lacks complement_window; then out+=("$a" "$v"); continue; fi
+        case $v in
+          '') ;;
+          auto) out+=(-complement_tolerance_unit auto) ;;
+          auto:*Da) v=${v#auto:}; out+=(-complement_tolerance_unit auto -complement_tolerance "${v%Da}") ;;
+          *fragment) out+=(-complement_tolerance_unit fragment -complement_tol_factor "${v%fragment}") ;;
+          *Da) out+=(-complement_tolerance_unit Da -complement_tolerance "${v%Da}") ;;
+        esac ;;
+      -recon_fasta)
+        v=${1-}; shift
+        case $v in
+          # The candidate reads a shipped name relative to the folder it runs in (BC_RUN_DIR, default .); a file of
+          # that name there makes it refuse the value as ambiguous (exit 6), so it is left as given and the
+          # comparison fails loudly.
+          human|mouse|yeast|ecoli) bc_lists "$BC_BASE_HELP" recon_proteome && ! [ -e "${BC_RUN_DIR:-.}/$v" ] && { out+=(-recon_proteome "$v"); continue; } ;;
+        esac
+        out+=("$a" "$v") ;;
+      *) out+=("$a") ;;
+    esac
+  done
+  [ ${#out[@]} -eq 0 ] || printf '%s\n' "${out[@]}"
+}
+
+# bc_base: ARGS in the baseline's spelling (bc_translate), then as bc_base_raw.
+bc_base() {
+  local __bc_t
+  __bc_t=$(bc_translate "$@")
+  bc_into_ __bc_tr "$__bc_t"
+  bc_base_raw ${__bc_tr[@]+"${__bc_tr[@]}"}
 }
 
 bc_read() {

@@ -101,7 +101,7 @@ awk -v cid="$CID" "$OUT_FN"'
 # warning line(s) under $TMP/<name>.*
 run() {
   local name=$1 in=$2 th=$3; shift 3
-  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
+  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
     || { cat "$TMP/$name.err" >&2; fail "FASTag on $name exited non-zero"; }
   grep '^Electron activation' "$TMP/$name.err" > "$TMP/$name.warn" || true
   grep -v 'took .* (wall)' "$TMP/$name.out" > "$TMP/$name.stdout"
@@ -177,7 +177,7 @@ done
 # line phase B adds.
 runb() {
   local name=$1 in=$2 th=$3; shift 3
-  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
+  "$BIN" -in "$in" -out "$TMP/$name.tsv" -threads "$th" -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_window 0.02Da -tolerance_by_analyzer off "$@" > "$TMP/$name.out" 2> "$TMP/$name.err" \
     || { cat "$TMP/$name.err" >&2; fail "FASTag on $name exited non-zero"; }
   grep -v 'took .* (wall)' "$TMP/$name.out" > "$TMP/$name.stdout"
   grep -E '^(Electron activation|Hybrid activation|Collisional activation|Ion series)' "$TMP/$name.err" > "$TMP/$name.lines" || true
@@ -205,7 +205,7 @@ if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
   [ -x "$FASTAG_BASELINE_BIN" ] || fail "FASTAG_BASELINE_BIN=$FASTAG_BASELINE_BIN is not executable"
   bc_init "$BIN" "$FASTAG_BASELINE_BIN" || fail "cannot read the options of $BIN or $FASTAG_BASELINE_BIN"
   BY=(-in "$TMP/etd_all.mzML" -out "$TMP/v111_etd.tsv" -threads 2 -fragment_tolerance 0.3 -fragment_tolerance_unit Da
-      -complement_tolerance_unit Da -tolerance_by_analyzer off)
+      -complement_window 0.02Da -tolerance_by_analyzer off)
   bc_base_into BARGS "${BY[@]}" || fail "the baseline cannot take runb's options"
   "$FASTAG_BASELINE_BIN" "${BARGS[@]}" > /dev/null 2>&1 || fail "baseline binary failed on etd_all"
   cmpto=by_etd_all

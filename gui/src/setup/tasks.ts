@@ -105,17 +105,17 @@ export const TASKS: readonly Task[] = [
     products: 'tags table',
     // Extension 3 (round 11): a seed of 3 can grow to 9 residues, so the
     // assembly reads (8 residues and more by default) are not empty.
-    values: { ...ALL, res_conf: true, extension: '3' },
-    basic: ['tag_length', 'extension', 'max_evalue', 'max_tags', 'res_conf'],
+    values: { ...ALL, columns: ['res_conf'], extension: '3' },
+    basic: ['tag_length', 'extension', 'max_evalue', 'max_tags', 'columns'],
     optionalInputs: ['fasta', 'entrapment_fasta'],
     help: {
       tag_length: 'Residues in a seed tag; 3 suits most runs.',
       extension: '3 lets a seed of 3 grow to 9.',
       max_evalue: 'Keeps tags at or below this E-value; 0 keeps all.',
       max_tags: 'At most this many per spectrum; 0 sets no limit.',
-      res_conf: 'Adds a confidence per residue for assembly.'
+      columns: 'Per-residue confidence is on, for assembly.'
     },
-    outputs: ['out', 'proforma', 'usi_collection', 'out_spectra'],
+    outputs: ['out', 'usi_collection', 'out_spectra'],
     docs: { to: 'results-export', label: 'Assembly export' }
   },
   {
@@ -132,9 +132,9 @@ export const TASKS: readonly Task[] = [
     products: 'QC report',
     values: { ...ALL, qc_out: 'qc.tsv' },
     // The DIA check is a safety switch, not a QC setting: under Advanced.
-    basic: ['subsample_fraction'],
+    basic: ['subsample'],
     help: {
-      subsample_fraction: 'The counts cover only the spectra read.'
+      subsample: 'The counts cover only the spectra read.'
     },
     outputs: ['out', 'qc_out'],
     docs: { to: 'workflow-run-qc', label: 'Run QC report' }
@@ -165,11 +165,9 @@ export const TASKS: readonly Task[] = [
     // reports are off and the run writes the tags only (dbOptional).
     optionalInputs: ['recon_fasta', 'fasta'],
     openInputs: ['recon_fasta'],
-    about: ['recon_proteome'],
     dbOptional: true,
     help: {
       recon_fasta: 'Your FASTA the tags are placed on (tryptic peptides); shifts are measured against it. Or choose a shipped proteome below.',
-      recon_proteome: 'The organism\'s shipped proteome, when you have no FASTA of your own.',
       extension: 'Longer tags place better.',
       recon_missed_cleavages: 'Missed trypsin cleavages per placement, 0 to 10.'
     },
@@ -192,11 +190,11 @@ export const TASKS: readonly Task[] = [
     // reaches the bundled index's k = 7.
     values: { ...ALL, species: true, extension: '2' },
     // The presence call is experimental: under Advanced (Species).
-    basic: ['species_rank', 'subsample_fraction'],
+    basic: ['species_rank', 'subsample'],
     optionalInputs: ['taxdb'],
     help: {
       species_rank: 'The taxonomic level of the report.',
-      subsample_fraction: 'All spectra by default; a share reads faster.'
+      subsample: 'All spectra by default; a share reads faster.'
     },
     outputs: ['out', 'species_out'],
     docs: { to: 'species-howto', label: 'Species detection' }
@@ -228,7 +226,7 @@ export const TASKS: readonly Task[] = [
       shortlist_out: 'shortlist.tsv',
       fasta_out: 'reduced.fasta',
       search_config_out: 'search.json',
-      tag_length: '4',
+      tag_length: ['4'],
       extension: '6',
       shortlist_min_spectra: '1',
       shortlist_gapped: true,
@@ -302,10 +300,10 @@ export const TASKS: readonly Task[] = [
       species: true,
       extension: '2'
     },
-    basic: ['subsample_fraction'],
+    basic: ['subsample'],
     optionalInputs: ['taxdb'],
     help: {
-      subsample_fraction: 'All spectra, so that enough cysteines vote.'
+      subsample: 'All spectra, so that enough cysteines vote.'
     },
     outputs: ['out', 'digest_out', 'label_out', 'alkylation_out', 'glyco_out', 'species_out'],
     productNotes: {

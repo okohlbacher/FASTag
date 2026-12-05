@@ -133,7 +133,7 @@ export default function SpeciesPanel({
         <p>
           Tags are at most {tooShort.reach} residues long, but the species reference stores protein pieces of{' '}
           {tooShort.k} residues, so no tag can be looked up and FASTag refuses the run. Raise{' '}
-          <strong>{tooShort.option === 'tag_lengths' ? 'Tag lengths' : 'Seed length'}</strong> to {tooShort.k}, or set <strong>Extension</strong> so the tags grow to{' '}
+          <strong>Seed length</strong> to {tooShort.k}, or set <strong>Extension</strong> so the tags grow to{' '}
           {tooShort.k}. <HelpLink to="faq-species-short">More</HelpLink>
         </p>
       </div>

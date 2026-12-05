@@ -5,12 +5,12 @@
 #   G1  every input-file option of the CLI is registered with the output guard (source check)
 #   G2  NaN or inf in ANY floating-point option is refused (exit 6), from the CTD's list
 #   G3  -isotope_error 0 1 on ion-trap MS2 tagged at -fragment_tolerance_itms 0.5 Da is refused
-#   G4  an explicit -complement_tolerance_unit auto gives the default's tags and ion-trap window
+#   G4  an explicit -complement_window auto gives the default's tags and ion-trap window
 #   G6  -qc_psm_calibration with an .mzQC -qc_out warns that it is ignored
-#   G7  -stream with -subsample_spectra or -subsample_fraction is refused
+#   G7  -stream with -subsample (a count or a share) is refused
 #   G8  -probe_input with -data_paths is refused
 #   G9  -fragment_tolerance_itms with -tolerance_by_analyzer off warns
-#   G10 -tag_length given at its default beside -tag_lengths warns
+#   (G10 is gone: 1.21 merged -tag_lengths into -tag_length)
 #   G12 the help of -delta_out, -massgap_out, -recon_loc_detail
 #   G13 the shortlist recipe's log line says what an INI value equal to the default does
 #   G14 -params_out writes the parameters in force; -ini <it> repeats the tags (also a
@@ -81,10 +81,10 @@ run -in "$IN" -out "$TMP/g3b.tsv" -isotope_error 0 1 -tolerance_by_analyzer off 
 # ---- G4 ----
 run -in "$IN" -out "$TMP/g4d.tsv" || fail "G4: default run failed"
 grep "Tolerance by analyzer" "$TMP/stderr" >"$TMP/g4d.win"
-run -in "$IN" -out "$TMP/g4a.tsv" -complement_tolerance_unit auto || fail "G4: auto run failed"
+run -in "$IN" -out "$TMP/g4a.tsv" -complement_window auto || fail "G4: auto run failed"
 grep "Tolerance by analyzer" "$TMP/stderr" >"$TMP/g4a.win"
-cmp -s "$TMP/g4d.tsv" "$TMP/g4a.tsv" || fail "G4: -complement_tolerance_unit auto changed the tags"
-cmp -s "$TMP/g4d.win" "$TMP/g4a.win" || fail "G4: -complement_tolerance_unit auto changed the ion-trap window: $(cat "$TMP/g4a.win")"
+cmp -s "$TMP/g4d.tsv" "$TMP/g4a.tsv" || fail "G4: -complement_window auto changed the tags"
+cmp -s "$TMP/g4d.win" "$TMP/g4a.win" || fail "G4: -complement_window auto changed the ion-trap window: $(cat "$TMP/g4a.win")"
 grep -q "(given)" "$TMP/g4a.win" && fail "G4: the ion-trap window is still 'given' under auto"
 
 # ---- G6 ----
@@ -95,11 +95,13 @@ run -in "$IN" -out "$TMP/g6b.tsv" -qc_out "$TMP/g6b.qc.tsv" -qc_psm_calibration 
 grep -q "qc_psm_calibration is only read" "$TMP/stderr" && fail "G6: warned with a .tsv -qc_out"
 
 # ---- G7 ----
-for o in "-subsample_spectra 1" "-subsample_fraction 0.5"; do
+for o in "-subsample 1" "-subsample 50%"; do
   # shellcheck disable=SC2086
   "$BIN" -stream $o </dev/null >"$TMP/stdout" 2>"$TMP/stderr" && fail "G7: -stream $o ran (exit 0)"
-  grep -q "cannot be combined with ${o% *}" "$TMP/stderr" || fail "G7: -stream $o refused without naming it"
+  grep -q "cannot be combined with -subsample" "$TMP/stderr" || fail "G7: -stream $o refused without naming it"
 done
+# -subsample 0 is every spectrum (1.20's -subsample_spectra 0, its default): -stream takes it.
+"$BIN" -stream -subsample 0 </dev/null >"$TMP/stdout" 2>"$TMP/stderr" || { cat "$TMP/stderr" >&2; fail "G7: -stream -subsample 0 refused"; }
 
 # ---- G8 ----
 run -probe_input "$IN" -data_paths && fail "G8: -probe_input with -data_paths ran (exit 0)"
@@ -110,9 +112,7 @@ run -in "$IN" -out "$TMP/g9.tsv" -tolerance_by_analyzer off -fragment_tolerance_
 grep -q "fragment_tolerance_itms is only read for -tolerance_by_analyzer on" "$TMP/stderr" || fail "G9: -fragment_tolerance_itms silent"
 # (1.21: -massgap_min_spectra, whose warning was checked here, is a constant.)
 
-# ---- G10 ----
-run -in "$IN" -out "$TMP/g10.tsv" -tag_length 3 -tag_lengths 4 || fail "G10: run failed"
-grep -q "tag_length 3 is ignored: tag_lengths replaces it" "$TMP/stderr" || fail "G10: -tag_length 3 beside -tag_lengths is silent"
+# ---- G10 ---- (1.21: -tag_lengths was merged into -tag_length; there is no second option to ignore.)
 
 # ---- G12 ----
 "$BIN" --helphelp >"$TMP/help" 2>&1

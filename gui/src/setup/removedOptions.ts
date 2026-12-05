@@ -7,14 +7,31 @@
 //
 // The column app of a row says what becomes of a saved value:
 //   drop                       the key goes; the default applies
-//   rename:<new>               the value moves to <new>, unless <new> is set
-//                              too: then <new> stays and the old key goes
+//   rename:<new>               the value moves to <new>; one that is empty,
+//                              false or the old default goes without a
+//                              word, and so does the move when <new> holds
+//                              a value other than its default: then <new>
+//                              stays and the old key goes
 //   set:<new>=<value>          a value that is not empty or false becomes
 //                              <new> = <value>; an empty or false one goes
 //   when:<old>:<new>=<value>   the value <old> becomes <new> = <value>; any
 //                              other value (the old default) goes
-// A row with a value applies only when the saved value is that value.
-// A key that goes is named in the line unless its value was empty or false.
+//   replace:<new>              as rename, but the value replaces <new>
+//                              whatever it holds (the old option won over
+//                              the new one: -tag_lengths over -tag_length)
+//   percent:<new>              a share f in (0, 1] becomes <new> = 100f%,
+//                              after the renames, unless <new> is set (a
+//                              count wins)
+//   append:<new>=<item>        true adds <item> to the list <new> (in the
+//                              order of its choices); false goes, any
+//                              other value goes and is said
+//   custom:complement_window   the three complement options of 1.20 become
+//                              one -complement_window (complementWindow)
+// A row with a value applies only when the saved value is that value; a
+// value type:<t> says the option's type changed: a saved single value of a
+// list option (-tag_length of 1.20) becomes a one-item list.
+// A key that goes is named in the line unless its value was empty, false or
+// the old default.
 
 import manifest from '../params.generated.json'
 import type { ParamValue } from '../ParamField'
@@ -51,7 +68,8 @@ export interface RemovedChange {
   removedIn: string
 }
 
-const BOOL = new Set((manifest.params as { name: string; type: string }[]).filter((p) => p.type === 'bool').map((p) => p.name))
+const PARAMS = manifest.params as { name: string; type: string; default: string | string[]; choices?: string[] }[]
+const BOOL = new Set(PARAMS.filter((p) => p.type === 'bool').map((p) => p.name))
 
 /// A saved value as text: a switch as true or false, a list space-separated.
 export function valueText(v: unknown): string {
@@ -92,28 +110,118 @@ export function olderThan(a: string | null | undefined, b: string): boolean {
 type Rule =
   | { kind: 'drop' }
   | { kind: 'rename'; to: string }
+  | { kind: 'replace'; to: string }
   | { kind: 'set'; to: string; value: string }
   | { kind: 'when'; old: string; to: string; value: string }
+  | { kind: 'percent'; to: string }
+  | { kind: 'append'; to: string; value: string }
+  | { kind: 'custom'; to: string }
+
+/// The handlers of custom:<handler>; each is named after the option it sets.
+const CUSTOM = new Set(['complement_window'])
 
 export function parseRule(app: string): Rule | null {
   if (app === 'drop') return { kind: 'drop' }
   let m = /^rename:([a-z0-9_]+)$/.exec(app)
   if (m) return { kind: 'rename', to: m[1] }
+  m = /^replace:([a-z0-9_]+)$/.exec(app)
+  if (m) return { kind: 'replace', to: m[1] }
   m = /^set:([a-z0-9_]+)=(.*)$/.exec(app)
   if (m) return { kind: 'set', to: m[1], value: m[2] }
   m = /^when:(.*?):([a-z0-9_]+)=(.*)$/.exec(app)
   if (m) return { kind: 'when', old: m[1], to: m[2], value: m[3] }
+  m = /^percent:([a-z0-9_]+)$/.exec(app)
+  if (m) return { kind: 'percent', to: m[1] }
+  m = /^append:([a-z0-9_]+)=(.+)$/.exec(app)
+  if (m) return { kind: 'append', to: m[1], value: m[2] }
+  m = /^custom:([a-z0-9_]+)$/.exec(app)
+  if (m && CUSTOM.has(m[1])) return { kind: 'custom', to: m[1] }
   return null
 }
 
 /// The value <new> = <value> of a set or when rule sets: a switch as true
 /// or false (an option this app does not know: "true" and "false" too).
 function targetValue(name: string, v: string): ParamValue {
-  if (BOOL.has(name) || !(manifest.params as { name: string }[]).some((p) => p.name === name)) {
+  if (BOOL.has(name) || !PARAMS.some((p) => p.name === name)) {
     if (v === 'true') return true
     if (v === 'false') return false
   }
   return v
+}
+
+/// @p rec holds a value of @p name other than its default (a name this app
+/// does not know: any value but an empty one).
+function holdsValue(rec: Record<string, unknown>, name: string): boolean {
+  if (!(name in rec)) return false
+  const t = valueText(rec[name])
+  return t !== '' && !atOldDefault(t, valueText(PARAMS.find((p) => p.name === name)?.default))
+}
+
+/// A share as -subsample takes it: 0.1 -> "10%" (to 6 decimals, as
+/// removed.rs); a token, without the space the app's text puts before %.
+/// A share as a percentage, by moving the decimal point of its text two places: "0.1" -> "10%",
+/// "0.123456789" -> "12.3456789%", "1.0e-05" -> "0.001%". The CLI moves it back the same way
+/// (src/CliValues.h percentToFraction), so the run reads exactly the double 1.20 read; N / 100 in
+/// floating point would not always give it. '' when @p t is no plain or exponent decimal.
+export function percentText(t: string): string {
+  const m = /^\+?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(t.trim())
+  if (!m || (m[1] === '' && (m[2] ?? '') === '')) return ''
+  const digits = m[1] + (m[2] ?? '')
+  const point = m[1].length + Number(m[3] ?? 0) + 2
+  let s = point <= 0 ? '0.' + '0'.repeat(-point) + digits : point >= digits.length ? digits + '0'.repeat(point - digits.length) : digits.slice(0, point) + '.' + digits.slice(point)
+  s = s.replace(/^0+(?=\d)/, '')
+  if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '')
+  return s + SHARE_SIGN
+}
+const SHARE_SIGN = '%'
+
+/// @p out with @p item added to its list @p to, in the order of the list's
+/// choices (the order the CLI writes them in).
+function appendItem(out: Record<string, unknown>, to: string, item: string): void {
+  const cur = valueText(out[to]).split(' ').filter((x) => x !== '')
+  if (!cur.includes(item)) cur.push(item)
+  const order = PARAMS.find((p) => p.name === to)?.choices ?? []
+  const rank = (x: string): number => (order.includes(x) ? order.indexOf(x) : order.length)
+  out[to] = cur.sort((a, b) => rank(a) - rank(b))
+}
+
+/// -complement_window from the 1.20 options -complement_tolerance (0.02),
+/// -complement_tol_factor (0.5) and -complement_tolerance_unit (Da): auto
+/// (auto:<x>Da off 0.02), <k>fragment, or <x>Da (empty at 0.02 unless a
+/// factor other than 0.5 was given, which 1.20 read as a fixed window). The key
+/// that decides it is named in the line; its value folds in silently.
+function complementWindow(values: Record<string, unknown>, out: Record<string, unknown>, cs: RemovedChange[]): void {
+  const get = (n: string, d: string): string => (n in values ? valueText(values[n]) || d : d)
+  const unit = get('complement_tolerance_unit', 'Da')
+  const tol = get('complement_tolerance', '0.02')
+  const at = atOldDefault(tol, '0.02')
+  let w = ''
+  let by: string[] = ['complement_tolerance', 'complement_tol_factor']
+  if (unit === 'auto') {
+    w = at ? 'auto' : `auto:${tol}Da`
+    by = ['complement_tolerance_unit', 'complement_tolerance']
+  } else if (unit === 'fragment') {
+    w = `${get('complement_tol_factor', '0.5')}fragment`
+    by = ['complement_tolerance_unit', 'complement_tol_factor']
+  } else if (!at || !atOldDefault(get('complement_tol_factor', '0.5'), '0.5')) {
+    // 1.20 read a given -complement_tol_factor as a chosen window: fixed, not measured (auto by unit).
+    w = `${tol}Da`
+  }
+  if (w === '' || holdsValue(values, 'complement_window')) return
+  out.complement_window = w
+  let first = true
+  for (const n of by) {
+    const c = cs.find((x) => x.name === n)
+    if (!c) continue
+    Object.assign(c, { kind: 'set', to: 'complement_window', toValue: w, reported: first })
+    first = false
+  }
+}
+
+/// @p name is a list option whose type changed (a type:<t> row of @p rows):
+/// a saved single value of it is read as a one-item list.
+export function retyped(name: string, rows: readonly RemovedRow[] = REMOVED): boolean {
+  return rows.some((r) => r.name === name && r.value.startsWith('type:')) && PARAMS.find((p) => p.name === name)?.type === 'string-list'
 }
 
 /// The row that applies to @p name saved as @p v: the option's own row,
@@ -134,35 +242,50 @@ export function mapRemoved<T = ParamValue>(
 ): { values: Record<string, T | ParamValue>; changes: RemovedChange[] } {
   const out: Record<string, T | ParamValue> = { ...values }
   const changes: RemovedChange[] = []
+  // percent and custom rows apply after the renames.
+  const percents: [RemovedChange, string][] = []
+  const custom: RemovedChange[] = []
   for (const [name, v] of Object.entries(values)) {
     const row = rowOf(rows, name, v, from)
     if (!row) continue
     const c: RemovedChange = { name, value: valueText(v), ofValue: row.value !== '', kind: 'dropped', reported: !unset(v) && !atOldDefault(valueText(v), row.oldDefault), removedIn: row.removedIn }
     // A removed value goes; the option keeps its default.
     delete out[name]
+    changes.push(c)
     const rule = parseRule(row.app)
-    if (rule?.kind === 'rename') {
-      if (!(rule.to in values)) {
+    if (!rule) {
+      // A rule this app cannot read: the key goes, and is said.
+      c.reported = true
+    } else if (rule.kind === 'rename' || rule.kind === 'replace') {
+      if (c.reported && (rule.kind === 'replace' || !holdsValue(values, rule.to))) {
         out[rule.to] = v
         c.kind = 'renamed'
         c.to = rule.to
         c.toValue = v as ParamValue
       }
-    } else if (rule?.kind === 'set' || rule?.kind === 'when') {
-      const hit = rule.kind === 'set' ? !unset(v) : valueText(v) === rule.old
+    } else if (rule.kind === 'set' || rule.kind === 'when' || rule.kind === 'append') {
+      // append: only a true switch adds its item; any other value goes.
+      const hit = rule.kind === 'when' ? valueText(v) === rule.old : rule.kind === 'append' ? valueText(v) === 'true' : !unset(v)
       if (hit) {
-        out[rule.to] = targetValue(rule.to, rule.value)
+        if (rule.kind === 'append') appendItem(out, rule.to, rule.value)
+        else out[rule.to] = targetValue(rule.to, rule.value)
         c.kind = 'set'
         c.to = rule.to
-        c.toValue = out[rule.to] as ParamValue
+        c.toValue = rule.kind === 'append' ? rule.value : (out[rule.to] as ParamValue)
         c.reported = true
-      } else c.reported = false
-    } else if (!rule) {
-      // A rule this app cannot read: the key goes, and is said.
-      c.reported = true
-    }
-    changes.push(c)
+      } else if (rule.kind !== 'append') c.reported = false
+    } else if (rule.kind === 'percent') percents.push([c, rule.to])
+    else if (rule.kind === 'custom') custom.push(c)
   }
+  for (const [c, to] of percents) {
+    const f = Number(c.value)
+    const p = percentText(c.value)
+    if (!c.reported || !(f > 0 && f <= 1) || !p || holdsValue(out, to)) continue
+    out[to] = p
+    Object.assign(c, { kind: 'set', to, toValue: out[to] })
+  }
+  if (custom.length) complementWindow(values, out, custom)
+  for (const [k, v] of Object.entries(out)) if (retyped(k, rows) && (typeof v === 'string' || typeof v === 'number')) out[k] = valueText(v) === '' ? [] : [valueText(v)]
   return { values: out, changes }
 }
 

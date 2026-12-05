@@ -45,6 +45,7 @@
 #include "BrukerInput.h"
 #include "Centroid.h"
 #include "CliParam.h"
+#include "CliValues.h"
 #include "ComplementTol.h"
 #include "Census.h"
 #include "CensusIds.h"
@@ -189,7 +190,8 @@ class TOPPFASTag : public OpenMS::TOPPBase
   OpenMS::DataProcessing outSpectraProcessingInfo_() const;
 
   /// The value 1.20 wrote for a frozen -out_spectra parameter that is no
-  /// longer registered (1.21); false for any other name.
+  /// longer registered or whose option changed (1.21), from the run's
+  /// options; false for any other name (its own value is written).
   bool frozenProvenanceValue_(const std::string& name, OpenMS::DataValue& value) const;
 
   // What -complement_tolerance_unit auto decided (set by the probe in main_).
@@ -202,6 +204,9 @@ class TOPPFASTag : public OpenMS::TOPPBase
     std::string probe;   ///< the probe's statistics, as logged
   };
   ComplAutoRecord compl_auto_rec_;
+  /// 1.21 (C3, C4): -complement_window and -subsample, parsed at the start of main_.
+  FASTag::Cli::ComplementWindow compl_window_;
+  FASTag::Cli::Subsample subsample_;
   /// 1.15.5 change A: complement auto because the fragment unit is Da and no complement option was given.
   bool compl_auto_by_unit_ = false;
   /// 1.15.5 change B: ion-trap Params in force, and the log line naming them.
@@ -231,6 +236,27 @@ class TOPPFASTag : public OpenMS::TOPPBase
     @return Whether the file was written.
   */
   bool writeParamsOut_(const std::string& path) const;
+
+  /// 1.21 (C6): the shipped proteome -recon_fasta names (human, mouse, yeast,
+  /// ecoli), or "". A file of that name in the working directory is refused
+  /// as ambiguous before any work (main_); ./human names the file.
+  /// Decided once, at the start of main_ (recon_shipped_): an output the run
+  /// writes may be named like a proteome and must not change the answer.
+  std::string reconShipped_() const { return recon_shipped_; }
+  std::string recon_shipped_;
+
+  /// -recon_fasta as a FASTA file: "" when it names a shipped proteome.
+  std::string reconFasta_() const
+  {
+    return reconShipped_().empty() ? getStringOption_("recon_fasta") : std::string();
+  }
+
+  /// Whether -columns lists @p name (1.21, C5).
+  bool column_(const std::string& name) const
+  {
+    const OpenMS::StringList c = getStringList_("columns");
+    return std::find(c.begin(), c.end(), name) != c.end();
+  }
 
   /// getIntOption_(@p name), or the shortlist recipe's value when it applies.
   int intOption_(const std::string& name) const;

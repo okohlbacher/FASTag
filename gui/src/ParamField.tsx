@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type JSX } from 'react'
+import { useRef, useState, type JSX } from 'react'
 import { briefHint, choiceText, defaultText, hintText, humanName, invalidBecause, isChanged, masters, PARAM_BY_NAME, uiOf, type Dependency, type ParamSpec } from './paramLayout'
 import { IconError } from './icons'
 import HelpPopover from './help/HelpPopover'
@@ -34,9 +34,9 @@ interface Props {
   /// Not usable here, and why (census_ids in Batch mode): disabled, with
   /// the reason in place of its help.
   blocked?: string
-  /// A steps select's count option (subsample_fraction with
-  /// subsample_spectra): "Custom count…" sets the count, a share clears it.
-  count?: { spec: ParamSpec; value: ParamValue; onChange: (v: ParamValue) => void }
+  /// Without the select of the names a file option also takes (PARAM_UI
+  /// named): the database choice of the Mass-shift survey offers them itself.
+  noNamed?: boolean
   /// The value is the one the workflow or preset set (not changed since):
   /// a value off the CLI default reads "set by <it>", not "changed", as
   /// Advanced counts changes against where the form started.
@@ -50,7 +50,7 @@ interface Props {
 // string with `choices` becomes a select. A number is a text field checked by
 // invalidBecause() against the type, min and max the CLI declares; a value the
 // CLI would refuse is marked invalid and says why (App keeps Run disabled).
-export default function ParamField({ spec, value, onChange, onPickFile, needs, unit, turnsOn, brief, hint, label: name, required, blocked, count, setBy, warn }: Props): JSX.Element {
+export default function ParamField({ spec, value, onChange, onPickFile, needs, unit, turnsOn, brief, hint, label: name, required, blocked, noNamed, setBy, warn }: Props): JSX.Element {
   const off = !!needs || !!blocked
   // An inert field is not sent, so its value cannot fail the run.
   const invalid = off ? null : invalidBecause(spec, value)
@@ -84,18 +84,6 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
   const helpRef = useRef<HTMLParagraphElement>(null)
   // Custom chosen in a steps select, before a value of its own is typed.
   const [customStep, setCustomStep] = useState(false)
-  // "Custom count…" chosen, before a count is typed.
-  const [countPicked, setCountPicked] = useState(false)
-  // The parameter search reveals the count (App chooseParam): an event on
-  // the select, as the choice lives here.
-  const selectRef = useRef<HTMLSelectElement>(null)
-  useEffect(() => {
-    const el = selectRef.current
-    if (!el || !count) return
-    const reveal = (): void => setCountPicked(true)
-    el.addEventListener('fastag:reveal-count', reveal)
-    return () => el.removeEventListener('fastag:reveal-count', reveal)
-  }, [count])
   const deflt = `${defaultText(spec)}${unit ? ` ${defaultText(unit.spec)}` : ''}`
   // The value as the changed line says it ("Mass-shift survey sets 3
   // (FASTag default: 0)", m9 of the 1.16.5 UI test): one phrase everywhere.
@@ -198,8 +186,35 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
     )
   }
 
+  if (spec.type === 'string-list' && spec.choices?.length) {
+    // A list of choices (-columns): one checkbox each, sent in the order of
+    // the choices.
+    const items = Array.isArray(value) ? value.map((x) => x.trim()) : []
+    const choices = spec.choices
+    return (
+      <div className={cls}>
+        {label}
+        <div className="row tight" role="group" id={`p-${spec.name}`} aria-describedby={describedBy}>
+          {choices.map((c) => (
+            <label key={c} className="check-inline">
+              <input
+                type="checkbox"
+                id={`p-${spec.name}-${c}`}
+                disabled={off}
+                checked={items.includes(c)}
+                onChange={(e) => onChange(choices.filter((x) => (x === c ? e.target.checked : items.includes(x))))}
+              />{' '}
+              {choiceText(spec.name, c)}
+            </label>
+          ))}
+        </div>
+        {help}
+      </div>
+    )
+  }
+
   if (spec.type === 'string-list') {
-    const items = Array.isArray(value) ? value : []
+    const items = Array.isArray(value) ? value : typeof value === 'string' && value.trim() ? [value] : []
     return (
       <div className={cls}>
         {label}
@@ -219,6 +234,10 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
   }
 
   if (spec.type === 'input-file' || spec.type === 'output-file') {
+    // The names it also takes (a shipped proteome for -recon_fasta), beside
+    // Browse: sent as they are.
+    const named = noNamed ? [] : (uiOf(spec.name).named ?? [])
+    const v = String(value ?? '').trim()
     return (
       <div className={cls}>
         {label}
@@ -243,6 +262,22 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
           >
             Browse…
           </button>
+          {named.length > 0 && (
+            <select
+              id={`p-${spec.name}-named`}
+              aria-label={`${title}: a shipped proteome`}
+              disabled={off}
+              value={named.includes(v) ? v : ''}
+              onChange={(e) => onChange(e.target.value)}
+            >
+              <option value="">{named.includes(v) || v === '' ? 'or shipped…' : 'File'}</option>
+              {named.map((c) => (
+                <option key={c} value={c}>
+                  {choiceText(spec.name, c)}
+                </option>
+              ))}
+            </select>
+          )}
         </div>
         {help}
       </div>
@@ -278,32 +313,25 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
 
   const steps = uiOf(spec.name).steps
   if (steps) {
-    // Named values, and Custom for any other (shown as a field beside).
+    // Named values, and Custom for any other (shown as a field beside): a
+    // share (5%) or a count (5000) of -subsample. 0 is all, as empty is.
     const v = String(value ?? '').trim()
-    const hit = steps.find((x) => v !== '' && Number(x.value) === Number(v)) ?? (v === '' ? steps.find((x) => Number(x.value) === Number(spec.default)) : undefined)
-    // A count set (not 0) wins over the share, as in the CLI.
-    const cv = count ? String(count.value ?? '').trim() : ''
-    const counting = !!count && (countPicked || (cv !== '' && Number(cv) !== 0))
-    const custom = !counting && (!hit || customStep)
-    const countBad = counting && count ? invalidBecause(count.spec, count.value) : null
+    const same = (a: string): string => (a === '0' ? '' : a.replace(/\s+/g, ''))
+    const hit = steps.find((x) => same(x.value) === same(v))
+    const custom = !hit || customStep
     return (
       <div className={cls}>
         {label}
         <div className="row tight">
           <select
             id={`p-${spec.name}`}
-            ref={selectRef}
             aria-describedby={describedBy}
             disabled={off}
-            value={counting ? '__count' : custom ? '__custom' : hit!.value}
+            value={custom ? '__custom' : hit!.value}
             onChange={(e) => {
               const x = e.target.value
               setCustomStep(x === '__custom')
-              setCountPicked(x === '__count')
-              // A share clears the count; the count leaves the share alone
-              // (the CLI reads the count first).
-              if (x !== '__count' && count && cv !== '' && Number(cv) !== 0) count.onChange('0')
-              if (x !== '__custom' && x !== '__count') onChange(x)
+              if (x !== '__custom') onChange(x)
             }}
           >
             {steps.map((x) => (
@@ -311,33 +339,19 @@ export default function ParamField({ spec, value, onChange, onPickFile, needs, u
                 {x.label}
               </option>
             ))}
-            <option value="__custom">Custom share</option>
-            {count && <option value="__count">Custom count…</option>}
+            <option value="__custom">Custom share or count…</option>
           </select>
-          {counting && count && (
-            <input
-              id={`p-${count.spec.name}`}
-              className="num"
-              aria-label={`${title}, number of spectra`}
-              aria-invalid={countBad ? true : undefined}
-              type="text"
-              inputMode="numeric"
-              placeholder="spectra"
-              disabled={off}
-              value={cv === '0' ? '' : String(count.value ?? '')}
-              onChange={(e) => count.onChange(e.target.value)}
-            />
-          )}
           {custom && (
             <input
               className="num"
               aria-label={`${title}, custom value`}
               aria-invalid={invalid ? true : undefined}
               type="text"
-              inputMode="decimal"
+              placeholder="5 % or 5000"
               disabled={off}
               value={String(value ?? '')}
-              onChange={(e) => onChange(e.target.value)}
+              // The CLI reads a share without a space (5%).
+              onChange={(e) => onChange(e.target.value.replace(/\s+%/g, '%'))}
             />
           )}
         </div>

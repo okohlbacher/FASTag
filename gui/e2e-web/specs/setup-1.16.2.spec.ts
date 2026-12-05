@@ -62,7 +62,7 @@ test.describe('database-1: a Mass-shift survey without a database can still get 
   async function ways(page: Page) {
     await toStep(page, 'Inputs')
     const fasta = await page.locator('#step-2 #p-recon_fasta').isEnabled()
-    const proteome = await page.locator('#step-2 #p-recon_proteome').isEnabled()
+    const proteome = await page.locator('#step-2 #p-recon_fasta-shipped').isEnabled()
     return { fasta, proteome }
   }
   test('Settings into form of a run without a database', async ({ page }) => {
@@ -138,7 +138,7 @@ test('database-3: after a Species run at rank genus, the Shipped proteome line n
   await goTo(page, 'Setup')
   await chooseTask(page, 'Mass-shift survey')
   await toStep(page, 'Inputs')
-  await expect(page.locator('#h-recon_proteome')).toContainText(/Species detection (ranks Homo first in this file; a ranking is no detection|calls Homo present in this file: choose Human)/)
+  await expect(page.locator('#h-recon_fasta-shipped')).toContainText(/Species detection (ranks Homo first in this file; a ranking is no detection|calls Homo present in this file: choose Human)/)
 })
 
 test('database-6: Database reduction sends the whole shortlist recipe, and its texts name it', async ({ page }) => {

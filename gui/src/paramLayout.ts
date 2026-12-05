@@ -33,7 +33,7 @@ export interface ParamSpec {
   /// File extensions the CLI declares for a file parameter (no dot).
   formats?: string[]
   /// For a string-list: the type of each item as the CLI declares it ("int"
-  /// for tag_lengths). min/max then bound each item.
+  /// for tag_length). min/max then bound each item.
   itemType?: string
 }
 
@@ -77,14 +77,14 @@ export interface Section {
 /// its PARAM_UI `section` names it (paramUi.test.ts holds both to that).
 const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Common', home: 'common', blurb: 'The fragment tolerance of your analyser and the fixed modifications.', params: ['fragment_tolerance', 'fragment_tolerance_unit', 'fixed_modifications'] },
-  { title: 'Tagging', home: 'global', blurb: 'How long the tags are, how good, and how many per spectrum.', params: ['tag_length', 'extension', 'max_evalue', 'max_tags', 'res_conf'] },
-  { title: 'Tag columns and files', home: 'export-tags', blurb: 'Extra columns in the tags table, the tags it leaves out, and the spectra that carry tags.', params: ['proforma', 'terminus', 'subsume_tags', 'usi_collection', 'out_spectra'] },
-  { title: 'Tagging, advanced', home: 'global', blurb: 'Several seed lengths, gapped tags, and how tags meet a database.', params: ['tag_lengths', 'extension_da_stop', 'gaps', 'gap_groups', 'gap_penalty', 'orientation', 'isobaric_tolerance'] },
+  { title: 'Tagging', home: 'global', blurb: 'How long the tags are, how good, and how many per spectrum.', params: ['tag_length', 'extension', 'max_evalue', 'max_tags'] },
+  { title: 'Tag columns and files', home: 'export-tags', blurb: 'Extra columns in the tags table, the tags it leaves out, and the spectra that carry tags.', params: ['columns', 'subsume_tags', 'usi_collection', 'out_spectra'] },
+  { title: 'Tagging, advanced', home: 'global', blurb: 'Gapped tags, where extension stops, and how tags meet a database.', params: ['extension_da_stop', 'gaps', 'gap_groups', 'gap_penalty', 'orientation', 'isobaric_tolerance'] },
   { title: 'Keep only tags found in a database', home: 'global', blurb: 'Write only tags that occur in sequences you supply.', params: ['fasta', 'min_filter_length', 'entrapment_fasta'] },
   { title: 'Run QC', home: 'run-qc', blurb: 'Counts, resolution, charges, labels and instrument of the run, in one report.', params: ['qc_out', 'qc_psm_calibration'] },
-  { title: 'Sampling and checks', home: 'global', blurb: 'How much of the run is read, the check for raw DIA data, and the check of the precursor charges.', params: ['subsample_fraction', 'acquisition_check', 'subsample_spectra', 'subsample_seed', 'acquisition_probe_spectra', 'check_header_charge', 'check_header_out'] },
+  { title: 'Sampling and checks', home: 'global', blurb: 'How much of the run is read, the check for raw DIA data, and the check of the precursor charges.', params: ['subsample', 'acquisition_check', 'subsample_seed', 'acquisition_probe_spectra', 'check_header_charge', 'check_header_out'] },
   { title: 'Placement on the database', home: 'mass-shift', blurb: 'Place tags on the proteins of a FASTA and keep the mass left over at each end.', params: ['recon_fasta', 'recon_missed_cleavages', 'recon_out', 'recon_id_out'] },
-  { title: 'Placement, advanced', home: 'mass-shift', blurb: 'A shipped proteome, site localization and the shortest tag placed.', params: ['recon_proteome', 'recon_localize', 'recon_loc_detail', 'recon_loc_neutral_loss', 'recon_min_length'] },
+  { title: 'Placement, advanced', home: 'mass-shift', blurb: 'Site localization and the shortest tag placed.', params: ['recon_localize', 'recon_loc_detail', 'recon_loc_neutral_loss', 'recon_min_length'] },
   { title: 'Mass-shift survey', home: 'mass-shift', blurb: 'The mass shifts between tag flanks and the database: a frequency table with sites and Unimod names, and the mass shifts by residue.', params: ['delta_out', 'delta_spectra_out', 'delta_counts_out', 'massgap_out'] },
   { title: 'Mass-shift survey, advanced', home: 'mass-shift', experimental: true, blurb: 'How shifts are localized.', params: ['delta_loc_model', 'delta_loc_min_evidence', 'delta_loc_null'] },
   { title: 'Species', home: 'species', blurb: 'Which taxa the tags point to, from the species index bundled with FASTag.', params: ['species', 'species_out', 'species_rank', 'species_call'] },
@@ -102,7 +102,7 @@ const SECTION_DEFS: Omit<Section, 'open'>[] = [
   { title: 'Fragment tolerance by analyser', home: 'global', blurb: 'Ion-trap spectra of a mixed run (for example Orbitrap MS1, ion-trap MS2) tagged at their own tolerance; the reports use the fragment tolerance.', params: ['tolerance_by_analyzer', 'fragment_tolerance_itms'] },
   { title: 'Peaks', home: 'global', blurb: 'Which peaks of a spectrum survive preprocessing.', params: ['no_deisotope', 'max_peaks', 'peaks_per_window', 'pick_profile'] },
   { title: 'Charge and ions', home: 'global', blurb: 'The ion series spectra are read as, and the precursor charges tried.', params: ['ion_series', 'ion_series_hybrid', 'unknown_charge', 'charge_min', 'charge_max', 'isotope_error'] },
-  { title: 'Complement pairs', home: 'global', blurb: 'How b/y complement pairs are found.', params: ['complement_tolerance', 'complement_tolerance_unit', 'complement_tol_factor'] },
+  { title: 'Complement pairs', home: 'global', blurb: 'How b/y complement pairs are found.', params: ['complement_window'] },
   { title: 'Modifications', home: 'global', blurb: 'Variable modifications, tagged as alternatives.', params: ['variable_modifications'] }
 ]
 
@@ -125,14 +125,51 @@ export const sectionByTitle = (title: string): Section | undefined => SECTIONS.f
 /// not named on the command line (FASTag.cpp optionGiven_), so naming them
 /// at their default gave a run half the recipe.
 export const ALWAYS_SENT: ReadonlySet<string> = new Set([
-  'acquisition_check', 'no_deisotope', 'max_peaks', 'peaks_per_window', 'subsample_spectra', 'subsample_fraction', 'subsample_seed',
-  'tag_length', 'tag_lengths', 'fragment_tolerance', 'fragment_tolerance_unit', 'gaps', 'gap_penalty', 'extension', 'max_tags',
+  'acquisition_check', 'no_deisotope', 'max_peaks', 'peaks_per_window', 'subsample', 'subsample_seed',
+  'tag_length', 'fragment_tolerance', 'fragment_tolerance_unit', 'gaps', 'gap_penalty', 'extension', 'max_tags',
   'max_evalue', 'fasta', 'entrapment_fasta', 'orientation', 'isobaric_tolerance', 'min_filter_length', 'species',
   'species_rank', 'species_min_len', 'species_use_gapped', 'species_deconvolve', 'species_out', 'taxdb', 'taxonomy_nodes',
   'taxonomy_names', 'glyco', 'glyco_min_fraction', 'glyco_out', 'digest_out', 'label_out', 'digest_models', 'recon_out',
   'recon_fasta', 'recon_localize', 'delta_out', 'recon_id_out', 'massgap_out', 'fixed_modifications', 'variable_modifications',
-  'proforma', 'res_conf', 'usi_collection', 'out_spectra', 'threads'
+  'columns', 'usi_collection', 'out_spectra', 'threads'
 ])
+
+/// The shipped proteomes -recon_fasta takes by name (1.21; -recon_proteome
+/// until 1.20): the name is sent as it is, not as a path.
+export const SHIPPED_PROTEOMES: readonly string[] = ['human', 'mouse', 'yeast', 'ecoli']
+
+/// The shipped proteome @p values give as -recon_fasta, or ''.
+export function shippedProteome(values: Record<string, unknown>): string {
+  const t = typeof values['recon_fasta'] === 'string' ? values['recon_fasta'].trim() : ''
+  return SHIPPED_PROTEOMES.includes(t) ? t : ''
+}
+
+/// @p v (a -columns value) with @p item added, in the order of the
+/// choices (the order the CLI writes them in).
+export function withColumn(v: unknown, item: string): string[] {
+  const items = Array.isArray(v) ? v.map((x) => String(x).trim()) : []
+  return (PARAM_BY_NAME.get('columns')?.choices ?? []).filter((c) => c === item || items.includes(c))
+}
+
+/// A run sent @p params wrote the extra column @p item (-columns; the
+/// switch -<item> until 1.20).
+export function sentColumn(params: Record<string, unknown> | null | undefined, item: string): boolean {
+  const c = params?.['columns']
+  return params?.[item] === true || (Array.isArray(c) ? c.includes(item) : typeof c === 'string' && c.split(/[\s,]+/).includes(item))
+}
+
+/// @p name is a file option and @p v a path, not one of the names it also
+/// takes (PARAM_UI named: a shipped proteome for -recon_fasta).
+export function isInputPath(name: string, v: unknown): boolean {
+  return PARAM_BY_NAME.get(name)?.type === 'input-file' && !(uiOf(name).named ?? []).includes(String(v ?? '').trim())
+}
+
+/// The FASTA file @p values give as -recon_fasta (not a shipped proteome's
+/// name), or ''.
+export function reconFastaFile(values: Record<string, unknown>): string {
+  const t = typeof values['recon_fasta'] === 'string' ? values['recon_fasta'].trim() : ''
+  return SHIPPED_PROTEOMES.includes(t) ? '' : t
+}
 
 /// The value option a unit option belongs to (fragment_tolerance_unit ->
 /// fragment_tolerance), or undefined.
@@ -394,7 +431,6 @@ export const UNIT_PARAMS = new Set(Object.keys(PARAM_UI).flatMap((n) => (PARAM_U
 const LABEL_WORDS: Record<string, string> = {
   min_filter_length: 'Shortest tag matched',
   entrapment_fasta: 'Entrapment database',
-  subsample_spectra: 'Spectra to read, count',
   subsample_seed: 'Random seed',
   acquisition_probe_spectra: 'Spectra read by the DIA check',
   check_header_charge: 'Charge check mode',
@@ -402,7 +438,6 @@ const LABEL_WORDS: Record<string, string> = {
   // Units, as the parameter search lists them (M6 of the 1.16.5 UI test:
   // not "Search precursor unit").
   fragment_tolerance_unit: 'Fragment tolerance unit',
-  complement_tolerance_unit: 'Complement tolerance unit',
   search_precursor_unit: 'Precursor tolerance unit',
   delta_spectra_out: 'Spectra per mass shift',
   delta_counts_out: 'Mass-shift accounting',
@@ -456,9 +491,7 @@ const LABEL_WORDS: Record<string, string> = {
   unknown_charge: 'Precursors without a charge',
   charge_min: 'Lowest charge tried',
   charge_max: 'Highest charge tried',
-  isotope_error: 'Precursor isotope error',
-  complement_tolerance: 'Complement tolerance',
-  complement_tol_factor: 'Complement tolerance factor'
+  isotope_error: 'Precursor isotope error'
 }
 
 /// The CLI name in words, for the label beside it: tag_length -> Tag length.
@@ -511,13 +544,11 @@ export function briefHint(text: string): string {
 /// in its Advanced groups alike).
 export const BRIEF_HINT: Record<string, string> = {
   // Tagging
-  tag_length: 'Residues in a seed tag; 3 suits most runs.',
+  tag_length: 'Residues in a seed tag, one length per line; 3 suits most runs.',
   extension: 'Residues read on past each end of a seed; 0 reads none.',
   extension_da_stop: 'On: extension in Da stops where the spectrum cannot tell.',
   max_evalue: 'Keeps tags at or below this E-value; 0 keeps all.',
   max_tags: 'At most this many per spectrum; 0 sets no limit.',
-  res_conf: 'Adds a confidence per residue for assembly.',
-  tag_lengths: 'Several seed lengths in one pass, in place of Seed length.',
   isobaric_tolerance: 'Lets a residue stand for a pair of the same mass (N for GG).',
   gaps: 'Lets a tag cross one missing peak.',
   gap_groups: 'Keeps both pairs of the same mass (AD and GE) at a gap.',
@@ -526,11 +557,10 @@ export const BRIEF_HINT: Record<string, string> = {
   ion_series: 'The ions the spectra are read as: b/y, c/z, or by activation.',
   ion_series_hybrid: 'How EThcD and ETciD spectra are read under Ion series “auto”.',
   unknown_charge: 'How a precursor without a charge in the file is tagged.',
-  subsample_fraction: 'Tags only this share of the spectra, chosen at random.',
+  subsample: 'Tags only a share or a number of the spectra, chosen at random.',
   threads: 'Processor threads a run uses; 0 uses half the logical cores.',
   // Tag columns and files
-  proforma: 'Adds each tag in ProForma 2.0 notation.',
-  terminus: 'Adds the series and terminus a tag’s ends reach, if any.',
+  columns: 'Adds series and terminus, ProForma or per-residue confidence.',
   subsume_tags: 'Leaves out tags that lie wholly in a longer tag at least as significant.',
   usi_collection: 'Adds each spectrum’s USI in this dataset (e.g. PXD000001).',
   out_spectra: 'Also writes the spectra that carry a reported tag.',
@@ -570,7 +600,7 @@ export const BRIEF_HINT: Record<string, string> = {
   charge_min: 'The lowest charge tried for a precursor without a charge.',
   charge_max: 'The highest charge tried for a precursor without a charge.',
   isotope_error: 'Also tries precursor masses one or more isotopes lower.',
-  complement_tolerance_unit: 'The complement window: in Da, by fragment tolerance, or auto.'
+  complement_window: 'The complement window: in Da, by fragment tolerance, or auto.'
 }
 
 // The words a choice is shown as; the CLI token is what is sent.
@@ -598,7 +628,11 @@ const CHOICE_WORDS: Record<string, string> = {
   human: 'Human',
   mouse: 'Mouse',
   yeast: 'Yeast',
-  ecoli: 'E. coli'
+  ecoli: 'E. coli',
+  // -columns
+  terminus: 'Series and terminus',
+  proforma: 'ProForma',
+  res_conf: 'Per-residue confidence'
 }
 
 /// A choice of @p name in words: Sage for sage, Lys-C for lys-c, Genus for
@@ -606,7 +640,7 @@ const CHOICE_WORDS: Record<string, string> = {
 export function choiceText(name: string, choice: string): string {
   if (UNIT_PARAMS.has(name)) return choice
   // The choice that is not sent: the CLI decides (shortlist_specificity).
-  if (choice === '') return name === 'recon_proteome' ? 'None' : 'Automatic'
+  if (choice === '') return 'Automatic'
 
   if (Object.prototype.hasOwnProperty.call(CHOICE_WORDS, choice)) return CHOICE_WORDS[choice]
   const s = choice.replace(/_/g, ' ')
@@ -706,8 +740,12 @@ function badNumber(type: string, s: string, min?: number, max?: number): string 
 /// always fine: it is not sent, and the CLI applies its default.
 export function invalidBecause(spec: ParamSpec, value: unknown): string | null {
   if (spec.type === 'string-list') {
-    if (spec.itemType !== 'int' && spec.itemType !== 'double') return null
     const items = Array.isArray(value) ? value.map((x) => String(x).trim()) : []
+    if (spec.choices?.length) {
+      const bad = items.find((x) => x !== '' && !spec.choices!.includes(x))
+      return bad ? `${bad}: not one of ${spec.choices.join(', ')}` : null
+    }
+    if (spec.itemType !== 'int' && spec.itemType !== 'double') return null
     for (const item of items) {
       if (item === '') continue
       // `7, 8` on one line is one argv item, which the CLI cannot convert.
@@ -720,6 +758,8 @@ export function invalidBecause(spec: ParamSpec, value: unknown): string | null {
   const s = typeof value === 'boolean' ? '' : String(value ?? '').trim()
   if (s === '') return null
   if (spec.choices?.length && !spec.choices.includes(s)) return `not one of ${spec.choices.join(', ')}`
+  const format = FORMATS[spec.name]
+  if (format) return format(s)
   if (spec.type === 'int' || spec.type === 'double') {
     const positive = uiOf(spec.name).positive === true
     const bad = badNumber(spec.type, s, positive ? undefined : spec.min, spec.max)
@@ -731,6 +771,32 @@ export function invalidBecause(spec: ParamSpec, value: unknown): string | null {
     }
   }
   return null
+}
+
+// A number of at least 1e-9 as the CLI reads one (CliValues.h positive).
+const POSITIVE = (s: string): boolean => /^[0-9.eE+-]{1,64}$/.test(s) && DECIMAL.test(s) && Number.isFinite(Number(s)) && Number(s) >= 1e-9
+
+/// The string options whose value has a form of its own (CliValues.h): why
+/// the CLI would refuse @p s, or null.
+const FORMATS: Record<string, (s: string) => string | null> = {
+  // "" or 0 (all), a count up to 2147483647, or a share N% (N a plain decimal, 0 < N <= 100).
+  subsample: (s) => {
+    if (s.endsWith('%')) {
+      const n = s.slice(0, -1)
+      // The CLI moves the decimal point as text (CliValues.h percentToFraction) and reads that: so does this.
+      const [ip, fp = ''] = n.split('.')
+      const whole = ip.padStart(2, '0')
+      const f = Number(`${whole.slice(0, -2)}.${whole.slice(-2)}${fp}`)
+      return /^\d+(\.\d+)?$/.test(n) && n.length <= 40 && f > 0 && f <= 1 ? null : 'a share above 0 and at most 100 %'
+    }
+    return /^\+?\d{1,10}$/.test(s) && Number(s) <= 2147483647 ? null : 'a number of spectra (5000) or a share (10 %)'
+  },
+  // auto, auto:<x>Da, <x>Da or <k>fragment, each number above 0.
+  complement_window: (s) => {
+    const m = /^(?:auto:(.*)Da|(.*)Da|(.*)fragment)$/.exec(s)
+    const n = m ? (m[1] ?? m[2] ?? m[3]) : undefined
+    return s === 'auto' || (n !== undefined && POSITIVE(n)) ? null : 'auto, auto:<x>Da, <x>Da or <k>fragment, such as 0.02Da'
+  }
 }
 
 /// Every rendered, live parameter whose value the CLI would refuse, with the
@@ -778,25 +844,29 @@ export interface Conflict {
 
 const int = (v: unknown): number | null => (INT.test(String(v ?? '').trim()) ? Number(String(v).trim()) : null)
 
-/// The seed lengths the CLI tags at: the distinct tag_lengths when given,
-/// else tag_length (its default when cleared).
-function seedLengths(values: Record<string, unknown>): { lengths: number[]; option: string } {
-  const list = Array.isArray(values['tag_lengths']) ? values['tag_lengths'] : []
-  const lengths = [...new Set(list.map(int).filter((n): n is number => n !== null))].sort((a, b) => a - b)
-  if (lengths.length) return { lengths, option: 'tag_lengths' }
-  const one = int(values['tag_length']) ?? int(PARAM_BY_NAME.get('tag_length')?.default)
-  return { lengths: one === null ? [] : [one], option: 'tag_length' }
+/// The distinct seed lengths of a -tag_length value (a list, or one value
+/// as an older record holds it), ascending.
+export function lengthsOf(v: unknown): number[] {
+  const list = Array.isArray(v) ? v : typeof v === 'string' || typeof v === 'number' ? String(v).split(/[\s,]+/) : []
+  return [...new Set(list.map(int).filter((n): n is number => n !== null))].sort((a, b) => a - b)
 }
 
-/// The shortest seed the CLI tags at (tag_lengths replaces tag_length), or
-/// null when none is a whole number.
+/// The seed lengths the CLI tags at: the distinct -tag_length values (its
+/// default when cleared); for a run of 1.20 or older, its -tag_lengths when
+/// given.
+function seedLengths(values: Record<string, unknown>): { lengths: number[]; option: string } {
+  const old = lengthsOf(values['tag_lengths'])
+  const lengths = old.length ? old : lengthsOf(values['tag_length'])
+  return { lengths: lengths.length ? lengths : lengthsOf(PARAM_BY_NAME.get('tag_length')?.default), option: 'tag_length' }
+}
+
+/// The shortest seed the CLI tags at, or null when none is a whole number.
 export function shortestSeed(values: Record<string, unknown>): number | null {
   const { lengths } = seedLengths(values)
   return lengths.length ? lengths[0] : null
 }
 
-/// The longest seed the CLI tags at (tag_lengths replaces tag_length), or
-/// null when none is a whole number.
+/// The longest seed the CLI tags at, or null when none is a whole number.
 export function longestSeed(values: Record<string, unknown>): number | null {
   const { lengths } = seedLengths(values)
   return lengths.length ? lengths[lengths.length - 1] : null
@@ -851,10 +921,10 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
         `so every tag would be too short to look up. Set ${option} to ${taxdbK} (or raise extension).`
     }
   },
-  // "-entrapment_fasta calibrates q_db over one seed length; run each of -tag_lengths separately."
+  // "-entrapment_fasta calibrates q_db over one seed length; run each of -tag_length's lengths separately."
   (values) =>
     !inertBecause('entrapment_fasta', values) && isActive('entrapment_fasta', values) && seedLengths(values).lengths.length > 1
-      ? { params: ['entrapment_fasta', 'tag_lengths'], note: 'entrapment_fasta estimates the false-match rate (q_db) for one tag length at a time; run each of tag_lengths separately.' }
+      ? { params: ['entrapment_fasta', 'tag_length'], note: 'entrapment_fasta estimates the false-match rate (q_db) for one tag length at a time; run each of tag_length\'s lengths separately.' }
       : null,
   // "-entrapment_fasta cannot be combined with -species".
   (values) =>
@@ -864,22 +934,23 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
           note: 'entrapment_fasta cannot be combined with species: entrapment matches would be counted as species evidence.'
         }
       : null,
-  // "-recon_out needs a database: give -recon_fasta (or -fasta), or
-  // -recon_proteome for a shipped proteome."
+  // "-recon_out needs a database: give -recon_fasta (a FASTA file or a
+  // shipped proteome's name) or -fasta."
   (values) =>
-    isActive('recon_out', values) && !isActive('recon_fasta', values) && !isActive('fasta', values) && !isActive('recon_proteome', values)
+    isActive('recon_out', values) && !isActive('recon_fasta', values) && !isActive('fasta', values)
       ? { params: ['recon_fasta', 'recon_out', 'fasta'], note: 'The placements need a protein database: choose one in Inputs.', neutral: true }
       : null,
-  // "-shortlist_out needs a database: give -recon_fasta (or -fasta)."
+  // "-shortlist_out needs a database: give -recon_fasta (or -fasta)"; a
+  // shipped proteome's name is no FASTA file for the search engine.
   (values) =>
-    ['shortlist_out', 'fasta_out', 'search_config_out'].some((n) => isActive(n, values)) && !isActive('recon_fasta', values) && !isActive('fasta', values)
+    ['shortlist_out', 'fasta_out', 'search_config_out'].some((n) => isActive(n, values)) && !reconFastaFile(values) && !isActive('fasta', values)
       ? { params: ['recon_fasta', 'shortlist_out', 'fasta'], note: 'The shortlist needs a protein database: choose one in Inputs.', neutral: true }
       : null,
   // "-census_ids_exact needs every spectrum read: it cannot be combined with subsampling."
   (values) =>
-    !inertBecause('census_ids_exact', values) && isActive('census_ids_exact', values) && (isActive('subsample_fraction', values) || isActive('subsample_spectra', values))
+    !inertBecause('census_ids_exact', values) && isActive('census_ids_exact', values) && isActive('subsample', values)
       ? {
-          params: ['subsample_fraction', 'census_ids_exact', 'subsample_spectra'],
+          params: ['subsample', 'census_ids_exact'],
           note: 'census_ids_exact needs every spectrum read: it cannot be combined with subsampling. Set Spectra to read to All, or turn exact matching off.'
         }
       : null,
@@ -900,15 +971,16 @@ export const CONFLICTS: ((values: Record<string, unknown>, ctx: PreflightContext
       fix: { label: 'Set Isotope error to 0', values: { isotope_error: ['0'] } }
     }
   },
-  // "-complement_tolerance_unit auto needs mzML or MGF input; mzPeak input
-  // is read in one pass."
+  // "-complement_window auto needs mzML or MGF input; mzPeak input is read
+  // in one pass." An empty window (auto at a Da fragment tolerance) keeps
+  // the Da window on mzPeak.
   (values, ctx) => {
     const mz = mzPeakInputs(ctx)
-    return mz.length && textOf(values, 'complement_tolerance_unit') === 'auto'
+    return mz.length && /^auto(:|$)/.test(textOf(values, 'complement_window'))
       ? {
-          params: ['complement_tolerance_unit'],
-          note: `Complement tolerance unit auto needs mzML or MGF input: ${onePass(ctx, mz)}. Choose Da or fragment.`,
-          fix: { label: 'Use Da', values: { complement_tolerance_unit: 'Da' } }
+          params: ['complement_window'],
+          note: `Complement window auto needs mzML or MGF input: ${onePass(ctx, mz)}. Give a window in Da or by fragment tolerance.`,
+          fix: { label: 'Use 0.02 Da', values: { complement_window: '' } }
         }
       : null
   },

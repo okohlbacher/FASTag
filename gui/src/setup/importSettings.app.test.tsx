@@ -39,7 +39,7 @@ describe('Import settings', () => {
     expect(field('tag_length').value).toBe('5')
     // The run sends it.
     await click(runButton())
-    expect(mock.runCalls[mock.runCalls.length - 1].params['tag_length']).toBe('5')
+    expect(mock.runCalls[mock.runCalls.length - 1].params['tag_length']).toEqual(['5'])
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
     showStep(3)
     await click(within(note()).getByRole('button', { name: 'Undo the import' }))
@@ -70,7 +70,7 @@ describe('Import settings', () => {
 
   it('Export preset… writes the preset as a file; Import settings… brings it back as a preset, renamed when the name is taken', async () => {
     const mock = installMockBridge()
-    mock.settings.presets['Lab'] = { v: 2, base: 'builtin:characterize', diff: { tag_length: '4' } }
+    mock.settings.presets['Lab'] = { v: 2, base: 'builtin:characterize', diff: { tag_length: ['4'] } }
     await renderApp(mock)
     showStep(3)
     await choose(presets(), 'Lab')
@@ -79,7 +79,7 @@ describe('Import settings', () => {
     await choose(presets(), '__export')
     await waitFor(() => expect(mock.settingsWrites).toHaveLength(1))
     expect(mock.settingsWrites[0].path).toBe('/d/Lab.fastag-preset.json')
-    expect(JSON.parse(mock.settingsWrites[0].text)).toEqual({ fastagPreset: 1, name: 'Lab', preset: { v: 2, base: 'builtin:characterize', diff: { tag_length: '4' }, appVersion: APP_VERSION } })
+    expect(JSON.parse(mock.settingsWrites[0].text)).toEqual({ fastagPreset: 1, name: 'Lab', preset: { v: 2, base: 'builtin:characterize', diff: { tag_length: ['4'] }, appVersion: APP_VERSION } })
     expect(note().textContent).toContain('The preset “Lab” is written to /d/Lab.fastag-preset.json')
     mock.nextPickInput = '/d/Lab.fastag-preset.json'
     await choose(presets(), '__import')

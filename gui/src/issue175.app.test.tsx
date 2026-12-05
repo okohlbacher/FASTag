@@ -188,7 +188,7 @@ describe('#175 C-m7: the QC tooltips in the page notation', () => {
 
 describe('#175 C-m12: the Characterize Settings line says why all spectra', () => {
   it('no "on a share"', () => {
-    const help = taskById('characterize')!.help['subsample_fraction']
+    const help = taskById('characterize')!.help['subsample']
     expect(help).toBe('All spectra, so that enough cysteines vote.')
   })
 })
@@ -198,8 +198,11 @@ describe('#175 C-m14: the ProForma and USI columns say what they hold, in view',
     const mock = installMockBridge()
     await renderColdApp(mock)
     await chooseTask('Generate tags')
+    // 1.21: ProForma is one of the Extra columns of Settings (-columns), by name.
+    await act(async () => showStep(3))
+    expect(document.getElementById('p-columns-proforma')!.closest('label')!.textContent).toMatch(/ProForma/)
     await act(async () => showStep(4))
-    expect(document.getElementById('out-proforma-d')!.textContent).toBe('Each tag as a ProForma 2.0 string, in the tags table.')
+    expect(document.getElementById('out-proforma')).toBeNull()
     expect(document.getElementById('out-usi_collection-d')!.textContent).toBe("Each spectrum as a Universal Spectrum Identifier, with the data set's accession (a placeholder until it has one).")
   })
 })
