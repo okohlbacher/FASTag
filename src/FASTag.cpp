@@ -388,13 +388,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       return apply;
     };
     if (!optionGiven_("tag_lengths") && take("tag_length", "4")) recipe_int_["tag_length"] = 4;
-    if (take("extension", "6"))
-    {
-      recipe_int_["extension"] = 6;
-      // Not through take(): the recipe's log line and the shortlist header it
-      // writes stay those of 1.19.0 (byte-identical shortlist output).
-      recipe_ext_da_off_ = !optionGiven_("extension_da_stop");
-    }
+    if (take("extension", "6")) recipe_int_["extension"] = 6;
+    // Not through take(): the recipe's log line and the shortlist header it
+    // writes stay those of 1.19.0 (byte-identical shortlist output). Also when
+    // -extension is given: the app's Database reduction sends the recipe's
+    // -extension 6 itself, and its shortlist must keep the extension it was
+    // validated with (1.20.0 candidate: one protein fewer on the ion-trap fixture).
+    recipe_ext_da_off_ = recipe_on && !optionGiven_("extension_da_stop");
     if (take("shortlist_min_spectra", "1")) recipe_int_["shortlist_min_spectra"] = 1;
     if (take("recon_min_length", "6")) recipe_int_["recon_min_length"] = 6;
     if (take("recon_missed_cleavages", "2")) recipe_int_["recon_missed_cleavages"] = 2;
@@ -810,7 +810,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   p.tag_length = lengths.front();
   p.max_extension = intOption_("extension");
-  p.extension_da_stop = getStringOption_("extension_da_stop") == "on" && !recipe_ext_da_off_;
+  // -species keeps the extension of 1.19.0 unless -extension_da_stop is given, as the shortlist recipe does: the
+  // stop is validated for tag accuracy (#151), not for the species call, whose lookup needs tags that reach the
+  // index's k (seed 3 + 2 x 2 = 7 in the app's Species workflow). At 0.5 Da (ion-trap MS2 by analyzer) the stop
+  // ends nearly every extension before k, and the species report went empty (1.20.0 candidate, GUI release gate
+  // case cli.w4.species). A species ranking change needs a held-out test first.
+  const bool species_ext_da_off = want_species && !optionGiven_("extension_da_stop");
+  p.extension_da_stop = getStringOption_("extension_da_stop") == "on" && !recipe_ext_da_off_ && !species_ext_da_off;
   p.max_gaps = getIntOption_("gaps");
   p.gaps_da = getStringOption_("gaps_da") == "on";
   p.gap_groups = getStringOption_("gap_groups") == "on";

@@ -43,7 +43,8 @@ awk -v a="$mon" -v b="$moff" 'BEGIN { exit !(a < b) }' || fail "mean tag length 
 awk -F'\t' 'FNR == 1 { for (i = 1; i <= NF; i++) if ($i == "length") c = i; next }
   NR == FNR { if ($c > mx[$1]) mx[$1] = $c; next } $c > mx[$1] { bad++ } END { exit bad > 0 }' \
   "$TMP/an6_off/t.tsv" "$TMP/an6_on/t.tsv" || fail "with the stop a tag is longer than any without it in its spectrum"
-# The shortlist recipe's implicit -extension 6 keeps the extension of 1.19.0 (off) unless the option is given:
+# A shortlist run with the recipe defaults keeps the extension of 1.19.0 (off) unless the option is given (-species too:
+# species_orientation_test.sh):
 # its tags and shortlist equal an explicit off, and an explicit on still acts.
 DB=$(dirname "$IN")/Ecoli_MS2_small.fasta
 [ -s "$DB" ] || fail "no $DB beside the input"
@@ -57,7 +58,13 @@ for f in t.tsv sl.tsv; do
   cmp -s "$TMP/sl_def/$f" "$TMP/sl_off/$f" || fail "shortlist recipe: $f differs from an explicit -extension_da_stop off"
 done
 cmp -s "$TMP/sl_def/t.tsv" "$TMP/sl_on/t.tsv" && fail "shortlist recipe: an explicit -extension_da_stop on changed nothing"
+# The same with the recipe's -extension 6 given, as the app's Database reduction sends it.
+sl sl6_def -extension 6
+sl sl6_off -extension 6 -extension_da_stop off
+for f in t.tsv sl.tsv; do
+  cmp -s "$TMP/sl6_def/$f" "$TMP/sl6_off/$f" || fail "shortlist recipe with -extension 6: $f differs from an explicit -extension_da_stop off"
+done
 grep -q -- "-extension_da_stop" "$TMP/sl_def/sl.tsv" && fail "shortlist recipe: the header names -extension_da_stop (1.19.0's header must stay)"
 # A value other than on/off is refused.
 "$BIN" -in "$IN" -out "$TMP/x.tsv" -extension_da_stop maybe -no_progress > "$TMP/bad.log" 2>&1 && fail "-extension_da_stop maybe accepted"
-echo "extension_da_stop_cli_test: no change without -extension, at ppm or in the shortlist recipe; default on; at 0.5 Da mean tag length $moff -> $mon"
+echo "extension_da_stop_cli_test: no change without -extension, at ppm or in a recipe shortlist run; default on; at 0.5 Da mean tag length $moff -> $mon"

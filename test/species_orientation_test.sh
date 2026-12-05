@@ -273,6 +273,18 @@ done < <(grep '^decoy' "$TMP/decoy.recount")
 [ "$n_dec" -ge 4 ] && [ "$n_nz" -gt 0 ] && [ "$n_diff" -gt 0 ] \
   || fail "decoy check vacuous ($n_dec rows compared, $n_nz genera with decoy hits, $n_diff differ between the rules)"
 
+# ---- -species keeps the extension of 1.19.0 (#151, 1.20.0) ----------------------------
+# The ITMS fixture at the default tolerance (0.5 Da by analyzer) with the app's Species settings (-extension 2):
+# -extension_da_stop's default would end nearly every extension before the index's k = 7 and leave the report
+# empty. Without the option the run equals -extension_da_stop off; an explicit on still acts.
+SP=(-in "$IN" -species "${TAX[@]}" -extension 2 -threads 2)
+run spdef "${SP[@]}" || { cat "$TMP/spdef.log" >&2; fail "-species -extension 2"; }
+run spoff "${SP[@]}" -extension_da_stop off || { cat "$TMP/spoff.log" >&2; fail "-species -extension_da_stop off"; }
+run spon "${SP[@]}" -extension_da_stop on || { cat "$TMP/spon.log" >&2; fail "-species -extension_da_stop on"; }
+for f in spdef.tsv spdef.species.tsv; do cmp -s "$TMP/$f" "$TMP/${f/spdef/spoff}" || fail "-species: $f differs from an explicit -extension_da_stop off"; done
+cmp -s "$TMP/spdef.tsv" "$TMP/spon.tsv" && fail "-species: an explicit -extension_da_stop on changed nothing"
+[ "$(grep -vc '^#' "$TMP/spdef.species.tsv")" -ge 2 ] || fail "-species -extension 2: no species row on the ITMS fixture"
+
 # ---- warnings and refusals --------------------------------------------------------
 run warn "${COMMON[@]}" -species_orientation both -threads 2 || { cat "$TMP/warn.log" >&2; fail "without -species"; }
 grep -q -- "-species_orientation is only read for -species" "$TMP/warn.log" || { cat "$TMP/warn.log" >&2; fail "no ignored-option warning"; }

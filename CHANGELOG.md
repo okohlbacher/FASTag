@@ -18,8 +18,11 @@
   step, and at 0.5 Da nearly every peak has a neighbour one residue away: the best extended tag was mostly wrong.
   Extension there now stops at a step that more than one residue mass fits within the tolerance, or whose peak has
   no complementary ion (`-extension_da_stop on`, the default; `off` restores 1.19.0). Without `-extension` (the
-  default), at ppm and in the shortlist recipe's implicit `-extension 6` (unless `-extension_da_stop` is given)
-  nothing changes. Best extended tag (`-extension 6`) in the PSM peptide,
+  default), at ppm, in a shortlist run with the recipe defaults (with or without an explicit `-extension`) and
+  with `-species` (unless `-extension_da_stop` is given) nothing changes: the stop is validated for tag accuracy,
+  not for the shortlist or the species call (with it, the species report of ion-trap runs went empty, as the app's
+  Species workflow tags with `-extension 2` to reach the index's k = 7, and the app's Database reduction lost
+  shortlist proteins). Best extended tag (`-extension 6`) in the PSM peptide,
   identified spectra (D. Tabb's MSFragger PSMs, 1 % FDR): CPTAC PXD001945, 143 ion-trap runs, 5.2 % -> 52.8 %
   (any of the best 5: 9.6 % -> 80.9 %); Kuster PXD000865 ion-trap runs, 25, held out: 3.8 % -> 46.5 %; Pandey
   PXD000561, 221 Orbitrap runs: 63.1 %, output byte-identical. In the app under Tagging, advanced.

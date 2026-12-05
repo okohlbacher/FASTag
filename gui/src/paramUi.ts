@@ -338,7 +338,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     // "more settings appear with" line, which then reads as if the others
     // needed Extension too. The text says it.
     help: {
-      text: 'With Extension above 0, for spectra tagged with a tolerance in Da (ion-trap spectra while Tolerance by analyser is on, or every spectrum when the fragment tolerance is in Da), extension stops at a step that more than one residue fits within the tolerance, or whose peak has no complementary ion. Off appends the closest fit at every step. Spectra tagged in ppm are not affected.',
+      text: 'With Extension above 0, for spectra tagged with a tolerance in Da (ion-trap spectra while Tolerance by analyser is on, or every spectrum when the fragment tolerance is in Da), extension stops at a step that more than one residue fits within the tolerance, or whose peak has no complementary ion. Off appends the closest fit at every step. Spectra tagged in ppm are not affected. Species detection and Database reduction keep it off unless you set it here.',
       tip: 'Leave it on: at 0.5 Da almost every peak has a neighbour one residue away, and off appended wrong residues. On 143 ion-trap runs (CPTAC) the best extended tag agreed with the database search in 5 % of identified spectra with it off, against about half with it on. Off gives the tags of earlier versions.'
     }
   },
