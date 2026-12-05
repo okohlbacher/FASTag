@@ -275,15 +275,16 @@ done < <(grep '^decoy' "$TMP/decoy.recount")
 
 # ---- -extension_da_stop with -species (#151, 1.20.0) ------------------------------------
 # The ITMS fixture at the default tolerance (0.5 Da by analyzer) with the app's Species settings (-extension 2):
-# the default (off) is 1.19.0's extension and finds species; an explicit on acts (it ends most extensions before
-# the index's k = 7, which emptied the report in the 1.20.0 candidate while on was the default).
+# the default (off) is 1.19.0's extension; an explicit on acts (it ends most extensions before the index's k = 7,
+# which emptied the full index's report in the 1.20.0 candidate while on was the default).
 SP=(-in "$IN" -species "${TAX[@]}" -extension 2 -threads 2)
 run spdef "${SP[@]}" || { cat "$TMP/spdef.log" >&2; fail "-species -extension 2"; }
 run spoff "${SP[@]}" -extension_da_stop off || { cat "$TMP/spoff.log" >&2; fail "-species -extension_da_stop off"; }
 run spon "${SP[@]}" -extension_da_stop on || { cat "$TMP/spon.log" >&2; fail "-species -extension_da_stop on"; }
 for f in spdef.tsv spdef.species.tsv; do cmp -s "$TMP/$f" "$TMP/${f/spdef/spoff}" || fail "-species: $f differs from an explicit -extension_da_stop off"; done
 cmp -s "$TMP/spdef.tsv" "$TMP/spon.tsv" && fail "-species: an explicit -extension_da_stop on changed nothing"
-[ "$(grep -vc '^#' "$TMP/spdef.species.tsv")" -ge 2 ] || fail "-species -extension 2: no species row on the ITMS fixture"
+# No row count here: this toy index finds no species at these settings with either value (CI, #246). The full
+# index's species report is the GUI release gate's case cli.w4.species (test/spec/matrix.yaml), which caught #151.
 
 # ---- warnings and refusals --------------------------------------------------------
 run warn "${COMMON[@]}" -species_orientation both -threads 2 || { cat "$TMP/warn.log" >&2; fail "without -species"; }
