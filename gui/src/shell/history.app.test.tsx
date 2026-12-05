@@ -271,6 +271,32 @@ describe('History', () => {
     expect(mock.history[0].input).toBe('/d/a.mzML')
   })
 
+  // 1.21 (Q26): a run of an older FASTag is re-run with the options the CLI
+  // removed mapped (history.rs rerun_params), and History says which.
+  it('Re-run of a run of an older FASTag sends its params without the removed options and says which went', async () => {
+    const mock = installMockBridge()
+    mock.recordRuns = true
+    await renderApp(mock)
+    const params = { tag_length: '5', label_call_min_tags: '150', ion_series: 'ax', mzpeak_read_memory: '0' }
+    mock.history = [rec('1', '/d/a.mzML', 'ok', { params })]
+    const [row] = await history()
+    await click((await action(row, 'Re-run'))!)
+    await flush()
+    expect(mock.runCalls[mock.runCalls.length - 1].params).toEqual({ tag_length: '5' })
+    // Said in History, under the heading (Results is shown meanwhile).
+    expect(document.querySelector('.history-note')?.textContent).toContain('Re-run of a.mzML. Settings from an older FASTag: dropped (removed in 1.21): -ion_series ax, -label_call_min_tags.')
+    await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
+    await flush()
+    // Use these settings of the old record says it too; the new record,
+    // of this app, has nothing to map.
+    await goTo('history')
+    const [fresh, old] = await history()
+    await click((await action(fresh, 'Use these settings'))!)
+    expect(screen.getByRole('status', { name: 'History' }).textContent).not.toContain('older FASTag')
+    await click((await action(old, 'Use these settings'))!)
+    expect(screen.getByRole('status', { name: 'History' }).textContent).toContain('Settings from an older FASTag: dropped (removed in 1.21): -ion_series ax, -label_call_min_tags.')
+  })
+
   // Round-2 review (run identity): a Re-run of A while Setup holds B is A's
   // run everywhere it is named while it goes: the Results title and its
   // full-path tooltip, the run status pill and the Running panel.

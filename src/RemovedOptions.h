@@ -24,6 +24,7 @@ namespace FASTag::Removed
     std::string removed_in;   ///< the release that removed it
     std::string reason;       ///< why
     std::string app;          ///< the app's mapping rule (not used by the CLI)
+    std::string old_default;  ///< the default in the last release that had it (not used by the CLI)
   };
 
   /**

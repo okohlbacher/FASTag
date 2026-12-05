@@ -1,0 +1,370 @@
+// The options removed from the CLI (1.21, owner decisions Q25 and Q26):
+// data/cli/removed-options.tsv, which gen-params.mjs copies into the
+// manifest as `removed`. The CLI stops with exit 6 on a removed name or
+// value, so a History Re-run maps the parameters a run of an older FASTag
+// was sent (history.rs rerun_params) and says what changed in one line.
+// The same rules and the same line as the renderer's
+// gui/src/setup/removedOptions.ts, which maps presets, the last-used values
+// and imported INI files:
+//   drop                       the key goes; the default applies
+//   rename:<new>               the value moves to <new>, unless <new> is set
+//                              too: then <new> stays and the old key goes
+//   set:<new>=<value>          a value that is not empty or false becomes
+//                              <new> = <value>; an empty or false one goes
+//   when:<old>:<new>=<value>   the value <old> becomes <new> = <value>; any
+//                              other value (the old default) goes
+// A row with a value applies only when the saved value is that value. A key
+// that goes is named in the line unless its value was empty or false.
+
+use std::sync::LazyLock;
+
+use serde_json::{Map, Value};
+
+use crate::fastag::{MANIFEST, PARAM_TYPES};
+
+/// One row of removed-options.tsv.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Row {
+    pub name: String,
+    /// Empty for the option itself; otherwise the removed value of a kept option.
+    pub value: String,
+    pub removed_in: String,
+    pub app: String,
+    /// The default in the last release that had the option ("" for none or
+    /// for a value row): a saved value equal to it goes without being named.
+    pub old_default: String,
+}
+
+pub(crate) static ROWS: LazyLock<Vec<Row>> = LazyLock::new(|| rows_of(MANIFEST));
+
+fn rows_of(json: &str) -> Vec<Row> {
+    let manifest: Value = serde_json::from_str(json).unwrap_or(Value::Null);
+    let s = |r: &Value, k: &str| r.get(k).and_then(|v| v.as_str()).unwrap_or("").to_string();
+    manifest
+        .get("removed")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .map(|r| Row {
+            name: s(r, "name"),
+            value: s(r, "value"),
+            removed_in: s(r, "removedIn"),
+            app: s(r, "app"),
+            old_default: s(r, "oldDefault"),
+        })
+        .filter(|r| !r.name.is_empty())
+        .collect()
+}
+
+/// What became of one saved key.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) enum Kind {
+    Renamed,
+    Set,
+    Dropped,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Change {
+    pub name: String,
+    /// The saved value, as text (a switch as true or false).
+    pub value: String,
+    /// The row is about a value of the option, not the option itself.
+    pub of_value: bool,
+    pub kind: Kind,
+    /// Renamed and Set: the option that holds it now, and its value.
+    pub to: Option<String>,
+    pub to_value: Option<Value>,
+    /// Named in the line (not an empty or false value that went).
+    pub reported: bool,
+    pub removed_in: String,
+}
+
+/// A saved value as text: a switch as true or false, a list space-separated.
+fn text(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.trim().to_string(),
+        Value::Bool(b) => b.to_string(),
+        Value::Number(n) => n.to_string(),
+        Value::Array(a) => a.iter().map(text).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" "),
+        _ => String::new(),
+    }
+}
+
+fn unset(v: &Value) -> bool {
+    let t = text(v);
+    t.is_empty() || t == "false"
+}
+
+/// @p t is the old default @p d: the same text, or the same number ("700" and
+/// "700.0", "0.005" and "5.0e-03").
+fn at_old_default(t: &str, d: &str) -> bool {
+    if d.is_empty() {
+        return false;
+    }
+    if t == d {
+        return true;
+    }
+    match (t.parse::<f64>(), d.parse::<f64>()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// @p a is an older release than @p b ("1.20.0" < "1.21"); no version is
+/// older than any.
+pub(crate) fn older_than(a: Option<&str>, b: &str) -> bool {
+    let Some(a) = a.filter(|a| !a.is_empty()) else { return true };
+    let parts = |s: &str| s.split('.').map(|x| x.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+    let (pa, pb) = (parts(a), parts(b));
+    for i in 0..pa.len().max(pb.len()) {
+        let (x, y) = (pa.get(i).copied().unwrap_or(0), pb.get(i).copied().unwrap_or(0));
+        if x != y {
+            return x < y;
+        }
+    }
+    false
+}
+
+enum Rule {
+    Drop,
+    Rename(String),
+    Set(String, String),
+    When(String, String, String),
+}
+
+fn is_name(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+}
+
+/// "<new>=<value>" as (new, value).
+fn assignment(s: &str) -> Option<(String, String)> {
+    let (n, v) = s.split_once('=')?;
+    is_name(n).then(|| (n.to_string(), v.to_string()))
+}
+
+fn parse_rule(app: &str) -> Option<Rule> {
+    if app == "drop" {
+        return Some(Rule::Drop);
+    }
+    if let Some(n) = app.strip_prefix("rename:") {
+        return is_name(n).then(|| Rule::Rename(n.to_string()));
+    }
+    if let Some(a) = app.strip_prefix("set:") {
+        return assignment(a).map(|(n, v)| Rule::Set(n, v));
+    }
+    if let Some(rest) = app.strip_prefix("when:") {
+        // <old> is the shortest prefix before a ':' that leaves "<new>=<value>".
+        for (i, _) in rest.match_indices(':') {
+            if let Some((n, v)) = assignment(&rest[i + 1..]) {
+                return Some(Rule::When(rest[..i].to_string(), n, v));
+            }
+        }
+    }
+    None
+}
+
+/// The value <new> = <value> of a set or when rule: a switch as true or
+/// false (an option this app does not know: "true" and "false" too).
+fn target_value(name: &str, v: &str) -> Value {
+    let switch = PARAM_TYPES.get(name).is_none_or(|t| t.ty == "bool");
+    match v {
+        "true" if switch => Value::Bool(true),
+        "false" if switch => Value::Bool(false),
+        _ => Value::String(v.to_string()),
+    }
+}
+
+/// @p params (the parameters a run was sent) with every removed name and
+/// value mapped by @p rows, and what changed.
+/// @p from: the app version that recorded them; None: before 1.21.
+pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows: &[Row]) -> (Map<String, Value>, Vec<Change>) {
+    let mut out = params.clone();
+    let mut changes = Vec::new();
+    for (name, v) in params {
+        let live: Vec<&Row> = rows.iter().filter(|r| r.name == *name && older_than(from, &r.removed_in)).collect();
+        let Some(row) = live.iter().find(|r| r.value.is_empty()).or_else(|| live.iter().find(|r| r.value == text(v))) else {
+            continue;
+        };
+        let mut c = Change {
+            name: name.clone(),
+            value: text(v),
+            of_value: !row.value.is_empty(),
+            kind: Kind::Dropped,
+            to: None,
+            to_value: None,
+            reported: !unset(v) && !at_old_default(&text(v), &row.old_default),
+            removed_in: row.removed_in.clone(),
+        };
+        out.remove(name);
+        match parse_rule(&row.app) {
+            Some(Rule::Drop) => {}
+            Some(Rule::Rename(to)) => {
+                if !params.contains_key(&to) {
+                    out.insert(to.clone(), v.clone());
+                    c.kind = Kind::Renamed;
+                    c.to_value = Some(v.clone());
+                    c.to = Some(to);
+                }
+            }
+            Some(Rule::Set(to, value)) => set(&mut out, &mut c, !unset(v), to, &value),
+            Some(Rule::When(old, to, value)) => set(&mut out, &mut c, text(v) == old, to, &value),
+            // A rule this app cannot read: the key goes, and is said.
+            None => c.reported = true,
+        }
+        changes.push(c);
+    }
+    (out, changes)
+}
+
+fn set(out: &mut Map<String, Value>, c: &mut Change, hit: bool, to: String, value: &str) {
+    if !hit {
+        c.reported = false;
+        return;
+    }
+    let v = target_value(&to, value);
+    out.insert(to.clone(), v.clone());
+    c.kind = Kind::Set;
+    c.to = Some(to);
+    c.to_value = Some(v);
+    c.reported = true;
+}
+
+/// The most options the line names; the rest are counted.
+const NAMED: usize = 6;
+
+fn option_text(c: &Change) -> String {
+    if c.of_value { format!("-{} {}", c.name, c.value) } else { format!("-{}", c.name) }
+}
+
+/// The one line that says what @p changes did, or "" when there is nothing
+/// to say (removedOptions.ts removedSummary, word for word).
+pub(crate) fn summary(changes: &[Change]) -> String {
+    let said: Vec<&Change> = changes.iter().filter(|c| c.reported).collect();
+    if said.is_empty() {
+        return String::new();
+    }
+    // Renamed, then set, then dropped; each by name.
+    let rank = |k: &Kind| match k {
+        Kind::Renamed => 0,
+        Kind::Set => 1,
+        Kind::Dropped => 2,
+    };
+    let mut order = said;
+    order.sort_by(|a, b| rank(&a.kind).cmp(&rank(&b.kind)).then_with(|| a.name.cmp(&b.name)));
+    let shown = &order[..order.len().min(NAMED)];
+    let mut parts = Vec::new();
+    for c in shown {
+        let to = c.to.as_deref().unwrap_or("");
+        match c.kind {
+            Kind::Renamed => parts.push(format!("{} renamed to -{to}", option_text(c))),
+            Kind::Set => {
+                let v = c.to_value.as_ref().map(|v| if *v == Value::Bool(true) { String::new() } else { format!(" {}", text(v)) });
+                parts.push(format!("{} is now -{to}{}", option_text(c), v.unwrap_or_default()))
+            }
+            Kind::Dropped => {}
+        }
+    }
+    let dropped: Vec<&&Change> = shown.iter().filter(|c| c.kind == Kind::Dropped).collect();
+    let mut versions: Vec<&str> = Vec::new();
+    for c in &dropped {
+        if !versions.contains(&c.removed_in.as_str()) {
+            versions.push(&c.removed_in);
+        }
+    }
+    for v in versions {
+        let names: Vec<String> = dropped.iter().filter(|c| c.removed_in == v).map(|c| option_text(c)).collect();
+        parts.push(format!("dropped (removed in {v}): {}", names.join(", ")));
+    }
+    let more = order.len() - shown.len();
+    let more = if more > 0 { format!(" and {more} more") } else { String::new() };
+    format!("Settings from an older FASTag: {}{more}.", parts.join("; "))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn row(name: &str, value: &str, app: &str) -> Row {
+        Row { name: name.into(), value: value.into(), removed_in: "1.21".into(), app: app.into(), old_default: String::new() }
+    }
+
+    fn obj(v: Value) -> Map<String, Value> {
+        v.as_object().unwrap().clone()
+    }
+
+    #[test]
+    fn each_rule_kind() {
+        let rows = vec![
+            row("gone", "", "drop"),
+            row("old_name", "", "rename:new_name"),
+            row("old_flag", "", "set:new_flag=true"),
+            row("mode", "", "when:off:uniform=true"),
+            row("series", "ax", "drop"),
+            row("odd", "", "frobnicate"),
+        ];
+        let p = obj(json!({ "gone": "3", "old_name": "5", "old_flag": true, "mode": "off", "series": "ax", "odd": "1", "kept": "x" }));
+        let (v, c) = map_removed(&p, None, &rows);
+        assert_eq!(Value::Object(v), json!({ "new_name": "5", "new_flag": true, "uniform": true, "kept": "x" }));
+        assert_eq!(c.len(), 6);
+        assert!(c.iter().all(|c| c.reported));
+        assert_eq!(
+            summary(&c),
+            "Settings from an older FASTag: -old_name renamed to -new_name; -mode is now -uniform; -old_flag is now -new_flag; dropped (removed in 1.21): -gone, -odd, -series ax."
+        );
+    }
+
+    #[test]
+    fn old_defaults_go_silently_and_a_set_name_stays() {
+        let rows = vec![row("gone", "", "drop"), row("old_name", "", "rename:new_name"), row("old_flag", "", "set:x=true"), row("mode", "", "when:off:y=true")];
+        let p = obj(json!({ "gone": "", "old_name": "5", "new_name": "6", "old_flag": false, "mode": "on" }));
+        let (v, c) = map_removed(&p, None, &rows);
+        assert_eq!(Value::Object(v), json!({ "new_name": "6" }));
+        assert_eq!(summary(&c), "Settings from an older FASTag: dropped (removed in 1.21): -old_name.");
+        // A value row applies to that value only.
+        let (v, c) = map_removed(&obj(json!({ "series": "by" })), None, &[row("series", "ax", "drop")]);
+        assert_eq!(Value::Object(v), json!({ "series": "by" }));
+        assert!(c.is_empty());
+    }
+
+    #[test]
+    fn a_record_of_the_removing_release_or_later_is_not_mapped() {
+        let rows = vec![row("gone", "", "drop")];
+        let p = obj(json!({ "gone": "3" }));
+        assert!(map_removed(&p, Some("1.21.0"), &rows).1.is_empty());
+        assert_eq!(map_removed(&p, Some("1.20.0"), &rows).1.len(), 1);
+        assert!(older_than(None, "1.21") && older_than(Some("1.9.3"), "1.21") && !older_than(Some("1.22"), "1.21"));
+    }
+
+    #[test]
+    fn at_most_six_are_named() {
+        let rows: Vec<Row> = (0..9).map(|i| row(&format!("o{i}"), "", "drop")).collect();
+        let p: Map<String, Value> = (0..9).map(|i| (format!("o{i}"), json!("1"))).collect();
+        assert_eq!(summary(&map_removed(&p, None, &rows).1), "Settings from an older FASTag: dropped (removed in 1.21): -o0, -o1, -o2, -o3, -o4, -o5 and 3 more.");
+    }
+
+    #[test]
+    fn the_manifest_table_is_read() {
+        assert!(ROWS.iter().any(|r| r.name == "label_call_min_tags" && r.value.is_empty()));
+        assert!(ROWS.iter().any(|r| r.name == "ion_series" && r.value == "ax"));
+        for r in ROWS.iter() {
+            assert!(parse_rule(&r.app).is_some(), "{}: {}", r.name, r.app);
+            // A removed option is gone from the manifest; a removed value's option is not.
+            assert_eq!(PARAM_TYPES.contains_key(&r.name), !r.value.is_empty(), "{}", r.name);
+        }
+    }
+
+    #[test]
+    fn a_value_at_the_old_default_goes_silently() {
+        let mut r = row("knob", "", "drop");
+        r.old_default = "5.0e-03".into();
+        let mut p = Map::new();
+        p.insert("knob".into(), Value::String("0.005".into()));
+        let (_, c) = map_removed(&p, None, &[r.clone()]);
+        assert!(!c[0].reported);
+        p.insert("knob".into(), Value::String("0.01".into()));
+        let (_, c) = map_removed(&p, None, &[r]);
+        assert!(c[0].reported);
+    }
+}

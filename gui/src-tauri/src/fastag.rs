@@ -1090,6 +1090,7 @@ pub fn record_of(
         tags_identity: None,
         open_identities: Vec::new(),
         input_check: None,
+        app_version: Some(crate::cli_version::APP_VERSION.to_string()),
         batch: None,
     }
 }
@@ -1118,6 +1119,7 @@ pub fn marker_of(files: &RunFiles<'_>, argv: &[String], start: u64) -> history::
         tags_identity: None,
         open_identities: Vec::new(),
         input_check: None,
+        app_version: Some(crate::cli_version::APP_VERSION.to_string()),
         batch: None,
     }
 }
@@ -2904,6 +2906,7 @@ mod tests {
                 tags_identity: None,
                 open_identities: Vec::new(),
                 input_check: None,
+                app_version: None,
                 batch: None,
             };
             history::append(&app, &rec).unwrap();
@@ -3196,6 +3199,8 @@ mod tests {
             assert!(started.started, "{:?}", started.reason);
             let first = record_after(&d, &wire);
             assert_eq!(first.status, history::Status::Ok);
+            // The record names the app that wrote it (1.21: a later one maps what it removed).
+            assert_eq!(first.app_version.as_deref(), Some(crate::cli_version::APP_VERSION));
             let again = history::rerun_params(&first).expect("the record keeps its parameters");
             let r = Resolved { bin: PathBuf::from(STUB), data: None, taxonomy: None, source: "env" };
             let mgr = Arc::new(RunManager::default());

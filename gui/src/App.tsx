@@ -665,10 +665,10 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       : run.announce
   // A History Re-run starts the program too: not with one that cannot
   // start or is of another version (decision 19); History says why.
-  const rerunIfRunnable = (id: string): Promise<boolean> => {
+  const rerunIfRunnable = (id: string, onRemoved?: (line: string) => void): Promise<boolean> => {
     if (!bin) return Promise.reject(new NotStarted('Not started: the FASTag program has not answered yet. Try again in a moment.', false))
     if (!bin.ok) return Promise.reject(new NotStarted(bin.versionMismatch ? `Not started: ${bin.detail}` : `Not started: FASTag cannot start: ${bin.detail}`, false))
-    return run.rerun(id)
+    return run.rerun(id, onRemoved)
   }
   const canRerun = !busy && jobs.length === 0 && !!bin?.ok && !!afterInput && afterInput === input && run.lastRun?.input === input && run.shownRerunnable
   useEffect(() => {

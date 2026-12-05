@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 211 parameters: 165 in the form, in 30 groups (the Advanced headings), and 46 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 189 parameters: 165 in the form, in 30 groups (the Advanced headings), and 24 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -337,7 +337,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 211)
+## 4. Parameter-to-workflow mapping (all 189)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -527,40 +527,18 @@ under "Other analyses" there.
 | not in the form | `fasta_proteins` | Fasta proteins | hidden: set by the GUI: 3 whenever a filter database is given, so the tables name the proteins of each database hit |  |
 | not in the form | `force` | Force | hidden: TOPP boilerplate |  |
 | not in the form | `in` | In | hidden: dedicated input picker |  |
-| not in the form | `ion_series_photo` | Ion series photo | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `label_call_min_tags` | Label call min tags | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_depth` | Label discovery depth | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_max_flank` | Label discovery max flank | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_min_share` | Label discovery min share | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_min_spectra` | Label discovery min spectra | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_out` | Label discovery out | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_unimod_top` | Label discovery unimod top | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_window_c` | Label discovery window c | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `label_discovery_window_n` | Label discovery window n | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `label_format` | Label format | hidden: experimental label report format for the command line only (not validated on held-out data) |  |
 | not in the form | `log` | Log | hidden: TOPP boilerplate |  |
-| not in the form | `mzpeak_read_memory` | Mzpeak read memory | hidden: ignored by FASTag: mzPeak is read in file order without a decode cache |  |
 | not in the form | `no_progress` | No progress | hidden: TOPP boilerplate; unrelated to the progress option |  |
 | not in the form | `out` | Out | hidden: dedicated output field |  |
 | not in the form | `params_out` | Params out | hidden: 1.20.1 option, not in the form (the app records each run in History) |  |
-| not in the form | `pick_unknown_type` | Pick unknown type | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
 | not in the form | `progress` | Progress | hidden: forced on; the GUI consumes the progress stream |  |
 | not in the form | `qc_merge` | Qc merge | hidden: command-line mode: combines mzQC files and tags nothing |  |
 | not in the form | `qc_merge_out` | Qc merge out | hidden: output of the command-line QC merge mode |  |
 | not in the form | `qc_merge_tsv` | Qc merge tsv | hidden: output of the command-line QC merge mode |  |
 | not in the form | `qc_read` | Qc read | hidden: reader for the app; prints the run QC of an mzQC file and exits |  |
-| not in the form | `search_shifts` | Search shifts | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `search_shifts_out` | Search shifts out | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `shift_expand_sites` | Shift expand sites | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `shift_max_offsets` | Shift max offsets | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `shift_max_variable` | Shift max variable | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `shift_site_min_count` | Shift site min count | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `shift_site_min_ions` | Shift site min ions | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `shift_site_min_share` | Shift site min share | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `shortlist_defaults` | Shortlist defaults | hidden: 1.15.4 option, not in the form (FASTag’s default applies: the shortlist recipe) |  |
-| not in the form | `shortlist_exact_only` | Shortlist exact only | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
-| not in the form | `species_reagents` | Species reagents | hidden: removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect |  |
 | not in the form | `stream` | Stream | hidden: stdin/stdout resident mode; meaningless under a GUI |  |
 | not in the form | `test` | Test | hidden: TOPP boilerplate |  |
 | not in the form | `version` | Version | hidden: TOPP boilerplate |  |

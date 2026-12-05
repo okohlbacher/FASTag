@@ -13,29 +13,31 @@
 #   app          how the app maps a saved value: drop (the default applies), rename:<new> (the same value under
 #                the new name), set:<new>=<value> (when the saved value is not the old default),
 #                when:<old>:<new>=<value> (only when the saved value is <old>; any other value is dropped)
-name	value	replacement	removed_in	reason	app
-label_discovery_out	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-label_discovery_max_flank	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-label_discovery_depth	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-label_discovery_min_spectra	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-label_discovery_min_share	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-label_discovery_window_n	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-label_discovery_window_c	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-label_discovery_unimod_top	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-label_call_min_tags	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-ion_series_photo	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-species_reagents	-	-	1.21	no effect since 1.14: read only by -species_call explain, which failed its held-out test	drop
-pick_unknown_type	-	-	1.21	no effect since 1.14: read only by -pick_profile auto, which failed its held-out test	drop
-search_shifts	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-search_shifts_out	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-shift_max_variable	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-shift_max_offsets	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-shift_expand_sites	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-shift_site_min_share	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-shift_site_min_count	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-shift_site_min_ions	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-shortlist_exact_only	-	-	1.21	no effect since 1.14: failed its held-out test	drop
-mzpeak_read_memory	-	-	1.21	no effect: mzPeak is read in file order without a decode cache	drop
-ion_series	ax	-ion_series by	1.21	no effect since 1.14: failed its held-out test	drop
-species_call	explain	-species_call none or decoy	1.21	no effect since 1.14: failed its held-out test	drop
-pick_profile	auto	-pick_profile legacy	1.21	no effect since 1.14: failed its held-out test	drop
+#   old_default  the option's default in the last release that had it, as -write_ini wrote it ("-" for none or for a
+#                value row): the app drops a saved value equal to it without naming it in its summary line
+name	value	replacement	removed_in	reason	app	old_default
+label_discovery_out	-	-	1.21	no effect since 1.14: failed its held-out test	drop	-
+label_discovery_max_flank	-	-	1.21	no effect since 1.14: failed its held-out test	drop	700.0
+label_discovery_depth	-	-	1.21	no effect since 1.14: failed its held-out test	drop	2
+label_discovery_min_spectra	-	-	1.21	no effect since 1.14: failed its held-out test	drop	20
+label_discovery_min_share	-	-	1.21	no effect since 1.14: failed its held-out test	drop	5.0e-03
+label_discovery_window_n	-	-	1.21	no effect since 1.14: failed its held-out test	drop	0.0
+label_discovery_window_c	-	-	1.21	no effect since 1.14: failed its held-out test	drop	0.0
+label_discovery_unimod_top	-	-	1.21	no effect since 1.14: failed its held-out test	drop	3
+label_call_min_tags	-	-	1.21	no effect since 1.14: failed its held-out test	drop	175
+ion_series_photo	-	-	1.21	no effect since 1.14: failed its held-out test	drop	by
+species_reagents	-	-	1.21	no effect since 1.14: read only by -species_call explain, which failed its held-out test	drop	-
+pick_unknown_type	-	-	1.21	no effect since 1.14: read only by -pick_profile auto, which failed its held-out test	drop	false
+search_shifts	-	-	1.21	no effect since 1.14: failed its held-out test	drop	none
+search_shifts_out	-	-	1.21	no effect since 1.14: failed its held-out test	drop	-
+shift_max_variable	-	-	1.21	no effect since 1.14: failed its held-out test	drop	3
+shift_max_offsets	-	-	1.21	no effect since 1.14: failed its held-out test	drop	10
+shift_expand_sites	-	-	1.21	no effect since 1.14: failed its held-out test	drop	false
+shift_site_min_share	-	-	1.21	no effect since 1.14: failed its held-out test	drop	0.2
+shift_site_min_count	-	-	1.21	no effect since 1.14: failed its held-out test	drop	10
+shift_site_min_ions	-	-	1.21	no effect since 1.14: failed its held-out test	drop	2
+shortlist_exact_only	-	-	1.21	no effect since 1.14: failed its held-out test	drop	false
+mzpeak_read_memory	-	-	1.21	no effect: mzPeak is read in file order without a decode cache	drop	0
+ion_series	ax	-ion_series by	1.21	no effect since 1.14: failed its held-out test	drop	-
+species_call	explain	-species_call none or decoy	1.21	no effect since 1.14: failed its held-out test	drop	-
+pick_profile	auto	-pick_profile legacy	1.21	no effect since 1.14: failed its held-out test	drop	-

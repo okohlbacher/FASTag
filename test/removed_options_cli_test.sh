@@ -25,12 +25,17 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # ---- 1. the table
 "$BIN" -write_ini "$TMP/cur.ini" > /dev/null 2>&1 || fail "-write_ini"
-"$PY" - "$TSV" "$TMP/cur.ini" "$SRC/CHANGELOG.md" "$SRC/CMakeLists.txt" > "$TMP/rows.txt" <<'PYEOF' || fail "the table (above)"
+"$PY" - "$TSV" "$TMP/cur.ini" "$SRC/CHANGELOG.md" "$SRC/CMakeLists.txt" "$SRC/gui/src/fixtures/ini/fastag-1.20.0-write_ini.ini" > "$TMP/rows.txt" <<'PYEOF' || fail "the table (above)"
 import re, sys
-tsv, ini, changelog, cmake = sys.argv[1:5]
+tsv, ini, changelog, cmake, gold_ini = sys.argv[1:6]
+golden = {}
+gx = open(gold_ini, encoding="iso-8859-1").read()
+for m in re.finditer(r'<ITEM name="([^"]+)" value="([^"]*)"', gx): golden[m.group(1)] = m.group(2)
+for m in re.finditer(r'<ITEMLIST name="([^"]+)"[^>]*>(.*?)</ITEMLIST>', gx, re.S):
+    golden[m.group(1)] = " ".join(re.findall(r'value="([^"]*)"', m.group(2)))
 lines = [l.rstrip("\n").rstrip("\r") for l in open(tsv, encoding="utf-8")]
 body = [l for l in lines if l and not l.startswith("#")]
-assert body and body[0] == "name\tvalue\treplacement\tremoved_in\treason\tapp", "header: %r" % (body[:1],)
+assert body and body[0] == "name\tvalue\treplacement\tremoved_in\treason\tapp\told_default", "header: %r" % (body[:1],)
 xml = open(ini, encoding="iso-8859-1").read()
 items = {}
 for m in re.finditer(r'<ITEM(?:LIST)? name="([^"]+)"([^>]*)>', xml):
@@ -57,8 +62,12 @@ def removed_section(rel):
     return None
 for l in body[1:]:
     c = l.split("\t")
-    if len(c) != 6: bad.append("not 6 cells: " + l); continue
-    name, value, repl, rel, reason, app = c
+    if len(c) != 7: bad.append("not 7 cells: " + l); continue
+    name, value, repl, rel, reason, app, old_default = c
+    # old_default: the default the last release that had the option wrote (its golden -write_ini)
+    if value == "-" and name in golden and old_default != (golden[name] or "-"):
+        bad.append("old_default of -%s: %r, the 1.20 INI has %r" % (name, old_default, golden[name]))
+    if value != "-" and old_default != "-": bad.append("a value row with an old_default: " + l)
     if not re.fullmatch(r'[a-z][a-z0-9_]*', name): bad.append("name: " + l)
     key = (name, value)
     if key in seen: bad.append("twice: " + l)

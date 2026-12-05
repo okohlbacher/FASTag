@@ -10,6 +10,7 @@ import { initialValues } from './useSession'
 import { RENDERED } from '../paramLayout'
 import type { ParamValue } from '../ParamField'
 import v1File from '../../src-tauri/tests/fixtures/settings-v1.json'
+import { mapRemoved } from './removedOptions'
 
 const defaults = initialValues()
 
@@ -89,10 +90,14 @@ describe('the v1 preset migration', () => {
   // The same v1 file the cargo migration test reads (settings.rs).
   const presets = (v1File as { presets: Record<string, Record<string, ParamValue>> }).presets
 
+  // Every key kept but the options removed since (removedOptions.ts: the
+  // file is of 1.12, with mzpeak_read_memory).
   it('a v1 preset applies to exactly the values it held, every key kept', () => {
     expect(Object.keys(presets)).toEqual(['HCD paper', 'Ion trap Café'])
-    for (const [name, record] of Object.entries(presets)) {
-      const p = normalizePreset(record)!
+    for (const [name, saved] of Object.entries(presets)) {
+      const record = mapRemoved(saved).values
+      expect(Object.keys(saved).filter((k) => !(k in record))).toEqual(['mzpeak_read_memory'])
+      const p = normalizePreset(saved)!
       expect(p.base, name).toBe('defaults')
       expect(p.diff, name).toEqual(record)
       const applied = applyPreset(p, '')
@@ -104,7 +109,10 @@ describe('the v1 preset migration', () => {
 
   it('reads the v2 shape cargo writes, and nothing that is no preset', () => {
     const migrated = { v: 2, base: 'defaults', diff: presets['HCD paper'] }
-    expect(normalizePreset(migrated)).toEqual(migrated)
+    expect(normalizePreset(migrated)).toEqual({ ...migrated, diff: mapRemoved(presets['HCD paper']).values })
+    // The version of the app that saved it is kept; a preset of 1.21 or later is not mapped.
+    const of121 = { v: 2, base: 'defaults', diff: { tag_length: '4' }, appVersion: '1.21.0' }
+    expect(normalizePreset(of121)).toEqual(of121)
     expect(normalizePreset({ v: 2, base: 'builtin:characterize', diff: { tag_length: '4', __proto__x: 1 } })?.base).toBe('builtin:characterize')
     expect(normalizePreset({ v: 2, base: 'nonsense', diff: {} })?.base).toBe('defaults')
     expect(normalizePreset(null)).toBeNull()

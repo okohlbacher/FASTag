@@ -6,6 +6,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
+import { APP_VERSION } from '../releaseAssets'
 import { click, pickSingle, renderApp, runButton, showStep } from '../testing/render'
 import ini from '../fixtures/ini/fastag-1.16.5-write_ini.ini?raw'
 
@@ -22,6 +23,7 @@ describe('Import settings', () => {
     await pickSingle(mock, '/d/run01.mzML')
     let x = item(ini, 'tag_length', '5')
     x = item(x, 'extension', '99')
+    x = item(x, 'label_call_min_tags', '150')
     x = x.replace('<ITEM name="gaps"', '<ITEM name="no_such_option" value="3" type="int" /><ITEM name="gaps"')
     mock.settingsFiles['/d/lab.ini'] = x
     mock.nextPickInput = '/d/lab.ini'
@@ -29,6 +31,9 @@ describe('Import settings', () => {
     expect(mock.pickFileCalls[mock.pickFileCalls.length - 1]).toEqual({ kind: 'open', formats: ['ini', 'xml', 'json'] })
     await waitFor(() => expect(note().textContent).toContain('lab.ini: 1 setting differs from FASTag’s defaults'))
     expect(note().textContent).toContain('Not taken, unknown to this FASTag: no_such_option.')
+    // The options 1.21 removed (in every INI of 1.16.5) are said apart, in one line, unless at their old default.
+    expect(note().textContent).toContain('Settings from an older FASTag: dropped (removed in 1.21): -label_call_min_tags.')
+    expect(note().textContent).not.toMatch(/unknown to this FASTag: .*label_call_min_tags/)
     expect(note().textContent).toMatch(/Not taken: Extension “99”/)
     showStep(3)
     expect(field('tag_length').value).toBe('5')
@@ -74,7 +79,7 @@ describe('Import settings', () => {
     await choose(presets(), '__export')
     await waitFor(() => expect(mock.settingsWrites).toHaveLength(1))
     expect(mock.settingsWrites[0].path).toBe('/d/Lab.fastag-preset.json')
-    expect(JSON.parse(mock.settingsWrites[0].text)).toEqual({ fastagPreset: 1, name: 'Lab', preset: { v: 2, base: 'builtin:characterize', diff: { tag_length: '4' } } })
+    expect(JSON.parse(mock.settingsWrites[0].text)).toEqual({ fastagPreset: 1, name: 'Lab', preset: { v: 2, base: 'builtin:characterize', diff: { tag_length: '4' }, appVersion: APP_VERSION } })
     expect(note().textContent).toContain('The preset “Lab” is written to /d/Lab.fastag-preset.json')
     mock.nextPickInput = '/d/Lab.fastag-preset.json'
     await choose(presets(), '__import')

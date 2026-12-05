@@ -24,7 +24,7 @@ def load(tsv):
         if not header:
             header = True
             continue
-        name, value, _repl, _rel, _reason, app = line.split("\t")
+        name, value, _repl, _rel, _reason, app, _old_default = line.split("\t")
         rows.append((name, "" if value == "-" else value, app))
     return rows
 

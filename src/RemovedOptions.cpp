@@ -43,15 +43,15 @@ namespace FASTag::Removed
         if (line.empty() || line[0] == '#') continue;
         if (!header)
         {
-          if (line != "name\tvalue\treplacement\tremoved_in\treason\tapp")
+          if (line != "name\tvalue\treplacement\tremoved_in\treason\tapp\told_default")
             throw std::runtime_error("removed-options.tsv: unexpected header: " + line);
           header = true;
           continue;
         }
         const std::vector<std::string> c = splitTabs(line);
-        if (c.size() != 6) throw std::runtime_error("removed-options.tsv: not 6 cells: " + line);
+        if (c.size() != 7) throw std::runtime_error("removed-options.tsv: not 7 cells: " + line);
         const auto cell = [](const std::string& s) { return s == "-" ? std::string() : s; };
-        Row r{c[0], cell(c[1]), cell(c[2]), c[3], c[4], c[5]};
+        Row r{c[0], cell(c[1]), cell(c[2]), c[3], c[4], c[5], cell(c[6])};
         if (r.name.empty() || r.removed_in.empty() || r.reason.empty() || r.app.empty())
           throw std::runtime_error("removed-options.tsv: empty name, removed_in, reason or app: " + line);
         rows.push_back(std::move(r));
