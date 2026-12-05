@@ -62,7 +62,7 @@ for variant in plain full lengths; do
     case $variant in
       plain)   run "$d/log" -in "$in" -out "$d/tags.tsv" "${ARGS[@]}" ;;
       full)    run "$d/log" -in "$in" -out "$d/tags.tsv" "${ARGS[@]}" -fasta "$DB" -recon_out "$d/recon.tsv" \
-                   -glyco -glyco_out "$d/glyco.tsv" -columns proforma res_conf -delta_out "$d/delta.tsv" ;;
+                   -glyco_out "$d/glyco.tsv" -columns proforma res_conf -delta_out "$d/delta.tsv" ;;
       lengths) run "$d/log" -in "$in" -out "$d/tags.tsv" "${ARGS[@]}" -tag_length 3 4 ;;
     esac
   done
@@ -91,7 +91,7 @@ for t in 1 3 8; do
     -tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da \
     -fasta "$DB" -recon_out "$d/recon.tsv" -delta_out "$d/delta.tsv" \
     -digest_out "$d/digest.tsv" -label_out "$d/label.tsv" -massgap_out "$d/massgap.tsv" \
-    -glyco -glyco_out "$d/glyco.tsv"
+    -glyco_out "$d/glyco.tsv"
 done
 for f in "${OUTS[@]}"; do
   [ "$(wc -l < "$TMP/b1/$f.tsv")" -gt 1 ] || fail "$f.tsv has no rows at -threads 1"
@@ -245,7 +245,7 @@ j="$TMP/j"; mkdir -p "$j"
 # and -glyco_out are open. None of them may stay behind.
 awk '/^BEGIN IONS/ {k++} k==64 && /^[0-9]/ && !done {print $1 " 12x4"; done=1; next} {print}' "$MGF" > "$j/bad63.mgf"
 expect 3 "MGF block 63 (byte " -in "$j/bad63.mgf" -out "$j/t.tsv" -fasta "$DB" -recon_out "$j/r.tsv" \
-  -glyco -glyco_out "$j/g.tsv" -tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 8
+  -glyco_out "$j/g.tsv" -tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 8
 grep -q "is not a number" "$h/log" || fail "bad intensity in block 63 not explained"
 for f in t r g; do [ -e "$j/$f.tsv" ] && fail "a bad block 63 left $f.tsv behind"; done
 # A lost BEGIN IONS line: the block's spectrum is ignored, as in OpenMS, but

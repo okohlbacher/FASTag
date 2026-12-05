@@ -25,9 +25,9 @@
 #                     equal the fasta_recon reference
 # (1.21: the charge_infer case (-unknown_charge infer) was removed with that value, and
 # chem_reports no longer gives -digest_models_version v2; its digest.tsv reference predates that.)
-#   census_dda    #11 the refs-1.10.0 dda_default case (PXD003531) + -census: tags equal
+#   census_dda    #11 the refs-1.10.0 dda_default case (PXD003531) + -census_out auto: tags equal
 #                     the dda_default reference; census and summary are new
-#   census_recon  #11 the refs-1.10.0 fasta_recon case (PXD014764) + -census: tags, recon
+#   census_recon  #11 the refs-1.10.0 fasta_recon case (PXD014764) + -census_out auto: tags, recon
 #                     and delta equal the fasta_recon reference
 # A "same_as <refs-1.10.0 case> <file> yes" line is compared like any other
 # line; --refs refuses to write a reference in which it is not "yes".
@@ -85,7 +85,7 @@ DIGEST="digest/digest_models.tsv digest/massgap_mods.tsv"
 define_case() { # sets PXD IN ARGS, EXTRA (further inputs under IN_DIR) and ENVS (VAR=value for the run)
   ARGS=(); EXTRA=""; ENVS=()
   # the refs-1.10.0 gate.sh arguments the 1.12 cases extend (gate.sh define_case)
-  local species=(-extension 2 -species -taxdb "$IN_DIR/tax/tax_k7.taxdb" -taxonomy_nodes "$IN_DIR/tax/nodes.dmp"
+  local species=(-extension 2 -taxdb "$IN_DIR/tax/tax_k7.taxdb" -taxonomy_nodes "$IN_DIR/tax/nodes.dmp"
                  -taxonomy_names "$IN_DIR/tax/names.dmp" -species_out species.tsv)
   local fasta_recon=(-extension 3 -fasta "$IN_DIR/db/Homo_sapiens.fasta" -recon_out recon.tsv -delta_out delta.tsv)
   case $1 in
@@ -100,9 +100,9 @@ define_case() { # sets PXD IN ARGS, EXTRA (further inputs under IN_DIR) and ENVS
                   ARGS=("${fasta_recon[@]}" -digest_out digest.tsv
                         -label_out label.tsv -massgap_out massgap.tsv) ;;
     census_dda)   PXD=PXD003531; IN=$R1.mzML
-                  ARGS=(-census) ;;
+                  ARGS=(-census_out auto) ;;
     census_recon) PXD=PXD014764; IN=$R2.mzML; EXTRA="db/Homo_sapiens.fasta"
-                  ARGS=("${fasta_recon[@]}" -census) ;;
+                  ARGS=("${fasta_recon[@]}" -census_out auto) ;;
     *) echo "unknown case $1" >&2; return 1 ;;
   esac
   IN=$IN_DIR/$IN

@@ -52,6 +52,9 @@ cp "$IN" "$TMP/run.mzML"
 ARGS=(-in "$TMP/run.mzML" -recon_fasta "$DB" -tag_length 4 -extension 1 -fragment_tolerance 0.5
       -fragment_tolerance_unit Da -variable_modifications 'Oxidation (M)' -search_precursor_tolerance 3
       -search_precursor_unit Da -threads 2)
+# 1.21: -preset db_reduction is the shortlist recipe these runs had by default from 1.15.4 to 1.20 (at
+# -shortlist_max_evalue 100 now, 10 then); -tag_length 4 -extension 1, given, win over it.
+ARGS+=(-preset db_reduction)
 KNOWN='VIMSS15329|VIMSS17021|VIMSS17368'
 
 if [ -n "${FASTAG_SAGE_BIN:-}" ]; then

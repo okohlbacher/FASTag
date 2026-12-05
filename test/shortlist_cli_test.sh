@@ -61,7 +61,7 @@ OMS=$(oms "$BIN")
 # The fixture's MS2 is ion trap.
 ARGS=(-in "$IN" -recon_fasta "$DB" -tag_length 4 -extension 1 -fragment_tolerance 0.5
       -fragment_tolerance_unit Da)
-ARGS+=(-shortlist_defaults plain)  # 1.15.4: these checks pin the pre-recipe defaults; section r tests the recipe
+# (1.21: a shortlist run without -preset db_reduction is at each option's default; section r tests the preset)
 # run DIR BIN EXTRA...: one run in DIR, relative output names
 run() {
   local d=$1 bin=$2; shift 2
@@ -176,8 +176,7 @@ run "$TMP/dflt" "$BIN" "${SHARED[@]}" -threads 2 -shortlist_max_evalue 0.1 -shor
 for f in t.tsv r.tsv d.tsv m.tsv; do
   cmp -s "$TMP/a/$f" "$TMP/dflt/$f" || fail "$f: #5 options at their defaults differ from none"
 done
-# (ARGS pins -shortlist_defaults plain, a non-default value that is rightly warned about without a shortlist output)
-grep -i 'ignored' "$TMP/dflt/run.log" | grep -qv -- '-shortlist_defaults' && fail "options at their defaults draw an ignored-option warning"
+grep -qi 'ignored' "$TMP/dflt/run.log" && fail "options at their defaults draw an ignored-option warning"
 # ... and a non-default one without its output is warned about
 run "$TMP/ign" "$BIN" -out t.tsv -shortlist_top 5 -search_engine comet -threads 2
 grep -q -- '-shortlist_top is only read for' "$TMP/ign/run.log" || fail "no warning for an ignored -shortlist_top"
@@ -231,7 +230,6 @@ grep -q 'holds 4 decoys' "$TMP/c2/run.log" || fail "no warning that the configur
 
 # ---- h: protease check
 CH=(-in "$CHYMO" -recon_fasta "$DB" -fragment_tolerance 20 -fragment_tolerance_unit ppm -threads 2)
-CH+=(-shortlist_defaults plain)  # 1.15.4: these checks pin the pre-recipe defaults; section r tests the recipe
 ( cd "$TMP" && "$BIN" "${CH[@]}" -out ch.tsv -shortlist_out ch.sl.tsv -fasta_out ch.fasta -search_config_out ch.json \
     > ch.log 2>&1 ); rc=$?
 [ $rc != 0 ] || fail "a chymotryptic run wrote the hand-off outputs (exit 0)"
@@ -277,43 +275,62 @@ grep -q 'holds the background only' "$TMP/e/run.log" && fail "the WARN claims a 
 grep -q '^>BG1 host protein$' "$TMP/e/redb.fasta" || fail "the background-only reduced database lacks the background"
 grep -q 'holds the background only' "$TMP/e/runb.log" || fail "no WARN for a background-only reduced database"
 
-# ---- r: the shortlist recipe is the default of a tryptic shortlist run (1.15.4)
+# ---- r: -preset db_reduction is the shortlist recipe (1.21, owner decision Q20; from 1.15.4 to 1.20 the implicit
+# default of every tryptic shortlist run, at -shortlist_max_evalue 10). Without it a shortlist run is at each
+# option's own default: no preset log line, no preset header line.
 RIN=(-in "$IN" -recon_fasta "$DB" -fragment_tolerance 0.5 -fragment_tolerance_unit Da -threads 2)
-RALL='-tag_length 4, -extension 6, -shortlist_min_spectra 1, -recon_min_length 6, -recon_missed_cleavages 2, -shortlist_gapped on, -shortlist_max_evalue 10'
+RALL='-tag_length 4, -extension 6, -shortlist_min_spectra 1, -shortlist_gapped on, -recon_min_length 6, -shortlist_max_evalue 100, -recon_missed_cleavages 2'
 rgo() { local d=$1; shift; mkdir -p "$d"; ( cd "$d" && "$BIN" "${RIN[@]}" "$@" > run.log 2>&1 ) || { cat "$d/run.log" >&2; fail "r: $(basename "$d") exit non-zero"; }; }
-rgo "$TMP/r1" -out t.tsv "${NEW[@]}"
-grep -q "Shortlist recipe defaults (doc/SHORTLIST.md): $RALL;" "$TMP/r1/run.log" || fail "r: no recipe log line with all seven values"
-grep -qx "# shortlist recipe defaults (doc/SHORTLIST.md): $RALL" "$TMP/r1/sl.tsv" || fail "r: shortlist header lacks the recipe line"
-grep -q '^# settings: max_evalue 10, min_spectra 1, gapped yes,' "$TMP/r1/sl.tsv" || fail "r: shortlist settings are not the recipe"
-grep -q 'min tag length 6 (shortlist recipe default)' "$TMP/r1/run.log" || fail "r: recon min length not the recipe default"
-# without a shortlist output nothing changes; -shortlist_defaults plain leaves the tags alone
+plog() { grep -h '^Preset ' "$@"; }  # the -preset log line
+rgo "$TMP/r1" -out t.tsv "${NEW[@]}" -preset db_reduction
+grep -qF "Preset db_reduction: $RALL; an option given on the command line wins" "$TMP/r1/run.log" \
+  || fail "r: no preset log line with all seven values"
+grep -qxF "# preset db_reduction (doc/SHORTLIST.md): $RALL" "$TMP/r1/sl.tsv" || fail "r: shortlist header lacks the preset line"
+grep -q '^# settings: max_evalue 100, min_spectra 1, gapped yes,' "$TMP/r1/sl.tsv" || fail "r: shortlist settings are not the preset's"
+grep -q 'min tag length 6 (preset db_reduction)' "$TMP/r1/run.log" || fail "r: recon min length not the preset's"
+grep -qi 'recipe' "$TMP/r1/run.log" && fail "r: the log still names the shortlist recipe"
+# without a preset and without a shortlist output: no preset line
 rgo "$TMP/r2" -out t.tsv
-grep -q -i 'recipe defaults' "$TMP/r2/run.log" && fail "r: recipe applied without a shortlist output"
-# (at the plain defaults, -tag_length 3 without extension, no tag reaches the derived length 5 of this
-# database: the shortlist is empty and FASTag exits 13; this is the 1.15.3 behaviour the recipe fixes)
-mkdir -p "$TMP/r3"; ( cd "$TMP/r3" && "$BIN" "${RIN[@]}" -out t.tsv "${NEW[@]}" -shortlist_defaults plain > run.log 2>&1 ); rc=$?
-[ $rc = 13 ] || { cat "$TMP/r3/run.log" >&2; fail "r: plain on this fixture: exit $rc, not 13 (empty shortlist)"; }
-grep -q -i 'recipe defaults' "$TMP/r3/run.log" && fail "r: plain still applied the recipe"
-# 1.16.6: the failed run keeps none of its outputs; the shortlist-only run
-# at the plain defaults gives its tag TSV.
-[ ! -e "$TMP/r3/t.tsv" ] || fail "r: the failed plain run kept its tag TSV"
-mkdir -p "$TMP/r3s"; ( cd "$TMP/r3s" && "$BIN" "${RIN[@]}" -out t.tsv -shortlist_out sl.tsv -shortlist_defaults plain > run.log 2>&1 ) \
-  || { cat "$TMP/r3s/run.log" >&2; fail "r: plain shortlist-only run: exit non-zero"; }
-grep -q -i 'recipe defaults' "$TMP/r3s/run.log" "$TMP/r3s/sl.tsv" && fail "r: plain still applied the recipe"
-cmp -s "$TMP/r2/t.tsv" "$TMP/r3s/t.tsv" || fail "r: plain shortlist outputs changed the tag TSV"
-# tagging options given on the command line win: the tags equal a run without a shortlist
-# (tags of 3 without extension cannot reach the recipe's -recon_min_length 6: empty shortlist, exit 13)
-mkdir -p "$TMP/r4"; ( cd "$TMP/r4" && "$BIN" "${RIN[@]}" -out t.tsv "${NEW[@]}" -tag_length 3 -extension 0 > run.log 2>&1 ); rc=$?
+plog "$TMP/r2/run.log" && fail "r: a preset line without -preset"
+# a tryptic shortlist run without -preset is at the plain defaults (1.21; the recipe until 1.20): -tag_length 3
+# without extension reaches no tag to the derived length 5 of this database, so the shortlist is empty (exit 13)
+mkdir -p "$TMP/r3"; ( cd "$TMP/r3" && "$BIN" "${RIN[@]}" -out t.tsv "${NEW[@]}" > run.log 2>&1 ); rc=$?
+[ $rc = 13 ] || { cat "$TMP/r3/run.log" >&2; fail "r: a shortlist run without -preset on this fixture: exit $rc, not 13 (empty shortlist)"; }
+plog "$TMP/r3/run.log" && fail "r: a shortlist run without -preset logged a preset"
+grep -qi 'recipe' "$TMP/r3/run.log" && fail "r: a shortlist run without -preset names a recipe"
+# 1.16.6: the failed run keeps none of its outputs; the shortlist-only run at the plain defaults gives its tag TSV
+[ ! -e "$TMP/r3/t.tsv" ] || fail "r: the failed run without -preset kept its tag TSV"
+rgo "$TMP/r3s" -out t.tsv -shortlist_out sl.tsv
+grep -q '^# preset\|recipe' "$TMP/r3s/sl.tsv" && fail "r: the shortlist header of a run without -preset names a preset or recipe"
+plog "$TMP/r3s/run.log" && fail "r: a shortlist-only run without -preset logged a preset"
+grep -q '^# settings: max_evalue 0.1, min_spectra 2, gapped no,' "$TMP/r3s/sl.tsv" || fail "r: without -preset the shortlist settings are not the defaults"
+grep -q 'min tag length [0-9]* (derived)' "$TMP/r3s/run.log" || fail "r: without -preset the recon min length is not derived"
+cmp -s "$TMP/r2/t.tsv" "$TMP/r3s/t.tsv" || fail "r: shortlist outputs without -preset changed the tag TSV"
+# options given on the command line win over the preset: the tags equal a run without a shortlist
+# (tags of 3 without extension cannot reach the preset's -recon_min_length 6: empty shortlist, exit 13)
+mkdir -p "$TMP/r4"; ( cd "$TMP/r4" && "$BIN" "${RIN[@]}" -out t.tsv "${NEW[@]}" -preset db_reduction -tag_length 3 -extension 0 > run.log 2>&1 ); rc=$?
 [ $rc = 13 ] || { cat "$TMP/r4/run.log" >&2; fail "r: r4: exit $rc, not 13"; }
+plog "$TMP/r4/run.log" | grep -q -- '-tag_length\|-extension' && fail "r: the preset line lists a tagging value the command line set"
+plog "$TMP/r4/run.log" | grep -q -- '-shortlist_max_evalue 100' || fail "r: r4: the preset did not set the options left"
 # (1.16.6: that failed run keeps no output; its tags from the shortlist-only run)
-mkdir -p "$TMP/r4s"; ( cd "$TMP/r4s" && "$BIN" "${RIN[@]}" -out t.tsv -shortlist_out sl.tsv -tag_length 3 -extension 0 > run.log 2>&1 ) \
-  || { cat "$TMP/r4s/run.log" >&2; fail "r: r4 shortlist-only: exit non-zero"; }
-cmp -s "$TMP/r2/t.tsv" "$TMP/r4s/t.tsv" || fail "r: explicit -tag_length 3 -extension 0 lost under the recipe"
-grep -q -- '-tag_length 4\|-extension 6' <(grep 'Shortlist recipe defaults' "$TMP/r4/run.log") && fail "r: the log lists a tagging value the command line set"
-# several lengths given (-tag_lengths until 1.20): the recipe leaves -tag_length alone
-rgo "$TMP/r5" -out t.tsv "${NEW[@]}" -tag_length 3 4
-grep -q -- '-tag_length 4' <(grep 'Shortlist recipe defaults' "$TMP/r5/run.log") && fail "r: recipe set -tag_length although -tag_length 3 4 was given"
-echo "r: shortlist recipe default, plain, explicit tagging options"
+rgo "$TMP/r4s" -out t.tsv -shortlist_out sl.tsv -preset db_reduction -tag_length 3 -extension 0
+cmp -s "$TMP/r2/t.tsv" "$TMP/r4s/t.tsv" || fail "r: explicit -tag_length 3 -extension 0 lost under the preset"
+# several lengths given: the preset leaves -tag_length alone
+rgo "$TMP/r5" -out t.tsv "${NEW[@]}" -preset db_reduction -tag_length 3 4
+plog "$TMP/r5/run.log" | grep -q -- '-tag_length' && fail "r: the preset set -tag_length although -tag_length 3 4 was given"
+# -shortlist_gapped recipe (the default) follows the preset; on and off override it, with or without a preset
+rgo "$TMP/r6" -out t.tsv "${NEW[@]}" -preset db_reduction -shortlist_gapped recipe
+cmp -s "$TMP/r1/sl.tsv" "$TMP/r6/sl.tsv" || fail "r: -shortlist_gapped recipe under the preset differs from the preset alone"
+rgo "$TMP/r7" -out t.tsv "${NEW[@]}" -preset db_reduction -shortlist_gapped off
+grep -q '^# settings: max_evalue 100, min_spectra 1, gapped no,' "$TMP/r7/sl.tsv" || fail "r: -shortlist_gapped off lost under the preset"
+plog "$TMP/r7/run.log" | grep -q -- '-shortlist_gapped' && fail "r: the preset line lists -shortlist_gapped although off was given"
+grep '^# preset db_reduction' "$TMP/r7/sl.tsv" | grep -q -- '-shortlist_gapped' && fail "r: the header lists -shortlist_gapped although off was given"
+rgo "$TMP/r8" -out t.tsv -shortlist_out sl.tsv -shortlist_gapped on
+grep -q '^# settings: max_evalue 0.1, min_spectra 2, gapped yes,' "$TMP/r8/sl.tsv" || fail "r: -shortlist_gapped on without a preset"
+plog "$TMP/r8/run.log" && fail "r: -shortlist_gapped on logged a preset"
+rgo "$TMP/r9" -out t.tsv -shortlist_out sl.tsv -shortlist_gapped off
+cmp -s "$TMP/r3s/sl.tsv" "$TMP/r9/sl.tsv" || fail "r: -shortlist_gapped off without a preset differs from the default (recipe = off)"
+echo "r: -preset db_reduction, the plain defaults without it, -shortlist_gapped recipe|on|off, explicit options win"
 
 # s. 1.16.2 (release-3): Database reduction on the example FASTA, which holds no decoys, must not warn of
 #    a target-decoy database with an empty decoy affix.

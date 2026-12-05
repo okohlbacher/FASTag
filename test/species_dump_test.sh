@@ -37,7 +37,7 @@ gen 23 1000 300 > "$TMP/dec/1280.fasta"
 export FASTAG_TAXONOMY_DIR="$TAXDIR"
 COMMON=(-in "$IN" -tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm
         -max_evalue 0 -max_tags 200 -threads 2
-        -species -taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
+        -species_out auto -taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names "$TAXDIR/names.dmp")
 run() { local n=$1; shift; "$BIN" -out "$TMP/$n.tsv" "${COMMON[@]}" "$@" < /dev/null > "$TMP/$n.log" 2>&1; }
 unset FASTAG_SPECIES_DUMP FASTAG_SPECIES_DUMP_DECOYS FASTAG_SPECIES_DECOYDB
 

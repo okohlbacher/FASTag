@@ -771,6 +771,12 @@ if(FASTAG_BUILD_TESTS)
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/removed_options_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(removed_options_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.21 (C8): every -preset of data/cli/presets.tsv equals its options given one by one (every output byte for
+  # byte), sets only numeric and enumerated options, yields to an option given, and -params_out repeats it.
+  add_test(NAME presets_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/presets_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(presets_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # 1.21 CI gate: the -write_ini of every minor release 1.11-1.20 and the 1.20.0 CTD load, or stop with the
   # pointing errors only; this build's own INI and CTD round-trip as -ini.
   add_test(NAME golden_ini_cli_test

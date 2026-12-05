@@ -186,7 +186,7 @@ cases:
     replay: species
     gui_ref: species
     in: ecoli-mzml
-    args: [-species, -extension, "2"]
+    args: [-species_out, auto, -extension, "2"]
     outputs:
       run.tags.tsv: {contract: tags, param: out}
       run.tags.species.tsv: {contract: table, table: species, min_rows: 1, param: species_out}
@@ -195,7 +195,7 @@ cases:
   - id: cli.w4.species-call
     covers: [CLI-M-22, CLI-OUT-16]
     in: ecoli-mzml
-    args: [-species, -species_call, decoy, -extension, "2"]
+    args: [-species_out, auto, -species_call, decoy, -extension, "2"]
     outputs: {run.tags.species.tsv: {contract: table, table: species}}
     expect:
       skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]
@@ -205,7 +205,7 @@ cases:
     replay: db-reduction
     gui_ref: db-reduction
     in: ecoli-mzml
-    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1", -shortlist_gapped, -recon_min_length, "6", -shortlist_max_evalue, "100", -recon_missed_cleavages, "2"]
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1", -shortlist_gapped, "on", -recon_min_length, "6", -shortlist_max_evalue, "100", -recon_missed_cleavages, "2"]
     outputs:
       run.tags.tsv: {contract: tags, param: out}
       run.shortlist.tsv: {contract: table, table: shortlist, min_rows: 1, param: shortlist_out}
@@ -217,19 +217,19 @@ cases:
   - id: cli.w5.comet
     covers: [CLI-M-06, CLI-OUT-20]
     in: ecoli-mzml
-    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -preset, db_reduction, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
     outputs: {run.search.params: {contract: params, keys: [database_name]}}
     invariants: [{check: config_names_fasta, config: run.search.params, fasta: run.reduced.fasta}]
   - id: cli.w5.msfragger
     covers: [CLI-M-06, CLI-OUT-21]
     in: ecoli-mzml
-    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, msfragger, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, msfragger, -preset, db_reduction, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
     outputs: {run.search.params: {contract: params, keys: [database_name]}}
     invariants: [{check: config_names_fasta, config: run.search.params, fasta: run.reduced.fasta}]
   - id: cli.w5.template
     covers: [CLI-M-06, CLI-IN-19]
     in: ecoli-mzml
-    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -search_config_template, "{fixture:comet-template}", -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -search_config_template, "{fixture:comet-template}", -preset, db_reduction, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
     outputs: {run.search.params: {contract: params, keys: [database_name]}}
   - id: cli.w6.triage
     covers: [CLI-M-07, CLI-OUT-22, CLI-OUT-23, CLI-OUT-24]
@@ -237,7 +237,7 @@ cases:
     replay: triage
     gui_ref: triage
     in: ecoli-mzml
-    args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv]
+    args: [-census_out, auto, -census_score, -census_sorted_out, run.census_sorted.tsv]
     outputs:
       run.tags.tsv: {contract: tags, param: out}
       run.tags.census.tsv: {contract: table, table: census, min_rows: 1, param: census_out}
@@ -249,24 +249,24 @@ cases:
   - id: cli.w6.statuses
     covers: [CLI-M-07, CLI-OUT-22]
     in: census-edge
-    args: [-census]
+    args: [-census_out, auto]
     outputs: {run.tags.census.tsv: {contract: table, table: census}}
     invariants: [{check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv}]
   - id: cli.w6.ids-own-idxml
     covers: [CLI-M-08, CLI-IN-12]
     in: ecoli-mzml
-    args: [-census, -census_ids, "{case:cli.w3.ids-idxml/run.recon.idXML}", -census_ids_accept, all]
+    args: [-census_out, auto, -census_ids, "{case:cli.w3.ids-idxml/run.recon.idXML}", -census_ids_accept, all]
     outputs: {run.tags.census.tsv: {contract: table, table: census}}
     expect: {stdout: ['^Census ids: \d+ identified, \d+ not, \d+ unknown']}
   - id: cli.w6.ids-own-mzid
     covers: [CLI-M-08, CLI-IN-13]
     in: ecoli-mzml
-    args: [-census, -census_ids, "{case:cli.w3.ids-mzid/run.recon.mzid}", -census_ids_accept, all]
+    args: [-census_out, auto, -census_ids, "{case:cli.w3.ids-mzid/run.recon.mzid}", -census_ids_accept, all]
     expect: {stdout: ['^Census ids: \d+ identified']}
   - id: cli.w6.ids-sciex-mzid
     covers: [CLI-M-08, CLI-IN-13, CLI-IN-17]
     in: sciex-mzml
-    args: [-census, -census_ids, "{fixture:sciex-mzid}", -census_ids_accept, threshold]
+    args: [-census_out, auto, -census_ids, "{fixture:sciex-mzid}", -census_ids_accept, threshold]
     expect: {stdout: ['^Census ids: 1 identified, 11 not, 0 unknown']}
   - id: cli.w7.characterize
     covers: [CLI-M-09, CLI-OUT-25, CLI-OUT-26, CLI-OUT-27, CLI-OUT-29, CLI-OUT-16]
@@ -274,7 +274,7 @@ cases:
     replay: characterize
     gui_ref: characterize
     in: ecoli-mzml
-    args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -species, -extension, "2"]
+    args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco_out, auto, -species_out, auto, -extension, "2"]
     outputs:
       run.tags.tsv: {contract: tags, param: out}
       run.digest.tsv: {contract: longform, param: digest_out}
@@ -290,7 +290,7 @@ cases:
     tier: fast
     replay: characterize
     in: ecoli-mzml
-    args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"]
+    args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco_out, auto, -extension, "2"]
     outputs:
       run.tags.tsv: {contract: tags, param: out}
       run.digest.tsv: {contract: longform, param: digest_out}
@@ -552,7 +552,7 @@ cases:
   - id: cli.e.ids-no-qvalue
     covers: [CLI-E-12]
     in: ecoli-mzml
-    args: [-census, -census_ids, "{case:cli.w3.ids-idxml/run.recon.idXML}"]
+    args: [-census_out, auto, -census_ids, "{case:cli.w3.ids-idxml/run.recon.idXML}"]
     expect: {exit: 11, stderr: ['-census_ids: no hit carries a q-value', '-census_ids_accept threshold or all']}
     invariants: [{check: no_files}]
   - id: cli.e.usi-bad
@@ -596,7 +596,7 @@ cases:
     tier: fast
     in: ecoli-mzml
     seed: {run.tags.tsv: "earlier tags\n"}
-    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.params, -search_engine, comet, -preset, db_reduction, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
     outputs: {run.tags.tsv: {contract: tags}, run.search.params: {contract: params, keys: [database_name]}}
     invariants: [{check: no_temporaries}, {check: no_temp_names}, {check: config_names_fasta, config: run.search.params, fasta: run.reduced.fasta}]
   - id: cli.x.atomic-fail
@@ -670,7 +670,7 @@ cases:
     covers: [CLI-X-07]
     tier: fast
     in: ecoli-mzml
-    args: [-qc_out, run.qc.tsv, -digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -census]
+    args: [-qc_out, run.qc.tsv, -digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -census_out, auto]
     outputs:
       run.qc.tsv: {contract: longform}
       run.digest.tsv: {contract: longform}
@@ -696,7 +696,7 @@ generators:
         w2: {args: [-qc_out, run.qc.tsv], outputs: {run.qc.tsv: {contract: longform}}, covers: [CLI-M-02]}
         w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_counts_out, run.delta_counts.tsv, -extension, "3"], outputs: {run.recon.tsv: {contract: table, table: recon}, run.delta.tsv: {contract: table, table: delta}, run.delta_counts.tsv: {contract: keyvalue}}, covers: [CLI-M-03]}
         w5:
-          args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+          args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -preset, db_reduction, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
           covers: [CLI-M-06]
           expect:
             alternatives:
@@ -704,8 +704,8 @@ generators:
               - {label: empty-shortlist, exit: 13, stderr: ['the reduced database would be empty. Not writing -fasta_out and -search_config_out'], absent: [run.tags.tsv, run.shortlist.tsv, run.reduced.fasta, run.search.json]}
               # A CLI without atomic outputs (a release before #168) still writes the tags and the shortlist.
               - {label: empty-shortlist (writes in place), unless_capability: atomic, exit: 13, stderr: ['the reduced database would be empty. Not writing -fasta_out and -search_config_out'], absent: [run.reduced.fasta, run.search.json]}
-        w6: {args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv], outputs: {run.tags.census.tsv: {contract: table, table: census}, run.census_sorted.tsv: {contract: table, table: census_sorted}}, invariants: [{check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv, sorted: run.census_sorted.tsv}], covers: [CLI-M-07]}
-        w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}, run.alkylation.tsv: {contract: longform}, run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}], covers: [CLI-M-09]}
+        w6: {args: [-census_out, auto, -census_score, -census_sorted_out, run.census_sorted.tsv], outputs: {run.tags.census.tsv: {contract: table, table: census}, run.census_sorted.tsv: {contract: table, table: census_sorted}}, invariants: [{check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv, sorted: run.census_sorted.tsv}], covers: [CLI-M-07]}
+        w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco_out, auto, -extension, "2"], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}, run.alkylation.tsv: {contract: longform}, run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}], covers: [CLI-M-09]}
   # Thread invariance, exhaustive over the workflows: -threads 1 and 4 write
   # byte-identical outputs (the 'threads' row of a report masked).
   # The t4 case of each workflow compares every file it wrote with its t1
@@ -720,10 +720,10 @@ generators:
         w1: {args: [-columns, res_conf, -extension, "3"]}
         w2: {args: [-qc_out, run.qc.tsv], outputs: {run.qc.tsv: {contract: longform}}}
         w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_spectra_out, run.delta_spectra.tsv, -delta_counts_out, run.delta_counts.tsv, -massgap_out, run.massgap.tsv, -extension, "3"], outputs: {run.recon.tsv: {contract: nonempty}, run.delta.tsv: {contract: nonempty}, run.delta_spectra.tsv: {contract: nonempty}, run.delta_counts.tsv: {contract: keyvalue}, run.massgap.tsv: {contract: longform}}}
-        w4: {args: [-species, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}}
-        w5: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: nonempty}, run.reduced.fasta: {contract: fasta}, run.search.json: {contract: json}}}
-        w6: {args: [-census, -census_score, -census_sorted_out, run.census_sorted.tsv], outputs: {run.tags.census.tsv: {contract: nonempty}, run.tags.census_summary.tsv: {contract: longform}, run.census_sorted.tsv: {contract: nonempty}}}
-        w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco, -extension, "2"], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}, run.alkylation.tsv: {contract: longform}, run.tags.glyco.tsv: {contract: nonempty}}}
+        w4: {args: [-species_out, auto, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}}
+        w5: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -search_config_out, run.search.json, -preset, db_reduction, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: nonempty}, run.reduced.fasta: {contract: fasta}, run.search.json: {contract: json}}}
+        w6: {args: [-census_out, auto, -census_score, -census_sorted_out, run.census_sorted.tsv], outputs: {run.tags.census.tsv: {contract: nonempty}, run.tags.census_summary.tsv: {contract: longform}, run.census_sorted.tsv: {contract: nonempty}}}
+        w7: {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv, -alkylation_out, run.alkylation.tsv, -glyco_out, auto, -extension, "2"], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}, run.alkylation.tsv: {contract: longform}, run.tags.glyco.tsv: {contract: nonempty}}}
       threads:
         t1: {args: [-threads, "1"]}
         t4: {args: [-threads, "4"], same_as: {case: "cli.gen.threads.{row.wf}.t1", files: "*"}}
@@ -771,10 +771,10 @@ generators:
     factors:
       qc: {"off": {}, "on": {args: [-qc_out, run.qc.tsv], outputs: {run.qc.tsv: {contract: longform}}}}
       recon: {"off": {}, "on": {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -massgap_out, run.massgap.tsv], outputs: {run.recon.tsv: {contract: table, table: recon}, run.delta.tsv: {contract: table, table: delta}, run.massgap.tsv: {contract: longform}}}}
-      census: {"off": {}, "on": {args: [-census], outputs: {run.tags.census.tsv: {contract: table, table: census}}, invariants: [{check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv}]}}
+      census: {"off": {}, "on": {args: [-census_out, auto], outputs: {run.tags.census.tsv: {contract: table, table: census}}, invariants: [{check: census_consistent, census: run.tags.census.tsv, summary: run.tags.census_summary.tsv}]}}
       digest: {"off": {}, "on": {args: [-digest_out, run.digest.tsv, -label_out, run.label.tsv], outputs: {run.digest.tsv: {contract: longform}, run.label.tsv: {contract: longform}}}}
       alk: {"off": {}, "on": {args: [-alkylation_out, run.alkylation.tsv], outputs: {run.alkylation.tsv: {contract: longform}}}}
-      glyco: {"off": {}, "on": {args: [-glyco], outputs: {run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}]}}
+      glyco: {"off": {}, "on": {args: [-glyco_out, auto], outputs: {run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}]}}
       header: {"off": {}, "on": {args: [-check_header_charge, warn, -check_header_out, run.check_header.tsv], outputs: {run.check_header.tsv: {contract: table, table: check_header}}}}
       spectra: {"off": {}, "on": {args: [-out_spectra, run.spectra.mzML], outputs: {run.spectra.mzML: {contract: mzml}}, invariants: [{check: spectra_out_count, tags: run.tags.tsv, mzml: run.spectra.mzML}]}}
       cols: {"off": {}, "on": {args: [-columns, res_conf, proforma]}}
@@ -787,7 +787,7 @@ generators:
       in: ecoli-mzml
       # A background protein keeps the reduced FASTA from being empty (exit
       # 13 otherwise, cli.gen.wf-x-format.*.w5), so every combination writes.
-      args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
+      args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -preset, db_reduction, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"]
       outputs: {run.shortlist.tsv: {contract: table, table: shortlist, min_rows: 0}, run.reduced.fasta: {contract: fasta}}
       invariants: [{check: shortlist_fasta, shortlist: run.shortlist.tsv, fasta: run.reduced.fasta}]
     factors:
@@ -798,7 +798,7 @@ generators:
       protease: {trypsin: {args: [-shortlist_protease, trypsin, -shortlist_force]}, unspecific: {args: [-shortlist_protease, unspecific]}, auto: {args: [-shortlist_protease, auto]}}
       parsimony: {none: {args: [-shortlist_parsimony, none]}, greedy: {args: [-shortlist_parsimony, greedy]}, subset: {args: [-shortlist_parsimony, subset]}}
       spec: {full: {args: [-shortlist_specificity, full]}, semi: {args: [-shortlist_specificity, semi]}}
-      gapped: {exact: {}, gapped: {args: [-shortlist_gapped]}}
+      gapped: {exact: {args: [-shortlist_gapped, "off"]}, gapped: {args: [-shortlist_gapped, "on"]}}
 
   # One option at a time: every option no other case or ctest sets (coverage.py
   # --md lists them) at a non-default value, with the report it shapes. Each
@@ -815,11 +815,11 @@ generators:
       opt:
         # (1.21: massgap-window, massgap-peaks, massgap-silac, recon-sub, delta-isobar and digest-background set
         # options that are constants since 1.21; they were removed.)
-        glyco-min: {args: [-glyco, -glyco_min_fraction, "0.01"], outputs: {run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}], covers: [CLI-P-glyco]}
+        glyco-min: {args: [-glyco_out, auto, -glyco_min_fraction, "0.01"], outputs: {run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}], covers: [CLI-P-glyco]}
         itms-tolerance: {args: [-tolerance_by_analyzer, "on", -fragment_tolerance_itms, "0.3"], expect: {stderr: ['ion-trap MS2 (at|tagged at) 0\.3 Da']}, covers: [CLI-P-tolerance-by-analyzer]}
-        decoy-affix: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -shortlist_decoy_affix, "REV_", "DECOY_", -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: table, table: shortlist}}, covers: [CLI-P-shortlist-advanced]}
+        decoy-affix: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -shortlist_decoy_affix, "REV_", "DECOY_", -preset, db_reduction, -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: table, table: shortlist}}, covers: [CLI-P-shortlist-advanced]}
         progress: {args: [-progress], expect: {stderr: ['^FASTAG_PROGRESS done=139 total=139$']}, covers: [CLI-OUT-36]}
-        species-advanced: {args: [-species, -species_min_len, "7", -species_use_gapped, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}, covers: [CLI-P-species-advanced]}
+        species-advanced: {args: [-species_out, auto, -species_min_len, "7", -species_use_gapped, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}, covers: [CLI-P-species-advanced]}
         mzpeak-ppm: {in: mzpeak-small, args: [-fragment_tolerance, "20", -fragment_tolerance_unit, ppm], covers: [CLI-IN-03]}
 
 # ------------------------------------------------------------------ items
@@ -830,7 +830,7 @@ items:
   - {id: CLI-M-02, title: "Run QC (W2): -qc_out", tests: ["case:^cli\\.w2\\.", "ctest:run_qc_cli_test", "ctest:run_qc_test"]}
   - {id: CLI-M-03, title: "Mass-shift survey (W3) on a FASTA: placements, mass-shift table, per-spectrum, accounting, mass gaps, identifications", tests: ["case:^cli\\.w3\\.(shift|ids|localize)", "ctest:recon_ids_test", "ctest:delta_sites_cli_test", "ctest:shift_survey_test"]}
   - {id: CLI-M-04, title: "Mass-shift survey on a shipped proteome (-recon_fasta <name>)", tests: ["case:^cli\\.w3\\.proteome", "ctest:recon_proteome_cli_test"]}
-  - {id: CLI-M-05, title: "Species (W4): -species ranking from the bundled index", tests: ["case:^cli\\.w4\\.species$", "ctest:species_orientation_cli_test", "ctest:packed_taxdb_cli_test"]}
+  - {id: CLI-M-05, title: "Species (W4): -species_out auto ranking from the bundled index", tests: ["case:^cli\\.w4\\.species$", "ctest:species_orientation_cli_test", "ctest:packed_taxdb_cli_test"]}
   - {id: CLI-M-06, title: "Database reduction (W5): shortlist, reduced FASTA, Sage/Comet/MSFragger configuration", tests: ["case:^cli\\.w5\\.", "case:^cli\\.gen\\.pw-shortlist", "ctest:shortlist_cli_test", "ctest:msfragger_cli_test", "ctest:search_engine_smoke_test"]}
   - {id: CLI-M-07, title: "Identifiability triage (W6) without identifications: census, summary, ranking", tests: ["case:^cli\\.w6\\.(triage|statuses)", "ctest:census_cli_test", "ctest:census_score_cli_test"]}
   - {id: CLI-M-08, title: "Triage with identifications (-census_ids idXML/mzid, accept rules)", tests: ["case:^cli\\.w6\\.ids", "ctest:census_ids_cli_test"]}
@@ -899,7 +899,7 @@ items:
   - {id: CLI-OUT-26, title: "-label_out [longform]", tests: ["case:^cli\\.w7\\."]}
   - {id: CLI-OUT-27, title: "-alkylation_out [longform]", tests: ["case:^cli\\.w7\\."]}
   - {id: CLI-OUT-28, title: "Tag-based alkylation rows (alkt_*, alkylation_tags_call) in -alkylation_out [longform] (-alkylation_tags_out until 1.20)", tests: ["case:^cli\\.out\\.extras", "ctest:alkylation_tags_cli_test"]}
-  - {id: CLI-OUT-29, title: "-glyco / -glyco_out [table glyco; count = stdout]", tests: ["case:^cli\\.w7\\."]}
+  - {id: CLI-OUT-29, title: "-glyco_out [table glyco; count = stdout]", tests: ["case:^cli\\.w7\\."]}
   - {id: CLI-OUT-30, title: "-check_header_out [table check_header; rows = MS2]", tests: ["case:^cli\\.out\\.extras"]}
   - {id: CLI-OUT-31, title: "-write_ini [ini; every manifest option]", tests: ["case:^cli\\.m\\.write-ini"]}
   - {id: CLI-OUT-32, title: "-write_ctd [xml]", tests: ["case:^cli\\.m\\.write-ctd"]}
@@ -927,7 +927,7 @@ items:
   - {id: CLI-P-mass-shift, title: "Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
   - {id: CLI-P-mass-shift-advanced, title: "Mass-shift survey, advanced: delta_loc_*", tests: ["case:^cli\\.w3\\.localize", "ctest:delta_sites_cli_test"]}
   - {id: CLI-P-mass-gap, title: "Mass-gap report: massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
-  - {id: CLI-P-species, title: "Species: species, species_out, species_rank, species_call", tests: ["case:^cli\\.w4\\."]}
+  - {id: CLI-P-species, title: "Species: species_out, species_rank, species_call", tests: ["case:^cli\\.w4\\."]}
   - {id: CLI-P-species-advanced, title: "Species, advanced: species_min_len, species_use_gapped, species_deconvolve, species_*", tests: ["ctest:species_orientation_cli_test", "ctest:species_call_cli_test"]}
   - {id: CLI-P-taxonomy, title: "Taxonomy: taxdb, taxonomy_nodes, taxonomy_names", tests: ["ctest:species_dump_cli_test"]}
   - {id: CLI-P-shortlist, title: "Shortlist: shortlist_out, fasta_out, search_config_out, shortlist_background, shortlist_protease, search_engine", tests: ["case:^cli\\.gen\\.pw-shortlist", "case:^cli\\.w5\\."]}
@@ -937,7 +937,7 @@ items:
   - {id: CLI-P-identifiability-advanced, title: "Identifiability, advanced: census_ids_accept, census_ids_exact", tests: ["case:^cli\\.w6\\.ids", "ctest:census_ids_cli_test"]}
   - {id: CLI-P-digest, title: "Digest and labels: digest_*, label_out", tests: ["case:^cli\\.w7\\.", "ctest:digest_quality_cli_test", "ctest:nontryptic_cli_test"]}
   - {id: CLI-P-alkylation, title: "Alkylation: alkylation_out, alkylation_proteome", tests: ["case:^cli\\.w7\\.", "ctest:alkylation_tags_cli_test"]}
-  - {id: CLI-P-glyco, title: "Glycopeptides: glyco, glyco_out, glyco_min_fraction", tests: ["case:^cli\\.w7\\."]}
+  - {id: CLI-P-glyco, title: "Glycopeptides: glyco_out, glyco_min_fraction", tests: ["case:^cli\\.w7\\."]}
   - {id: CLI-P-performance, title: "Performance: threads (byte identity at 1 and 4 threads)", tests: ["case:^cli\\.gen\\.threads", "ctest:threads_test"]}
   - {id: CLI-P-tolerance-by-analyzer, title: "Fragment tolerance by analyzer: tolerance_by_analyzer, fragment_tolerance_itms", tests: ["case:^cli\\.gen\\.pw-tagging", "ctest:tolerance_by_analyzer_cli_test", "ctest:mzpeak_tolerance_by_analyzer"]}
   - {id: CLI-P-peaks, title: "Peaks: no_deisotope, max_peaks, peaks_per_window, pick_profile", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.profile", "ctest:deisotoper_test"]}

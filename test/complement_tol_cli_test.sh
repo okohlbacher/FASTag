@@ -120,7 +120,7 @@ grep -Eq 'name="parameter: complement_window"[^>]*value="auto"' "$TMP/o.mzML" \
   || { grep -o 'parameter: complement[^/]*' "$TMP/o.mzML" | head -3 >&2; fail "-out_spectra does not list -complement_window auto"; }
 # The window is persisted in -out_spectra and in the Versioned run reports.
 # shellcheck disable=SC2086
-run hspec "$HI" $LB -out_spectra "$TMP/hspec.mzML" -census
+run hspec "$HI" $LB -out_spectra "$TMP/hspec.mzML" -census_out auto
 TS=$(sed -n 's/.*name="complement_tolerance (auto)"[^>]*value="\([^"]*\)".*/\1/p' "$TMP/hspec.mzML" | head -1)
 [ -n "$TS" ] || { grep -o 'complement_tolerance[^/]*' "$TMP/hspec.mzML" | head -5 >&2; fail "-out_spectra does not record the window in force"; }
 [ "$TS" = "$(inforce "$TMP/hspec.log")" ] || fail "-out_spectra records $TS, the log $(inforce "$TMP/hspec.log")"
@@ -139,13 +139,13 @@ awk -F'\t' '$1=="run" && $2=="run_report_version" { f=1; if ($3!="6") exit 1 } E
   || fail "census summary under auto is not run report format 6"
 awk -F'\t' '$1=="run" && $2=="complement_tolerance_source" { f=1; if ($3!="measured") exit 1 } END { exit !f }' "$CS" \
   || fail "census summary does not record the source (measured)"
-run hspecda "$HI" -out_spectra "$TMP/hspecda.mzML" -census
+run hspecda "$HI" -out_spectra "$TMP/hspecda.mzML" -census_out auto
 grep -q 'complement_tolerance (auto)' "$TMP/hspecda.mzML" && fail "-out_spectra records an auto window without auto"
 grep -q 'complement_' "$TMP/hspecda.census_summary.tsv" && fail "census summary carries complement rows without auto"
 awk -F'\t' '$1=="run" && $2=="run_report_version" { f=1; if ($3!="5") exit 1 } END { exit !f }' \
   "$TMP/hspecda.census_summary.tsv" || fail "census summary without auto is not run report format 5"
 # The lower bound is recorded as such (the measured value next to it).
-run hlbs "$HI" -complement_window auto -out_spectra "$TMP/hlbs.mzML" -census
+run hlbs "$HI" -complement_window auto -out_spectra "$TMP/hlbs.mzML" -census_out auto
 grep -Eq 'name="complement_tolerance \(auto\) source"[^>]*value="lower_bound"' "$TMP/hlbs.mzML" \
   || fail "-out_spectra does not record the lower bound"
 awk -F'\t' '$1=="run" && $2=="complement_tolerance" { f=1; if ($3!="0.02") exit 1 } END { exit !f }' \

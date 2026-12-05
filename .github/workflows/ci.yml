@@ -1735,7 +1735,7 @@ jobs:
           MZ=dist/FASTag/share-OpenMS/examples/ID/Ecoli_MS2_small.mzML
           test -s "$MZ" || { echo "smoke fixture missing from bundle"; exit 1; }
           dist/FASTag/FASTag -in "$MZ" -out /tmp/smoke.tsv \
-            -species -species_out /tmp/smoke.species.tsv \
+            -species_out /tmp/smoke.species.tsv \
             -tag_length 7 -extension 2 \
             -fragment_tolerance 0.3 -fragment_tolerance_unit Da
           [ "$(wc -l < /tmp/smoke.species.tsv)" -ge 2 ] || { echo "species smoke wrote an empty report"; exit 1; }
@@ -1743,7 +1743,7 @@ jobs:
           # -species_call_params) and write the 15-column report. Da
           # tolerance makes every row a low_resolution no_call by design.
           dist/FASTag/FASTag -in "$MZ" -out /tmp/smoke_call.tsv \
-            -species -species_call decoy -species_out /tmp/smoke_call.species.tsv \
+            -species_call decoy -species_out /tmp/smoke_call.species.tsv \
             -tag_length 7 -extension 2 \
             -fragment_tolerance 0.3 -fragment_tolerance_unit Da
           nf=$(head -1 /tmp/smoke_call.species.tsv | tr -d '\r' | awk -F'\t' '{print NF}')
@@ -2156,7 +2156,7 @@ jobs:
             [ -n "$MZ" ] || { echo "::error::the app in the dmg carries no Ecoli_MS2_small.mzML for the species smoke"; exit 1; }
             C="$RUNNER_TEMP/dmg-taxcache"; rm -rf "$C"
             env -i HOME="$HOME" FASTAG_TAXDB_CACHE="$C" OPENMS_DATA_PATH="$R/share/OpenMS" FASTAG_TAXONOMY_DIR="$T" "$CLI" -in "$MZ" \
-              -out "$RUNNER_TEMP/dmg-sp.tsv" -species -species_out "$RUNNER_TEMP/dmg-sp.species.tsv" \
+              -out "$RUNNER_TEMP/dmg-sp.tsv" -species_out "$RUNNER_TEMP/dmg-sp.species.tsv" \
               -tag_length 7 -extension 2 -fragment_tolerance 0.3 -fragment_tolerance_unit Da > "$RUNNER_TEMP/dmg-sp.log" 2>&1 \
               || { cat "$RUNNER_TEMP/dmg-sp.log"; echo "::error::the species run of the app in the dmg on its packed index failed"; exit 1; }
             grep -q "into the cache" "$RUNNER_TEMP/dmg-sp.log" \
@@ -3130,7 +3130,7 @@ jobs:
             [ -n "$MZ" ] || { echo "::error::the .deb carries no Ecoli_MS2_small.mzML for the species smoke"; exit 1; }
             C="$RUNNER_TEMP/deb-taxcache"; rm -rf "$C"
             FASTAG_TAXDB_CACHE="$C" OPENMS_DATA_PATH="$R/share/OpenMS" FASTAG_TAXONOMY_DIR="$T" "$cli" -in "$MZ" \
-              -out "$RUNNER_TEMP/deb-sp.tsv" -species -species_out "$RUNNER_TEMP/deb-sp.species.tsv" \
+              -out "$RUNNER_TEMP/deb-sp.tsv" -species_out "$RUNNER_TEMP/deb-sp.species.tsv" \
               -tag_length 7 -extension 2 -fragment_tolerance 0.3 -fragment_tolerance_unit Da > "$RUNNER_TEMP/deb-sp.log" 2>&1 \
               || { cat "$RUNNER_TEMP/deb-sp.log"; echo "::error::the species run of the .deb on its packed index failed"; exit 1; }
             grep -q "into the cache" "$RUNNER_TEMP/deb-sp.log" \

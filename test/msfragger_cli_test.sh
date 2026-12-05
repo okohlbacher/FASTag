@@ -19,14 +19,15 @@
 #      build's (FASTAG_IDENTITY_REQUIRED=1: fail when it is unset);
 #   h. the by-engine export defaults (isotope errors, missed cleavages,
 #      precursor window, N-terminal acetylation);
-#   i. the msfragger shortlist defaults (post-1.13.1): without the four options
-#      the shortlist and exports equal a run that gives the held-out-tested
-#      values -shortlist_gapped -shortlist_max_evalue 10 -recon_min_length 6
-#      -recon_missed_cleavages 2, log and shortlist header say so; Sage keeps
-#      1.13.1's values, as does -shortlist_protease auto; a value on the command
-#      line or in an INI wins;
-# Cases a, b and f give the four options explicitly (1.13.1 values, gapped on:
-# a flag cannot be given off), so Sage and MSFragger runs share one shortlist.
+#   i. -preset db_reduction (1.21; the implicit shortlist recipe of 1.15.4 to
+#      1.20, at -shortlist_max_evalue 10): the shortlist and exports equal a run
+#      that gives its values (-shortlist_gapped on -shortlist_max_evalue 100
+#      -shortlist_min_spectra 1 -recon_min_length 6 -recon_missed_cleavages 2),
+#      log and shortlist header say so; without the preset every engine keeps
+#      the plain defaults; a value on the command line or in an INI (other than
+#      the default) wins, an INI value equal to the default does not;
+# Cases a, b and f give the four options explicitly (1.13.1 values, gapped on),
+# so Sage and MSFragger runs share one shortlist.
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
 BIN="$1"
@@ -49,7 +50,7 @@ ARGS=(-in "$IN" -recon_fasta "$DB" -tag_length 4 -extension 1 -fragment_toleranc
       -fragment_tolerance_unit Da -fixed_modifications 'Carbamidomethyl (C)'
       -variable_modifications 'Oxidation (M)' 'Acetyl (Protein N-term)'
       -search_precursor_tolerance 15 -search_isotope_errors 2 -search_missed_cleavages 1 -threads 2
-      -shortlist_gapped -shortlist_max_evalue 0.1 -recon_min_length 0 -recon_missed_cleavages 1)
+      -shortlist_gapped on -shortlist_max_evalue 0.1 -recon_min_length 0 -recon_missed_cleavages 1)
 run() {
   local d=$1; shift
   mkdir -p "$d"
@@ -131,7 +132,7 @@ run "$TMP/e1" -out t.tsv -fasta_out red.fasta -search_config_out f.params -searc
 # from being empty (1.14: an empty one is not written, exit 13).
 printf '>BG1 host protein\nMKWVTFISLLLLFSSAYSRGVFRR\n' > "$TMP/bg.fasta"
 SK=(-in "$FIX/chymo_insilico.mgf" -recon_fasta "$TMP/skew.fasta" -fragment_tolerance 20 -fragment_tolerance_unit ppm
-    -shortlist_background "$TMP/bg.fasta" -shortlist_force -threads 2 -shortlist_gapped -shortlist_max_evalue 0.1 -recon_min_length 0 -recon_missed_cleavages 1)
+    -shortlist_background "$TMP/bg.fasta" -shortlist_force -threads 2 -shortlist_gapped on -shortlist_max_evalue 0.1 -recon_min_length 0 -recon_missed_cleavages 1)
 runf() { local d=$1 bin=$2; shift 2; mkdir -p "$d"; ( cd "$d" && "$bin" "${SK[@]}" -out t.tsv -shortlist_out sl.tsv "$@" > run.log 2>&1 ) || { cat "$d/run.log" >&2; fail "f: $(basename "$d") exit non-zero"; }; }
 runf "$TMP/fs" "$BIN" -fasta_out red.fasta -search_config_out sage.json
 runf "$TMP/fm" "$BIN" -fasta_out red.fasta -search_config_out f.params -search_engine msfragger
@@ -200,54 +201,68 @@ runh "$TMP/h4" -search_config_out f.params -search_engine msfragger -search_miss
 [ "$(key "$TMP/h4/f.params" allowed_missed_cleavage_1)" = 1 ] && [ "$(key "$TMP/h4/f.params" precursor_mass_upper)" = 10 ] \
   || fail "h: explicit missed cleavages / tolerance are not kept"
 grep -q '^variable_mod_01' "$TMP/h4/f.params" && fail "h: -search_nterm_acetyl no still writes the modification"
-# (1.15.4: the shortlist recipe sets -recon_missed_cleavages 2, which Sage follows; -shortlist_defaults plain keeps 1)
-grep -q '"missed_cleavages": 2,' "$TMP/h3/sage.json" && grep -q '"ppm": \[-10, 10\]' "$TMP/h3/sage.json" \
+# (Sage follows -recon_missed_cleavages: 1 by default, 2 under -preset db_reduction; 1.21, the recipe set 2 until 1.20)
+grep -q '"missed_cleavages": 1,' "$TMP/h3/sage.json" && grep -q '"ppm": \[-10, 10\]' "$TMP/h3/sage.json" \
   || fail "h: the Sage default missed cleavages or precursor tolerance changed"
-runh "$TMP/h3p" -search_config_out sage.json -shortlist_defaults plain
-grep -q '"missed_cleavages": 1,' "$TMP/h3p/sage.json" || fail "h: -shortlist_defaults plain: Sage missed cleavages not 1"
+runh "$TMP/h3p" -search_config_out sage.json -preset db_reduction
+grep -q '"missed_cleavages": 2,' "$TMP/h3p/sage.json" || fail "h: -preset db_reduction: Sage missed cleavages not 2"
 grep -q '42\.01' "$TMP/h3/sage.json" && fail "h: Sage got protein N-terminal acetylation by default"
 echo "h: isotope error, missed cleavage, tolerance and acetylation defaults by engine"
-# ---- i: the shortlist recipe defaults (1.15.4: every tryptic shortlist run, any engine;
-# HARGS give -tag_length and -extension, so the recipe sets the other five)
-REC=(-shortlist_gapped -shortlist_max_evalue 10 -shortlist_min_spectra 1 -recon_min_length 6 -recon_missed_cleavages 2)
-ALL='-shortlist_min_spectra 1, -recon_min_length 6, -recon_missed_cleavages 2, -shortlist_gapped on, -shortlist_max_evalue 10'
+# ---- i: -preset db_reduction (1.21; the implicit recipe of every tryptic shortlist run from 1.15.4 to 1.20, any
+# engine, at E-value 10; HARGS give -tag_length and -extension, so the preset sets the other five)
+REC=(-shortlist_gapped on -shortlist_max_evalue 100 -shortlist_min_spectra 1 -recon_min_length 6 -recon_missed_cleavages 2)
+ALL='-shortlist_min_spectra 1, -shortlist_gapped on, -recon_min_length 6, -shortlist_max_evalue 100, -recon_missed_cleavages 2'
 I=(-recon_out r.tsv -search_config_out cfg)
-runh "$TMP/i1" "${I[@]}" -search_engine msfragger
+plog() { grep -h '^Preset ' "$@"; }  # the -preset log line
+runh "$TMP/i1" "${I[@]}" -search_engine msfragger -preset db_reduction
 runh "$TMP/i2" "${I[@]}" -search_engine msfragger "${REC[@]}"
-for f in t.tsv r.tsv red.fasta cfg; do cmp -s "$TMP/i1/$f" "$TMP/i2/$f" || fail "i: $f differs from the explicit recipe"; done
-diff <(grep -v '^# shortlist recipe defaults' "$TMP/i1/sl.tsv") "$TMP/i2/sl.tsv" > /dev/null || fail "i: sl.tsv differs from the explicit recipe"
-grep -q '^# settings: max_evalue 10, min_spectra 1, gapped yes,' "$TMP/i1/sl.tsv" || fail "i: shortlist header settings"
-grep -qx "# shortlist recipe defaults (doc/SHORTLIST.md): $ALL" "$TMP/i1/sl.tsv" || fail "i: shortlist header lacks the recipe defaults line"
-grep -q "Shortlist recipe defaults (doc/SHORTLIST.md): $ALL;" "$TMP/i1/run.log" || fail "i: no log line for the recipe defaults"
-grep -q 'min tag length 6 (shortlist recipe default)' "$TMP/i1/run.log" || fail "i: recon min length not logged as recipe default"
-grep -q -i 'recipe defaults' "$TMP/i2/sl.tsv" "$TMP/i2/run.log" && fail "i: defaults reported although all were given"
-# Sage takes the same recipe; -shortlist_defaults plain keeps 1.13.1's values and derives the length
-runh "$TMP/i3" "${I[@]}"
-grep -q '^# settings: max_evalue 10, min_spectra 1, gapped yes,' "$TMP/i3/sl.tsv" || fail "i: Sage did not take the recipe"
-runh "$TMP/i3p" "${I[@]}" -shortlist_defaults plain
-grep -q '^# settings: max_evalue 0.1, min_spectra 2, gapped no,' "$TMP/i3p/sl.tsv" || fail "i: plain: Sage shortlist settings changed"
-grep -q -i 'recipe defaults' "$TMP/i3p/sl.tsv" "$TMP/i3p/run.log" && fail "i: plain still applied the recipe"
-grep -q 'min tag length [0-9]* (derived)' "$TMP/i3p/run.log" || fail "i: plain: recon min length not derived"
-# a shortlist output alone (no -search_config_out) takes the recipe too
-runh "$TMP/i4" -recon_out r.tsv -search_engine msfragger
-grep -q -i 'recipe defaults' "$TMP/i4/sl.tsv" || fail "i: no recipe with -shortlist_out alone"
-# explicit values win, the rest stay recipe defaults
-runh "$TMP/i5" "${I[@]}" -search_engine msfragger -shortlist_max_evalue 0.1 -recon_min_length 0 -recon_missed_cleavages 1
+for f in t.tsv r.tsv red.fasta cfg; do cmp -s "$TMP/i1/$f" "$TMP/i2/$f" || fail "i: $f differs from the explicit preset values"; done
+diff <(grep -v '^# preset db_reduction' "$TMP/i1/sl.tsv") "$TMP/i2/sl.tsv" > /dev/null || fail "i: sl.tsv differs from the explicit preset values"
+grep -q '^# settings: max_evalue 100, min_spectra 1, gapped yes,' "$TMP/i1/sl.tsv" || fail "i: shortlist header settings"
+grep -qxF "# preset db_reduction (doc/SHORTLIST.md): $ALL" "$TMP/i1/sl.tsv" || fail "i: shortlist header lacks the preset line"
+grep -qF "Preset db_reduction: $ALL;" "$TMP/i1/run.log" || fail "i: no log line for the preset"
+grep -q 'min tag length 6 (preset db_reduction)' "$TMP/i1/run.log" || fail "i: recon min length not logged as the preset's"
+grep -q '^# preset\|recipe' "$TMP/i2/sl.tsv" && fail "i: a preset or recipe in the header of a run without -preset"
+plog "$TMP/i2/run.log" && fail "i: a preset logged without -preset"
+# every option of the preset given: the preset sets nothing, says so, and the outputs equal the explicit run
+runh "$TMP/i2p" "${I[@]}" -search_engine msfragger "${REC[@]}" -preset db_reduction
+grep -q 'Preset db_reduction: every option given;' "$TMP/i2p/run.log" || fail "i: no 'every option given' log line"
+for f in t.tsv r.tsv sl.tsv red.fasta cfg; do cmp -s "$TMP/i2/$f" "$TMP/i2p/$f" || fail "i: $f: a preset that sets nothing changed it"; done
+# Sage takes the same preset; without it every engine keeps its plain defaults and derives the length
+runh "$TMP/i3" "${I[@]}" -preset db_reduction
+grep -q '^# settings: max_evalue 100, min_spectra 1, gapped yes,' "$TMP/i3/sl.tsv" || fail "i: Sage did not take the preset"
+runh "$TMP/i3p" "${I[@]}"
+grep -q '^# settings: max_evalue 0.1, min_spectra 2, gapped no,' "$TMP/i3p/sl.tsv" || fail "i: without -preset: Sage shortlist settings changed"
+grep -q '^# preset\|recipe' "$TMP/i3p/sl.tsv" && fail "i: without -preset the header names a preset or recipe"
+plog "$TMP/i3p/run.log" && fail "i: without -preset a preset was logged"
+grep -q 'min tag length [0-9]* (derived)' "$TMP/i3p/run.log" || fail "i: without -preset: recon min length not derived"
+runh "$TMP/i3m" "${I[@]}" -search_engine msfragger
+grep -q '^# settings: max_evalue 0.1, min_spectra 2, gapped no,' "$TMP/i3m/sl.tsv" || fail "i: without -preset: MSFragger shortlist settings changed"
+# a shortlist output alone (no -search_config_out) takes the preset too
+runh "$TMP/i4" -recon_out r.tsv -search_engine msfragger -preset db_reduction
+grep -q '^# preset db_reduction' "$TMP/i4/sl.tsv" || fail "i: no preset with -shortlist_out alone"
+# explicit values win, the rest stay the preset's (a value equal to the default counts: it is on the command line)
+runh "$TMP/i5" "${I[@]}" -search_engine msfragger -preset db_reduction -shortlist_max_evalue 0.1 -recon_min_length 0 -recon_missed_cleavages 1
 grep -q '^# settings: max_evalue 0.1, min_spectra 1, gapped yes,' "$TMP/i5/sl.tsv" || fail "i: explicit -shortlist_max_evalue lost"
-grep -qx '# shortlist recipe defaults (doc/SHORTLIST.md): -shortlist_min_spectra 1, -shortlist_gapped on' "$TMP/i5/sl.tsv" \
-  || fail "i: header lists a default the command line set"
+grep -qx '# preset db_reduction (doc/SHORTLIST.md): -shortlist_min_spectra 1, -shortlist_gapped on' "$TMP/i5/sl.tsv" \
+  || fail "i: header lists a preset value the command line set"
 grep -q 'min tag length [0-9]* (derived)' "$TMP/i5/run.log" || fail "i: explicit -recon_min_length 0 lost"
-# an INI value wins too
+# an INI value other than the default wins too
 ( cd "$TMP/i5" && "$BIN" -write_ini x.ini > /dev/null 2>&1 ) || fail "i: -write_ini"
 sed 's/name="recon_min_length" value="0"/name="recon_min_length" value="7"/' "$TMP/i5/x.ini" > "$TMP/i5/y.ini"
 grep -q 'name="recon_min_length" value="7"' "$TMP/i5/y.ini" || fail "i: INI edit"
 # (min length 7 places nothing here; the background keeps -fasta_out from being empty)
-runh "$TMP/i6" "${I[@]}" -search_engine msfragger -ini "$TMP/i5/y.ini" -shortlist_background "$TMP/bg.fasta"
+runh "$TMP/i6" "${I[@]}" -search_engine msfragger -ini "$TMP/i5/y.ini" -shortlist_background "$TMP/bg.fasta" -preset db_reduction
 grep -q 'min tag length 7 (set)' "$TMP/i6/run.log" || fail "i: the INI -recon_min_length 7 lost"
-grep -q -- '-recon_min_length' <(grep '^# shortlist recipe defaults' "$TMP/i6/sl.tsv") && fail "i: header lists the INI value as a default"
-# a shortlist protease other than trypsin keeps the plain defaults (the recipe was tested with trypsin only)
+grep '^# preset db_reduction' "$TMP/i6/sl.tsv" | grep -q -- '-recon_min_length' && fail "i: header lists the INI value as the preset's"
+grep '^# preset db_reduction' "$TMP/i6/sl.tsv" | grep -q -- '-shortlist_max_evalue 100' || fail "i: the INI run lost the preset's other values"
+# ... but an INI value equal to the default does not (an INI cannot tell it from no value): the preset sets it
+runh "$TMP/i6d" "${I[@]}" -search_engine msfragger -ini "$TMP/i5/x.ini" -preset db_reduction
+grep -q 'min tag length 6 (preset db_reduction)' "$TMP/i6d/run.log" || fail "i: an INI value equal to the default won over the preset"
+for f in t.tsv r.tsv sl.tsv red.fasta cfg; do cmp -s "$TMP/i1/$f" "$TMP/i6d/$f" || fail "i: $f: an INI at the defaults changed the preset run"; done
+# a shortlist protease other than trypsin keeps the plain defaults without the preset
 runh "$TMP/i7" "${I[@]}" -search_engine msfragger -shortlist_protease auto
-grep -q -i 'recipe defaults' "$TMP/i7/sl.tsv" "$TMP/i7/run.log" && fail "i: recipe defaults with -shortlist_protease auto"
+grep -q '^# preset\|recipe' "$TMP/i7/sl.tsv" && fail "i: a preset or recipe with -shortlist_protease auto"
 grep -q '^# settings: max_evalue 0.1, min_spectra 2, gapped no,' "$TMP/i7/sl.tsv" || fail "i: -shortlist_protease auto settings changed"
-echo "i: shortlist recipe defaults, plain, explicit values and INI win"
+echo "i: -preset db_reduction, the plain defaults without it, explicit values and a non-default INI value win"
 echo "msfragger_cli_test: all checks passed"

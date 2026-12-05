@@ -62,12 +62,12 @@ grep -q "an MS1-only run has nothing to tag" "$TMP/d.log" || { cat "$TMP/d.log" 
 
 # e. Mascot mzid without q-values
 val() { awk -F'\t' -v s="$2" -v k="$3" '$1 == s && $2 == k { print $3; f = 1 } END { if (!f) print "MISSING" }' "$1"; }
-"$BIN" -in "$MZML" -out "$TMP/e0.tsv" -census -census_ids "$MZID" "${ARGS[@]}" >"$TMP/e0.log" 2>&1
+"$BIN" -in "$MZML" -out "$TMP/e0.tsv" -census_out auto -census_ids "$MZID" "${ARGS[@]}" >"$TMP/e0.log" 2>&1
 rc=$?
 [ "$rc" -eq 11 ] && grep -q "no hit carries a q-value" "$TMP/e0.log" || { cat "$TMP/e0.log" >&2; fail "e: default rule exit $rc, want 11"; }
 for rule in threshold:1 all:2; do
   r=${rule%%:*}; want=${rule##*:}
-  "$BIN" -in "$MZML" -out "$TMP/e_$r.tsv" -census -census_ids "$MZID" -census_ids_accept "$r" "${ARGS[@]}" \
+  "$BIN" -in "$MZML" -out "$TMP/e_$r.tsv" -census_out auto -census_ids "$MZID" -census_ids_accept "$r" "${ARGS[@]}" \
     >"$TMP/e_$r.log" 2>&1 || { cat "$TMP/e_$r.log" >&2; fail "e: $r exit $?"; }
   S="$TMP/e_$r.census_summary.tsv"
   [ "$(val "$S" census_ids ids_accept)" = "$r" ] || fail "e: $r: ids_accept row"

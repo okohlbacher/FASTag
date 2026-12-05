@@ -12,9 +12,11 @@
 #   G9  -fragment_tolerance_itms with -tolerance_by_analyzer off warns
 #   (G10 is gone: 1.21 merged -tag_lengths into -tag_length)
 #   G12 the help of -delta_out, -massgap_out, -recon_loc_detail
-#   G13 the shortlist recipe's log line says what an INI value equal to the default does
+#   G13 the -preset log line says what an INI value equal to the default does (1.21: -preset db_reduction
+#       is the shortlist recipe; a shortlist run without it logs no preset)
 #   G14 -params_out writes the parameters in force; -ini <it> repeats the tags (also a
-#       recipe run with -tag_length given at its default), and the default -out is unchanged
+#       -preset db_reduction run with -tag_length given at its default: the INI holds the preset's values
+#       and no preset), and the default -out is unchanged
 # Usage: cli_review_fixes_test.sh <FASTag> <Ecoli_MS2_small.mzML> <Ecoli_MS2_small.fasta> <source dir>
 # Exits 77 (ctest SKIP) when the binary cannot start.
 set -u
@@ -121,9 +123,12 @@ grep -E "^ +-recon_loc_detail " "$TMP/help" | grep -q "pep_start" || fail "G12: 
 # (1.21: -complement_probe, whose help was checked here, is a constant.)
 
 # ---- G13 ----
-run -in "$IN" -out "$TMP/g13.tsv" -recon_fasta "$DB" -shortlist_out "$TMP/g13.sl.tsv" -tag_length 3 || fail "G13: run failed"
-grep -h "Shortlist recipe defaults" "$TMP/stdout" "$TMP/stderr" | grep -q "INI value equal to the default counts as not given" \
-  || fail "G13: the recipe log line does not say what an INI default does"
+run -in "$IN" -out "$TMP/g13.tsv" -recon_fasta "$DB" -shortlist_out "$TMP/g13.sl.tsv" -tag_length 3 -preset db_reduction \
+  || fail "G13: run failed"
+grep -h "^Preset db_reduction: " "$TMP/stdout" "$TMP/stderr" | grep -q "INI value equal to the default counts as not given" \
+  || fail "G13: the preset log line does not say what an INI default does"
+run -in "$IN" -out "$TMP/g13p.tsv" -recon_fasta "$DB" -shortlist_out "$TMP/g13p.sl.tsv" -tag_length 3 || fail "G13: plain run failed"
+grep -hi "^Preset \|recipe" "$TMP/stdout" "$TMP/stderr" && fail "G13: a shortlist run without -preset logs a preset or recipe"
 
 # ---- G14 ----
 run -in "$IN" -out "$TMP/g14.tsv" -params_out "$TMP/g14.ini" || fail "G14: -params_out run failed"
@@ -131,12 +136,15 @@ cmp -s "$TMP/g14.tsv" "$TMP/g4d.tsv" || fail "G14: -params_out changed -out"
 grep -q 'name="version"' "$TMP/g14.ini" || fail "G14: no version in -params_out"
 run -ini "$TMP/g14.ini" -out "$TMP/g14b.tsv" || fail "G14: -ini <params_out> failed"
 cmp -s "$TMP/g14.tsv" "$TMP/g14b.tsv" || fail "G14: -ini <params_out> gave other tags"
-run -in "$IN" -out "$TMP/g14r.tsv" -recon_fasta "$DB" -shortlist_out "$TMP/g14r.sl.tsv" -tag_length 3 -params_out "$TMP/g14r.ini" \
-  || fail "G14: recipe run failed"
-run -ini "$TMP/g14r.ini" -out "$TMP/g14r2.tsv" -shortlist_out "$TMP/g14r2.sl.tsv" || fail "G14: recipe -ini run failed"
-cmp -s "$TMP/g14r.tsv" "$TMP/g14r2.tsv" || fail "G14: the recipe run's -ini repeat gave other tags (-tag_length 3 lost)"
-grep 'name="shortlist_defaults"' "$TMP/g14r.ini" | grep -q 'value="plain"' || fail "G14: recipe run's INI is not plain"
-# The shortlist rows too (its header lists the recipe's values as given in the repeat).
+run -in "$IN" -out "$TMP/g14r.tsv" -recon_fasta "$DB" -shortlist_out "$TMP/g14r.sl.tsv" -tag_length 3 -preset db_reduction \
+  -params_out "$TMP/g14r.ini" || fail "G14: preset run failed"
+run -ini "$TMP/g14r.ini" -out "$TMP/g14r2.tsv" -shortlist_out "$TMP/g14r2.sl.tsv" || fail "G14: preset -ini run failed"
+cmp -s "$TMP/g14r.tsv" "$TMP/g14r2.tsv" || fail "G14: the preset run's -ini repeat gave other tags (-tag_length 3 lost)"
+grep 'name="preset"' "$TMP/g14r.ini" | grep -q 'value=""' || fail "G14: the preset run's INI names a preset"
+grep 'name="shortlist_max_evalue"' "$TMP/g14r.ini" | grep -q 'value="100' || fail "G14: the preset run's INI lacks -shortlist_max_evalue 100"
+grep 'name="shortlist_gapped"' "$TMP/g14r.ini" | grep -q 'value="on"' || fail "G14: the preset run's INI lacks -shortlist_gapped on"
+grep -q 'name="shortlist_defaults"' "$TMP/g14r.ini" && fail "G14: the INI holds the removed -shortlist_defaults"
+# The shortlist rows too (its header lists the preset's values as given in the repeat).
 cmp -s <(grep -v '^#' "$TMP/g14r.sl.tsv") <(grep -v '^#' "$TMP/g14r2.sl.tsv") || fail "G14: the repeat's shortlist rows differ"
 run -stream -params_out "$TMP/s.ini" </dev/null && fail "G14: -stream -params_out ran (exit 0)"
 for mode in "-probe_input $IN" "-data_paths"; do

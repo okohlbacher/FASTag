@@ -52,7 +52,7 @@ OUTS=(tsv recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv census.tsv census
 full() {  # dir input args...
   local d=$1 in=$2; shift 2; mkdir -p "$d"
   "$BIN" -in "$in" -out "$d/t.tsv" "${COMMON[@]}" -recon_out "$d/t.recon.tsv" -delta_out "$d/t.delta.tsv" \
-    -digest_out "$d/t.digest.tsv" -label_out "$d/t.label.tsv" -massgap_out "$d/t.massgap.tsv" -census "$@" \
+    -digest_out "$d/t.digest.tsv" -label_out "$d/t.label.tsv" -massgap_out "$d/t.massgap.tsv" -census_out auto "$@" \
     > "$d/log" 2>&1 || { cat "$d/log" >&2; fail "run $d failed"; }
 }
 
