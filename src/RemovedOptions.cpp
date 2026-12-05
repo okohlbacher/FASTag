@@ -6,6 +6,8 @@
 #include "RemovedOptions.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <cstring>
 #include <cctype>
 #include <fstream>
 #include <iterator>
@@ -43,15 +45,15 @@ namespace FASTag::Removed
         if (line.empty() || line[0] == '#') continue;
         if (!header)
         {
-          if (line != "name\tvalue\treplacement\tremoved_in\treason\tapp")
+          if (line != "name\tvalue\treplacement\tremoved_in\treason\tapp\told_default")
             throw std::runtime_error("removed-options.tsv: unexpected header: " + line);
           header = true;
           continue;
         }
         const std::vector<std::string> c = splitTabs(line);
-        if (c.size() != 6) throw std::runtime_error("removed-options.tsv: not 6 cells: " + line);
+        if (c.size() != 7) throw std::runtime_error("removed-options.tsv: not 7 cells: " + line);
         const auto cell = [](const std::string& s) { return s == "-" ? std::string() : s; };
-        Row r{c[0], cell(c[1]), cell(c[2]), c[3], c[4], c[5]};
+        Row r{c[0], cell(c[1]), cell(c[2]), c[3], c[4], c[5], cell(c[6])};
         if (r.name.empty() || r.removed_in.empty() || r.reason.empty() || r.app.empty())
           throw std::runtime_error("removed-options.tsv: empty name, removed_in, reason or app: " + line);
         rows.push_back(std::move(r));
@@ -71,40 +73,107 @@ namespace FASTag::Removed
       if (r && std::find(found.begin(), found.end(), r) == found.end()) found.push_back(r);
     }
 
-    std::string unescapeXml(std::string s)
+    void appendUtf8(std::string& out, unsigned long cp)
     {
-      static const std::pair<const char*, const char*> ents[] = {
-          {"&quot;", "\""}, {"&apos;", "'"}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}};
-      for (const auto& [e, c] : ents)
+      if (cp < 0x80) out += static_cast<char>(cp);
+      else if (cp < 0x800)
       {
-        for (size_t p = s.find(e); p != std::string::npos; p = s.find(e, p + 1)) s.replace(p, std::string(e).size(), c);
+        out += static_cast<char>(0xC0 | (cp >> 6));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
       }
-      return s;
+      else if (cp < 0x10000)
+      {
+        out += static_cast<char>(0xE0 | (cp >> 12));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+      }
+      else
+      {
+        out += static_cast<char>(0xF0 | (cp >> 18));
+        out += static_cast<char>(0x80 | ((cp >> 12) & 0x3F));
+        out += static_cast<char>(0x80 | ((cp >> 6) & 0x3F));
+        out += static_cast<char>(0x80 | (cp & 0x3F));
+      }
     }
 
-    /// The attribute @p key of the tag text @p tag (between '<' and '>'), unescaped; empty when absent.
-    std::string attribute(const std::string& tag, const std::string& key)
+    /// An XML attribute value with its entities decoded: the five named ones and &#n; / &#xh;.
+    std::string unescapeXml(const std::string& s)
     {
-      size_t p = 0;
-      while ((p = tag.find(key, p)) != std::string::npos)
+      std::string out;
+      for (size_t i = 0; i < s.size(); ++i)
       {
-        const bool start = p > 0 && std::isspace(static_cast<unsigned char>(tag[p - 1]));
-        size_t q = p + key.size();
-        while (q < tag.size() && std::isspace(static_cast<unsigned char>(tag[q]))) ++q;
-        if (start && q < tag.size() && tag[q] == '=')
+        if (s[i] != '&')
         {
-          ++q;
-          while (q < tag.size() && std::isspace(static_cast<unsigned char>(tag[q]))) ++q;
-          if (q < tag.size() && (tag[q] == '"' || tag[q] == '\''))
-          {
-            const size_t e = tag.find(tag[q], q + 1);
-            if (e == std::string::npos) return std::string();
-            return unescapeXml(tag.substr(q + 1, e - q - 1));
-          }
+          out += s[i];
+          continue;
         }
-        p += key.size();
+        const size_t e = s.find(';', i);
+        if (e == std::string::npos)
+        {
+          out += s[i];
+          continue;
+        }
+        const std::string ent = s.substr(i + 1, e - i - 1);
+        if (ent == "quot") out += '"';
+        else if (ent == "apos") out += '\'';
+        else if (ent == "lt") out += '<';
+        else if (ent == "gt") out += '>';
+        else if (ent == "amp") out += '&';
+        else if (ent.size() > 1 && ent[0] == '#')
+        {
+          const bool hex = ent[1] == 'x' || ent[1] == 'X';
+          appendUtf8(out, std::strtoul(ent.c_str() + (hex ? 2 : 1), nullptr, hex ? 16 : 10));
+        }
+        else
+        {
+          out += s[i];
+          continue;
+        }
+        i = e;
       }
+      return out;
+    }
+
+    /// The attributes of a start tag's text (between '<' and '>', element name first), in order.
+    std::vector<std::pair<std::string, std::string>> attributes(const std::string& tag)
+    {
+      std::vector<std::pair<std::string, std::string>> out;
+      const auto space = [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; };
+      size_t i = 0;
+      while (i < tag.size() && !space(tag[i]) && tag[i] != '/') ++i;  // the element name
+      while (i < tag.size())
+      {
+        while (i < tag.size() && (space(tag[i]) || tag[i] == '/')) ++i;
+        const size_t k = i;
+        while (i < tag.size() && !space(tag[i]) && tag[i] != '=' && tag[i] != '/') ++i;
+        const std::string key = tag.substr(k, i - k);
+        while (i < tag.size() && space(tag[i])) ++i;
+        if (key.empty() || i >= tag.size() || tag[i] != '=') break;  // not well-formed: stop
+        ++i;
+        while (i < tag.size() && space(tag[i])) ++i;
+        if (i >= tag.size() || (tag[i] != '"' && tag[i] != '\'')) break;
+        const size_t e = tag.find(tag[i], i + 1);
+        if (e == std::string::npos) break;
+        out.emplace_back(key, unescapeXml(tag.substr(i + 1, e - i - 1)));
+        i = e + 1;
+      }
+      return out;
+    }
+
+    std::string attribute(const std::vector<std::pair<std::string, std::string>>& attrs, const std::string& key)
+    {
+      for (const auto& [k, v] : attrs)
+        if (k == key) return v;
       return std::string();
+    }
+
+    /// Whether TOPPBase reads an item in NODE path @p nodes for FASTag: the instance section FASTag:1 and its
+    /// subsections, common, and common:FASTag (TOPPBase::parseCommandLine_; other tools' sections are ignored).
+    bool fastagSection(const std::vector<std::string>& nodes)
+    {
+      if (nodes.size() >= 2 && nodes[0] == "FASTag" && nodes[1] == "1") return true;
+      if (!nodes.empty() && nodes[0] == "common") return nodes.size() == 1 || nodes[1] == "FASTag";
+      return false;
     }
 
     void scanXml(const std::string& text, std::vector<const Row*>& found)
@@ -113,15 +182,30 @@ namespace FASTag::Removed
       size_t p = 0;
       while ((p = text.find('<', p)) != std::string::npos)
       {
-        if (text.compare(p, 4, "<!--") == 0)
+        // Markup that holds no element: comments, CDATA, declarations, processing instructions.
+        static const std::pair<const char*, const char*> skips[] = {
+            {"<!--", "-->"}, {"<![CDATA[", "]]>"}, {"<?", "?>"}, {"<!", ">"}};
+        bool skipped = false;
+        for (const auto& [open, close] : skips)
+          if (text.compare(p, std::strlen(open), open) == 0)
+          {
+            const size_t e = text.find(close, p + std::strlen(open));
+            if (e == std::string::npos) return;
+            p = e + std::strlen(close);
+            skipped = true;
+            break;
+          }
+        if (skipped) continue;
+        // The tag ends at the first '>' outside a quoted attribute value.
+        size_t e = p + 1;
+        char quote = 0;
+        for (; e < text.size(); ++e)
         {
-          const size_t e = text.find("-->", p);
-          if (e == std::string::npos) return;
-          p = e + 3;
-          continue;
+          if (quote) { if (text[e] == quote) quote = 0; }
+          else if (text[e] == '"' || text[e] == '\'') quote = text[e];
+          else if (text[e] == '>') break;
         }
-        const size_t e = text.find('>', p);
-        if (e == std::string::npos) return;
+        if (e >= text.size()) return;
         const std::string tag = text.substr(p + 1, e - p - 1);
         p = e + 1;
         size_t n = 0;
@@ -135,45 +219,131 @@ namespace FASTag::Removed
         }
         if (elem == "NODE")
         {
-          if (!self_closing) nodes.push_back(attribute(tag, "name"));
+          if (!self_closing) nodes.push_back(attribute(attributes(tag), "name"));
           continue;
         }
-        if (elem != "ITEM" && elem != "ITEMLIST") continue;
-        if (nodes.empty() || (nodes.front() != "FASTag" && nodes.front() != "common")) continue;
-        const std::string name = attribute(tag, "name");
+        if ((elem != "ITEM" && elem != "ITEMLIST") || !fastagSection(nodes)) continue;
+        const auto attrs = attributes(tag);
+        const std::string name = attribute(attrs, "name");
         addOnce(found, find(name));
         if (elem == "ITEM")
         {
-          const std::string value = attribute(tag, "value");
+          const std::string value = attribute(attrs, "value");
           if (!value.empty()) addOnce(found, find(name, value));
         }
       }
     }
 
-    void scanJson(const std::string& text, std::vector<const Row*>& found)
+    /// A minimal JSON reader for the -ini JSON file: the keys of every object and their string values.
+    struct Json
     {
-      // Keys are "name": ...; a value row needs "name": "value".
-      size_t p = 0;
-      while ((p = text.find('"', p)) != std::string::npos)
+      const std::string& t;
+      size_t i = 0;
+      std::vector<const Row*>& found;
+
+      void ws() { while (i < t.size() && std::isspace(static_cast<unsigned char>(t[i]))) ++i; }
+
+      bool string(std::string& out)
       {
-        const size_t e = text.find('"', p + 1);
-        if (e == std::string::npos) return;
-        const std::string key = text.substr(p + 1, e - p - 1);
-        size_t q = e + 1;
-        while (q < text.size() && std::isspace(static_cast<unsigned char>(text[q]))) ++q;
-        if (q < text.size() && text[q] == ':')
+        if (i >= t.size() || t[i] != '"') return false;
+        ++i;
+        while (i < t.size() && t[i] != '"')
         {
-          addOnce(found, find(key));
-          ++q;
-          while (q < text.size() && std::isspace(static_cast<unsigned char>(text[q]))) ++q;
-          if (q < text.size() && text[q] == '"')
+          if (t[i] == '\\' && i + 1 < t.size())
           {
-            const size_t ve = text.find('"', q + 1);
-            if (ve != std::string::npos) addOnce(found, find(key, text.substr(q + 1, ve - q - 1)));
+            const char c = t[++i];
+            if (c == 'u' && i + 4 < t.size())
+            {
+              unsigned long cp = std::strtoul(t.substr(i + 1, 4).c_str(), nullptr, 16);
+              i += 4;
+              // a surrogate pair
+              if (cp >= 0xD800 && cp < 0xDC00 && i + 6 < t.size() && t[i + 1] == '\\' && t[i + 2] == 'u')
+              {
+                const unsigned long lo = std::strtoul(t.substr(i + 3, 4).c_str(), nullptr, 16);
+                cp = 0x10000 + ((cp - 0xD800) << 10) + (lo - 0xDC00);
+                i += 6;
+              }
+              appendUtf8(out, cp);
+            }
+            else out += c == 'n' ? '\n' : c == 't' ? '\t' : c == 'r' ? '\r' : c == 'b' ? '\b' : c == 'f' ? '\f' : c;
+            ++i;
+          }
+          else out += t[i++];
+        }
+        if (i >= t.size()) return false;
+        ++i;
+        return true;
+      }
+
+      /// A value; @p str receives it when it is a string; @p null whether it is null.
+      bool value(std::string* str, bool* null)
+      {
+        ws();
+        if (i >= t.size()) return false;
+        if (t[i] == '{') return object();
+        if (t[i] == '[')
+        {
+          ++i;
+          ws();
+          if (i < t.size() && t[i] == ']') { ++i; return true; }
+          for (;;)
+          {
+            if (!value(nullptr, nullptr)) return false;
+            ws();
+            if (i < t.size() && t[i] == ',') { ++i; continue; }
+            if (i < t.size() && t[i] == ']') { ++i; return true; }
+            return false;
           }
         }
-        p = e + 1;
+        if (t[i] == '"')
+        {
+          std::string s;
+          if (!string(s)) return false;
+          if (str) *str = s;
+          return true;
+        }
+        const size_t k = i;
+        while (i < t.size() && t[i] != ',' && t[i] != '}' && t[i] != ']' && !std::isspace(static_cast<unsigned char>(t[i])))
+          ++i;
+        if (null) *null = t.compare(k, i - k, "null") == 0;
+        return i > k;
       }
+
+      bool object()
+      {
+        ++i;  // '{'
+        ws();
+        if (i < t.size() && t[i] == '}') { ++i; return true; }
+        for (;;)
+        {
+          ws();
+          std::string key, str;
+          bool null = false;
+          if (!string(key)) return false;
+          ws();
+          if (i >= t.size() || t[i] != ':') return false;
+          ++i;
+          if (!value(&str, &null)) return false;
+          // TOPPBase skips a null value without looking at its key.
+          if (!null)
+          {
+            const std::string name = key.substr(key.rfind(':') == std::string::npos ? 0 : key.rfind(':') + 1);
+            addOnce(found, find(name));
+            if (!str.empty()) addOnce(found, find(name, str));
+          }
+          ws();
+          if (i < t.size() && t[i] == ',') { ++i; continue; }
+          if (i < t.size() && t[i] == '}') { ++i; return true; }
+          return false;
+        }
+      }
+    };
+
+    void scanJson(const std::string& text, std::vector<const Row*>& found)
+    {
+      Json j{text, 0, found};
+      j.ws();
+      if (j.i < text.size() && text[j.i] == '{') j.object();
     }
   } // namespace
 
@@ -227,11 +397,12 @@ namespace FASTag::Removed
   {
     messages.clear();
     for (const Row* r : inArgs(args)) messages.push_back(message(*r, ""));
+    // TOPPBase reads the last -ini given.
+    std::string ini;
     for (size_t i = 0; i + 1 < args.size(); ++i)
-    {
-      if (args[i] != "-ini" && args[i] != "--ini") continue;
-      for (const Row* r : inIniFile(args[i + 1])) messages.push_back(message(*r, "in " + args[i + 1]));
-    }
+      if (args[i] == "-ini" || args[i] == "--ini") ini = args[i + 1];
+    if (!ini.empty())
+      for (const Row* r : inIniFile(ini)) messages.push_back(message(*r, "in " + ini));
     return !messages.empty();
   }
 }

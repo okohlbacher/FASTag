@@ -526,8 +526,8 @@ commit above):
 - Reading is slower than in FASTag 1.6 at higher thread counts (about 1.1x at
   16-64 threads, up to 1.4x on chunked archives at 64; equal or faster at 1
   thread). FASTag 1.6 read archives with random access from every thread
-  through a shared decode cache. `-mzpeak_read_memory` is
-  accepted for existing command lines and has no effect.
+  through a shared decode cache (its `-mzpeak_read_memory` was removed in
+  1.21).
 - `-subsample_spectra` and `-subsample_fraction` read the whole archive and
   drop the spectra not chosen; they cannot skip ahead.
 - `-out_spectra` with an mzPeak input reads the archive a second time.
@@ -905,7 +905,6 @@ vendored.
 | `-species_orientation <mode>` | forward | `both`: also look each tag up reversed (a tag read from b ions is written reversed); one informative reading is used as it is, two are intersected, two without a common taxon skip the tag. Independent of `-orientation` (which applies to `-fasta` and `-recon_fasta`). The analytic `log_pvalue` and `qvalue` columns are NA under `both`, also with `-species_call decoy`; the decoy-based value is its `decoy_qvalue` (not calibrated in 1.12.0; see `-species_call`) |
 | `-subsample_spectra <n>` / `-subsample_fraction <f>` | 0 | Tag only a random subset (count or fraction; if both are given, the count wins); 0 = all |
 | `-subsample_seed <n>` | 1 | Seed for the `-subsample_*` selection |
-| `-mzpeak_read_memory <MB>` | 0 | No effect; accepted for existing command lines |
 | `-acquisition_check <refuse\|warn\|off>` | refuse | Refuse raw DIA input with exit code 11, tag it anyway with a warning, or skip the check. The 1.12 rule failed its release test E7-03 (8 of 202 DDA-labelled files refused, all Astral DIA runs filed as DDA; Orbitrap DIA refused 7/12); the revised 1.13 rule passed a second held-out test on Thermo files: 0 of 58 non-DIA and 35 of 37 DIA files refused; a third test on Astral, timsTOF and SCIEX files refused 0 of 75 non-DIA and 60 of 60 DIA files, inconclusive with no criterion failed (only 3 Astral DDA files, no closed-window DIA file); a fourth refused 0 of 86 non-DIA (12 Astral DDA) and 70 of 71 DIA files, inconclusive with no criterion failed (1 closed-window DIA file, minimum 5; see Raw DIA input is refused) |
 | `-acquisition_probe_spectra <n>` | 4000 | MS2 spectra the acquisition check reads, metadata only, reading at most ten times as many spectra in all (advanced) |
 | `-pick_profile <legacy\|off>` | legacy | Centroid profile MS2 (MS:1000128) with OpenMS `PeakPickerHiRes` before tagging: `legacy` on mzPeak input only (as 1.11), `off` never. Centroided MS2 are never re-picked. `-out_spectra` writes the spectra as they were tagged. Not with `-stream`. |

@@ -121,7 +121,7 @@ const removed = []
     const line = raw.replace(/\r$/, '')
     if (!line || line.startsWith('#')) continue
     if (!header) {
-      if (line !== 'name\tvalue\treplacement\tremoved_in\treason\tapp') {
+      if (line !== 'name\tvalue\treplacement\tremoved_in\treason\tapp\told_default') {
         console.error(`removed-options.tsv: unexpected header: ${line}`)
         process.exit(1)
       }
@@ -129,12 +129,12 @@ const removed = []
       continue
     }
     const c = line.split('\t')
-    if (c.length !== 6) {
-      console.error(`removed-options.tsv: not 6 cells: ${line}`)
+    if (c.length !== 7) {
+      console.error(`removed-options.tsv: not 7 cells: ${line}`)
       process.exit(1)
     }
     const cell = (s) => (s === '-' ? '' : s)
-    removed.push({ name: c[0], value: cell(c[1]), replacement: cell(c[2]), removedIn: c[3], reason: c[4], app: c[5] })
+    removed.push({ name: c[0], value: cell(c[1]), replacement: cell(c[2]), removedIn: c[3], reason: c[4], app: c[5], oldDefault: cell(c[6]) })
   }
 }
 

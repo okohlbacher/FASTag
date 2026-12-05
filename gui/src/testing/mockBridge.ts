@@ -45,6 +45,7 @@ import { forgetTables } from '../results/tableStore'
 import { publicExport } from '../feedback/publicExport'
 import { issueUrl } from '../feedback/issueUrl'
 import pkg from '../../package.json'
+import { mapRemoved, removedSummary } from '../setup/removedOptions'
 import type { FeedbackPlatform, FeedbackReport, Include, NativeCapture, ReportStatus, RunInfo } from '../feedback/types'
 
 /// A UUID v4 for the mock's reports (the backend makes them in feedback.rs).
@@ -289,9 +290,9 @@ export interface MockBridge extends FastagApi {
 /// the_run_reply_names_every_output_by_its_option_name compares the two).
 export const RUN_STARTED_FIXTURE: RunStarted = runStartedFixture
 /// Every key of ResolvedOutputs on the wire: the output-file options of the
-/// manifest (outputs.rs output_options), less the two removed in 1.14.
+/// manifest (outputs.rs output_options).
 export const OUTPUT_KEYS = (manifest.params as { name: string; type: string }[])
-  .filter((p) => p.type === 'output-file' && p.name !== 'label_discovery_out' && p.name !== 'search_shifts_out')
+  .filter((p) => p.type === 'output-file')
   .map((p) => p.name) as (keyof ResolvedOutputs)[]
 
 const isAbs = (p: string): boolean => p.startsWith('/')
@@ -374,8 +375,9 @@ export function installMockBridge(): MockBridge {
       start: run.start,
       end: Date.now(),
       cleanup: r.cleanup ?? { removed: [], renamed: [], failed: [] },
-      // As fastag.rs launch: the params the run was sent.
+      // As fastag.rs launch: the params the run was sent, and the app version.
       params: run.call.params,
+      appVersion: pkg.version,
       tags: null,
       ...(typeof (run.call as { workflow?: unknown }).workflow === 'string' ? { workflow: (run.call as { workflow?: string }).workflow } : {}),
       ...(run.started.inputCheck ? { inputCheck: run.started.inputCheck } : {})
@@ -938,7 +940,9 @@ export function installMockBridge(): MockBridge {
       const r = mock.history.find((h) => h.id === id)
       const i = r ? r.argv.indexOf('-out', 1) : -1
       if (!r?.params || i < 0 || i + 1 >= r.argv.length) return Promise.reject(new Error('no parameters'))
-      return Promise.resolve({ in: r.input, out: r.argv[i + 1], params: r.params, ...(r.workflow ? { workflow: r.workflow } : {}) })
+      const m = mapRemoved(r.params, r.appVersion)
+      const removedNote = removedSummary(m.changes)
+      return Promise.resolve({ in: r.input, out: r.argv[i + 1], params: m.values, ...(r.workflow ? { workflow: r.workflow } : {}), ...(removedNote ? { removedNote } : {}) })
     },
     leftovers: () => Promise.resolve([...mock.leftoverFiles]),
     sweepLeftovers: (paths) => {

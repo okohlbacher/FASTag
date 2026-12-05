@@ -25,12 +25,17 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 
 # ---- 1. the table
 "$BIN" -write_ini "$TMP/cur.ini" > /dev/null 2>&1 || fail "-write_ini"
-"$PY" - "$TSV" "$TMP/cur.ini" "$SRC/CHANGELOG.md" "$SRC/CMakeLists.txt" > "$TMP/rows.txt" <<'PYEOF' || fail "the table (above)"
+"$PY" - "$TSV" "$TMP/cur.ini" "$SRC/CHANGELOG.md" "$SRC/CMakeLists.txt" "$SRC/gui/src/fixtures/ini/fastag-1.20.0-write_ini.ini" > "$TMP/rows.txt" <<'PYEOF' || fail "the table (above)"
 import re, sys
-tsv, ini, changelog, cmake = sys.argv[1:5]
+tsv, ini, changelog, cmake, gold_ini = sys.argv[1:6]
+golden = {}
+gx = open(gold_ini, encoding="iso-8859-1").read()
+for m in re.finditer(r'<ITEM name="([^"]+)" value="([^"]*)"', gx): golden[m.group(1)] = m.group(2)
+for m in re.finditer(r'<ITEMLIST name="([^"]+)"[^>]*>(.*?)</ITEMLIST>', gx, re.S):
+    golden[m.group(1)] = " ".join(re.findall(r'value="([^"]*)"', m.group(2)))
 lines = [l.rstrip("\n").rstrip("\r") for l in open(tsv, encoding="utf-8")]
 body = [l for l in lines if l and not l.startswith("#")]
-assert body and body[0] == "name\tvalue\treplacement\tremoved_in\treason\tapp", "header: %r" % (body[:1],)
+assert body and body[0] == "name\tvalue\treplacement\tremoved_in\treason\tapp\told_default", "header: %r" % (body[:1],)
 xml = open(ini, encoding="iso-8859-1").read()
 items = {}
 for m in re.finditer(r'<ITEM(?:LIST)? name="([^"]+)"([^>]*)>', xml):
@@ -57,8 +62,12 @@ def removed_section(rel):
     return None
 for l in body[1:]:
     c = l.split("\t")
-    if len(c) != 6: bad.append("not 6 cells: " + l); continue
-    name, value, repl, rel, reason, app = c
+    if len(c) != 7: bad.append("not 7 cells: " + l); continue
+    name, value, repl, rel, reason, app, old_default = c
+    # old_default: the default the last release that had the option wrote (its golden -write_ini)
+    if value == "-" and name in golden and old_default != (golden[name] or "-"):
+        bad.append("old_default of -%s: %r, the 1.20 INI has %r" % (name, old_default, golden[name]))
+    if value != "-" and old_default != "-": bad.append("a value row with an old_default: " + l)
     if not re.fullmatch(r'[a-z][a-z0-9_]*', name): bad.append("name: " + l)
     key = (name, value)
     if key in seen: bad.append("twice: " + l)
@@ -156,6 +165,38 @@ printf '{\n  "%s": "x",\n  "%s": "%s"\n}\n' "$jn" "${jv%%|*}" "${jv#*|}" > "$TMP
 "$BIN" -in "$IN" -out "$TMP/j.tsv" -ini "$TMP/old.json" > /dev/null 2> "$TMP/json.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/json.err" >&2; fail "-ini JSON: not exit 6"; }
 [ "$(grep -c ' was removed in ' "$TMP/json.err")" = 2 ] || { cat "$TMP/json.err" >&2; fail "-ini JSON: not 2 messages"; }
+
+# The scanner reads the file as TOPPBase does (kimi on #252): an instance other than FASTag:1, a null JSON value,
+# CDATA text and another attribute's value are not FASTag's settings; an entity or a JSON escape is decoded;
+# of two -ini only the last is read.
+"$PY" - "$TMP/cur.ini" "$TMP" "$jn" <<'PYEOF' || fail "parser fixtures"
+import sys
+cur, d, name = sys.argv[1:4]
+xml = open(cur, encoding="iso-8859-1").read()
+item = '<ITEM name="%s" value="" type="string" description="" required="false" advanced="true" />' % name
+def w(f, s): open(d + "/" + f, "w", encoding="iso-8859-1").write(s)
+# instance 2 beside instance 1
+w("inst2.ini", xml.replace('<NODE name="1" ', '<NODE name="2" description=""><ITEM name="%s" value="" type="string" /></NODE><NODE name="1" ' % name, 1))
+# CDATA and an attribute value that looks like name="..."
+w("cdata.ini", xml.replace('<ITEM name="in" ', '<ITEM x=\' name="%s"\' name="in" ' % name, 1).replace(
+    "</PARAMETERS>", '<!-- <NODE name="FASTag"><NODE name="1">%s --></PARAMETERS>' % item, 1))
+# a numeric entity in a removed value
+import re
+w("entity.ini", re.sub(r'(<ITEM name="ion_series" value=")[^"]*"', r'\1a&#120;"', xml, count=1))
+open(d + "/null.json", "w").write('{"%s": null, "threads": 2}\n' % name)
+open(d + "/esc.json", "w").write('{"ion_series": "a\\u0078"}\n')
+PYEOF
+for f in inst2.ini cdata.ini null.json; do
+  "$BIN" -in "$IN" -out "$TMP/p-$f.tsv" -ini "$TMP/$f" -threads 2 > /dev/null 2> "$TMP/p-$f.err" </dev/null \
+    || { cat "$TMP/p-$f.err" >&2; fail "$f: a setting TOPPBase does not read was refused"; }
+done
+for f in entity.ini esc.json; do
+  "$BIN" -in "$IN" -out "$TMP/p-$f.tsv" -ini "$TMP/$f" > /dev/null 2> "$TMP/p-$f.err" </dev/null
+  [ $? = 6 ] && grep -q -- "-ion_series ax (in $TMP/$f) was removed in" "$TMP/p-$f.err" \
+    || { cat "$TMP/p-$f.err" >&2; fail "$f: the encoded removed value is not named"; }
+done
+"$BIN" -in "$IN" -out "$TMP/two.tsv" -ini "$TMP/old.ini" -ini "$TMP/cur.ini" -threads 2 > /dev/null 2> "$TMP/two.err" </dev/null \
+  || { cat "$TMP/two.err" >&2; fail "two -ini: the first (not read) was checked"; }
 
 # ---- 4. the build's own INI and CTD load
 "$BIN" -in "$IN" -out "$TMP/c1.tsv" -ini "$TMP/cur.ini" > /dev/null 2> "$TMP/cur.err" </dev/null \

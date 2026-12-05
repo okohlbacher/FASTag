@@ -479,6 +479,7 @@ mod tests {
             tags_identity: None,
             open_identities: Vec::new(),
             input_check: None,
+            app_version: None,
         batch: None,
         }
     }

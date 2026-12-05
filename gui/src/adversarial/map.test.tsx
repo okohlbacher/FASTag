@@ -18,7 +18,7 @@ describe('map: param overlay vs CLI manifest', () => {
     expect(c).toContain('domain')
     expect(c).not.toContain('superkingdom')
   })
-  it('renders 165 parameters and hides 46: boilerplate, options the GUI drives itself, those removed in 1.14, shortlist_defaults of 1.15.4, the mzQC reading modes of 1.18 and params_out of 1.20.1', () => {
+  it('renders 165 parameters and hides 24: boilerplate, options the GUI drives itself, shortlist_defaults of 1.15.4, the mzQC reading modes of 1.18 and params_out of 1.20.1', () => {
     // 1.10.0 added species_evidence (rendered) to the 1.9.0 set; 1.12.0 adds
     // 64 options (8 of them #17 -search_shifts), hidden until each has its GUI design, except
     // acquisition_check: its default refuses raw DIA, so the form offers warn/off.
@@ -35,6 +35,7 @@ describe('map: param overlay vs CLI manifest', () => {
     // 1.14 removes label discovery, label_call_min_tags, ion_series_photo, species_reagents and
     // pick_unknown_type: the names stay (no effect), hidden, so these counts do not change.
     // 1.14 also removes -search_shifts and its 7 options, hidden before and after.
+    // 1.21 removes these 21 names and mzpeak_read_memory from the CLI (data/cli/removed-options.tsv).
     // The workflows (doc/GUI-WORKFLOWS.md 4) place every option of 1.15.3 in a group.
     // 1.15.4 adds shortlist_defaults, hidden: Database reduction sets the
     // recipe values itself. 1.15.5 adds tolerance_by_analyzer and
@@ -62,7 +63,9 @@ describe('map: param overlay vs CLI manifest', () => {
     // Wave 2026-12-02 adds alkylation_alias_budget, hidden: a CLI-only research option.
     // 1.18 adds qc_read (the app's reader of .mzQC reports) and the command-line mode qc_merge with its two outputs, hidden.
     // Alkylation phase 2 adds alkylation_resolved_alias and alkylation_immonium_gate, hidden: CLI-only research options.
-    expect(HIDDEN_PARAMS.length).toBe(46)  // 1.20.1 adds params_out (G14), hidden: the app records each run in History
+    // 1.20.1 adds params_out (G14), hidden: the app records each run in History.
+    // 1.21 removes 22 hidden options (data/cli/removed-options.tsv).
+    expect(HIDDEN_PARAMS.length).toBe(24)
     for (const n of ['resolved_out', 'tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join'])
       expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(n)
     for (const n of ['terminus', 'subsume_tags']) expect(RENDERED).toContain(n)
@@ -70,19 +73,18 @@ describe('map: param overlay vs CLI manifest', () => {
     for (const n of ['tolerance_by_analyzer', 'fragment_tolerance_itms']) expect(RENDERED).toContain(n)
     for (const n of ['qc_out', 'census_score', 'census_sorted_out', 'delta_spectra_out', 'census_ids_accept', 'search_missed_cleavages', 'tmt_pseudo_filter', 'digest_quality', 'alkylation_tags_out', 'ion_series_hybrid', 'complement_probe', 'shortlist_protease', 'check_header_out'])
       expect(RENDERED).toContain(n)
-    for (const n of ['shortlist_exact_only', 'species_reagents', 'ion_series_photo', 'label_call_min_tags', 'progress', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths', 'alkylation_alias_budget', 'label_format', 'alkylation_resolved_alias', 'alkylation_immonium_gate']) expect(HIDDEN_PARAMS).toContain(n)
-    for (const n of manifest.params.map((p) => p.name).filter((n) => n.startsWith('label_discovery_'))) expect(HIDDEN_PARAMS).toContain(n)
+    for (const n of ['progress', 'probe_input', 'dump_spectrum', 'fasta_proteins', 'data_paths', 'alkylation_alias_budget', 'label_format', 'alkylation_resolved_alias', 'alkylation_immonium_gate']) expect(HIDDEN_PARAMS).toContain(n)
+    for (const r of manifest.removed.filter((r) => !r.value)) expect([...RENDERED, ...HIDDEN_PARAMS]).not.toContain(r.name)
     expect(RENDERED).toContain('acquisition_check')
     expect(PARAM_BY_NAME.get('acquisition_check')?.choices).toEqual(['refuse', 'warn', 'off'])
     expect(RENDERED).toContain('recon_proteome')
-    expect(manifest.params.length).toBe(211) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget; F5: + recon_loc_detail; 1.18: + qc_psm_estimate; 1.17 silac: + label_format; wave 2026-12-02: + qc_psm_estimate_v2, qc_psm_calibration, qc_merge, qc_merge_out, qc_merge_tsv, qc_read; F5 follow-ups: + recon_loc_neutral_loss; #151: + extension_da_stop; alkylation phase 2: + alkylation_resolved_alias, alkylation_immonium_gate; 1.20.1 (G14): + params_out
+    expect(manifest.params.length).toBe(189) // 1.15.5: 185 + shortlist_defaults, tolerance_by_analyzer, fragment_tolerance_itms; 1.16: + terminus, subsume_tags, fasta_proteins, data_paths; feedback 422372a2: + recon_proteome; gaps-da: + gaps_da; 1.17: + census_mirror_check; gap-groups: + gap_groups; wave 2026-12-02: + alkylation_alias_budget; F5: + recon_loc_detail; 1.18: + qc_psm_estimate; 1.17 silac: + label_format; wave 2026-12-02: + qc_psm_estimate_v2, qc_psm_calibration, qc_merge, qc_merge_out, qc_merge_tsv, qc_read; F5 follow-ups: + recon_loc_neutral_loss; #151: + extension_da_stop; alkylation phase 2: + alkylation_resolved_alias, alkylation_immonium_gate; 1.20.1 (G14): + params_out; 1.21: - 22 removed (data/cli/removed-options.tsv)
   })
-  it('renders or hides every parameter of the manifest once (mzpeak_read_memory hidden)', () => {
+  it('renders or hides every parameter of the manifest once', () => {
     // In addition to the pinned counts above: every manifest parameter is
     // placed exactly once.
     expect(RENDERED.length + HIDDEN_PARAMS.length).toBe(manifest.params.length)
     expect(new Set([...RENDERED, ...HIDDEN_PARAMS]).size).toBe(manifest.params.length)
-    expect(HIDDEN_PARAMS).toContain('mzpeak_read_memory')
   })
   it('tag_lengths reaches the UI as an int list with min 1', () => {
     const p = PARAM_BY_NAME.get('tag_lengths')

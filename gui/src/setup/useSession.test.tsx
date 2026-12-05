@@ -10,6 +10,8 @@ import { initialValues, useSession } from './useSession'
 import { PARAM_BY_NAME, recipeOn } from '../paramLayout'
 import { installMockBridge } from '../testing/mockBridge'
 import { TASKS, startValues } from './tasks'
+import settings1200 from '../fixtures/settings/settings-1.20.0.json'
+import history1200 from '../fixtures/settings/history-1.20.0.jsonl?raw'
 
 describe('useSession', () => {
   it('starts from the CLI defaults, straight from the manifest', () => {
@@ -38,6 +40,32 @@ describe('useSession', () => {
     expect(result.current.values['tag_length']).toBe('5')
     expect(result.current.values['digest_out']).toBe('/d/b.digest.tsv')
     expect(result.current.lastUsedDiff).toEqual([])
+  })
+
+  it('settings of 1.20 (golden): last-used values, a preset and a History run come with their removed options mapped and one line', async () => {
+    const mock = installMockBridge()
+    mock.settings = JSON.parse(JSON.stringify(settings1200))
+    const { result } = renderHook(() => useSession())
+    await waitFor(() => expect(result.current.lastUsed).not.toBeNull())
+    expect(result.current.removedNote).toBeNull()
+    act(() => result.current.applyLastUsed())
+    expect(result.current.values['pick_profile']).toBe('legacy')
+    expect(result.current.values['tag_length']).toBe('5')
+    expect(result.current.values).not.toHaveProperty('pick_unknown_type')
+    // A last-used record holds every option, the removed ones at their old defaults too: those go without a word.
+    expect(result.current.removedNote).toBe('Settings from an older FASTag: dropped (removed in 1.21): -pick_profile auto, -pick_unknown_type.')
+    await act(async () => result.current.applyPreset('Lab default'))
+    expect(result.current.values['tag_length']).toBe('6')
+    expect(result.current.removedNote).toBe('Settings from an older FASTag: dropped (removed in 1.21): -label_discovery_depth, -label_discovery_out, -pick_profile auto.')
+    act(() => result.current.dismissRemoved())
+    expect(result.current.removedNote).toBeNull()
+    const rec = JSON.parse(history1200.trim())
+    act(() => void result.current.takeRun(rec.input, '/d/run01.tags.tsv', rec.params, rec.workflow, rec.appVersion))
+    expect(result.current.values['fragment_tolerance']).toBe('0.02')
+    expect(result.current.removedNote).toBe('Settings from an older FASTag: dropped (removed in 1.21): -ion_series_photo, -label_discovery_out, -pick_profile auto, -pick_unknown_type.')
+    // A form replaced again forgets it.
+    act(() => result.current.chooseTask('species'))
+    expect(result.current.removedNote).toBeNull()
   })
 
   it('applies last-used MSFragger/trypsin values as they ran, and Undo puts the form back (round 10)', async () => {

@@ -135,15 +135,21 @@ pub fn migrate_doc(s: &Settings) -> Map<String, Value> {
     doc
 }
 
-/// A preset as the renderer stored it: a v2 {v, base, diff} with its diff
-/// sanitized, or (from an older renderer) a flat record, kept as it is.
+/// A preset as the renderer stored it: a v2 {v, base, diff, appVersion}
+/// with its diff sanitized, or (from an older renderer) a flat record, kept
+/// as it is. appVersion, the app that saved it (absent before 1.21), lets a
+/// later app map the options it removed (setup/removedOptions.ts).
 fn sanitize_preset(v: Value) -> Option<Value> {
     let Value::Object(m) = v else { return None };
     let m = sanitize_map(&m);
     if m.get("v").and_then(|x| x.as_u64()) == Some(2) {
         let base = m.get("base").and_then(|b| b.as_str()).unwrap_or("defaults").to_string();
         let diff = m.get("diff").and_then(|d| d.as_object()).map(sanitize_map).unwrap_or_default();
-        return Some(serde_json::json!({ "v": 2, "base": base, "diff": diff }));
+        let mut p = serde_json::json!({ "v": 2, "base": base, "diff": diff });
+        if let Some(a) = m.get("appVersion").and_then(|a| a.as_str()) {
+            p["appVersion"] = Value::String(a.to_string());
+        }
+        return Some(p);
     }
     Some(Value::Object(m))
 }
@@ -830,5 +836,13 @@ mod tests {
     fn a_flat_preset_from_an_older_renderer_is_kept_as_it_is() {
         assert_eq!(sanitize_preset(serde_json::json!({"tag_length": "4", "prototype": 1})), Some(serde_json::json!({"tag_length": "4"})));
         assert_eq!(sanitize_preset(serde_json::json!("x")), None);
+    }
+
+    #[test]
+    fn a_preset_keeps_the_version_of_the_app_that_saved_it() {
+        let p = serde_json::json!({"v": 2, "base": "defaults", "diff": {"tag_length": "4"}, "appVersion": "1.21.0", "other": 1});
+        assert_eq!(sanitize_preset(p), Some(serde_json::json!({"v": 2, "base": "defaults", "diff": {"tag_length": "4"}, "appVersion": "1.21.0"})));
+        let old = serde_json::json!({"v": 2, "base": "defaults", "diff": {}});
+        assert_eq!(sanitize_preset(old.clone()), Some(old));
     }
 }

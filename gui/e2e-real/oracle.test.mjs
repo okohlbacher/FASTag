@@ -32,13 +32,13 @@ test('every file product of Outputs & run (setup/products.ts) has a view', () =>
 })
 
 test('expectedViews: idXML/mzid identifications are file rows, mzTab a table; the ranking stands for the census table', () => {
-  const v = expectedViews({ out: '/r/a.tags.tsv', recon_id_out: '/r/a.recon.idXML', census_out: '/r/a.census.tsv', census_sorted_out: '/r/a.cs.tsv', label_discovery_out: '/r/x' })
+  const v = expectedViews({ out: '/r/a.tags.tsv', recon_id_out: '/r/a.recon.idXML', census_out: '/r/a.census.tsv', census_sorted_out: '/r/a.cs.tsv', qc_merge_out: '/r/x' })
   const by = Object.fromEntries(v.map((e) => [e.param, e]))
   assert.equal(by.recon_id_out.file, true)
   assert.equal(by.recon_id_out.segment, undefined)
   assert.equal(by.census_out, undefined)
   assert.equal(by.census_sorted_out.tab, 'triage')
-  assert.equal(by.label_discovery_out, undefined)
+  assert.equal(by.qc_merge_out, undefined)
   const m = expectedViews({ recon_id_out: '/r/a.recon.mzTab' })
   assert.equal(m[0].segment, 'Identifications (mzTab)')
   assert.equal(expectedViews({ some_new_out: '/r/x.tsv' })[0].unknown, true)

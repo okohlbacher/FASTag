@@ -24,8 +24,10 @@ import { DB_CHOICE_NOTE, PRODUCTS, dbChoiceOf, fileName, hasDatabase, renameSear
 import { defaultSpeciesOut, dirName, rebaseOutputs, stripExt } from '../app/paths'
 import { cliText, sameValue } from '../app/format'
 import { focusLater } from '../app/focus'
-import { DEFAULTS, LAST_WORKFLOW, baseOf, baseValues, originText, runValues, startValues, taskById, taskOf, type Origin, type TaskId } from './tasks'
-import { applyPreset as presetValues, diffNames, droppedPaths, normalizePreset, presetDiff } from './presetDiff'
+import { DEFAULTS, LAST_APP_VERSION, LAST_WORKFLOW, baseOf, baseValues, originText, runValues, startValues, taskById, taskOf, type Origin, type TaskId } from './tasks'
+import { applyPreset as presetValues, diffNames, droppedPaths, normalizePreset, presetDiff, readPreset } from './presetDiff'
+import { mapRemoved, removedSummary } from './removedOptions'
+import { APP_VERSION } from '../releaseAssets'
 import { carryInputs, carriedText, missingInputs, setOf, type Step } from './inputs'
 import { settingText } from './plan'
 import { importReport, iniToValues, parseIni, parsePresetFile, presetFileText } from './iniImport'
@@ -123,6 +125,9 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setStep(n)
   }
   const [carried, setCarried] = useState<CarryNote | null>(null)
+  // What became of the removed options of settings of an older FASTag the
+  // form was just given (removedOptions.ts): one line, gone with the form.
+  const [removedNote, setRemovedNote] = useState<string | null>(null)
   // Where the form's values came from, and the values that origin gives
   // (before reports are moved beside the input): the footer's diff is the
   // form against these.
@@ -163,6 +168,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // The parameters of the last session's run (D6): offered with "Apply
   // last-used (n)", never applied on their own. null once applied.
   const [lastUsed, setLastUsed] = useState<Record<string, ParamValue> | null>(null)
+  // What mapping its removed options changed (said when it is applied).
+  const lastUsedRemoved = useRef('')
   // The workflow those values ran in, when the run recorded one.
   const [lastWorkflow, setLastWorkflow] = useState<TaskId | null>(null)
   const [taxdbK, setTaxdbK] = useState<number | null>(null)
@@ -182,8 +189,12 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       // The last session's parameters are an offer (D6): a fresh start runs
       // with FASTag's defaults unless "Continue last run" is clicked. Only
       // parameters the form renders count; in/out paths are never stored.
+      // Those of an older FASTag are mapped first (removedOptions.ts).
       if (st.lastUsed) {
-        const known = Object.entries(st.lastUsed).filter(([n]) => RENDERED.includes(n)) as [string, ParamValue][]
+        const from = st.lastUsed[LAST_APP_VERSION]
+        const m = mapRemoved(st.lastUsed, typeof from === 'string' ? from : null)
+        lastUsedRemoved.current = removedSummary(m.changes)
+        const known = Object.entries(m.values).filter(([n]) => RENDERED.includes(n)) as [string, ParamValue][]
         if (known.length) setLastUsed(Object.fromEntries(known))
         const wf = st.lastUsed[LAST_WORKFLOW]
         if (typeof wf === 'string' && taskById(wf)) setLastWorkflow(taskById(wf)!.id)
@@ -233,6 +244,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     replaceForm(o, ov, fillRecipe(merged, new Set(Object.keys(lu))), true)
     setTaskConfirmed(true)
     if (lastWorkflow) setTile(lastWorkflow)
+    setRemovedNote(lastUsedRemoved.current || null)
     setLastUsed(null)
     focusLater(() => presetRef.current)
   }
@@ -267,6 +279,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setPresetError(null)
     // An import's report and its Undo belong to the form it replaced (round 2).
     setImportNote(null)
+    setRemovedNote(null)
     const c = carryInputs(values, v, taskOf(o) ?? null, originValues, common)
     // Said when something was kept, dropped or replaced, or when Undo can
     // bring back an earlier form.
@@ -299,6 +312,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setUndoSnapshot(null)
     setCarried(null)
     setImportNote(null)
+    setRemovedNote(null)
   }
   // The task already chosen keeps the form as it is, edits and all.
   function chooseTask(id: TaskId): void {
@@ -316,6 +330,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     const c = carryInputs(values, originValues, taskOf(origin) ?? null, originValues, false)
     setCarried(null)
     setImportNote(null)
+    setRemovedNote(null)
     replaceValues(beside(c.values))
     setUndoSnapshot(null)
   }
@@ -342,8 +357,10 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // A v1 preset is the full record of the form's values, a v2 one a diff
     // over its base (presetDiff.ts); either way its report paths go beside
     // the current tags output, or this run overwrites that sample's reports.
-    const p = normalizePreset(st.presets[name])
-    if (!p) return
+    // A preset of an older FASTag comes with its removed options mapped.
+    const read = readPreset(st.presets[name])
+    if (!read) return
+    const p = read.preset
     // A recipe field the preset does not store ran at the recipe's value.
     // Its engine names the configuration file it does not store
     // (database-8: a Comet preset writes .params, as choosing Comet does).
@@ -351,6 +368,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     if ('search_engine' in p.diff && !('search_config_out' in p.diff)) pv = renameSearchConfig(pv, p.diff['search_engine'])
     const pf = fillRecipe(pv, new Set(Object.keys(p.diff)))
     replaceForm({ kind: 'preset', name, base: p.base }, pf, pf, always)
+    setRemovedNote(removedSummary(read.changes) || null)
     setTaskConfirmed(true)
     const t = taskOf({ kind: 'preset', name, base: p.base })
     if (t) setTile(t.id)
@@ -390,7 +408,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       const names = await refreshPresets()
       let name = p.name
       for (let k = 1; names.includes(name); k++) name = `${p.name} (imported${k > 1 ? ` ${k}` : ''})`
-      const saved = await window.fastag.savePreset(name, p.preset as unknown as Record<string, unknown>)
+      // Saved as this app reads it: its removed options are mapped now.
+      const saved = await window.fastag.savePreset(name, { ...p.preset, appVersion: APP_VERSION } as unknown as Record<string, unknown>)
       await refreshPresets()
       if (!saved) {
         setImportNote({ file, taken: '', notTaken: [], error: `the preset “${name}” could not be saved: the settings file cannot be written` })
@@ -400,7 +419,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       setImportNote({
         file,
         taken: `${file}: saved as the preset “${name}” and loaded.`,
-        notTaken: p.dropped.length ? [`Not taken, unknown to this FASTag or refused: ${p.dropped.join(', ')}.`] : []
+        notTaken: [...(p.removed ? [p.removed] : []), ...(p.dropped.length ? [`Not taken, unknown to this FASTag or refused: ${p.dropped.join(', ')}.`] : [])]
       })
       return
     }
@@ -430,6 +449,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setRevealed(new Set())
     setTaskConfirmed(true)
     setImportNote({ file, taken: rep.taken, notTaken: rep.notTaken })
+    setRemovedNote(null)
   }
   // Export preset… (B-2): the preset the form started from, as a file to
   // share or take to another computer.
@@ -468,7 +488,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // the recipe's).
     if (recipeOn(values)) for (const n of RECIPE_FIELDS) diff[n] = values[n]
     setPresetError(null)
-    const saved = await window.fastag.savePreset(name, { v: 2, base: presetBase, diff })
+    const saved = await window.fastag.savePreset(name, { v: 2, base: presetBase, diff, appVersion: APP_VERSION })
     await refreshPresets()
     if (!saved) {
       // Nothing was stored: the form keeps its origin and the name input
@@ -541,11 +561,15 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // landing tab and views. A record without one (before 1.15.4) is over
   // FASTag's defaults and stays unlabelled. Returns the Undo, which puts
   // the form, its origin and base back as they were.
-  function takeRun(runInput: string, runOut: string, params: Record<string, unknown>, workflow?: string | null): () => void {
+  /// @p appVersion: the app that recorded the run (absent before 1.21): the
+  /// removed options of an older one are mapped (removedOptions.ts).
+  function takeRun(runInput: string, runOut: string, recorded: Record<string, unknown>, workflow?: string | null, appVersion?: string | null): () => void {
     const before = { input, out, values, origin, originValues, edited: new Set(edited.current), dbNone, dbFilterOk }
     const task = workflow ? taskById(workflow) : undefined
     const o: Origin = task ? { kind: 'builtin', id: task.id } : DEFAULTS
     const ov = startValues(baseOf(o), runOut)
+    const m = mapRemoved(recorded, appVersion)
+    const params = m.values
     const v = valuesOfParams(params)
     // A workflow whose database reports wait for a database (Mass-shift
     // survey, dbOptional) ran them off when it had none: they come back
@@ -558,6 +582,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setOrigin(o)
     setOriginValues(ov)
     setImportNote(null)
+    setRemovedNote(removedSummary(m.changes) || null)
     // A recipe field the run did not send ran at the recipe's value.
     replaceValues(fillRecipe(v, new Set(Object.keys(params))))
     // That run chose no database: None again, so its settings run as it did.
@@ -653,6 +678,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // Reset… (RunBar): every parameter to FASTag's default.
     reset: (): void => {
       setImportNote(null)
+      setRemovedNote(null)
       setOrigin(DEFAULTS)
       setOriginValues(initialValues())
       replaceValues(initialValues())
@@ -663,6 +689,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     exportPreset,
     importNote,
     dismissImport: (): void => setImportNote(null),
+    removedNote,
+    dismissRemoved: (): void => setRemovedNote(null),
     applyFix: (v: Record<string, ParamValue>): void => setValues((cur) => ({ ...cur, ...v })),
     openGroups,
     setOpenGroups,

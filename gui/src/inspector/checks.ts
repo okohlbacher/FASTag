@@ -241,7 +241,7 @@ export function missingDataChecks(values: Record<string, ParamValue>, data: Data
 }
 
 /// ETD/ECD spectra are read as b/y ions, so their tags are unreliable:
-/// under the ion series by (the default; ax, removed, reads by too), or
+/// under the ion series by (the default), or
 /// under auto on an input without activation metadata (MGF and mzPeak are
 /// read as b/y). Under cz, or auto on mzML, the CLI reads them as c/z.
 export function electronReadAsBy(ionSeries: unknown, input: string): boolean {

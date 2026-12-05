@@ -325,6 +325,9 @@ export const TILE_ORDER: readonly TaskId[] = ['export-tags', 'characterize', 'sp
 /// The key of the last-used values that names the workflow they ran in
 /// (not a parameter: the form renders no such field).
 export const LAST_WORKFLOW = 'workflow'
+/// The key of the last-used values that names the app version that saved
+/// them (absent: before 1.21; removedOptions.ts maps older ones).
+export const LAST_APP_VERSION = 'appVersion'
 
 /// Workflow ids of earlier versions, as saved presets name them: Batch QC is
 /// Characterize in Batch mode, Open results is navigation now.

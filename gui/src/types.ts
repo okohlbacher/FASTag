@@ -232,6 +232,9 @@ export interface RunRecord {
   // The input check's answer on its input as the run started (#172, owner
   // decision 18); absent in older records and when the check gave none.
   inputCheck?: InputCheck | null
+  // The app version that recorded it (history.rs RunRecord.app_version);
+  // absent in records before 1.21.
+  appVersion?: string | null
 }
 
 // The input check's (-probe_input) count of the MS2 spectrum types of a
@@ -497,6 +500,8 @@ export interface FastagApi extends FeedbackApi {
   historyDelete: (id: string) => Promise<boolean>
   // What a Re-run of the record starts: the `run` parameters it was started
   // with ({ in, out, params }); rejects for a record without them.
+  // The run call of a Re-run, its removed options mapped; removedNote: the
+  // line that says what that changed (history.rs rerun_params), if anything.
   historyRerun: (id: string) => Promise<Record<string, unknown>>
   // Files unfinished runs left (sweep.rs): <output>.part, <output>.incomplete
   // and the outputs of a run the app did not see end. Offered at startup;

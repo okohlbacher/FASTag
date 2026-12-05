@@ -390,10 +390,6 @@ mod tests {
     fn every_output_option_has_a_field() {
         let mut r = ResolvedOutputs::default();
         for o in crate::outputs::output_options() {
-            // Removed in 1.14 (hidden in the GUI, read by the CLI as nothing).
-            if o == "label_discovery_out" || o == "search_shifts_out" {
-                continue;
-            }
             // 1.18: the outputs of the command-line mode -qc_merge, which tags nothing: a run of the app never
             // writes them, so Results has nothing of theirs to reveal (hidden in the GUI, paramUi.ts).
             if o == "qc_merge_out" || o == "qc_merge_tsv" {
