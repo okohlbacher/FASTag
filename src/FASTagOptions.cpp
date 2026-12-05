@@ -254,8 +254,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setValidFormats_("recon_out", ListUtils::create<std::string>("tsv"));
   // Feedback 422372a2 / 1.21 (C6): also a shipped proteome by its name, so a
   // mass-shift survey of a common organism needs no FASTA of one's own
-  // (-recon_proteome until 1.20). The name is read as a name only when no
-  // file of that name exists (reconShipped_()).
+  // (-recon_proteome until 1.20). A file of that name in the working
+  // directory is refused as ambiguous (main_; ./human names the file).
   registerInputFile_("recon_fasta", "<file>", "",
                      "Protein database for -recon_out, or the name of a shipped proteome for -recon_out: human, "
                      "mouse, yeast or ecoli (the UniProt reference proteomes of share/FASTag/alkylation; tags place "

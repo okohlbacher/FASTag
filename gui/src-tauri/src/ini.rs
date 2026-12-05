@@ -662,15 +662,12 @@ mod tests {
             d
         }
 
-        /// The installed FASTag CLI: FASTAG_REAL_CLI, else FASTag on PATH.
-        /// None when there is none (the GUI CI job has only the stub).
+        /// The FASTag CLI of this source tree, named by FASTAG_REAL_CLI; None
+        /// without it (the GUI CI job has only the stub). Never one found on
+        /// PATH: an installed release (e.g. Homebrew's) is another version, and
+        /// the result would depend on what the machine has installed.
         fn real_cli() -> Option<PathBuf> {
-            if let Ok(p) = std::env::var("FASTAG_REAL_CLI") {
-                return Some(PathBuf::from(p)).filter(|p| p.exists());
-            }
-            let out = Command::new("sh").arg("-c").arg("command -v FASTag").output().ok()?;
-            let p = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            (!p.is_empty() && out.status.success()).then(|| PathBuf::from(p))
+            std::env::var("FASTAG_REAL_CLI").ok().map(PathBuf::from).filter(|p| p.exists())
         }
 
         // Decision 19: Export INI starts no CLI of another version; the
@@ -802,7 +799,7 @@ mod tests {
         #[test]
         fn export_ini_round_trip_with_the_real_cli() {
             let Some(cli) = real_cli() else {
-                eprintln!("Export INI round trip: no real FASTag CLI (FASTAG_REAL_CLI or PATH); covered by the stub test only");
+                eprintln!("Export INI round trip: FASTAG_REAL_CLI names no FASTag CLI; covered by the stub test only");
                 return;
             };
             eprintln!("Export INI round trip: real CLI {}", cli.display());

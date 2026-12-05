@@ -35,7 +35,8 @@
 #   bc_base ARGS...     ARGS (one word per line) for the baseline; returns 1, with the reason on stderr, when
 #                       ARGS give an option the baseline cannot take. A 1.21 spelling the baseline predates is
 #                       written in its 1.20 spelling first (bc_translate: -columns, -tag_length with several
-#                       lengths, -subsample, -complement_window, -recon_fasta <shipped name>)
+#                       lengths, -subsample, -complement_window, -recon_fasta <shipped name>; BC_RUN_DIR: the folder the
+#                       candidate runs in, default .)
 #   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
 #   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
 #                       the same into the array NAME; bc_base_into returns 1 when bc_base does
@@ -190,7 +191,10 @@ bc_translate() {
       -recon_fasta)
         v=${1-}; shift
         case $v in
-          human|mouse|yeast|ecoli) bc_lists "$BC_BASE_HELP" recon_proteome && ! [ -e "$v" ] && { out+=(-recon_proteome "$v"); continue; } ;;
+          # The candidate reads a shipped name relative to the folder it runs in (BC_RUN_DIR, default .); a file of
+          # that name there makes it refuse the value as ambiguous (exit 6), so it is left as given and the
+          # comparison fails loudly.
+          human|mouse|yeast|ecoli) bc_lists "$BC_BASE_HELP" recon_proteome && ! [ -e "${BC_RUN_DIR:-.}/$v" ] && { out+=(-recon_proteome "$v"); continue; } ;;
         esac
         out+=("$a" "$v") ;;
       *) out+=("$a") ;;

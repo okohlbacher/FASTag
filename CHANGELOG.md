@@ -73,8 +73,11 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   that same auto (1.20.1, G4).
 - `-columns <names>`: the extra tag TSV columns `terminus`, `proforma` and `res_conf`, written in that order
   whatever the order given.
-- `-recon_fasta` also takes the name of a shipped proteome, `human`, `mouse`, `yeast` or `ecoli` (read as a name only
-  when no file of that name exists); the shortlist hand-off outputs still need a FASTA file.
+- `-recon_fasta` also takes the name of a shipped proteome, `human`, `mouse`, `yeast` or `ecoli` (a file of that
+  name in the working directory is refused as ambiguous, exit 6: `./human` names the file); the shortlist hand-off
+  outputs still need a FASTA file.
+  **Breaking:** a 1.20 `-recon_fasta human` that read a file named `human` in the working directory now stops with
+  exit 6; give `-recon_fasta ./human`.
 
 ### Added
 
