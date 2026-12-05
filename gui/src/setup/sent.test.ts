@@ -130,16 +130,37 @@ describe('the parameters a run sends', () => {
     const loaded = fillRecipe(applyPreset({ v: 2, base: 'builtin:export-tags', diff }, ''), new Set(Object.keys(diff)))
     expect(loaded['shortlist_max_evalue']).toBe('0.1')
     expect(loaded['recon_min_length']).toBe('6')
-    // Loaded, its values are the origin: 0.1 goes, and so does the 6 the
-    // preset stores (the CLI's recipe value, now named).
-    const sent = sentValuesFrom(loaded, loaded)
+    // Loaded, its values are the origin: 0.1 goes; the 6 the preset stores
+    // is the recipe's and the workflow (Generate tags) sets none, so it is
+    // not named (kimi #249: a save and load changed the shortlist header).
+    const sent = sentValuesFrom(loaded, loaded, base)
     expect(sent['shortlist_max_evalue']).toBe('0.1')
-    expect(sent['recon_min_length']).toBe('6')
+    expect('recon_min_length' in sent).toBe(false)
     // A preset saved before the recipe fields were stored ran the recipe:
     // loaded over the workflow, an untouched field is not named.
     const old = fillRecipe(applyPreset({ v: 2, base: 'builtin:export-tags', diff: { shortlist_out: 'shortlist.tsv', search_config_out: 'search.params', search_engine: 'msfragger' } }, ''), new Set(['shortlist_out', 'search_config_out', 'search_engine']))
     expect(old['shortlist_max_evalue']).toBe('10')
     expect('shortlist_max_evalue' in sentValuesFrom(old, base)).toBe(false)
+  })
+
+  // kimi #249: saving and loading a preset does not change what a run sends.
+  it('a recipe run sends the same before a preset save and after its load (any engine)', () => {
+    for (const engine of ['sage', 'msfragger']) {
+      const base = baseValues('builtin:export-tags')
+      const shown = syncRecipe(base, { ...base, recon_fasta: '/d/h.fasta', shortlist_out: 'shortlist.tsv', search_engine: engine }, new Set(), base)
+      const before = sentValuesFrom(shown, base, base)
+      const diff = presetDiff(base, shown)
+      for (const n of RECIPE_FIELDS) diff[n] = shown[n]
+      const loaded = fillRecipe(applyPreset({ v: 2, base: 'builtin:export-tags', diff }, ''), new Set(Object.keys(diff)))
+      const after = sentValuesFrom(loaded, loaded, baseValues('builtin:export-tags'))
+      // A preset stores no input paths (the database is chosen again).
+      expect({ ...after, recon_fasta: '' }, engine).toEqual({ ...before, recon_fasta: '' })
+      for (const n of RECIPE_FIELDS) expect(n in after, `${engine} ${n}`).toBe(false)
+    }
+    // Over Database reduction the workflow's own recipe values still go.
+    const db = baseValues('builtin:db-reduction')
+    const sentDb = sentValuesFrom(db, { ...db, shortlist_max_evalue: '10' }, db)
+    expect([sentDb['recon_min_length'], sentDb['recon_missed_cleavages'], sentDb['shortlist_gapped']]).toEqual(['6', '2', true])
   })
 
   // 1.16.4: Database reduction sends E-value 100 (the metaproteome held-out

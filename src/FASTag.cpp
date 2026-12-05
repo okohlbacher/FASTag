@@ -447,6 +447,17 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // 1.14: removed options and values, after the seal (stderr only).
   warnRemoved_();
   // After the seal, so that a refusal, too, leaves stdout empty.
+  // 1.20.1 (G14, kimi #249): -params_out records a tagging run; a mode that
+  // tags nothing would drop it with exit 0.
+  if ((probe_mode || dump_mode || data_paths_mode || qc_read_mode || qc_merge_mode) &&
+      !getStringOption_("params_out").empty())
+  {
+    OPENMS_LOG_ERROR << "-params_out records the parameters of a tagging run; "
+                     << (probe_mode ? "-probe_input" : dump_mode ? "-dump_spectrum" : data_paths_mode ? "-data_paths"
+                         : qc_read_mode ? "-qc_read" : "-qc_merge")
+                     << " tags nothing. Leave out -params_out." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
   if (probe_mode && dump_mode)
   {
     OPENMS_LOG_ERROR << "-probe_input and -dump_spectrum are separate modes; give one of them." << std::endl;

@@ -78,6 +78,8 @@ export interface RunInputs {
   // The values the session started from (the workflow's): a field left at
   // the CLI default there and here is not named (paramLayout sentValues).
   originValues?: Record<string, ParamValue>
+  // The built-in workflow's values under the origin (paramLayout sentValues).
+  workflowValues?: Record<string, ParamValue>
 }
 
 /// @p p as the CLI reads it for the input @p inFile (fastag.rs file_arg): a
@@ -208,7 +210,7 @@ interface Selection {
 }
 
 export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
-  const { values, input, out, blocked, speciesOn, changedParams, originValues } = s
+  const { values, input, out, blocked, speciesOn, changedParams, originValues, workflowValues } = s
   const setTab = view.setTab
   const [state, dispatch] = useReducer(runReducer, undefined, createRunState)
   const active = activeJob(state)
@@ -419,7 +421,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   const runParams = (inFile: string, outFile: string, overrides?: Record<string, ParamValue>): Record<string, unknown> => ({
     in: inFile,
     out: outFile,
-    params: sentValues(toRun({ ...values, ...overrides }), originValues)
+    params: sentValues(toRun({ ...values, ...overrides }), originValues, workflowValues)
   })
 
   // A run call with the workflow it is started from, which the run record

@@ -295,7 +295,7 @@ function differsFromCli(name: string, value: unknown, values: Record<string, unk
 ///   lone unit would give the CLI's default value that unit).
 /// An empty ALWAYS_SENT value without a unit still goes: it asks for the
 /// CLI's default.
-export function sentValues<T>(values: Record<string, T>, base?: Record<string, unknown>): Record<string, T> {
+export function sentValues<T>(values: Record<string, T>, base?: Record<string, unknown>, workflow?: Record<string, unknown>): Record<string, T> {
   const set = (name: string, v: unknown): boolean =>
     isChanged(name, v) || (!!base && name in base && listText(base[name]) !== listText(v))
   // Under the shortlist recipe a recipe field shows the recipe's value
@@ -303,10 +303,14 @@ export function sentValues<T>(values: Record<string, T>, base?: Record<string, u
   // manifest default (0.1 is not the 10 the CLI would use).
   const recipe = recipeOn(values)
   // The workflow's own value of a recipe field (or of the switch the recipe
-  // forces on), which goes even when it equals the recipe's.
+  // forces on), which goes even when it equals the recipe's. @p workflow is
+  // the built-in workflow's values (baseValues of the origin's base), not
+  // @p base: a loaded preset's base holds the recipe values fillRecipe put
+  // in, which the CLI applied and which must stay unsent (kimi #249).
+  const wf = workflow ?? base
   const fromBase = (name: string, v: unknown): boolean =>
     recipe && (RECIPE_FIELDS.includes(name) || name === 'shortlist_gapped') &&
-    (base ? isChanged(name, base[name]) && listText(base[name]) === listText(v) : isChanged(name, v))
+    (wf ? isChanged(name, wf[name]) && listText(wf[name]) === listText(v) : isChanged(name, v))
   const out: Record<string, T> = {}
   for (const name of RENDERED) {
     if (UNIT_PARAMS.has(name)) continue

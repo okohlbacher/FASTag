@@ -43,18 +43,21 @@ run -in "$IN" -out "$TMP/g1.tsv" -qc_out "$TMP/cal.tsv" -qc_psm_calibration "$TM
 grep -q "qc_psm_calibration" "$TMP/stderr" || fail "G1: the refusal does not name -qc_psm_calibration"
 # Every registered input file (the removed 1.14 ones and the separate modes
 # aside) is a guard.input() of FASTag.cpp.
-inputs=$(grep -o 'registerInputFile\(List\)\?_("[a-z_0-9]*", "[^"]*", "[^"]*", [A-Z_]*' "$SRC/src/FASTagOptions.cpp" \
-         | grep -v 'REMOVED_HELP' | sed 's/.*_("\([a-z_0-9]*\)".*/\1/' | sort -u)
+# The removed ones, from the binary's own INI (their help says so).
+"$BIN" -write_ini "$TMP/all.ini" >/dev/null 2>&1 || fail "-write_ini failed"
+removed=$(grep 'Removed in 1.14' "$TMP/all.ini" | sed -E 's/.*name="([^"]*)".*/\1/')
+inputs=$(grep -oE 'registerInputFile(List)?_\("[a-z_0-9]+"' "$SRC/src/FASTagOptions.cpp" \
+         | sed -E 's/.*_\("([a-z_0-9]+)"/\1/' | sort -u | grep -vxF "$removed")
+[ "$(echo "$inputs" | wc -w)" -ge 12 ] || fail "G1: the source check found only $(echo "$inputs" | wc -w) input options"
+echo "$inputs" | grep -qx qc_psm_calibration || fail "G1: source check found no -qc_psm_calibration"
 awk '/FASTag::PathGuard guard;/{on=1} on{print} on&&/guard.check\(\)/{exit}' "$SRC/src/FASTag.cpp" >"$TMP/guard.cpp"
 [ -s "$TMP/guard.cpp" ] || fail "G1: no output-guard block found in FASTag.cpp"
 for opt in $inputs; do
   case "$opt" in probe_input|qc_read|qc_merge) continue ;; esac  # separate modes; -qc_merge guards its own
   grep -q "\"$opt\"" "$TMP/guard.cpp" || fail "G1: input -$opt is not in the output guard"
 done
-grep -q 'registerInputFile_("qc_psm_calibration"' "$SRC/src/FASTagOptions.cpp" || fail "G1: source check found no -qc_psm_calibration"
 
 # ---- G2 ----
-"$BIN" -write_ini "$TMP/all.ini" >/dev/null 2>&1 || fail "G2: -write_ini failed"
 doubles=$(grep 'type="double"' "$TMP/all.ini" | grep -v 'Removed in 1.14' | sed 's/.*name="\([^"]*\)".*/\1/')
 [ "$(echo "$doubles" | wc -w)" -ge 30 ] || fail "G2: only $(echo "$doubles" | wc -w) double options found in -write_ini"
 for opt in $doubles; do
@@ -63,7 +66,7 @@ for opt in $doubles; do
     rc=$?
     [ "$rc" = 6 ] || { fail "G2: -$opt $bad gave exit $rc, not 6"; continue; }
     # TOPPBase itself refuses inf above a maximum, naming the option in quotes.
-    grep -q -- "-$opt must be a finite number\|parameter '$opt'" "$TMP/stderr" \
+    grep -qE -- "-$opt must be a finite number|parameter '$opt'" "$TMP/stderr" \
       || fail "G2: -$opt $bad refused without naming it"
   done
 done
@@ -136,7 +139,15 @@ run -in "$IN" -out "$TMP/g14r.tsv" -recon_fasta "$DB" -shortlist_out "$TMP/g14r.
 run -ini "$TMP/g14r.ini" -out "$TMP/g14r2.tsv" -shortlist_out "$TMP/g14r2.sl.tsv" || fail "G14: recipe -ini run failed"
 cmp -s "$TMP/g14r.tsv" "$TMP/g14r2.tsv" || fail "G14: the recipe run's -ini repeat gave other tags (-tag_length 3 lost)"
 grep 'name="shortlist_defaults"' "$TMP/g14r.ini" | grep -q 'value="plain"' || fail "G14: recipe run's INI is not plain"
+# The shortlist rows too (its header lists the recipe's values as given in the repeat).
+cmp -s <(grep -v '^#' "$TMP/g14r.sl.tsv") <(grep -v '^#' "$TMP/g14r2.sl.tsv") || fail "G14: the repeat's shortlist rows differ"
 run -stream -params_out "$TMP/s.ini" </dev/null && fail "G14: -stream -params_out ran (exit 0)"
+for mode in "-probe_input $IN" "-data_paths"; do
+  # shellcheck disable=SC2086
+  run $mode -params_out "$TMP/m.ini" && fail "G14: $mode -params_out ran (exit 0)"
+  grep -q "params_out records the parameters of a tagging run" "$TMP/stderr" || fail "G14: $mode -params_out refused without the reason"
+  [ -e "$TMP/m.ini" ] && fail "G14: $mode wrote -params_out"
+done
 
 [ "$nfail" = 0 ] || { echo "cli_review_fixes_test: $nfail failures" >&2; exit 1; }
 echo "cli_review_fixes_test: passed"

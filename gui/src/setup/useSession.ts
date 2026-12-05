@@ -691,6 +691,9 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // The values the form started from, which a run's command line is
     // measured against (paramLayout sentValues).
     originValues,
+    // The built-in workflow's own values under the origin (a preset: its
+    // base): the recipe fields a workflow sets go even at the recipe's value.
+    workflowValues: baseValues(presetBase),
     presetBaseText: originText(presetBase === 'defaults' ? DEFAULTS : { kind: 'builtin', id: presetBase.slice('builtin:'.length) as TaskId }),
     // The input paths a preset saved now would leave out.
     droppedPaths: droppedPaths(baseValues(presetBase), values),

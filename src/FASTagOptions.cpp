@@ -1083,9 +1083,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerOutputFile_("params_out", "<file>", "",
                       "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): "
                       "every option's value, with the shortlist recipe's values filled in and -shortlist_defaults "
-                      "plain, so that -ini <file> repeats them. An INI cannot mark a value equal to the default as "
+                      "plain, so that -ini <file> repeats the run's results (its shortlist header then lists the "
+                      "recipe's values as given). An INI cannot mark a value equal to the default as "
                       "given: where FASTag decides by that (the automatic complement window, -shortlist_specificity "
-                      "with -shortlist_protease auto), give that option on the command line too", false, true);
+                      "with -shortlist_protease auto), give that option on the command line too. Not with -stream or "
+                      "the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
+                      false, true);
   setValidFormats_("params_out", ListUtils::create<std::string>("ini"));
   // 1.16 item 4: a one-to-one label join (src/CensusIds.h, exact mode).
   // 1.18: the PSM estimate (src/RunQC.h psmEstimate()), opt-in, TSV only.

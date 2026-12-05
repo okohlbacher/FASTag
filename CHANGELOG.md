@@ -19,7 +19,9 @@ NaN or inf in any floating-point option (G2), `-qc_out` naming the `-qc_psm_cali
   checked (exit 6, the option named).
 - **`-isotope_error` on ion-trap MS2 (G3).** Its high-resolution check read `-fragment_tolerance` only, so
   `-isotope_error 0 1` ran on ion-trap MS2 tagged at `-fragment_tolerance_itms` 0.5 Da. When the analyser probe finds
-  ion-trap MS2 the run is refused; give `-fragment_tolerance_itms` below 0.05 Da or `-tolerance_by_analyzer off`.
+  ion-trap MS2 the run is refused; give `-fragment_tolerance_itms` below 0.05 Da or `-tolerance_by_analyzer off`. (The
+  probe draws up to 4 x `-complement_probe` spectra over the run; a run whose few ion-trap MS2 it misses is not
+  refused.)
 - **An explicit `-complement_tolerance_unit auto` is the default's auto (G4).** It took the window measured at
   `-fragment_tolerance` for the ion-trap MS2 too (0.02 Da "given" instead of the measured 0.179 Da on the example file,
   6290 tags instead of 6028). The ion-trap window is now measured on the ion-trap probe, as at the defaults.
@@ -27,7 +29,8 @@ NaN or inf in any floating-point option (G2), `-qc_out` naming the `-qc_psm_cali
   the CLI applies it to every tryptic shortlist run (shortlist, reduced FASTA or configuration) with any engine.
   Settings now shows the values FASTag uses there (E-value 10, 1 spectrum per protein, shortest tag 6, 2 missed
   cleavages, gapped placements on), and the gapped-placements note no longer says to choose another engine. Every
-  workflow sends the same options as 1.20.0 at its defaults. Database reduction with MSFragger now also sends its
+  workflow sends the same options as 1.20.0 at its defaults (engine Sage), and saving and loading a preset does not
+  change what a run sends. Database reduction with MSFragger now also sends its
   recipe values (`-recon_min_length 6 -recon_missed_cleavages 2 -shortlist_gapped`), as it does with Sage and Comet:
   the results are the same, and the shortlist header's "shortlist recipe defaults" line lists only
   `-shortlist_max_evalue 10`.
@@ -47,8 +50,11 @@ NaN or inf in any floating-point option (G2), `-qc_out` naming the `-qc_psm_cali
   default does, and doc/SHORTLIST.md gives the example. The mechanism changes in 1.21 (`-preset`).
 - **`-params_out <file>` (new, opt-in; G14).** Writes the parameters a run used as an INI (TOPP ParamXML, with the
   FASTag version): every option's value, with the shortlist recipe's values filled in and `-shortlist_defaults
-  plain`, so that `-ini <file>` repeats the run. The tag table records no parameters and keeps its 1.20.0 bytes.
-  Refused with `-stream`. The app does not set it yet (it keeps its own History record).
+  plain`, so that `-ini <file>` repeats the run's results (the shortlist header then lists the recipe's values as
+  given). Where FASTag decides by whether an option equal to its default was given (the automatic complement window,
+  `-shortlist_specificity` under `-shortlist_protease auto`), give that option on the command line again. The tag
+  table records no parameters and keeps its 1.20.0 bytes. Refused with `-stream` and with the modes that tag
+  nothing. The app does not set it yet (it keeps its own History record).
 
 ## 1.20.0 (2026-12-05)
 
