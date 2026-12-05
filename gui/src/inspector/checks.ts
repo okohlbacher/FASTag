@@ -575,7 +575,12 @@ export function preStartChecks(o: {
 // The log lines of a run the inspector keeps (useRun): FASTag's own words
 // on the acquisition, the tolerance, the activation and the index.
 export const NOTE_LINE =
-  /^(Acquisition check: |FASTAG_REFUSED |No two peaks anywhere in this file|Electron activation: |Hybrid activation: |Collisional activation: |Ion series: \d+ electron-activated MS2 spectra were tagged as b\/y)|' is raw DIA[: ]|has no index, or one that no longer matches/
+  /^(Acquisition check: |FASTAG_REFUSED |No two peaks anywhere in this file|Electron activation: |Hybrid activation: |Collisional activation: |Ion series: \d+ electron-activated MS2 spectra were tagged as b\/y)|' is raw DIA[: ]|has no index, or one that no longer matches| is only read (for|with) [^;]+; it is ignored here\.$/
+
+/// The CLI's warning for an option the run gave but did not read (FASTag.cpp
+/// IgnoredOption table): shown after the run, not only in the log (1.21,
+/// cli-review PROPOSAL 7).
+export const IGNORED_LINE = / is only read (for|with) [^;]+; it is ignored here\.$/
 
 /// The CLI's activation warnings under Ion series auto and cz (IonSeries.h
 /// hybridAutoWarning, autoNoColumnWarning, collisionalCzWarning).
@@ -654,6 +659,16 @@ export function postRunChecks(o: {
     })
     if (detected && !detected.preset && lowres) detected.preset = IONTRAP.id
   }
+  const ignored = o.notes.filter((l) => IGNORED_LINE.test(l))
+  if (ignored.length)
+    checks.push({
+      id: 'ignored-options',
+      level: 'warn',
+      title: ignored.length === 1 ? 'A setting had no effect' : `${ignored.length} settings had no effect`,
+      detail: `FASTag did not read ${ignored.length === 1 ? 'it' : 'them'}: ${ignored.map((l) => l.replace(/^Warning: /, '')).join(' ')}`,
+      faq: 'faq-inspector',
+      source: "FASTag's log"
+    })
   const electron = o.notes.find((l) => l.startsWith('Electron activation: '))
   // The line names the counts per class (IonSeries.h byModeWarning):
   // electron and hybrid spectra are judged apart, as before the run.

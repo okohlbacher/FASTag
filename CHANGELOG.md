@@ -145,7 +145,11 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   1.20.1).
 - `-params_out` also names the shipped data files the run read for an option left empty (the taxonomy index and
   dumps, the species-call parameters), so the INI says which files those were and `-ini` reads the same ones. The app
-  sets `-params_out` on every run (owner decision Q28).
+  sets `-params_out` on every run (owner decision Q28): `<tags table>.params.ini` beside the tags table (with its
+  extension replaced), removed with the other outputs of a run that fails. `-params_out` is not listed in the
+  `-out_spectra` provenance (a side file, not a setting of the run).
+- The app shows the CLI's "is only read for ...; it is ignored here" warnings as a check after the run, not only in
+  the log. A test holds the app's help to the CLI's defaults (a switch said to be on or off by default).
 
 ### Fixed
 

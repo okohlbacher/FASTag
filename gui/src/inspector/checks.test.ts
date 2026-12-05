@@ -409,6 +409,17 @@ describe('Ecoli_MS2_small.mzML: the checks before and after the run agree', () =
     expect(r.detected).toMatchObject({ family: 'hybrid-ion-trap', preset: 'iontrap-cid' })
   })
 
+  // 1.21 (cli-review PROPOSAL 7): the CLI's no-effect warnings are a check after the run.
+  it('an option the run gave but FASTag did not read is said after the run', () => {
+    const line = '-glyco_min_fraction is only read for -glyco_out; it is ignored here.'
+    expect(NOTE_LINE.test(line)).toBe(true)
+    const r = postRunChecks({ reports: [], notes: [line] })
+    expect(ids(r.checks)).toEqual(['warn:ignored-options'])
+    expect(r.checks[0].title).toBe('A setting had no effect')
+    expect(r.checks[0].detail).toContain(line)
+    expect(postRunChecks({ reports: [], notes: [] }).checks).toEqual([])
+  })
+
   it('after a run with the species report: the re-run leaves it out and says why', () => {
     const r = postRunChecks({ reports: [rep(ecoliDigest, '/d/e.digest.tsv')], notes: notes(ecoliErr), species: true })
     const flag = r.checks[0]
