@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.20.1 (2026-12-05)
+## Unreleased
 
 1.21.0: the CLI simplification (owner decisions of 2026-12-05, output/cli-review DECISIONS.md). Removed and renamed
 options are gone, with no compatibility layer: a removed name or value on the command line or in an `-ini` file
