@@ -3743,13 +3743,6 @@
    ]
   },
   {
-   "id": "CLI-M-21",
-   "title": "Isobaric reporter filters (-tmt_pseudo_filter, -tmt_reporter_filter; removed in 1.21, the library code only)",
-   "tests": [
-    "ctest:tmt_pseudo_test"
-   ]
-  },
-  {
    "id": "CLI-M-22",
    "title": "Species presence call (-species_call decoy/explain)",
    "tests": [
@@ -4469,11 +4462,6 @@
     "ctest:complement_cli_test",
     "ctest:complement_tol_cli_test"
    ]
-  },
-  {
-   "id": "CLI-P-isobaric",
-   "title": "Isobaric reporters: tmt_pseudo_filter, tmt_reporter_filter (removed in 1.21)",
-   "tests": []
   },
   {
    "id": "CLI-P-modifications",

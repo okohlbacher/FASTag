@@ -134,33 +134,18 @@ in the source, index 9 without a charge state. 64-bit m/z, 32-bit intensity,
 indexedmzML with an exact index. sha256
 `673eff96641ceb6a56b419385f73b6065cd75df25c729032a7cb18b9e62ca0db`.
 
-`label_1.11.0_Ecoli_MS2_small_Da.tsv` — the `-label_out` report of the FASTag
-1.11.0 release binary (78390cd, node data
-`/ceph/ibmi/abi/oliver/opt/fastag-1.11.0/FASTag/FASTag`) on
-`Ecoli_MS2_small.mzML` with `-tag_length 4 -fragment_tolerance 0.5
--fragment_tolerance_unit Da -threads 2`. `test/digest_cli_test.sh` checks that
-the rows before the 1.12 `label_call` rows are these, the `run version` row
-aside. sha256
-`7be84af167c367b58732a9503f89328a2a790185dc4d1c660363bfb66525dff6`. Derived from
-the OpenMS example, so BSD-3-Clause as well.
-
 `label_1.12.0_Ecoli_MS2_small_ppm.tsv` — the `-label_out` report of the FASTag
 1.12.0 release candidate a117801 (FASTag.bin sha256 `c4c2ad67...`, node data
 `/scratch/kohlbach/fastag-heldout-1.12/rc-a117801/opt/FASTag`) on
 `Ecoli_MS2_small.mzML` with `-tag_length 4 -threads 2` (20 ppm): 0 C-terminal
 tag ends, so `label_call` is `no_call few_tags`. `test/digest_cli_test.sh`
-checks that the default (`-label_call_min_tags 175`, 1.13) writes it byte for byte, the
+checks that the default writes it byte for byte, the
 `run version` row aside. sha256
 `8b3c5fa97ddc22fddf26daa61e785c95ed42467838ea4abbf4e58f57c27b104f`. Derived
 from the OpenMS example, so BSD-3-Clause as well.
 
-`digest_1.11.0_Ecoli_MS2_small_Da.tsv` — the `-digest_out` report of the same
-FASTag 1.11.0 run (same binary, input and options, written together with the
-label report above, whose sha256 it reproduced). `test/digest_cli_test.sh`
-checks that `-digest_out` at the 1.12 defaults, the chemistry v2 options
-(#3c-#3f) included, writes these rows, the `run version` row aside. sha256
-`f9e49767ca4a51f1369ea2c3ad6d9c7f45d5baca9c69f7527fd08715972a7eb7`. Derived from
-the OpenMS example, so BSD-3-Clause as well.
+(The 1.11.0 `-label_out`/`-digest_out` references at 0.5 Da were removed in 1.21: 1.11 tagged gaps at a Da
+tolerance, which no 1.21 option restores.)
 
 `Ecoli_shortlist.fasta`, `chymo_insilico.mgf` — the #5 shortlist fixtures
 (FASTag 1.12), written by `make_shortlist_fixtures.py` (standard library,

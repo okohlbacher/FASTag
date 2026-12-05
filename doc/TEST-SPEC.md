@@ -115,7 +115,6 @@ reference for its GUI run (7.4). The auxiliary modes are `-probe_input`,
 | CLI-M-18 | Spectra with tags (-out_spectra mzML / mzPeak) |
 | CLI-M-19 | Subsampling (-subsample_fraction/-subsample_spectra/-subsample_seed) |
 | CLI-M-20 | Ion series c/z, a/x, hybrid (ETD, EThcD) |
-| CLI-M-21 | Isobaric reporter filters (-tmt_pseudo_filter, -tmt_reporter_filter) |
 | CLI-M-22 | Species presence call (-species_call decoy/explain) |
 | CLI-M-23 | Resident stream mode (-stream) |
 
@@ -239,7 +238,6 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-P-peaks | Peaks: no_deisotope, max_peaks, peaks_per_window, pick_profile |
 | CLI-P-charge | Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, charge_infer_margin, isotope_error |
 | CLI-P-complement | Complement pairs: complement_* |
-| CLI-P-isobaric | Isobaric reporters: tmt_pseudo_filter, tmt_reporter_filter |
 | CLI-P-modifications | Modifications: variable_modifications |
 
 ### 4.5 Errors and refusals
