@@ -178,7 +178,7 @@ cases:
   - id: cli.w3.localize
     covers: [CLI-M-03, CLI-P-placement-advanced]
     in: ecoli-mzml
-    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_localize, -delta_out, run.delta.tsv, -delta_loc_model, count, -extension, "3"]
+    args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_localize, -delta_out, run.delta.tsv, -delta_loc_model, unique, -extension, "3"]
     outputs: {run.recon.tsv: {contract: table, table: recon}}
   - id: cli.w4.species
     covers: [CLI-M-05, CLI-OUT-16]
@@ -304,11 +304,11 @@ cases:
     tier: fast
     replay: export-tags
     in: ecoli-mzml
-    args: [-check_header_charge, warn, -check_header_out, run.check_header.tsv, -alkylation_tags_out, run.alkylation_tags.tsv, -out_spectra, run.spectra.mzML]
+    args: [-check_header_charge, warn, -check_header_out, run.check_header.tsv, -alkylation_out, run.alkylation.tsv, -out_spectra, run.spectra.mzML]
     outputs:
       run.tags.tsv: {contract: tags, param: out}
       run.check_header.tsv: {contract: table, table: check_header, param: check_header_out}
-      run.alkylation_tags.tsv: {contract: longform, param: alkylation_tags_out}
+      run.alkylation.tsv: {contract: longform, param: alkylation_out}
       run.spectra.mzML: {contract: mzml, param: out_spectra}
     invariants:
       - {check: rows_equal_ms2, file: run.check_header.tsv}
@@ -345,11 +345,7 @@ cases:
     in: ecoli-mzml
     args: [-ion_series, auto, -ion_series_hybrid, both]
     outputs: {run.tags.tsv: {contract: tags}}
-  - id: cli.m.tmt-filters
-    covers: [CLI-M-21]
-    in: ecoli-mzml
-    args: [-tmt_pseudo_filter, auto, -tmt_reporter_filter]
-    outputs: {run.tags.tsv: {contract: tags}}
+  # (1.21: -tmt_pseudo_filter and -tmt_reporter_filter were removed, and with them cli.m.tmt-filters.)
   - id: cli.m.profile
     covers: [CLI-IN-14]
     in: profile-ms2
@@ -756,11 +752,10 @@ generators:
       cap: {all: {args: [-max_tags, "0"]}, top5: {args: [-max_tags, "5"]}, top50: {}}
       ev: {ev20: {}, ev1: {args: [-max_evalue, "1"]}, ev0: {args: [-max_evalue, "0"]}}
       deiso: {deiso: {}, nodeiso: {args: [-no_deisotope]}}
-      uc: {assume2: {args: [-unknown_charge, assume2]}, infer: {args: [-unknown_charge, infer]}, enum: {args: [-unknown_charge, enumerate]}}
+      uc: {assume2: {args: [-unknown_charge, assume2]}, enum: {args: [-unknown_charge, enumerate]}}
       orient: {both: {args: [-orientation, both]}, fwd: {args: [-orientation, forward]}}
       subs: {subon: {args: [-subsume_tags, "on"]}, suboff: {args: [-subsume_tags, "off"]}}
-      compl: {same: {args: [-complement_rule, same_charge]}, prec: {args: [-complement_rule, precursor]}, both: {args: [-complement_rule, both]}}
-      div: {plain: {}, diverse: {args: [-diversity]}}
+      # (1.21: the factors -complement_rule and -diversity and the level -unknown_charge infer were removed.)
   # Pairwise over the reports a run can add (doc 5.3): each report on or off,
   # so every two reports occur together and apart. The tags table and each
   # report written must meet their contracts, whatever else is on.
@@ -818,17 +813,13 @@ generators:
       outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}
     factors:
       opt:
-        massgap-window: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -massgap_out, run.massgap.tsv, -massgap_window, "0.05", -massgap_window_da, "0.3"], outputs: {run.massgap.tsv: {contract: longform}}, covers: [CLI-P-mass-gap]}
-        massgap-peaks: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -massgap_out, run.massgap.tsv, -massgap_min_bin, "1", -massgap_min_share, "0.001", -massgap_min_spectra, "1", -massgap_top, "10", -massgap_max_mods, "2"], outputs: {run.massgap.tsv: {contract: longform}}, covers: [CLI-P-mass-gap]}
-        massgap-silac: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -massgap_out, run.massgap.tsv, -massgap_silac_min, "1", -massgap_silac_share, "0.01"], outputs: {run.massgap.tsv: {contract: longform}}, covers: [CLI-P-mass-gap]}
-        recon-sub: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -recon_sub_tolerance, "0.02", -recon_sub_tolerance_unit, Da], outputs: {run.recon.tsv: {contract: table, table: recon}}, covers: [CLI-P-placement-advanced]}
-        delta-isobar: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_isobar_tolerance, "0.01"], outputs: {run.delta.tsv: {contract: table, table: delta}}, covers: [CLI-P-mass-shift-advanced]}
+        # (1.21: massgap-window, massgap-peaks, massgap-silac, recon-sub, delta-isobar and digest-background set
+        # options that are constants since 1.21; they were removed.)
         glyco-min: {args: [-glyco, -glyco_min_fraction, "0.01"], outputs: {run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}], covers: [CLI-P-glyco]}
-        digest-background: {args: [-digest_out, run.digest.tsv, -digest_background_share, "0.2"], outputs: {run.digest.tsv: {contract: longform}}, covers: [CLI-P-digest]}
         itms-tolerance: {args: [-tolerance_by_analyzer, "on", -fragment_tolerance_itms, "0.3"], expect: {stderr: ['ion-trap MS2 (at|tagged at) 0\.3 Da']}, covers: [CLI-P-tolerance-by-analyzer]}
         decoy-affix: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -shortlist_decoy_affix, "REV_", "DECOY_", -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: table, table: shortlist}}, covers: [CLI-P-shortlist-advanced]}
         progress: {args: [-progress], expect: {stderr: ['^FASTAG_PROGRESS done=139 total=139$']}, covers: [CLI-OUT-36]}
-        species-advanced: {args: [-species, -species_min_len, "7", -species_min_margin, "0.1", -species_max_kmer_share, "0.5", -species_use_gapped, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}, covers: [CLI-P-species-advanced]}
+        species-advanced: {args: [-species, -species_min_len, "7", -species_use_gapped, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}, covers: [CLI-P-species-advanced]}
         mzpeak-ppm: {in: mzpeak-small, args: [-fragment_tolerance, "20", -fragment_tolerance_unit, ppm], covers: [CLI-IN-03]}
 
 # ------------------------------------------------------------------ items
@@ -855,7 +846,6 @@ items:
   - {id: CLI-M-18, title: "Spectra with tags (-out_spectra mzML / mzPeak)", tests: ["case:^cli\\.out\\.(extras|spectra-mzpeak)", "ctest:out_spectra_params_test", "ctest:mzpeak_roundtrip"]}
   - {id: CLI-M-19, title: "Subsampling (-subsample_fraction/-subsample_spectra/-subsample_seed)", tests: ["case:^cli\\.m\\.subsample"]}
   - {id: CLI-M-20, title: "Ion series c/z, a/x, hybrid (ETD, EThcD)", tests: ["case:^cli\\.m\\.ion-series", "ctest:ion_series_cli_test", "ctest:hybrid_cli_test"]}
-  - {id: CLI-M-21, title: "Isobaric reporter filters (-tmt_pseudo_filter, -tmt_reporter_filter)", tests: ["case:^cli\\.m\\.tmt-filters", "ctest:tmt_pseudo_test"]}
   - {id: CLI-M-22, title: "Species presence call (-species_call decoy/explain)", tests: ["case:^cli\\.w4\\.species-call", "ctest:species_call_cli_test"]}
   - {id: CLI-M-23, title: "Resident stream mode (-stream)", tests: ["ctest:stream_test"]}
   # ---- inputs (doc 4.2)
@@ -878,7 +868,7 @@ items:
   - {id: CLI-IN-17, title: "SCIEX mzML (paramgroup-only metadata, CR index)", tests: ["case:^cli\\.in\\.sciex", "case:^cli\\.w6\\.ids-sciex", "ctest:sciex_cli_test"]}
   - {id: CLI-IN-18, title: "Custom taxonomy (-taxdb, -taxonomy_nodes, -taxonomy_names)", tests: ["ctest:species_dump_cli_test", "ctest:packed_taxdb_cli_test"]}
   - {id: CLI-IN-19, title: "Search-engine template (-search_config_template)", tests: ["case:^cli\\.w5\\.template", "ctest:msfragger_cli_test"]}
-  - {id: CLI-IN-20, title: "Digest models and calibration inputs (-digest_models, -digest_calibration)", tests: ["ctest:digest_quality_cli_test", "ctest:digest_cli_test"]}
+  - {id: CLI-IN-20, title: "Digest models input (-digest_models; -digest_calibration until 1.20)", tests: ["ctest:digest_quality_cli_test", "ctest:digest_cli_test"]}
   - {id: CLI-IN-21, title: "Species call parameters (-species_call_params)", tests: ["ctest:species_call_cli_test"]}
   # ---- outputs (doc 4.3); the contract named in brackets
   - {id: CLI-OUT-01, title: "Tags table -out [tags]", tests: ["case:^cli\\.w1\\.tags$", "case:^cli\\.gen\\.pw-tagging"]}
@@ -908,7 +898,7 @@ items:
   - {id: CLI-OUT-25, title: "-digest_out [longform]", tests: ["case:^cli\\.w7\\."]}
   - {id: CLI-OUT-26, title: "-label_out [longform]", tests: ["case:^cli\\.w7\\."]}
   - {id: CLI-OUT-27, title: "-alkylation_out [longform]", tests: ["case:^cli\\.w7\\."]}
-  - {id: CLI-OUT-28, title: "-alkylation_tags_out [longform]", tests: ["case:^cli\\.out\\.extras", "ctest:alkylation_tags_cli_test"]}
+  - {id: CLI-OUT-28, title: "Tag-based alkylation rows (alkt_*, alkylation_tags_call) in -alkylation_out [longform] (-alkylation_tags_out until 1.20)", tests: ["case:^cli\\.out\\.extras", "ctest:alkylation_tags_cli_test"]}
   - {id: CLI-OUT-29, title: "-glyco / -glyco_out [table glyco; count = stdout]", tests: ["case:^cli\\.w7\\."]}
   - {id: CLI-OUT-30, title: "-check_header_out [table check_header; rows = MS2]", tests: ["case:^cli\\.out\\.extras"]}
   - {id: CLI-OUT-31, title: "-write_ini [ini; every manifest option]", tests: ["case:^cli\\.m\\.write-ini"]}
@@ -927,18 +917,18 @@ items:
   - {id: CLI-P-common, title: "Common: fragment tolerance and unit, fixed modifications", tests: ["case:^cli\\.gen\\.pw-tagging"]}
   - {id: CLI-P-tagging, title: "Tagging: tag_length, extension, max_evalue, max_tags, res_conf", tests: ["case:^cli\\.gen\\.pw-tagging"]}
   - {id: CLI-P-tag-columns, title: "Tag columns and files: proforma, terminus, subsume_tags, usi_collection, out_spectra", tests: ["case:^cli\\.w1\\.columns", "ctest:subsume_cli_test"]}
-  - {id: CLI-P-tagging-advanced, title: "Tagging, advanced: tag_lengths, gaps, gaps_da, gap_penalty, diversity, orientation, isobaric_tolerance", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.multilength", "ctest:gaps_da_cli_test"]}
-  - {id: CLI-P-gaps-da, title: "gaps_da: MS2 at a Da tolerance without gap edges by default (= -gaps 0), ppm MS2 unchanged, on = 1.16.5 tagging", tests: ["ctest:gaps_da_cli_test", "ctest:score_identity_test"]}
+  - {id: CLI-P-tagging-advanced, title: "Tagging, advanced: tag_lengths, gaps, gap_penalty, orientation, isobaric_tolerance", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.multilength", "ctest:gaps_da_cli_test"]}
+  - {id: CLI-P-gaps-da, title: "Gaps at Da: MS2 at a Da tolerance without gap edges (= -gaps 0), ppm MS2 unchanged (-gaps_da until 1.20)", tests: ["ctest:gaps_da_cli_test", "ctest:score_identity_test"]}
   - {id: CLI-P-db-filter, title: "Keep only tags found in a database: fasta, min_filter_length, entrapment_fasta", tests: ["case:^cli\\.w1\\.(columns|entrapment)", "case:^cli\\.e\\.filter-too-short"]}
   - {id: CLI-P-run-qc, title: "Run QC: qc_out", tests: ["case:^cli\\.w2\\."]}
   - {id: CLI-P-sampling, title: "Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_*", tests: ["case:^cli\\.m\\.subsample", "case:^cli\\.e\\.dia", "case:^cli\\.out\\.extras"]}
   - {id: CLI-P-placement, title: "Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out", tests: ["case:^cli\\.w3\\."]}
-  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length, recon_sub_tolerance(_unit)", tests: ["case:^cli\\.w3\\.(proteome|localize)", "ctest:recon_loc_detail_cli_test"]}
+  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length", tests: ["case:^cli\\.w3\\.(proteome|localize)", "ctest:recon_loc_detail_cli_test"]}
   - {id: CLI-P-mass-shift, title: "Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
-  - {id: CLI-P-mass-shift-advanced, title: "Mass-shift survey, advanced: delta_select, delta_group, delta_isobar_tolerance, delta_isotope_flank, delta_loc_*, delta_name_tolerance(_unit)", tests: ["case:^cli\\.w3\\.localize", "ctest:delta_sites_cli_test"]}
-  - {id: CLI-P-mass-gap, title: "Mass-gap report: massgap_*", tests: ["case:^cli\\.w3\\.shift", "case:^cli\\.gen\\.oat\\.massgap"]}
+  - {id: CLI-P-mass-shift-advanced, title: "Mass-shift survey, advanced: delta_loc_*", tests: ["case:^cli\\.w3\\.localize", "ctest:delta_sites_cli_test"]}
+  - {id: CLI-P-mass-gap, title: "Mass-gap report: massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
   - {id: CLI-P-species, title: "Species: species, species_out, species_rank, species_call", tests: ["case:^cli\\.w4\\."]}
-  - {id: CLI-P-species-advanced, title: "Species, advanced: species_evidence, species_min_len, species_use_gapped, species_deconvolve, species_*", tests: ["ctest:species_orientation_cli_test", "ctest:species_call_cli_test"]}
+  - {id: CLI-P-species-advanced, title: "Species, advanced: species_min_len, species_use_gapped, species_deconvolve, species_*", tests: ["ctest:species_orientation_cli_test", "ctest:species_call_cli_test"]}
   - {id: CLI-P-taxonomy, title: "Taxonomy: taxdb, taxonomy_nodes, taxonomy_names", tests: ["ctest:species_dump_cli_test"]}
   - {id: CLI-P-shortlist, title: "Shortlist: shortlist_out, fasta_out, search_config_out, shortlist_background, shortlist_protease, search_engine", tests: ["case:^cli\\.gen\\.pw-shortlist", "case:^cli\\.w5\\."]}
   - {id: CLI-P-shortlist-advanced, title: "Shortlist, advanced: shortlist_min_spectra, top, parsimony, specificity, gapped, max_evalue, force, decoy_affix", tests: ["case:^cli\\.gen\\.pw-shortlist", "ctest:shortlist_cli_test"]}
@@ -946,14 +936,13 @@ items:
   - {id: CLI-P-identifiability, title: "Identifiability: census, census_score, census_*_out, census_ids, census_ids_fdr, census_triage_evalue", tests: ["case:^cli\\.w6\\."]}
   - {id: CLI-P-identifiability-advanced, title: "Identifiability, advanced: census_ids_accept, census_ids_exact", tests: ["case:^cli\\.w6\\.ids", "ctest:census_ids_cli_test"]}
   - {id: CLI-P-digest, title: "Digest and labels: digest_*, label_out", tests: ["case:^cli\\.w7\\.", "ctest:digest_quality_cli_test", "ctest:nontryptic_cli_test"]}
-  - {id: CLI-P-alkylation, title: "Alkylation: alkylation_out, alkylation_tags_out, alkylation_proteome, alkylation_min_*, alkylation_window", tests: ["case:^cli\\.w7\\.", "ctest:alkylation_tags_cli_test"]}
+  - {id: CLI-P-alkylation, title: "Alkylation: alkylation_out, alkylation_proteome", tests: ["case:^cli\\.w7\\.", "ctest:alkylation_tags_cli_test"]}
   - {id: CLI-P-glyco, title: "Glycopeptides: glyco, glyco_out, glyco_min_fraction", tests: ["case:^cli\\.w7\\."]}
   - {id: CLI-P-performance, title: "Performance: threads (byte identity at 1 and 4 threads)", tests: ["case:^cli\\.gen\\.threads", "ctest:threads_test"]}
   - {id: CLI-P-tolerance-by-analyzer, title: "Fragment tolerance by analyzer: tolerance_by_analyzer, fragment_tolerance_itms", tests: ["case:^cli\\.gen\\.pw-tagging", "ctest:tolerance_by_analyzer_cli_test", "ctest:mzpeak_tolerance_by_analyzer"]}
   - {id: CLI-P-peaks, title: "Peaks: no_deisotope, max_peaks, peaks_per_window, pick_profile", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.profile", "ctest:deisotoper_test"]}
-  - {id: CLI-P-charge, title: "Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, charge_infer_margin, isotope_error", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.ion-series", "ctest:charge_cli_test_calls"]}
+  - {id: CLI-P-charge, title: "Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, isotope_error", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.ion-series", "ctest:charge_cli_test_calls"]}
   - {id: CLI-P-complement, title: "Complement pairs: complement_*", tests: ["case:^cli\\.gen\\.pw-tagging", "ctest:complement_cli_test", "ctest:complement_tol_cli_test"]}
-  - {id: CLI-P-isobaric, title: "Isobaric reporters: tmt_pseudo_filter, tmt_reporter_filter", tests: ["case:^cli\\.m\\.tmt-filters"]}
   - {id: CLI-P-modifications, title: "Modifications: variable_modifications", tests: ["pending:variable_modifications levels (Oxidation (M), Phospho (STY)) on the E. coli fixture"]}
   # ---- errors (doc 4.5)
   - {id: CLI-E-01, title: "Missing input: exit 1, 'could not be found', nothing written", tests: ["case:^cli\\.e\\.missing-input"]}
@@ -1003,7 +992,7 @@ items:
   # ---- GUI: workflow x Setup step (doc 7.1)
   - {id: GUI-W-TAGS-TASK, title: "Generate tags: Task tile, detail, Continue", tests: ["pw:wizard.spec.ts", "pw:setup.spec.ts", "wd:e2e-tauri/app.test.mjs#cold start"]}
   - {id: GUI-W-TAGS-INPUTS, title: "Generate tags: Inputs (one file, optional FASTA/entrapment)", tests: ["pw:wizard.spec.ts#Generate tags: no FASTA field in Inputs; the Filter database", "vitest:setup/wizard.app.test.tsx#Generate tags asks for no FASTA; the Filter database is one", "vitest:setup/inputs.test.ts#offers per task what the step-2 table says"]}
-  - {id: GUI-W-TAGS-GAPS-DA, title: "Settings › Tagging, advanced › Gaps at a Da tolerance: Off by default, not sent at its default, the Ion trap CID preset leaves it alone, Help explains it", tests: ["vitest:setup/gapsDa.test.tsx#is off by default in the manifest", "vitest:setup/gapsDa.test.tsx#the Ion trap CID preset sets 0.5 Da", "vitest:setup/gapsDa.test.tsx#Help explains it where gapped tags", "vitest:setup/gapsDa.test.tsx#no check speaks of a FASTag program without the setting", "cargo:src/fastag.rs#fn gaps_da_is_always_given"]}
+  - {id: GUI-W-TAGS-GAPS-DA, title: "Gaps at a Da tolerance (-gaps_da, removed in 1.21): not in the form or a run, the Ion trap CID preset leaves gaps alone, Help explains the default", tests: ["vitest:setup/gapsDa.test.tsx#is not in the manifest, the form or a run", "vitest:setup/gapsDa.test.tsx#the Ion trap CID preset sets 0.5 Da", "vitest:setup/gapsDa.test.tsx#Help explains it where gapped tags", "vitest:setup/gapsDa.test.tsx#no check speaks of a FASTag program without the setting", "cargo:src/fastag.rs#fn a_removed_option_is_never_sent"]}
   - {id: GUI-W-TAGS-SETTINGS, title: "Generate tags: Settings basic fields and Advanced", tests: ["pw:setup-1.16.2.spec.ts#survey-1: every edited Settings field is marked changed", "pw:setup-1.16.2.spec.ts#tags-2: a report switched on by its flag is counted", "vitest:setup/setupScreen.app.test.tsx#four steps, Advanced collapsed with 0 changed"]}
   - {id: GUI-W-TAGS-OUTPUTS, title: "Generate tags: products (ProForma, USI, spectra)", tests: ["vitest:setup/round2.app.test.tsx#USI column writes the column at once, with the placeholder", "vitest:adversarial/cli-consistency.test.tsx#out_spectra = the input is refused before the start"]}
   - {id: GUI-W-TAGS-RUN, title: "Generate tags: a real run of the real CLI from the GUI", tests: ["wd:e2e-real/visibility.test.mjs#export-tags", "wd:e2e-tauri/app.test.mjs#run: Choose file", "wd:e2e-tauri/windows.test.mjs#export tags"]}

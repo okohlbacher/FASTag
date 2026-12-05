@@ -131,3 +131,26 @@ describe('golden app settings: the lines removed.rs says too', () => {
     expect(line(h1200)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -ion_series_photo, -label_discovery_out, -pick_profile auto, -pick_unknown_type.')
   })
 })
+
+// 1.21 B and D made 30 thresholds constants at their old defaults: a 1.20
+// last-used record holds the nine massgap_* ones at those defaults, and
+// they go without a word (the run is the same).
+describe('golden app settings: thresholds at their old defaults', () => {
+  it('a last-used record of 1.20 with massgap_* at their defaults maps them silently', () => {
+    const saved = s1200.lastUsed as Record<string, ParamValue>
+    const gaps = Object.keys(saved).filter((k) => k.startsWith('massgap_') && k !== 'massgap_out')
+    expect(gaps).toHaveLength(9)
+    const m = mapRemoved(saved, '1.20.0')
+    for (const k of gaps) {
+      expect(m.values, k).not.toHaveProperty(k)
+      expect(m.changes.find((c) => c.name === k)?.reported, k).toBe(false)
+    }
+    expect(m.values['massgap_out']).toBe(saved['massgap_out'])
+    expect(removedSummary(m.changes)).not.toMatch(/-massgap_/)
+    // Alone, they say nothing at all.
+    const only = Object.fromEntries(gaps.map((k) => [k, saved[k]]))
+    expect(removedSummary(mapRemoved({ ...only, tag_length: '3' }, '1.20.0').changes)).toBe('')
+    // A value that is not the old default is named.
+    expect(removedSummary(mapRemoved({ ...only, massgap_top: '8' }, '1.20.0').changes)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -massgap_top.')
+  })
+})

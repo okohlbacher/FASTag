@@ -113,7 +113,7 @@ def main():
     ap.add_argument("--genus", required=True, help="taxid:genus,... for every proteome")
     ap.add_argument("--share-cap", type=int, default=0, help="0 = number of taxa (no skip)")
     ap.add_argument("--min-margin", type=float, default=0.0)
-    ap.add_argument("--decoys", type=int, default=0, help="D of -species_call_decoys; 0 = no decoy lines")
+    ap.add_argument("--decoys", type=int, default=0, help="decoy replicates D (fixed at 5 since 1.21, -species_call_decoys before); 0 = no decoy lines")
     a = ap.parse_args()
     k = a.k
     min_len = max(a.min_len, k)

@@ -150,7 +150,7 @@ describe('Mass shifts › By residue, pooled', () => {
     expect(mock.pickFileCalls[mock.pickFileCalls.length - 1]).toEqual({ kind: 'open', formats: ['tsv'] })
     const files = screen.getByText('4 mass-shift tables')
     expect(files.getAttribute('title')).toBe([L1, L2, L3, L4].join('\n'))
-    expect(screen.getByText(/rows of different tables within 0\.004 Da of each other are one row \(the default Row width: the tables do not record their own\)/)).toBeTruthy()
+    expect(screen.getByText(/rows of different tables within 0\.004 Da of each other are one row \(FASTag’s row width: the tables do not record their own\)/)).toBeTruthy()
     expect(screen.getByText('7,522 spectra with a gap under 0.5 Da (no shift) not listed.')).toBeTruthy()
     const grid = screen.getByRole('grid', { name: 'Mass shifts by residue' })
     expect(heads(grid).slice(0, 4)).toEqual(['Gap (Da)', 'Best name', 'Tables', 'Spectra'])
@@ -189,7 +189,7 @@ describe('Mass shifts › By residue, pooled', () => {
     await click(screen.getByRole('button', { name: 'By residue' }))
     await click(screen.getByRole('button', { name: 'Pool the batch (3 tables)' }))
     await waitFor(() => expect(screen.getByText('3 mass-shift tables')).toBeTruthy())
-    expect(screen.getByText(/within 0\.006 Da of each other are one row \(the Row width of their runs\)/)).toBeTruthy()
+    expect(screen.getByText(/within 0\.006 Da of each other are one row \(the row width of their runs, recorded by an older FASTag\)/)).toBeTruthy()
     // Every batch table pooled: the button is gone.
     expect(screen.queryByRole('button', { name: /^Pool the batch/ })).toBeNull()
   })

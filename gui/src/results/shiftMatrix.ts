@@ -252,8 +252,9 @@ export function pivotResidues(t: DeltaTable, mode: TerminalMode = 'terminus'): R
   return { rows, columns: columnOrder(used), terminal, mismatched, unreadable: src.unreadable }
 }
 
-/// The -delta_group default (Da): one run's rows are at most twice this
-/// wide, and their gaps at least 0.0045 Da apart (README, -delta_out).
+/// The CLI's row width (Da), a constant since 1.21 (before, the -delta_group
+/// default): one run's rows are at most twice this wide, and their gaps at
+/// least 0.0045 Da apart (README, -delta_out).
 export const DELTA_GROUP_DA = 0.004
 
 /// What a matrix of one or more tables left out, per table.
@@ -336,7 +337,7 @@ function poolName(rs: readonly { r: SourceRow; s: number }[], detail: ReadonlyMa
 /// The matrix of the tables @p sources, pooled: their rows with |gap| of
 /// @p minAbs or more (nearer 0 is the unshifted placement: its site is the
 /// residue the placement ends on, not a modification site), merged by mass
-/// as -delta_group merges one run's bins: the row with the most spectra
+/// as the CLI merges one run's bins: the row with the most spectra
 /// (ties: the smaller gap, the earlier table) takes every row not yet taken
 /// within @p tolerance Da of its gap, then the next row not taken, without
 /// chaining. A pooled row has that first row's gap, the sums of the spectra,
@@ -438,8 +439,8 @@ export function poolTolerance(groups: readonly (number | null)[]): { tolerance: 
   return { tolerance: DELTA_GROUP_DA, recorded: false }
 }
 
-/// The -delta_group of a run's command line @p argv: its value, else the
-/// default (the run left it so); null for a value that is not a number.
+/// The -delta_group of a run's command line @p argv (1.20 or older could set
+/// it): its value, else the default; null for a value that is not a number.
 export function deltaGroupOf(argv: readonly string[]): number | null {
   const i = argv.indexOf('-delta_group')
   if (i < 0) return DELTA_GROUP_DA

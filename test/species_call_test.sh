@@ -8,16 +8,18 @@
 #   * decoy appends 7 columns: the first 8 are unchanged, every line has 15
 #     fields, the tags are unchanged, the output is the same at 1, 3 and 8
 #     threads;
-#   * at the default -species_call_min_units (200) the run is a few_spectra
-#     no_call (the fixture has 139 MS2 spectra);
-#   * with a low unit floor Escherichia is present, the mutated relative is a
-#     near_neighbour no_call or not_detected, the unrelated genera are never
-#     present;
+#   * at the unit floor (200, a constant since 1.21) the run is a few_spectra
+#     no_call (the fixture's 139 MS2 spectra give 32 units);
+#   * on twelve copies of the fixture's MGF (252 units) Escherichia is present,
+#     the mutated relative is a near_neighbour no_call or not_detected, the
+#     unrelated genera are never present;
 #   * a Da tolerance is a low_resolution no_call;
 #   * -species_call explain and -species_reagents (removed in 1.14) stop a run
 #     with exit 6 since 1.21 (removed_options_cli_test); reagent_n_min in a
 #     parameter file still loads;
-#   * the ignored-option warnings and the refusals.
+#   * the ignored-option warning and the refusals.
+# (1.21: -species_call_min_units, -species_call_decoys and -species_pi0 are
+# constants; their cases were removed.)
 #
 # The toy index: Escherichia coli (562) = the 3 fixture proteins plus 500
 # random proteins; Salmonella enterica (28901) = that proteome with 5% of the
@@ -37,7 +39,7 @@ BIN="$1"
 . "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/tools/baseline_compat.sh"
 export LC_ALL=C LANG=C  # sort, comm and join in the C order whatever the caller's locale
 BUILDTAXDB="$2"
-IN="$3"       # test/fixtures/Ecoli_MS2_small.mzML
+IN="$3"       # test/fixtures/Ecoli_MS2_small.mzML (and Ecoli_MS2_small.mgf beside it)
 DB="$4"       # test/fixtures/Ecoli_MS2_small.fasta
 TAXDIR="$5"   # data/taxonomy (nodes.dmp, names.dmp, species_call.tsv)
 
@@ -145,19 +147,27 @@ tr -d '\r' < "$TMP/absent.species.tsv" | cmp -s - "$TMP/dflt.first8" || fail "de
 [ "$(head -1 "$TMP/dflt.species.tsv" | cut -f9-)" = "$(printf 'call\tcall_reason\tdecoy_spectra\tdecoy_expected\tdecoy_qvalue\tshare\tlod')" ] \
   || fail "decoy report: unexpected appended header: $(head -1 "$TMP/dflt.species.tsv" | cut -f9-)"
 bad=$(awk -F'\t' 'NR > 1 && !($9 == "no_call" && $10 == "few_spectra")' "$TMP/dflt.species.tsv" | wc -l | tr -d ' ')
-[ "$bad" = 0 ] || fail "139 spectra at -species_call_min_units 200: $bad rows are not a few_spectra no_call"
+[ "$bad" = 0 ] || fail "139 spectra at the unit floor of 200: $bad rows are not a few_spectra no_call"
 grep -q "species_call" "$TMP/dflt.log" || fail "no species_call line in the log"
 
-# ---- decoy with a low floor: the calls ---------------------------------------
+# ---- decoy above the unit floor: the calls ------------------------------------
+# The unit floor is fixed at 200 since 1.21; twelve copies of the fixture's
+# spectra (the MGF, read at the given 600 ppm) give 252 units.
+MGF="${IN%.*}.mgf"
+[ -f "$MGF" ] || fail "no $MGF beside $IN"
+for i in 1 2 3 4 5 6 7 8 9 10 11 12; do tr -d '\r' < "$MGF"; done > "$TMP/x12.mgf"
+CALLIN=(-in "$TMP/x12.mgf" "${COMMON[@]:2}")
 printf 'version\ttest\nalpha\t0.05\ntau\t0\nn_min\t5\n' > "$TMP/params.tsv"
-CALL=(-species_call decoy -species_call_min_units 10 -species_call_params "$TMP/params.tsv")
+CALL=(-species_call decoy -species_call_params "$TMP/params.tsv")
+run x12 "${CALLIN[@]}" -species "${TAX[@]}" -threads 8 || { cat "$TMP/x12.log" >&2; fail "twelve copies without -species_call"; }
 for t in 1 3 8; do
-  run call_t$t "${COMMON[@]}" -species "${TAX[@]}" "${CALL[@]}" -threads $t || { cat "$TMP/call_t$t.log" >&2; fail "decoy, -threads $t"; }
+  run call_t$t "${CALLIN[@]}" -species "${TAX[@]}" "${CALL[@]}" -threads $t || { cat "$TMP/call_t$t.log" >&2; fail "decoy, -threads $t"; }
 done
 S="$TMP/call_t1.species.tsv"
+grep -q "few_spectra" "$TMP/call_t1.log" && { grep "Species call" "$TMP/call_t1.log" >&2; fail "twelve copies are below the unit floor"; }
 cmp -s "$S" "$TMP/call_t3.species.tsv" && cmp -s "$S" "$TMP/call_t8.species.tsv" || fail "decoy report differs between 1, 3 and 8 threads"
-[ "$(fields "$S")" = 15 ] || fail "decoy report (low floor): not 15 fields on every line"
-tr -d '\r' < "$S" | cut -f1-8 | cmp -s <(tr -d '\r' < "$TMP/absent.species.tsv") - || fail "decoy report (low floor): first 8 columns differ"
+[ "$(fields "$S")" = 15 ] || fail "decoy report (twelve copies): not 15 fields on every line"
+tr -d '\r' < "$S" | cut -f1-8 | cmp -s <(tr -d '\r' < "$TMP/x12.species.tsv") - || fail "decoy report (twelve copies): first 8 columns differ"
 [ "$(col "$S" 561 call)" = present ] || { cat "$S" >&2; fail "Escherichia is not present"; }
 c590="$(col "$S" 590 call)/$(col "$S" 590 call_reason)"
 case "$c590" in
@@ -176,23 +186,16 @@ awk -F'\t' 'NR > 1 && $9 == "not_detected" && !($15 + 0 > 0) { exit 1 }' "$S" \
 awk -F'\t' 'NR > 1 && $9 != "not_detected" && $15 != "NA" { exit 1 }' "$S" || fail "lod is set on a row that is not not_detected"
 awk -F'\t' 'NR > 1 && ($12 + 0 < 0 || $13 + 0 < 0 || $13 + 0 > 1) { exit 1 }' "$S" || fail "decoy_expected or decoy_qvalue out of range"
 
-# Fewer decoy replicates: a valid report, the decoy counts may change.
-run d2 "${COMMON[@]}" -species "${TAX[@]}" "${CALL[@]}" -species_call_decoys 2 -threads 2 \
-  || { cat "$TMP/d2.log" >&2; fail "-species_call_decoys 2"; }
-[ "$(fields "$TMP/d2.species.tsv")" = 15 ] || fail "-species_call_decoys 2: not 15 fields"
-# pi0 estimated: a valid report.
-run pi0 "${COMMON[@]}" -species "${TAX[@]}" "${CALL[@]}" -species_pi0 0 -threads 2 \
-  || { cat "$TMP/pi0.log" >&2; fail "-species_pi0 0"; }
-[ "$(fields "$TMP/pi0.species.tsv")" = 15 ] || fail "-species_pi0 0: not 15 fields"
+# (1.21: -species_call_decoys and -species_pi0 are constants; their cases were removed.)
 # -species_deconvolve: the share column follows the deconvolved count; still valid.
-run dec "${COMMON[@]}" -species "${TAX[@]}" "${CALL[@]}" -species_deconvolve -threads 2 \
+run dec "${CALLIN[@]}" -species "${TAX[@]}" "${CALL[@]}" -species_deconvolve -threads 2 \
   || { cat "$TMP/dec.log" >&2; fail "-species_deconvolve"; }
 [ "$(col "$TMP/dec.species.tsv" 561 call)" = present ] || fail "Escherichia not present under -species_deconvolve"
 
 # ---- -species_call explain and -species_reagents: removed in 1.14, refused since 1.21 ----
 # reagent_n_min in a parameter file still loads (ignored).
 printf 'version\ttest\nalpha\t0.05\ntau\t0\nn_min\t5\nreagent_n_min\t3\n' > "$TMP/params_r.tsv"
-run reag_p "${COMMON[@]}" -species "${TAX[@]}" -species_call decoy -species_call_min_units 10 -species_call_params "$TMP/params_r.tsv" -threads 1 \
+run reag_p "${CALLIN[@]}" -species "${TAX[@]}" -species_call decoy -species_call_params "$TMP/params_r.tsv" -threads 8 \
   || { cat "$TMP/reag_p.log" >&2; fail "a parameter file with reagent_n_min is refused"; }
 cmp -s "$TMP/call_t1.species.tsv" "$TMP/reag_p.species.tsv" || fail "reagent_n_min in the parameter file changed the report"
 
@@ -208,15 +211,11 @@ bad=$(awk -F'\t' 'NR > 1 && !($9 == "no_call" && $10 == "low_resolution")' "$TMP
 run warn1 "${COMMON[@]}" -species_call decoy -threads 2 || { cat "$TMP/warn1.log" >&2; fail "-species_call without -species"; }
 grep -q -- "-species_call is only read for -species" "$TMP/warn1.log" || { cat "$TMP/warn1.log" >&2; fail "no warning for -species_call without -species"; }
 [ ! -e "$TMP/warn1.species.tsv" ] || fail "a species report was written without -species"
-run warn2 "${COMMON[@]}" -species "${TAX[@]}" -species_call_min_units 5 -species_call_decoys 3 -threads 2 \
-  || { cat "$TMP/warn2.log" >&2; fail "-species_call_min_units without decoy"; }
-grep -q -- "-species_call_min_units is only read for -species_call decoy" "$TMP/warn2.log" || fail "no warning for -species_call_min_units"
-grep -q -- "-species_call_decoys is only read for -species_call decoy" "$TMP/warn2.log" || fail "no warning for -species_call_decoys"
-cmp -s "$TMP/absent.species.tsv" "$TMP/warn2.species.tsv" || fail "ignored -species_call_* options changed the report"
+# (1.21: the ignored -species_call_min_units and -species_call_decoys warnings went with the options.)
 printf 'alpha\t0.05\ntau\t0\nn_min\t5\ndecoys\t3\n' > "$TMP/params_d3.tsv"
 run warn3 "${COMMON[@]}" -species "${TAX[@]}" -species_call decoy -species_call_params "$TMP/params_d3.tsv" -threads 2 \
   || { cat "$TMP/warn3.log" >&2; fail "params with decoys 3"; }
-grep -q "specify 3 decoy" "$TMP/warn3.log" || { cat "$TMP/warn3.log" >&2; fail "no warning when -species_call_decoys differs from the parameter file"; }
+grep -q "specify 3 decoy" "$TMP/warn3.log" || { cat "$TMP/warn3.log" >&2; fail "no warning when the parameter file's decoys differ from the 5 in force"; }
 
 # ---- refusals ------------------------------------------------------------------
 refused() {  # name pattern args...
@@ -231,8 +230,6 @@ printf 'alpha\t0.05\ntau\t0\nn_min\t5\nalhpa\t1\n' > "$TMP/badkey.tsv"
 refused badkey "alhpa" "${COMMON[@]}" -species "${TAX[@]}" -species_call decoy -species_call_params "$TMP/badkey.tsv" -threads 2
 mkdir -p "$TMP/taxdir_noparams"; cp "$TAXDIR/nodes.dmp" "$TAXDIR/names.dmp" "$TMP/taxdir_noparams/"
 FASTAG_TAXONOMY_DIR="$TMP/taxdir_noparams" refused noshipped "species_call.tsv" "${COMMON[@]}" -species "${TAX[@]}" -species_call decoy -threads 2
-refused zerodecoys "species_call_decoys" "${COMMON[@]}" -species "${TAX[@]}" -species_call decoy -species_call_decoys 0 -threads 2
-refused badpi0 "species_pi0" "${COMMON[@]}" -species "${TAX[@]}" -species_call decoy -species_pi0 1.5 -threads 2
 refused badmode "species_call" "${COMMON[@]}" -species "${TAX[@]}" -species_call target -threads 2
 
 echo "species_call_test: passed"

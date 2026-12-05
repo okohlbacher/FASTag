@@ -41,3 +41,54 @@ mzpeak_read_memory	-	-	1.21	no effect: mzPeak is read in file order without a de
 ion_series	ax	-ion_series by	1.21	no effect since 1.14: failed its held-out test	drop	-
 species_call	explain	-species_call none or decoy	1.21	no effect since 1.14: failed its held-out test	drop	-
 pick_profile	auto	-pick_profile legacy	1.21	no effect since 1.14: failed its held-out test	drop	-
+label_format	-	-	1.21	SILAC formats 2, 3 and 4 failed their held-out tests; the 1.16 report is the only format	drop	1
+qc_psm_estimate	-	-qc_psm_calibration <your lab's table>	1.21	the shipped development calibration does not carry over between labs (v1 failed its held-out test)	drop	false
+qc_psm_estimate_v2	-	-qc_psm_calibration <your lab's table>	1.21	the shipped development calibration does not carry over between labs	drop	false
+digest_models_version	-	-	1.21	the v2 protease models were not validated on held-out data	drop	shipped
+digest_detection	-	-	1.21	not validated on held-out data	drop	none
+digest_flank2	-	-	1.21	not validated on held-out data	drop	off
+digest_min_confidence	-	-	1.21	not validated on held-out data (the shipped calibration gave a constant p_correct)	drop	0.0
+digest_calibration	-	-	1.21	read only by the removed digest experiments	drop	-
+alkylation_resolved_alias	-	-	1.21	its held-out test was inconclusive and the public NEM data are used up	drop	off
+alkylation_tags_out	-	-alkylation_out <file>	1.21	-alkylation_out writes the same rows, with or without a database	rename:alkylation_out	-
+tmt_pseudo_filter	-	-	1.21	experimental since 1.13.2, never held-out tested	drop	off
+tmt_reporter_filter	-	-	1.21	experimental since 1.13.2, never held-out tested	drop	false
+complement_rule	-	-	1.21	the alternative rules were not adopted (held-out test inconclusive); same_charge is fixed	drop	same_charge
+complement_midp	-	-	1.21	no validated benefit; P(X>=c) is fixed	drop	false
+diversity	-	-	1.21	no benefit shown	drop	false
+delta_select	-	-	1.21	consensus was not adopted (no measurable gain); min_delta is fixed	drop	min_delta
+unknown_charge	infer	-unknown_charge assume2 or enumerate	1.21	failed its held-out test; the call stays inside -check_header_charge	drop	-
+gaps_da	-	-	1.21	on was the tagging of 1.16.5 and earlier; off passed its preregistered test	drop	off
+species_evidence	-	-	1.21	all was the rule up to 1.9.0; best is fixed	drop	best
+delta_loc_model	count	-delta_loc_model strict	1.21	the 1.16a localization	drop	-
+delta_isotope_flank	-	-	1.21	any was the 1.16a reading; precursor is fixed	drop	precursor
+massgap_window	-	-	1.21	an internal threshold, now fixed at 0.02 Da	drop	0.02
+massgap_window_da	-	-	1.21	an internal threshold, now fixed at 0.5 Da	drop	0.5
+massgap_min_spectra	-	-	1.21	an internal threshold, now fixed at 20	drop	20
+massgap_min_share	-	-	1.21	an internal threshold, now fixed at 0.005	drop	5.0e-03
+massgap_min_bin	-	-	1.21	an internal threshold, now fixed at 2	drop	2
+massgap_max_mods	-	-	1.21	an internal threshold, now fixed at 3	drop	3
+massgap_top	-	-	1.21	an internal threshold, now fixed at 5	drop	5
+massgap_silac_share	-	-	1.21	an internal threshold, now fixed at 0.08	drop	0.08
+massgap_silac_min	-	-	1.21	an internal threshold, now fixed at 500	drop	500
+digest_tag_min	-	-	1.21	an internal threshold, now fixed at 100	drop	100
+digest_window	-	-	1.21	an internal threshold, now fixed at 0.008 Da	drop	8.0e-03
+digest_background_share	-	-	1.21	an internal threshold, now fixed at 0.05	drop	0.05
+digest_silac_min	-	-	1.21	an internal threshold, now fixed at 50	drop	50
+alkylation_min_spectra	-	-	1.21	an internal threshold, now fixed at 10	drop	10
+alkylation_min_share	-	-	1.21	an internal threshold, now fixed at 0.6	drop	0.6
+alkylation_window	-	-	1.21	an internal threshold, now fixed at 0 (by the run's tolerance)	drop	0.0
+charge_infer_margin	-	-	1.21	an internal threshold, now fixed at 2	drop	2.0
+check_header_margin	-	-	1.21	an internal threshold, now fixed at 6	drop	6.0
+complement_probe	-	-	1.21	an internal threshold, now fixed at 500	drop	500
+species_max_kmer_share	-	-	1.21	an internal threshold, now fixed at 1 (no filter)	drop	1.0
+species_min_margin	-	-	1.21	an internal threshold, now fixed at 0 (no filter)	drop	0.0
+species_call_min_units	-	-	1.21	an internal threshold, now fixed at 200	drop	200
+species_call_decoys	-	-	1.21	an internal threshold, now fixed at 5	drop	5
+species_pi0	-	-	1.21	an internal threshold, now fixed at 1 (Benjamini-Hochberg)	drop	1.0
+delta_name_tolerance	-	-	1.21	an internal threshold, now fixed at 10 ppm	drop	10.0
+delta_name_tolerance_unit	-	-	1.21	an internal threshold, now fixed at ppm	drop	ppm
+delta_isobar_tolerance	-	-	1.21	an internal threshold, now fixed at 0.001 Da	drop	1.0e-03
+delta_group	-	-	1.21	an internal threshold, now fixed at 0.004 Da	drop	4.0e-03
+recon_sub_tolerance	-	-	1.21	an internal threshold, now fixed at 5 ppm	drop	5.0
+recon_sub_tolerance_unit	-	-	1.21	an internal threshold, now fixed at ppm	drop	ppm

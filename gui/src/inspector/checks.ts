@@ -133,7 +133,7 @@ const HANDOFF = ['shortlist_out', 'fasta_out', 'search_config_out']
 
 /// The shipped data @p values need, by the CLI's rules (FASTag.cpp, where
 /// the digest data and the proteomes are read). An option that gives its own
-/// file (-digest_models, -digest_calibration, a protein database for the
+/// file (-digest_models, a protein database for the
 /// alkylation report) needs none, and nor does Alkylation proteome auto.
 export function shippedDataNeeds(values: Record<string, ParamValue>): DataNeed[] {
   // As the run sends them (paramLayout sentValues): an inert option (the
@@ -142,13 +142,7 @@ export function shippedDataNeeds(values: Record<string, ParamValue>): DataNeed[]
   const text = (n: string): string => String(values[n] ?? PARAM_BY_NAME.get(n)?.default ?? '').trim()
   const needs: DataNeed[] = []
   if (on('massgap_out')) needs.push({ option: 'massgap_out', file: 'massgap_mods.tsv' })
-  const v2 = text('digest_models_version') === 'v2'
-  if (on('digest_out')) {
-    if (!on('digest_models')) needs.push({ option: 'digest_out', file: v2 ? 'digest_models_v2.tsv' : 'digest_models.tsv' })
-    const minConf = Number(text('digest_min_confidence'))
-    if ((v2 || (Number.isFinite(minConf) && minConf > 0)) && !on('digest_calibration'))
-      needs.push({ option: 'digest_out', file: 'digest_calibration.tsv' })
-  }
+  if (on('digest_out') && !on('digest_models')) needs.push({ option: 'digest_out', file: 'digest_models.tsv' })
   const handoff = HANDOFF.filter(on)
   // With -digest_out the hand-off uses that report's models (above).
   if (handoff.length && !on('digest_out')) needs.push({ option: handoff[0], file: 'digest_models.tsv' })
@@ -175,9 +169,7 @@ function hasData(need: DataNeed, data: DataStatus): boolean {
   const f = data.files
   const has: Record<string, boolean> = {
     'digest_models.tsv': f.digestModels,
-    'digest_models_v2.tsv': f.digestModelsV2,
-    'massgap_mods.tsv': f.massgapMods,
-    'digest_calibration.tsv': f.calibration
+    'massgap_mods.tsv': f.massgapMods
   }
   return has[need.file] ?? false
 }

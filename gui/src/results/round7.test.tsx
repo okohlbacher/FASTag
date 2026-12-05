@@ -223,17 +223,18 @@ describe('round 7, 12 and 13: the Digest panel at 0.3 Da', () => {
 // ---- 14: the (?) shows the tip -----------------------------------------------------
 
 describe('round 7, 14: the field popover shows the tip below the text', () => {
-  it('digest_models_version', () => {
-    const tip = uiOf('digest_models_version').help!.tip!
-    expect(tip).toMatch(/the log says v2 is ignored for the table/)
-    render(<HelpPopover name="digest_models_version" label="Digest models version" description="d" deflt="shipped" more="m" tip={tip} />)
-    fireEvent.click(screen.getByRole('button', { name: 'About Digest models version' }))
+  // 1.21: digest_models_version is gone; digest_models has a tip too.
+  it('digest_models', () => {
+    const tip = uiOf('digest_models').help!.tip!
+    expect(tip).toMatch(/HLA ligands or the proteasome/)
+    render(<HelpPopover name="digest_models" label="Protease models file" description="d" deflt="" more="m" tip={tip} />)
+    fireEvent.click(screen.getByRole('button', { name: 'About Protease models file' }))
     expect(document.querySelector('.help-pop-tip')!.textContent).toBe(tip)
   })
   it('ParamField passes the tip', () => {
-    const spec = PARAM_BY_NAME.get('digest_models_version')!
-    render(<ParamField spec={spec} value="shipped" onChange={() => {}} />)
-    fireEvent.click(document.querySelector('[data-param-help="digest_models_version"]')!)
+    const spec = PARAM_BY_NAME.get('digest_models')!
+    render(<ParamField spec={spec} value="" onChange={() => {}} />)
+    fireEvent.click(document.querySelector('[data-param-help="digest_models"]')!)
     expect(document.querySelector('.help-pop-tip')).not.toBeNull()
   })
 })

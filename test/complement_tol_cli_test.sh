@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 # 1.13 item 15: -complement_tolerance_unit auto against the real binary.
-#   - -complement_probe is read only under auto: with unit Da it changes
-#     nothing (tags equal the defaults)
 #   - on real fixture spectra without a confident tag auto falls back to
 #     -complement_tolerance (the default, or the value given)
 #   - on in-silico spectra with fragment error sd 0.004 Da, auto measures a
@@ -14,10 +12,10 @@
 #   - the measured window differs from 0.02 and the tags differ from the
 #     defaults (so the equality above is not the default by accident)
 #   - auto is deterministic across -threads
-#   - a probe too small to measure (-complement_probe 5) falls back
+#   - a file too small to measure (5 spectra) falls back
 #   - at 0.5 Da on spectra with fragment error sd 0.1 Da the window is
 #     measured within a 0.9 Da window near 0.277 Da
-#   - -stream with auto is refused; -stream with -complement_probe is refused
+#   - -stream with auto is refused
 #   - -out_spectra lists complement_tolerance_unit auto in its provenance
 #   - the window in force is persisted: -out_spectra carries
 #     "complement_tolerance (auto)" (and its source) at full precision, equal
@@ -55,8 +53,7 @@ LB="-complement_tolerance 0.005"   # a lower bound below the hires window, so th
 run def "$IN" $OFF
 [ "$(wc -l < "$TMP/def.tsv")" -gt 10 ] || fail "too few tags at defaults; the comparisons would prove nothing"
 grep -q 'Complement tolerance (auto)' "$TMP/def.log" && fail "the auto line is logged without auto"
-run probe_da "$IN" $OFF -complement_probe 3
-cmp -s "$TMP/def.tsv" "$TMP/probe_da.tsv" || fail "-complement_probe changed the tags under unit Da"
+# (1.21: -complement_probe is a constant, 500 spectra; its Da case was removed.)
 
 # Fallback: the real fixture has no tag at E <= 0.01, so nothing is measured.
 run fb "$IN" $OFF -complement_tolerance_unit auto
@@ -96,10 +93,12 @@ cmp -s "$TMP/hauto.tsv" "$TMP/hauto1.tsv" || fail "auto differs between -threads
 run hiso "$HI" -complement_tolerance_unit auto $LB -isotope_error 0 1
 run hisoback "$HI" -complement_tolerance "$T" -complement_tolerance_unit Da -isotope_error 0 1
 cmp -s "$TMP/hiso.tsv" "$TMP/hisoback.tsv" || fail "auto with -isotope_error differs from Da at the measured window"
-# A probe too small to measure falls back.
-run hsmall "$HI" -complement_tolerance_unit auto -complement_probe 5
-grep -q '^Complement tolerance (auto): not measured' "$TMP/hsmall.log" || fail "-complement_probe 5 measured a window"
-cmp -s "$TMP/hsmall.tsv" "$TMP/hdef.tsv" || fail "the small-probe fallback is not the default window"
+# A file too small to measure falls back (5 spectra; -complement_probe 5 before 1.21).
+awk '/^BEGIN IONS/ { n++ } n <= 5' "$HI" > "$TMP/small.mgf"
+run hsmall "$TMP/small.mgf" -complement_tolerance_unit auto
+grep -q '^Complement tolerance (auto): not measured' "$TMP/hsmall.log" || fail "5 spectra measured a window"
+run hsmalldef "$TMP/small.mgf"
+cmp -s "$TMP/hsmall.tsv" "$TMP/hsmalldef.tsv" || fail "the small-file fallback is not the default window"
 
 # Low resolution: 0.5 Da on fragment errors of sd 0.1 Da (pair window ~0.277 Da).
 run lauto "$LO" -complement_tolerance_unit auto -fragment_tolerance 0.5 -fragment_tolerance_unit Da
@@ -113,8 +112,6 @@ awk -v t="$TL" 'BEGIN { exit !(t > 0.15 && t < 0.36) }' || fail "low-resolution 
 "$BIN" -stream -complement_tolerance_unit auto < /dev/null > "$TMP/s1.out" 2> "$TMP/s1.err" \
   && fail "-stream accepted -complement_tolerance_unit auto"
 grep -q 'complement_tolerance_unit auto' "$TMP/s1.err" || { cat "$TMP/s1.err" >&2; fail "-stream refusal does not name auto"; }
-"$BIN" -stream -complement_probe 5 < /dev/null > "$TMP/s2.out" 2> "$TMP/s2.err" \
-  && fail "-stream accepted -complement_probe"
 "$BIN" -stream -complement_tolerance_unit fragment < /dev/null > "$TMP/s3.out" 2> "$TMP/s3.err" \
   || { cat "$TMP/s3.err" >&2; fail "-stream refused -complement_tolerance_unit fragment"; }
 

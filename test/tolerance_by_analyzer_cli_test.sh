@@ -7,8 +7,8 @@
 # second ion-trap configuration referenced by every second scan (mixed: the configurations decide).
 #   - Orbitrap only: on and off give byte-identical tags (the guard of the held-out test, H3).
 #   - ion trap only: on gives the tags of a manual 0.5 Da + complement auto run (same probe, same window).
-#   - mixed: both classes counted; the Orbitrap spectra keep the tags they get with the option off; -gaps_da
-#     changes only the ion-trap spectra (off = -gaps 0 there, on = gapped rows), never the Orbitrap ones.
+#   - mixed: both classes counted; the Orbitrap spectra keep the tags they get with the option off and their
+#     gapped rows; the ion-trap spectra get those of -gaps 0 (no gaps at a Da tolerance).
 #   - #182: -dump_spectrum gives every MS2 of the mixed copy and of its flip (run default ion trap, every second
 #     scan Orbitrap by its reference) the tolerance the run tags it at.
 #   - change A: 0.5 Da without complement options measures the window (log), 0.5 Da with
@@ -69,16 +69,13 @@ n_ft=$(printf '%s\n' "$ftms_ids" | grep -c .)
 [ -n "$ftms_ids" ] || fail "no FTMS ids in the mixed copy"
 sel() { awk -F'\t' 'NR == FNR { k[$0] = 1; next } FNR == 1 || ($1 in k)' <(printf '%s\n' "$ftms_ids") "$1"; }
 cmp -s <(sel "$TMP/mx_on.tsv") <(sel "$TMP/mx_off.tsv") || fail "mixed run: FTMS spectra changed their tags"
-# -gaps_da (1.16.6) within the mixed run: the Orbitrap spectra keep their tags whatever it says (gapped rows
-# included); the ion-trap spectra get those of -gaps 0 under the default (off) and gapped rows under on.
+# Gaps within the mixed run (1.16.6): the Orbitrap spectra keep their gapped rows; the ion-trap spectra
+# get those of -gaps 0. (1.21: -gaps_da was removed; its on case is gone.)
 selnot() { awk -F'\t' 'NR == FNR { k[$0] = 1; next } FNR == 1 || !($1 in k)' <(printf '%s\n' "$ftms_ids") "$1"; }
-run mx_gon "$TMP/mixed.mzML" -gaps_da on
-run mx_g0 "$TMP/mixed.mzML" -gaps 0 -gaps_da on
-cmp -s <(sel "$TMP/mx_on.tsv") <(sel "$TMP/mx_gon.tsv") || fail "mixed run: -gaps_da on changed the FTMS spectra's tags"
+run mx_g0 "$TMP/mixed.mzML" -gaps 0
 sel "$TMP/mx_on.tsv" | awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit !g }' || fail "mixed run: no gapped FTMS row (ppm keeps -gaps)"
-cmp -s <(selnot "$TMP/mx_on.tsv") <(selnot "$TMP/mx_g0.tsv") || fail "mixed run: ion-trap spectra under -gaps_da off differ from -gaps 0"
-selnot "$TMP/mx_on.tsv" | awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit g }' || fail "mixed run: a gapped ion-trap row under -gaps_da off"
-selnot "$TMP/mx_gon.tsv" | awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit !g }' || fail "mixed run: no gapped ion-trap row under -gaps_da on"
+cmp -s <(selnot "$TMP/mx_on.tsv") <(selnot "$TMP/mx_g0.tsv") || fail "mixed run: ion-trap spectra differ from -gaps 0"
+selnot "$TMP/mx_on.tsv" | awk -F'\t' 'NR > 1 && $8 == "1" { g = 1 } END { exit g }' || fail "mixed run: a gapped ion-trap row"
 
 # #182: -dump_spectrum (the Spectrum view) classes each MS2 as the run tags it (RunQC::isIonTrap on the map
 # Probe::analyzerMap builds, the scan's instrumentConfigurationRef read). The mixed copy marks its ion-trap scans

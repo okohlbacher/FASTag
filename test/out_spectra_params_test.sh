@@ -47,13 +47,13 @@ tr -d '\r' < "$TMP/s2.mzML" | grep -q 'name="parameter: max_tags" type="xsd:int"
 # A 1.12 option set away from its default is listed, a flag as well as a
 # string (a flag's registered default never equals its Param value, so the
 # shim asks the flag).
-"$BIN" -in "$IN" -out "$TMP/t3.tsv" -out_spectra "$TMP/s3.mzML" -pick_profile off -complement_midp -threads 2 \
-  > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag -out_spectra -pick_profile off -complement_midp"; }
+"$BIN" -in "$IN" -out "$TMP/t3.tsv" -out_spectra "$TMP/s3.mzML" -pick_profile off -terminus -threads 2 \
+  > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag -out_spectra -pick_profile off -terminus"; }
 names "$TMP/s3.mzML" > "$TMP/written3.txt"
-printf 'complement_midp\npick_profile\n' | cat - "$TMP/legacy.txt" | LC_ALL=C sort > "$TMP/want3.txt"
+printf 'pick_profile\nterminus\n' | cat - "$TMP/legacy.txt" | LC_ALL=C sort > "$TMP/want3.txt"
 cmp -s "$TMP/want3.txt" "$TMP/written3.txt" || { diff "$TMP/want3.txt" "$TMP/written3.txt" >&2; fail "non-default 1.12 options are not listed exactly"; }
 tr -d '\r' < "$TMP/s3.mzML" | grep 'parameter: pick_profile' | grep -q '"off"' || fail "-pick_profile off is not listed with its value"
-tr -d '\r' < "$TMP/s3.mzML" | grep 'parameter: complement_midp' | grep -q '"true"' || fail "-complement_midp is not listed as true"
+tr -d '\r' < "$TMP/s3.mzML" | grep 'parameter: terminus' | grep -q '"true"' || fail "-terminus is not listed as true"
 # 1.21: options of the frozen list that are no longer registered (-mzpeak_read_memory) are still written,
 # with the value 1.20 wrote: the list above at defaults is the full 77 names.
 tr -d '\r' < "$TMP/s.mzML" | grep 'parameter: mzpeak_read_memory' | grep -q 'value="0"' \

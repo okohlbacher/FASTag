@@ -99,7 +99,7 @@ set(FASTAG_CORE_SOURCES_113 src/Cleavage.cpp)
 # Bruker timsTOF input through OpenMS's BrukerTimsFile (WITH_OPENTIMS).
 set(FASTAG_CORE_SOURCES_116 src/BrukerInput.cpp)
 # ---- 1.17 silac3: core sources ----
-# -label_format 3: SILAC from MS1 precursor pairs.
+# SILAC from MS1 precursor pairs (-label_format 3, removed in 1.21; the library stays until a cleanup).
 set(FASTAG_CORE_SOURCES_SILAC3 src/SilacPairs.cpp)
 # ---- 1.16 QC: core sources ----
 set(FASTAG_CORE_SOURCES_QC src/RunQC.cpp src/MzQC.cpp src/MzQCRead.cpp)
@@ -467,7 +467,7 @@ if(FASTAG_BUILD_TESTS)
   set(FASTAG_UNIT_TESTS_113 complement_tol_test cleavage_test tmt_pseudo_test)
   # ---- subsumed tags and terminal anchors: unit tests ----
   set(FASTAG_UNIT_TESTS_TERM subsume_test terminus_test)
-  # ---- 1.17 silac2 (-label_format 2): unit tests ----
+  # ---- 1.17 silac2 (-label_format 2, removed in 1.21): unit tests of the library ----
   set(FASTAG_UNIT_TESTS_SILAC2 silac2_test silac3_test)  # 1.17 silac3 (-label_format 3) too
   foreach(t ${FASTAG_UNIT_TESTS} ${FASTAG_UNIT_TESTS_E} ${FASTAG_UNIT_TESTS_A} ${FASTAG_UNIT_TESTS_D} ${FASTAG_UNIT_TESTS_F} ${FASTAG_UNIT_TESTS_113}
             ${FASTAG_UNIT_TESTS_B113_MSFRAGGER} ${FASTAG_UNIT_TESTS_DIGQUAL} ${FASTAG_UNIT_TESTS_TERM} ${FASTAG_UNIT_TESTS_SILAC2})
@@ -715,14 +715,6 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
   set_tests_properties(digest_quality_cli_test PROPERTIES SKIP_RETURN_CODE 77)
-  # 1.17 silac2: -label_format 2 on the vendored fixture (format 1 the
-  # default byte for byte, the 1.16 rows a byte prefix, the route counts a
-  # recount of the tag TSV, no_call low_resolution / no_y1_ends, refusals).
-  add_test(NAME label_format_cli_test
-           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/label_format_cli_test.sh $<TARGET_FILE:FASTag>
-                   ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML
-                   ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
-  set_tests_properties(label_format_cli_test PROPERTIES SKIP_RETURN_CODE 77)
 
   # 1.13 (#24): the shipped -alkylation_proteome proteomes: manifest against
   # the files, every name resolved in the installed and flat layouts, refusals.
@@ -857,7 +849,7 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/digest)
   set_tests_properties(fasta_proteins_cli_test PROPERTIES SKIP_RETURN_CODE 77)
   # 1.15.5 (PREREG-lowres-defaults): -tolerance_by_analyzer and the complement window under Da.
-  # gaps-da: -gaps_da off = -gaps 0 for MS2 at a Da tolerance, no effect at ppm.
+  # gaps-da: no gaps for MS2 at a Da tolerance (1.16.6; -gaps_da removed in 1.21), -gaps at ppm.
   add_test(NAME gaps_da_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/gaps_da_cli_test.sh $<TARGET_FILE:FASTag>
                    ${CMAKE_CURRENT_SOURCE_DIR}/test/fixtures/Ecoli_MS2_small.mzML)
@@ -1017,9 +1009,9 @@ if(FASTAG_BUILD_TESTS)
                    ${CMAKE_CURRENT_SOURCE_DIR}/data/taxonomy
                    ${CMAKE_CURRENT_SOURCE_DIR}/tools/species_orientation_recount.py)
   set_tests_properties(species_orientation_cli_test PROPERTIES SKIP_RETURN_CODE 77)
-  # 1.13 #22: -alkylation_tags_out on synthetic single-Cys mzML that
-  # alkylation_tags_test writes (CAM, NEM, unmodified); the tag TSV is the
-  # same with and without it; refusals.
+  # 1.13 #22: the tag-only alkylation call (-alkylation_out; -alkylation_tags_out
+  # until 1.20) on synthetic single-Cys mzML that alkylation_tags_test writes
+  # (CAM, NEM, unmodified); the tag TSV is the same with and without it; refusals.
   add_test(NAME alkylation_tags_cli_test
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/alkylation_tags_cli_test.sh $<TARGET_FILE:FASTag>
                    $<TARGET_FILE:alkylation_tags_test>

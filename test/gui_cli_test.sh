@@ -518,7 +518,7 @@ fi
 # give the plain dump's bytes with them at their defaults. Checked when
 # the binary has them.
 if grep -qE '^ +-unknown_charge <mode>' "$TMP/helphelp.txt"; then
-  for a in "-unknown_charge infer" "-unknown_charge enumerate" "-isotope_error 0 1"; do
+  for a in "-unknown_charge enumerate" "-isotope_error 0 1"; do  # (1.21: infer was removed)
     rm -rf "$TMP/dh"; run_in "$TMP/dh" "$TMP/dh.out" "$TMP/dh.err" -in "$IN" -dump_spectrum "${EIDS[0]}" $a
     [ $RC = 6 ] || fail "(d) -dump_spectrum with $a exited $RC, not 6"
     [ -s "$TMP/dh.out" ] && fail "(d) -dump_spectrum with $a printed to stdout"

@@ -83,24 +83,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // One gap only. Each additional gap multiplies the branching and asserts
   // another unobserved split, and a two-gap tag would be mostly inference.
   setMaxInt_("gaps", 1);
-  registerStringOption_("gaps_da", "<on|off>", FASTag::Cli::GAPS_DA,
-                        "Gaps (-gaps) also for MS2 tagged at a Da fragment tolerance (ion trap, "
-                        "-fragment_tolerance_unit Da or -tolerance_by_analyzer). off tags them without "
-                        "gaps, which lowers their E-values (fewer candidates): more pass a fixed cutoff; "
-                        "ppm spectra keep -gaps. on is the tagging of 1.16.5 and earlier", false);
-  setValidStrings_("gaps_da", ListUtils::create<std::string>("on,off"));
   registerStringOption_("gap_groups", "<on|off>", FASTag::Cli::GAP_GROUPS,
                         "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 "
                         "spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); "
-                        "on keeps both (up to 10 spellings). Matters only for wide gap windows (-gaps_da on, "
-                        "or ppm at high m/z and fragment charge 2+)", false, true);
+                        "on keeps both (up to 10 spellings). Matters only for wide gap windows (ppm at high m/z and "
+                        "fragment charge 2+)", false, true);
   setValidStrings_("gap_groups", ListUtils::create<std::string>("on,off"));
-  registerStringOption_("tmt_pseudo_filter", "off|auto|on", "off",
-                        "Experimental TMT6/10 G/A pseudo-residue filter before the tag cap; auto probes "
-                        "N-terminal and lysine mass signatures, on asserts TMT6/10 labeling", false);
-  setValidStrings_("tmt_pseudo_filter", ListUtils::create<std::string>("off,auto,on"));
-  registerFlag_("tmt_reporter_filter", "Also reject b/y tags anchored on singly charged TMT6/10 "
-                "reporter ions; requires tmt_pseudo_filter auto or on and the same active TMT gate", false);
   // Negated, because a TOPP flag is false unless given and deisotoping is on
   // by default. `-no_deisotope` follows TOPPBase's own `-no_progress`.
   registerFlag_("no_deisotope",
@@ -191,10 +179,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "-recon_out, -recon_id_out, -out_spectra, -delta_out, -digest_out, "
                 "-label_out, -massgap_out, -usi_collection, -terminus); parameter changes need a restart");
 
-  registerFlag_("diversity",
-                "On spectra with more tags than -max_tags, prefer tags built from "
-                "different peaks over near-copies of a tag already kept. Changes "
-                "which tags fill the slots, not how many");
 
   // Subsumed tags: a row whose peaks lie in a longer row of the same spectrum
   // that reads the row's residues on them (same charge, series and precursor hypothesis) with an
@@ -388,61 +372,10 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "Protease model table for -digest_out (columns model, class, end, residue, "
                      "freq). Default: the shipped cleavage-rule models", false);
   setValidFormats_("digest_models", ListUtils::create<std::string>("tsv"));
-  registerIntOption_("digest_tag_min", "<n>", 100,
-                     "Tag ends needed for a protease call; the N-terminal ends count from as many", false, true);
-  setMinInt_("digest_tag_min", 1);
-  registerDoubleOption_("digest_window", "<Da>", 0.008,
-                        "Mass window around a residue or label mass at the tag ends", false, true);
-  setMinFloat_("digest_window", 0.0);
-  registerDoubleOption_("digest_background_share", "<f>", 0.05,
-                        "Share of the background mixed into every protease model (below 1)", false, true);
-  setMinFloat_("digest_background_share", 0.0);
-  setMaxFloat_("digest_background_share", 1.0);
-  registerIntOption_("digest_silac_min", "<n>", 50,
-                     "K- and R-terminal tag ends each before -label_out's heavy shares are gated in", false, true);
-  setMinInt_("digest_silac_min", 0);
   // 1.17 silac2: format 2 appends the route-split SILAC rows after
   // label_call (src/Digest.h). Off by default; format 1 is the 1.16 report
   // byte for byte. Not validated on held-out data.
-  registerStringOption_("label_format", "<n>", "1",
-                        "Format of -label_out: '1' (1.16) or '2', which appends the y1-anchored and reversed-b "
-                        "routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L) and a call per SILAC "
-                        "label (Lys4, Arg6, Lys8, Arg10) with a Wilson 95% interval; '3' appends to that SILAC "
-                        "pairs of MS1 isotope envelopes at the MS2 precursors (n x the label mass / charge, "
-                        "co-eluting, same shape and ion mobility) with decoy shifts and a call per label; '4' as '3' "
-                        "with the charge of a precursor that states none inferred from its MS1 envelope and Arg6 pairs "
-                        "that look like heavy proline made from Arg10 counted apart, and a heavy-only call by tag "
-                        "ends made only with MS1 support (light partners or label-enrichment peaks at the precursors "
-                        "of the heavy-end spectra). Experimental: formats 2, 3 and 4 each failed their preregistered held-out test",
-                        false, true);
-  setValidStrings_("label_format", ListUtils::create<std::string>("1,2,3,4"));
   // 1.14: -label_call_min_tags removed (0 failed its held-out test); 175 is a constant again.
-  registerDoubleOption_("massgap_window", "<Da>", 0.02,
-                        "Gap window of -massgap_out on a ppm run", false, true);
-  setMinFloat_("massgap_window", 0.0);
-  registerDoubleOption_("massgap_window_da", "<Da>", 0.5,
-                        "Gap window of -massgap_out on a run with a Da fragment tolerance", false, true);
-  setMinFloat_("massgap_window_da", 0.0);
-  registerIntOption_("massgap_min_spectra", "<n>", 20, "Spectra a gap peak needs", false, true);
-  setMinInt_("massgap_min_spectra", 0);
-  registerDoubleOption_("massgap_min_share", "<f>", 0.005,
-                        "Share of the placed spectra a gap peak needs", false, true);
-  setMinFloat_("massgap_min_share", 0.0);
-  registerIntOption_("massgap_min_bin", "<n>", 2,
-                     "Spectra a -delta_out row needs to take part in the gap peaks", false, true);
-  setMinInt_("massgap_min_bin", 1);
-  registerIntOption_("massgap_max_mods", "<n>", 3,
-                     "Modifications combined to explain a gap", false, true);
-  setMinInt_("massgap_max_mods", 1);
-  setMaxInt_("massgap_max_mods", 4);
-  registerIntOption_("massgap_top", "<n>", 5, "Modifications listed by share", false, true);
-  setMinInt_("massgap_top", 0);
-  registerDoubleOption_("massgap_silac_share", "<f>", 0.08,
-                        "Share of the shifted spectra a SILAC label needs", false, true);
-  setMinFloat_("massgap_silac_share", 0.0);
-  registerIntOption_("massgap_silac_min", "<n>", 500,
-                     "Shifted spectra a SILAC call needs", false, true);
-  setMinInt_("massgap_silac_min", 0);
 
   registerInputFile_("taxdb", "<file>", "", "Tag->taxon index (built by buildtaxdb). Default: the bundled tax_k7.taxdb", false);
   registerInputFile_("taxonomy_nodes", "<file>", "", "NCBI taxonomy nodes.dmp. Default: the bundled nodes.dmp", false);
@@ -453,16 +386,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "Ignore tags shorter than this for taxonomy; 0 uses the index k", false);
   setMinInt_("species_min_len", 0);
   // Near-neighbour control. Both filters are identities at their defaults.
-  registerDoubleOption_("species_max_kmer_share", "<f>", 1.0,
-                        "Ignore k-mers carried by more than this fraction of the indexed taxa: "
-                        "a k-mer in most of the reference cannot tell taxa apart. 1 keeps all", false);
-  setMinFloat_("species_max_kmer_share", 0.0);
-  setMaxFloat_("species_max_kmer_share", 1.0);
-  registerDoubleOption_("species_min_margin", "<f>", 0.0,
-                        "Require a tag's best taxa to carry this fraction more of its k-mers than "
-                        "the runner-up, else the tag is too generic to be evidence. 0 keeps all", false);
-  setMinFloat_("species_min_margin", 0.0);
-  setMaxFloat_("species_min_margin", 1.0);
   registerFlag_("species_use_gapped",
                 "Let gapped tags contribute taxonomic evidence. Off because a gap is an "
                 "inferred residue pair, and an exact k-mer lookup cannot tell an inferred "
@@ -482,11 +405,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // union over every reported tag let each wrong tag add the taxa its 7-mer
   // hits by chance, so taxon counts tracked how many low-ranked tags were
   // reported. See SpeciesEvidence.h.
-  registerStringOption_("species_evidence", "<mode>", "best",
-                        "Which of a spectrum's tags make it count for a taxon: 'best' = the taxa of its "
-                        "lowest-E-value tag that maps into the index (ties united); 'all' = the union "
-                        "over every reported tag (more chance hits)", false);
-  setValidStrings_("species_evidence", ListUtils::create<std::string>("best,all"));
   registerStringOption_("species_rank", "<rank>", "genus",
                         "Report taxa at this NCBI rank (genus, family, ...)", false);
   registerDoubleOption_("max_evalue", "<value>", FASTag::Cli::MAX_EVALUE, "E-value cutoff; 0 disables", false);
@@ -570,13 +488,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // E2: complement-ion rules across fragment charges, tolerance tied to the
   // run. Defaults are FASTag 1.11 (src/CliParam.h); validation decides any
   // other default.
-  registerStringOption_("complement_rule", "<rule>", FASTag::Cli::COMPLEMENT_RULE,
-                        "Which fragment pairs count as complements in the complement "
-                        "subscore: same_charge (both at the fragment charge z, partner "
-                        "at M/z + 2p - m), precursor (the partner carries the precursor's "
-                        "remaining c - z charges, at (M + c*p - z*m)/(c - z)), or both "
-                        "(either rule)", false, true);
-  setValidStrings_("complement_rule", ListUtils::create<std::string>("same_charge,precursor,both"));
   registerDoubleOption_("complement_tolerance", "<value>", FASTag::Cli::COMPLEMENT_TOLERANCE,
                         "Window for a complement partner in Da (used with "
                         "-complement_tolerance_unit Da)", false, true);
@@ -596,50 +507,32 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "-complement_tol_factor scales the run's -fragment_tolerance at "
                         "both partners. auto (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF; the first, with an earlier estimator, failed, the second was inconclusive): the window is measured on the run, "
                         "from the complement pairs of high-confidence tags in a probe of "
-                        "-complement_probe MS2 spectra; -complement_tolerance when too few pairs. "
+                        "500 MS2 spectra; -complement_tolerance when too few pairs. "
                         "Since 1.15.5 auto is the default when -fragment_tolerance_unit is Da and no complement "
                         "option is given (not under -stream or with mzPeak input)",
                         false, true);
   setValidStrings_("complement_tolerance_unit", ListUtils::create<std::string>("Da,fragment,auto"));
-  // 1.13 item 15 (src/ComplementTol.h): the probe size of
-  // -complement_tolerance_unit auto. Read only under auto.
-  registerIntOption_("complement_probe", "<n>", 500,
-                     "MS2 spectra the -complement_tolerance_unit auto probe tags to measure "
-                     "the complement window; also the size of the ion-trap probe of "
-                     "-tolerance_by_analyzer on", false, true);
-  setMinInt_("complement_probe", 1);
-  registerFlag_("complement_midp",
-                "Score complements with DirecTag's hypergeometric mid-p P(X>c) + P(X=c)/2 "
-                "for tags with 0 or 1 complemented peaks; 2 or more keep P(X>=c)", true);
   // #6: precursor charge and isotope hypotheses (src/PrecursorHypotheses.h).
   // Defaults are FASTag 1.11: uncharged precursors are tagged as 2+, no
   // isotope offset; validation decides any other default.
   registerStringOption_("unknown_charge", "<mode>", FASTag::Hyp::MODE_DEFAULT,
                         "How a precursor without a charge is tagged: assume2 (as 2+, as before "
                         "1.12), enumerate (at each listed possible charge, else at every charge "
-                        "-charge_min..-charge_max) or infer (at the charge its complement pairs "
-                        "support; both of two close calls; 1+ when 1 is a candidate and almost no "
-                        "intensity lies above the precursor; without evidence 2+, or the lowest "
-                        "candidate when 2 is none). Every charge tagged is a listed possible charge, "
+                        "-charge_min..-charge_max). Every charge tagged is a listed possible charge, "
                         "else one of -charge_min..-charge_max. With several, E-values are multiplied "
                         "by their number and the reports count the charge-evidence choice only. A "
                         "header charge is never replaced (-check_header_charge both tags a flagged "
                         "spectrum under the flagged charge as well)", false);
-  setValidStrings_("unknown_charge", ListUtils::create<std::string>(FASTag::Hyp::MODE_VALUES));
+  setValidStrings_("unknown_charge", ListUtils::create<std::string>(FASTag::Hyp::OPTION_MODE_VALUES));
   registerIntOption_("charge_min", "<n>", FASTag::Hyp::CHARGE_MIN_DEFAULT,
-                     "Lowest charge -unknown_charge enumerate or infer tries (1 enables infer's "
-                     "1+ test)", false);
+                     "Lowest charge -unknown_charge enumerate and -check_header_charge try (1 enables the "
+                     "header check's 1+ test)", false);
   setMinInt_("charge_min", 1);
   setMaxInt_("charge_min", FASTag::Hyp::CHARGE_LIMIT);
   registerIntOption_("charge_max", "<n>", FASTag::Hyp::CHARGE_MAX_DEFAULT,
-                     "Highest charge -unknown_charge enumerate or infer tries", false);
+                     "Highest charge -unknown_charge enumerate and -check_header_charge try", false);
   setMinInt_("charge_max", 1);
   setMaxInt_("charge_max", FASTag::Hyp::CHARGE_LIMIT);
-  registerDoubleOption_("charge_infer_margin", "<value>", FASTag::Hyp::INFER_MARGIN_DEFAULT,
-                        "Complement-pair excess by which the inferred charge must beat the "
-                        "runner-up to be tagged alone; closer, both are tagged (ambiguous). Any "
-                        "excess above 0 is a call", false, true);
-  setMinFloat_("charge_infer_margin", 0.0);
   registerIntList_("isotope_error", "<k>", ListUtils::create<Int>("0"),
                    "Precursor isotope offsets (-1..3) to consider: the precursor mass is "
                    "lowered by k x 1.00336 Da, for every precursor; each charge is tagged at "
@@ -651,18 +544,14 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerStringOption_("check_header_charge", "<mode>", FASTag::Hyp::HEADER_CHECK_DEFAULT,
                         "Check every precursor charge the file gives against the isotope spacing "
                         "of the precursor in the preceding MS1 scan and, where that gives no "
-                        "charge, against the charge its complement pairs support (the "
-                        "-unknown_charge infer call over -charge_min..-charge_max and the header "
+                        "charge, against the charge its complement pairs support (over "
+                        "-charge_min..-charge_max and the header "
                         "charge, with 1+/(z-1)+ pairs for z >= 3): off (the default), warn (count "
                         "and report disagreements, tag at the header charge) or both (tag a "
                         "disagreeing spectrum under its header charge and under the charge the "
                         "check found, charge_src 'check_call'; the header charge stays the "
                         "selected one). Experimental", false, true);
   setValidStrings_("check_header_charge", ListUtils::create<std::string>(FASTag::Hyp::HEADER_CHECK_VALUES));
-  registerDoubleOption_("check_header_margin", "<value>", FASTag::Hyp::HEADER_MARGIN_DEFAULT,
-                        "Complement-pair excess by which the supported charge must beat the header "
-                        "charge's own for -check_header_charge to call a disagreement", false, true);
-  setMinFloat_("check_header_margin", 0.0);
   registerOutputFile_("check_header_out", "<file>", "",
                       "-check_header_charge: one row per header-charged MS2 spectrum (header "
                       "charge, MS1 charge, call, evidence, verdict)", false, true);
@@ -816,19 +705,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "Decision parameters of -species_call decoy (alpha, tau, n_min). Default: "
                      "species_call.tsv in the taxonomy directory", false, true);
   setValidFormats_("species_call_params", ListUtils::create<std::string>("tsv"));
-  registerIntOption_("species_call_min_units", "<n>", 200,
-                     "Fewer spectra with taxon evidence than this make -species_call decoy a "
-                     "run-level no_call (few_spectra)", false, true);
-  setMinInt_("species_call_min_units", 0);
-  registerIntOption_("species_call_decoys", "<n>", 5,
-                     "Decoy tags per tag for -species_call decoy", false, true);
-  setMinInt_("species_call_decoys", 1);
-  setMaxInt_("species_call_decoys", 100);
-  registerDoubleOption_("species_pi0", "<f>", 1.0,
-                        "Proportion of null taxa for the -species_call q-values: 1 = "
-                        "Benjamini-Hochberg; 0 estimates it from the run (Storey)", false, true);
-  setMinFloat_("species_pi0", 0.0);
-  setMaxFloat_("species_pi0", 1.0);
   // #10 species lookup in both tag orientations (SpeciesEvidence.h
   // combineOrientations). Forward by default: the report is 1.11's. Not
   // coupled to -orientation (default both), which would change it.
@@ -845,31 +721,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // these defaults -digest_out is 1.11's. Not validated on held-out data;
   // the shipped v2 table and calibration are unfitted priors until the DEV
   // regeneration on the release candidate.
-  registerStringOption_("digest_models_version", "<v>", "shipped",
-                        "Shipped protease models of -digest_out: 'shipped' (1.11) or 'v2' (detection, "
-                        "LysargiNase and Asp-N_ambic rows, pooled specificity; not validated on held-out data)",
-                        false, true);
-  setValidStrings_("digest_models_version", ListUtils::create<std::string>("shipped,v2"));
-  registerStringOption_("digest_detection", "<mode>", "none",
-                        "Per-instrument detection weights of -digest_out from the model table: 'shipped' "
-                        "applies them and calls timsTOF runs instead of withholding them (needs a v2 table; "
-                        "not validated on held-out data); 'none' = 1.11",
-                        false, true);
-  setValidStrings_("digest_detection", ListUtils::create<std::string>("none,shipped"));
-  registerStringOption_("digest_flank2", "<mode>", "off",
-                        "Two-residue flank model of -digest_out: 'auto' scores the flank sums m(P2) + m(P1) when "
-                        "the P1 counts are too few or y1 is cut off (not validated on held-out data); 'off' = 1.11",
-                        false, true);
-  setValidStrings_("digest_flank2", ListUtils::create<std::string>("off,auto"));
-  registerDoubleOption_("digest_min_confidence", "<f>", 0.0,
-                        "Withhold a -digest_out call whose calibrated p_correct is below this (no_call "
-                        "low_confidence); 0 = off. Not validated on held-out data", false, true);
-  setMinFloat_("digest_min_confidence", 0.0);
-  setMaxFloat_("digest_min_confidence", 1.0);
-  registerInputFile_("digest_calibration", "<file>", "",
-                     "Calibration of p_correct for -digest_out (columns feature, coef). Default: the shipped "
-                     "digest_calibration.tsv when p_correct is written", false, true);
-  setValidFormats_("digest_calibration", ListUtils::create<std::string>("tsv"));
   // 1.13 digqual (backlog 23): digestion quality rows of -digest_out. Off by
   // default: without it -digest_out is the 1.12 report byte for byte.
   registerStringOption_("digest_quality", "<enzyme>", "",
@@ -898,29 +749,9 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "share/FASTag/alkylation, release in its proteomes.tsv). Tags place on those from 8 residues "
                         "(human, mouse) or 7 (yeast, ecoli): give -tag_length 8 or 7",
                         false, true);
-  registerIntOption_("alkylation_min_spectra", "<n>", 10,
-                     "Spectra (votes, or binned placements) an alkylation call needs, in total and for the called class", false, true);
-  setMinInt_("alkylation_min_spectra", 1);
-  registerDoubleOption_("alkylation_min_share", "<f>", 0.6,
-                        "Share of the votes (or binned placements) an alkylation call needs", false, true);
-  setMinFloat_("alkylation_min_share", 0.0);
-  setMaxFloat_("alkylation_min_share", 1.0);
-  registerDoubleOption_("alkylation_window", "<Da>", 0.0,
-                        "Window of the -alkylation_out placements around each Cys form mass (with a database only); "
-                        "0 = 0.02 Da on a ppm run, 0.5 Da on a run with a Da fragment tolerance", false, true);
-  setMinFloat_("alkylation_window", 0.0);
   // 1.13 #22: the database-free alkylation call (src/AlkylationTags.h),
   // from a second, unwritten tagging pass with alternative C edges.
   // Opt-in; every other output is the same with or without it.
-  registerOutputFile_("alkylation_tags_out", "<file>", "",
-                      "Experimental (held-out test passed at the margin: 40 of 57 runs called, 37 right; "
-                      "unalkylated runs are rarely called): report which reagent alkylated the cysteines (or none) without a database, "
-                      "from a second tagging pass with unmodified C and one alternative C edge per reagent "
-                      "(Carbamidomethyl, Propionamide, Nethylmaleimide, Methylthio, Carboxymethyl): votes per "
-                      "C form inside tags and the call. Use with -extension (measured with -tag_length 4 -extension 6): "
-                      "without it few spectra vote",
-                      false, true);
-  setValidFormats_("alkylation_tags_out", ListUtils::create<std::string>("tsv"));
   // Wave 2026-12-02 (alkylation-dbfree): the run-level alias budget of the
   // database-free call (src/AlkylationTags.h, Budget). Opt-in; 0 = off, and
   // every output is the same as without the option.
@@ -936,14 +767,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         false, true);
   setMinFloat_("alkylation_alias_budget", 0.0);
   // Wave 2026-12-02 phase 2: two more opt-in rules of the database-free call.
-  registerStringOption_("alkylation_resolved_alias", "<on|off>", "off",
-                        "Experimental, opt-in (held-out test inconclusive: too few public NEM runs): a C-form vote whose "
-                        "edge a pair alias also reads "
-                        "(N + N, M + P for Nethylmaleimide) counts when the form's immonium ion is in the spectrum and "
-                        "the pair's internal a-ion, which the tolerance resolves from it, is not; off, the pair's own "
-                        "immonium ions must be seeable and absent, which a scan from 100 m/z cannot show for N or P",
-                        false, true);
-  setValidStrings_("alkylation_resolved_alias", ListUtils::create<std::string>("on,off"));
   registerDoubleOption_("alkylation_immonium_gate", "<rho>", 0.0,
                         "Experimental, opt-in (held-out: no right call lost): a database-free reagent call needs at least "
                         "<rho> of "
@@ -1017,25 +840,11 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       false, true);
   setValidFormats_("params_out", ListUtils::create<std::string>("ini"));
   // 1.16 item 4: a one-to-one label join (src/CensusIds.h, exact mode).
-  // 1.18: the PSM estimate (src/RunQC.h psmEstimate()), opt-in, TSV only.
-  registerFlag_("qc_psm_estimate",
-                "With -qc_out: also estimate the identified MS2 (two-bin: tagged and untagged MS2 times the "
-                "identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped "
-                "development calibration) with a 90 % interval. Not validated yet: a planning figure",
-                true);
-  // wave 2026-12-02: the PSM estimate v2 (src/RunQC.h psmEstimate(), data/digest/psm_calibration_v2.tsv).
-  registerFlag_("qc_psm_estimate_v2",
-                "With -qc_out: the PSM estimate v2 instead (implies -qc_psm_estimate): MS2 with fewer than 15 "
-                "peaks get their own identification rate (0), and a run whose tag yield (of the other MS2) lies far "
-                "below its class's development range (no fragment signal) is reported as "
-                "qc_failure instead of a number. Development calibration, not validated: a planning figure; the level "
-                "does not carry over between labs (anchor it with -qc_psm_calibration)",
-                true);
+  // 1.18: the PSM estimate (src/RunQC.h psmEstimate()), opt-in, TSV only; from 1.21 only from a lab's own table.
   registerInputFile_("qc_psm_calibration", "<file>", "",
-                     "With -qc_out: the PSM estimate from this calibration table instead of the shipped one "
-                     "(implies -qc_psm_estimate; a table with p_sparse is a v2 table), e.g. one made by "
-                     "tools/psm_anchor.py from a few searched runs of the same lab and instrument: the shipped "
-                     "level does not carry over between labs. TSV only (not in an .mzQC report)",
+                     "With -qc_out: estimate the identified MS2 from this calibration table (a table with p_sparse "
+                     "is a v2 table), made by tools/psm_anchor.py from a few searched runs of the same lab and "
+                     "instrument: a level does not carry over between labs. TSV only (not in an .mzQC report)",
                      false, true);
   setValidFormats_("qc_psm_calibration", ListUtils::create<std::string>("tsv"));
   // 1.18: reading mzQC (src/MzQCRead.h, OpenMS's MzQCFile::load). Two modes that tag nothing.
@@ -1114,58 +923,21 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 true);
   // ---- 1.16: options ----
   // Mass-shift survey: -delta_out's site and name columns.
-  registerDoubleOption_("delta_name_tolerance", "<tol>", 10.0,
-                        "Tolerance of the -delta_out unimod and psimod columns: a catalogue entry names a row "
-                        "when its mass is within this of the row's delta (on a residue the row's spectra "
-                        "localized); in -delta_name_tolerance_unit",
-                        false, true);
-  setMinFloat_("delta_name_tolerance", 0.0);
-  registerStringOption_("delta_name_tolerance_unit", "<unit>", "ppm",
-                        "Unit of -delta_name_tolerance: ppm of the median peptide mass of the row's spectra "
-                        "(a gap carries the error of a flank, on the peptide's mass scale), or Da",
-                        false, true);
-  setValidStrings_("delta_name_tolerance_unit", ListUtils::create<std::string>("ppm,Da"));
-  registerDoubleOption_("delta_group", "<Da>", 0.004,
-                        "Group -delta_out's 0.5 mDa bins into rows: the most populated bin takes every bin "
-                        "within this many Da, then the next, without chaining, so one shift is one row and "
-                        "every sampled spectrum is counted in exactly one row. 0 = the 1.15 rows (a local "
-                        "maximum and its two smaller neighbours)",
-                        false, true);
-  setMinFloat_("delta_group", 0.0);
   registerOutputFile_("delta_spectra_out", "<file>", "",
                       "The -delta_out sample of every spectrum (requires -delta_out): native ID, its gap, "
                       "the row it is counted in, the interpretation, the placement's peptide, the site "
                       "and whether it is localized. Candidates, NOT identifications",
                       false, true);
   setValidFormats_("delta_spectra_out", ListUtils::create<std::string>("tsv"));
-  registerDoubleOption_("recon_sub_tolerance", "<tol>", 5.0,
-                        "Tolerance of a substitution reading (sub:X->Y) of a reconciled gap, never looser "
-                        "than -fragment_tolerance: residue mass differences are dense at the mDa scale. "
-                        "In -recon_sub_tolerance_unit; 0 = -fragment_tolerance (1.15)",
-                        false, true);
-  setMinFloat_("recon_sub_tolerance", 0.0);
-  registerStringOption_("recon_sub_tolerance_unit", "<unit>", "ppm",
-                        "Unit of -recon_sub_tolerance: ppm of the flank the gap is on (as the "
-                        "modification reading), or Da",
-                        false, true);
-  setValidStrings_("recon_sub_tolerance_unit", ListUtils::create<std::string>("ppm,Da"));
   // 1.16b survey rules (README "Mass-shift survey").
-  registerStringOption_("delta_select", "<rule>", "min_delta",
-                        "How a spectrum's -delta_out sample is chosen: min_delta (the lowest-E-value placed tag's "
-                        "smallest-|delta| placement, 1.15) or consensus (the placement the most placed tags agree "
-                        "with: same peptide, gap within 0.05 Da)",
-                        false, true);
-  setValidStrings_("delta_select", ListUtils::create<std::string>("min_delta,consensus"));
   registerStringOption_("delta_loc_model", "<model>", "strict",
-                        "How -delta_out localizes a sample's gap: count (every matched ion and charge, 1.16a), "
-                        "unique (a site's distinct matched peaks) or strict (unique, and a shifted ion's peak "
+                        "How -delta_out localizes a sample's gap: unique (a site's distinct matched peaks) or strict (unique, and a shifted ion's peak "
                         "that is an H2O/NH3 loss satellite of an observed unshifted ion does not count)",
                         false, true);
-  setValidStrings_("delta_loc_model", ListUtils::create<std::string>("count,unique,strict"));
+  setValidStrings_("delta_loc_model", ListUtils::create<std::string>("unique,strict"));
   registerIntOption_("delta_loc_min_evidence", "<n>", 2,
-                     "Site-determining evidence (the lead over the best rival site, in ions or, under unique "
-                     "and strict, peaks) a -delta_out gap needs to be fragment-localized; below it, ambiguous. "
-                     "1 = 1.16a",
+                     "Site-determining evidence (the lead over the best rival site, in peaks) a -delta_out gap "
+                     "needs to be fragment-localized; below it, ambiguous",
                      false, true);
   setMinInt_("delta_loc_min_evidence", 1);
   registerDoubleOption_("delta_loc_null", "<Th>", 0.0,
@@ -1173,17 +945,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "spectrum's peaks moved by this many Th (the false-localization null); 0 = off",
                         false, true);
   setMinFloat_("delta_loc_null", 0.0);
-  registerStringOption_("delta_isotope_flank", "<flank>", "precursor",
-                        "-delta_out's isotope_error reading: precursor (only on rows with at least half of their "
-                        "gaps on the precursor-derived flank, where a precursor isotope error lands) or any "
-                        "(1.16a)",
-                        false, true);
-  setValidStrings_("delta_isotope_flank", ListUtils::create<std::string>("precursor,any"));
-  registerDoubleOption_("delta_isobar_tolerance", "<Da>", 0.001,
-                        "-delta_out's isobars column: the members (catalogue names, substitutions on the row's "
-                        "sites, sums of two common modifications) within this many Da of the row's best name",
-                        false, true);
-  setMinFloat_("delta_isobar_tolerance", 0.0);
   registerOutputFile_("delta_counts_out", "<file>", "",
                       "The run's survey reconciliation (requires -delta_out): MS2 read, tagged, placed, "
                       "clamped, samples exact / gapped / terminal, localization and observation classes, rows "

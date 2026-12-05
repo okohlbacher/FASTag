@@ -151,8 +151,9 @@ decisive() {
 # ------------------------------------------------------------------ file mode
 # -subsume_tags off: the rows checked are mergeLengths' (subsume_cli_test checks
 # what -subsume_tags on leaves out of them).
-# -gaps_da on: the checks below were written for gapped tags at a Da tolerance (the default until 1.16.5).
-ARGS=(-extension 2 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -threads 2 -subsume_tags off -gaps_da on)
+# 100 ppm for every MS2: the checks below were written for gapped tags at a wide tolerance (0.3 Da with
+# -gaps_da on until 1.21; a Da tolerance has no gap edges since).
+ARGS=(-extension 2 -tolerance_by_analyzer off -fragment_tolerance 100 -fragment_tolerance_unit ppm -threads 2 -subsume_tags off)
 # Unsorted and with a duplicate: the run must still use 3, 4, 5 in that order.
 "$BIN" -in "$IN" -out "$TMP/multi.tsv" -tag_lengths 5 3 4 3 "${ARGS[@]}" >"$TMP/multi.log" 2>&1 \
   || fail "multi-length run exited $? ($(tail -1 "$TMP/multi.log"))"

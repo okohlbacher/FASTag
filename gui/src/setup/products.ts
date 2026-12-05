@@ -58,7 +58,6 @@ export const PRODUCTS: readonly Product[] = [
   { param: 'digest_out', label: 'Digest report', what: 'Terminal residues and the protease they fit.' },
   { param: 'label_out', label: 'Label report', what: 'Isobaric and SILAC labels the tags carry.' },
   { param: 'alkylation_out', label: 'Alkylation report', what: 'The reagent that alkylated the cysteines, read off the tags (no database needed).' },
-  { param: 'alkylation_tags_out', label: 'Alkylation from tags', what: 'The alkylation call without a database.', experimental: true },
   { param: 'glyco_out', label: 'Glycopeptide report', what: 'Spectra with oxonium ions.', flag: 'glyco' },
   { param: 'check_header_out', label: 'Precursor charge check', what: 'Each precursor charge of the file against the MS1 isotope spacing.', also: { check_header_charge: 'warn' }, experimental: true }
 ]
@@ -90,8 +89,11 @@ export const PRODUCT_OF: ReadonlyMap<string, Product> = new Map(PRODUCTS.map((p)
 /// The report an option writes or switches on, in words (species: Species
 /// report); undefined for an option that is no product.
 export function productLabel(name: string): string | undefined {
-  return (PRODUCT_OF.get(name) ?? PRODUCTS.find((p) => p.flag === name || (p.also && name in p.also)))?.label
+  return (PRODUCT_OF.get(name) ?? PRODUCTS.find((p) => p.flag === name || (p.also && name in p.also)))?.label ?? OLD_PRODUCTS[name]
 }
+
+/// Reports of options 1.21 removed, named for a run of an older FASTag.
+const OLD_PRODUCTS: Record<string, string> = { alkylation_tags_out: 'Alkylation from tags' }
 
 const text = (v: unknown): string => (Array.isArray(v) ? '' : typeof v === 'boolean' ? '' : String(v ?? '').trim())
 

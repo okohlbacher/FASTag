@@ -4,26 +4,29 @@
 # 33 3+, 9 4+):
 #   - the options at their defaults equal the options absent (tags, recon,
 #     delta, digest, label, massgap and the -out_spectra mzML), and the
-#     option-absent run equals a stored FASTag 1.11.0 digest of every output
-#     (with FASTAG_BASELINE_BIN also that release's run, tools/baseline_compat.sh); no new column, no
-#     default listed in the -out_spectra provenance;
-#   - -unknown_charge infer calls the original charge on >= 80% of the
-#     spectra (census charge_used), adds the four hypothesis columns, and
-#     writes the hypothesis rows of run report format 5 (4 = #6, 5 = #15B);
+#     option-absent run's -delta_out and -massgap_out equal a stored FASTag
+#     1.11.0 digest (with FASTAG_BASELINE_BIN every output equals that
+#     release's run, tools/baseline_compat.sh); no new column, no default
+#     listed in the -out_spectra provenance;
+#   - -unknown_charge enumerate adds the four hypothesis columns, its
+#     selected rows carry the census charge_used, and it writes the
+#     hypothesis rows of run report format 5 (4 = #6, 5 = #15B);
 #   - a header charge is never replaced, and on the fully charged input
-#     -digest_out is identical under assume2 and infer;
-#   - enumerate and infer write the same bytes at 1, 3 and 8 threads;
+#     -digest_out is identical under assume2 and enumerate;
+#   - enumerate writes the same bytes at 1, 3 and 8 threads;
 #   - species: a toy taxon whose k-mers only losing hypotheses read is never
-#     reported, under -species_evidence best and all, while a toy taxon read
-#     by selected rows is (the construct is not vacuous); also under
-#     -species_orientation both and -species_call decoy (D10);
+#     reported, while a toy taxon read by selected rows is (the construct is
+#     not vacuous); also under -species_orientation both and -species_call
+#     decoy (D10);
 #   - every hypothesis lies in the candidates: possible charges {3,4} on
-#     every spectrum, and -charge_min/-charge_max 4..4 and 3..4, under infer
-#     and enumerate (TSV prec_charge and census charge_used);
+#     every spectrum, and -charge_min/-charge_max 4..4 and 3..4, under
+#     enumerate (TSV prec_charge and census charge_used);
+# (1.21: -unknown_charge infer, -species_evidence and -charge_infer_margin were
+# removed; header_charge_cli_test checks the infer call under -check_header_charge.)
 #   - refusals: -charge_min above -charge_max, -isotope_error outside -1..3,
 #     -isotope_error 1 at a 0.5 Da fragment tolerance, the options in -stream.
 # The optional 7th argument runs one part (ctest runs the four in parallel,
-# CMakeLists.txt): defaults, calls (infer, candidates, header charges,
+# CMakeLists.txt): defaults, calls (enumerate, candidates, header charges,
 # refusals), threads (with the selected-row reports that read their
 # outputs) or species; "all" (the default) runs every part in order.
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -71,9 +74,8 @@ grep -q '^CHARGE=' "$TMP/noz.mgf" && fail "CHARGE lines survived the strip"
 
 # All outputs at once: every report that reads the tags.
 # 1.15.5: these checks pin the 1.15.4 tolerance defaults (PREREG-lowres-defaults changes A and B; tolerance_by_analyzer_cli_test tests them)
-# -gaps_da on: the stored 1.11.0 digests were made with gaps at a Da tolerance (the default until gaps-da).
 # -extension_da_stop off: and with the greedy extension at a Da tolerance (the default until #151).
-COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -fasta "$DB" -gaps_da on -extension_da_stop off)
+COMMON=(-tag_length 4 -extension 1 -fragment_tolerance 0.3 -fragment_tolerance_unit Da -complement_tolerance_unit Da -tolerance_by_analyzer off -fasta "$DB" -extension_da_stop off)
 OUTS=(tsv recon.tsv delta.tsv digest.tsv label.tsv massgap.tsv)
 # -subsume_tags off: the pinned 1.11.0 -out keeps the rows -extension 1 makes
 # subsumed (the other reports count every row either way, checked below).
@@ -89,23 +91,19 @@ HELPHELP=$("$BIN" --helphelp 2>&1)
 if part defaults; then
 # ---- defaults: absent == spelled out == FASTag 1.11.0 ----------------------
 full "$TMP/absent" "$TMP/noz.mgf" -threads 2
-full "$TMP/spelled" "$TMP/noz.mgf" -threads 2 -unknown_charge assume2 -charge_min 2 -charge_max 4 \
-  -charge_infer_margin 2 -isotope_error 0
+full "$TMP/spelled" "$TMP/noz.mgf" -threads 2 -unknown_charge assume2 -charge_min 2 -charge_max 4 -isotope_error 0
 for x in "${OUTS[@]}"; do
   cmp -s "$TMP/absent/t.$x" "$TMP/spelled/t.$x" || fail "the #6 options at their defaults changed t.$x"
 done
 [ "$(head -1 "$TMP/absent/t.tsv" | awk -F'\t' '{ print NF }')" = 12 ] || fail "the default TSV gained columns"
 # The stored FASTag 1.11.0 (78390cd) outputs of exactly this run (node data,
-# 2026-11-07); -label_out gained the appended label_call rows of 1.12 #3a, so
-# the 1.11 rows are compared as a prefix.
+# 2026-11-07). 1.11.0 tagged gaps at a Da tolerance; since 1.21 (-gaps_da
+# removed) no run does, so the tags, -recon_out, -digest_out and -label_out
+# of 1.11.0 cannot be made any more and their digests were dropped.
 want() {
   case $1 in
-    tsv) echo cd817b1edd24f3e8fa8f63c4b946061b78afd6fd22750ecd88369803755b24ed ;;
-    recon.tsv) echo b9da0d0ed5762ac4fa11e7a69e8bd7864e43a64d3795da9a7b2344f422791116 ;;
     delta.tsv) echo 6a07a01bea5d1a76b1350776b88963773b4a904a81f3a060359cc78ab6e66eb6 ;;
-    digest.tsv) echo a6e192b07d26f898054298c7e3ef60e179e2db76729da67700951b5d3b2d44aa ;;
     massgap.tsv) echo 837aef37bf41d6193d2d80b52dbd0273bc959fc3b90758545390abcc071f7786 ;;
-    label.tsv) echo b22a2a285822ebc91dadff79b376d4736dcf0ebd660e064e040410af514a33ff ;;
   esac
 }
 # The reports carry the writing version in their `run version` row; that row
@@ -118,8 +116,7 @@ for x in "${OUTS[@]}"; do
   f="$TMP/absent/t.$x"
   as111 "$f" > "$TMP/as111.$x"; f="$TMP/as111.$x"
   if [ "$x" = delta.tsv ]; then cut -f1-3 "$f" > "$TMP/delta3"; f="$TMP/delta3"; fi
-  if [ "$x" = label.tsv ]; then head -n 26 "$f" > "$TMP/label26"; f="$TMP/label26"; fi
-  [ "$(sha "$f")" = "$(want "$x")" ] || fail "t.$x at defaults differs from the stored FASTag 1.11.0 digest"
+  [ -z "$(want "$x")" ] || [ "$(sha "$f")" = "$(want "$x")" ] || fail "t.$x at defaults differs from the stored FASTag 1.11.0 digest"
 done
 [ "$(wc -l < "$TMP/absent/t.tsv")" -gt 20 ] && [ "$(wc -l < "$TMP/absent/t.digest.tsv")" -gt 20 ] \
   || fail "too few rows at defaults; the identity proves nothing"
@@ -168,43 +165,39 @@ mkdir -p "$TMP/oa" "$TMP/oe"
 ( cd "$TMP/oa" && "$BIN" -in "$TMP/noz.mgf" -out t.tsv -out_spectra s.mzML -threads 2 > log 2>&1 ) \
   || { cat "$TMP/oa/log" >&2; fail "-out_spectra at defaults failed"; }
 ( cd "$TMP/oe" && "$BIN" -in "$TMP/noz.mgf" -out t.tsv -out_spectra s.mzML -threads 2 -unknown_charge assume2 \
-    -charge_min 2 -charge_max 4 -charge_infer_margin 2 -isotope_error 0 > log 2>&1 ) \
+    -charge_min 2 -charge_max 4 -isotope_error 0 > log 2>&1 ) \
   || { cat "$TMP/oe/log" >&2; fail "-out_spectra with the defaults spelled out failed"; }
 cmp -s <(mzml_masked "$TMP/oa/s.mzML") <(mzml_masked "$TMP/oe/s.mzML") \
   || { diff <(mzml_masked "$TMP/oa/s.mzML") <(mzml_masked "$TMP/oe/s.mzML") | head -20 >&2
        fail "the #6 options at their defaults changed the -out_spectra mzML"; }
-grep -Eq 'parameter: (unknown_charge|charge_min|charge_max|charge_infer_margin|isotope_error)' "$TMP/oa/s.mzML" \
+grep -Eq 'parameter: (unknown_charge|charge_min|charge_max|isotope_error)' "$TMP/oa/s.mzML" \
   && fail "a default #6 option is listed in -out_spectra"
 
 fi
 if part calls; then
-# ---- infer: the charge call ------------------------------------------------
-# A low-resolution fixture: the complement window follows its fragment
-# accuracy (0.3 Da), not the 0.02 Da high-resolution default.
-"$BIN" -in "$TMP/noz.mgf" -out "$TMP/inf.tsv" -unknown_charge infer -complement_tolerance 0.3 -census -threads 2 \
-  > "$TMP/inf.log" 2>&1 || { cat "$TMP/inf.log" >&2; fail "-unknown_charge infer failed"; }
-[ "$(head -1 "$TMP/inf.tsv" | cut -f13-)" = "$(printf 'prec_charge\tcharge_src\tiso_offset\tselected')" ] \
-  || fail "infer: the hypothesis columns are missing: $(head -1 "$TMP/inf.tsv")"
-awk -F'\t' 'NR > 1 { print $6 }' "$TMP/inf.census.tsv" > "$TMP/used.txt"
-[ "$(wc -l < "$TMP/used.txt" | tr -d ' ')" = 139 ] || fail "infer: the census does not have 139 rows"
-ok=$(paste "$TMP/truth.txt" "$TMP/used.txt" | awk '$1 == $2' | wc -l | tr -d ' ')
-echo "charge_cli_test: infer called $ok of 139 charges right"
-[ "$ok" -ge 112 ] || fail "infer called only $ok of 139 charges right (need >= 80%, 112)"
-three=$(paste "$TMP/truth.txt" "$TMP/used.txt" | awk '$1 >= 3 && $2 >= 3' | wc -l | tr -d ' ')
-[ "$three" -ge 20 ] || fail "infer called only $three of the 42 3+/4+ precursors 3 or higher"
+# ---- enumerate: the hypothesis columns and run rows ---------------------------
+# (1.21: -unknown_charge infer was removed, and with it the charge-call accuracy
+# check on uncharged spectra; header_charge_cli_test reads the call under
+# -check_header_charge.)
+"$BIN" -in "$TMP/noz.mgf" -out "$TMP/enu.tsv" -unknown_charge enumerate -complement_tolerance 0.3 -census -threads 2 \
+  > "$TMP/enu.log" 2>&1 || { cat "$TMP/enu.log" >&2; fail "-unknown_charge enumerate failed"; }
+[ "$(head -1 "$TMP/enu.tsv" | cut -f13-)" = "$(printf 'prec_charge\tcharge_src\tiso_offset\tselected')" ] \
+  || fail "enumerate: the hypothesis columns are missing: $(head -1 "$TMP/enu.tsv")"
+[ "$(awk -F'\t' 'NR > 1' "$TMP/enu.census.tsv" | wc -l | tr -d ' ')" = 139 ] || fail "enumerate: the census does not have 139 rows"
 # Every row's prec_charge is its spectrum's hypothesis; selected rows carry the census charge.
 awk -F'\t' 'NR == FNR { if (FNR > 1) used[$2] = $6; next }
             FNR > 1 && $16 == 1 && $13 != used[$1] { bad++ } END { exit bad > 0 }' \
-  "$TMP/inf.census.tsv" "$TMP/inf.tsv" || fail "infer: a selected row's prec_charge is not the census charge_used"
-for k in run_report_version unknown_charge charge_inferred charge_ambiguous charge_assumed multi_hypothesis; do
-  grep -q "^run	$k	" "$TMP/inf.census_summary.tsv" || fail "infer: no run row $k in the census summary"
+  "$TMP/enu.census.tsv" "$TMP/enu.tsv" || fail "enumerate: a selected row's prec_charge is not the census charge_used"
+for k in run_report_version unknown_charge charge_inferred charge_ambiguous charge_assumed charge_enumerated multi_hypothesis; do
+  grep -q "^run	$k	" "$TMP/enu.census_summary.tsv" || fail "enumerate: no run row $k in the census summary"
 done
-grep -q "^run	run_report_version	5	" "$TMP/inf.census_summary.tsv" || fail "infer: run report format is not 5"
-grep -q "^run	unknown_charge	infer	" "$TMP/inf.census_summary.tsv" || fail "infer: unknown_charge row is not infer"
-grep -q "under -unknown_charge infer" "$TMP/inf.log" || fail "infer: no -unknown_charge summary warning"
+grep -q "^run	run_report_version	5	" "$TMP/enu.census_summary.tsv" || fail "enumerate: run report format is not 5"
+grep -q "^run	unknown_charge	enumerate	" "$TMP/enu.census_summary.tsv" || fail "enumerate: unknown_charge row is not enumerate"
+grep -q "^run	charge_enumerated	139	139	" "$TMP/enu.census_summary.tsv" || fail "enumerate: not 139 of 139 spectra enumerated"
+grep -q "under -unknown_charge enumerate" "$TMP/enu.log" || fail "enumerate: no -unknown_charge summary warning"
 
 # ---- candidates: no hypothesis outside the charge range or the listed charges
-# Under enumerate and infer every row's prec_charge, and the census
+# Under enumerate every row's prec_charge, and the census
 # charge_used, lies in -charge_min..-charge_max, or in the possible charges
 # when the precursor lists any (here every spectrum: "CHARGE=3+ and 4+").
 tr -d '\r' < "$MGF" | sed -E 's/^CHARGE=.*/CHARGE=3+ and 4+/' > "$TMP/p34.mgf"
@@ -218,7 +211,7 @@ cand_check() {  # label tsv census allowed-regex
   awk -F'\t' -v re="$4" 'NR > 1 && $6 !~ re { bad++ } END { exit bad > 0 }' "$3" \
     || fail "$1: a census charge_used lies outside the candidates"
 }
-for m in infer enumerate; do
+for m in enumerate; do
   for spec in "p34.mgf::^[34]\$" "noz.mgf:-charge_min 4 -charge_max 4:^4\$" "noz.mgf:-charge_min 3 -charge_max 4:^[34]\$"; do
     in=${spec%%:*}; rest=${spec#*:}; extra=${rest%%:*}; re=${rest#*:}
     tag="cand_${m}_${in%.mgf}_$(echo "$extra" | tr -dc '0-9')"
@@ -231,22 +224,22 @@ done
 
 # ---- header charges: never replaced -----------------------------------------
 full "$TMP/c_assume" "$MGF" -threads 2
-full "$TMP/c_infer" "$MGF" -threads 2 -unknown_charge infer
-cmp -s <(tr -d '\r' < "$TMP/c_assume/t.digest.tsv") <(tr -d '\r' < "$TMP/c_infer/t.digest.tsv") || fail "infer changed -digest_out on a fully charged input"
-tr -d '\r' < "$TMP/c_infer/t.tsv" | cut -f1-12 | cmp -s - <(tr -d '\r' < "$TMP/c_assume/t.tsv") || fail "infer changed the tags of a fully charged input"
-awk -F'\t' 'NR > 1 && ($14 != "header" || $16 != 1) { bad++ } END { exit bad > 0 }' "$TMP/c_infer/t.tsv" \
-  || fail "infer: a charged precursor was not tagged at its header charge alone"
+full "$TMP/c_enum" "$MGF" -threads 2 -unknown_charge enumerate
+cmp -s <(tr -d '\r' < "$TMP/c_assume/t.digest.tsv") <(tr -d '\r' < "$TMP/c_enum/t.digest.tsv") || fail "enumerate changed -digest_out on a fully charged input"
+tr -d '\r' < "$TMP/c_enum/t.tsv" | cut -f1-12 | cmp -s - <(tr -d '\r' < "$TMP/c_assume/t.tsv") || fail "enumerate changed the tags of a fully charged input"
+awk -F'\t' 'NR > 1 && ($14 != "header" || $16 != 1) { bad++ } END { exit bad > 0 }' "$TMP/c_enum/t.tsv" \
+  || fail "enumerate: a charged precursor was not tagged at its header charge alone"
 tr -d '\r' < "$MGF" | awk '/^TITLE=/ { n++ } /^CHARGE=/ { sub(/^CHARGE=/, ""); sub(/\+$/, ""); print "index=" n - 1 "\t" $0 }' \
   > "$TMP/hdr.tsv"
 awk -F'\t' 'NR == FNR { z[$1] = $2; next } FNR > 1 && $13 != z[$1] { bad++ } END { exit bad > 0 }' \
-  "$TMP/hdr.tsv" "$TMP/c_infer/t.tsv" || fail "infer: a row's prec_charge is not its header charge"
+  "$TMP/hdr.tsv" "$TMP/c_enum/t.tsv" || fail "enumerate: a row's prec_charge is not its header charge"
 
 fi
 if part threads; then
 # ---- threads ---------------------------------------------------------------
-for m in enumerate infer; do
+for m in enumerate; do
   for t in 1 3 8; do full "$TMP/th_${m}_$t" "$TMP/noz.mgf" -threads $t -unknown_charge $m; done
-  [ "$(awk -F'\t' 'NR > 1 && $16 == 0' "$TMP/th_${m}_1/t.tsv" | wc -l)" -gt 0 ] || [ $m = infer ] \
+  [ "$(awk -F'\t' 'NR > 1 && $16 == 0' "$TMP/th_${m}_1/t.tsv" | wc -l)" -gt 0 ] \
     || fail "$m: no losing-hypothesis row; the thread check is weak"
   for x in "${OUTS[@]}"; do
     for t in 3 8; do
@@ -286,7 +279,7 @@ fi
 fi
 if part species; then
 # ---- species: losing hypotheses add no taxon --------------------------------
-SPC=(-tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm -max_evalue 0 -max_tags 200 -gaps_da on)
+SPC=(-tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit ppm -max_evalue 0 -max_tags 200)
 "$BIN" -in "$TMP/noz.mgf" -out "$TMP/sp0.tsv" "${SPC[@]}" -unknown_charge enumerate -threads 2 > "$TMP/sp0.log" 2>&1 \
   || { cat "$TMP/sp0.log" >&2; fail "species pre-run failed"; }
 # The construct, on disjoint spectrum sets (TaxStats reports a taxon only
@@ -296,7 +289,7 @@ SPC=(-tag_length 7 -extension 1 -fragment_tolerance 600 -fragment_tolerance_unit
 #   set L (odd ordinal, best losing row better than every selected row): the
 #     best losing ungapped tag goes into the "losing_only" protein of 4932.
 # A losing row is then the best tag of its spectrum, so a run that let losing
-# rows through would count those spectra for 4932 under best AND all.
+# rows through would count those spectra for 4932.
 flat_db() { awk '/^>/ { if (s != "") print s; s = ""; next } { s = s $0 } END { if (s != "") print s }' "$DB"; }
 flat_db > "$TMP/db.seq"
 not_in_db() { while read -r t; do grep -q "$t" "$TMP/db.seq" || echo "$t"; done; }
@@ -340,18 +333,17 @@ TAX=(-taxdb "$TMP/toy.taxdb" -taxonomy_nodes "$TAXDIR/nodes.dmp" -taxonomy_names
 export FASTAG_TAXONOMY_DIR="$TAXDIR"
 # Spectra a taxon is reported with (column 4, observed, of the species report), 0 when absent.
 spectra_of() { awk -F'\t' -v t="$2" 'NR > 1 && $2 == t { print $4; f = 1 } END { if (!f) print 0 }' "$1"; }
-for ev in best all; do
-  "$BIN" -in "$TMP/noz.mgf" -out "$TMP/sp_$ev.tsv" "${SPC[@]}" -unknown_charge enumerate -species "${TAX[@]}" \
-    -species_evidence $ev -threads 2 > "$TMP/sp_$ev.log" 2>&1 || { cat "$TMP/sp_$ev.log" >&2; fail "species ($ev) failed"; }
-  cmp -s <(cut -f1-16 "$TMP/sp0.tsv") <(cut -f1-16 "$TMP/sp_$ev.tsv") || fail "-species changed the tags ($ev)"
-  R="$TMP/sp_$ev.species.tsv"
-  [ -s "$R" ] || fail "no species report ($ev)"
-  for t in 4932 4930; do
-    [ "$(spectra_of "$R" $t)" = 0 ] || { cat "$R" >&2; fail "-species_evidence $ev: taxon $t, read only by losing hypotheses, is reported"; }
-  done
-  n=0; for t in 1280 1279; do n=$((n + $(spectra_of "$R" $t))); done
-  [ "$n" -gt 0 ] || { cat "$R" >&2; fail "-species_evidence $ev: the selected-row taxon is not reported (construct vacuous)"; }
+ev=best  # (1.21: -species_evidence was removed; best is fixed)
+"$BIN" -in "$TMP/noz.mgf" -out "$TMP/sp_$ev.tsv" "${SPC[@]}" -unknown_charge enumerate -species "${TAX[@]}" \
+  -threads 2 > "$TMP/sp_$ev.log" 2>&1 || { cat "$TMP/sp_$ev.log" >&2; fail "species ($ev) failed"; }
+cmp -s <(cut -f1-16 "$TMP/sp0.tsv") <(cut -f1-16 "$TMP/sp_$ev.tsv") || fail "-species changed the tags ($ev)"
+R="$TMP/sp_$ev.species.tsv"
+[ -s "$R" ] || fail "no species report ($ev)"
+for t in 4932 4930; do
+  [ "$(spectra_of "$R" $t)" = 0 ] || { cat "$R" >&2; fail "taxon $t, read only by losing hypotheses, is reported"; }
 done
+n=0; for t in 1280 1279; do n=$((n + $(spectra_of "$R" $t))); done
+[ "$n" -gt 0 ] || { cat "$R" >&2; fail "the selected-row taxon is not reported (construct vacuous)"; }
 # After the E #15B merge (feat/e15b-cz-ions): with -ion_series, whose column
 # follows selected, the species filter must still drop the losing rows (it
 # reads a per-row flag, not a column position). Skipped while the binary has
@@ -359,7 +351,7 @@ done
 if grep -q -- '-ion_series' <<< "$HELPHELP"; then
   for is in auto cz; do
     "$BIN" -in "$TMP/noz.mgf" -out "$TMP/spi_$is.tsv" "${SPC[@]}" -unknown_charge enumerate -ion_series $is -species \
-      "${TAX[@]}" -species_evidence all -threads 2 > "$TMP/spi_$is.log" 2>&1 \
+      "${TAX[@]}" -threads 2 > "$TMP/spi_$is.log" 2>&1 \
       || { cat "$TMP/spi_$is.log" >&2; fail "species with -ion_series $is failed"; }
     R="$TMP/spi_$is.species.tsv"
     [ -s "$R" ] || fail "no species report (-ion_series $is)"
@@ -410,7 +402,7 @@ refused() {  # name args...
   [ $rc = 6 ] || { cat "$TMP/r_$n.log" >&2; fail "$n: exit $rc, want 6 (ILLEGAL_PARAMETERS)"; }
   [ ! -s "$TMP/r_$n.tsv" ] || fail "$n: a refused run wrote tags"
 }
-refused range -unknown_charge infer -charge_min 4 -charge_max 3
+refused range -unknown_charge enumerate -charge_min 4 -charge_max 3
 refused iso_hi -isotope_error 0 4
 refused iso_lo -isotope_error -2 0
 refused iso_dup -isotope_error 1 1
@@ -419,7 +411,7 @@ grep -q "high-resolution" "$TMP/r_iso_lowres.log" || fail "no high-resolution me
 refused cmax -charge_max 9
 "$BIN" -in "$TMP/noz.mgf" -out "$TMP/r_mode.tsv" -unknown_charge guess > "$TMP/r_mode.log" 2>&1 \
   && fail "-unknown_charge guess ran"
-for o in "-unknown_charge infer" "-isotope_error 0 1" "-charge_max 5"; do
+for o in "-unknown_charge enumerate" "-isotope_error 0 1" "-charge_max 5"; do
   # shellcheck disable=SC2086
   "$BIN" -stream $o < /dev/null > "$TMP/stream.out" 2> "$TMP/stream.log" && fail "-stream accepted $o"
 done

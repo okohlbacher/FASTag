@@ -86,17 +86,16 @@ describe('dependencies', () => {
     expect(inertBecause('subsample_seed', { subsample_fraction: '0.1' })).toBeNull()
   })
 
-  it('arms the digest window from ANY of its reports (digest, label, Run QC)', () => {
-    expect(inertBecause('digest_window', off)).not.toBeNull()
-    expect(inertBecause('digest_window', { digest_out: '/r/d.tsv' })).toBeNull()
-    expect(inertBecause('digest_window', { label_out: '/r/l.tsv' })).toBeNull()
-    expect(inertBecause('digest_window', { qc_out: '/r/q.tsv' })).toBeNull()
-  })
-
-  it('needs both recon_out and massgap_out for the mass-gap knobs', () => {
-    expect(inertBecause('massgap_top', { massgap_out: '/r/m.tsv' })).toMatch(/placements/)
-    expect(inertBecause('massgap_top', { recon_out: '/r/r.tsv' })).toMatch(/mass-gap/)
-    expect(inertBecause('massgap_top', { recon_out: '/r/r.tsv', massgap_out: '/r/m.tsv' })).toBeNull()
+  // 1.21: the only Run QC field left; the CLI warns and ignores it with an
+  // .mzQC report, so the form greys it out there, with the reason.
+  it('reads the PSM calibration table only for a TSV QC report', () => {
+    expect(inertBecause('qc_psm_calibration', off)).toMatch(/only the QC report/)
+    expect(inertBecause('qc_psm_calibration', { qc_out: '/r/q.tsv' })).toBeNull()
+    expect(inertBecause('qc_psm_calibration', { qc_out: '/r/run.qc.mzQC' })).toBe('an .mzQC report holds no PSM estimate')
+    expect(inertBecause('qc_psm_calibration', { qc_out: '/r/run.MZQC' })).not.toBeNull()
+    const v = { qc_out: '/r/run.qc.mzQC', qc_psm_calibration: '/r/lab.tsv' }
+    expect(sentValues(v)).not.toHaveProperty('qc_psm_calibration')
+    expect(sentValues({ ...v, qc_out: '/r/q.tsv' })).toMatchObject({ qc_psm_calibration: '/r/lab.tsv' })
   })
 
   it('never depends on a parameter that is not itself rendered', () => {
@@ -143,16 +142,6 @@ describe('field validation', () => {
   })
 })
 
-describe('field validation: an exclusive maximum', () => {
-  // The CLI declares digest_background_share 0..1 but refuses 1 (rc 6).
-  it('refuses digest_background_share 1, as the CLI does', () => {
-    const spec = PARAM_BY_NAME.get('digest_background_share')!
-    expect(invalidBecause(spec, '1')).toBe('must be below 1')
-    expect(invalidBecause(spec, '0.99')).toBeNull()
-    expect(invalidBecause(spec, '1.5')).toBe('must be at most 1')
-  })
-})
-
 describe('preflight conflicts', () => {
   it('reads a cleared tag_length as its default 3, as the CLI does', () => {
     const v = { species: true, tag_length: '', extension: '2' }
@@ -169,14 +158,6 @@ describe('preflight conflicts', () => {
   })
 
   // Round 4, 4: the combinations FASTag refuses with ILLEGAL_PARAMETERS.
-  it('refuses the TMT reporter filter without the pseudo-tag filter', () => {
-    const c = conflicts({ tmt_reporter_filter: true })
-    expect(c.map((x) => x.params[0])).toEqual(['tmt_pseudo_filter'])
-    expect(c[0].note).toMatch(/^The TMT reporter filter needs the TMT pseudo-tag filter on auto or on\./)
-    expect(conflicts({ tmt_reporter_filter: true, tmt_pseudo_filter: 'auto' })).toEqual([])
-    expect(conflicts({ tmt_reporter_filter: false, tmt_pseudo_filter: 'off' })).toEqual([])
-  })
-
   it('refuses exact identification matching with subsampling', () => {
     const ids = { census: true, census_ids: '/d/a.idXML', census_ids_exact: true }
     const c = conflicts({ ...ids, subsample_fraction: '0.1' })
@@ -210,15 +191,12 @@ describe('dependencies follow the CLI reader table', () => {
   // nearest that do not: a search configuration alone for the shortlist).
   const READERS: Record<string, { on: Record<string, unknown>[]; off: Record<string, unknown>[] }> = {
     '-digest_out': { on: [{ digest_out: 'd.tsv' }], off: [{}] },
-    '-digest_out or -label_out': { on: [{ digest_out: 'd.tsv' }, { label_out: 'l.tsv' }], off: [{}] },
-    '-label_out': { on: [{ label_out: 'l.tsv' }], off: [{ digest_out: 'd.tsv' }] },
-    '-digest_out, -label_out or -qc_out': { on: [{ digest_out: 'd.tsv' }, { label_out: 'l.tsv' }, { qc_out: 'q.tsv' }], off: [{}] },
     '-glyco': { on: [{ glyco: true }], off: [{}] },
     '-species': { on: [{ species: true }], off: [{}] },
     '-acquisition_check refuse or warn': { on: [{ acquisition_check: 'warn' }, { acquisition_check: 'refuse' }], off: [{ acquisition_check: 'off' }] },
     '-ion_series auto': { on: [{ ion_series: 'auto' }], off: [{ ion_series: 'by' }] },
-    '-unknown_charge enumerate or infer, or -check_header_charge': {
-      on: [{ unknown_charge: 'infer' }, { unknown_charge: 'enumerate' }, { check_header_charge: 'warn' }],
+    '-unknown_charge enumerate or -check_header_charge': {
+      on: [{ unknown_charge: 'enumerate' }, { check_header_charge: 'warn' }],
       off: [{ unknown_charge: 'assume2', check_header_charge: 'off' }]
     },
     '-check_header_charge warn or both': { on: [{ check_header_charge: 'warn' }, { check_header_charge: 'both' }], off: [{ check_header_charge: 'off' }] },
@@ -228,23 +206,14 @@ describe('dependencies follow the CLI reader table', () => {
     '-shortlist_protease other than trypsin': { on: [{ shortlist_out: 's.tsv', shortlist_protease: 'auto' }], off: [{ shortlist_out: 's.tsv', shortlist_protease: 'trypsin' }] },
     '-search_config_out': { on: [{ search_config_out: 'c.json', search_engine: 'comet' }], off: [{ shortlist_out: 's.tsv' }] },
     '-species_call decoy': { on: [{ species: true, species_call: 'decoy' }], off: [{ species: true, species_call: 'none' }] },
-    '-alkylation_out': { on: [{ alkylation_out: 'a.tsv' }], off: [{ alkylation_tags_out: 't.tsv' }] },
-    '-alkylation_out or -alkylation_tags_out': { on: [{ alkylation_out: 'a.tsv' }, { alkylation_tags_out: 't.tsv' }], off: [{}] },
-    '-alkylation_out with a database (-recon_fasta, -fasta or -alkylation_proteome)': {
-      on: [{ alkylation_out: 'a.tsv', recon_fasta: '/d/db.fasta' }, { alkylation_out: 'a.tsv', fasta: '/d/db.fasta' }, { alkylation_out: 'a.tsv', alkylation_proteome: 'human' }],
-      off: [{ alkylation_out: 'a.tsv' }, { alkylation_out: 'a.tsv', alkylation_proteome: 'auto' }, { recon_fasta: '/d/db.fasta' }]
-    },
+    '-alkylation_out': { on: [{ alkylation_out: 'a.tsv' }], off: [{}] },
     '-census': { on: [{ census: true }], off: [{}] },
     '-census_ids': { on: [ids], off: [{ census: true }] },
     '-census_score': { on: [{ census: true, census_score: true }], off: [{ census: true }] },
-    '-qc_out': { on: [{ qc_out: 'q.tsv' }], off: [{}] },
     '-census with -fasta': { on: [{ census: true, fasta: '/d/db.fasta' }], off: [{ census: true }, { fasta: '/d/db.fasta' }] },
-    // 1.20.1 (G6, G9). The form does not tell a .mzQC QC report from a TSV
-    // one: the estimate's fields stay live with either, and the CLI warns.
-    '-qc_out with a .tsv report (an .mzQC report has no PSM estimate)': { on: [{ qc_out: 'q.tsv' }], off: [{}] },
-    '-tolerance_by_analyzer on': { on: [{ tolerance_by_analyzer: 'on' }], off: [{ tolerance_by_analyzer: 'off' }] },
-    // The form asks for the placements too (the CLI: -recon_out or a shortlist output).
-    '-massgap_out': { on: [{ massgap_out: 'm.tsv', recon_out: 'r.tsv' }], off: [{}, { recon_out: 'r.tsv' }] }
+    // 1.20.1 (G6, G9); 1.21: the form tells an .mzQC report from a TSV one.
+    '-qc_out with a .tsv report (an .mzQC report has no PSM estimate)': { on: [{ qc_out: 'q.tsv' }], off: [{}, { qc_out: 'q.mzQC' }] },
+    '-tolerance_by_analyzer on': { on: [{ tolerance_by_analyzer: 'on' }], off: [{ tolerance_by_analyzer: 'off' }] }
   }
   // Read under a further condition of the table's `read` column.
   const ALSO_OFF: Record<string, Record<string, unknown>[]> = {
@@ -255,7 +224,7 @@ describe('dependencies follow the CLI reader table', () => {
   const FORM_ONLY = new Set(['species_out', 'glyco_out', 'census_out', 'census_summary_out', 'census_sorted_out', 'census_score', 'census_ids', 'species_call'])
 
   it('reads the table', () => {
-    expect(rows.length).toBeGreaterThan(60)
+    expect(rows.length).toBeGreaterThan(45)
     for (const r of rows) expect(READERS[r.reader], `${r.option}: reader ${r.reader}`).toBeDefined()
   })
 
@@ -328,25 +297,14 @@ describe('round 5 dependencies and conflicts', () => {
     expect(inertBecause('shortlist_decoy_affix', cfg)).not.toBeNull()
   })
 
-  // Round 6, 5: with a custom models file v2 still loads its calibration
-  // and writes the v2 rows (FASTag.cpp), so the version is sent.
-  it('the models version is sent with a custom digest models file too', () => {
-    const on = { ...base, digest_out: '/d/a.digest.tsv' }
-    expect(inertBecause('digest_models_version', on)).toBeNull()
-    const custom = { ...on, digest_models: '/d/models.tsv', digest_models_version: 'v2' }
-    expect(inertBecause('digest_models_version', custom)).toBeNull()
-    expect(sentValues(custom)).toMatchObject({ digest_models: '/d/models.tsv', digest_models_version: 'v2' })
-    expect(uiOf('digest_models_version').help?.tip).toMatch(/v2 still loads the calibration and adds the p_correct rows/)
-  })
-
   it('refuses isotope offsets at a low-resolution tolerance, and auto modes on mzPeak, each with its fix', () => {
     const iso = conflicts({ ...base, isotope_error: ['0', '1'], fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da' })
     expect(iso.map((c) => c.params[0])).toContain('isotope_error')
     expect(iso.find((c) => c.params[0] === 'isotope_error')!.fix!.values).toEqual({ isotope_error: ['0'] })
     expect(conflicts({ ...base, isotope_error: ['1'], fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' }).map((c) => c.params[0])).not.toContain('isotope_error')
-    const auto = { ...base, complement_tolerance_unit: 'auto', tmt_pseudo_filter: 'auto' }
+    const auto = { ...base, complement_tolerance_unit: 'auto' }
     expect(conflicts(auto, { input: '/d/run.mzML' }).map((c) => c.params[0])).toEqual([])
-    expect(conflicts(auto, { input: '/d/run.mzpeak' }).map((c) => c.params[0])).toEqual(['complement_tolerance_unit', 'tmt_pseudo_filter'])
+    expect(conflicts(auto, { input: '/d/run.mzpeak' }).map((c) => c.params[0])).toEqual(['complement_tolerance_unit'])
   })
 
   // Round 6, 9: a batch's queued mzPeak files are checked as the one file is.
@@ -357,19 +315,5 @@ describe('round 5 dependencies and conflicts', () => {
     expect(c.map((x) => x.params[0])).toEqual(['complement_tolerance_unit'])
     expect(c[0].note).toMatch(/b\.mzpeak, c\.mzPeak in this batch/)
     expect(c[0].fix?.values).toEqual({ complement_tolerance_unit: 'Da' })
-  })
-
-  // Round 6, 14: on mzPeak with the reporter filter on, the TMT fix must not
-  // raise the reporter-filter conflict: on, or both filters off.
-  it('the mzPeak TMT fix keeps the reporter filter satisfiable', () => {
-    const v = { ...base, tmt_pseudo_filter: 'auto', tmt_reporter_filter: true }
-    const c = conflicts(v, { input: '/d/run.mzpeak' }).find((x) => x.params[0] === 'tmt_pseudo_filter')!
-    expect(c.fix).toEqual({ label: 'Use on (known TMT6/10)', values: { tmt_pseudo_filter: 'on' } })
-    expect(c.alt).toEqual({ label: 'Turn both TMT filters off', values: { tmt_pseudo_filter: 'off', tmt_reporter_filter: false } })
-    expect(conflicts({ ...v, ...c.fix!.values }, { input: '/d/run.mzpeak' })).toEqual([])
-    expect(conflicts({ ...v, ...c.alt!.values }, { input: '/d/run.mzpeak' })).toEqual([])
-    const plain = conflicts({ ...base, tmt_pseudo_filter: 'auto' }, { input: '/d/run.mzpeak' })[0]
-    expect(plain.fix?.values).toEqual({ tmt_pseudo_filter: 'off' })
-    expect(plain.alt).toBeUndefined()
   })
 })

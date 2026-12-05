@@ -2,8 +2,8 @@
 // (the Overview, the Species tab) import it, and Setup's shipped-proteome
 // hint (setup/proteomeHint.ts) import it, so they cannot disagree.
 //
-// - Display only: below the CLI species call's own cutoff (species_call_min_units,
-//   200 spectra with taxon evidence) a ranking reads "too little evidence".
+// - Display only: below the CLI species call's own cutoff (200 spectra with
+//   taxon evidence) a ranking reads "too little evidence".
 // - No search database or proteome is ever suggested from a ranking: only from
 //   the one taxon the decoy species call called present (several present is
 //   a ranking among them), with enough evidence, at a ppm tolerance, with the
@@ -11,16 +11,16 @@
 // - The ion-trap caveat applies when any MS2 was tagged at a tolerance in Da.
 // Pure, for vitest.
 
-import { PARAM_BY_NAME } from '../paramLayout'
 import type { SpeciesReport } from '../types'
 import { speciesCall, tiedLeaders } from './calls'
 
 /// The CLI species call's evidence cutoff: fewer spectra with taxon evidence
-/// than -species_call_min_units (default 200) make its decoy call a run-level
-/// no call (few_spectra).
-export const SPECIES_MIN_SPECTRA = Number(PARAM_BY_NAME.get('species_call_min_units')?.default ?? 200)
+/// than 200 make its decoy call a run-level no call (few_spectra). A constant
+/// since 1.21; before, -species_call_min_units (default 200) set it.
+export const SPECIES_MIN_SPECTRA = 200
 
-/// The cutoff of a run sent @p params: its species_call_min_units, else the CLI's default.
+/// The cutoff of a run sent @p params: its species_call_min_units (a run of
+/// 1.20 or older), else the CLI's constant.
 export function speciesMinSpectra(params: Record<string, unknown> | null | undefined): number {
   const v = Number(String(params?.['species_call_min_units'] ?? '').trim() || NaN)
   return Number.isFinite(v) && v >= 0 ? v : SPECIES_MIN_SPECTRA

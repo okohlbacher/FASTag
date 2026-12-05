@@ -589,9 +589,8 @@ export const TAGS: HelpPage = {
             While <L to="param-tolerance_by_analyzer">{humanName('tolerance_by_analyzer')}</L> is on (the default,
             Advanced › {groupOf('tolerance_by_analyzer')}), spectra the file marks as ion-trap are tagged at the{' '}
             <L to="param-fragment_tolerance_itms">ion-trap tolerance</L> (0.5 Da by default) regardless of the preset;
-            the preset sets the tolerance of all other spectra and of the placement and mass-shift reports. No preset
-            changes <L to="param-gaps_da">{humanName('gaps_da')}</L> (Advanced › {groupOf('gaps_da')}), but a preset in Da
-            changes which spectra it applies to: with Ion trap CID every spectrum is tagged in Da, so by default no tag
+            the preset sets the tolerance of all other spectra and of the placement and mass-shift reports. A preset in
+            Da changes which spectra get gapped tags: with Ion trap CID every spectrum is tagged in Da, so no tag
             crosses a missing peak (see <L to="tags-gapped">Gapped tags</L>). See <L to="tags-tolerance">Choosing a fragment tolerance</L> and{' '}
             <L to="tags-ions">Choosing ion series</L>.
           </p>
@@ -637,19 +636,18 @@ export const TAGS: HelpPage = {
             <L to="param-gaps">gaps</L> to 0 to turn them off.
           </p>
           <p>
-            Spectra tagged with a tolerance in Da have no gapped tags by default: the ion-trap spectra while{' '}
+            Spectra tagged with a tolerance in Da have no gapped tags: the ion-trap spectra while{' '}
             {humanName('tolerance_by_analyzer')} is on, or every spectrum when the fragment tolerance is in Da, as with the
-            Ion trap CID preset (<L to="param-gaps_da">{humanName('gaps_da')}</L>, off; Advanced › {groupOf('gaps_da')}).
+            Ion trap CID preset.
             At 0.5 Da almost every pair of peaks 114 to 372 Da apart fits some pair of residues, so gaps took half the run
             time. In a held-out test on 1,080 ion-trap runs, the tags agreed with the database search as often or
             slightly more often without them. With fewer candidate tags, the E-values of these spectra are lower than with FASTag 1.16.5 and earlier,
             so a fixed E-value cutoff lets more of their tags through.
             Spectra tagged in ppm keep the Gaps setting, but in a run with both kinds, figures pooled over the whole run
             (the database q-values with an entrapment database, the species, digest and label reports, the census
-            summary and Run QC) follow the ion-trap tags too. Turn {humanName('gaps_da')} on for the tags and E-values
-            of earlier versions. A History record written by the app 1.16.8 or earlier can have no value or Off here
-            although its ion-trap spectra got gapped tags (a run of the app 1.16.5 or earlier, or one that ran an older
-            FASTag program). Running it again tags them without gaps; turn the setting on to repeat it as it was.
+            summary and Run QC) follow the ion-trap tags too. FASTag 1.16.5 and earlier gave these spectra gapped
+            tags; the setting that brought them back was removed in 1.21, so a run of an older version that had it
+            on runs again without them.
           </p>
           <p>
             Species detection leaves gapped tags out by default, and the digest report never counts them: the two
@@ -808,7 +806,7 @@ export const RESULTS: HelpPage = {
             it with the cutoff. A Max. E-value filter of 20 in the Tags tab therefore hides some gapped tags.
           </p>
           <p>
-            Spectra tagged in Da (ion trap) have no gapped tags by default, and so fewer candidate tags: their E-values
+            Spectra tagged in Da (ion trap) have no gapped tags, and so fewer candidate tags: their E-values
             are lower than with FASTag 1.16.5 and earlier, and a cutoff chosen on older results lets more of their tags
             through (<L to="tags-gapped">Gapped tags</L>).
           </p>
@@ -1034,7 +1032,7 @@ export const DIGEST: HelpPage = {
             <L to="digest-positions">Positions around the cut</L>).
           </p>
           <p>
-            &quot;Equals&quot; means within 0.008 Da (<L to="param-digest_window">digest window</L>). C counts at its
+            &quot;Equals&quot; means within 0.008 Da. C counts at its
             carbamidomethyl mass (160.031 Da), regardless of the fixed modifications, so with another cysteine
             modification no end counts as C. K with a TMT, TMTpro, iTRAQ4 or heavy label counts as K; heavy R (Arg10)
             is left out of the protease counts.
@@ -1158,7 +1156,7 @@ export const DIGEST: HelpPage = {
           <p>
             <G to="gloss-silac">SILAC</G> labels K and R with heavy isotopes (Lys8, Arg10). The report gives the share of
             C-terminal K and R ends that are heavy, and says whether there are enough ends to judge them: at least 50
-            K and 50 R ends (<L to="param-digest_silac_min">heavy-label check</L>). With a tolerance in Da, the label windows do not
+            K and 50 R ends. With a tolerance in Da, the label windows do not
             hold.
           </p>
           <p>
@@ -1257,7 +1255,7 @@ export const SPECIES: HelpPage = {
             <li>A tag supports an organism only if every one of its pieces occurs in that organism.</li>
             <li>
               Each spectrum counts once, for the organisms of its best tag (lowest E-value) that is found in the
-              reference (<L to="param-species_evidence">species evidence</L>).
+              reference.
             </li>
             <li>
               The counts are added up the NCBI taxonomy (the tree of organisms kept by the US National Center for
@@ -1408,9 +1406,8 @@ export const SPECIES: HelpPage = {
             proof of biological absence.
           </li>
           <li>
-            <strong>Too little evidence.</strong> Below the minimum the species call needs (
-            <L to="param-species_call_min_units">{humanName('species_call_min_units')}</L>, 200 spectra with taxon evidence
-            by default; a run&apos;s own value when it records one), the app shows the
+            <strong>Too little evidence.</strong> Below the minimum the species call needs (200 spectra with taxon
+            evidence; a run of FASTag 1.20 or older that records its own value, that value), the app shows the
             ranking as too little evidence. That is a display rule for the ranking; it does not make a larger ranking a
             presence call. The app never suggests a search database from a ranking.
           </li>

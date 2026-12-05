@@ -45,10 +45,13 @@ ck ".d native IDs: OpenMS's frame/scan/precursor" \
 ck ".d spectra tagged" "$(awk -F'\t' 'NR>1 {print $1}' "$W/d.tsv" | sort -u | wc -l | tr -d ' ')" "164"
 
 # The PSM estimate classes a .d as timsTOF although its MS2 state no analyser (v2 held-out study, 2026-12-03:
-# every timsTOF run was n/a, unknown_analyser). v1 and v2 rows; nothing else in the QC report changes.
+# every timsTOF run was n/a, unknown_analyser). v1 and v2 rows (-qc_psm_calibration tables with a timsTOF class;
+# 1.21 removed the shipped ones); nothing else in the QC report changes.
+printf '# version: test\nclass\tp_tagged\tp_untagged\tfactor\tvalidated\ntimsTOF\t0.5\t0.1\t2\t0\n' > "$W/cal1.tsv"
+printf '# version: test\nclass\tp_tagged\tp_untagged\tp_sparse\tsparse_peaks\tfactor\tvalidated\ntimsTOF\t0.5\t0.1\t0\t15\t2\t0\n' > "$W/cal2.tsv"
 "$BIN" -in "$FIX" -out "$W/q.tsv" "${A[@]}" -qc_out "$W/qc0.tsv" > /dev/null 2>&1
-"$BIN" -in "$FIX" -out "$W/q1.tsv" "${A[@]}" -qc_out "$W/qc1.tsv" -qc_psm_estimate > /dev/null 2>&1
-"$BIN" -in "$FIX" -out "$W/q2.tsv" "${A[@]}" -qc_out "$W/qc2.tsv" -qc_psm_estimate_v2 > /dev/null 2>&1
+"$BIN" -in "$FIX" -out "$W/q1.tsv" "${A[@]}" -qc_out "$W/qc1.tsv" -qc_psm_calibration "$W/cal1.tsv" > /dev/null 2>&1
+"$BIN" -in "$FIX" -out "$W/q2.tsv" "${A[@]}" -qc_out "$W/qc2.tsv" -qc_psm_calibration "$W/cal2.tsv" > /dev/null 2>&1
 qv() { awk -F'\t' -v k="$2" '$1 == "qc" && $2 == k { print $3 }' "$1"; }
 ck ".d PSM class (v1)" "$(qv "$W/qc1.tsv" psm_estimate_class)" "timsTOF"
 ck ".d PSM class (v2)" "$(qv "$W/qc2.tsv" psm_estimate_class)" "timsTOF"

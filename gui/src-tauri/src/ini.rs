@@ -715,7 +715,7 @@ mod tests {
                 "params": {
                     "tag_length": "4", "extension": "2", "max_tags": "20",
                     "fragment_tolerance": "0.3", "fragment_tolerance_unit": "Da",
-                    "proforma": true, "diversity": false,
+                    "proforma": true, "res_conf": false,
                     "fixed_modifications": [], "variable_modifications": ["Oxidation (M)"],
                     "digest_out": format!("{stem}.digest.tsv"), "threads": "1", "max_evalue": ""
                 }

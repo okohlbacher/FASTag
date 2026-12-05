@@ -22,11 +22,11 @@
 #   --digest-dir DIR     FASTAG_DIGEST_DIR for both binaries (-digest_out, -massgap_out)
 #   --label NAME         prefix for the report lines (default: input file name)
 #   --candidate-args "ARGS"  options for the candidate's tag runs only (word-split),
-#                        e.g. "-gaps_da on" to compare a build whose default moved
+#                        e.g. "-subsume_tags off" to compare a build whose default moved
 #                        with the baseline's behaviour; also FASTAG_IDENTITY_CANDIDATE_ARGS.
 #                        Default "auto" (tools/baseline_compat.sh, #178): per case, the
 #                        legacy value of every option whose default changed since 1.11.0
-#                        and that the baseline lacks (-gaps_da on, -subsume_tags off,
+#                        and that the baseline lacks (-subsume_tags off,
 #                        -tolerance_by_analyzer off and the fixed complement window,
 #                        -shortlist_defaults plain), and the baseline's arguments lose
 #                        those options; against the pinned release (1.18.1) that is none.
@@ -184,9 +184,10 @@ label_prefix() {
 # 4 the ion current, 5 the run-level times and rates. Prints their number.
 QC4_KEYS="tic_area_ms1 tic_area_ms2 tic_area base_peak_intensity_max half_tic_median_ms1 half_tic_median_ms2"
 QC5_KEYS="run_duration ms2_rate empty_ms2 peak_density_median_ms2 injection_time_median_ms1 injection_time_median_ms2 cycle_time_median_ms1"
-# -qc_psm_estimate's optional rows (1.18), allowed after the version rows when the candidate wrote them.
+# The PSM estimate's optional rows (1.18; -qc_psm_calibration since 1.21), allowed after the version rows when
+# the candidate wrote them.
 PSM_KEYS="psm_estimate_class psm_estimate psm_estimate_low psm_estimate_high psm_estimate_fraction psm_estimate_calibration psm_estimate_validated"
-# -qc_psm_estimate_v2 (wave 2026-12-02) writes these five after them.
+# A v2 calibration table (wave 2026-12-02) adds these five after them.
 PSM2_KEYS="psm_estimate_model psm_estimate_sparse_ms2 psm_estimate_qc psm_estimate_qc_reasons psm_estimate_unflagged"
 qc_up() {
   local up="$1.up" nb vb vc keys=""

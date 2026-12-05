@@ -24,6 +24,29 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   still lists it (value 0) in its frozen 1.11 parameter list, so the exported bytes do not change.
 - The values removed in 1.14 that were read as the default: `-ion_series ax` (use `-ion_series by`),
   `-species_call explain` (use `none` or `decoy`), `-pick_profile auto` (use `legacy`).
+- Failed or never validated experiments (owner decisions Q5-Q11), each opt-in and off by default, so no default run
+  changes: `-label_format` (SILAC formats 2, 3 and 4 failed their held-out tests; the 1.16 report is the only
+  format), `-qc_psm_estimate` and `-qc_psm_estimate_v2` (the shipped development calibration does not carry over
+  between labs: give `-qc_psm_calibration <your lab's table>`), the digest experiments `-digest_models_version`,
+  `-digest_detection`, `-digest_flank2`, `-digest_min_confidence` and `-digest_calibration` (`-digest_quality`
+  stays), `-alkylation_resolved_alias`, `-tmt_pseudo_filter` and `-tmt_reporter_filter`, the scoring alternatives
+  `-complement_rule`, `-complement_midp`, `-diversity` and `-delta_select` (today's defaults are fixed), the value
+  `-unknown_charge infer` (failed its held-out test; the call stays inside `-check_header_charge`), and the "as
+  before" switches `-gaps_da` (1.16.5 tagging), `-species_evidence` (the rule up to 1.9.0), `-delta_isotope_flank`
+  and the value `-delta_loc_model count` (1.16a). The development override `FASTAG_SILAC3_SET` is gone with
+  `-label_format`.
+- `-alkylation_tags_out`: `-alkylation_out` writes the same `alkt_*` and `alkylation_tags_call` rows, with or without
+  a database. The app maps a saved path to `-alkylation_out`.
+- 30 internal thresholds are constants at their defaults (owner decision Q4): `-massgap_window`,
+  `-massgap_window_da`, `-massgap_min_spectra`, `-massgap_min_share`, `-massgap_min_bin`, `-massgap_max_mods`,
+  `-massgap_top`, `-massgap_silac_share`, `-massgap_silac_min`, `-digest_tag_min`, `-digest_window`,
+  `-digest_background_share`, `-digest_silac_min`, `-alkylation_min_spectra`, `-alkylation_min_share`,
+  `-alkylation_window`, `-charge_infer_margin`, `-check_header_margin`, `-complement_probe`,
+  `-species_max_kmer_share`, `-species_min_margin`, `-species_call_min_units`, `-species_call_decoys`, `-species_pi0`,
+  `-delta_name_tolerance`, `-delta_name_tolerance_unit`, `-delta_isobar_tolerance`, `-delta_group`,
+  `-recon_sub_tolerance`, `-recon_sub_tolerance_unit`. `-delta_loc_null` stays an option. The `-out_spectra` mzML
+  still lists the frozen ones (`-massgap_*`, `-digest_*`, `-species_max_kmer_share`, `-species_min_margin`,
+  `-species_evidence`, `-diversity`) with their values, so its bytes do not change.
 
 ### Added
 

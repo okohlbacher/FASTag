@@ -42,25 +42,6 @@
       "max": 1
     },
     {
-      "name": "alkylation_min_share",
-      "type": "double",
-      "default": "0.6",
-      "description": "Share of the votes (or binned placements) an alkylation call needs",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "name": "alkylation_min_spectra",
-      "type": "int",
-      "default": "10",
-      "description": "Spectra (votes, or binned placements) an alkylation call needs, in total and for the called class",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 1
-    },
-    {
       "name": "alkylation_out",
       "type": "output-file",
       "default": "",
@@ -78,38 +59,6 @@
       "description": "Database that -alkylation_out places single-Cys peptides on, to refine the tag call. auto: -recon_fasta or -fasta when given, else none (tags only). A FASTA file (.gz allowed), or human, mouse, yeast, ecoli for the shipped UniProt reference proteomes (reviewed entries; share/FASTag/alkylation, release in its proteomes.tsv). Tags place on those from 8 residues (human, mouse) or 7 (yeast, ecoli): give -tag_length 8 or 7",
       "required": false,
       "toppAdvanced": true
-    },
-    {
-      "name": "alkylation_resolved_alias",
-      "type": "string",
-      "default": "off",
-      "description": "Experimental, opt-in (held-out test inconclusive: too few public NEM runs): a C-form vote whose edge a pair alias also reads (N + N, M + P for Nethylmaleimide) counts when the form's immonium ion is in the spectrum and the pair's internal a-ion, which the tolerance resolves from it, is not; off, the pair's own immonium ions must be seeable and absent, which a scan from 100 m/z cannot show for N or P",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "on",
-        "off"
-      ]
-    },
-    {
-      "name": "alkylation_tags_out",
-      "type": "output-file",
-      "default": "",
-      "description": "Experimental (held-out test passed at the margin: 40 of 57 runs called, 37 right; unalkylated runs are rarely called): report which reagent alkylated the cysteines (or none) without a database, from a second tagging pass with unmodified C and one alternative C edge per reagent (Carbamidomethyl, Propionamide, Nethylmaleimide, Methylthio, Carboxymethyl): votes per C form inside tags and the call. Use with -extension (measured with -tag_length 4 -extension 6): without it few spectra vote",
-      "required": false,
-      "toppAdvanced": true,
-      "formats": [
-        "tsv"
-      ]
-    },
-    {
-      "name": "alkylation_window",
-      "type": "double",
-      "default": "0.0",
-      "description": "Window of the -alkylation_out placements around each Cys form mass (with a database only); 0 = 0.02 Da on a ppm run, 0.5 Da on a run with a Da fragment tolerance",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
     },
     {
       "name": "census",
@@ -221,19 +170,10 @@
       "min": 0
     },
     {
-      "name": "charge_infer_margin",
-      "type": "double",
-      "default": "2.0",
-      "description": "Complement-pair excess by which the inferred charge must beat the runner-up to be tagged alone; closer, both are tagged (ambiguous). Any excess above 0 is a call",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
       "name": "charge_max",
       "type": "int",
       "default": "4",
-      "description": "Highest charge -unknown_charge enumerate or infer tries",
+      "description": "Highest charge -unknown_charge enumerate and -check_header_charge try",
       "required": false,
       "toppAdvanced": false,
       "min": 1,
@@ -243,7 +183,7 @@
       "name": "charge_min",
       "type": "int",
       "default": "2",
-      "description": "Lowest charge -unknown_charge enumerate or infer tries (1 enables infer's 1+ test)",
+      "description": "Lowest charge -unknown_charge enumerate and -check_header_charge try (1 enables the header check's 1+ test)",
       "required": false,
       "toppAdvanced": false,
       "min": 1,
@@ -253,7 +193,7 @@
       "name": "check_header_charge",
       "type": "string",
       "default": "off",
-      "description": "Check every precursor charge the file gives against the isotope spacing of the precursor in the preceding MS1 scan and, where that gives no charge, against the charge its complement pairs support (the -unknown_charge infer call over -charge_min..-charge_max and the header charge, with 1+/(z-1)+ pairs for z >= 3): off (the default), warn (count and report disagreements, tag at the header charge) or both (tag a disagreeing spectrum under its header charge and under the charge the check found, charge_src 'check_call'; the header charge stays the selected one). Experimental",
+      "description": "Check every precursor charge the file gives against the isotope spacing of the precursor in the preceding MS1 scan and, where that gives no charge, against the charge its complement pairs support (over -charge_min..-charge_max and the header charge, with 1+/(z-1)+ pairs for z >= 3): off (the default), warn (count and report disagreements, tag at the header charge) or both (tag a disagreeing spectrum under its header charge and under the charge the check found, charge_src 'check_call'; the header charge stays the selected one). Experimental",
       "required": false,
       "toppAdvanced": true,
       "choices": [
@@ -261,15 +201,6 @@
         "warn",
         "both"
       ]
-    },
-    {
-      "name": "check_header_margin",
-      "type": "double",
-      "default": "6.0",
-      "description": "Complement-pair excess by which the supported charge must beat the header charge's own for -check_header_charge to call a disagreement",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
     },
     {
       "name": "check_header_out",
@@ -280,36 +211,6 @@
       "toppAdvanced": true,
       "formats": [
         "tsv"
-      ]
-    },
-    {
-      "name": "complement_midp",
-      "type": "bool",
-      "default": "false",
-      "description": "Score complements with DirecTag's hypergeometric mid-p P(X>c) + P(X=c)/2 for tags with 0 or 1 complemented peaks; 2 or more keep P(X>=c)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "complement_probe",
-      "type": "int",
-      "default": "500",
-      "description": "MS2 spectra the -complement_tolerance_unit auto probe tags to measure the complement window; also the size of the ion-trap probe of -tolerance_by_analyzer on",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 1
-    },
-    {
-      "name": "complement_rule",
-      "type": "string",
-      "default": "same_charge",
-      "description": "Which fragment pairs count as complements in the complement subscore: same_charge (both at the fragment charge z, partner at M/z + 2p - m), precursor (the partner carries the precursor's remaining c - z charges, at (M + c*p - z*m)/(c - z)), or both (either rule)",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "same_charge",
-        "precursor",
-        "both"
       ]
     },
     {
@@ -334,7 +235,7 @@
       "name": "complement_tolerance_unit",
       "type": "string",
       "default": "Da",
-      "description": "Da: the window is -complement_tolerance. fragment: -complement_tol_factor scales the run's -fragment_tolerance at both partners. auto (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF; the first, with an earlier estimator, failed, the second was inconclusive): the window is measured on the run, from the complement pairs of high-confidence tags in a probe of -complement_probe MS2 spectra; -complement_tolerance when too few pairs. Since 1.15.5 auto is the default when -fragment_tolerance_unit is Da and no complement option is given (not under -stream or with mzPeak input)",
+      "description": "Da: the window is -complement_tolerance. fragment: -complement_tol_factor scales the run's -fragment_tolerance at both partners. auto (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF; the first, with an earlier estimator, failed, the second was inconclusive): the window is measured on the run, from the complement pairs of high-confidence tags in a probe of 500 MS2 spectra; -complement_tolerance when too few pairs. Since 1.15.5 auto is the default when -fragment_tolerance_unit is Da and no complement option is given (not under -stream or with mzPeak input)",
       "required": false,
       "toppAdvanced": true,
       "choices": [
@@ -371,40 +272,10 @@
       ]
     },
     {
-      "name": "delta_group",
-      "type": "double",
-      "default": "0.004",
-      "description": "Group -delta_out's 0.5 mDa bins into rows: the most populated bin takes every bin within this many Da, then the next, without chaining, so one shift is one row and every sampled spectrum is counted in exactly one row. 0 = the 1.15 rows (a local maximum and its two smaller neighbours)",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "delta_isobar_tolerance",
-      "type": "double",
-      "default": "0.001",
-      "description": "-delta_out's isobars column: the members (catalogue names, substitutions on the row's sites, sums of two common modifications) within this many Da of the row's best name",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "delta_isotope_flank",
-      "type": "string",
-      "default": "precursor",
-      "description": "-delta_out's isotope_error reading: precursor (only on rows with at least half of their gaps on the precursor-derived flank, where a precursor isotope error lands) or any (1.16a)",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "precursor",
-        "any"
-      ]
-    },
-    {
       "name": "delta_loc_min_evidence",
       "type": "int",
       "default": "2",
-      "description": "Site-determining evidence (the lead over the best rival site, in ions or, under unique and strict, peaks) a -delta_out gap needs to be fragment-localized; below it, ambiguous. 1 = 1.16a",
+      "description": "Site-determining evidence (the lead over the best rival site, in peaks) a -delta_out gap needs to be fragment-localized; below it, ambiguous",
       "required": false,
       "toppAdvanced": true,
       "min": 1
@@ -413,11 +284,10 @@
       "name": "delta_loc_model",
       "type": "string",
       "default": "strict",
-      "description": "How -delta_out localizes a sample's gap: count (every matched ion and charge, 1.16a), unique (a site's distinct matched peaks) or strict (unique, and a shifted ion's peak that is an H2O/NH3 loss satellite of an observed unshifted ion does not count)",
+      "description": "How -delta_out localizes a sample's gap: unique (a site's distinct matched peaks) or strict (unique, and a shifted ion's peak that is an H2O/NH3 loss satellite of an observed unshifted ion does not count)",
       "required": false,
       "toppAdvanced": true,
       "choices": [
-        "count",
         "unique",
         "strict"
       ]
@@ -432,27 +302,6 @@
       "min": 0
     },
     {
-      "name": "delta_name_tolerance",
-      "type": "double",
-      "default": "10.0",
-      "description": "Tolerance of the -delta_out unimod and psimod columns: a catalogue entry names a row when its mass is within this of the row's delta (on a residue the row's spectra localized); in -delta_name_tolerance_unit",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "delta_name_tolerance_unit",
-      "type": "string",
-      "default": "ppm",
-      "description": "Unit of -delta_name_tolerance: ppm of the median peptide mass of the row's spectra (a gap carries the error of a flank, on the peptide's mass scale), or Da",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "ppm",
-        "Da"
-      ]
-    },
-    {
       "name": "delta_out",
       "type": "output-file",
       "default": "",
@@ -461,18 +310,6 @@
       "toppAdvanced": false,
       "formats": [
         "tsv"
-      ]
-    },
-    {
-      "name": "delta_select",
-      "type": "string",
-      "default": "min_delta",
-      "description": "How a spectrum's -delta_out sample is chosen: min_delta (the lowest-E-value placed tag's smallest-|delta| placement, 1.15) or consensus (the placement the most placed tags agree with: same peptide, gap within 0.05 Da)",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "min_delta",
-        "consensus"
       ]
     },
     {
@@ -487,61 +324,6 @@
       ]
     },
     {
-      "name": "digest_background_share",
-      "type": "double",
-      "default": "0.05",
-      "description": "Share of the background mixed into every protease model (below 1)",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0,
-      "max": 1
-    },
-    {
-      "name": "digest_calibration",
-      "type": "input-file",
-      "default": "",
-      "description": "Calibration of p_correct for -digest_out (columns feature, coef). Default: the shipped digest_calibration.tsv when p_correct is written",
-      "required": false,
-      "toppAdvanced": true,
-      "formats": [
-        "tsv"
-      ]
-    },
-    {
-      "name": "digest_detection",
-      "type": "string",
-      "default": "none",
-      "description": "Per-instrument detection weights of -digest_out from the model table: 'shipped' applies them and calls timsTOF runs instead of withholding them (needs a v2 table; not validated on held-out data); 'none' = 1.11",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "none",
-        "shipped"
-      ]
-    },
-    {
-      "name": "digest_flank2",
-      "type": "string",
-      "default": "off",
-      "description": "Two-residue flank model of -digest_out: 'auto' scores the flank sums m(P2) + m(P1) when the P1 counts are too few or y1 is cut off (not validated on held-out data); 'off' = 1.11",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "off",
-        "auto"
-      ]
-    },
-    {
-      "name": "digest_min_confidence",
-      "type": "double",
-      "default": "0.0",
-      "description": "Withhold a -digest_out call whose calibrated p_correct is below this (no_call low_confidence); 0 = off. Not validated on held-out data",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0,
-      "max": 1
-    },
-    {
       "name": "digest_models",
       "type": "input-file",
       "default": "",
@@ -550,18 +332,6 @@
       "toppAdvanced": false,
       "formats": [
         "tsv"
-      ]
-    },
-    {
-      "name": "digest_models_version",
-      "type": "string",
-      "default": "shipped",
-      "description": "Shipped protease models of -digest_out: 'shipped' (1.11) or 'v2' (detection, LysargiNase and Asp-N_ambic rows, pooled specificity; not validated on held-out data)",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "shipped",
-        "v2"
       ]
     },
     {
@@ -582,41 +352,6 @@
       "description": "Append missed-cleavage and non-specific-end measurements for this enzyme to -digest_out: a model name of the protease table (e.g. Trypsin) or 'auto' (the report's call). Experimental; empty = off",
       "required": false,
       "toppAdvanced": true
-    },
-    {
-      "name": "digest_silac_min",
-      "type": "int",
-      "default": "50",
-      "description": "K- and R-terminal tag ends each before -label_out's heavy shares are gated in",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "digest_tag_min",
-      "type": "int",
-      "default": "100",
-      "description": "Tag ends needed for a protease call; the N-terminal ends count from as many",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 1
-    },
-    {
-      "name": "digest_window",
-      "type": "double",
-      "default": "0.008",
-      "description": "Mass window around a residue or label mass at the tag ends",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "diversity",
-      "type": "bool",
-      "default": "false",
-      "description": "On spectra with more tags than -max_tags, prefer tags built from different peaks over near-copies of a tag already kept. Changes which tags fill the slots, not how many",
-      "required": false,
-      "toppAdvanced": false
     },
     {
       "name": "dump_spectrum",
@@ -746,7 +481,7 @@
       "name": "gap_groups",
       "type": "string",
       "default": "off",
-      "description": "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); on keeps both (up to 10 spellings). Matters only for wide gap windows (-gaps_da on, or ppm at high m/z and fragment charge 2+)",
+      "description": "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); on keeps both (up to 10 spellings). Matters only for wide gap windows (ppm at high m/z and fragment charge 2+)",
       "required": false,
       "toppAdvanced": true,
       "choices": [
@@ -772,18 +507,6 @@
       "toppAdvanced": false,
       "min": 0,
       "max": 1
-    },
-    {
-      "name": "gaps_da",
-      "type": "string",
-      "default": "off",
-      "description": "Gaps (-gaps) also for MS2 tagged at a Da fragment tolerance (ion trap, -fragment_tolerance_unit Da or -tolerance_by_analyzer). off tags them without gaps, which lowers their E-values (fewer candidates): more pass a fixed cutoff; ppm spectra keep -gaps. on is the tagging of 1.16.5 and earlier",
-      "required": false,
-      "toppAdvanced": false,
-      "choices": [
-        "on",
-        "off"
-      ]
     },
     {
       "name": "glyco",
@@ -869,20 +592,6 @@
       "max": 3
     },
     {
-      "name": "label_format",
-      "type": "string",
-      "default": "1",
-      "description": "Format of -label_out: '1' (1.16) or '2', which appends the y1-anchored and reversed-b routes of the K/R tag ends, their dipeptide aliases (Arg10 = A+L) and a call per SILAC label (Lys4, Arg6, Lys8, Arg10) with a Wilson 95% interval; '3' appends to that SILAC pairs of MS1 isotope envelopes at the MS2 precursors (n x the label mass / charge, co-eluting, same shape and ion mobility) with decoy shifts and a call per label; '4' as '3' with the charge of a precursor that states none inferred from its MS1 envelope and Arg6 pairs that look like heavy proline made from Arg10 counted apart, and a heavy-only call by tag ends made only with MS1 support (light partners or label-enrichment peaks at the precursors of the heavy-end spectra). Experimental: formats 2, 3 and 4 each failed their preregistered held-out test",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "1",
-        "2",
-        "3",
-        "4"
-      ]
-    },
-    {
       "name": "label_out",
       "type": "output-file",
       "default": "",
@@ -902,43 +611,6 @@
       "toppAdvanced": true
     },
     {
-      "name": "massgap_max_mods",
-      "type": "int",
-      "default": "3",
-      "description": "Modifications combined to explain a gap",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 1,
-      "max": 4
-    },
-    {
-      "name": "massgap_min_bin",
-      "type": "int",
-      "default": "2",
-      "description": "Spectra a -delta_out row needs to take part in the gap peaks",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 1
-    },
-    {
-      "name": "massgap_min_share",
-      "type": "double",
-      "default": "0.005",
-      "description": "Share of the placed spectra a gap peak needs",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "massgap_min_spectra",
-      "type": "int",
-      "default": "20",
-      "description": "Spectra a gap peak needs",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
       "name": "massgap_out",
       "type": "output-file",
       "default": "",
@@ -948,51 +620,6 @@
       "formats": [
         "tsv"
       ]
-    },
-    {
-      "name": "massgap_silac_min",
-      "type": "int",
-      "default": "500",
-      "description": "Shifted spectra a SILAC call needs",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "massgap_silac_share",
-      "type": "double",
-      "default": "0.08",
-      "description": "Share of the shifted spectra a SILAC label needs",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "massgap_top",
-      "type": "int",
-      "default": "5",
-      "description": "Modifications listed by share",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "massgap_window",
-      "type": "double",
-      "default": "0.02",
-      "description": "Gap window of -massgap_out on a ppm run",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "massgap_window_da",
-      "type": "double",
-      "default": "0.5",
-      "description": "Gap window of -massgap_out on a run with a Da fragment tolerance",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
     },
     {
       "name": "max_evalue",
@@ -1181,28 +808,12 @@
       "name": "qc_psm_calibration",
       "type": "input-file",
       "default": "",
-      "description": "With -qc_out: the PSM estimate from this calibration table instead of the shipped one (implies -qc_psm_estimate; a table with p_sparse is a v2 table), e.g. one made by tools/psm_anchor.py from a few searched runs of the same lab and instrument: the shipped level does not carry over between labs. TSV only (not in an .mzQC report)",
+      "description": "With -qc_out: estimate the identified MS2 from this calibration table (a table with p_sparse is a v2 table), made by tools/psm_anchor.py from a few searched runs of the same lab and instrument: a level does not carry over between labs. TSV only (not in an .mzQC report)",
       "required": false,
       "toppAdvanced": true,
       "formats": [
         "tsv"
       ]
-    },
-    {
-      "name": "qc_psm_estimate",
-      "type": "bool",
-      "default": "false",
-      "description": "With -qc_out: also estimate the identified MS2 (two-bin: tagged and untagged MS2 times the identification rates of the run's analyser class, FTMS, ITMS or timsTOF, from the shipped development calibration) with a 90 % interval. Not validated yet: a planning figure",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "qc_psm_estimate_v2",
-      "type": "bool",
-      "default": "false",
-      "description": "With -qc_out: the PSM estimate v2 instead (implies -qc_psm_estimate): MS2 with fewer than 15 peaks get their own identification rate (0), and a run whose tag yield (of the other MS2) lies far below its class's development range (no fragment signal) is reported as qc_failure instead of a number. Development calibration, not validated: a planning figure; the level does not carry over between labs (anchor it with -qc_psm_calibration)",
-      "required": false,
-      "toppAdvanced": true
     },
     {
       "name": "qc_read",
@@ -1308,27 +919,6 @@
         "mouse",
         "yeast",
         "ecoli"
-      ]
-    },
-    {
-      "name": "recon_sub_tolerance",
-      "type": "double",
-      "default": "5.0",
-      "description": "Tolerance of a substitution reading (sub:X->Y) of a reconciled gap, never looser than -fragment_tolerance: residue mass differences are dense at the mDa scale. In -recon_sub_tolerance_unit; 0 = -fragment_tolerance (1.15)",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
-      "name": "recon_sub_tolerance_unit",
-      "type": "string",
-      "default": "ppm",
-      "description": "Unit of -recon_sub_tolerance: ppm of the flank the gap is on (as the modification reading), or Da",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "ppm",
-        "Da"
       ]
     },
     {
@@ -1594,25 +1184,6 @@
       ]
     },
     {
-      "name": "species_call_decoys",
-      "type": "int",
-      "default": "5",
-      "description": "Decoy tags per tag for -species_call decoy",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 1,
-      "max": 100
-    },
-    {
-      "name": "species_call_min_units",
-      "type": "int",
-      "default": "200",
-      "description": "Fewer spectra with taxon evidence than this make -species_call decoy a run-level no_call (few_spectra)",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
       "name": "species_call_params",
       "type": "input-file",
       "default": "",
@@ -1632,28 +1203,6 @@
       "toppAdvanced": false
     },
     {
-      "name": "species_evidence",
-      "type": "string",
-      "default": "best",
-      "description": "Which of a spectrum's tags make it count for a taxon: 'best' = the taxa of its lowest-E-value tag that maps into the index (ties united); 'all' = the union over every reported tag (more chance hits)",
-      "required": false,
-      "toppAdvanced": false,
-      "choices": [
-        "best",
-        "all"
-      ]
-    },
-    {
-      "name": "species_max_kmer_share",
-      "type": "double",
-      "default": "1.0",
-      "description": "Ignore k-mers carried by more than this fraction of the indexed taxa: a k-mer in most of the reference cannot tell taxa apart. 1 keeps all",
-      "required": false,
-      "toppAdvanced": false,
-      "min": 0,
-      "max": 1
-    },
-    {
       "name": "species_min_len",
       "type": "int",
       "default": "0",
@@ -1661,16 +1210,6 @@
       "required": false,
       "toppAdvanced": false,
       "min": 0
-    },
-    {
-      "name": "species_min_margin",
-      "type": "double",
-      "default": "0.0",
-      "description": "Require a tag's best taxa to carry this fraction more of its k-mers than the runner-up, else the tag is too generic to be evidence. 0 keeps all",
-      "required": false,
-      "toppAdvanced": false,
-      "min": 0,
-      "max": 1
     },
     {
       "name": "species_orientation",
@@ -1694,16 +1233,6 @@
       "formats": [
         "tsv"
       ]
-    },
-    {
-      "name": "species_pi0",
-      "type": "double",
-      "default": "1.0",
-      "description": "Proportion of null taxa for the -species_call q-values: 1 = Benjamini-Hochberg; 0 estimates it from the run (Storey)",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0,
-      "max": 1
     },
     {
       "name": "species_rank",
@@ -1837,27 +1366,6 @@
       "toppAdvanced": false
     },
     {
-      "name": "tmt_pseudo_filter",
-      "type": "string",
-      "default": "off",
-      "description": "Experimental TMT6/10 G/A pseudo-residue filter before the tag cap; auto probes N-terminal and lysine mass signatures, on asserts TMT6/10 labeling",
-      "required": false,
-      "toppAdvanced": false,
-      "choices": [
-        "off",
-        "auto",
-        "on"
-      ]
-    },
-    {
-      "name": "tmt_reporter_filter",
-      "type": "bool",
-      "default": "false",
-      "description": "Also reject b/y tags anchored on singly charged TMT6/10 reporter ions; requires tmt_pseudo_filter auto or on and the same active TMT gate",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
       "name": "tolerance_by_analyzer",
       "type": "string",
       "default": "on",
@@ -1873,13 +1381,12 @@
       "name": "unknown_charge",
       "type": "string",
       "default": "assume2",
-      "description": "How a precursor without a charge is tagged: assume2 (as 2+, as before 1.12), enumerate (at each listed possible charge, else at every charge -charge_min..-charge_max) or infer (at the charge its complement pairs support; both of two close calls; 1+ when 1 is a candidate and almost no intensity lies above the precursor; without evidence 2+, or the lowest candidate when 2 is none). Every charge tagged is a listed possible charge, else one of -charge_min..-charge_max. With several, E-values are multiplied by their number and the reports count the charge-evidence choice only. A header charge is never replaced (-check_header_charge both tags a flagged spectrum under the flagged charge as well)",
+      "description": "How a precursor without a charge is tagged: assume2 (as 2+, as before 1.12), enumerate (at each listed possible charge, else at every charge -charge_min..-charge_max). Every charge tagged is a listed possible charge, else one of -charge_min..-charge_max. With several, E-values are multiplied by their number and the reports count the charge-evidence choice only. A header charge is never replaced (-check_header_charge both tags a flagged spectrum under the flagged charge as well)",
       "required": false,
       "toppAdvanced": false,
       "choices": [
         "assume2",
-        "enumerate",
-        "infer"
+        "enumerate"
       ]
     },
     {
@@ -2132,6 +1639,465 @@
       "reason": "no effect since 1.14: failed its held-out test",
       "app": "drop",
       "oldDefault": ""
+    },
+    {
+      "name": "label_format",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "SILAC formats 2, 3 and 4 failed their held-out tests; the 1.16 report is the only format",
+      "app": "drop",
+      "oldDefault": "1"
+    },
+    {
+      "name": "qc_psm_estimate",
+      "value": "",
+      "replacement": "-qc_psm_calibration <your lab's table>",
+      "removedIn": "1.21",
+      "reason": "the shipped development calibration does not carry over between labs (v1 failed its held-out test)",
+      "app": "drop",
+      "oldDefault": "false"
+    },
+    {
+      "name": "qc_psm_estimate_v2",
+      "value": "",
+      "replacement": "-qc_psm_calibration <your lab's table>",
+      "removedIn": "1.21",
+      "reason": "the shipped development calibration does not carry over between labs",
+      "app": "drop",
+      "oldDefault": "false"
+    },
+    {
+      "name": "digest_models_version",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "the v2 protease models were not validated on held-out data",
+      "app": "drop",
+      "oldDefault": "shipped"
+    },
+    {
+      "name": "digest_detection",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "not validated on held-out data",
+      "app": "drop",
+      "oldDefault": "none"
+    },
+    {
+      "name": "digest_flank2",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "not validated on held-out data",
+      "app": "drop",
+      "oldDefault": "off"
+    },
+    {
+      "name": "digest_min_confidence",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "not validated on held-out data (the shipped calibration gave a constant p_correct)",
+      "app": "drop",
+      "oldDefault": "0.0"
+    },
+    {
+      "name": "digest_calibration",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "read only by the removed digest experiments",
+      "app": "drop",
+      "oldDefault": ""
+    },
+    {
+      "name": "alkylation_resolved_alias",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "its held-out test was inconclusive and the public NEM data are used up",
+      "app": "drop",
+      "oldDefault": "off"
+    },
+    {
+      "name": "alkylation_tags_out",
+      "value": "",
+      "replacement": "-alkylation_out <file>",
+      "removedIn": "1.21",
+      "reason": "-alkylation_out writes the same rows, with or without a database",
+      "app": "rename:alkylation_out",
+      "oldDefault": ""
+    },
+    {
+      "name": "tmt_pseudo_filter",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "experimental since 1.13.2, never held-out tested",
+      "app": "drop",
+      "oldDefault": "off"
+    },
+    {
+      "name": "tmt_reporter_filter",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "experimental since 1.13.2, never held-out tested",
+      "app": "drop",
+      "oldDefault": "false"
+    },
+    {
+      "name": "complement_rule",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "the alternative rules were not adopted (held-out test inconclusive); same_charge is fixed",
+      "app": "drop",
+      "oldDefault": "same_charge"
+    },
+    {
+      "name": "complement_midp",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no validated benefit; P(X>=c) is fixed",
+      "app": "drop",
+      "oldDefault": "false"
+    },
+    {
+      "name": "diversity",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no benefit shown",
+      "app": "drop",
+      "oldDefault": "false"
+    },
+    {
+      "name": "delta_select",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "consensus was not adopted (no measurable gain); min_delta is fixed",
+      "app": "drop",
+      "oldDefault": "min_delta"
+    },
+    {
+      "name": "unknown_charge",
+      "value": "infer",
+      "replacement": "-unknown_charge assume2 or enumerate",
+      "removedIn": "1.21",
+      "reason": "failed its held-out test; the call stays inside -check_header_charge",
+      "app": "drop",
+      "oldDefault": ""
+    },
+    {
+      "name": "gaps_da",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "on was the tagging of 1.16.5 and earlier; off passed its preregistered test",
+      "app": "drop",
+      "oldDefault": "off"
+    },
+    {
+      "name": "species_evidence",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "all was the rule up to 1.9.0; best is fixed",
+      "app": "drop",
+      "oldDefault": "best"
+    },
+    {
+      "name": "delta_loc_model",
+      "value": "count",
+      "replacement": "-delta_loc_model strict",
+      "removedIn": "1.21",
+      "reason": "the 1.16a localization",
+      "app": "drop",
+      "oldDefault": ""
+    },
+    {
+      "name": "delta_isotope_flank",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "any was the 1.16a reading; precursor is fixed",
+      "app": "drop",
+      "oldDefault": "precursor"
+    },
+    {
+      "name": "massgap_window",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0.02 Da",
+      "app": "drop",
+      "oldDefault": "0.02"
+    },
+    {
+      "name": "massgap_window_da",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0.5 Da",
+      "app": "drop",
+      "oldDefault": "0.5"
+    },
+    {
+      "name": "massgap_min_spectra",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 20",
+      "app": "drop",
+      "oldDefault": "20"
+    },
+    {
+      "name": "massgap_min_share",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0.005",
+      "app": "drop",
+      "oldDefault": "5.0e-03"
+    },
+    {
+      "name": "massgap_min_bin",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 2",
+      "app": "drop",
+      "oldDefault": "2"
+    },
+    {
+      "name": "massgap_max_mods",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 3",
+      "app": "drop",
+      "oldDefault": "3"
+    },
+    {
+      "name": "massgap_top",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 5",
+      "app": "drop",
+      "oldDefault": "5"
+    },
+    {
+      "name": "massgap_silac_share",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0.08",
+      "app": "drop",
+      "oldDefault": "0.08"
+    },
+    {
+      "name": "massgap_silac_min",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 500",
+      "app": "drop",
+      "oldDefault": "500"
+    },
+    {
+      "name": "digest_tag_min",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 100",
+      "app": "drop",
+      "oldDefault": "100"
+    },
+    {
+      "name": "digest_window",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0.008 Da",
+      "app": "drop",
+      "oldDefault": "8.0e-03"
+    },
+    {
+      "name": "digest_background_share",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0.05",
+      "app": "drop",
+      "oldDefault": "0.05"
+    },
+    {
+      "name": "digest_silac_min",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 50",
+      "app": "drop",
+      "oldDefault": "50"
+    },
+    {
+      "name": "alkylation_min_spectra",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 10",
+      "app": "drop",
+      "oldDefault": "10"
+    },
+    {
+      "name": "alkylation_min_share",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0.6",
+      "app": "drop",
+      "oldDefault": "0.6"
+    },
+    {
+      "name": "alkylation_window",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0 (by the run's tolerance)",
+      "app": "drop",
+      "oldDefault": "0.0"
+    },
+    {
+      "name": "charge_infer_margin",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 2",
+      "app": "drop",
+      "oldDefault": "2.0"
+    },
+    {
+      "name": "check_header_margin",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 6",
+      "app": "drop",
+      "oldDefault": "6.0"
+    },
+    {
+      "name": "complement_probe",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 500",
+      "app": "drop",
+      "oldDefault": "500"
+    },
+    {
+      "name": "species_max_kmer_share",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 1 (no filter)",
+      "app": "drop",
+      "oldDefault": "1.0"
+    },
+    {
+      "name": "species_min_margin",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0 (no filter)",
+      "app": "drop",
+      "oldDefault": "0.0"
+    },
+    {
+      "name": "species_call_min_units",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 200",
+      "app": "drop",
+      "oldDefault": "200"
+    },
+    {
+      "name": "species_call_decoys",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 5",
+      "app": "drop",
+      "oldDefault": "5"
+    },
+    {
+      "name": "species_pi0",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 1 (Benjamini-Hochberg)",
+      "app": "drop",
+      "oldDefault": "1.0"
+    },
+    {
+      "name": "delta_name_tolerance",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 10 ppm",
+      "app": "drop",
+      "oldDefault": "10.0"
+    },
+    {
+      "name": "delta_name_tolerance_unit",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at ppm",
+      "app": "drop",
+      "oldDefault": "ppm"
+    },
+    {
+      "name": "delta_isobar_tolerance",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0.001 Da",
+      "app": "drop",
+      "oldDefault": "1.0e-03"
+    },
+    {
+      "name": "delta_group",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 0.004 Da",
+      "app": "drop",
+      "oldDefault": "4.0e-03"
+    },
+    {
+      "name": "recon_sub_tolerance",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at 5 ppm",
+      "app": "drop",
+      "oldDefault": "5.0"
+    },
+    {
+      "name": "recon_sub_tolerance_unit",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "an internal threshold, now fixed at ppm",
+      "app": "drop",
+      "oldDefault": "ppm"
     }
   ]
 }

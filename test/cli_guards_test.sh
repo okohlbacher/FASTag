@@ -233,12 +233,12 @@ done
   >"$TMP/ctf.log" 2>&1 || { cat "$TMP/ctf.log"; fail "-complement_tolerance_unit fragment was refused"; }
 "$BIN" -in "$IN" -out "$TMP/ctu.tsv" -complement_tolerance_unit fragment "${ARGS[@]}" \
   >"$TMP/ctu.log" 2>&1 || { cat "$TMP/ctu.log"; fail "-complement_tolerance_unit fragment alone was refused"; }
-"$BIN" -in "$IN" -out "$TMP/cru.tsv" -complement_rule nonsense "${ARGS[@]}" >"$TMP/cru.log" 2>&1 \
-  && fail "-complement_rule nonsense ran (exit 0)"
+# (1.21: -complement_rule was removed; removed_options_cli_test checks the refusal.)
 # Every other 1.12 floating-point option: NaN is refused (exit 6, the
 # option named, -out not written), as setMin/MaxFloat_ cannot refuse it.
-for o in charge_infer_margin shortlist_max_evalue search_precursor_tolerance species_pi0 \
-         digest_min_confidence alkylation_min_share alkylation_alias_budget alkylation_window census_ids_fdr census_triage_evalue; do
+# (1.21: charge_infer_margin, species_pi0, digest_min_confidence, alkylation_min_share and alkylation_window
+# were removed from this list: constants or removed options since 1.21.)
+for o in shortlist_max_evalue search_precursor_tolerance alkylation_alias_budget census_ids_fdr census_triage_evalue; do
   "$BIN" -in "$IN" -out "$TMP/nan_$o.tsv" -$o nan "${ARGS[@]}" >"$TMP/nan_$o.log" 2>&1
   rc=$?
   [ $rc = 6 ] || { cat "$TMP/nan_$o.log"; fail "-$o nan: exit $rc, want 6 (ILLEGAL_PARAMETERS)"; }

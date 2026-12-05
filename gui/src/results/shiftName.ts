@@ -26,8 +26,8 @@
 export const C13_DA = 1.00336
 
 /// A gap this close to k x C13_DA is an isotope error without the CLI's word
-/// for it: about the CLI's -delta_name_tolerance default (10 ppm of a
-/// 2,000 Da peptide). Its isotope_error column covers k = 1, 2 only, and
+/// for it: about the CLI's naming tolerance (10 ppm of a 2,000 Da
+/// peptide). Its isotope_error column covers k = 1, 2 only, and
 /// leaves rows out whose gaps are mostly not precursor-derived.
 export const ISOTOPE_TOL_DA = 0.02
 

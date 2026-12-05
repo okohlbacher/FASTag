@@ -418,7 +418,7 @@ mod tests {
         let options = output_options();
         for o in [
             "out", "qc_out", "shortlist_out", "fasta_out", "search_config_out", "census_out", "census_summary_out",
-            "census_sorted_out", "alkylation_out", "alkylation_tags_out", "delta_spectra_out", "delta_counts_out",
+            "census_sorted_out", "alkylation_out", "delta_spectra_out", "delta_counts_out",
             "check_header_out", "species_out", "glyco_out", "recon_out", "delta_out",
         ] {
             assert!(options.iter().any(|x| x == o), "{o} is not an output-file option of the manifest");

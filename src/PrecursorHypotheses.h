@@ -189,6 +189,9 @@ namespace FASTag::Hyp
   // Registered defaults and limits of the #6 options.
   inline constexpr const char* MODE_DEFAULT = "assume2";
   inline constexpr const char* MODE_VALUES = "assume2,enumerate,infer";
+  /// The values of -unknown_charge: infer (INCONCLUSIVE, then FAIL as a mode) was removed in 1.21;
+  /// its call stays, -check_header_charge reads it.
+  inline constexpr const char* OPTION_MODE_VALUES = "assume2,enumerate";
   inline constexpr int CHARGE_MIN_DEFAULT = 2;
   inline constexpr int CHARGE_MAX_DEFAULT = 4;
   inline constexpr int CHARGE_LIMIT = 8;          ///< FASTagger's fragment-charge cap

@@ -1,10 +1,11 @@
-// Gaps at a Da tolerance (1.16.6, PREREG-gaps-da held-out PASS): the CLI's
-// default is off, the form shows it so under Tagging, advanced and sends it
-// only when it is on, the Ion trap CID preset leaves it alone, and Help says
-// what the default does to ion-trap tags and E-values (test spec GUI-W-TAGS-GAPS-DA).
+// Gaps at a Da tolerance (1.16.6, PREREG-gaps-da held-out PASS): off since
+// 1.16.6, and in 1.21 no longer an option (-gaps_da was removed): the form
+// has no field for it, no run sends it, the Ion trap CID preset does not set
+// it, and Help says what no gaps in Da do to ion-trap tags and E-values
+// (test spec GUI-W-TAGS-GAPS-DA).
 import { act, render } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
-import { ALWAYS_SENT, PARAM_BY_NAME, RENDERED, SECTIONS, humanName, hintText } from '../paramLayout'
+import { ALWAYS_SENT, PARAM_BY_NAME, RENDERED, sentValues } from '../paramLayout'
 import { PARAM_UI } from '../paramUi'
 import HelpView, { PAGE_OF } from '../help/HelpView'
 import { resetHelp, showHelpPage } from '../help/link'
@@ -27,52 +28,42 @@ function helpText(id: string): string {
   return `${text}\n${links.join(' ')}`
 }
 
-describe('gaps_da: Gaps at a Da tolerance', () => {
-  it('is off by default in the manifest, rendered under Tagging, advanced and not sent at its default', () => {
-    const p = PARAM_BY_NAME.get('gaps_da')
-    expect(p?.default).toBe('off')
-    expect(p?.choices).toEqual(['on', 'off'])
-    expect(RENDERED).toContain('gaps_da')
-    expect(SECTIONS.find((s) => s.title === 'Tagging, advanced')?.params).toContain('gaps_da')
-    expect(humanName('gaps_da')).toBe('Gaps at a Da tolerance')
+describe('gaps_da: Gaps at a Da tolerance, removed in 1.21', () => {
+  it('is not in the manifest, the form or a run', () => {
+    expect(PARAM_BY_NAME.has('gaps_da')).toBe(false)
+    expect(RENDERED).not.toContain('gaps_da')
     expect(ALWAYS_SENT.has('gaps_da')).toBe(false)
+    expect('gaps_da' in PARAM_UI).toBe(false)
+    expect(sentValues({ gaps_da: 'on', gaps: '1' })).not.toHaveProperty('gaps_da')
   })
 
-  it('says the default and what it changes, without flags, in plain help', () => {
-    const h = PARAM_UI['gaps_da'].help!
-    expect(h.text).toMatch(/Off, the default/)
-    expect(h.text).toMatch(/E-values are lower/)
-    expect(h.tip).toMatch(/earlier versions/)
-    for (const s of [h.text, h.tip ?? '', hintText('gaps_da', '')]) expect(s).not.toMatch(/(^|\s)-[a-z]/)
-    expect(PARAM_UI['gaps'].help?.tip).toMatch(/Gaps at a Da tolerance/)
+  it('the gaps help says spectra tagged in Da get no gapped tags, without the old switch', () => {
+    expect(PARAM_UI['gaps'].help?.tip).toMatch(/Spectra tagged in Da get no gapped tags/)
+    expect(PARAM_UI['gaps'].help?.tip).not.toMatch(/Gaps at a Da tolerance/)
   })
 
-  it('the Ion trap CID preset sets 0.5 Da and leaves gaps_da at its default', () => {
+  it('the Ion trap CID preset sets 0.5 Da and nothing about gaps', () => {
     const trap = INSTRUMENTS.find((p) => p.id === 'iontrap-cid')!
     expect(trap.unit).toBe('Da')
     const v = applyInstrument({}, trap)
     expect('gaps_da' in v).toBe(false)
-    // An explicit choice survives a preset, and does not make the preset Custom.
-    const on = applyInstrument({ gaps_da: 'on' }, trap)
-    expect(on['gaps_da']).toBe('on')
-    expect(matchesInstrument(on, trap)).toBe(true)
+    expect(matchesInstrument(v, trap)).toBe(true)
   })
 
   it('Help explains it where gapped tags, presets and E-values are explained', () => {
     const gapped = helpText('tags-gapped')
-    expect(gapped).toMatch(/Spectra tagged with a tolerance in Da have no gapped tags by default/)
+    expect(gapped).toMatch(/Spectra tagged with a tolerance in Da have no gapped tags/)
     expect(gapped).toMatch(/Ion trap CID/)
-    expect(gapped).toMatch(/param-gaps_da/)
+    expect(gapped).toMatch(/setting that brought them back was removed in 1\.21/)
+    expect(gapped).not.toMatch(/param-gaps_da/)
     const presets = helpText('tags-instrument')
-    expect(presets).toMatch(/No preset changes Gaps at a Da tolerance/)
-    expect(presets).toMatch(/param-gaps_da/)
-    expect(helpText('results-evalue')).toMatch(/Spectra tagged in Da \(ion trap\) have no gapped tags by default/)
+    expect(presets).toMatch(/A preset in Da changes which spectra get gapped tags/)
+    expect(presets).not.toMatch(/param-gaps_da/)
+    expect(helpText('results-evalue')).toMatch(/Spectra tagged in Da \(ion trap\) have no gapped tags/)
   })
 
-  // Decision 19: the program is the app's own version, so it has the
-  // setting; no check warns about a program without it.
   it('no check speaks of a FASTag program without the setting', () => {
-    const cases: Record<string, string>[] = [{}, { fragment_tolerance_unit: 'Da', tolerance_by_analyzer: 'off' }, { gaps_da: 'off' }]
+    const cases: Record<string, string>[] = [{}, { fragment_tolerance_unit: 'Da', tolerance_by_analyzer: 'off' }]
     for (const values of cases) {
       const ids = preStartChecks({ input: '', values, supported: false, probe: null }).checks.map((c) => c.id)
       expect(ids).not.toContain('no-gaps-da-option')

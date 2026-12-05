@@ -142,8 +142,8 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     //             adapted, since one proteome per genus leaves no within-genus
     //             fraction to compare.
     const std::vector<uint32_t> idx_taxa = idx.taxa();
-    const double max_share = getDoubleOption_("species_max_kmer_share");
-    const double min_margin = getDoubleOption_("species_min_margin");
+    const double max_share = FASTag::Cli::Fixed::SPECIES_MAX_KMER_SHARE;
+    const double min_margin = FASTag::Cli::Fixed::SPECIES_MIN_MARGIN;
     const size_t share_cap = max_share >= 1.0
         ? idx_taxa.size()
         : static_cast<size_t>(max_share * static_cast<double>(idx_taxa.size()));
@@ -152,8 +152,8 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     std::map<uint32_t, uint64_t> leaf_hits;  // per INDEX TAXON, deduplicated per spectrum
     size_t n_units = 0;
     FASTag::TagLookupCounters lookup_counters;
-    const FASTag::SpeciesEvidence ev_mode = getStringOption_("species_evidence") == "all"
-        ? FASTag::SpeciesEvidence::ALL : FASTag::SpeciesEvidence::BEST;
+    // 1.21: -species_evidence all (the rule up to 1.9.0) was removed; best is fixed.
+    const FASTag::SpeciesEvidence ev_mode = FASTag::SpeciesEvidence::BEST;
     std::vector<FASTag::TagSupport> support;  // this spectrum's informative tags
     // 1.12 #1 (-species_call decoy): every tag the target lookup evaluates
     // is also looked up as D decoys through the same rule, with the
@@ -161,7 +161,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     // (best/all evidence, once per node, lineage roll-up). A trial is a
     // spectrum with at least one evaluated target tag. Own counters, so the
     // target's log line is unchanged.
-    const int n_decoys = species_call_on ? getIntOption_("species_call_decoys") : 0;
+    const int n_decoys = species_call_on ? FASTag::Cli::Fixed::SPECIES_CALL_DECOYS : 0;
     std::map<uint32_t, uint64_t> decoy_hits;  // per NODE, summed over the D replicates
     uint64_t n_trials = 0, n_decoy_less = 0;
     FASTag::TagLookupCounters decoy_counters;
@@ -459,9 +459,9 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       call_run.n_units = n_units;
       call_run.n_trials = n_trials;
       call_run.decoys = n_decoys;
-      call_run.min_units = static_cast<uint64_t>(getIntOption_("species_call_min_units"));
+      call_run.min_units = static_cast<uint64_t>(FASTag::Cli::Fixed::SPECIES_CALL_MIN_UNITS);
       call_run.low_resolution = getStringOption_("fragment_tolerance_unit") == "Da";
-      call_run.pi0 = getDoubleOption_("species_pi0");
+      call_run.pi0 = FASTag::Cli::Fixed::SPECIES_PI0;
       const std::vector<FASTag::SpeciesCall::GenusStat> stats =
           FASTag::SpeciesCall::callGenera(in_g, C, call_run, species_call_params);
       for (const auto& st : stats) call_stats[st.taxid] = st;
