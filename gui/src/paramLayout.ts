@@ -119,9 +119,9 @@ export const sectionByTitle = (title: string): Section | undefined => SECTIONS.f
 /// stays as short as it was and an option the run does not use is not named.
 ///
 /// recon_min_length and recon_missed_cleavages are not in it although 1.15.3
-/// offered them: the CLI applies the MSFragger shortlist recipe only to the
-/// options not named on the command line (FASTag.cpp optionGiven_), so
-/// naming them at their default gave a run half the recipe.
+/// offered them: the CLI applies the shortlist recipe only to the options
+/// not named on the command line (FASTag.cpp optionGiven_), so naming them
+/// at their default gave a run half the recipe.
 export const ALWAYS_SENT: ReadonlySet<string> = new Set([
   'acquisition_check', 'no_deisotope', 'max_peaks', 'peaks_per_window', 'subsample_spectra', 'subsample_fraction', 'subsample_seed',
   'tag_length', 'tag_lengths', 'fragment_tolerance', 'fragment_tolerance_unit', 'gaps', 'gap_penalty', 'extension', 'max_tags',
@@ -139,14 +139,17 @@ export const ALWAYS_SENT: ReadonlySet<string> = new Set([
 /// fragment_tolerance), or undefined.
 export const valueOfUnit = (unit: string): string | undefined => Object.keys(PARAM_UI).find((n) => PARAM_UI[n].unit === unit)
 
-/// The MSFragger shortlist recipe (doc/SHORTLIST.md): what the CLI uses for
-/// each of these options not named on the command line, with
-/// -search_engine msfragger, -search_config_out and the tryptic shortlist
-/// (FASTag.cpp msfDefault). Not validated: it passed the second held-out test
-/// and failed the third.
-export const MSF_RECIPE: Readonly<Record<string, string>> = {
+/// The shortlist recipe (doc/SHORTLIST.md): what the CLI uses for each of
+/// these options not named on the command line in a tryptic shortlist run,
+/// with any engine (FASTag.cpp, since 1.15.4; recipeOn). The CLI's recipe
+/// also sets -tag_length 4 and -extension 6, but the app always names those
+/// two (ALWAYS_SENT), so from the app the CLI never applies the recipe to
+/// them and they are not listed here. Not validated: E-value 10 passed the
+/// second held-out test with MSFragger and failed the third.
+export const SHORTLIST_RECIPE: Readonly<Record<string, string>> = {
   shortlist_gapped: 'true',
   shortlist_max_evalue: '10',
+  shortlist_min_spectra: '1',
   recon_min_length: '6',
   recon_missed_cleavages: '2'
 }
@@ -156,14 +159,19 @@ const textOf = (values: Record<string, unknown>, name: string): string => {
   return v === '' ? listText(PARAM_BY_NAME.get(name)?.default ?? '') : v
 }
 
-/// The CLI applies the MSFragger recipe to the options not given.
-export function msfRecipeOn(values: Record<string, unknown>): boolean {
-  return isActive('search_config_out', values) && textOf(values, 'search_engine') === 'msfragger' && textOf(values, 'shortlist_protease') === 'trypsin'
+/// The CLI applies the shortlist recipe to the options not given: in a run
+/// that writes the shortlist, the reduced FASTA or a search-engine
+/// configuration, with -shortlist_protease trypsin and -shortlist_defaults
+/// recipe (the default; the form does not offer it), whatever the engine
+/// (FASTag.cpp, the recipe_on rule).
+export function recipeOn(values: Record<string, unknown>): boolean {
+  return (isActive('shortlist_out', values) || isActive('fasta_out', values) || isActive('search_config_out', values)) &&
+    textOf(values, 'shortlist_protease') === 'trypsin' && textOf(values, 'shortlist_defaults') === 'recipe'
 }
 
 /// The recipe options the form shows as a value (shortlist_gapped is a
 /// switch the recipe forces on: forcedValue).
-export const RECIPE_FIELDS: readonly string[] = ['shortlist_max_evalue', 'recon_min_length', 'recon_missed_cleavages']
+export const RECIPE_FIELDS: readonly string[] = ['shortlist_max_evalue', 'shortlist_min_spectra', 'recon_min_length', 'recon_missed_cleavages']
 
 const sameNumberText = (a: unknown, b: string): boolean => {
   const t = String(a ?? '').trim()
@@ -173,28 +181,46 @@ const sameNumberText = (a: unknown, b: string): boolean => {
 /// The note under a recipe field while the recipe holds: the value shown is
 /// the one FASTag uses unless another is entered, which is then sent.
 export function recipeNote(name: string, values: Record<string, unknown>): string | null {
-  if (!RECIPE_FIELDS.includes(name) || !msfRecipeOn(values)) return null
-  const r = MSF_RECIPE[name]
+  if (!RECIPE_FIELDS.includes(name) || !recipeOn(values)) return null
+  const r = SHORTLIST_RECIPE[name]
   return sameNumberText(values[name], r)
-    ? `MSFragger default: FASTag uses ${r} here unless you enter another value.`
-    : `MSFragger default is ${r}; this value is sent instead.`
+    ? `Shortlist recipe default: FASTag uses ${r} here unless you enter another value.`
+    : `Shortlist recipe default is ${r}; this value is sent instead.`
 }
 
-/// The form after a change from @p prev to @p next: when the MSFragger
+/// The recipe field whose shown value also follows the engine: with
+/// MSFragger an untouched E-value field shows the CLI's recipe value (10,
+/// the value of the MSFragger held-out tests) even where the workflow sets
+/// its own (Database reduction's 100, from the Sage test), as since 1.16.4.
+const ENGINE_RECIPE_FIELDS: readonly string[] = ['shortlist_max_evalue']
+
+/// What an untouched recipe field shows (and runs) while the recipe holds:
+/// @p origin's own value where the workflow sets one (sentValues sends it),
+/// else the recipe's; the E-value with MSFragger the recipe's.
+function recipeShown(name: string, values: Record<string, unknown>, origin?: Record<string, unknown>): string {
+  const own = !!origin && name in origin && isChanged(name, origin[name])
+  if (!own || (ENGINE_RECIPE_FIELDS.includes(name) && textOf(values, 'search_engine') === 'msfragger')) return SHORTLIST_RECIPE[name]
+  return listText(origin[name])
+}
+
+/// The form after a change from @p prev to @p next: when the shortlist
 /// recipe turns on, each recipe field the user has not edited (@p edited)
-/// shows the recipe's value, which is what runs; when it turns off, such a
-/// field goes back to @p origin's value (the workflow's, else the manifest
-/// default). An edited field keeps its value either way and is sent when it
-/// differs from what the CLI would use (sentValues).
+/// shows what runs (recipeShown); when it turns off, such a field goes back
+/// to @p origin's value (the workflow's, else the manifest default). While
+/// the recipe holds, a change to or from MSFragger moves an untouched
+/// E-value field the same way. An edited field keeps its value either way
+/// and is sent when it differs from what the CLI would use (sentValues).
 export function syncRecipe<T>(prev: Record<string, T>, next: Record<string, T>, edited: ReadonlySet<string>, origin?: Record<string, unknown>): Record<string, T> {
-  const was = msfRecipeOn(prev)
-  const on = msfRecipeOn(next)
-  if (was === on) return next
+  const was = recipeOn(prev)
+  const on = recipeOn(next)
+  const engineMoved = (textOf(prev, 'search_engine') === 'msfragger') !== (textOf(next, 'search_engine') === 'msfragger')
+  if (was === on && !(on && engineMoved)) return next
   const out = { ...next }
   for (const n of RECIPE_FIELDS) {
     if (edited.has(n)) continue
+    if (was === on && !ENGINE_RECIPE_FIELDS.includes(n)) continue
     const back = origin && n in origin ? String(origin[n] ?? '') : listText(PARAM_BY_NAME.get(n)?.default ?? '')
-    out[n] = (on ? MSF_RECIPE[n] : back) as T
+    out[n] = (on ? recipeShown(n, next, origin) : back) as T
   }
   return out
 }
@@ -204,26 +230,26 @@ export function syncRecipe<T>(prev: Record<string, T>, next: Record<string, T>, 
 /// run record's sent options, a preset's stored ones) and is at the
 /// manifest default. What a recorded or saved run did, shown as it ran.
 export function fillRecipe<T>(values: Record<string, T>, given: ReadonlySet<string>): Record<string, T> {
-  if (!msfRecipeOn(values)) return values
+  if (!recipeOn(values)) return values
   const out = { ...values }
-  for (const n of RECIPE_FIELDS) if (!given.has(n) && !isChanged(n, values[n])) out[n] = MSF_RECIPE[n] as T
+  for (const n of RECIPE_FIELDS) if (!given.has(n) && !isChanged(n, values[n])) out[n] = SHORTLIST_RECIPE[n] as T
   return out
 }
 
 /// What the CLI uses for @p name when the option is not named, given the
 /// rest of @p values: the manifest default, or the conditional default the
-/// CLI applies instead (the MSFragger recipe).
+/// CLI applies instead (the shortlist recipe).
 export function cliDefault(name: string, values: Record<string, unknown>): string | string[] {
-  if (msfRecipeOn(values) && Object.prototype.hasOwnProperty.call(MSF_RECIPE, name)) return MSF_RECIPE[name]
+  if (recipeOn(values) && Object.prototype.hasOwnProperty.call(SHORTLIST_RECIPE, name)) return SHORTLIST_RECIPE[name]
   return PARAM_BY_NAME.get(name)?.default ?? ''
 }
 
 /// A value the CLI cannot be told, and what it uses instead: a switch the
-/// MSFragger recipe turns on cannot be sent as off (a flag has no "off").
+/// shortlist recipe turns on cannot be sent as off (a flag has no "off").
 /// The form shows the value it runs with, disabled, with the reason.
 export function forcedValue(name: string, values: Record<string, unknown>): { value: boolean; note: string } | null {
-  if (name === 'shortlist_gapped' && msfRecipeOn(values))
-    return { value: true, note: 'On for MSFragger with trypsin: the shortlist recipe counts gapped placements, and FASTag cannot be told to leave them out. Choose another engine to turn it off.' }
+  if (name === 'shortlist_gapped' && recipeOn(values))
+    return { value: true, note: 'On for a tryptic shortlist: FASTag’s shortlist recipe counts gapped placements, and the app cannot send this switch as off. With a protease other than Trypsin only exact placements count.' }
   return null
 }
 
@@ -249,15 +275,21 @@ function differsFromCli(name: string, value: unknown, values: Record<string, unk
 ///   and is live. The CLI tests whether some options were given at all
 ///   (optionGiven_): an explicit default changes what it does
 ///   (-shortlist_specificity full turns the semi-specific Asp-N export of
-///   -shortlist_protease auto off, and the MSFragger recipe of -search_engine
-///   applies only to options not given), so such a value goes whenever it
-///   differs from what the CLI would do;
-///   A value counts as set when it is a recipe field under the MSFragger
+///   -shortlist_protease auto off, and the shortlist recipe applies only to
+///   options not given), so such a value goes whenever it differs from what
+///   the CLI would do;
+///   A value counts as set when it is a recipe field under the shortlist
 ///   recipe, or differs from the manifest default or from
 ///   @p base, the values the session started from (the workflow's): a
 ///   field left at the manifest default by both is the CLI's to decide, so
-///   Generate tags with MSFragger names no recipe option, while Database
+///   Generate tags with a shortlist names no recipe option, while Database
 ///   reduction with its E-value put back to 0.1 sends it;
+/// - under the shortlist recipe, a recipe field (and the switch it forces
+///   on) also goes when it holds the value the workflow sets (@p base, a
+///   value other than the manifest default; without @p base, any value
+///   other than the manifest default): Database reduction names its whole
+///   recipe for every engine, as it did for Sage and Comet before 1.20.1,
+///   so the shortlist header records it as given;
 /// - a value and its unit as one: both when either differs from its
 ///   default (5 with Da is not 5 ppm), neither when the value is empty (a
 ///   lone unit would give the CLI's default value that unit).
@@ -266,19 +298,24 @@ function differsFromCli(name: string, value: unknown, values: Record<string, unk
 export function sentValues<T>(values: Record<string, T>, base?: Record<string, unknown>): Record<string, T> {
   const set = (name: string, v: unknown): boolean =>
     isChanged(name, v) || (!!base && name in base && listText(base[name]) !== listText(v))
-  // Under the MSFragger recipe a recipe field shows the recipe's value
+  // Under the shortlist recipe a recipe field shows the recipe's value
   // (syncRecipe): any other value in it is the user's and is sent, even the
   // manifest default (0.1 is not the 10 the CLI would use).
-  const recipe = msfRecipeOn(values)
+  const recipe = recipeOn(values)
+  // The workflow's own value of a recipe field (or of the switch the recipe
+  // forces on), which goes even when it equals the recipe's.
+  const fromBase = (name: string, v: unknown): boolean =>
+    recipe && (RECIPE_FIELDS.includes(name) || name === 'shortlist_gapped') &&
+    (base ? isChanged(name, base[name]) && listText(base[name]) === listText(v) : isChanged(name, v))
   const out: Record<string, T> = {}
   for (const name of RENDERED) {
     if (UNIT_PARAMS.has(name)) continue
     const v = values[name]
     if (v !== undefined && (v as unknown) !== '' && inertBecause(name, values)) continue
-    if (forcedValue(name, values)) continue
+    if (forcedValue(name, values) && !(v === true && fromBase(name, v))) continue
     const unit = unitOf(name)
     if (unit && String(v ?? '').trim() === '') continue
-    const own = (set(name, v) || (recipe && RECIPE_FIELDS.includes(name))) && differsFromCli(name, v, values)
+    const own = ((set(name, v) || (recipe && RECIPE_FIELDS.includes(name))) && differsFromCli(name, v, values)) || fromBase(name, v)
     if (!ALWAYS_SENT.has(name) && !own && !(unit && isChanged(unit, values[unit]))) continue
     if (v === undefined) continue
     out[name] = v

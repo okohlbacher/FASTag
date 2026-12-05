@@ -657,7 +657,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     depends: [DB_UNUSED],
     help: {
       text: 'How many skipped trypsin cleavage sites a database peptide may contain, at most 10. With Sage or Comet the same number goes into the search-engine configuration.',
-      tip: 'FASTag uses 1 by default. Database reduction sets 2 (the shortlist recipe), as FASTag does for MSFragger with trypsin.'
+      tip: 'FASTag uses 1 by default. Database reduction sets 2 (the shortlist recipe), as FASTag does for every tryptic shortlist run.'
     }
   },
   // Feedback 422372a2: a shipped proteome in place of a FASTA of one's own.
@@ -679,7 +679,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
     depends: [DB_UNUSED],
     help: {
       text: 'Tags shorter than this are not placed. 0 lets FASTag choose the length at which chance matches fall below 5 %.',
-      tip: 'FASTag uses 0 by default. Database reduction sets 6 (the shortlist recipe), as FASTag does for MSFragger with trypsin; keep 6 there.'
+      tip: 'FASTag uses 0 by default. Database reduction sets 6 (the shortlist recipe), as FASTag does for every tryptic shortlist run; keep 6 there.'
     }
   },
   recon_localize: {
@@ -1223,6 +1223,13 @@ export const PARAM_UI: Record<string, ParamUi> = {
     depends: [{ on: 'qc_out', note: 'only the QC report holds the estimate' }],
     help: {
       text: 'A calibration table of your own for the PSM estimate, made by tools/psm_anchor.py from a few runs of the same lab and instrument that a search engine identified. It replaces the shipped calibration, whose level does not carry over between labs.'
+    }
+  },
+  // 1.20.1 (G14): a CLI provenance file; the app keeps its own History record.
+  params_out: {
+    hidden: '1.20.1 option, not in the form (the app records each run in History)',
+    help: {
+      text: 'Write the parameters a run used as an INI file that FASTag can read back.'
     }
   },
   recon_sub_tolerance: {

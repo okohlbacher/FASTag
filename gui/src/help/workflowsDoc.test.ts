@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import manifest from '../params.generated.json'
-import { ALWAYS_SENT, MSF_RECIPE, PARAMS, SECTIONS, UNIT_PARAMS, dependsOf, humanName, masters, uiOf, valueOfUnit } from '../paramLayout'
+import { ALWAYS_SENT, SHORTLIST_RECIPE, PARAMS, SECTIONS, UNIT_PARAMS, dependsOf, humanName, masters, uiOf, valueOfUnit } from '../paramLayout'
 import { advancedParams, ownerOf, WIRED } from '../setup/SetupForm'
 import { COMMON_BLOCK, STANDS_IN, stepTwoDependents } from '../setup/inputs'
 import { INSTRUMENTS, presetText } from '../setup/presets'
@@ -179,9 +179,9 @@ describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
       }
     }
     // The value the form shows with MSFragger, trypsin and the search
-    // configuration on (paramLayout MSF_RECIPE), stated in the W5 row.
+    // configuration on (paramLayout SHORTLIST_RECIPE; recipeShown), stated in the W5 row.
     const w5 = table.split('\n').find((l) => l.startsWith('| W5 |')) ?? ''
-    expect(w5).toContain(`the form shows the CLI's recipe value ${MSF_RECIPE.shortlist_max_evalue})`)
+    expect(w5).toContain(`the form shows the CLI's recipe value ${SHORTLIST_RECIPE.shortlist_max_evalue})`)
     // threads is the same in every workflow and stated once, in the shared
     // row, with progress, which the app always sends.
     const all = table.split('\n').find((l) => l.startsWith('| all run workflows |')) ?? ''
