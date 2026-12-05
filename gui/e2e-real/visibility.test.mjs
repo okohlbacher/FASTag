@@ -136,14 +136,18 @@ function outputsOf(rec) {
   for (let i = 1; i < a.length; i++) {
     if (!/^-[a-z_]/.test(a[i])) continue
     const n = a[i].slice(1)
-    if (TYPE.get(n) === 'output-file' && i + 1 < a.length && !/^-[a-z_]/.test(a[i + 1])) o[n] = abs(a[i + 1])
+    if (TYPE.get(n) === 'output-file' && i + 1 < a.length && !/^-[a-z_]/.test(a[i + 1])) o[n] = a[i + 1] === 'auto' ? 'auto' : abs(a[i + 1])
   }
   const stem = o.out.replace(/\.[^.\\/]+$/, '')
   const on = (n) => a.includes(`-${n}`)
+  // 1.21: auto is the path the CLI derives from -out; a census path derives the other (until 1.20 the switches did).
+  const derived = { species_out: '.species.tsv', glyco_out: '.glyco.tsv', census_out: '.census.tsv', census_summary_out: '.census_summary.tsv' }
+  for (const [n, suffix] of Object.entries(derived)) if (o[n] === 'auto') o[n] = `${stem}${suffix}`
+  const census = on('census') || !!o.census_out || !!o.census_summary_out
   if (on('species') && !o.species_out) o.species_out = `${stem}.species.tsv`
   if (on('glyco') && !o.glyco_out) o.glyco_out = `${stem}.glyco.tsv`
-  if (on('census') && !o.census_out) o.census_out = `${stem}.census.tsv`
-  if (on('census') && !o.census_summary_out) o.census_summary_out = `${stem}.census_summary.tsv`
+  if (census && !o.census_out) o.census_out = `${stem}.census.tsv`
+  if (census && !o.census_summary_out) o.census_summary_out = `${stem}.census_summary.tsv`
   return o
 }
 
