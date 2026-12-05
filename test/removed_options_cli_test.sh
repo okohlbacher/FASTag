@@ -20,6 +20,8 @@ PY=""
 for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY="$c"; break; }; done
 [ -n "$PY" ] || { echo "SKIP: no python3" >&2; exit 77; }
 TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-removed.XXXXXX") || exit 1
+# Windows: the native CLI prints C:/... where the shell has /tmp/... (the "(in <ini>)" of the messages).
+command -v cygpath >/dev/null 2>&1 && TMP=$(cygpath -m "$TMP")
 trap 'rm -rf "$TMP"' EXIT
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -93,6 +95,8 @@ for l in body[1:]:
 if bad:
     print("\n".join(bad), file=sys.stderr); sys.exit(1)
 PYEOF
+# Python ends its lines with CRLF on Windows: the last cell (the reason) would carry the CR.
+tr -d '\r' < "$TMP/rows.txt" > "$TMP/rows.lf" && mv "$TMP/rows.lf" "$TMP/rows.txt"
 n=$(wc -l < "$TMP/rows.txt" | tr -d ' ')
 [ "$n" -gt 0 ] || fail "the table has no rows"
 
@@ -175,6 +179,7 @@ first = add[0]
 o2 = xml.replace('</PARAMETERS>', '<NODE name="OtherTool" description=""><NODE name="1" description="">%s</NODE></NODE>\n</PARAMETERS>' % first, 1)
 open(other, "w", encoding="iso-8859-1").write(o2)
 PYEOF
+tr -d '\r' < "$TMP/old.ini.skip" > "$TMP/skip.lf" && mv "$TMP/skip.lf" "$TMP/old.ini.skip"
 "$BIN" -in "$IN" -out "$TMP/i.tsv" -ini "$TMP/old.ini" > /dev/null 2> "$TMP/ini.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/ini.err" >&2; fail "-ini with removed names: not exit 6"; }
 while IFS='|' read -r name value repl rel reason; do
