@@ -54,10 +54,8 @@ printf 'complement_midp\npick_profile\n' | cat - "$TMP/legacy.txt" | LC_ALL=C so
 cmp -s "$TMP/want3.txt" "$TMP/written3.txt" || { diff "$TMP/want3.txt" "$TMP/written3.txt" >&2; fail "non-default 1.12 options are not listed exactly"; }
 tr -d '\r' < "$TMP/s3.mzML" | grep 'parameter: pick_profile' | grep -q '"off"' || fail "-pick_profile off is not listed with its value"
 tr -d '\r' < "$TMP/s3.mzML" | grep 'parameter: complement_midp' | grep -q '"true"' || fail "-complement_midp is not listed as true"
-# 1.14 tombstones: a removed value reads as the default and a removed option
-# had no effect, so neither is listed (-pick_profile auto, -pick_unknown_type).
-"$BIN" -in "$IN" -out "$TMP/t4.tsv" -out_spectra "$TMP/s4.mzML" -pick_profile auto -pick_unknown_type -threads 2 \
-  > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag -out_spectra -pick_profile auto -pick_unknown_type"; }
-names "$TMP/s4.mzML" > "$TMP/written4.txt"
-cmp -s "$TMP/legacy.txt" "$TMP/written4.txt" || { diff "$TMP/legacy.txt" "$TMP/written4.txt" >&2; fail "a 1.14 tombstone is listed in -out_spectra"; }
+# 1.21: options of the frozen list that are no longer registered (-mzpeak_read_memory) are still written,
+# with the value 1.20 wrote: the list above at defaults is the full 77 names.
+tr -d '\r' < "$TMP/s.mzML" | grep 'parameter: mzpeak_read_memory' | grep -q 'value="0"' \
+  || fail "the frozen -mzpeak_read_memory is not written as 0"
 echo "out_spectra_params_test: passed"

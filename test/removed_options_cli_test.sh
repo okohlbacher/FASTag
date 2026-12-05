@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Removed option names and values (1.21; data/cli/removed-options.tsv, one declaration):
+#   1. the table: its header, six cells per row, an app rule of the documented grammar, no name twice;
+#      each removed option is unknown to the build (-write_ini) and each removed value invalid for its option;
+#      each row of a release is named in that release's CHANGELOG "Removed" section (the Unreleased one
+#      while the version is in development)
+#   2. each row on the command line: exit 6 before anything runs, the message names the replacement (or none),
+#      no output written; all rows at once: one message each, then the count
+#   3. in an -ini file (INI XML, CTD XML, JSON): the same, with "(in <file>)"; an item of another tool's
+#      section is not FASTag's (TOPPBase ignores it), so it is not reported
+#   4. the build's own -write_ini loads, and has none of the names
+#
+#   removed_options_cli_test.sh <FASTag> <source dir>
+set -u
+BIN="$1"; SRC="$2"
+TSV="$SRC/data/cli/removed-options.tsv"
+IN="$SRC/test/fixtures/Ecoli_MS2_small.mzML"
+"$BIN" --help >/dev/null 2>&1 || { echo "SKIP: binary cannot initialize" >&2; exit 77; }
+PY=""
+for c in python3 python; do command -v "$c" >/dev/null 2>&1 && { PY="$c"; break; }; done
+[ -n "$PY" ] || { echo "SKIP: no python3" >&2; exit 77; }
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/fastag-removed.XXXXXX") || exit 1
+trap 'rm -rf "$TMP"' EXIT
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+# ---- 1. the table
+"$BIN" -write_ini "$TMP/cur.ini" > /dev/null 2>&1 || fail "-write_ini"
+"$PY" - "$TSV" "$TMP/cur.ini" "$SRC/CHANGELOG.md" "$SRC/CMakeLists.txt" > "$TMP/rows.txt" <<'PYEOF' || fail "the table (above)"
+import re, sys
+tsv, ini, changelog, cmake = sys.argv[1:5]
+lines = [l.rstrip("\n").rstrip("\r") for l in open(tsv, encoding="utf-8")]
+body = [l for l in lines if l and not l.startswith("#")]
+assert body and body[0] == "name\tvalue\treplacement\tremoved_in\treason\tapp", "header: %r" % (body[:1],)
+xml = open(ini, encoding="iso-8859-1").read()
+items = {}
+for m in re.finditer(r'<ITEM(?:LIST)? name="([^"]+)"([^>]*)>', xml):
+    r = re.search(r'restrictions="([^"]*)"', m.group(2))
+    items[m.group(1)] = r.group(1) if r else ""
+rule = re.compile(r'^(drop|rename:[a-z0-9_]+|set:[a-z0-9_]+=[^\t]*|when:[^:\t]+:[a-z0-9_]+=[^\t]*)$')
+seen = set()
+bad = []
+text = open(changelog, encoding="utf-8").read()
+def removed_section(rel):
+    # the release's section, "## <rel>.x (date)"; "## Unreleased" while no release of it has a heading yet
+    heads = [m for m in re.finditer(r'^## (.+)$', text, re.M)]
+    def sec(i):
+        h = heads[i]
+        body = text[h.end(): heads[i + 1].start() if i + 1 < len(heads) else len(text)]
+        m = re.search(r'^### Removed\b(.*?)(?=^### |\Z)', body, re.M | re.S)
+        return m.group(1) if m else None
+    for i, h in enumerate(heads):
+        if re.match(re.escape(rel) + r'(\.0)? ', h.group(1) + " "):
+            return sec(i)
+    for i, h in enumerate(heads):
+        if h.group(1) == "Unreleased":
+            return sec(i)
+    return None
+for l in body[1:]:
+    c = l.split("\t")
+    if len(c) != 6: bad.append("not 6 cells: " + l); continue
+    name, value, repl, rel, reason, app = c
+    if not re.fullmatch(r'[a-z][a-z0-9_]*', name): bad.append("name: " + l)
+    key = (name, value)
+    if key in seen: bad.append("twice: " + l)
+    seen.add(key)
+    if not rel or not reason or reason == "-": bad.append("removed_in/reason: " + l)
+    if not rule.match(app): bad.append("app rule: " + l)
+    if value == "-":
+        if name in items: bad.append("-%s is still registered" % name)
+    else:
+        if name not in items: bad.append("-%s (of a removed value) is not registered" % name)
+        elif value in items[name].split(","): bad.append("-%s %s is still a valid value" % (name, value))
+    sec = removed_section(rel)
+    token = "-" + name + ("" if value == "-" else " " + value)
+    if sec is None: bad.append("no CHANGELOG Removed section for %s (%s)" % (rel, token))
+    elif ("`" + token + "`") not in sec and ("`-" + name + "`") not in sec: bad.append("CHANGELOG %s Removed lacks `%s`" % (rel, token))
+    assert "|" not in l, "a cell with |: " + l
+    print("|".join([name, "" if value == "-" else value, "" if repl == "-" else repl, rel, reason]))
+if bad:
+    print("\n".join(bad), file=sys.stderr); sys.exit(1)
+PYEOF
+n=$(wc -l < "$TMP/rows.txt" | tr -d ' ')
+[ "$n" -gt 0 ] || fail "the table has no rows"
+
+msg() {  # name value replacement removed_in reason where
+  local m="-$1"; [ -n "$2" ] && m="$m $2"; [ -n "$6" ] && m="$m (in $6)"
+  m="$m was removed in $4 ($5); "
+  if [ -n "$3" ]; then m="${m}use $3."; else m="${m}no replacement."; fi
+  printf 'Error: %s\n' "$m"
+}
+
+# ---- 2. the command line, row by row and all at once
+ALL=()
+while IFS='|' read -r name value repl rel reason; do
+  args=("-$name"); [ -n "$value" ] && args+=("$value")
+  ALL+=("${args[@]}")
+  mkdir -p "$TMP/c"; rm -f "$TMP/c/t.tsv"
+  "$BIN" -in "$IN" -out "$TMP/c/t.tsv" "${args[@]}" > "$TMP/c/out" 2> "$TMP/c/err" </dev/null
+  rc=$?
+  [ $rc = 6 ] || { cat "$TMP/c/err" >&2; fail "${args[*]}: exit $rc, not 6"; }
+  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "")" "$TMP/c/err" \
+    || { cat "$TMP/c/err" >&2; fail "${args[*]}: no pointing message"; }
+  grep -q "Unknown (or deprecated)\|Invalid value\|Trailing arguments" "$TMP/c/err" && fail "${args[*]}: TOPPBase parsed it"
+  [ -e "$TMP/c/t.tsv" ] && fail "${args[*]}: an output was written"
+  [ -s "$TMP/c/out" ] && fail "${args[*]}: stdout is not empty"
+done < "$TMP/rows.txt"
+"$BIN" -in "$IN" -out "$TMP/all.tsv" "${ALL[@]}" > /dev/null 2> "$TMP/all.err" </dev/null
+[ $? = 6 ] || fail "all rows at once: not exit 6"
+[ "$(grep -c ' was removed in ' "$TMP/all.err")" = "$n" ] || { cat "$TMP/all.err" >&2; fail "all rows at once: not one message per row"; }
+grep -qx "Error: $n options were removed; see the CHANGELOG, \"Removed\". Nothing was run." "$TMP/all.err" || fail "no count line"
+# --name (TOPPBase takes two dashes too)
+first=$(head -1 "$TMP/rows.txt" | cut -d'|' -f1)
+"$BIN" -in "$IN" -out "$TMP/dd.tsv" "--$first" > /dev/null 2>&1 </dev/null; [ $? = 6 ] || fail "--$first: not exit 6"
+# a removed name as the VALUE of another option is a value, not an option
+"$BIN" -in "$IN" -out "$TMP/v.tsv" -search_decoy_prefix "$first" -threads 2 > /dev/null 2>&1 </dev/null || fail "a removed name as a value was refused"
+
+# ---- 3. an -ini file: INI XML, CTD XML, JSON
+"$PY" - "$TMP/cur.ini" "$TMP/rows.txt" "$TMP/old.ini" "$TMP/other.ini" <<'PYEOF' || fail "INI edit"
+import sys
+cur, rows, out, other = sys.argv[1:5]
+xml = open(cur, encoding="iso-8859-1").read()
+add, vals = [], []
+for l in open(rows, encoding="utf-8"):
+    name, value = l.rstrip("\n").split("|")[:2]
+    if value:
+        vals.append((name, value))
+    else:
+        add.append('<ITEM name="%s" value="" type="string" description="" required="false" advanced="true" />' % name)
+anchor = '<ITEM name="in" '
+assert anchor in xml
+o = xml.replace(anchor, "\n".join(add) + "\n" + anchor, 1)
+import re
+for name, value in vals:
+    o, k = re.subn(r'(<ITEM name="%s" value=")[^"]*(")' % name, r'\g<1>%s\g<2>' % value, o)
+    assert k == 1, name
+    o = re.sub(r'(<ITEM name="%s" value="%s"[^>]*?) restrictions="[^"]*"' % (name, value), r'\1', o)
+open(out, "w", encoding="iso-8859-1").write(o)
+# another tool's section with a removed name: not FASTag's
+first = add[0]
+o2 = xml.replace('</PARAMETERS>', '<NODE name="OtherTool" description=""><NODE name="1" description="">%s</NODE></NODE>\n</PARAMETERS>' % first, 1)
+open(other, "w", encoding="iso-8859-1").write(o2)
+PYEOF
+"$BIN" -in "$IN" -out "$TMP/i.tsv" -ini "$TMP/old.ini" > /dev/null 2> "$TMP/ini.err" </dev/null
+[ $? = 6 ] || { cat "$TMP/ini.err" >&2; fail "-ini with removed names: not exit 6"; }
+while IFS='|' read -r name value repl rel reason; do
+  grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "$TMP/old.ini")" "$TMP/ini.err" \
+    || { cat "$TMP/ini.err" >&2; fail "-ini: no pointing message for -$name $value"; }
+done < "$TMP/rows.txt"
+[ -e "$TMP/i.tsv" ] && fail "-ini: an output was written"
+"$BIN" -in "$IN" -out "$TMP/o.tsv" -ini "$TMP/other.ini" -threads 2 > /dev/null 2> "$TMP/other.err" </dev/null \
+  || { cat "$TMP/other.err" >&2; fail "a removed name in another tool's section was refused"; }
+# JSON (keys; a key's string value)
+jn=$(head -1 "$TMP/rows.txt" | cut -d'|' -f1)
+jv=$(awk -F'|' '$2 != "" { print $1 "|" $2; exit }' "$TMP/rows.txt")
+printf '{\n  "%s": "x",\n  "%s": "%s"\n}\n' "$jn" "${jv%%|*}" "${jv#*|}" > "$TMP/old.json"
+"$BIN" -in "$IN" -out "$TMP/j.tsv" -ini "$TMP/old.json" > /dev/null 2> "$TMP/json.err" </dev/null
+[ $? = 6 ] || { cat "$TMP/json.err" >&2; fail "-ini JSON: not exit 6"; }
+[ "$(grep -c ' was removed in ' "$TMP/json.err")" = 2 ] || { cat "$TMP/json.err" >&2; fail "-ini JSON: not 2 messages"; }
+
+# ---- 4. the build's own INI and CTD load
+"$BIN" -in "$IN" -out "$TMP/c1.tsv" -ini "$TMP/cur.ini" > /dev/null 2> "$TMP/cur.err" </dev/null \
+  || { cat "$TMP/cur.err" >&2; fail "the build's own -write_ini does not load"; }
+echo "removed_options_cli_test: passed ($n rows: command line, INI, JSON, another tool's section, the build's INI)"

@@ -109,7 +109,36 @@ if (params.length === 0) {
 }
 
 params.sort((x, y) => x.name.localeCompare(y.name))
-const json = JSON.stringify({ params }, null, 2) + '\n'
+
+// 1.21: the removed option names and values (data/cli/removed-options.tsv, the
+// one declaration the CLI compiles in). The app maps saved settings, presets,
+// imported INI files and History re-runs by it (src/setup/removedOptions.ts).
+const tsvPath = new URL('../../data/cli/removed-options.tsv', import.meta.url)
+const removed = []
+{
+  let header = false
+  for (const raw of readFileSync(tsvPath, 'utf8').split('\n')) {
+    const line = raw.replace(/\r$/, '')
+    if (!line || line.startsWith('#')) continue
+    if (!header) {
+      if (line !== 'name\tvalue\treplacement\tremoved_in\treason\tapp') {
+        console.error(`removed-options.tsv: unexpected header: ${line}`)
+        process.exit(1)
+      }
+      header = true
+      continue
+    }
+    const c = line.split('\t')
+    if (c.length !== 6) {
+      console.error(`removed-options.tsv: not 6 cells: ${line}`)
+      process.exit(1)
+    }
+    const cell = (s) => (s === '-' ? '' : s)
+    removed.push({ name: c[0], value: cell(c[1]), replacement: cell(c[2]), removedIn: c[3], reason: c[4], app: c[5] })
+  }
+}
+
+const json = JSON.stringify({ params, removed }, null, 2) + '\n'
 if (outPath) {
   const tmp = `${outPath}.tmp`
   writeFileSync(tmp, json)

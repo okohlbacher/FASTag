@@ -825,14 +825,13 @@
       "name": "ion_series",
       "type": "string",
       "default": "by",
-      "description": "Ion series the MS2 spectra are read as: by (b/y ions, as before 1.12), cz (c/z-dot ions of electron transfer or capture dissociation, ETD/ECD), or auto (c/z-dot for spectra whose activation is ETD or ECD, b/y for all others, hybrid EThcD/ETciD included). Under cz and auto the tag TSV gains an ion_series column when some spectrum can be read as c/z. ax was removed in 1.14 (failed its held-out test); it is read as by",
+      "description": "Ion series the MS2 spectra are read as: by (b/y ions, as before 1.12), cz (c/z-dot ions of electron transfer or capture dissociation, ETD/ECD), or auto (c/z-dot for spectra whose activation is ETD or ECD, b/y for all others, hybrid EThcD/ETciD included). Under cz and auto the tag TSV gains an ion_series column when some spectrum can be read as c/z",
       "required": false,
       "toppAdvanced": false,
       "choices": [
         "by",
         "cz",
-        "auto",
-        "ax"
+        "auto"
       ]
     },
     {
@@ -846,14 +845,6 @@
         "by",
         "both"
       ]
-    },
-    {
-      "name": "ion_series_photo",
-      "type": "string",
-      "default": "by",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
     },
     {
       "name": "isobaric_tolerance",
@@ -876,78 +867,6 @@
       "itemType": "int",
       "min": -1,
       "max": 3
-    },
-    {
-      "name": "label_call_min_tags",
-      "type": "int",
-      "default": "175",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "label_discovery_depth",
-      "type": "int",
-      "default": "2",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "label_discovery_max_flank",
-      "type": "double",
-      "default": "700.0",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "label_discovery_min_share",
-      "type": "double",
-      "default": "0.005",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "label_discovery_min_spectra",
-      "type": "int",
-      "default": "20",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "label_discovery_out",
-      "type": "output-file",
-      "default": "",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "label_discovery_unimod_top",
-      "type": "int",
-      "default": "3",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "label_discovery_window_c",
-      "type": "double",
-      "default": "0.0",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "label_discovery_window_n",
-      "type": "double",
-      "default": "0.0",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
     },
     {
       "name": "label_format",
@@ -1113,15 +1032,6 @@
       "min": 0
     },
     {
-      "name": "mzpeak_read_memory",
-      "type": "int",
-      "default": "0",
-      "description": "Ignored; mzPeak is read in file order without a decode cache",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 0
-    },
-    {
       "name": "no_deisotope",
       "type": "bool",
       "default": "false",
@@ -1192,22 +1102,13 @@
       "name": "pick_profile",
       "type": "string",
       "default": "legacy",
-      "description": "Centroid profile MS2 (MS:1000128) with OpenMS PeakPickerHiRes before tagging: 'legacy' on mzPeak input only (as FASTag 1.11), 'off' never ('auto' was removed in 1.14 and is read as legacy). Centroided MS2 are never re-picked; -out_spectra writes the spectra as they were tagged",
+      "description": "Centroid profile MS2 (MS:1000128) with OpenMS PeakPickerHiRes before tagging: 'legacy' on mzPeak input only (as FASTag 1.11), 'off' never. Centroided MS2 are never re-picked; -out_spectra writes the spectra as they were tagged",
       "required": false,
       "toppAdvanced": false,
       "choices": [
         "legacy",
-        "auto",
         "off"
       ]
-    },
-    {
-      "name": "pick_unknown_type",
-      "type": "bool",
-      "default": "false",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
     },
     {
       "name": "probe_input",
@@ -1530,70 +1431,6 @@
       ]
     },
     {
-      "name": "search_shifts",
-      "type": "string",
-      "default": "none",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "search_shifts_out",
-      "type": "output-file",
-      "default": "",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "shift_expand_sites",
-      "type": "bool",
-      "default": "false",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "shift_max_offsets",
-      "type": "int",
-      "default": "10",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "shift_max_variable",
-      "type": "int",
-      "default": "3",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "shift_site_min_count",
-      "type": "int",
-      "default": "10",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "shift_site_min_ions",
-      "type": "int",
-      "default": "2",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
-      "name": "shift_site_min_share",
-      "type": "double",
-      "default": "0.2",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
-    },
-    {
       "name": "shortlist_background",
       "type": "input-file",
       "default": "",
@@ -1636,14 +1473,6 @@
         "recipe",
         "plain"
       ]
-    },
-    {
-      "name": "shortlist_exact_only",
-      "type": "bool",
-      "default": "false",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
     },
     {
       "name": "shortlist_force",
@@ -1756,13 +1585,12 @@
       "name": "species_call",
       "type": "string",
       "default": "none",
-      "description": "Call each taxon of the -species report present, no_call or not_detected: 'decoy' tests its count against a null of decoy tags (looked up like the tags) plus the spill expected from stronger related taxa, and appends the columns call, call_reason, decoy_spectra, decoy_expected, decoy_qvalue, share and lod. 'none' = the ranked report only. 'explain' was removed in 1.14 (failed its held-out test); it is read as none",
+      "description": "Call each taxon of the -species report present, no_call or not_detected: 'decoy' tests its count against a null of decoy tags (looked up like the tags) plus the spill expected from stronger related taxa, and appends the columns call, call_reason, decoy_spectra, decoy_expected, decoy_qvalue, share and lod. 'none' = the ranked report only",
       "required": false,
       "toppAdvanced": true,
       "choices": [
         "none",
-        "decoy",
-        "explain"
+        "decoy"
       ]
     },
     {
@@ -1884,14 +1712,6 @@
       "description": "Report taxa at this NCBI rank (genus, family, ...)",
       "required": false,
       "toppAdvanced": false
-    },
-    {
-      "name": "species_reagents",
-      "type": "input-file",
-      "default": "",
-      "description": "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)",
-      "required": false,
-      "toppAdvanced": true
     },
     {
       "name": "species_use_gapped",
@@ -2085,6 +1905,208 @@
       "description": "Version of the tool that generated this parameters file.",
       "required": false,
       "toppAdvanced": true
+    }
+  ],
+  "removed": [
+    {
+      "name": "label_discovery_out",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "label_discovery_max_flank",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "label_discovery_depth",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "label_discovery_min_spectra",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "label_discovery_min_share",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "label_discovery_window_n",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "label_discovery_window_c",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "label_discovery_unimod_top",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "label_call_min_tags",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "ion_series_photo",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "species_reagents",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: read only by -species_call explain, which failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "pick_unknown_type",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: read only by -pick_profile auto, which failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "search_shifts",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "search_shifts_out",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "shift_max_variable",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "shift_max_offsets",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "shift_expand_sites",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "shift_site_min_share",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "shift_site_min_count",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "shift_site_min_ions",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "shortlist_exact_only",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "mzpeak_read_memory",
+      "value": "",
+      "replacement": "",
+      "removedIn": "1.21",
+      "reason": "no effect: mzPeak is read in file order without a decode cache",
+      "app": "drop"
+    },
+    {
+      "name": "ion_series",
+      "value": "ax",
+      "replacement": "-ion_series by",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "species_call",
+      "value": "explain",
+      "replacement": "-species_call none or decoy",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
+    },
+    {
+      "name": "pick_profile",
+      "value": "auto",
+      "replacement": "-pick_profile legacy",
+      "removedIn": "1.21",
+      "reason": "no effect since 1.14: failed its held-out test",
+      "app": "drop"
     }
   ]
 }

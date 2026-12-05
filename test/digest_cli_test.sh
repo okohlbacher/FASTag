@@ -155,13 +155,6 @@ nover_label() { tr -d '\r' < "$1" | awk -F'\t' '!($1 == "run" && $2 == "version"
 nover_label "$FIX/label_1.12.0_Ecoli_MS2_small_ppm.tsv" > "$TMP/plabel_112.cmp"
 nover_label "$TMP/plabel.tsv" > "$TMP/plabel_def.cmp"
 same "$TMP/plabel_112.cmp" "$TMP/plabel_def.cmp" "the default -label_out is not the 1.12.0 -label_out"
-# 1.14: -label_call_min_tags is a removed option: accepted, one warning, no effect
-"$BIN" -threads 2 -in "$IN" -tag_length 4 -tolerance_by_analyzer off -out "$TMP/p0.tsv" -label_out "$TMP/plabel0.tsv" -label_call_min_tags 0 > "$TMP/log" 2>&1 \
-  || fail "-label_call_min_tags 0 was refused"
-[ "$(grep -c -- "-label_call_min_tags was removed in 1.14 (failed its held-out test); it has no effect" "$TMP/log")" = 1 ] \
-  || fail "-label_call_min_tags: not exactly one removal warning"
-same "$TMP/plabel.tsv" "$TMP/plabel0.tsv" "-label_call_min_tags 0 changed -label_out"
-same "$TMP/p.tsv" "$TMP/p0.tsv" "-label_call_min_tags 0 changed the tags"
 # 1.16.3: the defaults (-tolerance_by_analyzer on) tag the fixture's ion-trap MS2 at 0.5 Da on a 20 ppm run:
 # every filtered tag is Da-tagged, so -label_out and -digest_out make no call (low_resolution), as on a Da run,
 # and say why; the tags and every count row are those of the same run without the reports
@@ -196,17 +189,8 @@ same "$TMP/label0.tsv" "$TMP/label1.tsv" "-recon_out changed -label_out"
 same "$TMP/label3.tsv" "$TMP/label4.tsv" "-label_out differs between 1 and 3 threads"
 same "$TMP/label0.tsv" "$TMP/label3.tsv" "-label_out differs between 2 and 1 threads"
 
-# ---- 1.14: -search_shifts and its options are removed: accepted, one warning each, no effect
-run "${COMMON[@]}" -out "$TMP/s0.tsv" "${R[@]}" -search_engine comet -search_config_out "$TMP/s0.params"
-[ -s "$TMP/s0.params" ] || fail "no -search_config_out on the fixture (the check below would be vacuous)"
-"$BIN" -threads 2 "${COMMON[@]}" -out "$TMP/s1.tsv" "${R[@]}" -search_engine comet -search_config_out "$TMP/s1.params" \
-  -search_shifts both -shift_max_variable 5 > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "-search_shifts both was refused"; }
-for o in search_shifts shift_max_variable; do
-  [ "$(grep -c -- "-$o was removed in 1.14 (failed its held-out test); it has no effect" "$TMP/log")" = 1 ] \
-    || fail "-$o: not exactly one removal warning"
-done
-same "$TMP/s0.params" "$TMP/s1.params" "-search_shifts both changed -search_config_out"
-same "$TMP/s0.tsv" "$TMP/s1.tsv" "-search_shifts both changed the tag TSV"
+# (1.21: -label_call_min_tags, -search_shifts and its options, removed in 1.14, stop a run with exit 6:
+# removed_options_cli_test.)
 # an unknown modification in the shipped mass-gap table is refused
 mkdir -p "$TMP/baddig"; cp "$DATA"/* "$TMP/baddig/"
 printf 'Bogus\tBogusmod (X)\t1.0\n' >> "$TMP/baddig/massgap_mods.tsv"

@@ -177,70 +177,6 @@ inline const bool g_path_peaks = [] {
 
 class TOPPFASTag : public OpenMS::TOPPBase
 {
-  // ---- 1.14: removed options and values ------------------------------------
-  // Options and option values removed in 1.14 because they failed their
-  // held-out test (CHANGELOG 1.14). TOPPBase refuses an INI file with an
-  // unknown key or value, and -write_ini (like the GUI's INI export) writes
-  // every key, so each removed name stays registered, advanced and without
-  // effect, as -mzpeak_read_memory does for 1.11's decode cache, and a removed
-  // value stays valid. Given on the command line or with a non-default INI
-  // value, each one warns once (warnRemoved_()); a removed value is read as
-  // the option's default (stringOption_()).
-  struct RemovedOption
-  {
-    const char* name;
-    const char* why;  ///< the reason the warning gives
-  };
-  static constexpr const char* FAILED_HELD_OUT = "failed its held-out test";
-  static constexpr RemovedOption REMOVED_OPTIONS[] = {
-      {"label_discovery_out", FAILED_HELD_OUT},
-      {"label_discovery_max_flank", FAILED_HELD_OUT},
-      {"label_discovery_depth", FAILED_HELD_OUT},
-      {"label_discovery_min_spectra", FAILED_HELD_OUT},
-      {"label_discovery_min_share", FAILED_HELD_OUT},
-      {"label_discovery_window_n", FAILED_HELD_OUT},
-      {"label_discovery_window_c", FAILED_HELD_OUT},
-      {"label_discovery_unimod_top", FAILED_HELD_OUT},
-      {"label_call_min_tags", FAILED_HELD_OUT},
-      {"ion_series_photo", FAILED_HELD_OUT},
-      {"species_reagents", "read only by -species_call explain, which failed its held-out test"},
-      {"pick_unknown_type", "read only by -pick_profile auto, which failed its held-out test"},
-      {"search_shifts", FAILED_HELD_OUT},
-      {"search_shifts_out", FAILED_HELD_OUT},
-      {"shift_max_variable", FAILED_HELD_OUT},
-      {"shift_max_offsets", FAILED_HELD_OUT},
-      {"shift_expand_sites", FAILED_HELD_OUT},
-      {"shift_site_min_share", FAILED_HELD_OUT},
-      {"shift_site_min_count", FAILED_HELD_OUT},
-      {"shift_site_min_ions", FAILED_HELD_OUT},
-      {"shortlist_exact_only", FAILED_HELD_OUT},
-  };
-  struct RemovedValue
-  {
-    const char* option;
-    const char* value;
-  };
-  static constexpr RemovedValue REMOVED_VALUES[] = {
-      {"ion_series", "ax"},
-      {"species_call", "explain"},
-      {"pick_profile", "auto"},
-  };
-  static constexpr const char* REMOVED_HELP =
-      "Removed in 1.14; no effect (accepted so that existing command lines and INI files keep working)";
-
-  static bool isRemovedOption_(const std::string& name);
-
-  /// True when option @p name holds one of its removed values.
-  bool isRemovedValue_(const std::string& name) const;
-
-  /// getStringOption_, with a removed value read as the registered default.
-  std::string stringOption_(const std::string& name) const;
-
-  /// One WARN for each removed option given on the command line or with a
-  /// non-default value (read through the Param, so a removed input file is
-  /// not opened), and for each removed value in force.
-  void warnRemoved_() const;
-
   // -out_spectra (mzML) compatibility shim (1.12 P3, decided in P0).
   // TOPPBase::getProcessingInfo_ lists EVERY registered parameter as a
   // "parameter: <name>" userParam of the exported mzML, so an option added
@@ -251,6 +187,10 @@ class TOPPFASTag : public OpenMS::TOPPBase
   // option actually acted. Removing entries keeps the order of the rest:
   // MetaInfo is ordered by registry index, which follows registration order.
   OpenMS::DataProcessing outSpectraProcessingInfo_() const;
+
+  /// The value 1.20 wrote for a frozen -out_spectra parameter that is no
+  /// longer registered (1.21); false for any other name.
+  bool frozenProvenanceValue_(const std::string& name, OpenMS::DataValue& value) const;
 
   // What -complement_tolerance_unit auto decided (set by the probe in main_).
   struct ComplAutoRecord

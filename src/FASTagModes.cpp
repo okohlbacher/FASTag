@@ -46,7 +46,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::probeInputMode_()
   P::ProbeOptions opt;
   opt.probe_spectra = static_cast<std::size_t>(getIntOption_("acquisition_probe_spectra"));
   opt.mzpeak_threads = std::min(std::max(1, omp_get_max_threads()), 8);
-  FASTag::Centroid::parseMode(stringOption_("pick_profile"), opt.pick_mode);
+  FASTag::Centroid::parseMode(getStringOption_("pick_profile"), opt.pick_mode);
   opt.acquisition_check = getStringOption_("acquisition_check");
   opt.fasta = getStringOption_("fasta");
   for (const std::string& a : getStringList_("shortlist_decoy_affix"))
@@ -120,11 +120,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::dumpSpectrumMode_(const std::string& in, const
     return ILLEGAL_PARAMETERS;
   }
   P::DumpOptions opt;
-  FASTag::Centroid::parseMode(stringOption_("pick_profile"), opt.pick_mode);
+  FASTag::Centroid::parseMode(getStringOption_("pick_profile"), opt.pick_mode);
   opt.mzpeak_threads = std::min(std::max(1, omp_get_max_threads()), 8);
   opt.param = p;
-  opt.ion_mode = FASTag::IonSeries::modeFromString(stringOption_("ion_series"));
-  opt.hybrid_both = opt.ion_mode == FASTag::IonSeries::Mode::AUTO && stringOption_("ion_series_hybrid") == "both";
+  opt.ion_mode = FASTag::IonSeries::modeFromString(getStringOption_("ion_series"));
+  opt.hybrid_both = opt.ion_mode == FASTag::IonSeries::Mode::AUTO && getStringOption_("ion_series_hybrid") == "both";
   if (getStringOption_("tolerance_by_analyzer") == "on") opt.itms_tol = getDoubleOption_("fragment_tolerance_itms");
   const std::string id = getStringOption_("dump_spectrum");
   const P::DumpOutput r = P::dumpSpectrum(in, id, opt);

@@ -10,14 +10,12 @@
 #      a referenceableParamGroup); -out_spectra (the OnDiscMSExperiment path)
 #      exports profile as profile and changes no tag;
 #      -pick_profile off on mzML equals legacy;
-#   3. 1.14 tombstones: -pick_profile auto (failed its held-out test) and
-#      -pick_unknown_type (read only by auto) are accepted with exactly one
-#      warning each and change no output (tags, -out_spectra, MGF); -stream
-#      accepts both and still refuses -pick_profile off; an unknown mode is
-#      refused;
+#   3. -pick_profile auto and -pick_unknown_type (removed in 1.14) stop a run
+#      with exit 6 since 1.21 (removed_options_cli_test), under -stream too;
+#      -stream refuses -pick_profile off; an unknown mode is refused;
 #   4. mzPeak (when the build supports it): an archive of the profile spectra
-#      is picked on read under legacy (as in 1.11) and under auto (read as
-#      legacy); under off it gives the mzML legacy tags; its -out_spectra
+#      is picked on read under legacy (as in 1.11); under off it gives the
+#      mzML legacy tags; its -out_spectra
 #      under legacy equals 1.11's export array for array and type for type
 #      (with FASTAG_BASELINE_BIN), and is profile under off.
 #
@@ -98,41 +96,14 @@ grep -q 'parameter: pick_profile' "$TMP/sm_legacy.mzML" && fail "legacy -out_spe
 run off -in "$SMALL" -pick_profile off
 cmp -s "$TMP/off.tsv" "$TMP/absent.tsv" || fail "-pick_profile off on mzML differs from legacy"
 
-# ---- 3. 1.14 tombstones: -pick_profile auto, -pick_unknown_type ----------------
-AUTO_WARN='-pick_profile auto was removed in 1.14 (failed its held-out test); it has no effect: -pick_profile legacy is used.'
-UNK_WARN='-pick_unknown_type was removed in 1.14 (read only by -pick_profile auto, which failed its held-out test); it has no effect.'
-# one <log> <warning>: the warning exactly once, and no other removal line.
-one() {
-  [ "$(grep -cF -- "$2" "$1")" -eq 1 ] && [ "$(grep -c 'was removed in 1.14' "$1")" -eq 1 ] \
-    || { cat "$1" >&2; fail "$(basename "$1" .log): not exactly one removal warning: $2"; }
-}
-run auto -in "$SMALL" -pick_profile auto
-one "$TMP/auto.log" "$AUTO_WARN"
-cmp -s "$TMP/auto.tsv" "$TMP/absent.tsv" || fail "-pick_profile auto: tags differ from legacy"
-grep -q 'centroided' "$TMP/auto.log" && fail "-pick_profile auto centroided mzML"
-# -out_spectra: the same spectra, and auto (read as the default) is not listed.
-spl() { tr -d '\r' < "$1" | sed -n '/<spectrumList /,/<\/spectrumList>/p'; }
-run sm_auto -in "$SMALL" -pick_profile auto -out_spectra "$TMP/sm_auto.mzML"
-one "$TMP/sm_auto.log" "$AUTO_WARN"
-cmp -s "$TMP/sm_auto.tsv" "$TMP/absent.tsv" || fail "-pick_profile auto -out_spectra: tags differ from legacy"
-cmp -s <(spl "$TMP/sm_auto.mzML") <(spl "$TMP/sm_legacy.mzML") || fail "-pick_profile auto: -out_spectra spectra differ from legacy"
-grep -q 'parameter: pick_profile' "$TMP/sm_auto.mzML" && fail "-pick_profile auto is listed in the -out_spectra processing info"
-run unk -in "$SMALL" -pick_unknown_type
-one "$TMP/unk.log" "$UNK_WARN"
-cmp -s "$TMP/unk.tsv" "$TMP/absent.tsv" || fail "-pick_unknown_type changed the tags"
-grep -q -- '-pick_unknown_type is only read' "$TMP/unk.log" && fail "-pick_unknown_type still has an ignored-option warning"
-run unt_both -in "$UNTYPED" -pick_profile auto -pick_unknown_type
-[ "$(grep -cF -- "$AUTO_WARN" "$TMP/unt_both.log")" -eq 1 ] && [ "$(grep -cF -- "$UNK_WARN" "$TMP/unt_both.log")" -eq 1 ] \
-  && [ "$(grep -c 'was removed in 1.14' "$TMP/unt_both.log")" -eq 2 ] || { cat "$TMP/unt_both.log" >&2; fail "auto with -pick_unknown_type: not one warning each"; }
-cmp -s "$TMP/unt_both.tsv" "$TMP/unt.tsv" || fail "untyped under auto with -pick_unknown_type differs from legacy"
-run mgf_legacy -in "$MGF"
-run mgf_auto -in "$MGF" -pick_profile auto -pick_unknown_type
-cmp -s "$TMP/mgf_legacy.tsv" "$TMP/mgf_auto.tsv" || fail "auto on MGF changed the tags"
-grep -q -- 'does not centroid MGF' "$TMP/mgf_auto.log" && fail "auto on MGF still warns about MGF"
+# ---- 3. removed in 1.14, refused since 1.21: -pick_profile auto, -pick_unknown_type ----
 for o in "-pick_profile auto" "-pick_unknown_type"; do
   # shellcheck disable=SC2086
-  printf 'spectrum s 500.25 2\n300.1 10\n\n' | "$BIN" -stream $o > "$TMP/stream.out" 2> "$TMP/stream.err" \
-    || { cat "$TMP/stream.err" >&2; fail "-stream $o was refused (a 1.14 tombstone never refuses)"; }
+  "$BIN" -in "$SMALL" -out "$TMP/rm.tsv" $o > "$TMP/rm.log" 2>&1
+  [ $? = 6 ] && grep -q -- "$o was removed in 1.21" "$TMP/rm.log" || { cat "$TMP/rm.log" >&2; fail "$o: not refused with the pointing error"; }
+  # shellcheck disable=SC2086
+  printf 'spectrum s 500.25 2\n300.1 10\n\n' | "$BIN" -stream $o > "$TMP/stream.out" 2> "$TMP/stream.err"
+  [ $? = 6 ] && [ ! -s "$TMP/stream.out" ] || fail "-stream $o: not refused before the stream started"
 done
 printf 'spectrum s 500.25 2\n300.1 10\n\n' | "$BIN" -stream -pick_profile off > "$TMP/stream.out" 2> "$TMP/stream.err" \
   && fail "-stream -pick_profile off was not refused"
@@ -151,13 +122,9 @@ if "$BIN" -in "$SMALL" -out "$TMP/mk.tsv" -out_spectra "$TMP/prof.mzpeak" -threa
   grep -q "Wrote $na spectra to" "$TMP/mk.log" || { cat "$TMP/mk.log" >&2; fail "the archive does not hold the tagged spectra"; }
   rows_of "$TMP/arch.ids" "$TMP/absent.tsv" > "$TMP/legacy_arch.tsv"
   run mp_legacy -in "$TMP/prof.mzpeak"
-  run mp_auto -in "$TMP/prof.mzpeak" -pick_profile auto
   run mp_off -in "$TMP/prof.mzpeak" -pick_profile off
   grep -q "mzPeak: centroided $na profile spectra on read" "$TMP/mp_legacy.log" || fail "mzPeak legacy does not centroid on read (1.11)"
   lfcmp "$TMP/mp_legacy.tsv" "$TMP/legacy_arch.tsv" && fail "mzPeak legacy equals the unpicked mzML tags (nothing was picked)"
-  one "$TMP/mp_auto.log" "$AUTO_WARN"
-  cmp -s "$TMP/mp_auto.tsv" "$TMP/mp_legacy.tsv" || fail "mzPeak auto differs from mzPeak legacy"
-  grep -q "mzPeak: centroided $na profile spectra on read" "$TMP/mp_auto.log" || fail "mzPeak auto (read as legacy) does not centroid on read"
   lfcmp "$TMP/mp_off.tsv" "$TMP/legacy_arch.tsv" || fail "mzPeak off differs from the unpicked mzML tags"
   grep -q 'centroided' "$TMP/mp_off.log" && fail "mzPeak off logs a centroiding line"
   # Export as tagged.

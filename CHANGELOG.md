@@ -2,6 +2,46 @@
 
 ## Unreleased
 
+1.21.0: the CLI simplification (owner decisions of 2026-12-05, output/cli-review DECISIONS.md). Removed and renamed
+options are gone, with no compatibility layer: a removed name or value on the command line or in an `-ini` file
+stops the run with exit code 6 and a message that names the replacement (README, "Removed options"). The names are
+declared once, in `data/cli/removed-options.tsv`, which the CLI compiles in, the app maps saved settings by, and this
+section lists. Default output is unchanged, in the CLI and in every app workflow.
+
+### Removed
+
+**Breaking:** a command line or INI file with any of these stops with exit code 6 and says what to use instead.
+
+- The options removed in 1.14 that were still accepted without effect: `-label_discovery_out`,
+  `-label_discovery_max_flank`, `-label_discovery_depth`, `-label_discovery_min_spectra`,
+  `-label_discovery_min_share`, `-label_discovery_window_n`, `-label_discovery_window_c`,
+  `-label_discovery_unimod_top`, `-label_call_min_tags`, `-ion_series_photo`, `-species_reagents`,
+  `-pick_unknown_type`, `-search_shifts`, `-search_shifts_out`, `-shift_max_variable`, `-shift_max_offsets`,
+  `-shift_expand_sites`, `-shift_site_min_share`, `-shift_site_min_count`, `-shift_site_min_ions`,
+  `-shortlist_exact_only`. Every `-write_ini` of 1.14 to 1.20 lists them: such an INI now stops with one message per
+  name; delete those lines.
+- `-mzpeak_read_memory` (no effect: mzPeak is read in file order without a decode cache). The `-out_spectra` mzML
+  still lists it (value 0) in its frozen 1.11 parameter list, so the exported bytes do not change.
+- The values removed in 1.14 that were read as the default: `-ion_series ax` (use `-ion_series by`),
+  `-species_call explain` (use `none` or `decoy`), `-pick_profile auto` (use `legacy`).
+
+### Added
+
+- CI gates for the simplification: each app workflow's argument set (the `gui_ref` cases of test/spec/matrix.yaml)
+  is an identity case against the pinned release in `score_identity_test`, beside the defaults; `ctd_diff_test`
+  fails on a CTD difference against that release that neither `data/cli/removed-options.tsv` nor this CHANGELOG
+  declares; `golden_ini_cli_test` loads the `-write_ini` of every minor release from 1.11 to 1.20 and the 1.20.0 CTD
+  (each loads or stops with the pointing errors only, and loads once mapped by the table) and round-trips this
+  build's own INI and CTD as `-ini`; `removed_options_cli_test` checks every row on the command line, in an INI, a
+  CTD and a JSON file.
+
+### Fixed
+
+- `-test` with `-out_spectra` (mzML) stopped with exit code 12 ("Request for unregistered parameter 'mode'"): the
+  frozen parameter list looked up TOPPBase's test-mode entry as an option. Without `-test` nothing changes.
+
+## 1.20.1 (2026-12-05)
+
 Bug fixes from the CLI review (output/cli-review PROPOSAL.md, section G; no option renamed or removed). Default output
 is the same as 1.20.0's, in the CLI and in every app workflow; the one changed line at defaults is the shortlist
 recipe's log line (G13). Some inputs that ran with exit 0 before are now refused with exit 6 (ILLEGAL_PARAMETERS):

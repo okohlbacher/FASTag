@@ -10,8 +10,8 @@
 #      written; a target-decoy database (rev_ on half the entries) is accepted;
 #      -search_decoy_prefix sets the prefix of the appended decoys;
 #   d. -search_config_template with msfragger is refused;
-#   e. -search_shifts both and -shift_max_offsets with msfragger (removed in
-#      1.14): accepted, one warning each, the config and FASTA unchanged;
+#   e. no mass offsets exported, num_threads is -threads (-search_shifts,
+#      removed in 1.14, stops a run since 1.21: removed_options_cli_test);
 #   f. decoys never enter the protease background: sage = msfragger on a
 #      decoy-heavy database, and Sage's protease call on it equals the one on
 #      the same targets without the decoys (no FASTAG_PREV_BIN needed); with
@@ -25,9 +25,6 @@
 #      -recon_missed_cleavages 2, log and shortlist header say so; Sage keeps
 #      1.13.1's values, as does -shortlist_protease auto; a value on the command
 #      line or in an INI wins;
-#   j. -shortlist_exact_only (removed in 1.14, failed its held-out test): with
-#      msfragger, with -shortlist_gapped, from an INI and with Sage, one warning
-#      and outputs byte-identical to the same run without it.
 # Cases a, b and f give the four options explicitly (1.13.1 values, gapped on:
 # a flag cannot be given off), so Sage and MSFragger runs share one shortlist.
 # Exits 77 (ctest SKIP) when the binary cannot start.
@@ -118,15 +115,8 @@ echo "x = 1" > "$TMP/d/t.params"
     -search_config_template t.params > run.log 2>&1 ) && fail "d: -search_config_template with msfragger accepted"
 grep -q 'needs -search_engine comet' "$TMP/d/run.log" || fail "d: no refusal message"
 
-# ---- e: -search_shifts and its options were removed in 1.14: no effect
-run "$TMP/e0" -out t.tsv -fasta_out red.fasta -search_config_out f.params -search_engine msfragger
-run "$TMP/e1" -out t.tsv -fasta_out red.fasta -search_config_out f.params -search_engine msfragger \
-  -search_shifts both -shift_max_offsets 3
-for o in search_shifts shift_max_offsets; do
-  [ "$(grep -c -- "-$o was removed in 1.14 (failed its held-out test); it has no effect" "$TMP/e1/run.log")" = 1 ] \
-    || fail "e: -$o: not exactly one removal warning"
-done
-for f in t.tsv red.fasta f.params; do cmp -s "$TMP/e0/$f" "$TMP/e1/$f" || fail "e: -search_shifts both changed $f"; done
+# ---- e: no mass offsets
+run "$TMP/e1" -out t.tsv -fasta_out red.fasta -search_config_out f.params -search_engine msfragger
 [ "$(key "$TMP/e1/f.params" mass_offsets)" = 0 ] && [ "$(key "$TMP/e1/f.params" localize_delta_mass)" = 0 ] \
   || fail "e: mass offsets exported"
 [ "$(key "$TMP/e1/f.params" num_threads)" = 2 ] || fail "e: num_threads is not -threads"
@@ -260,23 +250,4 @@ runh "$TMP/i7" "${I[@]}" -search_engine msfragger -shortlist_protease auto
 grep -q -i 'recipe defaults' "$TMP/i7/sl.tsv" "$TMP/i7/run.log" && fail "i: recipe defaults with -shortlist_protease auto"
 grep -q '^# settings: max_evalue 0.1, min_spectra 2, gapped no,' "$TMP/i7/sl.tsv" || fail "i: -shortlist_protease auto settings changed"
 echo "i: shortlist recipe defaults, plain, explicit values and INI win"
-# ---- j: -shortlist_exact_only was removed in 1.14: no effect, one warning
-W='-shortlist_exact_only was removed in 1.14 (failed its held-out test); it has no effect'
-[ "$(grep -c -- "$W" "$TMP/i1/run.log")" = 0 ] || fail "j: warning without the option"
-runh "$TMP/j1" "${I[@]}" -search_engine msfragger -shortlist_exact_only
-runh "$TMP/j2" "${I[@]}" -search_engine msfragger -shortlist_exact_only -shortlist_gapped
-runh "$TMP/j4" "${I[@]}" -search_engine msfragger -shortlist_gapped
-( cd "$TMP/j1" && "$BIN" -write_ini x.ini > /dev/null 2>&1 ) || fail "j: -write_ini"
-grep -q 'name="shortlist_exact_only" value="false"' "$TMP/j1/x.ini" || fail "j: INI lacks shortlist_exact_only"
-sed 's/name="shortlist_exact_only" value="false"/name="shortlist_exact_only" value="true"/' "$TMP/j1/x.ini" > "$TMP/j1/y.ini"
-grep -q 'name="shortlist_exact_only" value="true"' "$TMP/j1/y.ini" || fail "j: INI edit"
-runh "$TMP/j3" "${I[@]}" -search_engine msfragger -ini "$TMP/j1/y.ini"
-runh "$TMP/j5" "${I[@]}" -shortlist_exact_only
-for p in j1:i1 j3:i1 j2:j4 j5:i3; do
-  a=${p%%:*} b=${p##*:}
-  [ "$(grep -c -- "$W" "$TMP/$a/run.log")" = 1 ] || fail "j: $a: not exactly one removal warning"
-  for f in t.tsv r.tsv sl.tsv red.fasta cfg; do cmp -s "$TMP/$b/$f" "$TMP/$a/$f" || fail "j: $a: $f differs from $b"; done
-done
-grep -q '^# settings: max_evalue 10, min_spectra 1, gapped yes,' "$TMP/j1/sl.tsv" || fail "j: recipe gapped default lost"
-echo "j: -shortlist_exact_only has no effect and warns once (msfragger, with -shortlist_gapped, INI, Sage)"
 echo "msfragger_cli_test: all checks passed"
