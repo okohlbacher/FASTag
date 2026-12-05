@@ -19,7 +19,7 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
                                                                 std::map<std::string, std::vector<std::pair<std::string, double>>>& by_spec)
 {
   std::string taxdb = getStringOption_("taxdb");
-  std::string species_out = getStringOption_("species_out");
+  const std::string species_out = reportPath_("species_out", out, ".species.tsv");
   std::string nodes = getStringOption_("taxonomy_nodes");
   std::string names = getStringOption_("taxonomy_names");
 
@@ -48,7 +48,6 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
       nodes = tdir + "/nodes.dmp";
       names = tdir + "/names.dmp";
     }
-    if (species_out.empty()) species_out = defaultReportPath_(out, ".species.tsv");
 
     // Say which file is missing and where it was looked for. "Failed to load"
     // on an empty path is useless when the whole point of the defaults is that
@@ -116,9 +115,8 @@ std::optional<TOPPFASTag::ExitCodes> TOPPFASTag::detectSpecies_(bool want_specie
     const int reach = lengths.back() + 2 * intOption_("extension");
     if (reach < index_k)
     {
-      OPENMS_LOG_WARN << "-species: no tag can reach the index k (this run was "
-                      << "driven by -taxdb/-species_out rather than -species, which "
-                      << "checks up front). tag_length ("
+      OPENMS_LOG_WARN << "-species: no tag can reach the index k (the up-front check could not "
+                      << "read it from the index header). tag_length ("
                       << lengths.back() << ") + 2*extension ("
                       << intOption_("extension") << ") = " << reach << " < k = " << index_k
                       << ", so every tag is too short to look up and the report WILL be empty. "

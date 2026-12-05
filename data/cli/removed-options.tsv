@@ -9,14 +9,17 @@
 #   replacement  what to use instead, as written on the command line; "-" for none
 #   removed_in   the release that removed it
 #   reason       why, a short phrase (the error message quotes it)
-#   value        "-" for the option itself; "type:<t>" for an INI item of the old type <t> (the option's type changed);
+#   value        "-" for the option itself; "type:<t>" for an INI item of the old type <t> (the option's type changed;
+#                "type:flag": a former flag given without a value on the command line);
 #                otherwise the removed value of a kept option
 #   app          how the app maps a saved value: drop (the default applies); rename:<new> (the same value under the
 #                new name, unless it is the old default, or <new> holds a value other than its default);
 #                set:<new>=<value> (when the saved value is not empty or false); when:<old>:<new>=<value> (only
 #                when the saved value is <old>; any other value is dropped); percent:<new> (a share f in (0, 1]
 #                becomes <new> = 100f%, after the renames, unless <new> is set); append:<new>=<item> (true adds
-#                <item> to the list <new>); custom:<handler> (the app maps it in code: complement_window)
+#                <item> to the list <new>); custom:<handler> (the app maps it in code: complement_window; glyco, species,
+#                census: true sets <x>_out auto unless a path is set; false clears a path 1.20 ignored, except the
+#                species report 1.20 wrote for -taxdb with -species_out)
 #   old_default  the option's default in the last release that had it, as -write_ini wrote it ("-" for none or for a
 #                value row): the app drops a saved value equal to it without naming it in its summary line
 name	value	replacement	removed_in	reason	app	old_default
@@ -107,3 +110,10 @@ terminus	-	-columns terminus	1.21	one option for the extra tag columns	append:co
 proforma	-	-columns proforma	1.21	one option for the extra tag columns	append:columns=proforma	false
 res_conf	-	-columns res_conf	1.21	one option for the extra tag columns	append:columns=res_conf	false
 recon_proteome	-	-recon_fasta human, mouse, yeast or ecoli	1.21	-recon_fasta takes a shipped proteome's name	rename:recon_fasta	-
+glyco	-	-glyco_out auto (or a path)	1.21	an output path switches its report on	custom:glyco	false
+species	-	-species_out auto (or a path)	1.21	an output path switches its report on	custom:species	false
+census	-	-census_out auto (or a path)	1.21	an output path switches its report on	custom:census	false
+shortlist_defaults	-	-preset db_reduction (the recipe), or the options given one by one (plain)	1.21	the implicit shortlist recipe was removed	drop	recipe
+shortlist_gapped	true	-shortlist_gapped on	1.21	a choice of recipe, on or off since 1.21	set:shortlist_gapped=on	-
+shortlist_gapped	false	-shortlist_gapped recipe (the default) or off	1.21	a choice of recipe, on or off since 1.21	drop	-
+shortlist_gapped	type:flag	-shortlist_gapped on	1.21	a choice of recipe, on or off since 1.21	drop	-

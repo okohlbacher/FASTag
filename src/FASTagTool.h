@@ -213,16 +213,12 @@ class TOPPFASTag : public OpenMS::TOPPBase
   bool itms_on_ = false;
   std::string itms_log_;
 
-  /// 1.15.4: the shortlist recipe (doc/SHORTLIST.md; the configuration of the
-  /// second MSFragger held-out test) as the default of every shortlist run.
-  /// Set at the start of main_(): the recipe value of each option the user did
-  /// not give, when -shortlist_out, -fasta_out or -search_config_out is
-  /// requested with the tryptic shortlist. Read through intOption_().
-  std::map<std::string, int> recipe_int_;
-  bool recipe_gapped_ = false;          ///< -shortlist_gapped taken from the recipe
-  bool recipe_evalue_ = false;          ///< -shortlist_max_evalue 10 taken from the recipe
-  std::string recipe_defaults_;         ///< what was applied, for the log and the shortlist header
-  bool recipe_on_ = false;              ///< the recipe held (a tryptic shortlist run with -shortlist_defaults recipe)
+  /// 1.21 (C8): what -preset set: option -> value (a list space-separated), for
+  /// each option of the preset the run does not give. Set at the start of
+  /// main_(); read through intOption_(), doubleOption_(), stringOption_(),
+  /// column_() and the tag lengths.
+  std::map<std::string, std::string> preset_;
+  std::string preset_applied_;  ///< "-option value, ..." for the log, the shortlist header
 
   /**
     @brief Writes -params_out (1.20.1, G14): the parameters in force as an INI.
@@ -236,6 +232,30 @@ class TOPPFASTag : public OpenMS::TOPPBase
     @return Whether the file was written.
   */
   bool writeParamsOut_(const std::string& path) const;
+
+  /// 1.21 (C1): an option's value as given, unchecked (TOPPBase checks an output
+  /// file's format and folder when it is read; "auto" is no file).
+  std::string rawOption_(const std::string& name) const { return getParam_().getValue(name).toString(); }
+
+  /// 1.21 (C1): a report's path: "" (off), the path given, or for "auto" the
+  /// path derived from -out (<out> with its extension replaced by @p suffix).
+  std::string reportPath_(const std::string& name, const std::string& out, const char* suffix) const
+  {
+    const std::string v = rawOption_(name);
+    if (v.empty()) return v;
+    return v == "auto" ? defaultReportPath_(out, suffix) : getStringOption_(name);
+  }
+
+  /// The census paths: with the census on, a path not given is derived too (as -census did until 1.20).
+  std::string censusPath_(const std::string& name, const std::string& out, const char* suffix) const
+  {
+    const std::string p = reportPath_(name, out, suffix);
+    return p.empty() && censusOn_() ? defaultReportPath_(out, suffix) : p;
+  }
+
+  bool glycoOn_() const { return !rawOption_("glyco_out").empty(); }
+  bool speciesOn_() const { return !rawOption_("species_out").empty(); }
+  bool censusOn_() const { return !rawOption_("census_out").empty() || !rawOption_("census_summary_out").empty(); }
 
   /// 1.21 (C6): the shipped proteome -recon_fasta names (human, mouse, yeast,
   /// ecoli; read as a name only when no file of that name exists), or "".
@@ -252,14 +272,26 @@ class TOPPFASTag : public OpenMS::TOPPBase
     return reconShipped_().empty() ? getStringOption_("recon_fasta") : std::string();
   }
 
-  /// Whether -columns lists @p name (1.21, C5).
+  /// Whether -columns (or the preset's columns) lists @p name (1.21, C5).
   bool column_(const std::string& name) const
   {
-    const OpenMS::StringList c = getStringList_("columns");
+    OpenMS::StringList c = getStringList_("columns");
+    if (const auto p = preset_.find("columns"); p != preset_.end())
+    {
+      c.clear();
+      std::istringstream in(p->second);
+      for (std::string w; in >> w;) c.push_back(w);
+    }
     return std::find(c.begin(), c.end(), name) != c.end();
   }
 
-  /// getIntOption_(@p name), or the shortlist recipe's value when it applies.
+  /// getDoubleOption_(@p name), or the preset's value when it applies (1.21).
+  double doubleOption_(const std::string& name) const;
+
+  /// getStringOption_(@p name), or the preset's value when it applies (1.21).
+  std::string stringOption_(const std::string& name) const;
+
+  /// getIntOption_(@p name), or the preset's value when it applies.
   int intOption_(const std::string& name) const;
 
 public:

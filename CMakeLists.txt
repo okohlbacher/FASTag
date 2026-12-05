@@ -166,10 +166,16 @@ add_custom_command(
           -DDST=${FASTAG_GENERATED_DIR}/RemovedOptionsTable.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-lines.cmake
   DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/removed-options.tsv" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-lines.cmake"
   COMMENT "Embedding data/cli/removed-options.tsv")
+add_custom_command(
+  OUTPUT "${FASTAG_GENERATED_DIR}/PresetsTable.inc"
+  COMMAND "${CMAKE_COMMAND}" -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/data/cli/presets.tsv
+          -DDST=${FASTAG_GENERATED_DIR}/PresetsTable.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-lines.cmake
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/presets.tsv" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-lines.cmake"
+  COMMENT "Embedding data/cli/presets.tsv")
 add_executable(FASTag src/FASTag.cpp src/FASTagOptions.cpp src/FASTagReports.cpp src/FASTagModes.cpp src/FASTagSpecies.cpp
                src/IndexedMzMLReader.cpp src/MzMLDirectDecoder.cpp src/MgfReader.cpp src/MzPeakStream.cpp
-               src/AcquisitionProbe.cpp src/MzPeakEmbed.cpp src/RemovedOptions.cpp
-               "${FASTAG_GENERATED_DIR}/RemovedOptionsTable.inc" ${FASTAG_EXE_SOURCES_G})
+               src/AcquisitionProbe.cpp src/MzPeakEmbed.cpp src/RemovedOptions.cpp src/Presets.cpp
+               "${FASTAG_GENERATED_DIR}/RemovedOptionsTable.inc" "${FASTAG_GENERATED_DIR}/PresetsTable.inc" ${FASTAG_EXE_SOURCES_G})
 target_include_directories(FASTag PRIVATE "${FASTAG_GENERATED_DIR}")
 
 # mimalloc on Windows, with redirection of the C runtime heap.

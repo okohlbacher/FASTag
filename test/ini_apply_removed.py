@@ -80,8 +80,27 @@ def apply(rows, xml):
     extra = []          # items to add at the end of the section
     appended = {}       # list name -> items
     done_custom = set()
+    # custom:glyco/species/census (1.21): the flag's meaning moved to the path. True: <x>_out auto unless a path
+    # is set; false: a path 1.20 ignored is cleared (the species report of -taxdb with -species_out excepted).
+    outputs = {}
+    for flag, paths in (("glyco", ["glyco_out"]), ("species", ["species_out"]),
+                        ("census", ["census_out", "census_summary_out"])):
+        if flag not in saved or not any(app == "custom:" + flag for _v, app, _d in by_name.get(flag, [])):
+            continue
+        on = saved.get(flag) == "true"
+        if flag == "species" and saved.get("taxdb") and saved.get("species_out"):
+            on = True
+        if on:
+            if not any(saved.get(p) for p in paths):
+                outputs[paths[0]] = "auto"
+        else:
+            for p in paths:
+                if saved.get(p):
+                    outputs[p] = ""
 
     def repl(tag, name):
+        if name in outputs:
+            return item(name, outputs[name], "output-file")
         if name not in by_name:
             return tag
         is_item = tag.startswith("<ITEM ")
@@ -121,6 +140,8 @@ def apply(rows, xml):
                 if value_now == "true":
                     appended.setdefault(new, []).append(it)
                 return ""
+            if app in ("custom:glyco", "custom:species", "custom:census"):
+                return ""  # its <x>_out items carry its meaning (outputs, above)
             if app == "custom:complement_window":
                 if "complement_window" not in done_custom:
                     done_custom.add("complement_window")

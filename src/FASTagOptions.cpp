@@ -9,6 +9,7 @@
 // TOPPFASTag: option registration, removed options and option queries.
 
 #include "FASTagTool.h"
+#include "Presets.h"
 
 #include <OpenMS/FORMAT/ParamXMLFile.h>
 
@@ -41,6 +42,24 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerOutputFile_("out", "<file>", "", "Tag list (tab-separated)", /*required=*/false);
   setValidFormats_("out", ListUtils::create<std::string>("tsv"));
 
+  // 1.21 (C8): the app workflows' settings for the command line (data/cli/presets.tsv).
+  {
+    std::string help = "Settings of an app workflow, for each of its options the run does not give (on the command "
+                       "line, or in an -ini file with a value other than the default): ";
+    std::string valid;
+    for (const std::string& n : FASTag::Presets::names())
+    {
+      std::string set;
+      for (const FASTag::Presets::Entry* e : FASTag::Presets::of(n))
+        set += std::string(set.empty() ? "" : " ") + "-" + e->option + " " + e->value;
+      help += n + " (" + set + "), ";
+      valid += "," + n;
+    }
+    help += "or none. db_reduction is the shortlist recipe (doc/SHORTLIST.md; the default of every tryptic shortlist "
+            "run until 1.20, at -shortlist_max_evalue 10). The outputs stay to be named";
+    registerStringOption_("preset", "<name>", "", help, false);
+    setValidStrings_("preset", ListUtils::create<std::string>(valid));
+  }
   registerInputFile_("fasta", "<file>", "", "Report only tags occurring in these sequences", false);
   setValidFormats_("fasta", ListUtils::create<std::string>("fasta"));
   registerOutputFile_("out_spectra", "<file>", "",
@@ -162,7 +181,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerFlag_("stream",
                 "Resident single-spectrum mode: spectrum blocks on stdin, TSV "
                 "rows + '#end' sentinels on stdout. Core tagging only (refuses "
-                "-fasta, -entrapment_fasta, -species, -species_out, -taxdb, -glyco, "
+                "-fasta, -entrapment_fasta, -species_out, -taxdb, -glyco_out, "
                 "-recon_out, -recon_id_out, -out_spectra, -delta_out, -digest_out, "
                 "-label_out, -massgap_out, -usi_collection, -terminus); parameter changes need a restart");
 
@@ -311,24 +330,14 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // over the tag hits. A reduced reference set gives honest genus/family
   // resolution; short peptide tags cannot resolve species. Pair with
   // -subsample_* for a fast call on a large run.
-  // The switch. Off by default -- loading the ~1 GB memory-mapped index is
-  // work no plain tagging run should pay for. With it on, the three inputs
-  // below default to the taxonomy bundled beside the binary, so `-species` on
-  // its own is a complete request.
-  registerFlag_("species", "Infer which taxa are present from the tags. Uses the bundled "
-                           "taxonomy unless -taxdb/-taxonomy_* are given, and writes "
-                           "<out> with its extension replaced by .species.tsv unless "
-                           "-species_out is given");
-
+  // 1.21 (C1): an output path switches its report on (the flags -species,
+  // -glyco and -census until 1.20); "auto" is the path derived from -out.
   // Glycopeptide spectrum flag: oxonium-ion detection per MS2 spectrum,
   // written to its own TSV (see Glyco.h for why it is not a tag column).
-  registerFlag_("glyco",
-                "Flag oxonium-bearing MS2 spectra (glycopeptide/glycan "
-                "evidence, NOT an identification) to <out> with its extension "
-                "replaced by .glyco.tsv (tags.tsv -> tags.glyco.tsv), or to -glyco_out");
   registerOutputFile_("glyco_out", "<file>", "",
-                      "Per-spectrum oxonium report. Default: <out> with its "
-                      "extension replaced by .glyco.tsv", false);
+                      "Flag oxonium-bearing MS2 spectra (glycopeptide/glycan evidence, NOT an identification) "
+                      "to this TSV, one row per MS2; auto = <out> with its extension replaced by .glyco.tsv "
+                      "(tags.tsv -> tags.glyco.tsv)", false);
   setValidFormats_("glyco_out", ListUtils::create<std::string>("tsv"));
   registerDoubleOption_("glyco_min_fraction", "<f>", 0.10,
                         "Minimum summed oxonium intensity as a fraction of the "
@@ -364,7 +373,13 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerInputFile_("taxdb", "<file>", "", "Tag->taxon index (built by buildtaxdb). Default: the bundled tax_k7.taxdb", false);
   registerInputFile_("taxonomy_nodes", "<file>", "", "NCBI taxonomy nodes.dmp. Default: the bundled nodes.dmp", false);
   registerInputFile_("taxonomy_names", "<file>", "", "NCBI taxonomy names.dmp. Default: the bundled names.dmp", false);
-  registerOutputFile_("species_out", "<file>", "", "Ranked taxa TSV. Default: <out> with its extension replaced by .species.tsv", false);
+  // Species detection: loading the ~1 GB memory-mapped index is work no plain
+  // tagging run should pay for, so only a path switches it on; the three
+  // inputs above then default to the taxonomy bundled beside the binary.
+  registerOutputFile_("species_out", "<file>", "",
+                      "Infer which taxa are present from the tags and rank them in this TSV; auto = <out> with "
+                      "its extension replaced by .species.tsv. Uses the bundled taxonomy unless "
+                      "-taxdb/-taxonomy_* are given", false);
   setValidFormats_("species_out", ListUtils::create<std::string>("tsv"));
   registerIntOption_("species_min_len", "<n>", 0,
                      "Ignore tags shorter than this for taxonomy; 0 uses the index k", false);
@@ -565,30 +580,22 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "Proteins always appended to -fasta_out (host proteome, contaminants); decoys "
                      "and entries already in the database are left out", false);
   setValidFormats_("shortlist_background", ListUtils::create<std::string>("fasta"));
-  // 1.15.4: the shortlist recipe as the default of every tryptic shortlist run;
-  // 'plain' restores the 1.15.3 defaults (also the only way to turn
-  // -shortlist_gapped off again, since a flag cannot be given as off).
-  registerStringOption_("shortlist_defaults", "<set>", "recipe",
-                        "Defaults of a tryptic shortlist run (-shortlist_out, -fasta_out or -search_config_out): "
-                        "'recipe' (doc/SHORTLIST.md) sets -tag_length 4, -extension 6, -shortlist_gapped, "
-                        "-shortlist_max_evalue 10, -shortlist_min_spectra 1, -recon_min_length 6 and "
-                        "-recon_missed_cleavages 2 unless given; 'plain' keeps every option at its own default",
-                        false, true);
-  setValidStrings_("shortlist_defaults", ListUtils::create<std::string>("recipe,plain"));
   registerDoubleOption_("shortlist_max_evalue", "<f>", 0.1,
-                        "E-value a tag needs for its placements to count for the shortlist. 10 by "
-                        "the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin (doc/SHORTLIST.md), unless given on the command line, or in an INI with a value other than 0.1. For a "
-                        "metaproteome database use 100 (held-out PASS on PXD045390: 96% of the full-search peptides "
+                        "E-value a tag needs for its placements to count for the shortlist (100 under -preset "
+                        "db_reduction). For a metaproteome database use 100 (held-out PASS on PXD045390: 96% of the full-search peptides "
                         "kept with 23% of an 870k-protein database)",
                         false, true);
   setMinFloat_("shortlist_max_evalue", 0.0);
   registerIntOption_("shortlist_min_spectra", "<n>", 2,
-                     "Spectra a protein needs to be kept. 1 by the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin", false, true);
+                     "Spectra a protein needs to be kept (1 under -preset db_reduction)", false, true);
   setMinInt_("shortlist_min_spectra", 1);
-  registerFlag_("shortlist_gapped",
-                "Let placements with one mismatched flank (a mass gap) count for the shortlist; "
-                "by default only exact ones count (a gap equal to a fixed terminal label is exact). On by "
-                "the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin");
+  // 1.21 (Q12): a choice, not a flag, so that a preset's on can be turned off
+  // (-shortlist_defaults plain did that until 1.20).
+  registerStringOption_("shortlist_gapped", "<mode>", "recipe",
+                        "Let placements with one mismatched flank (a mass gap) count for the shortlist (on) or only "
+                        "exact ones (off; a gap equal to a fixed terminal label is exact). recipe (the default): on "
+                        "under -preset db_reduction, otherwise off", false);
+  setValidStrings_("shortlist_gapped", ListUtils::create<std::string>("recipe,on,off"));
   registerStringOption_("shortlist_parsimony", "<mode>", "none",
                         "'none' keeps every protein above -shortlist_min_spectra; 'subset' drops a "
                         "protein whose spectra a higher-ranked kept one has; 'greedy' keeps a greedy "
@@ -627,10 +634,9 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "MSFragger fragger.params", false);
   registerStringOption_("search_engine", "<engine>", "sage",
                         "Engine of -search_config_out; msfragger (MSFragger 4.4.1, experimental) needs decoys in "
-                        "the database: -fasta_out then appends reversed ones. The shortlist recipe (since 1.15.4 the default "
-                        "of every tryptic shortlist run, any engine: -tag_length 4, -extension 6, -shortlist_gapped, "
-                        "-shortlist_max_evalue 10, -shortlist_min_spectra 1, -recon_min_length 6, "
-                        "-recon_missed_cleavages 2, each unless given) is not validated: they passed the second held-out test (kept share 0.83-0.98 of "
+                        "the database: -fasta_out then appends reversed ones. The shortlist recipe at -shortlist_max_evalue 10 "
+                        "(the implicit default of every tryptic shortlist run in 1.15.4-1.20; -preset db_reduction "
+                        "sets it at 100) is not validated with MSFragger: it passed the second held-out test (kept share 0.83-0.98 of "
                         "a full MSFragger search, 9 runs) and failed the third (8 new runs: kept share 0.53 in one "
                         "run, entrapment FDP 2.12% in another); the first test, with the 1.13 shortlist, FAILED at "
                         "0.49-0.73", false);
@@ -751,20 +757,16 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // ---- 1.12 F: options ----
   // #11 phase A: the per-spectrum census. Opt-in; every other output is
   // the same with or without it (src/Census.h).
-  registerFlag_("census",
-                "Write a census: one row per MS2 spectrum read (status, peak and tag "
-                "facts, tagged or not) to <out> with its extension replaced by "
-                ".census.tsv, and a run summary to .census_summary.tsv. A status "
-                "is not a quality call. Subsampling counts input spectra of all "
-                "MS levels");
   registerOutputFile_("census_out", "<file>", "",
-                      "Per-spectrum census table. Default: <out> with its "
-                      "extension replaced by .census.tsv", false);
+                      "Write a census: one row per MS2 spectrum read (status, peak and tag facts, tagged or not) "
+                      "to this TSV, and a run summary to -census_summary_out; auto = <out> with its extension "
+                      "replaced by .census.tsv. A status is not a quality call. Subsampling counts input spectra "
+                      "of all MS levels", false);
   setValidFormats_("census_out", ListUtils::create<std::string>("tsv"));
   registerOutputFile_("census_summary_out", "<file>", "",
-                      "Census run summary (section, key, value, n, description). "
-                      "Default: <out> with its extension replaced by "
-                      ".census_summary.tsv", false);
+                      "Census run summary (section, key, value, n, description); it switches the census on too. "
+                      "Default with the census, and auto: <out> with its extension replaced by .census_summary.tsv",
+                      false);
   setValidFormats_("census_summary_out", ListUtils::create<std::string>("tsv"));
   // #11 phase B: the ids join (src/CensusIds.h). Without -census_ids the
   // census is phase A's, byte for byte.
@@ -802,9 +804,9 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // 1.20.1 (G14, owner Q28): the parameters in force, as an INI (opt-in).
   registerOutputFile_("params_out", "<file>", "",
                       "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): "
-                      "every option's value, with the shortlist recipe's values filled in and -shortlist_defaults "
-                      "plain, so that -ini <file> repeats the run's results (its shortlist header then lists the "
-                      "recipe's values as given). An INI cannot mark a value equal to the default as "
+                      "every option's value, with the -preset values filled in and -preset empty, so that -ini "
+                      "<file> repeats the run's results (its shortlist header then lists the preset's values as "
+                      "given). An INI cannot mark a value equal to the default as "
                       "given: where FASTag decides by that (the automatic complement window, -shortlist_specificity "
                       "with -shortlist_protease auto), give that option on the command line too. Not with -stream or "
                       "the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
@@ -945,8 +947,20 @@ bool TOPPFASTag::optionNonDefault_(const std::string& name) const
 
 int TOPPFASTag::intOption_(const std::string& name) const
 {
-  const auto it = recipe_int_.find(name);
-  return it != recipe_int_.end() ? it->second : getIntOption_(name);
+  const auto it = preset_.find(name);
+  return it != preset_.end() ? std::stoi(it->second) : getIntOption_(name);
+}
+
+double TOPPFASTag::doubleOption_(const std::string& name) const
+{
+  const auto it = preset_.find(name);
+  return it != preset_.end() ? std::stod(it->second) : getDoubleOption_(name);
+}
+
+std::string TOPPFASTag::stringOption_(const std::string& name) const
+{
+  const auto it = preset_.find(name);
+  return it != preset_.end() ? it->second : getStringOption_(name);
 }
 
 bool TOPPFASTag::writeParamsOut_(const std::string& path) const
@@ -966,18 +980,34 @@ bool TOPPFASTag::writeParamsOut_(const std::string& path) const
   }
   if (in_force.exists("params_out")) ini.setValue(loc + "params_out", "", in_force.getDescription("params_out"),
                                                    std::vector<std::string>{"advanced", "output file"});
-  // The shortlist recipe's values, and plain: -ini then gives them as set.
-  if (recipe_on_)
+  // 1.21 (C8): the preset's values as set, and no preset: -ini then repeats
+  // the run exactly (an option the preset did not set kept its own value).
+  for (const auto& [name, v] : preset_)
   {
-    for (const auto& [name, v] : recipe_int_)
+    const ParamValue& old = in_force.getValue(name);
+    std::vector<std::string> words;
+    std::istringstream in(v);
+    for (std::string w; in >> w;) words.push_back(w);
+    ParamValue now;
+    switch (old.valueType())
     {
-      if (name == "tag_length") ini.setValue(loc + name, IntList{v}, in_force.getDescription(name));  // a list since 1.21
-      else ini.setValue(loc + name, v, in_force.getDescription(name));
+      case ParamValue::INT_VALUE: now = ParamValue(std::stoi(v)); break;
+      case ParamValue::DOUBLE_VALUE: now = ParamValue(std::stod(v)); break;
+      case ParamValue::INT_LIST:
+      {
+        IntList l;
+        for (const std::string& w : words) l.push_back(std::stoi(w));
+        now = ParamValue(l);
+        break;
+      }
+      case ParamValue::STRING_LIST: now = ParamValue(words); break;
+      default: now = ParamValue(v); break;
     }
-    if (recipe_gapped_) ini.setValue(loc + "shortlist_gapped", "true", in_force.getDescription("shortlist_gapped"));
-    if (recipe_evalue_) ini.setValue(loc + "shortlist_max_evalue", 10.0, in_force.getDescription("shortlist_max_evalue"));
-    ini.setValue(loc + "shortlist_defaults", "plain", in_force.getDescription("shortlist_defaults"));
+    ini.setValue(loc + name, now, in_force.getDescription(name),
+                 std::vector<std::string>(in_force.getEntry(name).tags.begin(), in_force.getEntry(name).tags.end()));
+    if (!in_force.getEntry(name).valid_strings.empty()) ini.setValidStrings(loc + name, in_force.getEntry(name).valid_strings);
   }
+  if (in_force.exists("preset")) ini.setValue(loc + "preset", "", in_force.getDescription("preset"));
   // As -write_ini: the tool's version beside its instance.
   const std::string tool = loc.substr(0, loc.find(':'));
   ini.setValue(tool + ":version", version_, "Version of the tool that wrote this file (-params_out).");

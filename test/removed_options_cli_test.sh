@@ -41,7 +41,7 @@ items = {}
 for m in re.finditer(r'<ITEM(?:LIST)? name="([^"]+)"([^>]*)>', xml):
     r = re.search(r'restrictions="([^"]*)"', m.group(2))
     items[m.group(1)] = r.group(1) if r else ""
-rule = re.compile(r'^(drop|rename:[a-z0-9_]+|percent:[a-z0-9_]+|append:[a-z0-9_]+=[a-z0-9_]+|custom:complement_window'
+rule = re.compile(r'^(drop|rename:[a-z0-9_]+|percent:[a-z0-9_]+|append:[a-z0-9_]+=[a-z0-9_]+|custom:[a-z_]+'
                   r'|set:[a-z0-9_]+=[^\t]*|when:[^:\t]+:[a-z0-9_]+=[^\t]*)$')
 seen = set()
 bad = []
@@ -95,7 +95,7 @@ n=$(wc -l < "$TMP/rows.txt" | tr -d ' ')
 
 msg() {  # name value replacement removed_in reason where
   local m="-$1"
-  case $2 in '') ;; type:*) m="$m as a single ${2#type:}" ;; *) m="$m $2" ;; esac
+  case $2 in '') ;; type:flag) m="$m as a flag" ;; type:*) m="$m as a single ${2#type:}" ;; *) m="$m $2" ;; esac
   [ -n "$6" ] && m="$m (in $6)"
   m="$m was removed in $4 ($5); "
   if [ -n "$3" ]; then m="${m}use $3."; else m="${m}no replacement."; fi
@@ -106,9 +106,9 @@ msg() {  # name value replacement removed_in reason where
 ALL=()
 na=0
 while IFS='|' read -r name value repl rel reason; do
-  case $value in type:*) continue ;; esac  # an INI item of the old type: section 3
+  case $value in type:flag) ;; type:*) continue ;; esac  # an INI item of the old type: section 3
   na=$((na + 1))
-  args=("-$name"); [ -n "$value" ] && args+=("$value")
+  args=("-$name"); case $value in ''|type:flag) ;; *) args+=("$value") ;; esac
   ALL+=("${args[@]}")
   mkdir -p "$TMP/c"; rm -f "$TMP/c/t.tsv"
   "$BIN" -in "$IN" -out "$TMP/c/t.tsv" "${args[@]}" > "$TMP/c/out" 2> "$TMP/c/err" </dev/null
@@ -146,7 +146,15 @@ anchor = '<ITEM name="in" '
 assert anchor in xml
 o = xml.replace(anchor, "\n".join(add) + "\n" + anchor, 1)
 import re
+skip, valued = [], set()
 for name, value in vals:
+    if value == "type:flag":
+        skip.append(name + "|" + value)
+        continue  # a former flag in an INI is a string item: its value rows
+    if name in valued:
+        skip.append(name + "|" + value)
+        continue  # one item per option: the option's first removed value only
+    valued.add(name)
     if value.startswith("type:"):
         # the old type: an ITEM where the option is an ITEMLIST now
         o, k = re.subn(r'<ITEMLIST name="%s".*?</ITEMLIST>' % name,
@@ -158,6 +166,7 @@ for name, value in vals:
     assert k == 1, name
     o = re.sub(r'(<ITEM name="%s" value="%s"[^>]*?) restrictions="[^"]*"' % (name, value), r'\1', o)
 open(out, "w", encoding="iso-8859-1").write(o)
+open(out + ".skip", "w").write("".join(x + "\n" for x in skip))
 # another tool's section with a removed name: not FASTag's
 first = add[0]
 o2 = xml.replace('</PARAMETERS>', '<NODE name="OtherTool" description=""><NODE name="1" description="">%s</NODE></NODE>\n</PARAMETERS>' % first, 1)
@@ -166,6 +175,7 @@ PYEOF
 "$BIN" -in "$IN" -out "$TMP/i.tsv" -ini "$TMP/old.ini" > /dev/null 2> "$TMP/ini.err" </dev/null
 [ $? = 6 ] || { cat "$TMP/ini.err" >&2; fail "-ini with removed names: not exit 6"; }
 while IFS='|' read -r name value repl rel reason; do
+  grep -qxF -- "$name|$value" "$TMP/old.ini.skip" && continue
   grep -qxF -- "$(msg "$name" "$value" "$repl" "$rel" "$reason" "$TMP/old.ini")" "$TMP/ini.err" \
     || { cat "$TMP/ini.err" >&2; fail "-ini: no pointing message for -$name $value"; }
 done < "$TMP/rows.txt"

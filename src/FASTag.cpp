@@ -7,6 +7,7 @@
 // --------------------------------------------------------------------------
 
 #include "FASTagTool.h"
+#include "Presets.h"
 #include "RemovedOptions.h"
 #include "Terminus.h"
 #include "SilacPairs.h"
@@ -297,6 +298,17 @@ std::string taxonomyDir_()
 bool TOPPFASTag::frozenProvenanceValue_(const std::string& name, DataValue& value) const
 {
   // 1.21: frozen names whose option changed, as the 1.20 command of the same run wrote them.
+  if (name == "species" || name == "glyco")  // flags until 1.20; the path switches the report on since
+  {
+    value = DataValue((name == "species" ? speciesOn_() : glycoOn_()) ? "true" : "false");
+    return true;
+  }
+  if (name == "species_out" || name == "glyco_out")  // "auto" was the flag with no path
+  {
+    const std::string v = rawOption_(name);
+    value = DataValue(v == "auto" ? std::string() : v);
+    return true;
+  }
   if (name == "proforma" || name == "res_conf")  // flags until 1.20 (-columns)
   {
     value = DataValue(column_(name) ? "true" : "false");
@@ -455,40 +467,28 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const bool qc_read_mode = !getFlag_("stream") && !getStringOption_("qc_read").empty();
   const bool qc_merge_mode = !getFlag_("stream") && !getStringList_("qc_merge").empty();
 
-  // 1.15.4: the shortlist recipe is the default of every tryptic shortlist run
-  // (before, only -search_engine msfragger with -search_config_out took part of
-  // it). At FASTag's tagging defaults (-tag_length 3, no extension) no tag
-  // reaches the reconciliation length a real database derives (8 for 94k
-  // proteins, 9 for 870k), so -fasta_out was empty (exit 13). The values are
-  // those of PREREG-msfragger2 (PASS; its repeat PREREG-exactonly FAILED, so
-  // they are a working default, not a validated claim). Another protease
-  // keeps the plain defaults. An option given on the command line wins, and
-  // one in an INI when its value is not the default (optionGiven_: an INI
-  // cannot tell a default value from no value; 1.20.1 G13 says so in the
-  // log); the log and the shortlist header name what was applied.
+  // 1.21 (C8): -preset <name> sets each option of data/cli/presets.tsv that
+  // the run does not give: on the command line, or in an INI with a value
+  // other than the option's default (optionGiven_: an INI cannot tell a
+  // default value from no value). It replaces the implicit shortlist recipe
+  // (1.15.4-1.20), which -preset db_reduction now sets. -shortlist_gapped
+  // recipe (its default) follows the preset. Read through intOption_(),
+  // doubleOption_(), stringOption_(), lengths and column_().
   {
-    const bool recipe_on = (!getStringOption_("shortlist_out").empty() || !getStringOption_("fasta_out").empty() ||
-                            !getStringOption_("search_config_out").empty()) &&
-                           getStringOption_("shortlist_protease") == "trypsin" &&
-                           getStringOption_("shortlist_defaults") == "recipe";
-    recipe_on_ = recipe_on;
-    const auto take = [&](const char* name, const std::string& shown) {
-      const bool apply = recipe_on && !optionGiven_(name);
-      if (apply) recipe_defaults_ += std::string(recipe_defaults_.empty() ? "" : ", ") + "-" + name + " " + shown;
-      return apply;
-    };
-    if (take("tag_length", "4")) recipe_int_["tag_length"] = 4;
-    if (take("extension", "6")) recipe_int_["extension"] = 6;
-    if (take("shortlist_min_spectra", "1")) recipe_int_["shortlist_min_spectra"] = 1;
-    if (take("recon_min_length", "6")) recipe_int_["recon_min_length"] = 6;
-    if (take("recon_missed_cleavages", "2")) recipe_int_["recon_missed_cleavages"] = 2;
-    recipe_gapped_ = take("shortlist_gapped", "on");
-    recipe_evalue_ = take("shortlist_max_evalue", "10");
+    const std::string preset = getStringOption_("preset");
+    for (const FASTag::Presets::Entry* e : FASTag::Presets::of(preset))
+    {
+      const bool follows = e->option == "shortlist_gapped" && getStringOption_("shortlist_gapped") == "recipe";
+      if (!follows && optionGiven_(e->option)) continue;
+      preset_[e->option] = e->value;
+      preset_applied_ += std::string(preset_applied_.empty() ? "" : ", ") + "-" + e->option + " " + e->value;
+    }
     // Not in the mzQC modes, which tag nothing: -qc_read's stdout is not sealed yet here.
-    if (!recipe_defaults_.empty() && !qc_read_mode && !qc_merge_mode)
-      OPENMS_LOG_INFO << "Shortlist recipe defaults (doc/SHORTLIST.md): " << recipe_defaults_
-                      << "; an option given on the command line wins, and one in an INI when its value is "
-                         "not the option's default (an INI value equal to the default counts as not given)."
+    if (!preset.empty() && !qc_read_mode && !qc_merge_mode)
+      OPENMS_LOG_INFO << "Preset " << preset << ": "
+                      << (preset_applied_.empty() ? std::string("every option given") : preset_applied_)
+                      << "; an option given on the command line wins, and one in an INI when its value is not the "
+                         "option's default (an INI value equal to the default counts as not given)."
                       << std::endl;
   }
   const bool dump_mode = !getFlag_("stream") && !getStringOption_("dump_spectrum").empty();
@@ -601,10 +601,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
 
   // ---- phase 1: option checks, refusals and tagging parameters ----------
 
-  // -species is the switch; -taxdb with -species_out still works without it,
-  // which is how species detection was driven before the flag existed.
-  const bool want_species = getFlag_("species")
-      || (!getStringOption_("taxdb").empty() && !getStringOption_("species_out").empty());
+  // 1.21 (C1): -species_out switches species detection on (the flag -species until 1.20).
+  const bool want_species = speciesOn_();
   // 1.12 #1: the calibrated call runs only with species detection.
   const bool species_call_on = want_species && getStringOption_("species_call") != "none";
   // 1.12 #10: both tag orientations in the species lookup.
@@ -613,7 +611,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const bool species_both = want_species && species_orient == FASTag::SpeciesOrientation::BOTH;
 
   // The seed lengths this run tags at, ascending and distinct (-tag_length,
-  // one or more; the shortlist recipe's 4 when it applies).
+  // one or more; the preset's when -preset sets it).
   const IntList tag_lengths = getIntList_("tag_length");
   if (tag_lengths.empty())
   {
@@ -622,7 +620,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
   const std::set<int> distinct_lengths(tag_lengths.begin(), tag_lengths.end());
   std::vector<int> lengths(distinct_lengths.begin(), distinct_lengths.end());
-  if (const auto r = recipe_int_.find("tag_length"); r != recipe_int_.end()) lengths = {r->second};
+  if (const auto r = preset_.find("tag_length"); r != preset_.end())
+  {
+    std::set<int> pl;
+    std::istringstream in(r->second);
+    for (int v; in >> v;) pl.insert(v);
+    lengths.assign(pl.begin(), pl.end());
+  }
   // The option a length advice must name.
   const char* const length_opt = "-tag_length ";
 
@@ -737,7 +741,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"entrapment_fasta", nullptr},
         {"fasta_proteins", nullptr},
         {"recon_out", nullptr},
-        {"species_out", nullptr},
+        {"species_out", "-stream cannot be combined with -species_out or -glyco_out."},
         {"taxdb", nullptr},
         {"out_spectra", nullptr},
         {"delta_out", nullptr},
@@ -748,8 +752,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"digest_out", nullptr},
         {"label_out", nullptr},
         {"massgap_out", nullptr},
-        {"species", "-stream cannot be combined with -species or -glyco."},
-        {"glyco", "-stream cannot be combined with -species or -glyco."},
+        {"glyco_out", "-stream cannot be combined with -species_out or -glyco_out."},
         // ---- 1.12 E: -stream refusals ----
         {"pick_profile", nullptr},
         {"ion_series", nullptr},
@@ -1237,12 +1240,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                         "(a Sage or MSFragger configuration is written complete)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
-  // The shortlist settings; the recipe defaults (set at the start of main_)
+  // The shortlist settings; the preset's values (set at the start of main_)
   // replace the values the user did not give. The help of the two -recon_*
   // options is frozen (1.11 interface, baseline_identity_test).
   FASTag::Shortlist::Settings sl_settings;
-  sl_settings.gapped = recipe_gapped_ || getFlag_("shortlist_gapped");
-  sl_settings.max_evalue = recipe_evalue_ ? 10.0 : getDoubleOption_("shortlist_max_evalue");
+  sl_settings.gapped = stringOption_("shortlist_gapped") == "on";
+  sl_settings.max_evalue = doubleOption_("shortlist_max_evalue");
   const int recon_min_length = intOption_("recon_min_length");
   const int recon_mc = intOption_("recon_missed_cleavages");
   sl_settings.min_spectra = static_cast<std::uint64_t>(intOption_("shortlist_min_spectra"));
@@ -1593,7 +1596,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                     << pindex.collapseRuleCount() << " isobaric rules; min tag length "
                     << rmin
                     << (recon_min_length == 0 ? " (derived)"
-                        : recipe_int_.count("recon_min_length") ? " (shortlist recipe default)" : " (set)")
+                        : preset_.count("recon_min_length") ? " (preset " + getStringOption_("preset") + ")"
+                                                            : std::string(" (set)"))
                     << std::endl;
     // 1.13 (#24): a run whose tags cannot reach that length places nothing,
     // and -alkylation_out cannot call (the default -tag_length 3 on a
@@ -1718,7 +1722,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       const char* reader;
       bool read;
     };
-    const bool glyco_flag = getFlag_("glyco");
+    const bool glyco_flag = glycoOn_();
     const bool qc_psm_read =
         !getStringOption_("qc_out").empty() && !FASTag::MzQC::isMzQCPath(getStringOption_("qc_out"));
     // -taxdb and -species_out together switch species detection on, so
@@ -1729,16 +1733,14 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"qc_psm_calibration", "-qc_out with a .tsv report (an .mzQC report has no PSM estimate)", qc_psm_read},
         // 1.20.1 (G9)
         {"fragment_tolerance_itms", "-tolerance_by_analyzer on", by_analyzer},
-        {"glyco_out", "-glyco", glyco_flag},
-        {"glyco_min_fraction", "-glyco", glyco_flag},
-        {"species_out", "-species", want_species},
-        {"taxdb", "-species", want_species},
-        {"taxonomy_nodes", "-species", want_species},
-        {"taxonomy_names", "-species", want_species},
-        {"species_rank", "-species", want_species},
-        {"species_min_len", "-species", want_species},
-        {"species_use_gapped", "-species", want_species},
-        {"species_deconvolve", "-species", want_species},
+        {"glyco_min_fraction", "-glyco_out", glyco_flag},
+        {"taxdb", "-species_out", want_species},
+        {"taxonomy_nodes", "-species_out", want_species},
+        {"taxonomy_names", "-species_out", want_species},
+        {"species_rank", "-species_out", want_species},
+        {"species_min_len", "-species_out", want_species},
+        {"species_use_gapped", "-species_out", want_species},
+        {"species_deconvolve", "-species_out", want_species},
         // ---- 1.12 E: ignored-option warnings ----
         {"acquisition_probe_spectra", "-acquisition_check refuse or warn",
          getStringOption_("acquisition_check") != "off"},
@@ -1756,7 +1758,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"shortlist_parsimony", "-shortlist_out or -fasta_out", shortlist_on},
         {"shortlist_top", "-shortlist_out or -fasta_out", shortlist_on},
         {"shortlist_protease", "-shortlist_out, -fasta_out or -search_config_out", handoff_on},
-        {"shortlist_defaults", "-shortlist_out, -fasta_out or -search_config_out", handoff_on},
         {"shortlist_specificity", "-shortlist_protease other than trypsin", sl_nontryptic},
         {"search_engine", "-search_config_out", !search_config_out.empty()},
         {"search_config_template", "-search_config_out", !search_config_out.empty()},
@@ -1767,25 +1768,23 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         {"search_nterm_acetyl", "-search_config_out", !search_config_out.empty()},
         {"search_decoy_prefix", "-search_config_out", !search_config_out.empty()},
         // ---- 1.12 D: ignored-option warnings ----
-        {"species_call", "-species", want_species},
+        {"species_call", "-species_out", want_species},
         {"species_call_params", "-species_call decoy", species_call_on},
-        {"species_orientation", "-species", want_species},
+        {"species_orientation", "-species_out", want_species},
         {"digest_quality", "-digest_out", digest_on},  // 1.13 digqual
         {"alkylation_proteome", "-alkylation_out", alkylation_on},
         {"alkylation_alias_budget", "-alkylation_out", alkylation_on},
         {"alkylation_immonium_gate", "-alkylation_out", alkylation_on},
         // ---- 1.12 F: ignored-option warnings ----
-        {"census_out", "-census", getFlag_("census")},
-        {"census_summary_out", "-census", getFlag_("census")},
-        {"census_ids", "-census", getFlag_("census")},
+        {"census_ids", "-census_out", censusOn_()},
         {"census_ids_fdr", "-census_ids",
-         getFlag_("census") && !getStringOption_("census_ids").empty() && getStringOption_("census_ids_accept") == "qvalue"},
-        {"census_ids_accept", "-census_ids", getFlag_("census") && !getStringOption_("census_ids").empty()},
-        {"census_triage_evalue", "-census_ids", getFlag_("census") && !getStringOption_("census_ids").empty()},
-        {"census_ids_exact", "-census_ids", getFlag_("census") && !getStringOption_("census_ids").empty()},
-        {"census_score", "-census", getFlag_("census")},
-        {"census_mirror_check", "-census with -fasta", getFlag_("census") && !getStringOption_("fasta").empty()},
-        {"census_sorted_out", "-census_score", getFlag_("census") && getFlag_("census_score")},
+         censusOn_() && !getStringOption_("census_ids").empty() && getStringOption_("census_ids_accept") == "qvalue"},
+        {"census_ids_accept", "-census_ids", censusOn_() && !getStringOption_("census_ids").empty()},
+        {"census_triage_evalue", "-census_ids", censusOn_() && !getStringOption_("census_ids").empty()},
+        {"census_ids_exact", "-census_ids", censusOn_() && !getStringOption_("census_ids").empty()},
+        {"census_score", "-census_out", censusOn_()},
+        {"census_mirror_check", "-census_out with -fasta", censusOn_() && !getStringOption_("fasta").empty()},
+        {"census_sorted_out", "-census_score", censusOn_() && getFlag_("census_score")},
     };
     for (const IgnoredOption& r : ignored)
     {
@@ -2821,13 +2820,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   t_step = step_("ion_scan", t_step);
   // 1.16 item 4: -census_score adds the pre-filter columns (and, after the
   // run, ident_score).
-  const bool census_score_on = getFlag_("census") && getFlag_("census_score");
+  const bool census_score_on = censusOn_() && getFlag_("census_score");
   FASTag::Census::runColumns().score = census_score_on;
   // -census_mirror_check (opt-in): fold a spectrum whose database-oriented
   // tags place the same residues as mirror images (Census::mirrorConflict).
   // Without -fasta no tag has a database orientation: the switch is not read
   // (the ignored-option warning says so) and adds no summary row.
-  const bool census_mirror_on = getFlag_("census") && getFlag_("census_mirror_check") && !getStringOption_("fasta").empty();
+  const bool census_mirror_on = censusOn_() && getFlag_("census_mirror_check") && !getStringOption_("fasta").empty();
 
   // Subsampling selection. The mask is exact for every input -- it is built
   // over the spectrum indices up front. The count over ALL input spectra,
@@ -3416,7 +3415,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       }
     }
     // ---- 1.12 F: guarded inputs ----
-    if (getFlag_("census")) guard.input("census_ids", getStringOption_("census_ids"));
+    if (censusOn_()) guard.input("census_ids", getStringOption_("census_ids"));
     guard.output("out", out);
     guard.output("out_spectra", out_spectra);
     guard.output("recon_out", recon_out);
@@ -3428,16 +3427,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     guard.output("label_out", label_out);
     guard.output("massgap_out", massgap_out);
     if (hdr_check_on) guard.output("check_header_out", check_header_out);
-    if (getFlag_("glyco"))
-    {
-      const std::string g = getStringOption_("glyco_out");
-      guard.output("glyco_out", g.empty() ? defaultReportPath_(out, ".glyco.tsv") : g);
-    }
-    if (want_species)
-    {
-      const std::string sp = getStringOption_("species_out");
-      guard.output("species_out", sp.empty() ? defaultReportPath_(out, ".species.tsv") : sp);
-    }
+    guard.output("glyco_out", reportPath_("glyco_out", out, ".glyco.tsv"));
+    guard.output("species_out", reportPath_("species_out", out, ".species.tsv"));
     // Outputs are checked in this order. Each 1.12 cluster adds its rows
     // at its own anchor.
     // ---- 1.12 E: output paths ----
@@ -3448,13 +3439,11 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     // ---- 1.12 D: output paths ----
     guard.output("alkylation_out", alkylation_out);
     // ---- 1.12 F: output paths ----
-    if (getFlag_("census"))
+    if (censusOn_())
     {
-      const std::string c = getStringOption_("census_out");
-      const std::string cs = getStringOption_("census_summary_out");
-      guard.output("census_out", c.empty() ? defaultReportPath_(out, ".census.tsv") : c);
+      guard.output("census_out", censusPath_("census_out", out, ".census.tsv"));
       if (getFlag_("census_score")) guard.output("census_sorted_out", getStringOption_("census_sorted_out"));
-      guard.output("census_summary_out", cs.empty() ? defaultReportPath_(out, ".census_summary.tsv") : cs);
+      guard.output("census_summary_out", censusPath_("census_summary_out", out, ".census_summary.tsv"));
     }
     // ---- 1.16 QC: output paths ----
     guard.output("qc_out", getStringOption_("qc_out"));
@@ -3469,7 +3458,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
 
   // -census_ids (#11 phase B): read and checked before any output is
   // opened; the join itself runs on the finished census table (phase 8).
-  const std::string census_ids = getFlag_("census") ? getStringOption_("census_ids") : std::string();
+  const std::string census_ids = censusOn_() ? getStringOption_("census_ids") : std::string();
   const bool census_ids_on = !census_ids.empty();
   const double census_ids_fdr = getDoubleOption_("census_ids_fdr");
   const double census_triage_evalue = getDoubleOption_("census_triage_evalue");
@@ -3560,13 +3549,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
 
 
-  const bool glyco_on = getFlag_("glyco");
+  const bool glyco_on = glycoOn_();
   const double glyco_min_fraction = getDoubleOption_("glyco_min_fraction");
-  std::string glyco_out = getStringOption_("glyco_out");
+  const std::string glyco_out = reportPath_("glyco_out", out, ".glyco.tsv");
   std::ofstream gtsv;
   if (glyco_on)
   {
-    if (glyco_out.empty()) glyco_out = defaultReportPath_(out, ".glyco.tsv");
     gtsv.open(FASTag::Outputs::stage(glyco_out).c_str());
     if (!gtsv)
     {
@@ -3577,11 +3565,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   }
 
   // -census (#11): staged like every output; a failed run leaves neither.
-  const bool census_on = getFlag_("census");
-  std::string census_out = getStringOption_("census_out");
-  std::string census_summary_out = getStringOption_("census_summary_out");
-  if (census_out.empty()) census_out = defaultReportPath_(out, ".census.tsv");
-  if (census_summary_out.empty()) census_summary_out = defaultReportPath_(out, ".census_summary.tsv");
+  const bool census_on = censusOn_();
+  const std::string census_out = censusPath_("census_out", out, ".census.tsv");
+  const std::string census_summary_out = censusPath_("census_summary_out", out, ".census_summary.tsv");
   FASTag::PartFile census_part(census_out);
   std::ofstream ctsv;
   if (census_on)
@@ -6862,8 +6848,8 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                                    : "missed cleavages <= " + std::to_string(recon_mc)) +
                               ", windows by flank mass (" + sl_choice.reason + ")" +
                               (sl_withheld.empty() ? std::string() : "; " + sl_withheld + " withheld"));
-          if (!recipe_defaults_.empty())
-            header.push_back("shortlist recipe defaults (doc/SHORTLIST.md): " + recipe_defaults_);
+          if (!preset_applied_.empty())
+            header.push_back("preset " + getStringOption_("preset") + " (doc/SHORTLIST.md): " + preset_applied_);
           if (subsampling) header.push_back("counts are over the -subsample spectra only");
           if (filtering) header.push_back("-fasta filtered the tags before placement");
           std::string err;
