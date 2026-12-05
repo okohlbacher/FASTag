@@ -14,8 +14,11 @@ interface ManifestParam {
   name: string
   type: string
   choices?: string[]
+  itemType?: string
 }
 const PARAMS = new Map((manifest.params as ManifestParam[]).map((p) => [p.name, p]))
+/// The names -recon_fasta takes for a shipped proteome (paramLayout SHIPPED_PROTEOMES).
+const SHIPPED = new Set(['human', 'mouse', 'yeast', 'ecoli'])
 
 /// What App knows at the moment of the report.
 export interface AppState {
@@ -69,12 +72,19 @@ export function allowValue(name: string, v: unknown): ParamValue | undefined {
       // Only a value of the declared choices; free text never.
       return typeof v === 'string' && p.choices?.includes(v) ? v : undefined
     case 'string-list': {
+      // A list of numbers (-tag_length): one number, or several as "3,4".
+      if (p.itemType === 'int' || p.itemType === 'double') {
+        const items = (Array.isArray(v) ? v : [v]).map((x) => (typeof x === 'number' || typeof x === 'string' ? String(x).trim() : 'x')).filter((x) => x !== '')
+        if (!items.length || !items.every((x) => Number.isFinite(Number(x)))) return undefined
+        return items.length === 1 ? Number(items[0]) : items.map(Number).join(',').slice(0, 200)
+      }
       if (!p.choices || !Array.isArray(v)) return undefined
       const items = v.map(String)
       return items.every((x) => p.choices!.includes(x)) ? items.join(',').slice(0, 200) : undefined
     }
     case 'input-file':
-      return fileRef('input', v)
+      // A shipped proteome's name (-recon_fasta human) is no path.
+      return typeof v === 'string' && SHIPPED.has(v.trim()) && name === 'recon_fasta' ? v.trim() : fileRef('input', v)
     case 'output-file':
       return fileRef('output', v)
   }

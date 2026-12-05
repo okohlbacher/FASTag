@@ -17,9 +17,9 @@ describe('help pop-ups say one thing once (M11)', () => {
     expect(sentences("Names, e.g. 'Carbamidomethyl (C)'. At 0.5 Da. Done!")).toEqual(["Names, e.g. 'Carbamidomethyl (C)'.", 'At 0.5 Da.', 'Done!'])
   })
 
-  it.each(['fixed_modifications', 'max_tags', 'res_conf'])('%s: the plain text only, never the CLI description beside it', (name) => {
+  it.each(['fixed_modifications', 'max_tags', 'columns'])('%s: the plain text only, never the CLI description beside it', (name) => {
     const spec = PARAM_BY_NAME.get(name)!
-    render(<ParamField spec={spec} value={spec.default as string} onChange={() => {}} />)
+    render(<ParamField spec={spec} value={spec.default} onChange={() => {}} />)
     const pop = open(document.querySelector(`[data-param-help="${name}"]`)!.getAttribute('aria-label')!.replace(/^About /, ''))
     expect(pop.querySelector('.help-pop-cli')).toBeNull()
     expect(pop.textContent).not.toContain(spec.description.slice(0, 30))

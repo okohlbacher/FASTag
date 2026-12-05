@@ -7,14 +7,30 @@
 // gui/src/setup/removedOptions.ts, which maps presets, the last-used values
 // and imported INI files:
 //   drop                       the key goes; the default applies
-//   rename:<new>               the value moves to <new>, unless <new> is set
-//                              too: then <new> stays and the old key goes
+//   rename:<new>               the value moves to <new>; one that is empty,
+//                              false or the old default goes without a
+//                              word, and so does the move when <new> holds
+//                              a value other than its default: then <new>
+//                              stays and the old key goes
 //   set:<new>=<value>          a value that is not empty or false becomes
 //                              <new> = <value>; an empty or false one goes
 //   when:<old>:<new>=<value>   the value <old> becomes <new> = <value>; any
 //                              other value (the old default) goes
-// A row with a value applies only when the saved value is that value. A key
-// that goes is named in the line unless its value was empty or false.
+//   replace:<new>              as rename, but the value replaces <new>
+//                              whatever it holds (the old option won over
+//                              the new one: -tag_lengths over -tag_length)
+//   percent:<new>              a share f in (0, 1] becomes <new> = 100f%,
+//                              after the renames, unless <new> is set (a
+//                              count wins)
+//   append:<new>=<item>        true adds <item> to the list <new> (in the
+//                              order of its choices); false goes, any
+//                              other value goes and is said
+//   custom:complement_window   the three complement options of 1.20 become
+//                              one -complement_window (complement_window)
+// A row with a value applies only when the saved value is that value; a
+// value type:<t> says the option's type changed: a saved single value of a
+// list option (-tag_length of 1.20) becomes a one-item list. A key that goes
+// is named in the line unless its value was empty, false or the old default.
 
 use std::sync::LazyLock;
 
@@ -129,9 +145,17 @@ pub(crate) fn older_than(a: Option<&str>, b: &str) -> bool {
 enum Rule {
     Drop,
     Rename(String),
+    Replace(String),
     Set(String, String),
     When(String, String, String),
+    Percent(String),
+    Append(String, String),
+    Custom,
 }
+
+/// The handlers of custom:<handler>; each is named after the option it sets.
+const CUSTOM: &[&str] = &["complement_window"];
+
 
 fn is_name(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
@@ -150,8 +174,20 @@ fn parse_rule(app: &str) -> Option<Rule> {
     if let Some(n) = app.strip_prefix("rename:") {
         return is_name(n).then(|| Rule::Rename(n.to_string()));
     }
+    if let Some(n) = app.strip_prefix("replace:") {
+        return is_name(n).then(|| Rule::Replace(n.to_string()));
+    }
     if let Some(a) = app.strip_prefix("set:") {
         return assignment(a).map(|(n, v)| Rule::Set(n, v));
+    }
+    if let Some(n) = app.strip_prefix("percent:") {
+        return is_name(n).then(|| Rule::Percent(n.to_string()));
+    }
+    if let Some(a) = app.strip_prefix("append:") {
+        return assignment(a).filter(|(_, v)| !v.is_empty()).map(|(n, v)| Rule::Append(n, v));
+    }
+    if let Some(n) = app.strip_prefix("custom:") {
+        return CUSTOM.contains(&n).then_some(Rule::Custom);
     }
     if let Some(rest) = app.strip_prefix("when:") {
         // <old> is the shortest prefix before a ':' that leaves "<new>=<value>".
@@ -175,12 +211,87 @@ fn target_value(name: &str, v: &str) -> Value {
     }
 }
 
+/// A parameter's default as text, and its choices, from the manifest.
+static DEFAULTS: LazyLock<std::collections::HashMap<String, (String, Vec<String>)>> = LazyLock::new(|| {
+    let manifest: Value = serde_json::from_str(MANIFEST).unwrap_or(Value::Null);
+    let strs = |v: Option<&Value>| v.and_then(|v| v.as_array()).into_iter().flatten().filter_map(|x| x.as_str().map(str::to_string)).collect::<Vec<_>>();
+    manifest
+        .get("params")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten()
+        .filter_map(|p| {
+            let n = p.get("name")?.as_str()?.to_string();
+            Some((n, (p.get("default").map(text).unwrap_or_default(), strs(p.get("choices")))))
+        })
+        .collect()
+});
+
+/// @p rec holds a value of @p name other than its default (a name this app
+/// does not know: any value but an empty one).
+fn holds_value(rec: &Map<String, Value>, name: &str) -> bool {
+    let Some(v) = rec.get(name) else { return false };
+    let t = text(v);
+    !t.is_empty() && !at_old_default(&t, DEFAULTS.get(name).map(|d| d.0.as_str()).unwrap_or(""))
+}
+
+/// A share as a percentage: 0.1 -> "10%" (to 6 decimals, as removedOptions.ts).
+fn percent_text(f: f64) -> String {
+    let x: f64 = format!("{:.6}", f * 100.0).parse().unwrap_or(0.0);
+    format!("{x}%")
+}
+
+/// @p out with @p item added to its list @p to, in the order of the list's
+/// choices (the order the CLI writes them in).
+fn append_item(out: &mut Map<String, Value>, to: &str, item: &str) {
+    let mut cur: Vec<String> = out.get(to).map(text).unwrap_or_default().split(' ').filter(|x| !x.is_empty()).map(str::to_string).collect();
+    if !cur.iter().any(|x| x == item) {
+        cur.push(item.to_string());
+    }
+    let order = DEFAULTS.get(to).map(|d| d.1.clone()).unwrap_or_default();
+    cur.sort_by_key(|x| order.iter().position(|o| o == x).unwrap_or(order.len()));
+    out.insert(to.to_string(), Value::Array(cur.into_iter().map(Value::String).collect()));
+}
+
+/// -complement_window from the 1.20 options -complement_tolerance (0.02),
+/// -complement_tol_factor (0.5) and -complement_tolerance_unit (Da): auto
+/// (auto:<x>Da off 0.02), <k>fragment, or <x>Da (empty at 0.02). The key
+/// that decides it is named in the line; its value folds in silently.
+fn complement_window(params: &Map<String, Value>, out: &mut Map<String, Value>, changes: &mut [Change], custom: &[usize]) {
+    let get = |n: &str, d: &str| params.get(n).map(text).filter(|t| !t.is_empty()).unwrap_or_else(|| d.to_string());
+    let unit = get("complement_tolerance_unit", "Da");
+    let tol = get("complement_tolerance", "0.02");
+    let at = at_old_default(&tol, "0.02");
+    let (w, by): (String, &[&str]) = match unit.as_str() {
+        "auto" => (if at { "auto".into() } else { format!("auto:{tol}Da") }, &["complement_tolerance_unit", "complement_tolerance"]),
+        "fragment" => (format!("{}fragment", get("complement_tol_factor", "0.5")), &["complement_tolerance_unit", "complement_tol_factor"]),
+        _ => (if at { String::new() } else { format!("{tol}Da") }, &["complement_tolerance"]),
+    };
+    if w.is_empty() || holds_value(params, "complement_window") {
+        return;
+    }
+    out.insert("complement_window".into(), Value::String(w.clone()));
+    let mut first = true;
+    for n in by {
+        let Some(&i) = custom.iter().find(|&&i| changes[i].name == *n) else { continue };
+        let c = &mut changes[i];
+        c.kind = Kind::Set;
+        c.to = Some("complement_window".into());
+        c.to_value = Some(Value::String(w.clone()));
+        c.reported = first;
+        first = false;
+    }
+}
+
 /// @p params (the parameters a run was sent) with every removed name and
 /// value mapped by @p rows, and what changed.
 /// @p from: the app version that recorded them; None: before 1.21.
 pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows: &[Row]) -> (Map<String, Value>, Vec<Change>) {
     let mut out = params.clone();
     let mut changes = Vec::new();
+    // percent and custom rows apply after the renames.
+    let mut percents: Vec<(usize, String)> = Vec::new();
+    let mut custom: Vec<usize> = Vec::new();
     for (name, v) in params {
         let live: Vec<&Row> = rows.iter().filter(|r| r.name == *name && older_than(from, &r.removed_in)).collect();
         let Some(row) = live.iter().find(|r| r.value.is_empty()).or_else(|| live.iter().find(|r| r.value == text(v))) else {
@@ -200,21 +311,71 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
         match parse_rule(&row.app) {
             Some(Rule::Drop) => {}
             Some(Rule::Rename(to)) => {
-                if !params.contains_key(&to) {
-                    out.insert(to.clone(), v.clone());
-                    c.kind = Kind::Renamed;
-                    c.to_value = Some(v.clone());
-                    c.to = Some(to);
+                if c.reported && !holds_value(params, &to) {
+                    rename(&mut out, &mut c, v, to);
+                }
+            }
+            Some(Rule::Replace(to)) => {
+                if c.reported {
+                    rename(&mut out, &mut c, v, to);
                 }
             }
             Some(Rule::Set(to, value)) => set(&mut out, &mut c, !unset(v), to, &value),
             Some(Rule::When(old, to, value)) => set(&mut out, &mut c, text(v) == old, to, &value),
+            // Only a true switch adds its item; any other value goes.
+            Some(Rule::Append(to, item)) => {
+                if text(v) == "true" {
+                    append_item(&mut out, &to, &item);
+                    c.kind = Kind::Set;
+                    c.to = Some(to);
+                    c.to_value = Some(Value::String(item));
+                    c.reported = true;
+                }
+            }
+            Some(Rule::Percent(to)) => percents.push((changes.len(), to)),
+            Some(Rule::Custom) => custom.push(changes.len()),
             // A rule this app cannot read: the key goes, and is said.
             None => c.reported = true,
         }
         changes.push(c);
     }
+    for (i, to) in percents {
+        let c = &mut changes[i];
+        let f = c.value.parse::<f64>().unwrap_or(f64::NAN);
+        let share = f > 0.0 && f <= 1.0;
+        if !c.reported || !share || holds_value(&out, &to) {
+            continue;
+        }
+        let v = Value::String(percent_text(f));
+        out.insert(to.clone(), v.clone());
+        c.kind = Kind::Set;
+        c.to = Some(to);
+        c.to_value = Some(v);
+    }
+    if !custom.is_empty() {
+        complement_window(params, &mut out, &mut changes, &custom);
+    }
+    for (k, v) in out.iter_mut() {
+        if matches!(v, Value::String(_) | Value::Number(_)) && retyped(k, rows) {
+            let t = text(v);
+            *v = Value::Array(if t.is_empty() { vec![] } else { vec![Value::String(t)] });
+        }
+    }
     (out, changes)
+}
+
+/// @p name is a list option whose type changed (a type:<t> row of @p rows):
+/// a saved single value of it is read as a one-item list.
+fn retyped(name: &str, rows: &[Row]) -> bool {
+    rows.iter().any(|r| r.name == name && r.value.starts_with("type:")) && PARAM_TYPES.get(name).is_some_and(|t| t.ty == "string-list")
+}
+
+/// @p v moves to @p to (rename, replace).
+fn rename(out: &mut Map<String, Value>, c: &mut Change, v: &Value, to: String) {
+    out.insert(to.clone(), v.clone());
+    c.kind = Kind::Renamed;
+    c.to_value = Some(v.clone());
+    c.to = Some(to);
 }
 
 fn set(out: &mut Map<String, Value>, c: &mut Change, hit: bool, to: String, value: &str) {
@@ -366,5 +527,96 @@ mod tests {
         p.insert("knob".into(), Value::String("0.01".into()));
         let (_, c) = map_removed(&p, None, &[r]);
         assert!(c[0].reported);
+    }
+
+    // 1.21 C merges: the rules of the real table, with the lines removedOptions.ts says too.
+    fn line(v: Value) -> String {
+        summary(&map_removed(&obj(v), None, &ROWS).1)
+    }
+    fn mapped(v: Value) -> Value {
+        Value::Object(map_removed(&obj(v), None, &ROWS).0)
+    }
+
+    #[test]
+    fn replace_wins_over_the_new_name_and_is_said_as_a_rename() {
+        let rows = vec![row("old_list", "", "replace:new_list")];
+        let (v, c) = map_removed(&obj(json!({ "old_list": ["5", "6"], "new_list": "7" })), None, &rows);
+        assert_eq!(Value::Object(v), json!({ "new_list": ["5", "6"] }));
+        assert_eq!(summary(&c), "Settings from an older FASTag: -old_list renamed to -new_list.");
+        // Empty, or the old default: dropped without a word, the new name kept.
+        let (v, c) = map_removed(&obj(json!({ "old_list": [], "new_list": "7" })), None, &rows);
+        assert_eq!(Value::Object(v), json!({ "new_list": "7" }));
+        assert!(c[0].kind == Kind::Dropped && !c[0].reported);
+        let mut d = row("old_list", "", "replace:new_list");
+        d.old_default = "4".into();
+        assert_eq!(Value::Object(map_removed(&obj(json!({ "old_list": "4", "new_list": "7" })), None, &[d]).0), json!({ "new_list": "7" }));
+        // The real table: the v1 preset "Ion trap Café" (tests/fixtures/settings-v1.json).
+        assert_eq!(mapped(json!({ "tag_length": "7", "tag_lengths": ["5", "6"] })), json!({ "tag_length": ["5", "6"] }));
+        assert_eq!(line(json!({ "tag_length": "7", "tag_lengths": ["5", "6"] })), "Settings from an older FASTag: -tag_lengths renamed to -tag_length.");
+    }
+
+    #[test]
+    fn rename_drops_an_old_default_and_keeps_a_new_name_off_its_default() {
+        assert_eq!(mapped(json!({ "tag_lengths": ["3", "4"], "tag_length": "3" })), json!({ "tag_length": ["3", "4"] }));
+        assert_eq!(line(json!({ "tag_lengths": ["3", "4"], "tag_length": "3" })), "Settings from an older FASTag: -tag_lengths renamed to -tag_length.");
+        // A single -tag_length of 1.20 is a one-item list (its type:int row).
+        // -tag_lengths replaces -tag_length (replace:, as 1.20 ran it).
+        assert_eq!(mapped(json!({ "tag_lengths": ["4"], "tag_length": "5" })), json!({ "tag_length": ["4"] }));
+        assert_eq!(line(json!({ "tag_lengths": ["4"], "tag_length": "5" })), "Settings from an older FASTag: -tag_lengths renamed to -tag_length.");
+        // A rename keeps a new name off its default: -recon_fasta a file over -recon_proteome.
+        assert_eq!(line(json!({ "recon_proteome": "human", "recon_fasta": "/d/x.fasta" })), "Settings from an older FASTag: dropped (removed in 1.21): -recon_proteome.");
+        assert_eq!(mapped(json!({ "tag_lengths": [], "tag_length": "3" })), json!({ "tag_length": ["3"] }));
+        assert_eq!(line(json!({ "tag_lengths": [], "tag_length": "3", "subsample_spectra": "0", "recon_proteome": "" })), "");
+        assert_eq!(mapped(json!({ "recon_proteome": "human" })), json!({ "recon_fasta": "human" }));
+        assert_eq!(mapped(json!({ "recon_proteome": "human", "recon_fasta": "/d/x.fasta" })), json!({ "recon_fasta": "/d/x.fasta" }));
+    }
+
+    #[test]
+    fn percent_after_the_renames_and_a_count_wins() {
+        assert_eq!(mapped(json!({ "subsample_fraction": "0.1" })), json!({ "subsample": "10%" }));
+        assert_eq!(line(json!({ "subsample_fraction": "0.1" })), "Settings from an older FASTag: -subsample_fraction is now -subsample 10%.");
+        assert_eq!(mapped(json!({ "subsample_fraction": "0.07", "subsample_spectra": "0" })), json!({ "subsample": "7%" }));
+        assert_eq!(mapped(json!({ "subsample_fraction": "0.1", "subsample_spectra": "500" })), json!({ "subsample": "500" }));
+        assert_eq!(
+            line(json!({ "subsample_fraction": "0.1", "subsample_spectra": "500" })),
+            "Settings from an older FASTag: -subsample_spectra renamed to -subsample; dropped (removed in 1.21): -subsample_fraction."
+        );
+        let (v, c) = map_removed(&obj(json!({ "subsample_fraction": "0.0" })), None, &ROWS);
+        assert!(v.is_empty() && c[0].kind == Kind::Dropped && !c[0].reported);
+        let (_, c) = map_removed(&obj(json!({ "subsample_fraction": "1.5" })), None, &ROWS);
+        assert!(c[0].kind == Kind::Dropped && c[0].reported);
+    }
+
+    #[test]
+    fn append_adds_a_column_in_the_order_of_the_choices() {
+        let flags = json!({ "res_conf": true, "terminus": true, "proforma": false });
+        assert_eq!(mapped(flags.clone()), json!({ "columns": ["terminus", "res_conf"] }));
+        assert_eq!(line(flags), "Settings from an older FASTag: -res_conf is now -columns res_conf; -terminus is now -columns terminus.");
+        assert_eq!(mapped(json!({ "columns": ["res_conf"], "terminus": true })), json!({ "columns": ["terminus", "res_conf"] }));
+        assert_eq!(line(json!({ "terminus": false, "proforma": false, "res_conf": false })), "");
+        // A value that is no switch adds nothing, and is said.
+        assert_eq!(mapped(json!({ "res_conf": "ture" })), json!({}));
+        assert_eq!(line(json!({ "res_conf": "ture" })), "Settings from an older FASTag: dropped (removed in 1.21): -res_conf.");
+    }
+
+    #[test]
+    fn three_complement_options_become_one_window() {
+        let fragment = json!({ "complement_tolerance": "0.02", "complement_tol_factor": "0.7", "complement_tolerance_unit": "fragment" });
+        assert_eq!(mapped(fragment.clone()), json!({ "complement_window": "0.7fragment" }));
+        assert_eq!(line(fragment.clone()), "Settings from an older FASTag: -complement_tolerance_unit is now -complement_window 0.7fragment.");
+        assert_eq!(mapped(json!({ "complement_tolerance_unit": "auto", "complement_tolerance": "0.02" })), json!({ "complement_window": "auto" }));
+        assert_eq!(mapped(json!({ "complement_tolerance_unit": "auto", "complement_tolerance": "0.03" })), json!({ "complement_window": "auto:0.03Da" }));
+        assert_eq!(
+            line(json!({ "complement_tolerance_unit": "Da", "complement_tolerance": "0.05" })),
+            "Settings from an older FASTag: -complement_tolerance is now -complement_window 0.05Da."
+        );
+        let default = json!({ "complement_tolerance_unit": "Da", "complement_tolerance": "0.02", "complement_tol_factor": "0.5" });
+        assert_eq!(mapped(default.clone()), json!({}));
+        assert_eq!(line(default), "");
+        // A window that is set stays.
+        let mut set = fragment.clone();
+        set["complement_window"] = json!("0.01Da");
+        assert_eq!(mapped(set.clone()), json!({ "complement_window": "0.01Da" }));
+        assert_eq!(line(set), "Settings from an older FASTag: dropped (removed in 1.21): -complement_tol_factor, -complement_tolerance_unit.");
     }
 }

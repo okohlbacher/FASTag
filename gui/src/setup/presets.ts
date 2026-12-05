@@ -85,7 +85,7 @@ export function speciesFixes(r: { reach: number; k: number; option: string; seed
   const ext = Math.max(2, Math.ceil((r.k - r.seed) / 2))
   const fixes: SpeciesFix[] = [{ label: `Use extension ${ext}`, values: { extension: String(ext) } }]
   if (r.option === 'tag_length') {
-    fixes.push({ label: `Set seed length to ${r.k}`, values: { tag_length: String(r.k) }, note: 'changes every tag' })
+    fixes.push({ label: `Set seed length to ${r.k}`, values: { tag_length: [String(r.k)] }, note: 'changes every tag' })
   }
   return fixes
 }

@@ -80,6 +80,7 @@ def apply(rows, xml):
     extra = []          # items to add at the end of the section
     appended = {}       # list name -> items
     done_custom = set()
+    replaced = set()
     # custom:glyco/species/census (1.21): the flag's meaning moved to the path. True: <x>_out auto unless a path
     # is set; false: a path 1.20 ignored is cleared (the species report of -taxdb with -species_out excepted).
     outputs = {}
@@ -114,6 +115,14 @@ def apply(rows, xml):
                 continue
             if app == "drop":
                 return ""
+            if app.startswith("replace:"):  # a non-default value wins over the new name's item
+                if value_now is not None and same(value_now, old_default):
+                    return ""
+                if not is_item and "<LISTITEM" not in tag:
+                    return ""
+                new = app[8:]
+                replaced.add(new)
+                return tag.replace('name="%s"' % name, 'name="%s"' % new, 1)
             if app.startswith("rename:"):
                 if value_now is not None and same(value_now, old_default):
                     return ""
@@ -153,6 +162,14 @@ def apply(rows, xml):
         return tag
 
     out = pattern.sub(lambda m: repl(m.group(0), m.group(1) or m.group(2)), xml)
+    # a replace: rule's target: keep the first item of that name (the replacing one) only if it came later
+    for new in replaced:
+        items = list(re.finditer(r'<ITEMLIST name="%s"[^>]*>.*?</ITEMLIST>|<ITEM name="%s"[^>]*/>' % (new, new), out, re.S))
+        if len(items) > 1:
+            keep = items[-1] if 'LISTITEM' in items[-1].group(0) else items[0]
+            for it in reversed(items):
+                if it is not keep:
+                    out = out[:it.start()] + out[it.end():]
     extra += [itemlist(n, v) for n, v in appended.items()]
     if extra:
         # in FASTag's instance section, before its -in item

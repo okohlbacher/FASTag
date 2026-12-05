@@ -4,7 +4,7 @@
 // memory. On open, one sequential scan records every line-start offset; a
 // window is a handful of reads at known offsets.
 //
-// Columns are DRIVEN BY THE HEADER, not a fixed schema: -proforma, for one,
+// Columns are DRIVEN BY THE HEADER, not a fixed schema: -columns proforma, for one,
 // adds a column. Filters bind by column NAME and are active only when their
 // column exists in this file.
 //
@@ -4039,7 +4039,7 @@ mod tests {
 
     #[test]
     fn dynamic_columns_extra_and_missing() {
-        // A -proforma file: 13 columns, filters still bind by name.
+        // A -columns proforma file: 13 columns, filters still bind by name.
         let p = write_fixture(
             "proforma.tsv",
             &format!(

@@ -26,7 +26,7 @@ describe('P0a: last-used is an offer, never applied on its own (D6)', () => {
     expect(chip.getAttribute('title')).toBe('The settings of your last run: -tag_length 7 -species')
     await pickSingle(mock, '/d/a.mzML')
     await click(runButton())
-    expect(mock.runCalls[0].params['tag_length']).toBe('3')
+    expect(mock.runCalls[0].params['tag_length']).toEqual(['3'])
     expect(mock.runCalls[0].params['species']).toBe(false)
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
 
@@ -34,7 +34,7 @@ describe('P0a: last-used is an offer, never applied on its own (D6)', () => {
     expect(await formValue('tag_length')).toBe('7')
     expect(await formValue('species')).toBe(true)
     await click(runButton())
-    expect(mock.runCalls[1].params['tag_length']).toBe('7')
+    expect(mock.runCalls[1].params['tag_length']).toEqual(['7'])
     expect(mock.runCalls[1].params['species']).toBe(true)
   })
 

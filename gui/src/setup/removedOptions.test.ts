@@ -76,9 +76,79 @@ describe('removed options', () => {
     }
     // 175 and 0 are the old defaults: dropped without a word; 150 and 64 are named.
     const m = mapRemoved({ label_call_min_tags: '175', mzpeak_read_memory: '0', search_shifts: false, ion_series: 'ax', tag_length: '5' })
-    expect(m.values).toEqual({ tag_length: '5' })
+    // A single -tag_length of 1.20 is a one-item list (its type:int row).
+    expect(m.values).toEqual({ tag_length: ['5'] })
     expect(removedSummary(m.changes)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -ion_series ax.')
     const n = mapRemoved({ label_call_min_tags: '150', mzpeak_read_memory: '64' })
     expect(removedSummary(n.changes)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -label_call_min_tags, -mzpeak_read_memory.')
+  })
+  // 1.21 C merges: the rules of the real table, with the lines removed.rs says too.
+  it('replace: the old value wins over the new name, whatever it holds; said as a rename', () => {
+    const rows = [row('old_list', '', 'replace:new_list')]
+    expect(mapRemoved({ old_list: ['5', '6'], new_list: '7' }, null, rows).values).toEqual({ new_list: ['5', '6'] })
+    expect(removedSummary(mapRemoved({ old_list: ['5', '6'], new_list: '7' }, null, rows).changes)).toBe('Settings from an older FASTag: -old_list renamed to -new_list.')
+    // Empty, or the old default: dropped without a word, the new name kept.
+    expect(mapRemoved({ old_list: [], new_list: '7' }, null, rows)).toMatchObject({ values: { new_list: '7' }, changes: [{ kind: 'dropped', reported: false }] })
+    const d: RemovedRow = { ...row('old_list', '', 'replace:new_list'), oldDefault: '4' }
+    expect(mapRemoved({ old_list: '4', new_list: '7' }, null, [d]).values).toEqual({ new_list: '7' })
+    // The real table: 1.20's -tag_lengths replaced -tag_length (the v1 preset "Ion trap Café").
+    expect(mapRemoved({ tag_length: '7', tag_lengths: ['5', '6'] }).values).toEqual({ tag_length: ['5', '6'] })
+    expect(removedSummary(mapRemoved({ tag_length: '7', tag_lengths: ['5', '6'] }).changes)).toBe('Settings from an older FASTag: -tag_lengths renamed to -tag_length.')
+  })
+
+  it('rename: a value at the old default goes silently; a new name off its default stays', () => {
+    const line = (v: Record<string, unknown>): string => removedSummary(mapRemoved(v).changes)
+    expect(mapRemoved({ tag_lengths: ['3', '4'], tag_length: '3' }).values).toEqual({ tag_length: ['3', '4'] })
+    expect(line({ tag_lengths: ['3', '4'], tag_length: '3' })).toBe('Settings from an older FASTag: -tag_lengths renamed to -tag_length.')
+    // -tag_lengths replaces -tag_length (replace:, as 1.20 ran it).
+    expect(mapRemoved({ tag_lengths: ['4'], tag_length: '5' }).values).toEqual({ tag_length: ['4'] })
+    expect(line({ tag_lengths: ['4'], tag_length: '5' })).toBe('Settings from an older FASTag: -tag_lengths renamed to -tag_length.')
+    // A rename keeps a new name off its default: -recon_fasta a file over -recon_proteome.
+    expect(line({ recon_proteome: 'human', recon_fasta: '/d/x.fasta' })).toBe('Settings from an older FASTag: dropped (removed in 1.21): -recon_proteome.')
+    expect(mapRemoved({ tag_lengths: [], tag_length: '3' }).values).toEqual({ tag_length: ['3'] })
+    expect(line({ tag_lengths: [], tag_length: '3', subsample_spectra: '0', recon_proteome: '' })).toBe('')
+    expect(mapRemoved({ recon_proteome: 'human' }).values).toEqual({ recon_fasta: 'human' })
+    // recon_fasta set to a file keeps the file (the 1.20 precedence).
+    expect(mapRemoved({ recon_proteome: 'human', recon_fasta: '/d/x.fasta' }).values).toEqual({ recon_fasta: '/d/x.fasta' })
+  })
+
+  it('percent: a share becomes N% after the renames; a count wins', () => {
+    const m = (v: Record<string, unknown>) => mapRemoved(v)
+    expect(m({ subsample_fraction: '0.1' }).values).toEqual({ subsample: '10%' })
+    expect(removedSummary(m({ subsample_fraction: '0.1' }).changes)).toBe('Settings from an older FASTag: -subsample_fraction is now -subsample 10%.')
+    expect(m({ subsample_fraction: '0.07', subsample_spectra: '0' }).values).toEqual({ subsample: '7%' })
+    expect(m({ subsample_fraction: '0.1', subsample_spectra: '500' }).values).toEqual({ subsample: '500' })
+    expect(removedSummary(m({ subsample_fraction: '0.1', subsample_spectra: '500' }).changes)).toBe(
+      'Settings from an older FASTag: -subsample_spectra renamed to -subsample; dropped (removed in 1.21): -subsample_fraction.'
+    )
+    expect(m({ subsample_fraction: '0.0' })).toEqual({ values: {}, changes: [expect.objectContaining({ kind: 'dropped', reported: false })] })
+    expect(m({ subsample_fraction: '1.5' }).changes[0]).toMatchObject({ kind: 'dropped', reported: true })
+  })
+
+  it('append: a true flag adds its column, in the order of the choices', () => {
+    const m = mapRemoved({ res_conf: true, terminus: true, proforma: false })
+    expect(m.values).toEqual({ columns: ['terminus', 'res_conf'] })
+    expect(removedSummary(m.changes)).toBe('Settings from an older FASTag: -res_conf is now -columns res_conf; -terminus is now -columns terminus.')
+    expect(mapRemoved({ columns: ['res_conf'], terminus: true }).values).toEqual({ columns: ['terminus', 'res_conf'] })
+    expect(removedSummary(mapRemoved({ terminus: false, proforma: false, res_conf: false }).changes)).toBe('')
+    // A value that is no switch adds nothing, and is said.
+    expect(mapRemoved({ res_conf: 'ture' }).values).toEqual({})
+    expect(removedSummary(mapRemoved({ res_conf: 'ture' }).changes)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -res_conf.')
+  })
+
+  it('custom:complement_window: three options become one', () => {
+    const w = (v: Record<string, unknown>) => mapRemoved(v)
+    const line = (v: Record<string, unknown>): string => removedSummary(w(v).changes)
+    const fragment = { complement_tolerance: '0.02', complement_tol_factor: '0.7', complement_tolerance_unit: 'fragment' }
+    expect(w(fragment).values).toEqual({ complement_window: '0.7fragment' })
+    expect(line(fragment)).toBe('Settings from an older FASTag: -complement_tolerance_unit is now -complement_window 0.7fragment.')
+    expect(w({ complement_tolerance_unit: 'auto', complement_tolerance: '0.02' }).values).toEqual({ complement_window: 'auto' })
+    expect(w({ complement_tolerance_unit: 'auto', complement_tolerance: '0.03' }).values).toEqual({ complement_window: 'auto:0.03Da' })
+    expect(line({ complement_tolerance_unit: 'Da', complement_tolerance: '0.05' })).toBe('Settings from an older FASTag: -complement_tolerance is now -complement_window 0.05Da.')
+    expect(w({ complement_tolerance_unit: 'Da', complement_tolerance: '0.02', complement_tol_factor: '0.5' }).values).toEqual({})
+    expect(line({ complement_tolerance_unit: 'Da', complement_tolerance: '0.02', complement_tol_factor: '0.5' })).toBe('')
+    // A window that is set stays.
+    expect(w({ ...fragment, complement_window: '0.01Da' }).values).toEqual({ complement_window: '0.01Da' })
+    expect(line({ ...fragment, complement_window: '0.01Da' })).toBe('Settings from an older FASTag: dropped (removed in 1.21): -complement_tol_factor, -complement_tolerance_unit.')
   })
 })

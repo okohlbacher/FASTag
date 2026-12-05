@@ -33,10 +33,12 @@ pub(crate) struct ParamType {
     /// The declared type: bool, int, double, string, input-file,
     /// output-file, string-list.
     pub ty: String,
-    /// For a list: the type of each item ("int" for tag_lengths).
+    /// For a list: the type of each item ("int" for tag_length).
     pub item_type: Option<String>,
     /// A string list whose CLI default is not empty: an explicitly cleared
-    /// one must reach the CLI as "-name ''", or the default comes back.
+    /// one must reach the CLI as "-name ''", or the default comes back. Not
+    /// a list of numbers (-tag_length): the CLI cannot read '' as one, and a
+    /// cleared field means its default.
     pub nonempty_list_default: bool,
 }
 
@@ -57,13 +59,11 @@ fn parse_manifest(json: &str) -> HashMap<String, ParamType> {
             .get("default")
             .and_then(|d| d.as_array())
             .is_some_and(|d| d.iter().any(|x| x.as_str().is_some_and(|s| !s.trim().is_empty())));
+        let item_type = it.get("itemType").and_then(|v| v.as_str()).map(str::to_string);
+        let numbers = matches!(item_type.as_deref(), Some("int" | "double"));
         out.insert(
             n.to_string(),
-            ParamType {
-                ty: t.to_string(),
-                item_type: it.get("itemType").and_then(|v| v.as_str()).map(str::to_string),
-                nonempty_list_default: t == "string-list" && has_default,
-            },
+            ParamType { ty: t.to_string(), nonempty_list_default: t == "string-list" && has_default && !numbers, item_type },
         );
     }
     out
@@ -705,7 +705,8 @@ pub(crate) fn build_args(p: &RunParams) -> Vec<String> {
         if s.is_empty() {
             continue; // unset optional (an empty path is not "no path")
         }
-        if is_file_type(t) || (name == "alkylation_proteome" && outputs::is_proteome_file(&s)) {
+        // A shipped proteome's name given as -recon_fasta is no path (1.21).
+        if (is_file_type(t) && !outputs::is_shipped_name(name, &s)) || (name == "alkylation_proteome" && outputs::is_proteome_file(&s)) {
             // A dash-leading file name is a real file name, not an option:
             // dropping it ran an unfiltered search for -fasta "-db.fasta".
             args.push(format!("-{name}"));
@@ -1585,7 +1586,8 @@ mod tests {
         assert_eq!(a, b);
         let n = serde_json::from_str::<Value>(MANIFEST).unwrap()["params"].as_array().unwrap().len();
         assert_eq!(PARAM_TYPES.len(), n);
-        let tl = &PARAM_TYPES["tag_lengths"];
+        // -tag_length: a list of ints with the default 3, never sent as ''.
+        let tl = &PARAM_TYPES["tag_length"];
         assert_eq!((tl.ty.as_str(), tl.item_type.as_deref(), tl.nonempty_list_default), ("string-list", Some("int"), false));
         assert!(PARAM_TYPES["fixed_modifications"].nonempty_list_default);
         assert_eq!(PARAM_TYPES["gaps"].ty, "int");
@@ -1688,10 +1690,17 @@ mod tests {
     #[test]
     fn build_args_rejects_array_on_scalar_and_objects() {
         let a = build_args(&rp(
-            r#"{"in":"i","out":"o","params":{"tag_length":["7","8"],"max_tags":{"a":1}}}"#,
+            r#"{"in":"i","out":"o","params":{"extension":["7","8"],"max_tags":{"a":1}}}"#,
         ));
-        assert!(!a.contains(&"-tag_length".to_string()));
+        assert!(!a.contains(&"-extension".to_string()));
         assert!(!a.contains(&"-max_tags".to_string()));
+        // -tag_length is a list (1.21): several lengths, or one as 1.20 sent it; cleared, not sent.
+        let a = build_args(&rp(r#"{"in":"i","out":"o","params":{"tag_length":["7","8"]}}"#));
+        assert!(a.windows(3).any(|w| w == ["-tag_length", "7", "8"]), "{a:?}");
+        let a = build_args(&rp(r#"{"in":"i","out":"o","params":{"tag_length":"5"}}"#));
+        assert!(a.windows(2).any(|w| w == ["-tag_length", "5"]), "{a:?}");
+        let a = build_args(&rp(r#"{"in":"i","out":"o","params":{"tag_length":[]}}"#));
+        assert!(!a.contains(&"-tag_length".to_string()), "{a:?}");
     }
 
     #[test]
@@ -1773,6 +1782,12 @@ mod tests {
         let a = build_args(&rp(r#"{"in":"/d/a.mzML","out":"t.tsv","params":{"alkylation_proteome":"yeast"}}"#));
         let i = a.iter().position(|s| s == "-alkylation_proteome").unwrap();
         assert_eq!(a[i + 1], "yeast");
+        // -recon_fasta (1.21): a FASTA is a file, a shipped proteome's name is not.
+        let a = build_args(&rp(r#"{"in":"/d/a.mzML","out":"t.tsv","params":{"recon_fasta":"db.fasta"}}"#));
+        assert!(a.windows(2).any(|w| w == ["-recon_fasta", "/d/db.fasta"]), "{a:?}");
+        let a = build_args(&rp(r#"{"in":"/d/a.mzML","out":"t.tsv","params":{"recon_fasta":"human"}}"#));
+        assert!(a.windows(2).any(|w| w == ["-recon_fasta", "human"]), "{a:?}");
+        assert_eq!(outputs::inputs_of(&a), vec!["/d/a.mzML".to_string()]);
     }
 
     #[test]
@@ -3198,7 +3213,8 @@ mod tests {
         #[test]
         fn a_rerun_starts_the_recorded_command_line() {
             let d = dir("hist-rerun");
-            let params = r#"{"in":"$IN","out":"a.tags.tsv","params":{"species":true,"digest_out":"a.digest.tsv","tag_length":"4"}}"#;
+            // -tag_length a list, as the renderer sends it since 1.21.
+            let params = r#"{"in":"$IN","out":"a.tags.tsv","params":{"species":true,"digest_out":"a.digest.tsv","tag_length":["4"]}}"#;
             let (_mgr, started, wire) = launch_stub(&d, params, "");
             assert!(started.started, "{:?}", started.reason);
             let first = record_after(&d, &wire);

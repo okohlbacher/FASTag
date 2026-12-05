@@ -120,6 +120,17 @@ describe.each(VERSIONS)('golden app settings of $v', ({ store, history }) => {
   })
 })
 
+describe('golden app settings: the merged options of 1.21', () => {
+  it('a History record of 1.20 sends the merged options in their 1.21 spelling', () => {
+    const rec = JSON.parse(h1200.trim()) as { params: Record<string, unknown> }
+    const m = mapRemoved(rec.params)
+    expect(m.values).toMatchObject({ tag_length: ['3', '4'], subsample: '10%', complement_window: '0.5fragment', columns: ['res_conf'], recon_fasta: 'human' })
+    const argv = e2eCommand('FASTag', { in: '/d/run01.mzML', params: m.values }, '/d/run01.tags.tsv')
+    expect(argv.join(' ')).toContain('-tag_length 3 4')
+    expect(argv.join(' ')).toContain('-columns res_conf')
+  })
+})
+
 describe('golden app settings: the lines removed.rs says too', () => {
   it('names the same options for each History record as the Re-run does', () => {
     const line = (h: string): string => {
@@ -128,7 +139,11 @@ describe('golden app settings: the lines removed.rs says too', () => {
     }
     expect(line(h1610)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -ion_series ax, -label_call_min_tags, -mzpeak_read_memory.')
     expect(line(h1181)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -search_shifts, -shift_max_variable, -species_call explain.')
-    expect(line(h1200)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -ion_series_photo, -label_discovery_out, -pick_profile auto, -pick_unknown_type.')
+    // 1.21 C merges: -tag_lengths 3 4 (at -tag_length 3), -subsample_fraction
+    // 0.1, -complement_tolerance_unit fragment, -res_conf, -recon_proteome human.
+    expect(line(h1200)).toBe(
+      'Settings from an older FASTag: -recon_proteome renamed to -recon_fasta; -tag_lengths renamed to -tag_length; -complement_tolerance_unit is now -complement_window 0.5fragment; -res_conf is now -columns res_conf; -subsample_fraction is now -subsample 10%; dropped (removed in 1.21): -ion_series_photo and 3 more.'
+    )
   })
 })
 

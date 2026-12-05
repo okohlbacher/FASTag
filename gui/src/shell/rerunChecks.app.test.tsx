@@ -39,7 +39,7 @@ function rec(id: string, input: string, extra: Partial<RunRecord> = {}): RunReco
     start: 1762419600000,
     end: 1762419641000,
     cleanup: { removed: [], renamed: [], failed: [] },
-    params: { tag_length: '5' },
+    params: { tag_length: ['5'] },
     ...extra
   }
 }
@@ -82,7 +82,7 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
     expect(mock.probeCalls).toContainEqual({ input: A, fasta: null })
     expect(question()).toBeNull()
     expect(mock.runCalls).toHaveLength(1)
-    expect(mock.runCalls[0]).toMatchObject({ in: A, out: '/d/a.tags.tsv', params: { tag_length: '5' } })
+    expect(mock.runCalls[0]).toMatchObject({ in: A, out: '/d/a.tags.tsv', params: { tag_length: ['5'] } })
     // The snapshot of the input check (decision 18) is the Re-run's own.
     expect(mock.runCalls[0].inputCheck).toMatchObject({ input: A })
     expect(currentView()).toBe('results')
@@ -90,7 +90,7 @@ describe('History Re-run repeats the checks of Setup (decision 20)', () => {
 
   it('an input that is gone: not started, one line in History, and its settings open in Setup', async () => {
     const mock = installMockBridge()
-    mock.history = [rec('1', '/d/missing-a.mzML', { params: { tag_length: '6' } })]
+    mock.history = [rec('1', '/d/missing-a.mzML', { params: { tag_length: ['6'] } })]
     await renderApp(mock)
     await rerun('/d/missing-a.mzML')
     expect(mock.runCalls).toHaveLength(0)

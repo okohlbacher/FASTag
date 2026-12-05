@@ -65,6 +65,16 @@ pub fn input_options() -> &'static [String] {
 /// manifest, yet a file the run reads).
 pub const PROTEOME_NAMES: [&str; 5] = ["auto", "human", "mouse", "yeast", "ecoli"];
 
+/// The names -recon_fasta takes for a shipped proteome (1.21; -recon_proteome
+/// until 1.20); any other value is the path of a FASTA.
+pub const RECON_PROTEOMES: [&str; 4] = ["human", "mouse", "yeast", "ecoli"];
+
+/// @p value of the file option @p name is no file: a shipped proteome's name
+/// given as -recon_fasta, sent as it is.
+pub fn is_shipped_name(name: &str, value: &str) -> bool {
+    name == "recon_fasta" && RECON_PROTEOMES.contains(&value.trim())
+}
+
 /// @p value of -alkylation_proteome names a file, not a shipped proteome.
 pub fn is_proteome_file(value: &str) -> bool {
     let v = value.trim();
@@ -72,15 +82,15 @@ pub fn is_proteome_file(value: &str) -> bool {
 }
 
 /// Every file @p args (as build_args produced them) reads: the value of each
-/// input-file option, -in included, and a FASTA given as
-/// -alkylation_proteome, without empty ones.
+/// input-file option, -in included (not a shipped proteome's name), and a
+/// FASTA given as -alkylation_proteome, without empty ones.
 pub fn inputs_of(args: &[String]) -> Vec<String> {
     let options = input_options();
     let mut found = Vec::new();
     let mut i = 0;
     while i < args.len() {
         if let Some(name) = args[i].strip_prefix('-') {
-            let file_valued = options.iter().any(|o| o == name)
+            let file_valued = (options.iter().any(|o| o == name) && !args.get(i + 1).is_some_and(|v| is_shipped_name(name, v)))
                 || (name == "alkylation_proteome" && args.get(i + 1).is_some_and(|v| is_proteome_file(v)));
             if file_valued {
                 if let Some(v) = args.get(i + 1).filter(|v| !v.is_empty()) {
@@ -436,7 +446,7 @@ mod tests {
             a
         };
         vec![
-            ("export-tags", base(&["-res_conf", "-out_spectra", "a.spectra.mzML"]), vec!["a.tags.tsv", "a.spectra.mzML"]),
+            ("export-tags", base(&["-columns", "res_conf", "-out_spectra", "a.spectra.mzML"]), vec!["a.tags.tsv", "a.spectra.mzML"]),
             ("run-qc", base(&["-qc_out", "a.qc.tsv"]), vec!["a.tags.tsv", "a.qc.tsv"]),
             (
                 "mass-shift",

@@ -86,7 +86,7 @@ describe('round 10, 6: one wording per count', () => {
 
 describe('round 10, 7: Seed length, and the changed note on its own line', () => {
   it('names the real label; the note is a line of its own, in the description', () => {
-    expect(BRIEF_HINT['tag_lengths']).toBe('Several seed lengths in one pass, in place of Seed length.')
+    expect(BRIEF_HINT['tag_length']).toBe('Residues in a seed tag, one length per line; 3 suits most runs.')
     expect(PARAM_UI['tag_length'].label).toBe('Seed length')
     const spec = PARAM_BY_NAME.get('extension')!
     render(<ParamField spec={spec} value="3" onChange={vi.fn()} setBy="Characterize a run" />)

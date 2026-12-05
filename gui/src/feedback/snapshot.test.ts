@@ -30,6 +30,10 @@ describe('feedback state snapshot', () => {
     expect(allowValue('tag_length', 4)).toBe(4)
     expect(allowValue('tag_length', '5')).toBe(5)
     expect(allowValue('tag_length', 'five')).toBeUndefined()
+    // A list of numbers since 1.21: one, or several as "3,4".
+    expect(allowValue('tag_length', ['3'])).toBe(3)
+    expect(allowValue('tag_length', ['3', '4'])).toBe('3,4')
+    expect(allowValue('recon_fasta', 'human')).toBe('human')
     expect(allowValue('species', true)).toBe(true)
     expect(allowValue('species', 'yes')).toBeUndefined()
     expect(allowValue('fragment_tolerance_unit', 'ppm')).toBe('ppm')

@@ -80,10 +80,23 @@ describe('dependencies', () => {
     expect(inertBecause('species_use_gapped', { species: true, gaps: '1' })).toBeNull()
   })
 
-  it('arms the subsample seed from EITHER subsample knob', () => {
+  it('arms the subsample seed from a count or a share of -subsample', () => {
     expect(inertBecause('subsample_seed', off)).not.toBeNull()
-    expect(inertBecause('subsample_seed', { subsample_spectra: '500' })).toBeNull()
-    expect(inertBecause('subsample_seed', { subsample_fraction: '0.1' })).toBeNull()
+    expect(inertBecause('subsample_seed', { subsample: '0' })).not.toBeNull()
+    expect(inertBecause('subsample_seed', { subsample: '500' })).toBeNull()
+    expect(inertBecause('subsample_seed', { subsample: '10%' })).toBeNull()
+  })
+
+  // 1.21: the merged options' values, as the CLI parses them (CliValues.h).
+  it('checks -subsample and -complement_window as the CLI reads them', () => {
+    const bad = (name: string, v: string): string | null => invalidBecause(PARAM_BY_NAME.get(name)!, v)
+    for (const ok of ['', '0', '5000', '10%', '0.5%', '100%']) expect(bad('subsample', ok), ok).toBeNull()
+    for (const no of ['0%', '101%', '-5', '1.5', 'ten', '%']) expect(bad('subsample', no), no).not.toBeNull()
+    for (const ok of ['', 'auto', 'auto:0.03Da', '0.02Da', '0.5fragment']) expect(bad('complement_window', ok), ok).toBeNull()
+    for (const no of ['Da', '0Da', 'auto:', 'auto:0.03', '0.02', '-1fragment', 'fragment']) expect(bad('complement_window', no), no).not.toBeNull()
+    // A list of choices: only its choices.
+    expect(invalidBecause(PARAM_BY_NAME.get('columns')!, ['res_conf', 'terminus'])).toBeNull()
+    expect(invalidBecause(PARAM_BY_NAME.get('columns')!, ['res_conf', 'nope'])).toMatch(/^nope: not one of/)
   })
 
   // 1.21: the only Run QC field left; the CLI warns and ignores it with an
@@ -160,13 +173,13 @@ describe('preflight conflicts', () => {
   // Round 4, 4: the combinations FASTag refuses with ILLEGAL_PARAMETERS.
   it('refuses exact identification matching with subsampling', () => {
     const ids = { census: true, census_ids: '/d/a.idXML', census_ids_exact: true }
-    const c = conflicts({ ...ids, subsample_fraction: '0.1' })
-    expect(c.map((x) => x.params[0])).toEqual(['subsample_fraction'])
+    const c = conflicts({ ...ids, subsample: '10%' })
+    expect(c.map((x) => x.params[0])).toEqual(['subsample'])
     expect(c[0].note).toMatch(/^census_ids_exact needs every spectrum read/)
-    expect(conflicts({ ...ids, subsample_spectra: '5000' })).toHaveLength(1)
-    expect(conflicts({ ...ids, subsample_fraction: '0.0' })).toEqual([])
+    expect(conflicts({ ...ids, subsample: '5000' })).toHaveLength(1)
+    expect(conflicts({ ...ids, subsample: '0' })).toEqual([])
     // Without identifications the switch is inert: nothing to refuse.
-    expect(conflicts({ census: true, census_ids_exact: true, subsample_fraction: '0.1' })).toEqual([])
+    expect(conflicts({ census: true, census_ids_exact: true, subsample: '10%' })).toEqual([])
   })
 
   it('never sends a Comet template left set after the engine changed', () => {
@@ -302,18 +315,21 @@ describe('round 5 dependencies and conflicts', () => {
     expect(iso.map((c) => c.params[0])).toContain('isotope_error')
     expect(iso.find((c) => c.params[0] === 'isotope_error')!.fix!.values).toEqual({ isotope_error: ['0'] })
     expect(conflicts({ ...base, isotope_error: ['1'], fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' }).map((c) => c.params[0])).not.toContain('isotope_error')
-    const auto = { ...base, complement_tolerance_unit: 'auto' }
+    const auto = { ...base, complement_window: 'auto' }
     expect(conflicts(auto, { input: '/d/run.mzML' }).map((c) => c.params[0])).toEqual([])
-    expect(conflicts(auto, { input: '/d/run.mzpeak' }).map((c) => c.params[0])).toEqual(['complement_tolerance_unit'])
+    expect(conflicts(auto, { input: '/d/run.mzpeak' }).map((c) => c.params[0])).toEqual(['complement_window'])
+    expect(conflicts({ ...base, complement_window: 'auto:0.03Da' }, { input: '/d/run.mzpeak' }).map((c) => c.params[0])).toEqual(['complement_window'])
+    // Empty (auto at a Da tolerance) keeps the Da window on mzPeak.
+    expect(conflicts({ ...base, complement_window: '', fragment_tolerance_unit: 'Da' }, { input: '/d/run.mzpeak' })).toEqual([])
   })
 
   // Round 6, 9: a batch's queued mzPeak files are checked as the one file is.
   it('checks every queued input of a batch, naming the mzPeak files', () => {
-    const auto = { ...base, complement_tolerance_unit: 'auto' }
+    const auto = { ...base, complement_window: 'auto' }
     expect(conflicts(auto, { inputs: ['/d/a.mzML', '/d/b.mzML'] })).toEqual([])
     const c = conflicts(auto, { inputs: ['/d/a.mzML', '/d/b.mzpeak', '/d/c.mzPeak'] })
-    expect(c.map((x) => x.params[0])).toEqual(['complement_tolerance_unit'])
+    expect(c.map((x) => x.params[0])).toEqual(['complement_window'])
     expect(c[0].note).toMatch(/b\.mzpeak, c\.mzPeak in this batch/)
-    expect(c[0].fix?.values).toEqual({ complement_tolerance_unit: 'Da' })
+    expect(c[0].fix?.values).toEqual({ complement_window: '' })
   })
 })

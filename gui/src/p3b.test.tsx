@@ -499,13 +499,13 @@ describe('Stitch and ALPS export', () => {
 })
 
 describe('Re-run to add Residue conf. (%) (S8)', () => {
-  it('runs the same input again with -res_conf on, from the Tags table of its output', async () => {
+  it('runs the same input again with -columns res_conf, from the Tags table of its output', async () => {
     const mock = installMockBridge()
     await renderApp(mock)
     await pickSingle(mock, '/d/a.mzML')
     await click(screen.getByRole('button', { name: 'Run' }))
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
-    expect((mock.runCalls[0].params as Record<string, unknown>).res_conf).not.toBe(true)
+    expect((mock.runCalls[0].params as Record<string, unknown>).columns ?? []).not.toContain('res_conf')
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
     await goTo('results')
     await click(screen.getByRole('tab', { name: 'Tags' }))
@@ -514,7 +514,7 @@ describe('Re-run to add Residue conf. (%) (S8)', () => {
     await click(rerun)
     await waitFor(() => expect(mock.runCalls).toHaveLength(2))
     expect(mock.runCalls[1].in).toBe('/d/a.mzML')
-    expect(mock.runCalls[1].params).toMatchObject({ res_conf: true })
+    expect(mock.runCalls[1].params).toMatchObject({ columns: ['res_conf'] })
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
   })
 })

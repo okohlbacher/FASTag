@@ -129,7 +129,7 @@ export function settingsTable(): string {
   const list = (xs?: string[]): string => (xs && xs.length ? xs.map((n) => `${humanName(n)} (${code(n)})`).join(', ') : '–')
   for (const t of [...TASKS].sort((a, b) => W[a.id].localeCompare(W[b.id]))) {
     const db = (xs?: string[]): string[] | undefined => (t.dbOptional ? xs?.filter((n) => n !== 'recon_fasta' && n !== 'recon_proteome') : xs)
-    rows.push(`| ${W[t.id]} | ${t.label} | ${list(db(t.about))} | ${t.dbOptional ? 'Protein database, one choice: your FASTA (`recon_fasta`), a shipped proteome (`recon_proteome`) or none (tags only)' : list(t.required)} | ${list(db(t.optionalInputs))} | ${list(t.basic)} |`)
+    rows.push(`| ${W[t.id]} | ${t.label} | ${list(db(t.about))} | ${t.dbOptional ? 'Protein database, one choice: your FASTA or a shipped proteome by its name (`recon_fasta`), or none (tags only)' : list(t.required)} | ${list(db(t.optionalInputs))} | ${list(t.basic)} |`)
   }
   return rows.join('\n')
 }
