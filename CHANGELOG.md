@@ -18,15 +18,17 @@ at a Da fragment tolerance. CI now compares the build's outputs with the 1.19.0 
   call in the test went through the tag-end path. Format 4 stays opt-in; no default changes
   (`acceptance/1.19/silac-v5/RESULT-silac-v5.md`; the earlier v4 test also failed this criterion).
 
-- **`-extension` on ion-trap MS2 (fix, #151).** At a Da fragment tolerance (ion-trap MS2 tagged at 0.5 Da by
-  `-tolerance_by_analyzer`, or `-fragment_tolerance_unit Da`) extension appended the closest-fitting peak at every
-  step, and at 0.5 Da nearly every peak has a neighbour one residue away: the best extended tag was mostly wrong.
-  Extension there now stops at a step that more than one residue mass fits within the tolerance, or whose peak has
-  no complementary ion (`-extension_da_stop on`, the default; `off` restores 1.19.0). Without `-extension` (the
-  default), at ppm and in the shortlist recipe's implicit `-extension 6` (unless `-extension_da_stop` is given)
-  nothing changes. Best extended tag (`-extension 6`) in the PSM peptide,
+- **`-extension_da_stop on`: careful extension on ion-trap MS2 (opt-in, #151).** At a Da fragment tolerance
+  (ion-trap MS2 tagged at 0.5 Da by `-tolerance_by_analyzer`, or `-fragment_tolerance_unit Da`) extension appends
+  the closest-fitting peak at every step, and at 0.5 Da nearly every peak has a neighbour one residue away. With
+  `-extension_da_stop on` extension there stops at a step that more than one residue mass fits within the
+  tolerance, or whose peak has no complementary ion. Opt-in; improves best extended tag agreement on ion-trap MS2
+  from 5 % to 53 % (CPTAC) and 4 % to 47 % (Kuster); a default change awaits a preregistered held-out test. The
+  default (`off`) is the extension of 1.19.0, so every output is unchanged. The 1.20.0 GUI release gate showed why:
+  with the stop on by default, the app's Species workflow (`-extension 2`) wrote no species on ion-trap data.
+  Development numbers, best extended tag (`-extension 6`) in the PSM peptide,
   identified spectra (D. Tabb's MSFragger PSMs, 1 % FDR): CPTAC PXD001945, 143 ion-trap runs, 5.2 % -> 52.8 %
-  (any of the best 5: 9.6 % -> 80.9 %); Kuster PXD000865 ion-trap runs, 25, held out: 3.8 % -> 46.5 %; Pandey
+  (any of the best 5: 9.6 % -> 80.9 %); Kuster PXD000865 ion-trap runs, 25, not used to set the rule (not preregistered): 3.8 % -> 46.5 %; Pandey
   PXD000561, 221 Orbitrap runs: 63.1 %, output byte-identical. In the app under Tagging, advanced.
 - **GUI: the Spectrum tab says which tag line is b and which is y (#127).** When a tag's b and y ladders both lie on
   the peaks, each gets its own line, as before, with a dashed drop line down to every peak and a residue step that

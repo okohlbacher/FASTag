@@ -98,7 +98,7 @@ namespace FASTag
     /// in 5.2 % of identified CPTAC ion-trap spectra, 52.8 % with the stop
     /// (143 runs; Kuster ion trap, held out, 3.8 % -> 46.5 %; #151).
     /// A ppm tolerance ignores it. The library default keeps the extension of
-    /// 1.19.0 and earlier; the CLI's (-extension_da_stop) is on.
+    /// 1.19.0 and earlier; the CLI's (-extension_da_stop) is off too (opt-in).
     bool   extension_da_stop = false;
     int    max_gaps       = 0;      ///< gap edges allowed per tag; 0 = off, 1 = max
     /// Gap edges also for spectra tagged at a Da fragment tolerance (tol_ppm

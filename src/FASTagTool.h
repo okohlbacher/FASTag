@@ -276,10 +276,6 @@ class TOPPFASTag : public OpenMS::TOPPBase
   /// requested with the tryptic shortlist. Read through intOption_().
   std::map<std::string, int> recipe_int_;
   bool recipe_gapped_ = false;          ///< -shortlist_gapped taken from the recipe
-  /// -extension_da_stop off taken from the recipe: its implicit -extension 6
-  /// keeps the extension it was measured with (#151: the stop is validated
-  /// for tag accuracy, not for shortlist recall).
-  bool recipe_ext_da_off_ = false;
   bool recipe_evalue_ = false;          ///< -shortlist_max_evalue 10 taken from the recipe
   std::string recipe_defaults_;         ///< what was applied, for the log and the shortlist header
 
