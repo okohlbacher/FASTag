@@ -64,6 +64,13 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   `-shortlist_gapped` is now a choice, `recipe` (the default), `on` or `off`: an INI's `true`/`false` and a bare
   `-shortlist_gapped` stop with the pointing error (`-shortlist_gapped on`).
 
+- Renamed (owner decision Q22; the old name stops with the pointing error, the app maps saved settings):
+  `-progress` (use `-progress_events`), `-isotope_error` (use `-precursor_isotope_errors`), `-min_filter_length` (use
+  `-fasta_min_length`), `-species_min_len` (use `-species_min_length`), `-orientation` (use `-db_orientation`).
+- On/off strings made flags (Q21): `-tolerance_by_analyzer` (use `-uniform_tolerance` for `off`), `-subsume_tags` (use
+  `-keep_subsumed_tags` for `off`), and the values `on`/`off` of `-extension_da_stop` and `-gap_groups` (now flags:
+  give the flag for `on`, nothing for `off`).
+
 ### Changed
 
 - **Breaking:** `-tag_length` is a list of one or more seed lengths (`-tag_length 3 4` was `-tag_lengths 3 4`).
@@ -89,6 +96,24 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   path from `-out` (either census path turns the census on, and the other one is derived).
 - `-shortlist_gapped recipe|on|off`: recipe (the default) is on under `-preset db_reduction`, off otherwise.
 
+- About 30 options stay in `--help` and a wrapper's main form (inputs, outputs, `-preset`, `-tag_length`,
+  `-extension`, `-max_tags`, `-max_evalue`, `-fragment_tolerance`, `-fragment_tolerance_unit`,
+  `-fixed_modifications`, `-variable_modifications`, `-ion_series`, `-subsample`, `-columns`, `-species_rank`,
+  `-search_engine`); the others are advanced (`--helphelp`): `-gaps`, `-no_deisotope`, `-uniform_tolerance`,
+  `-max_peaks`, `-peaks_per_window`, `-subsample_seed`, `-stream`, `-keep_subsumed_tags`, `-usi_collection`,
+  `-entrapment_fasta`, `-fasta_proteins`, `-recon_missed_cleavages`, `-recon_min_length`, `-recon_localize`,
+  `-recon_id_out`, `-glyco_min_fraction`, `-massgap_out`, `-digest_models`, `-taxdb`, `-taxonomy_nodes`,
+  `-taxonomy_names`, `-species_min_length`, `-species_use_gapped`, `-species_deconvolve`, `-gap_penalty`,
+  `-isobaric_tolerance`, `-fasta_min_length`, `-db_orientation`, `-acquisition_check`, `-pick_profile`,
+  `-unknown_charge`, `-charge_min`, `-charge_max`, `-shortlist_background`, `-shortlist_gapped`,
+  `-shortlist_parsimony`, `-search_config_template`, `-search_precursor_tolerance`, `-search_precursor_unit`,
+  `-search_isotope_errors`, `-search_missed_cleavages`, `-search_nterm_acetyl`, `-search_decoy_prefix`,
+  `-census_summary_out`, `-census_ids`, `-qc_merge`, `-qc_merge_out`, `-qc_merge_tsv`, `-census_score`,
+  `-census_sorted_out`. Nothing else about them changes.
+- File formats for wrappers on `-taxdb` (taxdb, ftz), `-taxonomy_nodes` and `-taxonomy_names` (dmp),
+  `-search_config_out` (json, params) and `-search_config_template` (params); `-species_rank` takes a list of NCBI
+  ranks (a free string until 1.20, checked against the taxonomy at run time, as it still is).
+
 ### Added
 
 - CI gates for the simplification: each app workflow's argument set (the `gui_ref` cases of test/spec/matrix.yaml)
@@ -103,6 +128,9 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   numeric and enumerated options, never a flag or an output path. `-params_out` writes the values the preset set and
   no preset, so that `-ini` repeats the run (an option given at its default value then survives too, the G13 caveat of
   1.20.1).
+- `-params_out` also names the shipped data files the run read for an option left empty (the taxonomy index and
+  dumps, the species-call parameters), so the INI says which files those were and `-ini` reads the same ones. The app
+  sets `-params_out` on every run (owner decision Q28).
 
 ### Fixed
 
