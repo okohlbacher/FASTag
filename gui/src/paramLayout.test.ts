@@ -70,8 +70,8 @@ describe('dependencies', () => {
   })
 
   it('treats an empty path as off for file masters', () => {
-    expect(inertBecause('orientation', { fasta: '  ' })).not.toBeNull()
-    expect(inertBecause('orientation', { fasta: '/db.fasta' })).toBeNull()
+    expect(inertBecause('db_orientation', { fasta: '  ' })).not.toBeNull()
+    expect(inertBecause('db_orientation', { fasta: '/db.fasta' })).toBeNull()
   })
 
   it('requires BOTH masters where two are declared', () => {
@@ -227,7 +227,7 @@ describe('dependencies follow the CLI reader table', () => {
     '-census_out with -fasta': { on: [{ census_out: 'auto', fasta: '/d/db.fasta' }], off: [{ census_out: 'auto' }, { fasta: '/d/db.fasta' }] },
     // 1.20.1 (G6, G9); 1.21: the form tells an .mzQC report from a TSV one.
     '-qc_out with a .tsv report (an .mzQC report has no PSM estimate)': { on: [{ qc_out: 'q.tsv' }], off: [{}, { qc_out: 'q.mzQC' }] },
-    '-tolerance_by_analyzer on': { on: [{ tolerance_by_analyzer: 'on' }], off: [{ tolerance_by_analyzer: 'off' }] }
+    'the per-analyser tolerance (not -uniform_tolerance)': { on: [{}], off: [{ uniform_tolerance: true }] }
   }
   // Read under a further condition of the table's `read` column.
   const ALSO_OFF: Record<string, Record<string, unknown>[]> = {
@@ -312,10 +312,10 @@ describe('round 5 dependencies and conflicts', () => {
   })
 
   it('refuses isotope offsets at a low-resolution tolerance, and auto modes on mzPeak, each with its fix', () => {
-    const iso = conflicts({ ...base, isotope_error: ['0', '1'], fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da' })
-    expect(iso.map((c) => c.params[0])).toContain('isotope_error')
-    expect(iso.find((c) => c.params[0] === 'isotope_error')!.fix!.values).toEqual({ isotope_error: ['0'] })
-    expect(conflicts({ ...base, isotope_error: ['1'], fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' }).map((c) => c.params[0])).not.toContain('isotope_error')
+    const iso = conflicts({ ...base, precursor_isotope_errors: ['0', '1'], fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da' })
+    expect(iso.map((c) => c.params[0])).toContain('precursor_isotope_errors')
+    expect(iso.find((c) => c.params[0] === 'precursor_isotope_errors')!.fix!.values).toEqual({ precursor_isotope_errors: ['0'] })
+    expect(conflicts({ ...base, isotope_error: ['1'], fragment_tolerance: '20', fragment_tolerance_unit: 'ppm' }).map((c) => c.params[0])).not.toContain('precursor_isotope_errors')
     const auto = { ...base, complement_window: 'auto' }
     expect(conflicts(auto, { input: '/d/run.mzML' }).map((c) => c.params[0])).toEqual([])
     expect(conflicts(auto, { input: '/d/run.mzpeak' }).map((c) => c.params[0])).toEqual(['complement_window'])

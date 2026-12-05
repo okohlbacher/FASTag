@@ -127,7 +127,7 @@ async function guiBlocked(lastUsed: Record<string, unknown>): Promise<{ mock: Mo
   await click(run)
   return { mock, run, controls: container.querySelector('.controls')?.textContent ?? '' }
 }
-// The Advanced group of orientation and isobaric_tolerance (Setup is
+// The Advanced group of db_orientation and isobaric_tolerance (Setup is
 // hidden while a finished run shows its Results).
 const openMatching = (): Promise<void> => openGroup('Tagging, advanced')
 // The Instrument select's Custom entry, which shows the tolerance and its unit.
@@ -330,38 +330,38 @@ describe.skipIf(!ready)('GUI-built argv against the FASTag CLI (FASTAG_BIN)', ()
     expect(d.lines.some((l) => /ConversionError/.test(l.line))).toBe(true)
   }, 30000)
 
-  it('orientation=reverse is not offered; a stored one is marked invalid and never sent', async () => {
-    expect(PARAM_BY_NAME.get('orientation')?.choices).not.toContain('reverse')
-    const g = await guiBlocked({ fasta: FA, tag_length: '5', orientation: 'reverse' })
+  it('db_orientation=reverse is not offered; a stored one is marked invalid and never sent', async () => {
+    expect(PARAM_BY_NAME.get('db_orientation')?.choices).not.toContain('reverse')
+    const g = await guiBlocked({ fasta: FA, tag_length: '5', db_orientation: 'reverse' })
     expect(g.run.disabled).toBe(true)
     expect(g.mock.runCalls).toHaveLength(0)
     await openMatching()
-    expect(document.getElementById('p-orientation')?.getAttribute('aria-invalid')).toBe('true')
-    const d = await cliDirect('rev', ['-fasta', FA, '-tag_length', '5', '-orientation', 'reverse'])
+    expect(document.getElementById('p-db_orientation')?.getAttribute('aria-invalid')).toBe('true')
+    const d = await cliDirect('rev', ['-fasta', FA, '-tag_length', '5', '-db_orientation', 'reverse'])
     expect(d.rc).toBe(6)
     expect(d.lines.some((l) => /Invalid string parameter value 'reverse'/.test(l.line))).toBe(true)
   }, 30000)
 
-  it('with reconciliation against -recon_fasta (no -fasta) the GUI sends orientation and isobaric_tolerance, which the CLI applies to reconciliation', async () => {
+  it('with reconciliation against -recon_fasta (no -fasta) the GUI sends db_orientation and isobaric_tolerance, which the CLI applies to reconciliation', async () => {
     const base = {
       tag_length: '4',
       fragment_tolerance: '0.3',
       fragment_tolerance_unit: 'Da',
       recon_fasta: FA,
-      orientation: 'forward',
+      db_orientation: 'forward',
       isobaric_tolerance: '0'
     }
     const o = await guiRun({ name: 'rc', lastUsed: { ...base, recon_out: `${S}/rc.recon.tsv` } })
     const guiRecon = argOf(o.argv, 'recon_out')!
     expect(o.rc).toBe(0)
     expect(o.argv).toContain('-recon_out')
-    expect(argOf(o.argv, 'orientation')).toBe('forward')
+    expect(argOf(o.argv, 'db_orientation')).toBe('forward')
     expect(argOf(o.argv, 'isobaric_tolerance')).toBe('0')
     // The fields are live: they affect reconciliation, too.
     await openMatching()
-    expect((document.getElementById('p-orientation') as HTMLSelectElement | null)?.disabled).toBe(false)
+    expect((document.getElementById('p-db_orientation') as HTMLSelectElement | null)?.disabled).toBe(false)
     // What the user asked for, run directly: the same reconciliation.
-    const direct = o.argv.filter((a) => a !== '-progress')
+    const direct = o.argv.filter((a) => a !== '-progress_events')
     direct[direct.indexOf('-recon_out') + 1] = `${S}/rc.direct.recon.tsv`
     direct[direct.indexOf('-out') + 1] = `${S}/rc.direct.tags.tsv`
     const d = await runCli(direct)

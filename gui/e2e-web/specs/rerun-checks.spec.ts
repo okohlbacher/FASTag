@@ -34,7 +34,7 @@ const record = (id: string, input: string, params: Record<string, unknown>): Par
     input,
     outputs: [out],
     cwd: '/data',
-    argv: ['/e2e/FASTag', '-in', input, '-out', out, '-progress'],
+    argv: ['/e2e/FASTag', '-in', input, '-out', out, '-progress_events'],
     status: 'ok',
     exitCode: 0,
     message: null,

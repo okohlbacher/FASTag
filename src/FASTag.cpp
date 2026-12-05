@@ -413,6 +413,7 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
       if (name == "progress_events" || name == "species_min_length" || name == "fasta_min_length" ||
           name == "db_orientation" || name == "subsample" || name == "columns" || name == "complement_window" ||
           name == "preset" || name == "shortlist_gapped" || name == "uniform_tolerance" || name == "keep_subsumed_tags" ||
+          name == "params_out" ||  // Q28: the app sets it on every run; a side file, no setting of the run
           ((name == "census_out" || name == "census_summary_out") && rawOption_(name) == "auto"))
       {
         p.removeMetaValue(k);

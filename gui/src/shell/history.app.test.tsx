@@ -27,7 +27,7 @@ function rec(id: string, input: string, status: RunRecord['status'], extra: Part
     input,
     outputs: [out],
     cwd: input.slice(0, input.lastIndexOf('/')),
-    argv: ['/Applications/FASTag.app/Contents/Resources/fastag/FASTag', '-in', input, '-out', out, '-progress'],
+    argv: ['/Applications/FASTag.app/Contents/Resources/fastag/FASTag', '-in', input, '-out', out, '-progress_events'],
     status,
     exitCode: status === 'ok' ? 0 : status === 'failed' ? 2 : null,
     message: status === 'cancelled' ? 'cancelled' : null,
@@ -75,14 +75,14 @@ describe('History', () => {
     const mock = installMockBridge()
     const writeText = clipboard()
     const r = rec('1', "/d/my data/it's.mzML", 'ok', {
-      argv: ['/opt/FASTag', '-in', "/d/my data/it's.mzML", '-out', "/d/my data/it's.tags.tsv", '-fixed_mods', '', '-progress']
+      argv: ['/opt/FASTag', '-in', "/d/my data/it's.mzML", '-out', "/d/my data/it's.tags.tsv", '-fixed_mods', '', '-progress_events']
     })
     const [row] = await showWith(mock, [r])
     await click((await action(row, 'Copy command'))!)
     expect(writeText).toHaveBeenCalledTimes(1)
     expect(writeText.mock.calls[0][0]).toBe(shellLine(r.argv))
     expect(writeText.mock.calls[0][0]).toBe(
-      "/opt/FASTag -in '/d/my data/it'\\''s.mzML' -out '/d/my data/it'\\''s.tags.tsv' -fixed_mods '' -progress"
+      "/opt/FASTag -in '/d/my data/it'\\''s.mzML' -out '/d/my data/it'\\''s.tags.tsv' -fixed_mods '' -progress_events"
     )
     // Said in the note (the item is gone with the menu); focus back on More.
     expect(note().textContent).toBe("Copied the command of it's.mzML.")
@@ -682,7 +682,7 @@ describe('History: Re-run and the version of the FASTag program (decision 19)', 
     const mock = installMockBridge()
     mock.cliOptions = { options: ['in', 'out', 'fasta'], ok: true, detail: 'a short list' }
     await renderApp(mock)
-    const params = { tag_length: ['5'], gap_groups: 'on', recon_out: 'r.tsv', recon_fasta: 'human' }
+    const params = { tag_length: ['5'], gap_groups: true, recon_out: 'r.tsv', recon_fasta: 'human' }
     mock.history = [rec('1', '/d/a.mzML', 'ok', { params })]
     const [row] = await history()
     await click((await action(row, 'Re-run'))!)

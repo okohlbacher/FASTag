@@ -6,7 +6,7 @@
       "default": "refuse",
       "description": "Check the acquisition before tagging. Raw DIA, whose MS2 'precursors' are isolation windows holding several peptides, is refused with exit code 11 (refuse), tagged anyway with a warning as before 1.12 (warn), or not checked (off). Tag DIA through pseudo-DDA spectra instead: run DIAspeXtract (or diaTracer for .d) first. The revised 1.13 check passed its second held-out test on Thermo files: 0 of 58 non-DIA and 35 of 37 DIA files refused. A third test on Astral, timsTOF and SCIEX files refused 0 of 75 non-DIA and 60 of 60 DIA files; it is inconclusive because it had only 3 Astral DDA files and no closed-window DIA file. A fourth test refused 0 of 86 non-DIA files (12 Astral DDA) and 70 of 71 DIA files; it is also inconclusive, with only 1 closed-window DIA file. If a known DDA file is refused, inspect the acquisition metadata before choosing warn or off",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "choices": [
         "refuse",
         "warn",
@@ -66,7 +66,7 @@
       "default": "",
       "description": "Identifications of -in (idXML or mzid) for -census: adds the columns identified (1, 0, empty = unknown) and triage, and a census_ids section to the summary. A spectrum is identified by a target hit whose q-value passes -census_ids_fdr; a file without q-values is refused (filter it with IDFilter first)",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "idXML",
         "mzid"
@@ -128,7 +128,7 @@
       "default": "false",
       "description": "Add an identifiability score to the census: the columns pre_best_evalue, pre_best_len, pre_best_mean_conf and pre_tag_cover (the best tag before any database filter) and ident_score, a frozen logistic model on per-run ranks of census features that orders the MS2 spectra by how likely a standard database search identifies them (a ranking, not a probability or a quality call). Defined for every census status",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true
     },
     {
       "name": "census_sorted_out",
@@ -136,7 +136,7 @@
       "default": "",
       "description": "With -census_score: the census rows ordered by ident_score, highest first, with a leading ident_rank column",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "tsv"
       ]
@@ -147,7 +147,7 @@
       "default": "",
       "description": "Census run summary (section, key, value, n, description); it switches the census on too. Default with the census, and auto: <out> with its extension replaced by .census_summary.tsv",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "tsv"
       ]
@@ -167,7 +167,7 @@
       "default": "4",
       "description": "Highest charge -unknown_charge enumerate and -check_header_charge try",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 1,
       "max": 8
     },
@@ -177,7 +177,7 @@
       "default": "2",
       "description": "Lowest charge -unknown_charge enumerate and -check_header_charge try (1 enables the header check's 1+ test)",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 1,
       "max": 8
     },
@@ -222,7 +222,7 @@
       "name": "complement_window",
       "type": "string",
       "default": "",
-      "description": "Window for a complement partner: <x>Da (e.g. 0.02Da), <k>fragment (k x the fragment tolerance at the peak + at the partner, e.g. 0.5fragment), or auto[:<x>Da]: measured on the run from the complement pairs of high-confidence tags in a probe of 500 MS2 spectra, <x> (default 0.02 Da) when too few pairs and as its floor (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF). Empty (the default): 0.02 Da, auto when -fragment_tolerance_unit is Da (not under -stream or with mzPeak input), and the ion-trap window measured on the ion-trap probe under -tolerance_by_analyzer",
+      "description": "Window for a complement partner: <x>Da (e.g. 0.02Da), <k>fragment (k x the fragment tolerance at the peak + at the partner, e.g. 0.5fragment), or auto[:<x>Da]: measured on the run from the complement pairs of high-confidence tags in a probe of 500 MS2 spectra, <x> (default 0.02 Da) when too few pairs and as its floor (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF). Empty (the default): 0.02 Da, auto when -fragment_tolerance_unit is Da (not under -stream or with mzPeak input), and the ion-trap window measured on the ion-trap probe (the per-analyser tolerance, unless -uniform_tolerance)",
       "required": false,
       "toppAdvanced": true
     },
@@ -233,6 +233,18 @@
       "description": "Print, as one JSON line, the folders this FASTag reads its shipped data from (digest data, alkylation proteomes; after FASTAG_DIGEST_DIR and FASTAG_ALKYLATION_DIR), the digest folders looked in, the shipped proteomes present, and what -alkylation_proteome auto reads without a database (none), and exit; needs no -in or -out",
       "required": false,
       "toppAdvanced": true
+    },
+    {
+      "name": "db_orientation",
+      "type": "string",
+      "default": "both",
+      "description": "Match a tag as written, or also reversed, against -fasta and in -recon_fasta reconciliation. Tags are stored N->C under a y-ion assumption, so b-derived tags read reversed",
+      "required": false,
+      "toppAdvanced": true,
+      "choices": [
+        "both",
+        "forward"
+      ]
     },
     {
       "name": "debug",
@@ -311,7 +323,7 @@
       "default": "",
       "description": "Protease model table for -digest_out (columns model, class, end, residue, freq). Default: the shipped cleavage-rule models",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "tsv"
       ]
@@ -349,7 +361,7 @@
       "default": "",
       "description": "Entrapment database (foreign species the sample cannot contain; phylogenetically distant, e.g. archaea for a mammalian sample). Requires -fasta. Appends a q_db column and marks entrapment-only matches efwd/erev in fasta_hit",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "fasta",
         "fa",
@@ -368,15 +380,11 @@
     },
     {
       "name": "extension_da_stop",
-      "type": "string",
-      "default": "off",
-      "description": "Opt-in. With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a tag at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. off (the default) appends the closest fit, as 1.19.0 and earlier, which at 0.5 Da often appends wrong residues; ppm MS2 are not affected. A default change awaits a preregistered held-out test",
+      "type": "bool",
+      "default": "false",
+      "description": "Opt-in. With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a tag at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. Without it the closest fit is appended, as 1.19.0 and earlier, which at 0.5 Da often appends wrong residues; ppm MS2 are not affected. A default change awaits a preregistered held-out test",
       "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "on",
-        "off"
-      ]
+      "toppAdvanced": true
     },
     {
       "name": "fasta",
@@ -390,6 +398,15 @@
         "fa",
         "faa"
       ]
+    },
+    {
+      "name": "fasta_min_length",
+      "type": "int",
+      "default": "0",
+      "description": "Ignore tags shorter than this when matching against -fasta; 0 derives a floor from the database size",
+      "required": false,
+      "toppAdvanced": true,
+      "min": 0
     },
     {
       "name": "fasta_out",
@@ -408,7 +425,7 @@
       "default": "0",
       "description": "Name up to <n> of the -fasta proteins each matching tag occurs in. Appends the columns db_proteins (identifier@start-end, 1-based, ';'-separated), db_genes (the GN= of each) and db_protein_count (all of them); entrapment matches name entrapment proteins. 0 writes none. Requires -fasta",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0
     },
     {
@@ -442,7 +459,7 @@
       "name": "fragment_tolerance_itms",
       "type": "double",
       "default": "0.5",
-      "description": "Fragment tolerance (Da) of ion-trap MS2 spectra under -tolerance_by_analyzer on",
+      "description": "Fragment tolerance (Da) of ion-trap MS2 spectra (not with -uniform_tolerance)",
       "required": false,
       "toppAdvanced": true,
       "min": 1e-9
@@ -461,15 +478,11 @@
     },
     {
       "name": "gap_groups",
-      "type": "string",
-      "default": "off",
-      "description": "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); on keeps both (up to 10 spellings). Matters only for wide gap windows (ppm at high m/z and fragment charge 2+)",
+      "type": "bool",
+      "default": "false",
+      "description": "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 10 spellings instead of 8, so both of two equal-mass pairs (AD, GE) are kept, not one. Matters only for wide gap windows (ppm at high m/z and fragment charge 2+)",
       "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "on",
-        "off"
-      ]
+      "toppAdvanced": true
     },
     {
       "name": "gap_penalty",
@@ -477,7 +490,7 @@
       "default": "100.0",
       "description": "Rank gapped tags as if their E-value were this many times worse. Never removes a tag at the -max_evalue cutoff (applied to the unpenalised value), but under -max_tags it decides which tags fill the capped slots, and a gapped row's printed evalue includes it. 1 disables",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 1
     },
     {
@@ -486,7 +499,7 @@
       "default": "1",
       "description": "Allow a tag to cross one missing peak, spelling the two residues either side of it from their summed mass; 0 disables",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0,
       "max": 1
     },
@@ -496,7 +509,7 @@
       "default": "0.1",
       "description": "Minimum summed oxonium intensity as a fraction of the base peak (MSFragger-Glyco's diagnostic filter)",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0
     },
     {
@@ -549,21 +562,16 @@
       "default": "0.04",
       "description": "When matching against -fasta or reconciling against -recon_fasta, treat a residue as interchangeable with an isobaric residue pair within this tolerance; 0 requires exact strings",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0
     },
     {
-      "name": "isotope_error",
-      "type": "string-list",
-      "default": [
-        "0"
-      ],
-      "description": "Precursor isotope offsets (-1..3) to consider: the precursor mass is lowered by k x 1.00336 Da, for every precursor; each charge is tagged at the offset its complement pairs support best. Needs a fragment tolerance below 0.05 Da",
+      "name": "keep_subsumed_tags",
+      "type": "bool",
+      "default": "false",
+      "description": "Write every tag to -out. Without it a tag whose peaks are a run of another tag's that reads the same residues on them, in the same spectrum (same fragment charge, ion series and precursor hypothesis), is left out when that tag is at least as significant (E-value <= its own; a longer tag with a worse E-value keeps the shorter one; of two identical tags the one with the lower E-value is kept). Only the -out rows change; reports, placements and calibrations count every tag",
       "required": false,
-      "toppAdvanced": true,
-      "itemType": "int",
-      "min": -1,
-      "max": 3
+      "toppAdvanced": true
     },
     {
       "name": "label_out",
@@ -590,7 +598,7 @@
       "default": "",
       "description": "Report the -delta_out mass-gap distribution (requires the placements of -recon_out, -shortlist_out, -fasta_out or -search_config_out): Cys alkylation counts, gap peaks explained as combinations of Unimod modifications, and SILAC labels among them",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "tsv"
       ]
@@ -610,7 +618,7 @@
       "default": "400",
       "description": "Peaks kept per spectrum, at most 1024; 0 means 1024, not unlimited. Higher values use more memory. Also caps -peaks_per_window",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0,
       "max": 1024
     },
@@ -624,21 +632,12 @@
       "min": 0
     },
     {
-      "name": "min_filter_length",
-      "type": "int",
-      "default": "0",
-      "description": "Ignore tags shorter than this when matching against -fasta; 0 derives a floor from the database size",
-      "required": false,
-      "toppAdvanced": false,
-      "min": 0
-    },
-    {
       "name": "no_deisotope",
       "type": "bool",
       "default": "false",
       "description": "Do not collapse isotope clusters to their monoisotopic peak, and do not move multiply-charged fragments onto the singly-charged scale, before peak selection",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true
     },
     {
       "name": "no_progress",
@@ -647,18 +646,6 @@
       "description": "Disables progress logging to command line",
       "required": false,
       "toppAdvanced": true
-    },
-    {
-      "name": "orientation",
-      "type": "string",
-      "default": "both",
-      "description": "Match a tag as written, or also reversed, against -fasta and in -recon_fasta reconciliation. Tags are stored N->C under a y-ion assumption, so b-derived tags read reversed",
-      "required": false,
-      "toppAdvanced": false,
-      "choices": [
-        "both",
-        "forward"
-      ]
     },
     {
       "name": "out",
@@ -683,7 +670,7 @@
       "name": "params_out",
       "type": "output-file",
       "default": "",
-      "description": "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): every option's value, with the -preset values filled in and -preset empty, so that -ini <file> repeats the run's results (its shortlist header then lists the preset's values as given). An INI cannot mark a value equal to the default as given: where FASTag decides by that (the automatic complement window, -shortlist_specificity with -shortlist_protease auto), give that option on the command line too. Not with -stream or the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
+      "description": "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): every option's value, with the -preset values filled in, -preset empty and the shipped data files the run read for an option left empty (taxonomy, species call parameters) named, so that -ini <file> repeats the run's results (its shortlist header then lists the preset's values as given). An INI cannot mark a value equal to the default as given: where FASTag decides by that (-shortlist_specificity with -shortlist_protease auto), give that option on the command line too. The app sets it on every run. Not with -stream or the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
       "required": false,
       "toppAdvanced": true,
       "formats": [
@@ -696,7 +683,7 @@
       "default": "10",
       "description": "Keep this many peaks per 100 Da window instead of the strongest -max_peaks overall; 0 disables. Scales the effective peak budget with the spectrum's m/z range, so dense spectra are not starved and sparse ones not padded",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0
     },
     {
@@ -705,11 +692,24 @@
       "default": "legacy",
       "description": "Centroid profile MS2 (MS:1000128) with OpenMS PeakPickerHiRes before tagging: 'legacy' on mzPeak input only (as FASTag 1.11), 'off' never. Centroided MS2 are never re-picked; -out_spectra writes the spectra as they were tagged",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "choices": [
         "legacy",
         "off"
       ]
+    },
+    {
+      "name": "precursor_isotope_errors",
+      "type": "string-list",
+      "default": [
+        "0"
+      ],
+      "description": "Precursor isotope offsets (-1..3) to consider: the precursor mass is lowered by k x 1.00336 Da, for every precursor; each charge is tagged at the offset its complement pairs support best. Needs a fragment tolerance below 0.05 Da",
+      "required": false,
+      "toppAdvanced": true,
+      "itemType": "int",
+      "min": -1,
+      "max": 3
     },
     {
       "name": "preset",
@@ -736,12 +736,12 @@
       "toppAdvanced": true
     },
     {
-      "name": "progress",
+      "name": "progress_events",
       "type": "bool",
       "default": "false",
       "description": "Emit 'FASTAG_PROGRESS done=<n> total=<n>' lines to stderr for a GUI progress bar",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true
     },
     {
       "name": "qc_merge",
@@ -749,7 +749,7 @@
       "default": [],
       "description": "Combine the run QC of several runs: read these mzQC files (e.g. FASTag's -qc_out <name>.mzQC) and write -qc_merge_out and/or -qc_merge_tsv; tags nothing, needs no -in or -out. At least two runs; each run once",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "itemType": "input-file"
     },
     {
@@ -758,7 +758,7 @@
       "default": "",
       "description": "With -qc_merge: one mzQC file with every run's runQuality as read and a setQuality with the five-number summary (min, Q1, median, Q3, max) across the runs of each PSI-MS metric that is a single number",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "mzqc"
       ]
@@ -769,7 +769,7 @@
       "default": "",
       "description": "With -qc_merge: a comparison table, one row per summarised metric (accession, name, unit), one column per run, then n, min, q1, median, q3 and max",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "tsv"
       ]
@@ -827,7 +827,7 @@
       "default": "",
       "description": "The -recon_out placements as identifications (requires -recon_out), as idXML, mzid or mzTab by extension: one hit per placement with its proteins, the database peptide carrying only the fixed residue modifications, scored by the tag's E-value (lower is better), the mass gap as metadata. NOT FDR-controlled",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "idXML",
         "mzid",
@@ -856,7 +856,7 @@
       "default": "false",
       "description": "Localize each -recon_out mass gap to one residue of its region: the site whose shifted b/y fragments match the most peaks within -fragment_tolerance. Appends loc_site (residue + 1-based protein position; the first on a tie), loc_score (b/y ion/charge matches) and loc_ties (sites sharing that score; 1 = unique)",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true
     },
     {
       "name": "recon_min_length",
@@ -864,7 +864,7 @@
       "default": "0",
       "description": "Shortest tag worth reconciling; 0 derives it from database size (the length where chance matches fall below 5%). Overridable because the floor is a noise gate, not a correctness rule",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0
     },
     {
@@ -873,7 +873,7 @@
       "default": "1",
       "description": "Missed tryptic cleavages allowed in reconciliation windows (at most 10)",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0,
       "max": 10
     },
@@ -894,7 +894,11 @@
       "default": "",
       "description": "Search-engine configuration for -fasta_out (or the input database): Sage JSON, Comet parameters (merged into -search_config_template when given), or a complete MSFragger fragger.params",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": false,
+      "formats": [
+        "json",
+        "params"
+      ]
     },
     {
       "name": "search_config_template",
@@ -902,7 +906,10 @@
       "default": "",
       "description": "Comet only: a `comet -p` parameter file the managed keys are merged into",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true,
+      "formats": [
+        "params"
+      ]
     },
     {
       "name": "search_decoy_prefix",
@@ -910,7 +917,7 @@
       "default": "",
       "description": "Decoy prefix the engine generates; empty = rev_ (Sage, MSFragger) or DECOY_ (Comet)",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true
     },
     {
       "name": "search_engine",
@@ -931,7 +938,7 @@
       "default": "-1",
       "description": "Precursor isotope errors 0..n the engine searches; 0 = none; -1 = by engine: none for Sage and Comet, 0..3 (MSFragger's own default) for msfragger",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": -1,
       "max": 3
     },
@@ -941,7 +948,7 @@
       "default": "-1",
       "description": "Missed cleavages the engine searches; -1 = by engine: -recon_missed_cleavages for Sage and Comet and with -shortlist_protease other than trypsin, 2 (MSFragger's own default) for msfragger",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": -1,
       "max": 10
     },
@@ -951,7 +958,7 @@
       "default": "engine",
       "description": "Add 'Acetyl (Protein N-term)' to the variable modifications of -search_config_out; 'engine' = yes for msfragger (its own default), no for Sage and Comet",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "choices": [
         "engine",
         "yes",
@@ -964,7 +971,7 @@
       "default": "-1.0",
       "description": "Precursor tolerance written to -search_config_out; -1 = by engine: 10, or 20 ppm (MSFragger's own default) for msfragger",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": -1
     },
     {
@@ -973,7 +980,7 @@
       "default": "ppm",
       "description": "Unit of -search_precursor_tolerance",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "choices": [
         "ppm",
         "Da"
@@ -985,7 +992,7 @@
       "default": "",
       "description": "Proteins always appended to -fasta_out (host proteome, contaminants); decoys and entries already in the database are left out",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "formats": [
         "fasta",
         "fa",
@@ -1025,7 +1032,7 @@
       "default": "recipe",
       "description": "Let placements with one mismatched flank (a mass gap) count for the shortlist (on) or only exact ones (off; a gap equal to a fixed terminal label is exact). recipe (the default): on under -preset db_reduction, otherwise off",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "choices": [
         "recipe",
         "on",
@@ -1067,7 +1074,7 @@
       "default": "none",
       "description": "'none' keeps every protein above -shortlist_min_spectra; 'subset' drops a protein whose spectra a higher-ranked kept one has; 'greedy' keeps a greedy set cover of the spectra",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "choices": [
         "none",
         "subset",
@@ -1144,15 +1151,15 @@
       "default": "false",
       "description": "Correct taxon counts for sequence shared between taxa, so a near neighbour cannot rank on a relative's evidence. Helps most when the true taxon's relatives are in the reference; can suppress genuine low-abundance taxa",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true
     },
     {
-      "name": "species_min_len",
+      "name": "species_min_length",
       "type": "int",
       "default": "0",
       "description": "Ignore tags shorter than this for taxonomy; 0 uses the index k",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0
     },
     {
@@ -1182,9 +1189,29 @@
       "name": "species_rank",
       "type": "string",
       "default": "genus",
-      "description": "Report taxa at this NCBI rank (genus, family, ...)",
+      "description": "Report taxa at this NCBI rank (the taxonomy must have nodes of it)",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": false,
+      "choices": [
+        "species",
+        "subgenus",
+        "genus",
+        "tribe",
+        "subfamily",
+        "family",
+        "superfamily",
+        "suborder",
+        "order",
+        "superorder",
+        "subclass",
+        "class",
+        "superclass",
+        "subphylum",
+        "phylum",
+        "kingdom",
+        "domain",
+        "superkingdom"
+      ]
     },
     {
       "name": "species_use_gapped",
@@ -1192,7 +1219,7 @@
       "default": "false",
       "description": "Let gapped tags contribute taxonomic evidence. Off because a gap is an inferred residue pair, and an exact k-mer lookup cannot tell an inferred residue from an observed one",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true
     },
     {
       "name": "stream",
@@ -1200,7 +1227,7 @@
       "default": "false",
       "description": "Resident single-spectrum mode: spectrum blocks on stdin, TSV rows + '#end' sentinels on stdout. Core tagging only (refuses -fasta, -entrapment_fasta, -species_out, -taxdb, -glyco_out, -recon_out, -recon_id_out, -out_spectra, -delta_out, -digest_out, -label_out, -massgap_out, -usi_collection, -terminus); parameter changes need a restart",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true
     },
     {
       "name": "subsample",
@@ -1216,20 +1243,8 @@
       "default": "1",
       "description": "Seed for -subsample selection",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "min": 0
-    },
-    {
-      "name": "subsume_tags",
-      "type": "string",
-      "default": "on",
-      "description": "Leave out of -out a tag whose peaks are a run of another tag's that reads the same residues on them, in the same spectrum (same fragment charge, ion series and precursor hypothesis), when that tag is at least as significant (E-value <= its own; a longer tag with a worse E-value keeps the shorter one; of two identical tags the one with the lower E-value is kept). Only the -out rows change; reports, placements and calibrations count every tag. off: every tag is written, as before",
-      "required": false,
-      "toppAdvanced": false,
-      "choices": [
-        "on",
-        "off"
-      ]
     },
     {
       "name": "tag_length",
@@ -1249,7 +1264,11 @@
       "default": "",
       "description": "Tag->taxon index (built by buildtaxdb). Default: the bundled tax_k7.taxdb",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true,
+      "formats": [
+        "taxdb",
+        "ftz"
+      ]
     },
     {
       "name": "taxonomy_names",
@@ -1257,7 +1276,10 @@
       "default": "",
       "description": "NCBI taxonomy names.dmp. Default: the bundled names.dmp",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true,
+      "formats": [
+        "dmp"
+      ]
     },
     {
       "name": "taxonomy_nodes",
@@ -1265,7 +1287,10 @@
       "default": "",
       "description": "NCBI taxonomy nodes.dmp. Default: the bundled nodes.dmp",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true,
+      "formats": [
+        "dmp"
+      ]
     },
     {
       "name": "test",
@@ -1284,16 +1309,12 @@
       "toppAdvanced": false
     },
     {
-      "name": "tolerance_by_analyzer",
-      "type": "string",
-      "default": "on",
-      "description": "Tag each MS2 spectrum with the tolerance of its analyzer: ion-trap (ITMS) spectra with -fragment_tolerance_itms (Da) and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR and TOF spectra, and spectra without analyzer information, with -fragment_tolerance. It changes the tags only; placement, mass-shift and other reports use -fragment_tolerance. off: every spectrum with -fragment_tolerance, as before 1.15.5",
+      "name": "uniform_tolerance",
+      "type": "bool",
+      "default": "false",
+      "description": "Tag every MS2 spectrum with -fragment_tolerance, as before 1.15.5. Without it each spectrum is tagged with the tolerance of its analyzer: ion-trap (ITMS) spectra with -fragment_tolerance_itms (Da) and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR and TOF spectra, and spectra without analyzer information, with -fragment_tolerance. That changes the tags only; placement, mass-shift and other reports use -fragment_tolerance",
       "required": false,
-      "toppAdvanced": false,
-      "choices": [
-        "on",
-        "off"
-      ]
+      "toppAdvanced": true
     },
     {
       "name": "unknown_charge",
@@ -1301,7 +1322,7 @@
       "default": "assume2",
       "description": "How a precursor without a charge is tagged: assume2 (as 2+, as before 1.12), enumerate (at each listed possible charge, else at every charge -charge_min..-charge_max). Every charge tagged is a listed possible charge, else one of -charge_min..-charge_max. With several, E-values are multiplied by their number and the reports count the charge-evidence choice only. A header charge is never replaced (-check_header_charge both tags a flagged spectrum under the flagged charge as well)",
       "required": false,
-      "toppAdvanced": false,
+      "toppAdvanced": true,
       "choices": [
         "assume2",
         "enumerate"
@@ -1313,7 +1334,7 @@
       "default": "",
       "description": "Append a usi column: each tag's spectrum as a HUPO-PSI Universal Spectrum Identifier, mzspec:<id>:<run>:scan:<n> (or the nativeId/index form USI 1.0 prescribes), where <run> is the input file name without its extension (an MGF keeps its .mgf) and <id> the dataset's PXD/MSV/RPXD/RMSV/PXL identifier, or USI000000 until it has one",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": true
     },
     {
       "name": "variable_modifications",
@@ -2178,6 +2199,105 @@
       "reason": "a choice of recipe, on or off since 1.21",
       "app": "drop",
       "oldDefault": ""
+    },
+    {
+      "name": "progress",
+      "value": "",
+      "replacement": "-progress_events",
+      "removedIn": "1.21",
+      "reason": "renamed: beside TOPPBase's -no_progress it read as its opposite",
+      "app": "rename:progress_events",
+      "oldDefault": "false"
+    },
+    {
+      "name": "isotope_error",
+      "value": "",
+      "replacement": "-precursor_isotope_errors",
+      "removedIn": "1.21",
+      "reason": "renamed: apart from -search_isotope_errors",
+      "app": "rename:precursor_isotope_errors",
+      "oldDefault": "0"
+    },
+    {
+      "name": "min_filter_length",
+      "value": "",
+      "replacement": "-fasta_min_length",
+      "removedIn": "1.21",
+      "reason": "renamed: one pattern with -recon_min_length",
+      "app": "rename:fasta_min_length",
+      "oldDefault": "0"
+    },
+    {
+      "name": "species_min_len",
+      "value": "",
+      "replacement": "-species_min_length",
+      "removedIn": "1.21",
+      "reason": "renamed: one pattern with -recon_min_length",
+      "app": "rename:species_min_length",
+      "oldDefault": "0"
+    },
+    {
+      "name": "orientation",
+      "value": "",
+      "replacement": "-db_orientation",
+      "removedIn": "1.21",
+      "reason": "renamed: it applies to -fasta and -recon_fasta, apart from -species_orientation",
+      "app": "rename:db_orientation",
+      "oldDefault": "both"
+    },
+    {
+      "name": "tolerance_by_analyzer",
+      "value": "",
+      "replacement": "-uniform_tolerance (for off)",
+      "removedIn": "1.21",
+      "reason": "a flag since 1.21: the per-analyser tolerance is the default",
+      "app": "when:off:uniform_tolerance=true",
+      "oldDefault": "on"
+    },
+    {
+      "name": "subsume_tags",
+      "value": "",
+      "replacement": "-keep_subsumed_tags (for off)",
+      "removedIn": "1.21",
+      "reason": "a flag since 1.21: subsumed tags are left out by default",
+      "app": "when:off:keep_subsumed_tags=true",
+      "oldDefault": "on"
+    },
+    {
+      "name": "extension_da_stop",
+      "value": "on",
+      "replacement": "-extension_da_stop (a flag)",
+      "removedIn": "1.21",
+      "reason": "a flag since 1.21",
+      "app": "set:extension_da_stop=true",
+      "oldDefault": ""
+    },
+    {
+      "name": "extension_da_stop",
+      "value": "off",
+      "replacement": "nothing (off is the default)",
+      "removedIn": "1.21",
+      "reason": "a flag since 1.21",
+      "app": "drop",
+      "oldDefault": "off"
+    },
+    {
+      "name": "gap_groups",
+      "value": "on",
+      "replacement": "-gap_groups (a flag)",
+      "removedIn": "1.21",
+      "reason": "a flag since 1.21",
+      "app": "set:gap_groups=true",
+      "oldDefault": ""
+    },
+    {
+      "name": "gap_groups",
+      "value": "off",
+      "replacement": "nothing (off is the default)",
+      "removedIn": "1.21",
+      "reason": "a flag since 1.21",
+      "app": "drop",
+      "oldDefault": "off"
     }
   ],
   "presets": {

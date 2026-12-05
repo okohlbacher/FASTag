@@ -14,5 +14,5 @@
     "glyco_out": "/d/a.tags.glyco.tsv",
     "out_spectra": "/d/a.spectra.mzpeak"
   },
-  "command": ["/bin/FASTag", "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress"]
+  "command": ["/bin/FASTag", "-in", "/d/a.mzML", "-out", "/d/a.tags.tsv", "-progress_events"]
 }

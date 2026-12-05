@@ -70,7 +70,7 @@ const DEFAULT_MIN_PLACED = 8
 /// reaches the shortest tag placed: an
 /// explicit recon_min_length, else 8; never below FASTA_EXTENSION. With
 /// -fasta (the tag filter) every seed must also reach the filter's floor,
-/// min_filter_length when set, else 8 for a human-sized database: the CLI
+/// fasta_min_length when set, else 8 for a human-sized database: the CLI
 /// refuses the run otherwise (FASTag.cpp "Seed length ... reaches at most").
 /// Above the CLI's 12 the seed itself must grow (@p seed: the seed that
 /// would reach both at extension 12).
@@ -80,7 +80,7 @@ export function fastaExtension(params: Record<string, unknown>): { ext: number; 
   let need = Math.max(FASTA_EXTENSION, Math.ceil((target - seed) / 2))
   let reach = target
   if (given(params['fasta'])) {
-    const floor = positive(params['min_filter_length']) ?? DEFAULT_MIN_PLACED
+    const floor = positive(params['fasta_min_length']) ?? DEFAULT_MIN_PLACED
     need = Math.max(need, Math.ceil((floor - (shortestSeed(params) ?? seed)) / 2))
     reach = Math.max(reach, floor)
   }

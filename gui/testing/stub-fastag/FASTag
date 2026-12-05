@@ -124,7 +124,7 @@ if [ "${1:-}" = "-probe_input" ]; then
   exit 0
 fi
 
-in=""; out=""; reports=""; recon_out=""; delta_out=""; recon_id_out=""; species=0; glyco=0; species_out=""; glyco_out=""; ini=""; write_ini=""; dump=""; dumping=0
+in=""; out=""; reports=""; recon_out=""; delta_out=""; recon_id_out=""; species=0; glyco=0; species_out=""; glyco_out=""; params_out=""; ini=""; write_ini=""; dump=""; dumping=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -fasta_proteins)
@@ -146,6 +146,7 @@ while [ $# -gt 0 ]; do
     -recon_out) recon_out="$2"; shift 2 ;;
     -delta_out) delta_out="$2"; shift 2 ;;
     -recon_id_out) recon_id_out="$2"; shift 2 ;;
+    -params_out) params_out="$2"; shift 2 ;;
     -digest_out|-label_out|-massgap_out|-out_spectra)
       reports="$reports
 $2"; shift 2 ;;
@@ -278,6 +279,8 @@ if [ -n "${STUB_FAIL:-}" ]; then
 fi
 echo "FASTAG_PROGRESS done=$total total=$total" >&2
 echo "4 MS2 spectra, 1 tags"
+# -params_out is written at the end of a run that succeeded, as the real CLI does.
+[ -n "$params_out" ] && printf '<?xml version="1.0" encoding="ISO-8859-1"?>\n<PARAMETERS version="1.7.0"/>\n' > "$params_out"
 if [ -n "${STUB_ORPHAN:-}" ]; then
   if [ -n "${STUB_ORPHAN_DETACH:-}" ]; then
     perl -e 'setpgrp(0, 0); exec @ARGV' sleep "$STUB_ORPHAN" &

@@ -102,8 +102,9 @@ export interface IniImport {
 }
 
 /// Parameters the app sets itself on every run: an INI's value of them is
-/// neither taken nor worth a line (Export INI leaves progress out).
-const APP_SET = new Set(['progress', 'no_progress', 'log', 'debug', 'version', 'force', 'test', 'in', 'out'])
+/// neither taken nor worth a line (Export INI leaves progress_events and
+/// params_out out; -progress until 1.20).
+const APP_SET = new Set(['progress', 'progress_events', 'params_out', 'no_progress', 'log', 'debug', 'version', 'force', 'test', 'in', 'out'])
 
 /// The form's value of @p e for parameter @p name. A number the CLI writes
 /// in its own notation (8.0e-03) reads as the form writes it (0.008).

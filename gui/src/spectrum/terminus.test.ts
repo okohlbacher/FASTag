@@ -101,10 +101,10 @@ describe('terminus of a tag', () => {
     const precTol = (((M + 2 * PROTON) / 2) * 10 * 2) / 1e6
     expect(t(spectrum(b, M + fragTol + precTol * 0.8))).toBe('N+P,C+K')
     expect(t(spectrum(b, M + fragTol + precTol * 1.2))).toBe('N+P')
-    // A precursor one isotope high: only with -isotope_error 1.
+    // A precursor one isotope high: only with -precursor_isotope_errors 1.
     const iso = spectrum(b, M + C13)
     expect(t(iso)).toBe('N+P')
-    expect(token(terminusOf(tagOn(iso, 'b', b, [...'EPTIDE']), iso, RES, termContext({ isotope_error: ['0', '1'] }, RES)))).toBe('N+P,C+K')
+    expect(token(terminusOf(tagOn(iso, 'b', b, [...'EPTIDE']), iso, RES, termContext({ precursor_isotope_errors: ['0', '1'] }, RES)))).toBe('N+P,C+K')
     // Without a precursor the C side of a b tag is not known.
     expect(t(spectrum(b, null))).toBe('N+P')
   })
@@ -180,7 +180,7 @@ describe('terminus from the flanks, as the C++ tests', () => {
     expect(T('b', 1, 200, acetyl + R.A, 500, ppm, tac)).toBe('N+A')
     expect(T('b', 1, 200, 0, 500, ppm, tac)).toBe('N')
     expect(T('y', 1, 200, 500, R.K - 0.984016, ppm, termContext({ variable_modifications: ['Amidated (C-term)'] }, RES))).toBe('C+K')
-    const tiso = termContext({ isotope_error: [0, 1] }, RES)
+    const tiso = termContext({ precursor_isotope_errors: [0, 1] }, RES)
     expect(T('b', 1, 300, 500, C13, ppm)).toBe('')
     expect(T('b', 1, 300, 500, C13, ppm, tiso)).toBe('C')
     expect(T('b', 1, 300, C13, 500, ppm, tiso)).toBe('')

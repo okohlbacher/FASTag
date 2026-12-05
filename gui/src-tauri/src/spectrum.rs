@@ -68,7 +68,7 @@ pub struct SpectrumDump {
 /// reports and their settings, and subsampling (which could skip the very
 /// spectrum asked for). A dump drops them, beside every file-typed option.
 const NOT_FOR_A_DUMP: &[&str] = &["species", "glyco", "recon_", "massgap_", "digest_", "label_", "delta_", "subsample"];
-const NOT_FOR_A_DUMP_EXACT: &[&str] = &["stream", "log", "test", "progress", "no_progress", "dump_spectrum", "probe_input"];
+const NOT_FOR_A_DUMP_EXACT: &[&str] = &["stream", "log", "test", "progress_events", "no_progress", "dump_spectrum", "probe_input"];
 
 /// Whether a dump keeps the run's option @p name: not a file (TOPPBase
 /// checks every file option it reads, so a moved -taxdb or an unwritable
@@ -107,9 +107,9 @@ pub fn dump_args(input: &str, native_id: &str, params: Option<&Map<String, Value
     while i < built.len() {
         let a = built[i].as_str();
         match a {
-            "-progress" => i += 1,
+            "-progress_events" => i += 1,
             // An option and its value.
-            "-out" | "-dump_spectrum" | "-probe_input" => i += 2,
+            "-out" | "-dump_spectrum" | "-probe_input" | "-params_out" => i += 2,
             _ => {
                 args.push(built[i].clone());
                 i += 1;
@@ -405,7 +405,7 @@ mod tests {
         assert_eq!(&a[0..2], ["-in", abs("/data/run01.mzML").as_str()]);
         let t = has("-fragment_tolerance").expect("the run's tolerance");
         assert_eq!(a[t + 1], "0.3");
-        assert!(has("-out").is_none() && has("-progress").is_none(), "{a:?}");
+        assert!(has("-out").is_none() && has("-progress_events").is_none(), "{a:?}");
         // No file but -in, no species/glyco/report mode, no subsampling.
         for o in ["-digest_out", "-taxdb", "-species_out", "-species", "-species_rank", "-taxonomy_nodes", "-fasta", "-glyco", "-glyco_out", "-recon_out", "-subsample"] {
             assert!(has(o).is_none(), "{o} in {a:?}");

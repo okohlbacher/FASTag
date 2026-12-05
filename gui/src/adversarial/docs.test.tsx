@@ -173,10 +173,10 @@ describe('docs: RN 1.9.0 "a new input no longer overwrites the previous sample\'
 })
 
 describe('docs: code comments that promise the CLI will not reject a GUI value', () => {
-  it('orientation takes the manifest choices, with no overlay value the CLI rejects', () => {
-    const raw = (manifest.params as { name: string; choices?: string[] }[]).find((p) => p.name === 'orientation')
+  it('db_orientation (-orientation until 1.20) takes the manifest choices, with no overlay value the CLI rejects', () => {
+    const raw = (manifest.params as { name: string; choices?: string[] }[]).find((p) => p.name === 'db_orientation')
     expect(raw?.choices).toEqual(['both', 'forward'])
-    expect(PARAM_BY_NAME.get('orientation')?.choices).toEqual(['both', 'forward'])
+    expect(PARAM_BY_NAME.get('db_orientation')?.choices).toEqual(['both', 'forward'])
   })
   it('max_peaks 2000 is marked invalid and never sent', async () => {
     const mock = installMockBridge()
@@ -193,22 +193,22 @@ describe('docs: code comments that promise the CLI will not reject a GUI value',
     await click(runButton())
     expect(mock.runCalls).toHaveLength(0)
   })
-  it('the 41 advanced FASTag parameters (extension_da_stop of #151, alkylation_resolved_alias and alkylation_immonium_gate of the alkylation phase 2, recon_loc_neutral_loss of the F5 follow-ups, qc_read of 1.18, alkylation_alias_budget of wave 2026-12-02, label_format of 1.17 (experimental), 13 before 1.12, 9 from 1.13: alkylation_tags_out, complement_probe, ion_series_hybrid, -check_header_*, shortlist_protease, shortlist_specificity, digest_quality; 14 from 1.15.2: census_ids_exact, recon_sub_tolerance(_unit) and eleven of the mass-shift survey, delta_*; census_ids_accept and data_paths of 1.16; fragment_tolerance_itms of 1.15.5; census_mirror_check of 1.17; gap_groups (-gap_groups, opt-in); recon_loc_detail of F5; qc_psm_estimate of 1.18; qc_psm_estimate_v2 and qc_psm_calibration of wave 2026-12-02; params_out of 1.20.1; columns and subsume_tags are not advanced; the options removed in 1.21 are gone, 43 of them advanced (shortlist_defaults among them), and the three complement options are one, complement_window) are in the manifest', () => {
+  it('the 92 advanced FASTag parameters (1.21 re-tier; extension_da_stop of #151, alkylation_resolved_alias and alkylation_immonium_gate of the alkylation phase 2, recon_loc_neutral_loss of the F5 follow-ups, qc_read of 1.18, alkylation_alias_budget of wave 2026-12-02, label_format of 1.17 (experimental), 13 before 1.12, 9 from 1.13: alkylation_tags_out, complement_probe, ion_series_hybrid, -check_header_*, shortlist_protease, shortlist_specificity, digest_quality; 14 from 1.15.2: census_ids_exact, recon_sub_tolerance(_unit) and eleven of the mass-shift survey, delta_*; census_ids_accept and data_paths of 1.16; fragment_tolerance_itms of 1.15.5; census_mirror_check of 1.17; gap_groups (-gap_groups, opt-in); recon_loc_detail of F5; qc_psm_estimate of 1.18; qc_psm_estimate_v2 and qc_psm_calibration of wave 2026-12-02; params_out of 1.20.1; columns and subsume_tags are not advanced; the options removed in 1.21 are gone, 43 of them advanced (shortlist_defaults among them), and the three complement options are one, complement_window) are in the manifest', () => {
     const own = ['version', 'log', 'debug', 'no_progress', 'force', 'test']
     const adv = (manifest.params as { name: string; toppAdvanced: boolean }[]).filter((p) => p.toppAdvanced && !own.includes(p.name))
-    expect(adv.length).toBe(41)
+    // 1.21 re-tier: every option is advanced but the 32 a first run needs (TOPPBase's six aside).
+    expect(adv.length).toBe(92)
     expect(adv.map((p) => p.name)).toContain('extension_da_stop')
     expect(adv.map((p) => p.name)).toContain('alkylation_alias_budget')
-    for (const n of ['tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join', 'columns', 'subsume_tags']) expect(adv.map((p) => p.name)).not.toContain(n)
+    for (const n of ['tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join', 'columns', 'tag_length', 'species_out']) expect(adv.map((p) => p.name)).not.toContain(n)
     for (const n of ['census_ids_exact', 'census_ids_accept', 'census_mirror_check', 'data_paths', 'delta_loc_model', 'delta_spectra_out']) expect(adv.map((p) => p.name)).toContain(n)
     expect(adv.map((p) => p.name)).toContain('ion_series_hybrid')
     expect(adv.map((p) => p.name)).toContain('shortlist_protease')
     expect(adv.map((p) => p.name)).toContain('shortlist_specificity')
     expect(adv.map((p) => p.name)).toContain('digest_quality')
     expect(adv.map((p) => p.name)).toContain('qc_psm_calibration')
-    // The flag does not follow depth: complement_window is advanced, gap_penalty is not.
     expect(adv.map((p) => p.name)).toContain('complement_window')
-    expect(adv.map((p) => p.name)).not.toContain('gap_penalty')
+    expect(adv.map((p) => p.name)).toContain('keep_subsumed_tags')
     for (const r of manifest.removed.filter((r) => !r.value)) expect(adv.map((p) => p.name)).not.toContain(r.name)
   })
 })

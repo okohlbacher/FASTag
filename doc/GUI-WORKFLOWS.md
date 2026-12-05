@@ -134,11 +134,11 @@ so where they are offered):
 - The Instrument preset is matched by value: 20 ppm with b/y ions shows
   "Orbitrap/TOF HCD", not "custom" (Astral at 20 ppm has the same values:
   it shows as Astral when chosen, else as Orbitrap/TOF HCD).
-- While `tolerance_by_analyzer` is on (the default; Advanced › Fragment
+- Unless `uniform_tolerance` is on (it is off by default; Advanced › Fragment
   tolerance by analyser), ion-trap MS2 that the file marks as such is
   tagged at the ion-trap tolerance (`fragment_tolerance_itms`, 0.5 Da by
   default) whatever the preset; the preset's tolerance applies to every
-  other spectrum and to the placement and mass-shift reports. With it off,
+  other spectrum and to the placement and mass-shift reports. With it on,
   the preset's tolerance applies to every spectrum.
 - Custom shows the value and unit fields inline.
 - The tolerance preset is removed from the Run bar.
@@ -363,17 +363,17 @@ under "Other analyses" there.
 | Tagging (global) | `max_evalue` | E-value cutoff | Settings (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tagging (global) | `max_tags` | Tags per spectrum | Settings (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tag columns and files (W1) | `columns` | Extra columns | Settings (W1); Advanced (W2, W3, W4, W5, W6, W7) | W1 res_conf |
-| Tag columns and files (W1) | `subsume_tags` | Drop tags inside longer tags | Advanced (all) |  |
+| Tag columns and files (W1) | `keep_subsumed_tags` | Keep tags inside longer tags | Advanced (all) |  |
 | Tag columns and files (W1) | `usi_collection` | USI column (PRIDE accession) | output “USI column” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tag columns and files (W1) | `out_spectra` | Spectra with tags | output “Spectra with tags” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tagging, advanced (global) | `extension_da_stop` | Careful extension in Da | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
 | Tagging, advanced (global) | `gap_groups` | Keep equal-mass gap spellings together | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `gap_penalty` | Gap penalty | Advanced (all); needs Gaps |  |
-| Tagging, advanced (global) | `orientation` | Orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
+| Tagging, advanced (global) | `db_orientation` | Db orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
 | Tagging, advanced (global) | `isobaric_tolerance` | Isobaric tolerance | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
 | Keep only tags found in a database (global) | `fasta` | Filter database | Inputs, stands in for Protein database (W3, W5); Inputs, optional (W1, W3); Advanced (W2, W4, W6, W7) |  |
-| Keep only tags found in a database (global) | `min_filter_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
+| Keep only tags found in a database (global) | `fasta_min_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
 | Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report |  |
@@ -401,7 +401,7 @@ under "Other analyses" there.
 | Species (W4) | `species_out` | Species report | output “Species report” (W4, W7); Advanced (W1, W2, W3, W5, W6) | W4 auto, W7 auto |
 | Species (W4) | `species_rank` | Report rank | Settings (W4); Advanced (W1, W2, W3, W5, W6, W7); needs Species report |  |
 | Species (W4) | `species_call` | Presence call | Advanced (all); needs Species report |  |
-| Species, advanced (W4) | `species_min_len` | Shortest tag looked up | Advanced (all); needs Species report |  |
+| Species, advanced (W4) | `species_min_length` | Shortest tag looked up | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_use_gapped` | Count gapped tags | Advanced (all); needs Species report and Gaps |  |
 | Species, advanced (W4) | `species_deconvolve` | Subtract shared evidence | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_orientation` | Tag orientation | Advanced (all); needs Species report |  |
@@ -449,8 +449,8 @@ under "Other analyses" there.
 | Glycopeptides (W7) | `glyco_out` | Glycopeptide report | output “Glycopeptide report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 auto |
 | Glycopeptides (W7) | `glyco_min_fraction` | Minimum oxonium intensity | Advanced (all); needs Glycopeptide report |  |
 | Performance (global) | `threads` | Threads | Advanced (all) | W1 0, W2 0, W3 0, W4 0, W5 0, W6 0, W7 0 |
-| Fragment tolerance by analyser (global) | `tolerance_by_analyzer` | Tolerance by analyser | Advanced (all) |  |
-| Fragment tolerance by analyser (global) | `fragment_tolerance_itms` | Ion-trap fragment tolerance (Da) | Advanced (all); needs Tolerance by analyser on |  |
+| Fragment tolerance by analyser (global) | `uniform_tolerance` | One tolerance for every analyser | Advanced (all) |  |
+| Fragment tolerance by analyser (global) | `fragment_tolerance_itms` | Ion-trap fragment tolerance (Da) | Advanced (all) |  |
 | Peaks (global) | `no_deisotope` | Skip deisotoping | Advanced (all) |  |
 | Peaks (global) | `max_peaks` | Peaks kept | Advanced (all) |  |
 | Peaks (global) | `peaks_per_window` | Peaks per 100 Da | Advanced (all) |  |
@@ -460,7 +460,7 @@ under "Other analyses" there.
 | Charge and ions (global) | `unknown_charge` | Precursors without a charge | Advanced (all) |  |
 | Charge and ions (global) | `charge_min` | Lowest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
 | Charge and ions (global) | `charge_max` | Highest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
-| Charge and ions (global) | `isotope_error` | Precursor isotope error | Advanced (all) |  |
+| Charge and ions (global) | `precursor_isotope_errors` | Precursor isotope error | Advanced (all) |  |
 | Complement pairs (global) | `complement_window` | Complement window | Advanced (all) |  |
 | Modifications (global) | `variable_modifications` | Variable modifications | Settings (W5); Advanced (W1, W2, W3, W4, W6, W7) |  |
 | not in the form | `alkylation_alias_budget` | Alkylation alias budget | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
@@ -477,7 +477,7 @@ under "Other analyses" there.
 | not in the form | `params_out` | Params out | hidden: 1.20.1 option, not in the form (the app records each run in History) |  |
 | not in the form | `preset` | Preset | hidden: 1.21 option, not in the form: each workflow sends its preset's values itself (setup/tasks.ts) |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
-| not in the form | `progress` | Progress | hidden: forced on; the GUI consumes the progress stream |  |
+| not in the form | `progress_events` | Progress events | hidden: forced on; the GUI consumes the progress stream |  |
 | not in the form | `qc_merge` | Qc merge | hidden: command-line mode: combines mzQC files and tags nothing |  |
 | not in the form | `qc_merge_out` | Qc merge out | hidden: output of the command-line QC merge mode |  |
 | not in the form | `qc_merge_tsv` | Qc merge tsv | hidden: output of the command-line QC merge mode |  |

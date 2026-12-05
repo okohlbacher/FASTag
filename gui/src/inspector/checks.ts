@@ -446,7 +446,7 @@ export function preStartChecks(o: {
   const family = familyOf(facts)
   const preset = presetFor(family)
   const detected: Detected = { family, text: instrumentText(facts), preset, source: 'the input check' }
-  // The MS2's filter strings say ITMS and -tolerance_by_analyzer is on (the
+  // The MS2's filter strings say ITMS and -uniform_tolerance is off (the
   // CLI default): the run tags those spectra at -fragment_tolerance_itms
   // whatever the fragment tolerance (RunQC::factsOf reads the same filter
   // strings), so the tags are fine and nothing holds Run; only the reports
@@ -457,7 +457,7 @@ export function preStartChecks(o: {
     return v === '' ? String(PARAM_BY_NAME.get(n)?.default ?? '') : v
   }
   const byFilter = (facts.ms2FilterItms ?? 0) > (facts.ms2FilterFtms ?? 0)
-  const taggedByAnalyzer = byFilter && settingOf('tolerance_by_analyzer') !== 'off'
+  const taggedByAnalyzer = byFilter && values['uniform_tolerance'] !== true
   if (family === 'ion-trap' && unit === 'ppm' && taggedByAnalyzer) {
     const itmsTol = settingOf('fragment_tolerance_itms') || '0.5'
     checks.push({

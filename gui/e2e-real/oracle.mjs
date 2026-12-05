@@ -111,7 +111,7 @@ export function expectedViews(outputs) {
 /// An argv as the settings it gives the CLI (CLI-X-06: the GUI's run and the
 /// CLI case of its workflow must agree): option -> value, a switch as
 /// 'true', a list joined by '|'. Repeated options: the last wins, as on the
-/// CLI. Left out: -out, -threads, -progress and the GUI's -data_paths (they
+/// CLI. Left out: -out, -threads, -progress_events (-progress until 1.20), -params_out and the GUI's -data_paths (they
 /// legitimately differ), and every option at its CLI default (the GUI names
 /// some at their default, paramLayout ALWAYS_SENT). An option the manifest
 /// does not know is kept, marked '?', so a misspelt option differs. Output
@@ -127,7 +127,7 @@ export function normalizeArgv(argv, manifest, fileKey = (p) => p.replace(/^.*[\\
     const name = argv[i].slice(1)
     const vals = []
     while (i + 1 < argv.length && !flag(argv[i + 1])) vals.push(argv[++i])
-    if (['out', 'threads', 'progress', 'data_paths', 'no_progress', ...ignore].includes(name)) continue
+    if (['out', 'threads', 'progress', 'progress_events', 'params_out', 'data_paths', 'no_progress', ...ignore].includes(name)) continue
     const p = spec.get(name) ?? (name === 'in' ? { type: 'input-file', default: '' } : null)
     if (!p) {
       out[`?${name}`] = vals.join('|')

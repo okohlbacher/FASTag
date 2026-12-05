@@ -32,7 +32,7 @@ function rec(id: string, input: string, extra: Partial<RunRecord> = {}): RunReco
     input,
     outputs: [out],
     cwd: input.slice(0, input.lastIndexOf('/')),
-    argv: ['/mock/FASTag', '-in', input, '-out', out, '-progress'],
+    argv: ['/mock/FASTag', '-in', input, '-out', out, '-progress_events'],
     status: 'ok',
     exitCode: 0,
     message: null,

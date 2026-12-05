@@ -357,7 +357,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'Use a distant proteome, for example archaea for a human sample. Cannot be combined with species detection or with several tag lengths.'
     }
   },
-  orientation: {
+  db_orientation: {
     // Read by the fasta filter AND by reconciliation (FASTag.cpp: TagReconciler
     // takes the orientation, the proteome index the isobaric tolerance).
     section: 'Tagging, advanced',
@@ -379,7 +379,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: '0.04 Da is the default.'
     }
   },
-  min_filter_length: {
+  fasta_min_length: {
     section: 'Keep only tags found in a database',
     depends: [{ on: 'fasta', note: 'only affects matching against a sequence database' }],
     help: {
@@ -402,7 +402,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'genus is the default and the finest level the reference supports; species names are not reliable.'
     }
   },
-  species_min_len: {
+  species_min_length: {
     section: 'Species, advanced',
     depends: [SPECIES_OFF],
     help: {
@@ -629,12 +629,14 @@ export const PARAM_UI: Record<string, ParamUi> = {
       cliCovered: true
     }
   },
-  subsume_tags: {
+  // 1.21 (Q21): a flag; -subsume_tags off until 1.20.
+  keep_subsumed_tags: {
     section: 'Tag columns and files',
-    label: 'Drop tags inside longer tags',
+    label: 'Keep tags inside longer tags',
+    keywords: 'subsume_tags',
     help: {
-      text: 'Leave out of the tags table a tag whose peaks and residues all lie in a longer tag of the same spectrum, with the same fragment charge, ion series and precursor hypothesis, when the longer tag is at least as significant (its E-value is no higher). A longer tag with a worse E-value keeps the shorter one. Of two identical tags the one with the lower E-value stays. Only the tags table changes: the reports and placements still count every tag.',
-      tip: 'On by default. It drops rows only when tags of several lengths are made (Seed lengths, Extension). Off writes every tag.'
+      text: 'Write every tag to the tags table. Off (the default) leaves out a tag whose peaks and residues all lie in a longer tag of the same spectrum, with the same fragment charge, ion series and precursor hypothesis, when the longer tag is at least as significant (its E-value is no higher). A longer tag with a worse E-value keeps the shorter one. Of two identical tags the one with the lower E-value stays. Only the tags table changes: the reports and placements still count every tag.',
+      tip: 'Off by default. Tags inside longer tags occur only when tags of several lengths are made (Seed lengths, Extension).'
     }
   },
   usi_collection: {
@@ -691,7 +693,8 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Proteins listed per database hit. With a filter database the app asks for up to 3 proteins per tag, with the position of the tag in each, and shows them in the Tags and Spectrum tables.'
     }
   },
-  progress: {
+  // -progress until 1.20 (Q22).
+  progress_events: {
     hidden: 'forced on; the GUI consumes the progress stream',
     help: {
       text: 'The progress messages the progress bar reads. The app always turns them on.'
@@ -999,7 +1002,7 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Under Ion series “auto”: read hybrid EThcD/ETciD spectra as b/y ions (the default) or tag them twice, as b/y and as c/z ions, and merge the rows (“both”). Experimental; passed its held-out test (5 projects: +43 points of identified spectra with a correct tag, 1.6x CPU time).'
     }
   },
-  isotope_error: {
+  precursor_isotope_errors: {
     section: 'Charge and ions',
     help: {
       text: 'Also consider precursor masses lowered by one or more isotope spacings (1.00336 Da each), for precursors picked on the wrong isotope peak. Needs a fragment tolerance below 0.05 Da.'
@@ -1133,17 +1136,19 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Write the smaller FASTA and the search settings even when the protease of the run does not fit tryptic placement.'
     }
   },
-  tolerance_by_analyzer: {
+  // 1.21 (Q21): a flag; -tolerance_by_analyzer off until 1.20.
+  uniform_tolerance: {
     section: 'Fragment tolerance by analyser',
-    label: 'Tolerance by analyser',
+    label: 'One tolerance for every analyser',
+    keywords: 'tolerance_by_analyzer',
     help: {
-      text: 'Tags each MS2 spectrum with the tolerance of its analyser: ion-trap spectra with the ion-trap tolerance (0.5 Da) and a complement window measured on them, Orbitrap and TOF spectra with the fragment tolerance. Off tags every spectrum with the fragment tolerance, as before 1.15.5.'
+      text: 'Tags every MS2 spectrum with the fragment tolerance, ion-trap spectra included, as before 1.15.5. Off (the default) tags each spectrum with the tolerance of its analyser: ion-trap spectra with the ion-trap tolerance (0.5 Da) and a complement window measured on them, Orbitrap and TOF spectra with the fragment tolerance.'
     }
   },
   fragment_tolerance_itms: {
     section: 'Fragment tolerance by analyser',
     label: 'Ion-trap fragment tolerance (Da)',
-    depends: [{ on: 'tolerance_by_analyzer', when: { tolerance_by_analyzer: { is: ['on'] } }, say: 'Tolerance by analyser on', note: 'with it off every spectrum uses the fragment tolerance' }],
+    depends: [{ on: 'uniform_tolerance', replaced: true, say: 'One tolerance for every analyser off', note: 'with one tolerance for every analyser, every spectrum uses the fragment tolerance' }],
     help: {
       text: 'Fragment tolerance (Da) of ion-trap MS2 spectra when tolerances follow the analyser.'
     }

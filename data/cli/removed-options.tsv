@@ -126,6 +126,6 @@ orientation	-	-db_orientation	1.21	renamed: it applies to -fasta and -recon_fast
 tolerance_by_analyzer	-	-uniform_tolerance (for off)	1.21	a flag since 1.21: the per-analyser tolerance is the default	when:off:uniform_tolerance=true	on
 subsume_tags	-	-keep_subsumed_tags (for off)	1.21	a flag since 1.21: subsumed tags are left out by default	when:off:keep_subsumed_tags=true	on
 extension_da_stop	on	-extension_da_stop (a flag)	1.21	a flag since 1.21	set:extension_da_stop=true	-
-extension_da_stop	off	nothing (off is the default)	1.21	a flag since 1.21	drop	-
+extension_da_stop	off	nothing (off is the default)	1.21	a flag since 1.21	drop	off
 gap_groups	on	-gap_groups (a flag)	1.21	a flag since 1.21	set:gap_groups=true	-
-gap_groups	off	nothing (off is the default)	1.21	a flag since 1.21	drop	-
+gap_groups	off	nothing (off is the default)	1.21	a flag since 1.21	drop	off

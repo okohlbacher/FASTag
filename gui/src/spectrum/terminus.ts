@@ -16,7 +16,7 @@
 //   times its charge; the precursor's side, that plus the tolerance at the
 //   precursor m/z times the precursor charge (as complement pairs and
 //   sameAsOf take it), at each precursor isotope offset k x 1.0033548 Da of
-//   -isotope_error (the precursor mass lowered by k).
+//   -precursor_isotope_errors (the precursor mass lowered by k).
 // - Targets: 0, the fixed terminal modification of that side
 //   (-fixed_modifications "X (N-term)", "X (C-term)"), and each variable
 //   terminal one ("Acetyl (N-term)", "Acetyl (Protein N-term)"), one at a
@@ -52,7 +52,7 @@ export interface TermContext {
   // The fixed terminal modification of each side (0 without one).
   fixedN: number
   fixedC: number
-  // -isotope_error offsets.
+  // -precursor_isotope_errors offsets.
   isotopes: number[]
   // One residue: its label and mass.
   residues: { label: string; mass: number }[]
@@ -89,7 +89,7 @@ export function termContext(params: Record<string, unknown> | null | undefined, 
     else if (low === 'c-term' || low === 'protein c-term') c.push(d)
     else if (!/term/i.test(site)) for (const r of site.replace(/\s/g, '')) if (r in residues.masses) res.push({ label: `${r}[${m[1].trim()}]`, mass: residues.masses[r] + d })
   }
-  const iso = (list(params?.['isotope_error']) ?? ['0']).flatMap((x) => x.split(/[\s,]+/)).filter(Boolean).map(Number).filter((k) => Number.isInteger(k))
+  const iso = (list(params?.['precursor_isotope_errors']) ?? ['0']).flatMap((x) => x.split(/[\s,]+/)).filter(Boolean).map(Number).filter((k) => Number.isInteger(k))
   const uniq = (xs: number[]): number[] => [...new Set(xs)]
   return { n: uniq(n), c: uniq(c), fixedN, fixedC, isotopes: iso.length ? uniq(iso) : [0], residues: res }
 }

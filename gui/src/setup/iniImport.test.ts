@@ -64,7 +64,7 @@ describe('Import INI', () => {
     expect(r.values['tag_length']).toEqual(initialValues()['tag_length'])
     expect(r.invalid.map((i) => i.name).sort()).toEqual(['acquisition_check', 'census_score', 'extension', 'tag_length'])
     expect(r.unknown).toEqual(['label_discovery_min'])
-    // -progress is the app's own on every run: no line; -dump_spectrum is not a form setting.
+    // -progress_events is the app's own on every run: no line; -dump_spectrum is not a form setting.
     expect(r.notInForm).toEqual(['dump_spectrum'])
     r.invalid = r.invalid.filter((i) => i.name !== 'census_score')
     const rep = importReport('x.ini', r)

@@ -218,7 +218,7 @@ export const FAQ: FaqEntry[] = [
     ],
     fixes: [
       <>Raise <L to="param-extension">extension</L> or <L to="param-tag_length">tag length</L> so that tag length + 2 × extension reaches the length the reason names.</>,
-      <>Or set <L to="param-min_filter_length">minimum filter length</L> yourself, and accept more chance matches: read the chance table in the log (see <L to="results-fasta">Matching a sequence database</L>).</>
+      <>Or set <L to="param-fasta_min_length">minimum filter length</L> yourself, and accept more chance matches: read the chance table in the log (see <L to="results-fasta">Matching a sequence database</L>).</>
     ]
   },
   {
@@ -290,13 +290,13 @@ export const FAQ: FaqEntry[] = [
     question: 'The run wrote no tags, or very few',
     symptoms: <>The Tags tab says "The file has no tags", or shows far fewer tags than spectra.</>,
     causes: [
-      <>The <L to="gloss-tolerance">fragment tolerance</L> does not fit the instrument. A <L to="gloss-ppm">ppm</L> tolerance on ion-trap spectra finds almost nothing: on one ion-trap file, 20 ppm gave 3,007 tags and 0.3 Da gave 824,959. For an MGF file, or with {humanName('tolerance_by_analyzer')} off, the log can warn that no two peaks are closer than the tolerance allows; the absence of a warning does not confirm that the tolerance is correct.</>,
+      <>The <L to="gloss-tolerance">fragment tolerance</L> does not fit the instrument. A <L to="gloss-ppm">ppm</L> tolerance on ion-trap spectra finds almost nothing: on one ion-trap file, 20 ppm gave 3,007 tags and 0.3 Da gave 824,959. For an MGF file, or with {humanName('uniform_tolerance')} on, the log can warn that no two peaks are closer than the tolerance allows; the absence of a warning does not confirm that the tolerance is correct.</>,
       <>The MS2 spectra in an mzML file are profile data (raw curves, not peaks). They are tagged without centroiding, which finds fewer tags.</>,
       <>A sequence database is set: only tags that occur in it are written.</>,
       <>The <L to="gloss-e-value">E-value</L> cutoff (<C>max_evalue</C>) is low, or the file holds no MS2 spectra.</>
     ],
     fixes: [
-      <>Set the Instrument to the analyser that measured the MS2 spectra: 20 ppm for Orbitrap, Astral and TOF data, Ion trap CID 0.5 Da for an ion trap. While {humanName('tolerance_by_analyzer')} is on (the default, Advanced › {groupOf('tolerance_by_analyzer')}), ion-trap spectra that the file marks as such are tagged at the ion-trap tolerance (0.5 Da by default) regardless of the preset. See <L to="param-fragment_tolerance">Fragment tolerance</L>.</>,
+      <>Set the Instrument to the analyser that measured the MS2 spectra: 20 ppm for Orbitrap, Astral and TOF data, Ion trap CID 0.5 Da for an ion trap. Unless {humanName('uniform_tolerance')} is on (it is off by default, Advanced › {groupOf('uniform_tolerance')}), ion-trap spectra that the file marks as such are tagged at the ion-trap tolerance (0.5 Da by default) regardless of the preset. See <L to="param-fragment_tolerance">Fragment tolerance</L>.</>,
       <>Centroid profile spectra first (for example with OpenMS PeakPickerHiRes or msconvert), or convert the run to mzPeak, which FASTag centroids as it reads.</>,
       <>Run once without a sequence database to see how many tags there are in total.</>
     ]
@@ -306,7 +306,7 @@ export const FAQ: FaqEntry[] = [
     group: 'Few or no tags',
     question: 'The log warns "No two peaks anywhere in this file are closer than …"',
     symptoms: <>A warning in the log that names a distance between peaks and the fragment tolerance.</>,
-    causes: [<>The peaks of this file lie much further apart than the tolerance. That is what low-resolution (ion-trap) spectra look like when read with a high-resolution tolerance. FASTag gives this warning for an MGF file, which names no analyser, or when {humanName('tolerance_by_analyzer')} is off; otherwise ion-trap spectra that the file marks as such are tagged at their own tolerance (0.5 Da by default).</>],
+    causes: [<>The peaks of this file lie much further apart than the tolerance. That is what low-resolution (ion-trap) spectra look like when read with a high-resolution tolerance. FASTag gives this warning for an MGF file, which names no analyser, or when {humanName('uniform_tolerance')} is on; otherwise ion-trap spectra that the file marks as such are tagged at their own tolerance (0.5 Da by default).</>],
     fixes: [<>If the MS2 spectra come from an ion trap, choose the Instrument preset Ion trap CID 0.5 Da. The input checks may identify the instrument and suggest an Instrument preset. Confirm the analyser that measured MS2 before applying it: an instrument with more than one analyser does not always say which one was used.</>]
   },
   {

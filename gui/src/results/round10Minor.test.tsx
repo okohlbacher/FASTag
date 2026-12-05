@@ -110,7 +110,7 @@ describe('round 10 minor: Advanced density', () => {
     await click(within(line).getByRole('button', { name: 'Turn on Species report' }))
     const group = document.querySelector('[data-group="Species, advanced"]') as HTMLElement
     expect(group.tagName).toBe('DETAILS')
-    expect(document.getElementById('p-species_min_len')).not.toBeNull()
+    expect(document.getElementById('p-species_min_length')).not.toBeNull()
   })
 })
 

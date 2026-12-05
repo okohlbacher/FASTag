@@ -362,8 +362,8 @@ describe('Ecoli_MS2_small.mzML: the checks before and after the run agree', () =
 
   // FASTag 1.16.4's probe also counts the MS2 filter strings (ITMS / FTMS).
   // The real probe of the file the installed-app specs run (e2e-tauri,
-  // E2E_MZML): its ITMS MS2 are tagged at 0.5 Da by -tolerance_by_analyzer
-  // (on by default), so 20 ppm only warns and Run is not held.
+  // E2E_MZML): its ITMS MS2 are tagged at 0.5 Da by analyser (unless
+  // -uniform_tolerance, off by default), so 20 ppm only warns and Run is not held.
   it('1.16.4 probe: ITMS filter strings make it ion trap; tagged at 0.5 Da by analyzer, so a warning, not a red flag', () => {
     const r = pre(ecoliProbe1164)
     expect(r.detected).toMatchObject({ family: 'ion-trap', preset: 'iontrap-cid', text: 'LTQ Orbitrap XL' })
@@ -372,13 +372,13 @@ describe('Ecoli_MS2_small.mzML: the checks before and after the run agree', () =
     expect(r.checks[0].detail).toContain('FASTag tags them at 0.5 Da')
     expect(r.checks[0].fix).toEqual({ label: 'Use Ion trap CID 0.5 Da', instrument: 'iontrap-cid' })
     expect(r.checks.some((c) => c.level === 'flag' || c.level === 'block')).toBe(false)
-    expect(pre(ecoliProbe1164, { ...ppm, tolerance_by_analyzer: 'on', fragment_tolerance_itms: '0.6' }).checks[0].title).toBe(
+    expect(pre(ecoliProbe1164, { ...ppm, fragment_tolerance_itms: '0.6' }).checks[0].title).toBe(
       'Ion-trap MS2 with a 20 ppm tolerance: tagged at 0.6 Da'
     )
   })
 
-  it('1.16.4 probe, Tolerance by analyzer off: every MS2 at 20 ppm, the red flag', () => {
-    const r = pre(ecoliProbe1164, { ...ppm, tolerance_by_analyzer: 'off' })
+  it('1.16.4 probe, one tolerance for every analyser: every MS2 at 20 ppm, the red flag', () => {
+    const r = pre(ecoliProbe1164, { ...ppm, uniform_tolerance: true })
     expect(ids(r.checks)).toEqual(['flag:iontrap-ppm'])
     expect(r.checks[0].detail).toContain('the filter strings of 139 probed MS2 say ITMS')
   })
