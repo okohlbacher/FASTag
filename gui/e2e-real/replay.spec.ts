@@ -364,11 +364,20 @@ function resolveOutputs(call: { in: string; out: string; params: Record<string, 
   const out = abs(call.out)
   const stem = out.replace(/\.[^./]+$/, '')
   const o: Record<string, string> = { out }
-  for (const [n, t] of TYPE) if (t === 'output-file' && n !== 'out' && typeof call.params[n] === 'string' && String(call.params[n]).trim()) o[n] = abs(String(call.params[n]).trim())
+  // 1.21: auto is the path the CLI derives from -out; either census path brings the other (until 1.20 the switches did).
+  const derived: Record<string, string> = { species_out: '.species.tsv', glyco_out: '.glyco.tsv', census_out: '.census.tsv', census_summary_out: '.census_summary.tsv' }
+  for (const [n, t] of TYPE) {
+    const v = typeof call.params[n] === 'string' ? String(call.params[n]).trim() : ''
+    if (t !== 'output-file' || n === 'out' || !v) continue
+    o[n] = v === 'auto' && derived[n] ? `${stem}${derived[n]}` : abs(v)
+  }
+  const census = call.params['census'] === true || !!o.census_out || !!o.census_summary_out
   if (call.params['species'] === true && !o.species_out) o.species_out = `${stem}.species.tsv`
   if (call.params['glyco'] === true && !o.glyco_out) o.glyco_out = `${stem}.glyco.tsv`
-  if (call.params['census'] === true && !o.census_out) o.census_out = `${stem}.census.tsv`
-  if (call.params['census'] === true && !o.census_summary_out) o.census_summary_out = `${stem}.census_summary.tsv`
+  if (census && !o.census_out) o.census_out = `${stem}.census.tsv`
+  if (census && !o.census_summary_out) o.census_summary_out = `${stem}.census_summary.tsv`
+  // -params_out (1.21, Q28): the app's own file of every run, which no CLI case writes.
+  delete o.params_out
   return o
 }
 

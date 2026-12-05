@@ -39,7 +39,8 @@ fail() { echo "FAIL: $*" >&2; nfail=$((nfail + 1)); }
 die() { echo "FAIL: $*" >&2; exit 1; }
 
 # The table: "preset option value" (value: a space-separated list), in file order.
-awk -F'\t' '/^#/ || NF == 0 { next } !h { h = 1; next } { print $1 "\t" $2 "\t" $3 }' "$TSV" > "$TMP/rows.tsv"
+# (CRs dropped: a Windows checkout and Python's stdout there end lines with CRLF.)
+tr -d '\r' < "$TSV" | awk -F'\t' '/^#/ || NF == 0 { next } !h { h = 1; next } { print $1 "\t" $2 "\t" $3 }' > "$TMP/rows.tsv"
 [ -s "$TMP/rows.tsv" ] || die "no rows in $TSV"
 NAMES=$(cut -f1 "$TMP/rows.tsv" | awk '!s[$0]++')
 
@@ -82,6 +83,7 @@ for p, opt, val in rows:
     print("%s\t%s\t%s" % (p, opt, alt))
 sys.exit(bad)
 PYEOF
+tr -d '\r' < "$TMP/types.txt" > "$TMP/types.lf" && mv "$TMP/types.lf" "$TMP/types.txt"
 
 # ---- the runs
 IN="$FIX/Ecoli_MS2_small.mzML"
