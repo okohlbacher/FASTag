@@ -8,11 +8,15 @@
 // unknown name, a value the CLI would refuse, and a parameter the form does
 // not set (the app's own, or one removed from the CLI) are not taken, and
 // the report names each. Only values that differ from FASTag's defaults
-// count as imported: an INI of -write_ini lists every parameter.
+// count as imported: an INI of -write_ini lists every parameter. A name or
+// value removed from the CLI is mapped first (removedOptions.ts), and the
+// report says what became of it in one line.
 
 import type { ParamValue } from '../ParamField'
 import { PARAM_BY_NAME, RENDERED, humanName, invalidBecause } from '../paramLayout'
-import { normalizePreset, sameSetting, type StoredPreset } from './presetDiff'
+import { readPreset, sameSetting, type StoredPreset } from './presetDiff'
+import { mapRemoved, removedSummary, type RemovedChange } from './removedOptions'
+import { APP_VERSION } from '../releaseAssets'
 import manifest from '../params.generated.json'
 
 /// The defaults -write_ini writes, before the app's overrides (threads: the
@@ -85,6 +89,8 @@ export interface IniImport {
   out: string
   /// Not taken: no FASTag parameter of this app has the name.
   unknown: string[]
+  /// Removed from the CLI: renamed, replaced or dropped (removedOptions.ts).
+  removed: RemovedChange[]
   /// Not taken: a value the CLI would refuse, and why.
   invalid: { name: string; value: string; why: string }[]
   /// Not taken: a parameter the form does not set (the app's own, or not
@@ -128,13 +134,14 @@ export function iniToValues(p: IniParse, defaults: Record<string, ParamValue>): 
     input: '',
     out: '',
     unknown: [],
+    removed: [],
     invalid: [],
     notInForm: [],
     otherTool: p.tool && p.tool !== 'FASTag' ? p.tool : null,
     version: p.version
   }
   const rendered = new Set(RENDERED)
-  for (const e of p.entries) {
+  for (const e of mappedEntries(p.entries, r)) {
     if (e.name === 'in' || e.name === 'out') {
       // A list for one path (round 3): refused, said.
       if (Array.isArray(e.value)) {
@@ -174,6 +181,33 @@ export function iniToValues(p: IniParse, defaults: Record<string, ParamValue>): 
   return r
 }
 
+/// @p entries with the removed names and values mapped (removedOptions.ts),
+/// in their order; what changed goes to @p r.removed. A renamed or replaced
+/// option takes the place of the old one. Mapped whatever FASTag version the
+/// INI names: the CLI refuses a removed name in any INI.
+function mappedEntries(entries: IniEntry[], r: IniImport): IniEntry[] {
+  const saved: Record<string, string | string[]> = Object.fromEntries(entries.map((e) => [e.name, e.value]))
+  const m = mapRemoved(saved)
+  if (!m.changes.length) return entries
+  r.removed = m.changes
+  const asIni = (v: ParamValue | string | string[]): string | string[] => (typeof v === 'boolean' ? String(v) : v)
+  const added = new Set<string>()
+  const out: IniEntry[] = []
+  for (const e of entries) {
+    if (e.name in m.values) {
+      const v = m.values[e.name]
+      out.push(v === e.value ? e : { ...e, value: asIni(v) })
+      continue
+    }
+    const to = m.changes.find((c) => c.name === e.name)?.to
+    if (to && !(to in saved) && !added.has(to)) {
+      added.add(to)
+      out.push({ name: to, value: asIni(m.values[to]), type: '' })
+    }
+  }
+  return out
+}
+
 /// The report of an import, in words: one line of what was taken, then
 /// one per kind of what was not.
 export function importReport(file: string, r: IniImport): { taken: string; notTaken: string[] } {
@@ -181,6 +215,8 @@ export function importReport(file: string, r: IniImport): { taken: string; notTa
   const taken = `${file}: ${n === 0 ? 'every setting is at FASTag’s default' : `${n} ${n === 1 ? 'setting differs' : 'settings differ'} from FASTag’s defaults`}${r.input ? `; spectra ${r.input}` : ''}.`
   const notTaken: string[] = []
   if (r.otherTool) notTaken.push(`The file is for ${r.otherTool}, not FASTag: only the names FASTag knows were read.`)
+  const removed = removedSummary(r.removed)
+  if (removed) notTaken.push(removed)
   if (r.unknown.length) notTaken.push(`Not taken, unknown to this FASTag: ${r.unknown.join(', ')}.`)
   for (const x of r.invalid) notTaken.push(`Not taken: ${humanName(x.name)} “${x.value}” (${x.why}).`)
   if (r.notInForm.length) notTaken.push(`Not taken, not set in the app: ${r.notInForm.join(', ')}.`)
@@ -188,7 +224,9 @@ export function importReport(file: string, r: IniImport): { taken: string; notTa
 }
 
 /// The preset file Export preset… writes: its name, the app that wrote it,
-/// and the preset as the settings store keeps it (presetDiff.ts StoredPreset).
+/// and the preset as the settings store keeps it (presetDiff.ts StoredPreset),
+/// with the version of the app that wrote the file (its options are this
+/// app's: a preset is read with its removed options mapped).
 export interface PresetFile {
   fastagPreset: 1
   name: string
@@ -196,13 +234,14 @@ export interface PresetFile {
 }
 
 export function presetFileText(name: string, preset: StoredPreset): string {
-  const f: PresetFile = { fastagPreset: 1, name, preset }
+  const f: PresetFile = { fastagPreset: 1, name, preset: { ...preset, appVersion: APP_VERSION } }
   return `${JSON.stringify(f, null, 2)}\n`
 }
 
 /// A preset file read back: its name and preset, every value checked as an
-/// INI's is (unknown names and refused values are dropped and reported).
-export function parsePresetFile(text: string): { name: string; preset: StoredPreset; dropped: string[] } | { error: string } {
+/// INI's is (unknown names and refused values are dropped and reported), its
+/// removed options mapped first (@p removed: the line that says so, or '').
+export function parsePresetFile(text: string): { name: string; preset: StoredPreset; dropped: string[]; removed: string } | { error: string } {
   let raw: unknown
   try {
     raw = JSON.parse(text)
@@ -211,8 +250,9 @@ export function parsePresetFile(text: string): { name: string; preset: StoredPre
   }
   const o = raw as Partial<PresetFile> | null
   if (!o || typeof o !== 'object' || o.fastagPreset !== 1 || typeof o.name !== 'string' || !o.name.trim()) return { error: 'not a FASTag preset file' }
-  const p = normalizePreset(o.preset)
-  if (!p) return { error: 'the preset in the file cannot be read' }
+  const read = readPreset(o.preset)
+  if (!read) return { error: 'the preset in the file cannot be read' }
+  const p = read.preset
   // A workflow this app does not know is no FASTag defaults (round 2).
   const base = (o.preset as unknown as { base?: unknown }).base
   if (typeof base === 'string' && base !== 'defaults' && p.base !== base && p.base === 'defaults') return { error: `the preset is for a workflow this FASTag does not know (${base})` }
@@ -229,15 +269,21 @@ export function parsePresetFile(text: string): { name: string; preset: StoredPre
     if (t === 'int' || t === 'double') return typeof v === 'string' || typeof v === 'number'
     return typeof v === 'string'
   }
-  const dropped: string[] = Object.keys(given).filter((k) => !(k in p.diff))
+  // A removed option is said in the removed line, not dropped; the option
+  // it became is checked as the file gives the old one (a rename), or as
+  // the mapping set it.
+  const mapped = new Set(read.changes.map((c) => c.name))
+  const renamedFrom = new Map(read.changes.filter((c) => c.kind === 'renamed').map((c) => [c.to!, c.name]))
+  const asGiven = (k: string): unknown => (k in given ? given[k] : renamedFrom.has(k) ? given[renamedFrom.get(k)!] : p.diff[k])
+  const dropped: string[] = Object.keys(given).filter((k) => !(k in p.diff) && !mapped.has(k))
   const diff: Record<string, ParamValue> = {}
   for (const [k, v] of Object.entries(p.diff)) {
     const spec = PARAM_BY_NAME.get(k)
-    if (!spec || !RENDERED.includes(k) || !typed(k, given[k]) || invalidBecause(spec, v)) {
+    if (!spec || !RENDERED.includes(k) || !typed(k, asGiven(k)) || invalidBecause(spec, v)) {
       dropped.push(k)
       continue
     }
     diff[k] = v
   }
-  return { name: o.name.trim(), preset: { ...p, diff }, dropped }
+  return { name: o.name.trim(), preset: { ...p, diff }, dropped, removed: removedSummary(read.changes) }
 }

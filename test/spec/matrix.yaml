@@ -353,7 +353,7 @@ cases:
   - id: cli.m.profile
     covers: [CLI-IN-14]
     in: profile-ms2
-    args: [-pick_profile, auto]
+    args: [-pick_profile, "off"]
     outputs: {run.tags.tsv: {contract: tags}}
   - id: cli.m.probe
     covers: [CLI-M-11, CLI-OUT-33]
@@ -668,9 +668,8 @@ cases:
     covers: [CLI-X-20]
     tier: fast
     in: ecoli-mzml
-    args: [-res_conf, -extension, "3", -label_discovery_out, ld.tsv, -search_shifts_out, ss.tsv, -shift_expand_sites, -shift_site_min_count, "3", -shift_site_min_ions, "1", -shift_site_min_share, "0.5", -label_discovery_depth, "2", -label_discovery_max_flank, "2", -label_discovery_min_share, "0.1", -label_discovery_min_spectra, "2", -label_discovery_unimod_top, "2", -label_discovery_window_c, "2", -label_discovery_window_n, "2"]
-    expect: {absent: [ld.tsv, ss.tsv]}
-    same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
+    args: [-res_conf, -extension, "3", -label_discovery_out, ld.tsv, -search_shifts_out, ss.tsv, -ion_series, ax]
+    expect: {exit: 6, stderr: ['^Error: -label_discovery_out was removed in 1\.21 \(.*\); no replacement\.$', '^Error: -ion_series ax was removed in 1\.21 \(.*\); use -ion_series by\.$', '^Error: 3 options were removed'], absent: [ld.tsv, ss.tsv, run.tags.tsv]}
   - id: cli.x.version-stamp
     covers: [CLI-X-07]
     tier: fast
@@ -830,7 +829,7 @@ generators:
         decoy-affix: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -shortlist_background, "{fixture:ecoli-fasta}", -shortlist_out, run.shortlist.tsv, -fasta_out, run.reduced.fasta, -shortlist_decoy_affix, "REV_", "DECOY_", -tag_length, "4", -extension, "6", -shortlist_min_spectra, "1"], outputs: {run.shortlist.tsv: {contract: table, table: shortlist}}, covers: [CLI-P-shortlist-advanced]}
         progress: {args: [-progress], expect: {stderr: ['^FASTAG_PROGRESS done=139 total=139$']}, covers: [CLI-OUT-36]}
         species-advanced: {args: [-species, -species_min_len, "7", -species_min_margin, "0.1", -species_max_kmer_share, "0.5", -species_use_gapped, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}, covers: [CLI-P-species-advanced]}
-        mzpeak-memory: {in: mzpeak-small, args: [-mzpeak_read_memory, "64", -fragment_tolerance, "20", -fragment_tolerance_unit, ppm], covers: [CLI-IN-03]}
+        mzpeak-ppm: {in: mzpeak-small, args: [-fragment_tolerance, "20", -fragment_tolerance_unit, ppm], covers: [CLI-IN-03]}
 
 # ------------------------------------------------------------------ items
 # Every spec item of doc/TEST-SPEC.md, with the tests that cover it.

@@ -7,6 +7,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { installMockBridge } from '../testing/mockBridge'
+import { APP_VERSION } from '../releaseAssets'
 import { chooseTask, click, goTo, goToStep, key, openGroup, renderApp, renderColdApp, renderCharacterizeApp, runButton, showStep, fileButton } from '../testing/render'
 import { shellLine } from '../app/format'
 
@@ -541,7 +542,7 @@ describe('Setup: presets as diffs', () => {
     expect(screen.getByText(/Paths are not saved: fasta/)).toBeDefined()
     await change(screen.getByRole('textbox', { name: 'Preset name' }), 'Mine')
     await click(screen.getByRole('button', { name: 'Save' }))
-    expect(mock.settings.presets['Mine']).toEqual({ v: 2, base: 'builtin:characterize', diff: { tag_length: '4' } })
+    expect(mock.settings.presets['Mine']).toEqual({ v: 2, base: 'builtin:characterize', diff: { tag_length: '4' }, appVersion: APP_VERSION })
     // Applied on another input, it is the workflow plus the diff, beside that input.
     await chooseTask('Generate tags')
     await chooseFile(mock, '/data/run02.mzML')

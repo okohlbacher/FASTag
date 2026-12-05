@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 import ini from '../fixtures/ini/fastag-1.16.5-write_ini.ini?raw'
 import { importReport, iniToValues, parseIni, parsePresetFile, presetFileText } from './iniImport'
 import { initialValues } from './useSession'
+import { removedSummary } from './removedOptions'
+import { APP_VERSION } from '../releaseAssets'
 
 const item = (xml: string, name: string, value: string): string => xml.replace(new RegExp(`(<ITEM name="${name}" value=")[^"]*"`), `$1${value}"`)
 
@@ -18,6 +20,10 @@ describe('Import INI', () => {
     expect(p.entries.length).toBeGreaterThan(180)
     const r = iniToValues(p, initialValues())
     expect(r.unknown).toEqual([])
+    // The options 1.21 removed are not taken; at their old defaults they go without a word.
+    expect(r.removed.map((c) => c.name)).toContain('label_call_min_tags')
+    expect(removedSummary(r.removed)).toBe('')
+    expect(importReport('run01.ini', r).notTaken).toEqual([])
     expect(r.invalid).toEqual([])
     expect(r.notInForm).toEqual([])
     expect(r.changed).toEqual([])
@@ -49,6 +55,7 @@ describe('Import INI', () => {
     x = item(x, 'tmt_pseudo_filter', 'sometimes')
     x = item(x, 'progress', 'true')
     x = item(x, 'dump_spectrum', 'scan=1')
+    x = item(x, 'label_call_min_tags', '150')
     x = item(x, 'res_conf', 'ture')
     x = x.replace('<ITEM name="gaps"', '<ITEM name="label_discovery_min" value="3" type="int" /><ITEM name="gaps"')
     const r = iniToValues(parseIni(x), initialValues())
@@ -60,6 +67,7 @@ describe('Import INI', () => {
     r.invalid = r.invalid.filter((i) => i.name !== 'res_conf')
     const rep = importReport('x.ini', r)
     expect(rep.notTaken).toEqual([
+      removedSummary(r.removed),
       'Not taken, unknown to this FASTag: label_discovery_min.',
       'Not taken: Seed length “abc” (a whole number is required).',
       expect.stringMatching(/^Not taken: Extension “99” \(.+\)\.$/),
@@ -120,7 +128,7 @@ describe('preset files', () => {
   it('round-trip a preset, and drop names this FASTag does not know or values it refuses', () => {
     const text = presetFileText('Lab TMT', { v: 2, base: 'builtin:characterize', diff: { tag_length: '4', fixed_modifications: ['TMT6plex (K)'] } })
     const back = parsePresetFile(text)
-    expect(back).toEqual({ name: 'Lab TMT', preset: { v: 2, base: 'builtin:characterize', diff: { tag_length: '4', fixed_modifications: ['TMT6plex (K)'] } }, dropped: [] })
+    expect(back).toEqual({ name: 'Lab TMT', preset: { v: 2, base: 'builtin:characterize', diff: { tag_length: '4', fixed_modifications: ['TMT6plex (K)'] }, appVersion: APP_VERSION }, dropped: [], removed: '' })
     const odd = JSON.parse(text)
     odd.preset.diff = { ...odd.preset.diff, no_such: '1', extension: '99' }
     expect(parsePresetFile(JSON.stringify(odd))).toMatchObject({ dropped: ['no_such', 'extension'] })

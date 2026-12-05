@@ -20,7 +20,7 @@
 // -15.0347 for c/z-dot) do. Hybrid by+cz: see 1.13 item 10 below.
 //
 // a/x (1.13 backlog item 11: -ion_series ax, -ion_series_photo) was removed
-// in 1.14: it failed its held-out test. -ion_series ax is read as by.
+// in 1.14: it failed its held-out test (-ion_series ax is refused since 1.21).
 //
 // Hybrid EThcD/ETciD (1.13 backlog item 10, -ion_series_hybrid both): a
 // hybrid spectrum carries b/y and c/z-dot ions together, and no one ion pair
@@ -374,16 +374,15 @@ namespace FASTag::IonSeries
   };
   /// Default value of -ion_series.
   inline constexpr const char* MODE_DEFAULT = "by";
-  /// The valid strings: ax (1.13 item 11) was removed in 1.14 and stays
-  /// valid so that 1.13 command lines and INI files load; FASTag reads it as
-  /// the default (TOPPFASTag::REMOVED_VALUES).
-  inline constexpr const char* MODE_VALUES = "by,cz,auto,ax";
+  /// The valid strings. ax (1.13 item 11), removed in 1.14, is refused since 1.21
+  /// (data/cli/removed-options.tsv).
+  inline constexpr const char* MODE_VALUES = "by,cz,auto";
 
   /**
     @brief Parses an -ion_series value.
 
     @param[in] s Option value.
-    @return Cz for "cz", Auto for "auto", By for anything else (including the removed "ax").
+    @return Cz for "cz", Auto for "auto", By for anything else.
   */
   inline Mode modeFromString(std::string_view s)
   {

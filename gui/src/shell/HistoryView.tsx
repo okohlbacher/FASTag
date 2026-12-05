@@ -24,6 +24,7 @@ import PageHeader from './PageHeader'
 import EmptyState from './EmptyState'
 import RowMenu, { type RowMenuItem } from './RowMenu'
 import { NotStarted } from '../inspector/preRun'
+import { mapRemoved, removedSummary } from '../setup/removedOptions'
 
 /// Why a run failed, in the Batch view's words (m5): FASTag's refusal of
 /// raw DIA input exits 11 (inspector/checks.ts refusalOf).
@@ -102,8 +103,11 @@ export function recordOutputs(r: RunRecord, out: string): ResolvedOutputs {
 // What the note under the heading says after an action. Clipboard feedback
 // is kept apart (Copied), so a Copy command never drops the Undo of an
 // earlier Settings into form.
+// removed: what became of the removed options of a run of an older FASTag
+// (removedOptions.ts), one line; '' for none.
 type Note =
-  | { kind: 'settings'; input: string; undo: () => void }
+  | { kind: 'settings'; input: string; undo: () => void; removed: string }
+  | { kind: 'rerun'; input: string; removed: string }
   | { kind: 'deleted'; input: string }
   | { kind: 'error'; text: string; setup?: { r: RunRecord; out: string } }
   // A Re-run is being checked (decision 20: the checks of Setup's Run).
@@ -130,11 +134,14 @@ export interface HistoryViewProps {
   // Put a recorded run's input, output and parameters into the form;
   // returns the Undo.
   // @p workflow: the run's own (RunRecord.workflow), null for a record
-  // made before workflows were recorded.
-  onSettings(input: string, out: string, params: Record<string, unknown>, workflow?: string | null): () => void
+  // made before workflows were recorded; @p appVersion: the app that
+  // recorded it (RunRecord.appVersion), its removed options mapped.
+  onSettings(input: string, out: string, params: Record<string, unknown>, workflow?: string | null, appVersion?: string | null): () => void
   // Start the recorded run @p id again (useRun.rerun), checked as Setup's
   // Run is (decision 20). Rejects with why it did not start (NotStarted).
-  onRerun(id: string): Promise<unknown>
+  // @p onRemoved: the line on its removed options (history.rs rerun_params),
+  // when it has one, before it starts.
+  onRerun(id: string, onRemoved?: (line: string) => void): Promise<unknown>
   onGoSetup(): void
 }
 
@@ -247,8 +254,8 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
   }
 
   function settings(r: RunRecord, out: string): void {
-    const undo = p.onSettings(r.input, out, r.params ?? {}, r.workflow ?? null)
-    setNote({ kind: 'settings', input: r.input, undo })
+    const undo = p.onSettings(r.input, out, r.params ?? {}, r.workflow ?? null, r.appVersion ?? null)
+    setNote({ kind: 'settings', input: r.input, undo, removed: removedSummary(mapRemoved(r.params ?? {}, r.appVersion).changes) })
   }
 
   // Re-run, checked first (decision 20): while the checks read the files
@@ -256,7 +263,7 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
   // run's settings to open in Setup when Setup shows how to fix it.
   function rerun(r: RunRecord, out: string): void {
     setNote({ kind: 'checking', id: r.id, input: r.input })
-    p.onRerun(r.id).then(
+    p.onRerun(r.id, (removed) => setNote({ kind: 'rerun', input: r.input, removed })).then(
       () => setNoteOnly((n) => (n?.kind === 'checking' && n.id === r.id ? null : n)),
       (e: unknown) =>
         setNote({ kind: 'error', text: e instanceof Error ? e.message : String(e), ...(e instanceof NotStarted && e.inSetup ? { setup: { r, out } } : {}) })
@@ -295,7 +302,7 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
       <div className="history-note" role="status" aria-label="History">
         {note?.kind === 'settings' && (
           <>
-            The settings of {baseName(note.input)} are in the form.{' '}
+            The settings of {baseName(note.input)} are in the form.{note.removed && ` ${note.removed}`}{' '}
             <button
               type="button"
               className="link"
@@ -312,6 +319,7 @@ export default function HistoryView(p: HistoryViewProps): JSX.Element {
           </>
         )}
         {note?.kind === 'deleted' && <>The record of {baseName(note.input)} was deleted; its files were kept.</>}
+        {note?.kind === 'rerun' && <>Re-run of {baseName(note.input)}. {note.removed}</>}
         {note?.kind === 'error' && <span className="warn">{note.text}</span>}
         {note?.kind === 'error' && note.setup && (
           <>

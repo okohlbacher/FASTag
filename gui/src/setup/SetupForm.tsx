@@ -1750,6 +1750,15 @@ export default function SetupForm({
                 </div>
               </section>
             )}
+            {/* Settings of an older FASTag (a preset, the last-used values, a History run): what became of their removed options. */}
+            {session.removedNote && (
+              <p className="hint removed-note">
+                {session.removedNote}{' '}
+                <button type="button" className="link small" onClick={session.dismissRemoved}>
+                  Dismiss
+                </button>
+              </p>
+            )}
             </div>
             {/* The menu's Reveal output refused: say so, not swallow it. */}
             {revealErr && (

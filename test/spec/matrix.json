@@ -1333,7 +1333,7 @@
    "in": "profile-ms2",
    "args": [
     "-pick_profile",
-    "auto"
+    "off"
    ],
    "outputs": {
     "run.tags.tsv": {
@@ -2430,39 +2430,21 @@
     "ld.tsv",
     "-search_shifts_out",
     "ss.tsv",
-    "-shift_expand_sites",
-    "-shift_site_min_count",
-    "3",
-    "-shift_site_min_ions",
-    "1",
-    "-shift_site_min_share",
-    "0.5",
-    "-label_discovery_depth",
-    "2",
-    "-label_discovery_max_flank",
-    "2",
-    "-label_discovery_min_share",
-    "0.1",
-    "-label_discovery_min_spectra",
-    "2",
-    "-label_discovery_unimod_top",
-    "2",
-    "-label_discovery_window_c",
-    "2",
-    "-label_discovery_window_n",
-    "2"
+    "-ion_series",
+    "ax"
    ],
    "expect": {
+    "exit": 6,
+    "stderr": [
+     "^Error: -label_discovery_out was removed in 1\\.21 \\(.*\\); no replacement\\.$",
+     "^Error: -ion_series ax was removed in 1\\.21 \\(.*\\); use -ion_series by\\.$",
+     "^Error: 3 options were removed"
+    ],
     "absent": [
      "ld.tsv",
-     "ss.tsv"
+     "ss.tsv",
+     "run.tags.tsv"
     ]
-   },
-   "same_as": {
-    "case": "cli.w1.tags",
-    "files": {
-     "run.tags.tsv": "run.tags.tsv"
-    }
    }
   },
   {
@@ -3760,11 +3742,9 @@
        "CLI-P-species-advanced"
       ]
      },
-     "mzpeak-memory": {
+     "mzpeak-ppm": {
       "in": "mzpeak-small",
       "args": [
-       "-mzpeak_read_memory",
-       "64",
        "-fragment_tolerance",
        "20",
        "-fragment_tolerance_unit",

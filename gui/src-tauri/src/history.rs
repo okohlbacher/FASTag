@@ -108,6 +108,11 @@ pub struct RunRecord {
     /// no answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub input_check: Option<InputCheck>,
+    /// The app version that recorded the run (cli_version.rs APP_VERSION):
+    /// a Re-run maps the options a later FASTag removed (removed.rs).
+    /// Absent in records before 1.21.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app_version: Option<String>,
 }
 
 /// The input check's (-probe_input) count of the MS2 spectrum types of a
@@ -417,14 +422,20 @@ pub fn history_delete(app: AppHandle, id: String) -> Result<bool, String> {
 /// ({"in", "out", "params"}), so build_args gives the recorded argv again
 /// (fastag.rs a_rerun_starts_the_recorded_command_line). "out" is the -out
 /// of the recorded argv, which build_args made final (absolute beside the
-/// input). None for a record without its parameters (1.13) or its -out.
+/// input). The options a later FASTag removed are mapped (removed.rs; the
+/// CLI refuses them), and "removedNote" says what changed, when anything
+/// did. None for a record without its parameters (1.13) or its -out.
 pub fn rerun_params(rec: &RunRecord) -> Option<Value> {
-    let params = rec.params.clone()?;
+    let (params, changes) = crate::removed::map_removed(rec.params.as_ref()?, rec.app_version.as_deref(), &crate::removed::ROWS);
     let i = rec.argv.iter().skip(1).position(|a| a == "-out")? + 1;
     let out = rec.argv.get(i + 1)?;
     let mut call = serde_json::json!({ "in": rec.input, "out": out, "params": params });
     if let Some(w) = &rec.workflow {
         call["workflow"] = Value::String(w.clone());
+    }
+    let note = crate::removed::summary(&changes);
+    if !note.is_empty() {
+        call["removedNote"] = Value::String(note);
     }
     Some(call)
 }
@@ -463,6 +474,59 @@ mod tests {
         assert_eq!(rerun_params(&r).unwrap()["workflow"], "species");
     }
 
+    // Golden app settings (1.21 Q26, gui/src/setup/goldenSettings.test.ts):
+    // a History record as 1.16.10, 1.18.1 and 1.20.0 wrote it still reads;
+    // its Re-run sends no option the CLI removed, says which went in the
+    // line the renderer says for it, and build_args drops none of the rest.
+    #[test]
+    fn golden_records_rerun_without_the_removed_options() {
+        const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/settings");
+        let cases = [
+            ("1.16.10", "-ion_series ax, -label_call_min_tags, -mzpeak_read_memory"),
+            ("1.18.1", "-search_shifts, -shift_max_variable, -species_call explain"),
+            ("1.20.0", "-ion_series_photo, -label_discovery_out, -pick_profile auto, -pick_unknown_type"),
+        ];
+        for (v, names) in cases {
+            let text = std::fs::read_to_string(format!("{DIR}/history-{v}.jsonl")).unwrap();
+            let rec: RunRecord = serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{v}: {e}"));
+            assert_eq!(rec.app_version, None, "{v}");
+            let call = rerun_params(&rec).unwrap();
+            assert_eq!(call["removedNote"], format!("Settings from an older FASTag: dropped (removed in 1.21): {names}."), "{v}");
+            let params = call["params"].as_object().unwrap().clone();
+            let p: crate::fastag::RunParams = serde_json::from_value(call).unwrap();
+            let argv = crate::fastag::build_args(&p);
+            for row in crate::removed::ROWS.iter() {
+                let flag = format!("-{}", row.name);
+                let at = argv.iter().position(|a| *a == flag);
+                if row.value.is_empty() {
+                    assert!(at.is_none(), "{v}: {flag} in {argv:?}");
+                } else if let Some(i) = at {
+                    assert_ne!(argv.get(i + 1), Some(&row.value), "{v}: {flag} {}", row.value);
+                }
+            }
+            for (k, x) in &params {
+                assert!(crate::fastag::PARAM_TYPES.contains_key(k), "{v}: {k} is no option of the CLI");
+                if x != &Value::Bool(false) {
+                    assert!(argv.contains(&format!("-{k}")), "{v}: -{k} dropped from {argv:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_record_of_this_app_is_rerun_as_it_is() {
+        let mut r = rec("1-2", "a.tags.tsv", Status::Ok);
+        r.params = Some(serde_json::from_str(r#"{"tag_length":"5","ion_series":"ax"}"#).unwrap());
+        r.app_version = Some("1.21.0".into());
+        let call = rerun_params(&r).unwrap();
+        assert_eq!(call["params"]["ion_series"], "ax");
+        assert!(call.get("removedNote").is_none());
+        r.app_version = None;
+        let call = rerun_params(&r).unwrap();
+        assert!(call["params"].get("ion_series").is_none());
+        assert_eq!(call["removedNote"], "Settings from an older FASTag: dropped (removed in 1.21): -ion_series ax.");
+    }
+
     fn rec(id: &str, out: &str, status: Status) -> RunRecord {
         RunRecord {
             summary: Vec::new(),
@@ -484,6 +548,7 @@ mod tests {
             tags_identity: None,
             open_identities: Vec::new(),
             input_check: None,
+            app_version: None,
             batch: None,
         }
     }

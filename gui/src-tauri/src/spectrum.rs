@@ -95,6 +95,9 @@ pub fn dump_args(input: &str, native_id: &str, params: Option<&Map<String, Value
     }
     let mut rp = serde_json::json!({ "in": input, "out": "" });
     if let Some(p) = params {
+        // A run of an older FASTag (History): its removed options mapped as a Re-run maps them (1.21), or
+        // the CLI would stop with exit 6. Any row applies: a name of the table is unknown to this CLI.
+        let (p, _) = crate::removed::map_removed(p, None, &crate::removed::ROWS);
         rp["params"] = Value::Object(p.iter().filter(|(k, _)| kept_for_a_dump(k)).map(|(k, v)| (k.clone(), v.clone())).collect());
     }
     let rp: RunParams = serde_json::from_value(rp).map_err(|e| e.to_string())?;
@@ -500,5 +503,15 @@ mod tests {
         // unknown.err: the G1 CLI's stderr for an unknown ID (exit 6).
         let r = last_line(&fixture("unknown.err")).unwrap();
         assert!(r.starts_with("-dump_spectrum: no spectrum of '") && r.contains("scan=does-not-exist"), "{r}");
+    }
+
+    #[test]
+    fn dump_of_an_older_run_maps_its_removed_options() {
+        let mut p = Map::new();
+        p.insert("pick_profile".into(), Value::String("auto".into()));
+        p.insert("max_peaks".into(), Value::String("300".into()));
+        let a = dump_args(&abs("/d/run01.mzML"), "scan=1", Some(&p)).unwrap();
+        assert!(!a.iter().any(|x| x == "auto"), "{a:?}");
+        assert!(a.windows(2).any(|w| w[0] == "-max_peaks" && w[1] == "300"), "{a:?}");
     }
 }

@@ -109,14 +109,6 @@ export interface ParamUi {
   keywords?: string
 }
 
-/// FASTag 1.14 removed these options: they failed their held-out tests. The
-/// CLI still accepts each name, with a warning and no effect, so that saved
-/// command lines and INI files keep working; the form never offers them.
-const REMOVED_1_14 = 'removed in 1.14 (failed its held-out test); the command line accepts it with a warning, no effect'
-const REMOVED_1_14_HELP: ParamHelp = {
-  text: 'Removed in FASTag 1.14 because it failed its held-out test. It has no effect; it is kept so that old command lines and INI files still run.'
-}
-
 const SPECIES_OFF: Dependency = { on: 'species', note: 'species detection is off' }
 const GLYCO_OFF: Dependency = { on: 'glyco', note: 'oxonium flagging is off' }
 const RECON_OFF: Dependency = { on: 'recon_out', note: 'tags are placed only when the placements are written' }
@@ -972,12 +964,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'A mode that reads spectra one at a time from another program. It does not work from the app.'
     }
   },
-  mzpeak_read_memory: {
-    hidden: 'ignored by FASTag: mzPeak is read in file order without a decode cache',
-    help: {
-      text: 'Has no effect; kept so that old command lines still run.'
-    }
-  },
 
   // ---- Options added since 1.12, each in its workflow group
   acquisition_probe_spectra: {
@@ -1444,13 +1430,11 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
   ion_series: {
     section: 'Charge and ions',
-    // 1.14: ax (a/x ions) was removed; the CLI still accepts it and reads by.
     choices: ['by', 'cz', 'auto'],
     help: {
-      text: 'Read the spectra as b/y ions (the default), as c/z ions of ETD or ECD, or choose per spectrum from its activation (“auto”). The a/x reading (“ax”) was removed in 1.14: it failed its held-out test.'
+      text: 'Read the spectra as b/y ions (the default), as c/z ions of ETD or ECD, or choose per spectrum from its activation (“auto”).'
     }
   },
-  ion_series_photo: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
   ion_series_hybrid: {
     section: 'Charge and ions',
     depends: [{ on: 'ion_series', when: { ion_series: { is: ['auto'] } }, say: 'Ion series set to “auto”', note: 'only read when the ion series follows each spectrum\'s activation' }],
@@ -1467,13 +1451,11 @@ export const PARAM_UI: Record<string, ParamUi> = {
   },
   pick_profile: {
     section: 'Peaks',
-    // 1.14: auto (centroid mzML too) was removed; the CLI still accepts it and reads legacy.
     choices: ['legacy', 'off'],
     help: {
-      text: 'Centroid profile MS2 spectra before tagging. By default only mzPeak input is centroided (as in 1.11); off never centroids. Spectra that are already centroided are never picked again. The auto mode, which also centroided mzML, was removed in 1.14: it failed its held-out test.'
+      text: 'Centroid profile MS2 spectra before tagging. By default only mzPeak input is centroided (as in 1.11); off never centroids. Spectra that are already centroided are never picked again.'
     }
   },
-  pick_unknown_type: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
   data_paths: {
     hidden: 'capability check for the app; prints JSON and exits',
     help: {
@@ -1572,14 +1554,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'The unit of that precursor tolerance.'
     }
   },
-  search_shifts: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  search_shifts_out: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  shift_expand_sites: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  shift_max_offsets: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  shift_max_variable: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  shift_site_min_count: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  shift_site_min_ions: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  shift_site_min_share: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
   shortlist_background: {
     section: 'Shortlist',
     label: 'Background proteins',
@@ -1651,7 +1625,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       text: 'Let placements with one mismatched flank count for the shortlist. Only with trypsin: with another protease gapped placements are ignored.'
     }
   },
-  shortlist_exact_only: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
   shortlist_max_evalue: {
     section: 'Shortlist, advanced',
     depends: [SHORTLIST_READ],
@@ -1691,10 +1664,9 @@ export const PARAM_UI: Record<string, ParamUi> = {
     label: 'Presence call',
     experimental: true,
     depends: [SPECIES_OFF],
-    // 1.14: explain was removed; the CLI still accepts it and reads none.
     choices: ['none', 'decoy'],
     help: {
-      text: 'Call each taxon of the species report present, no call or not detected (experimental). Decoy compares its evidence with decoy tags; None only ranks the taxa. The explain call was removed in 1.14: it failed its held-out test.',
+      text: 'Call each taxon of the species report present, no call or not detected (experimental). Decoy compares its evidence with decoy tags; None only ranks the taxa.',
       tip: 'The decision settings are provisional. These calls and their decoy q-values are not calibrated error guarantees; not detected never proves biological absence.'
     }
   },
@@ -1727,7 +1699,6 @@ export const PARAM_UI: Record<string, ParamUi> = {
       tip: 'The optional decoy-based calls and decoy q-values remain experimental and uncalibrated.'
     }
   },
-  species_reagents: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
   species_pi0: {
     section: 'Species, advanced',
     depends: [SPECIES_OFF, CALL_OFF],
@@ -1740,18 +1711,5 @@ export const PARAM_UI: Record<string, ParamUi> = {
     help: {
       text: 'How a precursor whose charge the file does not give is tagged: as 2+ (the default, as before 1.12), at each possible charge, or at the charge its fragment pairs support best. A charge given in the file is never replaced (the experimental header charge check in both mode can add a second charge).'
     }
-  },
-
-  // ---- FASTag 1.13 experimental options
-  label_call_min_tags: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-
-  // ---- Not in the form: removed in 1.14 (see REMOVED_1_14)
-  label_discovery_out: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  label_discovery_depth: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  label_discovery_max_flank: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  label_discovery_min_share: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  label_discovery_min_spectra: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  label_discovery_unimod_top: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  label_discovery_window_c: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP },
-  label_discovery_window_n: { hidden: REMOVED_1_14, help: REMOVED_1_14_HELP }
+  }
 }

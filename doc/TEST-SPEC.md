@@ -281,7 +281,7 @@ one-at-a-time family (5.5) covers the options no other test sets.
 | CLI-X-15 | Pairwise report interactions (9 reports on/off) |
 | CLI-X-16 | Exhaustive workflow x spectra format (6 x 3) |
 | CLI-X-17 | GUI manifest equals the CLI's option list (params.generated.json vs -write_ini) |
-| CLI-X-20 | Options removed in 1.14 are accepted and change nothing (old command lines and INI files keep working) |
+| CLI-X-20 | Removed options and values (data/cli/removed-options.tsv) stop a run with exit 6 and an error that names the replacement, on the command line and in an INI file (1.21) |
 | CLI-X-19 | Run time stays bounded on the fixture for any option values the GUI allows (no cutoff, no cap) |
 | CLI-X-18 | Every CLI option is set to a non-default value by some test (computed; coverage.py lists the rest) |
 | CLI-X-24 | The tests that compare with a baseline release pass against the pinned one (1.18.1) and, at the legacy defaults, against 1.11.0 (#178) |

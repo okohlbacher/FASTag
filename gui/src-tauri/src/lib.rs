@@ -21,6 +21,7 @@ mod notify;
 mod outputs;
 mod progress;
 mod report;
+mod removed;
 mod reveal;
 mod sdrf;
 mod settings;

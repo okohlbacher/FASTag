@@ -5,7 +5,8 @@
 // (runJob.ts), and its log lines go to its log store (logStore.ts), not to
 // React state, so a Log batch re-renders only the drawer.
 
-import { LAST_WORKFLOW, runValues, taskById } from '../setup/tasks'
+import { LAST_APP_VERSION, LAST_WORKFLOW, runValues, taskById } from '../setup/tasks'
+import { APP_VERSION } from '../releaseAssets'
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dispatch, type SetStateAction } from 'react'
 import type { LogLine, ResolvedOutputs, RunRecord, RunResult, SpeciesReport, InputCheck } from '../types'
 import { recordOutputs } from '../shell/HistoryView'
@@ -428,10 +429,11 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // keeps (history.rs RunRecord.workflow): its results, and a Re-run's, are
   // shown as that workflow's, whatever the form shows by then.
   // The last-used values with the workflow they ran in (useSession
-  // applyLastUsed puts that workflow back with them).
+  // applyLastUsed puts that workflow back with them) and the app version
+  // that saved them (a later one maps what it removed, removedOptions.ts).
   const lastOf = (v: Record<string, unknown>): Record<string, unknown> => {
     const wf = hooks.workflow?.()
-    return wf ? { ...v, [LAST_WORKFLOW]: wf } : v
+    return { ...v, ...(wf ? { [LAST_WORKFLOW]: wf } : {}), [LAST_APP_VERSION]: APP_VERSION }
   }
   const withWorkflow = (call: Record<string, unknown>): Record<string, unknown> => {
     const wf = hooks.workflow?.()
@@ -805,7 +807,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   // Its red flags and D-03, and the outputs it would replace, are asked
   // again in the run question; no answer of the run it repeats is reused.
   // Then Results. False only when the question was answered Don't run.
-  async function rerun(id: string): Promise<boolean> {
+  // A run of an older FASTag comes with its removed options mapped
+  // (history.rs rerun_params): @p onRemoved gets the line that says what
+  // changed, as it starts.
+  async function rerun(id: string, onRemoved?: (line: string) => void): Promise<boolean> {
     if (running || batchRunning || checking.current || asking.current)
       throw new NotStarted('Not started: another run is starting, running or being checked. Re-run it once that is done.', false)
     // Held from the first await: a Run, a batch or another Re-run waits.
@@ -818,8 +823,11 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       let outFile: string
       let verdict: Awaited<ReturnType<typeof preRunChecks>>
       let stamps: Record<string, string>
+      let removed = ''
       try {
-        call = await window.fastag.historyRerun(id)
+        const { removedNote, ...rest } = await window.fastag.historyRerun(id)
+        call = rest
+        if (typeof removedNote === 'string') removed = removedNote
         inFile = typeof call.in === 'string' ? call.in : ''
         outFile = typeof call.out === 'string' ? call.out : ''
         if (!inFile || !outFile) throw new NotStarted('Not started: this record names no input or no tags file.', false)
@@ -861,7 +869,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
           if (queued(inFile)) return queuedRefusal(inFile)
           return null
         },
-        onLaunch: () => setRerunChecking(false)
+        onLaunch: () => {
+          setRerunChecking(false)
+          if (removed) onRemoved?.(removed)
+        }
       })
     } finally {
       setRerunChecking(false)

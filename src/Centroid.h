@@ -8,7 +8,7 @@
 //   off     nothing, mzPeak included (for experts).
 //
 // auto (every PROFILE MS2 on mzML and mzPeak) and -pick_unknown_type failed
-// their held-out test and were removed in 1.14; auto is read as legacy.
+// their held-out test and were removed in 1.14 (refused since 1.21).
 // A CENTROID or UNKNOWN-typed spectrum is never picked.
 //
 // -out_spectra exports the spectra as they were tagged: mzPeak picked under
@@ -57,10 +57,8 @@ namespace FASTag
     };
     /// @brief The default -pick_profile value.
     inline constexpr const char* MODE_DEFAULT = "legacy";
-    /// @brief The valid -pick_profile values.
-    ///
-    /// auto stays valid (1.14: removed, read as legacy; FASTag.cpp REMOVED_VALUES).
-    inline constexpr const char* MODE_VALUES = "legacy,auto,off";
+    /// @brief The valid -pick_profile values (auto, removed in 1.14, is refused since 1.21: data/cli/removed-options.tsv).
+    inline constexpr const char* MODE_VALUES = "legacy,off";
 
     /**
       @brief The reader a spectrum comes from.

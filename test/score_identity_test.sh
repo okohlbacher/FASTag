@@ -68,7 +68,7 @@ LABELS=""
 fail_now() { echo "FAIL: $*" >&2; rc=1; }
 run() { # label input "cases" "common"
   # scoring scope: no -qc_out report (its instrument fields come from OpenMS).
-  [ "$SCOPE" = scoring ] && set -- "$1" "$2" "$3" "$(printf '%s' "$4" | sed 's/ *-qc_out qc\.tsv//')"
+  [ "$SCOPE" = scoring ] && set -- "$1" "$2" "$3" "$(printf '%s' "$4" | sed 's/ *-qc_out [^ ]*//')"
   LABELS="$LABELS $1"
   [ -f "$2" ] || { fail_now "$1: input $2 missing"; return; }
   bash "$H" --full-precision --label "$1" --in "$2" --cases "$3" --common "$4" --threads "1 8" \
@@ -92,6 +92,23 @@ run tmt-on         "$ITMS"  plain "-tmt_pseudo_filter on -tmt_reporter_filter"
 run ppm-tmt-auto   "$HIRES" plain "-tmt_pseudo_filter auto"
 run da-alk         "$ITMS"  plain "$DA -alkylation_out alk.tsv"
 run da-nocut-alk   "$ITMS"  plain "$DA -max_evalue 0 -alkylation_out alk.tsv"
+# 1.21 CI gate: the defaults, and each app workflow's argument set (the gui_ref cases of test/spec/matrix.json,
+# which gui/e2e-real/oracle.mjs holds to what the app's build_args sends) are defaults too: the extension_da_stop
+# regression of 1.20.0 emptied the app's Species report while the CLI's defaults were unchanged. The species
+# workflows read a fixture index (-taxdb, built here as baseline_identity_test builds it) and the repository's
+# taxonomy dump, the same files for both binaries, instead of the bundled index.
+APPTAX="$TMP/apptax"; mkdir -p "$APPTAX/prot"
+cp "$FIX/Ecoli_MS2_small.fasta" "$APPTAX/prot/562.fasta"
+"$BT" "$APPTAX/prot" "$APPTAX/fixture.taxdb" 7 > "$APPTAX/buildtaxdb.log" 2>&1 || { cat "$APPTAX/buildtaxdb.log" >&2; fail_now "buildtaxdb for the app workflows"; }
+run app-defaults "$ITMS" plain ""
+"$PY" "$SRC/test/workflow_cases.py" "$SRC" "$APPTAX/fixture.taxdb" > "$TMP/appcases.tsv" || fail_now "the gui_ref cases of test/spec/matrix.json"
+napp=0
+while IFS=$'\t' read -r ref inp args; do
+  [ -n "$ref" ] || continue
+  napp=$((napp + 1))
+  run "app-$ref" "$inp" plain "$args"
+done < "$TMP/appcases.tsv"
+[ "$napp" = 7 ] || fail_now "expected the 7 app workflows in test/spec/matrix.json, found $napp"
 # Real files, when given (not in the repository): a hybrid EThcD run for the -ion_series auto two-pass
 # (multiplicity 2), and an Orbitrap run at 20 ppm.
 if [ "$SCOPE" = scoring ] && [ -n "${FASTAG_SCORE_HYBRID_IN:-}${FASTAG_SCORE_ORBITRAP_IN:-}" ]; then

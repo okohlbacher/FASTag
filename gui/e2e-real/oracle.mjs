@@ -75,10 +75,8 @@ export const PENDING_DECISIONS = { speciesDisplay: false, noDatabaseFromRanking:
 /// The CLI species call's cutoff, the one display rule of decision 1.
 export const SPECIES_DISPLAY_MIN = 200
 
-/// Output options that write nothing (removed from the CLI).
+/// Output options a run of the app writes nothing to.
 export const NOT_WRITTEN = {
-  label_discovery_out: 'removed in 1.14, no effect',
-  search_shifts_out: 'removed in 1.14, no effect',
   // -qc_merge is a command-line mode that tags nothing; the app never runs it (hidden, paramUi.ts).
   qc_merge_out: 'written only by the command-line -qc_merge mode, which the app does not run',
   qc_merge_tsv: 'written only by the command-line -qc_merge mode, which the app does not run',

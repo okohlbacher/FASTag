@@ -11,7 +11,7 @@ import { rebaseOutputs } from '../app/paths'
 import DigestPanel from '../DigestPanel'
 import SpeciesPanel from '../SpeciesPanel'
 import { parseReport } from '../digestReport'
-import { PARAM_BY_NAME, RENDERED, hiddenReason } from '../paramLayout'
+import { PARAM_BY_NAME, RENDERED } from '../paramLayout'
 import manifest from '../params.generated.json'
 import { installMockBridge } from '../testing/mockBridge'
 import { click, goTo, openGroup, pickSingle, renderApp, runButton } from '../testing/render'
@@ -193,20 +193,16 @@ describe('docs: code comments that promise the CLI will not reject a GUI value',
     await click(runButton())
     expect(mock.runCalls).toHaveLength(0)
   })
-  it('the 108 advanced FASTag parameters (extension_da_stop of #151, alkylation_resolved_alias and alkylation_immonium_gate of the alkylation phase 2, recon_loc_neutral_loss of the F5 follow-ups, qc_read of 1.18, alkylation_alias_budget of wave 2026-12-02, label_format of 1.17 (experimental), 14 before 1.12, 8 of label discovery (removed in 1.14, all advanced since), search_shifts and search_shifts_out (removed in 1.14, advanced since), shortlist_exact_only (removed in 1.14, advanced since), 12 from 1.13: alkylation_tags_out, complement_probe, ion_series_photo, ion_series_hybrid, label_call_min_tags, -check_header_*, shortlist_protease, shortlist_specificity, digest_quality, species_reagents; 14 from 1.15.2: census_ids_exact, recon_sub_tolerance(_unit) and eleven of the mass-shift survey, delta_*; census_ids_accept and data_paths of 1.16; shortlist_defaults of 1.15.4; fragment_tolerance_itms of 1.15.5; census_mirror_check of 1.17; gap_groups (-gap_groups, opt-in); recon_loc_detail of F5; qc_psm_estimate of 1.18; qc_psm_estimate_v2 and qc_psm_calibration of wave 2026-12-02; params_out of 1.20.1; terminus and subsume_tags of 1.16 are not advanced) are in the manifest, and the ignored mzpeak_read_memory is hidden', () => {
+  it('the 86 advanced FASTag parameters (extension_da_stop of #151, alkylation_resolved_alias and alkylation_immonium_gate of the alkylation phase 2, recon_loc_neutral_loss of the F5 follow-ups, qc_read of 1.18, alkylation_alias_budget of wave 2026-12-02, label_format of 1.17 (experimental), 13 before 1.12, 9 from 1.13: alkylation_tags_out, complement_probe, ion_series_hybrid, -check_header_*, shortlist_protease, shortlist_specificity, digest_quality; 14 from 1.15.2: census_ids_exact, recon_sub_tolerance(_unit) and eleven of the mass-shift survey, delta_*; census_ids_accept and data_paths of 1.16; shortlist_defaults of 1.15.4; fragment_tolerance_itms of 1.15.5; census_mirror_check of 1.17; gap_groups (-gap_groups, opt-in); recon_loc_detail of F5; qc_psm_estimate of 1.18; qc_psm_estimate_v2 and qc_psm_calibration of wave 2026-12-02; params_out of 1.20.1; terminus and subsume_tags of 1.16 are not advanced; the 22 options removed in 1.21 are gone) are in the manifest', () => {
     const own = ['version', 'log', 'debug', 'no_progress', 'force', 'test']
     const adv = (manifest.params as { name: string; toppAdvanced: boolean }[]).filter((p) => p.toppAdvanced && !own.includes(p.name))
-    expect(adv.length).toBe(108)
+    expect(adv.length).toBe(86)
     expect(adv.map((p) => p.name)).toContain('extension_da_stop')
     expect(adv.map((p) => p.name)).toContain('alkylation_alias_budget')
     expect(adv.map((p) => p.name)).toContain('label_format')
     for (const n of ['tag_graph_out', 'resolve_score', 'resolve_threshold', 'resolve_max_evalue', 'resolve_join', 'terminus', 'subsume_tags']) expect(adv.map((p) => p.name)).not.toContain(n)
     for (const n of ['census_ids_exact', 'census_ids_accept', 'census_mirror_check', 'data_paths', 'recon_sub_tolerance', 'delta_loc_model', 'delta_spectra_out']) expect(adv.map((p) => p.name)).toContain(n)
-    expect(adv.map((p) => p.name)).toContain('shortlist_exact_only')
-    expect(adv.map((p) => p.name)).toContain('species_reagents')
-    expect(adv.map((p) => p.name)).toContain('ion_series_photo')
     expect(adv.map((p) => p.name)).toContain('ion_series_hybrid')
-    expect(adv.map((p) => p.name)).toContain('label_call_min_tags')
     expect(adv.map((p) => p.name)).toContain('complement_probe')
     expect(adv.map((p) => p.name)).toContain('shortlist_protease')
     expect(adv.map((p) => p.name)).toContain('shortlist_specificity')
@@ -215,7 +211,6 @@ describe('docs: code comments that promise the CLI will not reject a GUI value',
     // The flag does not follow depth: massgap_window is advanced, gap_penalty is not.
     expect(adv.map((p) => p.name)).toContain('massgap_window')
     expect(adv.map((p) => p.name)).not.toContain('gap_penalty')
-    expect(hiddenReason('mzpeak_read_memory')).toBeDefined()
-    expect(RENDERED).not.toContain('mzpeak_read_memory')
+    for (const r of manifest.removed.filter((r) => !r.value)) expect(adv.map((p) => p.name)).not.toContain(r.name)
   })
 })

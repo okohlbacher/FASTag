@@ -156,9 +156,21 @@ endif()
 # ---- 1.12 G: executable sources ----
 # G1: -probe_input and -dump_spectrum, which read through the readers below.
 set(FASTAG_EXE_SOURCES_G src/InputProbe.cpp)
+# 1.21: the removed option names and values (data/cli/removed-options.tsv, one
+# declaration for the CLI, the app and the CHANGELOG), compiled in.
+set(FASTAG_GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${FASTAG_GENERATED_DIR}")
+add_custom_command(
+  OUTPUT "${FASTAG_GENERATED_DIR}/RemovedOptionsTable.inc"
+  COMMAND "${CMAKE_COMMAND}" -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/data/cli/removed-options.tsv
+          -DDST=${FASTAG_GENERATED_DIR}/RemovedOptionsTable.inc -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-lines.cmake
+  DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/data/cli/removed-options.tsv" "${CMAKE_CURRENT_SOURCE_DIR}/cmake/embed-lines.cmake"
+  COMMENT "Embedding data/cli/removed-options.tsv")
 add_executable(FASTag src/FASTag.cpp src/FASTagOptions.cpp src/FASTagReports.cpp src/FASTagModes.cpp src/FASTagSpecies.cpp
                src/IndexedMzMLReader.cpp src/MzMLDirectDecoder.cpp src/MgfReader.cpp src/MzPeakStream.cpp
-               src/AcquisitionProbe.cpp src/MzPeakEmbed.cpp ${FASTAG_EXE_SOURCES_G})
+               src/AcquisitionProbe.cpp src/MzPeakEmbed.cpp src/RemovedOptions.cpp
+               "${FASTAG_GENERATED_DIR}/RemovedOptionsTable.inc" ${FASTAG_EXE_SOURCES_G})
+target_include_directories(FASTag PRIVATE "${FASTAG_GENERATED_DIR}")
 
 # mimalloc on Windows, with redirection of the C runtime heap.
 #
@@ -755,6 +767,24 @@ if(FASTAG_BUILD_TESTS)
            COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/score_identity_test.sh $<TARGET_FILE:FASTag>
                    $<TARGET_FILE:buildtaxdb> ${CMAKE_CURRENT_SOURCE_DIR})
   set_tests_properties(score_identity_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.21: removed option names and values (data/cli/removed-options.tsv) stop a run with exit 6 and a message
+  # naming the replacement, on the command line and in an -ini file; the table, the CHANGELOG and the build agree.
+  add_test(NAME removed_options_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/removed_options_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(removed_options_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.21 CI gate: the -write_ini of every minor release 1.11-1.20 and the 1.20.0 CTD load, or stop with the
+  # pointing errors only; this build's own INI and CTD round-trip as -ini.
+  add_test(NAME golden_ini_cli_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/golden_ini_cli_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(golden_ini_cli_test PROPERTIES SKIP_RETURN_CODE 77)
+  # 1.21 CI gate: every CTD difference against the pinned release is declared (removed-options.tsv or the
+  # CHANGELOG); SKIPs without a baseline (FASTAG_SCORE_BASELINE_BIN).
+  add_test(NAME ctd_diff_test
+           COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/test/ctd_diff_test.sh $<TARGET_FILE:FASTag>
+                   ${CMAKE_CURRENT_SOURCE_DIR})
+  set_tests_properties(ctd_diff_test PROPERTIES SKIP_RETURN_CODE 77)
   # The harness's interface rule: new options may add whole option blocks to
   # --help, --helphelp, the CTD and the INI; nothing existing may change.
   add_test(NAME baseline_iface_added_test

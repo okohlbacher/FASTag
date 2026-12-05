@@ -28,6 +28,8 @@ __pycache__/
 # ...and the gate reference sets' run tables (gate.sh --refs writes cases.tsv, results.tsv)
 !tools/gate-1.12/refs-*/*.tsv
 !data/alkylation/proteomes.tsv
+# 1.21: the removed option names and the -preset table (one declaration for the CLI, the app and the CHANGELOG)
+!data/cli/*.tsv
 # Compact, frozen TMT filter benchmark summaries (raw spectra/tags stay external).
 !bench/results/tmt-pseudo-2026-11-11/summary.tsv
 !bench/results/tmt-pseudo-2026-11-11/paired_changes.tsv

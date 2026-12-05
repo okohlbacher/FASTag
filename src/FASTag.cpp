@@ -7,6 +7,7 @@
 // --------------------------------------------------------------------------
 
 #include "FASTagTool.h"
+#include "RemovedOptions.h"
 #include "Terminus.h"
 #include "SilacPairs.h"
 
@@ -293,32 +294,77 @@ std::string taxonomyDir_()
 */
 //-------------------------------------------------------------------------
 
+bool TOPPFASTag::frozenProvenanceValue_(const std::string& name, DataValue& value) const
+{
+  // 1.21: options of the frozen list that are no longer registered, with the
+  // value 1.20 wrote for them (each was without effect or is now fixed).
+  if (name == "mzpeak_read_memory") { value = DataValue(0); return true; }
+  return false;
+}
+
 DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
 {
-  DataProcessing p = getProcessingInfo_(DataProcessing::FILTERING);
+  // Frozen provenance (1.21): the names of FASTag::Cli::LEGACY_OUT_SPECTRA_PARAMETERS
+  // are written whether or not they are still registered, so that removing
+  // or renaming an option keeps the exported bytes. MetaInfo is ordered by
+  // the registry index of its keys, which the process assigns when it first
+  // sees a name (getProcessingInfo_ below, for each registered parameter in
+  // turn, unless the input already brought it). A frozen name that is no
+  // longer registered is registered here, just before the next frozen name
+  // that is, which is where 1.20's parameter order had it.
   const std::string prefix = "parameter: ";
-  std::vector<std::string> keys;
-  p.getKeys(keys);
-  for (const std::string& k : keys)
   {
-    if (k.compare(0, prefix.size(), prefix) != 0) continue;
-    const std::string name = k.substr(prefix.size());
-    if (FASTag::Cli::isLegacyOutSpectraParameter(name)) continue;
-    // A removed option (1.14) never: it had no effect. A removed value is
-    // read as the default, so it is listed as the default would be.
-    if (isRemovedOption_(name))
+    std::vector<std::string> registered;
+    const Param& prm = getParam_();
+    for (auto it = prm.begin(); it != prm.end(); ++it) registered.push_back(it.getName());
+    const auto& frozen = FASTag::Cli::LEGACY_OUT_SPECTRA_PARAMETERS;
+    const auto is_registered = [&](std::string_view n) {
+      return std::find(registered.begin(), registered.end(), n) != registered.end();
+    };
+    size_t next_gone = 0;  // frozen names before this index are placed
+    auto& reg = MetaInfoInterface::metaRegistry();
+    const auto place_gone_before = [&](size_t idx) {
+      for (; next_gone < idx; ++next_gone)
+        if (!is_registered(frozen[next_gone])) reg.registerName(prefix + std::string(frozen[next_gone]), "", "");
+    };
+    for (const std::string& n : registered)
     {
-      p.removeMetaValue(k);
-      continue;
+      const auto f = std::find(frozen.begin(), frozen.end(), n);
+      if (f != frozen.end()) place_gone_before(static_cast<size_t>(f - frozen.begin()));
+      reg.registerName(prefix + n, "", "");
     }
-    // A flag's registered default (false) and its Param value ("false")
-    // never compare equal, so a flag at its default would stay listed; ask
-    // the flag itself.
-    const ParameterInformation& e = findEntry_(name);
-    const bool at_default = e.type == ParameterInformation::FLAG ? !getFlag_(name)
-                            : isRemovedValue_(name)              ? true
-                                                                 : getParam_().getValue(name) == e.default_value;
-    if (at_default) p.removeMetaValue(k);
+    place_gone_before(frozen.size());
+  }
+  DataProcessing p = getProcessingInfo_(DataProcessing::FILTERING);
+  // In -test mode TOPPBase writes no parameters, only "parameter: mode"
+  // (before 1.21 that entry was looked up as an option: exit 12).
+  if (p.metaValueExists(prefix + "in"))
+  {
+    std::vector<std::string> keys;
+    p.getKeys(keys);
+    for (const std::string& k : keys)
+    {
+      if (k.compare(0, prefix.size(), prefix) != 0) continue;
+      const std::string name = k.substr(prefix.size());
+      if (FASTag::Cli::isLegacyOutSpectraParameter(name)) continue;
+      // A flag's registered default (false) and its Param value ("false")
+      // never compare equal, so a flag at its default would stay listed; ask
+      // the flag itself.
+      const ParameterInformation& e = findEntry_(name);
+      const bool at_default = e.type == ParameterInformation::FLAG ? !getFlag_(name)
+                                                                   : getParam_().getValue(name) == e.default_value;
+      if (at_default) p.removeMetaValue(k);
+    }
+    for (std::string_view n : FASTag::Cli::LEGACY_OUT_SPECTRA_PARAMETERS)
+    {
+      const std::string k = prefix + std::string(n);
+      if (p.metaValueExists(k)) continue;
+      DataValue v;
+      if (!frozenProvenanceValue_(std::string(n), v))
+        throw Exception::InvalidValue(__FILE__, __LINE__, OPENMS_PRETTY_FUNCTION,
+                                      "frozen -out_spectra parameter without a value", std::string(n));
+      p.setMetaValue(k, v);
+    }
   }
   // 1.13 item 15: under -complement_tolerance_unit auto the window in force
   // is not an option value, so it is recorded next to the options (full
@@ -444,8 +490,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     signal(SIGPIPE, SIG_IGN);
 #endif
   }
-  // 1.14: removed options and values, after the seal (stderr only).
-  warnRemoved_();
   // After the seal, so that a refusal, too, leaves stdout empty.
   // 1.20.1 (G14, kimi #249): -params_out records a tagging run; a mode that
   // tags nothing would drop it with exit 0.
@@ -521,8 +565,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const bool want_species = getFlag_("species")
       || (!getStringOption_("taxdb").empty() && !getStringOption_("species_out").empty());
   // 1.12 #1: the calibrated call runs only with species detection.
-  // 1.14: -species_call explain (removed) is read as the default, none.
-  const bool species_call_on = want_species && stringOption_("species_call") != "none";
+  const bool species_call_on = want_species && getStringOption_("species_call") != "none";
   // 1.12 #10: both tag orientations in the species lookup.
   const FASTag::SpeciesOrientation species_orient = getStringOption_("species_orientation") == "both"
       ? FASTag::SpeciesOrientation::BOTH : FASTag::SpeciesOrientation::FORWARD;
@@ -565,15 +608,13 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // -shortlist_max_evalue nan rejected every placement, -max_evalue nan
   // switched the cutoff off and -fragment_tolerance_itms nan gave 0 tags,
   // all with exit 0. 1.20.1 (G2): every registered double and double list,
-  // not a hand-kept list that missed options. Removed options (1.14) are
-  // read by nothing and stay accepted as they are. Refused here, before
-  // any output opens.
+  // not a hand-kept list that missed options. Refused here, before any
+  // output opens.
   {
     const Param& prm = getParam_();
     for (auto it = prm.begin(); it != prm.end(); ++it)
     {
       const std::string name = it.getName();
-      if (isRemovedOption_(name)) continue;
       const ParamValue& v = it->value;
       bool finite = true;
       if (v.valueType() == ParamValue::DOUBLE_VALUE) finite = std::isfinite(static_cast<double>(v));
@@ -950,8 +991,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   if (dump_mode) return dumpSpectrumMode_(in, len_params.front());
   // #15 phase B: under -ion_series cz or auto a second set reads spectra as
   // c/z-dot ions (only the ion pair differs); under by it stays empty.
-  // 1.14: -ion_series ax (removed) is read as the default, by.
-  const FASTag::IonSeries::Mode ion_mode = FASTag::IonSeries::modeFromString(stringOption_("ion_series"));
+  const FASTag::IonSeries::Mode ion_mode = FASTag::IonSeries::modeFromString(getStringOption_("ion_series"));
   const FASTag::IonSeries::IonPair cz_pair = FASTag::IonSeries::ionPair(FASTag::IonSeries::Series::CZ);
   // 1.13 item 10: auto with -ion_series_hybrid both reads a hybrid spectrum
   // in two passes, with the b/y and the c/z-dot sets (no third set).
@@ -1651,7 +1691,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   const std::string digest_models = getStringOption_("digest_models");
   // #9: -pick_profile (validated by its valid strings).
   FASTag::Centroid::Mode pick_mode = FASTag::Centroid::Mode::LEGACY;
-  FASTag::Centroid::parseMode(stringOption_("pick_profile"), pick_mode);
+  FASTag::Centroid::parseMode(getStringOption_("pick_profile"), pick_mode);
   // Report options set without the report that reads them: ignored, so say so.
   // Defaults are compared against the registered ones, never repeated here.
   // One row per option: {option, the report or switch that reads it,
@@ -1707,7 +1747,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
         // ---- 1.12 E: ignored-option warnings ----
         {"acquisition_probe_spectra", "-acquisition_check refuse or warn",
          getStringOption_("acquisition_check") != "off"},
-        {"ion_series_hybrid", "-ion_series auto", stringOption_("ion_series") == "auto"},
+        {"ion_series_hybrid", "-ion_series auto", getStringOption_("ion_series") == "auto"},
         {"charge_min", "-unknown_charge enumerate or infer, or -check_header_charge",
          hyp_param.mode != FASTag::Hyp::ChargeMode::ASSUME2 || hdr_check_on},
         {"charge_max", "-unknown_charge enumerate or infer, or -check_header_charge",
@@ -5928,7 +5968,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // ---- 1.12 E: run-level facts from the loop ----
   {
     // #9: picking counts (RunMeta Versioned rows); only mzPeak picks.
-    run_meta.pick_profile = stringOption_("pick_profile");
+    run_meta.pick_profile = getStringOption_("pick_profile");
     run_meta.pick_picked = mzs ? mzs->picked() : 0;
     run_meta.pick_failed = mzs ? mzs->pickFailed() : 0;
     // #15 phase A: activation counts (RunMeta Versioned rows only).
@@ -7921,6 +7961,30 @@ int main(int argc, const char** argv)
     if (FASTag::Thermo::supported())
       std::cout << "Thermo .raw input: " << FASTag::Thermo::copyrightNotice() << "\n";
     return TOPPBase::EXECUTION_OK;
+  }
+  // 1.21: a removed option name or value (data/cli/removed-options.tsv) on
+  // the command line or in the -ini file stops the run here, before
+  // TOPPBase's parse (which has no hook and would only say "unknown"), with
+  // exit code 6 and a message naming the replacement. Every one is listed,
+  // so that a saved INI is fixed in one pass.
+  {
+    std::vector<std::string> messages;
+    try
+    {
+      FASTag::Removed::check(std::vector<std::string>(argv + 1, argv + argc), messages);
+    }
+    catch (const std::exception& e)
+    {
+      std::cerr << "Error: " << e.what() << std::endl;
+      return TOPPBase::INTERNAL_ERROR;
+    }
+    if (!messages.empty())
+    {
+      for (const std::string& m : messages) std::cerr << "Error: " << m << std::endl;
+      std::cerr << "Error: " << messages.size() << (messages.size() == 1 ? " option was" : " options were")
+                << " removed; see the CHANGELOG, \"Removed\". Nothing was run." << std::endl;
+      return TOPPBase::ILLEGAL_PARAMETERS;
+    }
   }
   const DescriptorRequest descriptor = requestedDescriptor(argc, argv);
   const bool want_descriptor =

@@ -14,42 +14,6 @@
 
 using namespace OpenMS;
 
-bool TOPPFASTag::isRemovedOption_(const std::string& name)
-{
-  for (const RemovedOption& r : REMOVED_OPTIONS)
-    if (name == r.name) return true;
-  return false;
-}
-
-bool TOPPFASTag::isRemovedValue_(const std::string& name) const
-{
-  for (const RemovedValue& r : REMOVED_VALUES)
-    if (name == r.option && getStringOption_(name) == r.value) return true;
-  return false;
-}
-
-std::string TOPPFASTag::stringOption_(const std::string& name) const
-{
-  return isRemovedValue_(name) ? static_cast<std::string>(findEntry_(name).default_value) : getStringOption_(name);
-}
-
-void TOPPFASTag::warnRemoved_() const
-{
-  for (const RemovedOption& r : REMOVED_OPTIONS)
-  {
-    const ParameterInformation& e = findEntry_(r.name);
-    const bool given = g_cli_options.count(r.name) > 0
-        || (e.type == ParameterInformation::FLAG ? getFlag_(r.name) : getParam_().getValue(r.name) != e.default_value);
-    if (given)
-      OPENMS_LOG_WARN << "-" << r.name << " was removed in 1.14 (" << r.why << "); it has no effect." << std::endl;
-  }
-  for (const RemovedValue& r : REMOVED_VALUES)
-    if (*r.option && getStringOption_(r.option) == r.value)
-      OPENMS_LOG_WARN << "-" << r.option << " " << r.value << " was removed in 1.14 (" << FAILED_HELD_OUT
-                      << "); it has no effect: -" << r.option << " " << stringOption_(r.option) << " is used."
-                      << std::endl;
-}
-
 TOPPFASTag::TOPPFASTag()
   : TOPPBase("FASTag", "Infers partial sequence tags from MS/MS spectra.",
              {{"Tabb DL, Ma ZQ, Martin DB, Ham AJ, Chambers MC",
@@ -198,9 +162,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
 
   // Accepted so that existing command lines and INI files keep working; the
   // mzPeak reader has no decode cache to size any more.
-  registerIntOption_("mzpeak_read_memory", "<MB>", 0,
-                     "Ignored; mzPeak is read in file order without a decode cache", false, true);
-  setMinInt_("mzpeak_read_memory", 0);
   registerIntOption_("subsample_seed", "<n>", 1, "Seed for -subsample_* selection", false);
   setMinInt_("subsample_seed", 0);
 
@@ -417,16 +378,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "Report N-terminal isobaric label gaps (TMT, TMTpro, iTRAQ4) and the heavy "
                       "Lys8/Arg10 shares of the tag ends", false);
   setValidFormats_("label_out", ListUtils::create<std::string>("tsv"));
-  // 1.14: -label_discovery_* removed (failed its held-out tests); the
-  // names stay without effect (REMOVED_OPTIONS).
-  registerOutputFile_("label_discovery_out", "<file>", "", REMOVED_HELP, false, true);
-  registerDoubleOption_("label_discovery_max_flank", "<Da>", 700.0, REMOVED_HELP, false, true);
-  registerIntOption_("label_discovery_depth", "<n>", 2, REMOVED_HELP, false, true);
-  registerIntOption_("label_discovery_min_spectra", "n", 20, REMOVED_HELP, false, true);
-  registerDoubleOption_("label_discovery_min_share", "<f>", 0.005, REMOVED_HELP, false, true);
-  registerDoubleOption_("label_discovery_window_n", "<Da>", 0.0, REMOVED_HELP, false, true);
-  registerDoubleOption_("label_discovery_window_c", "<Da>", 0.0, REMOVED_HELP, false, true);
-  registerIntOption_("label_discovery_unimod_top", "<n>", 3, REMOVED_HELP, false, true);
   registerOutputFile_("massgap_out", "<file>", "",
                       "Report the -delta_out mass-gap distribution (requires the placements of -recon_out, "
                       "-shortlist_out, -fasta_out or -search_config_out): Cys "
@@ -466,7 +417,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         false, true);
   setValidStrings_("label_format", ListUtils::create<std::string>("1,2,3,4"));
   // 1.14: -label_call_min_tags removed (0 failed its held-out test); 175 is a constant again.
-  registerIntOption_("label_call_min_tags", "<n>", 175, REMOVED_HELP, false, true);
   registerDoubleOption_("massgap_window", "<Da>", 0.02,
                         "Gap window of -massgap_out on a ppm run", false, true);
   setMinFloat_("massgap_window", 0.0);
@@ -614,11 +564,9 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // #9: centroiding of profile MS2 (src/Centroid.h).
   registerStringOption_("pick_profile", "<mode>", FASTag::Centroid::MODE_DEFAULT,
                         "Centroid profile MS2 (MS:1000128) with OpenMS PeakPickerHiRes before tagging: "
-                        "'legacy' on mzPeak input only (as FASTag 1.11), 'off' never ('auto' was removed "
-                        "in 1.14 and is read as legacy). Centroided MS2 are never re-picked; "
+                        "'legacy' on mzPeak input only (as FASTag 1.11), 'off' never. Centroided MS2 are never re-picked; "
                         "-out_spectra writes the spectra as they were tagged", false);
   setValidStrings_("pick_profile", ListUtils::create<std::string>(FASTag::Centroid::MODE_VALUES));
-  registerFlag_("pick_unknown_type", REMOVED_HELP, true);  // 1.14: removed with -pick_profile auto
   // E2: complement-ion rules across fragment charges, tolerance tied to the
   // run. Defaults are FASTag 1.11 (src/CliParam.h); validation decides any
   // other default.
@@ -726,12 +674,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "(c/z-dot ions of electron transfer or capture dissociation, ETD/ECD), or auto "
                         "(c/z-dot for spectra whose activation is ETD or ECD, b/y for all others, hybrid "
                         "EThcD/ETciD included). Under cz and auto the tag TSV gains an ion_series column when some "
-                        "spectrum can be read as c/z. ax was removed in 1.14 (failed its held-out test); it is "
-                        "read as by", false);
+                        "spectrum can be read as c/z", false);
   setValidStrings_("ion_series", ListUtils::create<std::string>(FASTag::IonSeries::MODE_VALUES));
-  // 1.14: -ion_series_photo removed (a/x failed its held-out test); the
-  // name stays without effect (REMOVED_OPTIONS).
-  registerStringOption_("ion_series_photo", "<series>", "by", REMOVED_HELP, false, true);
   // 1.13 backlog item 10: hybrid EThcD/ETciD read as b/y and c/z-dot; experimental.
   registerStringOption_("ion_series_hybrid", "<series>", FASTag::IonSeries::HYBRID_DEFAULT,
                         "Under -ion_series auto: how hybrid-activated spectra (EThcD, ETciD) are read: by (b/y "
@@ -785,9 +729,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "Let placements with one mismatched flank (a mass gap) count for the shortlist; "
                 "by default only exact ones count (a gap equal to a fixed terminal label is exact). On by "
                 "the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin");
-  // 1.14: -shortlist_exact_only (added in 1.13.3) removed, failed its
-  // held-out test; the name stays without effect (REMOVED_OPTIONS).
-  registerFlag_("shortlist_exact_only", REMOVED_HELP, true);
   registerStringOption_("shortlist_parsimony", "<mode>", "none",
                         "'none' keeps every protein above -shortlist_min_spectra; 'subset' drops a "
                         "protein whose spectra a higher-ranked kept one has; 'greedy' keeps a greedy "
@@ -860,16 +801,6 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setValidStrings_("search_nterm_acetyl", ListUtils::create<std::string>("engine,yes,no"));
   registerStringOption_("search_decoy_prefix", "<s>", "",
                         "Decoy prefix the engine generates; empty = rev_ (Sage, MSFragger) or DECOY_ (Comet)", false);
-  // 1.14: -search_shifts and its options removed (#17, failed both
-  // held-out tests); the names stay without effect (REMOVED_OPTIONS).
-  registerStringOption_("search_shifts", "<mode>", "none", REMOVED_HELP, false, true);
-  registerOutputFile_("search_shifts_out", "<file>", "", REMOVED_HELP, false, true);
-  registerIntOption_("shift_max_variable", "<n>", 3, REMOVED_HELP, false, true);
-  registerIntOption_("shift_max_offsets", "<n>", 10, REMOVED_HELP, false, true);
-  registerFlag_("shift_expand_sites", REMOVED_HELP, true);
-  registerDoubleOption_("shift_site_min_share", "<f>", 0.2, REMOVED_HELP, false, true);
-  registerIntOption_("shift_site_min_count", "<n>", 10, REMOVED_HELP, false, true);
-  registerIntOption_("shift_site_min_ions", "<n>", 2, REMOVED_HELP, false, true);
   // ---- 1.12 D: options ----
   // #1 calibrated species presence or abstention (src/SpeciesCall.h). Off
   // by default: at 'none' nothing of it runs and the report is 1.11's. A
@@ -879,13 +810,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "'decoy' tests its count against a null of decoy tags (looked up like the "
                         "tags) plus the spill expected from stronger related taxa, and appends the "
                         "columns call, call_reason, decoy_spectra, decoy_expected, decoy_qvalue, "
-                        "share and lod. 'none' = the ranked report only. 'explain' was removed in 1.14 "
-                        "(failed its held-out test); it is read as none", false, true);
-  setValidStrings_("species_call", ListUtils::create<std::string>("none,decoy,explain"));
-  // 1.14: -species_reagents removed (read only by -species_call explain,
-  // which failed its held-out test); the name stays without effect
-  // (REMOVED_OPTIONS) and the file is never opened.
-  registerInputFile_("species_reagents", "<file>", "", REMOVED_HELP, false, true);
+                        "share and lod. 'none' = the ranked report only", false, true);
+  setValidStrings_("species_call", ListUtils::create<std::string>("none,decoy"));
   registerInputFile_("species_call_params", "<file>", "",
                      "Decision parameters of -species_call decoy (alpha, tau, n_min). Default: "
                      "species_call.tsv in the taxonomy directory", false, true);
@@ -1280,7 +1206,7 @@ bool TOPPFASTag::optionNonDefault_(const std::string& name) const
     case ParameterInformation::INPUT_FILE_LIST:
     case ParameterInformation::OUTPUT_FILE_LIST: return getStringList_(name) != e.default_value.toStringVector();
     case ParameterInformation::DOUBLELIST: return getDoubleList_(name) != e.default_value.toDoubleVector();
-    default: return stringOption_(name) != static_cast<std::string>(e.default_value);
+    default: return getStringOption_(name) != static_cast<std::string>(e.default_value);
   }
 }
 

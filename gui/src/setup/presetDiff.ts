@@ -4,12 +4,15 @@
 //
 // Stored (settings.rs schema 2): {v: 2, base, diff}. A v1 preset, a full
 // record of the form's values, reads as a diff over the defaults with every
-// key kept: applying it gives exactly the values it held.
+// key kept: applying it gives exactly the values it held. A preset of an
+// older FASTag is read with its removed options mapped (removedOptions.ts);
+// appVersion says which app saved it (absent: before 1.21).
 
 import type { ParamValue } from '../ParamField'
 import { PARAM_BY_NAME, RENDERED } from '../paramLayout'
 import { outputKind, rebaseOutputs, stripExt } from '../app/paths'
 import { baseValues, migrateTaskId, type PresetBase } from './tasks'
+import { mapRemoved, type RemovedChange } from './removedOptions'
 
 export interface StoredPreset {
   v: 2
@@ -18,6 +21,8 @@ export interface StoredPreset {
   /// Saved over Batch QC, which is Characterize in Batch mode now: the
   /// preset opens Inputs in Batch mode.
   batch?: true
+  /// The app version that saved it; absent in presets saved before 1.21.
+  appVersion?: string
 }
 
 const RESERVED = new Set(['__proto__', 'constructor', 'prototype'])
@@ -103,13 +108,21 @@ function clean(m: Record<string, unknown>): Record<string, ParamValue> {
 /// A stored preset as schema 2, whichever schema stored it: a v2 one as it
 /// is; a v1 one (the full record of the form's values) as a diff over the
 /// defaults that keeps every key, so it applies to the values it held.
-/// Null for what is no preset at all.
-export function normalizePreset(raw: unknown): StoredPreset | null {
+/// Either with its removed options mapped (removedOptions.ts) and what
+/// that changed. Null for what is no preset at all.
+export function readPreset(raw: unknown): { preset: StoredPreset; changes: RemovedChange[] } | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const r = raw as Record<string, unknown>
+  const from = typeof r.appVersion === 'string' ? r.appVersion : undefined
+  const ver = from ? { appVersion: from } : {}
   if (r.v === 2 && r.diff && typeof r.diff === 'object' && !Array.isArray(r.diff)) {
     const b = baseOfStored(r.base)
-    return { v: 2, base: b?.base ?? 'defaults', diff: clean(r.diff as Record<string, unknown>), ...(b?.batch ? { batch: b.batch } : {}) }
+    const m = mapRemoved(clean(r.diff as Record<string, unknown>), from)
+    return { preset: { v: 2, base: b?.base ?? 'defaults', diff: m.values, ...(b?.batch ? { batch: b.batch } : {}), ...ver }, changes: m.changes }
   }
-  return { v: 2, base: 'defaults', diff: clean(r) }
+  const { appVersion: _, ...v1 } = r
+  const m = mapRemoved(clean(v1), from)
+  return { preset: { v: 2, base: 'defaults', diff: m.values, ...ver }, changes: m.changes }
 }
+
+export const normalizePreset = (raw: unknown): StoredPreset | null => readPreset(raw)?.preset ?? null

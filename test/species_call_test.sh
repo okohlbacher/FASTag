@@ -14,8 +14,9 @@
 #     near_neighbour no_call or not_detected, the unrelated genera are never
 #     present;
 #   * a Da tolerance is a low_resolution no_call;
-#   * 1.14: -species_call explain and -species_reagents (removed) are accepted
-#     with one warning each and change no output;
+#   * -species_call explain and -species_reagents (removed in 1.14) stop a run
+#     with exit 6 since 1.21 (removed_options_cli_test); reagent_n_min in a
+#     parameter file still loads;
 #   * the ignored-option warnings and the refusals.
 #
 # The toy index: Escherichia coli (562) = the 3 fixture proteins plus 500
@@ -188,37 +189,12 @@ run dec "${COMMON[@]}" -species "${TAX[@]}" "${CALL[@]}" -species_deconvolve -th
   || { cat "$TMP/dec.log" >&2; fail "-species_deconvolve"; }
 [ "$(col "$TMP/dec.species.tsv" 561 call)" = present ] || fail "Escherichia not present under -species_deconvolve"
 
-# ---- 1.14: -species_call explain and -species_reagents removed ------------------
-# explain failed its held-out test and is read as the default (none);
-# -species_reagents was read only by explain. Each is accepted with exactly one
-# warning and changes no output; the reagent file is never opened.
-EX_WARN='-species_call explain was removed in 1.14 (failed its held-out test); it has no effect: -species_call none is used.'
-RG_WARN='-species_reagents was removed in 1.14 (read only by -species_call explain, which failed its held-out test); it has no effect.'
-run expl "${COMMON[@]}" -species "${TAX[@]}" -species_call explain -threads 2 || { cat "$TMP/expl.log" >&2; fail "-species_call explain"; }
-[ "$(grep -cF -- "$EX_WARN" "$TMP/expl.log")" -eq 1 ] || { cat "$TMP/expl.log" >&2; fail "-species_call explain: not exactly one removal warning"; }
-cmp -s "$TMP/absent.species.tsv" "$TMP/expl.species.tsv" || fail "-species_call explain: species report differs from the default"
-cmp -s "$TMP/absent.tsv" "$TMP/expl.tsv" || fail "-species_call explain: tags differ from the default"
-grep -q "Species call (" "$TMP/expl.log" && fail "-species_call explain still runs a species call"
-awk '/^>/ { print $1 " OX=562" ; next } { print }' "$DB" > "$TMP/reagents.fasta"
-run reag "${COMMON[@]}" -species "${TAX[@]}" "${CALL[@]}" -species_reagents "$TMP/reagents.fasta" -threads 1 \
-  || { cat "$TMP/reag.log" >&2; fail "-species_reagents"; }
-[ "$(grep -cF -- "$RG_WARN" "$TMP/reag.log")" -eq 1 ] || { cat "$TMP/reag.log" >&2; fail "-species_reagents: not exactly one removal warning"; }
-grep -q -- "-species_reagents is only read" "$TMP/reag.log" && fail "-species_reagents still has an ignored-option warning"
-cmp -s "$TMP/call_t1.species.tsv" "$TMP/reag.species.tsv" || fail "-species_reagents: species report differs from without it"
-cmp -s "$TMP/call_t1.tsv" "$TMP/reag.tsv" || fail "-species_reagents: tags differ from without it"
-# A path that does not exist is never opened: no error.
-run reag_nx "${COMMON[@]}" -species "${TAX[@]}" "${CALL[@]}" -species_reagents "$TMP/no_such_reagents.fasta" -threads 1 \
-  || { cat "$TMP/reag_nx.log" >&2; fail "-species_reagents with a nonexistent path is refused"; }
-[ "$(grep -cF -- "$RG_WARN" "$TMP/reag_nx.log")" -eq 1 ] || fail "-species_reagents (nonexistent): not exactly one removal warning"
-cmp -s "$TMP/call_t1.species.tsv" "$TMP/reag_nx.species.tsv" || fail "-species_reagents (nonexistent): species report differs"
+# ---- -species_call explain and -species_reagents: removed in 1.14, refused since 1.21 ----
 # reagent_n_min in a parameter file still loads (ignored).
 printf 'version\ttest\nalpha\t0.05\ntau\t0\nn_min\t5\nreagent_n_min\t3\n' > "$TMP/params_r.tsv"
 run reag_p "${COMMON[@]}" -species "${TAX[@]}" -species_call decoy -species_call_min_units 10 -species_call_params "$TMP/params_r.tsv" -threads 1 \
   || { cat "$TMP/reag_p.log" >&2; fail "a parameter file with reagent_n_min is refused"; }
 cmp -s "$TMP/call_t1.species.tsv" "$TMP/reag_p.species.tsv" || fail "reagent_n_min in the parameter file changed the report"
-# -stream refuses neither.
-"$BIN" -in "$IN" -out "$TMP/st_expl.tsv" -stream -species_call explain -species_reagents "$TMP/no_such_reagents.fasta" \
-  > "$TMP/st_expl.log" 2>&1 < /dev/null || { cat "$TMP/st_expl.log" >&2; fail "-stream refuses the removed -species_call explain / -species_reagents"; }
 
 # ---- negatives -----------------------------------------------------------------
 # Ion-trap tolerance in Da: low_resolution for every row.
