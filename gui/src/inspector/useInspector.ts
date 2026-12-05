@@ -15,6 +15,7 @@ import { shippedDataNeeds, type Check, type PreStart } from './checks'
 import type { ProbeFasta, ProbeReport } from './probe'
 import { inputChecks, probeFasta, probeSpectra, wantsFasta, type Probed } from './preRun'
 import type { DataStatus, TaxonomyStatus } from '../types'
+import { reportOn } from '../paramLayout'
 
 export { probeableFasta } from './preRun'
 
@@ -57,9 +58,9 @@ export function useInspector(o: { input: string; values: Record<string, ParamVal
   // `${input} ${check id}` of the red flags answered with Run anyway.
   const [answered, setAnswered] = useState<Set<string>>(() => new Set())
   const [generation, setGeneration] = useState(0)
-  // Where a -species run finds the taxonomy index; undefined while unknown.
+  // Where a species run finds the taxonomy index; undefined while unknown.
   const [taxonomy, setTaxonomy] = useState<TaxonomyStatus | undefined>(undefined)
-  const speciesOn = values['species'] === true
+  const speciesOn = reportOn(values, 'species')
   const taxdbField = typeof values['taxdb'] === 'string' ? values['taxdb'].trim() : ''
   // The taxonomy: whenever the species report is on, its -taxdb field
   // changes, Check again is pressed, or the window gets the focus back (the

@@ -111,7 +111,7 @@ test('the parameter search for Spectra to read, count from Outputs & run lands o
   await toStep(page, 'Outputs & run')
   await page.mouse.move(2, 400)
   const dialog = await search(page, 'subsample_spectra')
-  await expect(dialog.getByRole('option', { selected: true }).locator('code.cli')).toHaveText('subsample_spectra')
+  await expect(dialog.getByRole('option', { selected: true }).locator('code.cli')).toHaveText('subsample')
   await page.keyboard.press('Enter')
   await expect(dialog).toHaveCount(0)
   await expect(page.locator('#step-3')).toBeVisible()

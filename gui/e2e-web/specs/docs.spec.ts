@@ -24,7 +24,7 @@ test('gui/README.md, doc/MANUAL.md 1 and README.md name no control of the 1.15 w
   }
   for (const [where, text] of Object.entries(parts)) for (const s of STALE) expect.soft(text, `${where} says "${s}"`).not.toContain(s)
   for (const t of TASKS) expect.soft(parts['gui/README.md The window'], `gui/README.md names the task ${t}`).toContain(`**${t}**`)
-  expect(doc('doc/GUI-WORKFLOWS.md'), 'doc/GUI-WORKFLOWS.md: W1 sets extension 3').toContain('| W1 | `res_conf true`, `extension 3`')
+  expect(doc('doc/GUI-WORKFLOWS.md'), 'doc/GUI-WORKFLOWS.md: W1 sets extension 3').toContain('| W1 | `columns res_conf`, `extension 3`')
 })
 
 test('the controls the documents name for a first run are in the window', async ({ page }) => {

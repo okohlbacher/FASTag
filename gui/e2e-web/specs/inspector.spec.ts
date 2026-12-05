@@ -71,7 +71,7 @@ test('without the probe: "not checked" before the run; after it the ion-trap red
   await expect.poll(async () => (await mockState<unknown[]>(page, 'runCalls')).length).toBe(2)
   const calls = await mockState<{ params: Record<string, unknown> }[]>(page, 'runCalls')
   expect(calls[1].params).toMatchObject({ fragment_tolerance: '0.5', fragment_tolerance_unit: 'Da' })
-  expect(calls[1].params['species']).not.toBe(true)
+  expect(calls[1].params['species_out'] ?? '').toBe('')
 })
 
 test('FASTag 1.12 refuses raw DIA (exit 11): a clear block naming DIAspeXtract, not a generic failure', async ({ page }) => {

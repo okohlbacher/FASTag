@@ -13,7 +13,7 @@
 //   batch-fail  a three-file batch where run02 fails, run01 and run03 finish
 //   big         the tags table has 10,000,000 rows (served page by page)
 //   slow        a run goes on until it is cancelled (close guard, busy state)
-//   lastused    the last session ran with -tag_length 7 -species
+//   lastused    the last session ran with -tag_length 7 -species_out auto
 //   existing    run01.tags.tsv exists, and the run record says the run of
 //               the last session that wrote it was cancelled
 //   rank        D5: the E-value order of the tags is "being built" until a
@@ -445,7 +445,7 @@ export function installE2EBridge(): Origin | undefined {
     mock.reportFiles = { '/data/run01.digest.tsv': it20Digest, '/data/run01.label.tsv': it20Label }
   }
   if (fixture === 'lastused') {
-    mock.settings.lastUsed = { tag_length: '7', species: true }
+    mock.settings.lastUsed = { tag_length: '7', species_out: 'auto' }
   }
   if (fixture === 'existing') {
     mock.existingOutputs = ['/data/run01.tags.tsv']
@@ -696,17 +696,17 @@ export function installE2EBridge(): Origin | undefined {
     mock.resultsPosition = (_path, view, row) => Promise.resolve(sortedIds(view).ids.indexOf(row))
   }
 
-  // The lines of a recorded log the run asked for: a run sent no -glyco
+  // The lines of a recorded log the run asked for: a run sent no -glyco_out
   // prints no glyco line, one that reads all spectra no subsampling line,
-  // one without -species no species line (the fixtures were recorded with
-  // them on).
+  // one without -species_out no species line (the fixtures were recorded with
+  // them on; -glyco and -species until 1.20).
   const asked = (lines: string[], params: Record<string, unknown>): string[] => {
     const on = (n: string): boolean => params[n] === true || (typeof params[n] === 'string' && String(params[n]).trim() !== '' && Number(params[n]) !== 0)
     return lines.filter(
       (l) =>
-        !(/^Glyco: /.test(l) && !on('glyco')) &&
-        !(/^Subsampling: /.test(l) && !on('subsample_fraction') && !on('subsample_spectra')) &&
-        !(/^Species: /.test(l) && !on('species'))
+        !(/^Glyco: /.test(l) && !on('glyco_out')) &&
+        !(/^Subsampling: /.test(l) && !on('subsample')) &&
+        !(/^Species: /.test(l) && !on('species_out'))
     )
   }
 
@@ -776,7 +776,7 @@ export function installE2EBridge(): Origin | undefined {
       if (want('massgap_out')) o.massgap_out = '/data/run01.massgap.tsv'
       if (want('recon_out')) o.recon_out = '/data/run01.recon.tsv'
       if (want('delta_out')) o.delta_out = '/data/run01.delta.tsv'
-      if (want('glyco')) o.glyco_out = '/data/run01.tags.glyco.tsv'
+      if (want('glyco_out')) o.glyco_out = '/data/run01.tags.glyco.tsv'
       if (want('recon_id_out')) {
         // In the format the form named, as FASTag.cpp picks it by extension:
         // the fixture's mzTab, else an idXML or mzIdentML file of the run.

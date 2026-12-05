@@ -7,6 +7,7 @@
 // (`basic`, Settings) and its products (`outputs`, the Outputs checklist).
 // Every other option stays reachable under Advanced.
 
+import manifest from '../params.generated.json'
 import type { ParamValue } from '../ParamField'
 import { initialValues } from './useSession'
 import { rebaseOutputs } from '../app/paths'
@@ -30,10 +31,14 @@ export interface Task {
   /// The products, as the chooser card lists them: a word or two that fit
   /// beside the label (the outputs are listed in full under Outputs).
   products: string
-  /// What the workflow changes from FASTag's defaults. A report is switched
-  /// on by its output name (qc.tsv), which goes beside the tags output once
-  /// there is one (rebaseOutputs).
+  /// What the workflow changes from FASTag's defaults: its -preset values
+  /// (presetValues) and its reports. A report is switched on by its output
+  /// name (qc.tsv), which goes beside the tags output once there is one
+  /// (rebaseOutputs), or by auto: the path the CLI derives from the tags
+  /// output (glyco, species, census).
   values: Record<string, ParamValue>
+  /// The -preset whose values it sends (presetValues).
+  preset?: PresetName
   /// The settings step 3 shows, in order (no input files: those are
   /// `required` and `optionalInputs`, step 2).
   basic: string[]
@@ -88,6 +93,19 @@ export interface Task {
 /// cores; the manifest lists 1).
 const ALL: Record<string, ParamValue> = { threads: '0' }
 
+/// The -preset names of the CLI (data/cli/presets.tsv, owner decision Q20).
+export type PresetName = 'export_tags' | 'species' | 'mass_shift' | 'db_reduction' | 'characterize'
+
+/// The settings of -preset @p name, from the one table the CLI compiles in
+/// (gen-params.mjs copies it into the manifest), as form values: a list
+/// option as its items. A workflow sends them as values, never -preset, so
+/// its command line and outputs stay those of 1.20.
+export function presetValues(name: PresetName): Record<string, ParamValue> {
+  const table = (manifest as { presets?: Record<string, Record<string, string>> }).presets?.[name] ?? {}
+  const type = (n: string): string | undefined => (manifest.params as { name: string; type: string }[]).find((p) => p.name === n)?.type
+  return Object.fromEntries(Object.entries(table).map(([k, v]) => [k, type(k) === 'string-list' ? v.split(' ').filter((x) => x !== '') : v]))
+}
+
 export const TASKS: readonly Task[] = [
   {
     id: 'export-tags',
@@ -105,17 +123,18 @@ export const TASKS: readonly Task[] = [
     products: 'tags table',
     // Extension 3 (round 11): a seed of 3 can grow to 9 residues, so the
     // assembly reads (8 residues and more by default) are not empty.
-    values: { ...ALL, res_conf: true, extension: '3' },
-    basic: ['tag_length', 'extension', 'max_evalue', 'max_tags', 'res_conf'],
+    values: { ...ALL, ...presetValues('export_tags') },
+    preset: 'export_tags',
+    basic: ['tag_length', 'extension', 'max_evalue', 'max_tags', 'columns'],
     optionalInputs: ['fasta', 'entrapment_fasta'],
     help: {
       tag_length: 'Residues in a seed tag; 3 suits most runs.',
       extension: '3 lets a seed of 3 grow to 9.',
       max_evalue: 'Keeps tags at or below this E-value; 0 keeps all.',
       max_tags: 'At most this many per spectrum; 0 sets no limit.',
-      res_conf: 'Adds a confidence per residue for assembly.'
+      columns: 'Per-residue confidence is on, for assembly.'
     },
-    outputs: ['out', 'proforma', 'usi_collection', 'out_spectra'],
+    outputs: ['out', 'usi_collection', 'out_spectra'],
     docs: { to: 'results-export', label: 'Assembly export' }
   },
   {
@@ -132,9 +151,9 @@ export const TASKS: readonly Task[] = [
     products: 'QC report',
     values: { ...ALL, qc_out: 'qc.tsv' },
     // The DIA check is a safety switch, not a QC setting: under Advanced.
-    basic: ['subsample_fraction'],
+    basic: ['subsample'],
     help: {
-      subsample_fraction: 'The counts cover only the spectra read.'
+      subsample: 'The counts cover only the spectra read.'
     },
     outputs: ['out', 'qc_out'],
     docs: { to: 'workflow-run-qc', label: 'Run QC report' }
@@ -157,19 +176,18 @@ export const TASKS: readonly Task[] = [
       delta_out: 'delta.tsv',
       delta_spectra_out: 'delta_spectra.tsv',
       delta_counts_out: 'delta_counts.tsv',
-      extension: '3'
+      ...presetValues('mass_shift')
     },
+    preset: 'mass_shift',
     basic: ['extension', 'recon_missed_cleavages'],
     // Feedback 422372a2: the shifts are measured against a protein database,
     // a FASTA of the user's or a shipped proteome. Without one the shift
     // reports are off and the run writes the tags only (dbOptional).
     optionalInputs: ['recon_fasta', 'fasta'],
     openInputs: ['recon_fasta'],
-    about: ['recon_proteome'],
     dbOptional: true,
     help: {
       recon_fasta: 'Your FASTA the tags are placed on (tryptic peptides); shifts are measured against it. Or choose a shipped proteome below.',
-      recon_proteome: 'The organism\'s shipped proteome, when you have no FASTA of your own.',
       extension: 'Longer tags place better.',
       recon_missed_cleavages: 'Missed trypsin cleavages per placement, 0 to 10.'
     },
@@ -190,13 +208,14 @@ export const TASKS: readonly Task[] = [
     products: 'species report',
     // Extension 2 is the paper-validated setting (Q1): seed 3 plus 2 x 2
     // reaches the bundled index's k = 7.
-    values: { ...ALL, species: true, extension: '2' },
+    values: { ...ALL, species_out: 'auto', ...presetValues('species') },
+    preset: 'species',
     // The presence call is experimental: under Advanced (Species).
-    basic: ['species_rank', 'subsample_fraction'],
+    basic: ['species_rank', 'subsample'],
     optionalInputs: ['taxdb'],
     help: {
       species_rank: 'The taxonomic level of the report.',
-      subsample_fraction: 'All spectra by default; a share reads faster.'
+      subsample: 'All spectra by default; a share reads faster.'
     },
     outputs: ['out', 'species_out'],
     docs: { to: 'species-howto', label: 'Species detection' }
@@ -213,29 +232,24 @@ export const TASKS: readonly Task[] = [
     group: 'sample',
     blurb: 'A protein shortlist, a reduced FASTA and a Sage, Comet or MSFragger configuration for your search.',
     products: 'shortlist',
-    // The shortlist recipe of doc/SHORTLIST.md, whole (database-6): -tag_length
-    // 4 -extension 6 -shortlist_min_spectra 1 with the gapped placements,
-    // shortest placed tag 6 and 2 missed cleavages, at E-value 100 (1.16.4;
-    // 10 before): the recipe with -shortlist_max_evalue 100 is the one
-    // configuration that passed its held-out test on large databases
-    // (PREREG-shortlist, PXD045390, Sage), the databases this workflow is
-    // for. The CLI's recipe default stays 10 (its MSFragger test PASSED,
-    // its repeat FAILED). From 1.15.4 the CLI applies the recipe to every
-    // tryptic shortlist run; the GUI sends it for every engine and
-    // protease, and says so.
+    // The shortlist recipe of doc/SHORTLIST.md, whole (database-6), as
+    // -preset db_reduction: -tag_length 4 -extension 6
+    // -shortlist_min_spectra 1 -shortlist_gapped on, shortest placed tag 6
+    // and 2 missed cleavages, at E-value 100 (1.16.4; 10 before): the
+    // recipe with -shortlist_max_evalue 100 is the one configuration that
+    // passed its held-out test on large databases (PREREG-shortlist,
+    // PXD045390, Sage), the databases this workflow is for. Until 1.20 the
+    // CLI applied the recipe (at E-value 10) to every tryptic shortlist run;
+    // since 1.21 only -preset db_reduction does. The GUI sends it for every
+    // engine and protease, and says so.
     values: {
       ...ALL,
       shortlist_out: 'shortlist.tsv',
       fasta_out: 'reduced.fasta',
       search_config_out: 'search.json',
-      tag_length: '4',
-      extension: '6',
-      shortlist_min_spectra: '1',
-      shortlist_gapped: true,
-      recon_min_length: '6',
-      shortlist_max_evalue: '100',
-      recon_missed_cleavages: '2'
+      ...presetValues('db_reduction')
     },
+    preset: 'db_reduction',
     // The protease is a search setting as in any search tool (round 11);
     // the Comet template shows only with Comet (it waits on Search engine).
     basic: ['variable_modifications'],
@@ -267,7 +281,7 @@ export const TASKS: readonly Task[] = [
     group: 'quality',
     blurb: 'Rank MS/MS spectra by how identifiable they are (experimental score), and mark those your search identified.',
     products: 'ranking',
-    values: { ...ALL, census: true, census_score: true, census_sorted_out: 'census_sorted.tsv' },
+    values: { ...ALL, census_out: 'auto', census_score: true, census_sorted_out: 'census_sorted.tsv' },
     basic: ['census_ids_fdr', 'census_triage_evalue'],
     optionalInputs: ['census_ids'],
     help: {
@@ -298,14 +312,15 @@ export const TASKS: readonly Task[] = [
       digest_out: 'digest.tsv',
       label_out: 'label.tsv',
       alkylation_out: 'alkylation.tsv',
-      glyco: true,
-      species: true,
-      extension: '2'
+      glyco_out: 'auto',
+      species_out: 'auto',
+      ...presetValues('characterize')
     },
-    basic: ['subsample_fraction'],
+    preset: 'characterize',
+    basic: ['subsample'],
     optionalInputs: ['taxdb'],
     help: {
-      subsample_fraction: 'All spectra, so that enough cysteines vote.'
+      subsample: 'All spectra, so that enough cysteines vote.'
     },
     outputs: ['out', 'digest_out', 'label_out', 'alkylation_out', 'glyco_out', 'species_out'],
     productNotes: {

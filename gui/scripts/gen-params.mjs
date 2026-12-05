@@ -96,7 +96,7 @@ for (const m of xml.matchAll(/<ITEMLIST\s([^>]*?)>([\s\S]*?)<\/ITEMLIST>/g)) {
     description: a.description ?? '',
     required: a.required === 'true',
     toppAdvanced: a.advanced === 'true',
-    // An int list (tag_lengths) keeps its item type and bounds, which apply
+    // An int list (tag_length) keeps its item type and bounds, which apply
     // to each item: the form can then refuse `0` or `7, 8` on one line.
     ...(a.type && a.type !== 'string' ? { itemType: a.type } : {}),
     ...parseRestrictions(a.type, a.restrictions)
@@ -138,7 +138,33 @@ const removed = []
   }
 }
 
-const json = JSON.stringify({ params, removed }, null, 2) + '\n'
+// 1.21: the -preset table (data/cli/presets.tsv, compiled into the CLI); the
+// app's workflows take their settings from it (src/setup/tasks.ts).
+const presets = {}
+{
+  let header = false
+  for (const raw of readFileSync(new URL('../../data/cli/presets.tsv', import.meta.url), 'utf8').split('\n')) {
+    const line = raw.replace(/\r$/, '')
+    if (!line || line.startsWith('#')) continue
+    if (!header) {
+      if (line !== 'preset\toption\tvalue') {
+        console.error(`presets.tsv: unexpected header: ${line}`)
+        process.exit(1)
+      }
+      header = true
+      continue
+    }
+    const c = line.split('\t')
+    if (c.length !== 3) {
+      console.error(`presets.tsv: not 3 cells: ${line}`)
+      process.exit(1)
+    }
+    ;(presets[c[0]] ??= {})[c[1]] = c[2]
+  }
+}
+
+const json = JSON.stringify({ params, removed, presets }, null, 2) + '\n'
+
 if (outPath) {
   const tmp = `${outPath}.tmp`
   writeFileSync(tmp, json)

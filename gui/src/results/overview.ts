@@ -16,7 +16,7 @@ import type { ParamValue } from '../ParamField'
 import type { SpeciesReport } from '../types'
 import { electronReadAsBy, noActivationMeta } from '../inspector/checks'
 import { alkylationExtension, alkylationTagOnly, alkylationShipped, alkylationShort, alkylationTarget } from '../setup/products'
-import { longestSeed } from '../paramLayout'
+import { longestSeed, reportOn } from '../paramLayout'
 import { noOrganismReason, speciesLowEvidence, suggestedOrganism } from './speciesRule'
 import { bestShiftName } from './shiftName'
 import { profileLine, shortTime, type SpectrumTypes } from './qcModel'
@@ -419,9 +419,9 @@ export function buildOverview(i: OverviewInputs): Overview {
           tone: 'figure',
           note: `of ${fmt(log.glyco.of)} MS2 spectra carry oxonium ions; evidence, not an identification`
         }
-      : given(i.params['glyco'])
+      : reportOn(i.params, 'glyco')
         ? { id: 'glyco', label: 'Glyco', value: '–', tone: 'off', note: noLogText ?? 'the log has no glyco line' }
-        : { id: 'glyco', label: 'Glyco', value: 'off', tone: 'off', note: 'oxonium flagging was off', action: enable('Glycopeptide report', { glyco: true }) }
+        : { id: 'glyco', label: 'Glyco', value: 'off', tone: 'off', note: 'oxonium flagging was off', action: enable('Glycopeptide report', { glyco_out: 'auto' }) }
   ]
   // ---- the workflows' own figures
   // The QC report's values are the Run QC row (runQcTiles.ts), not figures.
@@ -524,7 +524,7 @@ export function buildOverview(i: OverviewInputs): Overview {
   // default), whatever the run's own fragment tolerance: the same caveat,
   // with the counts the log gives.
   const itms = log.itmsTagged && log.itmsTagged.itms > 0 ? log.itmsTagged : null
-  const speciesRun = i.species != null || given(i.params['species'])
+  const speciesRun = i.species != null || reportOn(i.params, 'species')
   const daSpecies = (da || !!itms) && speciesRun
   // The species name stays, muted, as the Species tab shows it.
   if (daSpecies && calls[1].tone === 'call') calls[1].muted = `Unreliable: ${DA_SPECIES_CAVEAT}`
@@ -848,7 +848,7 @@ function genusTile(c: SpeciesCall, rank = 'genus', low: { spectra: number; min: 
       note: `Most spectra (${fmt(c.top.observed)}): a ranking, not a detection. First of ${c.genera} taxa at ${rank} rank by ${by(c)}; q = ${c.top.q === null ? 'not available (tag orientation both)' : fmtQ(c.top.q)}.${noLog ? ` ${NO_LOG}` : ''}${caveat}`
     }
   if (c.state === 'none') return { ...base, value: `no ${rank}`, tone: 'nocall', note: `the species report lists no ${rank}.${caveat}` }
-  return { ...base, value: 'not assessed', tone: 'off', note: 'species detection was off', action: enable('Species report', { species: true, extension: '2' }) }
+  return { ...base, value: 'not assessed', tone: 'off', note: 'species detection was off', action: enable('Species report', { species_out: 'auto', extension: '2' }) }
 }
 
 function labelTile(c: LabelCall): Tile {
@@ -883,7 +883,7 @@ const intParam = (v: unknown, dflt: number): number => {
 function alkylationTile(c: AlkylationCall, fasta: boolean, params: Record<string, unknown>, reconMin: number | null): Tile {
   const base = { id: 'alkylation', label: 'Alkylation' }
   const ext = intParam(params['extension'], 0)
-  // The longest seed (tag_lengths replaces tag_length).
+  // The longest seed.
   const len = longestSeed(params) ?? 3
   if (c.state === 'counts' && !c.placed) {
     // Nothing placed: no measurement, not an absence of alkylation.
@@ -1048,16 +1048,16 @@ export function shownTiles(o: Overview, params: Record<string, unknown>): { figu
     shortlist: on('shortlist_out'),
     placed: on('delta_counts_out'),
     topshift: on('delta_out'),
-    tagged: on('census') || on('census_sorted_out'),
+    tagged: reportOn(params, 'census') || on('census_sorted_out'),
     'ident-score': on('census_sorted_out'),
     identified: on('census_sorted_out') && on('census_ids'),
     candidates: on('census_sorted_out') && on('census_ids'),
     // The digest filter's count is the Digest tab's (DigestPanel), not a
     // figure of the run.
     filtered: false,
-    glyco: on('glyco'),
+    glyco: reportOn(params, 'glyco'),
     protease: on('digest_out'),
-    genus: on('species'),
+    genus: reportOn(params, 'species'),
     label: on('label_out'),
     alkylation: on('alkylation_out') || on('alkylation_tags_out') || on('massgap_out')
   }

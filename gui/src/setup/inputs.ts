@@ -3,7 +3,7 @@
 // here is state: the wizard derives the inputs step 2 shows, the step badges
 // and the carry-over of a form replacement from these on every render.
 
-import { PARAM_BY_NAME, PARAMS, SECTIONS, dependsOf, humanName, masters, sectionByTitle } from '../paramLayout'
+import { PARAM_BY_NAME, PARAMS, SECTIONS, dependsOf, humanName, isInputPath, masters, sectionByTitle } from '../paramLayout'
 import type { ParamValue } from '../ParamField'
 import { sameValue } from '../app/format'
 import type { Task } from './tasks'
@@ -242,7 +242,8 @@ export const missingText = (names: string[]): string =>
 export function extensionWarning(name: string, path: string): string | null {
   const formats = PARAM_BY_NAME.get(name)?.formats
   const p = path.trim()
-  if (!formats?.length || !p) return null
+  // A name the option also takes (a shipped proteome) is no path.
+  if (!formats?.length || !p || !isInputPath(name, p)) return null
   const lower = p.toLowerCase().replace(/\.gz$/, '')
   if (formats.some((f) => lower.endsWith(`.${f.toLowerCase()}`))) return null
   const file = p.split(/[\\/]/).pop() ?? p

@@ -1012,7 +1012,7 @@ items:
   - {id: GUI-W-SPECIES-TASK, title: "Species: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "pw:setup.spec.ts#arrowing through the tiles by keyboard browses them"]}
   - {id: GUI-W-SPECIES-INPUTS, title: "Species: Inputs", tests: ["pw:wizard.spec.ts#Species: no FASTA; Add optional input offers the taxonomy", "vitest:setup/wizard.app.test.tsx#Species offers only the taxonomy, as one set of three files"]}
   - {id: GUI-W-SPECIES-SETTINGS, title: "Species: Settings (rank, spectra to read)", tests: ["pending:only the species_rank choice list is checked; nothing renders the Species workflow's rank or Spectra to read fields in Settings"]}
-  - {id: GUI-W-SPECIES-OUTPUTS, title: "Species: products", tests: ["vitest:setup/plan.test.tsx#a report behind a switch is the switch, and is named beside", "pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
+  - {id: GUI-W-SPECIES-OUTPUTS, title: "Species: products", tests: ["vitest:setup/plan.test.tsx#a report the CLI names is auto, and is named beside the tags table", "pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
   - {id: GUI-W-SPECIES-RUN, title: "Species: a real run (needs the taxonomy index)", tests: ["wd:e2e-real/visibility.test.mjs#species", "wd:e2e-tauri/windows.test.mjs#characterize"]}
   - {id: GUI-W-SPECIES-RESULTS, title: "Species: every output visible, numbers equal", tests: ["replay:species", "wd:e2e-real/visibility.test.mjs#species"]}
   - {id: GUI-W-DBRED-TASK, title: "Database reduction: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
@@ -1024,7 +1024,7 @@ items:
   - {id: GUI-W-TRIAGE-TASK, title: "Triage: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order"]}
   - {id: GUI-W-TRIAGE-INPUTS, title: "Triage: Inputs (identifications optional)", tests: ["vitest:setup/setupScreen.app.test.tsx#Triage hides the ID q-value and Triage E-value until", "vitest:setup/inputs.test.ts#an input with no control for the task is listed"]}
   - {id: GUI-W-TRIAGE-SETTINGS, title: "Triage: Settings (q-value, triage E-value)", tests: ["vitest:setup/setupScreen.app.test.tsx#Triage hides the ID q-value and Triage E-value until"]}
-  - {id: GUI-W-TRIAGE-OUTPUTS, title: "Triage: products (census wiring)", tests: ["pw:setup-1.16.2.spec.ts#database-5: unchecking the ranking takes -census_score out", "vitest:setup/products.test.ts#the ranking takes census_score back; the table keeps census", "vitest:setup/round2.app.test.tsx#the ranked spectra need the identifiability table"]}
+  - {id: GUI-W-TRIAGE-OUTPUTS, title: "Triage: products (census wiring)", tests: ["pw:setup-1.16.2.spec.ts#database-5: unchecking the ranking takes -census_score out", "vitest:setup/products.test.ts#the ranking takes census_score back; the table stays on", "vitest:setup/round2.app.test.tsx#the ranked spectra need the identifiability table"]}
   - {id: GUI-W-TRIAGE-RUN, title: "Triage: a real run", tests: ["wd:e2e-real/visibility.test.mjs#triage"]}
   - {id: GUI-W-TRIAGE-RESULTS, title: "Triage: every output visible, numbers equal", tests: ["replay:triage", "wd:e2e-real/visibility.test.mjs#triage", "pw:triage-overview.spec.ts"]}
   - {id: GUI-W-CHAR-TASK, title: "Characterize: Task", tests: ["pw:workflow-tabs.spec.ts#the tabs of its run, in its order", "vitest:setup/wizard.app.test.tsx#tiles are radios in lists under their group; arrows move"]}

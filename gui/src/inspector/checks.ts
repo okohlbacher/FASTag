@@ -9,7 +9,7 @@
 // fix), warn (shown, Run unaffected), info.
 
 import type { ParamValue } from '../ParamField'
-import { inertBecause, isActive, PARAM_BY_NAME, sentValues } from '../paramLayout'
+import { inertBecause, isActive, PARAM_BY_NAME, reportOn, reconFastaFile, sentValues, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
 import { value, type Report } from '../digestReport'
 import { INSTRUMENTS, presetText } from '../setup/presets'
 import { familyOf, instrumentFromReports, instrumentText, presetFor, type Family } from './instrument'
@@ -90,10 +90,10 @@ export const NOT_CHECKED_NO_PROBE = 'This FASTag program cannot read a file befo
 export { TAXONOMY_ASSET }
 
 /// The species report without its index (a fresh install: the index is a
-/// separate release asset): FASTag would stop with exit 6, "-species: no
+/// separate release asset): FASTag would stop with exit 6, "-species_out: no
 /// taxdb". Null when the index is there or not known yet.
 export function noTaxdbCheck(values: Record<string, ParamValue>, taxonomy: TaxonomyStatus | null | undefined): Check | null {
-  if (values['species'] !== true || !taxonomy || taxonomy.index) return null
+  if (!reportOn(values, 'species') || !taxonomy || taxonomy.index) return null
   const explicit = String(values['taxdb'] ?? '').trim() !== ''
   const where = taxonomy.expected ? `at ${taxonomy.expected}` : 'beside FASTag (there is no taxonomy folder)'
   const how = explicit
@@ -110,13 +110,13 @@ export function noTaxdbCheck(values: Record<string, ParamValue>, taxonomy: Taxon
     detail: `The species report needs the taxonomy k-mer index (tax_k7.ftz, packed, 219 MB, as the installers ship it, or tax_k7.taxdb, about 1.1 GB), and it is not found ${where}. FASTag would stop before tagging. ${how} Or run without the species report.`,
     faq: 'faq-species-reference',
     source: 'the settings and the installed files',
-    fix: { label: 'Run without the species report', params: { species: false } }
+    fix: { label: 'Run without the species report', params: { species_out: '' } }
   }
 }
 
 /// A shipped data file a run needs (FASTag.cpp): the digest tables of the
 /// mass-gap and digest reports and of the hand-off's protease check, and the
-/// alkylation report's and -recon_proteome's proteome.
+/// alkylation report's proteome and a shipped one named as -recon_fasta.
 export interface DataNeed {
   // The output that needs it (its option).
   option: string
@@ -128,7 +128,7 @@ export interface DataNeed {
 
 // Alkylation proteome auto reads no proteome (the tags alone, or
 // -recon_fasta / -fasta).
-const SHIPPED_PROTEOME_NAMES = new Set(['human', 'mouse', 'yeast', 'ecoli'])
+const SHIPPED_PROTEOME_NAMES = new Set(SHIPPED_PROTEOMES)
 const HANDOFF = ['shortlist_out', 'fasta_out', 'search_config_out']
 
 /// The shipped data @p values need, by the CLI's rules (FASTag.cpp, where
@@ -146,18 +146,17 @@ export function shippedDataNeeds(values: Record<string, ParamValue>): DataNeed[]
   const handoff = HANDOFF.filter(on)
   // With -digest_out the hand-off uses that report's models (above).
   if (handoff.length && !on('digest_out')) needs.push({ option: handoff[0], file: 'digest_models.tsv' })
-  // -recon_proteome (feedback 422372a2): the placements read a shipped
-  // proteome when no -recon_fasta is given and there is no hand-off (it
-  // needs a FASTA file; the CLI then ignores -recon_proteome). The
-  // alkylation report's placement check reads the same file.
-  const reconProt = text('recon_proteome').toLowerCase()
-  const reconShipped = on('recon_out') && !on('recon_fasta') && !handoff.length && SHIPPED_PROTEOME_NAMES.has(reconProt)
-  if (reconShipped) needs.push({ option: 'recon_proteome', file: `${reconProt}.fasta.gz`, proteome: reconProt })
+  // -recon_fasta <name> (feedback 422372a2; -recon_proteome until 1.20):
+  // the placements read a shipped proteome when there is no hand-off (it
+  // needs a FASTA file; the CLI then ignores the name). The alkylation
+  // report's placement check reads the same file.
+  const reconProt = shippedProteome(values)
+  if (on('recon_out') && reconProt && !handoff.length) needs.push({ option: 'recon_fasta', file: `${reconProt}.fasta.gz`, proteome: reconProt })
   // The alkylation report reads a shipped proteome only when one is named
   // (auto, the default, reads none) and it places its tags on its own
   // database: no -recon_fasta, no placements, no hand-off.
   const prot = (text('alkylation_proteome') || 'auto').toLowerCase()
-  if (on('alkylation_out') && !on('recon_fasta') && !on('recon_out') && !handoff.length && SHIPPED_PROTEOME_NAMES.has(prot)) {
+  if (on('alkylation_out') && !reconFastaFile(values) && !on('recon_out') && !handoff.length && SHIPPED_PROTEOME_NAMES.has(prot)) {
     needs.push({ option: 'alkylation_out', file: `${prot}.fasta.gz`, proteome: prot })
   }
   return needs
@@ -204,9 +203,9 @@ export function missingDataChecks(values: Record<string, ParamValue>, data: Data
     if (seen.has(need.option) || hasData(need, data)) continue
     seen.add(need.option)
     const handoff = HANDOFF.includes(need.option)
-    // -recon_proteome: the placements need it; without it they are off
-    // (Mass-shift survey) or read -fasta.
-    const recon = need.option === 'recon_proteome'
+    // A shipped proteome as -recon_fasta: the placements need it; without
+    // it they are off (Mass-shift survey) or read -fasta.
+    const recon = need.option === 'recon_fasta'
     const what = handoff ? 'the database reduction' : productText(recon ? 'recon_out' : need.option)
     const Cap = what.charAt(0).toUpperCase() + what.slice(1)
     const how = need.proteome
@@ -226,7 +225,7 @@ export function missingDataChecks(values: Record<string, ParamValue>, data: Data
       detail: `${lookedIn(need, data)} FASTag would stop before tagging. ${how} ${without}`,
       faq: 'faq-shipped-data',
       source: 'the settings and the installed files',
-      fix: handoff ? undefined : recon ? { label: 'Use no shipped proteome', params: { recon_proteome: '' } } : { label: `Run without ${what}`, params: { [need.option]: '' } }
+      fix: handoff ? undefined : recon ? { label: 'Use no shipped proteome', params: { recon_fasta: '' } } : { label: `Run without ${what}`, params: { [need.option]: '' } }
     })
   }
   return checks
@@ -320,7 +319,7 @@ export function preStartChecks(o: {
   checks.push(...missingDataChecks(values, o.data))
 
   // From the settings alone: needs no probe.
-  if (values['species'] === true && unit === 'Da') {
+  if (reportOn(values, 'species') && unit === 'Da') {
     checks.push({
       id: 'da-species',
       level: 'flag',
@@ -336,7 +335,7 @@ export function preStartChecks(o: {
   // auto on mzML the ETD/ECD spectra are read as c/z and left out too (the
   // probe's counts say how many); on MGF and mzPeak auto stays b/y.
   const series = String(values['ion_series'] ?? '').trim()
-  if (values['species'] === true && series === 'cz') {
+  if (reportOn(values, 'species') && series === 'cz') {
     checks.push({
       id: 'cz-species',
       level: 'warn',
@@ -345,7 +344,7 @@ export function preStartChecks(o: {
       faq: 'faq-inspector',
       source: 'the settings'
     })
-  } else if (values['species'] === true && series === 'auto' && !noActivationMeta(o.input) && probe?.status === 'ok' && probe.activation) {
+  } else if (reportOn(values, 'species') && series === 'auto' && !noActivationMeta(o.input) && probe?.status === 'ok' && probe.activation) {
     const a = probe.activation
     // Hybrid spectra keep their b/y tags (under Hybrid both as well).
     const cz = a.electron
@@ -648,7 +647,7 @@ export function postRunChecks(o: {
         ? {
             label: `Re-run with ${IONTRAP.tolerance} ${IONTRAP.unit}, without species`,
             instrument: IONTRAP.id,
-            params: { species: false },
+            params: { species_out: '' },
             rerun: true
           }
         : { label: `Re-run with ${IONTRAP.tolerance} ${IONTRAP.unit}`, instrument: IONTRAP.id, rerun: true }

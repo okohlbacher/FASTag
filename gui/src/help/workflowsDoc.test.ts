@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import manifest from '../params.generated.json'
-import { ALWAYS_SENT, SHORTLIST_RECIPE, PARAMS, SECTIONS, UNIT_PARAMS, dependsOf, humanName, masters, uiOf, valueOfUnit } from '../paramLayout'
+import { ALWAYS_SENT, PARAMS, SECTIONS, UNIT_PARAMS, dependsOf, humanName, masters, uiOf, valueOfUnit } from '../paramLayout'
 import { advancedParams, ownerOf, WIRED } from '../setup/SetupForm'
 import { COMMON_BLOCK, STANDS_IN, stepTwoDependents } from '../setup/inputs'
 import { INSTRUMENTS, presetText } from '../setup/presets'
@@ -129,7 +129,7 @@ export function settingsTable(): string {
   const list = (xs?: string[]): string => (xs && xs.length ? xs.map((n) => `${humanName(n)} (${code(n)})`).join(', ') : '–')
   for (const t of [...TASKS].sort((a, b) => W[a.id].localeCompare(W[b.id]))) {
     const db = (xs?: string[]): string[] | undefined => (t.dbOptional ? xs?.filter((n) => n !== 'recon_fasta' && n !== 'recon_proteome') : xs)
-    rows.push(`| ${W[t.id]} | ${t.label} | ${list(db(t.about))} | ${t.dbOptional ? 'Protein database, one choice: your FASTA (`recon_fasta`), a shipped proteome (`recon_proteome`) or none (tags only)' : list(t.required)} | ${list(db(t.optionalInputs))} | ${list(t.basic)} |`)
+    rows.push(`| ${W[t.id]} | ${t.label} | ${list(db(t.about))} | ${t.dbOptional ? 'Protein database, one choice: your FASTA or a shipped proteome by its name (`recon_fasta`), or none (tags only)' : list(t.required)} | ${list(db(t.optionalInputs))} | ${list(t.basic)} |`)
   }
   return rows.join('\n')
 }
@@ -178,10 +178,9 @@ describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
         else expect(v, `${W[t.id]} ${k}`).toBe(want)
       }
     }
-    // The value the form shows with MSFragger, trypsin and the search
-    // configuration on (paramLayout SHORTLIST_RECIPE; recipeShown), stated in the W5 row.
+    // 1.21: no implicit recipe in the CLI, stated in the W5 row.
     const w5 = table.split('\n').find((l) => l.startsWith('| W5 |')) ?? ''
-    expect(w5).toContain(`the form shows the CLI's recipe value ${SHORTLIST_RECIPE.shortlist_max_evalue})`)
+    expect(w5).toContain('Since 1.21 the CLI has no implicit recipe')
     // threads is the same in every workflow and stated once, in the shared
     // row, with progress, which the app always sends.
     const all = table.split('\n').find((l) => l.startsWith('| all run workflows |')) ?? ''

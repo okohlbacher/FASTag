@@ -53,7 +53,7 @@ describe('help search', () => {
   it('describes the bounds enforced by the form, including list items', () => {
     expect(parameterLimits(PARAM_BY_NAME.get('fragment_tolerance')!)).toBe('minimum 1e-9.')
     expect(parameterLimits(PARAM_BY_NAME.get('census_ids_fdr')!)).toBe('minimum 0; maximum 1.')
-    expect(parameterLimits(PARAM_BY_NAME.get('tag_lengths')!)).toContain('Whole numbers, one per line')
+    expect(parameterLimits(PARAM_BY_NAME.get('tag_length')!)).toContain('Whole numbers, one per line')
     expect(parameterLimits(PARAM_BY_NAME.get('fragment_tolerance_unit')!)).toContain('Choices: ppm, Da')
   })
 

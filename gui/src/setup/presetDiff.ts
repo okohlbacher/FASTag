@@ -9,7 +9,7 @@
 // appVersion says which app saved it (absent: before 1.21).
 
 import type { ParamValue } from '../ParamField'
-import { PARAM_BY_NAME, RENDERED } from '../paramLayout'
+import { PARAM_BY_NAME, RENDERED, isInputPath } from '../paramLayout'
 import { outputKind, rebaseOutputs, stripExt } from '../app/paths'
 import { baseValues, migrateTaskId, type PresetBase } from './tasks'
 import { mapRemoved, type RemovedChange } from './removedOptions'
@@ -37,7 +37,13 @@ function effective(name: string, v: unknown): string {
   const spec = PARAM_BY_NAME.get(name)
   if (!spec) return JSON.stringify(v ?? null)
   if (spec.type === 'bool') return v === true ? 'on' : 'off'
-  if (spec.type === 'string-list') return JSON.stringify(items(v))
+  if (spec.type === 'string-list') {
+    // A list of numbers cleared is not sent (-tag_length): its default runs;
+    // numbers compare as numbers.
+    const num = spec.itemType === 'int' || spec.itemType === 'double'
+    const l = items(v).length || !num ? items(v) : items(spec.default)
+    return JSON.stringify(num ? l.map((x) => (Number.isFinite(Number(x)) ? String(Number(x)) : x)) : l)
+  }
   let s = String(v ?? '').trim()
   if (s === '') s = String(spec.default ?? '').trim()
   if (spec.type === 'output-file') return s === '' ? 'off' : 'on'
@@ -66,7 +72,8 @@ export function presetDiff(base: Record<string, unknown>, values: Record<string,
   const d: Record<string, ParamValue> = {}
   for (const n of diffNames(base, values)) {
     const type = PARAM_BY_NAME.get(n)?.type
-    if (type === 'input-file') continue
+    // A shipped proteome's name is a setting, not a path.
+    if (isInputPath(n, values[n])) continue
     const v = values[n]
     d[n] = type === 'output-file' ? (String(v ?? '').trim() ? outputName(n, String(v).trim()) : '') : v
   }
@@ -75,7 +82,7 @@ export function presetDiff(base: Record<string, unknown>, values: Record<string,
 
 /// The names of the input paths a preset of @p values leaves out.
 export function droppedPaths(base: Record<string, unknown>, values: Record<string, unknown>): string[] {
-  return diffNames(base, values).filter((n) => PARAM_BY_NAME.get(n)?.type === 'input-file')
+  return diffNames(base, values).filter((n) => isInputPath(n, values[n]))
 }
 
 /// The form a preset gives: its base, its diff over it, and every report

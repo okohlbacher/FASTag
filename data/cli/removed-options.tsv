@@ -15,7 +15,8 @@
 #   app          how the app maps a saved value: drop (the default applies); rename:<new> (the same value under the
 #                new name, unless it is the old default, or <new> holds a value other than its default);
 #                set:<new>=<value> (when the saved value is not empty or false); when:<old>:<new>=<value> (only
-#                when the saved value is <old>; any other value is dropped); percent:<new> (a share f in (0, 1]
+#                when the saved value is <old>; any other value is dropped); replace:<new> (as rename, but the value
+#                replaces <new> whatever it holds: the old option won over the new one); percent:<new> (a share f in (0, 1]
 #                becomes <new> = 100f%, after the renames, unless <new> is set); append:<new>=<item> (true adds
 #                <item> to the list <new>); custom:<handler> (the app maps it in code: complement_window; glyco, species,
 #                census: true sets <x>_out auto unless a path is set; false clears a path 1.20 ignored, except the
@@ -99,7 +100,7 @@ delta_isobar_tolerance	-	-	1.21	an internal threshold, now fixed at 0.001 Da	dro
 delta_group	-	-	1.21	an internal threshold, now fixed at 0.004 Da	drop	4.0e-03
 recon_sub_tolerance	-	-	1.21	an internal threshold, now fixed at 5 ppm	drop	5.0
 recon_sub_tolerance_unit	-	-	1.21	an internal threshold, now fixed at ppm	drop	ppm
-tag_lengths	-	-tag_length <n> ...	1.21	-tag_length takes one or more lengths	rename:tag_length	-
+tag_lengths	-	-tag_length <n> ...	1.21	-tag_length takes one or more lengths	replace:tag_length	-
 tag_length	type:int	-tag_length <n> ... (an ITEMLIST in an INI file)	1.21	a list of seed lengths since 1.21	drop	-
 subsample_spectra	-	-subsample <n>	1.21	one option for a count or a share	rename:subsample	0
 subsample_fraction	-	-subsample <N>%	1.21	one option for a count or a share	percent:subsample	0.0

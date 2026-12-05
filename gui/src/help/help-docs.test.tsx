@@ -33,14 +33,14 @@ const CARD_TERMS = ['Input card', 'Outputs card', 'Workflow card', 'Settings car
 describe('help vs docs', () => {
   it('describes the actual first-run task and existing results views', () => {
     expect(LANDING_TASK).toBe('export-tags')
-    expect(taskById(LANDING_TASK)!.values).toEqual({ res_conf: true, threads: '0', extension: '3' })
+    expect(taskById(LANDING_TASK)!.values).toEqual({ columns: ['res_conf'], threads: '0', extension: '3' })
     const start = pageText('start')
     expect(start).toContain('Generate tags, the default task')
     expect(start).toContain('tags from all input spectra and includes per-residue confidence')
     expect(start).toContain('Results opens on Tags')
     expect(start).toContain('Open results…')
     // QC remains available as an explicit optional workflow.
-    expect(taskById('characterize')!.values).toMatchObject({ species: true, extension: '2', digest_out: 'digest.tsv', label_out: 'label.tsv', alkylation_out: 'alkylation.tsv', glyco: true })
+    expect(taskById('characterize')!.values).toMatchObject({ species_out: 'auto', extension: '2', digest_out: 'digest.tsv', label_out: 'label.tsv', alkylation_out: 'alkylation.tsv', glyco_out: 'auto' })
     // All spectra (1.16): no share is set, so the CLI default (all) applies.
     expect(taskById('characterize')!.values).not.toHaveProperty('subsample_fraction')
     expect(start).toContain('For run metrics, choose Run QC. For protease, labels, glycopeptides and species, choose Characterize a run')

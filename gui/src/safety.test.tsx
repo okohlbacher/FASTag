@@ -16,26 +16,26 @@ const drawerLabel = (c: HTMLElement): string => c.querySelector('.drawer-toggle 
 describe('P0a: last-used is an offer, never applied on its own (D6)', () => {
   it('a fresh start runs with the defaults; the chip names what it would change and applies it on click', async () => {
     const mock = installMockBridge()
-    mock.settings.lastUsed = { tag_length: '7', species: true, max_tags: '50', version: '9.9' }
+    mock.settings.lastUsed = { tag_length: '7', species_out: 'auto', max_tags: '50', version: '9.9' }
     await renderApp()
     // Nothing applied: the form shows FASTag's defaults.
     expect(await formValue('tag_length')).toBe('3')
-    expect(await formValue('species')).toBe(false)
+    expect(await formValue('species_out')).toBe('')
     showStep(1)
     const chip = screen.getByRole('button', { name: 'Continue last run (2)' }) // max_tags 50 is the default; version is not rendered
-    expect(chip.getAttribute('title')).toBe('The settings of your last run: -tag_length 7 -species')
+    expect(chip.getAttribute('title')).toBe('The settings of your last run: -tag_length 7 -species_out auto')
     await pickSingle(mock, '/d/a.mzML')
     await click(runButton())
-    expect(mock.runCalls[0].params['tag_length']).toBe('3')
-    expect(mock.runCalls[0].params['species']).toBe(false)
+    expect(mock.runCalls[0].params['tag_length']).toEqual(['3'])
+    expect(mock.runCalls[0].params['species_out'] ?? '').toBe('')
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
 
     await applyLastUsed(2)
     expect(await formValue('tag_length')).toBe('7')
-    expect(await formValue('species')).toBe(true)
+    expect(await formValue('species_out')).toBe('auto')
     await click(runButton())
-    expect(mock.runCalls[1].params['tag_length']).toBe('7')
-    expect(mock.runCalls[1].params['species']).toBe(true)
+    expect(mock.runCalls[1].params['tag_length']).toEqual(['7'])
+    expect(mock.runCalls[1].params['species_out']).toBe('auto')
   })
 
   it('applied after an input is chosen, the last session report paths move beside the new tags output', async () => {
@@ -49,7 +49,7 @@ describe('P0a: last-used is an offer, never applied on its own (D6)', () => {
 
   it('offers nothing when the last session ran with the defaults, or there was none', async () => {
     const mock = installMockBridge()
-    mock.settings.lastUsed = { tag_length: '3', species: false }
+    mock.settings.lastUsed = { tag_length: '3', species_out: '' }
     await renderApp()
     expect(screen.queryByRole('button', { name: /^Apply last-used/ })).toBeNull()
     expect(await formValue('tag_length')).toBe('3')

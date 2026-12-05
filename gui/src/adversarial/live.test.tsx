@@ -81,7 +81,7 @@ describe('live: run inputs', () => {
     const c = await renderApp(mock)
     await pick(mock, '/r/A.mzML')
     await openSection('Species detection')
-    await click(field(c, 'species'))
+    await click(c.querySelector('input[data-param="species_out"]'))
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
     expect(c.querySelector('.controls .warn')!.textContent).toMatch(/cannot reach the species index k = 7/)
   })
@@ -116,7 +116,7 @@ describe('live: failure and stale results', () => {
     const c = await renderApp(mock)
     await pick(mock, '/s/A.mzML')
     await openSection('Species detection')
-    await click(field(c, 'species'))
+    await click(c.querySelector('input[data-param="species_out"]'))
     await change(field(c, 'tag_length'), '7')
     await click(runButton())
     await done(mock)
@@ -127,7 +127,7 @@ describe('live: failure and stale results', () => {
     // B wrote no species report: no Species tab, and A's taxa are nowhere.
     expect(screen.queryByRole('tab', { name: /Species/ })).toBeNull()
     expect(c.querySelector('.tabpanel')!.textContent).not.toContain('Escherichia')
-    await click(field(c, 'species'))
+    await click(c.querySelector('input[data-param="species_out"]'))
     await click(runButton())
     await done(mock)
     // A run without species has no Species tab (doc/GUI-WORKFLOWS.md 3).

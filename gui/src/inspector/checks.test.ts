@@ -119,7 +119,7 @@ describe('preStartChecks (from the probe)', () => {
   // Round 6, 10: under auto on mzML the ETD spectra are read as c/z and
   // left out of the species report; on MGF and mzPeak auto stays b/y.
   it('warns before the run when auto leaves ETD spectra out of the species report', () => {
-    const v = { ...da, species: true, ion_series: 'auto' }
+    const v = { ...da, species_out: 'auto', ion_series: 'auto' }
     const part = pre(iontrapProbe, v).checks.find((c) => c.id === 'cz-species')!
     expect(part.title).toBe('Species detection leaves the ETD spectra out')
     expect(part.detail).toMatch(/2,000 of 4,000/)
@@ -193,7 +193,7 @@ describe('preStartChecks (from the probe)', () => {
   })
 
   it('species with a Da tolerance is a red flag from the settings, probe or not', () => {
-    const values = { ...da, species: true }
+    const values = { ...da, species_out: 'auto' }
     expect(ids(pre(orbitrapProbe, values).checks)).toEqual(['flag:da-species', 'warn:stale-index'])
     const none = preStartChecks({ input: '/d/a.mzML', values, supported: false, probe: null })
     expect(ids(none.checks)).toEqual(['flag:da-species'])
@@ -205,7 +205,7 @@ describe('preStartChecks (from the probe)', () => {
   it('the species report without its taxonomy index blocks the run and says where the index goes', () => {
     const dir = 'C:\\Program Files\\FASTag\\resources\\fastag\\share\\FASTag\\taxonomy'
     const missing = { index: null, dir, expected: `${dir}\\tax_k7.taxdb`, fromEnv: false }
-    const values = { ...ppm, species: true }
+    const values = { ...ppm, species_out: 'auto' }
     const r = preStartChecks({ input: '/d/a.mzML', values, supported: false, probe: null, taxonomy: missing })
     expect(ids(r.checks)).toEqual(['block:no-taxdb'])
     const c = r.checks[0]
@@ -215,13 +215,13 @@ describe('preStartChecks (from the probe)', () => {
     expect(c.detail).toContain(`copy tax_k7.taxdb from its share-FASTag-taxonomy folder into ${dir} (writing there needs an administrator) and press Check again`)
     expect(c.detail).toContain('FASTAG_TAXONOMY_DIR')
     expect(c.detail).toContain('FASTag would stop before tagging') // round 15: no CLI text on screen
-    expect(c.fix).toEqual({ label: 'Run without the species report', params: { species: false } })
+    expect(c.fix).toEqual({ label: 'Run without the species report', params: { species_out: '' } })
     expect(c.faq).toBe('faq-species-reference')
     // Found, unknown yet, or the species report off: nothing.
     const found = { ...missing, index: missing.expected }
     expect(noTaxdbCheck(values, found)).toBeNull()
     expect(noTaxdbCheck(values, undefined)).toBeNull()
-    expect(noTaxdbCheck({ ...values, species: false }, missing)).toBeNull()
+    expect(noTaxdbCheck({ ...values, species_out: '' }, missing)).toBeNull()
     // Before the probe and with a probe: the same block.
     expect(ids(pre(orbitrapProbe, values).checks)).not.toContain('block:no-taxdb')
     const probed = preStartChecks({ input: '/d/a.mzML', values, supported: true, probe: parseProbe(orbitrapProbe), taxonomy: missing })
@@ -229,15 +229,15 @@ describe('preStartChecks (from the probe)', () => {
   })
 
   it('a -taxdb of its own that does not exist, and no taxonomy folder at all, are named as such', () => {
-    const values = { ...ppm, species: true, taxdb: '/refs/my.taxdb' }
+    const values = { ...ppm, species_out: 'auto', taxdb: '/refs/my.taxdb' }
     const c = noTaxdbCheck(values, { index: null, dir: '/refs', expected: '/refs/my.taxdb', fromEnv: false })!
     expect(c.detail).toContain('not found at /refs/my.taxdb')
     expect(c.detail).toContain('Point the taxonomy index field at an existing tax_k7.taxdb')
     expect(c.detail).not.toContain(TAXONOMY_ASSET)
-    const none = noTaxdbCheck({ ...ppm, species: true }, { index: null, dir: null, expected: null, fromEnv: false })!
+    const none = noTaxdbCheck({ ...ppm, species_out: 'auto' }, { index: null, dir: null, expected: null, fromEnv: false })!
     expect(none.detail).toContain('not found beside FASTag (there is no taxonomy folder)')
     expect(none.detail).toContain('into a folder of your choice')
-    const env = noTaxdbCheck({ ...ppm, species: true }, { index: null, dir: 'D:\\tax', expected: 'D:\\tax\\tax_k7.taxdb', fromEnv: true })!
+    const env = noTaxdbCheck({ ...ppm, species_out: 'auto' }, { index: null, dir: 'D:\\tax', expected: 'D:\\tax\\tax_k7.taxdb', fromEnv: true })!
     expect(env.detail).toContain('into D:\\tax (the folder FASTAG_TAXONOMY_DIR names) and press Check again')
   })
 
@@ -412,10 +412,10 @@ describe('Ecoli_MS2_small.mzML: the checks before and after the run agree', () =
   it('after a run with the species report: the re-run leaves it out and says why', () => {
     const r = postRunChecks({ reports: [rep(ecoliDigest, '/d/e.digest.tsv')], notes: notes(ecoliErr), species: true })
     const flag = r.checks[0]
-    expect(flag.fix).toEqual({ label: 'Re-run with 0.5 Da, without species', instrument: 'iontrap-cid', params: { species: false }, rerun: true })
+    expect(flag.fix).toEqual({ label: 'Re-run with 0.5 Da, without species', instrument: 'iontrap-cid', params: { species_out: '' }, rerun: true })
     expect(flag.detail).toContain('Species calls are not validated with a tolerance in Da')
     // The re-run's settings raise no species check before it.
-    const values = { ...ppm, species: true, ...flag.fix!.params, fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da' }
+    const values = { ...ppm, species_out: 'auto', ...flag.fix!.params, fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da' }
     expect(pre(ecoliProbe, values).checks).toEqual([])
   })
 })

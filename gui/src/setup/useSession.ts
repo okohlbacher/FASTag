@@ -6,22 +6,20 @@ import { useEffect, useRef, useState, type SetStateAction } from 'react'
 import {
   PARAM_BY_NAME,
   RENDERED,
-  RECIPE_FIELDS,
   conflicts,
-  fillRecipe,
   inertBecause,
   invalidParams,
   isChanged,
-  recipeOn,
+  isInputPath,
+  reportOn,
   speciesReach,
-  syncRecipe,
   type ParamSpec
 } from '../paramLayout'
 import type { ParamValue } from '../ParamField'
 import { baseName } from '../digestReport'
 import { applyInstrument, INSTRUMENTS, speciesFixes } from './presets'
-import { DB_CHOICE_NOTE, PRODUCTS, dbChoiceOf, fileName, hasDatabase, renameSearchConfig } from './products'
-import { defaultSpeciesOut, dirName, rebaseOutputs, stripExt } from '../app/paths'
+import { DB_CHOICE_NOTE, PRODUCTS, dbChoiceOf, hasDatabase, renameSearchConfig } from './products'
+import { AUTO_REPORTS, dirName, rebaseOutputs, reportPath, stripExt } from '../app/paths'
 import { cliText, sameValue } from '../app/format'
 import { focusLater } from '../app/focus'
 import { DEFAULTS, LAST_APP_VERSION, LAST_WORKFLOW, baseOf, baseValues, originText, runValues, startValues, taskById, taskOf, type Origin, type TaskId } from './tasks'
@@ -57,8 +55,6 @@ interface Snapshot {
   values: Record<string, ParamValue>
   origin: Origin
   originValues: Record<string, ParamValue>
-  // The recipe fields the user edited (fillRecipe keeps them).
-  edited: Set<string>
   // The spectra and tags output, when the replacement changed them (an
   // imported INI that names its spectra).
   files?: { input: string; out: string }
@@ -134,15 +130,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   const [origin, setOrigin] = useState<Origin>(start)
   const [originValues, setOriginValues] = useState<Record<string, ParamValue>>(() => baseValues(baseOf(start)))
   const [values, setRawValues] = useState<Record<string, ParamValue>>(() => baseValues(baseOf(start)))
-  // The shortlist recipe fields the user has edited since the form was last
-  // replaced: they keep their value when the recipe turns on or off
-  // (paramLayout syncRecipe); the others show what the CLI would use.
-  const edited = useRef<Set<string>>(new Set())
-  const originRef = useRef<Record<string, ParamValue>>({})
-  // Every edit of the form goes through here: a change that turns the
-  // recipe on or off updates the recipe fields not edited.
-  const setValues = (u: SetStateAction<Record<string, ParamValue>>): void =>
-    setRawValues((s) => syncRecipe(s, typeof u === 'function' ? u(s) : u, edited.current, originRef.current))
+  // Every edit of the form goes through here.
+  const setValues = (u: SetStateAction<Record<string, ParamValue>>): void => setRawValues(u)
   // A task, preset or run replaces the form: no field is the user's yet.
   // formGen counts the replacements (workflow, preset, reset, undo, a run
   // taken over): what the form remembered of the values before (the
@@ -155,7 +144,6 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // Your FASTA chosen with the Filter database standing in (dbChoiceOf).
   const [dbFilterOk, setDbFilterOk] = useState(false)
   const replaceValues = (v: Record<string, ParamValue>): void => {
-    edited.current = new Set()
     setFormGen((g) => g + 1)
     setDbNoneRaw(false)
     setDbFilterOk(false)
@@ -208,7 +196,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     window.fastag.taxdbInfo(taxdbPath || undefined).then((i) => setTaxdbK(i ? i.k : null))
   }, [taxdbPath])
 
-  const speciesOn = values['species'] === true
+  const speciesOn = reportOn(values, 'species')
   // k comes from the index header, not an assumption: a differently-built index
   // would make a hardcoded 7 quietly wrong. The CLI refuses such a run up front
   // (rc 6); conflicts() below keeps Run disabled for it, and this tells the
@@ -217,9 +205,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
 
   // A changed engine renames its unedited configuration file (.json for
   // Sage, .params for Comet and MSFragger).
-  originRef.current = originValues
   const setValue = (name: string, v: ParamValue): void => {
-    if (RECIPE_FIELDS.includes(name)) edited.current.add(name)
     setValues((s) => (name === 'search_engine' ? renameSearchConfig({ ...s, [name]: v }, v) : { ...s, [name]: v }))
   }
 
@@ -227,9 +213,8 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   const lastUsedDiff = lastUsed ? Object.keys(lastUsed).filter((n) => !sameValue(lastUsed[n], values[n])) : []
   // Apply the offer. It replaces the form as a preset does (Undo, formGen,
   // no field the user's yet) and keeps the origin: the saved values are
-  // set as they ran, so a recipe field they hold is not overwritten by the
-  // shortlist recipe (fillRecipe treats every saved key as given). A
-  // changed engine renames its unedited configuration file. Report paths go
+  // set as they ran. A changed engine renames its unedited configuration
+  // file. Report paths go
   // beside the current tags output, or this run would overwrite the last
   // session's reports.
   // The workflow the values ran in comes back with them: its label, the
@@ -241,7 +226,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     if ('search_engine' in lu && !('search_config_out' in lu)) merged = renameSearchConfig(merged, lu['search_engine'])
     const o: Origin = lastWorkflow ? { kind: 'builtin', id: lastWorkflow } : origin
     const ov = lastWorkflow ? baseValues(`builtin:${lastWorkflow}`) : originValues
-    replaceForm(o, ov, fillRecipe(merged, new Set(Object.keys(lu))), true)
+    replaceForm(o, ov, merged, true)
     setTaskConfirmed(true)
     if (lastWorkflow) setTile(lastWorkflow)
     setRemovedNote(lastUsedRemoved.current || null)
@@ -275,7 +260,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // so in step 2's status line.
   function replaceForm(o: Origin, ov: Record<string, ParamValue>, v: Record<string, ParamValue> = ov, always = false, common = true): void {
     const snap = always || diffNames(originValues, values).length > 0
-    if (snap) setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), dbNone, dbFilterOk })
+    if (snap) setUndoSnapshot({ values, origin, originValues, dbNone, dbFilterOk })
     setPresetError(null)
     // An import's report and its Undo belong to the form it replaced (round 2).
     setImportNote(null)
@@ -290,14 +275,12 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setOriginValues(ov)
     replaceValues(beside(c.values))
   }
-  // The form as it was, unchanged: its output paths (custom ones too) and
-  // the recipe fields the user had edited.
+  // The form as it was, unchanged: its output paths (custom ones too).
   function undo(): void {
     if (!undoSnapshot) return
     setOrigin(undoSnapshot.origin)
     setOriginValues(undoSnapshot.originValues)
     replaceValues(undoSnapshot.values)
-    edited.current = new Set(undoSnapshot.edited)
     if (undoSnapshot.files) {
       setInput(undoSnapshot.files.input)
       setOut(undoSnapshot.files.out)
@@ -361,13 +344,11 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     const read = readPreset(st.presets[name])
     if (!read) return
     const p = read.preset
-    // A recipe field the preset does not store ran at the recipe's value.
     // Its engine names the configuration file it does not store
     // (database-8: a Comet preset writes .params, as choosing Comet does).
     let pv = presetValues(p, '')
     if ('search_engine' in p.diff && !('search_config_out' in p.diff)) pv = renameSearchConfig(pv, p.diff['search_engine'])
-    const pf = fillRecipe(pv, new Set(Object.keys(p.diff)))
-    replaceForm({ kind: 'preset', name, base: p.base }, pf, pf, always)
+    replaceForm({ kind: 'preset', name, base: p.base }, pv, pv, always)
     setRemovedNote(removedSummary(read.changes) || null)
     setTaskConfirmed(true)
     const t = taskOf({ kind: 'preset', name, base: p.base })
@@ -430,7 +411,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     }
     const imp = iniToValues(parsed, initialValues())
     const rep = importReport(file, imp)
-    setUndoSnapshot({ values, origin, originValues, edited: new Set(edited.current), files: { input, out }, dbNone, dbFilterOk })
+    setUndoSnapshot({ values, origin, originValues, files: { input, out }, dbNone, dbFilterOk })
     setPresetError(null)
     let tagsOut = out
     if (imp.input) {
@@ -483,10 +464,6 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       return
     }
     const diff = presetDiff(baseValues(presetBase), values)
-    // Under the shortlist recipe its fields are stored as shown, so a
-    // loaded preset runs what was saved (fillRecipe reads a missing one as
-    // the recipe's).
-    if (recipeOn(values)) for (const n of RECIPE_FIELDS) diff[n] = values[n]
     setPresetError(null)
     const saved = await window.fastag.savePreset(name, { v: 2, base: presetBase, diff, appVersion: APP_VERSION })
     await refreshPresets()
@@ -555,8 +532,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   // values: a run sends only what differs from what the CLI would use
   // (sentValues), so an option it was not sent ran at the CLI's default (a
   // Database reduction with its E-value put back to 0.1 ran at 0.1, not at
-  // the workflow's 10), and a recipe field it was not sent at the recipe's
-  // value (fillRecipe). A run recorded with its workflow (@p workflow,
+  // the workflow's 100). A run recorded with its workflow (@p workflow,
   // history.rs RunRecord.workflow) keeps it as origin only: its label,
   // landing tab and views. A record without one (before 1.15.4) is over
   // FASTag's defaults and stays unlabelled. Returns the Undo, which puts
@@ -564,7 +540,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   /// @p appVersion: the app that recorded the run (absent before 1.21): the
   /// removed options of an older one are mapped (removedOptions.ts).
   function takeRun(runInput: string, runOut: string, recorded: Record<string, unknown>, workflow?: string | null, appVersion?: string | null): () => void {
-    const before = { input, out, values, origin, originValues, edited: new Set(edited.current), dbNone, dbFilterOk }
+    const before = { input, out, values, origin, originValues, dbNone, dbFilterOk }
     const task = workflow ? taskById(workflow) : undefined
     const o: Origin = task ? { kind: 'builtin', id: task.id } : DEFAULTS
     const ov = startValues(baseOf(o), runOut)
@@ -583,8 +559,7 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     setOriginValues(ov)
     setImportNote(null)
     setRemovedNote(removedSummary(m.changes) || null)
-    // A recipe field the run did not send ran at the recipe's value.
-    replaceValues(fillRecipe(v, new Set(Object.keys(params))))
+    replaceValues(v)
     // That run chose no database: None again, so its settings run as it did.
     if (noDb) setDbNoneRaw(true)
     setUndoSnapshot(null)
@@ -604,7 +579,6 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
       // The form's own None again (review round 2).
       setDbNoneRaw(before.dbNone)
       setDbFilterOk(before.dbFilterOk)
-      edited.current = before.edited
     }
   }
 
@@ -623,16 +597,16 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
   const blocked = Object.keys(invalid).length > 0 || refused.length > 0
 
   // What a run writes, by file name: the tags, then each output it is sent.
-  // Species and glyco reports go beside <out> when no path is given.
+  // A report at auto goes beside <out>, as the CLI names it.
   const writingFiles: string[] = (() => {
     const files = [out]
-    if (speciesOn) files.push(String(sendable['species_out'] || '') || defaultSpeciesOut(out))
-    if (sendable['glyco'] === true) files.push(String(sendable['glyco_out'] || '') || `${stripExt(out)}.glyco.tsv`)
-    // The identifiability table and its summary, under -census (database-9).
-    for (const p of PRODUCTS)
-      if (p.flag === 'census' && sendable['census'] === true) files.push(String(sendable[p.param] || '') || fileName(p, sendable, out))
+    for (const n of AUTO_REPORTS) files.push(reportPath(n, sendable[n], out))
+    // The identifiability table and its summary are one (database-9): either
+    // path turns the census on, and the other goes beside <out>.
+    if (reportOn(sendable, 'census'))
+      for (const n of ['census_out', 'census_summary_out']) if (!String(sendable[n] || '')) files.push(reportPath(n, 'auto', out))
     for (const name of RENDERED) {
-      if (name === 'species_out' || name === 'glyco_out' || name === 'census_out' || name === 'census_summary_out' || PARAM_BY_NAME.get(name)?.type !== 'output-file') continue
+      if (AUTO_REPORTS.includes(name) || PARAM_BY_NAME.get(name)?.type !== 'output-file') continue
       const v = String(sendable[name] || '')
       if (v && !inertBecause(name, sendable)) files.push(v)
     }
@@ -712,16 +686,13 @@ export function useSession(start: Origin = DEFAULTS, opts: { confirmed?: boolean
     // What differs from where the form started (the footer, "(modified)"):
     // input paths are not settings of a task or preset (a preset stores
     // none, tags-4), so a FASTA chosen leaves the form unmodified.
-    diff: diffNames(originValues, values).filter((n) => PARAM_BY_NAME.get(n)?.type !== 'input-file'),
+    diff: diffNames(originValues, values).filter((n) => !isInputPath(n, values[n])),
     // Every field edited off where the form started, input paths too
     // (Advanced's "n changed").
     edits: diffNames(originValues, values),
     // The values the form started from, which a run's command line is
     // measured against (paramLayout sentValues).
     originValues,
-    // The built-in workflow's own values under the origin (a preset: its
-    // base): the recipe fields a workflow sets go even at the recipe's value.
-    workflowValues: baseValues(presetBase),
     presetBaseText: originText(presetBase === 'defaults' ? DEFAULTS : { kind: 'builtin', id: presetBase.slice('builtin:'.length) as TaskId }),
     // The input paths a preset saved now would leave out.
     droppedPaths: droppedPaths(baseValues(presetBase), values),

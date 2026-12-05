@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # The complement window (1.12 E2; one option, -complement_window, since 1.21) against the real binary:
-#   - the default window spelled out (0.02Da) equals the option absent (tags, and the -out_spectra mzML
-#     apart from the option's own provenance line: the shim keeps the 1.11 parameter list)
+#   - the default window spelled out (0.02Da) equals the option absent (tags, and the -out_spectra mzML:
+#     the provenance lists the 1.20 complement options, which 0.02Da leaves at their defaults)
 #   - with FASTAG_BASELINE_BIN, the option absent equals that release (at
 #     -uniform_tolerance; tools/baseline_compat.sh for an older one)
 #   - the factor k of <k>fragment reaches the tags (0.5 and 0.02 differ)
 #   - the fragment-tied window away from the default reaches the tags, so
 #     the defaults are not identical by accident of a disconnected option
-#   - a non-default value is listed in the -out_spectra provenance
+#   - a non-default value is listed in the -out_spectra provenance under its 1.20 names
 # (1.21: -complement_rule and -complement_midp were removed; same_charge and
 # P(X>=c) are fixed.)
 #   - -stream accepts a fixed window
@@ -45,14 +45,10 @@ IN_ABS=$(cd "$(dirname "$IN")" && pwd)/$(basename "$IN")
 cp "$TMP/a/t.tsv" "$TMP/absent.tsv"
 [ "$(wc -l < "$TMP/absent.tsv")" -gt 10 ] || fail "too few tags at defaults; the comparisons would prove nothing"
 cmp -s "$TMP/a/t.tsv" "$TMP/e/t.tsv" || fail "-complement_window 0.02Da changed the tags"
-# The explicit value is not the (empty) default, so it is listed; nothing else may differ (the index's byte
-# offsets move by that line).
-grep -Eq 'name="parameter: complement_window"[^>]*value="0.02Da"' "$TMP/e/s.mzML" \
-  || fail "-out_spectra does not list -complement_window 0.02Da"
-noindex() { grep -v -e '<offset ' -e '<indexListOffset>' -e 'name="parameter: complement_window"'; }
-cmp -s <(mzml_masked "$TMP/a/s.mzML" | noindex) <(mzml_masked "$TMP/e/s.mzML" | noindex) \
-  || { diff <(mzml_masked "$TMP/a/s.mzML" | noindex) <(mzml_masked "$TMP/e/s.mzML" | noindex) | head -6 >&2
-       fail "-complement_window 0.02Da changed the -out_spectra mzML beyond its own line"; }
+# 1.20's spelling (-complement_tolerance_unit Da -complement_tolerance 0.02) listed nothing; nor does 0.02Da.
+cmp -s <(mzml_masked "$TMP/a/s.mzML") <(mzml_masked "$TMP/e/s.mzML") \
+  || { diff <(mzml_masked "$TMP/a/s.mzML") <(mzml_masked "$TMP/e/s.mzML") | head -6 >&2
+       fail "-complement_window 0.02Da changed the -out_spectra mzML"; }
 grep -q 'parameter: complement' "$TMP/a/s.mzML" && fail "a default complement option is listed in -out_spectra"
 
 if [ -n "${FASTAG_BASELINE_BIN:-}" ]; then
@@ -81,10 +77,16 @@ run frag_k002 -complement_window 0.02fragment
 cmp -s "$TMP/frag_k05.tsv" "$TMP/frag_k002.tsv" && fail "-complement_window 0.5fragment equals 0.02fragment"
 cmp -s "$TMP/absent.tsv" "$TMP/frag.tsv" && fail "the fragment-tied window left the tags unchanged"
 
-# Provenance: a non-default value is listed in -out_spectra.
+# Provenance: a non-default value is listed in -out_spectra under the 1.20 names (unit fragment, k 0.5 its
+# default), never as -complement_window.
 run provenance -complement_window 0.5fragment -out_spectra "$TMP/frag.mzML"
-grep -Eq 'name="parameter: complement_window"[^>]*value="0.5fragment"' "$TMP/frag.mzML" \
-  || fail "-out_spectra does not list -complement_window 0.5fragment"
+grep -Eq 'name="parameter: complement_tolerance_unit"[^>]*value="fragment"' "$TMP/frag.mzML" \
+  || fail "-out_spectra does not list -complement_tolerance_unit fragment"
+grep -Eq 'parameter: complement_(window|tol_factor|tolerance")' "$TMP/frag.mzML" \
+  && fail "-out_spectra lists a complement option 1.20 did not"
+run provenance2 -complement_window 0.03Da -out_spectra "$TMP/da.mzML"
+grep -Eq 'name="parameter: complement_tolerance"[^>]*value="0.03"' "$TMP/da.mzML" \
+  || fail "-out_spectra does not list -complement_tolerance 0.03"
 
 # -stream takes a fixed window.
 "$BIN" -stream -complement_window 0.2fragment < /dev/null > "$TMP/stream.out" 2>"$TMP/stream.log" \

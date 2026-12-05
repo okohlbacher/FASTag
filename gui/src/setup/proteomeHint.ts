@@ -112,5 +112,5 @@ export function proteomeHint(sp: SpeciesReport | null, chosen: string, ctx?: Spe
   if (ctx && suggestedOrganism(factsOf(sp, topRank(sp), ctx)) !== top.name) return `${said}; no shipped proteome is suggested: ${noOrganismReason(factsOf(sp, topRank(sp), ctx))}.`
   if (!top.proteome) return `${said}; no shipped proteome fits: give its FASTA as Protein database.`
   if (chosen === top.proteome) return `${said}.`
-  return `${said}: choose ${choiceText('recon_proteome', top.proteome)}.`
+  return `${said}: choose ${choiceText('recon_fasta', top.proteome)}.`
 }

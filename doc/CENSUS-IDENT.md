@@ -1,6 +1,6 @@
 # Census identifiability score (`-census_score`)
 
-FASTag 1.16, work item 4 (use case C). `-census -census_score` gives every MS2 spectrum of the census an
+FASTag 1.16, work item 4 (use case C). `-census_out auto -census_score` (`-census -census_score` until 1.20) gives every MS2 spectrum of the census an
 `ident_score`: a frozen logistic model of how likely a standard database search of the run identifies it.
 `-census_sorted_out <file>` writes the census rows ordered by that score. `-census_ids_exact` makes the
 `-census_ids` join one-to-one, for label joins that feed a model or an evaluation.

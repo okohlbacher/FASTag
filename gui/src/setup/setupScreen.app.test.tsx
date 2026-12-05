@@ -12,6 +12,8 @@ import { chooseTask, click, goTo, goToStep, key, openGroup, pickSingle, renderAp
 import { shellLine } from '../app/format'
 
 const field = (name: string): HTMLInputElement | null => document.getElementById(`p-${name}`) as HTMLInputElement | null
+// The checkbox of a product of Outputs & run (a report the CLI names: auto).
+const product = (name: string): HTMLInputElement | null => document.getElementById(`out-${name}`) as HTMLInputElement | null
 const change = (el: Element, value: string): Promise<void> =>
   act(async () => {
     fireEvent.change(el, { target: { value } })
@@ -48,12 +50,10 @@ describe('Setup: the task chooser', () => {
     await click(runButton())
     expect(mock.runCalls).toHaveLength(1)
     const p = mock.runCalls[0].params
-    expect(p.res_conf).toBe(true)
+    expect(p.columns).toEqual(['res_conf'])
     expect(p.threads).toBe('0')
-    expect([p.tag_length, p.extension]).toEqual(['3', '3']) // round 11: extension 3 for assembly reads
-    expect([p.subsample_spectra, p.subsample_fraction]).toEqual(['0', '0.0'])
-    expect(p.species).not.toBe(true)
-    expect(p.glyco).not.toBe(true)
+    expect([p.tag_length, p.extension]).toEqual([['3'], '3']) // round 11: extension 3 for assembly reads
+    expect(p.subsample).toBe('')
     for (const output of ['digest_out', 'label_out', 'species_out', 'glyco_out', 'recon_out', 'massgap_out', 'delta_out', 'qc_out']) {
       expect(p[output] ?? '', output).toBe('')
     }
@@ -74,7 +74,7 @@ describe('Setup: the task chooser', () => {
     await chooseTask('Generate tags')
     expect(isCurrent('Generate tags')).toBe(true)
     expect(field('tag_length')!.value).toBe('3')
-    expect(field('res_conf')!.checked).toBe(true)
+    expect(field('columns-res_conf')!.checked).toBe(true)
     // The status line of step 2 says what was replaced, with its Undo.
     expect(document.querySelector('.carried')!.textContent).toMatch(/Replaced: 1 setting of Characterize a run\./)
     await click(screen.getByRole('button', { name: 'Undo' }))
@@ -105,7 +105,7 @@ describe('Setup: the task chooser', () => {
     await goTo('setup')
     await chooseTask('Generate tags')
     await click(runButton())
-    expect(mock.runCalls[1].params.species).not.toBe(true)
+    expect(mock.runCalls[1].params.species_out ?? '').toBe('')
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Running' })).toBeNull())
     expect(screen.getByRole('tab', { selected: true }).textContent).toBe('Tags')
@@ -250,7 +250,7 @@ describe('Setup: hidden dependent fields', () => {
     expect(field('species_min_len')).toBeNull()
     await click(within(group as HTMLElement).getByRole('button', { name: 'Turn on Species report' }))
     expect(field('species_min_len')!.disabled).toBe(false)
-    expect(field('species')!.checked).toBe(true)
+    expect(product('species_out')!.checked).toBe(true)
   })
 
   it('Digest and labels folds its waiting fields under one line per report set, with no Turn on beside its own checkbox', async () => {
@@ -324,7 +324,7 @@ describe('Setup: hidden dependent fields', () => {
     expect(field('glyco_min_fraction')).toBeNull()
     expect(group.querySelector('.group-needs')!.textContent).toMatch(/needs?:? (.*; )?Glycopeptide report[.;]/)
     // The report's checkbox is the switch.
-    await click(field('glyco')!)
+    await click(product('glyco_out')!)
     expect(field('glyco_min_fraction')!.disabled).toBe(false)
   })
 
@@ -364,7 +364,7 @@ describe('Setup: hidden dependent fields', () => {
     await act(async () => {
       fireEvent.keyDown(box, { key: 'Enter' })
     })
-    await waitFor(() => expect(document.activeElement).toBe(field('species')))
+    await waitFor(() => expect(document.activeElement).toBe(product('species_out')))
   })
 
   it('the parameter search routes folded and wired parameters to their owning control (round 4, 24)', async () => {
@@ -378,10 +378,9 @@ describe('Setup: hidden dependent fields', () => {
         fireEvent.keyDown(box, { key: 'Enter' })
       })
     }
-    // The count is the Custom count… of Spectra to read: revealed, focused.
+    // The count of 1.20 is a value of Spectra to read (-subsample): found by its old name.
     await search('subsample_spectra')
-    await waitFor(() => expect(document.activeElement?.id).toBe('p-subsample_spectra'))
-    expect((field('subsample_fraction') as unknown as HTMLSelectElement).value).toBe('__count')
+    await waitFor(() => expect(document.activeElement?.id).toBe('p-subsample'))
     // A switch a report sets: that report's checkbox (step 4).
     await chooseTask('Identifiability triage')
     await search('census_score')
@@ -520,7 +519,7 @@ describe('Setup: the plan footer', () => {
     await click(within(footer()).getByRole('button', { name: 'Export INI…' }))
     await change(field('tag_length')!, '4')
     await act(async () => { choose('/d/run01.ini') })
-    expect(mock.exportIniCalls[0].params.params.tag_length).toBe('3')
+    expect(mock.exportIniCalls[0].params.params.tag_length).toEqual(['3'])
     expect(within(footer()).queryByRole('status')).toBeNull()
   })
 
@@ -562,7 +561,7 @@ describe('Setup: presets as diffs', () => {
     expect(screen.getByText(/Paths are not saved: fasta/)).toBeDefined()
     await change(screen.getByRole('textbox', { name: 'Preset name' }), 'Mine')
     await click(screen.getByRole('button', { name: 'Save' }))
-    expect(mock.settings.presets['Mine']).toEqual({ v: 2, base: 'builtin:characterize', diff: { tag_length: '4' }, appVersion: APP_VERSION })
+    expect(mock.settings.presets['Mine']).toEqual({ v: 2, base: 'builtin:characterize', diff: { tag_length: ['4'] }, appVersion: APP_VERSION })
     // Applied on another input, it is the workflow plus the diff, beside that input.
     await chooseTask('Generate tags')
     await chooseFile(mock, '/data/run02.mzML')
@@ -574,7 +573,7 @@ describe('Setup: presets as diffs', () => {
     expect(screen.queryByText('(modified)')).toBeNull()
     await click(runButton())
     expect(mock.runCalls[0].params.digest_out).toBe('/data/run02.digest.tsv')
-    expect(mock.runCalls[0].params.species).toBe(true)
+    expect(mock.runCalls[0].params.species_out).toBe('auto')
   })
 
   it('a preset the settings file refuses is not taken for saved', async () => {
@@ -618,6 +617,6 @@ describe('Setup: presets as diffs', () => {
     expect((document.getElementById('instrument') as HTMLSelectElement).value).toBe('iontrap-cid')
     // Over the defaults, as it was saved: not over the landing workflow.
     await openGroup('Glycopeptides')
-    expect(field('glyco')!.checked).toBe(false)
+    expect(product('glyco_out')!.checked).toBe(false)
   })
 })

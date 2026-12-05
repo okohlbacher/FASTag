@@ -247,7 +247,7 @@ describe('History', () => {
     // The form holds another file and other settings.
     await pickSingle(mock, '/d/x.mzML')
     mock.existingOutputs = ['/d/a.tags.tsv']
-    const params = { species: true, tag_length: '5' }
+    const params = { species_out: 'auto', tag_length: ['5'] }
     mock.history = [rec('1', '/d/a.mzML', 'ok', { params })]
     const [row] = await history()
     await click((await action(row, 'Re-run'))!)
@@ -282,7 +282,8 @@ describe('History', () => {
     const [row] = await history()
     await click((await action(row, 'Re-run'))!)
     await flush()
-    expect(mock.runCalls[mock.runCalls.length - 1].params).toEqual({ tag_length: '5' })
+    // A single -tag_length of 1.20 is sent as the one-item list of 1.21.
+    expect(mock.runCalls[mock.runCalls.length - 1].params).toEqual({ tag_length: ['5'] })
     // Said in History, under the heading (Results is shown meanwhile).
     expect(document.querySelector('.history-note')?.textContent).toContain('Re-run of a.mzML. Settings from an older FASTag: dropped (removed in 1.21): -ion_series ax, -label_call_min_tags.')
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: mock.lastRunId }))
@@ -334,7 +335,7 @@ describe('History', () => {
     mock.speciesResult = { path: '/d/a.tags.species.tsv', taxa: [{ rank: 'genus', taxid: 561, name: 'Escherichia', observed: 7, adjusted: 7, q: 1e-13 }] } as typeof mock.speciesResult
     await renderApp(mock)
     // The form is on Generate tags, without species.
-    const params = { species: true, extension: '2' }
+    const params = { species_out: 'auto', extension: '2' }
     mock.history = [rec('1', '/d/a.mzML', 'ok', { params, workflow: 'species' })]
     const [row] = await history()
     await click((await action(row, 'Re-run'))!)
@@ -380,21 +381,21 @@ describe('History', () => {
     const mock = installMockBridge()
     await renderApp(mock)
     await pickSingle(mock, '/d/x.mzML')
-    mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { species: true, tag_length: '5', not_a_param: 'x' } })]
+    mock.history = [rec('1', '/d/a.mzML', 'ok', { params: { species_out: 'auto', tag_length: '5', not_a_param: 'x' } })]
     const [row] = await history()
     await click((await action(row, 'Use these settings'))!)
     const note = screen.getByRole('status', { name: 'History' })
     expect(note.textContent).toMatch(/a\.mzML/)
     await goTo('setup')
     expect(await formValue('tag_length')).toBe('5')
-    expect(await formValue('species')).toBe(true)
+    expect(await formValue('species_out')).toBe('auto')
     expect((document.getElementById('out-name') as HTMLInputElement).value).toBe('a')
     expect(document.querySelector('.input-card .fname')?.textContent).toBe('a.mzML')
     await goTo('history')
     await click(within(note).getByRole('button', { name: 'Undo' }))
     await goTo('setup')
     expect(await formValue('tag_length')).toBe('3')
-    expect(await formValue('species')).toBe(false)
+    expect(await formValue('species_out')).toBe('')
     expect((document.getElementById('out-name') as HTMLInputElement).value).toBe('x')
     expect(document.querySelector('.input-card .fname')?.textContent).toBe('x.mzML')
   })
@@ -407,7 +408,7 @@ describe('History', () => {
     await renderApp(mock)
     await pickSingle(mock, '/d/x.mzML')
     mock.history = [
-      rec('1', '/d/a.mzML', 'ok', { params: { species: true, tag_length: '5' } }),
+      rec('1', '/d/a.mzML', 'ok', { params: { species_out: 'auto', tag_length: '5' } }),
       rec('2', '/d/b.mzML', 'ok')
     ]
     const rows = await history()
@@ -419,7 +420,7 @@ describe('History', () => {
     await click(within(note()).getByRole('button', { name: 'Undo' }))
     await goTo('setup')
     expect(await formValue('tag_length')).toBe('3')
-    expect(await formValue('species')).toBe(false)
+    expect(await formValue('species_out')).toBe('')
     expect((document.getElementById('out-name') as HTMLInputElement).value).toBe('x')
     expect(document.querySelector('.input-card .fname')?.textContent).toBe('x.mzML')
   })
@@ -440,8 +441,9 @@ describe('History', () => {
     expect(chosen()).toBe('run-qc')
     // A run with its input lands on Outputs & run.
     expect(document.querySelector('nav[aria-label="Setup steps"] [aria-current="step"]')?.getAttribute('data-step-btn')).toBe('4')
-    expect(await formValue('subsample_fraction')).toBe('0.1')
-    // Its base is Run QC's: only the changed fraction differs from it.
+    // -subsample_fraction 0.1 of 1.20: -subsample 10% since 1.21.
+    expect(await formValue('subsample')).toBe('10%')
+    // Its base is Run QC's: only the changed share differs from it.
     await goTo('history')
     await click(within(screen.getByRole('status', { name: 'History' })).getByRole('button', { name: 'Undo' }))
     await goTo('setup')
@@ -450,9 +452,9 @@ describe('History', () => {
 
   // Round 5, 2: an option the run was not sent ran at the CLI's default,
   // not at the workflow's value. Database reduction with Sage, E-value and
-  // gapped placements not sent: since 1.15.4 the CLI ran them at its
-  // shortlist recipe (E-value 10, gapped on) for every engine, which the
-  // form shows from 1.20.1 (G5; before, it showed 0.1 and off).
+  // gapped placements not sent: from 1.15.4 to 1.20 the CLI ran them at its
+  // shortlist recipe (E-value 10, gapped on), which 1.21 no longer applies
+  // (Q20): the record of the old run gets them as values (Q26: it runs the old run).
   it('Settings into form rebuilds the form from FASTag\'s defaults, not the workflow\'s values', async () => {
     const mock = installMockBridge()
     await renderApp(mock)
@@ -474,7 +476,7 @@ describe('History', () => {
     await goTo('setup')
     expect(document.querySelector<HTMLElement>('button.task-tile[aria-current="true"]')?.dataset.task).toBe('db-reduction')
     expect(await formValue('shortlist_max_evalue')).toBe('10')
-    expect(await formValue('shortlist_gapped')).toBe(true)
+    expect(await formValue('shortlist_gapped')).toBe('on')
     expect(await formValue('recon_min_length')).toBe('6')
     expect(await formValue('recon_missed_cleavages')).toBe('2')
     expect(await formValue('extension')).toBe('3')
@@ -680,7 +682,7 @@ describe('History: Re-run and the version of the FASTag program (decision 19)', 
     const mock = installMockBridge()
     mock.cliOptions = { options: ['in', 'out', 'fasta'], ok: true, detail: 'a short list' }
     await renderApp(mock)
-    const params = { tag_length: '5', gap_groups: 'on', recon_out: 'r.tsv', recon_proteome: 'human' }
+    const params = { tag_length: ['5'], gap_groups: 'on', recon_out: 'r.tsv', recon_fasta: 'human' }
     mock.history = [rec('1', '/d/a.mzML', 'ok', { params })]
     const [row] = await history()
     await click((await action(row, 'Re-run'))!)

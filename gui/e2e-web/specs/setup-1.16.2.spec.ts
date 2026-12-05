@@ -62,7 +62,7 @@ test.describe('database-1: a Mass-shift survey without a database can still get 
   async function ways(page: Page) {
     await toStep(page, 'Inputs')
     const fasta = await page.locator('#step-2 #p-recon_fasta').isEnabled()
-    const proteome = await page.locator('#step-2 #p-recon_proteome').isEnabled()
+    const proteome = await page.locator('#step-2 #p-recon_fasta-shipped').isEnabled()
     return { fasta, proteome }
   }
   test('Settings into form of a run without a database', async ({ page }) => {
@@ -112,7 +112,7 @@ test('database-5: unchecking the ranking takes -census_score out of the run', as
   await productBox(page, 'census_sorted_out').uncheck()
   expect(await commandLine(page)).not.toContain('-census_score')
   const call = await clickRun(page)
-  expect(call.params['census']).toBe(true)
+  expect(call.params['census_out']).toBe('auto')
   expect(call.params['census_score'] ?? false).toBe(false)
 })
 
@@ -138,7 +138,7 @@ test('database-3: after a Species run at rank genus, the Shipped proteome line n
   await goTo(page, 'Setup')
   await chooseTask(page, 'Mass-shift survey')
   await toStep(page, 'Inputs')
-  await expect(page.locator('#h-recon_proteome')).toContainText(/Species detection (ranks Homo first in this file; a ranking is no detection|calls Homo present in this file: choose Human)/)
+  await expect(page.locator('#h-recon_fasta-shipped')).toContainText(/Species detection (ranks Homo first in this file; a ranking is no detection|calls Homo present in this file: choose Human)/)
 })
 
 test('database-6: Database reduction sends the whole shortlist recipe, and its texts name it', async ({ page }) => {
@@ -186,15 +186,16 @@ test('tags-2: a report switched on by its flag is counted in "Advanced (n change
   await adv.locator('> summary').click()
   await adv.locator('details.sec.other > summary').click()
   for (const [group, id] of [
-    ['Species', '#p-species'],
-    ['Glycopeptides', '#p-glyco'],
-    ['Identifiability', '#p-census']
+    // A report's checkbox (its path switches it on since 1.21).
+    ['Species', 'input[data-param="species_out"]'],
+    ['Glycopeptides', 'input[data-param="glyco_out"]'],
+    ['Identifiability', 'input[data-param="census_out"]']
   ] as const) {
     await adv.locator('summary', { has: page.locator('.sec-title', { hasText: new RegExp(`^${group}$`) }) }).first().click()
-    await page.locator(id).check()
+    await adv.locator(id).check()
     await expect(adv.locator('> summary'), id).toHaveText('Advanced (1 changed)')
     await expect(adv.locator('details.sec.other > summary'), id).toContainText('1 changed')
-    await page.locator(id).uncheck()
+    await adv.locator(id).uncheck()
   }
 })
 

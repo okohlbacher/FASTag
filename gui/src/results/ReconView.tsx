@@ -18,7 +18,7 @@ import { filterRecon, idFormat, type DeltaTable, type ReconFilter, type ReconIdT
 import { useTable } from './useTable'
 import { useSticky } from './tableStore'
 import { FASTA_EXTENSION, SHIFT_MIN_DA, type TileAction } from './overview'
-import { longestSeed, shortestSeed } from '../paramLayout'
+import { lengthsOf, longestSeed, shortestSeed } from '../paramLayout'
 import ReportHeader from './ReportHeader'
 import ProductFiles, { type ProductFile } from './ProductFiles'
 import ResidueMatrix from './ResidueMatrix'
@@ -67,7 +67,7 @@ const MAX_EXTENSION = 12
 const DEFAULT_MIN_PLACED = 8
 
 /// The extension a FASTA run of @p params needs so its longest seed
-/// (tag_lengths replaces tag_length) reaches the shortest tag placed: an
+/// reaches the shortest tag placed: an
 /// explicit recon_min_length, else 8; never below FASTA_EXTENSION. With
 /// -fasta (the tag filter) every seed must also reach the filter's floor,
 /// min_filter_length when set, else 8 for a human-sized database: the CLI
@@ -111,14 +111,15 @@ export function reconRerun(params: Record<string, unknown>): TileAction {
 /// The low-placed banner's action for a run sent @p params: the run again
 /// with the extension its seed and shortest placed tag need (fastaExtension),
 /// when it had a FASTA and a shorter extension; a longer seed when even 12
-/// does not reach (a single tag_length only); else null.
+/// does not reach (a single seed length only); else null.
 export function reconExtend(params: Record<string, unknown>): TileAction | null {
   if (!(given(params['fasta']) || given(params['recon_fasta']))) return null
   const ext = extensionOf(params)
   const need = fastaExtension(params)
   if (need.seed != null) {
-    if (Array.isArray(params['tag_lengths']) && params['tag_lengths'].length) return null
-    return { kind: 'enable', label: `Run again with seed length ${need.seed} and extension ${need.ext}`, values: { tag_length: String(need.seed), extension: String(need.ext) } }
+    // Several lengths (-tag_lengths of a run of 1.20 or older too).
+    if (lengthsOf(params['tag_lengths']).length || lengthsOf(params['tag_length']).length > 1) return null
+    return { kind: 'enable', label: `Run again with seed length ${need.seed} and extension ${need.ext}`, values: { tag_length: [String(need.seed)], extension: String(need.ext) } }
   }
   if (ext >= need.ext) return null
   return { kind: 'enable', label: `Run again with extension ${need.ext}`, values: { extension: String(need.ext) } }

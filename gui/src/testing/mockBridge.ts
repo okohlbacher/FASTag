@@ -46,6 +46,7 @@ import { publicExport } from '../feedback/publicExport'
 import { issueUrl } from '../feedback/issueUrl'
 import pkg from '../../package.json'
 import { mapRemoved, removedSummary } from '../setup/removedOptions'
+import { AUTO_SUFFIX } from '../app/paths'
 import type { FeedbackPlatform, FeedbackReport, Include, NativeCapture, ReportStatus, RunInfo } from '../feedback/types'
 
 /// A UUID v4 for the mock's reports (the backend makes them in feedback.rs).
@@ -300,8 +301,8 @@ const dirOf = (p: string): string => p.slice(0, p.lastIndexOf('/') + 1)
 
 /// The outputs a run of @p call writes, as fastag.rs resolves them (the
 /// same rules on Unix paths): relative against the folder of an absolute
-/// input, the species and glyco reports derived from -out when on without a
-/// path of their own.
+/// input, auto (1.21) and the reports of a 1.20 switch without a path of
+/// their own derived from -out, and a census path beside the other.
 export function mockOutputs(call: RunCall): ResolvedOutputs {
   const dir = isAbs(call.in) ? dirOf(call.in) : ''
   const abs = (p: string): string => (isAbs(p) || !dir ? p : `${dir}${p}`)
@@ -318,13 +319,14 @@ export function mockOutputs(call: RunCall): ResolvedOutputs {
   // The keys the backend sends (fixtures/run-started.json, which cargo pins
   // to the JSON of `run`'s reply), never a list of this mock's own.
   for (const n of OUTPUT_KEYS) {
-    if (n !== 'out') o[n] = str(n) ? abs(str(n)) : null
+    if (n !== 'out') o[n] = str(n) === 'auto' && n in AUTO_SUFFIX ? derive(AUTO_SUFFIX[n]) : str(n) ? abs(str(n)) : null
   }
-  // outputs.rs DERIVED.
+  // outputs.rs DERIVED: a census path beside the other; a switch of 1.20.
+  const census = params['census'] === true || !!str('census_out') || !!str('census_summary_out')
   if (params['species'] === true && !o.species_out) o.species_out = derive('.species.tsv')
   if (params['glyco'] === true && !o.glyco_out) o.glyco_out = derive('.glyco.tsv')
-  if (params['census'] === true && !o.census_out) o.census_out = derive('.census.tsv')
-  if (params['census'] === true && !o.census_summary_out) o.census_summary_out = derive('.census_summary.tsv')
+  if (census && !o.census_out) o.census_out = derive('.census.tsv')
+  if (census && !o.census_summary_out) o.census_summary_out = derive('.census_summary.tsv')
   return o
 }
 
@@ -465,7 +467,7 @@ export function installMockBridge(): MockBridge {
       fromEnv: false
     },
     dataStatusCalls: 0,
-    cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_proteome', 'gaps'], ok: true, detail: '7 options' },
+    cliOptions: { options: ['in', 'out', 'fasta', 'fragment_tolerance', 'fragment_tolerance_unit', 'recon_fasta', 'gaps'], ok: true, detail: '7 options' },
     probeOutputs: {},
     probeCalls: [],
     holdProbes: false,

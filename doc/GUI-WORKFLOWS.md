@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 140 parameters: 118 in the form, in 28 groups (the Advanced headings), and 22 not in the form. A run sends the 49 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 130 parameters: 108 in the form, in 28 groups (the Advanced headings), and 22 not in the form. A run sends the 44 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -100,13 +100,13 @@ The table below numbers the workflows W1 to W7, as the rest of this spec does.
 | Workflow | Values |
 |---|---|
 | all run workflows | `threads 0` (half the logical cores, FASTag's effective default: it puts 0 on argv; the manifest lists 1, inherited), `progress true` |
-| W1 | `res_conf true`, `extension 3` (a seed of 3 grows to 9 residues, so the assembly reads of 8+ residues are not empty) |
+| W1 | `columns res_conf`, `extension 3` (a seed of 3 grows to 9 residues, so the assembly reads of 8+ residues are not empty) |
 | W2 | `qc_out` |
 | W3 | `recon_out`, `delta_out`, `delta_spectra_out`, `delta_counts_out`, `extension 3` |
-| W4 | `species true`, `extension 2` (validated in the paper: seed 3 + 2 x 2 = k 7) |
-| W5 | `shortlist_out`, `fasta_out`, `search_config_out`, plus the shortlist recipe of doc/SHORTLIST.md: `tag_length 4`, `extension 6`, `shortlist_min_spectra 1`, `shortlist_gapped true`, `recon_min_length 6`, `shortlist_max_evalue 100`, `recon_missed_cleavages 2` (from 1.16.2; 1.16.1 and earlier sent `extension 3` at tag length 3; E-value 100 from 1.16.4, the value of the metaproteome held-out PASS, 10 before; with MSFragger, trypsin and the search configuration on, the form shows the CLI's recipe value 10). The recipe is **not validated**: with MSFragger and the tryptic shortlist it passed its second held-out test and failed the third. The GUI sets it for every engine and protease as its default recipe, and the workflow help says so. |
-| W6 | `census true`, `census_score true`, `census_sorted_out` |
-| W7 | `digest_out`, `label_out`, `alkylation_out`, `glyco true`, `species true`, `extension 2`; all spectra (no `subsample_fraction`). From 1.16 the alkylation report is on and every spectrum is read: the report needs no database (its call is read off the tags), and on all spectra at extension 2 enough cysteines vote (PXD000001: methylthio, 52 of 69 votes), where 10 % of the spectra (the earlier default) gave 8 votes and no call. Before 1.16 it placed on the shipped human proteome, which needs tags of 8+ residues. |
+| W4 | `species_out auto`, `extension 2` (validated in the paper: seed 3 + 2 x 2 = k 7) |
+| W5 | `shortlist_out`, `fasta_out`, `search_config_out`, plus the values of `-preset db_reduction`: `tag_length 4`, `extension 6`, `shortlist_min_spectra 1`, `shortlist_gapped on`, `recon_min_length 6`, `shortlist_max_evalue 100`, `recon_missed_cleavages 2` (data/cli/presets.tsv and doc/SHORTLIST.md; from 1.16.2; 1.16.1 and earlier sent `extension 3` at tag length 3; E-value 100 from 1.16.4, the value of the metaproteome held-out PASS, 10 before). The recipe is **not validated**: with MSFragger and the tryptic shortlist it passed its second held-out test and failed the third. The GUI sets it for every engine and protease, and the workflow help says so. Since 1.21 the CLI has no implicit recipe: an option the run does not set is at its own default. |
+| W6 | `census_out auto`, `census_score true`, `census_sorted_out` |
+| W7 | `digest_out`, `label_out`, `alkylation_out`, `glyco_out auto`, `species_out auto`, `extension 2`; all spectra (no `subsample`). From 1.16 the alkylation report is on and every spectrum is read: the report needs no database (its call is read off the tags), and on all spectra at extension 2 enough cysteines vote (PXD000001: methylthio, 52 of 69 votes), where 10 % of the spectra (the earlier default) gave 8 votes and no call. Before 1.16 it placed on the shipped human proteome, which needs tags of 8+ residues. |
 
 ## 2. Parameters per workflow
 
@@ -155,13 +155,13 @@ other option is under Advanced. *Generated* from `tasks.ts` (`about`,
 <!-- generated:settings -->
 | W | Workflow | Inputs › About these spectra (besides Instrument, Fixed modifications) | Required inputs | Optional inputs | Settings (step 3) |
 |---|---|---|---|---|---|
-| W1 | Generate tags | – | – | Filter database (`fasta`), Entrapment database (`entrapment_fasta`) | Seed length (`tag_length`), Extension (`extension`), E-value cutoff (`max_evalue`), Tags per spectrum (`max_tags`), Per-residue confidence (`res_conf`) |
-| W2 | Run QC | – | – | – | Spectra to read (`subsample_fraction`) |
-| W3 | Mass-shift survey | – | Protein database, one choice: your FASTA (`recon_fasta`), a shipped proteome (`recon_proteome`) or none (tags only) | Filter database (`fasta`) | Extension (`extension`), Missed cleavages (`recon_missed_cleavages`) |
-| W4 | Species | – | – | Species reference index (`taxdb`) | Report rank (`species_rank`), Spectra to read (`subsample_fraction`) |
+| W1 | Generate tags | – | – | Filter database (`fasta`), Entrapment database (`entrapment_fasta`) | Seed length (`tag_length`), Extension (`extension`), E-value cutoff (`max_evalue`), Tags per spectrum (`max_tags`), Extra columns (`columns`) |
+| W2 | Run QC | – | – | – | Spectra to read (`subsample`) |
+| W3 | Mass-shift survey | – | Protein database, one choice: your FASTA or a shipped proteome by its name (`recon_fasta`), or none (tags only) | Filter database (`fasta`) | Extension (`extension`), Missed cleavages (`recon_missed_cleavages`) |
+| W4 | Species | – | – | Species reference index (`taxdb`) | Report rank (`species_rank`), Spectra to read (`subsample`) |
 | W5 | Database reduction | Search engine (`search_engine`), Comet template (`search_config_template`), Protease (`shortlist_protease`) | Protein database (`recon_fasta`) | Background proteins (`shortlist_background`) | Variable modifications (`variable_modifications`) |
 | W6 | Identifiability triage | – | – | Identifications (`census_ids`) | ID q-value (`census_ids_fdr`), Triage E-value (`census_triage_evalue`) |
-| W7 | Characterize a run | – | – | Species reference index (`taxdb`) | Spectra to read (`subsample_fraction`) |
+| W7 | Characterize a run | – | – | Species reference index (`taxdb`) | Spectra to read (`subsample`) |
 <!-- /generated:settings -->
 
 - W3 asks for the protein database as one required choice: your FASTA, a
@@ -173,7 +173,7 @@ other option is under Advanced. *Generated* from `tasks.ts` (`about`,
   Identifications (`census_ids`) are added in Inputs, Settings says that
   they wait for them, with **Add Identifications** (it opens the input on
   Inputs). In Batch mode it says that Batch mode does not take them.
-- W4: Spectra to read is a share, 0 = all (the default). W7 reads all
+- W4: Spectra to read is a share or a number of spectra, empty = all (the default). W7 reads all
   spectra; a share reads faster, but too few cysteines may vote for an
   alkylation call.
 - W5: the shortlist recipe values (section 1) are workflow values, not
@@ -190,18 +190,21 @@ Below them is a checklist of products. Each row is "Label -> stem.suffix" in
 grey monospace, with "Change…" behind a small link. The list holds the
 workflow's products from section 1, followed by its tags-table columns:
 
-- W1: ProForma column (`proforma`), USI column (`usi_collection`, which asks
-  for the PRIDE accession), Spectra with tags (`out_spectra`).
+- W1: USI column (`usi_collection`, which asks for the PRIDE accession),
+  Spectra with tags (`out_spectra`). The other extra columns (ProForma,
+  series and terminus, per-residue confidence) are one setting, Extra
+  columns (`columns`), in Settings.
 - The tags table (`out`) is always written because the CLI needs it. Outside
   W1 it shows as a checked, greyed row: "Tags table (always written)".
 
-Wiring rules (the checkbox drives the boolean; there is no separate field):
+Wiring rules (since 1.21 a report's path switches it on: a checked species,
+glyco or census report is sent as `auto`, the path the CLI derives from -out):
 
 | Checked output | Also set or required |
 |---|---|
-| species.tsv | `species true` |
-| glyco.tsv | `glyco true` |
-| any census_* | `census true` |
+| species.tsv | `species_out auto` |
+| glyco.tsv | `glyco_out auto` |
+| census.tsv | `census_out auto` |
 | census_sorted.tsv | `census_score true` |
 | delta.tsv, massgap.tsv, recon_id.mzTab | recon.tsv checked and greyed ("needed by …") |
 | delta_spectra.tsv, delta_counts.tsv | delta.tsv |
@@ -232,7 +235,7 @@ Order inside Advanced:
 These are always among the **Global** groups of Advanced:
 
 - `threads`: the GUI sends 0, meaning half the logical cores (`-threads 0: using 8 of 16 logical cores`); 0 is FASTag's effective default, although the manifest lists 1.
-- Peaks, charge, ion series details and complement tolerances.
+- Peaks, charge, ion series details and the complement window.
 
 The Instrument control (2.1) is the only basic global setting. Preferences
 does not duplicate any of these.
@@ -336,7 +339,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 140)
+## 4. Parameter-to-workflow mapping (all 130)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -359,13 +362,10 @@ under "Other analyses" there.
 | Tagging (global) | `extension` | Extension | Settings (W1, W3); Advanced (W2, W4, W5, W6, W7) | W1 3, W3 3, W4 2, W5 6, W7 2 |
 | Tagging (global) | `max_evalue` | E-value cutoff | Settings (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tagging (global) | `max_tags` | Tags per spectrum | Settings (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
-| Tagging (global) | `res_conf` | Per-residue confidence | Settings (W1); Advanced (W2, W3, W4, W5, W6, W7) | W1 true |
-| Tag columns and files (W1) | `proforma` | ProForma column | output “ProForma column” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
-| Tag columns and files (W1) | `terminus` | Series and terminus columns | Advanced (all) |  |
+| Tag columns and files (W1) | `columns` | Extra columns | Settings (W1); Advanced (W2, W3, W4, W5, W6, W7) | W1 res_conf |
 | Tag columns and files (W1) | `subsume_tags` | Drop tags inside longer tags | Advanced (all) |  |
 | Tag columns and files (W1) | `usi_collection` | USI column (PRIDE accession) | output “USI column” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
 | Tag columns and files (W1) | `out_spectra` | Spectra with tags | output “Spectra with tags” (W1); Advanced (W2, W3, W4, W5, W6, W7) |  |
-| Tagging, advanced (global) | `tag_lengths` | Tag lengths | Advanced (all) |  |
 | Tagging, advanced (global) | `extension_da_stop` | Careful extension in Da | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
 | Tagging, advanced (global) | `gap_groups` | Keep equal-mass gap spellings together | Advanced (all); needs Gaps |  |
@@ -377,9 +377,8 @@ under "Other analyses" there.
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
 | Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report |  |
-| Sampling and checks (global) | `subsample_fraction` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
+| Sampling and checks (global) | `subsample` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
-| Sampling and checks (global) | `subsample_spectra` | Spectra to read, count | Spectra to read › Custom count… |  |
 | Sampling and checks (global) | `subsample_seed` | Random seed | Advanced (all); needs Spectra to read set to a share or a count |  |
 | Sampling and checks (global) | `acquisition_probe_spectra` | Spectra read by the DIA check | Advanced (all); needs DIA input set to refuse or warn |  |
 | Sampling and checks (global) | `check_header_charge` | Charge check mode | set by “Precursor charge check”; Advanced (all) |  |
@@ -388,7 +387,6 @@ under "Other analyses" there.
 | Placement on the database (W3) | `recon_missed_cleavages` | Missed cleavages | Settings (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report | W5 2 |
 | Placement on the database (W3) | `recon_out` | Tag placements | output “Tag placements” (W3); Advanced (W1, W2, W4, W5, W6, W7) | W3 recon.tsv |
 | Placement on the database (W3) | `recon_id_out` | Placements as identifications | output “Placements as identifications” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
-| Placement, advanced (W3) | `recon_proteome` | Shipped proteome | Inputs, the Protein database choice (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_localize` | Localize mass gaps | Advanced (all); needs Tag placements |  |
 | Placement, advanced (W3) | `recon_loc_detail` | Localization detail | Advanced (all); needs Tag placements and Localize mass gaps |  |
 | Placement, advanced (W3) | `recon_loc_neutral_loss` | Phosphate loss ions | Advanced (all); needs Tag placements and Localize mass gaps |  |
@@ -400,8 +398,7 @@ under "Other analyses" there.
 | Mass-shift survey, advanced (W3) | `delta_loc_model` | Localization evidence | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_loc_min_evidence` | Localization margin | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_loc_null` | Localization null shift | Advanced (all); needs Mass-shift table |  |
-| Species (W4) | `species` | Species report | set by “Species report” | W4 true, W7 true |
-| Species (W4) | `species_out` | Species report file | output “Species report” (W4, W7); Advanced (W1, W2, W3, W5, W6); needs Species report |  |
+| Species (W4) | `species_out` | Species report | output “Species report” (W4, W7); Advanced (W1, W2, W3, W5, W6) | W4 auto, W7 auto |
 | Species (W4) | `species_rank` | Report rank | Settings (W4); Advanced (W1, W2, W3, W5, W6, W7); needs Species report |  |
 | Species (W4) | `species_call` | Presence call | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_min_len` | Shortest tag looked up | Advanced (all); needs Species report |  |
@@ -422,7 +419,7 @@ under "Other analyses" there.
 | Shortlist, advanced (W5) | `shortlist_top` | Proteins kept at most | Advanced (all); needs Protein shortlist or Reduced FASTA |  |
 | Shortlist, advanced (W5) | `shortlist_parsimony` | Drop subsumed proteins | Advanced (all); needs Protein shortlist or Reduced FASTA |  |
 | Shortlist, advanced (W5) | `shortlist_specificity` | Cleavage specificity | Advanced (all); needs (Protein shortlist or Reduced FASTA or Search-engine configuration) and Protease set to a rule other than Trypsin |  |
-| Shortlist, advanced (W5) | `shortlist_gapped` | Count gapped placements | Advanced (all); needs (Protein shortlist or Reduced FASTA) and Protease set to Trypsin | W5 true |
+| Shortlist, advanced (W5) | `shortlist_gapped` | Count gapped placements | Advanced (all); needs (Protein shortlist or Reduced FASTA) and Protease set to Trypsin | W5 on |
 | Shortlist, advanced (W5) | `shortlist_max_evalue` | E-value cutoff for placements | Advanced (all); needs Protein shortlist or Reduced FASTA | W5 100 |
 | Shortlist, advanced (W5) | `shortlist_force` | Write for non-tryptic runs | Advanced (all); needs Reduced FASTA or Search-engine configuration |  |
 | Shortlist, advanced (W5) | `shortlist_decoy_affix` | Decoy name markers | Advanced (all); needs Protein shortlist or Reduced FASTA |  |
@@ -433,26 +430,24 @@ under "Other analyses" there.
 | Search configuration (W5) | `search_nterm_acetyl` | Protein N-terminal acetylation | Advanced (all); needs Search-engine configuration |  |
 | Search configuration (W5) | `search_precursor_tolerance` | Precursor tolerance | Advanced (all); needs Search-engine configuration |  |
 | Search configuration (W5) | `search_precursor_unit` | Precursor tolerance unit | the unit beside Precursor tolerance |  |
-| Identifiability (W6) | `census` | Identifiability table | set by “Identifiability table”, “Identifiability summary”, “Spectra ranked by identifiability” | W6 true |
-| Identifiability (W6) | `census_score` | Identifiability score | set by “Spectra ranked by identifiability”; needs Identifiability table | W6 true |
-| Identifiability (W6) | `census_out` | Identifiability table | output “Identifiability table” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table |  |
-| Identifiability (W6) | `census_summary_out` | Identifiability summary | output “Identifiability summary” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table |  |
-| Identifiability (W6) | `census_sorted_out` | Spectra ranked by identifiability | output “Spectra ranked by identifiability” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifiability score | W6 census_sorted.tsv |
-| Identifiability (W6) | `census_ids` | Identifications | Inputs, optional (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table |  |
-| Identifiability (W6) | `census_ids_fdr` | ID q-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifications and Accept hits set to q-value |  |
-| Identifiability (W6) | `census_triage_evalue` | Triage E-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table and Identifications |  |
-| Identifiability, advanced (W6) | `census_ids_accept` | Accept hits | Advanced (all); needs Identifiability table and Identifications |  |
-| Identifiability, advanced (W6) | `census_ids_exact` | Exact spectrum match | Advanced (all); needs Identifiability table and Identifications |  |
-| Identifiability, advanced (W6) | `census_mirror_check` | Mirror-read check | Advanced (all); needs Identifiability table and Filter database |  |
+| Identifiability (W6) | `census_score` | Identifiability score | set by “Spectra ranked by identifiability”; needs Identifiability table or Identifiability summary | W6 true |
+| Identifiability (W6) | `census_out` | Identifiability table | output “Identifiability table” (W6); Advanced (W1, W2, W3, W4, W5, W7) | W6 auto |
+| Identifiability (W6) | `census_summary_out` | Identifiability summary | output “Identifiability summary” (W6); Advanced (W1, W2, W3, W4, W5, W7) |  |
+| Identifiability (W6) | `census_sorted_out` | Spectra ranked by identifiability | output “Spectra ranked by identifiability” (W6); Advanced (W1, W2, W3, W4, W5, W7); needs (Identifiability table or Identifiability summary) and Identifiability score | W6 census_sorted.tsv |
+| Identifiability (W6) | `census_ids` | Identifications | Inputs, optional (W6); Advanced (W1, W2, W3, W4, W5, W7); needs Identifiability table or Identifiability summary |  |
+| Identifiability (W6) | `census_ids_fdr` | ID q-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs (Identifiability table or Identifiability summary) and Identifications and Accept hits set to q-value |  |
+| Identifiability (W6) | `census_triage_evalue` | Triage E-value | Settings (W6); Advanced (W1, W2, W3, W4, W5, W7); needs (Identifiability table or Identifiability summary) and Identifications |  |
+| Identifiability, advanced (W6) | `census_ids_accept` | Accept hits | Advanced (all); needs (Identifiability table or Identifiability summary) and Identifications |  |
+| Identifiability, advanced (W6) | `census_ids_exact` | Exact spectrum match | Advanced (all); needs (Identifiability table or Identifiability summary) and Identifications |  |
+| Identifiability, advanced (W6) | `census_mirror_check` | Mirror-read check | Advanced (all); needs (Identifiability table or Identifiability summary) and Filter database |  |
 | Digest and labels (W7) | `digest_out` | Digest report | output “Digest report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 digest.tsv |
 | Digest and labels (W7) | `label_out` | Label report | output “Label report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 label.tsv |
 | Digest and labels (W7) | `digest_models` | Protease models file | Advanced (all); needs Digest report |  |
 | Digest and labels (W7) | `digest_quality` | Cleavage quality | Advanced (all); needs Digest report |  |
 | Alkylation (W7) | `alkylation_out` | Alkylation report | output “Alkylation report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 alkylation.tsv |
 | Alkylation (W7) | `alkylation_proteome` | Alkylation proteome | Advanced (all); needs Alkylation report |  |
-| Glycopeptides (W7) | `glyco` | Oxonium flagging | set by “Glycopeptide report” | W7 true |
-| Glycopeptides (W7) | `glyco_out` | Glycopeptide report file | output “Glycopeptide report” (W7); Advanced (W1, W2, W3, W4, W5, W6); needs Oxonium flagging |  |
-| Glycopeptides (W7) | `glyco_min_fraction` | Minimum oxonium intensity | Advanced (all); needs Oxonium flagging |  |
+| Glycopeptides (W7) | `glyco_out` | Glycopeptide report | output “Glycopeptide report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 auto |
+| Glycopeptides (W7) | `glyco_min_fraction` | Minimum oxonium intensity | Advanced (all); needs Glycopeptide report |  |
 | Performance (global) | `threads` | Threads | Advanced (all) | W1 0, W2 0, W3 0, W4 0, W5 0, W6 0, W7 0 |
 | Fragment tolerance by analyser (global) | `tolerance_by_analyzer` | Tolerance by analyser | Advanced (all) |  |
 | Fragment tolerance by analyser (global) | `fragment_tolerance_itms` | Ion-trap fragment tolerance (Da) | Advanced (all); needs Tolerance by analyser on |  |
@@ -466,9 +461,7 @@ under "Other analyses" there.
 | Charge and ions (global) | `charge_min` | Lowest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
 | Charge and ions (global) | `charge_max` | Highest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
 | Charge and ions (global) | `isotope_error` | Precursor isotope error | Advanced (all) |  |
-| Complement pairs (global) | `complement_tolerance` | Complement tolerance | Advanced (all) |  |
-| Complement pairs (global) | `complement_tolerance_unit` | Complement tolerance unit | Advanced (all) |  |
-| Complement pairs (global) | `complement_tol_factor` | Complement tolerance factor | Advanced (all) |  |
+| Complement pairs (global) | `complement_window` | Complement window | Advanced (all) |  |
 | Modifications (global) | `variable_modifications` | Variable modifications | Settings (W5); Advanced (W1, W2, W3, W4, W6, W7) |  |
 | not in the form | `alkylation_alias_budget` | Alkylation alias budget | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
 | not in the form | `alkylation_immonium_gate` | Alkylation immonium gate | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
@@ -482,13 +475,13 @@ under "Other analyses" there.
 | not in the form | `no_progress` | No progress | hidden: TOPP boilerplate; unrelated to the progress option |  |
 | not in the form | `out` | Out | hidden: dedicated output field |  |
 | not in the form | `params_out` | Params out | hidden: 1.20.1 option, not in the form (the app records each run in History) |  |
+| not in the form | `preset` | Preset | hidden: 1.21 option, not in the form: each workflow sends its preset's values itself (setup/tasks.ts) |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
 | not in the form | `progress` | Progress | hidden: forced on; the GUI consumes the progress stream |  |
 | not in the form | `qc_merge` | Qc merge | hidden: command-line mode: combines mzQC files and tags nothing |  |
 | not in the form | `qc_merge_out` | Qc merge out | hidden: output of the command-line QC merge mode |  |
 | not in the form | `qc_merge_tsv` | Qc merge tsv | hidden: output of the command-line QC merge mode |  |
 | not in the form | `qc_read` | Qc read | hidden: reader for the app; prints the run QC of an mzQC file and exits |  |
-| not in the form | `shortlist_defaults` | Shortlist defaults | hidden: 1.15.4 option, not in the form (FASTag’s default applies: the shortlist recipe) |  |
 | not in the form | `stream` | Stream | hidden: stdin/stdout resident mode; meaningless under a GUI |  |
 | not in the form | `test` | Test | hidden: TOPP boilerplate |  |
 | not in the form | `version` | Version | hidden: TOPP boilerplate |  |

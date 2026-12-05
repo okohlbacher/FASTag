@@ -8,17 +8,18 @@ import { baseValues, startValues, TASKS } from './tasks'
 import { PRODUCT_OF, fileName, isOn, neededBy, setProduct } from './products'
 import { SECTIONS, PARAM_BY_NAME, RENDERED } from '../paramLayout'
 import { PARAM_UI } from '../paramUi'
-import { advancedParams, FOLDED, WIRED, inputDependents } from './SetupForm'
+import { advancedParams, WIRED, inputDependents } from './SetupForm'
 import { aboutParams, inputParams } from './inputs'
 
 const ctx = { input: '/d/run01.mzML', files: 0 }
 
 describe('the plan line', () => {
   it('sampling follows CLI count precedence and keeps small fractions visible', () => {
-    expect(samplingSummary({ subsample_spectra: '1000', subsample_fraction: '0.1' })).toBe('up to 1,000 spectra sampled')
-    expect(samplingSummary({ subsample_fraction: '0.0001' })).toBe('0.01 % of spectra')
-    expect(samplingSummary({ subsample_fraction: '1' })).toBe('all spectra')
-    expect(samplingSummary({ subsample_fraction: '0' })).toBe('all spectra')
+    expect(samplingSummary({ subsample: '1000' })).toBe('up to 1,000 spectra sampled')
+    expect(samplingSummary({ subsample: '0.01%' })).toBe('0.01 % of spectra')
+    expect(samplingSummary({ subsample: '100%' })).toBe('all spectra')
+    expect(samplingSummary({ subsample: '0' })).toBe('all spectra')
+    expect(samplingSummary({ subsample: '' })).toBe('all spectra')
   })
   it('names the workflow, the file or batch, the reports and the sampling', () => {
     const v = startValues('builtin:characterize', '/d/run01.tags.tsv')
@@ -28,7 +29,7 @@ describe('the plan line', () => {
     expect(planLine('Run QC', startValues('builtin:run-qc', '/d/run01.tags.tsv'), ctx)).toBe('Run QC on run01.mzML · 1 report · all spectra')
     expect(planLine('Generate tags', baseValues('builtin:export-tags'), { input: '', files: 0 })).toBe('Generate tags · no file yet · tags table only · all spectra')
     // A share set by the user is named in the line.
-    const tenth = { ...v, subsample_fraction: '0.1' }
+    const tenth = { ...v, subsample: '10%' }
     expect(planLine('Characterize a run', tenth, ctx)).toBe('Characterize a run on run01.mzML · 5 reports · 10 % of spectra')
     expect(planLine('Run QC', tenth, { input: '', files: 3, outDir: '/share/out' })).toBe('Run QC on 3 files · 5 reports · 10 % of spectra · outputs in /share/out')
     expect(planLine('Run QC', tenth, { input: '', files: 3 })).toBe('Run QC on 3 files · 5 reports · 10 % of spectra · outputs beside each input')
@@ -46,11 +47,9 @@ describe('the workflows', () => {
     expect([...all].sort()).toEqual([...RENDERED].sort())
     const common = SECTIONS.filter((s) => s.home === 'common').flatMap((s) => s.params)
     for (const t of TASKS) {
-      // The spectra count is reached through Spectra to read (Custom count…).
-      const folded = [...FOLDED].filter(() => [...t.basic, ...advancedParams(t)].includes('subsample_fraction'))
       // Step 2 shows the task's inputs, its about fields and what waits on them.
       const step2 = [...inputParams(t), ...aboutParams(t), ...[...inputDependents(t, t).values()].flat()]
-      const reach = new Set([...t.basic, ...t.outputs, ...common, ...step2, ...advancedParams(t), ...WIRED, ...folded])
+      const reach = new Set([...t.basic, ...t.outputs, ...common, ...step2, ...advancedParams(t), ...WIRED])
       const units = RENDERED.filter((n) => !reach.has(n) && /_unit$/.test(n))
       expect(RENDERED.filter((n) => !reach.has(n) && !units.includes(n)), t.id).toEqual([])
     }
@@ -80,9 +79,9 @@ describe('the workflows', () => {
       for (const n of Object.keys(t.help)) expect([...t.basic, ...(t.about ?? []), ...inputParams(t)], `${t.id} help ${n}`).toContain(n)
     }
   })
-  it('the database-reduction workflow sets the shortlist recipe (not validated)', () => {
+  it('the database-reduction workflow sets the shortlist recipe (not validated): -preset db_reduction', () => {
     const v = baseValues('builtin:db-reduction')
-    expect([v.shortlist_gapped, v.recon_min_length, v.shortlist_max_evalue, v.recon_missed_cleavages, v.extension, v.tag_length, v.shortlist_min_spectra]).toEqual([true, '6', '100', '2', '6', '4', '1'])
+    expect([v.shortlist_gapped, v.recon_min_length, v.shortlist_max_evalue, v.recon_missed_cleavages, v.extension, v.tag_length, v.shortlist_min_spectra]).toEqual(['on', '6', '100', '2', '6', ['4'], '1'])
   })
 })
 
@@ -97,18 +96,24 @@ describe('the products', () => {
     expect(neededBy(PRODUCT_OF.get('recon_out')!, v)).toEqual(['Mass-shift table'])
     expect(neededBy(PRODUCT_OF.get('delta_out')!, v)).toEqual(['Spectra per mass shift'])
   })
-  it('a report behind a switch is the switch, and is named beside the tags table', () => {
+  it('a report the CLI names is auto, and is named beside the tags table as the CLI names it', () => {
     let v = baseValues('defaults')
     const species = PRODUCT_OF.get('species_out')!
     expect(isOn(species, v)).toBe(false)
     v = setProduct(species, true, v, out)
-    expect(v.species).toBe(true)
+    expect(v.species_out).toBe('auto')
     expect(fileName(species, v, out)).toBe('run01.tags.species.tsv')
     v = setProduct(PRODUCT_OF.get('census_sorted_out')!, true, v, out)
-    expect([v.census, v.census_score]).toEqual([true, true])
+    expect([v.census_out, v.census_score]).toEqual(['auto', true])
+    // The summary is written with the table.
+    expect(isOn(PRODUCT_OF.get('census_summary_out')!, v)).toBe(true)
+    expect(fileName(PRODUCT_OF.get('census_summary_out')!, v, out)).toBe('run01.tags.census_summary.tsv')
     expect(fileName(PRODUCT_OF.get('fasta_out')!, setProduct(PRODUCT_OF.get('fasta_out')!, true, v, out), out)).toBe('run01.reduced.fasta')
     v = setProduct(species, false, v, out)
-    expect([v.species, v.species_out]).toEqual([false, ''])
+    expect(v.species_out).toBe('')
+    // A path of the user's is kept, and named.
+    v = setProduct(species, true, { ...v, species_out: '/e/mine.tsv' }, out)
+    expect([v.species_out, fileName(species, v, out)]).toEqual(['/e/mine.tsv', 'mine.tsv'])
   })
   // Feedback 20261124T095212Z: the GUI names -recon_id_out .mzTab, the form
   // the Mass shifts tab reads; idXML or mzid only when the user names it so.
@@ -141,36 +146,38 @@ describe('the products', () => {
   })
 })
 
-// Review round 3: the count of spectra is one control with the share.
+// 1.21: a count or a share is one option, -subsample (review round 3: one
+// control).
 describe('Spectra to read', () => {
-  it('offers a custom count in its select, sent as the count option', async () => {
+  it('offers a share or a count in its select, sent as -subsample', async () => {
     const { render, screen, fireEvent } = await import('@testing-library/react')
     const { default: ParamField } = await import('../ParamField')
     const { PARAM_BY_NAME } = await import('../paramLayout')
-    const values: Record<string, unknown> = { subsample_fraction: '0', subsample_spectra: '0' }
-    const set = (n: string) => (v: unknown) => {
-      values[n] = v
-    }
+    const values: Record<string, unknown> = { subsample: '' }
     const ui = (): JSX.Element => (
       <ParamField
-        spec={PARAM_BY_NAME.get('subsample_fraction')!}
-        value={values.subsample_fraction as string}
-        onChange={set('subsample_fraction')}
-        count={{ spec: PARAM_BY_NAME.get('subsample_spectra')!, value: values.subsample_spectra as string, onChange: set('subsample_spectra') }}
+        spec={PARAM_BY_NAME.get('subsample')!}
+        value={values.subsample as string}
+        onChange={(v) => {
+          values.subsample = v
+        }}
       />
     )
     const r = render(ui())
     const select = screen.getByRole('combobox') as HTMLSelectElement
-    expect([...select.options].map((o) => o.text)).toContain('Custom count…')
-    fireEvent.change(select, { target: { value: '__count' } })
+    expect([...select.options].map((o) => o.text)).toEqual(['All spectra', '10 %', '25 %', 'Custom share or count…'])
+    expect(select.value).toBe('')
+    fireEvent.change(select, { target: { value: '__custom' } })
     r.rerender(ui())
-    fireEvent.change(screen.getByRole('textbox', { name: /number of spectra/ }), { target: { value: '5000' } })
-    expect(values.subsample_spectra).toBe('5000')
+    fireEvent.change(screen.getByRole('textbox', { name: /custom value/ }), { target: { value: '5000' } })
+    expect(values.subsample).toBe('5000')
     r.rerender(ui())
-    // A share clears the count.
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: '0.1' } })
-    expect(values.subsample_spectra).toBe('0')
-    expect(values.subsample_fraction).toBe('0.1')
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: '10%' } })
+    expect(values.subsample).toBe('10%')
+    // 0 is All spectra, as empty is.
+    values.subsample = '0'
+    r.rerender(ui())
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('')
   })
 })
 

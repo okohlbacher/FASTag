@@ -45,7 +45,8 @@
 #                       recipe|on|off, -preset <name> from data/cli/presets.tsv, -shortlist_defaults plain
 #                       for a shortlist run of a baseline that has the recipe, and the renames and flags of 1.21:
 #                       -progress_events, -precursor_isotope_errors, -fasta_min_length, -species_min_length,
-#                       -db_orientation, -uniform_tolerance, -keep_subsumed_tags, -extension_da_stop, -gap_groups)
+#                       -db_orientation, -uniform_tolerance, -keep_subsumed_tags, -extension_da_stop, -gap_groups;
+#                       BC_RUN_DIR: the folder the candidate runs in, default .)
 #   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
 #   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
 #                       the same into the array NAME; bc_base_into returns 1 when bc_base does
@@ -229,7 +230,10 @@ bc_translate() {
         if bc_lists "$BC_BASE_HELP" subsample; then out+=("$a" "$v"); continue; fi
         case $v in
           ''|0) ;;
-          *%) out+=(-subsample_fraction "$(awk -v n="${v%\%}" 'BEGIN { printf "%.17g", n / 100 }')") ;;
+          # the decimal point moved two places as text, as the CLI reads a share (src/CliValues.h)
+          *%) out+=(-subsample_fraction "$(awk -v n="${v%\%}" 'BEGIN { i = n; f = ""; p = index(n, ".");
+                if (p) { i = substr(n, 1, p - 1); f = substr(n, p + 1) } while (length(i) < 2) i = "0" i;
+                printf "0%s.%s%s", substr(i, 1, length(i) - 2), substr(i, length(i) - 1), f }')") ;;
           *) out+=(-subsample_spectra "$v") ;;
         esac ;;
       -complement_window)
@@ -246,7 +250,10 @@ bc_translate() {
       -recon_fasta)
         v=${1-}; shift
         case $v in
-          human|mouse|yeast|ecoli) bc_lists "$BC_BASE_HELP" recon_proteome && ! [ -e "$v" ] && { out+=(-recon_proteome "$v"); continue; } ;;
+          # The candidate reads a shipped name relative to the folder it runs in (BC_RUN_DIR, default .); a file of
+          # that name there makes it refuse the value as ambiguous (exit 6), so it is left as given and the
+          # comparison fails loudly.
+          human|mouse|yeast|ecoli) bc_lists "$BC_BASE_HELP" recon_proteome && ! [ -e "${BC_RUN_DIR:-.}/$v" ] && { out+=(-recon_proteome "$v"); continue; } ;;
         esac
         out+=("$a" "$v") ;;
       # 1.21 (C1): the path switches its report on ("auto": derived from -out); until 1.20 the flag did.

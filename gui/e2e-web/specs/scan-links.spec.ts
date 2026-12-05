@@ -21,7 +21,7 @@ async function runOn(page: Page): Promise<void> {
   await page.locator('details.advanced > summary').click()
   await page.locator('summary', { hasText: 'Other analyses' }).click()
   await page.locator('summary', { has: page.locator('.sec-title', { hasText: /^Glycopeptides$/ }) }).click()
-  await page.locator('#p-glyco').check()
+  await page.locator('details.advanced input[data-param="glyco_out"]').check()
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(page.getByRole('tab', { name: 'Mass shifts' })).toHaveAttribute('aria-selected', 'true')
 }

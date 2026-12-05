@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState, type Dis
 import type { LogLine, ResolvedOutputs, RunRecord, RunResult, SpeciesReport, InputCheck } from '../types'
 import { recordOutputs } from '../shell/HistoryView'
 import { newJobId, runJob, type Job as RunJob, type JobAction } from '../runJob'
-import { conflicts, inertBecause, isChanged, PARAM_BY_NAME, RENDERED, sentValues } from '../paramLayout'
+import { conflicts, inertBecause, isChanged, isInputPath, PARAM_BY_NAME, RENDERED, reportOn, sentValues } from '../paramLayout'
 import { cliText } from '../app/format'
 import type { ParamValue } from '../ParamField'
 import { baseName, value, type Report } from '../digestReport'
@@ -79,8 +79,6 @@ export interface RunInputs {
   // The values the session started from (the workflow's): a field left at
   // the CLI default there and here is not named (paramLayout sentValues).
   originValues?: Record<string, ParamValue>
-  // The built-in workflow's values under the origin (paramLayout sentValues).
-  workflowValues?: Record<string, ParamValue>
 }
 
 /// @p p as the CLI reads it for the input @p inFile (fastag.rs file_arg): a
@@ -211,7 +209,7 @@ interface Selection {
 }
 
 export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
-  const { values, input, out, blocked, speciesOn, changedParams, originValues, workflowValues } = s
+  const { values, input, out, blocked, speciesOn, changedParams, originValues } = s
   const setTab = view.setTab
   const [state, dispatch] = useReducer(runReducer, undefined, createRunState)
   const active = activeJob(state)
@@ -422,7 +420,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
   const runParams = (inFile: string, outFile: string, overrides?: Record<string, ParamValue>): Record<string, unknown> => ({
     in: inFile,
     out: outFile,
-    params: sentValues(toRun({ ...values, ...overrides }), originValues, workflowValues)
+    params: sentValues(toRun({ ...values, ...overrides }), originValues)
   })
 
   // A run call with the workflow it is started from, which the run record
@@ -439,10 +437,10 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
     const wf = hooks.workflow?.()
     return wf ? { ...call, workflow: wf } : call
   }
-  // The workflow and the species switch of a run, from what it was sent: a
+  // The workflow and the species report of a run, from what it was sent: a
   // Re-run's are its record's, not the form's. A record without a workflow
   // (before 1.15.4) has none.
-  const speciesOf = (call: Record<string, unknown>): boolean => ((call['params'] ?? {}) as Record<string, unknown>)['species'] === true
+  const speciesOf = (call: Record<string, unknown>): boolean => reportOn((call['params'] ?? {}) as Record<string, unknown>, 'species')
 
   // The outputs of these runs that already exist. A failed check asks
   // nothing: the backend still refuses to run over an unconfirmed file.
@@ -498,7 +496,7 @@ export function useRun(s: RunInputs, view: ViewStore, hooks: RunHooks = {}) {
       if (inFile) reads.add(inFile)
       for (const [k, v] of Object.entries((c['params'] ?? {}) as Record<string, unknown>)) {
         if (typeof v !== 'string' || !v.trim()) continue
-        const file = PARAM_BY_NAME.get(k)?.type === 'input-file' || (k === 'alkylation_proteome' && !PROTEOME_NAMES.includes(v.trim().toLowerCase()))
+        const file = isInputPath(k, v) || (k === 'alkylation_proteome' && !PROTEOME_NAMES.includes(v.trim().toLowerCase()))
         if (file) reads.add(besideInput(v, inFile))
       }
     }

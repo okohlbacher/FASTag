@@ -18,8 +18,8 @@ export function stripExt(p: string): string {
   return dot > slash ? p.slice(0, dot) : p
 }
 
-// Where -species writes when -species_out is not given: <out> minus its final
-// extension, plus .species.tsv.
+// Where -species_out auto writes (and -species without a path until 1.20):
+// <out> minus its final extension, plus .species.tsv.
 export function defaultSpeciesOut(out: string): string {
   return `${stripExt(out)}.species.tsv`
 }
@@ -55,15 +55,15 @@ export const REPORT_PARAMS = ['digest_out', 'label_out', 'massgap_out', 'alkylat
 // each job overwrites the last. Each configured output-file option gets a
 // per-job path from the (unique) tags output, keeping the configured
 // extension: <stem>.<option without _out>.<ext>, e.g. a.glyco.tsv, and
-// a.spectra.mzpeak for out_spectra. species_out is blanked instead, so the CLI
-// derives its own per-input default.
+// a.spectra.mzpeak for out_spectra. A species report goes to auto instead,
+// so the CLI derives its own per-input path (auto stays auto).
 //
 // census_ids is blanked too: the identifications of one run are no
 // identifications of another, and the scan-number fallback would mark
 // spectra of unrelated runs identified. Until a batch maps each input to its
 // own file, a batch sends none (the Setup field says so).
 export function perJobOutputs(values: Record<string, unknown>, tagsOut: string): Record<string, ParamValue> {
-  return { ...rebaseOutputs(values, tagsOut), species_out: '', census_ids: '' }
+  return { ...rebaseOutputs(values, tagsOut), species_out: String(values['species_out'] || '') ? 'auto' : '', census_ids: '' }
 }
 
 // The middle part of an output's file name: digest_out writes <stem>.digest.tsv,
@@ -74,6 +74,23 @@ export function outputKind(name: string): string {
   return KIND[name] ?? name.replace(/_out$/, '').replace(/^out_/, '')
 }
 
+// The report options whose value auto is the path the CLI derives from
+// -out (1.21 C1), and their suffixes (FASTag.cpp defaultReportPath).
+export const AUTO_SUFFIX: Readonly<Record<string, string>> = {
+  glyco_out: '.glyco.tsv',
+  species_out: '.species.tsv',
+  census_out: '.census.tsv',
+  census_summary_out: '.census_summary.tsv'
+}
+export const AUTO_REPORTS: readonly string[] = Object.keys(AUTO_SUFFIX)
+
+// The path report option @p name writes beside @p out: its value, or for
+// auto the path the CLI derives (<out> with its extension replaced).
+export function reportPath(name: string, value: unknown, out: string): string {
+  const v = String(value ?? '').trim()
+  return v === 'auto' && AUTO_SUFFIX[name] ? (out ? `${stripExt(out)}${AUTO_SUFFIX[name]}` : '') : v
+}
+
 // Each run writes its reports beside its own tags output. The configured
 // report paths persist across runs, sessions (lastUsed) and presets, so
 // without this step sample B would overwrite sample A's digest/recon/...
@@ -81,7 +98,7 @@ export function outputKind(name: string): string {
 // output and keeps its extension: /res/A.digest.tsv -> /d/B.digest.tsv.
 // Keeping the configured folder is not enough: /runA/sample.mzML and
 // /runB/sample.mzML would both write /res/sample.digest.tsv. Unset options
-// stay unset.
+// stay unset, and auto (the path the CLI derives from -out) stays auto.
 export function rebaseOutputs(values: Record<string, unknown>, tagsOut: string): Record<string, ParamValue> {
   const stem = tagsOut.endsWith('.tags.tsv') ? tagsOut.slice(0, -'.tags.tsv'.length) : stripExt(tagsOut)
   const o: Record<string, ParamValue> = {}
@@ -89,6 +106,10 @@ export function rebaseOutputs(values: Record<string, unknown>, tagsOut: string):
     if (PARAM_BY_NAME.get(name)?.type !== 'output-file') continue
     const cfg = String(values[name] || '')
     if (!cfg) continue
+    if (cfg === 'auto' && AUTO_REPORTS.includes(name)) {
+      o[name] = cfg
+      continue
+    }
     const ext = cfg.slice(stripExt(cfg).length) || (name === 'out_spectra' ? '.mzML' : '.tsv')
     o[name] = `${stem}.${outputKind(name)}${ext}`
   }

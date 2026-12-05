@@ -20,7 +20,7 @@ import type { JSX, ReactNode } from 'react'
 import { HelpLink } from './HelpLink'
 import { WORKFLOWS } from './workflows'
 import { LANDING_TASK, TASK_GROUPS, TASKS, TILE_ORDER, taskById } from '../setup/tasks'
-import { humanName } from '../paramLayout'
+import { choiceText, humanName } from '../paramLayout'
 import { groupOf } from './terms'
 import { INSTRUMENTS, type InstrumentPreset } from '../setup/presets'
 
@@ -170,7 +170,7 @@ export const START: HelpPage = {
         <dl className="recipes">
           <dt>What is in this run?</dt>
           <dd>
-            Choose <strong>Characterize a run</strong>. It turns on the <L to="param-species">Species report</L> with
+            Choose <strong>Characterize a run</strong>. It turns on the <L to="param-species_out">Species report</L> with
             tag length 3 and extension 2, so tags reach the 7 residues the bundled index needs, and reads all
             spectra. Read the evidence count in the <L to="species">Species tab</L>; a ranking alone is not a
             presence call. For the taxa alone, choose <strong>Species</strong>.
@@ -705,7 +705,7 @@ export const TAGS: HelpPage = {
             A <L to="param-fixed_modifications">fixed modification</L> changes the mass of every residue of its kind
             and is implicit in the ordinary tag text. The default is carbamidomethyl on C, from{' '}
             <G to="gloss-alkylation">alkylation</G> with iodoacetamide. Clear or replace it if the sample used
-            different cysteine chemistry. The optional <L to="param-proforma">ProForma column</L> records fixed
+            different cysteine chemistry. The optional <L to="param-columns">ProForma column</L> records fixed
             residue modifications explicitly.
           </p>
           <p>
@@ -749,8 +749,8 @@ export const RESULTS: HelpPage = {
             <tr><td>Min. conf., Mean conf.</td><td>The weakest and the average observed-step score, 0 to 1 in the file; the Tags table shows them in percent, the scale of Residue conf. (%) (<L to="results-conf">residue confidence</L>).</td></tr>
             <tr><td>Database hit</td><td>Without a database filter: Not checked (-), the tags were not matched against a database. With one, only matching tags are written: In database (fwd, as written; rev, reversed), or Entrapment (efwd, erev: found only in the entrapment database). With a database, a run of this app lists up to 3 proteins per tag (it asks FASTag for 3; a table written on the command line can name more, and all of them are shown). The cell names the first one as accession/gene@first–last residue (for example P0A6F5/groL@123–131), with "+n more" when the tag occurs in more proteins; the tooltip lists the ones the table names. The columns Proteins (position) and Gene hold the proteins the table names, Proteins (n) counts every protein that holds the tag in the orientation the Database hit column reports; they can be shown under Columns. In the Spectrum tab, tags that occur in one protein only are drawn under that protein's residues, read from the database of the run that wrote the tags provided it is still the file that run read. A protein whose identifier the database gives to more than one entry is named with its positions but not aligned.</td></tr>
             <tr><td>Database q-value</td><td>q_db, only with an <G to="gloss-entrapment">entrapment database</G> (<L to="results-nofdr">see below</L>).</td></tr>
-            <tr><td>ProForma, Residue conf., USI</td><td>Optional columns: <L to="param-proforma">ProForma</L> and <L to="param-usi_collection">USI</L> are checked in Outputs &amp; run of Generate tags; <L to="param-res_conf">Per-residue confidence</L> is set in Settings, under Tagging.</td></tr>
-            <tr><td>Series, Terminus</td><td>Optional columns (<L to="param-terminus">series and terminus</L>): the series (b, y, c or z) of the one reading of a tag that reaches a peptide terminus in a way measured to hold (- when none or both do, or above 25 ppm or 0.02 Da), and every terminus found (for example C+K; - when neither reading reaches one).</td></tr>
+            <tr><td>ProForma, Residue conf., USI</td><td>Optional columns: <L to="param-columns">ProForma and Per-residue confidence</L> are among the Extra columns in Settings of Generate tags (Per-residue confidence is on there); <L to="param-usi_collection">USI</L> is checked in Outputs &amp; run.</td></tr>
+            <tr><td>Series, Terminus</td><td>Optional columns (<L to="param-columns">series and terminus</L>): the series (b, y, c or z) of the one reading of a tag that reaches a peptide terminus in a way measured to hold (- when none or both do, or above 25 ppm or 0.02 Da), and every terminus found (for example C+K; - when neither reading reaches one).</td></tr>
           </tbody>
         </table>
       )
@@ -795,7 +795,7 @@ export const RESULTS: HelpPage = {
             The available components are combined into one model-based probability and multiplied by the number of candidate tags in the
             spectrum. The result is the <G to="gloss-e-value">E-value</G>. <strong>Lower is better</strong>: 0.001
             ranks above 1, and 1 above 20. By default, at most 50 tags are written per spectrum, best first (
-            <L to="param-max_tags">Tags per spectrum</L>). With several <L to="param-tag_lengths">tag lengths</L>, each length
+            <L to="param-max_tags">Tags per spectrum</L>). With several <L to="param-tag_length">tag lengths</L>, each length
             has its own limit of 50 by default, and the rows come in order of length, so a spectrum can have more rows and its
             best tag need not come first.
           </p>
@@ -834,7 +834,7 @@ export const RESULTS: HelpPage = {
             within a tag, but are not probabilities that a residue is correct.
           </p>
           <p>
-            With <L to="param-res_conf">per-residue confidence</L>, the scores are also written on a 0–100 scale. The
+            With <L to="param-columns">per-residue confidence</L>, the scores are also written on a 0–100 scale. The
             Tags table shows Min. conf. and Mean conf. on that scale too, in percent (63.6 for 0.636 in the file), so
             the three columns read alike; exports keep the file's values.
             The two residues across a missing peak share one score: there is no independent evidence for their
@@ -903,7 +903,7 @@ export const RESULTS: HelpPage = {
             In <strong>Tags</strong>, <strong>Export as</strong> offers the shown table or assembly reads for
             Stitch and ALPS. A table export keeps the current filters, columns and sort order. The read exports
             use the whole tags file and their own settings, not the table filters; by default they keep the best
-            tag per spectrum with at least 8 residues. Reads need the <L to="param-res_conf">per-residue confidence</L>{' '}
+            tag per spectrum with at least 8 residues. Reads need the <L to="param-columns">per-residue confidence</L>{' '}
             column, which the <strong>Generate tags</strong> task enables.
           </p>
           <p>
@@ -977,8 +977,8 @@ export const RESULTS: HelpPage = {
             is one other residue from it (such as W, whose mass GE, AD or SV also have), is not used. When only one
             reading of its peaks, as b ions or as y ions (c or z), lies at a terminus in a used way, that reading
             settles a call the a ions left open (sure), makes a call that agrees sure, and leaves a call that
-            disagrees open; when both readings do, the termini decide nothing. The series column that the option{' '}
-            <L to="param-terminus">{humanName('terminus')}</L> adds to the tags table makes the same call from the termini alone. For c and z ions no terminus was measured, so it makes a
+            disagrees open; when both readings do, the termini decide nothing. The series column of the tags table (<L to="param-columns">Extra columns</L>:{' '}
+            {choiceText('columns', 'terminus')}) makes the same call from the termini alone. For c and z ions no terminus was measured, so it makes a
             call likely at most (c? or z?). Otherwise it says b or y? (c or z?) and shows the tag as FASTag wrote it. When the run placed the
             spectrum&apos;s tags on a database peptide, the peptide&apos;s ions decide. A ladder and its complement
             are always opposite series. At a tolerance wider than 25 ppm or 0.02 Da neither the a ions nor the
@@ -1511,7 +1511,7 @@ export const FILES: HelpPage = {
       body: (
         <>
           <p>
-            With <L to="param-glyco">Glyco flag</L>, FASTag writes one row per MS2 spectrum: how many different{' '}
+            With the <L to="param-glyco_out">Glycopeptide report</L>, FASTag writes one row per MS2 spectrum: how many different{' '}
             <G to="gloss-oxonium">oxonium ions</G> it holds, their summed intensity as a share of the strongest peak,
             a 0/1 flag and the ion names. By default, the flag is 1 when at least 2 different oxonium ions are found and their
             share reaches the <L to="param-glyco_min_fraction">minimum fraction</L> (0.10). The fragments of HexNAc

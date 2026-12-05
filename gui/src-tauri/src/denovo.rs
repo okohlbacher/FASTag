@@ -1,4 +1,4 @@
-// Stitch and ALPS export (GUI-DESIGN 10 P3, S8, D7): a FASTag -res_conf tags
+// Stitch and ALPS export (GUI-DESIGN 10 P3, S8, D7): a FASTag -columns res_conf tags
 // TSV as de novo "reads", written exactly as tools/tags_to_denovo.py writes
 // them, as an export job (6.1 item 11) with progress and Cancel.
 //
@@ -332,7 +332,7 @@ pub fn convert(
     }
     let missing: Vec<&str> = REQUIRED.iter().copied().filter(|c| !idx.contains_key(c)).collect();
     if !missing.is_empty() {
-        let hint = if missing.contains(&"res_conf") { " (re-run FASTag with -res_conf)" } else { "" };
+        let hint = if missing.contains(&"res_conf") { " (re-run FASTag with -columns res_conf)" } else { "" };
         return Err(format!("the tags file lacks column(s) {}{hint}; its header has: {}", missing.join(", "), header.join(", ")));
     }
     let col = |c: &str| idx[c];
@@ -703,7 +703,7 @@ mod tests {
     #[test]
     fn refuses_what_the_script_refuses() {
         let e = run(b"spectrum\ttag\tlength\tcharge\tnterm_mass\tcterm_mass\tevalue\n", DenovoFormat::Stitch, 1, 1).unwrap_err();
-        assert!(e.contains("res_conf") && e.contains("-res_conf"), "{e}");
+        assert!(e.contains("res_conf") && e.contains("-columns res_conf"), "{e}");
         assert!(run(b"", DenovoFormat::Alps, 1, 1).unwrap_err().contains("empty"));
         assert!(run(HEAD.as_bytes(), DenovoFormat::Alps, 0, 1).unwrap_err().contains("top"));
         let four = format!("{HEAD}a\tKKKK\tfour\t2\t0\t0\t0.1\t1 1 1 1\n");

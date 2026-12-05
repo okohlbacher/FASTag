@@ -192,8 +192,8 @@ export const WORKFLOWS: HelpPage = {
             acquired. These are two data sets, not a normal range.
           </p>
           <p>
-            <strong>Spectra to read</strong> below 1 reads a random share of the spectra; the counts then describe
-            that share only. Raw DIA files are refused by default; choose <strong>warn</strong> under DIA input to
+            <strong>Spectra to read</strong> set to a share or a number reads a random part of the spectra; the counts then
+            describe that part only. Raw DIA files are refused by default; choose <strong>warn</strong> under DIA input to
             run them anyway. For many files, switch Inputs (step 2) to Batch.
           </p>
         </>
@@ -215,17 +215,16 @@ export const WORKFLOWS: HelpPage = {
           </p>
           <p>
             The workflow sets the shortlist recipe of doc/SHORTLIST.md (tag length 4, extension 6, at least 1 spectrum per
-            shortlisted protein, gapped placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages) as its default recipe,
-            with every engine. With MSFragger and trypsin, Advanced › {groupOf('shortlist_max_evalue')} shows E-value 10 instead,
-            FASTag&apos;s own recipe value (the one its MSFragger held-out tests used), unless you entered another.
+            shortlisted protein, gapped placements, E-value 100, shortest placed tag 6 residues, 2 missed cleavages;
+            FASTag&apos;s <code>-preset db_reduction</code>) with every engine.
             With E-value 100 it passed its held-out test on large metaproteome databases (PXD045390, Sage: 96 % of the
-            full-search peptides kept with 20–33 % of the proteins). FASTag&apos;s own recipe default, E-value 10, is <strong>not validated</strong>: with
+            full-search peptides kept with 20–33 % of the proteins). The recipe at E-value 10 is <strong>not validated</strong>: with
             MSFragger and the tryptic shortlist it passed its second held-out test and failed the third (8 new runs:
-            one run kept 53 % of the full search, another had an entrapment FDP of 2.1 %). FASTag applies the recipe
-            by default to every tryptic shortlist run, with any engine; the app also sets it for other
-            proteases, where it has no held-out test. With a protease other than trypsin only exact
-            placements count; gapped placements are ignored. With trypsin, Count gapped placements stays on: the app
-            cannot send it as off. When the tag ends clearly show a protease that does not fit the one
+            one run kept 53 % of the full search, another had an entrapment FDP of 2.1 %). Until 1.20 FASTag applied the
+            recipe by default to every tryptic shortlist run; since 1.21 only the workflow (or <code>-preset db_reduction</code>)
+            sets it. The app also sets it for other proteases, where it has no held-out test. With a protease other than trypsin only exact
+            placements count; gapped placements are ignored. With trypsin, Count gapped placements is on; set it to off
+            to count exact placements only. When the tag ends clearly show a protease that does not fit the one
             set (Lys-C and Arg-C fit Trypsin; an inconclusive call, an unspecific protease or a cleavage specificity of
             none refuses nothing), a run that asks for the reduced FASTA or the configuration fails, unless{' '}
             <strong>Write for non-tryptic runs</strong> (Advanced) is on: FASTag writes neither, the log says why, and

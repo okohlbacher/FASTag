@@ -34,10 +34,16 @@ for k in tsv recon.tsv delta.tsv massgap.tsv; do
   same "$TMP/f.$k" "$TMP/p.$k" "-recon_fasta ecoli and -recon_fasta on the same FASTA differ in $k"
 done
 # (1.21: "-recon_fasta wins over -recon_proteome" is gone: one option holds a file or a name.)
-# A file of that name in the working directory is that file, not the shipped proteome.
+# A file of that name in the working directory makes the value ambiguous: refused (exit 6) before any output,
+# never one of the two chosen silently; ./human names the file.
 mkdir -p "$TMP/cwd"; cp "$DB" "$TMP/cwd/human"
-( cd "$TMP/cwd" && run "${COMMON[@]}" $(OUTS w) -recon_fasta human )
-same "$TMP/f.recon.tsv" "$TMP/w.recon.tsv" "-recon_fasta human with a file named human did not read that file"
+( cd "$TMP/cwd" && "$BIN" "${COMMON[@]}" $(OUTS w) -recon_fasta human > "$TMP/log" 2>&1 ); rc=$?
+[ "$rc" = 6 ] || { cat "$TMP/log" >&2; fail "-recon_fasta human with a file named human: exit $rc, not 6"; }
+grep -qF -- "-recon_fasta human is ambiguous" "$TMP/log" && grep -qF -- "Give ./human for the file, or rename it." "$TMP/log" \
+  || { cat "$TMP/log" >&2; fail "the ambiguity refusal does not say what to do"; }
+[ -e "$TMP/w.tsv" ] && fail "the refused run wrote its tags"
+( cd "$TMP/cwd" && run "${COMMON[@]}" $(OUTS w) -recon_fasta ./human )
+same "$TMP/f.recon.tsv" "$TMP/w.recon.tsv" "-recon_fasta ./human did not read the file"
 # without -recon_out it does nothing
 run "${COMMON[@]}" -out "$TMP/n.tsv" -recon_fasta ecoli
 grep -q -- "-recon_fasta ecoli is ignored: a shipped proteome is only read with -recon_out" "$TMP/log" || fail "no warning without -recon_out"

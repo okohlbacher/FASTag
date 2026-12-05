@@ -155,7 +155,7 @@ describe('lifecycle: stale state across runs', () => {
     // Unticking species after A's run keeps A's report: it is what A's run did.
     await goTo('setup')
     await openGroup('Species')
-    const speciesBox = document.getElementById('p-species') as HTMLInputElement
+    const speciesBox = document.getElementById('out-species_out') as HTMLInputElement
     await act(async () => {
       fireEvent.click(speciesBox)
     })
@@ -170,7 +170,7 @@ describe('lifecycle: stale state across runs', () => {
     expect(screen.queryByRole('tab', { name: /Species/ })).toBeNull()
     await goTo('setup')
     await act(async () => {
-      fireEvent.click(document.getElementById('p-species') as HTMLInputElement)
+      fireEvent.click(document.getElementById('out-species_out') as HTMLInputElement)
     })
     await goTo('results')
     // B's run had it off: no Species tab, and no sample A call beside B's tags.

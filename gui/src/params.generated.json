@@ -61,14 +61,6 @@
       "toppAdvanced": true
     },
     {
-      "name": "census",
-      "type": "bool",
-      "default": "false",
-      "description": "Write a census: one row per MS2 spectrum read (status, peak and tag facts, tagged or not) to <out> with its extension replaced by .census.tsv, and a run summary to .census_summary.tsv. A status is not a quality call. Subsampling counts input spectra of all MS levels",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
       "name": "census_ids",
       "type": "input-file",
       "default": "",
@@ -123,7 +115,7 @@
       "name": "census_out",
       "type": "output-file",
       "default": "",
-      "description": "Per-spectrum census table. Default: <out> with its extension replaced by .census.tsv",
+      "description": "Write a census: one row per MS2 spectrum read (status, peak and tag facts, tagged or not) to this TSV, and a run summary to -census_summary_out; auto = <out> with its extension replaced by .census.tsv. A status is not a quality call. Subsampling counts input spectra of all MS levels",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -153,7 +145,7 @@
       "name": "census_summary_out",
       "type": "output-file",
       "default": "",
-      "description": "Census run summary (section, key, value, n, description). Default: <out> with its extension replaced by .census_summary.tsv",
+      "description": "Census run summary (section, key, value, n, description); it switches the census on too. Default with the census, and auto: <out> with its extension replaced by .census_summary.tsv",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -214,35 +206,25 @@
       ]
     },
     {
-      "name": "complement_tol_factor",
-      "type": "double",
-      "default": "0.5",
-      "description": "Factor k of the complement window k*(fragment tolerance at the peak + at the partner) (used with -complement_tolerance_unit fragment)",
+      "name": "columns",
+      "type": "string-list",
+      "default": [],
+      "description": "Extra tag TSV columns: terminus (series and terminus columns: each tag read as written (y, or z under c/z) and reversed (b, or c), each reading's flanks tested against the peptide termini (one residue at most, e.g. a low peak that is y1 of a C-terminal K); terminus lists every token found (N, C, C+K, N,C+R; y:..;b:.. when both readings are anchored, '-' if none); series is the one reading anchored through a kind that decides it (any N-side token, C, y1 of a C-terminal K or R, a C-terminal set holding K or R such as C+[KQ]; not a lone K or R from the precursor, b(n-1), nor another C-terminal residue): b or y, '-' if none or both, '-' above 25 ppm or 0.02 Da fragment tolerance, and '-' on c/z rows; not with -stream), proforma (a ProForma 2.0 column, [+nterm]-SEQ-[+cterm]), res_conf (a confidence from 0 to 100 for each residue, N to C, space-separated; a gap's two residues share one score; for de novo assembly export, see README, Assembly export). Written in that order",
       "required": false,
-      "toppAdvanced": true,
-      "min": 1e-9
-    },
-    {
-      "name": "complement_tolerance",
-      "type": "double",
-      "default": "0.02",
-      "description": "Window for a complement partner in Da (used with -complement_tolerance_unit Da)",
-      "required": false,
-      "toppAdvanced": true,
-      "min": 1e-9
-    },
-    {
-      "name": "complement_tolerance_unit",
-      "type": "string",
-      "default": "Da",
-      "description": "Da: the window is -complement_tolerance. fragment: -complement_tol_factor scales the run's -fragment_tolerance at both partners. auto (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF; the first, with an earlier estimator, failed, the second was inconclusive): the window is measured on the run, from the complement pairs of high-confidence tags in a probe of 500 MS2 spectra; -complement_tolerance when too few pairs. Since 1.15.5 auto is the default when -fragment_tolerance_unit is Da and no complement option is given (not under -stream or with mzPeak input)",
-      "required": false,
-      "toppAdvanced": true,
+      "toppAdvanced": false,
       "choices": [
-        "Da",
-        "fragment",
-        "auto"
+        "terminus",
+        "proforma",
+        "res_conf"
       ]
+    },
+    {
+      "name": "complement_window",
+      "type": "string",
+      "default": "",
+      "description": "Window for a complement partner: <x>Da (e.g. 0.02Da), <k>fragment (k x the fragment tolerance at the peak + at the partner, e.g. 0.5fragment), or auto[:<x>Da]: measured on the run from the complement pairs of high-confidence tags in a probe of 500 MS2 spectra, <x> (default 0.02 Da) when too few pairs and as its floor (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF). Empty (the default): 0.02 Da, auto when -fragment_tolerance_unit is Da (not under -stream or with mzPeak input), and the ion-trap window measured on the ion-trap probe under -tolerance_by_analyzer",
+      "required": false,
+      "toppAdvanced": true
     },
     {
       "name": "data_paths",
@@ -509,14 +491,6 @@
       "max": 1
     },
     {
-      "name": "glyco",
-      "type": "bool",
-      "default": "false",
-      "description": "Flag oxonium-bearing MS2 spectra (glycopeptide/glycan evidence, NOT an identification) to <out> with its extension replaced by .glyco.tsv (tags.tsv -> tags.glyco.tsv), or to -glyco_out",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
       "name": "glyco_min_fraction",
       "type": "double",
       "default": "0.1",
@@ -529,7 +503,7 @@
       "name": "glyco_out",
       "type": "output-file",
       "default": "",
-      "description": "Per-spectrum oxonium report. Default: <out> with its extension replaced by .glyco.tsv",
+      "description": "Flag oxonium-bearing MS2 spectra (glycopeptide/glycan evidence, NOT an identification) to this TSV, one row per MS2; auto = <out> with its extension replaced by .glyco.tsv (tags.tsv -> tags.glyco.tsv)",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -709,7 +683,7 @@
       "name": "params_out",
       "type": "output-file",
       "default": "",
-      "description": "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): every option's value, with the shortlist recipe's values filled in and -shortlist_defaults plain, so that -ini <file> repeats the run's results (its shortlist header then lists the recipe's values as given). An INI cannot mark a value equal to the default as given: where FASTag decides by that (the automatic complement window, -shortlist_specificity with -shortlist_protease auto), give that option on the command line too. Not with -stream or the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
+      "description": "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): every option's value, with the -preset values filled in and -preset empty, so that -ini <file> repeats the run's results (its shortlist header then lists the preset's values as given). An INI cannot mark a value equal to the default as given: where FASTag decides by that (the automatic complement window, -shortlist_specificity with -shortlist_protease auto), give that option on the command line too. Not with -stream or the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
       "required": false,
       "toppAdvanced": true,
       "formats": [
@@ -738,20 +712,28 @@
       ]
     },
     {
+      "name": "preset",
+      "type": "string",
+      "default": "",
+      "description": "Settings of an app workflow, for each of its options the run does not give (on the command line, or in an -ini file with a value other than the default): export_tags (-extension 3 -columns res_conf), species (-extension 2), mass_shift (-extension 3), characterize (-extension 2), db_reduction (-tag_length 4 -extension 6 -shortlist_min_spectra 1 -shortlist_gapped on -recon_min_length 6 -shortlist_max_evalue 100 -recon_missed_cleavages 2), or none. db_reduction is the shortlist recipe of doc/SHORTLIST.md at the -shortlist_max_evalue of its metaproteome held-out test (until 1.20 the recipe, at 10, was the default of every tryptic shortlist run). The outputs stay to be named",
+      "required": false,
+      "toppAdvanced": false,
+      "choices": [
+        "",
+        "export_tags",
+        "species",
+        "mass_shift",
+        "characterize",
+        "db_reduction"
+      ]
+    },
+    {
       "name": "probe_input",
       "type": "input-file",
       "default": "",
       "description": "Print the metadata of this spectra file (mzML, mzpeak or MGF) as JSON lines and exit: instrument and MS2 analyzer, activation, spectrum counts, centroid/profile, mzML index state, the acquisition check's call and, with -fasta, its protein and decoy counts. A FASTA file (.fasta, .fa, .faa, .fas) alone gives only those counts. Reads metadata only; needs no -in or -out",
       "required": false,
       "toppAdvanced": true
-    },
-    {
-      "name": "proforma",
-      "type": "bool",
-      "default": "false",
-      "description": "Append a ProForma 2.0 column ([+nterm]-SEQ-[+cterm]) for each tag",
-      "required": false,
-      "toppAdvanced": false
     },
     {
       "name": "progress",
@@ -830,7 +812,7 @@
       "name": "recon_fasta",
       "type": "input-file",
       "default": "",
-      "description": "Protein database for -recon_out. Default: the -fasta file",
+      "description": "Protein database for -recon_out, or the name of a shipped proteome for -recon_out: human, mouse, yeast or ecoli (the UniProt reference proteomes of share/FASTag/alkylation; tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli); -shortlist_out, -fasta_out and -search_config_out need a FASTA file). Default: the -fasta file",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -907,29 +889,6 @@
       ]
     },
     {
-      "name": "recon_proteome",
-      "type": "string",
-      "default": "",
-      "description": "Shipped proteome for -recon_out when -recon_fasta is not given: human, mouse, yeast or ecoli (the UniProt reference proteomes of share/FASTag/alkylation). Used before -fasta. Tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli)",
-      "required": false,
-      "toppAdvanced": false,
-      "choices": [
-        "",
-        "human",
-        "mouse",
-        "yeast",
-        "ecoli"
-      ]
-    },
-    {
-      "name": "res_conf",
-      "type": "bool",
-      "default": "false",
-      "description": "Append a res_conf column: a confidence from 0 to 100 for each residue, N to C, space-separated (a gap's two residues share one score). Used for de novo assembly export (see README, Assembly export)",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
       "name": "search_config_out",
       "type": "output-file",
       "default": "",
@@ -957,7 +916,7 @@
       "name": "search_engine",
       "type": "string",
       "default": "sage",
-      "description": "Engine of -search_config_out; msfragger (MSFragger 4.4.1, experimental) needs decoys in the database: -fasta_out then appends reversed ones. The shortlist recipe (since 1.15.4 the default of every tryptic shortlist run, any engine: -tag_length 4, -extension 6, -shortlist_gapped, -shortlist_max_evalue 10, -shortlist_min_spectra 1, -recon_min_length 6, -recon_missed_cleavages 2, each unless given) is not validated: they passed the second held-out test (kept share 0.83-0.98 of a full MSFragger search, 9 runs) and failed the third (8 new runs: kept share 0.53 in one run, entrapment FDP 2.12% in another); the first test, with the 1.13 shortlist, FAILED at 0.49-0.73",
+      "description": "Engine of -search_config_out; msfragger (MSFragger 4.4.1, experimental) needs decoys in the database: -fasta_out then appends reversed ones. The shortlist recipe at -shortlist_max_evalue 10 (the implicit default of every tryptic shortlist run in 1.15.4-1.20; -preset db_reduction sets it at 100) is not validated with MSFragger: it passed the second held-out test (kept share 0.83-0.98 of a full MSFragger search, 9 runs) and failed the third (8 new runs: kept share 0.53 in one run, entrapment FDP 2.12% in another); the first test, with the 1.13 shortlist, FAILED at 0.49-0.73",
       "required": false,
       "toppAdvanced": false,
       "choices": [
@@ -1053,18 +1012,6 @@
       "toppAdvanced": true
     },
     {
-      "name": "shortlist_defaults",
-      "type": "string",
-      "default": "recipe",
-      "description": "Defaults of a tryptic shortlist run (-shortlist_out, -fasta_out or -search_config_out): 'recipe' (doc/SHORTLIST.md) sets -tag_length 4, -extension 6, -shortlist_gapped, -shortlist_max_evalue 10, -shortlist_min_spectra 1, -recon_min_length 6 and -recon_missed_cleavages 2 unless given; 'plain' keeps every option at its own default",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "recipe",
-        "plain"
-      ]
-    },
-    {
       "name": "shortlist_force",
       "type": "bool",
       "default": "false",
@@ -1074,17 +1021,22 @@
     },
     {
       "name": "shortlist_gapped",
-      "type": "bool",
-      "default": "false",
-      "description": "Let placements with one mismatched flank (a mass gap) count for the shortlist; by default only exact ones count (a gap equal to a fixed terminal label is exact). On by the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin",
+      "type": "string",
+      "default": "recipe",
+      "description": "Let placements with one mismatched flank (a mass gap) count for the shortlist (on) or only exact ones (off; a gap equal to a fixed terminal label is exact). recipe (the default): on under -preset db_reduction, otherwise off",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": false,
+      "choices": [
+        "recipe",
+        "on",
+        "off"
+      ]
     },
     {
       "name": "shortlist_max_evalue",
       "type": "double",
       "default": "0.1",
-      "description": "E-value a tag needs for its placements to count for the shortlist. 10 by the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin (doc/SHORTLIST.md), unless given on the command line, or in an INI with a value other than 0.1. For a metaproteome database use 100 (held-out PASS on PXD045390: 96% of the full-search peptides kept with 23% of an 870k-protein database)",
+      "description": "E-value a tag needs for its placements to count for the shortlist (100 under -preset db_reduction). For a metaproteome database use 100 (held-out PASS on PXD045390: 96% of the full-search peptides kept with 23% of an 870k-protein database)",
       "required": false,
       "toppAdvanced": true,
       "min": 0
@@ -1093,7 +1045,7 @@
       "name": "shortlist_min_spectra",
       "type": "int",
       "default": "2",
-      "description": "Spectra a protein needs to be kept. 1 by the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin",
+      "description": "Spectra a protein needs to be kept (1 under -preset db_reduction)",
       "required": false,
       "toppAdvanced": true,
       "min": 1
@@ -1164,14 +1116,6 @@
       "min": 0
     },
     {
-      "name": "species",
-      "type": "bool",
-      "default": "false",
-      "description": "Infer which taxa are present from the tags. Uses the bundled taxonomy unless -taxdb/-taxonomy_* are given, and writes <out> with its extension replaced by .species.tsv unless -species_out is given",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
       "name": "species_call",
       "type": "string",
       "default": "none",
@@ -1227,7 +1171,7 @@
       "name": "species_out",
       "type": "output-file",
       "default": "",
-      "description": "Ranked taxa TSV. Default: <out> with its extension replaced by .species.tsv",
+      "description": "Infer which taxa are present from the tags and rank them in this TSV; auto = <out> with its extension replaced by .species.tsv. Uses the bundled taxonomy unless -taxdb/-taxonomy_* are given",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -1254,34 +1198,23 @@
       "name": "stream",
       "type": "bool",
       "default": "false",
-      "description": "Resident single-spectrum mode: spectrum blocks on stdin, TSV rows + '#end' sentinels on stdout. Core tagging only (refuses -fasta, -entrapment_fasta, -species, -species_out, -taxdb, -glyco, -recon_out, -recon_id_out, -out_spectra, -delta_out, -digest_out, -label_out, -massgap_out, -usi_collection, -terminus); parameter changes need a restart",
+      "description": "Resident single-spectrum mode: spectrum blocks on stdin, TSV rows + '#end' sentinels on stdout. Core tagging only (refuses -fasta, -entrapment_fasta, -species_out, -taxdb, -glyco_out, -recon_out, -recon_id_out, -out_spectra, -delta_out, -digest_out, -label_out, -massgap_out, -usi_collection, -terminus); parameter changes need a restart",
       "required": false,
       "toppAdvanced": false
     },
     {
-      "name": "subsample_fraction",
-      "type": "double",
-      "default": "0.0",
-      "description": "Tag only this random fraction (0..1] of input spectra; 0 = all. Ignored when -subsample_spectra is set",
+      "name": "subsample",
+      "type": "string",
+      "default": "",
+      "description": "Tag only some randomly chosen input spectra: a count (e.g. 5000) or a share of them (e.g. 10%, at most 100%); empty or 0 = all",
       "required": false,
-      "toppAdvanced": false,
-      "min": 0,
-      "max": 1
+      "toppAdvanced": false
     },
     {
       "name": "subsample_seed",
       "type": "int",
       "default": "1",
-      "description": "Seed for -subsample_* selection",
-      "required": false,
-      "toppAdvanced": false,
-      "min": 0
-    },
-    {
-      "name": "subsample_spectra",
-      "type": "int",
-      "default": "0",
-      "description": "Tag only this many randomly chosen input spectra; 0 = all. Takes precedence over -subsample_fraction",
+      "description": "Seed for -subsample selection",
       "required": false,
       "toppAdvanced": false,
       "min": 0
@@ -1300,18 +1233,11 @@
     },
     {
       "name": "tag_length",
-      "type": "int",
-      "default": "3",
-      "description": "Seed tag length in residues",
-      "required": false,
-      "toppAdvanced": false,
-      "min": 1
-    },
-    {
-      "name": "tag_lengths",
       "type": "string-list",
-      "default": [],
-      "description": "Seed tag lengths to run in one pass, replacing -tag_length. Each length is tagged, scored and capped (-max_tags) exactly as on its own; a spectrum's rows are those runs' rows in ascending length, except that a tag several lengths report is kept only from the length with its lowest E-value",
+      "default": [
+        "3"
+      ],
+      "description": "Seed tag length in residues. Several lengths run in one pass: each is tagged, scored and capped (-max_tags) exactly as on its own; a spectrum's rows are those runs' rows in ascending length, except that a tag several lengths report is kept only from the length with its lowest E-value",
       "required": false,
       "toppAdvanced": false,
       "itemType": "int",
@@ -1338,14 +1264,6 @@
       "type": "input-file",
       "default": "",
       "description": "NCBI taxonomy nodes.dmp. Default: the bundled nodes.dmp",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
-      "name": "terminus",
-      "type": "bool",
-      "default": "false",
-      "description": "Append series and terminus columns: each tag read as written (y, or z under c/z) and reversed (b, or c), each reading's flanks tested against the peptide termini (one residue at most, e.g. a low peak that is y1 of a C-terminal K); terminus lists every token found (N, C, C+K, N,C+R; y:..;b:.. when both readings are anchored, '-' if none); series is the one reading anchored through a kind that decides it (any N-side token, C, y1 of a C-terminal K or R, a C-terminal set holding K or R such as C+[KQ]; not a lone K or R from the precursor, b(n-1), nor another C-terminal residue): b or y, '-' if none or both, '-' above 25 ppm or 0.02 Da fragment tolerance, and '-' on c/z rows (c/z anchors were not measured; terminus still lists their tokens). Not with -stream",
       "required": false,
       "toppAdvanced": false
     },
@@ -2098,6 +2016,192 @@
       "reason": "an internal threshold, now fixed at ppm",
       "app": "drop",
       "oldDefault": "ppm"
+    },
+    {
+      "name": "tag_lengths",
+      "value": "",
+      "replacement": "-tag_length <n> ...",
+      "removedIn": "1.21",
+      "reason": "-tag_length takes one or more lengths",
+      "app": "replace:tag_length",
+      "oldDefault": ""
+    },
+    {
+      "name": "tag_length",
+      "value": "type:int",
+      "replacement": "-tag_length <n> ... (an ITEMLIST in an INI file)",
+      "removedIn": "1.21",
+      "reason": "a list of seed lengths since 1.21",
+      "app": "drop",
+      "oldDefault": ""
+    },
+    {
+      "name": "subsample_spectra",
+      "value": "",
+      "replacement": "-subsample <n>",
+      "removedIn": "1.21",
+      "reason": "one option for a count or a share",
+      "app": "rename:subsample",
+      "oldDefault": "0"
+    },
+    {
+      "name": "subsample_fraction",
+      "value": "",
+      "replacement": "-subsample <N>%",
+      "removedIn": "1.21",
+      "reason": "one option for a count or a share",
+      "app": "percent:subsample",
+      "oldDefault": "0.0"
+    },
+    {
+      "name": "complement_tolerance",
+      "value": "",
+      "replacement": "-complement_window <x>Da (or auto:<x>Da)",
+      "removedIn": "1.21",
+      "reason": "one option for the complement window",
+      "app": "custom:complement_window",
+      "oldDefault": "0.02"
+    },
+    {
+      "name": "complement_tol_factor",
+      "value": "",
+      "replacement": "-complement_window <k>fragment",
+      "removedIn": "1.21",
+      "reason": "one option for the complement window",
+      "app": "custom:complement_window",
+      "oldDefault": "0.5"
+    },
+    {
+      "name": "complement_tolerance_unit",
+      "value": "",
+      "replacement": "-complement_window auto, <x>Da or <k>fragment",
+      "removedIn": "1.21",
+      "reason": "one option for the complement window",
+      "app": "custom:complement_window",
+      "oldDefault": "Da"
+    },
+    {
+      "name": "terminus",
+      "value": "",
+      "replacement": "-columns terminus",
+      "removedIn": "1.21",
+      "reason": "one option for the extra tag columns",
+      "app": "append:columns=terminus",
+      "oldDefault": "false"
+    },
+    {
+      "name": "proforma",
+      "value": "",
+      "replacement": "-columns proforma",
+      "removedIn": "1.21",
+      "reason": "one option for the extra tag columns",
+      "app": "append:columns=proforma",
+      "oldDefault": "false"
+    },
+    {
+      "name": "res_conf",
+      "value": "",
+      "replacement": "-columns res_conf",
+      "removedIn": "1.21",
+      "reason": "one option for the extra tag columns",
+      "app": "append:columns=res_conf",
+      "oldDefault": "false"
+    },
+    {
+      "name": "recon_proteome",
+      "value": "",
+      "replacement": "-recon_fasta human, mouse, yeast or ecoli",
+      "removedIn": "1.21",
+      "reason": "-recon_fasta takes a shipped proteome's name",
+      "app": "rename:recon_fasta",
+      "oldDefault": ""
+    },
+    {
+      "name": "glyco",
+      "value": "",
+      "replacement": "-glyco_out auto (or a path)",
+      "removedIn": "1.21",
+      "reason": "an output path switches its report on",
+      "app": "custom:glyco",
+      "oldDefault": "false"
+    },
+    {
+      "name": "species",
+      "value": "",
+      "replacement": "-species_out auto (or a path)",
+      "removedIn": "1.21",
+      "reason": "an output path switches its report on",
+      "app": "custom:species",
+      "oldDefault": "false"
+    },
+    {
+      "name": "census",
+      "value": "",
+      "replacement": "-census_out auto (or a path)",
+      "removedIn": "1.21",
+      "reason": "an output path switches its report on",
+      "app": "custom:census",
+      "oldDefault": "false"
+    },
+    {
+      "name": "shortlist_defaults",
+      "value": "",
+      "replacement": "-preset db_reduction (the recipe), or the options given one by one (plain)",
+      "removedIn": "1.21",
+      "reason": "the implicit shortlist recipe was removed",
+      "app": "drop",
+      "oldDefault": "recipe"
+    },
+    {
+      "name": "shortlist_gapped",
+      "value": "true",
+      "replacement": "-shortlist_gapped on",
+      "removedIn": "1.21",
+      "reason": "a choice of recipe, on or off since 1.21",
+      "app": "set:shortlist_gapped=on",
+      "oldDefault": ""
+    },
+    {
+      "name": "shortlist_gapped",
+      "value": "false",
+      "replacement": "-shortlist_gapped recipe (the default) or off",
+      "removedIn": "1.21",
+      "reason": "a choice of recipe, on or off since 1.21",
+      "app": "drop",
+      "oldDefault": ""
+    },
+    {
+      "name": "shortlist_gapped",
+      "value": "type:flag",
+      "replacement": "-shortlist_gapped on",
+      "removedIn": "1.21",
+      "reason": "a choice of recipe, on or off since 1.21",
+      "app": "drop",
+      "oldDefault": ""
     }
-  ]
+  ],
+  "presets": {
+    "export_tags": {
+      "extension": "3",
+      "columns": "res_conf"
+    },
+    "species": {
+      "extension": "2"
+    },
+    "mass_shift": {
+      "extension": "3"
+    },
+    "characterize": {
+      "extension": "2"
+    },
+    "db_reduction": {
+      "tag_length": "4",
+      "extension": "6",
+      "shortlist_min_spectra": "1",
+      "shortlist_gapped": "on",
+      "recon_min_length": "6",
+      "shortlist_max_evalue": "100",
+      "recon_missed_cleavages": "2"
+    }
+  }
 }

@@ -481,17 +481,21 @@ mod tests {
     #[test]
     fn golden_records_rerun_without_the_removed_options() {
         const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../src/fixtures/settings");
+        let dropped = |names: &str| format!("Settings from an older FASTag: dropped (removed in 1.21): {names}.");
         let cases = [
-            ("1.16.10", "-ion_series ax, -label_call_min_tags, -mzpeak_read_memory"),
-            ("1.18.1", "-search_shifts, -shift_max_variable, -species_call explain"),
-            ("1.20.0", "-ion_series_photo, -label_discovery_out, -pick_profile auto, -pick_unknown_type"),
+            ("1.16.10", dropped("-ion_series ax, -label_call_min_tags, -mzpeak_read_memory")),
+            // 1.21 C1: -species (no -species_out) is the species report at its derived path.
+            ("1.18.1", "Settings from an older FASTag: -species is now -species_out auto; dropped (removed in 1.21): -search_shifts, -shift_max_variable, -species_call explain.".to_string()),
+            // 1.21 C merges: -tag_lengths 3 4 (at -tag_length 3), -subsample_fraction 0.1,
+            // -complement_tolerance_unit fragment, -res_conf, -recon_proteome human.
+            ("1.20.0", "Settings from an older FASTag: -recon_proteome renamed to -recon_fasta; -tag_lengths renamed to -tag_length; -complement_tolerance_unit is now -complement_window 0.5fragment; -res_conf is now -columns res_conf; -subsample_fraction is now -subsample 10%; dropped (removed in 1.21): -ion_series_photo and 3 more.".to_string()),
         ];
         for (v, names) in cases {
             let text = std::fs::read_to_string(format!("{DIR}/history-{v}.jsonl")).unwrap();
             let rec: RunRecord = serde_json::from_str(text.trim()).unwrap_or_else(|e| panic!("{v}: {e}"));
             assert_eq!(rec.app_version, None, "{v}");
             let call = rerun_params(&rec).unwrap();
-            assert_eq!(call["removedNote"], format!("Settings from an older FASTag: dropped (removed in 1.21): {names}."), "{v}");
+            assert_eq!(call["removedNote"], names, "{v}");
             let params = call["params"].as_object().unwrap().clone();
             let p: crate::fastag::RunParams = serde_json::from_value(call).unwrap();
             let argv = crate::fastag::build_args(&p);

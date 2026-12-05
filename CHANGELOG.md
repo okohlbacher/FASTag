@@ -55,11 +55,18 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   `-complement_window`), the flags `-terminus`, `-proforma` and `-res_conf` (use `-columns terminus proforma
   res_conf`), `-recon_proteome` (use `-recon_fasta human|mouse|yeast|ecoli`). The `-out_spectra` mzML still lists the
   frozen `tag_length`, `tag_lengths`, `subsample_spectra`, `subsample_fraction`, `proforma` and `res_conf` with the
-  values the 1.20 spelling of the same run wrote.
+  values the 1.20 spelling of the same run wrote, and a merged option outside that list is listed under its 1.20 names
+  and values, in 1.20's order (`-complement_window 2fragment` as `complement_tolerance_unit` `fragment` and
+  `complement_tol_factor` `2`, `-columns terminus` as `terminus` `true`, `-recon_fasta human` as `recon_proteome`
+  `human`): the mzML of a run equals that of its 1.20 spelling byte for byte. A share given as `-subsample
+  N%` is read by moving the decimal point (`12.5%` reads as `0.125`), so it selects exactly the spectra
+  `-subsample_fraction 0.125` selected.
 
 - The report switches `-glyco`, `-species` and `-census` (owner decision Q13): an output path switches its report on,
   `auto` being the path derived from `-out` (`-glyco_out auto` was `-glyco`). A 1.20 path given without its flag was
-  ignored; it now writes the report. The app maps a saved flag to `auto`, or clears a path 1.20 ignored.
+  ignored; it now writes the report. The app maps a saved flag to `auto`, or clears a path 1.20 ignored; a 1.20
+  report file literally named `auto` becomes `./auto`. The `-out_spectra` mzML lists the census as 1.20's `census`
+  `true` (`auto` unlisted, a path given listed).
 - `-shortlist_defaults` (Q12, Q20): the implicit shortlist recipe is gone; `-preset db_reduction` sets it. The flag
   `-shortlist_gapped` is now a choice, `recipe` (the default), `on` or `off`: an INI's `true`/`false` and a bare
   `-shortlist_gapped` stop with the pointing error (`-shortlist_gapped on`).
@@ -82,8 +89,11 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   that same auto (1.20.1, G4).
 - `-columns <names>`: the extra tag TSV columns `terminus`, `proforma` and `res_conf`, written in that order
   whatever the order given.
-- `-recon_fasta` also takes the name of a shipped proteome, `human`, `mouse`, `yeast` or `ecoli` (read as a name only
-  when no file of that name exists); the shortlist hand-off outputs still need a FASTA file.
+- `-recon_fasta` also takes the name of a shipped proteome, `human`, `mouse`, `yeast` or `ecoli` (a file of that
+  name in the working directory is refused as ambiguous, exit 6: `./human` names the file); the shortlist hand-off
+  outputs still need a FASTA file.
+  **Breaking:** a 1.20 `-recon_fasta human` that read a file named `human` in the working directory now stops with
+  exit 6; give `-recon_fasta ./human`.
 
 - **Breaking (output):** a tryptic shortlist run (`-shortlist_out`, `-fasta_out` or `-search_config_out`) without
   `-preset db_reduction` now uses each option's own default; until 1.20 the shortlist recipe (`-tag_length 4
@@ -91,7 +101,12 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   -shortlist_max_evalue 10`) applied to every option not given. The owner sanctioned this change (decision Q20); it
   is the one default-output change of 1.21. The app's Database reduction workflow sends its values explicitly, so its
   output is unchanged. `-preset db_reduction` sets `-shortlist_max_evalue 100` (the app's value, the one that passed
-  its held-out test with Sage), not the old implicit 10.
+  its held-out test with Sage), not the old implicit 10. The app gives a record of an older app (History, presets,
+  last-used settings, a 1.20 INI) of a tryptic shortlist run the recipe values that run used, so Re-run runs the old
+  run. The `-out_spectra` mzML lists a preset's values as if given and never `preset`, `-shortlist_gapped on` as
+  1.20's `shortlist_gapped` `true`, and a shortlist run as 1.20's `-shortlist_defaults plain`: a run's mzML equals
+  that of its 1.20 spelling.
+- An option given as `--name` counts as given (as `-name`) for `-preset`.
 - `-glyco_out`, `-species_out`, `-census_out` and `-census_summary_out` switch their report on; `auto` derives the
   path from `-out` (either census path turns the census on, and the other one is derived).
 - `-shortlist_gapped recipe|on|off`: recipe (the default) is on under `-preset db_reduction`, off otherwise.

@@ -333,10 +333,21 @@ bool TOPPFASTag::frozenProvenanceValue_(const std::string& name, DataValue& valu
     else value = DataValue(subsample_.fraction);
     return true;
   }
+  if (name == "recon_fasta")  // a shipped proteome name was 1.20's -recon_proteome
+  {
+    value = DataValue(reconShipped_().empty() ? getParam_().getValue("recon_fasta").toString() : std::string());
+    return true;
+  }
   if (name == "tag_length" || name == "tag_lengths")
   {
     // -tag_length <n> was 1.20's -tag_length <n>; several lengths were -tag_lengths (with -tag_length at 3).
-    const IntList l = getIntList_("tag_length");
+    IntList l = getIntList_("tag_length");
+    if (const auto t = preset_.find("tag_length"); t != preset_.end())  // the preset's lengths (C8)
+    {
+      l.clear();
+      std::istringstream in(t->second);
+      for (int x; in >> x;) l.push_back(x);
+    }
     if (name == "tag_length") value = DataValue(l.size() == 1 ? l.front() : FASTag::Cli::TAG_LENGTH);
     else value = DataValue(l.size() == 1 ? IntList() : l);
     return true;
@@ -376,33 +387,14 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
   // are written whether or not they are still registered, so that removing
   // or renaming an option keeps the exported bytes. MetaInfo is ordered by
   // the registry index of its keys, which the process assigns when it first
-  // sees a name (getProcessingInfo_ below, for each registered parameter in
-  // turn, unless the input already brought it). A frozen name that is no
-  // longer registered is registered here, just before the next frozen name
-  // that is, which is where 1.20's parameter order had it.
+  // sees a name (getProcessingInfo_ below, unless the input already brought
+  // it). Every 1.20.1 option name is registered here first, in 1.20.1's order
+  // (PARAMETER_ORDER_1_20), so the entries, under their 1.20 names, come in
+  // the order the 1.20 spelling of the run wrote them; an option new since
+  // comes after them.
   const std::string prefix = "parameter: ";
-  {
-    std::vector<std::string> registered;
-    const Param& prm = getParam_();
-    for (auto it = prm.begin(); it != prm.end(); ++it) registered.push_back(it.getName());
-    const auto& frozen = FASTag::Cli::LEGACY_OUT_SPECTRA_PARAMETERS;
-    const auto is_registered = [&](std::string_view n) {
-      return std::find(registered.begin(), registered.end(), n) != registered.end();
-    };
-    size_t next_gone = 0;  // frozen names before this index are placed
-    auto& reg = MetaInfoInterface::metaRegistry();
-    const auto place_gone_before = [&](size_t idx) {
-      for (; next_gone < idx; ++next_gone)
-        if (!is_registered(frozen[next_gone])) reg.registerName(prefix + std::string(frozen[next_gone]), "", "");
-    };
-    for (const std::string& n : registered)
-    {
-      const auto f = std::find(frozen.begin(), frozen.end(), n);
-      if (f != frozen.end()) place_gone_before(static_cast<size_t>(f - frozen.begin()));
-      reg.registerName(prefix + n, "", "");
-    }
-    place_gone_before(frozen.size());
-  }
+  for (std::string_view n : FASTag::Cli::PARAMETER_ORDER_1_20)
+    MetaInfoInterface::metaRegistry().registerName(prefix + std::string(n), "", "");
   DataProcessing p = getProcessingInfo_(DataProcessing::FILTERING);
   // In -test mode TOPPBase writes no parameters, only "parameter: mode"
   // (before 1.21 that entry was looked up as an option: exit 12).
@@ -415,10 +407,13 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
       if (k.compare(0, prefix.size(), prefix) != 0) continue;
       const std::string name = k.substr(prefix.size());
       if (FASTag::Cli::isLegacyOutSpectraParameter(name)) continue;
-      // 1.21: an option whose value the frozen names already carry (a rename, a merge) is not listed apart,
-      // so that the 1.20 spelling of the run writes the same list.
+      // 1.21: an option whose value the frozen names already carry (a rename, a merge) is not listed apart, so
+      // that the 1.20 spelling of the run writes the same list; a renamed or merged one outside the frozen names is
+      // written below under its 1.20 name.
       if (name == "progress_events" || name == "species_min_length" || name == "fasta_min_length" ||
-          name == "db_orientation" || name == "subsample" || (name == "columns" && !column_("terminus")))
+          name == "db_orientation" || name == "subsample" || name == "columns" || name == "complement_window" ||
+          name == "preset" || name == "shortlist_gapped" || name == "uniform_tolerance" || name == "keep_subsumed_tags" ||
+          ((name == "census_out" || name == "census_summary_out") && rawOption_(name) == "auto"))
       {
         p.removeMetaValue(k);
         continue;
@@ -430,6 +425,63 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
       const bool at_default = e.type == ParameterInformation::FLAG ? !getFlag_(name)
                                                                    : getParam_().getValue(name) == e.default_value;
       if (at_default) p.removeMetaValue(k);
+    }
+    // The 1.20 options the merged ones replaced, where 1.20 listed them (at a value other than their default).
+    if (column_("terminus")) p.setMetaValue(prefix + "terminus", DataValue("true"));
+    if (!reconShipped_().empty()) p.setMetaValue(prefix + "recon_proteome", DataValue(reconShipped_()));
+    // E (Q21, Q22): a renamed option or a new flag outside the frozen names, under its 1.20 name and value.
+    if (const std::string k = prefix + "precursor_isotope_errors"; p.metaValueExists(k))
+    {
+      p.setMetaValue(prefix + "isotope_error", p.getMetaValue(k));
+      p.removeMetaValue(k);
+    }
+    if (getFlag_("uniform_tolerance")) p.setMetaValue(prefix + "tolerance_by_analyzer", DataValue("off"));
+    if (getFlag_("keep_subsumed_tags")) p.setMetaValue(prefix + "subsume_tags", DataValue("off"));
+    if (getFlag_("extension_da_stop")) p.setMetaValue(prefix + "extension_da_stop", DataValue("on"));
+    if (getFlag_("gap_groups")) p.setMetaValue(prefix + "gap_groups", DataValue("on"));
+    // C1: the census was the flag -census ("auto" its derived path, not listed).
+    if (censusOn_()) p.setMetaValue(prefix + "census", DataValue("true"));
+    // C8: -shortlist_gapped was a flag; recipe is on under -preset db_reduction. A shortlist run of 1.21 is the
+    // 1.20 run with -shortlist_defaults plain (no implicit recipe), or with the preset's values given.
+    if (const std::string g = stringOption_("shortlist_gapped");
+        g == "on" || (g == "recipe" && getStringOption_("preset") == "db_reduction"))
+      p.setMetaValue(prefix + "shortlist_gapped", DataValue("true"));
+    if (!rawOption_("shortlist_out").empty() || !rawOption_("fasta_out").empty() || !rawOption_("search_config_out").empty())
+      p.setMetaValue(prefix + "shortlist_defaults", DataValue("plain"));
+    // C8: what -preset set, as if given (its 1.20 spelling); -columns and -tag_length are written above and below.
+    for (const auto& [opt, val] : preset_)
+    {
+      if (opt == "columns" || opt == "tag_length" || opt == "shortlist_gapped") continue;
+      const ParameterInformation& e = findEntry_(opt);
+      DataValue v;
+      bool at_default = false;
+      if (e.type == ParameterInformation::INT)
+      {
+        v = DataValue(intOption_(opt));
+        at_default = intOption_(opt) == static_cast<int>(e.default_value);
+      }
+      else if (e.type == ParameterInformation::DOUBLE)
+      {
+        v = DataValue(doubleOption_(opt));
+        at_default = doubleOption_(opt) == static_cast<double>(e.default_value);
+      }
+      else
+      {
+        v = DataValue(stringOption_(opt));
+        at_default = stringOption_(opt) == e.default_value.toString();
+      }
+      if (FASTag::Cli::isLegacyOutSpectraParameter(opt) || !at_default) p.setMetaValue(prefix + opt, v);
+      else p.removeMetaValue(prefix + opt);
+    }
+    {
+      using K = FASTag::Cli::ComplementWindow::Kind;
+      const auto& w = compl_window_;
+      if (w.kind == K::AUTO) p.setMetaValue(prefix + "complement_tolerance_unit", DataValue("auto"));
+      if (w.kind == K::FRAGMENT) p.setMetaValue(prefix + "complement_tolerance_unit", DataValue("fragment"));
+      if (w.kind == K::FRAGMENT && w.factor != FASTag::Cli::COMPLEMENT_TOL_FACTOR)
+        p.setMetaValue(prefix + "complement_tol_factor", DataValue(w.factor));
+      if ((w.kind == K::DA || (w.kind == K::AUTO && w.da_given)) && w.da != FASTag::Cli::COMPLEMENT_TOLERANCE)
+        p.setMetaValue(prefix + "complement_tolerance", DataValue(w.da));
     }
     for (std::string_view n : FASTag::Cli::LEGACY_OUT_SPECTRA_PARAMETERS)
     {
@@ -483,6 +535,33 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
   // Under -stream the -stream refusal table refuses them; otherwise their
   // stdout carries JSON lines only, sealed below as -stream seals its data
   // channel.
+  // 1.21 (C3, C4): the merged options' values; a number in them must be finite and at least 1e-9. Checked before
+  // any mode returns (kimi on the 1.21 C merges: -probe_input skipped them).
+  if (!FASTag::Cli::parseComplementWindow(getStringOption_("complement_window"), compl_window_))
+  {
+    OPENMS_LOG_ERROR << "-complement_window '" << getStringOption_("complement_window")
+                     << "' is none of auto, auto:<x>Da, <x>Da or <k>fragment (<x>, <k> at least 1e-9)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  if (!FASTag::Cli::parseSubsample(getStringOption_("subsample"), subsample_))
+  {
+    OPENMS_LOG_ERROR << "-subsample '" << getStringOption_("subsample")
+                     << "' is neither a count of spectra (e.g. 5000) nor a share (e.g. 10%, at most 100%)." << std::endl;
+    return ILLEGAL_PARAMETERS;
+  }
+  // -recon_fasta human|mouse|yeast|ecoli names a shipped proteome; a file of that name in the working directory
+  // would make the value mean two things, so it is refused rather than one of them chosen silently.
+  if (const std::string v = getParam_().getValue("recon_fasta").toString();
+      v == "human" || v == "mouse" || v == "yeast" || v == "ecoli")
+  {
+    if (std::filesystem::exists(v))
+    {
+      OPENMS_LOG_ERROR << "-recon_fasta " << v << " is ambiguous: " << v << " is a shipped proteome and a file of that "
+                       << "name is in the working directory. Give ./" << v << " for the file, or rename it." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    recon_shipped_ = v;
+  }
   const bool probe_mode = !getFlag_("stream") && !getStringOption_("probe_input").empty();
   // 1.18 -qc_read: a GUI mode like -probe_input (TSV rows on the sealed stdout); -qc_merge writes files.
   const bool qc_read_mode = !getFlag_("stream") && !getStringOption_("qc_read").empty();
@@ -660,19 +739,6 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
     return ILLEGAL_PARAMETERS;
   }
 
-  // 1.21 (C3, C4): the merged options' values; a number in them must be finite and above 0.
-  if (!FASTag::Cli::parseComplementWindow(getStringOption_("complement_window"), compl_window_))
-  {
-    OPENMS_LOG_ERROR << "-complement_window '" << getStringOption_("complement_window")
-                     << "' is none of auto, auto:<x>Da, <x>Da or <k>fragment (<x>, <k> above 0)." << std::endl;
-    return ILLEGAL_PARAMETERS;
-  }
-  if (!FASTag::Cli::parseSubsample(getStringOption_("subsample"), subsample_))
-  {
-    OPENMS_LOG_ERROR << "-subsample '" << getStringOption_("subsample")
-                     << "' is neither a count of spectra (e.g. 5000) nor a share (e.g. 10%, at most 100%)." << std::endl;
-    return ILLEGAL_PARAMETERS;
-  }
   // The same NaN hole for every other floating-point option: setMin/MaxFloat_
   // cannot refuse NaN, and an option without a maximum takes inf. E.g.
   // -shortlist_max_evalue nan rejected every placement, -max_evalue nan
@@ -832,7 +898,9 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
       return ILLEGAL_PARAMETERS;
     }
     for (const StreamRefusal& r : stream_refusals)
-      if (optionNonDefault_(r.option))
+      // -subsample: by its value, as 1.20's two options were (-subsample 0 tags every spectrum).
+      if (std::string_view(r.option) == "subsample" ? subsample_.count != 0 || subsample_.fraction > 0.0
+                                                    : optionNonDefault_(r.option))
       {
         if (r.message)
         {
@@ -7738,7 +7806,8 @@ int main(int argc, const char** argv)
   {
     if (std::strcmp(argv[i], "-threads") == 0 || std::strcmp(argv[i], "-ini") == 0) explicit_threads = true;
     if (std::strcmp(argv[i], "--help") == 0 || std::strcmp(argv[i], "--helphelp") == 0) help = true;
-    if (argv[i][0] == '-') g_cli_options.insert(argv[i] + 1);
+    // -name and --name (TOPPBase takes both) are the same option given.
+    if (argv[i][0] == '-') g_cli_options.insert(argv[i] + (argv[i][1] == '-' ? 2 : 1));
   }
   // ...and not for a bare `FASTag` either: with no arguments TOPPBase prints
   // the usage, and an injected pair would turn that into "in and out are

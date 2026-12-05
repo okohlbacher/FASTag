@@ -18,6 +18,8 @@ import type { SpeciesReport } from '../types'
 const field = (n: string): HTMLInputElement | null => document.getElementById(`p-${n}`) as HTMLInputElement | null
 const change = (el: Element, value: string): Promise<void> => act(async () => void fireEvent.change(el, { target: { value } }))
 const SHIFT = ['recon_out', 'delta_out', 'delta_spectra_out', 'delta_counts_out']
+/// The shipped proteome of the database choice: -recon_fasta by its name (1.21).
+const shippedSelect = (): HTMLSelectElement | null => document.getElementById('p-recon_fasta-shipped') as HTMLSelectElement | null
 const radio = (v: string): HTMLInputElement => document.querySelector<HTMLInputElement>(`input[name="db-choice"][value="${v}"]`)!
 
 describe('Mass-shift survey without a protein database (feedback 422372a2)', () => {
@@ -29,7 +31,7 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     expect(waitingForDatabase(v).map((p) => p.param)).toEqual(SHIFT)
     // The form keeps them: choosing a database brings them back.
     for (const n of SHIFT) expect(String(v[n]), n).not.toBe('')
-    const human: Record<string, unknown> = runValues(t, { ...v, recon_proteome: 'human' })
+    const human: Record<string, unknown> = runValues(t, { ...v, recon_fasta: 'human' })
     for (const n of SHIFT) expect(human[n], n).toBe(v[n])
     expect(runValues(t, { ...v, recon_fasta: '/d/h.fasta' })).toEqual({ ...v, recon_fasta: '/d/h.fasta' })
     // Another workflow is sent as it is.
@@ -99,7 +101,7 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
 
     showStep(2)
-    await change(field('recon_proteome')!, 'human')
+    await change(shippedSelect()!, 'human')
     expect(radio('shipped').checked).toBe(true)
     expect(runButton().textContent).toBe('Run')
     showStep(4)
@@ -107,23 +109,22 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     expect(screen.queryByText(/No protein database/)).toBeNull()
     await click(runButton())
     const sent2 = mock.runCalls[mock.runCalls.length - 1].params
-    expect(sent2['recon_proteome']).toBe('human')
+    expect(sent2['recon_fasta']).toBe('human')
     for (const n of SHIFT) expect(String(sent2[n] ?? ''), n).toMatch(/run01\./)
   })
 
   // Codex finding 5: the check before a run reads the values the run is
   // sent. With the Mass-gap report ticked and no database, launch sends no
   // placements and so no mass-gap report: a missing massgap_mods.tsv must
-  // not hold the tags-only run. An engine without -recon_proteome is held
-  // before a shipped proteome is sent to it.
-  it('the checks follow what is sent: no mass-gap data needed without a database; an engine without -recon_proteome is held', async () => {
+  // not hold the tags-only run.
+  it('the checks follow what is sent: no mass-gap data needed without a database', async () => {
     const mock = installMockBridge()
     mock.dataStatusResult = { ...mock.dataStatusResult, files: { ...mock.dataStatusResult.files, massgapMods: false }, proteomes: ['human'] }
     await renderColdApp(mock)
     await chooseTask('Mass-shift survey')
     await pickSingle(mock, '/d/run01.mzML')
     showStep(2)
-    await change(field('recon_proteome')!, 'human')
+    await change(shippedSelect()!, 'human')
     showStep(4)
     const mg = document.getElementById('out-massgap_out') as HTMLInputElement
     if (!mg.checked) await click(mg)
@@ -133,7 +134,7 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
     showStep(2)
     await click(radio('none'))
-    expect(field('recon_proteome')!.value).toBe('')
+    expect(shippedSelect()!.value).toBe('')
     // No database: the run is the tags alone, the report is not sent.
     expect(document.querySelector('li.check[data-check="no-shipped-data-massgap_out"]')).toBeNull()
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
@@ -143,17 +144,17 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     await act(async () => mock.emitDone({ ok: true, code: 0, runId: 1 }))
   })
 
-  // Decision 19: the program is the app's own version and knows
-  // -recon_proteome; no check holds a shipped proteome for a program
-  // without it, whatever its option list says.
-  it('no check holds the shipped-proteome run for a program without the option', async () => {
+  // Decision 19: the program is the app's own version and takes a shipped
+  // proteome as -recon_fasta; no check holds it for a program whose option
+  // list lacks the -recon_proteome of 1.20.
+  it('no check holds the shipped-proteome run for a program without the option of 1.20', async () => {
     const mock = installMockBridge()
     mock.cliOptions = { ...mock.cliOptions, options: mock.cliOptions.options.filter((o) => o !== 'recon_proteome') }
     await renderColdApp(mock)
     await chooseTask('Mass-shift survey')
     await pickSingle(mock, '/d/run01.mzML')
     showStep(2)
-    await change(field('recon_proteome')!, 'human')
+    await change(shippedSelect()!, 'human')
     expect(document.querySelector('li.check[data-check="no-recon-proteome-option"]')).toBeNull()
   })
 
@@ -165,22 +166,22 @@ describe('Mass-shift survey without a protein database (feedback 422372a2)', () 
     showStep(2)
     const legend = document.querySelector('fieldset.db-choice legend')!
     expect(legend.textContent).toMatch(/Protein database\s*required/)
-    expect([...(field('recon_proteome') as unknown as HTMLSelectElement).options].map((o) => o.textContent)).toEqual(['Choose…', 'Human', 'Mouse', 'Yeast', 'E. coli'])
+    expect([...shippedSelect()!.options].map((o) => o.textContent)).toEqual(['Choose…', 'Human', 'Mouse', 'Yeast', 'E. coli'])
     await click(radio('shipped'))
-    expect(field('recon_proteome')!.value).toBe('human')
+    expect(shippedSelect()!.value).toBe('human')
     await click(radio('fasta'))
-    expect(field('recon_proteome')!.value).toBe('')
+    expect(shippedSelect()!.value).toBe('')
     expect(radio('fasta').checked).toBe(true)
     // A FASTA is still to be given: Run waits.
     expect((runButton() as HTMLButtonElement).disabled).toBe(true)
     await change(field('recon_fasta')!, '/d/h.fasta')
     expect((runButton() as HTMLButtonElement).disabled).toBe(false)
-    await change(field('recon_proteome')!, 'yeast')
+    await change(shippedSelect()!, 'yeast')
     expect(field('recon_fasta')!.value).toBe('')
     expect(radio('shipped').checked).toBe(true)
     await click(radio('none'))
     expect(radio('none').checked).toBe(true)
-    expect(field('recon_proteome')!.value).toBe('')
+    expect(shippedSelect()!.value).toBe('')
     // A Filter database stands in for the Protein database: None is not offered then.
     await click(screen.getByRole('combobox', { name: 'Add optional input' }))
     await change(screen.getByRole('combobox', { name: 'Add optional input' }), 'fasta')

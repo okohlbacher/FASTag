@@ -4,8 +4,9 @@
 #
 # It takes the argv the GUI builds (fastag.rs build_args), prints FASTag-like
 # stderr with FASTAG_PROGRESS lines, and writes -out and every report option
-# it is given, plus <out>.species.tsv / <out>.glyco.tsv for -species / -glyco
-# without a path, as the real CLI does. The P4c tables carry the real CLI's
+# it is given, plus <out>.species.tsv / <out>.glyco.tsv for -species_out /
+# -glyco_out auto (1.21; -species / -glyco without a path until 1.20), as the
+# real CLI does. The P4c tables carry the real CLI's
 # headers and one row each: -recon_out, -delta_out, -recon_id_out (mzTab by
 # a .mzTab name, else a bare idXML) and the glyco report; the long-form
 # reports carry their header. Deterministic. Controlled by:
@@ -202,6 +203,8 @@ derive() {
 }
 [ $species -eq 1 ] && [ -z "$species_out" ] && species_out=$(derive .species.tsv)
 [ $glyco -eq 1 ] && [ -z "$glyco_out" ] && glyco_out=$(derive .glyco.tsv)
+[ "$species_out" = auto ] && species_out=$(derive .species.tsv)
+[ "$glyco_out" = auto ] && glyco_out=$(derive .glyco.tsv)
 
 if [ -n "$in" ] && [ -f "$in.stub" ]; then
   . "$in.stub"

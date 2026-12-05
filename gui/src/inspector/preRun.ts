@@ -8,7 +8,7 @@
 // red flag and warning is asked again.
 
 import type { ParamValue } from '../ParamField'
-import { conflicts, fillRecipe, humanName, invalidParams, PARAM_BY_NAME, RENDERED } from '../paramLayout'
+import { conflicts, humanName, invalidParams, PARAM_BY_NAME, RENDERED, reportOn } from '../paramLayout'
 import { capabilitiesOf, NO_CAPABILITIES, type CliCapabilities } from './capabilities'
 import { preStartChecks, shippedDataNeeds, type Level, type PreStart } from './checks'
 import { parseProbe, type ProbeFasta, type ProbeReport } from './probe'
@@ -186,9 +186,8 @@ export async function preRunChecks(call: Record<string, unknown>): Promise<PreRu
   // As the run sends them: the recorded params are what it was sent
   // (sentValues of tasks.ts runValues), so they are checked as they are,
   // never run through runValues again (that would hide a database report a
-  // record still sends); a recipe field it was not sent at the recipe's
-  // value (fillRecipe), as Setup's Use these settings reads them.
-  const values = fillRecipe(valuesOfParams(params), new Set(Object.keys(params)))
+  // record still sends).
+  const values = valuesOfParams(params)
   const taxdb = text(values['taxdb'])
   const fasta = text(values['fasta'])
   const [taxdbK, caps, taxonomy, data] = await Promise.all([
@@ -200,7 +199,7 @@ export async function preRunChecks(call: Record<string, unknown>): Promise<PreRu
       .then(() => window.fastag.cliCapabilities())
       .then((c) => (c.ok ? capabilitiesOf(c.options) : NO_CAPABILITIES))
       .catch(() => NO_CAPABILITIES),
-    values['species'] === true
+    reportOn(values, 'species')
       ? Promise.resolve()
           .then(() => window.fastag.taxonomyStatus(taxdb || undefined))
           .catch(() => undefined)

@@ -1,4 +1,4 @@
-// Stitch and ALPS export (GUI-DESIGN 10 P3, D7): a FASTag -res_conf tags
+// Stitch and ALPS export (GUI-DESIGN 10 P3, D7): a FASTag -columns res_conf tags
 // TSV as de novo "reads" for antibody assembly, written exactly as the
 // repository's tools/tags_to_denovo.py writes them. That script is the
 // reference: the golden files in src/fixtures/denovo are its output (CI

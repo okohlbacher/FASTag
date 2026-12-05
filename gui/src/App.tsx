@@ -40,7 +40,7 @@ import { LANDING, runValues, taskById, type Origin, type TaskId } from './setup/
 import PlanFooter from './setup/PlanFooter'
 import { INPUTS, aboutParams, inputParams, taskInputs, type Step } from './setup/inputs'
 import { usePathStatusPending } from './setup/usePathStatus'
-import { PARAM_BY_NAME, SECTION_OF } from './paramLayout'
+import { PARAM_BY_NAME, SECTION_OF, isInputPath, reportOn, sentColumn, withColumn } from './paramLayout'
 import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
 import RunningPanel from './results/RunningPanel'
@@ -92,7 +92,7 @@ const TAB_HELP: Record<Tab, string> = {
 
 /// Relative ones beside @p input, as the CLI reads them (review round 5).
 function stepTwoPaths(task: import('./setup/tasks').Task | null, values: Record<string, ParamValue>, input = ''): string[] {
-  return [...inputParams(task, values)].map((n) => String(values[n] ?? '').trim()).filter(Boolean).map((p) => besideInput(p, input))
+  return [...inputParams(task, values)].filter((n) => isInputPath(n, values[n])).map((n) => String(values[n] ?? '').trim()).filter(Boolean).map((p) => besideInput(p, input))
 }
 /// The step whose control a refusal names first, for @p task: 2 for an input
 /// or about field step 2 shows for the task with @p values (or a file not
@@ -208,7 +208,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   // a FASTA as the alkylation proteome: review round 4).
   // A relative one beside each job's input, as the CLI reads it (round 5).
   const readFiles = Object.entries(values)
-    .filter(([k, v]) => typeof v === 'string' && v.trim() && (PARAM_BY_NAME.get(k)?.type === 'input-file' || (k === 'alkylation_proteome' && /[\\/.]/.test(v))))
+    .filter(([k, v]) => typeof v === 'string' && v.trim() && (isInputPath(k, v) || (k === 'alkylation_proteome' && /[\\/.]/.test(v))))
     .flatMap(([, v]) => [String(v).trim(), ...jobs.map((j) => besideInput(String(v), j.input))])
     .join('\n')
   const writeProtect = useMemo(
@@ -649,7 +649,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const after = postRunChecks({
     reports: run.reports.list,
     notes: run.shownNotes,
-    species: values['species'] === true,
+    species: reportOn(values, 'species'),
     ionSeries: afterIons,
     ionSeriesHybrid: afterHybrid,
     input: run.results?.input ?? '',
@@ -805,25 +805,6 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
       const waits = inertDependency(hit.name, values)
       // No field of its own: the control that owns it (round 4, 24).
       const owner = ownerOf(hit.name)
-      if (owner?.revealCount) {
-        const sel = document.getElementById(owner.id)
-        if (sel && !(sel as HTMLSelectElement).disabled) {
-          // From another step (Spectra to read, count from Outputs & run):
-          // the step that holds the control first. Committed before the
-          // focus (flushSync): updates made in a timer render in a task of
-          // React's own, and a focus that runs first lands on a field of a
-          // step still hidden, so focus falls to the page body (#159).
-          const at = Number(sel.closest<HTMLElement>('[data-step]')?.dataset.step ?? 0)
-          flushSync(() => {
-            sel.dispatchEvent(new Event('fastag:reveal-count'))
-            if (at >= 1 && at <= 4) session.setStep(at as Step)
-          })
-          const c = document.getElementById(`p-${hit.name}`) ?? sel
-          c.scrollIntoView?.({ block: 'center' })
-          focusStays(c)
-          return
-        }
-      }
       let el = ((owner && document.getElementById(owner.id)) ??
         byName(hit.name) ??
         (waits ? byName(Array.isArray(waits.on) ? waits.on[0] : waits.on) : null) ??
@@ -1319,9 +1300,9 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
                   // Only for the output of the run the form would repeat
                   // (shownRerunnable: the run on screen, sent what the form sends).
                   // Not after a run that was already sent res_conf: it would write the same file.
-                  run.results?.input && run.results.input === input && run.shownRerunnable && jobs.length === 0 && bin?.ok && shown?.params['res_conf'] !== true
+                  run.results?.input && run.results.input === input && run.shownRerunnable && jobs.length === 0 && bin?.ok && !sentColumn(shown?.params, 'res_conf')
                     ? {
-                        run: () => void overviewAction({ kind: 'enable', label: 'Re-run to add Residue conf. (%)', values: { res_conf: true } }),
+                        run: () => void overviewAction({ kind: 'enable', label: 'Re-run to add Residue conf. (%)', values: { columns: withColumn(values['columns'], 'res_conf') } }),
                         disabled: busy || !!blocked
                       }
                     : null
