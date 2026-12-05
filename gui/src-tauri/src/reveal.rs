@@ -399,6 +399,11 @@ mod tests {
             if o == "qc_merge_out" || o == "qc_merge_tsv" {
                 continue;
             }
+            // 1.20.1: -params_out (G14), a command-line provenance file the app never sets (hidden; History keeps the
+            // run's parameters).
+            if o == "params_out" {
+                continue;
+            }
             assert!(r.slot(o).is_some(), "{o} has no field in ResolvedOutputs");
         }
     }
