@@ -84,4 +84,16 @@ for nv in progress:true species_min_len:5 min_filter_length:9 orientation:forwar
   tr -d '\r' < "$TMP/s7.mzML" | grep "parameter: ${nv%%:*}\"" | grep -q "\"${nv#*:}\"" \
     || fail "renamed options: the frozen ${nv%%:*} is not ${nv#*:}"
 done
+# 1.21 flags and renames outside the frozen names (Q21, Q22): listed under their 1.20 names and values, never the
+# new names; -params_out (set by the app on every run, Q28) not at all.
+"$BIN" -in "$IN" -out "$TMP/t8.tsv" -out_spectra "$TMP/s8.mzML" -uniform_tolerance -keep_subsumed_tags -extension_da_stop \
+  -gap_groups -precursor_isotope_errors 0 1 -fragment_tolerance 0.02 -fragment_tolerance_unit Da -params_out "$TMP/p8.ini" \
+  -threads 2 > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag -out_spectra with the 1.21 flags"; }
+for nv in tolerance_by_analyzer:off subsume_tags:off extension_da_stop:on gap_groups:on; do
+  tr -d '\r' < "$TMP/s8.mzML" | grep "parameter: ${nv%%:*}\"" | grep -q "\"${nv#*:}\"" \
+    || fail "1.21 flags: ${nv%%:*} is not listed as ${nv#*:}"
+done
+tr -d '\r' < "$TMP/s8.mzML" | grep -q 'parameter: isotope_error"' || fail "-precursor_isotope_errors is not listed as isotope_error"
+grep -Eq 'parameter: (uniform_tolerance|keep_subsumed_tags|precursor_isotope_errors|params_out)"' "$TMP/s8.mzML" \
+  && fail "a 1.21 name (or -params_out) is listed in -out_spectra"
 echo "out_spectra_params_test: passed"

@@ -82,6 +82,9 @@ function where(name: string): string {
     .map((d) => (d.say ? d.say : masters(d).map(humanName).join(' or ')))
     .map((t, _, all) => (all.length > 1 && / or /.test(t) ? `(${t})` : t))
   if (needs.length) parts.push(`needs ${needs.join(' and ')}`)
+  // An inverted dependency: inert while the setting that replaces it is on.
+  const replaced = dependsOf(name).filter((d) => d.replaced)
+  if (replaced.length) parts.push(`inert while ${replaced.flatMap((d) => masters(d).map(humanName)).join(' or ')} is set`)
   return parts.join('; ')
 }
 
@@ -182,12 +185,12 @@ describe('doc/GUI-WORKFLOWS.md describes the app (B-5)', () => {
     const w5 = table.split('\n').find((l) => l.startsWith('| W5 |')) ?? ''
     expect(w5).toContain('Since 1.21 the CLI has no implicit recipe')
     // threads is the same in every workflow and stated once, in the shared
-    // row, with progress, which the app always sends.
+    // row, with progress_events (-progress until 1.20), which the app always sends.
     const all = table.split('\n').find((l) => l.startsWith('| all run workflows |')) ?? ''
     const threads = new Set(TASKS.map((t) => String(t.values.threads)))
     expect([...threads]).toEqual(['0'])
     const stated = all.split('|')[2]?.replace(/\([^)]*\)/g, '') ?? ''
-    expect([...stated.matchAll(/`([a-z_]+) ([^`]+)`/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['threads 0', 'progress true'])
+    expect([...stated.matchAll(/`([a-z_]+) ([^`]+)`/g)].map((m) => `${m[1]} ${m[2]}`)).toEqual(['threads 0', 'progress_events true'])
   })
 
   it('a duplicated generated block is refused', () => {

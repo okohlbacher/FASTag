@@ -690,12 +690,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setValidFormats_("species_call_params", ListUtils::create<std::string>("tsv"));
   // #10 species lookup in both tag orientations (SpeciesEvidence.h
   // combineOrientations). Forward by default: the report is 1.11's. Not
-  // coupled to -orientation (default both), which would change it.
+  // coupled to -db_orientation (default both), which would change it.
   registerStringOption_("species_orientation", "<mode>", "forward",
                         "Which readings of a tag -species looks up: 'forward' = as written; 'both' = "
                         "also reversed (a tag read from b ions is written reversed), using the one "
                         "informative reading, or the taxa both share; a tag whose two readings share "
-                        "none is skipped. Independent of -orientation, which applies to -fasta and "
+                        "none is skipped. Independent of -db_orientation, which applies to -fasta and "
                         "-recon_fasta only. Under 'both' the analytic log_pvalue and qvalue columns are NA "
                         "(no analytic background follows). The optional decoy_qvalue and call from "
                         "-species_call decoy are experimental and not calibrated", false, true);

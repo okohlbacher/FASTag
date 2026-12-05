@@ -99,7 +99,7 @@ The table below numbers the workflows W1 to W7, as the rest of this spec does.
 
 | Workflow | Values |
 |---|---|
-| all run workflows | `threads 0` (half the logical cores, FASTag's effective default: it puts 0 on argv; the manifest lists 1, inherited), `progress true` |
+| all run workflows | `threads 0` (half the logical cores, FASTag's effective default: it puts 0 on argv; the manifest lists 1, inherited), `progress_events true` |
 | W1 | `columns res_conf`, `extension 3` (a seed of 3 grows to 9 residues, so the assembly reads of 8+ residues are not empty) |
 | W2 | `qc_out` |
 | W3 | `recon_out`, `delta_out`, `delta_spectra_out`, `delta_counts_out`, `extension 3` |
@@ -376,7 +376,7 @@ under "Other analyses" there.
 | Keep only tags found in a database (global) | `fasta_min_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
-| Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report |  |
+| Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report; inert while QC report is set |  |
 | Sampling and checks (global) | `subsample` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
 | Sampling and checks (global) | `subsample_seed` | Random seed | Advanced (all); needs Spectra to read set to a share or a count |  |
@@ -445,12 +445,12 @@ under "Other analyses" there.
 | Digest and labels (W7) | `digest_models` | Protease models file | Advanced (all); needs Digest report |  |
 | Digest and labels (W7) | `digest_quality` | Cleavage quality | Advanced (all); needs Digest report |  |
 | Alkylation (W7) | `alkylation_out` | Alkylation report | output “Alkylation report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 alkylation.tsv |
-| Alkylation (W7) | `alkylation_proteome` | Alkylation proteome | Advanced (all); needs Alkylation report |  |
+| Alkylation (W7) | `alkylation_proteome` | Alkylation proteome | Advanced (all); needs Alkylation report; inert while Protein database or Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration is set |  |
 | Glycopeptides (W7) | `glyco_out` | Glycopeptide report | output “Glycopeptide report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 auto |
 | Glycopeptides (W7) | `glyco_min_fraction` | Minimum oxonium intensity | Advanced (all); needs Glycopeptide report |  |
 | Performance (global) | `threads` | Threads | Advanced (all) | W1 0, W2 0, W3 0, W4 0, W5 0, W6 0, W7 0 |
 | Fragment tolerance by analyser (global) | `uniform_tolerance` | One tolerance for every analyser | Advanced (all) |  |
-| Fragment tolerance by analyser (global) | `fragment_tolerance_itms` | Ion-trap fragment tolerance (Da) | Advanced (all) |  |
+| Fragment tolerance by analyser (global) | `fragment_tolerance_itms` | Ion-trap fragment tolerance (Da) | Advanced (all); inert while One tolerance for every analyser is set |  |
 | Peaks (global) | `no_deisotope` | Skip deisotoping | Advanced (all) |  |
 | Peaks (global) | `max_peaks` | Peaks kept | Advanced (all) |  |
 | Peaks (global) | `peaks_per_window` | Peaks per 100 Da | Advanced (all) |  |
@@ -474,7 +474,7 @@ under "Other analyses" there.
 | not in the form | `log` | Log | hidden: TOPP boilerplate |  |
 | not in the form | `no_progress` | No progress | hidden: TOPP boilerplate; unrelated to the progress option |  |
 | not in the form | `out` | Out | hidden: dedicated output field |  |
-| not in the form | `params_out` | Params out | hidden: 1.20.1 option, not in the form (the app records each run in History) |  |
+| not in the form | `params_out` | Params out | hidden: set by the app on every run (1.21, Q28): the parameters beside the tags table, <name>.params.ini |  |
 | not in the form | `preset` | Preset | hidden: 1.21 option, not in the form: each workflow sends its preset's values itself (setup/tasks.ts) |  |
 | not in the form | `probe_input` | Probe input | hidden: metadata probe for programs; prints JSON lines and exits |  |
 | not in the form | `progress_events` | Progress events | hidden: forced on; the GUI consumes the progress stream |  |
