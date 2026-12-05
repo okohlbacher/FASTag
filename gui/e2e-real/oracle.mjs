@@ -80,8 +80,9 @@ export const NOT_WRITTEN = {
   // -qc_merge is a command-line mode that tags nothing; the app never runs it (hidden, paramUi.ts).
   qc_merge_out: 'written only by the command-line -qc_merge mode, which the app does not run',
   qc_merge_tsv: 'written only by the command-line -qc_merge mode, which the app does not run',
-  // 1.20.1 (G14): a command-line provenance file; the app never sets it (hidden, paramUi.ts).
-  params_out: 'written only when given on the command line; the app keeps the run in History'
+  // 1.21 (Q28): the parameters of the run, which the app writes on every run; Results does not show them
+  // (History keeps the run).
+  params_out: 'the parameters of the run (an INI beside the tags table); History keeps the run'
 }
 
 /// The expectations for the outputs of one run (@p outputs: option -> path).
