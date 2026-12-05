@@ -224,7 +224,7 @@ case_args() {
     idxml)    CASE_ARGS=(${C[@]+"${C[@]}"} -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -recon_id_out ids.idXML) ;;
     mztab)    CASE_ARGS=(${C[@]+"${C[@]}"} -fasta "$FASTA" -out tags.tsv -recon_out recon.tsv -recon_id_out ids.mzTab) ;;
     plain)    CASE_ARGS=(${C[@]+"${C[@]}"} -out tags.tsv) ;;
-    format)   CASE_ARGS=(${C[@]+"${C[@]}"} -proforma -res_conf -out tags.tsv) ;;
+    format)   CASE_ARGS=(${C[@]+"${C[@]}"} -columns proforma res_conf -out tags.tsv) ;;
     spectra_mzml) CASE_ARGS=(${C[@]+"${C[@]}"} -out tags.tsv -out_spectra spectra.mzML) ;;
     species)  CASE_ARGS=(${S[@]+"${S[@]}"} -species -taxdb "$TAXDB" -taxonomy_nodes "$NODES" -taxonomy_names "$NAMES"
                          -out tags.tsv -species_out species.tsv) ;;

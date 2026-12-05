@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Export FASTag ``-res_conf`` tags as de-novo "reads" for Stitch or ALPS.
+"""Export FASTag ``-columns res_conf`` tags as de-novo "reads" for Stitch or ALPS.
 
-FASTag (with ``-res_conf``) writes a tags TSV whose ``res_conf`` column holds
+FASTag (with ``-columns res_conf``) writes a tags TSV whose ``res_conf`` column holds
 one integer 0..100 per residue, N->C.  Antibody-assembly consumers want those
 tags as de novo *reads*:
 
@@ -127,7 +127,7 @@ def read_tsv(path, min_length, notes):
         idx = {name: i for i, name in enumerate(header)}
         missing = [c for c in REQUIRED_COLUMNS if c not in idx]
         if missing:
-            hint = (" (re-run FASTag with -res_conf)"
+            hint = (" (re-run FASTag with -columns res_conf)"
                     if "res_conf" in missing else "")
             sys.exit(f"error: {path} lacks column(s) {', '.join(missing)}"
                      f"{hint}; header has: {', '.join(header)}")
@@ -439,7 +439,7 @@ def main(argv=None):
         prog="tags_to_denovo.py",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         description=(
-            "Export a FASTag -res_conf tags TSV as de-novo reads for "
+            "Export a FASTag -columns res_conf tags TSV as de-novo reads for "
             "antibody assembly.\n\n"
             "  stitch : PEAKS 'Old' 15-column positional CSV "
             "(snijderlab/stitch, verified\n"
@@ -465,8 +465,8 @@ def main(argv=None):
             "trap). Filters\n"
             "apply min-length first, then top-n per spectrum."),
     )
-    ap.add_argument("input", help="FASTag tags TSV (needs the -res_conf "
-                    "column); with --check and no -o, an already-emitted "
+    ap.add_argument("input", help="FASTag tags TSV (needs the res_conf column: "
+                    "-columns res_conf); with --check and no -o, an already-emitted "
                     "CSV to validate")
     ap.add_argument("--format", choices=("stitch", "alps"), default="stitch",
                     dest="fmt", help="output flavor (default: stitch)")

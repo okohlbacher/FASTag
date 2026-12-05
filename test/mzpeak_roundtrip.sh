@@ -117,9 +117,9 @@ identical "tags from the archive's mzML == tags from mzML" "$OUT/a.tsv" "$OUT/g.
 # H. Subsampling on an archive: the reader drops the skipped spectra as it
 #    streams; the selection and the rows are those of every thread count,
 #    and a subset of the full run's rows.
-run h1 -in "$OUT/rt.mzpeak" -out "$OUT/h1.tsv" -threads 1 -subsample_fraction 0.5 "${A[@]}"
+run h1 -in "$OUT/rt.mzpeak" -out "$OUT/h1.tsv" -threads 1 -subsample 50% "${A[@]}"
 ck "subsampled archive run at 1 thread exits 0" "$?" "0"
-run h4 -in "$OUT/rt.mzpeak" -out "$OUT/h4.tsv" -threads 4 -subsample_fraction 0.5 "${A[@]}"
+run h4 -in "$OUT/rt.mzpeak" -out "$OUT/h4.tsv" -threads 4 -subsample 50% "${A[@]}"
 ck "subsampled archive run at 4 threads exits 0" "$?" "0"
 identical "subsampled archive: 1 thread == 4 threads" "$OUT/h1.tsv" "$OUT/h4.tsv"
 HROWS=$(rows "$OUT/h1.tsv")

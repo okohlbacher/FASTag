@@ -390,6 +390,13 @@ DataProcessing TOPPFASTag::outSpectraProcessingInfo_() const
       if (k.compare(0, prefix.size(), prefix) != 0) continue;
       const std::string name = k.substr(prefix.size());
       if (FASTag::Cli::isLegacyOutSpectraParameter(name)) continue;
+      // 1.21: an option whose value the frozen names already carry (a merge) is not listed apart, so that
+      // the 1.20 spelling of the run writes the same list.
+      if (name == "subsample" || (name == "columns" && !column_("terminus")))
+      {
+        p.removeMetaValue(k);
+        continue;
+      }
       // A flag's registered default (false) and its Param value ("false")
       // never compare equal, so a flag at its default would stay listed; ask
       // the flag itself.

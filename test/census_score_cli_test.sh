@@ -146,7 +146,7 @@ refused ff fewforeign "name no MS2 spectrum of -in" after
 mkdir -p "$TMP/ffl"
 run "$TMP/ffl/log" -in "$IN" -out "$TMP/ffl/tags.tsv" -census -census_ids "$TMP/fewforeign.idXML" ${ARGS[@]+"${ARGS[@]}"}
 [ -e "$TMP/ffl/tags.census.tsv" ] || fail "(g) the default join refused few foreign references"
-"$BIN" -in "$IN" -out "$TMP/sub.tsv" -census -census_ids "$TMP/good.idXML" -census_ids_exact -subsample_fraction 0.5 \
+"$BIN" -in "$IN" -out "$TMP/sub.tsv" -census -census_ids "$TMP/good.idXML" -census_ids_exact -subsample 50% \
   ${ARGS[@]+"${ARGS[@]}"} > "$TMP/sub.log" 2>&1 && fail "(g) exact join under subsampling was not refused"
 grep -q "cannot be combined with subsampling" "$TMP/sub.log" || fail "(g) subsampling message"
 

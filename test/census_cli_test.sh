@@ -144,7 +144,7 @@ for mode in fasta recon_fasta; do
 done
 # (j) with several lengths and extension, max_len and best_len part ways.
 mkdir -p "$TMP/ml"
-run "$TMP/ml/log" -in "$IN" -out "$TMP/ml/tags.tsv" -census -tag_lengths 3 4 -extension 2 -max_tags 7 \
+run "$TMP/ml/log" -in "$IN" -out "$TMP/ml/tags.tsv" -census -tag_length 3 4 -extension 2 -max_tags 7 \
   ${ARGS[@]+"${ARGS[@]}"}
 check_run "$TMP/ml/tags.census.tsv" "$TMP/ml/tags.census_summary.tsv" "$TMP/ml/tags.tsv" "$TMP/ml/log" "$IN" 0 7
 [ "$(awk -F'\t' 'NR > 1 && $21 != "" && $21 + 0 > $16 + 0' "$TMP/ml/tags.census.tsv" | wc -l)" -gt 0 ] \
@@ -189,7 +189,7 @@ done
 # ---- (h) subsampling ------------------------------------------------------------
 for seed in 1 7; do
   d="$TMP/sub$seed"; mkdir -p "$d"
-  run "$d/log" -in "$E" -out "$d/tags.tsv" -census -subsample_spectra 6 -subsample_seed $seed ${ARGS[@]+"${ARGS[@]}"}
+  run "$d/log" -in "$E" -out "$d/tags.tsv" -census -subsample 6 -subsample_seed $seed ${ARGS[@]+"${ARGS[@]}"}
   grep -q "Subsampling: tagging 6 of 12 input spectra" "$d/log" || fail "(h) seed $seed: no subsampling line"
   "$HELPER" --sampled-ms2 "$E" 6 $seed > "$d/want" || fail "(h) the census_test helper failed"
   [ -s "$d/want" ] || fail "(h) seed $seed selects no MS2; pick another seed"

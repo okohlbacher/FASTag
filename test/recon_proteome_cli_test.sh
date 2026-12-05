@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
-# Feedback 422372a2: -recon_proteome, a shipped proteome as the database of
-# -recon_out (the mass-shift survey without a FASTA of one's own). On the
-# vendored E. coli run with its FASTA gzip-compressed as the shipped ecoli
-# proteome: -recon_out, -delta_out and -massgap_out equal those of
-# -recon_fasta on the plain FASTA; -recon_fasta wins over it (warned); it is
-# ignored without -recon_out (warned); a missing shipped proteome and an
-# unknown name are refused; without any database -recon_out names it.
+# Feedback 422372a2: -recon_fasta <name> (-recon_proteome until 1.20), a
+# shipped proteome as the database of -recon_out (the mass-shift survey
+# without a FASTA of one's own). On the vendored E. coli run with its FASTA
+# gzip-compressed as the shipped ecoli proteome: -recon_out, -delta_out and
+# -massgap_out equal those of -recon_fasta on the plain FASTA; a file named
+# like a proteome is read as that file; the name is ignored without
+# -recon_out (warned); a missing shipped proteome and an unknown name are
+# refused; without any database -recon_out names the shipped proteomes.
 # Exits 77 (ctest SKIP) when the binary cannot start or gzip is missing.
 set -u
 BIN="$1"
@@ -27,29 +28,30 @@ export FASTAG_ALKYLATION_DIR="$TMP/alk"
 COMMON=(-in "$IN" -threads 2 -extension 3)
 OUTS() { echo -out "$TMP/$1.tsv" -recon_out "$TMP/$1.recon.tsv" -delta_out "$TMP/$1.delta.tsv" -massgap_out "$TMP/$1.massgap.tsv"; }
 run "${COMMON[@]}" $(OUTS f) -recon_fasta "$DB"
-run "${COMMON[@]}" $(OUTS p) -recon_proteome ecoli
-[ "$(wc -l < "$TMP/p.recon.tsv")" -gt 1 ] || fail "-recon_proteome placed nothing"
+run "${COMMON[@]}" $(OUTS p) -recon_fasta ecoli
+[ "$(wc -l < "$TMP/p.recon.tsv")" -gt 1 ] || fail "-recon_fasta ecoli placed nothing"
 for k in tsv recon.tsv delta.tsv massgap.tsv; do
-  same "$TMP/f.$k" "$TMP/p.$k" "-recon_proteome ecoli and -recon_fasta on the same FASTA differ in $k"
+  same "$TMP/f.$k" "$TMP/p.$k" "-recon_fasta ecoli and -recon_fasta on the same FASTA differ in $k"
 done
-# -recon_fasta wins, with a warning
-run "${COMMON[@]}" $(OUTS w) -recon_fasta "$DB" -recon_proteome human
-grep -q -- "-recon_proteome is ignored: the tags place on -recon_fasta" "$TMP/log" || fail "no warning when -recon_fasta is given too"
-same "$TMP/f.recon.tsv" "$TMP/w.recon.tsv" "-recon_proteome changed a -recon_fasta run"
+# (1.21: "-recon_fasta wins over -recon_proteome" is gone: one option holds a file or a name.)
+# A file of that name in the working directory is that file, not the shipped proteome.
+mkdir -p "$TMP/cwd"; cp "$DB" "$TMP/cwd/human"
+( cd "$TMP/cwd" && run "${COMMON[@]}" $(OUTS w) -recon_fasta human )
+same "$TMP/f.recon.tsv" "$TMP/w.recon.tsv" "-recon_fasta human with a file named human did not read that file"
 # without -recon_out it does nothing
-run "${COMMON[@]}" -out "$TMP/n.tsv" -recon_proteome ecoli
-grep -q -- "-recon_proteome is ignored: it is only read with -recon_out" "$TMP/log" || fail "no warning without -recon_out"
-same "$TMP/f.tsv" "$TMP/n.tsv" "-recon_proteome without -recon_out changed the tags"
+run "${COMMON[@]}" -out "$TMP/n.tsv" -recon_fasta ecoli
+grep -q -- "-recon_fasta ecoli is ignored: a shipped proteome is only read with -recon_out" "$TMP/log" || fail "no warning without -recon_out"
+same "$TMP/f.tsv" "$TMP/n.tsv" "-recon_fasta ecoli without -recon_out changed the tags"
 # a shipped proteome that is not there
-"$BIN" "${COMMON[@]}" $(OUTS m) -recon_proteome human > "$TMP/log" 2>&1
+"$BIN" "${COMMON[@]}" $(OUTS m) -recon_fasta human > "$TMP/log" 2>&1
 rc=$?
 [ "$rc" = 6 ] || { cat "$TMP/log" >&2; fail "missing human proteome: exit $rc, not 6"; }
-grep -q -- "-recon_proteome: no shipped human proteome found" "$TMP/log" || fail "no message for the missing human proteome"
+grep -q -- "-recon_fasta human: no shipped human proteome found" "$TMP/log" || fail "no message for the missing human proteome"
 grep -q -- "Give -recon_fasta <fasta>" "$TMP/log" || fail "no advice for the missing human proteome"
-# an unknown name
-"$BIN" "${COMMON[@]}" $(OUTS z) -recon_proteome zebrafish > "$TMP/log" 2>&1 && fail "-recon_proteome zebrafish was accepted"
-# no database at all: the refusal names -recon_proteome
+# an unknown name (no such file either)
+"$BIN" "${COMMON[@]}" $(OUTS z) -recon_fasta zebrafish > "$TMP/log" 2>&1 && fail "-recon_fasta zebrafish was accepted"
+# no database at all: the refusal names the shipped proteomes
 unset FASTAG_ALKYLATION_DIR
 "$BIN" "${COMMON[@]}" -out "$TMP/x.tsv" -recon_out "$TMP/x.recon.tsv" > "$TMP/log" 2>&1 && fail "-recon_out without a database was accepted"
-grep -q -- "or -recon_proteome for a shipped proteome" "$TMP/log" || fail "the refusal does not name -recon_proteome"
+grep -q -- "or human, mouse, yeast or ecoli for a shipped proteome" "$TMP/log" || fail "the refusal does not name the shipped proteomes"
 echo "recon_proteome_cli_test: ok"

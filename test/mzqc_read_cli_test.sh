@@ -131,8 +131,8 @@ fi
 # A subsampled run: shares, no counts.
 S="$TMP/sub"; mkdir -p "$S"
 ECOLI="$FIX/Ecoli_MS2_small.mzML"
-( cd "$S" && "$BIN" -in "$ECOLI" -out t.tsv "${TOL[@]}" -subsample_fraction 0.5 -subsample_seed 7 -qc_out run.mzQC > log 2>&1 \
-  && "$BIN" -in "$ECOLI" -out t2.tsv "${TOL[@]}" -subsample_fraction 0.5 -subsample_seed 7 -qc_out run.qc.tsv > log2 2>&1 ) \
+( cd "$S" && "$BIN" -in "$ECOLI" -out t.tsv "${TOL[@]}" -subsample 50% -subsample_seed 7 -qc_out run.mzQC > log 2>&1 \
+  && "$BIN" -in "$ECOLI" -out t2.tsv "${TOL[@]}" -subsample 50% -subsample_seed 7 -qc_out run.qc.tsv > log2 2>&1 ) \
   || fail "(a) subsampled run"
 "$BIN" -qc_read "$S/run.mzQC" > "$S/read.tsv" 2> /dev/null || fail "(a) -qc_read of the subsampled run"
 ! grep -qE $'^qc\t(count_ms2|precursor_charge_[0-9]+)\t' "$S/read.tsv" || fail "(a) subsampled: counts given back"

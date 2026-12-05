@@ -84,7 +84,7 @@ cases:
     # GUI sends must give the CLI these settings (oracle.mjs normalizeArgv).
     gui_ref: export-tags
     in: ecoli-mzml
-    args: [-res_conf, -extension, "3"]
+    args: [-columns, res_conf, -extension, "3"]
     outputs: {run.tags.tsv: {contract: tags, param: out}}
     invariants: [{check: tags_rows_match_stdout, file: run.tags.tsv}, {check: stdout_outputs_exist}]
     expect: {stdout: ['^139 MS2 spectra, \d+ tags$']}
@@ -92,7 +92,7 @@ cases:
     covers: [CLI-M-01, CLI-M-10, CLI-OUT-03, CLI-OUT-04, CLI-OUT-05, CLI-IN-09]
     tier: fast
     in: ecoli-mzml
-    args: [-res_conf, -proforma, -usi_collection, USI000000, -terminus, -fasta, "{fixture:shortlist-fasta}", -fasta_proteins, "3", -extension, "3"]
+    args: [-columns, res_conf, proforma, terminus, -usi_collection, USI000000, -fasta, "{fixture:shortlist-fasta}", -fasta_proteins, "3", -extension, "3"]
     outputs: {run.tags.tsv: {contract: tags, param: out}}
     invariants: [{check: tags_rows_match_stdout, file: run.tags.tsv}]
   - id: cli.w1.entrapment
@@ -171,7 +171,7 @@ cases:
   - id: cli.w3.proteome
     covers: [CLI-M-04, CLI-IN-11]
     in: ecoli-mzml
-    args: [-recon_proteome, ecoli, -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -extension, "3"]
+    args: [-recon_fasta, ecoli, -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -extension, "3"]
     outputs:
       run.recon.tsv: {contract: table, table: recon, min_rows: 1}
       run.delta.tsv: {contract: table, table: delta}
@@ -327,18 +327,18 @@ cases:
   - id: cli.m.multilength
     covers: [CLI-M-16]
     in: ecoli-mzml
-    args: [-tag_lengths, "3", "4", -extension, "2"]
+    args: [-tag_length, "3", "4", -extension, "2"]
     outputs: {run.tags.tsv: {contract: tags}}
   - id: cli.m.subsample
     covers: [CLI-M-19]
     in: ecoli-mzml
-    args: [-subsample_fraction, "0.5", -subsample_seed, "7", -qc_out, run.qc.tsv]
+    args: [-subsample, "50%", -subsample_seed, "7", -qc_out, run.qc.tsv]
     outputs: {run.qc.tsv: {contract: longform}}
     invariants: [{check: longform_value, file: run.qc.tsv, key: qc/subsampled, equals: "1"}]
   - id: cli.m.subsample-repeat
     covers: [CLI-M-19, CLI-X-01]
     in: ecoli-mzml
-    args: [-subsample_fraction, "0.5", -subsample_seed, "7", -qc_out, run.qc.tsv]
+    args: [-subsample, "50%", -subsample_seed, "7", -qc_out, run.qc.tsv]
     same_as: {case: cli.m.subsample, files: {run.tags.tsv: run.tags.tsv, run.qc.tsv: run.qc.tsv}}
   - id: cli.m.ion-series-auto
     covers: [CLI-M-20]
@@ -572,7 +572,7 @@ cases:
     covers: [CLI-X-01]
     tier: fast
     in: ecoli-mzml
-    args: [-res_conf, -extension, "3"]
+    args: [-columns, res_conf, -extension, "3"]
     same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
   - id: cli.x.ini-roundtrip
     covers: [CLI-X-05, CLI-M-13]
@@ -581,7 +581,7 @@ cases:
     out: null
     # The settings live in the INI only (the CLI's own -write_ini, edited as a
     # user would): -ini alone must give the run.
-    ini: {from: "{case:cli.m.write-ini/fastag.ini}", to: run.ini, set: {in: "{fixture:ecoli-mzml}", out: run.tags.tsv, res_conf: "true", extension: "3", threads: "2"}}
+    ini: {from: "{case:cli.m.write-ini/fastag.ini}", to: run.ini, set: {in: "{fixture:ecoli-mzml}", out: run.tags.tsv, columns: [res_conf], extension: "3", threads: "2"}}
     args: [-ini, run.ini]
     same_as: {case: cli.w1.tags, files: {run.tags.tsv: run.tags.tsv}}
   # Atomic writes (owner decision 12; track F4, PR #168; doc 4.7): an earlier
@@ -664,7 +664,7 @@ cases:
     covers: [CLI-X-20]
     tier: fast
     in: ecoli-mzml
-    args: [-res_conf, -extension, "3", -label_discovery_out, ld.tsv, -search_shifts_out, ss.tsv, -ion_series, ax]
+    args: [-columns, res_conf, -extension, "3", -label_discovery_out, ld.tsv, -search_shifts_out, ss.tsv, -ion_series, ax]
     expect: {exit: 6, stderr: ['^Error: -label_discovery_out was removed in 1\.21 \(.*\); no replacement\.$', '^Error: -ion_series ax was removed in 1\.21 \(.*\); use -ion_series by\.$', '^Error: 3 options were removed'], absent: [ld.tsv, ss.tsv, run.tags.tsv]}
   - id: cli.x.version-stamp
     covers: [CLI-X-07]
@@ -692,7 +692,7 @@ generators:
         mgf: {in: ecoli-mgf, covers: [CLI-IN-02]}
         mzpeak: {in: mzpeak-small, covers: [CLI-IN-03]}
       wf:
-        w1: {args: [-res_conf, -extension, "3"], outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}, covers: [CLI-M-01]}
+        w1: {args: [-columns, res_conf, -extension, "3"], outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}, covers: [CLI-M-01]}
         w2: {args: [-qc_out, run.qc.tsv], outputs: {run.qc.tsv: {contract: longform}}, covers: [CLI-M-02]}
         w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_counts_out, run.delta_counts.tsv, -extension, "3"], outputs: {run.recon.tsv: {contract: table, table: recon}, run.delta.tsv: {contract: table, table: delta}, run.delta_counts.tsv: {contract: keyvalue}}, covers: [CLI-M-03]}
         w5:
@@ -717,7 +717,7 @@ generators:
     template: {in: ecoli-mzml, bare: true, outputs: {run.tags.tsv: {contract: tags, min_rows: 0}}}
     factors:
       wf:
-        w1: {args: [-res_conf, -extension, "3"]}
+        w1: {args: [-columns, res_conf, -extension, "3"]}
         w2: {args: [-qc_out, run.qc.tsv], outputs: {run.qc.tsv: {contract: longform}}}
         w3: {args: [-recon_fasta, "{fixture:shortlist-fasta}", -recon_out, run.recon.tsv, -delta_out, run.delta.tsv, -delta_spectra_out, run.delta_spectra.tsv, -delta_counts_out, run.delta_counts.tsv, -massgap_out, run.massgap.tsv, -extension, "3"], outputs: {run.recon.tsv: {contract: nonempty}, run.delta.tsv: {contract: nonempty}, run.delta_spectra.tsv: {contract: nonempty}, run.delta_counts.tsv: {contract: keyvalue}, run.massgap.tsv: {contract: longform}}}
         w4: {args: [-species, -extension, "2"], outputs: {run.tags.species.tsv: {contract: table, table: species}}, expect: {skip_if: [{stderr: '-species: no taxdb', reason: "no taxonomy index in this install", capability: taxonomy}]}}
@@ -777,7 +777,7 @@ generators:
       glyco: {"off": {}, "on": {args: [-glyco], outputs: {run.tags.glyco.tsv: {contract: table, table: glyco}}, invariants: [{check: glyco_matches_stdout, file: run.tags.glyco.tsv}]}}
       header: {"off": {}, "on": {args: [-check_header_charge, warn, -check_header_out, run.check_header.tsv], outputs: {run.check_header.tsv: {contract: table, table: check_header}}}}
       spectra: {"off": {}, "on": {args: [-out_spectra, run.spectra.mzML], outputs: {run.spectra.mzML: {contract: mzml}}, invariants: [{check: spectra_out_count, tags: run.tags.tsv, mzml: run.spectra.mzML}]}}
-      cols: {"off": {}, "on": {args: [-res_conf, -proforma]}}
+      cols: {"off": {}, "on": {args: [-columns, res_conf, proforma]}}
   # Database reduction: engine x protease x parsimony, pairwise (doc 5.4).
   - id: cli.gen.pw-shortlist
     mode: pairwise
@@ -829,7 +829,7 @@ items:
   - {id: CLI-M-01, title: "Tagging (Generate tags, W1): tags table, per-residue confidence", tests: ["case:^cli\\.w1\\.", "ctest:fastag_test", "ctest:baseline_identity_test", "ctest:score_identity_test", "ctest:prune_selftest_test"]}
   - {id: CLI-M-02, title: "Run QC (W2): -qc_out", tests: ["case:^cli\\.w2\\.", "ctest:run_qc_cli_test", "ctest:run_qc_test"]}
   - {id: CLI-M-03, title: "Mass-shift survey (W3) on a FASTA: placements, mass-shift table, per-spectrum, accounting, mass gaps, identifications", tests: ["case:^cli\\.w3\\.(shift|ids|localize)", "ctest:recon_ids_test", "ctest:delta_sites_cli_test", "ctest:shift_survey_test"]}
-  - {id: CLI-M-04, title: "Mass-shift survey on a shipped proteome (-recon_proteome)", tests: ["case:^cli\\.w3\\.proteome", "ctest:recon_proteome_cli_test"]}
+  - {id: CLI-M-04, title: "Mass-shift survey on a shipped proteome (-recon_fasta <name>)", tests: ["case:^cli\\.w3\\.proteome", "ctest:recon_proteome_cli_test"]}
   - {id: CLI-M-05, title: "Species (W4): -species ranking from the bundled index", tests: ["case:^cli\\.w4\\.species$", "ctest:species_orientation_cli_test", "ctest:packed_taxdb_cli_test"]}
   - {id: CLI-M-06, title: "Database reduction (W5): shortlist, reduced FASTA, Sage/Comet/MSFragger configuration", tests: ["case:^cli\\.w5\\.", "case:^cli\\.gen\\.pw-shortlist", "ctest:shortlist_cli_test", "ctest:msfragger_cli_test", "ctest:search_engine_smoke_test"]}
   - {id: CLI-M-07, title: "Identifiability triage (W6) without identifications: census, summary, ranking", tests: ["case:^cli\\.w6\\.(triage|statuses)", "ctest:census_cli_test", "ctest:census_score_cli_test"]}
@@ -841,10 +841,10 @@ items:
   - {id: CLI-M-13, title: "-write_ini and -ini", tests: ["case:^cli\\.m\\.write-ini", "case:^cli\\.x\\.ini-roundtrip"]}
   - {id: CLI-M-14, title: "-write_ctd", tests: ["case:^cli\\.m\\.write-ctd", "ctest:write_ctd_test"]}
   - {id: CLI-M-15, title: "--help, --helphelp, -version; README option table", tests: ["case:^cli\\.m\\.help", "ctest:readme_options_test", "ctest:baseline_iface_added_test"]}
-  - {id: CLI-M-16, title: "Several seed lengths (-tag_lengths)", tests: ["case:^cli\\.m\\.multilength", "ctest:multilength_test"]}
+  - {id: CLI-M-16, title: "Several seed lengths (-tag_length with several lengths)", tests: ["case:^cli\\.m\\.multilength", "ctest:multilength_test"]}
   - {id: CLI-M-17, title: "Precursor charge check (-check_header_charge, -check_header_out)", tests: ["case:^cli\\.out\\.extras", "ctest:header_charge_cli_test"]}
   - {id: CLI-M-18, title: "Spectra with tags (-out_spectra mzML / mzPeak)", tests: ["case:^cli\\.out\\.(extras|spectra-mzpeak)", "ctest:out_spectra_params_test", "ctest:mzpeak_roundtrip"]}
-  - {id: CLI-M-19, title: "Subsampling (-subsample_fraction/-subsample_spectra/-subsample_seed)", tests: ["case:^cli\\.m\\.subsample"]}
+  - {id: CLI-M-19, title: "Subsampling (-subsample/-subsample_seed)", tests: ["case:^cli\\.m\\.subsample"]}
   - {id: CLI-M-20, title: "Ion series c/z, a/x, hybrid (ETD, EThcD)", tests: ["case:^cli\\.m\\.ion-series", "ctest:ion_series_cli_test", "ctest:hybrid_cli_test"]}
   - {id: CLI-M-22, title: "Species presence call (-species_call decoy/explain)", tests: ["case:^cli\\.w4\\.species-call", "ctest:species_call_cli_test"]}
   - {id: CLI-M-23, title: "Resident stream mode (-stream)", tests: ["ctest:stream_test"]}
@@ -915,15 +915,15 @@ items:
   # ---- parameter groups (doc 4.4): one item per GUI group (gui/src/paramLayout.ts SECTIONS);
   # coverage.py also lists every option no test sets at a non-default value.
   - {id: CLI-P-common, title: "Common: fragment tolerance and unit, fixed modifications", tests: ["case:^cli\\.gen\\.pw-tagging"]}
-  - {id: CLI-P-tagging, title: "Tagging: tag_length, extension, max_evalue, max_tags, res_conf", tests: ["case:^cli\\.gen\\.pw-tagging"]}
-  - {id: CLI-P-tag-columns, title: "Tag columns and files: proforma, terminus, subsume_tags, usi_collection, out_spectra", tests: ["case:^cli\\.w1\\.columns", "ctest:subsume_cli_test"]}
-  - {id: CLI-P-tagging-advanced, title: "Tagging, advanced: tag_lengths, gaps, gap_penalty, orientation, isobaric_tolerance", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.multilength", "ctest:gaps_da_cli_test"]}
+  - {id: CLI-P-tagging, title: "Tagging: tag_length, extension, max_evalue, max_tags, columns res_conf", tests: ["case:^cli\\.gen\\.pw-tagging"]}
+  - {id: CLI-P-tag-columns, title: "Tag columns and files: columns (proforma, terminus), subsume_tags, usi_collection, out_spectra", tests: ["case:^cli\\.w1\\.columns", "ctest:subsume_cli_test"]}
+  - {id: CLI-P-tagging-advanced, title: "Tagging, advanced: tag_length with several lengths, gaps, gap_penalty, orientation, isobaric_tolerance", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.multilength", "ctest:gaps_da_cli_test"]}
   - {id: CLI-P-gaps-da, title: "Gaps at Da: MS2 at a Da tolerance without gap edges (= -gaps 0), ppm MS2 unchanged (-gaps_da until 1.20)", tests: ["ctest:gaps_da_cli_test", "ctest:score_identity_test"]}
   - {id: CLI-P-db-filter, title: "Keep only tags found in a database: fasta, min_filter_length, entrapment_fasta", tests: ["case:^cli\\.w1\\.(columns|entrapment)", "case:^cli\\.e\\.filter-too-short"]}
   - {id: CLI-P-run-qc, title: "Run QC: qc_out", tests: ["case:^cli\\.w2\\."]}
-  - {id: CLI-P-sampling, title: "Sampling and checks: subsample_*, acquisition_check, acquisition_probe_spectra, check_header_*", tests: ["case:^cli\\.m\\.subsample", "case:^cli\\.e\\.dia", "case:^cli\\.out\\.extras"]}
+  - {id: CLI-P-sampling, title: "Sampling and checks: subsample, subsample_seed, acquisition_check, acquisition_probe_spectra, check_header_*", tests: ["case:^cli\\.m\\.subsample", "case:^cli\\.e\\.dia", "case:^cli\\.out\\.extras"]}
   - {id: CLI-P-placement, title: "Placement on the database: recon_fasta, recon_missed_cleavages, recon_out, recon_id_out", tests: ["case:^cli\\.w3\\."]}
-  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_proteome, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length", tests: ["case:^cli\\.w3\\.(proteome|localize)", "ctest:recon_loc_detail_cli_test"]}
+  - {id: CLI-P-placement-advanced, title: "Placement, advanced: recon_fasta <shipped proteome>, recon_localize, recon_loc_detail, recon_loc_neutral_loss, recon_min_length", tests: ["case:^cli\\.w3\\.(proteome|localize)", "ctest:recon_loc_detail_cli_test"]}
   - {id: CLI-P-mass-shift, title: "Mass-shift survey: delta_out, delta_spectra_out, delta_counts_out, massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
   - {id: CLI-P-mass-shift-advanced, title: "Mass-shift survey, advanced: delta_loc_*", tests: ["case:^cli\\.w3\\.localize", "ctest:delta_sites_cli_test"]}
   - {id: CLI-P-mass-gap, title: "Mass-gap report: massgap_out", tests: ["case:^cli\\.w3\\.shift"]}
@@ -942,7 +942,7 @@ items:
   - {id: CLI-P-tolerance-by-analyzer, title: "Fragment tolerance by analyzer: tolerance_by_analyzer, fragment_tolerance_itms", tests: ["case:^cli\\.gen\\.pw-tagging", "ctest:tolerance_by_analyzer_cli_test", "ctest:mzpeak_tolerance_by_analyzer"]}
   - {id: CLI-P-peaks, title: "Peaks: no_deisotope, max_peaks, peaks_per_window, pick_profile", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.profile", "ctest:deisotoper_test"]}
   - {id: CLI-P-charge, title: "Charge and ions: ion_series(_hybrid), unknown_charge, charge_min/max, isotope_error", tests: ["case:^cli\\.gen\\.pw-tagging", "case:^cli\\.m\\.ion-series", "ctest:charge_cli_test_calls"]}
-  - {id: CLI-P-complement, title: "Complement pairs: complement_*", tests: ["case:^cli\\.gen\\.pw-tagging", "ctest:complement_cli_test", "ctest:complement_tol_cli_test"]}
+  - {id: CLI-P-complement, title: "Complement pairs: complement_window", tests: ["case:^cli\\.gen\\.pw-tagging", "ctest:complement_cli_test", "ctest:complement_tol_cli_test"]}
   - {id: CLI-P-modifications, title: "Modifications: variable_modifications", tests: ["pending:variable_modifications levels (Oxidation (M), Phospho (STY)) on the E. coli fixture"]}
   # ---- errors (doc 4.5)
   - {id: CLI-E-01, title: "Missing input: exit 1, 'could not be found', nothing written", tests: ["case:^cli\\.e\\.missing-input"]}
