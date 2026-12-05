@@ -221,7 +221,7 @@ in-silico charge-2 spectra of the tryptic peptides of `Ecoli_MS2_small.fasta`
 (b2..b(n-1), y1..y(n-1), 25 noise peaks), every fragment m/z with a Gaussian
 error of sd 0.004 Da (hires; a complement pair's 95% window 0.0111 Da) or
 0.1 Da (lowres; 0.277 Da). `complement_tol_cli_test` measures the window of
-`-complement_tolerance_unit auto` on them. sha256: `compltol_hires.mgf`
+`-complement_window auto` on them. sha256: `compltol_hires.mgf`
 `ff0210b513bf9c5515f845774617ca1de2959ed5c7f19d52d56e375e1cd3a7e0`,
 `compltol_lowres.mgf` `3437bfdef43f685735c8d00e39c302009ad4350d5173e5bd47e7254790ed8aa2`.
 

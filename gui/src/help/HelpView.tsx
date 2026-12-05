@@ -20,7 +20,6 @@ export const SECTION_TOPIC: Record<string, [string, string]> = {
   'Run QC': ['workflow-run-qc', 'Run QC report'],
   'Placement on the database': ['workflow-reconciliation', 'Reconciliation and mass shifts'],
   'Mass-shift survey': ['workflow-reconciliation', 'Reconciliation and mass shifts'],
-  'Mass-gap report': ['digest-gaps', 'Mass gaps'],
   Species: ['species-howto', 'How species detection works'],
   'Species, advanced': ['species-howto', 'How species detection works'],
   Shortlist: ['workflow-db-reduction', 'Database reduction'],

@@ -452,6 +452,15 @@ class Runner:
             ini = c["ini"]
             text = open(self.subst(ini["from"], cdir), encoding="utf-8").read()
             for k, v in ini.get("set", {}).items():
+                if isinstance(v, list):
+                    # a list option (an ITEMLIST): its items replaced by these
+                    vs = [su.escape(self.subst(str(x), cdir), {chr(34): "&quot;"}) for x in v]
+                    pat = re.compile(r'(<ITEMLIST name="' + re.escape(k) + r'"[^>]*>).*?(</ITEMLIST>)', re.S)
+                    if not pat.search(text):
+                        raise CaseError(f"ini: no ITEMLIST {k} in {ini['from']}")
+                    items = "".join(f'\n<LISTITEM value="{x}"/>' for x in vs)
+                    text = pat.sub(lambda m: m.group(1) + items + "\n" + m.group(2), text, count=1)
+                    continue
                 v = self.subst(str(v), cdir)
                 pat = re.compile(r'(<ITEM name="' + re.escape(k) + r'" value=")[^"]*(")')
                 if not pat.search(text):

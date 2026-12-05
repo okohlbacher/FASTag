@@ -10,14 +10,15 @@
 # The default changes since 1.11.0, checked on node kim (2026-11-30) against the 1.11.0, 1.16.0 and 1.16.6
 # releases:
 #   option                       legacy value   release   applies when
-#   -complement_tolerance_unit   Da             1.12.0    always (1.11 had the fixed 0.02 Da window only)
+#   -complement_window           0.02Da         1.12.0    always (1.11 had the fixed 0.02 Da window only; the
+#                                                         complement options of 1.12 to 1.20 count as the option)
 #   -shortlist_defaults          plain          1.15.4    a shortlist output is asked for (otherwise it changes nothing)
 #   -tolerance_by_analyzer       off            1.15.5    always
 #   -subsume_tags                off            1.16.0    always
 #   -extension_da_stop           off            after 1.19.0  always (changes only -extension runs at a Da tolerance; #151)
 # plus 1.15.5 change A: under -fragment_tolerance_unit Da with no complement option the window is measured
 # (auto); a baseline with -complement_tolerance_unit but without -tolerance_by_analyzer (1.12.0 to 1.15.4) used
-# the fixed 0.02 Da window, which "-complement_tolerance_unit Da" restores. On Ecoli_MS2_small.mzML at
+# the fixed 0.02 Da window, which "-complement_window 0.02Da" restores. On Ecoli_MS2_small.mzML at
 # -tag_length 4 -extension 1 -fragment_tolerance 0.3 Da the 1.16.6 candidate at these legacy values (and
 # -gaps_da on) wrote 1.11.0's tags byte for byte; without any one of them it did not.
 # 1.21 removed -gaps_da (default off since 1.16.6): a candidate cannot tag gaps at a Da tolerance, and a baseline
@@ -45,10 +46,11 @@
 #                       line of CAND cut to BASE's columns (an appended-columns report; line-end CRs ignored);
 #                       prints "<base columns> <cand columns>". Callers use it only when bc_legacy holds.
 #   bc_lacked_re        the options of BC_LACK as an ERE alternation (for masking -out_spectra provenance)
-#   bc_pre112           0 when the baseline predates 1.12.0 (lacks -complement_tolerance_unit): no label_call rows
+#   bc_pre112           0 when the baseline predates 1.12.0 (lacks -complement_tolerance_unit and -complement_window):
+#                       no label_call rows
 # Arguments pass one word per line: a word with a newline, or a trailing empty word, does not survive (no test
 # compares such an argument). -ini is refused against a baseline that lacks a table option.
-BC_TABLE='complement_tolerance_unit Da always
+BC_TABLE='complement_window 0.02Da always
 shortlist_defaults plain shortlist
 tolerance_by_analyzer off always
 subsume_tags off always
@@ -70,6 +72,8 @@ bc_init() {
   BC_BASE_HELP=$hb
   while read -r opt val when; do
     [ -n "$opt" ] || continue
+    # -complement_window (1.21) was -complement_tolerance_unit and its two values from 1.12.0 on (bc_translate).
+    [ "$opt" = complement_window ] && bc_lists "$hb" complement_tolerance_unit && continue
     bc_lists "$hc" "$opt" && ! bc_lists "$hb" "$opt" && BC_LACK+=("$opt $val $when")
   done <<EOF
 $BC_TABLE
@@ -102,10 +106,9 @@ bc_extra() {
   # 1.15.5 change A (above): a baseline with -complement_tolerance_unit and without -tolerance_by_analyzer, a run
   # at -fragment_tolerance_unit Da (the only one the measured window applies to; -tolerance_by_analyzer is off
   # for such a baseline, so no ion-trap spectrum moves to Da by itself). An -ini is not read.
-  if bc_lacks tolerance_by_analyzer && ! bc_lacks complement_tolerance_unit && bc_at_da "$@" \
-     && ! bc_gives complement_tolerance_unit "$@" \
-     && ! bc_gives complement_tolerance "$@" && ! bc_gives complement_tol_factor "$@"; then
-    printf '%s\n' -complement_tolerance_unit Da
+  if bc_lacks tolerance_by_analyzer && ! bc_lacks complement_window && bc_at_da "$@" \
+     && ! bc_gives complement_window "$@"; then
+    printf '%s\n' -complement_window 0.02Da
   fi
 }
 
@@ -117,7 +120,9 @@ bc_at_da() {  # ARGS give -fragment_tolerance_unit Da (the last one counts)
 
 bc_lacks() { local r; for r in ${BC_LACK[@]+"${BC_LACK[@]}"}; do [ "${r%% *}" = "$1" ] && return 0; done; return 1; }
 
-bc_pre112() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" complement_tolerance_unit; }
+bc_pre112() {
+  [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" complement_tolerance_unit && ! bc_lists "$BC_BASE_HELP" complement_window
+}
 
 bc_legacy() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" subsume_tags; }
 
@@ -170,7 +175,8 @@ bc_translate() {
         esac ;;
       -complement_window)
         v=${1-}; shift
-        if bc_lists "$BC_BASE_HELP" complement_window; then out+=("$a" "$v"); continue; fi
+        # a baseline before 1.12.0 had no complement option: bc_base_raw strips the legacy value (BC_TABLE)
+        if bc_lists "$BC_BASE_HELP" complement_window || bc_lacks complement_window; then out+=("$a" "$v"); continue; fi
         case $v in
           '') ;;
           auto) out+=(-complement_tolerance_unit auto) ;;

@@ -154,6 +154,7 @@ export interface ResolvedOutputs {
   census_summary_out?: string | null
   census_sorted_out?: string | null
   alkylation_out?: string | null
+  // A run of FASTag 1.20 or older (History): 1.21 removed the option.
   alkylation_tags_out?: string | null
   delta_spectra_out?: string | null
   delta_counts_out?: string | null
@@ -335,7 +336,7 @@ export interface DataStatus {
   // The digest folder the CLI reads; null when it finds none.
   digestDir: string | null
   // Which tables that folder holds.
-  files: { digestModels: boolean; digestModelsV2: boolean; massgapMods: boolean; calibration: boolean }
+  files: { digestModels: boolean; massgapMods: boolean }
   // The alkylation folder the CLI reads; null when it finds none.
   alkylationDir: string | null
   // The shipped proteomes there whose file is present (human, mouse, yeast, ecoli).

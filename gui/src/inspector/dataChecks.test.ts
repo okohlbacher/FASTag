@@ -8,7 +8,7 @@ import type { DataStatus } from '../types'
 
 const BARE: DataStatus = {
   digestDir: null,
-  files: { digestModels: false, digestModelsV2: false, massgapMods: false, calibration: false },
+  files: { digestModels: false, massgapMods: false },
   alkylationDir: null,
   proteomes: [],
   searched: ['/b/share/FASTag/digest', '/b/bin/share-FASTag-digest', '/b/bin/digest'],
@@ -16,7 +16,7 @@ const BARE: DataStatus = {
 }
 const FULL: DataStatus = {
   digestDir: '/app/share/FASTag/digest',
-  files: { digestModels: true, digestModelsV2: true, massgapMods: true, calibration: true },
+  files: { digestModels: true, massgapMods: true },
   alkylationDir: '/app/share/FASTag/alkylation',
   proteomes: ['human', 'mouse', 'yeast', 'ecoli'],
   searched: ['/app/share/FASTag/digest'],
@@ -28,8 +28,8 @@ describe('shipped data before a run', () => {
   it('names the file each output needs, as FASTag.cpp reads it', () => {
     expect(files({ recon_out: 'r.tsv', recon_fasta: '/d/db.fasta', massgap_out: 'g.tsv' })).toEqual(['massgap_out:massgap_mods.tsv'])
     expect(files({ digest_out: 'd.tsv' })).toEqual(['digest_out:digest_models.tsv'])
-    expect(files({ digest_out: 'd.tsv', digest_models_version: 'v2' })).toEqual(['digest_out:digest_models_v2.tsv', 'digest_out:digest_calibration.tsv'])
-    expect(files({ digest_out: 'd.tsv', digest_min_confidence: '0.5' })).toEqual(['digest_out:digest_models.tsv', 'digest_out:digest_calibration.tsv'])
+    // 1.21: a 1.20 record with the removed v2 models reads no other file.
+    expect(files({ digest_out: 'd.tsv', digest_models_version: 'v2', digest_min_confidence: '0.5' })).toEqual(['digest_out:digest_models.tsv'])
     expect(files({ fasta: '/d/db.fasta', shortlist_out: 's.tsv' })).toEqual(['shortlist_out:digest_models.tsv'])
     expect(files({ fasta: '/d/db.fasta', search_config_out: 's.json' })).toEqual(['search_config_out:digest_models.tsv'])
     // The default auto reads no proteome: the call is read off the tags (feedback 202dbcf4).
@@ -43,7 +43,6 @@ describe('shipped data before a run', () => {
 
   it('an option that gives its own file needs none', () => {
     expect(files({ digest_out: 'd.tsv', digest_models: '/m.tsv' })).toEqual([])
-    expect(files({ digest_out: 'd.tsv', digest_models_version: 'v2', digest_models: '/m.tsv', digest_calibration: '/c.tsv' })).toEqual([])
     // The hand-off uses the digest report's models when it is on.
     expect(files({ fasta: '/d/db.fasta', shortlist_out: 's.tsv', digest_out: 'd.tsv', digest_models: '/m.tsv' })).toEqual([])
     // The alkylation report on a database: -recon_fasta, a FASTA path, or the placements' database.

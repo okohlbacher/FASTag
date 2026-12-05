@@ -132,18 +132,18 @@ test('help popovers and the run bar', async ({ page, browserName }, info) => {
     await page.keyboard.press('Escape')
   }
   info.annotations.push({ type: 'no visible (?)', description: missing.join(', ') || 'none' })
-  // A (?) with a tip below its text (digest_models_version), in the
+  // A (?) with a tip below its text (digest_models), in the
   // Characterize workflow's own Advanced group.
   await chooseTask(page, 'Characterize a run')
   await toStep(page, 'Settings')
   await openAdvanced(page)
-  const tip = page.locator('button[data-param-help="digest_models_version"]:visible').first()
+  const tip = page.locator('button[data-param-help="digest_models"]:visible').first()
   if ((await tip.count()) > 0) {
     await tip.scrollIntoViewIfNeeded()
     await tip.click()
     await expect(page.getByRole('dialog', { name: /^About / })).toBeVisible()
     await expectPopoverInPane(page)
-    await page.screenshot({ path: shot('20-help-popover-digest_models_version') })
+    await page.screenshot({ path: shot('20-help-popover-digest_models') })
     await page.keyboard.press('Escape')
   }
   await page.locator('details.advanced > summary').click()

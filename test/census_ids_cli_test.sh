@@ -156,7 +156,7 @@ for v in noref allnoref; do
 done
 # also under subsampling, where the unmatched check is skipped
 mkdir -p "$TMP/norefsub"
-"$BIN" -in "$IN" -out "$TMP/norefsub/tags.tsv" -census -census_ids "$TMP/noref.idXML" -subsample_spectra 40 \
+"$BIN" -in "$IN" -out "$TMP/norefsub/tags.tsv" -census -census_ids "$TMP/noref.idXML" -subsample 40 \
   -subsample_seed 3 ${ARGS[@]+"${ARGS[@]}"} >"$TMP/norefsub/log" 2>&1 && fail "(j) noref under subsampling ran (exit 0)"
 grep -q "carry no spectrum_reference" "$TMP/norefsub/log" || fail "(j) noref under subsampling: no refusal"
 [ "$(val "$TMP/good/tags.census_summary.tsv" census_ids id_no_ref)" = 0 ] || fail "(j) id_no_ref row"
@@ -188,7 +188,7 @@ check_join "$TMP/tri" "$TMP/good.want" 1e-9
 
 # ---- (h) subsampling: unmatched unknown, nothing refused -------------------------------
 mkdir -p "$TMP/sub"
-run "$TMP/sub/log" -in "$IN" -out "$TMP/sub/tags.tsv" -census -census_ids "$TMP/foreign.idXML" -subsample_spectra 40 \
+run "$TMP/sub/log" -in "$IN" -out "$TMP/sub/tags.tsv" -census -census_ids "$TMP/foreign.idXML" -subsample 40 \
   -subsample_seed 3 ${ARGS[@]+"${ARGS[@]}"}
 [ -z "$(val "$TMP/sub/tags.census_summary.tsv" census_ids refs_unmatched)" ] || fail "(h) refs_unmatched under subsampling"
 [ "$(rows "$TMP/sub/tags.census.tsv")" -lt 139 ] || fail "(h) not subsampled"

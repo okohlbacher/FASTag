@@ -47,8 +47,8 @@ export function topSpecies(sp: SpeciesReport | null): { name: string; proteome: 
 
 /// What the species run says about itself, beside its report: the spectra
 /// with taxon evidence (its Species line; null when not known here, a run
-/// opened from History), the CLI's evidence cutoff
-/// (-species_call_min_units), and whether its MS2 were tagged at a Da
+/// opened from History), the CLI's evidence cutoff (speciesMinSpectra),
+/// and whether its MS2 were tagged at a Da
 /// tolerance (ion trap), where species calls are unreliable.
 export interface SpeciesContext {
   spectra: number | null

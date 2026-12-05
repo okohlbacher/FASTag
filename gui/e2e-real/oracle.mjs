@@ -43,8 +43,7 @@ export const OUTPUT_VIEWS = {
   label_out: { tab: 'digest', section: 'dg-label', label: 'Label report' },
   alkylation_out: { tab: 'digest', section: 'dg-alk', label: 'Alkylation report' },
   glyco_out: { tab: 'glyco', label: 'Glycopeptide report', count: 'table' },
-  // Digest sections of their own since PR #164 (B-1 of the 1.16.5 UI test).
-  alkylation_tags_out: { tab: 'digest', section: 'dg-alkt', label: 'Alkylation from tags' },
+  // A Digest section of its own since PR #164 (B-1 of the 1.16.5 UI test).
   check_header_out: { tab: 'digest', section: 'dg-charge', label: 'Precursor charge check' },
   // A file row under the Tags table (PR #164, D-01): reachable anywhere.
   // Reveal only: the app opens no mzML or mzPeak with another app
@@ -57,7 +56,8 @@ export const OUTPUT_VIEWS = {
 /// one becomes visible, so the entry is removed with the fix.
 export const KNOWN_GAPS = {}
 // D-01 (-out_spectra, -check_header_out, -alkylation_tags_out) is fixed by
-// PR #164 on the integration branch of the 1.16.5 GUI fixes.
+// PR #164 on the integration branch of the 1.16.5 GUI fixes; 1.21 removed
+// -alkylation_tags_out (-alkylation_out writes the same rows).
 
 /// The owner's GUI decisions (output/ui-test-1.16.5/DECISIONS.md, 2026-11-29)
 /// that a tree does not implement yet. While one is pending, replay.spec.ts

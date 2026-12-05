@@ -510,7 +510,7 @@ mod tests {
         let mut p = Map::new();
         p.insert("pick_profile".into(), Value::String("auto".into()));
         p.insert("max_peaks".into(), Value::String("300".into()));
-        let a = dump_args("/d/run01.mzML", "scan=1", Some(&p)).unwrap();
+        let a = dump_args(&abs("/d/run01.mzML"), "scan=1", Some(&p)).unwrap();
         assert!(!a.iter().any(|x| x == "auto"), "{a:?}");
         assert!(a.windows(2).any(|w| w[0] == "-max_peaks" && w[1] == "300"), "{a:?}");
     }

@@ -637,10 +637,8 @@ fn value_to_scalar(v: &Value) -> Option<String> {
 
 /// The unit options the GUI draws inside a value's field, with that value:
 /// a unit is only ever sent with its value (gui/src/paramUi.ts `unit`).
-const UNIT_OF_VALUE: [(&str, &str); 4] = [
+const UNIT_OF_VALUE: [(&str, &str); 2] = [
     ("fragment_tolerance_unit", "fragment_tolerance"),
-    ("recon_sub_tolerance_unit", "recon_sub_tolerance"),
-    ("delta_name_tolerance_unit", "delta_name_tolerance"),
     ("search_precursor_unit", "search_precursor_tolerance"),
 ];
 
@@ -1637,16 +1635,22 @@ mod tests {
         assert!(wants_fasta_proteins(&m, &PARAM_TYPES));
     }
 
-    // Decision 19: no option is left out for an older CLI. -gaps_da reaches
-    // the CLI as the form has it.
+    // 1.21: an option of removed-options.tsv is not in the manifest, so it
+    // never reaches the CLI (which stops with exit 6 on its name).
     #[test]
-    fn gaps_da_is_always_given() {
-        for v in ["on", "off"] {
-            let a = build_args(&rp(&format!(r#"{{"in":"i.mzML","out":"o.tsv","params":{{"gaps_da":"{v}","gaps":"1"}}}}"#)));
-            let i = a.iter().position(|x| x == "-gaps_da").expect("-gaps_da");
-            assert_eq!(a[i + 1], v);
-            assert_eq!(a.iter().filter(|x| *x == "-gaps_da").count(), 1, "{a:?}");
+    fn a_removed_option_is_never_sent() {
+        let names: Vec<&str> = crate::removed::ROWS.iter().filter(|r| r.value.is_empty()).map(|r| r.name.as_str()).collect();
+        assert!(names.contains(&"massgap_window") && names.contains(&"gaps_da"), "{names:?}");
+        let mut params = Map::new();
+        for n in &names {
+            params.insert((*n).to_string(), Value::String("1".into()));
         }
+        params.insert("gaps".into(), Value::String("1".into()));
+        let a = build_args(&rp(&serde_json::json!({"in": "i.mzML", "out": "o.tsv", "params": params}).to_string()));
+        for n in &names {
+            assert!(!a.contains(&format!("-{n}")), "-{n} in {a:?}");
+        }
+        assert!(a.contains(&"-gaps".to_string()));
     }
 
     #[test]

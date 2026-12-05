@@ -13,7 +13,7 @@ longer match the app. To refresh them, run
 `UPDATE_DOCS=1 npx vitest run src/help/workflowsDoc.test.ts` in `gui/`.
 
 <!-- generated:param-count -->
-The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 189 parameters: 165 in the form, in 30 groups (the Advanced headings), and 24 not in the form. A run sends the 66 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
+The manifest (`gui/src/params.generated.json`, written from FASTag's own parameter list by `npm run params`) has 140 parameters: 118 in the form, in 28 groups (the Advanced headings), and 22 not in the form. A run sends the 49 parameters the form had before the workflows (`ALWAYS_SENT` in `paramLayout.ts`) at their value unless they are inert (a setting whose prerequisite is off), every other one only when it differs from FASTag's default.
 <!-- /generated:param-count -->
 
 ## 0. Principles
@@ -216,8 +216,7 @@ Order inside Advanced:
 2. **Global** (the same in every workflow): the groups whose home is
    "global" in section 4 (Tagging, Tagging, advanced, Keep only tags found
    in a database, Sampling and checks, Performance, Fragment tolerance by
-   analyser, Peaks, Charge and ions, Complement pairs, Isobaric reporters,
-   Modifications).
+   analyser, Peaks, Charge and ions, Complement pairs, Modifications).
 3. **Other analyses** (collapsed): the remaining workflow groups, with their
    outputs as checkboxes. A tagging run can still add a species report.
 
@@ -337,7 +336,7 @@ Rules:
   ("needs FASTag 1.12", "With tags: not counted"), so a review of them
   judges a stale UI.
 
-## 4. Parameter-to-workflow mapping (all 189)
+## 4. Parameter-to-workflow mapping (all 140)
 
 *Generated* from `paramLayout.ts` (`SECTIONS`: the Advanced headings, in
 form order, and their parameters), `paramUi.ts` (field names, hidden
@@ -369,18 +368,14 @@ under "Other analyses" there.
 | Tagging, advanced (global) | `tag_lengths` | Tag lengths | Advanced (all) |  |
 | Tagging, advanced (global) | `extension_da_stop` | Careful extension in Da | Advanced (all) |  |
 | Tagging, advanced (global) | `gaps` | Gaps | Advanced (all) |  |
-| Tagging, advanced (global) | `gaps_da` | Gaps at a Da tolerance | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `gap_groups` | Keep equal-mass gap spellings together | Advanced (all); needs Gaps |  |
 | Tagging, advanced (global) | `gap_penalty` | Gap penalty | Advanced (all); needs Gaps |  |
-| Tagging, advanced (global) | `diversity` | Diversity | Advanced (all) |  |
 | Tagging, advanced (global) | `orientation` | Orientation | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
 | Tagging, advanced (global) | `isobaric_tolerance` | Isobaric tolerance | Advanced (all); needs a Filter database, or a report that places tags on a protein database |  |
 | Keep only tags found in a database (global) | `fasta` | Filter database | Inputs, stands in for Protein database (W3, W5); Inputs, optional (W1, W3); Advanced (W2, W4, W6, W7) |  |
 | Keep only tags found in a database (global) | `min_filter_length` | Shortest tag matched | Advanced (W2, W4, W6, W7); Inputs, under Filter database once set (W1, W3, W5); needs Filter database |  |
 | Keep only tags found in a database (global) | `entrapment_fasta` | Entrapment database | Inputs, optional (W1); Advanced (W2, W4, W6, W7); needs Filter database |  |
 | Run QC (W2) | `qc_out` | QC report | output “QC report” (W2); Advanced (W1, W3, W4, W5, W6, W7) | W2 qc.tsv |
-| Run QC (W2) | `qc_psm_estimate` | PSM estimate (not validated) | Advanced (all); needs QC report |  |
-| Run QC (W2) | `qc_psm_estimate_v2` | PSM estimate v2 (not validated) | Advanced (all); needs QC report |  |
 | Run QC (W2) | `qc_psm_calibration` | PSM estimate: own calibration table | Advanced (all); needs QC report |  |
 | Sampling and checks (global) | `subsample_fraction` | Spectra to read | Settings (W2, W4, W7); Advanced (W1, W3, W5, W6) |  |
 | Sampling and checks (global) | `acquisition_check` | DIA input | Advanced (all) |  |
@@ -388,7 +383,6 @@ under "Other analyses" there.
 | Sampling and checks (global) | `subsample_seed` | Random seed | Advanced (all); needs Spectra to read set to a share or a count |  |
 | Sampling and checks (global) | `acquisition_probe_spectra` | Spectra read by the DIA check | Advanced (all); needs DIA input set to refuse or warn |  |
 | Sampling and checks (global) | `check_header_charge` | Charge check mode | set by “Precursor charge check”; Advanced (all) |  |
-| Sampling and checks (global) | `check_header_margin` | Charge check margin | Advanced (all); needs Charge check mode set to warn or both |  |
 | Sampling and checks (global) | `check_header_out` | Charge check report | output “Precursor charge check”; Advanced (all); needs Charge check mode set to warn or both |  |
 | Placement on the database (W3) | `recon_fasta` | Protein database | Inputs, required (W5); Inputs, the Protein database choice (W3); Advanced (W1, W2, W4, W6, W7); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report |  |
 | Placement on the database (W3) | `recon_missed_cleavages` | Missed cleavages | Settings (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report | W5 2 |
@@ -399,45 +393,22 @@ under "Other analyses" there.
 | Placement, advanced (W3) | `recon_loc_detail` | Localization detail | Advanced (all); needs Tag placements and Localize mass gaps |  |
 | Placement, advanced (W3) | `recon_loc_neutral_loss` | Phosphate loss ions | Advanced (all); needs Tag placements and Localize mass gaps |  |
 | Placement, advanced (W3) | `recon_min_length` | Shortest tag placed | Advanced (all); needs Tag placements or Protein shortlist or Reduced FASTA or Search-engine configuration or Alkylation report | W5 6 |
-| Placement, advanced (W3) | `recon_sub_tolerance` | Substitution tolerance | Advanced (all); needs Tag placements |  |
-| Placement, advanced (W3) | `recon_sub_tolerance_unit` | Substitution tolerance unit | the unit beside Substitution tolerance |  |
 | Mass-shift survey (W3) | `delta_out` | Mass-shift table | output “Mass-shift table” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements | W3 delta.tsv |
 | Mass-shift survey (W3) | `delta_spectra_out` | Spectra per mass shift | output “Spectra per mass shift” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Mass-shift table | W3 delta_spectra.tsv |
 | Mass-shift survey (W3) | `delta_counts_out` | Mass-shift accounting | output “Mass-shift accounting” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Mass-shift table | W3 delta_counts.tsv |
 | Mass-shift survey (W3) | `massgap_out` | Mass-gap report | output “Mass-gap report” (W3); Advanced (W1, W2, W4, W5, W6, W7); needs Tag placements |  |
-| Mass-shift survey, advanced (W3) | `delta_select` | Placement counted | Advanced (all); needs Mass-shift table |  |
-| Mass-shift survey, advanced (W3) | `delta_group` | Row width (Da) | Advanced (all); needs Mass-shift table |  |
-| Mass-shift survey, advanced (W3) | `delta_isobar_tolerance` | Isobar tolerance | Advanced (all); needs Mass-shift table |  |
-| Mass-shift survey, advanced (W3) | `delta_isotope_flank` | Isotope-error rows | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_loc_model` | Localization evidence | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_loc_min_evidence` | Localization margin | Advanced (all); needs Mass-shift table |  |
 | Mass-shift survey, advanced (W3) | `delta_loc_null` | Localization null shift | Advanced (all); needs Mass-shift table |  |
-| Mass-shift survey, advanced (W3) | `delta_name_tolerance` | Naming tolerance | Advanced (all); needs Mass-shift table |  |
-| Mass-shift survey, advanced (W3) | `delta_name_tolerance_unit` | Naming tolerance unit | the unit beside Naming tolerance |  |
-| Mass-gap report (W3) | `massgap_max_mods` | Modifications per gap | Advanced (all); needs Tag placements and Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_min_bin` | Spectra per histogram row | Advanced (all); needs Tag placements and Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_min_share` | Minimum share of a peak | Advanced (all); needs Tag placements and Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_min_spectra` | Minimum spectra of a peak | Advanced (all); needs Tag placements and Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_silac_min` | SILAC: minimum shifted spectra | Advanced (all); needs Tag placements and Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_silac_share` | SILAC: minimum share of shifted spectra | Advanced (all); needs Tag placements and Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_top` | Most frequent modifications listed | Advanced (all); needs Tag placements and Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_window` | Gap window (ppm runs) | Advanced (all); needs Tag placements and Mass-gap report |  |
-| Mass-gap report (W3) | `massgap_window_da` | Gap window (Da runs) | Advanced (all); needs Tag placements and Mass-gap report |  |
 | Species (W4) | `species` | Species report | set by “Species report” | W4 true, W7 true |
 | Species (W4) | `species_out` | Species report file | output “Species report” (W4, W7); Advanced (W1, W2, W3, W5, W6); needs Species report |  |
 | Species (W4) | `species_rank` | Report rank | Settings (W4); Advanced (W1, W2, W3, W5, W6, W7); needs Species report |  |
 | Species (W4) | `species_call` | Presence call | Advanced (all); needs Species report |  |
-| Species, advanced (W4) | `species_evidence` | Tags counted per spectrum | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_min_len` | Shortest tag looked up | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_use_gapped` | Count gapped tags | Advanced (all); needs Species report and Gaps |  |
 | Species, advanced (W4) | `species_deconvolve` | Subtract shared evidence | Advanced (all); needs Species report |  |
-| Species, advanced (W4) | `species_max_kmer_share` | Maximum taxon share of a k-mer | Advanced (all); needs Species report |  |
-| Species, advanced (W4) | `species_min_margin` | Minimum lead over runner-up taxon | Advanced (all); needs Species report |  |
 | Species, advanced (W4) | `species_orientation` | Tag orientation | Advanced (all); needs Species report |  |
-| Species, advanced (W4) | `species_call_decoys` | Decoys per tag | Advanced (all); needs Species report and Presence call set to Decoy |  |
-| Species, advanced (W4) | `species_call_min_units` | Minimum spectra for a call | Advanced (all); needs Species report and Presence call set to Decoy |  |
 | Species, advanced (W4) | `species_call_params` | Call settings file | Advanced (all); needs Species report and Presence call set to Decoy |  |
-| Species, advanced (W4) | `species_pi0` | Share of absent taxa (pi0) | Advanced (all); needs Species report and Presence call set to Decoy |  |
 | Taxonomy (W4) | `taxdb` | Species reference index | Inputs, optional (W4, W7); Advanced (W1, W2, W3, W5, W6); needs Species report |  |
 | Taxonomy (W4) | `taxonomy_nodes` | Taxonomy tree (nodes.dmp) | Advanced (W1, W2, W3, W5, W6); needs Species report |  |
 | Taxonomy (W4) | `taxonomy_names` | Taxonomy names (names.dmp) | Advanced (W1, W2, W3, W5, W6); needs Species report |  |
@@ -476,22 +447,9 @@ under "Other analyses" there.
 | Digest and labels (W7) | `digest_out` | Digest report | output “Digest report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 digest.tsv |
 | Digest and labels (W7) | `label_out` | Label report | output “Label report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 label.tsv |
 | Digest and labels (W7) | `digest_models` | Protease models file | Advanced (all); needs Digest report |  |
-| Digest and labels (W7) | `digest_models_version` | Protease models | Advanced (all); needs Digest report |  |
-| Digest and labels (W7) | `digest_calibration` | Calibration file | Advanced (all); needs Digest report |  |
-| Digest and labels (W7) | `digest_detection` | Per-instrument weights | Advanced (all); needs Digest report |  |
-| Digest and labels (W7) | `digest_flank2` | Use two residues before the cut | Advanced (all); needs Digest report |  |
-| Digest and labels (W7) | `digest_min_confidence` | Minimum call confidence | Advanced (all); needs Digest report |  |
-| Digest and labels (W7) | `digest_tag_min` | Minimum tag ends for a call | Advanced (all); needs Digest report |  |
-| Digest and labels (W7) | `digest_window` | Mass window at tag ends | Advanced (all); needs Digest report or Label report or QC report |  |
-| Digest and labels (W7) | `digest_background_share` | Background share | Advanced (all); needs Digest report |  |
-| Digest and labels (W7) | `digest_silac_min` | Heavy-label check: minimum K and R ends | Advanced (all); needs Label report |  |
 | Digest and labels (W7) | `digest_quality` | Cleavage quality | Advanced (all); needs Digest report |  |
 | Alkylation (W7) | `alkylation_out` | Alkylation report | output “Alkylation report” (W7); Advanced (W1, W2, W3, W4, W5, W6) | W7 alkylation.tsv |
-| Alkylation (W7) | `alkylation_tags_out` | Alkylation from tags | output “Alkylation from tags”; Advanced (all) |  |
 | Alkylation (W7) | `alkylation_proteome` | Alkylation proteome | Advanced (all); needs Alkylation report |  |
-| Alkylation (W7) | `alkylation_min_share` | Minimum share for a call | Advanced (all); needs Alkylation report or Alkylation from tags |  |
-| Alkylation (W7) | `alkylation_min_spectra` | Minimum spectra for a call | Advanced (all); needs Alkylation report or Alkylation from tags |  |
-| Alkylation (W7) | `alkylation_window` | Mass window | Advanced (all); needs Alkylation report and (a protein database or a named proteome) |  |
 | Glycopeptides (W7) | `glyco` | Oxonium flagging | set by “Glycopeptide report” | W7 true |
 | Glycopeptides (W7) | `glyco_out` | Glycopeptide report file | output “Glycopeptide report” (W7); Advanced (W1, W2, W3, W4, W5, W6); needs Oxonium flagging |  |
 | Glycopeptides (W7) | `glyco_min_fraction` | Minimum oxonium intensity | Advanced (all); needs Oxonium flagging |  |
@@ -507,27 +465,19 @@ under "Other analyses" there.
 | Charge and ions (global) | `unknown_charge` | Precursors without a charge | Advanced (all) |  |
 | Charge and ions (global) | `charge_min` | Lowest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
 | Charge and ions (global) | `charge_max` | Highest charge tried | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
-| Charge and ions (global) | `charge_infer_margin` | Charge margin | Advanced (all); needs Precursors without a charge set to try other charges, or the Charge check on |  |
 | Charge and ions (global) | `isotope_error` | Precursor isotope error | Advanced (all) |  |
-| Complement pairs (global) | `complement_rule` | Complement pairs | Advanced (all) |  |
 | Complement pairs (global) | `complement_tolerance` | Complement tolerance | Advanced (all) |  |
 | Complement pairs (global) | `complement_tolerance_unit` | Complement tolerance unit | Advanced (all) |  |
 | Complement pairs (global) | `complement_tol_factor` | Complement tolerance factor | Advanced (all) |  |
-| Complement pairs (global) | `complement_probe` | Spectra for the auto window | Advanced (all) |  |
-| Complement pairs (global) | `complement_midp` | Mid-p complement test | Advanced (all) |  |
-| Isobaric reporters (global) | `tmt_pseudo_filter` | TMT pseudo-tag filter | Advanced (all) |  |
-| Isobaric reporters (global) | `tmt_reporter_filter` | TMT reporter filter | Advanced (all) |  |
 | Modifications (global) | `variable_modifications` | Variable modifications | Settings (W5); Advanced (W1, W2, W3, W4, W6, W7) |  |
 | not in the form | `alkylation_alias_budget` | Alkylation alias budget | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
 | not in the form | `alkylation_immonium_gate` | Alkylation immonium gate | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
-| not in the form | `alkylation_resolved_alias` | Alkylation resolved alias | hidden: experimental, opt-in command-line option of the database-free alkylation call |  |
 | not in the form | `data_paths` | Data paths | hidden: capability check for the app; prints JSON and exits |  |
 | not in the form | `debug` | Debug | hidden: TOPP boilerplate |  |
 | not in the form | `dump_spectrum` | Dump spectrum | hidden: spectrum dump for programs; prints JSON lines and exits |  |
 | not in the form | `fasta_proteins` | Fasta proteins | hidden: set by the GUI: 3 whenever a filter database is given, so the tables name the proteins of each database hit |  |
 | not in the form | `force` | Force | hidden: TOPP boilerplate |  |
 | not in the form | `in` | In | hidden: dedicated input picker |  |
-| not in the form | `label_format` | Label format | hidden: experimental label report format for the command line only (not validated on held-out data) |  |
 | not in the form | `log` | Log | hidden: TOPP boilerplate |  |
 | not in the form | `no_progress` | No progress | hidden: TOPP boilerplate; unrelated to the progress option |  |
 | not in the form | `out` | Out | hidden: dedicated output field |  |

@@ -75,6 +75,9 @@ const DERIVED: [keyof ResolvedOutputs, string, string][] = [
   ['census_summary_out', 'census', '.census_summary.tsv']
 ]
 
+// Report options of an older FASTag, no longer in the manifest.
+const OLD_OUTPUTS: (keyof ResolvedOutputs)[] = ['alkylation_tags_out']
+
 /// Every output of the recorded run @p r by its option (ResolvedOutputs),
 /// its tags at @p out: each output option it was sent, a relative path as
 /// the record lists it (else beside the tags), and the reports the CLI
@@ -92,6 +95,11 @@ export function recordOutputs(r: RunRecord, out: string): ResolvedOutputs {
     if (spec.type !== 'output-file') continue
     const v = params[name]
     if (typeof v === 'string' && v.trim()) (o as unknown as Record<string, string>)[name] = place(v.trim())
+  }
+  // An option 1.21 removed: a run of an older FASTag still opens its report.
+  for (const name of OLD_OUTPUTS) {
+    const v = params[name]
+    if (typeof v === 'string' && v.trim()) o[name] = place(v.trim())
   }
   for (const [key, on, suffix] of DERIVED) {
     if (params[on] !== true || o[key]) continue

@@ -91,12 +91,15 @@ describe('the v1 preset migration', () => {
   const presets = (v1File as { presets: Record<string, Record<string, ParamValue>> }).presets
 
   // Every key kept but the options removed since (removedOptions.ts: the
-  // file is of 1.12, with mzpeak_read_memory).
+  // file is of 1.12, with mzpeak_read_memory and three options 1.21 made
+  // constants, all at their defaults).
   it('a v1 preset applies to exactly the values it held, every key kept', () => {
     expect(Object.keys(presets)).toEqual(['HCD paper', 'Ion trap Café'])
     for (const [name, saved] of Object.entries(presets)) {
-      const record = mapRemoved(saved).values
-      expect(Object.keys(saved).filter((k) => !(k in record))).toEqual(['mzpeak_read_memory'])
+      const { values: record, changes } = mapRemoved(saved)
+      expect(Object.keys(saved).filter((k) => !(k in record))).toEqual(['diversity', 'mzpeak_read_memory', 'species_max_kmer_share', 'species_min_margin'])
+      // At the old defaults: dropped without a word.
+      expect(changes.filter((c) => c.reported)).toEqual([])
       const p = normalizePreset(saved)!
       expect(p.base, name).toBe('defaults')
       expect(p.diff, name).toEqual(record)
