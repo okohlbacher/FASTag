@@ -170,7 +170,10 @@ bc_translate() {
         if bc_lists "$BC_BASE_HELP" subsample; then out+=("$a" "$v"); continue; fi
         case $v in
           ''|0) ;;
-          *%) out+=(-subsample_fraction "$(awk -v n="${v%\%}" 'BEGIN { printf "%.17g", n / 100 }')") ;;
+          # the decimal point moved two places as text, as the CLI reads a share (src/CliValues.h)
+          *%) out+=(-subsample_fraction "$(awk -v n="${v%\%}" 'BEGIN { i = n; f = ""; p = index(n, ".");
+                if (p) { i = substr(n, 1, p - 1); f = substr(n, p + 1) } while (length(i) < 2) i = "0" i;
+                printf "0%s.%s%s", substr(i, 1, length(i) - 2), substr(i, length(i) - 1), f }')") ;;
           *) out+=(-subsample_spectra "$v") ;;
         esac ;;
       -complement_window)

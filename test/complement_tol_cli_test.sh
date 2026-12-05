@@ -116,8 +116,8 @@ grep -q -- '-stream cannot be combined with -complement_window auto.' "$TMP/s1.e
 
 "$BIN" -in "$IN" $OFF -out "$TMP/o.tsv" -out_spectra "$TMP/o.mzML" -threads 2 -complement_window auto \
   > "$TMP/o.log" 2>&1 || { cat "$TMP/o.log" >&2; fail "auto with -out_spectra failed"; }
-grep -Eq 'name="parameter: complement_window"[^>]*value="auto"' "$TMP/o.mzML" \
-  || { grep -o 'parameter: complement[^/]*' "$TMP/o.mzML" | head -3 >&2; fail "-out_spectra does not list -complement_window auto"; }
+grep -Eq 'name="parameter: complement_tolerance_unit"[^>]*value="auto"' "$TMP/o.mzML" \
+  || { grep -o 'parameter: complement[^/]*' "$TMP/o.mzML" | head -3 >&2; fail "-out_spectra does not list -complement_tolerance_unit auto (1.20's name)"; }
 # The window is persisted in -out_spectra and in the Versioned run reports.
 # shellcheck disable=SC2086
 run hspec "$HI" $LB -out_spectra "$TMP/hspec.mzML" -census
