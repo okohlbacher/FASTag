@@ -82,34 +82,31 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // tag_length + 2*extension is computed as int and indexes the null tables.
   // Unbounded, --extension 1073741824 overflows and aborts with std::length_error.
   setMaxInt_("extension", (FASTag::MAX_FILTER_LEN - 1) / 2);
-  registerStringOption_("extension_da_stop", "<on|off>", FASTag::Cli::EXTENSION_DA_STOP,
-                        "Opt-in. With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop "
-                        "extending a tag at a step that more than one residue mass fits within the tolerance (each "
-                        "residue reaching its nearest peak), or whose peak has no complementary ion. off (the "
-                        "default) appends the closest fit, as 1.19.0 and earlier, which at 0.5 Da often appends "
-                        "wrong residues; ppm MS2 are not affected. A default change awaits a preregistered "
-                        "held-out test", false, true);
-  setValidStrings_("extension_da_stop", ListUtils::create<std::string>("on,off"));
+  // 1.21 (Q21): flags (on|off until 1.20).
+  registerFlag_("extension_da_stop",
+                "Opt-in. With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a "
+                "tag at a step that more than one residue mass fits within the tolerance (each residue reaching "
+                "its nearest peak), or whose peak has no complementary ion. Without it the closest fit is "
+                "appended, as 1.19.0 and earlier, which at 0.5 Da often appends wrong residues; ppm MS2 are not "
+                "affected. A default change awaits a preregistered held-out test", true);
   registerIntOption_("gaps", "<n>", FASTag::Cli::GAPS,
                      "Allow a tag to cross one missing peak, spelling the two "
                      "residues either side of it from their summed mass; "
-                     "0 disables", false);
+                     "0 disables", false, true);
   setMinInt_("gaps", 0);
   // One gap only. Each additional gap multiplies the branching and asserts
   // another unobserved split, and a two-gap tag would be mostly inference.
   setMaxInt_("gaps", 1);
-  registerStringOption_("gap_groups", "<on|off>", FASTag::Cli::GAP_GROUPS,
-                        "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 8 "
-                        "spellings, and off can keep one of two equal-mass pairs (AD) and drop the other (GE); "
-                        "on keeps both (up to 10 spellings). Matters only for wide gap windows (ppm at high m/z and "
-                        "fragment charge 2+)", false, true);
-  setValidStrings_("gap_groups", ListUtils::create<std::string>("on,off"));
+  registerFlag_("gap_groups",
+                "Keep isobaric gap spellings whole: a gap's two residues are spelled with at most 10 spellings "
+                "instead of 8, so both of two equal-mass pairs (AD, GE) are kept, not one. Matters only for wide "
+                "gap windows (ppm at high m/z and fragment charge 2+)", true);
   // Negated, because a TOPP flag is false unless given and deisotoping is on
   // by default. `-no_deisotope` follows TOPPBase's own `-no_progress`.
   registerFlag_("no_deisotope",
                 "Do not collapse isotope clusters to their monoisotopic peak, and "
                 "do not move multiply-charged fragments onto the singly-charged "
-                "scale, before peak selection", false);
+                "scale, before peak selection", true);
 
   registerDoubleOption_("fragment_tolerance", "<value>", FASTag::Cli::FRAGMENT_TOLERANCE, "Fragment mass tolerance", false);
   // Without a floor a negative or zero tolerance matches nothing and the run
@@ -120,30 +117,29 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerStringOption_("fragment_tolerance_unit", "<unit>", FASTag::Cli::FRAGMENT_TOLERANCE_UNIT, "Tolerance unit", false);
   setValidStrings_("fragment_tolerance_unit", ListUtils::create<std::string>("ppm,Da"));
   // 1.15.5 (PREREG-lowres-defaults, change B): the tolerance follows each MS2
-  // spectrum's analyzer. off reproduces 1.15.4 exactly.
-  registerStringOption_("tolerance_by_analyzer", "<on|off>", "on",
-                        "Tag each MS2 spectrum with the tolerance of its analyzer: ion-trap (ITMS) spectra with "
-                        "-fragment_tolerance_itms (Da) and a complement window measured on the run's ion-trap "
-                        "spectra; Orbitrap, FT-ICR and TOF spectra, and spectra without analyzer information, with "
-                        "-fragment_tolerance. It changes the tags only; placement, mass-shift and other reports use "
-                        "-fragment_tolerance. off: every spectrum with -fragment_tolerance, as before 1.15.5",
-                        false);
-  setValidStrings_("tolerance_by_analyzer", ListUtils::create<std::string>("on,off"));
+  // spectrum's analyzer. -uniform_tolerance (1.21; -tolerance_by_analyzer off
+  // until 1.20) reproduces 1.15.4 exactly.
+  registerFlag_("uniform_tolerance",
+                "Tag every MS2 spectrum with -fragment_tolerance, as before 1.15.5. Without it each spectrum is "
+                "tagged with the tolerance of its analyzer: ion-trap (ITMS) spectra with -fragment_tolerance_itms "
+                "(Da) and a complement window measured on the run's ion-trap spectra; Orbitrap, FT-ICR and TOF "
+                "spectra, and spectra without analyzer information, with -fragment_tolerance. That changes the "
+                "tags only; placement, mass-shift and other reports use -fragment_tolerance", true);
   registerDoubleOption_("fragment_tolerance_itms", "<Da>", 0.5,
-                        "Fragment tolerance (Da) of ion-trap MS2 spectra under -tolerance_by_analyzer on", false, true);
+                        "Fragment tolerance (Da) of ion-trap MS2 spectra (not with -uniform_tolerance)", false, true);
   setMinFloat_("fragment_tolerance_itms", 1e-9);
 
   registerIntOption_("max_peaks", "<n>", FASTag::Cli::MAX_PEAKS,
                      "Peaks kept per spectrum, at most 1024; 0 means 1024, not "
                      "unlimited. Higher values use more memory. Also caps "
-                     "-peaks_per_window", false);
+                     "-peaks_per_window", false, true);
   setMinInt_("max_peaks", 0);
   setMaxInt_("max_peaks", 1024);
   registerIntOption_("peaks_per_window", "<n>", FASTag::Cli::PEAKS_PER_WINDOW,
                      "Keep this many peaks per 100 Da window instead of the "
                      "strongest -max_peaks overall; 0 disables. Scales the "
                      "effective peak budget with the spectrum's m/z range, so "
-                     "dense spectra are not starved and sparse ones not padded", false);
+                     "dense spectra are not starved and sparse ones not padded", false, true);
   setMinInt_("peaks_per_window", 0);
   registerIntOption_("max_tags", "<n>", FASTag::Cli::MAX_TAGS, "Tags reported per spectrum; 0 = unlimited", false);
   setMinInt_("max_tags", 0);
@@ -156,7 +152,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerStringOption_("subsample", "<n|N%>", "",
                         "Tag only some randomly chosen input spectra: a count (e.g. 5000) or a share of them "
                         "(e.g. 10%, at most 100%); empty or 0 = all", false);
-  registerIntOption_("subsample_seed", "<n>", 1, "Seed for -subsample selection", false);
+  registerIntOption_("subsample_seed", "<n>", 1, "Seed for -subsample selection", false, true);
   setMinInt_("subsample_seed", 0);
 
   // Machine-readable progress for a GUI/pipeline driving FASTag. Off by
@@ -164,7 +160,8 @@ void TOPPFASTag::registerOptionsAndFlags_()
   //   FASTAG_PROGRESS done=<n> total=<n>
   // total is the input's spectrum count (every reader is indexed).
   // Emitted from a single thread per update, so lines never interleave.
-  registerFlag_("progress", "Emit 'FASTAG_PROGRESS done=<n> total=<n>' lines to stderr for a GUI progress bar");
+  // 1.21 (E1): -progress until 1.20 (beside TOPPBase's -no_progress it read as its opposite).
+  registerFlag_("progress_events", "Emit 'FASTAG_PROGRESS done=<n> total=<n>' lines to stderr for a GUI progress bar", true);
 
   // Low-latency resident mode for instrument control: read line-oriented
   // spectrum blocks from stdin, write TSV rows + a sentinel per block to
@@ -183,23 +180,21 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "rows + '#end' sentinels on stdout. Core tagging only (refuses "
                 "-fasta, -entrapment_fasta, -species_out, -taxdb, -glyco_out, "
                 "-recon_out, -recon_id_out, -out_spectra, -delta_out, -digest_out, "
-                "-label_out, -massgap_out, -usi_collection, -terminus); parameter changes need a restart");
+                "-label_out, -massgap_out, -usi_collection, -terminus); parameter changes need a restart", true);
 
 
   // Subsumed tags: a row whose peaks lie in a longer row of the same spectrum
   // that reads the row's residues on them (same charge, series and precursor hypothesis) with an
   // E-value at most its own is not written to -out (FASTag::subsumedTags).
   // Every other consumer sees all rows.
-  registerStringOption_("subsume_tags", "<on|off>", "on",
-                        "Leave out of -out a tag whose peaks are a run of another tag's that reads the same "
-                        "residues on them, in the same spectrum (same fragment charge, ion series and precursor "
-                        "hypothesis), when that tag is at least "
-                        "as significant (E-value <= its own; a longer tag with a worse E-value keeps the shorter "
-                        "one; of two identical tags the one with the lower E-value is kept). Only the -out rows "
-                        "change; reports, placements and calibrations count every tag. off: every tag is "
-                        "written, as before",
-                        false);
-  setValidStrings_("subsume_tags", ListUtils::create<std::string>("on,off"));
+  // 1.21 (Q21): -keep_subsumed_tags (-subsume_tags off until 1.20).
+  registerFlag_("keep_subsumed_tags",
+                "Write every tag to -out. Without it a tag whose peaks are a run of another tag's that reads the "
+                "same residues on them, in the same spectrum (same fragment charge, ion series and precursor "
+                "hypothesis), is left out when that tag is at least as significant (E-value <= its own; a longer "
+                "tag with a worse E-value keeps the shorter one; of two identical tags the one with the lower "
+                "E-value is kept). Only the -out rows change; reports, placements and calibrations count every "
+                "tag", true);
 
   // 1.21 (C5): the optional tag TSV columns, one list (the flags -terminus,
   // -proforma and -res_conf until 1.20). They are written in the order below
@@ -225,7 +220,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "the nativeId/index form USI 1.0 prescribes), where <run> is "
                         "the input file name without its extension (an MGF keeps its .mgf) and <id> the "
                         "dataset's PXD/MSV/RPXD/RMSV/PXL identifier, or USI000000 "
-                        "until it has one", false);
+                        "until it has one", false, true);
 
   // Entrapment-calibrated q-values for the -fasta membership filter.
   // Adds a q_db column: the estimated FALSE-MATCH rate of accepting every
@@ -240,7 +235,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "contain; phylogenetically distant, e.g. archaea for a "
                      "mammalian sample). Requires -fasta. Appends a q_db "
                      "column and marks entrapment-only matches efwd/erev "
-                     "in fasta_hit", false);
+                     "in fasta_hit", false, true);
   setValidFormats_("entrapment_fasta", ListUtils::create<std::string>("fasta"));
 
   // Which -fasta proteins a matching tag occurs in, and where. Opt-in: the
@@ -252,7 +247,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "Appends the columns db_proteins (identifier@start-end, 1-based, "
                      "';'-separated), db_genes (the GN= of each) and db_protein_count "
                      "(all of them); entrapment matches name entrapment proteins. "
-                     "0 writes none. Requires -fasta", false);
+                     "0 writes none. Requires -fasta", false, true);
   setMinInt_("fasta_proteins", 0);
 
   // Tag reconciliation (placement plus gap interpretation, after TagRecon)
@@ -282,20 +277,20 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "-search_config_out need a FASTA file). Default: the -fasta file", false);
   setValidFormats_("recon_fasta", ListUtils::create<std::string>("fasta"));
   registerIntOption_("recon_missed_cleavages", "<n>", 1,
-                     "Missed tryptic cleavages allowed in reconciliation windows (at most 10)", false);
+                     "Missed tryptic cleavages allowed in reconciliation windows (at most 10)", false, true);
   setMinInt_("recon_missed_cleavages", 0);
   setMaxInt_("recon_missed_cleavages", 10);
   registerIntOption_("recon_min_length", "<n>", 0,
                      "Shortest tag worth reconciling; 0 derives it from database size "
                      "(the length where chance matches fall below 5%). Overridable "
-                     "because the floor is a noise gate, not a correctness rule", false);
+                     "because the floor is a noise gate, not a correctness rule", false, true);
   setMinInt_("recon_min_length", 0);
   registerFlag_("recon_localize",
                 "Localize each -recon_out mass gap to one residue of its region: the "
                 "site whose shifted b/y fragments match the most peaks within "
                 "-fragment_tolerance. Appends loc_site (residue + 1-based protein "
                 "position; the first on a tie), loc_score (b/y ion/charge matches) and "
-                "loc_ties (sites sharing that score; 1 = unique)");
+                "loc_ties (sites sharing that score; 1 = unique)", true);
   registerFlag_("recon_loc_detail",
                 "With -recon_localize: also append loc_evidence (loc_score less the best "
                 "score of any other site of the region: 0 on a tie or a one-residue "
@@ -322,7 +317,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "-recon_out), as idXML, mzid or mzTab by extension: one hit per "
                       "placement with its proteins, the database peptide carrying only "
                       "the fixed residue modifications, scored by the tag's E-value (lower is "
-                      "better), the mass gap as metadata. NOT FDR-controlled", false);
+                      "better), the mass gap as metadata. NOT FDR-controlled", false, true);
   setValidFormats_("recon_id_out", ListUtils::create<std::string>("idXML,mzid,mzTab"));
 
   // Taxonomic / species detection: throw the tags at a prebuilt tag->taxon
@@ -341,7 +336,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setValidFormats_("glyco_out", ListUtils::create<std::string>("tsv"));
   registerDoubleOption_("glyco_min_fraction", "<f>", 0.10,
                         "Minimum summed oxonium intensity as a fraction of the "
-                        "base peak (MSFragger-Glyco's diagnostic filter)", false);
+                        "base peak (MSFragger-Glyco's diagnostic filter)", false, true);
   setMinFloat_("glyco_min_fraction", 0.0);
 
   // Digest, label and mass-gap reports: measurements from the reported
@@ -359,20 +354,24 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "Report the -delta_out mass-gap distribution (requires the placements of -recon_out, "
                       "-shortlist_out, -fasta_out or -search_config_out): Cys "
                       "alkylation counts, gap peaks explained as combinations of Unimod "
-                      "modifications, and SILAC labels among them", false);
+                      "modifications, and SILAC labels among them", false, true);
   setValidFormats_("massgap_out", ListUtils::create<std::string>("tsv"));
   registerInputFile_("digest_models", "<file>", "",
                      "Protease model table for -digest_out (columns model, class, end, residue, "
-                     "freq). Default: the shipped cleavage-rule models", false);
+                     "freq). Default: the shipped cleavage-rule models", false, true);
   setValidFormats_("digest_models", ListUtils::create<std::string>("tsv"));
   // 1.17 silac2: format 2 appends the route-split SILAC rows after
   // label_call (src/Digest.h). Off by default; format 1 is the 1.16 report
   // byte for byte. Not validated on held-out data.
   // 1.14: -label_call_min_tags removed (0 failed its held-out test); 175 is a constant again.
 
-  registerInputFile_("taxdb", "<file>", "", "Tag->taxon index (built by buildtaxdb). Default: the bundled tax_k7.taxdb", false);
-  registerInputFile_("taxonomy_nodes", "<file>", "", "NCBI taxonomy nodes.dmp. Default: the bundled nodes.dmp", false);
-  registerInputFile_("taxonomy_names", "<file>", "", "NCBI taxonomy names.dmp. Default: the bundled names.dmp", false);
+  registerInputFile_("taxdb", "<file>", "", "Tag->taxon index (built by buildtaxdb). Default: the bundled tax_k7.taxdb", false, true);
+  registerInputFile_("taxonomy_nodes", "<file>", "", "NCBI taxonomy nodes.dmp. Default: the bundled nodes.dmp", false, true);
+  registerInputFile_("taxonomy_names", "<file>", "", "NCBI taxonomy names.dmp. Default: the bundled names.dmp", false, true);
+  // 1.21 (E8): formats for wrappers (Galaxy, CWL); the packed index .ftz is what a release ships.
+  setValidFormats_("taxdb", ListUtils::create<std::string>("taxdb,ftz"), false);
+  setValidFormats_("taxonomy_nodes", ListUtils::create<std::string>("dmp"), false);
+  setValidFormats_("taxonomy_names", ListUtils::create<std::string>("dmp"), false);
   // Species detection: loading the ~1 GB memory-mapped index is work no plain
   // tagging run should pay for, so only a path switches it on; the three
   // inputs above then default to the taxonomy bundled beside the binary.
@@ -381,14 +380,14 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "its extension replaced by .species.tsv. Uses the bundled taxonomy unless "
                       "-taxdb/-taxonomy_* are given", false);
   setValidFormats_("species_out", ListUtils::create<std::string>("tsv"));
-  registerIntOption_("species_min_len", "<n>", 0,
-                     "Ignore tags shorter than this for taxonomy; 0 uses the index k", false);
-  setMinInt_("species_min_len", 0);
+  registerIntOption_("species_min_length", "<n>", 0,
+                     "Ignore tags shorter than this for taxonomy; 0 uses the index k", false, true);
+  setMinInt_("species_min_length", 0);
   // Near-neighbour control. Both filters are identities at their defaults.
   registerFlag_("species_use_gapped",
                 "Let gapped tags contribute taxonomic evidence. Off because a gap is an "
                 "inferred residue pair, and an exact k-mer lookup cannot tell an inferred "
-                "residue from an observed one", false);
+                "residue from an observed one", true);
   // OPT-IN, on measured evidence rather than preference. On PXD000001 the
   // correction is decisive: the near-neighbour tail turns from Oryza/Zea/Danio
   // into Dickeya/Yersinia/Serratia, which are Pectobacterium's actual
@@ -399,13 +398,17 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerFlag_("species_deconvolve",
                 "Correct taxon counts for sequence shared between taxa, so a near neighbour "
                 "cannot rank on a relative's evidence. Helps most when the true taxon's "
-                "relatives are in the reference; can suppress genuine low-abundance taxa", false);
+                "relatives are in the reference; can suppress genuine low-abundance taxa", true);
   // BEST by default, on measured evidence (48 public runs, FASTag 1.9.0): the
   // union over every reported tag let each wrong tag add the taxa its 7-mer
   // hits by chance, so taxon counts tracked how many low-ranked tags were
   // reported. See SpeciesEvidence.h.
   registerStringOption_("species_rank", "<rank>", "genus",
-                        "Report taxa at this NCBI rank (genus, family, ...)", false);
+                        "Report taxa at this NCBI rank (the taxonomy must have nodes of it)", false);
+  // 1.21 (E8): the ranks a report can use, a list wrappers can offer (a free string until 1.20).
+  setValidStrings_("species_rank", ListUtils::create<std::string>(
+      "species,subgenus,genus,tribe,subfamily,family,superfamily,suborder,order,superorder,subclass,class,"
+      "superclass,subphylum,phylum,kingdom,domain,superkingdom"));
   registerDoubleOption_("max_evalue", "<value>", FASTag::Cli::MAX_EVALUE, "E-value cutoff; 0 disables", false);
   setMinFloat_("max_evalue", 0.0);
   registerDoubleOption_("gap_penalty", "<value>", FASTag::Cli::GAP_PENALTY,
@@ -413,24 +416,24 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "worse. Never removes a tag at the -max_evalue cutoff (applied "
                         "to the unpenalised value), but under -max_tags it decides which "
                         "tags fill the capped slots, and a gapped row's printed evalue "
-                        "includes it. 1 disables", false);
+                        "includes it. 1 disables", false, true);
   setMinFloat_("gap_penalty", 1.0);
 
   registerDoubleOption_("isobaric_tolerance", "<value>", 0.04,
                         "When matching against -fasta or reconciling against -recon_fasta, "
                         "treat a residue as interchangeable "
                         "with an isobaric residue pair within this tolerance; 0 requires "
-                        "exact strings", false);
+                        "exact strings", false, true);
   setMinFloat_("isobaric_tolerance", 0.0);
-  registerIntOption_("min_filter_length", "<n>", 0,
+  registerIntOption_("fasta_min_length", "<n>", 0,
                      "Ignore tags shorter than this when matching against -fasta; "
-                     "0 derives a floor from the database size", false);
-  setMinInt_("min_filter_length", 0);
-  registerStringOption_("orientation", "<mode>", "both",
+                     "0 derives a floor from the database size", false, true);
+  setMinInt_("fasta_min_length", 0);
+  registerStringOption_("db_orientation", "<mode>", "both",
                         "Match a tag as written, or also reversed, against -fasta and in "
                         "-recon_fasta reconciliation. Tags are stored N->C under a "
-                        "y-ion assumption, so b-derived tags read reversed", false);
-  setValidStrings_("orientation", ListUtils::create<std::string>("both,forward"));
+                        "y-ion assumption, so b-derived tags read reversed", false, true);
+  setValidStrings_("db_orientation", ListUtils::create<std::string>("both,forward"));
 
   // Modifications, resolved through OpenMS ModificationsDB so any UniMod name
   // works, not a fixed list. Fixed mods shift a residue's mass and are not
@@ -471,7 +474,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "closed-window DIA file. A fourth test refused 0 of 86 non-DIA files (12 Astral DDA) "
                         "and 70 of 71 DIA files; it is also inconclusive, with only 1 closed-window DIA "
                         "file. If a known DDA file is refused, "
-                        "inspect the acquisition metadata before choosing warn or off", false);
+                        "inspect the acquisition metadata before choosing warn or off", false, true);
   setValidStrings_("acquisition_check", ListUtils::create<std::string>("refuse,warn,off"));
   registerIntOption_("acquisition_probe_spectra", "<n>", 4000,
                      "MS2 spectra the acquisition check reads (metadata only) from the start of "
@@ -482,7 +485,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerStringOption_("pick_profile", "<mode>", FASTag::Centroid::MODE_DEFAULT,
                         "Centroid profile MS2 (MS:1000128) with OpenMS PeakPickerHiRes before tagging: "
                         "'legacy' on mzPeak input only (as FASTag 1.11), 'off' never. Centroided MS2 are never re-picked; "
-                        "-out_spectra writes the spectra as they were tagged", false);
+                        "-out_spectra writes the spectra as they were tagged", false, true);
   setValidStrings_("pick_profile", ListUtils::create<std::string>(FASTag::Centroid::MODE_VALUES));
   // E2 / 1.13 item 15 / 1.21 (C4): the complement partner's window, one
   // option (-complement_tolerance, -complement_tol_factor and
@@ -508,24 +511,24 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "else one of -charge_min..-charge_max. With several, E-values are multiplied "
                         "by their number and the reports count the charge-evidence choice only. A "
                         "header charge is never replaced (-check_header_charge both tags a flagged "
-                        "spectrum under the flagged charge as well)", false);
+                        "spectrum under the flagged charge as well)", false, true);
   setValidStrings_("unknown_charge", ListUtils::create<std::string>(FASTag::Hyp::OPTION_MODE_VALUES));
   registerIntOption_("charge_min", "<n>", FASTag::Hyp::CHARGE_MIN_DEFAULT,
                      "Lowest charge -unknown_charge enumerate and -check_header_charge try (1 enables the "
-                     "header check's 1+ test)", false);
+                     "header check's 1+ test)", false, true);
   setMinInt_("charge_min", 1);
   setMaxInt_("charge_min", FASTag::Hyp::CHARGE_LIMIT);
   registerIntOption_("charge_max", "<n>", FASTag::Hyp::CHARGE_MAX_DEFAULT,
-                     "Highest charge -unknown_charge enumerate and -check_header_charge try", false);
+                     "Highest charge -unknown_charge enumerate and -check_header_charge try", false, true);
   setMinInt_("charge_max", 1);
   setMaxInt_("charge_max", FASTag::Hyp::CHARGE_LIMIT);
-  registerIntList_("isotope_error", "<k>", ListUtils::create<Int>("0"),
+  registerIntList_("precursor_isotope_errors", "<k>", ListUtils::create<Int>("0"),
                    "Precursor isotope offsets (-1..3) to consider: the precursor mass is "
                    "lowered by k x 1.00336 Da, for every precursor; each charge is tagged at "
                    "the offset its complement pairs support best. Needs a fragment tolerance "
                    "below 0.05 Da", false, true);
-  setMinInt_("isotope_error", FASTag::Hyp::ISOTOPE_MIN);
-  setMaxInt_("isotope_error", FASTag::Hyp::ISOTOPE_MAX);
+  setMinInt_("precursor_isotope_errors", FASTag::Hyp::ISOTOPE_MIN);
+  setMaxInt_("precursor_isotope_errors", FASTag::Hyp::ISOTOPE_MAX);
   // 1.13 (backlog #14): re-check header charges against the infer call.
   registerStringOption_("check_header_charge", "<mode>", FASTag::Hyp::HEADER_CHECK_DEFAULT,
                         "Check every precursor charge the file gives against the isotope spacing "
@@ -578,7 +581,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   setValidFormats_("fasta_out", ListUtils::create<std::string>("fasta"));
   registerInputFile_("shortlist_background", "<file>", "",
                      "Proteins always appended to -fasta_out (host proteome, contaminants); decoys "
-                     "and entries already in the database are left out", false);
+                     "and entries already in the database are left out", false, true);
   setValidFormats_("shortlist_background", ListUtils::create<std::string>("fasta"));
   registerDoubleOption_("shortlist_max_evalue", "<f>", 0.1,
                         "E-value a tag needs for its placements to count for the shortlist (100 under -preset "
@@ -594,12 +597,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerStringOption_("shortlist_gapped", "<mode>", "recipe",
                         "Let placements with one mismatched flank (a mass gap) count for the shortlist (on) or only "
                         "exact ones (off; a gap equal to a fixed terminal label is exact). recipe (the default): on "
-                        "under -preset db_reduction, otherwise off", false);
+                        "under -preset db_reduction, otherwise off", false, true);
   setValidStrings_("shortlist_gapped", ListUtils::create<std::string>("recipe,on,off"));
   registerStringOption_("shortlist_parsimony", "<mode>", "none",
                         "'none' keeps every protein above -shortlist_min_spectra; 'subset' drops a "
                         "protein whose spectra a higher-ranked kept one has; 'greedy' keeps a greedy "
-                        "set cover of the spectra", false);
+                        "set cover of the spectra", false, true);
   setValidStrings_("shortlist_parsimony", ListUtils::create<std::string>("none,subset,greedy"));
   registerIntOption_("shortlist_top", "<n>", 0,
                      "Keep at most this many proteins, ties at the cut kept; 0 = no cap", false, true);
@@ -632,6 +635,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "Search-engine configuration for -fasta_out (or the input database): Sage JSON, "
                       "Comet parameters (merged into -search_config_template when given), or a complete "
                       "MSFragger fragger.params", false);
+  setValidFormats_("search_config_out", ListUtils::create<std::string>("json,params"), false);  // 1.21 (E8): Sage, Comet/MSFragger
   registerStringOption_("search_engine", "<engine>", "sage",
                         "Engine of -search_config_out; msfragger (MSFragger 4.4.1, experimental) needs decoys in "
                         "the database: -fasta_out then appends reversed ones. The shortlist recipe at -shortlist_max_evalue 10 "
@@ -642,31 +646,32 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "0.49-0.73", false);
   setValidStrings_("search_engine", ListUtils::create<std::string>("sage,comet,msfragger"));
   registerInputFile_("search_config_template", "<file>", "",
-                     "Comet only: a `comet -p` parameter file the managed keys are merged into", false);
+                     "Comet only: a `comet -p` parameter file the managed keys are merged into", false, true);
+  setValidFormats_("search_config_template", ListUtils::create<std::string>("params"), false);  // 1.21 (E8): comet -p
   registerDoubleOption_("search_precursor_tolerance", "<f>", -1.0,
                         "Precursor tolerance written to -search_config_out; -1 = by engine: 10, or 20 ppm "
-                        "(MSFragger's own default) for msfragger", false);
+                        "(MSFragger's own default) for msfragger", false, true);
   setMinFloat_("search_precursor_tolerance", -1.0);
   registerStringOption_("search_precursor_unit", "<unit>", "ppm",
-                        "Unit of -search_precursor_tolerance", false);
+                        "Unit of -search_precursor_tolerance", false, true);
   setValidStrings_("search_precursor_unit", ListUtils::create<std::string>("ppm,Da"));
   registerIntOption_("search_isotope_errors", "<n>", -1,
                      "Precursor isotope errors 0..n the engine searches; 0 = none; -1 = by engine: none for "
-                     "Sage and Comet, 0..3 (MSFragger's own default) for msfragger", false);
+                     "Sage and Comet, 0..3 (MSFragger's own default) for msfragger", false, true);
   setMinInt_("search_isotope_errors", -1);
   setMaxInt_("search_isotope_errors", 3);
   registerIntOption_("search_missed_cleavages", "<n>", -1,
                      "Missed cleavages the engine searches; -1 = by engine: -recon_missed_cleavages for Sage "
                      "and Comet and with -shortlist_protease other than trypsin, 2 (MSFragger's own default) "
-                     "for msfragger", false);
+                     "for msfragger", false, true);
   setMinInt_("search_missed_cleavages", -1);
   setMaxInt_("search_missed_cleavages", 10);
   registerStringOption_("search_nterm_acetyl", "<mode>", "engine",
                         "Add 'Acetyl (Protein N-term)' to the variable modifications of -search_config_out; "
-                        "'engine' = yes for msfragger (its own default), no for Sage and Comet", false);
+                        "'engine' = yes for msfragger (its own default), no for Sage and Comet", false, true);
   setValidStrings_("search_nterm_acetyl", ListUtils::create<std::string>("engine,yes,no"));
   registerStringOption_("search_decoy_prefix", "<s>", "",
-                        "Decoy prefix the engine generates; empty = rev_ (Sage, MSFragger) or DECOY_ (Comet)", false);
+                        "Decoy prefix the engine generates; empty = rev_ (Sage, MSFragger) or DECOY_ (Comet)", false, true);
   // ---- 1.12 D: options ----
   // #1 calibrated species presence or abstention (src/SpeciesCall.h). Off
   // by default: at 'none' nothing of it runs and the report is 1.11's. A
@@ -766,7 +771,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
   registerOutputFile_("census_summary_out", "<file>", "",
                       "Census run summary (section, key, value, n, description); it switches the census on too. "
                       "Default with the census, and auto: <out> with its extension replaced by .census_summary.tsv",
-                      false);
+                      false, true);
   setValidFormats_("census_summary_out", ListUtils::create<std::string>("tsv"));
   // #11 phase B: the ids join (src/CensusIds.h). Without -census_ids the
   // census is phase A's, byte for byte.
@@ -774,7 +779,7 @@ void TOPPFASTag::registerOptionsAndFlags_()
                      "Identifications of -in (idXML or mzid) for -census: adds the columns identified "
                      "(1, 0, empty = unknown) and triage, and a census_ids section to the summary. A "
                      "spectrum is identified by a target hit whose q-value passes -census_ids_fdr; a "
-                     "file without q-values is refused (filter it with IDFilter first)", false);
+                     "file without q-values is refused (filter it with IDFilter first)", false, true);
   setValidFormats_("census_ids", ListUtils::create<std::string>("idXML,mzid"));
   // 1.16: files without q-values (Mascot mzid: homology threshold, no decoys).
   registerStringOption_("census_ids_accept", "<rule>", "qvalue",
@@ -804,11 +809,11 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // 1.20.1 (G14, owner Q28): the parameters in force, as an INI (opt-in).
   registerOutputFile_("params_out", "<file>", "",
                       "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): "
-                      "every option's value, with the -preset values filled in and -preset empty, so that -ini "
-                      "<file> repeats the run's results (its shortlist header then lists the preset's values as "
-                      "given). An INI cannot mark a value equal to the default as "
-                      "given: where FASTag decides by that (the automatic complement window, -shortlist_specificity "
-                      "with -shortlist_protease auto), give that option on the command line too. Not with -stream or "
+                      "every option's value, with the -preset values filled in, -preset empty and the shipped data "
+                      "files the run read for an option left empty (taxonomy, species call parameters) named, so that -ini <file> repeats the run's results (its shortlist header then "
+                      "lists the preset's values as given). An INI cannot mark a value equal to the default as "
+                      "given: where FASTag decides by that (-shortlist_specificity with -shortlist_protease auto), "
+                      "give that option on the command line too. The app sets it on every run. Not with -stream or "
                       "the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
                       false, true);
   setValidFormats_("params_out", ListUtils::create<std::string>("ini"));
@@ -825,18 +830,18 @@ void TOPPFASTag::registerOptionsAndFlags_()
                          "Combine the run QC of several runs: read these mzQC files (e.g. FASTag's -qc_out "
                          "<name>.mzQC) and write -qc_merge_out and/or -qc_merge_tsv; tags nothing, needs no -in "
                          "or -out. At least two runs; each run once",
-                         false);
+                         false, true);
   setValidFormats_("qc_merge", ListUtils::create<std::string>("mzqc"));
   registerOutputFile_("qc_merge_out", "<file>", "",
                       "With -qc_merge: one mzQC file with every run's runQuality as read and a setQuality with the "
                       "five-number summary (min, Q1, median, Q3, max) across the runs of each PSI-MS metric that "
                       "is a single number",
-                      false);
+                      false, true);
   setValidFormats_("qc_merge_out", ListUtils::create<std::string>("mzqc"));
   registerOutputFile_("qc_merge_tsv", "<file>", "",
                       "With -qc_merge: a comparison table, one row per summarised metric (accession, name, unit), "
                       "one column per run, then n, min, q1, median, q3 and max",
-                      false);
+                      false, true);
   setValidFormats_("qc_merge_tsv", ListUtils::create<std::string>("tsv"));
   registerInputFile_("qc_read", "<file>", "",
                      "Print the run QC of this mzQC file (one runQuality) as the rows of the -qc_out TSV that its "
@@ -854,10 +859,10 @@ void TOPPFASTag::registerOptionsAndFlags_()
                 "pre_best_mean_conf and pre_tag_cover (the best tag before any database filter) and "
                 "ident_score, a frozen logistic model on per-run ranks of census features that orders the "
                 "MS2 spectra by how likely a standard database search identifies them (a ranking, not a "
-                "probability or a quality call). Defined for every census status");
+                "probability or a quality call). Defined for every census status", true);
   registerOutputFile_("census_sorted_out", "<file>", "",
                       "With -census_score: the census rows ordered by ident_score, highest first, with a "
-                      "leading ident_rank column", false);
+                      "leading ident_rank column", false, true);
   setValidFormats_("census_sorted_out", ListUtils::create<std::string>("tsv"));
   // Opt-in (wave 2026-12-02, backlog "census res_cover on near-palindromes"): src/Census.h mirrorConflict.
   registerFlag_("census_mirror_check",
@@ -1008,6 +1013,12 @@ bool TOPPFASTag::writeParamsOut_(const std::string& path) const
     if (!in_force.getEntry(name).valid_strings.empty()) ini.setValidStrings(loc + name, in_force.getEntry(name).valid_strings);
   }
   if (in_force.exists("preset")) ini.setValue(loc + "preset", "", in_force.getDescription("preset"));
+  // The shipped data files the run read for an option left empty: -ini then reads the same files wherever
+  // FASTag is installed, and the file says which ones they were.
+  for (const auto& [name, path] : resolved_paths_)
+    if (in_force.exists(name) && in_force.getValue(name).toString().empty())
+      ini.setValue(loc + name, path, in_force.getDescription(name),
+                   std::vector<std::string>(in_force.getEntry(name).tags.begin(), in_force.getEntry(name).tags.end()));
   // As -write_ini: the tool's version beside its instance.
   const std::string tool = loc.substr(0, loc.find(':'));
   ini.setValue(tool + ":version", version_, "Version of the tool that wrote this file (-params_out).");

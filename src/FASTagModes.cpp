@@ -104,12 +104,12 @@ TOPPFASTag::ExitCodes TOPPFASTag::dumpSpectrumMode_(const std::string& in, const
   // peaks and that charge not the ones tagged, so the dump refuses them
   // until it follows the selected hypothesis. They are looked up by name:
   // in a build without #6 they are not registered and nothing is refused.
-  for (const char* name : {"unknown_charge", "isotope_error"})
+  for (const char* name : {"unknown_charge", "precursor_isotope_errors"})
   {
     if (!registeredNonDefault_(name)) continue;
     OPENMS_LOG_ERROR << "-dump_spectrum prepares the peaks at the given precursor and its charge (or 2+) "
                         "only and does not follow -" << name << " yet; leave -unknown_charge and "
-                        "-isotope_error at their defaults." << std::endl;
+                        "-precursor_isotope_errors at their defaults." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
   // 1.13: both tags a flagged spectrum at another charge than its header's as well.
@@ -125,7 +125,7 @@ TOPPFASTag::ExitCodes TOPPFASTag::dumpSpectrumMode_(const std::string& in, const
   opt.param = p;
   opt.ion_mode = FASTag::IonSeries::modeFromString(getStringOption_("ion_series"));
   opt.hybrid_both = opt.ion_mode == FASTag::IonSeries::Mode::AUTO && getStringOption_("ion_series_hybrid") == "both";
-  if (getStringOption_("tolerance_by_analyzer") == "on") opt.itms_tol = getDoubleOption_("fragment_tolerance_itms");
+  if (!getFlag_("uniform_tolerance")) opt.itms_tol = getDoubleOption_("fragment_tolerance_itms");
   const std::string id = getStringOption_("dump_spectrum");
   const P::DumpOutput r = P::dumpSpectrum(in, id, opt);
   if (r.status != P::Status::OK)

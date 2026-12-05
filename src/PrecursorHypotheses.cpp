@@ -276,22 +276,22 @@ namespace FASTag::Hyp
            + std::to_string(hp.charge_max) + ").";
     if (!(hp.infer_margin >= 0) || !std::isfinite(hp.infer_margin))
       return "-charge_infer_margin must be a finite value >= 0.";
-    if (hp.isotope_errors.empty()) return "-isotope_error needs at least one value (0 = none).";
+    if (hp.isotope_errors.empty()) return "-precursor_isotope_errors needs at least one value (0 = none).";
     std::set<int> seen;
     bool shifted = false;
     for (const int k : hp.isotope_errors)
     {
       if (k < ISOTOPE_MIN || k > ISOTOPE_MAX)
-        return "-isotope_error " + std::to_string(k) + " is outside " + std::to_string(ISOTOPE_MIN) + ".."
+        return "-precursor_isotope_errors " + std::to_string(k) + " is outside " + std::to_string(ISOTOPE_MIN) + ".."
              + std::to_string(ISOTOPE_MAX) + ".";
-      if (!seen.insert(k).second) return "-isotope_error lists " + std::to_string(k) + " twice.";
+      if (!seen.insert(k).second) return "-precursor_isotope_errors lists " + std::to_string(k) + " twice.";
       shifted = shifted || k != 0;
     }
     if (shifted)
     {
       const double eff = tol_ppm ? frag_tol * 1000.0 * 1e-6 : frag_tol;
       if (!(eff < ISOTOPE_MAX_FRAGMENT_TOL_DA))
-        return "-isotope_error other than 0 needs a high-resolution fragment tolerance (below 0.05 Da, "
+        return "-precursor_isotope_errors other than 0 needs a high-resolution fragment tolerance (below 0.05 Da, "
                "or the ppm equivalent at 1000 m/z); this run's is " + std::to_string(eff) + " Da.";
     }
     return {};
