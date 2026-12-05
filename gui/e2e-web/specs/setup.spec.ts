@@ -158,7 +158,7 @@ test('a preset saves its diff over the workflow and no paths', async ({ page }) 
   await page.getByLabel('Preset name').fill('Mine')
   await page.getByRole('button', { name: 'Save', exact: true }).click()
   const settings = await mockState<{ presets: Record<string, unknown> }>(page, 'settings')
-  expect(settings.presets['Mine']).toEqual({ v: 2, base: 'builtin:export-tags', diff: { tag_length: '4' }, appVersion: expect.any(String) })
+  expect(settings.presets['Mine']).toEqual({ v: 2, base: 'builtin:export-tags', diff: { tag_length: ['4'] }, appVersion: expect.any(String) })
   await expect(page.locator('.origin-name')).toHaveText('preset Mine')
 })
 

@@ -26,10 +26,10 @@ const lateRenders = (page: Page, ms: number): Promise<void> =>
     } as typeof post
   }, ms)
 
-for (const [q, id] of [
+for (const [q, id, shown] of [
   // The count of 1.20 is a value of Spectra to read (-subsample), found by its old name.
-  ['subsample_spectra', 'p-subsample'],
-  ['acquisition_check', 'p-acquisition_check']
+  ['subsample_spectra', 'p-subsample', 'subsample'],
+  ['acquisition_check', 'p-acquisition_check', 'acquisition_check']
 ] as const) {
   test(`from Outputs & run, the search for ${q} focuses its control in Settings when React renders late`, async ({ page }) => {
     await openApp(page, 'workflows')
@@ -38,7 +38,7 @@ for (const [q, id] of [
     await toStep(page, 'Outputs & run')
     await page.mouse.move(2, 400)
     const dialog = await search(page, q)
-    await expect(dialog.getByRole('option', { selected: true }).locator('code.cli')).toHaveText(q)
+    await expect(dialog.getByRole('option', { selected: true }).locator('code.cli')).toHaveText(shown)
     await lateRenders(page, 5)
     await page.keyboard.press('Enter')
     await expect(dialog).toHaveCount(0)

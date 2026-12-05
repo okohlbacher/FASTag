@@ -11,7 +11,7 @@ test('last-used is an offer: a fresh start runs with defaults until the chip is 
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(page.getByText('Showing 2,028 of 2,028')).toBeVisible()
   let calls = await mockState<{ params: Record<string, unknown> }[]>(page, 'runCalls')
-  expect(calls[0].params['tag_length']).toBe('3')
+  expect(calls[0].params['tag_length']).toEqual(['3'])
   expect(calls[0].params['species']).toBe(false)
   await goTo(page, 'Setup') // the run moved to Results; the chip is on step 1 of Setup
   await toStep(page, 'Task')
@@ -22,7 +22,7 @@ test('last-used is an offer: a fresh start runs with defaults until the chip is 
   await page.getByRole('button', { name: 'Run', exact: true }).click()
   await expect(page.getByText('Showing 2,028 of 2,028')).toBeVisible()
   calls = await mockState(page, 'runCalls')
-  expect(calls[1].params['tag_length']).toBe('7')
+  expect(calls[1].params['tag_length']).toEqual(['7'])
   expect(calls[1].params['species']).toBe(true)
 })
 
