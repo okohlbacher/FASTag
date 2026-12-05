@@ -47,15 +47,25 @@ tr -d '\r' < "$TMP/s2.mzML" | grep -q 'name="parameter: max_tags" type="xsd:int"
 # A 1.12 option set away from its default is listed, a flag as well as a
 # string (a flag's registered default never equals its Param value, so the
 # shim asks the flag).
-"$BIN" -in "$IN" -out "$TMP/t3.tsv" -out_spectra "$TMP/s3.mzML" -pick_profile off -terminus -threads 2 \
-  > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag -out_spectra -pick_profile off -terminus"; }
+"$BIN" -in "$IN" -out "$TMP/t3.tsv" -out_spectra "$TMP/s3.mzML" -pick_profile off -shortlist_force -threads 2 \
+  > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag -out_spectra -pick_profile off -shortlist_force"; }
 names "$TMP/s3.mzML" > "$TMP/written3.txt"
-printf 'pick_profile\nterminus\n' | cat - "$TMP/legacy.txt" | LC_ALL=C sort > "$TMP/want3.txt"
+printf 'pick_profile\nshortlist_force\n' | cat - "$TMP/legacy.txt" | LC_ALL=C sort > "$TMP/want3.txt"
 cmp -s "$TMP/want3.txt" "$TMP/written3.txt" || { diff "$TMP/want3.txt" "$TMP/written3.txt" >&2; fail "non-default 1.12 options are not listed exactly"; }
 tr -d '\r' < "$TMP/s3.mzML" | grep 'parameter: pick_profile' | grep -q '"off"' || fail "-pick_profile off is not listed with its value"
-tr -d '\r' < "$TMP/s3.mzML" | grep 'parameter: terminus' | grep -q '"true"' || fail "-terminus is not listed as true"
+tr -d '\r' < "$TMP/s3.mzML" | grep 'parameter: shortlist_force' | grep -q '"true"' || fail "-shortlist_force is not listed as true"
 # 1.21: options of the frozen list that are no longer registered (-mzpeak_read_memory) are still written,
 # with the value 1.20 wrote: the list above at defaults is the full 77 names.
 tr -d '\r' < "$TMP/s.mzML" | grep 'parameter: mzpeak_read_memory' | grep -q 'value="0"' \
   || fail "the frozen -mzpeak_read_memory is not written as 0"
+# 1.21: frozen names of merged options keep the value the 1.20 spelling of the run wrote (-columns proforma was
+# -proforma, -subsample 5 was -subsample_spectra 5); the new options themselves are listed as non-default.
+"$BIN" -in "$IN" -out "$TMP/t5.tsv" -out_spectra "$TMP/s5.mzML" -columns proforma -subsample 50 -threads 2 \
+  > "$TMP/log" 2>&1 || { cat "$TMP/log" >&2; fail "FASTag -out_spectra -columns proforma -subsample 50"; }
+names "$TMP/s5.mzML" > "$TMP/written5.txt"
+printf 'columns\nsubsample\n' | cat - "$TMP/legacy.txt" | LC_ALL=C sort > "$TMP/want5.txt"
+cmp -s "$TMP/want5.txt" "$TMP/written5.txt" || { diff "$TMP/want5.txt" "$TMP/written5.txt" >&2; fail "merged options: the list is not the 1.11 list plus the new names"; }
+tr -d '\r' < "$TMP/s5.mzML" | grep 'parameter: proforma"' | grep -q '"true"' || fail "-columns proforma: the frozen proforma is not true"
+tr -d '\r' < "$TMP/s5.mzML" | grep 'parameter: res_conf"' | grep -q '"false"' || fail "the frozen res_conf is not false"
+tr -d '\r' < "$TMP/s5.mzML" | grep 'parameter: subsample_spectra"' | grep -q '"50"' || fail "-subsample 50: the frozen subsample_spectra is not 50"
 echo "out_spectra_params_test: passed"

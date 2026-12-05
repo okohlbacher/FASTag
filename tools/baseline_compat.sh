@@ -32,7 +32,9 @@
 #                       binary lists no options (a wrapper that cut its help: no guess).
 #   bc_extra ARGS...    the options (one word per line) the candidate's run with ARGS must add
 #   bc_base ARGS...     ARGS (one word per line) for the baseline; returns 1, with the reason on stderr, when
-#                       ARGS give an option the baseline cannot take
+#                       ARGS give an option the baseline cannot take. A 1.21 spelling the baseline predates is
+#                       written in its 1.20 spelling first (bc_translate: -columns, -tag_length with several
+#                       lengths, -subsample, -complement_window, -recon_fasta <shipped name>)
 #   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
 #   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
 #                       the same into the array NAME; bc_base_into returns 1 when bc_base does
@@ -119,7 +121,7 @@ bc_pre112() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" complement_to
 
 bc_legacy() { [ -n "$BC_BASE_HELP" ] && ! bc_lists "$BC_BASE_HELP" subsume_tags; }
 
-bc_base() {
+bc_base_raw() {
   local a r v o
   while [ $# -gt 0 ]; do
     a=$1; shift
@@ -140,6 +142,60 @@ bc_base() {
     esac
     printf '%s\n' "$a"
   done
+}
+
+# bc_translate: the candidate's 1.21 spelling of an option as the baseline's, when the baseline predates it.
+# Reads ARGS (one word per line on stdout, as bc_base). Each rule applies only when the baseline does not list the
+# new option (bc_lists "$BC_BASE_HELP" new) and lists the old one(s).
+bc_translate() {
+  local a v out=() vals
+  while [ $# -gt 0 ]; do
+    a=$1; shift
+    case $a in
+      -columns)
+        if bc_lists "$BC_BASE_HELP" columns; then out+=("$a"); continue; fi
+        while [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; do out+=("-$1"); shift; done ;;
+      -tag_length)
+        vals=()
+        while [ $# -gt 0 ] && { [ "${1#-}" = "$1" ] || case $1 in -[0-9]*) true ;; *) false ;; esac; }; do vals+=("$1"); shift; done
+        if [ ${#vals[@]} -gt 1 ] && bc_lists "$BC_BASE_HELP" tag_lengths; then out+=(-tag_lengths "${vals[@]}")
+        else out+=(-tag_length "${vals[@]}"); fi ;;
+      -subsample)
+        v=${1-}; shift
+        if bc_lists "$BC_BASE_HELP" subsample; then out+=("$a" "$v"); continue; fi
+        case $v in
+          ''|0) ;;
+          *%) out+=(-subsample_fraction "$(awk -v n="${v%\%}" 'BEGIN { printf "%.17g", n / 100 }')") ;;
+          *) out+=(-subsample_spectra "$v") ;;
+        esac ;;
+      -complement_window)
+        v=${1-}; shift
+        if bc_lists "$BC_BASE_HELP" complement_window; then out+=("$a" "$v"); continue; fi
+        case $v in
+          '') ;;
+          auto) out+=(-complement_tolerance_unit auto) ;;
+          auto:*Da) v=${v#auto:}; out+=(-complement_tolerance_unit auto -complement_tolerance "${v%Da}") ;;
+          *fragment) out+=(-complement_tolerance_unit fragment -complement_tol_factor "${v%fragment}") ;;
+          *Da) out+=(-complement_tolerance_unit Da -complement_tolerance "${v%Da}") ;;
+        esac ;;
+      -recon_fasta)
+        v=${1-}; shift
+        case $v in
+          human|mouse|yeast|ecoli) bc_lists "$BC_BASE_HELP" recon_proteome && ! [ -e "$v" ] && { out+=(-recon_proteome "$v"); continue; } ;;
+        esac
+        out+=("$a" "$v") ;;
+      *) out+=("$a") ;;
+    esac
+  done
+  [ ${#out[@]} -eq 0 ] || printf '%s\n' "${out[@]}"
+}
+
+# bc_base: ARGS in the baseline's spelling (bc_translate), then as bc_base_raw.
+bc_base() {
+  local __bc_t
+  __bc_t=$(bc_translate "$@")
+  bc_into_ __bc_tr "$__bc_t"
+  bc_base_raw ${__bc_tr[@]+"${__bc_tr[@]}"}
 }
 
 bc_read() {

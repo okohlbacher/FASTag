@@ -6,10 +6,13 @@ to use instead, and does not rewrite files (owner decision Q1, 2026-12-05).
 
     ini_apply_removed.py <removed-options.tsv> <old.ini> <out.ini>
 
-Rules: drop removes the item (the option's default applies); rename:<new> renames it; set:<new>=<v> replaces it by
-<new> = <v>; when:<old>:<new>=<v> does that only when the saved value is <old> and otherwise removes the item. A row
-for a value applies only when the item holds that value. Every item is mapped, in any section (the golden files
-hold FASTag's sections only).
+Rules (the table's header describes them): drop removes the item (the option's default applies); rename:<new>
+renames it, unless its value is the old default (then it goes); set:<new>=<v> and when:<old>:<new>=<v> replace it
+by <new> = <v>; percent:<new> turns a share f > 0 into <new> = 100f%; append:<new>=<item> adds <item> to the list
+<new> when the value is true; custom:complement_window merges -complement_tolerance, -complement_tol_factor and
+-complement_tolerance_unit. A value row applies only when the item holds that value; a "type:<t>" row turns an
+item of type <t> into a one-item list. Every item is mapped, in any section (the golden files hold FASTag's
+sections only).
 """
 import re
 import sys
@@ -25,49 +28,118 @@ def load(tsv):
         if not header:
             header = True
             continue
-        name, value, _repl, _rel, _reason, app, _old_default = line.split("\t")
-        rows.append((name, "" if value == "-" else value, app))
+        name, value, _repl, _rel, _reason, app, old_default = line.split("\t")
+        rows.append((name, "" if value == "-" else value, app, "" if old_default == "-" else old_default))
     return rows
 
 
-def item_value(tag):
-    m = re.search(r'\svalue="([^"]*)"', tag)
+def attr(tag, key):
+    m = re.search(r'\s%s="([^"]*)"' % key, tag)
     return m.group(1) if m else None
 
 
-def new_item(name, value):
-    return '<ITEM name="%s" value="%s" type="string" description="" required="false" advanced="false" />' % (name, value)
+def item(name, value, typ="string"):
+    return '<ITEM name="%s" value="%s" type="%s" description="" required="false" advanced="false" />' % (name, value, typ)
+
+
+def itemlist(name, values, typ="string"):
+    return ('<ITEMLIST name="%s" type="%s" description="" required="false" advanced="false">' % (name, typ)
+            + "".join('<LISTITEM value="%s"/>' % v for v in values) + "</ITEMLIST>")
+
+
+def same(a, b):
+    if a == b:
+        return True
+    try:
+        return float(a) == float(b)
+    except (TypeError, ValueError):
+        return False
+
+
+def complement_window(saved):
+    """-complement_window from the three old values (each its 1.20 default when absent)."""
+    unit = saved.get("complement_tolerance_unit", "Da")
+    tol = saved.get("complement_tolerance", "0.02")
+    k = saved.get("complement_tol_factor", "0.5")
+    if unit == "auto":
+        return "auto" if same(tol, "0.02") else "auto:%sDa" % tol
+    if unit == "fragment":
+        return "%sfragment" % k
+    return "" if same(tol, "0.02") else "%sDa" % tol
 
 
 def apply(rows, xml):
     by_name = {}
-    for name, value, app in rows:
-        by_name.setdefault(name, []).append((value, app))
+    for name, value, app, old_default in rows:
+        by_name.setdefault(name, []).append((value, app, old_default))
+    pattern = re.compile(r'<ITEMLIST name="([^"]+)"[^>]*>.*?</ITEMLIST>|<ITEM name="([^"]+)"[^>]*/>', re.S)
+    saved = {}
+    for m in pattern.finditer(xml):
+        if m.group(2):
+            saved[m.group(2)] = attr(m.group(0), "value")
+    extra = []          # items to add at the end of the section
+    appended = {}       # list name -> items
+    done_custom = set()
 
     def repl(tag, name):
         if name not in by_name:
             return tag
-        saved = item_value(tag) if tag.startswith("<ITEM ") else None
-        for value, app in by_name[name]:
-            if value and saved != value:
+        is_item = tag.startswith("<ITEM ")
+        value_now = attr(tag, "value") if is_item else None
+        for value, app, old_default in by_name[name]:
+            if value.startswith("type:"):
+                if is_item and attr(tag, "type") == value[5:]:
+                    return itemlist(name, [value_now], value[5:])
+                continue
+            if value and value_now != value:
                 continue
             if app == "drop":
                 return ""
             if app.startswith("rename:"):
+                if value_now is not None and same(value_now, old_default):
+                    return ""
+                if not is_item and "<LISTITEM" not in tag:
+                    return ""  # an empty list: the default
                 return tag.replace('name="%s"' % name, 'name="%s"' % app[7:], 1)
             if app.startswith("set:"):
                 new, v = app[4:].split("=", 1)
-                return new_item(new, v)
+                return item(new, v) if value_now not in ("", "false", None) else ""
             if app.startswith("when:"):
                 old, rest = app[5:].split(":", 1)
                 new, v = rest.split("=", 1)
-                return new_item(new, v) if saved == old else ""
+                return item(new, v) if value_now == old else ""
+            if app.startswith("percent:"):
+                try:
+                    f = float(value_now)
+                except (TypeError, ValueError):
+                    f = 0.0
+                if f > 0 and saved.get("subsample_spectra", "0") in ("", "0"):
+                    extra.append(item(app[8:], "%g%%" % (100 * f)))
+                return ""
+            if app.startswith("append:"):
+                new, it = app[7:].split("=", 1)
+                if value_now == "true":
+                    appended.setdefault(new, []).append(it)
+                return ""
+            if app == "custom:complement_window":
+                if "complement_window" not in done_custom:
+                    done_custom.add("complement_window")
+                    w = complement_window(saved)
+                    if w:
+                        extra.append(item("complement_window", w))
+                return ""
             raise SystemExit("unknown app rule %r" % app)
         return tag
 
-    pattern = re.compile(r'<ITEMLIST name="([^"]+)"[^>]*>.*?</ITEMLIST>|<ITEM name="([^"]+)"[^>]*/>', re.S)
-
-    return pattern.sub(lambda m: repl(m.group(0), m.group(1) or m.group(2)), xml)
+    out = pattern.sub(lambda m: repl(m.group(0), m.group(1) or m.group(2)), xml)
+    extra += [itemlist(n, v) for n, v in appended.items()]
+    if extra:
+        # in FASTag's instance section, before its -in item
+        anchor = re.search(r'<ITEM name="in" ', out)
+        if not anchor:
+            raise SystemExit("no -in item to anchor the mapped items")
+        out = out[:anchor.start()] + "\n".join(extra) + "\n" + out[anchor.start():]
+    return out
 
 
 def main():

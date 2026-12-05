@@ -230,6 +230,8 @@ namespace FASTag::Removed
         {
           const std::string value = attribute(attrs, "value");
           if (!value.empty()) addOnce(found, find(name, value));
+          // An option whose type changed (1.21: -tag_length, an int until 1.20, a list since): the old item.
+          addOnce(found, find(name, "type:" + attribute(attrs, "type")));
         }
       }
     }
@@ -366,7 +368,10 @@ namespace FASTag::Removed
 
   std::string message(const Row& r, const std::string& where)
   {
-    std::string m = "-" + r.name + (r.value.empty() ? "" : " " + r.value) + (where.empty() ? "" : " (" + where + ")") +
+    const bool type_row = r.value.compare(0, 5, "type:") == 0;
+    std::string m = "-" + r.name +
+                    (r.value.empty() ? "" : type_row ? " as a single " + r.value.substr(5) : " " + r.value) +
+                    (where.empty() ? "" : " (" + where + ")") +
                     " was removed in " + r.removed_in + " (" + r.reason + "); ";
     m += r.replacement.empty() ? "no replacement." : "use " + r.replacement + ".";
     return m;
@@ -380,7 +385,9 @@ namespace FASTag::Removed
       if (!isOption(args[i])) continue;
       const std::string name = args[i].substr(args[i][1] == '-' ? 2 : 1);
       addOnce(found, find(name));
-      if (i + 1 < args.size() && !isOption(args[i + 1])) addOnce(found, find(name, args[i + 1]));
+      // A "type:" row is about an INI item; on the command line the new type reads the old value.
+      if (i + 1 < args.size() && !isOption(args[i + 1]) && args[i + 1].compare(0, 5, "type:") != 0)
+        addOnce(found, find(name, args[i + 1]));
     }
     return found;
   }

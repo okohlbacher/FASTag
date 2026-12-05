@@ -49,18 +49,14 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "spectrum, so unlike the default it needs memory "
                       "proportional to the FILE, not to the thread count", false);
 
-  registerIntOption_("tag_length", "<n>", FASTag::Cli::TAG_LENGTH, "Seed tag length in residues", false);
+  // 1.21 (C2): one or more seed lengths, over ONE read of the input
+  // (-tag_lengths until 1.20).
+  registerIntList_("tag_length", "<n>", ListUtils::create<Int>(std::to_string(FASTag::Cli::TAG_LENGTH)),
+                   "Seed tag length in residues. Several lengths run in one pass: each is tagged, scored and "
+                   "capped (-max_tags) exactly as on its own; a spectrum's rows are those runs' rows in "
+                   "ascending length, except that a tag several lengths report is kept only from the length "
+                   "with its lowest E-value", false);
   setMinInt_("tag_length", 1);
-  // Several seed lengths over ONE read of the input. A separate list, not a
-  // widened -tag_length, so that option and every INI that sets it are
-  // unchanged.
-  registerIntList_("tag_lengths", "<n>", IntList(),
-                   "Seed tag lengths to run in one pass, replacing -tag_length. "
-                   "Each length is tagged, scored and capped (-max_tags) exactly "
-                   "as on its own; a spectrum's rows are those runs' rows in "
-                   "ascending length, except that a tag several lengths report "
-                   "is kept only from the length with its lowest E-value", false);
-  setMinInt_("tag_lengths", 1);
   registerIntOption_("extension", "<n>", FASTag::Cli::EXTENSION,
                      "Maximum residues appended per terminus; 0 disables extension", false);
   setMinInt_("extension", 0);
@@ -136,21 +132,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // Random subsampling of input spectra. For a taxon call (or a quick preview)
   // a run does not need every spectrum -- a uniformly random subset gives the
   // same lowest-common-ancestor at a fraction of the cost. Selection is seeded
-  // (-subsample_seed) so a run is reproducible. 0 / 0.0 disables. If both are
-  // set, the absolute count wins.
-  registerIntOption_("subsample_spectra", "<n>", 0,
-                     "Tag only this many randomly chosen input spectra; 0 = all. "
-                     "Takes precedence over -subsample_fraction", false);
-  setMinInt_("subsample_spectra", 0);
-  registerDoubleOption_("subsample_fraction", "<f>", 0.0,
-                        "Tag only this random fraction (0..1] of input spectra; 0 = all. "
-                        "Ignored when -subsample_spectra is set", false);
-  setMinFloat_("subsample_fraction", 0.0);
-  setMaxFloat_("subsample_fraction", 1.0);
-
-  // Accepted so that existing command lines and INI files keep working; the
-  // mzPeak reader has no decode cache to size any more.
-  registerIntOption_("subsample_seed", "<n>", 1, "Seed for -subsample_* selection", false);
+  // (-subsample_seed) so a run is reproducible. 1.21 (C3): one option, a count
+  // or a percentage (-subsample_spectra and -subsample_fraction until 1.20).
+  registerStringOption_("subsample", "<n|N%>", "",
+                        "Tag only some randomly chosen input spectra: a count (e.g. 5000) or a share of them "
+                        "(e.g. 10%, at most 100%); empty or 0 = all", false);
+  registerIntOption_("subsample_seed", "<n>", 1, "Seed for -subsample selection", false);
   setMinInt_("subsample_seed", 0);
 
   // Machine-readable progress for a GUI/pipeline driving FASTag. Off by
@@ -195,26 +182,23 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         false);
   setValidStrings_("subsume_tags", ListUtils::create<std::string>("on,off"));
 
-  // -terminus: which series a terminally anchored tag was read off (src/Terminus.h).
-  registerFlag_("terminus",
-                "Append series and terminus columns: each tag read as written (y, or z under c/z) and "
-                "reversed (b, or c), each reading's flanks tested against the peptide termini (one residue "
-                "at most, e.g. a low peak that is y1 of a C-terminal K); terminus lists every token found "
-                "(N, C, C+K, N,C+R; y:..;b:.. when both readings are anchored, '-' if none); series is the "
-                "one reading anchored through a kind that decides it (any N-side token, C, y1 of a "
-                "C-terminal K or R, a C-terminal set holding K or R such as C+[KQ]; not a lone K or R from "
-                "the precursor, b(n-1), nor another C-terminal residue): b or y, '-' if none or both, "
-                "'-' above 25 ppm or 0.02 Da fragment tolerance, and '-' on c/z rows (c/z anchors were not "
-                "measured; terminus still lists their tokens). Not with -stream");
-
-  // ProForma 2.0 rendering of each tag, appended as a trailing column. Off by
-  // default so the TSV schema is unchanged unless asked for. See Proforma.h.
-  registerFlag_("proforma", "Append a ProForma 2.0 column ([+nterm]-SEQ-[+cterm]) for each tag");
-
-  registerFlag_("res_conf",
-                "Append a res_conf column: a confidence from 0 to 100 for each "
-                "residue, N to C, space-separated (a gap's two residues share one "
-                "score). Used for de novo assembly export (see README, Assembly export)");
+  // 1.21 (C5): the optional tag TSV columns, one list (the flags -terminus,
+  // -proforma and -res_conf until 1.20). They are written in the order below
+  // whatever the order given, so a list names a schema.
+  registerStringList_("columns", "<name>", StringList(),
+                      "Extra tag TSV columns: terminus (series and terminus columns: each tag read as written (y, "
+                      "or z under c/z) and reversed (b, or c), each reading's flanks tested against the peptide "
+                      "termini (one residue at most, e.g. a low peak that is y1 of a C-terminal K); terminus lists "
+                      "every token found (N, C, C+K, N,C+R; y:..;b:.. when both readings are anchored, '-' if "
+                      "none); series is the one reading anchored through a kind that decides it (any N-side token, "
+                      "C, y1 of a C-terminal K or R, a C-terminal set holding K or R such as C+[KQ]; not a lone K "
+                      "or R from the precursor, b(n-1), nor another C-terminal residue): b or y, '-' if none or "
+                      "both, '-' above 25 ppm or 0.02 Da fragment tolerance, and '-' on c/z rows; not with "
+                      "-stream), proforma (a ProForma 2.0 column, [+nterm]-SEQ-[+cterm]), res_conf (a confidence "
+                      "from 0 to 100 for each residue, N to C, space-separated; a gap's two residues share one "
+                      "score; for de novo assembly export, see README, Assembly export). Written in that order",
+                      false);
+  setValidStrings_("columns", ListUtils::create<std::string>("terminus,proforma,res_conf"));
 
   registerStringOption_("usi_collection", "<id>", "",
                         "Append a usi column: each tag's spectrum as a HUPO-PSI "
@@ -268,16 +252,16 @@ void TOPPFASTag::registerOptionsAndFlags_()
                       "agreement, mass gap + interpretation). Uses -recon_fasta, "
                       "or -fasta when that is not given", false);
   setValidFormats_("recon_out", ListUtils::create<std::string>("tsv"));
+  // Feedback 422372a2 / 1.21 (C6): also a shipped proteome by its name, so a
+  // mass-shift survey of a common organism needs no FASTA of one's own
+  // (-recon_proteome until 1.20). The name is read as a name only when no
+  // file of that name exists (reconShipped_()).
   registerInputFile_("recon_fasta", "<file>", "",
-                     "Protein database for -recon_out. Default: the -fasta file", false);
+                     "Protein database for -recon_out, or the name of a shipped proteome for -recon_out: human, "
+                     "mouse, yeast or ecoli (the UniProt reference proteomes of share/FASTag/alkylation; tags place "
+                     "on them from 8 residues (human, mouse) or 7 (yeast, ecoli); -shortlist_out, -fasta_out and "
+                     "-search_config_out need a FASTA file). Default: the -fasta file", false);
   setValidFormats_("recon_fasta", ListUtils::create<std::string>("fasta"));
-  // Feedback 422372a2: a shipped proteome as the database of -recon_out, so
-  // a mass-shift survey of a common organism needs no FASTA of one's own.
-  registerStringOption_("recon_proteome", "<name>", "",
-                        "Shipped proteome for -recon_out when -recon_fasta is not given: human, mouse, yeast "
-                        "or ecoli (the UniProt reference proteomes of share/FASTag/alkylation). Used before "
-                        "-fasta. Tags place on them from 8 residues (human, mouse) or 7 (yeast, ecoli)", false);
-  setValidStrings_("recon_proteome", ListUtils::create<std::string>(",human,mouse,yeast,ecoli"));
   registerIntOption_("recon_missed_cleavages", "<n>", 1,
                      "Missed tryptic cleavages allowed in reconciliation windows (at most 10)", false);
   setMinInt_("recon_missed_cleavages", 0);
@@ -485,33 +469,20 @@ void TOPPFASTag::registerOptionsAndFlags_()
                         "'legacy' on mzPeak input only (as FASTag 1.11), 'off' never. Centroided MS2 are never re-picked; "
                         "-out_spectra writes the spectra as they were tagged", false);
   setValidStrings_("pick_profile", ListUtils::create<std::string>(FASTag::Centroid::MODE_VALUES));
-  // E2: complement-ion rules across fragment charges, tolerance tied to the
-  // run. Defaults are FASTag 1.11 (src/CliParam.h); validation decides any
-  // other default.
-  registerDoubleOption_("complement_tolerance", "<value>", FASTag::Cli::COMPLEMENT_TOLERANCE,
-                        "Window for a complement partner in Da (used with "
-                        "-complement_tolerance_unit Da)", false, true);
-  setMinFloat_("complement_tolerance", 1e-9);
-  // Its own option, not -complement_tolerance read as k: one value with one
-  // default would make "-complement_tolerance_unit fragment" alone run at
-  // k = 0.02. The name keeps the --helphelp column at the 1.11 width.
-  registerDoubleOption_("complement_tol_factor", "<k>", FASTag::Cli::COMPLEMENT_TOL_FACTOR,
-                        "Factor k of the complement window k*(fragment tolerance at the "
-                        "peak + at the partner) (used with -complement_tolerance_unit "
-                        "fragment)", false, true);
-  setMinFloat_("complement_tol_factor", 1e-9);
-  // "<u>", not "<unit>": the longest option-and-argument column of the
-  // --helphelp listing must stay the 1.11 width, or every line reflows.
-  registerStringOption_("complement_tolerance_unit", "<u>", FASTag::Cli::COMPLEMENT_TOLERANCE_UNIT,
-                        "Da: the window is -complement_tolerance. fragment: "
-                        "-complement_tol_factor scales the run's -fragment_tolerance at "
-                        "both partners. auto (validated: its third held-out test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF; the first, with an earlier estimator, failed, the second was inconclusive): the window is measured on the run, "
-                        "from the complement pairs of high-confidence tags in a probe of "
-                        "500 MS2 spectra; -complement_tolerance when too few pairs. "
-                        "Since 1.15.5 auto is the default when -fragment_tolerance_unit is Da and no complement "
-                        "option is given (not under -stream or with mzPeak input)",
+  // E2 / 1.13 item 15 / 1.21 (C4): the complement partner's window, one
+  // option (-complement_tolerance, -complement_tol_factor and
+  // -complement_tolerance_unit until 1.20). "<w>": the --helphelp column
+  // keeps its width.
+  registerStringOption_("complement_window", "<w>", "",
+                        "Window for a complement partner: <x>Da (e.g. 0.02Da), <k>fragment (k x the fragment "
+                        "tolerance at the peak + at the partner, e.g. 0.5fragment), or auto[:<x>Da]: measured on "
+                        "the run from the complement pairs of high-confidence tags in a probe of 500 MS2 spectra, "
+                        "<x> (default 0.02 Da) when too few pairs and as its floor (validated: its third held-out "
+                        "test passed, +3.3 points of correct rank-1 tags on ion trap, not worse on timsTOF). Empty "
+                        "(the default): 0.02 Da, auto when -fragment_tolerance_unit is Da (not under -stream or with "
+                        "mzPeak input), and the ion-trap window measured on the ion-trap probe under "
+                        "-tolerance_by_analyzer",
                         false, true);
-  setValidStrings_("complement_tolerance_unit", ListUtils::create<std::string>("Da,fragment,auto"));
   // #6: precursor charge and isotope hypotheses (src/PrecursorHypotheses.h).
   // Defaults are FASTag 1.11: uncharged precursors are tagged as 2+, no
   // isotope offset; validation decides any other default.
@@ -998,7 +969,11 @@ bool TOPPFASTag::writeParamsOut_(const std::string& path) const
   // The shortlist recipe's values, and plain: -ini then gives them as set.
   if (recipe_on_)
   {
-    for (const auto& [name, v] : recipe_int_) ini.setValue(loc + name, v, in_force.getDescription(name));
+    for (const auto& [name, v] : recipe_int_)
+    {
+      if (name == "tag_length") ini.setValue(loc + name, IntList{v}, in_force.getDescription(name));  // a list since 1.21
+      else ini.setValue(loc + name, v, in_force.getDescription(name));
+    }
     if (recipe_gapped_) ini.setValue(loc + "shortlist_gapped", "true", in_force.getDescription("shortlist_gapped"));
     if (recipe_evalue_) ini.setValue(loc + "shortlist_max_evalue", 10.0, in_force.getDescription("shortlist_max_evalue"));
     ini.setValue(loc + "shortlist_defaults", "plain", in_force.getDescription("shortlist_defaults"));
