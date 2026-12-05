@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.20.1 (2026-12-05)
 
 Bug fixes from the CLI review (output/cli-review PROPOSAL.md, section G; no option renamed or removed). Default output
 is the same as 1.20.0's, in the CLI and in every app workflow; the one changed line at defaults is the shortlist
