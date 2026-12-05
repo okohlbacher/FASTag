@@ -1596,7 +1596,12 @@ jobs:
             for i in 1 2 3; do
               # perl's alarm bounds the whole try (expect's timeouts bound
               # each wait; on one, the child is killed before expect exits).
-              if perl -e 'alarm 300; exec @ARGV' /usr/bin/expect -c '
+              # notarytool's own output after the password line is printed
+              # (never the line itself, should the terminal echo it; the
+              # secret is masked in the log besides), so a failure says why:
+              # expired credentials, or a request that timed out.
+              rc=0
+              perl -e 'alarm 300; exec @ARGV' /usr/bin/expect -c '
                   log_user 0
                   set timeout 120
                   spawn xcrun notarytool store-credentials fastag-notary --apple-id $env(MACOS_APPLE_ID) --team-id $env(MACOS_TEAM_ID) --keychain $env(NOTARY_KC)
@@ -1606,12 +1611,25 @@ jobs:
                     timeout { giveup 2 } eof { catch {wait}; exit 3 }
                   }
                   expect {
-                    eof {}
+                    -re "\n" {}
+                    eof { catch wait r; exit [lindex $r 3] }
                     timeout { giveup 4 }
                   }
+                  expect {
+                    eof { puts -nonewline $expect_out(buffer) }
+                    timeout { puts -nonewline $expect_out(buffer); giveup 4 }
+                  }
                   catch wait r
-                  exit [lindex $r 3]'; then ok=1; break; fi
-              echo "notarytool store-credentials: try $i failed"; sleep $((i * 20))
+                  exit [lindex $r 3]' || rc=$?
+              [ "$rc" = 0 ] && { ok=1; break; }
+              case $rc in
+                2) why="no password prompt within 120 s" ;;
+                3) why="notarytool ended before it asked for the password" ;;
+                4) why="no answer within 120 s after the password" ;;
+                142) why="the 300 s limit of the whole try" ;;
+                *) why="notarytool's exit code (its output above)" ;;
+              esac
+              echo "notarytool store-credentials: try $i failed: exit $rc ($why)"; sleep $((i * 20))
             done
             [ "$ok" = 1 ] || { echo "::error::notarytool store-credentials failed three times"; exit 1; }
             { echo "NOTARY_PROFILE=fastag-notary"; echo "NOTARY_KEYCHAIN=$KEYCHAIN_PATH"; } >> "$GITHUB_ENV"
