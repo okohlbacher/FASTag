@@ -63,9 +63,11 @@ namespace FASTag::Removed
   /**
     @brief The removed names and values in an -ini file (OpenMS INI or CTD XML, or JSON).
 
-    XML: every ITEM and ITEMLIST below the NODE "FASTag" or "common" (the
-    sections TOPPBase reads for FASTag), by its name and, for a value row,
-    its value attribute. JSON: every key, and a key's string value.
+    XML: every ITEM and ITEMLIST in the sections TOPPBase reads for FASTag
+    (FASTag:1 and its subsections, common, common:FASTag), by its name and,
+    for a value row, its value attribute; entities decoded; comments, CDATA
+    and declarations skipped. JSON: every key whose value is not null (the
+    part after the last ':'), and a key's string value; escapes decoded.
 
     @param[in] path The file. An unreadable file finds nothing (TOPPBase reports it).
     @return The rows found, each once, in file order.
@@ -73,7 +75,7 @@ namespace FASTag::Removed
   std::vector<const Row*> inIniFile(const std::string& path);
 
   /**
-    @brief Checks argv and every -ini file named in it.
+    @brief Checks argv and the -ini file named in it (the last one, as TOPPBase).
     @param[in] args argv without the program name.
     @param[out] messages One line per removed name or value found.
     @return Whether anything removed was found.

@@ -166,6 +166,38 @@ printf '{\n  "%s": "x",\n  "%s": "%s"\n}\n' "$jn" "${jv%%|*}" "${jv#*|}" > "$TMP
 [ $? = 6 ] || { cat "$TMP/json.err" >&2; fail "-ini JSON: not exit 6"; }
 [ "$(grep -c ' was removed in ' "$TMP/json.err")" = 2 ] || { cat "$TMP/json.err" >&2; fail "-ini JSON: not 2 messages"; }
 
+# The scanner reads the file as TOPPBase does (kimi on #252): an instance other than FASTag:1, a null JSON value,
+# CDATA text and another attribute's value are not FASTag's settings; an entity or a JSON escape is decoded;
+# of two -ini only the last is read.
+"$PY" - "$TMP/cur.ini" "$TMP" "$jn" <<'PYEOF' || fail "parser fixtures"
+import sys
+cur, d, name = sys.argv[1:4]
+xml = open(cur, encoding="iso-8859-1").read()
+item = '<ITEM name="%s" value="" type="string" description="" required="false" advanced="true" />' % name
+def w(f, s): open(d + "/" + f, "w", encoding="iso-8859-1").write(s)
+# instance 2 beside instance 1
+w("inst2.ini", xml.replace('<NODE name="1" ', '<NODE name="2" description=""><ITEM name="%s" value="" type="string" /></NODE><NODE name="1" ' % name, 1))
+# CDATA and an attribute value that looks like name="..."
+w("cdata.ini", xml.replace('<ITEM name="in" ', '<ITEM x=\' name="%s"\' name="in" ' % name, 1).replace(
+    "</PARAMETERS>", '<!-- <NODE name="FASTag"><NODE name="1">%s --></PARAMETERS>' % item, 1))
+# a numeric entity in a removed value
+import re
+w("entity.ini", re.sub(r'(<ITEM name="ion_series" value=")[^"]*"', r'\1a&#120;"', xml, count=1))
+open(d + "/null.json", "w").write('{"%s": null, "threads": 2}\n' % name)
+open(d + "/esc.json", "w").write('{"ion_series": "a\\u0078"}\n')
+PYEOF
+for f in inst2.ini cdata.ini null.json; do
+  "$BIN" -in "$IN" -out "$TMP/p-$f.tsv" -ini "$TMP/$f" -threads 2 > /dev/null 2> "$TMP/p-$f.err" </dev/null \
+    || { cat "$TMP/p-$f.err" >&2; fail "$f: a setting TOPPBase does not read was refused"; }
+done
+for f in entity.ini esc.json; do
+  "$BIN" -in "$IN" -out "$TMP/p-$f.tsv" -ini "$TMP/$f" > /dev/null 2> "$TMP/p-$f.err" </dev/null
+  [ $? = 6 ] && grep -q -- "-ion_series ax (in $TMP/$f) was removed in" "$TMP/p-$f.err" \
+    || { cat "$TMP/p-$f.err" >&2; fail "$f: the encoded removed value is not named"; }
+done
+"$BIN" -in "$IN" -out "$TMP/two.tsv" -ini "$TMP/old.ini" -ini "$TMP/cur.ini" -threads 2 > /dev/null 2> "$TMP/two.err" </dev/null \
+  || { cat "$TMP/two.err" >&2; fail "two -ini: the first (not read) was checked"; }
+
 # ---- 4. the build's own INI and CTD load
 "$BIN" -in "$IN" -out "$TMP/c1.tsv" -ini "$TMP/cur.ini" > /dev/null 2> "$TMP/cur.err" </dev/null \
   || { cat "$TMP/cur.err" >&2; fail "the build's own -write_ini does not load"; }
