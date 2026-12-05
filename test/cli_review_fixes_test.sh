@@ -102,6 +102,8 @@ for o in "-subsample 1" "-subsample 50%"; do
   "$BIN" -stream $o </dev/null >"$TMP/stdout" 2>"$TMP/stderr" && fail "G7: -stream $o ran (exit 0)"
   grep -q "cannot be combined with -subsample" "$TMP/stderr" || fail "G7: -stream $o refused without naming it"
 done
+# -subsample 0 is every spectrum (1.20's -subsample_spectra 0, its default): -stream takes it.
+"$BIN" -stream -subsample 0 </dev/null >"$TMP/stdout" 2>"$TMP/stderr" || { cat "$TMP/stderr" >&2; fail "G7: -stream -subsample 0 refused"; }
 
 # ---- G8 ----
 run -probe_input "$IN" -data_paths && fail "G8: -probe_input with -data_paths ran (exit 0)"

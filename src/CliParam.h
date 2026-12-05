@@ -204,6 +204,39 @@ namespace FASTag::Cli
       "orientation", "fixed_modifications", "variable_modifications", "log", "debug",
       "threads", "no_progress", "force", "test"};
 
+  /// @brief Every option of FASTag 1.20.1 in its registration order (from its -write_ini; FROZEN). The
+  /// -out_spectra provenance lists its entries in this order, so that a 1.21 run writes the "parameter:"
+  /// entries in the order the 1.20 spelling of the run wrote them: an option renamed or merged since is
+  /// listed under its 1.20 name (TOPPFASTag::outSpectraProcessingInfo_).
+  inline constexpr std::array<std::string_view, 210> PARAMETER_ORDER_1_20 = {
+      "in", "out", "fasta", "out_spectra", "tag_length", "tag_lengths", "extension", "extension_da_stop",
+      "gaps", "gaps_da", "gap_groups", "tmt_pseudo_filter", "tmt_reporter_filter", "no_deisotope", "fragment_tolerance", "fragment_tolerance_unit",
+      "tolerance_by_analyzer", "fragment_tolerance_itms", "max_peaks", "peaks_per_window", "max_tags", "subsample_spectra", "subsample_fraction", "mzpeak_read_memory",
+      "subsample_seed", "progress", "stream", "diversity", "subsume_tags", "terminus", "proforma", "res_conf",
+      "usi_collection", "entrapment_fasta", "fasta_proteins", "recon_out", "recon_fasta", "recon_proteome", "recon_missed_cleavages", "recon_min_length",
+      "recon_localize", "recon_loc_detail", "recon_loc_neutral_loss", "delta_out", "recon_id_out", "species", "glyco", "glyco_out",
+      "glyco_min_fraction", "digest_out", "label_out", "label_discovery_out", "label_discovery_max_flank", "label_discovery_depth", "label_discovery_min_spectra", "label_discovery_min_share",
+      "label_discovery_window_n", "label_discovery_window_c", "label_discovery_unimod_top", "massgap_out", "digest_models", "digest_tag_min", "digest_window", "digest_background_share",
+      "digest_silac_min", "label_format", "label_call_min_tags", "massgap_window", "massgap_window_da", "massgap_min_spectra", "massgap_min_share", "massgap_min_bin",
+      "massgap_max_mods", "massgap_top", "massgap_silac_share", "massgap_silac_min", "taxdb", "taxonomy_nodes", "taxonomy_names", "species_out",
+      "species_min_len", "species_max_kmer_share", "species_min_margin", "species_use_gapped", "species_deconvolve", "species_evidence", "species_rank", "max_evalue",
+      "gap_penalty", "isobaric_tolerance", "min_filter_length", "orientation", "fixed_modifications", "variable_modifications", "acquisition_check", "acquisition_probe_spectra",
+      "pick_profile", "pick_unknown_type", "complement_rule", "complement_tolerance", "complement_tol_factor", "complement_tolerance_unit", "complement_probe", "complement_midp",
+      "unknown_charge", "charge_min", "charge_max", "charge_infer_margin", "isotope_error", "check_header_charge", "check_header_margin", "check_header_out",
+      "ion_series", "ion_series_photo", "ion_series_hybrid", "shortlist_out", "fasta_out", "shortlist_background", "shortlist_defaults", "shortlist_max_evalue",
+      "shortlist_min_spectra", "shortlist_gapped", "shortlist_exact_only", "shortlist_parsimony", "shortlist_top", "shortlist_decoy_affix", "shortlist_force", "shortlist_protease",
+      "shortlist_specificity", "search_config_out", "search_engine", "search_config_template", "search_precursor_tolerance", "search_precursor_unit", "search_isotope_errors", "search_missed_cleavages",
+      "search_nterm_acetyl", "search_decoy_prefix", "search_shifts", "search_shifts_out", "shift_max_variable", "shift_max_offsets", "shift_expand_sites", "shift_site_min_share",
+      "shift_site_min_count", "shift_site_min_ions", "species_call", "species_reagents", "species_call_params", "species_call_min_units", "species_call_decoys", "species_pi0",
+      "species_orientation", "digest_models_version", "digest_detection", "digest_flank2", "digest_min_confidence", "digest_calibration", "digest_quality", "alkylation_out",
+      "alkylation_proteome", "alkylation_min_spectra", "alkylation_min_share", "alkylation_window", "alkylation_tags_out", "alkylation_alias_budget", "alkylation_resolved_alias", "alkylation_immonium_gate",
+      "census", "census_out", "census_summary_out", "census_ids", "census_ids_accept", "census_ids_fdr", "census_triage_evalue", "qc_out",
+      "params_out", "qc_psm_estimate", "qc_psm_estimate_v2", "qc_psm_calibration", "qc_merge", "qc_merge_out", "qc_merge_tsv", "qc_read",
+      "census_ids_exact", "census_score", "census_sorted_out", "census_mirror_check", "probe_input", "dump_spectrum", "data_paths", "delta_name_tolerance",
+      "delta_name_tolerance_unit", "delta_group", "delta_spectra_out", "recon_sub_tolerance", "recon_sub_tolerance_unit", "delta_select", "delta_loc_model", "delta_loc_min_evidence",
+      "delta_loc_null", "delta_isotope_flank", "delta_isobar_tolerance", "delta_counts_out", "log", "debug", "threads", "no_progress",
+      "force", "test"};
+
   /**
     @brief Whether @p name is one of LEGACY_OUT_SPECTRA_PARAMETERS.
     @param[in] name a parameter name

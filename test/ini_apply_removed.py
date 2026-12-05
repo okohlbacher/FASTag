@@ -56,6 +56,23 @@ def same(a, b):
         return False
 
 
+def percent_text(t):
+    """A share as a percentage by moving its decimal point two places as text ("0.1" -> "10%")."""
+    m = re.match(r"^\+?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$", t.strip())
+    digits = m.group(1) + (m.group(2) or "")
+    point = len(m.group(1)) + int(m.group(3) or 0) + 2
+    if point <= 0:
+        s = "0." + "0" * -point + digits
+    elif point >= len(digits):
+        s = digits + "0" * (point - len(digits))
+    else:
+        s = digits[:point] + "." + digits[point:]
+    s = re.sub(r"^0+(?=\d)", "", s)
+    if "." in s:
+        s = s.rstrip("0").rstrip(".")
+    return s + "%"
+
+
 def complement_window(saved):
     """-complement_window from the three old values (each its 1.20 default when absent)."""
     unit = saved.get("complement_tolerance_unit", "Da")
@@ -65,7 +82,8 @@ def complement_window(saved):
         return "auto" if same(tol, "0.02") else "auto:%sDa" % tol
     if unit == "fragment":
         return "%sfragment" % k
-    return "" if same(tol, "0.02") else "%sDa" % tol
+    # 1.20 read a given -complement_tol_factor as a chosen window: fixed, not measured (auto by unit)
+    return "" if same(tol, "0.02") and same(k, "0.5") else "%sDa" % tol
 
 
 def apply(rows, xml):
@@ -122,12 +140,14 @@ def apply(rows, xml):
                     return ""
                 new = app[8:]
                 replaced.add(new)
-                return tag.replace('name="%s"' % name, 'name="%s"' % new, 1)
+                return tag.replace('name="%s"' % name, 'name="%s" data-replacing="1"' % new, 1)
             if app.startswith("rename:"):
                 if value_now is not None and same(value_now, old_default):
                     return ""
                 if not is_item and "<LISTITEM" not in tag:
                     return ""  # an empty list: the default
+                if saved.get(app[7:]):
+                    return ""  # the new name holds a value (1.20: -recon_fasta won over -recon_proteome)
                 return tag.replace('name="%s"' % name, 'name="%s"' % app[7:], 1)
             if app.startswith("set:"):
                 new, v = app[4:].split("=", 1)
@@ -142,7 +162,7 @@ def apply(rows, xml):
                 except (TypeError, ValueError):
                     f = 0.0
                 if f > 0 and saved.get("subsample_spectra", "0") in ("", "0"):
-                    extra.append(item(app[8:], "%g%%" % (100 * f)))
+                    extra.append(item(app[8:], percent_text(value_now)))
                 return ""
             if app.startswith("append:"):
                 new, it = app[7:].split("=", 1)
@@ -162,14 +182,13 @@ def apply(rows, xml):
         return tag
 
     out = pattern.sub(lambda m: repl(m.group(0), m.group(1) or m.group(2)), xml)
-    # a replace: rule's target: keep the first item of that name (the replacing one) only if it came later
+    # a replace: rule's target: the replacing item (marked) wins over any other item of that name, in any order
     for new in replaced:
         items = list(re.finditer(r'<ITEMLIST name="%s"[^>]*>.*?</ITEMLIST>|<ITEM name="%s"[^>]*/>' % (new, new), out, re.S))
-        if len(items) > 1:
-            keep = items[-1] if 'LISTITEM' in items[-1].group(0) else items[0]
-            for it in reversed(items):
-                if it is not keep:
-                    out = out[:it.start()] + out[it.end():]
+        for it in reversed(items):
+            if 'data-replacing="1"' not in it.group(0):
+                out = out[:it.start()] + out[it.end():]
+        out = out.replace(' data-replacing="1"', '')
     extra += [itemlist(n, v) for n, v in appended.items()]
     if extra:
         # in FASTag's instance section, before its -in item

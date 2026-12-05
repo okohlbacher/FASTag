@@ -34,7 +34,7 @@ namespace FASTag::Cli
 
   namespace Detail
   {
-    /// A finite positive number filling all of @p s; false otherwise.
+    /// A finite number of at least 1e-9 (the floor of the 1.20 options) filling all of @p s; false otherwise.
     inline bool positive(std::string_view s, double& v)
     {
       if (s.empty() || s.size() > 64) return false;
@@ -43,7 +43,18 @@ namespace FASTag::Cli
       char* end = nullptr;
       errno = 0;
       v = std::strtod(t.c_str(), &end);
-      return errno == 0 && end == t.c_str() + t.size() && std::isfinite(v) && v > 0.0;
+      return errno == 0 && end == t.c_str() + t.size() && std::isfinite(v) && v >= 1e-9;
+    }
+
+    /// The decimal @p n (digits, at most one '.') divided by 100 as text: "12.5" -> "0.125", "10" -> "0.10".
+    /// Reading that text gives exactly the double the same share read as a fraction gives (1.20's
+    /// -subsample_fraction), which N / 100 in floating point does not always.
+    inline std::string percentToFraction(std::string_view n)
+    {
+      std::string ip(n.substr(0, n.find('.')));
+      const std::string fp(n.find('.') == std::string_view::npos ? std::string_view() : n.substr(n.find('.') + 1));
+      while (ip.size() < 2) ip.insert(ip.begin(), '0');
+      return ip.substr(0, ip.size() - 2) + "." + ip.substr(ip.size() - 2) + fp;
     }
   }
 
@@ -96,26 +107,35 @@ namespace FASTag::Cli
 
   /**
     @brief Parses a -subsample value.
-    @param[in] s "" or "0" (every spectrum), "<n>" (a whole number of spectra, at least 1) or "<N>%"
-      (0 < N <= 100; "100%" is every spectrum)
+    @param[in] s "", "0" or "00" (every spectrum), "<n>" (a whole number of spectra, 1 to 2147483647, an
+      optional leading '+') or "<N>%" (N a plain decimal, 0 < N <= 100; "100%" is every spectrum)
     @param[out] out the selection
     @return false (out unchanged) for anything else
   */
   inline bool parseSubsample(std::string_view s, Subsample& out)
   {
     Subsample r;
-    if (s.empty() || s == "0") { out = r; return true; }
-    if (s.back() == '%')
+    if (!s.empty() && s.back() == '%')
     {
-      double n = 0.0;
-      if (!Detail::positive(s.substr(0, s.size() - 1), n) || n > 100.0) return false;
-      r.fraction = n / 100.0;
+      const std::string_view n = s.substr(0, s.size() - 1);
+      if (n.empty() || n.size() > 40 || n.find_first_not_of("0123456789.") != std::string_view::npos ||
+          n.find('.') != n.rfind('.') || n.front() == '.' || n.back() == '.')
+        return false;
+      const std::string f = Detail::percentToFraction(n);
+      char* end = nullptr;
+      const double v = std::strtod(f.c_str(), &end);
+      if (end != f.c_str() + f.size() || !(v > 0.0) || v > 1.0) return false;
+      r.fraction = v;
       out = r;
       return true;
     }
-    if (s.find_first_not_of("0123456789") != std::string_view::npos || s.size() > 18) return false;
-    r.count = static_cast<std::size_t>(std::strtoull(std::string(s).c_str(), nullptr, 10));
-    if (r.count == 0) return false;
+    std::string_view d = s;
+    if (!d.empty() && d.front() == '+') d.remove_prefix(1);
+    if (d.empty() && s.empty()) { out = r; return true; }
+    if (d.empty() || d.size() > 10 || d.find_first_not_of("0123456789") != std::string_view::npos) return false;
+    const unsigned long long c = std::strtoull(std::string(d).c_str(), nullptr, 10);
+    if (c > 2147483647ULL) return false;  // the int range of 1.20's -subsample_spectra
+    r.count = static_cast<std::size_t>(c);  // 0 = every spectrum
     out = r;
     return true;
   }

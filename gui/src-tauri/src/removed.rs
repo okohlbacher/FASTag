@@ -249,10 +249,40 @@ fn holds_value(rec: &Map<String, Value>, name: &str) -> bool {
     !t.is_empty() && !at_old_default(&t, DEFAULTS.get(name).map(|d| d.0.as_str()).unwrap_or(""))
 }
 
-/// A share as a percentage: 0.1 -> "10%" (to 6 decimals, as removedOptions.ts).
-fn percent_text(f: f64) -> String {
-    let x: f64 = format!("{:.6}", f * 100.0).parse().unwrap_or(0.0);
-    format!("{x}%")
+/// A share as a percentage, by moving the decimal point of its text two places (as removedOptions.ts
+/// percentText; the CLI moves it back the same way, so the run reads exactly the double 1.20 read):
+/// "0.1" -> "10%", "1.0e-05" -> "0.001%"; None for no plain or exponent decimal.
+fn percent_text(t: &str) -> Option<String> {
+    let t = t.trim().trim_start_matches('+');
+    let (mant, exp) = match t.find(['e', 'E']) {
+        Some(i) => (&t[..i], t[i + 1..].parse::<i64>().ok()?),
+        None => (t, 0),
+    };
+    let (ip, fp) = match mant.find('.') {
+        Some(i) => (&mant[..i], &mant[i + 1..]),
+        None => (mant, ""),
+    };
+    if (ip.is_empty() && fp.is_empty()) || !ip.chars().chain(fp.chars()).all(|c| c.is_ascii_digit()) {
+        return None;
+    }
+    let digits = format!("{ip}{fp}");
+    let point = ip.len() as i64 + exp + 2;
+    let mut s = if point <= 0 {
+        format!("0.{}{}", "0".repeat((-point) as usize), digits)
+    } else if point as usize >= digits.len() {
+        format!("{}{}", digits, "0".repeat(point as usize - digits.len()))
+    } else {
+        format!("{}.{}", &digits[..point as usize], &digits[point as usize..])
+    };
+    let lead = s.len() - s.trim_start_matches('0').len();
+    if lead > 0 {
+        let keep = if s[lead..].starts_with('.') || s[lead..].is_empty() { lead - 1 } else { lead };
+        s = s[keep..].to_string();
+    }
+    if s.contains('.') {
+        s = s.trim_end_matches('0').trim_end_matches('.').to_string();
+    }
+    Some(format!("{s}%"))
 }
 
 /// @p out with @p item added to its list @p to, in the order of the list's
@@ -279,7 +309,11 @@ fn complement_window(params: &Map<String, Value>, out: &mut Map<String, Value>, 
     let (w, by): (String, &[&str]) = match unit.as_str() {
         "auto" => (if at { "auto".into() } else { format!("auto:{tol}Da") }, &["complement_tolerance_unit", "complement_tolerance"]),
         "fragment" => (format!("{}fragment", get("complement_tol_factor", "0.5")), &["complement_tolerance_unit", "complement_tol_factor"]),
-        _ => (if at { String::new() } else { format!("{tol}Da") }, &["complement_tolerance"]),
+        // 1.20 read a given -complement_tol_factor as a chosen window: fixed, not measured (auto by unit).
+        _ => (
+            if at && at_old_default(&get("complement_tol_factor", "0.5"), "0.5") { String::new() } else { format!("{tol}Da") },
+            &["complement_tolerance", "complement_tol_factor"],
+        ),
     };
     if w.is_empty() || holds_value(params, "complement_window") {
         return;
@@ -393,10 +427,11 @@ pub(crate) fn map_removed(params: &Map<String, Value>, from: Option<&str>, rows:
         let c = &mut changes[i];
         let f = c.value.parse::<f64>().unwrap_or(f64::NAN);
         let share = f > 0.0 && f <= 1.0;
+        let Some(p) = percent_text(&c.value) else { continue };
         if !c.reported || !share || holds_value(&out, &to) {
             continue;
         }
-        let v = Value::String(percent_text(f));
+        let v = Value::String(p);
         out.insert(to.clone(), v.clone());
         c.kind = Kind::Set;
         c.to = Some(to);
@@ -671,6 +706,8 @@ mod tests {
         let default = json!({ "complement_tolerance_unit": "Da", "complement_tolerance": "0.02", "complement_tol_factor": "0.5" });
         assert_eq!(mapped(default.clone()), json!({}));
         assert_eq!(line(default), "");
+        // A factor given under unit Da made 1.20 keep the fixed window (no auto by unit).
+        assert_eq!(mapped(json!({ "complement_tol_factor": "2" })), json!({ "complement_window": "0.02Da" }));
         // A window that is set stays.
         let mut set = fragment.clone();
         set["complement_window"] = json!("0.01Da");
@@ -717,5 +754,16 @@ mod tests {
         assert_eq!(mapped(json!({ "shortlist_gapped": false, "shortlist_defaults": "recipe" })), json!({}));
         assert_eq!(line(json!({ "shortlist_gapped": false, "shortlist_defaults": "recipe" })), "");
         assert_eq!(mapped(json!({ "shortlist_gapped": "off" })), json!({ "shortlist_gapped": "off" }));
+    }
+
+    #[test]
+    fn a_share_moves_its_decimal_point_and_keeps_every_digit() {
+        assert_eq!(percent_text("0.1").as_deref(), Some("10%"));
+        assert_eq!(percent_text("0.123456789").as_deref(), Some("12.3456789%"));
+        assert_eq!(percent_text("0.000000001").as_deref(), Some("0.0000001%"));
+        assert_eq!(percent_text("1").as_deref(), Some("100%"));
+        assert_eq!(percent_text("1.0e-05").as_deref(), Some("0.001%"));
+        assert_eq!(percent_text("0.25").as_deref(), Some("25%"));
+        assert_eq!(percent_text("x"), None);
     }
 }

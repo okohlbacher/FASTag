@@ -175,7 +175,20 @@ function holdsValue(rec: Record<string, unknown>, name: string): boolean {
 
 /// A share as -subsample takes it: 0.1 -> "10%" (to 6 decimals, as
 /// removed.rs); a token, without the space the app's text puts before %.
-export const percentText = (f: number): string => `${Number((f * 100).toFixed(6))}${SHARE_SIGN}`
+/// A share as a percentage, by moving the decimal point of its text two places: "0.1" -> "10%",
+/// "0.123456789" -> "12.3456789%", "1.0e-05" -> "0.001%". The CLI moves it back the same way
+/// (src/CliValues.h percentToFraction), so the run reads exactly the double 1.20 read; N / 100 in
+/// floating point would not always give it. '' when @p t is no plain or exponent decimal.
+export function percentText(t: string): string {
+  const m = /^\+?(\d*)(?:\.(\d*))?(?:[eE]([+-]?\d+))?$/.exec(t.trim())
+  if (!m || (m[1] === '' && (m[2] ?? '') === '')) return ''
+  const digits = m[1] + (m[2] ?? '')
+  const point = m[1].length + Number(m[3] ?? 0) + 2
+  let s = point <= 0 ? '0.' + '0'.repeat(-point) + digits : point >= digits.length ? digits + '0'.repeat(point - digits.length) : digits.slice(0, point) + '.' + digits.slice(point)
+  s = s.replace(/^0+(?=\d)/, '')
+  if (s.includes('.')) s = s.replace(/0+$/, '').replace(/\.$/, '')
+  return s + SHARE_SIGN
+}
 const SHARE_SIGN = '%'
 
 /// @p out with @p item added to its list @p to, in the order of the list's
@@ -190,7 +203,8 @@ function appendItem(out: Record<string, unknown>, to: string, item: string): voi
 
 /// -complement_window from the 1.20 options -complement_tolerance (0.02),
 /// -complement_tol_factor (0.5) and -complement_tolerance_unit (Da): auto
-/// (auto:<x>Da off 0.02), <k>fragment, or <x>Da (empty at 0.02). The key
+/// (auto:<x>Da off 0.02), <k>fragment, or <x>Da (empty at 0.02 unless a
+/// factor other than 0.5 was given, which 1.20 read as a fixed window). The key
 /// that decides it is named in the line; its value folds in silently.
 function complementWindow(values: Record<string, unknown>, out: Record<string, unknown>, cs: RemovedChange[]): void {
   const get = (n: string, d: string): string => (n in values ? valueText(values[n]) || d : d)
@@ -198,14 +212,17 @@ function complementWindow(values: Record<string, unknown>, out: Record<string, u
   const tol = get('complement_tolerance', '0.02')
   const at = atOldDefault(tol, '0.02')
   let w = ''
-  let by: string[] = ['complement_tolerance']
+  let by: string[] = ['complement_tolerance', 'complement_tol_factor']
   if (unit === 'auto') {
     w = at ? 'auto' : `auto:${tol}Da`
     by = ['complement_tolerance_unit', 'complement_tolerance']
   } else if (unit === 'fragment') {
     w = `${get('complement_tol_factor', '0.5')}fragment`
     by = ['complement_tolerance_unit', 'complement_tol_factor']
-  } else if (!at) w = `${tol}Da`
+  } else if (!at || !atOldDefault(get('complement_tol_factor', '0.5'), '0.5')) {
+    // 1.20 read a given -complement_tol_factor as a chosen window: fixed, not measured (auto by unit).
+    w = `${tol}Da`
+  }
   if (w === '' || holdsValue(values, 'complement_window')) return
   out.complement_window = w
   let first = true
@@ -301,8 +318,9 @@ export function mapRemoved<T = ParamValue>(
   }
   for (const [c, to] of percents) {
     const f = Number(c.value)
-    if (!c.reported || !(f > 0 && f <= 1) || holdsValue(out, to)) continue
-    out[to] = percentText(f)
+    const p = percentText(c.value)
+    if (!c.reported || !(f > 0 && f <= 1) || !p || holdsValue(out, to)) continue
+    out[to] = p
     Object.assign(c, { kind: 'set', to, toValue: out[to] })
   }
   if (custom.length) complementWindow(values, out, custom)

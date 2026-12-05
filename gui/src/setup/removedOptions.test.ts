@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 import manifest from '../params.generated.json'
-import { REMOVED, mapRemoved, olderThan, parseRule, removedSummary, type RemovedRow } from './removedOptions'
+import { percentText, REMOVED, mapRemoved, olderThan, parseRule, removedSummary, type RemovedRow } from './removedOptions'
 
 const row = (name: string, value: string, app: string): RemovedRow => ({ name, value, replacement: '', removedIn: '1.21', reason: 'test', app })
 const NAMES = new Set((manifest.params as { name: string }[]).map((p) => p.name))
@@ -147,6 +147,8 @@ describe('removed options', () => {
     expect(line({ complement_tolerance_unit: 'Da', complement_tolerance: '0.05' })).toBe('Settings from an older FASTag: -complement_tolerance is now -complement_window 0.05Da.')
     expect(w({ complement_tolerance_unit: 'Da', complement_tolerance: '0.02', complement_tol_factor: '0.5' }).values).toEqual({})
     expect(line({ complement_tolerance_unit: 'Da', complement_tolerance: '0.02', complement_tol_factor: '0.5' })).toBe('')
+    // A factor given under unit Da made 1.20 keep the fixed window (no auto by unit).
+    expect(w({ complement_tol_factor: '2' }).values).toEqual({ complement_window: '0.02Da' })
     // A window that is set stays.
     expect(w({ ...fragment, complement_window: '0.01Da' }).values).toEqual({ complement_window: '0.01Da' })
     expect(line({ ...fragment, complement_window: '0.01Da' })).toBe('Settings from an older FASTag: dropped (removed in 1.21): -complement_tol_factor, -complement_tolerance_unit.')
@@ -188,5 +190,15 @@ describe('removed options', () => {
     expect(line({ shortlist_gapped: false, shortlist_defaults: 'recipe' })).toBe('')
     // A value of 1.21 is no row.
     expect(mapRemoved({ shortlist_gapped: 'off' })).toEqual({ values: { shortlist_gapped: 'off' }, changes: [] })
+  })
+
+  it('a share moves its decimal point and keeps every digit (the CLI moves it back exactly)', () => {
+    const pct = (t: string) => percentText(t).replace(/[^0-9.]/g, '')
+    expect(pct('0.1')).toBe('10')
+    expect(pct('0.123456789')).toBe('12.3456789')
+    expect(pct('0.000000001')).toBe('0.0000001')
+    expect(pct('1')).toBe('100')
+    expect(pct('1.0e-05')).toBe('0.001')
+    expect(percentText('x')).toBe('')
   })
 })

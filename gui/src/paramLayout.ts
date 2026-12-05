@@ -650,16 +650,19 @@ export function invalidBecause(spec: ParamSpec, value: unknown): string | null {
   return null
 }
 
-// A number above 0 as the CLI reads one (CliValues.h positive).
-const POSITIVE = (s: string): boolean => /^[0-9.eE+-]{1,64}$/.test(s) && DECIMAL.test(s) && Number.isFinite(Number(s)) && Number(s) > 0
+// A number of at least 1e-9 as the CLI reads one (CliValues.h positive).
+const POSITIVE = (s: string): boolean => /^[0-9.eE+-]{1,64}$/.test(s) && DECIMAL.test(s) && Number.isFinite(Number(s)) && Number(s) >= 1e-9
 
 /// The string options whose value has a form of its own (CliValues.h): why
 /// the CLI would refuse @p s, or null.
 const FORMATS: Record<string, (s: string) => string | null> = {
-  // "" or 0 (all), a count, or a share N% with 0 < N <= 100.
+  // "" or 0 (all), a count up to 2147483647, or a share N% (N a plain decimal, 0 < N <= 100).
   subsample: (s) => {
-    if (s.endsWith('%')) return POSITIVE(s.slice(0, -1)) && Number(s.slice(0, -1)) <= 100 ? null : 'a share above 0 and at most 100 %'
-    return /^\d{1,18}$/.test(s) ? null : 'a number of spectra (5000) or a share (10 %)'
+    if (s.endsWith('%')) {
+      const n = s.slice(0, -1)
+      return /^\d+(\.\d+)?$/.test(n) && n.length <= 40 && Number(n) > 0 && Number(n) <= 100 ? null : 'a share above 0 and at most 100 %'
+    }
+    return /^\+?\d{1,10}$/.test(s) && Number(s) <= 2147483647 ? null : 'a number of spectra (5000) or a share (10 %)'
   },
   // auto, auto:<x>Da, <x>Da or <k>fragment, each number above 0.
   complement_window: (s) => {

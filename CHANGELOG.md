@@ -55,7 +55,12 @@ section lists. Default output is unchanged, in the CLI and in every app workflow
   `-complement_window`), the flags `-terminus`, `-proforma` and `-res_conf` (use `-columns terminus proforma
   res_conf`), `-recon_proteome` (use `-recon_fasta human|mouse|yeast|ecoli`). The `-out_spectra` mzML still lists the
   frozen `tag_length`, `tag_lengths`, `subsample_spectra`, `subsample_fraction`, `proforma` and `res_conf` with the
-  values the 1.20 spelling of the same run wrote.
+  values the 1.20 spelling of the same run wrote, and a merged option outside that list is listed under its 1.20 names
+  and values, in 1.20's order (`-complement_window 2fragment` as `complement_tolerance_unit` `fragment` and
+  `complement_tol_factor` `2`, `-columns terminus` as `terminus` `true`, `-recon_fasta human` as `recon_proteome`
+  `human`): the mzML of a run equals that of its 1.20 spelling byte for byte. A share given as `-subsample
+  N%` is read by moving the decimal point (`12.5%` reads as `0.125`), so it selects exactly the spectra
+  `-subsample_fraction 0.125` selected.
 
 - The report switches `-glyco`, `-species` and `-census` (owner decision Q13): an output path switches its report on,
   `auto` being the path derived from `-out` (`-glyco_out auto` was `-glyco`). A 1.20 path given without its flag was
