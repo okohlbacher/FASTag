@@ -783,7 +783,11 @@ const FORMATS: Record<string, (s: string) => string | null> = {
   subsample: (s) => {
     if (s.endsWith('%')) {
       const n = s.slice(0, -1)
-      return /^\d+(\.\d+)?$/.test(n) && n.length <= 40 && Number(n) > 0 && Number(n) <= 100 ? null : 'a share above 0 and at most 100 %'
+      // The CLI moves the decimal point as text (CliValues.h percentToFraction) and reads that: so does this.
+      const [ip, fp = ''] = n.split('.')
+      const whole = ip.padStart(2, '0')
+      const f = Number(`${whole.slice(0, -2)}.${whole.slice(-2)}${fp}`)
+      return /^\d+(\.\d+)?$/.test(n) && n.length <= 40 && f > 0 && f <= 1 ? null : 'a share above 0 and at most 100 %'
     }
     return /^\+?\d{1,10}$/.test(s) && Number(s) <= 2147483647 ? null : 'a number of spectra (5000) or a share (10 %)'
   },
