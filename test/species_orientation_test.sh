@@ -273,10 +273,10 @@ done < <(grep '^decoy' "$TMP/decoy.recount")
 [ "$n_dec" -ge 4 ] && [ "$n_nz" -gt 0 ] && [ "$n_diff" -gt 0 ] \
   || fail "decoy check vacuous ($n_dec rows compared, $n_nz genera with decoy hits, $n_diff differ between the rules)"
 
-# ---- -species keeps the extension of 1.19.0 (#151, 1.20.0) ----------------------------
+# ---- -extension_da_stop with -species (#151, 1.20.0) ------------------------------------
 # The ITMS fixture at the default tolerance (0.5 Da by analyzer) with the app's Species settings (-extension 2):
-# -extension_da_stop's default would end nearly every extension before the index's k = 7 and leave the report
-# empty. Without the option the run equals -extension_da_stop off; an explicit on still acts.
+# the default (off) is 1.19.0's extension and finds species; an explicit on acts (it ends most extensions before
+# the index's k = 7, which emptied the report in the 1.20.0 candidate while on was the default).
 SP=(-in "$IN" -species "${TAX[@]}" -extension 2 -threads 2)
 run spdef "${SP[@]}" || { cat "$TMP/spdef.log" >&2; fail "-species -extension 2"; }
 run spoff "${SP[@]}" -extension_da_stop off || { cat "$TMP/spoff.log" >&2; fail "-species -extension_da_stop off"; }

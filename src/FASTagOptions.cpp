@@ -102,12 +102,12 @@ void TOPPFASTag::registerOptionsAndFlags_()
   // Unbounded, --extension 1073741824 overflows and aborts with std::length_error.
   setMaxInt_("extension", (FASTag::MAX_FILTER_LEN - 1) / 2);
   registerStringOption_("extension_da_stop", "<on|off>", FASTag::Cli::EXTENSION_DA_STOP,
-                        "With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a "
-                        "tag at a step that more than one residue mass fits within the tolerance (each residue "
-                        "reaching its nearest peak), or whose peak has no complementary ion. off appends the "
-                        "closest fit, as 1.19.0 and earlier, which at 0.5 Da mostly appends wrong residues; ppm "
-                        "MS2 are not affected. A shortlist run with the recipe defaults and -species "
-                        "keep off unless this option is given", false, true);
+                        "Opt-in. With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop "
+                        "extending a tag at a step that more than one residue mass fits within the tolerance (each "
+                        "residue reaching its nearest peak), or whose peak has no complementary ion. off (the "
+                        "default) appends the closest fit, as 1.19.0 and earlier, which at 0.5 Da often appends "
+                        "wrong residues; ppm MS2 are not affected. A default change awaits a preregistered "
+                        "held-out test", false, true);
   setValidStrings_("extension_da_stop", ListUtils::create<std::string>("on,off"));
   registerIntOption_("gaps", "<n>", FASTag::Cli::GAPS,
                      "Allow a tag to cross one missing peak, spelling the two "

@@ -652,8 +652,8 @@
     {
       "name": "extension_da_stop",
       "type": "string",
-      "default": "on",
-      "description": "With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a tag at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. off appends the closest fit, as 1.19.0 and earlier, which at 0.5 Da mostly appends wrong residues; ppm MS2 are not affected. A shortlist run with the recipe defaults and -species keep off unless this option is given",
+      "default": "off",
+      "description": "Opt-in. With -extension, for MS2 tagged at a Da fragment tolerance (ion trap): stop extending a tag at a step that more than one residue mass fits within the tolerance (each residue reaching its nearest peak), or whose peak has no complementary ion. off (the default) appends the closest fit, as 1.19.0 and earlier, which at 0.5 Da often appends wrong residues; ppm MS2 are not affected. A default change awaits a preregistered held-out test",
       "required": false,
       "toppAdvanced": true,
       "choices": [
