@@ -258,13 +258,12 @@ class TOPPFASTag : public OpenMS::TOPPBase
   bool censusOn_() const { return !rawOption_("census_out").empty() || !rawOption_("census_summary_out").empty(); }
 
   /// 1.21 (C6): the shipped proteome -recon_fasta names (human, mouse, yeast,
-  /// ecoli; read as a name only when no file of that name exists), or "".
-  std::string reconShipped_() const
-  {
-    const std::string v = getParam_().getValue("recon_fasta").toString();
-    if ((v == "human" || v == "mouse" || v == "yeast" || v == "ecoli") && !std::filesystem::exists(v)) return v;
-    return std::string();
-  }
+  /// ecoli), or "". A file of that name in the working directory is refused
+  /// as ambiguous before any work (main_); ./human names the file.
+  /// Decided once, at the start of main_ (recon_shipped_): an output the run
+  /// writes may be named like a proteome and must not change the answer.
+  std::string reconShipped_() const { return recon_shipped_; }
+  std::string recon_shipped_;
 
   /// -recon_fasta as a FASTA file: "" when it names a shipped proteome.
   std::string reconFasta_() const

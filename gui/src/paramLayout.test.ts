@@ -90,10 +90,11 @@ describe('dependencies', () => {
   // 1.21: the merged options' values, as the CLI parses them (CliValues.h).
   it('checks -subsample and -complement_window as the CLI reads them', () => {
     const bad = (name: string, v: string): string | null => invalidBecause(PARAM_BY_NAME.get(name)!, v)
-    for (const ok of ['', '0', '5000', '10%', '0.5%', '100%']) expect(bad('subsample', ok), ok).toBeNull()
-    for (const no of ['0%', '101%', '-5', '1.5', 'ten', '%']) expect(bad('subsample', no), no).not.toBeNull()
-    for (const ok of ['', 'auto', 'auto:0.03Da', '0.02Da', '0.5fragment']) expect(bad('complement_window', ok), ok).toBeNull()
-    for (const no of ['Da', '0Da', 'auto:', 'auto:0.03', '0.02', '-1fragment', 'fragment']) expect(bad('complement_window', no), no).not.toBeNull()
+    // As the CLI: "+n", "00", the int range, the decimal point moved as text (100.00000000000001% reads as 1).
+    for (const ok of ['', '0', '00', '+5', '5000', '2147483647', '10%', '0.5%', '100%', '100.00000000000001%']) expect(bad('subsample', ok), ok).toBeNull()
+    for (const no of ['0%', '101%', '-5', '1.5', 'ten', '%', '2147483648', '1e2%']) expect(bad('subsample', no), no).not.toBeNull()
+    for (const ok of ['', 'auto', 'auto:0.03Da', '0.02Da', '0.5fragment', '1e-9Da']) expect(bad('complement_window', ok), ok).toBeNull()
+    for (const no of ['Da', '0Da', 'auto:', 'auto:0.03', '0.02', '-1fragment', 'fragment', '1e-12Da']) expect(bad('complement_window', no), no).not.toBeNull()
     // A list of choices: only its choices.
     expect(invalidBecause(PARAM_BY_NAME.get('columns')!, ['res_conf', 'terminus'])).toBeNull()
     expect(invalidBecause(PARAM_BY_NAME.get('columns')!, ['res_conf', 'nope'])).toMatch(/^nope: not one of/)

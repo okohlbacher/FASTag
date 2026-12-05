@@ -161,7 +161,9 @@ def apply(rows, xml):
                     f = float(value_now)
                 except (TypeError, ValueError):
                     f = 0.0
-                if f > 0 and saved.get("subsample_spectra", "0") in ("", "0"):
+                # a share in (0, 1] when no count is given (a count of 0, 00 or +0 is none: 1.20's count won)
+                count = saved.get("subsample_spectra", "0")
+                if 0 < f <= 1 and (count == "" or same(count, "0")):
                     extra.append(item(app[8:], percent_text(value_now)))
                 return ""
             if app.startswith("append:"):
@@ -185,8 +187,11 @@ def apply(rows, xml):
     # a replace: rule's target: the replacing item (marked) wins over any other item of that name, in any order
     for new in replaced:
         items = list(re.finditer(r'<ITEMLIST name="%s"[^>]*>.*?</ITEMLIST>|<ITEM name="%s"[^>]*/>' % (new, new), out, re.S))
+        marked = [it for it in items if 'data-replacing="1"' in it.group(0)]
+        same_node = lambda a, b: re.search(r"</?NODE\b", out[min(a.end(), b.end()):max(a.start(), b.start())]) is None
         for it in reversed(items):
-            if 'data-replacing="1"' not in it.group(0):
+            # only in the section the replacing item is in (another instance keeps its own)
+            if it not in marked and any(same_node(it, m) for m in marked):
                 out = out[:it.start()] + out[it.end():]
         out = out.replace(' data-replacing="1"', '')
     extra += [itemlist(n, v) for n, v in appended.items()]

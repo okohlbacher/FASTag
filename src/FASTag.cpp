@@ -482,6 +482,19 @@ TOPPFASTag::ExitCodes TOPPFASTag::main_(int, const char**)
                      << "' is neither a count of spectra (e.g. 5000) nor a share (e.g. 10%, at most 100%)." << std::endl;
     return ILLEGAL_PARAMETERS;
   }
+  // -recon_fasta human|mouse|yeast|ecoli names a shipped proteome; a file of that name in the working directory
+  // would make the value mean two things, so it is refused rather than one of them chosen silently.
+  if (const std::string v = getParam_().getValue("recon_fasta").toString();
+      v == "human" || v == "mouse" || v == "yeast" || v == "ecoli")
+  {
+    if (std::filesystem::exists(v))
+    {
+      OPENMS_LOG_ERROR << "-recon_fasta " << v << " is ambiguous: " << v << " is a shipped proteome and a file of that "
+                       << "name is in the working directory. Give ./" << v << " for the file, or rename it." << std::endl;
+      return ILLEGAL_PARAMETERS;
+    }
+    recon_shipped_ = v;
+  }
   const bool probe_mode = !getFlag_("stream") && !getStringOption_("probe_input").empty();
   // 1.18 -qc_read: a GUI mode like -probe_input (TSV rows on the sealed stdout); -qc_merge writes files.
   const bool qc_read_mode = !getFlag_("stream") && !getStringOption_("qc_read").empty();

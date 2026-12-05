@@ -270,6 +270,7 @@ run_case() { # case threads
   case_args "$c" || { rec "$c" "$t" case "ERROR (unknown case)"; return; }
   rm -rf "$d"; mkdir -p "$d/c" "$d/b"
   local extra=() bargs=() re="$CAND_RE" a
+  local BC_RUN_DIR="$d/c"  # where the candidate resolves -recon_fasta <shipped name> (bc_translate)
   if [ "$CAND_ARGS" = auto ]; then
     bc_extra_into extra "${CASE_ARGS[@]}"
     bc_base_into bargs "${CASE_ARGS[@]}" || { rec "$c" "$t" case "ERROR (the baseline cannot take this case's options)"; return; }

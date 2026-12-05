@@ -40,7 +40,8 @@
 #                       lengths, -subsample, -complement_window, -recon_fasta <shipped name>, the report paths
 #                       -glyco_out/-species_out/-census_out/-census_summary_out as switches, -shortlist_gapped
 #                       recipe|on|off, -preset <name> from data/cli/presets.tsv, and -shortlist_defaults plain
-#                       for a shortlist run of a baseline that has the recipe)
+#                       for a shortlist run of a baseline that has the recipe; BC_RUN_DIR: the folder the
+#                       candidate runs in, default .)
 #   bc_read NAME        reads stdin, one word per line, into the array NAME (bash 3.2 has no mapfile)
 #   bc_extra_into NAME ARGS... / bc_base_into NAME ARGS...
 #                       the same into the array NAME; bc_base_into returns 1 when bc_base does
@@ -226,7 +227,10 @@ bc_translate() {
       -recon_fasta)
         v=${1-}; shift
         case $v in
-          human|mouse|yeast|ecoli) bc_lists "$BC_BASE_HELP" recon_proteome && ! [ -e "$v" ] && { out+=(-recon_proteome "$v"); continue; } ;;
+          # The candidate reads a shipped name relative to the folder it runs in (BC_RUN_DIR, default .); a file of
+          # that name there makes it refuse the value as ambiguous (exit 6), so it is left as given and the
+          # comparison fails loudly.
+          human|mouse|yeast|ecoli) bc_lists "$BC_BASE_HELP" recon_proteome && ! [ -e "${BC_RUN_DIR:-.}/$v" ] && { out+=(-recon_proteome "$v"); continue; } ;;
         esac
         out+=("$a" "$v") ;;
       # 1.21 (C1): the path switches its report on ("auto": derived from -out); until 1.20 the flag did.
