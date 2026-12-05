@@ -484,7 +484,8 @@ mod tests {
         let dropped = |names: &str| format!("Settings from an older FASTag: dropped (removed in 1.21): {names}.");
         let cases = [
             ("1.16.10", dropped("-ion_series ax, -label_call_min_tags, -mzpeak_read_memory")),
-            ("1.18.1", dropped("-search_shifts, -shift_max_variable, -species_call explain")),
+            // 1.21 C1: -species (no -species_out) is the species report at its derived path.
+            ("1.18.1", "Settings from an older FASTag: -species is now -species_out auto; dropped (removed in 1.21): -search_shifts, -shift_max_variable, -species_call explain.".to_string()),
             // 1.21 C merges: -tag_lengths 3 4 (at -tag_length 3), -subsample_fraction 0.1,
             // -complement_tolerance_unit fragment, -res_conf, -recon_proteome human.
             ("1.20.0", "Settings from an older FASTag: -recon_proteome renamed to -recon_fasta; -tag_lengths renamed to -tag_length; -complement_tolerance_unit is now -complement_window 0.5fragment; -res_conf is now -columns res_conf; -subsample_fraction is now -subsample 10%; dropped (removed in 1.21): -ion_series_photo and 3 more.".to_string()),

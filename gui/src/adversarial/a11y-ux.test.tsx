@@ -176,7 +176,7 @@ describe('a11y: run feedback in App', () => {
     const mock = installMockBridge()
     await renderApp(mock)
     await openGroup('Species')
-    await click(document.getElementById('p-species')!)
+    await click(document.getElementById('out-species_out')!)
     await openGroup('Species, advanced')
     await act(async () => { fireEvent.change(document.getElementById('p-species_min_len')!, { target: { value: '9' } }) })
     const sec = screen.getAllByRole('button', { expanded: true }).find((b) => b.querySelector('.sec-title')?.textContent === 'Species, advanced')!
@@ -302,7 +302,7 @@ describe('UX: a known-failing species run stays one click away', () => {
     mock.nextPickInput = '/data/a.mzML'
     await click(fileButton())
     await openGroup('Species')
-    await click(document.getElementById('p-species')!)
+    await click(document.getElementById('out-species_out')!)
     expect((screen.getByRole('button', { name: /^Run( on .+)?$/ }) as HTMLButtonElement).disabled).toBe(true)
     // Default tab is Tags: the reason is beside Run, not only in the Species tab.
     await goTo('results')

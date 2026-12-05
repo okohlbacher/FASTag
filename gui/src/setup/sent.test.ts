@@ -4,8 +4,8 @@
 // whether they were given at all (optionGiven_), so an explicit default
 // changes what it does.
 import { describe, expect, it } from 'vitest'
-import { ALWAYS_SENT, PARAM_BY_NAME, RECIPE_FIELDS, cliDefault, fillRecipe, forcedValue, isChanged, recipeNote, recipeOn, sentValues, sentValues as sentValuesFrom, syncRecipe } from '../paramLayout'
-import { TASKS, baseValues, runValues, startValues, taskById } from './tasks'
+import { ALWAYS_SENT, PARAM_BY_NAME, isChanged, sentValues, sentValues as sentValuesFrom } from '../paramLayout'
+import { TASKS, baseValues, presetValues, runValues, startValues, taskById } from './tasks'
 import { applyPreset, presetDiff } from './presetDiff'
 import type { ParamValue } from '../ParamField'
 import { REMOVED } from './removedOptions'
@@ -67,151 +67,65 @@ describe('the parameters a run sends', () => {
     expect([da['fragment_tolerance'], da['fragment_tolerance_unit']]).toEqual(['0.02', 'Da'])
   })
 
-  // 1.20.1 (G5): the app's recipe rule is the CLI's (FASTag.cpp recipe_on):
-  // a run that writes the shortlist, the reduced FASTA or a search-engine
-  // configuration, with trypsin and -shortlist_defaults recipe, any engine.
-  it('holds the shortlist recipe for every engine, as the CLI does (G5)', () => {
-    const base = baseValues('builtin:export-tags')
-    for (const engine of ['sage', 'comet', 'msfragger']) {
-      const v = { ...base, recon_fasta: '/d/h.fasta', shortlist_out: 's.tsv', search_engine: engine }
-      expect(recipeOn(v), engine).toBe(true)
-      expect(cliDefault('shortlist_min_spectra', v), engine).toBe('1')
-      expect(cliDefault('shortlist_max_evalue', v), engine).toBe('10')
-      expect(forcedValue('shortlist_gapped', v)?.value, engine).toBe(true)
-    }
-    // The reduced FASTA or the configuration alone also takes the recipe.
-    expect(recipeOn({ ...base, fasta_out: 'r.fasta' })).toBe(true)
-    expect(recipeOn({ ...base, search_config_out: 'c.json' })).toBe(true)
-    // Not without a shortlist output, not with another protease, not with plain defaults.
-    expect(recipeOn(base)).toBe(false)
-    expect(recipeOn({ ...base, shortlist_out: 's.tsv', shortlist_protease: 'auto' })).toBe(false)
-    expect(recipeOn({ ...base, shortlist_out: 's.tsv', shortlist_defaults: 'plain' })).toBe(false)
-    expect(cliDefault('shortlist_min_spectra', base)).toBe(PARAM_BY_NAME.get('shortlist_min_spectra')?.default)
-  })
-
-  it('says how to live with the forced gapped switch, and no longer names the engine (G5)', () => {
-    const v = { ...baseValues('builtin:db-reduction'), recon_fasta: '/d/h.fasta' }
-    const note = forcedValue('shortlist_gapped', v)?.note ?? ''
-    expect(note).not.toMatch(/engine/i)
-    expect(note).toMatch(/tryptic shortlist/)
-    expect(note).toMatch(/other than Trypsin/)
-    expect(forcedValue('shortlist_gapped', { ...v, shortlist_protease: 'auto' })).toBeNull()
-  })
-
-  // Under the recipe the form shows what runs. An untouched recipe field
-  // shows 10/1/6/2 (syncRecipe) and is not named; an explicit 0.1/0/1 is
-  // the user's and is sent, though it is the manifest default.
-  it('shows the shortlist recipe in untouched fields outside Database reduction, with any engine, and sends an explicit 0.1/0/1', () => {
+  // 1.21 (Q20): the CLI has no implicit shortlist recipe; -preset
+  // db_reduction holds it, and the app sends its values as values.
+  it('a shortlist run outside Database reduction names no shortlist option at its default', () => {
     const base = startValues('builtin:export-tags', '/d/a.tags.tsv')
-    const before = { ...base, recon_fasta: '/d/h.fasta' }
-    for (const engine of ['sage', 'msfragger']) {
-      const v = syncRecipe(before, { ...before, shortlist_out: '/d/a.shortlist.tsv', search_engine: engine }, new Set(), base)
-      expect([v['shortlist_max_evalue'], v['shortlist_min_spectra'], v['recon_min_length'], v['recon_missed_cleavages']], engine).toEqual(['10', '1', '6', '2'])
-      expect(recipeNote('shortlist_max_evalue', v)).toMatch(/^Shortlist recipe default: FASTag uses 10/)
+    for (const engine of ['sage', 'comet', 'msfragger']) {
+      const v = { ...base, recon_fasta: '/d/h.fasta', shortlist_out: '/d/a.shortlist.tsv', search_engine: engine }
       const sent = sentValuesFrom(v, base)
       for (const n of ['shortlist_min_spectra', 'recon_min_length', 'recon_missed_cleavages', 'shortlist_gapped', 'shortlist_max_evalue']) expect(n in sent, `${engine} ${n}`).toBe(false)
-      // The static defaults, entered on purpose: the CLI would use 10/1/6/2.
-      const explicit = sentValuesFrom({ ...v, shortlist_max_evalue: '0.1', shortlist_min_spectra: '2', recon_min_length: '0', recon_missed_cleavages: '1' }, base)
-      expect(explicit).toMatchObject({ shortlist_max_evalue: '0.1', shortlist_min_spectra: '2', recon_min_length: '0', recon_missed_cleavages: '1' })
-      expect(recipeNote('shortlist_max_evalue', { ...v, shortlist_max_evalue: '0.1' })).toMatch(/^Shortlist recipe default is 10; this value is sent instead/)
-      // The recipe off again (another protease): untouched fields go back to
-      // the origin's value, an edited one keeps its own.
-      const off = syncRecipe({ ...v, shortlist_max_evalue: '0.5' }, { ...v, shortlist_max_evalue: '0.5', shortlist_protease: 'auto' }, new Set(['shortlist_max_evalue']), base)
-      expect([off['shortlist_max_evalue'], off['recon_min_length'], off['recon_missed_cleavages']]).toEqual(['0.5', '0', '1'])
-      expect(recipeNote('shortlist_max_evalue', off)).toBeNull()
+      // A value entered goes; gapped placements are a choice of three.
+      expect(sentValuesFrom({ ...v, shortlist_max_evalue: '10', shortlist_gapped: 'on' }, base)).toMatchObject({ shortlist_max_evalue: '10', shortlist_gapped: 'on' })
+      expect(sentValuesFrom({ ...v, shortlist_gapped: 'off' }, base)['shortlist_gapped']).toBe('off')
     }
+    expect(PARAM_BY_NAME.get('shortlist_gapped')?.choices).toEqual(['recipe', 'on', 'off'])
   })
 
-  it('keeps an explicit 0.1 under the shortlist recipe through a saved and loaded preset', () => {
-    const base = baseValues('builtin:export-tags')
-    const shown = syncRecipe(base, { ...base, recon_fasta: '/d/h.fasta', shortlist_out: 'shortlist.tsv', search_config_out: 'search.params', search_engine: 'msfragger' }, new Set(), base)
-    const edited: Record<string, ParamValue> = { ...shown, shortlist_max_evalue: '0.1' }
-    // Saved as useSession commitPreset does: the recipe fields as shown.
-    const diff = presetDiff(base, edited)
-    for (const n of RECIPE_FIELDS) diff[n] = edited[n]
-    const loaded = fillRecipe(applyPreset({ v: 2, base: 'builtin:export-tags', diff }, ''), new Set(Object.keys(diff)))
-    expect(loaded['shortlist_max_evalue']).toBe('0.1')
-    expect(loaded['recon_min_length']).toBe('6')
-    // Loaded, its values are the origin: 0.1 goes; the 6 the preset stores
-    // is the recipe's and the workflow (Generate tags) sets none, so it is
-    // not named (kimi #249: a save and load changed the shortlist header).
-    const sent = sentValuesFrom(loaded, loaded, base)
-    expect(sent['shortlist_max_evalue']).toBe('0.1')
-    expect('recon_min_length' in sent).toBe(false)
-    // A preset saved before the recipe fields were stored ran the recipe:
-    // loaded over the workflow, an untouched field is not named.
-    const old = fillRecipe(applyPreset({ v: 2, base: 'builtin:export-tags', diff: { shortlist_out: 'shortlist.tsv', search_config_out: 'search.params', search_engine: 'msfragger' } }, ''), new Set(['shortlist_out', 'search_config_out', 'search_engine']))
-    expect(old['shortlist_max_evalue']).toBe('10')
-    expect('shortlist_max_evalue' in sentValuesFrom(old, base)).toBe(false)
+  it('Database reduction sends the values of -preset db_reduction with every engine and protease, never -preset', () => {
+    const base = startValues('builtin:db-reduction', '/d/a.tags.tsv')
+    const want = presetValues('db_reduction')
+    expect(want).toMatchObject({ tag_length: ['4'], extension: '6', shortlist_gapped: 'on', shortlist_max_evalue: '100' })
+    for (const engine of ['sage', 'comet', 'msfragger'])
+      for (const protease of ['trypsin', 'auto']) {
+        const sent = sentValuesFrom({ ...base, recon_fasta: '/d/h.fasta', search_engine: engine, shortlist_protease: protease }, base)
+        // Gapped placements count with trypsin only: inert, and not sent, under auto.
+        const { shortlist_gapped: gapped, ...rest } = want
+        expect(sent, `${engine} ${protease}`).toMatchObject(protease === 'trypsin' ? want : rest)
+        expect(sent['shortlist_gapped'], `${engine} ${protease}`).toBe(protease === 'trypsin' ? gapped : undefined)
+        expect('preset' in sent).toBe(false)
+      }
+    // E-value back to 0.1 is the CLI's default: left to it (no implicit recipe).
+    expect('shortlist_max_evalue' in sentValuesFrom({ ...base, shortlist_max_evalue: '0.1' }, base)).toBe(false)
   })
 
   // kimi #249: saving and loading a preset does not change what a run sends.
-  it('a recipe run sends the same before a preset save and after its load (any engine)', () => {
-    for (const engine of ['sage', 'msfragger']) {
-      const base = baseValues('builtin:export-tags')
-      const shown = syncRecipe(base, { ...base, recon_fasta: '/d/h.fasta', shortlist_out: 'shortlist.tsv', search_engine: engine }, new Set(), base)
-      const before = sentValuesFrom(shown, base, base)
-      const diff = presetDiff(base, shown)
-      for (const n of RECIPE_FIELDS) diff[n] = shown[n]
-      const loaded = fillRecipe(applyPreset({ v: 2, base: 'builtin:export-tags', diff }, ''), new Set(Object.keys(diff)))
-      const after = sentValuesFrom(loaded, loaded, baseValues('builtin:export-tags'))
+  it('a shortlist run sends the same before a preset save and after its load', () => {
+    for (const id of ['export-tags', 'db-reduction'] as const) {
+      const base = baseValues(`builtin:${id}`)
+      const v: Record<string, ParamValue> = { ...base, recon_fasta: '/d/h.fasta', shortlist_out: 'shortlist.tsv', search_engine: 'msfragger', shortlist_max_evalue: '0.1' }
+      const before = sentValuesFrom(v, base)
+      const loaded = applyPreset({ v: 2, base: `builtin:${id}`, diff: presetDiff(base, v) }, '')
+      const after = sentValuesFrom(loaded, loaded)
       // A preset stores no input paths (the database is chosen again).
-      expect({ ...after, recon_fasta: '' }, engine).toEqual({ ...before, recon_fasta: '' })
-      for (const n of RECIPE_FIELDS) expect(n in after, `${engine} ${n}`).toBe(false)
+      expect({ ...after, recon_fasta: '' }, id).toEqual({ ...before, recon_fasta: '' })
     }
-    // Over Database reduction the workflow's own recipe values still go.
-    const db = baseValues('builtin:db-reduction')
-    const sentDb = sentValuesFrom(db, { ...db, shortlist_max_evalue: '10' }, db)
-    expect([sentDb['recon_min_length'], sentDb['recon_missed_cleavages'], sentDb['shortlist_gapped']]).toEqual(['6', '2', true])
   })
 
-  // 1.16.4: Database reduction sends E-value 100 (the metaproteome held-out
-  // PASS, Sage); choosing MSFragger shows the CLI's recipe value 10 (its
-  // tested value), and back to Sage the workflow's 100.
-  it('Database reduction: E-value 100, 10 while MSFragger is chosen', () => {
-    const base = startValues('builtin:db-reduction', '/d/a.tags.tsv')
-    expect(base['shortlist_max_evalue']).toBe('100')
-    expect(recipeOn(base)).toBe(true)
-    const msf = syncRecipe(base, { ...base, search_engine: 'msfragger' }, new Set(), base)
-    expect(msf['shortlist_max_evalue']).toBe('10')
-    expect('shortlist_max_evalue' in sentValuesFrom(msf, base)).toBe(false)
-    const sage = syncRecipe(msf, { ...msf, search_engine: 'sage' }, new Set(), base)
-    expect(sage['shortlist_max_evalue']).toBe('100')
-    expect(sentValuesFrom(sage, base)['shortlist_max_evalue']).toBe('100')
-    // Another protease and back keeps the workflow's 100 (G5: the recipe holds for Sage too).
-    const auto = syncRecipe(sage, { ...sage, shortlist_protease: 'auto' }, new Set(), base)
-    const back = syncRecipe(auto, { ...auto, shortlist_protease: 'trypsin' }, new Set(), base)
-    expect(back['shortlist_max_evalue']).toBe('100')
-    // An edited E-value stays through engine changes.
-    const ed = syncRecipe({ ...base, shortlist_max_evalue: '50' }, { ...base, shortlist_max_evalue: '50', search_engine: 'msfragger' }, new Set(['shortlist_max_evalue']), base)
-    expect(ed['shortlist_max_evalue']).toBe('50')
-  })
-
-  it('sends a value that differs from the shortlist recipe, even when it is the static default', () => {
-    const base = startValues('builtin:db-reduction', '/d/a.tags.tsv')
-    const v = { ...base, recon_fasta: '/d/h.fasta', search_engine: 'msfragger' }
-    const sentValues = (x: Record<string, unknown>): Record<string, unknown> => sentValuesFrom(x, base)
-    // The workflow's recipe values go with every engine (1.20.1; with
-    // MSFragger the recipe-equal ones were left to the CLI before).
-    const sent = sentValues(v)
-    expect(sent).toMatchObject({ recon_min_length: '6', recon_missed_cleavages: '2', shortlist_gapped: true, shortlist_min_spectra: '1', shortlist_max_evalue: '100' })
-    // E-value back to 0.1 (the static default): the CLI would use 10.
-    expect(sentValues({ ...v, shortlist_max_evalue: '0.1' })['shortlist_max_evalue']).toBe('0.1')
-    expect(sentValues({ ...v, recon_min_length: '0', recon_missed_cleavages: '1' })).toMatchObject({ recon_min_length: '0', recon_missed_cleavages: '1' })
-    // Gapped placements cannot be turned off under the recipe: shown on, and an off is not sent.
-    expect(forcedValue('shortlist_gapped', { ...v, shortlist_gapped: false })?.value).toBe(true)
-    expect('shortlist_gapped' in sentValues({ ...v, shortlist_gapped: false })).toBe(false)
-    const sage = sentValues({ ...v, search_engine: 'sage' })
-    expect(sage).toMatchObject({ recon_min_length: '6', recon_missed_cleavages: '2', shortlist_max_evalue: '100', shortlist_gapped: true })
-    // With another protease there is no recipe and nothing forced.
-    expect(forcedValue('shortlist_gapped', { ...v, shortlist_protease: 'auto' })).toBeNull()
+  // Owner decision Q20: one table for the CLI's -preset and the workflows.
+  it('each workflow holds its -preset values exactly', () => {
+    for (const t of TASKS) {
+      if (!t.preset) continue
+      const p = presetValues(t.preset)
+      expect(Object.keys(p).length, t.id).toBeGreaterThan(0)
+      for (const [k, v] of Object.entries(p)) expect(t.values[k], `${t.id}: ${k}`).toEqual(v)
+    }
+    expect(TASKS.filter((t) => t.preset).map((t) => t.preset).sort()).toEqual(['characterize', 'db_reduction', 'export_tags', 'mass_shift', 'species'])
   })
 
   // The argv of every built-in workflow at its defaults, and of Database
-  // reduction with each engine and protease as the form reaches them
-  // (syncRecipe), pinned to what 1.20.0 sent: G5 changes no default run.
-  // The one change, Database reduction with MSFragger and trypsin, is pinned
-  // below it: it now names its recipe values as with Sage and Comet.
+  // reduction with each engine and protease, pinned to what 1.20.0 sent:
+  // G5 changes no default run. The changes since are pinned below them.
   const PINNED_1_20_0: Record<string, Record<string, unknown>> = {
     "export-tags": {"fragment_tolerance": "20.0", "fixed_modifications": ["Carbamidomethyl (C)"], "tag_length": "3", "extension": "3", "max_evalue": "20.0", "max_tags": "50", "res_conf": true, "proforma": false, "usi_collection": "", "out_spectra": "", "tag_lengths": [], "gaps": "1", "gap_penalty": "100.0", "diversity": false, "fasta": "", "entrapment_fasta": "", "subsample_fraction": "0.0", "acquisition_check": "refuse", "subsample_spectra": "0", "recon_fasta": "", "recon_out": "", "recon_id_out": "", "delta_out": "", "massgap_out": "", "species": false, "species_out": "", "taxdb": "", "taxonomy_nodes": "", "taxonomy_names": "", "digest_out": "", "label_out": "", "digest_models": "", "glyco": false, "glyco_out": "", "threads": "0", "no_deisotope": false, "max_peaks": "400", "peaks_per_window": "10", "variable_modifications": [], "fragment_tolerance_unit": "ppm"},
     "export-tags@start": {"fragment_tolerance": "20.0", "fixed_modifications": ["Carbamidomethyl (C)"], "tag_length": "3", "extension": "3", "max_evalue": "20.0", "max_tags": "50", "res_conf": true, "proforma": false, "usi_collection": "", "out_spectra": "", "tag_lengths": [], "gaps": "1", "gap_penalty": "100.0", "diversity": false, "fasta": "", "entrapment_fasta": "", "subsample_fraction": "0.0", "acquisition_check": "refuse", "subsample_spectra": "0", "recon_fasta": "", "recon_out": "", "recon_id_out": "", "delta_out": "", "massgap_out": "", "species": false, "species_out": "", "taxdb": "", "taxonomy_nodes": "", "taxonomy_names": "", "digest_out": "", "label_out": "", "digest_models": "", "glyco": false, "glyco_out": "", "threads": "0", "no_deisotope": false, "max_peaks": "400", "peaks_per_window": "10", "variable_modifications": [], "fragment_tolerance_unit": "ppm"},
@@ -247,6 +161,12 @@ describe('the parameters a run sends', () => {
     out['tag_length'] = [String(pin['tag_length'])]
     out['columns'] = pin['res_conf'] === true ? ['res_conf'] : []
     out['subsample'] = ''
+    // C1: an output path switches its report on (auto: the path the CLI
+    // derives from -out); Q12: -shortlist_gapped is recipe, on or off.
+    for (const [flag, opt] of [['species', 'species_out'], ['glyco', 'glyco_out'], ['census', 'census_out']])
+      if (pin[flag] === true && !pin[opt]) out[opt] = 'auto'
+    if (pin['shortlist_gapped'] === true) out['shortlist_gapped'] = 'on'
+    else delete out['shortlist_gapped']
     return out
   }
   // The CLI stops with exit 6 on a removed name or value: no workflow, at
@@ -275,12 +195,14 @@ describe('the parameters a run sends', () => {
     const base = baseValues('builtin:db-reduction')
     for (const engine of ['sage', 'comet', 'msfragger'])
       for (const protease of ['trypsin', 'auto']) {
-        const prev = { ...base, recon_fasta: '/d/h.fasta' }
-        let v = syncRecipe(prev, { ...prev, search_engine: engine }, new Set(), base)
-        v = syncRecipe(v, { ...v, shortlist_protease: protease }, new Set(), base)
+        const v = { ...base, recon_fasta: '/d/h.fasta', search_engine: engine, shortlist_protease: protease }
         const key = `db-reduction(UI)+${engine}+${protease}`
+        // 1.21 (Q20): with MSFragger and trypsin the form showed the CLI's
+        // implicit recipe (E-value 10) and left it to the CLI; there is no
+        // implicit recipe now, so the workflow's preset values go, E-value
+        // 100 as with every other engine (the sanctioned output change).
         const want = of121(engine === 'msfragger' && protease === 'trypsin'
-          ? { ...PINNED_UI_1_20_0[key], recon_min_length: '6', recon_missed_cleavages: '2', shortlist_gapped: true }
+          ? { ...PINNED_UI_1_20_0[key], recon_min_length: '6', recon_missed_cleavages: '2', shortlist_gapped: true, shortlist_max_evalue: '100' }
           : PINNED_UI_1_20_0[key])
         expect(sentValuesFrom(runValues(taskById('db-reduction'), v), base), key).toEqual(want)
       }

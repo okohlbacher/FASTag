@@ -44,7 +44,7 @@ async function readJob(j: Job): Promise<JobData> {
     sp
       ? window.fastag.species(sp).then(
           (r) => {
-            // The run was sent -species; the backend reads a missing, empty
+            // The run wrote the species report; the backend reads a missing, empty
             // or malformed report as none.
             if (!r) unread.species_out = `${NOT_READ}the species report ${sp} was not found or could not be parsed`
             return r

@@ -151,4 +151,42 @@ describe('removed options', () => {
     expect(w({ ...fragment, complement_window: '0.01Da' }).values).toEqual({ complement_window: '0.01Da' })
     expect(line({ ...fragment, complement_window: '0.01Da' })).toBe('Settings from an older FASTag: dropped (removed in 1.21): -complement_tol_factor, -complement_tolerance_unit.')
   })
+
+  // 1.21 C1 and Q12, with the lines removed.rs says too.
+  it('custom:glyco, species, census: an output path switches its report on', () => {
+    const line = (v: Record<string, unknown>): string => removedSummary(mapRemoved(v).changes)
+    expect(mapRemoved({ glyco: true }).values).toEqual({ glyco_out: 'auto' })
+    expect(line({ glyco: true, species: true, census: true })).toBe(
+      'Settings from an older FASTag: -census is now -census_out auto; -glyco is now -glyco_out auto; -species is now -species_out auto.'
+    )
+    // A path that is set switches its report on: nothing changes, nothing is said.
+    expect(mapRemoved({ species: true, species_out: '/d/s.tsv' }).values).toEqual({ species_out: '/d/s.tsv' })
+    expect(line({ species: true, species_out: '/d/s.tsv' })).toBe('')
+    expect(mapRemoved({ census: true, census_summary_out: '/d/c.tsv' }).values).toEqual({ census_summary_out: '/d/c.tsv' })
+    // Off: a path 1.20 ignored is cleared, and said.
+    expect(mapRemoved({ glyco: false, glyco_out: '/d/g.tsv' }).values).toEqual({ glyco_out: '' })
+    // Off over a base that has it on (a preset): the report stays off.
+    expect(mapRemoved({ census: false }).values).toEqual({ census_out: '', census_summary_out: '' })
+    expect(line({ glyco: false, glyco_out: '/d/g.tsv' })).toBe('Settings from an older FASTag: -glyco_out cleared (ignored without -glyco).')
+    expect(line({ census: false, census_out: '/d/c.tsv', census_summary_out: '/d/s.tsv' })).toBe(
+      'Settings from an older FASTag: -census_out, -census_summary_out cleared (ignored without -census).'
+    )
+    expect(line({ glyco: false, glyco_out: '', species: false, species_out: '', census: false })).toBe('')
+    // The species report 1.20 wrote for -taxdb with -species_out keeps its path.
+    expect(mapRemoved({ species: false, species_out: '/d/s.tsv', taxdb: '/d/x.taxdb' }).values).toEqual({ species_out: '/d/s.tsv', taxdb: '/d/x.taxdb' })
+    expect(line({ species: false, species_out: '/d/s.tsv', taxdb: '/d/x.taxdb' })).toBe('')
+    expect(line({ species: false, species_out: '/d/s.tsv' })).toBe('Settings from an older FASTag: -species_out cleared (ignored without -species).')
+  })
+
+  it('shortlist_gapped: a switch of 1.20 is on or the default; -shortlist_defaults goes', () => {
+    const line = (v: Record<string, unknown>): string => removedSummary(mapRemoved(v).changes)
+    expect(mapRemoved({ shortlist_gapped: true, shortlist_defaults: 'plain' }).values).toEqual({ shortlist_gapped: 'on' })
+    expect(line({ shortlist_gapped: true, shortlist_defaults: 'plain' })).toBe(
+      'Settings from an older FASTag: -shortlist_gapped true is now -shortlist_gapped on; dropped (removed in 1.21): -shortlist_defaults.'
+    )
+    expect(mapRemoved({ shortlist_gapped: false, shortlist_defaults: 'recipe' })).toMatchObject({ values: {} })
+    expect(line({ shortlist_gapped: false, shortlist_defaults: 'recipe' })).toBe('')
+    // A value of 1.21 is no row.
+    expect(mapRemoved({ shortlist_gapped: 'off' })).toEqual({ values: { shortlist_gapped: 'off' }, changes: [] })
+  })
 })

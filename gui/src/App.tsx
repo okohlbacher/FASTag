@@ -40,7 +40,7 @@ import { LANDING, runValues, taskById, type Origin, type TaskId } from './setup/
 import PlanFooter from './setup/PlanFooter'
 import { INPUTS, aboutParams, inputParams, taskInputs, type Step } from './setup/inputs'
 import { usePathStatusPending } from './setup/usePathStatus'
-import { PARAM_BY_NAME, SECTION_OF, isInputPath, sentColumn, withColumn } from './paramLayout'
+import { PARAM_BY_NAME, SECTION_OF, isInputPath, reportOn, sentColumn, withColumn } from './paramLayout'
 import type { Tab } from './app/viewStore'
 import type { ParamValue } from './ParamField'
 import RunningPanel from './results/RunningPanel'
@@ -649,7 +649,7 @@ export default function App({ start }: { start?: Origin } = {}): JSX.Element {
   const after = postRunChecks({
     reports: run.reports.list,
     notes: run.shownNotes,
-    species: values['species'] === true,
+    species: reportOn(values, 'species'),
     ionSeries: afterIons,
     ionSeriesHybrid: afterHybrid,
     input: run.results?.input ?? '',

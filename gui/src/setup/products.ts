@@ -1,8 +1,9 @@
 // The products of a run as Outputs & run (step 4) lists them (doc/GUI-WORKFLOWS.md
 // 2.3): one checkbox per report or tags-table column, with the file name it
 // gets beside the tags table. A checkbox is the only control of its report:
-// it sets the path, or the switch, and whatever else that report needs
-// (the wiring rules of 2.3). Pure: the card renders what these say.
+// it sets the path (auto for a report the CLI names itself), and whatever
+// else that report needs (the wiring rules of 2.3). Pure: the card renders
+// what these say.
 
 import type { ParamValue } from '../ParamField'
 import { isActive, longestSeed, PARAM_BY_NAME, reconFastaFile, shippedProteome } from '../paramLayout'
@@ -19,9 +20,12 @@ export interface Product {
   what: string
   /// A column of the tags table, not a file of its own.
   column?: true
-  /// The switch that writes it; its own file name is then optional (the CLI
-  /// puts it beside the tags table).
-  flag?: string
+  /// Checked, it is auto: the CLI puts it beside the tags table, named after
+  /// it (1.21 C1; the switches -species, -glyco and -census until 1.20).
+  auto?: true
+  /// The options any of which turns it on (the census: its table or its
+  /// summary); unchecked, all of them are cleared. Default: its own.
+  by?: string[]
   /// Values set with it (census_sorted_out needs census_score).
   also?: V
   /// Products it is made from: checking it checks them, and they cannot be
@@ -34,6 +38,9 @@ export interface Product {
   follows?: string
 }
 
+/// The options that turn the census on: its table or its summary.
+const CENSUS = ['census_out', 'census_summary_out']
+
 export const PRODUCTS: readonly Product[] = [
   { param: 'out', label: 'Tags table', what: 'Every tag with its spectrum, masses and E-value.' },
   { param: 'usi_collection', label: 'USI column', what: 'Each spectrum as a Universal Spectrum Identifier, with the data set\'s accession (a placeholder until it has one).', column: true },
@@ -45,19 +52,19 @@ export const PRODUCTS: readonly Product[] = [
   { param: 'delta_counts_out', label: 'Mass-shift accounting', what: 'How many spectra reach each step of the survey.', needs: ['delta_out'], db: true, experimental: true },
   { param: 'massgap_out', label: 'Mass-gap report', what: 'Peaks of the mass gaps, explained as Unimod combinations.', needs: ['recon_out'], db: true },
   { param: 'recon_id_out', label: 'Placements as identifications', what: 'The placements as mzTab (shown under Mass shifts) for other tools: candidates, not FDR-controlled. Name the file .idXML or .mzid for those formats.', needs: ['recon_out'], db: true },
-  { param: 'species_out', label: 'Species report', what: 'The taxa the tags point to, ranked.', flag: 'species' },
+  { param: 'species_out', label: 'Species report', what: 'The taxa the tags point to, ranked.', auto: true },
   { param: 'shortlist_out', label: 'Protein shortlist', what: 'Proteins ranked by the spectra placed on them.', db: true },
   { param: 'fasta_out', label: 'Reduced FASTA', what: 'The shortlisted proteins plus your background proteins.', db: true },
   { param: 'search_config_out', label: 'Search-engine configuration', what: 'Settings for Sage, Comet or MSFragger with the reduced FASTA.', db: true },
-  { param: 'census_out', label: 'Identifiability table', what: 'One row per MS/MS spectrum, tagged or not.', flag: 'census' },
-  { param: 'census_summary_out', label: 'Identifiability summary', what: 'The counts of the run, written with the table.', flag: 'census', follows: 'census_out' },
-  // The CLI writes the ranking from the census rows: without -census it
+  { param: 'census_out', label: 'Identifiability table', what: 'One row per MS/MS spectrum, tagged or not.', auto: true, by: CENSUS },
+  { param: 'census_summary_out', label: 'Identifiability summary', what: 'The counts of the run, written with the table.', auto: true, by: CENSUS, follows: 'census_out' },
+  // The CLI writes the ranking from the census rows: without the census it
   // ignores census_sorted_out, so the table is needed (and locked) with it.
-  { param: 'census_sorted_out', label: 'Spectra ranked by identifiability', what: 'The table ordered by the identifiability score (experimental).', needs: ['census_out'], experimental: true, also: { census: true, census_score: true } },
+  { param: 'census_sorted_out', label: 'Spectra ranked by identifiability', what: 'The table ordered by the identifiability score (experimental).', needs: ['census_out'], experimental: true, also: { census_score: true } },
   { param: 'digest_out', label: 'Digest report', what: 'Terminal residues and the protease they fit.' },
   { param: 'label_out', label: 'Label report', what: 'Isobaric and SILAC labels the tags carry.' },
   { param: 'alkylation_out', label: 'Alkylation report', what: 'The reagent that alkylated the cysteines, read off the tags (no database needed).' },
-  { param: 'glyco_out', label: 'Glycopeptide report', what: 'Spectra with oxonium ions.', flag: 'glyco' },
+  { param: 'glyco_out', label: 'Glycopeptide report', what: 'Spectra with oxonium ions.', auto: true },
   { param: 'check_header_out', label: 'Precursor charge check', what: 'Each precursor charge of the file against the MS1 isotope spacing.', also: { check_header_charge: 'warn' }, experimental: true }
 ]
 
@@ -85,21 +92,27 @@ export function renameSearchConfig(values: V, engine: unknown): V {
 
 export const PRODUCT_OF: ReadonlyMap<string, Product> = new Map(PRODUCTS.map((p) => [p.param, p]))
 
-/// The report an option writes or switches on, in words (species: Species
-/// report); undefined for an option that is no product.
+/// The report an option writes or switches on, in words (species_out:
+/// Species report); undefined for an option that is no product.
 export function productLabel(name: string): string | undefined {
-  return (PRODUCT_OF.get(name) ?? PRODUCTS.find((p) => p.flag === name || (p.also && name in p.also)))?.label ?? OLD_PRODUCTS[name]
+  return (PRODUCT_OF.get(name) ?? PRODUCTS.find((p) => p.also && name in p.also))?.label ?? OLD_PRODUCTS[name]
 }
 
-/// Reports of options 1.21 removed, named for a run of an older FASTag.
-const OLD_PRODUCTS: Record<string, string> = { alkylation_tags_out: 'Alkylation from tags' }
+/// Reports of options 1.21 removed, named for a run of an older FASTag
+/// (the switches of 1.20 by the report they wrote).
+const OLD_PRODUCTS: Record<string, string> = {
+  alkylation_tags_out: 'Alkylation from tags',
+  species: 'Species report',
+  glyco: 'Glycopeptide report',
+  census: 'Identifiability table'
+}
 
 const text = (v: unknown): string => (Array.isArray(v) ? '' : typeof v === 'boolean' ? '' : String(v ?? '').trim())
 
 /// The product is on in @p values.
 export function isOn(p: Product, values: V): boolean {
   if (p.param === 'out') return true
-  if (p.flag) return values[p.flag] === true
+  if (p.by) return p.by.some((n) => text(values[n]) !== '')
   if (p.column && PARAM_BY_NAME.get(p.param)?.type === 'bool') return values[p.param] === true
   return text(values[p.param]) !== ''
 }
@@ -116,8 +129,9 @@ export function fileName(p: Product, values: V, tagsOut: string): string {
   const set = text(values[p.param])
   if (set && /[\\/]/.test(set)) return baseName(set)
   const stem = tagsOut ? baseName(tagsOut.endsWith('.tags.tsv') ? tagsOut.slice(0, -'.tags.tsv'.length) : stripExt(tagsOut)) : ''
-  // A report the CLI derives from -out: <out> with its extension replaced.
-  if (p.flag && !set) return tagsOut ? `${baseName(stripExt(tagsOut))}.${outputKind(p.param)}.tsv` : ''
+  // A report the CLI derives from -out (auto, or a census path beside the
+  // other): <out> with its extension replaced.
+  if (p.auto && (set === 'auto' || !set)) return tagsOut ? `${baseName(stripExt(tagsOut))}.${outputKind(p.param)}.tsv` : ''
   const ext = set ? set.slice(stripExt(set).length) : `.${defaultExt(p.param, values['search_engine'])}`
   return stem ? `${stem}.${outputKind(p.param)}${ext || '.tsv'}` : ''
 }
@@ -284,8 +298,11 @@ export function setProduct(p: Product, on: boolean, values: V, tagsOut: string):
     }
     const raised = q.param === 'alkylation_out' ? alkylationExtension(next) : null
     if (raised) next['extension'] = raised
-    if (q.flag) next[q.flag] = true
-    else if (PARAM_BY_NAME.get(q.param)?.type === 'bool') next[q.param] = true
+    // A report the CLI names: auto, unless an option that turns it on holds a path.
+    if (q.auto) {
+      const by = q.by ?? [q.param]
+      if (!by.some((n) => text(next[n]) !== '')) next[by[0]] = 'auto'
+    } else if (PARAM_BY_NAME.get(q.param)?.type === 'bool') next[q.param] = true
     else if (q.param === 'usi_collection' && !text(next[q.param])) next[q.param] = USI_PLACEHOLDER
     else if (!q.column && !text(next[q.param])) {
       const bare = bareName(q, next['search_engine'])
@@ -293,19 +310,16 @@ export function setProduct(p: Product, on: boolean, values: V, tagsOut: string):
     }
   }
   if (on) turnOn(p)
-  else if (p.flag) {
-    next[p.flag] = false
-    // Its file goes with it, or a stale path would still be sent.
-    next[p.param] = ''
-  } else if (PARAM_BY_NAME.get(p.param)?.type === 'bool') next[p.param] = false
+  else if (p.by) for (const n of p.by) next[n] = ''
+  else if (PARAM_BY_NAME.get(p.param)?.type === 'bool') next[p.param] = false
   else next[p.param] = ''
   // Off, it takes back the values it set (database-5: census_score with the
-  // ranking), unless a product still on sets them or switches on by them
-  // (census stays with the table); a value changed since is the user's.
+  // ranking), unless a product still on sets them; a value changed since is
+  // the user's.
   if (!on)
     for (const [k, v] of Object.entries(p.also ?? {})) {
       if (next[k] !== v) continue
-      if (PRODUCTS.some((q) => q !== p && isOn(q, next) && (q.flag === k || (q.also && k in q.also)))) continue
+      if (PRODUCTS.some((q) => q !== p && isOn(q, next) && q.also && k in q.also)) continue
       next[k] = defaultValue(k)
     }
   return next
@@ -353,10 +367,7 @@ export function withoutDatabase(values: V): V {
   const off = waitingForDatabase(values)
   if (!off.length) return values
   const next: V = { ...values }
-  for (const p of off) {
-    if (p.flag) next[p.flag] = false
-    next[p.param] = ''
-  }
+  for (const p of off) for (const n of p.by ?? [p.param]) next[n] = ''
   return next
 }
 

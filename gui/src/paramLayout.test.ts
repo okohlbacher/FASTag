@@ -61,7 +61,7 @@ describe('dependencies', () => {
 
   it('marks a dependent inert while its master is unset', () => {
     expect(inertBecause('species_rank', off)).toBe('species detection is off')
-    expect(inertBecause('species_rank', { species: true })).toBeNull()
+    expect(inertBecause('species_rank', { species_out: 'auto' })).toBeNull()
   })
 
   it('treats 0 as off for numeric masters', () => {
@@ -75,9 +75,9 @@ describe('dependencies', () => {
   })
 
   it('requires BOTH masters where two are declared', () => {
-    expect(inertBecause('species_use_gapped', { species: true, gaps: '0' })).toBe('no gapped tags are produced')
-    expect(inertBecause('species_use_gapped', { species: false, gaps: '1' })).toBe('species detection is off')
-    expect(inertBecause('species_use_gapped', { species: true, gaps: '1' })).toBeNull()
+    expect(inertBecause('species_use_gapped', { species_out: 'auto', gaps: '0' })).toBe('no gapped tags are produced')
+    expect(inertBecause('species_use_gapped', { species_out: '', gaps: '1' })).toBe('species detection is off')
+    expect(inertBecause('species_use_gapped', { species_out: 'auto', gaps: '1' })).toBeNull()
   })
 
   it('arms the subsample seed from a count or a share of -subsample', () => {
@@ -157,29 +157,29 @@ describe('field validation', () => {
 
 describe('preflight conflicts', () => {
   it('reads a cleared tag_length as its default 3, as the CLI does', () => {
-    const v = { species: true, tag_length: '', extension: '2' }
+    const v = { species_out: 'auto', tag_length: '', extension: '2' }
     expect(speciesReach(v, 7)).toBeNull()
     expect(conflicts(v, { taxdbK: 7 })).toEqual([])
-    expect(speciesReach({ species: true, tag_length: '3', extension: '1' }, 7)).toMatchObject({ reach: 5, k: 7, option: 'tag_length' })
+    expect(speciesReach({ species_out: 'auto', tag_length: '3', extension: '1' }, 7)).toMatchObject({ reach: 5, k: 7, option: 'tag_length' })
   })
 
   it('refuses part of the taxdb/taxonomy_nodes/taxonomy_names set', () => {
-    const c = conflicts({ species: true, taxdb: '/d/x.taxdb' })
+    const c = conflicts({ species_out: 'auto', taxdb: '/d/x.taxdb' })
     expect(c.map((x) => x.params)).toEqual([['taxonomy_nodes', 'taxonomy_names']])
-    expect(conflicts({ species: true, taxdb: '/a', taxonomy_nodes: '/b', taxonomy_names: '/c' })).toEqual([])
-    expect(conflicts({ species: false, taxdb: '/d/x.taxdb' })).toEqual([])
+    expect(conflicts({ species_out: 'auto', taxdb: '/a', taxonomy_nodes: '/b', taxonomy_names: '/c' })).toEqual([])
+    expect(conflicts({ species_out: '', taxdb: '/d/x.taxdb' })).toEqual([])
   })
 
   // Round 4, 4: the combinations FASTag refuses with ILLEGAL_PARAMETERS.
   it('refuses exact identification matching with subsampling', () => {
-    const ids = { census: true, census_ids: '/d/a.idXML', census_ids_exact: true }
+    const ids = { census_out: 'auto', census_ids: '/d/a.idXML', census_ids_exact: true }
     const c = conflicts({ ...ids, subsample: '10%' })
     expect(c.map((x) => x.params[0])).toEqual(['subsample'])
     expect(c[0].note).toMatch(/^census_ids_exact needs every spectrum read/)
     expect(conflicts({ ...ids, subsample: '5000' })).toHaveLength(1)
     expect(conflicts({ ...ids, subsample: '0' })).toEqual([])
     // Without identifications the switch is inert: nothing to refuse.
-    expect(conflicts({ census: true, census_ids_exact: true, subsample: '10%' })).toEqual([])
+    expect(conflicts({ census_out: 'auto', census_ids_exact: true, subsample: '10%' })).toEqual([])
   })
 
   it('never sends a Comet template left set after the engine changed', () => {
@@ -199,13 +199,13 @@ describe('dependencies follow the CLI reader table', () => {
   const cpp = readFileSync('../src/FASTag.cpp', 'utf8')
   const block = cpp.slice(cpp.indexOf('const IgnoredOption ignored[] = {'), cpp.indexOf('for (const IgnoredOption& r : ignored)'))
   const rows = [...block.matchAll(/\{"(\w+)",\s*(?:\w+\s*\?\s*)?"([^"]+)"/g)].map((m) => ({ option: m[1], reader: m[2] }))
-  const ids = { census: true, census_ids: '/d/a.idXML' }
+  const ids = { census_out: 'auto', census_ids: '/d/a.idXML' }
   // Each reader: values that turn it on, and values that leave it off (the
   // nearest that do not: a search configuration alone for the shortlist).
   const READERS: Record<string, { on: Record<string, unknown>[]; off: Record<string, unknown>[] }> = {
     '-digest_out': { on: [{ digest_out: 'd.tsv' }], off: [{}] },
-    '-glyco': { on: [{ glyco: true }], off: [{}] },
-    '-species': { on: [{ species: true }], off: [{}] },
+    '-glyco_out': { on: [{ glyco_out: 'auto' }], off: [{}] },
+    '-species_out': { on: [{ species_out: 'auto' }], off: [{}] },
     '-acquisition_check refuse or warn': { on: [{ acquisition_check: 'warn' }, { acquisition_check: 'refuse' }], off: [{ acquisition_check: 'off' }] },
     '-ion_series auto': { on: [{ ion_series: 'auto' }], off: [{ ion_series: 'by' }] },
     '-unknown_charge enumerate or -check_header_charge': {
@@ -218,12 +218,12 @@ describe('dependencies follow the CLI reader table', () => {
     '-shortlist_out, -fasta_out or -search_config_out': { on: [{ search_config_out: 'c.json' }, { shortlist_out: 's.tsv' }], off: [{}] },
     '-shortlist_protease other than trypsin': { on: [{ shortlist_out: 's.tsv', shortlist_protease: 'auto' }], off: [{ shortlist_out: 's.tsv', shortlist_protease: 'trypsin' }] },
     '-search_config_out': { on: [{ search_config_out: 'c.json', search_engine: 'comet' }], off: [{ shortlist_out: 's.tsv' }] },
-    '-species_call decoy': { on: [{ species: true, species_call: 'decoy' }], off: [{ species: true, species_call: 'none' }] },
+    '-species_call decoy': { on: [{ species_out: 'auto', species_call: 'decoy' }], off: [{ species_out: 'auto', species_call: 'none' }] },
     '-alkylation_out': { on: [{ alkylation_out: 'a.tsv' }], off: [{}] },
-    '-census': { on: [{ census: true }], off: [{}] },
-    '-census_ids': { on: [ids], off: [{ census: true }] },
-    '-census_score': { on: [{ census: true, census_score: true }], off: [{ census: true }] },
-    '-census with -fasta': { on: [{ census: true, fasta: '/d/db.fasta' }], off: [{ census: true }, { fasta: '/d/db.fasta' }] },
+    '-census_out': { on: [{ census_out: 'auto' }, { census_summary_out: '/d/s.tsv' }], off: [{}] },
+    '-census_ids': { on: [ids], off: [{ census_out: 'auto' }] },
+    '-census_score': { on: [{ census_out: 'auto', census_score: true }], off: [{ census_out: 'auto' }] },
+    '-census_out with -fasta': { on: [{ census_out: 'auto', fasta: '/d/db.fasta' }], off: [{ census_out: 'auto' }, { fasta: '/d/db.fasta' }] },
     // 1.20.1 (G6, G9); 1.21: the form tells an .mzQC report from a TSV one.
     '-qc_out with a .tsv report (an .mzQC report has no PSM estimate)': { on: [{ qc_out: 'q.tsv' }], off: [{}, { qc_out: 'q.mzQC' }] },
     '-tolerance_by_analyzer on': { on: [{ tolerance_by_analyzer: 'on' }], off: [{ tolerance_by_analyzer: 'off' }] }
@@ -232,8 +232,8 @@ describe('dependencies follow the CLI reader table', () => {
   const ALSO_OFF: Record<string, Record<string, unknown>[]> = {
     census_ids_fdr: [{ ...ids, census_ids_accept: 'all' }]
   }
-  // Switches a product checkbox drives, and options the CLI accepts without
-  // a reader of their own in the form: their reports are their switch.
+  // Options a product checkbox drives, and options the CLI accepts without
+  // a reader of their own in the form: their reports are their checkbox.
   const FORM_ONLY = new Set(['species_out', 'glyco_out', 'census_out', 'census_summary_out', 'census_sorted_out', 'census_score', 'census_ids', 'species_call'])
 
   it('reads the table', () => {
@@ -298,7 +298,7 @@ describe('round 5 dependencies and conflicts', () => {
 
   it('the ranking needs the census as well as the score', () => {
     expect(inertBecause('census_sorted_out', { ...base, census_score: true })).toMatch(/identifiability table/)
-    expect(inertBecause('census_sorted_out', { ...base, census: true, census_score: true })).toBeNull()
+    expect(inertBecause('census_sorted_out', { ...base, census_out: 'auto', census_score: true })).toBeNull()
   })
 
   it('shortlist_force and shortlist_decoy_affix follow the outputs that read them', () => {

@@ -61,14 +61,6 @@
       "toppAdvanced": true
     },
     {
-      "name": "census",
-      "type": "bool",
-      "default": "false",
-      "description": "Write a census: one row per MS2 spectrum read (status, peak and tag facts, tagged or not) to <out> with its extension replaced by .census.tsv, and a run summary to .census_summary.tsv. A status is not a quality call. Subsampling counts input spectra of all MS levels",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
       "name": "census_ids",
       "type": "input-file",
       "default": "",
@@ -123,7 +115,7 @@
       "name": "census_out",
       "type": "output-file",
       "default": "",
-      "description": "Per-spectrum census table. Default: <out> with its extension replaced by .census.tsv",
+      "description": "Write a census: one row per MS2 spectrum read (status, peak and tag facts, tagged or not) to this TSV, and a run summary to -census_summary_out; auto = <out> with its extension replaced by .census.tsv. A status is not a quality call. Subsampling counts input spectra of all MS levels",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -153,7 +145,7 @@
       "name": "census_summary_out",
       "type": "output-file",
       "default": "",
-      "description": "Census run summary (section, key, value, n, description). Default: <out> with its extension replaced by .census_summary.tsv",
+      "description": "Census run summary (section, key, value, n, description); it switches the census on too. Default with the census, and auto: <out> with its extension replaced by .census_summary.tsv",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -499,14 +491,6 @@
       "max": 1
     },
     {
-      "name": "glyco",
-      "type": "bool",
-      "default": "false",
-      "description": "Flag oxonium-bearing MS2 spectra (glycopeptide/glycan evidence, NOT an identification) to <out> with its extension replaced by .glyco.tsv (tags.tsv -> tags.glyco.tsv), or to -glyco_out",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
       "name": "glyco_min_fraction",
       "type": "double",
       "default": "0.1",
@@ -519,7 +503,7 @@
       "name": "glyco_out",
       "type": "output-file",
       "default": "",
-      "description": "Per-spectrum oxonium report. Default: <out> with its extension replaced by .glyco.tsv",
+      "description": "Flag oxonium-bearing MS2 spectra (glycopeptide/glycan evidence, NOT an identification) to this TSV, one row per MS2; auto = <out> with its extension replaced by .glyco.tsv (tags.tsv -> tags.glyco.tsv)",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -699,7 +683,7 @@
       "name": "params_out",
       "type": "output-file",
       "default": "",
-      "description": "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): every option's value, with the shortlist recipe's values filled in and -shortlist_defaults plain, so that -ini <file> repeats the run's results (its shortlist header then lists the recipe's values as given). An INI cannot mark a value equal to the default as given: where FASTag decides by that (the automatic complement window, -shortlist_specificity with -shortlist_protease auto), give that option on the command line too. Not with -stream or the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
+      "description": "Write the parameters this run used as an INI (TOPP ParamXML, with the FASTag version): every option's value, with the -preset values filled in and -preset empty, so that -ini <file> repeats the run's results (its shortlist header then lists the preset's values as given). An INI cannot mark a value equal to the default as given: where FASTag decides by that (the automatic complement window, -shortlist_specificity with -shortlist_protease auto), give that option on the command line too. Not with -stream or the modes that tag nothing (-probe_input, -dump_spectrum, -data_paths, -qc_read, -qc_merge)",
       "required": false,
       "toppAdvanced": true,
       "formats": [
@@ -725,6 +709,22 @@
       "choices": [
         "legacy",
         "off"
+      ]
+    },
+    {
+      "name": "preset",
+      "type": "string",
+      "default": "",
+      "description": "Settings of an app workflow, for each of its options the run does not give (on the command line, or in an -ini file with a value other than the default): export_tags (-extension 3 -columns res_conf), species (-extension 2), mass_shift (-extension 3), characterize (-extension 2), db_reduction (-tag_length 4 -extension 6 -shortlist_min_spectra 1 -shortlist_gapped on -recon_min_length 6 -shortlist_max_evalue 100 -recon_missed_cleavages 2), or none. db_reduction is the shortlist recipe (doc/SHORTLIST.md; the default of every tryptic shortlist run until 1.20, at -shortlist_max_evalue 10). The outputs stay to be named",
+      "required": false,
+      "toppAdvanced": false,
+      "choices": [
+        "",
+        "export_tags",
+        "species",
+        "mass_shift",
+        "characterize",
+        "db_reduction"
       ]
     },
     {
@@ -916,7 +916,7 @@
       "name": "search_engine",
       "type": "string",
       "default": "sage",
-      "description": "Engine of -search_config_out; msfragger (MSFragger 4.4.1, experimental) needs decoys in the database: -fasta_out then appends reversed ones. The shortlist recipe (since 1.15.4 the default of every tryptic shortlist run, any engine: -tag_length 4, -extension 6, -shortlist_gapped, -shortlist_max_evalue 10, -shortlist_min_spectra 1, -recon_min_length 6, -recon_missed_cleavages 2, each unless given) is not validated: they passed the second held-out test (kept share 0.83-0.98 of a full MSFragger search, 9 runs) and failed the third (8 new runs: kept share 0.53 in one run, entrapment FDP 2.12% in another); the first test, with the 1.13 shortlist, FAILED at 0.49-0.73",
+      "description": "Engine of -search_config_out; msfragger (MSFragger 4.4.1, experimental) needs decoys in the database: -fasta_out then appends reversed ones. The shortlist recipe at -shortlist_max_evalue 10 (the implicit default of every tryptic shortlist run in 1.15.4-1.20; -preset db_reduction sets it at 100) is not validated with MSFragger: it passed the second held-out test (kept share 0.83-0.98 of a full MSFragger search, 9 runs) and failed the third (8 new runs: kept share 0.53 in one run, entrapment FDP 2.12% in another); the first test, with the 1.13 shortlist, FAILED at 0.49-0.73",
       "required": false,
       "toppAdvanced": false,
       "choices": [
@@ -1012,18 +1012,6 @@
       "toppAdvanced": true
     },
     {
-      "name": "shortlist_defaults",
-      "type": "string",
-      "default": "recipe",
-      "description": "Defaults of a tryptic shortlist run (-shortlist_out, -fasta_out or -search_config_out): 'recipe' (doc/SHORTLIST.md) sets -tag_length 4, -extension 6, -shortlist_gapped, -shortlist_max_evalue 10, -shortlist_min_spectra 1, -recon_min_length 6 and -recon_missed_cleavages 2 unless given; 'plain' keeps every option at its own default",
-      "required": false,
-      "toppAdvanced": true,
-      "choices": [
-        "recipe",
-        "plain"
-      ]
-    },
-    {
       "name": "shortlist_force",
       "type": "bool",
       "default": "false",
@@ -1033,17 +1021,22 @@
     },
     {
       "name": "shortlist_gapped",
-      "type": "bool",
-      "default": "false",
-      "description": "Let placements with one mismatched flank (a mass gap) count for the shortlist; by default only exact ones count (a gap equal to a fixed terminal label is exact). On by the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin",
+      "type": "string",
+      "default": "recipe",
+      "description": "Let placements with one mismatched flank (a mass gap) count for the shortlist (on) or only exact ones (off; a gap equal to a fixed terminal label is exact). recipe (the default): on under -preset db_reduction, otherwise off",
       "required": false,
-      "toppAdvanced": false
+      "toppAdvanced": false,
+      "choices": [
+        "recipe",
+        "on",
+        "off"
+      ]
     },
     {
       "name": "shortlist_max_evalue",
       "type": "double",
       "default": "0.1",
-      "description": "E-value a tag needs for its placements to count for the shortlist. 10 by the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin (doc/SHORTLIST.md), unless given on the command line, or in an INI with a value other than 0.1. For a metaproteome database use 100 (held-out PASS on PXD045390: 96% of the full-search peptides kept with 23% of an 870k-protein database)",
+      "description": "E-value a tag needs for its placements to count for the shortlist (100 under -preset db_reduction). For a metaproteome database use 100 (held-out PASS on PXD045390: 96% of the full-search peptides kept with 23% of an 870k-protein database)",
       "required": false,
       "toppAdvanced": true,
       "min": 0
@@ -1052,7 +1045,7 @@
       "name": "shortlist_min_spectra",
       "type": "int",
       "default": "2",
-      "description": "Spectra a protein needs to be kept. 1 by the shortlist recipe default: with -shortlist_out, -fasta_out or -search_config_out and -shortlist_protease trypsin",
+      "description": "Spectra a protein needs to be kept (1 under -preset db_reduction)",
       "required": false,
       "toppAdvanced": true,
       "min": 1
@@ -1123,14 +1116,6 @@
       "min": 0
     },
     {
-      "name": "species",
-      "type": "bool",
-      "default": "false",
-      "description": "Infer which taxa are present from the tags. Uses the bundled taxonomy unless -taxdb/-taxonomy_* are given, and writes <out> with its extension replaced by .species.tsv unless -species_out is given",
-      "required": false,
-      "toppAdvanced": false
-    },
-    {
       "name": "species_call",
       "type": "string",
       "default": "none",
@@ -1186,7 +1171,7 @@
       "name": "species_out",
       "type": "output-file",
       "default": "",
-      "description": "Ranked taxa TSV. Default: <out> with its extension replaced by .species.tsv",
+      "description": "Infer which taxa are present from the tags and rank them in this TSV; auto = <out> with its extension replaced by .species.tsv. Uses the bundled taxonomy unless -taxdb/-taxonomy_* are given",
       "required": false,
       "toppAdvanced": false,
       "formats": [
@@ -1213,7 +1198,7 @@
       "name": "stream",
       "type": "bool",
       "default": "false",
-      "description": "Resident single-spectrum mode: spectrum blocks on stdin, TSV rows + '#end' sentinels on stdout. Core tagging only (refuses -fasta, -entrapment_fasta, -species, -species_out, -taxdb, -glyco, -recon_out, -recon_id_out, -out_spectra, -delta_out, -digest_out, -label_out, -massgap_out, -usi_collection, -terminus); parameter changes need a restart",
+      "description": "Resident single-spectrum mode: spectrum blocks on stdin, TSV rows + '#end' sentinels on stdout. Core tagging only (refuses -fasta, -entrapment_fasta, -species_out, -taxdb, -glyco_out, -recon_out, -recon_id_out, -out_spectra, -delta_out, -digest_out, -label_out, -massgap_out, -usi_collection, -terminus); parameter changes need a restart",
       "required": false,
       "toppAdvanced": false
     },
@@ -2130,6 +2115,93 @@
       "reason": "-recon_fasta takes a shipped proteome's name",
       "app": "rename:recon_fasta",
       "oldDefault": ""
+    },
+    {
+      "name": "glyco",
+      "value": "",
+      "replacement": "-glyco_out auto (or a path)",
+      "removedIn": "1.21",
+      "reason": "an output path switches its report on",
+      "app": "custom:glyco",
+      "oldDefault": "false"
+    },
+    {
+      "name": "species",
+      "value": "",
+      "replacement": "-species_out auto (or a path)",
+      "removedIn": "1.21",
+      "reason": "an output path switches its report on",
+      "app": "custom:species",
+      "oldDefault": "false"
+    },
+    {
+      "name": "census",
+      "value": "",
+      "replacement": "-census_out auto (or a path)",
+      "removedIn": "1.21",
+      "reason": "an output path switches its report on",
+      "app": "custom:census",
+      "oldDefault": "false"
+    },
+    {
+      "name": "shortlist_defaults",
+      "value": "",
+      "replacement": "-preset db_reduction (the recipe), or the options given one by one (plain)",
+      "removedIn": "1.21",
+      "reason": "the implicit shortlist recipe was removed",
+      "app": "drop",
+      "oldDefault": "recipe"
+    },
+    {
+      "name": "shortlist_gapped",
+      "value": "true",
+      "replacement": "-shortlist_gapped on",
+      "removedIn": "1.21",
+      "reason": "a choice of recipe, on or off since 1.21",
+      "app": "set:shortlist_gapped=on",
+      "oldDefault": ""
+    },
+    {
+      "name": "shortlist_gapped",
+      "value": "false",
+      "replacement": "-shortlist_gapped recipe (the default) or off",
+      "removedIn": "1.21",
+      "reason": "a choice of recipe, on or off since 1.21",
+      "app": "drop",
+      "oldDefault": ""
+    },
+    {
+      "name": "shortlist_gapped",
+      "value": "type:flag",
+      "replacement": "-shortlist_gapped on",
+      "removedIn": "1.21",
+      "reason": "a choice of recipe, on or off since 1.21",
+      "app": "drop",
+      "oldDefault": ""
     }
-  ]
+  ],
+  "presets": {
+    "export_tags": {
+      "extension": "3",
+      "columns": "res_conf"
+    },
+    "species": {
+      "extension": "2"
+    },
+    "mass_shift": {
+      "extension": "3"
+    },
+    "characterize": {
+      "extension": "2"
+    },
+    "db_reduction": {
+      "tag_length": "4",
+      "extension": "6",
+      "shortlist_min_spectra": "1",
+      "shortlist_gapped": "on",
+      "recon_min_length": "6",
+      "shortlist_max_evalue": "100",
+      "recon_missed_cleavages": "2"
+    }
+  }
 }

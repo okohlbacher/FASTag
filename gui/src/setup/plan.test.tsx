@@ -79,9 +79,9 @@ describe('the workflows', () => {
       for (const n of Object.keys(t.help)) expect([...t.basic, ...(t.about ?? []), ...inputParams(t)], `${t.id} help ${n}`).toContain(n)
     }
   })
-  it('the database-reduction workflow sets the shortlist recipe (not validated)', () => {
+  it('the database-reduction workflow sets the shortlist recipe (not validated): -preset db_reduction', () => {
     const v = baseValues('builtin:db-reduction')
-    expect([v.shortlist_gapped, v.recon_min_length, v.shortlist_max_evalue, v.recon_missed_cleavages, v.extension, v.tag_length, v.shortlist_min_spectra]).toEqual([true, '6', '100', '2', '6', ['4'], '1'])
+    expect([v.shortlist_gapped, v.recon_min_length, v.shortlist_max_evalue, v.recon_missed_cleavages, v.extension, v.tag_length, v.shortlist_min_spectra]).toEqual(['on', '6', '100', '2', '6', ['4'], '1'])
   })
 })
 
@@ -96,18 +96,24 @@ describe('the products', () => {
     expect(neededBy(PRODUCT_OF.get('recon_out')!, v)).toEqual(['Mass-shift table'])
     expect(neededBy(PRODUCT_OF.get('delta_out')!, v)).toEqual(['Spectra per mass shift'])
   })
-  it('a report behind a switch is the switch, and is named beside the tags table', () => {
+  it('a report the CLI names is auto, and is named beside the tags table as the CLI names it', () => {
     let v = baseValues('defaults')
     const species = PRODUCT_OF.get('species_out')!
     expect(isOn(species, v)).toBe(false)
     v = setProduct(species, true, v, out)
-    expect(v.species).toBe(true)
+    expect(v.species_out).toBe('auto')
     expect(fileName(species, v, out)).toBe('run01.tags.species.tsv')
     v = setProduct(PRODUCT_OF.get('census_sorted_out')!, true, v, out)
-    expect([v.census, v.census_score]).toEqual([true, true])
+    expect([v.census_out, v.census_score]).toEqual(['auto', true])
+    // The summary is written with the table.
+    expect(isOn(PRODUCT_OF.get('census_summary_out')!, v)).toBe(true)
+    expect(fileName(PRODUCT_OF.get('census_summary_out')!, v, out)).toBe('run01.tags.census_summary.tsv')
     expect(fileName(PRODUCT_OF.get('fasta_out')!, setProduct(PRODUCT_OF.get('fasta_out')!, true, v, out), out)).toBe('run01.reduced.fasta')
     v = setProduct(species, false, v, out)
-    expect([v.species, v.species_out]).toEqual([false, ''])
+    expect(v.species_out).toBe('')
+    // A path of the user's is kept, and named.
+    v = setProduct(species, true, { ...v, species_out: '/e/mine.tsv' }, out)
+    expect([v.species_out, fileName(species, v, out)]).toEqual(['/e/mine.tsv', 'mine.tsv'])
   })
   // Feedback 20261124T095212Z: the GUI names -recon_id_out .mzTab, the form
   // the Mass shifts tab reads; idXML or mzid only when the user names it so.

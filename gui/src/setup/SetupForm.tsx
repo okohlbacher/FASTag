@@ -9,7 +9,7 @@
 
 import { useEffect, useRef, useState, type JSX, type KeyboardEvent, type RefObject } from 'react'
 import { flushSync } from 'react-dom'
-import { BRIEF_HINT, SECTIONS, SECTION_OF, PARAM_BY_NAME, type Dependency, type Section, UNIT_PARAMS, choiceText, defaultText, uiOf, dependsOf, forcedValue, humanName, inertDependency, masterSet, masters, recipeNote, unknownParams, unitOf, unplacedParams, isInputPath, reconFastaFile, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
+import { BRIEF_HINT, SECTIONS, SECTION_OF, PARAM_BY_NAME, type Dependency, type Section, UNIT_PARAMS, choiceText, defaultText, uiOf, dependsOf, humanName, inertDependency, masterSet, masters, unknownParams, unitOf, unplacedParams, isInputPath, reconFastaFile, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
 import ParamField, { type ParamValue } from '../ParamField'
 import { disclosure } from '../disclosure'
 import { baseName } from '../digestReport'
@@ -95,7 +95,7 @@ export function fieldNeeds(name: string, values: Record<string, unknown>): Depen
 
 /// Switches a product checkbox drives (setup/products.ts): never a field.
 export const WIRED: ReadonlySet<string> = new Set(
-  PRODUCTS.flatMap((p) => [...(p.flag ? [p.flag] : []), ...Object.keys(p.also ?? {}).filter((k) => PARAM_BY_NAME.get(k)?.type === 'bool')])
+  PRODUCTS.flatMap((p) => Object.keys(p.also ?? {}).filter((k) => PARAM_BY_NAME.get(k)?.type === 'bool'))
 )
 
 /// The control that owns @p name when it has no field of its own (round 4,
@@ -104,7 +104,7 @@ export const WIRED: ReadonlySet<string> = new Set(
 /// with a field.
 export function ownerOf(name: string): { id: string } | null {
   if (!WIRED.has(name)) return null
-  const prod = PRODUCTS.find((p) => p.flag === name) ?? PRODUCTS.find((p) => p.also && name in p.also)
+  const prod = PRODUCTS.find((p) => p.also && name in p.also)
   return prod ? { id: `out-${prod.param}` } : null
 }
 
@@ -256,24 +256,21 @@ export default function SetupForm({
     if (!spec || UNIT_PARAMS.has(name)) return null
     const unitName = unitOf(name)
     const unitSpec = unitName ? PARAM_BY_NAME.get(unitName) : undefined
-    // A value the CLI cannot be told (shortlist_gapped under the shortlist
-    // recipe): shown as it runs, disabled, with the reason.
-    const forced = forcedValue(name, values)
     return (
       <ParamField
         key={`${name}:${session.formGen}`}
         spec={spec}
-        value={forced ? forced.value : opts.fileOnly && !isInputPath(name, values[name]) ? '' : values[name]}
+        value={opts.fileOnly && !isInputPath(name, values[name]) ? '' : values[name]}
         noNamed={opts.fileOnly}
         needs={fieldNeeds(name, values)}
         onChange={(v) => setValue(name, v)}
         onPickFile={session.pickFor}
-        brief={recipeNote(name, values) ?? opts.brief}
+        brief={opts.brief}
         hint={task.help[name] ?? BRIEF_HINT[name]}
         required={opts.required}
         setBy={session.edits.includes(name) || (!!unitName && session.edits.includes(unitName)) ? undefined : session.originText}
         warn={(name === 'max_evalue' || name === 'max_tags') && noTagLimits(values) ? NO_TAG_LIMITS : undefined}
-        blocked={batchBlocked(name) ?? forced?.note}
+        blocked={batchBlocked(name)}
         unit={
           unitSpec && unitName
             ? {
@@ -466,9 +463,7 @@ export default function SetupForm({
     // Each job's names by the job's own rule (perJobOutputs over
     // <input>.tags.tsv), so CLI-derived ones read <input>.tags.glyco.tsv.
     const name = batch ? fileName(p, perJobOutputs(values, BATCH_OUT), BATCH_OUT) : fileName(p, values, out)
-    // A report driven by a switch (species, glyco, census) is that switch's
-    // control, so it carries the switch's field id.
-    const id = p.flag && !p.follows ? `p-${p.flag}` : `out-${p.param}`
+    const id = `out-${p.param}`
     const why =
       p.param === 'out'
         ? 'always written'
@@ -563,7 +558,7 @@ export default function SetupForm({
   // A group of Advanced: its products as checkboxes, then its fields.
   const ADV = new Set(advancedParams(task, owner, values))
   // The controls among @p names edited off where the form started: a
-  // switch a product checkbox drives (species, glyco, census) counts as
+  // switch a product checkbox drives (census_score) counts as
   // that checkbox (tags-2), once.
   const changedAmong = (names: Iterable<string>): number => {
     const among = new Set(names)
@@ -598,8 +593,8 @@ export default function SetupForm({
     const sets = [...waiting.values()]
     const folded = new Set(sets.flatMap((w) => w.names))
     const shown = fields.filter((n) => !folded.has(n))
-    const isProduct = (x: string): boolean => PRODUCT_OF.has(x) || PRODUCTS.some((q) => q.flag === x)
-    const productOf = (x: string): Product | undefined => PRODUCT_OF.get(x) ?? PRODUCTS.find((q) => q.flag === x)
+    const isProduct = (x: string): boolean => PRODUCT_OF.has(x)
+    const productOf = (x: string): Product | undefined => PRODUCT_OF.get(x)
     const parts = sets.map((w) => {
       const ms = masters(w.dep)
       const what = w.dep.say ?? ms.map((m) => productLabel(m) ?? humanName(m)).join(' or ')

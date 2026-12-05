@@ -176,7 +176,7 @@ describe.skipIf(!ready)('GUI-built argv against the FASTag CLI (FASTAG_BIN)', ()
     expect(o.argv).toContain('-res_conf')
     expect(argOf(o.argv, 'subsample_spectra')).toBe('0')
     expect(argOf(o.argv, 'subsample_fraction')).toBe('0.0')
-    for (const name of ['species', 'glyco', 'digest_out', 'label_out', 'species_out', 'glyco_out']) {
+    for (const name of ['digest_out', 'label_out', 'species_out', 'glyco_out']) {
       expect(o.argv).not.toContain(`-${name}`)
     }
     expect(readFileSync(`${S}/landing.tags.tsv`, 'utf8').split('\n')[0].split('\t')).toContain('res_conf')
@@ -403,7 +403,7 @@ describe('dependency logic vs CLI defaults (no CLI needed)', () => {
     const { inertBecause } = await import('../paramLayout')
     expect(PARAM_BY_NAME.get('gaps')?.default).toBe('1')
     expect(inertBecause('gap_penalty', { gaps: '' })).toBeNull()
-    expect(inertBecause('species_use_gapped', { species: true, gaps: '' })).toBeNull()
+    expect(inertBecause('species_use_gapped', { species_out: 'auto', gaps: '' })).toBeNull()
   })
   it('tag_length takes several lengths since 1.21 (no -tag_lengths to replace it): it is never inert', async () => {
     const { inertBecause } = await import('../paramLayout')

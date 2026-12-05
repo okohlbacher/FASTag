@@ -9,7 +9,7 @@
 // fix), warn (shown, Run unaffected), info.
 
 import type { ParamValue } from '../ParamField'
-import { inertBecause, isActive, PARAM_BY_NAME, reconFastaFile, sentValues, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
+import { inertBecause, isActive, PARAM_BY_NAME, reportOn, reconFastaFile, sentValues, shippedProteome, SHIPPED_PROTEOMES } from '../paramLayout'
 import { value, type Report } from '../digestReport'
 import { INSTRUMENTS, presetText } from '../setup/presets'
 import { familyOf, instrumentFromReports, instrumentText, presetFor, type Family } from './instrument'
@@ -90,10 +90,10 @@ export const NOT_CHECKED_NO_PROBE = 'This FASTag program cannot read a file befo
 export { TAXONOMY_ASSET }
 
 /// The species report without its index (a fresh install: the index is a
-/// separate release asset): FASTag would stop with exit 6, "-species: no
+/// separate release asset): FASTag would stop with exit 6, "-species_out: no
 /// taxdb". Null when the index is there or not known yet.
 export function noTaxdbCheck(values: Record<string, ParamValue>, taxonomy: TaxonomyStatus | null | undefined): Check | null {
-  if (values['species'] !== true || !taxonomy || taxonomy.index) return null
+  if (!reportOn(values, 'species') || !taxonomy || taxonomy.index) return null
   const explicit = String(values['taxdb'] ?? '').trim() !== ''
   const where = taxonomy.expected ? `at ${taxonomy.expected}` : 'beside FASTag (there is no taxonomy folder)'
   const how = explicit
@@ -110,7 +110,7 @@ export function noTaxdbCheck(values: Record<string, ParamValue>, taxonomy: Taxon
     detail: `The species report needs the taxonomy k-mer index (tax_k7.ftz, packed, 219 MB, as the installers ship it, or tax_k7.taxdb, about 1.1 GB), and it is not found ${where}. FASTag would stop before tagging. ${how} Or run without the species report.`,
     faq: 'faq-species-reference',
     source: 'the settings and the installed files',
-    fix: { label: 'Run without the species report', params: { species: false } }
+    fix: { label: 'Run without the species report', params: { species_out: '' } }
   }
 }
 
@@ -319,7 +319,7 @@ export function preStartChecks(o: {
   checks.push(...missingDataChecks(values, o.data))
 
   // From the settings alone: needs no probe.
-  if (values['species'] === true && unit === 'Da') {
+  if (reportOn(values, 'species') && unit === 'Da') {
     checks.push({
       id: 'da-species',
       level: 'flag',
@@ -335,7 +335,7 @@ export function preStartChecks(o: {
   // auto on mzML the ETD/ECD spectra are read as c/z and left out too (the
   // probe's counts say how many); on MGF and mzPeak auto stays b/y.
   const series = String(values['ion_series'] ?? '').trim()
-  if (values['species'] === true && series === 'cz') {
+  if (reportOn(values, 'species') && series === 'cz') {
     checks.push({
       id: 'cz-species',
       level: 'warn',
@@ -344,7 +344,7 @@ export function preStartChecks(o: {
       faq: 'faq-inspector',
       source: 'the settings'
     })
-  } else if (values['species'] === true && series === 'auto' && !noActivationMeta(o.input) && probe?.status === 'ok' && probe.activation) {
+  } else if (reportOn(values, 'species') && series === 'auto' && !noActivationMeta(o.input) && probe?.status === 'ok' && probe.activation) {
     const a = probe.activation
     // Hybrid spectra keep their b/y tags (under Hybrid both as well).
     const cz = a.electron
@@ -647,7 +647,7 @@ export function postRunChecks(o: {
         ? {
             label: `Re-run with ${IONTRAP.tolerance} ${IONTRAP.unit}, without species`,
             instrument: IONTRAP.id,
-            params: { species: false },
+            params: { species_out: '' },
             rerun: true
           }
         : { label: `Re-run with ${IONTRAP.tolerance} ${IONTRAP.unit}`, instrument: IONTRAP.id, rerun: true }

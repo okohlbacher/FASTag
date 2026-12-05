@@ -186,7 +186,7 @@ describe('run/batch orchestration', () => {
       [0, '/d/a.spectra.mzpeak'],
       [1, '/d/b.spectra.mzpeak']
     ] as const) {
-      expect(mock.runCalls[i].params['species_out']).toBe('') // CLI derives its per-input default
+      expect(mock.runCalls[i].params['species_out']).toBe('auto') // CLI derives its per-input path
       expect(mock.runCalls[i].params['out_spectra']).toBe(spectra)
     }
     expect(mock.runCalls[0].params['tag_length']).toBeDefined() // regular params still flow
@@ -197,7 +197,7 @@ describe('run/batch orchestration', () => {
     mock.settings.lastUsed = { species: true }
     await renderApp(mock)
     await applyLastUsed(1)
-    expect(await formValue('species')).toBe(true) // guard: species is on
+    expect(await formValue('species_out')).toBe('auto') // guard: species is on (-species of 1.20)
     await addBatch(mock, ['/d/a.mzML', '/d/b.mzML'])
     await startBatch()
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
@@ -277,7 +277,7 @@ describe('run/batch orchestration', () => {
     mock.settings.lastUsed = { species: true }
     await renderApp(mock)
     await applyLastUsed(1)
-    expect(await formValue('species')).toBe(true) // guard: species is on
+    expect(await formValue('species_out')).toBe('auto') // guard: species is on (-species of 1.20)
     await pickSingle(mock, '/runs.2026/sample.mzML')
     await click(runButton())
     await emitDone(mock, 1, true)
@@ -319,7 +319,7 @@ describe('run/batch orchestration', () => {
     mock.speciesError = new Error('species boom')
     const container = await renderApp(mock)
     await applyLastUsed(1)
-    expect(await formValue('species')).toBe(true) // guard: species is on, so the species report is read
+    expect(await formValue('species_out')).toBe('auto') // guard: species is on, so the species report is read
     await pickSingle(mock, '/d/a.mzML')
     await click(runButton())
     await emitDone(mock, 1, true)
@@ -333,7 +333,7 @@ describe('run/batch orchestration', () => {
     mock.speciesError = new Error('species boom')
     const container = await renderApp(mock)
     await applyLastUsed(1)
-    expect(await formValue('species')).toBe(true) // guard: species is on, so the species report is read
+    expect(await formValue('species_out')).toBe('auto') // guard: species is on, so the species report is read
     await addBatch(mock, ['/d/a.mzML'])
     await startBatch()
     await waitFor(() => expect(mock.runCalls).toHaveLength(1))
@@ -367,16 +367,20 @@ describe('run/batch orchestration', () => {
   })
 
   it('derives a per-job path for every configured output file in a batch', async () => {
-    const values = { glyco_out: '/tmp/all.glyco.tsv', recon_out: '/tmp/r.tsv', recon_id_out: '/tmp/r.idXML', out_spectra: '/tmp/s' }
+    const values = { glyco_out: '/tmp/all.glyco.tsv', recon_out: '/tmp/r.tsv', recon_id_out: '/tmp/r.idXML', out_spectra: '/tmp/s', census_out: 'auto' }
     expect(perJobOutputs(values, '/d/a.tags.tsv')).toEqual({
       species_out: '',
       census_ids: '',
+      // auto stays auto: the CLI derives each job's path from its -out.
+      census_out: 'auto',
       glyco_out: '/d/a.glyco.tsv',
       recon_out: '/d/a.recon.tsv',
       recon_id_out: '/d/a.recon_id.idXML',
       out_spectra: '/d/a.spectra.mzML'
     })
     expect(perJobOutputs({}, '/d/b.out.tsv')).toEqual({ species_out: '', census_ids: '' })
+    // A species report goes to each job's derived path, whatever path the form names.
+    expect(perJobOutputs({ species_out: '/tmp/shared.species.tsv' }, '/d/b.out.tsv')['species_out']).toBe('auto')
   })
 
   it('shows the failure and the last error line when the CLI fails', async () => {

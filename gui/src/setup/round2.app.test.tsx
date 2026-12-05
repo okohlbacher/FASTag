@@ -59,7 +59,7 @@ describe('products', () => {
     const sorted = PRODUCT_OF.get('census_sorted_out')!
     const table = PRODUCT_OF.get('census_out')!
     const v = setProduct(sorted, true, startValues('defaults', '/d/a.tags.tsv'), '/d/a.tags.tsv')
-    expect(v['census']).toBe(true)
+    expect(v['census_out']).toBe('auto')
     expect(v['census_score']).toBe(true)
     expect(isOn(table, v)).toBe(true)
     expect(neededBy(table, v)).toEqual(['Spectra ranked by identifiability'])

@@ -138,7 +138,10 @@ describe('golden app settings: the lines removed.rs says too', () => {
       return removedSummary(mapRemoved(rec.params).changes)
     }
     expect(line(h1610)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -ion_series ax, -label_call_min_tags, -mzpeak_read_memory.')
-    expect(line(h1181)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -search_shifts, -shift_max_variable, -species_call explain.')
+    // 1.21 C1: -species (no -species_out) is the species report at its derived path.
+    expect(line(h1181)).toBe(
+      'Settings from an older FASTag: -species is now -species_out auto; dropped (removed in 1.21): -search_shifts, -shift_max_variable, -species_call explain.'
+    )
     // 1.21 C merges: -tag_lengths 3 4 (at -tag_length 3), -subsample_fraction
     // 0.1, -complement_tolerance_unit fragment, -res_conf, -recon_proteome human.
     expect(line(h1200)).toBe(
@@ -167,5 +170,34 @@ describe('golden app settings: thresholds at their old defaults', () => {
     expect(removedSummary(mapRemoved({ ...only, tag_length: '3' }, '1.20.0').changes)).toBe('')
     // A value that is not the old default is named.
     expect(removedSummary(mapRemoved({ ...only, massgap_top: '8' }, '1.20.0').changes)).toBe('Settings from an older FASTag: dropped (removed in 1.21): -massgap_top.')
+  })
+})
+
+// 1.21 C1 and Q12: the report flags and the gapped switch of a 1.20 record.
+describe('golden app settings: the report flags of 1.20', () => {
+  const saved = s1200.lastUsed as Record<string, ParamValue>
+  const argvOf = (over: Record<string, ParamValue>): { line: string; argv: string } => {
+    const m = mapRemoved({ ...saved, ...over }, null)
+    noneRemoved(m.values)
+    return { line: removedSummary(m.changes), argv: reachesTheCli(sentValues(valuesOfParams(m.values), baseValues('defaults'))).join(' ') }
+  }
+
+  it('a true flag writes its report at the derived path, or at the path it was given', () => {
+    const r = argvOf({ glyco: true, species: true, census: true })
+    expect(r.argv).toContain('-glyco_out auto')
+    expect(r.argv).toContain('-species_out auto')
+    expect(r.argv).toContain('-census_out auto')
+    expect(r.line).toContain('-census is now -census_out auto; -glyco is now -glyco_out auto; -species is now -species_out auto')
+    const p = argvOf({ species: true, species_out: '/d/run01.species.tsv' })
+    expect(p.argv).toContain('-species_out /d/run01.species.tsv')
+    expect(p.line).not.toMatch(/-species[ _]/)
+  })
+
+  it('a false flag clears a path 1.20 ignored, and says so; -shortlist_gapped true is on', () => {
+    const r = argvOf({ glyco: false, glyco_out: '/d/run01.glyco.tsv', shortlist_gapped: true, shortlist_out: '/d/run01.shortlist.tsv', recon_fasta: '/d/h.fasta' })
+    expect(r.argv).not.toContain('-glyco_out')
+    expect(r.line).toContain('-glyco_out cleared (ignored without -glyco)')
+    expect(r.argv).toContain('-shortlist_gapped on')
+    expect(r.line).toContain('-shortlist_gapped true is now -shortlist_gapped on')
   })
 })

@@ -25,14 +25,14 @@ describe('presets as diffs', () => {
     expect(sameSetting('digest_out', '', '/b/y.digest.tsv')).toBe(false)
     expect(sameSetting('fixed_modifications', ['Carbamidomethyl (C)', ''], ['Carbamidomethyl (C)'])).toBe(true)
     expect(sameSetting('fixed_modifications', [], ['Carbamidomethyl (C)'])).toBe(false)
-    expect(sameSetting('species', false, true)).toBe(false)
+    expect(sameSetting('census_score', false, true)).toBe(false)
   })
 
   it('the form at its base differs in nothing; each change counts once', () => {
     const base = baseValues('builtin:characterize')
     expect(diffNames(base, startValues('builtin:characterize', '/d/run01.tags.tsv'))).toEqual([])
-    const v: Record<string, ParamValue> = { ...base, tag_length: '4', species: false }
-    expect(diffNames(base, v).sort()).toEqual(['species', 'tag_length'])
+    const v: Record<string, ParamValue> = { ...base, tag_length: '4', species_out: '' }
+    expect(diffNames(base, v).sort()).toEqual(['species_out', 'tag_length'])
   })
 
   it('a preset stores only the diff over its base, no input paths, outputs by name', () => {
@@ -43,10 +43,10 @@ describe('presets as diffs', () => {
       fragment_tolerance_unit: 'Da',
       fasta: '/data/db/human.fasta',
       recon_out: '/data/run01.recon.tsv',
-      glyco: false
+      glyco_out: ''
     }
     const d = presetDiff(base, v)
-    expect(d).toEqual({ fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da', recon_out: 'recon.tsv', glyco: false })
+    expect(d).toEqual({ fragment_tolerance: '0.3', fragment_tolerance_unit: 'Da', recon_out: 'recon.tsv', glyco_out: '' })
     expect(droppedPaths(base, v)).toEqual(['fasta'])
     // No folder and no sample name anywhere in what is stored.
     expect(JSON.stringify(d)).not.toMatch(/data|run01/)
@@ -57,7 +57,7 @@ describe('presets as diffs', () => {
   it('applying a preset gives its base plus its diff, with reports beside the tags output', () => {
     const v = applyPreset({ v: 2, base: 'builtin:characterize', diff: { tag_length: '4', recon_out: 'recon.tsv' } }, '/d/B.tags.tsv')
     expect(v['tag_length']).toBe('4')
-    expect(v['species']).toBe(true) // from the base
+    expect(v['species_out']).toBe('auto') // from the base, as the CLI names it
     expect(v['digest_out']).toBe('/d/B.digest.tsv')
     expect(v['recon_out']).toBe('/d/B.recon.tsv')
     // Saved and applied again, the form comes back (paths aside).
@@ -71,7 +71,7 @@ describe('presets as diffs', () => {
     for (const t of TASKS) for (const n of Object.keys(t.values)) expect(RENDERED).toContain(n)
     expect(TASKS.map((t) => t.label)).toEqual(['Generate tags', 'Run QC', 'Mass-shift survey', 'Species', 'Database reduction', 'Identifiability triage', 'Characterize a run'])
     const c = baseValues('builtin:characterize')
-    expect([c['species'], c['extension'], c['glyco'], c['subsample'], c['threads']]).toEqual([true, '2', true, '', '0'])
+    expect([c['species_out'], c['extension'], c['glyco_out'], c['subsample'], c['threads']]).toEqual(['auto', '2', 'auto', '', '0'])
     expect(Boolean(c['digest_out']) && Boolean(c['label_out'])).toBe(true)
     // On by default from 1.16: on all spectra its call is read off the tags
     // with no proteome (PXD000001: methylthio, 52 of 69 votes).
@@ -94,14 +94,15 @@ describe('the v1 preset migration', () => {
 
   // Every key kept but the options removed since (removedOptions.ts: the
   // file is of 1.12, with mzpeak_read_memory, three options 1.21 made
-  // constants and the options 1.21 merged, all at their defaults but the
-  // seed lengths of Ion trap Café).
+  // constants, the options 1.21 merged and the report switches whose
+  // output options turn their reports on since, all at their defaults but
+  // the seed lengths of Ion trap Café).
   it('a v1 preset applies to exactly the values it held, every key kept', () => {
     expect(Object.keys(presets)).toEqual(['HCD paper', 'Ion trap Café'])
     for (const [name, saved] of Object.entries(presets)) {
       const { values: record, changes } = mapRemoved(saved)
       expect(Object.keys(saved).filter((k) => !(k in record)).sort(), name).toEqual(
-        ['diversity', 'mzpeak_read_memory', 'proforma', 'res_conf', 'species_max_kmer_share', 'species_min_margin', 'subsample_fraction', 'subsample_spectra', ...(name === 'Ion trap Café' ? ['tag_lengths'] : [])].sort()
+        ['diversity', 'glyco', 'mzpeak_read_memory', 'proforma', 'species', 'res_conf', 'species_max_kmer_share', 'species_min_margin', 'subsample_fraction', 'subsample_spectra', ...(name === 'Ion trap Café' ? ['tag_lengths'] : [])].sort()
       )
       // At the old defaults: dropped without a word. Ion trap Café's
       // -tag_lengths 5 6 replaced its -tag_length 7 in 1.20, and replaces it
